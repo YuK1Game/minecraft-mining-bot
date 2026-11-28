@@ -104,8 +104,9 @@ async function plantSaplings (ctx, { now = Date.now } = {}) {
   const sapling = count(items, SAPLING), bones = count(items, /^minecraft:bone$/), meal = count(items, /^minecraft:bone_meal$/)
   // Saplings and bones banked in the house's chests are taken out here, by the house: 29 saplings and 5 bones sat in
   // chests while the Bot walked 48 m at a time for a log (live 2026-11-29 00:10-00:33 JST).
-  const fetch = !sapling ? SAPLING : !bones && !meal ? /^minecraft:bone$/ : null
-  const stored = fetch && typeof ctx.supplies?.takeAny === 'function' ? chestWith(shared, origin, fetch, state, now()) : null
+  // Saplings first; with none in a chest, bones (the saplings already standing grow with them).
+  const canTake = typeof ctx.supplies?.takeAny === 'function'
+  const stored = !canTake ? null : (!sapling ? chestWith(shared, origin, SAPLING, state, now()) : null) ?? (!bones && !meal ? chestWith(shared, origin, /^minecraft:bone$/, state, now()) : null)
   if (stored) {
     state.rested.set('chest:' + stored.key, now() + 5 * 60000)
     const want = Math.min(16, stored.count)
