@@ -407,6 +407,15 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
           }
           const renumbered = pending.renumberedConstruction
           if (renumbered && isDeepStrictEqual(renumbered.raw, raw)) constructionReceipt = renumbered
+          // The received block itself, the expected slab or ladder at the target, with the slot one less of the same item:
+          // Realms renumbers the remaining stack and sends no whole inventory, so a renumbered stack alone left every such
+          // placement unanswered until its timeout (live 2026-11-29 06:18 JST: 「heldBefore 54, heldNow 53, sameStack
+          // false」, then 「current_structure_received」; many an hour).
+          // Floor slabs only (a ladder keeps its own wall checks), and only when the whole received bag holds exactly one less
+          // of the material, so a slab moved to another slot is not taken for one placed.
+          const placedHere = pending.plan.bottomSlab === true && block?.known === true && bottomCobblestoneSlab(block) && placedBlockMatches(block, pending.plan.expectedBlock, pending.plan.wall === true)
+          const bagNow = Number.isSafeInteger(pending.materialBefore) ? receivedMaterialCount(Array.from({ length: 36 }, (_, slot) => crafting.rawItem(slot)), before) : null
+          if (!constructionReceipt && consumed && raw.stack_id !== before.stack_id && placedHere && bagNow === pending.materialBefore - 1 && raw.block_runtime_id === before.block_runtime_id && isDeepStrictEqual(raw.extra, before.extra)) constructionReceipt = { raw: copy(raw), observedAt }
           consumed &&= raw.metadata === before.metadata && (raw.stack_id === before.stack_id || constructionReceipt !== null)
         }
         const support = pending.plan.ladderFacing == null ? null : world.getBlock(pending.plan.clicked.x, pending.plan.clicked.y, pending.plan.clicked.z)
