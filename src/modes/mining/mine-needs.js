@@ -35,7 +35,8 @@ function supplyNeeds(plan,layer,{inventory,getBlock,refillCobblestone=false,refi
   const ladders=remainingRungs>0?remainingRungs+1:0
   // A first non-diamond lower-layer trip commissions the upper storage room on its way.
   const rooms=layer==='lower' && !singleLayer?plan.storage:[room]
-  const chests=rooms.flatMap(entry=>entry.pairs).reduce((sum,pair)=>sum+pair.positions.filter(p=>{
+  // A diamond trip below builds two of the lower room's pairs first (mine-controller.js LOWER_DIAMOND_PAIRS).
+  const chests=rooms.flatMap(entry=>singleLayer && layer==='lower'?entry.pairs.slice(0,2):entry.pairs).reduce((sum,pair)=>sum+pair.positions.filter(p=>{
     const block=getBlock(p)
     return block?.known===true ? block.name!=='minecraft:chest' : !built?.pairs?.includes(pair.id)
   }).length,0)

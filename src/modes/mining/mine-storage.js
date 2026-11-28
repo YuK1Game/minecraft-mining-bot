@@ -43,11 +43,11 @@ function createMineStorage (ctx, actions) {
     if (received.evidence?.slotCount !== 54 || !mate || key(mate) !== key(pair.positions[1])) return failed('MINE_CHEST_NOT_DOUBLE', { evidence: { pair: pair.id, slots: received.evidence?.slotCount ?? null } })
     return actions.done('MINE_CHEST_54_RECEIVED', { pair: pair.id, slots: 54, room: received.evidence.room })
   }
-  async function ensure (plan, layer) {
+  async function ensure (plan, layer, { limit = Infinity } = {}) {
     const room = roomOf(plan, layer)
     if (!room) return failed('MINE_STORAGE_LAYER_INVALID')
     if (!pairs.ready()) return wait('MINE_CHEST_REGISTRY_UNAVAILABLE', 'owner_released')
-    for (const pair of room.pairs) {
+    for (const pair of room.pairs.slice(0, limit)) {
       if (stopped()) return stoppedResult()
       const validRoom = pair.positions.every(p => solid(actions.block({ ...p, y: p.y - 1 })) && air(actions.block({ ...p, y: p.y + 1 })) && (air(actions.block(p)) || actions.block(p)?.name === 'minecraft:chest'))
       if (!validRoom) return wait('MINE_STORAGE_ROOM_UNREADY')

@@ -17,6 +17,7 @@ const {checkStock,stockIsChecked,depositMine}=require('./mine-stock')
 const {mineLocation,insideMine}=require('./mine-location')
 const {occupied,constructionKeep}=require('./mine-carry')
 const {ladderDetail}=require('./mine-ladder-result')
+const LOWER_DIAMOND_PAIRS=2
 const MINERALS=new Set(['raw_iron','coal','diamond','raw_gold','redstone'])
 const bare=name=>String(name??'').replace(/^minecraft:/,'')
 const layerFor=resource=>['raw_iron','coal'].includes(resource)?'upper':'lower'
@@ -296,7 +297,9 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   const lobby=await stepLayer(ctx,branch,current,{lobbyOnly:true})
   if(!received(lobby))return outcome(lobby,'採掘層の収納室と照明を整えます。')
   if(branch.lobbyReady?.[current]!==scope(ctx)){
-    const storage=await ctx.minePorts.storage.ensure(branch.plan,current)
+    // Diamonds below take two chest pairs, not the room's eight: sixteen chests were 128 planks, 32 logs before the first
+    // lower corridor (live 2026-11-29 05:27 JST, 「planks 0/32」 with the trees around cut out). The rest come later.
+    const storage=await ctx.minePorts.storage.ensure(branch.plan,current,current==='lower' && resource==='diamond'?{limit:LOWER_DIAMOND_PAIRS}:{})
     if(!received(storage) || !live(ctx))return outcome(live(ctx)?storage:stopped(),'採掘層のラージチェストの結合と54枠を確認します。')
     branch.lobbyReady??={};branch.lobbyReady[current]=scope(ctx)
     if(!await save(ctx,branch))return outcome(blocked('MINE_CHECKPOINT','収納室の確認結果を保存します。','owner_released'))

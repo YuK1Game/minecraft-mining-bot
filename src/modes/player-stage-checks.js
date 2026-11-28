@@ -279,7 +279,8 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
         check('1. 下りる装備（鉄のツルハシ・盾・調理済み食料4）', allDone || (known && descentReady), allDone ? '揃っています' : known ? `ツルハシ ${ironPick ? '○' : '×'}・盾 ${shield ? '○' : '×'}・食料 ${food}/4` : '受信待ち'),
         check('2. 着ている防具（そろい次第、後から作る）', allDone || (known && !kitMissing.filter(name => !/ツルハシ|剣|盾|バケツ/.test(name)).length), known ? `${kitHeld.length} / ${kit.length}${kitMissing.length ? '・不足 ' + kitMissing.join('・') : ''}` : '受信待ち'),
         check('3. 縦坑を下層（Y-45）まで掘って着底', shaftDown, shaftDown ? '着底済み' : Number.isFinite(shaft?.dugDepth) ? `いま Y${shaft.dugDepth}` : '未着手'),
-        check('4. 下層収納室のラージチェストを設置', allDone || lower.chestsReady, lower.plannedPairs ? `${lower.builtPairs} / ${lower.plannedPairs} 組` : '計画待ち'),
+        // Two pairs first for the diamonds (mine-controller.js LOWER_DIAMOND_PAIRS); the rest of the room comes later.
+        check('4. 下層収納室のラージチェストを設置（まず2組）', allDone || lower.builtPairs >= Math.min(2, lower.plannedPairs || 2), lower.plannedPairs ? `${Math.min(lower.builtPairs, 2)} / ${Math.min(2, lower.plannedPairs)} 組` : '計画待ち'),
         check('5. 下層の坑道を掘ってダイヤを探す', allDone, lower.stepCount ? `${lower.cursor} / ${lower.stepCount} 手` : '未着手'),
         ...(asked ? [asked] : []),
         check(
