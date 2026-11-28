@@ -88,13 +88,15 @@ function createDragonSupplies (ctx) {
     // A furnace standing nearby is used from where its open click has a line (open-stand.js: the rule of the click
     // itself). One that gave no such place three times is left for another, or for the held one to be put down.
     const near = findCells(ctx, b => b.name === full(name) || name === 'furnace' && b.name === 'minecraft:lit_furnace', 8, 3).find(cell => ctx.goal?.spent?.(shut(cell)) !== true)
-    if (near && name === 'furnace') {
+    // A crafting table too: the house's table seen through no line from where the walk ended gave 「作業台への既知の視線が
+    // ありません」 ten times a second (live 2026-11-29 05:24 JST); the open stand puts the Bot where the click has a line.
+    if (near && (name === 'furnace' || name === 'crafting_table')) {
       await approach(ctx, near)
       if (cancelled()) return null
       if (await stand.go(near, cancelled)) return remember(near)
       if (cancelled()) return null
       const noted = ctx.goal?.fail?.(shut(near), { paceMs: 10000 })
-      trouble = `かまど (${near.x}, ${near.y}, ${near.z}) を開けられる場所に立てません`
+      trouble = `${name === 'furnace' ? 'かまど' : '作業台'} (${near.x}, ${near.y}, ${near.z}) を開けられる場所に立てません`
       if (noted?.exhausted) ctx.log?.(`プレイヤーモード: かまど (${near.x}, ${near.y}, ${near.z}) を開けられる場所に ${noted.count} 回立てなかったため、このかまどは使いません（ほかのかまどを使うか、持っているかまどを置きます）`)
       return null
     }
@@ -322,7 +324,9 @@ function createDragonSupplies (ctx) {
         if (table && !cancelled()) {
           // Equipment is unstackable, so each copy needs its own received slot.
           for (let index = 0; index < times && !cancelled(); index++) {
-            if (!await bench.craftAtTable(table, full(name), 1)) break
+            // Why the table craft gave nothing goes into the step's text (it stood silent at the house's table for minutes:
+            // live 2026-11-29 05:19-05:22 JST, 「iron_pickaxe を準備しています（0/1）」 with 3 ingots and 8 sticks).
+            if (!await bench.craftAtTable(table, full(name), 1)) { trouble = '作業台: ' + (bench.refusal?.() ?? '作成できません'); { const said = `${name}:${table.x},${table.y},${table.z}:${bench.refusal?.() ?? ''}`; if (ctx.shared.dragonTableSaid !== said) { ctx.shared.dragonTableSaid = said; ctx.log?.(`プレイヤーモード: ${name} を作業台 (${table.x}, ${table.y}, ${table.z}) で作れません（${bench.refusal?.() ?? '?'}）`) } }; break }
           }
         }
       }

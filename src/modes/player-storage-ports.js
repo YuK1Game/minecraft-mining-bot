@@ -118,8 +118,10 @@ function createStoragePorts ({ operations, getBlock, getFeet, getInventory, rese
     try {
       await patient(() => operations.interactions.openCraftingTable(table))
       await operations.crafting.craft(output, { times })
-      return await until(() => count(output) >= before + times, 4000)
-    } catch { return false } finally {
+      const made = await until(() => count(output) >= before + times, 4000)
+      if (!made) refusal = `${output.replace('minecraft:', '')} の作成を持ち物で確認できません`
+      return made
+    } catch (error) { refusal = String(error?.message ?? error).slice(0, 120); return false } finally {
       close()
       try { await operations.playerWorkstations?.recoverAt(table) } catch { /* Pending recovery survives interruption. */ }
     }
