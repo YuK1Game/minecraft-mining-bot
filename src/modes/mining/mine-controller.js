@@ -139,8 +139,9 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
         branch.progress[layer]=state.skipMineSegment(progress,{segmentId:id,code:out.code,attempts,plan:branch.plan,liveScope:before})
         delete branch.segmentTask
         await save(ctx,branch,before)
-      } else if(attempts>=4 && step.kind==='branch' && (['MINE_HAZARD','MINE_PROTECTED_OR_UNSAFE','MINE_CAVE_BOUNDARY_UNSAFE','MINE_FINISH_STAND_UNAVAILABLE','MINE_WALK_REFUSED'].includes(out.code) || hazardRefusal(out)) && typeof state.skipMineSegment==='function'){
-        // A partially opened branch hit water/lava/overhead gravel, an unminable structure block,
+      } else if(attempts>=(out.code==='MINE_FINISH_STAND_UNAVAILABLE'?2:4) && step.kind==='branch' && (['MINE_HAZARD','MINE_PROTECTED_OR_UNSAFE','MINE_CAVE_BOUNDARY_UNSAFE','MINE_FINISH_STAND_UNAVAILABLE','MINE_WALK_REFUSED'].includes(out.code) || hazardRefusal(out)) && typeof state.skipMineSegment==='function'){
+        // An opening no stand reaches is closed after two finishes, not four: the finish alternated with the supplies and four took half an hour (live 2026-11-29 02:45-03:16 JST, upper:branch-95-left:60).
+      // A partially opened branch hit water/lava/overhead gravel, an unminable structure block,
         // or an unsafe cave boundary (live 2026-11-25/26: 2,370 loops on branch-35-left:15 and
         // 2,103 loops on branch-38-right:18). Persist closingHazard so retries finish refilling
         // opened cells without trying to re-dig placed cobblestone, then skip.
@@ -218,6 +219,11 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     const task=branch.segmentTask,current=mineSteps(branch.plan,{layer:task.layer})[branch.progress[task.layer]?.cursor]
     if(current?.id!==task.stepId || task.cursor!==branch.progress[task.layer]?.cursor)return outcome(blocked('MINE_ACTIVE_STEP_MISMATCH','保存した未完区間を現在の施工順と照合します。','owner_released'))
     const prepared=await prepare(ctx,branch,task.layer,{blockName:remainingPickBlock(ctx,branch,current)})
+    if(!received(prepared) && live(ctx) && ctx.shared){
+      // Which supply holds the finish: the message alone said only 「補給します」 for half an hour (live 2026-11-29 02:45-03:15 JST).
+      const sig=`${prepared?.code??'?'}:${String(prepared?.detail??prepared?.result?.detail??'').slice(0,60)}`
+      if(ctx.shared.mineFinishSupplySaid!==sig){ctx.shared.mineFinishSupplySaid=sig;ctx.log?.(`採掘場: 仕上げ前の補給が未完了です（code=${prepared?.code??'?'}${prepared?.detail?`・${String(prepared.detail).slice(0,80)}`:''}）`)}
+    }
     if(!received(prepared) || !live(ctx))return outcome(live(ctx)?prepared:stopped(),'掘り始めた区間を仕上げる床材・照明・道具を補給します。')
     const entered=await entry(ctx,branch)
     if(!received(entered))return outcome(entered)
