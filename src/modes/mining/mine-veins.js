@@ -22,6 +22,10 @@ const ORES={
 }
 const ANY_ORE=/^(?:lit_)?(?:deepslate_)?(?:lit_)?(?:coal|iron|copper|gold|diamond|redstone|lapis|emerald)_ore$/
 const bare=name=>String(name??'').replace(/^minecraft:/,'')
+// Finished sections are searched for an ore face only within this distance: with 1200 sections done every tick read
+// every section's pocket, and the step held the event loop 500-900 ms, enough to stall the walking input (live
+// 2026-11-29 02:35-02:43 JST: 「WALK_SHORT:Movement input timer stalled」 three times, up and down the shaft).
+const NEAR_SECTIONS_M=32
 
 function canHarvest (ctx, block) {
   if (open(block)) return true
@@ -63,7 +67,7 @@ function observedVeinStep (ctx,branch,steps,progress,{allOres=true}={}) {
   const distance=stand=>Math.hypot(stand.x-feet.x,stand.z-feet.z)
   const finished=steps.slice(0,progress.cursor)
     .filter((step,index)=>step.kind!=='storage' && !progress.blocked?.some(span=>index>=span.fromCursor && index<span.toCursor))
-    .map(step=>stepCells(plan,step)).sort((a,b)=>distance(a.stand)-distance(b.stand))
+    .map(step=>stepCells(plan,step)).filter(cells=>distance(cells.stand)<=NEAR_SECTIONS_M).sort((a,b)=>distance(a.stand)-distance(b.stand))
   for(const cells of finished){
     const frontier=frontierOf(ctx,cells,Math.ceil(cells.stand.y))
     const stands=frontier.flatMap(p=>{
