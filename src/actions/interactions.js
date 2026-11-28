@@ -81,7 +81,20 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
   function notifyUncertain (request, reason) {
     if (request.kind !== 'place' || !request.wireSent || request.serverRejected || request.serverConfirmed || request.uncertaintyNotified) return
     request.uncertaintyNotified = true
-    try { onUncertain({ requestId: request.id, reason: String(reason) }) } catch { /* Reporting cannot prevent operation cleanup. */ }
+    // What stood at the moment of the unanswered placement, so its cause can be read from the log: the slot held by
+    // the server, the item in the plan's slot now, the target block now, and the distance from the eye (placements and
+    // meals went unanswered several times an hour, live 2026-11-29 02:15-02:53 JST).
+    let seen = null
+    try {
+      const state = getState(), t = request.plan?.target, block = t ? world.getBlock(t.x, t.y, t.z) : null, raw = crafting.rawItem(request.plan?.slot)
+      const eye = state?.position, point = request.plan?.point
+      seen = { slot: request.plan?.slot, serverSlot: observedSelection(state), confirmedSlot: selected.confirmedSlot, requestedSlot: selected.requestedSlot,
+        heldBefore: request.plan?.raw?.count, heldNow: raw?.count ?? null, sameStack: raw?.stack_id === request.plan?.raw?.stack_id,
+        target: block ? `${block.name}${block.known ? '' : '?'}` : null, reach: eye && point ? Math.round(Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z) * 10) / 10 : null,
+        moved: eye && request.origin ? Math.round(Math.hypot(eye.x - request.origin.x, eye.y - request.origin.y, eye.z - request.origin.z) * 10) / 10 : null,
+        queuedToSentMs: request.queuedAt && request.sentAt ? request.sentAt - request.queuedAt : null, alignFacing: request.plan?.alignFacing === true }
+    } catch { /* the notice goes out without the snapshot */ }
+    try { onUncertain({ requestId: request.id, reason: String(reason), ...(seen ? { seen } : {}) }) } catch { /* Reporting cannot prevent operation cleanup. */ }
   }
 
   function session (bedOnly = false) {
@@ -334,8 +347,10 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
   function sendRequest (request) {
     if (pending !== request || request.cancelled || request.transactionQueued) return
     request.transactionQueued = true
+    request.queuedAt = Date.now()
     request.input.sendTransaction(packedTransaction(request.plan, request.id, request.kind === 'place'), { onSent: () => {
       request.wireSent = true
+      request.sentAt = Date.now()
       if (request.failureReceipt) Object.assign(request.failureReceipt, { wireSent: true, notSent: false, notSentBasis: null, lateWireSentAt: Date.now() })
       if (request.cancelled) notifyUncertain(request, '停止後に設置要求の送信が確認されました。')
       if (['bed_use', 'door_use', 'dragon_item_use'].includes(request.kind) && !request.cancelled && pending === request) {
