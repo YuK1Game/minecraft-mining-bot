@@ -94,7 +94,11 @@ function createChest ({ client, getState, world, crafting, interactions, allocat
   function markUncertain (attempt, reason) {
     if (!['deposit', 'withdraw'].includes(attempt.kind) || !attempt.wireSent || attempt.rejected || attempt.confirmed || attempt.uncertaintyNotified) return
     attempt.uncertaintyNotified = true; inventoryUncertain = true
-    try { onUncertain({ requestId: attempt.id, reason: String(reason) }) } catch { /* Reporting must not prevent cleanup. */ }
+    // Which receipt was missing when the transfer timed out (live 2026-11-29 03:03 JST, two in a row at the mine's supply
+    // chest, reason only 「完了を確認できませんでした」): the server's answer, and the two slots' updates after the send.
+    const seen = { kind: attempt.kind, accepted: attempt.accepted === true, ack: !!attempt.ack, playerSlot: attempt.playerSlot, chestSlot: attempt.chestSlot,
+      playerUpdated: (playerVersions.get(attempt.playerSlot) ?? 0) > attempt.beforeSequence, chestUpdated: (slotVersions.get(attempt.chestSlot) ?? 0) > attempt.beforeSequence, count: attempt.count }
+    try { onUncertain({ requestId: attempt.id, reason: String(reason), seen }) } catch { /* Reporting must not prevent cleanup. */ }
   }
   function sourceRejectionProof (attempt, response, current) {
     // Only the current, actually sent request's exact source-slot rejection is

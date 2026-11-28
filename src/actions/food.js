@@ -295,10 +295,16 @@ function createFood ({ client, getState, crafting, getInput, equip, allocateLega
     attempt.resolve(copy(lastResult))
   }
   function checkObserved (attempt) {
-    if (!attempt.plan || !attempt.wireSent || !attempt.observedConsumption || !(attempt.accepted || attempt.completedAck || attempt.hungerIncreased)) return
+    // The server's own completion and a hunger rise are two receipts of the meal; with both, the slot in the received
+    // inventory view is read even when the inventory packet was taken before that view had it (the packet's slot did
+    // not match the older cached row, so `observedConsumption` stayed empty and every such meal timed out: live
+    // 2026-11-29 03:08 JST, 「use_start_sent > completed_using_item > inventory_content > update_attributes」, then
+    // 「食料の実消費をサーバーで確認できませんでした」, several an hour).
+    const bothReceipts = attempt.completedAck === true && attempt.hungerIncreased === true
+    if (!attempt.plan || !attempt.wireSent || (!attempt.observedConsumption && !bothReceipts) || !(attempt.accepted || attempt.completedAck || attempt.hungerIncreased)) return
     const raw = crafting.rawItem(attempt.plan.selected)
     const expected = attempt.plan.raw.count - 1
-    if (!valid(raw) || !sameRaw(raw, attempt.observedConsumption) || (expected === 0 ? !empty(raw) : raw.count !== expected || !isDeepStrictEqual(identity(raw), identity(attempt.plan.raw)))) return
+    if (!valid(raw) || (attempt.observedConsumption && !sameRaw(raw, attempt.observedConsumption)) || (expected === 0 ? !empty(raw) : raw.count !== expected || !isDeepStrictEqual(identity(raw), identity(attempt.plan.raw)))) return
     complete(attempt, attempt.accepted ? 'matching_response_and_server_inventory' : attempt.completedAck ? 'completed_using_item_and_server_inventory' : 'server_hunger_increase_and_inventory_consumption')
   }
   function poll (attempt) {
