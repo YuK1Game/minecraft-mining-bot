@@ -89,7 +89,7 @@ function createDragonRuntime (ports) {
     const capacityPending = mine?.capacityDestination || mine?.homeCapacityPending === true
     if (dim === 'overworld' && !recoverHealth && ctx.drop &&
         (capacityPending || crowded(shared.inventoryUncertain ? null : runtime.inventory()) && !ports.threatened())) {
-      const returningToMine = record.stage === 'early' && ['early.diamond', 'early.home_reserve'].includes(ledger.goal()?.key)
+      const returningToMine = record.stage === 'early' && ['early.diamond', 'early.diamond_kit', 'early.home_reserve'].includes(ledger.goal()?.key)
       const stored = await require('./mining/mine-controller').minePackRoom(ctx, { returningToMine })
       if (stored) { judge(...says.mineCargo(runtime.inventory(), capacityPending)); return stored }
       if (!ports.threatened()) {
@@ -102,7 +102,7 @@ function createDragonRuntime (ports) {
     // MINE_ACTION_UNCONFIRMED forever if they return before reconcilePlacement
     // runs (live 2026-11-27 19:27 JST, 2026-11-28 06:28 JST).
     if (dim === 'overworld' && record.stage === 'early') {
-      const mineGoal = ['early.home_reserve', 'early.diamond'].includes(ledger.goal()?.key)
+      const mineGoal = ['early.home_reserve', 'early.diamond', 'early.diamond_kit'].includes(ledger.goal()?.key)
       if (mineGoal || record.recovery || record.lootRecovery || mine?.pendingAction) {
         const reconciled = await ctx.minePorts?.reconcilePlacement?.()
         if (reconciled) {

@@ -12,6 +12,16 @@ const { diamondNeed, prepareDiamonds } = require('./dragon-diamond')
 const homeIron = require('./dragon-home-iron')
 const { mineLocation } = require('./mining/mine-location')
 
+// The kit to go down for diamonds with: a working iron (or better) pickaxe, a shield (held or in the off hand) and
+// DIAMOND_FOOD cooked food.
+const DIAMOND_FOOD = 4
+const FOOD = /^minecraft:(?:bread|cooked_[a-z_]+|baked_potato|golden_carrot|apple|carrot)$/
+function diamondKitReady (held, worn) {
+  const shield = held.some(item => item.name === 'minecraft:shield') || worn?.offhand?.name === 'minecraft:shield'
+  const food = held.filter(item => FOOD.test(item.name ?? '')).reduce((sum, item) => sum + item.count, 0)
+  return hasWorkingPick(held, 'iron') && shield && food >= DIAMOND_FOOD
+}
+
 const atOwnMine = ({ runtime, getFeet, record }) => {
   const branch = record?.early?.mine?.branch
   if (!branch?.plan || !branch.shaft) return false
@@ -23,7 +33,7 @@ const atOwnMine = ({ runtime, getFeet, record }) => {
 // The house is the starter jobs' while it is being built or repaired (house/house-repair.js `houseDuty`); a
 // damaged house whose repair is held is not: each step then asks for the one thing it needs, from that thing's
 // received blocks (dragon-home-use.js), and goes on when it stands.
-function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, housePaused = false }) {
+function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, housePaused = false, diamondFirst = false }) {
   const step = (id, label, legacy = false, ready = false) => ({ id, label, next: label, legacy, ready })
   if (inventory?.known !== true || inventory.uncertain || !Array.isArray(inventory.items)) return step('observe', '持ち物の受信を待ちます。')
   const held = inventory.items.filter(item => item?.count > 0)
@@ -39,8 +49,16 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   if (duty) return step('base', duty === 'repair' ? '壊れた本拠点を直します。' : 'ベッドとラージチェストのある本拠点を作ります。', true)
   if (!activeMine && !hasWorkingPick(held, 'stone')) return step('stone', '鉄鉱石を採れる石以上のツルハシを用意します。', true)
   if (!memory.early?.spawnReady) return step('home_spawn', '本拠点へ戻り、復帰ベッドを確認します。')
+  // Diamonds before the house reserve (user 2026-11-29 05:09 JST: 「それでいいいよ」 to going down to Y-45 as soon as an
+  // iron pickaxe, a shield and food are carried, without waiting for the full iron armour and the reserve): the reserve's
+  // 29 iron held the lower layer back for hours. Armour carried is worn (dragon-wear.js); the reserve is stocked after.
+  // The order is the live Bot's (mode-runtime.js sets `shared.playerDiamondFirst`); without it the reserve comes first.
+  if (!diamondFirst && !memory.early.reserveReady) return step('home_reserve', '本拠点のラージチェストに再出発用の装備を揃えます。')
+  if (!diamondNeed(inventory, worn).done) {
+    return !diamondFirst || diamondKitReady(held, worn) ? step('diamond', '計画した下層坑道の採掘とクラフトでダイヤ装備を揃えます。')
+      : step('diamond_kit', '鉄のツルハシ・盾・食料を用意して、下層のダイヤ採掘へ向かいます。')
+  }
   if (!memory.early.reserveReady) return step('home_reserve', '本拠点のラージチェストに再出発用の装備を揃えます。')
-  if (!diamondNeed(inventory, worn).done) return step('diamond', '計画した下層坑道の採掘とクラフトでダイヤ装備を揃えます。')
   if (!memory.early.outfitted) return step('nether_kit', 'ネザー偵察用の装備と食料を揃えます。')
   return step('early_ready', '予備装備を本拠点に残し、ネザーの入口を準備します。', false, true)
 }
@@ -54,7 +72,7 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
 // Live 2026-11-20 02:21-02:32 JST: the stone pickaxe reached 0 of 131 while digging a way down; for eleven minutes
 // the Bot stood at y 54 under 「原木から最初の道具を作ります。」 with no move, no dig and the starter jobs not started.
 const objectiveNow = ({ runtime, shared, memory, getFeet = null }) => earlyObjective({ inventory: shared.inventoryUncertain ? null : runtime.inventory(),
-  worn: runtime.armor?.(), house: shared.playerHouse, housePaused: Number(shared.playerHousePausedUntil) > Date.now(), memory,
+  worn: runtime.armor?.(), house: shared.playerHouse, housePaused: Number(shared.playerHousePausedUntil) > Date.now(), memory, diamondFirst: shared.playerDiamondFirst === true,
   inMine: atOwnMine({ runtime, getFeet: getFeet ?? (() => runtime.raw?.()?.position), record: memory }) })
 
 const distanceToBed = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
@@ -137,6 +155,14 @@ async function runDragonEarly (ctx) {
       else if (stock.missing) state.gather = { ...stock.missing, since: Date.now(), ...(batching && homeIron.usesIron(stock.missing.name) ? { homeEquipment: true } : {}) }
     }
     return result(stock.reason)
+  }
+  if (next.id === 'diamond_kit') {
+    const held = runtime.inventory()?.items?.filter(item => item?.count > 0) ?? []
+    const want = !hasWorkingPick(held, 'iron') ? ['iron_pickaxe', 1]
+      : !(held.some(item => item.name === 'minecraft:shield') || runtime.armor?.()?.offhand?.name === 'minecraft:shield') ? ['shield', 1]
+        : ['food', DIAMOND_FOOD]
+    const out = await acquire(want[0], want[1])
+    return out.result ? { ...result(out.reason), result: out.result } : result(out.reason ?? `${want[0]} を用意しています。`)
   }
   if (next.id === 'diamond') return prepareDiamonds(ctx)
   shared.dragonGoldBoots = true

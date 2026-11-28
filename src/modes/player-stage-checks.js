@@ -267,13 +267,17 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
       const kit = HOME_ITEMS.filter(([name]) => name !== 'food')
       const kitHeld = kit.filter(([name]) => homeCarryCount(name, items) >= 1)
       const kitMissing = kit.filter(([name]) => homeCarryCount(name, items) < 1).map(([, label]) => label.replace(/^鉄の/, ''))
+      const ironPick = ['iron_pickaxe', 'diamond_pickaxe', 'netherite_pickaxe'].some(name => held(items, name) > 0)
+      const shield = held(items, 'shield') > 0, food = held(items, 'food')
+      const descentReady = ironPick && shield && food >= 4
       const shaft = branch?.shaft
       const shaftDown = allDone || shaft?.landings?.lower === true
       const request = branch?.request
       const asked = !allDone && request?.resource ? check(`いま採掘場に頼んでいる物: ${bare(request.resource)}（${request.layer === 'lower' ? '下層' : '上層'}）`, false, fmtCount(known, held(items, bare(request.resource)), request.targetHeld, '個')) : null
       return [
-        check('1. 鉄の携行装備（ツルハシ・剣・防具4・盾・バケツ）', allDone || (known && !kitMissing.length), allDone ? '揃っています' : known ? `${kitHeld.length} / ${kit.length}${kitMissing.length ? '・不足 ' + kitMissing.join('・') : ''}` : '受信待ち'),
-        check('2. 本拠点の予備チェストに鉄装備と食料', allDone || early?.reserveReady === true, early?.reserveReady === true || allDone ? '備蓄済み' : '補給中'),
+        // Down to Y-45 with an iron pickaxe, a shield and food (user 2026-11-29 05:09 JST); armour is worn as it comes.
+        check('1. 下りる装備（鉄のツルハシ・盾・調理済み食料4）', allDone || (known && descentReady), allDone ? '揃っています' : known ? `ツルハシ ${ironPick ? '○' : '×'}・盾 ${shield ? '○' : '×'}・食料 ${food}/4` : '受信待ち'),
+        check('2. 着ている防具（そろい次第、後から作る）', allDone || (known && !kitMissing.filter(name => !/ツルハシ|剣|盾|バケツ/.test(name)).length), known ? `${kitHeld.length} / ${kit.length}${kitMissing.length ? '・不足 ' + kitMissing.join('・') : ''}` : '受信待ち'),
         check('3. 縦坑を下層（Y-45）まで掘って着底', shaftDown, shaftDown ? '着底済み' : Number.isFinite(shaft?.dugDepth) ? `いま Y${shaft.dugDepth}` : '未着手'),
         check('4. 下層収納室のラージチェストを設置', allDone || lower.chestsReady, lower.plannedPairs ? `${lower.builtPairs} / ${lower.plannedPairs} 組` : '計画待ち'),
         check('5. 下層の坑道を掘ってダイヤを探す', allDone, lower.stepCount ? `${lower.cursor} / ${lower.stepCount} 手` : '未着手'),

@@ -31,6 +31,8 @@ const STAGES = Object.freeze([
   { id: 'return', label: '現世へ帰還', expedition: true, reached: record => record.stage === 'complete' }
 ])
 
+const diamondFirst = Object.freeze((() => { const list = [...STAGES], reserve = list.findIndex(stage => stage.id === 'home_reserve'), [moved] = list.splice(reserve, 1); list.splice(list.findIndex(stage => stage.id === 'diamond') + 1, 0, moved); return list })())
+
 // { known, current, stages: [{ id, label, implemented, reached }] }.
 // `current` is the first stage not yet reached, or null when all are reached
 // or the inventory is not known.
@@ -42,7 +44,9 @@ function playerStages (inventory, worn = null, house = null, record = null, shar
   const wearing = worn?.known === true && Array.isArray(worn.worn) ? worn.worn.filter(piece => piece?.name).map(piece => ({ name: piece.name, count: 1 })) : []
   if (worn?.known === true && worn.offhand?.name) wearing.push({ name: worn.offhand.name, count: 1 })
   const items = known ? [...inventory.items, ...wearing] : []
-  const stages = STAGES.map(stage => {
+  // The live Bot goes for the diamonds before stocking the reserve (dragon-early.js `diamondFirst`, user 2026-11-29).
+  const order = shared?.playerDiamondFirst === true ? diamondFirst : STAGES
+  const stages = order.map(stage => {
     if (stage.checks) {
       const checks = stage.checks(record)
       return { id: stage.id, label: stage.label, implemented: true, reached: checks.every(check => check.status === 'done'), checks }
@@ -57,7 +61,7 @@ function playerStages (inventory, worn = null, house = null, record = null, shar
   })
   // Tool tiers imply earlier tools, but gear in a chest, a borrowed blaze rod
   // or an elytra never proves a visit to another dimension or a dragon kill.
-  const gear = stages.filter((stage, index) => !STAGES[index].record && !STAGES[index].expedition)
+  const gear = stages.filter((stage, index) => !order[index].record && !order[index].expedition)
   for (let i = gear.length - 2; i >= 0; i--) if (gear[i + 1].reached) gear[i].reached = true
   const current = known || record?.early?.finished
     ? stages.find(stage => !stage.reached && (stage.id !== 'branch_mine' || !record?.early?.finished))?.id ?? null
