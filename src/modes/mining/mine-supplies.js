@@ -34,7 +34,10 @@ function createMineSupplies (ctx, actions, storage) {
     const p = ctx.getFeet()
     if (!p) return []
     const found = []
-    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = -1; dy <= 2; dy++) {
+    // Twelve blocks around, not three: a table put down by the entrance on an earlier climb, a few blocks off, was not
+    // seen and a new one was made of a log each time (live 2026-11-28 20:46 - 11-29 01:32 JST: 「crafting_table 0/1」 in
+    // 34 minutes, each a log, each log a 48 m trip; tables left at (9857,70,10140), (9820,66,10172) and more).
+    for (let dx = -12; dx <= 12; dx++) for (let dz = -12; dz <= 12; dz++) for (let dy = -3; dy <= 3; dy++) {
       const at = { x: Math.floor(p.x) + dx, y: Math.floor(p.y) + dy, z: Math.floor(p.z) + dz }, b = actions.block(at)
       if (b?.known === true && (b.name === 'minecraft:' + name || name === 'furnace' && b.name === 'minecraft:lit_furnace')) found.push(at)
     }
