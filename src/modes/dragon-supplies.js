@@ -493,6 +493,13 @@ function createDragonSupplies (ctx) {
     return actual?.known === true && actual.name === 'minecraft:water' && actual.properties?.liquid_depth === 0 ? done('水源を確認しました。') : pending('注いだ水源の受信を待ちます。')
   }
   return { acquire, prepare, reserve, waterAt, weapon, arm, prepareHomeIron: batch => homeIron.prepareHomeIron(ctx, batch, { held, house, acquire }),
-    store:(p,n,c) => bank(p,n,c,false), withdraw:(p,n,c) => bank(p,n,c,true), ...brewing }
+    store:(p,n,c) => bank(p,n,c,false), withdraw:(p,n,c) => bank(p,n,c,true),
+    // Any chest, single or large: `bank` reads only a 54-slot chest, and the house's single chests holding saplings
+    // answered 「54枠を確認します」 every five minutes with nothing taken (live 2026-11-29 00:54-00:59 JST).
+    takeAny: async (p, n, c) => {
+      if (cancelled() || !getInventory() || !await approach(ctx, p) || cancelled()) return pending('チェストへ近づきます。')
+      const out = await box.withdraw(p, slots => select(slots, n, c, true), { aborted: cancelled })
+      return out?.progress?.confirmedTransferred > 0 ? done(n + ' を取り出しました。') : pending(n + ' を取り出せませんでした（' + String(out?.code ?? out?.status ?? '?') + '）。')
+    }, ...brewing }
 }
 module.exports = { createDragonSupplies }

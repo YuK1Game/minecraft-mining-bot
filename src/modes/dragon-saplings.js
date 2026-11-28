@@ -105,12 +105,11 @@ async function plantSaplings (ctx, { now = Date.now } = {}) {
   // Saplings and bones banked in the house's chests are taken out here, by the house: 29 saplings and 5 bones sat in
   // chests while the Bot walked 48 m at a time for a log (live 2026-11-29 00:10-00:33 JST).
   const fetch = !sapling ? SAPLING : !bones && !meal ? /^minecraft:bone$/ : null
-  const stored = fetch && typeof ctx.supplies?.withdraw === 'function' ? chestWith(shared, origin, fetch, state, now()) : null
+  const stored = fetch && typeof ctx.supplies?.takeAny === 'function' ? chestWith(shared, origin, fetch, state, now()) : null
   if (stored) {
     state.rested.set('chest:' + stored.key, now() + 5 * 60000)
-    // `withdraw` takes up to a held total.
-    const want = count(items, new RegExp('^' + stored.name + '$')) + Math.min(16, stored.count)
-    const taken = await ctx.supplies.withdraw(stored.pos, stored.name.replace('minecraft:', ''), want)
+    const want = Math.min(16, stored.count)
+    const taken = await ctx.supplies.takeAny(stored.pos, stored.name.replace('minecraft:', ''), want)
     state.nextAt = 0
     return { phase: 'working', reason: `家のチェストから ${stored.name.replace('minecraft:', '')} を取り出します（${taken?.reason ?? ''}）。` }
   }
