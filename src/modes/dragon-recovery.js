@@ -12,6 +12,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const near = (p, q, range) => p && q && dist(p, q) <= range
 const hazards = /lava|fire|magma|cactus|campfire|wither_rose|powder_snow|sweet_berry|portal/
 const HAZARD_CAUSE = /outOfWorld|out_of_world|fell\.out|lava|void/i
+const WALK_BACK_M = 160
 const itemCount = (state, name) => (state.inventory?.items ?? []).filter(i => i.name === name).reduce((sum, i) => sum + i.count, 0)
 
 // Opportunistic local pickup. Walking the already planned expedition route
@@ -22,6 +23,15 @@ async function recoverLoot (ctx, record) {
   const s = ctx.runtime.raw()
   const abandon = () => { record.lootRecovery = null; return { done: true } }
   if (!loot || !loot.position || loot.repeated || HAZARD_CAUSE.test(loot.cause ?? '') || !Number.isFinite(loot.at) || Date.now() - loot.at > 5 * 60000) return abandon()
+  // Dropped items last five minutes. A death site in the same dimension within WALK_BACK_M is walked back to while the
+  // drops still lie there: from the house's bed the pickup never started, and a diamond pickaxe, a diamond sword and a
+  // diamond were left to vanish 100 m away (live 2026-11-29 08:35 JST, an enderman in the forest). The threat check below
+  // still gives the site up when the killer stands by it.
+  if (s.dimension === loot.dimension && !near(s.position, loot.position, 16) && near(s.position, loot.position, WALK_BACK_M) &&
+      Date.now() - loot.at < 4 * 60000 && typeof ctx.travelTo === 'function' && !ctx.cancelled() && s.health >= 16) {
+    try { await ctx.travelTo({ destination: { x: Math.floor(loot.position.x), z: Math.floor(loot.position.z) } }, { aborted: ctx.cancelled }) } catch { return abandon() }
+    return working('死亡地点の落とし物を拾いに戻っています。')
+  }
   if (s.dimension !== loot.dimension || !near(s.position, loot.position, 16)) return { done: true }
   if (s.health < 16 || ctx.cancelled()) return { done: true }
   const actors = ctx.runtime.host().entities.snapshot({ kind: 'all' })
