@@ -254,7 +254,9 @@ function createMineSupplies (ctx, actions, storage) {
       const out = await takeSupplies(ctx, branch, id, needs, storage)
       if (!confirmed(out)) return out
     }
-    const fromHome = await storage.takeHome?.({ ladder: needs.ladder, cobblestone_slab: needs.cobblestone_slab, stick: 7 * ladderBatches(needs.ladder, have('ladder')) })
+    // Chests too: sixteen made for the lower room were stored at home by the return, and the room asked 32 planks
+    // again, a wood search with the trees around cut out (live 2026-11-29 07:43-07:52 JST, 「planks 3/32 ← log 0/1」).
+    const fromHome = await storage.takeHome?.({ ladder: needs.ladder, cobblestone_slab: needs.cobblestone_slab, stick: 7 * ladderBatches(needs.ladder, have('ladder')), chest: needs.chest })
     if (fromHome) return (fromHome.progress?.confirmedTransferred ?? 0) > 0 && fromHome.status === 'completed'
       ? wait('MINE_HOME_SUPPLIES_RECEIVED') : fromHome
     // A refill up to 32 is not a reason to leave for wood while eight or more torches are carried and no wood is: the

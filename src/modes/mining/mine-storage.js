@@ -141,9 +141,11 @@ function createMineStorage (ctx, actions) {
   async function takeHome (target) {
     const origin = ctx.shared.playerHouse?.origin, feet = ctx.getFeet()
     if (stopped()) return stoppedResult()
-    if (!origin || !feet || Math.hypot(feet.x - origin.x, feet.z - origin.z) > 24 || Math.abs(feet.y - origin.y) > 8) return null
     const stock = actions.inventory()
-    if (!stock || Object.entries(target).every(([name, count]) => held(stock, name) >= count)) return null
+    if (!origin || !feet || !stock || Object.entries(target).every(([name, count]) => held(stock, name) >= count)) return null
+    // Away from the house only for chests the house is known to hold: making them again was a long wood search.
+    const chestsAtHome = (target.chest ?? 0) > held(stock, 'chest') && [...(memory.seen?.values?.() ?? [])].some(slots => (Array.isArray(slots) ? slots : []).some(slot => slot?.name === 'minecraft:chest' && slot.count > 0))
+    if (!chestsAtHome && (Math.hypot(feet.x - origin.x, feet.z - origin.z) > 24 || Math.abs(feet.y - origin.y) > 8)) return null
     const { chestOf } = require('../house/house-spawn')
     const { approachHome } = require('../dragon-early-home')
     const { chestShut } = require('../chest-lid')
