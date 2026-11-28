@@ -37,7 +37,8 @@ async function mineWithLobby (t, treeOffset) {
   const tree = [70, 71, 72, 73].map(y => ({ x: treeX, y, z }))
   for (const p of tree) w.put(p, 'oak_log')
   w.onMine(p => { if (tree.some(q => q.x === p.x && q.y === p.y && q.z === p.z)) w.give('oak_log') })
-  for (const item of w.items) if (item.name === 'minecraft:torch') item.count = item.slot === 3 ? 5 : 0
+  for (const item of w.items) if (item.name === 'minecraft:torch') item.count = item.slot === 3 ? 1 : 0
+  // One torch: with two or more and sticks carried, the corridor's own coal makes the torches (mine-supplies.js).
   w.ctx.supplies = createDragonSupplies(w.ctx)
   w.ctx.walk = to => w.ctx.hands.walk(to)
   for (let i = 0; i < 4; i++) {
