@@ -129,6 +129,8 @@ function createDragonRuntime (ports) {
       const way = supplies.weapon()
       if (way && (way.code === 'NOT_MADE' || !ports.threatened())) { judge(...says.weapon()); return supplies.arm(way) }
     }
+    // Armour carried for an empty armour slot is worn before other work (dragon-wear.js).
+    if (dim === 'overworld' && ctx.shared.mineArmedEntry === true && !ports.threatened()) await require('./dragon-wear').wearCarried(ctx)
     // Saplings and bone meal by the house, so its wood grows back; before the recovery, which ran for hours while the saplings stayed in the bag (dragon-saplings.js).
     if (dim === 'overworld' && ctx.shared.mineArmedEntry === true && !ports.threatened()) {
       const planting = await require('./dragon-saplings').plantSaplings(ctx)
