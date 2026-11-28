@@ -25,7 +25,11 @@ function createMineTools (ctx, actions) {
     const tool = digTool(inventory.items, block)
     if (tool) return actions.done('MINE_TOOL_READY', { tool })
     const material = requiresUpgrade ? PICKS[remainingTier] : pickFor[resource]
-    let name = (material ?? 'stone') + '_pickaxe'
+    // Coal asks only for a wooden pick, but a wooden pick needs planks, and planks a log; with cobblestone and sticks
+    // carried a stone pick is made instead (live 2026-11-29 03:46 JST: cobblestone 48, stick 10, 「wooden_pickaxe 0/1 ←
+    // planks 1/3 ← log 0/1」, three 48 m wood trips while hunger fell to 10).
+    const stoneParts = count('cobblestone', inventory.items) >= 3 && count('stick', inventory.items) >= 2
+    let name = ((material === 'wooden' || !material) && stoneParts ? 'stone' : material ?? 'stone') + '_pickaxe'
     const diamondWork = resource === 'diamond' || /^minecraft:(?:deepslate_)?diamond_ore$/.test(blockName ?? '')
     if (diamondWork && request?.requester === 'early' &&
         ctx.memory?.stage === 'early' && ctx.memory.early?.reserveReady === true) {
