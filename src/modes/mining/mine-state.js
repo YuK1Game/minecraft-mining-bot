@@ -59,7 +59,7 @@ function advanceMineState (state, receipt, { step, liveScope, plan = null } = {}
 function skipMineSegment (state, { segmentId, code, plan, liveScope, attempts = 0 } = {}) {
   const steps = mineSteps(plan, { layer: state.layer }), current = steps[state.cursor]
   const planned = !!current && plan.closed?.includes(current.id) === true
-  if (plan.id !== state.planId || !liveScope || !Number.isInteger(attempts) || !planned && attempts < 3 || current?.segmentId !== segmentId || current.kind !== 'branch' || typeof code !== 'string' || !code) fail('MINE_SEGMENT_SKIP_DENIED')
+  if (plan.id !== state.planId || !liveScope || !Number.isInteger(attempts) || !planned && attempts < 3 || current?.segmentId !== segmentId || !['branch', 'main'].includes(current.kind) || typeof code !== 'string' || !code) fail('MINE_SEGMENT_SKIP_DENIED')
   let cursor = state.cursor
   while (steps[cursor]?.segmentId === segmentId) cursor++
   return { ...state, cursor, status: cursor === state.stepCount ? 'partial' : 'building', needsRevalidation: true, liveScope,

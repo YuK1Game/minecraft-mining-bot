@@ -117,7 +117,7 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
     ctx.log?.(`プレイヤーモード: 採掘場の支線 ${step.id} の奥に掘れない地形（${code}）があるため、掘った空間を埋め戻して次の支線へ進みます`)
     return {...results.partial('MINE_SEGMENT_CLOSED',{progress:{layer,cursor:branch.progress[layer].cursor}}),serverConfirmed:true}
   }
-  if(closingHazard && step.kind==='branch' && typeof state.skipMineSegment==='function'){
+  if(closingHazard && ['branch','main'].includes(step.kind) && typeof state.skipMineSegment==='function'){
     return closeHazardBranch(hazardCode??'MINE_HAZARD',branch.failures[step.segmentId]??4)
   }
   const out=await excavateSegment(ctx,branch,step,cells)
@@ -140,8 +140,11 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
         branch.progress[layer]=state.skipMineSegment(progress,{segmentId:id,code:out.code,attempts,plan:branch.plan,liveScope:before})
         delete branch.segmentTask
         await save(ctx,branch,before)
-      } else if(attempts>=(out.code==='MINE_FINISH_STAND_UNAVAILABLE'?2:4) && step.kind==='branch' && (['MINE_HAZARD','MINE_PROTECTED_OR_UNSAFE','MINE_CAVE_BOUNDARY_UNSAFE','MINE_FINISH_STAND_UNAVAILABLE','MINE_WALK_REFUSED'].includes(out.code) || hazardRefusal(out)) && typeof state.skipMineSegment==='function'){
-        // An opening no stand reaches is closed after two finishes, not four: the finish alternated with the supplies and four took half an hour (live 2026-11-29 02:45-03:16 JST, upper:branch-95-left:60).
+      } else if(attempts>=(out.code==='MINE_FINISH_STAND_UNAVAILABLE'?2:4) && ['branch','main'].includes(step.kind) && (['MINE_HAZARD','MINE_PROTECTED_OR_UNSAFE','MINE_CAVE_BOUNDARY_UNSAFE','MINE_FINISH_STAND_UNAVAILABLE','MINE_WALK_REFUSED'].includes(out.code) || hazardRefusal(out)) && typeof state.skipMineSegment==='function'){
+        // The main corridor too, after four: a cave with gravel hanging over it ended the lower main at Y-45 (live 2026-11-29
+      // 06:20-06:40 JST, lower:main:81, 「MINE_WALK_REFUSED: No safe route found」). Its segment is the whole rest of the
+      // main, so the branches already reachable come next; those beyond the cave are skipped by their own failures.
+      // An opening no stand reaches is closed after two finishes, not four: the finish alternated with the supplies and four took half an hour (live 2026-11-29 02:45-03:16 JST, upper:branch-95-left:60).
       // A partially opened branch hit water/lava/overhead gravel, an unminable structure block,
         // or an unsafe cave boundary (live 2026-11-25/26: 2,370 loops on branch-35-left:15 and
         // 2,103 loops on branch-38-right:18). Persist closingHazard so retries finish refilling
