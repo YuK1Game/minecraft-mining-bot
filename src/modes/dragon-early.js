@@ -16,10 +16,12 @@ const { mineLocation } = require('./mining/mine-location')
 // DIAMOND_FOOD cooked food.
 const DIAMOND_FOOD = 4
 const FOOD = /^minecraft:(?:bread|cooked_[a-z_]+|baked_potato|golden_carrot|apple|carrot)$/
-function diamondKitReady (held, worn) {
+function diamondKitReady (held, worn, started = false) {
   const shield = held.some(item => item.name === 'minecraft:shield') || worn?.offhand?.name === 'minecraft:shield'
   const food = held.filter(item => FOOD.test(item.name ?? '')).reduce((sum, item) => sum + item.count, 0)
-  return hasWorkingPick(held, 'iron') && shield && food >= DIAMOND_FOOD
+  // Once below, a meal eaten does not send the Bot back up for four more: it goes on while any food is carried (live
+  // 2026-11-29 07:31 JST: food 3 of 4 turned the step back to the kit, and the kit to a cooking trip home).
+  return hasWorkingPick(held, 'iron') && shield && food >= (started ? 1 : DIAMOND_FOOD)
 }
 
 const atOwnMine = ({ runtime, getFeet, record }) => {
@@ -55,7 +57,7 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   // The order is the live Bot's (mode-runtime.js sets `shared.playerDiamondFirst`); without it the reserve comes first.
   if (!diamondFirst && !memory.early.reserveReady) return step('home_reserve', '本拠点のラージチェストに再出発用の装備を揃えます。')
   if (!diamondNeed(inventory, worn).done) {
-    return !diamondFirst || diamondKitReady(held, worn) ? step('diamond', '計画した下層坑道の採掘とクラフトでダイヤ装備を揃えます。')
+    return !diamondFirst || diamondKitReady(held, worn, memory.early?.diamondStarted === true) ? step('diamond', '計画した下層坑道の採掘とクラフトでダイヤ装備を揃えます。')
       : step('diamond_kit', '鉄のツルハシ・盾・食料を用意して、下層のダイヤ採掘へ向かいます。')
   }
   if (!memory.early.reserveReady) return step('home_reserve', '本拠点のラージチェストに再出発用の装備を揃えます。')
@@ -164,7 +166,7 @@ async function runDragonEarly (ctx) {
     const out = await acquire(want[0], want[1])
     return out.result ? { ...result(out.reason), result: out.result } : result(out.reason ?? `${want[0]} を用意しています。`)
   }
-  if (next.id === 'diamond') return prepareDiamonds(ctx)
+  if (next.id === 'diamond') { state.diamondStarted = true; return prepareDiamonds(ctx) }
   shared.dragonGoldBoots = true
   const worn = runtime.armor()
   const equipped = worn?.known === true ? worn.worn ?? [] : []
