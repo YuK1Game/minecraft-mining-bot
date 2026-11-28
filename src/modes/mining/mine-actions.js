@@ -130,7 +130,9 @@ function createMineActions (ctx) {
       // Live 2026-11-27 15:56-15:59 JST: a placement timeout sets shared.inventoryUncertain=true, making inventory()
       // return null. Let minePlacementAudit run its fresh inventory resync first instead of rejecting on null before
       // the audit, then enforce the received inventory count after the audit completes.
-      const old = (ctx.now ?? Date.now)() - (Number.isFinite(pending.at) ? pending.at : 0) > 60000
+      // 15 s, not a minute: a corridor's seals went unanswered one after another and each waited two minutes (live 2026-11-29
+      // 02:15-02:53 JST, seven cells from 9945 to 9912, raw iron 13/26 for 45 minutes). The server's audit of the cell still decides.
+      const old = (ctx.now ?? Date.now)() - (Number.isFinite(pending.at) ? pending.at : 0) > 15000
       const invBefore = inventory()
       if (pending.retryAfterAudit || !Number.isSafeInteger(before) || before <= 0 ||
         (!old && invBefore && (held(invBefore, name) ?? 0) < before) || !air(block(position))) return false
