@@ -130,6 +130,10 @@ function createHouseDamage ({ shared, getBlock, getFeet, getInventory = () => nu
     }
     const why = review(repair, { now: now(), sight, short: shortNow(house, left) })
     if (!why) return null
+    // The hour's look waits until the house is in sight: from the mine it took the Bot up the shaft and 170 m home
+    // to fail the same five steps again (live 2026-11-29 01:56-02:02 JST, raw iron 10/26 in the bag, 「PILLAR:
+    // ASCENT_POSITION_UNCONFIRMED」, held for another hour). Seen again, or materials changed, it is looked at as before.
+    if (why === 'TIME' && !sight) return null
     write(resume(house, { now: now(), getBlock, why }))
     say(`保留していた家の修理を見直します（${WHY[why]}${sight ? `・残り ${sight.missing} 手` : ''}）`)
     return 'resumed'
