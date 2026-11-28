@@ -132,10 +132,16 @@ async function walkPath (ctx, branch, nodes, parents, start, goal) {
 // (live 2026-11-25 05:42 JST: shaft x=9797 to upper:main:81 x=9702, 95 blocks away -> MINE_ROUTE_UNKNOWN).
 // When the target (or a frontier along the corridor) is unreceived, advance strictly along already-received
 // corridor floors toward it so the server streams the intervening chunks, then finish the walk.
+// A walk cut short by a server correction or a stalled input timer is walked again from where the Bot stands, up to
+// twice: returned at once, the mine step went back up to the shaft and down again for a quarter of an hour (live
+// 2026-11-29 04:47-05:03 JST, 「WALK_SHORT:Server correction replayed through sent input」 between landing and store).
+const transientWalk = out => /Server correction|input timer stalled|MINE_POSITION_UNCONFIRMED/.test(`${out?.code ?? ''} ${out?.detail ?? ''} ${out?.result?.detail ?? ''}`)
+
 async function walkLayer (ctx, branch, layer, target) {
   const columnKey = p => `${Math.floor(p.x)},${Math.floor(p.z)}`
   const unknown = () => blocked('MINE_ROUTE_UNKNOWN', '採掘場の通路と帰路を再確認します。')
   const finish = columnKey(target)
+  let retried = 0
   for (let hop = 0; hop < 8; hop++) {
     if (!live(ctx)) return stopped()
     if (feetAt(ctx, target)) return walkCell(ctx, branch, target, 'mine_route')
@@ -167,7 +173,11 @@ async function walkLayer (ctx, branch, layer, target) {
         if (next && Math.abs(next.y - from.y) <= 0.5 && !parents.has(id)) { parents.set(id, queue[i]); queue.push(id) }
       }
     }
-    if (parents.has(finish)) return walkPath(ctx, branch, nodes, parents, start, finish)
+    if (parents.has(finish)) {
+      const walked = await walkPath(ctx, branch, nodes, parents, start, finish)
+      if (received(walked) || !transientWalk(walked) || ++retried > 2) return walked
+      continue
+    }
     const canStreamFrontier = targetUnreceived || [...parents.keys()].some(id => {
       const p = nodes.get(id), x = Math.floor(p.x), z = Math.floor(p.z)
       return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => !columnKnown(ctx, branch.plan, layer, { x: x + dx, z: z + dz }))
@@ -183,7 +193,7 @@ async function walkLayer (ctx, branch, layer, target) {
     }
     if (!best) return targetUnreceived ? unknown() : blocked('MINE_ROUTE_BLOCKED', '確認済み坑道だけでは目的の枝へ届きません。', 'position_changed')
     const stepped = await walkPath(ctx, branch, nodes, parents, start, best)
-    if (!received(stepped)) return stepped
+    if (!received(stepped) && (!transientWalk(stepped) || ++retried > 2)) return stepped
   }
   return unknown()
 }
