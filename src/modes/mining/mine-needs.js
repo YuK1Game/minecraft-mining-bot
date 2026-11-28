@@ -1,7 +1,9 @@
 'use strict'
 
 const {held}=require('./mine-observed')
-const SLAB_REFILL = 64
+// Two stacks: one lasted about one lower branch, and each refill was a climb from Y-45 to a table on the surface (live
+// 2026-11-29 07:47, 08:02, 08:09 JST, 「cobblestone_slab 57」 each after a climb).
+const SLAB_REFILL = 128
 
 // What the saved record of a mine confirms about work whose cells are not received now. The shaft's depth
 // is saved only after the rung at that depth was received (mine-shaft.js, ensureShaft), and a chest pair is
