@@ -1,5 +1,8 @@
 'use strict'
 
+// Degrees below level for a walking gaze (Bedrock pitch: positive looks down).
+const WALK_PITCH = 40
+
 const { createPhysics } = require('./physics')
 const { knownSurfaceBody } = require('./low-health-water')
 const { planBoundedJumpSteps, createBoundedJumpStepper } = require('./bounded-jump')
@@ -855,7 +858,9 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         const waypointDistance = horizontalDistance(predicted.position, waypoint.position)
         if (waypointDistance < bestDistance - 0.03) { bestDistance = waypointDistance; lastImprovement = steps }
         if (steps - lastImprovement > 50) throw new Error('Navigation made no progress')
-        const oriented = { ...predicted, yaw: Math.atan2(waypoint.position.x - predicted.position.x, waypoint.position.z - predicted.position.z) * -180 / Math.PI, pitch: 0 }
+        // Walking looks down at the ground ahead, not straight out at eye level: a level gaze swept endermen's heads and
+        // provoked one, which killed the unarmoured Bot in three hits (live 2026-11-29 08:35 JST). Swimming stays level.
+        const oriented = { ...predicted, yaw: Math.atan2(waypoint.position.x - predicted.position.x, waypoint.position.z - predicted.position.z) * -180 / Math.PI, pitch: waypoint.action === 'swim' ? 0 : WALK_PITCH }
         const jump = waypoint.action === 'jump' && jumpedIndex !== index && predicted.onGround && waypointDistance < 1.5
         const immersedOnSupport = waypoint.action === 'swim' && predicted.onGround && isWater(geometryBlockAt({ ...predicted.position, y: predicted.position.y + 0.401 }))
         const waterRise = waypoint.action === 'swim' && predicted.position.y < waypoint.position.y + 0.15 && (!predicted.onGround || immersedOnSupport)
