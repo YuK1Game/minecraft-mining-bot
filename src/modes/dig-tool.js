@@ -55,6 +55,10 @@ const STONE_TIER = 2
 function diggerWanted (items, held) {
   const now = digTool(items)
   if (!now || now.tier <= STONE_TIER || held('cobblestone') < 3) return false
+  // With a diamond pickaxe carried, the iron one is no longer kept for diamond ore: it is a disposable tool (user
+  // 2026-11-24) and digs the rock. A stone one for the rock meant a climb from Y-45 to a table on the surface every few
+  // minutes (live 2026-11-29 05:43, 05:51, 06:02 JST: 「岩を掘るための石のツルハシを作りました」, each after a climb).
+  if (now.tier <= DISPOSABLE_MAX_TIER && (Array.isArray(items) ? items : []).some(item => /^minecraft:(?:diamond|netherite)_pickaxe$/.test(item?.name ?? '') && toolState(item, KEEP)?.usable)) return false
   return held('stick') >= 2 || held('planks') >= 2 || held('log') >= 1 ? 'make' : 'wood'
 }
 
