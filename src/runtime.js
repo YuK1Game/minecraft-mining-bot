@@ -812,7 +812,7 @@ function createRuntime (host) {
   }
   // Left over from before ranged shots were recorded separately (see userBehaviors onUncertain).
   if (host.shared.inventoryUncertain?.operation === 'ranged_shot') host.shared.inventoryUncertain = null
-  const onUncertain = details => { host.shared.inventoryUncertain = { ...details, at: new Date().toISOString() }; try { host.log(`持ち物が未確定になりました: ${JSON.stringify(details).slice(0, 700)} from=${String(new Error().stack).split('\n').slice(2, 5).map(s => s.trim().replace(/^at /, '').replace(/\(.*[\\/]/, '(')).join(' < ').slice(0, 220)}`) } catch {} }
+  const onUncertain = details => { host.shared.inventoryUncertain = { ...details, at: new Date().toISOString() }; try { host.log(`持ち物が未確定になりました: ${JSON.stringify(details).slice(0, 1500)} from=${String(new Error().stack).split('\n').slice(2, 5).map(s => s.trim().replace(/^at /, '').replace(/\(.*[\\/]/, '(')).join(' < ').slice(0, 220)}`) } catch {} }
   function miningState () {
     const state = working()
     if (state.equipmentServerConfirmed === false) {

@@ -92,7 +92,9 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
         heldBefore: request.plan?.raw?.count, heldNow: raw?.count ?? null, sameStack: raw?.stack_id === request.plan?.raw?.stack_id,
         target: block ? `${block.name}${block.known ? '' : '?'}` : null, reach: eye && point ? Math.round(Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z) * 10) / 10 : null,
         moved: eye && request.origin ? Math.round(Math.hypot(eye.x - request.origin.x, eye.y - request.origin.y, eye.z - request.origin.z) * 10) / 10 : null,
-        queuedToSentMs: request.queuedAt && request.sentAt ? request.sentAt - request.queuedAt : null, alignFacing: request.plan?.alignFacing === true }
+        queuedToSentMs: request.queuedAt && request.sentAt ? request.sentAt - request.queuedAt : null, alignFacing: request.plan?.alignFacing === true,
+        expected: request.plan?.expectedBlock ?? null, bottomSlab: request.plan?.bottomSlab === true, materialBefore: request.materialBefore ?? null,
+        bagNow: request.plan?.raw ? receivedMaterialCount(Array.from({ length: 36 }, (_, slot) => crafting.rawItem(slot)), request.plan.raw) : null }
     } catch { /* the notice goes out without the snapshot */ }
     try { onUncertain({ requestId: request.id, reason: String(reason), ...(seen ? { seen } : {}) }) } catch { /* Reporting cannot prevent operation cleanup. */ }
   }
