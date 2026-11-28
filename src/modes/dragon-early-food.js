@@ -132,7 +132,9 @@ async function provisionFood (ctx, wanted = 32) {
     const thing = bread ? 'table' : 'furnace'
     const amount = bread ? 0 : Math.min(3, raw.count, wanted - count)
     // Wheat ready for bread chooses the table even when raw meat is carried.
-    const lack = bread ? null : require('./cook-fuel').fuelWanted(items, amount, ctx)
+    // Fuel for all the raw meat carried, not for the first stack only: one porkchop asked one log, the next stack the
+    // next log, each a walk out and back (live 2026-11-29 04:03-04:23 JST: 「food 1/6 ← log 0/1」, 「food 2/6 ← log 0/2」).
+    const lack = bread ? null : require('./cook-fuel').fuelWanted(items, Math.max(amount, Math.min(8, rawCount, wanted - count)), ctx)
     if (lack && !inspectHere) return pending((await ctx.supplies.acquire(lack.name, lack.count)).reason)
     const fuel = bread ? null : require('./cook-fuel').cookFuel(items, amount)
     const choice = { spent: at => !bread && ctx.goal?.spent?.(cookFailure(fuel?.name, at)) === true }

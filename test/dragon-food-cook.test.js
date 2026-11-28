@@ -91,7 +91,8 @@ test('with nothing to burn the fuel is fetched before the walk to the furnace: l
     operations: { foraging: { preview: () => ({ ready: false, code: 'NO_KNOWN_FOOD_SOURCE' }) }, quarry: { travelStatus: () => ({ busy: false }) } }
   }
   const out = await provisionFood(ctx)
-  assert.deepEqual(asked, [['log', 2]])
+  // Fuel for all six beef carried, not the first three only (dragon-early-food.js).
+  assert.deepEqual(asked, [['log', 4]])
   assert.equal(walked, 0, 'no walk home before there is fuel')
   assert.match(out.reason, /log/)
 })
