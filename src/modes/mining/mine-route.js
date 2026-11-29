@@ -215,6 +215,13 @@ async function reachLayer(ctx,branch,layer){
     if(!received(entered))return entered
     const stand=topStand(plan)
     if(!feetAt(ctx,stand)){const out=await walkCell(ctx,branch,stand,'mine_entry');if(!received(out))return out}
+    // From the top, a ladder broken in the middle (a rung received as air) refuses the climb with no end; the shaft
+    // work re-places missing rungs (or asks for ladders), then the climb is tried again (live 2026-11-29 12:52-14:03 JST,
+    // the rung at Y65 gone: every supply and stock visit stopped at the entrance with LADDER_CONTINUITY_UNCONFIRMED).
+    const down=await climb(ctx,branch,target.stand)
+    if(received(down) || !/CONTINUITY/.test(`${down?.code??''}`))return down
+    const fixed=await require('./mine-shaft').ensureShaft(ctx,branch,layer)
+    if(!received(fixed))return fixed
   }
   return climb(ctx,branch,target.stand)
 }
