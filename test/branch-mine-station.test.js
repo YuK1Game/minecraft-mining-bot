@@ -120,7 +120,8 @@ test('charcoal gathers input before placing another furnace when no existing one
   const f = fixture({ noLogs: true, enclosed: true })
   const result = await f.supplies.ensure(f.plan)
   assert.equal(result.code, 'MINE_SUPPLIES_IN_PROGRESS')
-  assert.deepEqual(f.gathering, [['log', 8]])
+  // One surface trip brings a full refill's logs (mine-supplies.js TRIP_LOGS).
+  assert.deepEqual(f.gathering, [['log', 10]])
   assert.deepEqual(f.placements, [])
   assert.deepEqual(f.walks, [])
   assert.deepEqual(f.smelts, [])

@@ -6,6 +6,7 @@ const { createOpenStand } = require('../open-stand')
 const { homeFurnace } = require('../station-yard')
 const { insideMine, reservedShaftCell } = require('./mine-location')
 const { takeSupplies } = require('./mine-stock')
+const TRIP_LOGS = 10
 const { supplyNeeds, ladderBatches, builtWork } = require('./mine-needs')
 const { occupied } = require('./mine-carry')
 const { count } = require('../dragon-supply-kit')
@@ -219,7 +220,10 @@ function createMineSupplies (ctx, actions, storage) {
     const plank = item(name => /_planks$/.test(name))
     const amountToSmelt = Math.max(1, batches - fuel)
     const missing = !log ? 'log' : !plank ? 'planks' : null
-    const gather = () => acquire(missing, missing === 'log' ? amountToSmelt : Math.max(2, batches))
+    // Logs are fetched from the surface, so one trip brings a full refill's worth (eight charcoal and the planks to burn
+    // them), not the torches short at this moment: each trip for a tree's 6 logs was 130 m home and back about every
+    // 30 minutes while the corridor moved two steps in ten minutes (live 2026-11-29 16:41-17:12 JST).
+    const gather = () => acquire(missing, missing === 'log' ? Math.max(amountToSmelt, TRIP_LOGS) : Math.max(2, batches))
     // Retrieve fuel already burning or output already ready from an accessible
     // furnace. Leave for ingredients before creating another one or walking
     // back to the same empty furnace from the gathering route.
