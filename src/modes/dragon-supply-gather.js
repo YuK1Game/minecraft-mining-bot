@@ -18,6 +18,7 @@ const { sightPassable } = require('../actions/interaction-sight')
 const { isDryAccessPlant } = require('../actions/action-access')
 const { uncoverStone, walkStoneStand, canCollectBrokenStone, pickUpStone } = require('./dragon-stone-cover')
 const { stoneFloor } = require('./stone-depth')
+const { mobRest } = require('./supply-mob-rest')
 
 const SOURCES = {
   raw_iron: /^(?:deepslate_)?iron_ore$/, raw_gold: /^(?:deepslate_)?gold_ore$/,
@@ -205,13 +206,23 @@ async function collect (ctx, name) {
   if (mob) {
     const actors = ctx.operations.perception.entities() ?? []
     const feet = ctx.getFeet()
-    const found = actors.filter(a => a.entityType === full(mob) && a.alive !== false && a.position && !a.baby && !a.isBaby)
+    // An animal the walk could not get to three times rests for five minutes: the others, or the search for another
+    // place, get their turn (supply-mob-rest.js).
+    const tired = mobRest(ctx.shared, { now: ctx.now })
+    const found = actors.filter(a => a.entityType === full(mob) && a.alive !== false && a.position && !a.baby && !a.isBaby && !tired.resting(a.runtimeId))
       .sort((a, b) => Math.hypot(a.position.x - feet.x, a.position.z - feet.z) - Math.hypot(b.position.x - feet.x, b.position.z - feet.z))[0]
     if (found) {
       // The hunt strikes only from close by and refuses from farther (「対象が安全な近接範囲2.8ブロックの外にいます」): asked
       // from where the animal was first seen it threw on every look and the step never came to the walk below (live
       // 2026-11-30 04:35-04:39 JST, a sheep, STEP_THREW for four minutes). The walk first, and a refusal is one miss.
-      if ((mob === 'chicken' || mob === 'sheep') && Math.hypot(found.position.x - feet.x, found.position.y - 1.62 - feet.y, found.position.z - feet.z) > 2.8) { await ctx.hands.approach(found.position, 2.2); return }
+      if ((mob === 'chicken' || mob === 'sheep') && Math.hypot(found.position.x - feet.x, found.position.y - 1.62 - feet.y, found.position.z - feet.z) > 2.8) {
+        const far = () => { const at = ctx.getFeet(); return at ? Math.hypot(found.position.x - at.x, found.position.z - at.z) : Infinity }
+        const before = far()
+        let went = false
+        try { went = await ctx.hands.approach(found.position, 2.2) } catch { went = false }
+        if (!ctx.cancelled() && !went && far() > before - 1 && tired.miss(found.runtimeId)) ctx.log?.(`プレイヤーモード: ${mob} (${Math.floor(found.position.x)}, ${Math.floor(found.position.y)}, ${Math.floor(found.position.z)}) へ歩いて近づけないため、しばらくほかを探します`)
+        return
+      }
       if (mob === 'chicken' || mob === 'sheep') { try { await ctx.operations.combat.hunt(found.runtimeId) } catch (error) { ctx.log?.(`プレイヤーモード: ${mob} を狩れませんでした（${String(error?.message ?? error).slice(0, 80)}）`) } }
       else if (['spider', 'slime'].includes(mob)) await ctx.operations.combat.engage(found.runtimeId)
       else await ctx.runtime.expeditionStrike(found, 'bow', { signal: ctx.signal })
