@@ -46,13 +46,16 @@ async function chooseSite (ctx, state, findSite) {
     return working('地盤・周囲・屋上まで受信済みの拠点候補を保存しました。', 'WATERGUARD_SITE_SELECTED')
   }
   // Discover another received surface, never infer an unreceived plot is air.
+  // The feet are read once: read for every cell and every comparison of the sort, they held the event loop 5-7 s a look
+  // (live 2026-11-29 20:55-20:57 JST, 「処理の停止を検知」 in chooseSite → position).
+  const here = ctx.getFeet()
   const cells = ctx.cells?.(), seen = new Set(state.search?.visited ?? [])
   const choices = (cells?.values ? [...cells.values()] : []).filter(p => !seen.has(`${Math.floor(p.x / 8)},${Math.floor(p.z / 8)}`) &&
-    Math.hypot(p.x - ctx.getFeet().x, p.z - ctx.getFeet().z) >= 8 &&
+    Math.hypot(p.x - here.x, p.z - here.z) >= 8 &&
     // A walk target needs room for the body only: under a forest canopy no cell had ten open above it, and the survey
     // stopped where it began (live 2026-11-29 19:38-19:55 JST, new forest start).
     Array.from({ length: 2 }, (_, n) => ctx.getBlock(p.x, p.y + n, p.z)).every(b => site.open(b) && !site.treePart(b)))
-  choices.sort((a, b) => Math.hypot(b.x - ctx.getFeet().x, b.z - ctx.getFeet().z) - Math.hypot(a.x - ctx.getFeet().x, a.z - ctx.getFeet().z))
+  choices.sort((a, b) => Math.hypot(b.x - here.x, b.z - here.z) - Math.hypot(a.x - here.x, a.z - here.z))
   const next = choices[0]
   if (next) {
     state.search ??= { visited: [] }
