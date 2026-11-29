@@ -155,7 +155,8 @@ test('in play with a weapon in the received inventory, the empty-handed rule doe
   assert.equal(armedInPlay({ playerWanted: true }, sword), true)
   assert.equal(armedInPlay({ playerWanted: true }, pick), false)
   assert.equal(armedInPlay({ playerWanted: true }, null), false)
-  assert.equal(armedInPlay({ playerWanted: true, inventoryUncertain: true }, sword), false)
+  // An unconfirmed transfer leaves the received sword in place: still armed (live 2026-11-29 11:40 JST death).
+  assert.equal(armedInPlay({ playerWanted: true, inventoryUncertain: true }, sword), true)
   assert.equal(armedInPlay({}, sword), false)
   const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/runtime/quarry-runtime.js'), 'utf8')
   assert.match(source, /function quarryCanSelectTarget[^\n]*!emptyHandedAllows\(target, state\)/)

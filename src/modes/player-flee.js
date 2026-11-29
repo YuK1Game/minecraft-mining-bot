@@ -194,7 +194,10 @@ function createPlayerFlee ({ getMode, shared, agent, travel = null, motion = nul
 
 // In play with a weapon in the received inventory: combat fights as usual, the
 // "nothing to lose" rule of the long-trip preparation does not apply.
-const armedInPlay = (shared, inventory) => shared?.playerWanted === true && !shared.inventoryUncertain && !unarmed(inventory)
+// An unconfirmed chest or placement transfer (shared.inventoryUncertain) leaves the sword where it was received: the
+// Bot counted as empty-handed then, combat stood down with EMPTY_HANDED_AVOID every 0.3 s, the retreat was cut off by
+// the next claim, and four zombies killed it with an iron sword in the bag (live 2026-11-29 11:40 JST).
+const armedInPlay = (shared, inventory) => shared?.playerWanted === true && !unarmed(inventory)
 
 // A hostile within melee contact (the caller asks for a weapon) is combat's, even while a
 // step away from another one is being walked: the stand-down covered the
