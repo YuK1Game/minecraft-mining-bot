@@ -122,3 +122,22 @@ test('the step walks aside once per request, not where it is not allowed, and no
   assert.equal(walks.length, 1)
   assert.equal(shared.standstillAside, undefined)
 })
+
+test('boxed in a pit, the place to stand instead is the nearest open ground, reached by the way that digs and stacks', async () => {
+  const { outTarget } = require('../src/modes/standstill-aside')
+  // Stone up to y 77, a 3×3 pit down to y 68.
+  const getBlock = (x, y, z) => { const pit = x >= 0 && x <= 2 && z >= 0 && z <= 2 && y >= 68; return y <= 77 && !pit ? { known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [] } : { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] } }
+  const feet = { x: 1.5, y: 68, z: 1.5 }
+  const pit = new Map(); for (let x = 0; x <= 2; x++) for (let z = 0; z <= 2; z++) pit.set(`${x},${z}`, { x, y: 68, z })
+  const out = outTarget({ cells: pit, feet, getBlock })
+  assert.equal(out.y, 78)
+  assert.ok(Math.hypot(out.x - 1, out.z - 1) <= 4, 'the rim of the pit, not somewhere far')
+  assert.equal(outTarget({ cells: pit, feet, getBlock: () => ({ known: false }) }), null, 'nothing unreceived is a place to stand')
+  const walks = [], shared = {}
+  let at = { ...feet }
+  const hands = { feet: () => at, block: getBlock, walk: async target => { walks.push(target); at = { x: target.x, y: target.y, z: target.z }; return true }, canMine: () => true, mine: async () => true, fill: () => 0 }
+  request(shared, { now: () => 0 })
+  const answer = await standAside({ shared, hands, getFeet: () => at, cells: () => pit, getBlock, cancelled: () => false, log: () => {}, walk: hands.walk }, { now: () => 0 })
+  assert.equal(answer?.phase, 'working')
+  assert.ok(at.y > 68, 'it left the bottom of the pit')
+})
