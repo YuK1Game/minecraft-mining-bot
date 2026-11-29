@@ -20,10 +20,32 @@ function undergroundCell (branch, feet) {
   const steps = mineSteps(plan, { layer: layer.id })
   const active = branch.segmentTask
   const working = active?.layer === layer.id && active.cursor === cursor && active.stepId === steps[cursor]?.id
-  return steps.slice(0, cursor + Number(working)).some((step, index) => {
-    if (progress?.blocked?.some(span => index >= span.fromCursor && index < span.toCursor)) return false
-    return stepCells(plan, step).clear.some(sameColumn)
-  })
+  const end = cursor + Number(working)
+  return (columnSteps(plan, layer.id, steps).get(`${x},${z}`) ?? []).some(index =>
+    index < end && !progress?.blocked?.some(span => index >= span.fromCursor && index < span.toCursor))
+}
+
+// The steps that clear each column of a layer, worked out once per plan. Every look at "inside the mine" built the
+// cells of every finished step again (1260 of them on the upper layer), several times a second; the process held the
+// event loop and grew to 3.5 GB before it stopped answering (live 2026-11-29 10:26 JST, stalls in stepCells).
+const COLUMN_STEPS = new WeakMap()
+function columnSteps (plan, layerId, steps) {
+  let byLayer = COLUMN_STEPS.get(plan)
+  if (!byLayer) { byLayer = new Map(); COLUMN_STEPS.set(plan, byLayer) }
+  const cacheKey = `${plan.id}:${layerId}:${steps.length}`, layerKey = cacheKey
+  let columns = byLayer.get(layerKey)
+  if (!columns) {
+    columns = new Map()
+    steps.forEach((step, index) => {
+      for (const p of stepCells(plan, step).clear) {
+        const id = `${p.x},${p.z}`, list = columns.get(id)
+        if (!list) columns.set(id, [index])
+        else if (list[list.length - 1] !== index) list.push(index)
+      }
+    })
+    byLayer.set(layerKey, columns)
+  }
+  return columns
 }
 
 // A durable mine belongs to one world and one bounded footprint. A low Y in
