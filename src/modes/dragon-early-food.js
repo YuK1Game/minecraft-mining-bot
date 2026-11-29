@@ -93,6 +93,22 @@ async function provisionFood (ctx, wanted = 32) {
   const state = ctx.memory.early ??= {}
   const origin = ctx.shared.playerHouse?.origin
   const feet = ctx.getFeet()
+  // With no house yet (a fresh start) there is no kitchen: the hunt alone feeds, and raw meat is eaten as it is
+  // (raw-meat-keep.js keeps it only for a house's furnace). Waiting for a house held a Bot at health 4, hunger 16
+  // and no food (live 2026-11-29 20:03-20:09 JST, 「食料を用意する本拠点を確認します」).
+  if (feet && !origin) {
+    const forage = ctx.operations.foraging, plan = forage?.preview?.({ stockpile: true })
+    const reach = foodReach(ctx.shared, { now: ctx.now })
+    if (plan?.ready && !reach.given(plan.target?.runtimeId)) {
+      const stop = () => forage.stop('食料集めを中断しました。')
+      ctx.signal?.addEventListener?.('abort', stop, { once: true })
+      let hunt
+      try { hunt = await forage.execute({ stockpile: true, timeoutMs: 12000 }) } finally { ctx.signal?.removeEventListener?.('abort', stop) }
+      reach.note(hunt, ctx.getFeet?.())
+      return pending('拠点がまだないため、狩りで得た肉をそのまま食べます。')
+    }
+    return pending('拠点がまだないため、近くの動物を探して狩ります。')
+  }
   if (!feet || !origin) return pending('食料を用意する本拠点を確認します。')
   const here = distance(feet, origin) < 25
   const raw = items.find(item => MEAT.test(item.name) && item.count > 0)
