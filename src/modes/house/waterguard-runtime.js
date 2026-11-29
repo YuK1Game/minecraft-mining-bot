@@ -290,7 +290,12 @@ async function runWaterguard (ctx, options = {}) {
     state.failures[step.id] = { tries: Math.min(3, (state.failures[step.id]?.tries ?? 0) + 1), code: out?.code }
     return result(waiting(out?.reason ?? '整地する地面への足場と視線を確認します。', out?.code ?? 'WATERGUARD_CUT_BLOCKED'))
   }
-  const candidates = prep.steps.length ? [prepStep(prep.steps[0], state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures,
+  // The nearest fill whose cell below already stands, not always the first in row order: an unreachable first cell held
+  // the fill for half an hour (live 2026-11-30 00:05-00:35 JST, 159 cells left, 「施工場所までの安全な経路とクリック面を確認します」).
+  const fillAt = ctx.getFeet(), fillFar = s => fillAt ? Math.hypot(s.position.x + 0.5 - fillAt.x, s.position.y - fillAt.y, s.position.z + 0.5 - fillAt.z) : 0
+  const fillSupported = s => { const b = ctx.getBlock(s.position.x, s.position.y - 1, s.position.z); return site.ground(b) || b?.name === 'minecraft:cobblestone' }
+  const fillNext = prep.steps.length ? prep.steps.filter(s => s.kind === 'ground' && (state.failures[s.id]?.tries ?? 0) < 3 && fillSupported(s)).sort((a, b) => fillFar(a) - fillFar(b))[0] ?? prep.steps[0] : null
+  const candidates = prep.steps.length ? [prepStep(fillNext, state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures,
     accept: step => (!phase.expanding || step.component === 'floor' && step.kind === 'place') && (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
   if (candidates.length) {
     let chosen = null, supply = null
