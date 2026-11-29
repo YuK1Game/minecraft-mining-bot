@@ -227,7 +227,15 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(branch.segmentTask){
     const task=branch.segmentTask,current=mineSteps(branch.plan,{layer:task.layer})[branch.progress[task.layer]?.cursor]
     if(current?.id!==task.stepId || task.cursor!==branch.progress[task.layer]?.cursor)return outcome(blocked('MINE_ACTIVE_STEP_MISMATCH','保存した未完区間を現在の施工順と照合します。','owner_released'))
-    const prepared=await prepare(ctx,branch,task.layer,{blockName:remainingPickBlock(ctx,branch,current)})
+    let prepared=await prepare(ctx,branch,task.layer,{blockName:remainingPickBlock(ctx,branch,current)})
+    // The face needs a pick that is itself being gathered from this mine (mine-tools.js MINE_TOOL_UNAVAILABLE): the
+    // section is closed as a hazard rather than waiting on a pick that this wait keeps from being made (live
+    // 2026-11-29 10:48-10:53 JST, gold ore in upper:branch-104-right on the way to the first iron pickaxe).
+    if(prepared?.code==='MINE_TOOL_UNAVAILABLE' && ['branch','main'].includes(current?.kind) && !task.closingHazard){
+      branch.segmentTask={...task,closingHazard:true,hazardCode:'MINE_TOOL_UNAVAILABLE'}
+      if(!await save(ctx,branch))return outcome(blocked('MINE_CHECKPOINT','ハザード支線の埋戻し状態を保存します。','owner_released'))
+      prepared={...results.completed('MINE_TOOL_HAZARD_CLOSE'),serverConfirmed:true}
+    } else if(prepared?.code==='MINE_TOOL_UNAVAILABLE' && task.closingHazard) prepared={...results.completed('MINE_TOOL_HAZARD_CLOSE'),serverConfirmed:true}
     if(!received(prepared) && live(ctx) && ctx.shared){
       // Which supply holds the finish: the message alone said only 「補給します」 for half an hour (live 2026-11-29 02:45-03:15 JST).
       const sig=`${prepared?.code??'?'}:${String(prepared?.detail??prepared?.result?.detail??'').slice(0,60)}`
