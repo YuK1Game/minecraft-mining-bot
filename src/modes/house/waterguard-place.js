@@ -6,7 +6,9 @@ const { visibleWaterguardFace } = require('../../actions/waterguard-geometry')
 const { interactionSightError } = require('../../actions/interaction-sight')
 const { clearableSitePlant: sitePlant } = require('../../quarry/storage/storage-site-terrain')
 // A tree on the plot is cut like a plant (waterguard-site.js treePart).
-const clearableSitePlant = block => sitePlant(block) || require('./waterguard-site').treePart(block)
+// Any plant the site counts as open (leaf litter, short grass, flowers) is cleared like a site plant: leaf litter stood in two
+// fill cells as 「WATERGUARD_TARGET_OCCUPIED」 to the end (live 2026-11-30 00:45-00:53 JST, 5 cells left).
+const clearableSitePlant = block => sitePlant(block) || require('./waterguard-site').treePart(block) || block?.known === true && !/^minecraft:(?:air|cave_air|void_air)$/.test(block.name ?? '') && require('./waterguard-site').open(block)
 const { placementClicks, placementPlan, canPlaceFrom, nearbyStands, standable, plainAir, eyeAt, read } = require('./waterguard-placement-plan')
 const { createWaterguardApproach } = require('./waterguard-approach')
 const key = at => `${at.x},${at.y},${at.z}`
@@ -19,7 +21,7 @@ const normalize = step => step.kind !== 'ground' ? step : { ...step, kind: 'plac
 // (actions/mining.js site_levelling: sand, gravel, mud, snow and the rest that the ordinary rule refused; user 2026-11-29
 // 23:16 JST: 「整地するにはすべてのブロックが掘れないとまずい」).
 function mineTarget (position, named) {
-  if (/_leaves$|^minecraft:vine$/.test(named)) return { ...position, accessPreparation: 'tree_access', expectedName: named }
+  if (/_leaves$|^minecraft:(?:vine|leaf_litter)$/.test(named)) return { ...position, accessPreparation: 'tree_access', expectedName: named }
   if (/_(?:log|stem)$/.test(named) || !named) return position
   return { ...position, accessPreparation: 'site_levelling', expectedName: named }
 }
