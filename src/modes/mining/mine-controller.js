@@ -298,10 +298,15 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   // entrance each ended 「探していたものが見つかったため、長距離移動を取り消します」, the next tick answered
   // 「採掘場の確認を続けます（MINE_POSITION_UNCONFIRMED）」 (this entry), and the search began again at the entrance,
   // where no log is within its 12 cells. No log was taken in 14 minutes.
-  if(branch.lobbyReady?.[layer] && !stockIsChecked(ctx,branch,layer)){
+  // A shaft that needs ladders to be whole again (a rung lost) is not read through: the supplies below make the ladders
+  // and the shaft work places them (live 2026-11-29 14:04-14:07 JST, 「保管した鉱石を…確認します」 at the top, no ladder).
+  const needsLadders=out=>out?.code==='MINE_LADDER_SUPPLY'
+  stock: if(branch.lobbyReady?.[layer] && !stockIsChecked(ctx,branch,layer)){
     const entered=await enterRepairing(ctx,branch,layer)
+    if(needsLadders(entered))break stock
     if(!received(entered))return outcome(entered)
     const stocked=await checkStock(ctx,branch,layer)
+    if(needsLadders(stocked))break stock
     if(!received(stocked))return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')
     if(count(ctx,resource)>=targetHeld){const out=await leaveMine(ctx,branch);return received(out)&&live(ctx)?{done:true,reason:`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`,result:results.completed('MINE_SUPPLY_DELIVERED')}:outcome(out)}
   }
