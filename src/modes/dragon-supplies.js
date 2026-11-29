@@ -143,8 +143,10 @@ function createDragonSupplies (ctx) {
   }
   // A stone sword when no weapon is carried (carry-weapon.js), by the same ways.
   function weapon () {
-    const want = getInventory() ? weaponWanted(rows(), held, { table: () => held('crafting_table') > 0 || !!bench.tableNear() }) : false
+    const want = getInventory() ? weaponWanted(rows(), held, { table: () => held('crafting_table') > 0 || !!bench.tableNear(), wooden: ctx.shared.waterguardAutoBuild === true }) : false
     if (!want) return null
+    ctx.shared.dragonSwordItem = want === 'make_wooden' ? 'wooden_sword' : 'stone_sword'
+    if (want === 'make_wooden') return wayTo('make', SWORD, SWORD_WOOD)
     const way = wayTo(want, SWORD, SWORD_WOOD)
     if (way || want !== 'make') return way
     // Unarmed with the parts carried, a spent way is tried again every five minutes: being unarmed is what kills
@@ -176,7 +178,7 @@ function createDragonSupplies (ctx) {
   // The step of the runtime before other work (dragon-runtime.js): null with a weapon carried or no way to one.
   async function arm (way = weapon()) {
     if (!way) return null
-    await own('stone_sword', way, SWORD_WOOD, SWORD_SAYS)
+    await own(ctx.shared.dragonSwordItem ?? 'stone_sword', way, SWORD_WOOD, SWORD_SAYS)
     return { phase: 'working', reason: '武器がないため、石の剣を用意しています。' }
   }
   async function fill (name) {

@@ -18,14 +18,19 @@
 // 'wood' with too little (the caller fetches a log where that is a short walk). Otherwise false.
 const { unarmed } = require('./player-flee')
 
-const COBBLE = 2, STICK_PLANKS = 2, TABLE_PLANKS = 4
+const COBBLE = 2, STICK_PLANKS = 2, TABLE_PLANKS = 4, WOOD_SWORD_PLANKS = 2
 
 // items: the received inventory rows. held(name): the count of a kit name ('cobblestone', 'stick', 'planks', 'log').
 // table(): a crafting table is carried or stands near (asked only of a bag with no weapon and the cobblestone).
-function weaponWanted (items, held, { table = () => false } = {}) {
-  if (!Array.isArray(items) || !unarmed({ items }) || held('cobblestone') < COBBLE) return false
+function weaponWanted (items, held, { table = () => false, wooden = false } = {}) {
+  if (!Array.isArray(items) || !unarmed({ items })) return false
   const wood = held('planks') + 4 * held('log')
-  return wood >= (held('stick') >= 1 ? 0 : STICK_PLANKS) + (table() ? 0 : TABLE_PLANKS) ? 'make' : 'wood'
+  const stick = held('stick') >= 1 ? 0 : STICK_PLANKS, bench = () => table() ? 0 : TABLE_PLANKS
+  if (held('cobblestone') >= COBBLE) return wood >= stick + bench() ? 'make' : 'wood'
+  if (!wooden) return false
+  // No cobblestone (a fresh start, or a death that took it): a wooden sword of the wood carried, rather than none. Unarmed
+  // with 11 logs carried, a creeper's blast and a skeleton's arrows went unanswered (live 2026-11-29 21:54 JST).
+  return wooden && wood >= WOOD_SWORD_PLANKS + stick + bench() ? 'make_wooden' : false
 }
 
 module.exports = { weaponWanted }
