@@ -16,8 +16,12 @@ const TREE = /^minecraft:(?:[a-z_]+_log|[a-z_]+_leaves|mangrove_roots|muddy_mang
 const treePart = b => b?.known === true && !b.protected && !b.protectionSource && TREE.test(b.name ?? '') && !/stripped_/.test(b.name ?? '')
 const open = b => dry(b) && !b.protected && !b.protectionSource && (AIR.test(b.name ?? '') || PLANT.test(b.name ?? '') || treePart(b))
 const fullShapes = new Map()
-function ground (b) {
-  if (!dry(b) || b.boundingBox !== 'block' || !TERRAIN.test(b.name ?? '') || b.protected || b.protectionSource) return false
+// Any natural full block the levelling rule digs (quarry-rules.js levellingRule, actions/mining.js site_levelling) counts:
+// snow blocks, packed mud, sandstone and the like were refused as the plot's ground (user 2026-11-29 23:16 JST:
+// 「整地するにはすべてのブロックが掘れないとまずい」). Falling blocks are cut but never stood on, and placed cobblestone is the build's.
+const { levellingRule, isGravityName } = require('../../quarry/quarry-rules')
+const levellable = b => levellingRule(b?.name ?? '').kind === 'dig' && !/^minecraft:(?:cobblestone|cobbled_deepslate|magma)$/.test(b?.name ?? '')
+function fullBlock (b) {
   const id = `${b.name}:${JSON.stringify(b.properties)}`
   if (!fullShapes.has(id)) {
     const boxes = receivedBoxes(b)
@@ -25,6 +29,14 @@ function ground (b) {
     if (fullShapes.size > 256) fullShapes.delete(fullShapes.keys().next().value)
   }
   return fullShapes.get(id) === true
+}
+// A block the levelling cuts from above the floor: natural, full, dry and unprotected.
+function cuttable (b) {
+  return dry(b) && b.boundingBox === 'block' && !b.protected && !b.protectionSource && (TERRAIN.test(b.name ?? '') && !/^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(b.name ?? '') || levellable(b)) && fullBlock(b)
+}
+function ground (b) {
+  if (!dry(b) || b.boundingBox !== 'block' || !(TERRAIN.test(b.name ?? '') || levellable(b) && !isGravityName(b.name ?? '')) || b.protected || b.protectionSource) return false
+  return fullBlock(b)
 }
 const MAX_CUT = 4, MAX_FILL = 3, WATER_REACH = 16
 const tagged = origin => origin?.blueprint === ID
@@ -148,7 +160,7 @@ function preparationSteps (origin, getBlock) {
       if (block?.known !== true) return { blocked: position, code: 'WATERGUARD_SITE_UNKNOWN', steps: result }
       // Only natural ground and trees: the blueprint's blocks (cobblestone and its shapes, chests, doors) are never cut,
       // and anything else is left to the blueprint's own placement check.
-      if (!treePart(block) && !(ground(block) && !/^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(block.name ?? ''))) continue
+      if (!treePart(block) && !cuttable(block)) continue
       result.push({ id: `cut:${key(position)}`, kind: 'cut', position, cells: [position], component: 'site.cut', stage: 'B0' })
     }
   }
@@ -171,4 +183,4 @@ function preparationSteps (origin, getBlock) {
   return { steps: result, blocked: null }
 }
 
-module.exports = { treePart, ID, tagged, open, ground, protectedAreas, findWaterguardSite, preparationSteps, reservedCell, siteBounds }
+module.exports = { treePart, cuttable, ID, tagged, open, ground, protectedAreas, findWaterguardSite, preparationSteps, reservedCell, siteBounds }

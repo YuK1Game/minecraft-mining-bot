@@ -15,6 +15,15 @@ const knownInventory = inventory => inventory?.known === true && inventory.uncer
 const count = (inventory, name) => (inventory?.items ?? []).filter(item => item.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0)
 const normalize = step => step.kind !== 'ground' ? step : { ...step, kind: 'place', dependencies: [], expectedCells: [{ id: step.id, position: step.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {} }] }
 
+// How a cell of the plot is mined: leaves and vines as a tree's way, logs as wood, and every other block as levelling
+// (actions/mining.js site_levelling: sand, gravel, mud, snow and the rest that the ordinary rule refused; user 2026-11-29
+// 23:16 JST: 「整地するにはすべてのブロックが掘れないとまずい」).
+function mineTarget (position, named) {
+  if (/_leaves$|^minecraft:vine$/.test(named)) return { ...position, accessPreparation: 'tree_access', expectedName: named }
+  if (/_(?:log|stem)$/.test(named) || !named) return position
+  return { ...position, accessPreparation: 'site_levelling', expectedName: named }
+}
+
 function placementItem (step, inventory) {
   const accepts = name => step.item === 'bed' ? /^minecraft:(?:bed|[a-z_]+_bed)$/.test(name) : itemMatches(step.item, name)
   return (inventory?.items ?? []).filter(item => item.count > 0 && accepts(item.name)).sort((a, b) => Number(b.slot < 9) - Number(a.slot < 9) || b.count - a.count)[0]?.name ?? null
@@ -170,7 +179,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     const position = step.position, block = read(getBlock, position)
     if (plainAir(block)) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true, alreadyDone: true })
     const site = require('./waterguard-site')
-    if (!site.ground(block) && !site.treePart(block) && !sitePlant(block)) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position })
+    if (!site.cuttable(block) && !site.ground(block) && !site.treePart(block) && !sitePlant(block)) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position })
     if (typeof house.mine !== 'function') return answer('blocked', 'WATERGUARD_PORTS_REQUIRED')
     const point = { x: position.x + 0.5, y: position.y + 0.5, z: position.z + 0.5 }
     const clearView = feet => !interactionSightError(p => read(getBlock, p), eyeAt(feet), point, position)
@@ -186,7 +195,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       // Leaves are refused by the ordinary harvest rule unless the dig says it clears a tree's way (actions/mining.js
       // tree_access): the plot's leaves stood uncut 「LEAF_HARVEST_DISABLED」 (live 2026-11-29 21:22-21:23 JST).
       const named = read(getBlock, position)?.name ?? ''
-      const mined = await house.mine(/_leaves$|^minecraft:vine$/.test(named) ? { ...position, accessPreparation: 'tree_access', expectedName: named } : position)
+      const mined = await house.mine(mineTarget(position, named))
       if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
       lastWhy = house.why?.() ?? lastWhy
     }
@@ -200,7 +209,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
       if (out?.ok && clearView(getFeet()) && !cancelled()) {
         const named = read(getBlock, position)?.name ?? ''
-        const mined = await house.mine(/_leaves$|^minecraft:vine$/.test(named) ? { ...position, accessPreparation: 'tree_access', expectedName: named } : position)
+        const mined = await house.mine(mineTarget(position, named))
         if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
       }
     }
@@ -222,7 +231,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
           if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
           if (!await approach.go(feet) || !clearableSitePlant(read(getBlock, cell.position))) continue
           const named = read(getBlock, cell.position)?.name ?? ''
-          cleared = await house.mine(/_leaves$|^minecraft:vine$/.test(named) ? { ...cell.position, accessPreparation: 'tree_access', expectedName: named } : cell.position) && plainAir(read(getBlock, cell.position))
+          cleared = await house.mine(mineTarget(cell.position, named)) && plainAir(read(getBlock, cell.position))
           break
         }
         if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED')

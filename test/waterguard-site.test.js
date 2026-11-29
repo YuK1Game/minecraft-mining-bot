@@ -127,3 +127,15 @@ test('a hilly plot is levelled first: natural ground above the floor and trees o
   for (const step of prep.steps) f.set(step.position, received('air'))
   assert.ok(site.preparationSteps(origin, f.getBlock).steps.every(step => step.kind !== 'cut'))
 })
+test('sand, gravel and snow above the floor are levelled too, and falling blocks never count as ground under it', async () => {
+  const f = flat()
+  f.set({ x: 3, y: 64, z: 3 }, received('sand'))
+  f.set({ x: 4, y: 64, z: 3 }, received('gravel'))
+  f.set({ x: 5, y: 64, z: 3 }, received('snow'))
+  const origin = { x: 0, y: 64, z: 0, blueprint: model.ID, rotation: 0 }
+  const cuts = site.preparationSteps(origin, f.getBlock).steps.filter(step => step.kind === 'cut').map(step => key(step.position))
+  for (const at of ['3,64,3', '4,64,3', '5,64,3']) assert.ok(cuts.includes(at), `${at} is cut`)
+  assert.equal(site.ground(received('sand')), false)
+  assert.equal(site.cuttable(received('sand')), true)
+  assert.equal(site.cuttable(received('cobblestone')), false, 'the build\'s own cobblestone is never cut')
+})
