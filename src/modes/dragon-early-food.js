@@ -131,6 +131,24 @@ async function provisionFood (ctx, wanted = 32) {
       return pending((await ctx.supplies.acquire(lack.name, lack.count)).reason)
     }
   }
+  // No registered house, but the base being built has a furnace standing: the meat is cooked there (early-kitchen.js).
+  const kitchens = require('./early-kitchen'), kitchen = homeless ? kitchens.earlyKitchen(ctx) : null
+  const keptForKitchen = kitchens.noteKitchen(ctx, kitchen)
+  if (keptForKitchen && raw) {
+    const hurt = Number(ctx.runtime.raw()?.health) <= 12
+    const atKitchen = Math.hypot(feet.x - kitchen.origin.x - 8, feet.z - kitchen.origin.z - 8) < 25
+    if (hurt || require('./cook-trip').cookNow({ raw: rawCount, here: atKitchen, huntReady })) {
+      const amount = Math.min(8, rawCount, Math.max(1, wanted - count), raw.count)
+      const lack = require('./cook-fuel').fuelWanted(items, amount, ctx)
+      if (lack) return pending((await ctx.supplies.acquire(lack.name, lack.count)).reason)
+      const fuel = require('./cook-fuel').cookFuel(items, amount)
+      const out = await kitchens.cookAtKitchen(ctx, kitchen, { raw, amount, fuel })
+      if (out.cooked > 0) return pending('建設中の拠点のかまどで肉を焼きました。', partial('FOOD_COOKED', { progress: { cooked: out.cooked }, remaining: left('receive') }))
+      if (out.moving) return pending('建設中の拠点のかまどへ肉を焼きに戻っています。', partial('COOK_RETURN', { remaining: left('return') }))
+      ctx.log?.(`プレイヤーモード: 建設中の拠点のかまどで調理できません（${out.reason}）`)
+      return pending(`建設中の拠点のかまどで調理をやり直します。（${out.reason}）`, failed('COOK_NOTHING', { remaining: left('cook'), detail: out.reason }))
+    }
+  }
   if (!homeless && (bread || require('./cook-trip').cookNow({ raw: rawCount, here, huntReady })) && !spent) {
     // The thing the cook needs, from its received blocks now (dragon-home-use.js): never from the house's record.
     const thing = bread ? 'table' : 'furnace'

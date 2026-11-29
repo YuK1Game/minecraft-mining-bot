@@ -22,9 +22,15 @@ const HUNGER = 10, HEALTH = 12
 // Only while the expedition owns the work: its food step is the one that carries the meat to the furnace. While the
 // ordinary work runs (the house is being built or repaired) nothing cooks, and kept meat only kept the Bot hungry
 // (live 2026-11-19 15:40-15:55 JST: raw meat 6, cooked 0, hunger 12 and health 15 in a tunnel, no regeneration).
-const keeping = (shared, { hunger, health }) => shared?.playerWanted === true && shared.botMode === 'player' && !!shared.playerHouse?.origin &&
-  shared.dragonOwnsWork?.() === true &&
-  Number.isFinite(hunger) && hunger >= HUNGER && Number.isFinite(health) && health > HEALTH
+//
+// With the furnaces of a base still being built near by (early-kitchen.js), the meat is kept for them too, and also
+// when the Bot is hurt: eaten raw one piece at a time at health 11 it never brought the hunger to where health comes
+// back, and nothing was ever cooked (live 2026-11-30 06:39-07:09 JST). Starving (hunger under HUNGER) still eats it.
+const keeping = (shared, { hunger, health }) => {
+  if (!(shared?.playerWanted === true && shared.botMode === 'player' && shared.dragonOwnsWork?.() === true && Number.isFinite(hunger) && hunger >= HUNGER)) return false
+  if (require('./early-kitchen').kitchenKeeps(shared)) return true
+  return !!shared.playerHouse?.origin && Number.isFinite(health) && health > HEALTH
+}
 
 // The items a snack may take: all of them, or all but the raw meat.
 function snackItems (shared, vitals, items = []) {
