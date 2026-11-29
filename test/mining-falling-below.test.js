@@ -84,7 +84,12 @@ test('levelling a site digs every natural block the quarry digs, and nothing it 
   }
   // Rock and ore still need the pickaxe they need anywhere.
   for (const name of ['stone', 'sandstone', 'terracotta', 'iron_ore']) assert.equal(ask(name).ready, false, name)
-  for (const name of ['chest', 'crafting_table', 'torch', 'oak_door', 'mob_spawner', 'bedrock', 'redstone_wire', 'oak_log', 'oak_leaves']) assert.equal(ask(name).ready, false, name)
+  for (const name of ['chest', 'crafting_table', 'torch', 'oak_door', 'mob_spawner', 'bedrock', 'redstone_wire']) assert.equal(ask(name).ready, false, name)
+  // A plot's trees go with the plot (live 2026-11-30 00:54 JST: leaf litter stood 「LEAF_HARVEST_DISABLED」), by either request.
+  for (const name of ['oak_log', 'oak_leaves', 'leaf_litter', 'azalea', 'mangrove_roots']) { const out = ask(name); assert.equal(out.ready, true, name + ': ' + JSON.stringify(out.errors)) }
+  for (const name of ['oak_leaves', 'leaf_litter']) { const f = fixture(); f.set(f.target, name); const out = f.mining.preview([{ ...f.target, accessPreparation: 'tree_access', expectedName: 'minecraft:' + name }]); assert.equal(out.ready, true, name + ': ' + JSON.stringify(out.errors)) }
+  const plain = fixture(); plain.set(plain.target, 'oak_leaves')
+  assert.equal(plain.mining.preview([plain.target]).ready, false, 'an ordinary request still leaves leaves alone')
   // The block must be the one the caller received, and an ordinary request is as it was.
   const changed = fixture(); changed.set(changed.target, 'sand')
   assert.equal(changed.mining.preview([{ ...changed.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt' }]).ready, false)

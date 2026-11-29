@@ -263,8 +263,11 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     // getting down is not harvesting; the quarry never handles leaves), or blocking
     // sight to a log during tree cutting (`tree_access`, user spec 2026-11-27).
     const leafDown = target.accessPreparation === 'travel_down' && harvestRule.reason === 'LEAF_HARVEST_DISABLED' && /leaves$/.test(block.name ?? '')
-    const leafTree = target.accessPreparation === 'tree_access' && harvestRule.reason === 'LEAF_HARVEST_DISABLED' && /^minecraft:[a-z0-9_]+_leaves$/.test(block.name ?? '') && block.protected !== true && !block.protectionSource && !block.extra?.length
-    if (['WOOD_HARVEST_DISABLED', 'LEAF_HARVEST_DISABLED'].includes(harvestRule.reason) && !logAllowed && !leafDown && !leafTree) throw Object.assign(new Error(harvestRule.reason), { code: harvestRule.reason })
+    const leafTree = target.accessPreparation === 'tree_access' && harvestRule.reason === 'LEAF_HARVEST_DISABLED' && /^minecraft:(?:[a-z0-9_]+_leaves|leaf_litter|azalea|flowering_azalea)$/.test(block.name ?? '') && block.protected !== true && !block.protectionSource && !block.extra?.length
+    // Levelling a plot clears its trees too (`plotTree` below): the rule against harvesting wood and leaves is about
+    // what a quarry takes, not about what stands where a house is built (leaf litter on the plot stood
+    // 「LEAF_HARVEST_DISABLED」, live 2026-11-30 00:54-00:59 JST at (15338, 77, 11504)).
+    if (['WOOD_HARVEST_DISABLED', 'LEAF_HARVEST_DISABLED'].includes(harvestRule.reason) && !logAllowed && !leafDown && !leafTree && target.accessPreparation !== 'site_levelling') throw Object.assign(new Error(harvestRule.reason), { code: harvestRule.reason })
     const name = blockName(block)
     if (target.accessPreparation === 'tree_access' && (!(isDryAccessPlant(block) || leafTree) || block.name !== target.expectedName)) throw new Error('準備採掘の植物が変更されたか、乾いた未保護の植物ではありません。')
     const ownedBed = target.accessPreparation === 'owned_bed' && name === 'bed' && block.name === target.expectedName && typeof verifyOwnedBed === 'function' && verifyOwnedBed(state, target, block) === true
@@ -329,8 +332,9 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     // ground by one list (house/waterguard-site.js) and this file dug by another, and the build stood on each block
     // only one of them knew (short_grass, 22:58-23:04 JST). The quarry's table of what may be dug decides here too.
     const levelRule = target.accessPreparation === 'site_levelling' ? levellingRule(block.name) : null
-    const levelling = levelRule?.kind === 'dig' && block.name === target.expectedName && block.protected !== true && !block.protectionSource && !isProtected(target, state, block)
-    if (target.accessPreparation === 'site_levelling' && !levelling) throw new Error(`整地では掘らないブロックです: ${name}（${levelRule?.kind === 'dig' ? '保護されているか、受信した種類が変わりました' : levelRule?.reason ?? '不明'}）`)
+    const plotTree = ['WOOD_HARVEST_DISABLED', 'LEAF_HARVEST_DISABLED'].includes(harvestRule.reason)
+    const levelling = (levelRule?.kind === 'dig' || levelRule && plotTree) && block.name === target.expectedName && block.protected !== true && !block.protectionSource && !isProtected(target, state, block)
+    if (target.accessPreparation === 'site_levelling' && !levelling) throw new Error(`整地では掘らないブロックです: ${name}（${levelRule?.kind === 'dig' || plotTree ? '保護されているか、受信した種類が変わりました' : levelRule?.reason ?? '不明'}）`)
     if (levelling && levelRule.needs === 'pickaxe' && pickTier(state) < levelRule.tier) throw new Error(`適切なツルハシの装備を確認できません: ${name}`)
     if (!farmHarvest && !endTarget && !quarry && !levelling && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
     if (clearance && (block.name !== 'minecraft:stone' || block.runtimeId !== target.expectedRuntimeId || block.protected === true || block.protectionSource || block.natural === false || isProtected(target, state, block))) throw new Error('Stone clearance target changed or is protected')
