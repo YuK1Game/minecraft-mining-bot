@@ -13,6 +13,8 @@ const failure = (code, message) => Object.assign(new Error(message), { code })
 const copy = value => structuredClone(value)
 const moving = status => ['moving', 'settling'].includes(status?.phase)
 
+const RETRY_MS = 5000
+
 function loadStations (file) {
   try {
     if (fs.statSync(file).size > 1024 * 1024) return { version: 1, records: [] }
@@ -201,7 +203,11 @@ function createPlayerWorkstationRuntime ({ shared, getState, getBlock, getMotion
     } catch (error) {
       if (signal?.aborted || blocked() || ['ABORTED', 'STATION_INTERRUPTED'].includes(error.code)) throw error
       record.attempts = (record.attempts ?? 0) + 1
-      record.retryAt = now() + (record.attempts < 3 ? 60000 : 600000)
+      // While a table near by is due another try the crew makes no new one and waits (observe: `retryTable`). A minute
+      // between tries was three minutes of standing for a table that could not be mined at all (live 2026-11-30
+      // 07:50-07:52 JST, (15315, 72, 11504) STATION_MINING_DENIED, 77 looks of 「仮設の作業台は回収待ちです」).
+      // The three tries now follow one another; after them the table is left for ten minutes and work goes on.
+      record.retryAt = now() + (record.attempts < 3 ? RETRY_MS : 600000)
       record.lastCode = error.code ?? 'STATION_RECOVERY_FAILED'
       await save()
       say(`${record.item === 'minecraft:crafting_table' ? '作業台' : 'かまど'}は回収待ちです (${record.position.x}, ${record.position.y}, ${record.position.z}): ${record.lastCode}`)
