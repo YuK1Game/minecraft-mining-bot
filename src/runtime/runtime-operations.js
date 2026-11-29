@@ -809,6 +809,9 @@ function createRuntimeOperations (rt) {
         })
       },
       previewPlace: data => rt.interactions.previewPlace(data),
+      // The received Chest block entities' partner (waterguard-chest-evidence.js). Missing here, every dense pair named
+      // no partner and a 54-slot starter pair never proved (live 2026-11-30 02:01-02:57 JST).
+      chestPair: at => rt.interactions.chestPair?.(at) ?? null,
       // The starter house: any face of a received block (actions/house-placement.js).
       placeHouseBlock: data => { rt.requireIdle(); rt.crafting.closeContainer(); return rt.interactions.placeHouseBlock(data) },
       previewHouseBlock: data => rt.interactions.previewHouseBlock(data),
