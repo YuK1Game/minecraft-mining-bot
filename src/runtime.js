@@ -2592,10 +2592,8 @@ function createRuntime (host) {
       return
     }
     if (!replaying && !disposing) mining?.applyPacket?.(name, packet)
-    // Host has already decoded these into World. Only the active mining
-    // observer consumes whole terrain packets; the other controllers poll
-    // received blocks or handle the small block-update packets below.
-    if (name === 'level_chunk' || name === 'subchunk') return
+    // Host decoded these into World; only mining and the chest-pair evidence read whole terrain packets.
+    if (name === 'level_chunk' || name === 'subchunk') return void interactions?.observeChunk?.(name, packet)
     if (!replaying) logCreeperFuse(name, packet)
     if (!replaying && name === 'mob_effect') {
       if (!disposing) { selfEffectEvents.observe(packet); selfResistance.observe(packet); selfSlowFalling.observe(packet) }
