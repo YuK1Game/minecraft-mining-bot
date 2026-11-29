@@ -183,7 +183,8 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         for (const feet of candidates) {
           if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
           if (!await approach.go(feet) || !clearableSitePlant(read(getBlock, cell.position))) continue
-          cleared = await house.mine(cell.position) && plainAir(read(getBlock, cell.position))
+          const named = read(getBlock, cell.position)?.name ?? ''
+          cleared = await house.mine(/_leaves$|^minecraft:vine$/.test(named) ? { ...cell.position, accessPreparation: 'tree_access', expectedName: named } : cell.position) && plainAir(read(getBlock, cell.position))
           break
         }
         if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED')

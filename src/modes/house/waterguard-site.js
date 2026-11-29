@@ -141,7 +141,9 @@ function preparationSteps (origin, getBlock) {
     const top = origin.y + (rim || !floor.has(key(at)) ? 0 : -1)
     // Up to the roof's walking height (Y6), which is reached from the ground: higher leaves on a blueprint cell are cut
     // as that cell is built (waterguard-place.js), and the plot's ground never rises more than MAX_CUT above the floor.
-    for (let y = origin.y + 6; y > top; y--) {
+    // Up to +4: the leaves at +5 and +6 hang where only the roof's own blocks go, and those cells clear their leaves as they
+    // are built; from the ground they were out of reach (live 2026-11-29 22:34-22:38 JST, 65 cuts left, all leaves at +5/+6).
+    for (let y = origin.y + 4; y > top; y--) {
       const position = { ...at, y }, block = getBlock(position.x, y, position.z)
       if (block?.known !== true) return { blocked: position, code: 'WATERGUARD_SITE_UNKNOWN', steps: result }
       // Only natural ground and trees: the blueprint's blocks (cobblestone and its shapes, chests, doors) are never cut,
