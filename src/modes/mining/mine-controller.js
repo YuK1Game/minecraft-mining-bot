@@ -118,7 +118,7 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
     return {...results.partial('MINE_SEGMENT_CLOSED',{progress:{layer,cursor:branch.progress[layer].cursor}}),serverConfirmed:true}
   }
   if(closingHazard && ['branch','main'].includes(step.kind) && typeof state.skipMineSegment==='function'){
-    return closeHazardBranch(hazardCode??'MINE_HAZARD',branch.failures[step.segmentId]??4)
+    return closeHazardBranch(hazardCode??'MINE_HAZARD',Math.max(3,branch.failures[step.segmentId]??4))
   }
   const out=await excavateSegment(ctx,branch,step,cells)
   if(!live(ctx,before))return stopped()
@@ -151,7 +151,8 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
         // opened cells without trying to re-dig placed cobblestone, then skip.
         branch.segmentTask={...branch.segmentTask,closingHazard:true,hazardCode:out.code}
         if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','ハザード支線の埋戻し状態を保存します。','owner_released')
-        return closeHazardBranch(out.code,attempts)
+        // At least three for the plan's skip rule (mine-state.js): the stand-unavailable close comes after two.
+        return closeHazardBranch(out.code,Math.max(3,attempts))
       }
       // The bounded failure decision changed: the next look can choose a
       // different branch or finish its closure without a new terrain packet.
