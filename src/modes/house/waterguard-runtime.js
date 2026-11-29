@@ -90,6 +90,26 @@ async function chooseSite (ctx, state, findSite) {
   return waiting('17×17の拠点と外周を置ける、受信済みの空いた地盤を確認します。', 'WATERGUARD_SITE_UNAVAILABLE')
 }
 
+// Whether the way back to the plot is a walk and not a trip: inside the distance at which the long trip (travel/
+// long-travel.js `arriveM`, 20 m, with what it may stop short by) answers "arrived" without moving.
+const TRIP_ARRIVES_M = 24
+const returnOnFoot = (feet, point) => !!feet && Math.hypot(feet.x - point.x, feet.z - point.z) <= TRIP_ARRIVES_M
+async function walkToSite (ctx, point) {
+  const target = { x: Math.floor(point.x) + 0.5, y: point.y, z: Math.floor(point.z) + 0.5 }, before = ctx.getFeet()
+  const moved = () => { const at = ctx.getFeet(); return !!at && !!before && Math.hypot(at.x - before.x, at.y - before.y, at.z - before.z) >= 2 }
+  try { if (await ctx.hands.approach?.(target, 3) && !ctx.cancelled()) return true } catch { /* The way that digs and stacks is next. */ }
+  if (ctx.cancelled()) return false
+  if (moved()) return true
+  let out = null
+  try {
+    const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+    const cell = { x: Math.floor(target.x), y: Math.floor(target.y + 0.001), z: Math.floor(target.z) }
+    // Any place to stand within three of the point and two of its height is the plot's level.
+    out = await walk(target, { done: at => Math.hypot(at.x - cell.x, at.z - cell.z) <= 3 && Math.abs(at.y - cell.y) <= 2, aborted: ctx.cancelled, limits: { rise: 8, pad: 8, maxNodes: 24000, maxMs: 3000, greed: 4 } })
+  } catch { out = null }
+  return !ctx.cancelled() && (out?.ok === true || moved())
+}
+
 // The tree part nearest the Bot in the room a builder needs over a step's cells: the cells themselves and those beside
 // them, up to two above the highest. Null when none is received there.
 function canopyOver (step, getBlock, feet = null) {
@@ -229,6 +249,14 @@ async function runWaterguard (ctx, options = {}) {
   if (!schedule.visitAllowed(state, { near: atHome, inMine, force: force || closingUnit || options.capacityOnly, now: now() })) {
     if (!(force || closingUnit) || atHome) return null
     const point = accessLayout(require('./waterguard-home-access').routingOrigin(ctx, state.origin)).approach
+    // The long trip counts 20 m on the map as arrived; `near` also asks for the plot's height. From the hilltop 36 above
+    // the plot and 19 m beside it the trip arrived at once, the build said "not there" and asked for the trip again,
+    // twice a second (live 2026-11-29 22:53 JST and 2026-11-30 04:18 JST, 598 trips to (15339, 11515)). Within the
+    // trip's arrival distance the way is down or up, not along: the walk, then the way that digs and stacks.
+    if (returnOnFoot(ctx.getFeet(), point)) {
+      const went = await walkToSite(ctx, point)
+      return result(went ? working('施工場所の高さへ移っています。', 'WATERGUARD_RETURN') : waiting('施工場所の高さへ下りる（上がる）道を確認しています。', 'WATERGUARD_RETURN_UNREACHED'))
+    }
     await ctx.travelTo({ destination: { x: point.x, z: point.z } }, { aborted: ctx.cancelled })
     return result(working('施工の続きへ戻っています。', 'WATERGUARD_RETURN'))
   }
@@ -452,4 +480,4 @@ async function runWaterguard (ctx, options = {}) {
   return working('水守の倉庫が完成しました。30組の収納・生活設備・含水防壁・屋上経路を受信状態で確認しました。', 'WATERGUARD_COMPLETE')
 }
 
-module.exports = { runWaterguard, progressOf, prepStep, near, chooseSite }
+module.exports = { returnOnFoot, runWaterguard, progressOf, prepStep, near, chooseSite }
