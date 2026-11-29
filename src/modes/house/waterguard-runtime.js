@@ -62,6 +62,22 @@ async function chooseSite (ctx, state, findSite) {
     return working('既知の地面を歩いて、拠点を置ける平地を探しています。', 'WATERGUARD_SITE_SURVEY')
   }
   // Every nearby cell looked at: the look starts afresh from here, so the walk goes on outward instead of waiting.
+  // The cells walked to are all within the received terrain: with none of them flat enough the look moves on, one
+  // long walk at a time in a widening ring around where it began, to terrain not yet received (live 2026-11-29
+  // 19:38-20:43 JST, an hour in one hilly forest with no 17×17 plot).
+  if (typeof ctx.travelTo === 'function' && !ctx.operations?.quarry?.travelStatus?.()?.busy) {
+    const feet = ctx.getFeet()
+    state.search ??= { visited: [] }
+    state.search.from ??= { x: Math.floor(feet.x), z: Math.floor(feet.z) }
+    const ring = state.search.ring = (state.search.ring ?? -1) + 1
+    const angle = ring * Math.PI / 3, radius = 64 + 48 * Math.floor(ring / 6)
+    const destination = { x: Math.round(state.search.from.x + Math.cos(angle) * radius), z: Math.round(state.search.from.z + Math.sin(angle) * radius) }
+    state.search.visited = []
+    if (!await save(ctx)) return waiting('拠点候補の探索位置を保存します。', 'WATERGUARD_CHECKPOINT')
+    ctx.log?.(`プレイヤーモード: 近くに17×17の平地がないため、(${destination.x}, ${destination.z}) まで探しに行きます`)
+    await ctx.travelTo({ destination }, { aborted: ctx.cancelled })
+    return working('別の場所へ移って、拠点を置ける平地を探しています。', 'WATERGUARD_SITE_SURVEY')
+  }
   if (state.search?.visited?.length) { state.search.visited = []; return working('探した範囲を広げて、拠点を置ける平地を探します。', 'WATERGUARD_SITE_SURVEY') }
   return waiting('17×17の拠点と外周を置ける、受信済みの空いた地盤を確認します。', 'WATERGUARD_SITE_UNAVAILABLE')
 }
