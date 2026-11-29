@@ -62,7 +62,7 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
   // entrance in 48 m legs while trees grew by the house (live 2026-11-29 08:53 JST, after the house's trees were felled
   // twice that morning). At most every ten minutes, and only when the house is not near already.
   const origin0 = ctx.shared.playerHouse?.origin
-  if (wood && !receivedWood && origin0 && now() - Number(step['log:houseTriedAt'] ?? 0) > 10 * 60000 && Math.hypot(feet.x - origin0.x - 3, feet.z - origin0.z - 3) > 40 && (ctx.shared.playerSaplings?.planted ?? 0) + (ctx.shared.playerSaplings?.grown ?? 0) > 0) {
+  if (wood && !receivedWood && origin0 && now() - Number(step['log:houseTriedAt'] ?? 0) > 10 * 60000 && Math.hypot(feet.x - origin0.x - 3, feet.z - origin0.z - 3) > 40) {
     step['log:houseTriedAt'] = now()
     const home = { x: origin0.x + 3, z: origin0.z + 3 }
     ctx.log?.(`プレイヤーモード: 家のまわりに植えた木を伐りに戻ります（目的地 (${home.x}, ${home.z})）`)
