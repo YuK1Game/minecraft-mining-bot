@@ -208,7 +208,11 @@ async function collect (ctx, name) {
     const found = actors.filter(a => a.entityType === full(mob) && a.alive !== false && a.position && !a.baby && !a.isBaby)
       .sort((a, b) => Math.hypot(a.position.x - feet.x, a.position.z - feet.z) - Math.hypot(b.position.x - feet.x, b.position.z - feet.z))[0]
     if (found) {
-      if (mob === 'chicken' || mob === 'sheep') await ctx.operations.combat.hunt(found.runtimeId)
+      // The hunt strikes only from close by and refuses from farther (「対象が安全な近接範囲2.8ブロックの外にいます」): asked
+      // from where the animal was first seen it threw on every look and the step never came to the walk below (live
+      // 2026-11-30 04:35-04:39 JST, a sheep, STEP_THREW for four minutes). The walk first, and a refusal is one miss.
+      if ((mob === 'chicken' || mob === 'sheep') && Math.hypot(found.position.x - feet.x, found.position.y - 1.62 - feet.y, found.position.z - feet.z) > 2.8) { await ctx.hands.approach(found.position, 2.2); return }
+      if (mob === 'chicken' || mob === 'sheep') { try { await ctx.operations.combat.hunt(found.runtimeId) } catch (error) { ctx.log?.(`プレイヤーモード: ${mob} を狩れませんでした（${String(error?.message ?? error).slice(0, 80)}）`) } }
       else if (['spider', 'slime'].includes(mob)) await ctx.operations.combat.engage(found.runtimeId)
       else await ctx.runtime.expeditionStrike(found, 'bow', { signal: ctx.signal })
       if (!ctx.cancelled()) await approach(ctx, found.position)

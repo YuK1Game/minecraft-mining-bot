@@ -397,7 +397,11 @@ async function runWaterguard (ctx, options = {}) {
       chosen = candidates[0]
       if (!force && !closingUnit) { state.visit.exhausted = true; state.nextMaterial = chosen.nativeItem; return result(null) }
       ctx.waterguardGather = state.starter ? state.starter.ready === true : !!(state.adopted || oldUsable)
-      supply = await material(ctx, chosen, { allowGather: true, minimum: minimum(chosen), stockPositions, amount: Math.min(64, prep.steps.length || 32) })
+      // As many as the plan still places of this item, as the look without gathering asks above. A flat 32 outside
+      // the levelling asked for 32 of whatever came next: for the one bed that was 48 wool, a sheep at a time (live
+      // 2026-11-30 04:34 JST, 「いま用意する物: wool 1/48」).
+      const wanted = prep.steps.length ? prep.steps.length : (coreOnly ? schedule.coreSteps(prepared) : prepared.steps).filter(s => s.nativeItem === chosen.nativeItem && !sight.current.has(s.id)).length || 1
+      supply = await material(ctx, chosen, { allowGather: true, minimum: minimum(chosen), stockPositions, amount: Math.min(64, wanted) })
     }
     require('./waterguard-carry').rememberMaterial(ctx, state, chosen, supply)
     if (!supply.ready) {
