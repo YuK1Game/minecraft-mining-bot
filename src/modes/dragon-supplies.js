@@ -146,9 +146,8 @@ function createDragonSupplies (ctx) {
     const want = getInventory() ? weaponWanted(rows(), held, { table: () => held('crafting_table') > 0 || !!bench.tableNear(), wooden: ctx.shared.waterguardAutoBuild === true }) : false
     if (!want) return null
     ctx.shared.dragonSwordItem = want === 'make_wooden' ? 'wooden_sword' : 'stone_sword'
-    if (want === 'make_wooden') return wayTo('make', SWORD, SWORD_WOOD)
-    const way = wayTo(want, SWORD, SWORD_WOOD)
-    if (way || want !== 'make') return way
+    const way = wayTo(want === 'make_wooden' ? 'make' : want, SWORD, SWORD_WOOD)
+    if (way || want === 'wood') return way
     // Unarmed with the parts carried, a spent way is tried again every five minutes: being unarmed is what kills
     // (live 2026-11-26 05:17-05:33 JST: the way spent after three tries, then sixteen minutes unarmed in the mine
     // among spiders, zombies and skeletons at 12 health).

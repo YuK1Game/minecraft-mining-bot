@@ -127,6 +127,12 @@ async function runWaterguard (ctx, options = {}) {
   const bootstrap = !state.adopted && !oldUsable
   let force = bootstrap || state.starter && !state.starter.ready || upgradeActive || starterCapacity || next.id === 'base' || next.id === 'base_finish' || state.migration?.started && !state.done || state.storage?.urgent === true || ctx.shared.playerHouse?.repair?.state === 'running'
   const now = ctx.now ?? Date.now, started = now()
+  // Diagnostic (2026-11-29 22:15 JST): the build stood still for 15 minutes with no reason given. Once a minute, what
+  // decides whether it may go on.
+  if (ctx.shared && Math.floor(now() / 60000) !== ctx.shared.waterguardSaidMinute) {
+    ctx.shared.waterguardSaidMinute = Math.floor(now() / 60000)
+    ctx.log?.(`水守の倉庫: 判定 ${JSON.stringify({ force, bootstrap, oldUsable: !!oldUsable, inMine, moving, starter: state.starter ? { ready: state.starter.ready } : null, request: state.materialRequest ?? null, branchRequest: branch?.request?.resource ?? null, segment: !!branch?.segmentTask, capacity: !!(branch?.capacityDestination || branch?.homeCapacityPending), visit: state.visit ?? null, next: next.id }).slice(0, 600)}`)
+  }
   const material = options.ensureMaterial ?? require('./waterguard-supply').ensureWaterguardMaterial
   const execute = options.execute ?? require('./waterguard-place').executeWaterguardStep
   const result = async (value, placed = 0) => {
