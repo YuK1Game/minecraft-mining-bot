@@ -112,3 +112,18 @@ test('a tree standing on the plot does not rule the plot out: its trunk and leav
   f.set({ x: 8, y: 66, z: 8 }, received('chest'))
   assert.equal(await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false }), null, 'a placed block is not a tree')
 })
+test('a hilly plot is levelled first: natural ground above the floor and trees on it are cut before any fill', async () => {
+  const f = flat()
+  // A hill of three blocks in one corner of the plot: too much for the old two-block rule, within the levelling bounds.
+  for (let x = 0; x <= 5; x++) for (let z = 0; z <= 5; z++) for (let y = 64; y <= 66; y++) f.set({ x, y, z }, received('dirt'))
+  for (let y = 64; y <= 68; y++) f.set({ x: 10, y, z: 10 }, received('oak_log'))
+  const origin = await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false })
+  assert.ok(origin, 'the hill does not rule the plot out')
+  const prep = site.preparationSteps(origin, f.getBlock)
+  assert.equal(prep.blocked, null)
+  assert.ok(prep.steps.length > 0 && prep.steps.every(step => step.kind === 'cut'), 'cutting comes before filling')
+  assert.ok(prep.steps.some(step => step.position.x === 10 && step.position.z === 10), 'the trunk inside the plot is cut')
+  assert.ok(prep.steps.every(step => step.position.y > origin.y - 1))
+  for (const step of prep.steps) f.set(step.position, received('air'))
+  assert.ok(site.preparationSteps(origin, f.getBlock).steps.every(step => step.kind !== 'cut'))
+})

@@ -5,7 +5,7 @@ const { itemMatches } = require('./waterguard-state')
 const { visibleWaterguardFace } = require('../../actions/waterguard-geometry')
 const { interactionSightError } = require('../../actions/interaction-sight')
 const { clearableSitePlant: sitePlant } = require('../../quarry/storage/storage-site-terrain')
-// A tree on the plot is cut like a plant (waterguard-site.js 	reePart).
+// A tree on the plot is cut like a plant (waterguard-site.js treePart).
 const clearableSitePlant = block => sitePlant(block) || require('./waterguard-site').treePart(block)
 const { placementClicks, placementPlan, canPlaceFrom, nearbyStands, standable, plainAir, eyeAt, read } = require('./waterguard-placement-plan')
 const { createWaterguardApproach } = require('./waterguard-approach')
@@ -61,7 +61,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
   const { getBlock, getFeet, getInventory, house } = ctx, cancelled = ctx.cancelled ?? (() => false)
   const answer = (status, code, extra = {}) => ({ status, code, stepId: step.id, serverConfirmed: false, retrySafe: true, ...extra })
   if (!origin || !getBlock || !getFeet || !getInventory || !house || !ctx.hands?.walk || !Array.isArray(step.expectedCells)) return answer('blocked', 'WATERGUARD_PORTS_REQUIRED')
-  const completed = () => model.standing(step, getBlock)
+  const completed = () => step.kind === 'cut' ? plainAir(read(getBlock, step.position)) : model.standing(step, getBlock)
   const ready = () => step.dependencies?.length ? model.ready(step, getBlock, { origin, ...(options.prepared ? { prepared: options.prepared } : {}) }) : step.kind !== 'waterlog' || model.ready(step, getBlock, { origin, ...(options.prepared ? { prepared: options.prepared } : {}) })
   if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
   if (completed()) return answer('completed', 'WATERGUARD_ALREADY_RECEIVED', { serverConfirmed: true, alreadyDone: true })
@@ -113,6 +113,28 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     }
     return answer('blocked', 'WATERGUARD_WATER_SOURCE_UNREACHED', { reason: lastWhy })
   }
+  // Levelling (waterguard-site.js `preparationSteps`): one natural block or tree part above the floor is mined from a
+  // stand that sees it. Done when the cell is received as plain air.
+  async function cut () {
+    const position = step.position, block = read(getBlock, position)
+    if (plainAir(block)) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true, alreadyDone: true })
+    const site = require('./waterguard-site')
+    if (!site.ground(block) && !site.treePart(block) && !sitePlant(block)) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position })
+    if (typeof house.mine !== 'function') return answer('blocked', 'WATERGUARD_PORTS_REQUIRED')
+    const point = { x: position.x + 0.5, y: position.y + 0.5, z: position.z + 0.5 }
+    const clearView = feet => !interactionSightError(p => read(getBlock, p), eyeAt(feet), point, position)
+    const candidates = [getFeet(), ...nearbyStands(getBlock, position, getFeet(), { filter: clearView })].filter(feet => standable(getBlock, feet) && clearView(feet)).slice(0, 8)
+    for (const feet of candidates) {
+      if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+      try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
+      if (plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
+      if (!clearView(getFeet())) continue
+      const mined = await house.mine(position)
+      if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
+      lastWhy = house.why?.() ?? lastWhy
+    }
+    return answer('blocked', 'WATERGUARD_CUT_UNREACHED', { reason: lastWhy })
+  }
   async function place () {
     const item = placementItem(step, getInventory())
     if (!item) return answer('blocked', 'WATERGUARD_MATERIAL_MISSING', { item: step.nativeItem })
@@ -153,6 +175,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
   }
   try {
     if (!await approach.prepare(step)) result = answer('blocked', 'WATERGUARD_CONSTRUCTION_ACCESS_UNCONFIRMED')
+    else if (step.kind === 'cut') result = await cut()
     else if (step.kind === 'place') result = await place()
     else if (step.kind === 'waterlog') {
       result = await refill()

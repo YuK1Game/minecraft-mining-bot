@@ -192,6 +192,21 @@ async function runWaterguard (ctx, options = {}) {
     : sight.missing.some(s => s.component === 'furniture' || s.component === 'storage' && s.storageIndex < storage.target) ? 'B2'
       : sight.missing.some(s => s.kind === 'waterlog' || s.component === 'shell.outer') ? 'B3' : 'B4'
   const coreOnly = !state.operational
+  // Levelling (cut) needs no material: the block is mined and the cell read back as air.
+  if (prep.steps[0]?.kind === 'cut') {
+    // A cell that failed three times waits while the others are cut (a stand may open once its neighbours are gone).
+    const next = prep.steps.find(s => s.kind === 'cut' && (state.failures[s.id]?.tries ?? 0) < 3) ?? prep.steps[0]
+    const step = { ...next, origin: state.origin, dependencies: [], expectedCells: [], look: null }
+    const out = await execute(ctx, step, { origin: state.origin, beforeAction: log.beforeAction })
+    await log.afterAction(out)
+    if (out?.status === 'completed') {
+      delete state.failures[step.id]
+      state.confirmedActions += Number(!out.alreadyDone)
+      return result(working('水守の倉庫の整地（高い地面と木を削る）を確認しました。', 'WATERGUARD_PROGRESS'), Number(!out.alreadyDone))
+    }
+    state.failures[step.id] = { tries: Math.min(3, (state.failures[step.id]?.tries ?? 0) + 1), code: out?.code }
+    return result(waiting(out?.reason ?? '整地する地面への足場と視線を確認します。', out?.code ?? 'WATERGUARD_CUT_BLOCKED'))
+  }
   const candidates = prep.steps.length ? [prepStep(prep.steps[0], state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures,
     accept: step => (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
   if (candidates.length) {

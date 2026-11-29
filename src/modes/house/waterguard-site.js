@@ -26,6 +26,7 @@ function ground (b) {
   }
   return fullShapes.get(id) === true
 }
+const MAX_CUT = 4, MAX_FILL = 3
 const tagged = origin => origin?.blueprint === ID
 const overlaps = (a, b, margin = 2) => a.x - 1 <= b.maxX + margin && a.x + 18 >= b.minX - margin && a.z - 1 <= b.maxZ + margin && a.z + 17 >= b.minZ - margin
 
@@ -65,26 +66,39 @@ async function findWaterguardSite (getBlock, center, { radius = 24, avoid = [], 
   }
   let best = null
   if (requireWater && !sources.length) return null
+  // The plot search yields between rows: in one pass it held the event loop 8-11 s at a time (live 2026-11-29 20:54 JST,
+  // 「処理の停止を検知: 11401ms」 in chooseSite), long enough for a creeper to come and go unanswered.
+  let lastRow = null
   for (let x = cx - radius; x <= cx + radius; x++) for (let z = cz - radius; z <= cz + radius; z++) {
+    if (x !== lastRow) { lastRow = x; await new Promise(resolve => setImmediate(resolve)) }
     if (cancelled()) return null
     if (avoid.some(box => overlaps({ x, z }, box))) continue
     const heights = [], anchor = read(x, z)
     if (anchor == null) continue
     let fits = true
     for (let dx = -1; dx <= 18 && fits; dx++) for (let dz = -1; dz <= 17; dz++) {
-      const y = read(x + dx, z + dz)
-      if (y == null || Math.abs(y - anchor) > 2) { fits = false; break }
-      heights.push(y)
+      const h = read(x + dx, z + dz)
+      if (h == null || Math.abs(h - anchor) > MAX_CUT + MAX_FILL) { fits = false; break }
+      heights.push(h)
     }
     if (!fits) continue
-    const y = Math.max(...heights)
-    if (Math.min(...heights) < y - 2) continue
+    // The plot is levelled first (user 2026-11-29 20:44 JST: 「事前に整地する仕様にしてほしい」): ground above the floor is
+    // cut, ground below it filled. The floor is the height that moves the least earth within those bounds.
+    const lo = Math.min(...heights), hi = Math.max(...heights)
+    let y = null, moved = Infinity
+    for (let level = Math.max(lo, hi - MAX_CUT); level <= Math.min(hi, lo + MAX_FILL); level++) {
+      const m = heights.reduce((n, h) => n + Math.abs(h - level), 0)
+      if (m < moved) { moved = m; y = level }
+    }
+    if (y == null) continue
     // A lower column needs additional roof clearance at the chosen common
     // floor height. Check the backing now too, before saving an unbuildable
     // plot whose first preparation step would stop on unknown underground.
     for (let dx = -1; dx <= 18 && fits; dx++) for (let dz = -1; dz <= 17; dz++) {
       const cx = x + dx, cz = z + dz, h = read(cx, cz)
       for (let up = h + 10; up < y + 10 && fits; up++) fits = open(getBlock(cx, up, cz))
+      // A higher column is cut down to the floor: only natural ground may stand there.
+      for (let cut = y; cut < h && fits; cut++) { const b = getBlock(cx, cut, cz); fits = ground(b) || open(b) }
       let supported = ground(getBlock(cx, y - 4, cz))
       for (let fill = y - 3; fill < h && fits; fill++) {
         const b = getBlock(cx, fill, cz)
@@ -97,7 +111,7 @@ async function findWaterguardSite (getBlock, center, { radius = 24, avoid = [], 
     const nearWater = sources.filter(p => Math.abs(p.y + 1 - y) <= 2)
     const waterDistance = nearWater.length ? Math.min(...nearWater.map(p => Math.hypot(Math.max(x - p.x, 0, p.x - x - 17), Math.max(z - p.z, 0, p.z - z - 16)))) : requireWater ? Infinity : 0
     if (requireWater && waterDistance > 16) continue
-    const cost = Math.hypot(x + 8.5 - center.x, z + 8 - center.z) + heights.reduce((n, h) => n + y - h, 0) * 0.25 + waterDistance * 2
+    const cost = Math.hypot(x + 8.5 - center.x, z + 8 - center.z) + moved * 0.5 + waterDistance * 2
     if (!best || cost < best.cost) best = { cost, origin: { x, y, z, blueprint: ID, rotation: 0 } }
   }
   return best?.origin ?? null
@@ -116,6 +130,24 @@ function reservedCell (progress, p) {
 function preparationSteps (origin, getBlock) {
   const result = []
   const floor = new Set(model.plan(origin).floor.map(step => key(step.position))), planned = new Set()
+  // Levelling first (user 2026-11-29 20:44 JST: 「事前に整地する仕様にしてほしい」): natural ground and trees above the
+  // floor, up to the roof's height, are cut from the top down before any cell is filled or built.
+  for (let dx = -1; dx <= 18; dx++) for (let dz = -1; dz <= 17; dz++) {
+    const rim = dx === -1 || dx === 18 || dz === -1 || dz === 17
+    const at = model.transform([dx, 0, dz], origin)
+    const top = origin.y + (rim || !floor.has(key(at)) ? 0 : -1)
+    // Up to the roof's walking height (Y6), which is reached from the ground: higher leaves on a blueprint cell are cut
+    // as that cell is built (waterguard-place.js), and the plot's ground never rises more than MAX_CUT above the floor.
+    for (let y = origin.y + 6; y > top; y--) {
+      const position = { ...at, y }, block = getBlock(position.x, y, position.z)
+      if (block?.known !== true) return { blocked: position, code: 'WATERGUARD_SITE_UNKNOWN', steps: result }
+      // Only natural ground and trees: the blueprint's blocks (cobblestone and its shapes, chests, doors) are never cut,
+      // and anything else is left to the blueprint's own placement check.
+      if (!treePart(block) && !(ground(block) && !/^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(block.name ?? ''))) continue
+      result.push({ id: `cut:${key(position)}`, kind: 'cut', position, cells: [position], component: 'site.cut', stage: 'B0' })
+    }
+  }
+  if (result.length) return { steps: result, blocked: null }
   for (let dx = -1; dx <= 18; dx++) for (let dz = -1; dz <= 17; dz++) {
     const rim = dx === -1 || dx === 18 || dz === -1 || dz === 17
     const at = model.transform([dx, 0, dz], origin)
