@@ -77,7 +77,18 @@ function createProgress ({ shared = {}, ledger, now = Date.now, log = () => {}, 
     log(`遠征: 目的 ${g.id} の覚えていた選択を捨てて、受信した状態から決め直します（${dropped ? dropped + '・' : ''}決め直し ${used} 回目）。`)
     return { stalledMs: idle, held: false, decided: used }
   }
-  return { note }
+  // The same decision ahead of its ten minutes, for a Bot that stands with nothing in hand (standstill-response.js):
+  // what the step remembers is dropped now. It counts as one of the goal's decisions, so the goal's own next one
+  // is RESET_MS of stall after this, and the failures of each way stay counted (they are what ends a way).
+  function decideNow (why = '') {
+    const g = ledger.goal()
+    if (!g || g.hold) return false
+    const { used } = ledger.decide()
+    const dropped = onReset({ waiting: null })
+    log(`遠征: 目的 ${g.id} の覚えていた選択を捨てて、受信した状態から決め直します（立ち止まり${why ? '・' + why : ''}・${dropped ? dropped + '・' : ''}決め直し ${used} 回目）。`)
+    return true
+  }
+  return { note, decideNow }
 }
 
 module.exports = { createProgress, STALL_MS, RESET_MS }

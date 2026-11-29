@@ -59,6 +59,7 @@ const { createWorkDispatcher, readSpatialContext } = require('./work-dispatcher'
 const { createIncidentRecorder } = require('./incident-snapshot')
 const { createFieldChestLedger, fieldChestsFile } = require('./player-field-chests')
 const { createStandstillWatch } = require('./standstill-watch')
+const { createStandstillResponse, createStandstillStats } = require('./standstill-response')
 
 function attachModeOperations (operations, runtime, { root = path.resolve(__dirname, '..', '..') } = {}) {
   const shared = runtime.host().shared, file = modeFile(root), log = text => runtime.host().log(text)
@@ -527,7 +528,21 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     },
     log
   })
-  scheduler.every('standstill-watch', 1000, () => { standstill.tick() }, { preventOverlap: false })
+  // What follows from a standstill (standstill-response.js): look again, decide again, stand somewhere else; and the
+  // table of standstills by answer, for `npm run diagnose`.
+  const standstillFile = path.join(root, '.local', 'standstill', 'summary.json')
+  const standstillStats = createStandstillStats({
+    load: () => { try { return JSON.parse(require('node:fs').readFileSync(standstillFile, 'utf8')) } catch { return null } },
+    save: doc => { void writeDurableJson(standstillFile, doc).catch(() => {}) }
+  })
+  const answers = () => expedition?.standstill ?? {}
+  const standstillResponse = createStandstillResponse({ log, stats: standstillStats,
+    look: report => answers().look?.(report) === true, decide: report => answers().decide?.(report) === true,
+    capture: report => answers().capture?.(report) === true, aside: (report, turn) => answers().aside?.(report, turn) === true })
+  scheduler.every('standstill-watch', 1000, () => {
+    const report = standstill.tick()
+    if (report) standstillResponse.note(report, standstill.state().since, { activity: shared.inventoryStore?.revision ?? null, deliberate: (() => { try { return answers().deliberate?.() === true } catch { return false } })() })
+  }, { preventOverlap: false })
   return operations.mode
 }
 

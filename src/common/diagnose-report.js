@@ -74,6 +74,11 @@ function collectDiagnostics ({ root, incidentPath = null, liveStatus = null } = 
   const chosenIncidentFile = incidentPath ? path.resolve(baseRoot, incidentPath) : incidents.at(-1) ?? null
   const incidentDoc = chosenIncidentFile ? readJsonSafe(chosenIncidentFile) : null
   const terrain = incidentDoc?.terrain ? inspectIncidentTerrain(incidentDoc.terrain) : null
+  // The table of standstills by answer (modes/standstill-response.js), the longest in all first.
+  const standDoc = readJsonSafe(path.join(baseRoot, '.local', 'standstill', 'summary.json'))
+  const standstills = Object.entries(standDoc?.rows && typeof standDoc.rows === 'object' ? standDoc.rows : {})
+    .map(([reason, row]) => ({ reason, episodes: row?.episodes ?? 0, seconds: row?.seconds ?? 0, longest: row?.longest ?? 0, idle: row?.idle ?? 0, lastAt: toJstString(row?.lastAt), last: row?.last ?? null }))
+    .sort((a, b) => b.seconds - a.seconds).slice(0, 8)
 
   return {
     generatedAt: toJstString(Date.now()),
@@ -97,6 +102,7 @@ function collectDiagnostics ({ root, incidentPath = null, liveStatus = null } = 
       } : null
     } : null,
     incidentCount: incidents.length,
+    standstills,
     incidentSummary,
     latestIncident: incidentDoc ? {
       file: path.relative(baseRoot, chosenIncidentFile).replace(/\\/g, '/'),
@@ -139,6 +145,10 @@ function formatDiagnosticsText (report) {
     const goals = report.incidentSummary.topGoals?.length ? ` | 頻出目標: ${report.incidentSummary.topGoals.map(g => `${g.key}x${g.count}`).join(', ')}` : ''
     const avg = report.incidentSummary.avgStalledSec != null ? ` | 平均停滞: ${report.incidentSummary.avgStalledSec}秒` : ''
     lines.push(`インシデント傾向: ${types}${goals}${avg}`)
+  }
+  if (report.standstills?.length) {
+    lines.push('立ち止まりの多い状態（合計秒・回数・最長・操作なしの秒・最後の場所）:')
+    for (const row of report.standstills) lines.push(`  ${row.seconds}秒 ${row.episodes}回 最長${row.longest}秒 操作なし${row.idle}秒 ${row.last ? '(' + row.last.join(', ') + ') ' : ''}${row.reason}`)
   }
   if (!report.latestIncident) {
     lines.push('最新インシデント: なし（.local/incidents/ に記録はありません）')

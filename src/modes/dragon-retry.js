@@ -7,8 +7,15 @@ const inventory = value => JSON.stringify([value?.known === true, value?.uncerta
 // A result's retry contract belongs to this run's received preconditions. It
 // never becomes a timer-based NO_PROGRESS hold. The goal watcher can explicitly
 // reconsider alternatives, and safety/life changes always reopen the decision.
-const LOOK_AGAIN_MS = 60000
-const HANDLED = new Set(['owner_released', 'time', 'inventory_update', 'supplies_changed', 'container_update', 'build_free', 'terrain_received', 'cancelled'])
+//
+// Every wait is looked at again after LOOK_AGAIN_MS, whatever it waits for. A wait is a bet that something will be
+// received; a Bot that stands with nothing in hand does not bring that about itself, and the kinds followed here
+// had no end of their own: `terrain_received` with no new chunk, `inventory_update` with nothing picked up and
+// `cancelled` (which no branch below answers) stood until the goal's ten-minute decision. In bot.log of
+// 2026-11-29 that was most of the 600 「立ち止まり検知」 lines with 「操作=なし」 (the unfinished segment at
+// (10034, 15, 9960) 09:54-10:04 JST: sixteen failures were needed to give the branch up and one was asked a minute).
+// A look is one run of the step from what is received now; the step's own count of failures decides what follows.
+const LOOK_AGAIN_MS = 20000
 
 function createExpeditionRetry ({ raw, lifeKey, legacyBusy, legacyIdle, loading, now, retryState = () => ({}), getBlock = null }) {
   let waiting = null
@@ -43,7 +50,8 @@ function createExpeditionRetry ({ raw, lifeKey, legacyBusy, legacyIdle, loading,
     // change only the step itself could bring held the expedition until the ten-minute reset, four times on 2026-11-26
     // (MINE_SURFACE_SUPPLY_STATION 07:49, MINE_ACTION_UNCONFIRMED 08:37, MINE_SUPPLIES_IN_PROGRESS 13:52 and
     // MINE_DIG_REFUSED / position_changed 15:09 JST, which no kind here even handled). This is a fresh look, not a hold.
-    if (!HANDLED.has(retry.kind) && now() - waiting.since >= LOOK_AGAIN_MS) return true
+    // Now for every kind, followed here or not (see LOOK_AGAIN_MS).
+    if (now() - waiting.since >= LOOK_AGAIN_MS) return true
     if (retry.kind === 'owner_released') return !legacyBusy() && legacyIdle()
     if (retry.kind === 'time') return now() >= waiting.until
     if (retry.kind === 'inventory_update') return current.inventoryRevision !== before.inventoryRevision || current.inventory !== before.inventory

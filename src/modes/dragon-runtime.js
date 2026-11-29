@@ -187,6 +187,11 @@ function createDragonRuntime (ports) {
     // An enemy that stands near without coming (a zombie in a hole, seven metres off) held the build for half an hour:
     // the build waits for it twenty seconds at a time, as the other steps do (dragon-threat-wait.js), then goes on
     // while combat answers what comes (live 2026-11-29 21:55-22:25 JST, 「付近の敵を警戒して待機中（zombie 7m）」).
+    // Asked to stand somewhere else after a standstill (standstill-aside.js): before the work that stood.
+    if (dim === 'overworld' && shared.standstillAside) {
+      const aside = await require('./standstill-aside').standAside(ctx, { allowed: !recoverHealth && !rest.inside() && !inMine && !ports.threatened(), now })
+      if (aside) return aside
+    }
     const buildHeld = ports.threatened() && require('./dragon-threat-wait').threatWait(shared, 'waterguard', { fighting: runtime.combatOwns?.() === true || Date.now() - Number(shared.travelLastDamageAt ?? 0) < 10000, slot: 'dragonBuildWait' })
     if (dim === 'overworld' && shared.waterguardAutoBuild === true && !buildHeld) {
       const building = await require('./house/waterguard-runtime').runWaterguard(ctx)
@@ -309,6 +314,16 @@ function createDragonRuntime (ports) {
     if (!record) { try { record = state.peek ? state.peek() : null } catch { record = null } }
     return Boolean(record && inOwnMine({ runtime, getFeet: ports.getFeet ?? (() => raw()?.position), record }))
   }
-  return { ...expedition, tick, record: state.record, goal, mineKeep, objective, inMine }
+  // What a standstill is answered with (standstill-response.js); each says whether it did anything.
+  const standstill = {
+    // The wait a step was left in is dropped (dragon-retry.js); a step that runs is not touched by it.
+    look: () => { if (!expedition.owns()) return false; expedition.reconsider(); return true },
+    decide: report => expedition.owns() && progress.decideNow(String(report?.elapsedSec ?? '?') + ' 秒'),
+    capture: report => { void incidents.capture({ source: 'standstill', code: 'STANDSTILL', reason: String(report?.reason ?? ''), stage: stepRecord?.stage ?? null, extra: { cause: report?.cause ?? null, ops: report?.ops ?? null, seconds: report?.elapsedSec ?? null, run: expedition.runState() } }); return true },
+    aside: (report, turn) => expedition.owns() && raw()?.dimension === 'overworld' && require('./standstill-aside').request(shared, { turn, reason: report?.reason, now }),
+    // A wait on purpose where the Bot stands (the night under cover, the covered pit while health comes back).
+    deliberate: () => expedition.runState().wait?.code === 'DAWN' || require('./dragon-rest-pit').resting(shared)
+  }
+  return { ...expedition, tick, record: state.record, goal, mineKeep, objective, inMine, standstill }
 }
 module.exports = { createDragonRuntime }

@@ -33,6 +33,7 @@
 | [quarry-start-handoff.md](quarry-start-handoff.md) | 露天掘り開始の実行引継ぎと、その後の追記 |
 | [player-roadmap.md](player-roadmap.md) | プレイヤーモードのロードマップ（エンダードラゴン討伐までの段階と、松明での湧き潰しなど全段階に共通の決まり） |
 | [player-return.md](player-return.md) | プレイヤーモードの帰還（拠点へ戻って収納する）の設計: 目的と操作の分離、段階と終了条件、結果のコード、再試行の上限、受け入れシナリオ |
+| [player-standstill.md](player-standstill.md) | プレイヤーモードの立ち止まりの共通対応: 待ちの上限、30・60・120秒の対応、状態ごとの集計表 |
 | [player-equipment-reuse.md](player-equipment-reuse.md) | 仮設の作業台・かまどの回収と持ち回り、遠征用設備の補充、ラージチェストの54枠確認と中断再開 |
 
 ## 参考資料

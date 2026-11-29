@@ -101,20 +101,25 @@ test('interrupted/cancelled outcomes never expedite; released owner, received sa
   f.state.life = 'b'; await f.tick(); assert.equal(f.runs(), 8)
 })
 
-test('real goal watchdog reconsiders a blocked task without a time-based hold and does not spam its action between decisions', async t => {
+test('real goal watchdog reconsiders a blocked task without a time-based hold; between decisions the task is looked at once per LOOK_AGAIN_MS, not faster', async t => {
   const w = await createWorld(t, { step: async () => ({ reason: '工具の受信を待ちます。', result: results.blocked('MINE_TOOL_SUPPLY', { kind: 'inventory_update' }) }) })
-  await w.pass(9 * 60000)
+  const { LOOK_AGAIN_MS } = require('../src/modes/dragon-retry')
+  await w.pass(LOOK_AGAIN_MS - 3000)
   assert.equal(w.calls, 1)
+  await w.pass(9 * 60000 - (LOOK_AGAIN_MS - 3000))
+  assert.ok(w.calls > 1 && w.calls <= Math.ceil(9 * 60000 / LOOK_AGAIN_MS) + 1, `looked ${w.calls} times in nine minutes`)
+  const before = w.calls
   await w.pass(2 * 60000)
-  assert.equal(w.calls, 2)
+  assert.ok(w.calls > before)
   assert.equal(w.goal().decisions, 1)
   assert.equal(w.goal().hold, null)
+  const held = w.calls
   w.have('stick', 2)
-  await w.pass(10000)
-  assert.equal(w.calls, 3)
+  await w.pass(3000)
+  assert.equal(w.calls, held + 1, 'a receipt is answered at once')
 })
 
-test('a wait of a kind the watcher does not follow (position_changed) is looked at again after a minute', () => {
+test('a wait of a kind the watcher does not follow (position_changed) is looked at again after LOOK_AGAIN_MS', () => {
   const { createExpeditionRetry, LOOK_AGAIN_MS } = require('../src/modes/dragon-retry')
   let at = 0
   const retry = createExpeditionRetry({ raw: () => ({ position: { x: 1, y: 2, z: 3 }, inventory: { known: true, items: [] } }), lifeKey: () => 'life', legacyBusy: () => false, legacyIdle: () => true, loading: () => false, now: () => at })
