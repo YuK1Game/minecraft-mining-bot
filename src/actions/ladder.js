@@ -28,7 +28,7 @@ function createLadderMovement ({ getState, getBlock, getPhysics, getInput, acqui
     if (run.input && (getInput() !== run.input || !ownsInput(run.token, run.input))) fail('LADDER_INPUT_CHANGED')
     if (run.failure) fail(run.failure)
     if (run.plan) {
-      for (let y = run.plan.minY; y <= run.plan.maxY; y++) if (ladderAt(getBlock, { ...run.plan.column, y })?.face !== run.plan.facing) fail('LADDER_CONTINUITY_CHANGED')
+      for (let y = run.plan.minY; y <= run.plan.maxY; y++) if (run.plan.gaps?.includes(y) ? getBlock(run.plan.column.x, y, run.plan.column.z)?.name !== 'minecraft:air' : ladderAt(getBlock, { ...run.plan.column, y })?.face !== run.plan.facing) fail('LADDER_CONTINUITY_CHANGED')
       if (!landingAt(getBlock, run.physics, run.plan.to) && !(run.plan.midLadderStop && ladderOriginAt(getBlock, run.physics, run.plan.to, run.plan.column))) fail('LADDER_LANDING_CHANGED')
     }
     const pose = serverPose(state)
