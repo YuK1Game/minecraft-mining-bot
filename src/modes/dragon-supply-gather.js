@@ -17,6 +17,7 @@ const { localFeet } = require('./house/waterguard-access')
 const { sightPassable } = require('../actions/interaction-sight')
 const { isDryAccessPlant } = require('../actions/action-access')
 const { uncoverStone, walkStoneStand, canCollectBrokenStone, pickUpStone } = require('./dragon-stone-cover')
+const { stoneFloor } = require('./stone-depth')
 
 const SOURCES = {
   raw_iron: /^(?:deepslate_)?iron_ore$/, raw_gold: /^(?:deepslate_)?gold_ore$/,
@@ -221,7 +222,9 @@ async function collect (ctx, name) {
     const rested = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now })
     const far = cell => { const feet = ctx.getFeet(); return feet ? Math.hypot(cell.x + 0.5 - feet.x, cell.y - feet.y, cell.z + 0.5 - feet.z) : Infinity }
     const skip = unavailable(ctx)
-    const cells = findCells(ctx, (b, p) => re.test(bare(b.name)) && !skip(b, p) &&
+    // Cobblestone is quarried sideways, not down a stair of its own making (stone-depth.js).
+    const floor = name === 'cobblestone' && ctx.runtime.raw().dimension === 'overworld' ? stoneFloor(ctx) : -Infinity
+    const cells = findCells(ctx, (b, p) => re.test(bare(b.name)) && !skip(b, p) && p.y >= floor &&
       !rested.resting(p) && (name !== 'cobblestone' || exposedStone(ctx, p)) && (name !== 'log' || exposedLog(ctx, p)))
     for (const seen of cells.slice(0, 6)) {
       // A log is taken as the first of its tree (dragon-tree.js): the lowest one standing, walked to at the trunk's
