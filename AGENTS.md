@@ -8,6 +8,7 @@
 | 触る領域 | 先に読むドキュメント |
 | --- | --- |
 | プレイヤーモード・ブランチマイニングの個別ルール・実機経緯 | [docs/player-mode-rules.md](docs/player-mode-rules.md) / [docs/player-branch-mining.md](docs/player-branch-mining.md) / [docs/player-roadmap.md](docs/player-roadmap.md) |
+| 本拠点の新設計・採掘と並行する段階建築 | [docs/player-base-construction.md](docs/player-base-construction.md) / [src/modes/house/waterguard-base.json](src/modes/house/waterguard-base.json) |
 | プレイヤーモードの帰還・結果コード・失敗記憶 | [docs/player-return.md](docs/player-return.md) |
 | 戦闘モード（数値仕様・剣/弓/クリーパー/低体力） | [docs/combat-mode-spec.md](docs/combat-mode-spec.md) |
 | 管理画面の操作・安全境界・デバッグツール | [docs/dashboard-controls.md](docs/dashboard-controls.md) |
@@ -20,7 +21,7 @@
 **minecraft-realms-bot** は、Minecraft 統合版（Bedrock）**1.26.60** の Realm に、別の Microsoft アカウント（現在は `HouchiChan`）として参加する Node.js 製自律 Bot です。2つのモードを持ちます。
 
 1. **露天掘りモード（`/quarry`）**: 指定範囲を上から1層ずつ露天掘りし、回収した資材をシュルカーボックスへ収納します（2026年11月4〜5日に実Realmで5,000ブロック以上確認。完了検証継続中）。
-2. **プレイヤーモード（`src/modes/`・管理画面の「🧭 プレイヤー」）**: 手ぶらから拠点の家（7×7）を建築し、計画済みブランチマイニングで装備を整え、ネザー・地下要塞・エンダードラゴン討伐までを自律進行します（[docs/player-roadmap.md](docs/player-roadmap.md)）。
+2. **プレイヤーモード（`src/modes/`・管理画面の「🧭 プレイヤー」）**: 手ぶらから拠点を整え、計画済みブランチマイニングで装備を集め、ネザー・地下要塞・エンダードラゴン討伐までを進めます。採用する本拠点の目標仕様は、ラージチェスト30組・屋上迎撃つきの「水守の倉庫」を採掘の帰還時に段階建築する方式です。現行の施工器は旧7×7設計を実行しており、新JSONへの切替には [段階建築仕様](docs/player-base-construction.md) の実装・受入検証が必要です（進行順は [docs/player-roadmap.md](docs/player-roadmap.md)）。
 
 - 接続を保持したまま行動コードをホットリロードできる構成です（`src/host/host.js` が接続を持ち、`src/runtime.js` と行動モジュールを差し替える）。
 - 対象 Realm はサンドボックスで、Bot アカウントはオペレーター権限を持ち、常に昼に設定されています。デバッグ目的のゲーム内コマンドは使用可ですが、露天掘り・プレイヤーモードの本処理ではコマンドによるブロック削除・アイテム生成・ワープは禁止です。
