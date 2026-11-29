@@ -242,6 +242,11 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
       if(ctx.shared.mineFinishSupplySaid!==sig){ctx.shared.mineFinishSupplySaid=sig;ctx.log?.(`採掘場: 仕上げ前の補給が未完了です（code=${prepared?.code??'?'}${prepared?.detail?`・${String(prepared.detail).slice(0,80)}`:''}）`)}
     }
     if(!received(prepared) || !live(ctx))return outcome(live(ctx)?prepared:stopped(),'掘り始めた区間を仕上げる床材・照明・道具を補給します。')
+    // The shaft first, as the ordinary request does: a rung lost at Y65 (air between two ladders) failed every descent
+    // with LADDER_CONTINUITY_UNCONFIRMED at the entrance for 35 minutes, because this path went straight to the ladder
+    // move and never to the shaft work that re-places a missing rung (live 2026-11-29 12:52-13:27 JST).
+    const shaftReady=await ensureShaft(ctx,branch,task.layer)
+    if(!received(shaftReady))return outcome(shaftReady,'縦坑のはしごを確認・補修します。')
     const entered=await entry(ctx,branch)
     if(!received(entered))return outcome(entered)
     const reached=await reachLayer(ctx,branch,task.layer)
