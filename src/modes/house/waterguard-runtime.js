@@ -208,7 +208,21 @@ async function runWaterguard (ctx, options = {}) {
     return result(working('隣の箱を置く前に、ラージチェストの相方と54枠を確認しています。', 'WATERGUARD_VERIFY_STORAGE'))
   }
   const prep = site.preparationSteps(state.origin, ctx.getBlock)
-  if (prep.blocked) return result(waiting('拠点の地盤を確認しています。未受信・既存ブロックには施工しません。', prep.code))
+  if (prep.blocked) {
+    // Unreceived plot cells come only by standing near them: from a pit ten below the plot the cells two chunks off and
+    // above were never sent, and the wait had no end (live 2026-11-30 01:20-01:22 JST, (15324,82,11520) unknown). Go to
+    // the middle of the plot (out of the pit by the build walk when needed) and look again.
+    if (prep.code === 'WATERGUARD_SITE_UNKNOWN') {
+      const mid = { x: state.origin.x + 8.5, y: state.origin.y, z: state.origin.z + 8.5 }, at = ctx.getFeet()
+      if (at && (at.y < state.origin.y - 2 || Math.hypot(at.x - mid.x, at.z - mid.z) > 24)) {
+        const { standable } = require('./waterguard-placement-plan')
+        const stand = [mid, { ...mid, y: mid.y + 1 }, { ...mid, y: mid.y - 1 }].find(p => standable(ctx.getBlock, p))
+        if (stand) await require('./waterguard-approach').createWaterguardApproach(ctx, state.origin).go(stand)
+        return result(working('拠点の中央へ移って、まだ届いていない地盤を受信します。', 'WATERGUARD_SITE_LOOK'))
+      }
+    }
+    return result(waiting('拠点の地盤を確認しています。未受信・既存ブロックには施工しません。', prep.code))
+  }
   if (options.capacityOnly && prep.steps.length) return null
   const sight = schedule.observed(ctx.getBlock, prepared)
   if (!sight.unknown) {
