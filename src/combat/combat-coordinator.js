@@ -485,7 +485,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
   // claim with one bounded retreat step taken while the lease is still held
   // (the 6-block blast edge is not treated as safe; standpoints are 8.5-10m).
   async function withCreeperRetreat (lease, outcome) {
-    if (!retreat || lease.target.entityType !== 'minecraft:creeper' || !['CREEPER_CLOSING', 'PROFILE_MODE_BLOCKED', 'CREEPER_APPROACH_BLOCKED'].includes(outcome?.code) || !lease.lastActor || lease.creeperRetreated || outcome.code === 'CREEPER_APPROACH_BLOCKED' && controllerCleanup().pending) return outcome
+    if (!retreat || lease.target.entityType !== 'minecraft:creeper' || !['CREEPER_CLOSING', 'PROFILE_MODE_BLOCKED', 'CREEPER_APPROACH_BLOCKED', 'PROFILE_HIT_LIMIT'].includes(outcome?.code) || !lease.lastActor || lease.creeperRetreated || outcome.code === 'CREEPER_APPROACH_BLOCKED' && controllerCleanup().pending) return outcome
     lease.creeperRetreated = true
     lease.stopOutcome = null
     const startedAt = clock()
