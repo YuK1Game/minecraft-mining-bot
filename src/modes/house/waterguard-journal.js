@@ -50,6 +50,15 @@ async function reconcile (ctx, state, prepared) {
     state.lastReceipt = { stepId: pending.stepId, action: pending.action, reconciled: true, ...(pending.action === 'place' && pending.scope === liveScope(ctx) ? { placed: true } : {}) }
     return save(ctx)
   }
+  // On the same connection a minute and a half is long past any answer: the received cell decides. The Bot's own later
+  // work (more cobblestone gathered) made the exact count check fail for good, and the build stood still on 「前の施工…
+  // 照合しています」 for twenty minutes (live 2026-11-29 23:35-23:55 JST, ground:15333,77,11509, cell still open).
+  const age = (ctx.now ?? Date.now)() - Number(pending.at ?? 0)
+  if (pending.scope === liveScope(ctx) && age > 90000 && pending.position && ctx.getBlock(pending.position.x, pending.position.y, pending.position.z)?.known === true) {
+    delete state.pending
+    state.lastReceipt = { stepId: pending.stepId, action: pending.action, revalidated: true, ...(complete ? { placed: pending.action === 'place' } : {}) }
+    return save(ctx)
+  }
   // A new connection/life cannot carry an old queued packet. Re-observe the
   // exact footprint and all main slots before discarding that old intention.
   if (pending.scope !== liveScope(ctx)) {
