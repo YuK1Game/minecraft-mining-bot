@@ -501,8 +501,21 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
   async function evade (lease) {
     while (true) {
       const g = guard(lease); if (g.outcome) return { outcome: g.outcome }
-      if ((lease.evadeSteps ?? 0) >= profiles.CREEPER_EVADE_STEPS) return { outcome: stop('CREEPER_EVADED', `Evade step budget spent with the creeper at ${g.distance.toFixed(1)}m`, { creeperDistance: g.distance }) }
+      // An evade that loses ground is no escape: two steps that did not gain half a block, or a spent step budget with
+      // the creeper still inside the drawing floor, mark it cornered, so the next claim strikes (or shoots) instead of
+      // ending the evade at close range. On the uneven levelling ground the steps went 7.9 → 6.1 → 5.7 → 4.0 m and the
+      // evade ended at 3.3 m, then the fuse at 2.0 m (live 2026-11-29 23:43 JST; user 23:51-23:58 JST approved changing it).
+      const losing = (lease.evadeLosses ?? 0) >= 2
+      const spent = (lease.evadeSteps ?? 0) >= profiles.CREEPER_EVADE_STEPS
+      if (losing || spent && g.distance < (profiles.CREEPER_DRAWING_MIN_DISTANCE ?? 5)) {
+        corneredCreepers.set(targetKey(lease.scope, lease.target), clock() + 10000)
+        while (corneredCreepers.size > 64) corneredCreepers.delete(corneredCreepers.keys().next().value)
+        combatLog(lease, `クリーパー回避: 距離を広げられないため迎撃へ切り替えます distance=${g.distance.toFixed(1)}m steps=${lease.evadeSteps ?? 0} losses=${lease.evadeLosses ?? 0}`)
+        return { outcome: stop('CREEPER_EVADE_UNAVAILABLE', `The evade lost ground with the creeper at ${g.distance.toFixed(1)}m`, { creeperDistance: g.distance }) }
+      }
+      if (spent) return { outcome: stop('CREEPER_EVADED', `Evade step budget spent with the creeper at ${g.distance.toFixed(1)}m`, { creeperDistance: g.distance }) }
       lease.evadeSteps = (lease.evadeSteps ?? 0) + 1
+      lease.evadeFrom = g.distance
       const startedAt = clock()
       const step = await watched(lease, 'creeper_retreat', signal => retreat(copy(g.actor), { signal, claimId: lease.id, scope: copy(lease.scope), radii: profiles.CREEPER_RETREAT_RADII, maxStep: 6 }))
       if (step.outcome) return { outcome: step.outcome }
@@ -514,6 +527,8 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
         evadeRest.note(targetKey(lease.scope, lease.target), g.distance)
       }
       if (result !== 'stepped') return { outcome: stop('CREEPER_EVADE_UNAVAILABLE', step.value?.reason ?? String(step.error?.message ?? step.error ?? 'No evade standpoint'), { creeperDistance: g.distance }) }
+      const after = guard(lease)
+      if (!after.outcome && Number.isFinite(after.distance)) lease.evadeLosses = after.distance < lease.evadeFrom + 0.5 ? (lease.evadeLosses ?? 0) + 1 : 0
       await sleep(pollMs)
     }
   }
