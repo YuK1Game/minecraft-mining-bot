@@ -29,7 +29,9 @@ function neededChests (step, origin, getBlock) {
 
 // Receive each complete container before closing the doorway or calling the
 // house finished. A received 27-slot window is a failed pair, not success.
-async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, aborted, build = null, confirmed = [], complete = async () => true, maxPairs = Infinity, maxInspections = Infinity }) {
+// `report` hears why a pair was not proved (the open's code, the slots seen, the partner each half names), so a pair that
+// never proves is said in the log rather than inspected again in silence (live 2026-11-30 02:01-02:07 JST).
+async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, aborted, build = null, confirmed = [], complete = async () => true, maxPairs = Infinity, maxInspections = Infinity, report = null }) {
   if (![maxPairs, maxInspections].every(n => n === Infinity || Number.isSafeInteger(n) && n >= 0)) throw new Error('Invalid chest inspection budget')
   const dense = waterguard.isWaterguardOrigin(origin)
   const pairs = chestPairs(origin).slice(0, maxPairs)
@@ -58,6 +60,10 @@ async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, abo
       }
       if (aborted()) break
       if (receipt?.status === 'completed') { verified = receipt.evidence?.slotCount === 54 && paired(pair); if (verified || !dense) break }
+      if (!verified && typeof report === 'function') {
+        const partner = at => { try { return ports.chestPair?.(at) ?? null } catch { return null } }
+        report({ pair: first, position, status: receipt?.status ?? null, code: receipt?.code ?? null, slotCount: receipt?.evidence?.slotCount ?? null, partners: pair.map(s => partner(s.position)) })
+      }
     }
     if (verified && !aborted() && await complete(first) && !aborted()) out.push({ ...first })
   }

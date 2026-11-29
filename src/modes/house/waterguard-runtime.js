@@ -94,6 +94,8 @@ async function verifyPairs (ctx, state, limit, origin = state.origin) {
   if (!await reachWaterguard(ctx, { ...state, origin })) return false
   const pairs = await verifyHouseChests({ origin, getBlock: ctx.getBlock, getFeet: ctx.getFeet, hands: ctx.hands, ports: ctx.house,
     aborted: ctx.cancelled, confirmed: state.verifiedPairs, maxPairs: limit, maxInspections: 1,
+    // Why a pair did not prove, once per distinct reason (house-large-chests.js report).
+    report: why => { const sig = JSON.stringify(why); if (ctx.shared && ctx.shared.waterguardVerifySaid !== sig) { ctx.shared.waterguardVerifySaid = sig; ctx.log?.(`水守の倉庫: ラージチェスト確認できず ${sig.slice(0, 400)}`) } state.lastVerifyFailure = why },
     complete: async at => { state.verifiedPairs = [...state.verifiedPairs.filter(p => p.x !== at.x || p.y !== at.y || p.z !== at.z), { ...at }]; return save(ctx) } })
   state.verifiedPairs = pairs
   return pairs.length >= limit && !ctx.cancelled()
