@@ -2,12 +2,14 @@
 
 const { placements, matches } = require('./house-blueprint')
 const { createOpenStand } = require('../open-stand')
+const waterguard = require('./waterguard-blueprint')
 
-const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
-const standing = (step, getBlock) => step.cells.every(at => matches('chest', getBlock(at.x, at.y, at.z)))
+const same = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.z === b.z
+const standing = (step, getBlock) => step.expectedCells ? waterguard.standing(step, getBlock) : step.cells.every(at => matches('chest', getBlock(at.x, at.y, at.z)))
 
 // These are blueprint pairs only. Actual joining is proved by opening them.
 function chestPairs (origin) {
+  if (waterguard.isWaterguardOrigin(origin)) return waterguard.chestPairs(origin)
   const chests = placements(origin).filter(step => step.item === 'chest')
   const used = new Set(), pairs = []
   for (const step of chests) {
@@ -26,14 +28,21 @@ function neededChests (step, origin, getBlock) {
 
 // Receive each complete container before closing the doorway or calling the
 // house finished. A received 27-slot window is a failed pair, not success.
-async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, aborted, build = null, confirmed = [], complete = async () => true }) {
-  const out = [...confirmed]
+async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, aborted, build = null, confirmed = [], complete = async () => true, maxPairs = Infinity, maxInspections = Infinity }) {
+  if (![maxPairs, maxInspections].every(n => n === Infinity || Number.isSafeInteger(n) && n >= 0)) throw new Error('Invalid chest inspection budget')
+  const dense = waterguard.isWaterguardOrigin(origin)
+  const pairs = chestPairs(origin).slice(0, maxPairs)
+  const paired = pair => !dense || typeof ports.chestPair === 'function' && same(ports.chestPair(pair[0].position), pair[1].position) && same(ports.chestPair(pair[1].position), pair[0].position)
+  const out = confirmed.filter(at => pairs.some(pair => same(at, pair[0].position) && pair.every(step => standing(step, getBlock)) && paired(pair)))
   const access = createOpenStand({ getBlock, getFeet, walk: at => hands.walk(at) })
   const outOfReach = receipt => ['CONTAINER_NOT_IN_REACH', 'CONTAINER_NOT_VISIBLE'].includes(receipt?.code)
-  for (const pair of chestPairs(origin)) {
+  let inspected = 0
+  for (const pair of pairs) {
     if (aborted()) break
     const first = pair[0].position
     if (out.some(at => same(at, first)) || !pair.every(step => standing(step, getBlock))) continue
+    if (inspected >= maxInspections) break
+    inspected++
     let verified = false
     for (const step of pair) {
       const position = step.position
@@ -47,7 +56,7 @@ async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, abo
         if (route?.ok && !aborted()) receipt = await ports.inspectChest?.(position, { aborted })
       }
       if (aborted()) break
-      if (receipt?.status === 'completed') { verified = receipt.evidence?.slotCount === 54; break }
+      if (receipt?.status === 'completed') { verified = receipt.evidence?.slotCount === 54 && paired(pair); if (verified || !dense) break }
     }
     if (verified && !aborted() && await complete(first) && !aborted()) out.push({ ...first })
   }

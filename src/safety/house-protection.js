@@ -9,18 +9,27 @@
 // under them). Walking, standing and the ordinary mining action are unchanged.
 const { placements } = require('../modes/house/house-blueprint')
 const { ringColumns, DEPTH } = require('../modes/house/house-yard')
+const waterguard = require('../modes/house/waterguard-blueprint')
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 
 function createHouseProtection (getHouse, { includeYardRing = false } = {}) {
-  let origin = null, cells = new Set()
+  let identity = null, cells = new Set()
   function current () {
-    const at = getHouse()?.origin
-    if (!at || ![at.x, at.y, at.z].every(Number.isSafeInteger)) { origin = null; cells = new Set(); return cells }
-    if (origin && origin.x === at.x && origin.y === at.y && origin.z === at.z) return cells
-    origin = { ...at }
-    cells = new Set(placements(at).filter(step => step.item !== 'oak_door').flatMap(step => step.cells).filter(Boolean).map(cell => `${cell.x},${cell.y},${cell.z}`))
-    if (includeYardRing) {
-      for (const col of ringColumns(at)) for (let y = at.y - 1; y > at.y - 1 - DEPTH; y--) cells.add(`${col.x},${y},${col.z}`)
+    const house = getHouse(), origins = [house?.origin, ...(house?.protectedOrigins ?? [])].filter(at => at && [at.x, at.y, at.z].every(Number.isSafeInteger))
+    const next = JSON.stringify(origins.map(at => [at.x, at.y, at.z, at.blueprint ?? null, at.rotation ?? 0]))
+    if (next === identity) return cells
+    identity = next
+    cells = new Set()
+    for (const at of origins) {
+      const dense = waterguard.isWaterguardOrigin(at), steps = dense ? waterguard.placements(at) : placements(at)
+      for (const cell of steps.filter(step => dense || step.item !== 'oak_door').flatMap(step => step.cells)) cells.add(`${cell.x},${cell.y},${cell.z}`)
+      if (includeYardRing) {
+        const columns = dense ? newColumns(at) : ringColumns(at)
+        for (const col of columns) for (let y = at.y - 1; y > at.y - 1 - DEPTH; y--) cells.add(`${col.x},${y},${col.z}`)
+        // The retaining rim is above the under-floor preparation, outside
+        // the JSON's occupied cells; builders must not mine it for a shortcut.
+        if (dense) for (const col of columns) cells.add(`${col.x},${at.y},${col.z}`)
+      }
     }
     return cells
   }
@@ -28,6 +37,12 @@ function createHouseProtection (getHouse, { includeYardRing = false } = {}) {
     if (block?.known !== true || block.natural === false || AIR.test(block.name ?? '') || !current().has(`${x},${y},${z}`)) return block
     return { ...block, natural: false, houseBlock: true }
   }
+}
+
+function newColumns (origin) {
+  const columns = []
+  for (let x = -1; x <= 18; x++) for (let z = -1; z <= 17; z++) columns.push(waterguard.transform([x, 0, z], origin))
+  return columns
 }
 
 // The yard: the ground the house stands in. The gathering takes the nearest stone with an open side, and its own
@@ -43,6 +58,12 @@ const YARD = { around: 8, down: 12, up: 3, size: 7 }
 const LOG = /_(?:log|stem)$/
 function inYard (origin, p, block = null) {
   if (!origin || ![origin.x, origin.y, origin.z].every(Number.isFinite) || LOG.test(block?.name ?? '')) return false
+  if (waterguard.isWaterguardOrigin(origin)) {
+    const corners = [[0, 0, 0], [17, 0, 0], [0, 0, 16], [17, 0, 16]].map(at => waterguard.transform(at, origin))
+    return p.x >= Math.min(...corners.map(c => c.x)) - YARD.around && p.x <= Math.max(...corners.map(c => c.x)) + YARD.around &&
+      p.z >= Math.min(...corners.map(c => c.z)) - YARD.around && p.z <= Math.max(...corners.map(c => c.z)) + YARD.around &&
+      p.y >= origin.y - YARD.down && p.y <= origin.y + YARD.up
+  }
   return p.x >= origin.x - YARD.around && p.x <= origin.x + YARD.size - 1 + YARD.around &&
     p.z >= origin.z - YARD.around && p.z <= origin.z + YARD.size - 1 + YARD.around &&
     p.y >= origin.y - YARD.down && p.y <= origin.y + YARD.up

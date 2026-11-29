@@ -24,7 +24,7 @@ const RAW_FOOD = /^minecraft:(?:beef|porkchop|chicken|rabbit|mutton|salmon|cod)$
 const SUPPORT = ['log', 'planks', 'stick', 'cobblestone', 'coal', 'charcoal', 'crafting_table', 'furnace', 'chest', 'stone_pickaxe', 'wooden_pickaxe']
 const EXTRA = [['blaze_rod', 8], ['ender_pearl', 20], ['ender_eye', 20], ['gold_ingot', 48], ['obsidian', 14], ['diamond', 32]]
 // Keys of the saved record that are choices and counters, not confirmed steps.
-const VOLATILE = new Set(['gather', 'supplySearch', 'foodSearch', 'cookSaidAt', 'plots', 'returning', 'mine', 'returnAttempt', 'reserveAt', 'reserveIron'])
+const VOLATILE = new Set(['gather', 'supplySearch', 'foodSearch', 'cookSaidAt', 'plots', 'returning', 'mine', 'returnAttempt', 'reserveAt', 'reserveIron', 'waterguard'])
 const STEP = 1000
 
 const worth = new Map()
@@ -80,6 +80,7 @@ function measure ({ key, items, worn = [], reserve = null, record = null }) {
   if (part && typeof part === 'object') for (const name of Object.keys(part)) if (!VOLATILE.has(name) && part[name] && typeof part[name] !== 'number') total += STEP
   const extras = {}
   for (const name of SUPPORT) extras[name] = amount(name, items)
+  if (record?.early?.waterguard?.observed) extras.waterguard = ['placements', 'waterlogged', 'configured'].reduce((sum, name) => sum + (record.early.waterguard.observed[name] ?? 0), 0)
   return { value: total, extras }
 }
 

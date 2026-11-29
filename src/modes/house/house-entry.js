@@ -23,11 +23,14 @@
 // → { ok, how: 'inside' | 'walk' | 'build' } or { ok: false, code, why }. Nothing is concluded about the house.
 const { doorOf, doorStands } = require('./house-door')
 const { inside } = require('./house-exit')
+const { isWaterguardOrigin } = require('./waterguard-blueprint')
+const waterguard = require('./waterguard-access')
 
 const LIMITS = { pad: 7, rise: 7, greed: 3 }
 
 // The stands across the door: the one outside the walls and the one inside (either may be missing).
 function entranceStands (getBlock, origin) {
+  if (isWaterguardOrigin(origin)) return waterguard.entranceStands(getBlock, origin)
   const at = origin && doorOf(origin)
   if (!at) return { outside: null, entry: null }
   const stands = doorStands(getBlock, at)
@@ -40,12 +43,16 @@ async function toEntrance ({ origin, getBlock, getFeet, hands, build = null, abo
   if (inside(origin, feet)) return { ok: true, how: 'inside' }
   const { outside, entry } = entranceStands(getBlock, origin)
   if (!outside) return { ok: false, code: 'NO_ENTRANCE_STAND', entry }
-  if (await hands.walk(outside)) return { ok: true, how: 'walk', outside, entry }
+  if (await hands.walk(outside)) {
+    const at = getFeet()
+    if (!isWaterguardOrigin(origin) || at && Math.hypot(at.x - outside.x, at.z - outside.z) <= 0.75 && Math.abs(at.y - outside.y) <= 0.25) return { ok: true, how: 'walk', outside, entry }
+  }
   const why = hands.why?.() ?? null
   if (typeof build !== 'function' || aborted()) return { ok: false, code: 'ENTRANCE_WALK_REFUSED', why, outside, entry }
   const cell = { x: Math.floor(outside.x), y: outside.y, z: Math.floor(outside.z) }
   const out = await build(cell, { done: pos => pos.x === cell.x && pos.y === cell.y && pos.z === cell.z, aborted, limits: LIMITS })
-  return out?.ok ? { ok: true, how: 'build', outside, entry } : { ok: false, code: out?.code ?? 'ENTRANCE_BUILD_FAILED', why, outside, entry }
+  const arrived = !isWaterguardOrigin(origin) || getFeet() && Math.hypot(getFeet().x - outside.x, getFeet().z - outside.z) <= 0.75 && Math.abs(getFeet().y - outside.y) <= 0.25
+  return out?.ok && arrived && !aborted() ? { ok: true, how: 'build', outside, entry } : { ok: false, code: out?.code ?? 'ENTRANCE_BUILD_FAILED', why, outside, entry }
 }
 
 module.exports = { toEntrance, entranceStands }

@@ -1,0 +1,93 @@
+'use strict'
+
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { createPhysics } = require('../src/movement/physics')
+const { createNavigator } = require('../src/movement/navigation')
+const { low } = require('../src/modes/low-block')
+const { openDoorCell, isDoor } = require('../src/movement/door-cell')
+const { ladderAt } = require('../src/movement/ladder-geometry')
+const { accessLayout } = require('../src/modes/house/waterguard-access')
+const { waterguardWorld, received } = require('./helpers/waterguard-world')
+
+const initial = (physics, feet, yaw = 0) => physics.fromServer({ position: { ...feet, y: feet.y + 1.62 }, rotation: { yaw, pitch: 0 }, gameMode: 'survival' })
+function follow (navigator, from, to) {
+  const pose = initial(navigator.physics, from), route = navigator.plan(pose, to)
+  assert.equal(route.ready, true, route.reason)
+  const stepper = navigator.createStepper(route, pose, { maxTicks: 240, sprint: false })
+  let frame
+  for (let i = 0; i < 240; i++) {
+    frame = stepper.next()
+    assert.equal(frame.predictedState.isInWater, false, 'a dry upper surface never becomes swimming')
+    if (frame.phase !== 'moving') break
+  }
+  assert.equal(frame.phase, 'awaiting_server_confirmation', frame.reason)
+  assert.equal(frame.serverConfirmed, false, 'a simulation is not Realm acceptance')
+  assert.ok(Math.hypot(frame.predictedState.position.x - to.x, frame.predictedState.position.z - to.z) < 0.3)
+  return frame
+}
+
+test('real navigation and physics cross the wet upper floor and dry roof above the wet ceiling', () => {
+  const f = waterguardWorld(), navigator = createNavigator({ world: { getBlock: f.getBlock } }), at = (x, y, z) => ({ x: f.origin.x + x, y: f.origin.y + y, z: f.origin.z + z })
+  follow(navigator, at(13.5, 1, 9.5), at(5.5, 1, 9.5))
+  follow(navigator, at(13.5, 6, 9.5), at(5.5, 6, 9.5))
+  assert.equal(navigator.physics.capabilities.waterloggedSolids, false)
+  assert.equal(navigator.physics.capabilities.waterloggedUpperSlabSurface, true)
+  assert.equal(low(received('cobblestone_slab', { 'minecraft:vertical_half': 'top' })), false)
+  assert.equal(low(received('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' })), true)
+})
+
+test('unsafe or unknown waterlogged shapes are refused, and removing the dry roof does not expose modeled water', () => {
+  const water = received('water', { liquid_depth: 0 }), upper = received('cobblestone_slab', { 'minecraft:vertical_half': 'top' }, [water])
+  for (const raw of [
+    { ...upper, extra: [{ ...water, known: false }] },
+    { ...upper, extra: [received('water', { liquid_depth: 1 })] },
+    received('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' }, [water]),
+    received('stone_stairs', { 'minecraft:corner': 'none', upside_down_bit: 0, weirdo_direction: 0 }, [water])
+  ]) {
+    const physics = createPhysics({ world: { getBlock: () => raw } })
+    assert.throws(() => physics.blockAt({ x: 0, y: 64, z: 0 }))
+  }
+  const f = waterguardWorld(), physics = createPhysics({ world: { getBlock: f.getBlock } })
+  const feet = { x: f.origin.x + 10.5, y: f.origin.y + 6, z: f.origin.z + 9.5 }, state = initial(physics, feet)
+  assert.doesNotThrow(() => physics.step(state, {}))
+  f.set({ x: f.origin.x + 10, y: f.origin.y + 5, z: f.origin.z + 9 }, received('air'))
+  assert.throws(() => physics.step(state, {}), /unsupported/)
+  const wetWorld = { getBlock: (x, y, z) => y === 64 ? upper : received(y < 64 ? 'stone' : 'air') }, wetPhysics = createPhysics({ world: wetWorld })
+  const submerged = { ...initial(wetPhysics, { x: 0.5, y: 65, z: 0.5 }), position: { x: 0.5, y: 64.4, z: 0.5 } }
+  assert.throws(() => wetPhysics.step(submerged, {}), /waterlogged slab/)
+})
+
+test('received open iron doors allow actual passage in all four orientations, including an unchanged upper open bit', () => {
+  for (const rotation of [0, 90, 180, 270]) {
+    const f = waterguardWorld({ rotation }), layout = accessLayout(f.origin), navigator = createNavigator({ world: { getBlock: f.getBlock } })
+    for (const door of [layout.outer, layout.inner]) {
+      const [lower, upper] = door.step.cells
+      assert.equal(isDoor(f.getBlock(lower.x, lower.y, lower.z)), false, 'an iron door must not receive the wood-door click')
+      assert.equal(openDoorCell(f.getBlock, lower.x, lower.y, lower.z), false)
+      const closed = navigator.physics.blockAt(lower).shapes
+      const old = f.getBlock(lower.x, lower.y, lower.z); f.set(lower, { ...old, properties: { ...old.properties, open_bit: 1 } })
+      assert.equal(openDoorCell(f.getBlock, upper.x, upper.y, upper.z), true)
+      assert.notDeepEqual(navigator.physics.blockAt(lower).shapes, closed)
+      assert.deepEqual(navigator.physics.blockAt(lower).shapes, navigator.physics.blockAt(upper).shapes)
+      follow(navigator, door.outside, door.inside)
+      f.setOpen(door.step, false)
+    }
+  }
+})
+
+test('roof hatch is a ladder contact only while aligned, open, dry and supported over a received rung', () => {
+  const f = waterguardWorld(), layout = accessLayout(f.origin), at = layout.hatch.position
+  assert.equal(ladderAt(f.getBlock, at), null)
+  f.setOpen(layout.hatch, true)
+  assert.equal(ladderAt(f.getBlock, at)?.hatch, true)
+  const known = f.getBlock(at.x, at.y, at.z)
+  f.set(at, { ...known, properties: { ...known.properties, direction: (known.properties.direction + 1) % 4 } })
+  assert.equal(ladderAt(f.getBlock, at), null)
+  f.set(at, { ...known, extra: [received('water', { liquid_depth: 0 })] })
+  assert.equal(ladderAt(f.getBlock, at), null)
+  f.set(at, known); f.set({ ...at, y: at.y - 1 }, { known: false })
+  assert.equal(ladderAt(f.getBlock, at), null)
+})
+
+module.exports = { initial }

@@ -316,7 +316,9 @@ function createReturnSteps ({ goal, ports, flow }) {
     // wakes when it is over (live 2026-11-24 17:06 JST: 8 logs held, held as
     // NO_CHEST_MATERIAL while the house repair ran; woken only by time).
     const held = !policy.canBuild() ? policy.buildHeld?.() ?? null : null
-    if (held) return failed(held, { retry: { kind: 'build_free' }, detail: held === 'HOUSE_WORK' ? '家の建築・修理の間は新しいチェストを置きません' : '未完成チェストの記録をまだ読めていません' })
+    if (held) return failed(held, { retry: { kind: 'build_free' }, detail: held === 'HOUSE_WORK' ? '家の建築・修理の間は新しいチェストを置きません'
+      : held === 'WATERGUARD_STORAGE_LIMIT' ? '設計済み30組の収納が満杯です。既存の荷物を整理する必要があります'
+        : held === 'WATERGUARD_STORAGE_GROWTH' ? '設計内の次のラージチェストを増設してから収納します' : '未完成チェストの記録をまだ読めていません' })
     if (!policy.canBuild()) return failed('NO_CHEST_MATERIAL', { retry: { kind: 'supplies_changed' }, detail: !goalNow.base ? '拠点のチェストを作る木がありません' : goalNow.full.length ? '拠点のチェストが満杯で、新しいチェストを作る木がありません' : '使えるチェストがなく、新しいチェストを作る木がありません' })
     if (goalNow.built >= MAX_BUILT) return failed('CHEST_LIMIT', { retry: { kind: 'supplies_changed' } })
     // The maker answers with a chest standing near the Bot when there is one

@@ -28,12 +28,13 @@ function instrumentedPhysics () {
     }
   }
   const isolated = new Module(filename, module)
+  const localRequire = Module.createRequire(filename)
   isolated.filename = filename
   isolated.paths = module.paths
   isolated.require = id => id === 'prismarine-registry' ? registryFactory : id === 'prismarine-physics' ? {
     ...realEngine,
     Physics: (...args) => { counts.engines++; return realEngine.Physics(...args) }
-  } : require(id)
+  } : localRequire(id)
   isolated._compile(fs.readFileSync(filename, 'utf8'), filename)
   return { createPhysics: isolated.exports.createPhysics, counts }
 }

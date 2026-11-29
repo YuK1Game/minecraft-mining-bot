@@ -8,11 +8,14 @@
 // starts inside the house the Bot opens the door and walks out through it: to
 // the stand inside the door, then the stand outside it.
 const { doorOf, doorStands } = require('./house-door')
+const { isWaterguardOrigin } = require('./waterguard-blueprint')
+const { waterguardInside } = require('./waterguard-access')
 
 const SIZE = 7, HEIGHT = 5
 
 function inside (origin, feet) {
   if (!origin || !feet) return false
+  if (isWaterguardOrigin(origin)) return waterguardInside(origin, feet)
   return feet.x >= origin.x && feet.x < origin.x + SIZE && feet.z >= origin.z && feet.z < origin.z + SIZE && feet.y >= origin.y && feet.y < origin.y + HEIGHT
 }
 
@@ -25,6 +28,13 @@ function inside (origin, feet) {
 async function leaveHouse ({ house, getFeet, getBlock, walk, door = async () => true, why = () => null, build = null, log = () => {} }) {
   const origin = house?.origin
   if (!inside(origin, getFeet())) return false
+  if (isWaterguardOrigin(origin)) {
+    let passed = false
+    try { passed = await door({ direction: 'leave' }) } catch {}
+    const out = passed && !!getFeet() && !inside(origin, getFeet())
+    log(out ? 'プレイヤーモード: 水守の倉庫の二重扉を通って外へ出ました' : 'プレイヤーモード: 水守の倉庫の出口の通行を確認できません')
+    return out
+  }
   const at = doorOf(origin)
   if (!at) return false
   try { await door() } catch {}

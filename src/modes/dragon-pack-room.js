@@ -18,6 +18,8 @@
 // server's answer. Nothing to throw, or no spot: one log line a minute and the
 // step goes on.
 const { throwable, discardJunk } = require('./player-discard')
+const { matches } = require('./dragon-supply-kit')
+const { mergeKeep } = require('./house/waterguard-carry')
 
 const FULL = 35, AGAIN_MS = 60000
 const KEPT = /^minecraft:(?:flint|feather)$/
@@ -29,17 +31,29 @@ function crowded (inventory) {
 }
 
 // The inventory as the discard may see it: without what the expedition still uses.
-const offered = inventory => inventory?.known === true ? { ...inventory, items: (inventory.items ?? []).filter(item => !KEPT.test(item?.name ?? '')) } : inventory
+function offered (inventory, keep = {}) {
+  if (inventory?.known !== true) return inventory
+  const rows = inventory.items ?? [], left = mergeKeep(keep), protectedSlots = new Set()
+  // Discard sends whole stacks. Protect the entire received stack holding
+  // any part of a building batch instead of fabricating a smaller count.
+  for (const row of [...rows].filter(row => row?.count > 0 && row.slot >= 0 && row.slot < 36).sort((a, b) => b.count - a.count || a.slot - b.slot)) {
+    const keys = Object.keys(left).filter(name => left[name] > 0 && matches(name, row))
+    if (!keys.length) continue
+    protectedSlots.add(row.slot)
+    for (const name of keys) left[name] = Math.max(0, left[name] - row.count)
+  }
+  return { ...inventory, items: rows.filter(item => !KEPT.test(item?.name ?? '') && !protectedSlots.has(item.slot)) }
+}
 
-async function packRoom ({ shared, getInventory, getFeet, drop, walk, why = () => null, cells, log = () => {}, now = Date.now }) {
+async function packRoom ({ shared, getInventory, getFeet, drop, walk, why = () => null, cells, keep = {}, log = () => {}, now = Date.now }) {
   const seen = getInventory()
   if (!crowded(seen)) return null
   if (now() < Number(shared.dragonPackAt ?? 0)) return null
-  const view = () => offered(getInventory())
+  const view = () => offered(getInventory(), typeof keep === 'function' ? keep() : keep)
   if (!throwable(view()).length) { shared.dragonPackAt = now() + AGAIN_MS; log('プレイヤーモード: 持ち物が満杯ですが、捨てられる物がありません'); return null }
   const thrown = await discardJunk({ drop, walk, why, cells, getInventory: view, getFeet, shared, say: text => log(`プレイヤーモード: ${text}`), now })
   if (!thrown) { shared.dragonPackAt = now() + AGAIN_MS; return null }
   return { phase: 'waiting', reason: `持ち物が満杯のため、いらない物を ${thrown} 枠捨てました。` }
 }
 
-module.exports = { packRoom, crowded, FULL }
+module.exports = { packRoom, crowded, offered, FULL }

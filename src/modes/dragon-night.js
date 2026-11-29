@@ -40,6 +40,10 @@ async function nightHome (ctx, { clock, approach = approachHome, now = ctx.now ?
   if (returning) return waiting('夜のため、確認済みのはしごで採掘場の入口へ戻ります。' + (returning.result?.detail ?? ''))
   if (!await approach(ctx, bed)) return waiting('夜のため、本拠点へ戻ります。')
   const block = ctx.getBlock(bed.x, bed.y, bed.z)
+  if (ctx.shared.waterguardAutoBuild === true && block?.known === true && !/bed$/.test(block.name)) {
+    homeUse(ctx, 'bed')
+    return null // The same expedition owns the bed's repair before sleeping.
+  }
   const state = ctx.shared.dragonNight ??= {}
   // Received as something else: the bed's repair is asked for; this night is waited out in the house.
   if (block?.known === true && !/bed$/.test(block.name)) homeUse(ctx, 'bed')

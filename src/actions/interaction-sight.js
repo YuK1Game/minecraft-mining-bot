@@ -1,8 +1,14 @@
 'use strict'
 
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'])
-const { ladderRayClear, bottomSlabRayClear } = require('../common/ladder-shape')
+const { ladderRayClear, bottomSlabRayClear, rayMissesBox } = require('../common/ladder-shape')
+const { receivedBoxes } = require('./received-block-shape')
 const sightPassable = block => block?.known === true && !block.extra?.length && (AIR.has(block.name) || block.name === 'minecraft:torch' && block.boundingBox === 'empty')
+const trapdoorRayClear = (block, position, eye, point) => {
+  if (block?.known !== true || block.extra?.length || !/^minecraft:(?:trapdoor|[a-z_]+_trapdoor)$/.test(block.name ?? '')) return false
+  const boxes = receivedBoxes(block)
+  return !!boxes?.length && boxes.every(box => rayMissesBox(box, position, eye, point))
+}
 
 // Shared by the actual interaction and site previews. The clicked support
 // itself is solid; only the intervening cells need to be clear.
@@ -23,7 +29,7 @@ function interactionSightFailure (read, eye, point, clicked, { plannedClearance 
     if (pos.x === clicked.x && pos.y === clicked.y && pos.z === clicked.z) continue
     const block = read(pos)
     // Only read-only proposals pass this callback. Live interactions never do.
-    if (!sightPassable(block) && !ladderRayClear(block, pos, eye, point, read) && !bottomSlabRayClear(block, pos, eye, point) && !plannedClearance?.(block, pos)) return { code: 'SIGHT_BLOCKED', message: '操作対象への視線が遮られているか、未取得です。' }
+    if (!sightPassable(block) && !ladderRayClear(block, pos, eye, point, read) && !bottomSlabRayClear(block, pos, eye, point) && !trapdoorRayClear(block, pos, eye, point) && !plannedClearance?.(block, pos)) return { code: 'SIGHT_BLOCKED', message: '操作対象への視線が遮られているか、未取得です。' }
   }
   return null
 }

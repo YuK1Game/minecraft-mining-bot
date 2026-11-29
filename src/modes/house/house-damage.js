@@ -76,6 +76,9 @@ function createHouseDamage ({ shared, getBlock, getFeet, getInventory = () => nu
   function tick () {
     let house = shared.playerHouse
     if (!house?.origin) return null
+    // Semantic state/water/container verification and repair share the new
+    // expedition owner; the legacy material estimator must not own them too.
+    if (shared.waterguardAutoBuild === true && house.origin.blueprint === 'waterguard-storage-rooftop') return null
     // The record of the code before 2026-11-19 (shared.playerHouseRepair), read once after a reload.
     if (shared.playerHouseRepair !== undefined) {
       const old = shared.playerHouseRepair

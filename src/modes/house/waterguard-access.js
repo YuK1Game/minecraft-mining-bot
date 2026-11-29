@@ -1,0 +1,146 @@
+'use strict'
+
+// Access follows the blueprint's two-door passage. A sent click, a route
+// preview, and elapsed button time never stand in for received block/feet state.
+const model = require('./waterguard-blueprint')
+const { low } = require('../low-block')
+const AIR = /^minecraft:(?:air|cave_air|void_air)$/
+const DELTA = { east: [1, 0], west: [-1, 0], south: [0, 1], north: [0, -1] }
+const read = (getBlock, at) => getBlock(at.x, at.y, at.z)
+const bit = value => value?.value ?? value
+const centred = at => ({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 })
+const plainAir = block => block?.known === true && AIR.test(block.name ?? '') && !block.extra?.length
+const near = (a, b) => !!a && Math.hypot(a.x - b.x, a.z - b.z) <= 0.65 && Math.abs(a.y - b.y) <= 0.25
+
+function localFeet (origin, feet) {
+  if (!origin || !feet) return null
+  const x = feet.x - origin.x - 0.5, z = feet.z - origin.z - 0.5
+  const rotated = ({ 0: [x, z], 90: [z, -x], 180: [-x, -z], 270: [-z, x] })[origin.rotation ?? 0]
+  return rotated && { x: rotated[0] + 0.5, y: feet.y - origin.y, z: rotated[1] + 0.5 }
+}
+
+function waterguardInside (origin, feet) {
+  const p = localFeet(origin, feet)
+  return !!p && p.y >= 0 && p.y < 9 && (p.x >= 0 && p.x < 17 && p.z >= 0 && p.z < 13 || p.x >= 10 && p.x < 17 && p.z >= 13 && p.z < 17)
+}
+
+function waterguardRoom (origin, feet) {
+  const p = localFeet(origin, feet)
+  return !!p && p.x >= 1 && p.x < 16 && p.z >= 1 && p.z < 11 && p.y >= 1 && p.y < 4
+}
+
+function entryFloorCells (origin) {
+  return [[17, 0, 14], [16, 0, 14], [15, 0, 14], [14, 0, 14], [13, 0, 14], [13, 0, 13], [13, 0, 12], [13, 0, 11], [13, 0, 10]].map(at => model.transform(at, origin))
+}
+
+function accessLayout (origin) {
+  const steps = model.placements(origin)
+  const by = id => steps.find(step => step.id === id)
+  const door = id => {
+    const step = steps.find(step => step.assemblyId === id), assembly = model.assemblies(origin).find(a => a.id === id)
+    const [dx, dz] = DELTA[step.expectedCells[0].state.closed_plane_side]
+    return { step, outside: centred({ ...step.position, x: step.position.x + dx, z: step.position.z + dz }), inside: centred({ ...step.position, x: step.position.x - dx, z: step.position.z - dz }), buttons: assembly.button_ids.map(by) }
+  }
+  const outer = door('outer-door'), inner = door('inner-door')
+  const ladder = model.BLUEPRINT.access.roof_ladder, column = model.transform(ladder.positions[0], origin)
+  return { outer, inner, approach: centred(model.transform(model.BLUEPRINT.access.main_entry.approach, origin)), bottom: centred(model.transform([13, 1, 9], origin)), roof: centred(model.transform(ladder.rooftop_exit, origin)), hatch: by(ladder.hatch_id), column: { x: column.x, z: column.z } }
+}
+
+function standKnown (getBlock, feet) {
+  const at = { x: Math.floor(feet.x), y: feet.y, z: Math.floor(feet.z) }, floor = read(getBlock, { ...at, y: at.y - 1 })
+  return floor?.known === true && floor.boundingBox === 'block' && !low(floor) && plainAir(read(getBlock, at)) && plainAir(read(getBlock, { ...at, y: at.y + 1 }))
+}
+
+function entranceStands (getBlock, origin) {
+  const { outer, inner } = accessLayout(origin)
+  return { outside: standKnown(getBlock, outer.outside) ? outer.outside : null, entry: standKnown(getBlock, inner.inside) ? inner.inside : null }
+}
+
+function doorState (getBlock, step) {
+  if (step.cells.every(at => plainAir(read(getBlock, at)))) return 'absent'
+  if (!model.standing(step, getBlock)) return 'unknown'
+  const open = bit(read(getBlock, step.position).properties?.open_bit)
+  return open === true || open === 1 ? 'open' : open === false || open === 0 ? 'closed' : 'unknown'
+}
+
+async function waitFor (test, { aborted, now, sleep }, ms = 3000) {
+  const end = now() + ms
+  for (let tick = 0; tick <= Math.ceil(ms / 50) && !aborted(); tick++) {
+    if (test()) return true
+    if (now() >= end) break
+    await sleep(50)
+  }
+  return !aborted() && test()
+}
+
+async function walkTo (ctx, feet) {
+  if (ctx.aborted()) return false
+  if (near(ctx.getFeet(), feet)) return true
+  try { return !!await ctx.walk(feet) && !ctx.aborted() && near(ctx.getFeet(), feet) } catch { return false }
+}
+
+async function crossDoor (ctx, door, other, entering) {
+  const from = entering ? door.outside : door.inside, to = entering ? door.inside : door.outside
+  if (!await walkTo(ctx, from)) return false
+  const state = () => doorState(ctx.getBlock, door.step)
+  if (state() === 'absent') return walkTo(ctx, to)
+  if (state() === 'unknown' || typeof ctx.useBlock !== 'function') return false
+  // There is never an instruction to open the other door while this one is
+  // open. A powered/stuck/unknown opposite door keeps the passage stopped.
+  const isolated = () => ['closed', 'absent'].includes(doorState(ctx.getBlock, other.step))
+  if (!await waitFor(isolated, ctx)) return false
+  for (let attempt = 0; attempt < 2 && !ctx.aborted(); attempt++) {
+    if (state() !== 'open') {
+      // Inner: button 1 is in the room. Outer: button 3 is outside.
+      const index = door.step.assemblyId === 'outer-door' ? entering ? 0 : 1 : entering ? 1 : 0
+      const button = door.buttons[index]
+      if (!model.standing(button, ctx.getBlock)) return false
+      try { if (await ctx.useBlock({ action: 'toggle', position: button.position, open: true }) === false) return false } catch { return false }
+      if (!await waitFor(() => state() === 'open', ctx, 1500)) return false
+    }
+    if (await walkTo(ctx, to)) return waitFor(() => state() === 'closed', ctx)
+    if (!await walkTo(ctx, from) || !await waitFor(() => state() === 'closed', ctx)) return false
+  }
+  return false
+}
+
+async function roofAccess (options) {
+  const ctx = { aborted: () => false, now: Date.now, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)), ...options }
+  const { origin, getBlock, getFeet, useBlock, ladderMove, direction = 'up' } = ctx
+  if (typeof ladderMove !== 'function' || typeof useBlock !== 'function' || ctx.aborted()) return false
+  const layout = accessLayout(origin), up = direction !== 'down', target = up ? layout.roof : layout.bottom
+  const landing = up ? layout.bottom : layout.roof
+  if (!model.standing(layout.hatch, getBlock) || !await walkTo(ctx, landing)) return false
+  // The dry collar hides the hatch from the neighbouring ground landing.
+  // Its line is visible from the centre of the supported, dry ladder shaft.
+  const shaftGround = { x: layout.column.x + 0.5, y: origin.y + 1, z: layout.column.z + 0.5 }
+  if (up && !await walkTo(ctx, shaftGround)) return false
+  const climbTarget = up ? target : shaftGround
+  const hatchIs = open => { const block = read(getBlock, layout.hatch.position); return model.standing(layout.hatch, getBlock) && [open, Number(open)].includes(bit(block.properties?.open_bit)) }
+  try {
+    if (!hatchIs(true) && await useBlock({ action: 'toggle', position: layout.hatch.position, open: true }) === false) return false
+    if (!await waitFor(() => hatchIs(true), ctx)) return false
+    const moved = await ladderMove({ column: layout.column, from: { ...getFeet() }, to: climbTarget })
+    if (ctx.aborted() || moved?.status !== 'completed' || moved.serverConfirmed !== true || !near(getFeet(), climbTarget)) return false
+    if (await useBlock({ action: 'toggle', position: layout.hatch.position, open: false }) === false) return false
+    return await waitFor(() => hatchIs(false), ctx) && (up || await walkTo(ctx, target))
+  } catch { return false }
+}
+
+async function crossWaterguard (options) {
+  const ctx = { aborted: () => false, now: Date.now, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)), ...options }
+  const { origin, getFeet, direction = 'enter' } = ctx, entering = direction !== 'leave', layout = accessLayout(origin)
+  if (!getFeet() || ctx.aborted()) return false
+  if (waterguardInside(origin, getFeet()) && localFeet(origin, getFeet()).y >= 4 && !await roofAccess({ ...ctx, direction: 'down' })) return false
+  if (entering && waterguardRoom(origin, getFeet())) return true
+  if (!entering && !waterguardInside(origin, getFeet())) return true
+  const inPorch = () => { const p = localFeet(origin, getFeet()); return p && p.x >= 10 && p.x < 17 && p.z >= 11 && p.z < 17 && p.y >= 1 && p.y < 4 }
+  if (entering) {
+    if (!inPorch() && !await crossDoor(ctx, layout.outer, layout.inner, true)) return false
+    return await crossDoor(ctx, layout.inner, layout.outer, true) && waterguardRoom(origin, getFeet())
+  }
+  if (!inPorch() && !await crossDoor(ctx, layout.inner, layout.outer, false)) return false
+  return await crossDoor(ctx, layout.outer, layout.inner, false) && !waterguardInside(origin, getFeet())
+}
+
+module.exports = { accessLayout, entryFloorCells, entranceStands, waterguardInside, waterguardRoom, localFeet, crossWaterguard, roofAccess, doorState }

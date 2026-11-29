@@ -78,7 +78,7 @@ test('the plan passes the door cell on foot and never mines a door, a wall or th
   assert.equal(route.steps.some(step => step.to.x === DOOR.x && step.to.z === DOOR.z && step.to.y > DOOR.y), false, 'no step stands on the door')
 })
 
-test('a door stands open by the received open_bit of its lower half; trapdoors, iron doors and unreceived halves do not', () => {
+test('a door stands open by the received open_bit of its lower half; trapdoors and unconfirmed iron assemblies or halves do not', () => {
   const world = cells => (x, y, z) => cells[`${x},${y},${z}`] ?? { known: true, name: 'minecraft:air', boundingBox: 'empty' }
   const door = (properties, name = 'minecraft:wooden_door') => ({ known: true, name, boundingBox: 'block', properties })
   // As received at the house: the lower half open, the upper half's own bit still 0.

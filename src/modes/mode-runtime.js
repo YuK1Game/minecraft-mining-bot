@@ -101,7 +101,9 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   const danger = dangerOf.near
   const where = () => { const position = runtime.position?.(); return position && [position.x, position.y, position.z].every(Number.isFinite) ? position : runtime.raw().position ?? null }
   // Ordinary walking, mining, placement and the pillar step, shared by the scaffold and the climb out of a tunnel.
-  const buildHands = (done, actions = operations) => createScaffoldPorts({
+  const buildHands = (done, actions = operations) => {
+    const house = createHousePorts({ operations: actions, disposed: done, memory: shared.playerChestMemory ??= { seen: new Map() }, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: () => shared.inventoryUncertain ? null : runtime.inventory() })
+    const hands = createScaffoldPorts({
     operations: actions, disposed: done, log, pillarStep: (step, settings) => runtime.pillarStep(step, settings),
     getScope: () => {
       const state = runtime.raw(), host = runtime.host()
@@ -113,11 +115,14 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     },
     getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getMotion: () => runtime.motion(), getHealth: () => runtime.raw().health, getHeld: () => runtime.raw().heldItem,
     getFeet: () => { const position = where(); return position ? { x: position.x, y: position.y - 1.62, z: position.z } : null }
-  })
+    })
+    return { ...hands, house, useBlock: house.useBlock }
+  }
   const hands = buildHands(disposed)
   // The starter house read as built: the way out of a pit never cuts it (safety/house-protection.js).
-  const houseBuilt = require('../safety/house-protection').createHouseProtection(() => shared.playerHouse)
-  const buildWalk = createBuildWalk({ hands, getHouse: () => shared.playerHouse, log })
+  const protectedHouse = () => ({ ...shared.playerHouse, protectedOrigins: [...(shared.playerHouse?.protectedOrigins ?? []), ...(shared.playerWaterguard?.origin ? [shared.playerWaterguard.origin] : [])] })
+  const houseBuilt = require('../safety/house-protection').createHouseProtection(protectedHouse)
+  const buildWalk = createBuildWalk({ hands, getHouse: protectedHouse, log })
   const houseWayOut = (target, done) => buildWalk(target, { done, aborted: disposed })
   const leaveIsland = createIslandStart({ getFeet: () => { const position = where(); return position ? { x: position.x, y: position.y - 1.62, z: position.z } : null }, walkable: feet => walkableCells({ x: feet.x, y: feet.y + 1.62, z: feet.z }, (x, y, z) => runtime.host().world.getBlock(x, y, z)), openSky: () => !underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), skyAt: cell => !insideHouse(shared.playerHouse?.origin, cell) && !underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), { x: cell.x + 0.5, y: cell.y + 1.62, z: cell.z + 0.5 }), build: (target, done) => houseWayOut(target, done), log })
   // A long trip from inside the starter house first walks out through its door (house/house-exit.js).
@@ -128,7 +133,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     return departPlayer({
       input, aborted, canPack: () => runtime.raw().health > 10 && !danger() && !hungryWithoutFood() && !flee.status().active && !shelter.status().active && !water.needed(),
       pack: () => operations.playerWorkstations?.recoverNearby(),
-      leave: () => leaveHouse({ house: shared.playerHouse, getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), walk: target => { check(); return hands.walk(target) }, door: () => { check(); return houseDoor() }, why: () => hands.why(), build: houseWayOut, log }),
+      leave: () => leaveHouse({ house: shared.playerHouse, getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), walk: target => { check(); return hands.walk(target) }, door: options => { check(); return houseDoor(options) }, why: () => hands.why(), build: houseWayOut, log }),
       dry: () => dryStart({ needed: () => water.needed(), exit: () => { check(); return water.exit(() => aborted() || flee.status().active || shelter.status().active) }, ready: () => aborted() || idle(), log }),
       waterNeeded: () => water.needed(), travel: (value, options) => quarry.travelTo(value, options),
       ground: () => { check(); return leaveIsland(input?.destination ?? input ?? null) }
@@ -139,12 +144,12 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     for (let i = 0; i < 50 && !aborted() && !idle(); i++) await new Promise(resolve => setTimeout(resolve, 200))
     const stop = () => aborted() || flee.status().active || shelter.status().active
     // The tunnel it dug itself on foot, a walk to the open sky, or straight up (player-rise.js).
-    return riseToSky({ ports: hands, floors: recordedFloors(shared, runtime.raw()), log, aborted: stop, sky: () => !underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), build: createBuildWalk({ hands, getHouse: () => shared.playerHouse, log }) })
+    return riseToSky({ ports: hands, floors: recordedFloors(shared, runtime.raw()), log, aborted: stop, sky: () => !underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), build: createBuildWalk({ hands, getHouse: protectedHouse, log }) })
   }
   // The keeper of the house: observed damage starts the repair, a repair out of time is held (house/house-damage.js).
   const houseDamage = require('./house/house-damage').createHouseDamage({ shared, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getFeet: () => feetNow(), getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), dimension: () => runtime.raw().dimension, scope: () => lifeKey(), building: () => house.status().active === true, save: house => writeDurableJson(houseFile(root), houseDoc(house)), log })
   // The long trip's own way on when no walk leads on (travel/travel-detour.js): lent only while the play mode plays.
-  const tripDetour = require('../travel/travel-detour').createTravelDetour({ getFeet: () => feetNow(), getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), covered: () => underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), climb: aborted => climbUp(aborted), wet: () => water.needed(), dry: aborted => water.exit(aborted), build: (target, options) => createBuildWalk({ hands, getHouse: () => shared.playerHouse, log })(target, options), log })
+  const tripDetour = require('../travel/travel-detour').createTravelDetour({ getFeet: () => feetNow(), getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), covered: () => underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), climb: aborted => climbUp(aborted), wet: () => water.needed(), dry: aborted => water.exit(aborted), build: (target, options) => createBuildWalk({ hands, getHouse: protectedHouse, log })(target, options), log })
   shared.travelDetour = (destination, { signal } = {}) => disposed() || control.get() !== 'player' || shared.playerWanted !== true ? null : tripDetour(destination, { aborted: () => signal?.aborted === true || disposed() || shared.playerWanted !== true })
   // One memory of failed climbs for every expedition step (dragon-rise.js).
   const tripRise = require('./dragon-rise').createTripRise({ covered: () => underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), getFeet: () => feetNow(), log, goal: () => expedition?.goal ?? null })
@@ -218,7 +223,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   })
   // Underground, a torch every eight blocks (player-torch.js).
   // The finished house's door, opened by an ordinary click before going in (house/house-door.js).
-  const houseDoor = () => shared.playerHouse?.origin ? openDoor({ origin: shared.playerHouse.origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), useDoor: target => operations.interactions.useDoor(target), walk: target => hands.walk(target), getFeet: feetNow, reach: () => toEntrance({ origin: shared.playerHouse.origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getFeet: feetNow, hands, build: buildWalk, aborted: disposed }), log }) : Promise.resolve(true)
+  const houseDoor = (options = {}) => shared.playerHouse?.origin ? openDoor({ origin: shared.playerHouse.origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), useDoor: target => operations.interactions.useDoor(target), useBlock: hands.useBlock, ladderMove: request => runtime.mineLadderMove(request), aborted: disposed, ...options, walk: target => hands.walk(target), getFeet: feetNow, reach: () => toEntrance({ origin: shared.playerHouse.origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getFeet: feetNow, hands, build: buildWalk, aborted: disposed }), log }) : Promise.resolve(true)
   const feetNow = () => { const position = where(); return position ? { x: position.x, y: position.y - 1.62, z: position.z } : null }
   const torch = createPlayerTorch({
     getMode: control.get, shared, log, disposed, getFeet: feetNow,
@@ -239,6 +244,9 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   shared.mineArmedEntry = true
   // Diamonds before the house reserve (dragon-early.js; user 2026-11-29 05:09 JST).
   shared.playerDiamondFirst = true
+  // Production player mode always builds the semantic JSON. The legacy jobs
+  // still make the first tools; construction belongs to the expedition owner.
+  shared.waterguardAutoBuild = true
   // The received chest contents are kept per server in .local/chest-index/ and read back after a restart.
   require('./player-chest-index').attachChestIndex({ memory: shared.playerChestMemory ??= { seen: new Map() }, root, state: () => runtime.raw(), getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), log })
   const chestPack = require('./chest-pack').createChestPack({ uncertain: () => !!shared.inventoryUncertain, rawItem: slot => runtime.mainSlot(slot), inventory: () => runtime.inventory() })
@@ -265,11 +273,11 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: chestPack,
     getMineKeep: inventory => expedition?.mineKeep(inventory),
     agent: { objective: OBJECTIVE, start: options => agent.start(options), stop: reason => agent.stop(reason), settled: idle, running: () => agentStatus().running === true || shared.autoWanted === true },
-    hands: storagePorts, pendingChest: at => storage.pendingChest(at), chest: options => storage.chest(options), porch: () => { const o = shared.playerHouse?.origin; return o ? { stand: { x: o.x + 3, y: o.y, z: o.z + 10 }, avoid: [8, 9].flatMap(dz => [0, 1, 2].map(dy => ({ x: o.x + 3, y: o.y + dy, z: o.z + dz }))) } : null }, canBuild: () => !!shared.playerHouse?.origin && require('./house/house-repair').houseDuty(shared.playerHouse) === null && storage.canMakeChest(), buildHeld: () => chestBuildHeld({ house: shared.playerHouse, pairs: storage.chestWork }), climb: climbUp, door: () => houseDoor(), porchWalk: () => shared.playerHouse?.origin ? house.closeIn(shared.playerHouse.origin) : false, spares: () => { const o = shared.playerHouse?.origin; return o ? [{ x: o.x + 5, y: o.y + 1, z: o.z + 3 }] : [] }, walk: target => hands.walk(target), approach: (target, within) => hands.approach(target, within), build: require('./player-build-walk').createBuildWalk({ hands, getHouse: () => shared.playerHouse, log }),
+    hands: storagePorts, pendingChest: at => storage.pendingChest(at), chest: options => storage.chest(options), porch: () => require('./house/waterguard-home').basePorch(shared.playerHouse?.origin), canBuild: () => !!shared.playerHouse?.origin && shared.playerHouse.origin.blueprint !== 'waterguard-storage-rooftop' && require('./house/house-repair').houseDuty(shared.playerHouse) === null && storage.canMakeChest(), buildHeld: () => shared.playerHouse?.origin?.blueprint === 'waterguard-storage-rooftop' ? require('./house/waterguard-storage').expansionHold(shared.playerWaterguard, { getBlock, memory: shared.playerChestMemory }) : chestBuildHeld({ house: shared.playerHouse, pairs: storage.chestWork }), climb: climbUp, door: () => houseDoor(), porchWalk: () => shared.playerHouse?.origin?.blueprint === 'waterguard-storage-rooftop' ? toEntrance({ origin: shared.playerHouse.origin, getBlock, getFeet: feetNow, hands, aborted: disposed }) : shared.playerHouse?.origin ? house.closeIn(shared.playerHouse.origin) : false, spares: () => { const o = shared.playerHouse?.origin; return o?.blueprint === 'waterguard-storage-rooftop' ? require('./house/waterguard-blueprint').chestPairs(o).slice(1).map(pair => pair[0].position) : o ? [{ x: o.x + 5, y: o.y + 1, z: o.z + 3 }] : [] }, walk: target => hands.walk(target), approach: (target, within) => hands.approach(target, within), build: require('./player-build-walk').createBuildWalk({ hands, getHouse: protectedHouse, log }),
     // The return checks each precondition itself: out of the water, out of the house, then the raw long travel.
     travel: { to: (input, options) => quarry.travelTo(input, options), status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel() },
     water: { needed: () => water.needed(), exit: aborted => water.exit(aborted) },
-    house: { inside: () => insideHouse(shared.playerHouse?.origin, feetNow()), leave: () => leaveHouse({ house: shared.playerHouse, getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), walk: target => hands.walk(target), door: () => houseDoor(), why: () => hands.why(), build: houseWayOut, log }) },
+    house: { inside: () => insideHouse(shared.playerHouse?.origin, feetNow()), leave: () => leaveHouse({ house: shared.playerHouse, getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), walk: target => hands.walk(target), door: options => houseDoor(options), why: () => hands.why(), build: houseWayOut, log }) },
     scope: () => { try { return runtime.scope?.() ?? null } catch { return null } }, dimension: () => { try { return runtime.raw()?.dimension ?? null } catch { return null } }, interrupter: ahead,
     onIncident: info => incidents.capture(info),
     hostile: () => danger()
@@ -311,13 +319,13 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     getMode: control.get, shared, log, disposed, getFeet: feetNow, getPosition: where, file: houseFile(root), write: writeDurableJson,
     getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(),
     agent: { objective: OBJECTIVE, start: options => agent.start(options), stop: reason => agent.stop(reason), settled: idle },
-    ports: createHousePorts({ operations, disposed, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: () => shared.inventoryUncertain ? null : runtime.inventory() }),
+    ports: createHousePorts({ operations, disposed, memory: shared.playerChestMemory ??= { seen: new Map() }, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: () => shared.inventoryUncertain ? null : runtime.inventory() }),
     hands, build: buildWalk, openEntrance: houseDoor, climb: climbUp,
     travel: { to: travelTo, status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel() },
     hostile: () => danger(), hostileWhy: () => dangerOf.text(),
     // Not with 10 health or less: eating, the shelter and fleeing come first (live 2026-11-17 05:53 JST: the build began at 1.9 health with no food).
     // Nor hungry with no food: the forage comes first (live 2026-11-17 08:26-08:29 JST: hunger 12, the build stopped the forage for a cow).
-    blocked: () => !(runtime.raw().health > 10) || hungryWithoutFood() || recovery.status().active || shelter.status().active || flee.status().active || cover.status().active || scaffold.status().active || torch.status().active || storage.status().active || base.status().active || wool.status().active || sand.status().active || food.status().active,
+    blocked: () => shared.waterguardAutoBuild === true || !(runtime.raw().health > 10) || hungryWithoutFood() || recovery.status().active || shelter.status().active || flee.status().active || cover.status().active || scaffold.status().active || torch.status().active || storage.status().active || base.status().active || wool.status().active || sand.status().active || food.status().active,
     // Done: chest A is the base, and the bed sets the respawn point.
     onDone: async (origin, { largeChests = [] } = {}) => {
       const at = chestOf(origin), here = (x, y, z) => runtime.host().world.getBlock(x, y, z)
@@ -414,8 +422,8 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
       }
       const actions = guardDragonOperations(operations, cancelled)
       const hands = buildHands(cancelled, actions)
-      const ctx = { operations: actions, runtime, shared, root, log, getBlock, where, feetNow, getFeet: feetNow,
-        hands, walk: hands.walk, drop: (slot, count) => cancelled() ? null : storagePorts.drop(slot, count), cells: () => { const at = where(); return at ? walkableCells(at, (x, y, z) => runtime.host().world.getBlock(x, y, z)) : null }, travelTo: travel, climbUp: async () => (await shaftFirst()) ? tripRise(null, () => climbUp(cancelled)) : { rose: false, code: 'MINE_SHAFT_EXIT' }, rise: () => climbUp(cancelled), storage, cancelled, signal }
+      const ctx = { operations: actions, runtime, shared, root, log, getBlock, where, feetNow, getFeet: feetNow, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(),
+        hands, house: hands.house, walk: hands.walk, drop: (slot, count) => cancelled() ? null : storagePorts.drop(slot, count), cells: () => { const at = where(); return at ? walkableCells(at, (x, y, z) => runtime.host().world.getBlock(x, y, z)) : null }, travelTo: travel, climbUp: async () => (await shaftFirst()) ? tripRise(null, () => climbUp(cancelled)) : { rose: false, code: 'MINE_SHAFT_EXIT' }, rise: () => climbUp(cancelled), storage, cancelled, signal }
       ctx.minePorts = createMinePorts(ctx)
       return ctx
     }

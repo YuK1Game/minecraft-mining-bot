@@ -3,6 +3,7 @@
 const {matches}=require('../dragon-supply-kit')
 const {constructionSupplies,builtWork}=require('./mine-needs')
 const {isSpentPickaxe}=require('../dig-tool')
+const {waterguardKeep}=require('../house/waterguard-carry')
 const bare=name=>String(name??'').replace(/^minecraft:/,'')
 const CARGO=/^(?:cobblestone|cobbled_deepslate|stone|deepslate|granite|diorite|andesite|tuff|calcite|dirt|gravel|flint|raw_iron|raw_gold|raw_copper|coal|diamond|redstone|lapis_lazuli|emerald)$/
 // Coal is kept for the torches: banked with the cargo, every torch refill climbed out, felled a tree and burnt the
@@ -43,8 +44,9 @@ function offered(inventory,keep,capacity){
 
 const cargo=(inventory,keep={})=>offered(inventory,keep,false)
 const capacityCargo=(inventory,keep={})=>offered(inventory,keep,true)
-function constructionKeep(ctx,branch,layer){
+function constructionKeep(ctx,branch,layer,{waterguard=true}={}){
   const needs=constructionSupplies(branch.plan,layer,{inventory:ctx.runtime.inventory(),getBlock:p=>ctx.getBlock(p.x,p.y,p.z),built:builtWork(branch)})??{}
-  return {...RETAIN,...Object.fromEntries(Object.entries(needs).map(([name,n])=>[name,Math.max(n,RETAIN[name]??0)]))}
+  const keep={...RETAIN,...Object.fromEntries(Object.entries(needs).map(([name,n])=>[name,Math.max(n,RETAIN[name]??0)]))}
+  return waterguard ? waterguardKeep(ctx.memory?.early?.waterguard,keep) : keep
 }
-module.exports={cargo,capacityCargo,occupied,isCargo,constructionKeep,RETAIN}
+module.exports={cargo,capacityCargo,occupied,isCargo,constructionKeep,RETAIN,GROUPS}
