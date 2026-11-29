@@ -215,6 +215,22 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
       }
     }
+    // No stand sees it at all: leaves five and six over a flat floor are out of reach from the ground, and with them
+    // listed as the plot's preparation the build never left it (live 2026-11-30 05:22-05:52 JST: fifty cuts at y 82-84
+    // each 「WATERGUARD_CUT_UNREACHED」 three times, 227 of 233 placements standing, stage B0). The way that digs and
+    // stacks to any cell from which the block is in reach and in sight: a pillar of the Bot's own blocks under it.
+    if (!cancelled() && ctx.hands?.block) {
+      const inReach = cell => { const feet = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }, eye = eyeAt(feet); return Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z) <= 4 && clearView(feet) && !onTree(feet) }
+      const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+      let out = null
+      try { out = await walk({ x: position.x + 0.5, y: position.y - 2, z: position.z + 0.5 }, { done: inReach, aborted: cancelled, limits: { rise: 8, greed: 4, maxNodes: 20000, maxMs: 2500 } }) } catch (error) { lastWhy = error.message }
+      if (out?.ok && !cancelled()) {
+        const named = read(getBlock, position)?.name ?? ''
+        const mined = await house.mine(mineTarget(position, named))
+        if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
+        lastWhy = house.why?.() ?? lastWhy
+      }
+    }
     return answer('blocked', 'WATERGUARD_CUT_UNREACHED', { reason: lastWhy })
   }
   async function place () {
