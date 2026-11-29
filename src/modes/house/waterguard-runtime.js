@@ -209,6 +209,8 @@ async function runWaterguard (ctx, options = {}) {
   if (!moving && state.materialRequest && (bootstrap || state.materialRequest.active) && (!options.capacityOnly || state.materialRequest.storage === true)) {
     if (upgradeActive) return result(waiting('拡張中の外壁を閉じる材料を再確認しています。未完の開口を残して採掘へ出ません。', 'WATERGUARD_UPGRADE_MATERIAL_UNCONFIRMED'))
     const ask = state.materialRequest
+    // The base has one bed: a request saved before the amount was mended (wool 48, live 2026-11-30 04:34 JST) is cut to it.
+    if (ask.name === 'wool' && ask.target > 3) ask.target = 3
     const active = branch?.request
     const inventory = typeof ctx.getInventory === 'function' ? ctx.getInventory() : ctx.runtime.inventory()
     const activeHeld = (inventory?.items ?? []).filter(row => row.name === `minecraft:${active?.resource}`).reduce((sum, row) => sum + row.count, 0)
