@@ -14,8 +14,21 @@ function createStarterApproach (ctx, origin) {
     useDoor: position => ctx.operations.interactions.useDoor(position), aborted: cancelled,
     ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) }
   const doorPresent = () => getBlock(layout.outer.step.position.x, layout.outer.step.position.y, layout.outer.step.position.z)?.name?.endsWith('_door') === true
+  // Out of a pit by digging and building (player-build-walk.js), and on when the plain walk finds no way: the Bot stood in
+  // the stone pocket its own cobblestone gathering left at y 68, ten below the plot, and every placement answered
+  // 「施工場所までの安全な経路…」 for twelve minutes (live 2026-11-30 01:01-01:13 JST). Below the floor in the planned mine
+  // the mining return owns the way up.
+  const inMine = () => { try { return require('../mining/mine-location').insideMine(ctx, ctx.memory?.early?.mine?.branch) } catch { return false } }
+  async function buildTo (target) {
+    if (cancelled() || !ctx.hands?.block) return false
+    const walkBuild = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+    let out = null
+    try { out = await walkBuild(target, { done: () => near(feet(), target), aborted: cancelled, limits: { rise: 16 } }) } catch { return false }
+    return !!out?.ok && !cancelled() && near(feet(), target)
+  }
   async function walk (target) {
-    if (cancelled() || !feet() || feet().y < origin.y - 5) return false
+    if (cancelled() || !feet()) return false
+    if (feet().y < origin.y - 5) return !inMine() && buildTo(target)
     if (near(feet(), target)) return true
     const far = () => Math.hypot(feet().x - target.x, feet().z - target.z)
     if (far() > 48 && typeof ctx.travelTo === 'function') {
@@ -23,7 +36,8 @@ function createStarterApproach (ctx, origin) {
       if (cancelled() || !feet() || far() > 48) return false
     }
     if (far() > 14 && (!hands.approach || !await hands.approach(target, 8))) return false
-    return !cancelled() && !!await hands.walk(target) && !cancelled() && near(feet(), target)
+    if (!cancelled() && !!await hands.walk(target) && !cancelled() && near(feet(), target)) return true
+    return feet() && feet().y < origin.y - 1 && !inMine() ? buildTo(target) : false
   }
   async function go (target) {
     if (cancelled() || !feet() || !standable(getBlock, target)) return false
