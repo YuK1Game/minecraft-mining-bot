@@ -49,7 +49,9 @@ async function chooseSite (ctx, state, findSite) {
   const cells = ctx.cells?.(), seen = new Set(state.search?.visited ?? [])
   const choices = (cells?.values ? [...cells.values()] : []).filter(p => !seen.has(`${Math.floor(p.x / 8)},${Math.floor(p.z / 8)}`) &&
     Math.hypot(p.x - ctx.getFeet().x, p.z - ctx.getFeet().z) >= 8 &&
-    Array.from({ length: 10 }, (_, n) => ctx.getBlock(p.x, p.y + n, p.z)).every(b => site.open(b) && !site.treePart(b)))
+    // A walk target needs room for the body only: under a forest canopy no cell had ten open above it, and the survey
+    // stopped where it began (live 2026-11-29 19:38-19:55 JST, new forest start).
+    Array.from({ length: 2 }, (_, n) => ctx.getBlock(p.x, p.y + n, p.z)).every(b => site.open(b) && !site.treePart(b)))
   choices.sort((a, b) => Math.hypot(b.x - ctx.getFeet().x, b.z - ctx.getFeet().z) - Math.hypot(a.x - ctx.getFeet().x, a.z - ctx.getFeet().z))
   const next = choices[0]
   if (next) {
@@ -59,6 +61,8 @@ async function chooseSite (ctx, state, findSite) {
     await ctx.hands.walk({ x: next.x + 0.5, y: next.y, z: next.z + 0.5 })
     return working('既知の地面を歩いて、拠点を置ける平地を探しています。', 'WATERGUARD_SITE_SURVEY')
   }
+  // Every nearby cell looked at: the look starts afresh from here, so the walk goes on outward instead of waiting.
+  if (state.search?.visited?.length) { state.search.visited = []; return working('探した範囲を広げて、拠点を置ける平地を探します。', 'WATERGUARD_SITE_SURVEY') }
   return waiting('17×17の拠点と外周を置ける、受信済みの空いた地盤を確認します。', 'WATERGUARD_SITE_UNAVAILABLE')
 }
 
