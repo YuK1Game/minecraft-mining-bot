@@ -16,7 +16,13 @@ function pairedChest (getBlock, at, contents, pairAt = null) {
   if (!at || !isChest(at)) return null
   const beside = cell => OFFSETS.map(([dx, dz]) => ({ x: cell.x + dx, y: cell.y, z: cell.z + dz })).filter(isChest)
   let other
-  if (typeof pairAt === 'function') {
+  // No block entity received for this chest or any chest beside it (a restart, a chunk sent without it): there is
+  // nothing to contradict, and the neighbour rule below decides as it does with no source at all. Asking for a name
+  // that never comes held the mine's first chest pair unproved for twenty-eight minutes, its 54 slots read on every
+  // look (live 2026-11-30 08:23-08:51 JST, 「採掘層のラージチェストの結合と54枠を確認します」, MINE_CHEST_NOT_DOUBLE).
+  const named = cell => { try { return pairAt(cell) ?? null } catch { return undefined } }
+  const unnamed = typeof pairAt === 'function' && named(at) === null && beside(at).every(cell => named(cell) === null)
+  if (typeof pairAt === 'function' && !unnamed) {
     const point = p => p && ['x', 'y', 'z'].every(axis => Number.isSafeInteger(p[axis]))
     try {
       other = pairAt(at)
