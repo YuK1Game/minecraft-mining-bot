@@ -40,9 +40,18 @@ function createMineTools (ctx, actions) {
       if ((resource !== 'diamond' || diamonds >= request.targetHeld) && next?.output === 'diamond_pickaxe') name = next.output
     }
     const scope = scopeOf(ctx)
+    // An upgrade asked for from inside the same tool's own gathering is not asked again: a gold ore in the iron corridor
+    // asked an iron pickaxe, whose iron was asked of this very corridor, and so on without end. The promises resolved at
+    // once, the event loop never turned and the process froze at 100% CPU and 3.5 GB three times (live 2026-11-29
+    // 10:26-10:38 JST, upper:branch-104-right:27, gold_ore at (10003,16,9954), on the way to iron_pickaxe 0/1).
+    // The face is refused as a tool hazard instead; the branch is closed after its tries.
+    const asking = ctx.shared ? (ctx.shared.mineToolAsking ??= new Set()) : new Set()
+    if (requiresUpgrade && asking.has(name)) return blocked('MINE_TOOL_UNAVAILABLE', { kind: 'inventory_update' }, { detail: `${name} を用意する途中のため、${blockName} は掘りません。` })
     // acquire's exact count includes a worn two-use pick. Ask for one more
     // using its own counting rule, so it cannot answer "already carried".
-    const supplied = await ctx.supplies.acquire(name, count(name, inventory.items) + 1)
+    asking.add(name)
+    let supplied
+    try { supplied = await ctx.supplies.acquire(name, count(name, inventory.items) + 1) } finally { asking.delete(name) }
     if (ctx.cancelled() || ctx.signal?.aborted || scopeOf(ctx) !== scope) return interrupted('MINE_INTERRUPTED')
     return prerequisiteResult(supplied, blocked('MINE_TOOL_SUPPLY', { kind: 'inventory_update' }, { detail: `${name} の稼働可能な耐久度を受信してから施工します。` }))
   }

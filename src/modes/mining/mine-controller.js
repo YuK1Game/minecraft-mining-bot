@@ -141,7 +141,7 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
         branch.progress[layer]=state.skipMineSegment(progress,{segmentId:id,code:out.code,attempts,plan:branch.plan,liveScope:before})
         delete branch.segmentTask
         await save(ctx,branch,before)
-      } else if(['branch','main'].includes(step.kind) && typeof state.skipMineSegment==='function' && (attempts>=(out.code==='MINE_FINISH_STAND_UNAVAILABLE'?2:4) && (['MINE_HAZARD','MINE_PROTECTED_OR_UNSAFE','MINE_CAVE_BOUNDARY_UNSAFE','MINE_FINISH_STAND_UNAVAILABLE','MINE_WALK_REFUSED'].includes(out.code) || hazardRefusal(out)) ||
+      } else if(['branch','main'].includes(step.kind) && typeof state.skipMineSegment==='function' && (attempts>=(out.code==='MINE_FINISH_STAND_UNAVAILABLE'?2:4) && (['MINE_HAZARD','MINE_PROTECTED_OR_UNSAFE','MINE_CAVE_BOUNDARY_UNSAFE','MINE_FINISH_STAND_UNAVAILABLE','MINE_WALK_REFUSED','MINE_TOOL_UNAVAILABLE'].includes(out.code) || hazardRefusal(out)) ||
         // Any refusal of the same opened branch, after a dozen looks a minute apart: a face no stand saw was retried for
         // good (live 2026-11-29 09:54-10:05 JST, upper:branch-98-right:60, 13 failures, the hand's slab read as the cause).
         attempts>=STUCK_SEGMENT_TRIES && /REFUSED|UNAVAILABLE|UNSAFE|HAZARD/.test(out.code??''))){
