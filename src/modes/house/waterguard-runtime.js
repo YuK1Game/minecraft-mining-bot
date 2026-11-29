@@ -49,7 +49,7 @@ async function chooseSite (ctx, state, findSite) {
   const cells = ctx.cells?.(), seen = new Set(state.search?.visited ?? [])
   const choices = (cells?.values ? [...cells.values()] : []).filter(p => !seen.has(`${Math.floor(p.x / 8)},${Math.floor(p.z / 8)}`) &&
     Math.hypot(p.x - ctx.getFeet().x, p.z - ctx.getFeet().z) >= 8 &&
-    Array.from({ length: 10 }, (_, n) => ctx.getBlock(p.x, p.y + n, p.z)).every(site.open))
+    Array.from({ length: 10 }, (_, n) => ctx.getBlock(p.x, p.y + n, p.z)).every(b => site.open(b) && !site.treePart(b)))
   choices.sort((a, b) => Math.hypot(b.x - ctx.getFeet().x, b.z - ctx.getFeet().z) - Math.hypot(a.x - ctx.getFeet().x, a.z - ctx.getFeet().z))
   const next = choices[0]
   if (next) {

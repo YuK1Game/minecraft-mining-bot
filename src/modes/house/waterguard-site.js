@@ -10,7 +10,11 @@ const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const TERRAIN = /^minecraft:(?:stone|cobblestone|mossy_cobblestone|deepslate|cobbled_deepslate|andesite|diorite|granite|tuff|calcite|dripstone_block|basalt|smooth_basalt|blackstone|dirt|coarse_dirt|rooted_dirt|grass_block|podzol|mycelium|clay|terracotta|(?:white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black)_terracotta|(?:deepslate_)?(?:coal|iron|copper|gold|lapis|redstone|diamond|emerald)_ore|netherrack|end_stone)$/
 const key = p => `${p.x},${p.y},${p.z}`
 const dry = b => b?.known === true && Array.isArray(b.extra) && b.extra.length === 0
-const open = b => dry(b) && !b.protected && !b.protectionSource && (AIR.test(b.name ?? '') || PLANT.test(b.name ?? ''))
+// A tree on the plot is cut as the plot is built (waterguard-place.js): in a forest no 17×17 plot stood clear of trees,
+// and the first base waited on 「受信済みの空いた地盤を確認します」 (live 2026-11-29 19:38-19:46 JST, new forest start).
+const TREE = /^minecraft:(?:[a-z_]+_log|[a-z_]+_leaves|mangrove_roots|muddy_mangrove_roots)$/
+const treePart = b => b?.known === true && !b.protected && !b.protectionSource && TREE.test(b.name ?? '') && !/stripped_/.test(b.name ?? '')
+const open = b => dry(b) && !b.protected && !b.protectionSource && (AIR.test(b.name ?? '') || PLANT.test(b.name ?? '') || treePart(b))
 const fullShapes = new Map()
 function ground (b) {
   if (!dry(b) || b.boundingBox !== 'block' || !TERRAIN.test(b.name ?? '') || b.protected || b.protectionSource) return false
@@ -130,4 +134,4 @@ function preparationSteps (origin, getBlock) {
   return { steps: result, blocked: null }
 }
 
-module.exports = { ID, tagged, open, ground, protectedAreas, findWaterguardSite, preparationSteps, reservedCell, siteBounds }
+module.exports = { treePart, ID, tagged, open, ground, protectedAreas, findWaterguardSite, preparationSteps, reservedCell, siteBounds }

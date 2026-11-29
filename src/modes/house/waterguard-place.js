@@ -4,7 +4,9 @@ const model = require('./waterguard-blueprint')
 const { itemMatches } = require('./waterguard-state')
 const { visibleWaterguardFace } = require('../../actions/waterguard-geometry')
 const { interactionSightError } = require('../../actions/interaction-sight')
-const { clearableSitePlant } = require('../../quarry/storage/storage-site-terrain')
+const { clearableSitePlant: sitePlant } = require('../../quarry/storage/storage-site-terrain')
+// A tree on the plot is cut like a plant (waterguard-site.js 	reePart).
+const clearableSitePlant = block => sitePlant(block) || require('./waterguard-site').treePart(block)
 const { placementClicks, placementPlan, canPlaceFrom, nearbyStands, standable, plainAir, eyeAt, read } = require('./waterguard-placement-plan')
 const { createWaterguardApproach } = require('./waterguard-approach')
 const key = at => `${at.x},${at.y},${at.z}`

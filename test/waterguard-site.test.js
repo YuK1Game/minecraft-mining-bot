@@ -99,3 +99,16 @@ test('old homes, a chest-only base and every mine entrance landing stay outside 
   assert.equal(await site.findWaterguardSite(() => { reads++; return received('stone') }, f.center, { cancelled: () => true }), null)
   assert.equal(reads, 0)
 })
+
+test('a tree standing on the plot does not rule the plot out: its trunk and leaves are cut as the base is built', async () => {
+  const f = flat()
+  for (let y = 64; y <= 68; y++) f.set({ x: 8, y, z: 8 }, received('oak_log'))
+  for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) f.set({ x: 8 + dx, y: 68, z: 8 + dz }, received('oak_leaves'))
+  const origin = await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false })
+  assert.deepEqual(origin, { x: 0, y: 64, z: 0, blueprint: model.ID, rotation: 0 })
+  assert.equal(site.treePart(received('oak_log')), true)
+  assert.equal(site.treePart(received('stripped_oak_log')), false)
+  assert.equal(site.treePart({ ...received('oak_log'), protected: true }), false)
+  f.set({ x: 8, y: 66, z: 8 }, received('chest'))
+  assert.equal(await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false }), null, 'a placed block is not a tree')
+})
