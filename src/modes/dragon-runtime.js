@@ -184,7 +184,11 @@ function createDragonRuntime (ports) {
       const logs = shared.playerTree?.logs?.length, felling = await finishTree(ctx)
       if (felling) { judge(...says.tree(logs)); return felling }
     }
-    if (dim === 'overworld' && shared.waterguardAutoBuild === true && !ports.threatened()) {
+    // An enemy that stands near without coming (a zombie in a hole, seven metres off) held the build for half an hour:
+    // the build waits for it twenty seconds at a time, as the other steps do (dragon-threat-wait.js), then goes on
+    // while combat answers what comes (live 2026-11-29 21:55-22:25 JST, 「付近の敵を警戒して待機中（zombie 7m）」).
+    const buildHeld = ports.threatened() && require('./dragon-threat-wait').threatWait(shared, 'waterguard', { fighting: runtime.combatOwns?.() === true || Date.now() - Number(shared.travelLastDamageAt ?? 0) < 10000, slot: 'dragonBuildWait' })
+    if (dim === 'overworld' && shared.waterguardAutoBuild === true && !buildHeld) {
       const building = await require('./house/waterguard-runtime').runWaterguard(ctx)
       if (building) return building
     }
