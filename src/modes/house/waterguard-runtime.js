@@ -105,7 +105,15 @@ async function walkToSite (ctx, point) {
     const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
     const cell = { x: Math.floor(target.x), y: Math.floor(target.y + 0.001), z: Math.floor(target.z) }
     // Any place to stand within three of the point and two of its height is the plot's level.
-    out = await walk(target, { done: at => Math.hypot(at.x - cell.x, at.z - cell.z) <= 3 && Math.abs(at.y - cell.y) <= 2, aborted: ctx.cancelled, limits: { rise: 8, pad: 8, maxNodes: 24000, maxMs: 3000, greed: 4 } })
+    const limits = { rise: 8, pad: 8, maxNodes: 24000, maxMs: 3000, greed: 4 }
+    out = await walk(target, { done: at => Math.hypot(at.x - cell.x, at.z - cell.z) <= 3 && Math.abs(at.y - cell.y) <= 2, aborted: ctx.cancelled, limits })
+    // From a height the ground far below is not received (only the layers round the Bot are sent): no way can be planned
+    // to it, and on the peak at y 115 the search ended with NO_BUILD_ROUTE over 27,787 cells, the layers under y 96 unread
+    // (live 2026-11-30 04:24 JST). A part of the way then: six blocks nearer the plot's level, from where more is received.
+    if (!out?.ok && !ctx.cancelled() && before && Math.abs(before.y - cell.y) > 8) {
+      const gap = Math.abs(Math.floor(before.y) - cell.y)
+      out = await walk(target, { done: at => Math.abs(at.y - cell.y) <= gap - 6, aborted: ctx.cancelled, limits })
+    }
   } catch { out = null }
   return !ctx.cancelled() && (out?.ok === true || moved())
 }
