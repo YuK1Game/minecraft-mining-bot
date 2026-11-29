@@ -134,7 +134,11 @@ async function excavateSegment (ctx, branch, step, cells) {
       return !ownFloor && visibleFrom(target, p)
     }))
     if (!stand || triedStands.size >= 6) {
-      const detail = ctx.hands.reason?.(previewTarget(candidates[0])) ?? '確認済みの足場から採掘面に届きません。'
+      // No stand sees a face: said as such, so the controller's hazard rule closes the branch after its tries. The hand's
+      // own reason (a slab still held) read as a tool problem, and the branch waited for a move that never came (live
+      // 2026-11-29 09:54-10:05 JST, upper:branch-98-right:60, 13 failures, 「適切なツルハシの装備を確認できません」).
+      const why = ctx.hands.reason?.(previewTarget(candidates[0]))
+      const detail = !stand ? `確認済みの足場から採掘面に届きません${why ? `（${why}）` : ''}` : why ?? '確認済みの足場から採掘面に届きません。'
       const said = ctx.shared && (ctx.shared.mineDigRefusedSaid ??= {})
       const sig = `${step?.id}:${key(candidates[0])}:${detail}`
       if (said && said.sig !== sig) {
