@@ -39,7 +39,8 @@ function waterSources (getBlock, feet, origin, supplied = []) {
   for (const centre of centres) {
     if (!centre) continue
     const cx = Math.floor(centre.x), cy = Math.floor(centre.y), cz = Math.floor(centre.z)
-    for (let dx = -16; dx <= 16; dx++) for (let dz = -16; dz <= 16; dz++) for (let dy = -5; dy <= 3; dy++) add({ x: cx + dx, y: cy + dy, z: cz + dz })
+    // A dry plot (waterguard-runtime.js chooseSite) fills its buckets from farther water: 32 m and 9 blocks down, 8 up.
+    for (let dx = -32; dx <= 32; dx++) for (let dz = -32; dz <= 32; dz++) for (let dy = -9; dy <= 8; dy++) add({ x: cx + dx, y: cy + dy, z: cz + dz })
   }
   const pool = at => {
     const below = read(getBlock, { ...at, y: at.y - 1 })

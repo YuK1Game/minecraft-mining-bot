@@ -37,7 +37,11 @@ function prepStep (step, origin) {
 }
 
 async function chooseSite (ctx, state, findSite) {
-  const origin = await findSite(ctx.getBlock, ctx.getFeet(), { avoid: site.protectedAreas(ctx, state), cancelled: ctx.cancelled })
+  // Water near the plot first; with none, a dry plot: the floor, walls, roof and the first chests need no water, and the
+  // buckets are filled where water is found when the wet layer comes (B3). In the hilly forest no plot had a source within
+  // reach and the first base waited an hour and a half (live 2026-11-29 19:38-21:10 JST).
+  const findArgs = { avoid: site.protectedAreas(ctx, state), cancelled: ctx.cancelled }
+  const origin = await findSite(ctx.getBlock, ctx.getFeet(), findArgs) ?? (ctx.cancelled() ? null : await findSite(ctx.getBlock, ctx.getFeet(), { ...findArgs, requireWater: false }))
   if (ctx.cancelled()) return waiting('拠点候補の確認を中断しました。', 'WATERGUARD_INTERRUPTED')
   if (origin) {
     state.origin = origin; state.stage = 'B0'

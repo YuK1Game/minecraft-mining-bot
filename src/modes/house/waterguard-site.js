@@ -12,7 +12,7 @@ const key = p => `${p.x},${p.y},${p.z}`
 const dry = b => b?.known === true && Array.isArray(b.extra) && b.extra.length === 0
 // A tree on the plot is cut as the plot is built (waterguard-place.js): in a forest no 17×17 plot stood clear of trees,
 // and the first base waited on 「受信済みの空いた地盤を確認します」 (live 2026-11-29 19:38-19:46 JST, new forest start).
-const TREE = /^minecraft:(?:[a-z_]+_log|[a-z_]+_leaves|mangrove_roots|muddy_mangrove_roots)$/
+const TREE = /^minecraft:(?:[a-z_]+_log|[a-z_]+_leaves|mangrove_roots|muddy_mangrove_roots|vine|cave_vines|cave_vines_body_with_berries|cave_vines_head_with_berries|glow_lichen|moss_carpet)$/
 const treePart = b => b?.known === true && !b.protected && !b.protectionSource && TREE.test(b.name ?? '') && !/stripped_/.test(b.name ?? '')
 const open = b => dry(b) && !b.protected && !b.protectionSource && (AIR.test(b.name ?? '') || PLANT.test(b.name ?? '') || treePart(b))
 const fullShapes = new Map()
@@ -26,7 +26,7 @@ function ground (b) {
   }
   return fullShapes.get(id) === true
 }
-const MAX_CUT = 4, MAX_FILL = 3
+const MAX_CUT = 4, MAX_FILL = 3, WATER_REACH = 16
 const tagged = origin => origin?.blueprint === ID
 const overlaps = (a, b, margin = 2) => a.x - 1 <= b.maxX + margin && a.x + 18 >= b.minX - margin && a.z - 1 <= b.maxZ + margin && a.z + 17 >= b.minZ - margin
 
@@ -53,7 +53,9 @@ async function findWaterguardSite (getBlock, center, { radius = 24, avoid = [], 
     if (cancelled()) return null
     for (let z = cz - radius - 1; z <= cz + radius + 17; z++) {
       let floor = null
-      for (let y = cy + 5; y >= cy - 6; y--) {
+      // A hillside above the Bot is read too: from y+5 its higher ground read as a hill's inside and no plot fitted
+      // (live 2026-11-29 21:05 JST, 1,631 of 4,692 columns 「stone above the ground」).
+      for (let y = cy + 12; y >= cy - 8; y--) {
         const b = getBlock(x, y, z)
         if (dry(b) && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '') && (b.properties?.liquid_depth?.value ?? b.properties?.liquid_depth) === 0 && open(getBlock(x, y + 1, z))) sources.push({ x, y, z })
         if (!ground(b)) continue
@@ -110,7 +112,7 @@ async function findWaterguardSite (getBlock, center, { radius = 24, avoid = [], 
     if (!fits) continue
     const nearWater = sources.filter(p => Math.abs(p.y + 1 - y) <= 2)
     const waterDistance = nearWater.length ? Math.min(...nearWater.map(p => Math.hypot(Math.max(x - p.x, 0, p.x - x - 17), Math.max(z - p.z, 0, p.z - z - 16)))) : requireWater ? Infinity : 0
-    if (requireWater && waterDistance > 16) continue
+    if (requireWater && waterDistance > WATER_REACH) continue
     const cost = Math.hypot(x + 8.5 - center.x, z + 8 - center.z) + moved * 0.5 + waterDistance * 2
     if (!best || cost < best.cost) best = { cost, origin: { x, y, z, blueprint: ID, rotation: 0 } }
   }
