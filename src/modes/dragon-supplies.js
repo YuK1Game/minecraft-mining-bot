@@ -234,9 +234,16 @@ function createDragonSupplies (ctx) {
       const rawMeat = items.find(i => /^minecraft:(?:beef|porkchop|chicken|rabbit|mutton|salmon|cod)$/.test(i.name ?? '') && i.count > 0)
       const wheatCount = items.filter(i => i.name === 'minecraft:wheat').reduce((n, i) => n + i.count, 0)
       const inMine = mining.enabled(ctx) && insideMine(ctx, ctx.memory?.early?.mine?.branch)
-      if (inMine && rawMeat && wheatCount < 3 &&
-          require('./cook-fuel').fuelWanted(items, Math.min(3, rawMeat.count, Math.max(1, target - held('food'))), ctx)?.name === 'coal') {
-        return acquire('coal', 1)
+      // Bounded: ten minutes of the mine's coal search for the cook, then the way out to the trees and the house's
+      // furnace. The search held the Bot at hunger 8-11 on raw meat for half an hour with the corridor stuck (live
+      // 2026-11-29 18:44-19:13 JST, 「food 0/6 ← coal 0/1」).
+      const now = (ctx.now ?? Date.now)()
+      const coalFood = inMine && rawMeat && wheatCount < 3 &&
+          require('./cook-fuel').fuelWanted(items, Math.min(3, rawMeat.count, Math.max(1, target - held('food'))), ctx)?.name === 'coal'
+      if (!coalFood) delete ctx.shared.dragonCookCoalSince
+      else {
+        ctx.shared.dragonCookCoalSince ??= now
+        if (now - ctx.shared.dragonCookCoalSince < 10 * 60000) return acquire('coal', 1)
       }
       return await mining.beforeSurfaceSupply(ctx) ?? provisionFood(ctx, target)
     }
