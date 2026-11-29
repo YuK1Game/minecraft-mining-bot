@@ -132,7 +132,8 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       if (!clearView(getFeet())) continue
       // Leaves are refused by the ordinary harvest rule unless the dig says it clears a tree's way (actions/mining.js
       // tree_access): the plot's leaves stood uncut 「LEAF_HARVEST_DISABLED」 (live 2026-11-29 21:22-21:23 JST).
-      const mined = await house.mine(/_leaves$/.test(read(getBlock, position)?.name ?? '') ? { ...position, accessPreparation: 'tree_access' } : position)
+      const named = read(getBlock, position)?.name ?? ''
+      const mined = await house.mine(/_leaves$|^minecraft:vine$/.test(named) ? { ...position, accessPreparation: 'tree_access', expectedName: named } : position)
       if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
       lastWhy = house.why?.() ?? lastWhy
     }
