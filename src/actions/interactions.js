@@ -220,11 +220,14 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
   const housePlan = createHousePlan({ session, slotItem, crafting, world, overlapsPlayer, players, sightError: (eye, point, clicked) => interactionSightError(pos => world.getBlock(pos.x, pos.y, pos.z), eye, point, clicked) })
   const interactionScope = state => JSON.stringify([state.profile ?? null, state.realm?.id ?? null, state.dimension, state.connectionId ?? null, state.startedAt ?? null, state.runtimeEntityId ?? null, state.lifecycle?.deathId ?? null])
   // The received World survives behavior reloads. Keep only bounded, scoped
-  // chest-pair evidence on it; reconnect/death never borrow an earlier pair.
+  // chest-pair evidence on it; a reconnect never borrows an earlier pair.
   const chestMemoryKey = Symbol.for('minecraft-mining-bot.waterguardChestEvidence')
   let chestMemory = { scope: null, pairs: new Map() }
   try { chestMemory = world[chestMemoryKey] ?? chestMemory; if (!world[chestMemoryKey]) Object.defineProperty(world, chestMemoryKey, { value: chestMemory }) } catch { /* Frozen test readers can use this instance's memory. */ }
-  const chestEvidence = createWaterguardChestEvidence({ memory: chestMemory, getScope: () => { const state = getState(); return state?.runtimeEntityId != null && !['disconnected', 'closed', 'stopped', 'failed', 'dead'].includes(state.phase) ? interactionScope(state) : null }, getBlock: (x, y, z) => world.getBlock(x, y, z) })
+  // A chest's partner belongs to the world, not to a life: a respawn near the base gets no chunks again, and a scope with
+  // the death count (or none while dead) dropped every received pair for good (live 2026-11-30 03:01 JST death, pairs []).
+  const chestScope = state => JSON.stringify([state.profile ?? null, state.realm?.id ?? null, state.dimension, state.connectionId ?? null, state.startedAt ?? null, state.runtimeEntityId ?? null])
+  const chestEvidence = createWaterguardChestEvidence({ memory: chestMemory, getScope: () => { const state = getState(); return state?.runtimeEntityId != null && !['disconnected', 'closed', 'stopped', 'failed'].includes(state.phase) ? chestScope(state) : null }, getBlock: (x, y, z) => world.getBlock(x, y, z) })
   const observeChestPacket = (name, packet) => {
     if (name === 'level_chunk' || name === 'subchunk') {
       // Empty/malformed traffic cannot replace any received chest area. Keep
