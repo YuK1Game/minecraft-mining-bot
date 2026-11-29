@@ -19,6 +19,9 @@ const STAGES = Object.freeze([
   { id: 'stone', label: '石の道具', implemented: true, reached: pickaxeAtLeast('stone') },
   { id: 'branch_mine', label: 'ブランチマイニング場の作成', expedition: true, checks: branchMineChecks },
   { id: 'iron', label: '鉄の道具', implemented: true, reached: pickaxeAtLeast('iron') },
+  // The base made blast-proof right after iron (user 2026-11-29 22:57 JST): the starter home grown into the water-walled
+  // Waterguard storage (house/waterguard-stages.js upgrade).
+  { id: 'base_upgrade', label: '拠点の強化（バケツ・鉄扉で水入り防壁へ）', implemented: true, expedition: true, reached: record => !record?.early?.waterguard?.starter || record.early.waterguard.starter.upgrade?.completed === true || record.early.waterguard.done === true },
   { id: 'home_reserve', label: '本拠点に予備の鉄装備と食料を備蓄', expedition: true, reached: record => record.early?.reserveReady === true },
   // The full diamond set, held or worn: pickaxe, sword and all four armour pieces
   // (user 2026-11-16 20:37 JST: 「ダイヤ装備できてないのに、目標が『ネザー』になってる」;

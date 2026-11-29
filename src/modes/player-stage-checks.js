@@ -6,7 +6,7 @@ const { reserveCounts } = require('./dragon-reserve-seen')
 const { ingredient } = require('./dragon-supply-recipes')
 
 const shortLabels = {
-  wood: '木', base: '拠点', stone: '石', iron: '鉄', home_reserve: '備蓄', branch_mine: 'ブランチ採掘場',
+  wood: '木', base: '拠点', stone: '石', iron: '鉄', base_upgrade: '強化', home_reserve: '備蓄', branch_mine: 'ブランチ採掘場',
   diamond: 'ダイヤ', nether: 'ゲート', rods: 'ネザー要塞', stronghold: '地下要塞', end: 'ドラゴン', return: '帰還'
 }
 
@@ -281,6 +281,16 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
         if (rawTarget > 0 || ingotTarget > 0) rows.push(check('いまの作業 3: 鉄のツルハシ・防具を作り、予備を本拠点のチェストへ', false, known ? `ツルハシ ${held(items, 'iron_pickaxe')}・鉄 ${ingots}` : '受信待ち'))
       }
       return rows
+    }
+    case 'base_upgrade': {
+      // The water-walled upgrade after iron (user 2026-11-29 22:57 JST): buckets and iron doors from the iron, then the walls.
+      const wg = record?.early?.waterguard, up = wg?.starter?.upgrade ?? {}, done = Boolean(stage.reached || up.completed || wg?.done)
+      const buckets = held(items, 'bucket') + held(items, 'water_bucket'), doors = held(items, 'iron_door')
+      return [
+        check('鉄のバケツ 3 個（水を運んで防壁に入れる）', done || (known && buckets >= 3), done ? '完了' : known ? `${buckets} / 3 個` : '受信待ち'),
+        check('鉄扉 2 枚（玄関）', done || (known && doors >= 2), done ? '完了' : known ? `${doors} / 2 枚` : '受信待ち'),
+        check('仮拠点を同じ場所で水入り防壁の倉庫へ拡張（達成で次へ）', done, done ? '完成' : up.started ? '拡張中' : wg?.starter?.ready ? '鉄がそろい次第' : '仮拠点の完成待ち')
+      ]
     }
     case 'home_reserve': return homeReserveChecks(stage, items, record, { known, shared: options.shared }, check)
     case 'diamond': {

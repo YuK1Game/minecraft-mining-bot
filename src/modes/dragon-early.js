@@ -64,6 +64,13 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   // 29 iron held the lower layer back for hours. Armour carried is worn (dragon-wear.js); the reserve is stocked after.
   // The order is the live Bot's (mode-runtime.js sets `shared.playerDiamondFirst`); without it the reserve comes first.
   if (!diamondFirst && !memory.early.reserveReady) return step('home_reserve', '本拠点のラージチェストに再出発用の装備を揃えます。')
+  // The base is made blast-proof as soon as iron is in hand (user 2026-11-29 22:57 JST: 「鉄の後の拠点拡張・強化」 — with
+  // iron a bucket is made, and water held in the walls stops a creeper's blast): the starter home grows into the
+  // Waterguard storage on the same plot before the diamond trip (house/waterguard-stages.js upgrade).
+  const wg = memory.early?.waterguard
+  if (waterguardAutoBuild && wg?.starter?.ready === true && wg.starter.upgrade?.completed !== true && wg.done !== true && hasWorkingPick(held, 'iron')) {
+    return step('base_finish', '鉄でバケツと鉄扉を作り、仮拠点を水入りの防壁へ拡張します。')
+  }
   if (!diamondNeed(inventory, worn).done) {
     return !diamondFirst || diamondKitReady(held, worn, memory.early?.diamondStarted === true) ? step('diamond', '計画した下層坑道の採掘とクラフトでダイヤ装備を揃えます。')
       : step('diamond_kit', '鉄のツルハシ・盾・鉄の防具一式・食料を用意して、下層のダイヤ採掘へ向かいます。')
