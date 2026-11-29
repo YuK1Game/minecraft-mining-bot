@@ -46,6 +46,12 @@ function fuelWanted (items, amount, ctx) {
       if (block?.known === true && LOG.test(block.name ?? '') && !block.protected && !block.protectionSource) return { name: 'log', count: need }
     }
   }
+  // Outside the mine the way to fuel is the trees (the house's planted ones, supply-roam.js), not the mine's coal: a
+  // hungry Bot with raw meat walked back into the mine for 「coal 0/1」 at hunger 8 (live 2026-11-29 18:46-19:02 JST).
+  try {
+    const branch = ctx?.memory?.early?.mine?.branch
+    if (branch?.plan && feet && !require('./mining/mine-location').insideMine(ctx, branch)) return { name: 'log', count: need }
+  } catch {}
   return { name: 'coal', count: 1 }
 }
 
