@@ -197,6 +197,8 @@ function createInventory ({ client, getState, crafting, allocateRequestId, onInv
         // ate nothing at 9.8 health (live 2026-11-29 00:39-00:45 JST, container 35, 「持ち替え結果を確認できませんでした」).
         try { crafting.closeContainer() } catch { /* the next swap reads the screen state again */ }
       }
+      // An opening that got no answer (the request was never sent): the server may hold the last screen (crafting.js).
+      if (!attempt.serverConfirmed && attempt.id === null && attempt.ownedContainerId === null && attempt.cancelled) crafting.forgetServerScreen?.()
     }
   }
   // Work resumes after combat with an explicit selection even when our local

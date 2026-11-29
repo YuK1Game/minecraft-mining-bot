@@ -39,7 +39,7 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
   let availableRecipes = null
   let inventoryKnown = false
   let authority = false
-  let openContainer = null
+  let openContainer = null, lastInventoryScreen = null
   let nextRequestId = -1
   let pending = null
   let opening = null
@@ -355,6 +355,7 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
       for (const response of packet.responses ?? []) applyResponse(response)
     } else if (name === 'container_open') {
       openContainer = { id: packet.window_id, type: packet.window_type, coordinates: copy(packet.coordinates) }
+      if (['inventory', -1].includes(packet.window_type)) lastInventoryScreen = { id: packet.window_id, type: packet.window_type }
       if (opening) {
         const request = opening; opening = null; clearTimeout(request.timer)
         request.resolve(copy(openContainer))
@@ -390,6 +391,15 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
       lastResult = { phase: 'requesting', requestId: id, output: { name: plan.outputName, count: plan.outputCount } }
       try { client.queue('item_stack_request', { requests: [request] }); attempt.wireSent = true } catch (error) { rejectPending(error.message) }
     })
+  }
+  // The server may still hold an inventory screen the client let go of (a swap that got no answer): it then answers no
+  // further open_inventory, and every swap from the main inventory timed out at the opening (live 2026-11-29
+  // 17:39-17:53 JST, request never sent, 「持ち替え結果を確認できませんでした」). A close of that last screen lets the next
+  // open be answered; closing a screen the server does not hold changes nothing.
+  function forgetServerScreen () {
+    if (pending || openContainer || opening || !lastInventoryScreen) return false
+    try { client.queue('container_close', { window_id: lastInventoryScreen.id, window_type: lastInventoryScreen.type, server: false }) } catch { return false }
+    return true
   }
   function closeContainer () {
     if (pending) throw new Error('クラフト結果を待っている間は画面を閉じられません。')
@@ -427,7 +437,7 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
     outputName = nameOf(outputName)
     return [...recipes.values()].filter(recipe => recipe.output?.length === 1 && itemName(recipe.output[0]) === outputName).map(recipe => ({ kind: recipe.kind, id: recipe.recipe_id, networkId: recipe.network_id, block: recipe.block, width: recipe.width, height: recipe.height, input: copy(recipe.input), output: recipe.output.map(item => ({ name: itemName(item), count: item.count })) }))
   }
-  return { applyPacket, preview, craft, openInventory, closeContainer, rawItem, status, inventorySnapshot, snapshot, describeRecipes, cancel, itemIdOf: name => [...names].find(([, value]) => value === name)?.[0] ?? null, itemNameOf: networkId => names.get(networkId) ?? null }
+  return { applyPacket, preview, craft, openInventory, closeContainer, forgetServerScreen, rawItem, status, inventorySnapshot, snapshot, describeRecipes, cancel, itemIdOf: name => [...names].find(([, value]) => value === name)?.[0] ?? null, itemNameOf: networkId => names.get(networkId) ?? null }
 }
 
 module.exports = { createCrafting }
