@@ -31,8 +31,24 @@ const RUN = 4 // plain walking steps taken as one walk
 // (live 2026-11-19 16:14-16:16 JST: fifteen plans a minute, 39 times stopped at the same unseen face of (-4913,63,-4990)).
 const sharedMemo = createMemo()
 
-async function buildWalk ({ ports, target, done, log = () => {}, aborted = () => false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), rounds = ROUNDS, plan = planBuildRouteAsync, limits = {}, memo = null }) {
+// `done(cell)` says whether a cell of the plan is the place to arrive at: the search asks it of every cell it reaches.
+// A `done` that takes no cell (「am I there now?」, read from the Bot's own feet) is false for every cell of a plan, so
+// the search ran to its limit and no way was ever found: both of the Waterguard's walks out of a pit asked that way,
+// and the Bot stood in the pocket its cobblestone gathering left, ten below the plot, for half an hour (live
+// 2026-11-30 01:01-01:35 JST: 「掘る・積む道もありません（BUILD_ROUTE_SEARCH_LIMIT）」 93 times; the same search over the
+// received blocks with a cell to arrive at took 266 cells). Such a `done` is read as 「at the target's cell」 for the
+// plan, and as itself for where the Bot stands.
+const cellOf = at => at && [at.x, at.y, at.z].every(Number.isFinite) ? { x: Math.floor(at.x), y: Math.floor(at.y + 0.001), z: Math.floor(at.z) } : null
+function arrival (done, target) {
+  const goal = cellOf(target)
+  if (typeof done === 'function' && done.length > 0) return done
+  if (!goal) return done
+  return at => (at && at.x === goal.x && at.y === goal.y && at.z === goal.z) || (typeof done === 'function' && done() === true)
+}
+
+async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted = () => false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), rounds = ROUNDS, plan = planBuildRouteAsync, limits = {}, memo = null }) {
   const { feet, block, walk } = ports
+  const done = arrival(asked, target)
   const cell = () => { const at = feet(); return at && [at.x, at.y, at.z].every(Number.isFinite) ? { x: Math.floor(at.x), y: Math.floor(at.y + 0.001), z: Math.floor(at.z) } : null }
   const centre = at => ({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 })
   const there = at => { const now = cell(); return !!now && now.x === at.x && now.y === at.y && now.z === at.z }
@@ -152,4 +168,4 @@ function createBuildWalk ({ hands, getHouse = () => null, log = () => {}, memo =
   return (target, { done, aborted = () => false, limits = {} } = {}) => buildWalk({ ports, target, done, log, aborted, limits, memo, ...(sleep ? { sleep } : {}) })
 }
 
-module.exports = { buildWalk, createBuildWalk, createMemo, ROUNDS }
+module.exports = { buildWalk, createBuildWalk, createMemo, arrival, ROUNDS }

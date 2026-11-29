@@ -23,7 +23,7 @@ function createStarterApproach (ctx, origin) {
     if (cancelled() || !ctx.hands?.block) return false
     const walkBuild = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
     let out = null
-    try { out = await walkBuild(target, { done: () => near(feet(), target), aborted: cancelled, limits: { rise: 16 } }) } catch { return false }
+    try { out = await walkBuild(target, { done: at => at.x === Math.floor(target.x) && at.y === Math.floor(target.y + 0.001) && at.z === Math.floor(target.z), aborted: cancelled, limits: { rise: 16 } }) } catch { return false }
     return !!out?.ok && !cancelled() && near(feet(), target)
   }
   async function walk (target) {
