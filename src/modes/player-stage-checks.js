@@ -147,7 +147,24 @@ function branchMineChecks (record) {
   ]
 }
 
-function baseChecks (stage, house, check) {
+// The base is the Waterguard storage (house/waterguard-runtime.js, the user's design adopted 2026-11-29): its rows
+// follow that build's saved progress, not the old 7×7 house (user 2026-11-29 20:38 JST: 「古い拠点の設計図になってない？」).
+const WATERGUARD_STAGES = { B0: '場所と地盤', B1: '住める最小限（床・壁・屋根・入口・チェスト2組・ベッド）', B2: '設備と収納', B3: '水よけ', B4: '屋上と完成' }
+function waterguardChecks (stage, wg, check) {
+  const done = Boolean(wg.done || stage.reached)
+  const ob = wg.observed
+  const seen = ob && Number.isFinite(ob.total) ? `${(ob.placements ?? 0) + (ob.waterlogged ?? 0) + (ob.configured ?? 0)} / ${ob.total} 手` : null
+  const o = wg.origin
+  return [
+    check('水守の倉庫（17×17・ラージチェスト30組・屋上）を段階建築（達成で次へ）', done, done ? '建築完了' : wg.stage ? `${wg.stage} ${WATERGUARD_STAGES[wg.stage] ?? ''}${seen ? '・' + seen : ''}` : '着工待ち'),
+    check('B0 建てる場所を決める', done || !!o, o ? `(${o.x}, ${o.y}, ${o.z})` : '平地を探索中'),
+    check('B1 住める最小限の拠点（床・壁・屋根・入口・チェスト2組・ベッド）', done || wg.operational === true, wg.operational ? '使用中' : '施工待ち'),
+    check('B2〜B4 設備・収納・水よけ・屋上', done, done ? '完成' : wg.stage && wg.stage >= 'B2' ? `いま ${wg.stage}` : '未着手')
+  ]
+}
+
+function baseChecks (stage, house, check, shared = null) {
+  if (shared?.waterguardAutoBuild === true && shared.playerWaterguard) return waterguardChecks(stage, shared.playerWaterguard, check)
   const done = Boolean(house?.built || house?.done || stage.reached)
   const leftEntries = house?.left && typeof house.left === 'object'
     ? Object.entries(house.left)
@@ -226,7 +243,7 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
       }
       return rows
     }
-    case 'base': return baseChecks(stage, house, check)
+    case 'base': return baseChecks(stage, house, check, options.shared)
     case 'stone': {
       const rows = [check('石以上のツルハシを 1 本確保（達成で次へ）', stage.reached, stage.reached ? '1 / 1 本' : known ? '0 / 1 本' : '受信待ち')]
       if (!stage.reached) {
