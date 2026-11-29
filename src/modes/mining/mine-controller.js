@@ -17,11 +17,12 @@ const {checkStock,stockIsChecked,depositMine}=require('./mine-stock')
 const {mineLocation,insideMine}=require('./mine-location')
 const {occupied,constructionKeep}=require('./mine-carry')
 const {ladderDetail}=require('./mine-ladder-result')
+const {mergeKeep}=require('../house/waterguard-carry')
 const LOWER_DIAMOND_PAIRS=2
 const STUCK_SEGMENT_TRIES=12
-const MINERALS=new Set(['raw_iron','coal','diamond','raw_gold','redstone'])
+const MINERALS=new Set(['raw_iron','coal','diamond','raw_gold','redstone','cobblestone'])
 const bare=name=>String(name??'').replace(/^minecraft:/,'')
-const layerFor=resource=>['raw_iron','coal'].includes(resource)?'upper':'lower'
+const layerFor=resource=>['raw_iron','coal','cobblestone'].includes(resource)?'upper':'lower'
 const enabled=ctx=>!!ctx.minePorts || ctx.shared?.botMode==='player' || ctx.shared?.playerWanted===true || !!ctx.memory?.early?.mine?.branch
 const outcome=(result,reason)=>pending(ladderDetail(result)??reason??result?.detail??`採掘場の確認を続けます（${result?.code??'WAIT'}）。`,result)
 const raw=ctx=>ctx.runtime.mineState?.()??ctx.runtime.raw()
@@ -38,6 +39,20 @@ const DEPOSIT_AT=33
 // to close) is counted and closed the same way (live 2026-11-26 05:21, 05:48 and 07:16-07:21 JST: the section's
 // finish held the mine five minutes and more each time).
 const hazardRefusal=out=>out?.code==='MINE_DIG_REFUSED' && /液体・落下ブロック|自動採掘の対象外|追加レイヤー|採掘面への視線が遮られているか、未取得/.test(String(out.detail??''))
+
+async function deliverRequest(ctx,branch,reason){
+  const before=scope(ctx),request=branch.request,out=await leaveMine(ctx,branch)
+  if(!received(out) || !live(ctx,before))return outcome(out)
+  if(branch.request!==request || count(ctx,request.resource)<request.targetHeld)return outcome(blocked('MINE_DELIVERY_CHANGED','帰還した資材の受信数を再確認します。'))
+  // Consuming a delivered batch must not resurrect an old mining request.
+  // Only a received exit and its durable checkpoint complete this request.
+  request.delivered=true
+  if(!await save(ctx,branch,before)){
+    delete request.delivered
+    return outcome(blocked('MINE_CHECKPOINT','資材の帰還確認を保存します。','owner_released'))
+  }
+  return {done:true,reason,result:results.completed('MINE_SUPPLY_DELIVERED')}
+}
 
 function remainingPickBlock(ctx,branch,step){
   let name=null,tier=0
@@ -280,8 +295,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     return outcome(out,'鉱脈の回収と埋戻しを進めます。')
   }
   if(count(ctx,resource)>=targetHeld){
-    const out=await leaveMine(ctx,branch)
-    return received(out) && live(ctx) ? {done:true,reason:`${resource} ${count(ctx,resource)}個を受信し、採掘場から戻りました。`,result:results.completed('MINE_SUPPLY_DELIVERED')} : outcome(out)
+    return deliverRequest(ctx,branch,`${resource} ${count(ctx,resource)}個を受信し、採掘場から戻りました。`)
   }
   if(!branch.plan.layers.some(p=>p.id===layer)){
     const planned=await ensureMineLayer(ctx,branch,{resource,targetHeld})
@@ -310,7 +324,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     const stocked=await checkStock(ctx,branch,layer)
     if(needsLadders(stocked))break stock
     if(!received(stocked))return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')
-    if(count(ctx,resource)>=targetHeld){const out=await leaveMine(ctx,branch);return received(out)&&live(ctx)?{done:true,reason:`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`,result:results.completed('MINE_SUPPLY_DELIVERED')}:outcome(out)}
+    if(count(ctx,resource)>=targetHeld)return deliverRequest(ctx,branch,`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`)
   }
   // A non-diamond lower request first commissions the upper shaft and its storage.
   // Diamond requests go directly to the lower layer (Y=-55) and build its storage room there (user spec 2026-11-27).
@@ -349,7 +363,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(count(ctx,resource)>=targetHeld)return outcome({...results.partial('MINE_STOCK_READY'),serverConfirmed:true},'保管済みの鉱石を受信しました。確認済みの帰路で地上へ戻ります。')
   // The bag is filled while digging and emptied in one trip (mine-storage.js `drain`), not topped up to six free slots.
   const held=occupied(inventory(ctx))??36
-  if(held>=DEPOSIT_AT){const out=await depositMine(ctx,branch,layer,{...constructionKeep(ctx,branch,layer),[resource]:targetHeld},{freeSlots:6,drain:true});if(!received(out))return outcome(out,'必要な携行品を残し、採掘用の空き枠をラージチェストへの収納で確保します。')}
+  if(held>=DEPOSIT_AT){const out=await depositMine(ctx,branch,layer,mergeKeep(constructionKeep(ctx,branch,layer),{[resource]:targetHeld}),{freeSlots:6,drain:true});if(!received(out))return outcome(out,'必要な携行品を残し、採掘用の空き枠をラージチェストへの収納で確保します。')}
   if(observedVein){
     const reached=await walkLayer(ctx,branch,layer,observedVein.stand)
     if(received(reached))return outcome(await workVein(ctx,branch,observedVein.cells),'完成済みの坑道から確認できる鉱脈を回収します。')
@@ -380,7 +394,7 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
   if(!branch || !ctx.minePorts || !state.sameWorld(branch.plan?.scope,state.mineWorldScope(raw(ctx))))return null
   const layer=branch.request?.layer??'upper'
   const pending=branch.capacityDestination??(branch.homeCapacityPending ? 'home' : null)
-  const outsideWithDemand=returningToMine && branch.request && !branch.vein &&
+  const outsideWithDemand=returningToMine && branch.request && branch.request.delivered!==true && !branch.vein &&
     count(ctx,branch.request.resource)<branch.request.targetHeld
   if(!pending && !outsideWithDemand && !mineLocation(ctx,branch))return null
   if(!live(ctx))return outcome(stopped())
@@ -405,7 +419,9 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
       return outcome(blocked('MINE_CHECKPOINT','収納先を保存します。','owner_released'))
     }
   }
-  const keep={...constructionKeep(ctx,branch,layer),...(branch.request?{[branch.request.resource]:branch.request.targetHeld}:{})}
+  // Delivery ends the mining demand, but its still-carried result remains
+  // available to the consumer (for example raw iron awaiting smelting).
+  const keep=mergeKeep(constructionKeep(ctx,branch,layer),branch.request?{[branch.request.resource]:branch.request.targetHeld}:{})
   if(destination==='home'){
     const before=scope(ctx),left=await leaveMine(ctx,branch)
     if(!received(left))return outcome(left,'採掘場の入口へ戻り、地上の箱へ採掘物を運びます。')

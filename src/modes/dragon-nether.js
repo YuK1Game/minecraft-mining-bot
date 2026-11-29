@@ -198,7 +198,7 @@ async function hunt (ctx, n) {
 async function exitHome (ctx) {
   const { getFeet, getBlock, log, shared } = ctx
   const walk = p => live(ctx) && ctx.hands.walk(p)
-  const door = () => openDoor({ origin: shared.playerHouse.origin, getBlock, getFeet, walk, log, useDoor: p => ctx.operations.interactions.useDoor(p) })
+  const door = options => openDoor({ origin: shared.playerHouse.origin, getBlock, getFeet, walk, log, useDoor: p => ctx.operations.interactions.useDoor(p), useBlock: options => ctx.hands.useBlock?.(options), ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), aborted: () => !live(ctx), ...options })
   await leaveHouse({ house: shared.playerHouse, getBlock, getFeet, walk, door, log })
   return pending('ネザーゲートへ向かうため本拠点のドアから出ます')
 }

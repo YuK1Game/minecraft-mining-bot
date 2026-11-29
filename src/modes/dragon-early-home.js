@@ -5,6 +5,8 @@ const { underCover } = require('./player-surface')
 const { createBuildWalk } = require('./player-build-walk')
 const { createOpenStand } = require('./open-stand')
 const { entranceNeed } = require('./dragon-home-use')
+const { isWaterguardOrigin } = require('./house/waterguard-blueprint')
+const { approachWaterguardHome } = require('./house/waterguard-home-route')
 
 // A long trip counts as arrived within ARRIVE_M of its destination on the map,
 // whatever the height. More than LEVEL_M over or under the house, no walk leads
@@ -31,6 +33,7 @@ async function approachHome (ctx, destination, options = {}) {
 async function reach (ctx, destination, { open = false } = {}) {
   const { shared, hands, getBlock, getFeet, cancelled, operations } = ctx
   const origin = shared.playerHouse.origin
+  if (isWaterguardOrigin(origin)) return approachWaterguardHome(ctx, destination, { open })
   const now = ctx.now ?? Date.now
   if (!getFeet() || cancelled()) return false
   // The ground in front of the door, outside the walls (the floor is one block over the highest ground the house stands on).

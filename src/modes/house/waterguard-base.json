@@ -61,16 +61,18 @@
   "project_adoption": {
     "project": "YuK1Game/minecraft-mining-bot",
     "scope": "player_mode",
-    "status": "adopted_specification_runtime_integration_pending",
+    "status": "runtime_enabled_in_game_verification_pending",
     "specification": "docs/player-base-construction.md",
     "roadmap": "docs/player-roadmap.md",
     "legacy_blueprint": "src/modes/house/starter-base.json",
-    "runtime_switch_enabled": false,
+    "runtime_switch_enabled": true,
     "legacy_save_migration": "Preserve the existing base, containers, spawn point and saved mine until the new facilities and transfers are received and verified.",
-    "automatic_rooftop_combat": "Separate implementation from constructing firing positions; not enabled by importing this blueprint."
+    "automatic_rooftop_combat": "Separate implementation from constructing firing positions; not enabled by importing this blueprint.",
+    "runtime_entry": "src/modes/house/waterguard-runtime.js:runWaterguard",
+    "in_game_verified": false
   },
   "execution_contract": {
-    "purpose": "Machine-readable construction specification; not an executable plan for the current legacy 7x7 house builder.",
+    "purpose": "Semantic construction definition executed by the dedicated Waterguard controller in player mode; the legacy 7x7 adapter remains for existing saves.",
     "native_mcstructure": false,
     "native_block_state_map": false,
     "compatible_with_legacy_starter_base": false,
@@ -88,7 +90,8 @@
       "preview_geometry_only",
       "predicted_player_position_only"
     ],
-    "unsupported_semantic_state": "Record the exact unsupported state and leave its dependent phase incomplete. Do not silently substitute full blocks or mark the phase complete."
+    "unsupported_semantic_state": "Record the exact unsupported state and leave its dependent phase incomplete. Do not silently substitute full blocks or mark the phase complete.",
+    "semantic_adapter": "src/modes/house/waterguard-blueprint.js"
   },
   "coordinate_system": {
     "unit": "block",
@@ -142,7 +145,7 @@
     "bounding_box_note": "The bridge and exterior button extend to X17; the nominal building/porch footprint ends at X16."
   },
   "development_policy": {
-    "status": "specification_only",
+    "status": "implemented_runtime_enabled",
     "execution_model": "one_bot_exclusive_actions_alternating_mining_and_construction",
     "mining_start_requires_full_base": false,
     "preserve_active_mine_and_diamond_priority": true,
@@ -248,7 +251,8 @@
       }
     ],
     "smelting_parallelism": "May overlap nearby construction while chunks are active; never infer server progress from unobserved elapsed time.",
-    "efficiency_objective": "Minimize observed travel, redundant gathering and recrafting without consuming safety reservations; no global optimum is claimed."
+    "efficiency_objective": "Minimize observed travel, redundant gathering and recrafting without consuming safety reservations; no global optimum is claimed.",
+    "next_return_capacity_allowance_slots": 36
   },
   "footprint": {
     "main_rectangle_inclusive": {

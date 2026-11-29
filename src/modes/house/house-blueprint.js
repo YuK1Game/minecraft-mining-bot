@@ -16,6 +16,7 @@ const ITEMS = Object.freeze([...new Set(BLUEPRINT.placements.map(step => step.it
 
 // The placement steps in build order, with world positions for `origin`.
 function placements (origin = { x: 0, y: 0, z: 0 }) {
+  if (origin.blueprint === 'waterguard-storage-rooftop') return require('./waterguard-blueprint').placements(origin)
   return BLUEPRINT.placements.map(step => {
     const at = point => point && { x: origin.x + point.x, y: origin.y + point.y, z: origin.z + point.z }
     return {
@@ -51,6 +52,7 @@ function matches (item, block) {
 // The steps not yet standing in the received world (every cell they create), then the ground round the house
 // received dug away (house-yard.js: steps marked `ground`, not in the blueprint).
 function remaining (getBlock, origin) {
+  if (origin?.blueprint === 'waterguard-storage-rooftop') return require('./waterguard-blueprint').remaining(getBlock, origin)
   if (!origin) return placements()
   return [...placements(origin).filter(step => !step.cells.every(cell => matches(step.item, getBlock(cell.x, cell.y, cell.z)))), ...yardSteps(getBlock, origin)]
 }

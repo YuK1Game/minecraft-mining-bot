@@ -1,0 +1,201 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const model = require('../src/modes/house/waterguard-blueprint')
+const { runWaterguard, progressOf } = require('../src/modes/house/waterguard-runtime')
+const { liveScope } = require('../src/modes/house/waterguard-journal')
+const { waterguardWorld, received, key } = require('./helpers/waterguard-world')
+const { MAX_VISIT_PLACEMENTS } = require('../src/modes/house/waterguard-schedule')
+const { createMineWorld } = require('./helpers/branch-mine-world')
+const { createDragonRuntime } = require('../src/modes/dragon-runtime')
+const { createDragonState } = require('../src/modes/dragon-state')
+
+function fixture ({ built = false, ordinary = false } = {}) {
+  const w = waterguardWorld(), p = model.plan(w.origin), calls = [], saves = []
+  if (!built) w.blocks.clear()
+  // Received retaining rim and floor backing; the native fixture does not
+  // invent terrain at the blueprint's empty floor positions.
+  const floor = new Set(p.floor.map(s => key(s.position)))
+  if (built) for (let dx = -1; dx <= 18; dx++) for (let dz = -1; dz <= 17; dz++) {
+    const at = { x: w.origin.x + dx, y: w.origin.y, z: w.origin.z + dz }
+    if (!floor.has(key(at))) w.set(at, received('cobblestone'))
+  }
+  let feet = { x: w.origin.x + 13.5, y: w.origin.y + 1, z: w.origin.z + 9.5 }, now = 1000
+  const inventory = { known: true, items: [{ slot: 0, name: 'minecraft:stone_pickaxe', count: 1, durabilityRemaining: 90 }, { slot: 1, name: 'minecraft:cobblestone', count: 64 }] }
+  const set = (name, n) => {
+    const full = 'minecraft:' + name
+    inventory.items = inventory.items.filter(row => row.name !== full)
+    while (n > 0) { inventory.items.push({ name: full, count: Math.min(64, n) }); n -= 64 }
+    inventory.items.forEach((row, slot) => { row.slot = slot })
+  }
+  const have = name => inventory.items.filter(row => row.name === 'minecraft:' + name).reduce((n, row) => n + row.count, 0)
+  const ctx = {
+    shared: { waterguardAutoBuild: true, playerDiamondFirst: true, ...(ordinary ? { playerHouse: { origin: { x: 0, y: 64, z: 0 }, done: true, spawn: true } } : {}) },
+    memory: { stage: 'early', early: { spawnReady: ordinary } }, root: 'unused', getInventory: () => inventory, getBlock: w.getBlock, getFeet: () => feet,
+    runtime: { inventory: () => inventory, raw: () => ({ dimension: 'overworld', profile: 'test', connectionId: 'connection', runtimeEntityId: '1', realm: { id: 'test' } }), armor: () => ({ known: true, worn: [] }) },
+    now: () => now, cancelled: () => false, saveMine: async () => { saves.push(structuredClone(ctx.memory.early.waterguard)); return true },
+    hands: { walk: async at => { feet = { ...at }; return true } }, goal: { step: id => calls.push(['goal', id]) },
+    supplies: { acquire: async (name, target) => { calls.push(['acquire', name, target]); return { done: false, reason: 'requested' } }, station: async () => null },
+    house: { why: () => null, chestPair: at => {
+      const pair = p.chestPairs.find(pair => pair.some(s => key(s.position) === key(at)))
+      return pair && pair.every(s => model.standing(s, w.getBlock)) ? pair.find(s => key(s.position) !== key(at)).position : null
+    }, inspectChest: async at => { calls.push(['inspect', { ...at }]); return { status: 'completed', evidence: { slotCount: 54 } } } },
+    travelTo: async () => { throw new Error('unexpected travel') }
+  }
+  const state = progressOf(ctx)
+  state.origin = w.origin; state.operational = ordinary; state.adopted = ordinary
+  state.verificationScope = liveScope(ctx)
+  const execute = async (ctx, s, options) => {
+    const item = s.nativeItem ?? model.nativeName(s.item)
+    assert.equal(await options.beforeAction({ action: s.kind === 'place' ? 'place' : s.kind, stepId: s.id, position: s.position, item }), true)
+    assert.equal(saves.at(-1).pending.stepId, s.id, 'durable intention precedes the server operation')
+    calls.push(['place', s.id])
+    for (const cell of s.expectedCells) w.set(cell.position, received(cell.nativeItem, model.propertiesFor(cell, { open: false })))
+    set(item.replace('minecraft:', ''), have(item.replace('minecraft:', '')) - 1)
+    now += 100
+    return { status: 'completed', serverConfirmed: true, stepId: s.id }
+  }
+  return { ctx, state, w, p, calls, saves, inventory, set, have, execute, advance: ms => { now += ms } }
+}
+
+test('bootstrap ground supply records one bounded mining request and consumes only actual returned surplus', async () => {
+  const f = fixture()
+  let out = await runWaterguard(f.ctx, { execute: f.execute })
+  assert.equal(out.code, 'WATERGUARD_MATERIAL')
+  assert.deepEqual(f.state.materialRequest, { name: 'cobblestone', target: 128, active: true })
+  assert.deepEqual(f.calls.filter(call => call[0] === 'acquire'), [['acquire', 'cobblestone', 128]])
+  assert.equal(f.calls.some(call => call[0] === 'place'), false)
+  f.ctx.supplies.acquire = async (name, target) => { f.set(name, target); return { done: true } }
+  out = await runWaterguard(f.ctx, { execute: f.execute })
+  assert.equal(out.code, 'WATERGUARD_MATERIAL')
+  assert.equal(f.state.materialRequest, undefined)
+  out = await runWaterguard(f.ctx, { execute: f.execute })
+  assert.equal(out.code, 'WATERGUARD_PROGRESS')
+  assert.equal(f.have('cobblestone'), 127)
+  assert.equal(f.state.pending, undefined)
+  assert.equal(f.state.confirmedActions, 1)
+  assert.equal(f.saves.some(save => save.pending?.stepId.startsWith('ground:')), true)
+})
+
+test('an unfinished diamond request is kept, and a fulfilled persistent request no longer blocks the building batch', async () => {
+  const f = fixture()
+  f.set('diamond', 1)
+  const branch = { request: { resource: 'diamond', targetHeld: 3, layer: 'lower' }, progress: { lower: { cursor: 42 } } }
+  f.ctx.memory.early.mine = { branch }
+  f.state.materialRequest = { name: 'cobblestone', target: 128, active: true }
+  const before = JSON.stringify(branch)
+  assert.equal(await runWaterguard(f.ctx, { execute: f.execute }), null)
+  assert.equal(f.calls.length, 0)
+  assert.equal(JSON.stringify(branch), before)
+  f.set('diamond', 3)
+  assert.equal((await runWaterguard(f.ctx, { execute: f.execute })).code, 'WATERGUARD_MATERIAL')
+  assert.deepEqual(f.calls[0], ['acquire', 'cobblestone', 128])
+  assert.equal(branch.progress.lower.cursor, 42)
+  f.calls.length = 0
+  branch.request.delivered = true
+  f.set('diamond', 0)
+  assert.equal((await runWaterguard(f.ctx, { execute: f.execute })).code, 'WATERGUARD_MATERIAL')
+  assert.deepEqual(f.calls[0], ['acquire', 'cobblestone', 128], 'a consumed, already-delivered diamond batch is not an unfinished request')
+})
+
+test('a new pair is completed and receives 54 slots after the visit budget, then yields before the next pair', async () => {
+  const f = fixture({ built: true, ordinary: true }), pairs = f.p.chestPairs
+  f.state.verifiedPairs = pairs.slice(0, 2).map(pair => ({ ...pair[0].position }))
+  for (const pair of pairs.slice(2)) for (const s of pair) f.w.set(s.position, received('air'))
+  f.set('chest', 2)
+  f.state.visit = { startedAt: 1000, activeMs: 0, placed: MAX_VISIT_PLACEMENTS - 1, exhausted: false }
+  f.state.wasAway = false
+  let out = await runWaterguard(f.ctx, { execute: f.execute })
+  assert.equal(out.code, 'WATERGUARD_PROGRESS')
+  assert.equal(f.state.visit.exhausted, true)
+  assert.equal(f.state.pendingUnit, pairs[2].id)
+  assert.equal(model.standing(pairs[2][0], f.w.getBlock), true)
+  assert.equal(model.standing(pairs[2][1], f.w.getBlock), false)
+  out = await runWaterguard(f.ctx, { execute: f.execute })
+  assert.equal(out.code, 'WATERGUARD_PROGRESS')
+  assert.equal(f.have('chest'), 0)
+  assert.equal(model.standing(pairs[2][1], f.w.getBlock), true)
+  assert.equal(f.calls.some(call => call[0] === 'inspect'), false)
+  out = await runWaterguard(f.ctx, { execute: f.execute })
+  assert.equal(out.code, 'WATERGUARD_VERIFY_STORAGE')
+  assert.equal(f.state.pendingUnit, undefined)
+  assert.equal(f.state.verifiedPairs.length, 3)
+  assert.equal(f.calls.filter(call => call[0] === 'inspect').length, 1)
+  assert.equal(await runWaterguard(f.ctx, { execute: f.execute }), null)
+  assert.equal(model.standing(pairs[3][0], f.w.getBlock), false)
+})
+
+test('one chest alone cannot start a new pair or break the mining carry reserve', async () => {
+  const f = fixture({ built: true, ordinary: true }), pairs = f.p.chestPairs
+  f.state.verifiedPairs = pairs.slice(0, 2).map(pair => ({ ...pair[0].position }))
+  for (const pair of pairs.slice(2)) for (const s of pair) f.w.set(s.position, received('air'))
+  f.set('chest', 1)
+  assert.equal(await runWaterguard(f.ctx, { execute: f.execute }), null)
+  assert.equal(f.calls.some(call => call[0] === 'place' || call[0] === 'acquire'), false)
+  assert.equal(f.have('chest'), 1)
+  assert.equal(f.have('cobblestone'), 64)
+})
+
+test('received damage to core living facilities is repaired even after the ordinary visit budget', async () => {
+  const f = fixture({ built: true, ordinary: true })
+  f.state.verifiedPairs = f.p.chestPairs.map(pair => ({ ...pair[0].position }))
+  f.state.visit = { startedAt: 1000, activeMs: 180000, placed: MAX_VISIT_PLACEMENTS, exhausted: true }
+  f.state.wasAway = false
+  const table = f.p.placements.find(step => step.item === 'crafting_table')
+  f.w.set(table.position, received('air'))
+  f.set('crafting_table', 1)
+  const out = await runWaterguard(f.ctx, { execute: f.execute })
+  assert.equal(out.code, 'WATERGUARD_PROGRESS')
+  assert.equal(model.standing(table, f.w.getBlock), true)
+  assert.equal(f.have('crafting_table'), 0)
+})
+
+test('unconfirmed 27-slot or wrong-pair evidence holds the next adjacent pair', async () => {
+  const f = fixture({ built: true, ordinary: true }), pairs = f.p.chestPairs
+  f.state.verifiedPairs = pairs.slice(0, 2).map(pair => ({ ...pair[0].position }))
+  for (const pair of pairs.slice(3)) for (const s of pair) f.w.set(s.position, received('air'))
+  f.set('chest', 2)
+  f.ctx.house.inspectChest = async () => ({ status: 'completed', evidence: { slotCount: 27 } })
+  let out = await runWaterguard(f.ctx, { execute: f.execute })
+  assert.equal(out.code, 'WATERGUARD_VERIFY_STORAGE')
+  assert.equal(f.state.verifiedPairs.length, 2)
+  assert.equal(model.standing(pairs[3][0], f.w.getBlock), false)
+  f.ctx.house.inspectChest = async () => ({ status: 'completed', evidence: { slotCount: 54 } })
+  f.ctx.house.chestPair = () => ({ x: 1, y: 2, z: 3 })
+  out = await runWaterguard(f.ctx, { execute: f.execute })
+  assert.equal(out.code, 'WATERGUARD_VERIFY_STORAGE')
+  assert.equal(model.standing(pairs[3][0], f.w.getBlock), false)
+})
+
+test('the actual expedition lets a home-capacity hold verify the new pair before another mine deposit attempt', async t => {
+  const f = fixture({ built: true, ordinary: true }), mine = createMineWorld(t), lines = []
+  const branch = { ...mine.branch, plan: { ...mine.plan, scope: { ...mine.plan.scope, realmId: 'test' } }, homeCapacityPending: true, capacityDestination: 'home' }
+  f.ctx.memory.early.mine = { branch }
+  f.state.verifiedPairs = f.p.chestPairs.slice(0, 2).map(pair => ({ ...pair[0].position }))
+  const lifecycle = { deathId: 0 }
+  const raw = () => ({ profile: 'test', realm: { id: 'test' }, dimension: 'overworld', connectionId: 'connection', startedAt: 'start', runtimeEntityId: '1',
+    lifecycle, health: 20, phase: 'spawned', position: f.ctx.getFeet(), inventory: f.inventory })
+  const host = () => ({ getLife: () => lifecycle, meta: { startGame: { seed: 1 } } })
+  f.ctx.runtime = { ...f.ctx.runtime, raw, host }
+  f.ctx.operations = {}
+  f.state.verificationScope = liveScope(f.ctx)
+  const seed = createDragonState({ root: mine.ctx.root, shared: {}, getState: raw, getLife: () => lifecycle, getWorldId: () => 1 })
+  const record = seed.record()
+  Object.assign(record.early, f.ctx.memory.early)
+  assert.equal(await seed.save(record), true)
+  let deposits = 0, dropped = 0
+  const rt = createDragonRuntime({ root: mine.ctx.root, shared: f.ctx.shared, runtime: f.ctx.runtime, getBlock: f.ctx.getBlock, getFeet: f.ctx.getFeet,
+    active: () => true, loading: () => false, threatened: () => false, legacyBusy: () => false, legacyIdle: () => true, stopLegacy () {}, lifeKey: () => 'connection/0', now: () => 1000,
+    log: line => lines.push(line), stepPorts: signal => ({ ...f.ctx, signal, cancelled: () => signal.aborted,
+      drop: async () => { dropped++; throw new Error('the pair must be finished before discarding') },
+      minePorts: { storage: { depositHome: async () => { deposits++; return { status: 'blocked', code: 'MINE_HOME_STORAGE_FULL_OR_UNKNOWN' } } } }
+    }) })
+  assert.equal(rt.tick(), true)
+  await rt.settled()
+  assert.equal(f.calls.filter(call => call[0] === 'inspect').length, 1, lines.join('\n'))
+  assert.equal(rt.record().early.waterguard.verifiedPairs.length, 3)
+  assert.equal(deposits, 0)
+  assert.equal(dropped, 0)
+  assert.equal(rt.record().early.mine.branch.homeCapacityPending, true, 'only the subsequent received deposit clears the mining capacity debt')
+})

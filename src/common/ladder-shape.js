@@ -43,4 +43,4 @@ function bottomSlabRayClear (block, position, eye, point) {
   return bottomCobblestoneSlab(block) && rayMissesBox([0, 0, 0, 1, 0.5, 1], position, eye, point)
 }
 
-module.exports = { ladderRayClear, bottomSlabRayClear }
+module.exports = { ladderRayClear, bottomSlabRayClear, rayMissesBox }

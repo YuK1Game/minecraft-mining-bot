@@ -29,6 +29,7 @@ const GIVE_UP_MS = 20 * 60000, AGAIN_MS = 60 * 60000, MAX_ROUNDS = 2
 // 'build' (no finished house yet), 'repair' (a repair is running) or null (whole, or the repair is held).
 function houseDuty (house) {
   if (house?.done === true) return null
+  if (house?.origin?.blueprint === 'waterguard-storage-rooftop' && house.operational === true && house.repair?.state !== 'running') return null
   if (!house?.origin || !house.repair) return 'build'
   return house.repair.state === 'running' ? 'repair' : null
 }

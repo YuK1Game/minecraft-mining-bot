@@ -41,7 +41,9 @@ function clicks (getBlock, step) {
 
 // Whether the Bot can stand with its feet in cell (x, y, z).
 function standable (getBlock, x, y, z) {
-  return solid(getBlock(x, y - 1, z)) && !low(getBlock(x, y - 1, z)) && open(getBlock(x, y, z)) && open(getBlock(x, y + 1, z))
+  const floor = getBlock(x, y - 1, z)
+  const wetTop = require('../../movement/waterlogged-slab').safeWaterloggedUpperSlab?.(floor) === true
+  return (solid(floor) || wetTop) && !low(floor) && open(getBlock(x, y, z)) && open(getBlock(x, y + 1, z))
 }
 
 // Whether the straight line from `eye` to `point` passes only received open

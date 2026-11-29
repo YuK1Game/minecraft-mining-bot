@@ -43,7 +43,7 @@ const atOwnMine = ({ runtime, getFeet, record }) => {
 // The house is the starter jobs' while it is being built or repaired (house/house-repair.js `houseDuty`); a
 // damaged house whose repair is held is not: each step then asks for the one thing it needs, from that thing's
 // received blocks (dragon-home-use.js), and goes on when it stands.
-function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, housePaused = false, diamondFirst = false }) {
+function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, housePaused = false, diamondFirst = false, waterguardAutoBuild = false }) {
   const step = (id, label, legacy = false, ready = false) => ({ id, label, next: label, legacy, ready })
   if (inventory?.known !== true || inventory.uncertain || !Array.isArray(inventory.items)) return step('observe', '持ち物の受信を待ちます。')
   const held = inventory.items.filter(item => item?.count > 0)
@@ -56,7 +56,7 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   const cobbleHeld = held.filter(item => item.name === 'minecraft:cobblestone').reduce((sum, item) => sum + item.count, 0)
   const activeMine = !duty && memory.early?.spawnReady === true && !!memory.early?.mine?.branch?.request && (inMine === true || cobbleHeld >= 3)
   if (!activeMine && !hasWorkingPick(held, 'wooden')) return step('wood', '原木から最初の道具を作ります。', true)
-  if (duty) return step('base', duty === 'repair' ? '壊れた本拠点を直します。' : 'ベッドとラージチェストのある本拠点を作ります。', true)
+  if (duty) return step('base', duty === 'repair' ? '壊れた本拠点を直します。' : '採掘の材料で水守の倉庫を段階建築します。', !waterguardAutoBuild)
   if (!activeMine && !hasWorkingPick(held, 'stone')) return step('stone', '鉄鉱石を採れる石以上のツルハシを用意します。', true)
   if (!memory.early?.spawnReady) return step('home_spawn', '本拠点へ戻り、復帰ベッドを確認します。')
   // Diamonds before the house reserve (user 2026-11-29 05:09 JST: 「それでいいいよ」 to going down to Y-45 as soon as an
@@ -69,6 +69,7 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
       : step('diamond_kit', '鉄のツルハシ・盾・鉄の防具一式・食料を用意して、下層のダイヤ採掘へ向かいます。')
   }
   if (!memory.early.reserveReady) return step('home_reserve', '本拠点のラージチェストに再出発用の装備を揃えます。')
+  if (waterguardAutoBuild && memory.early?.waterguard?.done !== true) return step('base_finish', 'ネザー遠征前に、30組の収納と含水防壁・屋上を完成させます。')
   if (!memory.early.outfitted) return step('nether_kit', 'ネザー偵察用の装備と食料を揃えます。')
   return step('early_ready', '予備装備を本拠点に残し、ネザーの入口を準備します。', false, true)
 }
@@ -82,7 +83,7 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
 // Live 2026-11-20 02:21-02:32 JST: the stone pickaxe reached 0 of 131 while digging a way down; for eleven minutes
 // the Bot stood at y 54 under 「原木から最初の道具を作ります。」 with no move, no dig and the starter jobs not started.
 const objectiveNow = ({ runtime, shared, memory, getFeet = null }) => earlyObjective({ inventory: shared.inventoryUncertain ? null : runtime.inventory(),
-  worn: runtime.armor?.(), house: shared.playerHouse, housePaused: Number(shared.playerHousePausedUntil) > Date.now(), memory, diamondFirst: shared.playerDiamondFirst === true,
+  worn: runtime.armor?.(), house: shared.playerHouse, housePaused: Number(shared.playerHousePausedUntil) > Date.now(), memory, diamondFirst: shared.playerDiamondFirst === true, waterguardAutoBuild: shared.waterguardAutoBuild === true,
   inMine: atOwnMine({ runtime, getFeet: getFeet ?? (() => runtime.raw?.()?.position), record: memory }) })
 
 const distanceToBed = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
@@ -98,6 +99,7 @@ async function runDragonEarly (ctx) {
   const next = objectiveNow({ runtime, shared, memory, getFeet: ctx.getFeet })
   if (cancelled() || next.legacy || next.id === 'observe') return result(next.label)
   if (next.ready) return { done: true, reason: next.label }
+  if (next.id === 'base' || next.id === 'base_finish') return result(next.label)
   const origin = shared.playerHouse.origin
   const acquire = (name, count) => name === 'food' ? provisionFood(ctx, count) : supplies.acquire(name, count)
   if (next.id === 'home_spawn') {

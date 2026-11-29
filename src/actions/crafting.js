@@ -110,7 +110,7 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
     return state
   }
 
-  function planRecipe (recipe, outputName, times, smallestFirst = false) {
+  function planRecipe (recipe, outputName, times, smallestFirst = false, materialLimits = null) {
     const output = recipe.output?.[0]
     if (recipe.output?.length !== 1 || !output || output.count < 1) throw new Error('単一の結果を返すレシピだけに対応しています。')
     const count = output.count * times
@@ -124,6 +124,9 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
     const available = new Map([...inventory].map(([slot, item]) => [slot, item.count ?? 0]))
     const allocations = new Map()
     const consumptions = []
+    // Optional exact item budgets are shared by all ingredient cells and
+    // stacks. A variant recipe must not spend another job's reserved fuel.
+    const permitted = materialLimits && new Map(Object.entries(materialLimits))
     const materialSlots = smallestFirst
       ? [...inventory].sort(([slotA, a], [slotB, b]) => (a.count ?? 0) - (b.count ?? 0) || slotA - slotB)
       : inventory
@@ -133,7 +136,8 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
       let remaining = ingredient.count * times
       for (const [slot, item] of materialSlots) {
         if (!matches(ingredient, item)) continue
-        const taken = Math.min(available.get(slot), remaining)
+        const name = itemName(item)
+        const taken = Math.min(available.get(slot), remaining, permitted ? permitted.get(name) ?? 0 : Infinity)
         if (!taken) continue
         if (item.has_stack_id !== true || !Number.isInteger(item.stack_id) || item.stack_id <= 0) throw new Error('材料の有効なスタックIDがありません。')
         allocations.set(slot, (allocations.get(slot) ?? 0) + taken)
@@ -142,6 +146,7 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
         // them into one larger Consume action exceeds one input's quantity.
         consumptions.push({ slot, count: taken, ingredientIndex })
         available.set(slot, available.get(slot) - taken)
+        if (permitted) permitted.set(name, permitted.get(name) - taken)
         remaining -= taken
         if (!remaining) break
       }
@@ -170,7 +175,7 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
     if (destination === undefined) {
       // Preserve the normal material choice. Retry only when it would
       // leave every slot occupied; a smaller matching stack may empty.
-      if (!smallestFirst) return planRecipe(recipe, outputName, times, true)
+      if (!smallestFirst) return planRecipe(recipe, outputName, times, true, materialLimits)
       throw new Error('クラフト結果を置く空きスロットがありません。')
     }
     const destinationBefore = mergeSlot !== undefined ? copy(inventory.get(mergeSlot)) : null
@@ -195,15 +200,16 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
     return { recipe, outputName, output: copy(output), outputCount: count, expectedCount, destinationStackId, destinationBefore, times, destination, allocations, consumptions, before: new Map([...allocations.keys()].map(slot => [slot, copy(inventory.get(slot))])), ingredients, tableRequired }
   }
 
-  function findPlan (outputName, { times = 1 } = {}) {
+  function findPlan (outputName, { times = 1, materialLimits = null } = {}) {
     outputName = nameOf(outputName)
     validateSession()
     if (!Number.isInteger(times) || times < 1 || times > 16) throw new Error('timesは1〜16の整数で指定してください。')
+    if (materialLimits !== null && (typeof materialLimits !== 'object' || Array.isArray(materialLimits) || Object.entries(materialLimits).some(([name, count]) => !/^minecraft:[a-z0-9_]+$/.test(name) || !Number.isSafeInteger(count) || count < 0))) throw new Error('クラフトに使える材料の受信数が不正です。')
     const candidates = [...recipes.values()].filter(recipe => recipe.block === 'crafting_table' && recipe.output?.length === 1 && itemName(recipe.output[0]) === outputName)
     if (!candidates.length) throw new Error(`サーバーから受信したレシピがありません: ${outputName}`)
     const errors = []
     for (const recipe of candidates) {
-      try { return planRecipe(recipe, outputName, times) } catch (error) { errors.push(error) }
+      try { return planRecipe(recipe, outputName, times, false, materialLimits) } catch (error) { errors.push(error) }
     }
     // A reason other than a missing ingredient (a held stack the recipe would
     // not take, a full bag...) goes first: log lines are cut short, and sixteen

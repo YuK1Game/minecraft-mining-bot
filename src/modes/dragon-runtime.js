@@ -24,6 +24,7 @@ const { createJournal, expeditionJudge } = require('./decision-journal')
 const { createIncidentRecorder } = require('./incident-snapshot')
 const says = require('./dragon-judge')
 const { inOwnMine, leaveOwnMine } = require('./dragon-mine-exit')
+const { waterguardKeep } = require('./house/waterguard-carry')
 
 const HELD = '進まない目的を保留しています。場所・持ち物・接続が変わった時か、時間をおいて見直します。'
 const LET_GO_MS = 60000
@@ -72,6 +73,16 @@ function createDragonRuntime (ports) {
     const supplies = createDragonSupplies(ctx)
     Object.assign(ctx, { supplies, memory: record, rt: runtime, ports: ctx.hands, active: () => !ctx.cancelled(), ...opts })
     ctx.saveMine = async () => !ctx.cancelled() && await state.save(record) === true && !ctx.cancelled()
+    // In the overworld the End handler only checks the received transition.
+    // Commit a witnessed terminal return before construction/pack work can
+    // claim this tick. Keep ordinary later-stage base migration available.
+    const endReturn = dim === 'overworld' && record.stage === 'end' && record.end.returnAttempt
+      ? await runDragonEndStep(ctx, record.end, opts) : null
+    if (endReturn?.phase === 'complete') {
+      judge(...says.stage('endReturn', dim))
+      record.stage = 'complete'
+      return { phase: 'completed', reason: endReturn.reason }
+    }
     const stronghold = createDragonStronghold(ctx)
     // The health wait's covered pit (dragon-rest-pit.js): left as soon as the wait is over, before anything else goes on.
     const rest = createRest({ ctx, health: () => raw().health, hostileDistance: () => runtime.nearestHostile?.(), dig: runtime.travel?.()?.travelNightPit, climb: ctx.rise, now })
@@ -87,13 +98,21 @@ function createDragonRuntime (ports) {
     // Planned mining stores its cargo in confirmed chests. Other expedition work retains its pack-room policy.
     const mine = record.early?.mine?.branch
     const capacityPending = mine?.capacityDestination || mine?.homeCapacityPending === true
-    if (dim === 'overworld' && !recoverHealth && ctx.drop &&
+    const migration = record.early?.waterguard?.migration
+    const carryingMigration = migration?.pending || migration?.pendingDeposit || migration?.inTransit
+    if (dim === 'overworld' && !recoverHealth && ctx.drop && !carryingMigration &&
         (capacityPending || crowded(shared.inventoryUncertain ? null : runtime.inventory()) && !ports.threatened())) {
+      // A full home must be allowed to add its next verified chest pair
+      // before the mine's repeated capacity return consumes the whole tick.
+      if (!inMine && shared.waterguardAutoBuild === true && !ports.threatened()) {
+        const storage = await require('./house/waterguard-runtime').runWaterguard(ctx, { capacityOnly: true })
+        if (storage) return storage
+      }
       const returningToMine = record.stage === 'early' && ['early.diamond', 'early.diamond_kit', 'early.home_reserve'].includes(ledger.goal()?.key)
       const stored = await require('./mining/mine-controller').minePackRoom(ctx, { returningToMine })
       if (stored) { judge(...says.mineCargo(runtime.inventory(), capacityPending)); return stored }
       if (!ports.threatened()) {
-        const packed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, log: ctx.log })
+        const packed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: () => waterguardKeep(record.early?.waterguard), log: ctx.log })
         if (packed) { judge(...says.pack(runtime.inventory())); return packed }
       }
     }
@@ -165,6 +184,10 @@ function createDragonRuntime (ports) {
       const logs = shared.playerTree?.logs?.length, felling = await finishTree(ctx)
       if (felling) { judge(...says.tree(logs)); return felling }
     }
+    if (dim === 'overworld' && shared.waterguardAutoBuild === true && !ports.threatened()) {
+      const building = await require('./house/waterguard-runtime').runWaterguard(ctx)
+      if (building) return building
+    }
     const currentGoal = ledger.goal()
     if (currentGoal?.hold) {
       ledger.clearHold?.()
@@ -179,7 +202,7 @@ function createDragonRuntime (ports) {
     if (record.stage === 'end') {
       judge(...says.stage('endReturn', dim))
       if (dim !== 'overworld') return { phase: 'waiting', reason: 'エンド出撃所のある現世への復帰を待ちます。', wait: { code: 'DIMENSION' } }
-      const result = record.end.returnAttempt ? await runDragonEndStep(ctx, record.end, opts) : {}
+      const result = endReturn ?? (record.end.returnAttempt ? await runDragonEndStep(ctx, record.end, opts) : {})
       if (result.phase === 'complete') {
         record.stage = 'complete'
         return { phase: 'completed', reason: result.reason }
@@ -261,17 +284,19 @@ function createDragonRuntime (ports) {
     if (!ports.active() || !receivedInventory(inventory)) return null
     let record = stepRecord
     if (!record) { try { record = state.peek ? state.peek() : state.snapshot() } catch { return null } }
+    const building = waterguardKeep(record?.early?.waterguard)
+    const buildingOnly = Object.keys(building).length ? building : null
     const branch = record?.early?.mine?.branch, request = branch?.request
     if (record?.stage !== 'early' || !request || branch.retiring ||
-      !sameWorld(branch.plan?.scope, mineWorldScope(runtime.mineState?.() ?? raw()))) return null
-    const needOre = held(inventory, request.resource) < request.targetHeld
-    const producingReserve = request.requester === 'home_reserve' && record.early.reserveReady !== true
-    if (!needOre && !branch.segmentTask && !branch.vein && !producingReserve) return null
+      !sameWorld(branch.plan?.scope, mineWorldScope(runtime.mineState?.() ?? raw()))) return buildingOnly
+    const needOre = request.delivered !== true && held(inventory, request.resource) < request.targetHeld
+    const producingReserve = request.delivered !== true && request.requester === 'home_reserve' && record.early.reserveReady !== true
+    if (!needOre && !branch.segmentTask && !branch.vein && !producingReserve) return buildingOnly
     const layer = branch.segmentTask?.layer ?? branch.vein?.layer ?? request.layer
     const supplies = constructionSupplies(branch.plan, layer, {
       inventory, getBlock: p => getBlock(p.x, p.y, p.z), refillCobblestone: branch.refillCobblestone === true, built: builtWork(branch)
     })
-    return { ...supplies, [request.resource]: request.targetHeld }
+    return waterguardKeep(record?.early?.waterguard, { ...supplies, [request.resource]: request.targetHeld })
   }
   // The early objective as it reads now, for whoever names the owner in the log; null outside the early stage.
   const objective = () => { const record = keyNow()?.record; return record?.stage === 'early' ? objectiveNow({ runtime, shared, memory: record, getFeet: ports.getFeet }) : null }
