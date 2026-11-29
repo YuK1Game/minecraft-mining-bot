@@ -40,15 +40,31 @@ async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, abo
   // slotCount 54, partners [null, null]). Then the 54 slots prove the join when each half's only neighbouring chest is
   // its mate: nothing else it could have joined.
   const chestAt = p => /^minecraft:(?:chest|trapped_chest)$/.test(getBlock(p.x, p.y, p.z)?.name ?? '')
-  const onlyMate = (a, b) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: a.x + dx, y: a.y, z: a.z + dz })).filter(chestAt).every(p => same(p, b))
+  // One half is enough, the one that was opened: a chest whose only neighbouring chest is its mate and which opens with
+  // 54 slots is joined to that mate, whatever stands beside the mate. Asking it of both halves never proved a row of
+  // four (15333..15336, 79, 11513): the inner halves each have the other pair beside them, and the Bot opened the same
+  // 54 slots for eighty minutes (live 2026-11-30 02:01-03:21 JST). The chests of pairs already proved are not candidates,
+  // so the pairs of a longer row prove one after another from its end.
+  const proved = []
+  const settled = p => proved.some(pair => pair.some(step => same(step.position, p)))
+  // Two chests join along the row they stand in, so the only other candidate is the chest on the far side from the mate.
+  const onlyMate = (a, b) => { const far = { x: 2 * a.x - b.x, y: a.y, z: 2 * a.z - b.z }; return !chestAt(far) || settled(far) }
   const named = at => { try { return ports.chestPair?.(at) ?? null } catch { return null } }
-  const paired = (pair, slots = null) => {
+  const mateOf = (pair, at) => same(pair[0].position, at) ? pair[1].position : pair[0].position
+  const endHalf = pair => pair.map(step => step.position).find(at => onlyMate(at, mateOf(pair, at))) ?? null
+  // opened: the half whose window showed `slots`. A pair handed in as proved before was not opened now: unnamed, it
+  // stands only where nothing else neighbours either half, and is opened again otherwise.
+  const paired = (pair, slots = null, opened = null) => {
     if (!dense) return true
     const a = named(pair[0].position), b = named(pair[1].position)
     if (a || b) return same(a, pair[1].position) && same(b, pair[0].position)
-    return slots === 54 && onlyMate(pair[0].position, pair[1].position) && onlyMate(pair[1].position, pair[0].position)
+    return slots === 54 && (opened ? onlyMate(opened, mateOf(pair, opened)) : pair.every(step => onlyMate(step.position, mateOf(pair, step.position))))
   }
-  const out = confirmed.filter(at => pairs.some(pair => same(at, pair[0].position) && pair.every(step => standing(step, getBlock)) && paired(pair, 54)))
+  const out = []
+  for (const at of confirmed) {
+    const pair = pairs.find(pair => same(at, pair[0].position) && pair.every(step => standing(step, getBlock)) && paired(pair, 54))
+    if (pair) { out.push(at); proved.push(pair) }
+  }
   const access = createOpenStand({ getBlock, getFeet, walk: at => hands.walk(at) })
   const outOfReach = receipt => ['CONTAINER_NOT_IN_REACH', 'CONTAINER_NOT_VISIBLE'].includes(receipt?.code)
   let inspected = 0
@@ -59,7 +75,9 @@ async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, abo
     if (inspected >= maxInspections) break
     inspected++
     let verified = false
-    for (const step of pair) {
+    // The end half first: its 54 slots are the proof, the inner half's are not.
+    const end = endHalf(pair)
+    for (const step of end ? [...pair].sort((a, b) => Number(same(b.position, end)) - Number(same(a.position, end))) : pair) {
       const position = step.position
       let receipt = await ports.inspectChest?.(position, { aborted })
       if (aborted()) break
@@ -71,13 +89,13 @@ async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, abo
         if (route?.ok && !aborted()) receipt = await ports.inspectChest?.(position, { aborted })
       }
       if (aborted()) break
-      if (receipt?.status === 'completed') { verified = receipt.evidence?.slotCount === 54 && paired(pair, receipt.evidence?.slotCount); if (verified || !dense) break }
+      if (receipt?.status === 'completed') { verified = receipt.evidence?.slotCount === 54 && paired(pair, receipt.evidence?.slotCount, position); if (verified || !dense) break }
       if (!verified && typeof report === 'function') {
         const partner = at => { try { return ports.chestPair?.(at) ?? null } catch { return null } }
         report({ pair: first, position, status: receipt?.status ?? null, code: receipt?.code ?? null, slotCount: receipt?.evidence?.slotCount ?? null, partners: pair.map(s => partner(s.position)) })
       }
     }
-    if (verified && !aborted() && await complete(first) && !aborted()) out.push({ ...first })
+    if (verified && !aborted() && await complete(first) && !aborted()) { out.push({ ...first }); proved.push(pair) }
   }
   return out
 }

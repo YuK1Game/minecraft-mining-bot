@@ -21,11 +21,23 @@ test('a 54-slot pair whose halves name no partner (no block entity received) pro
   assert.equal(reasons.length, 0)
 })
 
-test('an unnamed 54-slot pair is not proved while another chest stands beside one half, and the reason is reported', async () => {
+// Live 2026-11-30 02:01-03:21 JST: four chests in a row (15333..15336, 79, 11513), no block entity received. The inner
+// half of a pair has the other pair beside it; the end half has only its mate, and its 54 slots are the proof.
+test('an unnamed 54-slot pair with a chest beside one half is proved by opening its other, end half', async () => {
   const origin = { x: 100, y: 64, z: 100, blueprint: model.ID, rotation: 0 }, w = world(origin)
   const [a, b] = w.pair.map(step => step.position)
-  const away = { x: a.x - (b.x - a.x), y: a.y, z: a.z - (b.z - a.z) }
-  w.set(away, received('chest', { 'minecraft:cardinal_direction': 'north' }))
+  w.set({ x: a.x - (b.x - a.x), y: a.y, z: a.z - (b.z - a.z) }, received('chest', { 'minecraft:cardinal_direction': 'north' }))
+  const opened = []
+  const ports = { inspectChest: async at => { opened.push({ ...at }); return { status: 'completed', evidence: { slotCount: 54 } } }, chestPair: () => null }
+  const out = await verifyHouseChests({ origin, getBlock: w.getBlock, getFeet: () => ({ x: 0, y: 64, z: 0 }), hands: { walk: async () => true }, ports, aborted: () => false, maxPairs: 1 })
+  assert.deepEqual(out, [{ ...a }])
+  assert.deepEqual(opened, [{ ...b }], 'the end half is opened first, and once')
+})
+
+test('an unnamed 54-slot pair is not proved while other chests stand beside both halves, and the reason is reported', async () => {
+  const origin = { x: 100, y: 64, z: 100, blueprint: model.ID, rotation: 0 }, w = world(origin)
+  const [a, b] = w.pair.map(step => step.position), d = { x: b.x - a.x, z: b.z - a.z }
+  for (const at of [{ x: a.x - d.x, y: a.y, z: a.z - d.z }, { x: b.x + d.x, y: b.y, z: b.z + d.z }]) w.set(at, received('chest', { 'minecraft:cardinal_direction': 'north' }))
   const reasons = []
   const ports = { inspectChest: async () => ({ status: 'completed', evidence: { slotCount: 54 } }), chestPair: () => null }
   const out = await verifyHouseChests({ origin, getBlock: w.getBlock, getFeet: () => ({ x: 0, y: 64, z: 0 }), hands: { walk: async () => true }, ports, aborted: () => false, maxPairs: 1, report: why => reasons.push(why) })

@@ -56,7 +56,11 @@ test('all thirty specified pairs require 54 slots and their own NBT partner even
   assert.equal(confirmed.length, 30); assert.equal(completed.length, 30)
   const bad = createWaterguardChestEvidence({ getScope: () => 'live', getBlock: f.getBlock })
   const forged = await verifyHouseChests({ ...common, confirmed, ports: { inspectChest: async () => ({ status: 'completed', evidence: { slotCount: 54 } }), chestPair: bad.pairAt } })
-  assert.equal(forged.length, 0, '54 slots with unknown pairing cannot validate a touching row')
+  // Unnamed, a pair handed in as proved is opened again; 54 slots at the end half of a row prove that pair, and the
+  // next pair in the row after it (house-large-chests.js): every pair here answers 54, so all of them prove again.
+  assert.equal(forged.length, 30, 'unnamed pairs prove from the ends of their rows by their 54 slots')
+  const inner = await verifyHouseChests({ ...common, confirmed, ports: { inspectChest: async () => ({ status: 'completed', evidence: { slotCount: 27 } }), chestPair: bad.pairAt } })
+  assert.equal(inner.length, 0, 'a pair handed in as proved is not kept on its name alone')
   const small = await verifyHouseChests({ ...common, ports: { ...ports, inspectChest: async () => ({ status: 'completed', evidence: { slotCount: 27 } }) } })
   assert.equal(small.length, 0, 'single windows never count as double chests')
   let inspected = 0
