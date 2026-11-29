@@ -278,7 +278,9 @@ function createMineSupplies (ctx, actions, storage) {
     // With a few torches, no coal and no wood, the coal corridor itself is the way to the coal: the sticks are carried,
     // and the first coal mined makes torches there. Up to the surface for 7 logs to burn instead took the long wood
     // trips again (live 2026-11-29 02:26-02:32 JST: torch 7, stick 10, 「log 0/7」, three 48 m trips).
-    if (have('torch') >= 2 && have('stick') >= 4 && have('torch') < needs.torch && !coalHeld && !woodHeld) {
+    // Four torches carry on without sticks too: sticks with no coal make no torch, and the climb out for two planks
+    // was a 130 m walk home and back (live 2026-11-29 16:07-16:13 JST, 「raw_iron 2/21 ← planks 0/2 ← log 0/1」).
+    if ((have('torch') >= 4 || have('torch') >= 2 && have('stick') >= 4) && have('torch') < needs.torch && !coalHeld && !woodHeld) {
       delete branch.refillTorches
       needs.torch = have('torch')
     }
