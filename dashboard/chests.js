@@ -370,3 +370,41 @@
     if (document.visibilityState === 'visible') void fetchChests(false)
   }, 10000)
 })()
+
+/* An item's details while the pointer or the focus is on its slot. The page's own renderDetail fills the popup, so it
+   shows what the panel beside the inventory used to show; that panel is gone, and a slot is no longer marked as
+   "selected": the green frame means one thing only, the slot the Bot holds in its hand. */
+;(() => {
+  'use strict'
+  const page = window.botItems
+  if (!page) return
+  const element = (tag, cls) => { const el = document.createElement(tag); if (cls) el.className = cls; return el }
+  const tip = element('div', 'item-tip'), slot = element('span', 'item-tip-slot mono'), host = element('div', 'item-tip-body')
+  tip.id = 'item-tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true
+  slot.id = 'item-tip-slot'
+  tip.append(slot, host)
+  document.body.append(tip)
+  let key = null
+
+  const button = () => key ? [...document.querySelectorAll('button[data-item-key]')].find(b => b.dataset.itemKey === key && b.offsetParent) : null
+  function show () {
+    const at = button(), entry = key ? page.get(key) : null
+    // Nothing to say about an empty or unreceived slot beyond its own label.
+    if (!at || !entry || entry.item?.known !== true || !(Number(entry.item?.count) > 0)) { tip.hidden = true; return }
+    page.detail(entry, host, 'item-tip-slot')
+    tip.hidden = false
+    const box = at.getBoundingClientRect(), width = tip.offsetWidth, height = tip.offsetHeight
+    const left = Math.max(8, Math.min(box.left + box.width / 2 - width / 2, window.innerWidth - width - 8))
+    const top = box.top - 8 - height >= 8 ? box.top - 8 - height : Math.min(box.bottom + 8, Math.max(8, window.innerHeight - height - 8))
+    tip.style.left = left + 'px'
+    tip.style.top = top + 'px'
+  }
+  const enter = event => { const b = event.target.closest?.('button[data-item-key]'); if (b) { key = b.dataset.itemKey; show() } }
+  const leave = event => { if (!event.target.closest?.('button[data-item-key]')) return; if (event.relatedTarget?.closest?.('button[data-item-key]')) return; key = null; tip.hidden = true }
+  document.addEventListener('pointerover', enter)
+  document.addEventListener('pointerout', leave)
+  document.addEventListener('focusin', enter)
+  document.addEventListener('focusout', leave)
+  // The slots are drawn again with every poll: the popup follows what is received while it is open.
+  setInterval(() => { if (key && !document.hidden) show() }, 1000)
+})()

@@ -462,3 +462,27 @@
     grid-template-rows: minmax(120px, 160px) minmax(180px, 1fr);
   }
 }
+
+/* The item popup (the second part of chests.js). The details panel beside the inventory is not shown any more. */
+body.v2 .work-sidebar > .detail-panel { display: none; }
+body.v2 .work-sidebar { grid-template-rows: minmax(0, 1fr); }
+.item-tip {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 16px));
+  max-height: min(70dvh, 460px);
+  overflow: hidden;
+  border: 1px solid var(--edge, #cfd8cf);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink, #1d2b22);
+  box-shadow: 0 10px 30px #10231930;
+  pointer-events: none;
+}
+.item-tip[hidden] { display: none; }
+.item-tip-slot { display: block; padding: 6px 12px 0; color: var(--sub, #6b7a6f); font-size: 11px; font-weight: 700; }
+.item-tip .detail-head { padding: 6px 12px 8px; gap: 10px; }
+.item-tip .detail-icon { width: 40px; height: 40px; }
+.item-tip .detail-body { padding: 0 12px 10px; }
+.item-tip .empty-message { padding: 10px 12px; }
