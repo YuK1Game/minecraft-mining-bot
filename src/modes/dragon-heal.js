@@ -60,7 +60,9 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
       return nether(ctx)
     }
     if (record.recovery && (!record.recovery.gather || record.recovery.gather.name === 'food')) return recover(ctx, record)
-    if (dim === 'overworld' && shared.playerHouse?.origin) return supplies.acquire('food', 1)
+    // Without a house yet (a fresh start) the hunt is still the way to food: waiting for health at hunger 16 with no food
+    // can never end, as health does not come back under hunger 18 (live 2026-11-29 19:55-20:00 JST, health 4).
+    if (dim === 'overworld') return supplies.acquire('food', 1)
   }
   return { phase: 'recovering', reason: WAIT }
 }
