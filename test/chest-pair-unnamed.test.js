@@ -12,8 +12,8 @@ const a = { x: 10, y: 31, z: 5 }, b = { x: 11, y: 31, z: 5 }
 // Live 2026-11-30 08:23-08:51 JST: the mine's first chest pair, 54 slots read on every look, MINE_CHEST_NOT_DOUBLE.
 test('two chests alone side by side are a pair when no block entity names a partner for either', () => {
   const getBlock = world(new Set(['10,31,5', '11,31,5']))
-  assert.deepEqual(pairedChest(getBlock, a, null, () => null), b)
-  assert.deepEqual(pairedChest(getBlock, a, null, null), b, 'as with no source at all')
+  assert.deepEqual(pairedChest(getBlock, a, full, () => null), b)
+  assert.deepEqual(pairedChest(getBlock, a, full, null), b, 'as with no source at all')
 })
 
 test('a received name still decides, and a third chest beside them is never guessed at', () => {
