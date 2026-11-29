@@ -250,7 +250,23 @@ async function installRungsUpward (ctx, branch, fromY, toY) {
     let feet = ctx.getFeet()
     if (!feet) return blocked('MINE_POSITION_UNKNOWN', '現在位置を確認します。')
     // If above the unplaced rung (e.g. resumed from surface), climb down as far as installed rungs go.
+    // A rung lost in the middle (the rungs below it whole) cannot be climbed down to: the Bot holds on the rung above
+    // it, or stands at the top, and places it below its feet (live 2026-11-29 12:52-14:12 JST, rung Y65 gone, every
+    // climb down to it 「LADDER_TARGET_UNSUPPORTED」 at the entrance for over an hour).
+    let fromAbove = false
     if (feet.y > y + 0.6 && y < shaft.topY) {
+      let whole = true
+      for (let above = y + 1; above <= shaft.topY; above++) if (!rungInstalled(ctx, shaft, above)) { whole = false; break }
+      if (whole && y > fromY) {
+        if (y + 1 < shaft.topY && !feetAt(ctx, centre(here(shaft.ladder, y + 1)))) {
+          const held = await climb(ctx, branch, centre(here(shaft.ladder, y + 1)), { midLadderStop: true })
+          if (!received(held)) return held
+        }
+        fromAbove = true
+        feet = ctx.getFeet()
+      }
+    }
+    if (!fromAbove && feet.y > y + 0.6 && y < shaft.topY) {
       const moved = await climb(ctx, branch, centre(here(shaft.ladder, y)))
       if (!received(moved)) return moved
       feet = ctx.getFeet()

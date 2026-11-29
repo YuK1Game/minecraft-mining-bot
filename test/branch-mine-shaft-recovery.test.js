@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { createMineWorld } = require('./helpers/branch-mine-world')
-const { ensureShaft, shaftFinish, climb, fillCell } = require('../src/modes/mining/mine-shaft')
+const { ensureShaft, shaftFinish, climb, fillCell, topStand } = require('../src/modes/mining/mine-shaft')
 const { leaveMine } = require('../src/modes/mining/mine-route')
 const { shaftBoundary } = require('../src/modes/mining/mine-shaft-boundary')
 const { scopeOf } = require('../src/modes/mining/mine-observed')
@@ -391,4 +391,17 @@ test('leaveMine installs missing ladders upward when called mid-descent before c
     assert.equal(w.getBlock(shaft.ladder.x, y, shaft.ladder.z).name, 'minecraft:ladder')
   }
   assert.equal(w.branch.shaft.depth, 67)
+})
+
+test('a rung lost in the middle of a finished shaft is placed from the rung above, not climbed down to (live 2026-11-29 12:52 JST)', async t => {
+  const w = createMineWorld(t), shaft = w.plan.shaft
+  await upper(w)
+  const lost = { x: shaft.ladder.x, y: shaft.topY - 3, z: shaft.ladder.z }
+  w.put(lost, 'air')
+  w.setFeet(topStand(w.plan))
+  const climbsBefore = w.climbs.length
+  const out = await ensureShaft(w.ctx, w.branch, 'upper')
+  assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
+  assert.equal(w.getBlock(lost.x, lost.y, lost.z).name, 'minecraft:ladder')
+  assert.ok(w.climbs.slice(climbsBefore).every(request => request.to.y > lost.y), JSON.stringify(w.climbs.slice(climbsBefore).map(r => r.to)))
 })
