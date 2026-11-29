@@ -1,4 +1,4 @@
-'use strict'
+﻿'use strict'
 
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
@@ -229,4 +229,19 @@ test('door plans carry the hinge click and both native state receipts', () => {
   const plan = placementPlan(step, click)
   assert.equal(plan.clickZ, 0.15); assert.equal(plan.expectedProperties.door_hinge_bit, 1)
   assert.equal(plan.extraCells.length, 1); assert.equal(plan.extraCells[0].properties.upper_block_bit, 1)
+})
+
+test('a placement whose stands no walk reaches goes there by the dig-and-build way, then places by its receipts', async () => {
+  // Live 2026-11-30 03:32 JST: ground fills at the bottom of a 2ﾃ・ pit, four cells ﾃ・three tries 縲君o safe route found縲・
+  const walkPath = require.resolve('../src/modes/player-build-walk'), saved = require.cache[walkPath]
+  const f = fixture(), step = slabStep(), built = []
+  f.give(0, 'minecraft:cobblestone_slab', 8); f.set({ x: -1, y: 64, z: 0 }, block('cobblestone'))
+  f.ctx.hands.walk = async () => false
+  f.ctx.hands.block = () => true
+  require.cache[walkPath] = { id: walkPath, filename: walkPath, loaded: true, exports: { createBuildWalk: () => async (target, { done }) => { built.push(target); f.state.position = { ...target, y: target.y + 1.62 }; return { ok: done() } } } }
+  try {
+    const result = await executeWaterguardStep(f.ctx, step, f.options)
+    assert.equal(result.status, 'completed', JSON.stringify({ result, built }))
+    assert.equal(built.length, 1); assert.equal(f.wires.length, 1)
+  } finally { if (saved) require.cache[walkPath] = saved; else delete require.cache[walkPath] }
 })

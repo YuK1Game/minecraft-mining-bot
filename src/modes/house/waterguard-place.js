@@ -241,17 +241,35 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       if (!plainAir(read(getBlock, cell.position))) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position: cell.position })
     }
     let moves = 0
-    for (const click of placementClicks(step, getBlock)) {
+    walking: for (const click of placementClicks(step, getBlock)) {
       const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, click, feet, getBlock) })]
         .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && canPlaceFrom(step, click, feet, getBlock))
       for (const feet of candidates) {
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
-        if (++moves > 12) return answer('blocked', 'WATERGUARD_PLACEMENT_UNREACHED', { reason: lastWhy })
+        if (++moves > 12) break walking
         try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
         if (!ready() || !canPlaceFrom(step, click, getFeet(), getBlock)) continue
         const plan = placementPlan(step, click)
         if (house.preview(item, plan) !== true) { lastWhy = house.why?.(); continue }
         return perform('place', step.position, item, () => house.place(item, plan), completed)
+      }
+    }
+    // No walkable way to a stand (a fill at the bottom of a pit, its stands three below the rim): the dig-and-build way
+    // to the nearest one, which may drop or stack, as the cuts do (live 2026-11-30 03:32 JST, ground at y75 in a 2×2
+    // pit, 4 cells × 3 tries 「No safe route found」).
+    if (!cancelled() && ctx.hands?.block) {
+      const from = getFeet(), click = placementClicks(step, getBlock).find(c => nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, c, feet, getBlock) }).some(feet => standable(getBlock, feet)))
+      const nearest = click && nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, click, feet, getBlock) }).find(feet => standable(getBlock, feet))
+      if (nearest) {
+        const near = () => { const at = getFeet(); return !!at && Math.hypot(at.x - nearest.x, at.y - nearest.y, at.z - nearest.z) < 0.6 }
+        const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+        let out = null
+        try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
+        if (out?.ok && !cancelled() && ready() && canPlaceFrom(step, click, getFeet(), getBlock)) {
+          const plan = placementPlan(step, click)
+          if (house.preview(item, plan) === true) return perform('place', step.position, item, () => house.place(item, plan), completed)
+          lastWhy = house.why?.() ?? lastWhy
+        } else if (out && !out.ok) lastWhy = out.reason ?? out.why ?? lastWhy
       }
     }
     return answer('blocked', 'WATERGUARD_PLACEMENT_UNREACHED', { reason: lastWhy })
