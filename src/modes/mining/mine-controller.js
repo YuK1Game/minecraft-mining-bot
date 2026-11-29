@@ -78,6 +78,8 @@ async function enterRepairing(ctx,branch,layer){
   const first=await entry(ctx,branch)
   if(received(first) || !/CONTINUITY|LADDER_TARGET_UNSUPPORTED|はしごと乗降する足場/.test(`${first?.code??''} ${first?.detail??''}`))return first
   const fixed=await ensureShaft(ctx,branch,layer)
+  const said=`${first?.code}>${fixed?.code}`
+  if(ctx.shared && ctx.shared.mineEnterRepairSaid!==said){ctx.shared.mineEnterRepairSaid=said;ctx.log?.(`採掘場: 入口のはしご補修 ${said}（${String(fixed?.detail??'').slice(0,80)}）`)}
   if(!received(fixed))return fixed
   return entry(ctx,branch)
 }

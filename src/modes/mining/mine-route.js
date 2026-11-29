@@ -208,7 +208,7 @@ async function reachLayer(ctx,branch,layer){
     // An interrupted shaft slice is a supported ladder work point, not a
     // surface path. The ladder port rechecks its received rung and floor.
     if(!plan.shaft.columns.some(p=>p.x===Math.floor(feet.x) && p.z===Math.floor(feet.z)))return blocked('MINE_ROUTE_UNKNOWN','縦坑の作業足場と採掘層への帰路を確認します。')
-    return climb(ctx,branch,target.stand)
+    return climbRepairing(ctx,branch,layer,target.stand)
   }
   else {
     const entered=await enterMine(ctx,branch)
@@ -218,12 +218,20 @@ async function reachLayer(ctx,branch,layer){
     // From the top, a ladder broken in the middle (a rung received as air) refuses the climb with no end; the shaft
     // work re-places missing rungs (or asks for ladders), then the climb is tried again (live 2026-11-29 12:52-14:03 JST,
     // the rung at Y65 gone: every supply and stock visit stopped at the entrance with LADDER_CONTINUITY_UNCONFIRMED).
-    const down=await climb(ctx,branch,target.stand)
-    if(received(down) || !/CONTINUITY/.test(`${down?.code??''}`))return down
-    const fixed=await require('./mine-shaft').ensureShaft(ctx,branch,layer)
-    if(!received(fixed))return fixed
+    return climbRepairing(ctx,branch,layer,target.stand)
   }
   return climb(ctx,branch,target.stand)
+}
+
+// A ladder broken in the middle (a rung received as air) refuses the climb with no end, from the top or from a rung
+// part way down (live 2026-11-29 14:14-14:23 JST, held at Y66 above the lost Y65 rung): the shaft work re-places the
+// missing rungs (or asks for ladders), then the climb is tried again.
+async function climbRepairing(ctx,branch,layer,to){
+  const down=await climb(ctx,branch,to)
+  if(received(down) || !/CONTINUITY|TARGET_UNSUPPORTED/.test(`${down?.code??''}`))return down
+  const fixed=await require('./mine-shaft').ensureShaft(ctx,branch,layer)
+  if(!received(fixed))return fixed
+  return climb(ctx,branch,to)
 }
 
 async function leaveMine(ctx,branch){
