@@ -96,7 +96,9 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
         expected: request.plan?.expectedBlock ?? null, bottomSlab: request.plan?.bottomSlab === true, materialBefore: request.materialBefore ?? null,
         bagNow: request.plan?.raw ? receivedMaterialCount(Array.from({ length: 36 }, (_, slot) => crafting.rawItem(slot)), request.plan.raw) : null }
     } catch { /* the notice goes out without the snapshot */ }
-    try { onUncertain({ requestId: request.id, reason: String(reason), ...(seen ? { seen } : {}) }) } catch { /* Reporting cannot prevent operation cleanup. */ }
+    // The log line is cut at about 220 characters: the facts that tell the cause come first, in short form.
+    const brief = seen ? `t=${seen.target} exp=${String(seen.expected ?? '').replace('minecraft:', '')} held=${seen.heldBefore}->${seen.heldNow} bag=${seen.materialBefore ?? '-'}->${seen.bagNow ?? '-'} same=${seen.sameStack} reach=${seen.reach} slot=${seen.slot}/${seen.serverSlot}` : null
+    try { onUncertain({ ...(brief ? { brief } : {}), requestId: request.id, reason: String(reason), ...(seen ? { seen } : {}) }) } catch { /* Reporting cannot prevent operation cleanup. */ }
   }
 
   function session (bedOnly = false) {
