@@ -216,10 +216,10 @@ function createDragonSupplies (ctx) {
     // Unarmed, the begun mine section waits: going back down to finish it is how the sword was never made (live
     // 2026-11-26 05:14-05:52 JST: each 「石の剣を作ります」 asked for planks, this walked the Bot 140 m back to the
     // mine entrance for its section, and the sword step ended there; 4 logs, sticks and 74 cobblestone carried).
-    // Keep the entire stone_sword dependency chain (including cobblestone/wooden_pickaxe when bare after respawn)
+    // Keep either sword's entire dependency chain (including cobblestone/wooden_pickaxe when bare after respawn)
     // out of finishMineWork so MINE_UNARMED can never recurse infinitely (live 2026-11-27 21:41 JST).
-    const makingSword = (activeAcquire.get('stone_sword') ?? 0) > 0
-    if(name!=='food' && !mining.MINERALS.has(name) && (ctx.memory?.early?.mine?.branch?.vein || (!makingSword && !/^(?:stone_sword|cobblestone|wooden_pickaxe|crafting_table|planks|stick|log)$/.test(name)) || !require('./player-flee').unarmed(getInventory()))){
+    const makingSword = ['wooden_sword', 'stone_sword'].some(item => (activeAcquire.get(item) ?? 0) > 0)
+    if(name!=='food' && !mining.MINERALS.has(name) && (ctx.memory?.early?.mine?.branch?.vein || (!makingSword && !/^(?:wooden_sword|stone_sword|cobblestone|wooden_pickaxe|crafting_table|planks|stick|log)$/.test(name)) || !require('./player-flee').unarmed(getInventory()))){
       const finishing=await mining.finishMineWork(ctx)
       if(finishing?.result?.code==='MINE_UNARMED' && !cancelled() && !makingSword)return acquire('stone_sword',1)
       if(finishing)return finishing

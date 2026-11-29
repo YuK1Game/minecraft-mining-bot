@@ -10,7 +10,7 @@ const full = name => 'minecraft:' + name
 const empty = () => ({ network_id: 0, count: 0, metadata: 0, has_stack_id: false, block_runtime_id: 0, extra })
 const USES = { wooden_pickaxe: 59, stone_pickaxe: 131, iron_pickaxe: 250 }
 const NAMES = ['oak_log', 'oak_planks', 'stick', 'crafting_table', 'wooden_pickaxe', 'stone_pickaxe', 'iron_pickaxe', 'cobblestone', 'furnace', 'charcoal', 'coal', 'torch', 'ladder', 'cobblestone_slab', 'chest', 'raw_iron', 'iron_ingot', 'dirt']
-NAMES.push('iron_sword', 'bucket')
+NAMES.push('iron_sword', 'bucket', 'wooden_sword')
 const named = name => ({ type: 'valid', descriptor_type: 'name', name: full(name), metadata: 0, count: 1 })
 
 function attachBootstrapRecipes (w) {
@@ -100,6 +100,7 @@ function attachBootstrapRecipes (w) {
   add('ladder', 3, [['stick', null, 'stick'], ['stick', 'stick', 'stick'], ['stick', null, 'stick']])
   add('cobblestone_slab', 6, [['cobblestone', 'cobblestone', 'cobblestone']])
   add('chest', 1, [['oak_planks', 'oak_planks', 'oak_planks'], ['oak_planks', null, 'oak_planks'], ['oak_planks', 'oak_planks', 'oak_planks']])
+  add('wooden_sword', 1, [['oak_planks'], ['oak_planks'], ['stick']])
   send('crafting_data', { clear_recipes: true, shaped_recipes: [...recipes.values()] })
   function cook () {
     const box = activeFurnace, input = box.slots[0], fuel = box.slots[1], output = box.slots[2]
