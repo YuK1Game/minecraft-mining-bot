@@ -17,7 +17,11 @@ const HEADINGS = [[1, 0], [0, 1], [-1, 0], [0, -1]]
 const AIR = /^minecraft:(?:air|cave_air)$/
 const REASON = '同じ場所で進まないため、立つ場所を変えて確認し直します。'
 
-function request (shared, { turn = 1, reason = null, now = Date.now } = {}) {
+// The heading turns with every request ever made, not with the requests of one standstill: a Bot that walked aside,
+// came back and stood again would otherwise be sent the same way each time (live 2026-11-29 23:01 and 23:03 JST:
+// twice 「1 回目」 to (15337, 78, 11518)).
+function request (shared, { reason = null, now = Date.now } = {}) {
+  const turn = shared.standstillAsideTurns = (Number(shared.standstillAsideTurns) || 0) + 1
   shared.standstillAside = { at: now(), turn, reason: reason == null ? null : String(reason).slice(0, 80) }
   return true
 }

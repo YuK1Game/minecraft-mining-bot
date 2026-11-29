@@ -13,7 +13,12 @@ const temporaryRemoval = require('./waterguard-owned-removal')
 
 const AIR = new Set(['air', 'cave_air', 'void_air'])
 const STRONGHOLD = new Set(['minecraft:mob_spawner', 'minecraft:stonebrick', 'minecraft:stone_bricks', 'minecraft:cracked_stone_bricks', 'minecraft:mossy_stone_bricks'])
-const HAND = new Set(['dirt', 'grass_block', 'grass', 'coarse_dirt', 'rooted_dirt', 'moss_block', 'vine'])
+// Ground plants break at a touch and stand wherever something is built or dug on the surface: a site's short grass
+// was refused 「このブロックは自動採掘の対象外です: short_grass」 and the Waterguard levelling stood on it (live
+// 2026-11-29 22:58-23:04 JST at (15325, 77, 11520), the same answer every ten seconds).
+const GROUND_PLANTS = ['short_grass', 'tall_grass', 'tallgrass', 'fern', 'large_fern', 'dead_bush', 'deadbush', 'leaf_litter', 'short_dry_grass', 'tall_dry_grass', 'bush', 'firefly_bush', 'pink_petals', 'wildflowers', 'snow_layer',
+  'dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley']
+const HAND = new Set(['dirt', 'grass_block', 'grass', 'coarse_dirt', 'rooted_dirt', 'moss_block', 'vine', ...GROUND_PLANTS])
 const PICK = new Map([
   ...['stone', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'andesite', 'diorite', 'granite', 'tuff', 'calcite', 'dripstone_block', 'netherrack', 'coal_ore', 'deepslate_coal_ore', 'nether_quartz_ore'].map(name => [name, 1]),
   ...['iron_ore', 'deepslate_iron_ore', 'copper_ore', 'deepslate_copper_ore', 'lapis_ore', 'deepslate_lapis_ore'].map(name => [name, 2]),

@@ -105,7 +105,8 @@ test('the step walks aside once per request, not where it is not allowed, and no
   const ctx = { shared, getFeet: () => feet, cells: floor, getBlock: airAbove, cancelled: () => false, log: () => {},
     walk: async target => { walks.push(target); feet.x = target.x; feet.z = target.z; return true } }
   assert.equal(await standAside(ctx, { now: () => clock }), null)
-  request(shared, { turn: 1, reason: '整地', now: () => clock })
+  request(shared, { reason: '整地', now: () => clock })
+  assert.equal(shared.standstillAside.turn, 1)
   assert.equal(await standAside(ctx, { allowed: false, now: () => clock }), null)
   assert.equal(walks.length, 0)
   assert.ok(shared.standstillAside, 'kept while it may not be done')
@@ -114,7 +115,8 @@ test('the step walks aside once per request, not where it is not allowed, and no
   assert.equal(walks.length, 1)
   assert.equal(shared.standstillAside, undefined)
   assert.equal(await standAside(ctx, { now: () => clock }), null)
-  request(shared, { turn: 2, now: () => clock })
+  request(shared, { now: () => clock })
+  assert.equal(shared.standstillAside.turn, 2, 'the heading turns with every request')
   clock += TTL_MS + 1
   assert.equal(await standAside(ctx, { now: () => clock }), null)
   assert.equal(walks.length, 1)
