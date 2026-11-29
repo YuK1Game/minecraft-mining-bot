@@ -26,7 +26,8 @@ function createMineWorld(t,{extraChestPairs=[]}={}){
   const items=[['iron_pickaxe',1],['stone_pickaxe',1],['ladder',64],['torch',64],['cobblestone_slab',64],['cobblestone',64],['chest',8],['stick',64],['cobblestone_slab',64],['cobblestone_slab',64],['cobblestone_slab',64]].map(([name,count],slot)=>({slot,name:'minecraft:'+name,count,...(/pickaxe$/.test(name)?{durabilityKnown:true,durabilityRemaining:500,durabilityUsed:0}:{})}))
   const inv={known:true,items},raw={profile:'test',realm:{id:'r'},dimension:'overworld',connectionId:'a',startedAt:'start',runtimeEntityId:'1',lifecycle:{deathId:0},phase:'spawned',health:20,inventory:inv}
   const feet=()=>({...pose.position}),setFeet=p=>{pose=navigator.physics.fromServer({position:{...p,y:p.y+1.62},rotation:{yaw:0,pitch:0},gameMode:'survival'});for(let i=0;i<20;i++)pose=navigator.physics.step(pose,{})}
-  const put=(p,name,properties={})=>{overrides.set(key(p),block(name,properties));revision++}
+  // A received door always names its hinge, the server's choice (live 2026-11-30: 0); the starter's door asks for none.
+  const put=(p,name,properties={})=>{if(/_door$/.test(name)&&properties.door_hinge_bit==null)properties={...properties,door_hinge_bit:0};overrides.set(key(p),block(name,properties));revision++}
   const hand=()=>items.find(i=>i.slot===0 && i.count>0)
   const dryAir=p=>{const b=getBlock(p.x,p.y,p.z);return b.known && ['minecraft:air','minecraft:torch','minecraft:ladder'].includes(b.name)}
   const visible=p=>{

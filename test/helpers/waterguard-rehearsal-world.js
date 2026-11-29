@@ -85,6 +85,9 @@ function rehearsalWorld (t, { nbt = false, strictMining = true, start = 'plot' }
   w.ctx.travelTo ??= async () => ({ ok: true })
   w.give('cobblestone', 192)
   w.give('dirt', 64)
+  // A few slabs over the carried reserve (mine-carry RETAIN 128): the build crafts more from cobblestone at a table, and this
+  // world has no chest to fetch planks for one (no supply.withdraw), which is not what the rehearsal tests.
+  w.give('cobblestone_slab', 12)
   return { ...w, shift }
 }
 

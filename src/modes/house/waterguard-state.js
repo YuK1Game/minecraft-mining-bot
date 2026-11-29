@@ -37,7 +37,11 @@ function propertiesFor (cell, { open, ignoreOpen = false, ignoreOccupancy = fals
     // https://github.com/pmmp/PocketMine-MP/blob/stable/src/data/bedrock/block/convert/BlockStateSerializerHelper.php
     // Hinge is relative to the geometric look, not that encoded string.
     const facing = OPPOSITE[s.closed_plane_side]
-    Object.assign(props, { 'minecraft:cardinal_direction': DOOR_DIRECTION[facing], upper_block_bit: Number(s.part === 'upper'), door_hinge_bit: Number(s.hinge_side !== LEFT[facing]), ...(!ignoreOpen ? { open_bit: Number(open ?? s.open) } : {}) })
+    // The starter's door is temporary and only ever closed, and a closed door stands in the same plane on either hinge.
+    // The server chose the hinge from the neighbours (hinge 0 where 1 was planned), and the door stood uncounted:
+    // 「starter-door-lower」 WATERGUARD_TARGET_OCCUPIED ×3 (live 2026-11-30 05:22-05:52 JST, (15337, 79, 11514)).
+    if (cell.component === 'starter.door') Object.assign(props, { 'minecraft:cardinal_direction': DOOR_DIRECTION[facing], upper_block_bit: Number(s.part === 'upper'), ...(!ignoreOpen ? { open_bit: Number(open ?? s.open) } : {}) })
+    else Object.assign(props, { 'minecraft:cardinal_direction': DOOR_DIRECTION[facing], upper_block_bit: Number(s.part === 'upper'), door_hinge_bit: Number(s.hinge_side !== LEFT[facing]),...(!ignoreOpen ? { open_bit: Number(open ?? s.open) } : {}) })
   }
   return props
 }

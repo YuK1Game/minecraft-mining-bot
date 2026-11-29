@@ -34,8 +34,10 @@ function observed (getBlock, prepared) {
 
 function readyWork (getBlock, prepared, sight, { coreOnly = false, failures = {}, accept = () => true } = {}) {
   const candidates = coreOnly ? sight.coreMissing : sight.missing
+  // Fewest tries first, then the one tried longest ago: with every step at three tries the first in order was asked
+  // again without end (live 2026-11-30 05:22-05:52 JST).
   const ranked = candidates.filter(step => accept(step) && step.dependencies.every(id => sight.current.has(id)))
-    .sort((a, b) => (failures[a.id]?.tries ?? 0) - (failures[b.id]?.tries ?? 0) || prepared.steps.indexOf(a) - prepared.steps.indexOf(b))
+    .sort((a, b) => (failures[a.id]?.tries ?? 0) - (failures[b.id]?.tries ?? 0) || (failures[a.id]?.at ?? 0) - (failures[b.id]?.at ?? 0) || prepared.steps.indexOf(a) - prepared.steps.indexOf(b))
   const out = []
   for (const step of ranked) { if (model.ready(step, getBlock, { prepared })) out.push(step); if (out.length === 16) break }
   return out

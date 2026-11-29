@@ -117,7 +117,19 @@ function createHousePorts ({ operations, getBlock, getInventory, memory = null, 
     return until(() => count(name => name === output) > before, 4000)
   }
   const smelting = createHouseSmelt({ operations, items, count, inventoryReady, until, patient, close, refused, disposed })
+  // The pickaxe every other dig chooses (dig-tool.js) into the hand first: the mining check reads the hand, and the
+  // plot's levelling, its cuts and a scaffold block left in a blueprint cell held cobblestone or a sword there, so rock
+  // was refused 「適切なツルハシの装備を確認できません」 (the dress rehearsal 2026-11-30; pit-tool.js the same for the pit).
+  const pickFor = async cell => {
+    const name = getBlock(cell.x, cell.y, cell.z)?.name, { digTool, toolNeeded } = require('../dig-tool')
+    if (!name || !toolNeeded(name)) return true
+    const tool = digTool(items(), name)
+    if (!tool) return refused(`掘るためのツルハシがありません: ${name.replace(/^minecraft:/, '')}`)
+    try { await patient(() => operations.inventory.equip(tool.slot)) } catch (error) { return refused(error) }
+    return true
+  }
   const mine = async (cell, extra = null) => {
+    if (!await pickFor(cell)) return false
     try { await patient(() => operations.mining.start([extra ? { ...cell, ...extra } : cell])) } catch (error) { return refused(error) }
     return until(() => { const found = getBlock(cell.x, cell.y, cell.z); return found?.known === true && /air$/.test(found.name ?? '') }, 10000)
   }

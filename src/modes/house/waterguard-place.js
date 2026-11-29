@@ -206,7 +206,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     const nearest = candidates[0]
     if (nearest && !cancelled() && ctx.hands?.block) {
       const near = () => { const at = getFeet(); return !!at && Math.hypot(at.x - nearest.x, at.y - nearest.y, at.z - nearest.z) < 0.6 }
-      const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+      const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
       let out = null
       try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
       if (out?.ok && clearView(getFeet()) && !cancelled()) {
@@ -221,7 +221,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // stacks to any cell from which the block is in reach and in sight: a pillar of the Bot's own blocks under it.
     if (!cancelled() && ctx.hands?.block) {
       const inReach = cell => { const feet = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }, eye = eyeAt(feet); return Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z) <= 4 && clearView(feet) && !onTree(feet) }
-      const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+      const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
       let out = null
       try { out = await walk({ x: position.x + 0.5, y: position.y - 2, z: position.z + 0.5 }, { done: inReach, aborted: cancelled, limits: { rise: 8, greed: 4, maxNodes: 20000, maxMs: 2500 } }) } catch (error) { lastWhy = error.message }
       if (out?.ok && !cancelled()) {
@@ -238,16 +238,23 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     if (!item) return answer('blocked', 'WATERGUARD_MATERIAL_MISSING', { item: step.nativeItem })
     // Only ordinary, unprotected site plants can be removed. Buildings,
     // wrong block states, fluids and unreceived cells require another plan.
+    // Also the Bot's own scaffold block or natural ground left in a cell of the blueprint (a pillar stacked to reach high
+    // leaves, a dig-and-build stack): 「lower_slab-1-4-7」 WATERGUARD_TARGET_OCCUPIED behind the Bot's cobblestone (the dress
+    // rehearsal with pillars, 2026-11-30). Only full cobblestone, dirt and the site's natural ground: no shape the blueprint
+    // places is touched.
+    const site = require('./waterguard-site')
+    const stray = block => block?.known === true && !block.extra?.length && (/^minecraft:(?:cobblestone|dirt|coarse_dirt|cobbled_deepslate)$/.test(block.name ?? '') || site.cuttable(block) || site.ground(block)) && !step.expectedCells.some(c => model.matchesCell(c, block))
+    const clearable = block => clearableSitePlant(block) || stray(block)
     for (const cell of step.expectedCells) {
       const block = read(getBlock, cell.position)
-      if (clearableSitePlant(block) && typeof house.mine === 'function') {
+      if (clearable(block) && typeof house.mine === 'function') {
         const point = { x: cell.position.x + 0.5, y: cell.position.y + 0.5, z: cell.position.z + 0.5 }
         const clearView = feet => !interactionSightError(p => read(getBlock, p), eyeAt(feet), point, cell.position)
         const candidates = [getFeet(), ...nearbyStands(getBlock, cell.position, getFeet(), { filter: clearView })].filter(feet => standable(getBlock, feet) && clearView(feet)).slice(0, 8)
         let cleared = false
         for (const feet of candidates) {
           if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
-          if (!await approach.go(feet) || !clearableSitePlant(read(getBlock, cell.position))) continue
+          if (!await approach.go(feet) || !clearable(read(getBlock, cell.position))) continue
           const named = read(getBlock, cell.position)?.name ?? ''
           cleared = await house.mine(mineTarget(cell.position, named)) && plainAir(read(getBlock, cell.position))
           break
@@ -278,7 +285,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       const nearest = click && nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, click, feet, getBlock) }).find(feet => standable(getBlock, feet))
       if (nearest) {
         const near = () => { const at = getFeet(); return !!at && Math.hypot(at.x - nearest.x, at.y - nearest.y, at.z - nearest.z) < 0.6 }
-        const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+        const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
         let out = null
         try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
         if (out?.ok && !cancelled() && ready() && canPlaceFrom(step, click, getFeet(), getBlock)) {

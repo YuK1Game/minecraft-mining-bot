@@ -21,7 +21,7 @@ function createStarterApproach (ctx, origin) {
   const inMine = () => { try { return require('../mining/mine-location').insideMine(ctx, ctx.memory?.early?.mine?.branch) } catch { return false } }
   async function buildTo (target) {
     if (cancelled() || !ctx.hands?.block) return false
-    const walkBuild = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+    const walkBuild = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, origin), log: ctx.log })
     let out = null
     try { out = await walkBuild(target, { done: at => at.x === Math.floor(target.x) && at.y === Math.floor(target.y + 0.001) && at.z === Math.floor(target.z), aborted: cancelled, limits: { rise: 16 } }) } catch { return false }
     return !!out?.ok && !cancelled() && near(feet(), target)

@@ -20,6 +20,9 @@ function builderWorld (t, { built = false } = {}) {
   const w = createMineWorld(t, { extraChestPairs: homePairs }), intents = [], asked = [], writes = []
   const put = w.put, runtimeIds = new Map()
   w.put = (at, name, properties = {}) => {
+    // A received door always names its hinge, the server's choice (live 2026-11-30: 0); the starter's door does not ask
+    // for one (waterguard-state.js), so a door put without it takes 0 here.
+    if (/_door$/.test(name) && properties.door_hinge_bit == null) properties = { ...properties, door_hinge_bit: 0 }
     put(at, name, properties)
     const identity = `${name}:${JSON.stringify(properties)}`
     if (!runtimeIds.has(identity)) runtimeIds.set(identity, 190000 + runtimeIds.size)
@@ -56,8 +59,11 @@ function builderWorld (t, { built = false } = {}) {
       assert.ok(row)
       row.count--
       w.places.push({ ...request, name: row.name, stepId: pending.stepId })
-      w.put(request.position, row.name.replace(/^minecraft:/, ''), request.expectedProperties ?? {})
-      for (const cell of request.extraCells ?? []) w.put(cell.position, cell.expectedBlock.replace(/^minecraft:/, ''), cell.properties)
+      // A door's hinge is the server's choice from the neighbours and not asked of the starter's door: the live server chose
+      // 0 (2026-11-30, (15337, 79, 11514)). The received door always names one.
+      const props = /_door$/.test(row.name) && request.expectedProperties && request.expectedProperties.door_hinge_bit == null ? { ...request.expectedProperties, door_hinge_bit: 0 } : request.expectedProperties ?? {}
+      w.put(request.position, row.name.replace(/^minecraft:/, ''), props)
+      for (const cell of request.extraCells ?? []) w.put(cell.position, cell.expectedBlock.replace(/^minecraft:/, ''), /_door$/.test(cell.expectedBlock) && cell.properties?.door_hinge_bit == null ? { ...cell.properties, door_hinge_bit: 0 } : cell.properties)
       receivePairs()
     },
     useDoor: async at => {

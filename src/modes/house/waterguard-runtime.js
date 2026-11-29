@@ -102,7 +102,7 @@ async function walkToSite (ctx, point) {
   if (moved()) return true
   let out = null
   try {
-    const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+    const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, ctx.memory?.early?.waterguard?.origin ?? ctx.shared?.waterguard?.origin), log: ctx.log })
     const cell = { x: Math.floor(target.x), y: Math.floor(target.y + 0.001), z: Math.floor(target.z) }
     // Any place to stand within three of the point and two of its height is the plot's level.
     const limits = { rise: 8, pad: 8, maxNodes: 24000, maxMs: 3000, greed: 4 }
@@ -364,7 +364,8 @@ async function runWaterguard (ctx, options = {}) {
     // The nearest cell first: in row order most cuts were across the plot from the Bot and their walk failed (live
     // 2026-11-29 21:13-21:18 JST, 4 cuts and 19 「No safe route found」). Cells already in reach need no walk at all.
     const at = ctx.getFeet(), far = s => at ? Math.hypot(s.position.x + 0.5 - at.x, s.position.y + 0.5 - at.y - 1.62, s.position.z + 0.5 - at.z) : 0
-    const next = prep.steps.filter(s => s.kind === 'cut' && (state.failures[s.id]?.tries ?? 0) < 3).sort((a, b) => far(a) - far(b))[0] ?? prep.steps[0]
+    const next = prep.steps.filter(s => s.kind === 'cut' && (state.failures[s.id]?.tries ?? 0) < 3).sort((a, b) => far(a) - far(b))[0] ??
+      prep.steps.filter(s => s.kind === 'cut').sort((a, b) => (state.failures[a.id]?.at ?? 0) - (state.failures[b.id]?.at ?? 0))[0] ?? prep.steps[0]
     const step = { ...next, origin: state.origin, dependencies: [], expectedCells: [], look: null }
     const out = await execute(ctx, step, { origin: state.origin, beforeAction: log.beforeAction })
     await log.afterAction(out)
@@ -373,17 +374,22 @@ async function runWaterguard (ctx, options = {}) {
       state.confirmedActions += Number(!out.alreadyDone)
       return result(working('水守の倉庫の整地（高い地面と木を削る）を確認しました。', 'WATERGUARD_PROGRESS'), Number(!out.alreadyDone))
     }
-    state.failures[step.id] = { tries: Math.min(3, (state.failures[step.id]?.tries ?? 0) + 1), code: out?.code }
+    state.failures[step.id] = { tries: Math.min(3, (state.failures[step.id]?.tries ?? 0) + 1), code: out?.code, at: Date.now() }
     return result(waiting(out?.reason ?? '整地する地面への足場と視線を確認します。', out?.code ?? 'WATERGUARD_CUT_BLOCKED'))
   }
   // The nearest fill whose cell below already stands, not always the first in row order: an unreachable first cell held
   // the fill for half an hour (live 2026-11-30 00:05-00:35 JST, 159 cells left, 「施工場所までの安全な経路とクリック面を確認します」).
   const fillAt = ctx.getFeet(), fillFar = s => fillAt ? Math.hypot(s.position.x + 0.5 - fillAt.x, s.position.y - fillAt.y, s.position.z + 0.5 - fillAt.z) : 0
   const fillSupported = s => { const b = ctx.getBlock(s.position.x, s.position.y - 1, s.position.z); return site.ground(b) || b?.name === 'minecraft:cobblestone' }
+  // The lowest layer first, then the nearest: a cell filled over a lower one still open sealed that one in (live 2026-11-30,
+  // a pocket at y 76 under the y 77 fill).
   // With every supported cell tried three times, the nearest supported one again (its placement has the dig-and-build way),
   // not the first in row order, which may have nothing under it yet (live 2026-11-30 03:32 JST, a 2×2 pit at y75).
-  const fillNearest = tried => prep.steps.filter(s => s.kind === 'ground' && tried(state.failures[s.id]?.tries ?? 0) && fillSupported(s)).sort((a, b) => fillFar(a) - fillFar(b))[0]
-  const fillNext = prep.steps.length ? fillNearest(n => n < 3) ?? fillNearest(() => true) ?? prep.steps[0] : null
+  const fillNearest = tried => prep.steps.filter(s => s.kind === 'ground' && tried(state.failures[s.id]?.tries ?? 0) && fillSupported(s)).sort((a, b) => a.position.y - b.position.y || fillFar(a) - fillFar(b))[0]
+  // Once all have failed three times, the one tried longest ago, so each gets its turn again (the nearest alone was tried
+  // without end, live 2026-11-30 05:22-05:52 JST, ground:15337,75,11506 and ground:15331,76,11506 PLACEMENT_UNREACHED).
+  const stalest = steps => steps.sort((a, b) => (state.failures[a.id]?.at ?? 0) - (state.failures[b.id]?.at ?? 0))[0]
+  const fillNext = prep.steps.length ? fillNearest(n => n < 3) ?? stalest(prep.steps.filter(s => s.kind === 'ground' && fillSupported(s))) ?? prep.steps[0] : null
   const candidates = prep.steps.length ? [prepStep(fillNext, state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures,
     accept: step => (!phase.expanding || step.component === 'floor' && step.kind === 'place') && (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
   if (candidates.length) {
@@ -424,7 +430,7 @@ async function runWaterguard (ctx, options = {}) {
     }
     if (out?.retrySafe === true && !ctx.cancelled()) {
       if (chosen.storageIndex != null && !prepared.chestPairs[chosen.storageIndex].some(step => model.standing(step, ctx.getBlock))) delete state.pendingUnit
-      state.failures[chosen.id] = { tries: Math.min(3, (state.failures[chosen.id]?.tries ?? 0) + 1), code: out.code }
+      state.failures[chosen.id] = { tries: Math.min(3, (state.failures[chosen.id]?.tries ?? 0) + 1), code: out.code, at: Date.now() }
       if (Object.keys(state.failures).length > 64) delete state.failures[Object.keys(state.failures)[0]]
       if (out.code === 'WATERGUARD_WATER_SOURCE_UNREACHED' && force) state.materialRequest = { name: 'water_bucket', target: 1, active: true }
     }

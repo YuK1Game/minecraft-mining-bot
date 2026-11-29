@@ -173,6 +173,10 @@ function preparationSteps (origin, getBlock) {
       const position = { ...at, y }, block = getBlock(position.x, y, position.z)
       if (ground(block)) continue
       if (!open(block)) return { blocked: position, code: block?.known === true ? 'WATERGUARD_SITE_OCCUPIED' : 'WATERGUARD_SITE_UNKNOWN', steps: result }
+      // A pocket sealed on every side and above under the floor's own fill lets no water in and carries nothing, and no stand
+      // reaches it: it is ground already. Two such pockets stood the build at 227 of 233 (live 2026-11-30 05:22-05:52 JST,
+      // ground:15331,76,11506 and ground:15337,75,11506, each PLACEMENT_UNREACHED three times).
+      if (y < top && [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].every(([ox, oy, oz]) => { const b = getBlock(position.x + ox, y + oy, position.z + oz); return ground(b) || b?.known === true && b.name === 'minecraft:cobblestone' && b.boundingBox === 'block' })) continue
       const below = getBlock(position.x, y - 1, position.z)
       if (ground(below) || planned.has(key({ ...position, y: y - 1 }))) {
         result.push({ id: `ground:${key(position)}`, kind: 'ground', item: 'cobblestone', nativeItem: 'minecraft:cobblestone', position, cells: [position], component: 'site.ground', stage: 'B0' })
