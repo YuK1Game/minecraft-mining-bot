@@ -202,7 +202,10 @@ async function runWaterguard (ctx, options = {}) {
   // Levelling (cut) needs no material: the block is mined and the cell read back as air.
   if (prep.steps[0]?.kind === 'cut') {
     // A cell that failed three times waits while the others are cut (a stand may open once its neighbours are gone).
-    const next = prep.steps.find(s => s.kind === 'cut' && (state.failures[s.id]?.tries ?? 0) < 3) ?? prep.steps[0]
+    // The nearest cell first: in row order most cuts were across the plot from the Bot and their walk failed (live
+    // 2026-11-29 21:13-21:18 JST, 4 cuts and 19 「No safe route found」). Cells already in reach need no walk at all.
+    const at = ctx.getFeet(), far = s => at ? Math.hypot(s.position.x + 0.5 - at.x, s.position.y + 0.5 - at.y - 1.62, s.position.z + 0.5 - at.z) : 0
+    const next = prep.steps.filter(s => s.kind === 'cut' && (state.failures[s.id]?.tries ?? 0) < 3).sort((a, b) => far(a) - far(b))[0] ?? prep.steps[0]
     const step = { ...next, origin: state.origin, dependencies: [], expectedCells: [], look: null }
     const out = await execute(ctx, step, { origin: state.origin, beforeAction: log.beforeAction })
     await log.afterAction(out)
