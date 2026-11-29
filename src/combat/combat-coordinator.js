@@ -149,7 +149,12 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
   // ~4m) for a short window instead of only evading until they explode.
   const corneredCreepers = new Map()
   const evadeRest = require('./evade-rest').createEvadeRest({ clock })
-  const cornered = (e, scope) => scope != null && (corneredCreepers.get(targetKey(scope, e)) ?? 0) > clock()
+  // Without a bow there is nowhere to fight a creeper from but its reach: it counts as cornered, so within the
+  // cornered-strike distance it is met with the knockback hit at once instead of one more evade step. On the uneven
+  // levelling ground every evade lost ground and the blast came at 2 m (live 2026-11-29 19:55, 21:54 and 23:43 JST).
+  // User 2026-11-29 23:58 JST: 「クリーパーの逃げ方と迎撃の安全テストを書き換えてよい」 (with 「死なないようにしてください」).
+  const bowless = e => { if (e?.entityType !== 'minecraft:creeper') return false; try { return !hasBowAndArrows(getState()) } catch { return false } }
+  const cornered = (e, scope) => scope != null && ((corneredCreepers.get(targetKey(scope, e)) ?? 0) > clock() || bowless(e))
   // A cornered creeper inside the cornered strike band is fought at any health: there is nowhere to go, and stopping only waits for the blast.
   const corneredStrike = (e, scope, range) => e?.entityType === 'minecraft:creeper' && cornered(e, scope) && range <= (profiles.CREEPER_CORNERED_STRIKE ?? 4.5)
   // "In reach" holds through the knockback of a hit, the Bot's own or the one it took (knockback-reach.js). Looked
