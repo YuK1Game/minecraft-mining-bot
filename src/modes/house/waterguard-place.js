@@ -137,6 +137,20 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
       lastWhy = house.why?.() ?? lastWhy
     }
+    // No walkable way to any stand over the plot's uneven ground: the dig-and-build way (player-build-walk.js) to the
+    // nearest one, as the long walks do (live 2026-11-29 21:35-21:41 JST: 2 cuts and 33 「No safe route found」).
+    const nearest = candidates[0]
+    if (nearest && !cancelled() && ctx.hands?.block) {
+      const near = () => { const at = getFeet(); return !!at && Math.hypot(at.x - nearest.x, at.y - nearest.y, at.z - nearest.z) < 0.6 }
+      const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+      let out = null
+      try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
+      if (out?.ok && clearView(getFeet()) && !cancelled()) {
+        const named = read(getBlock, position)?.name ?? ''
+        const mined = await house.mine(/_leaves$|^minecraft:vine$/.test(named) ? { ...position, accessPreparation: 'tree_access', expectedName: named } : position)
+        if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
+      }
+    }
     return answer('blocked', 'WATERGUARD_CUT_UNREACHED', { reason: lastWhy })
   }
   async function place () {
