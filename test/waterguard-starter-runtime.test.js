@@ -109,3 +109,18 @@ test('compatible old full-base checkpoints migrate hash without inventing starte
   assert.equal(state.starter, undefined)
   assert.equal(w.digs.length, 0)
 })
+
+// Live 2026-11-30 06:03-06:21 JST: after a restart every proved pair was forgotten and the Bot spent eighteen minutes
+// getting back into the closed starter to open the chests again.
+test('a new connection keeps the chest pairs that still stand and forgets only one with a half missing', async t => {
+  const w = builderWorld(t, { built: true }), state = adopted(w)
+  w.raw.connectionId = 'after-restart'
+  const opened = w.opened.length
+  await runWaterguard(w.ctx)
+  assert.equal(state.verifiedPairs.length, 2, 'both pairs stand: none is opened again')
+  assert.equal(w.opened.length, opened)
+  w.raw.connectionId = 'another-restart'
+  w.put(w.dry.chestPairs[1][1].position, 'air')
+  await runWaterguard(w.ctx)
+  assert.deepEqual(state.verifiedPairs.map(at => `${at.x},${at.y},${at.z}`), [w.dry.chestPairs[0][0].position].map(at => `${at.x},${at.y},${at.z}`), 'the pair with a half missing is forgotten')
+})

@@ -271,7 +271,13 @@ async function runWaterguard (ctx, options = {}) {
     return result(working('施工の続きへ戻っています。', 'WATERGUARD_RETURN'))
   }
   if (state.verificationScope !== liveScope(ctx)) {
-    state.verificationScope = liveScope(ctx); state.verifiedPairs = []; state.roofVerified = false
+    // A pair of chests that was proved stays joined while both halves stand: a new connection or a restart of the Bot
+    // does not unjoin them. Forgetting every pair here sent the Bot back into the closed starter to open them again
+    // after each restart, and that took eighteen minutes of 「隣の箱を置く前に…確認しています」 (live 2026-11-30
+    // 06:03-06:21 JST, after the restart at 06:01; again after 06:30). Only pairs with a half missing are forgotten.
+    const pairs = prepared.chestPairs
+    state.verificationScope = liveScope(ctx); state.roofVerified = false
+    state.verifiedPairs = (state.verifiedPairs ?? []).filter(at => pairs.some(pair => pair[0].position.x === at.x && pair[0].position.y === at.y && pair[0].position.z === at.z && pair.every(step => model.standing(step, ctx.getBlock))))
   }
   const firstUnverified = prepared.chestPairs.findIndex(pair => !verified(pair))
   const pairToVerify = prepared.chestPairs[firstUnverified]
