@@ -134,7 +134,7 @@ async function climb (ctx,branch,to,{midLadderStop=false,gap=null}={}) {
     from={...ctx.getFeet()}
   }
   const column={x:shaft.ladder.x,z:shaft.ladder.z}
-  return action(ctx,branch,{kind:'ladder_move',from,to},()=>ctx.minePorts.ladderMove({column,from,to,...(midLadderStop?{midLadderStop:true}:{}),...(gap!=null?{gapRungs:[gap]}:{}),operationId:`${branch.plan.id}:${from.y}:${to.y}`},{signal:ctx.signal}),()=>midLadderStop ? (Math.floor(ctx.getFeet().x)===column.x && Math.floor(ctx.getFeet().z)===column.z && Math.abs(ctx.getFeet().y-to.y)<=0.28) : feetAt(ctx,to))
+  return action(ctx,branch,{kind:'ladder_move',from,to},()=>ctx.minePorts.ladderMove({column,from,to,...(midLadderStop?{midLadderStop:true}:{}),...(gap!=null?{gapRungs:[gap]}:{}),operationId:`${branch.plan.id}:${from.y}:${to.y}`},{signal:ctx.signal}),()=>midLadderStop ? (Math.floor(ctx.getFeet().x)===column.x && Math.floor(ctx.getFeet().z)===column.z && ctx.getFeet().y-to.y>=-0.28 && ctx.getFeet().y-to.y<=(to.y>from.y?1.1:0.28)) : feetAt(ctx,to))
 }
 
 // Keep two levels of the 2x2 bay open while working. Only the three unused columns two levels above are sealed;

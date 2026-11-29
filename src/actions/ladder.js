@@ -11,6 +11,12 @@ const { rebaseLadderCorrection, recordLadderFrame } = require('../movement/ladde
 const copy = value => structuredClone(value)
 const horizontal = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+// How far above its target an upward stop on a ladder may come to rest. The received pose after the climb's last push
+// lay about one block over the stop every time while the prediction held still at it: every two-block step of a shaft
+// climb then ended LADDER_NO_PROGRESS (still, but not at the target) or was retried (live 2026-11-30 07:46-08:16 JST,
+// 14× NO_PROGRESS and 12× LOST_CONTACT at (15282, 69-89, 11541), each step's next start one block over its stop).
+// Still on the ladder is what a stop is for; the caller goes on from the received pose. Down, and on a landing, unchanged.
+const stopAbove = plan => plan.direction > 0 ? 1.1 : 0.45
 
 function createLadderMovement ({ getState, getBlock, getPhysics, getInput, acquireInput, ownsInput, releaseInput, getCorrection = () => null, onPrediction = () => {}, confirmPosition = null, guard = () => true, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = null, pollMs = 25 } = {}) {
   if ([getState, getBlock, getPhysics, getInput, acquireInput, ownsInput, releaseInput, getCorrection, onPrediction, guard, now, sleep].some(fn => typeof fn !== 'function') || confirmPosition != null && typeof confirmPosition !== 'function') throw new Error('Ladder requires live received state, owned Input, physics and position confirmation ports')
@@ -143,7 +149,7 @@ function createLadderMovement ({ getState, getBlock, getPhysics, getInput, acqui
         horizontal(plan.to, plan.centre) > 0.1 && rungY === plan.maxY + 1
       if (!aboveExit && !plan.gaps?.includes(rungY) && horizontal(np, plan.centre) < 0.3 && !next.predicted.onGround && !ladderAt(getBlock, { x: plan.column.x, y: rungY, z: plan.column.z })) fail('LADDER_LOST_CONTACT')
       const settled = plan.midLadderStop
-        ? (run.phase === 'dismount' && next.controls.sneak === true && horizontal(np, plan.to) <= 0.28 && Math.abs(np.y - plan.to.y) <= 0.45 && Math.abs(next.predicted.velocity.y) < 0.05)
+        ? (run.phase === 'dismount' && next.controls.sneak === true && horizontal(np, plan.to) <= 0.28 && np.y - plan.to.y >= -0.45 && np.y - plan.to.y <= stopAbove(plan) && Math.abs(next.predicted.velocity.y) < 0.05)
         : (run.phase === 'dismount' && !next.controls.sneak && next.predicted.onGround === true && horizontal(np, plan.to) <= 0.08 && Math.abs(np.y - plan.to.y) <= 0.04 && Math.hypot(next.predicted.velocity.x, next.predicted.velocity.z) < 0.008)
       run.settledFrames = settled ? run.settledFrames + 1 : 0
       if (distance(run.physical.position, np) < 1e-5 && !settled) run.stalled++
@@ -212,7 +218,7 @@ function createLadderMovement ({ getState, getBlock, getPhysics, getInput, acqui
           check(run)
           if (positionEvidence) {
             if (run.plan.midLadderStop
-              ? (!ladderOriginAt(getBlock, run.physics, run.plan.to, run.plan.column) || Math.abs(run.physical.position.y - run.plan.to.y) > 0.5)
+              ? (!ladderOriginAt(getBlock, run.physics, run.plan.to, run.plan.column) || !ladderOriginAt(getBlock, run.physics, run.physical.position, run.plan.column) || run.physical.position.y - run.plan.to.y < -0.5 || run.physical.position.y - run.plan.to.y > stopAbove(run.plan) + 0.05)
               : (!landingAt(getBlock, run.physics, run.plan.to) || !run.physical.onGround || horizontal(run.physical.position, run.plan.to) > 0.1)) fail('LADDER_LANDING_CHANGED')
             last = { status: 'completed', serverConfirmed: true, confirmedBy: positionEvidence.kind, positionEvidence, from: copy(run.plan.from), to: copy(run.plan.to), queuedFrames: run.queued, replayedCorrections: run.replayedCorrections }
             return copy(last)
