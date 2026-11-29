@@ -104,6 +104,24 @@ function canopyOver (step, getBlock, feet = null) {
   return best ? { x: best.x, y: best.y, z: best.z } : null
 }
 
+// The tree part nearest the Bot in the two cells over the roof already built (steps at or above `minY` that stand). Leaves
+// at +5 and +6 out of reach from the ground hung over the roof's west half: the last corner slab's stands were on the
+// roof behind them and every dig-and-build way to them ended at its limit, while nothing hung right over that slab (the
+// dress rehearsal, after 241 placements, 「BUILD_ROUTE_SEARCH_LIMIT 24000」). From the roof they are in reach.
+function canopyOverRoof (steps, getBlock, feet, minY) {
+  let best = null
+  for (const step of steps ?? []) {
+    if (!(step?.position?.y >= minY) || !model.standing(step, getBlock)) continue
+    for (let dy = 1; dy <= 2; dy++) {
+      const at = { x: step.position.x, y: step.position.y + dy, z: step.position.z }
+      if (!site.treePart(getBlock(at.x, at.y, at.z))) continue
+      const far = feet ? Math.hypot(at.x + 0.5 - feet.x, at.y - feet.y, at.z + 0.5 - feet.z) : 0
+      if (!best || far < best.far) best = { ...at, far }
+    }
+  }
+  return best ? { x: best.x, y: best.y, z: best.z } : null
+}
+
 async function verifyPairs (ctx, state, limit, origin = state.origin) {
   if (!await reachWaterguard(ctx, { ...state, origin })) return false
   const pairs = await verifyHouseChests({ origin, getBlock: ctx.getBlock, getFeet: ctx.getFeet, hands: ctx.hands, ports: ctx.house,
@@ -373,7 +391,7 @@ async function runWaterguard (ctx, options = {}) {
     // nobody could stand on the roof under them, and its last slabs, the door and the torches answered 「No safe route
     // found」 without end (the dress rehearsal on the Realm's received plot, test/waterguard-rehearsal.test.js).
     if (out?.code === 'WATERGUARD_PLACEMENT_UNREACHED' && !ctx.cancelled()) {
-      const over = canopyOver(chosen, ctx.getBlock, ctx.getFeet())
+      const over = canopyOver(chosen, ctx.getBlock, ctx.getFeet()) ?? (chosen.position.y >= state.origin.y + 3 ? canopyOverRoof(prepared.steps, ctx.getBlock, ctx.getFeet(), state.origin.y + 3) : null)
       if (over) {
         const cut = await execute(ctx, { id: `canopy:${over.x},${over.y},${over.z}`, kind: 'cut', position: over, origin: state.origin, dependencies: [], expectedCells: [], look: null }, { origin: state.origin, beforeAction: log.beforeAction })
         await log.afterAction(cut)
@@ -388,7 +406,21 @@ async function runWaterguard (ctx, options = {}) {
   if (options.capacityOnly) return null
   if (sight.unknown || (coreOnly ? sight.coreMissing.length : sight.missing.length)) return result(waiting('次の区画の支持面・水源・受信状態を確認します。', 'WATERGUARD_DEPENDENCIES'))
   if (phase.initial) {
-    if (!require('./waterguard-starter-blueprint').inspect(ctx.getBlock, state.origin).geometryComplete) return result(waiting('仮拠点の乾いた床・壁・屋根・閉じた扉を確認しています。', 'WATERGUARD_STARTER_STATES'))
+    const starterCheck = require('./waterguard-starter-blueprint').inspect(ctx.getBlock, state.origin)
+    // A door the Bot walked through stays open, and the starter has no toggle step: every cell stood and the check
+    // waited on the open door without end (the dress rehearsal, 284 looks, starter-door-lower open_bit 1). Close it.
+    const openDoor = !starterCheck.missing.length && starterCheck.unsettled.length && starterCheck.unsettled.every(c => c.shape === 'door')
+      ? starterCheck.unsettled.map(c => c.position).find(at => Number(ctx.getBlock(at.x, at.y, at.z)?.properties?.open_bit) === 1) : null
+    if (openDoor) {
+      const door = require('./waterguard-starter-blueprint').plan(state.origin).steps.find(s => (s.cells ?? [s.position]).some(at => at.x === openDoor.x && at.y === openDoor.y && at.z === openDoor.z))
+      if (door) {
+        const out = await execute(ctx, { ...door, id: `toggle:${door.id}`, kind: 'toggle', item: null, nativeItem: null, open: false, dependencies: [] }, { origin: state.origin, beforeAction: log.beforeAction })
+        await log.afterAction(out)
+        if (out?.status === 'completed') return result(working('仮拠点の扉を閉めました。', 'WATERGUARD_PROGRESS'))
+        return result(waiting(out?.reason ?? '仮拠点の扉を閉めに行きます。', out?.code ?? 'WATERGUARD_DOOR_OPEN'))
+      }
+    }
+    if (!starterCheck.geometryComplete) return result(waiting('仮拠点の乾いた床・壁・屋根・閉じた扉を確認しています。', 'WATERGUARD_STARTER_STATES'))
     if (!await verifyPairs(ctx, state, 2)) return result(working('仮拠点のラージチェスト2組の結合と54枠を確認しています。', 'WATERGUARD_VERIFY_STORAGE'))
     state.operational = true
     if (!await adoptWaterguard(ctx, state)) return result(waiting('仮拠点のベッドと帰還先を保存しています。', 'WATERGUARD_ADOPT'))

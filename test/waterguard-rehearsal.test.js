@@ -14,8 +14,11 @@ const describe = (w, state) => () => ({ feet: w.feet(), stage: state.stage, fail
 // 1. the first chest pair was opened on every look and the second never reached (fixed, house-large-chests.js);
 // 2. acacia leaves at +5 and +6 over the starter's roof left nowhere to stand on it; the last roof slabs answered
 //    「No safe route found」 without end after 206 placements (fixed, waterguard-runtime.js `canopyOver`);
-// 3. open: after 241 placements the Bot stands inside the closed starter at local (13, 1, 9) and the next step is
-//    outside; the dig-and-build walk may not dig the house and ends at its limit (BUILD_ROUTE_SEARCH_LIMIT 24000).
+// 3. after 241 placements the last roof corner slab's stands lay on the roof behind leaves at +5/+6 over its west half;
+//    nothing hung right over that slab and every dig-and-build way ended at its limit (fixed, waterguard-runtime.js
+//    `canopyOverRoof`: the nearest tree part over the built roof is cut from the roof);
+// 4. then every cell stood but the door the Bot had walked through stayed open, and the starter has no toggle step: the
+//    check waited on it without end (fixed, waterguard-runtime.js: an open starter door is closed).
 if (process.env.REHEARSAL_FULL === '1') {
   for (const start of ['plot', 'pit']) {
     test(`dress rehearsal: the starter base is built on the Realm's received plot, starting ${start === 'pit' ? 'in the pocket ten below it' : 'beside it'}, without a standstill`, async t => {
