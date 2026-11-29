@@ -11,7 +11,10 @@ function cause (code) {
   if (/BUSY|INPUT_CHANGED|PREEMPTED|SCOPE_CHANGED|NOT_ALIVE|DAMAGED|CANCELLED|INTERRUPTED|UNAVAILABLE/.test(code)) return { retry: 'owner_released', detail: 'はしごの操作権と現在の状態を確認してから再開します。' }
   if (/INPUT_RECEIPT|INPUT_TIMEOUT/.test(code)) return { retry: 'time', detail: 'はしごの移動入力の送信確認を待っています。' }
   if (/POSITION_UNCONFIRMED|ORIGIN_UNCONFIRMED/.test(code)) return { retry: 'time', detail: 'はしごの位置をサーバーの受信で確認しています。' }
-  if (/UNSUPPORTED|CONTINUITY|BODY|LANDING_CHANGED|NO_SAFE_FRAME/.test(code)) return { retry: 'terrain_received', detail: 'はしごと乗降する足場の状態を再確認しています。' }
+  // A broken ladder (a rung received as air) brings no new terrain: waiting for some held the entrance for an hour (live
+  // 2026-11-29 12:52-14:00 JST, the rung at Y65 gone). A look again after a while lets the shaft work re-place it.
+  if (/CONTINUITY/.test(code)) return { retry: 'time', detail: 'はしごと乗降する足場の状態を再確認しています。' }
+  if (/UNSUPPORTED|BODY|LANDING_CHANGED|NO_SAFE_FRAME/.test(code)) return { retry: 'terrain_received', detail: 'はしごと乗降する足場の状態を再確認しています。' }
   if (/CORRECTION|ORIGIN_CHANGED|LEFT_ROUTE|LOST_CONTACT|NOT_CENTRED|NOT_ADJACENT/.test(code)) return { retry: 'position_changed', detail: '受信した現在位置から、はしごへの乗り方を確認し直します。' }
   return { retry: 'position_changed', detail: 'はしごの移動が進まないため、現在位置と経路を再確認します。' }
 }
