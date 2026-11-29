@@ -77,6 +77,7 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
 // immediately or start a food trip up to FOOD_TRIP cooked provisions.
 const HUNGRY = REGEN - 1
 const FOOD_TRIP = 6
+const MEAL_REST_MS = 3 * 60000, MEAL_URGENT = 12
 // What that asks for now: 'eat' (a meal can be taken), 'food' (the way to food), or null (not hungry, or not here).
 function hungry ({ ctx, record, dim, shared, runtime, threatened }) {
   const food = ctx.operations.food, hunger = food?.snapshot?.()?.hunger
@@ -92,8 +93,12 @@ function hungry ({ ctx, record, dim, shared, runtime, threatened }) {
     : null
   if (shared.dragonFoodTrip && cooked !== null && cooked >= FOOD_TRIP) delete shared.dragonFoodTrip
   const meal = food.preview()
+  // A meal that keeps failing (its swap to the hand unanswered) is not tried again every tick while hunger is not low:
+  // the expedition did nothing else for six minutes at hunger 17 (live 2026-11-29 17:39-17:45 JST, 「持ち替え結果を確認できませんでした」).
+  const failedMeals = shared.dragonMealFailures, now = (ctx.now ?? Date.now)()
+  const mealResting = failedMeals && failedMeals.count >= 2 && now - failedMeals.at < MEAL_REST_MS && hunger > MEAL_URGENT
   if (hunger <= HUNGRY) {
-    if (meal?.ready === true) return 'eat'
+    if (meal?.ready === true) return mealResting ? null : 'eat'
     if (unfed({ meal, inventory, hunger })) {
       shared.dragonFoodTrip = true
       return 'food'
@@ -105,7 +110,13 @@ function hungry ({ ctx, record, dim, shared, runtime, threatened }) {
 }
 async function feed (want, { ctx, supplies }) {
   if (want === 'food') return supplies.acquire('food', FOOD_TRIP)
-  await ctx.operations.food.eat()
+  const shared = ctx.shared ?? {}, now = (ctx.now ?? Date.now)()
+  try { await ctx.operations.food.eat() } catch (error) {
+    const last = shared.dragonMealFailures
+    shared.dragonMealFailures = { count: last && now - last.at < MEAL_REST_MS ? last.count + 1 : 1, at: now }
+    throw error
+  }
+  delete shared.dragonMealFailures
   return { phase: 'recovering', reason: '満腹度が少ないため、先に食事を取ります。' }
 }
 
