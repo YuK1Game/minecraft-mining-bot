@@ -90,6 +90,20 @@ async function chooseSite (ctx, state, findSite) {
   return waiting('17×17の拠点と外周を置ける、受信済みの空いた地盤を確認します。', 'WATERGUARD_SITE_UNAVAILABLE')
 }
 
+// The tree part nearest the Bot in the room a builder needs over a step's cells: the cells themselves and those beside
+// them, up to two above the highest. Null when none is received there.
+function canopyOver (step, getBlock, feet = null) {
+  const cells = step?.cells?.length ? step.cells : step?.position ? [step.position] : []
+  let best = null
+  for (const cell of cells) for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) for (let dy = 0; dy <= 2; dy++) {
+    const at = { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz }
+    if (!site.treePart(getBlock(at.x, at.y, at.z))) continue
+    const far = feet ? Math.hypot(at.x + 0.5 - feet.x, at.y - feet.y, at.z + 0.5 - feet.z) : 0
+    if (!best || far < best.far) best = { ...at, far }
+  }
+  return best ? { x: best.x, y: best.y, z: best.z } : null
+}
+
 async function verifyPairs (ctx, state, limit, origin = state.origin) {
   if (!await reachWaterguard(ctx, { ...state, origin })) return false
   const pairs = await verifyHouseChests({ origin, getBlock: ctx.getBlock, getFeet: ctx.getFeet, hands: ctx.hands, ports: ctx.house,
@@ -353,6 +367,21 @@ async function runWaterguard (ctx, options = {}) {
       state.failures[chosen.id] = { tries: Math.min(3, (state.failures[chosen.id]?.tries ?? 0) + 1), code: out.code }
       if (Object.keys(state.failures).length > 64) delete state.failures[Object.keys(state.failures)[0]]
       if (out.code === 'WATERGUARD_WATER_SOURCE_UNREACHED' && force) state.materialRequest = { name: 'water_bucket', target: 1, active: true }
+    }
+    // A cell that could not be reached under a tree: the canopy over it and beside it is cut, one part a look. The plot's
+    // preparation cuts up to +4 and a cell clears only itself, so the leaves at +5 and +6 over the starter's roof stayed,
+    // nobody could stand on the roof under them, and its last slabs, the door and the torches answered 「No safe route
+    // found」 without end (the dress rehearsal on the Realm's received plot, test/waterguard-rehearsal.test.js).
+    if (out?.code === 'WATERGUARD_PLACEMENT_UNREACHED' && !ctx.cancelled()) {
+      const over = canopyOver(chosen, ctx.getBlock, ctx.getFeet())
+      if (over) {
+        const cut = await execute(ctx, { id: `canopy:${over.x},${over.y},${over.z}`, kind: 'cut', position: over, origin: state.origin, dependencies: [], expectedCells: [], look: null }, { origin: state.origin, beforeAction: log.beforeAction })
+        await log.afterAction(cut)
+        if (cut?.status === 'completed') {
+          delete state.failures[chosen.id]
+          return result(working('施工場所の上にかかる木の枝葉を払いました。', 'WATERGUARD_PROGRESS'))
+        }
+      }
     }
     return result(waiting(out?.reason ?? ctx.house.why?.() ?? '施工場所までの安全な経路とクリック面を確認します。', out?.code ?? 'WATERGUARD_BLOCKED'))
   }

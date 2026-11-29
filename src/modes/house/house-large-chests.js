@@ -52,13 +52,15 @@ async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, abo
   const named = at => { try { return ports.chestPair?.(at) ?? null } catch { return null } }
   const mateOf = (pair, at) => same(pair[0].position, at) ? pair[1].position : pair[0].position
   const endHalf = pair => pair.map(step => step.position).find(at => onlyMate(at, mateOf(pair, at))) ?? null
-  // opened: the half whose window showed `slots`. A pair handed in as proved before was not opened now: unnamed, it
-  // stands only where nothing else neighbours either half, and is opened again otherwise.
+  // opened: the half whose window showed `slots`. A pair handed in as proved (the caller's own record of this
+  // connection) stays proved while both halves stand and no received name says otherwise: asked again of an inner pair
+  // it could not be answered, the first pair of a row was opened on every look and the second was never reached (the
+  // dress rehearsal, test/waterguard-rehearsal.test.js, on the day this rule was written).
   const paired = (pair, slots = null, opened = null) => {
     if (!dense) return true
     const a = named(pair[0].position), b = named(pair[1].position)
     if (a || b) return same(a, pair[1].position) && same(b, pair[0].position)
-    return slots === 54 && (opened ? onlyMate(opened, mateOf(pair, opened)) : pair.every(step => onlyMate(step.position, mateOf(pair, step.position))))
+    return slots === 54 && (!opened || onlyMate(opened, mateOf(pair, opened)))
   }
   const out = []
   for (const at of confirmed) {
