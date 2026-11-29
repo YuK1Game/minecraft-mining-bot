@@ -10,7 +10,9 @@ const pickaxeTier = name => { const match = /^(\w+)_pickaxe$/.exec(bare(name)); 
 const pickaxeAtLeast = tier => items => items.some(item => item?.count > 0 && pickaxeTier(item.name) >= TIERS.indexOf(tier))
 
 const STAGES = Object.freeze([
-  { id: 'wood', label: '木の道具', implemented: true, reached: pickaxeAtLeast('wooden') },
+  // Past it also with no pickaxe at all while three cobblestone are carried: the stone pickaxe is what is made next
+  // (dragon-early.js `earlyObjective`), and a worn-out stone pickaxe does not send the road back to wood.
+  { id: 'wood', label: '木の道具', implemented: true, reached: items => pickaxeAtLeast('wooden')(items) || items.filter(item => bare(item?.name) === 'cobblestone').reduce((sum, item) => sum + (item.count ?? 0), 0) >= 3 },
   // The house of the user's blueprint, built right after the wooden tools
   // (house/; user 2026-11-17 03:06-03:07 JST). Reached only from the house record
   // (finished once: `built`, or `done` in a record of before 2026-11-19; a damaged house stays reached), never

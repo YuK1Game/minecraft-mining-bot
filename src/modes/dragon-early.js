@@ -55,7 +55,10 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   // crafts a pickaxe and stone sword before departing unarmed (live 2026-11-25).
   const cobbleHeld = held.filter(item => item.name === 'minecraft:cobblestone').reduce((sum, item) => sum + item.count, 0)
   const activeMine = !duty && memory.early?.spawnReady === true && !!memory.early?.mine?.branch?.request && (inMine === true || cobbleHeld >= 3)
-  if (!activeMine && !hasWorkingPick(held, 'wooden')) return step('wood', '原木から最初の道具を作ります。', true)
+  // With no pickaxe but three cobblestone in the bag the next tool is a stone pickaxe, not the wooden one before it:
+  // a stone pickaxe that wore out left the Bot with 72 cobblestone and 17 sticks under 「原木から最初の道具を作ります」
+  // and the stage 「木の道具」 (live 2026-11-30 07:44 JST; user: 「次は石じゃね？」).
+  if (!activeMine && !hasWorkingPick(held, 'wooden')) return cobbleHeld >= 3 ? step('stone', '手持ちの丸石で石のツルハシを作ります。', true) : step('wood', '原木から最初の道具を作ります。', true)
   if (duty) return step('base', duty === 'repair' ? '壊れた本拠点を直します。' : '採掘の材料で水守の倉庫を段階建築します。', !waterguardAutoBuild)
   if (!activeMine && !hasWorkingPick(held, 'stone')) return step('stone', '鉄鉱石を採れる石以上のツルハシを用意します。', true)
   if (!memory.early?.spawnReady) return step('home_spawn', '本拠点へ戻り、復帰ベッドを確認します。')

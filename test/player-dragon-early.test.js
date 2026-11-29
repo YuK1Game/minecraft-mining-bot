@@ -290,3 +290,17 @@ test('prepareHomeIron burns logs to charcoal for its fuel, gathering it outside 
   assert.equal(held('iron_ingot'), 33)
   assert.equal(batch.fuelTarget, undefined)
 })
+
+// Live 2026-11-30 07:44 JST: the stone pickaxe wore out with 72 cobblestone and 17 sticks in the bag.
+test('with no pickaxe and three cobblestone carried the next tool is the stone pickaxe, on the road and on the screen', () => {
+  const { playerStages } = require('../src/modes/player-stages')
+  const item = (name, count) => ({ slot: 0, name: 'minecraft:' + name, count })
+  const some = [item('cobblestone', 41), { ...item('stick', 17), slot: 1 }]
+  const next = earlyObjective({ inventory: { known: true, items: some }, house: { origin: { x: 0, y: 64, z: 0 }, built: true, done: true } })
+  assert.equal(next.id, 'stone')
+  assert.equal(next.legacy, true)
+  assert.equal(earlyObjective({ inventory: { known: true, items: [item('cobblestone', 2)] }, house: { origin: { x: 0, y: 64, z: 0 }, built: true, done: true } }).id, 'wood', 'two cobblestone make no pickaxe')
+  const stages = playerStages({ known: true, items: some })
+  assert.equal(stages.stages.find(stage => stage.id === 'wood').reached, true)
+  assert.equal(stages.stages.find(stage => stage.id === 'stone').reached, false)
+})
