@@ -177,8 +177,16 @@ function createDragonSupplies (ctx) {
   // The step of the runtime before other work (dragon-runtime.js): null with a weapon carried or no way to one.
   async function arm (way = weapon()) {
     if (!way) return null
-    await own(ctx.shared.dragonSwordItem ?? 'stone_sword', way, SWORD_WOOD, SWORD_SAYS)
-    return { phase: 'working', reason: '武器がないため、石の剣を用意しています。' }
+    const item = ctx.shared.dragonSwordItem ?? 'stone_sword'
+    // The parts are made one step a look (planks, then sticks, then a table, then the sword): with the next look five
+    // minutes off, the Bot stayed unarmed beside a zombie for twenty (live 2026-11-29 22:00-22:22 JST). The steps go on
+    // in this look while each changes what is carried.
+    for (let step = 0; step < 4 && !cancelled(); step++) {
+      const before = [held(item), held('stick'), held('planks'), held('log'), held('crafting_table')].join()
+      if (await own(item, way, SWORD_WOOD, SWORD_SAYS)) break
+      if ([held(item), held('stick'), held('planks'), held('log'), held('crafting_table')].join() === before) break
+    }
+    return { phase: 'working', reason: item === 'wooden_sword' ? '武器がないため、木の剣を用意しています。' : '武器がないため、石の剣を用意しています。' }
   }
   async function fill (name) {
     const vessel = name === 'water_bucket' ? 'bucket' : 'glass_bottle'
