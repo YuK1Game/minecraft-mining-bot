@@ -51,7 +51,10 @@ function createMineTools (ctx, actions) {
     // using its own counting rule, so it cannot answer "already carried".
     asking.add(name)
     let supplied
-    try { supplied = await ctx.supplies.acquire(name, count(name, inventory.items) + 1) } finally { asking.delete(name) }
+    // A stone pick is made at the surface table: with the parts for two carried, two are made on the one climb out, as
+    // each lasts about half an hour of corridor (live 2026-11-29 16:25, 17:01, 18:32 JST: a climb for each).
+    const spare = name === 'stone_pickaxe' && count('cobblestone', inventory.items) >= 6 && count('stick', inventory.items) >= 4 ? 1 : 0
+    try { supplied = await ctx.supplies.acquire(name, count(name, inventory.items) + 1 + spare) } finally { asking.delete(name) }
     if (ctx.cancelled() || ctx.signal?.aborted || scopeOf(ctx) !== scope) return interrupted('MINE_INTERRUPTED')
     return prerequisiteResult(supplied, blocked('MINE_TOOL_SUPPLY', { kind: 'inventory_update' }, { detail: `${name} の稼働可能な耐久度を受信してから施工します。` }))
   }
