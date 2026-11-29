@@ -326,6 +326,15 @@ async function ensureShaft (ctx,branch,layer) {
     branch.shaft.entry=true
   }
 
+  // A landing already confirmed, with the Bot standing on that layer inside the mine, needs no new look at the column:
+  // from the far corridor the column above is not received, and the look walked the Bot back to the shaft and down
+  // again every minute (live 2026-11-29 11:54-12:02 JST, 「縦坑を施工します（地形を受信します）」 and 「坑道を施工しています」
+  // four times over). The column is looked at again on the way up or down.
+  if(branch.shaft.landings?.[layer] && !branch.pendingAction){
+    const feet=ctx.getFeet?.()
+    const onLayer=feet && Math.abs(feet.y-target.y)<1.2 && require('./mine-location').insideMine(ctx,branch)
+    if(onLayer)return {...results.completed('MINE_SHAFT_READY'),serverConfirmed:true}
+  }
   // Check missing terrain along the 1x1 column down to target.y - 1.
   const unknownColumn=[]
   for(let y=shaft.topY;y>=target.y-1;y--){
