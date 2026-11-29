@@ -28,6 +28,12 @@ function useVisible (action, at, feet, getBlock) {
     const point = { x: at.x + 0.5, y: at.y + 0.875, z: at.z + 0.5 }
     return eye.y > point.y && !interactionSightError(p => read(getBlock, p), eye, point, at)
   }
+  if (action === 'pour') {
+    // The top face of the pit's floor, seen from above (actions/waterguard-use.js `pour`).
+    if (!plainAir(block)) return false
+    const point = { x: at.x + 0.5, y: at.y, z: at.z + 0.5 }
+    return eye.y > point.y + 0.5 && !interactionSightError(p => read(getBlock, p), eye, point, { ...at, y: at.y - 1 })
+  }
   return !!visibleWaterguardFace({ eye, target: at, block, getBlock })
 }
 
@@ -65,7 +71,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
   const { getBlock, getFeet, getInventory, house } = ctx, cancelled = ctx.cancelled ?? (() => false)
   const answer = (status, code, extra = {}) => ({ status, code, stepId: step.id, serverConfirmed: false, retrySafe: true, ...extra })
   if (!origin || !getBlock || !getFeet || !getInventory || !house || !ctx.hands?.walk || !Array.isArray(step.expectedCells)) return answer('blocked', 'WATERGUARD_PORTS_REQUIRED')
-  const completed = () => ['refill', 'source-check'].includes(step.kind) ? false : step.kind === 'cut' ? plainAir(read(getBlock, step.position)) : model.standing(step, getBlock)
+  const completed = () => ['refill', 'source-check'].includes(step.kind) ? false : step.kind === 'cut' ? plainAir(read(getBlock, step.position)) : step.kind === 'pool' ? require('./waterguard-water-pool').made(getBlock, step.pool) : model.standing(step, getBlock)
   const ready = () => step.dependencies?.length ? model.ready(step, getBlock, { origin, ...(options.prepared ? { prepared: options.prepared } : {}) }) : step.kind !== 'waterlog' || model.ready(step, getBlock, { origin, ...(options.prepared ? { prepared: options.prepared } : {}) })
   if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
   if (completed()) return answer('completed', 'WATERGUARD_ALREADY_RECEIVED', { serverConfirmed: true, alreadyDone: true })
@@ -125,6 +131,38 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       if (filled.code !== 'WATERGUARD_USE_UNREACHED') return filled
     }
     return answer('blocked', 'WATERGUARD_WATER_SOURCE_UNREACHED', { reason: lastWhy })
+  }
+  // The base's own pool (waterguard-water-pool.js): the four pit cells are dug, two buckets are filled, poured into opposite
+  // corners, and the pool is done when all four cells are received as source water.
+  async function pool () {
+    const p = step.pool, poolMod = require('./waterguard-water-pool')
+    if (!p?.cells?.length) return answer('blocked', 'WATERGUARD_POOL_SITE_MISSING')
+    if (poolMod.made(getBlock, p)) return answer('completed', 'WATERGUARD_POOL_RECEIVED', { serverConfirmed: true, alreadyDone: true })
+    for (const cell of p.cells) {
+      const b = read(getBlock, cell)
+      if (plainAir(b) || poolMod.source(b) || /^minecraft:(?:flowing_)?water$/.test(b?.name ?? '')) continue
+      const dug = await executeWaterguardStep(ctx, { id: `pool:${key(cell)}`, kind: 'cut', position: cell, cells: [cell], expectedCells: [], dependencies: [], origin }, { ...options, origin })
+      if (dug.status !== 'completed') return answer('blocked', 'WATERGUARD_POOL_DIG_UNREACHED', { reason: dug.reason ?? dug.code })
+    }
+    for (let round = 0; round < 3 && count(getInventory(), 'minecraft:water_bucket') < 2 && count(getInventory(), 'minecraft:bucket') > 0; round++) {
+      let filled = false
+      for (const at of waterSources(getBlock, getFeet(), origin, options.waterSources)) {
+        if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+        const before = count(getInventory(), 'minecraft:water_bucket')
+        const out = await useAt('refill', at, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > before)
+        if (out.status === 'completed') { filled = true; break }
+        if (out.code !== 'WATERGUARD_USE_UNREACHED') return out
+      }
+      if (!filled) return answer('blocked', 'WATERGUARD_WATER_SOURCE_UNREACHED', { reason: lastWhy })
+    }
+    for (const corner of p.corners) {
+      if (poolMod.source(read(getBlock, corner))) continue
+      if (count(getInventory(), 'minecraft:water_bucket') < 1) return answer('blocked', 'WATERGUARD_BUCKET_MISSING')
+      const out = await useAt('pour', corner, 'minecraft:water_bucket', () => poolMod.source(read(getBlock, corner)))
+      if (out.status !== 'completed') return out
+    }
+    return poolMod.made(getBlock, p) ? answer('completed', 'WATERGUARD_POOL_RECEIVED', { serverConfirmed: true })
+      : answer('blocked', 'WATERGUARD_POOL_UNCONFIRMED', { reason: '4マスの水源を受信していません' })
   }
   // Levelling (waterguard-site.js `preparationSteps`): one natural block or tree part above the floor is mined from a
   // stand that sees it. Done when the cell is received as plain air.
@@ -210,6 +248,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
   try {
     if (!await approach.prepare(step)) result = answer('blocked', 'WATERGUARD_CONSTRUCTION_ACCESS_UNCONFIRMED')
     else if (step.kind === 'cut') result = await cut()
+    else if (step.kind === 'pool') result = await pool()
     else if (step.kind === 'place') result = await place()
     else if (step.kind === 'refill') result = count(getInventory(), 'minecraft:bucket') < 1 ? answer('blocked', 'WATERGUARD_BUCKET_MISSING')
       : await useAt('refill', step.position, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > 0)

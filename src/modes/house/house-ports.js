@@ -72,7 +72,7 @@ function createHousePorts ({ operations, getBlock, getInventory, memory = null, 
     interactionRetrySafe = true; interactionFailure = null; why = null
     if (!inventoryReady() || disposed()) return refused('持ち物の受信を待ちます')
     let slot
-    if (request.action === 'waterlog' || request.action === 'refill') slot = await inHand(request.action === 'waterlog' ? 'minecraft:water_bucket' : 'minecraft:bucket')
+    if (request.action === 'waterlog' || request.action === 'refill' || request.action === 'pour') slot = await inHand(request.action === 'refill' ? 'minecraft:bucket' : 'minecraft:water_bucket')
     else {
       const held = items()
       slot = Array.from({ length: 9 }, (_, n) => n).find(n => !held.some(item => item.slot === n && item.count > 0))

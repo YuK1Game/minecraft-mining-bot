@@ -171,6 +171,21 @@ async function prepareUpgrade (ctx, state, phase, { material, force, stockPositi
     return force ? working('仮拠点を閉じたまま、拡張で再利用する水源を探しています。', 'WATERGUARD_UPGRADE_WATER') : { yield: true }
   }
   if (sources.length) state.starter.upgrade.waterSource = { ...(remembered && renewableWaterSource(ctx.getBlock, remembered) ? remembered : sources[0]) }
+  // With water only far off, the base makes its own infinite pool beside the plot first (waterguard-water-pool.js):
+  // 626 wall cells are each a bucket, and every refill was a long trip (user 2026-11-29 23:13 JST).
+  const poolMod = require('./waterguard-water-pool')
+  if (bundle.some(row => row.step.kind === 'waterlog') && state.starter.upgrade.waterSource && poolMod.poolWanted(ctx, state)) {
+    const up = state.starter.upgrade
+    up.pool ??= {}
+    if (!up.pool.cells) {
+      const found = poolMod.poolSite(ctx.getBlock, state.origin)
+      if (found) Object.assign(up.pool, found)
+      else up.pool.noSite = (up.pool.noSite ?? 0) + 1
+    }
+    if (up.pool.cells && (state.failures['upgrade:pool']?.tries ?? 0) < 3) {
+      return { done: false, probeStep: { id: 'upgrade:pool', kind: 'pool', pool: up.pool, item: 'water_bucket', nativeItem: 'minecraft:water_bucket', position: { ...up.pool.cells[0] }, cells: up.pool.cells.map(c => ({ ...c })), expectedCells: [], dependencies: [], origin: state.origin } }
+    }
+  }
   if (bundle.some(row => row.step.kind === 'waterlog')) {
     const water = require('./waterguard-water-ready').planWaterCheck(ctx, state, phase)
     if (!water.done) return water

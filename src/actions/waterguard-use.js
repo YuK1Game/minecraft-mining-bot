@@ -17,7 +17,7 @@ const counts = inventory => Object.fromEntries(['minecraft:bucket', 'minecraft:w
 
 function waterguardUsePlan (options, { state, raw, inventory, world, lineOfSight }) {
   const { action, position, slot, open } = options ?? {}
-  if (!['waterlog', 'refill', 'toggle'].includes(action) || !validPoint(position)) throw new Error('拠点の給水・操作対象を指定してください。')
+  if (!['waterlog', 'refill', 'toggle', 'pour'].includes(action) || !validPoint(position)) throw new Error('拠点の給水・操作対象を指定してください。')
   if (state.dimension !== 'overworld' || state.inventory?.known !== true || state.inventory.uncertain || inventory.inventoryKnown !== true) throw new Error('拠点操作には現在の次元と確定した持ち物が必要です。')
   const stack = inventory.inventory?.find(row => row.slot === slot)
   if (raw?.network_id !== 0 && (!stack || stack.count !== raw.count || stack.stackId !== raw.stack_id)) throw new Error('拠点操作の手持ち道具を確認できません。')
@@ -31,6 +31,18 @@ function waterguardUsePlan (options, { state, raw, inventory, world, lineOfSight
     if (!alreadyDone && block.extra?.length) throw new Error('給水対象に未対応の追加レイヤーがあります。')
     if (!alreadyDone && (stack?.name !== 'minecraft:water_bucket' || raw.count !== 1)) throw new Error('受信した水入りバケツ1個が必要です。')
     face = visibleWaterguardFace({ eye: state.position, target: position, block, getBlock: (x, y, z) => world.getBlock(x, y, z) })
+  } else if (action === 'pour') {
+    // A water bucket emptied into an empty cell from the top of the solid block under it (the base's own pool,
+    // house/waterguard-water-pool.js). Done when that cell is received as source water and the bucket is empty.
+    if (!AIR.test(block.name ?? '') || block.extra?.length) throw new Error('水を入れる空いたマスを受信していません。')
+    if (stack?.name !== 'minecraft:water_bucket' || raw.count !== 1) throw new Error('受信した水入りバケツ1個が必要です。')
+    const below = world.getBlock(position.x, position.y - 1, position.z)
+    if (below?.known !== true || below.boundingBox !== 'block' || below.extra?.length || /water|lava/.test(below.name ?? '')) throw new Error('水を入れるマスの下に固いブロックがありません。')
+    const point = { x: position.x + 0.5, y: position.y, z: position.z + 0.5 }
+    if (!state.position || state.position.y <= point.y) throw new Error('水を入れる面が見えていません。')
+    lineOfSight(point, { ...position, y: position.y - 1 })
+    return { target: { ...position }, clicked: { ...position, y: position.y - 1 }, face: 1, clickPos: { x: 0.5, y: 1, z: 0.5 }, point, expectedBlock: block.name, blockRuntimeId: block.runtimeId, raw, slot,
+      waterguardUse: action, alreadyDone: false, property: null, desired: null, beforeProperties: { ...block.properties }, inventoryBefore: counts(inventory), sourceName: stack.name }
   } else if (action === 'refill') {
     if (!sourceWater(block) || block.extra?.length) throw new Error('汲める水源を受信していません。')
     if (stack?.name !== 'minecraft:bucket' || raw.count < 1) throw new Error('受信した空のバケツが必要です。')
@@ -75,6 +87,7 @@ function waterguardUseReceived (request, { world, inventory, raw }) {
     if (stack?.name !== received || stack.count !== 1 || stack.stackId !== raw.stack_id) return false
   } else if (stack?.name !== used || raw.network_id !== plan.raw.network_id || raw.count !== plan.raw.count - 1 || stack.count !== raw.count || stack.stackId !== raw.stack_id) return false
   if (filled) return !block.extra?.length && (AIR.test(block.name ?? '') || /^minecraft:(?:flowing_)?water$/.test(block.name ?? ''))
+  if (plan.waterguardUse === 'pour') return sourceWater(block)
   return block.name === plan.expectedBlock && propertiesMatch(plan.beforeProperties, block.properties) && watered(block)
 }
 

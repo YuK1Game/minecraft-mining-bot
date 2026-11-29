@@ -242,10 +242,20 @@ async function runWaterguard (ctx, options = {}) {
       const out = await execute(ctx, upgrading.probeStep, { origin: state.origin, prepared: phase.full, beforeAction: log.beforeAction,
         waterSources: [state.starter.upgrade.waterSource] })
       await log.afterAction(out)
+      if (out?.status === 'completed' && out.serverConfirmed === true && upgrading.probeStep.kind === 'pool') {
+        // The base's own pool is the water from now on (waterguard-water-pool.js).
+        const up = state.starter.upgrade
+        up.pool = { ...up.pool, done: true }
+        up.waterSource = { ...up.pool.corners[0] }
+        delete up.waterProof
+        ctx.log?.(`プレイヤーモード: 拠点の横に無限水源（2×2）を作りました (${up.pool.corners[0].x}, ${up.pool.corners[0].y}, ${up.pool.corners[0].z})`)
+        return result(working('拠点の横に作った無限水源を、補水の場所として記録しました。', 'WATERGUARD_POOL_MADE'))
+      }
       if (out?.status === 'completed' && out.serverConfirmed === true) {
         require('./waterguard-water-ready').recordWaterCheck(ctx, state, out)
         return result(working('仮拠点を閉じたまま、補水と帰還の受信結果を確認しています。', 'WATERGUARD_UPGRADE_WATER_CHECK'))
       }
+      if (upgrading.probeStep.kind === 'pool' && out?.retrySafe !== false) state.failures['upgrade:pool'] = { tries: Math.min(3, (state.failures['upgrade:pool']?.tries ?? 0) + 1), code: out?.code }
       if (lifecycle.rejectWaterSource(ctx, state, upgrading.probeStep, out)) return result(working('通常経路で届かなかった水源を記録し、別の受信済み水源を確認します。', 'WATERGUARD_UPGRADE_WATER'))
       return result(waiting(out?.reason ?? '補水する場所への通常経路とバケツの受信変化を確認しています。', out?.code ?? 'WATERGUARD_UPGRADE_WATER_UNCONFIRMED'))
     }
