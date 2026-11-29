@@ -230,6 +230,8 @@ async function climbRepairing(ctx,branch,layer,to){
   const down=await climb(ctx,branch,to)
   if(received(down) || !/CONTINUITY|TARGET_UNSUPPORTED/.test(`${down?.code??''}`))return down
   const fixed=await require('./mine-shaft').ensureShaft(ctx,branch,layer)
+  const said=`${down?.code}>${fixed?.code}`
+  if(ctx.shared && ctx.shared.mineClimbRepairSaid!==said){ctx.shared.mineClimbRepairSaid=said;ctx.log?.(`採掘場: 縦坑のはしご補修 ${said}（${String(fixed?.detail??'').slice(0,80)}）`)}
   if(!received(fixed))return fixed
   return climb(ctx,branch,to)
 }
