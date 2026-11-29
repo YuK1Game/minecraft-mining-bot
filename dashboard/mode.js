@@ -177,6 +177,13 @@
       button.disabled = !mode || !idle || working && name !== current
     }
     panel.dataset.mode = current
+    // In player mode the log stands beside the inventory, where the quarry's figures are in quarry mode.
+    document.body.dataset.mode = current
+    const logs = document.getElementById('logs'), side = document.querySelector?.('.work-sidebar'), grid = document.querySelector?.('.workspace-grid')
+    if (logs?.parentNode && side?.prepend && grid?.after) {
+      if (player && logs.parentNode !== side) side.prepend(logs)
+      else if (!player && logs.parentNode === side) grid.after(logs)
+    }
     const heading = document.querySelector?.('.brand h1')
     if (heading) heading.textContent = player ? 'Minecraft プレイヤーBot' : 'Minecraft 露天掘りBot'
     document.title = player ? 'プレイヤーモニター | Minecraft Bot' : '露天掘りモニター | Minecraft Bot'
