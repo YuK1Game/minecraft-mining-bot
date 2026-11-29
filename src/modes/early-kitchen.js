@@ -34,7 +34,8 @@ function earlyKitchen (ctx) {
 
 const far = (feet, origin) => Math.hypot(feet.x - origin.x - 8, feet.z - origin.z - 8)
 
-// Said on every look of the food step: whether raw meat is kept for this kitchen now (raw-meat-keep.js).
+// Said on every look of the food step: whether raw meat is kept for this kitchen now (raw-meat-keep.js). `kitchen` is
+// the base being built, or `{ origin }` of the registered house, whose own way home and cook the food step keeps.
 function noteKitchen (ctx, kitchen, { now = ctx.now ?? Date.now } = {}) {
   const feet = ctx.getFeet?.(), miss = ctx.shared.earlyKitchenMiss
   const resting = miss && miss.count >= MISSES && now() - miss.at < REST_MS

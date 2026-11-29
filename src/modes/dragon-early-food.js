@@ -133,9 +133,10 @@ async function provisionFood (ctx, wanted = 32) {
   }
   // No registered house, but the base being built has a furnace standing: the meat is cooked there (early-kitchen.js).
   const kitchens = require('./early-kitchen'), kitchen = homeless ? kitchens.earlyKitchen(ctx) : null
-  const keptForKitchen = kitchens.noteKitchen(ctx, kitchen)
-  if (keptForKitchen && raw) {
-    const hurt = Number(ctx.runtime.raw()?.health) <= 12
+  // The registered house's furnace counts the same way: near it, a hurt Bot carries its meat home instead of eating it raw.
+  const keptForKitchen = kitchens.noteKitchen(ctx, kitchen ?? (!homeless && !spent ? { origin } : null))
+  const hurt = Number(ctx.runtime.raw()?.health) <= 12
+  if (keptForKitchen && kitchen && raw) {
     const atKitchen = Math.hypot(feet.x - kitchen.origin.x - 8, feet.z - kitchen.origin.z - 8) < 25
     if (hurt || require('./cook-trip').cookNow({ raw: rawCount, here: atKitchen, huntReady })) {
       const amount = Math.min(8, rawCount, Math.max(1, wanted - count), raw.count)
@@ -149,7 +150,7 @@ async function provisionFood (ctx, wanted = 32) {
       return pending(`建設中の拠点のかまどで調理をやり直します。（${out.reason}）`, failed('COOK_NOTHING', { remaining: left('cook'), detail: out.reason }))
     }
   }
-  if (!homeless && (bread || require('./cook-trip').cookNow({ raw: rawCount, here, huntReady })) && !spent) {
+  if (!homeless && (bread || hurt && keptForKitchen && rawCount > 0 || require('./cook-trip').cookNow({ raw: rawCount, here, huntReady })) && !spent) {
     // The thing the cook needs, from its received blocks now (dragon-home-use.js): never from the house's record.
     const thing = bread ? 'table' : 'furnace'
     const amount = bread ? 0 : Math.min(3, raw.count, wanted - count)
