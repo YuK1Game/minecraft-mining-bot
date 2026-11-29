@@ -112,8 +112,27 @@ body.v2 .control-panel .mode-switch button[aria-pressed=true]:disabled{opacity:1
   overflow-wrap: anywhere;
 }
 
-/* The current stage's steps under the stage chips: compact, so the first view still holds the whole panel. */
-.mode-current-steps { padding: 2px 2px 0; font-size: 12px; max-height: 118px; overflow-y: auto; }
-.mode-current-steps li { gap: 8px; padding: 3px 0; line-height: 1.35; }
-.mode-current-steps .mode-check-state { font-size: 11px; }
-.mode-current-steps li[data-state=done] .mode-check-label { color: var(--sub); }
+/* A stage's progress while the pointer or the focus is on its label. It takes no room in the panel. */
+.mode-stage-tip {
+  position: fixed;
+  z-index: 40;
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 16px));
+  max-height: min(60dvh, 420px);
+  overflow: hidden;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink, #1d2b22);
+  box-shadow: 0 10px 30px #10231930;
+  font-size: 12px;
+  pointer-events: none;
+}
+.mode-stage-tip[hidden] { display: none; }
+.mode-stage-tip-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 13px; }
+.mode-stage-tip .mode-stage-status { flex: none; margin: 0; font-size: 11px; }
+.mode-stage-tip .mode-stage-checks li { gap: 8px; padding: 3px 0; line-height: 1.35; }
+.mode-stage-tip .mode-check-state { font-size: 11px; }
+.mode-stage-tip .mode-stage-checks li[data-state=done] .mode-check-label { color: var(--sub); }
+.mode-stage-tip .mode-stage-reason { margin-top: 6px; padding: 6px 8px; font-size: 12px; }

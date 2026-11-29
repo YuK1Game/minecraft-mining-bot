@@ -30,10 +30,7 @@
   const total = element('span', 'mode-roadmap-total')
   const stages = element('ol', 'mode-stages')
   summary.append(goal, total)
-  // The current stage's own steps, under the stages: the roadmap at a glance without opening a stage.
-  const steps = element('ul', 'mode-stage-checks mode-current-steps')
-  steps.setAttribute('aria-label', '現在の目標の小目標')
-  roadmap.append(summary, stages, steps)
+  roadmap.append(summary, stages)
   roadmap.hidden = true
   $('target-heading').after(roadmap)
 
@@ -57,6 +54,18 @@
   })
   detail.addEventListener('close', () => { if (!detail.open) selected = null })
   document.body.append(detail)
+
+  // A stage's progress while the pointer (or the keyboard focus) is on its label: nothing is listed under the stages.
+  const tip = element('div', 'mode-stage-tip')
+  tip.id = 'mode-stage-tip'
+  tip.setAttribute('role', 'tooltip')
+  tip.hidden = true
+  const tipTitle = element('strong', ''), tipStatus = element('span', 'mode-stage-status'), tipChecks = element('ul', 'mode-stage-checks'), tipReason = element('p', 'mode-stage-reason')
+  const tipHeading = element('div', 'mode-stage-tip-heading')
+  tipHeading.append(tipTitle, tipStatus)
+  tip.append(tipHeading, tipChecks, tipReason)
+  document.body.append(tip)
+  let hovered = null
 
   const stageState = (stage, player) => stage.reached ? 'done' : stage.id === player.current ? 'current' : 'next'
   const labelsForStatus = { done: '達成', current: '現在の目標', next: '未達成' }
@@ -89,6 +98,29 @@
     reason.textContent = activity || ''
   }
 
+  function renderTip (player) {
+    const stage = player?.stages.find(stage => stage.id === hovered), button = stageButtons.get(hovered)
+    if (!stage || !button || detail.open) { tip.hidden = true; return }
+    tipTitle.textContent = stage.label
+    tipStatus.dataset.state = stageState(stage, player)
+    tipStatus.textContent = labelsForStatus[tipStatus.dataset.state]
+    const rows = stage.checks ?? []
+    tipChecks.hidden = !rows.length
+    tipChecks.replaceChildren(...checkRows(rows))
+    const activity = stage.id === player.current ? player.reason : null
+    tipReason.hidden = !activity
+    tipReason.textContent = activity || ''
+    tip.hidden = false
+    // Under the label, kept inside the window; above it where there is no room below.
+    const at = button.getBoundingClientRect(), width = tip.offsetWidth, height = tip.offsetHeight
+    const left = Math.max(8, Math.min(at.left, window.innerWidth - width - 8))
+    const top = at.bottom + 6 + height <= window.innerHeight - 8 ? at.bottom + 6 : Math.max(8, at.top - 6 - height)
+    tip.style.left = left + 'px'
+    tip.style.top = top + 'px'
+  }
+  const showTip = id => { hovered = id; renderTip(live?.mode?.player) }
+  const hideTip = id => { if (hovered === id) { hovered = null; tip.hidden = true } }
+
   function renderStages (player) {
     const nextSignature = JSON.stringify([player.current, player.phase, player.reason, player.stages])
     if (signature === nextSignature) return
@@ -107,7 +139,13 @@
         const button = element('button', 'mode-stage-button')
         button.type = 'button'
         button.setAttribute('aria-haspopup', 'dialog')
+        button.setAttribute('aria-describedby', 'mode-stage-tip')
+        button.addEventListener('pointerenter', () => showTip(stage.id))
+        button.addEventListener('pointerleave', () => hideTip(stage.id))
+        button.addEventListener('focus', () => showTip(stage.id))
+        button.addEventListener('blur', () => hideTip(stage.id))
         button.addEventListener('click', () => {
+          hideTip(stage.id)
           selected = stage.id
           renderDetail(live.mode.player)
           detail.showModal()
@@ -122,14 +160,11 @@
       const state = stageState(stage, player)
       button.dataset.state = state
       button.textContent = stage.shortLabel ?? stage.label
-      button.title = stage.label
       button.setAttribute('aria-label', `${stage.label}、${labelsForStatus[state]}`)
       if (state === 'current') button.setAttribute('aria-current', 'step')
       else button.removeAttribute('aria-current')
     }
-    const currentRows = active?.checks ?? []
-    steps.hidden = !currentRows.length
-    steps.replaceChildren(...checkRows(currentRows))
+    if (hovered) renderTip(player)
     if (selected && detail.open) renderDetail(player)
   }
 
@@ -150,6 +185,7 @@
       signature = null
     }
     if (!player && detail.open) detail.close()
+    if (!player) { hovered = null; tip.hidden = true }
     $('step-area').textContent = player ? '02 目標' : quarryText.stepArea
     $('target-heading').textContent = player ? '02 目標' : quarryText.target
     if (!player) { if ($('start').dataset.mode) { $('start').innerHTML = quarryText.start; delete $('start').dataset.mode } return }
