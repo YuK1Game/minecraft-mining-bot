@@ -22,6 +22,7 @@ function achieved (ctx, pending, prepared) {
     return block?.known === true && [pending.open, Number(pending.open)].includes(block.properties?.[property])
   }
   const step = prepared.byId.get(pending.stepId)
+  if (pending.action === 'remove') return step?.kind === 'remove' && require('./waterguard-remove').removalReceived(step, ctx.getBlock)
   if (step) return model.standing(step, ctx.getBlock)
   return pending.action === 'place' && pending.stepId.startsWith('ground:') && block?.known === true && block.name === pending.item && !block.extra?.length
 }
@@ -37,13 +38,16 @@ async function reconcile (ctx, state, prepared) {
   const used = pending.action === 'refill' ? 'minecraft:bucket' : pending.item
   const gained = pending.action === 'refill' ? 'minecraft:water_bucket' : 'minecraft:bucket'
   const consumed = bucket ? (held[used] ?? 0) === (before[used] ?? 0) - 1 && (held[gained] ?? 0) === (before[gained] ?? 0) + 1
-    : pending.action === 'toggle' || (held[used] ?? 0) === (before[used] ?? 0) - 1
+    : ['toggle', 'remove'].includes(pending.action) || (held[used] ?? 0) === (before[used] ?? 0) - 1
   // On the same live connection, only the requested received result plus the
   // inventory conversion reconciles a timed-out transaction. Air alone does
   // not prove a queued transaction was rejected.
   if (complete && consumed) {
+    if (pending.action === 'refill') require('./waterguard-water-ready').recordWaterCheck(ctx, state, {
+      status: 'completed', serverConfirmed: true, stepId: pending.stepId, action: pending.action, position: pending.position, scope: pending.scope
+    })
     delete state.pending
-    state.lastReceipt = { stepId: pending.stepId, action: pending.action, reconciled: true }
+    state.lastReceipt = { stepId: pending.stepId, action: pending.action, reconciled: true, ...(pending.action === 'place' && pending.scope === liveScope(ctx) ? { placed: true } : {}) }
     return save(ctx)
   }
   // A new connection/life cannot carry an old queued packet. Re-observe the
@@ -51,7 +55,7 @@ async function reconcile (ctx, state, prepared) {
   if (pending.scope !== liveScope(ctx)) {
     const step = prepared.byId.get(pending.stepId), cells = step?.cells ?? [pending.position]
     if (!cells.every(p => ctx.getBlock(p.x, p.y, p.z)?.known === true)) return false
-    if (complete || cells.every(p => { const b = ctx.getBlock(p.x, p.y, p.z); return AIR.test(b.name ?? '') && !b.extra?.length }) || bucket && ctx.getBlock(pending.position.x, pending.position.y, pending.position.z)?.known === true) {
+    if (complete || pending.action === 'remove' && step?.expectedCells.every(c => model.matchesCell(c, ctx.getBlock(c.position.x, c.position.y, c.position.z), { ignoreOpen: true })) || cells.every(p => { const b = ctx.getBlock(p.x, p.y, p.z); return AIR.test(b.name ?? '') && !b.extra?.length }) || bucket && ctx.getBlock(pending.position.x, pending.position.y, pending.position.z)?.known === true) {
       delete state.pending
       state.lastReceipt = { stepId: pending.stepId, action: pending.action, revalidated: true }
       return save(ctx)
@@ -73,7 +77,9 @@ function journal (ctx, state, prepared) {
     },
     afterAction: async receipt => {
       if (receipt?.status === 'completed' && receipt.serverConfirmed === true) {
-        state.lastReceipt = { stepId: receipt.stepId, serverConfirmed: true }
+        require('./waterguard-water-ready').recordWaterCheck(ctx, state, receipt)
+        state.lastReceipt = { stepId: receipt.stepId, serverConfirmed: true,
+          ...(state.pending?.action === 'place' && state.pending.stepId === receipt.stepId && state.pending.scope === liveScope(ctx) && !receipt.alreadyDone ? { placed: true } : {}) }
         delete state.pending
         return save(ctx)
       }

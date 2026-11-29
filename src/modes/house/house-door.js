@@ -34,7 +34,7 @@ const REACH = 4.5
 async function openDoor ({ origin, getBlock, useDoor, useBlock = null, walk, getFeet, reach = null, direction = 'enter', aborted = () => false, ladderMove = null, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   if (isWaterguardOrigin(origin)) {
     if (direction === 'enter' && typeof reach === 'function') { try { await reach() } catch {} }
-    const passed = await crossWaterguard({ origin, getBlock, getFeet, walk, useBlock, direction, aborted, ladderMove, now, sleep })
+    const passed = await crossWaterguard({ origin, getBlock, getFeet, walk, useDoor, useBlock, direction, aborted, ladderMove, now, sleep })
     if (!passed && !aborted()) log('プレイヤーモード: 水守の倉庫の通行と扉の閉鎖を確認できません')
     return passed
   }

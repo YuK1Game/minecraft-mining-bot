@@ -1,0 +1,5607 @@
+{
+  "format": "minecraft-mining-bot.semantic-blueprint",
+  "schema_version": "1.0.0",
+  "id": "waterguard-iron-free-starter",
+  "title": "水守の倉庫・鉄なし初期拠点",
+  "metadata": {
+    "design_revision": "starter-v1",
+    "intended_edition": "Minecraft Bedrock",
+    "final_blueprint_id": "waterguard-storage-rooftop",
+    "final_blueprint_file": "waterguard-base.json",
+    "same_origin_and_rotation": true,
+    "in_game_verified": false
+  },
+  "purpose": {
+    "iron_required": 0,
+    "water_required": 0,
+    "mining_return_home": true,
+    "protection": "Dry enclosed early shelter. It is not the water-armoured final defence; gather iron from this usable home before the upgrade."
+  },
+  "coordinate_system": {
+    "unit": "block",
+    "coordinates": "integer_local_cells",
+    "origin": "Northwest floor cell of the main body, at the lower corner of its Y0 block.",
+    "axes": {
+      "x_positive": "east",
+      "y_positive": "up",
+      "z_positive": "south"
+    },
+    "world_transform": {
+      "origin_required": true,
+      "allowed_rotations_degrees": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "direction_and_attachment_rotation_required": true
+    },
+    "floor_block_y": 0,
+    "interior_walk_surface_y": 1,
+    "defensive_roof_block_y": 4,
+    "rooftop_deck_block_y": 5,
+    "rooftop_walk_surface_y": 6,
+    "bounding_box_inclusive": {
+      "min": [
+        0,
+        0,
+        0
+      ],
+      "max": [
+        17,
+        8,
+        16
+      ]
+    },
+    "building_body_size": [
+      17,
+      13
+    ],
+    "building_with_porch_size": [
+      17,
+      17
+    ],
+    "interior_size": [
+      13,
+      3,
+      9
+    ],
+    "bounding_box_note": "The bridge and exterior button extend to X17; the nominal building/porch footprint ends at X16."
+  },
+  "footprint": {
+    "chamber_rectangle_inclusive": {
+      "min": [
+        1,
+        7
+      ],
+      "max": [
+        12,
+        11
+      ]
+    },
+    "chamber_dimensions": [
+      12,
+      5
+    ],
+    "interior_rectangle_inclusive": {
+      "min": [
+        2,
+        8
+      ],
+      "max": [
+        11,
+        10
+      ]
+    },
+    "floor_y": 0,
+    "feet_y": 1,
+    "roof_y": 4,
+    "construction_floor_xz": [
+      [
+        12,
+        6
+      ],
+      [
+        13,
+        6
+      ],
+      [
+        14,
+        6
+      ],
+      [
+        1,
+        7
+      ],
+      [
+        2,
+        7
+      ],
+      [
+        3,
+        7
+      ],
+      [
+        4,
+        7
+      ],
+      [
+        5,
+        7
+      ],
+      [
+        6,
+        7
+      ],
+      [
+        7,
+        7
+      ],
+      [
+        8,
+        7
+      ],
+      [
+        9,
+        7
+      ],
+      [
+        10,
+        7
+      ],
+      [
+        11,
+        7
+      ],
+      [
+        12,
+        7
+      ],
+      [
+        13,
+        7
+      ],
+      [
+        14,
+        7
+      ],
+      [
+        1,
+        8
+      ],
+      [
+        2,
+        8
+      ],
+      [
+        3,
+        8
+      ],
+      [
+        4,
+        8
+      ],
+      [
+        5,
+        8
+      ],
+      [
+        6,
+        8
+      ],
+      [
+        7,
+        8
+      ],
+      [
+        8,
+        8
+      ],
+      [
+        9,
+        8
+      ],
+      [
+        10,
+        8
+      ],
+      [
+        11,
+        8
+      ],
+      [
+        12,
+        8
+      ],
+      [
+        1,
+        9
+      ],
+      [
+        2,
+        9
+      ],
+      [
+        3,
+        9
+      ],
+      [
+        4,
+        9
+      ],
+      [
+        5,
+        9
+      ],
+      [
+        6,
+        9
+      ],
+      [
+        7,
+        9
+      ],
+      [
+        8,
+        9
+      ],
+      [
+        9,
+        9
+      ],
+      [
+        10,
+        9
+      ],
+      [
+        11,
+        9
+      ],
+      [
+        12,
+        9
+      ],
+      [
+        13,
+        9
+      ],
+      [
+        1,
+        10
+      ],
+      [
+        2,
+        10
+      ],
+      [
+        3,
+        10
+      ],
+      [
+        4,
+        10
+      ],
+      [
+        5,
+        10
+      ],
+      [
+        6,
+        10
+      ],
+      [
+        7,
+        10
+      ],
+      [
+        8,
+        10
+      ],
+      [
+        9,
+        10
+      ],
+      [
+        10,
+        10
+      ],
+      [
+        11,
+        10
+      ],
+      [
+        12,
+        10
+      ],
+      [
+        1,
+        11
+      ],
+      [
+        2,
+        11
+      ],
+      [
+        3,
+        11
+      ],
+      [
+        4,
+        11
+      ],
+      [
+        5,
+        11
+      ],
+      [
+        6,
+        11
+      ],
+      [
+        7,
+        11
+      ],
+      [
+        8,
+        11
+      ],
+      [
+        9,
+        11
+      ],
+      [
+        10,
+        11
+      ],
+      [
+        11,
+        11
+      ],
+      [
+        12,
+        11
+      ]
+    ],
+    "reserved_final_footprint": {
+      "main_rectangle_inclusive": {
+        "min": [
+          0,
+          0
+        ],
+        "max": [
+          16,
+          12
+        ]
+      },
+      "porch_rectangle_inclusive": {
+        "min": [
+          10,
+          13
+        ],
+        "max": [
+          16,
+          16
+        ]
+      },
+      "cell_count": 249,
+      "xz_cells": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          8,
+          0
+        ],
+        [
+          9,
+          0
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          13,
+          0
+        ],
+        [
+          14,
+          0
+        ],
+        [
+          15,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          7,
+          1
+        ],
+        [
+          8,
+          1
+        ],
+        [
+          9,
+          1
+        ],
+        [
+          10,
+          1
+        ],
+        [
+          11,
+          1
+        ],
+        [
+          12,
+          1
+        ],
+        [
+          13,
+          1
+        ],
+        [
+          14,
+          1
+        ],
+        [
+          15,
+          1
+        ],
+        [
+          16,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          4,
+          2
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          6,
+          2
+        ],
+        [
+          7,
+          2
+        ],
+        [
+          8,
+          2
+        ],
+        [
+          9,
+          2
+        ],
+        [
+          10,
+          2
+        ],
+        [
+          11,
+          2
+        ],
+        [
+          12,
+          2
+        ],
+        [
+          13,
+          2
+        ],
+        [
+          14,
+          2
+        ],
+        [
+          15,
+          2
+        ],
+        [
+          16,
+          2
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ],
+        [
+          4,
+          3
+        ],
+        [
+          5,
+          3
+        ],
+        [
+          6,
+          3
+        ],
+        [
+          7,
+          3
+        ],
+        [
+          8,
+          3
+        ],
+        [
+          9,
+          3
+        ],
+        [
+          10,
+          3
+        ],
+        [
+          11,
+          3
+        ],
+        [
+          12,
+          3
+        ],
+        [
+          13,
+          3
+        ],
+        [
+          14,
+          3
+        ],
+        [
+          15,
+          3
+        ],
+        [
+          16,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          2,
+          4
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          4,
+          4
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          6,
+          4
+        ],
+        [
+          7,
+          4
+        ],
+        [
+          8,
+          4
+        ],
+        [
+          9,
+          4
+        ],
+        [
+          10,
+          4
+        ],
+        [
+          11,
+          4
+        ],
+        [
+          12,
+          4
+        ],
+        [
+          13,
+          4
+        ],
+        [
+          14,
+          4
+        ],
+        [
+          15,
+          4
+        ],
+        [
+          16,
+          4
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          1,
+          5
+        ],
+        [
+          2,
+          5
+        ],
+        [
+          3,
+          5
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          6,
+          5
+        ],
+        [
+          7,
+          5
+        ],
+        [
+          8,
+          5
+        ],
+        [
+          9,
+          5
+        ],
+        [
+          10,
+          5
+        ],
+        [
+          11,
+          5
+        ],
+        [
+          12,
+          5
+        ],
+        [
+          13,
+          5
+        ],
+        [
+          14,
+          5
+        ],
+        [
+          15,
+          5
+        ],
+        [
+          16,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          1,
+          6
+        ],
+        [
+          2,
+          6
+        ],
+        [
+          3,
+          6
+        ],
+        [
+          4,
+          6
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          6,
+          6
+        ],
+        [
+          7,
+          6
+        ],
+        [
+          8,
+          6
+        ],
+        [
+          9,
+          6
+        ],
+        [
+          10,
+          6
+        ],
+        [
+          11,
+          6
+        ],
+        [
+          12,
+          6
+        ],
+        [
+          13,
+          6
+        ],
+        [
+          14,
+          6
+        ],
+        [
+          15,
+          6
+        ],
+        [
+          16,
+          6
+        ],
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          7
+        ],
+        [
+          2,
+          7
+        ],
+        [
+          3,
+          7
+        ],
+        [
+          4,
+          7
+        ],
+        [
+          5,
+          7
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          7,
+          7
+        ],
+        [
+          8,
+          7
+        ],
+        [
+          9,
+          7
+        ],
+        [
+          10,
+          7
+        ],
+        [
+          11,
+          7
+        ],
+        [
+          12,
+          7
+        ],
+        [
+          13,
+          7
+        ],
+        [
+          14,
+          7
+        ],
+        [
+          15,
+          7
+        ],
+        [
+          16,
+          7
+        ],
+        [
+          0,
+          8
+        ],
+        [
+          1,
+          8
+        ],
+        [
+          2,
+          8
+        ],
+        [
+          3,
+          8
+        ],
+        [
+          4,
+          8
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          6,
+          8
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          8,
+          8
+        ],
+        [
+          9,
+          8
+        ],
+        [
+          10,
+          8
+        ],
+        [
+          11,
+          8
+        ],
+        [
+          12,
+          8
+        ],
+        [
+          13,
+          8
+        ],
+        [
+          14,
+          8
+        ],
+        [
+          15,
+          8
+        ],
+        [
+          16,
+          8
+        ],
+        [
+          0,
+          9
+        ],
+        [
+          1,
+          9
+        ],
+        [
+          2,
+          9
+        ],
+        [
+          3,
+          9
+        ],
+        [
+          4,
+          9
+        ],
+        [
+          5,
+          9
+        ],
+        [
+          6,
+          9
+        ],
+        [
+          7,
+          9
+        ],
+        [
+          8,
+          9
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          10,
+          9
+        ],
+        [
+          11,
+          9
+        ],
+        [
+          12,
+          9
+        ],
+        [
+          13,
+          9
+        ],
+        [
+          14,
+          9
+        ],
+        [
+          15,
+          9
+        ],
+        [
+          16,
+          9
+        ],
+        [
+          0,
+          10
+        ],
+        [
+          1,
+          10
+        ],
+        [
+          2,
+          10
+        ],
+        [
+          3,
+          10
+        ],
+        [
+          4,
+          10
+        ],
+        [
+          5,
+          10
+        ],
+        [
+          6,
+          10
+        ],
+        [
+          7,
+          10
+        ],
+        [
+          8,
+          10
+        ],
+        [
+          9,
+          10
+        ],
+        [
+          10,
+          10
+        ],
+        [
+          11,
+          10
+        ],
+        [
+          12,
+          10
+        ],
+        [
+          13,
+          10
+        ],
+        [
+          14,
+          10
+        ],
+        [
+          15,
+          10
+        ],
+        [
+          16,
+          10
+        ],
+        [
+          0,
+          11
+        ],
+        [
+          1,
+          11
+        ],
+        [
+          2,
+          11
+        ],
+        [
+          3,
+          11
+        ],
+        [
+          4,
+          11
+        ],
+        [
+          5,
+          11
+        ],
+        [
+          6,
+          11
+        ],
+        [
+          7,
+          11
+        ],
+        [
+          8,
+          11
+        ],
+        [
+          9,
+          11
+        ],
+        [
+          10,
+          11
+        ],
+        [
+          11,
+          11
+        ],
+        [
+          12,
+          11
+        ],
+        [
+          13,
+          11
+        ],
+        [
+          14,
+          11
+        ],
+        [
+          15,
+          11
+        ],
+        [
+          16,
+          11
+        ],
+        [
+          0,
+          12
+        ],
+        [
+          1,
+          12
+        ],
+        [
+          2,
+          12
+        ],
+        [
+          3,
+          12
+        ],
+        [
+          4,
+          12
+        ],
+        [
+          5,
+          12
+        ],
+        [
+          6,
+          12
+        ],
+        [
+          7,
+          12
+        ],
+        [
+          8,
+          12
+        ],
+        [
+          9,
+          12
+        ],
+        [
+          10,
+          12
+        ],
+        [
+          11,
+          12
+        ],
+        [
+          12,
+          12
+        ],
+        [
+          13,
+          12
+        ],
+        [
+          14,
+          12
+        ],
+        [
+          15,
+          12
+        ],
+        [
+          16,
+          12
+        ],
+        [
+          10,
+          13
+        ],
+        [
+          11,
+          13
+        ],
+        [
+          12,
+          13
+        ],
+        [
+          13,
+          13
+        ],
+        [
+          14,
+          13
+        ],
+        [
+          15,
+          13
+        ],
+        [
+          16,
+          13
+        ],
+        [
+          10,
+          14
+        ],
+        [
+          11,
+          14
+        ],
+        [
+          12,
+          14
+        ],
+        [
+          13,
+          14
+        ],
+        [
+          14,
+          14
+        ],
+        [
+          15,
+          14
+        ],
+        [
+          16,
+          14
+        ],
+        [
+          10,
+          15
+        ],
+        [
+          11,
+          15
+        ],
+        [
+          12,
+          15
+        ],
+        [
+          13,
+          15
+        ],
+        [
+          14,
+          15
+        ],
+        [
+          15,
+          15
+        ],
+        [
+          16,
+          15
+        ],
+        [
+          10,
+          16
+        ],
+        [
+          11,
+          16
+        ],
+        [
+          12,
+          16
+        ],
+        [
+          13,
+          16
+        ],
+        [
+          14,
+          16
+        ],
+        [
+          15,
+          16
+        ],
+        [
+          16,
+          16
+        ]
+      ],
+      "bridge_position": [
+        17,
+        0,
+        14
+      ]
+    }
+  },
+  "palette": {
+    "slab_upper_dry": {
+      "item": "cobblestone_slab",
+      "shape": "slab",
+      "semantic_state": {
+        "half": "upper",
+        "waterlogged": false
+      }
+    },
+    "cobblestone": {
+      "item": "cobblestone",
+      "shape": "full_block",
+      "semantic_state": {}
+    },
+    "furnace_north": {
+      "item": "furnace",
+      "shape": "full_block",
+      "semantic_state": {
+        "front": "north"
+      }
+    },
+    "crafting_table": {
+      "item": "crafting_table",
+      "shape": "full_block",
+      "semantic_state": {}
+    },
+    "bed_head": {
+      "item": "bed",
+      "shape": "bed",
+      "semantic_state": {
+        "part": "head",
+        "head_direction": "west",
+        "color": "any_consistent",
+        "occupied": false
+      }
+    },
+    "bed_foot": {
+      "item": "bed",
+      "shape": "bed",
+      "semantic_state": {
+        "part": "foot",
+        "head_direction": "west",
+        "color": "any_consistent",
+        "occupied": false
+      }
+    },
+    "chest_south": {
+      "item": "chest",
+      "shape": "chest",
+      "semantic_state": {
+        "front": "south",
+        "waterlogged": false
+      }
+    },
+    "wooden_door_east_lower": {
+      "item": "wooden_door",
+      "shape": "door",
+      "semantic_state": {
+        "wood": "any",
+        "part": "lower",
+        "closed_plane_side": "east",
+        "hinge_side": "north",
+        "open": false,
+        "powered": false
+      }
+    },
+    "wooden_door_east_upper": {
+      "item": "wooden_door",
+      "shape": "door",
+      "semantic_state": {
+        "wood": "any",
+        "part": "upper",
+        "closed_plane_side": "east",
+        "hinge_side": "north",
+        "open": false,
+        "powered": false
+      }
+    },
+    "slab_lower_dry": {
+      "item": "cobblestone_slab",
+      "shape": "slab",
+      "semantic_state": {
+        "half": "lower",
+        "waterlogged": false
+      }
+    },
+    "torch_east": {
+      "item": "torch",
+      "shape": "wall_torch",
+      "semantic_state": {
+        "attachment_face": "east",
+        "waterlogged": false
+      }
+    },
+    "torch_west": {
+      "item": "torch",
+      "shape": "wall_torch",
+      "semantic_state": {
+        "attachment_face": "west",
+        "waterlogged": false
+      }
+    }
+  },
+  "placements": [
+    {
+      "id": "upper_slab-12-0-6",
+      "position": [
+        12,
+        0,
+        6
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-12-0-6",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-13-0-6",
+      "position": [
+        13,
+        0,
+        6
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-13-0-6",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-14-0-6",
+      "position": [
+        14,
+        0,
+        6
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-14-0-6",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-1-0-7",
+      "position": [
+        1,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-1-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-2-0-7",
+      "position": [
+        2,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-2-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-3-0-7",
+      "position": [
+        3,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-3-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-4-0-7",
+      "position": [
+        4,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-4-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-5-0-7",
+      "position": [
+        5,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-5-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-6-0-7",
+      "position": [
+        6,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-6-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-7-0-7",
+      "position": [
+        7,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-7-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-8-0-7",
+      "position": [
+        8,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-8-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-9-0-7",
+      "position": [
+        9,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-9-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-10-0-7",
+      "position": [
+        10,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-10-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-11-0-7",
+      "position": [
+        11,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-11-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-12-0-7",
+      "position": [
+        12,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-12-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-13-0-7",
+      "position": [
+        13,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-13-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-14-0-7",
+      "position": [
+        14,
+        0,
+        7
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-14-0-7",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-1-0-8",
+      "position": [
+        1,
+        0,
+        8
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-1-0-8",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-2-0-8",
+      "position": [
+        2,
+        0,
+        8
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-2-0-8",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-3-0-8",
+      "position": [
+        3,
+        0,
+        8
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-3-0-8",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-4-0-8",
+      "position": [
+        4,
+        0,
+        8
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-4-0-8",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-5-0-8",
+      "position": [
+        5,
+        0,
+        8
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-5-0-8",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-6-0-8",
+      "position": [
+        6,
+        0,
+        8
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-6-0-8",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-7-0-8",
+      "position": [
+        7,
+        0,
+        8
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-7-0-8",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-8-0-8",
+      "position": [
+        8,
+        0,
+        8
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-8-0-8",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-9-0-8",
+      "position": [
+        9,
+        0,
+        8
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-9-0-8",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-10-0-8",
+      "position": [
+        10,
+        0,
+        8
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-10-0-8",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-11-0-8",
+      "position": [
+        11,
+        0,
+        8
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-11-0-8",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-12-0-8",
+      "position": [
+        12,
+        0,
+        8
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-12-0-8",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-1-0-9",
+      "position": [
+        1,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-1-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-2-0-9",
+      "position": [
+        2,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-2-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-3-0-9",
+      "position": [
+        3,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-3-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-4-0-9",
+      "position": [
+        4,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-4-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-5-0-9",
+      "position": [
+        5,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-5-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-6-0-9",
+      "position": [
+        6,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-6-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-7-0-9",
+      "position": [
+        7,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-7-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-8-0-9",
+      "position": [
+        8,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-8-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-9-0-9",
+      "position": [
+        9,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-9-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-10-0-9",
+      "position": [
+        10,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-10-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-11-0-9",
+      "position": [
+        11,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-11-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-12-0-9",
+      "position": [
+        12,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-12-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-13-0-9",
+      "position": [
+        13,
+        0,
+        9
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-13-0-9",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-1-0-10",
+      "position": [
+        1,
+        0,
+        10
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-1-0-10",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-2-0-10",
+      "position": [
+        2,
+        0,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-2-0-10",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-3-0-10",
+      "position": [
+        3,
+        0,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-3-0-10",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-4-0-10",
+      "position": [
+        4,
+        0,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-4-0-10",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-5-0-10",
+      "position": [
+        5,
+        0,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-5-0-10",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-6-0-10",
+      "position": [
+        6,
+        0,
+        10
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-6-0-10",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-7-0-10",
+      "position": [
+        7,
+        0,
+        10
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-7-0-10",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-8-0-10",
+      "position": [
+        8,
+        0,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-8-0-10",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-9-0-10",
+      "position": [
+        9,
+        0,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "floor",
+      "source_object_id": "upper_slab-9-0-10",
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      },
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-10-0-10",
+      "position": [
+        10,
+        0,
+        10
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-10-0-10",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-11-0-10",
+      "position": [
+        11,
+        0,
+        10
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-11-0-10",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-12-0-10",
+      "position": [
+        12,
+        0,
+        10
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-12-0-10",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-1-0-11",
+      "position": [
+        1,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-1-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-2-0-11",
+      "position": [
+        2,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-2-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-3-0-11",
+      "position": [
+        3,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-3-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-4-0-11",
+      "position": [
+        4,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-4-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-5-0-11",
+      "position": [
+        5,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-5-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-6-0-11",
+      "position": [
+        6,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-6-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-7-0-11",
+      "position": [
+        7,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-7-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-8-0-11",
+      "position": [
+        8,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-8-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-9-0-11",
+      "position": [
+        9,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-9-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-10-0-11",
+      "position": [
+        10,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-10-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-11-0-11",
+      "position": [
+        11,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-11-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "upper_slab-12-0-11",
+      "position": [
+        12,
+        0,
+        11
+      ],
+      "palette": "slab_upper_dry",
+      "component": "floor",
+      "source_object_id": "upper_slab-12-0-11",
+      "item_cost": 1,
+      "temporary": false,
+      "reuse_in_final": true
+    },
+    {
+      "id": "furnace-0",
+      "position": [
+        2,
+        1,
+        10
+      ],
+      "palette": "furnace_north",
+      "component": "furniture",
+      "source_object_id": "furnace-0",
+      "item_cost": 1,
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "furnace-1",
+      "position": [
+        3,
+        1,
+        10
+      ],
+      "palette": "furnace_north",
+      "component": "furniture",
+      "source_object_id": "furnace-1",
+      "item_cost": 1,
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "furnace-2",
+      "position": [
+        4,
+        1,
+        10
+      ],
+      "palette": "furnace_north",
+      "component": "furniture",
+      "source_object_id": "furnace-2",
+      "item_cost": 1,
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "crafting-table",
+      "position": [
+        5,
+        1,
+        10
+      ],
+      "palette": "crafting_table",
+      "component": "furniture",
+      "source_object_id": "crafting-table",
+      "item_cost": 1,
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "bed-head",
+      "position": [
+        8,
+        1,
+        10
+      ],
+      "palette": "bed_head",
+      "component": "furniture",
+      "source_object_id": "bed",
+      "item_cost": 0,
+      "assembly_id": "bed",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "bed-foot",
+      "position": [
+        9,
+        1,
+        10
+      ],
+      "palette": "bed_foot",
+      "component": "furniture",
+      "source_object_id": "bed",
+      "item_cost": 1,
+      "assembly_id": "bed",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "chest-2-3-0-west",
+      "position": [
+        8,
+        1,
+        8
+      ],
+      "palette": "chest_south",
+      "component": "storage",
+      "source_object_id": "chest-2-3-0",
+      "item_cost": 1,
+      "assembly_id": "chest-2-3-0",
+      "pair_side": "west",
+      "paired_position": [
+        9,
+        1,
+        8
+      ],
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "chest-2-3-0-east",
+      "position": [
+        9,
+        1,
+        8
+      ],
+      "palette": "chest_south",
+      "component": "storage",
+      "source_object_id": "chest-2-3-0",
+      "item_cost": 1,
+      "assembly_id": "chest-2-3-0",
+      "pair_side": "east",
+      "paired_position": [
+        8,
+        1,
+        8
+      ],
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "chest-2-4-0-west",
+      "position": [
+        10,
+        1,
+        8
+      ],
+      "palette": "chest_south",
+      "component": "storage",
+      "source_object_id": "chest-2-4-0",
+      "item_cost": 1,
+      "assembly_id": "chest-2-4-0",
+      "pair_side": "west",
+      "paired_position": [
+        11,
+        1,
+        8
+      ],
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "chest-2-4-0-east",
+      "position": [
+        11,
+        1,
+        8
+      ],
+      "palette": "chest_south",
+      "component": "storage",
+      "source_object_id": "chest-2-4-0",
+      "item_cost": 1,
+      "assembly_id": "chest-2-4-0",
+      "pair_side": "east",
+      "paired_position": [
+        10,
+        1,
+        8
+      ],
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "starter-wall-1-1-7",
+      "position": [
+        1,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-2-1-7",
+      "position": [
+        2,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-3-1-7",
+      "position": [
+        3,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-4-1-7",
+      "position": [
+        4,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-5-1-7",
+      "position": [
+        5,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-6-1-7",
+      "position": [
+        6,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-7-1-7",
+      "position": [
+        7,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-8-1-7",
+      "position": [
+        8,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-9-1-7",
+      "position": [
+        9,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-10-1-7",
+      "position": [
+        10,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-11-1-7",
+      "position": [
+        11,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-1-7",
+      "position": [
+        12,
+        1,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-1-8",
+      "position": [
+        1,
+        1,
+        8
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-1-8",
+      "position": [
+        12,
+        1,
+        8
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-1-9",
+      "position": [
+        1,
+        1,
+        9
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-1-10",
+      "position": [
+        1,
+        1,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-1-10",
+      "position": [
+        12,
+        1,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-1-11",
+      "position": [
+        1,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-2-1-11",
+      "position": [
+        2,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-3-1-11",
+      "position": [
+        3,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-4-1-11",
+      "position": [
+        4,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-5-1-11",
+      "position": [
+        5,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-6-1-11",
+      "position": [
+        6,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-7-1-11",
+      "position": [
+        7,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-8-1-11",
+      "position": [
+        8,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-9-1-11",
+      "position": [
+        9,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-10-1-11",
+      "position": [
+        10,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-11-1-11",
+      "position": [
+        11,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-1-11",
+      "position": [
+        12,
+        1,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-2-7",
+      "position": [
+        1,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-2-2-7",
+      "position": [
+        2,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-3-2-7",
+      "position": [
+        3,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-4-2-7",
+      "position": [
+        4,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-5-2-7",
+      "position": [
+        5,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-6-2-7",
+      "position": [
+        6,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-7-2-7",
+      "position": [
+        7,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-8-2-7",
+      "position": [
+        8,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-9-2-7",
+      "position": [
+        9,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-10-2-7",
+      "position": [
+        10,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-11-2-7",
+      "position": [
+        11,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-2-7",
+      "position": [
+        12,
+        2,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-2-8",
+      "position": [
+        1,
+        2,
+        8
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-2-8",
+      "position": [
+        12,
+        2,
+        8
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-2-9",
+      "position": [
+        1,
+        2,
+        9
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-2-10",
+      "position": [
+        1,
+        2,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-2-10",
+      "position": [
+        12,
+        2,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-2-11",
+      "position": [
+        1,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-2-2-11",
+      "position": [
+        2,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-3-2-11",
+      "position": [
+        3,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-4-2-11",
+      "position": [
+        4,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-5-2-11",
+      "position": [
+        5,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-6-2-11",
+      "position": [
+        6,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-7-2-11",
+      "position": [
+        7,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-8-2-11",
+      "position": [
+        8,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-9-2-11",
+      "position": [
+        9,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-10-2-11",
+      "position": [
+        10,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-11-2-11",
+      "position": [
+        11,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-2-11",
+      "position": [
+        12,
+        2,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-3-7",
+      "position": [
+        1,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-2-3-7",
+      "position": [
+        2,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-3-3-7",
+      "position": [
+        3,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-4-3-7",
+      "position": [
+        4,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-5-3-7",
+      "position": [
+        5,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-6-3-7",
+      "position": [
+        6,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-7-3-7",
+      "position": [
+        7,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-8-3-7",
+      "position": [
+        8,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-9-3-7",
+      "position": [
+        9,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-10-3-7",
+      "position": [
+        10,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-11-3-7",
+      "position": [
+        11,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-3-7",
+      "position": [
+        12,
+        3,
+        7
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-3-8",
+      "position": [
+        1,
+        3,
+        8
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-3-8",
+      "position": [
+        12,
+        3,
+        8
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-3-9",
+      "position": [
+        1,
+        3,
+        9
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-3-9",
+      "position": [
+        12,
+        3,
+        9
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-3-10",
+      "position": [
+        1,
+        3,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-3-10",
+      "position": [
+        12,
+        3,
+        10
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-1-3-11",
+      "position": [
+        1,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-2-3-11",
+      "position": [
+        2,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-3-3-11",
+      "position": [
+        3,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-4-3-11",
+      "position": [
+        4,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-5-3-11",
+      "position": [
+        5,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-6-3-11",
+      "position": [
+        6,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-7-3-11",
+      "position": [
+        7,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-8-3-11",
+      "position": [
+        8,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-9-3-11",
+      "position": [
+        9,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-10-3-11",
+      "position": [
+        10,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-11-3-11",
+      "position": [
+        11,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-wall-12-3-11",
+      "position": [
+        12,
+        3,
+        11
+      ],
+      "palette": "cobblestone",
+      "component": "starter.wall",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-door-lower",
+      "position": [
+        12,
+        1,
+        9
+      ],
+      "palette": "wooden_door_east_lower",
+      "component": "starter.door",
+      "item_cost": 1,
+      "assembly_id": "starter-door",
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-door-upper",
+      "position": [
+        12,
+        2,
+        9
+      ],
+      "palette": "wooden_door_east_upper",
+      "component": "starter.door",
+      "item_cost": 0,
+      "assembly_id": "starter-door",
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "lower_slab-1-4-7",
+      "position": [
+        1,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-1-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-2-4-7",
+      "position": [
+        2,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-2-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-3-4-7",
+      "position": [
+        3,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-3-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-4-4-7",
+      "position": [
+        4,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-4-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-5-4-7",
+      "position": [
+        5,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-5-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-6-4-7",
+      "position": [
+        6,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-6-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-7-4-7",
+      "position": [
+        7,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-7-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-8-4-7",
+      "position": [
+        8,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-8-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-9-4-7",
+      "position": [
+        9,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-9-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-10-4-7",
+      "position": [
+        10,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-10-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-11-4-7",
+      "position": [
+        11,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-11-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-12-4-7",
+      "position": [
+        12,
+        4,
+        7
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-12-4-7",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-1-4-8",
+      "position": [
+        1,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-1-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-2-4-8",
+      "position": [
+        2,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-2-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-3-4-8",
+      "position": [
+        3,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-3-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-4-4-8",
+      "position": [
+        4,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-4-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-5-4-8",
+      "position": [
+        5,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-5-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-6-4-8",
+      "position": [
+        6,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-6-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-7-4-8",
+      "position": [
+        7,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-7-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-8-4-8",
+      "position": [
+        8,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-8-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-9-4-8",
+      "position": [
+        9,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-9-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-10-4-8",
+      "position": [
+        10,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-10-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-11-4-8",
+      "position": [
+        11,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-11-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-12-4-8",
+      "position": [
+        12,
+        4,
+        8
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-12-4-8",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-1-4-9",
+      "position": [
+        1,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-1-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-2-4-9",
+      "position": [
+        2,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-2-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-3-4-9",
+      "position": [
+        3,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-3-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-4-4-9",
+      "position": [
+        4,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-4-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-5-4-9",
+      "position": [
+        5,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-5-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-6-4-9",
+      "position": [
+        6,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-6-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-7-4-9",
+      "position": [
+        7,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-7-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-8-4-9",
+      "position": [
+        8,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-8-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-9-4-9",
+      "position": [
+        9,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-9-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-10-4-9",
+      "position": [
+        10,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-10-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-11-4-9",
+      "position": [
+        11,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-11-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-12-4-9",
+      "position": [
+        12,
+        4,
+        9
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-12-4-9",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-1-4-10",
+      "position": [
+        1,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-1-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-2-4-10",
+      "position": [
+        2,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-2-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-3-4-10",
+      "position": [
+        3,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-3-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-4-4-10",
+      "position": [
+        4,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-4-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-5-4-10",
+      "position": [
+        5,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-5-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-6-4-10",
+      "position": [
+        6,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-6-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-7-4-10",
+      "position": [
+        7,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-7-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-8-4-10",
+      "position": [
+        8,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-8-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-9-4-10",
+      "position": [
+        9,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-9-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-10-4-10",
+      "position": [
+        10,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-10-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-11-4-10",
+      "position": [
+        11,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-11-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-12-4-10",
+      "position": [
+        12,
+        4,
+        10
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-12-4-10",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": true,
+      "temporary": false
+    },
+    {
+      "id": "lower_slab-1-4-11",
+      "position": [
+        1,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-1-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-2-4-11",
+      "position": [
+        2,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-2-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-3-4-11",
+      "position": [
+        3,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-3-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-4-4-11",
+      "position": [
+        4,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-4-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-5-4-11",
+      "position": [
+        5,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-5-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-6-4-11",
+      "position": [
+        6,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-6-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-7-4-11",
+      "position": [
+        7,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-7-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-8-4-11",
+      "position": [
+        8,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-8-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-9-4-11",
+      "position": [
+        9,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-9-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-10-4-11",
+      "position": [
+        10,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-10-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-11-4-11",
+      "position": [
+        11,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-11-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "lower_slab-12-4-11",
+      "position": [
+        12,
+        4,
+        11
+      ],
+      "palette": "slab_lower_dry",
+      "component": "roof.defensive",
+      "source_object_id": "lower_slab-12-4-11",
+      "item_cost": 1,
+      "role": "wet_roof",
+      "reuse_in_final": false,
+      "temporary": true,
+      "upgrade_action": "lift_for_outer_stair_access_then_reinstall_at_same_position"
+    },
+    {
+      "id": "starter-torch-west",
+      "position": [
+        2,
+        2,
+        9
+      ],
+      "palette": "torch_east",
+      "component": "starter.lighting",
+      "item_cost": 1,
+      "attachment": {
+        "support_position": [
+          1,
+          2,
+          9
+        ],
+        "support_face": "east"
+      },
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-torch-east",
+      "position": [
+        11,
+        2,
+        10
+      ],
+      "palette": "torch_west",
+      "component": "starter.lighting",
+      "item_cost": 1,
+      "attachment": {
+        "support_position": [
+          12,
+          2,
+          10
+        ],
+        "support_face": "west"
+      },
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-torch-outside",
+      "position": [
+        13,
+        2,
+        10
+      ],
+      "palette": "torch_east",
+      "component": "starter.lighting",
+      "item_cost": 1,
+      "attachment": {
+        "support_position": [
+          12,
+          2,
+          10
+        ],
+        "support_face": "east"
+      },
+      "temporary": true,
+      "reuse_in_final": false
+    },
+    {
+      "id": "starter-stair-14-1-6",
+      "position": [
+        14,
+        1,
+        6
+      ],
+      "palette": "cobblestone",
+      "component": "starter.scaffold",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false,
+      "removal_phase": "after_final_access"
+    },
+    {
+      "id": "starter-stair-13-1-6",
+      "position": [
+        13,
+        1,
+        6
+      ],
+      "palette": "cobblestone",
+      "component": "starter.scaffold",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false,
+      "removal_phase": "after_final_access"
+    },
+    {
+      "id": "starter-stair-13-2-6",
+      "position": [
+        13,
+        2,
+        6
+      ],
+      "palette": "cobblestone",
+      "component": "starter.scaffold",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false,
+      "removal_phase": "after_final_access"
+    },
+    {
+      "id": "starter-stair-12-1-6",
+      "position": [
+        12,
+        1,
+        6
+      ],
+      "palette": "cobblestone",
+      "component": "starter.scaffold",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false,
+      "removal_phase": "after_final_access"
+    },
+    {
+      "id": "starter-stair-12-2-6",
+      "position": [
+        12,
+        2,
+        6
+      ],
+      "palette": "cobblestone",
+      "component": "starter.scaffold",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false,
+      "removal_phase": "after_final_access"
+    },
+    {
+      "id": "starter-stair-12-3-6",
+      "position": [
+        12,
+        3,
+        6
+      ],
+      "palette": "cobblestone",
+      "component": "starter.scaffold",
+      "item_cost": 1,
+      "temporary": true,
+      "reuse_in_final": false,
+      "removal_phase": "after_final_access"
+    }
+  ],
+  "assemblies": [
+    {
+      "id": "chest-2-3-0",
+      "type": "double_chest",
+      "rack": "C",
+      "slot_count": 54,
+      "block_ids": [
+        "chest-2-3-0-west",
+        "chest-2-3-0-east"
+      ],
+      "positions": [
+        [
+          8,
+          1,
+          8
+        ],
+        [
+          9,
+          1,
+          8
+        ]
+      ],
+      "front": "south",
+      "front_access": [
+        [
+          8,
+          1,
+          9
+        ],
+        [
+          9,
+          1,
+          9
+        ]
+      ],
+      "storage_suggestion": "探索・ネザー",
+      "placement_order": [
+        "chest-2-3-0-west",
+        "chest-2-3-0-east"
+      ],
+      "completion_requires": [
+        "both_block_updates",
+        "pair_coordinates_match",
+        "open_container_slot_count_54"
+      ]
+    },
+    {
+      "id": "chest-2-4-0",
+      "type": "double_chest",
+      "rack": "C",
+      "slot_count": 54,
+      "block_ids": [
+        "chest-2-4-0-west",
+        "chest-2-4-0-east"
+      ],
+      "positions": [
+        [
+          10,
+          1,
+          8
+        ],
+        [
+          11,
+          1,
+          8
+        ]
+      ],
+      "front": "south",
+      "front_access": [
+        [
+          10,
+          1,
+          9
+        ],
+        [
+          11,
+          1,
+          9
+        ]
+      ],
+      "storage_suggestion": "一時保管",
+      "placement_order": [
+        "chest-2-4-0-west",
+        "chest-2-4-0-east"
+      ],
+      "completion_requires": [
+        "both_block_updates",
+        "pair_coordinates_match",
+        "open_container_slot_count_54"
+      ]
+    },
+    {
+      "id": "bed",
+      "type": "bed",
+      "block_ids": [
+        "bed-head",
+        "bed-foot"
+      ],
+      "positions": [
+        [
+          8,
+          1,
+          10
+        ],
+        [
+          9,
+          1,
+          10
+        ]
+      ],
+      "item_count": 1,
+      "placement_anchor": [
+        9,
+        1,
+        10
+      ],
+      "creates": [
+        "bed-foot",
+        "bed-head"
+      ],
+      "head_direction": "west",
+      "egress_cells": [
+        [
+          8,
+          1,
+          9
+        ],
+        [
+          9,
+          1,
+          9
+        ],
+        [
+          7,
+          1,
+          10
+        ],
+        [
+          10,
+          1,
+          10
+        ]
+      ]
+    },
+    {
+      "id": "starter-door",
+      "type": "wooden_door",
+      "block_ids": [
+        "starter-door-lower",
+        "starter-door-upper"
+      ],
+      "positions": [
+        [
+          12,
+          1,
+          9
+        ],
+        [
+          12,
+          2,
+          9
+        ]
+      ],
+      "placement_anchor": [
+        12,
+        1,
+        9
+      ],
+      "creates": [
+        "starter-door-lower",
+        "starter-door-upper"
+      ],
+      "item_count": 1,
+      "normal_state": "closed",
+      "operator": "direct_interaction"
+    }
+  ],
+  "waterlogging": {
+    "count": 0,
+    "target_block_ids": [],
+    "target_groups": [],
+    "note": "No bucket or water is required at this stage."
+  },
+  "access": {
+    "main_entry": {
+      "door_assembly_id": "starter-door",
+      "approach": [
+        13,
+        1,
+        9
+      ],
+      "interior_landing": [
+        11,
+        1,
+        9
+      ],
+      "normal_state": "closed"
+    },
+    "construction_stairs": {
+      "block_ids": [
+        "starter-stair-14-1-6",
+        "starter-stair-13-1-6",
+        "starter-stair-13-2-6",
+        "starter-stair-12-1-6",
+        "starter-stair-12-2-6",
+        "starter-stair-12-3-6"
+      ],
+      "path": [
+        [
+          14.5,
+          1,
+          7.5
+        ],
+        [
+          14.5,
+          2,
+          6.5
+        ],
+        [
+          13.5,
+          3,
+          6.5
+        ],
+        [
+          12.5,
+          4,
+          6.5
+        ],
+        [
+          12.5,
+          4.5,
+          7.5
+        ]
+      ],
+      "first_roof_cell_id": "lower_slab-12-4-7",
+      "note": "Ordinary received steps rise by 1, 1, 1 and 0.5 blocks. These cells remain in the final interior aisle and stand on dry foundations. Keep them through the shell upgrade until the permanent ladder/collar is received."
+    }
+  },
+  "upgrade": {
+    "same_origin": true,
+    "final_blueprint_id": "waterguard-storage-rooftop",
+    "temporary_block_ids": [
+      "starter-wall-1-1-7",
+      "starter-wall-2-1-7",
+      "starter-wall-3-1-7",
+      "starter-wall-4-1-7",
+      "starter-wall-5-1-7",
+      "starter-wall-6-1-7",
+      "starter-wall-7-1-7",
+      "starter-wall-8-1-7",
+      "starter-wall-9-1-7",
+      "starter-wall-10-1-7",
+      "starter-wall-11-1-7",
+      "starter-wall-12-1-7",
+      "starter-wall-1-1-8",
+      "starter-wall-12-1-8",
+      "starter-wall-1-1-9",
+      "starter-wall-1-1-10",
+      "starter-wall-12-1-10",
+      "starter-wall-1-1-11",
+      "starter-wall-2-1-11",
+      "starter-wall-3-1-11",
+      "starter-wall-4-1-11",
+      "starter-wall-5-1-11",
+      "starter-wall-6-1-11",
+      "starter-wall-7-1-11",
+      "starter-wall-8-1-11",
+      "starter-wall-9-1-11",
+      "starter-wall-10-1-11",
+      "starter-wall-11-1-11",
+      "starter-wall-12-1-11",
+      "starter-wall-1-2-7",
+      "starter-wall-2-2-7",
+      "starter-wall-3-2-7",
+      "starter-wall-4-2-7",
+      "starter-wall-5-2-7",
+      "starter-wall-6-2-7",
+      "starter-wall-7-2-7",
+      "starter-wall-8-2-7",
+      "starter-wall-9-2-7",
+      "starter-wall-10-2-7",
+      "starter-wall-11-2-7",
+      "starter-wall-12-2-7",
+      "starter-wall-1-2-8",
+      "starter-wall-12-2-8",
+      "starter-wall-1-2-9",
+      "starter-wall-1-2-10",
+      "starter-wall-12-2-10",
+      "starter-wall-1-2-11",
+      "starter-wall-2-2-11",
+      "starter-wall-3-2-11",
+      "starter-wall-4-2-11",
+      "starter-wall-5-2-11",
+      "starter-wall-6-2-11",
+      "starter-wall-7-2-11",
+      "starter-wall-8-2-11",
+      "starter-wall-9-2-11",
+      "starter-wall-10-2-11",
+      "starter-wall-11-2-11",
+      "starter-wall-12-2-11",
+      "starter-wall-1-3-7",
+      "starter-wall-2-3-7",
+      "starter-wall-3-3-7",
+      "starter-wall-4-3-7",
+      "starter-wall-5-3-7",
+      "starter-wall-6-3-7",
+      "starter-wall-7-3-7",
+      "starter-wall-8-3-7",
+      "starter-wall-9-3-7",
+      "starter-wall-10-3-7",
+      "starter-wall-11-3-7",
+      "starter-wall-12-3-7",
+      "starter-wall-1-3-8",
+      "starter-wall-12-3-8",
+      "starter-wall-1-3-9",
+      "starter-wall-12-3-9",
+      "starter-wall-1-3-10",
+      "starter-wall-12-3-10",
+      "starter-wall-1-3-11",
+      "starter-wall-2-3-11",
+      "starter-wall-3-3-11",
+      "starter-wall-4-3-11",
+      "starter-wall-5-3-11",
+      "starter-wall-6-3-11",
+      "starter-wall-7-3-11",
+      "starter-wall-8-3-11",
+      "starter-wall-9-3-11",
+      "starter-wall-10-3-11",
+      "starter-wall-11-3-11",
+      "starter-wall-12-3-11",
+      "starter-door-lower",
+      "starter-door-upper",
+      "lower_slab-1-4-7",
+      "lower_slab-1-4-8",
+      "lower_slab-1-4-9",
+      "lower_slab-1-4-10",
+      "lower_slab-1-4-11",
+      "lower_slab-2-4-11",
+      "lower_slab-3-4-11",
+      "lower_slab-4-4-11",
+      "lower_slab-5-4-11",
+      "lower_slab-6-4-11",
+      "lower_slab-7-4-11",
+      "lower_slab-8-4-11",
+      "lower_slab-9-4-11",
+      "lower_slab-10-4-11",
+      "lower_slab-11-4-11",
+      "lower_slab-12-4-11",
+      "starter-torch-west",
+      "starter-torch-east",
+      "starter-torch-outside",
+      "starter-stair-14-1-6",
+      "starter-stair-13-1-6",
+      "starter-stair-13-2-6",
+      "starter-stair-12-1-6",
+      "starter-stair-12-2-6",
+      "starter-stair-12-3-6"
+    ],
+    "retained_block_ids": [
+      "upper_slab-12-0-6",
+      "upper_slab-13-0-6",
+      "upper_slab-14-0-6",
+      "upper_slab-1-0-7",
+      "upper_slab-2-0-7",
+      "upper_slab-3-0-7",
+      "upper_slab-4-0-7",
+      "upper_slab-5-0-7",
+      "upper_slab-6-0-7",
+      "upper_slab-7-0-7",
+      "upper_slab-8-0-7",
+      "upper_slab-9-0-7",
+      "upper_slab-10-0-7",
+      "upper_slab-11-0-7",
+      "upper_slab-12-0-7",
+      "upper_slab-13-0-7",
+      "upper_slab-14-0-7",
+      "upper_slab-1-0-8",
+      "upper_slab-2-0-8",
+      "upper_slab-3-0-8",
+      "upper_slab-4-0-8",
+      "upper_slab-5-0-8",
+      "upper_slab-6-0-8",
+      "upper_slab-7-0-8",
+      "upper_slab-8-0-8",
+      "upper_slab-9-0-8",
+      "upper_slab-10-0-8",
+      "upper_slab-11-0-8",
+      "upper_slab-12-0-8",
+      "upper_slab-1-0-9",
+      "upper_slab-2-0-9",
+      "upper_slab-3-0-9",
+      "upper_slab-4-0-9",
+      "upper_slab-5-0-9",
+      "upper_slab-6-0-9",
+      "upper_slab-7-0-9",
+      "upper_slab-8-0-9",
+      "upper_slab-9-0-9",
+      "upper_slab-10-0-9",
+      "upper_slab-11-0-9",
+      "upper_slab-12-0-9",
+      "upper_slab-13-0-9",
+      "upper_slab-1-0-10",
+      "upper_slab-2-0-10",
+      "upper_slab-3-0-10",
+      "upper_slab-4-0-10",
+      "upper_slab-5-0-10",
+      "upper_slab-6-0-10",
+      "upper_slab-7-0-10",
+      "upper_slab-8-0-10",
+      "upper_slab-9-0-10",
+      "upper_slab-10-0-10",
+      "upper_slab-11-0-10",
+      "upper_slab-12-0-10",
+      "upper_slab-1-0-11",
+      "upper_slab-2-0-11",
+      "upper_slab-3-0-11",
+      "upper_slab-4-0-11",
+      "upper_slab-5-0-11",
+      "upper_slab-6-0-11",
+      "upper_slab-7-0-11",
+      "upper_slab-8-0-11",
+      "upper_slab-9-0-11",
+      "upper_slab-10-0-11",
+      "upper_slab-11-0-11",
+      "upper_slab-12-0-11",
+      "furnace-0",
+      "furnace-1",
+      "furnace-2",
+      "crafting-table",
+      "bed-head",
+      "bed-foot",
+      "chest-2-3-0-west",
+      "chest-2-3-0-east",
+      "chest-2-4-0-west",
+      "chest-2-4-0-east",
+      "lower_slab-2-4-7",
+      "lower_slab-3-4-7",
+      "lower_slab-4-4-7",
+      "lower_slab-5-4-7",
+      "lower_slab-6-4-7",
+      "lower_slab-7-4-7",
+      "lower_slab-8-4-7",
+      "lower_slab-9-4-7",
+      "lower_slab-10-4-7",
+      "lower_slab-11-4-7",
+      "lower_slab-12-4-7",
+      "lower_slab-2-4-8",
+      "lower_slab-3-4-8",
+      "lower_slab-4-4-8",
+      "lower_slab-5-4-8",
+      "lower_slab-6-4-8",
+      "lower_slab-7-4-8",
+      "lower_slab-8-4-8",
+      "lower_slab-9-4-8",
+      "lower_slab-10-4-8",
+      "lower_slab-11-4-8",
+      "lower_slab-12-4-8",
+      "lower_slab-2-4-9",
+      "lower_slab-3-4-9",
+      "lower_slab-4-4-9",
+      "lower_slab-5-4-9",
+      "lower_slab-6-4-9",
+      "lower_slab-7-4-9",
+      "lower_slab-8-4-9",
+      "lower_slab-9-4-9",
+      "lower_slab-10-4-9",
+      "lower_slab-11-4-9",
+      "lower_slab-12-4-9",
+      "lower_slab-2-4-10",
+      "lower_slab-3-4-10",
+      "lower_slab-4-4-10",
+      "lower_slab-5-4-10",
+      "lower_slab-6-4-10",
+      "lower_slab-7-4-10",
+      "lower_slab-8-4-10",
+      "lower_slab-9-4-10",
+      "lower_slab-10-4-10",
+      "lower_slab-11-4-10",
+      "lower_slab-12-4-10"
+    ],
+    "equipment_plinth_ids": [
+      "upper_slab-8-0-8",
+      "upper_slab-9-0-8",
+      "upper_slab-10-0-8",
+      "upper_slab-11-0-8",
+      "upper_slab-2-0-10",
+      "upper_slab-3-0-10",
+      "upper_slab-4-0-10",
+      "upper_slab-5-0-10",
+      "upper_slab-8-0-10",
+      "upper_slab-9-0-10"
+    ],
+    "preconditions": [
+      "starter_closed_home_and_two_received_double_chests_and_spawn_confirmed",
+      "returned_from_mine_with_received_iron",
+      "remaining_closed_core_products_reserved",
+      "full_final_floor_and_containment_received_before_water",
+      "temporary_blocks_have_recorded_placement_ownership"
+    ],
+    "removal_order": [
+      "wooden_door",
+      "west_and_south_roof_edge",
+      "temporary_wall_layers_top_to_bottom",
+      "detached_torches_after_received_support_removal",
+      "after_final_closed_core_and_permanent_ladder_access_construction_stairs_from_floor_top_to_bottom"
+    ],
+    "torch_removal": "The three temporary wall torches detach when their owned backing walls are removed. Confirm received air at each torch cell; do not send a cube-face mining action to a torch and do not count a dropped item as collected until the inventory receipt arrives.",
+    "while_open": "Do not yield to mining until the final core enclosure, usable entrance, facilities, storage and dry return paths are received again.",
+    "protected": "Never remove or relocate the bed, occupied chests, furnaces, crafting table, the thirteen permanent dry support cells, or the received mining entrance.",
+    "roof_edge_reinstallation": "The 16 west/south roof-edge slabs are lifted for access to the upper outward-facing armour stairs, then put back at the same final coordinates. The other 44 roof slabs remain.",
+    "construction_plinth_ids": [
+      "upper_slab-12-0-6",
+      "upper_slab-13-0-6",
+      "upper_slab-14-0-6"
+    ],
+    "scaffold_release_ids": [
+      "ladder-1",
+      "ladder-2",
+      "ladder-3",
+      "ladder-4",
+      "cobblestone-14-4-8",
+      "cobblestone-13-4-9",
+      "cobblestone-15-4-9",
+      "cobblestone-14-4-10"
+    ]
+  },
+  "material_bill": {
+    "items": [
+      {
+        "item": "cobblestone_slab",
+        "count": 113
+      },
+      {
+        "item": "cobblestone",
+        "count": 107
+      },
+      {
+        "item": "furnace",
+        "count": 3
+      },
+      {
+        "item": "crafting_table",
+        "count": 1
+      },
+      {
+        "item": "bed",
+        "count": 1
+      },
+      {
+        "item": "chest",
+        "count": 4
+      },
+      {
+        "item": "wooden_door",
+        "count": 1
+      },
+      {
+        "item": "torch",
+        "count": 3
+      }
+    ],
+    "raw_resources": {
+      "cobblestone": 188,
+      "planks": 47,
+      "minimum_logs": 12,
+      "wool_same_color": 3,
+      "coal_or_charcoal_for_torches": 1,
+      "iron_ingots": 0,
+      "water_buckets": 0
+    },
+    "craft_batches": {
+      "cobblestone_slabs": {
+        "produced": 114,
+        "installed": 113,
+        "spare": 1
+      },
+      "wooden_doors": {
+        "produced": 3,
+        "installed": 1,
+        "spare": 2
+      },
+      "torches": {
+        "produced": 4,
+        "installed": 3,
+        "spare": 1
+      },
+      "sticks": {
+        "produced": 4,
+        "consumed": 1,
+        "spare": 3
+      }
+    },
+    "exclusions": [
+      "Tools and their replacement",
+      "Food",
+      "Fuel for smelting and cooking",
+      "Additional logs and fuel if charcoal supplies the torches",
+      "Terrain-specific levelling/foundation",
+      "Mining shaft and tunnels"
+    ]
+  },
+  "validation": {
+    "placement_cells": 235,
+    "item_placements": 233,
+    "explicit_double_chest_pairs": 2,
+    "iron_required": 0,
+    "waterlogged_count": 0,
+    "permanent_equipment_cells": 10,
+    "temporary_roof_edge_cells": 16,
+    "in_game_verified": false,
+    "permanent_construction_support_cells": 3
+  }
+}

@@ -25,7 +25,7 @@ const RECIPES = {
 const BATCH = { cobblestone: 64, cobblestone_slab: 48, stone_stairs: 32, cobblestone_wall: 18, iron_door: 2, wooden_trapdoor: 11, ladder: 5, torch: 16, chest: 2, furnace: 3, stone_button: 4 }
 const normalize = name => bare(name) === 'wooden_trapdoor' ? 'wooden_trapdoor' : bare(nativeName(name))
 const stopped = ctx => (typeof ctx.cancelled === 'function' && ctx.cancelled()) || (typeof ctx.aborted === 'function' && ctx.aborted()) || ctx.signal?.aborted === true
-const match = (name, row) => name === 'wooden_trapdoor' ? /^(?:minecraft:)(?:trapdoor|(?!iron_)[a-z_]+_trapdoor)$/.test(row.name) : name === 'wool' ? /_wool$/.test(row.name) : kitMatches(name, row)
+const match = (name, row) => ['wooden_trapdoor', 'wooden_door'].includes(name) ? require('./waterguard-state').itemMatches(name, row.name) : name === 'wool' ? /_wool$/.test(row.name) : kitMatches(name, row)
 const count = (name, rows) => {
   if (name === 'wool') {
     const colors = new Map()
@@ -141,7 +141,7 @@ function nextOperation (ctx, name, wanted, view, step, options, depth = 0) {
     return { kind: 'smelt', output: full(name), input: full(input), amount, fuel: fuel ? full(fuel) : null, fuelCount: /coal$/.test(fuel) ? Math.ceil(amount / 8) : Math.ceil(amount / 1.5), inputNeed: name === 'charcoal' ? 'log' : input }
   }
   let recipe = RECIPES[name], output = full(name)
-  if (name === 'wooden_trapdoor') {
+  if (name === 'wooden_trapdoor' || name === 'wooden_door') {
     const kinds = new Map()
     for (const row of view.available) {
       if (!/_(?:planks|log|stem)$/.test(row.name) || /stripped_/.test(row.name)) continue
@@ -149,8 +149,9 @@ function nextOperation (ctx, name, wanted, view, step, options, depth = 0) {
       kinds.set(plank, (kinds.get(plank) ?? 0) + row.count * (/_planks$/.test(row.name) ? 1 : 4))
     }
     const plank = bare([...kinds].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'minecraft:oak_planks')
-    output = full(plank === 'oak_planks' ? 'trapdoor' : plank.replace(/_planks$/, '_trapdoor'))
-    recipe = { output: 2, parts: { [plank]: 6 }, table: true }
+    const door = name === 'wooden_door', suffix = door ? '_door' : '_trapdoor'
+    output = full(plank === 'oak_planks' ? door ? 'wooden_door' : 'trapdoor' : plank.replace(/_planks$/, suffix))
+    recipe = { output: door ? 3 : 2, parts: { [plank]: 6 }, table: true }
   }
   if (!recipe) return acquire(name, wanted)
   const parts = Object.entries(recipe.parts).map(([part, count]) => [part === 'fuel' ? view.free('coal') > 0 ? 'coal' : 'charcoal' : part, count])
@@ -179,15 +180,16 @@ function batchHold (view, name, amount, operation) {
   if (view.free(name) >= amount) return hold
   const partsFor = output => {
     const key = bare(output)
-    if (key === 'wooden_trapdoor') return { planks: 6 }
+    if (key === 'wooden_trapdoor' || key === 'wooden_door') return { planks: 6 }
     if (/^(?:trapdoor|[a-z_]+_trapdoor)$/.test(key) && key !== 'iron_trapdoor') return { [key === 'trapdoor' ? 'oak_planks' : key.replace(/_trapdoor$/, '_planks')]: 6 }
+    if (/_door$/.test(key) && key !== 'iron_door') return { [key.replace(/_door$/, '_planks')]: 6 }
     if (/_planks$/.test(key)) return { [key.replace(/_planks$/, '_log')]: 1 }
     return RECIPES[key]?.parts ?? {}
   }
   const takeParts = (output, times) => {
     for (const [part, each] of Object.entries(partsFor(output))) keep(part === 'fuel' ? view.free('coal') > 0 ? 'coal' : 'charcoal' : part, each * times)
   }
-  const yields = RECIPES[name]?.output ?? (name === 'wooden_trapdoor' ? 2 : 1)
+  const yields = RECIPES[name]?.output ?? (name === 'wooden_trapdoor' ? 2 : name === 'wooden_door' ? 3 : 1)
   takeParts(name, Math.max(1, Math.ceil(amount / yields)))
   if (operation?.kind === 'craft') takeParts(operation.output, operation.times)
   if (operation?.kind === 'smelt') {
@@ -198,7 +200,7 @@ function batchHold (view, name, amount, operation) {
 }
 
 function planWaterguardSupply (ctx, step, options = {}) {
-  if (step.kind === 'toggle') return { ready: true, item: null, reason: '開閉する部材を確認しました。' }
+  if (step.kind === 'toggle' || step.kind === 'remove') return { ready: true, item: null, reason: '操作する部材を確認しました。' }
   const view = supplyView(ctx, options)
   if (!view) return { ready: false, reason: '建築資材の受信済み所持品を確認します。', code: 'WATERGUARD_INVENTORY_UNKNOWN' }
   const name = step.kind === 'waterlog' ? 'water_bucket' : normalize(step.nativeItem ?? step.item)
@@ -208,8 +210,11 @@ function planWaterguardSupply (ctx, step, options = {}) {
   }
   const targetName = name === 'water_bucket' ? 'bucket' : name
   const available = view.available.find(row => row.count > 0 && match(targetName, row))
-  const minimum = Math.min(64, Math.max(1, Number.isSafeInteger(options.minimum) ? options.minimum : 1))
-  const amount = Math.min(64, Math.max(minimum, Number.isSafeInteger(options.amount) ? options.amount : BATCH[targetName] ?? 1))
+  // The enclosure upgrade preflights its entire remaining unit before the
+  // first partition is removed. Actual craft/acquire operations remain bounded.
+  const maximum = options.enclosureBundle === true ? 36 * 64 : 64
+  const minimum = Math.min(maximum, Math.max(1, Number.isSafeInteger(options.minimum) ? options.minimum : 1))
+  const amount = Math.min(maximum, Math.max(minimum, Number.isSafeInteger(options.amount) ? options.amount : BATCH[targetName] ?? 1))
   if (available && view.free(targetName) >= minimum) return { ready: true, item: available.name, usable: view.free(targetName), reason: '採掘用の保持量を残した建築資材を確認しました。', reserve: view.keep, hold: batchHold(view, targetName, amount, null) }
   const operation = nextOperation(ctx, targetName, amount, view, step, options)
   return { ready: false, item: full(targetName), amount, reserve: view.keep, materialLimits: view.materialLimits, operation, hold: batchHold(view, targetName, amount, operation),

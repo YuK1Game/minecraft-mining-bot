@@ -9,12 +9,13 @@ const { bedOf } = require('../src/modes/house/house-spawn')
 const { accessLayout } = require('../src/modes/house/waterguard-access')
 const { liveScope } = require('../src/modes/house/waterguard-journal')
 const { waterguardWorld } = require('./helpers/waterguard-world')
+const { starterWorld } = require('./helpers/waterguard-starter-world')
 const model = require('../src/modes/house/waterguard-blueprint')
 
 // Real bed use and the pinned protocol's decoded spawn notification. The
 // fixture peer supplies packets and walking; no request is a spawn receipt.
-function fixture (t) {
-  const w = waterguardWorld(), bed = bedOf(w.origin), shared = {}, writes = [], transactions = [], packets = []
+function fixture (t, w = waterguardWorld()) {
+  const bed = bedOf(w.origin), shared = {}, writes = [], transactions = [], packets = []
   let clock = 1000, cancelled = false, running = false, onUse = () => {}, onWait = () => {}
   let feet = { ...accessLayout(w.origin).bottom }
   const registry = require('prismarine-registry')('bedrock_1.26.60')
@@ -60,6 +61,17 @@ test('new-home adoption requires a fresh decoded player spawn notice from the be
   assert.equal(f.progress.spawnReceipt.dimension, 0)
   assert.equal(f.progress.spawnReceipt.scope, liveScope(f.ctx))
   assert.equal(f.shared.playerHouse.spawn, true)
+})
+
+test('the dry starter bed is actually usable inside its walls and keeps its wooden-entry stage on adoption', async t => {
+  const f = fixture(t, starterWorld())
+  f.use(() => f.receive())
+  assert.equal(await adoptWaterguard(f.ctx, f.progress), true)
+  assert.equal(f.transactions.length, 1)
+  assert.deepEqual(f.transactions[0].data.block_position, f.bed)
+  assert.equal(f.writes[0].data.origin.constructionStage, 'starter')
+  assert.equal(f.shared.playerHouse.origin.constructionStage, 'starter')
+  assert.equal(f.progress.spawnReceipt.type, 'player')
 })
 
 test('a cached matching notice and the actual bed-use request alone cannot adopt a new home', async t => {

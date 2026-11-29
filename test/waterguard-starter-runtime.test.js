@@ -1,0 +1,111 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { builderWorld } = require('./helpers/waterguard-builder-world')
+const { runWaterguard, progressOf } = require('../src/modes/house/waterguard-runtime')
+const model = require('../src/modes/house/waterguard-blueprint')
+const starter = require('../src/modes/house/waterguard-starter-blueprint')
+const { liveScope } = require('../src/modes/house/waterguard-journal')
+const { MAX_VISIT_PLACEMENTS } = require('../src/modes/house/waterguard-schedule')
+
+test('empty plot builds the entire iron-free starter through real executor, received navigation, chests and spawn before releasing the bucket request', async t => {
+  const w = builderWorld(t), state = progressOf(w.ctx)
+  state.materialRequest = { name: 'iron_ingot', target: 9, active: true }
+  const selected = await runWaterguard(w.ctx, { findSite: async () => ({ ...w.origin }) })
+  assert.equal(selected.code, 'WATERGUARD_SITE_SELECTED')
+  let result
+  for (let tick = 0; tick < 250 && !state.starter.ready; tick++) {
+    result = await runWaterguard(w.ctx)
+    assert.ok(['WATERGUARD_PROGRESS', 'WATERGUARD_VERIFY_STORAGE', 'WATERGUARD_STARTER_READY'].includes(result?.code), JSON.stringify({ tick, result, feet: w.feet(), failures: state.failures, lines: w.lines.slice(-3) }))
+    assert.equal(w.asked.length, 0, 'all iron-independent products are already received; no ore, bucket or other supply trip precedes home')
+  }
+  assert.equal(result.code, 'WATERGUARD_STARTER_READY')
+  assert.equal(starter.inspect(w.getBlock, state.origin).geometryComplete, true)
+  assert.equal(w.places.length, w.dry.steps.length)
+  assert.equal(state.starter.owned.length, w.dry.temporarySteps.length)
+  assert.equal(state.verifiedPairs.length, 2)
+  assert.equal(w.ctx.memory.early.spawnReady, true)
+  assert.equal(w.writes.length, 2)
+  assert.equal(w.ctx.shared.playerHouse.origin.constructionStage, 'starter')
+  assert.equal(state.visit.exhausted, true, 'initial safety work releases the ordinary mining objective')
+  assert.equal(w.places.filter(step => /iron|bucket/.test(step.name)).length, 0)
+  assert.equal(state.materialRequest.name, 'iron_ingot')
+  assert.equal((await runWaterguard(w.ctx)).code, 'WATERGUARD_MATERIAL')
+  assert.deepEqual(w.asked, [['iron_ingot', 9]])
+  assert.equal(w.ctx.waterguardGather, true, 'a confirmed home releases planned mining for later construction supply')
+})
+
+function adopted (w) {
+  const state = progressOf(w.ctx)
+  Object.assign(state, { origin: w.origin, operational: true, adopted: true,
+    starter: { version: 1, hash: starter.HASH, ready: true, owned: w.dry.temporarySteps.map(step => step.id), upgrade: { started: false, completed: false } },
+    verifiedPairs: w.dry.chestPairs.map(pair => ({ ...pair[0].position })), verificationScope: liveScope(w.ctx),
+    visit: { startedAt: 1000, activeMs: 180000, placed: MAX_VISIT_PLACEMENTS, exhausted: true }, wasAway: false })
+  w.ctx.shared.playerHouse = { origin: { ...w.origin }, operational: true, spawn: true, done: false }
+  w.ctx.memory.early.spawnReady = true
+  return state
+}
+
+test('starter damage repairs only the dry plan after the return budget and before a queued iron upgrade request', async t => {
+  const w = builderWorld(t, { built: true }), state = adopted(w)
+  const wall = w.dry.temporarySteps.find(step => step.component === 'starter.wall' && step.local.x === 12 && step.local.y === 1 && step.local.z === 10)
+  w.put(wall.position, 'air')
+  state.materialRequest = { name: 'iron_ingot', target: 9, active: true, upgrade: true }
+  const result = await runWaterguard(w.ctx)
+  assert.equal(result.code, 'WATERGUARD_PROGRESS', JSON.stringify(result))
+  assert.equal(model.standing(wall, w.getBlock), true)
+  assert.equal(w.places.length, 1)
+  assert.equal(w.places[0].stepId, wall.id)
+  assert.equal(w.asked.length, 0)
+  assert.equal(state.starter.repairDeferredRequest.name, 'iron_ingot')
+  delete state.starter.repairDeferredRequest
+  assert.equal(await runWaterguard(w.ctx), null, 'an unfinished final 1160-step core cannot be mistaken for damage to the dry home')
+})
+
+test('an unknown dry core holds repair without placing, requesting iron or promoting final geometry', async t => {
+  const w = builderWorld(t, { built: true }), state = adopted(w)
+  const roof = w.dry.temporarySteps.find(step => step.component === 'roof.defensive'), get = w.ctx.getBlock
+  w.ctx.getBlock = (x, y, z) => x === roof.position.x && y === roof.position.y && z === roof.position.z ? { known: false } : get(x, y, z)
+  const result = await runWaterguard(w.ctx)
+  assert.equal(result.phase, 'waiting')
+  assert.equal(w.places.length, 0)
+  assert.equal(w.asked.length, 0)
+  assert.equal(state.origin.constructionStage, 'starter')
+})
+
+test('a restart inside first adoption completes the starter-ready checkpoint even after the initial visit budget', async t => {
+  const w = builderWorld(t, { built: true }), state = adopted(w)
+  state.starter.ready = false
+  const out = await runWaterguard(w.ctx)
+  assert.equal(out.code, 'WATERGUARD_STARTER_READY', JSON.stringify(out))
+  assert.equal(state.starter.ready, true)
+  assert.equal(state.adopted, true)
+  assert.equal(w.places.length, 0)
+  assert.equal(w.asked.length, 0)
+})
+
+test('a matching block arriving before the builder sends its action never fabricates temporary demolition ownership', async t => {
+  const w = builderWorld(t, { built: true }), state = adopted(w)
+  const wall = w.dry.temporarySteps.find(step => step.component === 'starter.wall' && step.local.y === 1)
+  state.starter.owned = state.starter.owned.filter(id => id !== wall.id)
+  w.put(wall.position, 'air')
+  const out = await runWaterguard(w.ctx, { execute: async (ctx, step) => {
+    assert.equal(step.id, wall.id)
+    for (const cell of step.expectedCells) w.put(cell.position, cell.nativeItem.replace(/^minecraft:/, ''), model.propertiesFor(cell))
+    return { status: 'completed', serverConfirmed: true, alreadyDone: true, stepId: step.id }
+  } })
+  assert.equal(out.code, 'WATERGUARD_PROGRESS')
+  assert.equal(state.starter.owned.includes(wall.id), false)
+  assert.notEqual(state.lastReceipt.placed, true)
+})
+
+test('compatible old full-base checkpoints migrate hash without inventing starter demolition ownership', async t => {
+  const w = builderWorld(t), state = progressOf(w.ctx)
+  Object.assign(state, { origin: { ...w.full.origin }, operational: true, adopted: true, hash: model.LEGACY_HASHES[0], done: true })
+  w.ctx.shared.playerHouse = { origin: { ...w.full.origin }, operational: true, done: true, spawn: true }
+  await runWaterguard(w.ctx, { capacityOnly: true })
+  assert.equal(state.hash, model.HASH)
+  assert.equal(state.starter, undefined)
+  assert.equal(w.digs.length, 0)
+})

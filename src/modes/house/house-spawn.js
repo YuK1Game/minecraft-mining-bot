@@ -9,7 +9,7 @@ const { standable } = require('./house-steps')
 const waterguard = require('./waterguard-blueprint')
 
 // Chest A's first block in the blueprint (b_3_1_1): origin + (3, 1, 1).
-const chestOf = origin => waterguard.isWaterguardOrigin(origin) ? waterguard.chestPairs(origin)[0]?.[0]?.position ?? null : ({ x: origin.x + 3, y: origin.y + 1, z: origin.z + 1 })
+const chestOf = origin => waterguard.isWaterguardOrigin(origin) ? require('./house-large-chests').chestPairs(origin)[0]?.[0]?.position ?? null : ({ x: origin.x + 3, y: origin.y + 1, z: origin.z + 1 })
 const bedOf = origin => placements(origin).find(step => ['white_bed', 'bed'].includes(step.item))?.position ?? null
 
 // Stands from which the bed may be used: received ground within 3 blocks of

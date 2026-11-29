@@ -33,6 +33,7 @@ const CRAFTED = new Set(['white_bed', 'bed', 'chest', 'furnace', 'oak_door', 'oa
 const read = (getBlock, cell) => getBlock(cell.x, cell.y, cell.z)
 // One blueprint step in the received world.
 function stepState (getBlock, step) {
+  if (step.expectedCells && waterguard.standing(step, getBlock)) return 'standing'
   let unknown = false
   for (const [index, cell] of step.cells.entries()) {
     const block = read(getBlock, cell)
@@ -75,9 +76,9 @@ function facility (getBlock, origin, name, { spent = () => false, prefer = null 
   const same = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.z === b.z
   const dense = waterguard.isWaterguardOrigin(origin)
   const steps_ = placements(origin)
-  const doors = name === 'entrance' ? dense ? steps_.filter(step => step.item === 'iron_door').sort((a, b) => Number(b.assemblyId === 'outer-door') - Number(a.assemblyId === 'outer-door')) : [steps_.find(step => step.id === DOOR)] : []
+  const doors = name === 'entrance' ? dense ? steps_.filter(step => step.expectedCells?.[0]?.shape === 'door').sort((a, b) => Number(b.assemblyId === 'outer-door') - Number(a.assemblyId === 'outer-door')) : [steps_.find(step => step.id === DOOR)] : []
   const seen = groups(origin, name).map((steps, index) => {
-    if (dense && name === 'entrance') {
+    if (dense && name === 'entrance' && origin.constructionStage !== 'starter') {
       const present = new Set(doors.filter(door => getBlock(door.position.x, door.position.y, door.position.z)?.name === 'minecraft:iron_door').map(door => door.assemblyId))
       const buttons = new Set(waterguard.assemblies(origin).filter(assembly => present.has(assembly.id)).flatMap(assembly => assembly.button_ids ?? []))
       steps = [...steps, ...steps_.filter(step => buttons.has(step.id))]

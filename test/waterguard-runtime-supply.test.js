@@ -65,6 +65,7 @@ test('bootstrap ground supply records one bounded mining request and consumes on
   assert.equal(out.code, 'WATERGUARD_MATERIAL')
   assert.deepEqual(f.state.materialRequest, { name: 'cobblestone', target: 128, active: true })
   assert.deepEqual(f.calls.filter(call => call[0] === 'acquire'), [['acquire', 'cobblestone', 128]])
+  assert.equal(f.ctx.waterguardGather, false, 'the first home uses surface stone before it can commission a branch mine')
   assert.equal(f.calls.some(call => call[0] === 'place'), false)
   f.ctx.supplies.acquire = async (name, target) => { f.set(name, target); return { done: true } }
   out = await runWaterguard(f.ctx, { execute: f.execute })
@@ -76,6 +77,18 @@ test('bootstrap ground supply records one bounded mining request and consumes on
   assert.equal(f.state.pending, undefined)
   assert.equal(f.state.confirmedActions, 1)
   assert.equal(f.saves.some(save => save.pending?.stepId.startsWith('ground:')), true)
+})
+
+test('a saved bucket ingredient request cannot bypass the iron-free starter from the production builder entry', async () => {
+  const f = fixture()
+  f.state.materialRequest = { name: 'iron_ingot', target: 9, active: true }
+  const out = await runWaterguard(f.ctx, { execute: f.execute })
+  assert.equal(out.code, 'WATERGUARD_MATERIAL')
+  assert.equal(f.state.origin.constructionStage, 'starter')
+  assert.equal(f.state.operational, false)
+  assert.equal(f.calls.some(call => call[0] === 'acquire' && ['iron_ingot', 'raw_iron', 'bucket', 'water_bucket'].includes(call[1])), false)
+  assert.equal(f.state.starter.deferredRequest.name, 'iron_ingot')
+  assert.equal(f.state.materialRequest.name, 'cobblestone')
 })
 
 test('an unfinished diamond request is kept, and a fulfilled persistent request no longer blocks the building batch', async () => {

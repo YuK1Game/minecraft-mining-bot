@@ -3,6 +3,8 @@
 // Access follows the blueprint's two-door passage. A sent click, a route
 // preview, and elapsed button time never stand in for received block/feet state.
 const model = require('./waterguard-blueprint')
+const starter = require('./waterguard-starter-blueprint')
+const starterAccess = require('./waterguard-starter-access')
 const { low } = require('../low-block')
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const DELTA = { east: [1, 0], west: [-1, 0], south: [0, 1], north: [0, -1] }
@@ -20,20 +22,24 @@ function localFeet (origin, feet) {
 }
 
 function waterguardInside (origin, feet) {
+  if (starter.isStarter(origin)) return starterAccess.inside(origin, feet)
   const p = localFeet(origin, feet)
   return !!p && p.y >= 0 && p.y < 9 && (p.x >= 0 && p.x < 17 && p.z >= 0 && p.z < 13 || p.x >= 10 && p.x < 17 && p.z >= 13 && p.z < 17)
 }
 
 function waterguardRoom (origin, feet) {
+  if (starter.isStarter(origin)) return starterAccess.room(origin, feet)
   const p = localFeet(origin, feet)
   return !!p && p.x >= 1 && p.x < 16 && p.z >= 1 && p.z < 11 && p.y >= 1 && p.y < 4
 }
 
 function entryFloorCells (origin) {
+  if (starter.isStarter(origin)) return starterAccess.entryFloorCells(origin)
   return [[17, 0, 14], [16, 0, 14], [15, 0, 14], [14, 0, 14], [13, 0, 14], [13, 0, 13], [13, 0, 12], [13, 0, 11], [13, 0, 10]].map(at => model.transform(at, origin))
 }
 
 function accessLayout (origin) {
+  if (starter.isStarter(origin)) return starterAccess.layout(origin)
   const steps = model.placements(origin)
   const by = id => steps.find(step => step.id === id)
   const door = id => {
@@ -52,6 +58,7 @@ function standKnown (getBlock, feet) {
 }
 
 function entranceStands (getBlock, origin) {
+  if (starter.isStarter(origin)) return starterAccess.entranceStands(getBlock, origin)
   const { outer, inner } = accessLayout(origin)
   return { outside: standKnown(getBlock, outer.outside) ? outer.outside : null, entry: standKnown(getBlock, inner.inside) ? inner.inside : null }
 }
@@ -105,6 +112,7 @@ async function crossDoor (ctx, door, other, entering) {
 }
 
 async function roofAccess (options) {
+  if (starter.isStarter(options.origin)) return false
   const ctx = { aborted: () => false, now: Date.now, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)), ...options }
   const { origin, getBlock, getFeet, useBlock, ladderMove, direction = 'up' } = ctx
   if (typeof ladderMove !== 'function' || typeof useBlock !== 'function' || ctx.aborted()) return false
@@ -128,6 +136,7 @@ async function roofAccess (options) {
 }
 
 async function crossWaterguard (options) {
+  if (starter.isStarter(options.origin)) return starterAccess.cross(options)
   const ctx = { aborted: () => false, now: Date.now, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)), ...options }
   const { origin, getFeet, direction = 'enter' } = ctx, entering = direction !== 'leave', layout = accessLayout(origin)
   if (!getFeet() || ctx.aborted()) return false

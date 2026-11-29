@@ -12,6 +12,7 @@ const LEFT = Object.freeze({ north: 'west', west: 'south', south: 'east', east: 
 const DOOR_DIRECTION = Object.freeze({ north: 'east', east: 'south', south: 'west', west: 'north' })
 const NATIVE = Object.freeze({ cobblestone_stairs: 'stone_stairs', wooden_trapdoor: 'trapdoor' })
 const WOOD_TRAPDOOR = /^(?:trapdoor|(?:oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)_trapdoor)$/
+const WOOD_DOOR = /^(?:wooden_door|(?:oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)_door)$/
 const short = name => String(name ?? '').replace(/^minecraft:/, '')
 const nativeName = item => `minecraft:${NATIVE[short(item)] ?? short(item)}`
 const value = value => value?.value ?? value
@@ -44,6 +45,7 @@ function propertiesFor (cell, { open, ignoreOpen = false, ignoreOccupancy = fals
 function itemMatches (item, name) {
   const expected = short(item), actual = short(name)
   if (expected === 'wooden_trapdoor') return WOOD_TRAPDOOR.test(actual)
+  if (expected === 'wooden_door') return WOOD_DOOR.test(actual)
   if (expected === 'furnace') return /^(?:lit_)?furnace$/.test(actual)
   return short(nativeName(expected)) === actual
 }

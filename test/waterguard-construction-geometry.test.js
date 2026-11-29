@@ -52,7 +52,7 @@ test('every ordered construction operation retains a received standing floor and
     }
     counts[step.kind]++
   }
-  assert.equal(counts.place, 1376); assert.equal(counts.waterlog, 626); assert.equal(counts.toggle, 11)
+  assert.equal(counts.place, 1376); assert.equal(counts.waterlog, 613); assert.equal(counts.toggle, 11)
   assert.deepEqual(failures, [], `${failures.length} construction operations are inaccessible: ${JSON.stringify(failures.slice(0, 14))}`)
   assert.equal(model.inspect(read, origin).geometryComplete, true)
 })

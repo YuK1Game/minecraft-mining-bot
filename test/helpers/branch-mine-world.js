@@ -13,7 +13,7 @@ const {ladderPlan}=require('../../src/movement/ladder-geometry')
 const key=p=>`${p.x},${p.y},${p.z}`
 const block=(name,properties={})=>({known:true,name:'minecraft:'+name,boundingBox:/^(?:air|torch|ladder)$/.test(name)?'empty':'block',properties,extra:[]})
 
-function createMineWorld(t){
+function createMineWorld(t,{extraChestPairs=[]}={}){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'branch-execution-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
   const plan=createMineGeometry({scope:{profile:'test',realmId:'r',dimension:'overworld'},anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:66,lowerY:60,width:12,length:12})
   const overrides=new Map(),digs=[],places=[],walks=[],climbs=[],saved=[],lines=[],opened=[],boxes=new Map()
@@ -32,6 +32,12 @@ function createMineWorld(t){
   const visible=p=>{
     if(getBlock(p.x,p.y,p.z).known!==true || dryAir(p))return false
     const eye={...feet(),y:feet().y+1.62}
+    // Owned construction uses its received slab/door/full-block face. The
+    // older centre-distance approximation can reject an actual near face.
+    if(p.accessPreparation==='waterguard_temporary'){
+      const face=require('../../src/actions/waterguard-owned-removal').temporaryAim({eye,target:p,world:{getBlock}})
+      return !!face && face.distance<=4.5
+    }
     if(Math.hypot(p.x+.5-eye.x,p.y+.5-eye.y,p.z+.5-eye.z)>4.7)return false
     return [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].some(([x,y,z])=>dryAir({x:p.x+x,y:p.y+y,z:p.z+z}))
   }
@@ -59,7 +65,7 @@ function createMineWorld(t){
       onMine?.(p)
     }},
     chest:{snapshot:()=>chestView,open:async position=>{
-      const pair=plan.storage.flatMap(room=>room.pairs).find(pair=>pair.positions.some(p=>key(p)===key(position)))
+      const pair=[...plan.storage.flatMap(room=>room.pairs),...extraChestPairs].find(pair=>pair.positions.some(p=>key(p)===key(position)))
       if(!pair || !pair.positions.every(p=>getBlock(p.x,p.y,p.z).name==='minecraft:chest') || !visible(position))throw Error('chest unreachable or not received')
       if(!boxes.has(pair.id))boxes.set(pair.id,Array.from({length:54},(_,slot)=>({known:true,slot,count:0,name:null})))
       chestView={window:{id:1,epoch:++epoch,scope:'fixture',position:{...position},slotCount:54},contentsKnown:true,slots:boxes.get(pair.id)};opened.push(pair.id);return {windowId:1}

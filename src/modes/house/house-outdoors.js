@@ -14,10 +14,11 @@ const { inside } = require('./house-exit')
 const { doorOf } = require('./house-door')
 const model = require('./waterguard-blueprint')
 const { accessLayout } = require('./waterguard-access')
+const { routingHouse } = require('./waterguard-home-access')
 
 // The house with walls round its doorway. An open foundation or a site with these walls missing has no exit to use.
 function enclosedHome (ctx) {
-  const house = ctx.shared?.playerHouse
+  const house = routingHouse(ctx)
   if (!house?.origin || ctx.runtime?.raw?.()?.dimension !== 'overworld') return null
   if (model.isWaterguardOrigin(house.origin)) {
     const { inner, outer } = accessLayout(house.origin)

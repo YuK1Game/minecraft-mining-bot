@@ -9,6 +9,7 @@ const standing = (step, getBlock) => step.expectedCells ? waterguard.standing(st
 
 // These are blueprint pairs only. Actual joining is proved by opening them.
 function chestPairs (origin) {
+  if (origin?.constructionStage === 'starter' && waterguard.isWaterguardOrigin(origin)) return require('./waterguard-starter-blueprint').plan(origin).chestPairs
   if (waterguard.isWaterguardOrigin(origin)) return waterguard.chestPairs(origin)
   const chests = placements(origin).filter(step => step.item === 'chest')
   const used = new Set(), pairs = []

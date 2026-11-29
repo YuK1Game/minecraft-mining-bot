@@ -1,0 +1,91 @@
+'use strict'
+
+// The regular mining action only admits the exact temporary construction
+// cell named by a saved Waterguard removal intention. A blueprint coordinate
+// or a matching block alone never grants permission to demolish it.
+const model = require('../modes/house/waterguard-blueprint')
+const starter = require('../modes/house/waterguard-starter-blueprint')
+const { stationScope } = require('./station-recovery')
+const { toolState } = require('../quarry/quarry-rules')
+const { DISPOSABLE_MAX_TIER } = require('../modes/dig-tool')
+const { visibleWaterguardFace, receivedFaceContains, NORMAL } = require('./waterguard-geometry')
+const { interactionSightError } = require('./interaction-sight')
+const AIR = /^minecraft:(?:air|cave_air|void_air)$/
+const same = (a, b) => ['x', 'y', 'z'].every(axis => a?.[axis] === b?.[axis])
+const fail = message => { throw new Error(`Waterguard temporary removal: ${message}`) }
+const originOf = origin => ({ x: origin.x, y: origin.y, z: origin.z, rotation: origin.rotation ?? 0, blueprint: model.ID })
+const ownershipKey = (origin, sourceId) => `${starter.HASH}:${origin.x},${origin.y},${origin.z}:${origin.rotation ?? 0}:${sourceId}`
+
+function temporaryScope (state) {
+  stationScope(state) // Same observed inventory, connection and living-player prerequisites.
+  if (state.dimension !== 'overworld') fail('the construction is in the overworld')
+  return JSON.stringify([state.profile, state.realm.id, state.dimension, state.connectionId, state.startedAt, String(state.runtimeEntityId), state.lifecycle.deathId])
+}
+
+function temporaryTarget (value) {
+  const origin = value?.origin
+  if (value?.accessPreparation !== 'waterguard_temporary' ||
+      !['x', 'y', 'z'].every(axis => Number.isSafeInteger(value?.[axis]) && Math.abs(value[axis]) <= 30000000 && Number.isSafeInteger(origin?.[axis]) && Math.abs(origin[axis]) <= 30000000) ||
+      origin?.blueprint !== model.ID || ![0, 90, 180, 270].includes(origin.rotation ?? 0) || value.blueprintHash !== starter.HASH ||
+      typeof value.sourceId !== 'string' || value.sourceId.length > 100 || value.ownershipKey !== ownershipKey(origin, value.sourceId) ||
+      typeof value.expectedName !== 'string' || !Number.isSafeInteger(value.expectedRuntimeId) || value.expectedRuntimeId < 0 || value.expectedRuntimeId > 4294967295) fail('an exact owned blueprint cell and received runtime ID are required')
+  const at = originOf(origin), step = starter.plan(at).temporarySteps.find(step => step.id === value.sourceId)
+  if (!step || !same(step.position, value) || !['full_block', 'slab', 'door'].includes(step.expectedCells[0].shape) ||
+      !require('../modes/house/waterguard-state').itemMatches(step.item, value.expectedName)) fail('only removable owned walls, dry roof edges, stairs and the wooden door are allowed')
+  return { x: value.x, y: value.y, z: value.z, accessPreparation: 'waterguard_temporary', origin: at, sourceId: step.id,
+    blueprintHash: starter.HASH, expectedName: value.expectedName, expectedRuntimeId: value.expectedRuntimeId, ownershipKey: value.ownershipKey }
+}
+
+function verifyOwnedWaterguardTemporary ({ shared, state, target, block, getBlock }) {
+  try {
+    const request = temporaryTarget(target), checkpoint = shared?.playerWaterguard, pending = checkpoint?.pending, progress = checkpoint?.starter
+    if (!checkpoint?.origin || !same(checkpoint.origin, request.origin) || (checkpoint.origin.rotation ?? 0) !== request.origin.rotation ||
+        checkpoint.blueprint !== model.ID || !model.isCompatibleHash(checkpoint.hash) || progress?.hash !== starter.HASH ||
+        progress.upgrade?.started !== true || progress.upgrade.completed || !progress.owned?.includes(request.sourceId) || progress.upgrade.removed?.includes(request.sourceId) ||
+        pending?.action !== 'remove' || pending.stepId !== `remove:${request.sourceId}` || !same(pending.position, request) || pending.scope !== temporaryScope(state) || typeof getBlock !== 'function') return false
+    const step = starter.plan(request.origin).byId.get(request.sourceId)
+    if (block?.known !== true || !Array.isArray(block.extra) || block.extra.length) return false
+    if (AIR.test(block.name ?? '')) return true // Receipt of destruction, never of item pickup.
+    return block.name === request.expectedName && block.runtimeId === request.expectedRuntimeId &&
+      step.expectedCells.every(cell => model.matchesCell(cell, getBlock(cell.position.x, cell.position.y, cell.position.z), { ignoreOpen: true }))
+  } catch { return false }
+}
+
+function assertOwnedTemporary ({ state, target, block, verifyOwnedWaterguardTemporary: verify, scope = null, isProtected = () => false }) {
+  const current = temporaryScope(state)
+  if (scope !== null && current !== scope) fail('connection or player life changed')
+  if (block?.known !== true || !Array.isArray(block.extra) || block.extra.length || block.protected === true || block.protectionSource || isProtected(target, state, block)) fail('the target is unknown, wet or separately protected')
+  const air = AIR.test(block.name ?? '')
+  if (!air && (block.name !== target.expectedName || block.runtimeId !== target.expectedRuntimeId || block.diggable === false)) fail('the received target changed')
+  if (typeof verify !== 'function' || verify(state, target, block) !== true) fail('the durable owned removal intention is missing or changed')
+  if (!air && ['minecraft:cobblestone', 'minecraft:cobblestone_slab'].includes(block.name)) {
+    const held = state.inventory.items.find(item => item.slot === state.selectedSlot && item.name === state.heldItem?.name && item.count > 0)
+    const tool = held && toolState(held, { reserveMinUses: 2, disposableMaxTier: DISPOSABLE_MAX_TIER })
+    if (!Number.isInteger(state.selectedSlot) || state.selectedSlot < 0 || state.selectedSlot > 8 || !tool?.usable || tool.kind !== 'pickaxe' || tool.tier < 1) fail('a received selected usable pickaxe is required')
+  }
+  return air
+}
+
+function sealedNeighbour (target, offset, block) {
+  if (offset.x !== 0 || offset.z !== 0 || ![-1, 1].includes(offset.y) || model.waterState(block) !== 'source') return false
+  const at = { x: target.x, y: target.y + offset.y, z: target.z }
+  const cell = model.plan(target.origin).cells.find(cell => same(cell.position, at))
+  // Water in an upper floor slab is below its solid top; water in the lower
+  // ceiling slab is above its solid bottom. Neither opens toward this cell.
+  const slab = cell?.shape === 'slab' ? cell.state : cell?.source?.retained_existing?.shape === 'slab' ? cell.source.retained_existing.semantic_state : null
+  return !!slab && slab.half === (offset.y < 0 ? 'upper' : 'lower') && model.matchesCell(cell, block)
+}
+
+function temporaryAim ({ eye, target, world, previousAim }) {
+  const block = world.getBlock(target.x, target.y, target.z)
+  let face
+  if (previousAim) {
+    const click = { x: previousAim.point.x - target.x, y: previousAim.point.y - target.y, z: previousAim.point.z - target.z }, n = NORMAL[previousAim.face]
+    if (!n || !receivedFaceContains(block, previousAim.face, click) || (eye.x - previousAim.point.x) * n.x + (eye.y - previousAim.point.y) * n.y + (eye.z - previousAim.point.z) * n.z <= 0 ||
+        interactionSightError(p => world.getBlock(p.x, p.y, p.z), eye, previousAim.point, target)) return null
+    face = { ...previousAim, distance: Math.hypot(eye.x - previousAim.point.x, eye.y - previousAim.point.y, eye.z - previousAim.point.z) }
+  } else face = visibleWaterguardFace({ eye, target, block, getBlock: (x, y, z) => world.getBlock(x, y, z) })
+  return face && { ...face, hit: { ...face.point }, selectionBlock: { known: true, name: block.name, runtimeId: block.runtimeId, properties: { ...block.properties } } }
+}
+
+module.exports = { temporaryTarget, temporaryScope, verifyOwnedWaterguardTemporary, assertOwnedTemporary, ownershipKey, sealedNeighbour, temporaryAim }

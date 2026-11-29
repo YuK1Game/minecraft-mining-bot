@@ -17,6 +17,7 @@ function mergeKeep (...maps) {
 function waterguardKeep (state, base = {}) {
   const request = state?.materialRequest
   const keep = mergeKeep(base, state?.done ? null : state?.carry?.keep,
+    state?.starter?.upgrade?.completed ? null : state?.starter?.upgrade?.keep,
     !state?.done && request?.name ? { [request.name]: request.target } : null)
   const transit = state?.migration?.inTransit
   const cargo = transit?.version === 2 && Array.isArray(transit.stacks) ? transit.stacks : transit ? [transit] : []

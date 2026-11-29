@@ -7,6 +7,7 @@ const caches = new WeakMap()
 // The first usable home uses permanent cells of the final design. Finishing
 // all storage or the firing deck is not a prerequisite for diamond mining.
 function coreSteps (prepared) {
+  if (prepared.stage === 'starter') return prepared.steps
   if (caches.has(prepared)) return caches.get(prepared)
   const wanted = new Set()
   const add = step => {
