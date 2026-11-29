@@ -124,7 +124,10 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     if (typeof house.mine !== 'function') return answer('blocked', 'WATERGUARD_PORTS_REQUIRED')
     const point = { x: position.x + 0.5, y: position.y + 0.5, z: position.z + 0.5 }
     const clearView = feet => !interactionSightError(p => read(getBlock, p), eyeAt(feet), point, position)
-    const candidates = [getFeet(), ...nearbyStands(getBlock, position, getFeet(), { filter: clearView })].filter(feet => standable(getBlock, feet) && clearView(feet)).slice(0, 8)
+    // A stand on a tree is no stand: its leaves are what is being cut, and the walk to a treetop failed every time (live
+    // 2026-11-29 21:47-21:51 JST, 「BUILD_ROUTE_SEARCH_LIMIT」 to stands among the leaves).
+    const onTree = feet => site.treePart(read(getBlock, { x: Math.floor(feet.x), y: Math.floor(feet.y - 0.01), z: Math.floor(feet.z) }))
+    const candidates = [getFeet(), ...nearbyStands(getBlock, position, getFeet(), { filter: clearView })].filter(feet => standable(getBlock, feet) && clearView(feet) && !onTree(feet)).slice(0, 8)
     for (const feet of candidates) {
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
       try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
