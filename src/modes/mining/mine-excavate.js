@@ -9,6 +9,8 @@ const { selectVisibleBlockFace } = require('../../combat/aim')
 const { digTool, toolNeeded } = require('../dig-tool')
 const { clearableSitePlant } = require('../../quarry/storage/storage-site-terrain')
 const cell = (p, dx, dy, dz) => ({ x: p.x + dx, y: p.y + dy, z: p.z + dz })
+// Rounds without a block dug in between.
+const EXCAVATE_ROUNDS = 40
 
 function inspectDig (ctx, target, branch = null, kind = null) {
   const block = at(ctx, target)
@@ -66,8 +68,15 @@ async function excavateSegment (ctx, branch, step, cells) {
   if (!live(ctx)) return stopped()
   const world = { getBlock: ctx.getBlock }, triedStands = new Set()
   const visibleFrom = (target, feet) => selectVisibleBlockFace({ eye: { ...feet, y: feet.y + 1.62 }, target, world, maxReach: 4.5 })
-  let moved = false
+  let moved = false, rounds = 0
   while (live(ctx)) {
+    // Bounded: a round whose awaits all resolve at once never lets the
+    // connection's packets or the API in, and the process froze at 100% CPU and 3.5 GB three times (live 2026-11-29
+    // 10:26, 10:33, 10:38 JST, each right after 「upper:branch-104-right:27 を掘れません」).
+    if (++rounds > EXCAVATE_ROUNDS) {
+      ctx.log?.(`採掘場: ${step?.id ?? '?'} の掘削が ${EXCAVATE_ROUNDS} 回で進まないため、いったん区切ります`)
+      return blocked('MINE_EXCAVATE_ROUNDS', '坑道の掘削をいったん区切って再確認します。', 'position_changed')
+    }
     const feet = ctx.getFeet()
     if (!feet) return blocked('MINE_POSITION_UNKNOWN', '掘削地点の位置を受信します。', 'position_changed')
     const far = p => Math.hypot(p.x + 0.5 - feet.x, p.y - feet.y, p.z + 0.5 - feet.z)
@@ -103,7 +112,8 @@ async function excavateSegment (ctx, branch, step, cells) {
     if (target) {
       const mined = await digCell(ctx, branch, target)
       if (!received(mined)) return mined
-      triedStands.clear()
+      // Only a cell received open counts as progress: a dig answered at once with the cell unchanged loops otherwise.
+      triedStands.clear(); if (open(at(ctx, target))) rounds = 0
       continue
     }
     if (!candidates.length) return digCell(ctx, branch, remaining[0])
