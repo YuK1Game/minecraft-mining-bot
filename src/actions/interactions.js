@@ -235,7 +235,10 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
       if (dimension != null && dimension !== state.dimension) return
       chestEvidence.applyPacket(name, packet); return
     }
-    if (['start_game', 'change_dimension', 'disconnect', 'block_entity_data'].includes(name)) { chestEvidence.applyPacket(name, packet); return }
+    // No start_game/change_dimension here: a reload replays the cached start_game without resending chunks, which cleared
+    // every received pair (live 2026-11-30 02:01-02:21 JST, 54 slots, partners [null, null]). A real reconnect or
+    // dimension change already changes the scope, and that clears the pairs.
+    if (['disconnect', 'block_entity_data'].includes(name)) { chestEvidence.applyPacket(name, packet); return }
     if (!chestMemory.pairs.size || !['update_block', 'update_block_synced', 'update_subchunk_blocks'].includes(name)) return
     const targets = name === 'update_subchunk_blocks' ? packet.blocks?.map(row => row.position) ?? [] : [packet.position]
     if (targets.some(at => at && (chestMemory.pairs.has(`${at.x},${at.y},${at.z}`) || [...chestMemory.pairs.values()].some(entry => samePosition(at, entry.pair))))) chestEvidence.applyPacket(name, packet)
