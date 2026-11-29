@@ -130,7 +130,9 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
       if (plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
       if (!clearView(getFeet())) continue
-      const mined = await house.mine(position)
+      // Leaves are refused by the ordinary harvest rule unless the dig says it clears a tree's way (actions/mining.js
+      // tree_access): the plot's leaves stood uncut 「LEAF_HARVEST_DISABLED」 (live 2026-11-29 21:22-21:23 JST).
+      const mined = await house.mine(/_leaves$/.test(read(getBlock, position)?.name ?? '') ? { ...position, accessPreparation: 'tree_access' } : position)
       if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
       lastWhy = house.why?.() ?? lastWhy
     }
