@@ -62,18 +62,23 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
       }
       const wanted = Math.max(0, left - already)
       const carried = request.resume ? null : stack(input)
-      const insert = Math.min(wanted, carried?.count ?? 0)
+      const limit = name => {
+        const limits = typeof request.materialLimits === 'function' ? request.materialLimits() : request.materialLimits
+        return limits ? limits[name] ?? 0 : Infinity
+      }
+      const insert = Math.min(wanted, carried?.count ?? 0, limit(input))
       needed = { input: request.resume ? 0 : Math.max(0, wanted - insert), fuel: !burning() }
       if (!(other || already > 0 || insert > 0)) return
       // Keep raw items in hand when nothing can burn. On the next look the
       // planner can fetch fuel without mistaking a deposited input for no meat.
-      const fuel = stack(request.fuel)
+      const fuel = limit(request.fuel) > 0 && stack(request.fuel)
       if (!burning() && !fuel) return
       if (insert > 0 && !other && ready()) await furnace.putInput(carried.slot, insert)
       if (!ready()) return
       if (!burning()) {
         const supply = stack(request.fuel)
-        if (supply) await furnace.putFuel(supply.slot, Math.min(request.fuelCount, supply.count))
+        const fuelCount = Math.min(request.fuelCount, supply?.count ?? 0, limit(request.fuel))
+        if (supply && fuelCount > 0) await furnace.putFuel(supply.slot, fuelCount)
       }
       if (!ready()) return
       if (other) {
@@ -92,8 +97,8 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
   }
 
   return {
-    smelt: async (at, input, amount, fuel, fuelCount, output, { wholeAmount, waitBatch } = {}) =>
-      (await run(at, { input, amount, fuel, fuelCount, output, wholeAmount, waitBatch })).produced,
+    smelt: async (at, input, amount, fuel, fuelCount, output, { wholeAmount, waitBatch, materialLimits } = {}) =>
+      (await run(at, { input, amount, fuel, fuelCount, output, wholeAmount, waitBatch, materialLimits })).produced,
     resumeSmelt: (at, { outputOf, accepts, fuel = null, fuelCount = 1 }) => run(at, { resume: true, outputOf, accepts, fuel, fuelCount }),
     smeltNeed: () => needed
   }

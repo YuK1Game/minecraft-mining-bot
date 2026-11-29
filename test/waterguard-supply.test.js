@@ -1,0 +1,238 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { planWaterguardSupply: plan, ensureWaterguardMaterial: ensure, supplyView } = require('../src/modes/house/waterguard-supply')
+const { RETAIN } = require('../src/modes/mining/mine-carry')
+const { createCrafting } = require('../src/actions/crafting')
+const { createHousePorts } = require('../src/modes/house/house-ports')
+
+function fixture (quantities = {}) {
+  const inventory = { known: true, items: [] }, calls = []
+  const set = (name, amount) => {
+    name = 'minecraft:' + name.replace(/^minecraft:/, '')
+    inventory.items = inventory.items.filter(row => row.name !== name)
+    while (amount > 0) { inventory.items.push({ name, count: Math.min(64, amount) }); amount -= 64 }
+    inventory.items.forEach((row, slot) => { row.slot = slot })
+  }
+  for (const [name, amount] of Object.entries(quantities)) set(name, amount)
+  const have = name => inventory.items.filter(row => row.name === 'minecraft:' + name).reduce((n, row) => n + row.count, 0)
+  const ctx = {
+    shared: {}, memory: { early: {} }, getInventory: () => inventory, getBlock: () => ({ known: true, name: 'minecraft:chest' }), getFeet: () => ({ x: 0, y: 1, z: 0 }), cancelled: () => false,
+    house: { craft: async (...args) => { calls.push(['craft', ...args]); return true }, smelt: async (...args) => { calls.push(['smelt', ...args]); return 0 }, smeltNeed: () => null, why: () => null },
+    supplies: { station: async name => { calls.push(['station', name]); return { x: 1, y: 1, z: 1 } }, acquire: async (...args) => { calls.push(['acquire', ...args]); return { done: false } } }
+  }
+  return { ctx, inventory, calls, set, have }
+}
+const step = item => ({ kind: 'place', item, origin: { x: 0, y: 0, z: 0 } })
+
+test('all multi-output recipes budget whole crafts and preserve shared mining reserves', () => {
+  const cases = [
+    ['cobblestone_slab', { cobblestone: 70, cobblestone_slab: RETAIN.cobblestone_slab }, 7, 'minecraft:cobblestone_slab', 2, 6],
+    ['cobblestone_stairs', { cobblestone: 76 }, 5, 'minecraft:stone_stairs', 2, 4],
+    ['cobblestone_wall', { cobblestone: 76 }, 7, 'minecraft:cobblestone_wall', 2, 6],
+    ['iron_door', { iron_ingot: 6 }, 2, 'minecraft:iron_door', 1, 3],
+    ['wooden_trapdoor', { oak_planks: 44 }, 3, 'minecraft:trapdoor', 2, 2],
+    ['ladder', { ladder: RETAIN.ladder, stick: RETAIN.stick + 14 }, 4, 'minecraft:ladder', 2, 3],
+    ['torch', { torch: RETAIN.torch, stick: RETAIN.stick + 2, coal: RETAIN.coal + 2 }, 5, 'minecraft:torch', 2, 4],
+    ['chest', { oak_planks: 48 }, 2, 'minecraft:chest', 2, 1]
+  ]
+  for (const [name, held, amount, output, times, yield_] of cases) {
+    const f = fixture(held), out = plan(f.ctx, step(name), { amount })
+    assert.equal(out.ready, false, name)
+    assert.deepEqual(out.operation, { kind: 'craft', output, times, yield: yield_, table: name !== 'torch' }, name)
+    assert.equal(out.reserve.cobblestone, RETAIN.cobblestone)
+  }
+})
+
+test('partial usable stock builds immediately; reserved slabs and cobbled deepslate are not surplus cobblestone', () => {
+  const f = fixture({ cobblestone: 64, cobbled_deepslate: 300, cobblestone_slab: 128 })
+  assert.equal(plan(f.ctx, step('cobblestone')).ready, false)
+  assert.equal(plan(f.ctx, step('cobblestone_slab')).ready, false)
+  f.set('cobblestone_slab', 129)
+  assert.equal(plan(f.ctx, step('cobblestone_slab')).ready, true)
+  assert.equal(plan(f.ctx, step('cobblestone_slab')).usable, 1)
+})
+
+test('a new chest pair requires both usable chest items before the first half is placed', () => {
+  const f = fixture({ chest: 1, oak_planks: 40 })
+  assert.equal(plan(f.ctx, step('chest'), { minimum: 2 }).ready, false)
+  assert.deepEqual(plan(f.ctx, step('chest'), { minimum: 2 }).operation, { kind: 'craft', output: 'minecraft:chest', times: 1, yield: 1, table: true })
+  assert.equal(plan(f.ctx, step('chest'), { minimum: 1 }).ready, true)
+})
+
+test('unbuilt mine shaft and storage reservations override the normal carry minimum', () => {
+  const f = fixture({ ladder: 40, stick: 42, chest: 4 })
+  const positions = [{ x: 1, y: 16, z: 1 }, { x: 2, y: 16, z: 1 }, { x: 4, y: 16, z: 1 }, { x: 5, y: 16, z: 1 }]
+  f.ctx.getBlock = () => ({ known: true, name: 'minecraft:air' })
+  f.ctx.memory.early.mine = { branch: { request: { resource: 'raw_iron', targetHeld: 8, layer: 'upper' }, shaft: { depth: 70 }, storage: { pairs: {} }, plan: {
+    shaft: { topY: 70, ladder: { x: 0, z: 0 } }, layers: [{ id: 'upper', y: 16 }], storage: [{ layer: 'upper', pairs: [{ id: 'first', positions: positions.slice(0, 2) }, { id: 'second', positions: positions.slice(2) }] }]
+  } } }
+  const view = supplyView(f.ctx)
+  assert.equal(view.keep.ladder, 56)
+  assert.equal(view.keep.stick, 42)
+  assert.equal(view.keep.chest, 4)
+  assert.equal(view.free('ladder'), 0)
+  assert.equal(view.free('stick'), 0)
+  assert.equal(view.free('chest'), 0)
+})
+
+test('ordinary building defers gathering and never replaces an unfinished mining request', async () => {
+  const f = fixture({ cobblestone: 64, diamond: 1 }), request = { resource: 'diamond', targetHeld: 3, layer: 'lower' }
+  const branch = { request, progress: { lower: { cursor: 71 } }, shaft: { depth: -55 } }
+  f.ctx.memory.early.mine = { branch }
+  const before = JSON.stringify(branch)
+  for (const allowGather of [false, true]) {
+    const out = await ensure(f.ctx, step('cobblestone'), { allowGather })
+    assert.equal(out.deferred, true)
+    assert.deepEqual(out.request, { name: 'cobblestone', target: 128 })
+    assert.equal(f.calls.length, 0)
+    assert.equal(JSON.stringify(branch), before)
+  }
+  f.set('diamond', 3)
+  branch.segmentTask = { stepId: 'lower:branch-4', cursor: 71 }
+  assert.equal((await ensure(f.ctx, step('cobblestone'), { allowGather: true })).deferred, true, 'held ore still belongs to the unfinished segment until return')
+  assert.equal(f.calls.length, 0)
+})
+
+test('one matching collection request resumes and only actual inventory makes it ready', async () => {
+  const f = fixture({ cobblestone: 64 })
+  f.ctx.memory.early.mine = { branch: { request: { resource: 'cobblestone', targetHeld: 128 }, progress: { upper: { cursor: 8 } } } }
+  f.ctx.supplies.acquire = async (name, amount) => { f.calls.push([name, amount]); return { done: true } }
+  let out = await ensure(f.ctx, step('cobblestone'), { allowGather: true })
+  assert.equal(out.ready, false)
+  assert.equal(out.progressed, false)
+  f.ctx.supplies.acquire = async (name, amount) => { f.set(name, amount); return { done: true } }
+  out = await ensure(f.ctx, step('cobblestone'), { allowGather: true })
+  assert.equal(out.ready, true)
+  assert.equal(out.progressed, true)
+  assert.equal(f.ctx.memory.early.mine.branch.progress.upper.cursor, 8)
+})
+
+test('a received chest hint is re-opened before its stock counts and explicit unread pairs are inspected', async () => {
+  const f = fixture({ cobblestone: 64 }), position = { x: 3, y: 1, z: 0 }
+  const slots = Array.from({ length: 54 }, (_, slot) => ({ slot, name: null, count: 0 }))
+  slots[0] = { slot: 0, name: 'minecraft:cobblestone', count: 64 }
+  f.ctx.shared.playerChestMemory = { seen: new Map([['3,1,0', slots]]) }
+  assert.equal(plan(f.ctx, step('cobblestone')).ready, false)
+  f.ctx.supplies.withdraw = async (pos, name, target) => { assert.deepEqual(pos, position); assert.equal(target, 128); f.set(name, target); return { done: true } }
+  assert.equal((await ensure(f.ctx, step('cobblestone'))).ready, true)
+  f.set('cobblestone', 64)
+  delete f.ctx.shared.playerChestMemory
+  assert.equal(plan(f.ctx, step('cobblestone'), { stockPositions: [position] }).operation.kind, 'withdraw')
+})
+
+test('one empty or filled bucket is reused across all water operations', () => {
+  const f = fixture({ bucket: 1 }), water = { kind: 'waterlog', item: 'water_bucket' }
+  assert.deepEqual([plan(f.ctx, water).ready, plan(f.ctx, water).item, plan(f.ctx, water).needsRefill], [true, 'minecraft:bucket', true])
+  f.set('bucket', 0); f.set('water_bucket', 1)
+  assert.deepEqual([plan(f.ctx, water).ready, plan(f.ctx, water).item, plan(f.ctx, water).needsRefill], [true, 'minecraft:water_bucket', false])
+  f.set('water_bucket', 0); f.set('iron_ingot', 3)
+  assert.deepEqual(plan(f.ctx, water).operation, { kind: 'craft', output: 'minecraft:bucket', times: 1, yield: 1, table: true })
+})
+
+test('matching plank species are made from surplus logs without consuming reserved wood', async () => {
+  const f = fixture({ oak_planks: 32, birch_log: 10 })
+  const out = plan(f.ctx, step('wooden_trapdoor'), { amount: 2 })
+  assert.deepEqual(out.operation, { kind: 'craft', output: 'minecraft:birch_planks', times: 2, yield: 4, table: false })
+  const view = supplyView(f.ctx)
+  assert.equal(view.materialLimits['minecraft:oak_planks'], 0)
+  assert.equal(view.materialLimits['minecraft:birch_log'], 2)
+})
+
+test('stone buttons smelt surplus cobblestone using unreserved fuel and verify both receipts', async () => {
+  const f = fixture({ cobblestone: 68, coal: 16, oak_planks: 35 })
+  f.ctx.house.smelt = async (at, input, amount, fuel, fuelCount, output, options) => {
+    assert.equal(input, 'minecraft:cobblestone'); assert.equal(amount, 4)
+    assert.equal(fuel, 'minecraft:oak_planks'); assert.equal(fuelCount, 3)
+    assert.equal(options.materialLimits()['minecraft:coal'], 0)
+    assert.equal(options.materialLimits()['minecraft:cobblestone'], 4)
+    assert.equal(options.waitBatch, 2)
+    f.set('cobblestone', 64); f.set('oak_planks', 32); f.set('stone', 4)
+    return 4
+  }
+  let out = await ensure(f.ctx, step('stone_button'), { amount: 4 })
+  assert.equal(out.ready, false); assert.equal(out.progressed, true)
+  f.ctx.house.craft = async (output, times, at, options) => {
+    assert.equal(output, 'minecraft:stone_button'); assert.equal(times, 4)
+    assert.equal(options.materialLimits()['minecraft:stone'], 4)
+    f.set('stone', 0); f.set('stone_button', 4)
+    return true
+  }
+  out = await ensure(f.ctx, step('stone_button'), { amount: 4 })
+  assert.equal(out.ready, true)
+})
+
+test('charcoal bootstraps torches without burning protected coal or using a false smelt result', async () => {
+  const f = fixture({ torch: 32, stick: 17, coal: 16, birch_log: 9, birch_planks: 33 })
+  const first = plan(f.ctx, step('torch'), { amount: 4 })
+  assert.equal(first.operation.kind, 'smelt')
+  assert.equal(first.operation.output, 'minecraft:charcoal')
+  assert.equal(first.operation.input, 'minecraft:birch_log')
+  assert.equal(first.operation.fuel, 'minecraft:birch_planks')
+  f.ctx.house.smelt = async () => 99
+  const out = await ensure(f.ctx, step('torch'), { amount: 4 })
+  assert.equal(out.ready, false); assert.equal(out.progressed, false)
+  f.ctx.getInventory = () => null
+  assert.equal(plan(f.ctx, step('torch')).code, 'WATERGUARD_INVENTORY_UNKNOWN')
+})
+
+test('actual server recipe selection skips protected coal and consumes only permitted charcoal', async () => {
+  const packets = [], extra = { has_nbt: 'false', can_place_on: [], can_destroy: [] }
+  const raw = (id, count, stackId) => ({ network_id: id, count, metadata: 0, has_stack_id: id > 0, stack_id: stackId, block_runtime_id: 0, extra })
+  const crafting = createCrafting({ client: { queue: (name, params) => packets.push({ name, params }) }, getState: () => ({ phase: 'spawned', gameMode: 'survival', runtimeEntityId: '1', health: 20 }) })
+  crafting.applyPacket('start_game', { server_authoritative_inventory: true })
+  crafting.applyPacket('item_registry', { itemstates: ['coal', 'charcoal', 'stick', 'torch'].map((name, index) => ({ name: 'minecraft:' + name, runtime_id: index + 1 })) })
+  const ingredient = name => ({ type: 'valid', descriptor_type: 'name', name: 'minecraft:' + name, metadata: 0, count: 1 })
+  crafting.applyPacket('crafting_data', { clear_recipes: true, shapeless_recipes: ['coal', 'charcoal'].map((fuel, index) => ({ recipe_id: 'torch_' + fuel, network_id: 100 + index, block: 'crafting_table', input: [ingredient(fuel), ingredient('stick')], output: [raw(4, 4, 0)] })) })
+  const slots = Array.from({ length: 36 }, () => raw(0, 0, 0))
+  slots[0] = raw(1, 16, 101); slots[1] = raw(2, 1, 102); slots[2] = raw(3, 17, 103)
+  crafting.applyPacket('inventory_content', { window_id: 'inventory', input: slots })
+  crafting.applyPacket('container_open', { window_id: 'inventory', window_type: 'inventory' })
+  const materialLimits = { 'minecraft:coal': 0, 'minecraft:charcoal': 1, 'minecraft:stick': 1 }
+  const preview = crafting.preview('torch', { materialLimits })
+  assert.equal(preview.ready, true); assert.equal(preview.recipeId, 'torch_charcoal')
+  assert.deepEqual(preview.materials.map(row => [row.name, row.count]), [['minecraft:charcoal', 1], ['minecraft:stick', 1]])
+  const task = crafting.craft('torch', { materialLimits }), request = packets.at(-1).params.requests[0]
+  assert.equal(request.actions.some(action => action.type_id === 'consume' && action.source.slot === 0), false)
+  crafting.applyPacket('item_stack_response', { responses: [{ request_id: request.request_id, status: 'ok', containers: [{ slot_type: { container_id: 'hotbar_and_inventory' }, slots: [{ slot: 1, count: 0, item_stack_id: null }, { slot: 2, count: 16, item_stack_id: 103 }, { slot: 3, count: 4, item_stack_id: 104 }] }] }] })
+  assert.equal((await task).phase, 'completed')
+  assert.equal(crafting.rawItem(0).count, 16)
+  assert.equal(crafting.preview('torch', { materialLimits }).ready, false)
+})
+
+test('house ports recompute a reservation after opening the crafting screen', async () => {
+  let opened = false, clock = 0, received = 0
+  const ports = createHousePorts({ getInventory: () => ({ known: true, items: [{ name: 'minecraft:stick', count: received }] }), getBlock: () => null, now: () => clock, sleep: async ms => { clock += ms }, operations: {
+    crafting: { openInventory: async () => { opened = true }, craft: async (output, options) => { assert.deepEqual(options.materialLimits, {}); received = 4 }, closeContainer: () => {} }
+  } })
+  assert.equal(await ports.craft('minecraft:stick', 1, null, { materialLimits: () => opened ? {} : { 'minecraft:oak_planks': 2 } }), true)
+})
+
+test('actual furnace port collects leftovers without inserting protected input or fuel', async () => {
+  const f = fixture({ cobblestone: 64, coal: 16 }), transfers = []
+  let outputCount = 2, inputCount = 0, fuelCount = 0, clock = 0
+  const put = (kind, slot, n) => {
+    transfers.push([kind, n])
+    const row = f.inventory.items.find(row => row.slot === slot)
+    f.set(row.name.replace('minecraft:', ''), f.have(row.name.replace('minecraft:', '')) - n)
+    if (kind === 'input') inputCount += n
+    else fuelCount += n
+  }
+  const ports = createHousePorts({ getInventory: () => f.inventory, getBlock: () => null, now: () => clock, sleep: async ms => { clock += ms }, operations: {
+    interactions: { openFurnace: async () => {} }, crafting: { closeContainer: () => {} }, furnace: {
+      snapshot: () => ({ contentsKnown: true, slots: [{ slot: 0, name: 'minecraft:cobblestone', count: inputCount }, { slot: 1, name: 'minecraft:coal', count: fuelCount }, { slot: 2, name: 'minecraft:stone', count: outputCount }] }),
+      putInput: async (slot, n) => put('input', slot, n), putFuel: async (slot, n) => put('fuel', slot, n),
+      waitOutput: async () => { if (fuelCount > 0) { outputCount += inputCount; inputCount = 0; fuelCount-- } },
+      takeOutput: async ({ count }) => { f.set('stone', f.have('stone') + count); outputCount -= count }
+    }
+  } })
+  const limits = () => supplyView(f.ctx).materialLimits
+  assert.equal(await ports.smelt({ x: 0, y: 0, z: 0 }, 'minecraft:cobblestone', 4, 'minecraft:coal', 1, 'minecraft:stone', { materialLimits: limits }), 2)
+  assert.deepEqual(transfers, [])
+  assert.equal(f.have('cobblestone'), 64); assert.equal(f.have('coal'), 16)
+  f.set('cobblestone', 68); f.set('coal', 17)
+  assert.equal(await ports.smelt({ x: 0, y: 0, z: 0 }, 'minecraft:cobblestone', 4, 'minecraft:coal', 1, 'minecraft:stone', { materialLimits: limits }), 4)
+  assert.deepEqual(transfers, [['input', 4], ['fuel', 1]])
+  assert.equal(f.have('cobblestone'), 64); assert.equal(f.have('coal'), 16)
+})

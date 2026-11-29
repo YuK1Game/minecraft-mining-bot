@@ -1,0 +1,47 @@
+'use strict'
+
+const { accessLayout, waterguardInside, waterguardRoom, roofAccess } = require('./waterguard-access')
+const { openDoor } = require('./house-door')
+const { toEntrance } = require('./house-entry')
+const { createOpenStand } = require('../open-stand')
+const { createBuildWalk } = require('../player-build-walk')
+const { underCover } = require('../player-surface')
+
+// The new house has a separate entrance, storage aisles and a guarded roof
+// ladder. A legacy 7x7 shortcut must not mine through its protected shell.
+async function approachWaterguardHome (ctx, destination, { open = false } = {}) {
+  const { shared, getBlock, getFeet, hands, cancelled, operations } = ctx, origin = shared.playerHouse.origin
+  if (!getFeet() || cancelled()) return false
+  const layout = accessLayout(origin), near = (at, distance) => !!getFeet() && Math.hypot(getFeet().x - at.x, getFeet().y - at.y, getFeet().z - at.z) <= distance
+  const build = createBuildWalk({ hands, getHouse: () => shared.playerHouse, log: ctx.log })
+  if (!waterguardInside(origin, getFeet()) && !near(layout.approach, 24)) {
+    if (ctx.climbUp && getFeet().y < origin.y - 5 && underCover(getBlock, ctx.where())) {
+      const up = await ctx.climbUp(cancelled)
+      if (!up?.code || up.rose || up.code === 'STILL_COVERED' || cancelled()) return false
+    }
+    if (operations.quarry.travelStatus().busy) return false
+    const from = { ...getFeet() }, stop = { x: layout.approach.x, z: layout.approach.z }
+    await ctx.travelTo({ destination: stop }, { aborted: cancelled, until: () => near(layout.approach, 20) })
+    if (cancelled() || operations.quarry.travelStatus().busy) return false
+    const feet = getFeet()
+    if (!feet || !near(layout.approach, 48) || !near(layout.approach, 24) && Math.hypot(feet.x - from.x, feet.z - from.z) >= 4) return false
+  }
+  const access = { origin, getBlock, getFeet, walk: at => hands.walk(at), useBlock: options => (ctx.house?.useBlock ?? hands.useBlock)?.(options), aborted: cancelled, ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), log: ctx.log, ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) }
+  if (!waterguardInside(origin, getFeet())) {
+    if (!near(layout.outer.outside, 6)) await hands.approach(layout.outer.outside, 2)
+    const reached = await toEntrance({ origin, getBlock, getFeet, hands, build, aborted: cancelled })
+    if (!reached.ok || cancelled()) return false
+  }
+  const roofDestination = destination.y >= origin.y + 6, alreadyOnRoof = waterguardInside(origin, getFeet()) && getFeet().y >= origin.y + 6
+  if (!(roofDestination && alreadyOnRoof)) {
+    if (!await openDoor(access) || cancelled()) return false
+    if (roofDestination && !await roofAccess({ ...access, direction: 'up' })) return false
+  }
+  const stands = createOpenStand({ getBlock, getFeet, walk: at => hands.walk(at) })
+  const there = () => near({ ...destination, x: destination.x + 0.5, z: destination.z + 0.5 }, 4) && (roofDestination || waterguardRoom(origin, getFeet()))
+  if (!there()) await hands.approach(destination, 3)
+  if (cancelled() || !there()) return false
+  return !open || await stands.go(destination, cancelled) && !cancelled() && there()
+}
+
+module.exports = { approachWaterguardHome }

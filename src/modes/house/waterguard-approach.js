@@ -1,0 +1,100 @@
+'use strict'
+
+const model = require('./waterguard-blueprint')
+const { accessLayout, roofAccess, crossWaterguard, waterguardRoom, waterguardInside } = require('./waterguard-access')
+const { standable } = require('./waterguard-placement-plan')
+const near = (a, b) => !!a && Math.hypot(a.x - b.x, a.z - b.z) <= 0.45 && Math.abs(a.y - b.y) <= 0.2
+const centre = at => ({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 })
+
+// The three dry shaft-collar tops are real working floors at Y+5. They
+// permit building the first deck and hatch before the final landing exists.
+function createWaterguardApproach (ctx, origin) {
+  const cancelled = ctx.cancelled ?? (() => false), feet = ctx.getFeet, getBlock = ctx.getBlock, hands = ctx.hands
+  const layout = accessLayout(origin), shaftGround = { x: layout.column.x + 0.5, y: layout.bottom.y, z: layout.column.z + 0.5 }
+  const collars = [[14, 5, 8], [13, 5, 9], [14, 5, 10]].map(at => centre(model.transform(at, origin)))
+  const onCollar = at => collars.some(p => near(at, p))
+  const ladderMove = request => ctx.runtime?.mineLadderMove?.(request, { signal: ctx.signal })
+  const access = { origin, getBlock, getFeet: feet, walk: at => hands.walk(at), useBlock: request => ctx.house.useBlock(request), ladderMove,
+    aborted: cancelled, ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) }
+  let preparedHatch = false
+  async function ladderTo (target) {
+    if (cancelled() || !standable(getBlock, target)) return false
+    const moved = await ladderMove({ column: layout.column, from: { ...feet() }, to: target })
+    return !cancelled() && moved?.status === 'completed' && moved.serverConfirmed === true && near(feet(), target)
+  }
+  async function hatch (open) {
+    const at = layout.hatch.position, block = getBlock(at.x, at.y, at.z)
+    if (block?.known === true && /^minecraft:(?:air|cave_air|void_air)$/.test(block.name ?? '') && Array.isArray(block.extra) && !block.extra.length) return true
+    if (!model.standing(layout.hatch, getBlock)) return false
+    if ([open, Number(open)].includes(block.properties?.open_bit)) return true
+    if (await ctx.house.useBlock({ action: 'toggle', position: at, open }) !== true) return false
+    return [open, Number(open)].includes(getBlock(at.x, at.y, at.z)?.properties?.open_bit)
+  }
+  const ironDoorsPresent = () => [layout.outer, layout.inner].some(door => getBlock(door.step.position.x, door.step.position.y, door.step.position.z)?.name === 'minecraft:iron_door')
+  async function groundWalk (target) {
+    if (cancelled() || !feet()) return false
+    if (near(feet(), target)) return true
+    if (feet().y < origin.y - 5) return false // The mining return owns its saved shaft and surface handoff.
+    const far = () => Math.hypot(feet().x - target.x, feet().z - target.z)
+    if (far() > 48 && typeof ctx.travelTo === 'function') {
+      await ctx.travelTo({ destination: { x: target.x, z: target.z } }, { aborted: cancelled, until: () => !!feet() && far() <= 24 })
+      if (cancelled() || !feet() || far() > 48) return false
+    }
+    if (far() > 14 && (!hands.approach || !await hands.approach(target, 8))) return false
+    if (cancelled()) return false
+    return !!await hands.walk(target) && !cancelled() && near(feet(), target)
+  }
+  async function leaveCollar () {
+    if (!onCollar(feet())) return true
+    try {
+      if (!await hatch(true) || !await ladderTo(shaftGround) || !await hatch(false)) return false
+      preparedHatch = false
+      return groundWalk(layout.bottom)
+    } catch { return false }
+  }
+  async function prepare (step) {
+    // Opening a received hatch first makes its actual empty selection space
+    // visible to the following read-only placement search. No proposed state
+    // is substituted for a server block in that search.
+    if (step.position.y < origin.y + 5 || standable(getBlock, layout.roof) || !model.standing(layout.hatch, getBlock)) return true
+    if (onCollar(feet())) { preparedHatch = await hatch(true); return preparedHatch }
+    if (ironDoorsPresent() && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
+    if (!await groundWalk(layout.bottom) || !await groundWalk(shaftGround)) return false
+    preparedHatch = await hatch(true)
+    return preparedHatch
+  }
+  async function finish () {
+    if (onCollar(feet())) return leaveCollar()
+    if (!preparedHatch) return true
+    if (!await groundWalk(shaftGround) || !await hatch(false)) return false
+    preparedHatch = false
+    return groundWalk(layout.bottom)
+  }
+  async function go (target) {
+    if (cancelled() || !feet() || !standable(getBlock, target)) return false
+    if (near(feet(), target)) return true
+    if (onCollar(target)) {
+      if (onCollar(feet())) return await hatch(true) && ladderTo(target)
+      if (waterguardInside(origin, feet()) && feet().y >= origin.y + 6 && !await roofAccess({ ...access, direction: 'down' })) return false
+      if (ironDoorsPresent() && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
+      if (!await groundWalk(layout.bottom) || !await groundWalk(shaftGround) || !await hatch(true)) return false
+      return ladderTo(target)
+    }
+    if (onCollar(feet()) && !await leaveCollar()) return false
+    const targetRoof = waterguardInside(origin, target) && target.y >= origin.y + 6
+    const currentRoof = waterguardInside(origin, feet()) && feet().y >= origin.y + 6
+    if (currentRoof && !targetRoof && !await roofAccess({ ...access, direction: 'down' })) return false
+    if (targetRoof && !currentRoof) {
+      if (ironDoorsPresent() && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
+      if (!await roofAccess({ ...access, direction: 'up' })) return false
+    }
+    if (!targetRoof && ironDoorsPresent()) {
+      if (waterguardRoom(origin, target) && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
+      if (!waterguardInside(origin, target) && waterguardInside(origin, feet()) && !await crossWaterguard({ ...access, direction: 'leave' })) return false
+    }
+    return groundWalk(target)
+  }
+  return { go, prepare, finish, leaveCollar, onCollar }
+}
+
+module.exports = { createWaterguardApproach, near }

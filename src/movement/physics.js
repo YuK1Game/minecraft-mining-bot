@@ -2,6 +2,9 @@
 
 const { Physics: PhysicsEngine, PlayerState } = require('prismarine-physics')
 const { Vec3 } = require('vec3')
+const { upperWaterSlab, sealedLowerSlab, slabShape, intersectsWetSlab } = require('./waterlogged-slab')
+const { climbableHatch } = require('./climbable-hatch')
+const { ironDoorShape } = require('./iron-door-shape')
 
 // Prediction only. The dependency is pinned to the MIT-licensed experimental
 // Bedrock branch e6181bf79c19db3eafc8a589e984f7ba623556f6 (PR #152).
@@ -118,19 +121,26 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     let template = templateFor(raw, waterEnabled)
     if ((raw.extra ?? []).some(layer => layer?.known === false)) throw new Error('Unknown terrain: secondary collision layer not received')
     const extras = (raw.extra ?? []).filter(layer => !['air', 'cave_air', 'void_air'].includes(nameOf(layer)))
+    const wetSlab = upperWaterSlab(raw, template, extras)
     if (extras.length) {
-      if (extras.length !== 1 || !isWater(nameOf(extras[0])) || template.shapes.length) throw new Error('Waterlogged/secondary collision layers are unsupported')
+      if (extras.length !== 1 || !isWater(nameOf(extras[0])) || template.shapes.length && !wetSlab) throw new Error('Waterlogged/secondary collision layers are unsupported')
       // Non-solid sea plants can share a cell with water. Preserve fluid physics
       // when the primary layer contributes no collision surface.
-      template = templateFor({ ...extras[0], known: true }, waterEnabled)
+      const fluid = templateFor({ ...extras[0], known: true }, wetSlab || waterEnabled)
+      if (!wetSlab) template = fluid
     }
     const properties = { ...template.properties }
+    // Bedrock calls its oak hatch `trapdoor`, absent from the dependency's
+    // Java trapdoor list. Preserve its exact collision panel while exposing
+    // ladder contact only after the received rung/hinge/support checks.
+    const hatch = /trapdoor$/.test(template.name) && climbableHatch((x, y, z) => world.getBlock(x, y, z), point)
     return {
-      type: template.type,
+      type: hatch ? registry.blocksByName.ladder.id : template.type,
       name: template.name,
       stateId: template.stateId,
       metadata: template.metadata,
-      shapes: template.shapes.map(box => [...box]),
+      waterloggedUpperSlab: wetSlab,
+      shapes: template.name === 'iron_door' ? ironDoorShape((x, y, z) => world.getBlock(x, y, z), point) : template.shapes.map(box => [...box]),
       position: point,
       _properties: properties,
       getProperties: () => ({ ...properties })
@@ -150,21 +160,33 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
   // floor of the next cell, every walk ended with "Navigation made no
   // progress" and the Bot stood for 20 minutes with seven diamonds).
   const EMPTY = { known: true, name: 'minecraft:air', extra: [] }
-  let stepFeetY = null, sealedLava = []
+  let stepFeetY = null, sealedLava = [], wetSlabs = []
   const fullBlock = raw => { try { const shapes = raw?.known === true && !(raw.extra ?? []).length ? templateFor(raw, true).shapes : []; return shapes.length === 1 && shapes[0].every((value, index) => value === (index < 3 ? 0 : 1)) } catch { return false } }
   // A body hanging less than one block above a received full block (a fall cut
   // short, onGround false) counts as standing for this rule: the full block
   // between it and the lava still seals it (real Realm 2026-11-17 21:27-21:39
   // JST: 0.23 above netherrack with lava two blocks under the feet, every
   // landing and walk was refused with "Lava traversal is unsupported").
-  const nearFloor = position => { try { const y = Math.floor(position.y) - 1; return position.y - (y + 1) < 1 && fullBlock(world.getBlock(Math.floor(position.x), y, Math.floor(position.z))) } catch { return false } }
+  const topSurface = raw => { try { const template = templateFor(raw, true); return fullBlock(raw) || slabShape(template, true) && (Array.isArray(raw.extra) && !raw.extra.length || upperWaterSlab(raw, template, raw.extra ?? [])) } catch { return false } }
+  const nearFloor = position => { try { const y = Math.floor(position.y) - 1; return position.y - (y + 1) < 1 && topSurface(world.getBlock(Math.floor(position.x), y, Math.floor(position.z))) } catch { return false } }
   const engineWorld = {
     getBlock: position => {
       if (stepFeetY !== null) {
         const point = vector(position, 'Block position').floored(), raw = world.getBlock(point.x, point.y, point.z)
         if (raw?.known === true && isLava(nameOf(raw)) && point.y + 1 <= stepFeetY - 1 + 1e-9 && fullBlock(world.getBlock(point.x, point.y + 1, point.z))) { sealedLava.push(point); return readBlock(point, true, EMPTY) }
+        if (raw?.known === true && raw.extra?.length && point.y + 2 <= stepFeetY + 1e-4) {
+          const cover = world.getBlock(point.x, point.y + 1, point.z)
+          if (cover?.known === true && sealedLowerSlab(raw, templateFor(raw, true), cover, templateFor(cover, true))) {
+            templateFor({ ...raw.extra[0], known: true }, true)
+            // Kept in the same body-exclusion check as exposed upper slabs.
+            wetSlabs.push(point)
+            return readBlock(point, true, { ...raw, extra: [] })
+          }
+        }
       }
-      return readBlock(position, true)
+      const found = readBlock(position, true)
+      if (found.waterloggedUpperSlab) wetSlabs.push(found.position)
+      return found
     }
   }
   const engine = PhysicsEngine(registry, engineWorld)
@@ -187,6 +209,7 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     water: allowWater ? 'experimental-basic-buoyancy-unverified' : 'disabled',
     fastSwimmingPose: false,
     waterloggedSolids: false,
+    waterloggedUpperSlabSurface: true,
     gearEnchantments: false,
     riding: false,
     elytra: false
@@ -413,8 +436,9 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     }
     for (const name of FLAG_NAMES) bot.entity[name] = !!input[name]
     let simulated
-    stepFeetY = input.onGround === true || nearFloor(input.position) ? input.position.y : null; sealedLava = []
+    stepFeetY = input.onGround === true || nearFloor(input.position) ? input.position.y : null; sealedLava = []; wetSlabs = []
     try { simulated = engine.simulatePlayer(new PlayerState(bot, control), engineWorld) } finally { stepFeetY = null }
+    if (intersectsWetSlab(wetSlabs, input.position) || intersectsWetSlab(wetSlabs, simulated.pos)) throw new Error('Entering a waterlogged slab is unsupported; only its dry upper surface is modeled')
     if (sealedLava.some(cell => simulated.pos.x + 0.3 > cell.x && simulated.pos.x - 0.3 < cell.x + 1 && simulated.pos.z + 0.3 > cell.z && simulated.pos.z - 0.3 < cell.z + 1 && simulated.pos.y + 1.8 > cell.y && simulated.pos.y < cell.y + 1)) throw new Error('Lava prediction is unsupported')
     if (![simulated.pos.x, simulated.pos.y, simulated.pos.z, simulated.vel.x, simulated.vel.y, simulated.vel.z].every(Number.isFinite)) throw new Error('Physics produced a non-finite prediction')
     if (simulated.isInLava) throw new Error('Lava prediction is unsupported')

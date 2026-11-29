@@ -177,9 +177,12 @@ async function nextMine(ctx,resource,targetHeld){
   let planned
   if(!found.origin)planned={status:found.unknown.length?'observing':'blocked',code:'MINE_SURFACE_OBSERVATION_NEEDED',needsObservation:[],terrainReceipt:entranceReceipt}
   else {
-    const house=ctx.shared.playerHouse?.origin,archived=protectedBySites(sites,worldScope)
-    const isProtected=p=>archived(p) || !!house && p.x>=house.x-2 && p.x<=house.x+10 && p.z>=house.z-2 && p.z<=house.z+11 && p.y>=house.y-3
-    planned=await planMine({world,getState:()=>raw(ctx),origin:found.origin,resource,targetCount:Math.max(1,targetHeld-count(ctx,resource)),isProtected},{signal:ctx.signal})
+    const archived=protectedBySites(sites,worldScope)
+    const homeGuard=require('../../safety/house-protection').createHouseProtection(()=>({...ctx.shared.playerHouse,protectedOrigins:[...(ctx.shared.playerHouse?.protectedOrigins??[]),...(ctx.memory?.early?.waterguard?.origin?[ctx.memory.early.waterguard.origin]:[])]}),{includeYardRing:true})
+    const isProtected=p=>archived(p) || homeGuard({known:true,name:'minecraft:stone'},p.x,p.y,p.z).houseBlock===true
+    // Building stone is the by-product of a normal upper iron/coal layout.
+    // Its target is held cargo, not a fabricated ore forecast for stone.
+    planned=await planMine({world,getState:()=>raw(ctx),origin:found.origin,resource:resource==='cobblestone'?'raw_iron':resource,targetCount:resource==='cobblestone'?1:Math.max(1,targetHeld-count(ctx,resource)),isProtected},{signal:ctx.signal})
   }
   if(!live(ctx))return {result:stopped()}
   if(planned.status!=='planned'){
@@ -215,7 +218,7 @@ async function nextMine(ctx,resource,targetHeld){
 
 async function ensureMineLayer(ctx,branch,{resource,targetHeld=1}={}){
   if(!live(ctx))return stopped()
-  if(['raw_iron','coal'].includes(resource) || branch.plan.layers.some(layer=>layer.id==='lower'))return {...results.completed('MINE_LAYER_PLANNED'),serverConfirmed:true}
+  if(['raw_iron','coal','cobblestone'].includes(resource) || branch.plan.layers.some(layer=>layer.id==='lower'))return {...results.completed('MINE_LAYER_PLANNED'),serverConfirmed:true}
   if(branch.segmentTask || branch.vein || branch.pendingAction)return blocked('MINE_EXTENSION_PENDING_WORK','未確認の施工と鉱脈の埋戻しを終えてから下層を計画します。','inventory_update')
   const before=scope(ctx),previous=branch.plan,revision=revisionOf(ctx),requestKey=JSON.stringify([resource,targetHeld,before,previous.id,previous.revision??1])
   const world=ctx.runtime.host?.()?.world??{getBlock:ctx.getBlock}

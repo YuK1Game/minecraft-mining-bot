@@ -21,21 +21,23 @@
 // the existing steps' own checks, and their failures are told to the goal's ledger (goal/goal-ledger.js).
 const { placements, matches } = require('./house-blueprint')
 const { chestPairs } = require('./house-large-chests')
+const waterguard = require('./waterguard-blueprint')
+const { entryFloorCells } = require('./waterguard-access')
 
 const NAMES = Object.freeze(['bed', 'chest', 'furnace', 'table', 'entrance'])
 const LABEL = Object.freeze({ bed: 'ベッド', chest: 'ラージチェスト', furnace: 'かまど', table: '作業台', entrance: '入口' })
 const TABLE = 'p_178', DOOR = 'p_172'
 // Things made at the crafting table: without the table they cannot be made again.
-const CRAFTED = new Set(['white_bed', 'chest', 'furnace', 'oak_door', 'oak_slab'])
+const CRAFTED = new Set(['white_bed', 'bed', 'chest', 'furnace', 'oak_door', 'oak_slab', 'iron_door', 'stone_button', 'cobblestone_slab'])
 
 const read = (getBlock, cell) => getBlock(cell.x, cell.y, cell.z)
 // One blueprint step in the received world.
 function stepState (getBlock, step) {
   let unknown = false
-  for (const cell of step.cells) {
+  for (const [index, cell] of step.cells.entries()) {
     const block = read(getBlock, cell)
     if (block?.known !== true) { unknown = true; continue }
-    if (!matches(step.item, block)) return 'missing'
+    if (step.expectedCells ? !waterguard.matchesCell(step.expectedCells[index], block, { ignoreWater: true, ignoreOpen: true, ignoreOccupancy: true }) : !matches(step.item, block)) return 'missing'
   }
   return unknown ? 'unknown' : 'standing'
 }
@@ -47,7 +49,7 @@ function doorway (getBlock, door) {
   for (const cell of door.cells) {
     const block = read(getBlock, cell)
     if (block?.known !== true) { unknown = true; continue }
-    if (!matches('oak_door', block) && !passable(block)) return 'missing'
+    if (!matches(door.item, block) && !passable(block)) return 'missing'
   }
   return unknown ? 'unknown' : 'standing'
 }
@@ -55,23 +57,34 @@ function doorway (getBlock, door) {
 // The alternatives of one thing: each a list of blueprint steps that must all stand.
 function groups (origin, name) {
   const steps = placements(origin), by = id => steps.find(step => step.id === id)
+  const dense = waterguard.isWaterguardOrigin(origin)
   switch (name) {
-    case 'bed': return [steps.filter(step => step.item === 'white_bed')]
+    case 'bed': return [steps.filter(step => ['white_bed', 'bed'].includes(step.item))]
     case 'chest': return chestPairs(origin)
     case 'furnace': return steps.filter(step => step.item === 'furnace').map(step => [step])
-    case 'table': return [[by(TABLE)]]
-    case 'entrance': { const door = by(DOOR); return [steps.filter(step => step.phase === 'foundation' && step.position.x === door.position.x && Math.abs(step.position.z - door.position.z) <= 1)] }
+    case 'table': return [[dense ? steps.find(step => step.item === 'crafting_table') : by(TABLE)]]
+    case 'entrance': {
+      if (dense) { const floor = entryFloorCells(origin); return [steps.filter(step => floor.some(cell => cell.x === step.position.x && cell.y === step.position.y && cell.z === step.position.z))] }
+      const door = by(DOOR); return [steps.filter(step => step.phase === 'foundation' && step.position.x === door.position.x && Math.abs(step.position.z - door.position.z) <= 1)]
+    }
     default: throw new Error(`Unknown house facility: ${name}`)
   }
 }
 
 function facility (getBlock, origin, name, { spent = () => false, prefer = null } = {}) {
   const same = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.z === b.z
-  const door = name === 'entrance' ? placements(origin).find(step => step.id === DOOR) : null
+  const dense = waterguard.isWaterguardOrigin(origin)
+  const steps_ = placements(origin)
+  const doors = name === 'entrance' ? dense ? steps_.filter(step => step.item === 'iron_door').sort((a, b) => Number(b.assemblyId === 'outer-door') - Number(a.assemblyId === 'outer-door')) : [steps_.find(step => step.id === DOOR)] : []
   const seen = groups(origin, name).map((steps, index) => {
+    if (dense && name === 'entrance') {
+      const present = new Set(doors.filter(door => getBlock(door.position.x, door.position.y, door.position.z)?.name === 'minecraft:iron_door').map(door => door.assemblyId))
+      const buttons = new Set(waterguard.assemblies(origin).filter(assembly => present.has(assembly.id)).flatMap(assembly => assembly.button_ids ?? []))
+      steps = [...steps, ...steps_.filter(step => buttons.has(step.id))]
+    }
     const states = steps.map(step => stepState(getBlock, step))
-    if (door) states.push(doorway(getBlock, door))
-    const at = name === 'entrance' ? door.position : steps[0].position
+    for (const door of doors) states.push(doorway(getBlock, door))
+    const at = name === 'entrance' ? doors[0].position : steps[0].position
     return { index, at, steps, missing: steps.filter((step, i) => states[i] === 'missing'), state: states.includes('missing') ? 'missing' : states.includes('unknown') ? 'unknown' : 'standing' }
   })
   // The one used before comes first while it stands, so a kit is not split over two chests.
@@ -95,10 +108,11 @@ function repairSteps (getBlock, origin, name) {
   if (found.state !== 'broken') return []
   const ids = new Set(found.missing.map(step => step.id))
   const add = step => { if (step && !ids.has(step.id) && stepState(getBlock, step) === 'missing') ids.add(step.id) }
-  if (found.missing.some(step => CRAFTED.has(step.item))) add(steps.find(step => step.id === TABLE))
+  if (found.missing.some(step => CRAFTED.has(step.item))) add(steps.find(step => waterguard.isWaterguardOrigin(origin) ? step.item === 'crafting_table' : step.id === TABLE))
   for (const id of [...ids]) {
     const support = steps.find(step => step.id === id)?.support?.position
     if (support) add(steps.find(step => step.cells.some(cell => cell.x === support.x && cell.y === support.y && cell.z === support.z)))
+    if (waterguard.isWaterguardOrigin(origin)) for (const cell of steps.find(step => step.id === id)?.cells ?? []) add(steps.find(step => step.position.x === cell.x && step.position.y === cell.y - 1 && step.position.z === cell.z))
   }
   return [...ids]
 }

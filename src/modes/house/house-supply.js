@@ -53,6 +53,7 @@ function houseCoalInput (state, options, coal) {
 }
 
 function pending ({ mode, playing, shared, state }) {
+  if (shared?.waterguardAutoBuild === true) return false
   return normalizeMode(mode) === 'player' && playing === true && houseDuty(shared?.playerHouse) !== null && hasPickaxe(state?.inventory)
 }
 

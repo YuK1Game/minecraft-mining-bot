@@ -2,6 +2,8 @@
 
 const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
 const { bottomCobblestoneSlab } = require('../common/cobblestone-slab')
+const { climbableHatch } = require('./climbable-hatch')
+const { upperSlab } = require('../modes/low-block')
 const FACE = [{ x: 0, y: -1, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }]
 const HAZARD = /water|lava|fire|magma|cactus|campfire|powder_snow|cobweb|pointed_dripstone|sand$|gravel$|concrete_powder$/
 const finite = p => p && ['x', 'y', 'z'].every(k => Number.isFinite(p[k]) && Math.abs(p[k]) <= 30000000)
@@ -9,7 +11,7 @@ const fail = code => { throw Object.assign(new Error(code), { code }) }
 
 function ladderAt (getBlock, point) {
   const b = getBlock(point.x, point.y, point.z), face = b?.properties?.facing_direction
-  if (b?.known !== true || b.name !== 'minecraft:ladder' || b.extra?.length || !Number.isInteger(face) || face < 2 || face > 5) return null
+  if (b?.known !== true || b.name !== 'minecraft:ladder' || b.extra?.length || !Number.isInteger(face) || face < 2 || face > 5) return climbableHatch(getBlock, point)
   const offset = FACE[face], supportPosition = { x: point.x - offset.x, y: point.y, z: point.z - offset.z }
   const support = getBlock(supportPosition.x, supportPosition.y, supportPosition.z)
   if (!placementSupportOk(support)) return null
@@ -69,8 +71,12 @@ function landingAt (getBlock, physics, feet) {
   const y = Math.floor(feet.y - 1e-5)
   for (let x = Math.floor(feet.x - 0.3 + 1e-7); x <= Math.floor(feet.x + 0.3 - 1e-7); x++) for (let z = Math.floor(feet.z - 0.3 + 1e-7); z <= Math.floor(feet.z + 0.3 - 1e-7); z++) {
     const raw = getBlock(x, y, z)
-    if (!placementSupportOk(raw) && !bottomCobblestoneSlab(raw)) return false
-    const shapes = physics.blockAt({ x, y, z }).shapes
+    let predicted
+    try { predicted = physics.blockAt({ x, y, z }) } catch { return false }
+    // The physical top must match below; allowing an upper slab here does
+    // not allow its wet cell as body space or allow an unknown fluid state.
+    if (!placementSupportOk(raw) && !bottomCobblestoneSlab(raw) && !(upperSlab(raw) && (!raw.extra?.length || predicted.waterloggedUpperSlab === true))) return false
+    const shapes = predicted.shapes
     if (!shapes.some(b => Math.abs(y + b[4] - feet.y) < 1e-4 && x + b[0] <= Math.max(x, feet.x - 0.3) + 1e-7 && x + b[3] >= Math.min(x + 1, feet.x + 0.3) - 1e-7 && z + b[2] <= Math.max(z, feet.z - 0.3) + 1e-7 && z + b[5] >= Math.min(z + 1, feet.z + 0.3) - 1e-7)) return false
   }
   return true

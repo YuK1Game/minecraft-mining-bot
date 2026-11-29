@@ -12,11 +12,21 @@
 // On the blocks received at 16:20 (test/fixtures/house-moat.json) the same walk from the step ends on the floor.
 const { inside } = require('./house-exit')
 const { doorOf } = require('./house-door')
+const model = require('./waterguard-blueprint')
+const { accessLayout } = require('./waterguard-access')
 
 // The house with walls round its doorway. An open foundation or a site with these walls missing has no exit to use.
 function enclosedHome (ctx) {
   const house = ctx.shared?.playerHouse
   if (!house?.origin || ctx.runtime?.raw?.()?.dimension !== 'overworld') return null
+  if (model.isWaterguardOrigin(house.origin)) {
+    const { inner, outer } = accessLayout(house.origin)
+    return [inner, outer].some(({ step, inside, outside }) => [-1, 0, 1].some(offset => {
+      const dx = Math.sign(outside.x - inside.x), dz = Math.sign(outside.z - inside.z)
+      const b = ctx.getBlock(step.position.x + offset * dz, step.position.y, step.position.z - offset * dx)
+      return b?.known === true && (b.boundingBox === 'block' || b.name === 'minecraft:iron_door')
+    })) ? house : null
+  }
   const door = doorOf(house.origin)
   if (!door) return null
   return [-1, 0, 1].some(dx => {

@@ -7,7 +7,7 @@ const { createHouseSmelt } = require('./house-smelt')
 // any face (operations.interactions.placeHouseBlock), crafting in the inventory
 // or at a crafting table, and smelting in a furnace. Everything counts by the
 // received inventory and received blocks.
-function createHousePorts ({ operations, getBlock, getInventory, disposed = () => false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) {
+function createHousePorts ({ operations, getBlock, getInventory, memory = null, disposed = () => false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) {
   const received = () => { const inventory = getInventory(); return inventory && inventory.known !== false && inventory.uncertain !== true ? inventory : null }
   const inventoryReady = () => received()?.known === true
   const items = () => received()?.items ?? []
@@ -32,12 +32,18 @@ function createHousePorts ({ operations, getBlock, getInventory, disposed = () =
     if (!item && stacks().length) { try { await patient(() => operations.inventory.equip(stacks()[0].slot)) } catch (error) { return refused(error) } item = stacks().find(stack => stack.slot <= 8) }
     return item ? item.slot : null
   }
-  let placementRetrySafe = true
+  const geometry = plan => ({ position: plan.position, clicked: plan.clicked, face: plan.face, clickY: plan.clickY,
+    clickAcross: plan.clickAcross ?? null, clickX: plan.clickX, clickZ: plan.clickZ, clickHeight: plan.clickHeight, head: plan.head ?? null,
+    alignFacing: plan.alignFacing === true, ...(plan.holdSneak === true ? { holdSneak: true } : {}),
+    ...(plan.expectedProperties ? { expectedProperties: plan.expectedProperties } : {}),
+    ...(plan.extraCells ? { extraCells: plan.extraCells } : {}),
+    ...(plan.allowWaterloggedSupport === true ? { allowWaterloggedSupport: true } : {}) })
+  let placementRetrySafe = true, placementFailure = null, interactionRetrySafe = true, interactionFailure = null
   async function place (name, plan) {
-    placementRetrySafe = true
+    placementRetrySafe = true; placementFailure = null; why = null
     const slot = await inHand(name)
     if (slot == null || slot === false) { why ??= `${name} を手に持てません`; return false }
-    const options = { position: plan.position, slot, clicked: plan.clicked, face: plan.face, clickY: plan.clickY, clickAcross: plan.clickAcross ?? null, head: plan.head ?? null, alignFacing: plan.alignFacing === true, ...(plan.holdSneak === true ? { holdSneak: true } : {}) }
+    const options = { ...geometry(plan), slot }
     const preview = operations.interactions.previewHouseBlock(options)
     if (preview?.ready !== true) { why = String(preview?.errors?.[0] ?? '設置できません').slice(0, 160); return false }
     try {
@@ -46,7 +52,7 @@ function createHousePorts ({ operations, getBlock, getInventory, disposed = () =
         let result
         try { result = operations.interactions.placeHouseBlock(options) } catch (error) { placementRetrySafe = !error?.details?.placementFailure; throw error }
         return Promise.resolve(result).catch(error => {
-          const receipt = error?.details?.placementFailure
+          const receipt = placementFailure = error?.details?.placementFailure ?? null
           placementRetrySafe = !!receipt && (receipt.serverRejected === true || receipt.notSent === true && receipt.transactionQueued === false && receipt.wireSent === false)
           throw error
         })
@@ -58,20 +64,54 @@ function createHousePorts ({ operations, getBlock, getInventory, disposed = () =
     const item = items().find(stack => stack?.name === name && stack.count > 0)
     if (!item) return false
     const slot = item.slot <= 8 ? item.slot : 0
-    return operations.interactions.previewHouseBlock({ position: plan.position, slot, clicked: plan.clicked, face: plan.face, clickY: plan.clickY, clickAcross: plan.clickAcross ?? null, head: plan.head ?? null })?.ready === true || item.slot > 8
+    return operations.interactions.previewHouseBlock({ ...geometry(plan), slot })?.ready === true || item.slot > 8
   }
-  async function craft (output, times, table = null, { fitMaterials = false } = {}) {
+  // Water and button/hatch clicks share the same guarded hotbar selection.
+  // A failed click that might have reached the server is never sent twice.
+  async function useBlock (request) {
+    interactionRetrySafe = true; interactionFailure = null; why = null
+    if (!inventoryReady() || disposed()) return refused('持ち物の受信を待ちます')
+    let slot
+    if (request.action === 'waterlog' || request.action === 'refill') slot = await inHand(request.action === 'waterlog' ? 'minecraft:water_bucket' : 'minecraft:bucket')
+    else {
+      const held = items()
+      slot = Array.from({ length: 9 }, (_, n) => n).find(n => !held.some(item => item.slot === n && item.count > 0))
+      if (slot == null) {
+        const tool = held.find(item => item.count > 0 && /_(?:pickaxe|axe|shovel|hoe|sword)$|^minecraft:shears$/.test(item.name ?? ''))
+        slot = tool ? await inHand(tool.name) : null
+      }
+    }
+    if (slot == null || slot === false) return refused('安全に操作するホットバー枠を用意できません')
+    const options = { ...request, slot }
+    const preview = operations.interactions.previewWaterguardUse?.(options)
+    if (preview?.ready !== true) return refused(preview?.errors?.[0] ?? 'ブロック操作を確認できません')
+    try {
+      await patient(async () => {
+        interactionRetrySafe = false
+        try { return await operations.interactions.useWaterguardBlock(options) } catch (error) {
+          const receipt = interactionFailure = error?.details?.interactionFailure ?? null
+          interactionRetrySafe = !!receipt && receipt.notSent === true && receipt.transactionQueued === false && receipt.wireSent === false
+          throw error
+        }
+      }, () => interactionRetrySafe)
+      return true
+    } catch (error) { return refused(error) }
+  }
+  async function craft (output, times, table = null, { fitMaterials = false, materialLimits = null } = {}) {
     const before = count(name => name === output)
     try {
       if (table) await patient(() => operations.interactions.openCraftingTable(table))
       else await patient(() => operations.crafting.openInventory())
+      // Re-read reservations after opening/moving: the received inventory
+      // may have changed since the construction batch was planned.
+      const limits = typeof materialLimits === 'function' ? materialLimits() : materialLimits
       // A batch may contain enough material in total but mix recipe variants
       // (coal/charcoal or wood species). Let the received recipe and concrete
       // stack IDs choose the largest batch that can actually be sent.
       if (fitMaterials && typeof operations.crafting.preview === 'function') {
-        while (times > 1 && operations.crafting.preview(output, { times }).ready !== true) times--
+        while (times > 1 && operations.crafting.preview(output, { times, ...(limits ? { materialLimits: limits } : {}) }).ready !== true) times--
       }
-      await operations.crafting.craft(output, { times })
+      await operations.crafting.craft(output, { times, ...(limits ? { materialLimits: limits } : {}) })
     } catch (error) { close(); return refused(error) }
     close()
     return until(() => count(name => name === output) > before, 4000)
@@ -81,8 +121,12 @@ function createHousePorts ({ operations, getBlock, getInventory, disposed = () =
     try { await patient(() => operations.mining.start([extra ? { ...cell, ...extra } : cell])) } catch (error) { return refused(error) }
     return until(() => { const found = getBlock(cell.x, cell.y, cell.z); return found?.known === true && /air$/.test(found.name ?? '') }, 10000)
   }
-  const containers = createContainerPorts({ operations, getInventory, disposed, sleep, now })
-  return { place, preview, craft, ...smelting, mine, count, inspectChest: containers.inspect, placementRetrySafe: () => placementRetrySafe, why: () => why, reset: () => { why = null } }
+  const containers = createContainerPorts({ operations, getInventory, disposed, sleep, now, memory })
+  return { place, preview, craft, ...smelting, mine, count, useBlock, inspectChest: containers.inspect,
+    chestPair: at => operations.interactions.chestPair?.(at) ?? null,
+    placementRetrySafe: () => placementRetrySafe, placementFailure: () => placementFailure,
+    interactionRetrySafe: () => interactionRetrySafe, interactionFailure: () => interactionFailure,
+    why: () => why, reset: () => { why = null } }
 }
 
 module.exports = { createHousePorts }

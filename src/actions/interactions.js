@@ -7,7 +7,9 @@ const { SHULKER_BLOCKS } = require('../inventory/container-types')
 const { interactionSightError, interactionSightFailure, sightPassable } = require('./interaction-sight')
 const { containerFace } = require('./open-face')
 const { dragonItemPlan } = require('./dragon-item-use')
-const { createHousePlan } = require('./house-placement')
+const { createHousePlan, houseStateMatches } = require('./house-placement')
+const { waterguardUsePlan, waterguardUseReceived, observeWaterguardUse } = require('./waterguard-use')
+const { createWaterguardChestEvidence } = require('../modes/house/waterguard-chest-evidence')
 const { bottomCobblestoneSlab } = require('../common/cobblestone-slab')
 
 const { stationVisibleFace } = require('./action-access')
@@ -29,7 +31,7 @@ const PLACEABLE = new Set(['minecraft:brewing_stand', 'minecraft:crafting_table'
 const GROUND = new Set([...require('../common/standing-ground').STANDING_GROUND, 'bedrock'].map(name => `minecraft:${name}`))
 const CONTAINERS = { brewing: { blocks: ['minecraft:brewing_stand'], types: ['brewing_stand', 4] }, chest: { blocks: ['minecraft:chest', ...SHULKER_BLOCKS], types: ['container', 0] }, shulker: { blocks: SHULKER_BLOCKS, types: ['container', 0] }, workbench: { blocks: ['minecraft:crafting_table'], types: ['workbench', 1] }, furnace: { blocks: ['minecraft:furnace', 'minecraft:lit_furnace'], types: ['furnace', 2] } }
 const FACE = [{ x: 0, y: -1, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }]
-const OBSERVATION_PACKETS = new Set(['respawn', 'update_attributes', 'set_health', 'death_info', 'entity_event', 'correct_player_move_prediction', 'server_post_move', 'set_player_game_type', 'update_player_game_type', 'update_block', 'update_subchunk_blocks', 'inventory_content', 'inventory_slot', 'item_stack_response', 'container_open', 'container_close'])
+const OBSERVATION_PACKETS = new Set(['respawn', 'update_attributes', 'set_health', 'death_info', 'entity_event', 'correct_player_move_prediction', 'server_post_move', 'set_player_game_type', 'update_player_game_type', 'update_block', 'update_block_synced', 'update_subchunk_blocks', 'inventory_content', 'inventory_slot', 'item_stack_response', 'container_open', 'container_close'])
 const emptyExtra = () => ({ has_nbt: 'false', can_place_on: [], can_destroy: [] })
 const airItem = () => ({ network_id: 0, count: 0, metadata: 0, has_stack_id: false, block_runtime_id: 0, extra: emptyExtra() })
 const samePosition = (a, b) => a && b && a.x === b.x && a.y === b.y && a.z === b.z
@@ -79,7 +81,7 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
   let ownRuntimeId = null
 
   function notifyUncertain (request, reason) {
-    if (request.kind !== 'place' || !request.wireSent || request.serverRejected || request.serverConfirmed || request.uncertaintyNotified) return
+    if (!(request.kind === 'place' || request.kind === 'waterguard_use' && request.plan.waterguardUse !== 'toggle') || !request.wireSent || request.serverRejected || request.serverConfirmed || request.uncertaintyNotified) return
     request.uncertaintyNotified = true
     // What stood at the moment of the unanswered placement, so its cause can be read from the log: the slot held by
     // the server, the item in the plan's slot now, the target block now, and the distance from the eye (placements and
@@ -217,6 +219,27 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
   }
   const housePlan = createHousePlan({ session, slotItem, crafting, world, overlapsPlayer, players, sightError: (eye, point, clicked) => interactionSightError(pos => world.getBlock(pos.x, pos.y, pos.z), eye, point, clicked) })
   const interactionScope = state => JSON.stringify([state.profile ?? null, state.realm?.id ?? null, state.dimension, state.connectionId ?? null, state.startedAt ?? null, state.runtimeEntityId ?? null, state.lifecycle?.deathId ?? null])
+  // The received World survives behavior reloads. Keep only bounded, scoped
+  // chest-pair evidence on it; reconnect/death never borrow an earlier pair.
+  const chestMemoryKey = Symbol.for('minecraft-mining-bot.waterguardChestEvidence')
+  let chestMemory = { scope: null, pairs: new Map() }
+  try { chestMemory = world[chestMemoryKey] ?? chestMemory; if (!world[chestMemoryKey]) Object.defineProperty(world, chestMemoryKey, { value: chestMemory }) } catch { /* Frozen test readers can use this instance's memory. */ }
+  const chestEvidence = createWaterguardChestEvidence({ memory: chestMemory, getScope: () => { const state = getState(); return state?.runtimeEntityId != null && !['disconnected', 'closed', 'stopped', 'failed', 'dead'].includes(state.phase) ? interactionScope(state) : null }, getBlock: (x, y, z) => world.getBlock(x, y, z) })
+  const observeChestPacket = (name, packet) => {
+    if (name === 'level_chunk' || name === 'subchunk') {
+      // Empty/malformed traffic cannot replace any received chest area. Keep
+      // it off the full state snapshot path, including during placements.
+      if (name === 'level_chunk' && (!Number.isSafeInteger(packet?.x) || !Number.isSafeInteger(packet?.z))) return
+      if (name === 'subchunk' && (!packet?.origin || !Array.isArray(packet.entries) || !packet.entries.length)) return
+      const state = getState(), dimension = ['overworld', 'nether', 'end'][packet?.dimension] ?? packet?.dimension
+      if (dimension != null && dimension !== state.dimension) return
+      chestEvidence.applyPacket(name, packet); return
+    }
+    if (['start_game', 'change_dimension', 'disconnect', 'block_entity_data'].includes(name)) { chestEvidence.applyPacket(name, packet); return }
+    if (!chestMemory.pairs.size || !['update_block', 'update_block_synced', 'update_subchunk_blocks'].includes(name)) return
+    const targets = name === 'update_subchunk_blocks' ? packet.blocks?.map(row => row.position) ?? [] : [packet.position]
+    if (targets.some(at => at && (chestMemory.pairs.has(`${at.x},${at.y},${at.z}`) || [...chestMemory.pairs.values()].some(entry => samePosition(at, entry.pair))))) chestEvidence.applyPacket(name, packet)
+  }
   const observedScope = state => state ? {
     profile: state.profile ?? null, realmId: state.realm?.id == null ? null : String(state.realm.id), dimension: state.dimension ?? null,
     connectionId: state.connectionId ?? null, startedAt: state.startedAt ?? null, runtimeEntityId: state.runtimeEntityId == null ? null : String(state.runtimeEntityId),
@@ -385,6 +408,12 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
     try {
       const state = session(pending.plan.expectedBlock === 'minecraft:bed' && ['place', 'bed_use'].includes(pending.kind))
       requireRequestContext(pending, state)
+      if (pending.kind === 'waterguard_use') {
+        if (!pending.wireSent) return
+        if (state.inventory?.known !== true || state.inventory.uncertain) throw new Error('拠点操作後の持ち物が未確定です。')
+        if (waterguardUseReceived(pending, { world, inventory: crafting.snapshot(), raw: crafting.rawItem(pending.plan.slot) })) finish({ phase: 'completed', operation: pending.plan.waterguardUse, position: pending.plan.target, serverConfirmed: true, confirmedBy: pending.plan.waterguardUse === 'toggle' ? 'server_block_state' : 'server_block_and_bucket_conversion' })
+        return
+      }
       if (pending.kind === 'place') {
         if (!pending.wireSent) {
           if (pending.plan.alignFacing) checkAlignment(pending, state)
@@ -396,7 +425,7 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
         const raw = crafting.rawItem(pending.plan.slot)
         let consumed = validItem(raw) && (raw.network_id === 0 && raw.count === 0 && pending.plan.raw.count === 1 || raw.network_id === pending.plan.raw.network_id && raw.count === pending.plan.raw.count - 1)
         const observedAt = Date.now(), singleBox = pending.plan.raw.count === 1 && SHULKER_BLOCKS.includes(pending.plan.expectedBlock)
-        const construction = pending.plan.ladderFacing != null || pending.plan.bottomSlab === true
+        const construction = pending.plan.ladderFacing != null || pending.plan.bottomSlab === true || pending.plan.strictHouse === true
         if (construction && (inventory.inventoryKnown !== true || state.inventory?.known !== true || state.inventory.uncertain)) throw new Error('坑道の設置結果の持ち物が不明になりました。')
         let constructionReceipt = null
         if (construction && raw?.count > 0) {
@@ -417,14 +446,18 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
           // false」, then 「current_structure_received」; many an hour).
           // Floor slabs only (a ladder keeps its own wall checks), and only when the whole received bag holds exactly one less
           // of the material, so a slab moved to another slot is not taken for one placed.
-          const placedHere = pending.plan.bottomSlab === true && block?.known === true && bottomCobblestoneSlab(block) && placedBlockMatches(block, pending.plan.expectedBlock, pending.plan.wall === true)
+          const placedHere = block?.known === true && (pending.plan.bottomSlab === true && bottomCobblestoneSlab(block) || pending.plan.strictHouse === true && houseStateMatches(pending.plan, world)) && placedBlockMatches(block, pending.plan.expectedBlock, pending.plan.wall === true)
           const bagNow = Number.isSafeInteger(pending.materialBefore) ? receivedMaterialCount(Array.from({ length: 36 }, (_, slot) => crafting.rawItem(slot)), before) : null
           if (!constructionReceipt && consumed && raw.stack_id !== before.stack_id && placedHere && bagNow === pending.materialBefore - 1 && raw.block_runtime_id === before.block_runtime_id && isDeepStrictEqual(raw.extra, before.extra)) constructionReceipt = { raw: copy(raw), observedAt }
           consumed &&= raw.metadata === before.metadata && (raw.stack_id === before.stack_id || constructionReceipt !== null)
         }
+        if (pending.plan.strictHouse) {
+          if (sourceReceiptObserved && validItem(raw)) pending.houseSourceReceipt = { raw: copy(raw), observedAt }
+          consumed &&= !!pending.houseSourceReceipt && isDeepStrictEqual(pending.houseSourceReceipt.raw, raw)
+        }
         const support = pending.plan.ladderFacing == null ? null : world.getBlock(pending.plan.clicked.x, pending.plan.clicked.y, pending.plan.clicked.z)
         const constructionMatches = (!pending.plan.bottomSlab || bottomCobblestoneSlab(block)) && (pending.plan.ladderFacing == null || block?.properties?.facing_direction === pending.plan.ladderFacing && !block.extra?.length && placementSupportOk(support) && support.runtimeId === pending.plan.blockRuntimeId)
-        const blockMatches = block?.known === true && constructionMatches && placedBlockMatches(block, pending.plan.expectedBlock, pending.plan.wall === true)
+        const blockMatches = block?.known === true && constructionMatches && houseStateMatches(pending.plan, world) && placedBlockMatches(block, pending.plan.expectedBlock, pending.plan.wall === true)
         if (singleBox) {
           if (inventory.inventoryKnown !== true || state.inventory?.known !== true || state.inventory.uncertain) throw new Error('設置結果の持ち物が不明になりました。')
           if (blockMatches) pending.blockObservedAt ??= observedAt
@@ -449,7 +482,7 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
           // can fill this slot before the caller resumes its promise.
           const life = state.lifecycle?.deathId ?? state.deathId ?? null
           const witness = singleBox ? pending.sourceConsumption : null
-          const placementObservation = { version: 1, scope: { profile: state.profile ?? null, realmId: state.realm?.id == null ? null : String(state.realm.id), dimension: state.dimension, connectionId: state.connectionId ?? null, startedAt: state.startedAt ?? null, runtimeEntityId: state.runtimeEntityId == null ? null : String(state.runtimeEntityId), life }, life, requestId: pending.id, slot: pending.plan.slot, rawEncoding: 'v8-base64', sourceBefore: witness?.sourceBefore ?? serialize(pending.plan.raw).toString('base64'), sourceAfter: witness?.sourceAfter ?? serialize(raw).toString('base64'), sourceObservedAt: witness?.observedAt ?? constructionReceipt?.observedAt ?? observedAt, blockObservedAt: singleBox ? pending.blockObservedAt : observedAt, targetBlock: { position: copy(pending.plan.target), name: block.name, runtimeId: block.runtimeId }, transactionQueued: pending.transactionQueued === true, wireSent: pending.wireSent === true, observedAt }
+          const placementObservation = { version: 1, scope: { profile: state.profile ?? null, realmId: state.realm?.id == null ? null : String(state.realm.id), dimension: state.dimension, connectionId: state.connectionId ?? null, startedAt: state.startedAt ?? null, runtimeEntityId: state.runtimeEntityId == null ? null : String(state.runtimeEntityId), life }, life, requestId: pending.id, slot: pending.plan.slot, rawEncoding: 'v8-base64', sourceBefore: witness?.sourceBefore ?? serialize(pending.plan.raw).toString('base64'), sourceAfter: witness?.sourceAfter ?? serialize(raw).toString('base64'), sourceObservedAt: witness?.observedAt ?? pending.houseSourceReceipt?.observedAt ?? constructionReceipt?.observedAt ?? observedAt, blockObservedAt: singleBox ? pending.blockObservedAt : observedAt, targetBlock: { position: copy(pending.plan.target), name: block.name, runtimeId: block.runtimeId }, transactionQueued: pending.transactionQueued === true, wireSent: pending.wireSent === true, observedAt }
           finish({ phase: 'completed', operation: 'place', position: pending.plan.target, blockName: block.name, expectedBlock: pending.plan.expectedBlock, requestId: pending.id, placementObservation, confirmedBy: 'server_block_and_inventory' })
         }
       }
@@ -467,7 +500,7 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
     if (kind === 'place' && !allocateLegacyId) nextLegacyId -= 2
     return new Promise((resolve, reject) => {
       const request = pending = { kind, plan, id, input, origin: copy(state.position), dimension: state.dimension, scope: interactionScope(state), observedScope: observedScope(state), startedInput: !input.stats().running, resolve, reject, transactionQueued: false, wireSent: false, serverRejected: false, serverConfirmed: false, uncertaintyNotified: false, cancelled: false }
-      if (kind === 'place' && (plan.ladderFacing != null || plan.bottomSlab === true)) {
+      if (kind === 'place' && (plan.ladderFacing != null || plan.bottomSlab === true || plan.strictHouse === true)) {
         request.materialBefore = receivedMaterialCount(Array.from({ length: 36 }, (_, slot) => crafting.rawItem(slot)), plan.raw)
       }
       pending.timeout = setTimeout(() => cancel('サーバーから設置・使用の完了を確認できませんでした。'), timeoutMs)
@@ -489,6 +522,8 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
     })
   }
   function applyPacket (name, packet) {
+    observeChestPacket(name, packet)
+    observeWaterguardUse(pending, name, packet, crafting)
     let sourceReceiptObserved = false
     if (name === 'start_game' || name === 'change_dimension' || name === 'disconnect') {
       cancel(contextFailure(name === 'change_dimension' ? 'INTERACTION_DIMENSION_CHANGED' : 'INTERACTION_SCOPE_CHANGED', '接続・次元が変わりました。')); players.clear(); selected = { requestedSlot: null, confirmedSlot: null }
@@ -533,7 +568,7 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
     }
     if (name === 'mob_equipment' && inventoryWindow(packet.window_id) && packet.selected_slot === selected.requestedSlot) selected.confirmedSlot = packet.selected_slot
     if (name === 'player_hotbar' && inventoryWindow(packet.window_id) && packet.selected_slot === selected.requestedSlot) selected.confirmedSlot = packet.selected_slot
-    if (pending?.plan.alignFacing && !pending.wireSent && inventoryWindow(packet.window_id) && (name === 'player_hotbar' || name === 'mob_equipment' && String(packet.runtime_entity_id) === state.runtimeEntityId) && packet.selected_slot !== pending.plan.slot) cancel('向き合わせ中に選択スロットが変わりました。')
+    if (pending?.plan.alignFacing && !pending.wireSent && inventoryWindow(packet.window_id) && (name === 'player_hotbar' || name === 'mob_equipment' && String(packet.runtime_entity_id) === ownRuntimeId) && packet.selected_slot !== pending.plan.slot) cancel('向き合わせ中に選択スロットが変わりました。')
     if (name === 'item_stack_response' && pending?.kind === 'place') {
       for (const response of packet.responses ?? []) {
         if (response.request_id !== pending?.id) continue
@@ -567,7 +602,18 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
   const previewOpenShulker = (position, slot) => { try { const plan = openPlan(position, slot, 'shulker'); return { ready: true, position: plan.target, face: plan.face, point: plan.point, blockName: plan.expectedBlock } } catch (error) { return { ready: false, errors: [error.message] } } }
   const previewQuarryPlace = options => { try { const plan = quarryPlacementPlan(options); return { ready: true, position: plan.target, clicked: plan.clicked, face: plan.face, slot: plan.slot, expectedBlock: plan.expectedBlock } } catch (error) { return { ready: false, errors: [error.message] } } }
   const useDragonItem = options => begin('dragon_item_use', dragonItemPlan(options, { state: session(), raw: slotItem(options.slot), inventory: crafting.snapshot(), world, lineOfSight }))
-  return { openBrewingStand: (position, slot) => begin('open', openPlan(position, slot, 'brewing')), useDragonItem, equip, previewPlace, previewQuarryPlace, openShulker, previewOpenShulker, placeQuarryBlock: options => begin('place', quarryPlacementPlan(options)), placeBed: options => begin('place', placementPlan(options, 'minecraft:bed')), previewPlaceBed: options => { try { const plan = placementPlan(options, 'minecraft:bed'); return { ready: true, position: plan.target, expectedBlock: plan.expectedBlock } } catch (error) { return { ready: false, errors: [error.message] } } }, useBed: (position, slot) => begin('bed_use', bedUsePlan(position, slot)), useDoor: (position, slot) => begin('door_use', doorUsePlan(position, slot)), previewUseBed: (position, slot) => { try { const plan = bedUsePlan(position, slot); return { ready: true, position: plan.target, face: plan.face } } catch (error) { return { ready: false, errors: [error.message] } } }, wakeBed, previewOpenCraftingTable: (position, slot) => { try { const plan = openPlan(position, slot, 'workbench'); return { ready: true, position: plan.target, face: plan.face, point: plan.point } } catch (error) { return { ready: false, code: error.code ?? null, errors: [error.message] } } }, placeBlock: options => begin('place', placementPlan(options)), placeHouseBlock: options => begin('place', housePlan(options)), previewHouseBlock: options => { try { const plan = housePlan(options); return { ready: true, position: plan.target, expectedBlock: plan.expectedBlock, point: plan.point } } catch (error) { return { ready: false, errors: [error.message] } } }, placeCraftingTable: options => begin('place', placementPlan(options, 'minecraft:crafting_table')), openCraftingTable: openWorkbench, openWorkbench, openFurnace: (position, slot) => begin('open', openPlan(position, slot, 'furnace')), openChest: (position, slot) => begin('open', openPlan(position, slot, 'chest')), previewOpenChest: (position, slot) => { try { const plan = openPlan(position, slot, 'chest'); return { ready: true, position: plan.target, face: plan.face, point: plan.point } } catch (error) { return { ready: false, code: error.sight ?? null, errors: [error.message] } } }, applyPacket, cancel, snapshot: () => ({ equipment: copy(selected), pendingOperation: pending?.kind ?? null, lastResult: copy(lastResult), trackedPlayers: players.size }) }
+  const makeWaterguardUse = options => {
+    const state = session(), slot = options?.slot ?? state.rawServerSelectedSlot ?? state.rawSelectedSlot ?? state.selectedSlot
+    const plan = waterguardUsePlan({ ...options, slot }, { state, raw: slotItem(slot), inventory: crafting.snapshot(), world, lineOfSight })
+    return { ...plan, replan: () => makeWaterguardUse({ ...options, slot }) }
+  }
+  const previewWaterguardUse = options => { try { const plan = makeWaterguardUse(options); return { ready: true, position: plan.target, point: plan.point, face: plan.face, alreadyDone: plan.alreadyDone } } catch (error) { return { ready: false, errors: [error.message] } } }
+  const useWaterguardBlock = options => {
+    if (pending) throw new Error('前の設置・使用操作の結果を待っています。')
+    const plan = makeWaterguardUse(options)
+    return plan.alreadyDone ? Promise.resolve({ phase: 'completed', operation: plan.waterguardUse, position: plan.target, serverConfirmed: true, confirmedBy: 'received_existing_state' }) : begin('waterguard_use', plan)
+  }
+  return { chestPair: at => chestEvidence.pairAt(at), useWaterguardBlock, previewWaterguardUse, openBrewingStand: (position, slot) => begin('open', openPlan(position, slot, 'brewing')), useDragonItem, equip, previewPlace, previewQuarryPlace, openShulker, previewOpenShulker, placeQuarryBlock: options => begin('place', quarryPlacementPlan(options)), placeBed: options => begin('place', placementPlan(options, 'minecraft:bed')), previewPlaceBed: options => { try { const plan = placementPlan(options, 'minecraft:bed'); return { ready: true, position: plan.target, expectedBlock: plan.expectedBlock } } catch (error) { return { ready: false, errors: [error.message] } } }, useBed: (position, slot) => begin('bed_use', bedUsePlan(position, slot)), useDoor: (position, slot) => begin('door_use', doorUsePlan(position, slot)), previewUseBed: (position, slot) => { try { const plan = bedUsePlan(position, slot); return { ready: true, position: plan.target, face: plan.face } } catch (error) { return { ready: false, errors: [error.message] } } }, wakeBed, previewOpenCraftingTable: (position, slot) => { try { const plan = openPlan(position, slot, 'workbench'); return { ready: true, position: plan.target, face: plan.face, point: plan.point } } catch (error) { return { ready: false, code: error.code ?? null, errors: [error.message] } } }, placeBlock: options => begin('place', placementPlan(options)), placeHouseBlock: options => begin('place', housePlan(options)), previewHouseBlock: options => { try { const plan = housePlan(options); return { ready: true, position: plan.target, expectedBlock: plan.expectedBlock, point: plan.point } } catch (error) { return { ready: false, errors: [error.message] } } }, placeCraftingTable: options => begin('place', placementPlan(options, 'minecraft:crafting_table')), openCraftingTable: openWorkbench, openWorkbench, openFurnace: (position, slot) => begin('open', openPlan(position, slot, 'furnace')), openChest: (position, slot) => begin('open', openPlan(position, slot, 'chest')), previewOpenChest: (position, slot) => { try { const plan = openPlan(position, slot, 'chest'); return { ready: true, position: plan.target, face: plan.face, point: plan.point } } catch (error) { return { ready: false, code: error.sight ?? null, errors: [error.message] } } }, applyPacket, cancel, snapshot: () => ({ equipment: copy(selected), pendingOperation: pending?.kind ?? null, lastResult: copy(lastResult), trackedPlayers: players.size }) }
 }
 
 module.exports = { createInteractions }

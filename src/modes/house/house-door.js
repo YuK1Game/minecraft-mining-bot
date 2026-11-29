@@ -8,9 +8,11 @@
 // closing it behind the Bot is not done yet.
 const { placements } = require('./house-blueprint')
 const { isDoor, isOpen } = require('../../movement/door-cell')
+const { isWaterguardOrigin } = require('./waterguard-blueprint')
+const { accessLayout, crossWaterguard } = require('./waterguard-access')
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 
-const doorOf = origin => placements(origin).find(step => step.item === 'oak_door')?.position ?? null
+const doorOf = origin => isWaterguardOrigin(origin) ? accessLayout(origin).outer.step.position : placements(origin).find(step => step.item === 'oak_door')?.position ?? null
 
 // Cells to stand in front of and behind the door: across the wall it sits in.
 function doorStands (getBlock, at) {
@@ -29,7 +31,13 @@ function doorStands (getBlock, at) {
 // digs and stacks) takes it to the stand outside the door first.
 const REACH = 4.5
 
-async function openDoor ({ origin, getBlock, useDoor, walk, getFeet, reach = null, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+async function openDoor ({ origin, getBlock, useDoor, useBlock = null, walk, getFeet, reach = null, direction = 'enter', aborted = () => false, ladderMove = null, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  if (isWaterguardOrigin(origin)) {
+    if (direction === 'enter' && typeof reach === 'function') { try { await reach() } catch {} }
+    const passed = await crossWaterguard({ origin, getBlock, getFeet, walk, useBlock, direction, aborted, ladderMove, now, sleep })
+    if (!passed && !aborted()) log('プレイヤーモード: 水守の倉庫の通行と扉の閉鎖を確認できません')
+    return passed
+  }
   const at = origin && doorOf(origin)
   if (!at) return true
   const block = getBlock(at.x, at.y, at.z)

@@ -1,0 +1,101 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const site = require('../src/modes/house/waterguard-site')
+const model = require('../src/modes/house/waterguard-blueprint')
+const { received, key } = require('./helpers/waterguard-world')
+
+function flat ({ level = 64 } = {}) {
+  const blocks = new Map(), stone = received('stone'), air = received('air')
+  const getBlock = (x, y, z) => blocks.get(`${x},${y},${z}`) ?? (y < level ? stone : air)
+  return { getBlock, blocks, set: (at, block) => blocks.set(key(at), block), center: { x: 0, y: level, z: 0 } }
+}
+
+test('site selection requires dry, received full terrain and known backing before persisting a plot', async () => {
+  const f = flat()
+  const origin = await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false })
+  assert.deepEqual(origin, { x: 0, y: 64, z: 0, blueprint: model.ID, rotation: 0 })
+  assert.equal(site.preparationSteps(origin, f.getBlock).blocked, null)
+  for (const bad of [
+    { known: false },
+    { ...received('stone'), extra: undefined },
+    received('stone', {}, [received('water', { liquid_depth: 0 })]),
+    received('magma'), received('mud'), received('farmland'), received('cactus'), received('sand'), received('gravel'),
+    received('cobblestone_slab', { 'minecraft:vertical_half': 'top' }),
+    { ...received('stone'), protected: true }
+  ]) {
+    assert.equal(site.ground(bad), false, bad.name ?? 'unknown')
+    f.set({ x: -1, y: 63, z: -1 }, bad)
+    assert.equal(await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false }), null, bad.name ?? 'unknown')
+  }
+  f.set({ x: -1, y: 63, z: -1 }, received('stone'))
+  f.set({ x: -1, y: 62, z: -1 }, { known: false })
+  assert.equal(await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false }), null, 'a surface alone does not prove the foundation below it')
+})
+
+test('a two-block lower column needs roof clearance at the common elevated floor height', async () => {
+  const f = flat()
+  for (const y of [62, 63]) f.set({ x: -1, y, z: -1 }, received('air'))
+  assert.ok(await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false }))
+  f.set({ x: -1, y: 72, z: -1 }, { known: false })
+  assert.equal(await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false }), null, 'the low column originally surveyed only through y=71')
+  f.set({ x: -1, y: 72, z: -1 }, received('air'))
+  f.set({ x: -1, y: 73, z: -1 }, received('chest'))
+  assert.equal(await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false }), null)
+})
+
+test('production site selection requires a nearby received source-water surface at a comparable height', async () => {
+  const f = flat(), source = { x: 19, y: 63, z: 0 }, options = { radius: 1 }
+  assert.equal(await site.findWaterguardSite(f.getBlock, f.center, options), null)
+  for (const bad of [received('water', { liquid_depth: 1 }), { ...received('water'), properties: {} }, { known: false }]) {
+    f.set(source, bad)
+    assert.equal(await site.findWaterguardSite(f.getBlock, f.center, options), null)
+  }
+  f.set(source, received('water', { liquid_depth: 0 }))
+  assert.ok(await site.findWaterguardSite(f.getBlock, f.center, options))
+  f.set({ ...source, y: 64 }, { known: false })
+  assert.equal(await site.findWaterguardSite(f.getBlock, f.center, options), null)
+  for (let y = 61; y <= 73; y++) f.set({ ...source, y }, received('air'))
+  f.set({ ...source, y: 60 }, received('water', { liquid_depth: 0 }))
+  assert.equal(await site.findWaterguardSite(f.getBlock, f.center, options), null, 'a source down an unproved pit is not a convenient construction supply')
+})
+
+test('preparation and resource reservation rotate the same foundation, preserve placed wet floors and resume from received cells', () => {
+  for (const rotation of [0, 90, 180, 270]) {
+    const origin = { x: 100, y: 64, z: -30, blueprint: model.ID, rotation }, f = flat({ level: 62 })
+    const prepared = model.plan(origin), first = site.preparationSteps(origin, f.getBlock)
+    assert.equal(first.blocked, null)
+    assert.ok(first.steps.length > 760)
+    const floor = new Set(prepared.floor.map(step => key(step.position)))
+    for (const step of first.steps) {
+      assert.equal(site.reservedCell({ origin }, step.position), true)
+      assert.equal(floor.has(key(step.position)), false, 'the blueprint floor stays available for its upper wet slab')
+      f.set(step.position, received('cobblestone'))
+    }
+    for (const step of prepared.floor) for (const cell of step.expectedCells) f.set(cell.position, received(cell.nativeItem, model.propertiesFor(cell), [received('water', { liquid_depth: 0 })]))
+    assert.deepEqual(site.preparationSteps(origin, f.getBlock), { blocked: null, steps: [] })
+    const inside = [[-1, -3, -1], [18, 9, 17], [6, 0, 6]]
+    const outside = [[-2, 0, 0], [19, 0, 0], [0, 0, 18], [0, -4, 0], [0, 10, 0]]
+    for (const p of inside) assert.equal(site.reservedCell({ origin }, model.transform(p, origin)), true)
+    for (const p of outside) assert.equal(site.reservedCell({ origin }, model.transform(p, origin)), false)
+    const unknown = model.transform([-1, -1, -1], origin)
+    f.set(unknown, { known: false })
+    assert.equal(site.preparationSteps(origin, f.getBlock).code, 'WATERGUARD_SITE_UNKNOWN')
+  }
+})
+
+test('old homes, a chest-only base and every mine entrance landing stay outside the new plot', async () => {
+  const origin = { x: 100, y: 64, z: 100, blueprint: model.ID, rotation: 90 }
+  const ctx = { shared: { playerHouse: { origin, protectedOrigins: [{ x: 0, y: 64, z: 0 }] }, playerBase: { x: 30, y: 64, z: 30 } },
+    memory: { early: { mine: { branch: { plan: { shaft: { approach: { x: 50, z: 50 }, topLanding: { x: 60, z: 60 }, column: { x: 70, z: 70 } } } } } } } }
+  const previous = JSON.stringify(ctx), areas = site.protectedAreas(ctx)
+  const inArea = p => areas.some(a => p.x >= a.minX && p.x <= a.maxX && p.z >= a.minZ && p.z <= a.maxZ)
+  for (const p of [model.transform([18, 0, 17], origin), { x: 0, z: 0 }, { x: 30, z: 30 }, { x: 50, z: 50 }, { x: 60, z: 60 }, { x: 70, z: 70 }]) assert.equal(inArea(p), true)
+  assert.equal(JSON.stringify(ctx), previous)
+  const f = flat(), avoid = site.protectedAreas({ shared: { playerBase: { x: 8, y: 64, z: 8 } }, memory: {} })
+  assert.equal(await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false, avoid }), null)
+  let reads = 0
+  assert.equal(await site.findWaterguardSite(() => { reads++; return received('stone') }, f.center, { cancelled: () => true }), null)
+  assert.equal(reads, 0)
+})

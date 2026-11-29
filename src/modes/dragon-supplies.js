@@ -48,6 +48,7 @@ function createDragonSupplies (ctx) {
   // One memory of received chest contents with the return and the storage (mode-runtime.js): what any of them last received of a chest.
   const deps = { operations, getFeet: ctx.getFeet, getBlock, getInventory, disposed: cancelled, memory: ctx.shared.playerChestMemory ??= { seen: new Map() }, ...(ctx.sleep ? { sleep: ctx.sleep, now: ctx.now } : {}) }
   const reserved = cell => {
+    if (require('./house/waterguard-site').reservedCell(ctx.memory?.early?.waterguard, cell)) return true
     const plan = ctx.memory?.early?.mine?.branch?.plan
     return reservedShaftCell(plan, cell) && sameWorld(plan.scope, mineWorldScope(runtime.mineState?.() ?? runtime.raw?.()))
   }
@@ -214,7 +215,13 @@ function createDragonSupplies (ctx) {
       if(finishing?.result?.code==='MINE_UNARMED' && !cancelled() && !makingSword)return acquire('stone_sword',1)
       if(finishing)return finishing
     }
-    const plannedMining = mining.enabled(ctx) && runtime.raw().dimension === 'overworld' && mining.MINERALS.has(name)
+    const branch = ctx.memory?.early?.mine?.branch
+    // A diamond-only mine does not commission an unused upper storage room
+    // just for building stone. Its existing stock and surface stones remain
+    // available; an already selected/begun upper mine can supply byproducts.
+    const stoneMine = !branch?.plan || branch.request?.layer === 'upper' || !!branch.lobbyReady?.upper || (branch.progress?.upper?.cursor ?? 0) > 0
+    const plannedMining = mining.enabled(ctx) && runtime.raw().dimension === 'overworld' && mining.MINERALS.has(name) &&
+      (name !== 'cobblestone' || ctx.waterguardGather === true && stoneMine && !ctx.mineSupplyWork && !makingSword)
     if (held(name) >= target) {
       if (plannedMining && ctx.memory?.early?.mine?.branch?.request?.resource === name) return mining.requestMine(ctx, { resource: name, targetHeld: target })
       return done(name + ' を持ち物で確認しました。')
@@ -496,7 +503,7 @@ function createDragonSupplies (ctx) {
     const actual = getBlock(cell.x, cell.y + 1, cell.z)
     return actual?.known === true && actual.name === 'minecraft:water' && actual.properties?.liquid_depth === 0 ? done('水源を確認しました。') : pending('注いだ水源の受信を待ちます。')
   }
-  return { acquire, prepare, reserve, waterAt, weapon, arm, prepareHomeIron: batch => homeIron.prepareHomeIron(ctx, batch, { held, house, acquire }),
+  return { acquire, prepare, reserve, waterAt, weapon, arm, station, prepareHomeIron: batch => homeIron.prepareHomeIron(ctx, batch, { held, house, acquire }),
     store:(p,n,c) => bank(p,n,c,false), withdraw:(p,n,c) => bank(p,n,c,true),
     // Any chest, single or large: `bank` reads only a 54-slot chest, and the house's single chests holding saplings
     // answered 「54枠を確認します」 every five minutes with nothing taken (live 2026-11-29 00:54-00:59 JST).

@@ -1,0 +1,240 @@
+'use strict'
+
+// The automatic builder is a step of the expedition, sharing its cancellation,
+// health/combat ownership and durable world-scoped checkpoint with mining.
+// It does not create a competing timer or replace a saved mine plan/cursor.
+const model = require('./waterguard-blueprint')
+const site = require('./waterguard-site')
+const schedule = require('./waterguard-schedule')
+const { journal, liveScope } = require('./waterguard-journal')
+const { insideMine } = require('../mining/mine-location')
+const { objectiveNow } = require('../dragon-early')
+const { verifyHouseChests } = require('./house-large-chests')
+const { access, reachWaterguard, adoptWaterguard, migrateWaterguard } = require('./waterguard-home')
+const { roofAccess, accessLayout } = require('./waterguard-access')
+const working = (reason, code = 'WATERGUARD_BUILD') => ({ phase: 'working', done: false, reason, code })
+const waiting = (reason, code) => ({ phase: 'waiting', done: false, reason, code })
+const copy = value => value == null ? null : structuredClone(value)
+const near = (feet, origin, radius = 36) => feet && Math.abs(feet.y - origin.y) < 12 && Math.hypot(feet.x - origin.x - 8.5, feet.z - origin.z - 8) <= radius
+const save = async ctx => !ctx.cancelled() && await ctx.saveMine() === true && !ctx.cancelled()
+
+function progressOf (ctx) {
+  const early = ctx.memory.early ??= {}, old = ctx.shared.playerHouse
+  if (!early.waterguard) early.waterguard = {
+    version: 1, blueprint: model.ID, hash: model.HASH, origin: model.isWaterguardOrigin(old?.origin) ? copy(old.origin) : null,
+    previousHouse: model.isWaterguardOrigin(old?.origin) ? null : copy(old), previousBase: model.isWaterguardOrigin(old?.origin) ? null : copy(ctx.shared.playerBase),
+    operational: old?.operational === true && model.isWaterguardOrigin(old.origin), done: false, adopted: model.isWaterguardOrigin(old?.origin),
+    verifiedPairs: [], failures: {}, wasAway: true, confirmedActions: 0
+  }
+  ctx.shared.playerWaterguard = early.waterguard
+  return early.waterguard
+}
+
+function prepStep (step, origin) {
+  return { ...step, kind: 'place', origin, local: { x: step.position.x - origin.x, y: step.position.y - origin.y, z: step.position.z - origin.z },
+    dependencies: [], look: null, half: null, support: null,
+    expectedCells: [{ id: step.id, position: step.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {}, component: 'site.ground' }] }
+}
+
+async function chooseSite (ctx, state, findSite) {
+  const origin = await findSite(ctx.getBlock, ctx.getFeet(), { avoid: site.protectedAreas(ctx, state), cancelled: ctx.cancelled })
+  if (ctx.cancelled()) return waiting('拠点候補の確認を中断しました。', 'WATERGUARD_INTERRUPTED')
+  if (origin) {
+    state.origin = origin; state.stage = 'B0'
+    if (!await save(ctx)) return waiting('拠点の位置を保存してから施工します。', 'WATERGUARD_CHECKPOINT')
+    ctx.log?.(`プレイヤーモード: 水守の倉庫を (${origin.x}, ${origin.y}, ${origin.z}) に段階建築します`)
+    return working('地盤・周囲・屋上まで受信済みの拠点候補を保存しました。', 'WATERGUARD_SITE_SELECTED')
+  }
+  // Discover another received surface, never infer an unreceived plot is air.
+  const cells = ctx.cells?.(), seen = new Set(state.search?.visited ?? [])
+  const choices = (cells?.values ? [...cells.values()] : []).filter(p => !seen.has(`${Math.floor(p.x / 8)},${Math.floor(p.z / 8)}`) &&
+    Math.hypot(p.x - ctx.getFeet().x, p.z - ctx.getFeet().z) >= 8 &&
+    Array.from({ length: 10 }, (_, n) => ctx.getBlock(p.x, p.y + n, p.z)).every(site.open))
+  choices.sort((a, b) => Math.hypot(b.x - ctx.getFeet().x, b.z - ctx.getFeet().z) - Math.hypot(a.x - ctx.getFeet().x, a.z - ctx.getFeet().z))
+  const next = choices[0]
+  if (next) {
+    state.search ??= { visited: [] }
+    state.search.visited = [...state.search.visited.slice(-31), `${Math.floor(next.x / 8)},${Math.floor(next.z / 8)}`]
+    if (!await save(ctx)) return waiting('拠点候補の探索位置を保存します。', 'WATERGUARD_CHECKPOINT')
+    await ctx.hands.walk({ x: next.x + 0.5, y: next.y, z: next.z + 0.5 })
+    return working('既知の地面を歩いて、拠点を置ける平地を探しています。', 'WATERGUARD_SITE_SURVEY')
+  }
+  return waiting('17×17の拠点と外周を置ける、受信済みの空いた地盤を確認します。', 'WATERGUARD_SITE_UNAVAILABLE')
+}
+
+async function verifyPairs (ctx, state, limit) {
+  if (!await reachWaterguard(ctx, state)) return false
+  const pairs = await verifyHouseChests({ origin: state.origin, getBlock: ctx.getBlock, getFeet: ctx.getFeet, hands: ctx.hands, ports: ctx.house,
+    aborted: ctx.cancelled, confirmed: state.verifiedPairs, maxPairs: limit, maxInspections: 1,
+    complete: async at => { state.verifiedPairs = [...state.verifiedPairs.filter(p => p.x !== at.x || p.y !== at.y || p.z !== at.z), { ...at }]; return save(ctx) } })
+  state.verifiedPairs = pairs
+  return pairs.length >= limit && !ctx.cancelled()
+}
+
+async function runWaterguard (ctx, options = {}) {
+  if (ctx.shared.waterguardAutoBuild !== true || ctx.runtime.raw().dimension !== 'overworld' || ctx.cancelled()) return null
+  if (!ctx.memory.early?.waterguard?.migration?.started && ctx.shared.playerReturn?.state === 'held' && ctx.shared.playerReturn.hold?.code === 'WATERGUARD_STORAGE_GROWTH') options = { ...options, capacityOnly: true }
+  const migration = ctx.memory.early?.waterguard?.migration
+  if (options.capacityOnly && migration?.started && !migration.pending && !migration.pendingDeposit && !migration.inTransit) return null
+  if (options.capacityOnly && (!ctx.memory.early?.waterguard?.operational || !near(ctx.getFeet(), ctx.memory.early.waterguard.origin))) return null
+  const state = progressOf(ctx)
+  if (state.version !== 1 || state.blueprint !== model.ID || state.hash !== model.HASH) return waiting('保存した設計と現在の設計を照合します。建物を消さずに保持しています。', 'WATERGUARD_BLUEPRINT_CHANGED')
+  const branch = ctx.memory.early?.mine?.branch, inMine = insideMine(ctx, branch)
+  if (options.capacityOnly && (inMine || branch?.segmentTask || branch?.vein || branch?.pendingAction)) return null
+  const moving = !!(state.migration?.pending || state.migration?.pendingDeposit || state.migration?.inTransit || state.migration?.started && !state.migration.done)
+  const next = objectiveNow(ctx), oldUsable = state.previousHouse?.origin && (state.previousHouse.done || state.previousHouse.built || state.previousHouse.spawn)
+  const bootstrap = !state.adopted && !oldUsable
+  let force = bootstrap || next.id === 'base' || next.id === 'base_finish' || state.migration?.started && !state.done || state.storage?.urgent === true || ctx.shared.playerHouse?.repair?.state === 'running'
+  const now = ctx.now ?? Date.now, started = now()
+  const material = options.ensureMaterial ?? require('./waterguard-supply').ensureWaterguardMaterial
+  const execute = options.execute ?? require('./waterguard-place').executeWaterguardStep
+  const result = async (value, placed = 0) => {
+    schedule.chargeVisit(state, { elapsed: now() - started, placed })
+    await save(ctx)
+    return value
+  }
+
+  // Once this builder requested a bounded supply batch, the exact request is
+  // resumed (including its mine work). It never substitutes a new diamond
+  // target just because construction is waiting for another ingredient.
+  if (!moving && state.materialRequest && (bootstrap || state.materialRequest.active) && (!options.capacityOnly || state.materialRequest.storage === true)) {
+    const ask = state.materialRequest
+    const active = branch?.request
+    const inventory = typeof ctx.getInventory === 'function' ? ctx.getInventory() : ctx.runtime.inventory()
+    const activeHeld = (inventory?.items ?? []).filter(row => row.name === `minecraft:${active?.resource}`).reduce((sum, row) => sum + row.count, 0)
+    const unfinished = inMine || branch?.segmentTask || branch?.vein || branch?.pendingAction
+    const activeWork = unfinished || activeHeld < active?.targetHeld && !['iron_ingot', 'stone', 'water_bucket', 'bucket'].includes(ask.name)
+    if (active && active.delivered !== true && activeWork && active.resource !== ask.name) return null
+    ctx.waterguardGather = true
+    const got = await ctx.supplies.acquire(ask.name, ask.target)
+    if (got?.done && !ctx.cancelled()) {
+      require('./waterguard-carry').rememberRequest(ctx, state, ask)
+      delete state.materialRequest
+    }
+    return result({ ...working(got?.reason ?? '次の施工区画の材料を採掘しています。', 'WATERGUARD_MATERIAL'), ...(got?.result ? { result: got.result } : {}) })
+  }
+  // An opened vein/unfinished corridor is closed by its mining owner first.
+  // Building never spends a travel leg just to return from an active mine.
+  if (inMine || branch?.segmentTask || branch?.vein || branch?.pendingAction || !options.capacityOnly && !moving && (branch?.capacityDestination || branch?.homeCapacityPending)) {
+    state.wasAway = true
+    return null
+  }
+  if (!state.origin) {
+    if (!force && state.previousHouse?.origin && !near(ctx.getFeet(), state.previousHouse.origin, 48)) return null
+    return result(await chooseSite(ctx, state, options.findSite ?? site.findWaterguardSite))
+  }
+  const prepared = model.plan(state.origin), log = journal(ctx, state, prepared)
+  if (state.pending && !await log.reconcile()) return waiting('前の設置・給水の受信結果を照合しています。二重送信を避けて待機します。', 'WATERGUARD_ACTION_UNCONFIRMED')
+  if (moving) {
+    // Finish this exact stack even on the old-home side of the route. Walking
+    // back to the new origin before reconciling would alternate forever.
+    return result(await migrateWaterguard(ctx, state))
+  }
+  const atHome = near(ctx.getFeet(), state.origin)
+  const repairCore = state.operational && schedule.coreSteps(prepared).some(step => step.cells.every(p => ctx.getBlock(p.x, p.y, p.z)?.known === true) && !model.standing(step, ctx.getBlock))
+  force ||= repairCore && !options.capacityOnly
+  const verified = pair => state.verifiedPairs.some(p => p.x === pair[0].position.x && p.y === pair[0].position.y && p.z === pair[0].position.z)
+  const partialPair = prepared.chestPairs.find(pair => !verified(pair) && pair.some(step => model.standing(step, ctx.getBlock)))
+  const closingUnit = !!partialPair || !!state.pendingUnit || !!(state.migration?.pending || state.migration?.pendingDeposit || state.migration?.inTransit)
+  if (!schedule.visitAllowed(state, { near: atHome, inMine, force: force || closingUnit || options.capacityOnly, now: now() })) {
+    if (!(force || closingUnit) || atHome) return null
+    const point = accessLayout(state.origin).approach
+    await ctx.travelTo({ destination: { x: point.x, z: point.z } }, { aborted: ctx.cancelled })
+    return result(working('施工の続きへ戻っています。', 'WATERGUARD_RETURN'))
+  }
+  if (state.verificationScope !== liveScope(ctx)) {
+    state.verificationScope = liveScope(ctx); state.verifiedPairs = []; state.roofVerified = false
+  }
+  const firstUnverified = prepared.chestPairs.findIndex(pair => !verified(pair))
+  const pairToVerify = prepared.chestPairs[firstUnverified]
+  if (!repairCore && pairToVerify?.every(step => model.standing(step, ctx.getBlock))) {
+    if (await verifyPairs(ctx, state, firstUnverified + 1)) delete state.pendingUnit
+    return result(working('隣の箱を置く前に、ラージチェストの相方と54枠を確認しています。', 'WATERGUARD_VERIFY_STORAGE'))
+  }
+  const prep = site.preparationSteps(state.origin, ctx.getBlock)
+  if (prep.blocked) return result(waiting('拠点の地盤を確認しています。未受信・既存ブロックには施工しません。', prep.code))
+  if (options.capacityOnly && prep.steps.length) return null
+  const sight = schedule.observed(ctx.getBlock, prepared)
+  if (!sight.unknown) {
+    state.observed = { placements: prepared.placements.filter(s => sight.current.has(s.id)).length, waterlogged: prepared.waterlogging.filter(s => sight.current.has(s.id)).length,
+      configured: prepared.toggles.filter(s => sight.current.has(s.id)).length, total: prepared.steps.length }
+    if (state.done && sight.missing.length) { state.done = false; if (ctx.shared.playerHouse?.origin?.blueprint === model.ID) ctx.shared.playerHouse.done = false }
+  }
+  if (state.done) return null
+  if (state.operational && !state.adopted && !oldUsable) {
+    return result(await adoptWaterguard(ctx, state) ? working('新拠点の生活設備と復帰地点を保存しました。', 'WATERGUARD_OPERATIONAL') : waiting('新拠点のベッドと保存状態を確認しています。', 'WATERGUARD_ADOPT'))
+  }
+  const storage = await require('./waterguard-storage').storageBudget(ctx, state, prepared, sight, { reach: reachWaterguard, finish: !options.capacityOnly && next.id === 'base_finish', finalize: !options.capacityOnly })
+  if (storage.observing) return result(working('受信した54枠と持ち帰った荷物から、必要な収納の増設数を確認しています。', 'WATERGUARD_CAPACITY'))
+  if (options.capacityOnly && !storage.urgent && !state.storage?.active && !closingUnit) return null
+  force ||= storage.urgent === true
+  state.stage = prep.steps.length ? 'B0' : !state.operational ? 'B1'
+    : sight.missing.some(s => s.component === 'furniture' || s.component === 'storage' && s.storageIndex < storage.target) ? 'B2'
+      : sight.missing.some(s => s.kind === 'waterlog' || s.component === 'shell.outer') ? 'B3' : 'B4'
+  const coreOnly = !state.operational
+  const candidates = prep.steps.length ? [prepStep(prep.steps[0], state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures,
+    accept: step => (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
+  if (candidates.length) {
+    let chosen = null, supply = null
+    const minimum = step => step.storageIndex == null ? 1 : prepared.chestPairs[step.storageIndex].filter(s => !model.standing(s, ctx.getBlock)).length
+    const stockPositions = [...(state.previousHouse?.origin ? require('./house-large-chests').chestPairs(state.previousHouse.origin).map(pair => pair[0].position) : []), ...state.verifiedPairs]
+    for (const step of candidates) {
+      const out = await material(ctx, step, { allowGather: false, minimum: minimum(step), stockPositions, amount: Math.min(64, (coreOnly ? schedule.coreSteps(prepared) : prepared.steps).filter(s => s.nativeItem === step.nativeItem && !sight.current.has(s.id)).length || 1) })
+      if (ctx.cancelled()) return waiting('施工を中断しました。', 'WATERGUARD_INTERRUPTED')
+      if (out.ready || out.progressed) { chosen = step; supply = out; break }
+    }
+    if (!chosen) {
+      chosen = candidates[0]
+      if (!force && !closingUnit) { state.visit.exhausted = true; state.nextMaterial = chosen.nativeItem; return result(null) }
+      ctx.waterguardGather = true
+      supply = await material(ctx, chosen, { allowGather: true, minimum: minimum(chosen), stockPositions, amount: Math.min(64, prep.steps.length || 32) })
+    }
+    require('./waterguard-carry').rememberMaterial(ctx, state, chosen, supply)
+    if (!supply.ready) {
+      if (supply.request) state.materialRequest = { ...supply.request, active: true, ...(chosen.component === 'storage' ? { storage: true } : {}) }
+      return result(working(supply.reason ?? '次の区画の建材を準備しています。', 'WATERGUARD_MATERIAL'))
+    }
+    if (supply.item && chosen.kind === 'place') chosen = { ...chosen, nativeItem: supply.item }
+    if (chosen.storageIndex != null) state.pendingUnit = prepared.chestPairs[chosen.storageIndex].id
+    const out = await execute(ctx, chosen, { origin: state.origin, beforeAction: log.beforeAction })
+    await log.afterAction(out)
+    if (out?.status === 'completed' && out.serverConfirmed === true && model.standing(chosen, ctx.getBlock)) {
+      delete state.failures[chosen.id]
+      state.confirmedActions += Number(!out.alreadyDone)
+      ctx.goal?.step?.(`waterguard:${chosen.id}`)
+      return result(working(`水守の倉庫の${chosen.component === 'site.ground' ? '地盤' : chosen.kind === 'waterlog' ? '給水' : '施工'}を確認しました。`, 'WATERGUARD_PROGRESS'), Number(!out.alreadyDone))
+    }
+    if (out?.retrySafe === true && !ctx.cancelled()) {
+      if (chosen.storageIndex != null && !prepared.chestPairs[chosen.storageIndex].some(step => model.standing(step, ctx.getBlock))) delete state.pendingUnit
+      state.failures[chosen.id] = { tries: Math.min(3, (state.failures[chosen.id]?.tries ?? 0) + 1), code: out.code }
+      if (Object.keys(state.failures).length > 64) delete state.failures[Object.keys(state.failures)[0]]
+      if (out.code === 'WATERGUARD_WATER_SOURCE_UNREACHED' && force) state.materialRequest = { name: 'water_bucket', target: 1, active: true }
+    }
+    return result(waiting(out?.reason ?? ctx.house.why?.() ?? '施工場所までの安全な経路とクリック面を確認します。', out?.code ?? 'WATERGUARD_BLOCKED'))
+  }
+  if (options.capacityOnly) return null
+  if (sight.unknown || (coreOnly ? sight.coreMissing.length : sight.missing.length)) return result(waiting('次の区画の支持面・水源・受信状態を確認します。', 'WATERGUARD_DEPENDENCIES'))
+  if (!state.operational) {
+    if (!await verifyPairs(ctx, state, 2)) return result(working('最初のラージチェスト2組の結合と54枠を確認しています。', 'WATERGUARD_VERIFY_STORAGE'))
+    state.operational = true
+    if (!oldUsable && !await adoptWaterguard(ctx, state)) return result(waiting('新拠点のベッドと保存状態を確認しています。', 'WATERGUARD_ADOPT'))
+    return result(working('最低限の安全な収納・生活設備ができました。採掘と並行して拡張します。', 'WATERGUARD_OPERATIONAL'))
+  }
+  if (!model.inspect(ctx.getBlock, state.origin).geometryComplete) return result(waiting('扉・ハッチ・水入り防壁の最終状態を確認しています。', 'WATERGUARD_FINAL_STATES'))
+  if (!await verifyPairs(ctx, state, 30)) return result(working('ラージチェスト30組の結合と各54枠を確認しています。', 'WATERGUARD_VERIFY_STORAGE'))
+  if (!state.roofVerified) {
+    if (!await reachWaterguard(ctx, state) || !await roofAccess({ ...access(ctx, state.origin), direction: 'up' }) || !await roofAccess({ ...access(ctx, state.origin), direction: 'down' })) return result(waiting('屋上へ上り、室内へ戻れることを確認しています。', 'WATERGUARD_VERIFY_ROOF'))
+    state.roofVerified = true
+    return result(working('屋上と室内を往復し、閉じたハッチを確認しました。', 'WATERGUARD_ROOF_READY'))
+  }
+  if ((state.previousHouse?.origin || state.previousBase) && !state.migration?.done) {
+    const migration = await migrateWaterguard(ctx, state)
+    if (!migration.done) return result(migration)
+  }
+  if (!await adoptWaterguard(ctx, state, { complete: true })) return result(waiting('完成した拠点とリスポーン地点を保存しています。', 'WATERGUARD_ADOPT'))
+  state.done = true; state.stage = 'B4'; state.completedAt = now()
+  await save(ctx)
+  return working('水守の倉庫が完成しました。30組の収納・生活設備・含水防壁・屋上経路を受信状態で確認しました。', 'WATERGUARD_COMPLETE')
+}
+
+module.exports = { runWaterguard, progressOf, prepStep, near, chooseSite }

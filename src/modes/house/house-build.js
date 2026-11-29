@@ -575,7 +575,9 @@ function createHouseBuild ({ getMode, shared, agent, ports, hands, build = null,
 const houseFile = root => path.resolve(root, '.local', 'player-house.json')
 function houseDoc (house, at = Date.now()) {
   const { left, repair } = house
-  return { version: 1, origin: house.origin, done: house.done === true, spawn: house.spawn === true, ...(house.built === true ? { built: true } : {}), ...(left ? { left } : {}), ...(repair ? { repair } : {}), savedAt: new Date(at).toISOString() }
+  return { version: 1, origin: house.origin, done: house.done === true, spawn: house.spawn === true, ...(house.built === true ? { built: true } : {}),
+    ...(house.operational === true ? { operational: true } : {}), ...(Array.isArray(house.protectedOrigins) ? { protectedOrigins: house.protectedOrigins } : {}),
+    ...(left ? { left } : {}), ...(repair ? { repair } : {}), savedAt: new Date(at).toISOString() }
 }
 // A repair read back: only a shape this code wrote. A file of the code before has none, and its `done: true` is
 // what was last observed then, not what stands now (the keeper and every job read the blocks again).
@@ -601,7 +603,12 @@ function loadHouseSync (file, { io = fs } = {}) {
     const origin = value?.origin
     const left = value?.left && typeof value.left === 'object' && Object.values(value.left).every(Number.isSafeInteger) ? { ...value.left } : null
     const repair = repairOf(value?.repair)
-    return origin && [origin.x, origin.y, origin.z].every(Number.isSafeInteger) ? { origin: { x: origin.x, y: origin.y, z: origin.z }, done: value.done === true, spawn: value.spawn === true, ...(value.built === true ? { built: true } : {}), ...(left ? { left } : {}), ...(repair ? { repair } : {}) } : null
+    const readOrigin = p => p && [p.x, p.y, p.z].every(Number.isSafeInteger) ? { x: p.x, y: p.y, z: p.z,
+      ...(p.blueprint === 'waterguard-storage-rooftop' && [0, 90, 180, 270].includes(p.rotation ?? 0) ? { blueprint: p.blueprint, rotation: p.rotation ?? 0 } : {}) } : null
+    const protectedOrigins = Array.isArray(value.protectedOrigins) ? value.protectedOrigins.map(readOrigin).filter(Boolean).slice(0, 8) : null
+    return readOrigin(origin) ? { origin: readOrigin(origin), done: value.done === true, spawn: value.spawn === true, ...(value.built === true ? { built: true } : {}),
+      ...(value.operational === true ? { operational: true } : {}), ...(protectedOrigins ? { protectedOrigins } : {}),
+      ...(left ? { left } : {}), ...(repair ? { repair } : {}) } : null
   } catch { return null }
 }
 

@@ -1,0 +1,169 @@
+'use strict'
+
+const model = require('./waterguard-blueprint')
+const { itemMatches } = require('./waterguard-state')
+const { visibleWaterguardFace } = require('../../actions/waterguard-geometry')
+const { interactionSightError } = require('../../actions/interaction-sight')
+const { clearableSitePlant } = require('../../quarry/storage/storage-site-terrain')
+const { placementClicks, placementPlan, canPlaceFrom, nearbyStands, standable, plainAir, eyeAt, read } = require('./waterguard-placement-plan')
+const { createWaterguardApproach } = require('./waterguard-approach')
+const key = at => `${at.x},${at.y},${at.z}`
+const source = block => block?.known === true && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && block.properties?.liquid_depth === 0 && Array.isArray(block.extra) && !block.extra.length
+const knownInventory = inventory => inventory?.known === true && inventory.uncertain !== true && Array.isArray(inventory.items)
+const count = (inventory, name) => (inventory?.items ?? []).filter(item => item.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0)
+const normalize = step => step.kind !== 'ground' ? step : { ...step, kind: 'place', dependencies: [], expectedCells: [{ id: step.id, position: step.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {} }] }
+
+function placementItem (step, inventory) {
+  const accepts = name => step.item === 'bed' ? /^minecraft:(?:bed|[a-z_]+_bed)$/.test(name) : itemMatches(step.item, name)
+  return (inventory?.items ?? []).filter(item => item.count > 0 && accepts(item.name)).sort((a, b) => Number(b.slot < 9) - Number(a.slot < 9) || b.count - a.count)[0]?.name ?? null
+}
+
+function useVisible (action, at, feet, getBlock) {
+  if (!feet) return false
+  const block = read(getBlock, at), eye = eyeAt(feet)
+  if (action === 'refill') {
+    if (!source(block) || !plainAir(read(getBlock, { ...at, y: at.y + 1 }))) return false
+    const point = { x: at.x + 0.5, y: at.y + 0.875, z: at.z + 0.5 }
+    return eye.y > point.y && !interactionSightError(p => read(getBlock, p), eye, point, at)
+  }
+  return !!visibleWaterguardFace({ eye, target: at, block, getBlock })
+}
+
+function waterSources (getBlock, feet, origin, supplied = []) {
+  const seen = new Map()
+  const add = at => { if (at && ['x', 'y', 'z'].every(k => Number.isSafeInteger(at[k])) && source(read(getBlock, at)) && plainAir(read(getBlock, { ...at, y: at.y + 1 }))) seen.set(key(at), { ...at }) }
+  for (const at of supplied) add(at)
+  const centres = [feet, { x: origin.x + 8, y: origin.y, z: origin.z + 8 }]
+  for (const centre of centres) {
+    if (!centre) continue
+    const cx = Math.floor(centre.x), cy = Math.floor(centre.y), cz = Math.floor(centre.z)
+    for (let dx = -16; dx <= 16; dx++) for (let dz = -16; dz <= 16; dz++) for (let dy = -5; dy <= 3; dy++) add({ x: cx + dx, y: cy + dy, z: cz + dz })
+  }
+  const pool = at => {
+    const below = read(getBlock, { ...at, y: at.y - 1 })
+    if (below?.known !== true || below.boundingBox !== 'block' || !Array.isArray(below.extra) || below.extra.length || /water|lava|slab|stairs|wall|fence/.test(below.name ?? '')) return false
+    return [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => source(read(getBlock, { x: at.x + dx, y: at.y, z: at.z + dz }))).length >= 2
+  }
+  // This ranks observed replenishment candidates, not a promise that the
+  // source has regenerated. useAt reads the primary source again each time.
+  return [...seen.values()].map(at => ({ at, pool: pool(at), cost: Math.hypot(at.x - feet.x, at.y - feet.y, at.z - feet.z) }))
+    .sort((a, b) => Number(b.pool) - Number(a.pool) || a.cost - b.cost).slice(0, 24).map(row => row.at)
+}
+
+// One blueprint operation, including real approach and (when needed) one
+// bucket refill. Intent is saved immediately before each consuming use.
+// A sent/unanswered operation is returned to the durable journal, never
+// retried from another stand or reclassified as successful by a preview.
+async function executeWaterguardStep (ctx, given, options = {}) {
+  const step = normalize(given), origin = options.origin ?? step.origin ?? ctx.shared?.waterguard?.origin
+  const { getBlock, getFeet, getInventory, house } = ctx, cancelled = ctx.cancelled ?? (() => false)
+  const answer = (status, code, extra = {}) => ({ status, code, stepId: step.id, serverConfirmed: false, retrySafe: true, ...extra })
+  if (!origin || !getBlock || !getFeet || !getInventory || !house || !ctx.hands?.walk || !Array.isArray(step.expectedCells)) return answer('blocked', 'WATERGUARD_PORTS_REQUIRED')
+  const completed = () => model.standing(step, getBlock)
+  const ready = () => step.dependencies?.length ? model.ready(step, getBlock, { origin, ...(options.prepared ? { prepared: options.prepared } : {}) }) : step.kind !== 'waterlog' || model.ready(step, getBlock, { origin, ...(options.prepared ? { prepared: options.prepared } : {}) })
+  if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+  if (completed()) return answer('completed', 'WATERGUARD_ALREADY_RECEIVED', { serverConfirmed: true, alreadyDone: true })
+  if (!getFeet() || !knownInventory(getInventory())) return answer('blocked', 'WATERGUARD_OBSERVATION_REQUIRED')
+  if (!ready()) return answer('blocked', 'WATERGUARD_DEPENDENCY_UNCONFIRMED')
+  if (typeof options.beforeAction !== 'function') return answer('blocked', 'WATERGUARD_INTENT_WRITER_REQUIRED')
+  const approach = createWaterguardApproach(ctx, origin)
+  let lastWhy = null, result
+  async function perform (action, position, item, send, matches, open) {
+    if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+    if (!knownInventory(getInventory())) return answer('blocked', 'WATERGUARD_INVENTORY_UNCONFIRMED')
+    const before = getInventory(), beforeCount = count(before, item), receivedItem = action === 'refill' ? 'minecraft:water_bucket' : 'minecraft:bucket', receivedBefore = count(before, receivedItem)
+    const actionInfo = { action, stepId: step.id, position: { ...position }, item, ...(typeof open === 'boolean' ? { open } : {}) }
+    if (await options.beforeAction(actionInfo) !== true) return answer('interrupted', 'WATERGUARD_INTENT_UNCONFIRMED', { notSent: true })
+    if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED', { notSent: true })
+    if (!knownInventory(getInventory()) || count(getInventory(), item) !== beforeCount) return answer('blocked', 'WATERGUARD_INVENTORY_CHANGED', { notSent: true })
+    let sent, thrown
+    try { sent = await send() } catch (error) { thrown = error }
+    const after = getInventory(), receipt = thrown?.details?.[action === 'place' ? 'placementFailure' : 'interactionFailure'] ?? (action === 'place' ? house.placementFailure?.() : house.interactionFailure?.())
+    const safe = receipt ? receipt.notSent === true && receipt.transactionQueued === false && receipt.wireSent === false || action === 'place' && receipt.serverRejected === true
+      : (action === 'place' ? house.placementRetrySafe?.() : house.interactionRetrySafe?.()) === true
+    const accepted = sent === true || sent?.phase === 'completed' && sent.serverConfirmed !== false
+    const converted = action === 'toggle' || count(after, item) === beforeCount - 1 && (action === 'place' || count(after, receivedItem) === receivedBefore + 1)
+    if (accepted && knownInventory(after) && converted && matches()) return answer('completed', `WATERGUARD_${action.toUpperCase()}_RECEIVED`, { serverConfirmed: true, action, position })
+    return answer(cancelled() ? 'interrupted' : 'blocked', safe && !accepted ? 'WATERGUARD_ACTION_NOT_SENT' : 'WATERGUARD_ACTION_UNCONFIRMED', {
+      action, position, retrySafe: safe && !accepted, ambiguous: !safe || accepted, notSent: safe && !accepted,
+      reason: String(thrown?.message ?? house.why?.() ?? '状態と持ち物の受信結果が一致しません').slice(0, 200), ...(receipt ? { failure: receipt } : {}) })
+  }
+  async function useAt (action, position, item, matches, open) {
+    const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, position, from)]
+      .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(action, position, feet, getBlock)).slice(0, 8)
+    for (const feet of candidates) {
+      if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+      try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
+      if (!useVisible(action, position, getFeet(), getBlock) || !knownInventory(getInventory())) continue
+      return perform(action, position, item, () => house.useBlock({ action, position, ...(typeof open === 'boolean' ? { open } : {}) }), matches, open)
+    }
+    return answer('blocked', 'WATERGUARD_USE_UNREACHED', { reason: lastWhy })
+  }
+  async function refill () {
+    const inventory = getInventory()
+    if (count(inventory, 'minecraft:water_bucket') > 0) return null
+    if (count(inventory, 'minecraft:bucket') < 1) return answer('blocked', 'WATERGUARD_BUCKET_MISSING')
+    for (const at of waterSources(getBlock, getFeet(), origin, options.waterSources)) {
+      if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+      const filled = await useAt('refill', at, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > 0)
+      if (filled.status === 'completed') return null
+      if (filled.code !== 'WATERGUARD_USE_UNREACHED') return filled
+    }
+    return answer('blocked', 'WATERGUARD_WATER_SOURCE_UNREACHED', { reason: lastWhy })
+  }
+  async function place () {
+    const item = placementItem(step, getInventory())
+    if (!item) return answer('blocked', 'WATERGUARD_MATERIAL_MISSING', { item: step.nativeItem })
+    // Only ordinary, unprotected site plants can be removed. Buildings,
+    // wrong block states, fluids and unreceived cells require another plan.
+    for (const cell of step.expectedCells) {
+      const block = read(getBlock, cell.position)
+      if (clearableSitePlant(block) && typeof house.mine === 'function') {
+        const point = { x: cell.position.x + 0.5, y: cell.position.y + 0.5, z: cell.position.z + 0.5 }
+        const clearView = feet => !interactionSightError(p => read(getBlock, p), eyeAt(feet), point, cell.position)
+        const candidates = [getFeet(), ...nearbyStands(getBlock, cell.position, getFeet(), { filter: clearView })].filter(feet => standable(getBlock, feet) && clearView(feet)).slice(0, 8)
+        let cleared = false
+        for (const feet of candidates) {
+          if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+          if (!await approach.go(feet) || !clearableSitePlant(read(getBlock, cell.position))) continue
+          cleared = await house.mine(cell.position) && plainAir(read(getBlock, cell.position))
+          break
+        }
+        if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED')
+      }
+      if (!plainAir(read(getBlock, cell.position))) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position: cell.position })
+    }
+    let moves = 0
+    for (const click of placementClicks(step, getBlock)) {
+      const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, click, feet, getBlock) })]
+        .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && canPlaceFrom(step, click, feet, getBlock))
+      for (const feet of candidates) {
+        if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+        if (++moves > 12) return answer('blocked', 'WATERGUARD_PLACEMENT_UNREACHED', { reason: lastWhy })
+        try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
+        if (!ready() || !canPlaceFrom(step, click, getFeet(), getBlock)) continue
+        const plan = placementPlan(step, click)
+        if (house.preview(item, plan) !== true) { lastWhy = house.why?.(); continue }
+        return perform('place', step.position, item, () => house.place(item, plan), completed)
+      }
+    }
+    return answer('blocked', 'WATERGUARD_PLACEMENT_UNREACHED', { reason: lastWhy })
+  }
+  try {
+    if (!await approach.prepare(step)) result = answer('blocked', 'WATERGUARD_CONSTRUCTION_ACCESS_UNCONFIRMED')
+    else if (step.kind === 'place') result = await place()
+    else if (step.kind === 'waterlog') {
+      result = await refill()
+      if (!result) result = !ready() ? answer('blocked', 'WATERGUARD_DEPENDENCY_UNCONFIRMED') : await useAt('waterlog', step.position, 'minecraft:water_bucket', completed)
+    } else if (step.kind === 'toggle') result = await useAt('toggle', step.position, null, completed, step.open)
+    else result = answer('blocked', 'WATERGUARD_UNKNOWN_STEP')
+  } catch (error) { result = answer(cancelled() ? 'interrupted' : 'blocked', 'WATERGUARD_EXECUTION_FAILED', { reason: String(error.message ?? error).slice(0, 200) }) }
+  if (!cancelled()) {
+    let exited = false
+    try { exited = await approach.finish() } catch (error) { lastWhy = String(error.message ?? error).slice(0, 200) }
+    if (!exited) return answer('blocked', 'WATERGUARD_CONSTRUCTION_EXIT_UNCONFIRMED', { ...result, status: 'blocked', code: 'WATERGUARD_CONSTRUCTION_EXIT_UNCONFIRMED', constructionExitRequired: true, ...(lastWhy ? { exitReason: lastWhy } : {}) })
+  }
+  return result
+}
+
+module.exports = { executeWaterguardStep, placementItem, useVisible, waterSources }

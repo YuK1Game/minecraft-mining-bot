@@ -12,6 +12,8 @@ const { openDoor } = require('./house/house-door')
 const { enclosedHome, indoors } = require('./house/house-outdoors')
 const { createBuildWalk } = require('./player-build-walk')
 const { inYard } = require('../safety/house-protection')
+const { isWaterguardOrigin } = require('./house/waterguard-blueprint')
+const { localFeet } = require('./house/waterguard-access')
 const { sightPassable } = require('../actions/interaction-sight')
 const { isDryAccessPlant } = require('../actions/action-access')
 const { uncoverStone, walkStoneStand, canCollectBrokenStone, pickUpStone } = require('./dragon-stone-cover')
@@ -158,6 +160,10 @@ async function explore (ctx, resource) {
 function protectedAt (origin, p) {
   // Keep the blueprint and immediate entryway intact even if the raw terrain
   // source has no attribution for a placed block.
+  if (isWaterguardOrigin(origin)) {
+    const local = localFeet(origin, { x: p.x + 0.5, y: p.y, z: p.z + 0.5 })
+    return local.x >= -1 && local.x < 19 && local.z >= -1 && local.z < 18 && local.y >= -3 && local.y <= 9
+  }
   return !!origin && p.x >= origin.x - 1 && p.x <= origin.x + 10 && p.z >= origin.z - 1 && p.z <= origin.z + 10 && p.y >= origin.y - 1 && p.y <= origin.y + 5
 }
 
@@ -166,14 +172,18 @@ function protectedAt (origin, p) {
 // visits (`raw()` copies the whole server state; 2026-11-24 16:34 JST it was 400〜600ms stalls every 10 s).
 function unavailable (ctx) {
   const overworld = ctx.runtime.raw().dimension === 'overworld'
-  const origin = overworld ? ctx.shared.playerHouse?.origin ?? null : null
+  const house = ctx.shared.playerHouse, progress = ctx.memory?.early?.waterguard
+  const origins = overworld ? [house?.origin, ...(house?.protectedOrigins ?? []), progress?.origin, progress?.previousHouse?.origin].filter(Boolean) : []
   return (block, position) => block.protected || !!block.protectionSource ||
-    (!!origin && (protectedAt(origin, position) || inYard(origin, position, block)))
+    origins.some(origin => protectedAt(origin, position) || inYard(origin, position, block))
 }
 
 async function collect (ctx, name) {
   const mining = require('./mining/mine-controller')
-  if (mining.enabled(ctx) && ctx.runtime.raw().dimension === 'overworld' && mining.MINERALS.has(name)) return mining.requestMine(ctx, { resource: name, targetHeld: Math.max(1, require('./dragon-supply-kit').count(name, ctx.runtime.inventory()?.items ?? []) + 1) })
+  // Bounded construction-stone requests are owned by dragon-supplies.
+  // Its fallback here supplies tools/shaft/vein repairs from the surface;
+  // entering the same mine again would recursively request that repair.
+  if (name !== 'cobblestone' && mining.enabled(ctx) && ctx.runtime.raw().dimension === 'overworld' && mining.MINERALS.has(name)) return mining.requestMine(ctx, { resource: name, targetHeld: Math.max(1, require('./dragon-supply-kit').count(name, ctx.runtime.inventory()?.items ?? []) + 1) })
   const house = name === 'log' ? enclosedHome(ctx) : null
   if (inside(house?.origin, ctx.getFeet())) {
     // Nearby tree targets are visible in the terrain cache from inside the
@@ -183,7 +193,7 @@ async function collect (ctx, name) {
     const build = createBuildWalk({ hands, getHouse: () => house, log })
     const left = await leaveHouse({
       house, getBlock, getFeet, walk, why: () => hands.why?.(), log,
-      door: () => openDoor({ origin: house.origin, getBlock, getFeet, walk, useDoor: at => !cancelled() && ctx.operations.interactions.useDoor(at), log, now: ctx.now, sleep: ctx.sleep }),
+      door: options => openDoor({ origin: house.origin, getBlock, getFeet, walk, useDoor: at => !cancelled() && ctx.operations.interactions.useDoor(at), useBlock: options => hands.useBlock?.(options), ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), aborted: cancelled, ...options, log, now: ctx.now, sleep: ctx.sleep }),
       build: (target, done) => build(target, { done, aborted: cancelled })
     })
     if (!left || cancelled()) return
