@@ -35,8 +35,20 @@ async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, abo
   if (![maxPairs, maxInspections].every(n => n === Infinity || Number.isSafeInteger(n) && n >= 0)) throw new Error('Invalid chest inspection budget')
   const dense = waterguard.isWaterguardOrigin(origin)
   const pairs = chestPairs(origin).slice(0, maxPairs)
-  const paired = pair => !dense || typeof ports.chestPair === 'function' && same(ports.chestPair(pair[0].position), pair[1].position) && same(ports.chestPair(pair[1].position), pair[0].position)
-  const out = confirmed.filter(at => pairs.some(pair => same(at, pair[0].position) && pair.every(step => standing(step, getBlock)) && paired(pair)))
+  // The partner each half names comes from its received block entity; with none received (a reconnect, a chunk sent
+  // without it) both answer null, and a 54-slot pair stood unproved without end (live 2026-11-30 02:01-02:12 JST,
+  // slotCount 54, partners [null, null]). Then the 54 slots prove the join when each half's only neighbouring chest is
+  // its mate: nothing else it could have joined.
+  const chestAt = p => /^minecraft:(?:chest|trapped_chest)$/.test(getBlock(p.x, p.y, p.z)?.name ?? '')
+  const onlyMate = (a, b) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: a.x + dx, y: a.y, z: a.z + dz })).filter(chestAt).every(p => same(p, b))
+  const named = at => { try { return ports.chestPair?.(at) ?? null } catch { return null } }
+  const paired = (pair, slots = null) => {
+    if (!dense) return true
+    const a = named(pair[0].position), b = named(pair[1].position)
+    if (a || b) return same(a, pair[1].position) && same(b, pair[0].position)
+    return slots === 54 && onlyMate(pair[0].position, pair[1].position) && onlyMate(pair[1].position, pair[0].position)
+  }
+  const out = confirmed.filter(at => pairs.some(pair => same(at, pair[0].position) && pair.every(step => standing(step, getBlock)) && paired(pair, 54)))
   const access = createOpenStand({ getBlock, getFeet, walk: at => hands.walk(at) })
   const outOfReach = receipt => ['CONTAINER_NOT_IN_REACH', 'CONTAINER_NOT_VISIBLE'].includes(receipt?.code)
   let inspected = 0
@@ -59,7 +71,7 @@ async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, abo
         if (route?.ok && !aborted()) receipt = await ports.inspectChest?.(position, { aborted })
       }
       if (aborted()) break
-      if (receipt?.status === 'completed') { verified = receipt.evidence?.slotCount === 54 && paired(pair); if (verified || !dense) break }
+      if (receipt?.status === 'completed') { verified = receipt.evidence?.slotCount === 54 && paired(pair, receipt.evidence?.slotCount); if (verified || !dense) break }
       if (!verified && typeof report === 'function') {
         const partner = at => { try { return ports.chestPair?.(at) ?? null } catch { return null } }
         report({ pair: first, position, status: receipt?.status ?? null, code: receipt?.code ?? null, slotCount: receipt?.evidence?.slotCount ?? null, partners: pair.map(s => partner(s.position)) })
