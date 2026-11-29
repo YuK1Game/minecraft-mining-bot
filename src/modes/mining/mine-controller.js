@@ -71,6 +71,17 @@ async function prepare(ctx,branch,layer,{blockName=null,shaftOnly=false}={}){
   }finally{ctx.mineSupplyWork=previous}
 }
 
+// The entry's ladder move refused for a broken ladder (a rung received as air) is followed by the shaft work, which
+// re-places missing rungs, and one more try: the move alone was refused for an hour at the entrance with the rung at Y65
+// gone (live 2026-11-29 12:52-13:56 JST, LADDER_CONTINUITY_UNCONFIRMED).
+async function enterRepairing(ctx,branch,layer){
+  const first=await entry(ctx,branch)
+  if(received(first) || !/CONTINUITY|LADDER_TARGET_UNSUPPORTED|はしごと乗降する足場/.test(`${first?.code??''} ${first?.detail??''}`))return first
+  const fixed=await ensureShaft(ctx,branch,layer)
+  if(!received(fixed))return fixed
+  return entry(ctx,branch)
+}
+
 async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={}){
   noteMineProgress(ctx)
   const progress=branch.progress[layer],steps=mineSteps(branch.plan,{layer}),step=steps[progress.cursor]
@@ -288,7 +299,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   // 「採掘場の確認を続けます（MINE_POSITION_UNCONFIRMED）」 (this entry), and the search began again at the entrance,
   // where no log is within its 12 cells. No log was taken in 14 minutes.
   if(branch.lobbyReady?.[layer] && !stockIsChecked(ctx,branch,layer)){
-    const entered=await entry(ctx,branch)
+    const entered=await enterRepairing(ctx,branch,layer)
     if(!received(entered))return outcome(entered)
     const stocked=await checkStock(ctx,branch,layer)
     if(!received(stocked))return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')
@@ -305,7 +316,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     const detail = prepared?.detail || prepared?.code
     return outcome(prepared, detail ? `採掘場の資材を準備しています（${detail}）。` : '採掘場のはしご・照明・床材・収納箱を準備します。')
   }
-  const entered=await entry(ctx,branch)
+  const entered=await enterRepairing(ctx,branch,current)
   if(!received(entered))return outcome(entered)
   const shaft=await ensureShaft(ctx,branch,current)
   if(['MINE_SHAFT_ENTRY_BACKING_BLOCKED','MINE_SHAFT_LANDING_UNSUPPORTED'].includes(shaft.code)){
