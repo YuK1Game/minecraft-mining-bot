@@ -24,10 +24,10 @@ function createMinePorts (ctx) {
       if (!feet) return false
       const x = Math.floor(feet.x), z = Math.floor(feet.z)
       // A finished shaft whose wall is lost part way (the rung fell with it) is mended from the rung the Bot holds on
-      // above it: no stand at the bottom's depth reaches it (live 2026-11-29 14:27 JST, wall and rung at Y65 gone,
-      // 「MINE_FINISH_STAND_UNAVAILABLE」 from Y66).
+      // next to it: no stand at the bottom's depth reaches it (live 2026-11-29 14:27 JST, wall and rung at Y65 gone,
+      // 「MINE_FINISH_STAND_UNAVAILABLE」 from Y66). The sight check still decides whether it is seen.
       if (x === shaft.ladder.x && z === shaft.ladder.z && /ladder$/.test(actions.block({ x, y: Math.floor(feet.y + 0.01), z })?.name ?? '') &&
-        request.position.y < feet.y && request.position.y >= Math.floor(feet.y) - 1) return true
+        Math.abs(request.position.y - Math.floor(feet.y + 0.01)) <= 1) return true
       if (Math.abs(feet.y - depth) > 1) return false
       return stands.some(p => Math.floor(p.x) === x && Math.floor(p.z) === z) &&
         solid(actions.block({ x, y: Math.floor(feet.y - 0.01), z }))

@@ -141,7 +141,7 @@ function createLadderMovement ({ getState, getBlock, getPhysics, getInput, acqui
       const rungY = Math.floor(np.y)
       const aboveExit = run.phase === 'dismount' && plan.direction === 1 &&
         horizontal(plan.to, plan.centre) > 0.1 && rungY === plan.maxY + 1
-      if (!aboveExit && horizontal(np, plan.centre) < 0.3 && !next.predicted.onGround && !ladderAt(getBlock, { x: plan.column.x, y: rungY, z: plan.column.z })) fail('LADDER_LOST_CONTACT')
+      if (!aboveExit && !plan.gaps?.includes(rungY) && horizontal(np, plan.centre) < 0.3 && !next.predicted.onGround && !ladderAt(getBlock, { x: plan.column.x, y: rungY, z: plan.column.z })) fail('LADDER_LOST_CONTACT')
       const settled = plan.midLadderStop
         ? (run.phase === 'dismount' && next.controls.sneak === true && horizontal(np, plan.to) <= 0.28 && Math.abs(np.y - plan.to.y) <= 0.45 && Math.abs(next.predicted.velocity.y) < 0.05)
         : (run.phase === 'dismount' && !next.controls.sneak && next.predicted.onGround === true && horizontal(np, plan.to) <= 0.08 && Math.abs(np.y - plan.to.y) <= 0.04 && Math.hypot(next.predicted.velocity.x, next.predicted.velocity.z) < 0.008)

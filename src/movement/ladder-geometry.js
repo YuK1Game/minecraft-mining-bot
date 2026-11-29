@@ -114,14 +114,23 @@ function ladderPlan (request, getBlock, physics) {
   }
   const climbFromY = columnLevel(fromCell), climbToY = columnLevel(to)
   const minY = Math.floor(Math.min(climbFromY, climbToY) + 1e-5), maxY = Math.ceil(Math.max(climbFromY, climbToY) - 1e-5)
+  // One lost rung may be dropped through on the way down, to mend it from the rung below (mine-shaft.js): the cell is
+  // received air between two rungs of the same face, so the fall is one block onto the ladder (live 2026-11-29 14:30
+  // JST, the rung and its wall at Y65 gone; the wall could not be seen from Y66 through that ladder's own plate).
+  const gaps = new Set()
+  const gap = Array.isArray(request?.gapRungs) && request.gapRungs.length === 1 && Number.isSafeInteger(request.gapRungs[0]) ? request.gapRungs[0] : null
+  const cellAt = y => getBlock(column.x, y, column.z)
+  if (gap !== null && origin.y > to.y && gap > minY && gap < maxY && cellAt(gap)?.known === true && cellAt(gap).name === 'minecraft:air' &&
+    ladderAt(getBlock, { ...column, y: gap + 1 }) && ladderAt(getBlock, { ...column, y: gap - 1 })) gaps.add(gap)
   let facing = null
   for (let y = minY; y <= maxY; y++) {
+    if (gaps.has(y)) continue
     const rung = ladderAt(getBlock, { ...column, y })
     if (!rung || facing !== null && facing !== rung.face) fail('LADDER_CONTINUITY_UNCONFIRMED')
     facing = rung.face
   }
   safeBody(getBlock, physics, from, midLadder ? { column: { ...column }, facing } : null)
-  return { column: { ...column }, centre, from, to: { ...to }, minY, maxY, facing, climbToY, direction: Math.sign(climbToY - climbFromY), midLadder, midLadderStop: targetOnLadder }
+  return { column: { ...column }, centre, from, to: { ...to }, minY, maxY, facing, climbToY, gaps: [...gaps], direction: Math.sign(climbToY - climbFromY), midLadder, midLadderStop: targetOnLadder }
 }
 
 module.exports = { FACE, ladderAt, ladderOriginAt, ladderPlan, landingAt, safeBody, finite, fail }

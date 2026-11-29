@@ -393,7 +393,7 @@ test('leaveMine installs missing ladders upward when called mid-descent before c
   assert.equal(w.branch.shaft.depth, 67)
 })
 
-test('a rung lost in the middle of a finished shaft is placed from the rung above, not climbed down to (live 2026-11-29 12:52 JST)', async t => {
+test('a rung lost in the middle of a finished shaft is mended from the rung below after one drop through its gap (live 2026-11-29 12:52-14:35 JST)', async t => {
   const w = createMineWorld(t), shaft = w.plan.shaft
   await upper(w)
   const lost = { x: shaft.ladder.x, y: shaft.topY - 3, z: shaft.ladder.z }
@@ -403,5 +403,6 @@ test('a rung lost in the middle of a finished shaft is placed from the rung abov
   const out = await ensureShaft(w.ctx, w.branch, 'upper')
   assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
   assert.equal(w.getBlock(lost.x, lost.y, lost.z).name, 'minecraft:ladder')
-  assert.ok(w.climbs.slice(climbsBefore).every(request => request.to.y > lost.y), JSON.stringify(w.climbs.slice(climbsBefore).map(r => r.to)))
+  const past = w.climbs.slice(climbsBefore).filter(request => Math.min(request.from.y, request.to.y) < lost.y && Math.max(request.from.y, request.to.y) > lost.y)
+  assert.ok(past.length >= 1 && past.every(request => request.gapRungs?.[0] === lost.y || Math.min(request.from.y, request.to.y) >= lost.y), JSON.stringify(past))
 })

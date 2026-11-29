@@ -117,7 +117,7 @@ function missingLadderTerrain (ctx, shaft, from, to) {
   return [...missing.values()]
 }
 
-async function climb (ctx,branch,to,{midLadderStop=false}={}) {
+async function climb (ctx,branch,to,{midLadderStop=false,gap=null}={}) {
   let from={...ctx.getFeet()}
   const shaft=branch.plan.shaft
   const sameColumn=Math.floor(from.x)===Math.floor(to.x) && Math.floor(from.z)===Math.floor(to.z)
@@ -134,7 +134,7 @@ async function climb (ctx,branch,to,{midLadderStop=false}={}) {
     from={...ctx.getFeet()}
   }
   const column={x:shaft.ladder.x,z:shaft.ladder.z}
-  return action(ctx,branch,{kind:'ladder_move',from,to},()=>ctx.minePorts.ladderMove({column,from,to,...(midLadderStop?{midLadderStop:true}:{}),operationId:`${branch.plan.id}:${from.y}:${to.y}`},{signal:ctx.signal}),()=>midLadderStop ? (Math.floor(ctx.getFeet().x)===column.x && Math.floor(ctx.getFeet().z)===column.z && Math.abs(ctx.getFeet().y-to.y)<=0.28) : feetAt(ctx,to))
+  return action(ctx,branch,{kind:'ladder_move',from,to},()=>ctx.minePorts.ladderMove({column,from,to,...(midLadderStop?{midLadderStop:true}:{}),...(gap!=null?{gapRungs:[gap]}:{}),operationId:`${branch.plan.id}:${from.y}:${to.y}`},{signal:ctx.signal}),()=>midLadderStop ? (Math.floor(ctx.getFeet().x)===column.x && Math.floor(ctx.getFeet().z)===column.z && Math.abs(ctx.getFeet().y-to.y)<=0.28) : feetAt(ctx,to))
 }
 
 // Keep two levels of the 2x2 bay open while working. Only the three unused columns two levels above are sealed;
@@ -250,16 +250,18 @@ async function installRungsUpward (ctx, branch, fromY, toY) {
     let feet = ctx.getFeet()
     if (!feet) return blocked('MINE_POSITION_UNKNOWN', '現在位置を確認します。')
     // If above the unplaced rung (e.g. resumed from surface), climb down as far as installed rungs go.
-    // A rung lost in the middle (the rungs below it whole) cannot be climbed down to: the Bot holds on the rung above
-    // it, or stands at the top, and places it below its feet (live 2026-11-29 12:52-14:12 JST, rung Y65 gone, every
-    // climb down to it 「LADDER_TARGET_UNSUPPORTED」 at the entrance for over an hour).
+    // A rung lost in the middle (the rungs below it whole) cannot be climbed down to (live 2026-11-29 12:52-14:12 JST,
+    // rung Y65 gone, every climb down to it 「LADDER_TARGET_UNSUPPORTED」 at the entrance for over an hour), nor mended from
+    // the rung above: that rung's own plate hides the wall below it (14:27-14:35 JST, 「MINE_FINISH_STAND_UNAVAILABLE」 from
+    // Y66). The Bot drops through the one-block gap onto the rung below and mends it from there, as on the way up.
     let fromAbove = false
     if (feet.y > y + 0.6 && y < shaft.topY) {
       let whole = true
       for (let above = y + 1; above <= shaft.topY; above++) if (!rungInstalled(ctx, shaft, above)) { whole = false; break }
       if (whole && y > fromY) {
-        if (y + 1 < shaft.topY && !feetAt(ctx, centre(here(shaft.ladder, y + 1)))) {
-          const held = await climb(ctx, branch, centre(here(shaft.ladder, y + 1)), { midLadderStop: true })
+        const below = centre(here(shaft.ladder, y - 1))
+        if (!feetAt(ctx, below)) {
+          const held = await climb(ctx, branch, below, { midLadderStop: y - 1 > fromY, gap: y })
           if (!received(held)) return held
         }
         fromAbove = true
