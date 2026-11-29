@@ -21,7 +21,15 @@ function diamondKitReady (held, worn, started = false) {
   const food = held.filter(item => FOOD.test(item.name ?? '')).reduce((sum, item) => sum + item.count, 0)
   // Once below, a meal eaten does not send the Bot back up for four more: it goes on while any food is carried (live
   // 2026-11-29 07:31 JST: food 3 of 4 turned the step back to the kit, and the kit to a cooking trip home).
-  return hasWorkingPick(held, 'iron') && shield && food >= (started ? 1 : DIAMOND_FOOD)
+  return hasWorkingPick(held, 'iron') && shield && food >= (started ? 1 : DIAMOND_FOOD) && !missingArmour(held, worn)
+}
+// The full iron (or better) armour goes on before the diamond layer (user 2026-11-29 answer 「鉄の防具一式を先に」:
+// three deaths below in one morning with a shield alone). The first piece neither held nor worn, or null.
+const ARMOUR = ['helmet', 'chestplate', 'leggings', 'boots']
+function missingArmour (held, worn) {
+  const rows = [...held, ...(worn?.known === true && Array.isArray(worn.worn) ? worn.worn : [])]
+  const has = piece => rows.some(item => new RegExp(`^minecraft:(?:iron|diamond|netherite)_${piece}$`).test(item?.name ?? '') && item.durabilityRemaining !== 0)
+  return ARMOUR.find(piece => !has(piece)) ?? null
 }
 
 const atOwnMine = ({ runtime, getFeet, record }) => {
@@ -58,7 +66,7 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   if (!diamondFirst && !memory.early.reserveReady) return step('home_reserve', '本拠点のラージチェストに再出発用の装備を揃えます。')
   if (!diamondNeed(inventory, worn).done) {
     return !diamondFirst || diamondKitReady(held, worn, memory.early?.diamondStarted === true) ? step('diamond', '計画した下層坑道の採掘とクラフトでダイヤ装備を揃えます。')
-      : step('diamond_kit', '鉄のツルハシ・盾・食料を用意して、下層のダイヤ採掘へ向かいます。')
+      : step('diamond_kit', '鉄のツルハシ・盾・鉄の防具一式・食料を用意して、下層のダイヤ採掘へ向かいます。')
   }
   if (!memory.early.reserveReady) return step('home_reserve', '本拠点のラージチェストに再出発用の装備を揃えます。')
   if (!memory.early.outfitted) return step('nether_kit', 'ネザー偵察用の装備と食料を揃えます。')
@@ -162,7 +170,7 @@ async function runDragonEarly (ctx) {
     const held = runtime.inventory()?.items?.filter(item => item?.count > 0) ?? []
     const want = !hasWorkingPick(held, 'iron') ? ['iron_pickaxe', 1]
       : !(held.some(item => item.name === 'minecraft:shield') || runtime.armor?.()?.offhand?.name === 'minecraft:shield') ? ['shield', 1]
-        : ['food', DIAMOND_FOOD]
+        : missingArmour(held, runtime.armor?.()) ? [`iron_${missingArmour(held, runtime.armor?.())}`, 1] : ['food', DIAMOND_FOOD]
     const out = await acquire(want[0], want[1])
     return out.result ? { ...result(out.reason), result: out.result } : result(out.reason ?? `${want[0]} を用意しています。`)
   }

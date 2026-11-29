@@ -275,9 +275,9 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
       const request = branch?.request
       const asked = !allDone && request?.resource ? check(`いま採掘場に頼んでいる物: ${bare(request.resource)}（${request.layer === 'lower' ? '下層' : '上層'}）`, false, fmtCount(known, held(items, bare(request.resource)), request.targetHeld, '個')) : null
       return [
-        // Down to Y-45 with an iron pickaxe, a shield and food (user 2026-11-29 05:09 JST); armour is worn as it comes.
+        // Down to Y-45 with an iron pickaxe, a shield, food and the full iron armour (user 2026-11-29: 「鉄の防具一式を先に」).
         check('1. 下りる装備（鉄のツルハシ・盾・調理済み食料4）', allDone || (known && descentReady), allDone ? '揃っています' : known ? `ツルハシ ${ironPick ? '○' : '×'}・盾 ${shield ? '○' : '×'}・食料 ${food}/4` : '受信待ち'),
-        check('2. 着ている防具（そろい次第、後から作る）', allDone || (known && !kitMissing.filter(name => !/ツルハシ|剣|盾|バケツ/.test(name)).length), known ? `${kitHeld.length} / ${kit.length}${kitMissing.length ? '・不足 ' + kitMissing.join('・') : ''}` : '受信待ち'),
+        check('2. 鉄の防具一式（下りる前に揃える）', allDone || (known && !kitMissing.filter(name => !/ツルハシ|剣|盾|バケツ/.test(name)).length), known ? `${kitHeld.length} / ${kit.length}${kitMissing.length ? '・不足 ' + kitMissing.join('・') : ''}` : '受信待ち'),
         check('3. 縦坑を下層（Y-45）まで掘って着底', shaftDown, shaftDown ? '着底済み' : Number.isFinite(shaft?.dugDepth) ? `いま Y${shaft.dugDepth}` : '未着手'),
         // Two pairs first for the diamonds (mine-controller.js LOWER_DIAMOND_PAIRS); the rest of the room comes later.
         check('4. 下層収納室のラージチェストを設置（まず2組）', allDone || lower.builtPairs >= Math.min(2, lower.plannedPairs || 2), lower.plannedPairs ? `${Math.min(lower.builtPairs, 2)} / ${Math.min(2, lower.plannedPairs)} 組` : '計画待ち'),
