@@ -155,6 +155,18 @@ function waterguardChecks (stage, wg, check) {
   const ob = wg.observed
   const seen = ob && Number.isFinite(ob.total) ? `${(ob.placements ?? 0) + (ob.waterlogged ?? 0) + (ob.configured ?? 0)} / ${ob.total} 手` : null
   const o = wg.origin
+  // The two stages of #476 (house/waterguard-stages.js): an iron-free starter home first, then the same plot grown into
+  // the Waterguard storage (user 2026-11-29 22:16 JST: 「目標欄は変わらずだけど」).
+  const st = wg.starter
+  if (st) {
+    const up = st.upgrade ?? {}
+    return [
+      check('水守の倉庫（17×17・ラージチェスト30組・屋上）を2段階で建築（達成で次へ）', done, done ? '建築完了' : up.started ? '2段階目: 拡張中' : st.ready ? '1段階目完了・拡張待ち' : `1段階目: ${wg.stage ?? 'B0'} ${WATERGUARD_STAGES[wg.stage] ?? ''}`),
+      check('建てる場所を決めて整地', done || !!o && (st.ready || wg.stage !== 'B0'), o ? `(${o.x}, ${o.y}, ${o.z})${wg.stage === 'B0' ? '・整地中' : ''}` : '平地を探索中'),
+      check('1. 仮拠点（鉄不要：床・壁・屋根・入口・ベッド・チェスト）', done || st.ready === true || up.started === true, st.ready ? '使用中' : '施工中'),
+      check('2. 同じ場所で水守の倉庫へ拡張（設備・収納・水よけ・屋上）', done || up.completed === true, up.completed ? '完成' : up.started ? '拡張中' : '仮拠点の完成後')
+    ]
+  }
   return [
     check('水守の倉庫（17×17・ラージチェスト30組・屋上）を段階建築（達成で次へ）', done, done ? '建築完了' : wg.stage ? `${wg.stage} ${WATERGUARD_STAGES[wg.stage] ?? ''}${seen ? '・' + seen : ''}` : '着工待ち'),
     check('B0 建てる場所を決める', done || !!o, o ? `(${o.x}, ${o.y}, ${o.z})` : '平地を探索中'),
