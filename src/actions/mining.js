@@ -31,7 +31,7 @@ const QUARRY_HAZARDS = /(?:water|lava|bubble_column)/
 // Plain rock a hand breaks within the block timeout (no ore, nothing that drops something worth a tool).
 const HAND_ROCK = new Set(['stone', 'andesite', 'diorite', 'granite', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'tuff'])
 const FALLING_BELOW = /(?:sand$|gravel$|concrete_powder$)/
-const { blockRule: quarryRule, toolOf: quarryTool } = require('../quarry/quarry-rules')
+const { blockRule: quarryRule, toolOf: quarryTool, levellingRule } = require('../quarry/quarry-rules')
 const blockName = block => String(block?.name ?? '').replace(/^minecraft:/, '')
 const { pointKey: key } = require('../common/vec3')
 const adjacent = [{ x: 1, y: 0, z: 0 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: -1 }]
@@ -59,6 +59,10 @@ function targetList (targets) {
     } else if (position.accessPreparation === 'travel_down') {
       // Long travel only: the block directly under the feet (checked in validate).
       Object.assign(target, { accessPreparation: 'travel_down' })
+    } else if (position.accessPreparation === 'site_levelling') {
+      // Levelling a building site (house/waterguard-place.js `cut`): the caller names the block it received.
+      if (typeof position.expectedName !== 'string' || !/^minecraft:[a-z0-9_]+$/.test(position.expectedName)) throw new Error('整地で掘るブロックの名前が必要です。')
+      Object.assign(target, { accessPreparation: 'site_levelling', expectedName: position.expectedName })
     } else if (position.accessPreparation === 'house_door') {
       if (typeof position.expectedName !== 'string' || !/^minecraft:[a-z_]+_door$/.test(position.expectedName) || /iron/.test(position.expectedName)) throw new Error('House door mining needs the expected wooden door')
       Object.assign(target, { accessPreparation: 'house_door', expectedName: position.expectedName })
@@ -320,7 +324,15 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     if (ingredient && (state.dimension !== 'nether' || block.name !== target.expectedName || block.protected || block.protectionSource || isProtected(target, state, block))) throw new Error('取得したネザーの素材だけを掘れます。')
     const farmHarvest = target.accessPreparation === 'farm_harvest'
     if (farmHarvest && (state.dimension !== 'overworld' || block.name !== target.expectedName || block.runtimeId !== target.expectedRuntimeId || name === 'wheat' && block.properties?.growth !== 7 || block.protected || block.protectionSource || isProtected(target, state, block))) throw new Error('収穫対象が変わったか、作物がまだ育っていません。')
-    if (!farmHarvest && !endTarget && !quarry && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
+    // Levelling a building site digs whatever natural block stands on it: the short list above is for work that
+    // chooses its blocks, and a plot is whatever the world put there. Until 2026-11-29 the site accepted a block as
+    // ground by one list (house/waterguard-site.js) and this file dug by another, and the build stood on each block
+    // only one of them knew (short_grass, 22:58-23:04 JST). The quarry's table of what may be dug decides here too.
+    const levelRule = target.accessPreparation === 'site_levelling' ? levellingRule(block.name) : null
+    const levelling = levelRule?.kind === 'dig' && block.name === target.expectedName && block.protected !== true && !block.protectionSource && !isProtected(target, state, block)
+    if (target.accessPreparation === 'site_levelling' && !levelling) throw new Error(`整地では掘らないブロックです: ${name}（${levelRule?.kind === 'dig' ? '保護されているか、受信した種類が変わりました' : levelRule?.reason ?? '不明'}）`)
+    if (levelling && levelRule.needs === 'pickaxe' && pickTier(state) < levelRule.tier) throw new Error(`適切なツルハシの装備を確認できません: ${name}`)
+    if (!farmHarvest && !endTarget && !quarry && !levelling && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
     if (clearance && (block.name !== 'minecraft:stone' || block.runtimeId !== target.expectedRuntimeId || block.protected === true || block.protectionSource || block.natural === false || isProtected(target, state, block))) throw new Error('Stone clearance target changed or is protected')
     const handDig = target.accessPreparation === 'hand_dig'
     if (handDig && !HAND_ROCK.has(name)) throw new Error(`素手で掘るのは普通の石だけです: ${name}`)
@@ -335,7 +347,8 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       if (ownedTemporary && temporaryRemoval.sealedNeighbour(target, offset, neighbour)) continue
       // Quarry: falling neighbours are ordered by the planner (top-down); fluids
       // and unknown cells still stop the dig.
-      const hazards = quarry ? QUARRY_HAZARDS : HAZARDS
+      // Levelling goes from the top down in the open, as the quarry does: sand or gravel beside the cut only settles.
+      const hazards = quarry || levelling ? QUARRY_HAZARDS : HAZARDS
       // A falling block directly below the target stays where it is when the
       // target goes: nothing falls into the hole (real Realm 2026-11-16: two
       // diamond ores with visible top faces were refused for the gravel under

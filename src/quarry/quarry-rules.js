@@ -118,6 +118,14 @@ function defaultDigRule (name) {
   return { kind: 'dig', tool, needs: null, tier: 0, drops: [name], maxDrop: 1, gravity: false, defaulted: true }
 }
 
+// What may be dug to level a building site (actions/mining.js `site_levelling`): everything the quarry digs, and
+// the block types not in the table by the game's own data, whether the quarry's opt-in default is on or not. What
+// the table protects (containers, spawners, redstone, placed things, wood and leaves) stays protected.
+function levellingRule (blockName) {
+  const rule = blockRule(blockName)
+  return rule.kind === 'unknown' ? defaultDigRule(nameOf(blockName)) ?? rule : rule
+}
+
 const isFluidName = name => FLUIDS.has(nameOf(name))
 const isGravityName = name => GRAVITY.has(nameOf(name)) || isConcretePowder(nameOf(name))
 // Liquid layer inside a block (waterlogged).
@@ -187,4 +195,4 @@ function selectTool (rule, items, { orePolicy = 'maximize_yield', buildingBlockP
   return { ok: true, kind: 'hand', slot: null, name: null, tier: 0 }
 }
 
-module.exports = { setUnknownBlockDefault, nameOf, AIR, blockRule, toolOf, toolState, selectTool, reserveUses, isFluidName, isGravityName, fluidLayer, SEAL_MATERIALS, MAX_DURABILITY, enchantLevel }
+module.exports = { setUnknownBlockDefault, nameOf, AIR, blockRule, levellingRule, toolOf, toolState, selectTool, reserveUses, isFluidName, isGravityName, fluidLayer, SEAL_MATERIALS, MAX_DURABILITY, enchantLevel }

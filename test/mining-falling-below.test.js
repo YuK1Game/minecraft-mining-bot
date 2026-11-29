@@ -74,3 +74,24 @@ test('house sand with open air above may be dug on request, beside other sand; s
   gravel.set({ x: 1, y: 66, z: 0 }, 'gravel')
   assert.equal(gravel.mining.preview([{ ...gravel.target, accessPreparation: 'mine_gravel' }]).ready, false, 'gravel above mine_gravel still refuses')
 })
+
+// Live 2026-11-29 22:58-23:04 JST: the Waterguard levelling stood on 「自動採掘の対象外です: short_grass」.
+test('levelling a site digs every natural block the quarry digs, and nothing it protects', () => {
+  const ask = (name, extra = {}) => { const f = fixture(); f.set(f.target, name); return f.mining.preview([{ ...f.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:' + name, ...extra }]) }
+  for (const name of ['short_grass', 'dirt', 'grass_block', 'podzol', 'mycelium', 'clay', 'mud', 'sand', 'red_sand', 'gravel', 'farmland', 'dirt_path', 'snow_layer', 'pumpkin', 'brown_mushroom', 'cactus', 'packed_mud', 'moss_block']) {
+    const out = ask(name)
+    assert.equal(out.ready, true, name + ': ' + JSON.stringify(out.errors))
+  }
+  // Rock and ore still need the pickaxe they need anywhere.
+  for (const name of ['stone', 'sandstone', 'terracotta', 'iron_ore']) assert.equal(ask(name).ready, false, name)
+  for (const name of ['chest', 'crafting_table', 'torch', 'oak_door', 'mob_spawner', 'bedrock', 'redstone_wire', 'oak_log', 'oak_leaves']) assert.equal(ask(name).ready, false, name)
+  // The block must be the one the caller received, and an ordinary request is as it was.
+  const changed = fixture(); changed.set(changed.target, 'sand')
+  assert.equal(changed.mining.preview([{ ...changed.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt' }]).ready, false)
+  assert.equal(changed.mining.preview([changed.target]).ready, false)
+  // Sand beside the cut does not stop it; water beside it does.
+  const beside = fixture(); beside.set({ x: 1, y: 65, z: 1 }, 'sand')
+  assert.equal(beside.mining.preview([{ ...beside.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt' }]).ready, true)
+  const wet = fixture(); wet.set({ x: 1, y: 65, z: 1 }, 'water')
+  assert.equal(wet.mining.preview([{ ...wet.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt' }]).ready, false)
+})
