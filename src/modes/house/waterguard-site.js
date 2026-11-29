@@ -55,7 +55,8 @@ async function findWaterguardSite (getBlock, center, { radius = 24, avoid = [], 
       let floor = null
       // A hillside above the Bot is read too: from y+5 its higher ground read as a hill's inside and no plot fitted
       // (live 2026-11-29 21:05 JST, 1,631 of 4,692 columns 「stone above the ground」).
-      for (let y = cy + 12; y >= cy - 8; y--) {
+      // And the valley below a Bot on a hilltop (live 2026-11-29 21:10 JST: from y 105 the plot at y 78 was not read).
+      for (let y = cy + 12; y >= cy - 28; y--) {
         const b = getBlock(x, y, z)
         if (dry(b) && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '') && (b.properties?.liquid_depth?.value ?? b.properties?.liquid_depth) === 0 && open(getBlock(x, y + 1, z))) sources.push({ x, y, z })
         if (!ground(b)) continue
