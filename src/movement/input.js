@@ -312,10 +312,12 @@ function createInput ({ client, getState, version, startGame, startGameReceivedA
     }, INTERVAL_MS)
   }
 
-  function sendAction (action, position, face = 1, { hitPoint, topHeight = 1 } = {}) {
+  function sendAction (action, position, face = 1, { hitPoint, topHeight = 1, selectionBlock = null } = {}) {
     if (timer === null) throw new Error('ブロック操作の前に入力送信を開始してください。')
     if (!ACTIONS.has(action)) throw new Error('対応していないブロック操作です。')
     if (!Number.isInteger(face) || face < 0 || face > 5) throw new Error('ブロック面は0〜5で指定してください。')
+    const selection = selectionBlock && position.accessPreparation === 'waterguard_temporary' && position.expectedName === selectionBlock.name && position.expectedRuntimeId === selectionBlock.runtimeId ? selectionBlock : null
+    if (selectionBlock && !selection) throw new Error('Partial mining faces require the exact received temporary target')
     position = blockPosition(position)
     const state = currentState()
     // A validated visible face may be closer than the cube centre. The mining
@@ -326,7 +328,9 @@ function createInput ({ client, getState, version, startGame, startGameReceivedA
       const axis = face <= 1 ? 'y' : face <= 3 ? 'z' : 'x'
       // topHeight: a lower block's top face (a bed, 9/16).
       const plane = position[axis] + (face === 1 ? (topHeight > 0 && topHeight <= 1 ? topHeight : 1) : Number(face % 2 === 1))
-      if (Math.abs(reach[axis] - plane) > 1e-5 || ['x', 'y', 'z'].some(key => reach[key] < position[key] - 1e-5 || reach[key] > position[key] + 1 + 1e-5)) throw new Error('交点が指定されたブロック面にありません。')
+      const local = { x: reach.x - position.x, y: reach.y - position.y, z: reach.z - position.z }
+      const onFace = selection ? require('../actions/received-block-shape').receivedFaceContains(selection, face, local) : Math.abs(reach[axis] - plane) <= 1e-5
+      if (!onFace || ['x', 'y', 'z'].some(key => reach[key] < position[key] - 1e-5 || reach[key] > position[key] + 1 + 1e-5)) throw new Error('交点が指定されたブロック面にありません。')
     }
     const distance = Math.hypot(reach.x - state.position.x, reach.y - state.position.y, reach.z - state.position.z)
     if (distance > 4.5) throw new Error('対象ブロックが採掘範囲外です。')

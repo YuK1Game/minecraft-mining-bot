@@ -16,12 +16,12 @@ function createHouseProtection (getHouse, { includeYardRing = false } = {}) {
   let identity = null, cells = new Set()
   function current () {
     const house = getHouse(), origins = [house?.origin, ...(house?.protectedOrigins ?? [])].filter(at => at && [at.x, at.y, at.z].every(Number.isSafeInteger))
-    const next = JSON.stringify(origins.map(at => [at.x, at.y, at.z, at.blueprint ?? null, at.rotation ?? 0]))
+    const next = JSON.stringify(origins.map(at => [at.x, at.y, at.z, at.blueprint ?? null, at.rotation ?? 0, at.constructionStage ?? null]))
     if (next === identity) return cells
     identity = next
     cells = new Set()
     for (const at of origins) {
-      const dense = waterguard.isWaterguardOrigin(at), steps = dense ? waterguard.placements(at) : placements(at)
+      const dense = waterguard.isWaterguardOrigin(at), steps = dense ? [...waterguard.placements(at), ...(at.constructionStage === 'starter' ? placements(at) : [])] : placements(at)
       for (const cell of steps.filter(step => dense || step.item !== 'oak_door').flatMap(step => step.cells)) cells.add(`${cell.x},${cell.y},${cell.z}`)
       if (includeYardRing) {
         const columns = dense ? newColumns(at) : ringColumns(at)

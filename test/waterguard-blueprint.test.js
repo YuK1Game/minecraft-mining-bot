@@ -32,13 +32,13 @@ function world (origin = ORIGIN) {
   return { p, placed, getBlock, put }
 }
 
-test('the exported 1379 cells form 1376 item placements, 626 water operations and 11 trapdoor configurations', () => {
+test('the exported 1379 cells form 1376 item placements, 613 water operations and 11 trapdoor configurations', () => {
   const p = model.plan(ORIGIN)
   assert.equal(p.cells.length, 1379)
   assert.equal(p.placements.length, 1376)
-  assert.equal(p.waterlogging.length, 626)
+  assert.equal(p.waterlogging.length, 613)
   assert.equal(p.toggles.length, 11)
-  assert.equal(p.steps.length, 2013)
+  assert.equal(p.steps.length, 2000)
   const created = p.placements.flatMap(s => s.expectedCells.map(c => c.id))
   assert.equal(new Set(created).size, 1379)
   assert.deepEqual([...created].sort(), model.BLUEPRINT.placements.map(p => p.id).sort())
@@ -49,7 +49,7 @@ test('the exported 1379 cells form 1376 item placements, 626 water operations an
     assert.equal(p.byId.has(`${door}-upper`), false)
   }
   const quantities = p.placements.reduce((out, s) => (out[s.item] = (out[s.item] ?? 0) + 1, out), {})
-  assert.deepEqual(quantities, { cobblestone_slab: 743, cobblestone_wall: 18, cobblestone_stairs: 177, cobblestone: 324, chest: 60, ladder: 5, furnace: 3, crafting_table: 1, bed: 1, iron_door: 2, torch: 27, stone_button: 4, wooden_trapdoor: 11 })
+  assert.deepEqual(quantities, { cobblestone_slab: 730, cobblestone_wall: 18, cobblestone_stairs: 177, cobblestone: 337, chest: 60, ladder: 5, furnace: 3, crafting_table: 1, bed: 1, iron_door: 2, torch: 27, stone_button: 4, wooden_trapdoor: 11 })
 })
 
 test('native item names and every property combination are present in the pinned Bedrock registry', () => {
@@ -120,7 +120,8 @@ test('topological ordering fills covered floors and roofs first and starts upper
   for (const step of p.steps) for (const dependency of step.dependencies) assert.ok(order.get(dependency) < order.get(step.id), `${dependency} before ${step.id}`)
   const lastFloor = Math.max(...p.floor.map(s => order.get(s.id)))
   for (const step of p.waterlogging.filter(s => s.group === 'floor_and_bridge')) assert.ok(order.get(step.id) > lastFloor)
-  assert.ok(order.get('water:upper_slab-9-0-10') < order.get('bed-foot'))
+  assert.equal(order.has('water:upper_slab-9-0-10'), false, 'the bed stays on its dry starter plinth')
+  assert.ok(order.get('upper_slab-9-0-10') < order.get('bed-foot'))
   const firstDeck = p.steps.find(s => s.component === 'rooftop.deck')
   assert.deepEqual(firstDeck.preferredSupport.position, model.transform([15, 5, 9], ORIGIN))
   assert.ok(order.get('cobblestone-15-5-9') < order.get(firstDeck.id))
@@ -133,7 +134,7 @@ test('topological ordering fills covered floors and roofs first and starts upper
   }
 })
 
-test('all 2013 operations can progress from received foundation without cyclic water/roof prerequisites', () => {
+test('all 2000 operations can progress from received foundation without cyclic water/roof prerequisites', () => {
   const w = world()
   for (const step of w.p.steps) {
     assert.equal(model.ready(step, w.getBlock), true, `ready from previous receipts: ${step.id}`)
@@ -142,7 +143,7 @@ test('all 2013 operations can progress from received foundation without cyclic w
   }
   const inspected = model.inspect(w.getBlock, ORIGIN)
   assert.equal(inspected.placed, 1376)
-  assert.equal(inspected.waterlogged, 626)
+  assert.equal(inspected.waterlogged, 613)
   assert.equal(inspected.geometryComplete, true)
   assert.equal(inspected.containerVerificationRequired, true)
   assert.equal(model.remaining(w.getBlock, ORIGIN).length, 0)

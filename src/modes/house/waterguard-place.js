@@ -31,6 +31,13 @@ function useVisible (action, at, feet, getBlock) {
   return !!visibleWaterguardFace({ eye, target: at, block, getBlock })
 }
 
+function renewableWaterSource (getBlock, at) {
+  if (!source(read(getBlock, at)) || !plainAir(read(getBlock, { ...at, y: at.y + 1 }))) return false
+  const below = read(getBlock, { ...at, y: at.y - 1 })
+  if (below?.known !== true || below.boundingBox !== 'block' || !Array.isArray(below.extra) || below.extra.length || /water|lava|slab|stairs|wall|fence/.test(below.name ?? '')) return false
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => source(read(getBlock, { x: at.x + dx, y: at.y, z: at.z + dz }))).length >= 2
+}
+
 function waterSources (getBlock, feet, origin, supplied = []) {
   const seen = new Map()
   const add = at => { if (at && ['x', 'y', 'z'].every(k => Number.isSafeInteger(at[k])) && source(read(getBlock, at)) && plainAir(read(getBlock, { ...at, y: at.y + 1 }))) seen.set(key(at), { ...at }) }
@@ -42,14 +49,9 @@ function waterSources (getBlock, feet, origin, supplied = []) {
     // A dry plot (waterguard-runtime.js chooseSite) fills its buckets from farther water: 32 m and 9 blocks down, 8 up.
     for (let dx = -32; dx <= 32; dx++) for (let dz = -32; dz <= 32; dz++) for (let dy = -9; dy <= 8; dy++) add({ x: cx + dx, y: cy + dy, z: cz + dz })
   }
-  const pool = at => {
-    const below = read(getBlock, { ...at, y: at.y - 1 })
-    if (below?.known !== true || below.boundingBox !== 'block' || !Array.isArray(below.extra) || below.extra.length || /water|lava|slab|stairs|wall|fence/.test(below.name ?? '')) return false
-    return [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => source(read(getBlock, { x: at.x + dx, y: at.y, z: at.z + dz }))).length >= 2
-  }
   // This ranks observed replenishment candidates, not a promise that the
   // source has regenerated. useAt reads the primary source again each time.
-  return [...seen.values()].map(at => ({ at, pool: pool(at), cost: Math.hypot(at.x - feet.x, at.y - feet.y, at.z - feet.z) }))
+  return [...seen.values()].map(at => ({ at, pool: renewableWaterSource(getBlock, at), cost: Math.hypot(at.x - feet.x, at.y - feet.y, at.z - feet.z) }))
     .sort((a, b) => Number(b.pool) - Number(a.pool) || a.cost - b.cost).slice(0, 24).map(row => row.at)
 }
 
@@ -58,11 +60,12 @@ function waterSources (getBlock, feet, origin, supplied = []) {
 // A sent/unanswered operation is returned to the durable journal, never
 // retried from another stand or reclassified as successful by a preview.
 async function executeWaterguardStep (ctx, given, options = {}) {
+  if (given.kind === 'remove') return require('./waterguard-remove').removeOwnedWaterguardStep(ctx, given, options)
   const step = normalize(given), origin = options.origin ?? step.origin ?? ctx.shared?.waterguard?.origin
   const { getBlock, getFeet, getInventory, house } = ctx, cancelled = ctx.cancelled ?? (() => false)
   const answer = (status, code, extra = {}) => ({ status, code, stepId: step.id, serverConfirmed: false, retrySafe: true, ...extra })
   if (!origin || !getBlock || !getFeet || !getInventory || !house || !ctx.hands?.walk || !Array.isArray(step.expectedCells)) return answer('blocked', 'WATERGUARD_PORTS_REQUIRED')
-  const completed = () => step.kind === 'cut' ? plainAir(read(getBlock, step.position)) : model.standing(step, getBlock)
+  const completed = () => ['refill', 'source-check'].includes(step.kind) ? false : step.kind === 'cut' ? plainAir(read(getBlock, step.position)) : model.standing(step, getBlock)
   const ready = () => step.dependencies?.length ? model.ready(step, getBlock, { origin, ...(options.prepared ? { prepared: options.prepared } : {}) }) : step.kind !== 'waterlog' || model.ready(step, getBlock, { origin, ...(options.prepared ? { prepared: options.prepared } : {}) })
   if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
   if (completed()) return answer('completed', 'WATERGUARD_ALREADY_RECEIVED', { serverConfirmed: true, alreadyDone: true })
@@ -74,6 +77,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
   async function perform (action, position, item, send, matches, open) {
     if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
     if (!knownInventory(getInventory())) return answer('blocked', 'WATERGUARD_INVENTORY_UNCONFIRMED')
+    const scope = step.kind === 'refill' ? require('./waterguard-journal').liveScope(ctx) : null
     const before = getInventory(), beforeCount = count(before, item), receivedItem = action === 'refill' ? 'minecraft:water_bucket' : 'minecraft:bucket', receivedBefore = count(before, receivedItem)
     const actionInfo = { action, stepId: step.id, position: { ...position }, item, ...(typeof open === 'boolean' ? { open } : {}) }
     if (await options.beforeAction(actionInfo) !== true) return answer('interrupted', 'WATERGUARD_INTENT_UNCONFIRMED', { notSent: true })
@@ -86,18 +90,26 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       : (action === 'place' ? house.placementRetrySafe?.() : house.interactionRetrySafe?.()) === true
     const accepted = sent === true || sent?.phase === 'completed' && sent.serverConfirmed !== false
     const converted = action === 'toggle' || count(after, item) === beforeCount - 1 && (action === 'place' || count(after, receivedItem) === receivedBefore + 1)
-    if (accepted && knownInventory(after) && converted && matches()) return answer('completed', `WATERGUARD_${action.toUpperCase()}_RECEIVED`, { serverConfirmed: true, action, position })
+    if (accepted && knownInventory(after) && converted && matches() && (!scope || scope === require('./waterguard-journal').liveScope(ctx))) return answer('completed', `WATERGUARD_${action.toUpperCase()}_RECEIVED`, { serverConfirmed: true, action, position, ...(scope ? { scope } : {}) })
     return answer(cancelled() ? 'interrupted' : 'blocked', safe && !accepted ? 'WATERGUARD_ACTION_NOT_SENT' : 'WATERGUARD_ACTION_UNCONFIRMED', {
       action, position, retrySafe: safe && !accepted, ambiguous: !safe || accepted, notSent: safe && !accepted,
       reason: String(thrown?.message ?? house.why?.() ?? '状態と持ち物の受信結果が一致しません').slice(0, 200), ...(receipt ? { failure: receipt } : {}) })
   }
   async function useAt (action, position, item, matches, open) {
+    const visibility = action === 'source-check' ? 'refill' : action
     const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, position, from)]
-      .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(action, position, feet, getBlock)).slice(0, 8)
+      .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(visibility, position, feet, getBlock)).slice(0, 8)
     for (const feet of candidates) {
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
       try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
-      if (!useVisible(action, position, getFeet(), getBlock) || !knownInventory(getInventory())) continue
+      if (!useVisible(visibility, position, getFeet(), getBlock) || !knownInventory(getInventory())) continue
+      if (action === 'source-check') {
+        const scope = require('./waterguard-journal').liveScope(ctx), at = { ...getFeet() }
+        const located = await ctx.minePorts?.confirmPosition?.(at)
+        if (cancelled() || scope !== require('./waterguard-journal').liveScope(ctx) || located?.serverConfirmed !== true || located.status !== 'completed' ||
+            !knownInventory(getInventory()) || count(getInventory(), 'minecraft:water_bucket') < 1 || !renewableWaterSource(getBlock, position) || !useVisible('refill', position, getFeet(), getBlock)) return answer('blocked', 'WATERGUARD_WATER_POSITION_UNCONFIRMED')
+        return answer('completed', 'WATERGUARD_SOURCE_CHECK_RECEIVED', { serverConfirmed: true, action, position: { ...position }, scope, positionConfirmed: true })
+      }
       return perform(action, position, item, () => house.useBlock({ action, position, ...(typeof open === 'boolean' ? { open } : {}) }), matches, open)
     }
     return answer('blocked', 'WATERGUARD_USE_UNREACHED', { reason: lastWhy })
@@ -198,6 +210,9 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     if (!await approach.prepare(step)) result = answer('blocked', 'WATERGUARD_CONSTRUCTION_ACCESS_UNCONFIRMED')
     else if (step.kind === 'cut') result = await cut()
     else if (step.kind === 'place') result = await place()
+    else if (step.kind === 'refill') result = count(getInventory(), 'minecraft:bucket') < 1 ? answer('blocked', 'WATERGUARD_BUCKET_MISSING')
+      : await useAt('refill', step.position, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > 0)
+    else if (step.kind === 'source-check') result = await useAt('source-check', step.position, 'minecraft:water_bucket')
     else if (step.kind === 'waterlog') {
       result = await refill()
       if (!result) result = !ready() ? answer('blocked', 'WATERGUARD_DEPENDENCY_UNCONFIRMED') : await useAt('waterlog', step.position, 'minecraft:water_bucket', completed)
@@ -212,4 +227,4 @@ async function executeWaterguardStep (ctx, given, options = {}) {
   return result
 }
 
-module.exports = { executeWaterguardStep, placementItem, useVisible, waterSources }
+module.exports = { executeWaterguardStep, placementItem, useVisible, waterSources, renewableWaterSource }

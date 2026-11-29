@@ -4,7 +4,7 @@
   "id": "waterguard-storage-rooftop",
   "title": "水守の倉庫 — 屋上迎撃つき30ラージチェスト拠点",
   "metadata": {
-    "design_revision": "rooftop-v1",
+    "design_revision": "rooftop-v2-iron-free-starter",
     "exported_at": "2026-11-29T07:49:35.865Z",
     "intended_edition": "Minecraft Bedrock",
     "source_preview_url": "https://creeper-vault-30-bccae561.yuk1game.chatgpt.site/",
@@ -55,7 +55,87 @@
         "construction_state": "closed",
         "preview_inspection_state": "open",
         "reason": "The open state is an inspection/travel view. Normal operation closes the hatch after passing."
+      },
+      {
+        "object_id": "starter-equipment-plinths",
+        "construction_cells": [
+          [
+            2,
+            0,
+            10
+          ],
+          [
+            3,
+            0,
+            10
+          ],
+          [
+            4,
+            0,
+            10
+          ],
+          [
+            5,
+            0,
+            10
+          ],
+          [
+            8,
+            0,
+            10
+          ],
+          [
+            9,
+            0,
+            10
+          ],
+          [
+            8,
+            0,
+            8
+          ],
+          [
+            9,
+            0,
+            8
+          ],
+          [
+            10,
+            0,
+            8
+          ],
+          [
+            11,
+            0,
+            8
+          ]
+        ],
+        "reason": "Ten dry full cobblestone support cells keep all initial equipment in place without iron or water. Three further dry full supports keep the temporary construction staircase usable during expansion. Fill only the other 237 floor/bridge cells after containment; preserve received dry/source-water legacy upper slabs at these thirteen cells without demolition."
+      },
+      {
+        "object_id": "starter-construction-stair-plinths",
+        "construction_cells": [
+          [
+            12,
+            0,
+            6
+          ],
+          [
+            13,
+            0,
+            6
+          ],
+          [
+            14,
+            0,
+            6
+          ]
+        ],
+        "reason": "Keep the three construction-stair foundations dry so that the staircase can remain until the permanent ladder and dry collar are usable; it never hides a future waterlogging target."
       }
+    ],
+    "compatible_blueprint_hashes": [
+      "eb7de899a74bee2bf05a41cf31b53fd5e45fef1c3059df361ea57676ab977a9c"
     ]
   },
   "project_adoption": {
@@ -220,21 +300,24 @@
       },
       {
         "id": "B1",
-        "name_ja": "最小の安全拠点",
+        "name_ja": "鉄不要の初期拠点",
         "minimum_double_chests": 2,
-        "minimum_furnaces": 1,
+        "minimum_furnaces": 3,
         "crafting_tables": 1,
         "beds_target": 1,
-        "complete_when": "safe_shelter_lighting_usable_facilities_storage_and_return_route_received",
-        "temporary_facilities": "If the permanent floor cannot yet be waterlogged, use recorded temporary positions; fill and verify the final floor before placing permanent furniture."
+        "iron_required": 0,
+        "water_required": 0,
+        "blueprint": "waterguard-starter-base.json",
+        "complete_when": "dry_enclosed_shelter_lighting_three_furnaces_table_bed_two_received_double_chests_spawn_and_return_route_received",
+        "permanent_facilities": "Place the bed, three furnaces, crafting table and first two double chests at their final coordinates on ten permanent dry cobblestone plinths. Retain them throughout the same-site expansion."
       },
       {
         "id": "B2",
-        "name_ja": "恒久設備と収納拡張",
+        "name_ja": "同じ場所で防御区画へ拡張",
         "final_furnaces": 3,
         "final_crafting_tables": 1,
         "final_beds": 1,
-        "complete_when": "usable_dry_zones_and_permanent_facilities_received",
+        "complete_when": "owned_temporary_parts_removed_and_final_closed_core_entrance_and_return_route_received_with_original_equipment_retained",
         "storage_policy": "grow_on_confirmed_capacity_demand"
       },
       {
@@ -252,7 +335,47 @@
     ],
     "smelting_parallelism": "May overlap nearby construction while chunks are active; never infer server progress from unobserved elapsed time.",
     "efficiency_objective": "Minimize observed travel, redundant gathering and recrafting without consuming safety reservations; no global optimum is claimed.",
-    "next_return_capacity_allowance_slots": 36
+    "next_return_capacity_allowance_slots": 36,
+    "starter_blueprint": "waterguard-starter-base.json",
+    "iron_free_starter": {
+      "id": "waterguard-iron-free-starter",
+      "same_origin": true,
+      "permanent_equipment_plinth_ids": [
+        "upper_slab-8-0-8",
+        "upper_slab-9-0-8",
+        "upper_slab-10-0-8",
+        "upper_slab-11-0-8",
+        "upper_slab-2-0-10",
+        "upper_slab-3-0-10",
+        "upper_slab-4-0-10",
+        "upper_slab-5-0-10",
+        "upper_slab-8-0-10",
+        "upper_slab-9-0-10"
+      ],
+      "iron_required": 0,
+      "water_required": 0,
+      "upgrade_requires_received_materials_and_no_mining_departure_until_closed": true,
+      "permanent_construction_plinth_ids": [
+        "upper_slab-12-0-6",
+        "upper_slab-13-0-6",
+        "upper_slab-14-0-6"
+      ],
+      "construction_access_step_ids": [
+        "ladder-1",
+        "ladder-2",
+        "ladder-3",
+        "ladder-4",
+        "cobblestone-14-4-8",
+        "cobblestone-13-4-9",
+        "cobblestone-15-4-9",
+        "cobblestone-14-4-10"
+      ],
+      "construction_stair_roof_ids": [
+        "lower_slab-12-4-6",
+        "lower_slab-13-4-6",
+        "lower_slab-14-4-6"
+      ]
+    }
   },
   "footprint": {
     "main_rectangle_inclusive": {
@@ -3319,10 +3442,23 @@
         0,
         6
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-12-0-6",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-13-0-6",
@@ -3331,10 +3467,23 @@
         0,
         6
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-13-0-6",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-14-0-6",
@@ -3343,10 +3492,23 @@
         0,
         6
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-14-0-6",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-15-0-6",
@@ -3679,10 +3841,23 @@
         0,
         8
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-8-0-8",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-9-0-8",
@@ -3691,10 +3866,23 @@
         0,
         8
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-9-0-8",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-10-0-8",
@@ -3703,10 +3891,23 @@
         0,
         8
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-10-0-8",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-11-0-8",
@@ -3715,10 +3916,23 @@
         0,
         8
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-11-0-8",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-12-0-8",
@@ -4015,10 +4229,23 @@
         0,
         10
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-2-0-10",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-3-0-10",
@@ -4027,10 +4254,23 @@
         0,
         10
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-3-0-10",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-4-0-10",
@@ -4039,10 +4279,23 @@
         0,
         10
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-4-0-10",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-5-0-10",
@@ -4051,10 +4304,23 @@
         0,
         10
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-5-0-10",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-6-0-10",
@@ -4087,10 +4353,23 @@
         0,
         10
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-8-0-10",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-9-0-10",
@@ -4099,10 +4378,23 @@
         0,
         10
       ],
-      "palette": "slab_upper_wet",
+      "palette": "cobblestone",
       "component": "floor",
       "source_object_id": "upper_slab-9-0-10",
-      "item_cost": 1
+      "item_cost": 1,
+      "retained_existing": {
+        "item": "cobblestone_slab",
+        "shape": "slab",
+        "semantic_state": {
+          "half": "upper",
+          "waterlogged": true
+        },
+        "allowed_water_states": [
+          "dry",
+          "source"
+        ],
+        "reason": "Preserve an already received dry or source-water upper slab at the same safe floor height. It can support the starter without iron and does not need removal or later hidden-face waterlogging. Flowing, unknown and lower slabs are not accepted."
+      }
     },
     {
       "id": "upper_slab-10-0-10",
@@ -21456,7 +21748,7 @@
     }
   ],
   "waterlogging": {
-    "count": 626,
+    "count": 613,
     "target_block_ids": [
       "upper_slab-0-0-0",
       "upper_slab-1-0-0",
@@ -21572,9 +21864,6 @@
       "upper_slab-9-0-6",
       "upper_slab-10-0-6",
       "upper_slab-11-0-6",
-      "upper_slab-12-0-6",
-      "upper_slab-13-0-6",
-      "upper_slab-14-0-6",
       "upper_slab-15-0-6",
       "upper_slab-16-0-6",
       "upper_slab-0-0-7",
@@ -21602,10 +21891,6 @@
       "upper_slab-5-0-8",
       "upper_slab-6-0-8",
       "upper_slab-7-0-8",
-      "upper_slab-8-0-8",
-      "upper_slab-9-0-8",
-      "upper_slab-10-0-8",
-      "upper_slab-11-0-8",
       "upper_slab-12-0-8",
       "upper_slab-13-0-8",
       "upper_slab-14-0-8",
@@ -21630,14 +21915,8 @@
       "upper_slab-16-0-9",
       "upper_slab-0-0-10",
       "upper_slab-1-0-10",
-      "upper_slab-2-0-10",
-      "upper_slab-3-0-10",
-      "upper_slab-4-0-10",
-      "upper_slab-5-0-10",
       "upper_slab-6-0-10",
       "upper_slab-7-0-10",
-      "upper_slab-8-0-10",
-      "upper_slab-9-0-10",
       "upper_slab-10-0-10",
       "upper_slab-11-0-10",
       "upper_slab-12-0-10",
@@ -22086,7 +22365,7 @@
       "lower_slab-15-4-15"
     ],
     "desired_fluid": "source_water_inside_supported_block",
-    "item_requirement": "Reusable water bucket; refill source and fuel are operational resources, not 626 separate buckets.",
+    "item_requirement": "Reusable water bucket; refill source and fuel are operational resources, not 613 separate buckets.",
     "prerequisites": [
       "target_block_orientation_and_half_received",
       "water_source_and_refill_route_received",
@@ -22215,9 +22494,6 @@
           "upper_slab-9-0-6",
           "upper_slab-10-0-6",
           "upper_slab-11-0-6",
-          "upper_slab-12-0-6",
-          "upper_slab-13-0-6",
-          "upper_slab-14-0-6",
           "upper_slab-15-0-6",
           "upper_slab-16-0-6",
           "upper_slab-0-0-7",
@@ -22245,10 +22521,6 @@
           "upper_slab-5-0-8",
           "upper_slab-6-0-8",
           "upper_slab-7-0-8",
-          "upper_slab-8-0-8",
-          "upper_slab-9-0-8",
-          "upper_slab-10-0-8",
-          "upper_slab-11-0-8",
           "upper_slab-12-0-8",
           "upper_slab-13-0-8",
           "upper_slab-14-0-8",
@@ -22273,14 +22545,8 @@
           "upper_slab-16-0-9",
           "upper_slab-0-0-10",
           "upper_slab-1-0-10",
-          "upper_slab-2-0-10",
-          "upper_slab-3-0-10",
-          "upper_slab-4-0-10",
-          "upper_slab-5-0-10",
           "upper_slab-6-0-10",
           "upper_slab-7-0-10",
-          "upper_slab-8-0-10",
-          "upper_slab-9-0-10",
           "upper_slab-10-0-10",
           "upper_slab-11-0-10",
           "upper_slab-12-0-10",
@@ -22359,13 +22625,9 @@
         "before_covering_with": [
           "inner_walls",
           "pillars",
-          "ladder_backing",
-          "chests",
-          "bed",
-          "furnaces",
-          "crafting_table"
+          "ladder_backing"
         ],
-        "note": "Fill each verified floor zone before placing objects that obstruct its water-access surface; do not wait for the walls above the same floor."
+        "note": "Fill the 237 wet floor/bridge cells before permanent walls or other covering blocks. Thirteen permanent dry plinths (ten equipment supports and three construction-stair supports) are excluded; occupied equipment and the construction staircase stay in place."
       },
       {
         "id": "outer_armor",
@@ -23035,7 +23297,7 @@
     "items": [
       {
         "item": "cobblestone",
-        "count": 324
+        "count": 337
       },
       {
         "item": "cobblestone_stairs",
@@ -23047,7 +23309,7 @@
       },
       {
         "item": "cobblestone_slab",
-        "count": 743
+        "count": 730
       },
       {
         "item": "chest",
@@ -23089,9 +23351,9 @@
     "source_material_notes": [
       {
         "name": "丸石",
-        "count": 324,
+        "count": 337,
         "unit": "個",
-        "note": "内壁・止水枠・胸壁・退避小屋",
+        "note": "内壁・止水枠・胸壁・退避小屋・乾いた支持台13セル（設備10＋建築足場3）",
         "type": "cobblestone"
       },
       {
@@ -23110,9 +23372,9 @@
       },
       {
         "name": "丸石ハーフブロック",
-        "count": 743,
+        "count": 730,
         "unit": "枚",
-        "note": "床＋橋250／水入り屋根181／屋上床247／笠木53／小屋屋根12",
+        "note": "含水床＋橋237／水入り屋根181／屋上床247／笠木53／小屋屋根12",
         "type": "slab"
       },
       {
@@ -23181,14 +23443,14 @@
     ],
     "raw_resources": {
       "with_stonecutter": {
-        "cobblestone": 915,
+        "cobblestone": 921,
         "stone_for_stonecutter_and_buttons": 7,
-        "cobblestone_equivalent": 922
+        "cobblestone_equivalent": 928
       },
       "crafting_table_only": {
-        "cobblestone": 1008,
+        "cobblestone": 1015,
         "stone_for_buttons": 4,
-        "cobblestone_equivalent": 1012
+        "cobblestone_equivalent": 1019
       },
       "minimum_logs": 134,
       "planks": 535,
@@ -23216,9 +23478,9 @@
     },
     "craft_batches": {
       "cobblestone_slabs": {
-        "produced": 744,
-        "installed": 743,
-        "spare": 1
+        "produced": 732,
+        "installed": 730,
+        "spare": 2
       },
       "ladders": {
         "produced": 6,
@@ -23257,7 +23519,7 @@
     ]
   },
   "construction_reference": {
-    "guide_scope": "Final geometry reference. The Bot roadmap determines staged funding, mining, return batching and construction order.",
+    "guide_scope": "Final geometry reference. New runs first construct waterguard-starter-base.json without iron or water, then expand at the same origin. The Bot roadmap determines staged funding, mining, return batching and the dependency-checked construction order; these manual reference descriptions are not an executable operation order.",
     "manual_steps": [
       {
         "title": "地面と排水溝",
@@ -23267,7 +23529,7 @@
       {
         "title": "水入りの床",
         "top_layer": 0,
-        "description": "建物249マス＋橋1マスを上付き丸石ハーフにする。床の下面側に水を入れる。周囲の土と床下の地面を残して水を支える。室内の床上面は乾いた状態になる。"
+        "description": "床250マスのうち、設備直下10マスと建築足場の基部3マスを乾いたフルの丸石、残り237マスを水入りの上付き丸石ハーフにする。床下の地面と外周の止水を残し、250マスの床がつながってから給水する。初期拠点からの拡張では記録済みの仮壁を先に回収し、その下のハーフへ届く状態で水を入れる。設備・支持台は保持し、建築階段は恒久はしごを使えるまで残す。"
       },
       {
         "title": "内壁と2つの入口",
@@ -23292,7 +23554,7 @@
       {
         "title": "屋上の床とはしご",
         "top_layer": 5,
-        "description": "Y5に乾いた上付きハーフ247枚を敷き、歩く高さをY6にそろえる。旧屋根縁の下付きハーフ63枚は回収して上付きへ置き直す。X14,Z9は穴、X15,Z9ははしごの支持壁。はしごをX14,Z9のY1～5に設置する。"
+        "description": "Y5に乾いた上付きハーフ247枚を敷き、歩く高さをY6にそろえる。X14,Z9は穴、X15,Z9ははしごの支持壁。はしごをX14,Z9のY1～5に設置する。初期拠点からの拡張では外装施工の立ち位置を開けるため屋根縁16枚だけを一時回収し、同じ座標へ下付きで戻す。初期屋根の残り44枚はその場で給水し、最終屋根の一部として保持する。"
       },
       {
         "title": "5か所の射撃口と遮蔽壁",
@@ -23310,7 +23572,7 @@
         "description": "室内14本に加え、屋上12本・退避小屋1本の松明を配置する。上付きの屋上床は湧き潰しにならないので、暗所がないか確認。30チェストの開閉、はしご・ハッチ、水漏れ、射線を実際のワールドで確認する。爆破試験はコピーで。"
       }
     ],
-    "upgrade_note": "Reusing 63 old roof-rim slabs applies only when upgrading the previous roof. A fresh build places the final 743 slab items directly.",
+    "upgrade_note": "The iron-free starter keeps its floor, thirteen dry plinths, all equipment and 44 roof cells. Owned temporary walls, door, lamps and 16 roof-edge slabs are removed only inside a committed closure upgrade. Keep the six construction-stair blocks until the permanent ladder/collar provides access, then remove them from received floor before promotion. Reinstall the 16 roof-edge slabs at their final coordinates. A fresh final build uses 730 slab items.",
     "pending_game_verification": [
       "Native Bedrock block-state mapping",
       "Stair auto-connection and water containment",
@@ -23345,10 +23607,10 @@
     "unique_block_coordinates": true,
     "placement_cells": 1379,
     "item_counts": {
-      "cobblestone_slab": 743,
+      "cobblestone_slab": 730,
+      "cobblestone": 337,
       "cobblestone_wall": 18,
       "cobblestone_stairs": 177,
-      "cobblestone": 324,
       "chest": 60,
       "ladder": 5,
       "furnace": 3,
@@ -23570,7 +23832,7 @@
         "valid": true
       }
     ],
-    "waterlogged_count": 626,
+    "waterlogged_count": 613,
     "original_preview_validation": {
       "counts": {
         "cobblestone": 324,
@@ -23611,8 +23873,9 @@
       "Inventory item cost including multi-cell assemblies",
       "Full-block supports and face adjacency for all ladders, torches, buttons and the roof hatch",
       "Reciprocal chest pair identity",
-      "Waterlogged target count"
+      "Waterlogged target count",
+      "Iron-free starter equipment/scaffold continuity and received legacy dry/source-water slab preservation"
     ],
-    "placement_sha256": "cba9e865eed0405925903f7d56ba29299489b5326d8a25e76d85ff7990c8caad"
+    "placement_sha256": "a41a982c795ef97c522ae76366a43b189f5362bb34883fadc3fa6d4043adbc85"
   }
 }

@@ -2,10 +2,13 @@
 
 const crypto = require('node:crypto')
 const BLUEPRINT = require('./waterguard-base.json')
-const { nativeName, propertiesFor, matchesCell, waterState, OPPOSITE } = require('./waterguard-state')
+const { nativeName, propertiesFor, matchesCell: matchesNativeCell, waterState, OPPOSITE } = require('./waterguard-state')
 
 const ID = BLUEPRINT.id
 const HASH = crypto.createHash('sha256').update(JSON.stringify({ palette: BLUEPRINT.palette, placements: BLUEPRINT.placements, assemblies: BLUEPRINT.assemblies, waterlogging: BLUEPRINT.waterlogging })).digest('hex')
+const LEGACY_HASHES = Object.freeze(BLUEPRINT.metadata.compatible_blueprint_hashes ?? [])
+const isCompatibleHash = hash => hash === HASH || LEGACY_HASHES.includes(hash)
+const finalSourceById = new Map(BLUEPRINT.placements.map(cell => [cell.id, cell]))
 const ZERO = Object.freeze({ x: 0, y: 0, z: 0 })
 const CARDINAL = ['north', 'east', 'south', 'west']
 const DELTA = { north: [0, 0, -1], east: [1, 0, 0], south: [0, 0, 1], west: [-1, 0, 0] }
@@ -14,6 +17,23 @@ const key = p => `${p.x},${p.y},${p.z}`
 const point = p => Array.isArray(p) ? { x: p[0], y: p[1], z: p[2] } : { x: p.x, y: p.y, z: p.z }
 const turns = rotation => { if (![0, 90, 180, 270].includes(rotation)) throw new Error('Waterguard rotation must be 0, 90, 180 or 270'); return rotation / 90 }
 const isWaterguardOrigin = origin => origin?.blueprint === ID
+
+function matchesCell (cell, block, options = {}) {
+  if (matchesNativeCell(cell, block, options)) return true
+  const retained = cell.source?.retained_existing
+  // Old partial builds can already have dry upper slabs under this home.
+  // Retain their safe floor height without requiring a bucket or removing
+  // a support. Water acceptance stays explicit even on placement checks.
+  const fluid = waterState(block)
+  if (retained && (retained.allowed_water_states ?? ['source']).includes(fluid) &&
+      matchesNativeCell({ ...retained, state: { ...retained.semantic_state, waterlogged: fluid === 'source' } }, block, { ...options, ignoreWater: false })) return true
+  const finalSource = cell.source?.reuse_in_final === true && finalSourceById.get(cell.id)
+  const finalState = finalSource && BLUEPRINT.palette[finalSource.palette]?.semantic_state
+  // During the closed upgrade the home still uses its starter adapter.
+  // Received water in a retained floor/roof is progress, not starter damage.
+  return cell.state?.waterlogged === false && finalState?.waterlogged === true &&
+    matchesNativeCell({ ...cell, state: { ...cell.state, waterlogged: true } }, block, { ...options, ignoreWater: false })
+}
 
 function direction (name, rotation = 0) {
   const i = CARDINAL.indexOf(name)
@@ -43,6 +63,9 @@ const solid = block => block?.known === true && block.boundingBox === 'block' &&
 
 const caches = new Map()
 function plan (origin = ZERO, rotation = origin.rotation ?? 0) {
+  // A starter's home marker selects its temporary access adapter, not a
+  // different final geometry. Never leak that marker through this cache.
+  origin = { x: origin.x, y: origin.y, z: origin.z, blueprint: ID, rotation }
   const cacheKey = `${origin.x},${origin.y},${origin.z},${rotation}`
   if (caches.has(cacheKey)) return caches.get(cacheKey)
   const cells = BLUEPRINT.placements.map(source => {
@@ -151,6 +174,35 @@ function plan (origin = ZERO, rotation = origin.rotation ?? 0) {
     for (const collar of placements.filter(s => s.component === 'access.dry_shaft_collar')) depend(step, collar.id)
   }
   byId.get('toggle:roof-hatch').priority = 48.15
+  // Keep the original construction stairs usable while building the shell.
+  // Before roofing over them, establish the permanent ladder and its dry
+  // standing collar. The few roof supports in that dependency closure are
+  // built first from the received starter stair/roof; all other roof cells
+  // wait until a second ascent/descent route exists.
+  const sideSupport = (id, supportId, side) => {
+    const step = byId.get(id), support = byId.get(supportId)
+    step.dependencies = step.dependencies.filter(id => byId.get(id)?.local.y !== step.local.y)
+    depend(step, supportId)
+    step.preferredSupport = { position: support.position, face: direction(side, rotation) }
+  }
+  // Grow the collar west from the received east wall. The generic layer
+  // spanning tree approaches from the north and would roof over the very
+  // staircase needed to construct the collar.
+  sideSupport('cobblestone-14-4-8', 'lower_slab-15-4-8', 'west')
+  sideSupport('lower_slab-13-4-10', 'cobblestone-14-4-10', 'west')
+  sideSupport('cobblestone-13-4-9', 'lower_slab-13-4-10', 'north')
+  const constructionAccessSteps = BLUEPRINT.development_policy.iron_free_starter.construction_access_step_ids.map(id => byId.get(id))
+  const accessDependencies = new Set()
+  const prioritizeAccess = step => {
+    if (!step || accessDependencies.has(step.id)) return
+    accessDependencies.add(step.id)
+    step.priority = Math.min(step.priority, 39.5)
+    for (const id of step.dependencies) prioritizeAccess(byId.get(id))
+  }
+  for (const step of constructionAccessSteps) prioritizeAccess(step)
+  for (const step of roof) if (!accessDependencies.has(step.id)) {
+    for (const access of constructionAccessSteps) depend(step, access.id)
+  }
   const chestAssemblies = assemblies.filter(a => a.type === 'double_chest').sort((a, b) => {
     const ap = cellById.get(a.block_ids[0]).local, bp = cellById.get(b.block_ids[0]).local
     return ap.y - bp.y || (Math.abs(ap.x - 13) + Math.abs(ap.z - 10)) - (Math.abs(bp.x - 13) + Math.abs(bp.z - 10)) || bp.z - ap.z || bp.x - ap.x
@@ -185,7 +237,7 @@ function plan (origin = ZERO, rotation = origin.rotation ?? 0) {
     }
   }
   if (ordered.length !== byId.size) throw new Error(`Waterguard dependency cycle: ${[...indegree].filter(([, n]) => n > 0).slice(0, 8).map(([id]) => id).join(', ')}`)
-  const value = { origin: { ...origin, blueprint: ID, rotation }, cells, byId, placements, waterlogging, toggles, steps: ordered, chestPairs, assemblies, floor }
+  const value = { origin: { ...origin, blueprint: ID, rotation }, cells, byId, placements, waterlogging, toggles, steps: ordered, chestPairs, assemblies, floor, constructionAccessSteps }
   caches.set(cacheKey, value)
   if (caches.size > 8) caches.delete(caches.keys().next().value)
   return value
@@ -237,4 +289,4 @@ function inspect (getBlock, origin = ZERO, options = {}) {
   return { id: ID, hash: HASH, totalCells: p.cells.length, placementCount: p.placements.length, waterloggingCount: p.waterlogging.length, toggleCount: p.toggles.length, placed: p.placements.filter(s => standing(s, getBlock)).length, waterlogged: p.waterlogging.filter(s => standing(s, getBlock)).length, configured: p.toggles.filter(s => standing(s, getBlock)).length, unknown: p.cells.filter(c => getBlock(c.position.x, c.position.y, c.position.z)?.known !== true).length, missing, unsettled, geometryComplete: missing.length === 0 && unsettled.length === 0, containerVerificationRequired: true }
 }
 
-module.exports = { BLUEPRINT, ID, HASH, isWaterguardOrigin, transform, direction, plan, placements: (origin, rotation) => plan(origin, rotation).placements, waterloggingSteps: (origin, rotation) => plan(origin, rotation).waterlogging, steps: (origin, rotation) => plan(origin, rotation).steps, chestPairs: (origin, rotation) => plan(origin, rotation).chestPairs, assemblies: (origin, rotation) => plan(origin, rotation).assemblies, matchesCell, propertiesFor, nativeName, waterState, standing, stepMatches: standing, ready, remaining, inspect }
+module.exports = { BLUEPRINT, ID, HASH, LEGACY_HASHES, isCompatibleHash, isWaterguardOrigin, transform, direction, plan, placements: (origin, rotation) => plan(origin, rotation).placements, waterloggingSteps: (origin, rotation) => plan(origin, rotation).waterlogging, steps: (origin, rotation) => plan(origin, rotation).steps, chestPairs: (origin, rotation) => plan(origin, rotation).chestPairs, assemblies: (origin, rotation) => plan(origin, rotation).assemblies, matchesCell, propertiesFor, nativeName, waterState, standing, stepMatches: standing, ready, remaining, inspect }

@@ -27,12 +27,12 @@ function scene ({ door = 0, click = true } = {}) {
   return w
 }
 
-test('01:49 JST: without the click the walk from the entry step ends short at the closed door, the feet where they were', async () => {
+test('01:49 JST closed-door scene: without the click received collision refuses the route before a server correction', async () => {
   const w = scene({ click: false })
   assert.equal(await w.ctx.hands.walk(INSIDE), false)
-  assert.match(w.ctx.hands.why(), /^WALK_SHORT:Server correction replayed/)
+  assert.equal(w.ctx.hands.why(), 'No safe route found')
   assert.deepEqual(w.cell(), { x: 9880, y: 65, z: 10145 })
-  assert.ok(w.corrections >= 1)
+  assert.equal(w.corrections, 0, 'both received door halves now give the predictor the actual closed panel')
 })
 
 test('the closed door on the way is clicked open, then the walk goes in', async () => {

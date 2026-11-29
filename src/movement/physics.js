@@ -4,7 +4,7 @@ const { Physics: PhysicsEngine, PlayerState } = require('prismarine-physics')
 const { Vec3 } = require('vec3')
 const { upperWaterSlab, sealedLowerSlab, slabShape, intersectsWetSlab } = require('./waterlogged-slab')
 const { climbableHatch } = require('./climbable-hatch')
-const { ironDoorShape } = require('./iron-door-shape')
+const { hingedDoorShape } = require('./iron-door-shape')
 
 // Prediction only. The dependency is pinned to the MIT-licensed experimental
 // Bedrock branch e6181bf79c19db3eafc8a589e984f7ba623556f6 (PR #152).
@@ -140,7 +140,7 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
       stateId: template.stateId,
       metadata: template.metadata,
       waterloggedUpperSlab: wetSlab,
-      shapes: template.name === 'iron_door' ? ironDoorShape((x, y, z) => world.getBlock(x, y, z), point) : template.shapes.map(box => [...box]),
+      shapes: /_door$/.test(template.name) ? hingedDoorShape((x, y, z) => world.getBlock(x, y, z), point) : template.shapes.map(box => [...box]),
       position: point,
       _properties: properties,
       getProperties: () => ({ ...properties })

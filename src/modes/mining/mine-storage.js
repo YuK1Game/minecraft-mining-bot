@@ -16,6 +16,7 @@ function createMineStorage (ctx, actions) {
     held: stopped, disposed: stopped, memory, ...(ctx.sleep ? { sleep: ctx.sleep, now: ctx.now } : {}) })
   const pairs = createChestPairs({ shared: ctx.shared, worldScope: () => stationWorldScope(ctx.runtime.raw()), getBlock: ctx.getBlock,
     file: path.join(ctx.root, '.local', 'player-chest-pairs.json'), say: text => ctx.log?.('採掘場: ' + text) })
+  const pairAt = typeof ctx.operations.interactions?.chestPair === 'function' ? at => ctx.operations.interactions.chestPair(at) : null
   const wait = (code, kind = 'terrain_received', extra = {}) => blocked(code, { kind }, extra)
   const layerOf = layer => typeof layer === 'string' ? layer : layer?.id
   const roomOf = (plan, layer) => plan.storage.find(room => room.layer === layerOf(layer))
@@ -39,7 +40,7 @@ function createMineStorage (ctx, actions) {
     const received = await box.inspect(pair.positions[0], { aborted: stopped })
     if (stopped()) return stoppedResult()
     if (received.status !== 'completed') return received
-    const mate = pairedChest(ctx.getBlock, pair.positions[0], box.contents)
+    const mate = pairedChest(ctx.getBlock, pair.positions[0], box.contents, pairAt)
     if (received.evidence?.slotCount !== 54 || !mate || key(mate) !== key(pair.positions[1])) return failed('MINE_CHEST_NOT_DOUBLE', { evidence: { pair: pair.id, slots: received.evidence?.slotCount ?? null } })
     return actions.done('MINE_CHEST_54_RECEIVED', { pair: pair.id, slots: 54, room: received.evidence.room })
   }
@@ -208,7 +209,7 @@ function createMineStorage (ctx, actions) {
       if (stopped()) return stoppedResult()
       if (read.status !== 'completed') return read
       if (read.evidence?.slotCount !== 54) continue
-      const mate = pairedChest(ctx.getBlock, position, box.contents)
+      const mate = pairedChest(ctx.getBlock, position, box.contents, pairAt)
       if (!mate) continue
       visited.add(key(position)); visited.add(key(mate))
       const out = await box.deposit(position, () => stacks() ?? [], { aborted: stopped })

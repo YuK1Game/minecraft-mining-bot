@@ -14,15 +14,16 @@ const { setSpawn } = require('./house-spawn')
 const { liveScope } = require('./waterguard-journal')
 const cargo = require('./waterguard-cargo')
 const { stackLimit } = require('../../inventory/stack-limit')
+const { routingOrigin } = require('./waterguard-home-access')
 const same = (a, b) => !!a && !!b && ['x', 'y', 'z'].every(axis => a[axis] === b[axis])
 const result = (reason, code = 'WATERGUARD_HOME') => ({ phase: 'working', done: false, reason, code })
 const save = async ctx => !ctx.cancelled() && await ctx.saveMine() === true && !ctx.cancelled()
-const access = (ctx, origin) => ({ origin, getBlock: ctx.getBlock, getFeet: ctx.getFeet, walk: ctx.hands.walk,
-  useBlock: ctx.house.useBlock, ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), aborted: ctx.cancelled,
+const access = (ctx, origin) => ({ origin: routingOrigin(ctx, origin), getBlock: ctx.getBlock, getFeet: ctx.getFeet, walk: ctx.hands.walk,
+  useDoor: position => ctx.operations.interactions.useDoor(position), useBlock: ctx.house.useBlock, ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), aborted: ctx.cancelled,
   ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) })
 
 async function reachWaterguard (ctx, state) {
-  const origin = state.origin, layout = accessLayout(origin), feet = ctx.getFeet()
+  const origin = routingOrigin(ctx, state.origin), layout = accessLayout(origin), feet = ctx.getFeet()
   if (!feet || ctx.cancelled()) return false
   if (waterguardRoom(origin, feet)) return true
   const old = ctx.shared.playerHouse
@@ -53,7 +54,7 @@ async function confirmSpawn (ctx, state) {
 
 async function adoptWaterguard (ctx, state, { complete = false } = {}) {
   if (!state.operational || state.verifiedPairs?.length < 2 || !await confirmSpawn(ctx, state) || ctx.cancelled()) return false
-  const old = state.previousHouse, at = model.chestPairs(state.origin)[0][0].position
+  const old = state.previousHouse, at = chestPairs(state.origin)[0][0].position
   const origins = [...(old?.protectedOrigins ?? []), ...(old?.origin ? [old.origin] : [])]
   const house = { origin: { ...state.origin }, operational: true, done: complete, spawn: true,
     ...(complete ? { built: true } : {}), ...(origins.length ? { protectedOrigins: origins } : {}) }

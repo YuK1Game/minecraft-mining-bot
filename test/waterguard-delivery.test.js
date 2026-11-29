@@ -8,6 +8,29 @@ const { mineSteps, stepCells } = require('../src/modes/mining/mine-geometry')
 const { depositMine } = require('../src/modes/mining/mine-stock')
 const { createDragonSupplies } = require('../src/modes/dragon-supplies')
 
+test('the production starter resumes its first cobblestone request through surface collection without commissioning a branch mine', async t => {
+  const w = createMineWorld(t), { runWaterguard, progressOf } = require('../src/modes/house/waterguard-runtime')
+  delete w.ctx.memory.early.mine
+  Object.assign(w.ctx.shared, { waterguardAutoBuild: true, playerDiamondFirst: true })
+  w.ctx.runtime.armor = () => ({ known: true, worn: [] })
+  w.ctx.getInventory = () => w.inv
+  w.ctx.walk = to => w.ctx.hands.walk(to)
+  w.put({ x: 3, y: 70, z: 5 }, 'stone')
+  w.put({ x: 3, y: 70, z: 6 }, 'stone')
+  const state = progressOf(w.ctx)
+  state.origin = { x: -30, y: 69, z: -4, rotation: 0, blueprint: state.blueprint }
+  state.materialRequest = { name: 'cobblestone', target: 65, active: true }
+  w.ctx.supplies = createDragonSupplies(w.ctx)
+  for (let tick = 0; tick < 4 && state.materialRequest; tick++) assert.equal((await runWaterguard(w.ctx)).code, 'WATERGUARD_MATERIAL')
+  assert.equal(state.materialRequest, undefined)
+  assert.equal(w.ctx.waterguardGather, false)
+  assert.equal(w.ctx.memory.early.mine, undefined)
+  assert.equal(w.climbs.length, 0)
+  assert.ok(w.digs.length)
+  assert.ok(w.digs.every(dig => dig.target.y >= w.plan.shaft.topY - 1))
+  assert.equal(w.items.filter(row => row.name === 'minecraft:cobblestone').reduce((sum, row) => sum + row.count, 0), 65)
+})
+
 test('construction stone uses actual surface receipts without adding an upper room to a diamond-only mine', async t => {
   const w = createMineWorld(t)
   w.branch.request = { resource: 'diamond', targetHeld: 3, layer: 'lower', delivered: true }

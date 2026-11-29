@@ -124,6 +124,23 @@ test('an empty bucket is filled from a primary source and reused for waterloggin
   assert.equal(model.standing(step, f.getBlock), true)
 })
 
+test('standalone upgrade refill requires the real interaction conversion and cannot reuse an already-filled bucket as its receipt', async () => {
+  const f = fixture(), water = { x: 3, y: 63, z: 0 }
+  f.ctx.runtime.raw = () => f.state
+  f.give(0, 'minecraft:bucket'); f.set(water, block('water', { liquid_depth: 0 }))
+  const step = { id: 'upgrade:refill', kind: 'refill', item: 'bucket', nativeItem: 'minecraft:bucket', position: water, cells: [water], expectedCells: [], dependencies: [], origin }
+  const out = await executeWaterguardStep(f.ctx, step, f.options)
+  assert.equal(out.status, 'completed', JSON.stringify(out))
+  assert.equal(out.action, 'refill')
+  assert.equal(out.serverConfirmed, true)
+  assert.equal(typeof out.scope, 'string')
+  assert.deepEqual(f.intents.map(row => row.action), ['refill'])
+  assert.equal(f.wires.length, 1)
+  assert.equal(f.inventory().items[0].name, 'minecraft:water_bucket')
+  assert.equal((await executeWaterguardStep(f.ctx, step, f.options)).code, 'WATERGUARD_BUCKET_MISSING')
+  assert.equal(f.wires.length, 1)
+})
+
 test('waterlogged structure cells are never offered as bucket refill sources', () => {
   const f = fixture(), step = slabStep('waterlog')
   f.set(step.position, block('cobblestone_slab', { 'minecraft:vertical_half': 'top' }, [block('water', { liquid_depth: 0 })]))

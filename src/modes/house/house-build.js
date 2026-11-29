@@ -604,7 +604,7 @@ function loadHouseSync (file, { io = fs } = {}) {
     const left = value?.left && typeof value.left === 'object' && Object.values(value.left).every(Number.isSafeInteger) ? { ...value.left } : null
     const repair = repairOf(value?.repair)
     const readOrigin = p => p && [p.x, p.y, p.z].every(Number.isSafeInteger) ? { x: p.x, y: p.y, z: p.z,
-      ...(p.blueprint === 'waterguard-storage-rooftop' && [0, 90, 180, 270].includes(p.rotation ?? 0) ? { blueprint: p.blueprint, rotation: p.rotation ?? 0 } : {}) } : null
+      ...(p.blueprint === 'waterguard-storage-rooftop' && [0, 90, 180, 270].includes(p.rotation ?? 0) ? { blueprint: p.blueprint, rotation: p.rotation ?? 0, ...(p.constructionStage === 'starter' ? { constructionStage: 'starter' } : {}) } : {}) } : null
     const protectedOrigins = Array.isArray(value.protectedOrigins) ? value.protectedOrigins.map(readOrigin).filter(Boolean).slice(0, 8) : null
     return readOrigin(origin) ? { origin: readOrigin(origin), done: value.done === true, spawn: value.spawn === true, ...(value.built === true ? { built: true } : {}),
       ...(value.operational === true ? { operational: true } : {}), ...(protectedOrigins ? { protectedOrigins } : {}),

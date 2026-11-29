@@ -33,6 +33,7 @@ test('all multi-output recipes budget whole crafts and preserve shared mining re
     ['cobblestone_wall', { cobblestone: 76 }, 7, 'minecraft:cobblestone_wall', 2, 6],
     ['iron_door', { iron_ingot: 6 }, 2, 'minecraft:iron_door', 1, 3],
     ['wooden_trapdoor', { oak_planks: 44 }, 3, 'minecraft:trapdoor', 2, 2],
+    ['wooden_door', { birch_planks: 38 }, 1, 'minecraft:birch_door', 1, 3],
     ['ladder', { ladder: RETAIN.ladder, stick: RETAIN.stick + 14 }, 4, 'minecraft:ladder', 2, 3],
     ['torch', { torch: RETAIN.torch, stick: RETAIN.stick + 2, coal: RETAIN.coal + 2 }, 5, 'minecraft:torch', 2, 4],
     ['chest', { oak_planks: 48 }, 2, 'minecraft:chest', 2, 1]

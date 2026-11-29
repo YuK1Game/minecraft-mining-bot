@@ -9,6 +9,7 @@ const { bedVisibleFace, BED_HEIGHT } = require('./portable-bed')
 const { isShulkerBlock } = require('../inventory/container-types')
 const { fluidRoofNeighbourSafe } = require('../quarry/quarry-fluid-roof-safety')
 const { stationTarget, stationScope, assertOwnedStation } = require('./station-recovery')
+const temporaryRemoval = require('./waterguard-owned-removal')
 
 const AIR = new Set(['air', 'cave_air', 'void_air'])
 const STRONGHOLD = new Set(['minecraft:mob_spawner', 'minecraft:stonebrick', 'minecraft:stone_bricks', 'minecraft:cracked_stone_bricks', 'minecraft:mossy_stone_bricks'])
@@ -42,6 +43,9 @@ function targetList (targets) {
       Object.assign(target, { accessPreparation: 'owned_bed', expectedName: 'minecraft:bed', ownershipKey: position.ownershipKey })
     } else if (position.accessPreparation === 'owned_station') {
       Object.assign(target, stationTarget(position))
+    } else if (position.accessPreparation === 'waterguard_temporary') {
+      if (targets.length !== 1) throw new Error('Waterguard temporary removal requires one journalled target')
+      Object.assign(target, temporaryRemoval.temporaryTarget(position))
     } else if (position.accessPreparation === 'owned_shulker') {
       if (typeof position.expectedName !== 'string' || !position.expectedName.startsWith('minecraft:') || !isShulkerBlock(position.expectedName) || typeof position.ownershipKey !== 'string' || !position.ownershipKey.length || position.ownershipKey.length > 200 || position.expectedRuntimeId != null && (!Number.isSafeInteger(position.expectedRuntimeId) || position.expectedRuntimeId < 0 || position.expectedRuntimeId > 4294967295)) throw new Error('Owned-shulker mining requires an actual block name, ownership key and optional received runtime ID')
       const rt = position.requiredTool
@@ -120,11 +124,12 @@ function pickTier (state) {
   return tool?.kind === 'pickaxe' ? tool.tier : 0
 }
 
-function createMining ({ getState, world, getInput, verifyOwnedBed = null, verifyOwnedShulker = null, verifyOwnedStation = null, getRawItem = null, isProtected = () => false, now = Date.now, blockTimeoutMs = 15000, logAllowance = () => false, travelDownAllowance = () => false }) {
+function createMining ({ getState, world, getInput, verifyOwnedBed = null, verifyOwnedShulker = null, verifyOwnedStation = null, verifyOwnedWaterguardTemporary = null, getRawItem = null, isProtected = () => false, now = Date.now, blockTimeoutMs = 15000, logAllowance = () => false, travelDownAllowance = () => false }) {
   if (getRawItem !== null && typeof getRawItem !== 'function' || typeof isProtected !== 'function') throw new Error('Clearance inventory/protection readers must be functions')
   if (verifyOwnedBed !== null && typeof verifyOwnedBed !== 'function') throw new Error('Owned-bed verification must be an explicit callback')
   if (verifyOwnedShulker !== null && typeof verifyOwnedShulker !== 'function') throw new Error('Owned-shulker verification must be an explicit callback')
   if (verifyOwnedStation !== null && typeof verifyOwnedStation !== 'function') throw new Error('Owned-station verification must be an explicit callback')
+  if (verifyOwnedWaterguardTemporary !== null && typeof verifyOwnedWaterguardTemporary !== 'function') throw new Error('Waterguard temporary verification must be an explicit callback')
   let timer = null
   let activeInput = null
   let expected = null
@@ -133,6 +138,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
   let ownedScope = null
   let shulkerScope = null
   let stationPin = null, stationRunId = 0
+  let temporaryPin = null
   let fluidRoofScope = null
   let accessPin = null
   const bedScope = state => JSON.stringify([state.profile ?? null, state.realm?.id ?? null, state.connectionId ?? null, state.startedAt ?? null, String(state.runtimeEntityId ?? ''), state.lifecycle?.deathId ?? null])
@@ -155,6 +161,10 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
 
   function requireOwnedStation (target, state, block) {
     return assertOwnedStation({ state, target, block, verifyOwnedStation, isProtected, scope: status.phase === 'mining' ? stationPin : null })
+  }
+
+  function requireOwnedTemporary (target, state, block) {
+    return temporaryRemoval.assertOwnedTemporary({ state, target, block, verifyOwnedWaterguardTemporary, isProtected, scope: status.phase === 'mining' ? temporaryPin : null })
   }
 
   function clearanceScope (state) {
@@ -259,6 +269,8 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
         if (state.heldItem?.durabilityKnown !== true || !Number.isFinite(state.heldItem.durabilityRemaining) || state.heldItem.durabilityRemaining <= 1) throw new Error('Owned-furnace pickaxe has no confirmed available durability')
       }
     }
+    const ownedTemporary = target.accessPreparation === 'waterguard_temporary'
+    if (ownedTemporary && requireOwnedTemporary(target, state, block)) throw new Error('Waterguard temporary removal needs its placed block before mining starts')
     const ownedShulker = target.accessPreparation === 'owned_shulker'
     if (ownedShulker) {
       if (!isShulkerBlock(block.name) || block.name !== target.expectedName || target.expectedRuntimeId != null && block.runtimeId !== target.expectedRuntimeId) throw new Error('Owned shulker block changed from its placement receipt')
@@ -303,7 +315,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     if (ingredient && (state.dimension !== 'nether' || block.name !== target.expectedName || block.protected || block.protectionSource || isProtected(target, state, block))) throw new Error('取得したネザーの素材だけを掘れます。')
     const farmHarvest = target.accessPreparation === 'farm_harvest'
     if (farmHarvest && (state.dimension !== 'overworld' || block.name !== target.expectedName || block.runtimeId !== target.expectedRuntimeId || name === 'wheat' && block.properties?.growth !== 7 || block.protected || block.protectionSource || isProtected(target, state, block))) throw new Error('収穫対象が変わったか、作物がまだ育っていません。')
-    if (!farmHarvest && !endTarget && !quarry && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
+    if (!farmHarvest && !endTarget && !quarry && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
     if (clearance && (block.name !== 'minecraft:stone' || block.runtimeId !== target.expectedRuntimeId || block.protected === true || block.protectionSource || block.natural === false || isProtected(target, state, block))) throw new Error('Stone clearance target changed or is protected')
     const handDig = target.accessPreparation === 'hand_dig'
     if (handDig && !HAND_ROCK.has(name)) throw new Error(`素手で掘るのは普通の石だけです: ${name}`)
@@ -315,6 +327,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       // Only this already-verified, exact source directly below the one roof
       // is exceptional. All other quarry hazards and unknown cells still deny.
       if (fluidRoof && offset.y === -1) continue
+      if (ownedTemporary && temporaryRemoval.sealedNeighbour(target, offset, neighbour)) continue
       // Quarry: falling neighbours are ordered by the planner (top-down); fluids
       // and unknown cells still stop the dig.
       const hazards = quarry ? QUARRY_HAZARDS : HAZARDS
@@ -347,7 +360,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     // side remains visible. Aim at a proven visible face, including its actual
     // ray-entry side and reach, and retain that exact point for later checks.
     const options = { eye: state.position, target, world, maxReach: 4.5, removed }
-    const aim = ownedBed ? bedVisibleFace({ ...options, previousAim }) : previousAim ? traceBlockFace({ ...options, point: previousAim.point }) : selectVisibleBlockFace(options)
+    const aim = ownedTemporary ? temporaryRemoval.temporaryAim({ ...options, previousAim }) : ownedBed ? bedVisibleFace({ ...options, previousAim }) : previousAim ? traceBlockFace({ ...options, point: previousAim.point }) : selectVisibleBlockFace(options)
     if (!aim || previousAim && aim.face !== previousAim.face) throw new Error('射程内の採掘面への視線が遮られているか、未取得です。')
     return { position: target, name: block.name, runtimeId: block.runtimeId, distance: Number(aim.distance.toFixed(2)), aim }
   }
@@ -395,7 +408,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     activeInput.start()
     // A bed's top face is 9/16 high (live 2026-11-17 12:08 JST: its top-face hit
     // was refused as 交点が指定されたブロック面にありません).
-    activeInput.sendAction('start_break', target, expected.aim.face, { hitPoint: expected.aim.hit, ...(expected.name === 'minecraft:bed' ? { topHeight: BED_HEIGHT } : {}) })
+    activeInput.sendAction('start_break', target, expected.aim.face, { hitPoint: expected.aim.hit, ...(expected.name === 'minecraft:bed' ? { topHeight: BED_HEIGHT } : {}), ...(expected.aim.selectionBlock ? { selectionBlock: expected.aim.selectionBlock } : {}) })
   }
 
   function check () {
@@ -413,6 +426,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       if (target.accessPreparation === 'quarry_fluid_roof') validateFluidRoofContext(target, state, block, true)
       if (target.accessPreparation === 'owned_shulker') requireOwnedShulker(target, state, block)
       if (target.accessPreparation === 'owned_station') requireOwnedStation(target, state, block)
+      if (target.accessPreparation === 'waterguard_temporary') requireOwnedTemporary(target, state, block)
       if (target.accessPreparation === 'stone_clearance' && (block.protected === true || block.protectionSource || isProtected(target, state, block))) throw new Error('Stone clearance target became protected')
       if (block.known && AIR.has(blockName(block))) {
         activeInput.stop()
@@ -420,6 +434,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
         if (status.operation === 'access_clearance') { status.blockCleared = true; status.confirmedBy = 'received_block_air'; status.serverConfirmed = true }
         if (target.accessPreparation === 'owned_shulker') { status.blockCleared = true; status.confirmedBy = 'received_block_air'; status.serverConfirmed = true }
         if (target.accessPreparation === 'owned_station') { status.blockCleared = true; status.confirmedBy = 'received_block_air'; status.serverConfirmed = true }
+        if (target.accessPreparation === 'waterguard_temporary') { status.blockCleared = true; status.confirmedBy = 'received_block_air'; status.serverConfirmed = true }
         if (target.accessPreparation === 'quarry_fluid_roof') { status.blockCleared = true; status.confirmedBy = 'received_block_air'; status.serverConfirmed = true }
         beginNext()
         return
@@ -466,9 +481,12 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     shulkerScope = ownsShulker ? currentShulkerScope(getState()) : null
     const ownsStation = targets.some(target => target.accessPreparation === 'owned_station')
     stationPin = ownsStation ? stationScope(getState()) : null
+    const ownsTemporary = targets.some(target => target.accessPreparation === 'waterguard_temporary')
+    temporaryPin = ownsTemporary ? temporaryRemoval.temporaryScope(getState()) : null
     const fluidRoof = targets.some(target => target.accessPreparation === 'quarry_fluid_roof')
     fluidRoofScope = fluidRoof ? clearanceScope(getState()) : null
     status = { phase: 'mining', activeTarget: null, completed: [], remaining: structuredClone(targets), reason: null, ...(clearance ? {operation:'access_clearance',willDrop:false,collected:false,blockCleared:false,serverConfirmed:false} : ownsShulker ? { operation: 'owned_shulker', collected: false, blockCleared: false, serverConfirmed: false } : ownsStation ? { operation: 'owned_station', stationRunId: ++stationRunId, collected: false, blockCleared: false, serverConfirmed: false } : fluidRoof ? { operation: 'quarry_fluid_roof', blockCleared: false, serverConfirmed: false } : {}) }
+    if (ownsTemporary) Object.assign(status, { operation: 'waterguard_temporary', collected: false, blockCleared: false, serverConfirmed: false })
     try {
       beginNext()
       timer = setInterval(check, 100)
