@@ -355,7 +355,7 @@ function createDragonSupplies (ctx) {
           for (let index = 0; index < times && !cancelled(); index++) {
             // Why the table craft gave nothing goes into the step's text (it stood silent at the house's table for minutes:
             // live 2026-11-29 05:19-05:22 JST, 「iron_pickaxe を準備しています（0/1）」 with 3 ingots and 8 sticks).
-            if (!await bench.craftAtTable(table, full(name), 1)) { trouble = '作業台: ' + (bench.refusal?.() ?? '作成できません'); { const said = `${name}:${table.x},${table.y},${table.z}:${bench.refusal?.() ?? ''}`; if (ctx.shared.dragonTableSaid !== said) { ctx.shared.dragonTableSaid = said; ctx.log?.(`プレイヤーモード: ${name} を作業台 (${table.x}, ${table.y}, ${table.z}) で作れません（${bench.refusal?.() ?? '?'}）`) } }; break }
+            if (!await bench.craftAtTable(table, full(name), 1)) { trouble = '作業台: ' + (bench.refusal?.() ?? '作成できません'); { const said = `${name}:${table.x},${table.y},${table.z}:${bench.refusal?.() ?? ''}`; if (ctx.shared.dragonTableSaid !== said) { ctx.shared.dragonTableSaid = said; ctx.log?.(`プレイヤーモード: ${name} を作業台 (${table.x}, ${table.y}, ${table.z}) で作れません（${bench.refusal?.() ?? '?'}）`) } }; await require('./craft-slot-relief').relieveFullBag(ctx, bench.refusal?.()); break }
           }
         }
       }
