@@ -38,7 +38,7 @@ function ground (b) {
   if (!dry(b) || b.boundingBox !== 'block' || !(TERRAIN.test(b.name ?? '') || levellable(b) && !isGravityName(b.name ?? '')) || b.protected || b.protectionSource) return false
   return fullBlock(b)
 }
-const MAX_CUT = 4, MAX_FILL = 3, WATER_REACH = 16
+const MAX_CUT = 4, MAX_FILL = 3, WATER_REACH = 16, DEEPER = 4
 const tagged = origin => origin?.blueprint === ID
 const overlaps = (a, b, margin = 2) => a.x - 1 <= b.maxX + margin && a.x + 18 >= b.minX - margin && a.z - 1 <= b.maxZ + margin && a.z + 17 >= b.minZ - margin
 
@@ -181,7 +181,21 @@ function preparationSteps (origin, getBlock) {
       if (ground(below) || planned.has(key({ ...position, y: y - 1 }))) {
         result.push({ id: `ground:${key(position)}`, kind: 'ground', item: 'cobblestone', nativeItem: 'minecraft:cobblestone', position, cells: [position], component: 'site.ground', stage: 'B0' })
         planned.add(key(position))
-      } else return { blocked: position, code: 'WATERGUARD_GROUND_UNSUPPORTED', steps: result }
+      } else {
+        // A hole that goes on below the three layers looked at (dug by the Bot's own routes, or where a tree stood): filled
+        // from its floor, up to DEEPER more. Without that the first open cell had nothing under it, the whole plot answered
+        // 「拠点の地盤を確認しています」 and the build stood for eighteen minutes (live 2026-11-30 12:03-12:21 JST, the rim
+        // column (15330, 74..77, 11522) open down to stone at y 73).
+        const hole = []
+        let low = y - 1
+        while (low >= origin.y - 3 - DEEPER && open(getBlock(position.x, low, position.z))) hole.push(low--)
+        if (!hole.length || !ground(getBlock(position.x, low, position.z))) return { blocked: position, code: 'WATERGUARD_GROUND_UNSUPPORTED', steps: result }
+        for (const fill of [...hole.reverse(), y]) {
+          const at = { ...position, y: fill }
+          result.push({ id: `ground:${key(at)}`, kind: 'ground', item: 'cobblestone', nativeItem: 'minecraft:cobblestone', position: at, cells: [at], component: 'site.ground', stage: 'B0' })
+          planned.add(key(at))
+        }
+      }
     }
   }
   return { steps: result, blocked: null }

@@ -139,3 +139,16 @@ test('sand, gravel and snow above the floor are levelled too, and falling blocks
   assert.equal(site.cuttable(received('sand')), true)
   assert.equal(site.cuttable(received('cobblestone')), false, 'the build\'s own cobblestone is never cut')
 })
+// Live 2026-11-30 12:03-12:21 JST: the rim column (15330, 74..77, 11522) stood open down to stone at y 73.
+test('a hole that goes on below the plot\'s three ground layers is filled from its floor, a bottomless one is not', () => {
+  const f = flat(), origin = { x: 0, y: 64, z: 0, blueprint: model.ID, rotation: 0 }, air = received('air')
+  // The rim column at local (5, 17): open from y 64 down to y 59, stone below.
+  for (let y = 59; y <= 64; y++) f.set({ x: 5, y, z: 17 }, air)
+  const prep = site.preparationSteps(origin, f.getBlock)
+  assert.equal(prep.blocked, null, prep.code)
+  const fills = prep.steps.filter(step => step.position.x === 5 && step.position.z === 17).map(step => step.position.y)
+  assert.deepEqual(fills, [59, 60, 61, 62, 63, 64], 'from the floor of the hole up')
+  for (let y = 50; y <= 58; y++) f.set({ x: 5, y, z: 17 }, air)
+  const deep = site.preparationSteps(origin, f.getBlock)
+  assert.equal(deep.code, 'WATERGUARD_GROUND_UNSUPPORTED')
+})
