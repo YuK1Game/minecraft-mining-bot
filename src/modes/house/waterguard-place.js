@@ -243,7 +243,10 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // rehearsal with pillars, 2026-11-30). Only full cobblestone, dirt and the site's natural ground: no shape the blueprint
     // places is touched.
     const site = require('./waterguard-site')
-    const stray = block => block?.known === true && !block.extra?.length && (/^minecraft:(?:cobblestone|dirt|coarse_dirt|cobbled_deepslate)$/.test(block.name ?? '') || site.cuttable(block) || site.ground(block)) && !step.expectedCells.some(c => model.matchesCell(c, block))
+    // And the Bot's own torch (the base's lighting, player-base-lighting.js) standing where the blueprint puts something
+    // else: a torch on the plot's ground at (15325, 78, 11510) held the first floor slab of the expansion 「WATERGUARD_
+    // TARGET_OCCUPIED」 three times, and the build stood for twenty-four minutes (live 2026-11-30 12:33-12:57 JST).
+    const stray = block => block?.known === true && !block.extra?.length && (/^minecraft:(?:cobblestone|dirt|coarse_dirt|cobbled_deepslate|torch)$/.test(block.name ?? '') || site.cuttable(block) || site.ground(block)) && !step.expectedCells.some(c => model.matchesCell(c, block))
     const clearable = block => clearableSitePlant(block) || stray(block)
     for (const cell of step.expectedCells) {
       const block = read(getBlock, cell.position)

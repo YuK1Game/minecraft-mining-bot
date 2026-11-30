@@ -335,8 +335,9 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     // only one of them knew (short_grass, 22:58-23:04 JST). The quarry's table of what may be dug decides here too.
     const levelRule = target.accessPreparation === 'site_levelling' ? levellingRule(block.name) : null
     const plotTree = ['WOOD_HARVEST_DISABLED', 'LEAF_HARVEST_DISABLED'].includes(harvestRule.reason)
-    const levelling = (levelRule?.kind === 'dig' || levelRule && plotTree) && block.name === target.expectedName && block.protected !== true && !block.protectionSource && !isProtected(target, state, block)
-    if (target.accessPreparation === 'site_levelling' && !levelling) throw new Error(`整地では掘らないブロックです: ${name}（${levelRule?.kind === 'dig' || plotTree ? '保護されているか、受信した種類が変わりました' : levelRule?.reason ?? '不明'}）`)
+    // A torch on the plot is the Bot's own lighting; the build that asks for it by name puts its own block there next.
+    const levelling = (levelRule?.kind === 'dig' || levelRule && (plotTree || name === 'torch')) && block.name === target.expectedName && block.protected !== true && !block.protectionSource && !isProtected(target, state, block)
+    if (target.accessPreparation === 'site_levelling' && !levelling) throw new Error(`整地では掘らないブロックです: ${name}（${levelRule?.kind === 'dig' || plotTree || name === 'torch' ? '保護されているか、受信した種類が変わりました' : levelRule?.reason ?? '不明'}）`)
     if (levelling && levelRule.needs === 'pickaxe' && pickTier(state) < levelRule.tier) throw new Error(`適切なツルハシの装備を確認できません: ${name}`)
     if (!farmHarvest && !endTarget && !quarry && !levelling && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
     if (clearance && (block.name !== 'minecraft:stone' || block.runtimeId !== target.expectedRuntimeId || block.protected === true || block.protectionSource || block.natural === false || isProtected(target, state, block))) throw new Error('Stone clearance target changed or is protected')
