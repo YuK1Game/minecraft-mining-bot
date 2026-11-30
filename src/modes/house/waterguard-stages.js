@@ -237,7 +237,8 @@ async function surveyWater (ctx, state) {
   }
   const { waterguardRoom, crossWaterguard } = require('./waterguard-access')
   if (waterguardRoom(state.origin, ctx.getFeet()) && !await crossWaterguard({ ...require('./waterguard-home').access(ctx, state.origin), direction: 'leave' })) return waiting('水源探索へ出る前に仮拠点の木製扉を確認しています。', 'WATERGUARD_STARTER_EXIT')
-  await require('../dragon-supply-gather').explore(ctx, 'water')
+  // Out from the base in rings (waterguard-water-search.js); where no trip can be made, the gathering's short search as before.
+  if (!await require('./waterguard-water-search').searchWater(ctx, state, { found: () => sourceCandidates(ctx, state).length > 0 }) && !ctx.cancelled()) await require('../dragon-supply-gather').explore(ctx, 'water')
   return working('仮拠点を閉じたまま、受信済みの地形に沿って補水する場所を探しています。', 'WATERGUARD_UPGRADE_WATER')
 }
 
