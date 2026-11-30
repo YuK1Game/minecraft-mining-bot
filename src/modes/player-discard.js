@@ -21,6 +21,20 @@ const AGAIN_MS = 10 * 60 * 1000
 const tierOf = name => TIER[/^minecraft:(\w+?)_(?:sword|pickaxe)$/.exec(name ?? '')?.[1]] ?? 0
 const usesOf = item => Number.isSafeInteger(item?.maxDurability) && Number.isSafeInteger(item?.durabilityUsed) ? item.maxDurability - item.durabilityUsed : null
 
+// What a full bag gives up when nothing else may go: one stack, the smallest, of things no step of the play asks for
+// (the hide of an armadillo, leather armour under iron, a pair of arrows with no bow, a handful of coarse dirt, wool
+// over the bed's three). With all 36 slots taken and none of it "junk", a stone pickaxe had no slot to be crafted
+// into, and the table was set down and taken up 135 times in twelve minutes (live 2026-12-01 04:51-05:03 JST).
+const LEFTOVER = /^minecraft:(?:armadillo_scute|leather(?:_helmet|_chestplate|_leggings|_boots)?|rabbit_hide|coarse_dirt|rotten_flesh|spider_eye|string|egg|bone)$/
+function leftovers (inventory) {
+  if (inventory?.known !== true || inventory.uncertain) return []
+  const items = (inventory.items ?? []).filter(item => item?.count > 0 && Number.isInteger(item.slot) && item.slot >= 0 && item.slot < 36)
+  const bow = items.some(item => /^minecraft:(?:bow|crossbow)$/.test(item.name ?? ''))
+  const wool = items.filter(item => /_wool$/.test(item.name ?? '')).sort((a, b) => b.count - a.count)
+  const out = items.filter(item => LEFTOVER.test(item.name ?? '') || !bow && item.name === 'minecraft:arrow' && item.count < 16 || wool.indexOf(item) > 0)
+  return out.sort((a, b) => a.count - b.count).slice(0, 1).map(item => ({ slot: item.slot, name: item.name, count: item.count }))
+}
+
 // Whole stacks to throw away: [{ slot, name, count }].
 function throwable (inventory) {
   if (inventory?.known !== true || inventory.uncertain) return []
@@ -54,8 +68,9 @@ function throwSpots (cells, feet) {
   return out.sort((a, b) => b.d - a.d).map(entry => entry.cell)
 }
 
-async function discardJunk ({ drop, walk = null, why = () => null, cells = () => null, getInventory, getFeet, shared, say = () => {}, now = Date.now }) {
-  const list = throwable(getInventory())
+// `pick`: which stacks go (throwable, or leftovers for a bag that is full of nothing throwable).
+async function discardJunk ({ drop, walk = null, why = () => null, cells = () => null, getInventory, getFeet, shared, say = () => {}, now = Date.now, pick = throwable }) {
+  const list = pick(getInventory())
   if (!list.length) return 0
   // Not again within a minute: a pickup that undid the throw must not loop (live 23:24-23:25 JST: 18 stacks every 8 s).
   if ((shared.playerDiscards ?? []).some(entry => entry.until - AGAIN_MS > now() - 60000)) return 0
@@ -70,7 +85,7 @@ async function discardJunk ({ drop, walk = null, why = () => null, cells = () =>
   let thrown = 0
   const names = []
   for (const stack of list) {
-    if (!throwable(getInventory()).some(item => item.slot === stack.slot && item.name === stack.name && item.count === stack.count)) continue
+    if (!pick(getInventory()).some(item => item.slot === stack.slot && item.name === stack.name && item.count === stack.count)) continue
     try {
       const result = await drop(stack.slot, stack.count)
       if (result?.phase === 'completed') { thrown++; names.push(`${stack.name.replace('minecraft:', '')} ${stack.count}`) }
@@ -93,4 +108,4 @@ function discarded (shared, drop, now = Date.now()) {
   return shared.playerDiscards.some(entry => entry.until > now && Math.hypot(drop.position.x - entry.x, drop.position.y - entry.y, drop.position.z - entry.z) <= 6 && (!name || entry.names.some(other => other === name || other === `minecraft:${name}`)))
 }
 
-module.exports = { throwable, throwSpots, discardJunk, discarded }
+module.exports = { throwable, leftovers, throwSpots, discardJunk, discarded }

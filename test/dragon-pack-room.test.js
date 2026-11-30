@@ -69,3 +69,18 @@ test('nothing to throw: one line, then a minute of rest, and the step goes on', 
   assert.equal(h.logs.length, 2)
   assert.equal(h.dropped.length, 0)
 })
+
+// Live 2026-12-01 04:51-05:03 JST: 36 slots of building materials, tools and odds and ends, nothing "junk"; a stone
+// pickaxe had no slot to be crafted into and the table was set down and taken up 135 times.
+test('a bag with every slot taken and nothing to throw gives up one stack of leftovers, the smallest; never a material', async () => {
+  const names = ['armadillo_scute', 'arrow', 'birch_boat', 'birch_planks', 'brown_wool', 'bucket', 'coarse_dirt', 'cobblestone', 'cobblestone', 'cobblestone', 'cobblestone', 'cobblestone', 'cobblestone_slab', 'cobblestone_slab', 'cobblestone_slab', 'cobblestone_slab', 'cobblestone_wall', 'cooked_chicken', 'cooked_mutton', 'crafting_table', 'dirt', 'flint', 'furnace', 'iron_door', 'iron_ingot', 'leather_leggings', 'oak_log', 'oak_planks', 'oak_sapling', 'stick', 'stone_button', 'stone_pickaxe', 'stone_stairs', 'stone_sword', 'torch', 'white_wool']
+  const counts = { armadillo_scute: 2, arrow: 2, coarse_dirt: 2, leather_leggings: 1, brown_wool: 3, white_wool: 1, cobblestone: 60, dirt: 13 }
+  const inventory = { known: true, items: names.map((name, slot) => ({ slot, name: 'minecraft:' + name, count: counts[name] ?? 5 })) }
+  const h = harness(inventory)
+  const out = await h.run({ keep: { cobblestone: 308, cobblestone_slab: 187 } })
+  assert.match(out.reason, /1 枠捨てました/)
+  assert.deepEqual(h.dropped.map(slot => names[slot]), ['leather_leggings'], h.logs.join('\n'))
+  const partly = harness({ known: true, items: inventory.items.slice(0, 35) })
+  assert.equal(await partly.run({ keep: { cobblestone: 308, cobblestone_slab: 187 } }), null, 'with a slot free nothing more goes')
+  assert.deepEqual(partly.dropped, [])
+})

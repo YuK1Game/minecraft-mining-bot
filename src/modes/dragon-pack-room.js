@@ -17,7 +17,7 @@
 // stay: the expedition makes its arrows from them. A throw counts only by the
 // server's answer. Nothing to throw, or no spot: one log line a minute and the
 // step goes on.
-const { throwable, discardJunk } = require('./player-discard')
+const { throwable, leftovers, discardJunk } = require('./player-discard')
 const { matches } = require('./dragon-supply-kit')
 const { mergeKeep } = require('./house/waterguard-carry')
 
@@ -50,8 +50,11 @@ async function packRoom ({ shared, getInventory, getFeet, drop, walk, why = () =
   if (!crowded(seen)) return null
   if (now() < Number(shared.dragonPackAt ?? 0)) return null
   const view = () => offered(getInventory(), typeof keep === 'function' ? keep() : keep)
-  if (!throwable(view()).length) { shared.dragonPackAt = now() + AGAIN_MS; log('プレイヤーモード: 持ち物が満杯ですが、捨てられる物がありません'); return null }
-  const thrown = await discardJunk({ drop, walk, why, cells, getInventory: view, getFeet, shared, say: text => log(`プレイヤーモード: ${text}`), now })
+  // Nothing the ordinary discard throws: with every slot taken, one stack of leftovers goes (player-discard.js).
+  const full = new Set((seen.items ?? []).filter(item => item?.count > 0 && item.slot >= 0 && item.slot < 36).map(item => item.slot)).size >= 36
+  const pick = throwable(view()).length ? throwable : full && leftovers(view()).length ? leftovers : null
+  if (!pick) { shared.dragonPackAt = now() + AGAIN_MS; log('プレイヤーモード: 持ち物が満杯ですが、捨てられる物がありません'); return null }
+  const thrown = await discardJunk({ drop, walk, why, cells, getInventory: view, getFeet, shared, say: text => log(`プレイヤーモード: ${text}`), now, pick })
   if (!thrown) { shared.dragonPackAt = now() + AGAIN_MS; return null }
   return { phase: 'waiting', reason: `持ち物が満杯のため、いらない物を ${thrown} 枠捨てました。` }
 }
