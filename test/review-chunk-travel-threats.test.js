@@ -202,12 +202,15 @@ test('an armed and armoured Bot with its health up walks past a zombie or skelet
   assert.equal(c.clear({ attackExposure: exposed }), false, 'a creeper keeps its distance rule')
 })
 
-test('battleReady reads four iron-or-better armour slots and a sword of stone or better from the received inventory', () => {
+test('battleReady reads four iron-or-better worn pieces and a sword of stone or better from what the runtime hands it', () => {
   const { battleReady } = require('../src/safety/threat-policy')
-  const store = (armour, main, revision) => ({ revision: () => revision, slotInfo: (container, slot) => ({ name: container === 'armor' ? armour[slot] : main[slot] }) })
-  const iron = ['helmet', 'chestplate', 'leggings', 'boots'].map(piece => `minecraft:iron_${piece}`)
-  assert.equal(battleReady({ inventoryStore: store(iron, ['minecraft:cobblestone', 'minecraft:stone_sword'], 1) }), true)
-  assert.equal(battleReady({ inventoryStore: store(iron, ['minecraft:wooden_sword'], 2) }), false, 'a wooden sword is not enough')
-  assert.equal(battleReady({ inventoryStore: store([...iron.slice(0, 3), 'minecraft:leather_boots'], ['minecraft:stone_sword'], 3) }), false, 'one leather piece is not the set')
-  assert.equal(battleReady({}), false)
+  const iron = ['helmet', 'chestplate', 'leggings', 'boots'].map(piece => ({ piece, name: `minecraft:iron_${piece}` }))
+  const kit = (worn, names) => ({ battleKit: () => ({ worn, items: names.map(name => ({ name, count: 1 })) }) })
+  let clock = 0
+  const ask = shared => { clock += 5000; return battleReady(shared, () => clock) }
+  assert.equal(ask(kit(iron, ['minecraft:cobblestone', 'minecraft:stone_sword'])), true)
+  assert.equal(ask(kit(iron, ['minecraft:wooden_sword'])), false, 'a wooden sword is not enough')
+  assert.equal(ask(kit([...iron.slice(0, 3), { piece: 'boots', name: 'minecraft:leather_boots' }], ['minecraft:stone_sword'])), false, 'one leather piece is not the set')
+  assert.equal(ask(kit([...iron.slice(0, 3), { piece: 'boots', name: null }], ['minecraft:stone_sword'])), false, 'an empty slot is not the set')
+  assert.equal(ask({}), false)
 })

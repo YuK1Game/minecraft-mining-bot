@@ -8,19 +8,22 @@
 // Armed and armoured: a sword of stone or better carried and iron (or better) on all four armour slots, by the
 // received inventory. Read by the travel guard (travel/chunk-travel-threats.js): such a Bot walks on past a zombie or a
 // skeleton and fights it when it comes, instead of standing where it is until the enemy is gone (owner 2026-12-01
-// 02:33 JST: 「はい」). Kept per store revision: the guard asks on every movement frame.
+// 02:33 JST: 「はい」). `shared.battleKit` is set by the runtime (the worn pieces and the carried items by name); the answer
+// is kept for KEEP_MS, since the guard asks on every movement frame.
+const KEEP_MS = 1000
+const ARMOUR = /^(?:minecraft:)?(?:iron|diamond|netherite)_(?:helmet|chestplate|leggings|boots)$/, SWORD = /^(?:minecraft:)?(?:stone|iron|diamond|netherite)_sword$/
 let kept = null
-function battleReady (shared) {
-  const store = shared?.inventoryStore
-  if (typeof store?.slotInfo !== 'function') return false
-  const revision = store.revision?.()
-  if (kept && kept.store === store && kept.revision === revision && revision != null) return kept.ready
+function battleReady (shared, now = Date.now) {
+  const read = shared?.battleKit
+  if (typeof read !== 'function') return false
+  if (kept && kept.read === read && now() - kept.at < KEEP_MS) return kept.ready
   let ready = false
   try {
-    const armoured = [0, 1, 2, 3].every(slot => /^minecraft:(?:iron|diamond|netherite)_(?:helmet|chestplate|leggings|boots)$/.test(store.slotInfo('armor', slot)?.name ?? ''))
-    if (armoured) for (let slot = 0; slot < 36 && !ready; slot++) ready = /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(store.slotInfo('main', slot)?.name ?? '')
+    const kit = read()
+    ready = Array.isArray(kit?.worn) && kit.worn.length === 4 && kit.worn.every(piece => ARMOUR.test(piece?.name ?? '')) &&
+      Array.isArray(kit.items) && kit.items.some(item => item?.count > 0 && SWORD.test(item.name ?? ''))
   } catch { ready = false }
-  kept = { store, revision, ready }
+  kept = { read, at: now(), ready }
   return ready
 }
 

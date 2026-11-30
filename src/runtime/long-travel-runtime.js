@@ -9,6 +9,8 @@
 
 function createLongTravelRuntime (rt) {
   rt = rt.require('./runtime/runtime-ports').bindRuntimePorts(rt, 'travel')
+  // What safety/threat-policy.js `battleReady` reads for the travel guard: the worn pieces and the carried items, by name.
+  rt.host.shared.battleKit = () => ({ worn: rt.armor.snapshot().worn, items: rt.working().inventory?.items ?? [] })
   let longTravel = null
   let playerCrafting = null
   const playerTravelCrafting = () => playerCrafting ??= rt.require('./travel/player-travel-crafting').createPlayerTravelCrafting(rt)
