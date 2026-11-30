@@ -245,3 +245,17 @@ test('actual furnace port collects leftovers without inserting protected input o
   assert.deepEqual(transfers, [['input', 4], ['fuel', 1]])
   assert.equal(f.have('cobblestone'), 64); assert.equal(f.have('coal'), 16)
 })
+
+// Live 2026-11-30 22:41-22:53 JST: 5 raw iron and 11 logs carried, no coal, the planks kept for the trapdoors; the
+// smelt was planned with no fuel and nothing followed.
+test('a smelt with no fuel the build may burn makes charcoal from logs first, and asks for logs when it has none', () => {
+  const f = fixture({ raw_iron: 5, acacia_log: 8, birch_log: 3 })
+  const out = plan(f.ctx, step('iron_ingot'), { amount: 3 })
+  assert.equal(out.operation.kind, 'smelt')
+  assert.equal(out.operation.output, 'minecraft:charcoal')
+  assert.match(out.operation.input, /^minecraft:(?:acacia|birch)_log$/)
+  assert.match(out.operation.fuel, /^minecraft:(?:acacia|birch)_log$/)
+  assert.ok(out.operation.amount >= 1 && out.operation.fuelCount >= 1)
+  const none = fixture({ raw_iron: 5 })
+  assert.deepEqual(plan(none.ctx, step('iron_ingot'), { amount: 3 }).operation, { kind: 'acquire', name: 'log', target: 2 })
+})

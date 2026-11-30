@@ -139,8 +139,21 @@ function nextOperation (ctx, name, wanted, view, step, options, depth = 0) {
     const log = view.available.filter(row => row.count > 0 && /_log$/.test(row.name) && !/stripped_/.test(row.name)).sort((a, b) => b.count - a.count)[0]
     const heldLog = view.inventory.items.find(row => /_log$/.test(row.name) && !/stripped_/.test(row.name))
     const input = name === 'stone' ? 'cobblestone' : name === 'iron_ingot' ? 'raw_iron' : bare(log?.name ?? heldLog?.name ?? 'oak_log')
-    const fuel = ['coal', 'charcoal'].find(item => view.free(item) > 0) ?? bare(view.available.find(row => row.count > 0 && /_planks$/.test(row.name))?.name ?? '')
-    const amount = Math.min(8, Math.max(1, missing))
+    let fuel = ['coal', 'charcoal'].find(item => view.free(item) > 0) ?? bare(view.available.find(row => row.count > 0 && /_planks$/.test(row.name))?.name ?? '')
+    let amount = Math.min(8, Math.max(1, missing))
+    // No fuel the build may burn (no coal or charcoal, the planks all kept for the trapdoors): the smelt was planned
+    // with none, the furnace took nothing, the input it "needed" was in the bag, and no next step followed:
+    // 「建築資材の準備を次の作業へ引き継ぎます」 for ten minutes with 5 raw iron and 11 logs carried (live 2026-11-30
+    // 22:41-22:53 JST). Fuel is made first: charcoal from logs (the owner's rule for smelting), one log burnt for the
+    // others; with fewer than two free logs, logs are asked for.
+    if (!fuel) {
+      if (name !== 'charcoal') return recurse('charcoal', Math.max(1, Math.ceil(amount / 8)))
+      // Another kind of log as the fuel where one is carried, so the furnace's two slots never draw on one stack.
+      const other = view.available.find(row => row.count > 0 && /_log$/.test(row.name) && !/stripped_/.test(row.name) && row.name !== log?.name)
+      if (!log || !other && log.count < 2) return acquire('log', 2)
+      fuel = bare((other ?? log).name)
+      amount = Math.min(amount, other ? log.count : log.count - 1)
+    }
     return { kind: 'smelt', output: full(name), input: full(input), amount, fuel: fuel ? full(fuel) : null, fuelCount: /coal$/.test(fuel) ? Math.ceil(amount / 8) : Math.ceil(amount / 1.5), inputNeed: name === 'charcoal' ? 'log' : input }
   }
   let recipe = RECIPES[name], output = full(name)
@@ -243,10 +256,12 @@ async function ensureWaterguardMaterial (ctx, step, options = {}) {
       return placed ? { position: placed } : { outcome: { ready: false, reason: '加工用の設備の設置受信を確認します。' } }
     }
     const preparation = planWaterguardSupply(ctx, { item: name, origin: step.origin }, { ...options, amount: 1, minimum: 1 })
-    return { outcome: await perform(preparation.operation, depth + 1) }
+    return { outcome: await perform(preparation.operation, depth + 1, `${name} を用意する手順`) }
   }
-  async function perform (operation, depth = 0) {
-    if (!operation || depth > 4 || stopped(ctx)) return { ready: false, deferred: true, reason: '建築資材の準備を次の作業へ引き継ぎます。' }
+  // `note`: what led here, said with the hand-over (it stood as a bare 「建築資材の準備を次の作業へ引き継ぎます。」 for
+  // seven minutes with nothing in the log to tell which material or why: live 2026-11-30 22:41-22:51 JST).
+  async function perform (operation, depth = 0, note = null) {
+    if (!operation || depth > 4 || stopped(ctx)) return { ready: false, deferred: true, reason: `建築資材の準備を次の作業へ引き継ぎます。${note || depth > 4 ? `（${[note, !operation ? '次の手順なし' : null, depth > 4 ? '手順が深すぎます' : null].filter(Boolean).join('・')}）` : ''}` }
     const before = JSON.stringify(inventoryOf(ctx)?.items)
     if (!inventoryOf(ctx)) return { ready: false, reason: '資材操作前の所持品を再受信します。' }
     if (operation.kind === 'withdraw') {
@@ -285,7 +300,7 @@ async function ensureWaterguardMaterial (ctx, step, options = {}) {
       const part = need.input > 0 ? operation.inputNeed : need.fuel ? 'planks' : null
       if (!part) return after(before, result, '受信済みの材料と燃料で精錬を進めています。')
       const wanted = need.input > 0 ? Math.max(1, need.input) : Math.max(1, operation.fuelCount)
-      return perform(nextOperation(ctx, part, wanted, view, step, options), depth + 1)
+      return perform(nextOperation(ctx, part, wanted, view, step, options), depth + 1, `${bare(operation.output)} の精錬: ${part} があと ${wanted} 要ると読みました（入力 ${need.input}・燃料 ${need.fuel ? '要' : '不要'}・燃料に選んだ物 ${operation.fuel ? bare(operation.fuel) : 'なし'}・使える ${part} ${view.free(part)}・${house.why?.() ?? ''}）`)
     }
     return { ready: false, deferred: true, reason: operation.reason ?? '利用できる資材の加工経路を確認します。' }
   }
