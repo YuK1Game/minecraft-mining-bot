@@ -80,3 +80,19 @@ test('closure stock holds only the exact build bundle and mining reserve, leavin
     'surplus can be deposited before another mining trip without consuming the closure bundle')
   assert.equal(planWaterguardSupply(f.ctx, cobble.step, { minimum: cobble.count, amount: cobble.count, enclosureBundle: true }).ready, true)
 })
+
+// Live 2026-11-30 16:01 and 2026-12-01 06:11 JST: the whole closing bundle was carried on the trip for water, and lost.
+test('the water is settled before the other closing materials are gathered', async () => {
+  const f = fixture()
+  // No stone carried yet, and no water in sight: the bucket alone is in the bag.
+  f.inventory.items = f.inventory.items.filter(row => !/cobblestone|stone_stairs|cobblestone_wall/.test(row.name))
+  const getBlock = f.ctx.getBlock
+  f.ctx.getBlock = (x, y, z) => y === 63 && z === 100 && [119, 120, 121].includes(x) ? received('air') : getBlock(x, y, z)
+  const asked = []
+  f.ctx.supplies.acquire = async (name, count) => { asked.push([name, count]); return { done: false } }
+  const out = await lifecycle.prepareUpgrade(f.ctx, f.state, f.phase, { material: ensureWaterguardMaterial, force: true, stockPositions: [] })
+  assert.equal(out.code, 'WATERGUARD_UPGRADE_WATER', JSON.stringify(out))
+  assert.equal(f.state.starter.upgrade.surveying, true)
+  assert.deepEqual(asked, [], 'no stone is asked for before the water is found')
+  assert.equal(f.state.materialRequest, undefined)
+})

@@ -177,48 +177,64 @@ async function prepareUpgrade (ctx, state, phase, { material, force, stockPositi
     state.materialRequest = { name: 'stone_pickaxe', target: toolBudget.target, active: true, upgrade: true }
     return working('仮拠点を閉じたまま、一時部材を回収する石のツルハシを準備しています。', 'WATERGUARD_UPGRADE_TOOL')
   }
-  for (const { step, count } of bundle) {
-    const out = await material(ctx, step, { allowGather: force, minimum: count, amount: count, enclosureBundle: true, stockPositions })
-    if (ctx.cancelled()) return waiting('拡張準備を中断しました。', 'WATERGUARD_INTERRUPTED')
-    if (out.progressed) {
+  // The water comes before the stone. With every closing material in the bag the Bot went out for water 64 m off and
+  // was killed on the way, twice, each time with the whole bundle (cobblestone 308, stairs 177, slabs 265, the iron
+  // doors: live 2026-11-30 16:01 and 2026-12-01 06:11 JST). The bucket is made first and the water is settled with
+  // little else carried: the source found, and the base's own pool made beside the plot, so that every later refill
+  // is at home. Only then are the other materials gathered.
+  const materials = async rows => {
+    for (const { step, count } of rows) {
+      const out = await material(ctx, step, { allowGather: force, minimum: count, amount: count, enclosureBundle: true, stockPositions })
+      if (ctx.cancelled()) return waiting('拡張準備を中断しました。', 'WATERGUARD_INTERRUPTED')
+      if (out.progressed) {
+        rememberMaterial(ctx, state, step, out)
+        retainBundle(state, bundle, supplyView(ctx))
+        return working('加工・受取後の持ち物で、外壁を閉じ切る材料をもう一度確認しています。', 'WATERGUARD_UPGRADE_MATERIAL')
+      }
+      if (out.ready) continue
       rememberMaterial(ctx, state, step, out)
       retainBundle(state, bundle, supplyView(ctx))
-      return working('加工・受取後の持ち物で、外壁を閉じ切る材料をもう一度確認しています。', 'WATERGUARD_UPGRADE_MATERIAL')
+      if (!force && !out.progressed) { state.visit.exhausted = true; state.nextMaterial = step.nativeItem; return { yield: true } }
+      if (out.request) state.materialRequest = { ...out.request, active: true, upgrade: true }
+      return working(out.reason ?? '閉じた仮拠点で、拡張後の外壁を閉じ切る材料を揃えています。', 'WATERGUARD_UPGRADE_MATERIAL')
     }
-    if (out.ready) continue
-    rememberMaterial(ctx, state, step, out)
-    retainBundle(state, bundle, supplyView(ctx))
-    if (!force && !out.progressed) { state.visit.exhausted = true; state.nextMaterial = step.nativeItem; return { yield: true } }
-    if (out.request) state.materialRequest = { ...out.request, active: true, upgrade: true }
-    return working(out.reason ?? '閉じた仮拠点で、拡張後の外壁を閉じ切る材料を揃えています。', 'WATERGUARD_UPGRADE_MATERIAL')
+    return null
+  }
+  const waterSite = () => {
+    const { renewableWaterSource } = require('./waterguard-place')
+    const remembered = state.starter.upgrade.waterSource
+    const sources = sourceCandidates(ctx, state)
+    if (!sources.length && bundle.some(row => row.step.kind === 'waterlog')) {
+      if (force) state.starter.upgrade.surveying = true
+      return force ? working('仮拠点を閉じたまま、拡張で再利用する水源を探しています。', 'WATERGUARD_UPGRADE_WATER') : { yield: true }
+    }
+    if (sources.length) state.starter.upgrade.waterSource = { ...(remembered && (ctx.getBlock(remembered.x, remembered.y, remembered.z)?.known !== true || renewableWaterSource(ctx.getBlock, remembered)) ? remembered : sources[0]) }
+    // With water only far off, the base makes its own infinite pool beside the plot first (waterguard-water-pool.js):
+    // 626 wall cells are each a bucket, and every refill was a long trip (user 2026-11-29 23:13 JST).
+    const poolMod = require('./waterguard-water-pool')
+    if (bundle.some(row => row.step.kind === 'waterlog') && state.starter.upgrade.waterSource && poolMod.poolWanted(ctx, state)) {
+      const up = state.starter.upgrade
+      up.pool ??= {}
+      if (!up.pool.cells) {
+        const found = poolMod.poolSite(ctx.getBlock, state.origin)
+        if (found) Object.assign(up.pool, found)
+        else up.pool.noSite = (up.pool.noSite ?? 0) + 1
+      }
+      if (up.pool.cells && (state.failures['upgrade:pool']?.tries ?? 0) < 3) {
+        return { done: false, probeStep: { id: 'upgrade:pool', kind: 'pool', pool: up.pool, item: 'water_bucket', nativeItem: 'minecraft:water_bucket', position: { ...up.pool.cells[0] }, cells: up.pool.cells.map(c => ({ ...c })), expectedCells: [], dependencies: [], origin: state.origin } }
+      }
+    }
+    return null
+  }
+  const wet = bundle.filter(row => row.step.kind === 'waterlog'), dry = bundle.filter(row => row.step.kind !== 'waterlog')
+  for (const stage of [() => materials(wet), () => wet.length ? waterSite() : null, () => materials(dry)]) {
+    const held = await stage()
+    if (held) return held
   }
   // A later recipe may consume an earlier group's product (slabs consume
   // cobblestone). Start only from one final read-only inventory assessment.
   if (bundle.some(({ step, count }) => !planWaterguardSupply(ctx, step, { minimum: count, amount: count, enclosureBundle: true }).ready)) return working('拡張材料の最終所持数を再確認しています。', 'WATERGUARD_UPGRADE_MATERIAL')
   retainBundle(state, bundle, supplyView(ctx))
-  const { renewableWaterSource } = require('./waterguard-place')
-  const remembered = state.starter.upgrade.waterSource
-  const sources = sourceCandidates(ctx, state)
-  if (!sources.length && bundle.some(row => row.step.kind === 'waterlog')) {
-    if (force) state.starter.upgrade.surveying = true
-    return force ? working('仮拠点を閉じたまま、拡張で再利用する水源を探しています。', 'WATERGUARD_UPGRADE_WATER') : { yield: true }
-  }
-  if (sources.length) state.starter.upgrade.waterSource = { ...(remembered && (ctx.getBlock(remembered.x, remembered.y, remembered.z)?.known !== true || renewableWaterSource(ctx.getBlock, remembered)) ? remembered : sources[0]) }
-  // With water only far off, the base makes its own infinite pool beside the plot first (waterguard-water-pool.js):
-  // 626 wall cells are each a bucket, and every refill was a long trip (user 2026-11-29 23:13 JST).
-  const poolMod = require('./waterguard-water-pool')
-  if (bundle.some(row => row.step.kind === 'waterlog') && state.starter.upgrade.waterSource && poolMod.poolWanted(ctx, state)) {
-    const up = state.starter.upgrade
-    up.pool ??= {}
-    if (!up.pool.cells) {
-      const found = poolMod.poolSite(ctx.getBlock, state.origin)
-      if (found) Object.assign(up.pool, found)
-      else up.pool.noSite = (up.pool.noSite ?? 0) + 1
-    }
-    if (up.pool.cells && (state.failures['upgrade:pool']?.tries ?? 0) < 3) {
-      return { done: false, probeStep: { id: 'upgrade:pool', kind: 'pool', pool: up.pool, item: 'water_bucket', nativeItem: 'minecraft:water_bucket', position: { ...up.pool.cells[0] }, cells: up.pool.cells.map(c => ({ ...c })), expectedCells: [], dependencies: [], origin: state.origin } }
-    }
-  }
   if (bundle.some(row => row.step.kind === 'waterlog')) {
     const water = require('./waterguard-water-ready').planWaterCheck(ctx, state, phase)
     if (!water.done) return water
