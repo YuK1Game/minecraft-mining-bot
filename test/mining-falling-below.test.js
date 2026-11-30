@@ -12,7 +12,7 @@ function fixture () {
   set({ x: 0, y: 64, z: 0 }, 'stone'); set(target, 'dirt')
   const world = { getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: true, name: 'minecraft:air', runtimeId: 0, extra: [] } }
   const input = { lookAt () {}, start () {}, stop () {}, sendAction () {}, stats: () => ({ running: false }) }
-  return { mining: createMining({ getState: () => state, world, getInput: () => input, blockTimeoutMs: 120 }), set, target }
+  return { mining: createMining({ getState: () => state, world, getInput: () => input, blockTimeoutMs: 120 }), set, target, state }
 }
 
 test('gravel directly below the target does not refuse it; gravel beside or above still does', () => {
@@ -109,4 +109,16 @@ test('levelling takes the Bot\'s own torch off a plot cell when asked for it by 
   assert.equal(out.ready, true, JSON.stringify(out.errors))
   assert.equal(f.mining.preview([f.target]).ready, false)
   assert.equal(f.mining.preview([{ ...f.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:lantern' }]).ready, false)
+})
+
+// Live 2026-12-01 01:46-02:19 JST: 36 slots taken, stacks of logs at 5, 3 and 1, and every log refused 「持ち物が満杯です。」
+test('a full bag takes a block whose drop stacks onto a carried stack, and nothing else', () => {
+  const f = fixture()
+  f.state.inventory.items = Array.from({ length: 36 }, (_, slot) => ({ slot, name: slot === 0 ? 'minecraft:dirt' : 'minecraft:cobblestone', count: slot === 0 ? 5 : 64 }))
+  const first = f.mining.preview([f.target])
+  assert.equal((first.errors ?? []).some(e => /満杯/.test(String(e?.message ?? e))), false, JSON.stringify(first.errors))
+  f.state.inventory.items[0].count = 64
+  const full = f.mining.preview([f.target])
+  assert.equal(full.ready, false)
+  assert.match(JSON.stringify(full.errors), /満杯/)
 })

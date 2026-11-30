@@ -233,7 +233,14 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     // with a stone stack in hand to free a slot) drops nothing to pick up.
     const fullAllowed = target.allowFullInventory === true && target.accessPreparation === 'quarry' || target.accessPreparation === 'pillar_descent' || target.accessPreparation === 'hand_dig'
     const stationStackRoom = target.accessPreparation === 'owned_station' && state.inventory.items.some(item => Number.isInteger(item.slot) && item.slot >= 0 && item.slot < 36 && item.name === target.expectedName && Number.isSafeInteger(item.count) && item.count > 0 && item.count < 64)
-    if (!fullAllowed && !stationStackRoom && state.inventory.items.filter(item => item.slot < 36).length >= 36) throw new Error('持ち物が満杯です。')
+    // A full bag still takes what stacks onto a stack it carries: a log onto its logs, the cobblestone of a stone onto its
+    // cobblestone. With 36 slots taken (the expansion's materials) and three stacks of logs at 5, 3 and 1, every log was
+    // refused 「持ち物が満杯です。」 and 「log を準備しています（9/16）」 stood for thirty-three minutes (live 2026-12-01
+    // 01:46-02:19 JST).
+    const dropOf = name => name === 'minecraft:stone' ? 'minecraft:cobblestone' : /_log$|^minecraft:(?:cobblestone|dirt|andesite|diorite|granite)$/.test(name ?? '') ? name : null
+    const dropName = dropOf(world.getBlock(target.x, target.y, target.z)?.name)
+    const dropStackRoom = !!dropName && state.inventory.items.some(item => Number.isInteger(item.slot) && item.slot >= 0 && item.slot < 36 && item.name === dropName && Number.isSafeInteger(item.count) && item.count > 0 && item.count < 64)
+    if (!fullAllowed && !stationStackRoom && !dropStackRoom && state.inventory.items.filter(item => item.slot < 36).length >= 36) throw new Error('持ち物が満杯です。')
     const feet = { x: Math.floor(state.position.x), y: Math.floor(state.position.y - 1.62 + 0.001), z: Math.floor(state.position.z) }
     const feetY = state.position.y - 1.62
     const support = world.getBlock(feet.x, feet.y - 1, feet.z)
