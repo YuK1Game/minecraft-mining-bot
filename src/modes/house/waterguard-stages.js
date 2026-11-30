@@ -142,8 +142,9 @@ function sourceCandidates (ctx, state) {
   const upgrade = state.starter.upgrade, remembered = upgrade.waterSource
   const { waterSources, renewableWaterSource } = require('./waterguard-place')
   const excluded = upgrade.unreachedWater?.scope === require('./waterguard-journal').liveScope(ctx) ? upgrade.unreachedWater.cells : []
+  // The remembered source stands while its cell is not received (too far to see): unknown is not gone.
   return waterSources(ctx.getBlock, ctx.getFeet(), state.origin, remembered ? [remembered] : [])
-    .filter(at => !excluded?.includes(key(at)) && renewableWaterSource(ctx.getBlock, at))
+    .filter(at => !excluded?.includes(key(at)) && (ctx.getBlock(at.x, at.y, at.z)?.known !== true || renewableWaterSource(ctx.getBlock, at)))
 }
 
 function rejectWaterSource (ctx, state, step, out) {
@@ -202,7 +203,7 @@ async function prepareUpgrade (ctx, state, phase, { material, force, stockPositi
     if (force) state.starter.upgrade.surveying = true
     return force ? working('仮拠点を閉じたまま、拡張で再利用する水源を探しています。', 'WATERGUARD_UPGRADE_WATER') : { yield: true }
   }
-  if (sources.length) state.starter.upgrade.waterSource = { ...(remembered && renewableWaterSource(ctx.getBlock, remembered) ? remembered : sources[0]) }
+  if (sources.length) state.starter.upgrade.waterSource = { ...(remembered && (ctx.getBlock(remembered.x, remembered.y, remembered.z)?.known !== true || renewableWaterSource(ctx.getBlock, remembered)) ? remembered : sources[0]) }
   // With water only far off, the base makes its own infinite pool beside the plot first (waterguard-water-pool.js):
   // 626 wall cells are each a bucket, and every refill was a long trip (user 2026-11-29 23:13 JST).
   const poolMod = require('./waterguard-water-pool')
@@ -229,6 +230,17 @@ async function prepareUpgrade (ctx, state, phase, { material, force, stockPositi
 async function surveyWater (ctx, state) {
   const upgrade = state.starter?.upgrade
   if (!upgrade?.surveying || upgrade.started) return null
+  // A source struck off in another session before any trip to it was made is the source again (it was only too far to
+  // be received from the base): the search does not start over from the base's rings.
+  const struck = upgrade.unreachedWater
+  if (!upgrade.waterSource && struck?.cells?.length && struck.scope !== require('./waterguard-journal').liveScope(ctx)) {
+    const [x, y, z] = String(struck.cells[0]).split(',').map(Number)
+    delete upgrade.unreachedWater
+    if ([x, y, z].every(Number.isSafeInteger)) {
+      upgrade.waterSource = { x, y, z }; delete upgrade.surveying
+      return working('前に記録した水場を、補水の場所としてもう一度使います。', 'WATERGUARD_UPGRADE_WATER_FOUND')
+    }
+  }
   const found = sourceCandidates(ctx, state)[0]
   if (found) {
     upgrade.waterSource = { ...found }; delete upgrade.surveying

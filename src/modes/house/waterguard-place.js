@@ -55,10 +55,17 @@ function renewableWaterSource (getBlock, at) {
   return [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => source(read(getBlock, { x: at.x + dx, y: at.y, z: at.z + dz }))).length >= 2
 }
 
+const WATER_TRIP_M = 24
 function waterSources (getBlock, feet, origin, supplied = []) {
   const seen = new Map()
   const add = at => { if (at && ['x', 'y', 'z'].every(k => Number.isSafeInteger(at[k])) && source(read(getBlock, at)) && plainAir(read(getBlock, { ...at, y: at.y + 1 }))) seen.set(key(at), { ...at }) }
-  for (const at of supplied) add(at)
+  // A remembered source the Bot is too far from to have received is still the source: it is gone only when its cell is
+  // received as something else. From the base, 64 m from its water, the remembered pool was "not there", the refill
+  // answered WATERGUARD_USE_UNREACHED without a step taken, and the source was struck off (live 2026-12-01 05:48 JST).
+  for (const at of supplied) {
+    if (at && ['x', 'y', 'z'].every(k => Number.isSafeInteger(at[k])) && read(getBlock, at)?.known !== true) seen.set(key(at), { ...at })
+    else add(at)
+  }
   const centres = [feet, { x: origin.x + 8, y: origin.y, z: origin.z + 8 }]
   for (const centre of centres) {
     if (!centre) continue
@@ -68,7 +75,7 @@ function waterSources (getBlock, feet, origin, supplied = []) {
   }
   // This ranks observed replenishment candidates, not a promise that the
   // source has regenerated. useAt reads the primary source again each time.
-  return [...seen.values()].map(at => ({ at, pool: renewableWaterSource(getBlock, at), cost: Math.hypot(at.x - feet.x, at.y - feet.y, at.z - feet.z) }))
+  return [...seen.values()].map(at => ({ at, pool: read(getBlock, at)?.known !== true || renewableWaterSource(getBlock, at), cost: Math.hypot(at.x - feet.x, at.y - feet.y, at.z - feet.z) }))
     .sort((a, b) => Number(b.pool) - Number(a.pool) || a.cost - b.cost).slice(0, 24).map(row => row.at)
 }
 
@@ -114,6 +121,15 @@ async function executeWaterguardStep (ctx, given, options = {}) {
   }
   async function useAt (action, position, item, matches, open) {
     const visibility = action === 'source-check' ? 'refill' : action
+    // Water farther off than the terrain round the Bot is received is travelled to first; the stands are looked for there.
+    if (visibility === 'refill' && typeof ctx.travelTo === 'function') {
+      const here = getFeet()
+      if (here && Math.hypot(position.x + 0.5 - here.x, position.z + 0.5 - here.z) > WATER_TRIP_M) {
+        ctx.log?.(`水守の倉庫: 補水する水場 (${position.x}, ${position.y}, ${position.z}) へ向かいます`)
+        try { await ctx.travelTo({ destination: { x: position.x, z: position.z } }, { aborted: cancelled }) } catch (error) { lastWhy = String(error?.message ?? error).slice(0, 120) }
+        if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+      }
+    }
     const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, position, from)]
       .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(visibility, position, feet, getBlock)).slice(0, 8)
     for (const feet of candidates) {
