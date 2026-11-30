@@ -138,7 +138,11 @@ async function climb (ctx,branch,to,{midLadderStop=false,gap=null}={}) {
   // look. The Bot stood diagonal to the ladder at Y84, one step from the cell beside it, for 36 minutes (live 2026-11-30
   // 17:44-18:21 JST). It walks to a cell beside the ladder on its own level first; where there is none the ladder's
   // answer stands as before.
-  if(!midLadderStop && !besideLadder(from,shaft.ladder)){
+  // Only from another cell: a body in the ladder's own column or a cell next to it, however far off its centre (a
+  // correction at the foot leaves it 0.22 off, on the rungs), is the ladder's to move. Walked from there the walk
+  // answered 「Wait for a supported landing before planning」 and cost 40 s on every descent (live 18:59-20:09 JST).
+  const offLadder=Math.abs(Math.floor(from.x)-shaft.ladder.x)+Math.abs(Math.floor(from.z)-shaft.ladder.z)>1
+  if(!midLadderStop && offLadder){
     const y=Math.floor(from.y+0.001)
     const stands=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dz])=>({x:shaft.ladder.x+dx,y,z:shaft.ladder.z+dz}))
       .filter(c=>solid(at(ctx,{...c,y:y-1})) && open(at(ctx,c)) && open(at(ctx,{...c,y:y+1})))
