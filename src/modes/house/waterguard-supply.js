@@ -52,7 +52,10 @@ function reservation (ctx, inventory, options = {}) {
   // were felled (live 2026-12-01 01:46-02:50 JST; user: 「全然進んでないように感じます」).
   // Only its wood: the stone, slabs, torches and ladders of the reserve stay the mine's, as before.
   const keep = { ...RETAIN, ...Object.fromEntries(GROUPS) }
-  if (options.enclosureBundle === true) for (const wood of ['log', 'planks', 'stick']) keep[wood] = 0
+  // …and when the build itself is the work in hand and gathers for its step (`allowGather`): the mend of the starter's
+  // own door asked for logs over a reserve of 8 logs and 32 planks, crafted them into planks and asked again, while 8
+  // logs and 33 planks were carried (live 2026-12-01 04:21-04:24 JST, 「log 15/17」 then 「log 8/14」).
+  if (options.enclosureBundle === true || options.allowGather === true) for (const wood of ['log', 'planks', 'stick']) keep[wood] = 0
   const branch = ctx.memory?.early?.mine?.branch
   if (branch?.plan?.layers?.length && branch.plan.storage?.length && typeof ctx.getBlock === 'function') {
     const layer = options.layer ?? branch.request?.layer ?? require('../mining/mine-controller').layerFor(branch.request?.resource ?? 'raw_iron')

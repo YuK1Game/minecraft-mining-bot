@@ -272,3 +272,14 @@ test('the expansion\'s bundle is counted from everything carried; an ordinary ba
   assert.equal(bundle.operation.kind, 'craft', JSON.stringify(bundle.operation))
   assert.equal(bundle.request ?? null, null)
 })
+
+// Live 2026-12-01 04:21-04:24 JST: mending the starter's door, the build gathered logs to 15, crafted planks and asked
+// for logs again, with 8 logs and 33 planks carried and all of them the mine's reserve.
+test('a step the build itself gathers for takes the carried wood; a look that does not gather leaves the reserve', () => {
+  const f = fixture({ oak_log: 8, oak_planks: 20, birch_planks: 13 })
+  const door = step('wooden_door')
+  assert.equal(plan(f.ctx, door, { minimum: 1, amount: 1 }).operation.kind, 'acquire')
+  const own = plan(f.ctx, door, { minimum: 1, amount: 1, allowGather: true })
+  assert.equal(own.operation.kind, 'craft', JSON.stringify(own.operation))
+  assert.equal(own.request ?? null, null)
+})
