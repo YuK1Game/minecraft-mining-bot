@@ -137,3 +137,18 @@ test('a saved material request the gathering has no way to fill is dropped, not 
   assert.equal(state.materialRequest, undefined)
   assert.equal(out.code, 'WATERGUARD_MATERIAL')
 })
+
+// Live 2026-12-01 01:46-03:05 JST: a request for 16 logs was resumed on every look for an hour while the count stood.
+test('a material request that has brought nothing for ten minutes is given up; one that still grows is kept', async t => {
+  const { supplyView } = require('../src/modes/house/waterguard-supply')
+  const w = builderWorld(t, { built: true }), state = adopted(w)
+  const now = (w.ctx.now ?? Date.now)(), held = supplyView(w.ctx).have('log')
+  state.materialRequest = { name: 'log', target: held + 7, active: true, held, heldAt: now - 11 * 60000 }
+  const stale = await runWaterguard(w.ctx)
+  assert.equal(state.materialRequest, undefined, JSON.stringify(stale))
+  assert.equal(w.asked.length, 0, 'not asked for again on this look')
+  state.materialRequest = { name: 'log', target: held + 7, active: true, held: held - 1, heldAt: now - 11 * 60000 }
+  await runWaterguard(w.ctx)
+  assert.equal(state.materialRequest?.name, 'log', 'the count changed since: the request goes on')
+  assert.deepEqual(w.asked.at(-1), ['log', held + 7])
+})

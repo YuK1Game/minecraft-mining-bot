@@ -3,6 +3,7 @@
 // The automatic builder is a step of the expedition, sharing its cancellation,
 // health/combat ownership and durable world-scoped checkpoint with mining.
 // It does not create a competing timer or replace a saved mine plan/cursor.
+const STALE_REQUEST_MS = 10 * 60000
 const model = require('./waterguard-blueprint')
 const site = require('./waterguard-site')
 const schedule = require('./waterguard-schedule')
@@ -218,6 +219,19 @@ async function runWaterguard (ctx, options = {}) {
     const activeWork = unfinished || activeHeld < active?.targetHeld && !['iron_ingot', 'stone', 'water_bucket', 'bucket'].includes(ask.name)
     if (active && active.delivered !== true && activeWork && active.resource !== ask.name) return null
     ctx.waterguardGather = state.starter ? state.starter.ready === true : !!(state.adopted || oldUsable)
+    // A request that has brought nothing for STALE_REQUEST_MS is given up and the material planned again from what is
+    // carried now: the plan that asked may no longer hold (a request for 16 logs, saved before the build could use the
+    // wood it carried, was resumed on every look for an hour and would have been after the mend, too: live 2026-12-01
+    // 01:46-03:05 JST). Whoever still needs it asks again on the next look.
+    {
+      const clock = (ctx.now ?? Date.now)(), heldNow = require('./waterguard-supply').supplyView(ctx)?.have(ask.name) ?? null
+      if (heldNow !== null && ask.held !== heldNow) { ask.held = heldNow; ask.heldAt = clock }
+      else if (heldNow !== null && clock - Number(ask.heldAt ?? clock) >= STALE_REQUEST_MS && !ctx.cancelled()) {
+        ctx.log?.(`水守の倉庫: ${ask.name} の依頼（${heldNow}/${ask.target}）は ${Math.round(STALE_REQUEST_MS / 60000)} 分増えていないため取り下げ、手持ちから材料を計画し直します。`)
+        delete state.materialRequest
+        return result(working('増えない材料の依頼を取り下げ、手持ちから材料を計画し直します。', 'WATERGUARD_MATERIAL'))
+      }
+    }
     const got = await ctx.supplies.acquire(ask.name, ask.target)
     // A request the gathering has no way to fill (a saved 「trapdoor」, live 2026-11-30 14:34-14:40 JST: kept across a
     // restart and asked again on every look) is dropped; the next look plans the material again from the inventory.
