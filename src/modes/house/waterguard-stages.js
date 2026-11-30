@@ -69,6 +69,34 @@ function rememberOwned (state, dry, id, getBlock, proof = state.lastReceipt) {
   return true
 }
 
+// A starter door with no receipt, enclosed by the Bot's own work.
+//
+// The receipt of a placement is taken once, when it arrives, and only if the part stands as drawn at that moment. The
+// starter's door got none (why is not in the log; the Bot walks through it, and it stood open), so of 114 temporary
+// parts 113 were owned and the door never:
+// the expansion waited on 「仮拠点の一時部材の施工記録を確認します」 without end, its whole floor laid (live 2026-11-30
+// 13:06 JST). Ownership keeps the Bot from taking down what it did not build; a part of the drawn kind in the drawn
+// cells, every temporary part beside it placed by the Bot with a receipt (two at least), in a starter the Bot itself
+// registered, is its own. A door counts open or closed. Only the door: walls and slabs of the drawn kind can be someone
+// else's, and every other part keeps the exact receipt.
+function adoptEnclosed (state, dry, getBlock) {
+  if (!dry || state.starter?.ready !== true) return []
+  const owned = state.starter.owned ??= [], byCell = new Map(), adopted = []
+  for (const step of dry.temporarySteps) for (const cell of step.cells) byCell.set(key(cell), step)
+  const drawn = step => step.cells.every(cell => { const b = getBlock(cell.x, cell.y, cell.z); return b?.known === true && /_door$/.test(b.name ?? '') })
+  for (const step of dry.temporarySteps) {
+    if (owned.includes(step.id) || step.expectedCells[0].shape !== 'door' || !drawn(step)) continue
+    const beside = new Set()
+    for (const cell of step.cells) for (const [x, y, z] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+      const other = byCell.get(key({ x: cell.x + x, y: cell.y + y, z: cell.z + z }))
+      if (other && other !== step) beside.add(other)
+    }
+    if (beside.size >= 2 && [...beside].every(other => owned.includes(other.id) && model.standing(other, getBlock))) adopted.push(step.id)
+  }
+  owned.push(...adopted)
+  return adopted
+}
+
 function rememberReceipt (state, phase, id, getBlock) {
   if (id?.startsWith('remove:')) {
     const step = phase.removals?.find(step => step.id === id)
@@ -134,6 +162,10 @@ function rejectWaterSource (ctx, state, step, out) {
 // reserved across normal mining returns while the starter remains closed.
 async function prepareUpgrade (ctx, state, phase, { material, force, stockPositions }) {
   if (!phase.expanding || !phase.full.floor.every(step => model.standing(step, ctx.getBlock))) return null
+  if (phase.removals.some(step => !state.starter.owned?.includes(step.sourceId))) {
+    const adopted = adoptEnclosed(state, phase.dry, ctx.getBlock)
+    if (adopted.length) ctx.log?.(`水守の倉庫: 受領記録のない仮部材 ${adopted.join(', ')} は、隣がすべて自分の施工なので自分の部材として扱います。`)
+  }
   if (phase.removals.some(step => !state.starter.owned?.includes(step.sourceId))) return waiting('仮拠点の一時部材の施工記録を確認します。記録のない部材を撤去しません。', 'WATERGUARD_REMOVAL_NOT_OWNED')
   const bundle = closureBundle(phase, ctx.getBlock)
   retainBundle(state, bundle, supplyView(ctx))
@@ -241,4 +273,4 @@ async function promote (ctx, state, phase) {
   return working('仮拠点と同じ設備・収納を残し、防御拠点の外壁と入口を閉じました。', 'WATERGUARD_UPGRADED')
 }
 
-module.exports = { initialize, stages, repairRequest, rememberOwned, rememberReceipt, closureBundle, prepareUpgrade, surveyWater, rejectWaterSource, nextRemoval, coreClosed, promote }
+module.exports = { initialize, stages, repairRequest, rememberOwned, rememberReceipt, adoptEnclosed, closureBundle, prepareUpgrade, surveyWater, rejectWaterSource, nextRemoval, coreClosed, promote }
