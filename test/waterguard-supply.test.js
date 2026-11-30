@@ -132,6 +132,14 @@ test('one empty or filled bucket is reused across all water operations', () => {
   assert.deepEqual(plan(f.ctx, water).operation, { kind: 'craft', output: 'minecraft:bucket', times: 1, yield: 1, table: true })
 })
 
+// Live 2026-11-30 14:34 JST: the blueprint's own step names the native item.
+test('a trapdoor step with its native item minecraft:trapdoor is crafted from planks, not asked of the gathering', () => {
+  const f = fixture({ oak_planks: 44 })
+  const out = plan(f.ctx, { ...step('wooden_trapdoor'), nativeItem: 'minecraft:trapdoor' }, { amount: 2 })
+  assert.deepEqual(out.operation, { kind: 'craft', output: 'minecraft:trapdoor', times: 1, yield: 2, table: true })
+  assert.equal(out.request ?? null, null)
+})
+
 test('matching plank species are made from surplus logs without consuming reserved wood', async () => {
   const f = fixture({ oak_planks: 32, birch_log: 10 })
   const out = plan(f.ctx, step('wooden_trapdoor'), { amount: 2 })

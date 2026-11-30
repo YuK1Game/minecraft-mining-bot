@@ -23,7 +23,10 @@ const RECIPES = {
   stone_button: { output: 1, parts: { stone: 1 } }
 }
 const BATCH = { cobblestone: 64, cobblestone_slab: 48, stone_stairs: 32, cobblestone_wall: 18, iron_door: 2, wooden_trapdoor: 11, ladder: 5, torch: 16, chest: 2, furnace: 3, stone_button: 4 }
-const normalize = name => bare(name) === 'wooden_trapdoor' ? 'wooden_trapdoor' : bare(nativeName(name))
+// A blueprint step carries its native item: the wooden trapdoor's is `minecraft:trapdoor` (oak). Read as `trapdoor` it
+// had no recipe here and was asked of the expedition's gathering, which has none either: 「minecraft:trapdoor の回収を
+// 待っています」 without end, the closing materials all carried but this (live 2026-11-30 14:34 JST).
+const normalize = name => /^(?:wooden_)?trapdoor$/.test(bare(name)) ? 'wooden_trapdoor' : bare(nativeName(name))
 const stopped = ctx => (typeof ctx.cancelled === 'function' && ctx.cancelled()) || (typeof ctx.aborted === 'function' && ctx.aborted()) || ctx.signal?.aborted === true
 const match = (name, row) => ['wooden_trapdoor', 'wooden_door'].includes(name) ? require('./waterguard-state').itemMatches(name, row.name) : name === 'wool' ? /_wool$/.test(row.name) : kitMatches(name, row)
 const count = (name, rows) => {
