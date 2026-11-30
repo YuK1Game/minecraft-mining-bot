@@ -1,0 +1,122 @@
+'use strict'
+
+// The surface round the house and the mine's entrance is lit with torches until no cell there is dark
+// (user 2026-12-01 02:48 JST: 「地上は周囲を湧き潰しできる仕様にできる？光源を１以上にしたい」).
+// Bedrock spawns a hostile mob only at block light 0, by day too under an overhang or in a cave's mouth, and those
+// walked out at the Bot while it built.
+//
+// - Where: within ANCHOR_M of the house's centre or of the mine's entrance, on the surface (light/surface-dark.js:
+//   under the sky or a few cells in from it). Not on the house's plot (the build has its own torches), not in the
+//   mine's entrance cells, never underground in the mine (the caller checks) and never while threatened.
+// - What is dark is computed from the received blocks (light/block-light.js): Bedrock sends no light levels.
+// - One torch a step: the dark cell the Bot can walk to with the most dark round it (light/torch-choice.js). A torch
+//   counts only as the received torch block; a cell that did not take one rests for RETRY_MS.
+// - Torches: those carried, down to KEEP_TORCHES (the mine works on with four, mining/mine-supplies.js, and refills
+//   itself). With no torch to spare, one batch is made from carried coal or charcoal and a stick (sticks from
+//   planks); nothing is fetched or smelted for it.
+// - The survey is kept while the Bot stays near its centre and is run a few milliseconds at a time.
+const { darkSurvey, addTorch } = require('./light/surface-dark')
+const { runSliced } = require('./light/sliced')
+const { chooseTorchCell } = require('./light/torch-choice')
+const { createTorchPorts } = require('./player-torch-ports')
+const { planTorchRestock } = require('./player-torch-supply')
+const { cellKey } = require('../movement/plan-cache')
+
+const TORCH = 'minecraft:torch'
+const ANCHOR_M = 32, NEAR_M = ANCHOR_M + 8, LEVEL_M = 14, HALF = 20, WALK_M = 16, FAR_WALK_M = 30, REACH = 3.5
+const ROUND_M = 20, ROUND_NEAR_M = 8, ROUND_AGAIN_MS = 2 * 60 * 60000
+const KEEP_TORCHES = 4, KEEP_STICKS = 2
+const AGAIN_MS = 1500, IDLE_MS = 60000, NO_TORCH_MS = 60000, RETRY_MS = 30 * 60000, SURVEY_MS = 90000, SURVEY_MOVE_M = 10, MISS_LIMIT = 3, MISS_MS = 5 * 60000
+const key = at => `${at.x},${at.y},${at.z}`
+const count = (inventory, name) => (inventory?.items ?? []).filter(item => item?.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0)
+
+// The places kept lit, each with the cells left alone round it.
+function anchors (shared, record) {
+  const out = [], origin = shared?.playerHouse?.origin
+  if (origin && [origin.x, origin.y, origin.z].every(Number.isFinite)) {
+    const site = require('./house/waterguard-site')
+    const b = site.tagged(origin) ? site.siteBounds(origin) : { minX: origin.x - 2, maxX: origin.x + 8, minZ: origin.z - 2, maxZ: origin.z + 11 }
+    out.push({ id: 'house', x: (b.minX + b.maxX) / 2, y: origin.y, z: (b.minZ + b.maxZ) / 2, skip: cell => cell.x >= b.minX - 1 && cell.x <= b.maxX + 1 && cell.z >= b.minZ - 1 && cell.z <= b.maxZ + 1 })
+  }
+  const plan = record?.early?.mine?.branch?.plan, top = plan?.shaft?.topLanding ?? plan?.shaft?.approach
+  if (top && [top.x, top.y, top.z].every(Number.isFinite)) {
+    const { reservedShaftCell } = require('./mining/mine-location')
+    out.push({ id: 'mine', x: top.x, y: top.y, z: top.z, skip: cell => reservedShaftCell(plan, cell) || Math.abs(cell.x - Math.floor(top.x)) <= 1 && Math.abs(cell.z - Math.floor(top.z)) <= 1 })
+  }
+  return out
+}
+
+// With nothing dark left where the Bot stands, the rest of the kept ground is looked at: nine points round each
+// anchor, ROUND_M apart, each again after ROUND_AGAIN_MS. A point the Bot cannot walk to counts as looked at.
+async function patrol (ctx, state, near, feet, now, rest) {
+  const seen = state.seen ??= new Map(), points = []
+  for (const a of near) for (const dx of [-ROUND_M, 0, ROUND_M]) for (const dz of [-ROUND_M, 0, ROUND_M]) points.push({ id: `${a.id}:${dx},${dz}`, x: a.x + dx, z: a.z + dz })
+  const away = point => Math.hypot(point.x - feet.x, point.z - feet.z)
+  for (const point of points) if (away(point) <= ROUND_NEAR_M) seen.set(point.id, now())
+  const next = points.filter(point => now() - (seen.get(point.id) ?? -Infinity) >= ROUND_AGAIN_MS).sort((a, b) => away(a) - away(b))[0]
+  if (!next) return rest(IDLE_MS)
+  seen.set(next.id, now())
+  state.survey = null
+  await ctx.hands?.approach?.({ x: next.x, z: next.z }, ROUND_NEAR_M - 2)
+  return ctx.cancelled() ? null : { phase: 'working', reason: '湧き潰しの残りを確かめるため、拠点のまわりを見て回ります。' }
+}
+
+async function lightSurface (ctx, record = ctx.memory, { now = Date.now } = {}) {
+  const shared = ctx.shared, state = shared.playerSurfaceLight ??= { nextAt: 0, rested: new Map(), placed: 0, misses: 0, survey: null }
+  if (now() < state.nextAt || ctx.runtime.raw?.()?.dimension !== 'overworld') return null
+  state.nextAt = now() + AGAIN_MS
+  const feet = ctx.getFeet?.(), inventory = ctx.runtime.inventory?.()
+  if (!feet || inventory?.known !== true || inventory.uncertain || shared.inventoryUncertain) return null
+  const near = anchors(shared, record).filter(a => Math.hypot(feet.x - a.x, feet.z - a.z) <= NEAR_M && Math.abs(feet.y - a.y) <= LEVEL_M)
+  if (!near.length) { state.nextAt = now() + 10000; return null }
+  const rest = ms => { state.nextAt = now() + ms; return null }
+
+  // Torches to spare, or one batch made of what is carried.
+  if (count(inventory, TORCH) <= KEEP_TORCHES) {
+    const plan = planTorchRestock(inventory, { target: KEEP_TORCHES + 4, keepCoal: 0, keepSticks: KEEP_STICKS })
+    const output = plan.action === 'craft_torch' ? TORCH : plan.action === 'craft_sticks' ? 'minecraft:stick' : null
+    if (!output) return rest(NO_TORCH_MS)
+    const made = await createTorchPorts({ operations: ctx.operations, getBlock: ctx.getBlock, getInventory: () => ctx.runtime.inventory(), disposed: ctx.cancelled }).craft(output)
+    if (!made) return rest(NO_TORCH_MS)
+    return { phase: 'working', reason: output === TORCH ? '湧き潰し用の松明を作りました。' : '湧き潰し用の松明の棒を作りました。' }
+  }
+
+  // What is dark round here.
+  let survey = state.survey
+  const stale = !survey || now() - survey.at > SURVEY_MS || Math.hypot(feet.x - survey.centre.x, feet.z - survey.centre.z) > SURVEY_MOVE_M || Math.abs(feet.y - survey.centre.y) > 4
+  if (stale) {
+    const kept = cell => !near.some(a => Math.hypot(cell.x + 0.5 - a.x, cell.z + 0.5 - a.z) <= ANCHOR_M) || near.some(a => a.skip(cell))
+    survey = await runSliced(darkSurvey({ getBlock: ctx.getBlock, centre: feet, half: HALF, skip: kept }), { cancelled: ctx.cancelled })
+    if (!survey || ctx.cancelled()) return null
+    survey.at = now()
+    state.survey = survey
+  }
+  state.dark = survey.dark.length
+  const reach = ctx.cells?.()
+  const walkable = reach?.size > 0 ? cell => reach.has(cellKey(cell.x, cell.y, cell.z)) : () => true
+  const at = ctx.getFeet() ?? feet
+  const usable = cell => (state.rested.get(key(cell)) ?? 0) > now() || !walkable(cell) || cell.x === Math.floor(at.x) && cell.z === Math.floor(at.z)
+  const spot = chooseTorchCell(survey.dark, at, { walk: WALK_M, rested: usable }) ?? chooseTorchCell(survey.dark, at, { walk: FAR_WALK_M, rested: cell => (state.rested.get(key(cell)) ?? 0) > now() })
+  if (!spot) return patrol(ctx, state, near, at, now, rest)
+
+  const dist = () => { const f = ctx.getFeet() ?? at; return Math.hypot(spot.x + 0.5 - f.x, spot.y - f.y, spot.z + 0.5 - f.z) }
+  const miss = (why, ms = RETRY_MS) => {
+    state.rested.set(key(spot), now() + ms)
+    if (++state.misses >= MISS_LIMIT) { state.misses = 0; state.nextAt = now() + MISS_MS }
+    return { phase: 'working', reason: why }
+  }
+  if (dist() > REACH && !(await ctx.hands?.approach?.({ x: spot.x + 0.5, y: spot.y, z: spot.z + 0.5 }, 3)) || ctx.cancelled()) return ctx.cancelled() ? null : miss('湧き潰しの松明を置く場所へ近づけませんでした。')
+  // The Bot's own cell cannot take a block.
+  const f = ctx.getFeet() ?? at
+  if (Math.floor(f.x) === spot.x && Math.floor(f.z) === spot.z && Math.abs(f.y - spot.y) < 1.8) return miss('湧き潰しの松明を置く場所に立っています。', 30000)
+  const placed = await createTorchPorts({ operations: ctx.operations, getBlock: ctx.getBlock, getInventory: () => ctx.runtime.inventory(), disposed: ctx.cancelled }).place(spot)
+  if (!placed) return miss(`(${spot.x}, ${spot.y}, ${spot.z}) に湧き潰しの松明を置けませんでした。`)
+  state.misses = 0
+  state.placed++
+  const left = addTorch(survey, spot).length
+  state.dark = left
+  ctx.log?.(`プレイヤーモード: 地上の湧き潰しの松明を置きました (${spot.x}, ${spot.y}, ${spot.z})（近くの暗いマス 残り ${left}・松明 ${count(ctx.runtime.inventory(), TORCH)} 本）`)
+  return { phase: 'working', reason: `地上を松明で湧き潰ししています（近くの暗いマス 残り ${left}）。` }
+}
+
+module.exports = { lightSurface, anchors, ANCHOR_M, KEEP_TORCHES }

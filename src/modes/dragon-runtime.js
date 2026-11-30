@@ -155,6 +155,11 @@ function createDragonRuntime (ports) {
       const planting = await require('./dragon-saplings').plantSaplings(ctx)
       if (planting) return planting
     }
+    // The surface round the house and the mine's entrance is lit until nothing there is dark (dragon-surface-light.js).
+    if (dim === 'overworld' && !inMine && !rest.inside() && !ports.threatened()) {
+      const lighting = await require('./dragon-surface-light').lightSurface(ctx, record)
+      if (lighting) { judge('surface_light', '地上を松明で湧き潰しします', lighting.reason); return lighting }
+    }
     if (record.recovery || record.lootRecovery) {
       judge(...says.recover(record))
       const recovery = await recoverDragon(ctx, record)
