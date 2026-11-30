@@ -136,6 +136,13 @@ async function runDragonEarly (ctx) {
       return out?.result ? { ...result(reason), result: out.result } : result(reason)
     }
     delete shared.dragonBuildOrder
+    // The build does not start from inside the mine either (「Building never spends a travel leg just to return from an
+    // active mine」): with the order closed the Bot stood at the end of a branch under the build's name for twenty-four
+    // minutes (live 2026-11-30 10:46-11:09 JST, (15242, 31, 11567)). Out by the mine's own shaft first.
+    if (typeof ctx.leaveMine === 'function' || ctx.minePorts) {
+      const leaving = await (ctx.leaveMine ?? require('./dragon-mine-exit').leaveOwnMine)(ctx)
+      if (leaving) return leaving.reason ? leaving : { ...result('拠点の施工へ戻るため、採掘場の縦坑から地上へ出ます。'), ...leaving }
+    }
     return result(next.label)
   }
   const origin = shared.playerHouse.origin

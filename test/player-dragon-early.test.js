@@ -343,3 +343,17 @@ test('an open order that does not arrive in ten minutes is closed and the build 
   assert.equal(asked.length, 2, 'not asked again')
   assert.equal(lines.length, 1)
 })
+
+// Live 2026-11-30 10:46-11:09 JST: order closed, the Bot stood at the end of a branch under the build's name.
+test('under the base objective the Bot inside its mine leaves by the shaft before the build', async () => {
+  const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }]
+  const memory = { stage: 'early', early: { spawnReady: true, waterguard: { starter: { ready: true, upgrade: { completed: false } } }, mine: { branch: { request: { resource: 'coal', targetHeld: 1, delivered: true } } } } }
+  let inside = true, left = 0
+  const ctx = { shared: { playerHouse: house, waterguardAutoBuild: true, playerDiamondFirst: true }, memory, cancelled: () => false, getFeet: () => ({ x: 200, y: 31, z: 200 }),
+    runtime: { inventory: () => observed(items), armor: () => worn([]), raw: () => ({ position: { x: 200, y: 32.62, z: 200 } }) },
+    supplies: { acquire: async () => assert.fail('no order is open') },
+    leaveMine: async () => { if (!inside) return null; left++; inside = false; return { done: false, reason: '採掘場の入口へ戻り、必要な資材を補給します。' } } }
+  assert.match((await runDragonEarly(ctx)).reason, /採掘場の入口へ戻り/)
+  assert.match((await runDragonEarly(ctx)).reason, /拡張します/)
+  assert.equal(left, 1)
+})
