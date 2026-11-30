@@ -95,3 +95,30 @@ test('a column is a round at its third walk; passing it twice is not, and only t
   assert.deepEqual([41, 40, 41, 40].map(m => far.spent(m)), [false, false, false, false])
   assert.equal(far.spent(41), true)
 })
+
+// Real Realm 2026-11-30 13:50-13:52 JST, a pit at y 60 beside the base: the relay walk went two blocks up and was
+// corrected (POINT_REPLAN), then no relay point was found and the chunk leg walked 4.3 m back to (15311, 60, 11522),
+// every five seconds. Each chunk leg counted as moved; the detour was never asked.
+test('chunk legs that end in the same column three times ask for the detour instead of counting as moved', async () => {
+  const P = { x: 15311.4, y: 60, z: 11522.5 }, Q = { x: 15312.6, y: 62, z: 11524.1 }, DEST = { x: 15282, z: 11543 }
+  const state = { phase: 'spawned', health: 20, position: { x: P.x, y: P.y + 1.62, z: P.z } }
+  const feet = () => ({ x: state.position.x, y: state.position.y - 1.62, z: state.position.z })
+  const stand = p => { state.position = { x: p.x, y: p.y + 1.62, z: p.z } }
+  const logs = [], detours = []
+  let chunks = 0, out = false
+  const travel = createLongTravel({
+    getState: () => state, log: text => logs.push(text), save: async () => {}, pollMs: 1, stopWhenBlocked: true,
+    sleep: () => new Promise(resolve => setImmediate(resolve)),
+    chunkTravel: { start: async () => { chunks++; if (!out) stand(P) }, status: () => out ? { busy: false, phase: 'failed', error: { code: 'CHUNK_TRAVEL_NO_ROUTE' } } : { busy: false, phase: 'arrived', serverConfirmed: true }, cancel: async () => {} },
+    findPoint: async at => out ? { x: at.x + (DEST.x - at.x) * 0.5, y: at.y, z: at.z + (DEST.z - at.z) * 0.5 } : column(at) === column(P) ? Q : null,
+    walkTo: async point => { stand(out ? point : Q); return out ? { ok: true } : { ok: false, code: 'POINT_REPLAN' } },
+    detour: async () => { detours.push(column(feet())); out = true; stand({ x: 15305, y: 72, z: 11528 }); return { ok: true, code: 'DETOUR_CLIMBED' } }
+  })
+  travel.start({ destination: DEST })
+  const until = Date.now() + 8000
+  while (travel.status().busy && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 2))
+  assert.equal(travel.status().phase, 'arrived', logs.slice(-5).join(' / '))
+  assert.equal(detours.length, 1, 'one detour leaves the pit')
+  assert.ok(chunks <= 4, `the third chunk leg back to the pit floor is the round (${chunks})`)
+  assert.ok(logs.some(text => /区間の移動が同じ場所 \(15311, 11522\) へ 3 回戻りました/.test(text)), logs.join('\n'))
+})

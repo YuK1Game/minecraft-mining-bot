@@ -17,6 +17,7 @@
 
 const { randomUUID } = require('node:crypto')
 const { createTripCircle } = require('./trip-circle')
+const REPLANS = 3
 const copy = value => structuredClone(value)
 const finite = p => p && ['x', 'z'].every(k => Number.isFinite(p[k]))
 const feetOf = s => s?.position && Number.isFinite(s.position.x) ? { x: s.position.x, y: s.position.y - 1.62, z: s.position.z } : null
@@ -88,6 +89,7 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, terra
     let stuckAt = null, stuckCount = 0, lastLife = null
     let candidateScope = null
     const tried = new Set(), circle = createTripCircle()
+    let replans = 0
     function observeLife (state) {
       const life = state.lifecycle?.deathId ?? null
       if (lastLife !== null && life !== null && life !== lastLife) { run.deaths = (run.deaths ?? 0) + 1; say(`死亡しました（${run.deaths}回目）。リスポーンのあと続けます`); if (run.deaths > 5) throw fail('LONG_TRAVEL_DEATH_LIMIT', '死亡が5回を超えたため停止しました') }
@@ -181,6 +183,8 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, terra
       // Coordinator 2026-11-14: chunk fallbacks took 21.7 of 60 minutes; at most
       // chunkTries of them per pass, then back to the relay-point search.
       let chunkTried = 0
+      // A correction on every walk is not a walk to plan again: after REPLANS in a row the pass goes on to the other ways.
+      if (!moved && last?.code === 'POINT_REPLAN') { if (++replans >= REPLANS) { replans = 0; last = { ok: false, code: 'POINT_REPLAN_REPEATED' } } } else if (via === 'point') replans = 0
       // A walk that went round needs another kind of way, not one more walk: straight to the detour.
       if (!moved && last?.code !== 'POINT_REPLAN' && last?.code !== 'POINT_LOOP') for (const [key, area] of candidates) {
         if (chunkTried >= chunkTries) break
@@ -192,7 +196,20 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, terra
         add(result.ok ? 'chunk' : 'chunk_fail', now() - tl)
         via = 'chunk'
         if (signal.aborted) throw fail('LONG_TRAVEL_CANCELLED')
-        if (result.ok) { moved = true; break }
+        if (result.ok) {
+          // A chunk leg that ends in one column for the third time has gone round as a walk does (trip-circle.js).
+          // Live 2026-11-30 13:50-13:52 JST: in a pit at y 60 the relay walk went two blocks up and was corrected back
+          // (POINT_REPLAN), the chunk leg walked 4.3 m back to (15311, 60, 11522), every five seconds; each leg counted
+          // as moved and the trip's own way on was never asked.
+          const at = feetOf(getState()), times = at ? circle.arrived(at) : 0
+          if (circle.round(times)) {
+            last = { ok: false, code: 'CHUNK_LOOP' }
+            say(`区間の移動が同じ場所 (${Math.floor(at.x)}, ${Math.floor(at.z)}) へ ${times} 回戻りました。歩く道では近づけないため、ほかの道を試します（残り ${Math.round(horizontal(at, run.destination))}m）`)
+            if (circle.spent(horizontal(at, run.destination)) && stops()) throw fail('LONG_TRAVEL_NO_PROGRESS')
+            break
+          }
+          moved = true; break
+        }
         last = result
         // No route was tested while another owner held input or the planning
         // context was changing. Retain that candidate for the next attempt.

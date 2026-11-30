@@ -16,8 +16,9 @@ const { isWaterguardOrigin } = require('./house/waterguard-blueprint')
 const { localFeet } = require('./house/waterguard-access')
 const { sightPassable } = require('../actions/interaction-sight')
 const { isDryAccessPlant } = require('../actions/action-access')
-const { uncoverStone, walkStoneStand, canCollectBrokenStone, pickUpStone } = require('./dragon-stone-cover')
+const { uncoverStone, walkStoneStand, hasStoneStand, canCollectBrokenStone, pickUpStone } = require('./dragon-stone-cover')
 const { stoneFloor } = require('./stone-depth')
+const STONE_HEIGHTS = [0, 1, 2, -1], STONE_LOOK = 48
 const { mobRest } = require('./supply-mob-rest')
 
 const SOURCES = {
@@ -241,7 +242,12 @@ async function collect (ctx, name) {
     const floor = name === 'cobblestone' && ctx.runtime.raw().dimension === 'overworld' ? stoneFloor(ctx) : -Infinity
     const cells = findCells(ctx, (b, p) => re.test(bare(b.name)) && !skip(b, p) && p.y >= floor &&
       !rested.resting(p) && (name !== 'cobblestone' || exposedStone(ctx, p)) && (name !== 'log' || exposedLog(ctx, p)))
-    for (const seen of cells.slice(0, 6)) {
+    // A stone is one of the six only with a place to take it from (dragon-stone-cover.js `stoneStands`): the nearest
+    // STONE_LOOK stones are asked, so a cliff face of six does not send the Bot on a trip.
+    const takeable = p => canCollectBrokenStone(ctx.getBlock, p, ctx.getFeet()) && ctx.hands.canMine(p) || hasStoneStand(ctx, p, STONE_HEIGHTS, { forPickup: true })
+    const six = []
+    if (name === 'cobblestone') { for (const p of cells.slice(0, STONE_LOOK)) { if (takeable(p)) six.push(p); if (six.length >= 6) break } } else six.push(...cells.slice(0, 6))
+    for (const seen of six) {
       // A log is taken as the first of its tree (dragon-tree.js): the lowest one standing, walked to at the trunk's
       // foot (the nearest stand at the height of a log in the crown is on the leaves).
       const trunk = name === 'log' && ctx.runtime.raw().dimension === 'overworld' ? treeAt(ctx.getBlock, seen, skip) : null
@@ -274,7 +280,7 @@ async function collect (ctx, name) {
       }
       if (name === 'cobblestone') {
         const ready = () => canCollectBrokenStone(ctx.getBlock, target, ctx.getFeet()) && ctx.hands.canMine(target)
-        if (!ready()) await walkStoneStand(ctx, target, ready, [0, 1, 2, -1], { forPickup: true })
+        if (!ready()) await walkStoneStand(ctx, target, ready, STONE_HEIGHTS, { forPickup: true })
         if (!ready()) { left(); continue }
       } else {
         await approach(ctx, trunk ? { x: target.x, y: trunk[0].y, z: target.z } : target, house ? indoors(ctx) : null)

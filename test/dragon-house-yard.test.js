@@ -64,12 +64,15 @@ test('from the pit beside the wall no stone of the yard is in view, and none is 
   }
 })
 
-test('with no house there the nearest ground is taken, as before: the soil over the stone two cells from where the wall stood', async () => {
+// Since stones are asked for a place to take them from (dragon-stone-cover.js `stoneStands`, 2026-11-30) the stones tried
+// first are the ones of the pit floor with such a place; no walk leads down to them, and the ground uncovered is the
+// soil over the stone the Bot can walk to (9879, 62, 10130), inside what would be the yard.
+test('with no house there the ground inside what would be the yard is taken: the soil over a stone the Bot can walk to', async () => {
   const w = scene()
   delete w.ctx.shared.playerHouse
   await collect(w.ctx, 'cobblestone')
-  assert.deepEqual(w.taken, [{ x: 9880, y: 61, z: 10136 }], w.lines.join('\n'))
-  assert.equal(fromWalls(w.taken[0]), 2)
+  assert.deepEqual(w.taken, [{ x: 9879, y: 62, z: 10130 }], w.lines.join('\n'))
+  assert.equal(fromWalls(w.taken[0]), 8)
 })
 
 // Real Realm 2026-11-24 16:34:01〜16:35:41 JST: while the Bot gathered cobblestone, 13 stalls of 373〜591ms every
