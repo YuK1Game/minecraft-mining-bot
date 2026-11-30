@@ -30,6 +30,12 @@ function crowded (inventory) {
   return taken.size >= FULL
 }
 
+// Every one of the 36 slots taken: nothing can be crafted, picked up or dug into the bag.
+function packed (inventory) {
+  if (inventory?.known !== true || inventory.uncertain) return false
+  return new Set((inventory.items ?? []).filter(item => item?.count > 0 && Number.isInteger(item.slot) && item.slot >= 0 && item.slot < 36).map(item => item.slot)).size >= 36
+}
+
 // The inventory as the discard may see it: without what the expedition still uses.
 function offered (inventory, keep = {}) {
   if (inventory?.known !== true) return inventory
@@ -51,7 +57,7 @@ async function packRoom ({ shared, getInventory, getFeet, drop, walk, why = () =
   if (now() < Number(shared.dragonPackAt ?? 0)) return null
   const view = () => offered(getInventory(), typeof keep === 'function' ? keep() : keep)
   // Nothing the ordinary discard throws: with every slot taken, one stack of leftovers goes (player-discard.js).
-  const full = new Set((seen.items ?? []).filter(item => item?.count > 0 && item.slot >= 0 && item.slot < 36).map(item => item.slot)).size >= 36
+  const full = packed(seen)
   const pick = throwable(view()).length ? throwable : full && leftovers(view()).length ? leftovers : null
   if (!pick) { shared.dragonPackAt = now() + AGAIN_MS; log('プレイヤーモード: 持ち物が満杯ですが、捨てられる物がありません'); return null }
   const thrown = await discardJunk({ drop, walk, why, cells, getInventory: view, getFeet, shared, say: text => log(`プレイヤーモード: ${text}`), now, pick })
@@ -59,4 +65,4 @@ async function packRoom ({ shared, getInventory, getFeet, drop, walk, why = () =
   return { phase: 'waiting', reason: `持ち物が満杯のため、いらない物を ${thrown} 枠捨てました。` }
 }
 
-module.exports = { packRoom, crowded, offered, FULL }
+module.exports = { packRoom, crowded, packed, offered, FULL }

@@ -1,6 +1,6 @@
 'use strict'
 
-const { packRoom, crowded } = require('./dragon-pack-room')
+const { packRoom, crowded, packed } = require('./dragon-pack-room')
 const { createDragonExpedition } = require('./dragon-expedition')
 const { createDragonState } = require('./dragon-state')
 const { objectiveNow, runDragonEarly } = require('./dragon-early')
@@ -100,6 +100,13 @@ function createDragonRuntime (ports) {
     const capacityPending = mine?.capacityDestination || mine?.homeCapacityPending === true
     const migration = record.early?.waterguard?.migration
     const carryingMigration = migration?.pending || migration?.pendingDeposit || migration?.inTransit
+    // With no slot left at all the pack room comes first, before the storage trips below: they return before it is
+    // reached, and a craft of the base's closing materials stood on 「クラフト結果を置く空きスロットがありません」 with
+    // leftovers in the bag that nobody was asked to throw (live 2026-12-01 05:37-05:43 JST).
+    if (dim === 'overworld' && ctx.drop && !carryingMigration && !ports.threatened() && packed(shared.inventoryUncertain ? null : runtime.inventory())) {
+      const freed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: () => waterguardKeep(record.early?.waterguard), log: ctx.log })
+      if (freed) { judge(...says.pack(runtime.inventory())); return freed }
+    }
     if (dim === 'overworld' && !recoverHealth && ctx.drop && !carryingMigration &&
         (capacityPending || crowded(shared.inventoryUncertain ? null : runtime.inventory()) && !ports.threatened())) {
       // A full home must be allowed to add its next verified chest pair
