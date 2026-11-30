@@ -214,3 +214,13 @@ test('battleReady reads four iron-or-better worn pieces and a sword of stone or 
   assert.equal(ask(kit([...iron.slice(0, 3), { piece: 'boots', name: null }], ['minecraft:stone_sword'])), false, 'an empty slot is not the set')
   assert.equal(ask({}), false)
 })
+
+// Live 2026-12-01 03:41 JST: the kit was read from the state that is itself built by asking battleReady; every second the
+// question went round to the depth of the stack (「処理の停止 1568ms … battleReady threat-policy.js」).
+test('battleReady asked from inside its own reading answers at once and does not go round', () => {
+  const { battleReady } = require('../src/safety/threat-policy')
+  let reads = 0, clock = 1e9
+  const shared = { battleKit: () => { reads++; battleReady(shared, () => clock); return { worn: [], items: [] } } }
+  assert.equal(battleReady(shared, () => clock), false)
+  assert.equal(reads, 1)
+})

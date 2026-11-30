@@ -12,17 +12,20 @@
 // is kept for KEEP_MS, since the guard asks on every movement frame.
 const KEEP_MS = 1000
 const ARMOUR = /^(?:minecraft:)?(?:iron|diamond|netherite)_(?:helmet|chestplate|leggings|boots)$/, SWORD = /^(?:minecraft:)?(?:stone|iron|diamond|netherite)_sword$/
-let kept = null
+let kept = null, reading = false
 function battleReady (shared, now = Date.now) {
   const read = shared?.battleKit
   if (typeof read !== 'function') return false
   if (kept && kept.read === read && now() - kept.at < KEEP_MS) return kept.ready
+  // Never asked from inside its own reading: the last answer stands meanwhile.
+  if (reading) return kept?.ready === true
   let ready = false
+  reading = true
   try {
     const kit = read()
     ready = Array.isArray(kit?.worn) && kit.worn.length === 4 && kit.worn.every(piece => ARMOUR.test(piece?.name ?? '')) &&
       Array.isArray(kit.items) && kit.items.some(item => item?.count > 0 && SWORD.test(item.name ?? ''))
-  } catch { ready = false }
+  } catch { ready = false } finally { reading = false }
   kept = { read, at: now(), ready }
   return ready
 }
