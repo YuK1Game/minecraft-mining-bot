@@ -77,7 +77,13 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   // objective went back to the pickaxe. Asked of the user at 16:40 JST with this as the recommendation, by the precedent
   // of 「鉄の防具一式を先に」 for the diamond layer; done while waiting, and undone by removing `armoured`.
   const armoured = !diamondFirst || !missingArmour(held, worn) && (held.some(item => item.name === 'minecraft:shield') || worn?.offhand?.name === 'minecraft:shield')
-  if (waterguardAutoBuild && wg?.starter?.ready === true && wg.starter.upgrade?.completed !== true && wg.done !== true && hasWorkingPick(held, 'iron') && armoured) {
+  // The iron pickaxe stood for "iron is in hand". It is used up like any tool: with the armour and shield on, the
+  // expansion began, the pickaxe broke six minutes in, and the objective went back to the kit for one more pickaxe
+  // (live 2026-11-30 20:55-21:51 JST; user 21:51: 「ブーツもヘルメットも装備してるやん」). Under the diamond-first order
+  // the armour and shield worn are that sign themselves; the expansion's own iron (bucket, doors) is asked for as it
+  // is needed, and its stone is dug with stone pickaxes.
+  const ironInHand = hasWorkingPick(held, 'iron') || diamondFirst && armoured
+  if (waterguardAutoBuild && wg?.starter?.ready === true && wg.starter.upgrade?.completed !== true && wg.done !== true && ironInHand && armoured) {
     return step('base_finish', '鉄でバケツと鉄扉を作り、仮拠点を水入りの防壁へ拡張します。')
   }
   if (!diamondNeed(inventory, worn).done) {

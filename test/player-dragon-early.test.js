@@ -367,5 +367,6 @@ test('the base is expanded with the iron armour and a shield carried; with an ir
   assert.equal(ask([pick]), 'diamond_kit')
   assert.equal(ask([pick, ...KIT.slice(0, 4)]), 'diamond_kit', 'no shield')
   assert.equal(ask([pick, ...KIT]), 'base_finish')
+  assert.equal(ask([{ slot: 1, name: 'minecraft:stone_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 86 }, ...KIT]), 'base_finish', 'the armour and shield on, the iron pickaxe used up: the expansion goes on')
   assert.notEqual(ask([pick], false), 'diamond_kit', 'without the diamond-first order nothing changes')
 })
