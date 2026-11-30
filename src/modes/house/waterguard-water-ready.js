@@ -32,7 +32,11 @@ function planWaterCheck (ctx, state, phase) {
   if (!known(inv)) return wait('WATERGUARD_WATER_INVENTORY_UNKNOWN', '補水前のバケツの受信済み所持数を確認しています。')
   const feet = ctx.getFeet?.()
   if (!feet || !['x', 'y', 'z'].every(axis => Number.isFinite(feet[axis]))) return wait('WATERGUARD_WATER_POSITION_UNKNOWN', '水源へ向かう現在位置の受信を確認しています。')
-  if (!valid(source) || !renewableWaterSource(ctx.getBlock, source)) return wait('WATERGUARD_WATER_SOURCE_UNCONFIRMED', '補水後も再利用できる水源の受信状態を確認しています。')
+  // A source too far to be received from here is gone to, not waited for: the refill below travels to it and reads it
+  // there (waterguard-place.js useAt). Waiting at the base for the terrain of a place 64 m off held the expansion on
+  // 「補水後も再利用できる水源の受信状態を確認しています」 (live 2026-12-01 05:57-06:02 JST).
+  const unreceived = valid(source) && ctx.getBlock(source.x, source.y, source.z)?.known !== true
+  if (!valid(source) || !unreceived && !renewableWaterSource(ctx.getBlock, source)) return wait('WATERGUARD_WATER_SOURCE_UNCONFIRMED', '補水後も再利用できる水源の受信状態を確認しています。')
   const proof = upgrade.waterProof
   if (proof?.version === 1 && ['refill', 'carried_source_trip'].includes(proof.kind) && proof.scope === liveScope(ctx) && same(proof.source, source) && held(inv, 'water_bucket') > 0) {
     const door = accessLayout(state.origin).outer.step
