@@ -75,7 +75,7 @@
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr) }
     const ctx = canvas.getContext('2d')
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    ctx.fillStyle = '#eef1ee'; ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h)
     const ppb = ZOOMS[zoom]
     scaleLabel.textContent = ppb >= 1 ? `1ブロック=${ppb}px` : `1px=${1 / ppb}ブロック`
     if (!info || !center) return
