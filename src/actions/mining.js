@@ -384,7 +384,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     // The centre can be hidden by the cell above a stair target while its near
     // side remains visible. Aim at a proven visible face, including its actual
     // ray-entry side and reach, and retain that exact point for later checks.
-    const options = { eye: state.position, target, world, maxReach: 4.5, removed }
+    const options = { eye: state.position, target, world, maxReach: 4.5, removed, torchTarget: !!levelling && name === 'torch' }
     const aim = ownedTemporary ? temporaryRemoval.temporaryAim({ ...options, previousAim }) : ownedBed ? bedVisibleFace({ ...options, previousAim }) : previousAim ? traceBlockFace({ ...options, point: previousAim.point }) : selectVisibleBlockFace(options)
     if (!aim || previousAim && aim.face !== previousAim.face) throw new Error('射程内の採掘面への視線が遮られているか、未取得です。')
     return { position: target, name: block.name, runtimeId: block.runtimeId, distance: Number(aim.distance.toFixed(2)), aim }

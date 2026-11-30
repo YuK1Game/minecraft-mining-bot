@@ -31,11 +31,13 @@ const clamp = value => Math.max(EDGE_MARGIN, Math.min(1 - EDGE_MARGIN, value))
 const air = block => block?.known === true && AIR.has(nameOf(block)) && !(block.extra ?? []).some(layer => !AIR.has(nameOf(layer)))
 const LITTER_TOP = 0.125
 const leafLitter = block => block?.known === true && nameOf(block) === 'leaf_litter' && block.boundingBox === 'empty' && !block.extra?.length
+// A torch is passed through by a ray and is no target, unless the caller names it as the block to take (`torchTarget`:
+// the levelling of a plot takes the Bot's own torch off a blueprint cell, actions/mining.js).
 const emptyTorch = block => block?.known === true && nameOf(block) === 'torch' && block.boundingBox === 'empty' && !block.extra?.length
 
-function argumentsFor ({ eye, target, world, maxReach = 4.5, removed = new Set() }) {
+function argumentsFor ({ eye, target, world, maxReach = 4.5, removed = new Set(), torchTarget = false }) {
   if (!finite(eye) || !finite(target) || !AXES.every(axis => Number.isSafeInteger(target[axis])) || typeof world?.getBlock !== 'function' || !Number.isFinite(maxReach) || maxReach <= 0 || maxReach > 6 || !(removed instanceof Set)) throw new Error('照準には既知地形、有限の目線、整数の対象と適切な射程が必要です。')
-  return { eye, target, maxReach, removed, read: point => world.getBlock(point.x, point.y, point.z) }
+  return { eye, target, maxReach, removed, torchTarget: torchTarget === true, read: point => world.getBlock(point.x, point.y, point.z) }
 }
 
 // Hot path: the quarry planner traces dozens of rays per candidate block, so
@@ -43,10 +45,10 @@ function argumentsFor ({ eye, target, world, maxReach = 4.5, removed = new Set()
 // arithmetic (and therefore every result) is the same as the original
 // object-based version; test/aim-trace-equivalence.test.js pins that.
 function trace (settings, point) {
-  const { eye, target, read, removed, maxReach } = settings
+  const { eye, target, read, removed, maxReach, torchTarget } = settings
   if (!finite(point) || !AXES.every(axis => point[axis] > target[axis] && point[axis] < target[axis] + 1)) return null
   const targetBlock = read(target)
-  if (!targetBlock?.known || AIR.has(nameOf(targetBlock)) || emptyTorch(targetBlock) || (targetBlock.extra ?? []).some(layer => !AIR.has(nameOf(layer)))) return null
+  if (!targetBlock?.known || AIR.has(nameOf(targetBlock)) || !torchTarget && emptyTorch(targetBlock) || (targetBlock.extra ?? []).some(layer => !AIR.has(nameOf(layer)))) return null
   const dx = point.x - eye.x, dy = point.y - eye.y, dz = point.z - eye.z
   const length = Math.hypot(dx, dy, dz)
   if (!length) return null

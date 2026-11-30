@@ -6,7 +6,8 @@ const { createMining } = require('../src/actions/mining')
 function fixture () {
   const state = { phase: 'spawned', dimension: 'overworld', gameMode: 'survival', position: { x: 0.5, y: 66.62, z: 0.5 }, health: 20, inventory: { known: true, items: [] }, selectedSlot: null, heldItem: null }
   const blocks = new Map()
-  const set = (p, name) => blocks.set(`${p.x},${p.y},${p.z}`, { known: true, name: `minecraft:${name}`, runtimeId: 1, boundingBox: 'block', extra: [] })
+  // A torch is received with an empty bounding box: the general aim passes through it.
+  const set = (p, name) => blocks.set(`${p.x},${p.y},${p.z}`, { known: true, name: `minecraft:${name}`, runtimeId: 1, boundingBox: name === 'torch' ? 'empty' : 'block', extra: [] })
   const target = { x: 1, y: 65, z: 0 }
   set({ x: 0, y: 64, z: 0 }, 'stone'); set(target, 'dirt')
   const world = { getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: true, name: 'minecraft:air', runtimeId: 0, extra: [] } }
