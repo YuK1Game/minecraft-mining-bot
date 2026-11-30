@@ -13,6 +13,8 @@ const { nightHome } = require('./dragon-night')
 const { heal, hungry, feed } = require('./dragon-heal')
 const { createRest } = require('./dragon-rest-pit')
 const { finishTree } = require('./dragon-tree')
+// Loaded with this file, so a change to it is hot-reloaded with the runtime (a lazy require kept the old module).
+const { plotTreeStep } = require('./house/waterguard-canopy')
 const { createProgress } = require('./dragon-progress')
 const { createGoalLedger } = require('./goal/goal-ledger')
 const { goalKey, measure } = require('./dragon-goal-measure')
@@ -194,7 +196,7 @@ function createDragonRuntime (ports) {
     // A tree that was begun is cut down to its last log before other work (dragon-tree.js); a tree standing over the
     // base's plot is begun here (house/waterguard-canopy.js).
     if (dim === 'overworld' && !shared.playerTree && !ports.threatened()) {
-      const crown = await require('./house/waterguard-canopy').plotTreeStep(ctx)
+      const crown = await plotTreeStep(ctx)
       if (crown) { judge(...says.tree(1)); return crown }
     }
     if (dim === 'overworld' && (shared.playerTree || shared.playerScaffoldDebt) && !ports.threatened()) {
