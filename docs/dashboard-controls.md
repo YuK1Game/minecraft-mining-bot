@@ -133,4 +133,5 @@ npm run test:review
 - 保存: `world-map-store.js` が `.local/world-map/realm-<id>/<次元>/r.<rx>.<rz>.bin`（256×256 ブロック、10秒ごと）。再起動しても残る。
 - 経路: `GET /api/map/info`（最新に書かれた Realm・次元の区画一覧・色・本拠点）と `GET /api/map/region?realm&dimension&rx&rz`（区画ファイル）。`scripts/lib/dashboard-map.js`。
 - 表示: 北の列より高ければ明るく、低ければ暗く（地図アイテムと同じ陰影）、水は深いほど暗い。赤丸が Bot、青い枠が本拠点（`.local/player-house.json` の 17×17）。ホイールで拡大縮小、ドラッグで移動、ダブルクリックで Bot 追従に戻る。カーソルで座標と地表の高さ。ボタンは足さない。
+- 敵: Bot が追跡している敵（`entities.snapshot({kind:'hostile'})`、最大64体）を状態の `mapHostiles` で渡し、紫の点（クリーパーは緑）で描く。カーソルを近づけると種類と高さ。ダッシュボードが Bot の状態を読む間隔（5秒）ごとに更新。
 - `src/host/` と `scripts/dashboard.js` を変えたので、反映には Bot とダッシュボードの再起動が必要。

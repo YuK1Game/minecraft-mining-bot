@@ -593,7 +593,7 @@ async function main () {
       const perfStart = process.env.MINECRAFT_CAPTURE_EMERGENCY === '1' ? performance.now() : null
       const working = workingSnapshot()
       const result = { ...working, ...current().snapshot(), world: world.stats(), lifecycle: lifecycle.stats(), onlineEmergency: structuredClone(shared.onlineEmergency ?? null), runtimeResumeError: structuredClone(shared.runtimeResumeError ?? null), deathRespawn: structuredClone(shared.deathRespawn ?? null), droppedItems: entities.snapshot(),
-        nearbyHostiles: working.position ? entities.nearby(working.position, { radius: 16, kind: 'hostile' }) : [], entityStats: entities.stats(), hotReload: reloader.snapshot(), sessionCache: cache.snapshot(), controlInfo, mode: current().operations.mode?.status() ?? null }
+        nearbyHostiles: working.position ? entities.nearby(working.position, { radius: 16, kind: 'hostile' }) : [], mapHostiles: entities.snapshot({ kind: 'hostile' }).slice(0, 64).map(e => ({ entityType: e.entityType, position: e.position })), entityStats: entities.stats(), hotReload: reloader.snapshot(), sessionCache: cache.snapshot(), controlInfo, mode: current().operations.mode?.status() ?? null }
       if (perfStart !== null) {
         shared.perfObservations ??= {}
         shared.perfObservations.fullSnapshotMs = Math.max(shared.perfObservations.fullSnapshotMs ?? 0, performance.now() - perfStart)

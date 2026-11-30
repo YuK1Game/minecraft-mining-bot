@@ -1,4 +1,5 @@
 'use strict'
+const { hostileMarks } = require('./dashboard-hostiles')
 
 const EYE_HEIGHT = 1.62
 const milestoneStates = new Set(['done', 'active', 'pending', 'history'])
@@ -279,7 +280,7 @@ function sanitizeStatus (raw, { observedAt = new Date().toISOString(), checkedAt
   const position = eye ? { x: eye.x, y: eye.y - EYE_HEIGHT, z: eye.z, source, confirmed: raw.positionServerConfirmed !== false && serverPositionSources.has(source) } : null
   const hungerEntry = raw.vitals?.hunger ?? raw.food?.hunger ?? raw.hunger
   const hunger = hungerEntry?.source === 'client_prediction' ? null : number(typeof hungerEntry === 'object' ? hungerEntry?.value : hungerEntry, 0, 20)
-  return decorate({ version: 1, apiAvailable: apiAvailable === true, online: apiAvailable === true && alive, stale: apiAvailable !== true, checkedAt: timestamp(checkedAt), observedAt: timestamp(observedAt), phase: apiAvailable !== true ? 'offline' : actualPhase === 'spawned' && (health === 0 || raw.dead || raw.isDead || raw.lifecycle?.dead) ? 'dead' : actualPhase, playerName: text(raw.playerName, 80), realmName: text(raw.realm?.name ?? raw.realmName, 160), health, hunger, position, inventoryKnown, inventory: inventoryItems(raw.inventory?.items, inventoryKnown), inventoryDetails: inventoryDetails(raw.inventoryDetails, inventoryKnown), quarry: quarryState(raw.quarry), behavior: behaviorState(raw.userBehaviors), mode: modeState(raw.mode), connectionId: text(raw.connectionId, 80) })
+  return decorate({ version: 1, apiAvailable: apiAvailable === true, online: apiAvailable === true && alive, stale: apiAvailable !== true, checkedAt: timestamp(checkedAt), observedAt: timestamp(observedAt), phase: apiAvailable !== true ? 'offline' : actualPhase === 'spawned' && (health === 0 || raw.dead || raw.isDead || raw.lifecycle?.dead) ? 'dead' : actualPhase, playerName: text(raw.playerName, 80), realmName: text(raw.realm?.name ?? raw.realmName, 160), health, hunger, position, hostiles: hostileMarks(raw.mapHostiles), inventoryKnown, inventory: inventoryItems(raw.inventory?.items, inventoryKnown), inventoryDetails: inventoryDetails(raw.inventoryDetails, inventoryKnown), quarry: quarryState(raw.quarry), behavior: behaviorState(raw.userBehaviors), mode: modeState(raw.mode), connectionId: text(raw.connectionId, 80) })
 }
 
 function sanitizeCachedStatus (input, { checkedAt = new Date().toISOString(), apiAvailable = false } = {}) {

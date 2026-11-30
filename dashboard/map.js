@@ -24,7 +24,9 @@
   const DIMENSIONS = { overworld: '地上', nether: 'ネザー', end: 'エンド' }
   const ZOOMS = [8, 4, 2, 1, 0.5, 0.25, 0.125] // screen pixels per block
   const SHADE = [180, 220, 255] // lower / level / higher than the block to the north
-  let info = null, zoom = 3, center = null, follow = true, bot = null
+  let info = null, zoom = 3, center = null, follow = true, bot = null, hostiles = []
+  const MOBS = { zombie: 'ゾンビ', husk: 'ハスク', drowned: 'ドラウンド', zombie_villager: '村人ゾンビ', skeleton: 'スケルトン', stray: 'ストレイ', bogged: 'ボグド', creeper: 'クリーパー', spider: 'クモ', cave_spider: '洞窟グモ', enderman: 'エンダーマン', witch: 'ウィッチ', slime: 'スライム', phantom: 'ファントム', pillager: 'ピリジャー', vindicator: 'ヴィンディケーター', silverfish: 'シルバーフィッシュ', breeze: 'ブリーズ', blaze: 'ブレイズ', ghast: 'ガスト', magma_cube: 'マグマキューブ', piglin_brute: 'ピグリンブルート', hoglin: 'ホグリン', wither_skeleton: 'ウィザースケルトン', guardian: 'ガーディアン', ender_dragon: 'エンダードラゴン', shulker: 'シュルカー' }
+  const mobName = type => MOBS[type] ?? type
   const regions = new Map() // `${rx},${rz}` → { version, canvas, height, color }
   const loading = new Set()
   let frame = 0
@@ -94,6 +96,12 @@
       const [hx, hz] = toScreen(house.x, house.z), hs = Math.max(house.size * ppb, 7)
       ctx.lineWidth = 2; ctx.strokeStyle = '#3b6fd4'; ctx.strokeRect(hx, hz, hs, hs)
     }
+    for (const m of hostiles) {
+      const [mx, mz] = toScreen(m.x, m.z)
+      if (mx < -6 || mz < -6 || mx > w + 6 || mz > h + 6) continue
+      ctx.beginPath(); ctx.arc(mx, mz, 4, 0, Math.PI * 2)
+      ctx.fillStyle = m.type === 'creeper' ? '#3fd23f' : '#b026ff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#000'; ctx.stroke()
+    }
     if (bot) {
       const [bx, bz] = toScreen(bot.x, bot.z)
       ctx.beginPath(); ctx.arc(bx, bz, 5, 0, Math.PI * 2)
@@ -121,7 +129,9 @@
       follow = false; schedule()
     }
     const at = cellAt(event.clientX - rect.left, event.clientY - rect.top)
-    canvas.title = at ? `X ${at.x}  Z ${at.z}${at.y == null ? '  未受信' : `  地表 Y ${at.y}`}` : ''
+    const ppb = ZOOMS[zoom], near = at && hostiles.filter(m => Math.hypot((m.x - at.x - 0.5) * ppb, (m.z - at.z - 0.5) * ppb) <= 8)
+    const mobs = near?.length ? '\n' + near.map(m => `${mobName(m.type)}（Y ${Math.floor(m.y)}）`).join('\n') : ''
+    canvas.title = at ? `X ${at.x}  Z ${at.z}${at.y == null ? '  未受信' : `  地表 Y ${at.y}`}${mobs}` : ''
   })
   canvas.addEventListener('wheel', event => {
     event.preventDefault()
@@ -139,7 +149,8 @@
         if (info?.map?.realm !== next.map?.realm || info?.map?.dimension !== next.map?.dimension) regions.clear()
         info = next
       }
-      const p = statusRes.ok ? (await statusRes.json())?.position : null
+      const status = statusRes.ok ? await statusRes.json() : null, p = status?.position
+      hostiles = status?.online && Array.isArray(status.hostiles) ? status.hostiles : []
       bot = p && Number.isFinite(p.x) && Number.isFinite(p.z) ? { x: p.x, z: p.z } : null
       if (!center || follow) center = bot ? { x: bot.x, z: bot.z } : info?.house ? { x: info.house.x, z: info.house.z } : center
       where.textContent = info?.map ? DIMENSIONS[info.map.dimension] ?? info.map.dimension : '未記録'
@@ -147,5 +158,5 @@
     } catch {}
   }
   poll()
-  setInterval(() => { if (document.body.dataset.mode === 'player' && !document.hidden) poll() }, 3000)
+  setInterval(() => { if (document.body.dataset.mode === 'player' && !document.hidden) poll() }, 2000)
 })()

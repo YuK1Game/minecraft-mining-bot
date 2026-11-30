@@ -110,3 +110,14 @@ test('管理画面は最新の Realm・次元の区画一覧と区画データ�
   assert.equal((await routes.handle(new URL('http://127.0.0.1:3001/api/map/region?realm=realm-7&dimension=overworld&rx=3&rz=0'))).status, 404)
   assert.equal(await routes.handle(new URL('http://127.0.0.1:3001/api/map/other')), null)
 })
+
+test('敵の位置は種類と座標だけを最大64体まで管理画面へ渡す', () => {
+  const { hostileMarks } = require('../scripts/lib/dashboard-hostiles')
+  const { sanitizeStatus } = require('../scripts/lib/dashboard-state')
+  const list = [{ entityType: 'minecraft:creeper', position: { x: 1.5, y: 70, z: -3 }, runtimeId: '9' }, { entityType: 'minecraft:zombie', position: null }, ...Array.from({ length: 80 }, (_, i) => ({ entityType: 'minecraft:zombie', position: { x: i, y: 64, z: 0 } }))]
+  const marks = hostileMarks(list)
+  assert.equal(marks.length, 64)
+  assert.deepEqual(marks[0], { type: 'creeper', x: 1.5, y: 70, z: -3 })
+  assert.deepEqual(hostileMarks('x'), [])
+  assert.deepEqual(sanitizeStatus({ phase: 'spawned', health: 20, mapHostiles: list.slice(0, 1) }).hostiles, [{ type: 'creeper', x: 1.5, y: 70, z: -3 }])
+})
