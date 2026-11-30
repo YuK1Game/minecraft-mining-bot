@@ -265,7 +265,7 @@ function createQuarryPillar ({ getState, getBlock, getPhysics, getInput, equipDi
           last = { status: 'completed', serverConfirmed: true, checkpoint: copy(checkpoint) }
           return copy(last)
         }
-        if (now() >= deadline) throw new Error(placed ? 'ASCENT_POSITION_UNCONFIRMED' : 'ASCENT_PLACEMENT_UNCONFIRMED')
+        if (now() >= deadline) throw Object.assign(new Error(placed ? 'ASCENT_POSITION_UNCONFIRMED' : 'ASCENT_PLACEMENT_UNCONFIRMED'), { detail: { timedOut: true, placed, landed: run.landed === true, blockNow: block?.known === true ? block.name : null, placeResult: run.placeResult ? { phase: run.placeResult.phase ?? null, confirmedBy: run.placeResult.confirmedBy ?? null } : null, triggered: run.checkpoint?.diagnostics?.placementTriggeredAt != null, response: run.checkpoint?.diagnostics?.placementResponse ?? null, fillHeld: dirtTotal(current, fill), fillBefore: checkpoint.beforeDirt } })
         await sleep(pollMs)
       }
     } catch (error) {

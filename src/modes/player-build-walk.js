@@ -161,8 +161,11 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
         await centreOnColumn({ column: at, base: at.y, feet, block, walk, aborted })
         if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }
         let up = await ports.pillar({ x: at.x, z: at.z }, at.y, { any: true })
+        // The feet at the top of a jump are "in the cell above" for a moment: a step whose block was not placed counted
+        // as stacked, and the walk asked for the next step from the air (live 2026-12-01 08:37 JST). Judged on landing.
+        for (let wait = 0; wait < AIRBORNE_WAITS && !aborted() && airborne(); wait++) await sleep(100)
         // The step before may still be ending (the mining that just finished).
-        if (!up?.ok && !aborted() && !there(step.to)) { await sleep(1500); if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }; up = there(step.to) ? { ok: true } : await ports.pillar({ x: at.x, z: at.z }, at.y, { any: true }) }
+        if (!up?.ok && !aborted() && !there(step.to)) { await sleep(1500); if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }; up = there(step.to) ? { ok: true } : await ports.pillar({ x: at.x, z: at.z }, at.y, { any: true }); for (let wait = 0; wait < AIRBORNE_WAITS && !aborted() && airborne(); wait++) await sleep(100) }
         if ((up?.ok || there(step.to)) && there(step.to)) { moved++; stacked++; at = step.to; continue }
         why = up?.reason ?? ports.why?.() ?? 'PILLAR_FAILED'; bar(at, step.to, why); failed = true
       }
