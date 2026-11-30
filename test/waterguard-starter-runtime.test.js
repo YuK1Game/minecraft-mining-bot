@@ -124,3 +124,16 @@ test('a new connection keeps the chest pairs that still stand and forgets only o
   await runWaterguard(w.ctx)
   assert.deepEqual(state.verifiedPairs.map(at => `${at.x},${at.y},${at.z}`), [w.dry.chestPairs[0][0].position].map(at => `${at.x},${at.y},${at.z}`), 'the pair with a half missing is forgotten')
 })
+
+// Live 2026-11-30 14:34-14:40 JST: a saved request for 「trapdoor」, which the gathering neither makes nor finds, was
+// asked again on every look and across a restart.
+test('a saved material request the gathering has no way to fill is dropped, not asked for ever', async t => {
+  const w = builderWorld(t, { built: true }), state = adopted(w)
+  state.materialRequest = { name: 'trapdoor', target: 1, active: true, upgrade: true }
+  const asked = []
+  w.ctx.supplies = { ...w.ctx.supplies, acquire: async (name, target) => { asked.push(name); return { done: false, reason: 'minecraft:trapdoor の回収を待っています。', missing: { name, count: target }, noSource: true } } }
+  const out = await runWaterguard(w.ctx)
+  assert.deepEqual(asked, ['trapdoor'], JSON.stringify(out))
+  assert.equal(state.materialRequest, undefined)
+  assert.equal(out.code, 'WATERGUARD_MATERIAL')
+})

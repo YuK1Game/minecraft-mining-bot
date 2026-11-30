@@ -387,7 +387,8 @@ function createDragonSupplies (ctx) {
       if (returning) return returning
       await collect(ctx, name)
     }
-    else return { ...pending(full(name) + ' の回収を待っています。'), missing: { name, count: target } }
+    // Nothing here makes or finds this item: said so (`noSource`), so the one who asked can ask for something else.
+    else return { ...pending(full(name) + ' の回収を待っています。'), missing: { name, count: target }, noSource: true }
     const current = held(name)
     return current >= target ? done(name + ' の所持数を確認しました。') : pending(name + ' を準備しています（' + current + '/' + target + '）。' + (trouble ? '（' + trouble + '）' : ''))
   }

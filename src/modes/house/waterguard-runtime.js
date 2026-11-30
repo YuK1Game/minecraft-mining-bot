@@ -219,6 +219,13 @@ async function runWaterguard (ctx, options = {}) {
     if (active && active.delivered !== true && activeWork && active.resource !== ask.name) return null
     ctx.waterguardGather = state.starter ? state.starter.ready === true : !!(state.adopted || oldUsable)
     const got = await ctx.supplies.acquire(ask.name, ask.target)
+    // A request the gathering has no way to fill (a saved 「trapdoor」, live 2026-11-30 14:34-14:40 JST: kept across a
+    // restart and asked again on every look) is dropped; the next look plans the material again from the inventory.
+    if (got?.noSource === true && !ctx.cancelled()) {
+      ctx.log?.(`水守の倉庫: ${ask.name} は集める手段がないため、この依頼を取り下げて材料を計画し直します。`)
+      delete state.materialRequest
+      return result(working('集められない材料の依頼を取り下げ、材料を計画し直します。', 'WATERGUARD_MATERIAL'))
+    }
     if (got?.done && !ctx.cancelled()) {
       require('./waterguard-carry').rememberRequest(ctx, state, ask)
       delete state.materialRequest
