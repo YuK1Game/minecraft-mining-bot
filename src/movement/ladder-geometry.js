@@ -35,6 +35,7 @@ function atRoundedLadderFace (raw, feet, cell, box, plan) {
   return rounding > 0 && rounding <= 0.001 && overlap <= rounding + 1e-7
 }
 
+const GRAZE = 0.03, HEAD = 0.35
 function atRoundedWallFace (raw, feet, cell, box, plan) {
   if (!plan || raw.boundingBox !== 'block') return false
   const dx = plan.column.x - cell.x, dz = plan.column.z - cell.z
@@ -45,6 +46,15 @@ function atRoundedWallFace (raw, feet, cell, box, plan) {
   const rounded = Math.fround(contact)
   const overlap = side * (contact - feet[axis])
   const rounding = side * (contact - rounded)
+  // A body the server holds on the rung, in the ladder's own column, may reach GRAZE into the wall next to the column:
+  // after the correction at the shaft's foot the feet were (15282.50, 32.51, 11541.72), the footprint 0.02 into the
+  // cell whose stone stands at head height over the two-high landing. Read to the letter the body was inside that
+  // wall: no origin for the ladder (LADDER_ORIGIN_NOT_CENTRED), then LADDER_BODY_OBSTRUCTED from every frame, and the
+  // Bot hung there (live 2026-11-30 20:12-20:25 JST).
+  // Only a wall that the top of the head brushes (HEAD of its height at most): a wall beside the body lower down is one
+  // the body cannot be in, and 0.01 into it stays an obstruction (review-ladder-input.test.js).
+  const high = Number.isFinite(cell.y) ? Math.min(feet.y + 1.8, cell.y + box[4]) - Math.max(feet.y, cell.y + box[1]) : Infinity
+  if (Math.floor(feet.x) === plan.column.x && Math.floor(feet.z) === plan.column.z && overlap > 0 && overlap <= GRAZE && high <= HEAD && cell.y + box[1] >= feet.y + 1) return true
   // At large coordinates (e.g. z=10243.3 -> float32 10243.2998), a received
   // position touching a shaft wall adjacent to the ladder column can round by
   // up to half an ULP (~0.0005) inside that wall face.
@@ -60,7 +70,7 @@ function safeBody (getBlock, physics, feet, ladderContact = null) {
       feet.z + 0.3 > z + box[2] + 1e-6 && feet.z - 0.3 < z + box[5] - 1e-6 &&
       feet.y + 1.8 > y + box[1] + 1e-6 && feet.y < y + box[4] - 1e-6 &&
       !atRoundedLadderFace(raw, feet, { x, z }, box, ladderContact) &&
-      !atRoundedWallFace(raw, feet, { x, z }, box, ladderContact))) fail('LADDER_BODY_OBSTRUCTED')
+      !atRoundedWallFace(raw, feet, { x, y, z }, box, ladderContact))) fail('LADDER_BODY_OBSTRUCTED')
   }
   return true
 }
