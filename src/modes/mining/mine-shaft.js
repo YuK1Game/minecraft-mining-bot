@@ -142,6 +142,15 @@ async function climb (ctx,branch,to,{midLadderStop=false,gap=null}={}) {
   // correction at the foot leaves it 0.22 off, on the rungs), is the ladder's to move. Walked from there the walk
   // answered 「Wait for a supported landing before planning」 and cost 40 s on every descent (live 18:59-20:09 JST).
   const offLadder=Math.abs(Math.floor(from.x)-shaft.ladder.x)+Math.abs(Math.floor(from.z)-shaft.ladder.z)>1
+  // In the ladder's column or next to it, standing on a floor but more than 0.2 off the cell's centre (the correction
+  // at the foot: Y32.5 on the slab, 0.22 off): the ladder answers LADDER_ORIGIN_NOT_CENTRED on every look. One step
+  // from the landing it is walked to; otherwise the Bot centres itself in its own cell and the ladder is asked again.
+  if(!midLadderStop && !offLadder && !besideLadder(from,shaft.ladder) && [-0.3,0.3].some(dx=>[-0.3,0.3].some(dz=>solid(at(ctx,{x:Math.floor(from.x+dx),y:Math.ceil(from.y-0.02)-1,z:Math.floor(from.z+dz)}))))){
+    if(Math.abs(from.y-to.y)<=1.01 && Math.hypot(from.x-to.x,from.z-to.z)<=1.5)return walkCell(ctx,branch,to,'ladder_landing')
+    const centred=await walkCell(ctx,branch,{x:Math.floor(from.x)+0.5,y:from.y,z:Math.floor(from.z)+0.5},'ladder_centre')
+    if(!received(centred))return centred
+    from={...ctx.getFeet()}
+  }
   if(!midLadderStop && offLadder){
     const y=Math.floor(from.y+0.001)
     const stands=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dz])=>({x:shaft.ladder.x+dx,y,z:shaft.ladder.z+dz}))
