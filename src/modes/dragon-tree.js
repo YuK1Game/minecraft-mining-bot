@@ -214,4 +214,4 @@ async function finishTree (ctx, { now = Date.now, sleep = ms => new Promise(reso
   return still.length ? leave(`届かない原木が ${still.length} 個残りました。この木はここまでにします`) : leave(`木を1本伐り終えました（原木 ${tree.logs.length} 個）`)
 }
 
-module.exports = { treeAt, beginTree, finishTree, clearTreeAccess, MAX }
+module.exports = { treeAt, beginTree, finishTree, clearTreeAccess, under, MAX }

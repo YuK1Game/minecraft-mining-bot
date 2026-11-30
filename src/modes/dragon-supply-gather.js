@@ -6,7 +6,7 @@ const { approachOre, searchMine, coolLava, lake, DEPTH } = require('./dragon-ear
 const { roam, ROAM_M, branchOnly } = require('./supply-roam')
 const { digTool } = require('./dig-tool')
 const { cellRest } = require('./supply-cell-rest')
-const { treeAt, beginTree, clearTreeAccess } = require('./dragon-tree')
+const { treeAt, beginTree, clearTreeAccess, under: underLog } = require('./dragon-tree')
 const { inside, leaveHouse } = require('./house/house-exit')
 const { openDoor } = require('./house/house-door')
 const { enclosedHome, indoors } = require('./house/house-outdoors')
@@ -295,6 +295,15 @@ async function collect (ctx, name) {
         if (name === 'log') {
           await clearTreeAccess(ctx, target)
           if (ctx.cancelled()) return
+          // A log left overhead with the trunk under it gone (its lowest log beside water and refused, the ones between
+          // cut before) is seen from right under it, not from beside the trunk's foot where the crown's leaves stand in
+          // the line: 「oak_log (15325, 78, 11537) を掘れなかったため…視線が遮られている」 at 14:06, 16:58 and 22:07 JST
+          // (user: 「視線が遮られてるものを掘ろうとしてるってこと？」). The Bot steps under it and looks again.
+          if (!ctx.hands.canMine(target)) {
+            const below = underLog(ctx.getBlock, target)
+            if (below && await ctx.hands.walk(below) && !ctx.cancelled()) await clearTreeAccess(ctx, target)
+            if (ctx.cancelled()) return
+          }
         }
         if (!ctx.hands.canMine(target)) {
           if (!oreSearch || !await approachOre(ctx, target) || ctx.cancelled()) { left(); continue }
