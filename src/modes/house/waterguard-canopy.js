@@ -16,10 +16,13 @@
 // - Only near the plot, and never over a tree record already in progress.
 // - A tree the record gave up on (logs still standing once the record is gone) rests REST_MS before it is taken again,
 //   so an unreachable log costs bounded tries, not a loop.
-// - A log the tree record gave up on is the build's next: one cut step (waterguard-place.js cut: a stand that sees it,
+// - A log the tree record gave up on is cut next, before another tree is taken: one cut step (waterguard-place.js cut: a stand that sees it,
 //   the dig-and-build walk, a pillar of the Bot's own blocks under it), at most CUT_TRIES a log in a rest. The record's
 //   scaffold took 2 of 21 crown logs and gave up on PILLAR_ASCENT_PLACEMENT_UNCONFIRMED, and a lone acacia log at y 83
 //   answered 「No safe route found」 from the trunk's place (live 2026-12-01 04:34-04:40 JST, the first run of this).
+//   Asked from the build (waterguard-runtime.js) the step never came: the next plot tree was always taken first, and
+//   the build stood on its materials (live 05:18-05:38 JST, 0 cuts, ~20 logs left). So it is the expedition's step
+//   here, as the tree record's is (`plotTreeStep`, called from dragon-runtime.js).
 // - Received blocks only: an unreceived cell is not a log, and a log counts as gone only by the received block.
 const { treeAt } = require('../dragon-tree')
 const { siteBounds, tagged } = require('./waterguard-site')
@@ -39,18 +42,25 @@ function plotLogs (origin, getBlock) {
 }
 
 // One look (at most every SCAN_MS): a tree of the plot becomes the tree record. true when one was taken.
-function adoptPlotTree (ctx, { now = Date.now } = {}) {
+// The tree taken last time is over (felled, given up or left): what of it still stands rests. null: nothing to do here.
+function settle (ctx, now) {
   const shared = ctx?.shared, origin = shared?.playerHouse?.origin
-  if (!shared || shared.playerTree || !tagged(origin) || typeof ctx.getBlock !== 'function') return false
+  if (!shared || shared.playerTree || !tagged(origin) || typeof ctx.getBlock !== 'function') return null
   const memo = shared.waterguardPlotTrees ??= { scanAt: -Infinity, rest: {}, adopted: null }
-  const getBlock = (x, y, z) => ctx.getBlock(x, y, z)
-  // The tree taken last time is over (felled, given up or left): what of it still stands rests.
   if (memo.adopted) {
-    for (const at of memo.adopted) if (natural(getBlock(at.x, at.y, at.z))) memo.rest[key(at)] = now()
+    for (const at of memo.adopted) if (natural(ctx.getBlock(at.x, at.y, at.z))) memo.rest[key(at)] = now()
     memo.adopted = null
   }
   const feet = ctx.getFeet?.()
-  if (!feet || Math.hypot(feet.x - (origin.x + 8.5), feet.z - (origin.z + 8.5)) > NEAR_M) return false
+  if (!feet || Math.hypot(feet.x - (origin.x + 8.5), feet.z - (origin.z + 8.5)) > NEAR_M) return null
+  return { memo, origin }
+}
+
+function adoptPlotTree (ctx, { now = Date.now } = {}) {
+  const here = settle(ctx, now)
+  if (!here) return false
+  const { memo, origin } = here, shared = ctx.shared
+  const getBlock = (x, y, z) => ctx.getBlock(x, y, z)
   if (now() - memo.scanAt < SCAN_MS) return false
   memo.scanAt = now()
   for (const [cell, at] of Object.entries(memo.rest)) if (now() - at >= REST_MS) delete memo.rest[cell]
@@ -85,8 +95,26 @@ function noteCut (ctx, step, out, { now = Date.now } = {}) {
   const memo = ctx?.shared?.waterguardPlotTrees, cell = key(step.position)
   if (!memo) return
   if (out?.status === 'completed') { delete memo.rest[cell]; delete memo.cutTries?.[cell]; return }
+  if (out?.status === 'interrupted') return
   const tries = memo.cutTries ??= {}
   tries[cell] = { count: (tries[cell]?.count ?? 0) + 1, at: now() }
 }
 
-module.exports = { adoptPlotTree, plotLogs, restedLogStep, noteCut, TALL, REST_MS, CUT_TRIES }
+// The expedition's step for the plot's trees: a given-up log is cut (one try), else a tree may be taken up as the tree
+// record (then dragon-tree.js finishTree fells it). null when this is not the work now.
+async function plotTreeStep (ctx, { now = Date.now, execute = null } = {}) {
+  const here = settle(ctx, now)
+  if (!here) return null
+  const step = restedLogStep(ctx, here.origin, { now })
+  if (!step) { adoptPlotTree(ctx, { now }); return null }
+  const run = execute ?? require('./waterguard-place').executeWaterguardStep
+  // A cut sends no placement: the journal of the build's placements has nothing to hold for it.
+  let out = null
+  try { out = await run(ctx, step, { origin: here.origin, beforeAction: async () => true }) } catch (error) { out = { status: 'blocked', code: 'WATERGUARD_CUT_ERROR', reason: String(error?.message ?? error).slice(0, 120) } }
+  noteCut(ctx, step, out, { now })
+  const at = `(${step.position.x}, ${step.position.y}, ${step.position.z})`
+  ctx.log?.(out?.status === 'completed' ? `プレイヤーモード: 拠点の上に残った木の原木を伐りました ${at}` : `プレイヤーモード: 拠点の上に残った木の原木 ${at} を伐れませんでした（${out?.code ?? '不明'}${out?.reason ? `: ${out.reason}` : ''}）`)
+  return { phase: 'working', reason: '拠点の上に残った木の原木を伐っています。' }
+}
+
+module.exports = { adoptPlotTree, plotLogs, restedLogStep, noteCut, plotTreeStep, TALL, REST_MS, CUT_TRIES }

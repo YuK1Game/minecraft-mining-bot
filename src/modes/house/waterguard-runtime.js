@@ -6,7 +6,6 @@
 const STALE_REQUEST_MS = 10 * 60000
 const model = require('./waterguard-blueprint')
 const site = require('./waterguard-site')
-const canopy = require('./waterguard-canopy')
 const schedule = require('./waterguard-schedule')
 const lifecycle = require('./waterguard-stages')
 const { journal, liveScope } = require('./waterguard-journal')
@@ -385,14 +384,6 @@ async function runWaterguard (ctx, options = {}) {
       }
       return result(waiting(out?.reason ?? '仮部材の位置・状態・撤去結果を確認しています。', out?.code ?? 'WATERGUARD_REMOVAL_UNCONFIRMED'))
     }
-  }
-  // A log over the plot that the tree record could not reach (waterguard-canopy.js): one cut step, bounded tries.
-  const crown = !options.capacityOnly && prep.steps[0]?.kind !== 'cut' ? canopy.restedLogStep(ctx, state.origin) : null
-  if (crown) {
-    const out = await execute(ctx, crown, { origin: state.origin, beforeAction: log.beforeAction })
-    await log.afterAction(out)
-    canopy.noteCut(ctx, crown, out)
-    if (out?.status === 'completed') return result(working('拠点の上に残った木の原木を伐りました。', 'WATERGUARD_PROGRESS'))
   }
   // Levelling (cut) needs no material: the block is mined and the cell read back as air.
   if (prep.steps[0]?.kind === 'cut') {

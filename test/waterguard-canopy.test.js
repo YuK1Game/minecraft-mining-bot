@@ -127,3 +127,34 @@ test('a log the tree record gave up on becomes one Waterguard cut step, lowest f
   if (next) { world.cut(next.position); noteCut(ctx, next, { status: 'completed' }, { now: clock }) }
   assert.equal(ctx.shared.waterguardPlotTrees.rest[`${next?.position.x},${next?.position.y},${next?.position.z}`], undefined)
 })
+
+test('the expedition step cuts a given-up log before taking another tree, and counts its misses', async () => {
+  const { plotTreeStep, CUT_TRIES } = require('../src/modes/house/waterguard-canopy')
+  const world = receivedPlot(), { ctx, lines } = context(world)
+  let now = 0
+  const clock = () => now
+  const sent = []
+  const execute = async (c, step, options) => { sent.push(step); assert.equal(await options.beforeAction({}), true); return { status: 'blocked', code: 'WATERGUARD_CUT_UNREACHED' } }
+  assert.equal(await plotTreeStep(ctx, { now: clock, execute }), null, 'the first look takes a tree up as the record')
+  const given = ctx.shared.playerTree.logs
+  delete ctx.shared.playerTree // the record gave up on every log
+  for (let i = 0; i < CUT_TRIES; i++) {
+    now += 1000
+    const out = await plotTreeStep(ctx, { now: clock, execute })
+    assert.equal(out.phase, 'working')
+    assert.equal(ctx.shared.playerTree, undefined, 'no other tree is taken while a given-up log is due')
+  }
+  assert.deepEqual(sent.map(s => s.position), [given[0], given[0]])
+  assert.ok(lines.some(line => /拠点の上に残った木の原木 .* を伐れませんでした（WATERGUARD_CUT_UNREACHED）/.test(line)))
+  // A cut that lands: the log is gone from the rest.
+  now += 1000
+  const landing = async (c, step) => { world.cut(step.position); return { status: 'completed', serverConfirmed: true } }
+  const next = await plotTreeStep(ctx, { now: clock, execute: landing })
+  if (given.length > 1) {
+    assert.equal(next.phase, 'working')
+    assert.ok(lines.some(line => /拠点の上に残った木の原木を伐りました/.test(line)))
+  }
+  // Far from the plot nothing is done.
+  const far = context(world, { x: 15333.5 + 40, y: 78, z: 11513.5 })
+  assert.equal(await plotTreeStep(far.ctx, { now: clock, execute }), null)
+})

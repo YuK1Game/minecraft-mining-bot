@@ -186,7 +186,10 @@ function createDragonRuntime (ports) {
     }
     // A tree that was begun is cut down to its last log before other work (dragon-tree.js); a tree standing over the
     // base's plot is begun here (house/waterguard-canopy.js).
-    if (dim === 'overworld' && !shared.playerTree && !ports.threatened()) require('./house/waterguard-canopy').adoptPlotTree(ctx)
+    if (dim === 'overworld' && !shared.playerTree && !ports.threatened()) {
+      const crown = await require('./house/waterguard-canopy').plotTreeStep(ctx)
+      if (crown) { judge(...says.tree(1)); return crown }
+    }
     if (dim === 'overworld' && (shared.playerTree || shared.playerScaffoldDebt) && !ports.threatened()) {
       const logs = shared.playerTree?.logs?.length, felling = await finishTree(ctx)
       if (felling) { judge(...says.tree(logs)); return felling }
