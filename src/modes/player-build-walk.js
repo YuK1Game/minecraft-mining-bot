@@ -46,6 +46,7 @@ function arrival (done, target) {
   return at => (at && at.x === goal.x && at.y === goal.y && at.z === goal.z) || (typeof done === 'function' && done() === true)
 }
 
+const AIRBORNE_WAITS = 20
 async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted = () => false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), rounds = ROUNDS, plan = planBuildRouteAsync, limits = {}, memo = null }) {
   const { feet, block, walk } = ports
   const done = arrival(asked, target)
@@ -53,6 +54,14 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
   const centre = at => ({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 })
   const there = at => { const now = cell(); return !!now && now.x === at.x && now.y === at.y && now.z === at.z }
   const isAir = at => { const found = block(at.x, at.y, at.z); return found?.known === true && (AIR.test(found.name ?? '') || found.boundingBox !== 'block') }
+  // In the air: the feet off the half-block grid, or nothing solid under them.
+  const airborne = () => {
+    const at = feet()
+    if (!at || ![at.x, at.y, at.z].every(Number.isFinite)) return false
+    if (Math.abs(at.y * 2 - Math.round(at.y * 2)) > 0.02) return true
+    const under = block(Math.floor(at.x), Math.ceil(at.y - 0.01) - 1, Math.floor(at.z))
+    return under?.known === true && under.boundingBox !== 'block'
+  }
   const valid = record => sameFailure(ports, record)
   const refused = new Set(memo?.live('refused', valid)), barred = new Set(memo?.live('barred', valid))
   const remember = (kind, key, points, reason) => {
@@ -82,6 +91,11 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
   for (let round = 0; round < rounds && !aborted(); round++) {
     // On the rim of a block the own cell has no floor and no route starts from it: onto a full stand first (ledge-footing.js).
     // Leaves over the Bot's own feet are cut before a plan is made from that cell (player-scaffold-ports.js `freeBody`).
+    // A plan starts from where the Bot stands, not from where a jump that placed nothing has it for a moment. After a
+    // pillar step whose block was refused the next plan was made mid-air, one cell up: it asked for the next pillar
+    // step from a place with nothing under it, and the walk spent its six plans on that (ASCENT_SUPPORT_UNCONFIRMED and
+    // ASCENT_POSITION_UNCONFIRMED after every ASCENT_PLACEMENT_UNCONFIRMED: live 2026-12-01 07:52 JST, on the base's floor).
+    for (let wait = 0; wait < AIRBORNE_WAITS && !aborted() && airborne(); wait++) await sleep(100)
     await ports.freeBody?.()
     if (await ports.footing?.(target)) say('ブロックの縁に立っていたため、先に床のあるマスへ移りました')
     if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }
