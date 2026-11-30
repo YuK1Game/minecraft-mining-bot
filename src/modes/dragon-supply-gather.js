@@ -11,12 +11,13 @@ const { inside, leaveHouse } = require('./house/house-exit')
 const { openDoor } = require('./house/house-door')
 const { enclosedHome, indoors } = require('./house/house-outdoors')
 const { createBuildWalk } = require('./player-build-walk')
+const { walkableCells } = require('./player-drops')
 const { inYard } = require('../safety/house-protection')
 const { isWaterguardOrigin } = require('./house/waterguard-blueprint')
 const { localFeet } = require('./house/waterguard-access')
 const { sightPassable } = require('../actions/interaction-sight')
 const { isDryAccessPlant } = require('../actions/action-access')
-const { uncoverStone, walkStoneStand, hasStoneStand, canCollectBrokenStone, pickUpStone } = require('./dragon-stone-cover')
+const { uncoverStone, walkStoneStand, hasStoneStand, stoneStands, canCollectBrokenStone, pickUpStone } = require('./dragon-stone-cover')
 const { stoneFloor } = require('./stone-depth')
 const STONE_HEIGHTS = [0, 1, 2, -1], STONE_LOOK = 48
 const { mobRest } = require('./supply-mob-rest')
@@ -244,7 +245,11 @@ async function collect (ctx, name) {
       !rested.resting(p) && (name !== 'cobblestone' || exposedStone(ctx, p)) && (name !== 'log' || exposedLog(ctx, p)))
     // A stone is one of the six only with a place to take it from (dragon-stone-cover.js `stoneStands`): the nearest
     // STONE_LOOK stones are asked, so a cliff face of six does not send the Bot on a trip.
-    const takeable = p => canCollectBrokenStone(ctx.getBlock, p, ctx.getFeet()) && ctx.hands.canMine(p) || hasStoneStand(ctx, p, STONE_HEIGHTS, { forPickup: true })
+    // …and a walk to that place: the cells walked to from the feet. From a cell with no walk at all (a ledge, a pillar)
+    // every place counts, as before.
+    let reach = null
+    if (name === 'cobblestone') { const feet = ctx.getFeet(), cells = feet ? walkableCells({ ...feet, y: feet.y + 1.62 }, ctx.getBlock, ctx.runtime.host?.()?.world?.revision?.()) : null; reach = cells?.size > 1 ? cells : null }
+    const takeable = p => canCollectBrokenStone(ctx.getBlock, p, ctx.getFeet()) && ctx.hands.canMine(p) || hasStoneStand(ctx, p, STONE_HEIGHTS, { forPickup: true, reach })
     const six = []
     if (name === 'cobblestone') { for (const p of cells.slice(0, STONE_LOOK)) { if (takeable(p)) six.push(p); if (six.length >= 6) break } } else six.push(...cells.slice(0, 6))
     for (const seen of six) {
@@ -280,7 +285,7 @@ async function collect (ctx, name) {
       }
       if (name === 'cobblestone') {
         const ready = () => canCollectBrokenStone(ctx.getBlock, target, ctx.getFeet()) && ctx.hands.canMine(target)
-        if (!ready()) await walkStoneStand(ctx, target, ready, STONE_HEIGHTS, { forPickup: true })
+        if (!ready()) await walkStoneStand(ctx, target, ready, STONE_HEIGHTS, { forPickup: true, reach })
         if (!ready()) { left(); continue }
       } else {
         await approach(ctx, trunk ? { x: target.x, y: trunk[0].y, z: target.z } : target, house ? indoors(ctx) : null)
@@ -319,6 +324,22 @@ async function collect (ctx, name) {
     }
     if (name === 'cobblestone' && ctx.runtime.raw().dimension === 'overworld' &&
         await uncoverStone(ctx, { findCells, rested, skip })) return
+    // Stone in view and no walk to any of it: the dig-and-build way to the nearest place a stone is taken from,
+    // before a trip elsewhere. A stone it does not lead to rests like one that was not taken.
+    if (name === 'cobblestone' && !six.length && typeof ctx.hands?.block === 'function') {
+      for (const p of cells.slice(0, STONE_LOOK)) {
+        const stand = stoneStands(ctx, p, STONE_HEIGHTS, { forPickup: true }).next().value
+        if (!stand) continue
+        const at = { x: Math.floor(stand.x), y: Math.floor(stand.y), z: Math.floor(stand.z) }
+        ctx.log?.(`プレイヤーモード: 見えている石へ歩く道がないため、掘る・積む道で石 (${p.x}, ${p.y}, ${p.z}) の前へ向かいます`)
+        const build = createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared.playerHouse, log: ctx.log })
+        let went = null
+        try { went = await build(at, { done: cell => cell.x === at.x && cell.y === at.y && cell.z === at.z, aborted: ctx.cancelled }) } catch { went = null }
+        if (ctx.cancelled() || went?.ok === true) return
+        rested.miss(p, 0, 0)
+        break
+      }
+    }
   }
   if (oreSearch) {
     if (name === 'obsidian' && await coolLava(ctx, findCells(ctx, lake))) return

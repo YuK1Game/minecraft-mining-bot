@@ -28,3 +28,16 @@ test('a stone high in a cliff face, with nowhere to stand within reach of it, ha
   assert.equal(hasStoneStand(ctx, { x: 2, y: 70, z: 0 }, [0, 1, 2, -1], { forPickup: true }), false)
   assert.equal(hasStoneStand(ctx, { x: 2, y: 65, z: 0 }, [0, 1, 2, -1], { forPickup: true }), true, 'the foot of the same cliff has one')
 })
+
+// Live 2026-11-30 14:33 JST: six stones with a place each, no walk to any of the places, six refusals in 90 ms.
+test('with the cells a walk leads to, a place across a gap is not one', () => {
+  const { walkableCells } = require('../src/modes/player-drops')
+  // Two floors at y 64: x -4..0 where the Bot stands, x 4..8 beyond a gap three wide; the stone stands on the far one.
+  const cells = []
+  for (let z = -2; z <= 2; z++) { for (let x = -4; x <= 0; x++) cells.push([x, 64, z]); for (let x = 4; x <= 8; x++) cells.push([x, 64, z]) }
+  const ctx = world([...cells, [6, 65, 0]])
+  const reach = walkableCells({ x: 0.5, y: 65 + 1.62, z: 0.5 }, ctx.getBlock)
+  assert.ok(reach.size > 1)
+  assert.equal(hasStoneStand(ctx, { x: 6, y: 65, z: 0 }, [0, 1, 2, -1], { forPickup: true }), true, 'a place there is')
+  assert.equal(hasStoneStand(ctx, { x: 6, y: 65, z: 0 }, [0, 1, 2, -1], { forPickup: true, reach }), false, 'no walk leads to it')
+})

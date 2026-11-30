@@ -72,12 +72,16 @@ function canCollectBrokenStone (getBlock, target, feet) {
 // place for any of them in 100 ms (「stone … を掘れなかったため、しばらくほかを先に試します」 six at a time, 32 in half an
 // hour), and went on a trip of 56 m for four cobblestone with stone all round (live 2026-11-30 13:49 JST). The
 // gathering now asks `hasStoneStand` before a stone is one of its six.
-function * stoneStands (ctx, target, heights, { forPickup = false } = {}) {
+// `reach` (the cells walked to from the feet, player-drops.js `walkableCells`) keeps only the places a walk leads to:
+// from a ledge or a pit the six stones had places, no walk led to any (six refusals in 90 ms, live 14:33 JST), and
+// the trip began as before. With no walk to any, the gathering takes the dig-and-build way to the nearest place.
+function * stoneStands (ctx, target, heights, { forPickup = false, reach = null } = {}) {
   const start = ctx.getFeet(), world = { getBlock: ctx.getBlock }
   const faceCenter = { x: target.x + 0.5, y: target.y, z: target.z + 0.5 }
   const stands = OFFSETS.flatMap(([dx, dz]) => heights.map(dy => ({ x: target.x + dx, y: target.y + dy, z: target.z + dz })))
     .sort((a, b) => distance(a, faceCenter) - distance(b, faceCenter) || distance(a, start) - distance(b, start))
   for (const stand of stands) {
+    if (reach && !reach.has(cellKey(stand.x, stand.y, stand.z))) continue
     if (!standable(ctx.getBlock, stand.x, stand.y, stand.z)) continue
     const feet = { x: stand.x + 0.5, y: stand.y, z: stand.z + 0.5 }
     if (forPickup && !canCollectBrokenStone(ctx.getBlock, target, feet)) continue
@@ -88,9 +92,9 @@ function * stoneStands (ctx, target, heights, { forPickup = false } = {}) {
 }
 const hasStoneStand = (ctx, target, heights, options) => !stoneStands(ctx, target, heights, options).next().done
 
-async function walkStoneStand (ctx, target, usableHere, heights, { forPickup = false } = {}) {
+async function walkStoneStand (ctx, target, usableHere, heights, { forPickup = false, reach = null } = {}) {
   let attempts = 0
-  for (const feet of stoneStands(ctx, target, heights, { forPickup })) {
+  for (const feet of stoneStands(ctx, target, heights, { forPickup, reach })) {
     if (ctx.cancelled() || attempts >= 3) return false
     attempts++
     if (await ctx.hands.walk(feet) && usableHere()) return true
