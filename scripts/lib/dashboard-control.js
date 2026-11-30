@@ -81,13 +81,21 @@ function createDashboardManager ({ workspaceRoot, apiPort, defaultProfile = 'mai
   }
   const publicState = live => ({ processId: childId, managed: !!child, phase: live?.phase || phase, profile, auth: auth && auth.expiresAt > now() ? auth : null, realms,
     message, live: live ?? null, canLaunch: !child && !launching && !live, reconnect: reconnectState() })
+  const LATE_MS = 15000
+  let lastLive = null, lastLiveAt = 0
   function snapshot () {
     if (observing) return observing
-    const task = requestBot({ apiPort }).then(live => {
-      const s = publicState(live)
-      if (live.realm) { s.auth = null; s.realms = [] }
-      return s
-    }, err => ({ ...publicState(null), incompatible: err.code !== 'ECONNREFUSED', message: message ?? (err.code === 'ECONNREFUSED' ? null : 'Botの操作APIが利用できません。旧版のBotは更新・再起動してください。') }))
+    const shown = live => { const s = publicState(live); if (live.realm) { s.auth = null; s.realms = [] } return s }
+    const task = requestBot({ apiPort }).then(live => { lastLive = live; lastLiveAt = now(); return shown(live) }, err => {
+      // One status answer that is late (the Bot's own work held its loop for a second, or it is restarting) is not an
+      // old Bot: it was shown as 「Botの操作APIが利用できません。旧版のBotは更新・再起動してください。」 and the whole panel
+      // went offline for that look (user 2026-11-30 23:35 JST: 「たびたび…エラー出るのなに？」). The last received state
+      // stays for LATE_MS; after that the message says the answer is late. Only a Bot that answers in another form is
+      // asked to be updated.
+      const refused = err.code === 'ECONNREFUSED', old = err.code === 'INCOMPATIBLE_BOT'
+      if (!refused && !old && lastLive && now() - lastLiveAt < LATE_MS) return { ...shown(lastLive), delayed: true }
+      return { ...publicState(null), incompatible: old, message: message ?? (refused ? null : old ? 'Botの操作APIが利用できません。旧版のBotは更新・再起動してください。' : 'Botの応答が届きません（処理中か再起動中です）。しばらくすると戻ります。') }
+    })
     observing = task.finally(() => { observing = null })
     return observing
   }

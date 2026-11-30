@@ -89,3 +89,23 @@ test('dashboard-control-manager: storage route cannot tunnel arbitrary commands 
   }
   assert.deepEqual(f.requests, []); assert.deepEqual(f.spawns, [])
 })
+
+// User 2026-11-30 23:35 JST: 「たびたびBotの操作を受け付けませんとかいうエラー出るのなに？」 A status answer that was late
+// by a second was shown as an old Bot to be updated, and the panel went offline for that look.
+test('a late status answer keeps the last received state; only after fifteen seconds is it said, and never as an old Bot', async () => {
+  let clock = 1000, answer = async () => ({ protocol: 1, phase: 'spawned', realm: { id: '1', name: 'r' } })
+  const manager = createDashboardManager({ workspaceRoot: '/test/work', apiPort: 3000, occupied: async () => false, now: () => clock, requestBot: () => answer() })
+  assert.equal((await manager.snapshot()).phase, 'spawned')
+  const late = Object.assign(new Error('late'), { code: 'RESULT_UNKNOWN' })
+  answer = async () => { throw late }
+  clock += 2000
+  const kept = await manager.snapshot()
+  assert.equal(kept.phase, 'spawned'); assert.equal(kept.delayed, true); assert.equal(kept.incompatible, undefined)
+  clock += 20000
+  const gone = await manager.snapshot()
+  assert.equal(gone.live, null); assert.equal(gone.incompatible, false)
+  assert.match(gone.message, /応答が届きません/)
+  answer = async () => { throw Object.assign(new Error('old'), { code: 'INCOMPATIBLE_BOT' }) }
+  const old = await manager.snapshot()
+  assert.equal(old.incompatible, true); assert.match(old.message, /旧版のBot/)
+})
