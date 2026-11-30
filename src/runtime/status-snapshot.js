@@ -12,7 +12,8 @@ function createStatusSnapshot (rt) {
       inventoryConfidence: { known: !rt.host.shared.inventoryUncertain, unresolved: rt.host.shared.inventoryUncertain ?? null },
       vitals: structuredClone(rt.host.shared.vitals ?? {}),
       userBehaviors: rt.userBehaviorSnapshot(),
-      quarry: rt.quarrySnapshot({ detail: false })
+      quarry: rt.quarrySnapshot({ detail: false }),
+      worldClock: rt.require('./runtime/world-clock').overworldClock(rt.host.shared, rt.raw().dimension)
     }
   }
   function getSnapshot () {

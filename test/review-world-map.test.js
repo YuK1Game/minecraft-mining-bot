@@ -126,3 +126,17 @@ test('敵の位置は種類と座標だけを最大64体まで管理画面へ渡
   assert.deepEqual(sanitizeCachedStatus(live, { apiAvailable: true }).hostiles, [{ type: 'creeper', x: 1.5, y: 70, z: -3 }])
   assert.deepEqual(sanitizeCachedStatus(live, { apiAvailable: false }).hostiles, [])
 })
+
+test('受信したオーバーワールドの時計だけを、受信時刻つきで管理画面へ渡す', () => {
+  const { overworldClock } = require('../src/runtime/world-clock')
+  const { clockMark } = require('../scripts/lib/dashboard-world-clock')
+  const { sanitizeStatus } = require('../scripts/lib/dashboard-state')
+  const at = '2026-11-30T16:00:00.000Z'
+  const shared = { worldClocks: { 1: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 13500, paused: false, observedAt: at } } }
+  assert.deepEqual(overworldClock(shared, 'nether'), { time: 13500, paused: false, observedAt: at, source: 'server_sync_world_clocks' })
+  assert.deepEqual(overworldClock({ worldTime: { ticks: 100, source: 'server_set_time', observedAt: at } }, 'overworld').time, 100)
+  assert.equal(overworldClock({ worldTime: { ticks: 100, source: 'server_set_time' } }, 'nether'), null)
+  assert.equal(overworldClock({}, 'overworld'), null)
+  assert.equal(clockMark({ time: 5 }), null)
+  assert.deepEqual(sanitizeStatus({ phase: 'spawned', health: 20, worldClock: overworldClock(shared, 'overworld') }).worldClock, { time: 13500, paused: false, observedAt: at })
+})

@@ -11,7 +11,7 @@
   const title = element('div', 'panel-title')
   const icon = element('span', 'title-icon', '🗺'); icon.setAttribute('aria-hidden', 'true')
   const heading = element('h2', '', 'マップ'); heading.id = 'map-heading'
-  const where = element('span', 'chip map-where', '—'); where.title = '記録している次元'
+  const where = element('span', 'chip map-where', '—'); where.title = '記録している次元と、受信したゲーム内の時刻'
   const scaleLabel = element('span', 'map-scale mono', '')
   title.append(icon, heading, where, scaleLabel)
   const view = element('div', 'map-view')
@@ -24,9 +24,24 @@
   const DIMENSIONS = { overworld: '地上', nether: 'ネザー', end: 'エンド' }
   const ZOOMS = [8, 4, 2, 1, 0.5, 0.25, 0.125] // screen pixels per block
   const SHADE = [180, 220, 255] // lower / level / higher than the block to the north
-  let info = null, zoom = 3, center = null, follow = true, bot = null, hostiles = []
+  let info = null, zoom = 3, center = null, follow = true, bot = null, hostiles = [], clock = null
   const MOBS = { zombie: 'ゾンビ', husk: 'ハスク', drowned: 'ドラウンド', zombie_villager: '村人ゾンビ', skeleton: 'スケルトン', stray: 'ストレイ', bogged: 'ボグド', creeper: 'クリーパー', spider: 'クモ', cave_spider: '洞窟グモ', enderman: 'エンダーマン', witch: 'ウィッチ', slime: 'スライム', phantom: 'ファントム', pillager: 'ピリジャー', vindicator: 'ヴィンディケーター', silverfish: 'シルバーフィッシュ', breeze: 'ブリーズ', blaze: 'ブレイズ', ghast: 'ガスト', magma_cube: 'マグマキューブ', piglin_brute: 'ピグリンブルート', hoglin: 'ホグリン', wither_skeleton: 'ウィザースケルトン', guardian: 'ガーディアン', ender_dragon: 'エンダードラゴン', shulker: 'シュルカー' }
   const mobName = type => MOBS[type] ?? type
+  // Received overworld clock → time of day (0 = 6:00, 6000 = noon, 13000 = night falls, 23000 = dawn).
+  function dayTime () {
+    if (!clock) return null
+    const elapsed = clock.paused ? 0 : Math.max(0, Date.now() - Date.parse(clock.observedAt)) / 50
+    return (((clock.time + Math.floor(elapsed)) % 24000) + 24000) % 24000
+  }
+  function dayPhase (t) {
+    if (t == null) return null
+    const hours = Math.floor((t / 1000 + 6) % 24), minutes = Math.floor((t % 1000) * 0.06)
+    const clockText = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+    if (t < 12000) return { label: `☀ 昼 ${clockText}`, dark: 0 }
+    if (t < 13000) return { label: `🌇 夕方 ${clockText}`, dark: (t - 12000) / 1000 }
+    if (t < 23000) return { label: `🌙 夜 ${clockText}`, dark: 1 }
+    return { label: `🌅 明け方 ${clockText}`, dark: (24000 - t) / 1000 }
+  }
   const regions = new Map() // `${rx},${rz}` → { version, canvas, height, color }
   const loading = new Set()
   let frame = 0
@@ -96,6 +111,10 @@
       const [hx, hz] = toScreen(house.x, house.z), hs = Math.max(house.size * ppb, 7)
       ctx.lineWidth = 2; ctx.strokeStyle = '#3b6fd4'; ctx.strokeRect(hx, hz, hs, hs)
     }
+    const phase = info.map?.dimension === 'overworld' || !info.map ? dayPhase(dayTime()) : null
+    if (phase?.dark) { ctx.fillStyle = `rgba(8, 14, 48, ${0.5 * phase.dark})`; ctx.fillRect(0, 0, w, h) }
+    const dimensionLabel = info?.map ? DIMENSIONS[info.map.dimension] ?? info.map.dimension : '未記録'
+    where.textContent = phase ? `${dimensionLabel} ${phase.label}` : dimensionLabel
     for (const m of hostiles) {
       const [mx, mz] = toScreen(m.x, m.z)
       if (mx < -6 || mz < -6 || mx > w + 6 || mz > h + 6) continue
@@ -151,9 +170,9 @@
       }
       const status = statusRes.ok ? await statusRes.json() : null, p = status?.position
       hostiles = status?.online && Array.isArray(status.hostiles) ? status.hostiles : []
+      clock = status?.online && status.worldClock?.observedAt ? status.worldClock : null
       bot = p && Number.isFinite(p.x) && Number.isFinite(p.z) ? { x: p.x, z: p.z } : null
       if (!center || follow) center = bot ? { x: bot.x, z: bot.z } : info?.house ? { x: info.house.x, z: info.house.z } : center
-      where.textContent = info?.map ? DIMENSIONS[info.map.dimension] ?? info.map.dimension : '未記録'
       schedule()
     } catch {}
   }

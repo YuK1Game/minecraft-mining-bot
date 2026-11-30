@@ -134,4 +134,5 @@ npm run test:review
 - 経路: `GET /api/map/info`（最新に書かれた Realm・次元の区画一覧・色・本拠点）と `GET /api/map/region?realm&dimension&rx&rz`（区画ファイル）。`scripts/lib/dashboard-map.js`。
 - 表示: 北の列より高ければ明るく、低ければ暗く（地図アイテムと同じ陰影）、水は深いほど暗い。赤丸が Bot、青い枠が本拠点（`.local/player-house.json` の 17×17）。ホイールで拡大縮小、ドラッグで移動、ダブルクリックで Bot 追従に戻る。カーソルで座標と地表の高さ。ボタンは足さない。
 - 敵: Bot が追跡している敵（`entities.snapshot({kind:'hostile'})`、最大64体）を状態の `mapHostiles` で渡し、紫の点（クリーパーは緑）で描く。カーソルを近づけると種類と高さ。ダッシュボードが Bot の状態を読む間隔（5秒）ごとに更新。
+- 昼夜: 受信したオーバーワールドの時計（`src/runtime/world-clock.js`、sync_world_clocks か set_time）を状態の `worldClock` で渡す。画面側で受信からの経過を足してゲーム内時刻を出し、見出しのチップに「☀ 昼 / 🌇 夕方 / 🌙 夜 / 🌅 明け方」と時刻を表示、夜は地図を暗くする。時計を受信していないときは出さない。
 - `src/host/` と `scripts/dashboard.js` を変えたので、反映には Bot とダッシュボードの再起動が必要。
