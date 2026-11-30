@@ -142,6 +142,24 @@ function reservedCell (progress, p) {
 
 // Fill from the received ground upwards. The rim also supplies the first
 // upper slab's side face, and keeps floor water out of the outside walkways.
+// True when the open cell is part of a pocket of at most POCKET cells closed in by ground or cobblestone on every side,
+// above and below: nothing stands in it and no stand reaches it.
+const POCKET = 24
+function sealedPocket (getBlock, start) {
+  const wall = b => ground(b) || b?.known === true && b.name === 'minecraft:cobblestone' && b.boundingBox === 'block'
+  const seen = new Set([key(start)]), queue = [start]
+  for (let index = 0; index < queue.length; index++) {
+    const at = queue[index]
+    for (const [ox, oy, oz] of [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+      const next = { x: at.x + ox, y: at.y + oy, z: at.z + oz }, b = getBlock(next.x, next.y, next.z)
+      if (wall(b) || seen.has(key(next))) continue
+      if (!open(b) || seen.size >= POCKET) return false
+      seen.add(key(next)); queue.push(next)
+    }
+  }
+  return true
+}
+
 function preparationSteps (origin, getBlock) {
   const result = []
   const floor = new Set(model.plan(origin).floor.map(step => key(step.position))), planned = new Set()
@@ -177,6 +195,10 @@ function preparationSteps (origin, getBlock) {
       // reaches it: it is ground already. Two such pockets stood the build at 227 of 233 (live 2026-11-30 05:22-05:52 JST,
       // ground:15331,76,11506 and ground:15337,75,11506, each PLACEMENT_UNREACHED three times).
       if (y < top && [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].every(([ox, oy, oz]) => { const b = getBlock(position.x + ox, y + oy, position.z + oz); return ground(b) || b?.known === true && b.name === 'minecraft:cobblestone' && b.boundingBox === 'block' })) continue
+      // …and a run of such cells, sealed as one: five open cells in a row under the laid floor (ground:15325..15328,76,11521
+      // and 15326,76,11520), each with the next open cell beside it and so not "sealed on every side", stood the expansion
+      // on 「施工場所までの安全な経路とクリック面を確認します」 (live 2026-11-30 22:08-22:13 JST).
+      if (y < top && sealedPocket(getBlock, position)) continue
       const below = getBlock(position.x, y - 1, position.z)
       if (ground(below) || planned.has(key({ ...position, y: y - 1 }))) {
         result.push({ id: `ground:${key(position)}`, kind: 'ground', item: 'cobblestone', nativeItem: 'minecraft:cobblestone', position, cells: [position], component: 'site.ground', stage: 'B0' })

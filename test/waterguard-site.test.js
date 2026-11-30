@@ -152,3 +152,19 @@ test('a hole that goes on below the plot\'s three ground layers is filled from i
   const deep = site.preparationSteps(origin, f.getBlock)
   assert.equal(deep.code, 'WATERGUARD_GROUND_UNSUPPORTED')
 })
+
+// Live 2026-11-30 22:08-22:13 JST: ground:15325..15328,76,11521 and 15326,76,11520, open cells in a row under the laid
+// floor, each PLACEMENT_UNREACHED three times.
+test('a run of open cells sealed under the floor is ground already; the same run with a way out is filled', () => {
+  const f = flat(), origin = { x: 0, y: 64, z: 0, blueprint: model.ID, rotation: 0 }
+  // Two below the floor's own fill, deep inside the plot: four cells in a row and one beside them.
+  const run = [[5, 62, 8], [6, 62, 8], [7, 62, 8], [8, 62, 8], [6, 62, 7]].map(([x, y, z]) => ({ x, y, z }))
+  for (const at of run) f.set(at, received('air'))
+  const sealed = site.preparationSteps(origin, f.getBlock)
+  assert.equal(sealed.blocked, null)
+  assert.deepEqual(sealed.steps.filter(step => step.position.y === 62).map(step => step.id), [])
+  // Opened to the sky: a shaft from one of them up through the ground.
+  f.set({ x: 8, y: 63, z: 8 }, received('air'))
+  const ids = site.preparationSteps(origin, f.getBlock).steps.map(step => step.id)
+  assert.ok(ids.includes('ground:5,62,8') && ids.includes('ground:8,63,8'), ids.join(' '))
+})
