@@ -120,4 +120,9 @@ test('敵の位置は種類と座標だけを最大64体まで管理画面へ渡
   assert.deepEqual(marks[0], { type: 'creeper', x: 1.5, y: 70, z: -3 })
   assert.deepEqual(hostileMarks('x'), [])
   assert.deepEqual(sanitizeStatus({ phase: 'spawned', health: 20, mapHostiles: list.slice(0, 1) }).hostiles, [{ type: 'creeper', x: 1.5, y: 70, z: -3 }])
+  // 管理画面の /api/status は保存形を sanitizeCachedStatus で再検査して返すため、そこでも敵が残ること。
+  const { sanitizeCachedStatus } = require('../scripts/lib/dashboard-state')
+  const live = sanitizeStatus({ phase: 'spawned', health: 20, mapHostiles: list.slice(0, 1) }, { observedAt: '2026-11-30T14:40:00.000Z' })
+  assert.deepEqual(sanitizeCachedStatus(live, { apiAvailable: true }).hostiles, [{ type: 'creeper', x: 1.5, y: 70, z: -3 }])
+  assert.deepEqual(sanitizeCachedStatus(live, { apiAvailable: false }).hostiles, [])
 })
