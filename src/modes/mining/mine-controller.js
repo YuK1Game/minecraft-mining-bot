@@ -283,7 +283,9 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   }
   if(branch.vein){
     const out=await workVein(ctx,branch)
-    if(!received(out) && out?.code && ctx.shared){
+    // A step that advanced (one ore taken, `partial`) is not a stop: said as one, 「鉱脈の処理が止まっています（code=MINE_VEIN_ADVANCED…）」
+    // stood on the dashboard while the vein went on (user 2026-11-30 22:30 JST: 「これなに？」).
+    if(!received(out) && out?.status!=='partial' && out?.code && ctx.shared){
       const sig=`vein:${out.code}:${out.detail??''}`
       if(ctx.shared.mineVeinFailSaid!==sig){
         ctx.shared.mineVeinFailSaid=sig
