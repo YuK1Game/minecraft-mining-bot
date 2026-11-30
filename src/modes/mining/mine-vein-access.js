@@ -14,12 +14,18 @@ function veinLayer(branch){
   return layer && vein.anchor?.y===layer.y && Math.abs(vein.returnTo?.y-layer.y)<=0.5001 ? layer.id : null
 }
 
+// The place the pocket was entered from, as the centre of its cell. The record is the feet as they stood (up to 0.2
+// off the centre of a corridor cell); walked back to as it stood, the walk settled within its own arrival distance
+// of that point, 0.204 from it, and the position check (0.2) refused it on every look: 「鉱脈の回収と埋戻しを進めます」
+// MINE_POSITION_UNCONFIRMED for ten minutes with the pocket open (live 2026-11-30 18:49-18:59 JST).
+const returnCell=vein=>({x:Math.floor(vein.returnTo.x)+0.5,y:vein.returnTo.y,z:Math.floor(vein.returnTo.z)+0.5})
+
 // Pockets are bounded additions to a corridor, not general route nodes. First
 // walk out through that received opening; then use the fixed mine route.
 async function pocketExit(ctx,branch,layer){
   const vein=branch.vein,feet=ctx.getFeet(),y=branch.plan.layers.find(p=>p.id===layer).y
   const near=insideMine(ctx,branch) && Math.abs(feet.y-y)<=0.6 && [...vein.opened,...vein.frontier].some(p=>p.x===Math.floor(feet.x) && p.z===Math.floor(feet.z))
-  return near ? walkCell(ctx,branch,vein.returnTo,'vein_return') : {...results.completed('MINE_OUTSIDE_POCKET'),serverConfirmed:true}
+  return near ? walkCell(ctx,branch,returnCell(vein),'vein_return') : {...results.completed('MINE_OUTSIDE_POCKET'),serverConfirmed:true}
 }
 
 async function reachVein(ctx,branch,layer){
@@ -27,7 +33,7 @@ async function reachVein(ctx,branch,layer){
   if(!received(out))return out
   const reached=await reachLayer(ctx,branch,layer)
   if(!received(reached))return reached
-  return walkLayer(ctx,branch,layer,branch.vein.returnTo)
+  return walkLayer(ctx,branch,layer,returnCell(branch.vein))
 }
 
 // A death may lose the fill blocks while the durable opening remains. The
@@ -71,4 +77,4 @@ async function prepareVeinReturn(ctx,branch){
   return reachVein(ctx,branch,layer)
 }
 
-module.exports={veinLayer,prepareVeinReturn}
+module.exports={veinLayer,prepareVeinReturn,returnCell}
