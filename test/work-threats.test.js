@@ -34,8 +34,8 @@ test('evaluateThreats caps a non-creeper avoidance radius at 8 m during player p
 
 test('every runtime state that sets the threat policy also carries playerPlay (live 2026-11-17 17:44-17:52 JST)', () => {
   const { threatFields } = require('../src/safety/threat-policy')
-  assert.deepEqual(threatFields({ autoWanted: true, playerWanted: true }), { threatPolicy: 'online_learning', playerPlay: true })
-  assert.deepEqual(threatFields({}), { threatPolicy: 'balanced_mining', playerPlay: false })
+  assert.deepEqual(threatFields({ autoWanted: true, playerWanted: true }), { threatPolicy: 'online_learning', playerPlay: true, battleReady: false })
+  assert.deepEqual(threatFields({}), { threatPolicy: 'balanced_mining', playerPlay: false, battleReady: false })
   const fs = require('node:fs')
   const { runtimeSource } = require('./helpers/runtime-source')
   const sources = [runtimeSource(), fs.readFileSync(require.resolve('../src/runtime/idle-safety-runtime.js'), 'utf8')]

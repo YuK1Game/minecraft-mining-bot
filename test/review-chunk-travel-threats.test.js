@@ -183,3 +183,31 @@ test('escapePaused allows stepping away from a non-creeper outside 3m while stil
   const closeState = { ...closeZ.state, entityStats: { unknownPositions: 0 } }
   assert.equal(chunkTravelAvoidance({ state: closeState, attackExposure: exposed, escapePaused: true }).code, 'NEARBY_THREAT')
 })
+
+// Owner 2026-12-01 02:33 JST: armed and armoured, the Bot walks on past a zombie or a skeleton it cannot reach instead of
+// standing until it is gone (live 01:49-01:52 JST: three under an overhang 5-9 m off, every step refused).
+test('an armed and armoured Bot with its health up walks past a zombie or skeleton; creepers, low health and an unready Bot keep the old rule', () => {
+  const exposed = () => ({ intercept: true, unknown: false })
+  for (const type of ['zombie', 'skeleton']) {
+    const f = fixture(actor(type, 4.4))
+    assert.equal(f.clear({ attackExposure: exposed }), false, `${type}: as before without the kit`)
+    f.state.battleReady = true
+    assert.equal(f.clear({ attackExposure: exposed }), true, `${type}: walks on`)
+    assert.equal(f.clear({ attackExposure: () => ({ intercept: true, unknown: true }) }), true, `${type}: an unsearched attack route does not hold it either`)
+    f.state.health = 11
+    assert.equal(f.clear({ attackExposure: exposed }), false, `${type}: below 12 health the old rule`)
+  }
+  const c = fixture(actor('creeper', 4.4))
+  c.state.battleReady = true
+  assert.equal(c.clear({ attackExposure: exposed }), false, 'a creeper keeps its distance rule')
+})
+
+test('battleReady reads four iron-or-better armour slots and a sword of stone or better from the received inventory', () => {
+  const { battleReady } = require('../src/safety/threat-policy')
+  const store = (armour, main, revision) => ({ revision: () => revision, slotInfo: (container, slot) => ({ name: container === 'armor' ? armour[slot] : main[slot] }) })
+  const iron = ['helmet', 'chestplate', 'leggings', 'boots'].map(piece => `minecraft:iron_${piece}`)
+  assert.equal(battleReady({ inventoryStore: store(iron, ['minecraft:cobblestone', 'minecraft:stone_sword'], 1) }), true)
+  assert.equal(battleReady({ inventoryStore: store(iron, ['minecraft:wooden_sword'], 2) }), false, 'a wooden sword is not enough')
+  assert.equal(battleReady({ inventoryStore: store([...iron.slice(0, 3), 'minecraft:leather_boots'], ['minecraft:stone_sword'], 3) }), false, 'one leather piece is not the set')
+  assert.equal(battleReady({}), false)
+})

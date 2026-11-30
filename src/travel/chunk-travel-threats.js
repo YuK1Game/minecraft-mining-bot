@@ -17,7 +17,7 @@ function segmentDistance (point, from, to) {
 // This is only the private chunk-move admission rule. Attack access and its
 // profiles remain the existing combat evaluator; creeper blast margins remain
 // the existing distance corridor even when a walk route or sight is blocked.
-const STILL_CREEPER_RADIUS = 4.5
+const STILL_CREEPER_RADIUS = 4.5, BATTLE_HEALTH = 12
 const creeperRadius = entry => entry.standingStill === true ? Math.min(entry.dangerRadius, STILL_CREEPER_RADIUS) : entry.dangerRadius
 
 function chunkTravelThreatsClear ({ state, previous, next, risk, attackExposure, waterExit = false, escapePaused = false, onReject = null } = {}) {
@@ -90,6 +90,12 @@ function chunkTravelThreatsClear ({ state, previous, next, risk, attackExposure,
       const verdict = attackExposure(before.actor, { ...state, position: { ...position } })
       if (verdict?.then) { void Promise.resolve(verdict).catch(() => {}); return false }
       if (typeof verdict?.unknown !== 'boolean' || !resolve(entry, pins.get(id(entry.runtimeId)))) return false
+      // An armed and armoured Bot (safety/threat-policy.js `battleReady`) with its health up does not wait for a zombie
+      // or a skeleton to go away: it walks, and the combat that has the first say takes the enemy when it comes. With
+      // three of them under an overhang 5-9 m off, none to be reached, every step was refused and the Bot in full iron
+      // stood for three and a half minutes under 「現在の敵を避けて歩ける状態になるまで待ちます」 (live 2026-12-01
+      // 01:49-01:52 JST; the owner's rule: enemies are killed fast, not waited out). Creepers keep their own rule above.
+      if (state.battleReady === true && Number(state.health) >= BATTLE_HEALTH && before.entityType !== 'minecraft:creeper') continue
       if (verdict.intercept !== false) {
         // When idle escape is paused after 3 no-route failures without taking damage (live 2026-11-25:
         // a zombie 2.8 blocks below on a cliff at 4.4 m trapped long-travel for 8+ min), allow non-creeper
