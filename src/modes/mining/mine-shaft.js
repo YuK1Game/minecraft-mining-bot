@@ -133,6 +133,22 @@ async function climb (ctx,branch,to,{midLadderStop=false,gap=null}={}) {
     if(!received(mounted))return mounted
     from={...ctx.getFeet()}
   }
+  // Part way down, off the ladder and not beside it (a pocket dug beside the shaft, a correction onto a ledge): the
+  // ladder takes a body only from its own column or a cell next to it, and answered LADDER_LANDING_NOT_ADJACENT on every
+  // look. The Bot stood diagonal to the ladder at Y84, one step from the cell beside it, for 36 minutes (live 2026-11-30
+  // 17:44-18:21 JST). It walks to a cell beside the ladder on its own level first; where there is none the ladder's
+  // answer stands as before.
+  if(!midLadderStop && !besideLadder(from,shaft.ladder)){
+    const y=Math.floor(from.y+0.001)
+    const stands=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dz])=>({x:shaft.ladder.x+dx,y,z:shaft.ladder.z+dz}))
+      .filter(c=>solid(at(ctx,{...c,y:y-1})) && open(at(ctx,c)) && open(at(ctx,{...c,y:y+1})))
+      .sort((p,q)=>Math.hypot(p.x+0.5-from.x,p.z+0.5-from.z)-Math.hypot(q.x+0.5-from.x,q.z+0.5-from.z))
+    if(stands.length){
+      const mounted=await walkCell(ctx,branch,{x:stands[0].x+0.5,y,z:stands[0].z+0.5},'ladder_side')
+      if(!received(mounted))return mounted
+      from={...ctx.getFeet()}
+    }
+  }
   const column={x:shaft.ladder.x,z:shaft.ladder.z}
   return action(ctx,branch,{kind:'ladder_move',from,to},()=>ctx.minePorts.ladderMove({column,from,to,...(midLadderStop?{midLadderStop:true}:{}),...(gap!=null?{gapRungs:[gap]}:{}),operationId:`${branch.plan.id}:${from.y}:${to.y}`},{signal:ctx.signal}),()=>midLadderStop ? (Math.floor(ctx.getFeet().x)===column.x && Math.floor(ctx.getFeet().z)===column.z && ctx.getFeet().y-to.y>=-0.28 && ctx.getFeet().y-to.y<=(to.y>from.y?1.1:0.28)) : feetAt(ctx,to))
 }

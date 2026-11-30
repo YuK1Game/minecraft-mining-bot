@@ -406,3 +406,23 @@ test('a rung lost in the middle of a finished shaft is mended from the rung belo
   const past = w.climbs.slice(climbsBefore).filter(request => Math.min(request.from.y, request.to.y) < lost.y && Math.max(request.from.y, request.to.y) > lost.y)
   assert.ok(past.length >= 1 && past.every(request => request.gapRungs?.[0] === lost.y || Math.min(request.from.y, request.to.y) >= lost.y), JSON.stringify(past))
 })
+// Live 2026-11-30 17:44-18:21 JST: at Y84 of the shaft the Bot stood in a pocket diagonal to the ladder, one step from
+// the cell beside it; the ladder answered LADDER_LANDING_NOT_ADJACENT on every look for 36 minutes.
+test('part way down and diagonal to the ladder, the Bot walks to the cell beside the ladder before the ladder is asked', async t => {
+  const w = createMineWorld(t), ladder = w.plan.shaft.ladder
+  await upper(w)
+  const y = w.plan.shaft.topY - 5
+  // A cell beside the ladder with a floor, and a pocket diagonal to the ladder next to it.
+  const side = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: ladder.x + dx, z: ladder.z + dz }))
+    .find(c => !(ladder.support && c.x === ladder.support.x && c.z === ladder.support.z))
+  const pocket = side.x !== ladder.x ? { x: side.x, z: side.z + 1 } : { x: side.x + 1, z: side.z }
+  for (const c of [side, pocket]) { w.put({ x: c.x, y: y - 1, z: c.z }, 'stone'); w.put({ x: c.x, y, z: c.z }, 'air'); w.put({ x: c.x, y: y + 1, z: c.z }, 'air') }
+  w.setFeet({ x: pocket.x + 0.5, y, z: pocket.z + 0.5 })
+  const walksBefore = w.walks.length
+  const to = topStand(w.plan)
+  let out = null
+  out = await climb(w.ctx, w.branch, to)
+  assert.deepEqual(w.walks[walksBefore], { x: side.x + 0.5, y, z: side.z + 0.5 }, JSON.stringify(out))
+  assert.ok(Math.abs(w.feet().x - side.x - 0.5) <= 0.3 && Math.abs(w.feet().z - side.z - 0.5) <= 0.5, 'beside the ladder now')
+  assert.notEqual(out.code, 'LADDER_LANDING_NOT_ADJACENT')
+})
