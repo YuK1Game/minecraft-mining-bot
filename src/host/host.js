@@ -605,7 +605,7 @@ async function main () {
       getQuarry: () => current()?.operations.quarry, getReset: () => current()?.operations.loadout, getStorage: () => current()?.operations.storage, getMode: () => current()?.operations.mode, getGeneration: () => reloader.snapshot().generation, getDiagnostics: () => current()?.operations.diagnostics, log, disconnect: () => stop()
     })
     api = createApi({ dashboardControl, snapshot: fullSnapshot,
-      dashboardSnapshot: () => { const working = workingSnapshot(), runtime = current(); return { ...working, ...runtime.dashboardSnapshot(working), lifecycle: lifecycle.stats(), mode: runtime.operations.mode?.status() ?? null } },
+      dashboardSnapshot: () => { const working = workingSnapshot(), runtime = current(); return { ...working, ...runtime.dashboardSnapshot(working), lifecycle: lifecycle.stats(), mapHostiles: entities.snapshot({ kind: 'hostile' }).slice(0, 64).map(e => ({ entityType: e.entityType, position: e.position })), mode: runtime.operations.mode?.status() ?? null } },
       disconnect: () => stop(), lifecycle: { ...lifecycle, respawn: options => deathRespawn.request(options) },
       mining: invoke('mining'), walking: invoke('walking'), movement: invoke('movement'), crafting: invoke('crafting'), interactions: invoke('interactions'), combat: invoke('combat'), agent: invoke('agent'), reload: () => reloader.reload({ reason: 'api' }),
       action: async ({ group, method, args = [] }) => {
