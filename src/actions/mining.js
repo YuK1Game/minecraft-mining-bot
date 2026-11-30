@@ -17,7 +17,9 @@ const STRONGHOLD = new Set(['minecraft:mob_spawner', 'minecraft:stonebrick', 'mi
 // was refused 「このブロックは自動採掘の対象外です: short_grass」 and the Waterguard levelling stood on it (live
 // 2026-11-29 22:58-23:04 JST at (15325, 77, 11520), the same answer every ten seconds).
 const GROUND_PLANTS = ['short_grass', 'tall_grass', 'tallgrass', 'fern', 'large_fern', 'dead_bush', 'deadbush', 'leaf_litter', 'short_dry_grass', 'tall_dry_grass', 'bush', 'firefly_bush', 'pink_petals', 'wildflowers', 'snow_layer',
-  'dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley']
+  'dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley',
+  // A sapling on a building plot is a plant to clear like the others (it grows into the build: live 2026-11-30 11:14 JST).
+  'oak_sapling', 'spruce_sapling', 'birch_sapling', 'jungle_sapling', 'acacia_sapling', 'dark_oak_sapling', 'cherry_sapling', 'sapling']
 const HAND = new Set(['dirt', 'grass_block', 'grass', 'coarse_dirt', 'rooted_dirt', 'moss_block', 'vine', ...GROUND_PLANTS])
 const PICK = new Map([
   ...['stone', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'andesite', 'diorite', 'granite', 'tuff', 'calcite', 'dripstone_block', 'netherrack', 'coal_ore', 'deepslate_coal_ore', 'nether_quartz_ore'].map(name => [name, 1]),

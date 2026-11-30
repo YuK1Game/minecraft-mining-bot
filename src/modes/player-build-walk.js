@@ -81,6 +81,8 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
 
   for (let round = 0; round < rounds && !aborted(); round++) {
     // On the rim of a block the own cell has no floor and no route starts from it: onto a full stand first (ledge-footing.js).
+    // Leaves over the Bot's own feet are cut before a plan is made from that cell (player-scaffold-ports.js `freeBody`).
+    await ports.freeBody?.()
     if (await ports.footing?.(target)) say('ブロックの縁に立っていたため、先に床のあるマスへ移りました')
     if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }
     const start = cell()

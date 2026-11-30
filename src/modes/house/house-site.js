@@ -15,7 +15,7 @@
 //   ones.
 const WIDTH = 7, DEPTH = 8, HEIGHT = 5, DROP = 2
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
-const PLANT = /^minecraft:(?:short_grass|tall_grass|grass|fern|large_fern|dandelion|poppy|blue_orchid|allium|azure_bluet|\w+_tulip|oxeye_daisy|cornflower|lily_of_the_valley|sweet_berry_bush|dead_bush|leaf_litter|pink_petals|wildflowers|bush|firefly_bush|short_dry_grass|tall_dry_grass|snow_layer)$/
+const PLANT = /^minecraft:(?:[a-z_]+_sapling|sapling|short_grass|tall_grass|grass|fern|large_fern|dandelion|poppy|blue_orchid|allium|azure_bluet|\w+_tulip|oxeye_daisy|cornflower|lily_of_the_valley|sweet_berry_bush|dead_bush|leaf_litter|pink_petals|wildflowers|bush|firefly_bush|short_dry_grass|tall_dry_grass|snow_layer)$/
 const BAD_GROUND = /leaves|_log$|_stem$|water|lava|sand$|gravel$|concrete_powder|ice$|snow$|_slab$|_stairs$|fence|wall|torch|chest|furnace|crafting_table|bed$|door/
 
 const open = block => block?.known === true && !block.extra?.length && (AIR.test(block.name ?? '') || PLANT.test(block.name ?? ''))

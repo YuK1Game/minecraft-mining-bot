@@ -27,9 +27,20 @@ const key = at => `${at.x},${at.y},${at.z}`
 
 function count (items, test) { return items.filter(item => item?.count > 0 && test.test(item.name ?? '')).reduce((sum, item) => sum + item.count, 0) }
 
-function centreOf (origin) { return { x: origin.x + 3, y: origin.y, z: origin.z + 3 } }
+// The house's ground: the 7×7 house with its porch, or the whole Waterguard plot with CLEAR_M round it. The plot was
+// read as the small house: its centre three in from the corner and its ground ten wide, so saplings were planted on
+// the plot itself. A birch grew by the starter's wall with the Bot's head in its leaves, the plot's levelling cut the
+// same canopy again and again, and the build stood for half an hour (live 2026-11-30 11:14-11:44 JST, birch log at
+// (15336, 79, 11519), plot (15325..15341, 11505..11521)).
+const CLEAR_M = 6
+function ground (origin) {
+  const site = require('./house/waterguard-site')
+  if (site.tagged(origin)) { const b = site.siteBounds(origin); return { minX: b.minX - CLEAR_M, maxX: b.maxX + CLEAR_M, minZ: b.minZ - CLEAR_M, maxZ: b.maxZ + CLEAR_M } }
+  return { minX: origin.x - 2, maxX: origin.x + 8, minZ: origin.z - 2, maxZ: origin.z + 11 }
+}
+function centreOf (origin) { const g = ground(origin); return require('./house/waterguard-site').tagged(origin) ? { x: Math.round((g.minX + g.maxX) / 2), y: origin.y, z: Math.round((g.minZ + g.maxZ) / 2) } : { x: origin.x + 3, y: origin.y, z: origin.z + 3 } }
 
-function inHouse (origin, at) { return at.x >= origin.x - 2 && at.x <= origin.x + 8 && at.z >= origin.z - 2 && at.z <= origin.z + 11 }
+function inHouse (origin, at) { const g = ground(origin); return at.x >= g.minX && at.x <= g.maxX && at.z >= g.minZ && at.z <= g.maxZ }
 
 // Received soil cells with room for a tree, around the house; and the saplings already standing there.
 function survey (getBlock, origin, rested = new Map(), now = Date.now(), feet = null) {

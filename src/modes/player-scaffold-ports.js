@@ -102,10 +102,31 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     if (open) log(`プレイヤーモード: 歩く道の閉じたドア (${door.x}, ${door.y}, ${door.z}) を開けました`)
     return open
   }
+  // Leaves or vines in the body's own cells: no walk starts from there (「The current footprint has no known safe
+  // support」), and none of the ways above applies. A sapling the Bot planted by its base grew round it, its head in the
+  // birch leaves at (15335, 80, 11517), and every walk and every dig-and-build route was refused for thirteen minutes
+  // (live 2026-11-30 11:30-11:44 JST, NO_BUILD_ROUTE 610 times). The leaves over the feet are cut away first.
+  const BODY = /current footprint has no known safe support/
+  const SOFT = /^minecraft:(?:[a-z0-9_]+_leaves|vine|leaf_litter)$/
+  async function freeBody () {
+    const at = getFeet()
+    if (!at) return false
+    const x = Math.floor(at.x), y = Math.floor(at.y + 0.001), z = Math.floor(at.z)
+    let cut = 0
+    for (const cell of [{ x, y: y + 1, z }, { x, y, z }]) {
+      const found = block(cell.x, cell.y, cell.z)
+      if (found?.known !== true || !SOFT.test(found.name ?? '')) continue
+      if (!await begin(() => operations.mining.start([{ ...cell, accessPreparation: 'tree_access', expectedName: found.name }]))) continue
+      if (await until(() => air(cell), 5000)) cut++
+    }
+    if (cut) log(`プレイヤーモード: 体に重なっていた木の葉を ${cut} 個払いました`)
+    return cut > 0
+  }
   const walk = target => stride(target, false)
   async function stride (target, again) {
     if (!again) await unlatch(target)
     let started = await begin(() => operations.movement.start(target, { maxDistance: 16 }))
+    if (!started && (BODY.test(said) || BODY.test(why ?? '')) && await freeBody()) started = await begin(() => operations.movement.start(target, { maxDistance: 16 }))
     if (!started && (RIM.test(said) || RIM.test(why ?? '')) && await footing(target)) started = await begin(() => operations.movement.start(target, { maxDistance: 16 }))
     // The landing refusal is read before the step-down, whose own refusal
     // would hide it from the ordinary landing below (real Realm 2026-11-17
@@ -303,7 +324,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     const at = getFeet()
     return !!at && Math.floor(at.x) === Math.floor(target.x) && Math.floor(at.z) === Math.floor(target.z) && Math.abs(at.y - target.y) < 0.3
   }
-  return { feet: getFeet, block, dirt, fill, walk, stepOff, footing, land, approach, canMine, mine, canDig, dig, descend, pillar, bridge, drop, health: () => { const value = getHealth(); return Number.isFinite(value) ? value : null }, place, pick, reason, why: () => why,
+  return { freeBody, feet: getFeet, block, dirt, fill, walk, stepOff, footing, land, approach, canMine, mine, canDig, dig, descend, pillar, bridge, drop, health: () => { const value = getHealth(); return Number.isFinite(value) ? value : null }, place, pick, reason, why: () => why,
     buildConditions: () => ({ scope: getScope(), inventory: getInventory() }) }
 }
 
