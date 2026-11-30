@@ -26,6 +26,8 @@ async function searchWater (ctx, state, { found }) {
   if (typeof ctx.travelTo !== 'function' || ctx.cancelled()) return false
   const destination = nextDestination(state.origin, search.turn)
   search.turn++
+  // Kept before the trip: a restart or a death on the way went back to the same heading (「5 回目」 four times, live 15:56-16:13 JST).
+  try { await ctx.saveMine?.() } catch { /* the turn is asked again at worst */ }
   ctx.log?.(`水守の倉庫: 補水できる水場を探して、拠点から ${destination.ring * RING_M}m の (${destination.x}, ${destination.z}) へ向かいます（${search.turn} 回目）`)
   try { await ctx.travelTo({ destination: { x: destination.x, z: destination.z } }, { aborted: ctx.cancelled, until: found }); return true } catch (error) {
     ctx.log?.(`水守の倉庫: 水場を探す移動を始められません（${String(error?.message ?? error).slice(0, 80)}）`)

@@ -21,12 +21,14 @@ test('the search goes out from the base in rings and does not come back to where
 test('each trip takes the next heading, the turn is kept in the saved state, and a found source ends the trip', async () => {
   const trips = [], lines = []
   const state = { origin, starter: { upgrade: {} } }
-  const ctx = { cancelled: () => false, log: text => lines.push(text), travelTo: async (input, options) => { trips.push({ ...input.destination, until: options.until() }) } }
+  let saves = 0
+  const ctx = { saveMine: async () => { saves++; return true }, cancelled: () => false, log: text => lines.push(text), travelTo: async (input, options) => { trips.push({ ...input.destination, until: options.until() }) } }
   assert.equal(await searchWater(ctx, state, { found: () => false }), true)
   assert.equal(await searchWater(ctx, state, { found: () => true }), true)
   assert.equal(state.starter.upgrade.waterSearch.turn, 2)
   assert.notDeepEqual({ x: trips[0].x, z: trips[0].z }, { x: trips[1].x, z: trips[1].z })
   assert.deepEqual(trips.map(t => t.until), [false, true])
   assert.match(lines[0], /拠点から 64m/)
+  assert.equal(saves, 2, 'the turn is saved before each trip')
   assert.equal(await searchWater({ ...ctx, travelTo: null }, state, { found: () => false }), false, 'no trip: the caller falls back')
 })
