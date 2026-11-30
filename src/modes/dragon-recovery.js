@@ -12,7 +12,22 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const near = (p, q, range) => p && q && dist(p, q) <= range
 const hazards = /lava|fire|magma|cactus|campfire|wither_rose|powder_snow|sweet_berry|portal/
 const HAZARD_CAUSE = /outOfWorld|out_of_world|fell\.out|lava|void/i
-const WALK_BACK_M = 160
+const WALK_BACK_M = 160, TRIP_ARRIVES_M = 24
+
+// The last metres to the death site: the ordinary walk, then the dig-and-build walk. True when the Bot moved.
+async function closeIn (ctx, loot) {
+  const from = ctx.getFeet?.()
+  const target = { x: Math.floor(loot.position.x), y: Math.floor(loot.position.y - 1.62 + 0.001), z: Math.floor(loot.position.z) }
+  const moved = () => { const at = ctx.getFeet?.(); return !!from && !!at && Math.hypot(at.x - from.x, at.y - from.y, at.z - from.z) >= 2 }
+  let walked = false
+  try { walked = await ctx.hands.walk({ x: target.x + 0.5, y: target.y, z: target.z + 0.5 }) === true } catch { walked = false }
+  if (walked || moved() || ctx.cancelled()) return true
+  if (typeof ctx.hands?.block !== 'function') return false
+  const build = require('./player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+  ctx.log?.(`プレイヤーモード: 死亡地点 (${target.x}, ${target.y}, ${target.z}) へ歩く道がないため、掘る・積む道で落とし物へ向かいます`)
+  try { await build(target, { done: cell => Math.abs(cell.x - target.x) <= 2 && Math.abs(cell.z - target.z) <= 2 && Math.abs(cell.y - target.y) <= 2, aborted: ctx.cancelled }) } catch { /* counted below */ }
+  return moved()
+}
 const itemCount = (state, name) => (state.inventory?.items ?? []).filter(i => i.name === name).reduce((sum, i) => sum + i.count, 0)
 
 // Opportunistic local pickup. Walking the already planned expedition route
@@ -29,7 +44,22 @@ async function recoverLoot (ctx, record) {
   // still gives the site up when the killer stands by it.
   if (s.dimension === loot.dimension && !near(s.position, loot.position, 16) && near(s.position, loot.position, WALK_BACK_M) &&
       Date.now() - loot.at < 4 * 60000 && typeof ctx.travelTo === 'function' && !ctx.cancelled() && s.health >= 16) {
-    try { await ctx.travelTo({ destination: { x: Math.floor(loot.position.x), z: Math.floor(loot.position.z) } }, { aborted: ctx.cancelled }) } catch { return abandon() }
+    // The long trip "arrives" within 20 m of its destination, and the pickup below starts within 16 m (in three
+    // dimensions): between the two the trip arrived where the Bot stood, 30 times a minute for four minutes, 17.7 m from
+    // the drops, until they were gone (live 2026-11-30 17:01-17:05 JST; the drops of 16:01, the base's materials, went
+    // the same way). Inside the trip's arrival distance, and after a trip that did not move the Bot, the last metres are
+    // walked, or dug and built (player-build-walk.js), to within reach of the drops.
+    const flat = Math.hypot(s.position.x - loot.position.x, s.position.z - loot.position.z)
+    const before = ctx.getFeet?.()
+    if (flat > TRIP_ARRIVES_M) {
+      try { await ctx.travelTo({ destination: { x: Math.floor(loot.position.x), z: Math.floor(loot.position.z) } }, { aborted: ctx.cancelled }) } catch { return abandon() }
+      const after = ctx.getFeet?.()
+      if (ctx.cancelled() || !before || !after || Math.hypot(after.x - before.x, after.z - before.z) >= 3) return working('死亡地点の落とし物を拾いに戻っています。')
+    }
+    if (!await closeIn(ctx, loot) && !ctx.cancelled()) {
+      loot.closeMisses = (loot.closeMisses ?? 0) + 1
+      if (loot.closeMisses >= 3) return abandon()
+    }
     return working('死亡地点の落とし物を拾いに戻っています。')
   }
   if (s.dimension !== loot.dimension || !near(s.position, loot.position, 16)) return { done: true }

@@ -55,3 +55,30 @@ test('near a safe death drop, normal pickup requires an actual inventory increas
   await recoverDragon(ctx, record)
   assert.equal(calls.length, 1)
 })
+
+// Live 2026-11-30 17:01-17:05 JST: 17.7 m from the drops the long trip "arrived" where the Bot stood, 30 times a
+// minute, and the drops were gone after five minutes.
+test('inside the long trip\'s arrival distance the last metres to the death site are walked, not travelled', async () => {
+  const { ctx, record, raw, calls } = setup('overworld')
+  record.recovery = null
+  record.lootRecovery = { position: { x: 15.5, y: 66.62, z: 9.5 }, dimension: 'overworld', at: Date.now(), cause: 'mob' }
+  let trips = 0
+  ctx.travelTo = async () => { trips++ }
+  ctx.hands.walk = async p => { calls.push(['walk', p]); raw.position.x = p.x; raw.position.z = p.z; return true }
+  const out = await recoverDragon(ctx, record)
+  assert.equal(trips, 0, '17.5 m away: the trip would arrive at once')
+  assert.deepEqual(calls[0], ['walk', { x: 15.5, y: 65, z: 9.5 }])
+  assert.match(out.reason, /落とし物を拾いに/)
+})
+
+test('a death site that cannot be closed in on is given up after three tries', async () => {
+  const { ctx, record } = setup('overworld')
+  record.recovery = null
+  record.lootRecovery = { position: { x: 15.5, y: 66.62, z: 9.5 }, dimension: 'overworld', at: Date.now(), cause: 'mob' }
+  ctx.travelTo = async () => {}
+  ctx.hands.walk = async () => false
+  assert.equal((await recoverDragon(ctx, record)).done, false)
+  assert.equal((await recoverDragon(ctx, record)).done, false)
+  assert.equal((await recoverDragon(ctx, record)).done, true)
+  assert.equal(record.lootRecovery, null)
+})
