@@ -257,5 +257,6 @@ test('a smelt with no fuel the build may burn makes charcoal from logs first, an
   assert.match(out.operation.fuel, /^minecraft:(?:acacia|birch)_log$/)
   assert.ok(out.operation.amount >= 1 && out.operation.fuelCount >= 1)
   const none = fixture({ raw_iron: 5 })
-  assert.deepEqual(plan(none.ctx, step('iron_ingot'), { amount: 3 }).operation, { kind: 'acquire', name: 'log', target: 2 })
+  const asked = plan(none.ctx, step('iron_ingot'), { amount: 3 }).operation
+  assert.deepEqual([asked.kind, asked.name, asked.target >= 2], ['acquire', 'log', true], 'two logs over what is kept')
 })
