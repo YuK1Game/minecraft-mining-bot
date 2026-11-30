@@ -226,12 +226,27 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     if (!await waitMined(cell)) return false
     return until(() => { const at = getFeet(); return !!at && at.y <= cell.y + 0.05 }, 5000)
   }
+  // Why a pillar step failed, for the one who reads the log: where it was asked, where the feet were, and what stood in
+  // the column (72 bare 「ASCENT_POSITION_UNCONFIRMED」 in half an hour told nothing: live 2026-12-01 06:53-07:26 JST).
+  // Said once per distinct failure.
+  let pillarSaid = null
+  const pillarWhy = (column, feetY, reason, detail = null) => {
+    const feet = getFeet(), names = [-1, 0, 1, 2].map(dy => { const b = block(column.x, Math.floor(feetY) + dy, column.z); return b?.known === true ? String(b.name ?? '').replace('minecraft:', '') + (b.properties?.['minecraft:vertical_half'] ? ':' + b.properties['minecraft:vertical_half'] : '') : '?' })
+    const said = JSON.stringify({ reason, column: [column.x, column.z], feetY, feet: feet ? [Number(feet.x.toFixed(3)), Number(feet.y.toFixed(3)), Number(feet.z.toFixed(3))] : null, column_below_to_plus2: names, ...(detail ? { detail } : {}) })
+    if (said !== pillarSaid) { pillarSaid = said; log(`プレイヤーモード: 柱を積む一段が確定しませんでした: ${said.slice(0, 700)}`) }
+  }
   async function pillar (column, feetY, { any = false } = {}) {
     try {
       const material = any ? FILL.find(name => held(name) > 0) : DIRT
       const result = await pillarStep({ jobId: 'player-tree', operationId: `player-tree:${now()}:${feetY}`, column: { x: column.x, z: column.z }, feetY, ...(material && material !== DIRT ? { material } : {}) }, {})
-      return result?.status === 'completed' && result.serverConfirmed === true ? { ok: true } : (why = result?.checkpoint?.diagnostics?.placementResponse?.reason ?? why, { ok: false, reason: result?.reason ?? 'BLOCKED' })
-    } catch (error) { return { ok: false, reason: String(error?.code ?? error?.message ?? error) } }
+      if (result?.status === 'completed' && result.serverConfirmed === true) return { ok: true }
+      why = result?.checkpoint?.diagnostics?.placementResponse?.reason ?? why
+      pillarWhy(column, feetY, result?.reason ?? 'BLOCKED')
+      return { ok: false, reason: result?.reason ?? 'BLOCKED' }
+    } catch (error) {
+      pillarWhy(column, feetY, String(error?.code ?? error?.message ?? error), error?.detail ?? null)
+      return { ok: false, reason: String(error?.code ?? error?.message ?? error) }
+    }
   }
   async function place (cell, { any = false } = {}) {
     const material = any ? FILL.find(name => held(name) > 0) : DIRT

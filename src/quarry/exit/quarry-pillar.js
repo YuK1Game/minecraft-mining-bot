@@ -58,7 +58,17 @@ function createQuarryPillar ({ getState, getBlock, getPhysics, getInput, equipDi
   async function positionVolume (feet, options, verify) {
     const started = now(), receipt = await confirmPosition(copy(feet), options)
     const verified = verify()
-    if (!validPositionVolume(receipt, feet, started, now(), scopeOf(verified ?? getState())) || positionRequests.has(receipt.requestId)) throw new Error('ASCENT_POSITION_UNCONFIRMED')
+    if (!validPositionVolume(receipt, feet, started, now(), scopeOf(verified ?? getState())) || positionRequests.has(receipt.requestId)) {
+      // What was asked and what came back, for the one who reads the log: the code alone stood 72 times in half an hour
+      // with nothing to tell why (live 2026-12-01 06:53-07:26 JST). The message, and so every caller's reading, is as before.
+      const error = new Error('ASCENT_POSITION_UNCONFIRMED')
+      const state = getState(), at = state?.position
+      error.detail = { asked: copy(feet), receiptFeet: receipt?.feet ?? null, kind: receipt?.kind ?? null, serverConfirmed: receipt?.serverConfirmed ?? null, radius: receipt?.radius ?? null,
+        scopeMatches: receipt ? receipt.scope === scopeOf(verified ?? state) : null, repeated: !!receipt && positionRequests.has(receipt.requestId), waitedMs: now() - started,
+        ageMs: Number.isFinite(moment(receipt?.receivedAt)) ? now() - moment(receipt.receivedAt) : null, receiptReason: receipt?.reason ?? receipt?.code ?? null,
+        feetNow: at ? { x: at.x, y: at.y - FEET, z: at.z } : null }
+      throw error
+    }
     positionRequests.add(receipt.requestId)
     return copy(receipt)
   }
