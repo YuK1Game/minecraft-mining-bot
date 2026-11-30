@@ -127,10 +127,10 @@ npm run test:review
 
 ## マップ（プレイヤーモード）
 
-プレイヤーモードでは所持品とログの間に「🗺 マップ」を出す。地表バイオームは Realm のシード値（既定 `2554692787878617770`、別 Realm は環境変数 `MAP_SEED`）から計算した**予測**で、Botが受信した地形ではない。
+プレイヤーモードでは所持品とログの間に「🗺 マップ」を出す。地図アイテムと同じ見た目で、**Botがサーバーから受け取った地表だけ**を描く（未受信の場所は空白。シード値からの予測はしない）。
 
-- 生成: `scripts/lib/seed-map/`（cubiomes〔MIT, `LICENSE-cubiomes`〕の 1.18 以降の気候ノイズと 1.21 Winter Drop のバイオーム決定木を Node へ移植）。統合版 1.18 以降は Java 版と同じ方式でバイオームを決める。移植は cubiomes の基準ハッシュ（MC 1.20, 0x0f8888ab）と一致を確認し、本拠点付近は実ワールドの地物（アカシア・粗い土・アルマジロ＝吹きさらしのサバンナ、ツタ付きオーク＝沼地）とも一致した。深さは 0（地表）として引くため、洞窟バイオームは出ない。
-- 経路: `GET /api/map/info`（色・名前・本拠点）と `GET /api/map/tile?scale=4|8|16|32|64&tx&tz`（64×64 のバイオーム番号）。`scripts/lib/dashboard-map.js`。
-- 表示: 赤丸が Bot、青い四角が本拠点（`.local/player-house.json` の 17×17）。ホイールで拡大縮小、ドラッグで移動、ダブルクリックで Bot 追従に戻る。カーソルを当てるとバイオーム名と座標が出る。見出しのチップは Bot のいるバイオーム。ボタンは足さない。
-- ネザー・エンドでは地上の地図のままになる（次元を状態に出していないため）。
-- `scripts/dashboard.js` を変えたので、反映にはダッシュボードの再起動が必要。
+- 記録（Bot側・`src/host/`）: `world.js` が subchunk を受け取ると、サーバーの高さマップ（`heightmap_type=has_data`）が地表を含むと示した列について `world-map-recorder.js` が最上段から下へ見て、地図に写る最初のブロックの色（`src/common/map-colors.js`、Java の MapColor 番号）・高さ・水深を記録する。高さマップの並びと基準（最上段か1つ上か）は受信ブロックとの一致で区画ごとに選び、空気を確かめられない列は記録しない。記録済みの列は update_block で引き直す。
+- 保存: `world-map-store.js` が `.local/world-map/realm-<id>/<次元>/r.<rx>.<rz>.bin`（256×256 ブロック、10秒ごと）。再起動しても残る。
+- 経路: `GET /api/map/info`（最新に書かれた Realm・次元の区画一覧・色・本拠点）と `GET /api/map/region?realm&dimension&rx&rz`（区画ファイル）。`scripts/lib/dashboard-map.js`。
+- 表示: 北の列より高ければ明るく、低ければ暗く（地図アイテムと同じ陰影）、水は深いほど暗い。赤丸が Bot、青い枠が本拠点（`.local/player-house.json` の 17×17）。ホイールで拡大縮小、ドラッグで移動、ダブルクリックで Bot 追従に戻る。カーソルで座標と地表の高さ。ボタンは足さない。
+- `src/host/` と `scripts/dashboard.js` を変えたので、反映には Bot とダッシュボードの再起動が必要。

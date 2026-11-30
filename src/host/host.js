@@ -11,6 +11,8 @@ const { installRealmJoinHandling } = require('./realm-join')
 const { createState } = require('./state')
 const { createApi } = require('./api')
 const { createWorld } = require('./world')
+const { createWorldMapRecorder } = require('./world-map-recorder')
+const { createWorldMapStore } = require('./world-map-store')
 const { createEntities } = require('./entities')
 const { createLifecycle } = require('./lifecycle')
 const { createDimensionHandoff } = require('./dimension-handoff')
@@ -375,6 +377,8 @@ async function main () {
   state.version = version
   state.connectionId = randomUUID()
   const world = createWorld({ version })
+  // Surface columns the server sent, kept as a map-item style record for the dashboard map.
+  const worldMap = createWorldMapRecorder({ world, store: createWorldMapStore({ root: path.resolve(__dirname, '..', '..', '.local', 'world-map') }), realmId: () => state.realm?.id ?? null })
   const entities = createEntities()
   const cache = createSessionCache()
   const controlInfo = {}
@@ -517,6 +521,7 @@ async function main () {
     restoreRealmJoin?.()
     dashboardSession?.dispose()
     loginSwim?.stop(); packetEvents.dispose(); gcObserver?.disconnect()
+    worldMap.stop()
     clearInterval(chunkTimer); reloader?.stop(); lifecycle?.stop('接続を終了します。')
     try { processLock?.release() } catch {}
     state.phase = 'disconnected'; terminal?.close(); client?.close(); api?.close(); api?.closeIdleConnections()

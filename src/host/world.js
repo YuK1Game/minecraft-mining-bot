@@ -76,6 +76,9 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
   const sections = new Map()
   const terrainObservers = require('./terrain-observer').createTerrainObservers({ epoch: () => terrainEpoch, version: id => sections.get(id)?.terrainRevision ?? null })
   const columns = new Set()
+  // Listeners for received surface sections and block changes (the world map). They run after the change is applied.
+  const terrainListeners = new Set()
+  const emitTerrain = event => { for (const listener of terrainListeners) { try { listener(event) } catch {} } }
   const pending = new Map()
   // Survey history is separate from pending so failed/expired outer requests
   // cannot monopolize a batch or delay the normal nearby movement requests.
@@ -193,6 +196,7 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
     section.updates.get(index).set(packet.layer, packet.block_runtime_id)
     section.terrainRevision = revision
     counters.blockUpdates++
+    if (terrainListeners.size && packet.layer === 0) emitTerrain({ kind: 'block', position: { x: position.x, y: position.y, z: position.z } })
   }
   function applyPacket (name, packet) {
     // Any applied world packet may change received blocks; derived caches key
@@ -275,6 +279,7 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
           if (section.y !== y) throw new Error('Subchunk Y coordinate mismatch')
           remember(x, y, z, { complete: true, layers: section.layers })
           subchunkResult(id, true)
+          if (terrainListeners.size) emitTerrain({ kind: 'subchunk', x, y, z, heightmapType: entry.heightmap_type, heightmap: entry.heightmap ?? null })
         } catch (error) { fail(error); subchunkResult(id, false) }
       }
     } else if (name === 'update_block' || name === 'update_block_synced') {
@@ -418,6 +423,7 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
   }
   return {
     applyPacket, getBlock, getArea, buildSubchunkRequest, buildSurfaceSurveyRequests, setRetention, revision: () => revision, observeTerrain: terrainObservers.observe,
+    dimension: () => dimension, onTerrain: listener => { terrainListeners.add(listener); return () => terrainListeners.delete(listener) },
     stats: () => ({ version, dimension, initialized, mappingIssue, loadedSections: [...sections.values()].filter(section => section.complete).length, cachedSections: sections.size, maxSections, retainedColumns: retain.pinned.size, announcedColumns: columns.size, ...counters, lastError })
   }
 }

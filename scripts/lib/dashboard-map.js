@@ -1,17 +1,13 @@
 'use strict'
-// 管理画面のマップ: シード由来のバイオームタイルと、本拠点（.local/player-house.json）の位置を返す。
+// 管理画面のマップ: Bot が受信した地表の記録（.local/world-map、src/host/world-map-store.js）と本拠点の位置を返す。
 const fs = require('node:fs/promises')
 const path = require('node:path')
-const { createTileStore, TILE, SCALES } = require('./seed-map/map-tiles')
-const { biomePalette } = require('./seed-map/biome-palette')
+const { PALETTE } = require('../../src/common/map-colors')
+const { FILE_BYTES, REGION } = require('../../src/host/world-map-store')
 
-// Bot が start_game で受け取った対象 Realm のシード値。別 Realm では MAP_SEED で差し替える。
-const DEFAULT_SEED = '2554692787878617770'
 const HOUSE_SIZE = 17
-
-function seedValue (value) {
-  return typeof value === 'string' && /^-?\d{1,20}$/.test(value.trim()) ? value.trim() : DEFAULT_SEED
-}
+const NAME = /^[A-Za-z0-9_-]{1,80}$/
+const REGION_FILE = /^r\.(-?\d{1,6})\.(-?\d{1,6})\.bin$/
 
 async function readHouse (workspaceRoot) {
   try {
@@ -22,24 +18,51 @@ async function readHouse (workspaceRoot) {
   } catch { return null }
 }
 
-function createMapRoutes ({ workspaceRoot, seed = seedValue(process.env.MAP_SEED) } = {}) {
-  let store = null
-  const tiles = () => (store ||= createTileStore({ seed }))
+async function entries (dir) { try { return await fs.readdir(dir, { withFileTypes: true }) } catch { return [] } }
 
+// いちばん最近書き込まれた Realm・次元の区画一覧（Bot がいま居る場所の地図）。
+async function latestMap (root) {
+  let latest = null
+  for (const realm of await entries(root)) {
+    if (!realm.isDirectory() || !/^realm-/.test(realm.name) || !NAME.test(realm.name)) continue
+    for (const dim of await entries(path.join(root, realm.name))) {
+      if (!dim.isDirectory() || !NAME.test(dim.name)) continue
+      const regions = []
+      let newest = 0
+      for (const file of await entries(path.join(root, realm.name, dim.name))) {
+        const m = file.isFile() && REGION_FILE.exec(file.name)
+        if (!m) continue
+        const stat = await fs.stat(path.join(root, realm.name, dim.name, file.name)).catch(() => null)
+        if (!stat) continue
+        regions.push({ rx: Number(m[1]), rz: Number(m[2]), version: Math.floor(stat.mtimeMs) })
+        newest = Math.max(newest, stat.mtimeMs)
+      }
+      if (regions.length && (!latest || newest > latest.newest)) latest = { realm: realm.name, dimension: dim.name, regions, newest }
+    }
+  }
+  return latest && { realm: latest.realm, dimension: latest.dimension, regions: latest.regions }
+}
+
+function createMapRoutes ({ workspaceRoot }) {
+  const root = path.join(workspaceRoot, '.local', 'world-map')
   // 戻り値 null は担当外の経路。
   async function handle (url) {
     if (url.pathname === '/api/map/info') {
-      return { type: 'json', body: { seed, tile: TILE, scales: SCALES, palette: biomePalette(), house: await readHouse(workspaceRoot) } }
+      return { type: 'json', body: { region: REGION, palette: PALETTE, house: await readHouse(workspaceRoot), map: await latestMap(root) } }
     }
-    if (url.pathname === '/api/map/tile') {
-      const scale = Number(url.searchParams.get('scale'))
-      const tx = Number(url.searchParams.get('tx'))
-      const tz = Number(url.searchParams.get('tz'))
-      try { return { type: 'binary', body: Buffer.from(tiles().tile(scale, tx, tz)) } } catch { return { type: 'json', status: 400, body: { error: 'Invalid map tile' } } }
+    if (url.pathname === '/api/map/region') {
+      const realm = url.searchParams.get('realm'), dimension = url.searchParams.get('dimension')
+      const rx = Number(url.searchParams.get('rx')), rz = Number(url.searchParams.get('rz'))
+      if (!NAME.test(realm ?? '') || !/^realm-/.test(realm) || !NAME.test(dimension ?? '') || ![rx, rz].every(v => Number.isSafeInteger(v) && Math.abs(v) <= 200000)) return { type: 'json', status: 400, body: { error: 'Invalid map region' } }
+      try {
+        const data = await fs.readFile(path.join(root, realm, dimension, `r.${rx}.${rz}.bin`))
+        if (data.length !== FILE_BYTES) throw new Error('bad size')
+        return { type: 'binary', body: data }
+      } catch { return { type: 'json', status: 404, body: { error: 'Not found' } } }
     }
     return null
   }
   return { handle }
 }
 
-module.exports = { createMapRoutes, seedValue }
+module.exports = { createMapRoutes }

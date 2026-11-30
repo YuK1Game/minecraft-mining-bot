@@ -1,4 +1,4 @@
-/* World map (player mode): seed-derived surface biomes, the Bot and the base.
+/* World map (player mode), map-item style: only the surface the Bot has received is drawn.
    Wheel zooms, drag pans, double-click follows the Bot again. */
 (() => {
   'use strict'
@@ -11,50 +11,60 @@
   const title = element('div', 'panel-title')
   const icon = element('span', 'title-icon', '🗺'); icon.setAttribute('aria-hidden', 'true')
   const heading = element('h2', '', 'マップ'); heading.id = 'map-heading'
-  const here = element('span', 'chip map-here', '—'); here.title = 'Botのいるバイオーム（シード値からの予測）'
+  const where = element('span', 'chip map-where', '—'); where.title = '記録している次元'
   const scaleLabel = element('span', 'map-scale mono', '')
-  title.append(icon, heading, here, scaleLabel)
+  title.append(icon, heading, where, scaleLabel)
   const view = element('div', 'map-view')
   const canvas = element('canvas', 'map-canvas')
-  canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'バイオームの地図')
+  canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Botが受け取った地形の地図')
   view.append(canvas)
   panel.append(title, view)
   side.before(panel)
 
-  const ZOOMS = [1, 2, 4, 8, 16, 32, 64] // blocks per CSS pixel
-  let info = null, zoom = 2, center = null, follow = true, bot = null
-  const tiles = new Map(), queue = [], pending = new Set()
-  let inFlight = 0, frame = 0
+  const DIMENSIONS = { overworld: '地上', nether: 'ネザー', end: 'エンド' }
+  const ZOOMS = [8, 4, 2, 1, 0.5, 0.25, 0.125] // screen pixels per block
+  const SHADE = [180, 220, 255] // lower / level / higher than the block to the north
+  let info = null, zoom = 3, center = null, follow = true, bot = null
+  const regions = new Map() // `${rx},${rz}` → { version, canvas, height, color }
+  const loading = new Set()
+  let frame = 0
 
-  const tileScale = () => Math.max(4, ZOOMS[zoom])
-  const color = id => info?.palette?.[id]?.color ?? '#000000'
-  const biomeName = id => info?.palette?.[id]?.name ?? '不明'
+  const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
 
-  function paintTile (key, ids) {
-    const size = info.tile, c = document.createElement('canvas')
-    c.width = c.height = size
-    const ctx = c.getContext('2d'), img = ctx.createImageData(size, size)
-    const rgb = {}
-    for (let i = 0; i < ids.length; i++) {
-      const hex = rgb[ids[i]] ??= color(ids[i])
-      img.data[i * 4] = parseInt(hex.slice(1, 3), 16); img.data[i * 4 + 1] = parseInt(hex.slice(3, 5), 16); img.data[i * 4 + 2] = parseInt(hex.slice(5, 7), 16); img.data[i * 4 + 3] = 255
+  function paint (buffer) {
+    const size = info.region, cells = size * size, bytes = new Uint8Array(buffer)
+    const view = new DataView(buffer)
+    const color = bytes.subarray(4, 4 + cells), depth = bytes.subarray(4 + cells * 3, 4 + cells * 4)
+    const height = new Int16Array(cells)
+    for (let i = 0; i < cells; i++) height[i] = view.getInt16(4 + cells + i * 2, true)
+    const c = document.createElement('canvas'); c.width = c.height = size
+    const ctx = c.getContext('2d'), img = ctx.createImageData(size, size), palette = info.palette.map(h => h && rgb(h))
+    for (let i = 0; i < cells; i++) {
+      const base = palette[color[i]]
+      if (!base) continue
+      let shade
+      if (depth[i]) shade = depth[i] <= 2 ? 255 : depth[i] <= 6 ? 220 : 180
+      else {
+        const north = i >= size && color[i - size] ? height[i - size] : height[i]
+        shade = SHADE[Math.sign(height[i] - north) + 1]
+      }
+      for (let k = 0; k < 3; k++) img.data[i * 4 + k] = Math.floor(base[k] * shade / 255)
+      img.data[i * 4 + 3] = 255
     }
     ctx.putImageData(img, 0, 0)
-    tiles.set(key, { canvas: c, ids })
+    return { canvas: c, height, color }
   }
 
-  function pump () {
-    while (inFlight < 3 && queue.length) {
-      const key = queue.shift()
-      if (tiles.has(key) || pending.has(key)) continue
-      const [s, tx, tz] = key.split(':')
-      pending.add(key); inFlight++
-      fetch(`/api/map/tile?scale=${s}&tx=${tx}&tz=${tz}`, { cache: 'default' })
-        .then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))
-        .then(buffer => { paintTile(key, new Uint8Array(buffer)); schedule() })
-        .catch(() => {})
-        .finally(() => { pending.delete(key); inFlight--; pump() })
-    }
+  function load (r) {
+    const key = `${r.rx},${r.rz}`, have = regions.get(key)
+    if (have?.version === r.version || loading.has(key)) return
+    loading.add(key)
+    const map = info.map
+    fetch(`/api/map/region?realm=${encodeURIComponent(map.realm)}&dimension=${encodeURIComponent(map.dimension)}&rx=${r.rx}&rz=${r.rz}`, { cache: 'no-store' })
+      .then(res => res.ok ? res.arrayBuffer() : Promise.reject(new Error(String(res.status))))
+      .then(buffer => { regions.set(key, { version: r.version, ...paint(buffer) }); schedule() })
+      .catch(() => {})
+      .finally(() => loading.delete(key))
   }
 
   function schedule () { if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw() }) }
@@ -65,33 +75,24 @@
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr) }
     const ctx = canvas.getContext('2d')
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    ctx.imageSmoothingEnabled = false
-    ctx.fillStyle = '#e9eeea'; ctx.fillRect(0, 0, w, h)
-    const bpp = ZOOMS[zoom]
-    scaleLabel.textContent = `1px=${bpp}ブロック`
+    ctx.fillStyle = '#eef1ee'; ctx.fillRect(0, 0, w, h)
+    const ppb = ZOOMS[zoom]
+    scaleLabel.textContent = ppb >= 1 ? `1ブロック=${ppb}px` : `1px=${1 / ppb}ブロック`
     if (!info || !center) return
-    const s = tileScale(), span = info.tile * s, px = span / bpp
-    const x0 = center.x - w / 2 * bpp, z0 = center.z - h / 2 * bpp
-    const tx0 = Math.floor(x0 / span), tx1 = Math.floor((x0 + w * bpp) / span)
-    const tz0 = Math.floor(z0 / span), tz1 = Math.floor((z0 + h * bpp) / span)
-    const wanted = []
-    for (let tz = tz0; tz <= tz1; tz++) {
-      for (let tx = tx0; tx <= tx1; tx++) {
-        const key = `${s}:${tx}:${tz}`, t = tiles.get(key)
-        const sx = (tx * span - x0) / bpp, sz = (tz * span - z0) / bpp
-        if (t) ctx.drawImage(t.canvas, sx, sz, px, px)
-        else wanted.push({ key, d: Math.hypot(sx + px / 2 - w / 2, sz + px / 2 - h / 2) })
-      }
+    const x0 = center.x - w / 2 / ppb, z0 = center.z - h / 2 / ppb, size = info.region, span = size * ppb
+    ctx.imageSmoothingEnabled = ppb < 1
+    for (const r of info.map?.regions ?? []) {
+      const sx = (r.rx * size - x0) * ppb, sz = (r.rz * size - z0) * ppb
+      if (sx > w || sz > h || sx + span < 0 || sz + span < 0) continue
+      load(r)
+      const t = regions.get(`${r.rx},${r.rz}`)
+      if (t) ctx.drawImage(t.canvas, sx, sz, span, span)
     }
-    queue.length = 0
-    queue.push(...wanted.sort((a, b) => a.d - b.d).map(t => t.key))
-    pump()
-    const toScreen = (x, z) => [(x - x0) / bpp, (z - z0) / bpp]
+    const toScreen = (x, z) => [(x - x0) * ppb, (z - z0) * ppb]
     const house = info.house
-    if (house) {
-      const [hx, hz] = toScreen(house.x, house.z), hs = Math.max(house.size / bpp, 7)
-      ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.strokeRect(hx - 1, hz - 1, hs + 2, hs + 2)
-      ctx.fillStyle = '#3b6fd4cc'; ctx.fillRect(hx, hz, hs, hs)
+    if (house && info.map?.dimension !== 'nether' && info.map?.dimension !== 'end') {
+      const [hx, hz] = toScreen(house.x, house.z), hs = Math.max(house.size * ppb, 7)
+      ctx.lineWidth = 2; ctx.strokeStyle = '#3b6fd4'; ctx.strokeRect(hx, hz, hs, hs)
     }
     if (bot) {
       const [bx, bz] = toScreen(bot.x, bot.z)
@@ -100,13 +101,13 @@
     }
   }
 
-  function biomeAtScreen (cx, cz) {
+  function cellAt (cx, cz) {
     if (!info || !center) return null
-    const bpp = ZOOMS[zoom], s = tileScale(), span = info.tile * s
-    const x = center.x + (cx - view.clientWidth / 2) * bpp, z = center.z + (cz - view.clientHeight / 2) * bpp
-    const tx = Math.floor(x / span), tz = Math.floor(z / span), t = tiles.get(`${s}:${tx}:${tz}`)
-    const i = Math.floor((x - tx * span) / s), j = Math.floor((z - tz * span) / s)
-    return { x: Math.floor(x), z: Math.floor(z), id: t ? t.ids[j * info.tile + i] : null }
+    const ppb = ZOOMS[zoom], size = info.region
+    const x = Math.floor(center.x + (cx - view.clientWidth / 2) / ppb), z = Math.floor(center.z + (cz - view.clientHeight / 2) / ppb)
+    const rx = Math.floor(x / size), rz = Math.floor(z / size), t = regions.get(`${rx},${rz}`)
+    const i = (z - rz * size) * size + (x - rx * size)
+    return { x, z, y: t?.color[i] ? t.height[i] : null }
   }
 
   let drag = null
@@ -115,12 +116,12 @@
   canvas.addEventListener('pointermove', event => {
     const rect = canvas.getBoundingClientRect()
     if (drag?.c) {
-      const bpp = ZOOMS[zoom]
-      center = { x: drag.c.x - (event.clientX - drag.x) * bpp, z: drag.c.z - (event.clientY - drag.y) * bpp }
+      const ppb = ZOOMS[zoom]
+      center = { x: drag.c.x - (event.clientX - drag.x) / ppb, z: drag.c.z - (event.clientY - drag.y) / ppb }
       follow = false; schedule()
     }
-    const at = biomeAtScreen(event.clientX - rect.left, event.clientY - rect.top)
-    canvas.title = at ? `${at.id == null ? '読込中' : biomeName(at.id)}  X ${at.x}  Z ${at.z}` : ''
+    const at = cellAt(event.clientX - rect.left, event.clientY - rect.top)
+    canvas.title = at ? `X ${at.x}  Z ${at.z}${at.y == null ? '  未受信' : `  地表 Y ${at.y}`}` : ''
   })
   canvas.addEventListener('wheel', event => {
     event.preventDefault()
@@ -132,22 +133,19 @@
 
   async function poll () {
     try {
-      if (!info) { const r = await fetch('/api/map/info', { cache: 'no-store' }); if (r.ok) info = await r.json() }
-      const r = await fetch('/api/status', { cache: 'no-store' })
-      const p = r.ok ? (await r.json())?.position : null
+      const [mapRes, statusRes] = await Promise.all([fetch('/api/map/info', { cache: 'no-store' }), fetch('/api/status', { cache: 'no-store' })])
+      if (mapRes.ok) {
+        const next = await mapRes.json()
+        if (info?.map?.realm !== next.map?.realm || info?.map?.dimension !== next.map?.dimension) regions.clear()
+        info = next
+      }
+      const p = statusRes.ok ? (await statusRes.json())?.position : null
       bot = p && Number.isFinite(p.x) && Number.isFinite(p.z) ? { x: p.x, z: p.z } : null
       if (!center || follow) center = bot ? { x: bot.x, z: bot.z } : info?.house ? { x: info.house.x, z: info.house.z } : center
-      if (bot && info) {
-        const r2 = await fetch(`/api/map/tile?scale=4&tx=${Math.floor(bot.x / (info.tile * 4))}&tz=${Math.floor(bot.z / (info.tile * 4))}`, { cache: 'default' })
-        if (r2.ok) {
-          const ids = new Uint8Array(await r2.arrayBuffer()), span = info.tile * 4
-          const i = Math.floor((bot.x - Math.floor(bot.x / span) * span) / 4), j = Math.floor((bot.z - Math.floor(bot.z / span) * span) / 4)
-          here.textContent = biomeName(ids[j * info.tile + i])
-        }
-      } else here.textContent = '—'
+      where.textContent = info?.map ? DIMENSIONS[info.map.dimension] ?? info.map.dimension : '未記録'
       schedule()
     } catch {}
   }
   poll()
-  setInterval(() => { if (document.body.dataset.mode === 'player' && !document.hidden) poll() }, 2000)
+  setInterval(() => { if (document.body.dataset.mode === 'player' && !document.hidden) poll() }, 3000)
 })()

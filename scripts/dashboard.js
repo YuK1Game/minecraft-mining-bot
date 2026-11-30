@@ -208,7 +208,7 @@ function createDashboard ({ controls = null, workspaceRoot = path.resolve(__dirn
     else if (url.pathname.startsWith('/api/map/')) {
       const result = await mapRoutes.handle(url)
       if (!result) send(404, { error: 'Not found' })
-      else if (result.type === 'binary') send(200, result.body, 'application/octet-stream', { 'Cache-Control': 'private, max-age=86400' })
+      else if (result.type === 'binary') send(200, result.body, 'application/octet-stream')
       else send(result.status ?? 200, result.body)
     }
     else if (url.pathname === '/api/logs/stream' && method === 'GET') streamLogs(request, response)
