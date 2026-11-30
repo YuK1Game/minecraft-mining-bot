@@ -109,7 +109,20 @@ async function runDragonEarly (ctx) {
   const next = objectiveNow({ runtime, shared, memory, getFeet: ctx.getFeet })
   if (cancelled() || next.legacy || next.id === 'observe') return result(next.label)
   if (next.ready) return { done: true, reason: next.label }
-  if (next.id === 'base' || next.id === 'base_finish') return result(next.label)
+  if (next.id === 'base' || next.id === 'base_finish') {
+    // The build is the Waterguard's step, which ran before this one and gave way: it does not start while the mine has
+    // an order of its own open (waterguard-runtime.js: 「the exact request is resumed」). Nobody else finishes that
+    // order under this objective, so the Bot stood under the build's name with coal ordered and half dug (live
+    // 2026-11-30 09:46-09:58 JST, 「鉄でバケツと鉄扉を作り…拡張します」 for eleven minutes at the mine's entrance).
+    // The open order is finished here; then the build goes on.
+    const order = memory.early?.mine?.branch?.request
+    if (order?.resource && order.delivered !== true && Number.isFinite(order.targetHeld)) {
+      const out = await supplies.acquire(order.resource, order.targetHeld)
+      const reason = out?.reason ?? `${order.resource} の採掘を終えてから、拠点の施工へ戻ります。`
+      return out?.result ? { ...result(reason), result: out.result } : result(reason)
+    }
+    return result(next.label)
+  }
   const origin = shared.playerHouse.origin
   const acquire = (name, count) => name === 'food' ? provisionFood(ctx, count) : supplies.acquire(name, count)
   if (next.id === 'home_spawn') {

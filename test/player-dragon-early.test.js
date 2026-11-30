@@ -304,3 +304,21 @@ test('with no pickaxe and three cobblestone carried the next tool is the stone p
   assert.equal(stages.stages.find(stage => stage.id === 'wood').reached, true)
   assert.equal(stages.stages.find(stage => stage.id === 'stone').reached, false)
 })
+
+// Live 2026-11-30 09:46-09:58 JST: the base's upgrade was the objective, the Waterguard gave way to the mine's open
+// order for coal, and nothing finished that order.
+test('under the base objective an open order of the mine is finished instead of standing under the build\'s name', async () => {
+  const asked = []
+  const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }]
+  const memory = { stage: 'early', early: { spawnReady: true, waterguard: { starter: { ready: true, upgrade: { completed: false } } }, mine: { branch: { request: { resource: 'coal', targetHeld: 8, delivered: false } } } } }
+  const ctx = { shared: { playerHouse: house, waterguardAutoBuild: true, playerDiamondFirst: true }, memory, cancelled: () => false, getFeet: () => ({ x: 200, y: 65, z: 200 }),
+    runtime: { inventory: () => observed(items), armor: () => worn([]), raw: () => ({ position: { x: 200, y: 66.62, z: 200 } }) },
+    supplies: { acquire: async (name, count) => { asked.push([name, count]); return { done: false, reason: '上層の鉄・石炭坑道を施工しています（coal 3/8）。' } } } }
+  assert.equal(earlyObjective({ inventory: observed(items), worn: worn([]), house, memory, diamondFirst: true, waterguardAutoBuild: true }).id, 'base_finish')
+  const out = await runDragonEarly(ctx)
+  assert.deepEqual(asked, [['coal', 8]])
+  assert.match(out.reason, /coal 3\/8/)
+  memory.early.mine.branch.request.delivered = true
+  assert.match((await runDragonEarly(ctx)).reason, /拡張します/)
+  assert.equal(asked.length, 1, 'with no open order the build keeps its own name and nothing is asked of the mine')
+})
