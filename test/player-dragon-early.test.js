@@ -10,6 +10,8 @@ const house = { done: true, spawn: true, origin: { x: 0, y: 65, z: 0 } }
 const kit = GEAR.map(piece => ({ name: 'minecraft:' + piece.output, count: 1 }))
 const observed = (items = kit) => ({ known: true, items })
 const worn = names => ({ known: true, worn: names.map(name => ({ name })) })
+// The armour and shield the base's expansion waits for (live 2026-11-30 16:01-17:20 JST: eight deaths round the plot without them).
+const KIT = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots', 'shield'].map((name, index) => ({ slot: 10 + index, name: `minecraft:${name}`, count: 1, durabilityKnown: true, durabilityRemaining: 100 }))
 
 test('reuse the house and survival jobs until actual equipment exists', () => {
   assert.equal(earlyObjective({ inventory: observed([]), house }).id, 'wood')
@@ -309,7 +311,7 @@ test('with no pickaxe and three cobblestone carried the next tool is the stone p
 // order for coal, and nothing finished that order.
 test('under the base objective an open order of the mine is finished instead of standing under the build\'s name', async () => {
   const asked = []
-  const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }]
+  const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }, ...KIT]
   const memory = { stage: 'early', early: { spawnReady: true, waterguard: { starter: { ready: true, upgrade: { completed: false } } }, mine: { branch: { request: { resource: 'coal', targetHeld: 8, delivered: false } } } } }
   const ctx = { shared: { playerHouse: house, waterguardAutoBuild: true, playerDiamondFirst: true }, memory, cancelled: () => false, getFeet: () => ({ x: 200, y: 65, z: 200 }),
     runtime: { inventory: () => observed(items), armor: () => worn([]), raw: () => ({ position: { x: 200, y: 66.62, z: 200 } }) },
@@ -327,7 +329,7 @@ test('under the base objective an open order of the mine is finished instead of 
 test('an open order that does not arrive in ten minutes is closed and the build goes on', async () => {
   let clock = 0
   const asked = [], lines = []
-  const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }]
+  const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }, ...KIT]
   const order = { resource: 'coal', targetHeld: 1, delivered: false }
   const memory = { stage: 'early', early: { spawnReady: true, waterguard: { starter: { ready: true, upgrade: { completed: false } } }, mine: { branch: { request: order } } } }
   const ctx = { shared: { playerHouse: house, waterguardAutoBuild: true, playerDiamondFirst: true }, memory, cancelled: () => false, getFeet: () => ({ x: 200, y: 65, z: 200 }), now: () => clock, log: line => lines.push(line),
@@ -346,7 +348,7 @@ test('an open order that does not arrive in ten minutes is closed and the build 
 
 // Live 2026-11-30 10:46-11:09 JST: order closed, the Bot stood at the end of a branch under the build's name.
 test('under the base objective the Bot inside its mine leaves by the shaft before the build', async () => {
-  const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }]
+  const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }, ...KIT]
   const memory = { stage: 'early', early: { spawnReady: true, waterguard: { starter: { ready: true, upgrade: { completed: false } } }, mine: { branch: { request: { resource: 'coal', targetHeld: 1, delivered: true } } } } }
   let inside = true, left = 0
   const ctx = { shared: { playerHouse: house, waterguardAutoBuild: true, playerDiamondFirst: true }, memory, cancelled: () => false, getFeet: () => ({ x: 200, y: 31, z: 200 }),
@@ -356,4 +358,14 @@ test('under the base objective the Bot inside its mine leaves by the shaft befor
   assert.match((await runDragonEarly(ctx)).reason, /採掘場の入口へ戻り/)
   assert.match((await runDragonEarly(ctx)).reason, /拡張します/)
   assert.equal(left, 1)
+})
+
+test('the base is expanded with the iron armour and a shield carried; with an iron pickaxe alone the kit comes first', () => {
+  const pick = { slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }
+  const memory = () => ({ stage: 'early', early: { spawnReady: true, waterguard: { starter: { ready: true, upgrade: { completed: false } } } } })
+  const ask = (items, diamondFirst = true) => earlyObjective({ inventory: observed(items), worn: worn([]), house, memory: memory(), diamondFirst, waterguardAutoBuild: true }).id
+  assert.equal(ask([pick]), 'diamond_kit')
+  assert.equal(ask([pick, ...KIT.slice(0, 4)]), 'diamond_kit', 'no shield')
+  assert.equal(ask([pick, ...KIT]), 'base_finish')
+  assert.notEqual(ask([pick], false), 'diamond_kit', 'without the diamond-first order nothing changes')
 })

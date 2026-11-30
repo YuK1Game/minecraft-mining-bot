@@ -71,7 +71,13 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   // iron a bucket is made, and water held in the walls stops a creeper's blast): the starter home grows into the
   // Waterguard storage on the same plot before the diamond trip (house/waterguard-stages.js upgrade).
   const wg = memory.early?.waterguard
-  if (waterguardAutoBuild && wg?.starter?.ready === true && wg.starter.upgrade?.completed !== true && wg.done !== true && hasWorkingPick(held, 'iron')) {
+  // …and with the iron armour and a shield on (the kit of the diamond trip, which comes next in any case): the expansion
+  // is hours of work in the open. Without them the Bot died eight times in eighty minutes round the plot (live
+  // 2026-11-30 16:01-17:20 JST), each death took the iron pickaxe and the materials carried (cobblestone 308), and the
+  // objective went back to the pickaxe. Asked of the user at 16:40 JST with this as the recommendation, by the precedent
+  // of 「鉄の防具一式を先に」 for the diamond layer; done while waiting, and undone by removing `armoured`.
+  const armoured = !diamondFirst || !missingArmour(held, worn) && (held.some(item => item.name === 'minecraft:shield') || worn?.offhand?.name === 'minecraft:shield')
+  if (waterguardAutoBuild && wg?.starter?.ready === true && wg.starter.upgrade?.completed !== true && wg.done !== true && hasWorkingPick(held, 'iron') && armoured) {
     return step('base_finish', '鉄でバケツと鉄扉を作り、仮拠点を水入りの防壁へ拡張します。')
   }
   if (!diamondNeed(inventory, worn).done) {
