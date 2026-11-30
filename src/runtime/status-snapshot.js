@@ -5,6 +5,8 @@
 // of rt.<name> reads or writes the closure's own variable at that moment.
 // Modules are loaded through rt.require, the require of runtime.js.
 
+const { overworldClock } = require('./world-clock')
+
 function createStatusSnapshot (rt) {
   function getDashboardSnapshot (state) {
     return {
@@ -13,7 +15,7 @@ function createStatusSnapshot (rt) {
       vitals: structuredClone(rt.host.shared.vitals ?? {}),
       userBehaviors: rt.userBehaviorSnapshot(),
       quarry: rt.quarrySnapshot({ detail: false }),
-      worldClock: rt.require('./runtime/world-clock').overworldClock(rt.host.shared, rt.host.getServerState?.()?.dimension)
+      worldClock: overworldClock(rt.host.shared, rt.host.getServerState?.()?.dimension)
     }
   }
   function getSnapshot () {
