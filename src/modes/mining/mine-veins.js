@@ -5,7 +5,7 @@ const { at, air, open, solid, standY, key, centre, live, inventory, count, recei
 const { digCell, inspectDig, walkCell } = require('./mine-excavate')
 const { fillCell } = require('./mine-shaft')
 const { cellRest } = require('../supply-cell-rest')
-const { pocketOf,isMineNaturalBlock } = require('./mine-vein-geometry')
+const { pocketOf,isMineNaturalBlock,closedCells } = require('./mine-vein-geometry')
 const {prepareVeinReturn}=require('./mine-vein-access')
 const {insideMine}=require('./mine-location')
 const {veinFillOrder,veinCellClosed}=require('./mine-vein-fill')
@@ -45,7 +45,7 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
     const p={x:anchor.x+dx,y:layer.y+dy,z:anchor.z+dz},b=at(ctx,p)
     if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p))continue
     const role=classifyMineCell(plan,p),pocket=pocketOf(plan,{layer:layer.id,anchor,position:p,frontier})
-    if(!pocket || role.protected || role.role!=='vein_candidate')continue
+    if(!pocket || role.protected || role.role!=='vein_candidate' && !closedCells(plan).has(key(p)))continue
     if(![pocket.head,pocket.base].every(cell=>canHarvest(ctx,at(ctx,cell))))continue
     const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
     const requested=Boolean(requestedRe?.test(bare(b.name)))
