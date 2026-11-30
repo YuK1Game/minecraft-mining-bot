@@ -13,7 +13,7 @@ function createStatusSnapshot (rt) {
       vitals: structuredClone(rt.host.shared.vitals ?? {}),
       userBehaviors: rt.userBehaviorSnapshot(),
       quarry: rt.quarrySnapshot({ detail: false }),
-      worldClock: rt.require('./runtime/world-clock').overworldClock(rt.host.shared, rt.raw().dimension)
+      worldClock: rt.require('./runtime/world-clock').overworldClock(rt.host.shared, rt.host.getServerState?.()?.dimension)
     }
   }
   function getSnapshot () {
