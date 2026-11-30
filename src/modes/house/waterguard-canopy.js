@@ -23,12 +23,21 @@
 //   Asked from the build (waterguard-runtime.js) the step never came: the next plot tree was always taken first, and
 //   the build stood on its materials (live 05:18-05:38 JST, 0 cuts, ~20 logs left). So it is the expedition's step
 //   here, as the tree record's is (`plotTreeStep`, called from dragon-runtime.js).
+// - The rests and tries are kept in the expedition's saved record (ctx.memory.plotTrees), so a reconnect or a restart
+//   does not reset them, and a log missed again rests twice as long each round (up to 16 × REST_MS). Kept in memory
+//   only, every reconnect gave each unreachable log two fresh tries: (15336, 88, 11509) failed six times and the
+//   step held the Bot for about half an hour, each try 25-30 s of dig-and-build plans ending in
+//   ASCENT_POSITION_UNCONFIRMED / ASCENT_HEADSPACE_BLOCKED (live 2026-12-01 06:53-07:27 JST, reconnects at 07:18:55
+//   and 07:23:23; eleven crown logs were cut in the same half hour).
 // - Received blocks only: an unreceived cell is not a log, and a log counts as gone only by the received block.
 const { treeAt } = require('../dragon-tree')
 const { siteBounds, tagged } = require('./waterguard-site')
 
 const LOG = /^minecraft:(?!stripped_)[a-z_]+_log$/
-const TALL = 24, BELOW = 3, NEAR_M = 32, SCAN_MS = 15000, REST_MS = 20 * 60000, CUT_TRIES = 2
+const TALL = 24, BELOW = 3, NEAR_M = 32, SCAN_MS = 15000, REST_MS = 20 * 60000, CUT_TRIES = 2, MAX_ROUND = 4
+// The saved record when there is one (it outlives a reconnect), else the shared state. Plain JSON only.
+const memoOf = ctx => { const home = ctx?.memory && typeof ctx.memory === 'object' ? ctx.memory : ctx?.shared; return home ? (home.plotTrees ??= { scanAt: null, rest: {}, cutTries: {}, adopted: null }) : null }
+const restFor = round => REST_MS * 2 ** Math.min(MAX_ROUND, round ?? 0)
 const key = p => `${p.x},${p.y},${p.z}`
 const natural = b => b?.known === true && LOG.test(b.name ?? '') && !b.protected && !b.protectionSource
 
@@ -46,7 +55,7 @@ function plotLogs (origin, getBlock) {
 function settle (ctx, now) {
   const shared = ctx?.shared, origin = shared?.playerHouse?.origin
   if (!shared || shared.playerTree || !tagged(origin) || typeof ctx.getBlock !== 'function') return null
-  const memo = shared.waterguardPlotTrees ??= { scanAt: -Infinity, rest: {}, adopted: null }
+  const memo = memoOf(ctx)
   if (memo.adopted) {
     for (const at of memo.adopted) if (natural(ctx.getBlock(at.x, at.y, at.z))) memo.rest[key(at)] = now()
     memo.adopted = null
@@ -61,7 +70,7 @@ function adoptPlotTree (ctx, { now = Date.now } = {}) {
   if (!here) return false
   const { memo, origin } = here, shared = ctx.shared
   const getBlock = (x, y, z) => ctx.getBlock(x, y, z)
-  if (now() - memo.scanAt < SCAN_MS) return false
+  if (memo.scanAt != null && now() - memo.scanAt < SCAN_MS) return false
   memo.scanAt = now()
   for (const [cell, at] of Object.entries(memo.rest)) if (now() - at >= REST_MS) delete memo.rest[cell]
   const resting = p => memo.rest[key(p)] !== undefined
@@ -80,10 +89,11 @@ function adoptPlotTree (ctx, { now = Date.now } = {}) {
 
 // The lowest standing log the tree record gave up on, as a Waterguard cut step; null when none is due.
 function restedLogStep (ctx, origin, { now = Date.now } = {}) {
-  const memo = ctx?.shared?.waterguardPlotTrees
-  if (!memo || !tagged(origin) || ctx.shared.playerTree) return null
+  const memo = memoOf(ctx)
+  if (!memo || !tagged(origin) || ctx.shared?.playerTree) return null
   const tries = memo.cutTries ??= {}
-  for (const [cell, at] of Object.entries(tries)) if (now() - at.at >= REST_MS) delete tries[cell]
+  // A rest over: two more tries, and the next rest of that log is twice as long.
+  for (const at of Object.values(tries)) if (at.count >= CUT_TRIES && now() - at.at >= restFor(at.round)) Object.assign(at, { count: 0, round: (at.round ?? 0) + 1 })
   const due = Object.keys(memo.rest).map(cell => { const [x, y, z] = cell.split(',').map(Number); return { x, y, z } })
     .filter(p => natural(ctx.getBlock(p.x, p.y, p.z)) && (tries[key(p)]?.count ?? 0) < CUT_TRIES)
     .sort((a, b) => a.y - b.y || a.x - b.x || a.z - b.z)[0]
@@ -92,12 +102,13 @@ function restedLogStep (ctx, origin, { now = Date.now } = {}) {
 
 // After the cut step: a log taken is gone from the rest; a miss counts against its tries.
 function noteCut (ctx, step, out, { now = Date.now } = {}) {
-  const memo = ctx?.shared?.waterguardPlotTrees, cell = key(step.position)
+  const memo = memoOf(ctx), cell = key(step.position)
   if (!memo) return
   if (out?.status === 'completed') { delete memo.rest[cell]; delete memo.cutTries?.[cell]; return }
   if (out?.status === 'interrupted') return
   const tries = memo.cutTries ??= {}
-  tries[cell] = { count: (tries[cell]?.count ?? 0) + 1, at: now() }
+  tries[cell] = { count: (tries[cell]?.count ?? 0) + 1, at: now(), round: tries[cell]?.round ?? 0 }
+  if (Object.keys(tries).length > 256) delete tries[Object.keys(tries)[0]]
 }
 
 // The expedition's step for the plot's trees: a given-up log is cut (one try), else a tree may be taken up as the tree

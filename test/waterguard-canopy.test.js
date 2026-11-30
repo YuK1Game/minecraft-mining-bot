@@ -68,7 +68,7 @@ test('a tree over the plot becomes the tree record, whole, and every one is take
   assert.deepEqual(plotLogs(ORIGIN, world.getBlock), [])
   assert.ok(taken.length >= 2, `trees: ${taken.join(', ')}`)
   assert.ok(lines.every(line => /拠点の敷地にかかる木を最後まで伐ります/.test(line)))
-  assert.deepEqual(ctx.shared.waterguardPlotTrees.rest, {}, 'a felled tree leaves nothing to rest')
+  assert.deepEqual(ctx.shared.plotTrees.rest, {}, 'a felled tree leaves nothing to rest')
 })
 
 test('a tree given up on rests twenty minutes, then is taken again', () => {
@@ -125,7 +125,7 @@ test('a log the tree record gave up on becomes one Waterguard cut step, lowest f
   const next = restedLogStep(ctx, ORIGIN, { now: clock })
   assert.ok(!next || next.position.x !== lowest.x || next.position.y !== lowest.y || next.position.z !== lowest.z, 'a log missed twice waits')
   if (next) { world.cut(next.position); noteCut(ctx, next, { status: 'completed' }, { now: clock }) }
-  assert.equal(ctx.shared.waterguardPlotTrees.rest[`${next?.position.x},${next?.position.y},${next?.position.z}`], undefined)
+  assert.equal(ctx.shared.plotTrees.rest[`${next?.position.x},${next?.position.y},${next?.position.z}`], undefined)
 })
 
 test('the expedition step cuts a given-up log before taking another tree, and counts its misses', async () => {
@@ -157,4 +157,39 @@ test('the expedition step cuts a given-up log before taking another tree, and co
   // Far from the plot nothing is done.
   const far = context(world, { x: 15333.5 + 40, y: 78, z: 11513.5 })
   assert.equal(await plotTreeStep(far.ctx, { now: clock, execute }), null)
+})
+
+test('the tries outlive a restart (the saved record), and a log missed again rests twice as long', async () => {
+  const { plotTreeStep, CUT_TRIES } = require('../src/modes/house/waterguard-canopy')
+  const world = receivedPlot(), memory = {}
+  let now = 1_000_000
+  const clock = () => now
+  const sent = []
+  const execute = async (c, step) => { sent.push(`${step.position.x},${step.position.y},${step.position.z}`); return { status: 'blocked', code: 'WATERGUARD_CUT_UNREACHED' } }
+  const live = () => { const { ctx } = context(world); ctx.memory = memory; return ctx }
+  let ctx = live()
+  await plotTreeStep(ctx, { now: clock, execute })
+  const given = ctx.shared.playerTree.logs[0], cell = `${given.x},${given.y},${given.z}`
+  delete ctx.shared.playerTree
+  for (let i = 0; i < CUT_TRIES; i++) { now += 30000; await plotTreeStep(ctx, { now: clock, execute }) }
+  assert.equal(sent.filter(c => c === cell).length, CUT_TRIES)
+  // Reconnect: new shared state, the same saved record. The log is not tried again within its rest.
+  for (const restart of [1, 2, 3]) {
+    ctx = live()
+    now += 30000
+    await plotTreeStep(ctx, { now: clock, execute })
+    delete ctx.shared.playerTree
+    assert.equal(sent.filter(c => c === cell).length, CUT_TRIES, `restart ${restart}`)
+  }
+  JSON.parse(JSON.stringify(memory)) // plain JSON
+  // After the first rest: two more tries; then the rest doubles.
+  now += REST_MS
+  for (let i = 0; i < 4; i++) { now += 30000; await plotTreeStep(ctx, { now: clock, execute }); delete ctx.shared.playerTree }
+  assert.equal(sent.filter(c => c === cell).length, 2 * CUT_TRIES)
+  now += REST_MS + 60000
+  for (let i = 0; i < 4; i++) { now += 30000; await plotTreeStep(ctx, { now: clock, execute }); delete ctx.shared.playerTree }
+  assert.equal(sent.filter(c => c === cell).length, 2 * CUT_TRIES, 'the second rest is forty minutes')
+  now += REST_MS
+  for (let i = 0; i < 4; i++) { now += 30000; await plotTreeStep(ctx, { now: clock, execute }); delete ctx.shared.playerTree }
+  assert.equal(sent.filter(c => c === cell).length, 3 * CUT_TRIES)
 })
