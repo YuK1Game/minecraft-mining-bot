@@ -248,7 +248,7 @@ function createQuarryPillar ({ getState, getBlock, getPhysics, getInput, equipDi
       for (;;) {
         const current = check(run)
         if (run.failure) throw new Error(run.failure)
-        if (run.placeError) throw new Error('ASCENT_PLACEMENT_UNCONFIRMED')
+        if (run.placeError) throw Object.assign(new Error('ASCENT_PLACEMENT_UNCONFIRMED'), { detail: { placeError: String(run.placeError).slice(0, 300), target: { ...target }, fill } })
         const block = getBlock(target.x, target.y, target.z), currentPose = usableServerPose(current, { ...centre, y: feetY + 1 }, now(), !!confirmPosition)
         const placed = run.placeResult?.phase === 'completed' && run.placeResult.confirmedBy === 'server_block_and_inventory' && block?.known === true && block.name === fill && dirtTotal(current, fill) === checkpoint.beforeDirt - 1
         const rawConfirmed = currentPose && currentPose.stamp !== checkpoint.originStamp && currentPose.stamp !== run.landingStamp
