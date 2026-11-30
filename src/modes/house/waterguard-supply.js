@@ -45,7 +45,14 @@ function inventoryOf (ctx) {
 }
 
 function reservation (ctx, inventory, options = {}) {
+  // The wood for the expansion's closing materials is counted from everything carried: the mine's travelling reserve
+  // of wood (logs 8, planks 32, sticks 16) is the mine's while it is being mined, and the expansion is the objective
+  // when its bundle is prepared. Held back, eight logs and thirteen planks in the bag were "none", and the trapdoors, the
+  // torches and the chests each asked for more logs: 「log を準備しています（9/16）」 for an hour, round a base whose trees
+  // were felled (live 2026-12-01 01:46-02:50 JST; user: 「全然進んでないように感じます」).
+  // Only its wood: the stone, slabs, torches and ladders of the reserve stay the mine's, as before.
   const keep = { ...RETAIN, ...Object.fromEntries(GROUPS) }
+  if (options.enclosureBundle === true) for (const wood of ['log', 'planks', 'stick']) keep[wood] = 0
   const branch = ctx.memory?.early?.mine?.branch
   if (branch?.plan?.layers?.length && branch.plan.storage?.length && typeof ctx.getBlock === 'function') {
     const layer = options.layer ?? branch.request?.layer ?? require('../mining/mine-controller').layerFor(branch.request?.resource ?? 'raw_iron')

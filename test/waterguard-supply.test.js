@@ -260,3 +260,15 @@ test('a smelt with no fuel the build may burn makes charcoal from logs first, an
   const asked = plan(none.ctx, step('iron_ingot'), { amount: 3 }).operation
   assert.deepEqual([asked.kind, asked.name, asked.target >= 2], ['acquire', 'log', true], 'two logs over what is kept')
 })
+
+// Live 2026-12-01 01:46-02:50 JST: eight logs and thirteen planks carried, all of them the mine's travelling reserve, and
+// the expansion's trapdoors asked for 22 logs.
+test('the expansion\'s bundle is counted from everything carried; an ordinary batch still leaves the mine its reserve', () => {
+  const f = fixture({ birch_log: 5, oak_log: 3, acacia_planks: 11, birch_planks: 2 })
+  const trapdoor = { ...step('wooden_trapdoor'), nativeItem: 'minecraft:trapdoor' }
+  const ordinary = plan(f.ctx, trapdoor, { minimum: 11, amount: 11 })
+  assert.equal(ordinary.operation.kind, 'acquire', 'the reserve is the mine\'s for an ordinary batch')
+  const bundle = plan(f.ctx, trapdoor, { minimum: 11, amount: 11, enclosureBundle: true })
+  assert.equal(bundle.operation.kind, 'craft', JSON.stringify(bundle.operation))
+  assert.equal(bundle.request ?? null, null)
+})
