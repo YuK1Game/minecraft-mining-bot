@@ -165,13 +165,20 @@ test('capacity relief banks every confirmed spent diamond pick and keeps the wor
   assert.equal(await minePackRoom(w.ctx), null)
 })
 
-test('capacity relief rejects unknown inventory and keeps all retained gear with an explicit blocked result',async t=>{
+// Live 2026-11-30 15:25-15:53 JST: 35 slots of the base's building materials, MINE_CAPACITY_RETAINED at the chest for
+// 27 minutes. A pack of nothing but retained stacks gives the trip up and does not make it again for ten minutes.
+test('capacity relief keeps all retained gear, gives the trip up and does not make it again at once; unknown inventory is rejected',async t=>{
   const w=createMineWorld(t);await upper(w)
   w.items.splice(0,w.items.length,...Array.from({length:35},(_,slot)=>({slot,name:'minecraft:iron_pickaxe',count:1,durabilityKnown:true,durabilityRemaining:100})))
   const before=w.opened.length,out=await minePackRoom(w.ctx)
-  assert.equal(out.result.code,'MINE_CAPACITY_RETAINED')
-  assert.equal(out.result.status,'blocked');assert.equal(occupied(w.inv),35)
+  assert.equal(out,null)
+  assert.equal(w.branch.capacityDestination,undefined);assert.equal(occupied(w.inv),35)
   assert.equal(w.opened.length,before)
+  assert.ok(Number.isFinite(w.ctx.shared.mineCapacityRetainedUntil))
+  assert.equal(await minePackRoom(w.ctx),null,'not the same trip again')
+  assert.equal(w.branch.capacityDestination,undefined)
+  delete w.ctx.shared.mineCapacityRetainedUntil
+  w.branch.capacityDestination='upper'
   w.inv.known=false
   assert.equal(capacityCargo(w.inv),null)
   assert.equal((await minePackRoom(w.ctx)).result.status,'interrupted')

@@ -409,6 +409,8 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
     return null
   }
   if(!pending && carried<35)return null
+  // Nothing of a full pack could be stored a moment ago (releaseRetained): not the same trip again.
+  if(!pending && Number(ctx.shared?.mineCapacityRetainedUntil)>(ctx.now??Date.now)())return null
   if(branch.vein){branch.vein.closing=true;return outcome(await restoreVein(ctx,branch),'収納の前に鉱脈の穴を埋め戻します。')}
   const readyLayer=branch.lobbyReady?.[layer]?layer:branch.lobbyReady?.upper?'upper':null
   const destination=pending??readyLayer??'home'
@@ -430,6 +432,7 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
     // trigger (e.g. split plank stacks at 32/36, live 2026-11-27 18:00 JST), release
     // the capacity hold so crafting/mining can consume those retained stacks.
     const afterHome=occupied(inventory(ctx))
+    if(out?.code==='MINE_CAPACITY_RETAINED' && afterHome!=null && afterHome>=35 && live(ctx,before)){const released=await releaseRetained(ctx,branch,'home');if(released!==undefined)return released}
     if(out?.code==='MINE_CAPACITY_RETAINED' && afterHome!=null && afterHome<35 && live(ctx,before)){
       delete branch.capacityDestination
       delete branch.homeCapacityPending
@@ -475,7 +478,28 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
   const entered=await entry(ctx,branch)
   if(!received(entered))return outcome(entered)
   const out=await depositMine(ctx,branch,destination,keep,{freeSlots:6,drain:true})
+  if(out?.code==='MINE_CAPACITY_RETAINED'){const released=await releaseRetained(ctx,branch,destination);if(released!==undefined)return released}
   return outcome(out,'採掘物を計画済みのラージチェストへ収納します。')
+}
+
+// Every stack the Bot carries is kept for its work: the chest takes nothing and no slot comes free there.
+//
+// With 35 of 36 slots holding the materials of the base's expansion (cobblestone 308 and its slabs, stairs, walls) the
+// trip to the mine's chest answered MINE_CAPACITY_RETAINED and waited for the inventory to change, at the chest, for
+// 27 minutes (live 2026-11-30 15:25-15:53 JST). Only the work the stacks are kept for empties them. The trip is given
+// up and not made again for RETAINED_REST_MS; the pack stays full meanwhile and the owner of the stacks works on.
+const RETAINED_REST_MS=10*60000
+async function releaseRetained(ctx,branch,destination){
+  const before=scope(ctx)
+  delete branch.capacityDestination
+  delete branch.homeCapacityPending
+  if(!await save(ctx,branch,before)){
+    branch.capacityDestination=destination
+    return outcome(blocked('MINE_CHECKPOINT','収納後の空き枠を保存します。','owner_released'))
+  }
+  if(ctx.shared)ctx.shared.mineCapacityRetainedUntil=(ctx.now??Date.now)()+RETAINED_REST_MS
+  ctx.log?.(`採掘場: 持ち物 ${occupied(inventory(ctx))}/36 枠はすべて作業用に残す物で、箱へ入れる物がありません。収納をやめて作業を続けます（${RETAINED_REST_MS/60000} 分は収納に戻りません）`)
+  return null
 }
 
 module.exports={hazardRefusal,requestMine,createBranchMine:ctx=>({request:request=>requestMine(ctx,request)}),MINERALS,enabled,layerFor,beforeSurfaceSupply,finishMineWork,minePackRoom,stepLayer,remainingPickBlock}
