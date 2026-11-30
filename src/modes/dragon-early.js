@@ -96,6 +96,9 @@ const objectiveNow = ({ runtime, shared, memory, getFeet = null }) => earlyObjec
   worn: runtime.armor?.(), house: shared.playerHouse, housePaused: Number(shared.playerHousePausedUntil) > Date.now(), memory, diamondFirst: shared.playerDiamondFirst === true, waterguardAutoBuild: shared.waterguardAutoBuild === true,
   inMine: atOwnMine({ runtime, getFeet: getFeet ?? (() => runtime.raw?.()?.position), record: memory }) })
 
+// How long the base objective works on an order the mine still has open before it closes it.
+const ORDER_MS = 10 * 60000
+
 const distanceToBed = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const playerSpawn = receipt => !!receipt?.position && [0, 'player'].includes(receipt.type)
 const atHomeBed = (receipt, bed) => playerSpawn(receipt) && [0, 'overworld'].includes(receipt.dimension) && distanceToBed(bed, receipt.position) <= 3
@@ -115,12 +118,24 @@ async function runDragonEarly (ctx) {
     // order under this objective, so the Bot stood under the build's name with coal ordered and half dug (live
     // 2026-11-30 09:46-09:58 JST, 「鉄でバケツと鉄扉を作り…拡張します」 for eleven minutes at the mine's entrance).
     // The open order is finished here; then the build goes on.
+    // Bounded: ORDER_MS of work on it under this objective, then the order is closed and the build takes what there is.
+    // One coal for a furnace was looked for through the upper branches for thirty-three minutes, with none found and
+    // 515 cobblestone in the bag (live 2026-11-30 10:00-10:33 JST, 「coal 0/1」).
     const order = memory.early?.mine?.branch?.request
     if (order?.resource && order.delivered !== true && Number.isFinite(order.targetHeld)) {
+      const at = (ctx.now ?? Date.now)(), key = `${order.resource}:${order.targetHeld}`
+      const since = shared.dragonBuildOrder?.key === key ? shared.dragonBuildOrder : (shared.dragonBuildOrder = { key, at })
+      if (at - since.at >= ORDER_MS) {
+        order.delivered = true
+        delete shared.dragonBuildOrder
+        ctx.log?.(`プレイヤーモード: 採掘場の ${order.resource} の注文は ${Math.round(ORDER_MS / 60000)} 分かけても届かないため打ち切り、手持ちの物で拠点の施工へ戻ります`)
+        return result(next.label)
+      }
       const out = await supplies.acquire(order.resource, order.targetHeld)
       const reason = out?.reason ?? `${order.resource} の採掘を終えてから、拠点の施工へ戻ります。`
       return out?.result ? { ...result(reason), result: out.result } : result(reason)
     }
+    delete shared.dragonBuildOrder
     return result(next.label)
   }
   const origin = shared.playerHouse.origin

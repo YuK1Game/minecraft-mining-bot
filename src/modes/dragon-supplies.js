@@ -320,7 +320,13 @@ function createDragonSupplies (ctx) {
         // Fuel: while already inside the planned branch mine, keep mining coal
         // underground instead of climbing out to gather planks (which bounced
         // back to coal as soon as surface coal ore entered view: live 2026-11-28 13:49-13:55 JST).
-        const coalNear = inMine || inView(ctx, 'coal').length > 0
+        // Being in the mine is not having coal near: ten minutes of looking for it there, then planks (to charcoal) as
+        // on the surface. One coal for the furnace was looked for through the branches for half an hour (live
+        // 2026-11-30 10:00-10:33 JST, 「coal 0/1」).
+        const seen = inView(ctx, 'coal').length > 0, at = (ctx.now ?? Date.now)()
+        if (!inMine || seen) delete ctx.shared.dragonSmeltCoalSince
+        else ctx.shared.dragonSmeltCoalSince ??= at
+        const coalNear = seen || inMine && at - ctx.shared.dragonSmeltCoalSince < 10 * 60000
         const fuelResult = await acquire(coalNear ? 'coal' : 'planks', coalNear ? 1 : 2)
         if (!fuelResult.done && fuelResult.result) return fuelResult
       }

@@ -322,3 +322,24 @@ test('under the base objective an open order of the mine is finished instead of 
   assert.match((await runDragonEarly(ctx)).reason, /拡張します/)
   assert.equal(asked.length, 1, 'with no open order the build keeps its own name and nothing is asked of the mine')
 })
+
+// Live 2026-11-30 10:00-10:33 JST: one coal was looked for through the branches for thirty-three minutes.
+test('an open order that does not arrive in ten minutes is closed and the build goes on', async () => {
+  let clock = 0
+  const asked = [], lines = []
+  const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }]
+  const order = { resource: 'coal', targetHeld: 1, delivered: false }
+  const memory = { stage: 'early', early: { spawnReady: true, waterguard: { starter: { ready: true, upgrade: { completed: false } } }, mine: { branch: { request: order } } } }
+  const ctx = { shared: { playerHouse: house, waterguardAutoBuild: true, playerDiamondFirst: true }, memory, cancelled: () => false, getFeet: () => ({ x: 200, y: 65, z: 200 }), now: () => clock, log: line => lines.push(line),
+    runtime: { inventory: () => observed(items), armor: () => worn([]), raw: () => ({ position: { x: 200, y: 66.62, z: 200 } }) },
+    supplies: { acquire: async (name, count) => { asked.push([name, count]); return { done: false, reason: 'coal を準備しています（0/1）。' } } } }
+  await runDragonEarly(ctx)
+  clock = 9 * 60000; await runDragonEarly(ctx)
+  assert.equal(asked.length, 2)
+  assert.equal(order.delivered, false)
+  clock = 10 * 60000
+  assert.match((await runDragonEarly(ctx)).reason, /拡張します/)
+  assert.equal(order.delivered, true)
+  assert.equal(asked.length, 2, 'not asked again')
+  assert.equal(lines.length, 1)
+})
