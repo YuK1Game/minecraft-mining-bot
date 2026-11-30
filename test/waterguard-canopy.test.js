@@ -104,3 +104,26 @@ test('far from the plot, or with no Waterguard house, nothing is taken', () => {
   assert.equal(adoptPlotTree(none.ctx), false)
   assert.equal(none.ctx.shared.playerTree, undefined)
 })
+
+test('a log the tree record gave up on becomes one Waterguard cut step, lowest first, two tries a rest', () => {
+  const { restedLogStep, noteCut, CUT_TRIES } = require('../src/modes/house/waterguard-canopy')
+  const world = receivedPlot(), { ctx } = context(world)
+  let now = 0
+  const clock = () => now
+  assert.equal(restedLogStep(ctx, ORIGIN, { now: clock }), null, 'nothing given up yet')
+  assert.equal(adoptPlotTree(ctx, { now: clock }), true)
+  const first = ctx.shared.playerTree.logs
+  assert.equal(restedLogStep(ctx, ORIGIN, { now: clock }), null, 'not while the record is in progress')
+  delete ctx.shared.playerTree
+  now += 1000
+  adoptPlotTree(ctx, { now: clock }) // the given-up tree rests (and the scan waits)
+  const step = restedLogStep(ctx, ORIGIN, { now: clock })
+  const lowest = [...first].sort((a, b) => a.y - b.y || a.x - b.x || a.z - b.z)[0]
+  assert.deepEqual(step.position, lowest)
+  assert.equal(step.kind, 'cut')
+  for (let i = 0; i < CUT_TRIES; i++) noteCut(ctx, restedLogStep(ctx, ORIGIN, { now: clock }), { status: 'blocked', code: 'WATERGUARD_CUT_UNREACHED' }, { now: clock })
+  const next = restedLogStep(ctx, ORIGIN, { now: clock })
+  assert.ok(!next || next.position.x !== lowest.x || next.position.y !== lowest.y || next.position.z !== lowest.z, 'a log missed twice waits')
+  if (next) { world.cut(next.position); noteCut(ctx, next, { status: 'completed' }, { now: clock }) }
+  assert.equal(ctx.shared.waterguardPlotTrees.rest[`${next?.position.x},${next?.position.y},${next?.position.z}`], undefined)
+})

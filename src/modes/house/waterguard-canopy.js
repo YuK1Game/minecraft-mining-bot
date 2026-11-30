@@ -16,12 +16,16 @@
 // - Only near the plot, and never over a tree record already in progress.
 // - A tree the record gave up on (logs still standing once the record is gone) rests REST_MS before it is taken again,
 //   so an unreachable log costs bounded tries, not a loop.
+// - A log the tree record gave up on is the build's next: one cut step (waterguard-place.js cut: a stand that sees it,
+//   the dig-and-build walk, a pillar of the Bot's own blocks under it), at most CUT_TRIES a log in a rest. The record's
+//   scaffold took 2 of 21 crown logs and gave up on PILLAR_ASCENT_PLACEMENT_UNCONFIRMED, and a lone acacia log at y 83
+//   answered 「No safe route found」 from the trunk's place (live 2026-12-01 04:34-04:40 JST, the first run of this).
 // - Received blocks only: an unreceived cell is not a log, and a log counts as gone only by the received block.
 const { treeAt } = require('../dragon-tree')
 const { siteBounds, tagged } = require('./waterguard-site')
 
 const LOG = /^minecraft:(?!stripped_)[a-z_]+_log$/
-const TALL = 24, BELOW = 3, NEAR_M = 32, SCAN_MS = 15000, REST_MS = 20 * 60000
+const TALL = 24, BELOW = 3, NEAR_M = 32, SCAN_MS = 15000, REST_MS = 20 * 60000, CUT_TRIES = 2
 const key = p => `${p.x},${p.y},${p.z}`
 const natural = b => b?.known === true && LOG.test(b.name ?? '') && !b.protected && !b.protectionSource
 
@@ -64,4 +68,25 @@ function adoptPlotTree (ctx, { now = Date.now } = {}) {
   return false
 }
 
-module.exports = { adoptPlotTree, plotLogs, TALL, REST_MS }
+// The lowest standing log the tree record gave up on, as a Waterguard cut step; null when none is due.
+function restedLogStep (ctx, origin, { now = Date.now } = {}) {
+  const memo = ctx?.shared?.waterguardPlotTrees
+  if (!memo || !tagged(origin) || ctx.shared.playerTree) return null
+  const tries = memo.cutTries ??= {}
+  for (const [cell, at] of Object.entries(tries)) if (now() - at.at >= REST_MS) delete tries[cell]
+  const due = Object.keys(memo.rest).map(cell => { const [x, y, z] = cell.split(',').map(Number); return { x, y, z } })
+    .filter(p => natural(ctx.getBlock(p.x, p.y, p.z)) && (tries[key(p)]?.count ?? 0) < CUT_TRIES)
+    .sort((a, b) => a.y - b.y || a.x - b.x || a.z - b.z)[0]
+  return due ? { id: `canopy-log:${key(due)}`, kind: 'cut', position: due, origin, dependencies: [], expectedCells: [], look: null } : null
+}
+
+// After the cut step: a log taken is gone from the rest; a miss counts against its tries.
+function noteCut (ctx, step, out, { now = Date.now } = {}) {
+  const memo = ctx?.shared?.waterguardPlotTrees, cell = key(step.position)
+  if (!memo) return
+  if (out?.status === 'completed') { delete memo.rest[cell]; delete memo.cutTries?.[cell]; return }
+  const tries = memo.cutTries ??= {}
+  tries[cell] = { count: (tries[cell]?.count ?? 0) + 1, at: now() }
+}
+
+module.exports = { adoptPlotTree, plotLogs, restedLogStep, noteCut, TALL, REST_MS, CUT_TRIES }
