@@ -184,7 +184,9 @@ function createDragonRuntime (ports) {
       // 「被弾したため、攻撃を中断して退避します」 again and again at 10-15 health). Fetching wood still waits.
       if (way && (way.code === 'NOT_MADE' || !ports.threatened())) { judge(...says.weapon()); return supplies.arm(way) }
     }
-    // A tree that was begun is cut down to its last log before other work (dragon-tree.js).
+    // A tree that was begun is cut down to its last log before other work (dragon-tree.js); a tree standing over the
+    // base's plot is begun here (house/waterguard-canopy.js).
+    if (dim === 'overworld' && !shared.playerTree && !ports.threatened()) require('./house/waterguard-canopy').adoptPlotTree(ctx)
     if (dim === 'overworld' && (shared.playerTree || shared.playerScaffoldDebt) && !ports.threatened()) {
       const logs = shared.playerTree?.logs?.length, felling = await finishTree(ctx)
       if (felling) { judge(...says.tree(logs)); return felling }
