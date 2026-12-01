@@ -1,0 +1,100 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { storedItems, nextStored, markStored, takeStored, REST_MS, WALK_MS } = require('../src/modes/dragon-stored-items')
+
+// Owner 2026-12-02 01:33 JST: before a thing is made, every chest is checked for it and it is taken from there.
+const origin = { x: 100, y: 64, z: 100 }
+const large = rows => { const slots = Array.from({ length: 54 }, (_, slot) => ({ slot, name: null, count: 0 })); rows.forEach(([name, count], i) => { slots[i] = { slot: i, name: 'minecraft:' + name, count } }); return slots }
+const world = () => ({ playerHouse: { origin }, playerChestMemory: { seen: new Map([
+  ['104,65,104', large([['oak_log', 12], ['stick', 3], ['oak_boat', 1]])], // a chest of the home
+  ['160,64,100', large([['oak_log', 40], ['ladder', 8]])], // a chest in the field, 57 m from the home
+  ['104,30,160', large([['ladder', 20]])], // the mine's room, underground
+  ['106,65,104', [{ slot: 0, name: 'minecraft:oak_log', count: 64 }]] // a single chest: not read by the supplies
+]) } })
+
+test('the home\'s chests from afar, other chests only when near and level, a single chest never', () => {
+  const shared = world()
+  const atHome = storedItems(shared, 'log', { x: 102, y: 64, z: 102 }, 13)
+  assert.deepEqual(atHome.map(e => [e.pos.x, e.count, e.home]), [[104, 12, true]], 'the field chest is 58 m off: not from here')
+  const inField = storedItems(shared, 'log', { x: 150, y: 64, z: 100 }, 13)
+  assert.deepEqual(inField.map(e => e.pos.x), [160, 104], 'the one that holds all of it first')
+  assert.deepEqual(storedItems(shared, 'ladder', { x: 104, y: 64, z: 150 }, 5).map(e => e.pos.y), [], 'the mine room is 34 blocks below')
+  assert.deepEqual(storedItems(shared, 'log', { x: 150, y: 64, z: 100 }, 13, { inMine: true }).map(e => e.pos.x), [160], 'from inside the mine the home is not walked to')
+  assert.deepEqual(storedItems(shared, 'log', { x: 300, y: 64, z: 100 }, 13), [], 'too far for a walk home')
+})
+
+test('a chest must hold a quarter of what is missing; food and water are not looked for', () => {
+  const shared = world(), feet = { x: 102, y: 64, z: 102 }
+  assert.equal(storedItems(shared, 'stick', feet, 12).length, 1)
+  assert.equal(storedItems(shared, 'stick', feet, 13).length, 0)
+  assert.equal(storedItems(shared, 'food', feet, 1).length, 0)
+  assert.equal(storedItems(shared, 'water_bucket', feet, 1).length, 0)
+  assert.equal(storedItems(shared, 'boat', feet, 1).length, 0, 'an exact name, not a part of one')
+  assert.equal(storedItems(shared, 'oak_boat', feet, 1).length, 1)
+})
+
+test('a chest that was looked into and gave nothing rests; one that gave something is taken from again', () => {
+  const shared = world(), feet = { x: 102, y: 64, z: 102 }
+  let bag = 0
+  const look = now => { const entry = nextStored(shared, 'log', feet, 13 - bag, { have: bag, now }); if (entry) markStored(shared, entry, bag, now); return entry }
+  assert.equal(nextStored(shared, 'log', feet, 13, { have: 0, now: 500 }).pos.x, 104, 'asking is no look')
+  assert.equal(look(1000).pos.x, 104)
+  assert.equal(look(2000), null, 'nothing came: it rests')
+  bag = 6
+  assert.equal(look(3000).pos.x, 104, 'something came: again')
+  assert.equal(look(4000), null)
+  assert.equal(look(3000 + REST_MS).pos.x, 104, 'after the rest it is looked into again')
+})
+
+function fixture ({ feet, bag = 0, gives = 0 }) {
+  const shared = world(), calls = [], logs = []
+  let clock = 1000
+  const state = { feet: { ...feet }, bag }
+  const ctx = { shared, runtime: { raw: () => ({ dimension: 'overworld' }) }, getFeet: () => state.feet, cancelled: () => false, now: () => clock, log: line => logs.push(line) }
+  const ports = {
+    held: () => state.bag, pending: reason => ({ done: false, result: { status: 'pending', reason } }),
+    bank: async (pos, item, amount, take) => { calls.push(['bank', pos.x, item, amount, take]); state.bag += gives; return { done: false, result: { status: 'pending' } } },
+    approachHome: async (_, pos) => { calls.push(['walk', pos.x]); return false }
+  }
+  return { ctx, ports, calls, logs, state, tick: ms => { clock += ms } }
+}
+
+test('beside the home\'s chest the missing count is taken from it, once, and said once', async () => {
+  const f = fixture({ feet: { x: 103.5, y: 64, z: 103.5 }, bag: 3, gives: 10 })
+  const out = await takeStored(f.ctx, 'log', 13, f.ports)
+  assert.equal(out.done, false)
+  assert.deepEqual(f.calls, [['bank', 104, 'log', 13, true]])
+  assert.equal(f.logs.length, 1)
+  assert.match(f.logs[0], /log は記録済みのチェスト \(104, 65, 104\) に 12 個あるため、作る前にそこから取り出します（不足 10）/)
+  assert.equal(await takeStored(f.ctx, 'log', 13, f.ports), null, 'held: nothing more to take')
+})
+
+test('a chest that gave nothing is left and the thing is made as before', async () => {
+  const f = fixture({ feet: { x: 103.5, y: 64, z: 103.5 }, bag: 3, gives: 0 })
+  assert.notEqual(await takeStored(f.ctx, 'log', 13, f.ports), null)
+  assert.equal(await takeStored(f.ctx, 'log', 13, f.ports), null)
+  assert.equal(f.calls.length, 1)
+})
+
+test('away from home the way home is walked first, and given up after WALK_MS', async () => {
+  const f = fixture({ feet: { x: 140.5, y: 70, z: 140.5 }, bag: 0 })
+  const out = await takeStored(f.ctx, 'log', 12, f.ports)
+  assert.match(out.result.reason, /取りに向かっています/)
+  assert.deepEqual(f.calls, [['walk', 104]])
+  f.tick(WALK_MS - 1000)
+  assert.notEqual(await takeStored(f.ctx, 'log', 12, f.ports), null)
+  f.tick(2000)
+  assert.equal(await takeStored(f.ctx, 'log', 12, f.ports), null, 'not reached in time: made another way')
+  assert.equal(await takeStored(f.ctx, 'log', 12, f.ports), null, 'and it rests')
+  assert.equal(f.calls.filter(c => c[0] === 'bank').length, 0)
+})
+
+test('nothing is looked for outside the overworld or with enough in the bag', async () => {
+  const f = fixture({ feet: { x: 103.5, y: 64, z: 103.5 }, bag: 13 })
+  assert.equal(await takeStored(f.ctx, 'log', 13, f.ports), null)
+  const g = fixture({ feet: { x: 103.5, y: 64, z: 103.5 }, bag: 0 })
+  g.ctx.runtime.raw = () => ({ dimension: 'nether' })
+  assert.equal(await takeStored(g.ctx, 'log', 13, g.ports), null)
+})

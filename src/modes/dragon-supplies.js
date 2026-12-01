@@ -237,6 +237,9 @@ function createDragonSupplies (ctx) {
       if (plannedMining && ctx.memory?.early?.mine?.branch?.request?.resource === name) return mining.requestMine(ctx, { resource: name, targetHeld: target })
       return done(name + ' を持ち物で確認しました。')
     }
+    // What a recorded chest holds is taken before it is made (owner 2026-12-02, dragon-stored-items.js).
+    const stocked = await require('./dragon-stored-items').takeStored(ctx, name, target, { held, bank, pending, inMine: mining.enabled(ctx) && insideMine(ctx, branch) })
+    if (stocked) return stocked
     if (name === 'food') {
       // Cooking raw meat with coal mines coal inside the planned branch mine.
       // Do not force leaving the mine via beforeSurfaceSupply while coal is

@@ -1,0 +1,99 @@
+'use strict'
+
+// What a recorded chest holds is taken before it is made, mined or gathered again.
+//
+// Owner rule, 2026-12-02 01:33 JST: 「必要なアイテムは基本的に作る前に全チェストにあるかどうかをまずチェックして、
+// あればそこから使ってください」. The supplies made every missing thing from what was in the bag and went out for its
+// materials, while the chests held it: only iron by the house was looked for (dragon-stored-iron.js) and the mine's
+// own room for the mine (mine-stock.js). The chest memory (player-chest-index.js) says what every opened chest held
+// when it was last read; the chest itself is opened again to take from it.
+//
+// Which chests: the large chests of the home from up to HOME_REACH_M away (the way home is the house's own), and
+// any other recorded large chest within NEAR_M at about the Bot's height (the supplies' short approach). Inside the
+// mine only the near ones: the mine's room is read by the mine, and the way out and back is not worth a stick.
+// A chest must hold a quarter of what is missing, or the walk brings a part and the rest is made anyway.
+// A chest that was looked into and gave nothing rests for REST_MS, as does one the walk did not reach in WALK_MS.
+const { matches, bare } = require('./dragon-supply-kit')
+
+const HOME_M = 48, HOME_REACH_M = 128, NEAR_M = 32, NEAR_DY = 6, BESIDE_M = 5
+const REST_MS = 10 * 60000, WALK_MS = 4 * 60000
+// Not things: the water is filled at a source, the food is a group with its own provisioning.
+const SKIPPED = new Set(['food', 'water_bucket'])
+
+function storedItems (shared, name, feet, missing = 1, { inMine = false } = {}) {
+  const memory = shared?.playerChestMemory, item = bare(name)
+  if (!memory || !feet || SKIPPED.has(item) || !(missing > 0)) return []
+  try { memory.ensure?.() } catch { /* read back on the next look */ }
+  const origin = shared.playerHouse?.origin ?? null, out = []
+  for (const [key, slots] of memory.seen ?? []) {
+    const [x, y, z] = String(key).split(',').map(Number)
+    // The supplies read a chest as a large one (54 slots received).
+    if (![x, y, z].every(Number.isFinite) || !Array.isArray(slots) || slots.length !== 54) continue
+    const count = slots.filter(slot => matches(item, slot)).reduce((sum, slot) => sum + slot.count, 0)
+    if (count < Math.ceil(missing / 4)) continue
+    const distance = Math.hypot(x + 0.5 - feet.x, z + 0.5 - feet.z)
+    const home = !!origin && Math.hypot(x - origin.x - 3, z - origin.z - 3) <= HOME_M && Math.abs(y - origin.y) <= 8
+    const near = distance <= NEAR_M && Math.abs(y - feet.y) <= NEAR_DY
+    if (!near && !(home && !inMine && distance <= HOME_REACH_M)) continue
+    out.push({ pos: { x, y, z }, name: item, count, home, distance })
+  }
+  // Enough in one chest before the nearest: one walk, not two.
+  return out.sort((a, b) => (b.count >= missing) - (a.count >= missing) || a.distance - b.distance)
+}
+
+const keyOf = entry => `${entry.pos.x},${entry.pos.y},${entry.pos.z}:${entry.name}`
+
+// The chest to take from now, or null. `have` counts the bag.
+function nextStored (shared, name, feet, missing, { inMine = false, have = 0, now = Date.now() } = {}) {
+  const tried = shared.dragonStoredTried ??= {}
+  for (const entry of storedItems(shared, name, feet, missing, { inMine })) {
+    const last = tried[keyOf(entry)]
+    if (last?.at != null && now - last.at < REST_MS && have <= last.held) continue
+    return entry
+  }
+  return null
+}
+
+// A look beside the chest: the count held now, to see whether the next look gained anything.
+function markStored (shared, entry, have, now = Date.now()) {
+  const tried = shared.dragonStoredTried ??= {}, last = tried[keyOf(entry)]
+  if (last?.at == null || now - last.at >= REST_MS || have > last.held) tried[keyOf(entry)] = { at: now, held: have }
+}
+
+// The walk to a chest that is not beside: true while it may go on, false once it took WALK_MS (the chest then rests).
+function walking (shared, entry, have, now = Date.now()) {
+  const tried = shared.dragonStoredTried ??= {}, key = keyOf(entry), last = tried[key]
+  if (last?.since == null || now - last.since >= REST_MS) { tried[key] = { since: now }; return true }
+  if (now - last.since < WALK_MS) return true
+  tried[key] = { at: now, held: have }
+  return false
+}
+
+// One step of taking `name` up to `target` from a recorded chest: a result of the supplies while a chest is being
+// walked to or taken from, null when no chest has it (the supplies then make it as before).
+// `held(name)` counts the bag, `bank(pos, item, amount, take)` is the supplies' own chest step.
+async function takeStored (ctx, name, target, { held, bank, pending, inMine = false, approachHome = null } = {}) {
+  if (ctx.runtime?.raw?.()?.dimension !== 'overworld' || ctx.cancelled?.()) return null
+  const feet = ctx.getFeet?.(), have = held(name), now = (ctx.now ?? Date.now)()
+  if (!feet || !(have < target)) return null
+  const entry = nextStored(ctx.shared, name, feet, target - have, { inMine, have, now })
+  if (!entry) return null
+  const { x, y, z } = entry.pos, said = ctx.shared.dragonStoredSaid
+  if (said !== keyOf(entry)) {
+    ctx.shared.dragonStoredSaid = keyOf(entry)
+    ctx.log?.(`プレイヤーモード: ${entry.name} は記録済みのチェスト (${x}, ${y}, ${z}) に ${entry.count} 個あるため、作る前にそこから取り出します（不足 ${target - have}）`)
+  }
+  if (entry.home && Math.hypot(feet.x - x - 0.5, feet.y - y, feet.z - z - 0.5) > BESIDE_M) {
+    if (!walking(ctx.shared, entry, have, now)) {
+      ctx.log?.(`プレイヤーモード: チェスト (${x}, ${y}, ${z}) へ着けないため、${entry.name} はほかの方法で用意します`)
+      return null
+    }
+    await (approachHome ?? require('./dragon-early-home').approachHome)(ctx, entry.pos)
+    return pending(`${entry.name} を記録済みのチェスト (${x}, ${y}, ${z}) へ取りに向かっています。`)
+  }
+  markStored(ctx.shared, entry, have, now)
+  const taken = await bank(entry.pos, entry.name, have + Math.min(entry.count, target - have), true)
+  return taken?.done ? pending(`${entry.name} をチェストから取り出しました。`) : taken
+}
+
+module.exports = { storedItems, nextStored, markStored, takeStored, HOME_M, HOME_REACH_M, NEAR_M, REST_MS, WALK_MS }
