@@ -315,3 +315,28 @@ test('lava sealed under the full floor a falling body is less than one block abo
   assert.equal(state.onGround, true)
   assert.equal(state.isInLava, false)
 })
+
+// The foot of the mine's shaft, live 2026-12-01 12:35-12:55 JST: the stone under the ladder at z 0, the landing's bottom slab
+// at z 1, and the Bot held by the server on the stone's lip, 0.07 of its body on it. Before: the prediction fell through
+// the stone (y 32 -> 31.5 in four ticks) and no walk had a first frame; the Bot stood there for twenty minutes.
+test('feet a float32 rounding under the lip they stand on, most of the body over a lower step: the body stays, and walks off', () => {
+  const world = { getBlock: (x, y, z) => y < 31 ? block('stone') : y === 31 ? (z <= 0 ? block('stone') : block('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' })) : z <= 0 && !(x === 0 && z === 0) ? block('stone') : block('air') }
+  const navigator = createNavigator({ world: { ...world, revision: () => 1 } })
+  const physics = navigator.physics
+  const state = physics.fromServer({ position: { x: 0.49609375, y: 33.62, z: 1.228515625 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' })
+  assert.ok(state.position.y < 32 && 32 - state.position.y < 1e-12, String(state.position.y))
+  const next = physics.step(state, {})
+  assert.equal(next.contactAdjustment?.source, 'known_partial_footprint_shape_contact')
+  const rest = run(physics, next, {}, 5)
+  assert.equal(rest.position.y, 32)
+  assert.equal(rest.onGround, true)
+  // A real gap under the feet is still a fall: the same pose 2e-5 lower (inside the full-footprint tolerance) gets no floor.
+  assert.equal(physics.step({ ...state, position: { ...state.position, y: 32 - 2e-5 } }, {}).contactAdjustment, null)
+  const route = navigator.plan(state, { x: 0.5, y: 31.5, z: 2.5 }, {})
+  assert.equal(route.ready, true, route.reason)
+  const stepper = navigator.createStepper(route, state)
+  let frame = null
+  for (let tick = 0; tick < 100; tick++) { frame = stepper.next(); if (frame.phase !== 'moving') break }
+  assert.notEqual(frame.phase, 'failed')
+  assert.ok(Math.abs(frame.predictedState.position.y - 31.5) < 1e-6 && frame.predictedState.position.z > 2, JSON.stringify(frame.predictedState.position))
+})

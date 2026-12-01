@@ -15,6 +15,8 @@ const { hingedDoorShape } = require('./iron-door-shape')
 const GROUND_CALIBRATION = Object.freeze({ tag: 'bedrock-1.26.60-bds-strict-ground-v1', playerSpeed: 0.1, sprintSpeed: 0.3 })
 const EYE_HEIGHT = 1.62
 const CONTACT_TOLERANCE = 1e-4
+// Feet this little under a surface are on it: the float32 eye height minus 1.62 leaves a few 1e-15, nothing more.
+const FLOAT_NOISE = 1e-9
 // A received float32 position near x/z 5000 can sit up to ~0.00025 inside a
 // wall it touches; a step pushes the body out of overlaps this shallow (live
 // 2026-11-18 00:21 JST: z -4924.7 read as -4924.70019531 put the swimmer
@@ -239,7 +241,7 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     const minZ = feet.z - HALF_WIDTH
     const maxZ = feet.z + HALF_WIDTH
     const y = Math.floor(feet.y - CONTACT_TOLERANCE)
-    let surface = null
+    let surface = null, partial = false
     for (let x = Math.floor(minX + 1e-9); x <= Math.floor(maxX - 1e-9); x++) {
       for (let z = Math.floor(minZ + 1e-9); z <= Math.floor(maxZ - 1e-9); z++) {
         const support = blockAt({ x, y, z })
@@ -251,13 +253,19 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
             x + box[0] <= x0 + 1e-9 && x + box[3] >= x1 - 1e-9 &&
             z + box[2] <= z0 + 1e-9 && z + box[5] >= z1 - 1e-9
         })
-        if (!shape) return null
+        // A cell of the footprint with no such top (a lower step beside the floor, or nothing) does not hold the body;
+        // the rest of the footprint may, but then only for feet within FLOAT_NOISE of it (below). Read as "no floor", a
+        // body standing on the lip of the stone under the shaft's ladder, most of it over the landing's slab half a block
+        // lower, fell through that stone in every prediction, and no walk or ladder move had a first frame (live
+        // 2026-12-01 02:57-03:35 and 12:35-12:55 JST, feet (15282.496, 31.999999999999996, 11542.2285)).
+        if (!shape) { partial = true; continue }
         const top = y + shape[4]
         if (surface !== null && Math.abs(surface - top) > 1e-9) return null
         surface = top
       }
     }
-    return surface === null ? null : { fromY: feet.y, toY: surface, deltaY: surface - feet.y, source: 'known_full_footprint_shape_contact', tolerance: CONTACT_TOLERANCE }
+    if (partial && (surface === null || surface - feet.y > FLOAT_NOISE)) return null
+    return surface === null ? null : { fromY: feet.y, toY: surface, deltaY: surface - feet.y, source: partial ? 'known_partial_footprint_shape_contact' : 'known_full_footprint_shape_contact', tolerance: CONTACT_TOLERANCE }
   }
 
   function bodyGeometry (feet, padding = 0, dry = false) {
