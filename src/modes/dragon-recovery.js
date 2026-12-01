@@ -12,13 +12,19 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const near = (p, q, range) => p && q && dist(p, q) <= range
 const hazards = /lava|fire|magma|cactus|campfire|wither_rose|powder_snow|sweet_berry|portal/
 const HAZARD_CAUSE = /outOfWorld|out_of_world|fell\.out|lava|void/i
-const WALK_BACK_M = 160, TRIP_ARRIVES_M = 24
+const WALK_BACK_M = 160, TRIP_ARRIVES_M = 24, MISS_MS = 20000
 
 // The last metres to the death site: the ordinary walk, then the dig-and-build walk. True when the Bot moved.
 async function closeIn (ctx, loot) {
   const from = ctx.getFeet?.()
   const target = { x: Math.floor(loot.position.x), y: Math.floor(loot.position.y - 1.62 + 0.001), z: Math.floor(loot.position.z) }
   const moved = () => { const at = ctx.getFeet?.(); return !!from && !!at && Math.hypot(at.x - from.x, at.y - from.y, at.z - from.z) >= 2 }
+  // From the bed the way begins indoors: out by the door first. Tried from inside, the walk and the dig-and-build walk
+  // both failed at once (the house is not dug through), three looks in four seconds used the recovery's three tries,
+  // and a full set of iron armour, a shield and the expansion's bucket were left 19 m from the bed until they were
+  // gone (live 2026-12-01 18:40:18-18:40:24 JST).
+  try { if (typeof ctx.leaveHome === 'function' ? !await ctx.leaveHome() : !await require('./house/leave-home').leaveHome(ctx)) return moved() } catch { return moved() }
+  if (ctx.cancelled()) return true
   let walked = false
   try { walked = await ctx.hands.walk({ x: target.x + 0.5, y: target.y, z: target.z + 0.5 }) === true } catch { walked = false }
   if (walked || moved() || ctx.cancelled()) return true
@@ -57,7 +63,8 @@ async function recoverLoot (ctx, record) {
       if (ctx.cancelled() || !before || !after || Math.hypot(after.x - before.x, after.z - before.z) >= 3) return working('死亡地点の落とし物を拾いに戻っています。')
     }
     if (!await closeIn(ctx, loot) && !ctx.cancelled()) {
-      loot.closeMisses = (loot.closeMisses ?? 0) + 1
+      // A try that got nowhere counts once in MISS_MS: three looks two seconds apart are one try, not three.
+      if (Date.now() - (loot.closeMissAt ?? 0) >= MISS_MS) { loot.closeMisses = (loot.closeMisses ?? 0) + 1; loot.closeMissAt = Date.now() }
       if (loot.closeMisses >= 3) return abandon()
     }
     return working('死亡地点の落とし物を拾いに戻っています。')

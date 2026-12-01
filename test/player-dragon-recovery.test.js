@@ -71,14 +71,37 @@ test('inside the long trip\'s arrival distance the last metres to the death site
   assert.match(out.reason, /落とし物を拾いに/)
 })
 
-test('a death site that cannot be closed in on is given up after three tries', async () => {
+// Live 2026-12-01 18:40:18-18:40:24 JST: respawned at the bed 19 m from the drops, three looks two seconds apart used
+// the three tries from indoors, and a full set of iron armour was left to vanish.
+test('a death site that cannot be closed in on is given up after three tries, twenty seconds apart; the way begins by leaving the home', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1e12 })
   const { ctx, record } = setup('overworld')
   record.recovery = null
   record.lootRecovery = { position: { x: 15.5, y: 66.62, z: 9.5 }, dimension: 'overworld', at: Date.now(), cause: 'mob' }
   ctx.travelTo = async () => {}
-  ctx.hands.walk = async () => false
+  const order = []
+  ctx.leaveHome = async () => { order.push('leave'); return true }
+  ctx.hands.walk = async () => { order.push('walk'); return false }
+  for (let look = 0; look < 5; look++) { assert.equal((await recoverDragon(ctx, record)).done, false, `look ${look}`); t.mock.timers.tick(2000) }
+  assert.equal(record.lootRecovery.closeMisses, 1, 'five looks in ten seconds are one try')
+  assert.deepEqual(order.slice(0, 2), ['leave', 'walk'])
+  t.mock.timers.tick(20000)
   assert.equal((await recoverDragon(ctx, record)).done, false)
-  assert.equal((await recoverDragon(ctx, record)).done, false)
+  t.mock.timers.tick(20000)
   assert.equal((await recoverDragon(ctx, record)).done, true)
   assert.equal(record.lootRecovery, null)
 })
+
+test('while the home cannot be left the walk to the death site is not tried from indoors', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1e12 })
+  const { ctx, record } = setup('overworld')
+  record.recovery = null
+  record.lootRecovery = { position: { x: 15.5, y: 66.62, z: 9.5 }, dimension: 'overworld', at: Date.now(), cause: 'mob' }
+  ctx.travelTo = async () => {}
+  let walks = 0
+  ctx.leaveHome = async () => false
+  ctx.hands.walk = async () => { walks++; return true }
+  assert.equal((await recoverDragon(ctx, record)).done, false)
+  assert.equal(walks, 0)
+})
+

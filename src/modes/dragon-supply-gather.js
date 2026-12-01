@@ -11,6 +11,7 @@ const { inside, leaveHouse } = require('./house/house-exit')
 const { openDoor } = require('./house/house-door')
 const { enclosedHome, indoors } = require('./house/house-outdoors')
 const { createBuildWalk } = require('./player-build-walk')
+const { leaveHome } = require('./house/leave-home')
 const { walkableCells } = require('./player-drops')
 const { inYard } = require('../safety/house-protection')
 const { isWaterguardOrigin } = require('./house/waterguard-blueprint')
@@ -189,19 +190,9 @@ async function collect (ctx, name) {
   // entering the same mine again would recursively request that repair.
   if (name !== 'cobblestone' && mining.enabled(ctx) && ctx.runtime.raw().dimension === 'overworld' && mining.MINERALS.has(name)) return mining.requestMine(ctx, { resource: name, targetHeld: Math.max(1, require('./dragon-supply-kit').count(name, ctx.runtime.inventory()?.items ?? []) + 1) })
   const house = name === 'log' ? enclosedHome(ctx) : null
-  if (inside(house?.origin, ctx.getFeet())) {
-    // Nearby tree targets are visible in the terrain cache from inside the
-    // house, but an approach within range can still end behind its wall.
-    const { getBlock, getFeet, hands, log, cancelled } = ctx
-    const walk = target => !cancelled() && hands.walk(target)
-    const build = createBuildWalk({ hands, getHouse: () => house, log })
-    const left = await leaveHouse({
-      house, getBlock, getFeet, walk, why: () => hands.why?.(), log,
-      door: options => openDoor({ origin: house.origin, getBlock, getFeet, walk, useDoor: at => !cancelled() && ctx.operations.interactions.useDoor(at), useBlock: options => hands.useBlock?.(options), ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), aborted: cancelled, ...options, log, now: ctx.now, sleep: ctx.sleep }),
-      build: (target, done) => build(target, { done, aborted: cancelled })
-    })
-    if (!left || cancelled()) return
-  }
+  // Nearby tree targets are visible in the terrain cache from inside the house, but an approach within range can
+  // still end behind its wall: out by the door first (house/leave-home.js).
+  if (house && !await leaveHome(ctx, house) || ctx.cancelled()) return
   if (name === 'cobblestone' && ctx.runtime.raw().dimension === 'overworld' && await pickUpStone(ctx)) return
   const re = SOURCES[name]
   const mob = MOBS[name]
