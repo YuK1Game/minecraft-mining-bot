@@ -296,3 +296,15 @@ test('the expansion\'s bundle counts its torches and ladders from everything car
   const ordinary = plan(f.ctx, step('torch'), { minimum: 16, amount: 16 })
   assert.notEqual(ordinary.ready, true, 'an ordinary batch still leaves the mine its torches')
 })
+
+// Live 2026-12-02 00:06-01:31 JST: 308 cobblestone fetched for the bundle, 295-306 held a minute later, six trips.
+test('a short cobblestone part of the bundle is asked for with room to spare, and is ready at its count as before', () => {
+  const { bundleAmount, SLACK } = require('../src/modes/house/bundle-slack')
+  const exact = { minimum: 308, amount: 308, enclosureBundle: true }, spare = { ...exact, amount: bundleAmount(step('cobblestone'), 308) }
+  const short = fixture({ cobblestone: 295 })
+  const a = plan(short.ctx, step('cobblestone'), exact), b = plan(short.ctx, step('cobblestone'), spare)
+  assert.notEqual(b.ready, true)
+  assert.equal(b.request.target - a.request.target, SLACK.cobblestone, JSON.stringify([a.request, b.request]))
+  const full = fixture({ cobblestone: a.request.target })
+  assert.equal(plan(full.ctx, step('cobblestone'), spare).ready, true, 'ready at the count, not at the count and the spare')
+})

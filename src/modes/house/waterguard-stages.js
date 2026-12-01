@@ -184,7 +184,7 @@ async function prepareUpgrade (ctx, state, phase, { material, force, stockPositi
   // is at home. Only then are the other materials gathered.
   const materials = async rows => {
     for (const { step, count } of rows) {
-      const out = await material(ctx, step, { allowGather: force, minimum: count, amount: count, enclosureBundle: true, stockPositions })
+      const out = await material(ctx, step, { allowGather: force, minimum: count, amount: require('./bundle-slack').bundleAmount(step, count), enclosureBundle: true, stockPositions })
       if (ctx.cancelled()) return waiting('拡張準備を中断しました。', 'WATERGUARD_INTERRUPTED')
       if (out.progressed) {
         rememberMaterial(ctx, state, step, out)
