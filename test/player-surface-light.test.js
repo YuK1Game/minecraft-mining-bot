@@ -181,3 +181,13 @@ test('the mine entrance is an anchor too, and its own cells are left alone', asy
   const [x, , z] = Object.keys(ctx.placed)[0].split(',').map(Number)
   assert.ok(Math.abs(x - 100) > 1 || Math.abs(z - 100) > 1)
 })
+
+// Live 2026-12-01 03:46 JST: from inside the house no spot could be walked to, and each rested for half an hour.
+test('nothing is tried from inside the house', async () => {
+  const ctx = bot({ feet: { x: 0.5, y: 65, z: 0.5 } })
+  let walked = 0
+  ctx.hands.approach = async () => { walked++; return false }
+  assert.equal(await lightSurface(ctx, ctx.memory, { now: () => 1e6 }), null)
+  assert.equal(walked, 0)
+  assert.equal(ctx.shared.playerSurfaceLight.rested.size, 0)
+})

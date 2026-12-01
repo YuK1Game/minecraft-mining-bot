@@ -10,7 +10,8 @@
 //   mine's entrance cells, never underground in the mine (the caller checks) and never while threatened.
 // - What is dark is computed from the received blocks (light/block-light.js): Bedrock sends no light levels.
 // - One torch a step: the dark cell the Bot can walk to with the most dark round it (light/torch-choice.js). A torch
-//   counts only as the received torch block; a cell that did not take one rests for RETRY_MS.
+//   counts only as the received torch block; a cell that did not take one rests for RETRY_MS, one the Bot could
+//   not walk to for WALK_RETRY_MS. Standing on the house's plot (inside the house) the step waits.
 // - Torches: those carried, down to KEEP_TORCHES (the mine works on with four, mining/mine-supplies.js, and refills
 //   itself). With no torch to spare, one batch is made from carried coal or charcoal and a stick (sticks from
 //   planks); nothing is fetched or smelted for it.
@@ -26,7 +27,7 @@ const TORCH = 'minecraft:torch'
 const ANCHOR_M = 32, NEAR_M = ANCHOR_M + 8, LEVEL_M = 14, HALF = 20, WALK_M = 16, FAR_WALK_M = 30, REACH = 3.5
 const ROUND_M = 20, ROUND_NEAR_M = 8, ROUND_AGAIN_MS = 2 * 60 * 60000
 const KEEP_TORCHES = 4, KEEP_STICKS = 2
-const AGAIN_MS = 1500, IDLE_MS = 60000, NO_TORCH_MS = 60000, RETRY_MS = 30 * 60000, SURVEY_MS = 90000, SURVEY_MOVE_M = 10, MISS_LIMIT = 3, MISS_MS = 5 * 60000
+const AGAIN_MS = 1500, IDLE_MS = 60000, NO_TORCH_MS = 60000, RETRY_MS = 30 * 60000, WALK_RETRY_MS = 5 * 60000, SURVEY_MS = 90000, SURVEY_MOVE_M = 10, MISS_LIMIT = 3, MISS_MS = 5 * 60000
 const key = at => `${at.x},${at.y},${at.z}`
 const count = (inventory, name) => (inventory?.items ?? []).filter(item => item?.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0)
 
@@ -70,6 +71,10 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now } = {}) 
   const near = anchors(shared, record).filter(a => Math.hypot(feet.x - a.x, feet.z - a.z) <= NEAR_M && Math.abs(feet.y - a.y) <= LEVEL_M)
   if (!near.length) { state.nextAt = now() + 10000; return null }
   const rest = ms => { state.nextAt = now() + ms; return null }
+  // Inside the house the way out is the door routine's, not this step's: from the furnace every spot was 「近づけ
+  // ませんでした」 at once and rested for half an hour (live 2026-12-01 03:46 and 03:50 JST, feet (15328, 79, 11514)).
+  const here = { x: Math.floor(feet.x), y: Math.floor(feet.y + 0.001), z: Math.floor(feet.z) }
+  if (near.some(a => a.skip(here))) return rest(5000)
 
   // Torches to spare, or one batch made of what is carried.
   if (count(inventory, TORCH) <= KEEP_TORCHES) {
@@ -105,7 +110,7 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now } = {}) 
     if (++state.misses >= MISS_LIMIT) { state.misses = 0; state.nextAt = now() + MISS_MS }
     return { phase: 'working', reason: why }
   }
-  if (dist() > REACH && !(await ctx.hands?.approach?.({ x: spot.x + 0.5, y: spot.y, z: spot.z + 0.5 }, 3)) || ctx.cancelled()) return ctx.cancelled() ? null : miss('湧き潰しの松明を置く場所へ近づけませんでした。')
+  if (dist() > REACH && !(await ctx.hands?.approach?.({ x: spot.x + 0.5, y: spot.y, z: spot.z + 0.5 }, 3)) || ctx.cancelled()) return ctx.cancelled() ? null : miss('湧き潰しの松明を置く場所へ近づけませんでした。', WALK_RETRY_MS)
   // The Bot's own cell cannot take a block.
   const f = ctx.getFeet() ?? at
   if (Math.floor(f.x) === spot.x && Math.floor(f.z) === spot.z && Math.abs(f.y - spot.y) < 1.8) return miss('湧き潰しの松明を置く場所に立っています。', 30000)
