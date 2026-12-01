@@ -11,6 +11,7 @@ const lifecycle = require('./waterguard-stages')
 const { journal, liveScope } = require('./waterguard-journal')
 const { insideMine } = require('../mining/mine-location')
 const { objectiveNow } = require('../dragon-early')
+const { mineHolds } = require('./waterguard-mine-hold')
 const { verifyHouseChests } = require('./house-large-chests')
 const { access, reachWaterguard, adoptWaterguard, migrateWaterguard } = require('./waterguard-home')
 const { roofAccess, accessLayout } = require('./waterguard-access')
@@ -248,7 +249,7 @@ async function runWaterguard (ctx, options = {}) {
   }
   // An opened vein/unfinished corridor is closed by its mining owner first.
   // Building never spends a travel leg just to return from an active mine.
-  if (inMine || branch?.segmentTask || branch?.vein || branch?.pendingAction || !options.capacityOnly && !starterCapacity && !upgradeActive && !moving && (branch?.capacityDestination || branch?.homeCapacityPending)) {
+  if (mineHolds({ inMine, branch, objective: next.id }) || !options.capacityOnly && !starterCapacity && !upgradeActive && !moving && (branch?.capacityDestination || branch?.homeCapacityPending)) {
     if (upgradeActive) return result(waiting('開口中の拡張と採掘の保存状態を照合しています。', 'WATERGUARD_UPGRADE_OWNERSHIP_UNCONFIRMED'))
     state.wasAway = true
     return null

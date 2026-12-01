@@ -212,3 +212,20 @@ test('the actual expedition lets a home-capacity hold verify the new pair before
   assert.equal(dropped, 0)
   assert.equal(rt.record().early.mine.branch.homeCapacityPending, true, 'only the subsequent received deposit clears the mining capacity debt')
 })
+
+// Live 2026-12-01 15:37-15:47 JST: the armour done, the objective the base's expansion, the mine's order closed, the Bot
+// out by the shaft, and a corridor left unfinished. Before: the build gave way to the corridor on every look.
+test('out of the mine under the base objectives the build does not wait for an unfinished corridor', () => {
+  const { mineHolds } = require('../src/modes/house/waterguard-mine-hold')
+  const corridor = { segmentTask: { id: 'upper:branch-90-left:12' } }, vein = { vein: { id: 'v' } }
+  for (const objective of ['base', 'base_finish']) {
+    assert.equal(mineHolds({ inMine: false, branch: corridor, objective }), false)
+    assert.equal(mineHolds({ inMine: false, branch: vein, objective }), false)
+    assert.equal(mineHolds({ inMine: true, branch: corridor, objective }), true, 'never from inside the mine')
+    assert.equal(mineHolds({ inMine: false, branch: { pendingAction: { kind: 'place' } }, objective }), true, 'nor over an unconfirmed placement')
+  }
+  assert.equal(mineHolds({ inMine: false, branch: corridor, objective: 'diamond_kit' }), true, 'the mine at work closes its corridor first')
+  assert.equal(mineHolds({ inMine: false, branch: vein, objective: 'iron_pickaxe' }), true)
+  assert.equal(mineHolds({ inMine: false, branch: {}, objective: 'diamond_kit' }), false)
+  assert.equal(mineHolds({ inMine: false, branch: undefined, objective: 'base_finish' }), false)
+})
