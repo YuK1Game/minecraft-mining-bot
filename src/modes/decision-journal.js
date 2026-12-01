@@ -13,7 +13,7 @@
 // - `note(lane, key, text)`: a lane is one decider (「遠征」, 「持ち主」, ...). The key is the decision without its
 //   numbers (the goal and the branch); the text carries the numbers (health, slots, counts) as they were when
 //   the line was written.
-// - The same key again writes nothing, and once in AGAIN_MS a line 「判断（N 分続いています）」, so that a reader
+// - The same key again writes nothing, and once in AGAIN_MS a line 「判断（N 分前から同じ方針）」, so that a reader
 //   who comes in later finds what is going on.
 // - Two decisions taking turns (A, B, A, B every two seconds) write each of them once in QUIET_MS, with the
 //   number of turns in between.
@@ -34,7 +34,7 @@ function createJournal ({ shared, log = () => {}, now = Date.now }) {
     if (row.key === key) {
       if (at - row.at < AGAIN_MS) return false
       row.at = row.seen[key] = at
-      log(cut(`判断（${Math.round((at - row.since) / 60000)} 分続いています）: ${text}`))
+      log(cut(`判断（${Math.round((at - row.since) / 60000)} 分前から同じ方針）: ${text}`))
       return true
     }
     row.key = key

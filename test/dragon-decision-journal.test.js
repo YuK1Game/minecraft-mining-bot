@@ -25,7 +25,7 @@ test('a decision is one line when it is made; the same decision again is none, a
   w.at += AGAIN_MS
   w.journal.note('遠征', 'g|heal', '遠征［g］ 体力の回復を先にします｜理由: 体力 15')
   assert.equal(w.lines.length, 2)
-  assert.match(w.lines[1], /^判断（8 分続いています）: 遠征［g］ 体力の回復を先にします｜理由: 体力 15$/, 'with the numbers of now')
+  assert.match(w.lines[1], /^判断（8 分前から同じ方針）: 遠征［g］ 体力の回復を先にします｜理由: 体力 15$/, 'with the numbers of now')
   // Another decision, and another lane beside it.
   w.at += 2000
   w.journal.note('遠征', 'g|early', '遠征［g］ 装備をそろえます')
@@ -132,7 +132,7 @@ test('a wait for health is said with the health that began it, before the wait i
   assert.match(judged()[2], /^判断: 遠征［early\.home_reserve#1］ 本拠点のラージチェストに再出発用の装備を揃えます/)
   // Ten more minutes of the same work: one line every five minutes, nothing else from the journal.
   await w.pass(600000, { tickMs: 2000, each: () => { w.have('iron_ingot', Math.floor((w.at - 1e9) / 20000)) } })
-  assert.deepEqual(judged().slice(3).map(line => line.replace(/（\d+ 分/, '（N 分')), Array(2).fill('判断（N 分続いています）: 遠征［early.home_reserve#1］ 本拠点のラージチェストに再出発用の装備を揃えます｜理由: 予備チェストを開けて、足りない装備を調べる'), w.lines.join('\n'))
+  assert.deepEqual(judged().slice(3).map(line => line.replace(/（\d+ 分/, '（N 分')), Array(2).fill('判断（N 分前から同じ方針）: 遠征［early.home_reserve#1］ 本拠点のラージチェストに再出発用の装備を揃えます｜理由: 予備チェストを開けて、足りない装備を調べる'), w.lines.join('\n'))
 })
 
 // Keep hunger at or above 18 (natural health regeneration threshold).
