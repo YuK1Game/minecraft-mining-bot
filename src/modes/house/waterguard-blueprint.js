@@ -247,12 +247,33 @@ function standing (step, getBlock, options = {}) {
   return step.expectedCells.every(cell => matchesCell(cell, getBlock(cell.position.x, cell.position.y, cell.position.z), { ignoreWater: step.kind === 'place', ignoreOpen: step.kind === 'place', ignoreOccupancy: true, ...options }))
 }
 
+// A small pocket under a floor slab, closed by solid blocks on every side and below: the water a watered slab drips
+// into it stays there. The fill of such a pocket cannot be reached once the slab is laid, and without this the last
+// slab of the floor, water:upper_slab-0-0-4 over the two-cell pocket (15325, 77, 11508..11509), was never ready, and
+// every later step of the build waited behind it (live 2026-12-02 07:45 JST).
+const POCKET_CELLS = 8
+function sealedPocket (read, start) {
+  const hollow = block => block?.known === true && /^minecraft:(?:air|cave_air|void_air|water|flowing_water)$/.test(block.name ?? '') && Array.isArray(block.extra) && block.extra.length === 0
+  if (!hollow(read(start))) return false
+  const seen = new Set([key(start)]), queue = [start]
+  for (let index = 0; index < queue.length; index++) {
+    const at = queue[index]
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]]) {
+      const next = { x: at.x + dx, y: at.y + dy, z: at.z + dz }, found = read(next)
+      if (solid(found) || seen.has(key(next))) continue
+      if (!hollow(found) || seen.size >= POCKET_CELLS) return false
+      seen.add(key(next)); queue.push(next)
+    }
+  }
+  return true
+}
+
 function environmentReady (step, getBlock, prepared) {
   const read = p => getBlock(p.x, p.y, p.z)
   if (step.kind !== 'waterlog') return true
   if (step.group === 'floor_and_bridge') {
     const p = step.position
-    if (!solid(read({ ...p, y: p.y - 1 }))) return false
+    if (!solid(read({ ...p, y: p.y - 1 })) && !sealedPocket(read, { ...p, y: p.y - 1 })) return false
   }
   if (['floor_and_bridge', 'outer_armor'].includes(step.group)) {
     // Dry full ground, or a received one-block drainage void with a solid
@@ -289,4 +310,4 @@ function inspect (getBlock, origin = ZERO, options = {}) {
   return { id: ID, hash: HASH, totalCells: p.cells.length, placementCount: p.placements.length, waterloggingCount: p.waterlogging.length, toggleCount: p.toggles.length, placed: p.placements.filter(s => standing(s, getBlock)).length, waterlogged: p.waterlogging.filter(s => standing(s, getBlock)).length, configured: p.toggles.filter(s => standing(s, getBlock)).length, unknown: p.cells.filter(c => getBlock(c.position.x, c.position.y, c.position.z)?.known !== true).length, missing, unsettled, geometryComplete: missing.length === 0 && unsettled.length === 0, containerVerificationRequired: true }
 }
 
-module.exports = { BLUEPRINT, ID, HASH, LEGACY_HASHES, isCompatibleHash, isWaterguardOrigin, transform, direction, plan, placements: (origin, rotation) => plan(origin, rotation).placements, waterloggingSteps: (origin, rotation) => plan(origin, rotation).waterlogging, steps: (origin, rotation) => plan(origin, rotation).steps, chestPairs: (origin, rotation) => plan(origin, rotation).chestPairs, assemblies: (origin, rotation) => plan(origin, rotation).assemblies, matchesCell, propertiesFor, nativeName, waterState, standing, stepMatches: standing, ready, remaining, inspect }
+module.exports = { sealedPocket, BLUEPRINT, ID, HASH, LEGACY_HASHES, isCompatibleHash, isWaterguardOrigin, transform, direction, plan, placements: (origin, rotation) => plan(origin, rotation).placements, waterloggingSteps: (origin, rotation) => plan(origin, rotation).waterlogging, steps: (origin, rotation) => plan(origin, rotation).steps, chestPairs: (origin, rotation) => plan(origin, rotation).chestPairs, assemblies: (origin, rotation) => plan(origin, rotation).assemblies, matchesCell, propertiesFor, nativeName, waterState, standing, stepMatches: standing, ready, remaining, inspect }

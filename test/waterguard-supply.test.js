@@ -308,3 +308,17 @@ test('a short cobblestone part of the bundle is asked for with room to spare, an
   const full = fixture({ cobblestone: a.request.target })
   assert.equal(plan(full.ctx, step('cobblestone'), spare).ready, true, 'ready at the count, not at the count and the spare')
 })
+
+// Live 2026-12-02 07:45-07:50 JST: torch-12 was the one step in turn, 20 torches carried, 32 held back for the mine.
+test('while the build is open nothing is held back for the mine; before it begins and after it is closed the reserve stands', () => {
+  const open = fixture({ torch: 20, ladder: 6 })
+  open.ctx.memory.early.waterguard = { starter: { ready: true, upgrade: { started: true, completed: false } } }
+  assert.equal(plan(open.ctx, step('torch'), { minimum: 1, amount: 1 }).ready, true)
+  assert.equal(plan(open.ctx, step('ladder'), { minimum: 5, amount: 5 }).ready, true)
+  const before = fixture({ torch: 20 })
+  before.ctx.memory.early.waterguard = { starter: { ready: true, upgrade: { started: false, completed: false } } }
+  assert.notEqual(plan(before.ctx, step('torch'), { minimum: 1, amount: 1 }).ready, true)
+  const closed = fixture({ torch: 20 })
+  closed.ctx.memory.early.waterguard = { starter: { ready: true, upgrade: { started: true, completed: true } } }
+  assert.notEqual(plan(closed.ctx, step('torch'), { minimum: 1, amount: 1 }).ready, true)
+})
