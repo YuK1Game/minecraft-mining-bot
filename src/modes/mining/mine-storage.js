@@ -23,15 +23,19 @@ function createMineStorage (ctx, actions) {
   const stoppedResult = () => interrupted('MINE_STORAGE_INTERRUPTED')
   const registry = () => ctx.memory.early.mine.branch.storage ??= { pairs: {} }
   async function stand (pair) {
-    const p = pair.positions[0], facing = pair.facing
+    const p = pair.positions[0], facing = pair.facing, tries = []
     for (const offset of [1, 2]) {
       const x = p.x + facing.x * offset, z = p.z + facing.z * offset, floor = actions.block({ x, y: p.y - 1, z })
-      if (!solid(floor) || !air(actions.block({ x, y: p.y, z })) || !air(actions.block({ x, y: p.y + 1, z }))) continue
+      if (!solid(floor) || !air(actions.block({ x, y: p.y, z })) || !air(actions.block({ x, y: p.y + 1, z }))) { tries.push(`${x},${z}:立てないマス`); continue }
       const out = await actions.walk({ x: x + 0.5, y: p.y - (bottomSlab(floor) ? 0.5 : 0), z: z + 0.5 })
       if (confirmed(out)) return out
       if (stopped()) return stoppedResult()
+      tries.push(`${x},${z}:${out?.code ?? '?'}${out?.detail ? `/${out.detail}` : ''}`)
     }
-    return wait('MINE_CHEST_ACCESS_UNCONFIRMED', 'position_changed')
+    // Why no stand was reached is said each time: the wait alone named neither the cell nor the walk's answer.
+    const feet = ctx.getFeet?.(), detail = tries.join(' ')
+    ctx.log?.(`採掘場: チェスト ${p.x},${p.y},${p.z} の前に立てません（${detail}・足元 ${feet ? [feet.x, feet.y, feet.z].map(v => Number(v).toFixed(2)).join(',') : '?'}）`)
+    return wait('MINE_CHEST_ACCESS_UNCONFIRMED', 'position_changed', { detail })
   }
   async function inspect (pair) {
     if (stopped()) return stoppedResult()
