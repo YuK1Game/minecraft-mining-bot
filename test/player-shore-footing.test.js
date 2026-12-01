@@ -114,3 +114,24 @@ test('inside its own block, beside water not received, and with water at foot he
   // Off the grid (mid-air, or afloat): the landing and the water exit own that.
   assert.equal(overWater(pond, { ...received.feet, y: 63.4 }), false)
 })
+
+// Live 2026-12-02 02:54-03:02 JST: the shore's rim among brown mushrooms. Feet (15363.705, 63.0, 11561.496) on grass,
+// 0.005 over the pond to the east; a mushroom in the own cell and in the dry cells west and north; a log to the south.
+test('a plant in the stand\'s cell is no wall: the rim among mushrooms has its own cell to step onto', () => {
+  const cells = new Map()
+  const put = (x, y, z, name) => cells.set(key(x, y, z), { known: true, name: `minecraft:${name}`, boundingBox: ['air', 'water', 'brown_mushroom', 'short_grass', 'sweet_berry_bush'].includes(name) ? 'empty' : 'block', properties: name === 'water' ? { liquid_depth: 0 } : {}, extra: [] })
+  for (let x = 15361; x <= 15365; x++) for (let z = 11559; z <= 11563; z++) { put(x, 61, z, 'dirt'); put(x, 62, z, x >= 15364 ? 'water' : 'grass_block'); for (const y of [63, 64, 65]) put(x, y, z, 'air') }
+  for (const [x, z] of [[15363, 11561], [15362, 11561], [15363, 11560]]) put(x, 63, z, 'brown_mushroom')
+  for (const y of [62, 63, 64]) put(15363, y, 11562, 'oak_log')
+  const read = (x, y, z) => cells.get(key(x, y, z)) ?? { known: false }
+  const feet = { x: 15363.704878866525, y: 63, z: 11561.496468651945 }
+  assert.equal(overWater(read, feet), true)
+  const found = footings(read, feet)
+  assert.ok(found.length > 0, 'a stand is named')
+  assert.deepEqual(found[0].target, { x: 15363.5, y: 63, z: 11561.5 })
+  assert.equal(found[0].options.shoreRecenter, true)
+  assert.ok(found.every(row => read(Math.floor(row.target.x), 62, Math.floor(row.target.z)).name !== 'minecraft:water'), 'never a stand over the water')
+  // A bush that hurts is not stepped into.
+  for (const [x, z] of [[15363, 11561], [15362, 11561], [15363, 11560]]) put(x, 63, z, 'sweet_berry_bush')
+  assert.ok(footings(read, feet).every(row => read(Math.floor(row.target.x), 63, Math.floor(row.target.z)).name === 'minecraft:air'))
+})

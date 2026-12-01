@@ -30,6 +30,8 @@ const { water } = require('../movement/wet-cell')
 
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const NEAR = 0.2, FAR = 1.2 // what the two connectors take (navigation.js)
+// Cells without a collision box that are no place to step into.
+const HARMFUL = /lava|fire|web|sweet_berry|wither_rose|powder_snow|portal|cactus|magma/
 const TRIES = 6
 
 const finite = point => !!point && [point.x, point.y, point.z].every(Number.isFinite)
@@ -67,7 +69,11 @@ const SHORE = { ...LEVEL, shoreRecenter: true, allowWater: true, beforeInput: dr
 function footings (block, feet, toward = null) {
   if (!adrift(block, feet)) return []
   const at = cellOf(feet), shore = overWater(block, feet)
-  const air = (x, y, z) => { const found = block(x, y, z); return found?.known === true && AIR.test(found.name ?? '') && !found.extra?.length }
+  // Air, or a plant the body walks through (a mushroom, grass, a flower). With air alone the shore's rim among brown
+  // mushrooms had no stand at all, the own cell included: feet (15363.705, 63.0, 11561.496) on grass, 0.005 over the
+  // pond, a mushroom in the own cell and in both dry neighbours, and for eight minutes every trip to food ended
+  // 「Navigation made no progress」 where it began (live 2026-12-02 02:54-03:02 JST).
+  const air = (x, y, z) => { const found = block(x, y, z); return found?.known === true && !found.extra?.length && (AIR.test(found.name ?? '') || found.boundingBox === 'empty' && !water(found) && !HARMFUL.test(found.name ?? '')) }
   const floor = (x, y, z) => { const found = block(x, y, z); return found?.known === true && found.boundingBox === 'block' && !low(found) }
   const room = (x, y, z) => floor(x, y - 1, z) && air(x, y, z) && air(x, y + 1, z)
   const cost = stand => toward && Number.isFinite(toward.x) && Number.isFinite(toward.z) ? Math.hypot(stand.x - toward.x, stand.z - toward.z) : Math.hypot(stand.x - feet.x, stand.z - feet.z)
