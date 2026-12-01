@@ -139,7 +139,14 @@ const transientWalk = out => /Server correction|input timer stalled|MINE_POSITIO
 
 async function walkLayer (ctx, branch, layer, target) {
   const columnKey = p => `${Math.floor(p.x)},${Math.floor(p.z)}`
-  const unknown = () => blocked('MINE_ROUTE_UNKNOWN', '採掘場の通路と帰路を再確認します。')
+  // Which of the walk's ends it was is said once for each (the answer alone named neither the target nor the reason, and
+  // the Bot stood at a corridor's end under it for 23 minutes: live 2026-12-01 20:21-20:44 JST, (15218, 31.5, 11642)).
+  const unknown = (why = '?') => {
+    const feet = ctx.getFeet?.(), at = p => p ? [p.x, p.y, p.z].map(v => Number(v).toFixed(1)).join(',') : '?'
+    const said = `${why}:${at(target)}:${feet ? Math.floor(feet.x) + ',' + Math.floor(feet.z) : '?'}`
+    if (ctx.shared && ctx.shared.mineRouteSaid !== said) { ctx.shared.mineRouteSaid = said; ctx.log?.(`採掘場: 坑道の道順が決まりません（${why}・行先 ${at(target)}・足元 ${at(feet)}・層 ${layer}）`) }
+    return blocked('MINE_ROUTE_UNKNOWN', '採掘場の通路と帰路を再確認します。')
+  }
   const finish = columnKey(target)
   let retried = 0
   for (let hop = 0; hop < 8; hop++) {
@@ -147,9 +154,9 @@ async function walkLayer (ctx, branch, layer, target) {
     if (feetAt(ctx, target)) return walkCell(ctx, branch, target, 'mine_route')
     const nodes = layerStands(ctx, branch.plan, layer)
     const feet = ctx.getFeet()
-    if (!feet) return unknown()
+    if (!feet) return unknown('no feet')
     const targetUnreceived = !nodes.has(finish) && !columnKnown(ctx, branch.plan, layer, target)
-    if (!nodes.has(finish) && !targetUnreceived) return unknown()
+    if (!nodes.has(finish) && !targetUnreceived) return unknown('target received but not a stand')
     let start = columnKey(feet)
     if (!nodes.has(start)) {
       // After a ladder dismount the received position can be supported at the
@@ -159,11 +166,11 @@ async function walkLayer (ctx, branch, layer, target) {
         Math.abs(Math.floor(p.x) - x) + Math.abs(Math.floor(p.z) - z) === 1 &&
         Math.abs(p.y - feet.y) <= 0.12 && Math.hypot(p.x - feet.x, p.z - feet.z) <= 1
       ).sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z))
-      if (!adjacent.length) return unknown()
+      if (!adjacent.length) return unknown('feet not on a corridor stand, none beside')
       const landed = await walkCell(ctx, branch, adjacent[0], 'mine_route_start')
       if (!received(landed)) return landed
       start = columnKey(ctx.getFeet())
-      if (!nodes.has(start)) return unknown()
+      if (!nodes.has(start)) return unknown('still off the corridor after the side step')
     }
     const queue = [start], parents = new Map([[start, null]])
     for (let i = 0; i < queue.length && !parents.has(finish); i++) {
@@ -191,11 +198,11 @@ async function walkLayer (ctx, branch, layer, target) {
       const p = nodes.get(id), d = Math.hypot(p.x - target.x, p.z - target.z)
       if (d < bestDist) { bestDist = d; best = id }
     }
-    if (!best) return targetUnreceived ? unknown() : blocked('MINE_ROUTE_BLOCKED', '確認済み坑道だけでは目的の枝へ届きません。', 'position_changed')
+    if (!best) return targetUnreceived ? unknown('target unreceived, no nearer received stand') : blocked('MINE_ROUTE_BLOCKED', '確認済み坑道だけでは目的の枝へ届きません。', 'position_changed')
     const stepped = await walkPath(ctx, branch, nodes, parents, start, best)
     if (!received(stepped) && (!transientWalk(stepped) || ++retried > 2)) return stepped
   }
-  return unknown()
+  return unknown('eight hops without arriving')
 }
 
 async function reachLayer(ctx,branch,layer){
