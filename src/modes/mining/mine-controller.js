@@ -23,6 +23,19 @@ const STUCK_SEGMENT_TRIES=12
 const MINERALS=new Set(['raw_iron','coal','diamond','raw_gold','redstone','cobblestone'])
 const bare=name=>String(name??'').replace(/^minecraft:/,'')
 const layerFor=resource=>['raw_iron','coal','cobblestone'].includes(resource)?'upper':'lower'
+// On this mine: iron and coal work the upper level, and the level stacked under it once the upper one is worked out
+// (mine-extension.js STACKED).
+const {STACKED}=require('./mine-extension')
+const upperDone=branch=>(branch?.progress?.upper?.cursor??0)>=mineSteps(branch.plan,{layer:'upper'}).length
+// Only a level stacked for them (`stacked`): a lower layer planned for diamonds lies far deeper and stays the diamonds'.
+const layerOf=(branch,resource)=>layerFor(resource)==='upper' && STACKED.includes(resource) && branch?.plan?.layers?.some(l=>l.id==='lower' && l.stacked===true) && upperDone(branch)?'lower':layerFor(resource)
+// The upper level is worked out: a second level in the same shaft is planned before the mine is left. The plan's own
+// answer leaves the mine when no level under it can be worked (mine-sites.js ensureMineLayer).
+async function stackOrRetire(ctx,branch,layer,resource,targetHeld){
+  if(layer!=='upper' || !STACKED.includes(resource) || branch.plan.layers.some(l=>l.id==='lower'))return outcome(await retireMine(ctx,branch),'確認済みの収納と坑道を残し、次の採掘場へ移ります。')
+  const planned=await ensureMineLayer(ctx,branch,{resource,targetHeld,stack:true})
+  return outcome(planned,received(planned)?'同じ縦坑の下に次の採掘層を足しました。':'同じ縦坑の下に足す採掘層を調べています。')
+}
 const enabled=ctx=>!!ctx.minePorts || ctx.shared?.botMode==='player' || ctx.shared?.playerWanted===true || !!ctx.memory?.early?.mine?.branch
 const outcome=(result,reason)=>pending(ladderDetail(result)??reason??result?.detail??`採掘場の確認を続けます（${result?.code??'WAIT'}）。`,result)
 const raw=ctx=>ctx.runtime.mineState?.()??ctx.runtime.raw()
@@ -271,7 +284,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     if(stored)return stored
   }
   if(branch.vein && branch.request?.resource!==resource){branch.vein.closing=true;return outcome(await restoreVein(ctx,branch),'先の鉱脈を埋め戻してから資源を切り替えます。')}
-  const layer=layerFor(resource)
+  const layer=layerOf(branch,resource)
   branch.request={resource,targetHeld,requester:requester??ctx.memory.stage,layer}
   if(branch.segmentTask){
     const task=branch.segmentTask,current=mineSteps(branch.plan,{layer:task.layer})[branch.progress[task.layer]?.cursor]
@@ -328,7 +341,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   // must not take the Bot back to the chest on its next tick.
   const progress=branch.progress[layer],steps=mineSteps(branch.plan,{layer})
   const observedVein=observedVeinStep(ctx,branch,steps,progress,{allOres:progress.cursor<steps.length})
-  if(!observedVein && progress.cursor===steps.length && stockIsChecked(ctx,branch,layer))return outcome(await retireMine(ctx,branch),'確認済みの収納と坑道を残し、次の採掘場へ移ります。')
+  if(!observedVein && progress.cursor===steps.length && stockIsChecked(ctx,branch,layer))return stackOrRetire(ctx,branch,layer,resource,targetHeld)
   // The stored ore is read once per stock key (mine-stock.js). With it read, nothing here needs the mine: the
   // supplies come first, from wherever the Bot stands, and the entry follows them. Entering here on every tick
   // walked the Bot back to the entrance from the tree its supply trip had just reached.
@@ -393,9 +406,9 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     if(live(ctx) && /^MINE_ROUTE_(?:UNKNOWN|BLOCKED)$/.test(reached.code??''))cellRest(ctx.shared,raw(ctx).dimension,{now:ctx.now}).miss(observedVein.ore,0,0)
     return outcome(reached)
   }
-  if(progress.cursor>=steps.length)return outcome(await retireMine(ctx,branch),'確認済みの収納と坑道を残し、次の採掘場へ移ります。')
+  if(progress.cursor>=steps.length)return stackOrRetire(ctx,branch,layer,resource,targetHeld)
   const out=await stepLayer(ctx,branch,layer)
-  return outcome(out,`${layer==='upper'?'上層の鉄・石炭':'下層のダイヤ'}坑道を施工しています（${resource} ${count(ctx,resource)}/${targetHeld}）。`)
+  return outcome(out,`${layer==='upper'?'上層の鉄・石炭':STACKED.includes(resource)?'下の層の鉄・石炭':'下層のダイヤ'}坑道を施工しています（${resource} ${count(ctx,resource)}/${targetHeld}）。`)
 }
 
 async function beforeSurfaceSupply(ctx){
@@ -525,4 +538,4 @@ async function releaseRetained(ctx,branch,destination){
   return null
 }
 
-module.exports={hazardRefusal,requestMine,createBranchMine:ctx=>({request:request=>requestMine(ctx,request)}),MINERALS,enabled,layerFor,beforeSurfaceSupply,finishMineWork,minePackRoom,stepLayer,remainingPickBlock}
+module.exports={layerOf,hazardRefusal,requestMine,createBranchMine:ctx=>({request:request=>requestMine(ctx,request)}),MINERALS,enabled,layerFor,beforeSurfaceSupply,finishMineWork,minePackRoom,stepLayer,remainingPickBlock}

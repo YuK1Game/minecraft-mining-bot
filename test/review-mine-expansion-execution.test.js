@@ -101,3 +101,43 @@ test('a fully observed impossible lower layer safely archives the upper mine and
   await requestMine(w.ctx, { resource: 'diamond', targetHeld: 1 })
   assert.equal(mine.search.index, 2)
 })
+
+// Owner 2026-12-01 22:23 JST: with the level worked out, a level five or so above or below in the same mine has iron too.
+// Before: the mine was left and a new one surveyed and built 150 m away (about fifty minutes that evening).
+test('iron with the upper level worked out stacks a second level in the same shaft, works it, and leaves the mine only when none can be planned', async t => {
+  const w = await upper(t), branch = w.branch, before = structuredClone(branch)
+  branch.progress.upper = { ...branch.progress.upper, cursor: branch.progress.upper.stepCount }
+  const waiting = await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 200 })
+  assert.notEqual(waiting.result.code, 'MINE_SITE_RETIRED', 'unreceived rock under the mine is not a reason to leave it')
+  assert.equal(w.ctx.memory.early.mine.branch, branch)
+  w.receiveLower()
+  for (let u = 7; u <= 10; u++) for (let v = 4; v <= 6; v++) w.put(point(w.plan, u, 41, v), 'iron_ore')
+  w.put(point(w.plan, 9, 20, 5), 'iron_ore') // far below: not the level a stack takes
+  const had = held(w, 'raw_iron')
+  let out
+  for (let i = 0; i < 80; i++) {
+    out = await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: had + 1 })
+    if (out.done) break
+    assert.ok(['partial', 'completed'].includes(out.result?.status), JSON.stringify({ i, out, feet: w.feet(), shaft: branch.shaft, intent: branch.intent }))
+  }
+  assert.equal(out.done, true, JSON.stringify(out))
+  assert.ok(held(w, 'raw_iron') > had)
+  assert.equal(w.ctx.memory.early.mine.branch, branch, 'the same mine')
+  assert.equal(w.ctx.memory.early.mine.sites, undefined)
+  assert.equal(branch.plan.id, before.plan.id); assert.equal(branch.plan.layers.length, 2)
+  const lower = branch.plan.layers[1]
+  assert.equal(lower.stacked, true)
+  assert.ok(lower.y <= 48 - 6 && lower.y >= 48 - 12, `level ${lower.y}`)
+  assert.deepEqual(branch.plan.site, before.plan.site)
+  for (const [id, pair] of Object.entries(before.storage.pairs)) assert.deepEqual(branch.storage.pairs[id], pair)
+})
+
+test('with nothing to stack under a worked-out upper level the mine is left as before', async t => {
+  const w = await upper(t), branch = w.branch
+  branch.progress.upper = { ...branch.progress.upper, cursor: branch.progress.upper.stepCount }
+  w.receiveLower()
+  let out
+  for (let i = 0; i < 6; i++) { out = await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 200 }); if (out.result?.code === 'MINE_SITE_RETIRED') break }
+  assert.equal(out.result.code, 'MINE_SITE_RETIRED', JSON.stringify(out))
+  assert.equal(w.ctx.memory.early.mine.branch, undefined)
+})

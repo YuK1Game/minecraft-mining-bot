@@ -159,3 +159,18 @@ test('receiving lower observation is partial until the real extension is planned
   const stopped = await ensureMineLayer(ctx, branch, { resource: 'diamond', targetHeld: 1 })
   assert.equal(stopped.code, 'MINE_EXTENSION_PENDING_WORK'); assert.equal(calls, 1)
 })
+
+test('iron and coal may ask for a level under the upper one, taken from the ore received within twelve under it', async () => {
+  const { STACK_REACH } = require('../src/modes/mining/mine-extension')
+  const f = plannerWorld(), plan = constructedUpper(f)
+  for (let u = 8; u <= 12; u++) for (let v = 6; v <= 9; v++) { f.put(point(plan, u, 24, v), 'iron_ore'); f.put(point(plan, u, -20, v), 'iron_ore') }
+  const out = await planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 4 })
+  assert.equal(out.status, 'planned', JSON.stringify(out))
+  const lower = out.plan.layers.find(layer => layer.id === 'lower')
+  assert.ok(lower.y >= 32 - STACK_REACH && lower.y <= 26, `level ${lower.y}`)
+  assert.equal(out.plan.id, plan.id)
+  const deep = plannerWorld(), deepPlan = constructedUpper(deep)
+  for (let u = 8; u <= 12; u++) for (let v = 6; v <= 9; v++) deep.put(point(deepPlan, u, -20, v), 'iron_ore')
+  const none = await planMineExtension({ ...deep, plan: deepPlan, resource: 'raw_iron', targetCount: 4 })
+  assert.notEqual(none.status, 'planned', 'ore far below is not a level to stack')
+})

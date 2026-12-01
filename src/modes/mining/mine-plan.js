@@ -82,9 +82,11 @@ async function evaluateMineGeometry (plan, survey, options = {}) {
   }
 }
 
-async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount = 1, checkpoint, read, account = () => {}, existingPlan = null, ownedFills = [] } = {}, closed, cache) {
+async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount = 1, checkpoint, read, account = () => {}, existingPlan = null, ownedFills = [], workLayer = null } = {}, closed, cache) {
   const excavate = new Map(), floor = new Map(), torches = new Map(), owners = new Map(), stepCosts = new Map(), geometry = new Map(), torchStep = new Map()
-  const targetLayer = ['coal', 'raw_iron', 'raw_copper'].includes(resource) ? 'upper' : 'lower'
+  // workLayer: the layer the resource is worked on when it is not its usual one (a level stacked under a worked-out
+  // upper level for iron or coal: mine-extension.js).
+  const targetLayer = workLayer ?? (['coal', 'raw_iron', 'raw_copper'].includes(resource) ? 'upper' : 'lower')
   const layers = existingPlan ? plan.layers.filter(layer => !existingPlan.layers.some(old => old.id === layer.id)) : plan.layers
   const steps = mineSteps(plan).filter(step => layers.some(layer => layer.id === step.layer)), rooms = plan.storage.filter(room => layers.some(layer => layer.id === room.layer))
   const shaftTop = existingPlan ? existingPlan.shaft.bottomY - 1 : plan.shaft.topY + 1

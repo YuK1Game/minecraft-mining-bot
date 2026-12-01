@@ -216,9 +216,10 @@ async function nextMine(ctx,resource,targetHeld){
   return {branch}
 }
 
-async function ensureMineLayer(ctx,branch,{resource,targetHeld=1}={}){
+// stack: iron or coal with the upper level worked out; the second level is planned as a lower layer is (mine-extension.js).
+async function ensureMineLayer(ctx,branch,{resource,targetHeld=1,stack=false}={}){
   if(!live(ctx))return stopped()
-  if(['raw_iron','coal','cobblestone'].includes(resource) || branch.plan.layers.some(layer=>layer.id==='lower'))return {...results.completed('MINE_LAYER_PLANNED'),serverConfirmed:true}
+  if(!stack && ['raw_iron','coal','cobblestone'].includes(resource) || branch.plan.layers.some(layer=>layer.id==='lower'))return {...results.completed('MINE_LAYER_PLANNED'),serverConfirmed:true}
   if(branch.segmentTask || branch.vein || branch.pendingAction)return blocked('MINE_EXTENSION_PENDING_WORK','未確認の施工と鉱脈の埋戻しを終えてから下層を計画します。','inventory_update')
   const before=scope(ctx),previous=branch.plan,revision=revisionOf(ctx),requestKey=JSON.stringify([resource,targetHeld,before,previous.id,previous.revision??1])
   const world=ctx.runtime.host?.()?.world??{getBlock:ctx.getBlock}
@@ -245,6 +246,8 @@ async function ensureMineLayer(ctx,branch,{resource,targetHeld=1}={}){
     if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','下層の観測状況を保存します。','owner_released')
     return blocked(planned.code??'MINE_PLAN_PENDING','既設の上層を保持し、下層の鉱石と施工範囲を確認します。')
   }
+  // A level stacked for iron or coal is marked: those requests work it once the upper one is done (mine-controller.js).
+  if(stack)planned.plan.layers.find(layer=>layer.id==='lower').stacked=true
   let progress
   try{progress=state.extendMineProgress(branch.progress,{previous,plan:planned.plan})}
   catch{return blocked('MINE_EXTENSION_STATE_INVALID','既設の上層と進捗を保持できる拡張計画か確認します。','owner_released')}
