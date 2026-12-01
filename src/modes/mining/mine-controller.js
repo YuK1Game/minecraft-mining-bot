@@ -526,6 +526,20 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
   if(!received(entered))return outcome(entered)
   const out=await depositMine(ctx,branch,destination,keep,{freeSlots:6,drain:true})
   if(out?.code==='MINE_CAPACITY_RETAINED'){const released=await releaseRetained(ctx,branch,destination);if(released!==undefined)return released}
+  // The mine's own chests are full: the cargo goes to the home's instead (which adds a chest when it is full itself,
+  // above). Waited for at the chest, nothing changed it: the Bot stood before the upper store of the mine it had taken
+  // up again for ten minutes and more, 「収納の続きが残っている」 (live 2026-12-02 01:02-01:16 JST, MINE_STORAGE_FULL,
+  // feet (15280.5, 31.5, 11552.6), the expansion's bundle in the bag).
+  if(out?.code==='MINE_STORAGE_FULL' && live(ctx)){
+    const before=scope(ctx)
+    branch.capacityDestination='home'
+    if(!await save(ctx,branch,before)){
+      branch.capacityDestination=destination
+      return outcome(blocked('MINE_CHECKPOINT','切り替える収納先を保存します。','owner_released'))
+    }
+    ctx.log?.('採掘場: 採掘場のラージチェストが満杯のため、収納先を本拠点へ切り替えます')
+    return outcome(blocked('MINE_CAPACITY_ROUTE_CHANGED','採掘場のラージチェストが満杯のため、本拠点のラージチェストへ収納先を切り替えました。','now'))
+  }
   return outcome(out,'採掘物を計画済みのラージチェストへ収納します。')
 }
 

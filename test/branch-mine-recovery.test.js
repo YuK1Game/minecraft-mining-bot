@@ -227,12 +227,14 @@ test('capacity relief stops on unreceived inventory after a transfer instead of 
   assert.notEqual(out.result.code,'MINE_CAPACITY_FREED')
 })
 
-test('full received double chests leave a capacity wait, preserve every stack and never report freed slots',async t=>{
+// Live 2026-12-02 01:02-01:16 JST: the wait at the full chest was never answered; the cargo now goes to the home's.
+test('full received double chests send the cargo to the home instead, preserve every stack and never report freed slots',async t=>{
   const w=createMineWorld(t);await upper(w);fillNonCargo(w)
   for(const slots of w.boxes.values())for(const row of slots)Object.assign(row,{name:'minecraft:andesite',count:64})
   const before=structuredClone(w.items),out=await minePackRoom(w.ctx)
-  assert.equal(out.result.code,'MINE_STORAGE_FULL')
+  assert.equal(out.result.code,'MINE_CAPACITY_ROUTE_CHANGED',JSON.stringify(out))
   assert.equal(out.result.status,'blocked');assert.equal(occupied(w.inv),35)
+  assert.equal(w.branch.capacityDestination,'home')
   assert.deepEqual(w.items,before)
 })
 
