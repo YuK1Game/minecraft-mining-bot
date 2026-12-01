@@ -326,26 +326,31 @@ test('under the base objective an open order of the mine is finished instead of 
 })
 
 // Live 2026-11-30 10:00-10:33 JST: one coal was looked for through the branches for thirty-three minutes.
-test('an open order that does not arrive in ten minutes is closed and the build goes on', async () => {
-  let clock = 0
+// Live 2026-12-01 15:55-16:07 JST: the ten minutes were counted by the clock, eight of them on the way and after wood;
+// the bound is ten minutes inside the mine with nothing gained (dragon-build-order.js).
+test('an open order that brings nothing in ten minutes of mining is closed and the build goes on; time outside the mine is not counted', async () => {
+  let clock = 0, inside = false
   const asked = [], lines = []
   const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }, ...KIT]
   const order = { resource: 'coal', targetHeld: 1, delivered: false }
   const memory = { stage: 'early', early: { spawnReady: true, waterguard: { starter: { ready: true, upgrade: { completed: false } } }, mine: { branch: { request: order } } } }
-  const ctx = { shared: { playerHouse: house, waterguardAutoBuild: true, playerDiamondFirst: true }, memory, cancelled: () => false, getFeet: () => ({ x: 200, y: 65, z: 200 }), now: () => clock, log: line => lines.push(line),
+  const ctx = { shared: { playerHouse: house, waterguardAutoBuild: true, playerDiamondFirst: true }, memory, cancelled: () => false, getFeet: () => ({ x: 200, y: 65, z: 200 }), now: () => clock, log: line => lines.push(line), inMine: () => inside,
     runtime: { inventory: () => observed(items), armor: () => worn([]), raw: () => ({ position: { x: 200, y: 66.62, z: 200 } }) },
     supplies: { acquire: async (name, count) => { asked.push([name, count]); return { done: false, reason: 'coal を準備しています（0/1）。' } } } }
   await runDragonEarly(ctx)
-  clock = 9 * 60000; await runDragonEarly(ctx)
-  assert.equal(asked.length, 2)
-  assert.equal(order.delivered, false)
-  clock = 10 * 60000
+  for (let look = 0; look < 10; look++) { clock += 2 * 60000; await runDragonEarly(ctx) }
+  assert.equal(order.delivered, false, 'twenty minutes outside the mine')
+  assert.equal(asked.length, 11)
+  inside = true
+  for (let look = 0; look < 4; look++) { clock += 2 * 60000; await runDragonEarly(ctx) }
+  assert.equal(order.delivered, false, 'eight minutes inside')
+  assert.equal(asked.length, 15)
+  clock += 2 * 60000
   assert.match((await runDragonEarly(ctx)).reason, /拡張します/)
   assert.equal(order.delivered, true)
-  assert.equal(asked.length, 2, 'not asked again')
+  assert.equal(asked.length, 15, 'not asked again')
   assert.equal(lines.length, 1)
 })
-
 // Live 2026-11-30 10:46-11:09 JST: order closed, the Bot stood at the end of a branch under the build's name.
 test('under the base objective the Bot inside its mine leaves by the shaft before the build', async () => {
   const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }, ...KIT]

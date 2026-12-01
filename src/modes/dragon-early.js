@@ -109,7 +109,7 @@ const objectiveNow = ({ runtime, shared, memory, getFeet = null }) => earlyObjec
   inMine: atOwnMine({ runtime, getFeet: getFeet ?? (() => runtime.raw?.()?.position), record: memory }) })
 
 // How long the base objective works on an order the mine still has open before it closes it.
-const ORDER_MS = 10 * 60000
+const { orderOverdue, ORDER_MS } = require('./dragon-build-order')
 
 const distanceToBed = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const playerSpawn = receipt => !!receipt?.position && [0, 'player'].includes(receipt.type)
@@ -130,17 +130,16 @@ async function runDragonEarly (ctx) {
     // order under this objective, so the Bot stood under the build's name with coal ordered and half dug (live
     // 2026-11-30 09:46-09:58 JST, 「鉄でバケツと鉄扉を作り…拡張します」 for eleven minutes at the mine's entrance).
     // The open order is finished here; then the build goes on.
-    // Bounded: ORDER_MS of work on it under this objective, then the order is closed and the build takes what there is.
+    // Bounded (dragon-build-order.js): ORDER_MS of mining with nothing gained, then the order is closed and the build
+    // takes what there is.
     // One coal for a furnace was looked for through the upper branches for thirty-three minutes, with none found and
     // 515 cobblestone in the bag (live 2026-11-30 10:00-10:33 JST, 「coal 0/1」).
     const order = memory.early?.mine?.branch?.request
     if (order?.resource && order.delivered !== true && Number.isFinite(order.targetHeld)) {
-      const at = (ctx.now ?? Date.now)(), key = `${order.resource}:${order.targetHeld}`
-      const since = shared.dragonBuildOrder?.key === key ? shared.dragonBuildOrder : (shared.dragonBuildOrder = { key, at })
-      if (at - since.at >= ORDER_MS) {
+      const carried = runtime.inventory()?.items?.filter(item => item?.name === `minecraft:${order.resource}`).reduce((sum, item) => sum + item.count, 0) ?? null
+      if (orderOverdue(shared, order, { now: (ctx.now ?? Date.now)(), held: carried, inMine: (ctx.inMine?.() ?? mineLocation(ctx, memory.early?.mine?.branch)?.inside) === true })) {
         order.delivered = true
-        delete shared.dragonBuildOrder
-        ctx.log?.(`プレイヤーモード: 採掘場の ${order.resource} の注文は ${Math.round(ORDER_MS / 60000)} 分かけても届かないため打ち切り、手持ちの物で拠点の施工へ戻ります`)
+        ctx.log?.(`プレイヤーモード: 採掘場の ${order.resource} の注文は坑内で ${Math.round(ORDER_MS / 60000)} 分掛けても増えないため打ち切り、手持ちの物で拠点の施工へ戻ります`)
         return result(next.label)
       }
       const out = await supplies.acquire(order.resource, order.targetHeld)
