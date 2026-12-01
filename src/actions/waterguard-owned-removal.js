@@ -76,6 +76,16 @@ function sealedNeighbour (target, offset, block) {
   return !!slab && slab.half === (offset.y < 0 ? 'upper' : 'lower') && model.matchesCell(cell, block)
 }
 
+// The block straight under a cell being levelled is a watered upper slab: its water is under its own solid top and
+// does not open toward the cell. The dirt of the Bot's own scaffold, left on the watered floor, was refused as 「対象の
+// 隣に液体・落下ブロックなどがあります」 again and again, three cells in turn, and nothing else of the build was done
+// while they stood (live 2026-12-02 06:21-06:25 JST, cut:15335..15337,79,11518 over the floor's slabs at y 78).
+function wateredFloorBelow (offset, block) {
+  if (offset.x !== 0 || offset.z !== 0 || offset.y !== -1 || block?.known !== true || !/_slab$/.test(block.name ?? '') || /double/.test(block.name)) return false
+  const half = block.properties?.['minecraft:vertical_half']?.value ?? block.properties?.['minecraft:vertical_half'] ?? block.properties?.vertical_half
+  return half === 'top' && Array.isArray(block.extra) && block.extra.length === 1 && /^minecraft:(?:flowing_)?water$/.test(block.extra[0]?.name ?? '')
+}
+
 function temporaryAim ({ eye, target, world, previousAim }) {
   const block = world.getBlock(target.x, target.y, target.z)
   let face
@@ -88,4 +98,4 @@ function temporaryAim ({ eye, target, world, previousAim }) {
   return face && { ...face, hit: { ...face.point }, selectionBlock: { known: true, name: block.name, runtimeId: block.runtimeId, properties: { ...block.properties } } }
 }
 
-module.exports = { temporaryTarget, temporaryScope, verifyOwnedWaterguardTemporary, assertOwnedTemporary, ownershipKey, sealedNeighbour, temporaryAim }
+module.exports = { temporaryTarget, temporaryScope, verifyOwnedWaterguardTemporary, assertOwnedTemporary, ownershipKey, sealedNeighbour, wateredFloorBelow, temporaryAim }

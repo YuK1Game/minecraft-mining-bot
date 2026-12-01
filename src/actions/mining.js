@@ -359,6 +359,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       // is exceptional. All other quarry hazards and unknown cells still deny.
       if (fluidRoof && offset.y === -1) continue
       if (ownedTemporary && temporaryRemoval.sealedNeighbour(target, offset, neighbour)) continue
+      if (levelling && temporaryRemoval.wateredFloorBelow(offset, neighbour)) continue
       // Quarry: falling neighbours are ordered by the planner (top-down); fluids
       // and unknown cells still stop the dig.
       // Levelling goes from the top down in the open, as the quarry does: sand or gravel beside the cut only settles.
