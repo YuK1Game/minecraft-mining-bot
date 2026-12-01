@@ -283,3 +283,16 @@ test('a step the build itself gathers for takes the carried wood; a look that do
   assert.equal(own.operation.kind, 'craft', JSON.stringify(own.operation))
   assert.equal(own.request ?? null, null)
 })
+
+// Live 2026-12-02 00:00-00:58 JST: 18 torches and 3 ladders carried, the mine's reserve 32 of each, and the bundle's 16
+// torches asked for two logs again and again.
+test('the expansion\'s bundle counts its torches and ladders from everything carried, too', () => {
+  const f = fixture({ torch: 18, ladder: 5, stick: 25 })
+  const torch = plan(f.ctx, step('torch'), { minimum: 16, amount: 16, enclosureBundle: true })
+  assert.equal(torch.ready, true, JSON.stringify(torch.operation ?? null))
+  assert.equal(torch.request ?? null, null)
+  const ladder = plan(f.ctx, step('ladder'), { minimum: 5, amount: 5, enclosureBundle: true })
+  assert.equal(ladder.ready, true, JSON.stringify(ladder.operation ?? null))
+  const ordinary = plan(f.ctx, step('torch'), { minimum: 16, amount: 16 })
+  assert.notEqual(ordinary.ready, true, 'an ordinary batch still leaves the mine its torches')
+})

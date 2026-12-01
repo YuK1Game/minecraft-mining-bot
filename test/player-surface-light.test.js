@@ -6,7 +6,7 @@ const { createLightBox } = require('../src/modes/light/block-light')
 const { surveyDark, addTorch } = require('../src/modes/light/surface-dark')
 const { chooseTorchCell } = require('../src/modes/light/torch-choice')
 const { runSliced } = require('../src/modes/light/sliced')
-const { lightSurface, ANCHOR_M, KEEP_TORCHES } = require('../src/modes/dragon-surface-light')
+const { lightSurface, ANCHOR_M, KEEP_TORCHES, BUNDLE_TORCHES } = require('../src/modes/dragon-surface-light')
 
 const block = name => ({ known: true, name, boundingBox: /air|torch|short_grass/.test(name) ? 'empty' : 'block' })
 // Flat grass with its top at y 64; `own` replaces single cells, `shape(x, y, z)` whole regions.
@@ -190,4 +190,18 @@ test('nothing is tried from inside the house', async () => {
   assert.equal(await lightSurface(ctx, ctx.memory, { now: () => 1e6 }), null)
   assert.equal(walked, 0)
   assert.equal(ctx.shared.playerSurfaceLight.rested.size, 0)
+})
+
+// Live 2026-12-02 00:00-00:58 JST: the surface was lit down to four torches while the expansion's bundle needed sixteen.
+test('while the base\'s expansion is still to come, the bundle\'s torches are not spent on the surface', async () => {
+  const waiting = { early: { waterguard: { starter: { ready: true, upgrade: { completed: false } } } } }
+  const held = bot({ torches: KEEP_TORCHES + BUNDLE_TORCHES })
+  assert.equal(await lightSurface(held, waiting, { now: () => 1e6 }), null)
+  assert.equal(Object.keys(held.placed).length, 0)
+  const spare = bot({ torches: KEEP_TORCHES + BUNDLE_TORCHES + 1 })
+  await lightSurface(spare, waiting, { now: () => 1e6 })
+  assert.equal(Object.keys(spare.placed).length, 1, 'one over is one to place')
+  const done = bot({ torches: KEEP_TORCHES + 1 })
+  await lightSurface(done, { early: { waterguard: { starter: { ready: true, upgrade: { completed: true } } } } }, { now: () => 1e6 })
+  assert.equal(Object.keys(done.placed).length, 1, 'after the expansion the old rule')
 })

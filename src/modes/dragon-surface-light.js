@@ -27,6 +27,11 @@ const TORCH = 'minecraft:torch'
 const ANCHOR_M = 32, NEAR_M = ANCHOR_M + 8, LEVEL_M = 14, HALF = 20, WALK_M = 16, FAR_WALK_M = 30, REACH = 3.5
 const ROUND_M = 20, ROUND_NEAR_M = 8, ROUND_AGAIN_MS = 2 * 60 * 60000
 const KEEP_TORCHES = 4, KEEP_STICKS = 2
+// While the base's expansion is still to come its closing bundle needs BUNDLE_TORCHES: lighting the surface down to
+// four, the bundle asked for logs to make them again and the two took turns for an hour (live 2026-12-02 00:00-00:58
+// JST, torches 35 -> 18, 「log 0/2」).
+const BUNDLE_TORCHES = 16
+const bundlePending = record => { const guard = record?.early?.waterguard; return guard?.starter?.ready === true && guard.starter.upgrade?.completed !== true }
 const AGAIN_MS = 1500, IDLE_MS = 60000, NO_TORCH_MS = 60000, RETRY_MS = 30 * 60000, WALK_RETRY_MS = 5 * 60000, SURVEY_MS = 90000, SURVEY_MOVE_M = 10, MISS_LIMIT = 3, MISS_MS = 5 * 60000
 const key = at => `${at.x},${at.y},${at.z}`
 const count = (inventory, name) => (inventory?.items ?? []).filter(item => item?.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0)
@@ -77,8 +82,9 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now } = {}) 
   if (near.some(a => a.skip(here))) return rest(5000)
 
   // Torches to spare, or one batch made of what is carried.
-  if (count(inventory, TORCH) <= KEEP_TORCHES) {
-    const plan = planTorchRestock(inventory, { target: KEEP_TORCHES + 4, keepCoal: 0, keepSticks: KEEP_STICKS })
+  const kept = KEEP_TORCHES + (bundlePending(record) ? BUNDLE_TORCHES : 0)
+  if (count(inventory, TORCH) <= kept) {
+    const plan = planTorchRestock(inventory, { target: kept + 4, keepCoal: 0, keepSticks: KEEP_STICKS })
     const output = plan.action === 'craft_torch' ? TORCH : plan.action === 'craft_sticks' ? 'minecraft:stick' : null
     if (!output) return rest(NO_TORCH_MS)
     const made = await createTorchPorts({ operations: ctx.operations, getBlock: ctx.getBlock, getInventory: () => ctx.runtime.inventory(), disposed: ctx.cancelled }).craft(output)
@@ -124,4 +130,4 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now } = {}) 
   return { phase: 'working', reason: `地上を松明で湧き潰ししています（近くの暗いマス 残り ${left}）。` }
 }
 
-module.exports = { lightSurface, anchors, ANCHOR_M, KEEP_TORCHES }
+module.exports = { lightSurface, anchors, ANCHOR_M, KEEP_TORCHES, BUNDLE_TORCHES }

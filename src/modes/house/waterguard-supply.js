@@ -45,13 +45,18 @@ function inventoryOf (ctx) {
   return { ...inventory, items: inventory.items.filter(row => Number.isInteger(row?.slot) && row.slot >= 0 && row.slot < 36 && Number.isSafeInteger(row.count) && row.count > 0 && typeof row.name === 'string') }
 }
 
+// What the expansion's closing bundle counts from everything carried, the mine's reserve included.
+const BUNDLE_OWN = ['log', 'planks', 'stick', 'torch', 'ladder']
 function reservation (ctx, inventory, options = {}) {
   // The wood for the expansion's closing materials is counted from everything carried: the mine's travelling reserve
   // of wood (logs 8, planks 32, sticks 16) is the mine's while it is being mined, and the expansion is the objective
   // when its bundle is prepared. Held back, eight logs and thirteen planks in the bag were "none", and the trapdoors, the
   // torches and the chests each asked for more logs: 「log を準備しています（9/16）」 for an hour, round a base whose trees
   // were felled (live 2026-12-01 01:46-02:50 JST; user: 「全然進んでないように感じます」).
-  // Only its wood: the stone, slabs, torches and ladders of the reserve stay the mine's, as before.
+  // Its torches and ladders too (BUNDLE_OWN): with 18 torches carried and 32 the mine's, the bundle's 16 were "none",
+  // two logs were asked for charcoal, the surface lighting spent the torches made, and 「log 0/2」 came round for 55
+  // minutes with every stone part of the bundle in the bag (live 2026-12-02 00:00-00:58 JST; owner: 「アイテム欄みたけど
+  // 全部持ってるよ」). The stone and slabs of the reserve stay the mine's, as before.
   const keep = { ...RETAIN, ...Object.fromEntries(GROUPS) }
   const ironTarget = ctx.memory?.early?.reserveIron?.target
   if (Number.isSafeInteger(ironTarget) && ironTarget > 0) keep.iron_ingot = ironTarget
@@ -65,6 +70,7 @@ function reservation (ctx, inventory, options = {}) {
     const additional = constructionKeep({ ...ctx, runtime: { ...ctx.runtime, inventory: () => inventory } }, branch, layer, { waterguard: false })
     for (const [name, n] of Object.entries(additional)) keep[name] = Math.max(keep[name] ?? 0, n)
   }
+  if (options.enclosureBundle === true) for (const own of BUNDLE_OWN) keep[own] = 0
   for (const [name, n] of Object.entries(options.keep ?? {})) {
     if (!Number.isSafeInteger(n) || n < 0) throw new Error('Waterguard material reservation must be a non-negative integer')
     keep[bare(name)] = Math.max(keep[bare(name)] ?? 0, n)
