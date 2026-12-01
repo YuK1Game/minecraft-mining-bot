@@ -830,7 +830,7 @@ function createRuntime (host) {
     return [s.profile ?? host.meta.profile ?? null, s.realm?.id == null ? null : String(s.realm.id), s.connectionId, s.startedAt, String(s.runtimeEntityId)]
   } })
   migrateLegacyInventoryRecords()
-  const crafting = createCrafting({ client: host.client, getState: working, version: host.meta.version, onInventory, onUncertain, onContainerClose: packet => host.cache.observe('container_close', packet), allocateRequestId: () => host.allocate('craft'), inventory: inventoryStore.map('main', 'crafting') })
+  const crafting = createCrafting({ client: host.client, getState: working, version: host.meta.version, onInventory, onUncertain, onContainerClose: packet => host.cache.observe('container_close', packet), screenMemory: host.shared.screenMemory ??= {}, allocateRequestId: () => host.allocate('craft'), inventory: inventoryStore.map('main', 'crafting') })
   readDurability = createDurabilityReader(host.meta.version)
   const inventoryInspection = createInventoryInspection({ crafting, inventoryStore, getChest: () => chest, getState: raw, store: host.shared.inventoryInspectionStore ??= {}, version: host.meta.version })
   const UserCombatItem = require('prismarine-item')(`bedrock_${host.meta.version}`)

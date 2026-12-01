@@ -26,7 +26,7 @@ function action (type, data) {
   return { type_id: type, legacy_type_id: LEGACY_ACTION[type], ...data }
 }
 
-function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000, onInventory = () => {}, allocateRequestId, onUncertain = () => {}, onContainerClose = () => {}, inventory: sharedInventory = null }) {
+function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000, onInventory = () => {}, allocateRequestId, onUncertain = () => {}, onContainerClose = () => {}, inventory: sharedInventory = null, screenMemory = null }) {
   if (version !== VERSION) throw new Error(`クラフト入力は${VERSION}専用です。`)
   if (typeof client?.queue !== 'function' || typeof getState !== 'function') throw new Error('クラフトには接続と状態取得関数が必要です。')
   if (allocateRequestId !== undefined && typeof allocateRequestId !== 'function') throw new Error('allocateRequestIdは関数で指定してください。')
@@ -39,7 +39,13 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
   let availableRecipes = null
   let inventoryKnown = false
   let authority = false
-  let openContainer = null, lastInventoryScreen = null
+  // The last inventory screen is remembered across reloads of the behaviour code (`screenMemory`, kept by the host's
+  // shared state): a reload in the middle of a swap left the server holding a screen this new instance had never seen,
+  // `forgetServerScreen` had nothing to close, and for thirteen minutes every swap from the main inventory timed out
+  // at its opening; the Bot could not eat with pork in the bag, hunger 4 -> 2 (live 2026-12-02 05:35-05:48 JST, until
+  // the next reload).
+  const remembered = screenMemory?.inventoryScreen
+  let openContainer = null, lastInventoryScreen = Number.isInteger(remembered?.id) ? { id: remembered.id, type: remembered.type } : null
   let nextRequestId = -1
   let pending = null
   let opening = null
@@ -361,7 +367,10 @@ function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000
       for (const response of packet.responses ?? []) applyResponse(response)
     } else if (name === 'container_open') {
       openContainer = { id: packet.window_id, type: packet.window_type, coordinates: copy(packet.coordinates) }
-      if (['inventory', -1].includes(packet.window_type)) lastInventoryScreen = { id: packet.window_id, type: packet.window_type }
+      if (['inventory', -1].includes(packet.window_type)) {
+        lastInventoryScreen = { id: packet.window_id, type: packet.window_type }
+        if (screenMemory) screenMemory.inventoryScreen = { ...lastInventoryScreen }
+      }
       if (opening) {
         const request = opening; opening = null; clearTimeout(request.timer)
         request.resolve(copy(openContainer))
