@@ -164,8 +164,14 @@ test('unknown drainage, unsupported floor and a wet ladder shaft block water ope
   assert.equal(model.ready(fill, w.getBlock), false)
   w.placed.delete(key(boundary))
   const below = { ...fill.position, y: fill.position.y - 1 }
-  w.placed.set(key(below), received('air'))
+  // A hole under the slab that goes on down is no floor; one cell closed on every side and below holds the drip
+  // (sealedPocket, test/waterguard-floor-pocket.test.js).
+  const deeper = Array.from({ length: 10 }, (_, depth) => ({ ...below, y: below.y - depth }))
+  for (const at of deeper) w.placed.set(key(at), received('air'))
   assert.equal(model.ready(fill, w.getBlock), false)
+  for (const at of deeper) w.placed.delete(key(at))
+  w.placed.set(key(below), received('air'))
+  assert.equal(model.ready(fill, w.getBlock), true)
   w.placed.delete(key(below))
   for (const step of w.p.steps) w.put(step)
   const roof = w.p.waterlogging.find(s => s.group === 'defensive_roof')
