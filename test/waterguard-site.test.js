@@ -199,3 +199,16 @@ test('an open cell under a block of the build that already stands is not asked t
   assert.equal(covered.blocked, null)
   assert.ok(covered.steps.every(step => step.id !== `ground:${key(under)}`), 'the slab stands: nothing to fill for')
 })
+
+// Live 2026-12-02 07:09-07:31 JST: the dirt of the Bot's own way up to the wall's top stood on the laid floor, was
+// levelled away after every use and built again for the next block of the top row.
+test('what stands over a laid floor slab is the scaffold of the build, not ground to level; natural ground over bare ground still is', () => {
+  const f = flat(), origin = { x: 0, y: 64, z: 0, blueprint: model.ID, rotation: 0 }
+  const cell = model.plan(origin).floor[0].position, over = { ...cell, y: cell.y + 1 }
+  f.set(over, received('dirt'))
+  assert.ok(site.preparationSteps(origin, f.getBlock).steps.some(step => step.id === `cut:${key(over)}`), 'over bare ground the dirt is levelled')
+  f.set(cell, received('cobblestone_slab', { 'minecraft:vertical_half': 'top' }))
+  const laid = site.preparationSteps(origin, f.getBlock)
+  assert.equal(laid.blocked, null)
+  assert.ok(laid.steps.every(step => step.id !== `cut:${key(over)}`), 'over the laid slab it is left')
+})

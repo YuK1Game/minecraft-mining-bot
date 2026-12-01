@@ -264,6 +264,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   // placement against a side face, the block under the feet first, then a block beside the gap.
   // It counts by the received block; a placement sent and not answered is not sent a second time.
   const FACES = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]
+  const OPENS = /chest|shulker|barrel|furnace|smoker|crafting_table|(?:^minecraft:|_)bed$|door|fence_gate|button|lever|anvil|enchanting_table|brewing_stand|hopper|dispenser|dropper|grindstone|loom|stonecutter|cartography_table|smithing_table|lectern|bell$|note_block|jukebox|beacon|cauldron|composter/
   async function bridge (cell, from) {
     const solid = () => { const found = block(cell.x, cell.y, cell.z); return found?.known === true && found.boundingBox === 'block' }
     if (solid()) return true
@@ -277,6 +278,10 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     for (const clicked of [under, ...beside.filter(at => !(at.x === under.x && at.z === under.z))]) {
       const face = FACES.findIndex(([dx, dy, dz]) => clicked.x + dx === cell.x && clicked.y + dy === cell.y && clicked.z + dz === cell.z)
       if (face < 0) continue
+      // A click on a block that opens (a furnace, a chest, a table, a bed, a door) opens it and places nothing: from the
+      // top of the base's furnace the floor block beside it was sent against the furnace's side and never answered,
+      // 「t=minecraft:air exp=dirt held=33->33」 eighteen times in seven minutes (live 2026-12-02 07:24-07:31 JST).
+      if (OPENS.test(block(clicked.x, clicked.y, clicked.z)?.name ?? '')) { why = 'SUPPORT_OPENS'; continue }
       const options = { position: cell, slot: item.slot, clicked, face }
       let preview = null
       try { preview = operations.interactions.previewPlaceAgainst(options) } catch (error) { refused(error); continue }

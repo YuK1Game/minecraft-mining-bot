@@ -178,6 +178,12 @@ function preparationSteps (origin, getBlock) {
     // as that cell is built (waterguard-place.js), and the plot's ground never rises more than MAX_CUT above the floor.
     // Up to +4: the leaves at +5 and +6 hang where only the roof's own blocks go, and those cells clear their leaves as they
     // are built; from the ground they were out of reach (live 2026-11-29 22:34-22:38 JST, 65 cuts left, all leaves at +5/+6).
+    // Over a floor cell whose slab is laid nothing natural stands: what is there is the Bot's own scaffold (the dirt of a
+    // dig-and-stack way up to the wall's top). Levelled away after every use, it was built again for the next block of
+    // the top row, each time a long way round, and the build made three placements in twenty minutes (live 2026-12-02
+    // 07:09-07:31 JST: cut:15335..15337,79,11518, then 「足場を置く 4-9 個」 again and again). A scaffold block in a cell
+    // of the blueprint is cleared when that cell is built (waterguard-place.js `stray`).
+    if (!rim && floor.has(key(at)) && built(getBlock(at.x, origin.y, at.z))) continue
     for (let y = origin.y + 4; y > top; y--) {
       const position = { ...at, y }, block = getBlock(position.x, y, position.z)
       if (block?.known !== true) return { blocked: position, code: 'WATERGUARD_SITE_UNKNOWN', steps: result }
