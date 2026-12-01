@@ -200,6 +200,11 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       const out = await useAt('pour', corner, 'minecraft:water_bucket', () => poolMod.source(read(getBlock, corner)))
       if (out.status !== 'completed') return out
     }
+    // The two cells between the corners become sources a moment after the second pour: asked at once, the made pool
+    // was 「4マスの水源を受信していません」 and after three such looks it was given up, four sources lying in it (live
+    // 2026-12-02 02:42 JST).
+    const pause = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
+    for (let waited = 0; waited < 5000 && !poolMod.made(getBlock, p) && !cancelled(); waited += 250) await pause(250)
     return poolMod.made(getBlock, p) ? answer('completed', 'WATERGUARD_POOL_RECEIVED', { serverConfirmed: true })
       : answer('blocked', 'WATERGUARD_POOL_UNCONFIRMED', { reason: '4マスの水源を受信していません' })
   }

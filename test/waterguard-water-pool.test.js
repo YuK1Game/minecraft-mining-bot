@@ -108,3 +108,17 @@ test('before the build\'s first watering the pool is made, recorded as the water
   const spent = { origin, failures: { 'upgrade:pool': { tries: 3 } }, starter: { upgrade: { started: true, waterSource: { x: 60, y: 50, z: 8 } } } }
   assert.equal(await pool.poolBeforeWatering(ctx, spent, async () => { throw new Error('not run') }), null, 'three failures: the far water is used')
 })
+
+// Live 2026-12-02 02:42 JST: the pool lay made, its making had been counted failed three times, and the far water was used.
+test('four received sources are taken as the pool even after its makings were given up', async () => {
+  const origin = { x: 0, y: 64, z: 0, blueprint: site.ID, rotation: 0 }, f = flat()
+  const found = pool.poolSite(f.getBlock, origin)
+  for (const cell of found.cells) f.set(cell, received('water', { liquid_depth: 0 }))
+  const ctx = { getBlock: f.getBlock, getInventory: () => ({ known: true, items: [{ name: 'minecraft:water_bucket', count: 1 }] }), log: () => {}, cancelled: () => false }
+  const state = { origin, failures: { 'upgrade:pool': { tries: 3, code: 'WATERGUARD_POOL_UNCONFIRMED' } }, starter: { upgrade: { started: true, waterSource: { x: 60, y: 50, z: 8 }, pool: { ...found, said: true } } } }
+  const out = await pool.poolBeforeWatering(ctx, state, async () => { throw new Error('nothing is run') })
+  assert.equal(out.made, true)
+  assert.equal(state.starter.upgrade.pool.done, true)
+  assert.deepEqual(state.starter.upgrade.waterSource, found.corners[0])
+  assert.equal(state.failures['upgrade:pool'], undefined)
+})

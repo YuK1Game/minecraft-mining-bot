@@ -92,6 +92,10 @@ function poolMade (ctx, state) {
 // received then): the pool is made first. `run(step)` executes the step. Null when no pool is to be made; otherwise
 // { made } with the state updated, or { made: false, out } for a making that did not end.
 async function poolBeforeWatering (ctx, state, run) {
+  // Four received sources are the pool, whatever the makings before said (three failures and it was left: live
+  // 2026-12-02 02:42 JST, the pool made and the water still fetched 58 m off).
+  const known = state.starter?.upgrade?.pool
+  if (known?.cells && !known.done && made(ctx.getBlock, known)) { delete state.failures?.['upgrade:pool']; poolMade(ctx, state); return { made: true } }
   const step = poolStep(ctx, state)
   if (!step) return null
   if (!state.starter.upgrade.pool.said) { state.starter.upgrade.pool.said = true; ctx.log?.(`プレイヤーモード: 給水の前に、拠点の横 (${step.position.x}, ${step.position.y}, ${step.position.z}) に無限水源（2×2）を作ります`) }
