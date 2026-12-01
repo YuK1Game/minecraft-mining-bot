@@ -34,6 +34,19 @@ async function closeIn (ctx, loot) {
   try { await build(target, { done: cell => Math.abs(cell.x - target.x) <= 2 && Math.abs(cell.z - target.z) <= 2 && Math.abs(cell.y - target.y) <= 2, aborted: ctx.cancelled }) } catch { /* counted below */ }
   return moved()
 }
+// Empty-handed: nothing of metal or better carried or worn (what a respawn leaves, and the wood and stone picked up
+// since). Such a Bot goes for its drops with enemies by them and at any health: it has nothing to lose there, the
+// drops are gone in five minutes, and an enemy is near a death site as a rule (owner 2026-12-01 18:52 JST:
+// 「基本的にいるでしょ」「手ぶらなら拾いに行っていいよ」; the witch that killed it stood 5 m from a full set of iron armour).
+const VALUED = /^minecraft:(?:(?:iron|golden|diamond|netherite|chainmail)_|shield$|bucket$|water_bucket$|lava_bucket$|bow$|crossbow$|trident$|elytra$|totem_of_undying$|diamond$|emerald$|ender_|blaze_)/
+function emptyHanded (ctx, state) {
+  const items = state.inventory?.items
+  if (state.inventory?.known !== true || !Array.isArray(items) || items.some(item => item?.count > 0 && VALUED.test(item.name ?? ''))) return false
+  let worn = null
+  try { worn = ctx.runtime.armor?.() ?? null } catch { worn = null }
+  const pieces = [...(Array.isArray(worn?.worn) ? worn.worn : []), worn?.offhand].filter(piece => piece?.name)
+  return !pieces.some(piece => VALUED.test(piece.name))
+}
 const itemCount = (state, name) => (state.inventory?.items ?? []).filter(i => i.name === name).reduce((sum, i) => sum + i.count, 0)
 
 // Opportunistic local pickup. Walking the already planned expedition route
@@ -43,13 +56,14 @@ async function recoverLoot (ctx, record) {
   const loot = record.lootRecovery
   const s = ctx.runtime.raw()
   const abandon = () => { record.lootRecovery = null; return { done: true } }
+  const bare = emptyHanded(ctx, s), fit = bare ? s.health > 0 : s.health >= 16
   if (!loot || !loot.position || loot.repeated || HAZARD_CAUSE.test(loot.cause ?? '') || !Number.isFinite(loot.at) || Date.now() - loot.at > 5 * 60000) return abandon()
   // Dropped items last five minutes. A death site in the same dimension within WALK_BACK_M is walked back to while the
   // drops still lie there: from the house's bed the pickup never started, and a diamond pickaxe, a diamond sword and a
   // diamond were left to vanish 100 m away (live 2026-11-29 08:35 JST, an enderman in the forest). The threat check below
   // still gives the site up when the killer stands by it.
   if (s.dimension === loot.dimension && !near(s.position, loot.position, 16) && near(s.position, loot.position, WALK_BACK_M) &&
-      Date.now() - loot.at < 4 * 60000 && typeof ctx.travelTo === 'function' && !ctx.cancelled() && s.health >= 16) {
+      Date.now() - loot.at < 4 * 60000 && typeof ctx.travelTo === 'function' && !ctx.cancelled() && fit) {
     // The long trip "arrives" within 20 m of its destination, and the pickup below starts within 16 m (in three
     // dimensions): between the two the trip arrived where the Bot stood, 30 times a minute for four minutes, 17.7 m from
     // the drops, until they were gone (live 2026-11-30 17:01-17:05 JST; the drops of 16:01, the base's materials, went
@@ -70,10 +84,10 @@ async function recoverLoot (ctx, record) {
     return working('死亡地点の落とし物を拾いに戻っています。')
   }
   if (s.dimension !== loot.dimension || !near(s.position, loot.position, 16)) return { done: true }
-  if (s.health < 16 || ctx.cancelled()) return { done: true }
+  if (!fit || ctx.cancelled()) return { done: true }
   const actors = ctx.runtime.host().entities.snapshot({ kind: 'all' })
   const relevant = actors.filter(a => a.dimension === s.dimension && a.alive !== false)
-  if (relevant.some(a => (a.hostile || ['minecraft:area_effect_cloud', 'minecraft:dragon_fireball'].includes(a.entityType)) && (!a.positionKnown || near(a.position, s.position, 12) || near(a.position, loot.position, 12))) ||
+  if (relevant.some(a => (a.hostile && !bare || ['minecraft:area_effect_cloud', 'minecraft:dragon_fireball'].includes(a.entityType)) && (!a.positionKnown || near(a.position, s.position, 12) || near(a.position, loot.position, 12))) ||
       relevant.some(a => a.kind === 'player' && near(a.position, loot.position, 8))) return abandon()
   if (loot.pending) {
     const confirmed = itemCount(s, loot.pending.name) > loot.pending.before

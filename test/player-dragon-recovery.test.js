@@ -105,3 +105,29 @@ test('while the home cannot be left the walk to the death site is not tried from
   assert.equal(walks, 0)
 })
 
+// Owner 2026-12-01 18:52 JST: 「基本的にいるでしょ」「手ぶらなら拾いに行っていいよ」. The witch that killed the Bot stood 5 m
+// from its iron armour; with an enemy within 12 m the site was given up.
+test('empty-handed, the drops are gone for with an enemy by them and at low health; with metal carried the site is given up as before', async () => {
+  for (const carried of [[], [{ name: 'minecraft:wooden_sword', count: 1 }, { name: 'minecraft:cobblestone', count: 64 }]]) {
+    const { ctx, record, raw, actors, calls } = setup('overworld')
+    record.recovery = null
+    raw.inventory.items = carried.map(item => ({ ...item }))
+    raw.health = 6
+    record.lootRecovery = { dimension: 'overworld', position: { ...raw.position }, at: Date.now(), cause: 'mob' }
+    const drop = { dimension: 'overworld', kind: 'item', alive: true, positionKnown: true, name: 'minecraft:iron_chestplate', uniqueId: 77, count: 1, position: { x: raw.position.x + 1, y: raw.position.y - 1.62, z: raw.position.z } }
+    actors.push(drop, { dimension: 'overworld', hostile: true, alive: true, positionKnown: true, entityType: 'minecraft:witch', position: { x: raw.position.x + 5, y: raw.position.y, z: raw.position.z } })
+    const out = await recoverDragon(ctx, record)
+    assert.match(out.reason ?? '', /回収/, JSON.stringify(out))
+    assert.equal(calls.length, 1, 'walked to the drop')
+    assert.equal(record.lootRecovery.pending.name, 'minecraft:iron_chestplate')
+  }
+  const { ctx, record, raw, actors, calls } = setup('overworld')
+  record.recovery = null
+  raw.inventory.items = [{ name: 'minecraft:iron_pickaxe', count: 1 }]
+  record.lootRecovery = { dimension: 'overworld', position: { ...raw.position }, at: Date.now(), cause: 'mob' }
+  actors.push({ dimension: 'overworld', kind: 'item', alive: true, positionKnown: true, name: 'minecraft:iron_chestplate', uniqueId: 78, count: 1, position: { x: raw.position.x + 1, y: raw.position.y - 1.62, z: raw.position.z } },
+    { dimension: 'overworld', hostile: true, alive: true, positionKnown: true, entityType: 'minecraft:witch', position: { x: raw.position.x + 5, y: raw.position.y, z: raw.position.z } })
+  await recoverDragon(ctx, record)
+  assert.equal(record.lootRecovery, null)
+  assert.equal(calls.length, 0)
+})
