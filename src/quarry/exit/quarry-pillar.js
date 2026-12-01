@@ -271,7 +271,7 @@ function createQuarryPillar ({ getState, getBlock, getPhysics, getInput, equipDi
     } catch (error) {
       if (run && !run.placeAttempted) run.checkpoint.phase = 'not_sent'
       if (run) {
-        Object.assign(run.checkpoint.diagnostics, { failedAt: now(), failureReason: String(error.code ?? error.message).slice(0, 300) })
+        Object.assign(run.checkpoint.diagnostics, { failedAt: now(), failureReason: String(error.code ?? error.message).slice(0, 300), ...(error.detail ? { failureDetail: error.detail } : {}) })
         try {
           const state = getState(), pose = serverPose(state)
           run.checkpoint.diagnostics.failureObservation = { workingFeetY: Number.isFinite(state.position?.y) ? state.position.y - FEET : null, rawFeetY: pose ? pose.position.y - FEET : null, rawStamp: pose?.stamp ?? null, inventoryKnown: state.inventory?.known === true, inventoryUncertain: state.inventory?.uncertain === true, dirt: dirtTotal(state, run.fill ?? DIRT) }

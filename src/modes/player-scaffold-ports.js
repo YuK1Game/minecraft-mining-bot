@@ -242,7 +242,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
       const result = await pillarStep({ jobId: 'player-tree', operationId: `player-tree:${now()}:${feetY}`, column: { x: column.x, z: column.z }, feetY, ...(material && material !== DIRT ? { material } : {}) }, {})
       if (result?.status === 'completed' && result.serverConfirmed === true) return { ok: true }
       why = result?.checkpoint?.diagnostics?.placementResponse?.reason ?? why
-      pillarWhy(column, feetY, result?.reason ?? 'BLOCKED')
+      { const cp = result?.checkpoint, d = cp?.diagnostics ?? {}; pillarWhy(column, feetY, result?.reason ?? 'BLOCKED', { ph: cp?.phase ?? null, trig: d.placementTriggeredAt != null, resp: d.placementResponse ?? null, frame: d.frameFailure?.reason ?? null, det: d.failureDetail ?? null }) }
       return { ok: false, reason: result?.reason ?? 'BLOCKED' }
     } catch (error) {
       pillarWhy(column, feetY, String(error?.code ?? error?.message ?? error), error?.detail ?? null)
