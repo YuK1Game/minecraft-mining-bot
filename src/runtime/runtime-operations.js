@@ -822,6 +822,10 @@ function createRuntimeOperations (rt) {
       previewUseBed: position => rt.interactions.previewUseBed(position),
       // The house door: an ordinary click opens or closes it (modes/house/house-door.js).
       useDoor: position => { rt.requireIdle({ inventoryRequired: false }); return rt.interactions.useDoor(position) },
+      // The Waterguard's bucket and button/hatch uses (house-ports.js useBlock). They were never passed on here: the first
+      // refill at the water ended 「ブロック操作を確認できません」 beside a received source (live 2026-12-02 01:49 JST).
+      previewWaterguardUse: options => rt.interactions.previewWaterguardUse(options),
+      useWaterguardBlock: options => { rt.requireIdle(); rt.crafting.closeContainer(); return rt.interactions.useWaterguardBlock(options) },
       // Manual normal placement against a side face (2026-11-13: a bridge to the
       // registered chest over the finished pit). Same checks as the quarry's seals.
       previewPlaceAgainst: data => rt.interactions.previewQuarryPlace(data),
