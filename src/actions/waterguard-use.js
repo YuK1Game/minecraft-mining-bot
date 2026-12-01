@@ -40,11 +40,14 @@ function waterguardUsePlan (options, { state, raw, inventory, world, lineOfSight
     if (!AIR.test(block.name ?? '') && !flowing || block.extra?.length) throw new Error('水を入れる空いたマスを受信していません。')
     if (stack?.name !== 'minecraft:water_bucket' || raw.count !== 1) throw new Error('受信した水入りバケツ1個が必要です。')
     const below = world.getBlock(position.x, position.y - 1, position.z)
-    if (below?.known !== true || below.boundingBox !== 'block' || below.extra?.length || /water|lava/.test(below.name ?? '')) throw new Error('水を入れるマスの下に固いブロックがありません。')
+    if (below?.known !== true || !Number.isInteger(below.runtimeId) || below.boundingBox !== 'block' || below.extra?.length || /water|lava/.test(below.name ?? '')) throw new Error('水を入れるマスの下に固いブロックがありません。')
     const point = { x: position.x + 0.5, y: position.y, z: position.z + 0.5 }
     if (!state.position || state.position.y <= point.y) throw new Error('水を入れる面が見えていません。')
     lineOfSight(point, { ...position, y: position.y - 1 })
-    return { target: { ...position }, clicked: { ...position, y: position.y - 1 }, face: 1, clickPos: { x: 0.5, y: 1, z: 0.5 }, point, expectedBlock: block.name, blockRuntimeId: block.runtimeId, raw, slot,
+    // The click names the block clicked, the floor, as a placement does (interactions.js placementPlan). Sent with the
+    // empty cell's own id the server answered nothing: the first pours on the Realm left the cell air and the bucket
+    // full (live 2026-12-02 02:19 and 02:21 JST, 「t=minecraft:air exp=air held=1->1」).
+    return { target: { ...position }, clicked: { ...position, y: position.y - 1 }, face: 1, clickPos: { x: 0.5, y: 1, z: 0.5 }, point, expectedBlock: block.name, blockRuntimeId: below.runtimeId, raw, slot,
       waterguardUse: action, alreadyDone: false, property: null, desired: null, beforeProperties: { ...block.properties }, inventoryBefore: counts(inventory), sourceName: stack.name }
   } else if (action === 'refill') {
     if (!sourceWater(block) || block.extra?.length) throw new Error('汲める水源を受信していません。')

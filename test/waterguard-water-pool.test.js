@@ -49,12 +49,16 @@ test('the pool counts as made only when all four cells are received as source wa
 test('pouring a water bucket clicks the top of the floor and is done only on a received source and an emptied bucket', () => {
   const f = flat(), target = { x: 30, y: 63, z: 30 }
   f.set(target, { ...received('air'), runtimeId: 1 })
+  f.set({ x: 30, y: 62, z: 30 }, { ...received('stone'), runtimeId: 9 })
+  f.set({ x: 31, y: 62, z: 31 }, { ...received('stone'), runtimeId: 9 })
   const raw = { network_id: 7, count: 1, stack_id: 5 }
   const inventory = { inventoryKnown: true, inventory: [{ slot: 0, name: 'minecraft:water_bucket', count: 1, stackId: 5 }] }
   const state = { dimension: 'overworld', inventory: { known: true }, position: { x: 30.5, y: 65.62, z: 31.5 } }
   const plan = waterguardUsePlan({ action: 'pour', position: target, slot: 0 }, { state, raw, inventory, world: { getBlock: f.getBlock }, lineOfSight: () => {} })
   assert.deepEqual(plan.clicked, { x: 30, y: 62, z: 30 })
   assert.equal(plan.face, 1)
+  // Live 2026-12-02 02:19 JST: sent with the empty cell's id, the server answered nothing.
+  assert.equal(plan.blockRuntimeId, 9, 'the click names the floor it clicks')
   const request = { plan, useSourceReceipt: { raw: { network_id: 8, count: 1, stack_id: 5 } }, targetReceiptObserved: true }
   const after = { inventoryKnown: true, inventory: [{ slot: 0, name: 'minecraft:bucket', count: 1, stackId: 5 }] }
   assert.equal(waterguardUseReceived(request, { world: { getBlock: f.getBlock }, inventory: after, raw: { network_id: 8, count: 1, stack_id: 5 } }), false, 'still air: not done')
