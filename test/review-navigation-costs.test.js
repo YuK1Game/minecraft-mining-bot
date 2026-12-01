@@ -75,3 +75,22 @@ test('coarse search spends its node limit on current records and reaches a weigh
   assert.ok(bounded.expanded <= 400)
   assert.deepEqual(bounded.path, reference.path)
 })
+
+test('remembered danger zones retain their expiry and destination rules with a real or injected clock', () => {
+  const { createTravelCostPolicy } = require('../src/travel/travel-cost-policy')
+  const now = Date.now(), feet = { x: 0.5, z: 0.5 }, destination = { x: 100.5, z: 0.5 }
+  const zones = [
+    { x: 20.5, z: 0.5, r: 3, kind: 'minecraft:skeleton', at: new Date(now - 1000).toISOString() },
+    { x: 40.5, z: 0.5, r: 3, kind: 'minecraft:skeleton', at: new Date(now - 7200000).toISOString() },
+    { x: 60.5, z: 0.5, r: 3, kind: 'minecraft:pillager', at: new Date(now - 7200000).toISOString() },
+    { x: 100.5, z: 0.5, r: 3, kind: 'minecraft:skeleton', at: new Date(now - 1000).toISOString() }
+  ]
+  for (const clock of [undefined, () => now, now]) {
+    const policy = createTravelCostPolicy({ dangerZones: zones, feet, destination, ...(clock === undefined ? {} : { now: clock }) })
+    assert.equal(policy.has('20,0'), true, 'a recent received danger must reach the coarse route exclusion')
+    assert.equal(policy.has('40,0'), false, 'an ordinary danger older than one hour expires')
+    assert.equal(policy.has('60,0'), true, 'remembered pillager danger persists')
+    assert.equal(policy.has('100,0'), false, 'the destination exemption still permits returning home')
+    assert.equal(policy.stats().dangerCircles, 2)
+  }
+})

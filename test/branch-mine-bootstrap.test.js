@@ -12,7 +12,17 @@ const { createBootstrapWorld } = require('./helpers/branch-mine-bootstrap-world'
 const { homeIronTarget } = require('../src/modes/dragon-home-iron')
 const tools = ['minecraft:iron_pickaxe', 'minecraft:iron_sword']
 const stored = w => tools.every(name => w.homeSlots.some(i => i.name === name && i.count > 0))
-const observations = w => ({ digs: w.digs.length, places: w.places.length, crafts: w.recipes.made.length, transfers: w.recipes.transfers.length })
+const observations = w => ({ digs: w.digs.length, places: w.places.length, crafts: w.recipes.made.length, transfers: w.recipes.transfers.length, attempts: w.recipes.attempts.length })
+const ironInputs = transfers => transfers.filter(i => i.type === 'put' && i.name === 'raw_iron')
+const ironDigs = w => w.digs.filter(i => i.name === 'minecraft:iron_ore').length
+function assertIronBatch (w) {
+  const confirmed = ironInputs(w.recipes.transfers), attempted = ironInputs(w.recipes.attempts)
+  assert.deepEqual(confirmed.map(i => i.count), [8, 2], 'the shared ten-ore target is split into bounded home-furnace batches')
+  assert.equal(confirmed.reduce((sum, i) => sum + i.count, 0), 10, 'exactly the whole equipment deficit is deposited')
+  assert.ok(confirmed.every(i => i.count > 0 && i.count <= 8), 'each confirmed input respects the eight-item batch bound')
+  assert.deepEqual(attempted.map(i => i.count), confirmed.map(i => i.count), 'no extra or rejected raw-iron insertion attempts are hidden by accepted receipts')
+  assert.equal(ironDigs(w), attempted[0].ironDigs, 'starting the furnace work does not trigger additional iron mining')
+}
 async function finish (w) { for (let i = 0; i < 350 && !stored(w); i++) await w.tick() }
 
 test('mine one iron target for carried and reserve tools, then smelt and stock both at home', async t => {
@@ -30,7 +40,7 @@ test('mine one iron target for carried and reserve tools, then smelt and stock b
   assert.equal(ironCooks.reduce((sum, i) => sum + i.count, 0), 10)
   assert.ok(ironCooks.every(i => w.stations.some(station => station.item === 'furnace' &&
     ['x', 'y', 'z'].every(axis => station.position[axis] === i.furnace[axis]))), 'all iron uses a home furnace')
-  assert.equal(w.recipes.transfers.filter(i => i.type === 'put' && i.name === 'raw_iron').length, 1, 'all ten ore enter the furnace together')
+  assertIronBatch(w)
   assert.ok(w.recipes.cooked.some(i => i.output === 'charcoal'), 'mine lighting fuel is cooked from harvested wood')
   assert.ok(w.recipes.cooked.some(i => i.output === 'iron_ingot'), 'received raw ore is actually put into the furnace')
   assert.ok(w.digs.some(i => i.name === 'minecraft:iron_ore' && i.target.y === 66), 'iron is excavated inside the fixed upper mine')
@@ -67,6 +77,12 @@ test('cancel after a shaft dig receipt resumes the same mine, and rejected iron 
   assert.equal(stored(w), true, JSON.stringify(w.history.slice(-5)))
   assert.deepEqual(w.recipes.rejected, [{ output: 'iron_ingot', before: 0, after: 0, madeTools: 0 }], 'rejected take neither grants iron nor crafts a phantom pick')
   assert.ok(w.recipes.transfers.some(i => i.type === 'take' && i.name === 'iron_ingot'), 'a later accepted server transfer supplies the finished tool')
-  assert.equal(w.recipes.transfers.filter(i => i.type === 'put' && i.name === 'raw_iron').length, 1, 'the rejected take does not send the bot back for ore')
+  assertIronBatch(w)
+  const rejectedAt = w.recipes.attempts.findIndex(i => i.type === 'take' && i.name === 'iron_ingot' && i.rejected)
+  assert.ok(rejectedAt >= 0, 'the local peer really rejected an iron output request')
+  assert.deepEqual(ironInputs(w.recipes.attempts.slice(rejectedAt + 1)), [], 'a rejected output take never resends any raw-iron input')
+  assert.equal(ironDigs(w), w.recipes.attempts[rejectedAt].ironDigs, 'no iron is mined after the rejected output take')
+  const targets = w.saved.map(mine => mine.branch?.request).filter(request => request?.resource === 'raw_iron').map(request => request.targetHeld)
+  assert.deepEqual([...new Set(targets)], [10], 'the rejected take does not create a larger raw-iron procurement target')
   assert.equal(w.ctx.memory.early.reserveReady, undefined, 'the tools alone are not the complete home kit')
 })
