@@ -14,6 +14,8 @@ const dry = b => b?.known === true && Array.isArray(b.extra) && b.extra.length =
 // and the first base waited on 「受信済みの空いた地盤を確認します」 (live 2026-11-29 19:38-19:46 JST, new forest start).
 const TREE = /^minecraft:(?:[a-z_]+_log|[a-z_]+_leaves|mangrove_roots|muddy_mangrove_roots|vine|cave_vines|cave_vines_body_with_berries|cave_vines_head_with_berries|glow_lichen|moss_carpet)$/
 const treePart = b => b?.known === true && !b.protected && !b.protectionSource && TREE.test(b.name ?? '') && !/stripped_/.test(b.name ?? '')
+// Water that is no source: what runs out of a waterlogged block.
+const flowing = b => dry(b) && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '') && Number(b.properties?.liquid_depth?.value ?? b.properties?.liquid_depth) !== 0
 const open = b => dry(b) && !b.protected && !b.protectionSource && (AIR.test(b.name ?? '') || PLANT.test(b.name ?? '') || treePart(b))
 const fullShapes = new Map()
 // Any natural full block the levelling rule digs (quarry-rules.js levellingRule, actions/mining.js site_levelling) counts:
@@ -187,6 +189,12 @@ function preparationSteps (origin, getBlock) {
     const rim = dx === -1 || dx === 18 || dz === -1 || dz === 17
     const at = model.transform([dx, 0, dz], origin)
     const top = origin.y + (rim || !floor.has(key(at)) ? 0 : -1)
+    // A column the build's own water runs down is left as it is. The first waterlogged slabs of the outer wall spilled
+    // over the rim beside them (flowing water at (15324, 77..78, 11505)); that was 「occupied」, and the whole build stood
+    // on 「拠点の地盤を確認しています」 for 24 minutes (live 2026-12-02 03:13-03:37 JST). A source is still occupied.
+    let spill = false
+    for (let y = origin.y - 3; y <= top && !spill; y++) spill = flowing(getBlock(at.x, y, at.z))
+    if (spill) continue
     for (let y = origin.y - 3; y <= top; y++) {
       const position = { ...at, y }, block = getBlock(position.x, y, position.z)
       if (ground(block)) continue
