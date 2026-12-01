@@ -19,6 +19,7 @@ const { openAbove } = require('./player-surface')
 const { weaponWanted } = require('./carry-weapon')
 const { noteReserve } = require('./dragon-reserve-seen')
 const mining = require('./mining/mine-controller')
+const { supportsResource } = require('./mining/mine-layers')
 const { reservedShaftCell, insideMine } = require('./mining/mine-location')
 const { mineWorldScope, sameWorld } = require('./mining/mine-state')
 const { occupied } = require('./mining/mine-carry')
@@ -228,7 +229,8 @@ function createDragonSupplies (ctx) {
     // A diamond-only mine does not commission an unused upper storage room
     // just for building stone. Its existing stock and surface stones remain
     // available; an already selected/begun upper mine can supply byproducts.
-    const stoneMine = !branch?.plan || branch.request?.layer === 'upper' || !!branch.lobbyReady?.upper || (branch.progress?.upper?.cursor ?? 0) > 0
+    const stoneMine = !branch?.plan || (branch.plan.layers ?? []).some(layer => supportsResource(layer, 'cobblestone') &&
+      (branch.request?.layer === layer.id || branch.lobbyReady?.[layer.id] || (branch.progress?.[layer.id]?.cursor ?? 0) > 0))
     const plannedMining = mining.enabled(ctx) && runtime.raw().dimension === 'overworld' && mining.MINERALS.has(name) &&
       (name !== 'cobblestone' || ctx.waterguardGather === true && stoneMine && !ctx.mineSupplyWork && !makingSword)
     if (held(name) >= target) {

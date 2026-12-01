@@ -141,7 +141,7 @@ test('legacy two-layer geometry and saved states remain valid; cancelled or unsa
     runtime: { mineState: f.getState, inventory: () => ({ known: true, items: [] }), host: () => ({ world: f.world }) }, minePorts: { observe: async () => {} }, saveMine: async () => false }
   assert.equal((await ensureMineLayer(ctx, branch, { resource: 'diamond', targetHeld: 1 })).code, 'MINE_CHECKPOINT')
   assert.deepEqual(branch, previous)
-  assert.throws(() => extendMineGeometry(old, { lowerY: -30 }), /EXTENSION_INVALID/)
+  assert.throws(() => extendMineGeometry(old, { lowerY: -24 }), /EXTENSION_INVALID/, 'an added layer still needs the six-block separation')
 })
 
 test('receiving lower observation is partial until the real extension is planned, and unfinished work blocks survey return travel', async () => {
@@ -173,4 +173,51 @@ test('iron and coal may ask for a level under the upper one, taken from the ore 
   for (let u = 8; u <= 12; u++) for (let v = 6; v <= 9; v++) deep.put(point(deepPlan, u, -20, v), 'iron_ore')
   const none = await planMineExtension({ ...deep, plan: deepPlan, resource: 'raw_iron', targetCount: 4 })
   assert.notEqual(none.status, 'planned', 'ore far below is not a level to stack')
+})
+
+test('unreceived deep terrain is irrelevant to the bounded iron band, while an unknown cell in that band still waits', async () => {
+  const { extensionBounds } = require('../src/modes/mining/mine-extension')
+  const f = plannerWorld({ minSection: 1 }), plan = constructedUpper(f), bounds = extensionBounds(plan, 'raw_iron')
+  assert.equal(bounds.min.y, 16)
+  assert.equal(bounds.max.y, 33)
+  assert.equal(f.world.getBlock(0, -54, 0).known, false)
+  const noOre = await planMineExtension({ ...f, plan, resource: 'raw_iron' })
+  assert.equal(noOre.code, 'MINE_NO_OBSERVED_LOWER_ORE', JSON.stringify(noOre))
+  assert.equal(noOre.status, 'blocked'); assert.equal(noOre.diagnostics.unknown, 0)
+  f.put(point(plan, 9, 24, 7), 'iron_ore')
+  const added = await planMineExtension({ ...f, plan, resource: 'raw_iron' })
+  assert.equal(added.status, 'planned', JSON.stringify(added))
+  assert.deepEqual(added.diagnostics.surveyBounds, bounds)
+  const missing = plannerWorld({ minSection: 2 }), unknownPlan = constructedUpper(missing)
+  const pending = await planMineExtension({ ...missing, plan: unknownPlan, resource: 'raw_iron' })
+  assert.equal(pending.status, 'observing'); assert.ok(pending.diagnostics.unknown > 0)
+})
+
+test('a persisted stacked iron layer has its own capability and accepts a third diamond layer at Y-55 without moving old work', async () => {
+  const { layerOf, supportsResource } = require('../src/modes/mining/mine-layers')
+  const f = plannerWorld(), original = constructedUpper(f)
+  f.put(point(original, 9, 24, 7), 'iron_ore')
+  const first = await planMineExtension({ ...f, plan: original, resource: 'raw_iron' })
+  assert.equal(first.status, 'planned', JSON.stringify(first))
+  const plan = JSON.parse(JSON.stringify(first.plan))
+  const progress = Object.fromEntries(plan.layers.map(layer => [layer.id, createMineState(plan, { layer: layer.id })]))
+  progress.upper.cursor = 1; progress.upper.confirmedSteps = 1
+  const branch = { plan, progress, request: { resource: 'raw_iron', layer: 'lower' } }
+  assert.equal(supportsResource(plan.layers[1], 'raw_iron'), true)
+  assert.equal(supportsResource(plan.layers[1], 'diamond'), false)
+  assert.equal(layerOf(branch, 'diamond'), 'layer-2')
+  f.put(point(plan, 9, -54, 7), 'deepslate_diamond_ore')
+  const third = await planMineExtension({ ...f, plan, resource: 'diamond' })
+  assert.equal(third.status, 'planned', JSON.stringify(third))
+  assert.equal(third.plan.layers[2].id, 'layer-2'); assert.equal(third.plan.layers[2].y, -55)
+  assert.equal(third.plan.id, plan.id); assert.equal(third.plan.revision, 3)
+  assert.deepEqual(third.plan.layers.slice(0, 2), plan.layers)
+  assert.deepEqual(third.plan.segments.slice(0, plan.segments.length), plan.segments)
+  assert.deepEqual(third.plan.storage.slice(0, 2), plan.storage)
+  const extended = extendMineProgress(progress, { previous: plan, plan: third.plan })
+  assert.deepEqual(extended.upper, progress.upper); assert.deepEqual(extended.lower, progress.lower)
+  assert.equal(extended['layer-2'].cursor, 0)
+  assert.equal(layerOf({ ...branch, plan: third.plan, progress: extended }, 'diamond'), 'layer-2')
+  const changedOrder = structuredClone(plan); changedOrder.schedule.upper = 'progressive_v1'
+  assert.throws(() => resumeMineState(progress.upper, { plan: changedOrder, scope: plan.scope }), /ORDER_CHANGED/)
 })

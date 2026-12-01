@@ -130,11 +130,11 @@ test('a trip continues through five deaths and stops at the sixth', async () => 
 // Sprinting stays empty-handed only; shooters (witches included) are avoided on
 // every long trip and a witch is never chosen as a target while travelling
 // (coordinator 2026-11-14, after a witch killed the bot at 15:23).
-test('sprinting applies only while empty-handed; shooters are avoided on every trip', () => {
+test('sprinting applies only while empty-handed and travelling retains the witch combat rule', () => {
   const source = require('./helpers/runtime-source').runtimeSource()
   assert.match(source, /const sprint = working\(\)\.emptyHandedPrep === true && Number\.isFinite\(hunger\) && hunger > 6/)
-  assert.match(source, /const st0 = working\(\), fleeing = true/)
-  assert.match(source, /if \(fleeing && shooters\.some\(/)
+  // Shooter relay selection is exercised through real movement planning in
+  // review-long-travel-planning.test.js, including an armed traveller.
   // The witch rule is travel-shooters.js tripKeepsCombatOffWitch since 2026-11-18 (an armed player in play fights it; test/travel-shooters.test.js).
   assert.match(source, /tripKeepsCombatOffWitch\(\{ travelBusy: [^,]*longTravel\?\.status\?\.\(\)\.busy === true, target, armedInPlay: playerArmed\(state\) \}\)\) return \{ allowed: false, reason: 'TRAVEL_AVOID_WITCH' \}/)
 })

@@ -1,6 +1,7 @@
 'use strict'
 
 const { key, mineSteps } = require('./mining/mine-geometry')
+const { selectedLayer } = require('./mining/mine-layers')
 const { bare, count, home } = require('./dragon-supply-kit')
 const { reserveCounts } = require('./dragon-reserve-seen')
 const { ingredient } = require('./dragon-supply-recipes')
@@ -302,7 +303,8 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
       // 確認できるようにして」): the carried iron kit, the house reserve, the shaft down to the lower layer, its storage
       // room, its corridors; then the diamonds and the six pieces.
       const branch = early?.mine?.branch
-      const lower = upperMineStatus(branch, 'lower')
+      const diamondLayer = selectedLayer(branch, 'diamond')
+      const lower = upperMineStatus(branch, diamondLayer?.id ?? null)
       const kit = HOME_ITEMS.filter(([name]) => name !== 'food')
       const kitHeld = kit.filter(([name]) => homeCarryCount(name, items) >= 1)
       const kitMissing = kit.filter(([name]) => homeCarryCount(name, items) < 1).map(([, label]) => label.replace(/^鉄の/, ''))
@@ -310,15 +312,16 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
       const shield = held(items, 'shield') > 0, food = held(items, 'food')
       const descentReady = ironPick && shield && food >= 4
       const shaft = branch?.shaft
-      const shaftDown = allDone || shaft?.landings?.lower === true
+      const shaftDown = allDone || Boolean(diamondLayer && shaft?.landings?.[diamondLayer.id] === true)
       const request = branch?.request
-      const asked = !allDone && request?.resource ? check(`いま採掘場に頼んでいる物: ${bare(request.resource)}（${request.layer === 'lower' ? '下層' : '上層'}）`, false, fmtCount(known, held(items, bare(request.resource)), request.targetHeld, '個')) : null
+      const requestedLayer = branch?.plan?.layers?.find(layer => layer.id === request?.layer)
+      const asked = !allDone && request?.resource ? check(`いま採掘場に頼んでいる物: ${bare(request.resource)}${Number.isFinite(requestedLayer?.y) ? `（Y${requestedLayer.y}）` : ''}`, false, fmtCount(known, held(items, bare(request.resource)), request.targetHeld, '個')) : null
       return [
-        // Down to Y-45 with an iron pickaxe, a shield, food and the full iron armour (user 2026-11-29: 「鉄の防具一式を先に」).
+        // Use the selected diamond level, never the nearby iron layer sharing a historical 'lower' ID.
         check('1. 下りる装備（鉄のツルハシ・盾・調理済み食料4）', allDone || (known && descentReady), allDone ? '揃っています' : known ? `ツルハシ ${ironPick ? '○' : '×'}・盾 ${shield ? '○' : '×'}・食料 ${food}/4` : '受信待ち'),
         check('2. 鉄の防具一式（下りる前に揃える）', allDone || (known && !kitMissing.filter(name => !/ツルハシ|剣|盾|バケツ/.test(name)).length), known ? `${kitHeld.length} / ${kit.length}${kitMissing.length ? '・不足 ' + kitMissing.join('・') : ''}` : '受信待ち'),
-        check('3. 縦坑を下層（Y-45）まで掘って着底', shaftDown, shaftDown ? '着底済み' : Number.isFinite(shaft?.dugDepth) ? `いま Y${shaft.dugDepth}` : '未着手'),
-        // Two pairs first for the diamonds (mine-controller.js LOWER_DIAMOND_PAIRS); the rest of the room comes later.
+        check(`3. 縦坑をダイヤ用の層${Number.isFinite(diamondLayer?.y) ? `（Y${diamondLayer.y}）` : ''}まで掘って着底`, shaftDown, shaftDown ? '着底済み' : Number.isFinite(shaft?.dugDepth) ? `いま Y${shaft.dugDepth}` : '未着手'),
+        // Two pairs first for diamonds (mine-commissioning.js INITIAL_PAIRS); the rest of the room comes later.
         check('4. 下層収納室のラージチェストを設置（まず2組）', allDone || lower.builtPairs >= Math.min(2, lower.plannedPairs || 2), lower.plannedPairs ? `${Math.min(lower.builtPairs, 2)} / ${Math.min(2, lower.plannedPairs)} 組` : '計画待ち'),
         check('5. 下層の坑道を掘ってダイヤを探す', allDone, lower.stepCount ? `${lower.cursor} / ${lower.stepCount} 手` : '未着手'),
         ...(asked ? [asked] : []),

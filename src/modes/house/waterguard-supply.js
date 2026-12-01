@@ -4,6 +4,7 @@ const { RETAIN, GROUPS, constructionKeep } = require('../mining/mine-carry')
 const { matches: kitMatches, bare, full } = require('../dragon-supply-kit')
 const { nativeName } = require('./waterguard-state')
 const { waterguardKeep } = require('./waterguard-carry')
+const { serviceHomeFurnaces, homeFurnaces } = require('./house-furnace-work')
 
 // Recipe counts are outputs per craft, never per placed cell. In particular
 // the two doors share one three-door craft and a filled bucket is reused.
@@ -52,6 +53,8 @@ function reservation (ctx, inventory, options = {}) {
   // were felled (live 2026-12-01 01:46-02:50 JST; user: 「全然進んでないように感じます」).
   // Only its wood: the stone, slabs, torches and ladders of the reserve stay the mine's, as before.
   const keep = { ...RETAIN, ...Object.fromEntries(GROUPS) }
+  const ironTarget = ctx.memory?.early?.reserveIron?.target
+  if (Number.isSafeInteger(ironTarget) && ironTarget > 0) keep.iron_ingot = ironTarget
   // …and when the build itself is the work in hand and gathers for its step (`allowGather`): the mend of the starter's
   // own door asked for logs over a reserve of 8 logs and 32 planks, crafted them into planks and asked again, while 8
   // logs and 33 planks were carried (live 2026-12-01 04:21-04:24 JST, 「log 15/17」 then 「log 8/14」).
@@ -151,6 +154,14 @@ function nextOperation (ctx, name, wanted, view, step, options, depth = 0) {
     const input = name === 'stone' ? 'cobblestone' : name === 'iron_ingot' ? 'raw_iron' : bare(log?.name ?? heldLog?.name ?? 'oak_log')
     let fuel = ['coal', 'charcoal'].find(item => view.free(item) > 0) ?? bare(view.available.find(row => row.count > 0 && /_planks$/.test(row.name))?.name ?? '')
     let amount = Math.min(8, Math.max(1, missing))
+    // The shared coordinator must inspect pending work before any decision to
+    // gather inputs/fuel. Deposited ore/logs are not absent just because the
+    // player's bag no longer contains them.
+    if (typeof ctx.house?.visitFurnace === 'function') {
+      if (name !== 'charcoal' && !/coal$/.test(fuel)) fuel = null
+      return { kind: 'smelt', output: full(name), input: full(input), amount: Math.min(24, Math.max(1, missing)), targetHeld: target,
+        fuel: fuel ? full(fuel) : null, fuelCount: /coal$/.test(fuel ?? '') ? Math.ceil(amount / 8) : Math.ceil(amount / 1.5), inputNeed: name === 'charcoal' ? 'log' : input }
+    }
     // No fuel the build may burn (no coal or charcoal, the planks all kept for the trapdoors): the smelt was planned
     // with none, the furnace took nothing, the input it "needed" was in the bag, and no next step followed:
     // 「建築資材の準備を次の作業へ引き継ぎます」 for ten minutes with 5 raw iron and 11 logs carried (live 2026-11-30
@@ -303,6 +314,35 @@ async function ensureWaterguardMaterial (ctx, step, options = {}) {
       const at = await station('furnace', depth)
       if (!at.position) return at.outcome
       if (stopped(ctx)) return { ready: false, deferred: true, reason: '精錬前に作業を中断しました。' }
+      const origin = step.origin ?? ctx.shared?.playerHouse?.origin ?? ctx.memory?.early?.waterguard?.origin
+      const stations = homeFurnaces(ctx, origin)
+      if (typeof house.visitFurnace === 'function' && stations.some(p => /^minecraft:(?:lit_)?furnace$/.test(ctx.getBlock?.(p.x, p.y, p.z)?.name ?? ''))) {
+        const registered = ctx.shared?.playerHouse?.origin
+        const approach = registered && registered.x === origin.x && registered.y === origin.y && registered.z === origin.z ? undefined
+          : async position => {
+              if (!await require('../dragon-supply-gather').approach(ctx, position) || stopped(ctx)) return false
+              return require('../open-stand').createOpenStand({ getBlock: ctx.getBlock, getFeet: ctx.getFeet, walk: ctx.hands.walk }).go(position, () => stopped(ctx))
+            }
+        const result = await serviceHomeFurnaces(ctx, { input: operation.input, output: operation.output, targetHeld: operation.targetHeld,
+          fuel: () => {
+            const available = supplyView(ctx, options)?.available ?? []
+            return ['minecraft:coal', 'minecraft:charcoal'].find(name => available.some(row => row.name === name && row.count > 0)) ??
+              (operation.output === 'minecraft:charcoal' ? available.find(row => row.count > 0 && /_planks$/.test(row.name))?.name : null)
+          }, materialLimits: limits }, { house, stations, ...(approach ? { approach } : {}) })
+        const view = supplyView(ctx, options), current = planWaterguardSupply(ctx, step, options)
+        if (current.ready || !result.checked || !view || stopped(ctx)) return after(before, result, result.reason, { cooking: result.cooking })
+        if (result.cooking && !result.needsFuel || result.inserted > 0) return after(before, result, result.reason, { cooking: true, request: undefined })
+        if (result.missingInput > 0) {
+          const part = operation.inputNeed, wanted = view.free(part) + result.missingInput
+          return perform(nextOperation(ctx, part, wanted, view, step, options), depth + 1, `${bare(operation.output)} の原料を予約分以外で補います`)
+        }
+        if (!operation.fuel || result.needsFuel) {
+          const part = operation.output === 'minecraft:charcoal' ? 'planks' : 'charcoal'
+          const wanted = Math.max(1, operation.output === 'minecraft:charcoal' ? Math.ceil(Math.min(8, operation.amount) / 1.5) : Math.ceil(operation.amount / 8))
+          return perform(nextOperation(ctx, part, wanted, view, step, options), depth + 1, `${bare(operation.output)} の燃料を準備します`)
+        }
+        return after(before, result, result.reason, { cooking: true, request: undefined })
+      }
       const result = await house.smelt(at.position, operation.input, operation.amount, operation.fuel, operation.fuelCount, operation.output, { waitBatch: 2, materialLimits: limits })
       if (before !== JSON.stringify(inventoryOf(ctx)?.items) || stopped(ctx)) return after(before, result, house.why?.() ?? '精錬済み資材の受信数を確認します。')
       const need = house.smeltNeed?.(), view = supplyView(ctx, options)

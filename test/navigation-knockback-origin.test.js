@@ -43,8 +43,11 @@ test('captured knockback origin is a stable dry partial ledge despite empty shor
   assert.deepEqual(f.initial, before)
 })
 
-test('ordinary guarded recenter from the exact capture restores full support and moves away from the skeleton', () => {
+test('ordinary guarded recenter from the exact capture restores full support and moves away from the skeleton', async () => {
   const f = fixture(); const before = structuredClone(f.initial)
+  // This immutable capture tests geometry and frame results. Cooperative
+  // planning keeps CPU contention from exhausting the separate sync time cap.
+  f.world.revision = () => 0
   const threats = evaluateThreats({ position: capture.position, health: 12, threatPolicy: 'balanced_mining' }, capture.actors, { observationRadius: 32 })
   assert.deepEqual(threats.threats.map(actor => actor.runtimeId), ['8'])
   const primary = threats.threats[0]
@@ -54,7 +57,7 @@ test('ordinary guarded recenter from the exact capture restores full support and
     return { id: actor.runtimeId, position: actor.position, minDistance, padding: Math.min(0.5, Math.max(0, distance(actor.position, eye(point)) - minDistance)) }
   })
   const options = { maxDistance: 2, maxExpanded: 64, exactGoal: true, stablePartialOrigin: true, avoidance: avoidanceFor(target) }
-  const route = f.navigator.plan(f.initial, target, options)
+  const route = await f.navigator.planAsync(f.initial, target, options)
   assert.equal(route.ready, true, route.reason)
   assert.deepEqual(route.origin, before.position)
   assert.deepEqual(route.waypoints.map(w => w.action), ['walk'])

@@ -94,6 +94,25 @@ test('ore deposit uses role 25 slot 0 and real source IDs; accepted counts commi
   assert.equal(f.furnace.rawItem(0).stack_id, 80)
 })
 
+test('recovering an occupied ingredient slot uses a confirmed take into real inventory without inventing a smelt output', async () => {
+  const f = fixture()
+  f.furnace.applyPacket('inventory_slot', { window_id: 5, slot: 0, item: item(17, 3, 80) })
+  const recovering = f.furnace.takeInput({ count: 3, expectedName: 'minecraft:raw_iron' })
+  const serializer = createSerializer('1.26.60'), parser = createDeserializer('1.26.60')
+  const action = parser.parsePacketBuffer(serializer.createPacketBuffer(f.packets[0])).data.params.requests[0].actions[0]
+  assert.equal(action.type_id, 'take')
+  assert.equal(action.source.slot_type.container_id, 'furnace_ingredient')
+  assert.equal(action.source.slot, 0)
+  assert.equal(action.source.stack_id, 80)
+  assert.equal(action.destination.slot, 10)
+  assert.equal(f.bag.get(10).count, 3)
+  f.response(-101, 10, 6, 81, 'furnace_ingredient', 0, 0, null)
+  assert.equal((await recovering).operation, 'take_input')
+  assert.equal(f.bag.get(10).count, 6)
+  assert.equal(f.furnace.rawItem(0).count, 0)
+  assert.equal(f.furnace.rawItem(2).count, 0)
+})
+
 test('fuel role 24 slot 1 tolerates authoritative immediate burning without pretending an ingot was produced', async () => {
   const f = fixture()
   const fuel = f.furnace.putFuel(11, 1)

@@ -1,0 +1,34 @@
+'use strict'
+
+// Layer identity is durable. Resource roles are independent of the old upper/lower
+// labels, so adding a nearby iron level cannot become the diamond destination.
+const SURFACE_RESOURCES = ['raw_iron', 'coal', 'cobblestone', 'raw_copper']
+const DEEP_RESOURCES = ['diamond', 'raw_gold', 'redstone']
+const MAX_LAYERS = 12
+const layerFor = resource => SURFACE_RESOURCES.includes(resource) ? 'upper' : 'lower'
+function supportsResource (layer, resource) {
+  if (!layer) return false
+  if (Array.isArray(layer.resources)) return layer.resources.includes(resource)
+  // Read historical plans without renaming layers, segment IDs, or saved cursors.
+  return (layer.id === 'upper' || layer.stacked === true ? SURFACE_RESOURCES : DEEP_RESOURCES).includes(resource)
+}
+function finishedLayer (branch, layer) {
+  const progress = branch?.progress?.[layer.id]
+  return !!progress && Number.isSafeInteger(progress.stepCount) && progress.cursor >= progress.stepCount
+}
+function selectedLayer (branch, resource) {
+  const layers = (branch?.plan?.layers ?? []).filter(layer => supportsResource(layer, resource))
+  // Keep a delivered/paused demand on its own suitable unfinished layer.
+  const previous = branch?.request?.resource === resource && layers.find(layer => layer.id === branch.request.layer && !finishedLayer(branch, layer))
+  const preferred = resource === 'diamond' && layers.find(layer => layer.y === -55 && !finishedLayer(branch, layer))
+  return previous || preferred || layers.find(layer => !finishedLayer(branch, layer)) || layers.at(-1) || null
+}
+function nextLayerId (plan) {
+  if (!plan.layers.some(layer => layer.id === 'lower')) return 'lower'
+  let n = 2
+  while (plan.layers.some(layer => layer.id === `layer-${n}`)) n++
+  return `layer-${n}`
+}
+const layerOf = (branch, resource) => selectedLayer(branch, resource)?.id ?? nextLayerId(branch?.plan ?? { layers: [] })
+
+module.exports = { SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, layerFor, layerOf, selectedLayer, supportsResource, finishedLayer, nextLayerId }

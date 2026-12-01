@@ -5,6 +5,7 @@ const { ingredient } = require('./dragon-supply-recipes')
 const { approachHome } = require('./dragon-early-home')
 const { homeTarget, homeUse, same } = require('./dragon-home-use')
 const { requestMine, beforeSurfaceSupply } = require('./mining/mine-controller')
+const { serviceHomeFurnaces } = require('./house/house-furnace-work')
 
 const usesIron = name => (ingredient[name]?.iron_ingot ?? 0) > 0
 const enabled = ctx => !!ctx.minePorts && ctx.runtime.raw()?.dimension === 'overworld'
@@ -53,6 +54,37 @@ async function charcoalFuel (ctx, left, ironOven, { held, house, acquire }) {
   return waiting(`精錬の燃料に、原木を木炭にしています（木炭 ${held('charcoal')} / ${need}個）。` + (house.why() ? ' ' + house.why() : ''))
 }
 
+async function prepareIronWork (ctx, batch, { held, house, acquire }) {
+  if (homeTarget(ctx, 'furnace').state !== 'standing') {
+    const station = await homeStation(ctx, 'furnace')
+    return station.at ? waiting('本拠点のかまどを確認しました。精錬を再開します。') : station
+  }
+  const fuel = () => ['coal', 'charcoal'].find(name => held(name) > 0)
+  const out = await serviceHomeFurnaces(ctx, { input: 'minecraft:raw_iron', output: 'minecraft:iron_ingot',
+    targetHeld: batch.target, requireWholeInput: true, fuel: () => fuel() ? `minecraft:${fuel()}` : null }, { house })
+  if (!out.checked) return waiting(out.reason)
+  // Queued inputs only suppress duplicate procurement. Only received bag
+  // ingots can complete this stage and release the equipment/diamond gate.
+  if (held('iron_ingot') >= batch.target) { delete batch.fuelTarget; return { done: true, reason: '携行用と予備用の鉄インゴットを持ち物で確認しました。' } }
+  if (out.missingInput > 0) {
+    batch.rawTarget = held('raw_iron') + out.missingInput
+    return waiting(`かまどに残る原料を除き、鉄の原石を計${batch.rawTarget}個まで集めます。`)
+  }
+  if (out.cooking && !out.needsFuel || out.inserted > 0 || fuel()) return { ...waiting(out.reason), cooking: out.cooking }
+  const need = Math.max(1, Math.ceil((batch.target - held('iron_ingot')) / 8) - held('coal'))
+  const items = () => ctx.runtime.inventory()?.items ?? []
+  const log = () => items().find(item => /_log$/.test(item.name) && !/stripped_/.test(item.name) && item.count > 0)?.name ?? 'minecraft:oak_log'
+  const plank = () => items().find(item => /_planks$/.test(item.name) && item.count > 0)?.name ?? null
+  const charcoal = await serviceHomeFurnaces(ctx, { input: log(), output: 'minecraft:charcoal', targetHeld: need, fuel: plank }, { house })
+  if (!charcoal.checked) return waiting(charcoal.reason)
+  if (charcoal.done) { delete batch.fuelTarget; return waiting('受信した木炭を使って鉄の精錬を続けます。') }
+  if (charcoal.cooking && !charcoal.needsFuel || charcoal.inserted > 0) return { ...waiting(charcoal.reason), cooking: true }
+  if (charcoal.missingInput > 0) return { ...await acquire('log', held('log') + charcoal.missingInput), done: false }
+  const plankFuel = Math.max(1, Math.ceil(Math.min(8, need - held('charcoal')) * 2 / 3))
+  if (held('planks') < plankFuel) return { ...await acquire('planks', plankFuel), done: false }
+  return waiting('木炭を焼ける空きかまどと、残っている精錬材料を確認します。')
+}
+
 async function prepareHomeIron (ctx, batch, { held, house, acquire }) {
   if (!Number.isSafeInteger(batch.target) || batch.target < 1 || batch.target > maxIron) {
     return { done: true, reason: '今の所持品と備蓄から鉄の必要数を計算し直します。' }
@@ -66,6 +98,7 @@ async function prepareHomeIron (ctx, batch, { held, house, acquire }) {
   const returning = await beforeSurfaceSupply(ctx)
   if (returning) return returning
   if (held('iron_ingot') >= batch.target) return { done: true, reason: '携行用と予備用に必要な鉄インゴットを確認しました。' }
+  if (typeof house.visitFurnace === 'function') return prepareIronWork(ctx, batch, { held, house, acquire })
   const leftNow = batch.target - held('iron_ingot')
   // Once the furnace reported no burning fuel and none was held, keep gathering
   // wood outside instead of walking back inside to the same empty furnace after

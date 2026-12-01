@@ -17,3 +17,24 @@ test('without a house batch the iron stage shows only the pickaxe and its parts'
   const rows = stageChecks({ id: 'iron', reached: false }, [{ name: 'minecraft:raw_iron', count: 3 }], null, {})
   assert.equal(rows.length, 2)
 })
+
+test('diamond progress follows its actual layer and never counts the shallow iron landing or storage', () => {
+  const { createMineGeometry } = require('../src/modes/mining/mine-geometry')
+  const plan = createMineGeometry({ scope: { profile: 'test', realmId: '1', dimension: 'overworld' }, anchor: { x: 0, z: 0 }, surfaceY: 64, upperY: 48, lowerY: 36 })
+  plan.layers.find(layer => layer.id === 'lower').stacked = true
+  const ironPairs = plan.storage.find(room => room.layer === 'lower').pairs
+  const branch = { plan, shaft: { landings: { upper: true, lower: true }, dugDepth: 36 },
+    storage: { pairs: Object.fromEntries(ironPairs.map(pair => [pair.id, { positions: pair.positions, slots: 54 }])) } }
+  const record = { early: { mine: { branch } } }
+  const rows = () => stageChecks({ id: 'diamond', reached: false }, [], null, record)
+  assert.equal(rows().find(row => row.label.startsWith('3.')).status, 'pending')
+  assert.equal(rows().find(row => row.label.startsWith('4.')).status, 'pending')
+  assert.equal(rows().find(row => row.label.startsWith('4.')).value, '計画待ち')
+  plan.layers.push({ id: 'layer-2', y: -55, resources: ['diamond'] })
+  branch.request = { layer: 'layer-2', resource: 'diamond', targetHeld: 3 }
+  assert.match(rows().find(row => row.label.startsWith('3.')).label, /Y-55/)
+  assert.equal(rows().find(row => row.label.startsWith('3.')).status, 'pending')
+  branch.shaft.landings['layer-2'] = true
+  assert.equal(rows().find(row => row.label.startsWith('3.')).status, 'done')
+  assert.match(rows().find(row => row.label.startsWith('いま採掘場')).label, /Y-55/)
+})

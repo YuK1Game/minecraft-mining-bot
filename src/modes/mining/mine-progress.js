@@ -45,7 +45,7 @@ function noteMinePreparation (ctx, branch, layer) {
   // finished shaft does not end the count (live 2026-11-24 04:32-04:39 JST: cobblestone 2 to 88 for the upper
   // layer in seven minutes counted for nothing, and the goal was held for an hour on the way home).
   // The mark only ever counts a new most since the last result: using supplies up and gathering them again is none.
-  const needs = supplyNeeds(plan, layer, { inventory: stock, getBlock: p => at(ctx, p), refillCobblestone: true, refillTorches: true, built: builtWork(branch) })
+  const needs = supplyNeeds(plan, layer, { inventory: stock, getBlock: p => at(ctx, p), refillCobblestone: true, refillTorches: true, built: builtWork(branch), branch })
   if (!needs) return false
 
   const have = name => count(name, stock.items)

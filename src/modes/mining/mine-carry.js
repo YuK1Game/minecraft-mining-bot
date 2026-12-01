@@ -45,7 +45,7 @@ function offered(inventory,keep,capacity){
 const cargo=(inventory,keep={})=>offered(inventory,keep,false)
 const capacityCargo=(inventory,keep={})=>offered(inventory,keep,true)
 function constructionKeep(ctx,branch,layer,{waterguard=true}={}){
-  const needs=constructionSupplies(branch.plan,layer,{inventory:ctx.runtime.inventory(),getBlock:p=>ctx.getBlock(p.x,p.y,p.z),built:builtWork(branch)})??{}
+  const needs=constructionSupplies(branch.plan,layer,{inventory:ctx.runtime.inventory(),getBlock:p=>ctx.getBlock(p.x,p.y,p.z),built:builtWork(branch),branch})??{}
   const keep={...RETAIN,...Object.fromEntries(Object.entries(needs).map(([name,n])=>[name,Math.max(n,RETAIN[name]??0)]))}
   return waterguard ? waterguardKeep(ctx.memory?.early?.waterguard,keep) : keep
 }

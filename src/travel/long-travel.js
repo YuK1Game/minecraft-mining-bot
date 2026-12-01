@@ -150,11 +150,16 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, terra
       // runtime finds a walkable received point toward the destination and walks
       // there by the ordinary movement; arrival is the received position.
       if (typeof findPoint === 'function' && typeof walkTo === 'function') {
-        let point = null
+        let point = null, planningChanged = false
         const tp = now()
-        try { point = await findPoint(feet, run.destination, { signal }) } catch {}
+        try { point = await findPoint(feet, run.destination, { signal }) } catch (error) {
+          planningChanged = ['NAVIGATION_CONTEXT_CHANGED', 'NAVIGATION_TERRAIN_CHANGED', 'COARSE_ROUTE_STALE'].includes(error?.code)
+        }
         add('plan', now() - tp)
         if (signal.aborted) throw fail('LONG_TRAVEL_CANCELLED')
+        // A yielded search may outlive its position, life or terrain. Re-enter
+        // from fresh observations; old chunk candidates and digging must wait.
+        if (planningChanged) { run.phase = 'waiting'; await timedSleep('waiting', pollMs); continue }
         if (!point) say("歩ける中継点が見つかりません"); else {
           const tw = now()
           const result = await walkTo(point, { signal })
