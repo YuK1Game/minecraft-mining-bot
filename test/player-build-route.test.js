@@ -254,3 +254,19 @@ test('a refused block is remembered by the next walk: it plans around it at once
   const third = await run()
   assert.equal(third.asked[0].size, 0, 'after three minutes the block is tried again')
 })
+
+// Live 2026-12-01 08:35-08:39 JST: on the base's floor of upper slabs every plan began with a pillar step, and the
+// placement refused each one (「設置先の下に安全な通常の地面ブロックが必要です。」).
+test('no pillar step is planned on a floor a block may not be set down on; beside it, on ground, it is', () => {
+  const world = flatWorld()
+  // A floor of upper slabs round the start (the top surface is the same height as the ground beside it).
+  for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) world.set(x, 63, z, 'cobblestone_slab', { properties: { 'minecraft:vertical_half': 'top' } })
+  const start = { x: 0, y: 64, z: 0 }, target = { x: 0, y: 67, z: 0 }, done = cell => cell.y >= 67
+  const route = planBuildRoute({ getBlock: world.getBlock, start, target, done, blocks: 8, pad: 6 })
+  assert.equal(route.ok, true, route.code)
+  const first = route.steps.findIndex(step => step.kind === 'stack')
+  assert.ok(first > 0, 'it walks off the slabs first')
+  const from = first > 0 ? route.steps[first - 1].to : start
+  assert.ok(Math.abs(from.x) > 2 || Math.abs(from.z) > 2, `the pillar starts on ground, at ${JSON.stringify(from)}`)
+  assert.equal(route.stack, 3)
+})

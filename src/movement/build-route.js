@@ -61,6 +61,7 @@
 const { classify } = require('../travel/coarse-route')
 const { low } = require('../modes/low-block')
 const { openDoorCell } = require('./door-cell')
+const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
 
 const FIXED = /bedrock|obsidian|barrier|command|structure|reinforced|portal|spawner|chest|shulker|barrel|furnace|crafting_table|bed$|_bed$|door|log$|_log|_stem|leaves|wood$|planks|torch|glass|wool|slab|stairs|fence|sign|ladder/
 const SOFT = /dirt|grass_block|gravel|sand|clay|snow|mud|podzol|mycelium|farmland/
@@ -185,7 +186,12 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
     // Down the own pillar: the block under the feet, a received solid block under it.
     if (allowShaft && OWN.test(at(x, y - 1, z).name) && minable(x, y - 1, z) && at(x, y - 2, z).floor && SIDES.every(([dx, dz]) => !['water', 'hazard', 'unknown'].includes(at(x + dx, y, z + dz).kind))) offer(node, x, y - 1, z, COST.shaft, { kind: 'shaft', dig: [] })
     // One pillar step up, from the blocks carried.
-    if (node.used < blocks) {
+    // Only on ground a block may be set down on (the placement's own rule, storage-site-terrain.js): the pillar's first
+    // block is placed on what is under the feet, and a slab, a chest or a built floor is refused there. On the base's
+    // floor of upper slabs every plan began with such a step: 「設置先の下に安全な通常の地面ブロックが必要です。」, about
+    // ninety refused pillar steps in four minutes (live 2026-12-01 08:35-08:39 JST).
+    // (On the pillar or bridge block the route has just put there itself, the support is that block.)
+    if (node.used < blocks && (node.step?.kind === 'stack' || node.step?.kind === 'bridge' || placementSupportOk(getBlock(x, y - 1, z)))) {
       const dig = through([[x, y + 2, z]])
       if (dig) offer(node, x, y + 1, z, COST.stack + digCost(dig), { kind: 'stack', dig }, node.used + 1)
     }
