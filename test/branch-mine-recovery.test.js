@@ -585,11 +585,27 @@ test('an ore in the ceiling over the corridor is dug from under it and its cell 
   assert.equal(w.branch.vein, undefined)
   assert.equal(held(w, 'raw_iron'), before + 1)
   assert.equal(w.getBlock(ceiling.x, ceiling.y, ceiling.z).name, 'minecraft:cobblestone')
-  // The floor's row is left: a lower floor is never mined for a vein.
-  const floor = { x: column.x + (cells.clear.some(p => p.x === column.x + 1 && p.z === column.z) ? -1 : 1), y: 65, z: column.z }
+  // The floor's row beside the corridor: the pocket over the ore is opened, the ore dug and picked up, floor and
+  // pocket filled again. Before: left where it lay (28 of the 75 ores touching the live corridors).
+  const { classifyMineCell } = require('../src/modes/mining/mine-geometry')
+  const wall = { x: 9, z: 7 } // the wall the side-ore tests open their pocket in, beside the stand (9.5, 65.5, 6.5)
+  assert.deepEqual([65, 66, 67].map(y => classifyMineCell(w.plan, { ...wall, y }).role), ['vein_candidate', 'vein_candidate', 'vein_candidate'])
+  const floor = { ...wall, y: 65 }, had = held(w, 'raw_iron')
   w.put(floor, 'iron_ore')
+  let last
+  for (let i = 0; i < 12; i++) {
+    last = await workVein(w.ctx, w.branch, i === 0 ? cells : null)
+    if (last.code === 'MINE_VEIN_CLOSED' || last.code === 'MINE_NO_VEIN') break
+    assert.equal(last.code, 'MINE_VEIN_ADVANCED', JSON.stringify(last))
+  }
+  assert.equal(last.code, 'MINE_VEIN_CLOSED', JSON.stringify(last))
+  assert.equal(w.branch.vein, undefined)
+  assert.equal(held(w, 'raw_iron'), had + 1)
+  for (const y of [65, 66, 67]) assert.equal(w.getBlock(floor.x, y, floor.z).name, 'minecraft:cobblestone', `closed at y ${y}`)
+  assert.ok(Math.abs(w.feet().x - (column.x + 0.5)) < 1.6 && w.feet().y >= 65.4, JSON.stringify(w.feet()))
+  // The corridor's own floor is never a vein's.
+  w.put({ x: column.x, y: 65, z: column.z }, 'iron_ore')
   assert.equal((await workVein(w.ctx, w.branch, cells)).code, 'MINE_NO_VEIN')
-  assert.equal(w.getBlock(floor.x, floor.y, floor.z).name, 'minecraft:iron_ore')
 })
 
 // Live 2026-12-01 20:21-20:52 JST: the main had been closed for a hazard and filled; the next step's stand lay in that

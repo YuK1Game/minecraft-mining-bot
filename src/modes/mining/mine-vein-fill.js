@@ -37,7 +37,11 @@ function veinFillOrder (vein) {
   const far = p => steps.get(column(p)) ?? Infinity
   const anchor = vein.anchor ?? vein.returnTo
   const distance = p => anchor ? Math.hypot(p.x - anchor.x, p.z - anchor.z) : 0
-  return [...(vein.opened ?? [])].sort((a, b) => far(b) - far(a) || distance(b) - distance(a) || b.y - a.y)
+  // In one column the floor's cell first (the ore taken from under a pocket: it is clicked through the open pocket),
+  // then the higher cell.
+  const level = Number.isFinite(vein.anchor?.y) ? vein.anchor.y : null
+  const floorFirst = p => level !== null && p.y < level ? 0 : 1
+  return [...(vein.opened ?? [])].sort((a, b) => far(b) - far(a) || distance(b) - distance(a) || floorFirst(a) - floorFirst(b) || b.y - a.y)
 }
 
 function createVeinFillStand (ctx, lighting, actions) {

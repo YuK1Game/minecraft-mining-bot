@@ -55,8 +55,7 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
   // is a vein's too: it is dug from under it and its cell filled again, like a pocket's. Only the two body-high rows
   // were looked at: of 75 iron ores touching the dug corridors and caves of the upper layer 39 lay in that row over
   // them and 8 in the walls, and four hours of corridors brought some five iron an hour (live 2026-12-01 18:08 JST,
-  // received terrain; owner: 「それはもちろん修正してほしい」). The floor's row stays as it was: a lower floor is never
-  // mined for a vein.
+  // received terrain; owner: 「それはもちろん修正してほしい」).
   const columns=new Set(frontier.filter(f=>f.y===layer.y).map(f=>f.x+','+f.z))
   for(let dx=-radius;dx<=radius;dx++)for(let dz=-radius;dz<=radius;dz++){
     const x=anchor.x+dx,z=anchor.z+dz
@@ -69,7 +68,22 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
     const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
     if(distance<=7)out.push({...p,distance,pocket:null,ceiling:true,stand:{x,y:layer.y,z},requested:Boolean(requestedRe?.test(bare(b.name)))})
   }
-  return out.sort((a,b)=>(b.requested?1:0)-(a.requested?1:0) || a.distance-b.distance)
+  // An ore in the floor's row beside the corridor, under rock the vein may open as a pocket: the pocket is opened, the
+  // ore dug from the stand beside it, picked up from its own cell, and floor and pocket are filled again (workVein).
+  // Of the 75 iron ores touching the upper layer's corridors 28 lay in that row (owner 2026-12-01 18:08 JST:
+  // 「それはもちろん修正してほしい」). Never the floor of a corridor, a shaft or a store (their cells are protected), nor
+  // one with nothing solid under it. Taken after the ores of the walls and the ceiling.
+  for(let dx=-radius;dx<=radius;dx++)for(let dz=-radius;dz<=radius;dz++){
+    if(Math.abs(dx)+Math.abs(dz)>radius)continue
+    const p={x:anchor.x+dx,y:layer.y-1,z:anchor.z+dz},b=at(ctx,p)
+    if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(ctx,b))continue
+    const role=classifyMineCell(plan,p),pocket=pocketOf(plan,{layer:layer.id,anchor,position:{...p,y:layer.y},frontier})
+    if(!pocket || role.protected || role.role!=='vein_candidate' || !solid(at(ctx,{...p,y:p.y-1})))continue
+    if(![pocket.head,pocket.base].every(cell=>canHarvest(ctx,at(ctx,cell))))continue
+    const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
+    if(distance<=7)out.push({...p,distance,pocket,floorOre:true,requested:Boolean(requestedRe?.test(bare(b.name)))})
+  }
+  return out.sort((a,b)=>(a.floorOre?1:0)-(b.floorOre?1:0) || (b.requested?1:0)-(a.requested?1:0) || a.distance-b.distance)
 }
 
 const anchorFrom = feet => ({x:Math.floor(feet.x),y:Math.ceil(feet.y),z:Math.floor(feet.z)})
@@ -161,12 +175,13 @@ async function workVein (ctx,branch,cells=null) {
     return {...results.partial('MINE_VEIN_ADVANCED',{progress:{mined:vein.mined}}),serverConfirmed:true}
   }
   const {base,head,floor,neighbours}=ore.pocket,y=base.y
-  const adding=[head,base].filter(p=>!open(at(ctx,p)) && !vein.opened.some(old=>key(old)===key(p))).length
+  const adding=[head,base].filter(p=>!open(at(ctx,p)) && !vein.opened.some(old=>key(old)===key(p))).length+(ore.floorOre?1:0)
   // Every opened cell must be closable with material already received in the
   // pack. Do not spend the last fill blocks on a new pocket and then strand
   // the refill ahead of the ordinary supply/return path.
   if(count(ctx,'cobblestone')<vein.opened.length+adding){vein.closing=true;return restoreVein(ctx,branch)}
-  // A two-high pocket gives the drops a reachable stand; a lower floor is never mined for a vein.
+  // A two-high pocket gives the drops a reachable stand. Its floor is mined only as the ore the pocket was opened for
+  // (floorOre), from the stand beside it.
   if(!solid(at(ctx,floor)) || !isMineNaturalBlock(at(ctx,floor)) || [base,head].some(p=>classifyMineCell(branch.plan,p).protected)){
     cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
     vein.closing=true
@@ -195,6 +210,27 @@ async function workVein (ctx,branch,cells=null) {
       return out
     }
     vein.mined++
+  }
+  if(ore.floorOre){
+    const under={x:ore.x,y:ore.y,z:ore.z},miss=()=>cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
+    if(!solid(at(ctx,{...under,y:under.y-1})) || inspectDig(ctx,under,branch,'vein').code){miss();vein.closing=true;return restoreVein(ctx,branch)}
+    if(!vein.opened.some(old=>key(old)===key(under)))vein.opened.push(under)
+    const out=await digCell(ctx,branch,under,'vein')
+    if(!received(out)){
+      if(!live(ctx))return stopped()
+      miss()
+      vein.closing=true
+      return out
+    }
+    vein.mined++
+    // The drop lies in the ore's own cell, half a block under the corridor's slab: into it and back to the stand. The
+    // pocket's column is not a stand for the next pocket (its floor is open until the vein is closed).
+    const down=await walkCell(ctx,branch,{...centre(base),y:under.y},'vein_collect')
+    if(!received(down)){vein.closing=true;return down}
+    const back=await walkCell(ctx,branch,to,'vein_frontier')
+    if(!received(back)){vein.closing=true;return back}
+    if(!await save(ctx,branch,scope(ctx)))return blocked('MINE_CHECKPOINT','鉱脈の回収結果を保存します。','owner_released')
+    return {...results.partial('MINE_VEIN_ADVANCED',{progress:{mined:vein.mined}}),serverConfirmed:true}
   }
   const walked=await walkCell(ctx,branch,centre(base),'vein_collect')
   if(!received(walked)){vein.closing=true;return walked}
