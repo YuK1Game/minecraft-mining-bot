@@ -197,7 +197,7 @@ function createLadderMovement ({ getState, getBlock, getPhysics, getInput, acqui
       if (!evidence) fail('LADDER_ORIGIN_UNCONFIRMED')
       const current = check(run)
       if (horizontal(workingFeet(current), run.plan.from) > 0.12 || Math.abs(workingFeet(current).y - run.plan.from.y) > 0.12) fail('LADDER_ORIGIN_CHANGED')
-      const liveMidLadder = ladderOriginAt(getBlock, run.physics, workingFeet(current), run.plan.column)
+      const liveMidLadder = ladderOriginAt(getBlock, run.physics, workingFeet(current), run.plan.column, { held: !!run.plan.held })
       if (!landingAt(getBlock, run.physics, workingFeet(current)) && !liveMidLadder) fail('LADDER_ORIGIN_UNSUPPORTED')
       run.physical = run.physics.fromServer(current)
       if (run.physical.isInWater || run.physical.isInLava || run.physical.isInWeb || !run.physical.onGround && !ladderAt(getBlock, { x: run.plan.column.x, y: Math.floor(run.physical.position.y), z: run.plan.column.z })) fail('LADDER_ORIGIN_UNSAFE')

@@ -387,3 +387,18 @@ test('a mid-ladder pose on a verified rung resumes descent instead of failing LA
   assert.equal(f.server.onGround, true)
   assert.ok(Math.abs(f.host.snapshot().position.y - 1.62 - 65) < 0.04)
 })
+
+// Live 2026-12-01 16:53-17:19 JST, the foot of the mine's shaft: after a correction on the way down the server held the
+// body on the rung 0.32 towards the two-high landing, 0.12 into the wall over it. Before: LADDER_ORIGIN_NOT_CENTRED on
+// every look, for 25 minutes.
+test('a body the server holds on the rung, part of it in the wall over the landing, goes on down to the landing', async t => {
+  const f = fixture(t, { startY: 65.86, landings: [65, 71], startOffset: { x: -0.68, z: -0.0586 } })
+  f.blocks.set('1,67,0', { known: true, name: 'minecraft:stone', properties: {}, runtimeId: 1, boundingBox: 'block', extra: [] })
+  const working = f.getState().position, from = { ...working, y: working.y - 1.62 }
+  const result = await f.move(65.86, 65, { from })
+  assert.equal(result.status, 'completed', JSON.stringify({ result, errors: f.errors }))
+  assert.equal(result.serverConfirmed, true)
+  assert.equal(f.server.onGround, true)
+  assert.ok(Math.abs(f.host.snapshot().position.y - 1.62 - 65) < 0.04)
+  assert.ok(Math.abs(f.host.snapshot().position.x - 1.5) < 0.1, 'on the landing')
+})

@@ -55,6 +55,20 @@ function atRoundedWallFace (raw, feet, cell, box, plan) {
   // the body cannot be in, and 0.01 into it stays an obstruction (review-ladder-input.test.js).
   const high = Number.isFinite(cell.y) ? Math.min(feet.y + 1.8, cell.y + box[4]) - Math.max(feet.y, cell.y + box[1]) : Infinity
   if (Math.floor(feet.x) === plan.column.x && Math.floor(feet.z) === plan.column.z && overlap > 0 && overlap <= GRAZE && high <= HEAD && cell.y + box[1] >= feet.y + 1) return true
+  // A body the server holds on the rung deeper in that wall than a graze is taken as the server gives it (plan.held:
+  // the origin the ladder's move began from, which the move confirms with the server before its first frame): from
+  // there a frame may be in the wall as deep as the origin was, never deeper. Live 2026-12-01 16:53-17:19 JST, after
+  // a correction on the way down: feet (15282.56, 32.86, 11541.82), the body 0.12 into the wall over the landing with
+  // 0.66 of its height; every look answered LADDER_ORIGIN_NOT_CENTRED and the Bot hung on the rung for 25 minutes.
+  // The third body at this spot the letter did not admit (2026-11-30 20:12 0.02 in, 2026-12-01 02:57 and 12:35 on
+  // the lip below): the measure is the received pose itself, not another tolerance.
+  if (plan.held && Math.floor(feet.x) === plan.column.x && Math.floor(feet.z) === plan.column.z) {
+    const other = axis === 'x' ? 'z' : 'x', lo = (axis === 'x' ? 2 : 0), hi = lo + 3
+    const inside = at => at[other] + 0.3 > cell[other] + box[lo] + 1e-6 && at[other] - 0.3 < cell[other] + box[hi] - 1e-6 &&
+      (!Number.isFinite(cell.y) || at.y + 1.8 > cell.y + box[1] + 1e-6 && at.y < cell.y + box[4] - 1e-6)
+    const before = side * (contact - plan.held[axis])
+    if (inside(plan.held) && before > 0 && overlap <= before + 1e-6) return true
+  }
   // At large coordinates (e.g. z=10243.3 -> float32 10243.2998), a received
   // position touching a shaft wall adjacent to the ladder column can round by
   // up to half an ULP (~0.0005) inside that wall face.
@@ -92,14 +106,16 @@ function landingAt (getBlock, physics, feet) {
   return true
 }
 
-function ladderOriginAt (getBlock, physics, feet, column) {
+// held: the pose is the one the server holds the body at (ladderPlan's origin only): anywhere in the column on a rung,
+// with the walls next to the column as deep in the body as they are (atRoundedWallFace).
+function ladderOriginAt (getBlock, physics, feet, column, { held = false } = {}) {
   if (!finite(feet) || !column || !Number.isSafeInteger(column.x) || !Number.isSafeInteger(column.z)) return false
   if (Math.floor(feet.x) !== column.x || Math.floor(feet.z) !== column.z) return false
   const centre = { x: column.x + 0.5, z: column.z + 0.5 }
-  if (Math.hypot(feet.x - centre.x, feet.z - centre.z) > 0.28 + 1e-7) return false
+  if (!held && Math.hypot(feet.x - centre.x, feet.z - centre.z) > 0.28 + 1e-7) return false
   const rung = ladderAt(getBlock, { x: column.x, y: Math.floor(feet.y + 1e-7), z: column.z })
   if (!rung) return false
-  try { return safeBody(getBlock, physics, feet, { column, facing: rung.face }) } catch { return false }
+  try { return safeBody(getBlock, physics, feet, { column, facing: rung.face, ...(held ? { held: { ...feet } } : {}) }) } catch { return false }
 }
 
 function ladderPlan (request, getBlock, physics) {
@@ -112,7 +128,9 @@ function ladderPlan (request, getBlock, physics) {
   const centre = { x: column.x + 0.5, z: column.z + 0.5 }
   // A pose already on a verified rung inside the ladder column can resume climbing/descending
   // directly instead of failing LADDER_ORIGIN_UNSUPPORTED until it falls to the bottom.
-  const midLadder = ladderOriginAt(getBlock, physics, from, column)
+  const onRung = ladderOriginAt(getBlock, physics, from, column)
+  const heldOnRung = !onRung && ladderOriginAt(getBlock, physics, from, column, { held: true })
+  const midLadder = onRung || heldOnRung
   // The body footprint is a square; a diagonal offset can still leave it
   // fully over this one cell. landingAt checks the actual floor and body.
   if (!midLadder && Math.max(Math.abs(fromCell.x - origin.x), Math.abs(fromCell.z - origin.z)) > 0.2 + 1e-7) fail('LADDER_ORIGIN_NOT_CENTRED')
@@ -145,8 +163,8 @@ function ladderPlan (request, getBlock, physics) {
     if (!rung || facing !== null && facing !== rung.face) fail('LADDER_CONTINUITY_UNCONFIRMED')
     facing = rung.face
   }
-  safeBody(getBlock, physics, from, midLadder ? { column: { ...column }, facing } : null)
-  return { column: { ...column }, centre, from, to: { ...to }, minY, maxY, facing, climbToY, gaps: [...gaps], direction: Math.sign(climbToY - climbFromY), midLadder, midLadderStop: targetOnLadder }
+  safeBody(getBlock, physics, from, midLadder ? { column: { ...column }, facing, ...(heldOnRung ? { held: { ...from } } : {}) } : null)
+  return { column: { ...column }, centre, from, to: { ...to }, minY, maxY, facing, climbToY, gaps: [...gaps], direction: Math.sign(climbToY - climbFromY), midLadder, midLadderStop: targetOnLadder, ...(heldOnRung ? { held: { ...from } } : {}) }
 }
 
 module.exports = { FACE, ladderAt, ladderOriginAt, ladderPlan, landingAt, safeBody, finite, fail }
