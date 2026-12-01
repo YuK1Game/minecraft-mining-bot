@@ -151,6 +151,8 @@ test('a mine left with its shaft and stores is taken up again for iron and a lev
   w.branch.request = { resource: 'raw_iron', targetHeld: 2, layer: 'upper' }
   mine.sites = [compactSite(w.branch)]; delete mine.branch
   assert.equal(revivable(mine.sites[0], w.plan.scope), true)
+  // What the upper level still shows is taken first; none is left here, so the request needs the stacked level.
+  for (let x = -8; x <= 20; x++) for (let z = -8; z <= 20; z++) for (let y = 45; y <= 52; y++) if (w.getBlock(x, y, z)?.name === 'minecraft:iron_ore') w.put({ x, y, z }, 'stone')
   w.receiveLower()
   for (let u = 7; u <= 10; u++) for (let v = 4; v <= 6; v++) w.put(point(w.plan, u, 41, v), 'iron_ore')
   const had = held(w, 'raw_iron')
