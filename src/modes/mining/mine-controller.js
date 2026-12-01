@@ -11,7 +11,8 @@ const {ensureShaft,fillCell}=require('./mine-shaft')
 const {walkLayer,reachLayer,leaveMine,enterMine:entry}=require('./mine-route')
 const {workVein,restoreVein,observedVeinStep}=require('./mine-veins')
 const {cellRest}=require('../supply-cell-rest')
-const {nextMine,retireMine,ensureMineLayer}=require('./mine-sites')
+const {nextMine,retireMine,ensureMineLayer,parkMine}=require('./mine-sites')
+const {nearerSite}=require('./mine-revive')
 const {noteMineProgress,noteMinePreparation}=require('./mine-progress')
 const {checkStock,stockIsChecked,depositMine}=require('./mine-stock')
 const {mineLocation,insideMine}=require('./mine-location')
@@ -33,6 +34,8 @@ const layerOf=(branch,resource)=>layerFor(resource)==='upper' && STACKED.include
 // answer leaves the mine when no level under it can be worked (mine-sites.js ensureMineLayer).
 async function stackOrRetire(ctx,branch,layer,resource,targetHeld){
   if(layer!=='upper' || !STACKED.includes(resource) || branch.plan.layers.some(l=>l.id==='lower'))return outcome(await retireMine(ctx,branch),'確認済みの収納と坑道を残し、次の採掘場へ移ります。')
+  // Kept with the mine when it is left after this: a stack refused once is not asked for again by taking the mine up.
+  branch.stackTried=true
   const planned=await ensureMineLayer(ctx,branch,{resource,targetHeld,stack:true})
   return outcome(planned,received(planned)?'同じ縦坑の下に次の採掘層を足しました。':'同じ縦坑の下に足す採掘層を調べています。')
 }
@@ -248,6 +251,14 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(!live(ctx))return outcome(inventory(ctx)?stopped():blocked('MINE_INVENTORY_UNKNOWN','持ち物の受信を待ちます。','inventory_update'))
   let branch=mineOf(ctx)
   if(!branch && count(ctx,resource)>=targetHeld)return {done:true,reason:`${resource} ${count(ctx,resource)}個を持ち物で確認しました。`,result:results.completed('MINE_ALREADY_HELD')}
+  // A mine in hand far from the home is put by when a nearer one can be taken up again (mine-revive.js).
+  if(branch && STACKED.includes(resource)){
+    const home=ctx.shared?.playerHouse?.origin,near=home?nearerSite(ctx.memory.early?.mine?.sites,state.mineWorldScope(raw(ctx)),home,branch.plan):null
+    if(near && await parkMine(ctx,branch)){
+      ctx.log?.(`プレイヤーモード: 拠点に近い引退済みの採掘場を再利用するため、いまの採掘場（入口 ${Math.floor(branch.plan.shaft.approach.x)}, ${Math.floor(branch.plan.shaft.approach.z)}）は進み具合を残して休ませます`)
+      branch=null
+    }
+  }
   if(!branch){const planned=await nextMine(ctx,resource,targetHeld);if(!planned.branch)return outcome(planned.result);branch=planned.branch}
   if(!state.sameWorld(branch.plan?.scope,state.mineWorldScope(raw(ctx))))return outcome(blocked('MINE_WORLD_CHANGED','現在のワールドの採掘場を確認します。','owner_released'))
   // Not down into the mine without a weapon: both deaths of 2026-11-26 (04:34 and 05:57 JST) came underground,

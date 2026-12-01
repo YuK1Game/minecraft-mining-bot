@@ -8,7 +8,8 @@ const { planMine } = require('../src/modes/mining/mine-plan')
 const { createMineState } = require('../src/modes/mining/mine-state')
 const { requestMine } = require('../src/modes/mining/mine-controller')
 const { point } = require('../src/modes/mining/mine-geometry')
-const { protectedBySites } = require('../src/modes/mining/mine-sites')
+const { protectedBySites, compactSite } = require('../src/modes/mining/mine-sites')
+const { revivable, nearest, nearerSite, reviveSite, SWITCH_M } = require('../src/modes/mining/mine-revive')
 const held = (w, name) => w.items.filter(item => item.name === 'minecraft:' + name).reduce((n, item) => n + item.count, 0)
 
 async function upper (t) {
@@ -140,4 +141,60 @@ test('with nothing to stack under a worked-out upper level the mine is left as b
   for (let i = 0; i < 6; i++) { out = await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 200 }); if (out.result?.code === 'MINE_SITE_RETIRED') break }
   assert.equal(out.result.code, 'MINE_SITE_RETIRED', JSON.stringify(out))
   assert.equal(w.ctx.memory.early.mine.branch, undefined)
+})
+
+// Live 2026-12-01: the mine 50 m from the base was left at 20:59 JST with its upper level worked out; the next one was
+// surveyed and built 150 m away. Owner 23:39 JST: such a mine is taken up again and a level added.
+test('a mine left with its shaft and stores is taken up again for iron and a level stacked in it, instead of a search for a new site', async t => {
+  const w = await upper(t), mine = w.ctx.memory.early.mine, before = structuredClone(w.branch)
+  w.branch.progress.upper = { ...w.branch.progress.upper, cursor: w.branch.progress.upper.stepCount }
+  w.branch.request = { resource: 'raw_iron', targetHeld: 2, layer: 'upper' }
+  mine.sites = [compactSite(w.branch)]; delete mine.branch
+  assert.equal(revivable(mine.sites[0], w.plan.scope), true)
+  w.receiveLower()
+  for (let u = 7; u <= 10; u++) for (let v = 4; v <= 6; v++) w.put(point(w.plan, u, 41, v), 'iron_ore')
+  const had = held(w, 'raw_iron')
+  let out
+  for (let i = 0; i < 120; i++) {
+    out = await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: had + 1 })
+    if (out.done) break
+    assert.ok(['partial', 'completed'].includes(out.result?.status), JSON.stringify({ i, out, feet: w.feet(), shaft: mine.branch?.shaft, intent: mine.branch?.intent }))
+  }
+  assert.equal(out.done, true, JSON.stringify(out))
+  assert.ok(held(w, 'raw_iron') > had)
+  assert.equal(mine.sites.length, 0, 'the left mine is the mine in hand again')
+  assert.equal(mine.branch.plan.id, before.plan.id)
+  assert.equal(mine.branch.plan.layers.length, 2); assert.equal(mine.branch.plan.layers[1].stacked, true)
+  assert.equal(mine.branch.progress.upper.cursor, before.progress.upper.stepCount)
+  assert.ok(w.lines.some(line => /再利用します/.test(line)), w.lines.slice(-3).join(' | '))
+})
+
+test('which left mine is taken up: one layer, shaft and stores recorded, no stack refused, not left for a broken shaft; the nearest the home; a mine in hand is put by only for one much nearer', () => {
+  const scope = { profile: 'p', realmId: 'r', dimension: 'overworld' }
+  const site = (x, over = {}) => ({ plan: { id: 'plan' + x, scope, layers: [{ id: 'upper', y: 31 }], shaft: { approach: { x: x + 0.5, y: 70, z: 0.5 } } }, shaft: { depth: 31 }, storage: { pairs: { 'upper:supply': { slots: 54 } } }, progress: { upper: { cursor: 3, confirmedSteps: 3, status: 'building' } }, ...over })
+  assert.equal(revivable(site(50), scope), true)
+  assert.equal(revivable(site(50, { stackTried: true }), scope), false)
+  assert.equal(revivable(site(50, { retireReason: 'MINE_SHAFT_LANDING_UNSUPPORTED' }), scope), false)
+  assert.equal(revivable(site(50, { storage: { pairs: {} } }), scope), false)
+  assert.equal(revivable(site(50, { shaft: null }), scope), false)
+  assert.equal(revivable(site(50), { ...scope, realmId: 'other' }), false)
+  const two = site(50); two.plan.layers.push({ id: 'lower', y: 20, stacked: true })
+  assert.equal(revivable(two, scope), false, 'its second level is already there')
+  const home = { x: 0, y: 70, z: 0 }, sites = [site(150), site(50), site(90, { stackTried: true })]
+  assert.deepEqual(nearest(sites, scope, home).map(s => s.plan.id), ['plan50', 'plan150'])
+  assert.deepEqual(nearest(sites, scope, null), [])
+  assert.equal(nearerSite(sites, scope, home, site(150).plan)?.plan.id, 'plan50')
+  assert.equal(nearerSite(sites, scope, home, site(50 + SWITCH_M - 2).plan), null, 'not for a few metres')
+  assert.equal(nearerSite([site(150)], scope, home, site(50).plan), null, 'never for a farther one')
+})
+
+test('a mine taken up again keeps its plan, shaft, stores and cursor, and its progress is a state the controller resumes', async t => {
+  const w = await upper(t), saved = compactSite(w.branch)
+  const branch = reviveSite(saved)
+  assert.equal(branch.plan.id, w.plan.id)
+  assert.deepEqual(branch.shaft, w.branch.shaft); assert.deepEqual(branch.storage, w.branch.storage)
+  assert.equal(branch.progress.upper.cursor, w.branch.progress.upper.cursor)
+  assert.equal(branch.progress.upper.stepCount, w.branch.progress.upper.stepCount)
+  const { resumeMineState } = require('../src/modes/mining/mine-state')
+  assert.equal(resumeMineState(branch.progress.upper, { plan: branch.plan, scope: branch.plan.scope }).cursor, branch.progress.upper.cursor)
 })
