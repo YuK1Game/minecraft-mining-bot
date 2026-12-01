@@ -14,6 +14,9 @@ const dry = b => b?.known === true && Array.isArray(b.extra) && b.extra.length =
 // and the first base waited on 「受信済みの空いた地盤を確認します」 (live 2026-11-29 19:38-19:46 JST, new forest start).
 const TREE = /^minecraft:(?:[a-z_]+_log|[a-z_]+_leaves|mangrove_roots|muddy_mangrove_roots|vine|cave_vines|cave_vines_body_with_berries|cave_vines_head_with_berries|glow_lichen|moss_carpet)$/
 const treePart = b => b?.known === true && !b.protected && !b.protectionSource && TREE.test(b.name ?? '') && !/stripped_/.test(b.name ?? '')
+// A block of the build itself (a slab, stairs, a wall, a chest, a door): received, with a shape, and neither ground
+// nor a plant or tree.
+const built = b => b?.known === true && !AIR.test(b.name ?? '') && !/^minecraft:(?:flowing_)?(?:water|lava)$/.test(b.name ?? '') && !ground(b) && !PLANT.test(b.name ?? '') && !treePart(b) && !cuttable(b)
 // Water that is no source: what runs out of a waterlogged block.
 const flowing = b => dry(b) && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '') && Number(b.properties?.liquid_depth?.value ?? b.properties?.liquid_depth) !== 0
 const open = b => dry(b) && !b.protected && !b.protectionSource && (AIR.test(b.name ?? '') || PLANT.test(b.name ?? '') || treePart(b))
@@ -199,6 +202,12 @@ function preparationSteps (origin, getBlock) {
       const position = { ...at, y }, block = getBlock(position.x, y, position.z)
       if (ground(block)) continue
       if (!open(block)) return { blocked: position, code: block?.known === true ? 'WATERGUARD_SITE_OCCUPIED' : 'WATERGUARD_SITE_UNKNOWN', steps: result }
+      // An open cell with the build's own block already standing over it (the floor's slab laid, the ground under it
+      // gone since): the fill was for laying that block, and no stand sees the cell any more. One such cell,
+      // ground:15325,77,11509 under the slab at y 78 with the wall's water running beside it, was PLACEMENT_UNREACHED
+      // three times over and held the whole build on 「施工場所までの安全な経路とクリック面を確認します」 (live 2026-12-02
+      // 03:45-03:52 JST).
+      if (y === top && built(getBlock(position.x, y + 1, position.z))) continue
       // A pocket sealed on every side and above under the floor's own fill lets no water in and carries nothing, and no stand
       // reaches it: it is ground already. Two such pockets stood the build at 227 of 233 (live 2026-11-30 05:22-05:52 JST,
       // ground:15331,76,11506 and ground:15337,75,11506, each PLACEMENT_UNREACHED three times).

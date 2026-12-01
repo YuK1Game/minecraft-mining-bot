@@ -183,3 +183,16 @@ test('a rim column that the water of the build runs down is left alone; a source
   f.set({ ...rim, y: 63 }, received('stone'))
   assert.equal(site.preparationSteps(origin, f.getBlock).code, 'WATERGUARD_SITE_OCCUPIED')
 })
+
+// Live 2026-12-02 03:45-03:52 JST: ground:15325,77,11509, open under the floor's slab already laid at y 78.
+test('an open cell under a block of the build that already stands is not asked to be filled', () => {
+  const f = flat(), origin = { x: 0, y: 64, z: 0, blueprint: model.ID, rotation: 0 }
+  const cell = model.plan(origin).floor[0].position, under = { ...cell, y: cell.y - 1 }
+  f.set(under, received('air'))
+  const open = site.preparationSteps(origin, f.getBlock)
+  assert.ok(open.steps.some(step => step.id === `ground:${key(under)}`), 'with nothing over it the cell is filled')
+  f.set(cell, received('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' }))
+  const covered = site.preparationSteps(origin, f.getBlock)
+  assert.equal(covered.blocked, null)
+  assert.ok(covered.steps.every(step => step.id !== `ground:${key(under)}`), 'the slab stands: nothing to fill for')
+})
