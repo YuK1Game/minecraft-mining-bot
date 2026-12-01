@@ -124,3 +124,12 @@ test('the expedition exposes construction holds after an earlier mine request ha
   assert.deepEqual(rt.mineKeep(w.inv), { cobblestone: 128 })
   assert.equal(rt.mineKeep({ known: false }), null)
 })
+
+// Live 2026-12-02 01:38-04:56 JST: 44 pieces of raw meat banked in the mine's chest, nothing to eat above.
+test('raw meat is kept with the food when the bag is relieved, and only what is over the food\'s count is banked', () => {
+  const row = (slot, name, count) => ({ slot, name: `minecraft:${name}`, count })
+  const few = { known: true, items: [row(0, 'beef', 7), row(1, 'chicken', 11), row(2, 'cooked_mutton', 2), row(3, 'rotten_flesh', 5)] }
+  assert.deepEqual(capacityCargo(few, {}).map(item => item.name), ['minecraft:rotten_flesh'], 'the meat stays, the extra goes')
+  const many = { known: true, items: [row(0, 'mutton', 30), row(1, 'porkchop', 9)] }
+  assert.deepEqual(capacityCargo(many, {}).map(item => [item.name, item.count]), [['minecraft:porkchop', 7]], 'over 32 the rest is banked')
+})
