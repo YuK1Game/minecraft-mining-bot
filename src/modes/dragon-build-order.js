@@ -12,12 +12,17 @@
 // The bound counts the time spent inside the mine since the order last gained anything: time on the way, at the
 // table or after wood is not the order failing, and an order that is filling is not cut.
 const ORDER_MS = 10 * 60000
+// An order nothing else fills is not closed at all: the build that closed a raw iron order asked for the same iron on
+// its next look, and each closing was a walk home and back for nothing (live 2026-12-01 16:36, 17:05, 17:59 JST; owner
+// 18:08: 「掘れるんならブランチマイニング続ければ鉄入手できるよね？」). Coal has charcoal, stone has cobblestone.
+const KEPT = new Set(['raw_iron', 'iron_ingot', 'iron_ore'])
 // A gap between two looks longer than this is not counted whole (a long step, a pause of the process).
 const LOOK_MS = 3 * 60000
 
 // shared.dragonBuildOrder: { key, last, spent, held }. held: the order's resource carried now, or null when unknown.
 // Returns true when the order is to be closed; the order's clock is then forgotten.
 function orderOverdue (shared, order, { now, held = null, inMine = false }) {
+  if (KEPT.has(order.resource)) return false
   const key = `${order.resource}:${order.targetHeld}`
   let clock = shared.dragonBuildOrder
   if (clock?.key !== key) clock = shared.dragonBuildOrder = { key, last: now, spent: 0, held }

@@ -51,6 +51,24 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
     const requested=Boolean(requestedRe?.test(bare(b.name)))
     if(distance<=7)out.push({...p,distance,pocket,requested})
   }
+  // An ore in the ceiling over an open cell of the frontier (the corridor's own cells, and the pockets' as they open)
+  // is a vein's too: it is dug from under it and its cell filled again, like a pocket's. Only the two body-high rows
+  // were looked at: of 75 iron ores touching the dug corridors and caves of the upper layer 39 lay in that row over
+  // them and 8 in the walls, and four hours of corridors brought some five iron an hour (live 2026-12-01 18:08 JST,
+  // received terrain; owner: 「それはもちろん修正してほしい」). The floor's row stays as it was: a lower floor is never
+  // mined for a vein.
+  const columns=new Set(frontier.filter(f=>f.y===layer.y).map(f=>f.x+','+f.z))
+  for(let dx=-radius;dx<=radius;dx++)for(let dz=-radius;dz<=radius;dz++){
+    const x=anchor.x+dx,z=anchor.z+dz
+    if(Math.abs(dx)+Math.abs(dz)>radius || !columns.has(x+','+z))continue
+    if(!open(at(ctx,{x,y:layer.y,z})) || !open(at(ctx,{x,y:layer.y+1,z})) || !solid(at(ctx,{x,y:layer.y-1,z})))continue
+    const p={x,y:open(at(ctx,{x,y:layer.y+2,z}))?layer.y+3:layer.y+2,z},b=at(ctx,p)
+    if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(ctx,b))continue
+    const role=classifyMineCell(plan,p)
+    if(role.protected || role.role!=='vein_candidate')continue
+    const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
+    if(distance<=7)out.push({...p,distance,pocket:null,ceiling:true,stand:{x,y:layer.y,z},requested:Boolean(requestedRe?.test(bare(b.name)))})
+  }
   return out.sort((a,b)=>(b.requested?1:0)-(a.requested?1:0) || a.distance-b.distance)
 }
 
@@ -75,7 +93,8 @@ function observedVeinStep (ctx,branch,steps,progress,{allOres=true}={}) {
       return solid(floor)?[{...centre(p),y:standY(floor,p.y)}]:[]
     }).sort((a,b)=>distance(a)-distance(b))
     for(const stand of stands){
-      const ore=candidates(ctx,branch,request.resource,anchorFrom(stand),frontier,stand,{allOres}).find(({pocket})=>{
+      const ore=candidates(ctx,branch,request.resource,anchorFrom(stand),frontier,stand,{allOres}).find(({pocket,ceiling,x,y,z})=>{
+        if(ceiling)return typeof inspectDig(ctx,{x,y,z},branch).clear==='boolean'
         const footing=at(ctx,pocket.floor)
         return solid(footing) && isMineNaturalBlock(footing) &&
           [pocket.head,pocket.base].every(p=>typeof inspectDig(ctx,p,branch).clear==='boolean')
@@ -123,6 +142,24 @@ async function workVein (ctx,branch,cells=null) {
   if(vein.closing || vein.opened.length>=max){vein.closing=true;return restoreVein(ctx,branch)}
   const ore=candidates(ctx,branch,request.resource,vein.anchor)[0]
   if(!ore){vein.closing=true;return restoreVein(ctx,branch)}
+  if(ore.ceiling){
+    const p={x:ore.x,y:ore.y,z:ore.z},miss=()=>cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
+    if(count(ctx,'cobblestone')<vein.opened.length+1){vein.closing=true;return restoreVein(ctx,branch)}
+    const under=await walkCell(ctx,branch,{...centre(ore.stand),y:require('./mine-common').standY(at(ctx,{...ore.stand,y:ore.stand.y-1}),ore.stand.y)},'vein_frontier')
+    if(!received(under))return under
+    if(inspectDig(ctx,p,branch,'vein').code){miss();vein.closing=true;return restoreVein(ctx,branch)}
+    if(!vein.opened.some(old=>key(old)===key(p)))vein.opened.push(p)
+    const out=await digCell(ctx,branch,p,'vein')
+    if(!received(out)){
+      if(!live(ctx))return stopped()
+      miss()
+      vein.closing=true
+      return out
+    }
+    vein.mined++
+    if(!await save(ctx,branch,scope(ctx)))return blocked('MINE_CHECKPOINT','鉱脈の回収結果を保存します。','owner_released')
+    return {...results.partial('MINE_VEIN_ADVANCED',{progress:{mined:vein.mined}}),serverConfirmed:true}
+  }
   const {base,head,floor,neighbours}=ore.pocket,y=base.y
   const adding=[head,base].filter(p=>!open(at(ctx,p)) && !vein.opened.some(old=>key(old)===key(p))).length
   // Every opened cell must be closable with material already received in the

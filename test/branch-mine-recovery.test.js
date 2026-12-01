@@ -563,3 +563,31 @@ test('bare-handed respawn with pending mine segmentTask falls back to stone_swor
   assert.ok(seen.includes('cobblestone'), JSON.stringify(seen))
   assert.ok(seen.filter(x => x === 'stone_sword').length === 1, 'stone_sword must not recurse: ' + JSON.stringify(seen))
 })
+
+// Live 2026-12-01 18:08 JST: of 75 iron ores touching the upper layer's corridors and caves 39 lay in the row over them
+// and 8 in the walls; only the walls were looked at, and the corridors brought some five iron an hour.
+test('an ore in the ceiling over the corridor is dug from under it and its cell filled again', async t => {
+  const w = createMineWorld(t)
+  await upper(w)
+  w.setFeet({ x: 9.5, y: 65.5, z: 6.5 })
+  w.branch.request = { resource: 'raw_iron', targetHeld: 10, layer: 'upper', requester: 'ceiling-ore-test' }
+  const cells = stepCells(w.plan, mineSteps(w.plan, { layer: 'upper' }).filter(p => p.kind === 'main')[1])
+  const column = cells.clear.find(p => p.y === 66), top = Math.max(...cells.clear.filter(p => p.x === column.x && p.z === column.z).map(p => p.y))
+  const ceiling = { x: column.x, y: top + 1, z: column.z }, before = held(w, 'raw_iron')
+  w.put(ceiling, 'iron_ore')
+  let out
+  for (let i = 0; i < 10; i++) {
+    out = await workVein(w.ctx, w.branch, i === 0 ? cells : null)
+    if (out.code === 'MINE_VEIN_CLOSED' || out.code === 'MINE_NO_VEIN') break
+    assert.equal(out.code, 'MINE_VEIN_ADVANCED', JSON.stringify(out))
+  }
+  assert.equal(out.code, 'MINE_VEIN_CLOSED', JSON.stringify(out))
+  assert.equal(w.branch.vein, undefined)
+  assert.equal(held(w, 'raw_iron'), before + 1)
+  assert.equal(w.getBlock(ceiling.x, ceiling.y, ceiling.z).name, 'minecraft:cobblestone')
+  // The floor's row is left: a lower floor is never mined for a vein.
+  const floor = { x: column.x + (cells.clear.some(p => p.x === column.x + 1 && p.z === column.z) ? -1 : 1), y: 65, z: column.z }
+  w.put(floor, 'iron_ore')
+  assert.equal((await workVein(w.ctx, w.branch, cells)).code, 'MINE_NO_VEIN')
+  assert.equal(w.getBlock(floor.x, floor.y, floor.z).name, 'minecraft:iron_ore')
+})

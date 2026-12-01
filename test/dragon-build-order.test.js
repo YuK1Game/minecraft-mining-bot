@@ -4,7 +4,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { orderOverdue, ORDER_MS } = require('../src/modes/dragon-build-order')
 
-const order = { resource: 'raw_iron', targetHeld: 9 }
+const order = { resource: 'coal', targetHeld: 9 }
 // One look every two seconds for `ms`, as the expedition's timer does. Returns whether the order came due.
 function looks (shared, clock, ms, facts) {
   for (let passed = 0; passed < ms; passed += 2000) { clock.at += 2000; if (orderOverdue(shared, order, { now: clock.at, ...facts })) return true }
@@ -38,4 +38,11 @@ test('another order starts its own clock, a long gap between looks is not counte
   assert.equal(orderOverdue(shared, { resource: 'coal', targetHeld: 1 }, { now: clock.at += 60 * 60000, held: null, inMine: true }), false, 'an hour between two looks counts as three minutes')
   assert.ok(shared.dragonBuildOrder.spent < ORDER_MS)
   assert.equal(shared.dragonBuildOrder.held, 0)
+})
+
+// Live 2026-12-01 16:36, 17:05, 17:59 JST: the raw iron for the iron doors was closed three times, and asked for again
+// by the build on its next look each time, a walk home and back between.
+test('an order for iron, which nothing else fills, is never closed', () => {
+  const shared = {}
+  for (let at = 0; at <= 3 * 60 * 60000; at += 2000) assert.equal(orderOverdue(shared, { resource: 'raw_iron', targetHeld: 3 }, { now: at, held: 0, inMine: true }), false)
 })
