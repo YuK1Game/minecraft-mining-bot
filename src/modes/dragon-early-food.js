@@ -216,6 +216,8 @@ async function provisionFood (ctx, wanted = 32) {
     let hunt
     try { hunt = await forage.execute({ stockpile: true, timeoutMs: 12000 }) } finally { ctx.signal.removeEventListener('abort', stop) }
     const gave = reach.note(hunt, ctx.getFeet?.())
+    // A hunt that got nothing says which source it was and why, each time (it was silent until the source was given up).
+    if (!gave && hunt?.target && !(hunt.foodGained > 0) && !(hunt.hits > 0)) ctx.log?.(`プレイヤーモード: 狩りは空振り ${name(hunt.target)}#${hunt.target.runtimeId} 歩数=${hunt.steps ?? 0} 候補=${hunt.candidateCount ?? '?'}（${hunt.reason ?? '理由不明'}）`)
     if (gave) ctx.log?.(gave.chased ? `プレイヤーモード: 食料源 ${name(hunt.target)} は歩いても当てられないため、5分あけて別の食料源を探します（${hunt.reason ?? '理由不明'}）` : `プレイヤーモード: 食料源 ${name(hunt.target)} へ歩いて近づけません（${hunt.reason ?? '理由不明'}）`)
     return pending('狩りで得た肉を確認して調理します。', gave ? failed(gave.chased ? 'HUNT_NO_HIT' : 'HUNT_NOT_REACHED', { remaining: left('gather') }) : partial('FOOD_HUNT', { remaining: left('gather') }))
   }
@@ -252,7 +254,9 @@ async function provisionFood (ctx, wanted = 32) {
     // each ring are all visited before expanding to the next ring (up to 480m).
     const destination = index % 3 === 2 ? { x: origin.x + 3, z: origin.z + 9 } : spiralPoint(origin, index - Math.floor(index / 3))
     // The search trip ends as soon as a fresh food source comes into view (dragon-trip.js).
-    await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until: () => { const seen = forage.preview({ stockpile: true }); return seen.ready === true && !reach.missed(seen.target?.runtimeId) } })
+    let found = null
+    await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until: () => { const seen = forage.preview({ stockpile: true }); if (seen.ready !== true || reach.missed(seen.target?.runtimeId)) return false; found = seen; return true } })
+    if (found) ctx.log?.(`プレイヤーモード: 食料源 ${name(found.target)}#${found.target?.runtimeId} が見えたため探す移動をやめました（${Math.round(found.distance ?? 0)}m）`)
     if (!ctx.cancelled()) state.foodSearch = index + 1
   }
   return pending('畑の成長を待ちながら、周囲の食料源を探します。')
