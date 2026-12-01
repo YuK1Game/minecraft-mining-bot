@@ -217,7 +217,7 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
     }
     return { target, clicked: click, face, clickPos: { x: 0.5 + normal.x * 0.5, y: 0.5 + normal.y * 0.5, z: 0.5 + normal.z * 0.5 }, point, blockRuntimeId: support.runtimeId, expectedBlock, slot, raw }
   }
-  const housePlan = createHousePlan({ session, slotItem, crafting, world, overlapsPlayer, players, sightError: (eye, point, clicked) => interactionSightError(pos => world.getBlock(pos.x, pos.y, pos.z), eye, point, clicked) })
+  const housePlan = createHousePlan({ session, slotItem, crafting, world, overlapsPlayer, players, sightError: (eye, point, clicked, options) => interactionSightError(pos => world.getBlock(pos.x, pos.y, pos.z), eye, point, clicked, options) })
   const interactionScope = state => JSON.stringify([state.profile ?? null, state.realm?.id ?? null, state.dimension, state.connectionId ?? null, state.startedAt ?? null, state.runtimeEntityId ?? null, state.lifecycle?.deathId ?? null])
   // The received World survives behavior reloads. Keep only bounded, scoped
   // chest-pair evidence on it; a reconnect never borrows an earlier pair.

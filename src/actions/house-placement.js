@@ -99,7 +99,7 @@ function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, 
     if (expectedBlock === 'minecraft:stone_button' && expectedProperties?.facing_direction != null && expectedProperties.facing_direction !== face) throw new Error('ボタンの支持面と向きが一致していません。')
     const eye = state.position
     if (Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z) > 4.5) throw new Error('操作対象が手の届く範囲外です。')
-    const error = sightError(eye, point, click)
+    const error = sightError(eye, point, click, intoFlow === true ? { throughRunningWater: true } : undefined)
     if (error) throw new Error(error)
     return { target, clicked: click, face, clickPos, point, blockRuntimeId: support.runtimeId, expectedBlock, slot, raw, alignFacing: alignFacing === true, holdSneak: holdSneak === true, wall: expectedBlock === 'minecraft:torch' && side, strictHouse, expectedProperties: expectedProperties ?? {}, extraCells: extraCells.map(cell => ({ position: { ...cell.position }, expectedBlock: cell.expectedBlock, properties: { ...cell.properties } })), ...(ladder ? { ladderFacing: face } : {}), ...(bottomSlab ? { bottomSlab: true } : {}), replan: () => housePlan(options) }
   }
