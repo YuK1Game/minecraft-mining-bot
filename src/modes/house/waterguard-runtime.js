@@ -209,6 +209,14 @@ async function runWaterguard (ctx, options = {}) {
   // resumed (including its mine work). It never substitutes a new diamond
   // target just because construction is waiting for another ingredient.
   if (!moving && state.materialRequest && (bootstrap || state.materialRequest.active) && (!options.capacityOnly || state.materialRequest.storage === true)) {
+    // A request the open build cannot wait on is dropped, not waited on: nothing below this line serves a request while
+    // the build is open, so a saved one held every look from then on. One watering that did not reach its water set
+    // 「water_bucket 1」 (below), and the build stood on this line with two buckets in the bag (live 2026-12-02 04:56 JST).
+    if (upgradeActive && require('./waterguard-open-request').droppable(state.materialRequest)) {
+      ctx.log?.(`水守の倉庫: 拡張中は ${state.materialRequest.name} の依頼を待たず、手持ちで施工を続けます。`)
+      delete state.materialRequest
+      return result(working('拡張中に残っていた水の依頼を取り下げ、手持ちで施工を続けます。', 'WATERGUARD_MATERIAL'))
+    }
     if (upgradeActive) return result(waiting('拡張中の外壁を閉じる材料を再確認しています。未完の開口を残して採掘へ出ません。', 'WATERGUARD_UPGRADE_MATERIAL_UNCONFIRMED'))
     const ask = state.materialRequest
     // The base has one bed: a request saved before the amount was mended (wool 48, live 2026-11-30 04:34 JST) is cut to it.
@@ -476,7 +484,7 @@ async function runWaterguard (ctx, options = {}) {
       if (chosen.storageIndex != null && !prepared.chestPairs[chosen.storageIndex].some(step => model.standing(step, ctx.getBlock))) delete state.pendingUnit
       state.failures[chosen.id] = { tries: Math.min(3, (state.failures[chosen.id]?.tries ?? 0) + 1), code: out.code, at: Date.now() }
       if (Object.keys(state.failures).length > 64) delete state.failures[Object.keys(state.failures)[0]]
-      if (out.code === 'WATERGUARD_WATER_SOURCE_UNREACHED' && force) state.materialRequest = { name: 'water_bucket', target: 1, active: true }
+      if (out.code === 'WATERGUARD_WATER_SOURCE_UNREACHED' && force && !upgradeActive) state.materialRequest = { name: 'water_bucket', target: 1, active: true }
     }
     // A cell that could not be reached under a tree: the canopy over it and beside it is cut, one part a look. The plot's
     // preparation cuts up to +4 and a cell clears only itself, so the leaves at +5 and +6 over the starter's roof stayed,
