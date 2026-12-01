@@ -146,6 +146,22 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       }
       return perform(action, position, item, () => house.useBlock({ action, position, ...(typeof open === 'boolean' ? { open } : {}) }), matches, open)
     }
+    // No walkable way to any stand: the dig-and-build way to the nearest one, as a placement has (below). From the pit
+    // beside the crafting table, 17 m south of the plot, every watering answered USE_UNREACHED two seconds apart for
+    // five minutes and the Bot did not move (live 2026-12-02 04:40-04:45 JST, feet (15317.5, 72.0, 11539.7)).
+    if (!cancelled() && ctx.hands?.block && action !== 'source-check') {
+      const nearest = candidates.find(feet => key(feet) !== key(from))
+      if (nearest) {
+        const near = () => { const at = getFeet(); return !!at && Math.hypot(at.x - nearest.x, at.y - nearest.y, at.z - nearest.z) < 0.6 }
+        const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
+        let out = null
+        try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
+        if (out?.ok && !cancelled() && useVisible(visibility, position, getFeet(), getBlock) && knownInventory(getInventory())) {
+          return perform(action, position, item, () => house.useBlock({ action, position, ...(typeof open === 'boolean' ? { open } : {}) }), matches, open)
+        }
+        if (out && !out.ok) lastWhy = out.reason ?? out.why ?? lastWhy
+      }
+    }
     return answer('blocked', 'WATERGUARD_USE_UNREACHED', { reason: lastWhy })
   }
   async function refill () {
