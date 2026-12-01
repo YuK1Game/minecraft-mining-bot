@@ -15,6 +15,7 @@ const key = at => `${at.x},${at.y},${at.z}`
 const source = block => block?.known === true && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && block.properties?.liquid_depth === 0 && Array.isArray(block.extra) && !block.extra.length
 const knownInventory = inventory => inventory?.known === true && inventory.uncertain !== true && Array.isArray(inventory.items)
 const count = (inventory, name) => (inventory?.items ?? []).filter(item => item.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0)
+const STATION = /^minecraft:crafting_table$/
 const normalize = step => step.kind !== 'ground' ? step : { ...step, kind: 'place', intoFlow: true, dependencies: [], expectedCells: [{ id: step.id, position: step.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {} }] }
 
 // How a cell of the plot is mined: leaves and vines as a tree's way, logs as wood, and every other block as levelling
@@ -304,7 +305,10 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // And the Bot's own torch (the base's lighting, player-base-lighting.js) standing where the blueprint puts something
     // else: a torch on the plot's ground at (15325, 78, 11510) held the first floor slab of the expansion 「WATERGUARD_
     // TARGET_OCCUPIED」 three times, and the build stood for twenty-four minutes (live 2026-11-30 12:33-12:57 JST).
-    const stray = block => block?.known === true && !block.extra?.length && (/^minecraft:(?:cobblestone|dirt|coarse_dirt|cobbled_deepslate|torch)$/.test(block.name ?? '') || site.cuttable(block) || site.ground(block)) && !step.expectedCells.some(c => model.matchesCell(c, block))
+    // …and its crafting table: set down on the inner wall at (15339, 80, 11511), where torch-9 goes, it was
+    // WATERGUARD_TARGET_OCCUPIED three times over (live 2026-12-02 08:42 JST). A table holds nothing; a furnace or a
+    // chest may, and is not touched.
+    const stray = block => block?.known === true && !block.extra?.length && (/^minecraft:(?:cobblestone|dirt|coarse_dirt|cobbled_deepslate|torch|crafting_table)$/.test(block.name ?? '') || site.cuttable(block) || site.ground(block)) && !step.expectedCells.some(c => model.matchesCell(c, block))
     const clearable = block => clearableSitePlant(block) || stray(block)
     for (const cell of step.expectedCells) {
       const block = read(getBlock, cell.position)
@@ -318,7 +322,15 @@ async function executeWaterguardStep (ctx, given, options = {}) {
           if (!await approach.go(feet) || !clearable(read(getBlock, cell.position))) continue
           const named = read(getBlock, cell.position)?.name ?? ''
           cleared = await house.mine(mineTarget(cell.position, named)) && plainAir(read(getBlock, cell.position))
-          break
+          // The next stand when this one's mining was refused: from the floor two below, the scaffold dirt in the top
+          // row's cell (15327, 81, 11505) was 「射程内の採掘面への視線が遮られているか、未取得です」 79 times in five
+          // minutes, the first stand alone tried each time (live 2026-12-02 08:37-08:42 JST, stairs-2-3-0).
+          if (cleared) break
+        }
+        // No stand mined it: the levelling's own way to the block, which digs and stacks to a cell in reach and sight.
+        if (!cleared && !cancelled() && stray(read(getBlock, cell.position)) && !STATION.test(read(getBlock, cell.position)?.name ?? '')) {
+          const cut = await executeWaterguardStep(ctx, { id: `clear:${key(cell.position)}`, kind: 'cut', position: cell.position, cells: [cell.position], expectedCells: [], dependencies: [], origin }, { ...options, origin })
+          cleared = cut.status === 'completed' && plainAir(read(getBlock, cell.position))
         }
         if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED')
       }

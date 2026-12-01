@@ -1,0 +1,31 @@
+'use strict'
+
+// A block of the Bot's own left in a cell of the blueprint is cleared before that cell is built
+// (src/modes/house/waterguard-place.js `place`, `stray`).
+// Live 2026-12-02 08:37-08:42 JST: only two steps were in turn and neither could be done. stairs-2-3-0 had the scaffold
+// dirt of the way up in its cell (15327, 81, 11505): mined from the first stand only, the floor two below, 「射程内の
+// 採掘面への視線が遮られているか、未取得です」 79 times. torch-9 had the Bot's crafting table in its cell
+// (15339, 80, 11511): WATERGUARD_TARGET_OCCUPIED, a table being nothing the build would clear.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+
+const place = fs.readFileSync(path.join(__dirname, '../src/modes/house/waterguard-place.js'), 'utf8')
+const mining = fs.readFileSync(path.join(__dirname, '../src/actions/mining.js'), 'utf8')
+
+test('every stand is tried for a stray block, then the levelling\'s own way to it', () => {
+  const loop = place.slice(place.indexOf('cleared = await house.mine(mineTarget(cell.position, named))'), place.indexOf("if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED')"))
+  assert.match(loop, /if \(cleared\) break/)
+  assert.doesNotMatch(loop, /\n\s+break\r?\n/, 'no unconditional break after the first stand')
+  assert.match(loop, /kind: 'cut', position: cell\.position/)
+})
+
+test('the Bot\'s crafting table in a cell of the blueprint is cleared; a furnace or a chest is not', () => {
+  const stray = /const stray = block => .*\/\^minecraft:\(\?:([a-z_|]+)\)\$\//.exec(place)
+  assert.ok(stray, 'the stray rule is found')
+  const names = stray[1].split('|')
+  assert.ok(names.includes('crafting_table') && names.includes('dirt') && names.includes('torch'))
+  assert.ok(!names.includes('furnace') && !names.includes('chest'))
+  assert.equal(mining.split("plotTree || name === 'torch' || name === 'crafting_table'").length, 3, 'the levelling digs it, and says so when it does not')
+})

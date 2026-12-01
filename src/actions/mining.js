@@ -343,8 +343,9 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     const levelRule = target.accessPreparation === 'site_levelling' ? levellingRule(block.name) : null
     const plotTree = ['WOOD_HARVEST_DISABLED', 'LEAF_HARVEST_DISABLED'].includes(harvestRule.reason)
     // A torch on the plot is the Bot's own lighting; the build that asks for it by name puts its own block there next.
-    const levelling = (levelRule?.kind === 'dig' || levelRule && (plotTree || name === 'torch')) && block.name === target.expectedName && block.protected !== true && !block.protectionSource && !isProtected(target, state, block)
-    if (target.accessPreparation === 'site_levelling' && !levelling) throw new Error(`整地では掘らないブロックです: ${name}（${levelRule?.kind === 'dig' || plotTree || name === 'torch' ? '保護されているか、受信した種類が変わりました' : levelRule?.reason ?? '不明'}）`)
+    // So is a crafting table (it holds nothing): the build asks for it only when it stands in a cell of the blueprint.
+    const levelling = (levelRule?.kind === 'dig' || levelRule && (plotTree || name === 'torch' || name === 'crafting_table')) && block.name === target.expectedName && block.protected !== true && !block.protectionSource && !isProtected(target, state, block)
+    if (target.accessPreparation === 'site_levelling' && !levelling) throw new Error(`整地では掘らないブロックです: ${name}（${levelRule?.kind === 'dig' || plotTree || name === 'torch' || name === 'crafting_table' ? '保護されているか、受信した種類が変わりました' : levelRule?.reason ?? '不明'}）`)
     if (levelling && levelRule.needs === 'pickaxe' && pickTier(state) < levelRule.tier) throw new Error(`適切なツルハシの装備を確認できません: ${name}`)
     if (!farmHarvest && !endTarget && !quarry && !levelling && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
     if (clearance && (block.name !== 'minecraft:stone' || block.runtimeId !== target.expectedRuntimeId || block.protected === true || block.protectionSource || block.natural === false || isProtected(target, state, block))) throw new Error('Stone clearance target changed or is protected')
