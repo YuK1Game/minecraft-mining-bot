@@ -14,11 +14,12 @@ concurrency:
   cancel-in-progress: true
 jobs:
   regression:
-    name: Node 24 / ${{ matrix.os }} / safety regressions
+    name: Node 24 / ${{ matrix.os }} / ${{ matrix.lane }} regressions
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        lane: [review, player]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -31,11 +32,12 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run check
-      - name: New safety tests and existing compatibility tests
-        run: npm run test:review
-      - name: Player mode lane (the return to the base; every test must run and pass)
-        run: npm run test:player
+      # Independent jobs keep player evidence available when review fails,
+      # and vice versa. A failure still fails its job and the whole workflow.
+      - name: Strict ${{ matrix.lane }} lane
+        run: npm run test:${{ matrix.lane }}
       - name: Synthetic combat budget benchmark (not live Realm)
+        if: matrix.lane == 'review'
         run: npm run benchmark:combat
   # The complete suite, compared with the base commit. It runs in three parts
   # on separate machines, and the base commit's report is kept between runs:
