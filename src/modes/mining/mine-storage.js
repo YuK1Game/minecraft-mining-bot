@@ -9,6 +9,8 @@ const { completed, blocked, failed, interrupted } = require('../return/return-re
 const { key, air, solid, bottomSlab, confirmed, bare, held } = require('./mine-observed')
 const { cargo, capacityCargo, occupied, isCargo, RETAIN } = require('./mine-carry')
 
+const ROUNDS = 3, SETTLE_MS = 400
+
 function createMineStorage (ctx, actions) {
   const stopped = () => ctx.cancelled() || ctx.signal?.aborted
   const memory = ctx.shared.playerChestMemory ??= { seen: new Map() }
@@ -24,13 +26,24 @@ function createMineStorage (ctx, actions) {
   const registry = () => ctx.memory.early.mine.branch.storage ??= { pairs: {} }
   async function stand (pair) {
     const p = pair.positions[0], facing = pair.facing, tries = []
-    for (const offset of [1, 2]) {
-      const x = p.x + facing.x * offset, z = p.z + facing.z * offset, floor = actions.block({ x, y: p.y - 1, z })
-      if (!solid(floor) || !air(actions.block({ x, y: p.y, z })) || !air(actions.block({ x, y: p.y + 1, z }))) { tries.push(`${x},${z}:立てないマス`); continue }
-      const out = await actions.walk({ x: x + 0.5, y: p.y - (bottomSlab(floor) ? 0.5 : 0), z: z + 0.5 })
-      if (confirmed(out)) return out
-      if (stopped()) return stoppedResult()
-      tries.push(`${x},${z}:${String(out?.code ?? '?').replace(/^MINE_/, '')}${out?.detail ? `/${String(out.detail).slice(0, 60)}` : ''}`)
+    // The walk is tried again from where the server has put the body: the first try's end was 0.3 m short of the
+    // cell by the server's count (its position proof answered POSITION_NOT_FOUND), the second cell's walk met the
+    // correction, and the stand was given up for a minute each time (live 2026-12-01 14:17, 14:30, 14:32 JST, feet
+    // (15280.75, 31.5, 11552.69) for the cell 15280,11552).
+    const pause = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
+    for (let round = 0; round < ROUNDS; round++) {
+      if (round > 0) { await pause(SETTLE_MS); if (stopped()) return stoppedResult() }
+      let walked = false
+      for (const offset of [1, 2]) {
+        const x = p.x + facing.x * offset, z = p.z + facing.z * offset, floor = actions.block({ x, y: p.y - 1, z })
+        if (!solid(floor) || !air(actions.block({ x, y: p.y, z })) || !air(actions.block({ x, y: p.y + 1, z }))) { tries.push(`${x},${z}:立てないマス`); continue }
+        const out = await actions.walk({ x: x + 0.5, y: p.y - (bottomSlab(floor) ? 0.5 : 0), z: z + 0.5 })
+        walked = true
+        if (confirmed(out)) return out
+        if (stopped()) return stoppedResult()
+        tries.push(`${x},${z}:${String(out?.code ?? '?').replace(/^MINE_/, '')}${out?.detail ? `/${String(out.detail).slice(0, 60)}` : ''}`)
+      }
+      if (!walked) break
     }
     // Why no stand was reached is said each time: the wait alone named neither the cell nor the walk's answer.
     const feet = ctx.getFeet?.(), detail = tries.join(' ')

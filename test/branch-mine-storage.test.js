@@ -6,7 +6,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { createMineGeometry } = require('../src/modes/mining/mine-geometry')
 const { createMineStorage } = require('../src/modes/mining/mine-storage')
 
-function fixture (t, slots = 54, homeStock = false) {
+function fixture (t, slots = 54, homeStock = false, walk = null) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mine-storage-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const plan = createMineGeometry({ scope: { profile: 'p', realmId: 'r', dimension: 'overworld' }, anchor: { x: 0, z: 0 }, surfaceY: 64, upperY: 16, lowerY: -54 })
@@ -40,7 +40,7 @@ function fixture (t, slots = 54, homeStock = false) {
     } }
   }
   const done = (code, evidence) => ({ status: 'completed', code, serverConfirmed: true, evidence })
-  const actions = { inventory: () => inventory, block: p => getBlock(p.x, p.y, p.z), walk: async () => done('AT'), confirmPosition: async () => done('AT'), done, save: async () => true }
+  const actions = { inventory: () => inventory, block: p => getBlock(p.x, p.y, p.z), walk: walk ?? (async () => done('AT')), confirmPosition: async () => done('AT'), done, save: async () => true }
   return { plan, inventory, storage: createMineStorage(ctx, actions), transfers: () => transfers, opens: () => opens }
 }
 
@@ -81,4 +81,23 @@ test('a draining capacity deposit empties every offered stack in one visit inste
     const left = f.inventory.items.filter(item => item.count > 0).length
     assert.equal(left, drain ? 0 : 30)
   }
+})
+
+// Live 2026-12-01 14:17, 14:30, 14:32 JST: the walk to the chest's stand ended 0.3 m short by the server's count, the
+// second cell's walk met the correction, and the visit was given up for a minute. Before: one try per cell.
+test('a stand the server did not confirm is walked to again from where the body now is', async t => {
+  let walks = 0
+  const f = fixture(t, 54, false, async () => ++walks < 3 ? { status: 'blocked', code: 'MINE_POSITION_UNCONFIRMED', serverConfirmed: false, detail: 'no proof POSITION_NOT_FOUND' } : { status: 'completed', code: 'AT', serverConfirmed: true })
+  const result = await f.storage.deposit(f.plan, { layer: 'upper', keep: { diamond: 3 } })
+  assert.equal(result.code, 'MINE_CARGO_STORED')
+  assert.equal(walks, 3, 'both cells once, then the first again')
+})
+
+test('a stand that is never confirmed is given up after three rounds, with what each walk answered', async t => {
+  let walks = 0
+  const f = fixture(t, 54, false, async () => { walks++; return { status: 'blocked', code: 'MINE_POSITION_UNCONFIRMED', serverConfirmed: false, detail: 'no proof POSITION_NOT_FOUND' } })
+  const result = await f.storage.deposit(f.plan, { layer: 'upper', keep: { diamond: 3 } })
+  assert.equal(result.code, 'MINE_CHEST_ACCESS_UNCONFIRMED')
+  assert.match(result.detail, /POSITION_UNCONFIRMED\/no proof POSITION_NOT_FOUND/)
+  assert.equal(walks, 6)
 })
