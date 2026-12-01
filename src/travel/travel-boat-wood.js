@@ -9,4 +9,13 @@ function gatherBoatLogs (shared) {
   return shared?.playerWanted !== true
 }
 
-module.exports = { gatherBoatLogs }
+// Whether a trip makes a boat at all. Nothing in the Bot rides one: the boat is part of the long-travel kit carried
+// for the operator. In player play every trip that set out with logs in the bag made a new one (five planks), the
+// mine's store took it, and the next trip made the next: 27 boats filled the 54 slots of the mine's large chest at
+// (15279, 32, 11552) and the cargo could not be put away, while the base's expansion waited for 13 logs (live
+// 2026-12-01 16:13 - 12-02 00:12 JST, owner: 「めっちゃボートあるけどなんで？」).
+function makesBoat (shared) {
+  return shared?.botMode !== 'player'
+}
+
+module.exports = { gatherBoatLogs, makesBoat }

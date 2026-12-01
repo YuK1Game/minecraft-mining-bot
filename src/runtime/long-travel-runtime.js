@@ -488,7 +488,7 @@ function createLongTravelRuntime (rt) {
     return { ok: true, got }
   }
   async function travelMakeBoat (signal) {
-    if (rt.host.shared.botMode === 'player') return playerTravelCrafting().makeBoat(signal)
+    if (!rt.require('./travel/travel-boat-wood').makesBoat(rt.host.shared)) return { ok: false, reason: 'BOAT_UNUSED' }
     const items = () => rt.working().inventory?.items ?? []
     if (items().some(i => /_boat$/.test(i.name ?? '') && i.count > 0)) return { ok: true, have: true }
     if (!rt.longTravelLogAllowance()) return { ok: false, reason: 'NO_ALLOWANCE' }
