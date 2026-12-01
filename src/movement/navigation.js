@@ -206,6 +206,23 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     return contact
   }
 
+  // The lip of a half-high step (a stair's lower step, a slab): the feet half a block up, an edge of the body on a
+  // received shape whose top is at the feet, everything else under the body empty. Only for the half drop below: the
+  // whole-block skin stays with complete cubes (knownUnitSupportOrAir).
+  function knownHalfStepOrAir (position) {
+    const y = Math.floor(position.y - CONTACT_EPSILON)
+    if (Math.abs(position.y - y - 0.5) > CONTACT_EPSILON) return false
+    let contact = false
+    for (let x = Math.floor(position.x - HALF_WIDTH + 1e-9); x <= Math.floor(position.x + HALF_WIDTH - 1e-9); x++) for (let z = Math.floor(position.z - HALF_WIDTH + 1e-9); z <= Math.floor(position.z + HALF_WIDTH - 1e-9); z++) {
+      const support = geometryBlockAt({ x, y, z })
+      if (HAZARD.test(support.name) || isWater(support)) return false
+      if (support.shapes.length === 0) continue
+      if (!/_(?:stairs|slab)$/.test(support.name)) return false
+      const held = support.shapes.some(box => Math.abs(y + box[4] - position.y) <= CONTACT_EPSILON && x + box[0] < position.x + HALF_WIDTH && x + box[3] > position.x - HALF_WIDTH && z + box[2] < position.z + HALF_WIDTH && z + box[5] > position.z - HALF_WIDTH)
+      if (held) contact = true
+    }
+    return contact
+  }
   function standAt (position) {
     if (!bodyFree(position)) return null
     // A collision-free water block is not dry land. Without this check the
@@ -361,7 +378,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     if (partialDrop) {
       try {
         const horizontal = horizontalDistance(origin, target)
-        if (initialState.onGround !== true || initialState.isInWater || initialState.isInLava || target.y == null || Math.abs(origin.y - target.y - 1) > CONTACT_EPSILON || horizontal < 0.2 || horizontal > 1.2 || fullFootprintSupport(origin) || !knownUnitSupportOrAir(origin) || !physics.hasSupport(origin) || !bodyFree(origin, CONTACT_EPSILON) || !standAt(target) || !fullFootprintSupport(target)) return empty('Partial ledge descent lacks bounded known support')
+        if (initialState.onGround !== true || initialState.isInWater || initialState.isInLava || target.y == null || Math.abs(origin.y - target.y - 1) > CONTACT_EPSILON && Math.abs(origin.y - target.y - 0.5) > CONTACT_EPSILON || horizontal < 0.2 || horizontal > 1.2 || fullFootprintSupport(origin) || !(Math.abs(origin.y - target.y - 0.5) <= CONTACT_EPSILON ? knownHalfStepOrAir(origin) : knownUnitSupportOrAir(origin)) || !physics.hasSupport(origin) || !bodyFree(origin, CONTACT_EPSILON) || !standAt(target) || !fullFootprintSupport(target)) return empty('Partial ledge descent lacks bounded known support')
         const route = { ready: true, origin, target: copy(target), waypoints: [{ position: copy(target), action: 'walk', medium: 'land' }], partialDrop: true, predictionOnly: true, serverConfirmed: false, avoidance: circles }
         const stepper = createStepper(route, initialState, { maxTicks: 40, sprint: false })
         const trace = [copy(origin)]

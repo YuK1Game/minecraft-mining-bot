@@ -55,8 +55,20 @@ function overWater (block, feet) {
   return false
 }
 
-// No walk is planned from here: one of the two rims.
-const adrift = (block, feet) => onRim(block, feet) || overWater(block, feet)
+// The lip of a half-high step: the feet half a block up on an edge of a stair's lower step or a slab, the body's centre
+// over an empty cell with a floor half a block below. The same refusal as on a whole block's rim, and the same way off:
+// the navigation's short drop, here half a block (navigation.js `partialDrop`, `knownHalfStepOrAir`).
+// Real Realm 2026-12-02 04:56-05:17 JST: on the lip of the outer wall's stairs (15325, 79, 11507..11508), feet
+// (15326.127, 79.5, 11507.923) over the floor slabs' tops at y 79; for 21 minutes every walk and every dig-and-stack
+// route answered 「The starting footprint has no known safe support」 and the build stood.
+function onHalfLip (block, feet) {
+  if (!finite(feet) || Math.abs(feet.y - Math.floor(feet.y) - 0.5) > 0.01) return false
+  const x = Math.floor(feet.x), y = Math.floor(feet.y), z = Math.floor(feet.z), own = block(x, y, z), below = block(x, y - 1, z)
+  return own?.known === true && own.boundingBox !== 'block' && below?.known === true && below.boundingBox === 'block'
+}
+
+// No walk is planned from here: one of the rims.
+const adrift = (block, feet) => onRim(block, feet) || overWater(block, feet) || onHalfLip(block, feet)
 
 // The shore step's own frame guard: every frame dry. Without one the runtime gives a move that reads water the swim's
 // guard, which ends it while any hostile is near; this step never leaves dry ground, as no ordinary walk does.
@@ -77,6 +89,16 @@ function footings (block, feet, toward = null) {
   const floor = (x, y, z) => { const found = block(x, y, z); return found?.known === true && found.boundingBox === 'block' && !low(found) }
   const room = (x, y, z) => floor(x, y - 1, z) && air(x, y, z) && air(x, y + 1, z)
   const cost = stand => toward && Number.isFinite(toward.x) && Number.isFinite(toward.z) ? Math.hypot(stand.x - toward.x, stand.z - toward.z) : Math.hypot(stand.x - feet.x, stand.z - feet.z)
+  if (onHalfLip(block, feet)) {
+    // Half a block down: the own cell and the cells beside it that have a floor at the cell's own height.
+    const y = Math.floor(feet.y), half = []
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const x = Math.floor(feet.x) + dx, z = Math.floor(feet.z) + dz, flat = Math.hypot(x + 0.5 - feet.x, z + 0.5 - feet.z)
+      if (flat < NEAR || flat > FAR || !room(x, y, z)) continue
+      half.push({ target: { x: x + 0.5, y, z: z + 0.5 }, options: { partialDrop: true, maxDistance: 2, maxTicks: 40 } })
+    }
+    return half.sort((a, b) => cost(a.target) - cost(b.target)).slice(0, TRIES)
+  }
   const level = [], lower = []
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
     const x = at.x + dx, z = at.z + dz, flat = Math.hypot(x + 0.5 - feet.x, z + 0.5 - feet.z)
@@ -88,4 +110,4 @@ function footings (block, feet, toward = null) {
   return [...level.sort(near), ...lower.sort(near)].slice(0, TRIES)
 }
 
-module.exports = { onRim, overWater, adrift, footings }
+module.exports = { onRim, overWater, onHalfLip, adrift, footings }
