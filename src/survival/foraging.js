@@ -419,7 +419,9 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
           const entry = memory(target)
           if (entry.hits >= 12) { entry.hits = 0; cooldown(target, 60000, 'target_hit_budget'); continue }
           const preview = await call(run, () => combat.previewHunt(String(idOf(target))))
-          if (preview?.ready && spatial(observation.state.position, target.position) <= 2.8) {
+          // In reach by the preview's own measure, the eye to its aim point (combat.js plan, hunt-aim.js): measured to
+          // the feet, an animal down a bank was never "near" though the swing reached its back.
+          if (preview?.ready && (Number.isFinite(preview.distance) ? preview.distance : spatial(observation.state.position, target.position)) <= 2.8) {
             if (status.hits >= maxHits) { status.reason = 'このbatchの攻撃上限に達しました。'; break }
             // Between two hits the Bot stands only beside an animal its throw and flight leave in reach of the next
             // swing; otherwise it closes in now, by the walk below (prey-lead.js).

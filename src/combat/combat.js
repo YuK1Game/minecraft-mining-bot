@@ -117,7 +117,9 @@ function createCombat ({ client, getState, world, entities, crafting, getInput, 
     if (purpose === 'emergency' && (!(entity.entityType === 'minecraft:zombie' || allowEmergencySpider && state.health > 10 && entity.entityType === 'minecraft:spider' || allowEmergencyCreeper && state.health > 6 && entity.entityType === 'minecraft:creeper' && threatRadius(entity) === 8) || entity.uniqueId == null)) throw new Error('緊急自衛は個体を確認した対象だけに限定しています。')
     if (entity.runtimeId === String(state.runtimeEntityId) || entity.entityType === 'minecraft:player') throw new Error('自分やプレイヤーは攻撃できません。')
     if (entity.alive !== true || entity.positionKnown !== true || !finite(entity.position) || entity.dimension !== state.dimension) throw new Error('対象の現在位置・生存状態・次元を確認できません。')
-    const aimPoint = { ...entity.position, y: entity.position.y + (BODY_AIM_HEIGHTS.get(entity.entityType) ?? 0.3) }
+    // A food animal lower than the Bot is aimed at near the top of its body (hunt-aim.js); everything else as before.
+    const usualAim = BODY_AIM_HEIGHTS.get(entity.entityType) ?? 0.3
+    const aimPoint = { ...entity.position, y: entity.position.y + (purpose === 'hunt' ? require('./hunt-aim').huntAimHeight(entity.entityType, state.position.y - entity.position.y, usualAim) : usualAim) }
     const distance = Math.hypot(aimPoint.x - state.position.x, aimPoint.y - state.position.y, aimPoint.z - state.position.z)
     if (distance > maxDistance) throw new Error(`対象が安全な近接範囲${maxDistance}ブロックの外にいます。`)
     const steps = Math.max(1, Math.ceil(distance / 0.05))
