@@ -270,13 +270,15 @@ function createMineActions (ctx) {
     // Navigator settles inside its arrival radius. A body at most 0.2m
     // from the cell centre still fits its full floor; verify that actual
     // working pose, without claiming the requested centre was received.
-    if (Math.hypot(feet.x - to.x, feet.z - to.z) > 0.2 || Math.abs(feet.y - to.y) > 0.12) return wait('MINE_POSITION_UNCONFIRMED', 'position_changed')
+    const at = v => [v.x, v.y, v.z].map(n => Number(n).toFixed(2)).join(',')
+    // Each way of not confirming says which it was (the three read alike in the log, and the chest's stand failed unexplained).
+    if (Math.hypot(feet.x - to.x, feet.z - to.z) > 0.2 || Math.abs(feet.y - to.y) > 0.12) return wait('MINE_POSITION_UNCONFIRMED', 'position_changed', { detail: `off ${at(feet)}` })
     const observed = { x: feet.x, y: feet.y, z: feet.z }
     const proof = await ctx.runtime.mineConfirmPosition?.(observed, { signal: ctx.signal, radius: 0.12, operationId: 'branch-mine:walk' })
     if (!same(scope)) return interrupted('MINE_SCOPE_CHANGED')
     const current = ctx.getFeet?.()
     const stable = current && Math.hypot(current.x - observed.x, current.y - observed.y, current.z - observed.z) <= 0.12
-    return proof?.serverConfirmed === true && stable ? done('MINE_POSITION_RECEIVED', { position: observed, destination: to, proof }) : wait('MINE_POSITION_UNCONFIRMED', 'position_changed')
+    return proof?.serverConfirmed === true && stable ? done('MINE_POSITION_RECEIVED', { position: observed, destination: to, proof }) : wait('MINE_POSITION_UNCONFIRMED', 'position_changed', { detail: stable ? `no proof ${proof?.code ?? proof?.reason ?? proof?.status ?? '-'}` : `moved ${at(observed)}>${current ? at(current) : '?'}` })
   }
   async function walk (to) {
     const scope = scopeOf(ctx)

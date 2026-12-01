@@ -30,11 +30,11 @@ function createMineStorage (ctx, actions) {
       const out = await actions.walk({ x: x + 0.5, y: p.y - (bottomSlab(floor) ? 0.5 : 0), z: z + 0.5 })
       if (confirmed(out)) return out
       if (stopped()) return stoppedResult()
-      tries.push(`${x},${z}:${out?.code ?? '?'}${out?.detail ? `/${out.detail}` : ''}`)
+      tries.push(`${x},${z}:${String(out?.code ?? '?').replace(/^MINE_/, '')}${out?.detail ? `/${String(out.detail).slice(0, 60)}` : ''}`)
     }
     // Why no stand was reached is said each time: the wait alone named neither the cell nor the walk's answer.
     const feet = ctx.getFeet?.(), detail = tries.join(' ')
-    ctx.log?.(`採掘場: チェスト ${p.x},${p.y},${p.z} の前に立てません（${detail}・足元 ${feet ? [feet.x, feet.y, feet.z].map(v => Number(v).toFixed(2)).join(',') : '?'}）`)
+    ctx.log?.(`採掘場: チェスト ${p.x},${p.y},${p.z} の前に立てません（足元 ${feet ? [feet.x, feet.y, feet.z].map(v => Number(v).toFixed(2)).join(',') : '?'}・${detail.slice(0, 180)}）`)
     return wait('MINE_CHEST_ACCESS_UNCONFIRMED', 'position_changed', { detail })
   }
   async function inspect (pair) {
