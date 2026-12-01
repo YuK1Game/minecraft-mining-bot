@@ -124,3 +124,24 @@ test('a chase that ends nearer its source each time is progress, not a miss', ()
   for (let i = 0; i <= CHASES && !gave; i++) gave = reach.note(hunt, { x: 10, y: 64, z: 0 })
   assert.equal(gave?.chased, true)
 })
+
+// Live 2026-12-01 18:51-20:06 JST: 102 of 154 hunts that gained nothing were at animals 16 m and more away, each
+// refused where the Bot stood and tried again from there.
+test('a source beyond the hunt\'s own walk is walked up to first, once a minute; a walk that brings the Bot no nearer is a miss', () => {
+  const { HUNT_M, APPROACH_MS } = require('../src/modes/dragon-food-reach')
+  let at = 1e6
+  const shared = {}, reach = () => foodReach(shared, { now: () => at })
+  const far = { runtimeId: '31', name: 'minecraft:sheep', position: { x: 30, y: 70, z: 0 } }, feet = { x: 0, y: 64, z: 0 }
+  assert.equal(reach().far({ ...far, position: { x: HUNT_M - 1, y: 64, z: 0 } }, feet), false, 'within the hunt\'s own walk')
+  assert.equal(reach().far(far, feet), true)
+  assert.equal(reach().approached(far, feet, { x: 21, y: 66, z: 0 }), null, 'nearer: not a miss')
+  assert.equal(reach().far(far, { x: 21, y: 66, z: 0 }), false, 'hunted from here, not walked to again at once')
+  at += APPROACH_MS
+  assert.equal(reach().far(far, { x: 15, y: 66, z: 0 }), true, 'the animal walked off: up to it again')
+  assert.equal(reach().approached(far, feet, { x: 1, y: 64, z: 0 }), null, 'one walk that got nowhere')
+  at += APPROACH_MS
+  assert.ok(reach().approached(far, feet, feet), `given up at ${MISSES}`)
+  assert.equal(reach().given(far.runtimeId), true)
+  at += REST_MS
+  assert.equal(reach().given(far.runtimeId), false, 'tried again after the rest')
+})

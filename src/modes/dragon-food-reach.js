@@ -22,7 +22,14 @@
 // bot is already beside it). Real Realm 2026-11-19 02:15-02:27 JST: a pig in a
 // one-deep ditch under vines; the bot walked round it for minutes, every hunt
 // "walked", so no miss was ever counted.
+//
+// A source farther off than the hunt's own walk plans (12 m) is walked up to first, over received ground
+// (hands.approach). Live 2026-12-01 18:51-20:06 JST: 154 hunts gained nothing in 45 minutes of food gathering; 102
+// of them were at animals 16 m and more away, up to 18 m above or below, each refused where the Bot stood
+// (「既知の安全な陸上中継を作れない」, NAVIGATION_NO_ROUTE) and tried again from the same place.
+// The walk is made once in APPROACH_MS for a source; one that did not bring the Bot nearer counts as a miss.
 const MISSES = 2, CHASES = 3, REST_MS = 5 * 60000, NEAR_M = 6
+const HUNT_M = 10, APPROACH_MS = 60000
 
 function foodReach (shared, { now = Date.now } = {}) {
   const held = shared.dragonFoodMiss ??= {}
@@ -63,7 +70,24 @@ function foodReach (shared, { now = Date.now } = {}) {
   }
   // The trip is over: the hunt gets its tries again from the new place.
   function walked (id) { const seen = entry(id); if (seen) { seen.tripped = true; seen.count = 0; seen.at = now() } }
-  return { given, missed, note, trip, walked }
+  const flat = (at, feet) => at && feet && [at.x, at.z, feet.x, feet.z].every(Number.isFinite) ? Math.hypot(at.x - feet.x, at.z - feet.z) : null
+  // Whether the source is walked up to before it is hunted: beyond HUNT_M, and not walked to in the last APPROACH_MS.
+  function far (target, feet) {
+    const gap = flat(target?.position, feet)
+    if (target?.runtimeId == null || gap === null || gap <= HUNT_M) return false
+    const seen = entry(target.runtimeId)
+    return !(seen && now() - (seen.approachedAt ?? -Infinity) < APPROACH_MS)
+  }
+  // The walk up to it is over: `before` and `after`, the Bot's feet. Returns the entry when this gives the source up.
+  function approached (target, before, after) {
+    const id = String(target.runtimeId), seen = held[id] ??= { count: 0, chases: 0, at: now(), tripped: false }
+    seen.approachedAt = now(); seen.at = now()
+    const was = flat(target.position, before), is = flat(target.position, after)
+    if (was !== null && is !== null && is < was - 2) { seen.count = 0; return null }
+    seen.count++
+    return seen.count === MISSES ? seen : null
+  }
+  return { given, missed, note, trip, walked, far, approached }
 }
 
-module.exports = { foodReach, MISSES, CHASES, REST_MS, NEAR_M }
+module.exports = { foodReach, MISSES, CHASES, REST_MS, NEAR_M, HUNT_M, APPROACH_MS }

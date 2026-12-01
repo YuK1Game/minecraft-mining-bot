@@ -4,7 +4,7 @@ const { createHousePorts } = require('./house/house-ports')
 const { spiralPoint } = require('./house/house-sand')
 const { approachHome } = require('./dragon-early-home')
 const { threatWait, WAIT_MS } = require('./dragon-threat-wait')
-const { foodReach } = require('./dragon-food-reach')
+const { foodReach, HUNT_M } = require('./dragon-food-reach')
 const { partial, failed, blocked } = require('./return/return-result')
 const { homeTarget, homeUse, same } = require('./dragon-home-use')
 const { createOpenStand } = require('./open-stand')
@@ -210,6 +210,16 @@ async function provisionFood (ctx, wanted = 32) {
   // Sources the hunt could not walk to are walked to once, then left alone (dragon-food-reach.js).
   const reach = foodReach(ctx.shared, { now: ctx.now })
   const name = target => String(target?.name ?? '').replace(/^minecraft:/, '')
+  // A source beyond the hunt's own walk is walked up to first (dragon-food-reach.js).
+  if (plan.ready && !reach.given(plan.target?.runtimeId) && reach.far(plan.target, feet) && typeof ctx.hands?.approach === 'function' && !ctx.cancelled()) {
+    const at = plan.target.position, before = ctx.getFeet?.() ?? feet
+    ctx.log?.(`プレイヤーモード: 食料源 ${name(plan.target)}#${plan.target.runtimeId} へ歩いて近づきます（${Math.round(plan.distance ?? 0)}m）`)
+    // Out of the home by its door first: the hops do not pass its walls (house/leave-home.js).
+    try { if (await require('./house/leave-home').leaveHome(ctx)) await ctx.hands.approach({ x: at.x, y: at.y, z: at.z }, HUNT_M) } catch { /* judged by where the Bot stands now */ }
+    const gave = reach.approached(plan.target, before, ctx.getFeet?.() ?? before)
+    if (gave) ctx.log?.(`プレイヤーモード: 食料源 ${name(plan.target)} へ歩いて近づけません（${String(ctx.hands.why?.() ?? '理由不明').slice(0, 60)}）。5分あけて別の食料源を探します`)
+    return pending('食料源へ近づいてから狩ります。', gave ? failed('HUNT_NOT_REACHED', { remaining: left('gather') }) : partial('FOOD_HUNT', { remaining: left('gather') }))
+  }
   if (plan.ready && !reach.given(plan.target?.runtimeId)) {
     const stop = () => forage.stop('食料集めを中断しました。')
     ctx.signal.addEventListener('abort', stop, { once: true })
