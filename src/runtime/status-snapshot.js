@@ -5,9 +5,8 @@
 // of rt.<name> reads or writes the closure's own variable at that moment.
 // Modules are loaded through rt.require, the require of runtime.js.
 
-const { overworldClock } = require('./world-clock')
-
 function createStatusSnapshot (rt) {
+  const { overworldClock } = rt.require('./runtime/world-clock')
   function getDashboardSnapshot (state) {
     return {
       inventoryDetails: rt.inventoryInspection.snapshot(state),

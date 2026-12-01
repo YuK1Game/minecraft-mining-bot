@@ -6,6 +6,7 @@ const { planMine,PLAN_RULES }=require('./mine-plan')
 const { planMineExtension,STACKED }=require('./mine-extension')
 const { nearest,reviveSite }=require('./mine-revive')
 const { DIRECTIONS }=require('./mine-geometry')
+const {selectedLayer}=require('./mine-layers')
 const state=require('./mine-state')
 const { at,air,solid,count,scope,live,received,save,blocked,stopped,results }=require('./mine-common')
 const { enterMine,leaveMine }=require('./mine-route')
@@ -41,7 +42,7 @@ function footprint(plan){
 function compactSite(branch){
   const {evaluation,...geometry}=branch.plan
   return {version:1,plan:structuredClone(geometry),bounds:footprint(geometry),shaft:structuredClone(branch.shaft),storage:structuredClone(branch.storage??{pairs:{}}),
-    progress:Object.fromEntries(Object.entries(branch.progress).map(([layer,p])=>[layer,{cursor:p.cursor,confirmedSteps:p.confirmedSteps,status:p.status}])),
+    progress:Object.fromEntries(Object.entries(branch.progress).map(([layer,p])=>[layer,{cursor:p.cursor,confirmedSteps:p.confirmedSteps,status:p.status,...(p.orderVersion?{orderVersion:p.orderVersion}:{}),...(p.blocked?.length?{blocked:structuredClone(p.blocked)}:{})}])),
     exhausted:branch.request?.resource??null,...(typeof branch.retiring==='string'?{retireReason:branch.retiring}:{}),...(branch.stackTried?{stackTried:true}:{})}
 }
 
@@ -231,7 +232,7 @@ async function nextMine(ctx,resource,targetHeld){
 // stack: iron or coal with the upper level worked out; the second level is planned as a lower layer is (mine-extension.js).
 async function ensureMineLayer(ctx,branch,{resource,targetHeld=1,stack=false}={}){
   if(!live(ctx))return stopped()
-  if(!stack && ['raw_iron','coal','cobblestone'].includes(resource) || branch.plan.layers.some(layer=>layer.id==='lower'))return {...results.completed('MINE_LAYER_PLANNED'),serverConfirmed:true}
+  if(!stack && selectedLayer(branch,resource))return {...results.completed('MINE_LAYER_PLANNED'),serverConfirmed:true}
   if(branch.segmentTask || branch.vein || branch.pendingAction)return blocked('MINE_EXTENSION_PENDING_WORK','未確認の施工と鉱脈の埋戻しを終えてから下層を計画します。','inventory_update')
   const before=scope(ctx),previous=branch.plan,revision=revisionOf(ctx),requestKey=JSON.stringify([resource,targetHeld,before,previous.id,previous.revision??1])
   const world=ctx.runtime.host?.()?.world??{getBlock:ctx.getBlock}
@@ -249,7 +250,7 @@ async function ensureMineLayer(ctx,branch,{resource,targetHeld=1,stack=false}={}
     // Only a complete received comparison can retire this footprint. A
     // budget, cancellation, save failure or unknown cell is never evidence
     // that its lower layer is impossible.
-    if(planned.status==='blocked' && planned.diagnostics?.unknown===0 && ['MINE_NO_OBSERVED_LOWER_ORE','MINE_NO_SAFE_RESOURCE_PLAN','MINE_SHAFT_DEPTH_EXCEEDED'].includes(planned.code))return retireMine(ctx,branch)
+    if(planned.status==='blocked' && planned.diagnostics?.unknown===0 && ['MINE_NO_OBSERVED_LOWER_ORE','MINE_NO_SAFE_RESOURCE_PLAN','MINE_SHAFT_DEPTH_EXCEEDED','MINE_LAYER_LIMIT'].includes(planned.code))return retireMine(ctx,branch)
     const cells=observationCells(planned)
     const previousSearch=branch.extensionSearch?.requestKey===requestKey?branch.extensionSearch:null
     branch.extensionSearch={requestKey,revision,status:planned.status,code:planned.code??'MINE_PLAN_PENDING',cells,terrainReceiptId:rememberPlanEvidence(world,planned.terrainReceipt),
@@ -258,8 +259,7 @@ async function ensureMineLayer(ctx,branch,{resource,targetHeld=1,stack=false}={}
     if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','下層の観測状況を保存します。','owner_released')
     return blocked(planned.code??'MINE_PLAN_PENDING','既設の上層を保持し、下層の鉱石と施工範囲を確認します。')
   }
-  // A level stacked for iron or coal is marked: those requests work it once the upper one is done (mine-controller.js).
-  if(stack)planned.plan.layers.find(layer=>layer.id==='lower').stacked=true
+  const added=planned.plan.layers.find(layer=>!previous.layers.some(old=>old.id===layer.id))
   let progress
   try{progress=state.extendMineProgress(branch.progress,{previous,plan:planned.plan})}
   catch{return blocked('MINE_EXTENSION_STATE_INVALID','既設の上層と進捗を保持できる拡張計画か確認します。','owner_released')}
@@ -270,8 +270,8 @@ async function ensureMineLayer(ctx,branch,{resource,targetHeld=1,stack=false}={}
     if(previousSearch)branch.extensionSearch=previousSearch
     return blocked('MINE_CHECKPOINT','上層を保持した下層の計画を保存します。','owner_released')
   }
-  ctx.log?.(`プレイヤーモード: 既設の上層と縦坑を保持し、下層Y${planned.plan.layers.find(layer=>layer.id==='lower').y}を追加しました`)
-  return {...results.completed('MINE_LAYER_PLANNED',{evidence:{planOnly:true,planId:planned.plan.id,revision:planned.plan.revision,addedLayer:'lower'}}),serverConfirmed:true}
+  ctx.log?.(`プレイヤーモード: 既設の採掘層と縦坑を保持し、採掘層 ${added.id}（Y${added.y}）を追加しました`)
+  return {...results.completed('MINE_LAYER_PLANNED',{evidence:{planOnly:true,planId:planned.plan.id,revision:planned.plan.revision,addedLayer:added.id}}),serverConfirmed:true}
 }
 
 async function retireMine(ctx,branch,reason=null){

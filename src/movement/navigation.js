@@ -194,7 +194,10 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
       // Received, dry passable plants with empty collision shapes (wildflowers,
       // short grass, leaf litter, flowers, etc.) are empty space beside a ledge,
       // never the contact holding the player up. Real cube contact is still required.
-      if (EMPTY_SUPPORT_PLANTS.has(support.name) && support.shapes.length === 0) continue
+      if (EMPTY_SUPPORT_PLANTS.has(support.name)) {
+        if (support.shapes.length !== 0) return false
+        continue
+      }
       // Partial initial contact is restricted to ordinary complete cubes.
       // Slabs, stairs and unreceived geometry cannot authorize this skin.
       if (support.shapes.length !== 1 || !support.shapes[0].every((value, index) => Math.abs(value - [0, 0, 0, 1, 1, 1][index]) <= 1e-9) || Math.abs(y + 1 - position.y) > CONTACT_EPSILON) return false
@@ -605,7 +608,15 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
       if (!start && circles.length && originClass?.medium === 'water' && initialState.isInLava !== true && bodyFree(roundedOrigin) && policyEdge(origin, roundedOrigin, true)) start = { ...originClass, position: copy(roundedOrigin) }
     } catch (error) { noteUnknown(roundedOrigin, error) }
     if (!start) return empty('The starting footprint has no known safe support', 'NAVIGATION_ORIGIN_UNSUPPORTED')
-    const heuristic = node => Math.abs(Math.floor(node.position.x) - goalX) + Math.abs(Math.floor(node.position.z) - goalZ) + (target.y == null ? 0 : Math.abs(node.position.y - target.y))
+    // A horizontal edge may also change height. Count its base cost once, and
+    // only the unavoidable vertical surcharge outside the goal tolerance.
+    // This remains consistent for half steps, drops and jumps (whose extra
+    // action cost is nonnegative), so a closed node need not be reopened.
+    const heuristic = node => {
+      const horizontal = Math.abs(Math.floor(node.position.x) - goalX) + Math.abs(Math.floor(node.position.z) - goalZ)
+      const vertical = target.y == null ? 0 : Math.max(0, Math.abs(node.position.y - target.y) - 0.26)
+      return Math.max(horizontal, vertical) + 0.3 * vertical
+    }
     const firstKey = key(start.position)
     const records = new Map([[firstKey, { ...start, g: 0, f: heuristic(start), parent: null, action: start.medium === 'water' ? 'swim' : 'walk', waterSurfaceY: start.surfaceY }]])
     // Best first by f; equal f in the order of entry (common/open-list.js).

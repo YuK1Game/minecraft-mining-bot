@@ -15,7 +15,7 @@ const sources = {
   safety: ['src/runtime/idle-safety-runtime.js', ...fs.readdirSync(path.join(root, 'src/runtime/idle-escape')).filter(file => file.endsWith('.js')).map(file => `src/runtime/idle-escape/${file}`)],
   userControl: ['src/runtime/user-control-runtime.js'],
   operations: ['src/runtime/runtime-operations.js', 'src/modes/dragon-ports.js', 'src/modes/mining/mine-placement-audit.js', 'src/modes/mining/mine-runtime-observe.js'],
-  travel: ['src/runtime/long-travel-runtime.js', 'src/travel/player-travel-crafting.js']
+  travel: ['src/runtime/long-travel-runtime.js', 'src/runtime/travel-relay-planner.js', 'src/travel/player-travel-crafting.js']
 }
 
 function isWriteTarget (node) {

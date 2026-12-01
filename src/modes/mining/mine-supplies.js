@@ -241,8 +241,9 @@ function createMineSupplies (ctx, actions, storage) {
     if (!actions.inventory()) return blocked('MINE_INVENTORY_UNKNOWN', { kind: 'inventory_update' })
     const id = typeof layer === 'string' ? layer : layer.id
     const branch = ctx.memory.early.mine.branch
+    request ??= branch.request
     const needs = supplyNeeds(plan, id, {
-      inventory: actions.inventory(), getBlock: actions.block, singleLayer,
+      inventory: actions.inventory(), getBlock: actions.block, singleLayer, branch, request,
       refillCobblestone: branch.refillCobblestone === true, refillTorches: branch.refillTorches === true, built: builtWork(branch)
     })
     if (!needs) return wait('MINE_SUPPLY_LAYER_INVALID')
@@ -254,7 +255,7 @@ function createMineSupplies (ctx, actions, storage) {
     // Only unopened deficits are withdrawn, and an existing supply pair is
     // physically read again. Stored estimates never masquerade as inventory.
     const deficits = Object.fromEntries(Object.entries(needs).map(([name, n]) => [name, Math.max(0, n - have(name))]).filter(([, n]) => n > 0))
-    if (Object.keys(deficits).length && branch.storage?.pairs?.[`${id}:supply`]) {
+    if (Object.keys(deficits).length && plan.storage.find(room=>room.layer===id)?.pairs.some(pair=>branch.storage?.pairs?.[pair.id])) {
       const out = await takeSupplies(ctx, branch, id, needs, storage)
       // The supply room behind a broken ladder: the ladders are made up here first (the shaft asks for them).
       if (!confirmed(out) && out?.code !== 'MINE_LADDER_SUPPLY') return out

@@ -2,6 +2,7 @@
 
 const {at,solid,standY,count,scope,live,received,save,blocked,stopped,results}=require('./mine-common')
 const {walkLayer,reachLayer}=require('./mine-route')
+const {commissioningPlan}=require('./mine-commissioning')
 
 async function reachStorage(ctx,branch,layer){
   const reached=await reachLayer(ctx,branch,layer)
@@ -41,6 +42,24 @@ async function checkStock(ctx,branch,layer){
 }
 
 async function depositMine(ctx,branch,layer,keep,options={}){
+  const commission=commissioningPlan(branch.plan,layer,{branch})
+  if(commission.pairIds.some(id=>!branch.storage?.pairs?.[id])){
+    // Capacity relief can run before requestMine's ordinary preparation. It
+    // shares the same durable commission instead of looping on the full pair.
+    const previous=ctx.mineSupplyWork
+    ctx.mineSupplyWork=true
+    let prepared
+    try{prepared=await ctx.minePorts.ensureSupplies(branch.plan,{layer,request:branch.request})}
+    finally{ctx.mineSupplyWork=previous}
+    if(!received(prepared))return prepared
+    const reached=await reachStorage(ctx,branch,layer)
+    if(!received(reached))return reached
+    const before=scope(ctx),built=await ctx.minePorts.storage.ensure(branch.plan,layer,{commission})
+    if(!live(ctx,before))return stopped()
+    if(!received(built))return built
+    branch.lobbyReady??={};branch.lobbyReady[layer]=before
+    if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','拡張した収納の確認結果を保存します。','owner_released')
+  }
   const reached=await reachStorage(ctx,branch,layer)
   if(!received(reached))return reached
   const before=scope(ctx),out=await ctx.minePorts.storage.deposit(branch.plan,{...options,layer,keep})

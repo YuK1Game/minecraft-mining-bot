@@ -322,7 +322,7 @@ function createDragonRuntime (ports) {
     if (!needOre && !branch.segmentTask && !branch.vein && !producingReserve) return buildingOnly
     const layer = branch.segmentTask?.layer ?? branch.vein?.layer ?? request.layer
     const supplies = constructionSupplies(branch.plan, layer, {
-      inventory, getBlock: p => getBlock(p.x, p.y, p.z), refillCobblestone: branch.refillCobblestone === true, built: builtWork(branch)
+      inventory, getBlock: p => getBlock(p.x, p.y, p.z), refillCobblestone: branch.refillCobblestone === true, built: builtWork(branch), branch
     })
     return waterguardKeep(record?.early?.waterguard, { ...supplies, [request.resource]: request.targetHeld })
   }

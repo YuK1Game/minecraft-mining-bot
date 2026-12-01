@@ -3,6 +3,14 @@
 const { mineSteps } = require('./mine-geometry')
 const copy = value => structuredClone(value)
 const fail = code => { throw Object.assign(new Error(code), { code }) }
+const orderVersion = (plan, layer) => layer == null ? JSON.stringify(plan.schedule ?? {}) : plan.schedule?.[layer] ?? 'legacy'
+function nextOpenCursor (cursor, blocked) {
+  for (;;) {
+    const span = blocked?.find(entry => entry.fromCursor <= cursor && entry.toCursor > cursor)
+    if (!span) return cursor
+    cursor = span.toCursor
+  }
+}
 
 function mineWorldScope (state) {
   if (typeof state?.profile !== 'string' || !state.profile || state.realm?.id == null || !String(state.realm.id) || state.dimension !== 'overworld') return null
@@ -18,7 +26,7 @@ function sameWorld (a, b) { return !!a && !!b && a.profile === b.profile && a.re
 
 function createMineState (plan, { layer = null } = {}) {
   if (!plan?.id || !plan.scope) fail('MINE_PLAN_INVALID')
-  return { version: 1, planId: plan.id, scope: copy(plan.scope), layer, cursor: 0, confirmedSteps: 0, stepCount: mineSteps(plan, { layer }).length, status: 'planned', needsRevalidation: true, receipts: [], blocked: [] }
+  return { version: 1, planId: plan.id, scope: copy(plan.scope), layer, orderVersion: orderVersion(plan, layer), cursor: 0, confirmedSteps: 0, stepCount: mineSteps(plan, { layer }).length, status: 'planned', needsRevalidation: true, receipts: [], blocked: [] }
 }
 
 // A saved cursor describes work history. It never certifies current air,
@@ -27,18 +35,23 @@ function resumeMineState (saved, { plan, scope } = {}) {
   if (!saved || saved.version !== 1 || saved.planId !== plan?.id || !sameWorld(saved.scope, scope) || !sameWorld(plan.scope, scope)) fail('MINE_STATE_SCOPE_MISMATCH')
   const steps = mineSteps(plan, { layer: saved.layer ?? null })
   if (!Number.isInteger(saved.cursor) || saved.cursor < 0 || saved.cursor > steps.length || saved.stepCount !== steps.length) fail('MINE_STATE_INVALID')
+  if ((saved.orderVersion ?? (saved.layer == null ? '{}' : 'legacy')) !== orderVersion(plan, saved.layer ?? null)) fail('MINE_STATE_ORDER_CHANGED')
+  if (saved.blocked != null && (!Array.isArray(saved.blocked) || saved.blocked.some(span => !Number.isInteger(span.fromCursor) || !Number.isInteger(span.toCursor) || span.fromCursor < 0 || span.toCursor <= span.fromCursor || span.toCursor > steps.length))) fail('MINE_STATE_INVALID')
   return { ...copy(saved), needsRevalidation: true, liveScope: null, receipts: [] }
 }
 
 function extendMineProgress (progress, { previous, plan } = {}) {
-  if (!previous?.id || previous.id !== plan?.id || !sameWorld(previous.scope, plan.scope) || previous.layers?.length !== 1 || previous.layers[0].id !== 'upper' || plan.layers?.length !== 2 || !plan.layers.some(layer => layer.id === 'lower') || progress?.lower) fail('MINE_EXTENSION_STATE_INVALID')
+  if (!previous?.id || previous.id !== plan?.id || !sameWorld(previous.scope, plan.scope) || !previous.layers?.length || plan.layers?.length !== previous.layers.length + 1) fail('MINE_EXTENSION_STATE_INVALID')
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-  const upper = value => value.filter(entry => entry.layer === 'upper')
-  if (!same(previous.site, plan.site) || !same(previous.layers[0], plan.layers.find(layer => layer.id === 'upper')) || !same(previous.segments, upper(plan.segments)) || !same(previous.storage, upper(plan.storage)) || !same(previous.shaft.columns, plan.shaft.columns) || !same(previous.shaft.ladder, plan.shaft.ladder) || !same(previous.shaft.landings, upper(plan.shaft.landings))) fail('MINE_EXTENSION_MOVED_EXISTING_WORK')
+  const oldIds = new Set(previous.layers.map(layer => layer.id)), added = plan.layers.filter(layer => !oldIds.has(layer.id))
+  if (added.length !== 1 || progress?.[added[0].id]) fail('MINE_EXTENSION_STATE_INVALID')
+  const existing = value => value.filter(entry => oldIds.has(entry.layer))
+  const fixedShaft = ({ bottomY, landings, ...fixed }) => fixed
+  if (!same(previous.site, plan.site) || !same(previous.layers, plan.layers.filter(layer => oldIds.has(layer.id))) || !same(previous.segments, existing(plan.segments)) || !same(previous.storage, existing(plan.storage)) || !same(fixedShaft(previous.shaft), fixedShaft(plan.shaft)) || !same(previous.shaft.landings, existing(plan.shaft.landings)) || previous.layers.some(layer => orderVersion(previous, layer.id) !== orderVersion(plan, layer.id))) fail('MINE_EXTENSION_MOVED_EXISTING_WORK')
   // Validate the saved upper cursor without minting new upper receipts or
   // changing its confirmed work count. Only the newly added layer starts at 0.
-  resumeMineState(progress.upper, { plan: previous, scope: previous.scope })
-  return { ...copy(progress), lower: createMineState(plan, { layer: 'lower' }) }
+  for (const layer of previous.layers) resumeMineState(progress[layer.id], { plan: previous, scope: previous.scope })
+  return { ...copy(progress), [added[0].id]: createMineState(plan, { layer: added[0].id }) }
 }
 
 function advanceMineState (state, receipt, { step, liveScope, plan = null } = {}) {
@@ -48,7 +61,7 @@ function advanceMineState (state, receipt, { step, liveScope, plan = null } = {}
   // The executor must name its observed cursor even when it already holds the
   // compact next step, so retries cannot spend the same receipt twice.
   if (receipt.cursor !== state.cursor) fail('MINE_STEP_OUT_OF_ORDER')
-  const cursor = state.cursor + 1
+  const cursor = nextOpenCursor(state.cursor + 1, state.blocked)
   return { ...state, cursor, confirmedSteps: (state.confirmedSteps ?? 0) + 1, status: cursor === state.stepCount ? (state.blocked?.length ? 'partial' : 'completed') : 'building', needsRevalidation: false, liveScope,
     receipts: [...(state.receipts ?? []).slice(-7), { stepId: step.id, cursor: state.cursor, liveScope, serverConfirmed: true, receivedAir: true, walkConfirmed: true, finishConfirmed: true,
       ...(receipt.evidence?.retainedTorchSupport ? { retainedTorchSupport: copy(receipt.evidence.retainedTorchSupport) } : {}) }] }
@@ -60,10 +73,18 @@ function skipMineSegment (state, { segmentId, code, plan, liveScope, attempts = 
   const steps = mineSteps(plan, { layer: state.layer }), current = steps[state.cursor]
   const planned = !!current && plan.closed?.includes(current.id) === true
   if (plan.id !== state.planId || !liveScope || !Number.isInteger(attempts) || !planned && attempts < 3 || current?.segmentId !== segmentId || !['branch', 'main'].includes(current.kind) || typeof code !== 'string' || !code) fail('MINE_SEGMENT_SKIP_DENIED')
-  let cursor = state.cursor
-  while (steps[cursor]?.segmentId === segmentId) cursor++
+  // Progressive mains are interleaved with branches. Record every remaining
+  // span of this segment, so later receipts never reopen a sealed main.
+  const spans = []
+  for (let index = state.cursor; index < steps.length; index++) {
+    if (steps[index].segmentId !== segmentId) continue
+    const fromCursor = index
+    while (steps[index + 1]?.segmentId === segmentId) index++
+    spans.push({ segmentId, code, attempts, ...(planned ? { planned: true } : {}), fromCursor, toCursor: index + 1, liveScope })
+  }
+  const blocked = [...(state.blocked ?? []), ...spans], cursor = nextOpenCursor(state.cursor, blocked)
   return { ...state, cursor, status: cursor === state.stepCount ? 'partial' : 'building', needsRevalidation: true, liveScope,
-    blocked: [...(state.blocked ?? []), { segmentId, code, attempts, ...(planned ? { planned: true } : {}), fromCursor: state.cursor, toCursor: cursor, liveScope }] }
+    blocked }
 }
 
 module.exports = { mineWorldScope, mineLiveScope, sameWorld, createMineState, resumeMineState, advanceMineState, skipMineSegment, extendMineProgress }

@@ -23,7 +23,7 @@ function buildShooterCircles (shooters = [], feet = null) {
 
 function buildDangerCircles (dangerZones = [], feet = null, destination = null, now = Date.now) {
   if (!Array.isArray(dangerZones) || !dangerZones.length || !feet) return []
-  const zones = activeZones(dangerZones, destination, now)
+  const zones = activeZones(dangerZones, destination, typeof now === 'function' ? now() : now)
   const out = []
   for (const zone of zones) {
     const distFromFeet = Math.hypot(zone.x - feet.x, zone.z - feet.z)

@@ -1,6 +1,8 @@
 'use strict'
 
 const { createHash } = require('node:crypto')
+const { nextLayerId, MAX_LAYERS } = require('./mine-layers')
+const { scheduleSteps } = require('./mine-schedule')
 // ladderMove permits at most 192 vertical blocks. A lower bottom-slab stand
 // is half a block below its layer Y, leaving 191 whole blocks for the shaft.
 const MAX_SHAFT_DEPTH = 191
@@ -52,11 +54,12 @@ function inSegment (segment, p) {
 
 // Y is the lowest excavated cell; the bottom slab occupies Y-1 and supports
 // feet at Y-0.5. The saved plan contains lines, never a whole terrain snapshot.
-function createMineGeometry ({ scope, anchor, direction = 'east', width = 24, length = 24, surfaceY, upperY = 16, lowerY = null, expectedDrops = {}, cargoSlots = 43 } = {}) {
+function createMineGeometry ({ scope, anchor, direction = 'east', width = 24, length = 24, surfaceY, upperY = 16, lowerY = null, expectedDrops = {}, cargoSlots = 43, progressive = false } = {}) {
   const hasLower = lowerY != null, bottomY = hasLower ? lowerY : upperY
   if (!scope?.profile || !scope.realmId || scope.dimension !== 'overworld' || !anchor || !Number.isSafeInteger(anchor.x) || !Number.isSafeInteger(anchor.z) || !DIRECTIONS[direction] || ![width, length].every(n => Number.isInteger(n) && n >= 12 && n <= MAX_SIDE) || ![surfaceY, upperY, bottomY].every(Number.isInteger) || surfaceY < upperY + 3 || hasLower && upperY < lowerY + 6 || bottomY < -60 || surfaceY > 316 || !Number.isInteger(cargoSlots) || cargoSlots < 1 || cargoSlots > 54) throw Error('MINE_GEOMETRY_INVALID')
   if (surfaceY - bottomY > MAX_SHAFT_DEPTH) throw Error('MINE_SHAFT_DEPTH_EXCEEDED')
   const plan = { version: 1, scope: copy(scope), site: { anchor: { ...anchor }, direction, width, length, surfaceY }, layers: [{ id: 'upper', y: upperY }, ...(hasLower ? [{ id: 'lower', y: lowerY }] : [])], segments: [], storage: [], finish: { floor: 'bottom_slab', torchSpacing: 6, storageTorchSpacing: 4, lightTarget: 8 }, vein: { radius: 3, maxBlocks: 32 }, ...(!hasLower ? { revision: 1, lowerPending: true } : {}) }
+  if (progressive) plan.schedule = Object.fromEntries(plan.layers.map(layer => [layer.id, 'progressive_v1']))
   const mid = Math.floor((width - 2) / 2), f = DIRECTIONS[direction], r = { x: -f.z, z: f.x }
   const add = (layer, kind, id, u0, v0, u1, v1, w, h, walkOffset = 0) => {
     const from = point(plan, u0, layer.y, v0), to = point(plan, u1, layer.y, v1)
@@ -98,17 +101,23 @@ function createMineGeometry ({ scope, anchor, direction = 'east', width = 24, le
 // An extension owns only the newly surveyed lower construction. The original
 // mine identity and every upper line, chest, doorway and shaft column survive;
 // received progress remains history and is not recertified by this change.
-function extendMineGeometry (plan, { lowerY, expectedDrops = {} } = {}) {
-  if (!plan?.id || plan.layers?.length !== 1 || plan.layers[0].id !== 'upper' || plan.shaft.bottomY !== plan.layers[0].y) throw Error('MINE_EXTENSION_INVALID')
+function extendMineGeometry (plan, { lowerY, expectedDrops = {}, resources = null, stacked = false, progressive = true } = {}) {
+  if (!plan?.id || !plan.layers?.length || plan.layers.length >= MAX_LAYERS || plan.layers[0].id !== 'upper' || plan.shaft.bottomY !== Math.min(...plan.layers.map(layer => layer.y)) || !Number.isInteger(lowerY) || lowerY > plan.shaft.bottomY - 6) throw Error('MINE_EXTENSION_INVALID')
+  const id = nextLayerId(plan)
   const candidate = createMineGeometry({ scope: plan.scope, ...plan.site, upperY: plan.layers[0].y, lowerY,
-    expectedDrops: { upper: plan.storage.find(room => room.layer === 'upper')?.estimatedDrops, ...expectedDrops } })
+    expectedDrops: { upper: plan.storage.find(room => room.layer === 'upper')?.estimatedDrops, lower: expectedDrops[id] ?? expectedDrops.lower } })
   if (candidate.layers.length !== 2) throw Error('MINE_EXTENSION_INVALID')
+  const rename = value => ({ ...value, ...(value.id ? { id: value.id.replace(/^lower(?=:|$)/, id) } : {}), ...(value.layer ? { layer: id } : {}) })
+  const layer = { ...rename(candidate.layers.find(layer => layer.id === 'lower')), ...(resources ? { resources: [...resources] } : {}), ...(stacked ? { stacked: true } : {}) }
+  const room = rename(candidate.storage.find(room => room.layer === 'lower'))
+  room.pairs = room.pairs.map(rename)
   const { evaluation, ...previous } = copy(plan)
   return { ...previous, revision: (plan.revision ?? 1) + 1, lowerPending: false,
-    layers: [...copy(plan.layers), candidate.layers.find(layer => layer.id === 'lower')],
-    segments: [...copy(plan.segments), ...candidate.segments.filter(segment => segment.layer === 'lower')],
-    storage: [...copy(plan.storage), ...candidate.storage.filter(room => room.layer === 'lower')],
-    shaft: { ...copy(plan.shaft), bottomY: lowerY, landings: [...copy(plan.shaft.landings), candidate.shaft.landings.find(landing => landing.layer === 'lower')] } }
+    ...(progressive ? { schedule: { ...plan.schedule, [id]: 'progressive_v1' } } : {}),
+    layers: [...copy(plan.layers), layer],
+    segments: [...copy(plan.segments), ...candidate.segments.filter(segment => segment.layer === 'lower').map(rename)],
+    storage: [...copy(plan.storage), room],
+    shaft: { ...copy(plan.shaft), bottomY: lowerY, landings: [...copy(plan.shaft.landings), rename(candidate.shaft.landings.find(landing => landing.layer === 'lower'))] } }
 }
 
 function mineSteps (plan, { layer = null } = {}) {
@@ -117,7 +126,7 @@ function mineSteps (plan, { layer = null } = {}) {
   for (const segment of plan.segments) if (layer == null || segment.layer === layer) {
     for (let offset = 0; offset < lineLength(segment); offset += 3) result.push({ id: `${segment.id}:${offset}`, segmentId: segment.id, layer: segment.layer, kind: segment.kind, offset, count: Math.min(3, lineLength(segment) - offset) })
   }
-  return result
+  return scheduleSteps(plan, layer, result)
 }
 
 function stepCells (plan, step) {
@@ -189,7 +198,7 @@ function classifyMineCell (plan, p) {
 // Expand an unstarted site plan (shaft-only, no lobby or corridors dug yet) to
 // a larger rectangle while keeping the exact same shaft columns, ladder and entrance.
 function upgradeMineGeometry (plan, { width = MAX_SIDE, length = MAX_SIDE } = {}) {
-  if (!plan?.site || !DIRECTIONS[plan.site.direction] || !Array.isArray(plan.layers) || !plan.layers.length) return null
+  if (!plan?.site || !DIRECTIONS[plan.site.direction] || !Array.isArray(plan.layers) || !plan.layers.length || plan.layers.length > 2) return null
   const { anchor, direction, width: oldWidth, length: oldLength, surfaceY } = plan.site
   if (oldWidth >= width && oldLength >= length) return null
   const f = DIRECTIONS[direction], r = { x: -f.z, z: f.x }
@@ -198,8 +207,11 @@ function upgradeMineGeometry (plan, { width = MAX_SIDE, length = MAX_SIDE } = {}
   const upperY = plan.layers.find(l => l.id === 'upper')?.y
   const lowerY = plan.layers.find(l => l.id === 'lower')?.y ?? null
   if (!Number.isInteger(upperY)) return null
-  const upgraded = createMineGeometry({ scope: plan.scope, anchor: newAnchor, direction, width, length, surfaceY, upperY, lowerY })
+  const upgraded = createMineGeometry({ scope: plan.scope, anchor: newAnchor, direction, width, length, surfaceY, upperY, lowerY, progressive: true })
+  upgraded.layers = copy(plan.layers)
   if (JSON.stringify(upgraded.shaft) !== JSON.stringify(plan.shaft)) return null
+  const { id, ...identity } = upgraded
+  upgraded.id = createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0, 20)
   return upgraded
 }
 

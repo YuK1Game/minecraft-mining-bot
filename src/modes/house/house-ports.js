@@ -2,6 +2,7 @@
 
 const { createContainerPorts } = require('../return/container-ports')
 const { createHouseSmelt } = require('./house-smelt')
+const { createFurnaceVisit } = require('./house-furnace-visit')
 
 // The game operations the starter house is built with: ordinary placement on
 // any face (operations.interactions.placeHouseBlock), crafting in the inventory
@@ -117,6 +118,7 @@ function createHousePorts ({ operations, getBlock, getInventory, memory = null, 
     return until(() => count(name => name === output) > before, 4000)
   }
   const smelting = createHouseSmelt({ operations, items, count, inventoryReady, until, patient, close, refused, disposed })
+  const visitFurnace = createFurnaceVisit({ operations, items, count, inventoryReady, until, patient, refused, disposed })
   // The pickaxe every other dig chooses (dig-tool.js) into the hand first: the mining check reads the hand, and the
   // plot's levelling, its cuts and a scaffold block left in a blueprint cell held cobblestone or a sword there, so rock
   // was refused 「適切なツルハシの装備を確認できません」 (the dress rehearsal 2026-11-30; pit-tool.js the same for the pit).
@@ -134,7 +136,7 @@ function createHousePorts ({ operations, getBlock, getInventory, memory = null, 
     return until(() => { const found = getBlock(cell.x, cell.y, cell.z); return found?.known === true && /air$/.test(found.name ?? '') }, 10000)
   }
   const containers = createContainerPorts({ operations, getInventory, disposed, sleep, now, memory })
-  return { place, preview, craft, ...smelting, mine, count, useBlock, inspectChest: containers.inspect,
+  return { place, preview, craft, ...smelting, visitFurnace, mine, count, useBlock, inspectChest: containers.inspect,
     chestPair: at => operations.interactions.chestPair?.(at) ?? null,
     placementRetrySafe: () => placementRetrySafe, placementFailure: () => placementFailure,
     interactionRetrySafe: () => interactionRetrySafe, interactionFailure: () => interactionFailure,

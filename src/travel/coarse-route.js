@@ -69,8 +69,9 @@ function createHeap () {
     }
   }
 }
-function checkCancelled ({ signal, cancelled }) {
+function checkCancelled ({ signal, cancelled, terrainObserver }) {
   if (signal?.aborted || cancelled?.()) throw Object.assign(new Error('広域経路の探索を中断しました。'), { name: 'AbortError', code: 'COARSE_ROUTE_CANCELLED' })
+  if (terrainObserver && !terrainObserver.current()) throw Object.assign(new Error('探索中に参照した地形が更新されました。'), { code: 'COARSE_ROUTE_STALE' })
 }
 
 function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 320, arriveM = 6, window = 12, allowDig = false, maxDrop = 3, blocked = null, costPolicy = null, surfaceOnly = false, maxMs = Infinity, now = Date.now, faceStairs = false, signal, cancelled }) {
@@ -113,10 +114,14 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
   // server closed the connection. The search stops at its time budget and the
   // best partial route is used.
   const deadline = now() + maxMs
-  let timedOut = false
+  let timedOut = false, popped = 0, staleDiscarded = 0
   while (open.length && expanded < maxNodes) {
-    if ((expanded & 31) === 0) { ensure(); if (now() >= deadline) { timedOut = true; break } yield expanded; ensure() }
-    const n = pop(); expanded++
+    // Superseded heap entries are not new expansions and must not spend the
+    // node budget. Still yield by pops, including a long run of stale entries.
+    if ((popped++ & 31) === 0) { ensure(); if (now() >= deadline) { timedOut = true; break } yield expanded; ensure() }
+    const n = pop()
+    if (n.g !== best.get(key(n.x, n.y, n.z))) { staleDiscarded++; continue }
+    expanded++
     const d = h(n.x, n.z)
     if (d < closest.d && (!surfaceOnly || !startCovered && sky(n.x, n.y, n.z) || startCovered)) closest = { x: n.x, y: n.y, z: n.z, d }
     if (startCovered && expanded > 1 && sky(n.x, n.y, n.z)) { closest = { x: n.x, y: n.y, z: n.z, d }; surfaced = true; break }
@@ -197,7 +202,7 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
   let k = key(closest.x, closest.y, closest.z)
   while (k) { const [x, y, z] = k.split(',').map(Number); const dig = digOf.get(k); path.push({ x: x + 0.5, y, z: z + 0.5, ...(dig ? { dig } : {}) }); k = parent.get(k) }
   path.reverse()
-  return { ready: path.length > 1, reached, surfaced, timedOut, path, remaining: Math.round(closest.d), expanded, frontier: [...frontier].slice(0, 64).map(s => { const [x, z] = s.split(',').map(Number); return { x, z } }) }
+  return { ready: path.length > 1, reached, surfaced, timedOut, path, remaining: Math.round(closest.d), expanded, staleDiscarded, frontier: [...frontier].slice(0, 64).map(s => { const [x, z] = s.split(',').map(Number); return { x, z } }) }
 }
 
 // Synchronous: runs the search to its end (the time budget still applies).

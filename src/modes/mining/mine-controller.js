@@ -19,21 +19,18 @@ const {mineLocation,insideMine}=require('./mine-location')
 const {occupied,constructionKeep}=require('./mine-carry')
 const {ladderDetail}=require('./mine-ladder-result')
 const {mergeKeep}=require('../house/waterguard-carry')
-const LOWER_DIAMOND_PAIRS=2
+const {commissioningPlan}=require('./mine-commissioning')
+const {layerOf,layerFor}=require('./mine-layers')
 const STUCK_SEGMENT_TRIES=12
 const MINERALS=new Set(['raw_iron','coal','diamond','raw_gold','redstone','cobblestone'])
 const bare=name=>String(name??'').replace(/^minecraft:/,'')
-const layerFor=resource=>['raw_iron','coal','cobblestone'].includes(resource)?'upper':'lower'
 // On this mine: iron and coal work the upper level, and the level stacked under it once the upper one is worked out
 // (mine-extension.js STACKED).
 const {STACKED}=require('./mine-extension')
-const upperDone=branch=>(branch?.progress?.upper?.cursor??0)>=mineSteps(branch.plan,{layer:'upper'}).length
-// Only a level stacked for them (`stacked`): a lower layer planned for diamonds lies far deeper and stays the diamonds'.
-const layerOf=(branch,resource)=>layerFor(resource)==='upper' && STACKED.includes(resource) && branch?.plan?.layers?.some(l=>l.id==='lower' && l.stacked===true) && upperDone(branch)?'lower':layerFor(resource)
 // The upper level is worked out: a second level in the same shaft is planned before the mine is left. The plan's own
 // answer leaves the mine when no level under it can be worked (mine-sites.js ensureMineLayer).
 async function stackOrRetire(ctx,branch,layer,resource,targetHeld){
-  if(layer!=='upper' || !STACKED.includes(resource) || branch.plan.layers.some(l=>l.id==='lower'))return outcome(await retireMine(ctx,branch),'確認済みの収納と坑道を残し、次の採掘場へ移ります。')
+  if(!STACKED.includes(resource))return outcome(await retireMine(ctx,branch),'確認済みの収納と坑道を残し、次の採掘場へ移ります。')
   // Kept with the mine when it is left after this: a stack refused once is not asked for again by taking the mine up.
   branch.stackTried=true
   const planned=await ensureMineLayer(ctx,branch,{resource,targetHeld,stack:true})
@@ -274,7 +271,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   // If a real-scale (>=48) site was planned before the 128x128 rule and only its
   // vertical shaft has been started (no lobby, chests or corridors yet), expand
   // it in-place to 128x128 while preserving the exact same shaft and entrance.
-  if(!branch.retiring && !branch.segmentTask && !branch.vein &&
+  if(!branch.retiring && !branch.segmentTask && !branch.vein && !branch.pendingAction &&
       branch.plan.site.width>=48 && branch.plan.site.length>=48 &&
       (branch.plan.site.width<MAX_SIDE || branch.plan.site.length<MAX_SIDE) &&
       Object.keys(branch.storage?.pairs??{}).length===0 &&
@@ -346,7 +343,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   }
   if(!branch.plan.layers.some(p=>p.id===layer)){
     const planned=await ensureMineLayer(ctx,branch,{resource,targetHeld})
-    if(!received(planned))return outcome(planned,'受信した地形から次の採掘層を計画します。')
+    if(!received(planned) || mineOf(ctx)!==branch || !branch.progress[layer])return outcome(planned,'受信した地形から次の採掘層を計画します。')
   }
   // A checked, exhausted layer needs only its exit. An interrupted climb
   // must not take the Bot back to the chest on its next tick.
@@ -375,10 +372,11 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   }
   // A non-diamond lower request first commissions the upper shaft and its storage.
   // Diamond requests go directly to the lower layer (Y=-55) and build its storage room there (user spec 2026-11-27).
-  const current=layer==='lower' && resource!=='diamond' && !branch.lobbyReady?.upper?'upper':layer
+  const commission=commissioningPlan(branch.plan,layer,{branch})
+  const current=commission.rooms.find(room=>room.layer!==layer && !branch.lobbyReady?.[room.layer])?.layer??layer
   const shaftOnly=!branch.shaft?.landings?.[current]
   const nextStep=!shaftOnly && current===layer ? steps[progress.cursor] : null
-  const prepared=await prepare(ctx,branch,current,{shaftOnly,singleLayer:resource==='diamond',blockName:nextStep?remainingPickBlock(ctx,branch,nextStep):null})
+  const prepared=await prepare(ctx,branch,current,{shaftOnly,blockName:nextStep?remainingPickBlock(ctx,branch,nextStep):null})
   if (!live(ctx)) return outcome(stopped())
   if (!received(prepared)) {
     const detail = prepared?.detail || prepared?.code
@@ -396,10 +394,11 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(!received(reached))return outcome(reached)
   const lobby=await stepLayer(ctx,branch,current,{lobbyOnly:true})
   if(!received(lobby))return outcome(lobby,'採掘層の収納室と照明を整えます。')
-  if(branch.lobbyReady?.[current]!==scope(ctx)){
+  const storagePlan=commissioningPlan(branch.plan,current,{branch})
+  if(branch.lobbyReady?.[current]!==scope(ctx) || storagePlan.pairIds.some(id=>!branch.storage?.pairs?.[id])){
     // Diamonds below take two chest pairs, not the room's eight: sixteen chests were 128 planks, 32 logs before the first
     // lower corridor (live 2026-11-29 05:27 JST, 「planks 0/32」 with the trees around cut out). The rest come later.
-    const storage=await ctx.minePorts.storage.ensure(branch.plan,current,current==='lower' && resource==='diamond'?{limit:LOWER_DIAMOND_PAIRS}:{})
+    const storage=await ctx.minePorts.storage.ensure(branch.plan,current,{commission:storagePlan})
     if(!received(storage) || !live(ctx))return outcome(live(ctx)?storage:stopped(),'採掘層のラージチェストの結合と54枠を確認します。')
     branch.lobbyReady??={};branch.lobbyReady[current]=scope(ctx)
     if(!await save(ctx,branch))return outcome(blocked('MINE_CHECKPOINT','収納室の確認結果を保存します。','owner_released'))
@@ -459,7 +458,8 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
   // Nothing of a full pack could be stored a moment ago (releaseRetained): not the same trip again.
   if(!pending && Number(ctx.shared?.mineCapacityRetainedUntil)>(ctx.now??Date.now)())return null
   if(branch.vein){branch.vein.closing=true;return outcome(await restoreVein(ctx,branch),'収納の前に鉱脈の穴を埋め戻します。')}
-  const readyLayer=branch.lobbyReady?.[layer]?layer:branch.lobbyReady?.upper?'upper':null
+  const feetY=ctx.getFeet?.()?.y??branch.plan.site.surfaceY
+  const readyLayer=branch.lobbyReady?.[layer]?layer:branch.plan.layers.filter(level=>branch.lobbyReady?.[level.id]).sort((a,b)=>Math.abs(a.y-feetY)-Math.abs(b.y-feetY))[0]?.id??null
   const destination=pending??readyLayer??'home'
   if(!pending){
     branch.capacityDestination=destination

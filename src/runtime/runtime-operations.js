@@ -701,6 +701,7 @@ function createRuntimeOperations (rt) {
     furnace: {
       putInput: (...args) => { rt.requireIdle(); return rt.furnace.putInput(...args) },
       putFuel: (...args) => { rt.requireIdle(); return rt.furnace.putFuel(...args) },
+      takeInput: options => { rt.requireIdle(); return rt.furnace.takeInput(options) },
       takeOutput: options => { rt.requireIdle(); return rt.furnace.takeOutput(options) },
       waitOutput: (...args) => rt.furnace.waitOutput(...args),
       stop: reason => rt.furnace.cancel(reason),

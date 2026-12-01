@@ -45,7 +45,7 @@ function reviveSite (site) {
   const progress = Object.fromEntries(plan.layers.map(layer => {
     const fresh = state.createMineState(plan, { layer: layer.id }), saved = site.progress?.[layer.id] ?? {}
     const cursor = Number.isInteger(saved.cursor) ? Math.max(0, Math.min(fresh.stepCount, saved.cursor)) : 0
-    return [layer.id, { ...fresh, cursor, confirmedSteps: Number.isInteger(saved.confirmedSteps) ? saved.confirmedSteps : 0, status: cursor === fresh.stepCount ? 'partial' : cursor ? 'building' : 'planned' }]
+    return [layer.id, { ...fresh, cursor, ...(saved.orderVersion ? { orderVersion: saved.orderVersion } : {}), blocked: structuredClone(saved.blocked ?? []), confirmedSteps: Number.isInteger(saved.confirmedSteps) ? saved.confirmedSteps : 0, status: cursor === fresh.stepCount ? 'partial' : cursor ? 'building' : 'planned' }]
   }))
   return { version: 1, plan, progress, shaft: structuredClone(site.shaft), storage: structuredClone(site.storage ?? { pairs: {} }), request: null, failures: {}, revived: true }
 }

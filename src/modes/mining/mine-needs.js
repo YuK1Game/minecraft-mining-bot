@@ -1,6 +1,7 @@
 'use strict'
 
 const {held}=require('./mine-observed')
+const {commissioningPlan}=require('./mine-commissioning')
 // Two stacks: one lasted about one lower branch, and each refill was a climb from Y-45 to a table on the surface (live
 // 2026-11-29 07:47, 08:02, 08:09 JST, 「cobblestone_slab 57」 each after a climb).
 const SLAB_REFILL = 128
@@ -22,7 +23,7 @@ function builtWork (branch) {
 // storing ladders still needed below would immediately withdraw them again.
 // A received cell is read as it is. A cell that is not received is read from `built` (builtWork): installed
 // when the saved record confirms it, still to be built otherwise.
-function supplyNeeds(plan,layer,{inventory,getBlock,refillCobblestone=false,refillTorches=false,built=null,singleLayer=false}){
+function supplyNeeds(plan,layer,{inventory,getBlock,refillCobblestone=false,refillTorches=false,built=null,singleLayer=false,branch=null,request=branch?.request}){
   const level=plan.layers.find(p=>p.id===layer),room=plan.storage.find(p=>p.layer===layer)
   if(!level || !room)return null
   const have=name=>held(inventory,name)??0
@@ -35,10 +36,8 @@ function supplyNeeds(plan,layer,{inventory,getBlock,refillCobblestone=false,refi
   // A spare is useful while installing rungs. A finished ladder does not
   // need another supply trip just to meet a carried reserve.
   const ladders=remainingRungs>0?remainingRungs+1:0
-  // A first non-diamond lower-layer trip commissions the upper storage room on its way.
-  const rooms=layer==='lower' && !singleLayer?plan.storage:[room]
-  // A diamond trip below builds two of the lower room's pairs first (mine-controller.js LOWER_DIAMOND_PAIRS).
-  const chests=rooms.flatMap(entry=>singleLayer && layer==='lower'?entry.pairs.slice(0,2):entry.pairs).reduce((sum,pair)=>sum+pair.positions.filter(p=>{
+  const commissioning=commissioningPlan(plan,layer,{branch,request,singleLayer})
+  const chests=commissioning.pairs.reduce((sum,pair)=>sum+pair.positions.filter(p=>{
     const block=getBlock(p)
     return block?.known===true ? block.name!=='minecraft:chest' : !built?.pairs?.includes(pair.id)
   }).length,0)

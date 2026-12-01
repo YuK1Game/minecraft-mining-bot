@@ -8,6 +8,7 @@ const { stationWorldScope } = require('../../common/world-scope')
 const { completed, blocked, failed, interrupted } = require('../return/return-result')
 const { key, air, solid, bottomSlab, confirmed, bare, held } = require('./mine-observed')
 const { cargo, capacityCargo, occupied, isCargo, RETAIN } = require('./mine-carry')
+const { commissioningPlan } = require('./mine-commissioning')
 
 const ROUNDS = 3, SETTLE_MS = 400
 
@@ -23,7 +24,7 @@ function createMineStorage (ctx, actions) {
   const layerOf = layer => typeof layer === 'string' ? layer : layer?.id
   const roomOf = (plan, layer) => plan.storage.find(room => room.layer === layerOf(layer))
   const stoppedResult = () => interrupted('MINE_STORAGE_INTERRUPTED')
-  const registry = () => ctx.memory.early.mine.branch.storage ??= { pairs: {} }
+  const registry = () => { const storage = ctx.memory.early.mine.branch.storage ??= {}; storage.pairs ??= {}; return storage }
   async function stand (pair) {
     const p = pair.positions[0], facing = pair.facing, tries = []
     // The walk is tried again from where the server has put the body: the first try's end was 0.3 m short of the
@@ -61,11 +62,13 @@ function createMineStorage (ctx, actions) {
     if (received.evidence?.slotCount !== 54 || !mate || key(mate) !== key(pair.positions[1])) return failed('MINE_CHEST_NOT_DOUBLE', { evidence: { pair: pair.id, slots: received.evidence?.slotCount ?? null } })
     return actions.done('MINE_CHEST_54_RECEIVED', { pair: pair.id, slots: 54, room: received.evidence.room })
   }
-  async function ensure (plan, layer, { limit = Infinity } = {}) {
+  async function ensure (plan, layer, { commission = null, limit = null } = {}) {
     const room = roomOf(plan, layer)
     if (!room) return failed('MINE_STORAGE_LAYER_INVALID')
+    commission ??= commissioningPlan(plan, room.layer, { branch: ctx.memory.early.mine.branch })
+    const required = limit == null ? room.pairs.filter(pair => commission.pairIds.includes(pair.id)) : room.pairs.slice(0, limit)
     if (!pairs.ready()) return wait('MINE_CHEST_REGISTRY_UNAVAILABLE', 'owner_released')
-    for (const pair of room.pairs.slice(0, limit)) {
+    for (const pair of required) {
       if (stopped()) return stoppedResult()
       const validRoom = pair.positions.every(p => solid(actions.block({ ...p, y: p.y - 1 })) && air(actions.block({ ...p, y: p.y + 1 })) && (air(actions.block(p)) || actions.block(p)?.name === 'minecraft:chest'))
       if (!validRoom) return wait('MINE_STORAGE_ROOM_UNREADY')
@@ -87,10 +90,14 @@ function createMineStorage (ctx, actions) {
       }
       const result = await inspect(pair)
       if (!confirmed(result)) return result
+      const previous = registry().pairs[pair.id]
       registry().pairs[pair.id] = { positions: pair.positions, purpose: pair.purpose, slots: 54 }
-      if (!await actions.save() || !await pairs.complete(pair.positions[0])) return wait('MINE_CHECKPOINT_FAILED', 'owner_released')
+      if (!await actions.save() || !await pairs.complete(pair.positions[0])) {
+        if (previous === undefined) delete registry().pairs[pair.id]; else registry().pairs[pair.id] = previous
+        return wait('MINE_CHECKPOINT_FAILED', 'owner_released')
+      }
     }
-    return actions.done('MINE_STORAGE_READY', { pairs: room.pairs.length })
+    return actions.done('MINE_STORAGE_READY', { pairs: required.length, capacityPairs: room.pairs.length })
   }
   // `drain`: one trip stores every offered stack, not only enough to reach `freeSlots`; `freeSlots` stays the least
   // that must be free afterwards. Freeing exactly six slots sent the Bot back to the chest after every few blocks
@@ -100,6 +107,7 @@ function createMineStorage (ctx, actions) {
     if (!room) return failed('MINE_STORAGE_LAYER_INVALID')
     const capacity = Number.isInteger(freeSlots) && freeSlots > 0 && freeSlots < 36
     const enough = () => occupied(actions.inventory()) != null && occupied(actions.inventory()) <= 36 - freeSlots
+    const installed = pair => registry().pairs[pair.id] || pair.positions.every(p => actions.block(p)?.known === true && actions.block(p).name === 'minecraft:chest')
     const stacks = () => capacity && !drain && enough() ? [] : (capacity ? capacityCargo : cargo)(actions.inventory(), keep)
     if (stacks() == null) return wait('MINE_INVENTORY_UNKNOWN', 'inventory_update')
     if (!stacks().length) return capacity && !enough() ? wait('MINE_CAPACITY_RETAINED', 'inventory_update') : actions.done(capacity ? 'MINE_CAPACITY_READY' : 'MINE_CARGO_EMPTY')
@@ -111,7 +119,7 @@ function createMineStorage (ctx, actions) {
       }
       return result
     }
-    for (const pair of room.pairs.filter(pair => pair.purpose === 'cargo' || capacity && pair.purpose === 'supply')) {
+    for (const pair of room.pairs.filter(pair => installed(pair) && (pair.purpose === 'cargo' || capacity && pair.purpose === 'supply'))) {
       if (stopped()) return stoppedResult()
       const offered = () => (stacks() ?? []).filter(item => !capacity || (pair.purpose === 'cargo') === isCargo(item))
       if (!offered().length) continue
@@ -124,7 +132,20 @@ function createMineStorage (ctx, actions) {
       if (!stacks().length) return finish(capacity && !enough() ? wait('MINE_CAPACITY_RETAINED', 'inventory_update') : actions.done(capacity ? 'MINE_CAPACITY_FREED' : 'MINE_CARGO_STORED', { confirmedTransferred: transferred, freeSlots: 36 - occupied(actions.inventory()) }))
       if (out.code !== 'CONTAINER_FULL' && !['completed', 'partial'].includes(out.status)) return finish(out)
     }
-    return finish(wait('MINE_STORAGE_FULL', 'container_update', { progress: { confirmedTransferred: transferred }, remaining: { items: stacks()?.reduce((sum, s) => sum + s.count, 0) ?? null } }))
+    // Only received full boxes (or no commissioned box for this item kind)
+    // can request more capacity. Unknown/access/transfer failures returned above.
+    const remaining = stacks() ?? []
+    const next = room.pairs.findIndex(pair => !installed(pair) && remaining.some(item => capacity ? (pair.purpose === 'cargo') === isCargo(item) : pair.purpose === 'cargo'))
+    if (next >= 0) {
+      const targets = registry().targets ??= {}, previous = targets[room.layer]
+      targets[room.layer] = Math.max(Number(previous) || 0, next + 1)
+      if (!await actions.save()) {
+        if (previous === undefined) delete targets[room.layer]; else targets[room.layer] = previous
+        return finish(wait('MINE_CHECKPOINT_FAILED', 'owner_released'))
+      }
+      return finish(wait('MINE_STORAGE_EXPANSION_REQUIRED', 'now', { progress: { confirmedTransferred: transferred }, remaining: { layer: room.layer, pairs: targets[room.layer] } }))
+    }
+    return finish(wait('MINE_STORAGE_FULL', 'container_update', { progress: { confirmedTransferred: transferred }, remaining: { items: remaining.reduce((sum, s) => sum + s.count, 0) } }))
   }
   function pickDeficits (target, stock, slots) {
     if (!stock) return []

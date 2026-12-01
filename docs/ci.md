@@ -6,10 +6,12 @@ CI（`.github/workflows/ci.yml`、「Bot regression CI」）が何を実行す�
 
 | ジョブ | 内容 | 失敗の条件 |
 | --- | --- | --- |
-| safety regressions（ubuntu・windows） | `npm run check`、`npm run test:review`、`npm run test:player`、`npm run benchmark:combat` | テストの失敗が1件でもあれば失敗 |
+| review regressions（ubuntu・windows） | `npm run check`、`npm run test:review`、`npm run benchmark:combat` | テストの失敗が1件でもあれば失敗 |
+| player regressions（ubuntu・windows） | `npm run check`、`npm run test:player` | 失敗・中断・スキップ・未実行があれば失敗 |
 | Complete suite / compare with base（3分割、ubuntu） | 上の2つのレーンに入っていないテスト全件を、基準のコミットと比べる（`npm run test:compare`） | 基準になかった失敗があれば失敗。前からの失敗は報告に残す |
 
 - push で動くのは `main` だけです。ブランチは PR で確認されます（以前は push と PR で同じ内容が2回動いていました）。
+- review と player は OS ごとに独立したジョブで実行します。一方の失敗で他方が未実行にならず、各ジョブの失敗はワークフロー全体の失敗として残ります。`status-snapshot` の依存は他の抽出モジュールと同様に `rt.require` から読み、テストの差し替えとホットリロードの契約を維持します。
 - 2つの厳格なレーン（`test:review`・`test:player`）のファイルは、全件比較では実行しません。同じ push で、より厳しい条件（全部合格）で必ず実行されるためです。どのファイルがどのレーンかは `scripts/lib/test-lanes.js` が決めます。
 - 全件比較は、ファイル名から決まる3つの組に分けて、別々のマシンで実行します（`SUITE_SHARD=1/3` など）。元のファイルと `.partN.test.js` は同じ組にまとめ、組の中では別プロセスとして並列に実行します。テストを追加して所属する part が変わっても、そのテストの比較先は変わりません。ほかのファイルの増減でも組は変わりません。
 

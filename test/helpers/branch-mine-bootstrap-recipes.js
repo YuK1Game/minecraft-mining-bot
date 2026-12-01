@@ -16,7 +16,7 @@ const named = name => ({ type: 'valid', descriptor_type: 'name', name: full(name
 function attachBootstrapRecipes (w) {
   const { operations } = w.ctx, names = NAMES, id = name => names.indexOf(name) + 1
   let serial = 1000, requestId = -1001, activeFurnace = null, crafting, furnace, rejectIronTakes = 0
-  const made = [], cooked = [], transfers = [], rejected = [], furnaces = new Map(), recipes = new Map()
+  const made = [], cooked = [], transfers = [], attempts = [], rejected = [], furnaces = new Map(), recipes = new Map()
   const raw = (name, count) => count ? { network_id: id(name), count, metadata: 0, has_stack_id: true, stack_id: ++serial, block_runtime_id: 0, extra } : empty()
   function publish () {
     const before = new Map(w.items.map(row => [row.slot, row]))
@@ -62,8 +62,12 @@ function attachBootstrapRecipes (w) {
         const bag = crafting.rawItem(player.slot), held = furnace.rawItem(oven.slot)
         const source = put ? bag : held, destination = put ? held : bag
         assert.ok(source?.count >= action.count)
+        const attempt = { type: put ? 'put' : 'take', role: oven.slot_type.container_id, name: names[source.network_id - 1], count: action.count,
+          ironDigs: w.digs.filter(dig => dig.name === full('iron_ore')).length }
+        attempts.push(attempt)
         if (!put && source.network_id === id('iron_ingot') && rejectIronTakes > 0) {
           rejectIronTakes--
+          attempt.rejected = true
           const before = w.items.filter(i => i.name === full('iron_ingot')).reduce((sum, i) => sum + i.count, 0)
           send('item_stack_response', { responses: [{ request_id: request.request_id, status: 'error' }] })
           rejected.push({ output: 'iron_ingot', before, after: w.items.filter(i => i.name === full('iron_ingot')).reduce((sum, i) => sum + i.count, 0), madeTools: made.filter(i => i.name === 'iron_pickaxe').length })
@@ -152,7 +156,7 @@ function attachBootstrapRecipes (w) {
     await sleep(ms)
   }
   sync()
-  return { made, cooked, transfers, rejected, crafting, furnace, sync, rejectIronTake: () => { rejectIronTakes++ } }
+  return { made, cooked, transfers, attempts, rejected, crafting, furnace, sync, rejectIronTake: () => { rejectIronTakes++ } }
 }
 
 module.exports = { attachBootstrapRecipes }

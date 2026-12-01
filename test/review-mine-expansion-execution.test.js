@@ -131,6 +131,26 @@ test('iron with the upper level worked out stacks a second level in the same sha
   assert.ok(lower.y <= 48 - 6 && lower.y >= 48 - 12, `level ${lower.y}`)
   assert.deepEqual(branch.plan.site, before.plan.site)
   for (const [id, pair] of Object.entries(before.storage.pairs)) assert.deepEqual(branch.storage.pairs[id], pair)
+
+  // The already-built second level is iron's, not a diamond shortcut. A
+  // subsequent request extends the same shaft to the preferred deep level.
+  const ironPlan = structuredClone(branch.plan), ironProgress = structuredClone(branch.progress), digIndex = w.digs.length
+  w.put(point(w.plan, 9, -54, 5), 'deepslate_diamond_ore')
+  w.give('ladder', 128); w.give('chest', 4); w.give('cobblestone_slab', 128)
+  for (let i = 0; i < 60; i++) {
+    out = await requestMine(w.ctx, { resource: 'diamond', targetHeld: 1 })
+    if (out.done) break
+    assert.ok(['partial', 'completed'].includes(out.result?.status), JSON.stringify({ i, out, feet: w.feet(), shaft: branch.shaft, intent: branch.intent }))
+  }
+  assert.equal(out.done, true, JSON.stringify(out)); assert.equal(held(w, 'diamond'), 1)
+  assert.equal(w.feet().y, 70); assert.equal(branch.request.layer, 'layer-2')
+  assert.equal(branch.plan.layers.length, 3); assert.equal(branch.plan.layers[2].y, -55)
+  assert.deepEqual(branch.plan.layers.slice(0, 2), ironPlan.layers)
+  assert.deepEqual(branch.progress.upper, ironProgress.upper); assert.deepEqual(branch.progress.lower, ironProgress.lower)
+  assert.equal(branch.plan.id, ironPlan.id)
+  assert.equal(w.digs.slice(digIndex).some(row => row.name === 'minecraft:cobblestone_slab' && [47, lower.y - 1].includes(row.target.y)), false)
+  assert.equal(branch.shaft.landings['layer-2'], true)
+  assert.ok(w.climbs.some(move => move.to.y <= -55), 'the new deep shaft is actually traversed by ladder')
 })
 
 test('with nothing to stack under a worked-out upper level the mine is left as before', async t => {

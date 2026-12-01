@@ -13,6 +13,7 @@ const MAX_CANDIDATES = 12
 const { mineWorldScope, mineLiveScope } = require('./mine-state')
 const { pocketOf, isMineNaturalBlock } = require('./mine-vein-geometry')
 const { shaftBoundary, shaftEntryBackingUsable, shaftEntryBackingSupportable, shaftVoids } = require('./mine-shaft-boundary')
+const { commissioningPlan } = require('./mine-commissioning')
 const FULL_GROUND = new Set(require('../../common/standing-ground').STANDING_GROUND.map(name => `minecraft:${name}`))
 
 const NEIGHBOURS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
@@ -192,7 +193,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   let blocks = 0, hardness = 0, floorCuts = 0, shaftHardness = 0, shaftDrops = 0
   const caveSeals = new Map()
   const targetY = plan.layers.find(layer => layer.id === targetLayer).y
-  const layerBlocks = { upper: 0, lower: 0 }
+  const layerBlocks = Object.fromEntries(plan.layers.map(layer => [layer.id, 0]))
   for (const [id, p] of construction) {
     working = owners.get(id)?.stepId ?? null
     if (working && deferredSteps.has(working)) continue
@@ -251,7 +252,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   }
   if (missing.size || blocked.size) return failure('construction', { needsObservation: [...missing].slice(0, 16) })
 
-  const ores = new Map(), veinConstruction = new Map(), layerOres = { upper: 0, lower: 0 }
+  const ores = new Map(), veinConstruction = new Map(), layerOres = Object.fromEntries(plan.layers.map(layer => [layer.id, 0]))
   for (const [id, p] of construction) {
     const ownerStep = owners.get(id)?.stepId ?? null
     if (ownerStep && deferredSteps.has(ownerStep)) continue
@@ -324,11 +325,12 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   const totalCost = hardness + floor.size * 0.8 + depth + costs.shaftBackfill * 0.3 + veinHardness + veinBlocks * 0.3 + torches.size + supports + caveSeals.size + chestBlocks * 8 + haulDistance * 0.05 + access
   for (const storage of rooms) {
     const first = steps.find(step => step.layer === storage.layer && step.kind === 'storage')
-    if (first) stepCosts.get(first.id).cost += storage.pairs.length * 16
+    if (first) stepCosts.get(first.id).cost += commissioningPlan(plan, storage.layer, { request: { resource } }).limit * 16
   }
   const targetDepth = Math.min(plan.shaft.topY, shaftTop) - targetY + 1
   let prefixCost = shaftHardness + targetDepth * 1.9 + access + supports + shaftSealCost + Number(!existingPlan && !!plan.shaft.entryTorch), prefixDrops = shaftDrops, prefixSteps = 0
-  if (targetLayer === 'lower') for (const step of steps.filter(step => step.layer === 'upper' && step.kind === 'storage' && !closed.has(step.id))) { prefixCost += stepCosts.get(step.id).cost; prefixDrops += stepCosts.get(step.id).drops }
+  const commission = commissioningPlan(plan, targetLayer, { request: { resource } })
+  for (const step of steps.filter(step => step.layer !== targetLayer && commission.rooms.some(room => room.layer === step.layer) && step.kind === 'storage' && !closed.has(step.id))) { prefixCost += stepCosts.get(step.id).cost; prefixDrops += stepCosts.get(step.id).drops }
   let available = oreUnion.filter(ore => ore.resource === resource && ore.access?.shaftY >= targetY).length
   const targetSteps = steps.filter(step => step.layer === targetLayer && !closed.has(step.id) && !deferredSteps.has(step.id)), lastLobby = targetSteps.findLastIndex(step => step.kind === 'storage')
   for (const [i, step] of targetSteps.entries()) {
@@ -439,7 +441,7 @@ async function planMine ({ world, getState, origin, resource = 'raw_iron', targe
           const { columns } = shaftSurfaceLayout({ anchor, direction, width, surfaceY: entrance.y })
           shaftClearCache.set(shaftKey, shaftVoids({ shaft: { columns, topY: entrance.y, bottomY } }, read).length === 0)
         }
-        candidates.push({ options: { scope, anchor, direction, width, length, surfaceY: entrance.y, upperY, lowerY }, entranceReady: entrance.ready, shaftClear: shaftClearCache.get(shaftKey) })
+        candidates.push({ options: { scope, anchor, direction, width, length, surfaceY: entrance.y, upperY, lowerY, progressive: true }, entranceReady: entrance.ready, shaftClear: shaftClearCache.get(shaftKey) })
       }
       await checkpoint()
     }
@@ -513,6 +515,8 @@ async function planMine ({ world, getState, origin, resource = 'raw_iron', targe
 // 5: sites are 128x128 with full-size large-chest rooms and deferred outer corridors.
 // 6: tall survey volumes are partitioned; computation limits cannot reject terrain.
 // 7: diamond requests prefer lower Y=-55 and commission the lower storage room directly.
-const PLAN_RULES = 7
+// 8: layer capabilities, bounded extensions and progressive main/branch order;
+// required-prefix work includes only the shared initial chest commission.
+const PLAN_RULES = 8
 
-module.exports = { planMine, evaluateMineGeometry, lowerLevels, resourceName, withClosed, PLAN_RULES }
+module.exports = { planMine, evaluateMineGeometry, lowerLevels, resourceName, withClosed, PLAN_RULES, DIAMOND_PREFERRED_Y }

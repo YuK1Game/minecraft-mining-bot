@@ -14,8 +14,19 @@ const { buildRegions } = require('../src/quarry/quarry-region')
 test('review: dashboard transport reads the small projection; explicit diagnostics retain the full snapshot', async t => {
   const state = { phase: 'spawned', profile: 'bot', health: 20, realm: { id: '1', name: 'test' }, position: { x: 0.5, y: 65.62, z: 0.5 }, positionSource: 'server', inventory: { known: true, items: [] } }
   let fullCalls = 0, summaries = 0
+  const clock = { time: 6000, paused: false, observedAt: 1000, source: 'server_sync_world_clocks' }
+  let clockReads = 0
   const status = createStatusSnapshot({
-    host: { shared: { vitals: { hunger: { value: 18, source: 'server_attribute' } } } },
+    require: name => {
+      assert.equal(name, './runtime/world-clock', 'the runtime owns dependency resolution and hot reload')
+      return { overworldClock: (shared, dimension) => {
+        assert.equal(shared.vitals.hunger.value, 18)
+        assert.equal(dimension, 'overworld')
+        clockReads++
+        return clock
+      } }
+    },
+    host: { shared: { vitals: { hunger: { value: 18, source: 'server_attribute' } } }, getServerState: () => ({ dimension: 'overworld' }) },
     inventoryInspection: { snapshot: () => ({}) }, userBehaviorSnapshot: () => ({ ready: true, busy: false }),
     quarrySnapshot: options => { assert.equal(options.detail, false); summaries++; return { jobId: 'job', state: 'MINE', counts: { remaining: 5, unknown: 0, reserved: 0, deferred: 0 } } },
     observedState: () => assert.fail('display must not trigger combat observation'),
@@ -29,6 +40,8 @@ test('review: dashboard transport reads the small projection; explicit diagnosti
   const observation = await requestLocalStatus({ apiPort: port, timeoutMs: 800 })
   assert.equal(fullCalls, 0)
   assert.equal(summaries, 1)
+  assert.equal(clockReads, 1)
+  assert.deepEqual(observation.worldClock, clock)
   assert.ok(Buffer.byteLength(JSON.stringify(observation)) < 2000)
   const publicState = sanitizeStatus(observation)
   assert.equal(publicState.quarry.counts.remaining, 5)

@@ -18,6 +18,7 @@ const stackSlot = (container, slot, raw) => ({ slot_type: fullName(container), s
 const canonicalName = value => String(value).includes(':') ? String(value) : `minecraft:${value}`
 const windowId = value => value === 'first' ? 1 : value === 'inventory' ? 0 : value === 'last' ? 100 : Number.isInteger(value) ? value : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : null
 const emptyItem = () => ({ network_id: 0, count: 0, metadata: 0, has_stack_id: false, block_runtime_id: 0, extra: { has_nbt: 'false', can_place_on: [], can_destroy: [] } })
+const taking = kind => kind === 'take' || kind === 'take_input'
 
 function validRaw (raw) {
   return Boolean(raw && Number.isInteger(raw.network_id) && Number.isInteger(raw.count) && raw.count >= 0 && (raw.network_id === 0 ? raw.count === 0 && (raw.has_stack_id !== true || raw.stack_id === 0) : raw.count > 0 && raw.has_stack_id === true && Number.isInteger(raw.stack_id) && raw.stack_id > 0 && raw.stack_id <= 2147483647))
@@ -75,8 +76,10 @@ function createFurnace ({ client, getState, crafting, allocateRequestId, onInven
     if (transfer) {
       const attempt = transfer; transfer = null; clearTimeout(attempt.timer)
       markUncertain(attempt, reason)
-      lastTransfer = { phase: 'failed', requestId: attempt.id, reason }
-      attempt.reject(new Error(reason))
+      const failure = { requestId: attempt.id, operation: attempt.plan.kind, wireSent: attempt.wireSent,
+        notSent: !attempt.wireSent, serverRejected: attempt.serverRejected, serverConfirmed: attempt.serverConfirmed }
+      lastTransfer = { phase: 'failed', reason, ...failure }
+      attempt.reject(Object.assign(new Error(reason), { details: { furnaceTransferFailure: failure } }))
     }
     if (waiting) {
       const attempt = waiting; waiting = null; clearTimeout(attempt.timer)
@@ -104,10 +107,10 @@ function createFurnace ({ client, getState, crafting, allocateRequestId, onInven
     if (!Number.isInteger(count) || count < 1 || count > 64) throw new Error('移動個数は1〜64で指定してください。')
     const player = playerInventory()
     let playerSlot; let furnaceSlot; let source; let destination
-    if (kind === 'take') {
-      furnaceSlot = 2
-      source = slots.get(2)
-      if (empty(source) || !itemName(source)) throw new Error('かまどの実出力をまだ確認できません。')
+    if (taking(kind)) {
+      furnaceSlot = kind === 'take_input' ? 0 : 2
+      source = slots.get(furnaceSlot)
+      if (empty(source) || !itemName(source)) throw new Error('かまどから取り出す実アイテムをまだ確認できません。')
       if (expectedName && itemName(source) !== canonicalName(expectedName)) throw new Error('期待する精錬結果と実際の出力が異なります。')
       playerSlot = targetSlot ?? player.findIndex(raw => !empty(raw) && comparable(raw, source) && raw.count + count <= 64)
       if (targetSlot == null && playerSlot === -1) playerSlot = player.findIndex(raw => empty(raw))
@@ -158,11 +161,11 @@ function createFurnace ({ client, getState, crafting, allocateRequestId, onInven
       const player = playerItem(plan.playerSlot)
       const furnace = slots.get(plan.furnaceSlot)
       if ((slotVersions.get(plan.furnaceSlot) ?? 0) <= plan.beforeSlotVersion) return
-      const expectedPlayer = plan.kind === 'take' ? plan.destination.count + plan.count : plan.source.count - plan.count
-      const expectedFurnace = plan.kind === 'take' ? plan.source.count - plan.count : plan.destination.count + plan.count
+      const expectedPlayer = taking(plan.kind) ? plan.destination.count + plan.count : plan.source.count - plan.count
+      const expectedFurnace = taking(plan.kind) ? plan.source.count - plan.count : plan.destination.count + plan.count
       const playerMatches = player.count === expectedPlayer && (expectedPlayer === 0 ? empty(player) : isDeepStrictEqual(identity(player), identity(plan.source)))
       // Deposited material/fuel can already have been consumed by the furnace.
-      const furnaceMatches = plan.kind === 'take' ? furnace.count === expectedFurnace : furnace.count <= expectedFurnace
+      const furnaceMatches = taking(plan.kind) ? furnace.count === expectedFurnace : furnace.count <= expectedFurnace
       if (playerMatches && furnaceMatches && (furnace.count === 0 ? empty(furnace) : isDeepStrictEqual(identity(furnace), identity(plan.source)))) commit(attempt, player, furnace, 'server_inventory_updates_and_matching_response')
     } catch (error) { cancel(error.message) }
   }
@@ -170,14 +173,14 @@ function createFurnace ({ client, getState, crafting, allocateRequestId, onInven
     if (transfer || waiting) throw new Error('前のかまど操作を終了してから次を実行してください。')
     const id = allocateRequestId()
     if (!Number.isInteger(id) || id >= 0 || id < -2147483647 || Math.abs(id % 2) !== 1) throw new Error('要求IDは接続が管理する負の32ビット奇数が必要です。')
-    const source = plan.kind === 'take' ? stackSlot(ROLES[plan.furnaceSlot], plan.furnaceSlot, plan.source) : stackSlot('hotbar_and_inventory', plan.playerSlot, plan.source)
-    const destination = plan.kind === 'take' ? stackSlot('hotbar_and_inventory', plan.playerSlot, plan.destination) : stackSlot(ROLES[plan.furnaceSlot], plan.furnaceSlot, plan.destination)
+    const source = taking(plan.kind) ? stackSlot(ROLES[plan.furnaceSlot], plan.furnaceSlot, plan.source) : stackSlot('hotbar_and_inventory', plan.playerSlot, plan.source)
+    const destination = taking(plan.kind) ? stackSlot('hotbar_and_inventory', plan.playerSlot, plan.destination) : stackSlot(ROLES[plan.furnaceSlot], plan.furnaceSlot, plan.destination)
     return new Promise((resolve, reject) => {
       const attempt = transfer = { id, plan, resolve, reject, accepted: false, wireSent: false, serverRejected: false, serverConfirmed: false, uncertaintyNotified: false }
       attempt.timer = setTimeout(() => cancel('かまどへのアイテム移動をサーバーで確認できませんでした。'), timeoutMs)
       lastTransfer = { phase: 'requested', requestId: id, operation: plan.kind }
       try {
-        client.queue('item_stack_request', { requests: [{ request_id: id, actions: [{ type_id: plan.kind === 'take' ? 'take' : 'place', legacy_type_id: plan.kind === 'take' ? 0 : 1, count: plan.count, source, destination }], custom_names: [], cause: -1 }] })
+        client.queue('item_stack_request', { requests: [{ request_id: id, actions: [{ type_id: taking(plan.kind) ? 'take' : 'place', legacy_type_id: taking(plan.kind) ? 0 : 1, count: plan.count, source, destination }], custom_names: [], cause: -1 }] })
         attempt.wireSent = true
       } catch (error) { cancel(error.message) }
     })
@@ -243,10 +246,10 @@ function createFurnace ({ client, getState, crafting, allocateRequestId, onInven
         attempt.accepted = true
         const { plan } = attempt
         const updates = responseUpdates(response, plan)
-        const expectedPlayer = plan.kind === 'take' ? plan.destination.count + plan.count : plan.source.count - plan.count
-        const expectedFurnace = plan.kind === 'take' ? plan.source.count - plan.count : plan.destination.count + plan.count
+        const expectedPlayer = taking(plan.kind) ? plan.destination.count + plan.count : plan.source.count - plan.count
+        const expectedFurnace = taking(plan.kind) ? plan.source.count - plan.count : plan.destination.count + plan.count
         const valid = update => update && Number.isInteger(update.count) && update.count >= 0 && (update.count === 0 || Number.isInteger(update.item_stack_id) && update.item_stack_id > 0 && update.item_stack_id <= 2147483647)
-        if (valid(updates.player) && valid(updates.furnace) && updates.player.count === expectedPlayer && (plan.kind === 'take' ? updates.furnace.count === expectedFurnace : updates.furnace.count <= expectedFurnace)) {
+        if (valid(updates.player) && valid(updates.furnace) && updates.player.count === expectedPlayer && (taking(plan.kind) ? updates.furnace.count === expectedFurnace : updates.furnace.count <= expectedFurnace)) {
           commit(attempt, confirmedRaw(plan.source, updates.player), confirmedRaw(plan.source, updates.furnace), 'matching_server_transfer_response')
         }
       }
@@ -257,11 +260,13 @@ function createFurnace ({ client, getState, crafting, allocateRequestId, onInven
   function snapshot () {
     const open = craftingStatus().openContainer
     const matchesOpen = window && windowId(open?.id) === window.id && ['furnace', 2].includes(open?.type)
-    return { version, window: copy(window), contentsKnown, inventoryUncertain, needsOpen: !window || !contentsKnown || !matchesOpen, busy: transfer !== null, pendingRequestId: transfer?.id ?? null, waitingOutput: waiting !== null, observationSource,
+    return { version, window: copy(window), windowGeneration: generation, contentsKnown, inventoryUncertain, needsOpen: !window || !contentsKnown || !matchesOpen, busy: transfer !== null, pendingRequestId: transfer?.id ?? null, waitingOutput: waiting !== null, observationSource,
       slots: [0, 1, 2].map(slot => { const raw = slots.get(slot); return { slot, role: ROLES[slot], known: validRaw(raw), name: raw ? itemName(raw) : null, count: raw?.count ?? null, stackId: raw?.has_stack_id ? raw.stack_id : null } }),
       progress: { cookTicks: properties.get(0) ?? null, burnTicksRemaining: properties.get(1) ?? null, burnDuration: properties.get(2) ?? null, storedExperience: properties.get(3) ?? null }, lastTransfer: copy(lastTransfer), lastWait: copy(lastWait) }
   }
-  return { applyPacket, snapshot, rawItem, putInput: (sourceSlot, count = 1) => sendTransfer(planTransfer('input', sourceSlot, count)), putFuel: (sourceSlot, count = 1) => sendTransfer(planTransfer('fuel', sourceSlot, count)), takeOutput: ({ count = 1, targetSlot, expectedName } = {}) => sendTransfer(planTransfer('take', null, count, targetSlot, expectedName)), waitOutput, cancel }
+  return { applyPacket, snapshot, rawItem, putInput: (sourceSlot, count = 1) => sendTransfer(planTransfer('input', sourceSlot, count)), putFuel: (sourceSlot, count = 1) => sendTransfer(planTransfer('fuel', sourceSlot, count)),
+    takeInput: ({ count = 1, targetSlot, expectedName } = {}) => sendTransfer(planTransfer('take_input', null, count, targetSlot, expectedName)),
+    takeOutput: ({ count = 1, targetSlot, expectedName } = {}) => sendTransfer(planTransfer('take', null, count, targetSlot, expectedName)), waitOutput, cancel }
 }
 
 module.exports = { createFurnace }

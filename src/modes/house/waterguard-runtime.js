@@ -421,14 +421,18 @@ async function runWaterguard (ctx, options = {}) {
   const candidates = prep.steps.length ? [prepStep(fillNext, state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures,
     accept: step => (!phase.expanding || step.component === 'floor' && step.kind === 'place') && (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
   if (candidates.length) {
-    let chosen = null, supply = null
+    let chosen = null, supply = null, cooking = null
+    const cookingItems = new Set()
     const minimum = step => step.storageIndex == null ? 1 : prepared.chestPairs[step.storageIndex].filter(s => !model.standing(s, ctx.getBlock)).length
     for (const step of candidates) {
+      if (cookingItems.has(step.nativeItem ?? step.item)) continue
       const out = await material(ctx, step, { allowGather: false, minimum: minimum(step), stockPositions, amount: Math.min(64, (coreOnly ? schedule.coreSteps(prepared) : prepared.steps).filter(s => s.nativeItem === step.nativeItem && !sight.current.has(s.id)).length || 1) })
       if (ctx.cancelled()) return waiting('施工を中断しました。', 'WATERGUARD_INTERRUPTED')
+      if (out.cooking && !out.ready) { cooking ??= out; cookingItems.add(step.nativeItem ?? step.item); continue }
       if (out.ready || out.progressed) { chosen = step; supply = out; break }
     }
     if (!chosen) {
+      if (cooking) return result(ctx.memory.early?.reserveIron && !phase.upgrading && !closingUnit ? null : working(cooking.reason, 'WATERGUARD_FURNACE_COOKING'))
       if (phase.upgrading) return result(waiting('外壁を閉じる建材の所持状態を再確認しています。開口を残して採集へ出ません。', 'WATERGUARD_UPGRADE_MATERIAL_UNCONFIRMED'))
       chosen = candidates[0]
       if (!force && !closingUnit) { state.visit.exhausted = true; state.nextMaterial = chosen.nativeItem; return result(null) }

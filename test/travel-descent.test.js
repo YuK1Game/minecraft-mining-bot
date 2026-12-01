@@ -8,6 +8,12 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { createMining } = require('../src/actions/mining')
 
+function relayPlannerSource () {
+  const runtime = fs.readFileSync(require.resolve('../src/runtime/long-travel-runtime'), 'utf8')
+  assert.match(runtime, /findPoint: \(feet, destination, options\) => rt\.require\('\.\/runtime\/travel-relay-planner'\)\.findTravelPoint\(rt, \{ travelDangerZones, travelClock, inDangerZone, travelLeafEscape \}, feet, destination, options\)/, 'the live Runtime passes its danger and descent policy to the extracted relay planner')
+  return fs.readFileSync(require.resolve('../src/runtime/travel-relay-planner'), 'utf8')
+}
+
 function fixture (t, allowed, under = 'oak_leaves') {
   const state = { phase: 'spawned', profile: 'bot', realm: { id: '42' }, connectionId: 'connection', startedAt: '2026-11-05T01:30:00.000Z', runtimeEntityId: '41', dimension: 'overworld', lifecycle: { deathId: 3 }, gameMode: 'survival', health: 20, position: { x: 0.5, y: 81.62, z: 0.5 }, inventory: { known: true, items: [] }, onGround: true }
   const blocks = new Map()
@@ -57,8 +63,16 @@ test('the runtime grants travel descent briefly, checks the fall on received gro
   assert.match(retreat, /<= 20\)/)
   assert.match(retreat, /if \(!hurt && nearest > 16\) return false/)
   assert.match(retreat, /if \(low && !covered\(t\)/)
-  assert.match(src, /const group = shooters\.filter\(o => Math\.hypot\(o\.x - q\.x, o\.z - q\.z\) <= 16\)\.length >= 3/)
-  assert.match(src, /if \(!route\.ready\) \{ const stairs = await planRoute\(\{ faceStairs: true/)
+  const relay = relayPlannerSource()
+  assert.match(relay, /createTravelCostPolicy\(\{\s+dangerZones: travelDangerZones\(\),\s+shooters,/)
+  assert.match(relay, /blocked: costPolicy, costPolicy,/)
+  const { buildShooterCircles } = require('../src/travel/travel-cost-policy')
+  const feet = { x: 0, z: 0 }, nearby = [{ x: 40, z: 0 }, { x: 40, z: 1 }, { x: 41, z: 0 }]
+  assert.deepEqual(buildShooterCircles(nearby.slice(0, 2), feet).map(circle => circle.hardRadius), [20, 20])
+  assert.deepEqual(buildShooterCircles(nearby, feet).map(circle => circle.hardRadius), [32, 32, 32], 'three nearby shooters enlarge the live route exclusion')
+  assert.equal(buildShooterCircles([{ x: 40, z: 0 }, { x: 40, z: 16 }, { x: 40, z: -16 }], feet)[0].hardRadius, 32, 'the group radius includes sixteen metres')
+  assert.equal(buildShooterCircles([{ x: 40, z: 0 }, { x: 40, z: 16.01 }, { x: 40, z: -16.01 }], feet)[0].hardRadius, 20, 'shooters beyond sixteen metres do not form this group')
+  assert.match(relay, /if \(!route\.ready\) \{ const stairs = await planRoute\(\{ faceStairs: true/)
   assert.match(src, /process\.env\.NODE_TEST_CONTEXT\) travelFileChecked = true/, 'a test runner never resumes the live trip')
   assert.doesNotMatch(retreat, /command_request/)
 })
@@ -68,7 +82,8 @@ test('the runtime grants travel descent briefly, checks the fall on received gro
 test('drowned are fought on land, never from the water; the route prices water higher; the kit is made from received items', () => {
   const src = require('./helpers/runtime-source').runtimeSource()
   assert.match(src, /function drownedOnLand \(target, state\) \{ return \/drowned\/\.test\(String\(target\?\.entityType \?\? target\?\.name \?\? ''\)\) && state\?\.isInWater !== true/)
-  assert.match(src, /if \(!drownedOnLand\(target, state\) && !require\('\.\/safety\/learning-health'\)\.emptyHandedTargetAllowed\(state, target\)\)/)
+  assert.match(src, /if \(!drownedOnLand\(target, state\) && !emptyHandedAllows\(target, state\)\)/)
+  assert.match(src, /const emptyHandedAllows = \(target, state\) => playerArmed\(state\) \|\| require\('\.\/safety\/learning-health'\)\.emptyHandedTargetAllowed\(state, target\)/)
   const route = require('node:fs').readFileSync(require.resolve('../src/travel/coarse-route'), 'utf8')
   assert.match(route, /\(s\.water \? 10 : 1\)/)
   const kit = src.slice(src.indexOf('      prepKit: async (input = {}) => {'), src.indexOf('      // Read-only: why the empty-handed preparation flag is on or off.'))
@@ -110,6 +125,51 @@ test('the supply-box step keeps ownership, the combat hold and the received chec
 test('danger zones also bind the fallback chunk moves and relay points; pillager zones are 120 m', () => {
   const src = require('./helpers/runtime-source').runtimeSource()
   assert.match(src, /if \(inDangerZone\(cx, cz\) && !\(p && inDangerZone\(p\.x, p\.z\)\)\) throw/)
-  assert.match(src, /if \(inDangerZone\(x, z\) && !inDangerZone\(feet\.x, feet\.z\)\) continue/)
+  assert.match(relayPlannerSource(), /if \(inDangerZone\(x, z\) && !inDangerZone\(feet\.x, feet\.z\)\) continue/)
   assert.match(src, /r: \/pillager\|vindicator\|evoker\/\.test\(kind\) \? 120 : 48/)
+})
+
+test('the live Runtime applies remembered zones to the extracted fallback relay and chunk entry', async () => {
+  const { createRequire } = require('node:module')
+  const { createMovement } = require('../src/movement/movement')
+  const { createLongTravelRuntime } = require('../src/runtime/long-travel-runtime')
+  const { inZone } = require('../src/travel/danger-zones')
+  const nativeRequire = createRequire(require.resolve('../src/runtime'))
+  const destination = { x: 100, z: 0.5 }, feet = { x: 0.5, y: 65, z: 0.5 }
+  const zones = [
+    { x: 14.5, z: 0.5, r: 3, kind: 'minecraft:skeleton' },
+    { x: 24, z: 8, r: 3, kind: 'minecraft:skeleton' },
+    { x: 500, z: 500, r: 48, kind: 'minecraft:pillager' }
+  ]
+  const world = { revision: () => 1, getBlock: (x, y, z) => ({ known: true, position: { x, y, z }, name: `minecraft:${y < 65 ? 'stone' : 'air'}`, boundingBox: y < 65 ? 'block' : 'empty', properties: {}, extra: [] }) }
+  const state = { phase: 'spawned', health: 20, gameMode: 'survival', dimension: 'overworld', position: { ...feet, y: feet.y + 1.62 }, inventory: { items: [] } }
+  const snapshot = () => structuredClone(state)
+  let ports, helperLoads = 0, coarseCalls = 0, chunkCreates = 0
+  const previews = [], queued = []
+  const rt = { host: { shared: { travelDangerZones: zones }, world, log () {} }, working: snapshot, raw: snapshot, quarryState: snapshot, allActors: () => [],
+    require: name => {
+      if (name === './travel/long-travel') return { createLongTravel: options => { ports = options; return { status: () => ({ busy: false, destination }) } } }
+      // A failed wide search must retain the same policy at its real fallback.
+      if (name === './travel/coarse-route') return { planCoarseRouteAsync: async () => { coarseCalls++; throw new Error('wide search unavailable') } }
+      if (name === './runtime/travel-relay-planner') helperLoads++
+      return nativeRequire(name)
+    },
+    createChunkTravel: () => { chunkCreates++; return { start () {} } }
+  }
+  const movement = createMovement({ world, client: { queue: (...args) => queued.push(args) }, getState: () => rt.motionOrigin ?? snapshot(), startGame: { current_tick: 0 }, version: '1.26.60' })
+  const preview = movement.previewAsync
+  movement.previewAsync = (target, options) => { previews.push({ ...target }); return preview(target, options) }
+  rt.movement = movement
+  createLongTravelRuntime(rt).ensureLongTravel()
+  assert.throws(() => ports.chunkTravel.start({ area: { x1: 1, z1: 0 } }), { code: 'CHUNK_TRAVEL_DANGER_ZONE' })
+  assert.equal(chunkCreates, 0, 'danger is rejected before constructing or starting chunk movement')
+  assert.equal(zones[2].r, 120, 'the live policy upgrades remembered pillager zones')
+  assert.equal(inZone(zones, 14.5, 0.5, destination), true, 'the first sampled relay is inside the remembered zone')
+  const point = await ports.findPoint(feet, destination)
+  assert.equal(helperLoads, 1)
+  assert.equal(coarseCalls, 1)
+  assert.ok(point && previews.length > 0, 'the actual ordinary planner finds an alternative fallback relay')
+  assert.ok(previews.every(target => !inZone(zones, target.x, target.z, destination)), 'a forbidden relay never reaches movement preparation')
+  assert.equal(inZone(zones, point.x, point.z, destination), false)
+  assert.deepEqual(queued, [], 'selection is read-only and cannot send movement input')
 })
