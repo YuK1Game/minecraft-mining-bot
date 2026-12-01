@@ -195,15 +195,25 @@
     )
   }
 
+  // The map (map.js) marks the chest shown here; opening one from the list also brings the map to it (owner 2026-12-02).
+  let focusMap = false
+  function announce (chest) {
+    const detail = chest ? { id: chest.id, dimension: chest.dimension, position: { ...chest.position }, focus: focusMap } : null
+    focusMap = false
+    window.dispatchEvent(new CustomEvent('dashboard:chest-selected', { detail }))
+  }
+
   function renderDetail () {
     detailEl.replaceChildren()
     const filtered = data.chests.filter(chestMatches)
     const chest = filtered.find(c => c.id === selectedId) ?? filtered[0] ?? null
     if (!chest) {
       detailEl.append(el('div', 'chest-empty', data.chests.length ? '一致するチェストなし' : '記録されたチェストなし'))
+      announce(null)
       return
     }
     selectedId = chest.id
+    announce(chest)
 
     const dHead = el('div', 'chest-detail-head')
     const dot = el('span', 'chest-dim-dot')
@@ -337,6 +347,7 @@
       card.addEventListener('click', () => {
         selectedId = c.id
         selectedSlot = null
+        focusMap = true
         listEl.querySelectorAll('.chest-card').forEach(n => n.setAttribute('aria-selected', 'false'))
         card.setAttribute('aria-selected', 'true')
         renderDetail()

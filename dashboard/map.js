@@ -25,6 +25,7 @@
   const ZOOMS = [8, 4, 2, 1, 0.5, 0.25, 0.125] // screen pixels per block
   const SHADE = [180, 220, 255] // lower / level / higher than the block to the north
   let info = null, zoom = 3, center = null, follow = true, bot = null, hostiles = [], clock = null
+  let pin = null // the chest open in the chest panel (chests.js)
   const MOBS = { zombie: 'ゾンビ', husk: 'ハスク', drowned: 'ドラウンド', zombie_villager: '村人ゾンビ', skeleton: 'スケルトン', stray: 'ストレイ', bogged: 'ボグド', creeper: 'クリーパー', spider: 'クモ', cave_spider: '洞窟グモ', enderman: 'エンダーマン', witch: 'ウィッチ', slime: 'スライム', phantom: 'ファントム', pillager: 'ピリジャー', vindicator: 'ヴィンディケーター', silverfish: 'シルバーフィッシュ', breeze: 'ブリーズ', blaze: 'ブレイズ', ghast: 'ガスト', magma_cube: 'マグマキューブ', piglin_brute: 'ピグリンブルート', hoglin: 'ホグリン', wither_skeleton: 'ウィザースケルトン', guardian: 'ガーディアン', ender_dragon: 'エンダードラゴン', shulker: 'シュルカー' }
   const mobName = type => MOBS[type] ?? type
   // Received overworld clock → time of day (0 = 6:00, 6000 = noon, 13000 = night falls, 23000 = dawn).
@@ -121,6 +122,12 @@
       ctx.beginPath(); ctx.arc(mx, mz, 4, 0, Math.PI * 2)
       ctx.fillStyle = m.type === 'creeper' ? '#3fd23f' : '#b026ff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#000'; ctx.stroke()
     }
+    if (pin && pin.dimension === (info.map?.dimension ?? 'overworld')) {
+      const [px, pz] = toScreen(pin.x + 0.5, pin.z + 0.5)
+      ctx.fillStyle = '#f5a623'; ctx.fillRect(px - 5, pz - 5, 10, 10)
+      ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.strokeRect(px - 5, pz - 5, 10, 10)
+      ctx.lineWidth = 1; ctx.strokeStyle = '#000'; ctx.strokeRect(px - 6.5, pz - 6.5, 13, 13)
+    }
     if (bot) {
       const [bx, bz] = toScreen(bot.x, bot.z)
       ctx.beginPath(); ctx.arc(bx, bz, 5, 0, Math.PI * 2)
@@ -158,6 +165,13 @@
     if (next !== zoom) { zoom = next; schedule() }
   }, { passive: false })
   canvas.addEventListener('dblclick', () => { follow = true; if (bot) center = { x: bot.x, z: bot.z }; schedule() })
+  // The chest open in the chest panel is marked; opening one there brings the map to it (double-click follows the Bot again).
+  window.addEventListener('dashboard:chest-selected', event => {
+    const c = event.detail, p = c?.position
+    pin = p && Number.isFinite(p.x) && Number.isFinite(p.z) ? { x: p.x, z: p.z, dimension: c.dimension ?? 'overworld' } : null
+    if (pin && c.focus === true && pin.dimension === (info?.map?.dimension ?? 'overworld')) { follow = false; center = { x: pin.x + 0.5, z: pin.z + 0.5 } }
+    schedule()
+  })
   new ResizeObserver(schedule).observe(view)
 
   async function poll () {
