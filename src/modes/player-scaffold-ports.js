@@ -233,7 +233,8 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   const pillarWhy = (column, feetY, reason, detail = null) => {
     const feet = getFeet(), names = [-1, 0, 1, 2].map(dy => { const b = block(column.x, Math.floor(feetY) + dy, column.z); return b?.known === true ? String(b.name ?? '').replace('minecraft:', '') + (b.properties?.['minecraft:vertical_half'] ? ':' + b.properties['minecraft:vertical_half'] : '') : '?' })
     const said = JSON.stringify({ reason, column: [column.x, column.z], feetY, feet: feet ? [Number(feet.x.toFixed(3)), Number(feet.y.toFixed(3)), Number(feet.z.toFixed(3))] : null, column_below_to_plus2: names, ...(detail ? { detail } : {}) })
-    if (said !== pillarSaid) { pillarSaid = said; log(`プレイヤーモード: 柱を積む一段が確定しませんでした: ${said.slice(0, 700)}`) }
+    // The log keeps about 300 characters of a line: the detail goes first, in short form.
+    if (said !== pillarSaid) { pillarSaid = said; log(`柱1段NG ${reason} (${column.x},${feetY},${column.z}) 下=${names[0]} ${detail ? JSON.stringify(detail).replace(/"/g, '').slice(0, 190) : ''}`) }
   }
   async function pillar (column, feetY, { any = false } = {}) {
     try {
