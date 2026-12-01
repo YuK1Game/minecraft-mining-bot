@@ -223,11 +223,14 @@ test('the first roof support, hatch and four deck cells execute through real pla
   assert.equal(f.getBlock(14, 70, 9).properties.open_bit, 0)
 })
 
-test('door plans carry the hinge click and both native state receipts', () => {
+test('door plans carry the hinge click and both native state receipts, without requiring the hinge', () => {
   const step = model.plan(origin).placements.find(step => step.assemblyId === 'outer-door')
   const click = { clicked: { ...step.position, y: step.position.y - 1 }, face: 1, clickZ: 0.15 }
   const plan = placementPlan(step, click)
-  assert.equal(plan.clickZ, 0.15); assert.equal(plan.expectedProperties.door_hinge_bit, 1)
+  // The click still asks for the planned hinge; the receipt accepts the one the server hangs it on (live 2026-12-02
+  // 06:34 JST: hinge 0 where 1 was planned, the placement 「未確定」 and the door uncounted).
+  assert.equal(plan.clickZ, 0.15); assert.equal(plan.expectedProperties.door_hinge_bit, undefined)
+  assert.equal(plan.expectedProperties['minecraft:cardinal_direction'], 'north'); assert.equal(plan.expectedProperties.upper_block_bit, 0)
   assert.equal(plan.extraCells.length, 1); assert.equal(plan.extraCells[0].properties.upper_block_bit, 1)
 })
 

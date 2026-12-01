@@ -70,8 +70,9 @@ test('native item names and every property combination are present in the pinned
 
 test('Bedrock native direction exceptions are not mistaken for Java/facing-direction states', () => {
   const p = model.plan(ORIGIN), cell = id => p.byId.get(id).expectedCells[0]
-  assert.deepEqual(propertiesFor(cell('inner-door-lower')), { 'minecraft:cardinal_direction': 'east', upper_block_bit: 0, door_hinge_bit: 0, open_bit: 0 })
-  assert.deepEqual(propertiesFor(cell('outer-door-lower')), { 'minecraft:cardinal_direction': 'north', upper_block_bit: 0, door_hinge_bit: 1, open_bit: 0 })
+  // A door is asked for by its facing and part; the hinge is the server's choice (test/waterguard-door-hinge.test.js).
+  assert.deepEqual(propertiesFor(cell('inner-door-lower')), { 'minecraft:cardinal_direction': 'east', upper_block_bit: 0, open_bit: 0 })
+  assert.deepEqual(propertiesFor(cell('outer-door-lower')), { 'minecraft:cardinal_direction': 'north', upper_block_bit: 0, open_bit: 0 })
   assert.deepEqual(propertiesFor(cell('torch-6')), { torch_facing_direction: 'west' })
   assert.deepEqual(propertiesFor(cell('ladder-1')), { facing_direction: 4 })
   assert.deepEqual(propertiesFor(cell('bed-foot')), { direction: 1, head_piece_bit: 0, occupied_bit: 0 })
