@@ -24,7 +24,7 @@ const normalize = step => step.kind !== 'ground' ? step : { ...step, kind: 'plac
 function mineTarget (position, named) {
   if (/_leaves$|^minecraft:(?:vine|leaf_litter)$/.test(named)) return { ...position, accessPreparation: 'tree_access', expectedName: named }
   if (/_(?:log|stem)$/.test(named) || !named) return position
-  return { ...position, accessPreparation: 'site_levelling', expectedName: named }
+  return { ...position, accessPreparation: 'site_levelling', expectedName: named, ...(STATION.test(named) ? { clearOwn: true } : {}) }
 }
 
 function placementItem (step, inventory) {

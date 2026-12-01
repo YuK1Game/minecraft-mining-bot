@@ -27,5 +27,9 @@ test('the Bot\'s crafting table in a cell of the blueprint is cleared; a furnace
   const names = stray[1].split('|')
   assert.ok(names.includes('crafting_table') && names.includes('dirt') && names.includes('torch'))
   assert.ok(!names.includes('furnace') && !names.includes('chest'))
-  assert.equal(mining.split("plotTree || name === 'torch' || name === 'crafting_table'").length, 3, 'the levelling digs it, and says so when it does not')
+  // Only by the build's own request for a cell of its blueprint (`clearOwn`): an ordinary levelling request leaves a table.
+  assert.match(mining, /const ownTable = name === 'crafting_table' && target\.clearOwn === true/)
+  assert.equal(mining.split("plotTree || name === 'torch' || ownTable").length, 3)
+  assert.match(mining, /expectedName: position\.expectedName, \.\.\.\(position\.clearOwn === true \? \{ clearOwn: true \} : \{\}\)/, 'the request keeps its mark')
+  assert.match(place, /expectedName: named, \.\.\.\(STATION\.test\(named\) \? \{ clearOwn: true \} : \{\}\)/)
 })
