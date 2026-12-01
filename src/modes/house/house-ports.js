@@ -38,7 +38,8 @@ function createHousePorts ({ operations, getBlock, getInventory, memory = null, 
     alignFacing: plan.alignFacing === true, ...(plan.holdSneak === true ? { holdSneak: true } : {}),
     ...(plan.expectedProperties ? { expectedProperties: plan.expectedProperties } : {}),
     ...(plan.extraCells ? { extraCells: plan.extraCells } : {}),
-    ...(plan.allowWaterloggedSupport === true ? { allowWaterloggedSupport: true } : {}) })
+    ...(plan.allowWaterloggedSupport === true ? { allowWaterloggedSupport: true } : {}),
+    ...(plan.intoFlow === true ? { intoFlow: true } : {}) })
   let placementRetrySafe = true, placementFailure = null, interactionRetrySafe = true, interactionFailure = null
   async function place (name, plan) {
     placementRetrySafe = true; placementFailure = null; why = null

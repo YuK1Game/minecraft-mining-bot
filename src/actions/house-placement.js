@@ -52,7 +52,7 @@ function houseClickGeometry (click, face, clickY, clickAcross = null, clickX = n
 function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, players, sightError }) {
   const air = block => block?.known === true && AIR.has(block.name) && !block.extra?.length
   function housePlan (options) {
-    const { position, slot, clicked, face, clickY = null, clickAcross = null, clickX = null, clickZ = null, clickHeight = null, head = null, alignFacing = false, holdSneak = false, expectedProperties = null, extraCells = [], allowWaterloggedSupport = false } = options ?? {}
+    const { position, slot, clicked, face, clickY = null, clickAcross = null, clickX = null, clickZ = null, clickHeight = null, head = null, alignFacing = false, holdSneak = false, expectedProperties = null, extraCells = [], allowWaterloggedSupport = false, intoFlow = false } = options ?? {}
     if (!valid(position) || !valid(clicked) || !Number.isInteger(face) || face < 0 || face > 5) throw new Error('設置先・クリックするブロック・面を整数で指定してください。')
     const target = int(position), click = int(clicked), normal = FACE[face]
     if (click.x + normal.x !== target.x || click.y + normal.y !== target.y || click.z + normal.z !== target.z) throw new Error('クリック面が設置先に向いていません。')
@@ -69,7 +69,10 @@ function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, 
     if (!Array.isArray(extraCells) || extraCells.length > 1 || extraCells.some(cell => !valid(cell.position) || cell.expectedBlock !== expectedBlock || !possibleProperties(cell.expectedBlock, cell.properties ?? {}))) throw new Error('複数マスの組立状態が不正です。')
     if (extraCells.length && !(/_door$/.test(expectedBlock) && extraCells[0].position.x === target.x && extraCells[0].position.y === target.y + 1 && extraCells[0].position.z === target.z || expectedBlock === 'minecraft:bed' && extraCells[0].position.y === target.y && Math.abs(extraCells[0].position.x - target.x) + Math.abs(extraCells[0].position.z - target.z) === 1)) throw new Error('扉・ベッドの相方が設置先と隣接していません。')
     if (strictHouse && (observed.inventoryKnown !== true || state.inventory?.known !== true || state.inventory.uncertain || description.stackId !== raw.stack_id)) throw new Error('拠点建材には受信済みの持ち物・個数・スタックIDが必要です。')
-    if (!air(world.getBlock(target.x, target.y, target.z))) throw new Error('設置先は取得済みの空気ブロックである必要があります。')
+    // `intoFlow` (the plot's fill, waterguard-site.js): running water, no source, is replaced by the block as air is.
+    const into = world.getBlock(target.x, target.y, target.z)
+    const running = intoFlow === true && into?.known === true && /^minecraft:(?:flowing_)?water$/.test(into.name ?? '') && !into.extra?.length && Number(into.properties?.liquid_depth) !== 0
+    if (!air(into) && !running) throw new Error('設置先は取得済みの空気ブロックである必要があります。')
     if (/_door$/.test(expectedBlock) && !air(world.getBlock(target.x, target.y + 1, target.z))) throw new Error('ドアの上のマスが空いていません。')
     if (expectedBlock === 'minecraft:bed' && (!valid(head) || !air(world.getBlock(head.x, head.y, head.z)))) throw new Error('ベッドの枕側のマスが空いていません。')
     if (expectedBlock === 'minecraft:bed' && extraCells.length && ['x', 'y', 'z'].some(axis => extraCells[0].position[axis] !== head[axis])) throw new Error('ベッドの枕側と受信照合の相方が一致していません。')

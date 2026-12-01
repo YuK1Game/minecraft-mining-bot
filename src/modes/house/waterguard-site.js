@@ -192,16 +192,15 @@ function preparationSteps (origin, getBlock) {
     const rim = dx === -1 || dx === 18 || dz === -1 || dz === 17
     const at = model.transform([dx, 0, dz], origin)
     const top = origin.y + (rim || !floor.has(key(at)) ? 0 : -1)
-    // A column the build's own water runs down is left as it is. The first waterlogged slabs of the outer wall spilled
-    // over the rim beside them (flowing water at (15324, 77..78, 11505)); that was 「occupied」, and the whole build stood
-    // on 「拠点の地盤を確認しています」 for 24 minutes (live 2026-12-02 03:13-03:37 JST). A source is still occupied.
-    let spill = false
-    for (let y = origin.y - 3; y <= top && !spill; y++) spill = flowing(getBlock(at.x, y, at.z))
-    if (spill) continue
     for (let y = origin.y - 3; y <= top; y++) {
       const position = { ...at, y }, block = getBlock(position.x, y, position.z)
       if (ground(block)) continue
-      if (!open(block)) return { blocked: position, code: block?.known === true ? 'WATERGUARD_SITE_OCCUPIED' : 'WATERGUARD_SITE_UNKNOWN', steps: result }
+      // Water that runs (no source) is filled like an open cell. The first waterlogged slabs of the outer wall spilled
+      // into the rim beside them where it was not yet filled (flowing water at (15324, 77..78, 11505..11508)): that was
+      // 「occupied」 and the build stood on 「拠点の地盤を確認しています」 for 24 minutes; left alone, the rim stayed a hole
+      // two deep and the floor's watering was never ready (blueprint `environmentReady`, 208 cells waiting on four rim
+      // cells: live 2026-12-02 03:13-04:05 JST). A source is still occupied.
+      if (!open(block) && !flowing(block)) return { blocked: position, code: block?.known === true ? 'WATERGUARD_SITE_OCCUPIED' : 'WATERGUARD_SITE_UNKNOWN', steps: result }
       // An open cell with the build's own block already standing over it (the floor's slab laid, the ground under it
       // gone since): the fill was for laying that block, and no stand sees the cell any more. One such cell,
       // ground:15325,77,11509 under the slab at y 78 with the wall's water running beside it, was PLACEMENT_UNREACHED
@@ -227,7 +226,7 @@ function preparationSteps (origin, getBlock) {
         // column (15330, 74..77, 11522) open down to stone at y 73).
         const hole = []
         let low = y - 1
-        while (low >= origin.y - 3 - DEEPER && open(getBlock(position.x, low, position.z))) hole.push(low--)
+        while (low >= origin.y - 3 - DEEPER && (open(getBlock(position.x, low, position.z)) || flowing(getBlock(position.x, low, position.z)))) hole.push(low--)
         if (!hole.length || !ground(getBlock(position.x, low, position.z))) return { blocked: position, code: 'WATERGUARD_GROUND_UNSUPPORTED', steps: result }
         for (const fill of [...hole.reverse(), y]) {
           const at = { ...position, y: fill }
@@ -240,4 +239,4 @@ function preparationSteps (origin, getBlock) {
   return { steps: result, blocked: null }
 }
 
-module.exports = { treePart, cuttable, ID, tagged, open, ground, protectedAreas, findWaterguardSite, preparationSteps, reservedCell, siteBounds }
+module.exports = { treePart, cuttable, ID, tagged, open, flowing, ground, protectedAreas, findWaterguardSite, preparationSteps, reservedCell, siteBounds }

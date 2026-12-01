@@ -34,7 +34,7 @@ function progressOf (ctx) {
 }
 
 function prepStep (step, origin) {
-  return { ...step, kind: 'place', origin, local: { x: step.position.x - origin.x, y: step.position.y - origin.y, z: step.position.z - origin.z },
+  return { ...step, kind: 'place', intoFlow: true, origin, local: { x: step.position.x - origin.x, y: step.position.y - origin.y, z: step.position.z - origin.z },
     dependencies: [], look: null, half: null, support: null,
     expectedCells: [{ id: step.id, position: step.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {}, component: 'site.ground' }] }
 }

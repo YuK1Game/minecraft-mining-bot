@@ -15,7 +15,7 @@ const key = at => `${at.x},${at.y},${at.z}`
 const source = block => block?.known === true && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && block.properties?.liquid_depth === 0 && Array.isArray(block.extra) && !block.extra.length
 const knownInventory = inventory => inventory?.known === true && inventory.uncertain !== true && Array.isArray(inventory.items)
 const count = (inventory, name) => (inventory?.items ?? []).filter(item => item.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0)
-const normalize = step => step.kind !== 'ground' ? step : { ...step, kind: 'place', dependencies: [], expectedCells: [{ id: step.id, position: step.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {} }] }
+const normalize = step => step.kind !== 'ground' ? step : { ...step, kind: 'place', intoFlow: true, dependencies: [], expectedCells: [{ id: step.id, position: step.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {} }] }
 
 // How a cell of the plot is mined: leaves and vines as a tree's way, logs as wood, and every other block as levelling
 // (actions/mining.js site_levelling: sand, gravel, mud, snow and the rest that the ordinary rule refused; user 2026-11-29
@@ -297,7 +297,8 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         }
         if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED')
       }
-      if (!plainAir(read(getBlock, cell.position))) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position: cell.position })
+      // The plot's fill goes into running water too (waterguard-site.js `flowing`); every other block needs air.
+      if (!plainAir(read(getBlock, cell.position)) && !(step.intoFlow === true && require('./waterguard-site').flowing(read(getBlock, cell.position)))) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position: cell.position })
     }
     let moves = 0
     walking: for (const click of placementClicks(step, getBlock)) {

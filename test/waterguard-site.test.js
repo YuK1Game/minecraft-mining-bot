@@ -169,16 +169,19 @@ test('a run of open cells sealed under the floor is ground already; the same run
   assert.ok(ids.includes('ground:5,62,8') && ids.includes('ground:8,63,8'), ids.join(' '))
 })
 
-// Live 2026-12-02 03:13-03:37 JST: the outer wall's first waterlogged slabs spilled over the rim beside them, the rim was
-// 「occupied」 and the build stood on 「拠点の地盤を確認しています」.
-test('a rim column that the water of the build runs down is left alone; a source on the plot is still occupied', () => {
+// Live 2026-12-02 03:13-04:05 JST: the outer wall's first waterlogged slabs spilled into the rim beside them where it was
+// not yet filled. Called 「occupied」 the build stood; left alone the rim stayed a hole and the floor's watering never
+// became ready. The running water is filled like an open cell.
+test('a rim cell that the water of the build runs through is filled; a source on the plot is still occupied', () => {
   const f = flat(), origin = { x: 0, y: 64, z: 0, blueprint: model.ID, rotation: 0 }
   const rim = model.transform([-1, 0, 0], origin)
   f.set({ ...rim, y: 64 }, received('water', { liquid_depth: 1 }))
   f.set({ ...rim, y: 63 }, received('water', { liquid_depth: 9 }))
   const spilled = site.preparationSteps(origin, f.getBlock)
   assert.equal(spilled.blocked, null, JSON.stringify(spilled.blocked))
-  assert.ok(spilled.steps.every(step => step.position.x !== rim.x || step.position.z !== rim.z), 'nothing is planned in the spill')
+  const filled = spilled.steps.filter(step => step.position.x === rim.x && step.position.z === rim.z).map(step => step.position.y)
+  assert.deepEqual(filled, [63, 64], 'from the bottom of the run up to the rim')
+  assert.equal(site.flowing(received('water', { liquid_depth: 0 })), false)
   f.set({ ...rim, y: 64 }, received('water', { liquid_depth: 0 }))
   f.set({ ...rim, y: 63 }, received('stone'))
   assert.equal(site.preparationSteps(origin, f.getBlock).code, 'WATERGUARD_SITE_OCCUPIED')
