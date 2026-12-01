@@ -218,7 +218,7 @@ test('under the open sky with no wood in the bag: a log is taken first, the ston
   const log = w.lines.join('\n')
   assert.equal(w.lines.filter(line => WOOD.test(line)).length, 1, log)
   assert.equal(w.lines.filter(line => MADE.test(line)).length, 1, log)
-  assert.deepEqual(w.crafted, [full('oak_planks'), full('stick'), full('stone_pickaxe')], log)
+  assert.deepEqual(w.crafted, [full('oak_planks'), full('stick'), full('stone_pickaxe'), full('stone_pickaxe')], log + ' (the four sticks of the log make two)')
   assert.equal(w.minedNames.filter(name => /_log$/.test(name)).length, 1, 'one log')
   assert.ok(w.minedNames.every(name => !/leaves/.test(name)), w.minedNames.join(' '))
   // The mine goes down after it, with the stone pickaxe.
@@ -228,7 +228,7 @@ test('under the open sky with no wood in the bag: a log is taken first, the ston
   // The iron pickaxe: the log at most (it was in the hand), and the block of a niche for the table.
   assert.ok((w.uses.iron_pickaxe ?? 0) <= 2, JSON.stringify(w.uses))
   assert.ok(w.uses.stone_pickaxe >= 8, JSON.stringify(w.uses))
-  assert.equal(count('stick', w.items), 2, 'two sticks are left for the next one')
+  assert.equal(count('stick', w.items), 0, 'the other two sticks went into the second pickaxe')
   assert.equal(count('planks', w.items), 2)
   assert.equal(w.failures.filter(failure => failure.stage === 'digger').length, 0)
 })
@@ -255,4 +255,16 @@ test('under rock with no log in view nothing is fetched, and where no tree is fo
   assert.ok(asked.length <= 30, `the search lasts under a minute of looks: ${asked.length}`)
   assert.deepEqual(w.crafted, [])
   assert.ok(w.uses.iron_pickaxe >= 4, `${JSON.stringify(w.uses)}\n${log}`)
+})
+
+// Before: one pickaxe per look, whatever was carried; the next was a walk back to the table ten minutes later.
+test('with the parts for more carried, the stone pickaxes for the rock are made three at a time', async () => {
+  const w = live({ sticks: 7 })
+  let out = null
+  for (let looks = 0; looks < 30 && !out?.done; looks++) out = await w.look('coal', 4)
+  const log = w.lines.join('\n')
+  assert.equal(out?.done, true, `${out?.reason}\n${log}`)
+  assert.deepEqual(w.crafted, Array(3).fill(full('stone_pickaxe')), log)
+  assert.equal(count('stick', w.items), 1)
+  assert.equal(w.tables.length, 1, 'one table, put down once')
 })

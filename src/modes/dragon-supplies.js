@@ -373,7 +373,15 @@ function createDragonSupplies (ctx) {
       // Rock on the way to ore is dug with a stone pickaxe (dig-tool.js); the better one is kept for what needs it.
       // A look that brought it no nearer (no log, no stick made, no table put down) is a failed try; after three
       // it is left, and the digging goes on.
-      await own('stone_pickaxe', digger(), WOOD, DIGGER_SAYS)
+      // As above, up to three while the cobblestone and the sticks are carried: with the iron pickaxe kept for ore, each stone one worn out was
+      // a walk back to the mine's entrance and its table (live 2026-12-01 11:50, 12:01, 12:10 JST, one every ten minutes).
+      if (await own('stone_pickaxe', digger(), WOOD, DIGGER_SAYS)) {
+        for (let made = 1; made < 3 && !cancelled() && held('cobblestone') >= 3 && held('stick') >= 2; made++) {
+          const before = held('stone_pickaxe')
+          await acquire('stone_pickaxe', before + 1)
+          if (held('stone_pickaxe') <= before) break
+        }
+      }
     } else if (plannedMining) {
       const out = await mining.requestMine(ctx, { resource: name, targetHeld: target })
       // If local carry-weapon gave up (no nearby tree) while armed-entry refuses
