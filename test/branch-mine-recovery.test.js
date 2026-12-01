@@ -591,3 +591,27 @@ test('an ore in the ceiling over the corridor is dug from under it and its cell 
   assert.equal((await workVein(w.ctx, w.branch, cells)).code, 'MINE_NO_VEIN')
   assert.equal(w.getBlock(floor.x, floor.y, floor.z).name, 'minecraft:iron_ore')
 })
+
+// Live 2026-12-01 20:21-20:52 JST: the main had been closed for a hazard and filled; the next step's stand lay in that
+// cobblestone, the walk to it answered MINE_ROUTE_UNKNOWN on every look, and the Bot stood for half an hour.
+test('a step whose approach stand is filled rock is skipped, not walked to for ever', async t => {
+  const w=createMineWorld(t),plan=createMineGeometry({scope:w.plan.scope,anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:66,lowerY:60,width:12,length:32})
+  w.branch.plan=plan;w.branch.progress={upper:createMineState(plan,{layer:'upper'}),lower:createMineState(plan,{layer:'lower'})}
+  await upper(w,plan)
+  const steps=mineSteps(plan,{layer:'upper'}),mainEnd=steps.findIndex(p=>p.kind==='branch')
+  for(let i=0;i<30 && w.branch.progress.upper.cursor<mainEnd;i++)await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
+  assert.equal(w.branch.progress.upper.cursor,mainEnd)
+  // The first branch whose stand is far from the Bot: its approach cell is filled, as a closed main leaves it.
+  const far=steps.findIndex((p,i)=>i>=mainEnd && p.kind==='branch' && Math.hypot(stepCells(plan,p).approach.x-w.feet().x,stepCells(plan,p).approach.z-w.feet().z)>6)
+  assert.ok(far>=mainEnd)
+  w.branch.progress.upper={...w.branch.progress.upper,cursor:far}
+  const approach=stepCells(plan,steps[far]).approach,cell={x:Math.floor(approach.x),z:Math.floor(approach.z)}
+  w.put({...cell,y:66},'cobblestone');w.put({...cell,y:67},'cobblestone')
+  const segment=steps[far].segmentId
+  const out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
+  assert.equal(out.result?.code,'MINE_SEGMENT_CLOSED',JSON.stringify(out))
+  assert.ok(w.branch.progress.upper.cursor>far)
+  assert.notEqual(steps[w.branch.progress.upper.cursor]?.segmentId,segment)
+  assert.equal(w.branch.progress.upper.blocked.at(-1).code,'MINE_APPROACH_SEALED')
+  assert.ok(w.lines.some(line=>/届かないため、掘らずに次へ/.test(line)),w.lines.slice(-3).join(' | '))
+})

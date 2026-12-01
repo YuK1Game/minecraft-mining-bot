@@ -118,7 +118,28 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
   if(recorded && !retained)return blocked('MINE_RETAINED_LAYOUT_CHANGED','残した丸石と周囲の通路を再確認します。')
   const cells=retained??planned,feet=ctx.getFeet()
   // The first room grows out of the shaft doorway. Other runs return along the received corridor before digging.
-  if(Math.hypot(feet.x-cells.approach.x,feet.z-cells.approach.z)>3.6){const moved=await walkLayer(ctx,branch,layer,cells.approach);if(!received(moved))return moved}
+  if(Math.hypot(feet.x-cells.approach.x,feet.z-cells.approach.z)>3.6){
+    const moved=await walkLayer(ctx,branch,layer,cells.approach)
+    if(!received(moved)){
+      // The stand this step is dug from is received rock: the corridor that led to it was closed for a hazard and filled
+      // (a main's close leaves 「those beyond the cave … skipped by their own failures」, below). This failure came before
+      // the digging and was never counted: the walk answered MINE_ROUTE_UNKNOWN on every look and the Bot stood at a
+      // corridor's end for half an hour (live 2026-12-01 20:21-20:52 JST, upper cursor 1303, approach (15282, 31.5,
+      // 11645) in cobblestone behind the main closed at z 11643). The segment is skipped like a hazard's.
+      const y=branch.plan.layers.find(p=>p.id===layer)?.y,cell={x:Math.floor(cells.approach.x),z:Math.floor(cells.approach.z)}
+      const body=[at(ctx,{...cell,y}),at(ctx,{...cell,y:y+1})]
+      const sealed=moved?.code==='MINE_ROUTE_UNKNOWN' && Number.isInteger(y) && body.every(b=>b?.known===true) && body.some(b=>solid(b))
+      if(sealed && !branch.segmentTask && ['branch','main'].includes(step.kind) && typeof state.skipMineSegment==='function'){
+        const before=scope(ctx)
+        if(!before)return stopped()
+        branch.progress[layer]=state.skipMineSegment(progress,{segmentId:step.segmentId,code:'MINE_APPROACH_SEALED',attempts:3,plan:branch.plan,liveScope:before})
+        if(!await save(ctx,branch,before)){branch.progress[layer]=progress;return blocked('MINE_CHECKPOINT','届かない支線の記録を保存します。','owner_released')}
+        ctx.log?.(`プレイヤーモード: 採掘場の区間 ${step.id} は、そこへ続く坑道が埋め戻されていて届かないため、掘らずに次へ進みます`)
+        return {...results.partial('MINE_SEGMENT_CLOSED',{progress:{layer,cursor:branch.progress[layer].cursor}}),serverConfirmed:true}
+      }
+      return moved
+    }
+  }
   const before=scope(ctx)
   const closingHazard=branch.segmentTask?.closingHazard===true,hazardCode=branch.segmentTask?.hazardCode
   branch.segmentTask={layer,stepId:step.id,cursor:progress.cursor,lobbyOnly,...(retained?{retainedTorchSupport:retained.retainedTorchSupport}:{}),...(closingHazard?{closingHazard:true,hazardCode}:{})}
