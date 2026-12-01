@@ -451,6 +451,9 @@ async function runWaterguard (ctx, options = {}) {
     if (supply.item && chosen.kind === 'place') chosen = { ...chosen, nativeItem: supply.item }
     if (chosen.storageIndex != null) state.pendingUnit = prepared.chestPairs[chosen.storageIndex].id
     if (chosen.kind === 'waterlog') {
+      // One more bucket from iron in the bag, so a trip to the water fills more than one cell (waterguard-buckets.js).
+      const buckets = await require('./waterguard-buckets').moreBuckets(ctx, state, material)
+      if (buckets) return result(working(buckets.made ? '給水に使うバケツを増やしました。' : '給水の往復を減らすため、手持ちの鉄でバケツを作っています。', 'WATERGUARD_BUCKETS'))
       // The base's own pool before the first watering (waterguard-water-pool.js).
       const pooled = await require('./waterguard-water-pool').poolBeforeWatering(ctx, state, async step => {
         const out = await execute(ctx, step, { origin: state.origin, prepared, beforeAction: log.beforeAction, waterSources: [state.starter.upgrade.waterSource] })

@@ -155,7 +155,16 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     for (const at of waterSources(getBlock, getFeet(), origin, options.waterSources)) {
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
       const filled = await useAt('refill', at, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > 0)
-      if (filled.status === 'completed') return null
+      if (filled.status === 'completed') {
+        // Every other empty bucket is filled while standing at the water (waterguard-buckets.js): a trip waters as many
+        // cells as buckets are carried. One that does not fill is left for the next trip; the first is enough to go on.
+        for (let more = 0; more < 8 && !cancelled() && count(getInventory(), 'minecraft:bucket') > 0; more++) {
+          const before = count(getInventory(), 'minecraft:water_bucket')
+          const next = await useAt('refill', at, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > before)
+          if (next.status !== 'completed') break
+        }
+        return null
+      }
       if (filled.code !== 'WATERGUARD_USE_UNREACHED') return filled
     }
     return answer('blocked', 'WATERGUARD_WATER_SOURCE_UNREACHED', { reason: lastWhy })
