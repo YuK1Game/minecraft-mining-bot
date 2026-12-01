@@ -62,14 +62,45 @@ test('pouring a water bucket clicks the top of the floor and is done only on a r
   assert.equal(waterguardUseReceived(request, { world: { getBlock: f.getBlock }, inventory: after, raw: { network_id: 8, count: 1, stack_id: 5 } }), true)
   f.set({ x: 31, y: 62, z: 30 }, { ...received('stone'), runtimeId: 3 })
   assert.throws(() => waterguardUsePlan({ action: 'pour', position: { x: 31, y: 62, z: 30 }, slot: 0 }, { state, raw, inventory, world: { getBlock: f.getBlock }, lineOfSight: () => {} }), /空いたマス/)
+  // The first corner's water has flowed into the second: it is poured into all the same; a source is not.
+  const second = { x: 31, y: 63, z: 31 }
+  f.set(second, { ...received('water', { liquid_depth: 2 }), runtimeId: 4 })
+  assert.deepEqual(waterguardUsePlan({ action: 'pour', position: second, slot: 0 }, { state, raw, inventory, world: { getBlock: f.getBlock }, lineOfSight: () => {} }).clicked, { x: 31, y: 62, z: 31 })
+  f.set(second, { ...received('water', { liquid_depth: 0 }), runtimeId: 5 })
+  assert.throws(() => waterguardUsePlan({ action: 'pour', position: second, slot: 0 }, { state, raw, inventory, world: { getBlock: f.getBlock }, lineOfSight: () => {} }), /空いたマス/)
 })
 
-test('the pool is wanted only while the known water is far from the plot and two buckets are carried', () => {
+test('the pool is wanted only while the known water is far from the plot and a bucket is carried', () => {
   const origin = { x: 0, y: 64, z: 0, blueprint: site.ID, rotation: 0 }
   const items = list => ({ getInventory: () => ({ known: true, items: list }) })
   const two = [{ name: 'minecraft:bucket', count: 1 }, { name: 'minecraft:water_bucket', count: 1 }]
   assert.equal(pool.poolWanted(items(two), { origin, starter: { upgrade: { waterSource: { x: 60, y: 50, z: 8 } } } }), true)
   assert.equal(pool.poolWanted(items(two), { origin, starter: { upgrade: { waterSource: { x: 9, y: 63, z: 22 } } } }), false, 'water by the plot already')
-  assert.equal(pool.poolWanted(items([{ name: 'minecraft:bucket', count: 1 }]), { origin, starter: { upgrade: { waterSource: { x: 60, y: 50, z: 8 } } } }), false, 'one bucket cannot start a pool')
+  // Live 2026-12-02 02:08 JST: the plan's one bucket, and the build began with its water 58 m off.
+  assert.equal(pool.poolWanted(items([{ name: 'minecraft:water_bucket', count: 1 }]), { origin, starter: { upgrade: { waterSource: { x: 60, y: 50, z: 8 } } } }), true, 'one bucket makes it in two trips')
+  assert.equal(pool.poolWanted(items([{ name: 'minecraft:cobblestone', count: 64 }]), { origin, starter: { upgrade: { waterSource: { x: 60, y: 50, z: 8 } } } }), false, 'no bucket, no pool')
   assert.equal(pool.poolWanted(items(two), { origin, starter: { upgrade: { waterSource: { x: 60, y: 50, z: 8 }, pool: { done: true } } } }), false)
+})
+
+// Live 2026-12-02 02:08 JST: the upgrade had begun without a pool; the first watering makes it.
+test('before the build\'s first watering the pool is made, recorded as the water, and left after three failures', async () => {
+  const origin = { x: 0, y: 64, z: 0, blueprint: site.ID, rotation: 0 }, f = flat()
+  const logs = []
+  const ctx = { getBlock: f.getBlock, getInventory: () => ({ known: true, items: [{ name: 'minecraft:water_bucket', count: 1 }] }), log: line => logs.push(line), cancelled: () => false }
+  const state = { origin, failures: {}, starter: { upgrade: { started: true, waterSource: { x: 60, y: 50, z: 8 }, waterProof: { version: 1 } } } }
+  const failed = await pool.poolBeforeWatering(ctx, state, async () => ({ status: 'blocked', code: 'WATERGUARD_WATER_SOURCE_UNREACHED' }))
+  assert.equal(failed.made, false)
+  assert.equal(state.failures['upgrade:pool'].tries, 1)
+  let ran = null
+  const made = await pool.poolBeforeWatering(ctx, state, async step => { ran = step; return { status: 'completed', serverConfirmed: true } })
+  assert.equal(made.made, true)
+  assert.equal(ran.kind, 'pool')
+  assert.equal(ran.cells.length, 4)
+  assert.deepEqual(state.starter.upgrade.waterSource, state.starter.upgrade.pool.corners[0])
+  assert.equal(state.starter.upgrade.pool.done, true)
+  assert.equal(state.starter.upgrade.waterProof, undefined)
+  assert.equal(logs.filter(line => /無限水源（2×2）を作ります/.test(line)).length, 1, 'said once')
+  assert.equal(await pool.poolBeforeWatering(ctx, state, async () => { throw new Error('not run again') }), null, 'made: the watering goes on')
+  const spent = { origin, failures: { 'upgrade:pool': { tries: 3 } }, starter: { upgrade: { started: true, waterSource: { x: 60, y: 50, z: 8 } } } }
+  assert.equal(await pool.poolBeforeWatering(ctx, spent, async () => { throw new Error('not run') }), null, 'three failures: the far water is used')
 })

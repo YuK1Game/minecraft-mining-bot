@@ -41,7 +41,8 @@ function useVisible (action, at, feet, getBlock) {
   }
   if (action === 'pour') {
     // The top face of the pit's floor, seen from above (actions/waterguard-use.js `pour`).
-    if (!plainAir(block)) return false
+    const flowing = block?.known === true && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && !source(block) && !block.extra?.length
+    if (!plainAir(block) && !flowing) return false
     const point = { x: at.x + 0.5, y: at.y, z: at.z + 0.5 }
     return eye.y > point.y + 0.5 && !interactionSightError(p => read(getBlock, p), eye, point, { ...at, y: at.y - 1 })
   }
@@ -171,20 +172,31 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       const dug = await executeWaterguardStep(ctx, { id: `pool:${key(cell)}`, kind: 'cut', position: cell, cells: [cell], expectedCells: [], dependencies: [], origin }, { ...options, origin })
       if (dug.status !== 'completed') return answer('blocked', 'WATERGUARD_POOL_DIG_UNREACHED', { reason: dug.reason ?? dug.code })
     }
-    for (let round = 0; round < 3 && count(getInventory(), 'minecraft:water_bucket') < 2 && count(getInventory(), 'minecraft:bucket') > 0; round++) {
-      let filled = false
+    // One bucket filled; null, or the answer that ends this look. The pit's own cells are no source to fill from: the
+    // first corner alone is taken back by a bucket.
+    const fill = async () => {
       for (const at of waterSources(getBlock, getFeet(), origin, options.waterSources)) {
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+        if (p.cells.some(cell => key(cell) === key(at))) continue
         const before = count(getInventory(), 'minecraft:water_bucket')
         const out = await useAt('refill', at, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > before)
-        if (out.status === 'completed') { filled = true; break }
+        if (out.status === 'completed') return null
         if (out.code !== 'WATERGUARD_USE_UNREACHED') return out
       }
-      if (!filled) return answer('blocked', 'WATERGUARD_WATER_SOURCE_UNREACHED', { reason: lastWhy })
+      return answer('blocked', 'WATERGUARD_WATER_SOURCE_UNREACHED', { reason: lastWhy })
+    }
+    // Two buckets are both filled on one trip. With one, the second corner's water is another trip to the same source.
+    for (let round = 0; round < 3 && count(getInventory(), 'minecraft:water_bucket') < 2 && count(getInventory(), 'minecraft:bucket') > 0; round++) {
+      const ended = await fill()
+      if (ended) return ended
     }
     for (const corner of p.corners) {
       if (poolMod.source(read(getBlock, corner))) continue
-      if (count(getInventory(), 'minecraft:water_bucket') < 1) return answer('blocked', 'WATERGUARD_BUCKET_MISSING')
+      if (count(getInventory(), 'minecraft:water_bucket') < 1) {
+        if (count(getInventory(), 'minecraft:bucket') < 1) return answer('blocked', 'WATERGUARD_BUCKET_MISSING')
+        const ended = await fill()
+        if (ended) return ended
+      }
       const out = await useAt('pour', corner, 'minecraft:water_bucket', () => poolMod.source(read(getBlock, corner)))
       if (out.status !== 'completed') return out
     }

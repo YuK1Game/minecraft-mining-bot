@@ -450,6 +450,15 @@ async function runWaterguard (ctx, options = {}) {
     }
     if (supply.item && chosen.kind === 'place') chosen = { ...chosen, nativeItem: supply.item }
     if (chosen.storageIndex != null) state.pendingUnit = prepared.chestPairs[chosen.storageIndex].id
+    if (chosen.kind === 'waterlog') {
+      // The base's own pool before the first watering (waterguard-water-pool.js).
+      const pooled = await require('./waterguard-water-pool').poolBeforeWatering(ctx, state, async step => {
+        const out = await execute(ctx, step, { origin: state.origin, prepared, beforeAction: log.beforeAction, waterSources: [state.starter.upgrade.waterSource] })
+        await log.afterAction(out)
+        return out
+      })
+      if (pooled) return result(pooled.made ? working('拠点の横に作った無限水源を、補水の場所として記録しました。', 'WATERGUARD_POOL_MADE') : waiting(pooled.out?.reason ?? '拠点の横に無限水源を作っています。', pooled.out?.code ?? 'WATERGUARD_POOL'))
+    }
     const out = await execute(ctx, chosen, { origin: phase.upgrading ? phase.full.origin : state.origin, prepared, beforeAction: log.beforeAction,
       ...(state.starter?.upgrade?.waterSource ? { waterSources: [state.starter.upgrade.waterSource] } : {}) })
     await log.afterAction(out)

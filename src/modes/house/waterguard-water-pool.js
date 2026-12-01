@@ -51,16 +51,54 @@ function poolSite (getBlock, origin) {
 
 const made = (getBlock, pool) => !!pool?.cells?.length && pool.cells.every(c => source(getBlock(c.x, c.y, c.z)))
 
-// Whether the pit is wanted now: water is what the build waits on, the only known water is far from the plot, and two
-// buckets are carried (full or empty).
+// Whether the pit is wanted now: water is what the build waits on, the only known water is far from the plot, and a
+// bucket is carried (full or empty). One is enough: the second corner is a second trip. With two asked for, the Bot
+// that made the one bucket of its plan never made the pool and began the build with its water 58 m off (live
+// 2026-12-02 02:08 JST; owner: 「水バケツで無限水源ちゃんと作れてる？」).
 function poolWanted (ctx, state) {
   const upgrade = state.starter?.upgrade, origin = state.origin
   if (!upgrade || !origin || upgrade.pool?.done) return false
   const inv = ctx.getInventory?.() ?? ctx.runtime?.inventory?.()
   const held = name => (inv?.items ?? []).filter(row => row.name === `minecraft:${name}` && row.count > 0).reduce((sum, row) => sum + row.count, 0)
-  if (held('bucket') + held('water_bucket') < 2) return false
+  if (held('bucket') + held('water_bucket') < 1) return false
   const at = upgrade.waterSource, b = site.siteBounds(origin), mid = { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 }
   return !at || Math.hypot(at.x - mid.x, at.z - mid.z) > FAR
 }
 
-module.exports = { poolSite, poolWanted, made, source, FAR }
+// The pool's step, or null: the site is looked for once and kept; three failed makings and it is left.
+function poolStep (ctx, state) {
+  const up = state.starter?.upgrade
+  if (!up?.waterSource || !poolWanted(ctx, state)) return null
+  up.pool ??= {}
+  if (!up.pool.cells) {
+    const found = poolSite(ctx.getBlock, state.origin)
+    if (found) Object.assign(up.pool, found)
+    else up.pool.noSite = (up.pool.noSite ?? 0) + 1
+  }
+  if (!up.pool.cells || (state.failures?.['upgrade:pool']?.tries ?? 0) >= 3) return null
+  return { id: 'upgrade:pool', kind: 'pool', pool: up.pool, item: 'water_bucket', nativeItem: 'minecraft:water_bucket', position: { ...up.pool.cells[0] }, cells: up.pool.cells.map(c => ({ ...c })), expectedCells: [], dependencies: [], origin: state.origin }
+}
+
+// The pool made: it is the water from now on.
+function poolMade (ctx, state) {
+  const up = state.starter.upgrade
+  up.pool = { ...up.pool, done: true }
+  up.waterSource = { ...up.pool.corners[0] }
+  delete up.waterProof
+  ctx.log?.(`プレイヤーモード: 拠点の横に無限水源（2×2）を作りました (${up.pool.corners[0].x}, ${up.pool.corners[0].y}, ${up.pool.corners[0].z})`)
+}
+
+// Before the build's first watering (the upgrade began without a pool: an older checkpoint, or the pit's site was not
+// received then): the pool is made first. `run(step)` executes the step. Null when no pool is to be made; otherwise
+// { made } with the state updated, or { made: false, out } for a making that did not end.
+async function poolBeforeWatering (ctx, state, run) {
+  const step = poolStep(ctx, state)
+  if (!step) return null
+  if (!state.starter.upgrade.pool.said) { state.starter.upgrade.pool.said = true; ctx.log?.(`プレイヤーモード: 給水の前に、拠点の横 (${step.position.x}, ${step.position.y}, ${step.position.z}) に無限水源（2×2）を作ります`) }
+  const out = await run(step)
+  if (out?.status === 'completed' && out.serverConfirmed === true) { poolMade(ctx, state); return { made: true, out } }
+  if (out?.retrySafe !== false && !ctx.cancelled?.()) state.failures['upgrade:pool'] = { tries: Math.min(3, (state.failures['upgrade:pool']?.tries ?? 0) + 1), code: out?.code }
+  return { made: false, out }
+}
+
+module.exports = { poolSite, poolWanted, poolStep, poolMade, poolBeforeWatering, made, source, FAR }

@@ -34,7 +34,10 @@ function waterguardUsePlan (options, { state, raw, inventory, world, lineOfSight
   } else if (action === 'pour') {
     // A water bucket emptied into an empty cell from the top of the solid block under it (the base's own pool,
     // house/waterguard-water-pool.js). Done when that cell is received as source water and the bucket is empty.
-    if (!AIR.test(block.name ?? '') || block.extra?.length) throw new Error('水を入れる空いたマスを受信していません。')
+    // Air, or water that is no source: the first corner's water has flowed over the pit's floor before the second
+    // bucket comes (two cells, half a second), and the second corner was never "empty" again.
+    const flowing = /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && !sourceWater(block)
+    if (!AIR.test(block.name ?? '') && !flowing || block.extra?.length) throw new Error('水を入れる空いたマスを受信していません。')
     if (stack?.name !== 'minecraft:water_bucket' || raw.count !== 1) throw new Error('受信した水入りバケツ1個が必要です。')
     const below = world.getBlock(position.x, position.y - 1, position.z)
     if (below?.known !== true || below.boundingBox !== 'block' || below.extra?.length || /water|lava/.test(below.name ?? '')) throw new Error('水を入れるマスの下に固いブロックがありません。')
