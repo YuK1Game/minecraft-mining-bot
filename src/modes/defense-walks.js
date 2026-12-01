@@ -43,7 +43,8 @@ function createDefenseWalks ({ shared, getMode, log, disposed, runtime, agent, a
     sight: (from, to) => exposure().sight(from, to),
     cells,
     // Every operation of the walk is checked against the lease where it is called.
-    walk: (target, lease) => hands(lease).walk(target),
+    // A walk away from an enemy is a run (owner 2026-12-01 19:09 JST); the movement grants it above six hunger points.
+    walk: (target, lease, options) => hands(lease).walk(target, options),
     // Whether the flee holds the input is the owner's answer (acquire), not asked here.
     blocked: () => blocked() || coverHold.tripBlocks()
   })

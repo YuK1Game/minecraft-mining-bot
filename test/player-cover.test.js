@@ -121,3 +121,15 @@ test('a witch that cannot be reached is treated like an archer from 3 m', async 
   assert.match(logs[0], /witch（11\.0m）に撃たれているため/)
   assert.equal(await setup({ hostiles: [witch(-2.5)] }).cover.tick(), false)
 })
+
+// Live 2026-12-01 18:40:11 JST: 「近づけない witch（3.7m）に撃たれているため、射線から外れます」 with a sword in the hand.
+test('armed, an archer within the sword\'s few steps is not walked away from; unarmed it is; the walk away is a run', async () => {
+  const witch = x => ({ ...skeleton(x, 0.5), entityType: 'minecraft:witch' })
+  assert.equal(await setup({ hostiles: [witch(-3.2)] }).cover.tick(), false, 'a witch 3.7 m off, sword carried')
+  assert.equal(await setup({ hostiles: [skeleton(-4.5, 0.5)] }).cover.tick(), false, 'a skeleton 5 m off, sword carried')
+  assert.equal(await setup({ hostiles: [witch(-3.2)], inventory: { items: [] } }).cover.tick(), true, 'no weapon: cover as before')
+  const asked = []
+  const far = setup({ hostiles: [skeleton(-10.5, 0.5)], walk: async (target, lease, options) => { asked.push(options); return true } })
+  await far.cover.tick()
+  assert.ok(asked.length >= 1 && asked.every(options => options?.sprint === true), JSON.stringify(asked))
+})

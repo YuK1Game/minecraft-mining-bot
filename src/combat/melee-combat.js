@@ -117,9 +117,14 @@ function createMeleeCombat ({ log = () => {}, client, getState, getRawState, wor
     }
     throw failure('Melee sight traversal bound reached', 'LOS_BLOCKED')
   }
+  const THROWN = /^minecraft:(?:arrow|xp_orb|experience_orb|xp_bottle|item|splash_potion|lingering_potion|thrown_potion|snowball|egg|ender_pearl|eye_of_ender_signal|fireball|small_fireball|dragon_fireball|wither_skull|wither_skull_dangerous|shulker_bullet|llama_spit|thrown_trident|fishing_hook|evocation_fang|area_effect_cloud|wind_charge_projectile|breeze_wind_charge_projectile|ice_bomb|fireworks_rocket|lightning_bolt|falling_block|tnt)$/
+  // Things in flight or lying about are not actors the sword could strike by mistake. A witch's potion on its way to the
+  // Bot lies on the line between the two: read as a friendly actor in the aim it ended the fight after the first hit,
+  // other steps took the input, and the Bot was killed with the witch one hit from dead (live 2026-12-01 18:40:11 JST,
+  // 「FRIENDLY_IN_PATH」, nothing friendly within 18 m; owner 19:09 JST: 「進めてください」).
   function actorGuards (s, target, aim, all) {
     for (const e of all) {
-      if (id(e.runtimeId) === id(target.runtimeId) || id(e.runtimeId) === id(s.state.runtimeEntityId) || e.alive === false || e.kind === 'item' || /^minecraft:(?:arrow|xp_orb|experience_orb|xp_bottle|item)$/.test(e.entityType ?? '') || e.dimension != null && e.dimension !== s.state.dimension) continue
+      if (id(e.runtimeId) === id(target.runtimeId) || id(e.runtimeId) === id(s.state.runtimeEntityId) || e.alive === false || e.kind === 'item' || THROWN.test(e.entityType ?? '') || e.dimension != null && e.dimension !== s.state.dimension) continue
       if (e.positionKnown !== true || !finite(e.position)) throw failure('Another actor position is unknown', 'ACTOR_UNKNOWN')
       const player = e.kind === 'player' || e.entityType === 'minecraft:player'
       if (player && (e.dimension !== s.state.dimension || id(e.runtimeId) === null)) throw failure('Another player identity or world scope is unknown', 'ACTOR_UNKNOWN')

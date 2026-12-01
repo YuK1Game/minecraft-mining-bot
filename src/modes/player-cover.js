@@ -34,6 +34,7 @@
 //   an unread position or enemy list is not cover.
 const { normalizeMode } = require('./bot-mode')
 const { unarmed } = require('./player-flee')
+const { MELEE_HOLD_M } = require('./melee-hold')
 const { createControlOwner, holdOf } = require('./control-owner')
 const { blocked: blockedResult, interrupted, completed, failed } = require('./return/return-result')
 
@@ -93,9 +94,11 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
     if (!first) { skip = 'state_unknown'; return false }
     const { state, feet, range } = first
     if (hasBow(state.inventory)) { skip = 'bow'; return false }
-    const near = first.far
-    const archers = near.length ? exposedTo(feet, near, sight) : []
     const armed = !unarmed(state.inventory)
+    // An archer within the sword's few steps of an armed Bot is fought, not walked away from (melee-hold.js): a witch
+    // 3.7 m off was 「近づけない」 for want of a fight that had just been cut short.
+    const near = armed ? first.far.filter(actor => first.range(actor) > MELEE_HOLD_M) : first.far
+    const archers = near.length ? exposedTo(feet, near, sight) : []
     if (!archers.length) { skip = !near.length ? 'no_archer_4_20m' : `unseen_by_${near.length}`; return false }
     // An armed fight that is on, or another walk, keeps the input (control-owner.js). Check and record are one step.
     const got = owner.acquire('cover', { ms: WALK_MS, armed })
@@ -131,7 +134,7 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
         tried.add(`${cell.x},${cell.y},${cell.z}`)
         if (!lease.renew(WALK_MS)) { last = interrupted(lease.lost() ?? 'LEASE_RELEASED', { evidence: { lease: lease.id } }); return false }
         let arrived = false
-        try { arrived = await walk({ x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }, lease) === true } catch { arrived = false }
+        try { arrived = await walk({ x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }, lease, { sprint: true }) === true } catch { arrived = false }
         // Judged by where the Bot and the archers are now, not by the arrival: a walk cut short
         // may have left the line of fire, and one that arrived may stand in a new one.
         const after = view(), code = lease.lost()

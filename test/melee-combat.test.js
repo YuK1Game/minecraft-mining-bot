@@ -421,3 +421,16 @@ test('another item in the hand while a swing is aimed still ends the engagement'
   assert.equal(r.code, 'WEAPON_CHANGED', r.reason)
   assert.equal(f.attacks.length, 1)
 })
+
+// Live 2026-12-01 18:40:11 JST: a witch's potion in flight on the aim's line ended the fight after its first hit as
+// 「FRIENDLY_IN_PATH」, with nothing friendly within 18 m; the Bot died with the witch one hit from dead.
+test('a thing in flight on the aim line is not a friendly actor: the sword still swings', () => {
+  for (const type of ['minecraft:splash_potion', 'minecraft:lingering_potion', 'minecraft:snowball', 'minecraft:small_fireball', 'minecraft:thrown_trident', 'minecraft:area_effect_cloud']) {
+    const f = fixture()
+    f.actors.push({ ...f.target, runtimeId: '71', uniqueId: '-701', kind: 'entity', entityType: type, hostile: false, position: { x: 1.3, y: 65, z: 0.5 } })
+    assert.equal(f.melee.preview('70').ready, true, type)
+  }
+  const cow = fixture()
+  cow.actors.push({ ...cow.target, runtimeId: '71', uniqueId: '-701', entityType: 'minecraft:cow', hostile: false, position: { x: 1.3, y: 65, z: 0.5 } })
+  assert.equal(cow.melee.preview('70').code, 'FRIENDLY_IN_PATH', 'an animal still is')
+})

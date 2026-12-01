@@ -16,8 +16,10 @@ const { count: kitCount } = require('./dragon-supply-kit')
 const { threatWait } = require('./dragon-threat-wait')
 
 const { REST } = require('./dragon-rest-pit')
+const { meleeHold } = require('./melee-hold')
 
 const REGEN = 18
+const FIGHT = '剣の届く敵を先に倒します。'
 const WAIT = '安全な場所で食事を取り、体力18以上への回復を待ちます。'
 
 // Nothing in the pack feeds the wait: no food, or food no meal may take while the hunger does not regenerate.
@@ -46,6 +48,9 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
   }
   // An enemy that stands near without hitting for twenty seconds no longer holds the meal and the hunt
   // (live 2026-11-19 01:21-01:34 JST: thirteen minutes at health 7 with no food, then a creeper).
+  // Armed, with an enemy within the sword's few steps: the fight finishes it, the retreat does not take the input
+  // (melee-hold.js). A creeper is still backed away from.
+  if (threatened() && meleeHold({ inventory: runtime.inventory(), hostiles: runtime.hostiles?.(), feet: ctx.getFeet?.() })) return { phase: 'recovering', reason: FIGHT }
   const hit = now() - Number(shared.travelLastDamageAt ?? 0) < 10000
   if (threatened() && threatWait(shared, 'recover', { fighting: hit, slot: 'dragonRecoverWait' })) {
     await runtime.travel().retreatFromHostiles()
@@ -122,4 +127,4 @@ async function feed (want, { ctx, supplies }) {
   return { phase: 'recovering', reason: '満腹度が少ないため、先に食事を取ります。' }
 }
 
-module.exports = { heal, hungry, feed, unfed, REGEN, HUNGRY, FOOD_TRIP, WAIT }
+module.exports = { FIGHT, heal, hungry, feed, unfed, REGEN, HUNGRY, FOOD_TRIP, WAIT }

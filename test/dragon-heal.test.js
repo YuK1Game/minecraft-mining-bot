@@ -11,7 +11,7 @@ const FOOD = /^minecraft:(?:cooked_)?(?:beef|porkchop|mutton|chicken)$|^minecraf
 const RAW_MEAT = [{ slot: 2, name: 'minecraft:porkchop', count: 1 }, { slot: 3, name: 'minecraft:chicken', count: 1 }, { slot: 4, name: 'minecraft:mutton', count: 2 }]
 
 // The eat preview as actions/food.js answers it, with the real rule for kept meat.
-function scene ({ items = RAW_MEAT, hunger = 16, health = 17.03, dim = 'overworld', house = true, gate = false, recovery = null, threatened = false, damageAgo = 60000 } = {}) {
+function scene ({ items = RAW_MEAT, hunger = 16, health = 17.03, dim = 'overworld', house = true, gate = false, recovery = null, threatened = false, damageAgo = 60000, hostiles = [] } = {}) {
   const shared = { playerWanted: true, botMode: 'player', playerHouse: house ? { origin: { x: -4901, y: 76, z: -4993 } } : null, dragonOwnsWork: () => true, travelLastDamageAt: 1000000 - damageAgo }
   const calls = []
   const kept = item => RAW.test(item.name) && keeping(shared, { hunger, health })
@@ -22,9 +22,9 @@ function scene ({ items = RAW_MEAT, hunger = 16, health = 17.03, dim = 'overworl
   }
   const record = { nether: { gate }, recovery }
   const run = () => heal({
-    ctx: { operations: { food: { preview, eat: async () => { calls.push('eat') }, snapshot: () => ({ hunger }) } } },
+    ctx: { getFeet: () => ({ x: 0.5, y: 64, z: 0.5 }), operations: { food: { preview, eat: async () => { calls.push('eat') }, snapshot: () => ({ hunger }) } } },
     record, dim, shared, now: () => 1000000,
-    runtime: { inventory: () => ({ known: true, items }), travel: () => ({ retreatFromHostiles: async () => { calls.push('retreat') } }) },
+    runtime: { inventory: () => ({ known: true, items }), hostiles: () => hostiles, travel: () => ({ retreatFromHostiles: async () => { calls.push('retreat') } }) },
     threatened: () => threatened,
     supplies: { acquire: async (name, count) => { calls.push(`acquire ${name} ${count}`); return { done: false, reason: '狩りで得た肉を確認して調理します。' } } },
     nether: async () => { calls.push('nether'); return { phase: 'working', reason: 'nether' } },
@@ -177,4 +177,19 @@ test('during recovery gear crafting (recovery.gather non-food), low health or hu
   const foodRecovery = scene({ items: [], hunger: 0, health: 0.8, recovery: { dimension: 'overworld', gather: { name: 'food', count: 6 } } })
   await foodRecovery.run()
   assert.deepEqual(foodRecovery.calls, ['recover'])
+})
+
+// Live 2026-12-01 18:40:12 JST: at health 11.5 with a witch 3.7 m off and a sword in the hand, 「被弾したため、攻撃を中断して
+// 退避します。」 took the input from the fight; the next hit came two seconds later, and the Bot died as it killed her.
+test('armed, with an enemy within the sword\'s few steps, the heal does not retreat: the fight finishes it', async () => {
+  const { FIGHT } = require('../src/modes/dragon-heal')
+  const sword = { slot: 0, name: 'minecraft:stone_sword', count: 1 }, at = (type, x) => ({ entityType: type, hostile: true, alive: true, position: { x, y: 64, z: 0.5 } })
+  const held = scene({ items: [sword], health: 11.5, threatened: true, damageAgo: 500, hostiles: [at('minecraft:witch', 4.2)] })
+  assert.equal((await held.run()).reason, FIGHT)
+  assert.deepEqual(held.calls, [])
+  for (const [label, over] of [['unarmed', { items: RAW_MEAT }], ['farther than the hold', { hostiles: [at('minecraft:witch', 9)] }], ['a creeper', { hostiles: [at('minecraft:creeper', 3)] }]]) {
+    const f = scene({ items: [sword], health: 11.5, threatened: true, damageAgo: 500, hostiles: [at('minecraft:witch', 4.2)], ...over })
+    await f.run()
+    assert.deepEqual(f.calls, ['retreat'], label)
+  }
 })

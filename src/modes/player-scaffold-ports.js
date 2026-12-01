@@ -122,20 +122,22 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     if (cut) log(`プレイヤーモード: 体に重なっていた木の葉を ${cut} 個払いました`)
     return cut > 0
   }
-  const walk = target => stride(target, false)
-  async function stride (target, again) {
+  // sprint: asked for by a walk away from an enemy; the movement grants it only above six hunger points on a dry route.
+  const walk = (target, { sprint = false } = {}) => stride(target, false, sprint === true)
+  async function stride (target, again, sprint = false) {
+    const how = sprint ? { maxDistance: 16, sprint: true } : { maxDistance: 16 }
     if (!again) await unlatch(target)
-    let started = await begin(() => operations.movement.start(target, { maxDistance: 16 }))
-    if (!started && (BODY.test(said) || BODY.test(why ?? '')) && await freeBody()) started = await begin(() => operations.movement.start(target, { maxDistance: 16 }))
-    if (!started && (RIM.test(said) || RIM.test(why ?? '')) && await footing(target)) started = await begin(() => operations.movement.start(target, { maxDistance: 16 }))
+    let started = await begin(() => operations.movement.start(target, how))
+    if (!started && (BODY.test(said) || BODY.test(why ?? '')) && await freeBody()) started = await begin(() => operations.movement.start(target, how))
+    if (!started && (RIM.test(said) || RIM.test(why ?? '')) && await footing(target)) started = await begin(() => operations.movement.start(target, how))
     // The landing refusal is read before the step-down, whose own refusal
     // would hide it from the ordinary landing below (real Realm 2026-11-17
     // 15:12 JST: mid-stair in its tunnel the step-down was refused and the
     // walk back never settled: 「Low block step-down lacks bounded known support」).
     const landing = !started && (LANDING.test(said) || LANDING.test(why ?? ''))
-    if (landing && offGrid(getFeet()) && await stepOff(target)) started = await begin(() => operations.movement.start(target, { maxDistance: 16 }))
-    if (!started && landing && await land()) started = await begin(() => operations.movement.start(target, { maxDistance: 16 }))
-    if (!started && landing && offGrid(getFeet()) && await stepOff(target)) started = await begin(() => operations.movement.start(target, { maxDistance: 16 }))
+    if (landing && offGrid(getFeet()) && await stepOff(target)) started = await begin(() => operations.movement.start(target, how))
+    if (!started && landing && await land()) started = await begin(() => operations.movement.start(target, how))
+    if (!started && landing && offGrid(getFeet()) && await stepOff(target)) started = await begin(() => operations.movement.start(target, how))
     if (!started) return false
     await sleep(50)
     await until(() => !['moving', 'settling'].includes(getMotion()?.phase), 12000)
@@ -144,7 +146,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     // A walk that began and ended short: how the motion itself ended is the refusal the caller logs (before, `why`
     // kept an older refusal or nothing: real Realm 2026-11-23 17:38:26 and 18:20:41 JST, DOOR_WALK_REFUSED 0.3 s
     // after the walk through the house door began, with no reason in the log).
-    if (!there && !again && await unlatch(target)) return stride(target, true)
+    if (!there && !again && await unlatch(target)) return stride(target, true, sprint)
     if (!there) { const motion = getMotion(); why = `WALK_SHORT:${String(motion?.reason ?? motion?.phase ?? '?').slice(0, 90)}` }
     return there
   }
