@@ -71,7 +71,7 @@ function createScheduler ({
       const at = now()
       if (at - lastErrorLogAt >= errorThrottleMs) {
         lastErrorLogAt = at
-        try { log(`定期処理(${label})に失敗: ${String(error?.message ?? error).slice(0, 140)}`) } catch {}
+        try { log(`定期処理(${label})に失敗: ${String(error?.message ?? error).slice(0, 140)}`, { level: 'ERROR', category: 'system', error, context: { task: label } }) } catch {}
       }
     }
 

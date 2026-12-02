@@ -22,6 +22,7 @@ const { normalizePlayerCorrection } = require('../movement/server-physics')
 const { createRespawnSwim } = require('./respawn-swim')
 const { parseQuarryCommand } = require('./quarry-cli')
 const { createBotLog } = require('./bot-log')
+const { formatLogLine } = require('../common/log-format')
 const { acquireProcessLock } = require('./process-lock')
 const { ensureSharedScopes, resetSessionScope, resetLifeScope } = require('../common/shared-scopes')
 
@@ -80,7 +81,7 @@ function resumeRuntimeSafely (runtime, { shared, source = 'resume', onError = ()
   const failed = error => {
     const receipt = { source: String(source).slice(0, 60), message: errorText(error).slice(0, 300), at: new Date().toISOString() }
     if (shared) shared.runtimeResumeError = receipt
-    try { onError(receipt) } catch { /* Diagnostic observers cannot close the connection. */ }
+    try { onError(receipt, error) } catch { /* Diagnostic observers cannot close the connection. */ }
     return false
   }
   try {
@@ -345,14 +346,14 @@ function createHostPacketReceiver ({ state, shared, meta, cache, applyState, wor
     if (name === 'show_credits') handoff?.credits(packet)
     if (name === 'change_dimension' && handoff) {
       handoff.begin(previousDimension, packet)
-      void shared.persistDragonBoundary?.()?.catch(error => log(`遠征の次元移動を保存できません: ${errorText(error)}`))
+      void shared.persistDragonBoundary?.()?.catch(error => log('遠征の次元移動を保存できません。', { level: 'ERROR', category: 'system', error }))
     }
     if (handoff?.pending() && DIMENSION_EVENTS.has(name)) handoff.observe(name, packet)
     getCurrent()?.applyPacket(name, packet, { entityDangerChanged: entityUpdate?.dangerChanged !== false })
     if (shared.loadingScreenEnded && previousHealth > 0 && state.health < previousHealth) {
       state.safety = { reason: 'damage_detected', previousHealth, health: state.health, at: new Date().toISOString() }
       getCurrent()?.stopActions('ダメージを検知しました。')
-      log(`ダメージを検知しました: ${previousHealth} → ${state.health}`)
+      log(`ダメージを検知しました: ${previousHealth} → ${state.health}`, { level: 'WARN', category: 'safety' })
       state.safety.action = 'paused_while_connected'
     }
     return correction ?? { accepted: true }
@@ -378,7 +379,7 @@ async function main () {
   state.connectionId = randomUUID()
   const world = createWorld({ version })
   // Surface columns the server sent, kept as a map-item style record for the dashboard map.
-  const worldMap = createWorldMapRecorder({ world, store: createWorldMapStore({ root: path.resolve(__dirname, '..', '..', '.local', 'world-map') }), realmId: () => state.realm?.id ?? null })
+  const worldMap = createWorldMapRecorder({ world, store: createWorldMapStore({ root: path.resolve(__dirname, '..', '..', '.local', 'world-map') }), realmId: () => state.realm?.id ?? null, log: (...args) => log(...args) })
   const entities = createEntities()
   const cache = createSessionCache()
   const controlInfo = {}
@@ -414,24 +415,24 @@ async function main () {
   // Keep local JST output and the dashboard file.
   // Creating the sink here keeps importing the host free of background work.
   const { log, liveLog } = createBotLog({ file: path.resolve(__dirname, '..', '..', '.local', 'bot.log') })
-  const reportResumeError = receipt => log(`行動の再開を見送り、接続を保持します: ${receipt.source}: ${receipt.message}`)
-  const onlineEmergency = createOnlineEmergencyHandler({ getState: () => state, getShared: () => shared, getCurrent: current, getLife: () => lifecycle?.stats().deathId, now: Date.now, report: receipt => log(formatOnlineEmergency(receipt)) })
-  const deathRespawn = createDeathRespawnReflex({ getState: () => state, getShared: () => shared, getLifecycle: () => lifecycle, getCurrent: current, isStopping: () => stopping, report: result => log(`死亡後の通常リスポーン: ${result.phase}${result.reason ? ` (${result.reason})` : ''}`) })
+  const reportResumeError = (receipt, error) => log(`行動の再開を見送り、接続を保持します: ${receipt.source}: ${receipt.message}`, { level: 'ERROR', category: 'system', error })
+  const onlineEmergency = createOnlineEmergencyHandler({ getState: () => state, getShared: () => shared, getCurrent: current, getLife: () => lifecycle?.stats().deathId, now: Date.now, report: receipt => log(formatOnlineEmergency(receipt), { level: receipt.resumeError ? 'ERROR' : 'WARN', category: 'safety' }) })
+  const deathRespawn = createDeathRespawnReflex({ getState: () => state, getShared: () => shared, getLifecycle: () => lifecycle, getCurrent: current, isStopping: () => stopping, report: result => log(`死亡後の通常リスポーン: ${result.phase}${result.reason ? ` (${result.reason})` : ''}`, { level: ['failed', 'unconfirmed'].includes(result.phase) ? 'WARN' : 'INFO', category: 'safety' }) })
   const startupCreeperEvents = []
   const receiver = createHostPacketReceiver({ state, shared, meta, cache, applyState, world, entities, getLifecycle: () => lifecycle, getCurrent: current, getDimensionHandoff: () => dimensionHandoff, log })
   const startupFuseGuard = createStartupFuseGuard({ getState: () => state, getShared: () => shared, getActors: () => entities.snapshot({ kind: 'all' }), isStopping: () => stopping, report: danger => {
-    log('読み込み中に近くのクリーパーの点火を受信しました。接続を保持し、保護と観測を続けます。')
+    log('読み込み中に近くのクリーパーの点火を受信しました。接続を保持し、保護と観測を続けます。', { level: 'WARN', category: 'safety' })
     if (process.env.MINECRAFT_CAPTURE_EMERGENCY === '1') {
       const stats = world.stats()
       const center = finite(state.position) ? { x: Math.floor(state.position.x), y: Math.floor(state.position.y - 1.62), z: Math.floor(state.position.z) } : null
       const blocks = stats.loadedSections && center ? world.getArea(center, 3) : []
       const capture = { observedAt: new Date().toISOString(), phase: state.phase, realmId: state.realm?.id ?? null, dimension: state.dimension, health: state.health, healthSource: state.healthSource, position: state.position, positionSource: state.positionSource, loadingScreenEnded: shared.loadingScreenEnded, inventoryKnown: state.inventory?.known === true, world: stats, danger, blocks, actors: entities.snapshot({ kind: 'hostile' }).filter(actor => actor.entityType === 'minecraft:creeper'), creeperEvents: startupCreeperEvents.slice() }
-      console.log(`STARTUP_EMERGENCY_CAPTURE ${JSON.stringify(capture)}`)
+      log('STARTUP_EMERGENCY_CAPTURE', { level: 'DEBUG', category: 'safety', context: capture })
     }
   }, onDanger: () => onlineEmergency({ reason: 'Loading-screen Creeper fuse observed', reasonCode: 'STARTUP_CREEPER', connectionId: state.connectionId }) })
   const dimensionHandoff = createDimensionHandoff({
     state, shared, getLife: () => lifecycle?.stats(), queue: (name, packet) => connection.queue(name, packet),
-    terrainKnown: position => respawnTerrainKnown(world, position), onError: error => log(`次元移動前の操作の停止を再確認します: ${errorText(error)}`), stopActions: () => current()?.stopActions('次元が切り替わりました。'),
+    terrainKnown: position => respawnTerrainKnown(world, position), onError: error => log('次元移動前の操作の停止を再確認します。', { level: 'WARN', category: 'safety', error }), stopActions: () => current()?.stopActions('次元が切り替わりました。'),
     ready: () => resumeRuntimeSafely(current(), { shared, source: 'dimension_ready', onError: reportResumeError })
   })
   const packetEvents = createHostPacketEvents({
@@ -439,7 +440,7 @@ async function main () {
       const perfStart = process.env.MINECRAFT_CAPTURE_EMERGENCY === '1' ? performance.now() : null
       if (CONTROL_EVENTS.has(name)) {
         controlInfo[name] = JSON.parse(JSON.stringify(packet, (_, value) => typeof value === 'bigint' ? String(value) : value))
-        if (name === 'packet_violation_warning') console.error(`サーバーの通信警告: ${packet.severity} ${errorText(packet.reason)}`)
+        if (name === 'packet_violation_warning') log(`サーバーの通信警告: ${packet.severity} ${packet.reason ?? ''}`, { level: 'WARN', category: 'connection' })
       }
       receiver.receive(name, packet)
       deathRespawn.observe()
@@ -463,7 +464,7 @@ async function main () {
         if (ms > (shared.perfObservations.packet?.ms ?? 0)) shared.perfObservations.packet = { name, ms }
       }
     },
-    onError: error => { console.error(`状態取得: ${errorText(error)}`); current()?.stopActions(errorText(error)) }
+    onError: error => { log('状態取得に失敗しました。', { level: 'ERROR', category: 'system', error }); current()?.stopActions(errorText(error)) }
   })
   packetEvents.registerPacketEvents([...PACKET_EVENTS, ...CONTROL_EVENTS])
   function workingSnapshot () {
@@ -528,7 +529,12 @@ async function main () {
     process.exitCode = code
     const deadline = setTimeout(() => process.exit(code), 5000).unref()
     const finish = () => { clearTimeout(deadline); process.exit(code) }
-    void Promise.all([Promise.resolve(cleanup).finally(() => shared.flushDragonCheckpoints?.()), Promise.resolve(liveLog.close())]).then(finish, error => { console.error(`終了時の記録確認: ${errorText(error)}`); finish() })
+    // Cleanup may still emit diagnostics. Keep the single writer open until
+    // those operations settle, then flush before the existing exit deadline.
+    void Promise.resolve(cleanup).finally(() => shared.flushDragonCheckpoints?.())
+      .catch(error => log('終了時の記録確認に失敗しました。', { level: 'ERROR', category: 'system', error }))
+      .then(() => liveLog.close())
+      .then(finish, error => { console.error(formatLogLine('ログファイルを閉じられませんでした。', { level: 'ERROR', category: 'system', error })); finish() })
   }
   process.once('SIGINT', () => stop()); process.once('SIGTERM', () => stop())
   const context = {
@@ -547,27 +553,29 @@ async function main () {
   const watched = ['runtime', 'movement/input', 'actions/mining', 'movement/walking', 'movement/physics', 'movement/navigation', 'movement/movement', 'actions/crafting', 'actions/interactions', 'combat/combat', 'combat/water-counterattack', 'survival/planner', 'survival/autonomy', 'survival/runner', 'survival/immediate-diamond'].map(name => path.join(__dirname, '..', `${name}.js`))
   try {
     await fs.mkdir(config.authDir, { recursive: true })
+    // This is an interactive secret, not a log record. Never send it to the
+    // durable logger; the dashboard keeps it in its transient IPC auth state.
     const onMsaCode = data => { state.phase = 'authenticating'; if (managed) { dashboardSession?.auth(data); return } console.log(`Microsoft認証: ${data.verification_uri ?? 'https://www.microsoft.com/link'}\nコード: ${data.user_code}`) }
     const authflow = new Authflow(config.profile, config.authDir, { flow: 'live', authTitle: Titles.MinecraftNintendoSwitch, deviceType: 'Nintendo' }, onMsaCode)
     restoreRealmJoin = installRealmJoinHandling({
       Rest: require('prismarine-realms/src/rest'), fetch: require('node-fetch'), signal: realmJoinAbort.signal,
       onAttempt: event => {
         const retry = event.waitMs == null ? '' : `、${Math.ceil(event.waitMs / 1000)}秒後に再試行${event.retryAfterMs == null ? '' : '（サーバー指定）'}`
-        log(`Realms参加先取得: HTTP ${event.status}、${event.attempt}回目、経過${Math.floor(event.elapsedMs / 1000)}秒${retry}`)
+        log(`Realms参加先取得: HTTP ${event.status}、${event.attempt}回目、経過${Math.floor(event.elapsedMs / 1000)}秒${retry}`, { level: event.status >= 400 ? 'WARN' : 'INFO', category: 'connection' })
       }
     })
     if (managed) dashboardSession = require('./dashboard-session').createDashboardSession({
       onStop: async () => { try { await current()?.operations.quarry?.pause() } finally { stop() } },
       getRealms: () => RealmAPI.from(authflow, 'bedrock', { minecraftVersion: version }).getRealms()
     })
-    log(`ログイン用プロフィール: ${config.profile}`)
+    log(`ログイン用プロフィール: ${config.profile}`, { category: 'connection' })
     if (args.includes('--list')) { printRealms(await RealmAPI.from(authflow, 'bedrock', { minecraftVersion: version }).getRealms()); stop(); return }
     lifecycle = createLifecycle({ client: connection, getState: rawSnapshot, version,
       onDeath: ({ deathId, deathInfo }) => {
         shared.dragonDeathLocation = { dimension: dimensionName(state.dimension), position: finite(state.position) ? { ...state.position } : null, deathId, connectionId: state.connectionId, at: Date.now(), cause: deathInfo?.cause ?? null }
         resetLifeScope(shared, `${state.connectionId}:${deathId}:dead`)
         state.dead = true
-        void shared.persistDragonBoundary?.()?.catch(error => log(`遠征の死亡地点を保存できません: ${errorText(error)}`))
+        void shared.persistDragonBoundary?.()?.catch(error => log('遠征の死亡地点を保存できません。', { level: 'ERROR', category: 'system', error }))
         respawnTerrainHandoff.cancel('Player died'); shared.prediction = null; shared.equipment = null; current()?.stopActions('死亡を確認しました。'); deathRespawn.observe() },
       onSpawnPending: () => { state.spawnPending = true; shared.prediction = null; shared.equipment = null; current()?.stopActions('参加位置の確定を待っています。') },
       onRespawn: result => { state.dead = false; state.spawnPending = false; state.health = result.health; shared.prediction = null; resetLifeScope(shared, `${state.connectionId}:${result.deathId ?? lifecycle?.stats()?.deathId ?? 0}:alive`); applyState('server_post_move', { position: result.position }); respawnTerrainHandoff.begin(result) }
@@ -575,7 +583,7 @@ async function main () {
     reloader = createHotReloader({ entry: path.join(__dirname, '..', 'runtime.js'), watchFiles: watched, createContext: () => context,
       canReload: () => !lifecycle.stats().pending && (current()?.canReload() ?? true),
       onSwap: next => { log('行動コードを反映しました。Minecraftへの接続は保持しています。'); setImmediate(() => { if (!stopping) resumeRuntimeSafely(next, { shared, source: 'reload', onError: reportResumeError }) }) },
-      onError: error => console.error(`コード更新を見送りました: ${errorText(error)}`)
+      onError: error => log('コード更新を見送り、現在の行動コードを継続します。', { level: 'WARN', category: 'system', error })
     })
     await reloader.loadInitial(); reloader.watch()
     const invoke = group => new Proxy({}, { get: (_, method) => (...params) => {
@@ -623,7 +631,7 @@ async function main () {
       }
     })
     await new Promise((resolve, reject) => { api.once('error', reject); api.listen(config.port, '127.0.0.1', resolve) })
-    api.on('error', error => { console.error(errorText(error)); stop(1) })
+    api.on('error', error => { log('状態APIでエラーが発生しました。', { level: 'ERROR', category: 'system', error }); stop(1) })
     log(`状態API: http://127.0.0.1:${config.port}/status`); log('行動コードの保存を監視しています。更新時も接続は維持します。')
     if (process.stdin.isTTY) {
       terminal = readline.createInterface({ input: process.stdin, output: process.stdout })
@@ -633,32 +641,32 @@ async function main () {
         if (command === '/quit') stop()
         else if (command === '/status') console.log(JSON.stringify(fullSnapshot(), null, 2))
         else if (command === '/stop') { current().operations.agent.stop('ターミナルから停止しました。'); void Promise.resolve(current().operations.quarry?.pause()).catch(() => {}) }
-        else if (command === '/auto') { try { current().operations.mode.startPlayer() } catch (error) { console.error(errorText(error)) } }
-        else if (command === '/mode' || command.startsWith('/mode ')) { try { const mode = current().operations.mode; const to = command.slice(5).trim(); console.log(JSON.stringify(to ? mode.set(to) : { mode: mode.get() })) } catch (error) { console.error(errorText(error)) } }
-        else if (command === '/reload') void reloader.reload({ reason: 'terminal' }).catch(error => console.error(errorText(error)))
+        else if (command === '/auto') { try { current().operations.mode.startPlayer() } catch (error) { log('プレイヤーモードを開始できませんでした。', { level: 'WARN', category: 'planning', error }) } }
+        else if (command === '/mode' || command.startsWith('/mode ')) { try { const mode = current().operations.mode; const to = command.slice(5).trim(); console.log(JSON.stringify(to ? mode.set(to) : { mode: mode.get() })) } catch (error) { log('モード操作を受け付けられませんでした。', { level: 'WARN', category: 'planning', error }) } }
+        else if (command === '/reload') void reloader.reload({ reason: 'terminal' }).catch(error => log('コード更新を見送り、現在の行動コードを継続します。', { level: 'WARN', category: 'system', error }))
         else if (command === '/quarry' || command.startsWith('/quarry ')) {
           void (async () => {
             const { method, args } = parseQuarryCommand(command, { position: state.position })
             const result = await current().operations.quarry[method](...args)
             console.log(JSON.stringify(method === 'status' || method === 'plan' ? result : { state: result?.state, result: result?.result ?? null, pauseReason: result?.pauseReason ?? null }, null, 2))
-          })().catch(error => console.error(`露天掘り: ${errorText(error)}`))
+          })().catch(error => log('露天掘り操作を受け付けられませんでした。', { level: 'WARN', category: 'mining', error }))
         }
         else if (command) log('/status /auto /stop /reload /quarry /quit が使えます。')
       })
     }
     state.phase = 'authenticating'
-    log(`Realms接続バージョン: ${version}`)
+    log(`Realms接続バージョン: ${version}`, { category: 'connection' })
     client = bedrock.createClient({ username: config.profile, profilesFolder: config.authDir, authflow, offline: false, onMsaCode,
-      raknetBackend: 'jsp-raknet', ...(config.version ? { version: config.version } : {}), conLog: message => log(message),
+      raknetBackend: 'jsp-raknet', ...(config.version ? { version: config.version } : {}), conLog: message => log(message, { category: 'connection' }),
       realms: { pickRealm: async realms => {
         state.phase = 'selecting_realm'
-        const realm = managed ? await dashboardSession.selectRealm(realms) : await chooseRealm(realms, { realmId: config.realmId, ask: terminal ? prompt => terminal.question(prompt) : undefined })
+        const realm = managed ? await dashboardSession.selectRealm(realms) : await chooseRealm(realms, { realmId: config.realmId, ask: terminal ? prompt => terminal.question(prompt) : undefined, log: message => log(message, { category: 'connection' }) })
         state.realm = { id: String(realm.id), name: realm.name }; state.phase = 'connecting'; return realm
       } }
     })
     packetEvents.attachClient(client)
     client.viewDistance = 4
-    client.on('join', () => { state.phase = 'joined'; state.playerName = client.profile?.name ?? null; meta.version = state.version = client.options.version; log(`ログイン成功: ${state.playerName}`) })
+    client.on('join', () => { state.phase = 'joined'; state.playerName = client.profile?.name ?? null; meta.version = state.version = client.options.version; log(`ログイン成功: ${state.playerName}`, { category: 'connection' }) })
     let loginRespawnAttempted = false
     function requestChunks () {
       if (stopping || state.phase !== 'spawned') return
@@ -683,23 +691,23 @@ async function main () {
       }
       if (shared.safetyWanted === true && shared.loadingScreenEnded && life.spawnPending && life.readyPosition && !loginRespawnAttempted) {
         loginRespawnAttempted = true
-        log('参加位置の確定を要求します。')
+        log('参加位置の確定を要求します。', { category: 'connection' })
         const recovery = lifecycle.respawn()
         loginSwim = createRespawnSwim({ world, client: connection, getState: rawSnapshot, getLife: () => lifecycle.stats(), getActors: () => entities.snapshot({ kind: 'all' }), getShared: () => shared, meta })
-        if (loginSwim.start()) log('参加位置で短い上下移動を試みます。')
-        void recovery.then(() => { loginSwim?.stop(); log('参加位置をサーバーで確認しました。') }, error => { loginSwim?.stop(); state.lastError = errorText(error); log(`参加位置を確認できませんでした: ${state.lastError}`) })
+        if (loginSwim.start()) log('参加位置で短い上下移動を試みます。', { category: 'safety' })
+        void recovery.then(() => { loginSwim?.stop(); log('参加位置をサーバーで確認しました。', { category: 'connection' }) }, error => { loginSwim?.stop(); state.lastError = errorText(error); log('参加位置を確認できませんでした。', { level: 'WARN', category: 'connection', error }) })
       }
     }
     client.on('spawn', () => {
       state.phase = 'spawned'; state.connectedAt = new Date().toISOString()
       deathRespawn.observe()
-      try { current().onSpawn() } catch (error) { state.lastError = errorText(error); log(`操作の初期化を見送りました: ${state.lastError}`) }
-      log('ワールドに参加しました。接続を保ったまま行動コードを更新できます。'); requestChunks(); chunkTimer = setInterval(requestChunks, 2000)
+      try { current().onSpawn() } catch (error) { state.lastError = errorText(error); log('操作を初期化できませんでした。', { level: 'ERROR', category: 'system', error }) }
+      log('ワールドに参加しました。接続を保ったまま行動コードを更新できます。', { category: 'connection' }); requestChunks(); chunkTimer = setInterval(requestChunks, 2000)
     })
-    client.on('kick', packet => { if (!stopping) { log(`接続終了: ${packet.message}`); stop(1) } })
-    client.on('error', error => { if (!stopping) { dashboardSession?.failed(error); console.error(errorText(error)); stop(error.code === 'CANCELLED' ? 0 : 1) } })
-    client.on('close', () => { if (!stopping) { log('サーバーとの接続が閉じられました。'); stop(1) } })
-  } catch (error) { if (!stopping) { dashboardSession?.failed(error); console.error(errorText(error)); stop(error.code === 'CANCELLED' ? 0 : 1) } }
+    client.on('kick', packet => { if (!stopping) { log(`接続終了: ${packet.message}`, { level: 'WARN', category: 'connection' }); stop(1) } })
+    client.on('error', error => { if (!stopping) { dashboardSession?.failed(error); log(error.code === 'CANCELLED' ? '接続を取り消しました。' : 'サーバー接続でエラーが発生しました。', { level: error.code === 'CANCELLED' ? 'INFO' : 'ERROR', category: 'connection', error }); stop(error.code === 'CANCELLED' ? 0 : 1) } })
+    client.on('close', () => { if (!stopping) { log('サーバーとの接続が閉じられました。', { level: 'WARN', category: 'connection' }); stop(1) } })
+  } catch (error) { if (!stopping) { dashboardSession?.failed(error); log(error.code === 'CANCELLED' ? '接続を取り消しました。' : 'Botの起動準備に失敗しました。', { level: error.code === 'CANCELLED' ? 'INFO' : 'ERROR', category: error.code === 'CANCELLED' ? 'connection' : 'system', error }); stop(error.code === 'CANCELLED' ? 0 : 1) } }
 }
 
 module.exports = { main, errorText, createHostPacketEvents, createHostPacketReceiver, startupFuseDanger, createStartupFuseGuard, resumeRuntimeSafely, formatOnlineEmergency, createOnlineEmergencyHandler, createDeathRespawnReflex, requestStartupTerrain, respawnTerrainKnown, createRespawnTerrainHandoff }

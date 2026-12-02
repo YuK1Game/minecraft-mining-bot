@@ -66,10 +66,18 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
   }
   const scopeKey = scope => JSON.stringify(scope)
   const targetKey = (scope, target) => JSON.stringify([scopeKey(scope), id(target.runtimeId), id(target.uniqueId, true), target.entityType])
-  function combatLog (lease, message) {
+  function combatLog (lease, message, options = {}) {
     const bounded = (value, length) => String(value ?? '').slice(0, length)
     const context = { claimId: lease.id, runtimeId: lease.target.runtimeId, uniqueId: lease.target.uniqueId, scope: { connectionId: bounded(lease.scope.connectionId, 80), startedAt: bounded(lease.scope.startedAt, 64), dimension: lease.scope.dimension, selfRuntimeId: lease.scope.runtimeEntityId }, life: lease.scope.deathId }
-    try { log(`${String(message).replace(/[\r\n]/g, ' ').slice(0, 700)} context=${JSON.stringify(context)}`) } catch { /* Logging cannot change combat ownership or outcomes. */ }
+    try { log(String(message).replace(/[\r\n]/g, ' ').slice(0, 700), { level: 'INFO', category: 'combat', ...options, context }) } catch { /* Logging cannot change combat ownership or outcomes. */ }
+  }
+  function cleanupFailureLog (lease, code, error) {
+    // Only these two cleanup failures use this set; retries retain one record
+    // per code without turning a held lease into a repeated error stream.
+    const logged = lease.cleanupFailuresLogged ??= new Set()
+    if (logged.has(code)) return
+    logged.add(code)
+    combatLog(lease, `戦闘後処理に失敗: code=${code} reason=${String(error?.message ?? error).slice(0, 160)}`, { level: 'ERROR', error })
   }
   function enabled (lease = null) {
     try { return canAct({ claimed: lease !== null, claimId: lease?.id ?? null, target: lease ? copy(lease.target) : null, phase: lease?.phase ?? 'idle' }) === true } catch (error) { lastError = String(error.message ?? error); return false }
@@ -326,7 +334,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
   function cancel (reason = 'Combat coordination cancelled', code = 'CANCELLED') { if (claim) requestStop(claim, stop(code, String(reason))) }
   async function watched (lease, label, start, controller = null) {
     lease.phase = label; lease.actionLabel = label; lease.activeController = controller; lease.actionAbort = new AbortController(); lease.actionCancelSent = false
-    if (lease.loggedPhase !== label) { lease.loggedPhase = label; combatLog(lease, `戦闘状態: phase=${label}`) }
+    if (lease.loggedPhase !== label) { lease.loggedPhase = label; combatLog(lease, `戦闘状態: phase=${label}`, { level: 'DEBUG' }) }
     if (controller) lease.controllersUsed.add(controller)
     let settled = false; let value; let error
     const complete = Promise.resolve().then(() => start(lease.actionAbort.signal)).then(v => { value = v; settled = true }, e => { error = e; settled = true })
@@ -378,14 +386,16 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     lastResult = { ...(lease.finalOutcome ?? stop('RANGED_CLEANUP_PENDING', 'Bow draw cancellation still needs authoritative confirmation')), phase: 'blocked', code: 'RANGED_CLEANUP_PENDING', pendingOutcome: lease.finalOutcome?.code ?? null, blocked: true, claimId: lease.id, targetRuntimeId: lease.target.runtimeId, targetUniqueId: lease.target.uniqueId }
     return copy(lastResult)
   }
-  async function drainControllers (lease) { const results = await Promise.allSettled([...lease.controllersUsed].map(c => Promise.resolve().then(() => c.drain()))); let confirmed = true; for (const r of results) if (r.status === 'rejected') { confirmed = false; lastError = String(r.reason?.message ?? r.reason) }; return confirmed }
-  async function finish (lease, outcome) {
+  async function drainControllers (lease) { const results = await Promise.allSettled([...lease.controllersUsed].map(c => Promise.resolve().then(() => c.drain()))); let confirmed = true; lease.lastDrainError = null; for (const r of results) if (r.status === 'rejected') { confirmed = false; lease.lastDrainError = r.reason; lastError = String(r.reason?.message ?? r.reason) }; return confirmed }
+  async function finish (lease, outcome, error = null) {
     lease.finalOutcome = outcome; lease.phase = 'draining'
-    if (!lease.finishLogged && (lease.finishLogged = true)) combatLog(lease, `戦闘終了: target=${String(lease.target.entityType).replace('minecraft:', '')} code=${outcome.code} ${Math.round(clock() - lease.startedAt)}ms calls=${lease.controllerCalls}/${lease.approachCalls} reason=${String(outcome.reason ?? '').slice(0, 120)}${outcome.previewCode ? ' preview=' + outcome.previewCode : ''}`)
+    const level = ['OBSERVATION_ERROR', 'CONTROLLER_ERROR', 'COORDINATOR_ERROR', 'ACQUIRE_FAILED', 'CONTROLLER_DRAIN_FAILED'].includes(outcome.code) ? 'ERROR' : outcome.code === 'UNCONFIRMED_CONTROLLER_TERMINAL' ? 'WARN' : 'INFO'
+    if (!lease.finishLogged && (lease.finishLogged = true)) combatLog(lease, `戦闘終了: target=${String(lease.target.entityType).replace('minecraft:', '')} code=${outcome.code} ${Math.round(clock() - lease.startedAt)}ms calls=${lease.controllerCalls}/${lease.approachCalls} reason=${String(outcome.reason ?? '').slice(0, 120)}${outcome.previewCode ? ' preview=' + outcome.previewCode : ''}`, { level, error })
     const drained = await drainControllers(lease)
     if (!drained && !confirmedLifeReset(lease)) {
       lease.phase = 'drain_blocked'; lease.blocked = true; lease.releaseRetryAt = clock() + backoffMs
       lastResult = { ...outcome, phase: 'blocked', code: 'CONTROLLER_DRAIN_FAILED', blocked: true, reason: lastError, pendingOutcome: outcome.code, claimId: lease.id }
+      cleanupFailureLog(lease, 'CONTROLLER_DRAIN_FAILED', lease.lastDrainError)
       return copy(lastResult)
     }
     if (controllerCleanup().pending && !confirmedLifeReset(lease)) return blocked(lease)
@@ -397,6 +407,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       } catch (error) {
         lease.phase = 'release_blocked'; lease.blocked = true; lease.releaseRetryAt = clock() + backoffMs; lastError = String(error.message ?? error)
         lastResult = { ...outcome, phase: 'blocked', code: 'LEASE_RELEASE_FAILED', blocked: true, reason: lastError, pendingOutcome: outcome.code, claimId: lease.id }
+        cleanupFailureLog(lease, 'LEASE_RELEASE_FAILED', error)
         return copy(lastResult)
       }
     }
@@ -556,7 +567,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       if (!controller || p.ready !== true || lease.forceApproach) {
         // At most every 3 s per target unless the preview code changes (it filled half the log at 50 ms).
         const approachCode = p.code ?? (p.ready ? 'ready' : '?')
-        if (approachCode !== lease.approachLogCode || Date.now() - (lease.approachLogAt ?? 0) >= 3000) { lease.approachLogCode = approachCode; lease.approachLogAt = Date.now(); combatLog(lease, `戦闘接近: target=${String(lease.target.entityType).replace('minecraft:', '')} distance=${g.distance.toFixed(1)}m mode=${g.mode ?? '-'} preview=${p.code ?? (p.ready ? 'ready' : '?')}${lease.forceApproach ? ' forced' : ''}`) }
+        if (approachCode !== lease.approachLogCode || Date.now() - (lease.approachLogAt ?? 0) >= 3000) { lease.approachLogCode = approachCode; lease.approachLogAt = Date.now(); combatLog(lease, `戦闘接近: target=${String(lease.target.entityType).replace('minecraft:', '')} distance=${g.distance.toFixed(1)}m mode=${g.mode ?? '-'} preview=${p.code ?? (p.ready ? 'ready' : '?')}${lease.forceApproach ? ' forced' : ''}`, { level: 'DEBUG' }) }
         const outcome = await approachOnce(lease, g, p)
         lease.forceApproach = false
         if (outcome) return { outcome: await withCreeperRetreat(lease, outcome) }
@@ -583,7 +594,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       if (effectiveMode === 'melee') lease.meleeHits = (lease.meleeHits ?? 0) + Number(result.value?.hitsRequested ?? 0)
       if (effectiveMode === 'melee' && Number(result.value?.hitsRequested ?? 0) > swings) contact.swung() // a swing no poll saw: the burst ended within one
       if (Number(result.value?.hitsRequested ?? 0) > 0) { lease.closeHolds = 0; lease.closeHolding = false }
-      combatLog(lease, `戦闘スライス: mode=${effectiveMode} distance=${g.distance.toFixed(1)}m code=${result.value?.code ?? (result.outcome?.code ?? (result.error ? 'error' : '?'))} hits=${result.value?.hitsRequested ?? 0} shots=${result.value?.shotsConfirmed ?? 0}/${result.value?.shotsRequested ?? 0}${result.error ? ' error=' + String(result.error.message ?? result.error).slice(0, 80) : ''}`)
+      combatLog(lease, `戦闘スライス: mode=${effectiveMode} distance=${g.distance.toFixed(1)}m code=${result.value?.code ?? (result.outcome?.code ?? (result.error ? 'error' : '?'))} hits=${result.value?.hitsRequested ?? 0} shots=${result.value?.shotsConfirmed ?? 0}/${result.value?.shotsRequested ?? 0}${result.error ? ' error=' + String(result.error.message ?? result.error).slice(0, 80) : ''}`, { level: result.error ? 'ERROR' : 'DEBUG', error: result.error })
       if (kite && !result.outcome && !result.error && Number(result.value?.hitsRequested ?? 0) > 0 && !terminalResult(lease, result.value)) {
         const after = guard(lease)
         if (after.outcome) return { outcome: after.outcome }
@@ -592,7 +603,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
         if (step.outcome) return { outcome: step.outcome }
         // A failed or unavailable step is not an error: keep fighting in place.
         lease.lastKite = step.error ? 'error' : step.value?.ready === false ? 'unavailable' : 'stepped'
-        combatLog(lease, `間合いの取り直し: target=${String(lease.target.entityType).replace('minecraft:', '')} distance=${after.distance.toFixed(1)}m step=${lease.kiteSteps} result=${lease.lastKite}${step.value?.reason ? ' reason=' + step.value.reason : step.error ? ' error=' + String(step.error.message ?? step.error).slice(0, 120) : ''}`)
+        combatLog(lease, `間合いの取り直し: target=${String(lease.target.entityType).replace('minecraft:', '')} distance=${after.distance.toFixed(1)}m step=${lease.kiteSteps} result=${lease.lastKite}${step.value?.reason ? ' reason=' + step.value.reason : step.error ? ' error=' + String(step.error.message ?? step.error).slice(0, 120) : ''}`, { level: step.error ? 'ERROR' : 'DEBUG', error: step.error })
       }
       if (result.outcome) return { outcome: await withCreeperRetreat(lease, result.outcome) }
       if (result.error) return { outcome: stop('CONTROLLER_ERROR', String(result.error.message ?? result.error)) }
@@ -642,7 +653,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
         if (denied) lease.acquireCalled = false
         else if (!admission.error) { lease.acquired = true; lease.token = admission.value?.token ?? admission.value }
         if (admission.outcome) return await finish(lease, admission.outcome)
-        if (admission.error) return await finish(lease, stop('ACQUIRE_FAILED', String(admission.error.message ?? admission.error)))
+        if (admission.error) return await finish(lease, stop('ACQUIRE_FAILED', String(admission.error.message ?? admission.error)), admission.error)
         if (denied) return await finish(lease, stop('ACQUIRE_DENIED', 'Root did not grant the protective combat lease'))
       }
       // Root may already have granted combat while a sent item transaction
@@ -663,7 +674,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       }
     } catch (error) {
       const outcome = lease.stopOutcome ?? stop('COORDINATOR_ERROR', String(error.message ?? error))
-      requestStop(lease, outcome); return finish(lease, outcome)
+      requestStop(lease, outcome); return finish(lease, outcome, error)
     }
   }
   function startWorker (lease) {

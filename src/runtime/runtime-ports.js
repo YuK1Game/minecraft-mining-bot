@@ -29,7 +29,7 @@ function createRuntimePorts (rt, contract = null) {
     get shared () { return rt.host?.shared },
     get world () { return rt.host?.world },
     get entities () { return rt.host?.entities },
-    log: message => rt.host?.log?.(message),
+    log: (...args) => rt.host?.log?.(...args),
     getLife: () => rt.host?.getLife?.() ?? null
   }
   const state = {

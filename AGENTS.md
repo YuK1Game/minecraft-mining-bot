@@ -12,6 +12,7 @@
 | プレイヤーモードの帰還・結果コード・失敗記憶 | [docs/player-return.md](docs/player-return.md) |
 | 戦闘モード（数値仕様・剣/弓/クリーパー/低体力） | [docs/combat-mode-spec.md](docs/combat-mode-spec.md) |
 | 管理画面の操作・安全境界・デバッグツール | [docs/dashboard-controls.md](docs/dashboard-controls.md) |
+| ログの出力・重要度・カテゴリ・ダッシュボード表示 | [docs/logging.md](docs/logging.md) |
 | 露天掘り（洞窟・下限脱出・補給・シュルカー専用） | [docs/quarry-caves.md](docs/quarry-caves.md) / [docs/quarry-bedrock-exit.md](docs/quarry-bedrock-exit.md) / [docs/loadout-reset.md](docs/loadout-reset.md) |
 | 品質改善計画・CI 構成・テスト棚卸し | [docs/quality-plan.md](docs/quality-plan.md) / [docs/ci.md](docs/ci.md) / [docs/README.md](docs/README.md) |
 | 利用者向け手順・コマンド一覧 | [README.md](README.md) |

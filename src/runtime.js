@@ -3589,7 +3589,7 @@ function createRuntime (host) {
   worldRetentionTimer.unref?.()
   const eventLoopStallWatch = createLoggedStallWatch({
     context: () => describeWork({ quarry: quarryJob?.status?.(), travel: travelRuntime.longTravel?.status?.(), behavior: userBehaviorSnapshot().activeKind, player: host.shared.botMode === 'player' && host.shared.playerWanted === true ? (host.shared.dragonGoal?.key ?? 'player') : null }),
-    log: line => host.log(line), root: require('node:path').join(__dirname, '..')
+    log: host.log, root: require('node:path').join(__dirname, '..')
   })
   eventLoopStallWatch.start()
 
