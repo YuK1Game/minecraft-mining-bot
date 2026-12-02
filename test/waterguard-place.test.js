@@ -248,3 +248,21 @@ test('a placement whose stands no walk reaches goes there by the dig-and-build w
     assert.equal(built.length, 1); assert.equal(f.wires.length, 1)
   } finally { if (saved) require.cache[walkPath] = saved; else delete require.cache[walkPath] }
 })
+
+test('the Bot\'s own scaffold dirt over the only open face of a block to waterlog is dug away, then the block is waterlogged', async () => {
+  // Live 2026-12-02 18:40-19:00 JST: the porch's stairs at z 11517 had dirt in front of their one open face, and the
+  // waterlogging was 「置ける立ち位置がありません」 for twenty minutes.
+  const f = fixture(), at = { x: 0, y: 65, z: 0 }, dirt = { x: 0, y: 65, z: 1 }
+  const step = { ...slabStep('waterlog'), position: at, expectedCells: [{ ...slabStep().expectedCells[0], position: at }] }
+  f.give(0, 'minecraft:water_bucket')
+  for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) f.set({ x, y: 64, z }, block('cobblestone'))
+  f.set(at, block('cobblestone_slab', { 'minecraft:vertical_half': 'top' }))
+  for (const p of [{ x: -1, y: 65, z: 0 }, { x: 1, y: 65, z: 0 }, { x: 0, y: 65, z: -1 }, { x: 0, y: 66, z: 0 }]) f.set(p, block('cobblestone'))
+  f.set(dirt, block('dirt'))
+  const mined = []
+  f.ctx.house.mine = async target => { mined.push(target); f.set(target, block('air')); return true }
+  const result = await executeWaterguardStep(f.ctx, step, f.options)
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  assert.deepEqual(mined.map(p => key(p)), [key(dirt)], 'only the scaffold dirt is dug, never the blueprint\'s cobblestone')
+  assert.deepEqual(f.wires.map(w => w.request.action), ['waterlog'])
+})

@@ -136,8 +136,26 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
       }
     }
-    const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, position, from)]
-      .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(visibility, position, feet, getBlock)).slice(0, 8)
+    const stands = () => { const at = getFeet(); return [at, ...nearbyStands(getBlock, position, at)]
+      .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(visibility, position, feet, getBlock)).slice(0, 8) }
+    let candidates = stands()
+    // The Bot's own scaffold dirt over every open face of the block: the porch's stairs at z 11517 had their one open face
+    // toward the porch, and the dig-and-stack way had left dirt in front of all three, so no stand saw them and the
+    // waterlogging was 「置ける立ち位置がありません」 for twenty minutes (live 2026-12-02 18:40-19:00 JST, dirt at
+    // (15335..15336, 79, 11518) and (15336, 80, 11518)). Dirt above the floor is never a block of the blueprint (the site's
+    // levelling cuts natural ground there); it is taken away and the stands are looked for again.
+    if (!candidates.length && ['waterlog', 'toggle'].includes(action) && !cancelled()) {
+      let cleared = false
+      for (const [dx, dy, dz] of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 1, 0]]) {
+        const at = { x: position.x + dx, y: position.y + dy, z: position.z + dz }
+        if (cancelled() || at.y <= origin.y || !SCAFFOLD.test(read(getBlock, at)?.name ?? '') || read(getBlock, at)?.extra?.length) continue
+        ctx.log?.(`水守の倉庫: (${position.x}, ${position.y}, ${position.z}) の前をふさぐ足場の土 (${at.x}, ${at.y}, ${at.z}) を掘ります`)
+        const cut = await executeWaterguardStep(ctx, { id: `clear:${key(at)}`, kind: 'cut', position: at, cells: [at], expectedCells: [], dependencies: [], origin }, { ...options, origin })
+        if (cut.status === 'completed' && plainAir(read(getBlock, at))) cleared = true
+      }
+      if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+      if (cleared) candidates = stands()
+    }
     for (let i = 0; i < candidates.length; i++) {
       if (i > 0) await yieldTurn()
       const feet = candidates[i]
@@ -157,7 +175,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // beside the crafting table, 17 m south of the plot, every watering answered USE_UNREACHED two seconds apart for
     // five minutes and the Bot did not move (live 2026-12-02 04:40-04:45 JST, feet (15317.5, 72.0, 11539.7)).
     if (!cancelled() && ctx.hands?.block && action !== 'source-check') {
-      const others = candidates.filter(feet => key(feet) !== key(from)), nearest = others.find(feet => Number.isInteger(feet.y)) ?? others[0]
+      const from = getFeet(), others = candidates.filter(feet => !from || key(feet) !== key(from)), nearest = others.find(feet => Number.isInteger(feet.y)) ?? others[0]
       if (!nearest) lastWhy = lastWhy ?? '置ける立ち位置がありません'
       if (nearest) {
         // From inside the roofed house the dig-and-stack way finds nothing (it opens no door): out through the doors
