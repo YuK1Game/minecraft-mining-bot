@@ -19,7 +19,8 @@ function world () {
 test('where a watered corner wall\'s water runs out of the plot, the plot\'s preparation curbs it before any other step', () => {
   const w = world(), step = w.p.byId.get('water:wall-0-1-0')
   assert.deepEqual(model.spillCells(step, w.getBlock, w.p).map(s => key(s.position)), ['-1,65,0', '0,65,-1'])
-  assert.deepEqual(site.preparationSteps(origin, w.getBlock).steps.filter(s => s.curb), [], 'nothing runs yet: nothing to curb')
+  // Before it is watered (user 2026-12-02 21:09 JST: 「外側をふさいでから入れる」).
+  assert.deepEqual(site.preparationSteps(origin, w.getBlock).steps.filter(s => s.curb && s.position.y === 65 && s.position.x <= 0 && s.position.z <= 0).map(s => key(s.position)).sort(), ['-1,65,0', '0,65,-1'])
   // Watered, its water runs out on both sides.
   const run = { known: true, name: 'minecraft:flowing_water', boundingBox: 'empty', properties: { liquid_depth: 1 }, extra: [] }
   const wet = { ...w.getBlock(0, 65, 0), extra: [{ known: true, name: 'minecraft:water', properties: { liquid_depth: 0 } }] }

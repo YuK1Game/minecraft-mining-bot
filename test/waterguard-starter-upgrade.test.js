@@ -183,6 +183,8 @@ test('owned teardown preserves loaded equipment, keeps the construction stairs, 
   // Receive the closed final core to exercise its final six removals and
   // adoption separately from the already covered final-shell placements.
   for (const step of coreSteps(w.full)) w.apply(step)
+  // The corner walls' curbs (waterguard-site.js, user 2026-12-02 21:09 JST) are received too: this exercises the removals.
+  for (const step of w.full.waterlogging) for (const spill of model.spillCells(step, w.getBlock, w.full)) w.put(spill.position, 'cobblestone')
   w.setFeet(accessLayout(w.full.origin).bottom)
   for (let tick = 0; tick < 12 && resumed.starter.upgrade.removed.length < w.dry.temporarySteps.length; tick++) {
     const removed = await runWaterguard(w.ctx)
