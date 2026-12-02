@@ -6,6 +6,7 @@
 //   still remains before Nether prep, defers forced base expansion until the Bot
 //   completes a real mine trip and returns to the base.
 const DEFER_ON_STALL = false
+const HELD_MS = 10 * 60 * 1000
 function upgradeOpen (wg) {
   return wg?.starter?.upgrade?.started === true && wg.starter.upgrade?.completed !== true
 }
@@ -21,7 +22,12 @@ function deferWaterguardOnStall (record, shared = {}) {
   const wg = record?.early?.waterguard ?? shared?.playerWaterguard
   if (!wg) return { deferred: false, clearedFailures: false }
   const hadFailures = !!(wg.failures && Object.keys(wg.failures).length > 0)
-  wg.failures = {}
+  // A cell set aside for its 10 minutes (a curb out of reach, waterguard-runtime.js CURB_RETRY_MS) keeps its count: wiping
+  // it on each stall put the same three y81 curbs back first, and the walk to them failed again (live 2026-12-03
+  // 01:44-01:48 JST, ground:15324,81,11505 / 15335,81,11522 / 15341,81,11522 PLACEMENT_UNREACHED x3 each, placements
+  // stayed 906).
+  const now = Date.now()
+  wg.failures = Object.fromEntries(Object.entries(wg.failures ?? {}).filter(([id, f]) => id.startsWith('ground:') && (f?.tries ?? 0) >= 3 && now - (f?.at ?? 0) < HELD_MS))
   // The build is not handed to the next goal any more (user 2026-12-03 01:20 JST: the base before the diamond mine; a
   // stall is mended): its failures are cleared so every step is tried afresh, and a deferral left from before is lifted.
   delete wg.deferredUntilReturn
