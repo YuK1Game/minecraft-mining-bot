@@ -77,6 +77,22 @@ test('roof access checks the real JSON ladder geometry and requires server-confi
   assert.equal(await roofAccess({ ...args, direction: 'up', ladderMove: async request => { f.setFeet(request.to); return { status: 'completed', serverConfirmed: false } } }), false)
 })
 
+test('standing in the open hatch over the ladder, the way down takes the ladder from there (live 2026-12-02 17:18 JST)', async () => {
+  const f = fixture(), walks = [], moves = []
+  f.world.setOpen(f.layout.hatch, true)
+  const hatch = f.layout.hatch.position
+  f.setFeet({ x: hatch.x + 0.5175, y: hatch.y, z: hatch.z + 0.4269 })
+  const args = { ...f.args,
+    walk: async to => { walks.push(to); if (Math.abs(to.y - hatch.y) < 0.5) return false; f.setFeet(to); return true },
+    useBlock: async options => { f.world.setOpen(f.layout.hatch, options.open); return true },
+    ladderMove: async request => { moves.push(request); f.setFeet(request.to); return { status: 'completed', serverConfirmed: true } }
+  }
+  assert.equal(await roofAccess({ ...args, direction: 'down' }), true)
+  assert.equal(moves.length, 1)
+  assert.equal(moves[0].to.y, f.world.origin.y + 1)
+  assert.equal(walks.some(to => Math.abs(to.y - hatch.y) < 0.5), false, 'no walk to the roof landing first')
+})
+
 test('all bed, table and furnace interaction targets remain inside the new house after rotation', () => {
   for (const rotation of [0, 90, 180, 270]) {
     const f = waterguardWorld({ rotation })

@@ -134,7 +134,12 @@ async function roofAccess (options) {
   if (typeof ladderMove !== 'function' || typeof useBlock !== 'function' || ctx.aborted()) return false
   const layout = accessLayout(origin), up = direction !== 'down', target = up ? layout.roof : layout.bottom
   const landing = up ? layout.bottom : layout.roof
-  if (!model.standing(layout.hatch, getBlock) || !await walkTo(ctx, landing)) return false
+  // Already in the open hatch over the ladder (the dig-and-stack way up ends there once the hatch is placed): down the
+  // ladder from where it stands. The walk to the roof landing beside it was refused from that part-supported cell,
+  // 669 times in six minutes (「Partial ledge descent lacks bounded known support」, live 2026-12-02 17:18-17:24 JST,
+  // feet (15339.52, 84, 11514.43) in the hatch at (15339, 84, 11514)).
+  const feet = getFeet(), inHatch = !up && !!feet && Math.floor(feet.x) === layout.column.x && Math.floor(feet.z) === layout.column.z && Math.abs(feet.y - layout.hatch.position.y) < 0.75
+  if (!model.standing(layout.hatch, getBlock) || !inHatch && !await walkTo(ctx, landing)) return false
   // The dry collar hides the hatch from the neighbouring ground landing.
   // Its line is visible from the centre of the supported, dry ladder shaft.
   const shaftGround = { x: layout.column.x + 0.5, y: origin.y + 1, z: layout.column.z + 0.5 }
