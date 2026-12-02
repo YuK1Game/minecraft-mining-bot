@@ -233,6 +233,31 @@ test('Minecraft manifest and PNG assets provide correct bytes, MIME, HEAD and bo
   assert.equal(f.requests.length, 0)
 })
 
+test('shared log modules and view assets are served through exact bounded public routes', async t => {
+  const body = Buffer.from('public log asset')
+  const f = fixture({ readAsset: async () => body })
+  t.after(() => f.dashboard.stop())
+  const assets = { '/log-labels.js': 'src/common/log-labels.js', '/log-format.js': 'src/common/log-format.js', '/logs.js': 'dashboard/logs.js', '/logs.css': 'dashboard/logs.css' }
+  for (const [url, filename] of Object.entries(assets)) {
+    const result = await call(f.dashboard, { url })
+    assert.equal(result.status, 200)
+    assert.equal(result.headers['Content-Type'], url.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8')
+    assert.deepEqual(result.bodyBytes, body)
+    assert.equal(f.reads.at(-1).filename, path.resolve('dashboard-test-workspace', filename))
+    assert.equal(f.reads.at(-1).maximum, 128 * 1024)
+    const head = await call(f.dashboard, { url, method: 'HEAD' })
+    assert.equal(head.status, 200)
+    assert.equal(head.bodyBytes.length, 0)
+    assert.equal((await call(f.dashboard, { url, origin: 'https://unrelated.example' })).status, 403)
+    assert.equal((await call(f.dashboard, { url, method: 'POST' })).status, 405)
+  }
+  const count = f.reads.length
+  for (const url of ['/src/common/log-format.js', '/src/common/log-labels.js', '/log-format.js.bak', '/log-labels.js/anything', '/logs.js/../../.local/bot.log']) assert.equal((await call(f.dashboard, { url })).status, 404)
+  assert.equal(f.reads.length, count)
+  assert.equal(f.requests.length, 0)
+  assert.equal(f.writes.length, 0)
+})
+
 test('Minecraft asset routes reject mutations, foreign origins and non-allowlisted paths before reading files', async t => {
   const f = fixture({ readAsset: async () => assert.fail('Rejected asset requests must not read a file') })
   t.after(() => f.dashboard.stop())

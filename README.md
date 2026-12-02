@@ -172,7 +172,7 @@ CLI の `/quarry plan` は **チャンク座標**を使います。簡易構文�
 | --- | --- |
 | `.auth/<BOT_PROFILE>/` | Microsoft 認証のキャッシュ |
 | `.local/` | モード選択、作業の進捗、拠点・チェスト・地図の記録など |
-| `.local/bot.log` | Bot のログ。時刻は JST |
+| `.local/bot.log` | Bot のログ。日付・ミリ秒つきの JST、重要度、処理カテゴリを共通形式で記録 |
 | `.local/incidents/` | 停滞時に保存する診断スナップショット |
 | `.local/quarry/` | 露天掘りジョブの保存データ |
 
@@ -182,7 +182,7 @@ CLI の `/quarry plan` は **チャンク座標**を使います。簡易構文�
 
 ## 困ったとき
 
-まず管理画面の **「今していること」**と **「Botのログ」**を確認します。状態の送信・処理受付と、ゲーム内での完了は区別してください。
+まず管理画面の **「今していること」**と **「Botのログ」**を確認します。状態の送信・処理受付と、ゲーム内での完了は区別してください。 ログは重要度（DEBUG / INFO / WARN / ERROR）と処理カテゴリを別々に絞り込めます。
 
 ```powershell
 npm run diagnose
@@ -259,6 +259,7 @@ CI は Node.js 24 で Windows / Ubuntu の厳格テストを実行し、別の�
 | 露天掘りの洞窟・脱出・補給 | [洞窟対応](docs/quarry-caves.md) / [下限からの脱出](docs/quarry-bedrock-exit.md) / [補給](docs/quarry-supply-approach.md) |
 | 初期セットと手動収納 | [デバッグ用初期セット](docs/loadout-reset.md) / [ラージチェストへの全収納](docs/manual-chest-deposit.md) |
 | 戦闘・管理画面・検証 | [戦闘仕様](docs/combat-mode-spec.md) / [管理画面](docs/dashboard-controls.md) / [CI](docs/ci.md) |
+| ログの形式・重要度・カテゴリ | [ログの仕様](docs/logging.md) |
 | その他の仕様と開発時のルール | [ドキュメント一覧](docs/README.md) / [AGENTS.md](AGENTS.md) |
 
 通信には [bedrock-protocol](https://github.com/PrismarineJS/bedrock-protocol) を使用しています。物理予測は実験的な Bedrock 対応の [prismarine-physics fork](https://github.com/Pix3lPirat3/prismarine-physics/tree/e6181bf79c19db3eafc8a589e984f7ba623556f6) に依存し、ゲーム本体と完全には一致しません。潜水・乗り物・エリトラは未対応です。

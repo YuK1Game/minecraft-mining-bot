@@ -5,6 +5,7 @@ const fs = require('node:fs/promises')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { streamLog } = require('./lib/log-stream')
+const { formatLogLine } = require('../src/common/log-format')
 const { sanitizeStatus, sanitizeCachedStatus } = require('./lib/dashboard-state')
 const { readChestIndex } = require('./lib/dashboard-chests')
 const { createMapRoutes } = require('./lib/dashboard-map')
@@ -18,6 +19,7 @@ const CACHE_BYTES = 2 * 1024 * 1024
 const STATUS_BYTES = 2 * 1024 * 1024
 const TEXTURE_BYTES = 512 * 1024
 const TEXTURE_MANIFEST_BYTES = 2 * 1024 * 1024
+const LOG_ASSETS = { '/log-labels.js': 'log-labels.js', '/log-format.js': 'log-format.js' }
 
 function apiPortNumber (value) {
   if (!['number', 'string'].includes(typeof value)) throw new Error('API_PORTには1〜65535のポート番号を指定してください。')
@@ -187,7 +189,9 @@ function createDashboard ({ controls = null, workspaceRoot = path.resolve(__dirn
       return
     }
     if (method === 'POST') { request.resume?.(); send(405, { error: 'この経路は読み取り専用です。' }, undefined, { Allow: 'GET, HEAD' }); return }
-    if (['/control.js', '/control.css', '/mode.js', '/mode.css', '/debug.js', '/debug.css', '/chests.js', '/chests.css', '/map.js', '/map.css'].includes(url.pathname)) {
+    if (Object.hasOwn(LOG_ASSETS, url.pathname)) {
+      try { send(200, await readAsset(path.resolve(workspaceRoot, 'src', 'common', LOG_ASSETS[url.pathname]), 128 * 1024), 'text/javascript; charset=utf-8') } catch { send(404, { error: 'Not found' }) }
+    } else if (['/control.js', '/control.css', '/mode.js', '/mode.css', '/debug.js', '/debug.css', '/chests.js', '/chests.css', '/map.js', '/map.css', '/logs.js', '/logs.css'].includes(url.pathname)) {
       try { send(200, await readAsset(path.resolve(workspaceRoot, 'dashboard', url.pathname.slice(1)), 128 * 1024), url.pathname.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8') } catch { send(404, { error: 'Not found' }) }
     } else if (url.pathname.startsWith('/assets/minecraft/')) {
       if (request.url.split('?')[0] !== url.pathname) { send(404, { error: 'Not found' }); return }
@@ -238,7 +242,7 @@ function createDashboard ({ controls = null, workspaceRoot = path.resolve(__dirn
     controller?.abort()
     await inFlight?.catch(() => {})
     for (const close of [...logClients]) close()
-    try { await controls?.stop() } catch (error) { console.error(String(error.message).slice(0, 300)) }
+    try { await controls?.stop() } catch (error) { console.error(formatLogLine('管理画面の停止処理を完了できませんでした。', { level: 'ERROR', category: 'system', error })) }
     if (server.listening) await new Promise(resolve => server.close(resolve))
   }
   return { server, handler, initialize, pollOnce, snapshot, start, stop }
@@ -250,7 +254,7 @@ if (require.main === module) {
   const apiPort = apiPortNumber(process.env.API_PORT ?? 3000)
   const controls = createDashboardManager({ workspaceRoot, apiPort, defaultProfile: process.env.BOT_PROFILE?.trim() || 'main' })
   const dashboard = createDashboard({ workspaceRoot, apiPort, controls })
-  dashboard.start().then(({ url }) => console.log(`Bot監視ページ: ${url}`)).catch(error => { console.error(error.message); process.exitCode = 1 })
+  dashboard.start().then(({ url }) => console.log(formatLogLine(`Bot監視ページ: ${url}`, { category: 'system' }))).catch(error => { console.error(formatLogLine('管理画面を起動できませんでした。', { level: 'ERROR', category: 'system', error })); process.exitCode = 1 })
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { dashboard.stop().then(() => { process.exitCode = 0 }).catch(() => { process.exitCode = 1 }) })
 }
 

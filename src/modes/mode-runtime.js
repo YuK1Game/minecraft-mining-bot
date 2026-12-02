@@ -62,7 +62,7 @@ const { createStandstillWatch } = require('./standstill-watch')
 const { createStandstillResponse, createStandstillStats } = require('./standstill-response')
 
 function attachModeOperations (operations, runtime, { root = path.resolve(__dirname, '..', '..') } = {}) {
-  const shared = runtime.host().shared, file = modeFile(root), log = text => runtime.host().log(text)
+  const shared = runtime.host().shared, file = modeFile(root), log = (...args) => runtime.host().log(...args)
   // First runtime of this process: `npm run auto` means player mode, otherwise the saved choice.
   if (!isMode(shared.botMode)) shared.botMode = shared.autoWanted === true ? 'player' : loadModeSync(file)
   // Raw meat on its way to the furnace is not eaten by any meal path (raw-meat-keep.js).

@@ -1,0 +1,23 @@
+/* Severity and activity are separate, using the same labels as the log file. */
+body.v2 .logs-head .log-filters{display:flex;gap:6px;margin-left:auto;align-items:center}
+body.v2 .log-filters select{max-width:155px;min-width:112px;height:30px;padding:2px 8px;border:1px solid #b9c4ba;border-radius:5px;background:#fff;color:var(--ink);font:13px/1.4 "Segoe UI","Yu Gothic UI","Meiryo",sans-serif}
+body.v2 .log-filters select:focus-visible{outline:2px solid var(--g-dark);outline-offset:2px}
+body.v2 .log-line{grid-template-columns:100px 50px 78px minmax(0,1fr);gap:0 12px}
+body.v2 .log-time{font-size:12px;white-space:nowrap}
+body.v2 .log-level{justify-self:start;border-radius:4px;padding:1px 4px;font:600 11px/1.4 Consolas,monospace;background:#edf1ee;color:#4e6254}
+body.v2 .log-level.debug{background:#f1f3f3;color:#68757a}
+body.v2 .log-level.warn{background:#fff0c9;color:#825700}
+body.v2 .log-level.error{background:#fbd0d2;color:#a8141c}
+body.v2 .log-kind{min-width:70px;padding:0 4px;font-size:12px}
+body.v2 .log-kind.planning{background:#deebf7;color:#2f5d8a}
+body.v2 .log-kind.movement,body.v2 .log-kind.connection{background:#dceeed;color:#216260}
+body.v2 .log-kind.mining,body.v2 .log-kind.inventory{background:#dcecd5;color:#315f32}
+body.v2 .log-kind.building,body.v2 .log-kind.storage{background:#f0e7d5;color:#695333}
+body.v2 .log-kind.crafting{background:#eee2f4;color:#744591}
+body.v2 .log-kind.safety{background:#fff0c9;color:#825700}
+body.v2 .log-line.level-error .log-text{color:#a8141c}
+body.v2 .log-line.level-warn .log-level{font-weight:700}
+@media(max-width:1180px){body.v2 .logs-head .log-filters{margin-left:0}}
+@media(max-width:760px){body.v2 .log-line{grid-template-columns:90px 43px 62px minmax(0,1fr);gap:0 6px;padding-left:10px;padding-right:10px}body.v2 .log-kind{min-width:58px;padding:0 3px;font-size:11px}body.v2 .log-level{font-size:10px}body.v2 .log-time{font-size:11px}}
+@media(max-width:480px){body.v2 .log-line{grid-template-columns:90px 43px minmax(0,1fr);row-gap:2px}body.v2 .log-line .log-kind{grid-column:3;justify-self:start}body.v2 .log-text{grid-column:1/-1}body.v2 .log-filters select{min-width:105px;max-width:145px}}
+@media(min-width:1181px) and (min-height:700px){body.v2 .log-filters select{height:26px}}

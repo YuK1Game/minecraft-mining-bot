@@ -95,7 +95,7 @@ function createWorldMapRecorder ({ world, store, realmId, flushMs = 10000, log =
     if (stopped) return
     for (let n = 0; n < BATCH && queue.length; n++) {
       const event = queue.shift()
-      try { event.kind === 'subchunk' ? recordSection(event) : recordBlock(event) } catch (error) { log(`[地図] 記録できませんでした: ${error.message}`) }
+      try { event.kind === 'subchunk' ? recordSection(event) : recordBlock(event) } catch (error) { log('[地図] 記録できませんでした。', { level: 'WARN', category: 'system', error }) }
     }
     if (queue.length) { scheduled = true; schedule(drain) }
   }
@@ -110,13 +110,13 @@ function createWorldMapRecorder ({ world, store, realmId, flushMs = 10000, log =
   }
 
   const unsubscribe = world.onTerrain(onTerrain)
-  const flushTimer = flushMs > 0 ? timers.setInterval(() => { try { store.flush() } catch (error) { log(`[地図] 保存できませんでした: ${error.message}`) } }, flushMs) : null
+  const flushTimer = flushMs > 0 ? timers.setInterval(() => { try { store.flush() } catch (error) { log('[地図] 保存できませんでした。', { level: 'WARN', category: 'system', error }) } }, flushMs) : null
   flushTimer?.unref?.()
 
   return {
     flush: () => store.flush(),
     drain,
-    stop () { stopped = true; unsubscribe(); if (flushTimer) timers.clearInterval(flushTimer); try { store.flush() } catch {} },
+    stop () { stopped = true; unsubscribe(); if (flushTimer) timers.clearInterval(flushTimer); try { store.flush() } catch (error) { log('[地図] 終了時に保存できませんでした。', { level: 'WARN', category: 'system', error }) } },
     pending: () => queue.length
   }
 }

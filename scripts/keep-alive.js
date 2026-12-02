@@ -2,6 +2,7 @@
 
 const { spawn: nodeSpawn } = require('node:child_process')
 const path = require('node:path')
+const { formatLogLine } = require('../src/common/log-format')
 
 // Importing this file does not launch a client, read configuration/credentials,
 // inspect child output, attach signal handlers or schedule a timer.
@@ -176,8 +177,12 @@ function main (args = process.argv.slice(2), createSupervisor = createKeepAlive)
   }
   const supervisor = createSupervisor({
     autoStart: !args.includes('--connect-only'),
-    onState: state => { if (state.phase === 'backoff') console.log(`Botが異常終了しました。${state.nextDelayMs / 1000}秒後に再接続します。`) },
-    onStop: state => { process.exitCode = state.exitCode; if (state.reason === 'restart_limit') console.error('短時間の再接続が上限に達したため停止しました。') }
+    onState: state => { if (state.phase === 'backoff') console.log(formatLogLine(`Botが異常終了しました。${state.nextDelayMs / 1000}秒後に再接続します。`, { level: 'WARN', category: 'connection', context: { exitCode: state.lastExit?.code, restarts: state.restarts, nextDelayMs: state.nextDelayMs } })) },
+    onStop: state => {
+      process.exitCode = state.exitCode
+      if (state.reason === 'restart_limit') console.error(formatLogLine('短時間の再接続が上限に達したため停止しました。', { level: 'ERROR', category: 'connection', context: { restarts: state.restarts, exitCode: state.exitCode } }))
+      else if (['spawn_error', 'invalid_spawn_result'].includes(state.reason)) console.error(formatLogLine('Botの子プロセスを起動できませんでした。', { level: 'ERROR', category: 'system', context: { reason: state.reason, exitCode: state.exitCode } }))
+    }
   })
   supervisor.start()
   return supervisor

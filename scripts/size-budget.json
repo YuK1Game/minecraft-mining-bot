@@ -7,7 +7,7 @@
     "src/movement/navigation.js": 80900,
     "src/movement/guarded-route.js": 78200,
     "src/runtime/idle-safety-runtime.js": 76200,
-    "dashboard/index.html": 75280,
+    "dashboard/index.html": 71457,
     "src/survival/runner.js": 62723,
     "src/quarry/storage/quarry-portable-storage.js": 49989,
     "src/safety/idle-safety.js": 41445,

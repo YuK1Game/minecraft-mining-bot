@@ -40,6 +40,83 @@ function fixture ({ bow = false, targetX = 2.2, acquireHook = null, resumeHook =
   return { ...context(), coordinator, state, target, actors, removed, events, acquisitions, resumes, approaches, meleeCalls, rangedCalls, cancels, drains, previewCalls, surveyCalls, setCleanup: value => { cleanup = value }, setStaleCleanupResult: value => { staleCleanupResult = value }, setEnabled: value => { enabled = value }, setMeleeReady: value => { meleeReady = value }, advance: ms => { time += ms }, resourceMoving: () => resourceMoving }
 }
 
+test('combat exceptions are errors with target context, while a normal terminal result is informational', async () => {
+  const { formatLogLine, parseLogLine } = require('../src/common/log-format')
+  const rows = []
+  const log = (message, options) => rows.push(parseLogLine(formatLogLine(message, options)))
+  const error = Object.assign(new Error('controller detail ' + 'x'.repeat(250)), { code: 'ECONTROLLER' })
+  const failed = fixture({ log, meleeHook: () => { throw error } })
+  assert.equal((await failed.coordinator.tick()).code, 'CONTROLLER_ERROR')
+  const slice = rows.find(row => row.message.startsWith('戦闘スライス:'))
+  assert.deepEqual([slice.level, slice.category], ['ERROR', 'combat'])
+  const details = JSON.parse(slice.message.split(' context=')[1])
+  assert.equal(details.runtimeId, '70')
+  assert.equal(details.error.code, 'ECONTROLLER')
+  assert.equal(details.error.message, error.message)
+  assert.equal(rows.find(row => row.message.startsWith('戦闘終了:')).level, 'ERROR')
+  rows.length = 0
+  const normal = fixture({ log })
+  assert.equal((await normal.coordinator.tick()).code, 'TARGET_DEAD')
+  assert.equal(rows.find(row => row.message.startsWith('戦闘終了:')).level, 'INFO')
+  assert.equal(rows.find(row => row.message.startsWith('戦闘スライス:')).level, 'DEBUG')
+})
+
+test('combat cleanup failures retain their errors and log once per failure code while a claim retries', async () => {
+  const { formatLogLine, parseLogLine } = require('../src/common/log-format')
+  const rows = []
+  let failDrain = true, failRelease = true
+  const drainError = Object.assign(new Error('drain detail ' + 'x'.repeat(250)), { code: 'EDRAIN' })
+  const releaseError = Object.assign(new Error('release detail ' + 'y'.repeat(250)), { code: 'ERELEASE' })
+  const f = fixture({
+    log: (message, options) => rows.push(parseLogLine(formatLogLine(message, options))),
+    drainHook: ({ drains }) => { if (failDrain && drains.length > 1) throw drainError },
+    resumeHook: () => { if (failRelease) throw releaseError }
+  })
+  const failures = () => rows.filter(row => row.message.startsWith('戦闘後処理に失敗:'))
+  const first = await f.coordinator.tick()
+  assert.equal(first.code, 'CONTROLLER_DRAIN_FAILED')
+  assert.equal(first.pendingOutcome, 'TARGET_DEAD')
+  assert.equal(f.resumes.length, 0)
+  f.advance(1600)
+  assert.equal((await f.coordinator.tick()).code, 'CONTROLLER_DRAIN_FAILED')
+  assert.equal(failures().length, 1)
+  failDrain = false
+  f.advance(1600)
+  assert.equal((await f.coordinator.tick()).code, 'LEASE_RELEASE_FAILED')
+  f.advance(1600)
+  assert.equal((await f.coordinator.tick()).code, 'LEASE_RELEASE_FAILED')
+  assert.equal(failures().length, 2, 'each cleanup failure is recorded once, including a later different code')
+  for (const [index, error] of [drainError, releaseError].entries()) {
+    const row = failures()[index]
+    assert.deepEqual([row.level, row.category], ['ERROR', 'combat'])
+    const details = JSON.parse(row.message.split(' context=')[1])
+    assert.equal(details.claimId, first.claimId)
+    assert.equal(details.runtimeId, '70')
+    assert.equal(details.scope.connectionId, 'scope-A')
+    assert.equal(details.error.code, error.code)
+    assert.equal(details.error.message, error.message)
+    assert.match(details.error.stack, new RegExp(error.code === 'EDRAIN' ? 'drain detail' : 'release detail'))
+  }
+  assert.equal(rows.filter(row => row.message.startsWith('戦闘終了:')).length, 1)
+  assert.equal(rows.find(row => row.message.startsWith('戦闘終了:')).level, 'INFO')
+  failRelease = false
+  f.advance(1600)
+  assert.equal((await f.coordinator.tick()).code, 'TARGET_DEAD')
+  assert.equal(f.coordinator.snapshot().busy, false)
+  assert.equal(failures().length, 2)
+})
+
+test('expected controller cleanup pending does not create a cleanup error event', async () => {
+  const rows = []
+  const f = fixture({ bow: true, targetX: 8, log: (message, options) => rows.push({ message, ...options }), rangedHook: ({ setCleanup, terminal }) => { setCleanup(true); return terminal() } })
+  assert.equal((await f.coordinator.tick()).code, 'RANGED_CLEANUP_PENDING')
+  assert.equal(f.coordinator.snapshot().blocked, true)
+  assert.equal(rows.some(row => row.level === 'ERROR'), false)
+  assert.equal(rows.some(row => row.message.startsWith('戦闘後処理に失敗:')), false)
+  f.setCleanup(false)
+  assert.equal((await f.coordinator.tick()).code, 'TARGET_DEAD')
+})
+
 test('automatic melee previews disable the unused critical-hop prediction before ordinary attacks', async () => {
   const f = fixture(); await f.coordinator.tick()
   assert.ok(f.previewCalls.some(call => call.name === 'melee'))

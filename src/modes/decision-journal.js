@@ -17,7 +17,8 @@
 //   who comes in later finds what is going on.
 // - Two decisions taking turns (A, B, A, B every two seconds) write each of them once in QUIET_MS, with the
 //   number of turns in between.
-// - A line is at most WIDE characters (the log cuts at about 260).
+// - The human-readable decision is at most WIDE characters; its identity is
+//   carried separately as log context and is not truncated with the message.
 // The lanes are in `shared`, so a reload of the behaviour code does not write every decision again.
 // The lines are a record only: nothing reads them back to decide.
 const QUIET_MS = 30000, AGAIN_MS = 300000, KEEP = 16, WIDE = 230, SETTLE_MS = 200
@@ -34,7 +35,7 @@ function createJournal ({ shared, log = () => {}, now = Date.now }) {
     if (row.key === key) {
       if (at - row.at < AGAIN_MS) return false
       row.at = row.seen[key] = at
-      log(cut(`判断（${Math.round((at - row.since) / 60000)} 分前から同じ方針）: ${text}`))
+      log(cut(`判断（${Math.round((at - row.since) / 60000)} 分前から同じ方針）: ${text}`), { level: 'INFO', category: 'planning', context: { lane, key } })
       return true
     }
     row.key = key
@@ -43,7 +44,7 @@ function createJournal ({ shared, log = () => {}, now = Date.now }) {
     row.seen[key] = row.at = at
     const old = Object.keys(row.seen)
     if (old.length > KEEP) for (const name of old.sort((a, b) => row.seen[a] - row.seen[b]).slice(0, old.length - KEEP)) delete row.seen[name]
-    log(cut(`判断: ${text}` + (row.turns ? `（この間に ${row.turns} 回入れ替わりました）` : '')))
+    log(cut(`判断: ${text}` + (row.turns ? `（この間に ${row.turns} 回入れ替わりました）` : '')), { level: 'INFO', category: 'planning', context: { lane, key } })
     row.turns = 0
     return true
   }
