@@ -62,6 +62,26 @@ function createWaterguardApproach (ctx, origin) {
     if (cancelled()) return false
     return !!await hands.walk(target) && !cancelled() && near(feet(), target)
   }
+  // The dig-and-stack walk (player-build-walk.js) to a stand on a whole block: up the outside of the walls by a pillar of
+  // its own, or back down that pillar. Its plan stands only on whole blocks, so a stand on a slab (y .5) is left to the
+  // other ways. From outside, every stand on the porch's roof was 「段階 roof-outside … No safe route found」 34 times
+  // in six minutes: the plain walk stacks nothing (live 2026-12-02 16:30-16:36 JST, feet (15342, 79, 11519)); over the
+  // received blocks the pillar east of the porch reaches the rim at (15341, 83, z) in 5 steps.
+  const atCell = at => { const now = feet(); return !!now && Math.floor(now.x) === Math.floor(at.x) && Math.floor(now.z) === Math.floor(at.z) && Math.abs(now.y - at.y) <= 0.2 }
+  async function buildWalkTo (target) {
+    if (cancelled() || !feet() || typeof hands.block !== 'function' || !Number.isInteger(target.y)) return false
+    if (atCell(target)) return true
+    const walk = require('../player-build-walk').createBuildWalk({ hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, origin), log: ctx.log })
+    let out = null
+    try { out = await walk({ x: target.x, y: target.y, z: target.z }, { aborted: cancelled, limits: { rise: 8 } }) } catch { return false }
+    return !!out?.ok && !cancelled() && atCell(target)
+  }
+  // Off the construction roof without the ladder (its top rung and hatch not yet placed): down the outside to the
+  // ground before the outer door, by the pillar the way up stacked.
+  async function downOutside () {
+    stage = 'roof-down-outside'
+    return buildWalkTo(layout.outer.outside)
+  }
   async function leaveCollar () {
     if (!onCollar(feet())) return true
     try {
@@ -105,7 +125,7 @@ function createWaterguardApproach (ctx, origin) {
     return preparedHatch
   }
   async function finish () {
-    if (constructionRoof(feet())) return leaveConstructionRoof()
+    if (constructionRoof(feet())) return await leaveConstructionRoof() || downOutside()
     if (!preparedHatch) return true
     if (!await groundWalk(shaftGround) || !await hatch(false)) return false
     preparedHatch = false
@@ -117,9 +137,9 @@ function createWaterguardApproach (ctx, origin) {
     if (near(feet(), target)) return true
     if (onCollar(target) && onCollar(feet())) return await hatch(true) && ladderTo(target)
     if (constructionRoof(feet())) {
-      if (constructionRoof(target) && await groundWalk(target)) return true
+      if (constructionRoof(target) && (await groundWalk(target) || await buildWalkTo(target))) return true
       stage = 'leave-roof'
-      if (!await leaveConstructionRoof()) return false
+      if (!await leaveConstructionRoof() && !await downOutside()) return false
     }
     const targetRoof = waterguardInside(origin, target) && target.y >= origin.y + 6
     const currentRoof = waterguardInside(origin, feet()) && feet().y >= origin.y + 6
@@ -131,14 +151,17 @@ function createWaterguardApproach (ctx, origin) {
       // reach the lower slab surface or the surrounding dry stone ring.
       stage = 'roof-walk'
       if (!onCollar(target) && await groundWalk(target)) return true
+      // From outside the ladder is not tried first: that went back in through both doors for every stand, and out
+      // again (live 2026-12-02 16:30-16:38 JST, ten seconds a stand).
       stage = 'roof-climb'
-      if (await climbConstructionRoof(target)) return true
+      if ((waterguardInside(origin, feet()) || onCollar(target)) && await climbConstructionRoof(target)) return true
       // No ladder way up yet (its top rung and the hatch come later): out through the doors and up the outside, where
       // the walk digs and stacks. From the room every stand on the porch's roof was 「段階 roof-climb … No safe route
       // found」 about once a second, 219 times in four minutes (live 2026-12-02 16:19-16:23 JST).
       stage = 'roof-outside'
-      if (cancelled() || onCollar(target) || !waterguardRoom(origin, feet()) || !await outside()) return false
-      return groundWalk(target)
+      if (cancelled() || onCollar(target)) return false
+      if (waterguardInside(origin, feet()) && (!waterguardRoom(origin, feet()) || !await outside())) return false
+      return await groundWalk(target) || buildWalkTo(target)
     }
     if (targetRoof && !currentRoof) {
       if (ironDoorsPresent() && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false

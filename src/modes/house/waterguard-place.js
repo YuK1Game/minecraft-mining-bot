@@ -154,7 +154,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // beside the crafting table, 17 m south of the plot, every watering answered USE_UNREACHED two seconds apart for
     // five minutes and the Bot did not move (live 2026-12-02 04:40-04:45 JST, feet (15317.5, 72.0, 11539.7)).
     if (!cancelled() && ctx.hands?.block && action !== 'source-check') {
-      const nearest = candidates.find(feet => key(feet) !== key(from))
+      const others = candidates.filter(feet => key(feet) !== key(from)), nearest = others.find(feet => Number.isInteger(feet.y)) ?? others[0]
       if (!nearest) lastWhy = lastWhy ?? '置ける立ち位置がありません'
       if (nearest) {
         // From inside the roofed house the dig-and-stack way finds nothing (it opens no door): out through the doors
@@ -391,8 +391,19 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // to the nearest one, which may drop or stack, as the cuts do (live 2026-11-30 03:32 JST, ground at y75 in a 2×2
     // pit, 4 cells × 3 tries 「No safe route found」).
     if (!cancelled() && ctx.hands?.block) {
-      const from = getFeet(), click = placementClicks(step, getBlock).find(c => nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, c, feet, getBlock) }).some(feet => standable(getBlock, feet)))
-      const nearest = click && nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, click, feet, getBlock) }).find(feet => standable(getBlock, feet))
+      // The walk's plan stands only on whole blocks: a stand on a slab is never reached by it, and the search ran to its
+      // limit (「BUILD_ROUTE_SEARCH_LIMIT・調べたマス 5888」 for the porch's top row, the nearest stands on its roof slabs,
+      // live 2026-12-02 16:32 JST). A whole-block stand is taken first; from the room, out through the doors first.
+      const choose = () => {
+        const from = getFeet(), stands = c => nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, c, feet, getBlock) }).filter(feet => standable(getBlock, feet))
+        const choices = placementClicks(step, getBlock).map(c => ({ click: c, feet: stands(c) })).filter(c => c.feet.length)
+        const pick = choices.find(c => c.feet.some(feet => Number.isInteger(feet.y))) ?? choices[0]
+        return { click: pick?.click, nearest: pick && (pick.feet.find(feet => Number.isInteger(feet.y)) ?? pick.feet[0]) }
+      }
+      let { click, nearest } = choose()
+      if (nearest && typeof approach.outside === 'function' && !require('./waterguard-access').waterguardRoom(model.isWaterguardOrigin(origin) ? finalOf(origin) : origin, nearest)) {
+        try { if (await approach.outside()) ({ click, nearest } = choose()) } catch {}
+      }
       if (nearest) {
         const near = () => { const at = getFeet(); return !!at && Math.hypot(at.x - nearest.x, at.y - nearest.y, at.z - nearest.z) < 0.6 }
         const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
