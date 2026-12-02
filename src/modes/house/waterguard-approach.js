@@ -183,7 +183,18 @@ function createWaterguardApproach (ctx, origin) {
         const before = feetKey(feet())
         if (!await outside()) { noteGateFailure('roof-outside-exit', before); return false }
       }
-      return await groundWalk(target) || buildWalkTo(target)
+      if (await groundWalk(target) || await buildWalkTo(target)) return true
+      // With the ladder's hatch standing, a stand the outside cannot reach (a roof slab: the dig-and-stack walk has no
+      // half-block floor) is reached in by the doors and up the ladder. From the pool every one of the roof's 165
+      // waterings was 「段階 roof-outside … No safe route found」, and five were watered in twenty minutes (live 2026-12-03
+      // 04:13-05:18 JST, y82 defensive_roof all ready).
+      if (cancelled() || !model.standing(layout.hatch, getBlock)) return false
+      stage = 'roof-climb-in'
+      if (gateBlocked(stage)) return false
+      const before = feetKey(feet())
+      if (await climbConstructionRoof(target)) return true
+      noteGateFailure(stage, before)
+      return false
     }
     if (targetRoof && !currentRoof) {
       if (ironDoorsPresent() && !waterguardRoom(origin, feet())) {

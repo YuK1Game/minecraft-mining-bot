@@ -98,3 +98,17 @@ test('on the rim with no ladder down: the finish goes down the outside to the ou
   assert.equal(await approach.finish(), true)
   assert.deepEqual(s.feet(), { x: s.layout.outer.outside.x, y: s.layout.outer.outside.y, z: s.layout.outer.outside.z })
 })
+
+// Live 2026-12-03 04:13-05:18 JST: with the ladder and its hatch standing, every roof slab watering from the pool side was
+// 「段階 roof-outside … No safe route found」; the way in by the doors and up the ladder was never tried.
+test('outside, a stand on the roof slabs with the hatch standing: in by the doors to climb the ladder', async t => {
+  const s = setup(); t.after(s.restore)
+  const model = require('../src/modes/house/waterguard-blueprint'), standing = model.standing
+  model.standing = (step, ...rest) => step?.id === 'roof-hatch' ? true : standing(step, ...rest)
+  t.after(() => { model.standing = standing })
+  const logs = []
+  const approach = createWaterguardApproach({ ...s.ctx, log: line => logs.push(line) }, { ...origin, constructionStage: 'starter' })
+  assert.equal(await approach.go({ x: 15340.5, y: 82.5, z: 11520.5 }), false)
+  assert.ok(logs.some(line => /外扉を入る向き/.test(line)), 'the way in by the outer door is tried')
+  assert.ok(logs.some(line => /段階 roof-climb-in/.test(line)))
+})
