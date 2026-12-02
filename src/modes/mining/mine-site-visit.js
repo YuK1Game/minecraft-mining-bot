@@ -78,6 +78,13 @@ async function visitUnknownCells (ctx, branch, cells) {
     return blocked('MINE_SITE_VISIT_UNAVAILABLE', '下層の地形を受信しに行く長距離移動を始められません。', 'now')
   }
   if (!live(ctx, before)) return stopped()
+  // Arriving sends the columns' surface only: the deep sections come when asked for (live 2026-12-02 20:53 JST, over
+  // the cells and still 48 of 48 unknown). Asked for here, with the observation's own short waits.
+  for (let i = 0; i < 3 && unknown.some(p => at(ctx, p)?.known !== true); i++) {
+    try { await ctx.minePorts?.observe?.({ cells: unknown.filter(p => at(ctx, p)?.known !== true), reason: 'MINE_TERRAIN_UNKNOWN' }) } catch { break }
+    if (!live(ctx, before)) return stopped()
+    if (unknown.some(p => at(ctx, p)?.known !== true)) await new Promise(resolve => setTimeout(resolve, 1000))
+  }
   const left = unknown.filter(p => at(ctx, p)?.known !== true).length
   ctx.log?.(`プレイヤーモード: 下層の地形を受信しに行きました（残り ${Math.round(away(ctx, centre))}m、未受信 ${unknown.length} → ${left} マス${trip?.reason ? `、${String(trip.reason).slice(0, 60)}` : ''}）`)
   return results.partial('MINE_OBSERVATION_RECEIVED', { progress: { unknownBefore: unknown.length, unknownAfter: left } })

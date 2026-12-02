@@ -133,13 +133,15 @@ test('lower-layer cells too far to be received from the mine are visited once, o
   const f = observationWorld({ index: 0 })
   const ctx = Object.assign(Object.create(Object.getPrototypeOf(f.ctx)), f.ctx, {
     getFeet: () => feet, getBlock: (x, y, z) => ({ known: known.has(`${x},${y},${z}`) }), log: () => {},
-    travelTo: async ({ destination }) => { trips.push(destination); feet = { x: destination.x, y: 64, z: destination.z }; known.add('100,-56,120'); known.add('140,-56,120'); return { ok: true } }
+    travelTo: async ({ destination }) => { trips.push(destination); feet = { x: destination.x, y: 64, z: destination.z }; return { ok: true } },
+    minePorts: { ...f.ctx.minePorts, observe: async ({ cells: asked }) => { observed.push(asked.length); known.add('100,-56,120'); known.add('140,-56,120'); return { status: 'completed' } } }
   })
-  const branch = {}
+  const branch = {}, observed = []
   const out = await visitUnknownCells(ctx, branch, cells)
   assert.equal(out.status, 'partial', JSON.stringify(out))
   assert.deepEqual(trips, [{ x: 120, z: 120 }])
   assert.deepEqual(out.progress, { unknownBefore: 2, unknownAfter: 0 })
+  assert.deepEqual(observed, [2], 'the deep sections are asked for once there')
   feet = { x: 0, y: 64, z: 0 }; known.delete('100,-56,120'); known.delete('140,-56,120')
   assert.equal(await visitUnknownCells(ctx, branch, cells), null, 'one visit per place')
   assert.equal(trips.length, 1)
