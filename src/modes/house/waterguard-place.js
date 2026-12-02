@@ -280,6 +280,19 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // stacks to any cell from which the block is in reach and in sight: a pillar of the Bot's own blocks under it.
     if (!cancelled() && ctx.hands?.block) {
       const inReach = cell => { const feet = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }, eye = eyeAt(feet); return Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z) <= 4 && clearView(feet) && !onTree(feet) }
+      // The dig-and-stack way opens no door: it is begun beside the block, not from wherever the Bot stands. Between the
+      // base's two iron doors the way to the scaffold dirt on the far wall was 「NO_BUILD_ROUTE・調べたマス 18」 again and
+      // again, the eighteen cells of the entry (live 2026-12-02 08:57-09:02 JST, feet (15338.5, 79, 11518.3), the block
+      // at (15327, 81, 11505)). The build's own approach walks to a stand near it first, through its doors.
+      const here = getFeet(), far = here && Math.hypot(here.x - position.x - 0.5, here.z - position.z - 0.5) > 6
+      const side = at => require('./waterguard-access').waterguardInside(origin, at)
+      if (far) {
+        const beside = nearbyStands(getBlock, position, { x: position.x + 0.5, y: position.y, z: position.z + 0.5 }).filter(feet => standable(getBlock, feet)).sort((a, b) => Number(side(a) !== side(here)) - Number(side(b) !== side(here)) || a.y - b.y).slice(0, 6) // on the Bot's side of the walls first, then the lowest: a floor is walked to, a wall's top is not
+        for (const feet of beside) {
+          if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+          try { if (await approach.go(feet)) break } catch (error) { lastWhy = error.message }
+        }
+      }
       const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
       let out = null
       try { out = await walk({ x: position.x + 0.5, y: position.y - 2, z: position.z + 0.5 }, { done: inReach, aborted: cancelled, limits: { rise: 8, greed: 4, maxNodes: 20000, maxMs: 2500 } }) } catch (error) { lastWhy = error.message }

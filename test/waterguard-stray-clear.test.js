@@ -33,3 +33,12 @@ test('the Bot\'s crafting table in a cell of the blueprint is cleared; a furnace
   assert.match(mining, /expectedName: position\.expectedName, \.\.\.\(position\.clearOwn === true \? \{ clearOwn: true \} : \{\}\)/, 'the request keeps its mark')
   assert.match(place, /expectedName: named, \.\.\.\(STATION\.test\(named\) \? \{ clearOwn: true \} : \{\}\)/)
 })
+
+// Live 2026-12-02 08:57-09:02 JST: from between the base's two iron doors the way to the block was 「NO_BUILD_ROUTE・
+// 調べたマス 18」: the dig-and-stack way opens no door.
+test('the dig-and-stack way to a block is begun from a stand near it, reached by the build\'s own approach', () => {
+  const cut = place.slice(place.indexOf('async function cut ()'), place.indexOf('async function place ()'))
+  const near = cut.indexOf('await approach.go(feet)) break'), walk = cut.lastIndexOf("out = await walk({ x: position.x + 0.5, y: position.y - 2")
+  assert.ok(near > 0 && walk > near, 'the approach comes before the walk')
+  assert.match(cut, /Math\.hypot\(here\.x - position\.x - 0\.5, here\.z - position\.z - 0\.5\) > 6/)
+})
