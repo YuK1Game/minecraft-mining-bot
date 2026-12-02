@@ -146,3 +146,13 @@ test('lower-layer cells too far to be received from the mine are visited once, o
   assert.equal(await visitUnknownCells(ctx, branch, cells), null, 'one visit per place')
   assert.equal(trips.length, 1)
 })
+
+// Live 2026-12-02 21:00-21:41 JST: each 「立つ場所を変えます」 after a standstill made every deferred candidate ready again;
+// they were deferred again one by one and the visit that brings a far centre's terrain never came.
+test('a stand a few blocks over does not reopen the deferred candidates of a spent search', async () => {
+  const f = observationWorld({ index: 0 }); walled(f)
+  assert.equal((await spend(f)).result.code, 'MINE_OBSERVATION_EXHAUSTED')
+  const feet = f.ctx.getFeet()
+  f.setFeet({ x: feet.x + 1, y: feet.y, z: feet.z + 1 })
+  for (let i = 0; i < 3; i++) assert.equal((await tick(f)).result.code, 'MINE_OBSERVATION_EXHAUSTED')
+})

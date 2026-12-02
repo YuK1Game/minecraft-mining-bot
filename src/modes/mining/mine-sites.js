@@ -78,14 +78,20 @@ function observationCells(planned){
   return (planned.needsObservation??[]).slice(0,MAX_OBSERVATION_CELLS).map(p=>typeof p==='string'?Object.fromEntries(['x','y','z'].map((axis,i)=>[axis,Number(p.split(',')[i])])):{x:p.x*16+8,y:p.y*16+8,z:p.z*16+8})
 }
 
-const candidateEvidence=(ctx,wait)=>JSON.stringify([observationSignature(ctx,[...wait.cells,...(wait.observation?.frontier??[])]),ctx.getFeet()&&Object.fromEntries(Object.entries(ctx.getFeet()).map(([k,v])=>[k,Math.floor(v)]))])
+// The Bot's own cell is evidence only for the extension's survey; for a site candidate only the chunk it stands in (a
+// stand a few blocks over brings no column the server did not announce already), and for a far one (not withinWalk)
+// not even that. Counted for all, every stand change after a standstill (「立つ場所を変えます」) made all nine deferred
+// candidates ready again, each was deferred again after its waits, and the visits that do bring a far centre's terrain
+// never came (live 2026-12-02 21:00-21:41 JST, 76 「受信を確認できない候補を保留」 and MINE_TERRAIN_UNREQUESTABLE every
+// few seconds, no trip).
+const candidateEvidence=(ctx,wait,near='cell')=>JSON.stringify([observationSignature(ctx,[...wait.cells,...(wait.observation?.frontier??[])]),near&&ctx.getFeet()&&(near==='cell'?Object.fromEntries(Object.entries(ctx.getFeet()).map(([k,v])=>[k,Math.floor(v)])):{cx:Math.floor(ctx.getFeet().x/16),cz:Math.floor(ctx.getFeet().z/16)})])
 
 async function observeSite(ctx,search,wait,offsets){
   const before=scope(ctx),out=await observeCandidate(ctx,wait,{cells:wait.cells,reason:wait.code,travel:withinWalk(ctx,search,offsets[wait.index])})
   if(!live(ctx,before))return {result:stopped()}
   if(out.defer){
     search.deferred??={}
-    search.deferred[wait.index]={...wait,signature:candidateEvidence(ctx,wait),deferCode:out.result.code}
+    search.deferred[wait.index]={...wait,signature:candidateEvidence(ctx,wait,withinWalk(ctx,search,offsets[wait.index])&&'chunk'),deferCode:out.result.code}
     delete search.wait;search.index=wait.index+1
   }else if(out.changed){delete search.wait;delete search.deferred?.[wait.index]}
   if(!await save(ctx,null,before))return {result:blocked('MINE_CHECKPOINT','採掘候補の観測結果を保存します。','owner_released')}
@@ -182,7 +188,7 @@ async function nextMine(ctx,resource,targetHeld){
     // An unrelated packet does not reset exhausted walk/request budgets.
     // Revisit only a deferred candidate whose own missing-cell evidence
     // changed. An unknown column cannot monopolise the remaining candidates.
-    const ready=Object.values(search.deferred??{}).find(wait=>wait.signature!==candidateEvidence(ctx,wait))
+    const offsets=siteOffsets(sites),ready=Object.values(search.deferred??{}).find(wait=>wait.signature!==candidateEvidence(ctx,wait,withinWalk(ctx,search,offsets[wait.index])&&'chunk'))
     if(!ready){
       // Nothing brings the terrain of a far centre here: go to each deferred centre once (mine-site-visit.js).
       const visit=await visitDeferred(ctx,search,siteOffsets(sites))
