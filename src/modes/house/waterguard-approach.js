@@ -132,7 +132,13 @@ function createWaterguardApproach (ctx, origin) {
       stage = 'roof-walk'
       if (!onCollar(target) && await groundWalk(target)) return true
       stage = 'roof-climb'
-      return climbConstructionRoof(target)
+      if (await climbConstructionRoof(target)) return true
+      // No ladder way up yet (its top rung and the hatch come later): out through the doors and up the outside, where
+      // the walk digs and stacks. From the room every stand on the porch's roof was 「段階 roof-climb … No safe route
+      // found」 about once a second, 219 times in four minutes (live 2026-12-02 16:19-16:23 JST).
+      stage = 'roof-outside'
+      if (cancelled() || onCollar(target) || !waterguardRoom(origin, feet()) || !await outside()) return false
+      return groundWalk(target)
     }
     if (targetRoof && !currentRoof) {
       if (ironDoorsPresent() && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false

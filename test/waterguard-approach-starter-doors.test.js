@@ -22,7 +22,7 @@ function setup (doors) {
     getBlock, getFeet: () => feet, cancelled: () => false, now: () => 0, sleep: async () => {},
     hands: { walk: async to => { feet = { ...to }; for (const door of [layout.inner, layout.outer]) world.setOpen(door.step, false); return true } },
     operations: { interactions: { useDoor: async () => true } },
-    house: { useBlock: async options => { crossings.push(options.position); const door = [layout.inner, layout.outer].find(d => d.buttons.some(b => world.key(b.position) === world.key(options.position))); world.setOpen(door.step, true); return { status: 'completed' } } }
+    house: { useBlock: async options => { const door = [layout.inner, layout.outer].find(d => d.buttons.some(b => world.key(b.position) === world.key(options.position))); if (!door) return false; crossings.push(options.position); world.setOpen(door.step, true); return { status: 'completed' } } }
   }
   return { world, layout, starterOrigin, ctx, feet: () => feet, crossings }
 }
@@ -56,5 +56,23 @@ test('out of the room for the dig-and-stack way: through both doors', async () =
   const s = setup(true)
   const approach = createWaterguardApproach(s.ctx, s.starterOrigin)
   assert.equal(await approach.outside(), true)
+  assert.equal(s.crossings.length, 2)
+})
+
+test('a stand on the porch roof with no ladder way up: out through the doors, then up the outside', async () => {
+  const s = setup(true)
+  const { waterguardRoom } = require('../src/modes/house/waterguard-access')
+  const walk = s.ctx.hands.walk, walks = []
+  s.ctx.hands.walk = async to => { walks.push(to); if (to.y >= s.world.origin.y + 4 && waterguardRoom(s.world.origin, s.feet())) return false; return walk(to) }
+  s.ctx.hands.why = () => 'No safe route found'
+  // The porch roof under construction: a stone floor at y+4 under the stand, open above (the finished fixture has more).
+  const roof = { x: s.layout.outer.inside.x, y: s.world.origin.y + 5, z: s.layout.outer.inside.z }
+  const base = s.ctx.getBlock, cx = Math.floor(roof.x), cz = Math.floor(roof.z)
+  const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', properties: {}, extra: [] }
+  const stone = { known: true, name: 'minecraft:cobblestone', boundingBox: 'block', properties: {}, extra: [] }
+  s.ctx.getBlock = (x, y, z) => x === cx && z === cz && y >= roof.y - 1 ? (y === roof.y - 1 ? stone : air) : base(x, y, z)
+  assert.equal(require('../src/modes/house/waterguard-placement-plan').standable(s.ctx.getBlock, roof), true)
+  const approach = createWaterguardApproach(s.ctx, s.starterOrigin)
+  assert.equal(await approach.go(roof), true)
   assert.equal(s.crossings.length, 2)
 })
