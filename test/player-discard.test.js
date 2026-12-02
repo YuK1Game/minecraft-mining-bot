@@ -115,3 +115,11 @@ test('throws from a walkable cell 3-6 m away and walks straight back; with no su
   assert.equal(await discardJunk({ drop, walk, cells: () => new Map([[0, { x: 0, y: 0, z: 0 }]]), getInventory: () => inventory, getFeet: () => feet, shared: {}, say: text => said.push(text) }), 0)
   assert.match(said[0], /捨てる場所がありません/)
 })
+
+// Live 2026-12-03 04:20 JST: 13 stone pickaxes filled the bag and nothing could be thrown.
+test('beyond two pickaxes of one tier, the ones with the fewest uses are thrown', () => {
+  const { throwable } = require('../src/modes/player-discard')
+  const items = Array.from({ length: 5 }, (_, i) => ({ slot: i, name: 'minecraft:stone_pickaxe', count: 1, maxDurability: 131, durabilityUsed: i * 10 }))
+  const out = throwable({ known: true, items }).map(row => row.slot).sort()
+  assert.deepEqual(out, [2, 3, 4])
+})

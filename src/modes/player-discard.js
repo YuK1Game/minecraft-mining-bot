@@ -50,6 +50,12 @@ function throwable (inventory) {
     // One working spare pickaxe stays (the best one can wear out deep underground).
     const spare = kind === 'pickaxe' ? tools.filter(item => tierOf(item.name) < best && (usesOf(item) ?? 0) > 2).sort((a, b) => tierOf(b.name) - tierOf(a.name))[0] : null
     for (const item of tools) if (tierOf(item.name) < best && item !== spare) out.set(item.slot, { slot: item.slot, name: item.name, count: item.count })
+    // More than two of one kind and tier: the two with the most uses stay (live 2026-12-03 04:20 JST, 13 stone pickaxes
+    // filled the bag and nothing could be thrown).
+    for (const tier of new Set(tools.map(item => tierOf(item.name)))) {
+      const same = tools.filter(item => tierOf(item.name) === tier).sort((a, b) => (usesOf(b) ?? 0) - (usesOf(a) ?? 0))
+      for (const item of same.slice(2)) out.set(item.slot, { slot: item.slot, name: item.name, count: item.count })
+    }
   }
   return [...out.values()]
 }

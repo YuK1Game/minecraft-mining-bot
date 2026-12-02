@@ -114,3 +114,11 @@ test('remainingPickBlock includes non-slab floor ores so floor replacement reque
   }
   assert.equal(remainingPickBlock(ctx, { plan }, step), null)
 })
+
+// Live 2026-12-03 04:15-04:20 JST: a cobblestone request made 13 stone pickaxes, none counted as the tool.
+test('a cobblestone request is served by a carried stone pickaxe, not by making another', async () => {
+  const items = [{ name: 'minecraft:stone_pickaxe', slot: 0, count: 1, durabilityKnown: true, durabilityRemaining: 130 }]
+  const ctx = { cancelled: () => false, runtime: { raw: () => null }, supplies: { acquire: async () => assert.fail('a stone pickaxe is carried') } }
+  const tools = createMineTools(ctx, { inventory: () => ({ known: true, items }), done: (code, evidence) => ({ code, evidence, status: 'completed', serverConfirmed: true }) })
+  assert.equal((await tools({ request: { resource: 'cobblestone' } })).serverConfirmed, true)
+})

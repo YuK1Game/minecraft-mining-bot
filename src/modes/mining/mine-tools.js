@@ -18,7 +18,11 @@ function createMineTools (ctx, actions) {
     const inventory = actions.inventory()
     if (!inventory) return blocked('MINE_INVENTORY_UNKNOWN', { kind: 'inventory_update' })
     const resource = request?.resource ?? 'raw_iron'
-    const requestedBlock = 'minecraft:' + resource.replace(/^raw_/, '') + '_ore'
+    // Cobblestone has no ore block: 'minecraft:cobblestone_ore' read as a protected ore, no pick ever matched it, and a stone pickaxe
+    // was made for each look until the bag was full (live 2026-12-03 04:15-04:20 JST, 13 stone pickaxes, 「cobblestone
+    // 52/67 ← stone_pickaxe 5/7」). Cobblestone is dug from stone.
+    const oreBlock = 'minecraft:' + resource.replace(/^raw_/, '') + '_ore'
+    const requestedBlock = resource === 'cobblestone' ? 'minecraft:stone' : oreBlock
     const remainingTier = blockName ? blockRule(blockName)?.tier : 0
     const requiresUpgrade = remainingTier > (blockRule(requestedBlock)?.tier ?? 0)
     const block = requiresUpgrade ? blockName : requestedBlock
