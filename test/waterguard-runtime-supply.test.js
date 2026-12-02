@@ -229,3 +229,23 @@ test('out of the mine under the base objectives the build does not wait for an u
   assert.equal(mineHolds({ inMine: false, branch: {}, objective: 'diamond_kit' }), false)
   assert.equal(mineHolds({ inMine: false, branch: undefined, objective: 'base_finish' }), false)
 })
+
+// Live 2026-12-02 22:33-22:43 JST: three curbs at y 81 whose stands were never reached (PLACEMENT_UNREACHED x3) held the
+// whole build on B0, no placement for ten minutes and more.
+test('a curb not reached three times holds only its own wall, not the build', async () => {
+  const f = fixture({ built: true, ordinary: true }), step = f.p.byId.get('water:wall-0-1-0')
+  const run = { known: true, name: 'minecraft:flowing_water', boundingBox: 'empty', properties: { liquid_depth: 1 }, extra: [] }
+  const cells = model.spillCells(step, () => ({ known: true, name: 'minecraft:air', extra: [] }), f.p).map(c => c.position)
+  for (const c of cells) f.w.set(c, run)
+  const allVerified = x => { x.state.verifiedPairs = x.p.chestPairs.map(pair => ({ ...pair[0].position })) }
+  allVerified(f)
+  const first = await runWaterguard(f.ctx, { execute: f.execute, force: true })
+  assert.equal(f.state.stage, 'B0', JSON.stringify(first))
+  const g = fixture({ built: true, ordinary: true })
+  for (const c of cells) g.w.set(c, run)
+  allVerified(g)
+  for (const c of cells) g.state.failures[`ground:${key(c)}`] = { tries: 3, code: 'WATERGUARD_PLACEMENT_UNREACHED', at: Date.now() }
+  const held = await runWaterguard(g.ctx, { execute: g.execute, force: true })
+  assert.notEqual(g.state.stage, 'B0', JSON.stringify(held))
+  assert.equal(g.calls.some(call => call[0] === 'place' && call[1].startsWith('ground:')), false, JSON.stringify(g.calls))
+})

@@ -17,6 +17,7 @@ const { access, reachWaterguard, adoptWaterguard, migrateWaterguard } = require(
 const { roofAccess, accessLayout } = require('./waterguard-access')
 const working = (reason, code = 'WATERGUARD_BUILD') => ({ phase: 'working', done: false, reason, code })
 const waiting = (reason, code) => ({ phase: 'waiting', done: false, reason, code })
+const CURB_RETRY_MS = 10 * 60 * 1000
 const copy = value => value == null ? null : structuredClone(value)
 const near = (feet, origin, radius = 36) => feet && Math.abs(feet.y - origin.y) < 12 && Math.hypot(feet.x - origin.x - 8.5, feet.z - origin.z - 8) <= radius
 const save = async ctx => !ctx.cancelled() && await ctx.saveMine() === true && !ctx.cancelled()
@@ -337,6 +338,13 @@ async function runWaterguard (ctx, options = {}) {
     }
     return result(waiting('拠点の地盤を確認しています。未受信・既存ブロックには施工しません。', prep.code))
   }
+  // A curb (waterguard-site.js) whose stand was not reached three times holds only the watering of its own wall for ten
+  // minutes, not the whole build: three curbs at y 81 held it on B0 with no placement (live 2026-12-02 22:33-22:43 JST,
+  // ground:15324,81,11505 / 15335,81,11522 / 15341,81,11522 WATERGUARD_PLACEMENT_UNREACHED x3).
+  const cellKey = p => `${p.x},${p.y},${p.z}`
+  const heldCurbs = new Set(prep.steps.filter(s => s.curb && (state.failures[s.id]?.tries ?? 0) >= 3 && Date.now() - (state.failures[s.id]?.at ?? 0) < CURB_RETRY_MS).map(s => cellKey(s.position)))
+  if (heldCurbs.size) prep.steps = prep.steps.filter(s => !(s.curb && heldCurbs.has(cellKey(s.position))))
+  const heldWalls = new Set(heldCurbs.size ? prepared.waterlogging.filter(s => model.spillCells(s, ctx.getBlock, prepared).some(cell => heldCurbs.has(cellKey(cell.position)))).map(s => s.id) : [])
   if (options.capacityOnly && prep.steps.length) return null
   const sight = schedule.observed(ctx.getBlock, prepared)
   if (!sight.unknown) {
@@ -433,7 +441,7 @@ async function runWaterguard (ctx, options = {}) {
   const stalest = steps => steps.sort((a, b) => (state.failures[a.id]?.at ?? 0) - (state.failures[b.id]?.at ?? 0))[0]
   const fillNext = prep.steps.length ? fillNearest(n => n < 3) ?? stalest(prep.steps.filter(s => s.kind === 'ground' && fillSupported(s))) ?? prep.steps[0] : null
   const candidates = prep.steps.length ? [prepStep(fillNext, state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures,
-    accept: step => (!phase.expanding || step.component === 'floor' && step.kind === 'place') && (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
+    accept: step => !heldWalls.has(step.id) && (!phase.expanding || step.component === 'floor' && step.kind === 'place') && (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
   if (candidates.length) {
     let chosen = null, supply = null, cooking = null
     const cookingItems = new Set()

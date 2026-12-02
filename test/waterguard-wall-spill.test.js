@@ -35,3 +35,18 @@ test('where a watered corner wall\'s water runs out of the plot, the plot\'s pre
   assert.deepEqual(model.spillCells(w.p.byId.get('water:stairs-1-1-0'), w.getBlock, w.p), [])
 })
 
+
+// Live 2026-12-02 22:33-22:43 JST: the Bot's scaffold dirt in a curb cell was levelled away as high ground, and the curb was
+// placed into the air again (cut:15335,81,11522, then ground:15335,81,11522 PLACEMENT_UNREACHED).
+test('a block standing in a curb cell holds the wall\'s water: levelling leaves it, and no curb is asked for there', () => {
+  const w = world()
+  w.put({ x: -1, y: 67, z: 0 }, 'minecraft:dirt'); w.put({ x: -1, y: 66, z: 0 }, 'minecraft:dirt'); w.put({ x: -1, y: 65, z: 0 }, 'minecraft:dirt')
+  // A rim cell that is not a curb is still levelled.
+  w.put({ x: -1, y: 65, z: 5 }, 'minecraft:dirt')
+  const steps = site.preparationSteps(origin, w.getBlock).steps
+  const cuts = steps.filter(s => s.kind === 'cut').map(s => key(s.position))
+  assert.ok(!['-1,65,0', '-1,66,0', '-1,67,0'].some(k => cuts.includes(k)), JSON.stringify(cuts))
+  assert.ok(cuts.includes('-1,65,5'))
+  w.cells.delete('-1,65,5')
+  assert.ok(!site.preparationSteps(origin, w.getBlock).steps.some(s => s.curb && ['-1,65,0', '-1,66,0', '-1,67,0'].includes(key(s.position))))
+})

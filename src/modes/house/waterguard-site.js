@@ -167,7 +167,13 @@ function sealedPocket (getBlock, start) {
 
 function preparationSteps (origin, getBlock) {
   const result = []
-  const floor = new Set(model.plan(origin).floor.map(step => key(step.position))), planned = new Set()
+  const plotPlan = model.plan(origin), floor = new Set(plotPlan.floor.map(step => key(step.position))), planned = new Set()
+  // The cells a corner wall's water would run into (its curbs, below): a block standing there holds that water in and is
+  // never levelled away. The Bot's own scaffold dirt stood in a curb cell, was cut as "high ground", and the curb was
+  // placed into the air again and again (live 2026-12-02 22:33-22:43 JST: cut:15335,81,11522 then ground:15335,81,11522
+  // PLACEMENT_UNREACHED, 16 cuts, no placement).
+  const AIR_ONLY = () => ({ known: true, name: 'minecraft:air', extra: [] })
+  const curbCells = new Set(plotPlan.waterlogging.flatMap(step => model.spillCells(step, AIR_ONLY, plotPlan)).map(cell => key(cell.position)))
   // Levelling first (user 2026-11-29 20:44 JST: 「事前に整地する仕様にしてほしい」): natural ground and trees above the
   // floor, up to the roof's height, are cut from the top down before any cell is filled or built.
   for (let dx = -1; dx <= 18; dx++) for (let dz = -1; dz <= 17; dz++) {
@@ -190,6 +196,7 @@ function preparationSteps (origin, getBlock) {
       // Only natural ground and trees: the blueprint's blocks (cobblestone and its shapes, chests, doors) are never cut,
       // and anything else is left to the blueprint's own placement check.
       if (!treePart(block) && !cuttable(block)) continue
+      if (curbCells.has(key(position)) && !treePart(block)) continue
       result.push({ id: `cut:${key(position)}`, kind: 'cut', position, cells: [position], component: 'site.cut', stage: 'B0' })
     }
   }
