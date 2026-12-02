@@ -128,7 +128,16 @@ function createLadderMovement ({ getState, getBlock, getPhysics, getInput, acqui
       else if (run.phase === 'climb' && plan.direction > 0) {
         const normal = FACE[plan.facing]
         next = steer(run, { x: plan.centre.x - normal.x * 0.25, z: plan.centre.z - normal.z * 0.25 }, false, true)
-      } else if (run.phase === 'climb') next = { controls: {}, predicted: run.physics.step(run.physical, {}) }
+      } else if (run.phase === 'climb') {
+        // Down: a neutral frame lets the body fall along the rungs. A body a hair off the column's line can stand on the
+        // top of the ladder panel below instead (the mount counts 0.16 from the centre as on it), and a neutral frame
+        // never falls: live 2026-12-03 06:24-07:00 JST, 0.0175 east of the line in the roof hatch's cell, the edge 0.005
+        // over the panel, LADDER_NO_PROGRESS for half an hour. Such a body is nudged off the panel, away from its wall.
+        const still = run.physics.step(run.physical, {})
+        const perched = still.onGround && Math.abs(still.position.y - p.y) < 1e-4 && p.y > plan.climbToY + 0.22
+        const normal = FACE[plan.facing]
+        next = perched ? steer(run, { x: plan.centre.x + normal.x * 0.06, z: plan.centre.z + normal.z * 0.06 }, false, false, true) : { controls: {}, predicted: still }
+      }
       else if (plan.midLadderStop) {
         next = { controls: { sneak: true }, predicted: run.physics.step(run.physical, { sneak: true }) }
       } else {

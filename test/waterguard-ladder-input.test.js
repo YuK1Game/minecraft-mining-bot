@@ -13,7 +13,7 @@ const model = require('../src/modes/house/waterguard-blueprint')
 
 // The real wire/input/reducer path is exercised against an in-process peer.
 // This verifies the controller contract, not live Bedrock Realm acceptance.
-function fixture (t, { rotation = 0, receipts = true, closeAt = null, construction = false, shaftGround = false } = {}) {
+function fixture (t, { rotation = 0, receipts = true, closeAt = null, construction = false, shaftGround = false, startAt = null } = {}) {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const f = waterguardWorld({ rotation }), layout = accessLayout(f.origin), packets = [], errors = []
   f.setOpen(layout.hatch, true)
@@ -22,7 +22,7 @@ function fixture (t, { rotation = 0, receipts = true, closeAt = null, constructi
   }
   let clock = 1000, owner = 'idle', prediction = null, ladder
   const host = createState('test', () => new Date(clock).toISOString())
-  const startFeet = shaftGround ? { x: layout.column.x + 0.5, y: f.origin.y + 1, z: layout.column.z + 0.5 } : layout.bottom
+  const startFeet = startAt ? startAt(layout) : shaftGround ? { x: layout.column.x + 0.5, y: f.origin.y + 1, z: layout.column.z + 0.5 } : layout.bottom
   const start = { current_tick: 100n, player_gamemode: 'survival', world_gamemode: 'survival', server_authoritative_block_breaking: true, runtime_entity_id: 1n, dimension: 0, player_position: { ...startFeet, y: startFeet.y + 1.62 }, rotation: { x: 0, z: 0 } }
   host.applyPacket('start_game', start)
   Object.assign(host.state, { phase: 'spawned', realm: { id: 'realm' }, connectionId: 'connection', health: 20, lifecycle: { deathId: 1 } })
@@ -96,4 +96,13 @@ test('the ground shaft with a direct hatch sight line is a confirmed start and r
     assert.equal(result.serverConfirmed, true)
     assert.equal(f.peer.onGround, true)
   }
+})
+
+// Live 2026-12-03 06:24-07:00 JST: in the open hatch's cell, 0.0175 east of the column's centre, the body's edge lay
+// 0.005 over the ladder panel below and stood on its top; the descent's neutral frames never fell and every move ended
+// LADDER_NO_PROGRESS for half an hour at (15339.5175, 84, 11514.4191).
+test('standing on the ladder panel top in the hatch cell, the descent steps off it and goes down', async t => {
+  const f = fixture(t, { startAt: layout => ({ x: layout.hatch.position.x + 0.5175, y: layout.hatch.position.y, z: layout.hatch.position.z + 0.4191 }) })
+  const result = await f.move(f.layout.bottom)
+  assert.equal(result.status, 'completed', JSON.stringify({ result, peer: f.peer.position, errors: f.errors }))
 })
