@@ -20,7 +20,7 @@ function setup (doors) {
   let feet = { ...layout.inner.inside }
   const crossings = [], ctx = {
     getBlock, getFeet: () => feet, cancelled: () => false, now: () => 0, sleep: async () => {},
-    hands: { walk: async to => { feet = { ...to }; return true } },
+    hands: { walk: async to => { feet = { ...to }; for (const door of [layout.inner, layout.outer]) world.setOpen(door.step, false); return true } },
     operations: { interactions: { useDoor: async () => true } },
     house: { useBlock: async options => { crossings.push(options.position); const door = [layout.inner, layout.outer].find(d => d.buttons.some(b => world.key(b.position) === world.key(options.position))); world.setOpen(door.step, true); return { status: 'completed' } } }
   }
@@ -41,4 +41,20 @@ test('no iron doors yet: the starter approach is kept', async () => {
   const approach = createWaterguardApproach(s.ctx, s.starterOrigin)
   assert.equal(approach.onCollar({ x: 0, y: 0, z: 0 }), false)
   assert.equal(String(approach.prepare).includes('cancelled'), true)
+})
+
+test('a stand in the porch, from the room: through the inner door only', async () => {
+  const s = setup(true)
+  const approach = createWaterguardApproach(s.ctx, s.starterOrigin)
+  const porch = { ...s.layout.inner.outside }
+  assert.equal(await approach.go(porch), true)
+  assert.equal(s.crossings.length, 1, 'one door')
+  assert.deepEqual(s.crossings[0], s.layout.inner.buttons[0].position)
+})
+
+test('out of the room for the dig-and-stack way: through both doors', async () => {
+  const s = setup(true)
+  const approach = createWaterguardApproach(s.ctx, s.starterOrigin)
+  assert.equal(await approach.outside(), true)
+  assert.equal(s.crossings.length, 2)
 })

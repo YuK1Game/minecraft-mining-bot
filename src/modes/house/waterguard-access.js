@@ -154,6 +154,13 @@ async function crossWaterguard (options) {
   const { origin, getFeet, direction = 'enter' } = ctx, entering = direction !== 'leave', layout = accessLayout(origin)
   if (!getFeet() || ctx.aborted()) return false
   if (waterguardInside(origin, getFeet()) && localFeet(origin, getFeet()).y >= 4 && !await roofAccess({ ...ctx, direction: 'down' })) return false
+  // Into the porch only (a build stand between the doors): from the room through the inner door, from outside through the outer one.
+  if (direction === 'porch') {
+    const porch = () => waterguardInside(origin, getFeet()) && !waterguardRoom(origin, getFeet()) && localFeet(origin, getFeet()).y < 4
+    if (porch()) return true
+    if (waterguardRoom(origin, getFeet())) return await crossDoor(ctx, layout.inner, layout.outer, false) && porch()
+    return await crossDoor(ctx, layout.outer, layout.inner, true) && porch()
+  }
   if (entering && waterguardRoom(origin, getFeet())) return true
   if (!entering && !waterguardInside(origin, getFeet())) return true
   const inPorch = () => { const p = localFeet(origin, getFeet()); return p && p.x >= 10 && p.x < 17 && p.z >= 11 && p.z < 17 && p.y >= 1 && p.y < 4 }

@@ -142,6 +142,12 @@ function createWaterguardApproach (ctx, origin) {
     if (!targetRoof && ironDoorsPresent()) {
       stage = 'door-enter'
       if (waterguardRoom(origin, target) && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
+      // A stand in the porch between the doors, from the room or from outside: one door, not both (live 2026-12-02
+      // 15:54-15:58 JST: from the roofed room every porch stand was 「段階 walk … No safe route found」 behind the shut
+      // inner door).
+      stage = 'door-porch'
+      const porchStand = at => waterguardInside(origin, at) && !waterguardRoom(origin, at) && at.y < origin.y + 4
+      if (porchStand(target) && !porchStand(feet()) && !await crossWaterguard({ ...access, direction: 'porch' })) return false
       stage = 'door-leave'
       if (!waterguardInside(origin, target) && waterguardInside(origin, feet()) && !await crossWaterguard({ ...access, direction: 'leave' })) return false
     }
@@ -164,7 +170,13 @@ function createWaterguardApproach (ctx, origin) {
     }
     return ok
   }
-  return { go, prepare, finish, leaveCollar, onCollar }
+  // Out of the house through its doors, for the dig-and-stack way that opens none (waterguard-place.js).
+  async function outside () {
+    if (!feet() || !waterguardInside(origin, feet()) || feet().y >= origin.y + 4) return true
+    if (!ironDoorsPresent()) return false
+    try { return await crossWaterguard({ ...access, direction: 'leave' }) && !waterguardInside(origin, feet()) } catch { return false }
+  }
+  return { go, prepare, finish, leaveCollar, onCollar, outside }
 }
 
 module.exports = { createWaterguardApproach, near }

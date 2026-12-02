@@ -1,5 +1,7 @@
 'use strict'
 
+const finalOf = origin => { const out = { ...origin }; delete out.constructionStage; return out }
+
 const model = require('./waterguard-blueprint')
 const { itemMatches } = require('./waterguard-state')
 const { visibleWaterguardFace } = require('../../actions/waterguard-geometry')
@@ -154,6 +156,10 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     if (!cancelled() && ctx.hands?.block && action !== 'source-check') {
       const nearest = candidates.find(feet => key(feet) !== key(from))
       if (nearest) {
+        // From inside the roofed house the dig-and-stack way finds nothing (it opens no door): out through the doors
+        // first, then up the outside (live 2026-12-02 15:05-15:58 JST, 「NO_BUILD_ROUTE・調べたマス 322」 from the room for
+        // the porch's top row and its roof slabs).
+        if (typeof approach.outside === 'function' && !require('./waterguard-access').waterguardRoom(model.isWaterguardOrigin(origin) ? finalOf(origin) : origin, nearest)) { try { await approach.outside() } catch {} }
         const near = () => { const at = getFeet(); return !!at && Math.hypot(at.x - nearest.x, at.y - nearest.y, at.z - nearest.z) < 0.6 }
         const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
         let out = null
