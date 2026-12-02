@@ -155,6 +155,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // five minutes and the Bot did not move (live 2026-12-02 04:40-04:45 JST, feet (15317.5, 72.0, 11539.7)).
     if (!cancelled() && ctx.hands?.block && action !== 'source-check') {
       const nearest = candidates.find(feet => key(feet) !== key(from))
+      if (!nearest) lastWhy = lastWhy ?? '置ける立ち位置がありません'
       if (nearest) {
         // From inside the roofed house the dig-and-stack way finds nothing (it opens no door): out through the doors
         // first, then up the outside (live 2026-12-02 15:05-15:58 JST, 「NO_BUILD_ROUTE・調べたマス 322」 from the room for

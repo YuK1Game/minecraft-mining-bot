@@ -33,7 +33,7 @@ function createWaterguardApproach (ctx, origin) {
   const constructionRoof = at => waterguardInside(origin, at) && at.y >= origin.y + 4 && at.y < origin.y + 6
   const ladderMove = request => ctx.runtime?.mineLadderMove?.(request, { signal: ctx.signal })
   const access = { origin, getBlock, getFeet: feet, walk: at => hands.walk(at), useDoor: position => ctx.operations.interactions.useDoor(position), useBlock: request => ctx.house.useBlock(request), ladderMove,
-    aborted: cancelled, ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) }
+    aborted: cancelled, log: ctx.log, ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) }
   let preparedHatch = false
   async function ladderTo (target) {
     if (cancelled() || !standable(getBlock, target)) return false
@@ -173,8 +173,11 @@ function createWaterguardApproach (ctx, origin) {
   // Out of the house through its doors, for the dig-and-stack way that opens none (waterguard-place.js).
   async function outside () {
     if (!feet() || !waterguardInside(origin, feet()) || feet().y >= origin.y + 4) return true
-    if (!ironDoorsPresent()) return false
-    try { return await crossWaterguard({ ...access, direction: 'leave' }) && !waterguardInside(origin, feet()) } catch { return false }
+    if (!ironDoorsPresent()) { ctx.log?.('プレイヤーモード: 足場づくりの前に家から出られません（鉄扉がありません）'); return false }
+    let out = false
+    try { out = await crossWaterguard({ ...access, direction: 'leave' }) && !waterguardInside(origin, feet()) } catch {}
+    ctx.log?.(out ? 'プレイヤーモード: 足場づくりの前に二重扉から外へ出ました' : 'プレイヤーモード: 足場づくりの前に家から出られません')
+    return out
   }
   return { go, prepare, finish, leaveCollar, onCollar, outside }
 }

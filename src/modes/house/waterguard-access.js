@@ -87,6 +87,9 @@ async function walkTo (ctx, feet) {
 }
 
 async function crossDoor (ctx, door, other, entering) {
+  // Where a crossing stopped, in the log: a failed crossing said nothing, and from the roofed room the way out could not
+  // be told from the way up (live 2026-12-02 16:09-16:13 JST).
+  const fail = why => { const at = ctx.getFeet?.(); ctx.log?.(`プレイヤーモード: ${door.step.assemblyId === 'outer-door' ? '外扉' : '内扉'}を${entering ? '入る' : '出る'}向きに通れません（${why}、足元 ${at ? `${Math.floor(at.x)}, ${Math.floor(at.y)}, ${Math.floor(at.z)}` : '?'}）`); return false }
   const from = entering ? door.outside : door.inside, to = entering ? door.inside : door.outside
   // Standing in the door's own cell, shut in beside its panel (a crossing cut short: the behaviour code was reloaded
   // half way through and the button's pulse ran out): no walk is planned from there, so the crossing does not begin by
@@ -95,33 +98,33 @@ async function crossDoor (ctx, door, other, entering) {
   // 2026-12-02 09:12-09:20 JST, 「The current footprint has no known safe support」, 「NO_BUILD_ROUTE・調べたマス 22」).
   const inDoor = () => { const at = ctx.getFeet(), cell = door.step.position; return !!at && Math.floor(at.x) === cell.x && Math.floor(at.z) === cell.z && Math.abs(at.y - cell.y) < 1 }
   const shutIn = inDoor()
-  if (!shutIn && !await walkTo(ctx, from)) return false
+  if (!shutIn && !await walkTo(ctx, from)) return fail('手前まで歩けません')
   const state = () => doorState(ctx.getBlock, door.step)
   if (state() === 'absent') return walkTo(ctx, to)
-  if (state() === 'unknown' || typeof ctx.useBlock !== 'function') return false
+  if (state() === 'unknown' || typeof ctx.useBlock !== 'function') return fail(`扉の状態 ${state()}`)
   // There is never an instruction to open the other door while this one is
   // open. A powered/stuck/unknown opposite door keeps the passage stopped.
   const isolated = () => ['closed', 'absent'].includes(doorState(ctx.getBlock, other.step))
-  if (!await waitFor(isolated, ctx)) return false
+  if (!await waitFor(isolated, ctx)) return fail('もう一方の扉が閉まりません')
   for (let attempt = 0; attempt < 2 && !ctx.aborted(); attempt++) {
     if (state() !== 'open') {
       // Inner: button 1 is in the room. Outer: button 3 is outside.
       const index = door.step.assemblyId === 'outer-door' ? entering ? 0 : 1 : entering ? 1 : 0
       // From the door's own cell either button will do: the one of this side first, then the other.
       const buttons = shutIn ? [door.buttons[index], door.buttons[1 - index]].filter(button => button && model.standing(button, ctx.getBlock)) : [door.buttons[index]]
-      if (!buttons.length || !model.standing(buttons[0], ctx.getBlock)) return false
+      if (!buttons.length || !model.standing(buttons[0], ctx.getBlock)) return fail('ボタンがありません')
       let pressed = false
       for (const button of buttons) {
         try { if (await ctx.useBlock({ action: 'toggle', position: button.position, open: true }) !== false) { pressed = true; break } } catch { /* the next button */ }
       }
-      if (!pressed) return false
-      if (!await waitFor(() => state() === 'open', ctx, 1500)) return false
+      if (!pressed) return fail('ボタンを押せません')
+      if (!await waitFor(() => state() === 'open', ctx, 1500)) return fail('押しても開きません')
     }
     if (await walkTo(ctx, to)) return waitFor(() => state() === 'closed', ctx)
     if (shutIn && inDoor()) continue // still in the cell: the button again
-    if (!await walkTo(ctx, from) || !await waitFor(() => state() === 'closed', ctx)) return false
+    if (!await walkTo(ctx, from) || !await waitFor(() => state() === 'closed', ctx)) return fail('通り抜けられず、戻れません')
   }
-  return false
+  return fail('通り抜けられません')
 }
 
 async function roofAccess (options) {
