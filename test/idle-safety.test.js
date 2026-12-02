@@ -40,6 +40,21 @@ function fixture (t, hooks = {}) {
     now: () => time, intervalMs: 20, graceMs: 500, actionTimeoutMs: hooks.actionTimeoutMs ?? 100
   }
   safety = createIdleSafety(options)
+  if (hooks.periodicTicks !== true) {
+    const startSafety = safety.start
+    safety.start = (...args) => {
+      // This fixture advances a manual clock and calls tick explicitly. Cancel
+      // only start's synchronous scheduler; asynchronous action monitors retain
+      // their real intervals.
+      const schedule = globalThis.setInterval
+      globalThis.setInterval = (...args) => {
+        const timer = schedule(...args)
+        clearInterval(timer)
+        return timer
+      }
+      try { return startSafety(...args) } finally { globalThis.setInterval = schedule }
+    }
+  }
   t.after(() => safety.stop('test_cleanup'))
   const tick = async () => { const result = await safety.tick(); await new Promise(resolve => setImmediate(resolve)); return result }
   const start = async () => { safety.start({ enableEpoch: 1 }); await tick(); time += 500; await tick() }
@@ -47,6 +62,26 @@ function fixture (t, hooks = {}) {
   const cover = () => { state.hut = { inside: true, closed: true, entranceClosed: true, usable: true, serverConfirmed: true, established: true, structureIntact: true } }
   return { safety, state, actors, calls, progress, emergencies, tick, start, enemy, cover, advance: ms => { time += ms }, setIdle: value => { idle = value }, setGeneration: value => { generation = value } }
 }
+
+test('manual-clock fixtures tick explicitly while periodic scheduling remains opt-in', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const manual = fixture(t)
+  const periodic = fixture(t, { periodicTicks: true })
+  await manual.start(); await periodic.start()
+  const manualTicks = manual.safety.snapshot().ticks
+  const periodicTicks = periodic.safety.snapshot().ticks
+  manual.setIdle(false); periodic.setIdle(false); manual.advance(500)
+  assert.equal(manual.safety.snapshot().phase, 'observing')
+  t.mock.timers.tick(20)
+  await Promise.all([manual.safety.drain(), periodic.safety.drain()])
+  assert.equal(manual.safety.snapshot().ticks, manualTicks)
+  assert.equal(manual.safety.snapshot().phase, 'observing')
+  assert.equal(periodic.safety.snapshot().ticks, periodicTicks + 1)
+  assert.equal(periodic.safety.snapshot().phase, 'yielding')
+  await manual.tick()
+  assert.equal(manual.safety.snapshot().ticks, manualTicks + 1)
+  assert.equal(manual.safety.snapshot().phase, 'yielding')
+})
 
 test('constructor and unstarted tick are passive; peaceful idle never equips, fights or leaves the world', async t => {
   const f = fixture(t)
