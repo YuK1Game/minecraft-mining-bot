@@ -21,6 +21,8 @@ function finalDoorsStand (ctx, origin) {
   return [layout.outer, layout.inner].every(door => model.standing(door.step, ctx.getBlock))
 }
 
+const FAILED_STAND_MS = 30000
+const failedStandsBy = new WeakMap()
 function createWaterguardApproach (ctx, origin) {
   if (starter.isStarter(origin)) {
     if (!finalDoorsStand(ctx, origin)) return require('./waterguard-starter-approach').createStarterApproach(ctx, origin)
@@ -240,7 +242,19 @@ function createWaterguardApproach (ctx, origin) {
   let stage = null
   const said = new Map()
   async function go (target) {
+    // A stand that failed from these same feet in the last half minute is not planned for again: the search for each
+    // stand failed at once, about three stands a second, 509 in three minutes with 1704 「NO_BUILD_ROUTE」 plans, while
+    // zombies closed in (live 2026-12-03 07:12-07:15 JST, the Bot died at 07:15:53).
+    const owner = ctx.shared ?? ctx
+    if (!failedStandsBy.has(owner)) failedStandsBy.set(owner, new Map())
+    const failedStands = failedStandsBy.get(owner)
+    const from = feetKey(feet()), failedKey = `${Math.floor(target.x)},${target.y},${Math.floor(target.z)}@${from}`
+    if (from && Date.now() - (failedStands.get(failedKey) ?? -Infinity) < FAILED_STAND_MS) return false
     const ok = await goInner(target)
+    if (!ok && !cancelled() && from && feetKey(feet()) === from) {
+      failedStands.set(failedKey, Date.now())
+      if (failedStands.size > 512) failedStands.delete(failedStands.keys().next().value)
+    }
     if (!ok && !cancelled() && feet()) {
       const now = Date.now(), tag = `${Math.floor(target.x)},${target.y},${Math.floor(target.z)}:${stage}`
       if (!(said.get(tag) > now - 60000)) {

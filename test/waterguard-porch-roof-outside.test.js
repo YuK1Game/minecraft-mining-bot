@@ -112,3 +112,16 @@ test('outside, a stand on the roof slabs with the hatch standing: in by the door
   assert.ok(logs.some(line => /外扉を入る向き/.test(line)), 'the way in by the outer door is tried')
   assert.ok(logs.some(line => /段階 roof-climb-in/.test(line)))
 })
+
+// Live 2026-12-03 07:12-07:15 JST: 509 stand failures and 1704 NO_BUILD_ROUTE plans in three minutes from the same feet.
+test('a stand that failed from the same feet is not planned for again within half a minute', async t => {
+  const s = setup(); t.after(s.restore)
+  let plans = 0
+  require('../src/modes/player-build-walk').createBuildWalk = () => async () => { plans++; return { ok: false, code: 'NO_BUILD_ROUTE' } }
+  const approach = createWaterguardApproach({ ...s.ctx, shared: {} }, { ...origin, constructionStage: 'starter' })
+  const rim = { x: 15341.5, y: 83, z: 11520.5 }
+  assert.equal(await approach.go(rim), false)
+  assert.equal(plans, 1)
+  assert.equal(await approach.go(rim), false)
+  assert.equal(plans, 1, 'no second plan from the same feet')
+})
