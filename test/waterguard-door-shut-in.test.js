@@ -40,3 +40,19 @@ test('when this side\'s button is not reached the other one is pressed', async (
   assert.equal(await crossWaterguard({ ...options, direction: 'enter' }), true)
   assert.deepEqual(w.pressed, [key(layout.inner.buttons[1].position), key(layout.inner.buttons[0].position)])
 })
+
+// Live 2026-12-02 09:22 JST: from inside the doorway the button beside it was out of sight, the eye being in the door's
+// upper cell.
+test('from inside a door\'s cell the ray passes beside its panel; a door further along still blocks', () => {
+  const { interactionSightFailure } = require('../src/actions/interaction-sight')
+  const door = { known: true, name: 'minecraft:iron_door', boundingBox: 'block', properties: { door_hinge_bit: 0, 'minecraft:cardinal_direction': 'east', open_bit: 0, upper_block_bit: 1 }, extra: [] }
+  const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', properties: {}, extra: [] }, stone = { known: true, name: 'minecraft:stone', boundingBox: 'block', properties: {}, extra: [] }
+  const read = cells => p => cells[`${p.x},${p.y},${p.z}`] ?? air
+  const eye = { x: 0.49, y: 1.62, z: 0.71 }, button = { x: 0, y: 1, z: 1 }, point = { x: 0.1, y: 1.5, z: 1.5 }
+  assert.equal(interactionSightFailure(read({ '0,1,0': door, '0,1,1': stone }), eye, point, button), null, 'beside the panel of the own cell')
+  const through = { x: 0.05, y: 1.62, z: 0.3 }, behind = { x: -1, y: 1, z: 0 }
+  assert.equal(interactionSightFailure(read({ '0,1,0': door, '-1,1,0': stone }), eye, { x: -0.05, y: 1.5, z: 0.5 }, behind)?.code, 'SIGHT_BLOCKED', 'through the panel it is blocked')
+  void through
+  const far = { x: 0.5, y: 1.62, z: -1.5 }
+  assert.equal(interactionSightFailure(read({ '0,1,0': door, '0,1,2': stone }), far, { x: 0.5, y: 1.5, z: 2 }, { x: 0, y: 1, z: 2 })?.code, 'SIGHT_BLOCKED', 'a door on the way, not the eye\'s own')
+})

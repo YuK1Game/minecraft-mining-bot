@@ -10,6 +10,18 @@ const trapdoorRayClear = (block, position, eye, point) => {
   return !!boxes?.length && boxes.every(box => rayMissesBox(box, position, eye, point))
 }
 
+// The eye inside a door's own cell, beside its thin panel: the first cells of every ray are the door's (the lower half
+// at the feet, the upper at the eye), and the ray is clear when it misses the panel. Without this, standing in the
+// base's inner doorway, the button on the wall beside it was 「給水・操作対象の実際の面へ視線が届きません」 and the door
+// could not be opened from where the Bot stood (live 2026-12-02 09:22 JST, eye (15338.49, 80.62, 11516.71), button
+// (15338, 80, 11517)). Only the cell the eye is in: a door anywhere else on the ray blocks it as before.
+const ownDoorRayClear = (block, position, eye, point) => {
+  if (block?.known !== true || block.extra?.length || !/^minecraft:(?:[a-z_]+_door|wooden_door)$/.test(block.name ?? '') || /trapdoor/.test(block.name)) return false
+  if (position.x !== Math.floor(eye.x) || position.z !== Math.floor(eye.z) || position.y !== Math.floor(eye.y)) return false
+  const boxes = receivedBoxes(block)
+  return !!boxes?.length && boxes.every(box => rayMissesBox(box, position, eye, point))
+}
+
 // Shared by the actual interaction and site previews. The clicked support
 // itself is solid; only the intervening cells need to be clear.
 // Null when the click can be sent, or why not: { code, message }. The code is
@@ -34,7 +46,7 @@ function interactionSightFailure (read, eye, point, clicked, { plannedClearance 
     const block = read(pos)
     // Only read-only proposals pass this callback. Live interactions never do.
     if (throughRunningWater === true && runningWater(block)) continue
-    if (!sightPassable(block) && !ladderRayClear(block, pos, eye, point, read) && !bottomSlabRayClear(block, pos, eye, point) && !trapdoorRayClear(block, pos, eye, point) && !plannedClearance?.(block, pos)) return { code: 'SIGHT_BLOCKED', message: '操作対象への視線が遮られているか、未取得です。' }
+    if (!sightPassable(block) && !ladderRayClear(block, pos, eye, point, read) && !bottomSlabRayClear(block, pos, eye, point) && !trapdoorRayClear(block, pos, eye, point) && !ownDoorRayClear(block, pos, eye, point) && !plannedClearance?.(block, pos)) return { code: 'SIGHT_BLOCKED', message: '操作対象への視線が遮られているか、未取得です。' }
   }
   return null
 }
