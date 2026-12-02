@@ -40,8 +40,20 @@ function farmSites (getBlock, center) {
   return [...result.values()].sort((a, b) => distance(a, center) - distance(b, center)).slice(0, 8)
 }
 
-async function harvest (ctx, plant, block) {
-  if (!await ctx.hands.approach(plant, 3) || ctx.cancelled()) return pending('収穫できる距離まで近づきます。')
+// A plant the approach could not reach twice is left for a while: from the shut room the walk to the farm failed at
+// once, and the food step asked it again for fourteen minutes with the Bot where it stood (live 2026-12-03 05:35-05:49
+// JST, (15331.5, 79, 11509.5), 「収穫できる距離まで近づきます。」, 29 decisions again).
+const HARVEST_MISSES = 2, HARVEST_REST_MS = 5 * 60000
+const missedPlant = (state, at, now = Date.now()) => { const miss = state?.harvestMiss?.[key(at)]; return !!miss && miss.count >= HARVEST_MISSES && now - miss.at < HARVEST_REST_MS }
+async function harvest (ctx, plant, block, state = null) {
+  if (!await ctx.hands.approach(plant, 3) || ctx.cancelled()) {
+    if (state && !ctx.cancelled()) {
+      const misses = state.harvestMiss ??= {}, last = misses[key(plant)], now = Date.now()
+      misses[key(plant)] = { count: last && now - last.at < HARVEST_REST_MS ? last.count + 1 : 1, at: now }
+    }
+    return pending('収穫できる距離まで近づきます。')
+  }
+  if (state?.harvestMiss) delete state.harvestMiss[key(plant)]
   const target = { ...plant, accessPreparation: 'farm_harvest', expectedName: block.name, expectedRuntimeId: block.runtimeId }
   const mining = ctx.operations.mining
   if (!mining.preview([target]).ready) return pending('収穫対象への射線と足元を確認します。')
@@ -53,8 +65,8 @@ async function tend (ctx, items, origin, state) {
   if (!Array.isArray(state.plots) || !state.plots.length) state.plots = farmSites(ctx.getBlock, origin)
   const seeds = items.find(item => item.name === 'minecraft:wheat_seeds' && item.count > 0)
   const plots = state.plots.map(at => ({ at, soil: ctx.getBlock(at.x, at.y, at.z), above: ctx.getBlock(at.x, at.y + 1, at.z) }))
-  const ripe = plots.find(plot => known(plot.above, /^minecraft:wheat$/) && plot.above.properties?.growth === 7)
-  if (ripe) return harvest(ctx, { ...ripe.at, y: ripe.at.y + 1 }, ripe.above)
+  const ripe = plots.find(plot => known(plot.above, /^minecraft:wheat$/) && plot.above.properties?.growth === 7 && !missedPlant(state, { ...plot.at, y: plot.at.y + 1 }))
+  if (ripe) return harvest(ctx, { ...ripe.at, y: ripe.at.y + 1 }, ripe.above, state)
   const empty = plots.filter(plot => known(plot.above, AIR))
   if (!empty.length) return null
   if (!seeds) {
@@ -63,9 +75,9 @@ async function tend (ctx, items, origin, state) {
     for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) for (const dy of [0, 1, -1]) {
       const at = { x: Math.floor(from.x) + dx, y: Math.floor(from.y) + dy, z: Math.floor(from.z) + dz }
       const block = ctx.getBlock(at.x, at.y, at.z)
-      if (known(block, SEED_GRASS) && !block.protected && (!grass || distance(from, at) < distance(from, grass.at))) grass = { at, block }
+      if (known(block, SEED_GRASS) && !block.protected && !missedPlant(state, at) && (!grass || distance(from, at) < distance(from, grass.at))) grass = { at, block }
     }
-    return grass ? harvest(ctx, grass.at, grass.block) : null
+    return grass ? harvest(ctx, grass.at, grass.block, state) : null
   }
   const ready = empty.find(plot => known(plot.soil, /^minecraft:farmland$/))
   const plot = ready ?? empty.find(plot => known(plot.soil, /^minecraft:(?:dirt|grass_block|grass)$/))
@@ -277,4 +289,4 @@ async function provisionFood (ctx, wanted = 32) {
   return pending('畑の成長を待ちながら、周囲の食料源を探します。')
 }
 
-module.exports = { provisionFood, farmSites, PROVISIONS }
+module.exports = { provisionFood, farmSites, PROVISIONS, harvest, missedPlant }
