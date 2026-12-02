@@ -9,8 +9,23 @@ const centre = at => ({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 })
 
 // The three dry shaft-collar tops are real working floors at Y+5. They
 // permit building the first deck and hatch before the final landing exists.
+// Once the expansion's two iron doors stand, the starter's wooden doorway is gone and its approach no longer knows a
+// way out of the room: every stand outside was 「No safe route found」 and the dig-and-stack way 「NO_BUILD_ROUTE・調べたマス
+// 322」 from inside the roofed room for half an hour, the porch's top row and the last roof slabs unplaced (live
+// 2026-12-02 15:05-15:35 JST, stage B3, feet (15339.5, 79, 11514.5)). Then the final approach, with its doors, ladder
+// and hatch, takes the Bot between the room and the outside.
+function finalDoorsStand (ctx, origin) {
+  if (typeof ctx.getBlock !== 'function') return false
+  const final = { ...origin }; delete final.constructionStage
+  const layout = accessLayout(final)
+  return [layout.outer, layout.inner].every(door => model.standing(door.step, ctx.getBlock))
+}
+
 function createWaterguardApproach (ctx, origin) {
-  if (starter.isStarter(origin)) return require('./waterguard-starter-approach').createStarterApproach(ctx, origin)
+  if (starter.isStarter(origin)) {
+    if (!finalDoorsStand(ctx, origin)) return require('./waterguard-starter-approach').createStarterApproach(ctx, origin)
+    origin = { ...origin }; delete origin.constructionStage
+  }
   const cancelled = ctx.cancelled ?? (() => false), feet = ctx.getFeet, getBlock = ctx.getBlock, hands = ctx.hands
   const layout = accessLayout(origin), shaftGround = { x: layout.column.x + 0.5, y: layout.bottom.y, z: layout.column.z + 0.5 }
   const collars = [[14, 5, 8], [13, 5, 9], [14, 5, 10]].map(at => centre(model.transform(at, origin)))
