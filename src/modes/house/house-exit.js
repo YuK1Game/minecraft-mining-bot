@@ -33,9 +33,10 @@ function inside (origin, feet) {
 // where the way over the walls is open.
 const finalOrigin = origin => { const { constructionStage, ...rest } = origin; return rest }
 function inPorch (origin, feet) {
-  if (!feet || !isWaterguardOrigin(origin)) return false
+  // Only while the home is still the starter: the final home's own crossing already starts from its porch.
+  if (!feet || !isWaterguardOrigin(origin) || origin.constructionStage !== 'starter') return false
   const final = finalOrigin(origin)
-  return waterguardInside(final, feet) && !waterguardRoom(final, feet) && !(origin.constructionStage === 'starter' && inside(origin, feet))
+  return waterguardInside(final, feet) && !waterguardRoom(final, feet) && !inside(origin, feet)
 }
 async function leavePorch ({ origin, getFeet, door, log }) {
   if (!inPorch(origin, getFeet())) return false
