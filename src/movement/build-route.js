@@ -72,6 +72,11 @@ const AROUND = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]]
 const COST = { walk: 1, step: 1.5, soft: 2, hard: 5, shaft: 3, stack: 5, bridge: 6, drop: 4 }
 const SAFE_FALL = 3, MAX_FALL = 6, HURT = 8
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
+// A ladder or hatch cell is never body room for a plan: the body that enters one clings to it, which no step
+// here models. A route up the outside of the Waterguard went through its ladder shaft and ended clinging in the open
+// roof hatch, twice, where no walk or plan could start again (live 2026-12-02 17:18-18:23 and 18:39 JST, feet
+// (15339.5, 84, 11514.4)). The ladder ways (ladder-geometry.js) climb them.
+const CLIMB = /^minecraft:(?:ladder|scaffolding|(?:[a-z_]+_)?trapdoor)$/
 
 const keyOf = (x, y, z) => `${x},${y},${z}`
 
@@ -87,7 +92,7 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
     if (!cell) {
       const found = getBlock(x, y, z), kind = classify(found), name = found?.name ?? ''
       const doorway = kind !== 'pass' && kind !== 'unknown' && openDoorCell(getBlock, x, y, z)
-      cell = { kind, name, open: kind === 'pass' || doorway, floor: kind === 'solid' && !low(found) && !doorway, leaf: kind === 'leaves' && found.boundingBox === 'block', rock: kind === 'solid' && !low(found) && found.natural !== false && !FIXED.test(name) && !found.extra?.length }
+      cell = { kind, name, open: kind === 'pass' && !CLIMB.test(name) || doorway, floor: kind === 'solid' && !low(found) && !doorway, leaf: kind === 'leaves' && found.boundingBox === 'block', rock: kind === 'solid' && !low(found) && found.natural !== false && !FIXED.test(name) && !found.extra?.length }
       seen.set(k, cell)
     }
     return cell
