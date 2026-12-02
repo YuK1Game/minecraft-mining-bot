@@ -1,18 +1,29 @@
 'use strict'
 
-const { accessLayout, waterguardInside, waterguardRoom, roofAccess } = require('./waterguard-access')
+const { accessLayout, waterguardInside, waterguardRoom, roofAccess, crossWaterguard } = require('./waterguard-access')
 const { openDoor } = require('./house-door')
 const { toEntrance } = require('./house-entry')
 const { createOpenStand } = require('../open-stand')
 const { createBuildWalk } = require('../player-build-walk')
 const { underCover } = require('../player-surface')
 const { routingOrigin } = require('./waterguard-home-access')
+const { inPorch } = require('./house-exit')
 
 // The new house has a separate entrance, storage aisles and a guarded roof
 // ladder. A legacy 7x7 shortcut must not mine through its protected shell.
 async function approachWaterguardHome (ctx, destination, { open = false } = {}) {
-  const { shared, getBlock, getFeet, hands, cancelled, operations } = ctx, origin = routingOrigin(ctx)
+  const { shared, getBlock, getFeet, hands, cancelled, operations } = ctx
+  let origin = routingOrigin(ctx)
   if (!getFeet() || cancelled()) return false
+  const accessOf = origin => ({ origin, getBlock, getFeet, walk: at => hands.walk(at), useDoor: position => operations.interactions?.useDoor(position), useBlock: options => (ctx.house?.useBlock ?? hands.useBlock)?.(options), aborted: cancelled, ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), log: ctx.log, ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) })
+  // In the porch between the iron doors while the home is still routed as the starter: the inner door leads into the
+  // room (live 2026-12-02 14:17 JST: 「集めた材料を本拠点で調理します」 with NO_BUILD_ROUTE every 2 s from the porch, the
+  // outer door's porch button not yet placed, so the routing kept the starter's wooden doorway).
+  if (inPorch(origin, getFeet())) {
+    const final = { ...origin }; delete final.constructionStage
+    if (!await crossWaterguard({ ...accessOf(final), direction: 'enter' }) || cancelled()) return false
+    origin = final
+  }
   const layout = accessLayout(origin), near = (at, distance) => !!getFeet() && Math.hypot(getFeet().x - at.x, getFeet().y - at.y, getFeet().z - at.z) <= distance
   const build = createBuildWalk({ hands, getHouse: () => shared.playerHouse, log: ctx.log })
   if (!waterguardInside(origin, getFeet()) && !near(layout.approach, 24)) {
@@ -27,7 +38,7 @@ async function approachWaterguardHome (ctx, destination, { open = false } = {}) 
     const feet = getFeet()
     if (!feet || !near(layout.approach, 48) || !near(layout.approach, 24) && Math.hypot(feet.x - from.x, feet.z - from.z) >= 4) return false
   }
-  const access = { origin, getBlock, getFeet, walk: at => hands.walk(at), useDoor: position => operations.interactions?.useDoor(position), useBlock: options => (ctx.house?.useBlock ?? hands.useBlock)?.(options), aborted: cancelled, ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), log: ctx.log, ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) }
+  const access = accessOf(origin)
   if (!waterguardInside(origin, getFeet())) {
     if (!near(layout.outer.outside, 6)) await hands.approach(layout.outer.outside, 2)
     const reached = await toEntrance({ origin, getBlock, getFeet, hands, build, aborted: cancelled })
