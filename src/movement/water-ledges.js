@@ -14,6 +14,7 @@
 //   for a body bobbing above the top water block, one above its feet cell).
 // Water: the cell's block or its second layer (wet-cell.js): a seagrass cell is water, not a ledge.
 const { water } = require('./wet-cell')
+const WATER_NAME = /water/
 
 const REACH = 5.5
 const DEPTH = 8
@@ -31,7 +32,12 @@ function wetColumn (getBlock, feet) {
   if (!feet || ![feet.x, feet.y, feet.z].every(Number.isFinite)) return null
   const x = Math.floor(feet.x), y = Math.floor(feet.y + 0.2), z = Math.floor(feet.z)
   if (water(getBlock(x, y, z))) return { x, y, z, own: true }
-  if (water(getBlock(x, y - 1, z))) return { x, y: y - 1, z, own: true }
+  // The cell below counts only when the body can sink into it: water in the second layer of a solid block
+  // (a waterlogged top slab or stairs of a floor) lies under the block's top face, not around the feet
+  // (live 2026-12-02 10:00-13:00 JST: on the waterlogged slab floor of the waterguard base, every trip was
+  // refused with 「水から上がれないため、長距離移動を始めません」 for three hours while the server said dry).
+  const below = getBlock(x, y - 1, z)
+  if (water(below) && !(below?.boundingBox === 'block' && !WATER_NAME.test(below?.name ?? ''))) return { x, y: y - 1, z, own: true }
   for (const [dx, dz] of [[-HALF, 0], [HALF, 0], [0, -HALF], [0, HALF], [-HALF, -HALF], [HALF, -HALF], [-HALF, HALF], [HALF, HALF]]) {
     const cx = Math.floor(feet.x + dx), cz = Math.floor(feet.z + dz)
     if ((cx !== x || cz !== z) && water(getBlock(cx, y, cz))) return { x: cx, y, z: cz, own: false }
