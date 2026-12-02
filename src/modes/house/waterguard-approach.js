@@ -111,33 +111,58 @@ function createWaterguardApproach (ctx, origin) {
     preparedHatch = false
     return groundWalk(layout.bottom)
   }
-  async function go (target) {
+  async function goInner (target) {
+    stage = 'stand'
     if (cancelled() || !feet() || !standable(getBlock, target)) return false
     if (near(feet(), target)) return true
     if (onCollar(target) && onCollar(feet())) return await hatch(true) && ladderTo(target)
     if (constructionRoof(feet())) {
       if (constructionRoof(target) && await groundWalk(target)) return true
+      stage = 'leave-roof'
       if (!await leaveConstructionRoof()) return false
     }
     const targetRoof = waterguardInside(origin, target) && target.y >= origin.y + 6
     const currentRoof = waterguardInside(origin, feet()) && feet().y >= origin.y + 6
+    stage = 'roof-down'
     if (currentRoof && !targetRoof && !await roofAccess({ ...access, direction: 'down' })) return false
     if (constructionRoof(target)) {
       // A received external stair may still work early in the upgrade.
       // Once roofing covers it, only an actual collar/ladder trip can
       // reach the lower slab surface or the surrounding dry stone ring.
+      stage = 'roof-walk'
       if (!onCollar(target) && await groundWalk(target)) return true
+      stage = 'roof-climb'
       return climbConstructionRoof(target)
     }
     if (targetRoof && !currentRoof) {
       if (ironDoorsPresent() && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
+      stage = 'roof-up'
       if (!await roofAccess({ ...access, direction: 'up' })) return false
     }
     if (!targetRoof && ironDoorsPresent()) {
+      stage = 'door-enter'
       if (waterguardRoom(origin, target) && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
+      stage = 'door-leave'
       if (!waterguardInside(origin, target) && waterguardInside(origin, feet()) && !await crossWaterguard({ ...access, direction: 'leave' })) return false
     }
+    stage = 'walk'
     return groundWalk(target)
+  }
+  // Which part of the way to a stand failed, in the log (once a minute per stand and part): the approach said nothing,
+  // and half an hour of 「No safe route found」 from the roofed room could not be told apart (live 2026-12-02 15:05-15:48 JST).
+  let stage = null
+  const said = new Map()
+  async function go (target) {
+    const ok = await goInner(target)
+    if (!ok && !cancelled() && feet()) {
+      const now = Date.now(), tag = `${Math.floor(target.x)},${target.y},${Math.floor(target.z)}:${stage}`
+      if (!(said.get(tag) > now - 60000)) {
+        said.set(tag, now)
+        const at = feet()
+        ctx.log?.(`プレイヤーモード: 施工の立ち位置 (${Math.floor(target.x)}, ${target.y}, ${Math.floor(target.z)}) へ行けません（段階 ${stage}、足元 ${Math.floor(at.x)}, ${Math.floor(at.y)}, ${Math.floor(at.z)}、${String(hands.why?.() ?? '理由不明').slice(0, 80)}）`)
+      }
+    }
+    return ok
   }
   return { go, prepare, finish, leaveCollar, onCollar }
 }
