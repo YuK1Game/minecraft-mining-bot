@@ -88,7 +88,14 @@ async function walkTo (ctx, feet) {
 
 async function crossDoor (ctx, door, other, entering) {
   const from = entering ? door.outside : door.inside, to = entering ? door.inside : door.outside
-  if (!await walkTo(ctx, from)) return false
+  // Standing in the door's own cell, shut in beside its panel (a crossing cut short: the behaviour code was reloaded
+  // half way through and the button's pulse ran out): no walk is planned from there, so the crossing does not begin by
+  // walking to its near side. It presses whichever of the door's buttons it reaches and walks on. Left like that the
+  // Bot stood in the inner door's cell (15338.49, 79, 11516.71) and every approach of the build ended there (live
+  // 2026-12-02 09:12-09:20 JST, 「The current footprint has no known safe support」, 「NO_BUILD_ROUTE・調べたマス 22」).
+  const inDoor = () => { const at = ctx.getFeet(), cell = door.step.position; return !!at && Math.floor(at.x) === cell.x && Math.floor(at.z) === cell.z && Math.abs(at.y - cell.y) < 1 }
+  const shutIn = inDoor()
+  if (!shutIn && !await walkTo(ctx, from)) return false
   const state = () => doorState(ctx.getBlock, door.step)
   if (state() === 'absent') return walkTo(ctx, to)
   if (state() === 'unknown' || typeof ctx.useBlock !== 'function') return false
@@ -100,12 +107,18 @@ async function crossDoor (ctx, door, other, entering) {
     if (state() !== 'open') {
       // Inner: button 1 is in the room. Outer: button 3 is outside.
       const index = door.step.assemblyId === 'outer-door' ? entering ? 0 : 1 : entering ? 1 : 0
-      const button = door.buttons[index]
-      if (!model.standing(button, ctx.getBlock)) return false
-      try { if (await ctx.useBlock({ action: 'toggle', position: button.position, open: true }) === false) return false } catch { return false }
+      // From the door's own cell either button will do: the one of this side first, then the other.
+      const buttons = shutIn ? [door.buttons[index], door.buttons[1 - index]].filter(button => button && model.standing(button, ctx.getBlock)) : [door.buttons[index]]
+      if (!buttons.length || !model.standing(buttons[0], ctx.getBlock)) return false
+      let pressed = false
+      for (const button of buttons) {
+        try { if (await ctx.useBlock({ action: 'toggle', position: button.position, open: true }) !== false) { pressed = true; break } } catch { /* the next button */ }
+      }
+      if (!pressed) return false
       if (!await waitFor(() => state() === 'open', ctx, 1500)) return false
     }
     if (await walkTo(ctx, to)) return waitFor(() => state() === 'closed', ctx)
+    if (shutIn && inDoor()) continue // still in the cell: the button again
     if (!await walkTo(ctx, from) || !await waitFor(() => state() === 'closed', ctx)) return false
   }
   return false
