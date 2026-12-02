@@ -37,6 +37,9 @@ const AROUND = (() => {
   return out.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))
 })()
 const SAY_MS = 60000, TRY_MS = 20000
+const STUCK_MS = 60000, STUCK_REST_MS = 1000
+const stuckGround = new Map()
+const rest = (ms, cancelled) => new Promise(resolve => { const t = setTimeout(resolve, ms); t.unref?.(); if (cancelled?.()) { clearTimeout(t); resolve() } })
 
 const cellOf = feet => ({ x: Math.floor(feet.x), y: Math.floor(feet.y + 0.05), z: Math.floor(feet.z) })
 const solid = block => block?.known === true && block.boundingBox === 'block' && !block.extra?.length
@@ -169,11 +172,21 @@ async function placeStation ({ getBlock, feet, reserved = () => false, getFeet =
   // to two above, that has ground beside it, and the placement is tried from there.
   if (hands?.walk && getFeet && !cancelled() && !openCells().length && !walls.length) {
     const ground = nearGround(getBlock, feet)
+    // A walk there that did not move the Bot is not asked again at once: the same ground was walked to 4932 times in nine
+    // minutes, nine a second, with the Bot where it was (live 2026-12-03 03:04-03:13 JST, (15340, 79, 11522)).
+    const key = ground && `${ground.x},${ground.y},${ground.z}`
+    if (ground && now() - (stuckGround.get(key) ?? -Infinity) < STUCK_MS) {
+      sayOnce(log, `${label}を置くために近くの地面 (${key}) へ移れなかったため、少し待ってから決め直します`)
+      await rest(STUCK_REST_MS, cancelled)
+      return null
+    }
     if (ground) {
       log(`プレイヤーモード: ${label}を置く場所が周りにないため、近くの地面 (${ground.x}, ${ground.y}, ${ground.z}) へ移ってから置きます`)
+      const before = feet
       await hands.walk({ x: ground.x + 0.5, y: ground.y, z: ground.z + 0.5 })
       const after = getFeet()
       if (cancelled() || !after) return null
+      if (Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z) < 1) stuckGround.set(key, now())
       feet = after
       put = await open()
       if (put !== null) return put || null

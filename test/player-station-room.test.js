@@ -127,3 +127,22 @@ test('on a tree crown with nothing beside the feet the station is placed after a
   assert.equal(out.y, 64)
   assert.equal(placed.length, 1)
 })
+// Live 2026-12-03 03:04-03:13 JST: the walk to the same ground did not move the Bot and was asked 4932 times.
+test('a walk to nearby ground that did not move the Bot is not asked again within a minute', async () => {
+  const { placeStation } = require('../src/modes/station-room')
+  const getBlock = (x, y, z) => {
+    if (x === 50 && z === 50 && y === 68) return { known: true, name: 'minecraft:birch_leaves', boundingBox: 'block' }
+    if (y <= 63) return { known: true, name: 'minecraft:grass_block', boundingBox: 'block' }
+    return { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  }
+  const feet = { x: 50.5, y: 69, z: 50.5 }
+  let walks = 0, clock = 1_000_000
+  const args = { getBlock, feet, getFeet: () => feet, now: () => clock, hands: { walk: async () => { walks++; return false }, canMine: () => false }, place: async () => false }
+  assert.equal(await placeStation(args), null)
+  assert.equal(walks, 1)
+  assert.equal(await placeStation(args), null)
+  assert.equal(walks, 1, 'the same ground is not walked to again at once')
+  clock += 61_000
+  await placeStation(args)
+  assert.equal(walks, 2, 'after a minute it is tried again')
+})
