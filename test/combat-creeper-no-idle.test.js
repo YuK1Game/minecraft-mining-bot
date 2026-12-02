@@ -33,7 +33,7 @@ function fixture ({ type = 'creeper', range = 3.2, bow = false, approach = null,
     acquire: async () => ({ acquired: true, token: 'combat-owner' }), resume: async value => { resumes.push(value) },
     approach: async (target, options) => { approaches.push({ target, options, at: time }); return approach ? approach({ ...context(), options }) : { ready: false, reason: 'No known bounded melee stance' } },
     retreat: async (target, options) => { retreats.push({ target, options, at: time }); return { ready: false, reason: 'No known retreat standpoint' } },
-    log: message => logs.push(message), now: () => time, sleep: async ms => { time += ms; events.push({ event: 'sleep', at: time }); onSleep?.(context()); await turn() }
+    log: (message, options) => logs.push({ message, options }), now: () => time, sleep: async ms => { time += ms; events.push({ event: 'sleep', at: time }); onSleep?.(context()); await turn() }
   })
   return { ...context(), range, coordinator, attacks, approaches, retreats, resumes, advance: ms => { time += ms } }
 }
@@ -117,15 +117,19 @@ test('a creeper that cannot use its permitted attack does not enter the generic 
 })
 
 test('combat start, phases, interrupted shots and finish retain bounded bound-target context', async () => {
+  const { formatLogLine } = require('../src/common/log-format')
   let moved = false
   const f = fixture({ range: 10, bow: true, rangedReady: true, rangedPending: true, onSleep: ({ actor, events }) => { if (!moved && events.some(e => e.event === 'engage_ranged')) { moved = true; actor.position.x = 5 } } })
   f.state.connectionId = 'scope-A\nnot-another-log'
   await f.coordinator.tick()
-  for (const prefix of ['戦闘開始:', '戦闘状態:', '射撃中断:', '戦闘終了:']) assert.ok(f.logs.some(line => line.startsWith(prefix)), `missing ${prefix}`)
-  for (const line of f.logs) {
+  for (const prefix of ['戦闘開始:', '戦闘状態:', '射撃中断:', '戦闘終了:']) assert.ok(f.logs.some(({ message }) => message.startsWith(prefix)), `missing ${prefix}`)
+  for (const { message, options } of f.logs) {
+    assert.ok(message.length <= 700)
+    const line = formatLogLine(message, options)
     assert.equal(line.includes('\n'), false)
     assert.ok(line.length < 1100)
-    const context = JSON.parse(line.split(' context=')[1])
+    assert.equal(options.category, 'combat')
+    const context = options.context
     assert.equal(context.runtimeId, '70'); assert.equal(context.uniqueId, '-700'); assert.equal(context.life, 3)
     assert.equal(context.scope.connectionId, f.state.connectionId); assert.equal(context.scope.dimension, 'overworld'); assert.equal(context.scope.selfRuntimeId, '1')
     assert.ok(Number.isSafeInteger(context.claimId))
@@ -140,7 +144,7 @@ test('live case 2026-11-10: a cornered creeper within 3.5m is struck in place wi
   assert.equal(f.attacks.filter(a => a.name === 'melee').length >= 1, true, 'swung from where it stands')
   assert.equal(f.attacks.find(a => a.name === 'melee').reachLimit, 3.5)
   assert.equal(f.approaches.length, approachesBefore, 'no step toward the creeper')
-  assert.ok(f.logs.some(line => line.includes('クリーパー至近の打撃')))
+  assert.ok(f.logs.some(({ message }) => message.includes('クリーパー至近の打撃')))
 })
 
 test('a creeper that is not cornered keeps the normal 3.0m melee reach', async () => {

@@ -147,15 +147,18 @@ test('dashboard renders the estimate separately from the selected column materia
   assert.equal(context.finishedQuarryLabel({ result: { type: 'COMPLETED' }, egress }), '地上復帰の確認待ち')
 })
 
-test('the unified dashboard keeps valid inline JavaScript and remains an observation-only page', () => {
+test('the unified dashboard keeps valid observation JavaScript including the extracted log view', () => {
   const filename = process.env.DEPOT_DASHBOARD_HTML ?? path.resolve(__dirname, '../dashboard/index.html')
   const html = fs.readFileSync(filename, 'utf8')
+  const logs = fs.readFileSync(path.resolve(__dirname, '../dashboard/logs.js'), 'utf8')
   for (const [index, match] of [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].entries()) new vm.Script(match[1], { filename: 'dashboard-inline-' + index })
+  new vm.Script(logs, { filename: 'dashboard/logs.js' })
   assert.match(html, /露天掘り/)
   assert.match(html, /シュルカー/)
   assert.match(html, /エンチャント/)
   assert.match(html, /耐久/)
   assert.match(html, /id="logs"/)
-  assert.match(html, /\/api\/logs\/stream/)
-  assert.doesNotMatch(html, /\/action|\/respawn|\/agent\/start|ダイヤを1個採取/)
+  assert.match(html, /<script\s+src="\/logs\.js"\s+defer><\/script>/)
+  assert.match(logs, /new EventSource\('\/api\/logs\/stream'\)/)
+  assert.doesNotMatch(html + '\n' + logs, /\/action|\/respawn|\/agent\/start|ダイヤを1個採取/)
 })
