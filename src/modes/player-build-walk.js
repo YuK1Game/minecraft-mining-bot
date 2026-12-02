@@ -96,6 +96,10 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
     // step from a place with nothing under it, and the walk spent its six plans on that (ASCENT_SUPPORT_UNCONFIRMED and
     // ASCENT_POSITION_UNCONFIRMED after every ASCENT_PLACEMENT_UNCONFIRMED: live 2026-12-01 07:52 JST, on the base's floor).
     for (let wait = 0; wait < AIRBORNE_WAITS && !aborted() && airborne(); wait++) await sleep(100)
+    // Still in the air after the waits: nothing is moving the Bot (a jump that failed mid-air stops the input stream),
+    // so it is let fall first; a plan from mid-air has no floor (「NO_BUILD_ROUTE・調べたマス 2」 74 times, live
+    // 2026-12-02 16:49-16:53 JST).
+    if (!aborted() && airborne() && typeof ports.land === 'function') { try { await ports.land() } catch {} }
     await ports.freeBody?.()
     if (await ports.footing?.(target)) say('ブロックの縁に立っていたため、先に床のあるマスへ移りました')
     if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }

@@ -121,6 +121,24 @@ test('off the grid mid-stair, a refused step-down still lets the ordinary landin
   assert.equal(settled, 1)
 })
 
+test('frozen in the air after a failed jump, a walk refused as a low step-down lets the Bot fall first (live 2026-12-02 16:49 JST)', async () => {
+  // Feet 0.17 over the floor, off the grid, nothing moving them: every start is refused as a low step-down until it lands.
+  const feet = { x: 0.79, y: 64.17, z: 0.33 }, starts = []
+  let settled = 0
+  const getBlock = (x, y) => y <= 63 ? { known: true, name: 'minecraft:dirt', boundingBox: 'block' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  const operations = {
+    movement: {
+      start: target => { if (Math.abs(feet.y * 2 - Math.round(feet.y * 2)) > 0.02) throw new Error('Low block step-down lacks bounded known support'); starts.push({ ...target }); Object.assign(feet, target) },
+      settle: () => { settled++; feet.y = 64 }
+    }
+  }
+  let clock = 0
+  const ports = createScaffoldPorts({ operations, getBlock, getFeet: () => ({ ...feet }), getInventory: () => ({ known: true, items: [] }), getMotion: () => ({ phase: 'idle' }), pillarStep: async () => ({}), sleep: async ms => { clock += ms }, now: () => clock })
+  assert.equal(await ports.walk({ x: 3.5, y: 64, z: 0.5 }), true)
+  assert.equal(settled, 1)
+  assert.deepEqual(starts.at(-1), { x: 3.5, y: 64, z: 0.5 })
+})
+
 test('mine returns promptly when mining fails or stops instead of waiting 35s', async () => {
   let clock = 0
   let miningStatus = { phase: 'idle', reason: null }

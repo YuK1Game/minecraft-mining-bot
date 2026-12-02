@@ -48,7 +48,12 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   // 2026-11-16 20:23-20:28 JST: half-way up its own tunnel, every walk, climb
   // and trip was refused with "Wait for a supported landing before planning"
   // for five minutes, until a server position arrived).
-  const LANDING = /supported landing/
+  // A walk begun in the air is refused as a low step-down too (navigation tries one from feet off the grid): a jump of
+  // the dig-and-stack walk failed mid-air (「No safe one-tick prediction is available」), the input stream stopped with
+  // the feet at 80.17 over the edge of a dirt block, and for twenty minutes every walk, step-down and plan was 「Low
+  // block step-down lacks bounded known support」 or 「NO_BUILD_ROUTE・調べたマス 2」: nothing let it fall (live
+  // 2026-12-02 16:49-17:00 JST, beside the Waterguard porch at (15334.8, 80.17, 11518.3)).
+  const LANDING = /supported landing|Low block step-down lacks bounded known support/
   async function land () {
     if (typeof operations.movement.settle !== 'function') return false
     try { operations.movement.settle({ maxTicks: 40, maxDrop: 1, maxHorizontal: 1 }) } catch (error) { return refused(error) }
