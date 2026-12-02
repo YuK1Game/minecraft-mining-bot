@@ -175,3 +175,21 @@ test('a deferred candidate taken up again is one candidate: the search goes back
     if (round >= 2) assert.ok(indices.every(index => index === 9), `round ${round}: taken up again past its limit ${indices}`)
   }
 })
+
+// User 2026-12-02 22:57 JST (「両方ゆるめる」): a retired site keeps what it dug, not the surface over its whole box
+// (live 2026-12-02 22:16-22:33 JST: entrances protected:true at (15349,80,11546), (15222,76,11577)).
+test('a retired site keeps its corridors and shaft, not the surface over its box', () => {
+  const { protectedByWorkings, protectedBySites } = require('../src/modes/mining/mine-sites')
+  const scope = { profile: 'p', realmId: 'r', dimension: 'overworld' }
+  const plan = createMineGeometry({ scope, anchor: { x: 0, z: 0 }, direction: 'south', surfaceY: 80, upperY: 32, width: 64, length: 64 })
+  const sites = [{ plan, bounds: require('../src/modes/mining/mine-sites').footprint(plan) }]
+  const kept = protectedByWorkings(sites, scope), box = protectedBySites(sites, scope)
+  const middle = { x: -20, y: 80, z: 40 }
+  assert.equal(box(middle), true, 'the old rule kept the surface')
+  assert.equal(kept(middle), false)
+  assert.equal(kept({ ...middle, y: 60 }), false, 'rock above the corridors')
+  const main = plan.segments.find(s => s.kind === 'main'), cell = { ...main.from, y: main.from.y }
+  assert.equal(kept(cell), true)
+  const column = plan.shaft.columns[0]
+  for (const y of [plan.shaft.bottomY, 60, plan.shaft.topY, plan.shaft.topY + 1]) assert.equal(kept({ ...column, y }), true)
+})

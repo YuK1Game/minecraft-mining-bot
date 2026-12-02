@@ -163,8 +163,9 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   // receipt and cost. The executor must recheck its actual route; this is not
   // permission to remine a chest room or trust a saved upper landing.
   const entrance = existingPlan ? [] : [...plan.shaft.columns, ...[plan.shaft.approach, plan.shaft.topLanding, plan.shaft.entryTorch?.position].filter(Boolean).map(p => ({ x: Math.floor(p.x), z: Math.floor(p.z) }))]
+  const dugEntrance = new Set((plan.shaft.entranceClear ?? []).map(key))
   for (const column of entrance) {
-    for (const y of [plan.site.surfaceY, plan.site.surfaceY + 1]) { const p = { ...column, y }, b = get(p); if (b.known && (!AIR.has(b.name) || b.extra?.length || b.protected)) blocked.add(key(p)) }
+    for (const y of [plan.site.surfaceY, plan.site.surfaceY + 1]) { const p = { ...column, y }, b = get(p); if (b.known && (!AIR.has(b.name) && !(dugEntrance.has(key(p)) && entranceDiggable(b)) || b.extra?.length || b.protected)) blocked.add(key(p)) }
     const p = { ...column, y: plan.site.surfaceY - 1 }, b = get(p)
     if (b.known && (b.boundingBox !== 'block' || !FULL_GROUND.has(b.name) || b.extra?.length || b.protected)) blocked.add(key(p))
   }
@@ -364,20 +365,56 @@ function withClosed (plan, evaluation) {
   return plan
 }
 
+// Natural rock or soil the entrance may be dug out of (user 2026-12-02 22:57 JST, 「両方ゆるめる」: with no flat open
+// ground the entrance is dug level). Every centre near the home was a hillside or a retired site, and five fully received
+// centres answered MINE_NO_SAFE_RESOURCE_PLAN at the entrance alone (live 2026-12-02 22:16-22:33 JST).
+const MAX_ENTRANCE_DIG = 10
+const entranceDiggable = b => b.known && b.boundingBox === 'block' && isMineNaturalBlock(b) && !b.protected
+function entranceDig (entrance, approachColumn, y, read) {
+  const clear = []
+  for (const column of entrance) {
+    const floor = read({ ...column, y: y - 1 })
+    if (!floor.known || floor.boundingBox !== 'block' || !FULL_GROUND.has(floor.name) || floor.extra?.length || floor.protected) return null
+    for (const p of [{ ...column, y }, { ...column, y: y + 1 }]) {
+      const b = read(p)
+      if (!b.known || b.extra?.length || b.protected) return null
+      if (AIR.has(b.name)) continue
+      // The approach is where the Bot stands to dig the rest: it is open already.
+      if (column === approachColumn || !entranceDiggable(b)) return null
+      clear.push(p)
+    }
+  }
+  if (clear.length > MAX_ENTRANCE_DIG) return null
+  // Nothing falls or runs into the opening: no sand or gravel over it and no liquid beside it.
+  for (const p of clear) {
+    const above = read({ ...p, y: p.y + 1 })
+    if (!above.known || /(?:sand|gravel|concrete_powder)$/.test(above.name) || above.extra?.length) return null
+    for (const offset of NEIGHBOURS) { const b = read(neighbour(p, offset)); if (!b.known || /(?:water|lava)$/.test(b.name) || b.extra?.length) return null }
+  }
+  return clear
+}
+
+// The cells dug to make the entrance level travel with the plan to the shaft's builder (mine-shaft.js `clearEntrance`).
+function withEntrance (plan, options) {
+  if (options.entranceClear?.length) plan.shaft.entranceClear = options.entranceClear.map(p => ({ x: p.x, y: p.y, z: p.z }))
+  return plan
+}
+
 function observedSurfaceY (site, radius, read) {
   if (!radius) return { y: site.surfaceY, ready: false }
   const { columns, approach, topLanding, entryTorch } = shaftSurfaceLayout(site)
-  const entrance = [...columns, ...[approach, topLanding, entryTorch].map(p => ({ x: Math.floor(p.x), z: Math.floor(p.z) }))]
+  const approachColumn = { x: Math.floor(approach.x), z: Math.floor(approach.z) }
+  const entrance = [...columns, approachColumn, ...[topLanding, entryTorch].map(p => ({ x: Math.floor(p.x), z: Math.floor(p.z) }))]
   const heights = [0, ...Array.from({ length: radius }, (_, i) => [i + 1, -i - 1]).flat()]
+  let dug = null
   for (const dy of heights) {
     const y = site.surfaceY + dy
     if (y > 316) continue
-    if (entrance.every(column => {
-      const floor = read({ ...column, y: y - 1 }), body = read({ ...column, y }), head = read({ ...column, y: y + 1 })
-      return floor.known && floor.boundingBox === 'block' && FULL_GROUND.has(floor.name) && !floor.extra?.length && !floor.protected &&
-        [body, head].every(block => block.known && AIR.has(block.name) && !block.extra?.length && !block.protected)
-    })) return { y, ready: true }
+    const clear = entranceDig(entrance, approachColumn, y, read)
+    if (clear && !clear.length) return { y, ready: true }
+    if (clear && (!dug || clear.length < dug.clear.length)) dug = { y, ready: true, clear }
   }
+  if (dug) return dug
   // Keep the original height if the alternative evidence is incomplete.
   // The evaluator still reports missing terrain or a blocked entrance.
   return { y: site.surfaceY, ready: false }
@@ -441,7 +478,7 @@ async function planMine ({ world, getState, origin, resource = 'raw_iron', targe
           const { columns } = shaftSurfaceLayout({ anchor, direction, width, surfaceY: entrance.y })
           shaftClearCache.set(shaftKey, shaftVoids({ shaft: { columns, topY: entrance.y, bottomY } }, read).length === 0)
         }
-        candidates.push({ options: { scope, anchor, direction, width, length, surfaceY: entrance.y, upperY, lowerY, progressive: true }, entranceReady: entrance.ready, shaftClear: shaftClearCache.get(shaftKey) })
+        candidates.push({ options: { scope, anchor, direction, width, length, surfaceY: entrance.y, upperY, lowerY, progressive: true, ...(entrance.clear?.length ? { entranceClear: entrance.clear } : {}) }, entranceReady: entrance.ready, shaftClear: shaftClearCache.get(shaftKey) })
       }
       await checkpoint()
     }
@@ -450,7 +487,7 @@ async function planMine ({ world, getState, origin, resource = 'raw_iron', targe
     const pools = new Map(), ranked = []
     const potentialAt = await potentialIndex(survey, resource, [...new Set([...uppers, ...lowers.filter(y => y != null)])], account, checkpoint)
     const preferY = resource === 'diamond' ? DIAMOND_PREFERRED_Y : null
-    const compare = (a, b) => Number(b.entranceReady) - Number(a.entranceReady) || Number(b.shaftClear) - Number(a.shaftClear) || (preferY != null ? Number(b.options.lowerY === preferY) - Number(a.options.lowerY === preferY) : 0) || Number(b.potential >= targetCount) - Number(a.potential >= targetCount) || a.optimisticCost - b.optimisticCost
+    const compare = (a, b) => Number(b.entranceReady) - Number(a.entranceReady) || Number(b.shaftClear) - Number(a.shaftClear) || Number(Boolean(a.options.entranceClear)) - Number(Boolean(b.options.entranceClear)) || (preferY != null ? Number(b.options.lowerY === preferY) - Number(a.options.lowerY === preferY) : 0) || Number(b.potential >= targetCount) - Number(a.potential >= targetCount) || a.optimisticCost - b.optimisticCost
     for (const { options, entranceReady, shaftClear } of candidates) {
       const targetY = ['coal', 'raw_iron', 'raw_copper'].includes(resource) ? options.upperY : options.lowerY
       account(); const potential = potentialAt(options)
@@ -468,7 +505,7 @@ async function planMine ({ world, getState, origin, resource = 'raw_iron', targe
     const unsafeSamples = {}
     for (const { options } of selected) {
       guard()
-      let plan = createMineGeometry(options), evaluation = await evaluateMineGeometry(plan, survey, { origin, resource, targetCount, checkpoint, read, account })
+      let plan = withEntrance(createMineGeometry(options), options), evaluation = await evaluateMineGeometry(plan, survey, { origin, resource, targetCount, checkpoint, read, account })
       const expectedDrops = {}
       // A larger chest room changes excavation and can expose more ore. Grow
       // conservatively to a fixed layout before publishing its cargo capacity,
@@ -477,7 +514,7 @@ async function planMine ({ world, getState, origin, resource = 'raw_iron', targe
       for (let adjustment = 0; evaluation.eligible && adjustment < 8; adjustment++) {
         for (const layer of plan.layers) expectedDrops[layer.id] = Math.max(baseDrops, expectedDrops[layer.id] ?? 0, evaluation.estimatedDrops[layer.id])
         let resized
-        try { resized = createMineGeometry({ ...options, expectedDrops }) } catch (error) {
+        try { resized = withEntrance(createMineGeometry({ ...options, expectedDrops }), options) } catch (error) {
           if (!['MINE_STORAGE_CAPACITY_EXCEEDED', 'MINE_STORAGE_ROOM_TOO_LARGE'].includes(error.message)) throw error
           evaluation = { eligible: false, unknown: 0, hazards: 0, code: error.message }; break
         }
@@ -517,6 +554,7 @@ async function planMine ({ world, getState, origin, resource = 'raw_iron', targe
 // 7: diamond requests prefer lower Y=-55 and commission the lower storage room directly.
 // 8: layer capabilities, bounded extensions and progressive main/branch order;
 // required-prefix work includes only the shared initial chest commission.
-const PLAN_RULES = 8
+// 9: an entrance may be dug level out of natural rock or soil, and only what a retired site dug is kept off.
+const PLAN_RULES = 9
 
 module.exports = { planMine, evaluateMineGeometry, lowerLevels, resourceName, withClosed, PLAN_RULES, DIAMOND_PREFERRED_Y }

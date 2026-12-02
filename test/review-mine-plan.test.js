@@ -392,3 +392,25 @@ test('saved progress is world-scoped history; only fresh ordered step receipts a
   while (progress.cursor < steps.length) { const step = steps[progress.cursor]; progress = advanceMineState(progress, confirm(step), { step, liveScope, plan }) }
   assert.equal(progress.status, 'partial'); assert.ok(progress.confirmedSteps < progress.stepCount)
 })
+
+// User 2026-12-02 22:57 JST (「両方ゆるめる」): with no flat open ground, the entrance is dug level out of natural rock.
+// Live 2026-12-02 22:16-22:33 JST: five hillside or retired-site centres answered MINE_NO_SAFE_RESOURCE_PLAN at the entrance.
+test('on ground with no flat open entrance, the entrance is planned dug out of natural rock, the approach left open', async () => {
+  const f = fixture({ full: true })
+  for (let x = -14; x <= 14; x++) for (let z = -14; z <= 14; z++) f.put({ x, y: 32, z }, 'iron_ore')
+  // Ridges two high every third column: no 3x3 entrance at any height is open.
+  for (let x = -40; x <= 60; x++) if (((x % 3) + 3) % 3 === 0) for (let z = -40; z <= 60; z++) { f.put({ x, y: 64, z }, 'stone'); f.put({ x, y: 65, z }, 'stone') }
+  const chosen = await planMine({ ...f, origin: { x: 0.5, y: 64, z: 0.5 }, resource: 'raw_iron', upperYs: [32], width: 16, length: 16, searchRadius: 4, maxCandidates: 12 })
+  assert.equal(chosen.status, 'planned', JSON.stringify(chosen.diagnostics))
+  const clear = chosen.plan.shaft.entranceClear
+  assert.ok(clear?.length > 0 && clear.length <= 10, JSON.stringify(clear))
+  assert.ok(clear.every(p => [64, 65].includes(p.y) && ((p.x % 3) + 3) % 3 === 0))
+  const approach = chosen.plan.shaft.approach
+  assert.ok(!clear.some(p => p.x === Math.floor(approach.x) && p.z === Math.floor(approach.z)), 'the approach is open already')
+  // Water over the ridges: nothing is dug beside a liquid, and nothing is planned.
+  const g = fixture({ full: true })
+  for (let x = -14; x <= 14; x++) for (let z = -14; z <= 14; z++) g.put({ x, y: 32, z }, 'iron_ore')
+  for (let x = -40; x <= 60; x++) if (((x % 3) + 3) % 3 === 0) for (let z = -40; z <= 60; z++) { g.put({ x, y: 64, z }, 'stone'); g.put({ x, y: 65, z }, 'water') }
+  const refused = await planMine({ ...g, origin: { x: 0.5, y: 64, z: 0.5 }, resource: 'raw_iron', upperYs: [32], width: 16, length: 16, searchRadius: 4, maxCandidates: 12 })
+  assert.notEqual(refused.status, 'planned')
+})

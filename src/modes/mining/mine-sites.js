@@ -5,7 +5,7 @@
 const { planMine,PLAN_RULES }=require('./mine-plan')
 const { planMineExtension,STACKED }=require('./mine-extension')
 const { nearest,reviveSite }=require('./mine-revive')
-const { DIRECTIONS }=require('./mine-geometry')
+const { DIRECTIONS,segmentPoint,lineLength }=require('./mine-geometry')
 const {selectedLayer}=require('./mine-layers')
 const state=require('./mine-state')
 const { at,air,solid,count,scope,live,received,save,blocked,stopped,results }=require('./mine-common')
@@ -49,6 +49,32 @@ function compactSite(branch){
 function protectedBySites(sites,world){
   const bounds=sites.filter(site=>state.sameWorld(site.plan?.scope,world)).map(site=>site.bounds??footprint(site.plan))
   return p=>bounds.some(b=>p.x>=b.min.x && p.x<=b.max.x && p.y>=b.min.y && p.y<=b.max.y && p.z>=b.min.z && p.z<=b.max.z)
+}
+
+// A new site is kept off what a retired one dug: each corridor and room with the cells round it, and its shaft with its
+// entrance from the bottom to the surface. Rock between the corridors and the surface above them are free (user
+// 2026-12-02 22:57 JST, 「両方ゆるめる」): the whole 128-block box up to the surface was kept, and every centre near the
+// home answered MINE_NO_SAFE_RESOURCE_PLAN at its entrance (live 2026-12-02 22:16-22:33 JST, five centres, samples
+// protected:true at (15349,80,11546), (15349,83,11602), (15222,76,11577)). Air a retired corridor left is still refused
+// where it is received (the shaft and the construction stand in rock only).
+const WORKING_MARGIN=1,SHAFT_MARGIN=3
+function workingBoxes(site){
+  const plan=site.plan
+  if(!Array.isArray(plan?.segments) || !plan.segments.length || !plan.shaft?.columns?.length)return [site.bounds??footprint(plan)]
+  const boxes=[]
+  for(const segment of plan.segments){
+    const corners=[0,lineLength(segment)-1].flatMap(i=>[0,segment.width-1].map(w=>segmentPoint(segment,i,w,0)))
+    boxes.push({min:{x:Math.min(...corners.map(p=>p.x))-WORKING_MARGIN,y:segment.from.y-1-WORKING_MARGIN,z:Math.min(...corners.map(p=>p.z))-WORKING_MARGIN},
+      max:{x:Math.max(...corners.map(p=>p.x))+WORKING_MARGIN,y:segment.from.y+segment.height+WORKING_MARGIN,z:Math.max(...corners.map(p=>p.z))+WORKING_MARGIN}})
+  }
+  const shaft=plan.shaft,columns=[...shaft.columns,shaft.ladder?.support,shaft.approach,shaft.topLanding,shaft.entryTorch?.position??shaft.entryTorch].filter(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.z)).map(p=>({x:Math.floor(p.x),z:Math.floor(p.z)}))
+  boxes.push({min:{x:Math.min(...columns.map(p=>p.x))-SHAFT_MARGIN,y:shaft.bottomY-3,z:Math.min(...columns.map(p=>p.z))-SHAFT_MARGIN},
+    max:{x:Math.max(...columns.map(p=>p.x))+SHAFT_MARGIN,y:shaft.topY+2,z:Math.max(...columns.map(p=>p.z))+SHAFT_MARGIN}})
+  return boxes
+}
+function protectedByWorkings(sites,world){
+  const boxes=sites.filter(site=>state.sameWorld(site.plan?.scope,world)).flatMap(workingBoxes)
+  return p=>boxes.some(b=>p.x>=b.min.x && p.x<=b.max.x && p.y>=b.min.y && p.y<=b.max.y && p.z>=b.min.z && p.z<=b.max.z)
 }
 
 function originAt(ctx,index,sites,origin=null){
@@ -213,7 +239,7 @@ async function nextMine(ctx,resource,targetHeld){
   let planned
   if(!found.origin)planned={status:found.unknown.length?'observing':'blocked',code:'MINE_SURFACE_OBSERVATION_NEEDED',needsObservation:[],terrainReceipt:entranceReceipt}
   else {
-    const archived=protectedBySites(sites,worldScope)
+    const archived=protectedByWorkings(sites,worldScope)
     const homeGuard=require('../../safety/house-protection').createHouseProtection(()=>({...ctx.shared.playerHouse,protectedOrigins:[...(ctx.shared.playerHouse?.protectedOrigins??[]),...(ctx.memory?.early?.waterguard?.origin?[ctx.memory.early.waterguard.origin]:[])]}),{includeYardRing:true})
     const isProtected=p=>archived(p) || homeGuard({known:true,name:'minecraft:stone'},p.x,p.y,p.z).houseBlock===true
     // Building stone is the by-product of a normal upper iron/coal layout.
@@ -340,4 +366,4 @@ async function parkMine(ctx,branch){
   return true
 }
 
-module.exports={parkMine,nextMine,ensureMineLayer,retireMine,compactSite,footprint,protectedBySites,originAt,revisionOf,searchKey,MAX_SITES,MAX_BYTES}
+module.exports={parkMine,nextMine,ensureMineLayer,retireMine,compactSite,footprint,protectedBySites,protectedByWorkings,originAt,revisionOf,searchKey,MAX_SITES,MAX_BYTES}
