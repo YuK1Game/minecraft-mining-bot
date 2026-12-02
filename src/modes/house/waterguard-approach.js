@@ -32,7 +32,7 @@ function createWaterguardApproach (ctx, origin) {
   const onCollar = at => collars.some(p => near(at, p))
   const constructionRoof = at => waterguardInside(origin, at) && at.y >= origin.y + 4 && at.y < origin.y + 6
   const ladderMove = request => ctx.runtime?.mineLadderMove?.(request, { signal: ctx.signal })
-  const access = { origin, getBlock, getFeet: feet, walk: at => hands.walk(at), useDoor: position => ctx.operations.interactions.useDoor(position), useBlock: request => ctx.house.useBlock(request), ladderMove,
+  const access = { origin, getBlock, getFeet: feet, walk: at => hands.walk(at), buildWalk: at => buildWalkTo(at), useDoor: position => ctx.operations.interactions.useDoor(position), useBlock: request => ctx.house.useBlock(request), ladderMove,
     aborted: cancelled, log: ctx.log, ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) }
   let preparedHatch = false
   async function ladderTo (target) {

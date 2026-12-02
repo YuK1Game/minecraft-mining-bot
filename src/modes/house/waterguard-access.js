@@ -98,7 +98,12 @@ async function crossDoor (ctx, door, other, entering) {
   // 2026-12-02 09:12-09:20 JST, 「The current footprint has no known safe support」, 「NO_BUILD_ROUTE・調べたマス 22」).
   const inDoor = () => { const at = ctx.getFeet(), cell = door.step.position; return !!at && Math.floor(at.x) === cell.x && Math.floor(at.z) === cell.z && Math.abs(at.y - cell.y) < 1 }
   const shutIn = inDoor()
-  if (!shutIn && !await walkTo(ctx, from)) return fail('手前まで歩けません')
+  // The plain walk digs nothing: shut in a pit of the Bot's own scaffold dirt in the porch, dug out round a stair it
+  // waterlogged, every way out was 「手前まで歩けません」 and 「NO_BUILD_ROUTE」 to stands past the shut outer door, 1,700
+  // times in five minutes (live 2026-12-02 19:07-19:14 JST, feet (15336.5, 80, 11518.5), dirt east of it). The door's
+  // near side is on this side of it, so the dig-and-stack way reaches it.
+  const reach = async () => await walkTo(ctx, from) || typeof ctx.buildWalk === 'function' && !ctx.aborted() && await ctx.buildWalk(from) && await walkTo(ctx, from)
+  if (!shutIn && !await reach()) return fail('手前まで歩けません')
   const state = () => doorState(ctx.getBlock, door.step)
   if (state() === 'absent') return walkTo(ctx, to)
   if (state() === 'unknown' || typeof ctx.useBlock !== 'function') return fail(`扉の状態 ${state()}`)

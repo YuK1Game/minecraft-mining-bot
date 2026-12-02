@@ -56,3 +56,24 @@ test('from inside a door\'s cell the ray passes beside its panel; a door further
   const far = { x: 0.5, y: 1.62, z: -1.5 }
   assert.equal(interactionSightFailure(read({ '0,1,0': door, '0,1,2': stone }), far, { x: 0.5, y: 1.5, z: 2 }, { x: 0, y: 1, z: 2 })?.code, 'SIGHT_BLOCKED', 'a door on the way, not the eye\'s own')
 })
+
+// Live 2026-12-02 19:07-19:14 JST: shut in a pit of the Bot's own scaffold dirt in the porch (dug round a stair it
+// waterlogged), the plain walk to the outer door's near side was 「手前まで歩けません」 1,700 times in five minutes.
+test('when the plain walk cannot reach the door\'s near side, the dig-and-stack way gets there and the crossing goes on', async () => {
+  const { w, options, layout } = scene()
+  const pit = { x: layout.outer.inside.x - 4, y: layout.outer.inside.y + 1, z: layout.outer.inside.z - 1 }
+  w.feet = { ...pit }
+  const dug = []
+  const args = { ...options, direction: 'leave',
+    buildWalk: async at => { dug.push({ ...at }); w.feet = { ...at }; return true },
+    useBlock: async request => { w.pressed.push(key(request.position)); for (const step of model.plan(origin).steps) if (step.assemblyId === 'outer-door' && /door/.test(step.id)) for (const cell of step.expectedCells) options.getBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 1; return true } }
+  args.walk = async at => {
+    if (!dug.length) { w.walks.push({ ...at }); return false }
+    w.feet = { ...at }
+    for (const step of model.plan(origin).steps) if (step.assemblyId === 'outer-door' && /door/.test(step.id)) for (const cell of step.expectedCells) options.getBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 0
+    return true
+  }
+  assert.equal(await crossWaterguard(args), true)
+  assert.deepEqual(dug, [layout.outer.inside], 'the dig-and-stack way to the outer door\'s near side')
+  assert.deepEqual(w.feet, layout.outer.outside)
+})
