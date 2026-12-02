@@ -5,6 +5,7 @@
 // - When the closed starter or promoted base is operational and mining/kit work
 //   still remains before Nether prep, defers forced base expansion until the Bot
 //   completes a real mine trip and returns to the base.
+const DEFER_ON_STALL = false
 function upgradeOpen (wg) {
   return wg?.starter?.upgrade?.started === true && wg.starter.upgrade?.completed !== true
 }
@@ -21,7 +22,13 @@ function deferWaterguardOnStall (record, shared = {}) {
   if (!wg) return { deferred: false, clearedFailures: false }
   const hadFailures = !!(wg.failures && Object.keys(wg.failures).length > 0)
   wg.failures = {}
-  if (!canDeferWaterguard(wg)) {
+  // The build is not handed to the next goal any more (user 2026-12-03 01:20 JST: the base before the diamond mine; a
+  // stall is mended): its failures are cleared so every step is tried afresh, and a deferral left from before is lifted.
+  delete wg.deferredUntilReturn
+  delete wg.deferredSawMine
+  if (wg.visit) wg.visit.exhausted = false
+  if (shared) shared.playerWaterguard = wg
+  if (DEFER_ON_STALL !== true || !canDeferWaterguard(wg)) {
     return { deferred: false, clearedFailures: hadFailures }
   }
   wg.deferredUntilReturn = true

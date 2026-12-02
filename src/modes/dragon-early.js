@@ -83,8 +83,13 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   // the armour and shield worn are that sign themselves; the expansion's own iron (bucket, doors) is asked for as it
   // is needed, and its stone is dug with stone pickaxes.
   const ironInHand = hasWorkingPick(held, 'iron') || diamondFirst && armoured
-  if (waterguardAutoBuild && wg?.starter?.ready === true && wg.starter.upgrade?.completed !== true && wg.done !== true && wg.deferredUntilReturn !== true && ironInHand && armoured) {
-    return step('base_finish', '鉄でバケツと鉄扉を作り、仮拠点を水入りの防壁へ拡張します。')
+  // The whole Waterguard is finished before the diamond trip, not only its closed shell (user 2026-12-03 01:20 JST:
+  // 「採掘場より拠点優先では？」「それを解決して拠点を作るのを優先して」). With the shell closed the rest (storage, water
+  // walls, roof) had been left to the visits home, and with no mine site found the build stood at 906 of 2000 placements
+  // for six hours (live 2026-12-02 19:29 - 2026-12-03 01:20 JST). A stall is mended, not handed to the next goal
+  // (waterguard-defer.js).
+  if (waterguardAutoBuild && wg?.starter?.ready === true && wg.done !== true && ironInHand && armoured) {
+    return step('base_finish', wg.starter.upgrade?.completed === true ? '水守の倉庫（収納・水よけ・屋上）を完成させてから、ダイヤ採掘へ向かいます。' : '鉄でバケツと鉄扉を作り、仮拠点を水入りの防壁へ拡張します。')
   }
   if (!diamondNeed(inventory, worn).done) {
     return !diamondFirst || diamondKitReady(held, worn, memory.early?.diamondStarted === true) ? step('diamond', '計画した下層坑道の採掘とクラフトでダイヤ装備を揃えます。')

@@ -26,45 +26,34 @@ const armouredKit = {
   }
 }
 
-test('stalled early.base_finish defers to diamond mining while closed starter is operational, and resumes only after a real mine return', () => {
+// User 2026-12-03 01:20 JST: the base before the diamond mine; a stall is mended, not handed to the next goal.
+test('a stalled base_finish stays the goal: its failures are cleared and an old deferral is lifted, with the shell closed too', () => {
   const memory = {
     early: {
       spawnReady: true,
       waterguard: {
         operational: true,
         done: false,
+        deferredUntilReturn: true,
         failures: { 'step-1': { tries: 3 } },
-        visit: { exhausted: false },
-        starter: { ready: true, upgrade: { started: false, completed: false } }
+        visit: { exhausted: true },
+        starter: { ready: true, upgrade: { started: true, completed: true } }
       }
     }
   }
   const shared = {}
   const house = { origin: { x: 0, y: 64, z: 0 }, done: true, spawn: true }
-
-  const before = earlyObjective({ ...armouredKit, house, memory, diamondFirst: true, waterguardAutoBuild: true })
-  assert.equal(before.id, 'base_finish')
-
+  assert.equal(earlyObjective({ ...armouredKit, house, memory, diamondFirst: true, waterguardAutoBuild: true }).id, 'base_finish', 'the closed shell is not the finished base')
   const handoff = deferWaterguardOnStall(memory, shared)
-  assert.equal(handoff.deferred, true)
+  assert.equal(handoff.deferred, false)
+  assert.equal(handoff.clearedFailures, true)
   assert.deepEqual(memory.early.waterguard.failures, {})
-  assert.equal(memory.early.waterguard.visit.exhausted, true)
-
-  const during = earlyObjective({ ...armouredKit, house, memory, diamondFirst: true, waterguardAutoBuild: true })
-  assert.equal(during.id, 'diamond', 'yields ownership to diamond mining instead of repeating stalled base_finish')
-
-  // Merely standing near home before entering the mine does not clear the deferral
-  assert.equal(syncWaterguardDefer(memory.early.waterguard, { inMine: false, nearHome: true }), false)
-  assert.equal(memory.early.waterguard.deferredUntilReturn, true)
-
-  // Entering the mine marks the trip, and returning near home afterwards re-enables base_finish
-  assert.equal(syncWaterguardDefer(memory.early.waterguard, { inMine: true, nearHome: false }), false)
-  assert.equal(memory.early.waterguard.deferredSawMine, true)
-  assert.equal(syncWaterguardDefer(memory.early.waterguard, { inMine: false, nearHome: true }), true)
   assert.equal(memory.early.waterguard.deferredUntilReturn, undefined)
-
-  const afterReturn = earlyObjective({ ...armouredKit, house, memory, diamondFirst: true, waterguardAutoBuild: true })
-  assert.equal(afterReturn.id, 'base_finish')
+  assert.equal(memory.early.waterguard.visit.exhausted, false)
+  assert.equal(earlyObjective({ ...armouredKit, house, memory, diamondFirst: true, waterguardAutoBuild: true }).id, 'base_finish')
+  memory.early.waterguard.done = true
+  assert.notEqual(earlyObjective({ ...armouredKit, house, memory, diamondFirst: true, waterguardAutoBuild: true }).id, 'base_finish')
+  assert.equal(syncWaterguardDefer({}, {}), false)
 })
 
 test('never defers waterguard while an upgrade partition removal is open', () => {
