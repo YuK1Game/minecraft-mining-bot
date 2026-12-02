@@ -7,6 +7,12 @@ const slabShape = (template, upper) => /_slab$/.test(template.name) && !/double/
 const sourceWater = extras => Array.isArray(extras) && extras.length === 1 && /^minecraft:(?:flowing_)?water$/.test(extras[0]?.name ?? '') &&
   extras[0].known !== false && (extras[0].properties?.liquid_depth?.value ?? extras[0].properties?.liquid_depth) === 0
 const upperWaterSlab = (raw, template, extras) => raw?.known === true && slabShape(template, true) && sourceWater(extras)
+// A received stair, wall or fence sharing its cell with source water (a waterlogged stair of the Waterguard's walls): its
+// collision is kept and the whole cell is excluded from the body, as an exposed wet slab is; its water is never
+// modeled. Refusing to read it at all stopped every prediction beside it: a jump past the porch's waterlogged stair
+// froze in the air and nothing could let the Bot fall (「Waterlogged/secondary collision layers are unsupported」,
+// live 2026-12-02 16:49-17:10 JST, feet (15334.8, 80.17, 11518.3) beside (15335, 80, 11517)).
+const wetSolid = (raw, template, extras) => raw?.known === true && template.shapes.length > 0 && /_(?:stairs|wall|fence)$/.test(template.name) && sourceWater(extras)
 const safeWaterloggedUpperSlab = raw => raw?.known === true && raw.name === 'minecraft:cobblestone_slab' &&
   (raw.properties?.['minecraft:vertical_half']?.value ?? raw.properties?.['minecraft:vertical_half']) === 'top' && sourceWater(raw.extra)
 
@@ -22,4 +28,4 @@ function intersectsWetSlab (positions, feet) {
     feet.y + 1.8 > at.y + 1e-7 && feet.y < at.y + 1 - 1e-4)
 }
 
-module.exports = { upperWaterSlab, safeWaterloggedUpperSlab, sealedLowerSlab, slabShape, intersectsWetSlab }
+module.exports = { upperWaterSlab, wetSolid, safeWaterloggedUpperSlab, sealedLowerSlab, slabShape, intersectsWetSlab }

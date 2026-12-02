@@ -31,7 +31,7 @@ test('real navigation and physics cross the wet upper floor and dry roof above t
   const f = waterguardWorld(), navigator = createNavigator({ world: { getBlock: f.getBlock } }), at = (x, y, z) => ({ x: f.origin.x + x, y: f.origin.y + y, z: f.origin.z + z })
   follow(navigator, at(13.5, 1, 9.5), at(5.5, 1, 9.5))
   follow(navigator, at(13.5, 6, 9.5), at(5.5, 6, 9.5))
-  assert.equal(navigator.physics.capabilities.waterloggedSolids, false)
+  assert.equal(navigator.physics.capabilities.waterloggedSolids, 'collision-only')
   assert.equal(navigator.physics.capabilities.waterloggedUpperSlabSurface, true)
   assert.equal(low(received('cobblestone_slab', { 'minecraft:vertical_half': 'top' })), false)
   assert.equal(low(received('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' })), true)
@@ -43,7 +43,7 @@ test('unsafe or unknown waterlogged shapes are refused, and removing the dry roo
     { ...upper, extra: [{ ...water, known: false }] },
     { ...upper, extra: [received('water', { liquid_depth: 1 })] },
     received('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' }, [water]),
-    received('stone_stairs', { 'minecraft:corner': 'none', upside_down_bit: 0, weirdo_direction: 0 }, [water])
+    received('stone_stairs', { 'minecraft:corner': 'none', upside_down_bit: 0, weirdo_direction: 0 }, [received('water', { liquid_depth: 1 })])
   ]) {
     const physics = createPhysics({ world: { getBlock: () => raw } })
     assert.throws(() => physics.blockAt({ x: 0, y: 64, z: 0 }))
@@ -91,3 +91,18 @@ test('roof hatch is a ladder contact only while aligned, open, dry and supported
 })
 
 module.exports = { initial }
+
+test('a waterlogged stair is read as its collision only: a body beside it falls and lands, a body inside it is refused (live 2026-12-02 16:49 JST)', () => {
+  const water = received('water', { liquid_depth: 0 })
+  const stair = received('stone_stairs', { 'minecraft:corner': 'none', upside_down_bit: 0, weirdo_direction: 2 }, [water])
+  // Floor at y63; the wet stair at (1, 64, -1) beside the column the Bot hangs over.
+  const getBlock = (x, y, z) => y <= 63 ? received('stone') : x === 1 && y === 64 && z === -1 ? stair : received('air')
+  const physics = createPhysics({ world: { getBlock } })
+  assert.equal(physics.blockAt({ x: 1, y: 64, z: -1 }).waterloggedSolid, true)
+  let state = { ...initial(physics, { x: 0.79, y: 64, z: 0.33 }), position: { x: 0.79, y: 64.17, z: 0.33 }, onGround: false }
+  for (let i = 0; i < 20 && !state.onGround; i++) state = physics.step(state, {})
+  assert.equal(state.onGround, true)
+  assert.ok(Math.abs(state.position.y - 64) < 1e-6)
+  const inside = { ...initial(physics, { x: 1.5, y: 65, z: -0.5 }), position: { x: 1.5, y: 64.6, z: -0.5 } }
+  assert.throws(() => physics.step(inside, {}), /waterlogged/)
+})

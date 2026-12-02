@@ -2,7 +2,7 @@
 
 const { Physics: PhysicsEngine, PlayerState } = require('prismarine-physics')
 const { Vec3 } = require('vec3')
-const { upperWaterSlab, sealedLowerSlab, slabShape, intersectsWetSlab } = require('./waterlogged-slab')
+const { upperWaterSlab, wetSolid, sealedLowerSlab, slabShape, intersectsWetSlab } = require('./waterlogged-slab')
 const { climbableHatch } = require('./climbable-hatch')
 const { hingedDoorShape } = require('./iron-door-shape')
 
@@ -123,13 +123,16 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     let template = templateFor(raw, waterEnabled)
     if ((raw.extra ?? []).some(layer => layer?.known === false)) throw new Error('Unknown terrain: secondary collision layer not received')
     const extras = (raw.extra ?? []).filter(layer => !['air', 'cave_air', 'void_air'].includes(nameOf(layer)))
-    const wetSlab = upperWaterSlab(raw, template, extras)
+    const wetSlab = upperWaterSlab(raw, template, extras), wetBlock = !wetSlab && wetSolid(raw, template, extras)
     if (extras.length) {
-      if (extras.length !== 1 || !isWater(nameOf(extras[0])) || template.shapes.length && !wetSlab) throw new Error('Waterlogged/secondary collision layers are unsupported')
+      if (extras.length !== 1 || !isWater(nameOf(extras[0])) || template.shapes.length && !wetSlab && !wetBlock) throw new Error('Waterlogged/secondary collision layers are unsupported')
+      if (wetBlock) templateFor({ ...extras[0], known: true }, true)
       // Non-solid sea plants can share a cell with water. Preserve fluid physics
       // when the primary layer contributes no collision surface.
-      const fluid = templateFor({ ...extras[0], known: true }, wetSlab || waterEnabled)
-      if (!wetSlab) template = fluid
+      if (!wetBlock) {
+        const fluid = templateFor({ ...extras[0], known: true }, wetSlab || waterEnabled)
+        if (!wetSlab) template = fluid
+      }
     }
     const properties = { ...template.properties }
     // Bedrock calls its oak hatch `trapdoor`, absent from the dependency's
@@ -142,6 +145,7 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
       stateId: template.stateId,
       metadata: template.metadata,
       waterloggedUpperSlab: wetSlab,
+      waterloggedSolid: wetBlock,
       shapes: /_door$/.test(template.name) ? hingedDoorShape((x, y, z) => world.getBlock(x, y, z), point) : template.shapes.map(box => [...box]),
       position: point,
       _properties: properties,
@@ -187,7 +191,7 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
         }
       }
       const found = readBlock(position, true)
-      if (found.waterloggedUpperSlab) wetSlabs.push(found.position)
+      if (found.waterloggedUpperSlab || found.waterloggedSolid) wetSlabs.push(found.position)
       return found
     }
   }
@@ -210,7 +214,7 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     stepUp: true,
     water: allowWater ? 'experimental-basic-buoyancy-unverified' : 'disabled',
     fastSwimmingPose: false,
-    waterloggedSolids: false,
+    waterloggedSolids: 'collision-only',
     waterloggedUpperSlabSurface: true,
     gearEnchantments: false,
     riding: false,
