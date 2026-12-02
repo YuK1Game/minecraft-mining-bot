@@ -42,3 +42,13 @@ test('the dig-and-stack way to a block is begun from a stand near it, reached by
   assert.ok(near > 0 && walk > near, 'the approach comes before the walk')
   assert.match(cut, /Math\.hypot\(here\.x - position\.x - 0\.5, here\.z - position\.z - 0\.5\) > 6/)
 })
+
+// Live 2026-12-02 09:31-09:35 JST: the dirt in the cell had the scaffold's dirt on it and beside it; no face was in sight.
+test('the scaffold\'s dirt over and beside a stray block is taken first, the one over it before the others', () => {
+  const start = place.indexOf('let uncovered = false'), end = place.indexOf("if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED')")
+  assert.ok(start > 0 && end > start)
+  const part = place.slice(start, end)
+  assert.match(part, /\[\[0, 1, 0\], \[0, 0, 1\], \[0, 0, -1\], \[1, 0, 0\], \[-1, 0, 0\]\]/)
+  assert.match(part, /SCAFFOLD\.test\(read\(getBlock, at\)\?\.name \?\? ''\)/)
+  assert.match(place, /const SCAFFOLD = \/\^minecraft:\(\?:dirt\|coarse_dirt\)\$\//, 'only what the scaffold is made of: never cobblestone, which the walls are')
+})

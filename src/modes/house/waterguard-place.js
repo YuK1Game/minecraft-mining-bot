@@ -16,6 +16,7 @@ const source = block => block?.known === true && /^minecraft:(?:flowing_)?water$
 const knownInventory = inventory => inventory?.known === true && inventory.uncertain !== true && Array.isArray(inventory.items)
 const count = (inventory, name) => (inventory?.items ?? []).filter(item => item.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0)
 const STATION = /^minecraft:crafting_table$/
+const SCAFFOLD = /^minecraft:(?:dirt|coarse_dirt)$/ // the dirt the dig-and-stack way puts down first (player-scaffold-ports.js FILL); never a block of the blueprint, as its cobblestone may be
 const normalize = step => step.kind !== 'ground' ? step : { ...step, kind: 'place', intoFlow: true, dependencies: [], expectedCells: [{ id: step.id, position: step.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {} }] }
 
 // How a cell of the plot is mined: leaves and vines as a tree's way, logs as wood, and every other block as levelling
@@ -344,6 +345,21 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         if (!cleared && !cancelled() && stray(read(getBlock, cell.position)) && !STATION.test(read(getBlock, cell.position)?.name ?? '')) {
           const cut = await executeWaterguardStep(ctx, { id: `clear:${key(cell.position)}`, kind: 'cut', position: cell.position, cells: [cell.position], expectedCells: [], dependencies: [], origin }, { ...options, origin })
           cleared = cut.status === 'completed' && plainAir(read(getBlock, cell.position))
+        }
+        // Still there: the scaffold's other blocks lie over or beside it and hide every face a stand could see. The dirt
+        // in the top row's cell (15327, 81, 11505) had dirt on it and dirt south of it, stairs east and west, and its one
+        // open face outside the wall; from the wall's top beside it the mining was still 「射程内の採掘面への視線が遮られて
+        // いるか、未取得です」 (live 2026-12-02 09:31-09:35 JST). The scaffold's dirt touching the cell is taken first,
+        // the one over it before the ones beside it; dirt is never a block of the blueprint.
+        if (!cleared && !cancelled() && stray(read(getBlock, cell.position))) {
+          const cutAt = async at => (await executeWaterguardStep(ctx, { id: `clear:${key(at)}`, kind: 'cut', position: at, cells: [at], expectedCells: [], dependencies: [], origin }, { ...options, origin })).status === 'completed'
+          let uncovered = false
+          for (const [dx, dy, dz] of [[0, 1, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]]) {
+            const at = { x: cell.position.x + dx, y: cell.position.y + dy, z: cell.position.z + dz }
+            if (cancelled() || !SCAFFOLD.test(read(getBlock, at)?.name ?? '')) continue
+            if (await cutAt(at)) uncovered = true
+          }
+          if (uncovered && !cancelled()) cleared = plainAir(read(getBlock, cell.position)) || await cutAt(cell.position) && plainAir(read(getBlock, cell.position))
         }
         if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED')
       }
