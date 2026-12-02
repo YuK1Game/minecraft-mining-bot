@@ -18,6 +18,7 @@ const { createQuarryV22ChestWork } = require('./loadout/quarry-v22-chest-work')
 const { createRuntimeV22ChestReset, receivedEquipmentView, jobPending } = require('./loadout/loadout-runtime-adapter')
 const { createInventoryStore } = require('./inventory/inventory-store')
 const { createLoggedStallWatch, describeWork } = require('./runtime/event-loop-stall')
+const { createWorkingStateReader } = require('./runtime/working-state')
 const { currentLifeId } = require('./common/life-identity')
 const { actionBusyError } = require('./common/action-busy-error')
 const { createManualChestRuntime } = require('./loadout/manual-chest-runtime-adapter')
@@ -462,35 +463,13 @@ function createRuntime (host) {
       const r = inventoryInspection.rawEquipment('offhand', 0); return !!r && r.count > 0 && crafting.itemNameOf(r.network_id) === 'minecraft:totem_of_undying'
     } catch { return false }
   }
+  const workingReader = createWorkingStateReader({ host, offhandTotem, emptyHandedPrep: () => emptyHandedPrep(), getReadDurability: () => readDurability, craftInventory, rawItem: slot => crafting.rawItem(slot), threatFields, depotMission: { isEnabled: () => depotMission?.isEnabled() === true } })
   const working = () => {
-    const state = host.getState()
-    state.totemGuard = offhandTotem()
-    state.emptyHandedPrep = emptyHandedPrep()
-    // Raw chicken below hunger 18 when nothing else edible is held (coordinator 2026-11-14).
-    try { const hv = host.shared.vitals?.hunger, hu = Number.isFinite(hv) ? hv : Number.isFinite(hv?.value) ? hv.value : null; state.rawChickenAllowed = hu !== null && hu < 18 && !(state.inventory?.items ?? []).some(i => i.count > 0 && /^minecraft:(?:cooked_[a-z_]+|bread|apple|carrot|potato|baked_potato|beetroot|melon_slice|sweet_berries|glow_berries|dried_kelp|cookie|pumpkin_pie|golden_carrot|golden_apple)$/.test(i.name ?? '')) } catch { state.rawChickenAllowed = false }
-    if (readDurability) {
-      // Older connected hosts omit stack IDs from their public inventory.
-      // Fill only missing fields from the matching received crafting inventory;
-      // an explicitly unknown server stack ID remains unknown.
-      if (state.inventory.items.some(item => !Object.hasOwn(item, 'stackId'))) {
-        const received = craftInventory()
-        const bySlot = received.inventoryKnown ? new Map((received.inventory ?? []).map(item => [item.slot, item])) : new Map()
-        state.inventory.items = state.inventory.items.map(item => {
-          if (Object.hasOwn(item, 'stackId')) return item
-          const observed = bySlot.get(item.slot)
-          return { ...item, stackId: observed?.name === item.name && observed.count === item.count ? observed.stackId : null }
-        })
-      }
-      // Only tools read durability; skip cloning the raw stack for everything else.
-      state.inventory.items = state.inventory.items.map(item => /_(?:pickaxe|sword|shovel|axe|hoe)$/.test(item?.name ?? '') ? readDurability(item, crafting.rawItem(item.slot)) : item)
-      if (state.heldItem) state.heldItem = state.inventory.items.find(item => item.slot === state.heldItem.slot) ?? null
-    }
-    if (host.shared.inventoryUncertain) state.inventory = { ...state.inventory, known: false, uncertain: true }
-    Object.assign(state, threatFields(host.shared))
-    const held = state.inventory?.items ?? []
-    const useful = suffix => held.some(i => new RegExp('^minecraft:(?:wooden|golden|stone|iron|diamond|netherite)_'+suffix+'$').test(i.name ?? '') && i.count > 0 && !(i.durabilityKnown === true && i.durabilityRemaining <= 0))
+    if (typeof workingReader === 'function') return workingReader()
+    const state = host.getState(), held = state.inventory?.items ?? []
+    if (typeof threatFields === 'function') Object.assign(state, threatFields(host.shared))
     state.spawnRangedClearance = depotMission?.isEnabled() === true && state.phase === 'spawned' && Number.isFinite(state.health) && state.health > 0 && !state.dead && !state.isDead && !state.spawnPending && !state.lifecycle?.dead
-    state.survivalWorkClearance = depotMission?.isEnabled() === true && (held.some(i=>i.name==='minecraft:diamond' && i.count>0) || useful('sword') || useful('pickaxe'))
+    state.survivalWorkClearance = depotMission?.isEnabled() === true && held.some(i => i.count > 0 && (i.name === 'minecraft:diamond' || (/^minecraft:(?:wooden|golden|stone|iron|diamond|netherite)_(?:sword|pickaxe)$/.test(i.name ?? '') && !(i.durabilityKnown === true && i.durabilityRemaining <= 0))))
     return state
   }
   const raw = () => host.getServerState()
@@ -3609,7 +3588,7 @@ function createRuntime (host) {
   const worldRetentionTimer = setInterval(() => { if (disposed || disposing) { clearInterval(worldRetentionTimer); return } try { updateWorldRetention() } catch {} }, 5000)
   worldRetentionTimer.unref?.()
   const eventLoopStallWatch = createLoggedStallWatch({
-    context: () => describeWork({ quarry: quarryJob?.status?.(), travel: travelRuntime.longTravel?.status?.(), behavior: userBehaviorSnapshot().activeKind }),
+    context: () => describeWork({ quarry: quarryJob?.status?.(), travel: travelRuntime.longTravel?.status?.(), behavior: userBehaviorSnapshot().activeKind, player: host.shared.botMode === 'player' && host.shared.playerWanted === true ? (host.shared.dragonGoal?.key ?? 'player') : null }),
     log: line => host.log(line), root: require('node:path').join(__dirname, '..')
   })
   eventLoopStallWatch.start()

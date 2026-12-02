@@ -134,7 +134,9 @@ async function roofAccess (options) {
   if (typeof ladderMove !== 'function' || typeof useBlock !== 'function' || ctx.aborted()) return false
   const layout = accessLayout(origin), up = direction !== 'down', target = up ? layout.roof : layout.bottom
   const landing = up ? layout.bottom : layout.roof
-  if (!model.standing(layout.hatch, getBlock) || !await walkTo(ctx, landing)) return false
+  const atNow = getFeet()
+  const onShaftTop = !up && !!atNow && Math.floor(atNow.x) === layout.column.x && Math.floor(atNow.z) === layout.column.z && Math.abs(atNow.y - layout.roof.y) <= 1.2
+  if (!model.standing(layout.hatch, getBlock) || (!onShaftTop && !await walkTo(ctx, landing))) return false
   // The dry collar hides the hatch from the neighbouring ground landing.
   // Its line is visible from the centre of the supported, dry ladder shaft.
   const shaftGround = { x: layout.column.x + 0.5, y: origin.y + 1, z: layout.column.z + 0.5 }

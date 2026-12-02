@@ -83,7 +83,7 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   // the armour and shield worn are that sign themselves; the expansion's own iron (bucket, doors) is asked for as it
   // is needed, and its stone is dug with stone pickaxes.
   const ironInHand = hasWorkingPick(held, 'iron') || diamondFirst && armoured
-  if (waterguardAutoBuild && wg?.starter?.ready === true && wg.starter.upgrade?.completed !== true && wg.done !== true && ironInHand && armoured) {
+  if (waterguardAutoBuild && wg?.starter?.ready === true && wg.starter.upgrade?.completed !== true && wg.done !== true && wg.deferredUntilReturn !== true && ironInHand && armoured) {
     return step('base_finish', '鉄でバケツと鉄扉を作り、仮拠点を水入りの防壁へ拡張します。')
   }
   if (!diamondNeed(inventory, worn).done) {

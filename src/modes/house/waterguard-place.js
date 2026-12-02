@@ -19,6 +19,7 @@ const knownInventory = inventory => inventory?.known === true && inventory.uncer
 const count = (inventory, name) => (inventory?.items ?? []).filter(item => item.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0)
 const STATION = /^minecraft:crafting_table$/
 const SCAFFOLD = /^minecraft:(?:dirt|coarse_dirt)$/ // the dirt the dig-and-stack way puts down first (player-scaffold-ports.js FILL); never a block of the blueprint, as its cobblestone may be
+const yieldTurn = () => new Promise(resolve => setImmediate(resolve))
 const normalize = step => step.kind !== 'ground' ? step : { ...step, kind: 'place', intoFlow: true, dependencies: [], expectedCells: [{ id: step.id, position: step.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {} }] }
 
 // How a cell of the plot is mined: leaves and vines as a tree's way, logs as wood, and every other block as levelling
@@ -137,7 +138,9 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     }
     const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, position, from)]
       .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(visibility, position, feet, getBlock)).slice(0, 8)
-    for (const feet of candidates) {
+    for (let i = 0; i < candidates.length; i++) {
+      if (i > 0) await yieldTurn()
+      const feet = candidates[i]
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
       try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
       if (!useVisible(visibility, position, getFeet(), getBlock) || !knownInventory(getInventory())) continue
@@ -256,7 +259,9 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // 2026-11-29 21:47-21:51 JST, 「BUILD_ROUTE_SEARCH_LIMIT」 to stands among the leaves).
     const onTree = feet => site.treePart(read(getBlock, { x: Math.floor(feet.x), y: Math.floor(feet.y - 0.01), z: Math.floor(feet.z) }))
     const candidates = [getFeet(), ...nearbyStands(getBlock, position, getFeet(), { filter: clearView })].filter(feet => standable(getBlock, feet) && clearView(feet) && !onTree(feet)).slice(0, 8)
-    for (const feet of candidates) {
+    for (let i = 0; i < candidates.length; i++) {
+      if (i > 0) await yieldTurn()
+      const feet = candidates[i]
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
       try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
       if (plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
@@ -378,6 +383,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, click, feet, getBlock) })]
         .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && canPlaceFrom(step, click, feet, getBlock))
       for (const feet of candidates) {
+        if (moves > 0) await yieldTurn()
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
         if (++moves > 12) break walking
         try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }

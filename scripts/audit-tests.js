@@ -34,7 +34,7 @@ const breakdown = {
   activeSubsystems: 0
 }
 
-const LEGACY_SURVIVAL_NAME = /^(?:autonomy|diamond|depot|camp|owned|hut|shelter|foraging|runner|worksite|fresh-depot|portable-worksite|supply-return|surface-return)/
+const LEGACY_SURVIVAL_NAME = /^(?:autonomy|diamond|depot|camp|owned|hut|guard-hut|shelter|foraging|runner|worksite|fresh-depot|portable-worksite|supply-return|surface-return|learning-shore|online-learning|recovery-learning|work-survival-clearance)/
 
 for (const name of all) {
   const text = fs.readFileSync(path.join(testDir, name), 'utf8')

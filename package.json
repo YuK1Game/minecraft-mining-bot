@@ -19,6 +19,7 @@
     "test:player": "node scripts/player-tests.js",
     "test:audit": "node scripts/audit-tests.js",
     "diagnose": "node scripts/diagnose.js",
+    "local:clean": "node scripts/clean-local.js",
     "incident:fixture": "node scripts/incident-to-fixture.js",
     "benchmark:combat": "node scripts/benchmark-combat-search.js",
     "benchmark:world": "node scripts/benchmark-world.js",

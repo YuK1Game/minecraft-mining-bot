@@ -184,6 +184,12 @@ async function runWaterguard (ctx, options = {}) {
   const starterCapacity = options.capacityOnly && state.starter?.ready && !state.starter.upgrade.completed
   if (upgradeActive || starterCapacity) options = { ...options, capacityOnly: false }
   const branch = ctx.memory.early?.mine?.branch, inMine = insideMine(ctx, branch)
+  if (state.deferredUntilReturn) {
+    const inv = ctx.shared?.inventoryUncertain ? null : (typeof ctx.getInventory === 'function' ? ctx.getInventory() : ctx.runtime?.inventory?.())
+    const worn = ctx.runtime?.armor?.()
+    const allPreNetherWorkDone = inv?.known === true ? require('../dragon-diamond').diamondNeed(inv, worn).done && ctx.memory.early?.reserveReady === true : false
+    require('./waterguard-defer').syncWaterguardDefer(state, { inMine, nearHome: !!(state.origin && near(ctx.getFeet(), state.origin)), allPreNetherWorkDone })
+  }
   if (!inMine && state.origin && near(ctx.getFeet(), state.origin)) lifecycle.repairRequest(state, ctx.getBlock)
   if (options.capacityOnly && (inMine || branch?.segmentTask || branch?.vein || branch?.pendingAction)) return null
   const moving = !!(state.migration?.pending || state.migration?.pendingDeposit || state.migration?.inTransit || state.migration?.started && !state.migration.done)

@@ -171,7 +171,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     return true
   }
 
-  function knownUnitSupportOrAir (position, shore = false) {
+  function knownUnitSupportOrAir (position, shore = false, allowTopSurface = false) {
     const y = Math.floor(position.y - CONTACT_EPSILON)
     let contact = false
     for (let x = Math.floor(position.x - HALF_WIDTH + 1e-9); x <= Math.floor(position.x + HALF_WIDTH - 1e-9); x++) for (let z = Math.floor(position.z - HALF_WIDTH + 1e-9); z <= Math.floor(position.z + HALF_WIDTH - 1e-9); z++) {
@@ -198,9 +198,17 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         if (support.shapes.length !== 0) return false
         continue
       }
-      // Partial initial contact is restricted to ordinary complete cubes.
-      // Slabs, stairs and unreceived geometry cannot authorize this skin.
-      if (support.shapes.length !== 1 || !support.shapes[0].every((value, index) => Math.abs(value - [0, 0, 0, 1, 1, 1][index]) <= 1e-9) || Math.abs(y + 1 - position.y) > CONTACT_EPSILON) return false
+      // For explicit partialRecenter / partialDrop connectors (not wall-skin excuses),
+      // allow upper slabs (1x1 top at y + 1) and shaft ladders adjacent to real contact.
+      if (allowTopSurface && support.name === 'ladder') continue
+      const fullTop = support.shapes.length === 1 &&
+        Math.abs(support.shapes[0][0]) <= 1e-9 &&
+        (Math.abs(support.shapes[0][1]) <= 1e-9 || (allowTopSurface && /_slab$/.test(support.name) && Math.abs(support.shapes[0][1] - 0.5) <= 1e-9)) &&
+        Math.abs(support.shapes[0][2]) <= 1e-9 &&
+        Math.abs(support.shapes[0][3] - 1) <= 1e-9 &&
+        Math.abs(support.shapes[0][4] - 1) <= 1e-9 &&
+        Math.abs(support.shapes[0][5] - 1) <= 1e-9
+      if (!fullTop || Math.abs(y + 1 - position.y) > CONTACT_EPSILON) return false
       contact = true
     }
     return contact
@@ -353,7 +361,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     if (partialRecenter) {
       try {
         const horizontal = horizontalDistance(origin, target)
-        if (initialState.onGround !== true || initialState.isInWater || initialState.isInLava || target.y == null || Math.abs(origin.y - target.y) > CONTACT_EPSILON || horizontal < 0.2 || horizontal > 1.2 || fullFootprintSupport(origin) || !knownUnitSupportOrAir(origin, shoreRecenter) || !physics.hasSupport(origin) || !bodyFree(origin, wallSkin(origin)) || !standAt(target) || !fullFootprintSupport(target) || shoreRecenter && !knownUnitSupportOrAir(target, true)) return empty('Partial recenter lacks bounded known support')
+        if (initialState.onGround !== true || initialState.isInWater || initialState.isInLava || target.y == null || Math.abs(origin.y - target.y) > CONTACT_EPSILON || horizontal < 0.2 || horizontal > 1.2 || fullFootprintSupport(origin) || !knownUnitSupportOrAir(origin, shoreRecenter, !shoreRecenter) || !physics.hasSupport(origin) || !bodyFree(origin, wallSkin(origin)) || !standAt(target) || !fullFootprintSupport(target) || shoreRecenter && !knownUnitSupportOrAir(target, true)) return empty('Partial recenter lacks bounded known support')
         // Recenter onto a fully supported nearby point, even when reaching a
         // cell centre would violate an actor's avoidance circle. The entire
         // trajectory below is simulated and checked before any input is sent.
@@ -362,7 +370,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         for (let index = 0; index < 40; index++) {
           if (control?.shouldYield()) yield
           const frame = stepper.next(); const next = frame.predictedState.position; const previous = trace.at(-1)
-          if (!finite(next) || frame.predictedState.isInWater || frame.predictedState.isInLava || frame.predictedState.onGround !== true || Math.abs(next.y - origin.y) > CONTACT_EPSILON || horizontalDistance(origin, next) > 1.5 || !bodyFree(next, CONTACT_EPSILON) || !knownUnitSupportOrAir(next, shoreRecenter) || !physics.hasSupport(next) || !policyEdge(previous, next, true)) return empty('Partial recenter prediction is unsafe or violates avoidance')
+          if (!finite(next) || frame.predictedState.isInWater || frame.predictedState.isInLava || frame.predictedState.onGround !== true || Math.abs(next.y - origin.y) > CONTACT_EPSILON || horizontalDistance(origin, next) > 1.5 || !bodyFree(next, CONTACT_EPSILON) || !knownUnitSupportOrAir(next, shoreRecenter, !shoreRecenter) || !physics.hasSupport(next) || !policyEdge(previous, next, true)) return empty('Partial recenter prediction is unsafe or violates avoidance')
           trace.push(copy(next))
           if (frame.phase === 'awaiting_server_confirmation' && fullFootprintSupport(next) && horizontalDistance(next, target) <= 0.35) return { ...route, partialRecenter: true, predictedTrace: trace }
           if (frame.phase !== 'moving') break
@@ -378,7 +386,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     if (partialDrop) {
       try {
         const horizontal = horizontalDistance(origin, target)
-        if (initialState.onGround !== true || initialState.isInWater || initialState.isInLava || target.y == null || Math.abs(origin.y - target.y - 1) > CONTACT_EPSILON && Math.abs(origin.y - target.y - 0.5) > CONTACT_EPSILON || horizontal < 0.2 || horizontal > 1.2 || fullFootprintSupport(origin) || !(Math.abs(origin.y - target.y - 0.5) <= CONTACT_EPSILON ? knownHalfStepOrAir(origin) : knownUnitSupportOrAir(origin)) || !physics.hasSupport(origin) || !bodyFree(origin, CONTACT_EPSILON) || !standAt(target) || !fullFootprintSupport(target)) return empty('Partial ledge descent lacks bounded known support')
+        if (initialState.onGround !== true || initialState.isInWater || initialState.isInLava || target.y == null || Math.abs(origin.y - target.y - 1) > CONTACT_EPSILON && Math.abs(origin.y - target.y - 0.5) > CONTACT_EPSILON || horizontal < 0.2 || horizontal > 1.2 || fullFootprintSupport(origin) || !(Math.abs(origin.y - target.y - 0.5) <= CONTACT_EPSILON ? knownHalfStepOrAir(origin) : knownUnitSupportOrAir(origin, false, true)) || !physics.hasSupport(origin) || !bodyFree(origin, CONTACT_EPSILON) || !standAt(target) || !fullFootprintSupport(target)) return empty('Partial ledge descent lacks bounded known support')
         const route = { ready: true, origin, target: copy(target), waypoints: [{ position: copy(target), action: 'walk', medium: 'land' }], partialDrop: true, predictionOnly: true, serverConfirmed: false, avoidance: circles }
         const stepper = createStepper(route, initialState, { maxTicks: 40, sprint: false })
         const trace = [copy(origin)]

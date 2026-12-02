@@ -56,6 +56,11 @@
   - **診断 CLI のインシデント傾向集計**: `src/common/diagnose-report.js` に保存済みインシデント全体の種別件数・頻出目標・平均停滞秒数の集計を追加（`npm run diagnose`）。
   - **現役サブシステムテスト 155 本の厳格レーン昇格**: 比較レーンの現役サブシステム 185 本から高速・100% 合格を確認した 155 本を `test:review` へ昇格（厳格レーン合計 350 → 506 ファイル、現役比較レーン 185 → 30）。
   - **`src/runtime.js` からの旧サバイバル Depot 配線分離**: `src/runtime.js` の 3114〜3451 行（`observeDepotSky` / `runDepotResource` / `ownedCampBootstrap` / `dispatchDepotIntent` / `depotPrebuild` / `depotMission`）を `src/runtime/legacy-depot-runtime.js` へ機械抽出し、`size-budget.json` の `src/runtime.js` 上限を **370.7KB → 342.0KB（▲28.7KB）** へ引き下げた。
+- **ボトルネック解消パッケージ（2026-12-02 追記）**:
+  - **イベントループ停止（450〜725ms）の解消**: `working()` スナップショット構築を `src/runtime/working-state.js` へ分離し、同一マイクロタスクターン内キャッシュ・正規表現事前コンパイルを導入（`src/runtime.js` 上限を **340.5KB** へ引き下げ、主要移動・操作ファイルも `size-budget.json` へ追加）。あわせて建築候補ループの非同期譲歩（`waterguard-place.js`）と出発ゲート失敗の即時短絡（`waterguard-approach.js`）、ストール報告へのプレイヤーモード目標出力（`event-loop-stall.js`）を追加した。
+  - **足元正規化の共通化と屋上・上付きハーフの移動改善**: 空中落下・段差・縁補正を `src/modes/foot-normalize.js` に統合し、`navigation.js` の `knownUnitSupportOrAir` で上付きハーフ上面および梯子シャフト開口隣接の支持判定を一般化、`waterguard-access.js` / `waterguard-approach.js` で屋上シャフト直上からの降下と外側ピラー降下フォールバックを接続した。
+  - **`early.base_finish` 停滞時の採掘委譲**: `src/modes/house/waterguard-defer.js` を追加し、閉鎖済み・運用可能な拠点で `early.base_finish` が停滞した際に時間待ちせずダイヤ採掘・予備装備目標へ制御を譲り、実採掘からの帰還後に再開するようにした（開口中の拡張は保護維持）。
+  - **厳格レーン昇格と `.local` 衛生管理**: 現役サブシステム比較テスト 19 本を厳格レーン（`test:review` +10 本、`test:player` +9 本、厳格合計 **604 ファイル**、現役比較残り **18 ファイル**）へ昇格し、保護リスト付きの整理スクリプト `scripts/clean-local.js`（`npm run local:clean`）を追加して古い一時ダンプ約 2.7GB を整理した。
 
 ## 残っていること（優先順）
 

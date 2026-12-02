@@ -49,18 +49,30 @@ function createWaterguardApproach (ctx, origin) {
     return [open, Number(open)].includes(getBlock(at.x, at.y, at.z)?.properties?.open_bit)
   }
   const ironDoorsPresent = () => [layout.outer, layout.inner].some(door => getBlock(door.step.position.x, door.step.position.y, door.step.position.z)?.name === 'minecraft:iron_door')
+  const feetKey = at => at && [at.x, at.y, at.z].every(Number.isFinite) ? `${Math.round(at.x * 100)},${Math.round(at.y * 100)},${Math.round(at.z * 100)}` : null
+  const ORIGIN_STUCK = /Wait for a supported landing|starting footprint has no known safe support|current footprint has no known safe support|lacks bounded known support|Waterlogged\/secondary collision layers/
+  const blockedGates = new Set()
+  const gateBlocked = name => { const k = feetKey(feet()); return !!k && blockedGates.has(`${name}@${k}`) }
+  const noteGateFailure = (name, before) => { if (before && feetKey(feet()) === before) blockedGates.add(`${name}@${before}`) }
   async function groundWalk (target) {
     if (cancelled() || !feet()) return false
     if (near(feet(), target)) return true
     if (feet().y < origin.y - 5) return false // The mining return owns its saved shaft and surface handoff.
+    if (gateBlocked('origin')) return false
+    const before = feetKey(feet())
     const far = () => Math.hypot(feet().x - target.x, feet().z - target.z)
     if (far() > 48 && typeof ctx.travelTo === 'function') {
       await ctx.travelTo({ destination: { x: target.x, z: target.z } }, { aborted: cancelled, until: () => !!feet() && far() <= 24 })
       if (cancelled() || !feet() || far() > 48) return false
     }
-    if (far() > 14 && (!hands.approach || !await hands.approach(target, 8))) return false
+    if (far() > 14 && (!hands.approach || !await hands.approach(target, 8))) {
+      if (ORIGIN_STUCK.test(String(hands.why?.() ?? ''))) noteGateFailure('origin', before)
+      return false
+    }
     if (cancelled()) return false
-    return !!await hands.walk(target) && !cancelled() && near(feet(), target)
+    const ok = !!await hands.walk(target) && !cancelled() && near(feet(), target)
+    if (!ok && ORIGIN_STUCK.test(String(hands.why?.() ?? ''))) noteGateFailure('origin', before)
+    return ok
   }
   // The dig-and-stack walk (player-build-walk.js) to a stand on a whole block: up the outside of the walls by a pillar of
   // its own, or back down that pillar. Its plan stands only on whole blocks, so a stand on a slab (y .5) is left to the
@@ -139,12 +151,18 @@ function createWaterguardApproach (ctx, origin) {
     if (constructionRoof(feet())) {
       if (constructionRoof(target) && (await groundWalk(target) || await buildWalkTo(target))) return true
       stage = 'leave-roof'
-      if (!await leaveConstructionRoof() && !await downOutside()) return false
+      if (gateBlocked(stage)) return false
+      const before = feetKey(feet())
+      if (!await leaveConstructionRoof() && !await downOutside()) { noteGateFailure(stage, before); return false }
     }
     const targetRoof = waterguardInside(origin, target) && target.y >= origin.y + 6
     const currentRoof = waterguardInside(origin, feet()) && feet().y >= origin.y + 6
     stage = 'roof-down'
-    if (currentRoof && !targetRoof && !await roofAccess({ ...access, direction: 'down' })) return false
+    if (currentRoof && !targetRoof) {
+      if (gateBlocked(stage)) return false
+      const before = feetKey(feet())
+      if (!await roofAccess({ ...access, direction: 'down' }) && !await downOutside()) { noteGateFailure(stage, before); return false }
+    }
     if (constructionRoof(target)) {
       // A received external stair may still work early in the upgrade.
       // Once roofing covers it, only an actual collar/ladder trip can
@@ -160,25 +178,48 @@ function createWaterguardApproach (ctx, origin) {
       // found」 about once a second, 219 times in four minutes (live 2026-12-02 16:19-16:23 JST).
       stage = 'roof-outside'
       if (cancelled() || onCollar(target)) return false
-      if (waterguardInside(origin, feet()) && (!waterguardRoom(origin, feet()) || !await outside())) return false
+      if (waterguardInside(origin, feet())) {
+        if (!waterguardRoom(origin, feet()) || gateBlocked('roof-outside-exit')) return false
+        const before = feetKey(feet())
+        if (!await outside()) { noteGateFailure('roof-outside-exit', before); return false }
+      }
       return await groundWalk(target) || buildWalkTo(target)
     }
     if (targetRoof && !currentRoof) {
-      if (ironDoorsPresent() && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
+      if (ironDoorsPresent() && !waterguardRoom(origin, feet())) {
+        stage = 'door-enter'
+        if (gateBlocked(stage)) return false
+        const before = feetKey(feet())
+        if (!await crossWaterguard({ ...access, direction: 'enter' })) { noteGateFailure(stage, before); return false }
+      }
       stage = 'roof-up'
-      if (!await roofAccess({ ...access, direction: 'up' })) return false
+      if (gateBlocked(stage)) return false
+      const before = feetKey(feet())
+      if (!await roofAccess({ ...access, direction: 'up' })) { noteGateFailure(stage, before); return false }
     }
     if (!targetRoof && ironDoorsPresent()) {
       stage = 'door-enter'
-      if (waterguardRoom(origin, target) && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
+      if (waterguardRoom(origin, target) && !waterguardRoom(origin, feet())) {
+        if (gateBlocked(stage)) return false
+        const before = feetKey(feet())
+        if (!await crossWaterguard({ ...access, direction: 'enter' })) { noteGateFailure(stage, before); return false }
+      }
       // A stand in the porch between the doors, from the room or from outside: one door, not both (live 2026-12-02
       // 15:54-15:58 JST: from the roofed room every porch stand was 「段階 walk … No safe route found」 behind the shut
       // inner door).
       stage = 'door-porch'
       const porchStand = at => waterguardInside(origin, at) && !waterguardRoom(origin, at) && at.y < origin.y + 4
-      if (porchStand(target) && !porchStand(feet()) && !await crossWaterguard({ ...access, direction: 'porch' })) return false
+      if (porchStand(target) && !porchStand(feet())) {
+        if (gateBlocked(stage)) return false
+        const before = feetKey(feet())
+        if (!await crossWaterguard({ ...access, direction: 'porch' })) { noteGateFailure(stage, before); return false }
+      }
       stage = 'door-leave'
-      if (!waterguardInside(origin, target) && waterguardInside(origin, feet()) && !await crossWaterguard({ ...access, direction: 'leave' })) return false
+      if (!waterguardInside(origin, target) && waterguardInside(origin, feet())) {
+        if (gateBlocked(stage)) return false
+        const before = feetKey(feet())
+        if (!await crossWaterguard({ ...access, direction: 'leave' })) { noteGateFailure(stage, before); return false }
+      }
     }
     stage = 'walk'
     return groundWalk(target)

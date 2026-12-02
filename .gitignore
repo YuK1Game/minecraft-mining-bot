@@ -14,6 +14,7 @@ coverage/
 
 # Tooling
 .claude/
+.playwright-mcp/
 
 # OS / editor
 .DS_Store

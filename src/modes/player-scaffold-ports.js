@@ -14,6 +14,7 @@ const { digTool, toolNeeded } = require('./dig-tool')
 const { toolOf } = require('../quarry/quarry-rules')
 const { shutDoorOnWay } = require('./door-on-way')
 const { isOpen } = require('../movement/door-cell')
+const { normalizeFootOrigin } = require('./foot-normalize')
 
 function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, getMotion, getHealth = () => null, getHeld = () => null, getScope = () => null, pillarStep, disposed = () => false, log = () => {}, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) {
   const block = (x, y, z) => getBlock(x, y, z)
@@ -132,17 +133,17 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   async function stride (target, again, sprint = false) {
     const how = sprint ? { maxDistance: 16, sprint: true } : { maxDistance: 16 }
     if (!again) await unlatch(target)
-    let started = await begin(() => operations.movement.start(target, how))
-    if (!started && (BODY.test(said) || BODY.test(why ?? '')) && await freeBody()) started = await begin(() => operations.movement.start(target, how))
-    if (!started && (RIM.test(said) || RIM.test(why ?? '')) && await footing(target)) started = await begin(() => operations.movement.start(target, how))
-    // The landing refusal is read before the step-down, whose own refusal
-    // would hide it from the ordinary landing below (real Realm 2026-11-17
-    // 15:12 JST: mid-stair in its tunnel the step-down was refused and the
-    // walk back never settled: 「Low block step-down lacks bounded known support」).
-    const landing = !started && (LANDING.test(said) || LANDING.test(why ?? ''))
-    if (landing && offGrid(getFeet()) && await stepOff(target)) started = await begin(() => operations.movement.start(target, how))
-    if (!started && landing && await land()) started = await begin(() => operations.movement.start(target, how))
-    if (!started && landing && offGrid(getFeet()) && await stepOff(target)) started = await begin(() => operations.movement.start(target, how))
+    const started = await normalizeFootOrigin({
+      target,
+      startWalk: () => begin(() => operations.movement.start(target, how)),
+      readFailure: () => ({ said, why }),
+      getFeet,
+      offGrid,
+      freeBody,
+      footing,
+      stepOff,
+      land
+    })
     if (!started) return false
     await sleep(50)
     await until(() => !['moving', 'settling'].includes(getMotion()?.phase), 12000)

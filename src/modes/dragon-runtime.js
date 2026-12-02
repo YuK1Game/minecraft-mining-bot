@@ -280,6 +280,10 @@ function createDragonRuntime (ports) {
     delete shared.dragonHomeWalk; delete shared.dragonHomeInner
     return dropped.join('・')
   }, onStall: ({ code = 'NO_PROGRESS' } = {}) => {
+    if (ledger.goal()?.key === 'early.base_finish') {
+      const handoff = require('./house/waterguard-defer').deferWaterguardOnStall(stepRecord, shared)
+      if (handoff.deferred) ports.log?.('遠征: 拠点拡張（early.base_finish）の進捗が止まったため、閉じた拠点を維持したまま次の採掘・装備目標を先に進め、次回帰還時に再開します。')
+    }
     void incidents.capture({ source: 'expedition', code, reason: '進捗が止まったため診断スナップショットを保存し、選択を捨てて決め直します。', stage: stepRecord?.stage ?? null })
   } })
   // The goal the expedition works toward now; null while it cannot be told (nothing received yet).
@@ -337,7 +341,15 @@ function createDragonRuntime (ports) {
   const standstill = {
     // The wait a step was left in is dropped (dragon-retry.js); a step that runs is not touched by it.
     look: () => { if (!expedition.owns()) return false; expedition.reconsider(); return true },
-    decide: report => expedition.owns() && progress.decideNow(String(report?.elapsedSec ?? '?') + ' 秒'),
+    decide: report => {
+      if (!expedition.owns()) return false
+      const ok = progress.decideNow(String(report?.elapsedSec ?? '?') + ' 秒')
+      if (ok && ledger.goal()?.key === 'early.base_finish' && (ledger.goal()?.decisions ?? 0) >= 3) {
+        const handoff = require('./house/waterguard-defer').deferWaterguardOnStall(stepRecord, shared)
+        if (handoff.deferred) ports.log?.('遠征: 拠点拡張（early.base_finish）で立ち止まりが重なったため、閉じた拠点を維持したまま次の採掘・装備目標を先に進めます。')
+      }
+      return ok
+    },
     capture: report => { void incidents.capture({ source: 'standstill', code: 'STANDSTILL', reason: String(report?.reason ?? ''), stage: stepRecord?.stage ?? null, extra: { cause: report?.cause ?? null, ops: report?.ops ?? null, seconds: report?.elapsedSec ?? null, run: expedition.runState() } }); return true },
     aside: (report, turn) => expedition.owns() && raw()?.dimension === 'overworld' && require('./standstill-aside').request(shared, { turn, reason: report?.reason, now }),
     // A wait on purpose where the Bot stands (the night under cover, the covered pit while health comes back).

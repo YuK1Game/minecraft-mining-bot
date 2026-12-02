@@ -1,14 +1,17 @@
 {
-  "note": "Bytes without carriage returns, lowered after the 2026-11-26 status and persistence extraction. npm run check reports growth beyond these. Lower a value after moving code out; do not raise one to fit new code.",
+  "note": "Bytes without carriage returns, lowered after the 2026-12-02 working-state extraction and expanded to guard core movement/operations files. npm run check reports growth beyond these. Lower a value after moving code out; do not raise one to fit new code.",
   "files": {
-    "src/runtime.js": 342000,
-    "src/quarry/quarry-job.js": 248500,
-    "src/safety/idle-safety.js": 41445,
-    "src/runtime/idle-safety-runtime.js": 76500,
-    "src/quarry/storage/quarry-portable-storage.js": 49989,
+    "src/runtime.js": 340600,
+    "src/quarry/quarry-job.js": 248300,
+    "src/runtime/runtime-operations.js": 81300,
+    "src/movement/navigation.js": 80900,
+    "src/movement/guarded-route.js": 78200,
+    "src/runtime/idle-safety-runtime.js": 76200,
+    "dashboard/index.html": 75280,
     "src/survival/runner.js": 62723,
+    "src/quarry/storage/quarry-portable-storage.js": 49989,
+    "src/safety/idle-safety.js": 41445,
     "src/safety/idle-safety-escape.js": 14792,
-    "src/quarry/storage/quarry-portable-store.js": 9119,
-    "dashboard/index.html": 75306
+    "src/quarry/storage/quarry-portable-store.js": 9119
   }
 }
