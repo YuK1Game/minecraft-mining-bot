@@ -53,7 +53,8 @@ function throwable (inventory) {
     // More than two of one kind and tier: the two with the most uses stay (live 2026-12-03 04:20 JST, 13 stone pickaxes
     // filled the bag and nothing could be thrown).
     for (const tier of new Set(tools.map(item => tierOf(item.name)))) {
-      const same = tools.filter(item => tierOf(item.name) === tier).sort((a, b) => (usesOf(b) ?? 0) - (usesOf(a) ?? 0))
+      // Only picks whose uses were received count here; an unreceived one is neither kept nor thrown by this rule.
+      const same = tools.filter(item => tierOf(item.name) === tier && usesOf(item) != null).sort((a, b) => (usesOf(b) ?? 0) - (usesOf(a) ?? 0))
       for (const item of same.slice(2)) out.set(item.slot, { slot: item.slot, name: item.name, count: item.count })
     }
   }
