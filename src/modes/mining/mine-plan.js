@@ -420,7 +420,7 @@ function observedSurfaceY (site, radius, read) {
   return { y: site.surfaceY, ready: false }
 }
 
-async function planMine ({ world, getState, origin, resource = 'raw_iron', targetCount = 1, width = null, length = null, sizes = SIZES, searchRadius = 8, upperYs = [16, 32, 48], maxLowerLevels = 2,
+async function planMineSized ({ world, getState, origin, resource = 'raw_iron', targetCount = 1, width = null, length = null, sizes = SIZES, searchRadius = 8, upperYs = [16, 32, 48], maxLowerLevels = 2,
   maxCandidates = MAX_CANDIDATES, maxWork = 16000000, yieldNow = immediate, requestSections = null, maxCells = 1500000, survey: suppliedSurvey = null, isProtected = () => false } = {}, { signal } = {}) {
   const state = getState?.(), scope = mineWorldScope(state), liveScope = mineLiveScope(state)
   if (!scope || !liveScope || !origin || !['x', 'y', 'z'].every(axis => Number.isFinite(origin[axis]))) return { status: 'blocked', code: 'MINE_SCOPE_UNKNOWN' }
@@ -555,6 +555,19 @@ async function planMine ({ world, getState, origin, resource = 'raw_iron', targe
 // 8: layer capabilities, bounded extensions and progressive main/branch order;
 // required-prefix work includes only the shared initial chest commission.
 // 9: an entrance may be dug level out of natural rock or soil, and only what a retired site dug is kept off.
-const PLAN_RULES = 9
+// 10: a centre with no safe 128-block layout is planned at 64 blocks.
+const PLAN_RULES = 10
+
+// A 128-block site in ground full of water, gravel and caves met one in every one of its twelve layouts: every centre
+// round the home answered MINE_NO_SAFE_RESOURCE_PLAN, visited twice over (live 2026-12-02 23:45 - 2026-12-03 00:48 JST).
+// Until hazards beside the corridors are filled and used (user 2026-12-03 01:11 JST, 「危ない所を埋めて使う」), a centre
+// with no safe 128-block layout is tried at 64 blocks (01:17 JST, 「あなたがベストと思う対応をして」).
+const SMALLER_SIZES = Object.freeze([64])
+async function planMine (options = {}, run = {}) {
+  const planned = await planMineSized(options, run)
+  if (planned.status !== 'blocked' || planned.code !== 'MINE_NO_SAFE_RESOURCE_PLAN' || options.width != null || options.length != null || options.sizes != null || options.survey != null) return planned
+  const smaller = await planMineSized({ ...options, sizes: SMALLER_SIZES }, run)
+  return smaller.status === 'planned' || smaller.status === 'observing' ? smaller : { ...planned, diagnostics: { ...planned.diagnostics, smaller: smaller.diagnostics ?? { code: smaller.code } } }
+}
 
 module.exports = { planMine, evaluateMineGeometry, lowerLevels, resourceName, withClosed, PLAN_RULES, DIAMOND_PREFERRED_Y }
