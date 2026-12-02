@@ -143,22 +143,33 @@ async function roofAccess (options) {
   const overShaft = !up && !!feet && Math.floor(feet.x) === layout.column.x && Math.floor(feet.z) === layout.column.z
   const inHatch = overShaft && Math.abs(feet.y - layout.hatch.position.y) < 0.75
   const onShaftTop = overShaft && Math.abs(feet.y - layout.roof.y) <= 1.2
-  if (!model.standing(layout.hatch, getBlock) || !inHatch && !onShaftTop && !await walkTo(ctx, landing)) return false
+  // Which part of the ladder way failed, in the log (once a minute per part): from the open hatch the way down said
+  // nothing at all for an hour, and whether the hatch, its toggle or the ladder move refused could not be told (live
+  // 2026-12-02 17:18-18:30 JST, feet (15339.52, 84, 11514.43)).
+  const fail = why => {
+    const now = Date.now(), key = `${direction}:${why}`
+    if (!(roofAccessSaid.get(key) > now - 60000)) { roofAccessSaid.set(key, now); const at = getFeet(); ctx.log?.(`プレイヤーモード: はしごで屋上を${up ? '上がれません' : '下りられません'}（${why}、足元 ${at ? `${Math.floor(at.x)}, ${Math.floor(at.y)}, ${Math.floor(at.z)}` : '?'}）`) }
+    return false
+  }
+  if (!model.standing(layout.hatch, getBlock)) return fail('ハッチを確認できません')
+  if (!inHatch && !onShaftTop && !await walkTo(ctx, landing)) return fail('乗り口まで歩けません')
   // The dry collar hides the hatch from the neighbouring ground landing.
   // Its line is visible from the centre of the supported, dry ladder shaft.
   const shaftGround = { x: layout.column.x + 0.5, y: origin.y + 1, z: layout.column.z + 0.5 }
-  if (up && !await walkTo(ctx, shaftGround)) return false
+  if (up && !await walkTo(ctx, shaftGround)) return fail('縦穴の下まで歩けません')
   const climbTarget = up ? target : shaftGround
   const hatchIs = open => { const block = read(getBlock, layout.hatch.position); return model.standing(layout.hatch, getBlock) && [open, Number(open)].includes(bit(block.properties?.open_bit)) }
   try {
-    if (!hatchIs(true) && await useBlock({ action: 'toggle', position: layout.hatch.position, open: true }) === false) return false
-    if (!await waitFor(() => hatchIs(true), ctx)) return false
+    if (!hatchIs(true) && await useBlock({ action: 'toggle', position: layout.hatch.position, open: true }) === false) return fail('ハッチを開けられません')
+    if (!await waitFor(() => hatchIs(true), ctx)) return fail('ハッチが開いたと確認できません')
     const moved = await ladderMove({ column: layout.column, from: { ...getFeet() }, to: climbTarget })
-    if (ctx.aborted() || moved?.status !== 'completed' || moved.serverConfirmed !== true || !near(getFeet(), climbTarget)) return false
-    if (await useBlock({ action: 'toggle', position: layout.hatch.position, open: false }) === false) return false
+    if (ctx.aborted()) return false
+    if (moved?.status !== 'completed' || moved.serverConfirmed !== true || !near(getFeet(), climbTarget)) return fail(`はしごの移動 ${String(moved?.code ?? moved?.reason ?? moved?.status ?? (moved === undefined ? 'なし' : '?')).slice(0, 80)}`)
+    if (await useBlock({ action: 'toggle', position: layout.hatch.position, open: false }) === false) return fail('ハッチを閉められません')
     return await waitFor(() => hatchIs(false), ctx) && (up || await walkTo(ctx, target))
-  } catch { return false }
+  } catch (error) { return fail(String(error?.code ?? error?.message ?? error).slice(0, 80)) }
 }
+const roofAccessSaid = new Map()
 
 async function crossWaterguard (options) {
   if (starter.isStarter(options.origin)) return starterAccess.cross(options)
