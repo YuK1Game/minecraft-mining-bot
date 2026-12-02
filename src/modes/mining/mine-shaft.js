@@ -345,6 +345,37 @@ async function waitDescentLanding (ctx, targetY) {
   return !!feet && Math.abs(feet.y - targetY) <= 0.15
 }
 
+// The entrance planned out of a hillside (mine-plan.js `entranceDig`, user 2026-12-02 22:57 JST): its rock and soil are
+// dug from the top down, from a stand on the entrance's own open columns (the approach is open by plan).
+const ENTRANCE_ROUNDS=40
+async function clearEntrance (ctx,branch) {
+  const shaft=branch.plan.shaft,cells=shaft.entranceClear,triedStands=new Set()
+  const columns=[...shaft.columns,shaft.approach,shaft.topLanding,shaft.entryTorch?.position].filter(Boolean).map(p=>({x:Math.floor(p.x),z:Math.floor(p.z)}))
+  for(let round=0;round<ENTRANCE_ROUNDS;round++){
+    if(!live(ctx))return stopped()
+    const feet=ctx.getFeet()
+    if(!feet)return blocked('MINE_POSITION_UNKNOWN','入口を掘る位置を受信します。','position_changed')
+    const left=cells.filter(p=>!open(at(ctx,p))).sort((a,b)=>b.y-a.y || Math.hypot(a.x+0.5-feet.x,a.z+0.5-feet.z)-Math.hypot(b.x+0.5-feet.x,b.z+0.5-feet.z))
+    if(!left.length)return {...results.completed('MINE_ENTRANCE_CLEAR'),serverConfirmed:true}
+    const target=left.find(p=>ctx.hands?.canMine?.(p))
+    if(target){
+      if(round===0)ctx.log?.(`採掘場: 入口を平らにするため、${left.length} マスの土や石を掘ります`)
+      const out=await digCell(ctx,branch,target)
+      if(!received(out))return out
+      triedStands.clear()
+      continue
+    }
+    const stands=columns.filter(c=>open(at(ctx,here(c,shaft.topY))) && open(at(ctx,here(c,shaft.topY+1))) && solid(at(ctx,here(c,shaft.topY-1))))
+      .map(c=>({x:c.x+0.5,y:shaft.topY,z:c.z+0.5})).filter(p=>!triedStands.has(key(p)) && !feetAt(ctx,p))
+      .sort((a,b)=>Math.hypot(a.x-left[0].x,a.z-left[0].z)-Math.hypot(b.x-left[0].x,b.z-left[0].z))
+    if(!stands.length)return blocked('MINE_ENTRANCE_DIG_REFUSED',`入口の (${key(left[0])}) に届く足場がありません。`,'position_changed')
+    triedStands.add(key(stands[0]))
+    const walked=await walkCell(ctx,branch,stands[0],'shaft_entry')
+    if(!received(walked) && !['MINE_WALK_REFUSED','MINE_POSITION_UNCONFIRMED'].includes(walked.code))return walked
+  }
+  return blocked('MINE_ENTRANCE_DIG_ROUNDS','入口の掘削をいったん区切って再確認します。','position_changed')
+}
+
 // Direct-down 1x1 shaft construction (user spec 2026-11-27):
 // 1. Verify enough ladders for every unplaced rung down to target.y are carried.
 // 2. Verify received rock (no voids/liquids) down the 1x1 ladder column to target.y - 1.
@@ -364,6 +395,10 @@ async function ensureShaft (ctx,branch,layer) {
     if(backing?.known===true && (!shaftEntryBackingUsable(backing) || shaftEntryBackingSupportable(p=>at(ctx,p),backingPos)===false)){
       return blocked('MINE_SHAFT_ENTRY_BACKING_BLOCKED','最初のはしごを支える位置を安全に使えません。')
     }
+  }
+  if(!branch.shaft.entry && shaft.entranceClear?.length){
+    const out=await clearEntrance(ctx,branch)
+    if(!received(out))return out
   }
   if(!branch.shaft.entry && shaft.entryTorch){
     const to=topStand(plan),moved=await walkCell(ctx,branch,to,'shaft_entry')
