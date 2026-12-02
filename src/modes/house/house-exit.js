@@ -9,7 +9,7 @@
 // the stand inside the door, then the stand outside it.
 const { doorOf, doorStands } = require('./house-door')
 const { isWaterguardOrigin } = require('./waterguard-blueprint')
-const { waterguardInside } = require('./waterguard-access')
+const { waterguardInside, waterguardRoom } = require('./waterguard-access')
 
 const SIZE = 7, HEIGHT = 5
 
@@ -25,8 +25,32 @@ function inside (origin, feet) {
 // the trip from under the roof found no relay for eight minutes). Then the
 // route that digs, stacks and bridges (`build`, modes/player-build-walk.js)
 // takes the Bot to the first cell outside, in front of the door.
+// The porch between the two iron doors of the waterguard expansion lies outside the first (starter) home, so a trip
+// from there never asked for a door: the outer door's button on the porch side comes late in the build, the dig-and-stack
+// way does not pass doors, and every trip ended in 「掘る・積む道もありません（NO_BUILD_ROUTE・調べたマス 18）」 (live
+// 2026-12-02 14:09 JST, feet (15337.5, 79, 11519.6), the outer door's porch button not yet placed). From the porch
+// the Bot leaves by the outer door when it can, and otherwise goes back through the inner door into the room, from
+// where the way over the walls is open.
+const finalOrigin = origin => { const { constructionStage, ...rest } = origin; return rest }
+function inPorch (origin, feet) {
+  if (!feet || !isWaterguardOrigin(origin)) return false
+  const final = finalOrigin(origin)
+  return waterguardInside(final, feet) && !waterguardRoom(final, feet) && !(origin.constructionStage === 'starter' && inside(origin, feet))
+}
+async function leavePorch ({ origin, getFeet, door, log }) {
+  if (!inPorch(origin, getFeet())) return false
+  const final = finalOrigin(origin)
+  try { if (await door({ direction: 'leave', origin: final }) && !inPorch(origin, getFeet()) && !waterguardInside(final, getFeet())) return 'out' } catch {}
+  let back = false
+  try { back = await door({ direction: 'enter', origin: final }) } catch {}
+  log(back ? 'プレイヤーモード: 水守の倉庫の扉の間から外へ出られないため、内扉から部屋へ戻りました' : 'プレイヤーモード: 水守の倉庫の扉の間から出られません')
+  return 'back'
+}
+
 async function leaveHouse ({ house, getFeet, getBlock, walk, door = async () => true, why = () => null, build = null, log = () => {} }) {
   const origin = house?.origin
+  const porch = await leavePorch({ origin, getFeet, door, log })
+  if (porch) return porch === 'out'
   if (!inside(origin, getFeet())) return false
   if (isWaterguardOrigin(origin)) {
     let passed = false
@@ -53,4 +77,4 @@ async function leaveHouse ({ house, getFeet, getBlock, walk, door = async () => 
   return out
 }
 
-module.exports = { leaveHouse, inside }
+module.exports = { leaveHouse, inside, inPorch }
