@@ -1,0 +1,36 @@
+'use strict'
+// A waterlogged corner wall runs out sideways (src/modes/house/waterguard-blueprint.js `spillCells`). Live 2026-12-02
+// 19:35-19:57 JST: the corner wall (15325, 79, 11505) was watered with the plot's rim open beside it at y +1, its water
+// ran down the slope west of the plot, and the Bot stood in the stream for twenty-five minutes unable to walk.
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const model = require('../src/modes/house/waterguard-blueprint')
+const site = require('../src/modes/house/waterguard-site')
+
+const origin = { x: 0, y: 64, z: 0, blueprint: model.ID, rotation: 0 }
+const key = p => `${p.x},${p.y},${p.z}`
+function world () {
+  const p = model.plan(origin), cells = new Map()
+  for (const c of p.cells) cells.set(key(c.position), { known: true, name: c.nativeItem, boundingBox: 'block', properties: {}, extra: [] })
+  const getBlock = (x, y, z) => cells.get(`${x},${y},${z}`) ?? { known: true, name: y <= 64 ? 'minecraft:stone' : 'minecraft:air', boundingBox: y <= 64 ? 'block' : 'empty', properties: {}, extra: [] }
+  return { p, cells, getBlock, put: (at, name) => cells.set(key(at), { known: true, name, boundingBox: 'block', properties: {}, extra: [] }) }
+}
+
+test('where a watered corner wall\'s water runs out of the plot, the plot\'s preparation curbs it before any other step', () => {
+  const w = world(), step = w.p.byId.get('water:wall-0-1-0')
+  assert.deepEqual(model.spillCells(step, w.getBlock, w.p).map(s => key(s.position)), ['-1,65,0', '0,65,-1'])
+  assert.deepEqual(site.preparationSteps(origin, w.getBlock).steps.filter(s => s.curb), [], 'nothing runs yet: nothing to curb')
+  // Watered, its water runs out on both sides.
+  const run = { known: true, name: 'minecraft:flowing_water', boundingBox: 'empty', properties: { liquid_depth: 1 }, extra: [] }
+  const wet = { ...w.getBlock(0, 65, 0), extra: [{ known: true, name: 'minecraft:water', properties: { liquid_depth: 0 } }] }
+  w.cells.set('0,65,0', wet); w.cells.set('-1,65,0', run); w.cells.set('0,65,-1', run)
+  assert.equal(model.standing(step, w.getBlock), true)
+  const curbs = site.preparationSteps(origin, w.getBlock).steps.filter(s => s.curb)
+  assert.ok(['-1,65,0', '0,65,-1'].every(k => curbs.some(s => key(s.position) === k)), JSON.stringify(curbs.map(s => s.id)))
+  assert.ok(curbs.every(s => s.kind === 'ground' && s.nativeItem === 'minecraft:cobblestone'))
+  w.put({ x: -1, y: 65, z: 0 }, 'minecraft:cobblestone'); w.put({ x: 0, y: 65, z: -1 }, 'minecraft:cobblestone')
+  assert.deepEqual(model.spillCells(step, w.getBlock, w.p), [])
+  // A stair of the outer armour shows its full back to the outside: never curbed.
+  assert.deepEqual(model.spillCells(w.p.byId.get('water:stairs-1-1-0'), w.getBlock, w.p), [])
+})
+

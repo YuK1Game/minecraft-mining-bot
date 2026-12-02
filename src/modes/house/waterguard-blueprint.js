@@ -268,6 +268,35 @@ function sealedPocket (read, start) {
   return true
 }
 
+// Where a waterlogged cell's water would run out of the build: an open cell beside it or under it that is no cell of the
+// blueprint, outside the footprint or under the floor, and not a small sealed pocket. The corner wall (local 0, 1, 0)
+// was watered with the rim beside it open at y +1, and its water ran over the rim and down the slope west of the plot,
+// where the Bot stood in it for twenty-five minutes unable to walk (live 2026-12-02 19:35-19:57 JST, the stream from
+// (15325, 79, 11505) down to (15317, 69, 11505)). Those cells are curbed with cobblestone by the plot's preparation
+// (waterguard-site.js), which runs before any other step; unknown ones are reported as unknown.
+const FOOTPRINT = new Set(BLUEPRINT.footprint.xz_cells.map(([x, z]) => `${x},${z}`))
+const SPILL = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]]
+const cellKeys = new WeakMap()
+function spillCells (step, getBlock, prepared) {
+  // Walls only: a wall is a post, open on every side, and its water ran out sideways (live, above). A stair of the outer
+  // armour shows its full back to the outside; no stair has been seen to run out, and curbing all 183 would wall the
+  // building in.
+  if (step.kind !== 'waterlog' || !step.local || !/_wall$/.test(step.expectedCells?.[0]?.nativeItem ?? '')) return []
+  const read = p => getBlock(p.x, p.y, p.z)
+  if (!cellKeys.has(prepared)) cellKeys.set(prepared, new Set(prepared.cells.map(c => key(c.position))))
+  const own = cellKeys.get(prepared), out = []
+  for (const [dx, dy, dz] of SPILL) {
+    const local = { x: step.local.x + dx, y: step.local.y + dy, z: step.local.z + dz }
+    if (FOOTPRINT.has(`${local.x},${local.z}`) && local.y >= 0) continue
+    const at = transform(local, prepared.origin), found = read(at)
+    if (own.has(key(at))) continue
+    if (found?.known !== true) { out.push({ position: at, unknown: true }); continue }
+    const runs = /^minecraft:(?:air|cave_air|void_air|water|flowing_water)$/.test(found.name ?? '') && Array.isArray(found.extra) && found.extra.length === 0
+    if (runs && !sealedPocket(read, at)) out.push({ position: at, unknown: false })
+  }
+  return out
+}
+
 function environmentReady (step, getBlock, prepared) {
   const read = p => getBlock(p.x, p.y, p.z)
   if (step.kind !== 'waterlog') return true
@@ -310,4 +339,4 @@ function inspect (getBlock, origin = ZERO, options = {}) {
   return { id: ID, hash: HASH, totalCells: p.cells.length, placementCount: p.placements.length, waterloggingCount: p.waterlogging.length, toggleCount: p.toggles.length, placed: p.placements.filter(s => standing(s, getBlock)).length, waterlogged: p.waterlogging.filter(s => standing(s, getBlock)).length, configured: p.toggles.filter(s => standing(s, getBlock)).length, unknown: p.cells.filter(c => getBlock(c.position.x, c.position.y, c.position.z)?.known !== true).length, missing, unsettled, geometryComplete: missing.length === 0 && unsettled.length === 0, containerVerificationRequired: true }
 }
 
-module.exports = { sealedPocket, BLUEPRINT, ID, HASH, LEGACY_HASHES, isCompatibleHash, isWaterguardOrigin, transform, direction, plan, placements: (origin, rotation) => plan(origin, rotation).placements, waterloggingSteps: (origin, rotation) => plan(origin, rotation).waterlogging, steps: (origin, rotation) => plan(origin, rotation).steps, chestPairs: (origin, rotation) => plan(origin, rotation).chestPairs, assemblies: (origin, rotation) => plan(origin, rotation).assemblies, matchesCell, propertiesFor, nativeName, waterState, standing, stepMatches: standing, ready, remaining, inspect }
+module.exports = { sealedPocket, spillCells, BLUEPRINT, ID, HASH, LEGACY_HASHES, isCompatibleHash, isWaterguardOrigin, transform, direction, plan, placements: (origin, rotation) => plan(origin, rotation).placements, waterloggingSteps: (origin, rotation) => plan(origin, rotation).waterlogging, steps: (origin, rotation) => plan(origin, rotation).steps, chestPairs: (origin, rotation) => plan(origin, rotation).chestPairs, assemblies: (origin, rotation) => plan(origin, rotation).assemblies, matchesCell, propertiesFor, nativeName, waterState, standing, stepMatches: standing, ready, remaining, inspect }

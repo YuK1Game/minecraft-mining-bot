@@ -242,6 +242,20 @@ function preparationSteps (origin, getBlock) {
       }
     }
   }
+  // Curbs: where the water of a watered wall of the build is seen running out of the plot (blueprint `spillCells`), the
+  // cell it runs into is filled with cobblestone, into the running water. Each needs a block under it.
+  const prepared = model.plan(origin)
+  for (const step of prepared.waterlogging) {
+    if (!model.standing(step, getBlock)) continue
+    for (const spill of model.spillCells(step, getBlock, prepared)) {
+      const at = spill.position
+      if (spill.unknown || planned.has(key(at)) || !flowing(getBlock(at.x, at.y, at.z))) continue
+      const below = getBlock(at.x, at.y - 1, at.z)
+      if (!ground(below) && !(below?.known === true && below.name === 'minecraft:cobblestone' && below.boundingBox === 'block') && !planned.has(key({ ...at, y: at.y - 1 }))) continue
+      result.push({ id: `ground:${key(at)}`, kind: 'ground', item: 'cobblestone', nativeItem: 'minecraft:cobblestone', position: at, cells: [at], component: 'site.ground', stage: 'B0', curb: true })
+      planned.add(key(at))
+    }
+  }
   return { steps: result, blocked: null }
 }
 
