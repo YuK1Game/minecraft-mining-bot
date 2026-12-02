@@ -156,3 +156,22 @@ test('a stand a few blocks over does not reopen the deferred candidates of a spe
   f.setFeet({ x: feet.x + 1, y: feet.y, z: feet.z + 1 })
   for (let i = 0; i < 3; i++) assert.equal((await tick(f)).result.code, 'MINE_OBSERVATION_EXHAUSTED')
 })
+
+// Live 2026-12-02 21:48-21:59 JST: a deferred candidate taken up again for new evidence sent the search on from its
+// index over all the deferred ones after it (index 22 back to 15, 31 deferred), and the visits never came.
+test('a deferred candidate taken up again is one candidate: the search goes back to its end, not into a new sweep', async () => {
+  const f = observationWorld({ index: 0 }); walled(f)
+  assert.equal((await spend(f)).result.code, 'MINE_OBSERVATION_EXHAUSTED')
+  const search = f.ctx.memory.early.mine.search, deferred = Object.keys(search.deferred).length
+  for (let round = 0; round < 4; round++) {
+    // The next chunk over and back: received ground on both sides.
+    f.setFeet({ x: round % 2 ? 0.5 : 16.5, y: 64, z: 0.5 })
+    const indices = []
+    let out
+    for (let i = 0; i < 40; i++) { out = await tick(f); indices.push(search.index); if (out.result?.code === 'MINE_OBSERVATION_EXHAUSTED') break }
+    assert.equal(out.result.code, 'MINE_OBSERVATION_EXHAUSTED', `round ${round}: ${indices}`)
+    for (let i = 1; i < indices.length; i++) if (indices[i] !== indices[i - 1]) assert.ok(indices[i] === 9 || indices[i - 1] === 9, `round ${round}: a sweep ${indices}`)
+    assert.equal(Object.keys(search.deferred).length, deferred)
+    if (round >= 2) assert.ok(indices.every(index => index === 9), `round ${round}: taken up again past its limit ${indices}`)
+  }
+})

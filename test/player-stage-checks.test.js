@@ -38,3 +38,12 @@ test('diamond progress follows its actual layer and never counts the shallow iro
   assert.equal(rows().find(row => row.label.startsWith('3.')).status, 'done')
   assert.match(rows().find(row => row.label.startsWith('いま採掘場')).label, /Y-55/)
 })
+
+test('a closed Waterguard shell is not shown as the finished second stage while B2-B4 remain', () => {
+  const playerWaterguard = { stage: 'B2', origin: { x: 1, y: 2, z: 3 }, observed: { placements: 906, total: 2000 }, starter: { ready: true, upgrade: { started: true, completed: true } } }
+  const rows = stageChecks({ id: 'base', reached: false }, [], null, {}, { shared: { waterguardAutoBuild: true, playerWaterguard } })
+  const row = label => rows.find(entry => entry.label.startsWith(label))
+  assert.equal(row('2. 同じ場所').status, 'pending')
+  assert.match(row('2. 同じ場所').value, /外壁と入口まで完成・いま B2/)
+  assert.match(row('水守の倉庫').value, /^2段階目: 外壁と入口は完成・いま B2 設備と収納・906 \/ 2000 手$/)
+})

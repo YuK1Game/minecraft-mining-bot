@@ -86,13 +86,25 @@ function observationCells(planned){
 // few seconds, no trip).
 const candidateEvidence=(ctx,wait,near='cell')=>JSON.stringify([observationSignature(ctx,[...wait.cells,...(wait.observation?.frontier??[])]),near&&ctx.getFeet()&&(near==='cell'?Object.fromEntries(Object.entries(ctx.getFeet()).map(([k,v])=>[k,Math.floor(v)])):{cx:Math.floor(ctx.getFeet().x/16),cz:Math.floor(ctx.getFeet().z/16)})])
 
+// A settled candidate hands the search to the next one that is neither deferred nor rejected. A deferred candidate
+// taken up again (new evidence, or its visit) is one candidate, not the start of a new sweep: search.index+1 walked
+// the 30 deferred ones after it again, each deferred anew, a stand change at the end took one up again, and the visits
+// of the spent search never came (live 2026-12-02 21:48-21:59 JST: index 22 back to 15, 31 deferred, no trip).
+function advance(search,from,candidateCount){
+  let next=from+1
+  while(next<candidateCount && (search.deferred?.[next] || search.rejected?.[next]))next++
+  search.index=next
+}
+// Each deferred candidate is taken up again for new evidence at most this many times; after that only its visit.
+const MAX_REVISITS=2
+
 async function observeSite(ctx,search,wait,offsets){
   const before=scope(ctx),out=await observeCandidate(ctx,wait,{cells:wait.cells,reason:wait.code,travel:withinWalk(ctx,search,offsets[wait.index])})
   if(!live(ctx,before))return {result:stopped()}
   if(out.defer){
     search.deferred??={}
     search.deferred[wait.index]={...wait,signature:candidateEvidence(ctx,wait,withinWalk(ctx,search,offsets[wait.index])&&'chunk'),deferCode:out.result.code}
-    delete search.wait;search.index=wait.index+1
+    delete search.wait;advance(search,wait.index,offsets.length)
   }else if(out.changed){delete search.wait;delete search.deferred?.[wait.index]}
   if(!await save(ctx,null,before))return {result:blocked('MINE_CHECKPOINT','採掘候補の観測結果を保存します。','owner_released')}
   return {result:out.defer || out.changed?{...out.result,retry:{kind:'now'}}:out.result}
@@ -188,13 +200,13 @@ async function nextMine(ctx,resource,targetHeld){
     // An unrelated packet does not reset exhausted walk/request budgets.
     // Revisit only a deferred candidate whose own missing-cell evidence
     // changed. An unknown column cannot monopolise the remaining candidates.
-    const offsets=siteOffsets(sites),ready=Object.values(search.deferred??{}).find(wait=>wait.signature!==candidateEvidence(ctx,wait,withinWalk(ctx,search,offsets[wait.index])&&'chunk'))
+    const offsets=siteOffsets(sites),ready=Object.values(search.deferred??{}).find(wait=>(wait.revisits??0)<MAX_REVISITS && wait.signature!==candidateEvidence(ctx,wait,withinWalk(ctx,search,offsets[wait.index])&&'chunk'))
     if(!ready){
       // Nothing brings the terrain of a far centre here: go to each deferred centre once (mine-site-visit.js).
       const visit=await visitDeferred(ctx,search,siteOffsets(sites))
       return visit??{result:blocked('MINE_OBSERVATION_EXHAUSTED',`周囲${candidateCount}か所の観測候補を確認しました。安全に進めない候補は保留し、対象の地形受信が変わるまで待ちます。`)}
     }
-    search.index=ready.index;search.wait={...ready,revision:null};delete search.deferred[ready.index]
+    search.index=ready.index;search.wait={...ready,revision:null,revisits:(ready.revisits??0)+1};delete search.deferred[ready.index]
   }
   const entranceReceipt=world.observeTerrain?.()
   const found=entranceReceipt?entranceReceipt.run(()=>originAt(ctx,search.index,sites,search.origin)):originAt(ctx,search.index,sites,search.origin)
@@ -213,11 +225,11 @@ async function nextMine(ctx,resource,targetHeld){
     const cells=found.unknown??observationCells(planned)
     if(cells.length){
       const previous=search.wait?.index===search.index?search.wait:search.deferred?.[search.index]
-      search.wait={revision,requestKey,index:search.index,code:planned.code??'MINE_PLAN_PENDING',cells,terrainReceiptId:rememberPlanEvidence(world,planned.terrainReceipt),...(previous?.observation?{observation:previous.observation}:{})}
+      search.wait={revision,requestKey,index:search.index,code:planned.code??'MINE_PLAN_PENDING',cells,terrainReceiptId:rememberPlanEvidence(world,planned.terrainReceipt),...(previous?.observation?{observation:previous.observation}:{}),...(previous?.revisits?{revisits:previous.revisits}:{})}
       return observeSite(ctx,search,search.wait,siteOffsets(sites))
     }else if(rejectsSite(planned)){
       rejectSite(ctx,search,planned,candidateCount)
-      delete search.wait;search.index++
+      delete search.wait;advance(search,search.index,candidateCount)
       if(search.index>=candidateCount)search.exhaustedRevision=revision
     }else{
       return {result:planned.status==='cancelled'?stopped():blocked(planned.code??'MINE_PLAN_PENDING','採掘候補を保持し、観測・計算の条件を確認します。','owner_released')}
@@ -227,7 +239,7 @@ async function nextMine(ctx,resource,targetHeld){
   }
   if(sites.some(site=>site.plan.id===planned.plan.id)){
     rejectSite(ctx,search,{code:'MINE_SITE_ALREADY_USED'},candidateCount)
-    search.index++;delete search.wait
+    delete search.wait;advance(search,search.index,candidateCount)
     if(search.index>=candidateCount)search.exhaustedRevision=revision
     await save(ctx,null)
     return {result:blocked('MINE_SITE_ALREADY_USED','使い終えた採掘範囲を除外し、別の範囲を確認します。','now')}

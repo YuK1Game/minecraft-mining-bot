@@ -47,7 +47,7 @@ async function visitDeferred (ctx, search, offsets) {
     }
   }
   search.index = index
-  search.wait = { revision: null, requestKey: wait.requestKey, index, code: wait.code, cells: wait.cells }
+  search.wait = { revision: null, requestKey: wait.requestKey, index, code: wait.code, cells: wait.cells, ...(wait.revisits ? { revisits: wait.revisits } : {}) }
   delete search.deferred[index]
   if (!await save(ctx, null, before)) return { result: blocked('MINE_CHECKPOINT', '採掘候補に着いた記録を保存します。', 'owner_released') }
   ctx.log?.(`プレイヤーモード: ${name} の場所に着きました。ここで受信した地形から採掘場を計画し直します`)
