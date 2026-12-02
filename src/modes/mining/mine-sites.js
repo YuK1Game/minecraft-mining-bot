@@ -12,7 +12,7 @@ const { at,air,solid,count,scope,live,received,save,blocked,stopped,results }=re
 const { enterMine,leaveMine }=require('./mine-route')
 const { insideMine }=require('./mine-location')
 const { observeCandidate,observationSignature,MAX_WAITS }=require('./mine-observation')
-const { visitDeferred,centreOf,withinWalk }=require('./mine-site-visit')
+const { visitDeferred,visitUnknownCells,centreOf,withinWalk }=require('./mine-site-visit')
 const { rememberPlanEvidence,planEvidenceCurrent,rejectsSite }=require('./mine-plan-evidence')
 const MAX_BYTES=900000
 const OFFSETS=[[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[-1,-1],[1,-1]]
@@ -108,7 +108,12 @@ async function observeExtension(ctx,branch,search){
     if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','採掘場へ戻った後の観測状態を保存します。','owner_released')
     return results.partial('MINE_OBSERVATION_RECEIVED',{evidence:entered.evidence})
   }
-  if(search.deferred && search.signature===candidateEvidence(ctx,search))return blocked('MINE_OBSERVATION_EXHAUSTED','既設の上層を保持しています。下層の受信が変わるまで観測移動を繰り返しません。')
+  if(search.deferred && search.signature===candidateEvidence(ctx,search)){
+    // Cells too far to be received from the mine: once over them (mine-site-visit.js visitUnknownCells).
+    const visit=await visitUnknownCells(ctx,branch,search.cells)
+    if(visit){if(!live(ctx,before))return stopped();if(visit.status==='partial')delete branch.extensionSearch;if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','下層の観測結果を保存します。','owner_released');return visit}
+    return blocked('MINE_OBSERVATION_EXHAUSTED','既設の上層を保持しています。下層の受信が変わるまで観測移動を繰り返しません。')
+  }
   // A lower survey can start while the Bot is underground. Use the existing
   // confirmed return route before any surface observation, never a direct
   // walk through the shaft, and never while construction/refill debt remains.

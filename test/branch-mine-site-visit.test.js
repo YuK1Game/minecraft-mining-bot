@@ -120,3 +120,27 @@ test('a centre whose own column is a pond takes its height from a column beside 
   for (const r of [4, 8, 12]) for (const [x, z] of [[r, 0], [0, r], [-r, 0], [0, -r], [r, r], [-r, r], [-r, -r], [r, -r]]) f.put({ x: 48 + x, y: 63, z }, 'water')
   assert.deepEqual(originAt(f.ctx, 1, [], { x: 0.5, y: 64, z: 0.5 }), { unknown: [] })
 })
+
+// Live 2026-12-02 19:57-20:43 JST: the lower layer's probe cells lay 85-130 m south of the shaft, never received from
+// the mine, and the search waited 45 minutes on 「下層の受信が変わるまで観測移動を繰り返しません」.
+test('lower-layer cells too far to be received from the mine are visited once, over the middle of those still unknown', async () => {
+  const { visitUnknownCells } = require('../src/modes/mining/mine-site-visit')
+  const known = new Set()
+  let feet = { x: 0, y: 64, z: 0 }
+  const trips = []
+  const cells = [{ x: 100, y: -56, z: 120 }, { x: 140, y: -56, z: 120 }, { x: 0, y: -56, z: 0 }]
+  known.add('0,-56,0')
+  const f = observationWorld({ index: 0 })
+  const ctx = Object.assign(Object.create(Object.getPrototypeOf(f.ctx)), f.ctx, {
+    getFeet: () => feet, getBlock: (x, y, z) => ({ known: known.has(`${x},${y},${z}`) }), log: () => {},
+    travelTo: async ({ destination }) => { trips.push(destination); feet = { x: destination.x, y: 64, z: destination.z }; known.add('100,-56,120'); known.add('140,-56,120'); return { ok: true } }
+  })
+  const branch = {}
+  const out = await visitUnknownCells(ctx, branch, cells)
+  assert.equal(out.status, 'partial', JSON.stringify(out))
+  assert.deepEqual(trips, [{ x: 120, z: 120 }])
+  assert.deepEqual(out.progress, { unknownBefore: 2, unknownAfter: 0 })
+  feet = { x: 0, y: 64, z: 0 }; known.delete('100,-56,120'); known.delete('140,-56,120')
+  assert.equal(await visitUnknownCells(ctx, branch, cells), null, 'one visit per place')
+  assert.equal(trips.length, 1)
+})

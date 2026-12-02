@@ -13,7 +13,7 @@
 // spent from another place. One visit per centre and search (a new life starts a new search), nearest first.
 // A trip that did not arrive spends the visit too. Arriving proves nothing about the terrain: the centre is
 // planned from what was received, as before.
-const { scope, live, save, blocked, stopped, results } = require('./mine-common')
+const { at, scope, live, save, blocked, stopped, results } = require('./mine-common')
 const SPACING = 48, MAX_VISITS = 1, ARRIVED_M = 32
 
 const centreOf = (origin, [dx, dz]) => ({ x: Math.floor(origin.x + dx * SPACING), z: Math.floor(origin.z + dz * SPACING) })
@@ -54,4 +54,33 @@ async function visitDeferred (ctx, search, offsets) {
   return { result: results.partial('MINE_SITE_VISITED', { progress: { candidate: index } }) }
 }
 
-module.exports = { visitDeferred, centreOf, withinWalk, SPACING, MAX_VISITS, ARRIVED_M }
+// The lower layer of a standing mine is planned from cells as far as the far end of its 128-block rectangle, and from
+// the shaft those are never received: the survey walk stays on the surface within eight steps, and the search waited
+// for a terrain packet that nothing would bring (live 2026-12-02 19:57-20:43 JST, goal early.diamond: 48 probe cells
+// at y -56/-40/-24, 85-130 m south of the shaft, all unknown, 「既設の上層を保持しています。下層の受信が変わるまで観測
+// 移動を繰り返しません」 for 45 minutes). The Bot goes once over the middle of the cells still unknown, by the long trip;
+// the mine's own way back (observeExtension `enterMine`) brings it home, and the plan is made again from what was received.
+// One visit per place (rounded to 32 m) and mine.
+async function visitUnknownCells (ctx, branch, cells) {
+  if (typeof ctx.travelTo !== 'function' || !branch || !Array.isArray(cells)) return null
+  const unknown = cells.filter(p => at(ctx, p)?.known !== true)
+  if (!unknown.length) return null
+  const centre = { x: Math.floor(unknown.reduce((sum, p) => sum + p.x, 0) / unknown.length), z: Math.floor(unknown.reduce((sum, p) => sum + p.z, 0) / unknown.length) }
+  if (away(ctx, centre) <= ARRIVED_M) return null
+  const before = scope(ctx), visits = branch.unknownVisits ??= {}, id = `${Math.round(centre.x / 32)},${Math.round(centre.z / 32)}`
+  if ((visits[id] ?? 0) >= MAX_VISITS) return null
+  visits[id] = (visits[id] ?? 0) + 1
+  if (!await save(ctx, branch, before)) { visits[id]--; return blocked('MINE_CHECKPOINT', '下層の地形を受信しに行く予定を保存します。', 'owner_released') }
+  ctx.log?.(`プレイヤーモード: 下層の地形 ${unknown.length} マスはここから受信できないため、その上 (${centre.x}, ${centre.z}) へ行って受信します（残り ${Math.round(away(ctx, centre))}m）`)
+  let trip
+  try { trip = await ctx.travelTo({ destination: centre }, { aborted: () => !live(ctx, before) }) } catch (error) {
+    if (!live(ctx, before)) return stopped()
+    return blocked('MINE_SITE_VISIT_UNAVAILABLE', '下層の地形を受信しに行く長距離移動を始められません。', 'now')
+  }
+  if (!live(ctx, before)) return stopped()
+  const left = unknown.filter(p => at(ctx, p)?.known !== true).length
+  ctx.log?.(`プレイヤーモード: 下層の地形を受信しに行きました（残り ${Math.round(away(ctx, centre))}m、未受信 ${unknown.length} → ${left} マス${trip?.reason ? `、${String(trip.reason).slice(0, 60)}` : ''}）`)
+  return results.partial('MINE_OBSERVATION_RECEIVED', { progress: { unknownBefore: unknown.length, unknownAfter: left } })
+}
+
+module.exports = { visitDeferred, visitUnknownCells, centreOf, withinWalk, SPACING, MAX_VISITS, ARRIVED_M }
