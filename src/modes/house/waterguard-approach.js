@@ -124,9 +124,35 @@ function createWaterguardApproach (ctx, origin) {
     if (onLadderShaft(feet())) return leaveShaftToGround()
     return await walkCollar() && leaveCollar()
   }
+  const SCAFFOLD = /^minecraft:(?:dirt|coarse_dirt|grass_block|cobblestone|cobbled_deepslate|netherrack|gravel|sand|andesite|diorite|granite|stone|tuff)$/
+  let planned = null
+  const plannedAt = at => {
+    planned ??= new Map(model.plan(origin).cells.map(cell => [`${cell.position.x},${cell.position.y},${cell.position.z}`, cell.nativeItem]))
+    return planned.get(`${at.x},${at.y},${at.z}`) ?? null
+  }
+  async function clearCollars (target) {
+    if (typeof ctx.house?.mine !== 'function') return
+    for (const collar of [...collars].sort((a, b) => Math.hypot(a.x - target.x, a.z - target.z) - Math.hypot(b.x - target.x, b.z - target.z))) {
+      for (const dy of [0, 1]) {
+        const at = { x: Math.floor(collar.x), y: collar.y + dy, z: Math.floor(collar.z) }, block = getBlock(at.x, at.y, at.z)
+        if (cancelled() || block?.known !== true || !SCAFFOLD.test(block.name ?? '') || plannedAt(at) === block.name) continue
+        try { await ctx.house.mine({ ...at, accessPreparation: 'site_levelling', expectedName: block.name }) } catch {}
+      }
+      if (standable(getBlock, collar)) {
+        ctx.log?.(`プレイヤーモード: はしごの降り口をふさいでいた土などを掘りました (${Math.floor(collar.x)}, ${collar.y}, ${Math.floor(collar.z)})`)
+        return
+      }
+    }
+  }
   async function climbConstructionRoof (target) {
     if (ironDoorsPresent() && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
     if (!await groundWalk(layout.bottom) || !await groundWalk(shaftGround) || !await hatch(true)) return false
+    // The Bot's own dig-and-stack dirt can cover every collar top (feet and head), so no landing was standable and every
+    // roof stand was 「段階 roof-climb-in … No safe route found」, out through the doors and back about every 11 s (live
+    // 2026-12-03 22:39-22:45 JST, dirt on (15338, 83, 11514), (15339, 83, 11513) and (15339, 83, 11515)). From the foot of
+    // the open shaft those cells are within reach up the ladder column: such a block, which the blueprint does not put
+    // there (or not that block), is mined so a collar is a landing again.
+    if (!onCollar(target) && !receivedCollars(target).length) await clearCollars(target)
     const landings = onCollar(target) ? [target] : receivedCollars(target)
     for (const at of landings) {
       if (!await ladderTo(at)) return false

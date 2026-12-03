@@ -46,3 +46,17 @@ test('construction cannot treat a missing ladder receipt as access to the roof',
   assert.equal(f.w.climbs.length, 0)
   assert.equal(f.w.feet().y, f.layout.bottom.y)
 })
+
+test('dirt over every collar top is mined from the foot of the open shaft, and the ladder lands on a collar again', async t => {
+  const f = fixture(t), lower = f.at([11.5, 4.5, 7.5]), mined = []
+  // Live 2026-12-03 22:39 JST: the Bot's own dirt stood on all three collars, two of them two high.
+  for (const [x, z, high] of [[14, 8, true], [13, 9, true], [14, 10, false]]) {
+    f.w.put(f.at([x, 5, z]), 'dirt')
+    if (high) f.w.put(f.at([x, 6, z]), 'dirt')
+  }
+  f.w.ctx.house.mine = async at => { mined.push(at); f.w.put(at, 'air'); return true }
+  const ok = await f.approach.go(lower)
+  assert.equal(ok, true, JSON.stringify({ feet: f.w.feet(), climbs: f.w.climbs, mined, why: f.w.ctx.hands.why() }))
+  assert.ok(mined.length >= 1 && mined.every(at => at.expectedName === 'minecraft:dirt'))
+  assert.ok(f.w.climbs.some(move => move.to.y === f.origin.y + 5))
+})
