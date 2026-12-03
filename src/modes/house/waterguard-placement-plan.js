@@ -9,6 +9,7 @@ const { propertiesFor, FACE } = require('./waterguard-state')
 const { upperSlab } = require('../low-block')
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const HAZARD = /water|lava|fire|magma|cactus|campfire|powder_snow|cobweb|sand$|gravel$|concrete_powder$/
+const USABLE = /(?:chest|barrel|shulker_box|furnace|smoker|crafting_table|_door|_trapdoor|fence_gate|_button|lever|_bed|anvil|hopper|dispenser|dropper|lectern|loom|grindstone|stonecutter|cartography_table|smithing_table|enchanting_table|brewing_stand|beacon|bell|note_block|repeater|comparator|daylight_detector|cake|composter|respawn_anchor|cauldron|jukebox)$/
 const LOOK = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] }
 const read = (getBlock, at) => getBlock(at.x, at.y, at.z)
 const eyeAt = feet => ({ x: feet.x, y: feet.y + 1.62, z: feet.z })
@@ -66,7 +67,10 @@ function placementClicks (step, getBlock) {
   // Door/bed placement needs the top of the received supporting floor.
   const faces = ['door', 'bed'].includes(cell.shape) ? [1] : [1, 2, 3, 4, 5, 0]
   for (const face of faces) { const n = NORMAL[face]; add({ x: at.x - n.x, y: at.y - n.y, z: at.z - n.z }, face) }
-  return candidates
+  // Clicking a chest, door or other usable block opens/uses it unless the
+  // server honours the held sneak; any plain support is tried first.
+  const usable = c => USABLE.test(read(getBlock, c.clicked)?.name ?? '') ? 1 : 0
+  return candidates.map((c, i) => [c, i]).sort((a, b) => usable(a[0]) - usable(b[0]) || a[1] - b[1]).map(([c]) => c)
 }
 
 function looking (feet, point, look) {
