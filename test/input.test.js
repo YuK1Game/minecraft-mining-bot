@@ -371,3 +371,21 @@ test('a stationary sneak tells the server it began and ended (start_sneaking, st
   const sample = packets.find(p => p.name === 'player_auth_input' && p.params.input_data.includes('start_sneaking'))
   assert.doesNotThrow(() => serializer.createPacketBuffer({ name: 'player_auth_input', params: sample.params }))
 })
+
+test('the held sneak rides on neutral provided frames (the live bot always has a frame provider)', async t => {
+  let walk = false
+  const fixtureResult = fixture({ frameProvider: ({ state }) => ({ position: state.position, delta: { x: 0, y: 0, z: 0 }, ...(walk ? { moveVector: { x: 0, z: 1 } } : {}) }) })
+  const { input, packets } = fixtureResult
+  t.after(() => input.stop())
+  input.setStationarySneak(true)
+  input.start()
+  await new Promise(resolve => setTimeout(resolve, 120))
+  const flags = () => packets.filter(p => p.name === 'player_auth_input').map(p => p.params.input_data)
+  assert.ok(flags()[0].includes('start_sneaking') && flags().every(f => f.includes('sneaking')), JSON.stringify(flags()))
+  const before = packets.length
+  walk = true
+  await new Promise(resolve => setTimeout(resolve, 120))
+  const after = packets.slice(before).filter(p => p.name === 'player_auth_input').map(p => p.params.input_data)
+  assert.ok(after[0]?.includes('stop_sneaking'), JSON.stringify(after))
+  assert.ok(after.slice(1).every(f => !f.includes('sneaking')))
+})

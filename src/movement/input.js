@@ -193,12 +193,16 @@ function createInput ({ client, getState, version, startGame, startGameReceivedA
       }
     }
     const packet = buildStationaryInput({ position, pitch: rotation.pitch, yaw: rotation.yaw, tick: nextTick, actions: pending })
-    if (!providedFrame && stationarySneak) {
+    // The live bot always has a frame provider (neutral idle frames), so the
+    // held sneak must ride on provided frames too; only a frame that walks
+    // (non-zero move vector) drops it.
+    const walking = !!providedFrame?.moveVector && (providedFrame.moveVector.x !== 0 || providedFrame.moveVector.z !== 0)
+    if (stationarySneak && !walking) {
       flags.add('sneaking'); flags.add('sneak_down')
       if (!sneakSent) flags.add('start_sneaking')
       sneakSent = true
     } else if (sneakSent) {
-      flags.add('stop_sneaking')
+      if (!flags.has('sneaking')) flags.add('stop_sneaking')
       sneakSent = false
     }
     packet.delta = delta
