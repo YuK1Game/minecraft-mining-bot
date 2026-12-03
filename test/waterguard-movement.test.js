@@ -146,3 +146,22 @@ test('the top of a watered roof slab is walked on, so the dry cells left between
   assert.equal(wetColumn(getBlock, { x: 2.5, y: 82.5, z: 0.5 }), null)
   assert.equal(wetColumn(getBlock, { x: 0.8, y: 82.5, z: 0.5 }), null)
 })
+
+test('a route keeps off watered roof slabs while a dry way goes, and crosses them only when none does (live 2026-12-03 23:40-23:47 JST)', () => {
+  const water = received('water', { liquid_depth: 0 })
+  const wetLower = received('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' }, [water])
+  const dryLower = received('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' })
+  // Roof rows z 0..2 at y 82, x 0..4. Row z 1 watered at x 1..3; rows z 0 and z 2 dry unless closed.
+  const build = closed => (x, y, z) => {
+    if (y === 82 && x >= 0 && x <= 4 && z >= 0 && z <= 2) return z === 1 && x >= 1 && x <= 3 || closed && z !== 1 && x >= 1 && x <= 3 ? wetLower : dryLower
+    return y <= 81 ? received('stone') : received('air')
+  }
+  for (const closed of [false, true]) {
+    const navigator = createNavigator({ world: { getBlock: build(closed) } })
+    const route = navigator.plan(initial(navigator.physics, { x: 0.5, y: 82.5, z: 1.5 }), { x: 4.5, y: 82.5, z: 1.5 })
+    assert.equal(route.ready, true, route.reason)
+    const wet = route.waypoints.filter(w => w.position.x > 1 && w.position.x < 4 && Math.floor(w.position.z) === 1)
+    if (!closed) assert.equal(wet.length, 0)
+    else assert.ok(route.waypoints.length > 0)
+  }
+})

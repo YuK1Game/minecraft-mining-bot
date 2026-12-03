@@ -233,6 +233,10 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     }
     return contact
   }
+  const WADE_COST = 12
+  function wetFloor (position) {
+    try { return geometryBlockAt({ x: position.x, y: Math.floor(position.y - CONTACT_EPSILON), z: position.z }).waterloggedLowerSlab === true } catch { return false }
+  }
   function standAt (position) {
     if (!bodyFree(position)) return null
     // A collision-free water block is not dry land. Without this check the
@@ -698,7 +702,10 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
             const connector = yield * planWithoutCache(initialState, candidate.position, { maxDistance: 2, maxExpanded: 64, avoidance: circles, partialDrop, partialRecenter }, control)
             if (!connector.ready) continue
           }
-          const g = current.g + 1 + Math.abs(dy) * 0.3 + (action === 'jump' ? 0.8 : action === 'swim' ? 3 : 0)
+          // The server moves a body on a watered roof slab as in water: every step there was corrected (live 2026-12-03
+          // 23:40-23:47 JST, 103 WALK_SHORT corrections). Such a cell is only a way out when no dry one goes.
+          const wading = candidate.medium === 'land' && wetFloor(candidate.position) ? WADE_COST : 0
+          const g = current.g + 1 + Math.abs(dy) * 0.3 + (action === 'jump' ? 0.8 : action === 'swim' ? 3 : 0) + wading
           const previous = records.get(candidateKey)
           if (previous && previous.g <= g) continue
           const surfaces = [current.surfaceY, candidate.surfaceY].filter(Number.isFinite)
