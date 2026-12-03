@@ -347,14 +347,19 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // A stand on a tree is no stand: its leaves are what is being cut, and the walk to a treetop failed every time (live
     // 2026-11-29 21:47-21:51 JST, 「BUILD_ROUTE_SEARCH_LIMIT」 to stands among the leaves).
     const onTree = feet => site.treePart(read(getBlock, { x: Math.floor(feet.x), y: Math.floor(feet.y - 0.01), z: Math.floor(feet.z) }))
-    const candidates = [getFeet(), ...nearbyStands(getBlock, position, getFeet(), { filter: clearView })].filter(feet => standable(getBlock, feet) && clearView(feet) && !onTree(feet)).slice(0, 8)
+    // Ordinary mining refuses the block directly under the feet (actions/mining.js 「自分の足元は掘れません」): never pick
+    // a stand on top of the block being cut (live 2026-12-03 21:54 JST, dirt at (15342, 79, 11520)).
+    const underFeet = feet => !!feet && Math.floor(feet.x) === position.x && Math.floor(feet.z) === position.z && position.y <= Math.floor(feet.y)
+    const usableStand = feet => standable(getBlock, feet) && clearView(feet) && !onTree(feet) && !underFeet(feet)
+    const candidates = [getFeet(), ...nearbyStands(getBlock, position, getFeet(), { filter: usableStand })]
+      .filter((feet, index, all) => usableStand(feet) && all.findIndex(p => key(p) === key(feet)) === index).slice(0, 8)
     for (let i = 0; i < candidates.length; i++) {
       if (i > 0) await yieldTurn()
       const feet = candidates[i]
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
       try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break; continue } } catch (error) { lastWhy = error.message; continue }
       if (plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
-      if (!clearView(getFeet())) continue
+      if (!clearView(getFeet()) || underFeet(getFeet())) continue
       // Leaves are refused by the ordinary harvest rule unless the dig says it clears a tree's way (actions/mining.js
       // tree_access): the plot's leaves stood uncut 「LEAF_HARVEST_DISABLED」 (live 2026-11-29 21:22-21:23 JST).
       const named = read(getBlock, position)?.name ?? ''
@@ -364,13 +369,14 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     }
     // No walkable way to any stand over the plot's uneven ground: the dig-and-build way (player-build-walk.js) to the
     // nearest one, as the long walks do (live 2026-11-29 21:35-21:41 JST: 2 cuts and 33 「No safe route found」).
-    const nearest = candidates[0]
+    const from = getFeet(), sameCell = (a, b) => !!a && !!b && Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.z) === Math.floor(b.z) && Math.abs(a.y - b.y) <= 0.2
+    const others = candidates.filter(feet => !sameCell(feet, from)), nearest = others.find(feet => Number.isInteger(feet.y)) ?? others[0]
     if (nearest && !cancelled() && ctx.hands?.block) {
       const near = () => { const at = getFeet(); return !!at && Math.hypot(at.x - nearest.x, at.y - nearest.y, at.z - nearest.z) < 0.6 }
       const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
       let out = null
       try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
-      if (out?.ok && clearView(getFeet()) && !cancelled()) {
+      if (out?.ok && clearView(getFeet()) && !underFeet(getFeet()) && !cancelled()) {
         const named = read(getBlock, position)?.name ?? ''
         const mined = await house.mine(mineTarget(position, named))
         if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
@@ -381,7 +387,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // each 「WATERGUARD_CUT_UNREACHED」 three times, 227 of 233 placements standing, stage B0). The way that digs and
     // stacks to any cell from which the block is in reach and in sight: a pillar of the Bot's own blocks under it.
     if (!cancelled() && ctx.hands?.block) {
-      const inReach = cell => { const feet = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }, eye = eyeAt(feet); return Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z) <= 4 && clearView(feet) && !onTree(feet) }
+      const inReach = cell => { const feet = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }, eye = eyeAt(feet); return Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z) <= 4 && clearView(feet) && !onTree(feet) && !underFeet(feet) }
       // The dig-and-stack way opens no door: it is begun beside the block, not from wherever the Bot stands. Between the
       // base's two iron doors the way to the scaffold dirt on the far wall was 「NO_BUILD_ROUTE・調べたマス 18」 again and
       // again, the eighteen cells of the entry (live 2026-12-02 08:57-09:02 JST, feet (15338.5, 79, 11518.3), the block
@@ -398,7 +404,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
       let out = null
       try { out = await walk({ x: position.x + 0.5, y: position.y - 2, z: position.z + 0.5 }, { done: inReach, aborted: cancelled, limits: { rise: 8, greed: 4, maxNodes: 20000, maxMs: 2500 } }) } catch (error) { lastWhy = error.message }
-      if (out?.ok && !cancelled()) {
+      if (out?.ok && !underFeet(getFeet()) && !cancelled()) {
         const named = read(getBlock, position)?.name ?? ''
         const mined = await house.mine(mineTarget(position, named))
         if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
@@ -430,11 +436,14 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       if (clearable(block) && typeof house.mine === 'function') {
         const point = { x: cell.position.x + 0.5, y: cell.position.y + 0.5, z: cell.position.z + 0.5 }
         const clearView = feet => !interactionSightError(p => read(getBlock, p), eyeAt(feet), point, cell.position)
-        const candidates = [getFeet(), ...nearbyStands(getBlock, cell.position, getFeet(), { filter: clearView })].filter(feet => standable(getBlock, feet) && clearView(feet)).slice(0, 8)
+        const underFeet = feet => !!feet && Math.floor(feet.x) === cell.position.x && Math.floor(feet.z) === cell.position.z && cell.position.y <= Math.floor(feet.y)
+        const usableClear = feet => standable(getBlock, feet) && clearView(feet) && !underFeet(feet)
+        const candidates = [getFeet(), ...nearbyStands(getBlock, cell.position, getFeet(), { filter: usableClear })]
+          .filter((feet, index, all) => usableClear(feet) && all.findIndex(p => key(p) === key(feet)) === index).slice(0, 8)
         let cleared = false
         for (const feet of candidates) {
           if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
-          if (!await approach.go(feet) || !clearable(read(getBlock, cell.position))) continue
+          if (!await approach.go(feet) || !clearable(read(getBlock, cell.position)) || underFeet(getFeet())) continue
           const named = read(getBlock, cell.position)?.name ?? ''
           cleared = await house.mine(mineTarget(cell.position, named)) && plainAir(read(getBlock, cell.position))
           // The next stand when this one's mining was refused: from the floor two below, the scaffold dirt in the top

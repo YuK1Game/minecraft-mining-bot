@@ -11,6 +11,7 @@ const { placements } = require('../modes/house/house-blueprint')
 const { ringColumns, DEPTH } = require('../modes/house/house-yard')
 const waterguard = require('../modes/house/waterguard-blueprint')
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
+const AIR_ONLY = () => ({ known: true, name: 'minecraft:air', extra: [] })
 
 function createHouseProtection (getHouse, { includeYardRing = false } = {}) {
   let identity = null, cells = new Set()
@@ -23,6 +24,14 @@ function createHouseProtection (getHouse, { includeYardRing = false } = {}) {
     for (const at of origins) {
       const dense = waterguard.isWaterguardOrigin(at), steps = dense ? [...waterguard.placements(at), ...(at.constructionStage === 'starter' ? placements(at) : [])] : placements(at)
       for (const cell of steps.filter(step => dense || step.item !== 'oak_door').flatMap(step => step.cells)) cells.add(`${cell.x},${cell.y},${cell.z}`)
+      // Waterguard curbs (cobblestone beside corner waterlogged walls) and its prepared retaining rim / under-floor
+      // (y..y-3): digging any of them immediately triggers B0 `site.ground` refills (live 2026-12-03 21:54 JST:
+      // build-walk dug curb/rim near (15342, 79-81, 11520-11521), looping cut/ground every 8 s).
+      if (dense) {
+        const plan = waterguard.plan(at)
+        for (const step of plan.waterlogging) for (const spill of waterguard.spillCells(step, AIR_ONLY, plan)) cells.add(`${spill.position.x},${spill.position.y},${spill.position.z}`)
+        for (const col of newColumns(at)) for (let y = at.y; y >= at.y - 3; y--) cells.add(`${col.x},${y},${col.z}`)
+      }
       if (includeYardRing) {
         const columns = dense ? newColumns(at) : ringColumns(at)
         for (const col of columns) for (let y = at.y - 1; y > at.y - 1 - DEPTH; y--) cells.add(`${col.x},${y},${col.z}`)
