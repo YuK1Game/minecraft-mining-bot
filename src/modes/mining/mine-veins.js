@@ -179,7 +179,7 @@ async function workVein (ctx,branch,cells=null) {
     const p={x:ore.x,y:ore.y,z:ore.z},miss=()=>cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
     if(count(ctx,'cobblestone')<vein.opened.length+1){vein.closing=true;return restoreVein(ctx,branch)}
     const under=await walkCell(ctx,branch,{...centre(ore.stand),y:require('./mine-common').standY(at(ctx,{...ore.stand,y:ore.stand.y-1}),ore.stand.y)},'vein_frontier')
-    if(!received(under))return under
+    if(!received(under)){if(UNREACHED.has(under?.code))miss();return under}
     if(inspectDig(ctx,p,branch,'vein').code){miss();vein.closing=true;return restoreVein(ctx,branch)}
     if(!vein.opened.some(old=>key(old)===key(p)))vein.opened.push(p)
     const out=await digCell(ctx,branch,p,'vein')
@@ -210,7 +210,9 @@ async function workVein (ctx,branch,cells=null) {
   if(!nearest){vein.closing=true;return restoreVein(ctx,branch)}
   const floorBlock=at(ctx,{...nearest,y:nearest.y-1}),to={...centre(nearest),y:require('./mine-common').standY(floorBlock,nearest.y)}
   const approach=await walkCell(ctx,branch,to,'vein_frontier')
-  if(!received(approach))return approach
+  // An ore whose stand the Bot cannot walk to rests (supply-cell-rest.js) and the next look takes another or closes the
+  // pocket: the same refused walk stood at every look (live 2026-12-03 11:27 JST, (15286,49,11509), MINE_WALK_REFUSED).
+  if(!received(approach)){if(UNREACHED.has(approach?.code))cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance);return approach}
   for(const p of [head,base]){
     if(open(at(ctx,p)))continue
     const checked=inspectDig(ctx,p,branch,'vein')

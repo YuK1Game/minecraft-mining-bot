@@ -206,3 +206,24 @@ test('an opened branch that hits MINE_CAVE_BOUNDARY_UNSAFE refills its opened ce
   assert.equal(w.branch.segmentTask,undefined)
   assert.ok(w.branch.progress.upper.blocked.length>0)
 })
+
+// Live 2026-12-03 11:27 JST: 「鉱脈の処理が止まっています（code=MINE_WALK_REFUSED・理由=No safe route found）」 at every look.
+test('an ore whose stand cannot be walked to rests, and the vein goes on to close instead of asking the same walk again',async t=>{
+  const w=await upper(t),step=mineSteps(w.plan,{layer:'upper'}).filter(p=>p.kind==='main')[1],cells=stepCells(w.plan,step)
+  w.setFeet({x:9.5,y:65.5,z:6.5});w.branch.request={resource:'raw_iron',targetHeld:10,layer:'upper'}
+  w.give('cobblestone',20)
+  const first={x:9,y:66,z:7},next={...first,z:8}
+  w.put(first,'iron_ore');w.put(next,'iron_ore')
+  const opened=await workVein(w.ctx,w.branch,cells)
+  assert.equal(opened.code,'MINE_VEIN_ADVANCED',JSON.stringify(opened))
+  const movement=w.ctx.operations?.movement ?? w.ctx.hands
+  assert.ok(movement,'the world has a movement port')
+  const refuse=async()=>{throw new Error('No safe route found')}
+  if(w.ctx.operations?.movement)w.ctx.operations.movement.start=refuse
+  if(w.ctx.hands?.walk)w.ctx.hands.walk=refuse
+  const codes=[]
+  for(let i=0;i<6 && w.branch.vein;i++)codes.push((await workVein(w.ctx,w.branch)).code)
+  assert.ok(codes.filter(code=>code==='MINE_WALK_REFUSED').length<=4,codes.join(' '))
+  assert.ok(codes.includes('MINE_VEIN_LEFT_OPEN') || codes.includes('MINE_VEIN_CLOSED'),codes.join(' '))
+  assert.equal(w.branch.vein,undefined)
+})
