@@ -15,6 +15,14 @@ const { mineLocation } = require('./mining/mine-location')
 // The kit to go down for diamonds with: a working iron (or better) pickaxe, a shield (held or in the off hand) and
 // DIAMOND_FOOD cooked food.
 const DIAMOND_FOOD = 4
+// Buckets for the Waterguard's watering, brought on the kit's iron trip (user 2026-12-03 09:53 JST via the coordinator:
+// the roof's watering is too slow). Every watered cell is one bucket of water and the pool is out through the doors and
+// down the ladder: with two buckets the roof's 144 cells took one trip each pair, 0.3-2 cells a minute (live
+// 2026-12-03 01:57-07:23 JST, 255 to 457 of 613). Six buckets make a trip water six.
+const ROOF_BUCKETS = 6, WATERING_LEFT = 40, WATERINGS = 613
+const bucketsHeld = held => held.filter(item => item.name === 'minecraft:bucket' || item.name === 'minecraft:water_bucket').reduce((sum, item) => sum + item.count, 0)
+const bucketsShort = (held, wg) => wg?.starter?.upgrade?.completed === true && wg.done !== true && Number.isFinite(wg.observed?.waterlogged) &&
+  WATERINGS - wg.observed.waterlogged >= WATERING_LEFT && bucketsHeld(held) < ROOF_BUCKETS
 const FOOD = /^minecraft:(?:bread|cooked_[a-z_]+|baked_potato|golden_carrot|apple|carrot)$/
 function diamondKitReady (held, worn, started = false) {
   const shield = held.some(item => item.name === 'minecraft:shield') || worn?.offhand?.name === 'minecraft:shield'
@@ -88,6 +96,8 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   // walls, roof) had been left to the visits home, and with no mine site found the build stood at 906 of 2000 placements
   // for six hours (live 2026-12-02 19:29 - 2026-12-03 01:20 JST). A stall is mended, not handed to the next goal
   // (waterguard-defer.js).
+  // With the armour on and the roof's watering still long, the buckets come first on the same iron trip.
+  if (waterguardAutoBuild && diamondFirst && armoured && bucketsShort(held, wg)) return step('diamond_kit', `水守の倉庫の給水を速くするため、鉄でバケツを ${ROOF_BUCKETS} 個にします。`)
   if (waterguardAutoBuild && wg?.starter?.ready === true && wg.done !== true && ironInHand && armoured) {
     return step('base_finish', wg.starter.upgrade?.completed === true ? '水守の倉庫（収納・水よけ・屋上）を完成させてから、ダイヤ採掘へ向かいます。' : '鉄でバケツと鉄扉を作り、仮拠点を水入りの防壁へ拡張します。')
   }
@@ -233,7 +243,8 @@ async function runDragonEarly (ctx) {
     const held = runtime.inventory()?.items?.filter(item => item?.count > 0) ?? []
     const want = !hasWorkingPick(held, 'iron') ? ['iron_pickaxe', 1]
       : !(held.some(item => item.name === 'minecraft:shield') || runtime.armor?.()?.offhand?.name === 'minecraft:shield') ? ['shield', 1]
-        : missingArmour(held, runtime.armor?.()) ? [`iron_${missingArmour(held, runtime.armor?.())}`, 1] : ['food', DIAMOND_FOOD]
+        : missingArmour(held, runtime.armor?.()) ? [`iron_${missingArmour(held, runtime.armor?.())}`, 1]
+          : shared.waterguardAutoBuild === true && bucketsShort(held, memory.early?.waterguard) ? ['bucket', ROOF_BUCKETS] : ['food', DIAMOND_FOOD]
     const out = await acquire(want[0], want[1])
     return out.result ? { ...result(out.reason), result: out.result } : result(out.reason ?? `${want[0]} を用意しています。`)
   }

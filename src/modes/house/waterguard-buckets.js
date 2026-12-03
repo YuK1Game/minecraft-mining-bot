@@ -12,7 +12,7 @@
 // build's own material step makes it at the home's table (waterguard-supply.js, `allowGather: false`); the general
 // supplies would first finish the mine's open work. After LOOKS looks that made none the watering goes on with what
 // is carried.
-const WANT = 4, LOOKS = 20
+const WANT = 6, LOOKS = 20
 const count = (inventory, name) => (inventory?.items ?? []).filter(row => row.name === `minecraft:${name}` && row.count > 0).reduce((sum, row) => sum + row.count, 0)
 
 // Whether one more bucket is to be made now: { empty, total } or null.
