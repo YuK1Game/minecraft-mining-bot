@@ -1983,6 +1983,7 @@ function createRuntime (host) {
       start: () => { requireGeneration(); inputOwner = 'task'; generationStream.start() },
       stop: () => { if (!currentGeneration()) { generationStream.stop(); return }; inputOwner = 'idle'; if (generationStream.release) generationStream.release(); else generationStream.stop() },
       lookAt: point => { requireGeneration(); return generationStream.lookAt(point) }, sendAction: (...args) => { requireGeneration(); return generationStream.sendAction(...args) }, sendTransaction: (...args) => { requireGeneration(); return generationStream.sendTransaction(...args) },
+      setStationarySneak: value => { requireGeneration(); return generationStream.setStationarySneak(value) },
       stats: () => ({ ...generationStream.stats(), running: currentGeneration() && inputOwner === 'task' && generationStream.stats().running, streamRunning: generationStream.stats().running, owner: currentGeneration() ? inputOwner : 'stale' })
     }
     const generationInput = input

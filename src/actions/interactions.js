@@ -521,7 +521,11 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
           if (!expected || !Number.isFinite(expected.pitch) || !Number.isFinite(expected.yaw) || !Number.isSafeInteger(beforeStart.sent)) throw new Error('向き合わせ用の入力送信状況を確認できません。')
           request.alignment = { sent: beforeStart.sent, rotation: copy(expected), selectedSlot: observedSelection(session(bedRequest)) }
         }
-        if (plan.holdSneak === true) input.setStationarySneak?.(true)
+        if (plan.holdSneak === true) {
+          // A silent no-op here let every chest-on-chest click open the lower chest (live 2026-12-03 17:29-18:18 JST).
+          if (typeof input.setStationarySneak !== 'function') throw new Error('しゃがみ入力に対応していない入力経路です。')
+          input.setStationarySneak(true)
+        }
         input.start()
         if (plan.alignFacing) { request.alignment.owner = input.stats().owner; check() } else sendRequest(request)
       } catch (error) { cancel(error) }
