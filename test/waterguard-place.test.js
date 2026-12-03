@@ -347,30 +347,25 @@ test('refilling from a 2x2 infinite pool stops instead of scooping another cell 
 // left the eye just past 4.5 m, so approach.go returned true without moving and canPlaceFrom failed every tick.
 test('executor recenters onto the stand centre when standing at the block edge just outside reach', async () => {
   const f = fixture()
-  const target = { x: 0, y: 66, z: 0 }
+  const target = { x: 0, y: 65, z: 0 }
   const step = {
     id: 'edge-reach-place', kind: 'place', item: 'cobblestone', nativeItem: 'minecraft:cobblestone', origin,
     position: target, dependencies: [],
     expectedCells: [{ id: 'edge-reach-place', position: target, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {} }]
   }
   f.give(0, 'minecraft:cobblestone', 8)
-  f.set({ x: 0, y: 65, z: 0 }, block('cobblestone'))
-  // Only stand is (4.5, 64, 0.5): centre eye (4.5, 65.62, 0.5) to top of (0,65,0) at (0.5, 66, 0.5) is 4.02 m (<= 4.5),
-  // whereas starting at x=4.9 (still within approach near <= 0.45 of 4.5) puts distance at 4.42 m; put target at z=-2
-  // so (4.5, 65.62, 0.5) -> (0.5, 66, -1.5) is 4.49 m (<= 4.5) while (4.7, 65.62, 0.5) -> (0.5, 66, -1.5) is 4.67 m (> 4.5).
-  step.position = { x: 0, y: 66, z: -2 }
-  step.expectedCells[0].position = { x: 0, y: 66, z: -2 }
-  f.set({ x: 0, y: 65, z: -2 }, block('cobblestone'))
-  // Block every other stand within radius 4 except (4.5, 64, 0.5).
-  for (let x = -4; x <= 4; x++) for (let z = -6; z <= 2; z++) {
-    if (x === 4 && z === 0) continue
+  f.set({ x: 0, y: 64, z: 0 }, block('cobblestone'))
+  // Only reachable stand is (3.5, 64, 3.5): centre eye (3.5, 65.62, 3.5) to top of (0,64,0) at (0.5, 65, 0.5) is
+  // 4.29 m (<= 4.5), while standing at (3.7, 64, 3.7) (within approach near <= 0.45) puts distance at 4.57 m (> 4.5).
+  for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) {
+    if (x === 3 && z === 3) continue
     f.set({ x, y: 63, z }, block('air'))
   }
-  f.set({ x: 4, y: 63, z: 0 }, block('cobblestone'))
-  f.state.position = { x: 4.7, y: 64 + 1.62, z: 0.5 }
+  f.set({ x: 3, y: 63, z: 3 }, block('cobblestone'))
+  f.state.position = { x: 3.7, y: 64 + 1.62, z: 3.7 }
   const result = await executeWaterguardStep(f.ctx, step, f.options)
   assert.equal(result.status, 'completed', JSON.stringify(result))
-  assert.ok(f.walk.some(at => at.x === 4.5 && at.y === 64 && at.z === 0.5), 'recentered to exact stand centre')
+  assert.deepEqual(f.walk, [{ x: 3.5, y: 64, z: 3.5 }], 'recentered directly to exact stand centre')
 })
 
 // Live 2026-12-04 06:12-06:31 JST: when a dry waterlog target is sealed on all sides by blueprint cells (e.g. entry.shell
@@ -382,13 +377,12 @@ test('waterlogging a fully enclosed blueprint cell temporarily mines one dry blu
   const opener = model.transform([11, 3, 13], origin)
   f.give(0, 'minecraft:water_bucket')
   for (let x = 9; x <= 14; x++) for (let z = 11; z <= 16; z++) f.set({ x, y: 64, z }, block('cobblestone'))
-  f.set(at, block('stone_stairs', { weirdo_direction: 2, upside_down_bit: 0 }))
-  // Seal all five accessible neighbours with blueprint cells; only opener is dry cobblestone.
-  f.set(opener, block('cobblestone'))
-  f.set({ x: at.x, y: at.y, z: at.z - 1 }, block('cobblestone'))
-  f.set({ x: at.x - 1, y: at.y, z: at.z }, block('stone_stairs', { weirdo_direction: 2, upside_down_bit: 0 }, [block('water', { liquid_depth: 0 })]))
-  f.set({ x: at.x + 1, y: at.y, z: at.z }, block('stone_stairs', { weirdo_direction: 2, upside_down_bit: 0 }, [block('water', { liquid_depth: 0 })]))
-  f.set({ x: at.x, y: at.y + 1, z: at.z }, block('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' }, [block('water', { liquid_depth: 0 })]))
+  // Populate the real blueprint 3x3x3 neighbourhood around stairs-11-3-12 (leaving only stairs-11-3-12 dry),
+  // sealing all six faces including stairs-11-2-12 below so no stand can waterlog it without opening opener (11,3,13).
+  for (const c of p.cells) if (Math.abs(c.position.x - at.x) <= 1 && Math.abs(c.position.y - at.y) <= 1 && Math.abs(c.position.z - at.z) <= 1) {
+    const water = c.id !== 'stairs-11-3-12' && c.state.waterlogged ? [block('water', { liquid_depth: 0 })] : []
+    f.set(c.position, block(c.nativeItem, model.propertiesFor(c, { open: false }), water))
+  }
   f.state.position = { x: opener.x + 0.5, y: 65 + 1.62, z: opener.z + 2.5 }
   const mined = []
   f.ctx.house.mine = async target => { mined.push(target); f.set(target, block('air')); return true }
