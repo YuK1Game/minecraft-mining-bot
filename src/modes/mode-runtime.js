@@ -117,7 +117,20 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getMotion: () => runtime.motion(), getHealth: () => runtime.raw().health, getHeld: () => runtime.raw().heldItem,
     getFeet: () => { const position = where(); return position ? { x: position.x, y: position.y - 1.62, z: position.z } : null }
     })
-    return { ...hands, house, useBlock: house.useBlock }
+    // Standing in water, every ordinary walk and approach is refused at once (「Water prediction is experimental and
+    // disabled」): the torch round and the Waterguard's door-enter retried from the base's 2×2 pool every 2 s for half an
+    // hour (live 2026-12-03 22:46-23:15 JST, feet (15318.5, 72.2, 11514.3), the shore one step east). Out onto the
+    // nearest ledge first (player-water.js), then the walk asked for.
+    const wetAt = at => { try { return !!at && require('./player-water').wet((x, y, z) => runtime.host().world.getBlock(x, y, z), at) } catch { return false } }
+    const dryFirst = async target => {
+      let exit = null
+      try { exit = water } catch { return }
+      if (done() || !exit?.needed?.() || wetAt(target)) return
+      try { await exit.exit(() => done()) } catch { /* the walk below reports its own refusal */ }
+    }
+    return { ...hands, house, useBlock: house.useBlock,
+      walk: async (target, ...rest) => { await dryFirst(target); return hands.walk(target, ...rest) },
+      approach: async (target, ...rest) => { await dryFirst(target); return hands.approach(target, ...rest) } }
   }
   const hands = buildHands(disposed)
   const routedHouse = () => require('./house/waterguard-home-access').routingHouse({ shared, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z) })
