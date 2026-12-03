@@ -110,3 +110,29 @@ test('a confirmed clear entrance can be walked after a recorded workstation is b
   assert.equal((await enterMine(ctx, branch)).serverConfirmed, true)
   assert.deepEqual(calls, [['recover', at], ['recover', at], ['walk', to]])
 })
+
+// Live 2026-12-03 11:09-11:15 JST: inside the Waterguard beside the furnace, 「採掘場の入口への道を作れません
+// （NO_BUILD_ROUTE）」 for six minutes; the walls may not be dug, the way out is the door.
+test('from inside the home the entry leaves by its door first; a door that does not let the Bot out is said', async () => {
+  const to = { x: 16.5, y: 64, z: 0.5 }
+  const branch = { plan: { shaft: { columns: [{ x: 16, z: 1 }], approach: to } } }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  const feet = { x: 0.5, y: 64, z: 0.5 }, order = []
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items: [] }) },
+    getFeet: () => feet, getBlock: () => ({ known: false }), cancelled: () => false, saveMine: async () => true,
+    operations: { interactions: {} },
+    hands: { feet: () => feet, block: () => ({ known: false }), approach: async () => { order.push('approach'); return false }, walk: async () => { order.push('walk'); return false } },
+    leaveHome: async () => { order.push('leave'); return false },
+    minePorts: {}
+  }
+  const out = await enterMine(ctx, branch)
+  assert.equal(out.code, 'MINE_ENTRY_UNREACHABLE')
+  assert.match(out.detail ?? JSON.stringify(out), /家の扉から外へ出られませんでした/)
+  assert.deepEqual(order, ['leave'])
+  ctx.leaveHome = async () => { order.push('left'); return true }
+  await enterMine(ctx, branch)
+  assert.equal(order[1], 'left')
+  assert.ok(order.includes('approach'), order.join(' '))
+})

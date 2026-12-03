@@ -21,6 +21,15 @@ async function enterMine(ctx,branch){
   // the open sky, or straight up; nothing under the open sky). Live 2026-11-24 16:35:53 JST: from the bottom of
   // the stone pit at (9862, 52, 10245), 14 below the entrance and 15m from it, 「採掘場の入口へ安全な地上路が
   // 見つかりません」 every two seconds and the feet did not move.
+  // Inside the enclosed home (the Waterguard's rooms): out by its door first. The walk and the build walk end behind
+  // its walls, which they may not dig: 「採掘場の入口への道を作れません（NO_BUILD_ROUTE）」 from beside the furnace
+  // for six minutes after the iron pickaxe was made there (live 2026-12-03 11:09-11:15 JST, (15330,79,11514)).
+  if (ctx.operations?.interactions && ctx.hands?.walk) {
+    let left = true
+    try { left = typeof ctx.leaveHome === 'function' ? await ctx.leaveHome() : await require('../house/leave-home').leaveHome(ctx) } catch { left = false }
+    if (!live(ctx, before)) return stopped()
+    if (!left) return noRoute('家の扉から外へ出られませんでした。')
+  }
   const start = ctx.getFeet()
   if (start && start.y < to.y - 3 && typeof ctx.climbUp === 'function') {
     try { await ctx.climbUp() } catch {}
