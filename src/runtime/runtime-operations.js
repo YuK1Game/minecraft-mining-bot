@@ -247,8 +247,12 @@ function createRuntimeOperations (rt) {
           if (rt.allActors().some(a => String(a.runtimeId) === String(drop.runtimeId))) skip.add(String(drop.runtimeId))
         }
         const gained = total() - before
-        rt.host.log(`拾得: 受信した持ち物が ${gained} 個増えました`)
-        return { gained, items: total(), skipped: skip.size }
+        const now = Date.now()
+        if (gained > 0 || !(now - (rt.host.shared.pickupZeroLogAt ?? -Infinity) < 30000)) {
+          if (gained <= 0) rt.host.shared.pickupZeroLogAt = now
+          rt.host.log(`拾得: 受信した持ち物が ${gained} 個増えました`)
+        }
+        return { gained, items: total(), skipped: skip.size, skippedIds: [...skip] }
       },
       // One canopy-escape pass outside a trip (same rules as during long travel).
       leafEscape: async () => { if (rt.quarryJob?.holdsWork()) throw new Error('露天掘りの作業中です。'); if (rt.travelRuntime.longTravel?.status?.().busy) throw new Error('長距離移動の途中です。'); return rt.travelLeafEscape(null) },

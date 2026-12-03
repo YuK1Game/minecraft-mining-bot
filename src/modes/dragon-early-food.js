@@ -8,6 +8,7 @@ const { foodReach, HUNT_M } = require('./dragon-food-reach')
 const { partial, failed, blocked } = require('./return/return-result')
 const { homeTarget, homeUse, same } = require('./dragon-home-use')
 const { createOpenStand } = require('./open-stand')
+const { withCollectableDrops, noteFailedDrops } = require('./player-drops')
 
 const PROVISIONS = /^minecraft:(?:bread|cooked_(?:beef|porkchop|chicken|rabbit|mutton|salmon|cod)|baked_potato)$/
 const MEAT = /^minecraft:(beef|porkchop|chicken|rabbit|mutton|salmon|cod)$/
@@ -20,6 +21,8 @@ const key = at => [at.x, at.y, at.z].join(',')
 const pending = (reason, result = null) => result ? { done: false, reason, result } : { done: false, reason }
 const cell16 = at => at ? [at.x, at.y, at.z].map(v => Math.floor(v / 16)).join(',') : '?'
 const known = (cell, names) => cell?.known === true && names.test(cell.name)
+const dropId = drop => String(drop?.entityId ?? drop?.runtimeEntityId ?? drop?.runtimeId ?? drop?.id ?? '')
+const worldRevision = ctx => { const rev = ctx.runtime?.host?.()?.world?.revision; return typeof rev === 'function' ? rev() : rev ?? null }
 
 function farmSites (getBlock, center) {
   const result = new Map()
@@ -211,10 +214,30 @@ async function provisionFood (ctx, wanted = 32) {
     return pending('調理後の食料数を確認します。', partial('FOOD_COOKING', { remaining: left('receive') }))
   }
   if (here && !homeless) {
-    const drops = ctx.operations.perception.entities().filter(actor => actor.kind === 'item' && actor.position && distance(actor.position, feet) < 8 && /(?:wheat|wheat_seeds)$/.test(actor.name ?? actor.item?.name ?? ''))
+    // Filter nearby farm drops through player-drops' reachability and skip memory, and skip any drop whose pickup
+    // gained nothing instead of looping at the same spot (live 2026-12-03 19:28-19:32 JST, (15327.5, 79.0, 11501.6)).
+    const now = ctx.now ?? Date.now
+    const rawDrops = ctx.operations.perception.entities()
+      .filter(actor => actor.kind === 'item' && actor.position && distance(actor.position, feet) < 8 && /(?:wheat|wheat_seeds)$/.test(actor.name ?? actor.item?.name ?? ''))
+      .sort((a, b) => distance(a.position, feet) - distance(b.position, feet))
+    const drops = rawDrops.length && typeof ctx.getBlock === 'function'
+      ? withCollectableDrops({ mode: 'player', shared: ctx.shared, state: { position: { x: feet.x, y: feet.y + 1.62, z: feet.z } }, observations: { drops: rawDrops }, getBlock: ctx.getBlock, revision: () => worldRevision(ctx), log: ctx.log, now }).drops
+      : rawDrops.filter(drop => {
+        const id = dropId(drop), skips = ctx.shared?.playerDropSkips, skip = id && skips?.[id]
+        if (!skip) return true
+        if (skip.until <= now() || Math.hypot(drop.position.x - skip.x, drop.position.y - skip.y, drop.position.z - skip.z) > 1) { delete skips[id]; return true }
+        return false
+      })
     if (drops.length) {
-      await ctx.operations.quarry.pickupNear({ center: drops[0].position, radius: 2, maxMs: 3000 })
-      return pending('小麦と種の受け取りを確認します。')
+      const target = drops[0]
+      const picked = await ctx.operations.quarry.pickupNear({ center: target.position, radius: 2, maxMs: 3000 })
+      if (ctx.cancelled()) return pending('小麦と種の受け取りを確認します。')
+      if (picked?.gained > 0) return pending('小麦と種の受け取りを確認します。')
+      const failedIds = [...new Set([...(Array.isArray(picked?.skippedIds) ? picked.skippedIds.map(String) : []), dropId(target)].filter(Boolean))]
+      if (failedIds.length) {
+        noteFailedDrops({ mode: 'player', shared: ctx.shared, progress: { excludedDropIds: failedIds }, drops: rawDrops, now })
+        ctx.log?.(`プレイヤーモード: 小麦・種の回収で受け取りを確認できないため、対象を10分間スキップして次の作業へ進みます（(${Math.floor(target.position.x)}, ${Math.floor(target.position.y)}, ${Math.floor(target.position.z)})）`)
+      }
     }
     const farm = await tend(ctx, items, origin, state)
     if (farm) return pending(farm.reason)
