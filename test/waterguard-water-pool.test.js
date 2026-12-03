@@ -80,6 +80,8 @@ test('the pool is wanted only while the known water is far from the plot and a b
   const two = [{ name: 'minecraft:bucket', count: 1 }, { name: 'minecraft:water_bucket', count: 1 }]
   assert.equal(pool.poolWanted(items(two), { origin, starter: { upgrade: { waterSource: { x: 60, y: 50, z: 8 } } } }), true)
   assert.equal(pool.poolWanted(items(two), { origin, starter: { upgrade: { waterSource: { x: 9, y: 63, z: 22 } } } }), false, 'water by the plot already')
+  // Live 2026-12-03 02:20-07:20 JST: water 15 m away horizontally but 6 blocks down a slope caused hundreds of slow climbs.
+  assert.equal(pool.poolWanted(items(two), { origin, starter: { upgrade: { waterSource: { x: 9, y: 58, z: 22 } } } }), true, 'water far below the plot still warrants a level pool')
   // Live 2026-12-02 02:08 JST: the plan's one bucket, and the build began with its water 58 m off.
   assert.equal(pool.poolWanted(items([{ name: 'minecraft:water_bucket', count: 1 }]), { origin, starter: { upgrade: { waterSource: { x: 60, y: 50, z: 8 } } } }), true, 'one bucket makes it in two trips')
   assert.equal(pool.poolWanted(items([{ name: 'minecraft:cobblestone', count: 64 }]), { origin, starter: { upgrade: { waterSource: { x: 60, y: 50, z: 8 } } } }), false, 'no bucket, no pool')

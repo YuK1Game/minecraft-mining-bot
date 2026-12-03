@@ -12,6 +12,7 @@ const { clearableSitePlant: sitePlant } = require('../../quarry/storage/storage-
 // fill cells as 「WATERGUARD_TARGET_OCCUPIED」 to the end (live 2026-11-30 00:45-00:53 JST, 5 cells left).
 const clearableSitePlant = block => sitePlant(block) || require('./waterguard-site').treePart(block) || block?.known === true && !/^minecraft:(?:air|cave_air|void_air)$/.test(block.name ?? '') && require('./waterguard-site').open(block)
 const { placementClicks, placementPlan, canPlaceFrom, nearbyStands, standable, plainAir, eyeAt, read } = require('./waterguard-placement-plan')
+const { upperSlab } = require('../low-block')
 const { createWaterguardApproach } = require('./waterguard-approach')
 const key = at => `${at.x},${at.y},${at.z}`
 const source = block => block?.known === true && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && block.properties?.liquid_depth === 0 && Array.isArray(block.extra) && !block.extra.length
@@ -61,7 +62,9 @@ function renewableWaterSource (getBlock, at) {
   return [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => source(read(getBlock, { x: at.x + dx, y: at.y, z: at.z + dz }))).length >= 2
 }
 
-const WATER_TRIP_M = 24
+const WATER_TRIP_M = 36
+const REFILL_REGEN_MS = 1500
+const REFILL_POLL_MS = 100
 function waterSources (getBlock, feet, origin, supplied = []) {
   const seen = new Map()
   const add = at => { if (at && ['x', 'y', 'z'].every(k => Number.isSafeInteger(at[k])) && source(read(getBlock, at)) && plainAir(read(getBlock, { ...at, y: at.y + 1 }))) seen.set(key(at), { ...at }) }
@@ -128,16 +131,22 @@ async function executeWaterguardStep (ctx, given, options = {}) {
   async function useAt (action, position, item, matches, open) {
     const visibility = action === 'source-check' ? 'refill' : action
     // Water farther off than the terrain round the Bot is received is travelled to first; the stands are looked for there.
+    // A nearby received pool (e.g. 24-25 m west of the outer door) is approached directly so long-travel (arriveM 20 m)
+    // does not leave the Bot on a ledge 16 m short and stack scaffold dirt on the plot (live 2026-12-03 18:45-19:05 JST).
     if (visibility === 'refill' && typeof ctx.travelTo === 'function') {
-      const here = getFeet()
-      if (here && Math.hypot(position.x + 0.5 - here.x, position.z + 0.5 - here.z) > WATER_TRIP_M) {
+      const here = getFeet(), knownSource = read(getBlock, position)?.known === true
+      if (here && (!knownSource || Math.hypot(position.x + 0.5 - here.x, position.z + 0.5 - here.z) > WATER_TRIP_M)) {
         ctx.log?.(`水守の倉庫: 補水する水場 (${position.x}, ${position.y}, ${position.z}) へ向かいます`)
         try { await ctx.travelTo({ destination: { x: position.x, z: position.z } }, { aborted: cancelled }) } catch (error) { lastWhy = String(error?.message ?? error).slice(0, 120) }
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
       }
     }
+    // Waterlogging a non-upper-slab block (such as a roof lower_slab) directly under the Bot's own feet turns the
+    // supporting floor waterlogged at once, stranding the Bot with 「The starting footprint has no known safe support」
+    // (live 2026-12-03 07:13 JST, water:lower_slab-7-4-1 at (15332, 82, 11506), 506 failed exits).
+    const selfFloodsFeet = feet => action === 'waterlog' && !!feet && Math.floor(feet.x) === position.x && Math.floor(feet.z) === position.z && Math.floor(feet.y - 1e-6) === position.y && !upperSlab(read(getBlock, position))
     const stands = () => { const at = getFeet(); return [at, ...nearbyStands(getBlock, position, at)]
-      .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(visibility, position, feet, getBlock)).slice(0, 8) }
+      .filter((feet, index, all) => standable(getBlock, feet) && !selfFloodsFeet(feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(visibility, position, feet, getBlock)).slice(0, 8) }
     let candidates = stands()
     // The Bot's own scaffold dirt over every open face of the block: the porch's stairs at z 11517 had their one open face
     // toward the porch, and the dig-and-stack way had left dirt in front of all three, so no stand saw them and the
@@ -160,7 +169,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       if (i > 0) await yieldTurn()
       const feet = candidates[i]
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
-      try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
+      try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break; continue } } catch (error) { lastWhy = error.message; continue }
       if (!useVisible(visibility, position, getFeet(), getBlock) || !knownInventory(getInventory())) continue
       if (action === 'source-check') {
         const scope = require('./waterguard-journal').liveScope(ctx), at = { ...getFeet() }
@@ -198,17 +207,59 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     const inventory = getInventory()
     if (count(inventory, 'minecraft:water_bucket') > 0) return null
     if (count(inventory, 'minecraft:bucket') < 1) return answer('blocked', 'WATERGUARD_BUCKET_MISSING')
+    const pause = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
+    const canHoldMoreWater = inv => {
+      const empty = count(inv, 'minecraft:bucket')
+      if (empty < 1) return false
+      if (empty === 1) return true
+      const usedMain = new Set((inv?.items ?? []).filter(item => item.slot >= 0 && item.slot < 36 && item.count > 0).map(item => item.slot)).size
+      return usedMain < 36
+    }
+    // Nearby cells of the same pool/lake at the same height, preferring adjacent cells before re-scooping the same cell
+    // (a scooped cell in a 2x2 infinite source briefly turns to air/flowing water before regenerating; live 2026-12-03
+    // 18:45-19:05 JST: re-calling useAt on the exact same cell immediately saw non-source and broke after 1 bucket).
+    const poolNeighbors = center => {
+      const cells = []
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        if (dx === 0 && dz === 0) continue
+        cells.push({ x: center.x + dx, y: center.y, z: center.z + dz })
+      }
+      cells.push({ ...center })
+      return cells
+    }
+    const pickVisibleRefill = async center => {
+      const ring = poolNeighbors(center)
+      const findNow = () => {
+        const feet = getFeet()
+        return ring.find(cell => useVisible('refill', cell, feet, getBlock)) ?? null
+      }
+      const immediate = findNow()
+      if (immediate) return immediate
+      for (let waited = 0; waited < REFILL_REGEN_MS && !cancelled(); waited += REFILL_POLL_MS) {
+        await pause(REFILL_POLL_MS)
+        const readyCell = findNow()
+        if (readyCell) return readyCell
+      }
+      const feet = getFeet()
+      return feet ? waterSources(getBlock, feet, origin, options.waterSources).find(cell => Math.hypot(cell.x - feet.x, cell.z - feet.z) <= 8) ?? null : null
+    }
     for (const at of waterSources(getBlock, getFeet(), origin, options.waterSources)) {
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
       const filled = await useAt('refill', at, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > 0)
       if (filled.status === 'completed') {
         // Every other empty bucket is filled while standing at the water (waterguard-buckets.js): a trip waters as many
         // cells as buckets are carried. One that does not fill is left for the next trip; the first is enough to go on.
-        for (let more = 0; more < 8 && !cancelled() && count(getInventory(), 'minecraft:bucket') > 0; more++) {
+        let lastCell = at
+        for (let more = 0; more < 16 && !cancelled() && canHoldMoreWater(getInventory()); more++) {
+          const targetCell = await pickVisibleRefill(lastCell)
+          if (!targetCell || cancelled()) break
           const before = count(getInventory(), 'minecraft:water_bucket')
-          const next = await useAt('refill', at, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > before)
+          const next = await useAt('refill', targetCell, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > before)
           if (next.status !== 'completed') break
+          lastCell = targetCell
         }
+        const afterInv = getInventory(), waterNow = count(afterInv, 'minecraft:water_bucket'), emptyLeft = count(afterInv, 'minecraft:bucket')
+        if (waterNow > 1) ctx.log?.(`水守の倉庫: 水場で水バケツを ${waterNow} 個汲みました（残り空バケツ ${emptyLeft} 個）`)
         return null
       }
       if (filled.code !== 'WATERGUARD_USE_UNREACHED') return filled
@@ -281,7 +332,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       if (i > 0) await yieldTurn()
       const feet = candidates[i]
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
-      try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
+      try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break; continue } } catch (error) { lastWhy = error.message; continue }
       if (plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
       if (!clearView(getFeet())) continue
       // Leaves are refused by the ordinary harvest rule unless the dig says it clears a tree's way (actions/mining.js
@@ -404,7 +455,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         if (moves > 0) await yieldTurn()
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
         if (++moves > 12) break walking
-        try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); continue } } catch (error) { lastWhy = error.message; continue }
+        try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break walking; continue } } catch (error) { lastWhy = error.message; continue }
         if (!ready() || !canPlaceFrom(step, click, getFeet(), getBlock)) continue
         const plan = placementPlan(step, click)
         if (house.preview(item, plan) !== true) { lastWhy = house.why?.(); continue }
@@ -456,7 +507,8 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     } else if (step.kind === 'toggle') result = await useAt('toggle', step.position, null, completed, step.open)
     else result = answer('blocked', 'WATERGUARD_UNKNOWN_STEP')
   } catch (error) { result = answer(cancelled() ? 'interrupted' : 'blocked', 'WATERGUARD_EXECUTION_FAILED', { reason: String(error.message ?? error).slice(0, 200) }) }
-  if (!cancelled()) {
+  const stayOnRoof = typeof options.stayOnRoof === 'function' ? options.stayOnRoof() === true : options.stayOnRoof === true
+  if (!cancelled() && !(stayOnRoof && result?.status === 'completed')) {
     let exited = false
     try { exited = await approach.finish() } catch (error) { lastWhy = String(error.message ?? error).slice(0, 200) }
     if (!exited) return answer('blocked', 'WATERGUARD_CONSTRUCTION_EXIT_UNCONFIRMED', { ...result, status: 'blocked', code: 'WATERGUARD_CONSTRUCTION_EXIT_UNCONFIRMED', constructionExitRequired: true, ...(lastWhy ? { exitReason: lastWhy } : {}) })

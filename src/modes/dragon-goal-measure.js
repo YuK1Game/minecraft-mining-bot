@@ -80,7 +80,10 @@ function measure ({ key, items, worn = [], reserve = null, record = null }) {
   if (part && typeof part === 'object') for (const name of Object.keys(part)) if (!VOLATILE.has(name) && part[name] && typeof part[name] !== 'number') total += STEP
   const extras = {}
   for (const name of SUPPORT) extras[name] = amount(name, items)
-  if (record?.early?.waterguard?.observed) extras.waterguard = ['placements', 'waterlogged', 'configured'].reduce((sum, name) => sum + (record.early.waterguard.observed[name] ?? 0), 0)
+  if (record?.early?.waterguard?.observed) {
+    extras.waterguard = ['placements', 'waterlogged', 'configured'].reduce((sum, name) => sum + (record.early.waterguard.observed[name] ?? 0), 0)
+    if (key === 'early.base' || key === 'early.base_finish') total += extras.waterguard
+  }
   return { value: total, extras }
 }
 

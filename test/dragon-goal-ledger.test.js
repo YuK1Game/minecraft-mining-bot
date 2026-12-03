@@ -306,3 +306,19 @@ test('after a decision the goal is measured from what is received: what was used
   assert.equal(b.ledger.goal().decisions, 0)
   assert.equal(b.ledger.goal().top, 20)
 })
+
+// Live 2026-12-03 02:23-07:00 JST: early.base_finish reported 「95 分進んでいません（最後の成果 なし）」 even while
+// watering progressed, because observed waterguard counts were only in extras and not in value.
+test('early.base_finish counts received waterguard placements and waterlogging as goal value', () => {
+  const b = bench()
+  b.ledger.open('early.base_finish')
+  const rec = n => ({ stage: 'early', early: { waterguard: { observed: { placements: 900, waterlogged: n, configured: 0 } } } })
+  const m1 = measure({ key: 'early.base_finish', items: [], record: rec(400) })
+  const m2 = measure({ key: 'early.base_finish', items: [], record: rec(401) })
+  assert.equal(m2.value - m1.value, 1)
+  looks(b, 4000, { value: m1.value, extras: m1.extras })
+  b.pass(2000); b.ledger.look({ value: m2.value, extras: m2.extras, scope: 's' })
+  b.pass(CONFIRM_MS)
+  assert.equal(b.ledger.look({ value: m2.value, extras: m2.extras, scope: 's' }).result, true)
+  assert.equal(b.ledger.goal().stalledMs, 0)
+})

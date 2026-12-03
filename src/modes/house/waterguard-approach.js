@@ -55,6 +55,7 @@ function createWaterguardApproach (ctx, origin) {
   const ORIGIN_STUCK = /Wait for a supported landing|starting footprint has no known safe support|current footprint has no known safe support|lacks bounded known support|Waterlogged\/secondary collision layers/
   const blockedGates = new Set()
   const gateBlocked = name => { const k = feetKey(feet()); return !!k && blockedGates.has(`${name}@${k}`) }
+  const originBlocked = () => gateBlocked('origin')
   const noteGateFailure = (name, before) => { if (before && feetKey(feet()) === before) blockedGates.add(`${name}@${before}`) }
   async function groundWalk (target) {
     if (cancelled() || !feet()) return false
@@ -155,7 +156,7 @@ function createWaterguardApproach (ctx, origin) {
       stage = 'leave-roof'
       if (gateBlocked(stage)) return false
       const before = feetKey(feet())
-      if (!await leaveConstructionRoof() && !await downOutside()) { noteGateFailure(stage, before); return false }
+      if (!await leaveConstructionRoof() && !await downOutside()) { noteGateFailure('leave-roof', before); return false }
     }
     const targetRoof = waterguardInside(origin, target) && target.y >= origin.y + 6
     const currentRoof = waterguardInside(origin, feet()) && feet().y >= origin.y + 6
@@ -163,7 +164,7 @@ function createWaterguardApproach (ctx, origin) {
     if (currentRoof && !targetRoof) {
       if (gateBlocked(stage)) return false
       const before = feetKey(feet())
-      if (!await roofAccess({ ...access, direction: 'down' }) && !await downOutside()) { noteGateFailure(stage, before); return false }
+      if (!await roofAccess({ ...access, direction: 'down' }) && !await downOutside()) { noteGateFailure('roof-down', before); return false }
     }
     if (constructionRoof(target)) {
       // A received external stair may still work early in the upgrade.
@@ -250,12 +251,13 @@ function createWaterguardApproach (ctx, origin) {
     const failedStands = failedStandsBy.get(owner)
     const from = feetKey(feet()), failedKey = `${Math.floor(target.x)},${target.y},${Math.floor(target.z)}@${from}`
     if (from && Date.now() - (failedStands.get(failedKey) ?? -Infinity) < FAILED_STAND_MS) return false
+    const alreadyOriginBlocked = originBlocked()
     const ok = await goInner(target)
     if (!ok && !cancelled() && from && feetKey(feet()) === from) {
       failedStands.set(failedKey, Date.now())
       if (failedStands.size > 512) failedStands.delete(failedStands.keys().next().value)
     }
-    if (!ok && !cancelled() && feet()) {
+    if (!ok && !cancelled() && feet() && !alreadyOriginBlocked) {
       const now = Date.now(), tag = `${Math.floor(target.x)},${target.y},${Math.floor(target.z)}:${stage}`
       if (!(said.get(tag) > now - 60000)) {
         said.set(tag, now)
@@ -274,7 +276,7 @@ function createWaterguardApproach (ctx, origin) {
     ctx.log?.(out ? 'プレイヤーモード: 足場づくりの前に二重扉から外へ出ました' : 'プレイヤーモード: 足場づくりの前に家から出られません')
     return out
   }
-  return { go, prepare, finish, leaveCollar, onCollar, outside }
+  return { go, prepare, finish, leaveCollar, onCollar, outside, originBlocked }
 }
 
 module.exports = { createWaterguardApproach, near }

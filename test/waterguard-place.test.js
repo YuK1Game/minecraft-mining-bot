@@ -266,3 +266,25 @@ test('the Bot\'s own scaffold dirt over the only open face of a block to waterlo
   assert.deepEqual(mined.map(p => key(p)), [key(dirt)], 'only the scaffold dirt is dug, never the blueprint\'s cobblestone')
   assert.deepEqual(f.wires.map(w => w.request.action), ['waterlog'])
 })
+
+// Live 2026-12-03 07:13 JST: waterlogging the lower_slab directly under the Bot's own feet turned its floor waterlogged
+// and stranded it with 「The starting footprint has no known safe support」 (506 failed exits).
+test('waterlogging a lower slab steps off it instead of flooding the slab directly under the Bot\'s feet', async () => {
+  const f = fixture(), at = { x: 2, y: 68, z: 2 }
+  const step = {
+    id: 'water:lower_slab-2-4-2', kind: 'waterlog', position: at, dependencies: [],
+    expectedCells: [{ id: 'lower_slab-2-4-2', position: at, item: 'cobblestone_slab', nativeItem: 'minecraft:cobblestone_slab', shape: 'slab', state: { half: 'lower', waterlogged: true } }]
+  }
+  f.give(0, 'minecraft:water_bucket')
+  for (let x = 1; x <= 3; x++) for (let z = 1; z <= 3; z++) {
+    f.set({ x, y: 68, z }, block('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' }))
+    f.set({ x, y: 69, z }, block('air'))
+    f.set({ x, y: 70, z }, block('air'))
+  }
+  f.state.position = { x: 2.5, y: 68.5 + 1.62, z: 2.5 }
+  const result = await executeWaterguardStep(f.ctx, step, { ...f.options, stayOnRoof: true })
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  const finalFeet = f.ctx.getFeet()
+  assert.ok(Math.floor(finalFeet.x) !== at.x || Math.floor(finalFeet.z) !== at.z, `Bot stepped off (${at.x},${at.z}) before waterlogging it, ended at ${JSON.stringify(finalFeet)}`)
+  assert.equal(finalFeet.y, 68.5, 'stayOnRoof keeps the Bot on the roof for the next bucket')
+})

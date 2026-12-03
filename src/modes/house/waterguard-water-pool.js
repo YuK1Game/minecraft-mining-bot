@@ -11,7 +11,7 @@ const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const source = b => b?.known === true && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '') && (b.properties?.liquid_depth?.value ?? b.properties?.liquid_depth) === 0 && !b.extra?.length
 const solid = b => b?.known === true && b.boundingBox === 'block' && !b.extra?.length && !/water|lava|leaves|log|chest|door|trapdoor|bed/.test(b.name ?? '')
 const open = b => b?.known === true && (AIR.test(b.name ?? '') || site.open(b) && !site.treePart(b))
-const FAR = 20, RING = 8
+const FAR = 20, FAR_Y = 4, RING = 8
 
 // The pit's four cells and its two pouring corners, from received terrain only: the ground surface at one height, solid
 // under and around it, open above, and outside the plot and its rim. Nearest to the plot's middle first.
@@ -62,7 +62,7 @@ function poolWanted (ctx, state) {
   const held = name => (inv?.items ?? []).filter(row => row.name === `minecraft:${name}` && row.count > 0).reduce((sum, row) => sum + row.count, 0)
   if (held('bucket') + held('water_bucket') < 1) return false
   const at = upgrade.waterSource, b = site.siteBounds(origin), mid = { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 }
-  return !at || Math.hypot(at.x - mid.x, at.z - mid.z) > FAR
+  return !at || Math.hypot(at.x - mid.x, at.z - mid.z) > FAR || Math.abs(at.y - origin.y) > FAR_Y
 }
 
 // The pool's step, or null: the site is looked for once and kept; three failed makings and it is left.

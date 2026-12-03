@@ -125,3 +125,17 @@ test('a stand that failed from the same feet is not planned for again within hal
   assert.equal(await approach.go(rim), false)
   assert.equal(plans, 1, 'no second plan from the same feet')
 })
+
+// Live 2026-12-03 07:13-07:15 JST: downOutside overwrote stage to 'roof-down-outside', so gateBlocked('leave-roof')
+// stayed false and every different outside stand ran downOutside again from the same stranded feet.
+test('a failed leave-roof gate blocks subsequent outside stands from the same feet', async t => {
+  const s = setup(); t.after(s.restore)
+  let plans = 0
+  require('../src/modes/player-build-walk').createBuildWalk = () => async () => { plans++; return { ok: false, code: 'NO_BUILD_ROUTE' } }
+  const feet = { x: 15332.5, y: 82.5, z: 11506.5 }
+  const approach = createWaterguardApproach({ ...s.ctx, getFeet: () => feet, shared: {} }, { ...origin, constructionStage: 'starter' })
+  assert.equal(await approach.go({ x: 15342.5, y: 79, z: 11519.5 }), false)
+  assert.equal(plans, 1)
+  assert.equal(await approach.go({ x: 15341.5, y: 79, z: 11519.5 }), false)
+  assert.equal(plans, 1, 'leave-roof gate is recorded under its own name, not roof-down-outside')
+})

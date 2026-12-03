@@ -408,14 +408,22 @@ async function runWaterguard (ctx, options = {}) {
       return result(waiting(out?.reason ?? '仮部材の位置・状態・撤去結果を確認しています。', out?.code ?? 'WATERGUARD_REMOVAL_UNCONFIRMED'))
     }
   }
+  // While standing on the construction roof with full water buckets in hand, keep watering the roof before descending
+  // for stray surface dirt cuts/fills (live 2026-12-03 18:45-19:01 JST: scaffold dirt on the ground interrupted roof
+  // watering between buckets).
+  const waterBucketsNow = () => (ctx.getInventory?.()?.items ?? []).filter(row => row.name === 'minecraft:water_bucket' && row.count > 0).reduce((sum, row) => sum + row.count, 0)
+  const feetNow = ctx.getFeet?.()
+  const onRoofWithWater = !phase.initial && !phase.upgrading && !!feetNow && require('./waterguard-access').waterguardInside(state.origin, feetNow) && feetNow.y >= state.origin.y + 4 && feetNow.y < state.origin.y + 6 && waterBucketsNow() >= 1 &&
+    schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures, accept: step => !heldWalls.has(step.id) && step.kind === 'waterlog' && step.position.y >= state.origin.y + 4 }).length > 0
+  const effectivePrepSteps = onRoofWithWater ? [] : prep.steps
   // Levelling (cut) needs no material: the block is mined and the cell read back as air.
-  if (prep.steps[0]?.kind === 'cut') {
+  if (effectivePrepSteps[0]?.kind === 'cut') {
     // A cell that failed three times waits while the others are cut (a stand may open once its neighbours are gone).
     // The nearest cell first: in row order most cuts were across the plot from the Bot and their walk failed (live
     // 2026-11-29 21:13-21:18 JST, 4 cuts and 19 「No safe route found」). Cells already in reach need no walk at all.
     const at = ctx.getFeet(), far = s => at ? Math.hypot(s.position.x + 0.5 - at.x, s.position.y + 0.5 - at.y - 1.62, s.position.z + 0.5 - at.z) : 0
-    const next = prep.steps.filter(s => s.kind === 'cut' && (state.failures[s.id]?.tries ?? 0) < 3).sort((a, b) => far(a) - far(b))[0] ??
-      prep.steps.filter(s => s.kind === 'cut').sort((a, b) => (state.failures[a.id]?.at ?? 0) - (state.failures[b.id]?.at ?? 0))[0] ?? prep.steps[0]
+    const next = effectivePrepSteps.filter(s => s.kind === 'cut' && (state.failures[s.id]?.tries ?? 0) < 3).sort((a, b) => far(a) - far(b))[0] ??
+      effectivePrepSteps.filter(s => s.kind === 'cut').sort((a, b) => (state.failures[a.id]?.at ?? 0) - (state.failures[b.id]?.at ?? 0))[0] ?? effectivePrepSteps[0]
     const step = { ...next, origin: state.origin, dependencies: [], expectedCells: [], look: null }
     const out = await execute(ctx, step, { origin: state.origin, beforeAction: log.beforeAction })
     await log.afterAction(out)
@@ -435,13 +443,13 @@ async function runWaterguard (ctx, options = {}) {
   // a pocket at y 76 under the y 77 fill).
   // With every supported cell tried three times, the nearest supported one again (its placement has the dig-and-build way),
   // not the first in row order, which may have nothing under it yet (live 2026-11-30 03:32 JST, a 2×2 pit at y75).
-  const fillNearest = tried => prep.steps.filter(s => s.kind === 'ground' && tried(state.failures[s.id]?.tries ?? 0) && fillSupported(s)).sort((a, b) => a.position.y - b.position.y || fillFar(a) - fillFar(b))[0]
+  const fillNearest = tried => effectivePrepSteps.filter(s => s.kind === 'ground' && tried(state.failures[s.id]?.tries ?? 0) && fillSupported(s)).sort((a, b) => a.position.y - b.position.y || fillFar(a) - fillFar(b))[0]
   // Once all have failed three times, the one tried longest ago, so each gets its turn again (the nearest alone was tried
   // without end, live 2026-11-30 05:22-05:52 JST, ground:15337,75,11506 and ground:15331,76,11506 PLACEMENT_UNREACHED).
   const stalest = steps => steps.sort((a, b) => (state.failures[a.id]?.at ?? 0) - (state.failures[b.id]?.at ?? 0))[0]
-  const fillNext = prep.steps.length ? fillNearest(n => n < 3) ?? stalest(prep.steps.filter(s => s.kind === 'ground' && fillSupported(s))) ?? prep.steps[0] : null
-  const candidates = prep.steps.length ? [prepStep(fillNext, state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures,
-    accept: step => !heldWalls.has(step.id) && (!phase.expanding || step.component === 'floor' && step.kind === 'place') && (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
+  const fillNext = effectivePrepSteps.length ? fillNearest(n => n < 3) ?? stalest(effectivePrepSteps.filter(s => s.kind === 'ground' && fillSupported(s))) ?? effectivePrepSteps[0] : null
+  const candidates = effectivePrepSteps.length ? [prepStep(fillNext, state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures,
+    accept: step => !heldWalls.has(step.id) && (!onRoofWithWater || step.kind === 'waterlog' && step.position.y >= state.origin.y + 4) && (!phase.expanding || step.component === 'floor' && step.kind === 'place') && (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
   if (candidates.length) {
     let chosen = null, supply = null, cooking = null
     const cookingItems = new Set()
@@ -484,7 +492,14 @@ async function runWaterguard (ctx, options = {}) {
       })
       if (pooled) return result(pooled.made ? working('拠点の横に作った無限水源を、補水の場所として記録しました。', 'WATERGUARD_POOL_MADE') : waiting(pooled.out?.reason ?? '拠点の横に無限水源を作っています。', pooled.out?.code ?? 'WATERGUARD_POOL'))
     }
+    // Keep standing on the construction roof between consecutive roof waterings while more full water buckets remain
+    // (checked after the step so a refill+climb trip also waters all filled buckets in one ascent).
+    const waterBuckets = () => (ctx.getInventory?.()?.items ?? []).filter(row => row.name === 'minecraft:water_bucket' && row.count > 0).reduce((sum, row) => sum + row.count, 0)
+    const moreRoofWatering = chosen.kind === 'waterlog' && chosen.position.y >= state.origin.y + 4 &&
+      candidates.some(step => step.id !== chosen.id && step.kind === 'waterlog' && step.position.y >= state.origin.y + 4)
+    const stayOnRoof = moreRoofWatering && (force || !state.visit || state.visit.placed + 1 < schedule.MAX_VISIT_PLACEMENTS) ? () => waterBuckets() >= 1 : false
     const out = await execute(ctx, chosen, { origin: phase.upgrading ? phase.full.origin : state.origin, prepared, beforeAction: log.beforeAction,
+      ...(stayOnRoof ? { stayOnRoof } : {}),
       ...(state.starter?.upgrade?.waterSource ? { waterSources: [state.starter.upgrade.waterSource] } : {}) })
     await log.afterAction(out)
     if (out?.status === 'completed' && out.serverConfirmed === true && model.standing(chosen, ctx.getBlock)) {
