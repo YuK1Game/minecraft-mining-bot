@@ -18,8 +18,10 @@ const DIAMOND_FOOD = 4
 // Buckets for the Waterguard's watering, brought on the kit's iron trip (user 2026-12-03 09:53 JST via the coordinator:
 // the roof's watering is too slow). Every watered cell is one bucket of water and the pool is out through the doors and
 // down the ladder: with two buckets the roof's 144 cells took one trip each pair, 0.3-2 cells a minute (live
-// 2026-12-03 01:57-07:23 JST, 255 to 457 of 613). Six buckets make a trip water six.
-const ROOF_BUCKETS = 6, WATERING_LEFT = 40, WATERINGS = 613
+// 2026-12-03 01:57-07:23 JST, 255 to 457 of 613). Four buckets make a trip water four; six held the build back while the
+// upper layer gave no iron for half an hour (live 2026-12-03 15:43-16:12 JST, bucket 4/6, raw_iron 0/7); the build's
+// own step makes more from iron already carried (waterguard-buckets.js).
+const ROOF_BUCKETS = 4, WATERING_LEFT = 40, WATERINGS = 613
 const bucketsHeld = held => held.filter(item => item.name === 'minecraft:bucket' || item.name === 'minecraft:water_bucket').reduce((sum, item) => sum + item.count, 0)
 const bucketsShort = (held, wg) => wg?.starter?.upgrade?.completed === true && wg.done !== true && Number.isFinite(wg.observed?.waterlogged) &&
   WATERINGS - wg.observed.waterlogged >= WATERING_LEFT && bucketsHeld(held) < ROOF_BUCKETS

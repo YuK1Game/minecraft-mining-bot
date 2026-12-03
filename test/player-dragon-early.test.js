@@ -377,7 +377,7 @@ test('the base is expanded with the iron armour and a shield carried; with an ir
 })
 
 // Live 2026-12-03 01:57-07:23 JST: the roof was watered two buckets a trip, 255 to 457 of 613 in five and a half hours.
-test('with the roof\'s watering long and fewer than six buckets, the armoured Bot brings iron for buckets first', async () => {
+test('with the roof\'s watering long and fewer than four buckets, the armoured Bot brings iron for buckets first', async () => {
   const pick = { slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }
   const wg = waterlogged => ({ starter: { ready: true, upgrade: { completed: true } }, observed: { waterlogged } })
   const memory = waterlogged => ({ stage: 'early', early: { spawnReady: true, waterguard: wg(waterlogged) } })
@@ -385,7 +385,7 @@ test('with the roof\'s watering long and fewer than six buckets, the armoured Bo
   const ask = (items, waterlogged = 457) => earlyObjective({ inventory: observed(items), worn: worn([]), house, memory: memory(waterlogged), diamondFirst: true, waterguardAutoBuild: true })
   assert.equal(ask([pick, ...KIT, ...buckets(2)]).id, 'diamond_kit')
   assert.match(ask([pick, ...KIT, ...buckets(2)]).reason ?? ask([pick, ...KIT, ...buckets(2)]).label ?? '', /バケツ/)
-  assert.equal(ask([pick, ...KIT, ...buckets(6)]).id, 'base_finish', 'six carried')
+  assert.equal(ask([pick, ...KIT, ...buckets(4)]).id, 'base_finish', 'four carried')
   assert.equal(ask([pick, ...KIT, ...buckets(2)], 600).id, 'base_finish', 'the watering nearly done')
   assert.equal(ask([pick, ...KIT.slice(0, 4), ...buckets(2)]).id, 'diamond_kit', 'no shield: the kit as before')
   const asked = []
@@ -394,5 +394,5 @@ test('with the roof\'s watering long and fewer than six buckets, the armoured Bo
     runtime: { inventory: () => observed(items), armor: () => worn([]), raw: () => ({ position: { x: 200, y: 66.62, z: 200 } }) },
     supplies: { acquire: async (name, count) => { asked.push([name, count]); return { done: false, reason: 'バケツを用意しています。' } } } }
   await runDragonEarly(ctx)
-  assert.deepEqual(asked, [['bucket', 6]])
+  assert.deepEqual(asked, [['bucket', 4]])
 })
