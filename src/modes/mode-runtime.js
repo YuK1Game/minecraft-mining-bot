@@ -298,7 +298,10 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     agent: { objective: OBJECTIVE, start: options => agent.start(options), stop: reason => agent.stop(reason), settled: idle },
     start: (target, options) => operations.movement.start(target, options), moving: () => ['moving', 'settling'].includes(runtime.motion()?.phase),
     why: () => { const reason = runtime.motion()?.reason; return reason ? `${String(reason).slice(0, 80)}${/frame guard/.test(reason) && shared.waterGuardWhy ? ` [${shared.waterGuardWhy}${shared.waterGuardDetail ? ':' + shared.waterGuardDetail : ''}]` : ''}` : null },
-    blocked: () => recovery.status().active || shelter.status().active || flee.status().active || cover.status().active || scaffold.status().active || torch.status().active || storage.status().active || base.status().active || wool.status().active || sand.status().active || food.status().active || house.status().active || quarry.travelStatus().busy === true || danger()
+    // Held in the water 15 s without moving a metre is stuck whatever job holds the controls: the torch round and the
+    // Waterguard's door-enter kept the Bot bobbing in the base's 2×2 pool, 「Water prediction is experimental and
+    // disabled」 every 2 s, while this exit waited for them (live 2026-12-03 22:46-23:02 JST). Only the safety owners wait.
+    blocked: () => recovery.status().active || shelter.status().active || flee.status().active || cover.status().active || quarry.travelStatus().busy === true || danger()
   })
   // The starter house's wool from sheep (house/house-wool.js).
   const wool = createHouseWool({
