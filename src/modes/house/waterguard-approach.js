@@ -131,7 +131,10 @@ function createWaterguardApproach (ctx, origin) {
   }
   async function leaveConstructionRoof () {
     if (onLadderShaft(feet())) return leaveShaftToGround()
-    return await walkCollar() && leaveCollar()
+    if (await walkCollar() && await leaveCollar()) return true
+    // Once the dry upper deck covers the collars (y+5), leave via the finished rooftop exit (y+6) and hatch.
+    if (standable(getBlock, layout.roof) && await groundWalk(layout.roof)) return roofAccess({ ...access, direction: 'down' })
+    return false
   }
   const SCAFFOLD = /^minecraft:(?:dirt|coarse_dirt|grass_block|cobblestone|cobbled_deepslate|netherrack|gravel|sand|andesite|diorite|granite|stone|tuff)$/
   let planned = null
@@ -169,6 +172,11 @@ function createWaterguardApproach (ctx, origin) {
   }
   async function climbConstructionRoof (target) {
     if (ironDoorsPresent() && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
+    // Once the dry upper deck covers the collars (y+5), climb to the finished rooftop exit (y+6) and walk down onto
+    // the rim or defensive roof (live 2026-12-04 03:37 JST, count 1111/602: receivedCollars was empty).
+    if (!onCollar(target) && standable(getBlock, layout.roof)) {
+      return await roofAccess({ ...access, direction: 'up' }) && await groundWalk(target)
+    }
     if (!await groundWalk(layout.bottom) || !await groundWalk(shaftGround) || !await hatch(true)) return false
     // The Bot's own dig-and-stack dirt can cover every collar top (feet and head), so no landing was standable and every
     // roof stand was 「段階 roof-climb-in … No safe route found」, out through the doors and back about every 11 s (live
@@ -237,13 +245,14 @@ function createWaterguardApproach (ctx, origin) {
       if (near(feet(), target)) return true
     }
     if (constructionRoof(feet())) {
-      if (constructionRoof(target) && (await groundWalk(target) || await buildWalkTo(target))) return true
+      if ((constructionRoof(target) || targetRoof) && (await groundWalk(target) || await buildWalkTo(target))) return true
       stage = 'leave-roof'
       if (gateBlocked(stage)) return false
       const before = feetKey(feet())
       if (!await leaveConstructionRoof() && !await downOutside()) { noteGateFailure('leave-roof', before); return false }
     }
     const currentRoof = waterguardInside(origin, feet()) && feet().y >= origin.y + 6
+    if (currentRoof && constructionRoof(target) && await groundWalk(target)) return true
     stage = 'roof-down'
     if (currentRoof && !targetRoof) {
       if (gateBlocked(stage)) return false
@@ -256,10 +265,11 @@ function createWaterguardApproach (ctx, origin) {
       // reach the lower slab surface or the surrounding dry stone ring.
       stage = 'roof-walk'
       if (!onCollar(target) && await groundWalk(target)) return true
-      // From outside the ladder is not tried first: that went back in through both doors for every stand, and out
-      // again (live 2026-12-02 16:30-16:38 JST, ten seconds a stand).
+      // From outside the ladder is not tried first before the rooftop exit exists: that went back in through both
+      // doors for every stand, and out again (live 2026-12-02 16:30-16:38 JST, ten seconds a stand). Once the rooftop
+      // exit (y+6) stands, climb the ladder instead of stacking outside pillars round the base.
       stage = 'roof-climb'
-      if ((waterguardInside(origin, feet()) || onCollar(target)) && await climbConstructionRoof(target)) return true
+      if ((waterguardInside(origin, feet()) || onCollar(target) || standable(getBlock, layout.roof)) && await climbConstructionRoof(target)) return true
       // No ladder way up yet (its top rung and the hatch come later): out through the doors and up the outside, where
       // the walk digs and stacks. From the room every stand on the porch's roof was 「段階 roof-climb … No safe route
       // found」 about once a second, 219 times in four minutes (live 2026-12-02 16:19-16:23 JST).

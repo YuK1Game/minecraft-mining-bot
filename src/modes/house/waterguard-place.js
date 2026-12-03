@@ -146,8 +146,8 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // supporting floor waterlogged at once, stranding the Bot with 「The starting footprint has no known safe support」
     // (live 2026-12-03 07:13 JST, water:lower_slab-7-4-1 at (15332, 82, 11506), 506 failed exits).
     const selfFloodsFeet = feet => action === 'waterlog' && !!feet && Math.floor(feet.x) === position.x && Math.floor(feet.z) === position.z && Math.floor(feet.y - 1e-6) === position.y && !upperSlab(read(getBlock, position))
-    const stands = () => { const at = getFeet(); return [at, ...nearbyStands(getBlock, position, at)]
-      .filter((feet, index, all) => standable(getBlock, feet) && !selfFloodsFeet(feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(visibility, position, feet, getBlock)).slice(0, 8) }
+    const stands = (readBlock = getBlock) => { const at = getFeet(); return [at, ...nearbyStands(readBlock, position, at)]
+      .filter((feet, index, all) => standable(readBlock, feet) && !selfFloodsFeet(feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(visibility, position, feet, readBlock)).slice(0, 8) }
     let candidates = stands()
     // The Bot's own scaffold dirt over every open face of the block: the porch's stairs at z 11517 had their one open face
     // toward the porch, and the dig-and-stack way had left dirt in front of all three, so no stand saw them and the
@@ -165,6 +165,38 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       }
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
       if (cleared) candidates = stands()
+    }
+    // A corner wall's own spill curbs (cobblestone placed outside both exposed faces by waterguard-site.js) or stray
+    // non-blueprint blocks sealing every remaining face of a dry waterlog target: no stand sees any face and the step
+    // repeats 「置ける立ち位置がありません」 forever (live 2026-12-04 03:37 JST, count 1111/602). Open just one
+    // non-blueprint face that yields a visible stand, waterlog immediately, and let B0 re-curb the flow next tick.
+    if (!candidates.length && action === 'waterlog' && !cancelled()) {
+      const site = require('./waterguard-site')
+      const ownPlan = options.prepared ?? model.plan(model.isWaterguardOrigin(origin) ? finalOf(origin) : origin)
+      const ownCells = new Set((ownPlan?.cells ?? []).map(c => key(c.position)))
+      const AIR = { known: true, name: 'minecraft:air', boundingBox: 'empty', properties: {}, extra: [] }
+      const openers = []
+      for (const [dx, dy, dz] of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 1, 0]]) {
+        const at = { x: position.x + dx, y: position.y + dy, z: position.z + dz }, block = read(getBlock, at)
+        if (at.y <= origin.y || ownCells.has(key(at)) || block?.known !== true || block.extra?.length || block.protected || block.protectionSource) continue
+        if (!(/^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(block.name ?? '') || site.cuttable(block) || clearableSitePlant(block))) continue
+        const peek = (x, y, z) => x === at.x && y === at.y && z === at.z ? AIR : getBlock(x, y, z)
+        const opened = stands(peek)
+        if (!opened.length) continue
+        const from = getFeet(), dist = from ? Math.hypot(opened[0].x - from.x, opened[0].y - from.y, opened[0].z - from.z) : 0
+        openers.push({ at, dist })
+      }
+      openers.sort((a, b) => a.dist - b.dist)
+      for (const { at } of openers) {
+        if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+        ctx.log?.(`水守の倉庫: (${position.x}, ${position.y}, ${position.z}) の給水面をふさぐ仮設ブロック (${at.x}, ${at.y}, ${at.z}) を一時的に掘ります`)
+        const cut = await executeWaterguardStep(ctx, { id: `clear:${key(at)}`, kind: 'cut', position: at, cells: [at], expectedCells: [], dependencies: [], origin }, { ...options, origin })
+        if (cut.status === 'completed' && plainAir(read(getBlock, at))) {
+          candidates = stands()
+          if (candidates.length) break
+        }
+      }
+      if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
     }
     for (let i = 0; i < candidates.length; i++) {
       if (i > 0) await yieldTurn()
@@ -351,8 +383,11 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // a stand on top of the block being cut (live 2026-12-03 21:54 JST, dirt at (15342, 79, 11520)).
     const underFeet = feet => !!feet && Math.floor(feet.x) === position.x && Math.floor(feet.z) === position.z && position.y <= Math.floor(feet.y)
     const usableStand = feet => standable(getBlock, feet) && clearView(feet) && !onTree(feet) && !underFeet(feet)
+    const roofStand = feet => position.y >= origin.y + 5 && feet.y >= origin.y + 6
     const candidates = [getFeet(), ...nearbyStands(getBlock, position, getFeet(), { filter: usableStand })]
-      .filter((feet, index, all) => usableStand(feet) && all.findIndex(p => key(p) === key(feet)) === index).slice(0, 8)
+      .filter((feet, index, all) => usableStand(feet) && all.findIndex(p => key(p) === key(feet)) === index)
+      .sort((a, b) => Number(roofStand(b)) - Number(roofStand(a)))
+      .slice(0, 8)
     for (let i = 0; i < candidates.length; i++) {
       if (i > 0) await yieldTurn()
       const feet = candidates[i]
@@ -438,8 +473,11 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         const clearView = feet => !interactionSightError(p => read(getBlock, p), eyeAt(feet), point, cell.position)
         const underFeet = feet => !!feet && Math.floor(feet.x) === cell.position.x && Math.floor(feet.z) === cell.position.z && cell.position.y <= Math.floor(feet.y)
         const usableClear = feet => standable(getBlock, feet) && clearView(feet) && !underFeet(feet)
+        const roofStand = feet => cell.position.y >= origin.y + 5 && feet.y >= origin.y + 6
         const candidates = [getFeet(), ...nearbyStands(getBlock, cell.position, getFeet(), { filter: usableClear })]
-          .filter((feet, index, all) => usableClear(feet) && all.findIndex(p => key(p) === key(feet)) === index).slice(0, 8)
+          .filter((feet, index, all) => usableClear(feet) && all.findIndex(p => key(p) === key(feet)) === index)
+          .sort((a, b) => Number(roofStand(b)) - Number(roofStand(a)))
+          .slice(0, 8)
         let cleared = false
         for (const feet of candidates) {
           if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
@@ -450,11 +488,13 @@ async function executeWaterguardStep (ctx, given, options = {}) {
           // row's cell (15327, 81, 11505) was 「射程内の採掘面への視線が遮られているか、未取得です」 79 times in five
           // minutes, the first stand alone tried each time (live 2026-12-02 08:37-08:42 JST, stairs-2-3-0).
           if (cleared) break
+          lastWhy = house.why?.() ?? lastWhy
         }
         // No stand mined it: the levelling's own way to the block, which digs and stacks to a cell in reach and sight.
         if (!cleared && !cancelled() && stray(read(getBlock, cell.position)) && !STATION.test(read(getBlock, cell.position)?.name ?? '')) {
           const cut = await executeWaterguardStep(ctx, { id: `clear:${key(cell.position)}`, kind: 'cut', position: cell.position, cells: [cell.position], expectedCells: [], dependencies: [], origin }, { ...options, origin })
           cleared = cut.status === 'completed' && plainAir(read(getBlock, cell.position))
+          if (!cleared && cut.reason) lastWhy = cut.reason
         }
         // Still there: the scaffold's other blocks lie over or beside it and hide every face a stand could see. The dirt
         // in the top row's cell (15327, 81, 11505) had dirt on it and dirt south of it, stairs east and west, and its one
@@ -471,15 +511,18 @@ async function executeWaterguardStep (ctx, given, options = {}) {
           }
           if (uncovered && !cancelled()) cleared = plainAir(read(getBlock, cell.position)) || await cutAt(cell.position) && plainAir(read(getBlock, cell.position))
         }
-        if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED')
+        if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED', { reason: lastWhy })
       }
       // The plot's fill goes into running water too (waterguard-site.js `flowing`); every other block needs air.
       if (!plainAir(read(getBlock, cell.position)) && !(step.intoFlow === true && require('./waterguard-site').flowing(read(getBlock, cell.position)))) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position: cell.position })
     }
     let moves = 0
+    const preferRoof = feet => step.position.y >= origin.y + 5 && feet.y >= origin.y + 6
     walking: for (const click of placementClicks(step, getBlock)) {
       const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, click, feet, getBlock) })]
         .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && canPlaceFrom(step, click, feet, getBlock))
+        .sort((a, b) => Number(preferRoof(b)) - Number(preferRoof(a)))
+        .slice(0, 6)
       for (const feet of candidates) {
         if (moves > 0) await yieldTurn()
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')

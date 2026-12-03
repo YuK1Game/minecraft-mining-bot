@@ -15,9 +15,14 @@ const read = (getBlock, at) => getBlock(at.x, at.y, at.z)
 const eyeAt = feet => ({ x: feet.x, y: feet.y + 1.62, z: feet.z })
 const plainAir = block => block?.known === true && AIR.test(block.name ?? '') && Array.isArray(block.extra) && !block.extra.length
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
+// A source-watered lower slab of the defensive roof: movement (navigation.js / waterlogged-slab.js wetLowerSlab) walks
+// on its top at y+0.5; only its inside (below 0.5) is refused. Keeping it unstandable left rooftop deck cells with no
+// stand on the unbuilt side of a side-face click (live 2026-12-04 03:37 JST, count 1111/602).
+const wetLowerSlab = block => block?.known === true && /_slab$/.test(block.name ?? '') && !/double/.test(block.name ?? '') && !upperSlab(block) && waterloggedSupport(block)
 
 function bodyClear (block, bottom = 0, top = 1, bounds = [0.2, 0.2, 0.8, 0.8]) {
-  if (block?.known !== true || !Array.isArray(block.extra) || block.extra.length || HAZARD.test(block.name ?? '') || /_door$/.test(block.name ?? '')) return false
+  if (block?.known !== true || !Array.isArray(block.extra) || HAZARD.test(block.name ?? '') || /_door$/.test(block.name ?? '')) return false
+  if (block.extra.length && !(wetLowerSlab(block) && bottom >= 0.5 - 1e-7)) return false
   const boxes = receivedBoxes(block)
   return !!boxes && boxes.every(box => box[3] <= bounds[0] || box[0] >= bounds[2] || box[5] <= bounds[1] || box[2] >= bounds[3] || box[4] <= bottom || box[1] >= top)
 }
@@ -28,7 +33,7 @@ function standable (getBlock, feet) {
   const bounds = [feet.x - at.x - 0.3, feet.z - at.z - 0.3, feet.x - at.x + 0.3, feet.z - at.z + 0.3]
   if (bounds[0] < 0 || bounds[1] < 0 || bounds[2] > 1 || bounds[3] > 1) return false
   if (floor?.known !== true || floor.boundingBox !== 'block' || HAZARD.test(floor.name ?? '') || !Array.isArray(floor.extra)) return false
-  if (floor.extra.length && !(upperSlab(floor) && waterloggedSupport(floor))) return false
+  if (floor.extra.length && !((upperSlab(floor) || wetLowerSlab(floor)) && waterloggedSupport(floor))) return false
   const boxes = receivedBoxes(floor)
   if (!boxes?.some(b => b[0] <= bounds[0] && b[2] <= bounds[1] && b[3] >= bounds[2] && b[5] >= bounds[3] && Math.abs(at.y + b[4] - feet.y) < 1e-6)) return false
   for (let y = Math.floor(feet.y); y < feet.y + 1.8 - 1e-7; y++) if (!bodyClear(read(getBlock, { ...at, y }), Math.max(0, feet.y - y), Math.min(1, feet.y + 1.8 - y), bounds)) return false
