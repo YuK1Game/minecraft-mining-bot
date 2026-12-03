@@ -396,3 +396,18 @@ test('with the roof\'s watering long and fewer than four buckets, the armoured B
   await runDragonEarly(ctx)
   assert.deepEqual(asked, [['bucket', 4]])
 })
+
+// Live 2026-12-03 16:17-16:40 JST: under early.base_finish#1 the kit's iron order (raw_iron 3/7) held the Bot in the mine.
+test('past the expansion an iron order left by the kit is closed under the base objective, and the build goes on', async () => {
+  const asked = [], lines = []
+  const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }, ...KIT, { slot: 20, name: 'minecraft:bucket', count: 4 }]
+  const memory = { stage: 'early', early: { spawnReady: true, waterguard: { starter: { ready: true, upgrade: { completed: true } }, observed: { waterlogged: 457 } }, mine: { branch: { request: { resource: 'raw_iron', targetHeld: 7, delivered: false } } } } }
+  const ctx = { shared: { playerHouse: house, waterguardAutoBuild: true, playerDiamondFirst: true }, memory, cancelled: () => false, getFeet: () => ({ x: 200, y: 65, z: 200 }), log: line => lines.push(line),
+    runtime: { inventory: () => observed(items), armor: () => worn([]), raw: () => ({ position: { x: 200, y: 66.62, z: 200 } }) },
+    supplies: { acquire: async (name, count) => { asked.push([name, count]); return { done: false } } } }
+  assert.equal(earlyObjective({ inventory: observed(items), worn: worn([]), house, memory, diamondFirst: true, waterguardAutoBuild: true }).id, 'base_finish')
+  await runDragonEarly(ctx)
+  assert.deepEqual(asked, [])
+  assert.equal(memory.early.mine.branch.request.delivered, true)
+  assert.match(lines.join('\n'), /raw_iron の注文は倉庫の施工には要らないため閉じ/)
+})

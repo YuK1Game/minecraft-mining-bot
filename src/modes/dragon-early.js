@@ -152,6 +152,16 @@ async function runDragonEarly (ctx) {
     // One coal for a furnace was looked for through the upper branches for thirty-three minutes, with none found and
     // 515 cobblestone in the bag (live 2026-11-30 10:00-10:33 JST, 「coal 0/1」).
     const order = memory.early?.mine?.branch?.request
+    // Iron left ordered by the kit (its buckets) is not the build's: past the expansion the Waterguard asks the mine for
+    // no iron (its buckets are made of iron carried, waterguard-buckets.js). Kept open, the order held the build in the
+    // mine (live 2026-12-03 16:17-16:40 JST, early.base_finish#1, 「raw_iron 3/7」, two ore in seventeen minutes).
+    if (order?.resource && order.delivered !== true && /^(?:raw_iron|iron_ingot|iron_ore)$/.test(order.resource) &&
+      memory.early?.waterguard?.starter?.upgrade?.completed === true) {
+      order.delivered = true
+      delete shared.dragonBuildOrder
+      ctx.log?.(`プレイヤーモード: 採掘場の ${order.resource} の注文は倉庫の施工には要らないため閉じ、拠点の施工へ戻ります`)
+      return result(next.label)
+    }
     if (order?.resource && order.delivered !== true && Number.isFinite(order.targetHeld)) {
       const carried = runtime.inventory()?.items?.filter(item => item?.name === `minecraft:${order.resource}`).reduce((sum, item) => sum + item.count, 0) ?? null
       if (orderOverdue(shared, order, { now: (ctx.now ?? Date.now)(), held: carried, inMine: (ctx.inMine?.() ?? mineLocation(ctx, memory.early?.mine?.branch)?.inside) === true })) {
