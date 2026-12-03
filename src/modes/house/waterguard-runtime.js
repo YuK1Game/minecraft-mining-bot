@@ -22,6 +22,27 @@ const copy = value => value == null ? null : structuredClone(value)
 const near = (feet, origin, radius = 36) => feet && Math.abs(feet.y - origin.y) < 12 && Math.hypot(feet.x - origin.x - 8.5, feet.z - origin.z - 8) <= radius
 const save = async ctx => !ctx.cancelled() && await ctx.saveMine() === true && !ctx.cancelled()
 
+// How many water buckets to fill on a distant water trip: enough to repair a 2x2 infinite pool (>=2) and water
+// several cells in one return, bounded by carried buckets and free main inventory slots.
+function waterBucketTarget (ctx) {
+  const inv = ctx.shared?.inventoryUncertain ? null : (typeof ctx.getInventory === 'function' ? ctx.getInventory() : ctx.runtime?.inventory?.())
+  if (inv?.known !== true || inv.uncertain === true || !Array.isArray(inv.items)) return 2
+  const main = inv.items.filter(row => Number.isInteger(row?.slot) && row.slot >= 0 && row.slot < 36 && row.count > 0)
+  const empty = main.filter(row => row.name === 'minecraft:bucket').reduce((sum, row) => sum + row.count, 0)
+  const filled = main.filter(row => row.name === 'minecraft:water_bucket').reduce((sum, row) => sum + row.count, 0)
+  const freeSlots = Math.max(0, 36 - new Set(main.map(row => row.slot)).size)
+  const fillable = empty <= 0 ? 0 : freeSlots >= empty - 1 ? empty : freeSlots
+  return Math.max(1, Math.min(4, empty + filled, filled + fillable))
+}
+
+// When the base is unfinished and its nearby 2x2 infinite water pool is missing/broken, only fetch enough water
+// buckets to rebuild the pool (<=2) before returning to recreate the pool first.
+function poolWaterTarget (ctx, state) {
+  const poolMod = require('./waterguard-water-pool')
+  const need = poolMod.poolWaterNeeded(ctx.getBlock, poolMod.poolHolder(state)?.pool)
+  return Math.max(1, Math.min(waterBucketTarget(ctx), Math.max(1, need)))
+}
+
 function progressOf (ctx) {
   const early = ctx.memory.early ??= {}, old = ctx.shared.playerHouse
   if (!early.waterguard) early.waterguard = {
@@ -228,6 +249,19 @@ async function runWaterguard (ctx, options = {}) {
     const ask = state.materialRequest
     // The base has one bed: a request saved before the amount was mended (wool 48, live 2026-11-30 04:34 JST) is cut to it.
     if (ask.name === 'wool' && ask.target > 3) ask.target = 3
+    if (ask.name === 'water_bucket') {
+      const poolMod = require('./waterguard-water-pool')
+      const needPool = !state.done && poolMod.poolWanted(ctx, state)
+      ask.target = needPool ? poolWaterTarget(ctx, state) : waterBucketTarget(ctx)
+      const invNow = ctx.shared?.inventoryUncertain ? null : (typeof ctx.getInventory === 'function' ? ctx.getInventory() : ctx.runtime?.inventory?.())
+      const heldWater = invNow?.known === true && invNow.uncertain !== true && Array.isArray(invNow.items)
+        ? invNow.items.filter(row => row.name === 'minecraft:water_bucket' && row.count > 0).reduce((sum, row) => sum + row.count, 0) : 0
+      if (needPool && heldWater >= ask.target) {
+        delete state.failures?.['upgrade:pool']
+        delete state.materialRequest
+        return result(working('拠点横の無限水源を作り直す分の水バケツが揃ったため、遠くへ汲みに行かず先に無限水源を作り直します。', 'WATERGUARD_POOL'))
+      }
+    }
     const active = branch?.request
     const inventory = typeof ctx.getInventory === 'function' ? ctx.getInventory() : ctx.runtime.inventory()
     const activeHeld = (inventory?.items ?? []).filter(row => row.name === `minecraft:${active?.resource}`).reduce((sum, row) => sum + row.count, 0)
@@ -257,6 +291,7 @@ async function runWaterguard (ctx, options = {}) {
       return result(working('集められない材料の依頼を取り下げ、材料を計画し直します。', 'WATERGUARD_MATERIAL'))
     }
     if (got?.done && !ctx.cancelled()) {
+      if (ask.name === 'water_bucket') delete state.failures?.['upgrade:pool']
       require('./waterguard-carry').rememberRequest(ctx, state, ask)
       delete state.materialRequest
     }
@@ -376,7 +411,7 @@ async function runWaterguard (ctx, options = {}) {
     }
     if (upgrading?.probeStep) {
       const out = await execute(ctx, upgrading.probeStep, { origin: state.origin, prepared: phase.full, beforeAction: log.beforeAction,
-        waterSources: [state.starter.upgrade.waterSource] })
+        waterSources: state.starter.upgrade.waterSource ? [state.starter.upgrade.waterSource] : [] })
       await log.afterAction(out)
       if (out?.status === 'completed' && out.serverConfirmed === true && upgrading.probeStep.kind === 'pool') {
         // The base's own pool is the water from now on (waterguard-water-pool.js).
@@ -484,13 +519,23 @@ async function runWaterguard (ctx, options = {}) {
       // One more bucket from iron in the bag, so a trip to the water fills more than one cell (waterguard-buckets.js).
       const buckets = await require('./waterguard-buckets').moreBuckets(ctx, state, material)
       if (buckets) return result(working(buckets.made ? '給水に使うバケツを増やしました。' : '給水の往復を減らすため、手持ちの鉄でバケツを作っています。', 'WATERGUARD_BUCKETS'))
-      // The base's own pool before the first watering (waterguard-water-pool.js).
-      const pooled = await require('./waterguard-water-pool').poolBeforeWatering(ctx, state, async step => {
-        const out = await execute(ctx, step, { origin: state.origin, prepared, beforeAction: log.beforeAction, waterSources: [state.starter.upgrade.waterSource] })
+      // The base's own pool before the first watering (or to repair a drained/damaged pool; waterguard-water-pool.js).
+      const poolMod = require('./waterguard-water-pool')
+      const poolHolder = poolMod.poolHolder(state)
+      const pooled = await poolMod.poolBeforeWatering(ctx, state, async step => {
+        const out = await execute(ctx, step, { origin: state.origin, prepared, beforeAction: log.beforeAction,
+          waterSources: poolHolder?.waterSource ? [poolHolder.waterSource] : [] })
         await log.afterAction(out)
         return out
       })
-      if (pooled) return result(pooled.made ? working('拠点の横に作った無限水源を、補水の場所として記録しました。', 'WATERGUARD_POOL_MADE') : waiting(pooled.out?.reason ?? '拠点の横に無限水源を作っています。', pooled.out?.code ?? 'WATERGUARD_POOL'))
+      if (pooled) {
+        if (!pooled.made && pooled.out?.code === 'WATERGUARD_WATER_SOURCE_UNREACHED' && !upgradeActive) {
+          delete state.failures?.['upgrade:pool']
+          state.materialRequest = { name: 'water_bucket', target: poolWaterTarget(ctx, state), active: true }
+          return result(working('拠点横の無限水源を作り直すため、水バケツを汲みに行きます。', 'WATERGUARD_MATERIAL'))
+        }
+        return result(pooled.made ? working('拠点の横に作った無限水源を、補水の場所として記録しました。', 'WATERGUARD_POOL_MADE') : waiting(pooled.out?.reason ?? '拠点の横に無限水源を作っています。', pooled.out?.code ?? 'WATERGUARD_POOL'))
+      }
     }
     // Keep standing on the construction roof between consecutive roof waterings while more full water buckets remain
     // (checked after the step so a refill+climb trip also waters all filled buckets in one ascent).
@@ -498,9 +543,11 @@ async function runWaterguard (ctx, options = {}) {
     const moreRoofWatering = chosen.kind === 'waterlog' && chosen.position.y >= state.origin.y + 4 &&
       candidates.some(step => step.id !== chosen.id && step.kind === 'waterlog' && step.position.y >= state.origin.y + 4)
     const stayOnRoof = moreRoofWatering && (force || !state.visit || state.visit.placed + 1 < schedule.MAX_VISIT_PLACEMENTS) ? () => waterBuckets() >= 1 : false
+    const poolHolder = require('./waterguard-water-pool').poolHolder(state)
     const out = await execute(ctx, chosen, { origin: phase.upgrading ? phase.full.origin : state.origin, prepared, beforeAction: log.beforeAction,
       ...(stayOnRoof ? { stayOnRoof } : {}),
-      ...(state.starter?.upgrade?.waterSource ? { waterSources: [state.starter.upgrade.waterSource] } : {}) })
+      ...(poolHolder?.pool?.cells ? { poolCells: poolHolder.pool.cells } : {}),
+      ...(poolHolder?.waterSource ? { waterSources: [poolHolder.waterSource] } : {}) })
     await log.afterAction(out)
     if (out?.status === 'completed' && out.serverConfirmed === true && model.standing(chosen, ctx.getBlock)) {
       delete state.failures[chosen.id]
@@ -513,7 +560,10 @@ async function runWaterguard (ctx, options = {}) {
       if (chosen.storageIndex != null && !prepared.chestPairs[chosen.storageIndex].some(step => model.standing(step, ctx.getBlock))) delete state.pendingUnit
       state.failures[chosen.id] = { tries: Math.min(3, (state.failures[chosen.id]?.tries ?? 0) + 1), code: out.code, at: Date.now() }
       if (Object.keys(state.failures).length > 64) delete state.failures[Object.keys(state.failures)[0]]
-      if (out.code === 'WATERGUARD_WATER_SOURCE_UNREACHED' && force && !upgradeActive) state.materialRequest = { name: 'water_bucket', target: 1, active: true }
+      if (out.code === 'WATERGUARD_WATER_SOURCE_UNREACHED' && force && !upgradeActive) {
+        const needPool = !state.done && require('./waterguard-water-pool').poolWanted(ctx, state)
+        state.materialRequest = { name: 'water_bucket', target: needPool ? poolWaterTarget(ctx, state) : waterBucketTarget(ctx), active: true }
+      }
     }
     // A cell that could not be reached under a tree: the canopy over it and beside it is cut, one part a look. The plot's
     // preparation cuts up to +4 and a cell clears only itself, so the leaves at +5 and +6 over the starter's roof stayed,

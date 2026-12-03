@@ -202,27 +202,22 @@ async function prepareUpgrade (ctx, state, phase, { material, force, stockPositi
   }
   const waterSite = () => {
     const { renewableWaterSource } = require('./waterguard-place')
+    const poolMod = require('./waterguard-water-pool')
     const remembered = state.starter.upgrade.waterSource
     const sources = sourceCandidates(ctx, state)
+    if (sources.length) state.starter.upgrade.waterSource = { ...(remembered && (ctx.getBlock(remembered.x, remembered.y, remembered.z)?.known !== true || renewableWaterSource(ctx.getBlock, remembered)) ? remembered : sources[0]) }
+    // With water only far off (or already carrying enough full buckets), make the base's own infinite pool beside the
+    // plot before searching/walking to distant water: 626 wall cells are each a bucket (user 2026-11-29 / 2026-12-03).
+    const inv = ctx.getInventory?.() ?? ctx.runtime?.inventory?.()
+    const heldWater = (inv?.items ?? []).filter(row => row.name === 'minecraft:water_bucket' && row.count > 0).reduce((sum, row) => sum + row.count, 0)
+    const poolNeed = poolMod.poolWaterNeeded(ctx.getBlock, state.starter.upgrade.pool)
+    if (bundle.some(row => row.step.kind === 'waterlog') && (state.starter.upgrade.waterSource || heldWater >= poolNeed) && poolMod.poolWanted(ctx, state)) {
+      const step = poolMod.poolStep(ctx, state)
+      if (step) return { done: false, probeStep: step }
+    }
     if (!sources.length && bundle.some(row => row.step.kind === 'waterlog')) {
       if (force) state.starter.upgrade.surveying = true
       return force ? working('仮拠点を閉じたまま、拡張で再利用する水源を探しています。', 'WATERGUARD_UPGRADE_WATER') : { yield: true }
-    }
-    if (sources.length) state.starter.upgrade.waterSource = { ...(remembered && (ctx.getBlock(remembered.x, remembered.y, remembered.z)?.known !== true || renewableWaterSource(ctx.getBlock, remembered)) ? remembered : sources[0]) }
-    // With water only far off, the base makes its own infinite pool beside the plot first (waterguard-water-pool.js):
-    // 626 wall cells are each a bucket, and every refill was a long trip (user 2026-11-29 23:13 JST).
-    const poolMod = require('./waterguard-water-pool')
-    if (bundle.some(row => row.step.kind === 'waterlog') && state.starter.upgrade.waterSource && poolMod.poolWanted(ctx, state)) {
-      const up = state.starter.upgrade
-      up.pool ??= {}
-      if (!up.pool.cells) {
-        const found = poolMod.poolSite(ctx.getBlock, state.origin)
-        if (found) Object.assign(up.pool, found)
-        else up.pool.noSite = (up.pool.noSite ?? 0) + 1
-      }
-      if (up.pool.cells && (state.failures['upgrade:pool']?.tries ?? 0) < 3) {
-        return { done: false, probeStep: { id: 'upgrade:pool', kind: 'pool', pool: up.pool, item: 'water_bucket', nativeItem: 'minecraft:water_bucket', position: { ...up.pool.cells[0] }, cells: up.pool.cells.map(c => ({ ...c })), expectedCells: [], dependencies: [], origin: state.origin } }
-      }
     }
     return null
   }

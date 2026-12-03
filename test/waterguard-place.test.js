@@ -288,3 +288,55 @@ test('waterlogging a lower slab steps off it instead of flooding the slab direct
   assert.ok(Math.floor(finalFeet.x) !== at.x || Math.floor(finalFeet.z) !== at.z, `Bot stepped off (${at.x},${at.z}) before waterlogging it, ended at ${JSON.stringify(finalFeet)}`)
   assert.equal(finalFeet.y, 68.5, 'stayOnRoof keeps the Bot on the roof for the next bucket')
 })
+
+// Live 2026-12-03 19:12 JST: 4 rapid scoops emptied all 4 cells of the base's 2x2 infinite water pool.
+// Each additional bucket must wait until the scooped cell is confirmed back as a water source by the server.
+test('refilling multiple buckets from a 2x2 infinite pool waits for the scooped cell to regenerate before scooping again', async () => {
+  const f = fixture(), step = slabStep('waterlog')
+  const poolCells = [{ x: 3, y: 63, z: 0 }, { x: 4, y: 63, z: 0 }, { x: 3, y: 63, z: 1 }, { x: 4, y: 63, z: 1 }]
+  for (const cell of poolCells) f.set(cell, block('water', { liquid_depth: 0 }))
+  f.set(step.position, block('cobblestone_slab', { 'minecraft:vertical_half': 'top' }))
+  f.give(0, 'minecraft:bucket', 1); f.give(1, 'minecraft:bucket', 1)
+  let pauses = 0, scoopedCell = null, regenerated = false
+  const origUse = f.ctx.house.useBlock
+  f.ctx.house.useBlock = async request => {
+    const res = await origUse(request)
+    if (request.action === 'refill' && res === true) {
+      scoopedCell = request.position
+      f.set(request.position, block('air'))
+    }
+    return res
+  }
+  f.ctx.sleep = async () => {
+    pauses++
+    if (pauses === 2 && scoopedCell && !regenerated) {
+      regenerated = true
+      f.set(scoopedCell, block('water', { liquid_depth: 0 }))
+    }
+  }
+  const result = await executeWaterguardStep(f.ctx, step, { ...f.options, poolCells, waterSources: [poolCells[0]] })
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  const refills = f.wires.filter(w => w.request.action === 'refill')
+  assert.equal(refills.length, 2, 'second bucket is scooped only after the first cell regenerates')
+  assert.deepEqual(refills[1].request.options.position, refills[0].request.options.position, 're-scoops the regenerated cell instead of draining another corner')
+  assert.ok(pauses >= 2, 'waited for server-confirmed regeneration before the second scoop')
+})
+
+test('refilling from a 2x2 infinite pool stops instead of scooping another cell when the scooped cell does not regenerate', async () => {
+  const f = fixture(), step = slabStep('waterlog')
+  const poolCells = [{ x: 3, y: 63, z: 0 }, { x: 4, y: 63, z: 0 }, { x: 3, y: 63, z: 1 }, { x: 4, y: 63, z: 1 }]
+  for (const cell of poolCells) f.set(cell, block('water', { liquid_depth: 0 }))
+  f.set(step.position, block('cobblestone_slab', { 'minecraft:vertical_half': 'top' }))
+  f.give(0, 'minecraft:bucket', 1); f.give(1, 'minecraft:bucket', 1)
+  const origUse = f.ctx.house.useBlock
+  f.ctx.house.useBlock = async request => {
+    const res = await origUse(request)
+    if (request.action === 'refill' && res === true) f.set(request.position, block('air'))
+    return res
+  }
+  f.ctx.sleep = async () => {}
+  const result = await executeWaterguardStep(f.ctx, step, { ...f.options, poolCells, waterSources: [poolCells[0]] })
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  const refills = f.wires.filter(w => w.request.action === 'refill')
+  assert.equal(refills.length, 1, 'stops after 1 bucket when the scooped cell stays empty, leaving the other 3 cells intact')
+})

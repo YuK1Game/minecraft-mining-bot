@@ -49,26 +49,44 @@ function poolSite (getBlock, origin) {
   return best ? { cells: best.cells, corners: best.corners } : null
 }
 
+const poolHolder = state => state?.starter?.upgrade ?? state ?? null
 const made = (getBlock, pool) => !!pool?.cells?.length && pool.cells.every(c => source(getBlock(c.x, c.y, c.z)))
+// A finished pool where any received cell is no longer a water source (e.g., drained dry or damaged) needs repair.
+// Unreceived cells are never treated as dry.
+const poolBroken = (getBlock, pool) => !!pool?.cells?.length && typeof getBlock === 'function' && pool.cells.some(c => {
+  const b = getBlock(c.x, c.y, c.z)
+  return b?.known === true && !source(b)
+})
 
-// Whether the pit is wanted now: water is what the build waits on, the only known water is far from the plot, and a
+// How many water buckets are still needed to pour the pool's opposite corners (0..2).
+function poolWaterNeeded (getBlock, pool) {
+  if (!pool?.corners?.length || typeof getBlock !== 'function') return 2
+  return pool.corners.filter(c => !source(getBlock(c.x, c.y, c.z))).length
+}
+
+// Whether the pit is wanted now: the base is still unfinished, no intact nearby infinite source is available, and a
 // bucket is carried (full or empty). One is enough: the second corner is a second trip. With two asked for, the Bot
 // that made the one bucket of its plan never made the pool and began the build with its water 58 m off (live
 // 2026-12-02 02:08 JST; owner: 「水バケツで無限水源ちゃんと作れてる？」).
 function poolWanted (ctx, state) {
-  const upgrade = state.starter?.upgrade, origin = state.origin
-  if (!upgrade || !origin || upgrade.pool?.done) return false
+  const upgrade = poolHolder(state), origin = state?.origin
+  if (!upgrade || !origin || state.done === true) return false
+  const broken = poolBroken(ctx.getBlock, upgrade.pool)
+  if (upgrade.pool?.done && !broken) return false
   const inv = ctx.getInventory?.() ?? ctx.runtime?.inventory?.()
   const held = name => (inv?.items ?? []).filter(row => row.name === `minecraft:${name}` && row.count > 0).reduce((sum, row) => sum + row.count, 0)
   if (held('bucket') + held('water_bucket') < 1) return false
+  if (broken) return true
   const at = upgrade.waterSource, b = site.siteBounds(origin), mid = { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 }
-  return !at || Math.hypot(at.x - mid.x, at.z - mid.z) > FAR || Math.abs(at.y - origin.y) > FAR_Y
+  const atBlock = at && typeof ctx.getBlock === 'function' ? ctx.getBlock(at.x, at.y, at.z) : null
+  const atDry = atBlock?.known === true && !source(atBlock)
+  return !at || atDry || Math.hypot(at.x - mid.x, at.z - mid.z) > FAR || Math.abs(at.y - origin.y) > FAR_Y
 }
 
 // The pool's step, or null: the site is looked for once and kept; three failed makings and it is left.
 function poolStep (ctx, state) {
-  const up = state.starter?.upgrade
-  if (!up?.waterSource || !poolWanted(ctx, state)) return null
+  const up = poolHolder(state)
+  if (!up || !poolWanted(ctx, state)) return null
   up.pool ??= {}
   if (!up.pool.cells) {
     const found = poolSite(ctx.getBlock, state.origin)
@@ -81,7 +99,7 @@ function poolStep (ctx, state) {
 
 // The pool made: it is the water from now on.
 function poolMade (ctx, state) {
-  const up = state.starter.upgrade
+  const up = poolHolder(state)
   up.pool = { ...up.pool, done: true }
   up.waterSource = { ...up.pool.corners[0] }
   delete up.waterProof
@@ -94,15 +112,23 @@ function poolMade (ctx, state) {
 async function poolBeforeWatering (ctx, state, run) {
   // Four received sources are the pool, whatever the makings before said (three failures and it was left: live
   // 2026-12-02 02:42 JST, the pool made and the water still fetched 58 m off).
-  const known = state.starter?.upgrade?.pool
+  const up = poolHolder(state), known = up?.pool
+  if (known?.done && poolBroken(ctx.getBlock, known)) {
+    known.done = false
+    known.said = false
+    delete state.failures?.['upgrade:pool']
+    const ws = up.waterSource
+    if (ws && known.cells.some(c => key(c) === key(ws))) delete up.waterSource
+    ctx.log?.(`プレイヤーモード: 拠点横の無限水源（2×2）の水がなくなっているため、作り直します (${known.cells[0].x}, ${known.cells[0].y}, ${known.cells[0].z})`)
+  }
   if (known?.cells && !known.done && made(ctx.getBlock, known)) { delete state.failures?.['upgrade:pool']; poolMade(ctx, state); return { made: true } }
   const step = poolStep(ctx, state)
   if (!step) return null
-  if (!state.starter.upgrade.pool.said) { state.starter.upgrade.pool.said = true; ctx.log?.(`プレイヤーモード: 給水の前に、拠点の横 (${step.position.x}, ${step.position.y}, ${step.position.z}) に無限水源（2×2）を作ります`) }
+  if (!up.pool.said) { up.pool.said = true; ctx.log?.(`プレイヤーモード: 給水の前に、拠点の横 (${step.position.x}, ${step.position.y}, ${step.position.z}) に無限水源（2×2）を作ります`) }
   const out = await run(step)
   if (out?.status === 'completed' && out.serverConfirmed === true) { poolMade(ctx, state); return { made: true, out } }
   if (out?.retrySafe !== false && !ctx.cancelled?.()) state.failures['upgrade:pool'] = { tries: Math.min(3, (state.failures['upgrade:pool']?.tries ?? 0) + 1), code: out?.code }
   return { made: false, out }
 }
 
-module.exports = { poolSite, poolWanted, poolStep, poolMade, poolBeforeWatering, made, source, FAR }
+module.exports = { poolSite, poolHolder, poolWaterNeeded, poolWanted, poolStep, poolMade, poolBeforeWatering, made, poolBroken, source, FAR }

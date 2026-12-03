@@ -193,9 +193,26 @@ function createDragonSupplies (ctx) {
   async function fill (name) {
     const vessel = name === 'water_bucket' ? 'bucket' : 'glass_bottle'
     if (!held(vessel)) { await acquire(vessel, 1); return }
-    const source = findCells(ctx, b => b.name === 'minecraft:water' && b.properties?.liquid_depth === 0 && !b.extra?.length)[0]
-    if (source) await useWater(vessel, source)
-    else await require('./dragon-supply-gather').explore(ctx, 'water')
+    const isSource = b => b?.known === true && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '') && b.properties?.liquid_depth === 0 && !b.extra?.length
+    const now = (ctx.now ?? Date.now)(), pause = ctx.sleep ?? sleep
+    const last = vessel === 'bucket' ? ctx.shared?.lastWaterBucketScoop : null
+    if (last && now - last.at < 4000) {
+      for (let waited = 0; waited < 4000 && !cancelled(); waited += 100) {
+        const b = getBlock(last.x, last.y, last.z)
+        if (b?.known !== true || isSource(b)) break
+        await pause(100)
+      }
+      const b = getBlock(last.x, last.y, last.z)
+      if (cancelled() || b?.known === true && !isSource(b)) return
+    }
+    const sources = findCells(ctx, b => b.name === 'minecraft:water' && b.properties?.liquid_depth === 0 && !b.extra?.length)
+    const renewable = p => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => isSource(getBlock(p.x + dx, p.y, p.z + dz))).length >= 2
+    const source = sources.find(renewable) ?? sources[0]
+    if (source) {
+      const wasRenewable = vessel === 'bucket' && renewable(source)
+      await useWater(vessel, source)
+      if (wasRenewable && ctx.shared) ctx.shared.lastWaterBucketScoop = { x: source.x, y: source.y, z: source.z, at: (ctx.now ?? Date.now)() }
+    } else await require('./dragon-supply-gather').explore(ctx, 'water')
   }
 
   // Each thing asked for is said to the decision journal with what is held of it (decision-journal.js `need`):

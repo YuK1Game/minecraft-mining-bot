@@ -98,7 +98,11 @@ test('before the build\'s first watering the pool is made, recorded as the water
   assert.equal(failed.made, false)
   assert.equal(state.failures['upgrade:pool'].tries, 1)
   let ran = null
-  const made = await pool.poolBeforeWatering(ctx, state, async step => { ran = step; return { status: 'completed', serverConfirmed: true } })
+  const made = await pool.poolBeforeWatering(ctx, state, async step => {
+    ran = step
+    for (const cell of step.cells) f.set(cell, received('water', { liquid_depth: 0 }))
+    return { status: 'completed', serverConfirmed: true }
+  })
   assert.equal(made.made, true)
   assert.equal(ran.kind, 'pool')
   assert.equal(ran.cells.length, 4)
@@ -123,4 +127,44 @@ test('four received sources are taken as the pool even after its makings were gi
   assert.equal(state.starter.upgrade.pool.done, true)
   assert.deepEqual(state.starter.upgrade.waterSource, found.corners[0])
   assert.equal(state.failures['upgrade:pool'], undefined)
+})
+
+test('a finished 2x2 pool whose received cells are drained is detected as broken and rebuilt', async () => {
+  const origin = { x: 0, y: 64, z: 0, blueprint: site.ID, rotation: 0 }, f = flat()
+  const found = pool.poolSite(f.getBlock, origin)
+  for (const cell of found.cells) f.set(cell, received('air'))
+  const ctx = { getBlock: f.getBlock, getInventory: () => ({ known: true, items: [{ name: 'minecraft:water_bucket', count: 1 }] }), log: () => {}, cancelled: () => false }
+  const state = { origin, failures: {}, starter: { upgrade: { started: true, waterSource: found.corners[0], pool: { ...found, done: true, said: true } } } }
+  let rebuilt = null
+  const out = await pool.poolBeforeWatering(ctx, state, async step => {
+    rebuilt = step
+    for (const cell of step.cells) f.set(cell, received('water', { liquid_depth: 0 }))
+    return { status: 'completed', serverConfirmed: true }
+  })
+  assert.equal(out.made, true)
+  assert.equal(rebuilt.kind, 'pool')
+  assert.equal(state.starter.upgrade.pool.done, true)
+  assert.equal(await pool.poolBeforeWatering(ctx, state, async () => { throw new Error('not run again after rebuild') }), null)
+})
+
+test('poolBroken detects any received dry cell without treating unreceived cells as dry, and poolWanted stops once base is done', () => {
+  const origin = { x: 0, y: 64, z: 0, blueprint: site.ID, rotation: 0 }, f = flat()
+  const found = pool.poolSite(f.getBlock, origin)
+  const unknown = { known: false }
+  const partialGet = (x, y, z) => {
+    if (x === found.cells[0].x && y === found.cells[0].y && z === found.cells[0].z) return received('air')
+    if (found.cells.some(c => c.x === x && c.y === y && c.z === z)) return unknown
+    return f.getBlock(x, y, z)
+  }
+  assert.equal(pool.poolBroken(partialGet, found), true, 'one received dry cell is enough to know the pool is broken')
+  const allUnknown = (x, y, z) => found.cells.some(c => c.x === x && c.y === y && c.z === z) ? unknown : f.getBlock(x, y, z)
+  assert.equal(pool.poolBroken(allUnknown, found), false, 'unreceived cells alone are never treated as dry')
+  f.set(found.corners[0], received('water', { liquid_depth: 0 }))
+  f.set(found.corners[1], received('air'))
+  assert.equal(pool.poolWaterNeeded(f.getBlock, found), 1, 'only the unpoured corner still needs a water bucket')
+  const ctx = { getBlock: f.getBlock, getInventory: () => ({ known: true, items: [{ name: 'minecraft:bucket', count: 2 }] }) }
+  assert.equal(pool.poolWanted(ctx, { origin, done: true, starter: { upgrade: { waterSource: { x: 60, y: 50, z: 8 } } } }), false, 'completed base does not rebuild the pool')
+  assert.equal(pool.poolWanted(ctx, { origin, done: false, starter: { upgrade: { waterSource: found.corners[1] } } }), true, 'a nearby remembered waterSource that is received dry still wants a pool')
+  const step = pool.poolStep(ctx, { origin, done: false, failures: {}, starter: { upgrade: {} } })
+  assert.equal(step?.kind, 'pool', 'an empty-bucket state with no remembered waterSource still produces a pool step')
 })

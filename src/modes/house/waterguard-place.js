@@ -63,7 +63,8 @@ function renewableWaterSource (getBlock, at) {
 }
 
 const WATER_TRIP_M = 36
-const REFILL_REGEN_MS = 1500
+const REFILL_SETTLE_MS = 300
+const REFILL_REGEN_MS = 4000
 const REFILL_POLL_MS = 100
 function waterSources (getBlock, feet, origin, supplied = []) {
   const seen = new Map()
@@ -215,43 +216,56 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       const usedMain = new Set((inv?.items ?? []).filter(item => item.slot >= 0 && item.slot < 36 && item.count > 0).map(item => item.slot)).size
       return usedMain < 36
     }
-    // Nearby cells of the same pool/lake at the same height, preferring adjacent cells before re-scooping the same cell
-    // (a scooped cell in a 2x2 infinite source briefly turns to air/flowing water before regenerating; live 2026-12-03
-    // 18:45-19:05 JST: re-calling useAt on the exact same cell immediately saw non-source and broke after 1 bucket).
-    const poolNeighbors = center => {
-      const cells = []
+    const poolCellKeys = new Set((options.poolCells ?? []).map(key))
+    const poolIntact = cell => !poolCellKeys.has(key(cell)) || (options.poolCells ?? []).every(c => {
+      const b = read(getBlock, c)
+      return b?.known !== true || source(b)
+    })
+    // Wait until the cell just scooped is confirmed back as a renewable water source by the server before scooping
+    // another bucket. Because refill can complete on inventory_slot before a lagging update_block arrives, briefly
+    // observe an unchanged cell before trusting it (live 2026-12-03 19:12 JST: 4 rapid scoops emptied all 4 cells
+    // of the base's 2x2 pool at (15317..15318, 72, 11514..11515)).
+    const waitForRefillRegen = async cell => {
+      const regenerated = () => source(read(getBlock, cell)) && renewableWaterSource(getBlock, cell) && poolIntact(cell)
+      let waited = 0
+      if (source(read(getBlock, cell))) {
+        while (waited < REFILL_SETTLE_MS && !cancelled()) {
+          await pause(REFILL_POLL_MS)
+          waited += REFILL_POLL_MS
+          if (!source(read(getBlock, cell))) break
+        }
+      }
+      if (cancelled()) return false
+      if (regenerated()) return true
+      while (waited < REFILL_REGEN_MS && !cancelled()) {
+        await pause(REFILL_POLL_MS)
+        waited += REFILL_POLL_MS
+        if (regenerated()) return true
+      }
+      return !cancelled() && regenerated()
+    }
+    const pickNextRefill = cell => {
+      const feet = getFeet()
+      if (renewableWaterSource(getBlock, cell) && poolIntact(cell) && useVisible('refill', cell, feet, getBlock)) return cell
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
         if (dx === 0 && dz === 0) continue
-        cells.push({ x: center.x + dx, y: center.y, z: center.z + dz })
+        const neighbor = { x: cell.x + dx, y: cell.y, z: cell.z + dz }
+        if (renewableWaterSource(getBlock, neighbor) && poolIntact(neighbor) && useVisible('refill', neighbor, feet, getBlock)) return neighbor
       }
-      cells.push({ ...center })
-      return cells
-    }
-    const pickVisibleRefill = async center => {
-      const ring = poolNeighbors(center)
-      const findNow = () => {
-        const feet = getFeet()
-        return ring.find(cell => useVisible('refill', cell, feet, getBlock)) ?? null
-      }
-      const immediate = findNow()
-      if (immediate) return immediate
-      for (let waited = 0; waited < REFILL_REGEN_MS && !cancelled(); waited += REFILL_POLL_MS) {
-        await pause(REFILL_POLL_MS)
-        const readyCell = findNow()
-        if (readyCell) return readyCell
-      }
-      const feet = getFeet()
-      return feet ? waterSources(getBlock, feet, origin, options.waterSources).find(cell => Math.hypot(cell.x - feet.x, cell.z - feet.z) <= 8) ?? null : null
+      return feet ? waterSources(getBlock, feet, origin, options.waterSources).find(c => Math.hypot(c.x - feet.x, c.z - feet.z) <= 8 && renewableWaterSource(getBlock, c) && poolIntact(c)) ?? null : null
     }
     for (const at of waterSources(getBlock, getFeet(), origin, options.waterSources)) {
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+      if (poolCellKeys.has(key(at)) && read(getBlock, at)?.known === true && (!renewableWaterSource(getBlock, at) || !poolIntact(at))) continue
       const filled = await useAt('refill', at, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > 0)
       if (filled.status === 'completed') {
         // Every other empty bucket is filled while standing at the water (waterguard-buckets.js): a trip waters as many
-        // cells as buckets are carried. One that does not fill is left for the next trip; the first is enough to go on.
+        // cells as buckets are carried. Always wait for the scooped cell to return to a server-confirmed source before
+        // scooping the next bucket so a 2x2 infinite pool is never drained.
         let lastCell = at
         for (let more = 0; more < 16 && !cancelled() && canHoldMoreWater(getInventory()); more++) {
-          const targetCell = await pickVisibleRefill(lastCell)
+          if (!await waitForRefillRegen(lastCell)) break
+          const targetCell = pickNextRefill(lastCell)
           if (!targetCell || cancelled()) break
           const before = count(getInventory(), 'minecraft:water_bucket')
           const next = await useAt('refill', targetCell, 'minecraft:bucket', () => count(getInventory(), 'minecraft:water_bucket') > before)
@@ -291,8 +305,10 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       }
       return answer('blocked', 'WATERGUARD_WATER_SOURCE_UNREACHED', { reason: lastWhy })
     }
-    // Two buckets are both filled on one trip. With one, the second corner's water is another trip to the same source.
-    for (let round = 0; round < 3 && count(getInventory(), 'minecraft:water_bucket') < 2 && count(getInventory(), 'minecraft:bucket') > 0; round++) {
+    // Only fetch as many buckets as the unpoured opposite corners still need, so a partially filled pool finishes
+    // directly with carried water instead of walking out to distant water first.
+    const neededWater = p.corners.filter(c => !poolMod.source(read(getBlock, c))).length
+    for (let round = 0; round < 3 && count(getInventory(), 'minecraft:water_bucket') < neededWater && count(getInventory(), 'minecraft:bucket') > 0; round++) {
       const ended = await fill()
       if (ended) return ended
     }
