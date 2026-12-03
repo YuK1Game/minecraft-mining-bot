@@ -124,3 +124,21 @@ test('the tree plan hands unreachable logs to the scaffold once, then gives the 
   assert.equal(shared.playerTree, undefined, 'given up after the scaffold was tried')
   assert.equal(await scaffold.tick(), null)
 })
+
+// Live 2026-12-03 03:02 and 04:56 JST: tall trees were left with 12 and 21 logs (「足場にする土を用意できません」)
+// while 139 cobblestone were carried.
+test('with no dirt to be had, carried cobblestone builds the pillar and is taken down again', async () => {
+  const f = field({ height: 9 })
+  for (let x = -6; x <= 6; x++) for (let z = -6; z <= 6; z++) f.put(x, 0, z, 'stone')
+  f.state.cobble = 10
+  const ports = { ...f.ports,
+    fill: () => f.state.dirt + f.state.cobble,
+    pillar: async (column, feetY, { any = false } = {}) => { f.calls.push(['pillar', feetY, any]); f.put(column.x, feetY, column.z, any ? 'cobblestone' : 'dirt'); f.feet.y = feetY + 1; if (any) f.state.cobble--; else f.state.dirt--; return { ok: true } },
+    descend: async cell => { const name = f.block(cell.x, cell.y, cell.z).name; f.calls.push(['descend', cell.y]); f.put(cell.x, cell.y, cell.z, 'air'); f.feet.y = cell.y; if (name === 'minecraft:cobblestone') f.state.cobble++; else f.state.dirt++; return true } }
+  const record = { holes: [], placed: 0 }
+  const result = await runScaffold({ tree: f.tree, record, ports })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.ok(f.calls.some(call => call[0] === 'pillar' && call[2] === true), 'the cobblestone was stacked')
+  assert.equal(result.cleaned, true)
+  assert.equal(f.state.cobble, 10, 'the pillar came back')
+})

@@ -19,6 +19,8 @@ const MAX_STEPS = 8
 const REACH_UP = 5 // feet this far below a log's layer reach it straight up
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const SOIL = /^minecraft:(?:dirt|grass_block)$/
+// A pillar block of the scaffold: dirt, or the cobblestone that stands in for it.
+const PILLAR = /^minecraft:(?:dirt|grass_block|cobblestone|cobbled_deepslate)$/
 const key = point => `${point.x},${point.y},${point.z}`
 const isAir = block => block?.known === true && AIR.test(block.name ?? '')
 const isSolid = block => block?.known === true && block.boundingBox === 'block' && !AIR.test(block.name ?? '')
@@ -79,6 +81,10 @@ async function runScaffold ({ tree, record, ports, aborted = () => false, log = 
   const inColumn = () => { const at = feet(); return !!at && Math.floor(at.x) === column.x && Math.floor(at.z) === column.z }
   const standing = () => logsLeft(tree, point => block(point.x, point.y, point.z))
   let cut = 0, reason = null
+  // Cobblestone carried stands in for dirt (player-scaffold-ports.js FILL): with dirt alone a tall tree was left with
+  // 12 and 21 logs on it (「足場にする土を用意できません」, live 2026-12-03 03:02 and 04:56 JST) while 139 cobblestone
+  // were carried, and the Waterguard's chests waited on about 70 logs.
+  const blocks = () => typeof ports.fill === 'function' ? Math.max(dirt(), ports.fill()) : dirt()
 
   // The tree can be up to 48 m away when the plan hands it over: go there first.
   { const at = feet(); if (at && Math.hypot(at.x - centre.x, at.z - centre.z) > 12 && !(await ports.approach?.(centre))) return { ok: false, reason: 'TREE_TOO_FAR', cut: 0, left: plan.left, cleaned: null, detail: ports.why?.() ?? null } }
@@ -86,7 +92,7 @@ async function runScaffold ({ tree, record, ports, aborted = () => false, log = 
   // Dirt for the pillar: what is held, else from the ground beside the tree.
   if (!(inColumn() && level() > ground)) {
     const tried = new Set()
-    for (let attempt = 0; attempt < plan.steps * 2 + 2 && dirt() < plan.steps && !aborted(); attempt++) {
+    for (let attempt = 0; attempt < plan.steps * 2 + 2 && blocks() < plan.steps && !aborted(); attempt++) {
       const at = feet(), spot = dirtSpots({ column, ground, block, from: at }).find(cell => !tried.has(key(cell)) && !(at && Math.floor(at.x) === cell.x && Math.floor(at.z) === cell.z))
       if (!spot) break
       tried.add(key(spot))
@@ -106,7 +112,7 @@ async function runScaffold ({ tree, record, ports, aborted = () => false, log = 
       if ((dx || dz) && !inWay().some(canMine)) await walk({ x: column.x + dx + 0.5, y: ground, z: column.z + dz + 0.5 })
       for (const cell of inWay()) if (canMine(cell) && await mine(cell)) cut++
     }
-    if (dirt() < 1) reason = 'NO_DIRT'
+    if (blocks() < 1) reason = 'NO_DIRT'
     else if (inWay().length) reason = 'TRUNK_BLOCKED'
     else { await walk(centre); if (!inColumn()) reason = 'TRUNK_NOT_REACHED' }
   }
@@ -125,9 +131,9 @@ async function runScaffold ({ tree, record, ports, aborted = () => false, log = 
     if (!standing().length) break
     const at = level()
     if (at === null || at - ground >= MAX_STEPS) { reason = 'TOO_HIGH'; break }
-    if (dirt() < 1) { reason = 'NO_DIRT'; break }
+    if (blocks() < 1) { reason = 'NO_DIRT'; break }
     if (!isAir(block(column.x, at + 2, column.z)) || !isAir(block(column.x, at + 3, column.z))) { reason = 'NO_HEADROOM'; break }
-    const step = await pillar(column, at)
+    const step = await pillar(column, at, { any: dirt() < 1 })
     if (!step?.ok) { reason = `PILLAR_${String(step?.reason ?? 'BLOCKED').slice(0, 60)}`; break }
     record.placed = at + 1 - ground
   }
@@ -147,12 +153,12 @@ async function cleanScaffold ({ record, ports }) {
   const onPillar = () => { const at = feet(); return !!at && Math.floor(at.x) === column.x && Math.floor(at.z) === column.z && level() > ground }
   for (let i = 0; i < MAX_STEPS + 2 && onPillar(); i++) {
     const cell = { x: column.x, y: level() - 1, z: column.z }
-    if (!SOIL.test(block(cell.x, cell.y, cell.z)?.name ?? '')) break
+    if (!PILLAR.test(block(cell.x, cell.y, cell.z)?.name ?? '')) break
     if (!await descend(cell)) break
   }
   // Pillar blocks still standing in the trunk's place (counted from received terrain).
   let standing = 0
-  for (let y = ground; y < ground + MAX_STEPS + 1; y++) if (SOIL.test(block(column.x, y, column.z)?.name ?? '')) standing++; else break
+  for (let y = ground; y < ground + MAX_STEPS + 1; y++) if (PILLAR.test(block(column.x, y, column.z)?.name ?? '')) standing++; else break
   record.placed = standing
   for (const hole of [...record.holes]) {
     if (!isAir(block(hole.x, hole.y, hole.z))) { record.holes = record.holes.filter(cell => key(cell) !== key(hole)); continue }
