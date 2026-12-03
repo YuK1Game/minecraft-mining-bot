@@ -74,7 +74,16 @@ function createWaterguardApproach (ctx, origin) {
       return false
     }
     if (cancelled()) return false
-    const ok = !!await hands.walk(target) && !cancelled() && near(feet(), target)
+    // A walk the server corrects (a watered roof slab is moved as water) ends short but nearer: walked again while each
+    // try gets nearer. One try per roof walk sent the Bot down and round again every 15 s from the roof's west side
+    // (live 2026-12-04 00:57-01:00 JST, 「段階 roof-climb-in … WALK_SHORT:Server correction replayed…」).
+    let ok = false
+    for (let tries = 0; tries < 8 && !cancelled(); tries++) {
+      const was = Math.hypot(feet().x - target.x, feet().y - target.y, feet().z - target.z)
+      ok = !!await hands.walk(target) && !cancelled() && near(feet(), target)
+      if (ok || cancelled() || !feet() || !/Server correction/.test(String(hands.why?.() ?? ''))) break
+      if (Math.hypot(feet().x - target.x, feet().y - target.y, feet().z - target.z) > was - 0.25) break
+    }
     if (!ok && ORIGIN_STUCK.test(String(hands.why?.() ?? ''))) noteGateFailure('origin', before)
     return ok
   }
