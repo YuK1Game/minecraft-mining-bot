@@ -108,16 +108,16 @@ async function executeWaterguardStep (ctx, given, options = {}) {
   if (!ready()) return answer('blocked', 'WATERGUARD_DEPENDENCY_UNCONFIRMED')
   if (typeof options.beforeAction !== 'function') return answer('blocked', 'WATERGUARD_INTENT_WRITER_REQUIRED')
   const approach = createWaterguardApproach(ctx, origin)
-  const sameCell = (a, b) => !!a && !!b && Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.z) === Math.floor(b.z) && Math.abs(a.y - b.y) <= 0.2
+  const sameCell = (a, b, wet = false) => !!a && !!b && Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.z) === Math.floor(b.z) && Math.abs(a.y - b.y) <= (wet ? 0.85 : 0.2)
   const roofPriority = (targetY, feet) => targetY >= origin.y + 5 ? (feet.y === origin.y + 6 ? 2 : feet.y >= origin.y + 6 ? 1 : 0) : 0
   // When approach.go or buildWalk stops near the edge of the target block (within near <= 0.45 / 0.6), a stand
   // that was visible from the block centre can fall just past the 4.5 m reach or sight edge; step to the exact
   // centre once before giving up on that stand (live 2026-12-04 06:12-06:31 JST, feet (15327.677, 79, 11501.471)).
-  async function recenterStand (target, check) {
+  async function recenterStand (target, check, allowWater = false) {
     if (check() || cancelled()) return check()
     const at = getFeet()
-    if (!at || !sameCell(at, target) || Math.hypot(at.x - target.x, at.z - target.z) <= 0.05) return false
-    try { await ctx.hands.walk(target) } catch {}
+    if (!at || !sameCell(at, target, allowWater) || Math.hypot(at.x - target.x, at.z - target.z) <= 0.05) return false
+    try { await (allowWater ? ctx.hands.walk(target, { allowWater: true }) : ctx.hands.walk(target)) } catch {}
     return !cancelled() && check()
   }
   let lastWhy = null, result
@@ -588,19 +588,25 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     const targetBlock = read(getBlock, step.position)
     const fillWater = step.intoFlow !== true && step.expectedCells.length === 1 && step.expectedCells[0].shape === 'full_block' && /^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(item) && plainWater(targetBlock)
     const placeStep = fillWater && step.intoWater !== true ? { ...step, intoWater: true } : step
+    // Plugging a leaking dry blueprint wall whose only open face looks into a flooded porch (live 2026-12-04 07:30-08:36 JST,
+    // (15340,81,11518) flooding (15337..15340,79,11517..11519)) may stand in shallow porch water (dry stands still tried first).
+    const allowWetStand = placeStep.intoWater === true
     let moves = 0
     const unseenPlace = []
     walking: for (const click of placementClicks(placeStep, getBlock)) {
-      const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, placeStep.position, from, { filter: feet => canPlaceFrom(placeStep, click, feet, getBlock) })]
-        .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && canPlaceFrom(placeStep, click, feet, getBlock))
-        .sort((a, b) => roofPriority(placeStep.position.y, b) - roofPriority(placeStep.position.y, a))
+      const from = getFeet(), standOpts = allowWetStand ? { allowShallowWater: true } : undefined
+      const isDry = feet => standable(getBlock, feet)
+      const candidates = [from, ...nearbyStands(getBlock, placeStep.position, from, { filter: feet => canPlaceFrom(placeStep, click, feet, getBlock), ...(standOpts ?? {}) })]
+        .filter((feet, index, all) => standable(getBlock, feet, standOpts) && all.findIndex(p => key(p) === key(feet)) === index && canPlaceFrom(placeStep, click, feet, getBlock))
+        .sort((a, b) => Number(isDry(b)) - Number(isDry(a)) || roofPriority(placeStep.position.y, b) - roofPriority(placeStep.position.y, a))
         .slice(0, 6)
       for (const feet of candidates) {
         if (moves > 0) await yieldTurn()
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
         if (++moves > 12) break walking
-        try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break walking; continue } } catch (error) { lastWhy = error.message; continue }
-        if (!ready() || !await recenterStand(feet, () => canPlaceFrom(placeStep, click, getFeet(), getBlock))) { unseenPlace.push({ click, feet }); continue }
+        const wet = allowWetStand && !isDry(feet)
+        try { if (!await approach.go(feet, wet ? { allowShallowWater: true } : undefined)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break walking; continue } } catch (error) { lastWhy = error.message; continue }
+        if (!ready() || !await recenterStand(feet, () => canPlaceFrom(placeStep, click, getFeet(), getBlock), wet)) { unseenPlace.push({ click, feet }); continue }
         const plan = placementPlan(placeStep, click)
         if (house.preview(item, plan) !== true) { lastWhy = house.why?.(); continue }
         return perform('place', placeStep.position, item, () => house.place(item, plan), completed)

@@ -129,9 +129,9 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     return cut > 0
   }
   // sprint: asked for by a walk away from an enemy; the movement grants it only above six hunger points on a dry route.
-  const walk = (target, { sprint = false } = {}) => stride(target, false, sprint === true)
-  async function stride (target, again, sprint = false) {
-    const how = sprint ? { maxDistance: 16, sprint: true } : { maxDistance: 16 }
+  const walk = (target, { sprint = false, allowWater = false } = {}) => stride(target, false, sprint === true, allowWater === true)
+  async function stride (target, again, sprint = false, allowWater = false) {
+    const how = { maxDistance: 16, ...(sprint ? { sprint: true } : {}), ...(allowWater ? { allowWater: true } : {}) }
     if (!again) await unlatch(target)
     const started = await normalizeFootOrigin({
       target,
@@ -148,11 +148,11 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     await sleep(50)
     await until(() => !['moving', 'settling'].includes(getMotion()?.phase), 12000)
     const at = getFeet()
-    const there = !!at && Math.hypot(at.x - target.x, at.z - target.z) <= 0.45 && Math.abs(at.y - target.y) <= 0.2
+    const there = !!at && Math.hypot(at.x - target.x, at.z - target.z) <= 0.45 && Math.abs(at.y - target.y) <= (allowWater ? 0.85 : 0.2)
     // A walk that began and ended short: how the motion itself ended is the refusal the caller logs (before, `why`
     // kept an older refusal or nothing: real Realm 2026-11-23 17:38:26 and 18:20:41 JST, DOOR_WALK_REFUSED 0.3 s
     // after the walk through the house door began, with no reason in the log).
-    if (!there && !again && await unlatch(target)) return stride(target, true, sprint)
+    if (!there && !again && await unlatch(target)) return stride(target, true, sprint, allowWater)
     if (!there) { const motion = getMotion(); why = `WALK_SHORT:${String(motion?.reason ?? motion?.phase ?? '?').slice(0, 90)}` }
     return there
   }

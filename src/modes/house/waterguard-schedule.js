@@ -32,15 +32,22 @@ function observed (getBlock, prepared) {
     coreMissing: coreSteps(prepared).filter(step => !current.has(step.id)) }
 }
 
-function readyWork (getBlock, prepared, sight, { coreOnly = false, failures = {}, accept = () => true } = {}) {
+const LEAK_RETRY_MS = 60000
+const plainWater = block => block?.known === true && Array.isArray(block.extra) && !block.extra.length && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '')
+const floodedDryBlock = (step, getBlock) => step.kind === 'place' && step.expectedCells?.length === 1 && step.expectedCells[0].shape === 'full_block' && !step.expectedCells[0].state?.waterlogged && plainWater(getBlock(step.position.x, step.position.y, step.position.z))
+
+function readyWork (getBlock, prepared, sight, { coreOnly = false, failures = {}, accept = () => true, now = Date.now() } = {}) {
   const candidates = coreOnly ? sight.coreMissing : sight.missing
   // The roof's watering farthest from the collars first, so the dry cells left never become islands (waterguard-roof-order.js).
   const { roofDistances, roofRank } = require('./waterguard-roof-order')
   const roof = roofRank(roofDistances(prepared, sight))
+  // Plugging an active leak (a missing dry full-block wall cell occupied by plain water, live 2026-12-04 07:30-08:36 JST,
+  // (15340,81,11518)) goes ahead of ordinary waterlogging and rooftop work so flooded doors/porches recover first.
+  const urgentLeak = step => floodedDryBlock(step, getBlock) && ((failures[step.id]?.tries ?? 0) < 3 || now - (failures[step.id]?.at ?? 0) >= LEAK_RETRY_MS)
   // Fewest tries first, then the one tried longest ago: with every step at three tries the first in order was asked
   // again without end (live 2026-11-30 05:22-05:52 JST).
   const ranked = candidates.filter(step => accept(step) && step.dependencies.every(id => sight.current.has(id)))
-    .sort((a, b) => (failures[a.id]?.tries ?? 0) - (failures[b.id]?.tries ?? 0) || (failures[a.id]?.at ?? 0) - (failures[b.id]?.at ?? 0) || roof(a) - roof(b) || prepared.steps.indexOf(a) - prepared.steps.indexOf(b))
+    .sort((a, b) => Number(urgentLeak(b)) - Number(urgentLeak(a)) || (failures[a.id]?.tries ?? 0) - (failures[b.id]?.tries ?? 0) || (failures[a.id]?.at ?? 0) - (failures[b.id]?.at ?? 0) || roof(a) - roof(b) || prepared.steps.indexOf(a) - prepared.steps.indexOf(b))
   const out = []
   for (const step of ranked) { if (model.ready(step, getBlock, { prepared })) out.push(step); if (out.length === 16) break }
   return out

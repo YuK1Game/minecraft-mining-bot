@@ -4,7 +4,7 @@ const model = require('./waterguard-blueprint')
 const starter = require('./waterguard-starter-blueprint')
 const { accessLayout, roofAccess, crossWaterguard, waterguardRoom, waterguardInside } = require('./waterguard-access')
 const { standable } = require('./waterguard-placement-plan')
-const near = (a, b) => !!a && Math.hypot(a.x - b.x, a.z - b.z) <= 0.45 && Math.abs(a.y - b.y) <= 0.2
+const near = (a, b, wet = false) => !!a && Math.hypot(a.x - b.x, a.z - b.z) <= 0.45 && Math.abs(a.y - b.y) <= (wet ? 0.85 : 0.2)
 const centre = at => ({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 })
 
 // The three dry shaft-collar tops are real working floors at Y+5. They
@@ -35,7 +35,7 @@ function createWaterguardApproach (ctx, origin) {
   const onLadderShaft = at => !!at && Math.floor(at.x) === layout.column.x && Math.floor(at.z) === layout.column.z && at.y > layout.bottom.y + 0.2 && at.y <= layout.roof.y + 1.2
   const constructionRoof = at => waterguardInside(origin, at) && at.y >= origin.y + 4 && at.y < origin.y + 6
   const ladderMove = request => ctx.runtime?.mineLadderMove?.(request, { signal: ctx.signal })
-  const access = { origin, getBlock, getFeet: feet, walk: at => hands.walk(at), buildWalk: at => buildWalkTo(at), useDoor: position => ctx.operations.interactions.useDoor(position), useBlock: request => ctx.house.useBlock(request), ladderMove,
+  const access = { origin, getBlock, getFeet: feet, walk: (at, opts) => opts ? hands.walk(at, opts) : hands.walk(at), buildWalk: at => buildWalkTo(at), useDoor: position => ctx.operations.interactions.useDoor(position), useBlock: request => ctx.house.useBlock(request), ladderMove,
     aborted: cancelled, log: ctx.log, ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) }
   let preparedHatch = false
   async function ladderTo (target) {
@@ -60,9 +60,9 @@ function createWaterguardApproach (ctx, origin) {
   const originBlocked = () => gateBlocked('origin')
   const noteGateFailure = (name, before) => { if (before && feetKey(feet()) === before) blockedGates.add(`${name}@${before}`) }
   const inMine = () => { try { return require('../mining/mine-location').insideMine(ctx, ctx.memory?.early?.mine?.branch) } catch { return false } }
-  async function groundWalk (target) {
+  async function groundWalk (target, { allowWater = false } = {}) {
     if (cancelled() || !feet()) return false
-    if (near(feet(), target)) return true
+    if (near(feet(), target, allowWater)) return true
     if (feet().y < origin.y - 5 && inMine()) return false // The mining return owns its saved shaft and surface handoff.
     if (gateBlocked('origin')) return false
     const before = feetKey(feet())
@@ -82,7 +82,7 @@ function createWaterguardApproach (ctx, origin) {
     let ok = false, timerRetries = 0
     for (let tries = 0; tries < 8 && !cancelled(); tries++) {
       const was = Math.hypot(feet().x - target.x, feet().y - target.y, feet().z - target.z)
-      ok = !!await hands.walk(target) && !cancelled() && near(feet(), target)
+      ok = !!await (allowWater ? hands.walk(target, { allowWater: true }) : hands.walk(target)) && !cancelled() && near(feet(), target, allowWater)
       if (ok || cancelled() || !feet()) break
       const why = String(hands.why?.() ?? '')
       if (TRANSIENT_TIMER.test(why) && timerRetries < 2) { timerRetries++; continue }
@@ -221,10 +221,11 @@ function createWaterguardApproach (ctx, origin) {
     preparedHatch = false
     return groundWalk(layout.bottom)
   }
-  async function goInner (target) {
+  async function goInner (target, options = {}) {
     stage = 'stand'
-    if (cancelled() || !feet() || !standable(getBlock, target)) return false
-    if (near(feet(), target)) return true
+    const allowWater = options?.allowShallowWater === true
+    if (cancelled() || !feet() || !standable(getBlock, target, allowWater ? { allowShallowWater: true } : undefined)) return false
+    if (near(feet(), target, allowWater)) return true
     if (onCollar(target) && onCollar(feet())) return await hatch(true) && ladderTo(target)
     const targetRoof = waterguardInside(origin, target) && target.y >= origin.y + 6
     // Already hanging in the ladder shaft or its open hatch: ordinary walks and dig-and-stack plans fail from the
@@ -337,13 +338,13 @@ function createWaterguardApproach (ctx, origin) {
       }
     }
     stage = 'walk'
-    return groundWalk(target)
+    return groundWalk(target, allowWater ? { allowWater: true } : undefined)
   }
   // Which part of the way to a stand failed, in the log (once a minute per stand and part): the approach said nothing,
   // and half an hour of 「No safe route found」 from the roofed room could not be told apart (live 2026-12-02 15:05-15:48 JST).
   let stage = null
   const said = new Map()
-  async function go (target) {
+  async function go (target, options = {}) {
     // A stand that failed from these same feet in the last half minute is not planned for again: the search for each
     // stand failed at once, about three stands a second, 509 in three minutes with 1704 「NO_BUILD_ROUTE」 plans, while
     // zombies closed in (live 2026-12-03 07:12-07:15 JST, the Bot died at 07:15:53).
@@ -353,7 +354,7 @@ function createWaterguardApproach (ctx, origin) {
     const from = feetKey(feet()), failedKey = `${Math.floor(target.x)},${target.y},${Math.floor(target.z)}@${from}`
     if (from && Date.now() - (failedStands.get(failedKey) ?? -Infinity) < FAILED_STAND_MS) return false
     const alreadyOriginBlocked = originBlocked()
-    const ok = await goInner(target)
+    const ok = await goInner(target, options)
     if (!ok && !cancelled() && from && feetKey(feet()) === from && !TRANSIENT_TIMER.test(String(hands.why?.() ?? ''))) {
       failedStands.set(failedKey, Date.now())
       if (failedStands.size > 512) failedStands.delete(failedStands.keys().next().value)

@@ -54,3 +54,40 @@ test('the navigation refuses a walk from the lip and plans the half drop onto th
   const high = far.physics.fromServer({ position: { x: LIP.x, y: LIP.y + 1.62, z: LIP.z }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' }, { onGround: true })
   assert.equal(far.plan(high, { x: 15326.5, y: 78, z: 11507.5 }, { partialDrop: true, maxDistance: 2, maxTicks: 40 }).ready, false)
 })
+
+// Live 2026-12-04 08:37-08:41 JST (.local/incidents/porch-flood-0830-0845.log, 20261204-083818-standstill-STANDSTILL.json):
+// standing on top of the open rooftop oak firing-rail trapdoor at (15337,84,11521), feet (15337.5,85,11521.673):
+// low() must classify minecraft:trapdoor as non-floor, onRim()/footings() must offer a 1-block partialDrop onto the
+// rooftop upper slab at (15337.5,84,11520.5), and navigation partialDrop must plan the descent onto the deck.
+test('standing on an open rooftop oak trapdoor is a rim and partialDrop steps down onto the rooftop deck', () => {
+  const { low } = require('../src/modes/low-block')
+  const OPEN_TRAPDOOR = block('trapdoor', { direction: 3, open_bit: 1, upside_down_bit: 0 })
+  const COBBLE = block('cobblestone')
+  assert.equal(low(OPEN_TRAPDOOR), true, 'Bedrock oak minecraft:trapdoor is classified as a low/non-floor block')
+  function roofWorld (x, y, z) {
+    if (x < 15335 || x > 15339 || z < 11519 || z > 11523) return { known: false }
+    if (y === 83 && z <= 11521) return SLAB
+    if (y === 83 && x === 15337 && z === 11522) return COBBLE
+    if (y === 84 && x === 15336 && z === 11521) return COBBLE
+    if (y === 84 && (x === 15337 || x === 15338) && z === 11521) return OPEN_TRAPDOOR
+    if (y === 85 && x === 15336 && z === 11521) return COBBLE
+    if (y < 83) return COBBLE
+    return block('air')
+  }
+  const RAIL_FEET = { x: 15337.5, y: 85, z: 11521.673 }
+  assert.equal(onRim(roofWorld, RAIL_FEET), true)
+  assert.equal(adrift(roofWorld, RAIL_FEET), true)
+  const stands = footings(roofWorld, RAIL_FEET)
+  assert.ok(stands.length >= 1, JSON.stringify(stands))
+  assert.deepEqual(stands[0], { target: { x: 15337.5, y: 84, z: 11520.5 }, options: { partialDrop: true, maxDistance: 2, maxTicks: 40 } })
+
+  const navigator = createNavigator({ world: { getBlock: roofWorld, revision: () => 1 } })
+  const state = navigator.physics.fromServer({ position: { x: RAIL_FEET.x, y: RAIL_FEET.y + 1.62, z: RAIL_FEET.z }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' }, { onGround: true })
+  const walk = navigator.plan(state, { x: 15337.5, y: 84, z: 11520.5 }, { maxDistance: 4 })
+  assert.equal(walk.ready, false)
+  assert.match(walk.reason, /starting footprint has no known safe support/)
+  const drop = navigator.plan(state, stands[0].target, stands[0].options)
+  assert.equal(drop.ready, true, drop.reason)
+  const landed = drop.predictedTrace.at(-1)
+  assert.ok(Math.abs(landed.y - 84) <= 0.05 && Math.hypot(landed.x - 15337.5, landed.z - 11520.5) <= 0.35, JSON.stringify(landed))
+})

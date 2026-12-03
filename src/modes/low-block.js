@@ -8,7 +8,7 @@
 // cell above the second half of the base chest as the stand beside it, the
 // Bot stood on the chest at 77.95 and every walk was refused with "Wait for a
 // supported landing before planning" for ten minutes).
-const LOW = /^minecraft:(?:.*chest|.*_bed|bed|.*_slab|.*_stairs|.*_trapdoor|.*carpet|snow_layer|farmland|grass_path|dirt_path|enchanting_table|lectern|.*campfire|.*_fence|.*_fence_gate|.*_wall|.*_door|.*_pane|glass_pane|iron_bars|cake|.*_candle|candle|stonecutter_block|.*_pressure_plate|daylight_detector.*|end_portal_frame|composter|cauldron|hopper|brewing_stand|anvil|.*_anvil|bell|grindstone|.*_head|.*_skull|scaffolding|chain|lantern|soul_lantern|ladder|vine|flower_pot)$/
+const LOW = /^minecraft:(?:.*chest|.*_bed|bed|.*_slab|.*_stairs|(?:.*_)?trapdoor|.*carpet|snow_layer|farmland|grass_path|dirt_path|enchanting_table|lectern|.*campfire|.*_fence|.*_fence_gate|.*_wall|.*_door|.*_pane|glass_pane|iron_bars|cake|.*_candle|candle|stonecutter_block|.*_pressure_plate|daylight_detector.*|end_portal_frame|composter|cauldron|hopper|brewing_stand|anvil|.*_anvil|bell|grindstone|.*_head|.*_skull|scaffolding|chain|lantern|soul_lantern|ladder|vine|flower_pot)$/
 // A received upper slab has a full-height supporting top. Its empty lower
 // half does not put feet off the integer/half-block grid.
 const upperSlab = found => {

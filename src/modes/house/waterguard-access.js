@@ -12,7 +12,15 @@ const read = (getBlock, at) => getBlock(at.x, at.y, at.z)
 const bit = value => value?.value ?? value
 const centred = at => ({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 })
 const plainAir = block => block?.known === true && AIR.test(block.name ?? '') && !block.extra?.length
-const near = (a, b) => !!a && Math.hypot(a.x - b.x, a.z - b.z) <= 0.65 && Math.abs(a.y - b.y) <= 0.25
+const plainWater = block => block?.known === true && Array.isArray(block.extra) && !block.extra.length && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '')
+const shallowWaterAt = (getBlock, feet) => {
+  if (!feet) return false
+  const x = Math.floor(feet.x), y = Math.floor(feet.y + 0.01), z = Math.floor(feet.z)
+  const b = read(getBlock, { x, y, z })
+  return plainWater(b) && Number(b.properties?.liquid_depth) >= 0 && Number(b.properties?.liquid_depth) < 8 && plainAir(read(getBlock, { x, y: y + 1, z }))
+}
+const porchFlooded = (getBlock, origin) => !!origin && entryFloorCells(origin).some(at => shallowWaterAt(getBlock, { x: at.x + 0.5, y: at.y + 1, z: at.z + 0.5 }))
+const near = (a, b, wet = false) => !!a && Math.hypot(a.x - b.x, a.z - b.z) <= 0.65 && Math.abs(a.y - b.y) <= (wet ? 0.85 : 0.25)
 
 function localFeet (origin, feet) {
   if (!origin || !feet) return null
@@ -80,10 +88,10 @@ async function waitFor (test, { aborted, now, sleep }, ms = 3000) {
   return !aborted() && test()
 }
 
-async function walkTo (ctx, feet) {
+async function walkTo (ctx, feet, wet = false) {
   if (ctx.aborted()) return false
-  if (near(ctx.getFeet(), feet)) return true
-  try { return !!await ctx.walk(feet) && !ctx.aborted() && near(ctx.getFeet(), feet) } catch { return false }
+  if (near(ctx.getFeet(), feet, wet)) return true
+  try { return !!await (wet ? ctx.walk(feet, { allowWater: true }) : ctx.walk(feet)) && !ctx.aborted() && near(ctx.getFeet(), feet, wet) } catch { return false }
 }
 
 async function crossDoor (ctx, door, other, entering) {
@@ -102,10 +110,13 @@ async function crossDoor (ctx, door, other, entering) {
   // waterlogged, every way out was 「手前まで歩けません」 and 「NO_BUILD_ROUTE」 to stands past the shut outer door, 1,700
   // times in five minutes (live 2026-12-02 19:07-19:14 JST, feet (15336.5, 80, 11518.5), dirt east of it). The door's
   // near side is on this side of it, so the dig-and-stack way reaches it.
-  const reach = async () => await walkTo(ctx, from) || typeof ctx.buildWalk === 'function' && !ctx.aborted() && await ctx.buildWalk(from) && await walkTo(ctx, from)
+  const wetWalk = target => shallowWaterAt(ctx.getBlock, target) || shallowWaterAt(ctx.getBlock, ctx.getFeet())
+  const reach = async () => await walkTo(ctx, from, wetWalk(from)) ||
+    !wetWalk(from) && porchFlooded(ctx.getBlock, ctx.origin) && await walkTo(ctx, from, true) ||
+    typeof ctx.buildWalk === 'function' && !ctx.aborted() && await ctx.buildWalk(from) && await walkTo(ctx, from, wetWalk(from))
   if (!shutIn && !await reach()) return fail('手前まで歩けません')
   const state = () => doorState(ctx.getBlock, door.step)
-  if (state() === 'absent') return walkTo(ctx, to)
+  if (state() === 'absent') return walkTo(ctx, to, wetWalk(to))
   if (state() === 'unknown' || typeof ctx.useBlock !== 'function') return fail(`扉の状態 ${state()}`)
   // There is never an instruction to open the other door while this one is
   // open. A powered/stuck/unknown opposite door keeps the passage stopped.
@@ -125,9 +136,9 @@ async function crossDoor (ctx, door, other, entering) {
       if (!pressed) return fail('ボタンを押せません')
       if (!await waitFor(() => state() === 'open', ctx, 1500)) return fail('押しても開きません')
     }
-    if (await walkTo(ctx, to)) return waitFor(() => state() === 'closed', ctx)
+    if (await walkTo(ctx, to, wetWalk(to))) return waitFor(() => state() === 'closed', ctx)
     if (shutIn && inDoor()) continue // still in the cell: the button again
-    if (!await walkTo(ctx, from) || !await waitFor(() => state() === 'closed', ctx)) return fail('通り抜けられず、戻れません')
+    if (!await walkTo(ctx, from, wetWalk(from)) || !await waitFor(() => state() === 'closed', ctx)) return fail('通り抜けられず、戻れません')
   }
   return fail('通り抜けられません')
 }

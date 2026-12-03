@@ -112,3 +112,34 @@ test('the expedition home entry dispatches through both iron doors before approa
   assert.equal(await approachHome(ctx, { x: f.layout.roof.x - 2.5, y: f.layout.roof.y, z: f.layout.roof.z - 0.5 }), true)
   assert.equal(f.clicks.length, before, 'a roof task already on the roof does not descend and climb again')
 })
+
+// Live 2026-12-04 08:32-08:36 JST (.local/incidents/porch-flood-0830-0845.log): water from an open wall cell
+// flooded the porch (15337..15340,79,11517..11519); crossing outer/inner iron doors must opt into allowWater
+// when the porch side holds shallow water instead of refusing dry-only walks.
+test('entering and leaving through a flooded porch passes allowWater to walk and crosses both doors', async () => {
+  const f = fixture(0)
+  const flood = (x, z) => f.world.set({ x, y: f.world.origin.y + 1, z }, received('flowing_water', { liquid_depth: 3 }))
+  for (let x = f.world.origin.x + 12; x <= f.world.origin.x + 15; x++) {
+    for (let z = f.world.origin.z + 12; z <= f.world.origin.z + 14; z++) flood(x, z)
+  }
+  const walkCalls = []
+  const args = {
+    ...f.args,
+    walk: async (to, opts) => {
+      walkCalls.push({ to: { ...to }, allowWater: opts?.allowWater === true })
+      const b = f.world.getBlock(Math.floor(to.x), Math.floor(to.y), Math.floor(to.z))
+      if (/water/.test(b?.name ?? '') && opts?.allowWater !== true) return false
+      f.setFeet({ ...to })
+      return true
+    }
+  }
+  assert.equal(await crossWaterguard({ ...args, direction: 'enter' }), true)
+  assert.ok(walkCalls.some(c => c.allowWater === true), 'entering a flooded porch uses allowWater')
+  assert.equal(doorState(f.world.getBlock, f.layout.outer.step), 'closed')
+  assert.equal(doorState(f.world.getBlock, f.layout.inner.step), 'closed')
+
+  walkCalls.length = 0
+  assert.equal(await crossWaterguard({ ...args, direction: 'leave' }), true)
+  assert.ok(walkCalls.some(c => c.allowWater === true), 'leaving through a flooded porch uses allowWater')
+  assert.ok(!waterguardInside(f.world.origin, f.getFeet()))
+})

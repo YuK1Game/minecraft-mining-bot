@@ -203,6 +203,10 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
       // For explicit partialRecenter / partialDrop connectors (not wall-skin excuses),
       // allow upper slabs (1x1 top at y + 1) and shaft ladders adjacent to real contact.
       if (allowTopSurface && support.name === 'ladder') continue
+      if (allowTopSurface && /(?:^|_)trapdoor$/.test(support.name) && Math.abs(y + 1 - position.y) <= CONTACT_EPSILON && support.shapes.length > 0) {
+        if (support.shapes.some(box => Math.abs(box[4] - 1) <= 1e-9 && x + box[0] < position.x + HALF_WIDTH && x + box[3] > position.x - HALF_WIDTH && z + box[2] < position.z + HALF_WIDTH && z + box[5] > position.z - HALF_WIDTH)) contact = true
+        continue
+      }
       const fullTop = support.shapes.length === 1 &&
         Math.abs(support.shapes[0][0]) <= 1e-9 &&
         (Math.abs(support.shapes[0][1]) <= 1e-9 || (allowTopSurface && /_slab$/.test(support.name) && Math.abs(support.shapes[0][1] - 0.5) <= 1e-9)) &&
@@ -392,14 +396,15 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     if (partialDrop) {
       try {
         const horizontal = horizontalDistance(origin, target)
-        if (initialState.onGround !== true || initialState.isInWater || initialState.isInLava || target.y == null || Math.abs(origin.y - target.y - 1) > CONTACT_EPSILON && Math.abs(origin.y - target.y - 0.5) > CONTACT_EPSILON || horizontal < 0.2 || horizontal > 1.2 || fullFootprintSupport(origin) || !(Math.abs(origin.y - target.y - 0.5) <= CONTACT_EPSILON ? knownHalfStepOrAir(origin) : knownUnitSupportOrAir(origin, false, true)) || !physics.hasSupport(origin) || !bodyFree(origin, CONTACT_EPSILON) || !standAt(target) || !fullFootprintSupport(target)) return empty('Partial ledge descent lacks bounded known support')
+        const maxHorizontal = /(?:^|_)trapdoor$/.test(geometryBlockAt({ x: Math.floor(origin.x), y: Math.floor(origin.y - CONTACT_EPSILON), z: Math.floor(origin.z) }).name) ? 1.5 : 1.2
+        if (initialState.onGround !== true || initialState.isInWater || initialState.isInLava || target.y == null || Math.abs(origin.y - target.y - 1) > CONTACT_EPSILON && Math.abs(origin.y - target.y - 0.5) > CONTACT_EPSILON || horizontal < 0.2 || horizontal > maxHorizontal || fullFootprintSupport(origin) || !(Math.abs(origin.y - target.y - 0.5) <= CONTACT_EPSILON ? knownHalfStepOrAir(origin) : knownUnitSupportOrAir(origin, false, true)) || !physics.hasSupport(origin) || !bodyFree(origin, CONTACT_EPSILON) || !standAt(target) || !fullFootprintSupport(target)) return empty('Partial ledge descent lacks bounded known support')
         const route = { ready: true, origin, target: copy(target), waypoints: [{ position: copy(target), action: 'walk', medium: 'land' }], partialDrop: true, predictionOnly: true, serverConfirmed: false, avoidance: circles }
         const stepper = createStepper(route, initialState, { maxTicks: 40, sprint: false })
         const trace = [copy(origin)]
         for (let index = 0; index < 40; index++) {
           if (control?.shouldYield()) yield
           const frame = stepper.next(); const next = frame.predictedState.position; const previous = trace.at(-1)
-          if (!finite(next) || frame.predictedState.isInWater || frame.predictedState.isInLava || next.y < target.y - 0.05 || next.y > origin.y + 0.05 || horizontalDistance(origin, next) > 1.5 || !bodyFree(next, CONTACT_EPSILON) || !policyEdge(previous, next, true)) return empty('Partial descent prediction is unsafe or violates avoidance')
+          if (!finite(next) || frame.predictedState.isInWater || frame.predictedState.isInLava || next.y < target.y - 0.05 || next.y > origin.y + 0.05 || horizontalDistance(origin, next) > Math.max(1.5, horizontal + 0.3) || !bodyFree(next, CONTACT_EPSILON) || !policyEdge(previous, next, true)) return empty('Partial descent prediction is unsafe or violates avoidance')
           trace.push(copy(next))
           if (frame.phase === 'awaiting_server_confirmation' && fullFootprintSupport(next) && Math.abs(next.y - target.y) <= 0.05 && horizontalDistance(next, target) <= 0.35) return { ...route, predictedTrace: trace }
           if (frame.phase !== 'moving') break

@@ -37,11 +37,14 @@ const TRIES = 6
 const finite = point => !!point && [point.x, point.y, point.z].every(Number.isFinite)
 const cellOf = feet => ({ x: Math.floor(feet.x), y: Math.round(feet.y), z: Math.floor(feet.z) })
 
-// On the grid, and the block under the feet's own cell is received as no floor. Unknown below is not a rim.
+const openTrapdoor = found => found?.known === true && /(?:^|:|_)trapdoor$/.test(found.name ?? '') && [true, 1].includes(found.properties?.open_bit?.value ?? found.properties?.open_bit)
+
+// On the grid, and the block under the feet's own cell is received as no floor (or an open vertical trapdoor rail,
+// live 2026-12-04 08:37-08:41 JST, rooftop firing-rail trapdoor at (15337,84,11521)). Unknown below is not a rim.
 function onRim (block, feet) {
   if (!finite(feet) || Math.abs(feet.y - Math.round(feet.y)) > 0.01) return false
   const at = cellOf(feet), below = block(at.x, at.y - 1, at.z)
-  return below?.known === true && below.boundingBox !== 'block'
+  return below?.known === true && (below.boundingBox !== 'block' || openTrapdoor(below))
 }
 
 // On the grid, and a column the 0.6-wide body reaches holds received water one block under the feet.
@@ -99,10 +102,11 @@ function footings (block, feet, toward = null) {
     }
     return half.sort((a, b) => cost(a.target) - cost(b.target)).slice(0, TRIES)
   }
+  const far = openTrapdoor(block(at.x, at.y - 1, at.z)) ? 1.5 : FAR
   const level = [], lower = []
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
     const x = at.x + dx, z = at.z + dz, flat = Math.hypot(x + 0.5 - feet.x, z + 0.5 - feet.z)
-    if (flat < NEAR || flat > FAR) continue
+    if (flat < NEAR || flat > far) continue
     if (room(x, at.y, z)) level.push({ target: { x: x + 0.5, y: at.y, z: z + 0.5 }, options: shore ? { ...SHORE } : { ...LEVEL } })
     else if (!shore && room(x, at.y - 1, z) && air(x, at.y + 1, z)) lower.push({ target: { x: x + 0.5, y: at.y - 1, z: z + 0.5 }, options: { partialDrop: true, maxDistance: 2, maxTicks: 40 } })
   }

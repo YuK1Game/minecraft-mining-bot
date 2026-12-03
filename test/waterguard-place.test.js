@@ -559,3 +559,48 @@ test('blueprint opener turning into a water source (liquid_depth 0) reseals imme
   assert.equal(fixed.status, 'completed', JSON.stringify(fixed))
   assert.equal(f.getBlock(opener.x, opener.y, opener.z).name, 'minecraft:cobblestone', 'standalone placement sealed existing water source')
 })
+
+// Live 2026-12-04 07:30-08:36 JST (.local/incidents/porch-flood-0830-0845.log): a leaking dry wall cell
+// (cobblestone-15-3-13) that floods the porch must be prioritized ahead of ordinary waterlogging even with
+// stale failures, and must be able to stand in shallow porch water when no dry stand sees the leak.
+test('readyWork prioritizes a flooded dry wall leak and executeWaterguardStep seals it from a shallow-water porch stand', async () => {
+  const { readyWork, observed } = require('../src/modes/house/waterguard-schedule')
+  const f = fixture(), p = model.plan(origin)
+  const leak = p.byId.get('cobblestone-15-3-13'), leakPos = leak.position
+  // Populate all blueprint cells except the leak and two outer stairs waterlog steps.
+  for (const c of p.cells) {
+    if (c.id === 'cobblestone-15-3-13') continue
+    const dryStair = c.id === 'stairs-10-3-12' || c.id === 'stairs-11-3-12'
+    const water = !dryStair && c.state.waterlogged ? [block('water', { liquid_depth: 0 })] : []
+    f.set(c.position, block(c.nativeItem, model.propertiesFor(c, { open: false }), water))
+  }
+  f.set(leakPos, block('water', { liquid_depth: 0 }))
+  const sight = observed(f.getBlock, p)
+  const staleNow = 200000
+  const staleFailures = { 'cobblestone-15-3-13': { tries: 3, code: 'WATERGUARD_PLACEMENT_UNREACHED', at: staleNow - 120000 } }
+  const prioritized = readyWork(f.getBlock, p, sight, { failures: staleFailures, now: staleNow })
+  assert.equal(prioritized[0]?.id, 'cobblestone-15-3-13', 'flooded dry wall leak is scheduled ahead of waterlogging even after stale failures')
+  const freshFailures = { 'cobblestone-15-3-13': { tries: 3, code: 'WATERGUARD_PLACEMENT_UNREACHED', at: staleNow - 5000 } }
+  const rotated = readyWork(f.getBlock, p, sight, { failures: freshFailures, now: staleNow })
+  assert.notEqual(rotated[0]?.id, 'cobblestone-15-3-13', 'recent 3x failure still rotates so other steps can progress')
+
+  // Flood the entire porch floor (y = origin.y + 1) so only shallow-water porch stands see the leak.
+  for (let x = origin.x + 12; x <= origin.x + 15; x++) {
+    for (let z = origin.z + 12; z <= origin.z + 14; z++) {
+      f.set({ x, y: origin.y + 1, z }, block('flowing_water', { liquid_depth: 3 }))
+      f.set({ x, y: origin.y + 2, z }, block('air'))
+    }
+  }
+  f.set({ x: leakPos.x - 1, y: leakPos.y, z: leakPos.z }, block('flowing_water', { liquid_depth: 2 }))
+  f.give(0, 'minecraft:cobblestone', 8)
+  f.state.position = { x: leakPos.x - 1.5, y: origin.y + 1 + 1.62, z: leakPos.z + 0.5 }
+  const walkOpts = []
+  const origWalk = f.ctx.hands.walk
+  f.ctx.hands.walk = async (to, opts) => {
+    walkOpts.push(opts?.allowWater === true)
+    return origWalk(to, opts)
+  }
+  const fixed = await executeWaterguardStep(f.ctx, { ...leak, dependencies: [], group: null }, { ...f.options, prepared: p })
+  assert.equal(fixed.status, 'completed', JSON.stringify(fixed))
+  assert.equal(f.getBlock(leakPos.x, leakPos.y, leakPos.z).name, 'minecraft:cobblestone', 'sealed leak from shallow-water porch stand')
+})
