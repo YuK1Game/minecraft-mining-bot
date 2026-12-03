@@ -342,3 +342,125 @@ test('refilling from a 2x2 infinite pool stops instead of scooping another cell 
   const refills = f.wires.filter(w => w.request.action === 'refill')
   assert.equal(refills.length, 1, 'stops after 1 bucket when the scooped cell stays empty, leaving the other 3 cells intact')
 })
+
+// Live 2026-12-04 06:12-06:31 JST: standing near the edge of the only reachable stand (within approach's near <= 0.45)
+// left the eye just past 4.5 m, so approach.go returned true without moving and canPlaceFrom failed every tick.
+test('executor recenters onto the stand centre when standing at the block edge just outside reach', async () => {
+  const f = fixture()
+  const target = { x: 0, y: 66, z: 0 }
+  const step = {
+    id: 'edge-reach-place', kind: 'place', item: 'cobblestone', nativeItem: 'minecraft:cobblestone', origin,
+    position: target, dependencies: [],
+    expectedCells: [{ id: 'edge-reach-place', position: target, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {} }]
+  }
+  f.give(0, 'minecraft:cobblestone', 8)
+  f.set({ x: 0, y: 65, z: 0 }, block('cobblestone'))
+  // Only stand is (4.5, 64, 0.5): centre eye (4.5, 65.62, 0.5) to top of (0,65,0) at (0.5, 66, 0.5) is 4.02 m (<= 4.5),
+  // whereas starting at x=4.9 (still within approach near <= 0.45 of 4.5) puts distance at 4.42 m; put target at z=-2
+  // so (4.5, 65.62, 0.5) -> (0.5, 66, -1.5) is 4.49 m (<= 4.5) while (4.7, 65.62, 0.5) -> (0.5, 66, -1.5) is 4.67 m (> 4.5).
+  step.position = { x: 0, y: 66, z: -2 }
+  step.expectedCells[0].position = { x: 0, y: 66, z: -2 }
+  f.set({ x: 0, y: 65, z: -2 }, block('cobblestone'))
+  // Block every other stand within radius 4 except (4.5, 64, 0.5).
+  for (let x = -4; x <= 4; x++) for (let z = -6; z <= 2; z++) {
+    if (x === 4 && z === 0) continue
+    f.set({ x, y: 63, z }, block('air'))
+  }
+  f.set({ x: 4, y: 63, z: 0 }, block('cobblestone'))
+  f.state.position = { x: 4.7, y: 64 + 1.62, z: 0.5 }
+  const result = await executeWaterguardStep(f.ctx, step, f.options)
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  assert.ok(f.walk.some(at => at.x === 4.5 && at.y === 64 && at.z === 0.5), 'recentered to exact stand centre')
+})
+
+// Live 2026-12-04 06:12-06:31 JST: when a dry waterlog target is sealed on all sides by blueprint cells (e.g. entry.shell
+// y=3 placed before water:stairs-11-3-12), temporarily mine one dry blueprint cobblestone to open a waterlog face.
+test('waterlogging a fully enclosed blueprint cell temporarily mines one dry blueprint cobblestone face', async () => {
+  const f = fixture(), p = model.plan(origin)
+  const baseStep = p.byId.get('water:stairs-11-3-12'), at = baseStep.position
+  const step = { ...baseStep, dependencies: [], group: null }
+  const opener = model.transform([11, 3, 13], origin)
+  f.give(0, 'minecraft:water_bucket')
+  for (let x = 9; x <= 14; x++) for (let z = 11; z <= 16; z++) f.set({ x, y: 64, z }, block('cobblestone'))
+  f.set(at, block('stone_stairs', { weirdo_direction: 2, upside_down_bit: 0 }))
+  // Seal all five accessible neighbours with blueprint cells; only opener is dry cobblestone.
+  f.set(opener, block('cobblestone'))
+  f.set({ x: at.x, y: at.y, z: at.z - 1 }, block('cobblestone'))
+  f.set({ x: at.x - 1, y: at.y, z: at.z }, block('stone_stairs', { weirdo_direction: 2, upside_down_bit: 0 }, [block('water', { liquid_depth: 0 })]))
+  f.set({ x: at.x + 1, y: at.y, z: at.z }, block('stone_stairs', { weirdo_direction: 2, upside_down_bit: 0 }, [block('water', { liquid_depth: 0 })]))
+  f.set({ x: at.x, y: at.y + 1, z: at.z }, block('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' }, [block('water', { liquid_depth: 0 })]))
+  f.state.position = { x: opener.x + 0.5, y: 65 + 1.62, z: opener.z + 2.5 }
+  const mined = []
+  f.ctx.house.mine = async target => { mined.push(target); f.set(target, block('air')); return true }
+  const result = await executeWaterguardStep(f.ctx, step, { ...f.options, prepared: p })
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  assert.deepEqual(mined.map(pos => key(pos)), [key(opener)], 'opened the single dry blueprint cobblestone face')
+  assert.deepEqual(f.wires.map(w => w.request.action), ['waterlog'])
+})
+
+// Live 2026-12-04 06:11 JST: rooftop steps tried parapet cap stands (y = origin.y + 7.5) before the walkable roof deck
+// (y = origin.y + 6), causing repeated No safe route found from the deck.
+test('rooftop placement prefers walkable roof deck stands (origin.y + 6) over higher parapet stands', async () => {
+  const f = fixture()
+  const target = { x: 2, y: origin.y + 7, z: 2 }
+  const step = {
+    id: 'roof-deck-priority', kind: 'place', item: 'cobblestone', nativeItem: 'minecraft:cobblestone', origin,
+    position: target, dependencies: [],
+    expectedCells: [{ id: 'roof-deck-priority', position: target, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {} }]
+  }
+  f.give(0, 'minecraft:cobblestone', 8)
+  f.set({ x: 2, y: origin.y + 6, z: 2 }, block('cobblestone'))
+  // Walkable roof deck at y = origin.y + 6 (x=4, z=2) and a closer parapet cap at y = origin.y + 7.5 (x=2, z=3).
+  f.set({ x: 4, y: origin.y + 5, z: 2 }, block('cobblestone_slab', { 'minecraft:vertical_half': 'top' }))
+  f.set({ x: 2, y: origin.y + 7, z: 3 }, block('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' }))
+  f.state.position = { x: 5.5, y: origin.y + 6 + 1.62, z: 2.5 }
+  const tried = []
+  f.ctx.hands.walk = async at => {
+    tried.push({ ...at })
+    if (at.y > origin.y + 6) return false
+    f.state.position = { ...at, y: at.y + 1.62 }
+    return true
+  }
+  const result = await executeWaterguardStep(f.ctx, step, { ...f.options, stayOnRoof: true })
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  assert.equal(tried[0].y, origin.y + 6, 'tried walkable roof deck stand before higher parapet cap')
+})
+
+// Live 2026-12-04 06:12 JST: pillar ascent beside the Waterguard's waterlogged outer stairs failed three times with
+// 「設置先の周囲に未取得領域・液体・落下ブロックがあります。」.
+test('ordinary placement allows a sealed waterlogged solid neighbour while still rejecting open water', () => {
+  const f = fixture()
+  f.give(0, 'minecraft:dirt', 8)
+  f.set({ x: 0, y: 64, z: 0 }, block('cobblestone'))
+  f.set({ x: 1, y: 65, z: 0 }, block('stone_stairs', { weirdo_direction: 1, upside_down_bit: 0 }, [block('water', { liquid_depth: 0 })]))
+  f.state.position = { x: -1.5, y: 65 + 1.62, z: 0.5 }
+  const ok = f.actions.previewPlace({ position: { x: 0, y: 65, z: 0 }, slot: 0 })
+  assert.equal(ok.ready, true, JSON.stringify(ok))
+  f.set({ x: 1, y: 65, z: 0 }, block('water', { liquid_depth: 0 }))
+  const openWater = f.actions.previewPlace({ position: { x: 0, y: 65, z: 0 }, slot: 0 })
+  assert.equal(openWater.ready, false)
+  assert.match(openWater.errors?.[0] ?? '', /未取得領域・液体・落下ブロック/)
+})
+
+// Live 2026-12-04 06:30 JST: transient Movement input timer stalled aborted a short walk and blacklisted the stand.
+test('waterguard approach retries transient movement timer stalls without blacklisting the stand', async () => {
+  const f = fixture()
+  f.set({ x: 3, y: 64, z: 3 }, block('cobblestone'))
+  f.state.position = { x: 1.5, y: 65 + 1.62, z: 3.5 }
+  let calls = 0, lastErr = null
+  f.ctx.hands.why = () => lastErr
+  f.ctx.hands.walk = async at => {
+    calls++
+    if (calls <= 3) { lastErr = 'WALK_SHORT:Movement input timer stalled'; return false }
+    lastErr = null
+    f.state.position = { ...at, y: at.y + 1.62 }
+    return true
+  }
+  const approach = createWaterguardApproach(f.ctx, origin)
+  const first = await approach.go({ x: 3.5, y: 65, z: 3.5 })
+  assert.equal(first, false)
+  assert.equal(calls, 3, 'retried twice within groundWalk after the first timer stall')
+  const second = await approach.go({ x: 3.5, y: 65, z: 3.5 })
+  assert.equal(second, true, 'stand was not blacklisted by the transient timer stall')
+  assert.equal(calls, 4)
+})

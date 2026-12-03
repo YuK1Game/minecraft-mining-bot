@@ -7,7 +7,7 @@ const { SHULKER_BLOCKS } = require('../inventory/container-types')
 const { interactionSightError, interactionSightFailure, sightPassable } = require('./interaction-sight')
 const { containerFace } = require('./open-face')
 const { dragonItemPlan } = require('./dragon-item-use')
-const { createHousePlan, houseStateMatches } = require('./house-placement')
+const { createHousePlan, houseStateMatches, waterloggedSupport } = require('./house-placement')
 const { waterguardUsePlan, waterguardUseReceived, observeWaterguardUse } = require('./waterguard-use')
 const { createWaterguardChestEvidence } = require('../modes/house/waterguard-chest-evidence')
 const { bottomCobblestoneSlab } = require('../common/cobblestone-slab')
@@ -172,8 +172,11 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
       const neighbour = world.getBlock(target.x + offset.x, target.y + offset.y, target.z + offset.z)
       // A placed block takes no support away: sand or gravel beside or above
       // the cell stays where it is (real Realm 2026-11-16 09:06 JST: the climb's
-      // dirt step was refused beside gravel, three times).
-      if (!neighbour.known || HAZARD.test(neighbour.name) && !RESTING.test(neighbour.name) || neighbour.extra?.length) throw new Error('設置先の周囲に未取得領域・液体・落下ブロックがあります。')
+      // dirt step was refused beside gravel, three times). Sealed waterlogged
+      // solid blocks (e.g. Waterguard outer stairs/slabs/walls) likewise hold
+      // their source in place when a pillar block is placed beside them
+      // (live 2026-12-04 06:12 JST, pillar at (15324, 79, 11509..11511)).
+      if (!neighbour.known || HAZARD.test(neighbour.name) && !RESTING.test(neighbour.name) || neighbour.extra?.length && !waterloggedSupport(neighbour)) throw new Error('設置先の周囲に未取得領域・液体・落下ブロックがあります。')
     }
     const point = { x: target.x + 0.5, y: target.y, z: target.z + 0.5 }
     lineOfSight(point, supportPosition, explicitBed)

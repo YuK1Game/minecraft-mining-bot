@@ -158,7 +158,7 @@ function plan (origin = ZERO, rotation = origin.rotation ?? 0) {
   const closesEntryWater = s => s.component === 'entry.shell' && [10, 11, 15].includes(s.local.x) && s.local.z === 13
   const inner = placements.filter(s => s.component === 'shell.inner' || s.component === 'entry.shell' && s.expectedCells[0].shape === 'full_block' && !closesEntryWater(s))
   for (const step of waterlogging) for (const base of step.group === 'floor_and_bridge' ? floor : step.group === 'defensive_roof' ? roof : inner) depend(step, base.id)
-  for (const closure of placements.filter(s => closesEntryWater(s) && s.local.y <= 2)) depend(closure, `water:stairs-${closure.local.x}-${closure.local.y}-12`)
+  for (const closure of placements.filter(s => closesEntryWater(s) && s.local.y <= 3)) depend(closure, `water:stairs-${closure.local.x}-${closure.local.y}-12`)
   for (const y of [2, 3]) depend(byId.get(`wall-0-${y}-0`), `stairs-1-${y}-0`)
   depend(byId.get('cobblestone-0-4-0'), 'cobblestone-1-4-0')
   depend(byId.get('stairs-13-3-12'), 'stairs-12-3-12')

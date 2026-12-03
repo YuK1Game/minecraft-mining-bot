@@ -133,6 +133,9 @@ test('topological ordering fills covered floors and roofs first and starts upper
     const wetRoof = `water:lower_slab-${step.local.x}-4-${step.local.z}`
     if (order.has(wetRoof)) assert.ok(order.get(wetRoof) < order.get(step.id))
   }
+  for (const [x, closureId] of [[10, 'stairs-10-3-13'], [11, 'cobblestone-11-3-13'], [15, 'cobblestone-15-3-13']]) {
+    assert.ok(order.get(`water:stairs-${x}-3-12`) < order.get(closureId), `water:stairs-${x}-3-12 must precede ${closureId}`)
+  }
 })
 
 test('all 2000 operations can progress from received foundation without cyclic water/roof prerequisites', () => {

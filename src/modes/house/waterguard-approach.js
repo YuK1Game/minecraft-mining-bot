@@ -54,6 +54,7 @@ function createWaterguardApproach (ctx, origin) {
   const ironDoorsPresent = () => [layout.outer, layout.inner].some(door => getBlock(door.step.position.x, door.step.position.y, door.step.position.z)?.name === 'minecraft:iron_door')
   const feetKey = at => at && [at.x, at.y, at.z].every(Number.isFinite) ? `${Math.round(at.x * 100)},${Math.round(at.y * 100)},${Math.round(at.z * 100)}` : null
   const ORIGIN_STUCK = /Wait for a supported landing|starting footprint has no known safe support|current footprint has no known safe support|lacks bounded known support|Waterlogged\/secondary collision layers|Settling exceeds the bounded vertical displacement/
+  const TRANSIENT_TIMER = /Movement input timer stalled|Too many movement ticks were missed/
   const blockedGates = new Set()
   const gateBlocked = name => { const k = feetKey(feet()); return !!k && blockedGates.has(`${name}@${k}`) }
   const originBlocked = () => gateBlocked('origin')
@@ -78,11 +79,14 @@ function createWaterguardApproach (ctx, origin) {
     // A walk the server corrects (a watered roof slab is moved as water) ends short but nearer: walked again while each
     // try gets nearer. One try per roof walk sent the Bot down and round again every 15 s from the roof's west side
     // (live 2026-12-04 00:57-01:00 JST, 「段階 roof-climb-in … WALK_SHORT:Server correction replayed…」).
-    let ok = false
+    let ok = false, timerRetries = 0
     for (let tries = 0; tries < 8 && !cancelled(); tries++) {
       const was = Math.hypot(feet().x - target.x, feet().y - target.y, feet().z - target.z)
       ok = !!await hands.walk(target) && !cancelled() && near(feet(), target)
-      if (ok || cancelled() || !feet() || !/Server correction/.test(String(hands.why?.() ?? ''))) break
+      if (ok || cancelled() || !feet()) break
+      const why = String(hands.why?.() ?? '')
+      if (TRANSIENT_TIMER.test(why) && timerRetries < 2) { timerRetries++; continue }
+      if (!/Server correction/.test(why)) break
       if (Math.hypot(feet().x - target.x, feet().y - target.y, feet().z - target.z) > was - 0.25) break
     }
     if (!ok && !cancelled() && !!feet() && feet().y < origin.y - 1 && !inMine() && !originBlocked()) ok = await buildWalkTo(target)
@@ -350,7 +354,7 @@ function createWaterguardApproach (ctx, origin) {
     if (from && Date.now() - (failedStands.get(failedKey) ?? -Infinity) < FAILED_STAND_MS) return false
     const alreadyOriginBlocked = originBlocked()
     const ok = await goInner(target)
-    if (!ok && !cancelled() && from && feetKey(feet()) === from) {
+    if (!ok && !cancelled() && from && feetKey(feet()) === from && !TRANSIENT_TIMER.test(String(hands.why?.() ?? ''))) {
       failedStands.set(failedKey, Date.now())
       if (failedStands.size > 512) failedStands.delete(failedStands.keys().next().value)
     }
