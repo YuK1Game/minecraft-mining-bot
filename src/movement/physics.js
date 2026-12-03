@@ -2,7 +2,7 @@
 
 const { Physics: PhysicsEngine, PlayerState } = require('prismarine-physics')
 const { Vec3 } = require('vec3')
-const { upperWaterSlab, wetSolid, sealedLowerSlab, slabShape, intersectsWetSlab } = require('./waterlogged-slab')
+const { upperWaterSlab, wetSolid, sealedLowerSlab, slabShape, intersectsWetSlab, wetLowerSlab } = require('./waterlogged-slab')
 const { climbableHatch } = require('./climbable-hatch')
 const { hingedDoorShape } = require('./iron-door-shape')
 
@@ -146,6 +146,8 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
       metadata: template.metadata,
       waterloggedUpperSlab: wetSlab,
       waterloggedSolid: wetBlock,
+      // A watered lower slab: its top half is walked through above the slab (waterlogged-slab.js wetLowerSlab).
+      waterloggedLowerSlab: wetBlock && wetLowerSlab(raw, template, extras),
       shapes: /_door$/.test(template.name) ? hingedDoorShape((x, y, z) => world.getBlock(x, y, z), point) : template.shapes.map(box => [...box]),
       position: point,
       _properties: properties,
@@ -191,7 +193,7 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
         }
       }
       const found = readBlock(position, true)
-      if (found.waterloggedUpperSlab || found.waterloggedSolid) wetSlabs.push(found.position)
+      if (found.waterloggedUpperSlab || found.waterloggedSolid) wetSlabs.push(found.waterloggedLowerSlab ? { x: found.position.x, y: found.position.y, z: found.position.z, dryFrom: 0.5 } : found.position)
       return found
     }
   }

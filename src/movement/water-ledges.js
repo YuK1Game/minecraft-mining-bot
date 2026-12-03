@@ -14,6 +14,7 @@
 //   for a body bobbing above the top water block, one above its feet cell).
 // Water: the cell's block or its second layer (wet-cell.js): a seagrass cell is water, not a ledge.
 const { water } = require('./wet-cell')
+const { upperSlab } = require('../modes/low-block')
 const WATER_NAME = /water/
 
 const REACH = 5.5
@@ -28,10 +29,15 @@ const DEPTH = 8
 // isInWater true; the dig-and-stack route was planned about 60 times in ten
 // minutes and no water exit ran).
 const HALF = 0.3
+// The water of a watered lower slab (the Waterguard's defensive roof) lies inside the slab, under feet standing on its
+// top or on the dry slab beside it at the same height: no water the body is in (waterlogged-slab.js wetLowerSlab).
+const underFeet = (block, y, feet) => block?.known === true && /_slab$/.test(block.name ?? '') && !/double/.test(block.name ?? '') &&
+  !upperSlab(block) && !WATER_NAME.test(block.name ?? '') && feet.y >= y + 0.5 - 1e-3
+const wetAround = (block, y, feet) => water(block) && !underFeet(block, y, feet)
 function wetColumn (getBlock, feet) {
   if (!feet || ![feet.x, feet.y, feet.z].every(Number.isFinite)) return null
   const x = Math.floor(feet.x), y = Math.floor(feet.y + 0.2), z = Math.floor(feet.z)
-  if (water(getBlock(x, y, z))) return { x, y, z, own: true }
+  if (wetAround(getBlock(x, y, z), y, feet)) return { x, y, z, own: true }
   // The cell below counts only when the body can sink into it: water in the second layer of a solid block
   // (a waterlogged top slab or stairs of a floor) lies under the block's top face, not around the feet
   // (live 2026-12-02 10:00-13:00 JST: on the waterlogged slab floor of the waterguard base, every trip was
@@ -40,7 +46,7 @@ function wetColumn (getBlock, feet) {
   if (water(below) && !(below?.boundingBox === 'block' && !WATER_NAME.test(below?.name ?? ''))) return { x, y: y - 1, z, own: true }
   for (const [dx, dz] of [[-HALF, 0], [HALF, 0], [0, -HALF], [0, HALF], [-HALF, -HALF], [HALF, -HALF], [-HALF, HALF], [HALF, HALF]]) {
     const cx = Math.floor(feet.x + dx), cz = Math.floor(feet.z + dz)
-    if ((cx !== x || cz !== z) && water(getBlock(cx, y, cz))) return { x: cx, y, z: cz, own: false }
+    if ((cx !== x || cz !== z) && wetAround(getBlock(cx, y, cz), y, feet)) return { x: cx, y, z: cz, own: false }
   }
   return null
 }

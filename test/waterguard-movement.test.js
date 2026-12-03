@@ -52,7 +52,10 @@ test('unsafe or unknown waterlogged shapes are refused, and removing the dry roo
   const feet = { x: f.origin.x + 10.5, y: f.origin.y + 6, z: f.origin.z + 9.5 }, state = initial(physics, feet)
   assert.doesNotThrow(() => physics.step(state, {}))
   f.set({ x: f.origin.x + 10, y: f.origin.y + 5, z: f.origin.z + 9 }, received('air'))
-  assert.throws(() => { let s = state; for (let i = 0; i < 12; i++) s = physics.step(s, {}) }, /unsupported/)
+  // Without the dry roof the body lands on the top of the watered roof slab; it never enters the slab's cell below that.
+  let fallen = state
+  assert.doesNotThrow(() => { for (let i = 0; i < 12; i++) fallen = physics.step(fallen, {}) })
+  assert.ok(fallen.position.y >= f.origin.y + 4.5 - 1e-3)
   const wetWorld = { getBlock: (x, y, z) => y === 64 ? upper : received(y < 64 ? 'stone' : 'air') }, wetPhysics = createPhysics({ world: wetWorld })
   const submerged = { ...initial(wetPhysics, { x: 0.5, y: 65, z: 0.5 }), position: { x: 0.5, y: 64.4, z: 0.5 } }
   assert.throws(() => wetPhysics.step(submerged, {}), /waterlogged slab/)
@@ -121,7 +124,25 @@ test('an uncovered waterlogged lower slab is collision-only: stepping above/besi
   assert.equal(physics.blockAt({ x: 15338, y: 82, z: 11515 }).waterloggedSolid, true)
   const state = initial(physics, { x: 15339.1, y: 84.0, z: 11515.5 })
   assert.doesNotThrow(() => physics.step(state, {}))
-  const inWet = { ...initial(physics, { x: 15338.5, y: 83, z: 11515.5 }), position: { x: 15338.5, y: 82.5, z: 11515.5 } }
+  const inWet = { ...initial(physics, { x: 15338.5, y: 83, z: 11515.5 }), position: { x: 15338.5, y: 82.2, z: 11515.5 } }
   assert.throws(() => physics.step(inWet, {}), /waterlogged/)
-  assert.equal(navigator.validateRoutePoint({ x: 15338.5, y: 82.5, z: 11515.5 }, 'land'), false)
+  assert.equal(navigator.validateRoutePoint({ x: 15338.5, y: 82.2, z: 11515.5 }, 'land'), false)
+})
+
+test('the top of a watered roof slab is walked on, so the dry cells left between watered ones are no islands (live 2026-12-03 23:28 JST)', () => {
+  const water = received('water', { liquid_depth: 0 })
+  const wetLower = received('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' }, [water])
+  const dryLower = received('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' })
+  // A roof row at y 82: dry at x 0, watered at x 1..3, dry at x 4.
+  const getBlock = (x, y, z) => y === 82 && z === 0 && x >= 0 && x <= 4 ? (x === 0 || x === 4 ? dryLower : wetLower) : y <= 81 ? received('stone') : received('air')
+  const navigator = createNavigator({ world: { getBlock } }), physics = navigator.physics
+  assert.equal(physics.blockAt({ x: 2, y: 82, z: 0 }).waterloggedLowerSlab, true)
+  assert.equal(navigator.validateRoutePoint({ x: 2.5, y: 82.5, z: 0.5 }, 'land'), true)
+  const state = initial(physics, { x: 2.5, y: 82.5, z: 0.5 })
+  let s = state
+  assert.doesNotThrow(() => { for (let i = 0; i < 4; i++) s = physics.step(s, { forward: true }) })
+  assert.ok(Math.abs(s.position.y - 82.5) < 1e-3)
+  const { wetColumn } = require('../src/movement/water-ledges')
+  assert.equal(wetColumn(getBlock, { x: 2.5, y: 82.5, z: 0.5 }), null)
+  assert.equal(wetColumn(getBlock, { x: 0.8, y: 82.5, z: 0.5 }), null)
 })

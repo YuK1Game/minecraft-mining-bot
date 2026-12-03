@@ -25,10 +25,17 @@ const safeWaterloggedUpperSlab = raw => raw?.known === true && raw.name === 'min
 const sealedLowerSlab = (raw, template, cover, coverTemplate) => raw?.known === true && slabShape(template, false) && sourceWater(raw.extra) &&
   cover?.known === true && Array.isArray(cover.extra) && cover.extra.length === 0 && slabShape(coverTemplate, true)
 
+// A watered lower slab of the Waterguard's defensive roof: the Bot walks on its top. Its water is still not modeled; only
+// the body below the slab's top (inside the slab) is refused. Keeping the whole cell out made every watered roof slab a
+// wall: live 2026-12-03 23:28 JST the Bot stood on a dry strip at (15328..15330, 82, 11511) with every slab round it
+// watered, 「No safe route found」 to every stand and NO_BUILD_ROUTE for leave-roof (count frozen at 940/545).
+const wetLowerSlab = (raw, template, extras) => raw?.known === true && slabShape(template, false) && sourceWater(extras)
+
+// An entry may carry `dryFrom`: the height in its cell from which the body may be (0.5 above a watered lower slab).
 function intersectsWetSlab (positions, feet) {
   return positions.some(at => feet.x + 0.3 > at.x + 1e-7 && feet.x - 0.3 < at.x + 1 - 1e-7 &&
     feet.z + 0.3 > at.z + 1e-7 && feet.z - 0.3 < at.z + 1 - 1e-7 &&
-    feet.y + 1.8 > at.y + 1e-7 && feet.y < at.y + 1 - 1e-4)
+    feet.y + 1.8 > at.y + 1e-7 && feet.y < at.y + (at.dryFrom ?? 1) - 1e-4)
 }
 
-module.exports = { upperWaterSlab, wetSolid, safeWaterloggedUpperSlab, sealedLowerSlab, slabShape, intersectsWetSlab }
+module.exports = { upperWaterSlab, wetSolid, safeWaterloggedUpperSlab, sealedLowerSlab, slabShape, intersectsWetSlab, wetLowerSlab }
