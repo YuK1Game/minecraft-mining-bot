@@ -68,6 +68,15 @@ async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, abo
     if (pair) { out.push(at); proved.push(pair) }
   }
   const access = createOpenStand({ getBlock, getFeet, walk: at => hands.walk(at) })
+  const planned = chestPairs(origin), chestCell = p => planned.some(pair => pair.some(step => same(step.position, p)))
+  const LEFTOVER = /^minecraft:(?:dirt|coarse_dirt|grass_block|cobblestone|cobbled_deepslate|gravel|sand|netherrack)$/
+  async function clearAbove (above) {
+    const block = getBlock(above.x, above.y, above.z)
+    if (block?.known !== true || !LEFTOVER.test(block.name ?? '') || block.protected || !chestCell(above)) return false
+    if (typeof hands?.mine !== 'function' || typeof hands.canMine !== 'function') return false
+    if (!hands.canMine(above) && !(await access.go(above, aborted) && !aborted() && hands.canMine(above))) return false
+    try { return await hands.mine(above) === true && !aborted() } catch { return false }
+  }
   const outOfReach = receipt => ['CONTAINER_NOT_IN_REACH', 'CONTAINER_NOT_VISIBLE'].includes(receipt?.code)
   let inspected = 0
   for (const pair of pairs) {
@@ -85,6 +94,15 @@ async function verifyHouseChests ({ origin, getBlock, getFeet, hands, ports, abo
       if (aborted()) break
       if (outOfReach(receipt) && await access.go(position, aborted) && !aborted()) {
         receipt = await ports.inspectChest?.(position, { aborted })
+      }
+      // A chest opens only with air (or another chest) above it. A scaffold block left where the upper row's chest goes
+      // refused it on every look: 「CONTAINER_OPEN_REFUSED」 under dirt at (15331, 80, 11507), the build held seven
+      // minutes before its next chest (live 2026-12-03 17:14-17:21 JST). Such a block is dug, then the chest opened again.
+      if (receipt?.code === 'CONTAINER_OPEN_REFUSED' && !aborted()) {
+        // Either half covered keeps the pair shut.
+        let cleared = false
+        for (const half of pair) if (!aborted() && await clearAbove({ x: half.position.x, y: half.position.y + 1, z: half.position.z })) cleared = true
+        if (cleared && !aborted()) receipt = await ports.inspectChest?.(position, { aborted })
       }
       if (build && !aborted() && outOfReach(receipt)) {
         const route = await build(position, { done: cell => access.opens(cell, position), aborted })

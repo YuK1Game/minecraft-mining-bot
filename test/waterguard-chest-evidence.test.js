@@ -70,3 +70,29 @@ test('all thirty specified pairs require 54 slots and their own NBT partner even
   const two = await verifyHouseChests({ ...common, ports: bounded, confirmed: one, maxPairs: 2, maxInspections: 1 })
   assert.equal(two.length, 2); assert.equal(inspected, 2, 'one unverified pair per scheduler step')
 })
+
+// Live 2026-12-03 17:14-17:21 JST: dirt left where the upper row's chest goes stood on a lower chest, and every open was
+// refused (CONTAINER_OPEN_REFUSED) for seven minutes.
+test('a leftover block on a planned chest cell above a chest that will not open is dug, then the chest is opened again', async () => {
+  const f = waterguardWorld(), pairs = model.chestPairs(f.origin)
+  const all = pairs.flatMap(p => p.map(s => s.position))
+  const lower = all.find(p => all.some(q => q.x === p.x && q.z === p.z && q.y === p.y + 1))
+  const pair = pairs.find(p => p.some(s => f.key(s.position) === f.key(lower)))
+  const above = { ...lower, y: lower.y + 1 }
+  f.set(above, received('dirt'))
+  const mined = [], opened = []
+  const blocked = at => f.getBlock(at.x, at.y + 1, at.z)?.name === 'minecraft:dirt'
+  const ports = { inspectChest: async at => { opened.push(at); return pair.some(s => blocked(s.position)) ? { status: 'failed', code: 'CONTAINER_OPEN_REFUSED' } : { status: 'completed', evidence: { slotCount: 54 } } } }
+  const hands = { walk: async () => false, canMine: () => true, mine: async at => { mined.push(at); f.set(at, received('air')); return true } }
+  const out = await verifyHouseChests({ origin: f.origin, getBlock: f.getBlock, getFeet: () => ({ x: lower.x + 0.5, y: lower.y, z: lower.z + 1.5 }), hands, ports, aborted: () => false,
+    maxPairs: pairs.indexOf(pair) + 1, confirmed: pairs.slice(0, pairs.indexOf(pair)).map(p => p[0].position) })
+  assert.deepEqual(mined, [above])
+  assert.ok(out.some(at => f.key(at) === f.key(pair[0].position)), JSON.stringify({ out, opened }))
+  // A block that is not left over (a planned stone, say) or not on a chest cell is never dug.
+  const f2 = waterguardWorld()
+  f2.set(above, received('oak_planks'))
+  const mined2 = []
+  await verifyHouseChests({ origin: f2.origin, getBlock: f2.getBlock, getFeet: () => ({ x: lower.x + 0.5, y: lower.y, z: lower.z + 1.5 }), hands: { ...hands, mine: async at => { mined2.push(at); return true } },
+    ports: { inspectChest: async () => ({ status: 'failed', code: 'CONTAINER_OPEN_REFUSED' }) }, aborted: () => false, maxPairs: pairs.indexOf(pair) + 1, confirmed: pairs.slice(0, pairs.indexOf(pair)).map(p => p[0].position) })
+  assert.deepEqual(mined2, [])
+})
