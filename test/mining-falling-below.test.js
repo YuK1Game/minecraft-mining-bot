@@ -122,3 +122,16 @@ test('a full bag takes a block whose drop stacks onto a carried stack, and nothi
   assert.equal(full.ready, false)
   assert.match(JSON.stringify(full.errors), /満杯/)
 })
+
+test('hanging on a ladder, the Bot\'s own dirt right over the head may be cut by levelling; not without the ladder or off the column (live 2026-12-04 00:13 JST)', () => {
+  const f = fixture()
+  // Feet at 83.51 on a ladder at (0, 83, 0) under an open hatch; dirt at (0, 85, 0).
+  f.state.position = { x: 0.5, y: 83.51 + 1.62, z: 0.5 }
+  f.set({ x: 0, y: 83, z: 0 }, 'ladder'); f.set({ x: 0, y: 85, z: 0 }, 'dirt'); f.set({ x: 1, y: 85, z: 0 }, 'dirt')
+  const cut = at => f.mining.preview([{ ...at, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt', onLadder: true }])
+  const plain = cut({ x: 0, y: 85, z: 0 })
+  assert.ok(!plain.errors.some(e => String(e).includes('通常の地面に静止')), JSON.stringify(plain.errors))
+  assert.ok(cut({ x: 1, y: 85, z: 0 }).errors.some(e => String(e).includes('通常の地面に静止')), 'off the ladder column the stance is still refused')
+  const noFlag = f.mining.preview([{ x: 0, y: 85, z: 0, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt' }])
+  assert.ok(noFlag.errors.some(e => String(e).includes('通常の地面に静止')))
+})

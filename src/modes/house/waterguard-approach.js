@@ -154,7 +154,7 @@ function createWaterguardApproach (ctx, origin) {
     for (const dy of [1, 2]) {
       const at = { x: hatchAt.x, y: hatchAt.y + dy, z: hatchAt.z }, block = getBlock(at.x, at.y, at.z)
       if (cancelled() || block?.known !== true || !SCAFFOLD.test(block.name ?? '') || plannedAt(at) === block.name) continue
-      try { await ctx.house.mine({ ...at, accessPreparation: 'site_levelling', expectedName: block.name }) } catch {}
+      try { await ctx.house.mine({ ...at, accessPreparation: 'site_levelling', expectedName: block.name, onLadder: true }) } catch {}
       if (/^minecraft:(?:air|cave_air|void_air)$/.test(getBlock(at.x, at.y, at.z)?.name ?? '')) ctx.log?.(`プレイヤーモード: はしご穴の上をふさいでいた土などを掘りました (${at.x}, ${at.y}, ${at.z})`)
     }
   }

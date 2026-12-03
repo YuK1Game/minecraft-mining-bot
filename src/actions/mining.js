@@ -64,7 +64,7 @@ function targetList (targets) {
     } else if (position.accessPreparation === 'site_levelling') {
       // Levelling a building site (house/waterguard-place.js `cut`): the caller names the block it received.
       if (typeof position.expectedName !== 'string' || !/^minecraft:[a-z0-9_]+$/.test(position.expectedName)) throw new Error('整地で掘るブロックの名前が必要です。')
-      Object.assign(target, { accessPreparation: 'site_levelling', expectedName: position.expectedName, ...(position.clearOwn === true ? { clearOwn: true } : {}) })
+      Object.assign(target, { accessPreparation: 'site_levelling', expectedName: position.expectedName, ...(position.clearOwn === true ? { clearOwn: true } : {}), ...(position.onLadder === true ? { onLadder: true } : {}) })
     } else if (position.accessPreparation === 'house_door') {
       if (typeof position.expectedName !== 'string' || !/^minecraft:[a-z_]+_door$/.test(position.expectedName) || /iron/.test(position.expectedName)) throw new Error('House door mining needs the expected wooden door')
       Object.assign(target, { accessPreparation: 'house_door', expectedName: position.expectedName })
@@ -245,7 +245,12 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     const feetY = state.position.y - 1.62
     const support = world.getBlock(feet.x, feet.y - 1, feet.z)
     const slabFooting = !['pillar_descent', 'shaft_descent', 'travel_down'].includes(target.accessPreparation) && require('../common/cobblestone-slab').bottomSlabFooting(world, state)
-    if (!slabFooting && (Math.abs(feetY - Math.round(feetY)) > 0.05 || !support.known || AIR.has(blockName(support)) || HAZARDS.test(blockName(support)))) {
+    // Hanging on a received ladder, a levelling cut of a block in the same column right over the head (the Bot's own dirt
+    // over the waterguard's roof hatch: live 2026-12-04 00:13-00:20 JST, feet 83.51 on the ladder (15339, 83, 11514), every
+    // cut of (15339, 85, 11514) refused here, the Bot stuck in the shaft).
+    const ladderStance = target.onLadder === true && target.accessPreparation === 'site_levelling' && /(?:^|_)ladder$/.test(blockName(world.getBlock(feet.x, feet.y, feet.z))) &&
+      target.x === feet.x && target.z === feet.z && target.y > feet.y && target.y <= feet.y + 3
+    if (!slabFooting && !ladderStance && (Math.abs(feetY - Math.round(feetY)) > 0.05 || !support.known || AIR.has(blockName(support)) || HAZARDS.test(blockName(support)))) {
       throw new Error('通常の地面に静止していることを確認できません。')
     }
     const descent = target.accessPreparation === 'pillar_descent' || target.accessPreparation === 'shaft_descent'
