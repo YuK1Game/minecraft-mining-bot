@@ -19,5 +19,5 @@ test('the runtime drops it before the open build\'s wait, and no longer saves on
   const drop = source.indexOf("require('./waterguard-open-request').droppable(state.materialRequest)")
   const wait = source.indexOf("'WATERGUARD_UPGRADE_MATERIAL_UNCONFIRMED'))")
   assert.ok(drop > 0 && wait > drop, 'the drop comes first')
-  assert.match(source, /WATERGUARD_WATER_SOURCE_UNREACHED' && force && !upgradeActive\) state\.materialRequest = \{ name: 'water_bucket'/)
+  assert.match(source, /WATERGUARD_WATER_SOURCE_UNREACHED' && force && !upgradeActive\) \{[^}]*state\.materialRequest = \{ name: 'water_bucket'/)
 })
