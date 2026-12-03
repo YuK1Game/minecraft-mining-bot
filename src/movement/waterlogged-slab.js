@@ -7,12 +7,15 @@ const slabShape = (template, upper) => /_slab$/.test(template.name) && !/double/
 const sourceWater = extras => Array.isArray(extras) && extras.length === 1 && /^minecraft:(?:flowing_)?water$/.test(extras[0]?.name ?? '') &&
   extras[0].known !== false && (extras[0].properties?.liquid_depth?.value ?? extras[0].properties?.liquid_depth) === 0
 const upperWaterSlab = (raw, template, extras) => raw?.known === true && slabShape(template, true) && sourceWater(extras)
-// A received stair, wall or fence sharing its cell with source water (a waterlogged stair of the Waterguard's walls): its
-// collision is kept and the whole cell is excluded from the body, as an exposed wet slab is; its water is never
-// modeled. Refusing to read it at all stopped every prediction beside it: a jump past the porch's waterlogged stair
-// froze in the air and nothing could let the Bot fall (「Waterlogged/secondary collision layers are unsupported」,
-// live 2026-12-02 16:49-17:10 JST, feet (15334.8, 80.17, 11518.3) beside (15335, 80, 11517)).
-const wetSolid = (raw, template, extras) => raw?.known === true && template.shapes.length > 0 && /_(?:stairs|wall|fence)$/.test(template.name) && sourceWater(extras)
+// A received stair, wall, fence or lower slab sharing its cell with source water (a waterlogged stair of the
+// Waterguard's walls, or a waterlogged lower slab of its defensive roof before the dry deck covers it): its collision
+// is kept and the whole cell is excluded from the body, as an exposed wet upper slab is; its water is never modeled.
+// Refusing to read it at all stopped every prediction beside/above it:
+// - live 2026-12-02 16:49-17:10 JST: feet (15334.8, 80.17, 11518.3) beside waterlogged stair (15335, 80, 11517);
+// - live 2026-12-03 22:18 JST: feet (15339.1, 84.0, 11515.5) overhanging uncovered waterlogged lower slab at y=82
+//   during roof watering (count 528), stopping every walk/roof-down/build-walk with
+//   「Waterlogged/secondary collision layers are unsupported」.
+const wetSolid = (raw, template, extras) => raw?.known === true && template.shapes.length > 0 && (/_(?:stairs|wall|fence)$/.test(template.name) || slabShape(template, false)) && sourceWater(extras)
 const safeWaterloggedUpperSlab = raw => raw?.known === true && raw.name === 'minecraft:cobblestone_slab' &&
   (raw.properties?.['minecraft:vertical_half']?.value ?? raw.properties?.['minecraft:vertical_half']) === 'top' && sourceWater(raw.extra)
 

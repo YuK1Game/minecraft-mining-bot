@@ -136,6 +136,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
       for (let z = Math.floor(position.z - HALF_WIDTH + EPSILON); z <= Math.floor(position.z + HALF_WIDTH - EPSILON); z++) {
         for (let y = Math.floor(position.y + EPSILON); y <= Math.floor(position.y + HEIGHT - EPSILON); y++) {
           const block = geometryBlockAt({ x, y, z })
+          if (block.waterloggedSolid) return false
           if (HAZARD.test(block.name)) {
             // The received harmless plant is not fire. Require its exact raw
             // identity, no secondary layer, and the native empty shape.
@@ -223,7 +224,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     let contact = false
     for (let x = Math.floor(position.x - HALF_WIDTH + 1e-9); x <= Math.floor(position.x + HALF_WIDTH - 1e-9); x++) for (let z = Math.floor(position.z - HALF_WIDTH + 1e-9); z <= Math.floor(position.z + HALF_WIDTH - 1e-9); z++) {
       const support = geometryBlockAt({ x, y, z })
-      if (HAZARD.test(support.name) || isWater(support)) return false
+      if (HAZARD.test(support.name) || isWater(support) || support.waterloggedSolid) return false
       if (support.shapes.length === 0) continue
       if (!/_(?:stairs|slab)$/.test(support.name)) return false
       const held = support.shapes.some(box => Math.abs(y + box[4] - position.y) <= CONTACT_EPSILON && x + box[0] < position.x + HALF_WIDTH && x + box[3] > position.x - HALF_WIDTH && z + box[2] < position.z + HALF_WIDTH && z + box[5] > position.z - HALF_WIDTH)
@@ -244,7 +245,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
       const y = Math.floor(position.y - CONTACT_EPSILON)
       const z = Math.floor(position.z + dz)
       const support = geometryBlockAt({ x, y, z })
-      if (HAZARD.test(support.name)) return null
+      if (HAZARD.test(support.name) || support.waterloggedSolid) return null
       const onTop = support.shapes.some(shape => Math.abs(y + shape[4] - position.y) < 1e-4 && position.x + dx >= x + shape[0] - EPSILON && position.x + dx <= x + shape[3] + EPSILON && position.z + dz >= z + shape[2] - EPSILON && position.z + dz <= z + shape[5] + EPSILON)
       if (!onTop) return null
     }
