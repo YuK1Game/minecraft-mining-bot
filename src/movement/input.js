@@ -105,6 +105,10 @@ function createInput ({ client, getState, version, startGame, startGameReceivedA
   let actionRevision = 0
   let activeTarget = null
   let stationarySneak = false
+  // Whether the server was told the stationary sneak began (start_sneaking): the flag 'sneaking' alone did not make the
+  // server treat the player as sneaking, so a chest held over a placed chest opened it instead of placing (live
+  // 2026-12-03 17:29-17:37 JST, chest-2-4-1-west at (15335, 80, 11513), the lower chest's window open every 90 s).
+  let sneakSent = false
   let lastError = null
   let sent = 0
   const receiptMismatches = []
@@ -189,7 +193,14 @@ function createInput ({ client, getState, version, startGame, startGameReceivedA
       }
     }
     const packet = buildStationaryInput({ position, pitch: rotation.pitch, yaw: rotation.yaw, tick: nextTick, actions: pending })
-    if (!providedFrame && stationarySneak) flags.add('sneaking')
+    if (!providedFrame && stationarySneak) {
+      flags.add('sneaking'); flags.add('sneak_down')
+      if (!sneakSent) flags.add('start_sneaking')
+      sneakSent = true
+    } else if (sneakSent) {
+      flags.add('stop_sneaking')
+      sneakSent = false
+    }
     packet.delta = delta
     if (providedFrame?.moveVector) {
       packet.move_vector = { x: providedFrame.moveVector.x, z: providedFrame.moveVector.z }
@@ -296,7 +307,6 @@ function createInput ({ client, getState, version, startGame, startGameReceivedA
     const onTransactionSent = transactionSent
     transaction = null
     transactionSent = null
-    stationarySneak = false
     emit(pending, packedTransaction, onTransactionSent)
   }
 

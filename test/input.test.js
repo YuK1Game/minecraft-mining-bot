@@ -347,3 +347,27 @@ test('a bed top-face hit is accepted at its own height when topHeight is given',
   assert.throws(() => input.sendAction('start_break', block, 1, { hitPoint: { x: 4.5, y: 65.5625, z: 0.5 } }), /ブロック面/)
   assert.doesNotThrow(() => input.sendAction('start_break', block, 1, { hitPoint: { x: 4.5, y: 65.5625, z: 0.5 }, topHeight: 0.5625 }))
 })
+
+// Live 2026-12-03 17:29-17:37 JST: with only 'sneaking' sent, a chest held over a placed chest opened the lower chest.
+test('a stationary sneak tells the server it began and ended (start_sneaking, stop_sneaking)', async t => {
+  const { input, packets } = fixture()
+  t.after(() => input.stop())
+  input.setStationarySneak(true)
+  input.start()
+  await new Promise(resolve => setTimeout(resolve, 160))
+  const flags = () => packets.filter(p => p.name === 'player_auth_input').map(p => p.params.input_data)
+  const sneaking = flags()
+  assert.ok(sneaking.length >= 2, JSON.stringify(sneaking))
+  assert.ok(sneaking[0].includes('start_sneaking') && sneaking[0].includes('sneaking'), JSON.stringify(sneaking[0]))
+  assert.ok(sneaking.slice(1).every(f => f.includes('sneaking') && !f.includes('start_sneaking')), 'start_sneaking once')
+  const before = packets.length
+  input.setStationarySneak(false)
+  await new Promise(resolve => setTimeout(resolve, 120))
+  const after = packets.slice(before).filter(p => p.name === 'player_auth_input').map(p => p.params.input_data)
+  assert.ok(after[0]?.includes('stop_sneaking'), JSON.stringify(after))
+  assert.ok(after.slice(1).every(f => !f.includes('sneaking') && !f.includes('stop_sneaking')))
+  // The flags serialize through the installed protocol.
+  const serializer = createSerializer('1.26.60')
+  const sample = packets.find(p => p.name === 'player_auth_input' && p.params.input_data.includes('start_sneaking'))
+  assert.doesNotThrow(() => serializer.createPacketBuffer({ name: 'player_auth_input', params: sample.params }))
+})
