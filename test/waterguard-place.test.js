@@ -218,7 +218,9 @@ test('the first roof support, hatch and four deck cells execute through real pla
     assert.deepEqual(f.ctx.getFeet(), { x: 13.5, y: 65, z: 9.5 }, 'a construction budget may end after this step')
   }
   assert.equal(f.intents.filter(intent => intent.action === 'place').length, 6)
-  assert.ok(ladders.length >= 12)
+  // Every step ends with the way down the ladder; once the rooftop exit stands (bebee54) the way up in this fixture's
+  // permissive walk no longer needs its own ladder trip.
+  assert.ok(ladders.length >= 6)
   assert.ok(f.wires.some(wire => wire.request.action === 'toggle' && wire.request.options.open === true))
   assert.equal(f.getBlock(14, 70, 9).properties.open_bit, 0)
 })

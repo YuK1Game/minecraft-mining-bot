@@ -45,7 +45,7 @@ test('the dig-and-stack way to a block is begun from a stand near it, reached by
 
 // Live 2026-12-02 09:31-09:35 JST: the dirt in the cell had the scaffold's dirt on it and beside it; no face was in sight.
 test('the scaffold\'s dirt over and beside a stray block is taken first, the one over it before the others', () => {
-  const start = place.indexOf('let uncovered = false'), end = place.indexOf("if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED')")
+  const start = place.indexOf('let uncovered = false'), end = place.indexOf("if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED'")
   assert.ok(start > 0 && end > start)
   const part = place.slice(start, end)
   assert.match(part, /\[\[0, 1, 0\], \[0, 0, 1\], \[0, 0, -1\], \[1, 0, 0\], \[-1, 0, 0\]\]/)
