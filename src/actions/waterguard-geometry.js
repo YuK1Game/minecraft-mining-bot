@@ -19,19 +19,20 @@ function rayEntry (eye, point, at, box) {
   return enter >= 0 && enter <= 1 + 1e-7 && leave >= 0 ? { enter, face } : null
 }
 
-function visibleWaterguardFace ({ eye, target, block, getBlock, throughRunningWater = false }) {
+function visibleWaterguardFace ({ eye, target, block, getBlock, throughRunningWater = false, throughWater = false }) {
   const boxes = receivedBoxes(block)
   if (!boxes?.length || !eye || !['x', 'y', 'z'].every(key => Number.isFinite(eye[key]))) return null
   const AIR = /^minecraft:(?:air|cave_air|void_air)$/
-  const running = b => b?.known === true && (!Array.isArray(b.extra) || b.extra.length === 0) && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '') && Number(b.properties?.liquid_depth) !== 0
-  const sightOpts = throughRunningWater === true ? { throughRunningWater: true } : undefined
+  const plainWater = b => b?.known === true && (!Array.isArray(b.extra) || b.extra.length === 0) && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '')
+  const running = b => plainWater(b) && Number(b.properties?.liquid_depth) !== 0
+  const sightOpts = throughWater === true ? { throughWater: true } : throughRunningWater === true ? { throughRunningWater: true } : undefined
   const candidates = []
   for (const box of boxes) for (let face = 0; face < NORMAL.length; face++) {
     const n = NORMAL[face], axis = n.x ? 0 : n.y ? 1 : 2, key = ['x', 'y', 'z'][axis], sign = n.x || n.y || n.z
     const plane = box[axis + (sign > 0 ? 3 : 0)]
     if (plane < 0 || plane > 1 || (eye[key] - target[key] - plane) * sign <= 1e-6) continue
     const neighbor = getBlock(target.x + n.x, target.y + n.y, target.z + n.z)
-    const open = neighbor?.known === true && (AIR.test(neighbor.name ?? '') && (!Array.isArray(neighbor.extra) || neighbor.extra.length === 0) || throughRunningWater === true && running(neighbor))
+    const open = neighbor?.known === true && (AIR.test(neighbor.name ?? '') && (!Array.isArray(neighbor.extra) || neighbor.extra.length === 0) || throughWater === true && plainWater(neighbor) || throughRunningWater === true && running(neighbor))
     const other = [0, 1, 2].filter(i => i !== axis)
     for (const u of [0.5, 0.25, 0.75]) for (const v of [0.5, 0.25, 0.75]) {
       const values = [0, 0, 0]; values[axis] = plane

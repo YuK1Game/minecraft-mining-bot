@@ -30,7 +30,7 @@ function waterguardUsePlan (options, { state, raw, inventory, world, lineOfSight
     alreadyDone = watered(block)
     if (!alreadyDone && block.extra?.length) throw new Error('給水対象に未対応の追加レイヤーがあります。')
     if (!alreadyDone && (stack?.name !== 'minecraft:water_bucket' || raw.count !== 1)) throw new Error('受信した水入りバケツ1個が必要です。')
-    face = visibleWaterguardFace({ eye: state.position, target: position, block, getBlock: (x, y, z) => world.getBlock(x, y, z), throughRunningWater: true })
+    face = visibleWaterguardFace({ eye: state.position, target: position, block, getBlock: (x, y, z) => world.getBlock(x, y, z), throughWater: true })
   } else if (action === 'pour') {
     // A water bucket emptied into an empty cell from the top of the solid block under it (the base's own pool,
     // house/waterguard-water-pool.js). Done when that cell is received as source water and the bucket is empty.
@@ -68,7 +68,7 @@ function waterguardUsePlan (options, { state, raw, inventory, world, lineOfSight
     face = visibleWaterguardFace({ eye: state.position, target: position, block, getBlock: (x, y, z) => world.getBlock(x, y, z) })
   }
   if (!face) throw new Error('給水・操作対象の実際の面へ視線が届きません。')
-  lineOfSight(face.point, position, false, action === 'waterlog' ? { throughRunningWater: true } : undefined)
+  lineOfSight(face.point, position, false, action === 'waterlog' ? { throughWater: true } : undefined)
   return { target: { ...position }, clicked: { ...position }, ...face, expectedBlock: block.name, blockRuntimeId: block.runtimeId, raw, slot,
     waterguardUse: action, alreadyDone, property, desired, beforeProperties, inventoryBefore: counts(inventory), sourceName: stack?.name ?? null }
 }

@@ -52,7 +52,7 @@ function houseClickGeometry (click, face, clickY, clickAcross = null, clickX = n
 function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, players, sightError }) {
   const air = block => block?.known === true && AIR.has(block.name) && !block.extra?.length
   function housePlan (options) {
-    const { position, slot, clicked, face, clickY = null, clickAcross = null, clickX = null, clickZ = null, clickHeight = null, head = null, alignFacing = false, holdSneak = false, expectedProperties = null, extraCells = [], allowWaterloggedSupport = false, intoFlow = false } = options ?? {}
+    const { position, slot, clicked, face, clickY = null, clickAcross = null, clickX = null, clickZ = null, clickHeight = null, head = null, alignFacing = false, holdSneak = false, expectedProperties = null, extraCells = [], allowWaterloggedSupport = false, intoFlow = false, intoWater = false } = options ?? {}
     if (!valid(position) || !valid(clicked) || !Number.isInteger(face) || face < 0 || face > 5) throw new Error('設置先・クリックするブロック・面を整数で指定してください。')
     const target = int(position), click = int(clicked), normal = FACE[face]
     if (click.x + normal.x !== target.x || click.y + normal.y !== target.y || click.z + normal.z !== target.z) throw new Error('クリック面が設置先に向いていません。')
@@ -70,9 +70,12 @@ function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, 
     if (extraCells.length && !(/_door$/.test(expectedBlock) && extraCells[0].position.x === target.x && extraCells[0].position.y === target.y + 1 && extraCells[0].position.z === target.z || expectedBlock === 'minecraft:bed' && extraCells[0].position.y === target.y && Math.abs(extraCells[0].position.x - target.x) + Math.abs(extraCells[0].position.z - target.z) === 1)) throw new Error('扉・ベッドの相方が設置先と隣接していません。')
     if (strictHouse && (observed.inventoryKnown !== true || state.inventory?.known !== true || state.inventory.uncertain || description.stackId !== raw.stack_id)) throw new Error('拠点建材には受信済みの持ち物・個数・スタックIDが必要です。')
     // `intoFlow` (the plot's fill, waterguard-site.js): running water, no source, is replaced by the block as air is.
+    // `intoWater` (resealing a flooded dry full blueprint block): plain water (source or flowing) is replaced as air is.
     const into = world.getBlock(target.x, target.y, target.z)
-    const running = intoFlow === true && into?.known === true && /^minecraft:(?:flowing_)?water$/.test(into.name ?? '') && !into.extra?.length && Number(into.properties?.liquid_depth) !== 0
-    if (!air(into) && !running) throw new Error('設置先は取得済みの空気ブロックである必要があります。')
+    const plainWater = into?.known === true && /^minecraft:(?:flowing_)?water$/.test(into.name ?? '') && !into.extra?.length
+    const running = intoFlow === true && plainWater && Number(into.properties?.liquid_depth) !== 0
+    const flooded = intoWater === true && plainWater
+    if (!air(into) && !running && !flooded) throw new Error('設置先は取得済みの空気ブロックである必要があります。')
     if (/_door$/.test(expectedBlock) && !air(world.getBlock(target.x, target.y + 1, target.z))) throw new Error('ドアの上のマスが空いていません。')
     if (expectedBlock === 'minecraft:bed' && (!valid(head) || !air(world.getBlock(head.x, head.y, head.z)))) throw new Error('ベッドの枕側のマスが空いていません。')
     if (expectedBlock === 'minecraft:bed' && extraCells.length && ['x', 'y', 'z'].some(axis => extraCells[0].position[axis] !== head[axis])) throw new Error('ベッドの枕側と受信照合の相方が一致していません。')
@@ -99,7 +102,7 @@ function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, 
     if (expectedBlock === 'minecraft:stone_button' && expectedProperties?.facing_direction != null && expectedProperties.facing_direction !== face) throw new Error('ボタンの支持面と向きが一致していません。')
     const eye = state.position
     if (Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z) > 4.5) throw new Error('操作対象が手の届く範囲外です。')
-    const error = sightError(eye, point, click, intoFlow === true ? { throughRunningWater: true } : undefined)
+    const error = sightError(eye, point, click, intoWater === true ? { throughWater: true } : intoFlow === true ? { throughRunningWater: true } : undefined)
     if (error) throw new Error(error)
     return { target, clicked: click, face, clickPos, point, blockRuntimeId: support.runtimeId, expectedBlock, slot, raw, alignFacing: alignFacing === true, holdSneak: holdSneak === true, wall: expectedBlock === 'minecraft:torch' && side, strictHouse, expectedProperties: expectedProperties ?? {}, extraCells: extraCells.map(cell => ({ position: { ...cell.position }, expectedBlock: cell.expectedBlock, properties: { ...cell.properties } })), ...(ladder ? { ladderFacing: face } : {}), ...(bottomSlab ? { bottomSlab: true } : {}), replan: () => housePlan(options) }
   }

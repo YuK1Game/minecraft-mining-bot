@@ -15,7 +15,8 @@ const { placementClicks, placementPlan, canPlaceFrom, nearbyStands, standable, p
 const { upperSlab } = require('../low-block')
 const { createWaterguardApproach } = require('./waterguard-approach')
 const key = at => `${at.x},${at.y},${at.z}`
-const source = block => block?.known === true && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && block.properties?.liquid_depth === 0 && Array.isArray(block.extra) && !block.extra.length
+const plainWater = block => block?.known === true && Array.isArray(block.extra) && !block.extra.length && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '')
+const source = block => plainWater(block) && block.properties?.liquid_depth === 0
 const knownInventory = inventory => inventory?.known === true && inventory.uncertain !== true && Array.isArray(inventory.items)
 const count = (inventory, name) => (inventory?.items ?? []).filter(item => item.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0)
 const STATION = /^minecraft:crafting_table$/
@@ -52,7 +53,7 @@ function useVisible (action, at, feet, getBlock) {
     const point = { x: at.x + 0.5, y: at.y, z: at.z + 0.5 }
     return eye.y > point.y + 0.5 && !interactionSightError(p => read(getBlock, p), eye, point, { ...at, y: at.y - 1 })
   }
-  return !!visibleWaterguardFace({ eye, target: at, block, getBlock, throughRunningWater: action === 'waterlog' })
+  return !!visibleWaterguardFace({ eye, target: at, block, getBlock, throughWater: action === 'waterlog' })
 }
 
 function renewableWaterSource (getBlock, at) {
@@ -182,6 +183,9 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // non-blueprint blocks sealing every remaining face of a dry waterlog target: no stand sees any face and the step
     // repeats 「置ける立ち位置がありません」 forever (live 2026-12-04 03:37 JST, count 1111/602). Open just one
     // non-blueprint face that yields a visible stand, waterlog immediately, and let B0 re-curb the flow next tick.
+    // When a dry blueprint cobblestone had to be opened, reseal it right after waterlogging so the wall never stays
+    // open or turns into a leaking water source (live 2026-12-04 07:30-07:41 JST, (15340,81,11518)).
+    const openedOwnSteps = []
     if (!candidates.length && action === 'waterlog' && !cancelled()) {
       const site = require('./waterguard-site')
       const ownPlan = options.prepared ?? model.plan(model.isWaterguardOrigin(origin) ? finalOf(origin) : origin)
@@ -212,12 +216,16 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       }
       const openers = collectOpeners(false)
       if (!openers.length) openers.push(...collectOpeners(true))
-      const openerCleared = b => plainAir(b) || site.flowing(b)
+      const openerCleared = b => plainAir(b) || plainWater(b)
       for (const { at } of openers) {
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
         ctx.log?.(`水守の倉庫: (${position.x}, ${position.y}, ${position.z}) の給水面をふさぐ仮設ブロック (${at.x}, ${at.y}, ${at.z}) を一時的に掘ります`)
         const cut = await executeWaterguardStep(ctx, { id: `clear:${key(at)}`, kind: 'cut', position: at, cells: [at], expectedCells: [], dependencies: [], origin, waterguardOpener: true }, { ...options, origin })
         if (cut.status === 'completed' && openerCleared(read(getBlock, at))) {
+          if (ownCells.has(key(at))) {
+            const ownStep = (ownPlan?.steps ?? []).find(s => s.kind === 'place' && s.position.x === at.x && s.position.y === at.y && s.position.z === at.z)
+            if (ownStep) openedOwnSteps.push(ownStep)
+          }
           // Wait briefly for the server's adjacent wall connection/runtimeId update after digging the curb so the
           // waterlog click never targets the stale connected face or stale runtimeId (live 2026-12-04 04:26 JST).
           const dir = at.x > position.x ? 'east' : at.x < position.x ? 'west' : at.z > position.z ? 'south' : at.z < position.z ? 'north' : null
@@ -238,6 +246,18 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       }
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
     }
+    async function resealOpened (outcome) {
+      if (!openedOwnSteps.length || cancelled()) return outcome
+      for (const ownStep of [...openedOwnSteps].reverse()) {
+        if (cancelled() || model.standing(ownStep, getBlock) || !placementItem(ownStep, getInventory())) continue
+        const at = ownStep.position
+        const resealed = await executeWaterguardStep(ctx, { ...ownStep, dependencies: [], group: null }, { ...options, origin, stayOnRoof: true })
+        if (resealed.status === 'completed') ctx.log?.(`水守の倉庫: 一時的に掘ったブロック (${at.x}, ${at.y}, ${at.z}) を元に戻しました`)
+        else if (resealed.retrySafe === false) return resealed
+        else ctx.log?.(`水守の倉庫: 一時的に掘ったブロック (${at.x}, ${at.y}, ${at.z}) を戻せませんでした（${resealed.reason ?? resealed.code ?? '理由不明'}）`)
+      }
+      return outcome
+    }
     const unseenStands = []
     for (let i = 0; i < candidates.length; i++) {
       if (i > 0) await yieldTurn()
@@ -252,7 +272,8 @@ async function executeWaterguardStep (ctx, given, options = {}) {
             !knownInventory(getInventory()) || count(getInventory(), 'minecraft:water_bucket') < 1 || !renewableWaterSource(getBlock, position) || !useVisible('refill', position, getFeet(), getBlock)) return answer('blocked', 'WATERGUARD_WATER_POSITION_UNCONFIRMED')
         return answer('completed', 'WATERGUARD_SOURCE_CHECK_RECEIVED', { serverConfirmed: true, action, position: { ...position }, scope, positionConfirmed: true })
       }
-      return perform(action, position, item, () => house.useBlock({ action, position, ...(typeof open === 'boolean' ? { open } : {}) }), matches, open)
+      const out = await perform(action, position, item, () => house.useBlock({ action, position, ...(typeof open === 'boolean' ? { open } : {}) }), matches, open)
+      return out.retrySafe === false ? out : resealOpened(out)
     }
     // No walkable way to any stand: the dig-and-build way to the nearest one, as a placement has (below). From the pit
     // beside the crafting table, 17 m south of the plot, every watering answered USE_UNREACHED two seconds apart for
@@ -270,12 +291,13 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         let out = null
         try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
         if (out?.ok && !cancelled() && await recenterStand(nearest, () => useVisible(visibility, position, getFeet(), getBlock)) && knownInventory(getInventory())) {
-          return perform(action, position, item, () => house.useBlock({ action, position, ...(typeof open === 'boolean' ? { open } : {}) }), matches, open)
+          const done = await perform(action, position, item, () => house.useBlock({ action, position, ...(typeof open === 'boolean' ? { open } : {}) }), matches, open)
+          return done.retrySafe === false ? done : resealOpened(done)
         }
         if (out && !out.ok) lastWhy = out.reason ?? out.why ?? lastWhy
       }
     }
-    return answer('blocked', 'WATERGUARD_USE_UNREACHED', { reason: lastWhy })
+    return resealOpened(answer('blocked', 'WATERGUARD_USE_UNREACHED', { reason: lastWhy }))
   }
   async function refill () {
     const inventory = getInventory()
@@ -411,7 +433,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
   // stand that sees it. Done when the cell is received as plain air.
   async function cut () {
     const position = step.position, block = read(getBlock, position), site = require('./waterguard-site')
-    const clearedBlock = b => plainAir(b) || step.waterguardOpener === true && site.flowing(b)
+    const clearedBlock = b => plainAir(b) || step.waterguardOpener === true && plainWater(b)
     if (clearedBlock(block)) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true, alreadyDone: true })
     if (!site.cuttable(block) && !site.ground(block) && !site.treePart(block) && !sitePlant(block)) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position })
     if (typeof house.mine !== 'function') return answer('blocked', 'WATERGUARD_PORTS_REQUIRED')
@@ -554,13 +576,18 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         }
         if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED', { reason: lastWhy })
       }
-      // The plot's fill goes into running water too (waterguard-site.js `flowing`), as does resealing a dry cobblestone
-      // blueprint opener cell that flooded from an adjacent waterlogged stair; every other block needs air.
-      const fillFlow = step.intoFlow === true || step.expectedCells.length === 1 && step.expectedCells[0].shape === 'full_block' && /^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(item) && site.flowing(read(getBlock, cell.position))
-      if (!plainAir(read(getBlock, cell.position)) && !(fillFlow && site.flowing(read(getBlock, cell.position)))) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position: cell.position })
+      // The plot's fill goes into running water too (waterguard-site.js `flowing`). Resealing a dry full cobblestone
+      // blueprint cell (such as an opener that turned into a water source beside two waterlogged neighbours: live
+      // 2026-12-04 07:30-07:41 JST, (15340,81,11518)) may replace plain source or flowing water; other blocks need air.
+      const cellBlock = read(getBlock, cell.position)
+      const isDryFullCobble = step.intoFlow !== true && step.expectedCells.length === 1 && step.expectedCells[0].shape === 'full_block' && /^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(item)
+      const fillWater = isDryFullCobble && plainWater(cellBlock)
+      const fillFlow = step.intoFlow === true && site.flowing(cellBlock)
+      if (!plainAir(cellBlock) && !fillFlow && !fillWater) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position: cell.position })
     }
-    const fillFlow = step.intoFlow === true || step.expectedCells.length === 1 && step.expectedCells[0].shape === 'full_block' && /^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(item) && site.flowing(read(getBlock, step.position))
-    const placeStep = fillFlow && step.intoFlow !== true ? { ...step, intoFlow: true } : step
+    const targetBlock = read(getBlock, step.position)
+    const fillWater = step.intoFlow !== true && step.expectedCells.length === 1 && step.expectedCells[0].shape === 'full_block' && /^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(item) && plainWater(targetBlock)
+    const placeStep = fillWater && step.intoWater !== true ? { ...step, intoWater: true } : step
     let moves = 0
     const unseenPlace = []
     walking: for (const click of placementClicks(placeStep, getBlock)) {

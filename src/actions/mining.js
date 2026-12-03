@@ -257,11 +257,14 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     const descent = target.accessPreparation === 'pillar_descent' || target.accessPreparation === 'shaft_descent'
     if (descent) {
       const below = world.getBlock(target.x, target.y - 1, target.z), here = world.getBlock(target.x, target.y, target.z)
-      const dry = p => { const b = world.getBlock(p.x, p.y, p.z); return b?.known === true && !/water|lava/.test(blockName(b)) && !b.extra?.length }
+      const dryBeside = (p, offset) => {
+        const b = world.getBlock(p.x, p.y, p.z)
+        return b?.known === true && !/water|lava/.test(blockName(b)) && (!b.extra?.length || temporaryRemoval.wateredStairBackBeside(offset, b))
+      }
       if (target.x !== feet.x || target.z !== feet.z || target.y !== feet.y - 1) throw new Error('Pillar descent mines only the block directly under the feet')
       if (here?.known !== true || here.name !== target.expectedName || target.expectedRuntimeId != null && here.runtimeId !== target.expectedRuntimeId) throw new Error('Pillar descent needs received dirt under the feet')
       if (below?.known !== true || below.boundingBox !== 'block' || AIR.has(blockName(below)) || HAZARDS.test(blockName(below))) throw new Error('Pillar descent needs a received solid block right below the dirt')
-      if (![{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }].every(d => dry({ x: target.x + d.x, y: target.y, z: target.z + d.z }) && dry({ x: target.x + d.x, y: feet.y, z: target.z + d.z }))) throw new Error('Pillar descent needs received dry surroundings')
+      if (![{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }].every(d => dryBeside({ x: target.x + d.x, y: target.y, z: target.z + d.z }, { x: d.x, y: 0, z: d.z }) && dryBeside({ x: target.x + d.x, y: feet.y, z: target.z + d.z }, { x: d.x, y: 0, z: d.z }))) throw new Error('Pillar descent needs received dry surroundings')
     } else if (target.accessPreparation === 'travel_down') {
       // Long travel only (2026-11-14, coordinator): the block right under the
       // feet, to get down from a canopy or to dig the night pit. The runtime
@@ -370,6 +373,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       if (ownedTemporary && temporaryRemoval.sealedNeighbour(target, offset, neighbour)) continue
       if (levelling && temporaryRemoval.wateredFloorBelow(offset, neighbour)) continue
       if (levelling && temporaryRemoval.wateredCeilingAbove(offset, neighbour)) continue
+      if (temporaryRemoval.wateredStairBackBeside(offset, neighbour)) continue
       // Temporarily opening a dry Waterguard block to waterlog an enclosed cell behind it may border a waterlogged
       // solid blueprint block (stairs/slab/wall): open water and lava still deny (live 2026-12-04 07:00-07:12 JST).
       if (levelling && target.waterguardOpener === true && waterloggedSupport(neighbour)) continue
@@ -479,7 +483,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       if (target.accessPreparation === 'owned_station') requireOwnedStation(target, state, block)
       if (target.accessPreparation === 'waterguard_temporary') requireOwnedTemporary(target, state, block)
       if (target.accessPreparation === 'stone_clearance' && (block.protected === true || block.protectionSource || isProtected(target, state, block))) throw new Error('Stone clearance target became protected')
-      const cleared = block.known && (AIR.has(blockName(block)) || target.waterguardOpener === true && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && !block.extra?.length && Number(block.properties?.liquid_depth) !== 0)
+      const cleared = block.known && (AIR.has(blockName(block)) || target.waterguardOpener === true && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && !block.extra?.length)
       if (cleared) {
         activeInput.stop()
         status.completed.push(status.remaining.shift())

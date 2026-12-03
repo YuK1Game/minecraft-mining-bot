@@ -484,10 +484,12 @@ test('waterlogging through an opener flooded by adjacent waterlogged stairs succ
   assert.equal(watered.status, 'completed', JSON.stringify(watered))
   assert.equal(mined.length, 1)
   assert.equal(mined[0].waterguardOpener, true, 'opener cut marks waterguardOpener for mining.js')
-  assert.deepEqual(f.wires.map(w => w.request.action), ['waterlog'])
+  assert.deepEqual(f.wires.map(w => w.request.action), ['waterlog', 'place'], 'blueprint opener is resealed immediately after waterlogging')
+  assert.equal(f.getBlock(opener.x, opener.y, opener.z).name, 'minecraft:cobblestone')
   const reseal = { ...p.byId.get('cobblestone-11-3-13'), dependencies: [], group: null }
   const placed = await executeWaterguardStep(f.ctx, reseal, { ...f.options, prepared: p })
   assert.equal(placed.status, 'completed', JSON.stringify(placed))
+  assert.equal(placed.alreadyDone, true)
   assert.equal(f.getBlock(opener.x, opener.y, opener.z).name, 'minecraft:cobblestone')
 })
 
@@ -515,4 +517,45 @@ test('collectOpeners skips a completely buried opener and mines the visible open
   const result = await executeWaterguardStep(f.ctx, step, { ...f.options, prepared: p })
   assert.equal(result.status, 'completed', JSON.stringify(result))
   assert.deepEqual(mined.map(pos => key(pos)), [key(visible)], 'skipped the buried opener and mined only the visible one')
+})
+
+// Live 2026-12-04 07:30-07:41 JST (.local/incidents/leak-0730-0745.log): opening cobblestone-15-3-13 to waterlog
+// stairs-15-3-12 left cobblestone-15-3-13 as a water source (liquid_depth 0) leaking into the porch. Reseal the opened
+// blueprint cobblestone immediately after waterlogging, and allow dry full cobblestone steps to seal an existing source.
+test('blueprint opener turning into a water source (liquid_depth 0) reseals immediately and standalone reseal plugs an existing source', async () => {
+  const f = fixture(), p = model.plan(origin)
+  const baseStep = p.byId.get('water:stairs-15-3-12'), at = baseStep.position
+  const step = { ...baseStep, dependencies: [], group: null }
+  const buried = model.transform([15, 3, 11], origin)
+  const opener = model.transform([15, 3, 13], origin)
+  f.give(0, 'minecraft:water_bucket')
+  f.give(1, 'minecraft:cobblestone', 8)
+  for (let x = 12; x <= 17; x++) for (let z = 9; z <= 16; z++) f.set({ x, y: 64, z }, block('cobblestone'))
+  for (const c of p.cells) if (Math.abs(c.position.x - at.x) <= 2 && Math.abs(c.position.y - at.y) <= 1 && Math.abs(c.position.z - at.z) <= 2) {
+    const water = c.id !== 'stairs-15-3-12' && c.state.waterlogged ? [block('water', { liquid_depth: 0 })] : []
+    f.set(c.position, block(c.nativeItem, model.propertiesFor(c, { open: false }), water))
+  }
+  f.set({ x: buried.x, y: buried.y, z: buried.z - 1 }, block('cobblestone'))
+  f.set({ x: buried.x - 1, y: buried.y, z: buried.z }, block('cobblestone'))
+  f.set({ x: opener.x - 1, y: opener.y, z: opener.z }, block('air'))
+  f.state.position = { x: opener.x - 2.5, y: 65 + 1.62, z: opener.z + 0.5 }
+  const mined = []
+  f.ctx.house.mine = async target => {
+    mined.push(target)
+    f.set(target, block('water', { liquid_depth: 0 }))
+    return true
+  }
+  const watered = await executeWaterguardStep(f.ctx, step, { ...f.options, prepared: p })
+  assert.equal(watered.status, 'completed', JSON.stringify(watered))
+  assert.deepEqual(mined.map(pos => key(pos)), [key(opener)])
+  assert.deepEqual(f.wires.map(w => w.request.action), ['waterlog', 'place'])
+  assert.equal(f.getBlock(opener.x, opener.y, opener.z).name, 'minecraft:cobblestone', 'immediately resealed water-source opener')
+
+  // Simulate an already-leaking water source at cobblestone-15-3-13 with falling flowing water beside it.
+  f.set(opener, block('water', { liquid_depth: 0 }))
+  f.set({ x: opener.x - 1, y: opener.y, z: opener.z }, block('flowing_water', { liquid_depth: 2 }))
+  const reseal = { ...p.byId.get('cobblestone-15-3-13'), dependencies: [], group: null }
+  const fixed = await executeWaterguardStep(f.ctx, reseal, { ...f.options, prepared: p })
+  assert.equal(fixed.status, 'completed', JSON.stringify(fixed))
+  assert.equal(f.getBlock(opener.x, opener.y, opener.z).name, 'minecraft:cobblestone', 'standalone placement sealed existing water source')
 })

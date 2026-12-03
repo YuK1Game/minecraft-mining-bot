@@ -6,7 +6,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { wateredFloorBelow, wateredCeilingAbove } = require('../src/actions/waterguard-owned-removal')
+const { wateredFloorBelow, wateredCeilingAbove, wateredStairBackBeside } = require('../src/actions/waterguard-owned-removal')
 
 const WATER = { name: 'minecraft:water', properties: { liquid_depth: 0 } }
 const slab = (half, extra = [WATER]) => ({ known: true, name: 'minecraft:cobblestone_slab', boundingBox: 'block', properties: { 'minecraft:vertical_half': half }, extra })
@@ -35,6 +35,28 @@ test('a watered lower slab straight above is sealed toward the cell under it (li
   assert.equal(wateredCeilingAbove(above, { known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }), false, 'water itself is a liquid')
   assert.equal(wateredCeilingAbove(above, slab('bottom', [])), false, 'a dry slab needs no exception')
   assert.equal(wateredCeilingAbove(above, { known: false }), false)
+})
+
+test('a watered stair whose solid back faces the cut cell is sealed toward it (live 2026-12-04 07:32-07:41 JST)', () => {
+  const stair = (dir, corner = 'none', extra = [WATER]) => ({
+    known: true,
+    name: 'minecraft:stone_stairs',
+    boundingBox: 'block',
+    properties: { weirdo_direction: dir, upside_down_bit: 0, 'minecraft:corner': corner },
+    extra
+  })
+  assert.equal(wateredStairBackBeside({ x: 0, y: 0, z: -1 }, stair(2)), true, 'south-facing stair north of target seals south face')
+  assert.equal(wateredStairBackBeside({ x: 0, y: 0, z: 1 }, stair(3)), true, 'north-facing stair south of target seals north face')
+  assert.equal(wateredStairBackBeside({ x: -1, y: 0, z: 0 }, stair(0)), true, 'east-facing stair west of target seals east face')
+  assert.equal(wateredStairBackBeside({ x: 1, y: 0, z: 0 }, stair(1)), true, 'west-facing stair east of target seals west face')
+  assert.equal(wateredStairBackBeside({ x: 0, y: 0, z: -1 }, stair(2, 'inner_left')), true, 'inner corner keeps full back face')
+  assert.equal(wateredStairBackBeside({ x: 0, y: 0, z: -1 }, stair(2, 'outer_left')), false, 'outer corner exposes half of the back face')
+  assert.equal(wateredStairBackBeside({ x: 0, y: 0, z: 1 }, stair(0)), false, 'open side of stair is not sealed')
+  assert.equal(wateredStairBackBeside({ x: 0, y: 0, z: -1 }, stair(3)), false, 'opposite-facing stair is open toward target')
+  assert.equal(wateredStairBackBeside({ x: 0, y: -1, z: 0 }, stair(2)), false, 'vertical offset is not beside')
+  assert.equal(wateredStairBackBeside({ x: 0, y: 0, z: -1 }, slab('top')), false, 'slabs are open on side faces')
+  assert.equal(wateredStairBackBeside({ x: 0, y: 0, z: -1 }, stair(2, 'none', [])), false, 'dry stair needs no exception')
+  assert.equal(wateredStairBackBeside({ x: 0, y: 0, z: -1 }, { known: false }), false)
 })
 
 test('only the levelling of a plot uses it', () => {

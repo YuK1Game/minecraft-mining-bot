@@ -90,7 +90,7 @@ function canPlaceFrom (step, click, feet, getBlock) {
   const eye = eyeAt(feet), n = NORMAL[click.face]
   if ((eye.x - click.point.x) * n.x + (eye.y - click.point.y) * n.y + (eye.z - click.point.z) * n.z <= 1e-6) return false
   if (step.expectedCells.some(cell => cell.shape !== 'ladder' && feet.x + 0.3 > cell.position.x && feet.x - 0.3 < cell.position.x + 1 && feet.z + 0.3 > cell.position.z && feet.z - 0.3 < cell.position.z + 1 && feet.y < cell.position.y + 1 && feet.y + 1.8 > cell.position.y)) return false
-  return !interactionSightError(p => read(getBlock, p), eye, click.point, click.clicked, step.intoFlow === true ? { throughRunningWater: true } : undefined)
+  return !interactionSightError(p => read(getBlock, p), eye, click.point, click.clicked, step.intoWater === true ? { throughWater: true } : step.intoFlow === true ? { throughRunningWater: true } : undefined)
 }
 
 function nearbyStands (getBlock, target, from, { radius = 4, filter = () => true } = {}) {
@@ -105,7 +105,7 @@ function nearbyStands (getBlock, target, from, { radius = 4, filter = () => true
 }
 
 function placementPlan (step, click) {
-  return { position: step.position, ...click, head: step.head ?? null, alignFacing: !!step.look, holdSneak: true, allowWaterloggedSupport: true, ...(step.intoFlow === true ? { intoFlow: true } : {}),
+  return { position: step.position, ...click, head: step.head ?? null, alignFacing: !!step.look, holdSneak: true, allowWaterloggedSupport: true, ...(step.intoWater === true ? { intoWater: true } : step.intoFlow === true ? { intoFlow: true } : {}),
     expectedProperties: propertiesFor(step.expectedCells[0], { open: false }),
     extraCells: step.expectedCells.slice(1).map(cell => ({ position: cell.position, expectedBlock: cell.nativeItem, properties: propertiesFor(cell, { open: false }) })) }
 }

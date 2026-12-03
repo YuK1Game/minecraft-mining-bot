@@ -30,8 +30,9 @@ const ownDoorRayClear = (block, position, eye, point) => {
 // `throughRunningWater`: a block is placed through water as through air (the game aims a placement past liquids). Only
 // the plot's fill into running water asks for it (house-placement.js `intoFlow`): with water a wall to the ray, no
 // stand saw any face beside a flooded rim cell and every fill was PLACEMENT_UNREACHED (live 2026-12-02 04:12-04:17 JST).
-const runningWater = block => block?.known === true && !block.extra?.length && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && Number(block.properties?.liquid_depth) !== 0
-function interactionSightFailure (read, eye, point, clicked, { plannedClearance = null, throughRunningWater = false } = {}) {
+const plainWater = block => block?.known === true && !block.extra?.length && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '')
+const runningWater = block => plainWater(block) && Number(block.properties?.liquid_depth) !== 0
+function interactionSightFailure (read, eye, point, clicked, { plannedClearance = null, throughRunningWater = false, throughWater = false } = {}) {
   const distance = Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z)
   if (!Number.isFinite(distance) || distance > 4.5) return { code: 'OUT_OF_REACH', message: '操作対象が手の届く範囲外です。' }
   const steps = Math.max(1, Math.ceil(distance / 0.05))
@@ -45,7 +46,7 @@ function interactionSightFailure (read, eye, point, clicked, { plannedClearance 
     if (pos.x === clicked.x && pos.y === clicked.y && pos.z === clicked.z) continue
     const block = read(pos)
     // Only read-only proposals pass this callback. Live interactions never do.
-    if (throughRunningWater === true && runningWater(block)) continue
+    if (throughWater === true && plainWater(block) || throughRunningWater === true && runningWater(block)) continue
     if (!sightPassable(block) && !ladderRayClear(block, pos, eye, point, read) && !bottomSlabRayClear(block, pos, eye, point) && !trapdoorRayClear(block, pos, eye, point) && !ownDoorRayClear(block, pos, eye, point) && !plannedClearance?.(block, pos)) return { code: 'SIGHT_BLOCKED', message: '操作対象への視線が遮られているか、未取得です。' }
   }
   return null

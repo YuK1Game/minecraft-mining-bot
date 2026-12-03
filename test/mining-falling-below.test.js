@@ -165,3 +165,31 @@ test('site_levelling allows a watered lower slab above, and waterguardOpener all
   f.setRaw({ x: 1, y: 65, z: 1 }, { known: true, name: 'minecraft:water', runtimeId: 5, boundingBox: 'empty', properties: { liquid_depth: 0 }, extra: [] })
   assert.equal(f.mining.preview([{ ...f.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:cobblestone', waterguardOpener: true }]).ready, false, 'open water beside an opener still refuses')
 })
+
+// Live 2026-12-04 07:32-07:41 JST: scaffold dirt at (15338,79..81,11522) beside south-facing waterlogged porch stairs
+// at (15338,79..81,11521) was refused both for site_levelling/build-walk cuts and for pillar_descent.
+test('mining and pillar_descent allow a waterlogged stair beside the cell only when its solid back faces the cell', () => {
+  const water = { known: true, name: 'minecraft:water', properties: { liquid_depth: 0 } }
+  const southStair = { known: true, name: 'minecraft:stone_stairs', runtimeId: 6, boundingBox: 'block', properties: { weirdo_direction: 2, upside_down_bit: 0, 'minecraft:corner': 'none' }, extra: [water] }
+  const northStair = { known: true, name: 'minecraft:stone_stairs', runtimeId: 7, boundingBox: 'block', properties: { weirdo_direction: 3, upside_down_bit: 0, 'minecraft:corner': 'none' }, extra: [water] }
+
+  const cut = fixture()
+  cut.setRaw({ x: 1, y: 65, z: -1 }, southStair)
+  assert.equal(cut.mining.preview([{ ...cut.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt' }]).ready, true, 'site_levelling dirt beside sealed stair back succeeds')
+  assert.equal(cut.mining.preview([cut.target]).ready, true, 'ordinary build-walk dig beside sealed stair back succeeds')
+  cut.setRaw({ x: 1, y: 65, z: -1 }, northStair)
+  assert.equal(cut.mining.preview([{ ...cut.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt' }]).ready, false, 'open side of waterlogged stair still refuses')
+
+  const descent = fixture()
+  descent.state.position = { x: 0.5, y: 67.62, z: 0.5 }
+  descent.set({ x: 0, y: 65, z: 0 }, 'dirt')
+  descent.set({ x: 0, y: 64, z: 0 }, 'stone')
+  descent.setRaw({ x: 0, y: 65, z: -1 }, southStair)
+  descent.setRaw({ x: 0, y: 66, z: -1 }, southStair)
+  const down = descent.mining.preview([{ x: 0, y: 65, z: 0, accessPreparation: 'pillar_descent', expectedName: 'minecraft:dirt' }])
+  assert.equal(down.ready, true, JSON.stringify(down.errors))
+  descent.setRaw({ x: 0, y: 65, z: -1 }, northStair)
+  const openDown = descent.mining.preview([{ x: 0, y: 65, z: 0, accessPreparation: 'pillar_descent', expectedName: 'minecraft:dirt' }])
+  assert.equal(openDown.ready, false)
+  assert.ok(openDown.errors.some(e => String(e).includes('Pillar descent needs received dry surroundings')))
+})

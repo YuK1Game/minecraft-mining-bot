@@ -103,6 +103,24 @@ function wateredCeilingAbove (offset, block) {
   return (depth?.value ?? depth) === 0
 }
 
+// A waterlogged straight/inner-corner stair beside the cell being dug whose solid full-height back face points toward
+// the cell: its water is sealed behind that solid face and never flows out (live 2026-12-04 07:32-07:41 JST: scaffold
+// dirt at (15338,79..81,11522) beside south-facing waterlogged porch stairs (15338,79..81,11521) failed 16 cuts with
+// 「対象の隣に液体・落下ブロックなどがあります。」 and pillar descent with 「Pillar descent needs received dry surroundings」).
+const STAIR_SEAL = { 0: [-1, 0], 1: [1, 0], 2: [0, -1], 3: [0, 1] }
+function wateredStairBackBeside (offset, block) {
+  if (!offset || offset.y !== 0 || Math.abs(offset.x) + Math.abs(offset.z) !== 1) return false
+  if (block?.known !== true || !/_stairs$/.test(block.name ?? '')) return false
+  if (!Array.isArray(block.extra) || block.extra.length !== 1 || !/^minecraft:(?:flowing_)?water$/.test(block.extra[0]?.name ?? '')) return false
+  const depth = block.extra[0]?.properties?.liquid_depth
+  if ((depth?.value ?? depth) !== 0) return false
+  const corner = block.properties?.['minecraft:corner']?.value ?? block.properties?.['minecraft:corner']
+  if (corner && !['none', 'inner_left', 'inner_right'].includes(corner)) return false
+  const dir = block.properties?.weirdo_direction?.value ?? block.properties?.weirdo_direction
+  const sealed = STAIR_SEAL[dir]
+  return !!sealed && offset.x === sealed[0] && offset.z === sealed[1]
+}
+
 function temporaryAim ({ eye, target, world, previousAim }) {
   const block = world.getBlock(target.x, target.y, target.z)
   let face
@@ -115,4 +133,4 @@ function temporaryAim ({ eye, target, world, previousAim }) {
   return face && { ...face, hit: { ...face.point }, selectionBlock: { known: true, name: block.name, runtimeId: block.runtimeId, properties: { ...block.properties } } }
 }
 
-module.exports = { temporaryTarget, temporaryScope, verifyOwnedWaterguardTemporary, assertOwnedTemporary, ownershipKey, sealedNeighbour, wateredFloorBelow, wateredCeilingAbove, temporaryAim }
+module.exports = { temporaryTarget, temporaryScope, verifyOwnedWaterguardTemporary, assertOwnedTemporary, ownershipKey, sealedNeighbour, wateredFloorBelow, wateredCeilingAbove, wateredStairBackBeside, temporaryAim }
