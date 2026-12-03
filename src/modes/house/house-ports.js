@@ -134,7 +134,13 @@ function createHousePorts ({ operations, getBlock, getInventory, memory = null, 
   const mine = async (cell, extra = null) => {
     if (!await pickFor(cell)) return false
     try { await patient(() => operations.mining.start([extra ? { ...cell, ...extra } : cell])) } catch (error) { return refused(error) }
-    return until(() => { const found = getBlock(cell.x, cell.y, cell.z); return found?.known === true && /air$/.test(found.name ?? '') }, 10000)
+    const opener = cell?.waterguardOpener === true || extra?.waterguardOpener === true
+    return until(() => {
+      const found = getBlock(cell.x, cell.y, cell.z)
+      if (found?.known !== true) return false
+      if (/air$/.test(found.name ?? '')) return true
+      return opener && /^minecraft:(?:flowing_)?water$/.test(found.name ?? '') && !found.extra?.length && Number(found.properties?.liquid_depth) !== 0
+    }, 10000)
   }
   const containers = createContainerPorts({ operations, getInventory, disposed, sleep, now, memory })
   return { place, preview, craft, ...smelting, visitFurnace, mine, count, useBlock, inspectChest: containers.inspect,

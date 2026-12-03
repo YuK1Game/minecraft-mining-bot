@@ -458,3 +458,61 @@ test('waterguard approach retries transient movement timer stalls without blackl
   assert.equal(second, true, 'stand was not blacklisted by the transient timer stall')
   assert.equal(calls, 4)
 })
+
+// Live 2026-12-04 07:00-07:12 JST: opening a blueprint cobblestone beside waterlogged stairs passes waterguardOpener,
+// tolerates flowing water entering the opened cell during waterlogging, and lets cobblestone reseal into that flow.
+test('waterlogging through an opener flooded by adjacent waterlogged stairs succeeds and cobblestone reseals into the flow', async () => {
+  const f = fixture(), p = model.plan(origin)
+  const baseStep = p.byId.get('water:stairs-11-3-12'), at = baseStep.position
+  const step = { ...baseStep, dependencies: [], group: null }
+  const opener = model.transform([11, 3, 13], origin)
+  f.give(0, 'minecraft:water_bucket')
+  f.give(1, 'minecraft:cobblestone', 8)
+  for (let x = 9; x <= 14; x++) for (let z = 11; z <= 16; z++) f.set({ x, y: 64, z }, block('cobblestone'))
+  for (const c of p.cells) if (Math.abs(c.position.x - at.x) <= 1 && Math.abs(c.position.y - at.y) <= 1 && Math.abs(c.position.z - at.z) <= 1) {
+    const water = c.id !== 'stairs-11-3-12' && c.state.waterlogged ? [block('water', { liquid_depth: 0 })] : []
+    f.set(c.position, block(c.nativeItem, model.propertiesFor(c, { open: false }), water))
+  }
+  f.state.position = { x: opener.x + 0.5, y: 65 + 1.62, z: opener.z + 2.5 }
+  const mined = []
+  f.ctx.house.mine = async target => {
+    mined.push(target)
+    f.set(target, block('flowing_water', { liquid_depth: 2 }))
+    return true
+  }
+  const watered = await executeWaterguardStep(f.ctx, step, { ...f.options, prepared: p })
+  assert.equal(watered.status, 'completed', JSON.stringify(watered))
+  assert.equal(mined.length, 1)
+  assert.equal(mined[0].waterguardOpener, true, 'opener cut marks waterguardOpener for mining.js')
+  assert.deepEqual(f.wires.map(w => w.request.action), ['waterlog'])
+  const reseal = { ...p.byId.get('cobblestone-11-3-13'), dependencies: [], group: null }
+  const placed = await executeWaterguardStep(f.ctx, reseal, { ...f.options, prepared: p })
+  assert.equal(placed.status, 'completed', JSON.stringify(placed))
+  assert.equal(f.getBlock(opener.x, opener.y, opener.z).name, 'minecraft:cobblestone')
+})
+
+// Live 2026-12-04 07:00-07:12 JST: buried openers with no visible mining stand (e.g. cobblestone-15-3-11 walled on all
+// six sides) must be skipped in favour of a mineable opener (cobblestone-15-3-13).
+test('collectOpeners skips a completely buried opener and mines the visible opener instead', async () => {
+  const f = fixture(), p = model.plan(origin)
+  const baseStep = p.byId.get('water:stairs-15-3-12'), at = baseStep.position
+  const step = { ...baseStep, dependencies: [], group: null }
+  const buried = model.transform([15, 3, 11], origin)
+  const visible = model.transform([15, 3, 13], origin)
+  f.give(0, 'minecraft:water_bucket')
+  for (let x = 12; x <= 17; x++) for (let z = 9; z <= 16; z++) f.set({ x, y: 64, z }, block('cobblestone'))
+  for (const c of p.cells) if (Math.abs(c.position.x - at.x) <= 2 && Math.abs(c.position.y - at.y) <= 1 && Math.abs(c.position.z - at.z) <= 2) {
+    const water = c.id !== 'stairs-15-3-12' && c.state.waterlogged ? [block('water', { liquid_depth: 0 })] : []
+    f.set(c.position, block(c.nativeItem, model.propertiesFor(c, { open: false }), water))
+  }
+  // Ensure buried opener (15,3,11) has all six neighbours occupied while visible opener (15,3,13) is open to the west.
+  f.set({ x: buried.x, y: buried.y, z: buried.z - 1 }, block('cobblestone'))
+  f.set({ x: buried.x - 1, y: buried.y, z: buried.z }, block('cobblestone'))
+  f.set({ x: visible.x - 1, y: visible.y, z: visible.z }, block('air'))
+  f.state.position = { x: visible.x - 2.5, y: 65 + 1.62, z: visible.z + 0.5 }
+  const mined = []
+  f.ctx.house.mine = async target => { mined.push(target); f.set(target, block('air')); return true }
+  const result = await executeWaterguardStep(f.ctx, step, { ...f.options, prepared: p })
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  assert.deepEqual(mined.map(pos => key(pos)), [key(visible)], 'skipped the buried opener and mined only the visible one')
+})

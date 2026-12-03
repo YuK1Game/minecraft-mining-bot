@@ -92,6 +92,17 @@ function wateredFloorBelow (offset, block) {
   return half === 'bottom' && (depth?.value ?? depth) === 0
 }
 
+// A watered lower slab directly above the cell being levelled or opened: its bottom half is solid, so water sits above
+// the slab and never falls down into the cleared cell (live 2026-12-04 07:00-07:12 JST: every y=81 opener cobblestone
+// under the defensive roof's lower slabs was refused 「対象の隣に液体・落下ブロックなどがあります。」 57 times).
+function wateredCeilingAbove (offset, block) {
+  if (offset.x !== 0 || offset.z !== 0 || offset.y !== 1 || block?.known !== true || !/_slab$/.test(block.name ?? '') || /double/.test(block.name)) return false
+  const half = block.properties?.['minecraft:vertical_half']?.value ?? block.properties?.['minecraft:vertical_half'] ?? block.properties?.vertical_half
+  if (half !== 'bottom' || !Array.isArray(block.extra) || block.extra.length !== 1 || !/^minecraft:(?:flowing_)?water$/.test(block.extra[0]?.name ?? '')) return false
+  const depth = block.extra[0]?.properties?.liquid_depth
+  return (depth?.value ?? depth) === 0
+}
+
 function temporaryAim ({ eye, target, world, previousAim }) {
   const block = world.getBlock(target.x, target.y, target.z)
   let face
@@ -104,4 +115,4 @@ function temporaryAim ({ eye, target, world, previousAim }) {
   return face && { ...face, hit: { ...face.point }, selectionBlock: { known: true, name: block.name, runtimeId: block.runtimeId, properties: { ...block.properties } } }
 }
 
-module.exports = { temporaryTarget, temporaryScope, verifyOwnedWaterguardTemporary, assertOwnedTemporary, ownershipKey, sealedNeighbour, wateredFloorBelow, temporaryAim }
+module.exports = { temporaryTarget, temporaryScope, verifyOwnedWaterguardTemporary, assertOwnedTemporary, ownershipKey, sealedNeighbour, wateredFloorBelow, wateredCeilingAbove, temporaryAim }

@@ -9,6 +9,7 @@ const { bedVisibleFace, BED_HEIGHT } = require('./portable-bed')
 const { isShulkerBlock } = require('../inventory/container-types')
 const { fluidRoofNeighbourSafe } = require('../quarry/quarry-fluid-roof-safety')
 const { stationTarget, stationScope, assertOwnedStation } = require('./station-recovery')
+const { waterloggedSupport } = require('./house-placement')
 const temporaryRemoval = require('./waterguard-owned-removal')
 
 const AIR = new Set(['air', 'cave_air', 'void_air'])
@@ -64,7 +65,7 @@ function targetList (targets) {
     } else if (position.accessPreparation === 'site_levelling') {
       // Levelling a building site (house/waterguard-place.js `cut`): the caller names the block it received.
       if (typeof position.expectedName !== 'string' || !/^minecraft:[a-z0-9_]+$/.test(position.expectedName)) throw new Error('整地で掘るブロックの名前が必要です。')
-      Object.assign(target, { accessPreparation: 'site_levelling', expectedName: position.expectedName, ...(position.clearOwn === true ? { clearOwn: true } : {}), ...(position.onLadder === true ? { onLadder: true } : {}) })
+      Object.assign(target, { accessPreparation: 'site_levelling', expectedName: position.expectedName, ...(position.clearOwn === true ? { clearOwn: true } : {}), ...(position.onLadder === true ? { onLadder: true } : {}), ...(position.waterguardOpener === true ? { waterguardOpener: true } : {}) })
     } else if (position.accessPreparation === 'house_door') {
       if (typeof position.expectedName !== 'string' || !/^minecraft:[a-z_]+_door$/.test(position.expectedName) || /iron/.test(position.expectedName)) throw new Error('House door mining needs the expected wooden door')
       Object.assign(target, { accessPreparation: 'house_door', expectedName: position.expectedName })
@@ -368,6 +369,10 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       if (fluidRoof && offset.y === -1) continue
       if (ownedTemporary && temporaryRemoval.sealedNeighbour(target, offset, neighbour)) continue
       if (levelling && temporaryRemoval.wateredFloorBelow(offset, neighbour)) continue
+      if (levelling && temporaryRemoval.wateredCeilingAbove(offset, neighbour)) continue
+      // Temporarily opening a dry Waterguard block to waterlog an enclosed cell behind it may border a waterlogged
+      // solid blueprint block (stairs/slab/wall): open water and lava still deny (live 2026-12-04 07:00-07:12 JST).
+      if (levelling && target.waterguardOpener === true && waterloggedSupport(neighbour)) continue
       // Quarry: falling neighbours are ordered by the planner (top-down); fluids
       // and unknown cells still stop the dig.
       // Levelling goes from the top down in the open, as the quarry does: sand or gravel beside the cut only settles.
@@ -474,7 +479,8 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       if (target.accessPreparation === 'owned_station') requireOwnedStation(target, state, block)
       if (target.accessPreparation === 'waterguard_temporary') requireOwnedTemporary(target, state, block)
       if (target.accessPreparation === 'stone_clearance' && (block.protected === true || block.protectionSource || isProtected(target, state, block))) throw new Error('Stone clearance target became protected')
-      if (block.known && AIR.has(blockName(block))) {
+      const cleared = block.known && (AIR.has(blockName(block)) || target.waterguardOpener === true && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && !block.extra?.length && Number(block.properties?.liquid_depth) !== 0)
+      if (cleared) {
         activeInput.stop()
         status.completed.push(status.remaining.shift())
         if (status.operation === 'access_clearance') { status.blockCleared = true; status.confirmedBy = 'received_block_air'; status.serverConfirmed = true }

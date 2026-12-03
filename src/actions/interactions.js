@@ -130,9 +130,9 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
     // until a server packet or successful item use confirms the relevant state.
     return { phase: 'requested', slot }
   }
-  function lineOfSight (point, clicked, bedOnly = false) {
+  function lineOfSight (point, clicked, bedOnly = false, options = undefined) {
     const eye = session(bedOnly).position
-    const failure = interactionSightFailure(pos => world.getBlock(pos.x, pos.y, pos.z), eye, point, clicked)
+    const failure = interactionSightFailure(pos => world.getBlock(pos.x, pos.y, pos.z), eye, point, clicked, options)
     // `sight` says which of the two it was (OUT_OF_REACH, SIGHT_BLOCKED) to a preview's caller.
     if (failure) throw Object.assign(new Error(failure.message), { sight: failure.code })
   }

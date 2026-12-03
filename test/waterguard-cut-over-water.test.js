@@ -6,7 +6,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { wateredFloorBelow } = require('../src/actions/waterguard-owned-removal')
+const { wateredFloorBelow, wateredCeilingAbove } = require('../src/actions/waterguard-owned-removal')
 
 const WATER = { name: 'minecraft:water', properties: { liquid_depth: 0 } }
 const slab = (half, extra = [WATER]) => ({ known: true, name: 'minecraft:cobblestone_slab', boundingBox: 'block', properties: { 'minecraft:vertical_half': half }, extra })
@@ -23,6 +23,18 @@ test('a watered upper slab straight below is sealed toward the cell over it', ()
   assert.equal(wateredFloorBelow(below, { known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }), false, 'water itself is a liquid')
   assert.equal(wateredFloorBelow(below, slab('top', [])), false, 'a dry slab needs no exception')
   assert.equal(wateredFloorBelow(below, { known: false }), false)
+})
+
+test('a watered lower slab straight above is sealed toward the cell under it (live 2026-12-04 07:00-07:12 JST)', () => {
+  const above = { x: 0, y: 1, z: 0 }
+  assert.equal(wateredCeilingAbove(above, slab('bottom')), true)
+  assert.equal(wateredCeilingAbove(above, slab('top')), false, 'an upper slab above is open on its underside')
+  assert.equal(wateredCeilingAbove(above, slab('bottom', [{ name: 'minecraft:flowing_water', properties: { liquid_depth: 3 } }])), false, 'running water is not a held source')
+  assert.equal(wateredCeilingAbove({ x: 1, y: 0, z: 0 }, slab('bottom')), false, 'beside the cell its water is open')
+  assert.equal(wateredCeilingAbove(below, slab('bottom')), false)
+  assert.equal(wateredCeilingAbove(above, { known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }), false, 'water itself is a liquid')
+  assert.equal(wateredCeilingAbove(above, slab('bottom', [])), false, 'a dry slab needs no exception')
+  assert.equal(wateredCeilingAbove(above, { known: false }), false)
 })
 
 test('only the levelling of a plot uses it', () => {

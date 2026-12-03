@@ -26,10 +26,10 @@ const normalize = step => step.kind !== 'ground' ? step : { ...step, kind: 'plac
 // How a cell of the plot is mined: leaves and vines as a tree's way, logs as wood, and every other block as levelling
 // (actions/mining.js site_levelling: sand, gravel, mud, snow and the rest that the ordinary rule refused; user 2026-11-29
 // 23:16 JST: 「整地するにはすべてのブロックが掘れないとまずい」).
-function mineTarget (position, named) {
+function mineTarget (position, named, extra = null) {
   if (/_leaves$|^minecraft:(?:vine|leaf_litter)$/.test(named)) return { ...position, accessPreparation: 'tree_access', expectedName: named }
   if (/_(?:log|stem)$/.test(named) || !named) return position
-  return { ...position, accessPreparation: 'site_levelling', expectedName: named, ...(STATION.test(named) ? { clearOwn: true } : {}) }
+  return { ...position, accessPreparation: 'site_levelling', expectedName: named, ...(STATION.test(named) ? { clearOwn: true } : {}), ...(extra?.waterguardOpener === true ? { waterguardOpener: true } : {}) }
 }
 
 function placementItem (step, inventory) {
@@ -52,7 +52,7 @@ function useVisible (action, at, feet, getBlock) {
     const point = { x: at.x + 0.5, y: at.y, z: at.z + 0.5 }
     return eye.y > point.y + 0.5 && !interactionSightError(p => read(getBlock, p), eye, point, { ...at, y: at.y - 1 })
   }
-  return !!visibleWaterguardFace({ eye, target: at, block, getBlock })
+  return !!visibleWaterguardFace({ eye, target: at, block, getBlock, throughRunningWater: action === 'waterlog' })
 }
 
 function renewableWaterSource (getBlock, at) {
@@ -188,7 +188,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       const ownCells = new Set((ownPlan?.cells ?? []).map(c => key(c.position)))
       const AIR = { known: true, name: 'minecraft:air', boundingBox: 'empty', properties: {}, extra: [] }
       const collectOpeners = allowOwnCobble => {
-        const list = []
+        const list = [], from = getFeet()
         for (const [dx, dy, dz] of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 1, 0]]) {
           const at = { x: position.x + dx, y: position.y + dy, z: position.z + dz }, block = read(getBlock, at)
           if (at.y <= origin.y || block?.known !== true || block.extra?.length || block.protected || block.protectionSource) continue
@@ -198,18 +198,26 @@ async function executeWaterguardStep (ctx, given, options = {}) {
           const peek = (x, y, z) => x === at.x && y === at.y && z === at.z ? AIR : getBlock(x, y, z)
           const opened = stands(peek)
           if (!opened.length) continue
-          const from = getFeet(), dist = from ? Math.hypot(opened[0].x - from.x, opened[0].y - from.y, opened[0].z - from.z) : 0
+          // Only pick openers that actually have a visible stand to mine them from; a completely buried cell (e.g.
+          // behind a furnace or walled on all six sides) cannot be cut and caused NO_BUILD_ROUTE loops (live 2026-12-04).
+          const atCenter = { x: at.x + 0.5, y: at.y + 0.5, z: at.z + 0.5 }
+          const under = feet => !!feet && Math.floor(feet.x) === at.x && Math.floor(feet.z) === at.z && at.y <= Math.floor(feet.y)
+          const canMineFrom = feet => !!feet && standable(getBlock, feet) && !under(feet) && (!interactionSightError(p => read(getBlock, p), eyeAt(feet), atCenter, at) || !!visibleWaterguardFace({ eye: eyeAt(feet), target: at, block, getBlock }))
+          const mineStands = [from, ...nearbyStands(getBlock, at, from ?? at, { filter: canMineFrom })].filter(canMineFrom)
+          if (!mineStands.length) continue
+          const dist = from ? Math.hypot(mineStands[0].x - from.x, mineStands[0].y - from.y, mineStands[0].z - from.z) : 0
           list.push({ at, dist })
         }
         return list.sort((a, b) => a.dist - b.dist)
       }
       const openers = collectOpeners(false)
       if (!openers.length) openers.push(...collectOpeners(true))
+      const openerCleared = b => plainAir(b) || site.flowing(b)
       for (const { at } of openers) {
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
         ctx.log?.(`水守の倉庫: (${position.x}, ${position.y}, ${position.z}) の給水面をふさぐ仮設ブロック (${at.x}, ${at.y}, ${at.z}) を一時的に掘ります`)
-        const cut = await executeWaterguardStep(ctx, { id: `clear:${key(at)}`, kind: 'cut', position: at, cells: [at], expectedCells: [], dependencies: [], origin }, { ...options, origin })
-        if (cut.status === 'completed' && plainAir(read(getBlock, at))) {
+        const cut = await executeWaterguardStep(ctx, { id: `clear:${key(at)}`, kind: 'cut', position: at, cells: [at], expectedCells: [], dependencies: [], origin, waterguardOpener: true }, { ...options, origin })
+        if (cut.status === 'completed' && openerCleared(read(getBlock, at))) {
           // Wait briefly for the server's adjacent wall connection/runtimeId update after digging the curb so the
           // waterlog click never targets the stale connected face or stale runtimeId (live 2026-12-04 04:26 JST).
           const dir = at.x > position.x ? 'east' : at.x < position.x ? 'west' : at.z > position.z ? 'south' : at.z < position.z ? 'north' : null
@@ -224,6 +232,8 @@ async function executeWaterguardStep (ctx, given, options = {}) {
           }
           candidates = stands()
           if (candidates.length) break
+        } else {
+          ctx.log?.(`水守の倉庫: 仮設ブロック (${at.x}, ${at.y}, ${at.z}) を掘れませんでした（${cut.reason ?? cut.code ?? '理由不明'}）`)
         }
       }
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
@@ -400,13 +410,13 @@ async function executeWaterguardStep (ctx, given, options = {}) {
   // Levelling (waterguard-site.js `preparationSteps`): one natural block or tree part above the floor is mined from a
   // stand that sees it. Done when the cell is received as plain air.
   async function cut () {
-    const position = step.position, block = read(getBlock, position)
-    if (plainAir(block)) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true, alreadyDone: true })
-    const site = require('./waterguard-site')
+    const position = step.position, block = read(getBlock, position), site = require('./waterguard-site')
+    const clearedBlock = b => plainAir(b) || step.waterguardOpener === true && site.flowing(b)
+    if (clearedBlock(block)) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true, alreadyDone: true })
     if (!site.cuttable(block) && !site.ground(block) && !site.treePart(block) && !sitePlant(block)) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position })
     if (typeof house.mine !== 'function') return answer('blocked', 'WATERGUARD_PORTS_REQUIRED')
     const point = { x: position.x + 0.5, y: position.y + 0.5, z: position.z + 0.5 }
-    const clearView = feet => !interactionSightError(p => read(getBlock, p), eyeAt(feet), point, position)
+    const clearView = feet => !!feet && (!interactionSightError(p => read(getBlock, p), eyeAt(feet), point, position) || !!visibleWaterguardFace({ eye: eyeAt(feet), target: position, block: read(getBlock, position), getBlock }))
     // A stand on a tree is no stand: its leaves are what is being cut, and the walk to a treetop failed every time (live
     // 2026-11-29 21:47-21:51 JST, 「BUILD_ROUTE_SEARCH_LIMIT」 to stands among the leaves).
     const onTree = feet => site.treePart(read(getBlock, { x: Math.floor(feet.x), y: Math.floor(feet.y - 0.01), z: Math.floor(feet.z) }))
@@ -414,6 +424,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // a stand on top of the block being cut (live 2026-12-03 21:54 JST, dirt at (15342, 79, 11520)).
     const underFeet = feet => !!feet && Math.floor(feet.x) === position.x && Math.floor(feet.z) === position.z && position.y <= Math.floor(feet.y)
     const usableStand = feet => standable(getBlock, feet) && clearView(feet) && !onTree(feet) && !underFeet(feet)
+    const mineExtra = step.waterguardOpener === true ? { waterguardOpener: true } : null
     const candidates = [getFeet(), ...nearbyStands(getBlock, position, getFeet(), { filter: usableStand })]
       .filter((feet, index, all) => usableStand(feet) && all.findIndex(p => key(p) === key(feet)) === index)
       .sort((a, b) => roofPriority(position.y, b) - roofPriority(position.y, a))
@@ -423,13 +434,13 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       const feet = candidates[i]
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
       try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break; continue } } catch (error) { lastWhy = error.message; continue }
-      if (plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
-      if (!clearView(getFeet()) || underFeet(getFeet())) continue
+      if (clearedBlock(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
+      if (!await recenterStand(feet, () => clearView(getFeet()) && !underFeet(getFeet()))) continue
       // Leaves are refused by the ordinary harvest rule unless the dig says it clears a tree's way (actions/mining.js
       // tree_access): the plot's leaves stood uncut 「LEAF_HARVEST_DISABLED」 (live 2026-11-29 21:22-21:23 JST).
       const named = read(getBlock, position)?.name ?? ''
-      const mined = await house.mine(mineTarget(position, named))
-      if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
+      const mined = await house.mine(mineTarget(position, named, mineExtra))
+      if (mined && clearedBlock(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
       lastWhy = house.why?.() ?? lastWhy
     }
     // No walkable way to any stand over the plot's uneven ground: the dig-and-build way (player-build-walk.js) to the
@@ -441,10 +452,11 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
       let out = null
       try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
-      if (out?.ok && clearView(getFeet()) && !underFeet(getFeet()) && !cancelled()) {
+      if (out?.ok && !cancelled() && await recenterStand(nearest, () => clearView(getFeet()) && !underFeet(getFeet()))) {
         const named = read(getBlock, position)?.name ?? ''
-        const mined = await house.mine(mineTarget(position, named))
-        if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
+        const mined = await house.mine(mineTarget(position, named, mineExtra))
+        if (mined && clearedBlock(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
+        lastWhy = house.why?.() ?? lastWhy
       }
     }
     // No stand sees it at all: leaves five and six over a flat floor are out of reach from the ground, and with them
@@ -471,8 +483,8 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       try { out = await walk({ x: position.x + 0.5, y: position.y - 2, z: position.z + 0.5 }, { done: inReach, aborted: cancelled, limits: { rise: 8, greed: 4, maxNodes: 20000, maxMs: 2500 } }) } catch (error) { lastWhy = error.message }
       if (out?.ok && !underFeet(getFeet()) && !cancelled()) {
         const named = read(getBlock, position)?.name ?? ''
-        const mined = await house.mine(mineTarget(position, named))
-        if (mined && plainAir(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
+        const mined = await house.mine(mineTarget(position, named, mineExtra))
+        if (mined && clearedBlock(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
         lastWhy = house.why?.() ?? lastWhy
       }
     }
@@ -542,25 +554,29 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         }
         if (!cleared) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED', { reason: lastWhy })
       }
-      // The plot's fill goes into running water too (waterguard-site.js `flowing`); every other block needs air.
-      if (!plainAir(read(getBlock, cell.position)) && !(step.intoFlow === true && require('./waterguard-site').flowing(read(getBlock, cell.position)))) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position: cell.position })
+      // The plot's fill goes into running water too (waterguard-site.js `flowing`), as does resealing a dry cobblestone
+      // blueprint opener cell that flooded from an adjacent waterlogged stair; every other block needs air.
+      const fillFlow = step.intoFlow === true || step.expectedCells.length === 1 && step.expectedCells[0].shape === 'full_block' && /^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(item) && site.flowing(read(getBlock, cell.position))
+      if (!plainAir(read(getBlock, cell.position)) && !(fillFlow && site.flowing(read(getBlock, cell.position)))) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position: cell.position })
     }
+    const fillFlow = step.intoFlow === true || step.expectedCells.length === 1 && step.expectedCells[0].shape === 'full_block' && /^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(item) && site.flowing(read(getBlock, step.position))
+    const placeStep = fillFlow && step.intoFlow !== true ? { ...step, intoFlow: true } : step
     let moves = 0
     const unseenPlace = []
-    walking: for (const click of placementClicks(step, getBlock)) {
-      const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, click, feet, getBlock) })]
-        .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && canPlaceFrom(step, click, feet, getBlock))
-        .sort((a, b) => roofPriority(step.position.y, b) - roofPriority(step.position.y, a))
+    walking: for (const click of placementClicks(placeStep, getBlock)) {
+      const from = getFeet(), candidates = [from, ...nearbyStands(getBlock, placeStep.position, from, { filter: feet => canPlaceFrom(placeStep, click, feet, getBlock) })]
+        .filter((feet, index, all) => standable(getBlock, feet) && all.findIndex(p => key(p) === key(feet)) === index && canPlaceFrom(placeStep, click, feet, getBlock))
+        .sort((a, b) => roofPriority(placeStep.position.y, b) - roofPriority(placeStep.position.y, a))
         .slice(0, 6)
       for (const feet of candidates) {
         if (moves > 0) await yieldTurn()
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
         if (++moves > 12) break walking
         try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break walking; continue } } catch (error) { lastWhy = error.message; continue }
-        if (!ready() || !await recenterStand(feet, () => canPlaceFrom(step, click, getFeet(), getBlock))) { unseenPlace.push({ click, feet }); continue }
-        const plan = placementPlan(step, click)
+        if (!ready() || !await recenterStand(feet, () => canPlaceFrom(placeStep, click, getFeet(), getBlock))) { unseenPlace.push({ click, feet }); continue }
+        const plan = placementPlan(placeStep, click)
         if (house.preview(item, plan) !== true) { lastWhy = house.why?.(); continue }
-        return perform('place', step.position, item, () => house.place(item, plan), completed)
+        return perform('place', placeStep.position, item, () => house.place(item, plan), completed)
       }
     }
     // No walkable way to a stand (a fill at the bottom of a pit, its stands three below the rim): the dig-and-build way
@@ -572,10 +588,10 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       // live 2026-12-02 16:32 JST). A whole-block stand is taken first; from the room, out through the doors first.
       const choose = () => {
         const from = getFeet()
-        const stands = c => nearbyStands(getBlock, step.position, from, { filter: feet => canPlaceFrom(step, c, feet, getBlock) })
+        const stands = c => nearbyStands(getBlock, placeStep.position, from, { filter: feet => canPlaceFrom(placeStep, c, feet, getBlock) })
           .filter(feet => standable(getBlock, feet) && !unseenPlace.some(bad => bad.click.face === c.face && key(bad.click.clicked) === key(c.clicked) && sameCell(bad.feet, feet)))
-          .sort((a, b) => roofPriority(step.position.y, b) - roofPriority(step.position.y, a))
-        const choices = placementClicks(step, getBlock).map(c => ({ click: c, feet: stands(c) })).filter(c => c.feet.length)
+          .sort((a, b) => roofPriority(placeStep.position.y, b) - roofPriority(placeStep.position.y, a))
+        const choices = placementClicks(placeStep, getBlock).map(c => ({ click: c, feet: stands(c) })).filter(c => c.feet.length)
         const pick = choices.find(c => c.feet.some(feet => Number.isInteger(feet.y))) ?? choices[0]
         return { click: pick?.click, nearest: pick && (pick.feet.find(feet => Number.isInteger(feet.y)) ?? pick.feet[0]) }
       }
@@ -588,9 +604,9 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
         let out = null
         try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
-        if (out?.ok && !cancelled() && ready() && await recenterStand(nearest, () => canPlaceFrom(step, click, getFeet(), getBlock))) {
-          const plan = placementPlan(step, click)
-          if (house.preview(item, plan) === true) return perform('place', step.position, item, () => house.place(item, plan), completed)
+        if (out?.ok && !cancelled() && ready() && await recenterStand(nearest, () => canPlaceFrom(placeStep, click, getFeet(), getBlock))) {
+          const plan = placementPlan(placeStep, click)
+          if (house.preview(item, plan) === true) return perform('place', placeStep.position, item, () => house.place(item, plan), completed)
           lastWhy = house.why?.() ?? lastWhy
         } else if (out && !out.ok) lastWhy = out.reason ?? out.why ?? lastWhy
       }

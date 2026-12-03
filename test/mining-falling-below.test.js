@@ -8,11 +8,12 @@ function fixture () {
   const blocks = new Map()
   // A torch is received with an empty bounding box: the general aim passes through it.
   const set = (p, name) => blocks.set(`${p.x},${p.y},${p.z}`, { known: true, name: `minecraft:${name}`, runtimeId: 1, boundingBox: name === 'torch' ? 'empty' : 'block', extra: [] })
+  const setRaw = (p, b) => blocks.set(`${p.x},${p.y},${p.z}`, b)
   const target = { x: 1, y: 65, z: 0 }
   set({ x: 0, y: 64, z: 0 }, 'stone'); set(target, 'dirt')
   const world = { getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: true, name: 'minecraft:air', runtimeId: 0, extra: [] } }
   const input = { lookAt () {}, start () {}, stop () {}, sendAction () {}, stats: () => ({ running: false }) }
-  return { mining: createMining({ getState: () => state, world, getInput: () => input, blockTimeoutMs: 120 }), set, target, state }
+  return { mining: createMining({ getState: () => state, world, getInput: () => input, blockTimeoutMs: 120 }), set, setRaw, target, state }
 }
 
 test('gravel directly below the target does not refuse it; gravel beside or above still does', () => {
@@ -140,4 +141,27 @@ test('hanging on a ladder, the Bot\'s own dirt right over the head may be cut by
   assert.ok(cut({ x: 1, y: 85, z: 0 }).errors.some(e => String(e).includes('通常の地面に静止')), 'off the ladder column the stance is still refused')
   const noFlag = f.mining.preview([{ x: 0, y: 85, z: 0, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt' }])
   assert.ok(noFlag.errors.some(e => String(e).includes('通常の地面に静止')))
+})
+
+// Live 2026-12-04 07:00-07:12 JST: every y=81 Waterguard opener cobblestone stood under a waterlogged lower_slab
+// (and beside waterlogged stone_stairs at x=15336/15340), so mining.js refused all 57 opener cuts with liquid-neighbour errors.
+test('site_levelling allows a watered lower slab above, and waterguardOpener allows adjacent waterlogged solid blocks', () => {
+  const f = fixture()
+  f.state.selectedSlot = 0
+  f.state.heldItem = { name: 'minecraft:stone_pickaxe' }
+  f.state.inventory.items = [{ slot: 0, name: 'minecraft:stone_pickaxe', count: 1 }]
+  f.set(f.target, 'cobblestone')
+  const water = { known: true, name: 'minecraft:water', properties: { liquid_depth: 0 } }
+  f.setRaw({ x: 1, y: 66, z: 0 }, { known: true, name: 'minecraft:cobblestone_slab', runtimeId: 2, boundingBox: 'block', properties: { 'minecraft:vertical_half': 'bottom' }, extra: [water] })
+  const underLower = f.mining.preview([{ ...f.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:cobblestone' }])
+  assert.equal(underLower.ready, true, JSON.stringify(underLower.errors))
+  f.setRaw({ x: 1, y: 66, z: 0 }, { known: true, name: 'minecraft:cobblestone_slab', runtimeId: 3, boundingBox: 'block', properties: { 'minecraft:vertical_half': 'top' }, extra: [water] })
+  assert.equal(f.mining.preview([{ ...f.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:cobblestone' }]).ready, false, 'upper slab above still refuses')
+  f.setRaw({ x: 1, y: 66, z: 0 }, { known: true, name: 'minecraft:cobblestone_slab', runtimeId: 2, boundingBox: 'block', properties: { 'minecraft:vertical_half': 'bottom' }, extra: [water] })
+  f.setRaw({ x: 1, y: 65, z: 1 }, { known: true, name: 'minecraft:stone_stairs', runtimeId: 4, boundingBox: 'block', properties: { weirdo_direction: 0, upside_down_bit: 0 }, extra: [water] })
+  assert.equal(f.mining.preview([{ ...f.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:cobblestone' }]).ready, false, 'plain site_levelling still refuses adjacent waterlogged stairs')
+  const opener = f.mining.preview([{ ...f.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:cobblestone', waterguardOpener: true }])
+  assert.equal(opener.ready, true, JSON.stringify(opener.errors))
+  f.setRaw({ x: 1, y: 65, z: 1 }, { known: true, name: 'minecraft:water', runtimeId: 5, boundingBox: 'empty', properties: { liquid_depth: 0 }, extra: [] })
+  assert.equal(f.mining.preview([{ ...f.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:cobblestone', waterguardOpener: true }]).ready, false, 'open water beside an opener still refuses')
 })
