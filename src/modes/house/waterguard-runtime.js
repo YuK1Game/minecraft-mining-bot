@@ -28,10 +28,18 @@ function waterBucketTarget (ctx) {
   const inv = ctx.shared?.inventoryUncertain ? null : (typeof ctx.getInventory === 'function' ? ctx.getInventory() : ctx.runtime?.inventory?.())
   if (inv?.known !== true || inv.uncertain === true || !Array.isArray(inv.items)) return 2
   const main = inv.items.filter(row => Number.isInteger(row?.slot) && row.slot >= 0 && row.slot < 36 && row.count > 0)
-  const empty = main.filter(row => row.name === 'minecraft:bucket').reduce((sum, row) => sum + row.count, 0)
+  const bucketRows = main.filter(row => row.name === 'minecraft:bucket')
+  const empty = bucketRows.reduce((sum, row) => sum + row.count, 0)
   const filled = main.filter(row => row.name === 'minecraft:water_bucket').reduce((sum, row) => sum + row.count, 0)
-  const freeSlots = Math.max(0, 36 - new Set(main.map(row => row.slot)).size)
-  const fillable = empty <= 0 ? 0 : freeSlots >= empty - 1 ? empty : freeSlots
+  let freeSlots = Math.max(0, 36 - new Set(main.map(row => row.slot)).size)
+  // A slot holding 1 empty bucket converts in-place (0 extra slots); a stack of k > 1 needs k - 1 extra slots to
+  // convert all k, or m extra slots to convert m < k.
+  let fillable = 0
+  for (const row of [...bucketRows].sort((a, b) => a.count - b.count)) {
+    if (row.count <= 1) { fillable += row.count; continue }
+    if (freeSlots >= row.count - 1) { fillable += row.count; freeSlots -= row.count - 1 }
+    else { fillable += freeSlots; freeSlots = 0 }
+  }
   return Math.max(1, Math.min(4, empty + filled, filled + fillable))
 }
 

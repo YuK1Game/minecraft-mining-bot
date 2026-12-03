@@ -117,13 +117,37 @@ function createDragonSupplies (ctx) {
   }
 
   async function useWater (item, pos) {
-    const stack = rows().find(i => i.name === full(item))
-    if (!stack || !pos || !await approach(ctx, pos) || cancelled()) return false
+    const stack = rows().filter(i => i.name === full(item)).sort((a, b) => a.count - b.count || Number(b.slot < 9) - Number(a.slot < 9))[0]
+    if (!stack || !pos || cancelled()) return false
+    const { nearbyStands, standable, eyeAt, read } = require('./house/waterguard-placement-plan')
+    const { interactionSightError } = require('../actions/interaction-sight')
+    const feet = ctx.getFeet?.()
+    const point = { x: pos.x + 0.5, y: pos.y + (item === 'water_bucket' ? 1 : 0.875), z: pos.z + 0.5 }
+    const canUseFrom = at => {
+      if (!at) return false
+      const eye = eyeAt(at)
+      return eye.y > point.y && Math.hypot(eye.x - point.x, eye.y - point.y, eye.z - point.z) <= 4.3 &&
+        !interactionSightError(p => read(getBlock, p), eye, point, pos)
+    }
+    if (!canUseFrom(feet)) {
+      let stood = false
+      if (typeof ctx.hands?.walk === 'function') {
+        const stands = nearbyStands(getBlock, pos, feet).filter(at => standable(getBlock, at) && canUseFrom(at)).slice(0, 6)
+        for (const at of stands) {
+          if (cancelled()) return false
+          try { if (await ctx.hands.walk({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 }) && canUseFrom(ctx.getFeet?.())) { stood = true; break } } catch {}
+        }
+      }
+      if (!stood && !await approach(ctx, pos)) return false
+      if (cancelled()) return false
+    }
     const equipped = await operations.inventory.equip(stack.slot)
     const slot = equipped?.slot ?? stack.slot
     if (cancelled() || slot > 8 || !rows().some(i => i.slot === slot && i.name === full(item))) return false
-    await operations.interactions.useDragonItem({ item: full(item), position: { x:pos.x,y:pos.y,z:pos.z }, slot })
-    return !cancelled()
+    try {
+      await operations.interactions.useDragonItem({ item: full(item), position: { x:pos.x,y:pos.y,z:pos.z }, slot })
+      return !cancelled()
+    } catch { return false }
   }
   // The stone pickaxe for digging rock (dig-tool.js `diggerWanted`), and the way to it that is open now.
   // DIGGER: its parts are carried, it is made. WOOD: the cobblestone is carried and no stick, plank or log; a log
@@ -193,7 +217,11 @@ function createDragonSupplies (ctx) {
   async function fill (name) {
     const vessel = name === 'water_bucket' ? 'bucket' : 'glass_bottle'
     if (!held(vessel)) { await acquire(vessel, 1); return }
-    const isSource = b => b?.known === true && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '') && b.properties?.liquid_depth === 0 && !b.extra?.length
+    const isSource = b => b?.known === true && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '') && (b.properties?.liquid_depth?.value ?? b.properties?.liquid_depth) === 0 && !b.extra?.length
+    const isOpenAbove = p => {
+      const above = getBlock(p.x, p.y + 1, p.z)
+      return above?.known === true && /^minecraft:(?:air|cave_air|void_air)$/.test(above.name ?? '') && !above.extra?.length
+    }
     const now = (ctx.now ?? Date.now)(), pause = ctx.sleep ?? sleep
     const last = vessel === 'bucket' ? ctx.shared?.lastWaterBucketScoop : null
     if (last && now - last.at < 4000) {
@@ -205,14 +233,83 @@ function createDragonSupplies (ctx) {
       const b = getBlock(last.x, last.y, last.z)
       if (cancelled() || b?.known === true && !isSource(b)) return
     }
-    const sources = findCells(ctx, b => b.name === 'minecraft:water' && b.properties?.liquid_depth === 0 && !b.extra?.length)
+    const wg = ctx.memory?.early?.waterguard
+    const brokenPool = wg?.starter?.upgrade?.pool && !wg.starter.upgrade.pool.done ? new Set((wg.starter.upgrade.pool.cells ?? []).map(c => `${c.x},${c.y},${c.z}`)) : null
+    const rested = require('./supply-cell-rest').cellRest(ctx.shared ?? {}, `${runtime.raw?.().dimension ?? 'overworld'}:water-fill`, { now: ctx.now })
+    const usableSource = (b, p) => isSource(b) && isOpenAbove(p) && !rested.resting(p) && (!brokenPool || !brokenPool.has(`${p.x},${p.y},${p.z}`))
     const renewable = p => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => isSource(getBlock(p.x + dx, p.y, p.z + dz))).length >= 2
+    const nearSources = () => findCells(ctx, usableSource, 16, 8)
+    const sources = nearSources()
     const source = sources.find(renewable) ?? sources[0]
     if (source) {
+      const before = held(name)
       const wasRenewable = vessel === 'bucket' && renewable(source)
-      await useWater(vessel, source)
-      if (wasRenewable && ctx.shared) ctx.shared.lastWaterBucketScoop = { x: source.x, y: source.y, z: source.z, at: (ctx.now ?? Date.now)() }
-    } else await require('./dragon-supply-gather').explore(ctx, 'water')
+      const ok = await useWater(vessel, source)
+      if (ok && held(name) > before) {
+        if (wasRenewable && ctx.shared) ctx.shared.lastWaterBucketScoop = { x: source.x, y: source.y, z: source.z, at: (ctx.now ?? Date.now)() }
+      } else if (!cancelled()) {
+        rested.miss(source, 0, 0)
+      }
+      return
+    }
+    // Look farther in already-received terrain before roaming blindly: the base's water is often 30-60 m away and
+    // 10-20 blocks below the plot (live 2026-12-03 19:12-21:14 JST: explore('water') walked 48 m squares for 2 hours).
+    const feet = ctx.getFeet?.()
+    if (feet && typeof ctx.travelTo === 'function' && runtime.raw?.().dimension === 'overworld') {
+      const x0 = Math.floor(feet.x), y0 = Math.floor(feet.y), z0 = Math.floor(feet.z)
+      let best = null, bestRenewable = false
+      for (let dx = -48; dx <= 48 && !cancelled(); dx++) {
+        for (let dz = -48; dz <= 48; dz++) {
+          const d2 = dx * dx + dz * dz
+          if (best && bestRenewable && d2 >= best.d2) continue
+          for (let dy = 8; dy >= -24; dy--) {
+            const p = { x: x0 + dx, y: y0 + dy, z: z0 + dz }, b = getBlock(p.x, p.y, p.z)
+            if (!usableSource(b, p)) continue
+            const ren = renewable(p)
+            if (best && bestRenewable && !ren) continue
+            if (!best || (ren && !bestRenewable) || d2 < best.d2) { best = { ...p, d2 }; bestRenewable = ren }
+            break
+          }
+        }
+        await new Promise(resolve => setImmediate(resolve))
+      }
+      if (cancelled()) return
+      if (best) {
+        const horiz = Math.hypot(best.x + 0.5 - feet.x, best.z + 0.5 - feet.z)
+        ctx.log?.(`プレイヤーモード: 受信済みの水源 (${best.x}, ${best.y}, ${best.z}) へ向かいます（距離 ${Math.round(horiz)}m）`)
+        if (horiz <= 22) {
+          let reached = false
+          try { reached = await ctx.hands.approach?.(best, 3) === true } catch {}
+          if (!reached && !cancelled() && typeof ctx.hands?.block === 'function') {
+            try {
+              const walk = require('./player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+              const out = await walk(best, { done: at => Math.hypot(at.x - best.x, at.z - best.z) <= 4 && Math.abs(at.y - best.y) <= 3, aborted: cancelled, limits: { rise: 8 } })
+              reached = out?.ok === true
+            } catch {}
+          }
+          if (!cancelled() && !nearSources().length) rested.miss(best, 0, 0)
+          return
+        }
+        try {
+          await ctx.travelTo({ destination: { x: best.x, z: best.z } }, { aborted: cancelled, until: () => nearSources().length > 0 })
+        } catch { /* fall through to ring search on next tick */ }
+        if (!cancelled() && !nearSources().length) rested.miss(best, 0, 0)
+        return
+      }
+      // No received water within 48 m: search outward in widening rings instead of explore('water')'s closed 48 m square.
+      const { nextDestination, RING_M } = require('./house/waterguard-water-search')
+      const searchState = (ctx.memory?.early ?? ctx.shared ?? {}).supplySearch ??= {}
+      const turn = Number(searchState['water:ring'] ?? 0)
+      searchState['water:ring'] = turn + 1
+      const origin = wg?.origin ?? { x: x0 - 8, y: y0, z: z0 - 8 }
+      const destination = nextDestination(origin, turn)
+      ctx.log?.(`プレイヤーモード: 水場を探して ${destination.ring * RING_M}m 先の (${destination.x}, ${destination.z}) へ向かいます（${turn + 1} 回目）`)
+      try {
+        await ctx.travelTo({ destination: { x: destination.x, z: destination.z } }, { aborted: cancelled, until: () => nearSources().length > 0 })
+        return
+      } catch { /* fall through to explore */ }
+    }
+    await require('./dragon-supply-gather').explore(ctx, 'water')
   }
 
   // Each thing asked for is said to the decision journal with what is held of it (decision-journal.js `need`):

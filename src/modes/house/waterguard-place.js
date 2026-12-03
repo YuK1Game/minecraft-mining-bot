@@ -210,9 +210,9 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     if (count(inventory, 'minecraft:bucket') < 1) return answer('blocked', 'WATERGUARD_BUCKET_MISSING')
     const pause = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
     const canHoldMoreWater = inv => {
-      const empty = count(inv, 'minecraft:bucket')
-      if (empty < 1) return false
-      if (empty === 1) return true
+      const bucketRows = (inv?.items ?? []).filter(item => item.slot >= 0 && item.slot < 36 && item.name === 'minecraft:bucket' && item.count > 0)
+      if (!bucketRows.length) return false
+      if (bucketRows.some(item => item.count === 1)) return true
       const usedMain = new Set((inv?.items ?? []).filter(item => item.slot >= 0 && item.slot < 36 && item.count > 0).map(item => item.slot)).size
       return usedMain < 36
     }
@@ -306,11 +306,15 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       return answer('blocked', 'WATERGUARD_WATER_SOURCE_UNREACHED', { reason: lastWhy })
     }
     // Only fetch as many buckets as the unpoured opposite corners still need, so a partially filled pool finishes
-    // directly with carried water instead of walking out to distant water first.
+    // directly with carried water instead of walking out to distant water first. If at least one full bucket is already
+    // carried and no nearby source is reachable, pour the carried water first before returning to fetch the rest.
     const neededWater = p.corners.filter(c => !poolMod.source(read(getBlock, c))).length
     for (let round = 0; round < 3 && count(getInventory(), 'minecraft:water_bucket') < neededWater && count(getInventory(), 'minecraft:bucket') > 0; round++) {
       const ended = await fill()
-      if (ended) return ended
+      if (ended) {
+        if (ended.code === 'WATERGUARD_WATER_SOURCE_UNREACHED' && count(getInventory(), 'minecraft:water_bucket') >= 1) break
+        return ended
+      }
     }
     for (const corner of p.corners) {
       if (poolMod.source(read(getBlock, corner))) continue
