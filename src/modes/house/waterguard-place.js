@@ -192,6 +192,18 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         ctx.log?.(`水守の倉庫: (${position.x}, ${position.y}, ${position.z}) の給水面をふさぐ仮設ブロック (${at.x}, ${at.y}, ${at.z}) を一時的に掘ります`)
         const cut = await executeWaterguardStep(ctx, { id: `clear:${key(at)}`, kind: 'cut', position: at, cells: [at], expectedCells: [], dependencies: [], origin }, { ...options, origin })
         if (cut.status === 'completed' && plainAir(read(getBlock, at))) {
+          // Wait briefly for the server's adjacent wall connection/runtimeId update after digging the curb so the
+          // waterlog click never targets the stale connected face or stale runtimeId (live 2026-12-04 04:26 JST).
+          const dir = at.x > position.x ? 'east' : at.x < position.x ? 'west' : at.z > position.z ? 'south' : at.z < position.z ? 'north' : null
+          const connProp = dir ? `wall_connection_type_${dir}` : null
+          const pause = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
+          if (connProp && /_wall$/.test(read(getBlock, position)?.name ?? '')) {
+            for (let waited = 0; waited < 600 && !cancelled(); waited += 50) {
+              const conn = read(getBlock, position)?.properties?.[connProp]
+              if (conn == null || conn === 'none') break
+              await pause(50)
+            }
+          }
           candidates = stands()
           if (candidates.length) break
         }

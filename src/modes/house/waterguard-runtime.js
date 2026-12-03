@@ -320,6 +320,16 @@ async function runWaterguard (ctx, options = {}) {
   if (state.pending) {
     const id = state.pending.stepId
     if (!await log.reconcile()) return waiting('前の施工・給水・撤去の受信結果を照合しています。', 'WATERGUARD_ACTION_UNCONFIRMED')
+    // A timed-out action that stayed unachieved after revalidation must advance its failure count so readyWork rotates
+    // to other ready steps (e.g. rooftop deck placements) instead of retrying the same unanswered wall forever
+    // (live 2026-12-04 03:37-04:26 JST, count 1111/602).
+    if (state.lastReceipt?.revalidated && state.lastReceipt.completed === false) {
+      state.failures ??= {}
+      state.failures[id] = { tries: Math.min(3, (state.failures[id]?.tries ?? 0) + 1), code: 'WATERGUARD_ACTION_UNCONFIRMED', at: now() }
+      if (Object.keys(state.failures).length > 64) delete state.failures[Object.keys(state.failures)[0]]
+    } else if (state.lastReceipt?.reconciled || state.lastReceipt?.completed) {
+      delete state.failures?.[id]
+    }
     lifecycle.rememberReceipt(state, phase, id, ctx.getBlock)
   }
   lifecycle.rememberReceipt(state, phase, state.lastReceipt?.stepId, ctx.getBlock)

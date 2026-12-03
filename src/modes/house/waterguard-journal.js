@@ -50,13 +50,13 @@ async function reconcile (ctx, state, prepared) {
     state.lastReceipt = { stepId: pending.stepId, action: pending.action, reconciled: true, ...(pending.action === 'place' && pending.scope === liveScope(ctx) ? { placed: true } : {}) }
     return save(ctx)
   }
-  // On the same connection a minute and a half is long past any answer: the received cell decides. The Bot's own later
-  // work (more cobblestone gathered) made the exact count check fail for good, and the build stood still on 「前の施工…
-  // 照合しています」 for twenty minutes (live 2026-11-29 23:35-23:55 JST, ground:15333,77,11509, cell still open).
+  // On the same connection twenty seconds is past the 8s interaction timeout and any late server reply: the received
+  // cell decides. A 90s wait tripped the 60s standstill detector on every unanswered waterlog and froze the build
+  // (live 2026-12-04 04:26 JST).
   const age = (ctx.now ?? Date.now)() - Number(pending.at ?? 0)
-  if (pending.scope === liveScope(ctx) && age > 90000 && pending.position && ctx.getBlock(pending.position.x, pending.position.y, pending.position.z)?.known === true) {
+  if (pending.scope === liveScope(ctx) && age > 20000 && pending.position && ctx.getBlock(pending.position.x, pending.position.y, pending.position.z)?.known === true) {
     delete state.pending
-    state.lastReceipt = { stepId: pending.stepId, action: pending.action, revalidated: true, ...(complete ? { placed: pending.action === 'place' } : {}) }
+    state.lastReceipt = { stepId: pending.stepId, action: pending.action, revalidated: true, completed: complete, ...(complete ? { placed: pending.action === 'place' } : {}) }
     return save(ctx)
   }
   // A new connection/life cannot carry an old queued packet. Re-observe the
