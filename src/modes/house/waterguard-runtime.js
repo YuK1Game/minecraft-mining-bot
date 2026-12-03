@@ -51,6 +51,34 @@ function poolWaterTarget (ctx, state) {
   return Math.max(1, Math.min(waterBucketTarget(ctx), Math.max(1, need)))
 }
 
+// Total cobblestone needed by all remaining unplaced stone-family steps, bounded by free main inventory slots so each
+// mine/chest trip brings several stacks (up to 4 stacks = 256 usable above the 64 mining reserve) instead of 30-43
+// cobblestone per round-trip (live 2026-12-04 05:49-06:03 JST: repeated 64/94 and 64/107 trips to a chest with 2112).
+const BULK_COBBLE_MAX = 256
+const BULK_COBBLE_KEEP_SLOTS = 6
+function bulkCobblestoneFor (ctx, prepSteps, steps, current) {
+  const inv = ctx.shared?.inventoryUncertain ? null : (typeof ctx.getInventory === 'function' ? ctx.getInventory() : ctx.runtime?.inventory?.())
+  if (inv?.known !== true || inv.uncertain === true || !Array.isArray(inv.items)) return 0
+  const main = inv.items.filter(row => Number.isInteger(row?.slot) && row.slot >= 0 && row.slot < 36 && row.count > 0)
+  const freeSlots = Math.max(0, 36 - new Set(main.map(row => row.slot)).size)
+  const usableSlots = Math.max(0, freeSlots - BULK_COBBLE_KEEP_SLOTS)
+  const partialRoom = main.filter(row => row.name === 'minecraft:cobblestone').reduce((sum, row) => sum + Math.max(0, 64 - row.count), 0)
+  const carryRoom = partialRoom + usableSlots * 64
+  if (carryRoom <= 0) return 0
+  let slabs = 0, stairs = 0, walls = 0, blocks = prepSteps.filter(s => s.kind === 'ground').length
+  for (const s of steps) {
+    if (current.has(s.id)) continue
+    const item = s.nativeItem ?? ''
+    if (item === 'minecraft:cobblestone' || item === 'minecraft:stone' || item === 'minecraft:stone_button') blocks += 1
+    else if (item === 'minecraft:cobblestone_slab') slabs += 1
+    else if (item === 'minecraft:stone_stairs') stairs += 1
+    else if (item === 'minecraft:cobblestone_wall') walls += 1
+    else if (item === 'minecraft:furnace') blocks += 8
+  }
+  const totalNeed = blocks + Math.ceil(slabs / 6) * 3 + Math.ceil(stairs / 4) * 6 + Math.ceil(walls / 6) * 6
+  return Math.min(BULK_COBBLE_MAX, totalNeed, carryRoom)
+}
+
 function progressOf (ctx) {
   const early = ctx.memory.early ??= {}, old = ctx.shared.playerHouse
   if (!early.waterguard) early.waterguard = {
@@ -565,8 +593,10 @@ async function runWaterguard (ctx, options = {}) {
       // As many as the plan still places of this item, as the look without gathering asks above. A flat 32 outside
       // the levelling asked for 32 of whatever came next: for the one bed that was 48 wool, a sheep at a time (live
       // 2026-11-30 04:34 JST, 「いま用意する物: wool 1/48」).
-      const wanted = prep.steps.length ? prep.steps.length : (coreOnly ? schedule.coreSteps(prepared) : prepared.steps).filter(s => s.nativeItem === chosen.nativeItem && !sight.current.has(s.id)).length || 1
-      supply = await material(ctx, chosen, { allowGather: true, minimum: minimum(chosen), stockPositions, amount: Math.min(64, wanted) })
+      const planSteps = coreOnly ? schedule.coreSteps(prepared) : prepared.steps
+      const wanted = prep.steps.length ? prep.steps.length : planSteps.filter(s => s.nativeItem === chosen.nativeItem && !sight.current.has(s.id)).length || 1
+      const bulkCobblestone = ctx.waterguardGather === true ? bulkCobblestoneFor(ctx, prep.steps, planSteps, sight.current) : 0
+      supply = await material(ctx, chosen, { allowGather: true, minimum: minimum(chosen), stockPositions, amount: Math.min(64, wanted), ...(bulkCobblestone > 0 ? { bulkCobblestone } : {}) })
     }
     require('./waterguard-carry').rememberMaterial(ctx, state, chosen, supply)
     if (!supply.ready) {
@@ -691,4 +721,4 @@ async function runWaterguard (ctx, options = {}) {
   return working('水守の倉庫が完成しました。30組の収納・生活設備・含水防壁・屋上経路を受信状態で確認しました。', 'WATERGUARD_COMPLETE')
 }
 
-module.exports = { returnOnFoot, runWaterguard, progressOf, prepStep, near, chooseSite }
+module.exports = { returnOnFoot, runWaterguard, progressOf, prepStep, near, chooseSite, bulkCobblestoneFor }

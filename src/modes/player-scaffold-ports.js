@@ -161,9 +161,11 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   // Realm 2026-11-15: 「Target lies outside the bounded search area」).
   const open = (x, y, z) => { const found = block(x, y, z); return found?.known === true && found.boundingBox !== 'block' }
   // The stand nearest the wanted height (by default the highest within reach).
-  const standY = (x, z, near, want = near + 4) => {
+  // Search up to ±8 vertically so uphill hops from a lower mine entrance (e.g. Y71 -> Y78-82, live 2026-12-04
+  // 05:49-06:03 JST) find the slope instead of returning null with no walk attempted and falling back to build-route.
+  const standY = (x, z, near, want = near + 8) => {
     let best = null
-    for (let y = near + 4; y >= near - 6; y--) { const below = block(x, y - 1, z); if (below?.known === true && below.boundingBox === 'block' && !low(below) && open(x, y, z) && open(x, y + 1, z) && (best === null || Math.abs(y - want) < Math.abs(best - want))) best = y }
+    for (let y = near + 8; y >= near - 8; y--) { const below = block(x, y - 1, z); if (below?.known === true && below.boundingBox === 'block' && !low(below) && open(x, y, z) && open(x, y + 1, z) && (best === null || Math.abs(y - want) < Math.abs(best - want))) best = y }
     return best
   }
   // `within`: how near counts as there. With the target's height known, each
@@ -179,15 +181,19 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
       if (!at) return false
       const dx = target.x - at.x, dz = target.z - at.z, far = away(at), flatFar = Math.hypot(dx, dz)
       if (far <= within) return true
-      const base = Math.floor(at.y + 0.001), want = Number.isFinite(target.y) ? base + Math.max(-6, Math.min(4, Math.round(target.y - base))) : base + 4
+      const base = Math.floor(at.y + 0.001), want = Number.isFinite(target.y) ? base + Math.max(-8, Math.min(8, Math.round(target.y - base))) : base + 8
       const reach = Math.max(2, Math.min(10, flatFar - within / 2))
+      const reaches = reach > 4 ? [reach, Math.max(3, Math.floor(reach / 2))] : [reach]
       let moved = false
-      for (const turn of [0, 0.5, -0.5, 1, -1]) {
-        const angle = Math.atan2(dz, dx) + turn, x = Math.floor(at.x + Math.cos(angle) * reach), z = Math.floor(at.z + Math.sin(angle) * reach), y = standY(x, z, base, want)
-        if (y === null || avoid?.({ x, y, z }) === true) continue
-        await walk({ x: x + 0.5, y, z: z + 0.5 })
-        const after = getFeet()
-        if (after && away(after) < far - 2) { moved = true; break }
+      for (const dist of reaches) {
+        for (const turn of [0, 0.5, -0.5, 1, -1]) {
+          const angle = Math.atan2(dz, dx) + turn, x = Math.floor(at.x + Math.cos(angle) * dist), z = Math.floor(at.z + Math.sin(angle) * dist), y = standY(x, z, base, want)
+          if (y === null || avoid?.({ x, y, z }) === true) continue
+          await walk({ x: x + 0.5, y, z: z + 0.5 })
+          const after = getFeet()
+          if (after && away(after) < far - 2) { moved = true; break }
+        }
+        if (moved) break
       }
       if (!moved) return false
     }

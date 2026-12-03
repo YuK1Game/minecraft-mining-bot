@@ -346,8 +346,12 @@ function createDragonSupplies (ctx) {
     // available; an already selected/begun upper mine can supply byproducts.
     const stoneMine = !branch?.plan || (branch.plan.layers ?? []).some(layer => supportsResource(layer, 'cobblestone') &&
       (branch.request?.layer === layer.id || branch.lobbyReady?.[layer.id] || (branch.progress?.[layer.id]?.cursor ?? 0) > 0))
+    // An already-open cobblestone mine order (e.g. resumed by dragon-early.js under base_finish while still inside the
+    // mine) must route back through requestMine so the mine closes its segment, exits the shaft and marks delivered
+    // (live 2026-12-04 05:33-05:43 JST: 10-minute standstill on 「cobblestone を持ち物で確認しました。」 at 68/65).
+    const openCobbleOrder = name === 'cobblestone' && branch?.request?.resource === 'cobblestone' && branch.request.delivered !== true
     const plannedMining = mining.enabled(ctx) && runtime.raw().dimension === 'overworld' && mining.MINERALS.has(name) &&
-      (name !== 'cobblestone' || ctx.waterguardGather === true && stoneMine && !ctx.mineSupplyWork && !makingSword)
+      (name !== 'cobblestone' || (ctx.waterguardGather === true || openCobbleOrder) && stoneMine && !ctx.mineSupplyWork && !makingSword)
     if (held(name) >= target) {
       if (plannedMining && ctx.memory?.early?.mine?.branch?.request?.resource === name) return mining.requestMine(ctx, { resource: name, targetHeld: target })
       return done(name + ' を持ち物で確認しました。')

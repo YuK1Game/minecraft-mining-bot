@@ -188,7 +188,7 @@ function createChest ({ client, getState, world, crafting, interactions, allocat
   function checkWithdrawal (attempt) {
     if (!attempt.accepted || !attempt.ack || attempt.reconciling || (slotVersions.get(attempt.chestSlot) ?? 0) <= attempt.beforeSequence) return
     if ((playerVersions.get(attempt.playerSlot) ?? 0) <= attempt.beforeSequence) {
-      if (!reconcileWholeWithdrawal(attempt)) return
+      if (!reconcileWithdrawal(attempt)) return
     }
     const chest = slots.get(attempt.chestSlot), player = playerSlots.get(attempt.playerSlot)
     const chestCount = attempt.source.count - attempt.count, playerCount = attempt.destination.count + attempt.count
@@ -200,24 +200,35 @@ function createChest ({ client, getState, world, crafting, interactions, allocat
     attempt.confirmed = true
     finish(attempt, { phase: 'completed', operation: 'withdraw_item', serverConfirmed: true, inventoryConfirmed: true, containerConfirmed: true, inventoryEvidence: attempt.playerReconciled ? 'server_item_stack_response' : 'received_slot_descriptor', containerEvidence: 'received_slot_descriptor', item: attempt.name, count: attempt.count, requestId: attempt.id, playerSlot: attempt.playerSlot, chestSlot: attempt.chestSlot, windowId: attempt.windowId, position: copy(attempt.position), scope: copy(attempt.scope), confirmedBy: attempt.playerReconciled ? 'matching_response_main_slot_and_actual_chest_slot' : 'matching_response_and_actual_inventory_slots', before: { playerCount: attempt.destination.count, chestCount: attempt.source.count, playerStackId: rawEmpty(attempt.destination) ? 0 : attempt.destination.stack_id, chestStackId: attempt.source.stack_id }, after: { playerCount, chestCount, playerStackId: player.stack_id, chestStackId: rawEmpty(chest) ? 0 : chest.stack_id } })
   }
-  function reconcileWholeWithdrawal (attempt) {
+  const plainNoNbtItem = raw => knownUnnamedItem(raw) && [false, 'false', 0].includes(raw.extra.has_nbt) && raw.extra.nbt == null
+  function reconcileWithdrawal (attempt) {
     const ack = attempt.ack, type = ack.playerContainer
     const mainAlias = ['hotbar_and_inventory', 12].includes(type) || ['hotbar', 28].includes(type) && attempt.playerSlot < 9 || ['inventory', 29].includes(type) && attempt.playerSlot >= 9
     const chest = slots.get(attempt.chestSlot)
-    // A whole take into an empty slot preserves an already received item.
-    // The fresh empty source and both exact ACK rows prove this transfer;
-    // counts alone, splits, merges, renames and corrections cannot supply NBT.
-    if (!attempt.wireSent || !mainAlias || attempt.count !== attempt.source.count || !rawEmpty(attempt.destination) ||
-      !knownUnnamedItem(attempt.source) || !validRaw(chest) || !rawEmpty(chest) || !uncorrectedSlot(ack.player) || !uncorrectedSlot(ack.chest) ||
+    const chestCount = attempt.source.count - attempt.count, playerCount = attempt.destination.count + attempt.count
+    const wholeToEmpty = attempt.count === attempt.source.count && rawEmpty(attempt.destination)
+    // Whole takes into an empty slot preserve any received unnamed NBT item.
+    // Partial takes and merges reconcile from the exact ACK + fresh chest slot
+    // descriptor only for plain non-NBT items whose source and destination share
+    // identical identity (live 2026-12-04 05:49-06:02 JST: vanilla 1.26.60 omits
+    // inventory_slot for the player slot on partial/merged cobblestone takes,
+    // timing out after 10 s and marking inventory uncertain twice per chest visit).
+    const plainPartialOrMerge = !wholeToEmpty && plainNoNbtItem(attempt.source) &&
+      (rawEmpty(attempt.destination) || plainNoNbtItem(attempt.destination) && isDeepStrictEqual(identity(attempt.destination), identity(attempt.source)))
+    const chestMatches = validRaw(chest) && (chestCount === 0
+      ? rawEmpty(chest)
+      : chest.count === chestCount && isDeepStrictEqual(identity(chest), identity(attempt.source)) && chest.stack_id === ack.chest.item_stack_id)
+    if (!attempt.wireSent || !mainAlias || !(wholeToEmpty && knownUnnamedItem(attempt.source) || plainPartialOrMerge) ||
+      !chestMatches || !uncorrectedSlot(ack.player) || !uncorrectedSlot(ack.chest) ||
       blockAt(attempt.position).runtimeId !== attempt.blockRuntimeId) return false
     const targetVersion = playerVersions.get(attempt.playerSlot) ?? 0, sourceVersion = slotVersions.get(attempt.chestSlot)
     if (targetVersion > attempt.beforeSequence || !isDeepStrictEqual(crafting.rawItem(attempt.playerSlot), attempt.destination)) return false
-    const updated = { ...copy(attempt.source), count: attempt.count, has_stack_id: true, stack_id: ack.player.item_stack_id }
+    const updated = { ...copy(attempt.source), count: playerCount, has_stack_id: true, stack_id: ack.player.item_stack_id }
     validate(attempt, true)
     attempt.reconciling = true
     try {
       onInventory({ window_id: 'inventory', slot: attempt.playerSlot, item: copy(updated), source: 'server_item_stack_response', requestId: attempt.id, fullRefresh: false, scope: copy(attempt.scope),
-        evidence: { requestId: attempt.id, windowId: attempt.windowId, player: copy(ack.player), chest: copy(ack.chest), chestSlot: attempt.chestSlot, containerEvidence: 'received_slot_descriptor', identityEvidence: 'received_whole_source_before_take' } })
+        evidence: { requestId: attempt.id, windowId: attempt.windowId, player: copy(ack.player), chest: copy(ack.chest), chestSlot: attempt.chestSlot, containerEvidence: 'received_slot_descriptor', identityEvidence: wholeToEmpty ? 'received_whole_source_before_take' : 'received_plain_source_before_take' } })
     } finally { attempt.reconciling = false }
     if (pending !== attempt) return false
     validate(attempt, true); activeWindow()

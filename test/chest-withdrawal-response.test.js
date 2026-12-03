@@ -83,17 +83,32 @@ for (const [alias, targetSlot] of [['hotbar_and_inventory', 14], ['hotbar', 2], 
   assert.equal(f.deltas[0].slot, targetSlot)
 })
 
-for (const mode of ['partial', 'merge', 'namedRoot', 'displayName', 'customName', 'unknownNbt']) test(`${mode} stays on the strict actual-player-descriptor path`, async t => {
-  const source = mode === 'partial' || mode === 'merge' ? item(402, 64, 810) : receivedTool()
+for (const mode of ['partial', 'merge']) for (const order of ['ackFirst', 'sourceFirst']) test(`plain non-NBT ${mode} withdrawal reconciles from ACK and fresh chest slot with ${order}`, async t => {
+  const source = item(402, 64, 810), destination = mode === 'merge' ? item(402, 20, 811) : air(), count = 30
+  const f = setup(t, { source, name: 'minecraft:dirt', count, destination, targetSlot: 7 })
+  const pending = f.start()
+  const rest = { ...f.source, count: 34, stack_id: 902 }
+  if (order === 'ackFirst') { f.ack(); assert.equal(f.deltas.length, 0); f.chestSlot(rest) } else { f.chestSlot(rest); assert.equal(f.deltas.length, 0); f.ack() }
+  const receipt = await pending
+  assert.equal(receipt.serverConfirmed && receipt.inventoryConfirmed && receipt.containerConfirmed, true)
+  assert.equal(receipt.inventoryEvidence, 'server_item_stack_response')
+  assert.equal(f.uncertain.length, 0)
+  assert.equal(f.deltas.length, 1)
+  assert.deepEqual(f.crafting.rawItem(7), { ...f.source, count: destination.count + count, stack_id: 901 })
+})
+
+for (const mode of ['nbtPartial', 'nbtMerge', 'namedRoot', 'displayName', 'customName', 'unknownNbt']) test(`${mode} stays on the strict actual-player-descriptor path`, async t => {
+  const nbtDirt = (count, stack) => ({ ...item(402, count, stack), extra: tag({ CustomTag: { type: 'int', value: 1 } }) })
+  const source = mode === 'nbtPartial' || mode === 'nbtMerge' ? nbtDirt(64, 810) : receivedTool()
   if (mode === 'namedRoot') source.extra.nbt.nbt.name = 'named root'
   if (mode === 'displayName') source.extra.nbt.nbt.value.display = { type: 'compound', value: { Name: { type: 'string', value: 'named tool' } } }
   if (mode === 'customName') source.extra.nbt.nbt.value.CustomName = { type: 'string', value: 'named tool' }
-  const f = setup(t, { source, name: source.network_id === 402 ? 'minecraft:dirt' : 'minecraft:diamond_pickaxe', count: mode === 'partial' || mode === 'merge' ? 5 : 1, destination: mode === 'merge' ? item(402, 59, 811) : air() })
+  const f = setup(t, { source, name: source.network_id === 402 ? 'minecraft:dirt' : 'minecraft:diamond_pickaxe', count: mode === 'nbtPartial' || mode === 'nbtMerge' ? 5 : 1, destination: mode === 'nbtMerge' ? nbtDirt(59, 811) : air() })
   // A partially decoded/cached item must not become NBT proof. Such malformed
   // data cannot itself be serialized by the real codec used by the other cases.
   if (mode === 'unknownNbt') { const raw = structuredClone(f.source); delete raw.extra.nbt; f.observe('inventory_slot', { window_id: 5, slot: 3, item: raw }) }
   const pending = f.start()
-  f.ack(); f.chestSlot(mode === 'partial' || mode === 'merge' ? { ...f.source, count: 59, stack_id: 902 } : air())
+  f.ack(); f.chestSlot(mode === 'nbtPartial' || mode === 'nbtMerge' ? { ...f.source, count: 59, stack_id: 902 } : air())
   await noProjection(f, pending)
 })
 

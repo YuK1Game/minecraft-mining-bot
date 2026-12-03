@@ -411,3 +411,20 @@ test('past the expansion an iron order left by the kit is closed under the base 
   assert.equal(memory.early.mine.branch.request.delivered, true)
   assert.match(lines.join('\n'), /raw_iron の注文は倉庫の施工には要らないため閉じ/)
 })
+
+// Live 2026-12-04 05:33-05:43 JST: open cobblestone order (68/65) inside the mine returned done=true without marking
+// delivered, leaving the Bot standing still for 10 minutes until orderOverdue fired.
+test('a fulfilled cobblestone mine order under base_finish closes immediately and exits the mine instead of standing still', async () => {
+  let left = 0
+  const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }, ...KIT, { slot: 20, name: 'minecraft:bucket', count: 4 }, { slot: 21, name: 'minecraft:cobblestone', count: 64 }, { slot: 22, name: 'minecraft:cobblestone', count: 4 }]
+  const order = { resource: 'cobblestone', targetHeld: 65, delivered: false }
+  const memory = { stage: 'early', early: { spawnReady: true, waterguard: { starter: { ready: true, upgrade: { completed: true } }, observed: { waterlogged: 600 } }, mine: { branch: { request: order } } } }
+  const ctx = { shared: { playerHouse: house, waterguardAutoBuild: true, playerDiamondFirst: true }, memory, cancelled: () => false, getFeet: () => ({ x: 200, y: 47, z: 200 }), inMine: () => true,
+    runtime: { inventory: () => observed(items), armor: () => worn([]), raw: () => ({ position: { x: 200, y: 48.62, z: 200 } }) },
+    supplies: { acquire: async () => ({ done: true, reason: 'cobblestone を持ち物で確認しました。' }) },
+    leaveMine: async () => { left++; return { done: false, reason: '採掘場の入口へ戻り、必要な資材を補給します。' } } }
+  await runDragonEarly(ctx)
+  assert.equal(order.delivered, true)
+  assert.match((await runDragonEarly(ctx)).reason, /採掘場の入口へ戻り/)
+  assert.equal(left, 1)
+})

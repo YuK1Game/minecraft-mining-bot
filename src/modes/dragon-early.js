@@ -170,6 +170,10 @@ async function runDragonEarly (ctx) {
         return result(next.label)
       }
       const out = await supplies.acquire(order.resource, order.targetHeld)
+      if (out?.done === true && order.delivered !== true && Number.isFinite(carried) && carried >= order.targetHeld && !cancelled()) {
+        order.delivered = true
+        delete shared.dragonBuildOrder
+      }
       const reason = out?.reason ?? `${order.resource} の採掘を終えてから、拠点の施工へ戻ります。`
       return out?.result ? { ...result(reason), result: out.result } : result(reason)
     }

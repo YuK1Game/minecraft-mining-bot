@@ -322,3 +322,21 @@ test('while the build is open nothing is held back for the mine; before it begin
   closed.ctx.memory.early.waterguard = { starter: { ready: true, upgrade: { started: true, completed: true } } }
   assert.notEqual(plan(closed.ctx, step('torch'), { minimum: 1, amount: 1 }).ready, true)
 })
+
+// Live 2026-12-04 05:49-06:03 JST: slab/wall steps requested only 30-43 cobblestone above the 64 reserve (target 94/107),
+// causing repeated 2-minute round trips to a mine chest holding 2112 cobblestone.
+test('bulkCobblestone expands cobblestone acquisition to several stacks bounded by remaining stone need and free bag space', () => {
+  const { bulkCobblestoneFor } = require('../src/modes/house/waterguard-runtime')
+  const f = fixture({ cobblestone: 64 })
+  const out = plan(f.ctx, step('cobblestone_slab'), { amount: 64, bulkCobblestone: 256 })
+  assert.equal(out.ready, false)
+  assert.deepEqual(out.request, { name: 'cobblestone', target: 64 + 256 })
+  const slabs = Array.from({ length: 600 }, (_, i) => ({ id: `slab-${i}`, nativeItem: 'minecraft:cobblestone_slab' }))
+  assert.equal(bulkCobblestoneFor(f.ctx, [], slabs, new Set()), 256, 'capped at 4 stacks when plenty of slots and need remain')
+  // With 28 occupied slots (8 free, 2 above KEEP_SLOTS=6), only 128 extra cobblestone fits.
+  const tight = fixture({ cobblestone: 64 })
+  for (let i = 1; i < 28; i++) tight.inventory.items.push({ slot: i, name: 'minecraft:dirt', count: 1 })
+  assert.equal(bulkCobblestoneFor(tight.ctx, [], slabs, new Set()), 128)
+  // Small remaining need does not over-request.
+  assert.equal(bulkCobblestoneFor(f.ctx, [], slabs.slice(0, 20), new Set()), 12)
+})

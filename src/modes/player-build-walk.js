@@ -25,7 +25,8 @@ const ROUNDS = 6
 // A jump down a ledge deeper than three costs one health a block: only what leaves KEEP_HEALTH (build-route.js `maxFall`).
 const KEEP_HEALTH = 10
 const fallFor = health => Number.isFinite(health) ? Math.min(MAX_FALL, Math.max(SAFE_FALL, SAFE_FALL + Math.floor(health - KEEP_HEALTH))) : SAFE_FALL
-const RUN = 4 // plain walking steps taken as one walk
+const RUN = 4 // short plain-walk fallback
+const LONG_RUN = 12 // longer continuous walk within navigation's 16-block search box
 // What one walk learned (a block the mining check refused, a step that did not carry the Bot) is kept for the next
 // walks: every caller starts a new walk, and each new walk planned the same route through the same refused block
 // (live 2026-11-19 16:14-16:16 JST: fifteen plans a minute, 39 times stopped at the same unseen face of (-4913,63,-4990)).
@@ -127,11 +128,35 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
       if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }
       const step = route.steps[i]
       if (step.kind === 'walk' && !step.dig.length) {
-        // Plain steps in a row are one walk; when that fails, the first of them alone.
-        let last = i
-        while (last + 1 < route.steps.length && last - i < RUN - 1 && route.steps[last + 1].kind === 'walk' && !route.steps[last + 1].dig.length) last++
-        if (last > i && await walk(centre(route.steps[last].to)) && there(route.steps[last].to)) { moved += last - i + 1; at = route.steps[last].to; i = last; continue }
-        if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }
+        // Plain steps in a row are one continuous walk (up to LONG_RUN within navigation's search box), falling back to
+        // RUN and then one step. If a walk stopped partway on a later step of the run, advance to it instead of walking back.
+        const spanEnd = maxSteps => {
+          let last = i
+          while (last + 1 < route.steps.length && last - i < maxSteps - 1 && route.steps[last + 1].kind === 'walk' && !route.steps[last + 1].dig.length) {
+            const next = route.steps[last + 1].to
+            if (Math.hypot(next.x - at.x, next.z - at.z) > 12 || Math.abs(next.y - at.y) > 6) break
+            last++
+          }
+          return last
+        }
+        const landedOn = (from, to) => {
+          const now = cell()
+          if (!now) return -1
+          for (let k = to; k >= from; k--) {
+            const p = route.steps[k].to
+            if (now.x === p.x && now.y === p.y && now.z === p.z) return k
+          }
+          return -1
+        }
+        const longLast = spanEnd(LONG_RUN), shortLast = spanEnd(RUN)
+        let advanced = -1
+        for (const end of longLast > shortLast ? [longLast, shortLast] : shortLast > i ? [shortLast] : []) {
+          if (await walk(centre(route.steps[end].to)) && there(route.steps[end].to)) { advanced = end; break }
+          if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }
+          const partial = landedOn(i, end)
+          if (partial >= i) { advanced = partial; break }
+        }
+        if (advanced >= i) { moved += advanced - i + 1; at = route.steps[advanced].to; i = advanced; continue }
         if (there(step.to) || await walk(centre(step.to)) && there(step.to)) { moved++; at = step.to; continue }
         why = ports.why?.() ?? 'WALK_FAILED'; bar(at, step.to, why); failed = true
         continue

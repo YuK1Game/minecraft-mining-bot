@@ -149,7 +149,10 @@ function nextOperation (ctx, name, wanted, view, step, options, depth = 0) {
   const stock = stockHint(ctx, name, wanted, view, step, options)
   if (stock) return stock
   const target = view.target(name, wanted), missing = target - view.have(name)
-  const acquire = (name, needed) => ({ kind: 'acquire', name, target: view.target(name, needed) })
+  const acquire = (item, needed) => {
+    const bulk = item === 'cobblestone' && Number.isSafeInteger(options.bulkCobblestone) ? Math.max(needed, options.bulkCobblestone) : needed
+    return { kind: 'acquire', name: item, target: view.target(item, bulk) }
+  }
   const recurse = (part, amount) => nextOperation(ctx, part, amount, view, step, options, depth + 1)
   if (name === 'planks' || /_planks$/.test(name)) {
     const exact = name === 'planks' ? null : full(name)
