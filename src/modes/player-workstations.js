@@ -98,9 +98,10 @@ function emptyFurnace (view, position, block) {
 }
 
 function nearbyRecords ({ shared, state, getBlock, now = Date.now() }) {
-  if (shared.botMode !== 'player' || !supplyScope(state) || !inventoryReady(state)) return []
+  const scope = supplyScope(state)
+  if (shared.botMode !== 'player' || !scope || !inventoryReady(state)) return []
   return records(shared, state).filter(record => record.phase !== 'collected' && (record.retryAt ?? 0) <= now && distance(state.position, record.position) <= 12 &&
-    hasRoom(state, record.item) && (matches(record, getBlock(record.position.x, record.position.y, record.position.z)) || record.pending && AIR.has(getBlock(record.position.x, record.position.y, record.position.z)?.name)))
+    hasRoom(state, record.item) && (matches(record, getBlock(record.position.x, record.position.y, record.position.z)) || record.phase === 'retrieving' && record.pending?.miningStarted === true && record.pending.scope === scope && AIR.has(getBlock(record.position.x, record.position.y, record.position.z)?.name)))
     .sort((a, b) => Number(!!b.pending) - Number(!!a.pending) || distance(state.position, a.position) - distance(state.position, b.position))
 }
 

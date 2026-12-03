@@ -54,7 +54,7 @@ function createQuarryRuntime (rt) {
   const mealRefused = rt.require('./actions/meal-resync').createMealResync({ request: source => rt.requestInventoryResyncWithReceipt(source), log: line => rt.host.log(line) })
   const idleEatTick = async () => {
     if (rt.disposed || rt.disposing) { clearInterval(idleEat.timer); return }
-    if (idleEat.busy || rt.quarryJob?.holdsWork()) return
+    if (idleEat.busy || rt.quarryJob?.holdsWork() || rt.motionActive?.() || rt.input?.stats?.().running) return
     const v = rt.host.shared.vitals?.hunger, hunger = Number.isFinite(v) ? v : Number.isFinite(v?.value) ? v.value : null
     if (hunger == null) return
     if (hunger < 18) idleEat.toFull = true

@@ -49,3 +49,9 @@ test('between-leg travel does not hunt animals for a snack while raw meat is kep
   assert.equal(huntForSnack(play, { hunger: 12, health: 12 }), true)
   assert.equal(huntForSnack({ ...play, botMode: 'quarry' }, { hunger: 12, health: 20 }), true)
 })
+
+test('when home cooking is blocked, raw meat is not kept so hunger and health can recover', () => {
+  const blocked = { ...play, dragonHomeCookBlocked: { until: 5000, count: 2, at: 1000 } }
+  assert.equal(keeping(blocked, { hunger: 11, health: 14 }, 2000), false)
+  assert.equal(keeping(blocked, { hunger: 11, health: 14 }, 5000), true)
+})

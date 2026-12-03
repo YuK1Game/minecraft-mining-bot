@@ -7,6 +7,7 @@ const { threatWait, WAIT_MS } = require('./dragon-threat-wait')
 const { foodReach, HUNT_M } = require('./dragon-food-reach')
 const { partial, failed, blocked } = require('./return/return-result')
 const { homeTarget, homeUse, same } = require('./dragon-home-use')
+const { homeCookBlocked } = require('./raw-meat-keep')
 const { createOpenStand } = require('./open-stand')
 const { withCollectableDrops, noteFailedDrops } = require('./player-drops')
 
@@ -43,6 +44,7 @@ function farmSites (getBlock, center) {
   return [...result.values()].sort((a, b) => distance(a, center) - distance(b, center)).slice(0, 8)
 }
 
+const HOME_COOK_FAILS = 2, HOME_COOK_WINDOW_MS = 2 * 60000, HOME_COOK_BLOCK_MS = 5 * 60000
 // A plant the approach could not reach twice is left for a while: from the shut room the walk to the farm failed at
 // once, and the food step asked it again for fourteen minutes with the Bot where it stood (live 2026-12-03 05:35-05:49
 // JST, (15331.5, 79, 11509.5), 「収穫できる距離まで近づきます。」, 29 decisions again).
@@ -130,6 +132,8 @@ async function provisionFood (ctx, wanted = 32) {
   // meat or another fuel is another state. One failure of the way home is a minute of not arriving from one
   // 16-block cell, one failure of the cook is a cook that gained nothing (20 s apart at least), at one furnace: the
   // house has two, and the other one is another way.
+  const now = ctx.now ?? Date.now
+  const cookBlocked = homeCookBlocked(ctx.shared, now())
   const homeFailure = { stage: 'cook_return', code: 'HOME_NOT_REACHED', state: { from: cell16(feet) } }
   const cookFailure = (fuel, at) => ({ stage: 'cook', target: key(at), code: 'COOK_NOTHING', state: { raw: rawCount, fuel: fuel ?? null } })
   const spent = ctx.goal?.spent?.(homeFailure) === true
@@ -138,7 +142,7 @@ async function provisionFood (ctx, wanted = 32) {
   // not send a bot with no fuel on another walk home before its fuel gathering.
   const near = !homeless && !bread && here && ctx.operations.furnace?.snapshot ? homeTarget(ctx, 'furnace') : null
   const inspectHere = near?.state === 'standing' && createOpenStand({ getBlock: ctx.getBlock, getFeet: ctx.getFeet }).here(near.at)
-  if (!raw && inspectHere && !spent) {
+  if (!raw && inspectHere && !spent && !cookBlocked) {
     const house = makeHouse(), fuel = require('./cook-fuel').cookFuel(items, 3)
     const recovered = await house.resumeSmelt(near.at, { outputOf: name => MEAT.test(name ?? '') ? name.replace('minecraft:', 'minecraft:cooked_') : null, accepts: name => PROVISIONS.test(name ?? ''), fuel: fuel?.name, fuelCount: fuel?.count })
     if (!getInventory() || ctx.cancelled()) return pending('食料の所持数を確認します。')
@@ -151,7 +155,7 @@ async function provisionFood (ctx, wanted = 32) {
   // No registered house, but the base being built has a furnace standing: the meat is cooked there (early-kitchen.js).
   const kitchens = require('./early-kitchen'), kitchen = homeless ? kitchens.earlyKitchen(ctx) : null
   // The registered house's furnace counts the same way: near it, a hurt Bot carries its meat home instead of eating it raw.
-  const keptForKitchen = kitchens.noteKitchen(ctx, kitchen ?? (!homeless && !spent ? { origin } : null))
+  const keptForKitchen = kitchens.noteKitchen(ctx, kitchen ?? (!homeless && !spent && !cookBlocked ? { origin } : null))
   const hurt = Number(ctx.runtime.raw()?.health) <= 12
   if (keptForKitchen && kitchen && raw) {
     const atKitchen = Math.hypot(feet.x - kitchen.origin.x - 8, feet.z - kitchen.origin.z - 8) < 25
@@ -167,7 +171,7 @@ async function provisionFood (ctx, wanted = 32) {
       return pending(`建設中の拠点のかまどで調理をやり直します。（${out.reason}）`, failed('COOK_NOTHING', { remaining: left('cook'), detail: out.reason }))
     }
   }
-  if (!homeless && (bread || hurt && keptForKitchen && rawCount > 0 || require('./cook-trip').cookNow({ raw: rawCount, here, huntReady })) && !spent) {
+  if (!homeless && (bread || hurt && keptForKitchen && rawCount > 0 || require('./cook-trip').cookNow({ raw: rawCount, here, huntReady })) && !spent && !cookBlocked) {
     // The thing the cook needs, from its received blocks now (dragon-home-use.js): never from the house's record.
     const thing = bread ? 'table' : 'furnace'
     const amount = bread ? 0 : Math.min(3, raw.count, wanted - count)
@@ -181,11 +185,25 @@ async function provisionFood (ctx, wanted = 32) {
     const station = homeTarget(ctx, thing, choice).at
     if (!await approachHome(ctx, station, { open: true })) {
       if (ctx.cancelled()) return pending('集めた材料を本拠点で調理します。')
-      const moved = cell16(ctx.getFeet()) !== homeFailure.state.from
+      const afterFeet = ctx.getFeet()
+      const moved = cell16(afterFeet) !== homeFailure.state.from
+      const nearOrigin = here || (afterFeet ? distance(afterFeet, origin) < 25 : false)
+      if (nearOrigin || !moved) {
+        const at = now(), last = state.homeCookFails
+        const countFails = last && at - last.at < HOME_COOK_WINDOW_MS ? last.count + 1 : 1
+        state.homeCookFails = { count: countFails, at }
+        if (countFails >= HOME_COOK_FAILS) {
+          ctx.shared.dragonHomeCookBlocked = { until: at + HOME_COOK_BLOCK_MS, count: countFails, at }
+          delete ctx.shared.dragonFoodTrip
+          ctx.log?.('プレイヤーモード: 本拠点の調理場所へ続けて入れないため、5分間は生肉を温存せず食事と拠点建築を優先します')
+        }
+      }
       const noted = moved ? null : ctx.goal?.fail?.(homeFailure, { paceMs: 60000 })
       if (noted?.exhausted) ctx.log?.(`プレイヤーモード: この場所から本拠点の調理場所へ ${noted.count} 回とも着けなかったため、場所が変わるまで調理に戻らず、食料集めを続けます`)
       return pending('集めた材料を本拠点で調理します。', moved ? partial('COOK_RETURN', { remaining: left('return') }) : failed('HOME_NOT_REACHED', { remaining: left('return') }))
     }
+    delete state.homeCookFails
+    if (ctx.shared?.dragonHomeCookBlocked) delete ctx.shared.dragonHomeCookBlocked
     const use = homeUse(ctx, thing, choice)
     if (!use.ok && use.state === 'spent') return pending('本拠点のかまどで焼けないため、材料か燃料が変わるまで調理を保留します。', blocked('COOK_SPENT', { kind: 'supplies_changed' }, { remaining: left('cook') }))
     if (!use.ok) return pending(use.reason, { ...use.result, remaining: left('cook') })

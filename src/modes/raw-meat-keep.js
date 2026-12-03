@@ -26,8 +26,11 @@ const HUNGER = 10, HEALTH = 12
 // With the furnaces of a base still being built near by (early-kitchen.js), the meat is kept for them too, and also
 // when the Bot is hurt: eaten raw one piece at a time at health 11 it never brought the hunger to where health comes
 // back, and nothing was ever cooked (live 2026-11-30 06:39-07:09 JST). Starving (hunger under HUNGER) still eats it.
-const keeping = (shared, { hunger, health }) => {
+const homeCookBlocked = (shared, now = Date.now()) => Number.isFinite(shared?.dragonHomeCookBlocked?.until) && now < shared.dragonHomeCookBlocked.until
+
+const keeping = (shared, { hunger, health }, now = Date.now()) => {
   if (!(shared?.playerWanted === true && shared.botMode === 'player' && shared.dragonOwnsWork?.() === true && Number.isFinite(hunger) && hunger >= HUNGER)) return false
+  if (homeCookBlocked(shared, now)) return false
   if (require('./early-kitchen').kitchenKeeps(shared)) return true
   return !!shared.playerHouse?.origin && Number.isFinite(health) && health > HEALTH
 }
@@ -53,4 +56,4 @@ function wire (food, shared) {
   return true
 }
 
-module.exports = { wire, snackItems, keeping, huntForSnack, RAW, HUNGER, HEALTH }
+module.exports = { wire, snackItems, keeping, huntForSnack, homeCookBlocked, RAW, HUNGER, HEALTH }

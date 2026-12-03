@@ -72,3 +72,24 @@ test('a door within 3 m whose sight is blocked by the wall walks to the door sta
   assert.equal(uses.length, 2)
   assert.equal(f.state.open, true)
 })
+
+test('waterguard openDoor forwards log so crossDoor reports the concrete failure reason', async () => {
+  const model = require('../src/modes/house/waterguard-blueprint')
+  const wgOrigin = { x: 15325, y: 78, z: 11505, rotation: 0, blueprint: model.ID }
+  const logs = []
+  let clock = 0
+  const ok = await openDoor({
+    origin: wgOrigin,
+    getBlock: () => ({ known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }),
+    getFeet: () => ({ x: 15343.5, y: 79, z: 11514.5 }),
+    walk: async () => false,
+    useDoor: async () => false,
+    useBlock: async () => false,
+    log: line => logs.push(line),
+    now: () => clock,
+    sleep: async ms => { clock += ms }
+  })
+  assert.equal(ok, false)
+  assert.ok(logs.some(line => /外扉を入る向きに通れません/.test(line)), 'forwards log to crossWaterguard')
+  assert.ok(logs.some(line => /水守の倉庫の通行と扉の閉鎖を確認できません/.test(line)))
+})

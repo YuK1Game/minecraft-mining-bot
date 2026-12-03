@@ -43,11 +43,18 @@ function createPlayerWorkstationRuntime ({ shared, getState, getBlock, getMotion
   const currentRecords = () => stations.nearbyRecords({ shared, state: getState(), getBlock, now: now() })
   function reconcile (state) {
     let changed = false
+    const scope = supplyScope(state)
     for (const record of stations.records(shared, state)) {
       if (record.phase === 'collected') continue
       const block = getBlock(record.position.x, record.position.y, record.position.z)
       if (record.pending?.miningStarted === true) {
-        if (block?.known === true && stations.AIR.has(block.name) && record.pending.blockCleared !== true) { record.pending.blockCleared = true; changed = true }
+        if (block?.known === true && stations.AIR.has(block.name)) {
+          if (scope && record.pending.scope !== scope) {
+            record.invalidated = true; record.authorization = null; record.lastCode = 'STATION_SCOPE_EXPIRED'; changed = true
+            continue
+          }
+          if (record.pending.blockCleared !== true) { record.pending.blockCleared = true; changed = true }
+        }
         if (record.pending.blockCleared === true && block?.known === true && !stations.AIR.has(block.name)) { record.invalidated = true; record.authorization = null; record.lastCode = 'STATION_REPLACED'; changed = true }
         continue
       }

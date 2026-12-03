@@ -193,3 +193,27 @@ test('armed, with an enemy within the sword\'s few steps, the heal does not retr
     assert.deepEqual(f.calls, ['retreat'], label)
   }
 })
+
+test('when home cooking is blocked, hungry clears dragonFoodTrip and yields once hunger reaches 18', async () => {
+  const shared = {
+    playerWanted: true,
+    botMode: 'player',
+    dragonOwnsWork: () => true,
+    playerHouse: { origin: { x: 15325, y: 78, z: 11505 } },
+    dragonFoodTrip: true,
+    dragonHomeCookBlocked: { until: 200000, count: 2, at: 100000 }
+  }
+  let hunger = 11
+  const items = [{ slot: 9, name: 'minecraft:porkchop', count: 2 }, { slot: 17, name: 'minecraft:mutton', count: 4 }]
+  const kept = item => RAW.test(item.name) && keeping(shared, { hunger, health: 14 }, 110000)
+  const preview = () => items.some(item => FOOD.test(item.name) && !kept(item))
+    ? { ready: true }
+    : { ready: false, code: 'FOOD_KEPT' }
+  const ctx = { now: () => 110000, operations: { food: { preview, eat: async () => {}, snapshot: () => ({ hunger }) } } }
+  const runtime = { inventory: () => ({ known: true, items }) }
+  assert.equal(hungry({ ctx, record: { stage: 'early', recovery: null }, dim: 'overworld', shared, runtime, threatened: () => false }), 'eat')
+  assert.equal(shared.dragonFoodTrip, undefined)
+  hunger = 18
+  assert.equal(hungry({ ctx, record: { stage: 'early', recovery: null }, dim: 'overworld', shared, runtime, threatened: () => false }), null)
+  assert.equal(shared.dragonFoodTrip, undefined)
+})

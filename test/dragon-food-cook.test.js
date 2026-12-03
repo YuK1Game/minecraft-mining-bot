@@ -142,3 +142,37 @@ test('B5: the same cook that gains nothing three times is not tried a fourth tim
   assert.equal((await provisionFood(ctx, 8)).result.code, 'COOK_NOTHING')
   assert.ok(opens > tried)
 })
+
+test('repeated failed home approaches near base set dragonHomeCookBlocked and clear dragonFoodTrip', async () => {
+  const model = require('../src/modes/house/waterguard-blueprint')
+  const origin = { x: 15325, y: 78, z: 11505, rotation: 0, blueprint: model.ID }
+  let clock = 100000
+  const logs = []
+  const shared = { playerHouse: { origin, done: true }, dragonFoodTrip: true }
+  const items = [
+    { name: 'minecraft:porkchop', count: 2, slot: 0 },
+    { name: 'minecraft:mutton', count: 4, slot: 1 },
+    { name: 'minecraft:oak_log', count: 8, slot: 2 }
+  ]
+  const ctx = {
+    shared, memory: {}, cancelled: () => false, log: line => logs.push(line), now: () => clock, sleep: async ms => { clock += ms },
+    getFeet: () => ({ x: 15342.5, y: 79, z: 11519.5 }),
+    getBlock: () => ({ known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }),
+    hands: { walk: async () => false, approach: async () => false, why: () => 'No safe route found' },
+    runtime: { inventory: () => ({ known: true, items }), raw: () => ({ dimension: 'overworld', health: 14 }) },
+    operations: {
+      interactions: { useDoor: async () => false },
+      foraging: { preview: () => ({ ready: false, code: 'NO_KNOWN_FOOD_SOURCE' }) },
+      perception: { entities: () => [] },
+      furnace: {},
+      quarry: { travelStatus: () => ({ busy: false }) }
+    }
+  }
+  await provisionFood(ctx, 6)
+  assert.equal(shared.dragonHomeCookBlocked, undefined)
+  clock += 10000
+  await provisionFood(ctx, 6)
+  assert.ok(shared.dragonHomeCookBlocked?.until > clock, 'second failure near home blocks home cook temporarily')
+  assert.equal(shared.dragonFoodTrip, undefined, 'clears dragonFoodTrip so base work can resume')
+  assert.ok(logs.some(line => /生肉を温存せず食事と拠点建築を優先します/.test(line)))
+})

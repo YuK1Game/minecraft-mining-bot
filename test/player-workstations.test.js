@@ -181,3 +181,20 @@ test('a recovery cooldown prevents immediate table manufacture and never erases 
   assert.equal(f.shared.stationCatalog.scopes[worldScope].entries.length, 0)
   assert.equal(f.shared.stationCatalog.scopes.other.entries.length, 1)
 })
+
+test('a pending station already broken in a previous connection scope is invalidated instead of looping STATION_OWNERSHIP_UNCONFIRMED', async t => {
+  const f = fixture(t); await f.place()
+  const record = f.shared.playerWorkstations.records[0]
+  const abort = new AbortController()
+  f.onSleep(() => { if (record.pending?.blockCleared) abort.abort() })
+  f.collect(false)
+  await assert.rejects(f.operations.playerWorkstations.recover(record.id, { signal: abort.signal }))
+  assert.equal(record.pending.miningStarted, true)
+  assert.equal(f.getBlock(f.target.x, f.target.y, f.target.z).name, 'minecraft:air')
+  // Simulate a reconnect (new connectionId => new supplyScope) while the block is already AIR.
+  f.state.connectionId = 'c2'
+  const observed = f.operations.playerWorkstations.observe()
+  assert.equal(observed.recoverTable, null)
+  assert.equal(record.invalidated, true)
+  assert.equal(record.lastCode, 'STATION_SCOPE_EXPIRED')
+})
