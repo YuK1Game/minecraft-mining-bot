@@ -83,7 +83,13 @@ function sealedNeighbour (target, offset, block) {
 function wateredFloorBelow (offset, block) {
   if (offset.x !== 0 || offset.z !== 0 || offset.y !== -1 || block?.known !== true || !/_slab$/.test(block.name ?? '') || /double/.test(block.name)) return false
   const half = block.properties?.['minecraft:vertical_half']?.value ?? block.properties?.['minecraft:vertical_half'] ?? block.properties?.vertical_half
-  return half === 'top' && Array.isArray(block.extra) && block.extra.length === 1 && /^minecraft:(?:flowing_)?water$/.test(block.extra[0]?.name ?? '')
+  if (!Array.isArray(block.extra) || block.extra.length !== 1 || !/^minecraft:(?:flowing_)?water$/.test(block.extra[0]?.name ?? '')) return false
+  if (half === 'top') return true
+  // A watered lower slab of the defensive roof: water does not rise, so the cell over it may be cut too. The Bot's own
+  // scaffold dirt on those slabs blocked the dry deck, every cut 「対象の隣に液体・落下ブロックなどがあります。」 (live
+  // 2026-12-04 03:06-03:27 JST, dirt at (15337, 83, 11515), (15330, 83, 11512) and five more, count frozen at 1078/602).
+  const depth = block.extra[0]?.properties?.liquid_depth
+  return half === 'bottom' && (depth?.value ?? depth) === 0
 }
 
 function temporaryAim ({ eye, target, world, previousAim }) {

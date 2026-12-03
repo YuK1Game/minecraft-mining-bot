@@ -14,7 +14,10 @@ const below = { x: 0, y: -1, z: 0 }
 
 test('a watered upper slab straight below is sealed toward the cell over it', () => {
   assert.equal(wateredFloorBelow(below, slab('top')), true)
-  assert.equal(wateredFloorBelow(below, slab('bottom')), false, 'a lower slab holds its water at the top')
+  // Water never rises: the Bot's dirt on a watered roof lower slab is cut too (live 2026-12-04 03:06-03:27 JST).
+  assert.equal(wateredFloorBelow(below, slab('bottom')), true)
+  assert.equal(wateredFloorBelow(below, slab('bottom', [{ name: 'minecraft:flowing_water', properties: { liquid_depth: 3 } }])), false, 'running water is not a held source')
+  assert.equal(wateredFloorBelow({ x: 1, y: 0, z: 0 }, slab('bottom')), false, 'beside the cell its water is open')
   assert.equal(wateredFloorBelow({ x: 1, y: 0, z: 0 }, slab('top')), false, 'beside the cell the water is open')
   assert.equal(wateredFloorBelow({ x: 0, y: 1, z: 0 }, slab('top')), false)
   assert.equal(wateredFloorBelow(below, { known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }), false, 'water itself is a liquid')
