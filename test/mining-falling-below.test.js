@@ -133,6 +133,10 @@ test('hanging on a ladder, the Bot\'s own dirt right over the head may be cut by
   assert.ok(!plain.errors.some(e => String(e).includes('通常の地面に静止')), JSON.stringify(plain.errors))
   // The eye (85.13) is inside the dirt: its bottom face is aimed, not refused as hidden (live 2026-12-04 00:28 JST).
   assert.equal(plain.ready, true, JSON.stringify(plain.errors))
+  // Its hit point lies on that face's plane, as the input's face check asks (live 2026-12-04 00:41 JST:
+  // 「交点が指定されたブロック面にありません。」 with the hit 0.001 above it).
+  const aimed = plain.targets?.[0]?.aim ?? plain.aims?.[0]
+  if (aimed) { assert.equal(aimed.face, 0); assert.equal(aimed.hit.y, 85) }
   assert.ok(cut({ x: 1, y: 85, z: 0 }).errors.some(e => String(e).includes('通常の地面に静止')), 'off the ladder column the stance is still refused')
   const noFlag = f.mining.preview([{ x: 0, y: 85, z: 0, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt' }])
   assert.ok(noFlag.errors.some(e => String(e).includes('通常の地面に静止')))
