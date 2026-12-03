@@ -67,10 +67,11 @@ function fixture ({ stands = true } = {}) {
   }
   const actions = createMineActions(ctx)
   // The walk: a stand of the received terrain is reached and its position received.
-  actions.walk = async stand => { walks.push({ ...stand }); feet = { ...stand }; state.position = { ...feet, y: feet.y + 1.62 }; return actions.done('MINE_POSITION_RECEIVED', { position: stand }) }
+  const refuse = { on: false }
+  actions.walk = async stand => { if (refuse.on) return { status: 'failed', code: 'MINE_WALK_REFUSED', detail: 'No safe route found' }; walks.push({ ...stand }); feet = { ...stand }; state.position = { ...feet, y: feet.y + 1.62 }; return actions.done('MINE_POSITION_RECEIVED', { position: stand }) }
   const lighting = createMineLighting(ctx, actions)
   ctx.minePorts = { ...actions, place: actions.place, approachVeinFill: stands ? createVeinFillStand(ctx, lighting, actions) : undefined }
-  return { ctx, branch, blocks, lines, sent, walks, raw, read: p => world.getBlock(p.x, p.y, p.z) }
+  return { ctx, branch, blocks, lines, sent, walks, raw, refuse, read: p => world.getBlock(p.x, p.y, p.z) }
 }
 
 test('the pocket is closed far end first: the column only reached through another, then that one, then the one by the corridor', () => {
@@ -132,4 +133,25 @@ test('2026-11-28 16:15 JST: restoreVein closes cleanly when an opened cell is oc
   assert.equal(out.code, 'MINE_VEIN_CLOSED')
   assert.equal(f.branch.vein, undefined)
   assert.equal(f.sent.length, 0)
+})
+
+// Live 2026-12-03 10:15-10:40 JST: 「鉱脈の処理が止まっています（code=MINE_WALK_REFUSED・理由=No safe route found・
+// 対象=15363,49,11506(minecraft:air)）」 at every look, the Bot at one spot for 25 minutes.
+test('a pocket the Bot cannot walk back to is left open after three refused walks, and the mine goes on', async () => {
+  const f = fixture()
+  f.branch.plan.layers = [{ id: 'upper', y: 48 }]
+  f.branch.plan.site = { anchor: { x: 9870, z: 10230 }, direction: 'east', width: 32, length: 32 }
+  f.branch.vein.anchor = { x: 9879, y: 48, z: 10235 }
+  f.branch.plan.shaft = { topY: 64, bottomY: 16, columns: [{ x: 9879, z: 10235 }], ladder: { x: 9879, z: 10235, face: 2, support: { x: 9879, z: 10236 } }, landings: [{ layer: 'upper', stand: { ...VEIN.returnTo }, clear: [{ x: 9879, y: 48, z: 10235 }] }] }
+  f.branch.shaft = { landings: { upper: true } }
+  f.ctx.minePorts.confirmPosition = async () => ({ status: 'completed', code: 'MINE_POSITION_RECEIVED', serverConfirmed: true })
+  f.refuse.on = true
+  const outs = []
+  for (let i = 0; i < 12 && f.branch.vein; i++) outs.push(await restoreVein(f.ctx, f.branch))
+  const codes = outs.map(out => out.code)
+  assert.equal(codes.at(-1), 'MINE_VEIN_LEFT_OPEN', codes.join(' '))
+  assert.equal(outs.at(-1).status, 'completed')
+  assert.ok(codes.slice(-4, -1).every(code => /^MINE_(?:WALK_REFUSED|FINISH_STAND_UNAVAILABLE)$/.test(code)), codes.join(' '))
+  assert.equal(f.branch.vein, undefined)
+  assert.match(f.lines.join('\n'), /3 回続けて歩けなかったため/)
 })

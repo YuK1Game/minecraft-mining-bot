@@ -119,9 +119,28 @@ function observedVeinStep (ctx,branch,steps,progress,{allOres=true}={}) {
   return null
 }
 
+// A pocket the Bot cannot walk back into is left open after RESTORE_TRIES refused walks with no cell closed between
+// them: the mine stood 25 minutes at one spot beside an open pocket, every look 「鉱脈の処理が止まっています
+// （code=MINE_WALK_REFUSED・理由=No safe route found）」 (live 2026-12-03 10:15-10:40 JST, (15363,49,11506)). An open
+// pocket beside a lit corridor costs less than the mine standing still.
+const RESTORE_TRIES=3,UNREACHED=new Set(['MINE_WALK_REFUSED','MINE_POSITION_UNCONFIRMED','MINE_FINISH_STAND_UNAVAILABLE'])
 async function restoreVein (ctx,branch) {
   const vein=branch.vein
   if(!vein)return {...results.completed('MINE_VEIN_CLOSED'),serverConfirmed:true}
+  const unclosed=()=>vein.opened.filter(p=>!veinCellClosed(at(ctx,p))).length,before=unclosed()
+  const out=await restoreVeinOnce(ctx,branch)
+  if(received(out) || !live(ctx) || branch.vein!==vein)return out
+  if(!UNREACHED.has(out?.code) || unclosed()<before){delete vein.unreached;return out}
+  vein.unreached=(vein.unreached??0)+1
+  if(vein.unreached<RESTORE_TRIES)return out
+  ctx.log?.(`採掘場: 鉱脈跡へ ${RESTORE_TRIES} 回続けて歩けなかったため、${unclosed()} マスを開けたまま埋戻しを終えます（${out.code}${out.detail?`・${String(out.detail).slice(0,60)}`:''}）`)
+  delete branch.vein
+  if(!await save(ctx,branch))return blocked('MINE_CHECKPOINT','鉱脈の埋戻し結果を保存します。','owner_released')
+  return {...results.completed('MINE_VEIN_LEFT_OPEN'),serverConfirmed:true}
+}
+
+async function restoreVeinOnce (ctx,branch) {
+  const vein=branch.vein
   const back=await prepareVeinReturn(ctx,branch)
   if(!received(back))return back
   // Far end of the pocket first, each from a stand inside it that sees the cell (mine-vein-fill.js).
