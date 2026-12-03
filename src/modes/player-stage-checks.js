@@ -154,7 +154,9 @@ const WATERGUARD_STAGES = { B0: '場所と地盤', B1: '住める最小限（床
 function waterguardChecks (stage, wg, check) {
   const done = Boolean(wg.done || stage.reached)
   const ob = wg.observed
-  const seen = ob && Number.isFinite(ob.total) ? `${(ob.placements ?? 0) + (ob.waterlogged ?? 0) + (ob.configured ?? 0)} / ${ob.total} 手` : null
+  // The steps are blocks placed, cells watered and doors set together: 「1375 / 2000 手」 alone did not read as the 918
+  // placed and 457 watered it was (user 2026-12-03 17:06 JST: 「手数違うくない？」).
+  const seen = ob && Number.isFinite(ob.total) ? `設置 ${ob.placements ?? 0}・給水 ${ob.waterlogged ?? 0}（計 ${(ob.placements ?? 0) + (ob.waterlogged ?? 0) + (ob.configured ?? 0)} / ${ob.total} 手）` : null
   const o = wg.origin
   // The two stages of #476 (house/waterguard-stages.js): an iron-free starter home first, then the same plot grown into
   // the Waterguard storage (user 2026-11-29 22:16 JST: 「目標欄は変わらずだけど」).

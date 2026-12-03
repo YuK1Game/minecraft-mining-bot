@@ -45,5 +45,5 @@ test('a closed Waterguard shell is not shown as the finished second stage while 
   const row = label => rows.find(entry => entry.label.startsWith(label))
   assert.equal(row('2. 同じ場所').status, 'pending')
   assert.match(row('2. 同じ場所').value, /外壁と入口まで完成・いま B2/)
-  assert.match(row('水守の倉庫').value, /^2段階目: 外壁と入口は完成・いま B2 設備と収納・906 \/ 2000 手$/)
+  assert.match(row('水守の倉庫').value, /^2段階目: 外壁と入口は完成・いま B2 設備と収納・設置 906・給水 0（計 906 \/ 2000 手）$/)
 })
