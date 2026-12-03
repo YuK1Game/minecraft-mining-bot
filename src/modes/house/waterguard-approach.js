@@ -58,10 +58,11 @@ function createWaterguardApproach (ctx, origin) {
   const gateBlocked = name => { const k = feetKey(feet()); return !!k && blockedGates.has(`${name}@${k}`) }
   const originBlocked = () => gateBlocked('origin')
   const noteGateFailure = (name, before) => { if (before && feetKey(feet()) === before) blockedGates.add(`${name}@${before}`) }
+  const inMine = () => { try { return require('../mining/mine-location').insideMine(ctx, ctx.memory?.early?.mine?.branch) } catch { return false } }
   async function groundWalk (target) {
     if (cancelled() || !feet()) return false
     if (near(feet(), target)) return true
-    if (feet().y < origin.y - 5) return false // The mining return owns its saved shaft and surface handoff.
+    if (feet().y < origin.y - 5 && inMine()) return false // The mining return owns its saved shaft and surface handoff.
     if (gateBlocked('origin')) return false
     const before = feetKey(feet())
     const far = () => Math.hypot(feet().x - target.x, feet().z - target.z)
@@ -71,7 +72,7 @@ function createWaterguardApproach (ctx, origin) {
     }
     if (far() > 14 && (!hands.approach || !await hands.approach(target, 8))) {
       if (ORIGIN_STUCK.test(String(hands.why?.() ?? ''))) noteGateFailure('origin', before)
-      return false
+      return !cancelled() && !!feet() && feet().y < origin.y - 1 && !inMine() && !originBlocked() ? buildWalkTo(target) : false
     }
     if (cancelled()) return false
     // A walk the server corrects (a watered roof slab is moved as water) ends short but nearer: walked again while each
@@ -84,6 +85,7 @@ function createWaterguardApproach (ctx, origin) {
       if (ok || cancelled() || !feet() || !/Server correction/.test(String(hands.why?.() ?? ''))) break
       if (Math.hypot(feet().x - target.x, feet().y - target.y, feet().z - target.z) > was - 0.25) break
     }
+    if (!ok && !cancelled() && !!feet() && feet().y < origin.y - 1 && !inMine() && !originBlocked()) ok = await buildWalkTo(target)
     if (!ok && ORIGIN_STUCK.test(String(hands.why?.() ?? ''))) noteGateFailure('origin', before)
     return ok
   }
@@ -97,8 +99,9 @@ function createWaterguardApproach (ctx, origin) {
     if (cancelled() || !feet() || typeof hands.block !== 'function' || !Number.isInteger(target.y)) return false
     if (atCell(target)) return true
     const walk = require('../player-build-walk').createBuildWalk({ hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, origin), log: ctx.log })
+    const rise = Math.min(16, Math.max(8, Math.ceil(target.y - feet().y) + 2))
     let out = null
-    try { out = await walk({ x: target.x, y: target.y, z: target.z }, { aborted: cancelled, limits: { rise: 8 } }) } catch { return false }
+    try { out = await walk({ x: target.x, y: target.y, z: target.z }, { aborted: cancelled, limits: { rise } }) } catch { return false }
     return !!out?.ok && !cancelled() && atCell(target)
   }
   // Off the construction roof without the ladder (its top rung and hatch not yet placed): down the outside to the

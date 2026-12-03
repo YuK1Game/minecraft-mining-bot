@@ -14,7 +14,7 @@ const { objectiveNow } = require('../dragon-early')
 const { mineHolds } = require('./waterguard-mine-hold')
 const { verifyHouseChests } = require('./house-large-chests')
 const { access, reachWaterguard, adoptWaterguard, migrateWaterguard } = require('./waterguard-home')
-const { roofAccess, accessLayout } = require('./waterguard-access')
+const { roofAccess, accessLayout, waterguardInside, waterguardRoom } = require('./waterguard-access')
 const working = (reason, code = 'WATERGUARD_BUILD') => ({ phase: 'working', done: false, reason, code })
 const waiting = (reason, code) => ({ phase: 'waiting', done: false, reason, code })
 const CURB_RETRY_MS = 10 * 60 * 1000
@@ -148,6 +148,48 @@ async function walkToSite (ctx, point) {
     }
   } catch { out = null }
   return !ctx.cancelled() && (out?.ok === true || moved())
+}
+
+// Move toward the plot's level/perimeter so unreceived plot cells are streamed in.
+// Calling approach.go(mid) alone failed when mid itself was unreceived or behind the
+// closed iron doors, or when the Bot stood on lower ground west of the plot (live
+// 2026-12-04 04:51 JST, feet (15317, 71, 11495), origin y 78: WATERGUARD_SITE_LOOK
+// repeated with no movement until STANDSTILL).
+async function moveToObserveSite (ctx, state, mid) {
+  const before = ctx.getFeet()
+  if (!before || ctx.cancelled()) return false
+  const moved = () => {
+    const now = ctx.getFeet()
+    return !!now && Math.hypot(now.x - before.x, now.y - before.y, now.z - before.z) >= 2
+  }
+  const { standable } = require('./waterguard-placement-plan')
+  const stand = [mid, { ...mid, y: mid.y + 1 }, { ...mid, y: mid.y - 1 }].find(p => standable(ctx.getBlock, p))
+  const directStand = !!stand && (!waterguardRoom(state.origin, stand) || waterguardInside(state.origin, before))
+  if (directStand) {
+    const reached = await require('./waterguard-approach').createWaterguardApproach(ctx, state.origin).go(stand)
+    if (ctx.cancelled()) return false
+    if (reached || moved()) return true
+  }
+  const point = accessLayout(require('./waterguard-home-access').routingOrigin(ctx, state.origin)).approach
+  if (!returnOnFoot(ctx.getFeet(), point) && typeof ctx.travelTo === 'function') {
+    await ctx.travelTo({ destination: { x: point.x, z: point.z } }, { aborted: ctx.cancelled })
+    if (ctx.cancelled()) return false
+    if (moved()) return true
+  }
+  const bounds = site.siteBounds(state.origin)
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+  const edge = { x: clamp(Math.floor(before.x), bounds.minX, bounds.maxX) + 0.5, y: state.origin.y, z: clamp(Math.floor(before.z), bounds.minZ, bounds.maxZ) + 0.5 }
+  const targets = [edge, point].sort((a, b) => Math.hypot(a.x - before.x, a.z - before.z) - Math.hypot(b.x - before.x, b.z - before.z))
+  for (const target of targets) {
+    if (await walkToSite(ctx, target) || moved()) return !ctx.cancelled()
+    if (ctx.cancelled()) return false
+  }
+  if (stand && !directStand) {
+    const reached = await require('./waterguard-approach').createWaterguardApproach(ctx, state.origin).go(stand)
+    if (ctx.cancelled()) return false
+    if (reached || moved()) return true
+  }
+  return false
 }
 
 // The tree part nearest the Bot in the room a builder needs over a step's cells: the cells themselves and those beside
@@ -383,10 +425,10 @@ async function runWaterguard (ctx, options = {}) {
     if (prep.code === 'WATERGUARD_SITE_UNKNOWN') {
       const mid = { x: state.origin.x + 8.5, y: state.origin.y, z: state.origin.z + 8.5 }, at = ctx.getFeet()
       if (at && (at.y < state.origin.y - 2 || Math.hypot(at.x - mid.x, at.z - mid.z) > 24)) {
-        const { standable } = require('./waterguard-placement-plan')
-        const stand = [mid, { ...mid, y: mid.y + 1 }, { ...mid, y: mid.y - 1 }].find(p => standable(ctx.getBlock, p))
-        if (stand) await require('./waterguard-approach').createWaterguardApproach(ctx, state.origin).go(stand)
-        return result(working('拠点の中央へ移って、まだ届いていない地盤を受信します。', 'WATERGUARD_SITE_LOOK'))
+        const went = await moveToObserveSite(ctx, state, mid)
+        return result(went
+          ? working('拠点の中央へ移って、まだ届いていない地盤を受信します。', 'WATERGUARD_SITE_LOOK')
+          : waiting('拠点の中央へ移る道を確認しています。まだ届いていない地盤を受信できません。', 'WATERGUARD_SITE_LOOK_UNREACHED'))
       }
     }
     return result(waiting('拠点の地盤を確認しています。未受信・既存ブロックには施工しません。', prep.code))
