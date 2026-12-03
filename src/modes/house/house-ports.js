@@ -39,7 +39,9 @@ function createHousePorts ({ operations, getBlock, getInventory, memory = null, 
     ...(plan.expectedProperties ? { expectedProperties: plan.expectedProperties } : {}),
     ...(plan.extraCells ? { extraCells: plan.extraCells } : {}),
     ...(plan.allowWaterloggedSupport === true ? { allowWaterloggedSupport: true } : {}),
-    ...(plan.intoFlow === true ? { intoFlow: true } : {}) })
+    ...(plan.intoFlow === true ? { intoFlow: true } : {}),
+    // Resealing a flooded opener (waterguard-place.js): without this the preview and placement refuse its water.
+    ...(plan.intoWater === true ? { intoWater: true } : {}) })
   let placementRetrySafe = true, placementFailure = null, interactionRetrySafe = true, interactionFailure = null
   async function place (name, plan) {
     placementRetrySafe = true; placementFailure = null; why = null
