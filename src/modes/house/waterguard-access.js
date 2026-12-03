@@ -17,7 +17,10 @@ const shallowWaterAt = (getBlock, feet) => {
   if (!feet) return false
   const x = Math.floor(feet.x), y = Math.floor(feet.y + 0.01), z = Math.floor(feet.z)
   const b = read(getBlock, { x, y, z })
-  return plainWater(b) && Number(b.properties?.liquid_depth) >= 0 && Number(b.properties?.liquid_depth) < 8 && plainAir(read(getBlock, { x, y: y + 1, z }))
+  // The head cell beside a door may hold its button or pressure-plate-free passable block: empty collision, no liquid.
+  const head = read(getBlock, { x, y: y + 1, z })
+  const headClear = plainAir(head) || head?.known === true && head.boundingBox === 'empty' && !/water|lava/.test(head.name ?? '') && !head.extra?.length
+  return plainWater(b) && Number(b.properties?.liquid_depth) >= 0 && Number(b.properties?.liquid_depth) < 8 && headClear
 }
 const porchFlooded = (getBlock, origin) => !!origin && entryFloorCells(origin).some(at => shallowWaterAt(getBlock, { x: at.x + 0.5, y: at.y + 1, z: at.z + 0.5 }))
 const near = (a, b, wet = false) => !!a && Math.hypot(a.x - b.x, a.z - b.z) <= 0.65 && Math.abs(a.y - b.y) <= (wet ? 0.85 : 0.25)
