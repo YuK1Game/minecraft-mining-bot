@@ -60,3 +60,12 @@ test('dirt over every collar top is mined from the foot of the open shaft, and t
   assert.ok(mined.length >= 1 && mined.every(at => at.expectedName === 'minecraft:dirt'))
   assert.ok(f.w.climbs.some(move => move.to.y === f.origin.y + 5))
 })
+
+test('the Bot\'s own dirt right over the hatch is mined before leaving the shaft (live 2026-12-04 00:00-00:08 JST)', async t => {
+  const f = fixture(t), mined = [], hatch = f.layout.hatch.position, over = { x: hatch.x, y: hatch.y + 1, z: hatch.z }
+  f.w.put(over, 'dirt')
+  f.w.ctx.house.mine = async at => { mined.push(at); f.w.put(at, 'air'); return true }
+  f.w.setFeet({ x: f.layout.column.x + 0.5, y: hatch.y - 0.49, z: f.layout.column.z + 0.5 })
+  await f.approach.go(f.at([11.5, 4.5, 7.5]))
+  assert.ok(mined.some(at => at.x === over.x && at.y === over.y && at.z === over.z && at.expectedName === 'minecraft:dirt'), JSON.stringify(mined))
+})

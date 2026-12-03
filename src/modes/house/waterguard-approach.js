@@ -144,6 +144,20 @@ function createWaterguardApproach (ctx, origin) {
       }
     }
   }
+  // The Bot's own scaffold dirt right over the hatch, in the shaft column: hanging on the top rung with its head in the open
+  // hatch, the body reached into that dirt, every plan from there failed at once and the Bot stayed in the shaft (live
+  // 2026-12-04 00:00-00:08 JST, feet (15339.5, 83.51, 11514.5), dirt at (15339, 85, 11514), 「段階 shaft-exit … 理由不明」
+  // and NO_BUILD_ROUTE every 4 s). A block there that the blueprint does not put there is mined first.
+  async function clearShaftTop () {
+    if (typeof ctx.house?.mine !== 'function') return
+    const hatchAt = layout.hatch.position
+    for (const dy of [1, 2]) {
+      const at = { x: hatchAt.x, y: hatchAt.y + dy, z: hatchAt.z }, block = getBlock(at.x, at.y, at.z)
+      if (cancelled() || block?.known !== true || !SCAFFOLD.test(block.name ?? '') || plannedAt(at) === block.name) continue
+      try { await ctx.house.mine({ ...at, accessPreparation: 'site_levelling', expectedName: block.name }) } catch {}
+      if (/^minecraft:(?:air|cave_air|void_air)$/.test(getBlock(at.x, at.y, at.z)?.name ?? '')) ctx.log?.(`プレイヤーモード: はしご穴の上をふさいでいた土などを掘りました (${at.x}, ${at.y}, ${at.z})`)
+    }
+  }
   async function climbConstructionRoof (target) {
     if (ironDoorsPresent() && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
     if (!await groundWalk(layout.bottom) || !await groundWalk(shaftGround) || !await hatch(true)) return false
@@ -195,6 +209,7 @@ function createWaterguardApproach (ctx, origin) {
     // ladder (15339, 83, 11514) inside open hatch (15339, 84, 11514)). Dismount directly by the ladder.
     if (onLadderShaft(feet())) {
       stage = 'shaft-exit'
+      await clearShaftTop()
       if (gateBlocked(stage)) return false
       const before = feetKey(feet())
       let left = false
