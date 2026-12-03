@@ -45,18 +45,20 @@ function farmSites (getBlock, center) {
 // JST, (15331.5, 79, 11509.5), 「収穫できる距離まで近づきます。」, 29 decisions again).
 const HARVEST_MISSES = 2, HARVEST_REST_MS = 5 * 60000
 const missedPlant = (state, at, now = Date.now()) => { const miss = state?.harvestMiss?.[key(at)]; return !!miss && miss.count >= HARVEST_MISSES && now - miss.at < HARVEST_REST_MS }
+// A plant the Bot stood beside but could not see or dig (the preview refused it) counts the same: one in the stream
+// below the Waterguard held the food step 28 minutes, 「収穫対象への射線と足元を確認します。」 at every look
+// (live 2026-12-03 13:26-13:54 JST, (15314.5, 72, 11504.4)).
 async function harvest (ctx, plant, block, state = null) {
-  if (!await ctx.hands.approach(plant, 3) || ctx.cancelled()) {
-    if (state && !ctx.cancelled()) {
-      const misses = state.harvestMiss ??= {}, last = misses[key(plant)], now = Date.now()
-      misses[key(plant)] = { count: last && now - last.at < HARVEST_REST_MS ? last.count + 1 : 1, at: now }
-    }
-    return pending('収穫できる距離まで近づきます。')
+  const miss = () => {
+    if (!state || ctx.cancelled()) return
+    const misses = state.harvestMiss ??= {}, last = misses[key(plant)], now = Date.now()
+    misses[key(plant)] = { count: last && now - last.at < HARVEST_REST_MS ? last.count + 1 : 1, at: now }
   }
-  if (state?.harvestMiss) delete state.harvestMiss[key(plant)]
+  if (!await ctx.hands.approach(plant, 3) || ctx.cancelled()) { miss(); return pending('収穫できる距離まで近づきます。') }
   const target = { ...plant, accessPreparation: 'farm_harvest', expectedName: block.name, expectedRuntimeId: block.runtimeId }
   const mining = ctx.operations.mining
-  if (!mining.preview([target]).ready) return pending('収穫対象への射線と足元を確認します。')
+  if (!mining.preview([target]).ready) { miss(); return pending('収穫対象への射線と足元を確認します。') }
+  if (state?.harvestMiss) delete state.harvestMiss[key(plant)]
   await mining.start([target])
   return pending('収穫入力後、作物と落下品を再確認します。')
 }
