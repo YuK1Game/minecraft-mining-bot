@@ -131,6 +131,8 @@ test('hanging on a ladder, the Bot\'s own dirt right over the head may be cut by
   const cut = at => f.mining.preview([{ ...at, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt', onLadder: true }])
   const plain = cut({ x: 0, y: 85, z: 0 })
   assert.ok(!plain.errors.some(e => String(e).includes('通常の地面に静止')), JSON.stringify(plain.errors))
+  // The eye (85.13) is inside the dirt: its bottom face is aimed, not refused as hidden (live 2026-12-04 00:28 JST).
+  assert.equal(plain.ready, true, JSON.stringify(plain.errors))
   assert.ok(cut({ x: 1, y: 85, z: 0 }).errors.some(e => String(e).includes('通常の地面に静止')), 'off the ladder column the stance is still refused')
   const noFlag = f.mining.preview([{ x: 0, y: 85, z: 0, accessPreparation: 'site_levelling', expectedName: 'minecraft:dirt' }])
   assert.ok(noFlag.errors.some(e => String(e).includes('通常の地面に静止')))

@@ -401,7 +401,12 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     // side remains visible. Aim at a proven visible face, including its actual
     // ray-entry side and reach, and retain that exact point for later checks.
     const options = { eye: state.position, target, world, maxReach: 4.5, removed, torchTarget: !!levelling && name === 'torch' }
-    const aim = ownedTemporary ? temporaryRemoval.temporaryAim({ ...options, previousAim }) : ownedBed ? bedVisibleFace({ ...options, previousAim }) : previousAim ? traceBlockFace({ ...options, point: previousAim.point }) : selectVisibleBlockFace(options)
+    // Hanging on the ladder with the eye inside the very block to cut (the hatch dirt, 1.62 over feet 83.51 is y 85.13 in
+    // (15339, 85, 11514)): no ray from the eye enters a face of it, and every cut was 「射程内の採掘面への視線が遮られている
+    // か、未取得です。」 (live 2026-12-04 00:28-00:35 JST). The face under the eye is taken, the one the head came in by.
+    const eyeAt = state.position, eyeInside = ladderStance && Math.floor(eyeAt.x) === target.x && Math.floor(eyeAt.y) === target.y && Math.floor(eyeAt.z) === target.z
+    const insideAim = eyeInside ? (() => { const point = { x: eyeAt.x, y: target.y + 0.001, z: eyeAt.z }; return { point, hit: { ...point }, face: 0, distance: Math.max(0.01, eyeAt.y - point.y) } })() : null
+    const aim = insideAim ? insideAim : ownedTemporary ? temporaryRemoval.temporaryAim({ ...options, previousAim }) : ownedBed ? bedVisibleFace({ ...options, previousAim }) : previousAim ? traceBlockFace({ ...options, point: previousAim.point }) : selectVisibleBlockFace(options)
     if (!aim || previousAim && aim.face !== previousAim.face) throw new Error('射程内の採掘面への視線が遮られているか、未取得です。')
     return { position: target, name: block.name, runtimeId: block.runtimeId, distance: Number(aim.distance.toFixed(2)), aim }
   }
