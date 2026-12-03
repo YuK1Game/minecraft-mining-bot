@@ -152,6 +152,7 @@ function createDragonSupplies (ctx) {
     // Unarmed with the parts carried, a spent way is tried again every five minutes: being unarmed is what kills
     // (live 2026-11-26 05:17-05:33 JST: the way spent after three tries, then sixteen minutes unarmed in the mine
     // among spiders, zombies and skeletons at 12 health).
+    if (!require('./player-flee').unarmed(getInventory())) return null
     const at = (ctx.now ?? Date.now)()
     if (at < (ctx.shared.dragonSwordRetryAt ?? 0)) return null
     ctx.shared.dragonSwordRetryAt = at + 5 * 60000

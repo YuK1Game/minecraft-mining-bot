@@ -19,13 +19,23 @@
 const { unarmed } = require('./player-flee')
 
 const COBBLE = 2, STICK_PLANKS = 2, TABLE_PLANKS = 4, WOOD_SWORD_PLANKS = 2
+// A weak blade is mended the same way while the parts are carried: the only melee weapon a wooden or golden one, or one
+// with WORN_USES or fewer uses received. After the deaths of 07:15 the Bot fought on with a wooden sword at 4 uses and
+// 400 cobblestone in the bag; when it broke the fights stood down (EMPTY_HANDED_AVOID) and five deaths followed
+// (live 2026-12-03 07:15-07:59 JST). A stone sword kills a zombie in four blows, a wooden one in five.
+const WORN_USES = 8
+const MELEE = /^minecraft:(?:[a-z]+)_(?:sword|axe)$/
+const usesLeft = item => Number.isFinite(item?.durabilityRemaining) ? item.durabilityRemaining : Number.isSafeInteger(item?.maxDurability) && Number.isSafeInteger(item?.durabilityUsed) ? item.maxDurability - item.durabilityUsed : null
+const sound = item => item?.count > 0 && MELEE.test(item.name ?? '') && !/^minecraft:(?:wooden|golden)_/.test(item.name) && (usesLeft(item) ?? Infinity) > WORN_USES
+const weakBlade = items => !items.some(sound)
 
 // items: the received inventory rows. held(name): the count of a kit name ('cobblestone', 'stick', 'planks', 'log').
 // table(): a crafting table is carried or stands near (asked only of a bag with no weapon and the cobblestone).
 function weaponWanted (items, held, { table = () => false, wooden = false } = {}) {
-  if (!Array.isArray(items) || !unarmed({ items })) return false
+  if (!Array.isArray(items)) return false
   const wood = held('planks') + 4 * held('log')
   const stick = held('stick') >= 1 ? 0 : STICK_PLANKS, bench = () => table() ? 0 : TABLE_PLANKS
+  if (!unarmed({ items })) return weakBlade(items) && held('cobblestone') >= COBBLE && wood >= stick + bench() ? 'make' : false
   if (held('cobblestone') >= COBBLE) return wood >= stick + bench() ? 'make' : 'wood'
   if (!wooden) return false
   // No cobblestone (a fresh start, or a death that took it): a wooden sword of the wood carried, rather than none. Unarmed
@@ -33,4 +43,4 @@ function weaponWanted (items, held, { table = () => false, wooden = false } = {}
   return wooden && wood >= WOOD_SWORD_PLANKS + stick + bench() ? 'make_wooden' : false
 }
 
-module.exports = { weaponWanted }
+module.exports = { weaponWanted, weakBlade, WORN_USES }

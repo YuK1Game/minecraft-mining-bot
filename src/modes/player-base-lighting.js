@@ -17,18 +17,30 @@ function isNightClock (clock) {
   return Number.isFinite(tod) && tod >= 12000 && tod < 23500
 }
 
+// The base's plot: the old 7×7 house, or the Waterguard's 17×17 site (waterguard-site.js `siteBounds`). Centred on the
+// old house, the grid lit the Waterguard's south-east corner only and left its north side dark, where the zombies of
+// 2026-12-03 07:15-07:59 JST came from. The radius grows with the plot.
+function footprint (origin) {
+  const site = require('./house/waterguard-site')
+  if (site.tagged(origin)) {
+    const b = site.siteBounds(origin)
+    return { ...b, minY: origin.y, maxY: origin.y + 9, cx: Math.floor((b.minX + b.maxX) / 2), cz: Math.floor((b.minZ + b.maxZ) / 2), grow: Math.ceil(Math.max(b.maxX - b.minX, b.maxZ - b.minZ) / 2) - 3 }
+  }
+  const x = Math.floor(origin.x), z = Math.floor(origin.z)
+  return { minX: x, maxX: x + 6, minZ: z, maxZ: z + 6, minY: origin.y, maxY: origin.y + 5, cx: x + 3, cz: z + 3, grow: 0 }
+}
+
 function insideFootprint (origin, cell) {
   if (!origin) return false
-  return cell.x >= origin.x && cell.x <= origin.x + 6 &&
-    cell.z >= origin.z && cell.z <= origin.z + 6 &&
-    cell.y >= origin.y && cell.y <= origin.y + 5
+  const b = footprint(origin)
+  return cell.x >= b.minX && cell.x <= b.maxX && cell.z >= b.minZ && cell.z <= b.maxZ && cell.y >= b.minY && cell.y <= b.maxY
 }
 
 // Deterministic 8-block grid points within horizontal radius 16 of the base center.
 function baseLightGrid (origin, { radius = BASE_LIGHT_RADIUS, spacing = BASE_LIGHT_SPACING } = {}) {
   if (!origin || ![origin.x, origin.y, origin.z].every(Number.isFinite)) return []
-  const cx = Math.floor(origin.x) + 3
-  const cz = Math.floor(origin.z) + 3
+  const { cx, cz, grow } = footprint(origin)
+  radius += grow
   const points = []
   const steps = Math.floor(radius / spacing)
   for (let gx = -steps; gx <= steps; gx++) {
@@ -81,8 +93,8 @@ function shouldLightSurface ({ feet, origin = null, clock = null, radius = BASE_
   if (!feet) return false
   if (isNightClock(clock)) return true
   if (origin && [origin.x, origin.z].every(Number.isFinite)) {
-    const cx = origin.x + 3, cz = origin.z + 3
-    if (Math.hypot(feet.x - cx, feet.z - cz) <= radius + 4) return true
+    const { cx, cz, grow } = footprint(origin)
+    if (Math.hypot(feet.x - cx, feet.z - cz) <= radius + grow + 4) return true
   }
   return false
 }

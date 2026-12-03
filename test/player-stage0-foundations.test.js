@@ -132,3 +132,14 @@ test('work-dispatcher: arbitrates active task names and isolates tick errors', (
   assert.deepEqual(errors, [['a', 'fail']])
   assert.equal(tickedB, 1)
 })
+
+// Live 2026-12-03 07:15-07:59 JST: the grid stood round the old 7×7 house's centre, the Waterguard's north side unlit.
+test('player-base-lighting: the grid is centred on the Waterguard\'s 17×17 site and keeps off its plot', () => {
+  const { ID, siteBounds } = require('../src/modes/house/waterguard-site')
+  const origin = { x: 100, y: 64, z: 200, blueprint: ID }
+  const b = siteBounds(origin), cx = Math.floor((b.minX + b.maxX) / 2), cz = Math.floor((b.minZ + b.maxZ) / 2)
+  const grid = baseLightGrid(origin)
+  assert.ok(grid.some(pt => pt.z < b.minZ) && grid.some(pt => pt.z > b.maxZ) && grid.some(pt => pt.x < b.minX) && grid.some(pt => pt.x > b.maxX), 'all four sides')
+  for (const pt of grid) assert.equal(Math.abs((pt.x - cx) % 8) + Math.abs((pt.z - cz) % 8), 0)
+  assert.equal(shouldLightSurface({ feet: { x: cx, y: 64, z: b.minZ - 12 }, origin }), true, 'north of the site')
+})

@@ -61,7 +61,9 @@ test('a stone sword is wanted with no weapon in the bag and the cobblestone for 
   assert.equal(want([pick(0, 'iron', 12), cobble, stack(7, 'oak_log', 1)], false), 'wood', 'four planks: the stick or the table')
   assert.equal(want([pick(0, 'iron', 12), cobble, stack(7, 'oak_log', 2)], false), 'make')
   // A weapon in the bag (the flight's reading: a sword, an axe, a bow), or no cobblestone for one.
-  for (const weapon of ['stone_sword', 'wooden_sword', 'iron_axe', 'bow']) assert.equal(want([stack(0, weapon, 1), cobble, sticks]), false, weapon)
+  for (const weapon of ['stone_sword', 'iron_axe']) assert.equal(want([stack(0, weapon, 1), cobble, sticks]), false, weapon)
+  // A wooden sword or a bow alone is mended into a stone sword with the parts carried (live 2026-12-03 07:15-07:59 JST).
+  for (const weapon of ['wooden_sword', 'bow']) assert.equal(want([stack(0, weapon, 1), cobble, sticks]), 'make', weapon)
   assert.equal(want([pick(0, 'iron', 12), stack(5, 'cobblestone', 1), sticks]), false)
   assert.equal(weaponWanted(null, () => 0), false)
   // The table is asked of a bag that wants a sword only (a scan of the blocks around the feet).
@@ -140,4 +142,17 @@ test('a sword that cannot be made is left after three counted tries, and the wor
   assert.equal(w.looks, looks + 60, 'every look is the work')
   assert.equal(w.swords(), 0)
   assert.equal(w.said(MADE).length, 0)
+})
+
+// Live 2026-12-03 07:15-07:59 JST: a wooden sword at 4 uses and 400 cobblestone carried; five deaths when it broke.
+test('a weak blade (wooden, golden or nearly worn) is replaced by a stone sword while the parts are carried', () => {
+  const sword = (name, left) => ({ slot: 0, name: full(name), count: 1, durabilityKnown: true, durabilityRemaining: left })
+  const bag = rows => ({ rows, held: name => count(name, rows) })
+  const ask = (rows, table = true) => { const b = bag(rows); return weaponWanted(b.rows, b.held, { table: () => table }) }
+  assert.equal(ask([sword('wooden_sword', 4), stack(1, 'cobblestone', 64), stack(2, 'stick', 2)]), 'make')
+  assert.equal(ask([sword('stone_sword', 5), stack(1, 'cobblestone', 64), stack(2, 'stick', 2)]), 'make', 'nearly worn')
+  assert.equal(ask([sword('stone_sword', 100), stack(1, 'cobblestone', 64), stack(2, 'stick', 2)]), false, 'a sound stone sword')
+  assert.equal(ask([sword('wooden_sword', 50), sword('iron_sword', 200), stack(1, 'cobblestone', 64), stack(2, 'stick', 2)]), false, 'a sound iron sword beside it')
+  assert.equal(ask([sword('wooden_sword', 4), stack(2, 'stick', 2)]), false, 'no cobblestone: the weak blade is kept, nothing is fetched for it')
+  assert.equal(ask([sword('wooden_sword', 4), stack(1, 'cobblestone', 64)], false), false, 'no wood for the stick and table: not fetched for an upgrade')
 })
