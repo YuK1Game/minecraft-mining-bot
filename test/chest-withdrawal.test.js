@@ -96,11 +96,13 @@ test('full, incompatible, unknown and invalid requests send no take and preserve
 })
 
 test('wrong ACK request, missing fresh side and replayed slot descriptors cannot confirm or invent a withdrawal', async t => {
-  for (const mode of ['wrong_ack', 'no_player', 'no_chest', 'replayed_player', 'replayed_chest']) await t.test(mode, async t => {
+  // A missing player slot alone is no longer fatal for plain items: the exact ACK plus a fresh chest slot confirm a
+  // partial take (live 2026-12-04, dcbebb7). It still fails closed with a replayed chest side or no chest side.
+  for (const mode of ['wrong_ack', 'no_chest', 'replayed_player', 'replayed_chest', 'no_player_replayed_chest']) await t.test(mode, async t => {
     const f = setup(t), pending = f.start()
     f.ack(mode === 'wrong_ack' ? { id: -503 } : {})
-    if (mode !== 'no_player') f.main(14, { ...f.source, count: 5, stack_id: 901 }, { replaying: mode === 'replayed_player' })
-    if (mode !== 'no_chest') f.chestSlot(3, { ...f.source, count: 59, stack_id: 902 }, { replaying: mode === 'replayed_chest' })
+    if (!mode.startsWith('no_player')) f.main(14, { ...f.source, count: 5, stack_id: 901 }, { replaying: mode === 'replayed_player' })
+    if (mode !== 'no_chest') f.chestSlot(3, { ...f.source, count: 59, stack_id: 902 }, { replaying: mode.endsWith('replayed_chest') })
     assert.equal(f.chest.snapshot().busy, true)
     f.chest.cancel('not enough actual receipt evidence'); await assert.rejects(pending)
     assert.equal(f.reconciliations.length, 0)
@@ -147,4 +149,14 @@ test('an already aborted request sends nothing and a receipt timeout leaves inve
   await assert.rejects(f.start(), /実際の完了/)
   assert.equal(f.chest.snapshot().inventoryUncertain, true)
   assert.equal(f.crafting.rawItem(14).count, 0)
+})
+
+test('a plain partial take whose player slot the server never sends is confirmed from the exact ACK and the fresh chest slot', async t => {
+  const f = setup(t), pending = f.start()
+  f.ack(); f.container()
+  const receipt = await pending
+  assert.equal(receipt.serverConfirmed, true)
+  assert.deepEqual([receipt.after.playerCount, receipt.after.chestCount], [5, 59])
+  assert.equal(receipt.inventoryEvidence, 'server_item_stack_response')
+  assert.equal(f.reconciliations.length, 1)
 })
