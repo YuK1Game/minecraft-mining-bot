@@ -32,6 +32,7 @@ function createWaterguardApproach (ctx, origin) {
   const layout = accessLayout(origin), shaftGround = { x: layout.column.x + 0.5, y: layout.bottom.y, z: layout.column.z + 0.5 }
   const collars = [[14, 5, 8], [13, 5, 9], [14, 5, 10]].map(at => centre(model.transform(at, origin)))
   const onCollar = at => collars.some(p => near(at, p))
+  const onLadderShaft = at => !!at && Math.floor(at.x) === layout.column.x && Math.floor(at.z) === layout.column.z && at.y > layout.bottom.y + 0.2 && at.y <= layout.roof.y + 1.2
   const constructionRoof = at => waterguardInside(origin, at) && at.y >= origin.y + 4 && at.y < origin.y + 6
   const ladderMove = request => ctx.runtime?.mineLadderMove?.(request, { signal: ctx.signal })
   const access = { origin, getBlock, getFeet: feet, walk: at => hands.walk(at), buildWalk: at => buildWalkTo(at), useDoor: position => ctx.operations.interactions.useDoor(position), useBlock: request => ctx.house.useBlock(request), ladderMove,
@@ -52,7 +53,7 @@ function createWaterguardApproach (ctx, origin) {
   }
   const ironDoorsPresent = () => [layout.outer, layout.inner].some(door => getBlock(door.step.position.x, door.step.position.y, door.step.position.z)?.name === 'minecraft:iron_door')
   const feetKey = at => at && [at.x, at.y, at.z].every(Number.isFinite) ? `${Math.round(at.x * 100)},${Math.round(at.y * 100)},${Math.round(at.z * 100)}` : null
-  const ORIGIN_STUCK = /Wait for a supported landing|starting footprint has no known safe support|current footprint has no known safe support|lacks bounded known support|Waterlogged\/secondary collision layers/
+  const ORIGIN_STUCK = /Wait for a supported landing|starting footprint has no known safe support|current footprint has no known safe support|lacks bounded known support|Waterlogged\/secondary collision layers|Settling exceeds the bounded vertical displacement/
   const blockedGates = new Set()
   const gateBlocked = name => { const k = feetKey(feet()); return !!k && blockedGates.has(`${name}@${k}`) }
   const originBlocked = () => gateBlocked('origin')
@@ -97,6 +98,14 @@ function createWaterguardApproach (ctx, origin) {
     stage = 'roof-down-outside'
     return buildWalkTo(layout.outer.outside)
   }
+  async function leaveShaftToGround () {
+    if (!onLadderShaft(feet())) return true
+    try {
+      if (!await hatch(true) || !await ladderTo(shaftGround) || !await hatch(false)) return false
+      preparedHatch = false
+      return groundWalk(layout.bottom)
+    } catch { return false }
+  }
   async function leaveCollar () {
     if (!onCollar(feet())) return true
     try {
@@ -112,6 +121,7 @@ function createWaterguardApproach (ctx, origin) {
     return false
   }
   async function leaveConstructionRoof () {
+    if (onLadderShaft(feet())) return leaveShaftToGround()
     return await walkCollar() && leaveCollar()
   }
   async function climbConstructionRoof (target) {
@@ -131,7 +141,7 @@ function createWaterguardApproach (ctx, origin) {
     // is substituted for a server block in that search.
     if (step.position.y < origin.y + 5 || standable(getBlock, layout.roof) || !model.standing(layout.hatch, getBlock)) return true
     if (constructionRoof(feet())) {
-      if (!await walkCollar()) return false
+      if (!onLadderShaft(feet()) && !await walkCollar()) return false
       preparedHatch = await hatch(true); return preparedHatch
     }
     if (ironDoorsPresent() && !waterguardRoom(origin, feet()) && !await crossWaterguard({ ...access, direction: 'enter' })) return false
@@ -140,6 +150,7 @@ function createWaterguardApproach (ctx, origin) {
     return preparedHatch
   }
   async function finish () {
+    if (onLadderShaft(feet())) return leaveShaftToGround()
     if (constructionRoof(feet())) return await leaveConstructionRoof() || downOutside()
     if (!preparedHatch) return true
     if (!await groundWalk(shaftGround) || !await hatch(false)) return false
@@ -151,6 +162,30 @@ function createWaterguardApproach (ctx, origin) {
     if (cancelled() || !feet() || !standable(getBlock, target)) return false
     if (near(feet(), target)) return true
     if (onCollar(target) && onCollar(feet())) return await hatch(true) && ladderTo(target)
+    const targetRoof = waterguardInside(origin, target) && target.y >= origin.y + 6
+    // Already hanging in the ladder shaft or its open hatch: ordinary walks and dig-and-stack plans fail from the
+    // ladder cell (Settling exceeds the bounded vertical displacement / NO_BUILD_ROUTE), and leaveConstructionRoof
+    // tried to walk sideways onto a collar first (live 2026-12-03 21:36 JST, feet (15339.5, 84.0, 11514.7) over
+    // ladder (15339, 83, 11514) inside open hatch (15339, 84, 11514)). Dismount directly by the ladder.
+    if (onLadderShaft(feet())) {
+      stage = 'shaft-exit'
+      if (gateBlocked(stage)) return false
+      const before = feetKey(feet())
+      let left = false
+      if (targetRoof && standable(getBlock, layout.roof)) {
+        left = await hatch(true) && await ladderTo(layout.roof)
+        if (left) preparedHatch = true
+      } else if (constructionRoof(target)) {
+        if (await hatch(true)) {
+          for (const at of receivedCollars(target)) {
+            if (await ladderTo(at)) { left = true; preparedHatch = true; break }
+          }
+        }
+      }
+      if (!left) left = await leaveShaftToGround()
+      if (!left) { noteGateFailure(stage, before); return false }
+      if (near(feet(), target)) return true
+    }
     if (constructionRoof(feet())) {
       if (constructionRoof(target) && (await groundWalk(target) || await buildWalkTo(target))) return true
       stage = 'leave-roof'
@@ -158,7 +193,6 @@ function createWaterguardApproach (ctx, origin) {
       const before = feetKey(feet())
       if (!await leaveConstructionRoof() && !await downOutside()) { noteGateFailure('leave-roof', before); return false }
     }
-    const targetRoof = waterguardInside(origin, target) && target.y >= origin.y + 6
     const currentRoof = waterguardInside(origin, feet()) && feet().y >= origin.y + 6
     stage = 'roof-down'
     if (currentRoof && !targetRoof) {
