@@ -20,10 +20,14 @@ const key = p => `${p.x},${p.y},${p.z}`
 
 const REACH = 16, BELOW = 8, ABOVE = 24
 const step = position => ({ id: `sweep:${key(position)}`, kind: 'cut', position, cells: [position], component: 'site.sweep', stage: 'B4' })
+const plugged = (position, getBlock) => holdsWater(position, getBlock) ? { ...step(position), plug: true } : step(position)
 const unprotected = block => !block.protected && !block.protectionSource
-// A temporary block that holds water back stays: beside a water source or a waterlogged wall/stair, taking it lets the
-// water out of the base's wall (live 2026-12-05 02:35-02:57 JST: dirt (15342,80,11521) against the waterlogged porch
-// wall (15341,80,11521) was refused 「対象の隣に液体・落下ブロックなどがあります。」 every ten minutes).
+// A temporary block that holds water back is swapped, not left: beside a water source or a waterlogged wall/stair,
+// taking it alone lets the water out of the base's wall (live 2026-12-05 02:35-02:57 JST: dirt (15342,80,11521) against
+// the waterlogged porch wall (15341,80,11521) was refused 「対象の隣に液体・落下ブロックなどがあります。」 every ten
+// minutes). It is cut as the build's opener cuts (a waterlogged neighbour allowed) and cobblestone, the wall's own
+// material, is set into the cell at once (the levelling's `ground` step, which places into flowing water). Coordinator
+// for the user, 2026-12-05 03:06 JST: every temporary block goes; one that holds water is replaced by a permanent one.
 const WATER = /^minecraft:(?:flowing_)?water$/
 const wet = block => block?.known === true && (WATER.test(block.name ?? '') || (block.extra ?? []).some(layer => WATER.test(layer?.name ?? '')))
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
@@ -55,7 +59,7 @@ function ledgerLeftovers (origin, getBlock, ledger, blueprint) {
     const block = getBlock(entry.position.x, entry.position.y, entry.position.z)
     if (block?.known !== true) continue
     if (block.name !== entry.name || blueprint.has(key(entry.position))) { try { ledger.drop(entry.position) } catch {} continue }
-    if (unprotected(block) && !holdsWater(entry.position, getBlock)) out.push(step(entry.position))
+    if (unprotected(block)) out.push(plugged(entry.position, getBlock))
   }
   return out
 }
@@ -70,8 +74,8 @@ function scaffoldLeftovers (origin, getBlock, ledger = null) {
       const position = { x: column.x, y, z: column.z }
       if (blueprint.has(key(position))) continue
       const block = getBlock(position.x, y, position.z)
-      if (block?.known !== true || !SCAFFOLD.test(block.name ?? '') || !unprotected(block) || seen.has(`sweep:${key(position)}`) || holdsWater(position, getBlock)) continue
-      out.push(step(position))
+      if (block?.known !== true || !SCAFFOLD.test(block.name ?? '') || !unprotected(block) || seen.has(`sweep:${key(position)}`)) continue
+      out.push(plugged(position, getBlock))
     }
   }
   return out.sort((a, b) => b.position.y - a.position.y)
@@ -79,10 +83,39 @@ function scaffoldLeftovers (origin, getBlock, ledger = null) {
 
 // The next leftover to take: the highest, then the nearest; three failed tries rest a cell for RETRY_MS.
 const RETRY_MS = 10 * 60000
-function nextLeftover (origin, getBlock, feet, failures = {}, now = Date.now(), ledger = null) {
+function nextLeftover (origin, getBlock, feet, failures = {}, now = Date.now(), ledger = null, { plugs = true } = {}) {
   const rested = step => (failures[step.id]?.tries ?? 0) >= 3 && now - (failures[step.id]?.at ?? 0) < RETRY_MS
   const far = s => feet ? Math.hypot(s.position.x + 0.5 - feet.x, s.position.y + 0.5 - feet.y, s.position.z + 0.5 - feet.z) : 0
-  return scaffoldLeftovers(origin, getBlock, ledger).filter(step => !rested(step)).sort((a, b) => b.position.y - a.position.y || far(a) - far(b))[0] ?? null
+  return scaffoldLeftovers(origin, getBlock, ledger).filter(step => !rested(step) && (plugs || !step.plug)).sort((a, b) => b.position.y - a.position.y || far(a) - far(b))[0] ?? null
 }
 
-module.exports = { scaffoldLeftovers, nextLeftover, around, holdsWater, SCAFFOLD, RETRY_MS, REACH }
+const COBBLE = 'minecraft:cobblestone'
+const held = (inventory, name) => (inventory?.items ?? []).filter(item => item?.name === name).reduce((sum, item) => sum + (item.count ?? 0), 0)
+
+// One step of the sweep for the finished base: a cell left open by a swap gets its cobblestone first, then the next
+// leftover is cut (and, holding water, swapped). Returns { done, reason, code } or null when nothing is left.
+async function sweepOnce (ctx, state, execute, opts) {
+  const ledger = ctx.shared?.scaffoldLedger, origin = state.origin, base = { origin, dependencies: [], expectedCells: [], look: null }
+  const seal = async position => execute(ctx, { ...base, id: `ground:${key(position)}`, kind: 'ground', item: 'cobblestone', nativeItem: COBBLE, position, cells: [position], component: 'site.sweep', stage: 'B4' }, opts)
+  if (state.plugPending) {
+    const at = state.plugPending, out = await seal(at)
+    if (out?.status === 'completed') { delete state.plugPending; return { done: true, code: 'WATERGUARD_SCAFFOLD_PLUG', reason: `水をせき止めていた仮ブロックの跡 (${at.x}, ${at.y}, ${at.z}) に丸石を置きました。` } }
+    return { done: false, code: out?.code ?? 'WATERGUARD_SCAFFOLD_PLUG_BLOCKED', reason: out?.reason ?? `仮ブロックの跡 (${at.x}, ${at.y}, ${at.z}) へ丸石を置き直します。` }
+  }
+  const next = nextLeftover(origin, ctx.getBlock, ctx.getFeet(), state.failures, Date.now(), ledger, { plugs: held(ctx.getInventory?.(), COBBLE) > 0 })
+  if (!next) return null
+  const out = await execute(ctx, { ...next, ...base, ...(next.plug ? { waterguardOpener: true } : {}) }, opts)
+  if (out?.status !== 'completed') {
+    state.failures[next.id] = { tries: Math.min(3, (state.failures[next.id]?.tries ?? 0) + 1), code: out?.code, at: Date.now() }
+    return { done: false, code: out?.code ?? 'WATERGUARD_SCAFFOLD_SWEEP_BLOCKED', reason: out?.reason ?? '施工で積んだ仮ブロックへの足場と視線を確認します。' }
+  }
+  delete state.failures[next.id]
+  try { ledger?.drop(next.position) } catch { /* read again on the next look */ }
+  if (!next.plug) return { done: true, code: 'WATERGUARD_SCAFFOLD_SWEEP', reason: '施工で積んだ仮ブロックを撤去しました。' }
+  state.plugPending = { ...next.position }
+  const sealed = await seal(next.position)
+  if (sealed?.status === 'completed') { delete state.plugPending; return { done: true, code: 'WATERGUARD_SCAFFOLD_PLUG', reason: `水をせき止めていた仮ブロック (${next.position.x}, ${next.position.y}, ${next.position.z}) を丸石に置き換えました。` } }
+  return { done: false, code: sealed?.code ?? 'WATERGUARD_SCAFFOLD_PLUG_BLOCKED', reason: sealed?.reason ?? '仮ブロックの跡へ丸石を置き直します。' }
+}
+
+module.exports = { sweepOnce, scaffoldLeftovers, nextLeftover, around, holdsWater, SCAFFOLD, RETRY_MS, REACH }
