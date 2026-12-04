@@ -31,7 +31,12 @@ test('shut in the inner door\'s cell, the crossing presses a button it reaches a
   const { w, options, layout } = scene()
   assert.equal(await crossWaterguard({ ...options, direction: 'enter' }), true)
   assert.equal(w.pressed.length, 1)
-  assert.deepEqual(w.walks[0], layout.inner.inside, 'no walk to the near side first')
+  // Off the cell's centre (0.49, 0.71) it first steps to the centre, where the swinging panel cannot touch it, then
+  // walks on into the room: never back to the near side.
+  const door = layout.inner.step.position
+  assert.deepEqual(w.walks[0], { x: door.x + 0.5, y: door.y, z: door.z + 0.5 }, 'to the centre of the door cell first')
+  assert.deepEqual(w.walks.at(-1), layout.inner.inside, 'no walk to the near side first')
+  assert.ok(!w.walks.some(at => at.x === layout.inner.outside.x && at.z === layout.inner.outside.z))
 })
 
 test('when this side\'s button is not reached the other one is pressed', async () => {
@@ -81,43 +86,6 @@ test('when the plain walk cannot reach the door\'s near side, the dig-and-stack 
   assert.deepEqual(w.feet, layout.outer.outside)
 })
 
-// Live 2026-12-04 11:15-11:30 JST: standing inside the outer iron door cell (15341, 79..80, 11519) at z=11519.6,
-// pressing the button swung the door panel onto the south edge (z=[0.8125, 1]), overlapping the player's own edge
-// (z+0.3=11519.9) by 0.0875. Navigation refused the origin with NAVIGATION_ORIGIN_UNSUPPORTED ~300 times in 10 minutes.
-test('opening the outer iron door onto the player\'s own edge still plans and steps out of the doorway, while closed or wall overlaps stay refused', () => {
-  const { createNavigator } = require('../src/movement/navigation')
-  const { waterguardWorld } = require('./helpers/waterguard-world')
-  const f = waterguardWorld({ rotation: 0 }), layout = accessLayout(f.origin)
-  const door = layout.outer.step.position
-  for (const cell of layout.outer.step.cells) {
-    const prev = f.getBlock(cell.x, cell.y, cell.z)
-    f.set(cell, { ...prev, properties: { ...prev.properties, door_hinge_bit: 0 } })
-  }
-  const navigator = createNavigator({ world: { getBlock: f.getBlock } })
-  const poseAt = feet => navigator.physics.fromServer({ position: { ...feet, y: feet.y + 1.62 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' })
-  const feet = { x: door.x + 0.4, y: door.y, z: door.z + 0.6 }
-
-  // Closed door: never bypass the closed panel.
-  assert.equal(navigator.plan(poseAt(feet), layout.outer.outside).ready, false)
-
-  // Open door: south panel [0.8125, 1] overlaps feet.z + 0.3 = 0.9; initial connector leaves the doorway cleanly.
-  f.setOpen(layout.outer.step, true)
-  const pose = poseAt(feet)
-  const route = navigator.plan(pose, layout.outer.outside)
-  assert.equal(route.ready, true, route.reason)
-  const stepper = navigator.createStepper(route, pose, { maxTicks: 240, sprint: false })
-  let frame
-  for (let i = 0; i < 240; i++) {
-    frame = stepper.next()
-    if (frame.phase !== 'moving') break
-  }
-  assert.equal(frame.phase, 'awaiting_server_confirmation', frame.reason)
-  assert.ok(Math.hypot(frame.predictedState.position.x - layout.outer.outside.x, frame.predictedState.position.z - layout.outer.outside.z) < 0.3)
-
-  // Solid wall overlap (south cobblestone at door.z + 1) must remain refused even while the door is open.
-  assert.equal(navigator.plan(poseAt({ x: door.x + 0.4, y: door.y, z: door.z + 0.8 }), layout.outer.outside).ready, false)
-})
-
 test('shut in the outer door cell beside a flooded porch passes allowWater when the footprint touches adjacent water', async () => {
   const { w, options, layout } = scene()
   const outer = layout.outer.step.position
@@ -152,4 +120,31 @@ test('shut in the outer door cell beside a flooded porch passes allowWater when 
   assert.equal(w.pressed.length, 1)
   assert.equal(walkOptions[0]?.allowWater, true)
   assert.deepEqual(w.feet, layout.outer.outside)
+})
+
+// Live 2026-12-04 11:19-11:29 JST: in the outer door's cell at (0.4, 0.6) of it, the opened panel lay over the Bot's
+// edge and no walk out started. From that spot the navigator reaches the cell's centre with the door shut, and from
+// the centre walks out through the open door, the panel never touching the body.
+test('in the outer door cell the centre is reached shut and the way out is walked open from it', () => {
+  const { createNavigator } = require('../src/movement/navigation')
+  const { waterguardWorld } = require('./helpers/waterguard-world')
+  const f = waterguardWorld({ rotation: 0 }), layout = accessLayout(f.origin)
+  const door = layout.outer.step.position
+  // Hinged as live, so that the open panel lies on the side the Bot stood against.
+  for (const cell of layout.outer.step.cells) { const prev = f.getBlock(cell.x, cell.y, cell.z); f.set(cell, { ...prev, properties: { ...prev.properties, door_hinge_bit: 0 } }) }
+  const navigator = createNavigator({ world: { getBlock: f.getBlock } })
+  const poseAt = feet => navigator.physics.fromServer({ position: { ...feet, y: feet.y + 1.62 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' })
+  const walk = (from, to) => {
+    const pose = poseAt(from), route = navigator.plan(pose, to)
+    assert.equal(route.ready, true, route.reason)
+    const stepper = navigator.createStepper(route, pose, { maxTicks: 240, sprint: false })
+    let frame
+    for (let i = 0; i < 240; i++) { frame = stepper.next(); if (frame.phase !== 'moving') break }
+    assert.equal(frame.phase, 'awaiting_server_confirmation', frame.reason)
+    assert.ok(Math.hypot(frame.predictedState.position.x - to.x, frame.predictedState.position.z - to.z) < 0.3)
+  }
+  const centre = { x: door.x + 0.5, y: door.y, z: door.z + 0.5 }
+  walk({ x: door.x + 0.4, y: door.y, z: door.z + 0.6 }, centre)
+  f.setOpen(layout.outer.step, true)
+  walk(centre, layout.outer.outside)
 })

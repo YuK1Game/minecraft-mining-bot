@@ -28,14 +28,4 @@ function openDoorCell (getBlock, x, y, z) {
   return isHingedDoor(below) && !upper(below) && isOpen(below)
 }
 
-// Lower cell { x, y, z } when the player's feet stand inside a received open hinged door
-// (both halves received and open_bit set), or null otherwise.
-function openDoorFootCell (getBlock, position) {
-  if (!position) return null
-  const x = Math.floor(position.x), y = Math.floor(position.y + 1e-6), z = Math.floor(position.z)
-  if (!openDoorCell(getBlock, x, y, z)) return null
-  const lowerY = upper(getBlock(x, y, z)) ? y - 1 : y
-  return openDoorCell(getBlock, x, lowerY, z) && openDoorCell(getBlock, x, lowerY + 1, z) ? { x, y: lowerY, z } : null
-}
-
-module.exports = { isDoor, isOpen, openDoorCell, openDoorFootCell }
+module.exports = { isDoor, isOpen, openDoorCell }

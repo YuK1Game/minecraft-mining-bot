@@ -134,8 +134,20 @@ async function crossDoor (ctx, door, other, entering) {
   // open. A powered/stuck/unknown opposite door keeps the passage stopped.
   const isolated = () => ['closed', 'absent'].includes(doorState(ctx.getBlock, other.step))
   if (!await waitFor(isolated, ctx)) return fail('もう一方の扉が閉まりません')
+  // Shut in the door's cell off its centre, the opening panel swings over the Bot's own edge and no walk starts from
+  // there: 「通り抜けられません」 about 300 times in ten minutes (live 2026-12-04 11:19-11:29 JST, feet (15341.4, 80.6,
+  // 11519.6) in the outer door (15341, 79, 11519)). From the cell's centre neither the closed nor the open panel
+  // (3/16 of a block) touches the 0.6-wide body, so it steps there before pressing. Best effort: a refused step still
+  // presses.
+  const centreIn = () => ({ ...centred(door.step.position), y: ctx.getFeet()?.y ?? door.step.position.y })
+  const recentre = async () => {
+    const at = ctx.getFeet(), c = centreIn()
+    if (!shutIn || !inDoor() || !at || Math.hypot(at.x - c.x, at.z - c.z) <= 0.08) return
+    try { await (wetWalk(c) ? ctx.walk(c, { allowWater: true }) : ctx.walk(c)) } catch { /* pressed from where it stands */ }
+  }
   for (let attempt = 0; attempt < 2 && !ctx.aborted(); attempt++) {
     if (state() !== 'open') {
+      await recentre()
       // Inner: button 1 is in the room. Outer: button 3 is outside.
       const index = door.step.assemblyId === 'outer-door' ? entering ? 0 : 1 : entering ? 1 : 0
       // From the door's own cell either button will do: the one of this side first, then the other.
