@@ -450,9 +450,11 @@ function createMovement ({ client, getState, world, startGame, startGameReceived
     if (collisionWaypoint !== frame.waypointIndex) { collisionFrames = 0; collisionWaypoint = frame.waypointIndex }
     if (frame.predictedState.isCollidedHorizontally) collisionFrames++
     else collisionFrames = 0
-    // Swimming toward a known bank can legitimately press against its side
-    // while buoyancy and the model's liquid-exit impulse lift the player.
-    const collisionLimit = frame.waypoint?.action === 'swim' && status.allowWater ? 40 : frame.waypoint?.action === 'jump' ? 12 : 4
+    // Swimming toward a known bank or settling in flowing water (where
+    // frame.waypoint is null at index === waypoints.length) can legitimately
+    // press against a side wall while current or buoyancy acts on the body.
+    const settlingInWater = status.allowWater && frame.waypoint == null && (frame.predictedState.isInWater === true || status.route?.waypoints?.at(-1)?.medium === 'water')
+    const collisionLimit = settlingInWater ? 60 : frame.waypoint?.action === 'swim' && status.allowWater ? 40 : frame.waypoint?.action === 'jump' ? 12 : 4
     if (collisionFrames >= collisionLimit) throw new Error('Movement stopped at an unexpected persistent collision')
     const controls = frame.controls ?? {}
     const beforeGuard = performance.now()

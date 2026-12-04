@@ -15,6 +15,7 @@ const swim = require('./water-swim')
 const corner = require('./water-corner')
 
 const copy = value => structuredClone(value)
+const cloneState = state => ({ ...state, position: { ...state.position }, velocity: { ...state.velocity }, ...(state.controls ? { controls: { ...state.controls } } : {}) })
 const point = value => ({ x: value.x, y: value.y, z: value.z })
 // Live 2026-11-14 20:00: in a lake the shore was three blocks away and no
 // adjacent ledge existed; the tape may swim up to six blocks toward a ledge.
@@ -64,18 +65,24 @@ function * planWaterExitSteps ({ physics, initial, target, control = null }) {
   for (const via of corner.sides(physics, cell, top, feet)) tapes.push({ yaw: p => corner.aim(p, via, centre), ticks: VIA_TICKS, waterExit: { yaw: straight, via } })
   let unknown = null, lava = false
   for (const tape of tapes) {
-    let predicted = copy(initial)
+    let predicted = cloneState(initial)
     const frames = []
+    let anchor = predicted.position, stillTicks = 0
     try {
       for (let tick = 0; tick < tape.ticks; tick++) {
         if (control?.shouldYield()) yield
         const controls = { forward: true, jump: true }
         predicted = physics.step({ ...predicted, yaw: tape.yaw(predicted.position), pitch: 0 }, controls)
-        frames.push({ controls, state: copy(predicted) })
+        frames.push({ controls, state: cloneState(predicted) })
         if (predicted.isInLava) { lava ||= tape === tapes[0]; break }
         const p = predicted.position
         if (predicted.onGround && !predicted.isInWater && Math.floor(p.x) === cell.x && Math.floor(p.z) === cell.z && Math.abs(p.y - cell.y) < 1e-3) {
           return { ready: true, origin: point(initial.position), target: { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }, waypoints: [{ position: { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }, action: 'swim', medium: 'land' }], waterExit: tape.waterExit, exitFrames: frames, predictionOnly: true, serverConfirmed: false }
+        }
+        if (Math.hypot(p.x - anchor.x, p.z - anchor.z) >= 0.03 || Math.abs(p.y - anchor.y) >= 0.03) {
+          anchor = p; stillTicks = 0
+        } else if (predicted.isCollidedHorizontally && ++stillTicks >= 24) {
+          break
         }
       }
     } catch (error) { unknown ??= error.message }

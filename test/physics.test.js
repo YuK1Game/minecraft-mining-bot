@@ -557,10 +557,84 @@ test('allowWater navigation settles when stepping from the closed outer iron doo
     assert.ok(frame.steps < 80, `startX=${startX}: expected prompt settle, took ${frame.steps} ticks`)
   }
 
-  // Still water keeps the strict < 0.006 horizontal speed threshold; flowing water accepts bounded current drift.
+  // Still water keeps the strict < 0.006 horizontal speed threshold; flowing and falling water accept bounded current drift.
   const stillWaterBlock = { name: 'water', metadata: 0 }
   const flowingWaterBlock = { name: 'water', metadata: 2 }
+  const fallingWaterBlock = { name: 'water', metadata: 8 }
   const driftingState = { position: { x: 15340.5, y: 79, z: 11519.5 }, velocity: { x: 0.03, y: 0, z: 0 } }
   assert.equal(settledInWater(driftingState, { waterAt: () => ({ surfaceY: 80 }), geometryBlockAt: () => stillWaterBlock, allowWater: true }), false)
   assert.equal(settledInWater(driftingState, { waterAt: () => ({ surfaceY: 80 }), geometryBlockAt: () => flowingWaterBlock, allowWater: true }), true)
+  assert.equal(settledInWater(driftingState, { waterAt: () => ({ surfaceY: 80 }), geometryBlockAt: () => fallingWaterBlock, allowWater: true }), true)
+})
+
+// Live 2026-12-04 14:22-14:32 JST: walking to inner.outside (15338.5, 79, 11517.5) in the flooded porch failed with
+// 'Movement stopped at an unexpected persistent collision' because during water settling frame.waypoint is null,
+// dropping collisionLimit from 40 to 4 while flowing water pressed the body against the alcove wall.
+test('movement controller allows horizontal wall contact during water settling without aborting at 4 ticks', async () => {
+  const { createMovement } = require('../src/movement/movement')
+  const topSlab = () => ({
+    known: true,
+    name: 'minecraft:cobblestone_slab',
+    properties: { 'minecraft:vertical_half': 'top' },
+    extra: [{ known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }]
+  })
+  const bottomSlab = () => ({
+    known: true,
+    name: 'minecraft:cobblestone_slab',
+    properties: { 'minecraft:vertical_half': 'bottom' },
+    extra: [{ known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }]
+  })
+  const doorHalf = upper => ({
+    known: true,
+    name: 'minecraft:iron_door',
+    properties: { door_hinge_bit: 0, 'minecraft:cardinal_direction': 'east', open_bit: 0, upper_block_bit: upper },
+    extra: []
+  })
+  const world = {
+    getBlock: (x, y, z) => {
+      if (y < 78) return block('cobblestone')
+      if (y === 78) return topSlab()
+      if (y >= 82) return bottomSlab()
+      if (x === 15338 && z === 11516 && (y === 79 || y === 80)) return doorHalf(y - 79)
+      if (x === 15338 && z === 11517 && y === 79) return block('water', { liquid_depth: 2 })
+      if (x === 15338 && z === 11517 && y === 80) return block('stone_button', { facing_direction: 5, button_pressed_bit: 0 })
+      if (x === 15338 && z === 11518 && y === 79) return block('water', { liquid_depth: 1 })
+      if (x === 15337 && z === 11518 && y === 79) return block('water', { liquid_depth: 2 })
+      if (x === 15339 && z === 11518 && y >= 79 && y <= 81) return block('water', { liquid_depth: 8 })
+      if (x >= 15337 && x <= 15338 && z === 11518 && y >= 80 && y <= 81) return block('air')
+      return block('cobblestone')
+    },
+    revision: () => 1
+  }
+  const errors = []
+  const startedAt = Date.now()
+  const state = {
+    phase: 'spawned',
+    gameMode: 'survival',
+    health: 20,
+    dimension: 'overworld',
+    position: { x: 15337.5, y: 79 + 1.62, z: 11518.5 },
+    rotation: { yaw: 0, pitch: 0 },
+    positionSource: 'server_post_move',
+    positionUpdatedAt: startedAt
+  }
+  const movement = createMovement({
+    world,
+    version: '1.26.60',
+    allowWater: true,
+    startGame: { current_tick: 1000n },
+    startGameReceivedAt: startedAt,
+    clock: Date.now,
+    getState: () => structuredClone(state),
+    client: { queue: (name, packet) => ({ tick: packet.tick }) },
+    onError: err => errors.push(err)
+  })
+  movement.start({ x: 15338.5, y: 79, z: 11517.5 }, { allowWater: true, maxDistance: 8, maxTicks: 200 })
+  for (let i = 0; i < 40 && ['moving', 'settling'].includes(movement.snapshot().phase); i++) {
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  const snap = movement.snapshot()
+  movement.stop('test done')
+  assert.equal(errors.length, 0, errors[0]?.message)
+  assert.equal(snap.phase, 'awaiting_server_confirmation', snap.reason)
 })

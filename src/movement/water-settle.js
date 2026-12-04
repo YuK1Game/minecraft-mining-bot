@@ -16,7 +16,7 @@ function flowingWaterAt (geometryBlockAt, position) {
       for (let z = Math.floor(position.z - HALF_WIDTH + EPSILON); z <= Math.floor(position.z + HALF_WIDTH - EPSILON); z++) {
         for (let y = Math.floor(position.y + EPSILON); y <= Math.floor(position.y + HEIGHT - EPSILON); y++) {
           const block = geometryBlockAt({ x, y, z })
-          if (isWater(block) && Number.isInteger(block.metadata) && block.metadata > 0 && block.metadata < 8) return true
+          if (isWater(block) && Number.isInteger(block.metadata) && block.metadata > 0) return true
         }
       }
     }

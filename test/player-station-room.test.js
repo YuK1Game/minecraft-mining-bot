@@ -146,3 +146,40 @@ test('a walk to nearby ground that did not move the Bot is not asked again withi
   await placeStation(args)
   assert.equal(walks, 2, 'after a minute it is tried again')
 })
+
+// Live 2026-12-04 14:22-14:32 JST: standing in flooded porch water was matched by inPlant (empty hitbox, non-air),
+// logging 「草・落ち葉のマスからはかまどを置く床が見えないため…」 and walking to bareStance 280 times.
+test('standing in water is not treated as standing in grass or leaf litter', async () => {
+  const { placeStation } = require('../src/modes/station-room')
+  const getBlock = (x, y, z) => {
+    if (y <= 78) return { known: true, name: 'minecraft:cobblestone', boundingBox: 'block', extra: [] }
+    if (y === 79 && x >= 15337 && x <= 15340 && z >= 11517 && z <= 11519) return { known: true, name: 'minecraft:water', boundingBox: 'empty', properties: { liquid_depth: 2 }, extra: [] }
+    if (y === 79 && x === 15336) return { known: true, name: 'minecraft:cobblestone', boundingBox: 'block', extra: [] }
+    return { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  }
+  const feet = { x: 15337.5, y: 79, z: 11519.5 }
+  const logs = [], walks = []
+  await placeStation({
+    getBlock, feet, getFeet: () => feet,
+    hands: { walk: async to => { walks.push(to); return false }, canMine: () => false },
+    place: async () => false, log: line => logs.push(line), label: 'かまど'
+  })
+  assert.equal(logs.some(line => line.includes('草・落ち葉のマスからは')), false)
+  assert.equal(walks.some(to => Math.floor(to.x) === 15334), false)
+})
+
+test('a bareStance walk from a plant that does not move the Bot backs off instead of looping', async () => {
+  const { placeStation } = require('../src/modes/station-room')
+  const getBlock = (x, y, z) => {
+    if (y <= 63) return { known: true, name: 'minecraft:grass_block', boundingBox: 'block', extra: [] }
+    if (x === 80 && y === 64 && z === 80) return { known: true, name: 'minecraft:leaf_litter', boundingBox: 'empty', extra: [] }
+    return { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  }
+  const feet = { x: 80.5, y: 64, z: 80.5 }
+  let walks = 0, clock = 2_000_000
+  const args = { getBlock, feet, getFeet: () => feet, now: () => clock, hands: { walk: async () => { walks++; return false }, canMine: () => false }, place: async () => false, label: 'かまど' }
+  assert.equal(await placeStation(args), null)
+  assert.equal(walks, 1)
+  assert.equal(await placeStation(args), null)
+  assert.equal(walks, 1, 'bareStance is not retried immediately when the Bot did not move')
+})
