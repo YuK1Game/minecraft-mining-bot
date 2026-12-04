@@ -484,7 +484,7 @@ test('ensureShaft places a ladder at every dug cell before digging the next cell
   assert.deepEqual(events, ['ladder:70', 'dig:69', 'ladder:69', 'dig:68', 'ladder:68', 'dig:67', 'ladder:67', 'dig:66', 'ladder:66'])
 })
 
-test('ensureShaft refuses to descend from above a multi-block unladdered gap and never falls into it', async t => {
+test('ensureShaft from above a multi-block unladdered gap crosses to the lower rung, repairs the gap, and finishes the shaft', async t => {
   const w = createMineWorld(t), shaft = w.plan.shaft
   w.branch.request = { resource: 'diamond', targetHeld: 3, layer: 'lower', requester: 'test' }
   w.branch.shaft = { depth: shaft.topY, entry: true, landings: {} }
@@ -494,13 +494,14 @@ test('ensureShaft refuses to descend from above a multi-block unladdered gap and
   for (let y = 62; y <= 65; y++) w.put({ x: shaft.ladder.x, y, z: shaft.ladder.z }, 'ladder', { facing_direction: shaft.ladder.face })
   w.setFeet(topStand(w.plan))
 
-  const walksBefore = w.walks.length, climbsBefore = w.climbs.length, digsBefore = w.digs.length
   const out = await ensureShaft(w.ctx, w.branch, 'lower')
-  assert.equal(out.code, 'MINE_SHAFT_UNLADDERED_GAP', JSON.stringify(out))
-  assert.equal(w.walks.length, walksBefore)
-  assert.equal(w.climbs.length, climbsBefore)
-  assert.equal(w.digs.length, digsBefore)
-  assert.equal(w.feet().y, shaft.topY)
+  assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
+  assert.equal(w.branch.shaft.landings.lower, true)
+  for (let y = 60; y <= shaft.topY; y++) {
+    assert.equal(w.getBlock(shaft.ladder.x, y, shaft.ladder.z).name, 'minecraft:ladder', `Y${y} must have a ladder`)
+  }
+  const ladders = w.places.filter(p => p.name === 'minecraft:ladder').map(p => p.position.y)
+  assert.deepEqual(ladders, [66, 67, 68, 69, 61, 60])
 })
 
 test('long shaft logs ladder placement progress in bounded ranges instead of one line per rung', async t => {

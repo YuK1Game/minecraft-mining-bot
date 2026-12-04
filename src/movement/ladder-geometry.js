@@ -153,14 +153,18 @@ function ladderPlan (request, getBlock, physics) {
   const fromRungY = midLadder ? Math.floor(from.y + 1e-7) : climbFromY
   const toRungY = targetOnLadder ? Math.floor(to.y + 1e-7) : climbToY
   const minY = Math.floor(Math.min(fromRungY, toRungY) + 1e-5), maxY = Math.ceil(Math.max(fromRungY, toRungY) - 1e-5)
-  // One lost rung may be dropped through on the way down, to mend it from the rung below (mine-shaft.js): the cell is
-  // received air between two rungs of the same face, so the fall is one block onto the ladder (live 2026-11-29 14:30
-  // JST, the rung and its wall at Y65 gone; the wall could not be seen from Y66 through that ladder's own plate).
+  // Missing rung(s) may be dropped through on the way down, to mend them from the rung below (mine-shaft.js):
+  // every gap cell must be received air strictly between the verified upper and lower rungs of the same face,
+  // so the Bot lands on an installed rung (zero fall damage) and never into an unverified void.
   const gaps = new Set()
-  const gap = Array.isArray(request?.gapRungs) && request.gapRungs.length === 1 && Number.isSafeInteger(request.gapRungs[0]) ? request.gapRungs[0] : null
-  const cellAt = y => getBlock(column.x, y, column.z)
-  if (gap !== null && origin.y > to.y && gap > minY && gap < maxY && cellAt(gap)?.known === true && cellAt(gap).name === 'minecraft:air' &&
-    ladderAt(getBlock, { ...column, y: gap + 1 }) && ladderAt(getBlock, { ...column, y: gap - 1 })) gaps.add(gap)
+  if (Array.isArray(request?.gapRungs) && origin.y > to.y && request.gapRungs.length > 0) {
+    const requested = request.gapRungs.filter(y => Number.isSafeInteger(y))
+    const cellAt = y => getBlock(column.x, y, column.z)
+    if (requested.length === request.gapRungs.length && requested.every(y => y > minY && y < maxY && cellAt(y)?.known === true && cellAt(y).name === 'minecraft:air') &&
+      ladderAt(getBlock, { ...column, y: minY }) && ladderAt(getBlock, { ...column, y: maxY })) {
+      for (const y of requested) gaps.add(y)
+    }
+  }
   let facing = null
   for (let y = minY; y <= maxY; y++) {
     if (gaps.has(y)) continue
