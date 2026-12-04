@@ -676,3 +676,26 @@ test('a wall ore of a far finished section is found by the rotating sweep from i
   w.ctx.shared.mineFarVeinSweep=0
   assert.equal(look(),null,'not from outside the layer')
 })
+
+// Owner 2026-12-05 07:36 JST: two diamonds at (15332,-55/-54,11520) stood behind the torch of lower:branch-29-left; the
+// torch's wall was the lighting's and no pocket was opened. The ore is taken with the torch and the torch put back.
+test('an ore a corridor torch hangs on is taken and the torch is put back when the pocket is closed',async t=>{
+  const {torchSupportOf}=require('../src/modes/mining/mine-geometry')
+  const w=createMineWorld(t);await upper(w)
+  const steps=mineSteps(w.plan,{layer:'upper'}),progress=w.branch.progress.upper
+  let lit=null
+  for(const step of steps.slice(0,progress.cursor).filter(s=>s.kind==='main'))for(const torch of stepCells(w.plan,step).torch)if(!lit && w.getBlock(torch.position.x,torch.position.y,torch.position.z).name==='minecraft:torch')lit={step,torch,cells:stepCells(w.plan,step)}
+  assert.ok(lit,'a placed corridor torch')
+  const support=lit.torch.support,base={...support,y:support.y-1}
+  assert.equal(torchSupportOf(w.plan,support).stepId,lit.step.id)
+  w.put(support,'diamond_ore');w.put(base,'diamond_ore')
+  w.onMine(p=>{if(p.x===support.x && p.y===support.y && p.z===support.z)w.put(lit.torch.position,'air')})
+  w.branch.request={resource:'diamond',targetHeld:5,layer:'upper',requester:'torch-test'}
+  w.setFeet(lit.cells.stand)
+  let out=await workVein(w.ctx,w.branch,lit.cells)
+  for(let i=0;i<12 && w.branch.vein;i++)out=await workVein(w.ctx,w.branch,lit.cells)
+  assert.equal(w.branch.vein,undefined,JSON.stringify({out,last:w.lines.slice(-4)}))
+  assert.ok(held(w,'diamond')>=2,String(held(w,'diamond')))
+  for(const p of [support,base])assert.ok(['minecraft:cobblestone','minecraft:cobbled_deepslate'].includes(w.getBlock(p.x,p.y,p.z).name),w.getBlock(p.x,p.y,p.z).name)
+  assert.equal(w.getBlock(lit.torch.position.x,lit.torch.position.y,lit.torch.position.z).name,'minecraft:torch')
+})

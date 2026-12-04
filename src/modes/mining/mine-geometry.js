@@ -181,6 +181,17 @@ function lightingReservations (plan) {
 
 const isMineTorchTarget = (plan, p) => lightingReservations(plan).undergroundTargets.has(key(p))
 
+// The torch a wall cell holds up, with the step whose finish places it: { torch, stepId } or null.
+const supportsByPlan = new WeakMap()
+function torchSupportOf (plan, p) {
+  if (!supportsByPlan.has(plan)) {
+    const map = new Map()
+    for (const step of mineSteps(plan)) for (const torch of stepCells(plan, step).torch) if (!map.has(key(torch.support))) map.set(key(torch.support), { torch, stepId: step.id })
+    supportsByPlan.set(plan, map)
+  }
+  return integer(p) ? supportsByPlan.get(plan).get(key(p)) ?? null : null
+}
+
 function classifyMineCell (plan, p) {
   if (!integer(p)) return { allowedDig: false, protected: true, role: 'invalid' }
   if (plan.shaft.columns.some(c => c.x === p.x && c.z === p.z) && p.y >= plan.shaft.bottomY - 1 && p.y <= plan.shaft.topY + 2) return { allowedDig: false, protected: true, role: 'shaft' }
@@ -215,4 +226,4 @@ function upgradeMineGeometry (plan, { width = MAX_SIDE, length = MAX_SIDE } = {}
   return upgraded
 }
 
-module.exports = { createMineGeometry, extendMineGeometry, upgradeMineGeometry, mineSteps, stepCells, classifyMineCell, isMineTorchTarget, shaftSurfaceLayout, point, local, lineLength, segmentPoint, defaultDropEstimate, DIRECTIONS, MAX_SHAFT_DEPTH, MAX_SIDE, MAX_STORAGE_PAIRS, key }
+module.exports = { createMineGeometry, extendMineGeometry, upgradeMineGeometry, mineSteps, stepCells, classifyMineCell, isMineTorchTarget, torchSupportOf, shaftSurfaceLayout, point, local, lineLength, segmentPoint, defaultDropEstimate, DIRECTIONS, MAX_SHAFT_DEPTH, MAX_SIDE, MAX_STORAGE_PAIRS, key }

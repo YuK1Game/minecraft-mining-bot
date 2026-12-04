@@ -1,11 +1,11 @@
 'use strict'
 
-const { classifyMineCell, stepCells } = require('./mine-geometry')
+const { classifyMineCell, stepCells, mineSteps, torchSupportOf } = require('./mine-geometry')
 const { at, air, open, solid, standY, key, centre, live, inventory, count, fillCount, received, save, scope, blocked, stopped, results } = require('./mine-common')
 const { digCell, inspectDig, walkCell } = require('./mine-excavate')
 const { fillCell } = require('./mine-shaft')
 const { cellRest } = require('../supply-cell-rest')
-const { pocketOf,isMineNaturalBlock,closedCells } = require('./mine-vein-geometry')
+const { pocketOf,isMineNaturalBlock,closedCells,veinCell } = require('./mine-vein-geometry')
 const {prepareVeinReturn}=require('./mine-vein-access')
 const {insideMine}=require('./mine-location')
 const {veinFillOrder,veinCellClosed}=require('./mine-vein-fill')
@@ -44,8 +44,8 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
     if(Math.abs(dx)+Math.abs(dz)>radius)continue
     const p={x:anchor.x+dx,y:layer.y+dy,z:anchor.z+dz},b=at(ctx,p)
     if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p))continue
-    const role=classifyMineCell(plan,p),pocket=pocketOf(plan,{layer:layer.id,anchor,position:p,frontier})
-    if(!pocket || role.protected || role.role!=='vein_candidate' && !closedCells(plan).has(key(p)))continue
+    const pocket=pocketOf(plan,{layer:layer.id,anchor,position:p,frontier,read:q=>at(ctx,q)})
+    if(!pocket || !veinCell(plan,p,b))continue
     if(![pocket.head,pocket.base].every(cell=>canHarvest(ctx,at(ctx,cell))))continue
     const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
     const requested=Boolean(requestedRe?.test(bare(b.name)))
@@ -77,7 +77,7 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
     if(Math.abs(dx)+Math.abs(dz)>radius)continue
     const p={x:anchor.x+dx,y:layer.y-1,z:anchor.z+dz},b=at(ctx,p)
     if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(ctx,b))continue
-    const role=classifyMineCell(plan,p),pocket=pocketOf(plan,{layer:layer.id,anchor,position:{...p,y:layer.y},frontier})
+    const role=classifyMineCell(plan,p),pocket=pocketOf(plan,{layer:layer.id,anchor,position:{...p,y:layer.y},frontier,read:q=>at(ctx,q)})
     if(!pocket || role.protected || role.role!=='vein_candidate' || !solid(at(ctx,{...p,y:p.y-1})))continue
     if(![pocket.head,pocket.base].every(cell=>canHarvest(ctx,at(ctx,cell))))continue
     const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
@@ -172,6 +172,14 @@ async function restoreVeinOnce (ctx,branch) {
     const out=await fillCell(ctx,branch,p,'vein_restore')
     if(!received(out))return out
   }
+  // The torches taken off with their walls go back: each section's finish places what it misses.
+  for(const id of vein.relight??[]){
+    if(!live(ctx))return stopped()
+    const step=mineSteps(branch.plan).find(s=>s.id===id)
+    if(!step || typeof ctx.minePorts?.ensureSegment!=='function')continue
+    const out=await ctx.minePorts.ensureSegment(branch.plan,step)
+    if(!received(out))return out
+  }
   delete branch.vein
   if(!await save(ctx,branch))return blocked('MINE_CHECKPOINT','鉱脈の埋戻し結果を保存します。','owner_released')
   return {...results.completed('MINE_VEIN_CLOSED'),serverConfirmed:true}
@@ -221,7 +229,7 @@ async function workVein (ctx,branch,cells=null) {
   if(fillCount(ctx)<vein.opened.length+adding){vein.closing=true;return restoreVein(ctx,branch)}
   // A two-high pocket gives the drops a reachable stand. Its floor is mined only as the ore the pocket was opened for
   // (floorOre), from the stand beside it.
-  if(!solid(at(ctx,floor)) || !isMineNaturalBlock(at(ctx,floor)) || [base,head].some(p=>classifyMineCell(branch.plan,p).protected)){
+  if(!solid(at(ctx,floor)) || !isMineNaturalBlock(at(ctx,floor)) || [base,head].some(p=>!open(at(ctx,p)) && !veinCell(branch.plan,p,at(ctx,p)) && classifyMineCell(branch.plan,p).protected)){
     cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
     vein.closing=true
     return restoreVein(ctx,branch)
@@ -243,6 +251,12 @@ async function workVein (ctx,branch,cells=null) {
     }
     if(!vein.opened.some(old=>key(old)===key(p)))vein.opened.push(p)
     if(vein.opened.length>max){vein.closing=true;return restoreVein(ctx,branch)}
+    // The torch this wall holds comes off with it: its section's finish is asked again once the pocket is closed.
+    const lit=torchSupportOf(branch.plan,p)
+    if(lit && !(vein.relight??=[]).includes(lit.stepId)){
+      vein.relight.push(lit.stepId)
+      if(!await save(ctx,branch,scope(ctx)))return blocked('MINE_CHECKPOINT','鉱脈の松明の付け直しを保存します。','owner_released')
+    }
     const out=await digCell(ctx,branch,p,'vein')
     if(!received(out)){
       if(!live(ctx))return stopped()

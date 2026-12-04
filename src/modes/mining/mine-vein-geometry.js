@@ -1,6 +1,6 @@
 'use strict'
 
-const {classifyMineCell,mineSteps,stepCells}=require('./mine-geometry')
+const {classifyMineCell,mineSteps,stepCells,torchSupportOf}=require('./mine-geometry')
 const NATURAL=/^(?:minecraft:)(?:stone|deepslate|tuff|calcite|dripstone_block|smooth_basalt|andesite|diorite|granite|dirt|grass_block|(?:deepslate_)?(?:coal|iron|gold|diamond|copper|emerald|lapis|redstone)_ore|lit_(?:deepslate_)?redstone_ore)$/
 const isMineNaturalBlock=block=>block?.known===true && block.natural!==false && !block.protected && !block.protectionSource && !block.extra?.length && NATURAL.test(block.name??'')
 
@@ -20,14 +20,23 @@ function closedCells (plan) {
 
 // Shared by expected yield and execution. Only a two-high pocket adjoining the currently open frontier is
 // reachable; an observed ore behind unrelated intervening rock is not a license to tunnel towards it.
-function pocketOf(plan,{layer,anchor,position,frontier}){
+// A wall cell a corridor torch hangs on is the lighting's, but an ore there is taken all the same: the torch comes off
+// with it and the section's finish puts it back once the pocket is closed (mine-veins.js restoreVeinOnce). Two
+// diamonds at (15332,-55/-54,11520) stood behind the torch of lower:branch-29-left (owner 2026-12-05 07:36 JST).
+const ORE=/^minecraft:(?:lit_)?(?:deepslate_)?(?:lit_)?(?:coal|iron|copper|gold|diamond|redstone|lapis|emerald)_ore$/
+function veinCell(plan,p,block=null){
+  const role=classifyMineCell(plan,p)
+  if(!role.protected && (role.role==='vein_candidate' || closedCells(plan).has(cellKey(p))))return true
+  return role.role==='lighting' && !!block && ORE.test(block.name??'') && !!torchSupportOf(plan,p)
+}
+function pocketOf(plan,{layer,anchor,position,frontier,read=null}){
   const level=plan.layers.find(p=>p.id===layer),radius=Math.min(3,plan.vein?.radius??3)
   if(!level || !anchor || !position || !Array.isArray(frontier) || ![level.y,level.y+1].includes(position.y) || Math.abs(position.x-anchor.x)+Math.abs(position.z-anchor.z)>radius)return null
   const base={x:position.x,y:level.y,z:position.z},head={...base,y:level.y+1},floor={...base,y:level.y-1}
   const neighbours=frontier.filter(p=>p.y===level.y && Math.abs(p.x-base.x)+Math.abs(p.z-base.z)===1)
   if(!neighbours.length)return null
-  if([base,head].some(p=>{const role=classifyMineCell(plan,p);return role.protected || role.role!=='vein_candidate' && !closedCells(plan).has(cellKey(p))}))return null
+  if([base,head].some(p=>!veinCell(plan,p,read?.(p))))return null
   return {base,head,floor,cells:[head,base],neighbours}
 }
 
-module.exports={pocketOf,isMineNaturalBlock,closedCells}
+module.exports={pocketOf,isMineNaturalBlock,closedCells,veinCell}
