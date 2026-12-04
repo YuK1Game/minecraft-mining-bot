@@ -965,7 +965,9 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         const nearDryPulse = !route.partialRecenter && !route.partialDrop && !route.controlledDrop && waypoint.medium === 'land' && waypoint.action === 'walk' && predicted.onGround === true && !predicted.isInWater && !predicted.isInLava && Math.abs(predicted.position.y - waypoint.position.y) <= CONTACT_EPSILON && waypointDistance <= 0.6 && fullFootprintSupport(predicted.position)
         const releaseForecast = route.partialRecenter || nearDryPulse
         // Flowing water can push a swimmer laterally into an alcove corner where pure forward input stalls against the current.
-        const swimStrafe = waypoint.action === 'swim' ? [{ forward: true, left: true }, { forward: true, right: true }, { left: true }, { right: true }] : []
+        // Only once a swimmer pressed against a side has made no progress for 8 ticks (live 2026-12-04 15:04: the porch
+        // corner, current as strong as forward input); every other swim keeps its forward-only trace.
+        const swimStrafe = waypoint.action === 'swim' && predicted.isCollidedHorizontally === true && steps - lastImprovement >= 8 ? [{ forward: true, left: true }, { forward: true, right: true }, { left: true }, { right: true }] : []
         const candidates = [...(sprintCandidate ? [{ forward: true, sprint: true }] : []), { forward: true }, ...swimStrafe, {}, { back: true }]
         let selected
         for (const candidate of candidates) {
