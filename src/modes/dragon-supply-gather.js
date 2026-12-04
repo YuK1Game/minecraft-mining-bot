@@ -184,11 +184,11 @@ function unavailable (ctx) {
     origins.some(origin => protectedAt(origin, position) || inYard(origin, position, block)) || inBox(shaft, position)
 }
 
-// The branch mine's shaft, its ladder's wall and the rock two round them: not a source of stone. Live 2026-12-05
+// The branch mine's shaft, its ladder's wall and the rock one round them: not a source of stone. Live 2026-12-05
 // 04:43-06:06 JST the cobblestone gathering took the stone round the shaft top again and again (32 lines of
 // 「stone (15361, 73, 11502) を掘れなかった…」 and the like); at 06:06 the wall of rung Y73 (15361,73,11501) was gone,
 // the rung with it, and the Bot held on the ladder at Y72 under the gap.
-const SHAFT_MARGIN = 2
+const SHAFT_MARGIN = 1
 function shaftBox (shaft) {
   const cells = [...(Array.isArray(shaft?.columns) ? shaft.columns : []), shaft?.ladder, shaft?.ladder?.support].filter(p => p && Number.isSafeInteger(p.x) && Number.isSafeInteger(p.z))
   if (!cells.length || !Number.isSafeInteger(shaft.topY) || !Number.isSafeInteger(shaft.bottomY)) return null
