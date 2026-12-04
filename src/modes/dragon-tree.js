@@ -35,6 +35,11 @@ const { indoors } = require('./house/house-outdoors')
 const { safeAccessPlant, treeRayPlants, ACCESS_LIMIT } = require('../actions/action-access')
 
 const MAX = 128, TALL = 24, WIDE = 12, FAR_M = 48, REACH_UP = 6, TRIES_A_STEP = 3
+// The way into the trunk's column is a few cells of ground beside the Bot's own stand at the tree: the search stays
+// that near. With the walk's whole box (12 around, 8 up and down, 12000 cells twice) a way that was not there cost
+// 2-2.5 s each, two a log (live 2026-12-05 05:37-05:39 JST: 「掘る・積む道もありません（NO_BUILD_ROUTE・調べたマス
+// 23745）」 8 times while one tree was cut).
+const BURROW_LIMITS = Object.freeze({ pad: 3, rise: 4, maxNodes: 1500, maxMs: 300 })
 const LOG = /^(?:minecraft:)?(?!stripped_)[a-z_]+_(?:log|stem)$/
 const WORKING = { phase: 'working', reason: '伐り始めた木を最後まで伐っています。' }
 const key = p => `${p.x},${p.y},${p.z}`
@@ -142,7 +147,7 @@ async function burrow (ctx, tree, cell) {
     // A stand there has ground under it and no log in it (a log higher up the trunk has neither: the scaffold's part).
     if (tried[way] || !solid({ x: cell.x, y: y - 1, z: cell.z }) || [y - 1, y, y + 1].some(level => LOG.test(ctx.getBlock(cell.x, level, cell.z)?.name ?? ''))) continue
     tried[way] = true
-    await createBuildWalk({ hands, getHouse: () => ctx.shared.playerHouse, log: ctx.log })(target, { done: at => at.x === target.x && at.y === target.y && at.z === target.z, aborted: ctx.cancelled })
+    await createBuildWalk({ hands, getHouse: () => ctx.shared.playerHouse, log: ctx.log })(target, { done: at => at.x === target.x && at.y === target.y && at.z === target.z, aborted: ctx.cancelled, limits: BURROW_LIMITS })
   }
 }
 
@@ -214,4 +219,4 @@ async function finishTree (ctx, { now = Date.now, sleep = ms => new Promise(reso
   return still.length ? leave(`届かない原木が ${still.length} 個残りました。この木はここまでにします`) : leave(`木を1本伐り終えました（原木 ${tree.logs.length} 個）`)
 }
 
-module.exports = { treeAt, beginTree, finishTree, clearTreeAccess, under, MAX }
+module.exports = { treeAt, beginTree, finishTree, clearTreeAccess, under, MAX, BURROW_LIMITS }
