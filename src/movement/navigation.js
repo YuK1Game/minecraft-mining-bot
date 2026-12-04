@@ -8,6 +8,7 @@ const { knownSurfaceBody } = require('./low-health-water')
 const { planBoundedJumpSteps, createBoundedJumpStepper } = require('./bounded-jump')
 const { planWaterExitSteps, createWaterExitStepper } = require('./water-exit')
 const { planLowStepDown } = require('./low-step-down')
+const { settledInWater } = require('./water-settle')
 
 const HALF_WIDTH = 0.3
 const HEIGHT = 1.8
@@ -282,8 +283,8 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
   }
 
   function settledPose (state, medium = 'land') {
+    if (medium === 'water') return settledInWater(state, { waterAt, geometryBlockAt, allowWater })
     if (Math.hypot(state.velocity.x, state.velocity.z) >= 0.006) return false
-    if (medium === 'water') return Math.abs(state.velocity.y) < 0.08 && waterAt(state.position) !== null
     return state.onGround === true && state.isInWater !== true && bodyFree(state.position) && physics.hasSupport(state.position)
   }
 
@@ -827,6 +828,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     let bestDistance = Infinity
     let lastAuthoritative = null
     let settledFrames = 0
+    let settleTicks = 0
     let settled = false
     let waterFloatCompletion = false
     const waypoints = structuredClone(route.waypoints)
@@ -902,14 +904,16 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
           lastImprovement = steps
         }
         if (index === waypoints.length) {
-          const final = waypoints.at(-1) ?? { position: route.target ?? route.origin, medium: 'land' }
+          const fallbackPos = route.target ?? route.origin
+          const final = waypoints.at(-1) ?? { position: fallbackPos, medium: allowWater && waterAt(fallbackPos) ? 'water' : 'land' }
           let lowCeilingFinal = Number.isFinite(final.waterSurfaceY) && final.position.y < final.waterSurfaceY - CONTACT_EPSILON
           if (!lowCeilingFinal && final.medium === 'water') { try { lowCeilingFinal = !bodyFree({ ...final.position, y: final.position.y + 0.25 }) } catch { /* keep default */ } }
           const controls = final.medium === 'water' ? { jump: predicted.position.y < final.position.y + (lowCeilingFinal ? -0.15 : 0.15) } : {}
           const beforeFloat = copy(predicted.position)
           predicted = physics.step(predicted, controls)
           const atTarget = horizontalDistance(predicted.position, final.position) <= 0.35 && Math.abs(predicted.position.y - final.position.y) <= (final.medium === 'water' ? 0.8 : 0.14)
-          settledFrames = settledPose(predicted, final.medium) ? settledFrames + 1 : 0
+          const landedOutsideWater = final.medium === 'water' && !atTarget && settledPose(predicted, 'land')
+          settledFrames = settledPose(predicted, final.medium) || landedOutsideWater ? settledFrames + 1 : 0
           settled = settledFrames >= 2
           // A buoyancy turning point can be slow before the existing height
           // arrival band is reached. Continue the same native float input,
@@ -926,12 +930,16 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
             }
           }
           if (waterFloatCompletion && !needsWaterHeight && !atTarget) waterFloatCompletion = false
+          settleTicks = waterFloatCompletion ? 0 : settleTicks + 1
           if (settled && atTarget) {
             phase = 'awaiting_server_confirmation'
             reason = 'Predicted route finished on supported, settled terrain; server verification remains pending'
           } else if (settled && !atTarget && !waterFloatCompletion) {
             phase = 'replan_required'
             reason = 'Landed away from the target; replan from this supported predicted position'
+          } else if (!waterFloatCompletion && settleTicks >= 60) {
+            phase = 'replan_required'
+            reason = 'Navigation did not settle at target; replan from the current predicted position'
           }
           return snapshot(controls)
         }
@@ -1075,6 +1083,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     let reason = null
     let steps = 0
     let settledFrames = 0
+    let settleTicks = 0
     let settled = false
     function snapshot () { return { phase, predictedState: structuredClone(predicted), controls: {}, packetPosition: physics.toServerPosition(predicted), waypointIndex: 0, waypoint: { position: copy(landing), action: 'settle', medium: 'land' }, steps, reason, settled, target: copy(landing), serverConfirmed: false, requiresServerConfirmation: true } }
     function next () {

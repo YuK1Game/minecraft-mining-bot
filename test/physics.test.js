@@ -496,3 +496,71 @@ test('allowWater navigation plans at waterY under a 3-high waterlogged slab ceil
   assert.equal(fromWall.ready, true, fromWall.reason)
   assert.ok(fromWall.waypoints.length > 0 && fromWall.waypoints.every(w => w.position.y === 79))
 })
+
+// Live 2026-12-04 13:44-14:05 JST: standing in the closed outer iron door cell (15341,79..80,11519) with a waterlogged
+// stone_stairs block directly above at (15341,81,11519), stepping inward to the shallow flowing porch cell
+// (15340.5,79,11519.5) (liquid_depth 2 flowing east from 15339, stone_button at y=80, cobblestone ceiling at y=81,
+// waterlogged top slab floor at y=78) stalled in phase 'moving' during final settle because the current prevented
+// horizontal velocity from decaying below 0.006 and pushed the body back out of the water cell.
+test('allowWater navigation settles when stepping from the closed outer iron door cell into shallow flowing porch water', () => {
+  const { settledInWater } = require('../src/movement/water-settle')
+  const topSlab = () => ({
+    known: true,
+    name: 'minecraft:cobblestone_slab',
+    properties: { 'minecraft:vertical_half': 'top' },
+    extra: [{ known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }]
+  })
+  const wetStair = () => ({
+    known: true,
+    name: 'minecraft:stone_stairs',
+    properties: { 'minecraft:corner': 'none', upside_down_bit: 0, weirdo_direction: 0 },
+    extra: [{ known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }]
+  })
+  const doorHalf = upper => ({
+    known: true,
+    name: 'minecraft:iron_door',
+    properties: { door_hinge_bit: 0, 'minecraft:cardinal_direction': 'north', open_bit: 0, upper_block_bit: upper },
+    extra: []
+  })
+  const world = {
+    getBlock: (x, y, z) => {
+      if (y < 78) return block('cobblestone')
+      if (y === 78) return topSlab()
+      if (z !== 11519 || x < 15339 || x > 15342) return block('cobblestone')
+      if (x === 15341 && y === 79) return doorHalf(0)
+      if (x === 15341 && y === 80) return doorHalf(1)
+      if (x === 15341 && y === 81) return wetStair()
+      if (x === 15340 && y === 79) return block('water', { liquid_depth: 2 })
+      if (x === 15340 && y === 80) return block('stone_button', { facing_direction: 3, button_pressed_bit: 0 })
+      if (x === 15340 && y === 81) return block('cobblestone')
+      if (x === 15339 && y === 79) return block('water', { liquid_depth: 1 })
+      if (y >= 82) return block('cobblestone')
+      return block('air')
+    },
+    revision: () => 1
+  }
+  const navigator = createNavigator({ world, allowWater: true })
+  const target = { x: 15340.5, y: 79, z: 11519.5 }
+
+  for (const startX of [15341.4, 15340.8]) {
+    const start = navigator.physics.fromServer({ position: { x: startX, y: 79 + 1.62, z: 11519.5 }, rotation: { yaw: 90, pitch: 0 }, gameMode: 'survival' }, { onGround: true })
+    const route = navigator.plan(start, target, { maxDistance: 8 })
+    assert.equal(route.ready, true, `startX=${startX}: ${route.reason}`)
+    const stepper = navigator.createStepper(route, start, { maxTicks: 120, sprint: false })
+    let frame
+    for (let i = 0; i < 120; i++) {
+      frame = stepper.next()
+      if (frame.phase !== 'moving') break
+    }
+    assert.equal(frame.phase, 'awaiting_server_confirmation', `startX=${startX}: ${frame.reason}`)
+    assert.ok(Math.hypot(frame.predictedState.position.x - target.x, frame.predictedState.position.z - target.z) <= 0.35)
+    assert.ok(frame.steps < 80, `startX=${startX}: expected prompt settle, took ${frame.steps} ticks`)
+  }
+
+  // Still water keeps the strict < 0.006 horizontal speed threshold; flowing water accepts bounded current drift.
+  const stillWaterBlock = { name: 'water', metadata: 0 }
+  const flowingWaterBlock = { name: 'water', metadata: 2 }
+  const driftingState = { position: { x: 15340.5, y: 79, z: 11519.5 }, velocity: { x: 0.03, y: 0, z: 0 } }
+  assert.equal(settledInWater(driftingState, { waterAt: () => ({ surfaceY: 80 }), geometryBlockAt: () => stillWaterBlock, allowWater: true }), false)
+  assert.equal(settledInWater(driftingState, { waterAt: () => ({ surfaceY: 80 }), geometryBlockAt: () => flowingWaterBlock, allowWater: true }), true)
+})

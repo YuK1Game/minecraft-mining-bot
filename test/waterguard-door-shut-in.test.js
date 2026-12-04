@@ -291,3 +291,38 @@ test('a crossing reconciles its origin before it starts and crosses from the cor
   assert.equal(reconciled, 1)
   assert.equal(w.pressed[0], key(layout.outer.buttons[0].position), 'the outside button, pressed from outside')
 })
+
+test('pressed against the closed outer east panel within float32 wall skin, entering walks inward without opening the outer door', async () => {
+  const { w, options, layout } = scene()
+  const outer = layout.outer.step.position
+  // East panel sits at outer.x + 1 - 3/16 = outer.x + 0.8125; feet flush against it with float32 rounding.
+  w.feet = { x: outer.x + 1 - 3 / 16 - 0.3 + 0.0005, y: outer.y, z: outer.z + 0.5 }
+  const setDoorState = (assemblyId, open) => {
+    for (const step of model.plan(origin).steps) {
+      if (step.assemblyId === assemblyId && /door/.test(step.id)) {
+        for (const cell of step.expectedCells) options.getBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = open ? 1 : 0
+      }
+    }
+  }
+  const args = {
+    ...options,
+    direction: 'enter',
+    walk: async at => {
+      w.walks.push({ ...at })
+      w.feet = { ...at }
+      setDoorState('outer-door', false)
+      setDoorState('inner-door', false)
+      return true
+    },
+    useBlock: async request => {
+      w.pressed.push(key(request.position))
+      const isOuter = layout.outer.buttons.some(b => key(b.position) === key(request.position))
+      setDoorState(isOuter ? 'outer-door' : 'inner-door', true)
+      return true
+    }
+  }
+  assert.equal(await crossWaterguard(args), true)
+  assert.deepEqual(w.walks[0], layout.outer.inside, 'walks straight into the porch past the closed east panel')
+  assert.deepEqual(w.pressed, [key(layout.inner.buttons[1].position)], 'does not press the outer button')
+  assert.deepEqual(w.feet, layout.inner.inside)
+})
