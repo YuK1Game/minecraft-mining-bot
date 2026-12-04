@@ -136,3 +136,28 @@ test('cobbled deepslate uses the ordinary visible support face and placement rec
   assert.equal(result.blockName, 'minecraft:cobbled_deepslate')
   assert.equal(result.confirmedBy, 'server_block_and_inventory')
 })
+
+// Live 2026-12-05 04:15-05:04 JST: floor slabs placed and received, the slot one less on a renumbered stack and the
+// whole bag one less (held 16->15, bag 16->15, same=false), yet every one timed out unanswered, a dozen an hour. The
+// Realm's renumbered stack does not carry the old stack's block runtime id and extra exactly.
+test('a floor slab on a renumbered stack whose item fields the Realm re-encoded is confirmed by block and bag', async () => {
+  const f = fixture('minecraft:cobblestone_slab')
+  const pending = f.interactions.placeHouseBlock(f.options)
+  f.sent()
+  Object.assign(f.raw.get(0), { count: 7, stack_id: 101, block_runtime_id: 777, extra: { has_nbt: false, can_place_on: [], can_destroy: [], blocking_tick: 0 } })
+  f.receipt({ 'minecraft:vertical_half': 'bottom' }, false)
+  const result = await pending
+  assert.equal(result.confirmedBy, 'server_block_and_inventory')
+})
+
+test('a re-encoded renumbered slab stack still does not confirm when the bag did not lose exactly one', async () => {
+  const f = fixture('minecraft:cobblestone_slab')
+  const pending = f.interactions.placeHouseBlock(f.options)
+  f.sent()
+  Object.assign(f.raw.get(0), { count: 7, stack_id: 101, block_runtime_id: 777 })
+  f.raw.set(5, { ...f.raw.get(0), count: 1, stack_id: 102 })
+  f.receipt({ 'minecraft:vertical_half': 'bottom' }, false)
+  assert.equal(f.interactions.snapshot().pendingOperation, 'place')
+  f.interactions.cancel('moved, not placed')
+  await assert.rejects(pending, /moved, not placed/)
+})

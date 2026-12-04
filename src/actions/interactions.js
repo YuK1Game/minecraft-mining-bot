@@ -457,7 +457,11 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
           // of the material, so a slab moved to another slot is not taken for one placed.
           const placedHere = block?.known === true && (pending.plan.bottomSlab === true && bottomCobblestoneSlab(block) || pending.plan.strictHouse === true && houseStateMatches(pending.plan, world)) && placedBlockMatches(block, pending.plan.expectedBlock, pending.plan.wall === true)
           const bagNow = Number.isSafeInteger(pending.materialBefore) ? receivedMaterialCount(Array.from({ length: 36 }, (_, slot) => crafting.rawItem(slot)), before) : null
-          if (!constructionReceipt && consumed && raw.stack_id !== before.stack_id && placedHere && bagNow === pending.materialBefore - 1 && raw.block_runtime_id === before.block_runtime_id && isDeepStrictEqual(raw.extra, before.extra)) constructionReceipt = { raw: copy(raw), observedAt }
+          // A floor slab's renumbered stack may come back with its item fields re-encoded (block runtime id, extra): the
+          // received lower slab at the target with the whole bag exactly one less is the receipt (live 2026-12-05
+          // 04:15-05:04 JST: 「held=16->15 bag=16->15 same=false」 a dozen times an hour, every slab placed).
+          const sameItem = pending.plan.bottomSlab === true || raw.block_runtime_id === before.block_runtime_id && isDeepStrictEqual(raw.extra, before.extra)
+          if (!constructionReceipt && consumed && raw.stack_id !== before.stack_id && placedHere && bagNow === pending.materialBefore - 1 && sameItem) constructionReceipt = { raw: copy(raw), observedAt }
           consumed &&= raw.metadata === before.metadata && (raw.stack_id === before.stack_id || constructionReceipt !== null)
         }
         if (pending.plan.strictHouse) {
