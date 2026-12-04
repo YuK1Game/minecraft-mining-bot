@@ -20,7 +20,7 @@ function fixture () {
     getFeet: () => feet, cancelled: () => stop, saveMine: async () => true, hands: { walk: async to => { feet = { ...to }; return true }, mine: async () => { placed = air; return true } },
     operations: { interactions: { previewHouseBlock: () => ({ ready: true }), placeHouseBlock: async () => { sends++; if (receive) { placed = { ...solid, name: 'minecraft:cobblestone' }; inventory.items[0].count-- } } }, crafting: {}, inventory: {} }
   }
-  return { ctx, ports: createMineActions(ctx), state, inventory, sends: () => sends, setReceive: value => { receive = value }, stop: () => { stop = true }, setProof: value => { proofs = value } }
+  return { ctx, ports: createMineActions(ctx), state, inventory, sends: () => sends, setReceive: value => { receive = value }, stop: () => { stop = true }, setProof: value => { proofs = value }, setPlaced: value => { placed = value } }
 }
 
 test('real HousePorts placement does not complete or replay without block and inventory receipts', async () => {
@@ -75,6 +75,30 @@ test('a placement audit does not clear the checkpoint after a scope change or fa
   assert.equal(await f.ports.reconcilePlacement(), false)
   assert.equal(branch.pendingAction, original)
   assert.equal(branch.lastReconciledPlacement, undefined)
+})
+
+// Live 2026-12-05 03:29:47 JST: the slab was placed and received, the connection closed before the receipt was
+// confirmed, and from the reconnect the old connection's record held the mine (MINE_ACTION_UNCONFIRMED).
+test('a placement left from a closed connection is settled by the cell as received after the reconnect', async () => {
+  const f = fixture(), request = { position: { x: 1, y: 1, z: 1 }, name: 'cobblestone' }
+  await f.ports.place(request)
+  const branch = f.ctx.memory.early.mine.branch
+  assert.equal(branch.pendingAction.stage, 'attempting')
+  f.state.connectionId = 'b'
+  f.setPlaced({ known: true, name: 'minecraft:stone', boundingBox: 'block' })
+  assert.equal(await f.ports.reconcilePlacement(), false, 'something else in the cell still waits')
+  f.setPlaced({ ...solid, name: 'minecraft:cobblestone' })
+  assert.equal(await f.ports.reconcilePlacement(), true)
+  assert.equal(branch.pendingAction, undefined)
+  assert.equal(branch.lastReconciledPlacement.evidence.kind, 'current_structure_received_after_reconnect')
+
+  const g = fixture()
+  await g.ports.place(request)
+  g.state.connectionId = 'b'
+  assert.equal(await g.ports.reconcilePlacement(), true, 'the cell is air: the step places it again')
+  assert.equal(g.ctx.memory.early.mine.branch.lastReconciledPlacement.evidence.kind, 'reconnected_target_air')
+  g.setReceive(true)
+  assert.equal((await g.ports.place(request)).serverConfirmed, true)
 })
 
 test('received placement clears its durable intent and cancelled runs cannot reuse a block as progress', async () => {

@@ -116,13 +116,23 @@ function createMineActions (ctx) {
     const state = branch(), pending = state?.pendingAction, scope = scopeOf(ctx)
     if (pending?.kind !== 'place' || pending.supportFill || !RETRYABLE_MATERIALS.has(pending.name) ||
       !cell(pending.position) || pending.key !== 'place:' + key(pending.position) ||
-      pending.scope !== scope || !same(scope) || !worldMatches()) return false
+      !scope || !same(scope) || !worldMatches()) return false
 
     const { position, name, before } = pending
     const face = name === 'minecraft:ladder' ? state.plan.shaft?.ladder?.face : undefined
+    // A placement sent just before the connection closed belongs to the old connection's scope: its count and audit can
+    // no longer be compared, and the record held every later step of the mine (live 2026-12-05 03:29:47 JST, the
+    // cobblestone_slab at (15331,-56,11475) placed and received, then MINE_ACTION_UNCONFIRMED from the reconnect at
+    // 03:30:03 on). The cell as received in this connection decides: the placed block is there, or the cell is air and
+    // the step places it again. Anything else still waits.
+    const reconnected = pending.scope !== scope
+    const structure = (name !== 'minecraft:ladder' || Number.isInteger(face)) && matches(position, name, { face })
     let evidence
-    if ((name !== 'minecraft:ladder' || Number.isInteger(face)) && matches(position, name, { face })) {
-      evidence = { kind: 'current_structure_received' }
+    if (structure) {
+      evidence = { kind: reconnected ? 'current_structure_received_after_reconnect' : 'current_structure_received' }
+    } else if (reconnected) {
+      if (block(position)?.known !== true || !air(block(position))) return false
+      evidence = { kind: 'reconnected_target_air' }
     } else {
       // The count may stay short for good when the material was used for other work after the unanswered send (live
       // 2026-11-26 08:37-08:42 JST: cobblestone 70 -> 30 by crafting, place:9739,16,10216 held every dig). After a minute
