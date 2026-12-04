@@ -35,22 +35,56 @@ const ownDoorRayClear = (block, position, eye, point, read) => {
 // stand saw any face beside a flooded rim cell and every fill was PLACEMENT_UNREACHED (live 2026-12-02 04:12-04:17 JST).
 const plainWater = block => block?.known === true && !block.extra?.length && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '')
 const runningWater = block => plainWater(block) && Number(block.properties?.liquid_depth) !== 0
-function interactionSightFailure (read, eye, point, clicked, { plannedClearance = null, throughRunningWater = false, throughWater = false } = {}) {
+const SIGHT_EPS = 1e-9
+
+function cellPassable (read, pos, clicked, eye, point, options) {
+  if (clicked && pos.x === clicked.x && pos.y === clicked.y && pos.z === clicked.z) return true
+  const block = read(pos)
+  // Only read-only proposals pass this callback. Live interactions never do.
+  if (options.throughWater === true && plainWater(block) || options.throughRunningWater === true && runningWater(block)) return true
+  return sightPassable(block) || ladderRayClear(block, pos, eye, point, read) || bottomSlabRayClear(block, pos, eye, point) || trapdoorRayClear(block, pos, eye, point) || ownDoorRayClear(block, pos, eye, point, read) || !!options.plannedClearance?.(block, pos)
+}
+
+function interactionSightFailure (read, eye, point, clicked, options = {}) {
   const distance = Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z)
   if (!Number.isFinite(distance) || distance > 4.5) return { code: 'OUT_OF_REACH', message: '操作対象が手の届く範囲外です。' }
-  const steps = Math.max(1, Math.ceil(distance / 0.05))
-  for (let step = 0; step < steps; step++) {
-    const ratio = step / steps
-    const pos = {
-      x: Math.floor(eye.x + (point.x - eye.x) * ratio),
-      y: Math.floor(eye.y + (point.y - eye.y) * ratio),
-      z: Math.floor(eye.z + (point.z - eye.z) * ratio)
+  const blocked = { code: 'SIGHT_BLOCKED', message: '操作対象への視線が遮られているか、未取得です。' }
+  const d = [point.x - eye.x, point.y - eye.y, point.z - eye.z]
+  const start = [eye.x, eye.y, eye.z]
+  // Traverse every voxel the continuous segment crosses (3D DDA) instead of fixed-step sampling,
+  // so diagonal rays cannot skip over blocking cells or squeeze through sealed block edges/vertices.
+  const cur = start.map((v, i) => d[i] < 0 && Math.abs(v - Math.floor(v)) < SIGHT_EPS ? Math.floor(v) - 1 : Math.floor(v))
+  const posOf = c => ({ x: c[0], y: c[1], z: c[2] })
+  if (!cellPassable(read, posOf(cur), clicked, eye, point, options)) return blocked
+  if (distance < SIGHT_EPS) return null
+  const step = d.map(v => v > 0 ? 1 : v < 0 ? -1 : 0)
+  const tNext = d.map((v, i) => v === 0 ? Infinity : ((v > 0 ? cur[i] + 1 : cur[i]) - start[i]) / v)
+  const canStepAxis = (base, axis) => {
+    const next = [...base]
+    next[axis] += step[axis]
+    return cellPassable(read, posOf(next), clicked, eye, point, options)
+  }
+  const canCrossCorner = (base, axes) => {
+    if (axes.length === 2) return canStepAxis(base, axes[0]) || canStepAxis(base, axes[1])
+    for (const a of axes) {
+      if (!canStepAxis(base, a)) continue
+      const mid = [...base]
+      mid[a] += step[a]
+      for (const b of axes) if (b !== a && canStepAxis(mid, b)) return true
     }
-    if (pos.x === clicked.x && pos.y === clicked.y && pos.z === clicked.z) continue
-    const block = read(pos)
-    // Only read-only proposals pass this callback. Live interactions never do.
-    if (throughWater === true && plainWater(block) || throughRunningWater === true && runningWater(block)) continue
-    if (!sightPassable(block) && !ladderRayClear(block, pos, eye, point, read) && !bottomSlabRayClear(block, pos, eye, point) && !trapdoorRayClear(block, pos, eye, point) && !ownDoorRayClear(block, pos, eye, point, read) && !plannedClearance?.(block, pos)) return { code: 'SIGHT_BLOCKED', message: '操作対象への視線が遮られているか、未取得です。' }
+    return false
+  }
+  for (let iter = 0; iter < 64; iter++) {
+    const tMin = Math.min(tNext[0], tNext[1], tNext[2])
+    if (tMin >= 1 - SIGHT_EPS) return null
+    const axes = []
+    for (let i = 0; i < 3; i++) if (tNext[i] <= tMin + SIGHT_EPS) axes.push(i)
+    if (axes.length > 1 && !canCrossCorner(cur, axes)) return blocked
+    for (const i of axes) {
+      cur[i] += step[i]
+      tNext[i] = ((step[i] > 0 ? cur[i] + 1 : cur[i]) - start[i]) / d[i]
+    }
+    if (!cellPassable(read, posOf(cur), clicked, eye, point, options)) return blocked
   }
   return null
 }
