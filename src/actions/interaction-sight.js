@@ -36,13 +36,37 @@ const ownDoorRayClear = (block, position, eye, point, read) => {
 const plainWater = block => block?.known === true && !block.extra?.length && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '')
 const runningWater = block => plainWater(block) && Number(block.properties?.liquid_depth) !== 0
 const SIGHT_EPS = 1e-9
+const CLICKED_GRAZE_MAX = 0.05
+const sameCell = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.z === b.z
 
 function cellPassable (read, pos, clicked, eye, point, options) {
-  if (clicked && pos.x === clicked.x && pos.y === clicked.y && pos.z === clicked.z) return true
+  if (sameCell(pos, clicked)) return true
   const block = read(pos)
   // Only read-only proposals pass this callback. Live interactions never do.
   if (options.throughWater === true && plainWater(block) || options.throughRunningWater === true && runningWater(block)) return true
   return sightPassable(block) || ladderRayClear(block, pos, eye, point, read) || bottomSlabRayClear(block, pos, eye, point) || trapdoorRayClear(block, pos, eye, point) || ownDoorRayClear(block, pos, eye, point, read) || !!options.plannedClearance?.(block, pos)
+}
+
+function clickedFaceExposed (read, clicked, eye, point, options) {
+  if (!clicked) return false
+  const faceNeighbors = []
+  if (Math.abs(point.x - clicked.x) < SIGHT_EPS) faceNeighbors.push({ x: clicked.x - 1, y: clicked.y, z: clicked.z })
+  else if (Math.abs(point.x - (clicked.x + 1)) < SIGHT_EPS) faceNeighbors.push({ x: clicked.x + 1, y: clicked.y, z: clicked.z })
+  if (Math.abs(point.y - clicked.y) < SIGHT_EPS) faceNeighbors.push({ x: clicked.x, y: clicked.y - 1, z: clicked.z })
+  else if (Math.abs(point.y - (clicked.y + 1)) < SIGHT_EPS) faceNeighbors.push({ x: clicked.x, y: clicked.y + 1, z: clicked.z })
+  if (Math.abs(point.z - clicked.z) < SIGHT_EPS) faceNeighbors.push({ x: clicked.x, y: clicked.y, z: clicked.z - 1 })
+  else if (Math.abs(point.z - (clicked.z + 1)) < SIGHT_EPS) faceNeighbors.push({ x: clicked.x, y: clicked.y, z: clicked.z + 1 })
+  const neighbors = faceNeighbors.length
+    ? faceNeighbors
+    : [
+        { x: clicked.x - 1, y: clicked.y, z: clicked.z },
+        { x: clicked.x + 1, y: clicked.y, z: clicked.z },
+        { x: clicked.x, y: clicked.y - 1, z: clicked.z },
+        { x: clicked.x, y: clicked.y + 1, z: clicked.z },
+        { x: clicked.x, y: clicked.y, z: clicked.z - 1 },
+        { x: clicked.x, y: clicked.y, z: clicked.z + 1 }
+      ]
+  return neighbors.some(pos => cellPassable(read, pos, clicked, eye, point, options))
 }
 
 function interactionSightFailure (read, eye, point, clicked, options = {}) {
@@ -84,7 +108,18 @@ function interactionSightFailure (read, eye, point, clicked, options = {}) {
       cur[i] += step[i]
       tNext[i] = ((step[i] > 0 ? cur[i] + 1 : cur[i]) - start[i]) / d[i]
     }
-    if (!cellPassable(read, posOf(cur), clicked, eye, point, options)) return blocked
+    const pos = posOf(cur)
+    if (cellPassable(read, pos, clicked, eye, point, options)) continue
+    // Allow a tiny (<=0.05m) graze of a known adjacent corner block immediately before
+    // entering an exposed clicked face (matches reachable side-bay placements), while still
+    // blocking sealed cells and mid-ray corner leaks.
+    const block = read(pos)
+    if (block?.known !== true || !clicked) return blocked
+    const tLeave = Math.min(tNext[0], tNext[1], tNext[2], 1)
+    if ((tLeave - tMin) * distance > CLICKED_GRAZE_MAX) return blocked
+    const nextCell = [...cur]
+    for (let i = 0; i < 3; i++) if (tNext[i] <= tLeave + SIGHT_EPS) nextCell[i] += step[i]
+    if (!sameCell(posOf(nextCell), clicked) || !clickedFaceExposed(read, clicked, eye, point, options)) return blocked
   }
   return null
 }
