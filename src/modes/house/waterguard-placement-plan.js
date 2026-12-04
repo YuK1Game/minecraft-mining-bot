@@ -101,7 +101,7 @@ function canPlaceFrom (step, click, feet, getBlock) {
 
 function nearbyStands (getBlock, target, from, { radius = 4, filter = () => true, allowShallowWater = false } = {}) {
   const out = []
-  for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) for (let dy = -4; dy <= 2; dy += 0.5) {
+  for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) for (let dy = -5; dy <= 2; dy += 0.5) {
     const feet = { x: target.x + dx + 0.5, y: target.y + dy, z: target.z + dz + 0.5 }
     if (Math.hypot(feet.x - target.x - 0.5, feet.y + 1.62 - target.y - 0.5, feet.z - target.z - 0.5) > 5 || !standable(getBlock, feet, { allowShallowWater }) || !filter(feet)) continue
     out.push(feet)

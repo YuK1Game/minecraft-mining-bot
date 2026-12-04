@@ -253,6 +253,11 @@ function canopyOverRoof (steps, getBlock, feet, minY) {
 }
 
 async function verifyPairs (ctx, state, limit, origin = state.origin) {
+  // Already confirmed and still standing: skip descending from the roof just to re-check 0 chests
+  // (live 2026-12-04 19:05-19:20 JST: 113x WATERGUARD_VERIFY_STORAGE while all 30 pairs were verified).
+  const already = await verifyHouseChests({ origin, getBlock: ctx.getBlock, getFeet: ctx.getFeet, hands: ctx.hands, ports: ctx.house,
+    aborted: ctx.cancelled, confirmed: state.verifiedPairs, maxPairs: limit, maxInspections: 0 })
+  if (already.length >= limit && !ctx.cancelled()) return true
   if (!await reachWaterguard(ctx, { ...state, origin })) return false
   const pairs = await verifyHouseChests({ origin, getBlock: ctx.getBlock, getFeet: ctx.getFeet, hands: ctx.hands, ports: ctx.house,
     aborted: ctx.cancelled, confirmed: state.verifiedPairs, maxPairs: limit, maxInspections: 1,
@@ -440,7 +445,7 @@ async function runWaterguard (ctx, options = {}) {
     // after each restart, and that took eighteen minutes of 「隣の箱を置く前に…確認しています」 (live 2026-11-30
     // 06:03-06:21 JST, after the restart at 06:01; again after 06:30). Only pairs with a half missing are forgotten.
     const pairs = prepared.chestPairs
-    state.verificationScope = liveScope(ctx); state.roofVerified = false
+    state.verificationScope = liveScope(ctx); state.roofVerified = false; state.roofUpVerified = false
     state.verifiedPairs = (state.verifiedPairs ?? []).filter(at => pairs.some(pair => pair[0].position.x === at.x && pair[0].position.y === at.y && pair[0].position.z === at.z && pair.every(step => model.standing(step, ctx.getBlock))))
   }
   const firstUnverified = prepared.chestPairs.findIndex(pair => !verified(pair))
@@ -736,8 +741,14 @@ async function runWaterguard (ctx, options = {}) {
   if (!model.inspect(ctx.getBlock, state.origin).geometryComplete) return result(waiting('扉・ハッチ・水入り防壁の最終状態を確認しています。', 'WATERGUARD_FINAL_STATES'))
   if (!await verifyPairs(ctx, state, 30)) return result(working('ラージチェスト30組の結合と各54枠を確認しています。', 'WATERGUARD_VERIFY_STORAGE'))
   if (!state.roofVerified) {
-    if (!await reachWaterguard(ctx, state) || !await roofAccess({ ...access(ctx, state.origin), direction: 'up' }) || !await roofAccess({ ...access(ctx, state.origin), direction: 'down' })) return result(waiting('屋上へ上り、室内へ戻れることを確認しています。', 'WATERGUARD_VERIFY_ROOF'))
-    state.roofVerified = true
+    const onRoof = () => { const f = ctx.getFeet(); return !!f && waterguardInside(state.origin, f) && f.y >= state.origin.y + 4 }
+    if (state.roofUpVerified && !onRoof()) state.roofUpVerified = false
+    if (!state.roofUpVerified) {
+      if (!await reachWaterguard(ctx, state) || !await roofAccess({ ...access(ctx, state.origin), direction: 'up' })) return result(waiting('屋上へ上り、室内へ戻れることを確認しています。', 'WATERGUARD_VERIFY_ROOF'))
+      state.roofUpVerified = true
+    }
+    if (!await roofAccess({ ...access(ctx, state.origin), direction: 'down' })) return result(waiting('屋上へ上り、室内へ戻れることを確認しています。', 'WATERGUARD_VERIFY_ROOF'))
+    state.roofVerified = true; delete state.roofUpVerified
     return result(working('屋上と室内を往復し、閉じたハッチを確認しました。', 'WATERGUARD_ROOF_READY'))
   }
   if ((state.previousHouse?.origin || state.previousBase) && !state.migration?.done) {

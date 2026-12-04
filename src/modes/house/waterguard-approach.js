@@ -220,6 +220,11 @@ function createWaterguardApproach (ctx, origin) {
     if (onLadderShaft(feet())) return leaveShaftToGround()
     if (constructionRoof(feet())) return await leaveConstructionRoof() || downOutside()
     if (!preparedHatch) return true
+    if (waterguardInside(origin, feet()) && feet().y >= origin.y + 6) {
+      if (!await hatch(false)) return false
+      preparedHatch = false
+      return true
+    }
     if (!await groundWalk(shaftGround) || !await hatch(false)) return false
     preparedHatch = false
     return groundWalk(layout.bottom)

@@ -245,7 +245,7 @@ async function roofAccess (options) {
   const feet = getFeet()
   const overShaft = !up && !!feet && Math.floor(feet.x) === layout.column.x && Math.floor(feet.z) === layout.column.z
   const inHatch = overShaft && Math.abs(feet.y - layout.hatch.position.y) < 0.75
-  const onShaftTop = overShaft && Math.abs(feet.y - layout.roof.y) <= 1.2
+  const onShaftTop = overShaft && feet.y > layout.bottom.y + 0.2 && feet.y <= layout.roof.y + 1.2
   // Which part of the ladder way failed, in the log (once a minute per part): from the open hatch the way down said
   // nothing at all for an hour, and whether the hatch, its toggle or the ladder move refused could not be told (live
   // 2026-12-02 17:18-18:30 JST, feet (15339.52, 84, 11514.43)).
@@ -268,8 +268,12 @@ async function roofAccess (options) {
     const moved = await ladderMove({ column: layout.column, from: { ...getFeet() }, to: climbTarget })
     if (ctx.aborted()) return false
     if (moved?.status !== 'completed' || moved.serverConfirmed !== true || !near(getFeet(), climbTarget)) return fail(`はしごの移動 ${String(moved?.code ?? moved?.reason ?? moved?.status ?? (moved === undefined ? 'なし' : '?')).slice(0, 80)}`)
-    if (await useBlock({ action: 'toggle', position: layout.hatch.position, open: false }) === false) return fail('ハッチを閉められません')
-    return await waitFor(() => hatchIs(false), ctx) && (up || await walkTo(ctx, target))
+    if (!hatchIs(false) && await useBlock({ action: 'toggle', position: layout.hatch.position, open: false }) === false) {
+      if (up || !await walkTo(ctx, shaftGround) || await useBlock({ action: 'toggle', position: layout.hatch.position, open: false }) === false) return fail('ハッチを閉められません')
+    }
+    if (!await waitFor(() => hatchIs(false), ctx)) return fail('ハッチが閉じたと確認できません')
+    if (!up && !await walkTo(ctx, target)) return fail('降り口まで歩けません')
+    return true
   } catch (error) { return fail(String(error?.code ?? error?.message ?? error).slice(0, 80)) }
 }
 const roofAccessSaid = new Map()

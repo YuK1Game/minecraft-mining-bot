@@ -21,7 +21,7 @@ const same = (a, b) => !!a && !!b && ['x', 'y', 'z'].every(axis => a[axis] === b
 const result = (reason, code = 'WATERGUARD_HOME') => ({ phase: 'working', done: false, reason, code })
 const save = async ctx => !ctx.cancelled() && await ctx.saveMine() === true && !ctx.cancelled()
 const access = (ctx, origin) => ({ origin: routingOrigin(ctx, origin), getBlock: ctx.getBlock, getFeet: ctx.getFeet, walk: ctx.hands.walk,
-  useDoor: position => ctx.operations.interactions.useDoor(position), useBlock: ctx.house.useBlock, ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), aborted: ctx.cancelled, reconcileOrigin: () => reconcileCrossingOrigin(ctx.runtime, { log: ctx.log }),
+  useDoor: position => ctx.operations.interactions.useDoor(position), useBlock: ctx.house.useBlock, ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), aborted: ctx.cancelled, reconcileOrigin: () => reconcileCrossingOrigin(ctx.runtime, { log: ctx.log }), log: ctx.log,
   ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) })
 
 async function reachWaterguard (ctx, state) {
