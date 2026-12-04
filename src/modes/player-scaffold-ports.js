@@ -16,13 +16,18 @@ const { shutDoorOnWay } = require('./door-on-way')
 const { isOpen } = require('../movement/door-cell')
 const { normalizeFootOrigin } = require('./foot-normalize')
 
-function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, getMotion, getHealth = () => null, getHeld = () => null, getScope = () => null, pillarStep, disposed = () => false, log = () => {}, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) {
+function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, getMotion, getHealth = () => null, getHeld = () => null, getScope = () => null, pillarStep, noteScaffold = () => {}, disposed = () => false, log = () => {}, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) {
   const block = (x, y, z) => getBlock(x, y, z)
   const air = cell => { const found = block(cell.x, cell.y, cell.z); return found?.known === true && AIR.test(found.name ?? '') }
   const until = async (test, ms) => { const end = now() + ms; while (now() < end && !disposed()) { if (test()) return true; await sleep(50) } return test() }
   const stacks = () => (getInventory()?.items ?? []).filter(item => item?.name === DIRT && item.count > 0)
   const dirt = () => getInventory()?.known === true ? stacks().reduce((sum, item) => sum + item.count, 0) : 0
 
+  // A temporary footing the Bot just placed, written down so that the finished build takes it back (scaffold-ledger.js).
+  const noted = at => {
+    const found = block(at.x, at.y, at.z)
+    if (found?.known === true && found.boundingBox === 'block' && found.name) { try { noteScaffold({ x: at.x, y: at.y, z: at.z }, found.name) } catch { /* the walk goes on */ } }
+  }
   const held = name => getInventory()?.known === true ? (getInventory().items ?? []).filter(item => item?.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0) : 0
   const fill = () => FILL.reduce((sum, name) => sum + held(name), 0)
 
@@ -271,7 +276,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     try {
       const material = any ? FILL.find(name => held(name) > 0) : DIRT
       const result = await pillarStep({ jobId: 'player-tree', operationId: `player-tree:${now()}:${feetY}`, column: { x: column.x, z: column.z }, feetY, ...(material && material !== DIRT ? { material } : {}) }, {})
-      if (result?.status === 'completed' && result.serverConfirmed === true) return { ok: true }
+      if (result?.status === 'completed' && result.serverConfirmed === true) { noted({ x: column.x, y: feetY, z: column.z }); return { ok: true } }
       why = result?.checkpoint?.diagnostics?.placementResponse?.reason ?? why
       { const cp = result?.checkpoint, d = cp?.diagnostics ?? {}; pillarWhy(column, feetY, result?.reason ?? 'BLOCKED', { ph: cp?.phase ?? null, trig: d.placementTriggeredAt != null, resp: d.placementResponse ?? null, frame: d.frameFailure?.reason ?? null, det: d.failureDetail ?? null }) }
       return { ok: false, reason: result?.reason ?? 'BLOCKED' }
@@ -317,7 +322,9 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
       if (preview?.ready !== true) { why = String(preview?.errors?.[0] ?? 'PLACE_REFUSED'); continue }
       let sent = false
       if (!await begin(() => { const run = operations.interactions.placeAgainst(options); sent = true; Promise.resolve(run).catch(refused) })) { if (sent) return false; continue }
-      return until(solid, 5000)
+      const laid = await until(solid, 5000)
+      if (laid) noted(cell)
+      return laid
     }
     return false
   }

@@ -484,19 +484,20 @@ async function runWaterguard (ctx, options = {}) {
       configured: prepared.toggles.filter(s => sight.current.has(s.id)).length, total: prepared.steps.length }
     if (state.done && sight.missing.length) { state.done = false; if (ctx.shared.playerHouse?.origin?.blueprint === model.ID) ctx.shared.playerHouse.done = false }
   }
-  // The finished base keeps none of the Bot's scaffold dirt (waterguard-scaffold-sweep.js): taken down whenever the Bot
-  // is at home, one block a step, through the levelling's own cut.
+  // The finished base keeps none of the Bot's temporary blocks (waterguard-scaffold-sweep.js, recorded where they were
+  // placed by scaffold-ledger.js): taken down whenever the Bot is at home, one block a step, through the levelling's cut.
   if (state.done && !options.urgentLeakOnly && near(ctx.getFeet(), state.origin)) {
-    const step = require('./waterguard-scaffold-sweep').nextLeftover(state.origin, ctx.getBlock, ctx.getFeet(), state.failures)
+    const step = require('./waterguard-scaffold-sweep').nextLeftover(state.origin, ctx.getBlock, ctx.getFeet(), state.failures, Date.now(), ctx.shared?.scaffoldLedger)
     if (step) {
       const out = await execute(ctx, { ...step, origin: state.origin, dependencies: [], expectedCells: [], look: null }, { origin: state.origin, beforeAction: log.beforeAction })
       await log.afterAction(out)
       if (out?.status === 'completed') {
         delete state.failures[step.id]
-        return result(working('施工で積んだ仮の土ブロックを撤去しました。', 'WATERGUARD_SCAFFOLD_SWEEP'), 0)
+        try { ctx.shared?.scaffoldLedger?.drop(step.position) } catch { /* read again on the next look */ }
+        return result(working('施工で積んだ仮ブロックを撤去しました。', 'WATERGUARD_SCAFFOLD_SWEEP'), 0)
       }
       state.failures[step.id] = { tries: Math.min(3, (state.failures[step.id]?.tries ?? 0) + 1), code: out?.code, at: Date.now() }
-      return result(waiting(out?.reason ?? '施工で積んだ仮の土ブロックへの足場と視線を確認します。', out?.code ?? 'WATERGUARD_SCAFFOLD_SWEEP_BLOCKED'))
+      return result(waiting(out?.reason ?? '施工で積んだ仮ブロックへの足場と視線を確認します。', out?.code ?? 'WATERGUARD_SCAFFOLD_SWEEP_BLOCKED'))
     }
   }
   if (state.done) return null

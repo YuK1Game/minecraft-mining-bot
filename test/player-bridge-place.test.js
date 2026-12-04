@@ -42,8 +42,9 @@ function scene ({ answer = true } = {}) {
     }
   }
   let clock = 0
-  const ports = createScaffoldPorts({ operations, getBlock, getFeet: () => ({ x: 0.5, y: 64, z: 0.5 }), getInventory: () => ({ known: true, items }), getMotion: () => ({ phase: 'idle' }), pillarStep: async () => ({}), sleep: async ms => { clock += ms }, now: () => clock })
-  return { ports, transactions, interactions, getBlock }
+  const noted = []
+  const ports = createScaffoldPorts({ operations, getBlock, noteScaffold: (at, name) => noted.push([at.x, at.y, at.z, name]), getFeet: () => ({ x: 0.5, y: 64, z: 0.5 }), getInventory: () => ({ known: true, items }), getMotion: () => ({ phase: 'idle' }), pillarStep: async () => ({}), sleep: async ms => { clock += ms }, now: () => clock })
+  return { ports, transactions, interactions, getBlock, noted }
 }
 
 test('the floor block is placed against the side of the block under the feet', async t => {
@@ -55,6 +56,7 @@ test('the floor block is placed against the side of the block under the feet', a
   assert.match(sent, /"face":5/, 'the east face of the block under the feet')
   assert.match(sent, /"x":0,"y":63,"z":0/)
   assert.equal(f.getBlock(1, 63, 0).name, 'minecraft:cobblestone')
+  assert.deepEqual(f.noted, [[1, 63, 0, 'minecraft:cobblestone']], 'the floor block is written down as temporary (scaffold-ledger.js)')
 })
 
 test('a placement the server does not answer is not counted and not sent a second time', async t => {

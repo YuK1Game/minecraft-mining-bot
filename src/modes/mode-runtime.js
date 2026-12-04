@@ -105,7 +105,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   const buildHands = (done, actions = operations) => {
     const house = createHousePorts({ operations: actions, disposed: done, memory: shared.playerChestMemory ??= { seen: new Map() }, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: () => shared.inventoryUncertain ? null : runtime.inventory() })
     const hands = createScaffoldPorts({
-    operations: actions, disposed: done, log, pillarStep: (step, settings) => runtime.pillarStep(step, settings),
+    operations: actions, disposed: done, log, pillarStep: (step, settings) => runtime.pillarStep(step, settings), noteScaffold: (at, name) => shared.scaffoldLedger?.note(at, name),
     getScope: () => {
       const state = runtime.raw(), host = runtime.host()
       // Host keeps its received lifecycle separate from the raw packet state.
@@ -278,6 +278,8 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   shared.waterguardAutoBuild = true
   // The received chest contents are kept per server in .local/chest-index/ and read back after a restart.
   require('./player-chest-index').attachChestIndex({ memory: shared.playerChestMemory ??= { seen: new Map() }, root, state: () => runtime.raw(), getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), log })
+  // Every temporary block the Bot stacks on its way, per server in .local/scaffold-ledger/; the finished build takes them back.
+  shared.scaffoldLedger = require('./scaffold-ledger').createScaffoldLedger({ root, state: () => runtime.raw(), log })
   const chestPack = require('./chest-pack').createChestPack({ uncertain: () => !!shared.inventoryUncertain, rawItem: slot => runtime.mainSlot(slot), inventory: () => runtime.inventory() })
   const storagePorts = createStoragePorts({ operations, disposed, held: () => runtime.combatOwns?.() === true, getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: chestPack, memory: shared.playerChestMemory ??= { seen: new Map() } })
   const storage = createPlayerStorage({
