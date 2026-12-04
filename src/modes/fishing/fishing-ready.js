@@ -149,6 +149,9 @@ function makeContainer (ctx, getInventory) {
 }
 
 async function withdrawItemFromChest (ctx, pos, itemName, wanted, { origin, getInventory }) {
+  if (typeof ctx.operations?.chest?.open !== 'function' || typeof ctx.operations?.chest?.withdrawItem !== 'function' || typeof ctx.operations?.chest?.snapshot !== 'function') {
+    return { done: false, reached: false }
+  }
   const moved = await moveNearChest(ctx, pos, origin)
   if (ctx.cancelled?.()) return { done: false, moving: true }
   if (!moved) return { done: false, reached: false }
@@ -215,7 +218,7 @@ async function ensureFishingRod (ctx, { origin, items, now = ctx.now ?? Date.now
     }
     return true
   })
-  if (uninspected && ctx.operations?.chest && ctx.operations?.interactions?.openChest) {
+  if (uninspected && typeof ctx.operations?.chest?.open === 'function' && typeof ctx.operations?.chest?.snapshot === 'function') {
     const key = posKey(uninspected)
     const moved = await moveNearChest(ctx, uninspected, origin)
     if (ctx.cancelled?.()) return { ok: false, pending: { done: false, reason: '釣り竿を作る前にチェストを確認しています。' } }

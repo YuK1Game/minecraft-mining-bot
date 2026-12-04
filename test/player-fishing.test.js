@@ -82,9 +82,13 @@ test('ensureFishingRod checks uninspected chests before crafting and reuses a ro
     { name: 'minecraft:string', count: 2, slot: 0 },
     { name: 'minecraft:stick', count: 3, slot: 1 }
   ]
-  const chestSlots = [{ slot: 0, known: true, name: ROD, count: 1 }]
+  const chestSlots = Array.from({ length: 27 }, (_, slot) =>
+    slot === 0 ? { slot: 0, known: true, name: ROD, count: 1 } : { slot, known: true, name: null, count: 0 }
+  )
   const calls = []
   let clock = 1000
+  let view = {}
+  let epoch = 0
   const ctx = {
     shared: { playerChestMemory: { seen: new Map() } },
     cancelled: () => false,
@@ -97,15 +101,23 @@ test('ensureFishingRod checks uninspected chests before crafting and reuses a ro
     runtime: { inventory: () => ({ known: true, items }), raw: () => ({ dimension: 'overworld' }) },
     supplies: { acquire: async (name, count) => { calls.push(['craft', name, count]); return { done: false, reason: 'craft' } } },
     operations: {
-      interactions: { openChest: async pos => { calls.push(['open', pos.x, pos.y, pos.z]); return { windowId: 1 } } },
-      crafting: { closeContainer () {} },
+      interactions: {},
+      crafting: { closeContainer () { view = {} } },
       chest: {
-        snapshot: () => ({ contentsKnown: true, windowId: 1, slotCount: 27, slots: chestSlots }),
-        withdraw: async () => {
-          calls.push(['withdraw'])
+        open: async pos => {
+          calls.push(['open', pos.x, pos.y, pos.z])
+          view = { window: { id: 1, epoch: ++epoch, scope: 'test', position: pos, slotCount: 27 }, contentsKnown: true, slots: chestSlots }
+          return { windowId: 1 }
+        },
+        snapshot: () => view,
+        withdrawItem: async ({ chestSlot, count, expectedName }) => {
+          calls.push(['withdraw', chestSlot, count, expectedName])
+          assert.equal(expectedName, ROD)
+          assert.equal(chestSlot, 0)
+          assert.equal(count, 1)
           chestSlots[0] = { slot: 0, known: true, name: null, count: 0 }
           items = [...items, { name: ROD, count: 1, slot: 2 }]
-          return { phase: 'completed', count: 1 }
+          return { serverConfirmed: true, inventoryConfirmed: true, containerConfirmed: true, count: 1 }
         }
       }
     }
@@ -132,7 +144,10 @@ test('ensureFishingRod crafts exactly 1 rod only after all chests are checked an
   ]
   const emptySlots = Array.from({ length: 27 }, (_, slot) => ({ slot, known: true, name: null, count: 0 }))
   const crafted = []
+  const opened = []
   let clock = 1000
+  let view = {}
+  let epoch = 0
   const ctx = {
     shared: { playerChestMemory: { seen: new Map() } },
     cancelled: () => false,
@@ -151,14 +166,23 @@ test('ensureFishingRod crafts exactly 1 rod only after all chests are checked an
       }
     },
     operations: {
-      interactions: { openChest: async () => ({ windowId: 1 }) },
-      crafting: { closeContainer () {} },
-      chest: { snapshot: () => ({ contentsKnown: true, windowId: 1, slotCount: 27, slots: emptySlots }) }
+      interactions: {},
+      crafting: { closeContainer () { view = {} } },
+      chest: {
+        open: async pos => {
+          opened.push([pos.x, pos.y, pos.z])
+          view = { window: { id: 1, epoch: ++epoch, scope: 'test', position: pos, slotCount: 27 }, contentsKnown: true, slots: emptySlots }
+          return { windowId: 1 }
+        },
+        snapshot: () => view
+      }
     }
   }
 
   const first = await ensureFishingRod(ctx, { origin, items, now: () => clock })
   assert.equal(first.ok, false, 'first pass inspects the unrecorded chest before crafting')
+  assert.deepEqual(opened, [[2, 64, 0]])
+  assert.equal(ctx.shared.playerChestMemory.seen.has('2,64,0'), true)
   assert.deepEqual(crafted, [])
 
   const second = await ensureFishingRod(ctx, { origin, items, now: () => clock })
