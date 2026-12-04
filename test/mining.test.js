@@ -63,6 +63,19 @@ test('tool requirement prevents ore loss until an appropriate selected pickaxe i
   assert.equal(mining.preview([target]).ready, true)
 })
 
+// Live 2026-12-05 06:50 JST: a branch cell refused 「自動採掘の対象外です: lit_deepslate_redstone_ore」 four times.
+test('glowing redstone ore is the same ore: an iron pickaxe mines it, a stone one does not', () => {
+  for (const name of ['lit_redstone_ore', 'lit_deepslate_redstone_ore']) {
+    const { mining, state, set, target } = fixture()
+    set(target, name)
+    state.selectedSlot = 0
+    state.heldItem = { name: 'minecraft:stone_pickaxe' }
+    assert.equal(mining.preview([target]).ready, false, name)
+    state.heldItem.name = 'minecraft:iron_pickaxe'
+    assert.equal(mining.preview([target]).ready, true, name)
+  }
+})
+
 test('quarry tools may make the final safe use at remaining two but never start with the last one', () => {
   const f = fixture()
   f.set(f.target, 'stone')

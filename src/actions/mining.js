@@ -25,7 +25,9 @@ const HAND = new Set(['dirt', 'grass_block', 'grass', 'coarse_dirt', 'rooted_dir
 const PICK = new Map([
   ...['stone', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'andesite', 'diorite', 'granite', 'tuff', 'calcite', 'dripstone_block', 'netherrack', 'coal_ore', 'deepslate_coal_ore', 'nether_quartz_ore'].map(name => [name, 1]),
   ...['iron_ore', 'deepslate_iron_ore', 'copper_ore', 'deepslate_copper_ore', 'lapis_ore', 'deepslate_lapis_ore'].map(name => [name, 2]),
-  ...['gold_ore', 'deepslate_gold_ore', 'redstone_ore', 'deepslate_redstone_ore', 'diamond_ore', 'deepslate_diamond_ore', 'emerald_ore', 'deepslate_emerald_ore'].map(name => [name, 3])
+  // Redstone ore glows (lit_) for a while after it is touched or stepped near; it is the same ore (live 2026-12-05
+  // 06:50 JST: a branch cell refused 「自動採掘の対象外です: lit_deepslate_redstone_ore」 four times).
+  ...['gold_ore', 'deepslate_gold_ore', 'redstone_ore', 'deepslate_redstone_ore', 'lit_redstone_ore', 'lit_deepslate_redstone_ore', 'diamond_ore', 'deepslate_diamond_ore', 'emerald_ore', 'deepslate_emerald_ore'].map(name => [name, 3])
 ])
 // dripstone_block is mined like stone (live 2026-11-26 02:31 JST: a branch cell refused 「自動採掘の対象外です: dripstone_block」
 // held the mine for 10+ minutes); a pointed dripstone beside the target may fall or drop, so it still denies.
