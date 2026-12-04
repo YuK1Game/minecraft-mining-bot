@@ -267,17 +267,24 @@ async function leaveMine(ctx,branch){
   else if(feet.y>=plan.shaft.topY-0.2)return {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
   // If exiting mid-descent (e.g. inventory full at 35/36 during direct-down digging, live 2026-11-27 16:46 JST at y=-1),
   // place missing ladders from the current floor up to the existing shaft ladder before climbing to the surface.
+  // From a layer's landing beside the column too: the rung at Y76 lost, the climb from the lower landing was refused
+  // 「LADDER_CONTINUITY_UNCONFIRMED」 for good, because only a Bot standing in the column itself mended the rungs above it
+  // (live 2026-12-05 01:43-01:50 JST, feet (15359.56, -55.5, 11501.45) beside the ladder at x 15360).
   const nowFeet=ctx.getFeet(), shaft=plan.shaft
-  if(nowFeet && Math.floor(nowFeet.x)===shaft.ladder.x && Math.floor(nowFeet.z)===shaft.ladder.z){
+  const besideColumn=nowFeet && Math.abs(nowFeet.x-(shaft.ladder.x+0.5))<=1.6 && Math.abs(nowFeet.z-(shaft.ladder.z+0.5))<=1.6
+  if(besideColumn){
+    const inColumn=Math.floor(nowFeet.x)===shaft.ladder.x && Math.floor(nowFeet.z)===shaft.ladder.z
     const floorY=Math.floor(nowFeet.y+0.001)
-    let missingFrom=null
-    for(let y=floorY;y<=shaft.topY;y++){
+    let missingFrom=null,firstRung=floorY
+    // Beside the column the cells below its lowest rung (the landing's floor, the rock under it) are not rungs.
+    if(!inColumn)while(firstRung<shaft.topY && !rungInstalled(ctx,shaft,firstRung) && firstRung<=floorY+1)firstRung++
+    for(let y=firstRung;y<=shaft.topY;y++){
       if(!rungInstalled(ctx,shaft,y)){missingFrom=y;break}
     }
     if(missingFrom!=null && missingFrom<shaft.topY){
       const laddered=await installRungsUpward(ctx,branch,missingFrom,shaft.topY)
       if(!received(laddered))return laddered
-      if(branch.shaft && floorY<(branch.shaft.depth??shaft.topY))branch.shaft.depth=floorY
+      if(inColumn && branch.shaft && floorY<(branch.shaft.depth??shaft.topY))branch.shaft.depth=floorY
     }
   }
   const out=await climb(ctx,branch,topStand(plan))

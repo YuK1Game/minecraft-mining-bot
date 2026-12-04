@@ -612,3 +612,18 @@ test('ensureShaft resumes an interrupted upper landing from the ladder rung with
   assert.ok(addedClimbs.every(c => c.to.y >= upperLanding.stand.y), JSON.stringify(addedClimbs))
   assert.deepEqual(addedClimbs.at(-1).to, upperLanding.stand)
 })
+
+// Live 2026-12-05 01:43-01:50 JST: the rung one below the shaft top (Y76) gone, the Bot on the lower landing beside the
+// ladder column; the climb out was refused 「LADDER_CONTINUITY_UNCONFIRMED」 with no end, because only a Bot standing in
+// the column itself mended the rungs above it.
+test('leaveMine from a landing beside the column mends a rung lost near the top before climbing out', async t => {
+  const w = createMineWorld(t), shaft = w.plan.shaft
+  await upper(w)
+  const lost = { x: shaft.ladder.x, y: shaft.topY - 1, z: shaft.ladder.z }
+  w.put(lost, 'air')
+  const landing = w.plan.shaft.landings.find(p => p.layer === 'upper')
+  w.setFeet(landing.stand)
+  const out = await leaveMine(w.ctx, w.branch)
+  assert.equal(out.status, 'completed', JSON.stringify(out))
+  assert.equal(w.getBlock(lost.x, lost.y, lost.z).name, 'minecraft:ladder')
+})
