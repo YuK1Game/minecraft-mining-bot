@@ -17,7 +17,7 @@ const { inYard } = require('../safety/house-protection')
 const { isWaterguardOrigin } = require('./house/waterguard-blueprint')
 const { localFeet } = require('./house/waterguard-access')
 const { sightPassable } = require('../actions/interaction-sight')
-const { isDryAccessPlant } = require('../actions/action-access')
+const { isDryAccessPlant, safeAccessPlant } = require('../actions/action-access')
 const { uncoverStone, walkStoneStand, hasStoneStand, stoneStands, canCollectBrokenStone, pickUpStone } = require('./dragon-stone-cover')
 const { stoneFloor } = require('./stone-depth')
 const STONE_HEIGHTS = [0, 1, 2, -1], STONE_LOOK = 48
@@ -295,6 +295,12 @@ async function collect (ctx, name) {
             if (below && await ctx.hands.walk(below) && !ctx.cancelled()) await clearTreeAccess(ctx, target)
             if (ctx.cancelled()) return
           }
+          // A trunk foot buried on two sides and wrapped in vines on the others, under a closed crown, shows no face
+          // from the walk's end and no plant on the ray is in reach (live 2026-12-04 22:18-22:30 JST, oak
+          // (15356, 77-81, 11501): 「射程内の採掘面への視線が遮られている」 15 times, the Bot on the canopy at y 83-90).
+          // The Bot walks to a place where the log or a vine/leaf against it shows a face, then clears and looks again.
+          if (!ctx.hands.canMine(target) && await walkTreeAccess(ctx, target) && !ctx.cancelled()) await clearTreeAccess(ctx, target)
+          if (ctx.cancelled()) return
         }
         if (!ctx.hands.canMine(target)) {
           if (!oreSearch || !await approachOre(ctx, target) || ctx.cancelled()) { left(); continue }
@@ -347,4 +353,26 @@ async function collect (ctx, name) {
   }
   await explore(ctx, name)
 }
-module.exports = { collect, findCells, inView, approach, explore, SOURCES, MOBS }
+// The places from which a log, or a dry vine/leaf against it, shows a face (the stone stands of dragon-stone-cover.js,
+// asked for each of them): at most three walks, the first one after which something is minable ends the search.
+const TREE_ACCESS_HEIGHTS = [0, 1, -1, 2, -2]
+async function walkTreeAccess (ctx, target) {
+  const read = p => { const block = ctx.getBlock(p.x, p.y, p.z); return block ? { ...block, position: { x: p.x, y: p.y, z: p.z } } : block }
+  const plants = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]
+    .map(([dx, dy, dz]) => read({ x: target.x + dx, y: target.y + dy, z: target.z + dz }))
+    .filter(block => safeAccessPlant(block, read, { allowLeaves: true }))
+  const ready = () => ctx.hands.canMine(target) || plants.some(plant => ctx.hands.canMine({ ...plant.position, accessPreparation: 'tree_access', expectedName: plant.name }))
+  if (ready()) return true
+  let walks = 0
+  for (const goal of [target, ...plants.map(plant => plant.position)]) {
+    for (const feet of stoneStands(ctx, goal, TREE_ACCESS_HEIGHTS)) {
+      if (ctx.cancelled() || walks >= 3) return false
+      walks++
+      if (await ctx.hands.walk(feet) && ready()) return true
+      break
+    }
+  }
+  return false
+}
+
+module.exports = { collect, findCells, inView, approach, explore, walkTreeAccess, SOURCES, MOBS }
