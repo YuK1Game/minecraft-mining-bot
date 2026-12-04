@@ -113,7 +113,6 @@
 
   const split = el('div', 'chest-split')
   const listEl = el('div', 'chest-list')
-  listEl.setAttribute('role', 'listbox')
   listEl.setAttribute('aria-label', 'チェスト一覧')
   const detailEl = el('div', 'chest-detail')
   split.append(listEl, detailEl)
@@ -129,7 +128,14 @@
   let digest = ''
   let fetching = false
 
+  // The chest view keeps the panel at the height the inventory had, and scrolls inside, so the page never grows
+  // with the number of chests (it grew to ~7000px with 90 chests).
+  const invBody = panel.querySelector('.inv-body')
   const setTab = next => {
+    if (next === 'chests' && activeTab !== 'chests') {
+      const h = invBody?.getBoundingClientRect().height ?? 0
+      view.style.height = `${Math.max(380, Math.round(h) + 20)}px`
+    }
     activeTab = next
     panel.dataset.tab = next
     tabInv.setAttribute('aria-selected', String(next === 'inventory'))
@@ -205,6 +211,8 @@
 
   function renderDetail () {
     detailEl.replaceChildren()
+    const group = selectedGroup ? groups.find(g => g.key === selectedGroup) : null
+    if (group) { renderGroupDetail(group); return }
     const filtered = data.chests.filter(chestMatches)
     const chest = filtered.find(c => c.id === selectedId) ?? filtered[0] ?? null
     if (!chest) {
@@ -285,74 +293,265 @@
     detailEl.append(dHead, body, inspector)
   }
 
+  // Chests are shown in places (the base, each mine level, each field stash) rather than as one long list: a place is a
+  // set of chests in one dimension that touch each other within a few blocks (owner 2026-12-05, 90 chests).
+  const OPEN_KEY = 'mmb.chests.openGroups'
+  const openGroups = (() => {
+    try { return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]')) } catch { return new Set() }
+  })()
+  const saveOpen = () => { try { localStorage.setItem(OPEN_KEY, JSON.stringify([...openGroups])) } catch { /* optional */ } }
+  let selectedGroup = null
+  let groups = []
+
+  const NEAR_XZ = 10
+  const NEAR_Y = 3
+  const DIRS = ['東', '南東', '南', '南西', '西', '北西', '北', '北東']
+  const median = values => {
+    const s = [...values].sort((a, b) => a - b)
+    return s.length ? s[Math.floor(s.length / 2)] : 0
+  }
+
+  function buildGroups (chests) {
+    const base = chests.filter(c => c.role === 'base')
+    const rest = chests.filter(c => c.role !== 'base')
+    const parent = rest.map((_, i) => i)
+    const find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i] } return i }
+    for (let i = 0; i < rest.length; i++) {
+      for (let j = i + 1; j < rest.length; j++) {
+        const a = rest[i].position, b = rest[j].position
+        if (rest[i].dimension === rest[j].dimension && Math.abs(a.x - b.x) <= NEAR_XZ && Math.abs(a.z - b.z) <= NEAR_XZ && Math.abs(a.y - b.y) <= NEAR_Y) {
+          parent[find(i)] = find(j)
+        }
+      }
+    }
+    const sets = new Map()
+    rest.forEach((c, i) => {
+      const r = find(i)
+      if (!sets.has(r)) sets.set(r, [])
+      sets.get(r).push(c)
+    })
+    const baseX = base.length ? median(base.map(c => c.position.x)) : null
+    const baseY = base.length ? median(base.map(c => c.position.y)) : null
+    const baseZ = base.length ? median(base.map(c => c.position.z)) : null
+    const list = []
+    const make = (kind, members) => {
+      const x = median(members.map(c => c.position.x))
+      const y = median(members.map(c => c.position.y))
+      const z = median(members.map(c => c.position.z))
+      const dimension = members[0].dimension
+      const totals = new Map()
+      for (const c of members) for (const it of c.items) totals.set(it.name, (totals.get(it.name) ?? 0) + it.count)
+      const items = [...totals.entries()].map(([name, count]) => ({ name, count, chests: members.filter(c => c.items.some(i => i.name === name)).length }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      const where = kind === 'base' || baseX == null || dimension !== 'overworld'
+        ? ''
+        : (() => {
+            const dx = x - baseX, dz = z - baseZ
+            const d = Math.round(Math.hypot(dx, dz))
+            if (d < 4) return '拠点の下'
+            return `${DIRS[((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8]} ${d}m`
+          })()
+      return {
+        key: kind === 'base' ? 'base' : `${dimension}:${Math.round(y)}:${Math.floor(x / 16)}:${Math.floor(z / 16)}`,
+        kind,
+        dimension,
+        label: kind === 'base' ? '拠点' : `Y${y}`,
+        where,
+        position: { x, y, z },
+        members: [...members].sort((a, b) => b.used - a.used || b.receivedAt - a.receivedAt || a.id.localeCompare(b.id)),
+        used: members.reduce((s, c) => s + c.used, 0),
+        slotCount: members.reduce((s, c) => s + c.slotCount, 0),
+        emptyChests: members.filter(c => c.used === 0).length,
+        latest: Math.max(0, ...members.map(c => c.receivedAt || 0)),
+        items
+      }
+    }
+    if (base.length) list.push(make('base', base))
+    for (const members of sets.values()) {
+      const y = median(members.map(c => c.position.y))
+      const underground = baseY != null ? y < baseY - 10 : y < 50
+      list.push(make(members[0].dimension === 'overworld' && underground ? 'mine' : 'field', members))
+    }
+    return list.sort((a, b) => (a.kind === 'base' ? 0 : 1) - (b.kind === 'base' ? 0 : 1) || b.latest - a.latest || a.key.localeCompare(b.key))
+  }
+
+  const GROUP_ICON = { base: '🏠', mine: '⛏', field: '📦' }
+  const short = n => n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n)
+  const chips = (items, limit) => {
+    const row = el('div', 'chest-preview-row')
+    const ranked = query
+      ? [...items].sort((a, b) => (itemMatches(b.name) ? 1 : 0) - (itemMatches(a.name) ? 1 : 0) || b.count - a.count)
+      : items
+    for (const it of ranked.slice(0, limit)) {
+      const chip = el('span', `chest-mini-item${query && itemMatches(it.name) ? ' hit' : ''}`)
+      chip.title = `${labelOf(it.name)} ×${fmt(it.count)}${it.chests > 1 ? ` (${it.chests}箱)` : ''}`
+      chip.append(makeIcon(it.name), document.createTextNode(short(it.count)))
+      row.append(chip)
+    }
+    if (ranked.length > limit) row.append(el('span', 'chest-mini-more', `+${ranked.length - limit}`))
+    return row
+  }
+  const fillBar = (used, slots) => {
+    const bar = el('div', 'chest-bar')
+    const ratio = slots > 0 ? used / slots : 0
+    bar.dataset.level = ratio >= 1 ? 'full' : ratio >= 0.78 ? 'warn' : 'ok'
+    const fill = el('span')
+    fill.style.width = `${Math.min(100, Math.round(ratio * 100))}%`
+    bar.append(fill)
+    return bar
+  }
+
+  function selectChest (id) {
+    selectedId = id
+    selectedGroup = null
+    selectedSlot = null
+    focusMap = true
+    markSelection()
+    renderDetail()
+  }
+  function markSelection () {
+    listEl.querySelectorAll('[data-chest-id]').forEach(n => n.setAttribute('aria-pressed', String(!selectedGroup && n.dataset.chestId === selectedId)))
+    listEl.querySelectorAll('[data-group-key]').forEach(n => n.classList.toggle('selected', n.dataset.groupKey === selectedGroup))
+  }
+
+  function renderGroupDetail (group) {
+    const rep = group.members[0]
+    announce(rep ? { ...rep, position: { ...group.position } } : null)
+    const dHead = el('div', 'chest-detail-head')
+    const dot = el('span', 'chest-dim-dot')
+    dot.dataset.dim = group.dimension
+    dHead.append(
+      dot,
+      el('span', 'chest-role-tag', GROUP_ICON[group.kind]),
+      el('span', 'chest-detail-coords', group.label),
+      el('span', 'chest-group-where', group.where || `${group.position.x}, ${group.position.z}`),
+      el('span', 'chest-size-chip', `${group.members.length}箱 ${group.used}/${group.slotCount}`),
+      el('span', 'chest-time-chip', group.emptyChests ? `空箱 ${group.emptyChests}` : '')
+    )
+    const body = el('div', 'chest-detail-body')
+    const inspector = el('div', 'chest-inspector')
+    const items = query ? group.items.filter(it => itemMatches(it.name)) : group.items
+    if (!items.length) {
+      body.append(el('div', 'chest-empty', '空'))
+    } else {
+      const sumGrid = el('div', 'chest-summary-grid')
+      for (const it of items) {
+        const tile = el('div', `chest-sum-tile${query && itemMatches(it.name) ? ' hit' : ''}`)
+        tile.title = `${labelOf(it.name)} (${bare(it.name)}) ×${fmt(it.count)} · ${it.chests}箱`
+        tile.append(makeIcon(it.name), el('span', 'chest-sum-name', labelOf(it.name)), el('span', 'chest-sum-qty', fmt(it.count)))
+        sumGrid.append(tile)
+      }
+      body.append(sumGrid)
+    }
+    renderInspector(inspector, items[0] ?? null)
+    detailEl.append(dHead, body, inspector)
+  }
+
   function render () {
     const all = data.chests ?? []
     chestCountBadge.textContent = String(all.length)
     const filtered = all.filter(chestMatches)
     const totalEmpty = all.reduce((s, c) => s + (c.empty ?? 0), 0)
     const totalSlots = all.reduce((s, c) => s + (c.slotCount ?? 0), 0)
-    kpis.replaceChildren(
+    const kpiList = [
       el('span', 'chest-kpi', `${filtered.length}/${all.length} 箱`),
       el('span', `chest-kpi${totalEmpty === 0 && all.length ? ' warn' : ''}`, `空き ${totalEmpty}/${totalSlots}`)
-    )
+    ]
+    if (query) {
+      const hits = filtered.reduce((s, c) => s + c.items.reduce((t, it) => t + (itemMatches(it.name) ? it.count : 0), 0), 0)
+      const hit = el('span', 'chest-kpi hit', `一致 ×${fmt(hits)}`)
+      kpiList.splice(1, 0, hit)
+    }
+    kpis.replaceChildren(...kpiList)
 
-    if (!filtered.some(c => c.id === selectedId)) {
-      selectedId = filtered[0]?.id ?? null
+    groups = buildGroups(all)
+    const shown = groups.map(g => ({ g, members: g.members.filter(chestMatches) })).filter(x => x.members.length)
+    if (selectedGroup && !shown.some(x => x.g.key === selectedGroup)) selectedGroup = null
+    if (!selectedGroup && !filtered.some(c => c.id === selectedId)) {
+      selectedId = null
       selectedSlot = null
+      selectedGroup = shown[0]?.g.key ?? null
     }
 
     listEl.replaceChildren()
-    if (!filtered.length) {
+    if (!shown.length) {
       listEl.append(el('div', 'chest-empty', all.length ? '該当なし' : 'チェスト未記録'))
       renderDetail()
       return
     }
 
-    for (const c of filtered) {
-      const card = el('button', 'chest-card')
-      card.type = 'button'
-      card.setAttribute('role', 'option')
-      card.setAttribute('aria-selected', String(c.id === selectedId))
-
+    for (const { g, members } of shown) {
+      const open = query ? true : openGroups.has(g.key)
+      const wrap = el('div', `chest-group${open ? ' open' : ''}`)
+      wrap.dataset.kind = g.kind
+      const head = el('button', 'chest-group-head')
+      head.type = 'button'
+      head.dataset.groupKey = g.key
+      head.setAttribute('aria-expanded', String(open))
+      if (g.key === selectedGroup) head.classList.add('selected')
       const top = el('div', 'chest-card-top')
-      const iconWrap = el('span', 'chest-card-icon')
-      iconWrap.append(makeIcon('minecraft:chest'))
       const dot = el('span', 'chest-dim-dot')
-      dot.dataset.dim = c.dimension
-      const level = fillLevel(c)
-      const cap = el('span', `chest-cap-text${level === 'full' ? ' full' : ''}`, `${c.used}/${c.slotCount}`)
-      top.append(iconWrap, dot)
-      if (c.role === 'base') top.append(el('span', 'chest-role-tag', '🏠'))
-      top.append(el('span', 'chest-card-coords', `${c.position.x}, ${c.position.y}, ${c.position.z}`), cap)
-
-      const bar = el('div', 'chest-bar')
-      bar.dataset.level = level
-      const fill = el('span')
-      fill.style.width = `${Math.min(100, Math.round((c.used / Math.max(1, c.slotCount)) * 100))}%`
-      bar.append(fill)
-
-      const preview = el('div', 'chest-preview-row')
-      const ranked = query
-        ? [...c.items].sort((a, b) => (itemMatches(b.name) ? 1 : 0) - (itemMatches(a.name) ? 1 : 0) || b.count - a.count)
-        : c.items
-      for (const it of ranked.slice(0, 4)) {
-        const chip = el('span', `chest-mini-item${query && itemMatches(it.name) ? ' hit' : ''}`)
-        chip.title = `${labelOf(it.name)} ×${it.count}`
-        chip.append(makeIcon(it.name), document.createTextNode(it.count >= 1000 ? `${(it.count / 1000).toFixed(1)}k` : String(it.count)))
-        preview.append(chip)
-      }
-      if (ranked.length > 4) preview.append(el('span', 'chest-mini-more', `+${ranked.length - 4}`))
-
-      card.append(top, bar, preview)
-      card.addEventListener('click', () => {
-        selectedId = c.id
+      dot.dataset.dim = g.dimension
+      top.append(
+        el('span', 'chest-group-chev', open ? '▾' : '▸'),
+        el('span', 'chest-group-icon', GROUP_ICON[g.kind]),
+        dot,
+        el('span', 'chest-group-name', g.label),
+        el('span', 'chest-group-where', g.where),
+        el('span', 'chest-cap-text', `${query ? `${members.length}/` : ''}${g.members.length}箱 ${g.used}/${g.slotCount}`)
+      )
+      head.append(top, fillBar(g.used, g.slotCount), chips(query ? g.items.filter(it => members.some(c => c.items.some(i => i.name === it.name))) : g.items, 6))
+      head.addEventListener('click', () => {
+        // Closed: open it. Open and shown on the right: close it. Open while one of its chests is shown: show the place.
+        if (!query) {
+          if (!openGroups.has(g.key)) openGroups.add(g.key)
+          else if (selectedGroup === g.key) openGroups.delete(g.key)
+          saveOpen()
+        }
+        selectedGroup = g.key
         selectedSlot = null
         focusMap = true
-        listEl.querySelectorAll('.chest-card').forEach(n => n.setAttribute('aria-selected', 'false'))
-        card.setAttribute('aria-selected', 'true')
-        renderDetail()
+        render()
       })
-      listEl.append(card)
+      wrap.append(head)
+
+      if (open) {
+        const body = el('div', 'chest-group-body')
+        const used = members.filter(c => c.used > 0)
+        const empty = members.filter(c => c.used === 0)
+        for (const c of used) {
+          const row = el('button', 'chest-row')
+          row.type = 'button'
+          row.dataset.chestId = c.id
+          row.setAttribute('aria-pressed', String(!selectedGroup && c.id === selectedId))
+          const rTop = el('div', 'chest-card-top')
+          const level = fillLevel(c)
+          rTop.append(
+            el('span', 'chest-card-coords', `${c.position.x}, ${c.position.y}, ${c.position.z}`),
+            el('span', `chest-cap-text${level === 'full' ? ' full' : ''}`, `${c.used}/${c.slotCount}`)
+          )
+          row.append(rTop, fillBar(c.used, c.slotCount), chips(c.items, 5))
+          row.addEventListener('click', () => selectChest(c.id))
+          body.append(row)
+        }
+        if (empty.length) {
+          const strip = el('div', 'chest-empty-strip')
+          strip.append(el('span', 'chest-empty-label', `空 ${empty.length}`))
+          for (const c of empty) {
+            const cell = el('button', 'chest-empty-cell')
+            cell.type = 'button'
+            cell.dataset.chestId = c.id
+            cell.title = `${c.position.x}, ${c.position.y}, ${c.position.z} · 空`
+            cell.setAttribute('aria-label', cell.title)
+            cell.setAttribute('aria-pressed', String(!selectedGroup && c.id === selectedId))
+            cell.addEventListener('click', () => selectChest(c.id))
+            strip.append(cell)
+          }
+          body.append(strip)
+        }
+        wrap.append(body)
+      }
+      listEl.append(wrap)
     }
     renderDetail()
   }
