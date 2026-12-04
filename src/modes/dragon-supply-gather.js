@@ -194,6 +194,11 @@ async function collect (ctx, name) {
   // still end behind its wall: out by the door first (house/leave-home.js).
   if (house && !await leaveHome(ctx, house) || ctx.cancelled()) return
   if (name === 'cobblestone' && ctx.runtime.raw().dimension === 'overworld' && await pickUpStone(ctx)) return
+  // Surface stone from inside the finished base: every stand outside its walls was asked of the dig-and-build walk,
+  // which may not dig the base and found no way out (NO_BUILD_ROUTE, about 250 cells, thirty times in eight minutes,
+  // live 2026-12-05 03:42-03:50 JST, cobblestone 0/24). Out by the door first, as for the trees above.
+  const stoneHouse = name === 'cobblestone' && ctx.runtime.raw().dimension === 'overworld' ? enclosedHome(ctx) : null
+  if (stoneHouse && !await leaveHome(ctx, stoneHouse) || ctx.cancelled()) return
   const re = SOURCES[name]
   const mob = MOBS[name]
   if (mob) {
