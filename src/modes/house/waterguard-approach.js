@@ -1,5 +1,7 @@
 'use strict'
 
+const { reconcileCrossingOrigin } = require('./crossing-origin')
+
 const model = require('./waterguard-blueprint')
 const starter = require('./waterguard-starter-blueprint')
 const { accessLayout, roofAccess, crossWaterguard, waterguardRoom, waterguardInside } = require('./waterguard-access')
@@ -36,6 +38,7 @@ function createWaterguardApproach (ctx, origin) {
   const constructionRoof = at => waterguardInside(origin, at) && at.y >= origin.y + 4 && at.y < origin.y + 6
   const ladderMove = request => ctx.runtime?.mineLadderMove?.(request, { signal: ctx.signal })
   const access = { origin, getBlock, getFeet: feet, walk: (at, opts) => opts ? hands.walk(at, opts) : hands.walk(at), buildWalk: at => buildWalkTo(at), useDoor: position => ctx.operations.interactions.useDoor(position), useBlock: request => ctx.house.useBlock(request), ladderMove,
+    reconcileOrigin: () => reconcileCrossingOrigin(ctx.runtime, { log: ctx.log }),
     aborted: cancelled, log: ctx.log, ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) }
   let preparedHatch = false
   async function ladderTo (target) {

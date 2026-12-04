@@ -276,3 +276,18 @@ test('starting an enter from inside the closed outer door cell exits the outer d
   assert.deepEqual(w.pressed, [key(layout.inner.buttons[1].position)], 'only presses the inner door button')
   assert.deepEqual(w.feet, layout.inner.inside)
 })
+
+// Live 2026-12-04 13:44-13:48 JST: the prediction stood in the outer door's cell while the Bot was outside. The crossing
+// first puts its origin to the server, and crosses from the position that holds.
+test('a crossing reconciles its origin before it starts and crosses from the corrected position', async () => {
+  const { w, options, layout } = scene()
+  const outer = layout.outer.step.position
+  w.feet = { x: outer.x + 0.44, y: outer.y, z: outer.z + 0.5 }
+  let reconciled = 0
+  const args = { ...options, direction: 'enter', reconcileOrigin: async () => { reconciled++; w.feet = { ...layout.outer.outside } },
+    walk: async at => { w.walks.push({ ...at }); w.feet = { ...at }; return true },
+    useBlock: async request => { w.pressed.push(key(request.position)); for (const step of model.plan(origin).steps) if (/door/.test(step.assemblyId ?? '') && /door/.test(step.id)) for (const cell of step.expectedCells) options.getBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 0; return true } }
+  await crossWaterguard(args)
+  assert.equal(reconciled, 1)
+  assert.equal(w.pressed[0], key(layout.outer.buttons[0].position), 'the outside button, pressed from outside')
+})

@@ -25,6 +25,8 @@ function createDragonRuntimePorts (rt) {
     mineState: () => rt.quarryState(),
     minePlacementAudit: createMinePlacementAudit(rt),
     mineConfirmPosition: (feet, options) => rt.confirmQuarryPosition(feet, options),
+    // Drops a prediction the server disproved (house/crossing-origin.js).
+    discardPrediction: reason => rt.discardWorkingPrediction(reason),
     mineLadderMove: (request, options) => rt.mineLadder?.move(request, options),
     mineLadderDiagnostics: () => ({ ladderOwnsInput: rt.mineLadder?.hasInput?.() === true, activeBehavior: rt.userBehaviorSnapshot?.().activeKind ?? null, position: rt.quarryPositionVerifier?.snapshot() ?? null }),
     mineObserve: (request, options) => require('./mining/mine-runtime-observe').observeMineRuntime(rt, request, options),
