@@ -92,3 +92,38 @@ test('a body on a dry cell that reaches into the water beside it is in water, an
   assert.equal(wetColumn(getBlock, { x: 2.5, y: 61, z: 2.5 }), null, 'on the centre of the cell the body is out of the water')
   assert.equal(wetColumn(getBlock, { x: 3.3, y: 62, z: 2.5 }), null, 'a bank above the water is dry')
 })
+
+// Live 2026-12-04 14:22-14:32 JST: in the enclosed flooded Waterguard porch, exit() tried 8 unreachable ledges
+// synchronously in a tight loop without yielding or backing off, stacking 8x157ms navigation.plan calls per turn.
+test('exit yields between ledge attempts and backs off at the same wet cell after failure', async () => {
+  const getBlock = world()
+  let feet = { x: 0.5, y: 63.9, z: 0.5 }, t = 1000
+  const events = [], logs = []
+  const water = createPlayerWater({
+    getMode: () => 'player', shared: { playerWanted: true }, getBlock, getPosition: () => feet,
+    agent: { start: async () => {}, stop: () => {} },
+    start: () => { events.push('start'); throw new Error('Water exit tape did not stand on the ledge within its tick bound') },
+    moving: () => false, now: () => t, log: line => logs.push(line),
+    sleep: async ms => { events.push(`sleep:${ms}`) }
+  })
+  const first = await water.exit()
+  assert.equal(first.ok, false)
+  const startsFirst = events.filter(e => e === 'start').length
+  const yieldsFirst = events.filter(e => e === 'sleep:0').length
+  assert.ok(startsFirst >= 2, 'tried multiple ledges')
+  assert.equal(yieldsFirst, startsFirst - 1, 'yielded between every ledge attempt')
+  assert.equal(logs.length, 1)
+
+  // Immediate retry from the same cell returns cached failure without re-planning or re-logging.
+  t += 500
+  const second = await water.exit()
+  assert.equal(second.ok, false)
+  assert.equal(events.filter(e => e === 'start').length, startsFirst)
+  assert.equal(logs.length, 1)
+
+  // After the backoff window elapses, it tries again.
+  t += 10500
+  const third = await water.exit()
+  assert.equal(third.ok, false)
+  assert.ok(events.filter(e => e === 'start').length > startsFirst)
+})

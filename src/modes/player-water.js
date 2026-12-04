@@ -7,12 +7,12 @@ const { ledges, wetColumn } = require('../movement/water-ledges')
 const { way } = require('../movement/water-swim')
 const { createSupplyOutcomeTracker } = require('./supply-task-runner')
 
-const STUCK_MS = 15000, AGAIN_MS = 30000, MOVED_M = 1, TRIES = 8, LEGS = 12, SAY_MS = 60000
+const STUCK_MS = 15000, AGAIN_MS = 30000, EXIT_RETRY_MS = 10000, MOVED_M = 1, TRIES = 8, LEGS = 12, SAY_MS = 60000
 const finite = p => !!p && [p.x, p.y, p.z].every(Number.isFinite)
 const wet = (getBlock, feet) => finite(feet) && wetColumn(getBlock, feet) !== null
 
 function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, start, moving, scope = () => null, why = () => null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
-  let busy = false, waitUntil = 0, since = null, anchor = null, said = -Infinity
+  let busy = false, waitUntil = 0, since = null, anchor = null, said = -Infinity, lastExitFail = null
   const tracker = createSupplyOutcomeTracker({ taskId: 'water', shared, scope, now })
   const R = tracker.result
   const live = () => !disposed() && normalizeMode(getMode()) === 'player' && shared.playerWanted === true
@@ -94,25 +94,36 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
 
   async function exit (aborted = () => false) {
     const feet = getPosition()
-    if (!wet(getBlock, feet)) return { ok: false, reason: 'NOT_IN_WATER' }
+    if (!wet(getBlock, feet)) { lastExitFail = null; return { ok: false, reason: 'NOT_IN_WATER' } }
+    if (lastExitFail && now() - lastExitFail.at < EXIT_RETRY_MS &&
+      Math.hypot(feet.x - lastExitFail.x, feet.z - lastExitFail.z) < MOVED_M &&
+      Math.abs(feet.y - lastExitFail.y) < MOVED_M) {
+      return { ok: false, reason: lastExitFail.reason }
+    }
     let found = ledges(getBlock, feet).slice(0, TRIES)
     if (!found.length) {
       const swum = await swim(aborted)
-      if (!swum.ok) return swum
-      if (!wet(getBlock, getPosition())) { log('プレイヤーモード: 水から上がりました'); since = null; anchor = null; return { ok: true } }
+      if (!swum.ok) {
+        if (swum.reason !== 'INTERRUPTED') lastExitFail = { x: feet.x, y: feet.y, z: feet.z, at: now(), reason: swum.reason }
+        return swum
+      }
+      if (!wet(getBlock, getPosition())) { log('プレイヤーモード: 水から上がりました'); since = null; anchor = null; lastExitFail = null; return { ok: true } }
       found = ledges(getBlock, getPosition()).slice(0, TRIES)
-      if (!found.length) { none(); return { ok: false, reason: 'NO_LEDGE' } }
+      if (!found.length) { none(); lastExitFail = { x: feet.x, y: feet.y, z: feet.z, at: now(), reason: 'NO_LEDGE' }; return { ok: false, reason: 'NO_LEDGE' } }
     }
     const reasons = []
-    for (const ledge of found) {
+    for (let index = 0; index < found.length; index++) {
+      if (index > 0) await sleep(0)
       if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
-      try { start(ledge, { allowWater: true, allowLowHealth: true, waterExit: true, maxDistance: 4 }) } catch (error) { reasons.push(String(error?.message ?? error).slice(0, 80)); continue }
+      const ledge = found[index]
+      try { await start(ledge, { allowWater: true, allowLowHealth: true, waterExit: true, maxDistance: 4 }) } catch (error) { reasons.push(String(error?.message ?? error).slice(0, 80)); continue }
       await sleep(300)
       for (let i = 0; i < 50 && moving() && !disposed(); i++) await sleep(200)
-      if (!wet(getBlock, getPosition())) { log('プレイヤーモード: 水から上がりました'); since = null; anchor = null; return { ok: true } }
+      if (!wet(getBlock, getPosition())) { log('プレイヤーモード: 水から上がりました'); since = null; anchor = null; lastExitFail = null; return { ok: true } }
       reasons.push(why() ?? '上がれませんでした')
     }
     const reason = [...new Set(reasons)].slice(0, 2).join(' / ') || '不明'
+    lastExitFail = { x: feet.x, y: feet.y, z: feet.z, at: now(), reason }
     log(`プレイヤーモード: 水から上がれません（${reason}）`)
     return { ok: false, reason }
   }

@@ -557,10 +557,16 @@ test('allowWater navigation settles when stepping from the closed outer iron doo
     assert.ok(frame.steps < 80, `startX=${startX}: expected prompt settle, took ${frame.steps} ticks`)
   }
 
-  // Still water keeps the strict < 0.006 horizontal speed threshold; flowing water accepts bounded current drift.
+  // Still water keeps the strict < 0.006 horizontal speed threshold; flowing and falling water accept bounded current drift.
   const stillWaterBlock = { name: 'water', metadata: 0 }
   const flowingWaterBlock = { name: 'water', metadata: 2 }
+  const fallingWaterBlock = { name: 'water', metadata: 8 }
   const driftingState = { position: { x: 15340.5, y: 79, z: 11519.5 }, velocity: { x: 0.03, y: 0, z: 0 } }
   assert.equal(settledInWater(driftingState, { waterAt: () => ({ surfaceY: 80 }), geometryBlockAt: () => stillWaterBlock, allowWater: true }), false)
   assert.equal(settledInWater(driftingState, { waterAt: () => ({ surfaceY: 80 }), geometryBlockAt: () => flowingWaterBlock, allowWater: true }), true)
+  assert.equal(settledInWater(driftingState, { waterAt: () => ({ surfaceY: 80 }), geometryBlockAt: () => fallingWaterBlock, allowWater: true }), true)
 })
+
+// Live 2026-12-04 14:22-14:32 JST: walking to inner.outside (15338.5, 79, 11517.5) in the flooded porch failed with
+// 'Movement stopped at an unexpected persistent collision' because during water settling frame.waypoint is null,
+// dropping collisionLimit from 40 to 4 while flowing water pressed the body against the alcove wall.

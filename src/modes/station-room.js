@@ -94,8 +94,9 @@ function placementAccess (getBlock, feet, reserved) {
   return planPlacementAccess({ state: { position: { ...feet, y: feet.y + 1.62 } }, targets: targetCells, blocks, getBlock: read })
 }
 
-// The feet's own cell holds a plant (litter, grass, a flower): something received that is not air and has no body.
-const inPlant = (getBlock, feet) => { const at = cellOf(feet), here = getBlock(at.x, at.y, at.z); return here?.known === true && !OPEN.test(here.name ?? '') && here.boundingBox === 'empty' && !here.extra?.length }
+// The feet's own cell holds a plant (litter, grass, a flower): something received that is not air, not liquid, and not a fixture.
+const NON_PLANT = /(?:water|lava|torch|button|sign|ladder|plate|banner|lever|redstone_wire|tripwire|rail|carpet|snow_layer)/
+const inPlant = (getBlock, feet) => { const at = cellOf(feet), here = getBlock(at.x, at.y, at.z); return here?.known === true && !OPEN.test(here.name ?? '') && !NON_PLANT.test(here.name ?? '') && here.boundingBox === 'empty' && !here.extra?.length }
 
 // Wall blocks beside the feet that may be opened: plain rock on a solid floor.
 function wallSpots (getBlock, feet) {
@@ -136,10 +137,21 @@ async function placeStation ({ getBlock, feet, reserved = () => false, getFeet =
   // Standing in a plant, every line to a floor beside the feet crosses it: onto bare ground first, once.
   const stance = hands?.walk && getFeet && inPlant(getBlock, feet) ? bareStance(getBlock, feet) : null
   if (stance && !cancelled()) {
+    const stanceKey = `${stance.x},${stance.y},${stance.z}`
+    if (now() - (stuckGround.get(stanceKey) ?? -Infinity) < STUCK_MS) {
+      sayOnce(log, `草・落ち葉のマスから何もないマス (${stanceKey}) へ移れなかったため、少し待ってから決め直します`)
+      await rest(STUCK_REST_MS, cancelled)
+      return null
+    }
     log(`プレイヤーモード: 草・落ち葉のマスからは${label}を置く床が見えないため、何もないマス (${stance.x}, ${stance.y}, ${stance.z}) へ移ってから置きます`)
+    const before = feet
     await hands.walk({ x: stance.x + 0.5, y: stance.y, z: stance.z + 0.5 })
     const after = getFeet()
     if (cancelled() || !after) return null
+    if (Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z) < 1 && inPlant(getBlock, after)) {
+      stuckGround.set(stanceKey, now())
+      return null
+    }
     feet = after
     if (!inPlant(getBlock, feet)) { put = await open(); if (put !== null) return put || null }
   }

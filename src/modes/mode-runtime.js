@@ -125,6 +125,15 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     const dryFirst = async target => {
       let exit = null
       try { exit = water } catch { return }
+      // Inside the enclosed Waterguard porch there is no reachable dry ledge over its cobblestone walls and iron doors;
+      // water.exit() can only fail all 8 ledges synchronously (live 2026-12-04 14:22-14:32 JST). Door crossings handle porch water.
+      try {
+        const origin = routedHouse()?.origin, here = hands.feet()
+        if (origin && here && require('./house/waterguard-blueprint').isWaterguardOrigin(origin)) {
+          const { waterguardInside, waterguardRoom } = require('./house/waterguard-access')
+          if (waterguardInside(origin, here) && !waterguardRoom(origin, here) && here.y < origin.y + 4) return
+        }
+      } catch {}
       if (done() || !exit?.needed?.() || wetAt(target)) return
       try { await exit.exit(() => done()) } catch { /* the walk below reports its own refusal */ }
     }

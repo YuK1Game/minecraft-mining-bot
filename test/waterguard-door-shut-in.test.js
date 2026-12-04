@@ -326,3 +326,45 @@ test('pressed against the closed outer east panel within float32 wall skin, ente
   assert.deepEqual(w.pressed, [key(layout.inner.buttons[1].position)], 'does not press the outer button')
   assert.deepEqual(w.feet, layout.inner.inside)
 })
+
+// Live 2026-12-04 14:22-14:32 JST: floating in y=79 porch water lifted feet up to y=80.08 (eye 81.7),
+// exceeding near()'s 0.85 vertical tolerance so reaching inner.outside failed with 「手前まで歩けません」.
+test('entering the inner door from flooded porch water accepts bobbing feet above y=79 at inner.outside', async () => {
+  const { w, options, layout } = scene()
+  const baseGetBlock = options.getBlock
+  const porchWater = { x: Math.floor(layout.inner.outside.x), y: layout.inner.outside.y, z: Math.floor(layout.inner.outside.z) }
+  const porchHead = { x: porchWater.x, y: porchWater.y + 1, z: porchWater.z }
+  const getBlock = (x, y, z) => {
+    if (x === porchWater.x && y === porchWater.y && z === porchWater.z) {
+      return { known: true, name: 'minecraft:water', boundingBox: 'empty', properties: { liquid_depth: 2 }, extra: [] }
+    }
+    if (x === porchHead.x && y === porchHead.y && z === porchHead.z) {
+      return { ...baseGetBlock(x, y, z), boundingBox: 'empty' }
+    }
+    return baseGetBlock(x, y, z)
+  }
+  w.feet = { x: layout.inner.outside.x - 1, y: layout.inner.outside.y + 1.05, z: layout.inner.outside.z + 1 }
+  const args = {
+    ...options,
+    getBlock,
+    direction: 'enter',
+    walk: async (at, opts) => {
+      w.walks.push({ at: { ...at }, opts: opts ?? null })
+      if (at.x === layout.inner.outside.x && at.z === layout.inner.outside.z) {
+        w.feet = { x: at.x, y: at.y + 1.08, z: at.z }
+        return true
+      }
+      w.feet = { ...at }
+      for (const step of model.plan(origin).steps) if (step.assemblyId === 'inner-door' && /door/.test(step.id)) for (const cell of step.expectedCells) baseGetBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 0
+      return true
+    },
+    useBlock: async request => {
+      w.pressed.push(key(request.position))
+      for (const step of model.plan(origin).steps) if (step.assemblyId === 'inner-door' && /door/.test(step.id)) for (const cell of step.expectedCells) baseGetBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 1
+      return true
+    }
+  }
+  assert.equal(await crossWaterguard(args), true)
+  assert.equal(w.walks[0].opts?.allowWater, true)
+  assert.deepEqual(w.feet, layout.inner.inside)
+})

@@ -35,7 +35,7 @@ const shallowWaterAt = (getBlock, feet) => {
 const footprintWet = (getBlock, feet) => !!feet && (shallowWaterAt(getBlock, feet) ||
   [-0.3, 0.3].some(dx => [-0.3, 0.3].some(dz => shallowWaterAt(getBlock, { x: feet.x + dx, y: feet.y, z: feet.z + dz }))))
 const porchFlooded = (getBlock, origin) => !!origin && entryFloorCells(origin).some(at => shallowWaterAt(getBlock, { x: at.x + 0.5, y: at.y + 1, z: at.z + 0.5 }))
-const near = (a, b, wet = false) => !!a && Math.hypot(a.x - b.x, a.z - b.z) <= 0.65 && Math.abs(a.y - b.y) <= (wet ? 0.85 : 0.25)
+const near = (a, b, wet = false) => !!a && Math.hypot(a.x - b.x, a.z - b.z) <= 0.65 && Math.abs(a.y - b.y) <= (wet ? 1.2 : 0.25)
 const inDoorCell = (door, feet) => {
   const cell = door?.step?.position
   return !!cell && !!feet && Math.floor(feet.x) === cell.x && Math.floor(feet.z) === cell.z && Math.abs(feet.y - cell.y) < 1

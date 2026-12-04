@@ -18,19 +18,31 @@ function dimensionOf (ctx) {
   try { return (ctx.runtime?.mineState?.() ?? ctx.runtime?.raw?.())?.dimension ?? null } catch { return null }
 }
 
-// Whether a furnace need here goes to the house's furnace.
-function homeFurnaceFirst (ctx) {
+// Whether the Bot is within the home yard (48m horizontally, 16m vertically, overworld) with a standing house furnace.
+function inHomeYard (ctx) {
   const origin = ctx.shared?.playerHouse?.origin, feet = ctx.getFeet?.()
   if (!origin || !feet || dimensionOf(ctx) !== 'overworld') return false
   if (flat(origin, feet) > YARD_M || Math.abs(feet.y - origin.y) > RISE_M) return false
-  if (ctx.goal?.spent?.(TRIAL) === true) return false
   try { return require('./dragon-home-use').homeTarget(ctx, 'furnace').state === 'standing' } catch { return false }
 }
 
+// Whether a furnace need here goes to the house's furnace.
+function homeFurnaceFirst (ctx) {
+  if (ctx.goal?.spent?.(TRIAL) === true) return false
+  return inHomeYard(ctx)
+}
+
 // To the house's furnace: { at } when it can be opened from where the Bot stands, { reason, result } while on the
-// way, null when the house's furnace is not the one to use.
+// way, null when the house's furnace is not the one to use. Within 48m of the house with a standing house furnace,
+// no portable furnace is placed even after three failed approaches (live 2026-12-04 14:22-14:32 JST).
 async function homeFurnace (ctx) {
-  if (!homeFurnaceFirst(ctx)) return null
+  if (!homeFurnaceFirst(ctx)) {
+    if (inHomeYard(ctx)) {
+      const { blocked } = require('./return/return-result')
+      return { reason: '本拠点48m以内のため仮設かまどは置かず、本拠点のかまどへの経路を再確認します。', result: blocked('HOME_FURNACE_UNREACHED', { kind: 'position_changed' }) }
+    }
+    return null
+  }
   const { homeTarget } = require('./dragon-home-use')
   const target = homeTarget(ctx, 'furnace').at, before = ctx.getFeet?.()
   const home = await require('./dragon-home-iron').homeStation(ctx, 'furnace')
@@ -38,9 +50,9 @@ async function homeFurnace (ctx) {
   const after = ctx.getFeet?.()
   if (!ctx.cancelled?.() && target && before && after && flat(target, before) - flat(target, after) < GAIN_M) {
     const noted = ctx.goal?.fail?.(TRIAL, { paceMs: 10000 })
-    if (noted?.exhausted) ctx.log?.('プレイヤーモード: 本拠点のかまどへ3回近づけなかったため、近くのかまどか持っているかまどを使います')
+    if (noted?.exhausted) ctx.log?.('プレイヤーモード: 本拠点のかまどへ3回近づけませんでしたが、本拠点48m以内のため仮設かまどは置かず経路を見直します')
   }
   return { reason: home.reason ?? '本拠点のかまどへ向かいます。', result: home.result ?? null }
 }
 
-module.exports = { homeFurnaceFirst, homeFurnace, YARD_M, TRIAL }
+module.exports = { homeFurnaceFirst, homeFurnace, inHomeYard, YARD_M, TRIAL }
