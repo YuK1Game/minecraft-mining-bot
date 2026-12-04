@@ -265,7 +265,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     if (!allowWater || !bodyFree(position)) return null
     const surface = physics.waterSurface(position)
     if (!surface) return null
-    return { position: copy(position), medium: 'water', surfaceY: surface.surfaceY }
+    return { position: copy(position), medium: 'water', surfaceY: surface.surfaceY, waterY: surface.waterY }
   }
 
   function classify (position) {
