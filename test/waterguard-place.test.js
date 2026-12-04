@@ -724,3 +724,97 @@ test('rooftop eave slab prefers side-face clicks with reachable y+6 deck stands 
   assert.ok(walkTargets.length > 0 && walkTargets[0].y === origin.y + 6, `first walk target should be on the y+6 roof deck, got ${JSON.stringify(walkTargets[0])}`)
   assert.equal(f.getBlock(pos.x, pos.y, pos.z).name, 'minecraft:cobblestone_slab')
 })
+
+// Live 2026-12-04 16:39 JST: torch-13 at (15339, 80, 11518) sat in a depth-8 falling water
+// column above a flooded porch floor (liquid_depth 1..2). Plugging and mining the temporary
+// drain block must succeed from shallow-water stands, and pickPlugItem must only select
+// blocks accepted by house-placement HOUSE (never dirt).
+test('clearWaterColumn and torch-13 placement complete from a shallow-water porch floor; pickPlugItem rejects dirt', async () => {
+  const { pickPlugItem, needsWaterDrain } = require('../src/modes/house/waterguard-water-clear')
+  assert.equal(pickPlugItem({ items: [{ name: 'minecraft:dirt', count: 16 }] }), null, 'dirt is not in house-placement HOUSE')
+  assert.equal(pickPlugItem({ items: [{ name: 'minecraft:oak_log', count: 4 }] })?.native, 'minecraft:oak_log')
+
+  const f = fixture(), p = model.plan(origin)
+  const torchStep = { ...p.byId.get('torch-13'), dependencies: [], group: null }
+  const pos = torchStep.position
+  const topWater = { x: pos.x, y: pos.y + 1, z: pos.z }
+  const floorWater = { x: pos.x, y: pos.y - 1, z: pos.z }
+  for (let x = pos.x - 2; x <= pos.x + 1; x++) {
+    for (let z = pos.z - 1; z <= pos.z + 1; z++) {
+      f.set({ x, y: origin.y, z }, block('cobblestone'))
+      f.set({ x, y: origin.y + 1, z }, block('flowing_water', { liquid_depth: 2 }))
+      f.set({ x, y: origin.y + 2, z }, block('air'))
+    }
+  }
+  f.set({ x: pos.x + 1, y: pos.y, z: pos.z }, block('cobblestone'))
+  f.set({ x: pos.x + 1, y: pos.y + 1, z: pos.z }, block('cobblestone'))
+  f.set({ x: pos.x + 1, y: pos.y - 1, z: pos.z }, block('cobblestone'))
+  f.set(topWater, block('flowing_water', { liquid_depth: 8 }))
+  f.set(pos, block('flowing_water', { liquid_depth: 8 }))
+  f.set(floorWater, block('flowing_water', { liquid_depth: 8 }))
+  assert.equal(needsWaterDrain(torchStep, f.getBlock), true)
+
+  f.give(0, 'minecraft:torch', 4)
+  f.give(1, 'minecraft:cobblestone', 4)
+  f.state.position = { x: pos.x - 1 + 0.5, y: origin.y + 1 + 1.62, z: pos.z + 0.5 }
+  const mined = []
+  f.ctx.house.mine = async target => {
+    mined.push({ ...target })
+    f.set(target, block('air'))
+    if (target.x === topWater.x && target.y === topWater.y && target.z === topWater.z) {
+      f.set(pos, block('air'))
+      f.set(floorWater, block('flowing_water', { liquid_depth: 2 }))
+    }
+    return true
+  }
+  const out = await executeWaterguardStep(f.ctx, torchStep, { ...f.options, prepared: p })
+  assert.equal(out.status, 'completed', JSON.stringify(out))
+  assert.deepEqual(mined.map(m => key(m)), [key(topWater)])
+  assert.equal(f.getBlock(pos.x, pos.y, pos.z).name, 'minecraft:torch')
+})
+
+// Live 2026-12-04 16:39 JST: water:stairs-4-1-12 at (15329, 79, 11517) had no dry stand
+// when a 2-high non-blueprint obstacle (at z+1, y and y+1) blocked both standing and sight
+// outside its only exposed south face. Clearing the headroom pair top-down opens a stand
+// without digging into the blueprint inner wall behind the furnace.
+test('waterlog clears a 2-high non-blueprint obstacle outside stairs-4-1-12 top-down and completes waterlogging', async () => {
+  const f = fixture(), p = model.plan(origin)
+  const step = { ...p.byId.get('water:stairs-4-1-12'), dependencies: [], group: null }
+  const at = step.position
+  const stairCell = step.expectedCells[0]
+  f.set(at, block(stairCell.nativeItem, model.propertiesFor(stairCell, { open: false })))
+  // Seal all blueprint sides (west/east/up/north/down) so only the south face (z + 1) can be opened.
+  for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, -1]]) {
+    f.set({ x: at.x + dx, y: at.y + dy, z: at.z + dz }, block('bedrock'))
+  }
+  // Build ground south of stairs-4-1-12 and place a 2-high non-blueprint cobblestone stack directly in front (z+1)
+  // plus side walls at x±1, z+1 so removing only y=79 leaves no stand and no sight line.
+  for (let x = at.x - 2; x <= at.x + 2; x++) {
+    for (let z = at.z + 1; z <= at.z + 3; z++) {
+      f.set({ x, y: origin.y, z }, block('cobblestone'))
+      f.set({ x, y: origin.y + 1, z }, block('air'))
+      f.set({ x, y: origin.y + 2, z }, block('air'))
+    }
+  }
+  f.set({ x: at.x - 1, y: at.y, z: at.z + 1 }, block('bedrock'))
+  f.set({ x: at.x + 1, y: at.y, z: at.z + 1 }, block('bedrock'))
+  f.set({ x: at.x - 1, y: at.y + 1, z: at.z + 1 }, block('bedrock'))
+  f.set({ x: at.x + 1, y: at.y + 1, z: at.z + 1 }, block('bedrock'))
+  const frontLow = { x: at.x, y: at.y, z: at.z + 1 }
+  const frontHigh = { x: at.x, y: at.y + 1, z: at.z + 1 }
+  f.set(frontLow, block('cobblestone'))
+  f.set(frontHigh, block('cobblestone'))
+
+  f.give(0, 'minecraft:water_bucket')
+  f.state.position = { x: at.x + 0.5, y: origin.y + 1 + 1.62, z: at.z + 2.5 }
+  const mined = []
+  f.ctx.house.mine = async target => {
+    mined.push({ ...target })
+    f.set(target, block('air'))
+    return true
+  }
+  const out = await executeWaterguardStep(f.ctx, step, { ...f.options, prepared: p })
+  assert.equal(out.status, 'completed', JSON.stringify(out))
+  assert.deepEqual(mined.map(m => key(m)), [key(frontHigh), key(frontLow)], 'clears headroom block before face block')
+  assert.equal(model.standing(step, f.getBlock), true)
+})

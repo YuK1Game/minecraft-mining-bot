@@ -801,7 +801,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     if (!safeClassify(exactTarget)) return empty('The exact target footprint is unsafe or unknown')
     if (!policyEdge(goal.position, exactTarget)) return empty('The exact target connector violates navigation avoidance')
     if (horizontalDistance(exactTarget, goal.position) > 0.15) waypoints.push({ position: exactTarget, action: goal.medium === 'water' ? 'swim' : 'walk', medium: goal.medium })
-    return { ready: true, origin, target: exactTarget, waypoints, expanded, unknownFrontier: [...unknown.values()].slice(0, 32), avoidance: circles, ...(start.stablePartialOrigin ? { stablePartialOrigin: true } : {}), predictionOnly: true, serverConfirmed: false, water: allowWater ? 'experimental-unverified' : 'disabled' }
+    return { ready: true, origin, target: exactTarget, waypoints, expanded, unknownFrontier: [...unknown.values()].slice(0, 32), avoidance: circles, ...(start.stablePartialOrigin ? { stablePartialOrigin: true } : {}), ...(doorEscape ? { doorEscape: true } : {}), predictionOnly: true, serverConfirmed: false, water: allowWater ? 'experimental-unverified' : 'disabled' }
   }
 
   function createStepper (route, initialState, { maxTicks = 400, sprint = false } = {}) {
@@ -968,7 +968,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         const waterRise = waypoint.action === 'swim' && predicted.position.y < waypoint.position.y + (lowCeilingWater ? -0.15 : 0.15) && (!predicted.onGround || immersedOnSupport)
         let sprintCandidate = false
         try { sprintCandidate = canSprint(waypoint) } catch { /* An unproven footprint keeps normal speed. */ }
-        const nearDryPulse = !route.partialRecenter && !route.partialDrop && !route.controlledDrop && waypoint.medium === 'land' && waypoint.action === 'walk' && predicted.onGround === true && !predicted.isInWater && !predicted.isInLava && Math.abs(predicted.position.y - waypoint.position.y) <= CONTACT_EPSILON && waypointDistance <= 0.6 && fullFootprintSupport(predicted.position)
+        const nearDryPulse = !route.partialRecenter && !route.partialDrop && !route.controlledDrop && !(route.doorEscape && index === 0) && waypoint.medium === 'land' && waypoint.action === 'walk' && predicted.onGround === true && !predicted.isInWater && !predicted.isInLava && Math.abs(predicted.position.y - waypoint.position.y) <= CONTACT_EPSILON && waypointDistance <= 0.6 && fullFootprintSupport(predicted.position)
         const releaseForecast = route.partialRecenter || nearDryPulse
         // Flowing water can push a swimmer laterally into an alcove corner where pure forward input stalls against the current.
         // Only once a swimmer pressed against a side has made no progress for 8 ticks (live 2026-12-04 15:04: the porch

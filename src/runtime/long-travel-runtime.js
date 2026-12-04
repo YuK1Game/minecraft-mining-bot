@@ -168,7 +168,19 @@ function createLongTravelRuntime (rt) {
     }
     return { attempted: true, ok: false, reason: '降りる場所へ歩けません' }
   }
+  let lastBeforeLegReconciled = null
   async function travelBeforeLeg (signal) {
+    if (typeof rt.reconcilePlanningOrigin === 'function') {
+      const st = rt.quarryState?.()
+      const key = st ? JSON.stringify([st.connectionId, st.dimension, st.position?.x?.toFixed?.(2), st.position?.y?.toFixed?.(2), st.position?.z?.toFixed?.(2), st.rawServerPosition?.x?.toFixed?.(2), st.rawServerPosition?.y?.toFixed?.(2), st.rawServerPosition?.z?.toFixed?.(2)]) : null
+      const nowMs = Date.now()
+      if (!key || !lastBeforeLegReconciled || lastBeforeLegReconciled.key !== key || nowMs - lastBeforeLegReconciled.at >= 10000) {
+        try {
+          const rec = await rt.reconcilePlanningOrigin()
+          lastBeforeLegReconciled = rec?.workingOk === true && key ? { key, at: Date.now() } : null
+        } catch {}
+      }
+    }
     const NS = rt.require('./travel/night-stop')
     const night = rt.host.shared.travelNight ??= { cover: null, pitTried: 0 }
     const phase = NS.dayPhase(travelClock())

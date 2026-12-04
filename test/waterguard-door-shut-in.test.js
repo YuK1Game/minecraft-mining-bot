@@ -449,3 +449,40 @@ test('openDoor forwards reconcileOrigin to crossWaterguard for Waterguard origin
   assert.equal(ok, true)
   assert.equal(reconciled, 1)
 })
+
+// Live 2026-12-04 16:39 JST: standing in the cell immediately east of the closed outer door
+// at (15342.2, 79, 11519.5) (door.x + 1.2, door.z + 0.5) overlaps the closed east panel
+// [door.x + 0.8125, door.x + 1.0] in the adjacent cell by 0.1 m (x - 0.3 = door.x + 0.9).
+// originDoorEscape must detect overlapped door panels across the footprint's adjacent cells,
+// plan away from the panel without crossing it, and step without failing nearDryPulse.
+test('just outside the closed outer door (+1.2, +0.5) overlapping the adjacent door panel, navigation plans and steps east away from the panel', () => {
+  const { createNavigator } = require('../src/movement/navigation')
+  const { waterguardWorld } = require('./helpers/waterguard-world')
+  const f = waterguardWorld({ rotation: 0 }), layout = accessLayout(f.origin)
+  const navigator = createNavigator({ world: { getBlock: f.getBlock } })
+  const door = layout.outer.step.position
+  // Extend dry floor east of the outer bridge so stepping east has full support.
+  for (let dx = 1; dx <= 3; dx++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      f.set({ x: door.x + dx, y: door.y - 1, z: door.z + dz }, { known: true, name: 'minecraft:cobblestone', properties: {}, boundingBox: 'block', extra: [] })
+      f.set({ x: door.x + dx, y: door.y, z: door.z + dz }, { known: true, name: 'minecraft:air', properties: {}, boundingBox: 'empty', extra: [] })
+      f.set({ x: door.x + dx, y: door.y + 1, z: door.z + dz }, { known: true, name: 'minecraft:air', properties: {}, boundingBox: 'empty', extra: [] })
+    }
+  }
+  const outsideStuck = { x: door.x + 1.2, y: door.y, z: door.z + 0.5 }
+  const pose = navigator.physics.fromServer({ position: { ...outsideStuck, y: outsideStuck.y + 1.62 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' })
+
+  const eastTarget = { x: door.x + 2.5, y: door.y, z: door.z + 0.5 }
+  const eastRoute = navigator.plan(pose, eastTarget)
+  assert.equal(eastRoute.ready, true, eastRoute.reason)
+  assert.equal(eastRoute.doorEscape, true)
+
+  // Stepping the first tick must not fail with 'No safe one-tick prediction is available'.
+  const stepper = navigator.createStepper(eastRoute, pose, { maxTicks: 40, sprint: false })
+  const tick1 = stepper.next()
+  assert.notEqual(tick1.phase, 'failed', tick1.reason)
+
+  // Stepping west through the closed east panel must remain refused.
+  const throughClosed = navigator.plan(pose, layout.outer.inside)
+  assert.equal(throughClosed.ready, false, 'must never cross back through the closed east panel')
+})

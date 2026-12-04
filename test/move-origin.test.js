@@ -56,3 +56,35 @@ test('live case 22:35: the chunk move from the same state reaches the chunk inst
   assert.equal(s.phase, 'arrived', JSON.stringify(s.error))
   assert.equal(discards, 1, 'the mismatched prediction was discarded once')
 })
+
+// Live 2026-12-04 16:39 JST: working prediction stood just outside the outer door
+// (15342.2, 80.6, 11519.5) while the last server position was inside the porch
+// (15338.5, 80.8, 11517.3), ~4.5 m apart. Both places had solid floor support, so
+// originDisagreement previously returned null and never discarded the disproved prediction.
+test('large (>=1m) unconfirmed drift triggers witness even when both origins have floor support', async () => {
+  const now = Date.parse('2026-12-04T07:45:00Z')
+  const state = {
+    position: { x: 15342.2, y: 80.6, z: 11519.5 },
+    rawServerPosition: { x: 15338.5, y: 80.8, z: 11517.3 },
+    rawServerPositionUpdatedAt: new Date(now - 5000).toISOString(),
+    positionServerConfirmed: false
+  }
+  const hasSupport = () => true
+  const issue = originDisagreement(state, { now, hasSupport })
+  assert.ok(issue, '4.5 m unconfirmed drift must be flagged even when both feet are supported')
+  assert.ok(issue.apart > 4)
+  assert.equal(originDisagreement({ ...state, positionServerConfirmed: true }, { now, hasSupport }), null, 'server-confirmed pose does not re-trigger')
+  const discarded = []
+  const rec = await reconcileMoveOrigin({
+    state,
+    now,
+    hasSupport,
+    discardPrediction: r => discarded.push(r),
+    confirm: async feet => ({ serverConfirmed: Math.hypot(feet.x - 15338.5, feet.z - 11517.3) < 0.5 })
+  })
+  assert.equal(rec.checked, true)
+  assert.equal(rec.workingOk, false)
+  assert.equal(rec.receivedOk, true)
+  assert.equal(rec.action, 'discarded_prediction')
+  assert.equal(discarded.length, 1)
+})

@@ -613,6 +613,20 @@ async function runWaterguard (ctx, options = {}) {
       return result(working(supply.reason ?? '次の区画の建材を準備しています。', 'WATERGUARD_MATERIAL'))
     }
     if (supply.item && chosen.kind === 'place') chosen = { ...chosen, nativeItem: supply.item }
+    // A dry non-full-block cell sitting inside residual plain water (e.g. torch-13 at (15339,80,11518)) needs at least
+    // one plug block (cobblestone/deepslate/log) in hand so clearWaterColumn can actually run (live 2026-12-04 16:39 JST).
+    if (chosen.kind === 'place') {
+      const waterClear = require('./waterguard-water-clear')
+      if (waterClear.needsWaterDrain(chosen, ctx.getBlock) && !waterClear.pickPlugItem(ctx.getInventory?.())) {
+        const plugStep = { id: `drain-plug:${chosen.id}`, kind: 'place', item: 'cobblestone', nativeItem: 'minecraft:cobblestone', position: chosen.position, expectedCells: [{ id: `drain-plug:${chosen.id}`, position: chosen.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {} }] }
+        const plugSupply = await material(ctx, plugStep, { allowGather: force || closingUnit, minimum: 1, stockPositions, amount: 1 })
+        if (ctx.cancelled()) return waiting('施工を中断しました。', 'WATERGUARD_INTERRUPTED')
+        if (!plugSupply.ready && !waterClear.pickPlugItem(ctx.getInventory?.())) {
+          if (plugSupply.request) state.materialRequest = { ...plugSupply.request, active: true }
+          return result(working(plugSupply.reason ?? '残水を抜く一時ブロック（丸石）を用意しています。', 'WATERGUARD_MATERIAL'))
+        }
+      }
+    }
     if (chosen.storageIndex != null) state.pendingUnit = prepared.chestPairs[chosen.storageIndex].id
     if (chosen.kind === 'waterlog') {
       // One more bucket from iron in the bag, so a trip to the water fills more than one cell (waterguard-buckets.js).

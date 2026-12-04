@@ -191,6 +191,22 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       const ownPlan = options.prepared ?? model.plan(model.isWaterguardOrigin(origin) ? finalOf(origin) : origin)
       const ownCells = new Set((ownPlan?.cells ?? []).map(c => key(c.position)))
       const AIR = { known: true, name: 'minecraft:air', boundingBox: 'empty', properties: {}, extra: [] }
+      const nonBlueprintOpener = (at, block) => at.y > origin.y && block?.known === true && !block.extra?.length && !block.protected && !block.protectionSource &&
+        !ownCells.has(key(at)) && (/^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(block.name ?? '') || site.cuttable(block) || clearableSitePlant(block))
+      const hasMineStand = (at, block) => {
+        const from = getFeet(), atCenter = { x: at.x + 0.5, y: at.y + 0.5, z: at.z + 0.5 }
+        const under = feet => !!feet && Math.floor(feet.x) === at.x && Math.floor(feet.z) === at.z && at.y <= Math.floor(feet.y)
+        const find = standOpts => {
+          const canMineFrom = feet => !!feet && standable(getBlock, feet, standOpts) && !under(feet) && (!interactionSightError(p => read(getBlock, p), eyeAt(feet), atCenter, at) || !!visibleWaterguardFace({ eye: eyeAt(feet), target: at, block, getBlock }))
+          return [from, ...nearbyStands(getBlock, at, from ?? at, { filter: canMineFrom, ...(standOpts ?? {}) })].filter(canMineFrom)
+        }
+        const dry = find(undefined)
+        return dry.length ? dry : find({ allowShallowWater: true })
+      }
+      const openedStands = peek => {
+        const dry = stands(peek)
+        return dry.length ? dry : stands(peek, { allowShallowWater: true })
+      }
       const collectOpeners = allowOwnCobble => {
         const list = [], from = getFeet()
         for (const [dx, dy, dz] of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 1, 0]]) {
@@ -200,35 +216,67 @@ async function executeWaterguardStep (ctx, given, options = {}) {
           if (allowOwnCobble ? (!isOwn || !/^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(block.name ?? ''))
             : (isOwn || !(/^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(block.name ?? '') || site.cuttable(block) || clearableSitePlant(block)))) continue
           const peek = (x, y, z) => x === at.x && y === at.y && z === at.z ? AIR : getBlock(x, y, z)
-          const opened = stands(peek)
-          if (!opened.length) continue
+          if (!openedStands(peek).length) continue
           // Only pick openers that actually have a visible stand to mine them from; a completely buried cell (e.g.
           // behind a furnace or walled on all six sides) cannot be cut and caused NO_BUILD_ROUTE loops (live 2026-12-04).
-          const atCenter = { x: at.x + 0.5, y: at.y + 0.5, z: at.z + 0.5 }
-          const under = feet => !!feet && Math.floor(feet.x) === at.x && Math.floor(feet.z) === at.z && at.y <= Math.floor(feet.y)
-          const canMineFrom = feet => !!feet && standable(getBlock, feet) && !under(feet) && (!interactionSightError(p => read(getBlock, p), eyeAt(feet), atCenter, at) || !!visibleWaterguardFace({ eye: eyeAt(feet), target: at, block, getBlock }))
-          const mineStands = [from, ...nearbyStands(getBlock, at, from ?? at, { filter: canMineFrom })].filter(canMineFrom)
+          const mineStands = hasMineStand(at, block)
           if (!mineStands.length) continue
           const dist = from ? Math.hypot(mineStands[0].x - from.x, mineStands[0].y - from.y, mineStands[0].z - from.z) : 0
-          list.push({ at, dist })
+          list.push({ cells: [at], dist })
+        }
+        return list.sort((a, b) => a.dist - b.dist)
+      }
+      // When a non-blueprint head-level block (or 2-high stack) outside a horizontal face blocks both standing and
+      // sight to a waterlog target (e.g. water:stairs-4-1-12 at (15329,79,11517) with terrain/scaffold at z+1, y..y+1),
+      // clearing the head-level block (and face block if present) opens a real stand without digging into blueprint walls.
+      const collectHeadroomOpeners = () => {
+        const list = [], from = getFeet()
+        for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+          const at = { x: position.x + dx, y: position.y, z: position.z + dz }
+          const above = { x: at.x, y: at.y + 1, z: at.z }
+          const block = read(getBlock, at), aboveBlock = read(getBlock, above)
+          if (!nonBlueprintOpener(above, aboveBlock)) continue
+          const atOpen = plainAir(block) || plainWater(block)
+          if (!atOpen && !nonBlueprintOpener(at, block)) continue
+          const toClear = atOpen ? [above] : [above, at]
+          const clearSet = new Set(toClear.map(key))
+          const peek = (x, y, z) => clearSet.has(`${x},${y},${z}`) ? AIR : getBlock(x, y, z)
+          if (!openedStands(peek).length) continue
+          const mineStands = hasMineStand(above, aboveBlock)
+          if (!mineStands.length) continue
+          const dist = from ? Math.hypot(mineStands[0].x - from.x, mineStands[0].y - from.y, mineStands[0].z - from.z) : 0
+          list.push({ cells: toClear, dist })
         }
         return list.sort((a, b) => a.dist - b.dist)
       }
       const openers = collectOpeners(false)
+      if (!openers.length) openers.push(...collectHeadroomOpeners())
       if (!openers.length) openers.push(...collectOpeners(true))
       const openerCleared = b => plainAir(b) || plainWater(b)
-      for (const { at } of openers) {
+      for (const { cells } of openers) {
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
-        ctx.log?.(`水守の倉庫: (${position.x}, ${position.y}, ${position.z}) の給水面をふさぐ仮設ブロック (${at.x}, ${at.y}, ${at.z}) を一時的に掘ります`)
-        const cut = await executeWaterguardStep(ctx, { id: `clear:${key(at)}`, kind: 'cut', position: at, cells: [at], expectedCells: [], dependencies: [], origin, waterguardOpener: true }, { ...options, origin })
-        if (cut.status === 'completed' && openerCleared(read(getBlock, at))) {
-          if (ownCells.has(key(at))) {
-            const ownStep = (ownPlan?.steps ?? []).find(s => s.kind === 'place' && s.position.x === at.x && s.position.y === at.y && s.position.z === at.z)
-            if (ownStep) openedOwnSteps.push(ownStep)
+        let allCleared = true, lastAt = null
+        for (const at of cells) {
+          if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+          if (openerCleared(read(getBlock, at))) { lastAt = at; continue }
+          ctx.log?.(`水守の倉庫: (${position.x}, ${position.y}, ${position.z}) の給水面をふさぐ仮設ブロック (${at.x}, ${at.y}, ${at.z}) を一時的に掘ります`)
+          const cut = await executeWaterguardStep(ctx, { id: `clear:${key(at)}`, kind: 'cut', position: at, cells: [at], expectedCells: [], dependencies: [], origin, waterguardOpener: true }, { ...options, origin })
+          if (cut.status === 'completed' && openerCleared(read(getBlock, at))) {
+            lastAt = at
+            if (ownCells.has(key(at))) {
+              const ownStep = (ownPlan?.steps ?? []).find(s => s.kind === 'place' && s.position.x === at.x && s.position.y === at.y && s.position.z === at.z)
+              if (ownStep) openedOwnSteps.push(ownStep)
+            }
+          } else {
+            ctx.log?.(`水守の倉庫: 仮設ブロック (${at.x}, ${at.y}, ${at.z}) を掘れませんでした（${cut.reason ?? cut.code ?? '理由不明'}）`)
+            allCleared = false
+            break
           }
+        }
+        if (allCleared && lastAt) {
           // Wait briefly for the server's adjacent wall connection/runtimeId update after digging the curb so the
           // waterlog click never targets the stale connected face or stale runtimeId (live 2026-12-04 04:26 JST).
-          const dir = at.x > position.x ? 'east' : at.x < position.x ? 'west' : at.z > position.z ? 'south' : at.z < position.z ? 'north' : null
+          const dir = lastAt.x > position.x ? 'east' : lastAt.x < position.x ? 'west' : lastAt.z > position.z ? 'south' : lastAt.z < position.z ? 'north' : null
           const connProp = dir ? `wall_connection_type_${dir}` : null
           const pause = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
           if (connProp && /_wall$/.test(read(getBlock, position)?.name ?? '')) {
@@ -239,9 +287,8 @@ async function executeWaterguardStep (ctx, given, options = {}) {
             }
           }
           candidates = stands()
+          if (!candidates.length) candidates = stands(getBlock, { allowShallowWater: true })
           if (candidates.length) break
-        } else {
-          ctx.log?.(`水守の倉庫: 仮設ブロック (${at.x}, ${at.y}, ${at.z}) を掘れませんでした（${cut.reason ?? cut.code ?? '理由不明'}）`)
         }
       }
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
@@ -459,19 +506,24 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // Ordinary mining refuses the block directly under the feet (actions/mining.js 「自分の足元は掘れません」): never pick
     // a stand on top of the block being cut (live 2026-12-03 21:54 JST, dirt at (15342, 79, 11520)).
     const underFeet = feet => !!feet && Math.floor(feet.x) === position.x && Math.floor(feet.z) === position.z && position.y <= Math.floor(feet.y)
-    const usableStand = feet => standable(getBlock, feet) && clearView(feet) && !onTree(feet) && !underFeet(feet)
+    const cutStands = standOpts => {
+      const usableStand = feet => standable(getBlock, feet, standOpts) && clearView(feet) && !onTree(feet) && !underFeet(feet)
+      return [getFeet(), ...nearbyStands(getBlock, position, getFeet(), { filter: usableStand, ...(standOpts ?? {}) })]
+        .filter((feet, index, all) => usableStand(feet) && all.findIndex(p => key(p) === key(feet)) === index)
+        .sort((a, b) => roofPriority(position.y, b) - roofPriority(position.y, a))
+        .slice(0, 8)
+    }
     const mineExtra = step.waterguardOpener === true ? { waterguardOpener: true } : null
-    const candidates = [getFeet(), ...nearbyStands(getBlock, position, getFeet(), { filter: usableStand })]
-      .filter((feet, index, all) => usableStand(feet) && all.findIndex(p => key(p) === key(feet)) === index)
-      .sort((a, b) => roofPriority(position.y, b) - roofPriority(position.y, a))
-      .slice(0, 8)
+    let candidates = cutStands(undefined)
+    if (!candidates.length && step.waterguardOpener === true) candidates = cutStands({ allowShallowWater: true })
     for (let i = 0; i < candidates.length; i++) {
       if (i > 0) await yieldTurn()
       const feet = candidates[i]
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
-      try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break; continue } } catch (error) { lastWhy = error.message; continue }
+      const wet = step.waterguardOpener === true && !standable(getBlock, feet)
+      try { if (!await approach.go(feet, wet ? { allowShallowWater: true } : undefined)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break; continue } } catch (error) { lastWhy = error.message; continue }
       if (clearedBlock(read(getBlock, position))) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true })
-      if (!await recenterStand(feet, () => clearView(getFeet()) && !underFeet(getFeet()))) continue
+      if (!await recenterStand(feet, () => clearView(getFeet()) && !underFeet(getFeet()), wet)) continue
       // Leaves are refused by the ordinary harvest rule unless the dig says it clears a tree's way (actions/mining.js
       // tree_access): the plot's leaves stood uncut 「LEAF_HARVEST_DISABLED」 (live 2026-11-29 21:22-21:23 JST).
       const named = read(getBlock, position)?.name ?? ''

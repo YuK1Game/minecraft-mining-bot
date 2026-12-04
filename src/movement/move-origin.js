@@ -21,7 +21,11 @@ function originDisagreement (state, { now = Date.now(), staleMs = 10000, hasSupp
   const apart = Math.hypot(working.x - received.x, working.y - received.y, working.z - received.z)
   if (!stale && apart < 0.3) return null
   const supported = { working: safe(() => hasSupport(working)), received: safe(() => hasSupport(received)) }
-  if (supported.working && supported.received) return null
+  // A large (>= 1 m) unconfirmed drift between working prediction and last server position
+  // (e.g. prediction outside the outer door while the server still has the Bot inside the porch,
+  // 4.5 m apart, both over solid floor: live 2026-12-04 16:39 JST) must still be witnessed.
+  const largeUnconfirmedDrift = state?.positionServerConfirmed === false && apart >= 1
+  if (supported.working && supported.received && !largeUnconfirmedDrift) return null
   return { working, received, apart, stale, supported }
 }
 function safe (fn) { try { return fn() === true } catch { return false } }

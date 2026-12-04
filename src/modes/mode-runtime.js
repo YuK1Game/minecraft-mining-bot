@@ -157,7 +157,11 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     return departPlayer({
       input, aborted, canPack: () => runtime.raw().health > 10 && !danger() && !hungryWithoutFood() && !flee.status().active && !shelter.status().active && !water.needed(),
       pack: () => operations.playerWorkstations?.recoverNearby(),
-      leave: () => leaveHouse({ house: routedHouse(), getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), walk: (target, options) => { check(); return options ? hands.walk(target, options) : hands.walk(target) }, door: options => { check(); return houseDoor(options) }, why: () => hands.why(), build: houseWayOut, log }),
+      leave: async () => {
+        try { await require('./house/crossing-origin').reconcileCrossingOrigin(runtime, { log }) } catch {}
+        check()
+        return leaveHouse({ house: routedHouse(), getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), walk: (target, options) => { check(); return options ? hands.walk(target, options) : hands.walk(target) }, door: options => { check(); return houseDoor(options) }, why: () => hands.why(), build: houseWayOut, log })
+      },
       stillInside: () => insideHouse(routedHouse()?.origin, feetNow()),
       dry: () => dryStart({ needed: () => water.needed(), exit: () => { check(); return water.exit(() => aborted() || flee.status().active || shelter.status().active) }, ready: () => aborted() || idle(), log }),
       waterNeeded: () => water.needed(), travel: (value, options) => quarry.travelTo(value, options),
