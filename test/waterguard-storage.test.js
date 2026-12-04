@@ -178,7 +178,9 @@ test('storageBudget falls back to the mate half when the first half is obstructe
   }
   // Obstruct all open faces of pairs[0][0] (as dirt did in live 2026-12-04 17:37 JST) while leaving its mate open.
   const p0 = pairs[0][0].position, p1 = pairs[0][1].position
-  sim.setBlock(p0.x + (p0.x - p1.x), p0.y, p0.z, 'minecraft:cobblestone')
+  // The outer side may already be the neighbouring pair's chest; never overwrite a blueprint chest.
+  const outer = { x: p0.x + (p0.x - p1.x), y: p0.y, z: p0.z }
+  if (!pairs.flat().some(step => step.position.x === outer.x && step.position.y === outer.y && step.position.z === outer.z)) sim.setBlock(outer.x, outer.y, outer.z, 'minecraft:cobblestone')
   sim.setBlock(p0.x, p0.y, p0.z - 1, 'minecraft:dirt')
   sim.setBlock(p0.x, p0.y, p0.z + 1, 'minecraft:dirt')
   sim.setBlock(p0.x, p0.y + 1, p0.z, 'minecraft:cobblestone')
