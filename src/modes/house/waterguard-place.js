@@ -192,7 +192,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       const ownCells = new Set((ownPlan?.cells ?? []).map(c => key(c.position)))
       const AIR = { known: true, name: 'minecraft:air', boundingBox: 'empty', properties: {}, extra: [] }
       const nonBlueprintOpener = (at, block) => at.y > origin.y && block?.known === true && !block.extra?.length && !block.protected && !block.protectionSource &&
-        !ownCells.has(key(at)) && (/^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(block.name ?? '') || site.cuttable(block) || clearableSitePlant(block))
+        !ownCells.has(key(at)) && (/^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(block.name ?? '') || STATION.test(block.name ?? '') || site.cuttable(block) || clearableSitePlant(block))
       const hasMineStand = (at, block) => {
         const from = getFeet(), atCenter = { x: at.x + 0.5, y: at.y + 0.5, z: at.z + 0.5 }
         const under = feet => !!feet && Math.floor(feet.x) === at.x && Math.floor(feet.z) === at.z && at.y <= Math.floor(feet.y)
@@ -214,7 +214,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
           if (at.y <= origin.y || block?.known !== true || block.extra?.length || block.protected || block.protectionSource) continue
           const isOwn = ownCells.has(key(at))
           if (allowOwnCobble ? (!isOwn || !/^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(block.name ?? ''))
-            : (isOwn || !(/^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(block.name ?? '') || site.cuttable(block) || clearableSitePlant(block)))) continue
+            : !nonBlueprintOpener(at, block)) continue
           const peek = (x, y, z) => x === at.x && y === at.y && z === at.z ? AIR : getBlock(x, y, z)
           if (!openedStands(peek).length) continue
           // Only pick openers that actually have a visible stand to mine them from; a completely buried cell (e.g.
@@ -496,7 +496,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     const position = step.position, block = read(getBlock, position), site = require('./waterguard-site')
     const clearedBlock = b => plainAir(b) || step.waterguardOpener === true && plainWater(b)
     if (clearedBlock(block)) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true, alreadyDone: true })
-    if (!site.cuttable(block) && !site.ground(block) && !site.treePart(block) && !sitePlant(block)) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position })
+    if (!site.cuttable(block) && !site.ground(block) && !site.treePart(block) && !sitePlant(block) && !(step.waterguardOpener === true && STATION.test(block?.name ?? ''))) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position })
     if (typeof house.mine !== 'function') return answer('blocked', 'WATERGUARD_PORTS_REQUIRED')
     const point = { x: position.x + 0.5, y: position.y + 0.5, z: position.z + 0.5 }
     const clearView = feet => !!feet && (!interactionSightError(p => read(getBlock, p), eyeAt(feet), point, position) || !!visibleWaterguardFace({ eye: eyeAt(feet), target: position, block: read(getBlock, position), getBlock }))

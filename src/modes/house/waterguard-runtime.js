@@ -585,7 +585,13 @@ async function runWaterguard (ctx, options = {}) {
     let chosen = null, supply = null, cooking = null
     const cookingItems = new Set()
     const minimum = step => step.storageIndex == null ? 1 : prepared.chestPairs[step.storageIndex].filter(s => !model.standing(s, ctx.getBlock)).length
+    // When gathering is allowed, do not let a more-failed step whose material happens to be in hand (e.g. a blocked
+    // waterlog step holding a water bucket) starve fresher ready steps whose materials are at/below the mining reserve
+    // (live 2026-12-04 18:20 JST: water:stairs-4-1-12 repeated 36x while torch-13 / dry_slab-* / roof-torch-12 never ran).
+    const minTries = state.failures[candidates[0].id]?.tries ?? 0
+    const skipMoreFailed = !options.urgentLeakOnly && (force || closingUnit) && !phase.upgrading
     for (const step of candidates) {
+      if (skipMoreFailed && (state.failures[step.id]?.tries ?? 0) > minTries) continue
       if (cookingItems.has(step.nativeItem ?? step.item)) continue
       const out = await material(ctx, step, { allowGather: false, minimum: minimum(step), stockPositions, amount: Math.min(64, (coreOnly ? schedule.coreSteps(prepared) : prepared.steps).filter(s => s.nativeItem === step.nativeItem && !sight.current.has(s.id)).length || 1) })
       if (ctx.cancelled()) return waiting('施工を中断しました。', 'WATERGUARD_INTERRUPTED')

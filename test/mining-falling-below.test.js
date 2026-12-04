@@ -193,3 +193,24 @@ test('mining and pillar_descent allow a waterlogged stair beside the cell only w
   assert.equal(openDown.ready, false)
   assert.ok(openDown.errors.some(e => String(e).includes('Pillar descent needs received dry surroundings')))
 })
+
+// Live 2026-12-04 18:20 JST: drain-clear for torch-13 mines a temporary plug directly above a draining water column
+// (offset.y === -1), and water:stairs-4-1-12 clears a non-blueprint crafting_table beside waterlogged stairs.
+test('waterguardOpener allows plain water directly below and clearOwn crafting_table beside waterlogged stairs', () => {
+  const f = fixture()
+  f.state.selectedSlot = 0
+  f.state.heldItem = { name: 'minecraft:stone_pickaxe' }
+  f.state.inventory.items = [{ slot: 0, name: 'minecraft:stone_pickaxe', count: 1 }]
+  f.set(f.target, 'cobblestone')
+  f.setRaw({ x: 1, y: 64, z: 0 }, { known: true, name: 'minecraft:water', runtimeId: 5, boundingBox: 'empty', properties: { liquid_depth: 8 }, extra: [] })
+  assert.equal(f.mining.preview([{ ...f.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:cobblestone' }]).ready, false, 'plain site_levelling still refuses water below')
+  assert.equal(f.mining.preview([{ ...f.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:cobblestone', waterguardOpener: true }]).ready, true, 'waterguardOpener allows plain water directly below')
+  f.setRaw({ x: 1, y: 64, z: 0 }, { known: true, name: 'minecraft:lava', runtimeId: 9, boundingBox: 'empty', properties: { liquid_depth: 0 }, extra: [] })
+  assert.equal(f.mining.preview([{ ...f.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:cobblestone', waterguardOpener: true }]).ready, false, 'lava directly below still refuses')
+
+  const t = fixture()
+  t.set(t.target, 'crafting_table')
+  const water = { known: true, name: 'minecraft:water', properties: { liquid_depth: 0 } }
+  t.setRaw({ x: 1, y: 65, z: 1 }, { known: true, name: 'minecraft:stone_stairs', runtimeId: 4, boundingBox: 'block', properties: { weirdo_direction: 0, upside_down_bit: 0 }, extra: [water] })
+  assert.equal(t.mining.preview([{ ...t.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:crafting_table', clearOwn: true, waterguardOpener: true }]).ready, true, 'clearOwn + waterguardOpener allows crafting_table beside waterlogged stairs')
+})

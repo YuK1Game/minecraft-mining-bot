@@ -335,3 +335,35 @@ test('dragon-runtime runs urgentLeakOnly ahead of food search at hunger 6 and yi
   assert.deepEqual(await runCase(6), { urgentCalls: 1, foodTrip: true }, 'hunger 6 (above starvation) plugs urgent leak before food search')
   assert.deepEqual(await runCase(0), { urgentCalls: 0, foodTrip: true }, 'hunger 0 (starvation) yields to food search first')
 })
+
+// Live 2026-12-04 18:20 JST: water:stairs-4-1-12 had a carried water_bucket so allowGather:false always returned ready,
+// starving the remaining 4 zero-failure steps (torch-13, dry_slab-12-8-10, dry_slab-15-8-10, roof-torch-12) whose
+// materials were at or below the mining carry reserve (torch 32, cobblestone_slab 127, cobblestone 63).
+test('a more-failed waterlog step with a bucket in hand does not starve fresher steps needing material preparation', async () => {
+  const f = fixture({ built: true, ordinary: true })
+  f.state.verifiedPairs = f.p.chestPairs.map(pair => ({ ...pair[0].position }))
+  f.state.starter = { ready: true, upgrade: { started: true, completed: true } }
+  f.ctx.shared.playerHouse = { origin: f.w.origin, done: true, spawn: true, repair: { state: 'running' } }
+  const stairStep = f.p.byId.get('stairs-4-1-12')
+  const stairCell = stairStep.expectedCells[0]
+  f.w.set(stairStep.position, received(stairCell.nativeItem, model.propertiesFor(stairCell, { open: false })))
+  for (const id of ['torch-13', 'dry_slab-12-8-10', 'dry_slab-15-8-10', 'roof-torch-12']) {
+    f.w.set(f.p.byId.get(id).position, received('air'))
+  }
+  f.set('water_bucket', 1)
+  f.set('torch', 32)
+  f.set('cobblestone_slab', 127)
+  f.set('cobblestone', 63)
+  f.state.failures['water:stairs-4-1-12'] = { tries: 1, code: 'WATERGUARD_USE_UNREACHED', at: 900 }
+
+  const executed = []
+  const out = await runWaterguard(f.ctx, {
+    execute: async (_ctx, step) => {
+      executed.push(step.id)
+      return { status: 'blocked', code: 'WATERGUARD_USE_UNREACHED', retrySafe: true, stepId: step.id }
+    }
+  })
+  assert.deepEqual(executed, [], 'failed water:stairs-4-1-12 must not preempt fresher steps')
+  assert.equal(out.code, 'WATERGUARD_MATERIAL')
+  assert.ok(f.state.materialRequest, 'requests material preparation for a fresher remaining step')
+})

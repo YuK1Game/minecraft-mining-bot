@@ -822,3 +822,42 @@ test('waterlog clears a 2-high non-blueprint obstacle outside stairs-4-1-12 top-
   if (order.includes(key(frontHigh))) assert.ok(order.indexOf(key(frontHigh)) < order.indexOf(key(frontLow)), 'clears headroom block before face block')
   assert.equal(model.standing(step, f.getBlock), true)
 })
+
+// Live 2026-12-04 18:20 JST: water:stairs-4-1-12 (15329, 79, 11517) repeated 「に置ける立ち位置がありません」 36x
+// when its only open face (z+1) was blocked by a non-blueprint crafting_table at (15329, 79, 11518).
+test('waterlog clears a non-blueprint crafting_table blocking the only open face of stairs-4-1-12 and completes waterlogging', async () => {
+  const f = fixture(), p = model.plan(origin)
+  const step = { ...p.byId.get('water:stairs-4-1-12'), dependencies: [], group: null }
+  const at = step.position
+  const stairCell = step.expectedCells[0]
+  f.set(at, block(stairCell.nativeItem, model.propertiesFor(stairCell, { open: false })))
+  for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, -1]]) {
+    f.set({ x: at.x + dx, y: at.y + dy, z: at.z + dz }, block('bedrock'))
+  }
+  for (let x = at.x - 2; x <= at.x + 2; x++) {
+    for (let z = at.z + 1; z <= at.z + 3; z++) {
+      f.set({ x, y: origin.y, z }, block('cobblestone'))
+      f.set({ x, y: origin.y + 1, z }, block('air'))
+      f.set({ x, y: origin.y + 2, z }, block('air'))
+    }
+  }
+  const tablePos = { x: at.x, y: at.y, z: at.z + 1 }
+  f.set(tablePos, block('crafting_table'))
+
+  f.give(0, 'minecraft:water_bucket')
+  f.state.position = { x: at.x + 0.5, y: origin.y + 1 + 1.62, z: at.z + 2.5 }
+  const mined = []
+  f.ctx.house.mine = async target => {
+    mined.push({ ...target })
+    f.set(target, block('air'))
+    return true
+  }
+  const out = await executeWaterguardStep(f.ctx, step, { ...f.options, prepared: p })
+  assert.equal(out.status, 'completed', JSON.stringify(out))
+  assert.equal(mined.length, 1)
+  assert.equal(key(mined[0]), key(tablePos))
+  assert.equal(mined[0].expectedName, 'minecraft:crafting_table')
+  assert.equal(mined[0].clearOwn, true)
+  assert.equal(mined[0].waterguardOpener, true)
+  assert.equal(model.standing(step, f.getBlock), true)
+})

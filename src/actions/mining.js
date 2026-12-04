@@ -377,6 +377,9 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       // Temporarily opening a dry Waterguard block to waterlog an enclosed cell behind it may border a waterlogged
       // solid blueprint block (stairs/slab/wall): open water and lava still deny (live 2026-12-04 07:00-07:12 JST).
       if (levelling && target.waterguardOpener === true && waterloggedSupport(neighbour)) continue
+      // Mining a temporary drain plug directly above a draining water column (offset.y === -1, e.g. clearWaterColumn
+      // for torch-13 at (15339, 80, 11518)) cannot pull water upward; lateral/overhead water and lava still deny.
+      if (levelling && target.waterguardOpener === true && offset.y === -1 && /^minecraft:(?:flowing_)?water$/.test(neighbour.name ?? '') && !neighbour.extra?.length) continue
       // Quarry: falling neighbours are ordered by the planner (top-down); fluids
       // and unknown cells still stop the dig.
       // Levelling goes from the top down in the open, as the quarry does: sand or gravel beside the cut only settles.
