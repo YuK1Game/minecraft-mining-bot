@@ -443,3 +443,28 @@ test('a fresh full server inventory clears the meal uncertainty even when slots 
   f.food.applyPacket('inventory_content', { window_id: 'inventory', input: fresh, container: { container_id: 'inventory', dynamic_container_id: null }, storage_item: air() })
   assert.notEqual(f.food.preview({ allowEmergencyRotten: true }).code, 'INVENTORY_UNKNOWN')
 })
+
+// Live 2026-12-04 13:18-13:28 JST: floating in the flooded porch, the bob of over a block cancelled every meal.
+test('the vertical bob of floating does not cancel a meal; a horizontal drift or a fall of over 1.5 still does', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
+  const f = fixture({ count: 2 })
+  f.observeHunger(16)
+  const { pending } = await f.start()
+  f.state.position = { ...f.state.position, y: f.state.position.y + 1.2 }
+  f.advanceHold(t)
+  f.response(-202, 'ok', 1)
+  const result = await pending
+  assert.equal(result.consumed, true)
+
+  const g = fixture({ count: 2 })
+  g.observeHunger(16)
+  const drift = await g.start(), drifted = assert.rejects(drift.pending, /位置が変わりました/)
+  g.state.position = { ...g.state.position, x: g.state.position.x + 0.5 }
+  t.mock.timers.tick(50); await drifted
+
+  const h = fixture({ count: 2 })
+  h.observeHunger(16)
+  const land = await h.start(), landed = assert.rejects(land.pending, /位置が変わりました/)
+  h.state.position = { ...h.state.position, y: h.state.position.y - 2 }
+  t.mock.timers.tick(50); await landed
+})

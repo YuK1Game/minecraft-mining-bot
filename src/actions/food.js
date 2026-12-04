@@ -260,13 +260,22 @@ function createFood ({ client, getState, crafting, getInput, equip, allocateLega
     cancel(reason)
     return { preempted: true, inputStopped, released: attempt.released === true, wireSent: attempt.wireSent, serverConfirmed: attempt.serverConfirmed }
   }
+  // Floating in water bobs the Bot up and down by more than a block while it stands still: every meal was cancelled as
+  // 「食事中に接続・次元・位置が変わりました」 and hunger stayed at 16, so health never came back (live 2026-12-04
+  // 13:18-13:28 JST, HP 5.7, 54 times in the flooded porch at (15337.3, 80.6-81.8, 11519.7)). The received water flag
+  // is not always set while bobbing, so a vertical change of up to 1.5 is allowed anywhere; a horizontal move of over
+  // 0.35 (a knockback, a push, a drift) still cancels the meal.
+  function moved (from, to) {
+    const dx = to.position.x - from.position.x, dy = to.position.y - from.position.y, dz = to.position.z - from.position.z
+    return Math.hypot(dx, dz) > 0.35 || Math.abs(dy) > 1.5
+  }
   function assertCurrent (attempt) {
     if (operation !== attempt || attempt.cancelled) throw failure('食事操作を停止しました。', 'CANCELLED')
     const current = session()
     if (operationScope(current.state) !== operationScope(attempt.initial.state)) throw failure('食事中に接続・自分の識別・ライフが変わりました。', 'SESSION_CHANGED')
     if (attempt.initial.item.name === 'minecraft:chicken' && !isSupportedFood('minecraft:chicken', current.state)) throw failure('生の鶏肉を使える学習方針が変更されました。', 'FOOD_POLICY_CHANGED')
     if (attempt.initial.emergency && (current.state.health < attempt.initial.state.health || canEmergencyEat() !== true)) throw failure('非常用の食事中に危険または被弾を検知しました。', 'EMERGENCY_FOOD_UNSAFE')
-    if (current.state.dimension !== attempt.initial.state.dimension || attempt.initial.state.connectionId != null && current.state.connectionId !== attempt.initial.state.connectionId || Math.hypot(current.state.position.x - attempt.initial.state.position.x, current.state.position.y - attempt.initial.state.position.y, current.state.position.z - attempt.initial.state.position.z) > 0.35) throw failure('食事中に接続・次元・位置が変わりました。', 'SESSION_CHANGED')
+    if (current.state.dimension !== attempt.initial.state.dimension || attempt.initial.state.connectionId != null && current.state.connectionId !== attempt.initial.state.connectionId || moved(attempt.initial.state, current.state)) throw failure('食事中に接続・次元・位置が変わりました。', 'SESSION_CHANGED')
     if (attempt.plan && current.selected !== attempt.plan.selected) throw failure('食事中にサーバーの選択スロットが変わりました。', 'SELECTED_SLOT_CHANGED')
     return current
   }
