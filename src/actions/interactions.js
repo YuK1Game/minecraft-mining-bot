@@ -614,7 +614,11 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
   const openShulker = (position, slot) => begin('open', openPlan(position, slot, 'shulker'))
   const previewOpenShulker = (position, slot) => { try { const plan = openPlan(position, slot, 'shulker'); return { ready: true, position: plan.target, face: plan.face, point: plan.point, blockName: plan.expectedBlock } } catch (error) { return { ready: false, errors: [error.message] } } }
   const previewQuarryPlace = options => { try { const plan = quarryPlacementPlan(options); return { ready: true, position: plan.target, clicked: plan.clicked, face: plan.face, slot: plan.slot, expectedBlock: plan.expectedBlock } } catch (error) { return { ready: false, errors: [error.message] } } }
-  const useDragonItem = options => begin('dragon_item_use', dragonItemPlan(options, { state: session(), raw: slotItem(options.slot), inventory: crafting.snapshot(), world, lineOfSight }))
+  const makeDragonUse = options => {
+    const plan = dragonItemPlan(options, { state: session(), raw: slotItem(options.slot), inventory: crafting.snapshot(), world, lineOfSight })
+    return plan.alignFacing ? { ...plan, replan: () => makeDragonUse(options) } : plan
+  }
+  const useDragonItem = options => begin('dragon_item_use', makeDragonUse(options))
   const makeWaterguardUse = options => {
     const state = session(), slot = options?.slot ?? state.rawServerSelectedSlot ?? state.rawSelectedSlot ?? state.selectedSlot
     const plan = waterguardUsePlan({ ...options, slot }, { state, raw: slotItem(slot), inventory: crafting.snapshot(), world, lineOfSight })

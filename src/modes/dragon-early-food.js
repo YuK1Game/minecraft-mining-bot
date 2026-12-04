@@ -10,6 +10,7 @@ const { homeTarget, homeUse, same } = require('./dragon-home-use')
 const { homeCookBlocked } = require('./raw-meat-keep')
 const { createOpenStand } = require('./open-stand')
 const { withCollectableDrops, noteFailedDrops } = require('./player-drops')
+const { tryFishing } = require('./fishing/fishing-step')
 
 const PROVISIONS = /^minecraft:(?:bread|cooked_(?:beef|porkchop|chicken|rabbit|mutton|salmon|cod)|baked_potato)$/
 const MEAT = /^minecraft:(beef|porkchop|chicken|rabbit|mutton|salmon|cod)$/
@@ -260,6 +261,10 @@ async function provisionFood (ctx, wanted = 32) {
     const farm = await tend(ctx, items, origin, state)
     if (farm) return pending(farm.reason)
   }
+  // Prefer fishing over hunting whenever a rod or >= 2 string and >= 3 sticks
+  // can be assembled (from inventory, chests, or held wood).
+  const fished = await tryFishing(ctx, { origin, items, wanted, cookedCount: count })
+  if (fished) return fished
   const forage = ctx.operations.foraging
   const plan = forage.preview({ stockpile: true })
   // Sources the hunt could not walk to are walked to once, then left alone (dragon-food-reach.js).

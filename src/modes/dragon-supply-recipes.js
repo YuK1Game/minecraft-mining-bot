@@ -14,7 +14,8 @@ const ingredient = {
   glass_bottle: { glass: 3 }, brewing_stand: { blaze_rod: 1, cobblestone: 3 }, blaze_powder: { blaze_rod: 1 },
   magma_cream: { slime_ball: 1, blaze_powder: 1 }, ender_eye: { ender_pearl: 1, blaze_powder: 1 },
   flint_and_steel: { iron_ingot: 1, flint: 1 }, chest: { planks: 8 }, crafting_table: { planks: 4 },
-  furnace: { cobblestone: 8 }, stick: { planks: 2 }, stone_hoe: { stick: 2, cobblestone: 2 }, bed: { wool: 3, planks: 3 }
+  furnace: { cobblestone: 8 }, stick: { planks: 2 }, stone_hoe: { stick: 2, cobblestone: 2 }, bed: { wool: 3, planks: 3 },
+  fishing_rod: { stick: 3, string: 2 }
 }
 const smelted = { iron_ingot: 'raw_iron', gold_ingot: 'raw_gold', glass: 'sand' }
 const small = new Set(['crafting_table', 'stick', 'flint_and_steel', 'blaze_powder', 'magma_cream', 'ender_eye'])

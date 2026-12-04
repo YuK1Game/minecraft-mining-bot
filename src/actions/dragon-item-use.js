@@ -4,8 +4,10 @@
 // the eye flew, a portal opened, farmland appeared, or a crop was planted.
 const { dragonWaterPlan } = require('./dragon-water-use')
 const EYE = 'minecraft:ender_eye'
+const FISHING_ROD = 'minecraft:fishing_rod'
 const surfaces = {
   [EYE]: ['minecraft:end_portal_frame'],
+  [FISHING_ROD]: [],
   'minecraft:flint_and_steel': ['minecraft:obsidian'],
   'minecraft:stone_hoe': ['minecraft:dirt', 'minecraft:grass', 'minecraft:grass_block'],
   'minecraft:wheat_seeds': ['minecraft:farmland']
@@ -24,6 +26,17 @@ function dragonItemPlan ({ item, position, slot }, { state, raw, inventory, worl
   if (position == null && item === EYE) {
     const zero = { x: 0, y: 0, z: 0 }
     return { airUse: true, target: zero, clicked: zero, clickPos: zero, face: 0, point: { ...state.position, z: state.position.z + 1 }, blockRuntimeId: 0, slot, raw }
+  }
+  if (item === FISHING_ROD) {
+    const zero = { x: 0, y: 0, z: 0 }
+    if (position == null) {
+      return { airUse: true, target: zero, clicked: zero, clickPos: zero, face: 0, point: { ...state.position, z: state.position.z + 1 }, blockRuntimeId: 0, slot, raw }
+    }
+    if (!['x', 'y', 'z'].every(axis => Number.isFinite(position[axis]))) throw Error('狙う水面の座標が必要です。')
+    const point = ['x', 'y', 'z'].every(axis => Number.isSafeInteger(position[axis]))
+      ? { x: position.x + 0.5, y: position.y + 0.9, z: position.z + 0.5 }
+      : { x: position.x, y: position.y, z: position.z }
+    return { airUse: true, alignFacing: true, target: zero, clicked: zero, clickPos: zero, face: 0, point, blockRuntimeId: 0, slot, raw }
   }
   if (!position || !['x', 'y', 'z'].every(axis => Number.isSafeInteger(position[axis]))) throw Error('対象の座標が必要です。')
   const { x, y, z } = position

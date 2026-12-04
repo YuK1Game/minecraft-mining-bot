@@ -11,7 +11,7 @@ const WOODS = new Set(['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak',
 // Vanilla Bedrock's stone_tool_materials and stone_crafting_materials share
 // these three item values; intact stone/deepslate are not crafting materials.
 const STONE_MATERIALS = new Set(['cobblestone', 'cobbled_deepslate', 'blackstone'])
-const RECIPE_OUTPUTS = new Set(['minecraft:crafting_table', 'minecraft:stick', 'minecraft:wooden_pickaxe', 'minecraft:wooden_sword', 'minecraft:stone_pickaxe', 'minecraft:iron_pickaxe', 'minecraft:furnace', 'minecraft:chest', 'minecraft:torch', 'minecraft:stone_sword'])
+const RECIPE_OUTPUTS = new Set(['minecraft:crafting_table', 'minecraft:stick', 'minecraft:wooden_pickaxe', 'minecraft:wooden_sword', 'minecraft:stone_pickaxe', 'minecraft:iron_pickaxe', 'minecraft:furnace', 'minecraft:chest', 'minecraft:torch', 'minecraft:stone_sword', 'minecraft:fishing_rod'])
 const EMPTY_EXTRA = { has_nbt: 'false', can_place_on: [], can_destroy: [] }
 const nameOf = name => String(name).includes(':') ? String(name) : `minecraft:${name}`
 const copy = value => structuredClone(value)
