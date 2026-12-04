@@ -21,6 +21,22 @@ const key = p => `${p.x},${p.y},${p.z}`
 const REACH = 16, BELOW = 8, ABOVE = 24
 const step = position => ({ id: `sweep:${key(position)}`, kind: 'cut', position, cells: [position], component: 'site.sweep', stage: 'B4' })
 const unprotected = block => !block.protected && !block.protectionSource
+// A temporary block that holds water back stays: beside a water source or a waterlogged wall/stair, taking it lets the
+// water out of the base's wall (live 2026-12-05 02:35-02:57 JST: dirt (15342,80,11521) against the waterlogged porch
+// wall (15341,80,11521) was refused 「対象の隣に液体・落下ブロックなどがあります。」 every ten minutes).
+const WATER = /^minecraft:(?:flowing_)?water$/
+const wet = block => block?.known === true && (WATER.test(block.name ?? '') || (block.extra ?? []).some(layer => WATER.test(layer?.name ?? '')))
+const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+// The cut's own exceptions (waterguard-owned-removal.js) stay cuttable: a watered floor slab below, a watered lower slab
+// above, a waterlogged stair whose solid back faces the cell. Only a cell an unknown neighbour may also flood is left.
+function holdsWater (position, getBlock) {
+  const { wateredFloorBelow, wateredCeilingAbove, wateredStairBackBeside } = require('../../actions/waterguard-owned-removal')
+  return SIDES.some(([dx, dy, dz]) => {
+    const block = getBlock(position.x + dx, position.y + dy, position.z + dz), offset = { x: dx, y: dy, z: dz }
+    if (!wet(block)) return false
+    return !wateredFloorBelow(offset, block) && !wateredCeilingAbove(offset, block) && !wateredStairBackBeside(offset, block)
+  })
+}
 
 // The plot's corners (rotated) widened by REACH: the base's surroundings where the Bot's footings are taken back.
 function around (origin) {
@@ -39,7 +55,7 @@ function ledgerLeftovers (origin, getBlock, ledger, blueprint) {
     const block = getBlock(entry.position.x, entry.position.y, entry.position.z)
     if (block?.known !== true) continue
     if (block.name !== entry.name || blueprint.has(key(entry.position))) { try { ledger.drop(entry.position) } catch {} continue }
-    if (unprotected(block)) out.push(step(entry.position))
+    if (unprotected(block) && !holdsWater(entry.position, getBlock)) out.push(step(entry.position))
   }
   return out
 }
@@ -54,7 +70,7 @@ function scaffoldLeftovers (origin, getBlock, ledger = null) {
       const position = { x: column.x, y, z: column.z }
       if (blueprint.has(key(position))) continue
       const block = getBlock(position.x, y, position.z)
-      if (block?.known !== true || !SCAFFOLD.test(block.name ?? '') || !unprotected(block) || seen.has(`sweep:${key(position)}`)) continue
+      if (block?.known !== true || !SCAFFOLD.test(block.name ?? '') || !unprotected(block) || seen.has(`sweep:${key(position)}`) || holdsWater(position, getBlock)) continue
       out.push(step(position))
     }
   }
@@ -69,4 +85,4 @@ function nextLeftover (origin, getBlock, feet, failures = {}, now = Date.now(), 
   return scaffoldLeftovers(origin, getBlock, ledger).filter(step => !rested(step)).sort((a, b) => b.position.y - a.position.y || far(a) - far(b))[0] ?? null
 }
 
-module.exports = { scaffoldLeftovers, nextLeftover, around, SCAFFOLD, RETRY_MS, REACH }
+module.exports = { scaffoldLeftovers, nextLeftover, around, holdsWater, SCAFFOLD, RETRY_MS, REACH }

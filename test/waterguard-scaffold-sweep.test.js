@@ -28,3 +28,14 @@ test('a leftover tried three times rests while the others are taken', () => {
   assert.equal(nextLeftover(origin, f.getBlock, { x: 2.5, y: 65, z: 7.5 }, failures, 2000).id, 'sweep:3,65,6')
   assert.equal(nextLeftover(origin, f.getBlock, { x: 2.5, y: 65, z: 7.5 }, failures, 1000 + 11 * 60000).id, 'sweep:2,65,6')
 })
+
+// Live 2026-12-05 02:35-02:57 JST: the dirt against the waterlogged porch wall plugs its water and stays.
+test('a leftover that holds back water (a waterlogged neighbour) is left in place', () => {
+  const origin = { x: 15325, y: 78, z: 11505, blueprint: 'waterguard-storage-rooftop', rotation: 0 }
+  const f = waterguardWorld({ origin })
+  f.set({ x: 15342, y: 80, z: 11521 }, received('dirt'))
+  f.set({ x: 15327, y: 79, z: 11511 }, received('dirt'))
+  const wall = received('cobblestone_wall')
+  f.set({ x: 15341, y: 80, z: 11521 }, { ...wall, extra: [{ name: 'minecraft:water', properties: { liquid_depth: 0 }, boundingBox: 'empty' }] })
+  assert.deepEqual(scaffoldLeftovers(origin, f.getBlock).map(s => s.position), [{ x: 15327, y: 79, z: 11511 }])
+})
