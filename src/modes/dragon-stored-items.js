@@ -12,11 +12,14 @@
 // any other recorded large chest within NEAR_M at about the Bot's height (the supplies' short approach). Inside the
 // mine only the near ones: the mine's room is read by the mine, and the way out and back is not worth a stick.
 // A chest must hold a quarter of what is missing, or the walk brings a part and the rest is made anyway.
-// A chest that was looked into and gave nothing rests for REST_MS, as does one the walk did not reach in WALK_MS.
+// A chest that was looked into LOOKS times and gave nothing rests for REST_MS, as does one the walk did not reach in
+// WALK_MS. One look is not enough: the first look beside it only opens and reads the chest (`bank` answers pending), and
+// resting it then left 49-58 cobblestone in the house chest while the Bot dug stone for half an hour (live 2026-12-05
+// 01:24 and 02:06 JST, 「前回そこで増えなかった … 持ち物 3、前回 3」 with no take ever tried).
 const { matches, bare } = require('./dragon-supply-kit')
 
 const HOME_M = 48, HOME_REACH_M = 128, NEAR_M = 32, NEAR_DY = 6, BESIDE_M = 5
-const REST_MS = 10 * 60000, WALK_MS = 4 * 60000
+const REST_MS = 10 * 60000, WALK_MS = 4 * 60000, LOOKS = 4
 // Not things: the water is filled at a source, the food is a group with its own provisioning.
 const SKIPPED = new Set(['food', 'water_bucket'])
 
@@ -48,7 +51,7 @@ function nextStored (shared, name, feet, missing, { inMine = false, have = 0, no
   const tried = shared.dragonStoredTried ??= {}
   for (const entry of storedItems(shared, name, feet, missing, { inMine })) {
     const last = tried[keyOf(entry)]
-    if (last?.at != null && now - last.at < REST_MS && have <= last.held) continue
+    if (last?.at != null && now - last.at < REST_MS && have <= last.held && (last.looks == null || last.looks >= LOOKS)) continue
     return entry
   }
   return null
@@ -57,7 +60,8 @@ function nextStored (shared, name, feet, missing, { inMine = false, have = 0, no
 // A look beside the chest: the count held now, to see whether the next look gained anything.
 function markStored (shared, entry, have, now = Date.now()) {
   const tried = shared.dragonStoredTried ??= {}, last = tried[keyOf(entry)]
-  if (last?.at == null || now - last.at >= REST_MS || have > last.held) tried[keyOf(entry)] = { at: now, held: have }
+  if (last?.at == null || now - last.at >= REST_MS || have > last.held || last.looks == null) tried[keyOf(entry)] = { at: now, held: have, looks: 1 }
+  else last.looks++
 }
 
 // The walk to a chest that is not beside: true while it may go on, false once it took WALK_MS (the chest then rests).
@@ -107,4 +111,4 @@ async function takeStored (ctx, name, target, { held, bank, pending, inMine = fa
   return taken?.done ? pending(`${entry.name} をチェストから取り出しました。`) : taken
 }
 
-module.exports = { storedItems, nextStored, markStored, takeStored, HOME_M, HOME_REACH_M, NEAR_M, REST_MS, WALK_MS }
+module.exports = { storedItems, nextStored, markStored, takeStored, HOME_M, HOME_REACH_M, NEAR_M, REST_MS, WALK_MS, LOOKS }

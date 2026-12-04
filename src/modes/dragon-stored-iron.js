@@ -7,7 +7,7 @@
 // storage room was read (mine-stock.js), the house's chests were not. The chest memory (player-chest-index.js) says what
 // each opened chest held when it was last read; the chest itself is opened again to take it, and a chest that gave
 // nothing is not tried again for REST_MS (its memory is rewritten by that look).
-const NEAR_M = 48, REST_MS = 3 * 60000
+const NEAR_M = 48, REST_MS = 3 * 60000, LOOKS = 4
 const IRON = ['minecraft:iron_ingot', 'minecraft:raw_iron']
 
 function storedIron (shared, origin) {
@@ -29,13 +29,14 @@ function storedIron (shared, origin) {
 
 const keyOf = entry => `${entry.pos.x},${entry.pos.y},${entry.pos.z}:${entry.name}`
 
-// The chest to take from now, or null. `held(name)` counts the bag. A chest rests only after a look beside it
-// (`markStoredIron`) gave nothing; the walk there does not count.
+// The chest to take from now, or null. `held(name)` counts the bag. A chest rests only after LOOKS looks beside it
+// (`markStoredIron`) gave nothing; the walk there does not count, nor the first look that only opens the chest
+// (the same rest as dragon-stored-items.js).
 function nextStoredIron (shared, origin, held, now = Date.now()) {
   const tried = shared.dragonStoredIronTried ??= {}
   for (const entry of storedIron(shared, origin)) {
     const last = tried[keyOf(entry)]
-    if (last && now - last.at < REST_MS && held(entry.name) <= last.held) continue
+    if (last && now - last.at < REST_MS && held(entry.name) <= last.held && (last.looks ?? LOOKS) >= LOOKS) continue
     return entry
   }
   return null
@@ -44,7 +45,8 @@ function nextStoredIron (shared, origin, held, now = Date.now()) {
 // A look beside the chest: the count held now, to see whether the next look gained anything.
 function markStoredIron (shared, entry, held, now = Date.now()) {
   const tried = shared.dragonStoredIronTried ??= {}, last = tried[keyOf(entry)]
-  if (!last || now - last.at >= REST_MS || held(entry.name) > last.held) tried[keyOf(entry)] = { at: now, held: held(entry.name) }
+  if (!last || now - last.at >= REST_MS || held(entry.name) > last.held || last.looks == null) tried[keyOf(entry)] = { at: now, held: held(entry.name), looks: 1 }
+  else last.looks++
 }
 
 module.exports = { storedIron, nextStoredIron, markStoredIron, NEAR_M }

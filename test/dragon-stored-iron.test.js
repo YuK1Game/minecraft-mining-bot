@@ -22,9 +22,10 @@ test('a chest that gave nothing rests, one that gave something is taken from aga
   const look = now => { const entry = nextStoredIron(shared, origin, held, now); if (entry) markStoredIron(shared, entry, held, now); return entry }
   // Walking there is no look: the same chest stays next.
   assert.equal(nextStoredIron(shared, origin, held, 500).name, 'minecraft:iron_ingot')
-  assert.equal(look(1000).name, 'minecraft:iron_ingot')
+  // The first looks only open the chest: the ingots stay next until four looks gave nothing.
+  for (let i = 0; i < 4; i++) assert.equal(look(1000 + i).name, 'minecraft:iron_ingot')
   // Nothing came: the ingots rest, the raw iron is next.
-  assert.equal(look(2000).name, 'minecraft:raw_iron')
+  for (let i = 0; i < 4; i++) assert.equal(look(2000 + i).name, 'minecraft:raw_iron')
   assert.equal(look(3000), null)
   bag = 3
   assert.equal(look(4000).name, 'minecraft:iron_ingot')

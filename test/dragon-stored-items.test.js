@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { storedItems, nextStored, markStored, takeStored, REST_MS, WALK_MS } = require('../src/modes/dragon-stored-items')
+const { storedItems, nextStored, markStored, takeStored, REST_MS, WALK_MS, LOOKS } = require('../src/modes/dragon-stored-items')
 
 // Owner 2026-12-02 01:33 JST: before a thing is made, every chest is checked for it and it is taken from there.
 const origin = { x: 100, y: 64, z: 100 }
@@ -40,10 +40,11 @@ test('a chest that was looked into and gave nothing rests; one that gave somethi
   let bag = 0
   const look = now => { const entry = nextStored(shared, 'log', feet, 13 - bag, { have: bag, now }); if (entry) markStored(shared, entry, bag, now); return entry }
   assert.equal(nextStored(shared, 'log', feet, 13, { have: 0, now: 500 }).pos.x, 104, 'asking is no look')
-  assert.equal(look(1000).pos.x, 104)
-  assert.equal(look(2000), null, 'nothing came: it rests')
+  for (let i = 0; i < LOOKS; i++) assert.equal(look(1000 + i).pos.x, 104, 'a look that only opens the chest is no rest')
+  assert.equal(look(2000), null, 'nothing came in LOOKS looks: it rests')
   bag = 6
   assert.equal(look(3000).pos.x, 104, 'something came: again')
+  for (let i = 1; i < LOOKS; i++) look(3000 + i)
   assert.equal(look(4000), null)
   assert.equal(look(3000 + REST_MS).pos.x, 104, 'after the rest it is looked into again')
 })
@@ -73,9 +74,22 @@ test('beside the home\'s chest the missing count is taken from it, once, and sai
 
 test('a chest that gave nothing is left and the thing is made as before', async () => {
   const f = fixture({ feet: { x: 103.5, y: 64, z: 103.5 }, bag: 3, gives: 0 })
-  assert.notEqual(await takeStored(f.ctx, 'log', 13, f.ports), null)
+  for (let i = 0; i < LOOKS; i++) assert.notEqual(await takeStored(f.ctx, 'log', 13, f.ports), null)
   assert.equal(await takeStored(f.ctx, 'log', 13, f.ports), null)
-  assert.equal(f.calls.length, 1)
+  assert.equal(f.calls.length, LOOKS)
+})
+
+test('live 2026-12-05 02:06 JST: the look that only opens the house chest does not rest it, the next one takes', async () => {
+  // bank answers pending while the chest is opened and read; the cobblestone comes out on the following look.
+  const f = fixture({ feet: { x: 103.5, y: 64, z: 103.5 }, bag: 3 })
+  let looks = 0
+  f.ports.bank = async (pos, item, amount) => { f.calls.push(['bank', amount]); if (++looks === 2) f.state.bag = amount; return { done: false, result: { status: 'pending' } } }
+  assert.notEqual(await takeStored(f.ctx, 'log', 13, f.ports), null, 'opens the chest')
+  f.tick(1000)
+  assert.notEqual(await takeStored(f.ctx, 'log', 13, f.ports), null, 'still taken from, not rested')
+  assert.equal(f.state.bag, 13)
+  assert.equal(f.calls.length, 2)
+  assert.ok(!f.logs.some(line => /前回そこで増えなかった/.test(line)))
 })
 
 test('away from home the way home is walked first, and given up after WALK_MS', async () => {
