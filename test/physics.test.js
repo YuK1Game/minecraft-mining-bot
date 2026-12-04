@@ -570,8 +570,9 @@ test('allowWater navigation settles when stepping from the closed outer iron doo
 // Live 2026-12-04 14:22-14:32 JST: walking to inner.outside (15338.5, 79, 11517.5) in the flooded porch failed with
 // 'Movement stopped at an unexpected persistent collision' because during water settling frame.waypoint is null,
 // dropping collisionLimit from 40 to 4 while flowing water pressed the body against the alcove wall.
-test('movement controller allows horizontal wall contact during water settling without aborting at 4 ticks', async () => {
+test('movement controller allows horizontal wall contact during water settling without aborting at 4 ticks', t => {
   const { createMovement } = require('../src/movement/movement')
+  t.mock.timers.enable({ apis: ['setInterval'] })
   const topSlab = () => ({
     known: true,
     name: 'minecraft:cobblestone_slab',
@@ -607,7 +608,7 @@ test('movement controller allows horizontal wall contact during water settling w
     revision: () => 1
   }
   const errors = []
-  const startedAt = Date.now()
+  let elapsed = 0
   const state = {
     phase: 'spawned',
     gameMode: 'survival',
@@ -616,22 +617,24 @@ test('movement controller allows horizontal wall contact during water settling w
     position: { x: 15337.5, y: 79 + 1.62, z: 11518.5 },
     rotation: { yaw: 0, pitch: 0 },
     positionSource: 'server_post_move',
-    positionUpdatedAt: startedAt
+    positionUpdatedAt: 0
   }
   const movement = createMovement({
     world,
     version: '1.26.60',
     allowWater: true,
     startGame: { current_tick: 1000n },
-    startGameReceivedAt: startedAt,
-    clock: Date.now,
+    startGameReceivedAt: 0,
+    clock: () => elapsed,
     getState: () => structuredClone(state),
     client: { queue: (name, packet) => ({ tick: packet.tick }) },
     onError: err => errors.push(err)
   })
+  t.after(() => movement.stop('test done'))
   movement.start({ x: 15338.5, y: 79, z: 11517.5 }, { allowWater: true, maxDistance: 8, maxTicks: 200 })
-  for (let i = 0; i < 40 && ['moving', 'settling'].includes(movement.snapshot().phase); i++) {
-    await new Promise(resolve => setTimeout(resolve, 50))
+  for (let i = 0; i < 200 && ['moving', 'settling'].includes(movement.snapshot().phase); i++) {
+    elapsed += 50
+    t.mock.timers.tick(50)
   }
   const snap = movement.snapshot()
   movement.stop('test done')

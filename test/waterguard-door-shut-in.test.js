@@ -333,9 +333,13 @@ test('entering the inner door from flooded porch water accepts bobbing feet abov
   const { w, options, layout } = scene()
   const baseGetBlock = options.getBlock
   const porchWater = { x: Math.floor(layout.inner.outside.x), y: layout.inner.outside.y, z: Math.floor(layout.inner.outside.z) }
+  const porchHead = { x: porchWater.x, y: porchWater.y + 1, z: porchWater.z }
   const getBlock = (x, y, z) => {
     if (x === porchWater.x && y === porchWater.y && z === porchWater.z) {
       return { known: true, name: 'minecraft:water', boundingBox: 'empty', properties: { liquid_depth: 2 }, extra: [] }
+    }
+    if (x === porchHead.x && y === porchHead.y && z === porchHead.z) {
+      return { ...baseGetBlock(x, y, z), boundingBox: 'empty' }
     }
     return baseGetBlock(x, y, z)
   }

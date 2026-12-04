@@ -148,7 +148,10 @@ async function placeStation ({ getBlock, feet, reserved = () => false, getFeet =
     await hands.walk({ x: stance.x + 0.5, y: stance.y, z: stance.z + 0.5 })
     const after = getFeet()
     if (cancelled() || !after) return null
-    if (Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z) < 1) stuckGround.set(stanceKey, now())
+    if (Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z) < 1 && inPlant(getBlock, after)) {
+      stuckGround.set(stanceKey, now())
+      return null
+    }
     feet = after
     if (!inPlant(getBlock, feet)) { put = await open(); if (put !== null) return put || null }
   }
