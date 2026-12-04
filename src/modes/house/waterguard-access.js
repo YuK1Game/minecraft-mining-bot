@@ -77,19 +77,19 @@ function closedPanelBlocks (step, feet, target) {
   const cell = step.position, side = step.expectedCells?.[0]?.state?.closed_plane_side, skin = 2e-3
   if (side === 'east') {
     const edge = cell.x + 1 - DOOR_PANEL_WIDTH
-    return !(feet.x + HALF_WIDTH <= edge + skin && target.x < edge)
+    return !((feet.x + HALF_WIDTH <= edge + skin || feet.x < edge - skin) && target.x < edge)
   }
   if (side === 'west') {
     const edge = cell.x + DOOR_PANEL_WIDTH
-    return !(feet.x - HALF_WIDTH >= edge - skin && target.x > edge)
+    return !((feet.x - HALF_WIDTH >= edge - skin || feet.x > edge + skin) && target.x > edge)
   }
   if (side === 'north') {
     const edge = cell.z + DOOR_PANEL_WIDTH
-    return !(feet.z - HALF_WIDTH >= edge - skin && target.z > edge)
+    return !((feet.z - HALF_WIDTH >= edge - skin || feet.z > edge + skin) && target.z > edge)
   }
   if (side === 'south') {
     const edge = cell.z + 1 - DOOR_PANEL_WIDTH
-    return !(feet.z + HALF_WIDTH <= edge + skin && target.z < edge)
+    return !((feet.z + HALF_WIDTH <= edge + skin || feet.z < edge - skin) && target.z < edge)
   }
   return true
 }

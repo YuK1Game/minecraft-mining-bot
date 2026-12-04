@@ -622,3 +622,105 @@ test('standable allows shallow porch water over a waterlogged bottom slab when a
   f.set({ x: 4, y: 66, z: 4 }, block('flowing_water', { liquid_depth: 8 }))
   assert.equal(standable(f.getBlock, { x: 4.5, y: 64.5, z: 4.5 }, { allowShallowWater: true }), false)
 })
+
+// Live 2026-12-04 15:37-15:42 JST: torch-13 at (15339, 80, 11518) was blocked by a residual falling-water column
+// (liquid_depth 8 at y=81->79). Plugging top-down with a temporary solid block and mining it out drains the column
+// so the torch can be placed.
+test('executeWaterguardStep drains a residual falling-water column before placing torch-13', async () => {
+  const f = fixture(), p = model.plan(origin)
+  const torchStep = { ...p.byId.get('torch-13'), dependencies: [], group: null }
+  const pos = torchStep.position
+  const topWater = { x: pos.x, y: pos.y + 1, z: pos.z }
+  const floorWater = { x: pos.x, y: pos.y - 1, z: pos.z }
+  for (let x = pos.x - 3; x <= pos.x + 2; x++) for (let z = pos.z - 2; z <= pos.z + 2; z++) f.set({ x, y: origin.y, z }, block('cobblestone'))
+  // Support wall for torch-13 (attachment_face west -> east neighbor at pos.x + 1) and wall beside topWater.
+  f.set({ x: pos.x + 1, y: pos.y, z: pos.z }, block('cobblestone'))
+  f.set({ x: pos.x + 1, y: pos.y + 1, z: pos.z }, block('cobblestone'))
+  f.set({ x: pos.x + 1, y: pos.y - 1, z: pos.z }, block('cobblestone'))
+  f.set(topWater, block('flowing_water', { liquid_depth: 8 }))
+  f.set(pos, block('flowing_water', { liquid_depth: 8 }))
+  f.set(floorWater, block('flowing_water', { liquid_depth: 2 }))
+  f.give(0, 'minecraft:torch', 4)
+  f.give(1, 'minecraft:cobblestone', 8)
+  f.state.position = { x: pos.x - 2 + 0.5, y: origin.y + 1 + 1.62, z: pos.z + 0.5 }
+  const mined = []
+  f.ctx.house.mine = async target => {
+    mined.push({ ...target })
+    f.set(target, block('air'))
+    // Draining the top of the falling column clears the falling water beneath it.
+    if (target.x === topWater.x && target.y === topWater.y && target.z === topWater.z) {
+      f.set(pos, block('air'))
+      f.set(floorWater, block('air'))
+    }
+    return true
+  }
+  const out = await executeWaterguardStep(f.ctx, torchStep, { ...f.options, prepared: p })
+  assert.equal(out.status, 'completed', JSON.stringify(out))
+  assert.deepEqual(mined.map(m => key(m)), [key(topWater)], 'plugged and cleared the top of the residual water column')
+  assert.equal(f.getBlock(pos.x, pos.y, pos.z).name, 'minecraft:torch')
+})
+
+// Live 2026-12-04 15:37-15:42 JST: water:stairs-4-1-12 reported 「置ける立ち位置がありません」 without target
+// coordinates, fell into buildWalk from inside the sealed room (NO_BUILD_ROUTE・調べたマス 2) when leaving failed,
+// and did not fall back to shallow-water stands when dry stands were wet.
+test('waterlog includes step id and coordinates when no stand exists, and falls back to shallow-water stands when dry stands are wet', async () => {
+  const f = fixture(), p = model.plan(origin)
+  const step = { ...p.byId.get('water:stairs-4-1-12'), dependencies: [], group: null }
+  const at = step.position
+  f.give(0, 'minecraft:water_bucket')
+  // Surround stairs-4-1-12 on all sides with unmineable bedrock so no stand sees it.
+  const stairCell = step.expectedCells[0]
+  f.set(at, block(stairCell.nativeItem, model.propertiesFor(stairCell, { open: false })))
+  for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+    f.set({ x: at.x + dx, y: at.y + dy, z: at.z + dz }, block('bedrock'))
+  }
+  f.state.position = { x: at.x + 0.5, y: origin.y + 1 + 1.62, z: at.z + 3.5 }
+  const blocked = await executeWaterguardStep(f.ctx, step, { ...f.options, prepared: p })
+  assert.equal(blocked.status, 'blocked')
+  assert.match(blocked.reason ?? '', /water:stairs-4-1-12/, 'reason names the stalled step id')
+  assert.match(blocked.reason ?? '', new RegExp(`${at.x}, ${at.y}, ${at.z}`), 'reason includes the target coordinates')
+
+  // Now open the south face with shallow water across the outside ground: shallow-water fallback succeeds.
+  for (let x = at.x - 4; x <= at.x + 4; x++) {
+    for (let z = at.z + 1; z <= at.z + 4; z++) {
+      f.set({ x, y: origin.y, z }, block('cobblestone'))
+      f.set({ x, y: origin.y + 1, z }, block('flowing_water', { liquid_depth: 2 }))
+      f.set({ x, y: origin.y + 2, z }, block('air'))
+    }
+  }
+  f.state.position = { x: at.x + 0.5, y: origin.y + 1 + 1.62, z: at.z + 2.5 }
+  const wetOk = await executeWaterguardStep(f.ctx, step, { ...f.options, prepared: p })
+  assert.equal(wetOk.status, 'completed', JSON.stringify(wetOk))
+})
+
+// Live 2026-12-04 15:37-15:42 JST: dry_slab-12-8-10 and dry_slab-15-8-10 at y = origin.y + 8 have top-face stands on
+// unreachable y = origin.y + 8.5, while side-face clicks against the adjacent shelter roof slabs have reachable stands
+// on the y = origin.y + 6 rooftop deck. Clicks with roof-deck stands must be tried before unreachable top-face clicks.
+test('rooftop eave slab prefers side-face clicks with reachable y+6 deck stands before unreachable top-face stands', async () => {
+  const f = fixture(), p = model.plan(origin)
+  const step = { ...p.byId.get('dry_slab-12-8-10'), dependencies: [], group: null }
+  const pos = step.position
+  // Build the rooftop deck at y = origin.y + 5 (feet at y + 6) and the shelter wall/roof around dry_slab-12-8-10.
+  for (let x = origin.x + 9; x <= origin.x + 15; x++) {
+    for (let z = origin.z + 8; z <= origin.z + 14; z++) {
+      f.set({ x, y: origin.y + 5, z }, block('cobblestone_slab', { 'minecraft:vertical_half': 'top' }))
+    }
+  }
+  for (const id of ['cobblestone-12-6-10', 'cobblestone-12-7-10', 'dry_slab-12-8-9', 'dry_slab-13-8-10']) {
+    const c = p.byId.get(id).expectedCells[0]
+    f.set(c.position, block(c.nativeItem, model.propertiesFor(c, { open: false })))
+  }
+  f.give(0, 'minecraft:cobblestone_slab', 4)
+  f.state.position = { x: origin.x + 13.5, y: origin.y + 6 + 1.62, z: origin.z + 9.5 }
+  const walkTargets = []
+  const origWalk = f.ctx.hands.walk
+  f.ctx.hands.walk = async (to, opts) => {
+    walkTargets.push({ ...to })
+    if (to.y > origin.y + 6) return false
+    return origWalk(to, opts)
+  }
+  const out = await executeWaterguardStep(f.ctx, step, { ...f.options, prepared: p })
+  assert.equal(out.status, 'completed', JSON.stringify(out))
+  assert.ok(walkTargets.length > 0 && walkTargets[0].y === origin.y + 6, `first walk target should be on the y+6 roof deck, got ${JSON.stringify(walkTargets[0])}`)
+  assert.equal(f.getBlock(pos.x, pos.y, pos.z).name, 'minecraft:cobblestone_slab')
+})

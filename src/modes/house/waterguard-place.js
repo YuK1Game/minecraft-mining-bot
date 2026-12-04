@@ -159,8 +159,8 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // supporting floor waterlogged at once, stranding the Bot with 「The starting footprint has no known safe support」
     // (live 2026-12-03 07:13 JST, water:lower_slab-7-4-1 at (15332, 82, 11506), 506 failed exits).
     const selfFloodsFeet = feet => action === 'waterlog' && !!feet && Math.floor(feet.x) === position.x && Math.floor(feet.z) === position.z && Math.floor(feet.y - 1e-6) === position.y && !upperSlab(read(getBlock, position))
-    const stands = (readBlock = getBlock) => { const at = getFeet(); return [at, ...nearbyStands(readBlock, position, at)]
-      .filter((feet, index, all) => standable(readBlock, feet) && !selfFloodsFeet(feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(visibility, position, feet, readBlock)).slice(0, 8) }
+    const stands = (readBlock = getBlock, standOpts = undefined) => { const at = getFeet(); return [at, ...nearbyStands(readBlock, position, at, standOpts)]
+      .filter((feet, index, all) => standable(readBlock, feet, standOpts) && !selfFloodsFeet(feet) && all.findIndex(p => key(p) === key(feet)) === index && useVisible(visibility, position, feet, readBlock)).slice(0, 8) }
     let candidates = stands()
     // The Bot's own scaffold dirt over every open face of the block: the porch's stairs at z 11517 had their one open face
     // toward the porch, and the dig-and-stack way had left dirt in front of all three, so no stand saw them and the
@@ -258,13 +258,15 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       }
       return outcome
     }
+    if (!candidates.length && action === 'waterlog' && !cancelled()) candidates = stands(getBlock, { allowShallowWater: true })
     const unseenStands = []
     for (let i = 0; i < candidates.length; i++) {
       if (i > 0) await yieldTurn()
       const feet = candidates[i]
       if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
-      try { if (!await approach.go(feet)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break; continue } } catch (error) { lastWhy = error.message; continue }
-      if (!await recenterStand(feet, () => useVisible(visibility, position, getFeet(), getBlock)) || !knownInventory(getInventory())) { unseenStands.push(feet); continue }
+      const wet = action === 'waterlog' && !standable(getBlock, feet)
+      try { if (!await approach.go(feet, wet ? { allowShallowWater: true } : undefined)) { lastWhy = ctx.hands.why?.() ?? lastWhy; if (approach.originBlocked?.()) break; continue } } catch (error) { lastWhy = error.message; continue }
+      if (!await recenterStand(feet, () => useVisible(visibility, position, getFeet(), getBlock), wet) || !knownInventory(getInventory())) { unseenStands.push(feet); continue }
       if (action === 'source-check') {
         const scope = require('./waterguard-journal').liveScope(ctx), at = { ...getFeet() }
         const located = await ctx.minePorts?.confirmPosition?.(at)
@@ -278,26 +280,38 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // No walkable way to any stand: the dig-and-build way to the nearest one, as a placement has (below). From the pit
     // beside the crafting table, 17 m south of the plot, every watering answered USE_UNREACHED two seconds apart for
     // five minutes and the Bot did not move (live 2026-12-02 04:40-04:45 JST, feet (15317.5, 72.0, 11539.7)).
+    const noStandWhy = `${step.id} (${position.x}, ${position.y}, ${position.z}) に置ける立ち位置がありません`
     if (!cancelled() && ctx.hands?.block && action !== 'source-check') {
       const from = getFeet(), others = candidates.filter(feet => (!from || !sameCell(feet, from)) && !unseenStands.some(bad => sameCell(feet, bad))), nearest = others.find(feet => Number.isInteger(feet.y)) ?? others[0]
-      if (!nearest) lastWhy = lastWhy ?? '置ける立ち位置がありません'
+      if (!nearest) lastWhy = lastWhy ?? noStandWhy
       if (nearest) {
         // From inside the roofed house the dig-and-stack way finds nothing (it opens no door): out through the doors
         // first, then up the outside (live 2026-12-02 15:05-15:58 JST, 「NO_BUILD_ROUTE・調べたマス 322」 from the room for
-        // the porch's top row and its roof slabs).
-        if (typeof approach.outside === 'function' && !require('./waterguard-access').waterguardRoom(model.isWaterguardOrigin(origin) ? finalOf(origin) : origin, nearest)) { try { await approach.outside() } catch {} }
-        const near = () => { const at = getFeet(); return !!at && Math.hypot(at.x - nearest.x, at.y - nearest.y, at.z - nearest.z) < 0.6 }
-        const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
-        let out = null
-        try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
-        if (out?.ok && !cancelled() && await recenterStand(nearest, () => useVisible(visibility, position, getFeet(), getBlock)) && knownInventory(getInventory())) {
-          const done = await perform(action, position, item, () => house.useBlock({ action, position, ...(typeof open === 'boolean' ? { open } : {}) }), matches, open)
-          return done.retrySafe === false ? done : resealOpened(done)
+        // the porch's top row and its roof slabs). If the exit failed and the Bot is still in the sealed room, do not
+        // run buildWalk against the protected house walls/waterlogged floor (live 2026-12-04 15:37-15:42 JST).
+        const finalOrigin = model.isWaterguardOrigin(origin) ? finalOf(origin) : origin
+        const inRoom = at => require('./waterguard-access').waterguardRoom(finalOrigin, at)
+        let trappedInRoom = false
+        if (typeof approach.outside === 'function' && !inRoom(nearest) && inRoom(getFeet())) {
+          try { await approach.outside() } catch {}
+          trappedInRoom = inRoom(getFeet())
         }
-        if (out && !out.ok) lastWhy = out.reason ?? out.why ?? lastWhy
+        if (trappedInRoom) {
+          lastWhy = lastWhy ?? `${step.id} (${position.x}, ${position.y}, ${position.z}) へ向かうため家の外へ出られません`
+        } else {
+          const near = () => { const at = getFeet(); return !!at && Math.hypot(at.x - nearest.x, at.y - nearest.y, at.z - nearest.z) < 0.6 }
+          const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
+          let out = null
+          try { out = await walk(nearest, { done: near, aborted: cancelled, limits: { rise: 8 } }) } catch (error) { lastWhy = error.message }
+          if (out?.ok && !cancelled() && await recenterStand(nearest, () => useVisible(visibility, position, getFeet(), getBlock)) && knownInventory(getInventory())) {
+            const done = await perform(action, position, item, () => house.useBlock({ action, position, ...(typeof open === 'boolean' ? { open } : {}) }), matches, open)
+            return done.retrySafe === false ? done : resealOpened(done)
+          }
+          if (out && !out.ok) lastWhy = out.reason ?? out.why ?? lastWhy
+        }
       }
     }
-    return resealOpened(answer('blocked', 'WATERGUARD_USE_UNREACHED', { reason: lastWhy }))
+    return resealOpened(answer('blocked', 'WATERGUARD_USE_UNREACHED', { reason: lastWhy ?? noStandWhy }))
   }
   async function refill () {
     const inventory = getInventory()
@@ -579,10 +593,17 @@ async function executeWaterguardStep (ctx, given, options = {}) {
       // The plot's fill goes into running water too (waterguard-site.js `flowing`). Resealing a dry full cobblestone
       // blueprint cell (such as an opener that turned into a water source beside two waterlogged neighbours: live
       // 2026-12-04 07:30-07:41 JST, (15340,81,11518)) may replace plain source or flowing water; other blocks need air.
-      const cellBlock = read(getBlock, cell.position)
+      let cellBlock = read(getBlock, cell.position)
       const isDryFullCobble = step.intoFlow !== true && step.expectedCells.length === 1 && step.expectedCells[0].shape === 'full_block' && /^minecraft:(?:cobblestone|cobbled_deepslate)$/.test(item)
       const fillWater = isDryFullCobble && plainWater(cellBlock)
       const fillFlow = step.intoFlow === true && site.flowing(cellBlock)
+      // A dry non-full-block blueprint cell (e.g. torch-13 at (15339, 80, 11518)) blocked by residual falling water
+      // (depth 8 column 81->79): plug from the top down with a temporary solid block and mine it out to drain the column.
+      if (!plainAir(cellBlock) && !fillFlow && !fillWater && plainWater(cellBlock) && !cancelled()) {
+        await require('./waterguard-water-clear').clearWaterColumn(ctx, cell.position, { origin, options, execute: executeWaterguardStep, read, plainAir, plainWater, model, finalOf })
+        if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
+        cellBlock = read(getBlock, cell.position)
+      }
       if (!plainAir(cellBlock) && !fillFlow && !fillWater) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position: cell.position })
     }
     const targetBlock = read(getBlock, step.position)
@@ -593,22 +614,35 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     const allowWetStand = placeStep.intoWater === true
     let moves = 0
     const unseenPlace = []
-    walking: for (const click of placementClicks(placeStep, getBlock)) {
-      const from = getFeet(), standOpts = allowWetStand ? { allowShallowWater: true } : undefined
-      const isDry = feet => standable(getBlock, feet)
-      const candidates = [from, ...nearbyStands(getBlock, placeStep.position, from, { filter: feet => canPlaceFrom(placeStep, click, feet, getBlock), ...(standOpts ?? {}) })]
+    const isDry = feet => standable(getBlock, feet)
+    const standsForClick = (click, standOpts) => {
+      const from = getFeet()
+      return [from, ...nearbyStands(getBlock, placeStep.position, from, { filter: feet => canPlaceFrom(placeStep, click, feet, getBlock), ...(standOpts ?? {}) })]
         .filter((feet, index, all) => standable(getBlock, feet, standOpts) && all.findIndex(p => key(p) === key(feet)) === index && canPlaceFrom(placeStep, click, feet, getBlock))
         .sort((a, b) => Number(isDry(b)) - Number(isDry(a)) || roofPriority(placeStep.position.y, b) - roofPriority(placeStep.position.y, a))
         .slice(0, 6)
+    }
+    // Sort clicks so reachable roof-deck stands (y = origin.y + 6, roofPriority 2) are tried before unreachable top-face
+    // stands (e.g. y = 86.5 for dry_slab-12-8-10 / dry_slab-15-8-10 at y = 86). If no dry stand exists for any click
+    // (e.g. torch-13 over a still-draining porch floor), fall back to shallow-water stands.
+    const rawClicks = placementClicks(placeStep, getBlock)
+    const primaryOpts = allowWetStand ? { allowShallowWater: true } : undefined
+    let clickEntries = rawClicks.map((click, idx) => ({ click, idx, candidates: standsForClick(click, primaryOpts) }))
+    if (!allowWetStand && clickEntries.every(e => !e.candidates.length)) {
+      clickEntries = rawClicks.map((click, idx) => ({ click, idx, candidates: standsForClick(click, { allowShallowWater: true }) }))
+    }
+    const bestRoof = e => e.candidates.reduce((max, f) => Math.max(max, roofPriority(placeStep.position.y, f)), 0)
+    clickEntries.sort((a, b) => bestRoof(b) - bestRoof(a) || a.idx - b.idx)
+    walking: for (const { click, candidates } of clickEntries) {
       for (const feet of candidates) {
         if (moves > 0) await yieldTurn()
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
         if (++moves > 12) break walking
-        const wet = allowWetStand && !isDry(feet)
-        try { if (!await approach.go(feet, wet ? { allowShallowWater: true } : undefined)) { lastWhy = ctx.hands.why?.(); if (approach.originBlocked?.()) break walking; continue } } catch (error) { lastWhy = error.message; continue }
+        const wet = !isDry(feet)
+        try { if (!await approach.go(feet, wet ? { allowShallowWater: true } : undefined)) { lastWhy = ctx.hands.why?.() ?? lastWhy; if (approach.originBlocked?.()) break walking; continue } } catch (error) { lastWhy = error.message; continue }
         if (!ready() || !await recenterStand(feet, () => canPlaceFrom(placeStep, click, getFeet(), getBlock), wet)) { unseenPlace.push({ click, feet }); continue }
         const plan = placementPlan(placeStep, click)
-        if (house.preview(item, plan) !== true) { lastWhy = house.why?.(); continue }
+        if (house.preview(item, plan) !== true) { lastWhy = house.why?.() ?? lastWhy; continue }
         return perform('place', placeStep.position, item, () => house.place(item, plan), completed)
       }
     }
@@ -629,10 +663,16 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         return { click: pick?.click, nearest: pick && (pick.feet.find(feet => Number.isInteger(feet.y)) ?? pick.feet[0]) }
       }
       let { click, nearest } = choose()
-      if (nearest && typeof approach.outside === 'function' && !require('./waterguard-access').waterguardRoom(model.isWaterguardOrigin(origin) ? finalOf(origin) : origin, nearest)) {
-        try { if (await approach.outside()) ({ click, nearest } = choose()) } catch {}
+      const finalOrigin = model.isWaterguardOrigin(origin) ? finalOf(origin) : origin
+      const inRoom = at => require('./waterguard-access').waterguardRoom(finalOrigin, at)
+      let trappedInRoom = false
+      if (nearest && !inRoom(nearest) && inRoom(getFeet())) {
+        if (nearest.y < origin.y + 6 && typeof approach.outside === 'function') {
+          try { if (await approach.outside()) ({ click, nearest } = choose()) } catch {}
+        }
+        trappedInRoom = inRoom(getFeet())
       }
-      if (nearest) {
+      if (nearest && !trappedInRoom) {
         const near = () => { const at = getFeet(); return !!at && Math.hypot(at.x - nearest.x, at.y - nearest.y, at.z - nearest.z) < 0.6 }
         const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: require('./waterguard-walk-house').walkHouse(ctx, options.origin ?? step.origin), log: ctx.log })
         let out = null
@@ -642,9 +682,11 @@ async function executeWaterguardStep (ctx, given, options = {}) {
           if (house.preview(item, plan) === true) return perform('place', placeStep.position, item, () => house.place(item, plan), completed)
           lastWhy = house.why?.() ?? lastWhy
         } else if (out && !out.ok) lastWhy = out.reason ?? out.why ?? lastWhy
+      } else if (trappedInRoom) {
+        lastWhy = lastWhy ?? `${step.id} (${step.position.x}, ${step.position.y}, ${step.position.z}) へ向かうため家の外へ出られません`
       }
     }
-    return answer('blocked', 'WATERGUARD_PLACEMENT_UNREACHED', { reason: lastWhy })
+    return answer('blocked', 'WATERGUARD_PLACEMENT_UNREACHED', { reason: lastWhy ?? `${step.id} (${step.position.x}, ${step.position.y}, ${step.position.z}) に置ける立ち位置がありません` })
   }
   try {
     if (!await approach.prepare(step)) result = answer('blocked', 'WATERGUARD_CONSTRUCTION_ACCESS_UNCONFIRMED')

@@ -368,3 +368,84 @@ test('entering the inner door from flooded porch water accepts bobbing feet abov
   assert.equal(w.walks[0].opts?.allowWater, true)
   assert.deepEqual(w.feet, layout.inner.inside)
 })
+
+// Live 2026-12-04 15:43 JST: leaving for fishing stopped inside the outer iron door cell at (15341.6, 79, 11519.6)
+// (local +0.6, +0.6). With door_hinge_bit = 0 (open panel on south [0.8125, 1]) and closed_plane_side = east
+// ([0.8125, 1]), the body overlapped BOTH the closed east panel and the open south panel by 0.0875 m, so
+// navigation.plan rejected every walk in both states. originDoorEscape allows stepping away from the overlapped
+// door panel without ever crossing through a closed panel.
+test('at outer door (+0.6, +0.6) overlapping both closed east and open south panels, navigation plans away from the panel and never through the closed panel', () => {
+  const { createNavigator } = require('../src/movement/navigation')
+  const { waterguardWorld } = require('./helpers/waterguard-world')
+  const f = waterguardWorld({ rotation: 0 }), layout = accessLayout(f.origin)
+  for (const cell of layout.outer.step.cells) {
+    const prev = f.getBlock(cell.x, cell.y, cell.z)
+    f.set(cell, { ...prev, properties: { ...prev.properties, door_hinge_bit: 0 } })
+  }
+  const navigator = createNavigator({ world: { getBlock: f.getBlock } })
+  const door = layout.outer.step.position
+  const stuck = { x: door.x + 0.6, y: door.y, z: door.z + 0.6 }
+  const pose = navigator.physics.fromServer({ position: { ...stuck, y: stuck.y + 1.62 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' })
+
+  // Closed: stepping west away from the closed east panel is planned; stepping east through it is refused.
+  const backRoute = navigator.plan(pose, layout.outer.inside)
+  assert.equal(backRoute.ready, true, backRoute.reason)
+  const throughClosed = navigator.plan(pose, layout.outer.outside)
+  assert.equal(throughClosed.ready, false, 'must never walk through the closed east panel')
+
+  // Open (hinge 0 -> south panel): stepping east/north out of the open south panel to outside is planned.
+  f.setOpen(layout.outer.step, true)
+  const outRoute = navigator.plan(pose, layout.outer.outside)
+  assert.equal(outRoute.ready, true, outRoute.reason)
+})
+
+test('leaving from outer door (+0.6, +0.6) steps back to the near side when closed panel does not separate center from inside, then exits cleanly', async () => {
+  const { w, options, layout } = scene()
+  const outer = layout.outer.step.position
+  for (const cell of layout.outer.step.cells) {
+    options.getBlock(cell.x, cell.y, cell.z).properties.door_hinge_bit = 0
+  }
+  w.feet = { x: outer.x + 0.6, y: outer.y, z: outer.z + 0.6 }
+  const args = {
+    ...options,
+    direction: 'leave',
+    walk: async at => {
+      w.walks.push({ ...at })
+      w.feet = { ...at }
+      for (const step of model.plan(origin).steps) {
+        if (step.assemblyId === 'outer-door' && /door/.test(step.id)) {
+          for (const cell of step.expectedCells) options.getBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 0
+        }
+      }
+      return true
+    },
+    useBlock: async request => {
+      w.pressed.push(key(request.position))
+      for (const step of model.plan(origin).steps) {
+        if (step.assemblyId === 'outer-door' && /door/.test(step.id)) {
+          for (const cell of step.expectedCells) options.getBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 1
+        }
+      }
+      return true
+    }
+  }
+  assert.equal(await crossWaterguard(args), true)
+  assert.deepEqual(w.walks[0], layout.outer.inside, 'steps back to outer.inside away from the closed east panel')
+  assert.deepEqual(w.feet, layout.outer.outside)
+})
+
+test('openDoor forwards reconcileOrigin to crossWaterguard for Waterguard origins', async () => {
+  const { openDoor } = require('../src/modes/house/house-door')
+  const { w, options, layout } = scene()
+  const outer = layout.outer.step.position
+  w.feet = { x: outer.x + 0.6, y: outer.y, z: outer.z + 0.6 }
+  let reconciled = 0
+  const ok = await openDoor({
+    ...options,
+    direction: 'leave',
+    useDoor: async () => true,
+    reconcileOrigin: async () => { reconciled++; w.feet = { ...layout.outer.outside } }
+  })
+  assert.equal(ok, true)
+  assert.equal(reconciled, 1)
+})

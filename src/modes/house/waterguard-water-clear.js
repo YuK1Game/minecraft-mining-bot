@@ -1,0 +1,70 @@
+'use strict'
+
+// Clear a residual plain-water column (e.g. Bedrock falling water depth 8 left
+// at (15339, 81->79, 11518) blocking torch-13) by temporarily plugging from the
+// top down with a solid block and mining it back out. Never plugs a blueprint
+// waterlogged cell.
+const PLUG_ITEMS = [
+  { native: 'minecraft:cobblestone', item: 'cobblestone' },
+  { native: 'minecraft:cobbled_deepslate', item: 'cobbled_deepslate' },
+  { native: 'minecraft:dirt', item: 'dirt' }
+]
+const MAX_COLUMN_HEIGHT = 4
+const DRAIN_WAIT_MS = 1000
+const DRAIN_POLL_MS = 100
+const key = at => `${at.x},${at.y},${at.z}`
+
+function pickPlugItem (inventory) {
+  const items = inventory?.items ?? []
+  for (const cand of PLUG_ITEMS) {
+    if (items.some(row => row.name === cand.native && row.count > 0)) return cand
+  }
+  return null
+}
+
+async function clearWaterColumn (ctx, cellPosition, { origin, options, execute, read, plainAir, plainWater, model, finalOf }) {
+  const { getBlock, getInventory } = ctx
+  const cancelled = ctx.cancelled ?? (() => false)
+  const plug = pickPlugItem(getInventory())
+  if (!plug || cancelled()) return false
+  const ownPlan = options.prepared ?? model.plan(model.isWaterguardOrigin(origin) ? finalOf(origin) : origin)
+  const waterloggedCells = new Set((ownPlan?.cells ?? []).filter(c => c.state?.waterlogged === true).map(c => key(c.position)))
+  const column = []
+  for (let dy = 0; dy <= MAX_COLUMN_HEIGHT; dy++) {
+    const at = { x: cellPosition.x, y: cellPosition.y + dy, z: cellPosition.z }
+    if (waterloggedCells.has(key(at)) || !plainWater(read(getBlock, at))) break
+    column.push(at)
+  }
+  if (!column.length) return false
+  const pause = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
+  for (const at of column.reverse()) {
+    if (cancelled() || plainAir(read(getBlock, cellPosition))) break
+    if (!plainWater(read(getBlock, at))) continue
+    const currentPlug = pickPlugItem(getInventory())
+    if (!currentPlug) break
+    ctx.log?.(`水守の倉庫: (${cellPosition.x}, ${cellPosition.y}, ${cellPosition.z}) をふさぐ残水 (${at.x}, ${at.y}, ${at.z}) を一時ブロックで抜きます`)
+    const plugStep = {
+      id: `drain-plug:${key(at)}`,
+      kind: 'place',
+      item: currentPlug.item,
+      nativeItem: currentPlug.native,
+      position: at,
+      cells: [at],
+      expectedCells: [{ id: `drain-plug:${key(at)}`, position: at, item: currentPlug.item, nativeItem: currentPlug.native, shape: 'full_block', state: {} }],
+      intoWater: true,
+      dependencies: [],
+      origin
+    }
+    const placed = await execute(ctx, plugStep, { ...options, origin })
+    if (cancelled()) return false
+    if (placed?.status === 'completed' || read(getBlock, at)?.name === currentPlug.native) {
+      await execute(ctx, { id: `drain-clear:${key(at)}`, kind: 'cut', position: at, cells: [at], expectedCells: [], dependencies: [], origin, waterguardOpener: true }, { ...options, origin })
+    }
+    for (let waited = 0; waited < DRAIN_WAIT_MS && !cancelled() && !plainAir(read(getBlock, cellPosition)); waited += DRAIN_POLL_MS) {
+      await pause(DRAIN_POLL_MS)
+    }
+  }
+  return !cancelled() && plainAir(read(getBlock, cellPosition))
+}
+
+module.exports = { clearWaterColumn, pickPlugItem }

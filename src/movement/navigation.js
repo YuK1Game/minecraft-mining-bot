@@ -9,6 +9,7 @@ const { planBoundedJumpSteps, createBoundedJumpStepper } = require('./bounded-ju
 const { planWaterExitSteps, createWaterExitStepper } = require('./water-exit')
 const { planLowStepDown } = require('./low-step-down')
 const { settledInWater } = require('./water-settle')
+const { originDoorEscape } = require('./origin-door-escape')
 
 const HALF_WIDTH = 0.3
 const HEIGHT = 1.8
@@ -634,7 +635,9 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         initialPartialSkin = !full && initialState.onGround === true && initialState.isInWater !== true && initialState.isInLava !== true && knownUnitSupportOrAir(roundedOrigin)
         initialContactSkin = full || initialPartialSkin || !!originWater
       }
-      if (!originClass && ((!originFree && !initialContactSkin) || (!originWater && !physics.hasSupport(roundedOrigin)))) return empty('The current footprint has no known safe support', 'NAVIGATION_ORIGIN_UNSUPPORTED')
+      const doorEscape = !originFree && !initialContactSkin && (fullFootprintSupport(roundedOrigin) || !!originWater)
+        ? originDoorEscape({ roundedOrigin, geometryBlockAt, world, HALF_WIDTH, HEIGHT, EPSILON, HAZARD, wallSkin }) : null
+      if (!originClass && ((!originFree && !initialContactSkin && !doorEscape) || (!originWater && !physics.hasSupport(roundedOrigin)))) return empty('The current footprint has no known safe support', 'NAVIGATION_ORIGIN_UNSUPPORTED')
       // A real jump can land with only part of the footprint on a ledge. Start
       // from a nearby fully supported node only if every point of the short
       // connector remains physically supported; never cross a gap this way.
@@ -650,14 +653,17 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         try {
           if (!policyEdge(origin, candidate.position, true)) continue
           if (initialPartialSkin && (!fullFootprintSupport(candidate.position) || !knownUnitSupportOrAir(candidate.position))) continue
+          if (doorEscape && !doorEscape.canExitTo(candidate.position)) continue
           const count = Math.max(1, Math.ceil(horizontalDistance(origin, candidate.position) / 0.1))
-          let safe = true
+          let safe = true, prevDoorOverlap = doorEscape ? doorEscape.overlap(roundedOrigin) : 0
           for (let index = 0; index <= count; index++) {
             const ratio = index / count
             const point = { x: origin.x + (candidate.position.x - origin.x) * ratio, y: roundedY, z: origin.z + (candidate.position.z - origin.z) * ratio }
             if (initialPartialSkin && !knownUnitSupportOrAir(point)) { safe = false; break }
-            const free = bodyFree(point) || (initialContactSkin && (candidate.medium === 'water' || initialPartialSkin || fullFootprintSupport(point)) && bodyFree(point, wallSkin(point)))
-            const waterOk = candidate.medium === 'water' && (waterAt(point) || (initialContactSkin && waterAt(point, wallSkin(point))))
+            const doorOk = !!doorEscape && (candidate.medium === 'water' || fullFootprintSupport(point)) && doorEscape.stepFree(point, prevDoorOverlap)
+            if (doorOk) prevDoorOverlap = doorEscape.overlap(point)
+            const free = bodyFree(point) || (initialContactSkin && (candidate.medium === 'water' || initialPartialSkin || fullFootprintSupport(point)) && bodyFree(point, wallSkin(point))) || doorOk
+            const waterOk = candidate.medium === 'water' && (waterAt(point) || (initialContactSkin && waterAt(point, wallSkin(point))) || (doorOk && !!physics.waterSurface(point)))
             if (!free || (candidate.medium === 'water' ? !waterOk : !physics.hasSupport(point))) { safe = false; break }
           }
           if (safe) { start = candidate; break }
