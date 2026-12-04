@@ -6,8 +6,11 @@ const model = require('./waterguard-blueprint')
 const starter = require('./waterguard-starter-blueprint')
 const starterAccess = require('./waterguard-starter-access')
 const { low } = require('../low-block')
+const { hingedDoorShape } = require('../../movement/iron-door-shape')
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const DELTA = { east: [1, 0], west: [-1, 0], south: [0, 1], north: [0, -1] }
+const DOOR_PANEL_WIDTH = 3 / 16
+const HALF_WIDTH = 0.3
 const read = (getBlock, at) => getBlock(at.x, at.y, at.z)
 const bit = value => value?.value ?? value
 const centred = at => ({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 })
@@ -33,6 +36,63 @@ const footprintWet = (getBlock, feet) => !!feet && (shallowWaterAt(getBlock, fee
   [-0.3, 0.3].some(dx => [-0.3, 0.3].some(dz => shallowWaterAt(getBlock, { x: feet.x + dx, y: feet.y, z: feet.z + dz }))))
 const porchFlooded = (getBlock, origin) => !!origin && entryFloorCells(origin).some(at => shallowWaterAt(getBlock, { x: at.x + 0.5, y: at.y + 1, z: at.z + 0.5 }))
 const near = (a, b, wet = false) => !!a && Math.hypot(a.x - b.x, a.z - b.z) <= 0.65 && Math.abs(a.y - b.y) <= (wet ? 0.85 : 0.25)
+const inDoorCell = (door, feet) => {
+  const cell = door?.step?.position
+  return !!cell && !!feet && Math.floor(feet.x) === cell.x && Math.floor(feet.z) === cell.z && Math.abs(feet.y - cell.y) < 1
+}
+
+function openedPanelBoxes (getBlock, step) {
+  const cell = step.position
+  try {
+    const reader = (x, y, z) => {
+      const b = getBlock(x, y, z)
+      if (b?.known === true && x === cell.x && z === cell.z && (y === cell.y || y === cell.y + 1)) {
+        return { ...b, properties: { ...b.properties, open_bit: 1 } }
+      }
+      return b
+    }
+    const boxes = hingedDoorShape(reader, cell)
+    if (boxes?.length) return boxes
+  } catch { /* Hinge unreceived: fall back to both swung sides for this doorway. */ }
+  const closedSide = step.expectedCells?.[0]?.state?.closed_plane_side
+  if (closedSide === 'east' || closedSide === 'west') {
+    return [[0, 0, 0, 1, 1, DOOR_PANEL_WIDTH], [0, 0, 1 - DOOR_PANEL_WIDTH, 1, 1, 1]]
+  }
+  if (closedSide === 'north' || closedSide === 'south') {
+    return [[0, 0, 0, DOOR_PANEL_WIDTH, 1, 1], [1 - DOOR_PANEL_WIDTH, 0, 0, 1, 1, 1]]
+  }
+  return [[0, 0, 0, 1, 1, 1]]
+}
+
+function overlapsOpenedPanel (getBlock, step, feet) {
+  if (!feet) return true
+  const cell = step.position
+  return openedPanelBoxes(getBlock, step).some(box =>
+    feet.x + HALF_WIDTH > cell.x + box[0] + 1e-6 && feet.x - HALF_WIDTH < cell.x + box[3] - 1e-6 &&
+    feet.z + HALF_WIDTH > cell.z + box[2] + 1e-6 && feet.z - HALF_WIDTH < cell.z + box[5] - 1e-6)
+}
+
+function closedPanelBlocks (step, feet, target) {
+  if (!feet || !target) return true
+  const cell = step.position, side = step.expectedCells?.[0]?.state?.closed_plane_side
+  if (side === 'east') {
+    const edge = cell.x + 1 - DOOR_PANEL_WIDTH
+    return !(feet.x + HALF_WIDTH <= edge + 1e-6 && target.x < edge)
+  }
+  if (side === 'west') {
+    const edge = cell.x + DOOR_PANEL_WIDTH
+    return !(feet.x - HALF_WIDTH >= edge - 1e-6 && target.x > edge)
+  }
+  if (side === 'north') {
+    const edge = cell.z + DOOR_PANEL_WIDTH
+    return !(feet.z - HALF_WIDTH >= edge - 1e-6 && target.z > edge)
+  }
+  if (side === 'south') {
+    const edge = cell.z + 1 - DOOR_PANEL_WIDTH
+    return !(feet.z + HALF_WIDTH <= edge + 1e-6 && target.z < edge)
+  }
+  return true
+}
 
 function localFeet (origin, feet) {
   if (!origin || !feet) return null
@@ -116,23 +176,28 @@ async function crossDoor (ctx, door, other, entering) {
   // walking to its near side. It presses whichever of the door's buttons it reaches and walks on. Left like that the
   // Bot stood in the inner door's cell (15338.49, 79, 11516.71) and every approach of the build ended there (live
   // 2026-12-02 09:12-09:20 JST, 「The current footprint has no known safe support」, 「NO_BUILD_ROUTE・調べたマス 22」).
-  const inDoor = () => { const at = ctx.getFeet(), cell = door.step.position; return !!at && Math.floor(at.x) === cell.x && Math.floor(at.z) === cell.z && Math.abs(at.y - cell.y) < 1 }
+  const inDoor = () => inDoorCell(door, ctx.getFeet())
   let shutIn = inDoor()
   // The plain walk digs nothing: shut in a pit of the Bot's own scaffold dirt in the porch, dug out round a stair it
   // waterlogged, every way out was 「手前まで歩けません」 and 「NO_BUILD_ROUTE」 to stands past the shut outer door, 1,700
   // times in five minutes (live 2026-12-02 19:07-19:14 JST, feet (15336.5, 80, 11518.5), dirt east of it). The door's
   // near side is on this side of it, so the dig-and-stack way reaches it.
   const wetWalk = target => shallowWaterAt(ctx.getBlock, target) || footprintWet(ctx.getBlock, ctx.getFeet())
+  const stepOut = async () => await walkTo(ctx, to, wetWalk(to)) || (!wetWalk(to) && porchFlooded(ctx.getBlock, ctx.origin) && await walkTo(ctx, to, true))
   const reach = async () => await walkTo(ctx, from, wetWalk(from)) ||
     !wetWalk(from) && porchFlooded(ctx.getBlock, ctx.origin) && await walkTo(ctx, from, true) ||
     typeof ctx.buildWalk === 'function' && !ctx.aborted() && await ctx.buildWalk(from) && await walkTo(ctx, from, wetWalk(from))
   const state = () => doorState(ctx.getBlock, door.step)
-  // Shut in the door's cell off its centre, the opening panel swings over the Bot's own edge, and no walk starts from
-  // there: 「通り抜けられません」 about 300 times in twenty minutes (live 2026-12-04 11:19-11:58 JST, feet (15341.44, 79,
-  // 11519.62) in the outer door (15341, 79, 11519), 「The current footprint has no known safe support」; a step to the
-  // cell's centre was too short to be planned at all). With the door shut it first steps back to the near side and
-  // crosses from there like any crossing; only where that step is refused does it press from the cell.
-  if (shutIn && state() === 'closed' && await walkTo(ctx, from, wetWalk(from))) shutIn = false
+  // Shut in the door's cell:
+  // - If the closed panel is not between the feet and `to`, walk straight out to `to` without opening the door.
+  // - Only step back to `from` when the opening panel would swing onto the feet AND `from` is on this side of the
+  //   closed panel (live 2026-12-04 11:19-11:58 JST: off-centre (0.44, 0.62) overlapped the swung panel; live 12:29-12:46
+  //   JST: centred (0.45, 0.5) did not overlap it, yet unconditionally walking back into the shallow-water porch stalled
+  //   at (15341.4-15341.5, 79, 11519.5) and blocked pressing the button 63 times in 17 minutes).
+  if (shutIn && state() === 'closed') {
+    if (!closedPanelBlocks(door.step, ctx.getFeet(), to) && await stepOut()) return true
+    if (inDoor() && overlapsOpenedPanel(ctx.getBlock, door.step, ctx.getFeet()) && !closedPanelBlocks(door.step, ctx.getFeet(), from) && await walkTo(ctx, from, wetWalk(from))) shutIn = false
+  }
   if (!shutIn && !await reach()) return fail('手前まで歩けません')
   if (state() === 'absent') return walkTo(ctx, to, wetWalk(to))
   if (state() === 'unknown' || typeof ctx.useBlock !== 'function') return fail(`扉の状態 ${state()}`)
@@ -154,9 +219,12 @@ async function crossDoor (ctx, door, other, entering) {
       if (!pressed) return fail('ボタンを押せません')
       if (!await waitFor(() => state() === 'open', ctx, 1500)) return fail('押しても開きません')
     }
-    const stepOut = async () => await walkTo(ctx, to, wetWalk(to)) || (!wetWalk(to) && porchFlooded(ctx.getBlock, ctx.origin) && await walkTo(ctx, to, true))
     if (await stepOut()) return waitFor(() => state() === 'closed', ctx)
-    if (shutIn && inDoor()) continue // still in the cell: the button again
+    if (inDoor()) {
+      shutIn = true
+      if (state() === 'closed' && !closedPanelBlocks(door.step, ctx.getFeet(), to) && await stepOut()) return true
+      continue // in the door's cell: press a button from here on the next attempt
+    }
     if (!await walkTo(ctx, from, wetWalk(from)) || !await waitFor(() => state() === 'closed', ctx)) return fail('通り抜けられず、戻れません')
   }
   return fail('通り抜けられません')
@@ -214,19 +282,19 @@ async function crossWaterguard (options) {
   if (waterguardInside(origin, getFeet()) && localFeet(origin, getFeet()).y >= 4 && !await roofAccess({ ...ctx, direction: 'down' })) return false
   // Into the porch only (a build stand between the doors): from the room through the inner door, from outside through the outer one.
   if (direction === 'porch') {
-    const porch = () => waterguardInside(origin, getFeet()) && !waterguardRoom(origin, getFeet()) && localFeet(origin, getFeet()).y < 4
+    const porch = () => waterguardInside(origin, getFeet()) && !waterguardRoom(origin, getFeet()) && !inDoorCell(layout.outer, getFeet()) && !inDoorCell(layout.inner, getFeet()) && localFeet(origin, getFeet()).y < 4
     if (porch()) return true
-    if (waterguardRoom(origin, getFeet())) return await crossDoor(ctx, layout.inner, layout.outer, false) && porch()
+    if (waterguardRoom(origin, getFeet()) || inDoorCell(layout.inner, getFeet())) return await crossDoor(ctx, layout.inner, layout.outer, false) && porch()
     return await crossDoor(ctx, layout.outer, layout.inner, true) && porch()
   }
   if (entering && waterguardRoom(origin, getFeet())) return true
   if (!entering && !waterguardInside(origin, getFeet())) return true
   const inPorch = () => { const p = localFeet(origin, getFeet()); return p && p.x >= 10 && p.x < 17 && p.z >= 11 && p.z < 17 && p.y >= 1 && p.y < 4 }
   if (entering) {
-    if (!inPorch() && !await crossDoor(ctx, layout.outer, layout.inner, true)) return false
+    if ((!inPorch() || inDoorCell(layout.outer, getFeet())) && !await crossDoor(ctx, layout.outer, layout.inner, true)) return false
     return await crossDoor(ctx, layout.inner, layout.outer, true) && waterguardRoom(origin, getFeet())
   }
-  if (!inPorch() && !await crossDoor(ctx, layout.inner, layout.outer, false)) return false
+  if ((!inPorch() || inDoorCell(layout.inner, getFeet())) && !await crossDoor(ctx, layout.inner, layout.outer, false)) return false
   return await crossDoor(ctx, layout.outer, layout.inner, false) && !waterguardInside(origin, getFeet())
 }
 

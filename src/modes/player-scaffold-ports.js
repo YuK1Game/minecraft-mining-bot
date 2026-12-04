@@ -54,12 +54,19 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   // the feet at 80.17 over the edge of a dirt block, and for twenty minutes every walk, step-down and plan was 「Low
   // block step-down lacks bounded known support」 or 「NO_BUILD_ROUTE・調べたマス 2」: nothing let it fall (live
   // 2026-12-02 16:49-17:00 JST, beside the Waterguard porch at (15334.8, 80.17, 11518.3)).
+  const waitMotion = async ms => {
+    await sleep(50)
+    await until(() => !['moving', 'settling'].includes(getMotion()?.phase), ms)
+    if (['moving', 'settling'].includes(getMotion()?.phase)) {
+      try { operations.movement.stop?.('歩行待機が時間切れになりました。') } catch {}
+      await until(() => !['moving', 'settling'].includes(getMotion()?.phase), 1000)
+    }
+  }
   const LANDING = /supported landing|Low block step-down lacks bounded known support/
   async function land () {
     if (typeof operations.movement.settle !== 'function') return false
     try { operations.movement.settle({ maxTicks: 40, maxDrop: 1, maxHorizontal: 1 }) } catch (error) { return refused(error) }
-    await sleep(50)
-    await until(() => !['moving', 'settling'].includes(getMotion()?.phase), 5000)
+    await waitMotion(5000)
     return true
   }
   // Standing on a chest (feet off the half-block grid) no walk can be
@@ -76,8 +83,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     const cost = cell => toward ? Math.hypot(cell.x - toward.x, cell.z - toward.z) : Math.hypot(cell.x - at.x, cell.z - at.z)
     for (const cell of out.sort((a, b) => cost(a) - cost(b)).slice(0, 4)) {
       if (!await begin(() => operations.movement.start(cell, { lowStepDown: true, maxDistance: 2, maxTicks: 40 }))) continue
-      await sleep(50)
-      await until(() => !['moving', 'settling'].includes(getMotion()?.phase), 5000)
+      await waitMotion(5000)
       if (!offGrid(getFeet())) return true
     }
     return false
@@ -90,8 +96,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     if (!adrift(block, getFeet())) return false
     for (const stand of footings(block, getFeet(), toward)) {
       if (!await begin(() => operations.movement.start(stand.target, stand.options))) continue
-      await sleep(50)
-      await until(() => !['moving', 'settling'].includes(getMotion()?.phase), 5000)
+      await waitMotion(5000)
       const at = getFeet()
       if (at && !offGrid(at) && !adrift(block, at)) return true
     }
@@ -158,8 +163,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
       land: wetOrigin ? () => false : land
     })
     if (!started) return false
-    await sleep(50)
-    await until(() => !['moving', 'settling'].includes(getMotion()?.phase), 12000)
+    await waitMotion(12000)
     const at = getFeet()
     const there = !!at && Math.hypot(at.x - target.x, at.z - target.z) <= 0.45 && Math.abs(at.y - target.y) <= (allowWater ? 0.85 : 0.2)
     // A walk that began and ended short: how the motion itself ended is the refusal the caller logs (before, `why`

@@ -90,13 +90,15 @@ function createHousePorts ({ operations, getBlock, getInventory, memory = null, 
     const preview = operations.interactions.previewWaterguardUse?.(options)
     if (preview?.ready !== true) return refused(preview?.errors?.[0] ?? 'ブロック操作を確認できません')
     try {
-      await patient(async () => {
+      await patient(() => {
         interactionRetrySafe = false
-        try { return await operations.interactions.useWaterguardBlock(options) } catch (error) {
+        let result
+        try { result = operations.interactions.useWaterguardBlock(options) } catch (error) { interactionRetrySafe = !error?.details?.interactionFailure; throw error }
+        return Promise.resolve(result).catch(error => {
           const receipt = interactionFailure = error?.details?.interactionFailure ?? null
-          interactionRetrySafe = !!receipt && receipt.notSent === true && receipt.transactionQueued === false && receipt.wireSent === false
+          interactionRetrySafe = !!receipt && (receipt.serverRejected === true || receipt.notSent === true && receipt.transactionQueued === false && receipt.wireSent === false)
           throw error
-        }
+        })
       }, () => interactionRetrySafe)
       return true
     } catch (error) { return refused(error) }

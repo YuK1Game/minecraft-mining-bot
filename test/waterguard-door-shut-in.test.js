@@ -156,3 +156,123 @@ test('the open outer door is walked through from its near side, hinged as live',
   f.setOpen(layout.outer.step, true)
   walk(layout.outer.inside, layout.outer.outside)
 })
+
+// Live 2026-12-04 12:29-12:46 JST: centred in the outer door cell at (15341.4-15341.5, 79, 11519.5),
+// the opened panel does not overlap the body, yet stepping back into the shallow-water porch stalled
+// and blocked the button press 63 times in 17 minutes. Press directly from the cell and exit outside.
+test('centred in the outer door cell beside shallow porch water, leaving presses from the cell without stepping back into water', async () => {
+  const { w, options, layout } = scene()
+  const outer = layout.outer.step.position
+  for (const cell of layout.outer.step.cells) {
+    options.getBlock(cell.x, cell.y, cell.z).properties.door_hinge_bit = 0
+  }
+  const waterCell = { x: outer.x - 1, y: outer.y, z: outer.z }
+  const waterHead = { x: outer.x - 1, y: outer.y + 1, z: outer.z }
+  const baseGetBlock = options.getBlock
+  const getBlock = (x, y, z) => {
+    if (x === waterCell.x && y === waterCell.y && z === waterCell.z) return { known: true, name: 'minecraft:water', boundingBox: 'empty', properties: { liquid_depth: 2 }, extra: [] }
+    if (x === waterHead.x && y === waterHead.y && z === waterHead.z) return { ...baseGetBlock(x, y, z), boundingBox: 'empty' }
+    return baseGetBlock(x, y, z)
+  }
+  w.feet = { x: outer.x + 0.45, y: outer.y, z: outer.z + 0.5 }
+  const args = {
+    ...options,
+    getBlock,
+    direction: 'leave',
+    walk: async at => {
+      w.walks.push({ ...at })
+      if (Math.floor(at.x) === waterCell.x && Math.floor(at.z) === waterCell.z) return false
+      w.feet = { ...at }
+      for (const step of model.plan(origin).steps) if (step.assemblyId === 'outer-door' && /door/.test(step.id)) for (const cell of step.expectedCells) baseGetBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 0
+      return true
+    },
+    useBlock: async request => {
+      w.pressed.push(key(request.position))
+      for (const step of model.plan(origin).steps) if (step.assemblyId === 'outer-door' && /door/.test(step.id)) for (const cell of step.expectedCells) baseGetBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 1
+      return true
+    }
+  }
+  assert.equal(await crossWaterguard(args), true)
+  assert.deepEqual(w.walks, [layout.outer.outside], 'walks straight out without stepping back into shallow porch water')
+  assert.deepEqual(w.pressed, [key(layout.outer.buttons[1].position)])
+  assert.deepEqual(w.feet, layout.outer.outside)
+})
+
+// Live 2026-12-04 12:26 JST: entering from outside stopped inside the outer door cell (15341.45, 79, 11519.5)
+// after the door shut behind it; it tried to walk back through the closed east panel to outside
+// (「通り抜けられず、戻れません」), and the next enter skipped the outer door as inPorch and failed at the inner door.
+test('entering from outside and stopping inside the closed outer door cell continues inward instead of backing into the closed panel', async () => {
+  const { w, options, layout } = scene()
+  const outer = layout.outer.step.position
+  w.feet = { ...layout.outer.outside }
+  let outerAttempts = 0
+  const setDoorState = (assemblyId, open) => {
+    for (const step of model.plan(origin).steps) {
+      if (step.assemblyId === assemblyId && /door/.test(step.id)) {
+        for (const cell of step.expectedCells) options.getBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = open ? 1 : 0
+      }
+    }
+  }
+  const args = {
+    ...options,
+    direction: 'enter',
+    walk: async at => {
+      w.walks.push({ ...at })
+      if (Math.floor(at.x) === Math.floor(layout.outer.inside.x) && Math.floor(at.z) === Math.floor(layout.outer.inside.z) && outerAttempts++ === 0) {
+        // First crossing stops inside the outer door cell and the door closes behind the Bot.
+        w.feet = { x: outer.x + 0.45, y: outer.y, z: outer.z + 0.5 }
+        setDoorState('outer-door', false)
+        return false
+      }
+      w.feet = { ...at }
+      setDoorState('outer-door', false)
+      setDoorState('inner-door', false)
+      return true
+    },
+    useBlock: async request => {
+      w.pressed.push(key(request.position))
+      const isOuter = layout.outer.buttons.some(b => key(b.position) === key(request.position))
+      setDoorState(isOuter ? 'outer-door' : 'inner-door', true)
+      return true
+    }
+  }
+  assert.equal(await crossWaterguard(args), true)
+  assert.equal(w.walks.some(at => Math.floor(at.x) === Math.floor(layout.outer.outside.x) && Math.floor(at.z) === Math.floor(layout.outer.outside.z)), false, 'does not try to step back through the closed outer panel')
+  assert.deepEqual(w.feet, layout.inner.inside)
+})
+
+test('starting an enter from inside the closed outer door cell exits the outer doorway before crossing the inner door', async () => {
+  const { w, options, layout } = scene()
+  const outer = layout.outer.step.position
+  w.feet = { x: outer.x + 0.45, y: outer.y, z: outer.z + 0.5 }
+  const setDoorState = (assemblyId, open) => {
+    for (const step of model.plan(origin).steps) {
+      if (step.assemblyId === assemblyId && /door/.test(step.id)) {
+        for (const cell of step.expectedCells) options.getBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = open ? 1 : 0
+      }
+    }
+  }
+  const args = {
+    ...options,
+    direction: 'enter',
+    walk: async at => {
+      w.walks.push({ ...at })
+      // Stepping directly from the outer door cell to the inner door's near side would fail; stepping to outer.inside succeeds.
+      if (Math.floor(w.feet.x) === outer.x && Math.floor(w.feet.z) === outer.z && (Math.floor(at.x) !== Math.floor(layout.outer.inside.x) || Math.floor(at.z) !== Math.floor(layout.outer.inside.z))) return false
+      w.feet = { ...at }
+      setDoorState('outer-door', false)
+      setDoorState('inner-door', false)
+      return true
+    },
+    useBlock: async request => {
+      w.pressed.push(key(request.position))
+      const isOuter = layout.outer.buttons.some(b => key(b.position) === key(request.position))
+      setDoorState(isOuter ? 'outer-door' : 'inner-door', true)
+      return true
+    }
+  }
+  assert.equal(await crossWaterguard(args), true)
+  assert.deepEqual(w.walks[0], layout.outer.inside, 'leaves the outer door cell inward first without needing the outer button')
+  assert.deepEqual(w.pressed, [key(layout.inner.buttons[1].position)], 'only presses the inner door button')
+  assert.deepEqual(w.feet, layout.inner.inside)
+})

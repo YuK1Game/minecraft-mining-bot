@@ -217,3 +217,78 @@ test('allowWater walk floating above shallow water (feet at y=80.15 over water a
   assert.equal(settled, 0)
   assert.equal(ports.why(), 'Wait for a supported landing before planning')
 })
+
+test('walk stops an active movement when the 12s wait times out so subsequent interactions are not blocked by requireIdle', async () => {
+  let clock = 0
+  let phase = 'idle'
+  const stopped = []
+  const getBlock = (x, y) => y <= 78
+    ? { known: true, name: 'minecraft:cobblestone', boundingBox: 'block' }
+    : { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  const operations = {
+    movement: {
+      start: () => { phase = 'moving' },
+      stop: reason => { stopped.push(reason); phase = 'stopped' }
+    }
+  }
+  const ports = createScaffoldPorts({
+    operations,
+    getBlock,
+    getFeet: () => ({ x: 15341.45, y: 79, z: 11519.5 }),
+    getInventory: () => ({ known: true, items: [] }),
+    getMotion: () => ({ phase, reason: phase === 'stopped' ? '歩行待機が時間切れになりました。' : null }),
+    pillarStep: async () => ({}),
+    sleep: async ms => { clock += ms },
+    now: () => clock
+  })
+  assert.equal(await ports.walk({ x: 15340.5, y: 79, z: 11519.5 }, { allowWater: true }), false)
+  assert.equal(stopped.length, 1, 'timed-out movement is stopped instead of staying moving')
+  assert.equal(phase, 'stopped')
+})
+
+test('house-ports useBlock retries synchronous requireIdle busy errors before giving up, while never retrying sent failures', async () => {
+  const { createHousePorts } = require('../src/modes/house/house-ports')
+  let clock = 0
+  let calls = 0
+  const operations = {
+    interactions: {
+      previewWaterguardUse: () => ({ ready: true }),
+      useWaterguardBlock: () => {
+        calls++
+        if (calls < 3) throw new Error('前の操作が完了するまで待ってください。')
+        return Promise.resolve({ phase: 'completed', serverConfirmed: true })
+      }
+    },
+    crafting: { closeContainer: () => {} },
+    inventory: { equip: async () => {} }
+  }
+  const ports = createHousePorts({
+    operations,
+    getBlock: () => ({ known: true, name: 'minecraft:stone_button', properties: { button_pressed_bit: 0 }, extra: [] }),
+    getInventory: () => ({ known: true, items: [] }),
+    sleep: async ms => { clock += ms },
+    now: () => clock
+  })
+  assert.equal(await ports.useBlock({ action: 'toggle', position: { x: 15340, y: 80, z: 11519 }, open: true }), true)
+  assert.equal(calls, 3, 'retried synchronous requireIdle refusal until idle')
+
+  let sentCalls = 0
+  const sentPorts = createHousePorts({
+    operations: {
+      ...operations,
+      interactions: {
+        previewWaterguardUse: () => ({ ready: true }),
+        useWaterguardBlock: () => {
+          sentCalls++
+          return Promise.reject(Object.assign(new Error('前の操作が完了するまで待ってください。'), { details: { interactionFailure: { notSent: false, transactionQueued: true, wireSent: true } } }))
+        }
+      }
+    },
+    getBlock: () => ({ known: true, name: 'minecraft:stone_button', properties: { button_pressed_bit: 0 }, extra: [] }),
+    getInventory: () => ({ known: true, items: [] }),
+    sleep: async ms => { clock += ms },
+    now: () => clock
+  })
+  assert.equal(await sentPorts.useBlock({ action: 'toggle', position: { x: 15340, y: 80, z: 11519 }, open: true }), false)
+  assert.equal(sentCalls, 1, 'never retries an interaction that may already have been sent')
+})
