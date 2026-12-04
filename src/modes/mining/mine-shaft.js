@@ -264,72 +264,108 @@ function rungInstalled (ctx, shaft, y) {
   return ladder(b) && Number(value(b.properties?.facing_direction)) === shaft.ladder.face && solid(sup)
 }
 
-async function installRungsUpward (ctx, branch, fromY, toY) {
-  const plan = branch.plan, shaft = plan.shaft
-  for (let y = fromY; y <= toY; y++) {
-    if (!live(ctx)) return stopped()
-    const pendingHere = branch.pendingAction?.kind === 'place' && branch.pendingAction.name === 'minecraft:ladder' &&
-      branch.pendingAction.position && key(branch.pendingAction.position) === key(here(shaft.ladder, y))
-    if (rungInstalled(ctx, shaft, y) && !pendingHere) continue
-    if (pendingHere && rungInstalled(ctx, shaft, y)) {
-      const reconciled = await rung(ctx, branch, y)
-      if (!received(reconciled)) return reconciled
-      continue
+const LADDER_LOG_BATCH = 16
+function createLadderProgressLog (ctx, shaft, goalY = null) {
+  let firstY = null, lastY = null, placed = 0
+  const flush = () => {
+    if (!placed) return
+    const range = firstY === lastY ? `Y${firstY}` : `Y${firstY}→Y${lastY}`
+    const goal = Number.isSafeInteger(goalY) ? `・目標Y${goalY}` : ''
+    ctx.log?.(`採掘場: 縦坑のはしご設置 (${shaft.ladder.x}, ${shaft.ladder.z}) ${range}（${placed}段${goal}）`, { level: 'INFO', category: 'mining' })
+    firstY = null
+    lastY = null
+    placed = 0
+  }
+  return {
+    record (y) {
+      if (firstY == null) firstY = y
+      lastY = y
+      placed++
+      if (placed >= LADDER_LOG_BATCH) flush()
+    },
+    flush
+  }
+}
+
+async function sealShaftSides (ctx, branch, y) {
+  const shaft = branch.plan.shaft
+  if (y >= shaft.topY) return filled()
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const side = { x: shaft.ladder.x + dx, y, z: shaft.ladder.z + dz }
+    if (side.x === shaft.ladder.support.x && side.z === shaft.ladder.support.z) continue
+    if (shaft.landings.some(l => l.clear.some(p => p.x === side.x && p.y === side.y && p.z === side.z))) continue
+    const b = at(ctx, side)
+    if (b?.known !== true) return observe(ctx, [side], '縦坑の横壁を受信します。')
+    if (air(b)) {
+      const sealed = await fillCell(ctx, branch, side, 'shaft')
+      if (!received(sealed)) return sealed
     }
-    let feet = ctx.getFeet()
-    if (!feet) return blocked('MINE_POSITION_UNKNOWN', '現在位置を確認します。')
-    // If above the unplaced rung (e.g. resumed from surface), climb down as far as installed rungs go.
-    // A rung lost in the middle (the rungs below it whole) cannot be climbed down to (live 2026-11-29 12:52-14:12 JST,
-    // rung Y65 gone, every climb down to it 「LADDER_TARGET_UNSUPPORTED」 at the entrance for over an hour), nor mended from
-    // the rung above: that rung's own plate hides the wall below it (14:27-14:35 JST, 「MINE_FINISH_STAND_UNAVAILABLE」 from
-    // Y66). The Bot drops through the one-block gap onto the rung below and mends it from there, as on the way up.
-    let fromAbove = false
-    if (feet.y > y + 0.6 && y < shaft.topY) {
-      let whole = true
-      for (let above = y + 1; above <= shaft.topY; above++) if (!rungInstalled(ctx, shaft, above)) { whole = false; break }
-      if (whole && y > fromY) {
-        const below = centre(here(shaft.ladder, y - 1))
-        if (!feetAt(ctx, below)) {
-          const held = await climb(ctx, branch, below, { midLadderStop: y - 1 > fromY, gap: y })
-          if (!received(held)) return held
-        }
-        fromAbove = true
-        feet = ctx.getFeet()
-      }
-    }
-    if (!fromAbove && feet.y > y + 0.6 && y < shaft.topY) {
-      const moved = await climb(ctx, branch, centre(here(shaft.ladder, y)))
-      if (!received(moved)) return moved
-      feet = ctx.getFeet()
-    }
-    // If the rung is above clear upward sight (+2 blocks above feet; +3 clips the ladder plate below),
-    // climb onto the highest placed rung and hold with sneak before placing the next rungs.
-    if (y > Math.floor(feet.y) + 2) {
-      const stopY = Math.min(y - 1, shaft.topY)
-      const dest = stopY === shaft.topY ? topStand(plan) : centre(here(shaft.ladder, stopY))
-      const climbed = await climb(ctx, branch, dest, { midLadderStop: stopY < shaft.topY })
-      if (!received(climbed)) return climbed
-      feet = ctx.getFeet()
-    }
-    const onGround = solid(at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y - 0.01), z: Math.floor(feet.z) })) && Math.abs(feet.y - Math.round(feet.y)) <= 0.15
-    if (y < shaft.topY) {
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const side = { x: shaft.ladder.x + dx, y, z: shaft.ladder.z + dz }
-        if (side.x === shaft.ladder.support.x && side.z === shaft.ladder.support.z) continue
-        if (shaft.landings.some(l => l.clear.some(p => p.x === side.x && p.y === side.y && p.z === side.z))) continue
-        const b = at(ctx, side)
-        if (b?.known !== true) return observe(ctx, [side], '縦坑の横壁を受信します。')
-        if (air(b)) {
-          const sealed = await fillCell(ctx, branch, side, 'shaft')
-          if (!received(sealed)) return sealed
-        }
-      }
-    }
-    const made = await rung(ctx, branch, y, { holdSneak: !onGround })
-    if (!received(made)) return made
-    noteMineProgress(ctx)
   }
   return filled()
+}
+
+async function installRungsUpward (ctx, branch, fromY, toY) {
+  const plan = branch.plan, shaft = plan.shaft
+  const progressLog = createLadderProgressLog(ctx, shaft, toY)
+  try {
+    for (let y = fromY; y <= toY; y++) {
+      if (!live(ctx)) return stopped()
+      const pendingHere = branch.pendingAction?.kind === 'place' && branch.pendingAction.name === 'minecraft:ladder' &&
+        branch.pendingAction.position && key(branch.pendingAction.position) === key(here(shaft.ladder, y))
+      if (rungInstalled(ctx, shaft, y) && !pendingHere) continue
+      if (pendingHere && rungInstalled(ctx, shaft, y)) {
+        const reconciled = await rung(ctx, branch, y)
+        if (!received(reconciled)) return reconciled
+        continue
+      }
+      let feet = ctx.getFeet()
+      if (!feet) return blocked('MINE_POSITION_UNKNOWN', '現在位置を確認します。')
+      // If above the unplaced rung (e.g. resumed from surface), climb down as far as installed rungs go.
+      // A rung lost in the middle (the rungs below it whole) cannot be climbed down to (live 2026-11-29 12:52-14:12 JST,
+      // rung Y65 gone, every climb down to it 「LADDER_TARGET_UNSUPPORTED」 at the entrance for over an hour), nor mended from
+      // the rung above: that rung's own plate hides the wall below it (14:27-14:35 JST, 「MINE_FINISH_STAND_UNAVAILABLE」 from
+      // Y66). The Bot drops through the one-block gap onto the rung below and mends it from there, as on the way up.
+      let fromAbove = false
+      if (feet.y > y + 0.6 && y < shaft.topY) {
+        let whole = true
+        for (let above = y + 1; above <= shaft.topY; above++) if (!rungInstalled(ctx, shaft, above)) { whole = false; break }
+        if (whole && y > fromY) {
+          const below = centre(here(shaft.ladder, y - 1))
+          if (!feetAt(ctx, below)) {
+            const held = await climb(ctx, branch, below, { midLadderStop: y - 1 > fromY, gap: y })
+            if (!received(held)) return held
+          }
+          fromAbove = true
+          feet = ctx.getFeet()
+        }
+      }
+      if (!fromAbove && feet.y > y + 0.6 && y < shaft.topY) {
+        const moved = await climb(ctx, branch, centre(here(shaft.ladder, y)))
+        if (!received(moved)) return moved
+        feet = ctx.getFeet()
+      }
+      // If the rung is above clear upward sight (+2 blocks above feet; +3 clips the ladder plate below),
+      // climb onto the highest placed rung and hold with sneak before placing the next rungs.
+      if (y > Math.floor(feet.y) + 2) {
+        const stopY = Math.min(y - 1, shaft.topY)
+        const dest = stopY === shaft.topY ? topStand(plan) : centre(here(shaft.ladder, stopY))
+        const climbed = await climb(ctx, branch, dest, { midLadderStop: stopY < shaft.topY })
+        if (!received(climbed)) return climbed
+        feet = ctx.getFeet()
+      }
+      const onGround = solid(at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y - 0.01), z: Math.floor(feet.z) })) && Math.abs(feet.y - Math.round(feet.y)) <= 0.15
+      const sealed = await sealShaftSides(ctx, branch, y)
+      if (!received(sealed)) return sealed
+      const already = rungInstalled(ctx, shaft, y)
+      const made = await rung(ctx, branch, y, { holdSneak: !onGround })
+      if (!received(made)) return made
+      if (!already && rungInstalled(ctx, shaft, y)) progressLog.record(y)
+      noteMineProgress(ctx)
+    }
+    return filled()
+  } finally {
+    progressLog.flush()
+  }
 }
 
 async function waitDescentLanding (ctx, targetY) {
@@ -376,13 +412,14 @@ async function clearEntrance (ctx,branch) {
   return blocked('MINE_ENTRANCE_DIG_ROUNDS','入口の掘削をいったん区切って再確認します。','position_changed')
 }
 
-// Direct-down 1x1 shaft construction (user spec 2026-11-27):
+// Direct-down 1x1 shaft construction:
 // 1. Verify enough ladders for every unplaced rung down to target.y are carried.
 // 2. Verify received rock (no voids/liquids) down the 1x1 ladder column to target.y - 1.
-// 3. Dig straight down 1x1 (`shaft_descent`) all the way to target.y.
-// 4. Place ladders from bottom (target.y) up to topY, climbing on placed rungs with
-//    mid-ladder sneak holds every few rungs until the entire shaft is laddered.
-// 5. Descend to target.y and finish the layer landing.
+// 3. Reconcile any pending ladder placement and repair any already-dug unladdered cells
+//    before descending further (never stepping into a multi-block unladdered gap).
+// 4. Dig straight down 1x1 (`shaft_descent`), immediately sealing side walls and placing
+//    a ladder at each dug cell so no dug shaft cell is left without a ladder.
+// 5. Verify all rungs target.y..topY are installed and finish the layer landing.
 async function ensureShaft (ctx,branch,layer) {
   noteMineProgress(ctx)
   if(!live(ctx))return stopped()
@@ -432,68 +469,125 @@ async function ensureShaft (ctx,branch,layer) {
     return blocked('MINE_LADDER_SUPPLY',`縦坑に必要なはしごを補給します（${count(ctx,'ladder')}/${missingLadders}）。`,'supplies_changed')
   }
 
-  // Install the top surface rung (and its backing) while still standing on the surface,
-  // so climbing back out after direct-down digging always has a continuous top rung.
-  const pendingTopLadder = branch.pendingAction?.kind === 'place' && branch.pendingAction.name === 'minecraft:ladder' &&
-    branch.pendingAction.position && key(branch.pendingAction.position) === key(here(shaft.ladder, shaft.topY))
-  if(!rungInstalled(ctx,shaft,shaft.topY) || pendingTopLadder){
-    const feet=ctx.getFeet()
-    if(pendingTopLadder || feet && Math.abs(feet.y-shaft.topY)<=0.6){
-      const topRung=await rung(ctx,branch,shaft.topY)
-      if(!received(topRung))return topRung
-    }
+  // Reconcile any already-received pending ladder placement along this shaft before moving.
+  const pendingLadderY = branch.pendingAction?.kind === 'place' && branch.pendingAction.name === 'minecraft:ladder' &&
+    branch.pendingAction.position && branch.pendingAction.position.x === shaft.ladder.x &&
+    branch.pendingAction.position.z === shaft.ladder.z ? branch.pendingAction.position.y : null
+  if (pendingLadderY != null && pendingLadderY >= target.y && pendingLadderY <= shaft.topY && rungInstalled(ctx, shaft, pendingLadderY)) {
+    const reconciled = await rung(ctx, branch, pendingLadderY)
+    if (!received(reconciled)) return reconciled
   }
 
-  // Phase 1: Dig straight down 1x1 from the highest remaining solid cell down to target.y.
-  if(!branch.shaft.landings?.[layer]){
+  const progressLog = createLadderProgressLog(ctx, shaft, target.y)
+  try {
+    // Install the top surface rung (and its backing) while still standing on the surface,
+    // so climbing back out after direct-down digging always has a continuous top rung.
+    const pendingTopLadder = branch.pendingAction?.kind === 'place' && branch.pendingAction.name === 'minecraft:ladder' &&
+      branch.pendingAction.position && key(branch.pendingAction.position) === key(here(shaft.ladder, shaft.topY))
+    if(!rungInstalled(ctx,shaft,shaft.topY) || pendingTopLadder){
+      const feet=ctx.getFeet()
+      if(pendingTopLadder || feet && Math.abs(feet.y-shaft.topY)<=0.6){
+        const alreadyTop=rungInstalled(ctx,shaft,shaft.topY)
+        const topRung=await rung(ctx,branch,shaft.topY)
+        if(!received(topRung))return topRung
+        if(!alreadyTop && rungInstalled(ctx,shaft,shaft.topY))progressLog.record(shaft.topY)
+      }
+    }
+
+    // Phase 1: Dig straight down 1x1 from the highest remaining solid cell down to target.y,
+    // placing each rung immediately as each cell is dug so no dug cell stays unladdered.
+    if(!branch.shaft.landings?.[layer]){
+      for(let y=shaft.topY-1;y>=target.y;y--){
+        const p=here(shaft.ladder,y), below=here(shaft.ladder,y-1)
+        if(air(at(ctx,p)) && !rungInstalled(ctx,shaft,y) && air(at(ctx,below)) && shaftLandingHasAnchor(q=>at(ctx,q),below)===false){
+          return blocked('MINE_SHAFT_LANDING_UNSUPPORTED','足場を取り付ける面がない空洞のため、直下掘りを中止します。')
+        }
+      }
+    }
+    let firstSolidY=null
     for(let y=shaft.topY-1;y>=target.y;y--){
-      const p=here(shaft.ladder,y), below=here(shaft.ladder,y-1)
-      if(air(at(ctx,p)) && !rungInstalled(ctx,shaft,y) && air(at(ctx,below)) && shaftLandingHasAnchor(q=>at(ctx,q),below)===false){
-        return blocked('MINE_SHAFT_LANDING_UNSUPPORTED','足場を取り付ける面がない空洞のため、直下掘りを中止します。')
+      if(!open(at(ctx,here(shaft.ladder,y)))){firstSolidY=y;break}
+    }
+
+    // Before descending further, ensure every already-dug cell above firstSolidY has a ladder.
+    // Never step into or fall through a multi-block unladdered gap (live 2026-12-04 20:27-20:32 JST).
+    const openBottomY=firstSolidY!=null ? firstSolidY+1 : target.y
+    const missingOpen=[]
+    for(let y=openBottomY;y<=shaft.topY;y++){
+      if(!rungInstalled(ctx,shaft,y))missingOpen.push(y)
+    }
+    if(missingOpen.length){
+      const lowestMissing=missingOpen[0], highestMissing=missingOpen[missingOpen.length-1]
+      const feet=ctx.getFeet()
+      if(!feet)return blocked('MINE_POSITION_UNKNOWN','現在位置を確認します。')
+      if(feet.y<=lowestMissing+0.6){
+        progressLog.flush()
+        const repaired=await installRungsUpward(ctx,branch,lowestMissing,shaft.topY)
+        if(!received(repaired))return repaired
+      } else if(missingOpen.length===1 && lowestMissing>openBottomY && rungInstalled(ctx,shaft,lowestMissing-1)){
+        progressLog.flush()
+        const repaired=await installRungsUpward(ctx,branch,lowestMissing,shaft.topY)
+        if(!received(repaired))return repaired
+      } else if(missingOpen.length===1 && lowestMissing===openBottomY && lowestMissing===shaft.topY-1 && solid(at(ctx,here(shaft.ladder,lowestMissing-1)))){
+        const stepped=await walkCell(ctx,branch,centre(here(shaft.ladder,lowestMissing)),'shaft_descent_entry')
+        if(!received(stepped))return stepped
+        progressLog.flush()
+        const repaired=await installRungsUpward(ctx,branch,lowestMissing,shaft.topY)
+        if(!received(repaired))return repaired
+      } else {
+        progressLog.flush()
+        const range=lowestMissing===highestMissing ? `Y${lowestMissing}` : `Y${lowestMissing}〜Y${highestMissing}`
+        ctx.log?.(`採掘場: 縦坑 (${shaft.ladder.x}, ${shaft.ladder.z}) の ${range} にはしごがないため、落下を防ぐため降下を中止します`, { level: 'WARN', category: 'mining' })
+        return blocked('MINE_SHAFT_UNLADDERED_GAP',`縦坑の ${range} にはしごがないため、落下を防ぐため降下を中止します。`)
       }
     }
-  }
-  let firstSolidY=null
-  for(let y=shaft.topY-1;y>=target.y;y--){
-    if(!open(at(ctx,here(shaft.ladder,y)))){firstSolidY=y;break}
-  }
-  if(firstSolidY!=null){
-    // Verify no void/hazard in the column to dig or the floor below target.y.
-    if(!solid(at(ctx,here(shaft.ladder,target.y-1)))){
-      return blocked('MINE_SHAFT_LANDING_UNSUPPORTED','目的Y座標の真下に固い床がないため、直下掘りを中止します。')
-    }
-    for(let y=firstSolidY;y>=target.y;y--){
-      const b=at(ctx,here(shaft.ladder,y))
-      if(air(b))return blocked('MINE_SHAFT_LANDING_UNSUPPORTED','直下掘りの途中に空洞があるため中止します。')
-    }
-    // An unladdered air gap above firstSolidY with no anchor is a void below the current depth.
-    for(let y=shaft.topY-1;y>firstSolidY;y--){
-      const p=here(shaft.ladder,y)
-      if(air(at(ctx,p)) && !rungInstalled(ctx,shaft,y) && shaftLandingHasAnchor(q=>at(ctx,q),here(shaft.ladder,y-1))===false){
-        return blocked('MINE_SHAFT_LANDING_UNSUPPORTED','足場を取り付ける面がない空洞のため、直下掘りを中止します。')
+
+    if(firstSolidY!=null){
+      // Verify no void/hazard in the column to dig or the floor below target.y.
+      if(!solid(at(ctx,here(shaft.ladder,target.y-1)))){
+        return blocked('MINE_SHAFT_LANDING_UNSUPPORTED','目的Y座標の真下に固い床がないため、直下掘りを中止します。')
       }
+      for(let y=firstSolidY;y>=target.y;y--){
+        const b=at(ctx,here(shaft.ladder,y))
+        if(air(b))return blocked('MINE_SHAFT_LANDING_UNSUPPORTED','直下掘りの途中に空洞があるため中止します。')
+      }
+      // An unladdered air gap above firstSolidY with no anchor is a void below the current depth.
+      for(let y=shaft.topY-1;y>firstSolidY;y--){
+        const p=here(shaft.ladder,y)
+        if(air(at(ctx,p)) && !rungInstalled(ctx,shaft,y) && shaftLandingHasAnchor(q=>at(ctx,q),here(shaft.ladder,y-1))===false){
+          return blocked('MINE_SHAFT_LANDING_UNSUPPORTED','足場を取り付ける面がない空洞のため、直下掘りを中止します。')
+        }
+      }
+      const startFeet=centre(here(shaft.ladder,firstSolidY+1))
+      const feet=ctx.getFeet()
+      if(!feetAt(ctx,startFeet)){
+        const moved=Math.abs(feet.y-startFeet.y)>0.6
+          ? await climb(ctx,branch,startFeet)
+          : await walkCell(ctx,branch,startFeet,'shaft_descent_entry')
+        if(!received(moved))return moved
+      }
+      for(let y=firstSolidY;y>=target.y;y--){
+        if(!live(ctx))return stopped()
+        const cellPos=here(shaft.ladder,y)
+        const dug=await digCell(ctx,branch,cellPos,'shaft_descent')
+        if(!received(dug))return dug
+        await waitDescentLanding(ctx,y)
+        if(!live(ctx))return stopped()
+        const landed=await ctx.minePorts.confirmPosition(centre(cellPos))
+        if(!received(landed))return landed
+        branch.shaft.dugDepth=y
+        const sealed=await sealShaftSides(ctx,branch,y)
+        if(!received(sealed))return sealed
+        const already=rungInstalled(ctx,shaft,y)
+        const made=await rung(ctx,branch,y)
+        if(!received(made))return made
+        if(!already && rungInstalled(ctx,shaft,y))progressLog.record(y)
+        noteMineProgress(ctx)
+      }
+      if(!await save(ctx,branch))return blocked('MINE_CHECKPOINT','直下掘りの到達深さを保存します。','owner_released')
     }
-    const startFeet=centre(here(shaft.ladder,firstSolidY+1))
-    const feet=ctx.getFeet()
-    if(!feetAt(ctx,startFeet)){
-      const moved=Math.abs(feet.y-startFeet.y)>0.6
-        ? await climb(ctx,branch,startFeet)
-        : await walkCell(ctx,branch,startFeet,'shaft_descent_entry')
-      if(!received(moved))return moved
-    }
-    for(let y=firstSolidY;y>=target.y;y--){
-      if(!live(ctx))return stopped()
-      const cellPos=here(shaft.ladder,y)
-      const dug=await digCell(ctx,branch,cellPos,'shaft_descent')
-      if(!received(dug))return dug
-      await waitDescentLanding(ctx,y)
-      if(!live(ctx))return stopped()
-      const landed=await ctx.minePorts.confirmPosition(centre(cellPos))
-      if(!received(landed))return landed
-      branch.shaft.dugDepth=y
-      noteMineProgress(ctx)
-    }
-    if(!await save(ctx,branch))return blocked('MINE_CHECKPOINT','直下掘りの到達深さを保存します。','owner_released')
+  } finally {
+    progressLog.flush()
   }
 
   // Phase 2: Place ladders from bottom (target.y) upward to shaft.topY.

@@ -189,7 +189,7 @@ test('after leaving the unfinished shaft, a received lower rung is mounted from 
   assert.equal(w.branch.shaft.depth, 66)
   assert.equal(w.branch.pendingAction, undefined)
   assert.equal(w.places.filter(request => key(request.position) === key(target)).length, 1)
-  const mount = w.climbs.find(request => request.to.y === 66)
+  const mount = w.climbs.find(request => request.to.y === shaft.topY - 1)
   assert.ok(mount)
   assert.equal(Math.abs(Math.floor(mount.from.x) - shaft.ladder.x) + Math.abs(Math.floor(mount.from.z) - shaft.ladder.z), 1)
 })
@@ -428,9 +428,9 @@ test('part way down and diagonal to the ladder, the Bot walks to the cell beside
 })
 
 // Live 2026-12-04 20:32-20:52 JST: in a diamond-direct shaft with ladders installed from the dug floor up to Y15
-// and unladdered air at Y16+, feet resting at y=15.961 on the top placed rung blocked descent with
-// LADDER_CONTINUITY_UNCONFIRMED for 20+ minutes.
-test('ensureShaft descends from near the top of the highest placed rung when the cell above is still unladdered air', async t => {
+// and unladdered air at Y16+, feet resting at y=15.961 on the top placed rung must repair the missing upper rungs
+// before descending to dig deeper, leaving no unladdered gap in the shaft.
+test('ensureShaft repairs unladdered air above the Bot before descending to dig deeper', async t => {
   const w = createMineWorld(t), shaft = w.plan.shaft
   w.branch.request = { resource: 'diamond', targetHeld: 3, layer: 'lower', requester: 'test' }
   w.branch.shaft = { depth: shaft.topY, entry: true, landings: {} }
@@ -450,8 +450,73 @@ test('ensureShaft descends from near the top of the highest placed rung when the
   const out = await ensureShaft(w.ctx, w.branch, 'lower')
   assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
   assert.equal(w.branch.shaft.landings.lower, true)
-  assert.equal(w.climbs[0].from.y, 65.9612)
-  assert.equal(w.climbs[0].to.y, 62)
+  const ladders = w.places.filter(p => p.name === 'minecraft:ladder').map(p => p.position.y)
+  assert.deepEqual(ladders, [66, 67, 68, 69, 61, 60])
+  assert.ok(w.lines.some(line => line.includes('縦坑のはしご設置') && line.includes('Y66→Y69') && line.includes('4段')), JSON.stringify(w.lines))
+  assert.ok(w.lines.some(line => line.includes('縦坑のはしご設置') && line.includes('Y61→Y60') && line.includes('2段')), JSON.stringify(w.lines))
+})
+
+test('ensureShaft places a ladder at every dug cell before digging the next cell below', async t => {
+  const w = createMineWorld(t), shaft = w.plan.shaft
+  const events = []
+  const mine = w.ctx.operations.mining.start
+  w.ctx.operations.mining.start = targets => {
+    if (targets[0].accessPreparation === 'shaft_descent') {
+      const y = targets[0].y
+      // Every already-dug cell above y must already have a ladder before digging y.
+      for (let above = y + 1; above <= shaft.topY; above++) {
+        assert.equal(w.getBlock(shaft.ladder.x, above, shaft.ladder.z).name, 'minecraft:ladder', `cell Y${above} must have a ladder before digging Y${y}`)
+      }
+      events.push(`dig:${y}`)
+    }
+    return mine(targets)
+  }
+  const place = w.ctx.operations.interactions.placeHouseBlock
+  w.ctx.operations.interactions.placeHouseBlock = async request => {
+    await place(request)
+    if (w.getBlock(request.position.x, request.position.y, request.position.z).name === 'minecraft:ladder') {
+      events.push(`ladder:${request.position.y}`)
+    }
+  }
+
+  const out = await ensureShaft(w.ctx, w.branch, 'upper')
+  assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
+  assert.deepEqual(events, ['ladder:70', 'dig:69', 'ladder:69', 'dig:68', 'ladder:68', 'dig:67', 'ladder:67', 'dig:66', 'ladder:66'])
+})
+
+test('ensureShaft refuses to descend from above a multi-block unladdered gap and never falls into it', async t => {
+  const w = createMineWorld(t), shaft = w.plan.shaft
+  w.branch.request = { resource: 'diamond', targetHeld: 3, layer: 'lower', requester: 'test' }
+  w.branch.shaft = { depth: shaft.topY, entry: true, landings: {} }
+  w.put({ ...shaft.ladder.support, y: shaft.topY }, 'cobblestone')
+  w.put({ x: shaft.ladder.x, y: shaft.topY, z: shaft.ladder.z }, 'ladder', { facing_direction: shaft.ladder.face })
+  for (let y = 66; y <= shaft.topY - 1; y++) w.put({ x: shaft.ladder.x, y, z: shaft.ladder.z }, 'air')
+  for (let y = 62; y <= 65; y++) w.put({ x: shaft.ladder.x, y, z: shaft.ladder.z }, 'ladder', { facing_direction: shaft.ladder.face })
+  w.setFeet(topStand(w.plan))
+
+  const walksBefore = w.walks.length, climbsBefore = w.climbs.length, digsBefore = w.digs.length
+  const out = await ensureShaft(w.ctx, w.branch, 'lower')
+  assert.equal(out.code, 'MINE_SHAFT_UNLADDERED_GAP', JSON.stringify(out))
+  assert.equal(w.walks.length, walksBefore)
+  assert.equal(w.climbs.length, climbsBefore)
+  assert.equal(w.digs.length, digsBefore)
+  assert.equal(w.feet().y, shaft.topY)
+})
+
+test('long shaft logs ladder placement progress in bounded ranges instead of one line per rung', async t => {
+  const w = createMineWorld(t)
+  const { createMineGeometry } = require('../src/modes/mining/mine-geometry')
+  const { createMineState } = require('../src/modes/mining/mine-state')
+  Object.assign(w.plan, createMineGeometry({ scope: w.plan.scope, anchor: { x: 0, z: 0 }, direction: 'east', surfaceY: 70, upperY: 40, lowerY: 34, width: 12, length: 12 }))
+  for (const layer of ['upper', 'lower']) w.branch.progress[layer] = createMineState(w.plan, { layer })
+
+  const out = await ensureShaft(w.ctx, w.branch, 'upper')
+  assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
+  const ladderLogs = w.lines.filter(line => line.includes('縦坑のはしご設置'))
+  // 31 rungs (Y70..Y40) logged in 16-rung batches -> 2 lines (Y70→Y55, Y54→Y40), not 31 lines.
+  assert.equal(ladderLogs.length, 2, JSON.stringify(ladderLogs))
+  assert.ok(ladderLogs[0].includes('Y70→Y55') && ladderLogs[0].includes('16段'), ladderLogs[0])
+  assert.ok(ladderLogs[1].includes('Y54→Y40') && ladderLogs[1].includes('15段'), ladderLogs[1])
 })
 
 // Live 2026-12-04 20:31:42 JST: while climbing out of a diamond-direct shaft, feet at y=15.961 matched the unbuilt
