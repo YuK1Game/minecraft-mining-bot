@@ -77,7 +77,18 @@ async function takeStored (ctx, name, target, { held, bank, pending, inMine = fa
   const feet = ctx.getFeet?.(), have = held(name), now = (ctx.now ?? Date.now)()
   if (!feet || !(have < target)) return null
   const entry = nextStored(ctx.shared, name, feet, target - have, { inMine, have, now })
-  if (!entry) return null
+  if (!entry) {
+    // Why a recorded chest that holds it was passed over, once a minute: with 58 cobblestone in the house chest the Bot
+    // walked the house for surface stone, and the log said nothing of the chest (live 2026-12-05 01:24-01:32 JST).
+    const resting = storedItems(ctx.shared, name, feet, target - have, { inMine })[0]
+    const tried = resting && ctx.shared.dragonStoredTried?.[keyOf(resting)]
+    if (resting && now - (ctx.shared.dragonStoredRestSaid ?? 0) >= 60000) {
+      ctx.shared.dragonStoredRestSaid = now
+      const left = tried?.at != null ? Math.max(0, Math.ceil((REST_MS - (now - tried.at)) / 60000)) : null
+      ctx.log?.(`プレイヤーモード: ${resting.name} は記録済みのチェスト (${resting.pos.x}, ${resting.pos.y}, ${resting.pos.z}) に ${resting.count} 個ありますが、前回そこで増えなかった（または着けなかった）ため${left != null ? `あと約${left}分` : ''}ほかの方法で用意します（持ち物 ${have}、前回 ${tried?.held ?? '?'}）`)
+    }
+    return null
+  }
   const { x, y, z } = entry.pos, said = ctx.shared.dragonStoredSaid
   if (said !== keyOf(entry)) {
     ctx.shared.dragonStoredSaid = keyOf(entry)
