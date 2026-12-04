@@ -45,9 +45,12 @@ test('when this side\'s button is not reached the other one is pressed', async (
 // upper cell.
 test('from inside a door\'s cell the ray passes beside its panel; a door further along still blocks', () => {
   const { interactionSightFailure } = require('../src/actions/interaction-sight')
-  const door = { known: true, name: 'minecraft:iron_door', boundingBox: 'block', properties: { door_hinge_bit: 0, 'minecraft:cardinal_direction': 'east', open_bit: 0, upper_block_bit: 1 }, extra: [] }
+  const door = { known: true, name: 'minecraft:iron_door', boundingBox: 'block', properties: { door_hinge_bit: 0, 'minecraft:cardinal_direction': 'south', open_bit: 0, upper_block_bit: 1 }, extra: [] }
+  // Closed, this door's panel is on the cell's west face (iron-door-shape.js), so the ray to the button misses it.
   const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', properties: {}, extra: [] }, stone = { known: true, name: 'minecraft:stone', boundingBox: 'block', properties: {}, extra: [] }
-  const read = cells => p => cells[`${p.x},${p.y},${p.z}`] ?? air
+  const lower = { ...door, properties: { ...door.properties, upper_block_bit: 0 } }
+  // Both halves are received in the world; the sight check reads the actual door shape from them.
+  const read = cells => p => ({ '0,0,0': lower, ...cells })[`${p.x},${p.y},${p.z}`] ?? air
   const eye = { x: 0.49, y: 1.62, z: 0.71 }, button = { x: 0, y: 1, z: 1 }, point = { x: 0.1, y: 1.5, z: 1.5 }
   assert.equal(interactionSightFailure(read({ '0,1,0': door, '0,1,1': stone }), eye, point, button), null, 'beside the panel of the own cell')
   const through = { x: 0.05, y: 1.62, z: 0.3 }, behind = { x: -1, y: 1, z: 0 }
