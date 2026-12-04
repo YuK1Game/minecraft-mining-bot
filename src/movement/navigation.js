@@ -615,7 +615,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     if (Math.abs(origin.y - roundedY) > CONTACT_EPSILON) {
       if (!originWater) return empty('Wait for a supported landing before planning', 'NAVIGATION_ORIGIN_UNSUPPORTED')
     }
-    let start
+    let start, startsInDoorPanel = false
     const roundedOrigin = { ...origin, y: roundedY }
     const originClass = safeClassify(roundedOrigin)
     let initialContactSkin = false
@@ -637,6 +637,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
       }
       const doorEscape = !originFree && !initialContactSkin && (fullFootprintSupport(roundedOrigin) || !!originWater)
         ? originDoorEscape({ roundedOrigin, geometryBlockAt, world, HALF_WIDTH, HEIGHT, EPSILON, HAZARD, wallSkin }) : null
+      if (doorEscape) startsInDoorPanel = true
       if (!originClass && ((!originFree && !initialContactSkin && !doorEscape) || (!originWater && !physics.hasSupport(roundedOrigin)))) return empty('The current footprint has no known safe support', 'NAVIGATION_ORIGIN_UNSUPPORTED')
       // A real jump can land with only part of the footprint on a ledge. Start
       // from a nearby fully supported node only if every point of the short
@@ -801,7 +802,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     if (!safeClassify(exactTarget)) return empty('The exact target footprint is unsafe or unknown')
     if (!policyEdge(goal.position, exactTarget)) return empty('The exact target connector violates navigation avoidance')
     if (horizontalDistance(exactTarget, goal.position) > 0.15) waypoints.push({ position: exactTarget, action: goal.medium === 'water' ? 'swim' : 'walk', medium: goal.medium })
-    return { ready: true, origin, target: exactTarget, waypoints, expanded, unknownFrontier: [...unknown.values()].slice(0, 32), avoidance: circles, ...(start.stablePartialOrigin ? { stablePartialOrigin: true } : {}), ...(doorEscape ? { doorEscape: true } : {}), predictionOnly: true, serverConfirmed: false, water: allowWater ? 'experimental-unverified' : 'disabled' }
+    return { ready: true, origin, target: exactTarget, waypoints, expanded, unknownFrontier: [...unknown.values()].slice(0, 32), avoidance: circles, ...(start.stablePartialOrigin ? { stablePartialOrigin: true } : {}), ...(startsInDoorPanel ? { doorEscape: true } : {}), predictionOnly: true, serverConfirmed: false, water: allowWater ? 'experimental-unverified' : 'disabled' }
   }
 
   function createStepper (route, initialState, { maxTicks = 400, sprint = false } = {}) {
