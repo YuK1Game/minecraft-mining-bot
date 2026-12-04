@@ -1,6 +1,6 @@
 'use strict'
 
-const { classifyMineCell, stepCells, mineSteps, torchSupportOf } = require('./mine-geometry')
+const { classifyMineCell, stepCells, mineSteps, torchSupportOf, floorStepOf } = require('./mine-geometry')
 const { at, air, open, solid, standY, key, centre, live, inventory, count, fillCount, received, save, scope, blocked, stopped, results } = require('./mine-common')
 const { digCell, inspectDig, walkCell } = require('./mine-excavate')
 const { fillCell } = require('./mine-shaft')
@@ -10,6 +10,7 @@ const {prepareVeinReturn}=require('./mine-vein-access')
 const {insideMine}=require('./mine-location')
 const {veinFillOrder,veinCellClosed}=require('./mine-vein-fill')
 const { digTool } = require('../dig-tool')
+const { bottomSlab } = require('./mine-observed')
 const ORES={
   coal:/^(?:deepslate_)?coal_ore$/,
   raw_iron:/^(?:deepslate_)?iron_ore$/,
@@ -83,7 +84,21 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
     const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
     if(distance<=7)out.push({...p,distance,pocket,floorOre:true,requested:Boolean(requestedRe?.test(bare(b.name)))})
   }
-  return out.sort((a,b)=>(a.floorOre?1:0)-(b.floorOre?1:0) || (b.requested?1:0)-(a.requested?1:0) || a.distance-b.distance)
+  // An ore under a finished corridor's floor slab, where a floor ore was taken and the slab laid over its hole (owner
+  // 2026-12-05 08:06 JST: (15331,-57,11519) under the slab of lower:branch-29-left). The slab is lifted from the cell
+  // beside it, the ore dug, its cell filled, the slab laid again by its section's finish and the drop picked up from it.
+  for(const f of frontier.filter(f=>f.y===layer.y)){
+    if(Math.abs(f.x-anchor.x)+Math.abs(f.z-anchor.z)>radius)continue
+    const floor={x:f.x,y:layer.y-1,z:f.z},p={x:f.x,y:layer.y-2,z:f.z},b=at(ctx,p)
+    if(!bottomSlab(at(ctx,floor)) || classifyMineCell(plan,floor).role!=='floor' || !floorStepOf(plan,floor))continue
+    if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(ctx,b) || classifyMineCell(plan,p).protected)continue
+    if(!solid(at(ctx,{...p,y:p.y-1})))continue
+    const stand=frontier.filter(q=>q.y===layer.y && Math.abs(q.x-f.x)+Math.abs(q.z-f.z)===1 && solid(at(ctx,{...q,y:q.y-1})) || q.y===layer.y && Math.abs(q.x-f.x)+Math.abs(q.z-f.z)===1 && bottomSlab(at(ctx,{...q,y:q.y-1})))[0]
+    if(!stand)continue
+    const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
+    if(distance<=7)out.push({...p,distance,pocket:null,underFloor:true,floorCell:floor,stand,requested:Boolean(requestedRe?.test(bare(b.name)))})
+  }
+  return out.sort((a,b)=>(a.floorOre||a.underFloor?1:0)-(b.floorOre||b.underFloor?1:0) || (b.requested?1:0)-(a.requested?1:0) || a.distance-b.distance)
 }
 
 const anchorFrom = feet => ({x:Math.floor(feet.x),y:Math.ceil(feet.y),z:Math.floor(feet.z)})
@@ -127,11 +142,12 @@ function sectionOre (ctx,branch,sections,request,{allOres}) {
       return solid(floor)?[{...centre(p),y:standY(floor,p.y)}]:[]
     }).sort((a,b)=>from(a)-from(b))
     for(const stand of stands){
-      const ore=candidates(ctx,branch,request.resource,anchorFrom(stand),frontier,stand,{allOres}).find(({pocket,ceiling,x,y,z})=>{
+      const ore=candidates(ctx,branch,request.resource,anchorFrom(stand),frontier,stand,{allOres}).find(({pocket,ceiling,underFloor,floorCell,x,y,z})=>{
         if(ceiling)return typeof inspectDig(ctx,{x,y,z},branch).clear==='boolean'
+        if(underFloor)return typeof inspectDig(ctx,floorCell,branch,'vein_floor').clear==='boolean' && typeof inspectDig(ctx,{x,y,z},branch,'vein').clear==='boolean'
         const footing=at(ctx,pocket.floor)
         return solid(footing) && isMineNaturalBlock(footing) &&
-          [pocket.head,pocket.base].every(p=>typeof inspectDig(ctx,p,branch).clear==='boolean')
+          [pocket.head,pocket.base].every(p=>typeof inspectDig(ctx,p,branch,'vein').clear==='boolean')
       })
       if(ore)return {cells,stand,ore}
     }
@@ -180,6 +196,14 @@ async function restoreVeinOnce (ctx,branch) {
     const out=await ctx.minePorts.ensureSegment(branch.plan,step)
     if(!received(out))return out
   }
+  // The drop of an ore under a floor slab lay in its cell when that was filled: it is on the slab now, picked up there.
+  for(const floor of vein.collect??[]){
+    if(!live(ctx))return stopped()
+    const slab=at(ctx,floor)
+    if(!bottomSlab(slab))continue
+    const out=await walkCell(ctx,branch,{...centre(floor),y:standY(slab,floor.y+1)},'vein_collect')
+    if(!received(out))return out
+  }
   delete branch.vein
   if(!await save(ctx,branch))return blocked('MINE_CHECKPOINT','鉱脈の埋戻し結果を保存します。','owner_released')
   return {...results.completed('MINE_VEIN_CLOSED'),serverConfirmed:true}
@@ -203,6 +227,29 @@ async function workVein (ctx,branch,cells=null) {
   if(vein.closing || vein.opened.length>=max){vein.closing=true;return restoreVein(ctx,branch)}
   const ore=candidates(ctx,branch,request.resource,vein.anchor)[0]
   if(!ore){vein.closing=true;return restoreVein(ctx,branch)}
+  if(ore.underFloor){
+    const p={x:ore.x,y:ore.y,z:ore.z},floor=ore.floorCell,miss=()=>cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
+    if(fillCount(ctx)<vein.opened.length+1 || count(ctx,'cobblestone_slab')<1){vein.closing=true;return restoreVein(ctx,branch)}
+    const beside=await walkCell(ctx,branch,{...centre(ore.stand),y:standY(at(ctx,{...ore.stand,y:ore.stand.y-1}),ore.stand.y)},'vein_frontier')
+    if(!received(beside)){if(UNREACHED.has(beside?.code))miss();return beside}
+    if(inspectDig(ctx,floor,branch,'vein_floor').code || inspectDig(ctx,p,branch,'vein').code){miss();vein.closing=true;return restoreVein(ctx,branch)}
+    // What closes it is saved before anything is lifted: the ore's cell is filled, the slab's section finished again, and the
+    // drop picked up from the slab.
+    if(!vein.opened.some(old=>key(old)===key(p)))vein.opened.push(p)
+    const stepId=floorStepOf(branch.plan,floor)
+    if(stepId && !(vein.relight??=[]).includes(stepId))vein.relight.push(stepId)
+    if(!(vein.collect??=[]).some(old=>key(old)===key(floor)))vein.collect.push(floor)
+    if(!await save(ctx,branch,scope(ctx)))return blocked('MINE_CHECKPOINT','床下の鉱石の埋戻し範囲を保存します。','owner_released')
+    for(const [cell,kind] of [[floor,'vein_floor'],[p,'vein']]){
+      if(open(at(ctx,cell)))continue
+      const out=await digCell(ctx,branch,cell,kind)
+      if(!received(out)){if(!live(ctx))return stopped();miss();vein.closing=true;return out}
+    }
+    vein.mined++
+    vein.closing=true
+    if(!await save(ctx,branch,scope(ctx)))return blocked('MINE_CHECKPOINT','鉱脈の回収結果を保存します。','owner_released')
+    return {...results.partial('MINE_VEIN_ADVANCED',{progress:{mined:vein.mined}}),serverConfirmed:true}
+  }
   if(ore.ceiling){
     const p={x:ore.x,y:ore.y,z:ore.z},miss=()=>cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
     if(fillCount(ctx)<vein.opened.length+1){vein.closing=true;return restoreVein(ctx,branch)}

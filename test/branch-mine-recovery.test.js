@@ -699,3 +699,45 @@ test('an ore a corridor torch hangs on is taken and the torch is put back when t
   for(const p of [support,base])assert.ok(['minecraft:cobblestone','minecraft:cobbled_deepslate'].includes(w.getBlock(p.x,p.y,p.z).name),w.getBlock(p.x,p.y,p.z).name)
   assert.equal(w.getBlock(lit.torch.position.x,lit.torch.position.y,lit.torch.position.z).name,'minecraft:torch')
 })
+
+// Owner 2026-12-05 08:06 JST (via the coordinator): the exposed diamonds under the Bot's own blocks are taken too, each
+// own block lifted only when it holds nothing back, and put back after.
+test('a floor ore under a refilled pocket is taken through the fill, which holds nothing back',async t=>{
+  const w=createMineWorld(t);await upper(w)
+  const cells=stepCells(w.plan,mineSteps(w.plan,{layer:'upper'}).filter(p=>p.kind==='main')[1])
+  w.put({x:9,y:66,z:7},'cobblestone');w.put({x:9,y:65,z:7},'diamond_ore')
+  w.branch.request={resource:'diamond',targetHeld:5,layer:'upper',requester:'fill-test'}
+  w.setFeet({x:9.5,y:65.5,z:6.5})
+  let out=await workVein(w.ctx,w.branch,cells)
+  for(let i=0;i<12 && w.branch.vein;i++)out=await workVein(w.ctx,w.branch,cells)
+  assert.equal(w.branch.vein,undefined,JSON.stringify({out,last:w.lines.slice(-4)}))
+  assert.equal(held(w,'diamond'),1)
+  for(const y of [65,66])assert.ok(['minecraft:cobblestone','minecraft:cobbled_deepslate'].includes(w.getBlock(9,y,7).name),w.getBlock(9,y,7).name)
+})
+
+test('a fill that seals a cave is not lifted for the ore under it',async t=>{
+  const w=createMineWorld(t);await upper(w)
+  const cells=stepCells(w.plan,mineSteps(w.plan,{layer:'upper'}).filter(p=>p.kind==='main')[1])
+  w.put({x:9,y:66,z:7},'cobblestone');w.put({x:9,y:65,z:7},'diamond_ore');w.put({x:9,y:66,z:8},'air')
+  w.branch.request={resource:'diamond',targetHeld:5,layer:'upper',requester:'cave-test'}
+  w.setFeet({x:9.5,y:65.5,z:6.5})
+  for(let i=0;i<6;i++)await workVein(w.ctx,w.branch,cells)
+  assert.equal(w.getBlock(9,66,7).name,'minecraft:cobblestone')
+  assert.equal(w.getBlock(9,65,7).name,'minecraft:diamond_ore')
+})
+
+test('an ore under a finished corridor floor slab is taken; the cell is filled and the slab laid again',async t=>{
+  const w=createMineWorld(t);await upper(w)
+  const cells=stepCells(w.plan,mineSteps(w.plan,{layer:'upper'}).filter(p=>p.kind==='main')[1])
+  const floor={x:10,y:65,z:6},ore={x:10,y:64,z:6}
+  assert.equal(w.getBlock(floor.x,floor.y,floor.z).name,'minecraft:cobblestone_slab')
+  w.put(ore,'diamond_ore')
+  w.branch.request={resource:'diamond',targetHeld:5,layer:'upper',requester:'slab-test'}
+  w.setFeet({x:9.5,y:65.5,z:6.5})
+  let out=await workVein(w.ctx,w.branch,cells)
+  for(let i=0;i<12 && w.branch.vein;i++)out=await workVein(w.ctx,w.branch,cells)
+  assert.equal(w.branch.vein,undefined,JSON.stringify({out,last:w.lines.slice(-4)}))
+  assert.equal(held(w,'diamond'),1)
+  assert.ok(['minecraft:cobblestone','minecraft:cobbled_deepslate'].includes(w.getBlock(ore.x,ore.y,ore.z).name),w.getBlock(ore.x,ore.y,ore.z).name)
+  assert.equal(w.getBlock(floor.x,floor.y,floor.z).name,'minecraft:cobblestone_slab')
+})

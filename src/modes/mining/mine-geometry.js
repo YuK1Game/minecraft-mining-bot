@@ -181,6 +181,17 @@ function lightingReservations (plan) {
 
 const isMineTorchTarget = (plan, p) => lightingReservations(plan).undergroundTargets.has(key(p))
 
+// The step whose finish lays this floor slab, or null.
+const floorsByPlan = new WeakMap()
+function floorStepOf (plan, p) {
+  if (!floorsByPlan.has(plan)) {
+    const map = new Map()
+    for (const step of mineSteps(plan)) for (const f of stepCells(plan, step).floor) { const q = f.position ?? f; if (!map.has(key(q))) map.set(key(q), step.id) }
+    floorsByPlan.set(plan, map)
+  }
+  return integer(p) ? floorsByPlan.get(plan).get(key(p)) ?? null : null
+}
+
 // The torch a wall cell holds up, with the step whose finish places it: { torch, stepId } or null.
 const supportsByPlan = new WeakMap()
 function torchSupportOf (plan, p) {
@@ -226,4 +237,4 @@ function upgradeMineGeometry (plan, { width = MAX_SIDE, length = MAX_SIDE } = {}
   return upgraded
 }
 
-module.exports = { createMineGeometry, extendMineGeometry, upgradeMineGeometry, mineSteps, stepCells, classifyMineCell, isMineTorchTarget, torchSupportOf, shaftSurfaceLayout, point, local, lineLength, segmentPoint, defaultDropEstimate, DIRECTIONS, MAX_SHAFT_DEPTH, MAX_SIDE, MAX_STORAGE_PAIRS, key }
+module.exports = { createMineGeometry, extendMineGeometry, upgradeMineGeometry, mineSteps, stepCells, classifyMineCell, isMineTorchTarget, torchSupportOf, floorStepOf, shaftSurfaceLayout, point, local, lineLength, segmentPoint, defaultDropEstimate, DIRECTIONS, MAX_SHAFT_DEPTH, MAX_SIDE, MAX_STORAGE_PAIRS, key }

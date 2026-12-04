@@ -1,8 +1,8 @@
 'use strict'
 
 const { at, air, open, wet, solid, standY, centre, key, live, inventory, received, observe, action, feetAt, blocked, stopped, results } = require('./mine-common')
-const { mineSteps, stepCells } = require('./mine-geometry')
-const { FILL_BLOCKS } = require('./mine-observed')
+const { mineSteps, stepCells, classifyMineCell } = require('./mine-geometry')
+const { FILL_BLOCKS, bottomSlab } = require('./mine-observed')
 const SIDES = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
 const {isMineNaturalBlock}=require('./mine-vein-geometry')
 const { selectVisibleBlockFace } = require('../../combat/aim')
@@ -24,7 +24,13 @@ function inspectDig (ctx, target, branch = null, kind = null) {
     [shaft.ladder, shaft.ladder.support].some(p => p.x === target.x && p.z === target.z)
   const clearMineGravel = kind === 'corridor' && block.name === 'minecraft:gravel' && block.natural !== false && !block.protected && !block.protectionSource && !block.extra?.length
   const shaftDescent = kind === 'shaft_descent' && shaft?.ladder && target.x === shaft.ladder.x && target.z === shaft.ladder.z
-  if (block.protected || block.protectionSource || !owned && !isMineNaturalBlock(block) && !clearEntryPlant && !clearMineGravel || wet(block)) return { code: 'MINE_PROTECTED_OR_UNSAFE', target }
+  // A vein may lift the Bot's own block off an ore (owner 2026-12-05 08:06 JST: the exposed diamonds under a refilled
+  // pocket and under a corridor's floor slab are taken too): a fill block, or the floor slab of a finished corridor,
+  // that holds nothing back. Every neighbour is received, nothing wet, and any open neighbour is the mine's own
+  // corridor, never a cave the block seals.
+  const lift = !!branch?.plan && (kind === 'vein' && FILL_BLOCKS.includes(block.name) || kind === 'vein_floor' && bottomSlab(block) && classifyMineCell(branch.plan, target).role === 'floor') &&
+    !block.extra?.length && sealsNothing(ctx, branch.plan, target, branch.vein?.opened ?? [])
+  if (block.protected || block.protectionSource || !owned && !lift && !isMineNaturalBlock(block) && !clearEntryPlant && !clearMineGravel || wet(block)) return { code: 'MINE_PROTECTED_OR_UNSAFE', target }
   const neighbours = SIDES.map(([x,y,z]) => cell(target,x,y,z))
   const unknown = neighbours.filter(p => at(ctx, p)?.known !== true)
   if (unknown.length) return { unknown }
@@ -36,6 +42,16 @@ function inspectDig (ctx, target, branch = null, kind = null) {
     at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y + 0.01), z: Math.floor(feet.z) })?.name === 'minecraft:ladder' &&
     !solid(at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y - 0.01), z: Math.floor(feet.z) }))
   return { clear: false, ...(clearEntryPlant ? { clearEntryPlant: true } : {}), ...(clearMineGravel ? { clearMineGravel: true } : {}), ...(shaftDescent ? { shaftDescent: true } : {}), ...(onLadder ? { onLadder: true } : {}) }
+}
+
+// An open neighbour may be the mine's corridor, a torch of it, or a cell this vein itself opened.
+function sealsNothing (ctx, plan, target, opened = []) {
+  return SIDES.every(([x, y, z]) => {
+    const p = cell(target, x, y, z), b = at(ctx, p)
+    if (b?.known !== true || wet(b)) return false
+    if (solid(b) || bottomSlab(b)) return true
+    return open(b) && (classifyMineCell(plan, p).allowedDig === true || b.name === 'minecraft:torch' || opened.some(q => key(q) === key(p)))
+  })
 }
 
 function digTarget (target, block, checked) {
