@@ -266,7 +266,10 @@ async function verifyPairs (ctx, state, limit, origin = state.origin) {
 async function runWaterguard (ctx, options = {}) {
   if (ctx.shared.waterguardAutoBuild !== true || ctx.runtime.raw().dimension !== 'overworld' || ctx.cancelled()) return null
   const opening = ctx.memory.early?.waterguard?.starter?.upgrade
-  if (opening?.started && !opening.completed) options = { ...options, capacityOnly: false }
+  if (options.urgentLeakOnly) {
+    if (opening?.started && !opening.completed) return null
+    if (!ctx.memory.early?.waterguard?.origin || !near(ctx.getFeet(), ctx.memory.early.waterguard.origin)) return null
+  } else if (opening?.started && !opening.completed) options = { ...options, capacityOnly: false }
   else if (!ctx.memory.early?.waterguard?.migration?.started && ctx.shared.playerReturn?.state === 'held' && ctx.shared.playerReturn.hold?.code === 'WATERGUARD_STORAGE_GROWTH') options = { ...options, capacityOnly: true }
   const migration = ctx.memory.early?.waterguard?.migration
   if (options.capacityOnly && migration?.started && !migration.pending && !migration.pendingDeposit && !migration.inTransit) return null
@@ -291,8 +294,9 @@ async function runWaterguard (ctx, options = {}) {
     require('./waterguard-defer').syncWaterguardDefer(state, { inMine, nearHome: !!(state.origin && near(ctx.getFeet(), state.origin)), allPreNetherWorkDone })
   }
   if (!inMine && state.origin && near(ctx.getFeet(), state.origin)) lifecycle.repairRequest(state, ctx.getBlock)
-  if (options.capacityOnly && (inMine || branch?.segmentTask || branch?.vein || branch?.pendingAction)) return null
+  if ((options.capacityOnly || options.urgentLeakOnly) && (inMine || branch?.segmentTask || branch?.vein || branch?.pendingAction)) return null
   const moving = !!(state.migration?.pending || state.migration?.pendingDeposit || state.migration?.inTransit || state.migration?.started && !state.migration.done)
+  if (options.urgentLeakOnly && (moving || upgradeActive || state.starter && !state.starter.ready)) return null
   const next = objectiveNow(ctx)
   const bootstrap = !state.adopted && !oldUsable
   let force = bootstrap || state.starter && !state.starter.ready || upgradeActive || starterCapacity || next.id === 'base' || next.id === 'base_finish' || state.migration?.started && !state.done || state.storage?.urgent === true || ctx.shared.playerHouse?.repair?.state === 'running'
@@ -314,7 +318,7 @@ async function runWaterguard (ctx, options = {}) {
   // Once this builder requested a bounded supply batch, the exact request is
   // resumed (including its mine work). It never substitutes a new diamond
   // target just because construction is waiting for another ingredient.
-  if (!moving && state.materialRequest && (bootstrap || state.materialRequest.active) && (!options.capacityOnly || state.materialRequest.storage === true)) {
+  if (!options.urgentLeakOnly && !moving && state.materialRequest && (bootstrap || state.materialRequest.active) && (!options.capacityOnly || state.materialRequest.storage === true)) {
     // A request the open build cannot wait on is dropped, not waited on: nothing below this line serves a request while
     // the build is open, so a saved one held every look from then on. One watering that did not reach its water set
     // 「water_bucket 1」 (below), and the build stood on this line with two buckets in the bag (live 2026-12-02 04:56 JST).
@@ -408,7 +412,7 @@ async function runWaterguard (ctx, options = {}) {
     // back to the new origin before reconciling would alternate forever.
     return result(await migrateWaterguard(ctx, state))
   }
-  const surveying = await lifecycle.surveyWater(ctx, state)
+  const surveying = options.urgentLeakOnly ? null : await lifecycle.surveyWater(ctx, state)
   if (surveying) return result(surveying)
   const atHome = near(ctx.getFeet(), state.origin)
   const repairCore = phase.repair || !phase.starter && state.operational && schedule.coreSteps(prepared).some(step => step.cells.every(p => ctx.getBlock(p.x, p.y, p.z)?.known === true) && !model.standing(step, ctx.getBlock))
@@ -416,7 +420,7 @@ async function runWaterguard (ctx, options = {}) {
   const verified = pair => state.verifiedPairs.some(p => p.x === pair[0].position.x && p.y === pair[0].position.y && p.z === pair[0].position.z)
   const partialPair = prepared.chestPairs.find(pair => !verified(pair) && pair.some(step => model.standing(step, ctx.getBlock)))
   const closingUnit = phase.upgrading || !!partialPair || !!state.pendingUnit || !!(state.migration?.pending || state.migration?.pendingDeposit || state.migration?.inTransit)
-  if (!schedule.visitAllowed(state, { near: atHome, inMine, force: force || closingUnit || options.capacityOnly, now: now() })) {
+  if (!schedule.visitAllowed(state, { near: atHome, inMine, force: force || closingUnit || options.capacityOnly || options.urgentLeakOnly, now: now() })) {
     if (!(force || closingUnit) || atHome) return null
     const point = accessLayout(require('./waterguard-home-access').routingOrigin(ctx, state.origin)).approach
     // The long trip counts 20 m on the map as arrived; `near` also asks for the plot's height. From the hilltop 36 above
@@ -441,11 +445,11 @@ async function runWaterguard (ctx, options = {}) {
   }
   const firstUnverified = prepared.chestPairs.findIndex(pair => !verified(pair))
   const pairToVerify = prepared.chestPairs[firstUnverified]
-  if (!repairCore && (!phase.upgrading || lifecycle.coreClosed(phase, ctx.getBlock)) && pairToVerify?.every(step => model.standing(step, ctx.getBlock))) {
+  if (!options.urgentLeakOnly && !repairCore && (!phase.upgrading || lifecycle.coreClosed(phase, ctx.getBlock)) && pairToVerify?.every(step => model.standing(step, ctx.getBlock))) {
     if (await verifyPairs(ctx, state, firstUnverified + 1, phase.upgrading ? phase.full.origin : state.origin)) delete state.pendingUnit
     return result(working('隣の箱を置く前に、ラージチェストの相方と54枠を確認しています。', 'WATERGUARD_VERIFY_STORAGE'))
   }
-  const prep = site.preparationSteps(state.origin, ctx.getBlock)
+  const prep = options.urgentLeakOnly ? { blocked: false, steps: [] } : site.preparationSteps(state.origin, ctx.getBlock)
   if (prep.blocked) {
     // Unreceived plot cells come only by standing near them: from a pit ten below the plot the cells two chunks off and
     // above were never sent, and the wait had no end (live 2026-11-30 01:20-01:22 JST, (15324,82,11520) unknown). Go to
@@ -476,10 +480,10 @@ async function runWaterguard (ctx, options = {}) {
     if (state.done && sight.missing.length) { state.done = false; if (ctx.shared.playerHouse?.origin?.blueprint === model.ID) ctx.shared.playerHouse.done = false }
   }
   if (state.done) return null
-  if (state.operational && !state.adopted && !oldUsable && !phase.initial) {
+  if (!options.urgentLeakOnly && state.operational && !state.adopted && !oldUsable && !phase.initial) {
     return result(await adoptWaterguard(ctx, state) ? working('新拠点の生活設備と復帰地点を保存しました。', 'WATERGUARD_OPERATIONAL') : waiting('新拠点のベッドと保存状態を確認しています。', 'WATERGUARD_ADOPT'))
   }
-  const storage = phase.initial || phase.repair || phase.upgrading ? { target: 2, urgent: false }
+  const storage = options.urgentLeakOnly || phase.initial || phase.repair || phase.upgrading ? { target: 2, urgent: false }
     : await require('./waterguard-storage').storageBudget(ctx, state, prepared, sight, { reach: reachWaterguard, finish: !options.capacityOnly && next.id === 'base_finish', finalize: !options.capacityOnly })
   if (storage.observing) return result(working('受信した54枠と持ち帰った荷物から、必要な収納の増設数を確認しています。', 'WATERGUARD_CAPACITY'))
   if (options.capacityOnly && !storage.urgent && !state.storage?.active && !closingUnit) return null
@@ -489,7 +493,7 @@ async function runWaterguard (ctx, options = {}) {
       : sight.missing.some(s => s.kind === 'waterlog' || s.component === 'shell.outer') ? 'B3' : 'B4'
   const coreOnly = !state.operational || phase.upgrading
   const stockPositions = [...(state.previousHouse?.origin ? require('./house-large-chests').chestPairs(state.previousHouse.origin).map(pair => pair[0].position) : []), ...state.verifiedPairs]
-  if (!prep.steps.length) {
+  if (!options.urgentLeakOnly && !prep.steps.length) {
     const promoted = await lifecycle.promote(ctx, state, phase)
     if (promoted) return result(promoted)
     const upgrading = await lifecycle.prepareUpgrade(ctx, state, phase, { material, force, stockPositions })
@@ -538,7 +542,11 @@ async function runWaterguard (ctx, options = {}) {
   const feetNow = ctx.getFeet?.()
   const onRoofWithWater = !phase.initial && !phase.upgrading && !!feetNow && require('./waterguard-access').waterguardInside(state.origin, feetNow) && feetNow.y >= state.origin.y + 4 && feetNow.y < state.origin.y + 6 && waterBucketsNow() >= 1 &&
     schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures, accept: step => !heldWalls.has(step.id) && step.kind === 'waterlog' && step.position.y >= state.origin.y + 4 }).length > 0
-  const effectivePrepSteps = onRoofWithWater ? [] : prep.steps
+  const urgentLeaks = !phase.initial && !phase.upgrading
+    ? schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly: false, failures: state.failures, now: now(), accept: step => !heldWalls.has(step.id) && schedule.isUrgentLeak(step, ctx.getBlock, state.failures, now()) })
+    : []
+  if (options.urgentLeakOnly && !urgentLeaks.length) return null
+  const effectivePrepSteps = (onRoofWithWater || urgentLeaks.length > 0) ? [] : prep.steps
   // Levelling (cut) needs no material: the block is mined and the cell read back as air.
   if (effectivePrepSteps[0]?.kind === 'cut') {
     // A cell that failed three times waits while the others are cut (a stand may open once its neighbours are gone).
@@ -571,7 +579,7 @@ async function runWaterguard (ctx, options = {}) {
   // without end, live 2026-11-30 05:22-05:52 JST, ground:15337,75,11506 and ground:15331,76,11506 PLACEMENT_UNREACHED).
   const stalest = steps => steps.sort((a, b) => (state.failures[a.id]?.at ?? 0) - (state.failures[b.id]?.at ?? 0))[0]
   const fillNext = effectivePrepSteps.length ? fillNearest(n => n < 3) ?? stalest(effectivePrepSteps.filter(s => s.kind === 'ground' && fillSupported(s))) ?? effectivePrepSteps[0] : null
-  const candidates = effectivePrepSteps.length ? [prepStep(fillNext, state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures,
+  const candidates = urgentLeaks.length ? urgentLeaks : effectivePrepSteps.length ? [prepStep(fillNext, state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures, now: now(),
     accept: step => !heldWalls.has(step.id) && (!onRoofWithWater || step.kind === 'waterlog' && step.position.y >= state.origin.y + 4) && (!phase.expanding || step.component === 'floor' && step.kind === 'place') && (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
   if (candidates.length) {
     let chosen = null, supply = null, cooking = null
@@ -585,6 +593,7 @@ async function runWaterguard (ctx, options = {}) {
       if (out.ready || out.progressed) { chosen = step; supply = out; break }
     }
     if (!chosen) {
+      if (options.urgentLeakOnly) return null
       if (cooking) return result(ctx.memory.early?.reserveIron && !phase.upgrading && !closingUnit ? null : working(cooking.reason, 'WATERGUARD_FURNACE_COOKING'))
       if (phase.upgrading) return result(waiting('外壁を閉じる建材の所持状態を再確認しています。開口を残して採集へ出ません。', 'WATERGUARD_UPGRADE_MATERIAL_UNCONFIRMED'))
       chosen = candidates[0]
@@ -648,7 +657,7 @@ async function runWaterguard (ctx, options = {}) {
     }
     if (out?.retrySafe === true && !ctx.cancelled()) {
       if (chosen.storageIndex != null && !prepared.chestPairs[chosen.storageIndex].some(step => model.standing(step, ctx.getBlock))) delete state.pendingUnit
-      state.failures[chosen.id] = { tries: Math.min(3, (state.failures[chosen.id]?.tries ?? 0) + 1), code: out.code, at: Date.now() }
+      state.failures[chosen.id] = { tries: Math.min(3, (state.failures[chosen.id]?.tries ?? 0) + 1), code: out.code, at: now() }
       if (Object.keys(state.failures).length > 64) delete state.failures[Object.keys(state.failures)[0]]
       if (out.code === 'WATERGUARD_WATER_SOURCE_UNREACHED' && force && !upgradeActive) {
         const needPool = !state.done && require('./waterguard-water-pool').poolWanted(ctx, state)

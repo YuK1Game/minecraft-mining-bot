@@ -35,6 +35,7 @@ function observed (getBlock, prepared) {
 const LEAK_RETRY_MS = 60000
 const plainWater = block => block?.known === true && Array.isArray(block.extra) && !block.extra.length && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '')
 const floodedDryBlock = (step, getBlock) => step.kind === 'place' && step.expectedCells?.length === 1 && step.expectedCells[0].shape === 'full_block' && !step.expectedCells[0].state?.waterlogged && plainWater(getBlock(step.position.x, step.position.y, step.position.z))
+const isUrgentLeak = (step, getBlock, failures = {}, now = Date.now()) => floodedDryBlock(step, getBlock) && ((failures[step.id]?.tries ?? 0) < 3 || now - (failures[step.id]?.at ?? 0) >= LEAK_RETRY_MS)
 
 function readyWork (getBlock, prepared, sight, { coreOnly = false, failures = {}, accept = () => true, now = Date.now() } = {}) {
   const candidates = coreOnly ? sight.coreMissing : sight.missing
@@ -43,7 +44,7 @@ function readyWork (getBlock, prepared, sight, { coreOnly = false, failures = {}
   const roof = roofRank(roofDistances(prepared, sight))
   // Plugging an active leak (a missing dry full-block wall cell occupied by plain water, live 2026-12-04 07:30-08:36 JST,
   // (15340,81,11518)) goes ahead of ordinary waterlogging and rooftop work so flooded doors/porches recover first.
-  const urgentLeak = step => floodedDryBlock(step, getBlock) && ((failures[step.id]?.tries ?? 0) < 3 || now - (failures[step.id]?.at ?? 0) >= LEAK_RETRY_MS)
+  const urgentLeak = step => isUrgentLeak(step, getBlock, failures, now)
   // Fewest tries first, then the one tried longest ago: with every step at three tries the first in order was asked
   // again without end (live 2026-11-30 05:22-05:52 JST).
   const ranked = candidates.filter(step => accept(step) && step.dependencies.every(id => sight.current.has(id)))
@@ -72,4 +73,4 @@ function chargeVisit (state, { placed = 0, elapsed = 0 } = {}) {
   state.visit.exhausted ||= state.visit.placed >= MAX_VISIT_PLACEMENTS || state.visit.activeMs >= MAX_VISIT_MS
 }
 
-module.exports = { coreSteps, observed, readyWork, visitAllowed, chargeVisit, MAX_VISIT_PLACEMENTS, MAX_VISIT_MS }
+module.exports = { coreSteps, observed, readyWork, visitAllowed, chargeVisit, floodedDryBlock, isUrgentLeak, MAX_VISIT_PLACEMENTS, MAX_VISIT_MS }

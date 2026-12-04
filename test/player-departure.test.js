@@ -38,6 +38,7 @@ function fixture (options = {}) {
     canPack: () => options.canPack !== false,
     pack: async () => { events.push('pack'); return options.pack?.() },
     leave: async () => { events.push('leave'); return options.leave?.() },
+    stillInside: () => options.stillInside === true,
     dry: async () => { events.push('dry'); return options.dry?.() },
     waterNeeded: () => options.waterNeeded === true,
     travel: (target, travelOptions) => {
@@ -134,5 +135,12 @@ test('remaining in water after the exit blocks the actual travel request', async
   const f = fixture({ waterNeeded: true })
   await assert.rejects(f.run(), { code: 'WATER_EXIT_FAILED' })
   assert.deepEqual(f.events, ['pack', 'leave', 'dry'])
+  assert.equal(f.starts.length, 0)
+})
+
+test('remaining inside the house after leave fails blocks the actual travel request', async () => {
+  const f = fixture({ leave: () => false, stillInside: true })
+  await assert.rejects(f.run(), { code: 'HOUSE_EXIT_FAILED' })
+  assert.deepEqual(f.events, ['pack', 'leave'])
   assert.equal(f.starts.length, 0)
 })

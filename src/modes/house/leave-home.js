@@ -12,7 +12,7 @@ const { enclosedHome } = require('./house-outdoors')
 async function leaveHome (ctx, house = enclosedHome(ctx)) {
   if (!house?.origin || !inside(house.origin, ctx.getFeet())) return true
   const { getBlock, getFeet, hands, log, cancelled } = ctx
-  const walk = target => !cancelled() && hands.walk(target)
+  const walk = (target, options) => !cancelled() && (options ? hands.walk(target, options) : hands.walk(target))
   const build = require('../player-build-walk').createBuildWalk({ hands, getHouse: () => house, log })
   const left = await leaveHouse({
     house, getBlock, getFeet, walk, why: () => hands.why?.(), log,

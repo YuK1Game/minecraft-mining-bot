@@ -249,3 +249,40 @@ test('a curb not reached three times holds only its own wall, not the build', as
   assert.notEqual(g.state.stage, 'B0', JSON.stringify(held))
   assert.equal(g.calls.some(call => call[0] === 'place' && call[1].startsWith('ground:')), false, JSON.stringify(g.calls))
 })
+
+// Live 2026-12-04 09:02-09:15 JST (.local/incidents/inside-0902-0915.log): a missing dry wall block holding water
+// flooded the porch while surface levelling (prep) and hungry food-search loops kept leak repair from running.
+test('urgentLeakOnly plugs a flooded dry wall ahead of prep/food and yields when cobble is unavailable or retries are spent', async () => {
+  const f = fixture({ built: true, ordinary: true })
+  f.set('cobblestone', 128)
+  f.state.verifiedPairs = f.p.chestPairs.map(pair => ({ ...pair[0].position }))
+  const leak = f.p.steps.find(s => s.kind === 'place' && s.expectedCells?.length === 1 && s.expectedCells[0].shape === 'full_block' && !s.expectedCells[0].state?.waterlogged && s.nativeItem === 'minecraft:cobblestone')
+  assert.ok(leak, 'blueprint has a dry cobblestone full-block step')
+  f.w.set(leak.position, received('water', { liquid_depth: 0 }))
+  // Also add an ordinary site prep dirt block on the perimeter; the leak must still go first.
+  const prepCut = { x: f.w.origin.x - 1, y: f.w.origin.y + 1, z: f.w.origin.z }
+  f.w.set(prepCut, received('dirt'))
+
+  const plugged = await runWaterguard(f.ctx, { execute: f.execute, urgentLeakOnly: true })
+  assert.equal(plugged?.code, 'WATERGUARD_PROGRESS')
+  assert.deepEqual(f.calls.filter(call => call[0] === 'place'), [['place', leak.id]])
+
+  // Once the leak is sealed, urgentLeakOnly returns null rather than running ordinary prep or build work.
+  assert.equal(await runWaterguard(f.ctx, { execute: f.execute, urgentLeakOnly: true }), null)
+
+  // With no cobblestone in hand, urgentLeakOnly returns null without commissioning a gather request.
+  const g = fixture({ built: true, ordinary: true })
+  g.state.verifiedPairs = g.p.chestPairs.map(pair => ({ ...pair[0].position }))
+  g.w.set(leak.position, received('water', { liquid_depth: 0 }))
+  g.set('cobblestone', 0)
+  assert.equal(await runWaterguard(g.ctx, { execute: g.execute, urgentLeakOnly: true }), null)
+  assert.equal(g.state.materialRequest, undefined)
+
+  // After 3 recent failures on the leak, urgentLeakOnly yields until the 60s retry window elapses.
+  g.set('cobblestone', 128)
+  g.state.failures[leak.id] = { tries: 3, code: 'WATERGUARD_PLACEMENT_UNREACHED', at: g.ctx.now() }
+  assert.equal(await runWaterguard(g.ctx, { execute: g.execute, urgentLeakOnly: true }), null)
+  g.advance(60000)
+  const retried = await runWaterguard(g.ctx, { execute: g.execute, urgentLeakOnly: true })
+  assert.equal(retried?.code, 'WATERGUARD_PROGRESS')
+})

@@ -15,7 +15,7 @@ async function approachWaterguardHome (ctx, destination, { open = false } = {}) 
   const { shared, getBlock, getFeet, hands, cancelled, operations } = ctx
   let origin = routingOrigin(ctx)
   if (!getFeet() || cancelled()) return false
-  const accessOf = origin => ({ origin, getBlock, getFeet, walk: at => hands.walk(at), useDoor: position => operations.interactions?.useDoor(position), useBlock: options => (ctx.house?.useBlock ?? hands.useBlock)?.(options), aborted: cancelled, ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), log: ctx.log, ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) })
+  const accessOf = origin => ({ origin, getBlock, getFeet, walk: (at, options) => options ? hands.walk(at, options) : hands.walk(at), useDoor: position => operations.interactions?.useDoor(position), useBlock: options => (ctx.house?.useBlock ?? hands.useBlock)?.(options), aborted: cancelled, ladderMove: request => ctx.runtime.mineLadderMove(request, { signal: ctx.signal }), log: ctx.log, ...(ctx.now ? { now: ctx.now } : {}), ...(ctx.sleep ? { sleep: ctx.sleep } : {}) })
   // In the porch between the iron doors while the home is still routed as the starter: the inner door leads into the
   // room (live 2026-12-02 14:17 JST: 「集めた材料を本拠点で調理します」 with NO_BUILD_ROUTE every 2 s from the porch, the
   // outer door's porch button not yet placed, so the routing kept the starter's wooden doorway).

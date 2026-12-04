@@ -354,11 +354,15 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     } catch { return null }
   }
 
+  const NON_BREATHABLE_EMPTY = /(?:water|lava|fire|cactus|magma|campfire|sweet_berry_bush|powder_snow|cobweb|wither_rose|pointed_dripstone|portal|bubble_column)/
+  const surfaceClear = block => ['air', 'cave_air', 'void_air'].includes(block.name) ||
+    (block.shapes.length === 0 && !block.waterloggedSolid && !block.waterloggedUpperSlab && !NON_BREATHABLE_EMPTY.test(block.name))
+
   function waterSurface (position) {
     if (!allowWater) return null
     const feet = vector(position, 'Feet position')
     const head = blockAt({ x: feet.x, y: feet.y + EYE_HEIGHT, z: feet.z })
-    if (!['air', 'cave_air', 'void_air'].includes(head.name)) return null
+    if (!surfaceClear(head)) return null
     // A player can be a fraction above the water while bobbing or falling.
     // This is route classification only: never lower the real/predicted feet or
     // force isInWater. The dependency recomputes fluid contact each tick.
@@ -369,7 +373,7 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
       const surfaceY = y + 1
       if (feet.y > surfaceY + 0.5 + 1e-4 || feet.y < surfaceY - EYE_HEIGHT) return null
       const above = blockAt({ x: feet.x, y: surfaceY, z: feet.z })
-      if (!['air', 'cave_air', 'void_air'].includes(above.name)) return null
+      if (!surfaceClear(above)) return null
       return { surfaceY, waterY: y, position: plainVector(feet), aboveSurface: feet.y > surfaceY }
     }
     return null

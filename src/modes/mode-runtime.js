@@ -129,7 +129,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
       try { await exit.exit(() => done()) } catch { /* the walk below reports its own refusal */ }
     }
     return { ...hands, house, useBlock: house.useBlock,
-      walk: async (target, ...rest) => { await dryFirst(target); return hands.walk(target, ...rest) },
+      walk: async (target, ...rest) => { if (rest[0]?.allowWater !== true) await dryFirst(target); return hands.walk(target, ...rest) },
       approach: async (target, ...rest) => { await dryFirst(target); return hands.approach(target, ...rest) } }
   }
   const hands = buildHands(disposed)
@@ -148,7 +148,8 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     return departPlayer({
       input, aborted, canPack: () => runtime.raw().health > 10 && !danger() && !hungryWithoutFood() && !flee.status().active && !shelter.status().active && !water.needed(),
       pack: () => operations.playerWorkstations?.recoverNearby(),
-      leave: () => leaveHouse({ house: routedHouse(), getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), walk: target => { check(); return hands.walk(target) }, door: options => { check(); return houseDoor(options) }, why: () => hands.why(), build: houseWayOut, log }),
+      leave: () => leaveHouse({ house: routedHouse(), getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), walk: (target, options) => { check(); return options ? hands.walk(target, options) : hands.walk(target) }, door: options => { check(); return houseDoor(options) }, why: () => hands.why(), build: houseWayOut, log }),
+      stillInside: () => insideHouse(routedHouse()?.origin, feetNow()),
       dry: () => dryStart({ needed: () => water.needed(), exit: () => { check(); return water.exit(() => aborted() || flee.status().active || shelter.status().active) }, ready: () => aborted() || idle(), log }),
       waterNeeded: () => water.needed(), travel: (value, options) => quarry.travelTo(value, options),
       ground: () => { check(); return leaveIsland(input?.destination ?? input ?? null) }
@@ -238,7 +239,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   })
   // Underground, a torch every eight blocks (player-torch.js).
   // The finished house's door, opened by an ordinary click before going in (house/house-door.js).
-  const houseDoor = (options = {}) => routedHouse()?.origin ? openDoor({ origin: routedHouse().origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), useDoor: target => operations.interactions.useDoor(target), useBlock: hands.useBlock, ladderMove: request => runtime.mineLadderMove(request), aborted: disposed, ...options, walk: target => hands.walk(target), getFeet: feetNow, reach: () => toEntrance({ origin: routedHouse().origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getFeet: feetNow, hands, build: buildWalk, aborted: disposed }), log }) : Promise.resolve(true)
+  const houseDoor = (options = {}) => routedHouse()?.origin ? openDoor({ origin: routedHouse().origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), useDoor: target => operations.interactions.useDoor(target), useBlock: hands.useBlock, ladderMove: request => runtime.mineLadderMove(request), aborted: disposed, ...options, walk: (target, walkOptions) => walkOptions ? hands.walk(target, walkOptions) : hands.walk(target), getFeet: feetNow, reach: () => toEntrance({ origin: routedHouse().origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getFeet: feetNow, hands, build: buildWalk, aborted: disposed }), log }) : Promise.resolve(true)
   const feetNow = () => { const position = where(); return position ? { x: position.x, y: position.y - 1.62, z: position.z } : null }
   const torch = createPlayerTorch({
     getMode: control.get, shared, log, disposed, getFeet: feetNow,
@@ -292,7 +293,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     // The return checks each precondition itself: out of the water, out of the house, then the raw long travel.
     travel: { to: (input, options) => quarry.travelTo(input, options), status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel() },
     water: { needed: () => water.needed(), exit: aborted => water.exit(aborted) },
-    house: { inside: () => insideHouse(routedHouse()?.origin, feetNow()), leave: () => leaveHouse({ house: routedHouse(), getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), walk: target => hands.walk(target), door: options => houseDoor(options), why: () => hands.why(), build: houseWayOut, log }) },
+    house: { inside: () => insideHouse(routedHouse()?.origin, feetNow()), leave: () => leaveHouse({ house: routedHouse(), getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), walk: (target, options) => options ? hands.walk(target, options) : hands.walk(target), door: options => houseDoor(options), why: () => hands.why(), build: houseWayOut, log }) },
     scope: () => { try { return runtime.scope?.() ?? null } catch { return null } }, dimension: () => { try { return runtime.raw()?.dimension ?? null } catch { return null } }, interrupter: ahead,
     onIncident: info => incidents.capture(info),
     hostile: () => danger()

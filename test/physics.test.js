@@ -340,3 +340,28 @@ test('feet a float32 rounding under the lip they stand on, most of the body over
   assert.notEqual(frame.phase, 'failed')
   assert.ok(Math.abs(frame.predictedState.position.y - 31.5) < 1e-6 && frame.predictedState.position.z > 2, JSON.stringify(frame.predictedState.position))
 })
+
+// Live 2026-12-04 09:02-09:15 JST (.local/incidents/inside-0902-0915.log): the flooded Waterguard porch cell
+// beyond the open inner iron door (15338,79,11517) holds shallow flowing_water at feet y=79 and its stone_button
+// at head y=80. waterSurface must accept empty non-liquid non-hazard blocks such as stone_button above the water.
+test('waterSurface accepts a wall stone_button above shallow water and allowWater navigation plans into the cell', () => {
+  const world = {
+    getBlock: (x, y, z) => {
+      if (y < 79) return block('cobblestone')
+      if (x === 0 && z === 2 && y === 79) return block('flowing_water', { liquid_depth: 3 })
+      if (x === 0 && z === 2 && y === 80) return block('stone_button', { facing_direction: 3, button_pressed_bit: 0 })
+      return block('air')
+    },
+    revision: () => 1
+  }
+  const navigator = createNavigator({ world, allowWater: true })
+  const surface = navigator.physics.waterSurface({ x: 0.5, y: 79, z: 2.5 })
+  assert.ok(surface, 'shallow water under a stone_button has a valid breathable water surface')
+  assert.equal(surface.surfaceY, 80)
+  assert.equal(surface.waterY, 79)
+
+  const state = navigator.physics.fromServer({ position: { x: 0.5, y: 79 + 1.62, z: 0.5 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' })
+  const route = navigator.plan(state, { x: 0.5, y: 79, z: 2.5 }, { maxDistance: 6 })
+  assert.equal(route.ready, true, route.reason)
+  assert.equal(route.waypoints.at(-1).medium, 'water')
+})

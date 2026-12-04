@@ -143,3 +143,42 @@ test('entering and leaving through a flooded porch passes allowWater to walk and
   assert.ok(walkCalls.some(c => c.allowWater === true), 'leaving through a flooded porch uses allowWater')
   assert.ok(!waterguardInside(f.world.origin, f.getFeet()))
 })
+
+// Live 2026-12-04 09:03-09:15 JST (.local/incidents/inside-0902-0915.log): leaveHome and approachHome
+// stripped walk's second options argument, dropping allowWater when crossing the flooded porch.
+test('leaveHome and approachHome forward allowWater when crossing a flooded porch', async () => {
+  const { leaveHome } = require('../src/modes/house/leave-home')
+  const f = fixture(0)
+  for (let x = f.world.origin.x + 12; x <= f.world.origin.x + 15; x++) {
+    for (let z = f.world.origin.z + 12; z <= f.world.origin.z + 14; z++) {
+      f.world.set({ x, y: f.world.origin.y + 1, z }, received('flowing_water', { liquid_depth: 3 }))
+    }
+  }
+  const walkCalls = []
+  const walk = async (to, opts) => {
+    walkCalls.push({ to: { ...to }, allowWater: opts?.allowWater === true })
+    const b = f.world.getBlock(Math.floor(to.x), Math.floor(to.y), Math.floor(to.z))
+    if (/water/.test(b?.name ?? '') && opts?.allowWater !== true) return false
+    f.setFeet({ ...to })
+    return true
+  }
+  const furnace = f.world.steps.find(step => step.item === 'furnace')
+  const ctx = {
+    ...f.args,
+    shared: { playerHouse: { origin: f.world.origin } },
+    cancelled: () => false,
+    operations: { quarry: { travelStatus: () => ({ busy: false }) }, interactions: { useDoor: async () => true } },
+    runtime: { mineLadderMove: async () => ({ status: 'completed', serverConfirmed: true }) },
+    hands: { walk, block: f.world.getBlock, feet: f.getFeet, useBlock: f.args.useBlock, approach: async target => { f.setFeet({ x: target.x + 0.5, y: target.y, z: target.z - 0.5 }); return true }, why: () => null },
+    log: () => {}
+  }
+
+  assert.equal(await approachHome(ctx, furnace.position, { open: false }), true)
+  assert.ok(walkCalls.some(c => c.allowWater === true), 'approachHome forwards allowWater to hands.walk')
+
+  walkCalls.length = 0
+  f.setFeet({ ...f.layout.inner.inside })
+  assert.equal(await leaveHome(ctx, { origin: f.world.origin }), true)
+  assert.ok(walkCalls.some(c => c.allowWater === true), 'leaveHome forwards allowWater to hands.walk')
+  assert.ok(!waterguardInside(f.world.origin, f.getFeet()))
+})
