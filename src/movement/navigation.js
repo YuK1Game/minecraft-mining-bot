@@ -207,8 +207,8 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
       // chest in the waterguard's aisle, feet (15327.556, 80, 11511.2976) reached 0.0024 into the chest's column, the
       // origin was proved neither full nor partial, and every walk sent no input for 18 minutes (live 2026-12-05
       // 00:12-00:30 JST). Such an origin is now a stable partial one, and the route's recenter steps off it.
-      if (Math.min(position.x + HALF_WIDTH, x + 1) - Math.max(position.x - HALF_WIDTH, x) < FOOTPRINT_GRAZE ||
-        Math.min(position.z + HALF_WIDTH, z + 1) - Math.max(position.z - HALF_WIDTH, z) < FOOTPRINT_GRAZE) continue
+      const grazed = Math.min(position.x + HALF_WIDTH, x + 1) - Math.max(position.x - HALF_WIDTH, x) < FOOTPRINT_GRAZE ||
+        Math.min(position.z + HALF_WIDTH, z + 1) - Math.max(position.z - HALF_WIDTH, z) < FOOTPRINT_GRAZE
       // For explicit partialRecenter / partialDrop connectors (not wall-skin excuses),
       // allow upper slabs (1x1 top at y + 1) and shaft ladders adjacent to real contact.
       if (allowTopSurface && support.name === 'ladder') continue
@@ -223,7 +223,10 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         Math.abs(support.shapes[0][3] - 1) <= 1e-9 &&
         Math.abs(support.shapes[0][4] - 1) <= 1e-9 &&
         Math.abs(support.shapes[0][5] - 1) <= 1e-9
-      if (!fullTop || Math.abs(y + 1 - position.y) > CONTACT_EPSILON) return false
+      if (!fullTop || Math.abs(y + 1 - position.y) > CONTACT_EPSILON) {
+        if (grazed) continue
+        return false
+      }
       contact = true
     }
     return contact
