@@ -426,3 +426,57 @@ test('part way down and diagonal to the ladder, the Bot walks to the cell beside
   assert.ok(Math.abs(w.feet().x - side.x - 0.5) <= 0.3 && Math.abs(w.feet().z - side.z - 0.5) <= 0.5, 'beside the ladder now')
   assert.notEqual(out.code, 'LADDER_LANDING_NOT_ADJACENT')
 })
+
+// Live 2026-12-04 20:32-20:52 JST: in a diamond-direct shaft with ladders installed from the dug floor up to Y15
+// and unladdered air at Y16+, feet resting at y=15.961 on the top placed rung blocked descent with
+// LADDER_CONTINUITY_UNCONFIRMED for 20+ minutes.
+test('ensureShaft descends from near the top of the highest placed rung when the cell above is still unladdered air', async t => {
+  const w = createMineWorld(t), shaft = w.plan.shaft
+  w.branch.request = { resource: 'diamond', targetHeld: 3, layer: 'lower', requester: 'test' }
+  w.branch.shaft = { depth: shaft.topY, entry: true, landings: {} }
+  w.put({ ...shaft.ladder.support, y: shaft.topY }, 'cobblestone')
+  w.put({ x: shaft.ladder.x, y: shaft.topY, z: shaft.ladder.z }, 'ladder', { facing_direction: shaft.ladder.face })
+  for (let y = 66; y <= shaft.topY - 1; y++) w.put({ x: shaft.ladder.x, y, z: shaft.ladder.z }, 'air')
+  for (let y = 62; y <= 65; y++) w.put({ x: shaft.ladder.x, y, z: shaft.ladder.z }, 'ladder', { facing_direction: shaft.ladder.face })
+  let heldFeet = { x: shaft.ladder.x + 0.5125, y: 65.9612, z: shaft.ladder.z + 0.4951 }
+  w.ctx.getFeet = () => heldFeet ? { ...heldFeet } : w.feet()
+  const moveLadder = w.ctx.runtime.mineLadderMove
+  w.ctx.runtime.mineLadderMove = async request => {
+    const res = await moveLadder(request)
+    if (res.serverConfirmed) heldFeet = null
+    return res
+  }
+
+  const out = await ensureShaft(w.ctx, w.branch, 'lower')
+  assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
+  assert.equal(w.branch.shaft.landings.lower, true)
+  assert.equal(w.climbs[0].from.y, 65.9612)
+  assert.equal(w.climbs[0].to.y, 62)
+})
+
+// Live 2026-12-04 20:31:42 JST: while climbing out of a diamond-direct shaft, feet at y=15.961 matched the unbuilt
+// upper layer height (Y16) and leaveMine tried to walkLayer to upper's unbuilt stone landing (MINE_ROUTE_UNKNOWN).
+test('leaveMine from the ladder column at an unbuilt layer height installs remaining rungs instead of walking to that landing', async t => {
+  const w = createMineWorld(t), shaft = w.plan.shaft
+  w.branch.request = { resource: 'diamond', targetHeld: 3, layer: 'lower', requester: 'test' }
+  w.branch.shaft = { depth: shaft.topY, entry: true, landings: {} }
+  w.put({ ...shaft.ladder.support, y: shaft.topY }, 'cobblestone')
+  w.put({ x: shaft.ladder.x, y: shaft.topY, z: shaft.ladder.z }, 'ladder', { facing_direction: shaft.ladder.face })
+  for (let y = 66; y <= shaft.topY - 1; y++) w.put({ x: shaft.ladder.x, y, z: shaft.ladder.z }, 'air')
+  for (let y = 62; y <= 65; y++) w.put({ x: shaft.ladder.x, y, z: shaft.ladder.z }, 'ladder', { facing_direction: shaft.ladder.face })
+  let heldFeet = { x: shaft.ladder.x + 0.5125, y: 65.9612, z: shaft.ladder.z + 0.4951 }
+  w.ctx.getFeet = () => heldFeet ? { ...heldFeet } : w.feet()
+  const moveLadder = w.ctx.runtime.mineLadderMove
+  w.ctx.runtime.mineLadderMove = async request => {
+    const res = await moveLadder(request)
+    if (res.serverConfirmed) heldFeet = null
+    return res
+  }
+
+  const out = await leaveMine(w.ctx, w.branch)
+  assert.equal(out.status, 'completed', JSON.stringify(out))
+  assert.equal(w.feet().y, shaft.topY)
+  for (let y = 62; y <= shaft.topY; y++) {
+    assert.equal(w.getBlock(shaft.ladder.x, y, shaft.ladder.z).name, 'minecraft:ladder')
+  }
+})

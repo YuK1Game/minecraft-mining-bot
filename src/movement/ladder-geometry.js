@@ -147,7 +147,12 @@ function ladderPlan (request, getBlock, physics) {
     return Math.hypot(p.x - centre.x, p.z - centre.z) > 0.1 && halfStep > 0.001 && halfStep <= 0.55 && landingAt(getBlock, physics, { ...centre, y }) ? y : p.y
   }
   const climbFromY = columnLevel(fromCell), climbToY = columnLevel(to)
-  const minY = Math.floor(Math.min(climbFromY, climbToY) + 1e-5), maxY = Math.ceil(Math.max(climbFromY, climbToY) - 1e-5)
+  // A body already on a verified rung inside the column (midLadder) occupies rung Math.floor(from.y + 1e-7),
+  // not the air cell above it when feet sit near the top of that rung (e.g. y=15.961 descending to y=-13 while
+  // y=16 is still unladdered air during shaft construction: live 2026-12-04 20:32-20:52 JST).
+  const fromRungY = midLadder ? Math.floor(from.y + 1e-7) : climbFromY
+  const toRungY = targetOnLadder ? Math.floor(to.y + 1e-7) : climbToY
+  const minY = Math.floor(Math.min(fromRungY, toRungY) + 1e-5), maxY = Math.ceil(Math.max(fromRungY, toRungY) - 1e-5)
   // One lost rung may be dropped through on the way down, to mend it from the rung below (mine-shaft.js): the cell is
   // received air between two rungs of the same face, so the fall is one block onto the ladder (live 2026-11-29 14:30
   // JST, the rung and its wall at Y65 gone; the wall could not be seen from Y66 through that ladder's own plate).

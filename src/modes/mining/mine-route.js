@@ -217,7 +217,7 @@ async function walkLayer (ctx, branch, layer, target) {
 async function reachLayer(ctx,branch,layer){
   const plan=branch.plan,target=plan.shaft.landings.find(p=>p.layer===layer)
   if(!target || !branch.shaft?.landings?.[layer])return blocked('MINE_LANDING_UNKNOWN','採掘層の踊り場を先に施工します。')
-  const feet=ctx.getFeet(),current=insideMine(ctx,branch) && plan.layers.find(p=>Math.abs(feet.y-(p.y-0.5))<0.15 || Math.abs(feet.y-p.y)<0.15)
+  const feet=ctx.getFeet(),current=insideMine(ctx,branch) && plan.layers.find(p=>branch.shaft?.landings?.[p.id] && (Math.abs(feet.y-(p.y-0.5))<0.15 || Math.abs(feet.y-p.y)<0.15))
   if(current?.id===layer)return walkCell(ctx,branch,feet,'mine_layer_position')
   if(current){const landing=plan.shaft.landings.find(p=>p.layer===current.id),walked=await walkLayer(ctx,branch,current.id,landing.stand);if(!received(walked))return walked}
   else if(insideMine(ctx,branch)){
@@ -261,7 +261,8 @@ async function leaveMine(ctx,branch){
     // still in the opening. Verify the supported exit waypoint in that case.
     return atShaftTop ? walkCell(ctx,branch,plan.shaft.approach,'mine_exit') : {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
   }
-  const current=plan.layers.find(p=>Math.abs(feet.y-(p.y-0.5))<0.15 || Math.abs(feet.y-p.y)<0.15)
+  const inLadderColumn=Math.floor(feet.x)===plan.shaft.ladder.x && Math.floor(feet.z)===plan.shaft.ladder.z
+  const current=!inLadderColumn && plan.layers.find(p=>branch.shaft?.landings?.[p.id] && (Math.abs(feet.y-(p.y-0.5))<0.15 || Math.abs(feet.y-p.y)<0.15))
   if(current){const landing=plan.shaft.landings.find(p=>p.layer===current.id),out=await walkLayer(ctx,branch,current.id,landing.stand);if(!received(out))return out}
   else if(feet.y>=plan.shaft.topY-0.2)return {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
   // If exiting mid-descent (e.g. inventory full at 35/36 during direct-down digging, live 2026-11-27 16:46 JST at y=-1),
