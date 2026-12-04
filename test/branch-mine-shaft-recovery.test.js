@@ -559,7 +559,8 @@ test('ensureShaft finishes an unbuilt upper landing via midLadderStop when the s
     assert.ok(['partial', 'completed'].includes(out.status), JSON.stringify(out))
   }
   assert.equal(w.branch.shaft.landings.lower, true)
-  assert.equal(w.branch.shaft.depth, 62)
+  // The lower landing stands at y59.5; per-cell rungs dig the shaft to its floor at y60.
+  assert.equal(w.branch.shaft.depth, 60)
   assert.equal(w.branch.shaft.landings.upper, undefined)
 
   w.setFeet(shaft.approach)
@@ -584,7 +585,9 @@ test('ensureShaft finishes an unbuilt upper landing via midLadderStop when the s
 
   const upperPlaces = w.places.slice(placesBefore)
   assert.ok(upperPlaces.length >= 2, JSON.stringify(upperPlaces))
-  assert.ok(upperPlaces.every(p => p.holdSneak === true), JSON.stringify(upperPlaces))
+  // Floor and seal blocks are placed while hanging on the rung; the torch comes after the side step onto the landing.
+  const fromLadder = upperPlaces.filter(p => p.name !== 'minecraft:torch')
+  assert.ok(fromLadder.length >= 1 && fromLadder.every(p => p.holdSneak === true), JSON.stringify(upperPlaces))
 })
 
 test('ensureShaft resumes an interrupted upper landing from the ladder rung without re-descending', async t => {
@@ -604,6 +607,8 @@ test('ensureShaft resumes an interrupted upper landing from the ladder rung with
   assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
   assert.equal(w.branch.shaft.landings.upper, true)
   const addedClimbs = w.climbs.slice(climbsBefore)
-  assert.equal(addedClimbs.filter(c => c.midLadderStop === true).length, 0, JSON.stringify(addedClimbs))
+  // setFeet lets the hanging body slide a few rungs (no sneak in the fixture); the resume may climb back to the
+  // landing rung, but never goes down toward the lower layer again.
+  assert.ok(addedClimbs.every(c => c.to.y >= upperLanding.stand.y), JSON.stringify(addedClimbs))
   assert.deepEqual(addedClimbs.at(-1).to, upperLanding.stand)
 })

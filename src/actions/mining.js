@@ -142,7 +142,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
   if (verifyOwnedShulker !== null && typeof verifyOwnedShulker !== 'function') throw new Error('Owned-shulker verification must be an explicit callback')
   if (verifyOwnedStation !== null && typeof verifyOwnedStation !== 'function') throw new Error('Owned-station verification must be an explicit callback')
   if (verifyOwnedWaterguardTemporary !== null && typeof verifyOwnedWaterguardTemporary !== 'function') throw new Error('Waterguard temporary verification must be an explicit callback')
-  let timer = null
+  let timer = null, ladderSneak = false
   let activeInput = null
   let expected = null
   let origin = null
@@ -450,7 +450,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
   function stop (reason = '停止しました。', phase = 'stopped') {
     if (timer) clearInterval(timer)
     timer = null
-    activeInput?.setStationarySneak?.(false)
+    if (ladderSneak) { ladderSneak = false; activeInput?.setStationarySneak?.(false) }
     activeInput?.stop()
     activeInput = null
     status.phase = phase
@@ -468,7 +468,8 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     expected = validate(target, getState())
     status.activeTarget = { ...target }
     startedBlockAt = now()
-    activeInput.setStationarySneak?.(target.onLadder === true)
+    // Only a dig while hanging on a ladder holds sneak; ordinary digs leave the input stream untouched.
+    if (target.onLadder === true) { activeInput.setStationarySneak?.(true); ladderSneak = true }
     activeInput.lookAt(expected.aim.point)
     activeInput.start()
     // A bed's top face is 9/16 high (live 2026-11-17 12:08 JST: its top-face hit
