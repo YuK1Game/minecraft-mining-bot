@@ -91,6 +91,11 @@ function targetList (targets) {
     } else if (position.accessPreparation === 'mine_gravel') {
       // Planned branch mine: top-exposed natural gravel cleared top-down (hazard checks still enforce no gravel above).
       Object.assign(target, { accessPreparation: 'mine_gravel', expectedName: 'minecraft:gravel', expectedRuntimeId: position.expectedRuntimeId ?? null })
+    } else if (position.accessPreparation === 'mine_floor') {
+      // Planned branch mine: the corridor's own floor slab lifted off an ore under it and laid again after
+      // (mine-excavate.js `sealsNothing` checked it holds nothing back).
+      if (typeof position.expectedName !== 'string' || !/^minecraft:[a-z0-9_]+_slab$/.test(position.expectedName)) throw new Error('Mine floor lifting needs the received slab name')
+      Object.assign(target, { accessPreparation: 'mine_floor', expectedName: position.expectedName, expectedRuntimeId: position.expectedRuntimeId ?? null })
     } else if (position.accessPreparation === 'hand_dig') {
       // The player's climb with every pickaxe worn out: plain rock by hand,
       // slowly and without a drop (checked in validate).
@@ -346,6 +351,9 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     if (target.accessPreparation === 'house_sand' && !houseSand) throw new Error(`砂だけを掘ります: ${name}`)
     const mineGravel = target.accessPreparation === 'mine_gravel' && name === 'gravel' && !block.protected && !block.protectionSource && !isProtected(target, state, block)
     if (target.accessPreparation === 'mine_gravel' && !mineGravel) throw new Error(`採掘場の砂利だけを掘ります: ${name}`)
+    const mineFloor = target.accessPreparation === 'mine_floor' && /_slab$/.test(name) && block.name === target.expectedName && (target.expectedRuntimeId == null || block.runtimeId === target.expectedRuntimeId) && !block.protected && !block.protectionSource && !isProtected(target, state, block)
+    if (target.accessPreparation === 'mine_floor' && !mineFloor) throw new Error(`採掘場の床の半ブロックだけを外します: ${name}`)
+    if (mineFloor && pickTier(state) < 1) throw new Error(`適切なツルハシの装備を確認できません: ${name}`)
     const stronghold = target.accessPreparation === 'stronghold_access'
     if (stronghold && (state.dimension !== 'overworld' || block.name !== target.expectedName || block.runtimeId !== target.expectedRuntimeId || pickTier(state) < 1 || block.protected || block.protectionSource || isProtected(target, state, block))) throw Error('要塞の対象・ツルハシを再確認しています。')
     const endTarget = target.accessPreparation === 'end_expedition'
@@ -367,7 +375,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     const levelling = (levelRule?.kind === 'dig' || levelRule && (plotTree || name === 'torch' || ownTable)) && block.name === target.expectedName && block.protected !== true && !block.protectionSource && !isProtected(target, state, block)
     if (target.accessPreparation === 'site_levelling' && !levelling) throw new Error(`整地では掘らないブロックです: ${name}（${levelRule?.kind === 'dig' || plotTree || name === 'torch' || ownTable ? '保護されているか、受信した種類が変わりました' : levelRule?.reason ?? '不明'}）`)
     if (levelling && levelRule.needs === 'pickaxe' && pickTier(state) < levelRule.tier) throw new Error(`適切なツルハシの装備を確認できません: ${name}`)
-    if (!farmHarvest && !endTarget && !quarry && !levelling && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
+    if (!farmHarvest && !endTarget && !quarry && !levelling && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel && !mineFloor) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
     if (clearance && (block.name !== 'minecraft:stone' || block.runtimeId !== target.expectedRuntimeId || block.protected === true || block.protectionSource || block.natural === false || isProtected(target, state, block))) throw new Error('Stone clearance target changed or is protected')
     const handDig = target.accessPreparation === 'hand_dig'
     if (handDig && !HAND_ROCK.has(name)) throw new Error(`素手で掘るのは普通の石だけです: ${name}`)

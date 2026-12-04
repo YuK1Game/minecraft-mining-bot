@@ -110,7 +110,7 @@ const frontierOf = (ctx,cells,y) => cells.clear.filter(p=>p.y===y && openColumn(
 // candidate in the same bounded pocket geometry used for ordinary digging.
 function observedVeinStep (ctx,branch,steps,progress,{allOres=true,near:nearM=NEAR_SECTIONS_M}={}) {
   const feet=ctx.getFeet(),plan=branch.plan,request=branch.request
-  if(!feet || !progress.cursor || fillCount(ctx)<2)return null
+  if(!feet || !progress.cursor || fillCount(ctx)<2 || veinBrake(ctx).resting())return null
   const distance=stand=>Math.hypot(stand.x-feet.x,stand.z-feet.z)
   const finished=steps.slice(0,progress.cursor)
     .filter((step,index)=>step.kind!=='storage' && !progress.blocked?.some(span=>index>=span.fromCursor && index<span.toCursor))
@@ -133,6 +133,27 @@ function observedVeinStep (ctx,branch,steps,progress,{allOres=true,near:nearM=NE
 }
 
 const FAR_SECTIONS=8
+
+// Ore after ore that the vein could not take sends the Bot back to the corridor for a while. Each ore rests on its own
+// for five minutes (supply-cell-rest.js), but with eight of them refused in turn the rest ran out before the round did:
+// 23 rounds of walk, refusal and refill and nothing dug, 08:26-08:41 JST 2026-12-05 (a floor slab refused 7 times,
+// 「理由不明」 18 times). VEIN_BRAKE_MISSES misses with no ore taken in between rest every observed vein for
+// VEIN_BRAKE_MS; the corridor goes on meanwhile, and one ore taken clears the count.
+const VEIN_BRAKE_MISSES=4,VEIN_BRAKE_MS=10*60000
+function veinBrake (ctx) {
+  const now=()=>(ctx.now?.()??Date.now()),held=ctx.shared?(ctx.shared.mineVeinBrake??={misses:0,until:0}):{misses:0,until:0}
+  return {
+    resting:()=>held.until>now(),
+    taken:()=>{held.misses=0;held.until=0},
+    miss:()=>{
+      if(held.until>now())return
+      if(++held.misses<VEIN_BRAKE_MISSES)return
+      held.misses=0;held.until=now()+VEIN_BRAKE_MS
+      ctx.log?.(`採掘場: 鉱脈の回収が${VEIN_BRAKE_MISSES}回続けて失敗したため、${VEIN_BRAKE_MS/60000}分間は坑道掘りを進めます。`)
+    }
+  }
+}
+const veinMiss=(ctx,ore)=>{cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance);veinBrake(ctx).miss()}
 function sectionOre (ctx,branch,sections,request,{allOres}) {
   for(const cells of sections){
     const frontier=frontierOf(ctx,cells,Math.ceil(cells.stand.y))
@@ -228,7 +249,7 @@ async function workVein (ctx,branch,cells=null) {
   const ore=candidates(ctx,branch,request.resource,vein.anchor)[0]
   if(!ore){vein.closing=true;return restoreVein(ctx,branch)}
   if(ore.underFloor){
-    const p={x:ore.x,y:ore.y,z:ore.z},floor=ore.floorCell,miss=()=>cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
+    const p={x:ore.x,y:ore.y,z:ore.z},floor=ore.floorCell,miss=()=>veinMiss(ctx,ore)
     if(fillCount(ctx)<vein.opened.length+1 || count(ctx,'cobblestone_slab')<1){vein.closing=true;return restoreVein(ctx,branch)}
     const beside=await walkCell(ctx,branch,{...centre(ore.stand),y:standY(at(ctx,{...ore.stand,y:ore.stand.y-1}),ore.stand.y)},'vein_frontier')
     if(!received(beside)){if(UNREACHED.has(beside?.code))miss();return beside}
@@ -245,13 +266,13 @@ async function workVein (ctx,branch,cells=null) {
       const out=await digCell(ctx,branch,cell,kind)
       if(!received(out)){if(!live(ctx))return stopped();miss();vein.closing=true;return out}
     }
-    vein.mined++
+    vein.mined++;veinBrake(ctx).taken()
     vein.closing=true
     if(!await save(ctx,branch,scope(ctx)))return blocked('MINE_CHECKPOINT','鉱脈の回収結果を保存します。','owner_released')
     return {...results.partial('MINE_VEIN_ADVANCED',{progress:{mined:vein.mined}}),serverConfirmed:true}
   }
   if(ore.ceiling){
-    const p={x:ore.x,y:ore.y,z:ore.z},miss=()=>cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
+    const p={x:ore.x,y:ore.y,z:ore.z},miss=()=>veinMiss(ctx,ore)
     if(fillCount(ctx)<vein.opened.length+1){vein.closing=true;return restoreVein(ctx,branch)}
     const under=await walkCell(ctx,branch,{...centre(ore.stand),y:require('./mine-common').standY(at(ctx,{...ore.stand,y:ore.stand.y-1}),ore.stand.y)},'vein_frontier')
     if(!received(under)){if(UNREACHED.has(under?.code))miss();return under}
@@ -264,7 +285,7 @@ async function workVein (ctx,branch,cells=null) {
       vein.closing=true
       return out
     }
-    vein.mined++
+    vein.mined++;veinBrake(ctx).taken()
     if(!await save(ctx,branch,scope(ctx)))return blocked('MINE_CHECKPOINT','鉱脈の回収結果を保存します。','owner_released')
     return {...results.partial('MINE_VEIN_ADVANCED',{progress:{mined:vein.mined}}),serverConfirmed:true}
   }
@@ -277,7 +298,7 @@ async function workVein (ctx,branch,cells=null) {
   // A two-high pocket gives the drops a reachable stand. Its floor is mined only as the ore the pocket was opened for
   // (floorOre), from the stand beside it.
   if(!solid(at(ctx,floor)) || !isMineNaturalBlock(at(ctx,floor)) || [base,head].some(p=>!open(at(ctx,p)) && !veinCell(branch.plan,p,at(ctx,p)) && classifyMineCell(branch.plan,p).protected)){
-    cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
+    veinMiss(ctx,ore)
     vein.closing=true
     return restoreVein(ctx,branch)
   }
@@ -287,12 +308,12 @@ async function workVein (ctx,branch,cells=null) {
   const approach=await walkCell(ctx,branch,to,'vein_frontier')
   // An ore whose stand the Bot cannot walk to rests (supply-cell-rest.js) and the next look takes another or closes the
   // pocket: the same refused walk stood at every look (live 2026-12-03 11:27 JST, (15286,49,11509), MINE_WALK_REFUSED).
-  if(!received(approach)){if(UNREACHED.has(approach?.code))cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance);return approach}
+  if(!received(approach)){if(UNREACHED.has(approach?.code))veinMiss(ctx,ore);return approach}
   for(const p of [head,base]){
     if(open(at(ctx,p)))continue
     const checked=inspectDig(ctx,p,branch,'vein')
     if(checked.code){
-      cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
+      veinMiss(ctx,ore)
       vein.closing=true
       return restoreVein(ctx,branch)
     }
@@ -307,14 +328,14 @@ async function workVein (ctx,branch,cells=null) {
     const out=await digCell(ctx,branch,p,'vein')
     if(!received(out)){
       if(!live(ctx))return stopped()
-      cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
+      veinMiss(ctx,ore)
       vein.closing=true
       return out
     }
-    vein.mined++
+    vein.mined++;veinBrake(ctx).taken()
   }
   if(ore.floorOre){
-    const under={x:ore.x,y:ore.y,z:ore.z},miss=()=>cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
+    const under={x:ore.x,y:ore.y,z:ore.z},miss=()=>veinMiss(ctx,ore)
     if(!solid(at(ctx,{...under,y:under.y-1})) || inspectDig(ctx,under,branch,'vein').code){miss();vein.closing=true;return restoreVein(ctx,branch)}
     if(!vein.opened.some(old=>key(old)===key(under)))vein.opened.push(under)
     const out=await digCell(ctx,branch,under,'vein')
@@ -324,7 +345,7 @@ async function workVein (ctx,branch,cells=null) {
       vein.closing=true
       return out
     }
-    vein.mined++
+    vein.mined++;veinBrake(ctx).taken()
     // The drop lies in the ore's own cell, half a block under the corridor's slab: into it and back to the stand. The
     // pocket's column is not a stand for the next pocket (its floor is open until the vein is closed).
     const down=await walkCell(ctx,branch,{...centre(base),y:under.y},'vein_collect')
@@ -341,4 +362,4 @@ async function workVein (ctx,branch,cells=null) {
   return {...results.partial('MINE_VEIN_ADVANCED',{progress:{mined:vein.mined}}),serverConfirmed:true}
 }
 
-module.exports={workVein,restoreVein,observedVeinStep,candidates,ORES,FAR_SECTIONS}
+module.exports={workVein,restoreVein,observedVeinStep,candidates,ORES,FAR_SECTIONS,veinBrake,VEIN_BRAKE_MISSES,VEIN_BRAKE_MS}

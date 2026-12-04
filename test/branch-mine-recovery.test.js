@@ -5,7 +5,7 @@ const {createMineWorld}=require('./helpers/branch-mine-world')
 const {createMineGeometry,mineSteps,stepCells}=require('../src/modes/mining/mine-geometry')
 const {createMineState}=require('../src/modes/mining/mine-state')
 const {requestMine,minePackRoom}=require('../src/modes/mining/mine-controller')
-const {workVein}=require('../src/modes/mining/mine-veins')
+const {workVein,veinBrake,VEIN_BRAKE_MISSES,VEIN_BRAKE_MS}=require('../src/modes/mining/mine-veins')
 const {createDragonSupplies}=require('../src/modes/dragon-supplies')
 const {ensureShaft}=require('../src/modes/mining/mine-shaft')
 const {reachLayer,walkLayer}=require('../src/modes/mining/mine-route')
@@ -740,4 +740,26 @@ test('an ore under a finished corridor floor slab is taken; the cell is filled a
   assert.equal(held(w,'diamond'),1)
   assert.ok(['minecraft:cobblestone','minecraft:cobbled_deepslate'].includes(w.getBlock(ore.x,ore.y,ore.z).name),w.getBlock(ore.x,ore.y,ore.z).name)
   assert.equal(w.getBlock(floor.x,floor.y,floor.z).name,'minecraft:cobblestone_slab')
+  // The mining check digs no slab unless asked for this one by name (live 2026-12-05 08:26-08:41 JST).
+  const lifted=w.digs.findLast(d=>d.target.x===floor.x && d.target.y===floor.y && d.target.z===floor.z)
+  assert.equal(lifted?.target.accessPreparation,'mine_floor')
+  assert.equal(lifted?.target.expectedName,'minecraft:cobblestone_slab')
+})
+
+// Live 2026-12-05 08:26-08:41 JST: eight ores refused in turn, each resting five minutes, kept the Bot in 23 rounds of
+// walk and refill with nothing dug and the corridor never continued.
+test('ore after ore refused rests every observed vein for a while; one ore taken clears the count',()=>{
+  const lines=[];let clock=0
+  const ctx={shared:{},now:()=>clock,log:line=>lines.push(line)}
+  const brake=veinBrake(ctx)
+  for(let i=0;i<VEIN_BRAKE_MISSES-1;i++)brake.miss()
+  assert.equal(brake.resting(),false)
+  brake.taken()
+  for(let i=0;i<VEIN_BRAKE_MISSES-1;i++)brake.miss()
+  assert.equal(brake.resting(),false,'a taken ore cleared the count')
+  brake.miss()
+  assert.equal(veinBrake(ctx).resting(),true)
+  assert.equal(lines.filter(line=>/坑道掘りを進めます/.test(line)).length,1)
+  clock+=VEIN_BRAKE_MS-1;assert.equal(brake.resting(),true)
+  clock+=1;assert.equal(brake.resting(),false)
 })

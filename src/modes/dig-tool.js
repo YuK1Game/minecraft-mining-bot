@@ -21,6 +21,10 @@ const ROCK = Object.freeze({ kind: 'dig', tool: 'pickaxe', needs: 'pickaxe', tie
 // tools do not clog inventory. Diamond/netherite (tier >= 4) keep 2 uses.
 const DISPOSABLE_MAX_TIER = 3
 const KEEP = { reserveMinUses: 2, disposableMaxTier: DISPOSABLE_MAX_TIER }
+// A rock slab (the mine's corridor floor, lifted off an ore under it: mine-excavate.js `liftFloor`) has no dig rule
+// of its own; it is rock to the pickaxe and drops nothing without one.
+const ROCK_SLAB = /^(?:minecraft:)?(?:cobblestone|cobbled_deepslate|stone|smooth_stone|stone_brick|deepslate_brick|deepslate_tile|polished_deepslate)_slab$/
+const ruleOf = name => ROCK_SLAB.test(name ?? '') ? ROCK : blockRule(name)
 
 // items: inventory rows with the received durability. name: the block's name, or nothing for plain rock.
 // hand: the row in the hand, when known. A working pickaxe of the chosen tier that is already there stays: of two
@@ -29,7 +33,7 @@ const KEEP = { reserveMinUses: 2, disposableMaxTier: DISPOSABLE_MAX_TIER }
 function digTool (items, name = null, hand = null) {
   let wanted = ROCK
   if (name) {
-    const rule = blockRule(name)
+    const rule = ruleOf(name)
     if (rule?.kind !== 'dig') return null
     if (rule.needs === 'pickaxe') wanted = { ...rule, ore: false }
     else if (rule.needs) return null
@@ -42,7 +46,7 @@ function digTool (items, name = null, hand = null) {
 }
 
 // True for a block that only a pickaxe mines (rock, ore); false for one a bare hand digs as well (dirt, grass).
-const toolNeeded = name => { const rule = blockRule(name); return rule?.kind === 'dig' && rule.needs === 'pickaxe' }
+const toolNeeded = name => { const rule = ruleOf(name); return rule?.kind === 'dig' && rule.needs === 'pickaxe' }
 
 // What a stone pickaxe is made of, for the expedition to make one for digging (dragon-supplies.js).
 const STONE_TIER = 2

@@ -41,7 +41,7 @@ function inspectDig (ctx, target, branch = null, kind = null) {
   const onLadder = kind === 'landing' && !!feet &&
     at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y + 0.01), z: Math.floor(feet.z) })?.name === 'minecraft:ladder' &&
     !solid(at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y - 0.01), z: Math.floor(feet.z) }))
-  return { clear: false, ...(clearEntryPlant ? { clearEntryPlant: true } : {}), ...(clearMineGravel ? { clearMineGravel: true } : {}), ...(shaftDescent ? { shaftDescent: true } : {}), ...(onLadder ? { onLadder: true } : {}) }
+  return { clear: false, ...(lift && kind === 'vein_floor' ? { liftFloor: true } : {}), ...(clearEntryPlant ? { clearEntryPlant: true } : {}), ...(clearMineGravel ? { clearMineGravel: true } : {}), ...(shaftDescent ? { shaftDescent: true } : {}), ...(onLadder ? { onLadder: true } : {}) }
 }
 
 // An open neighbour may be the mine's corridor, a torch of it, or a cell this vein itself opened.
@@ -57,6 +57,9 @@ function sealsNothing (ctx, plan, target, opened = []) {
 function digTarget (target, block, checked) {
   if (checked?.clearEntryPlant) return { ...target, accessPreparation: 'quarry', expectedName: block.name, expectedRuntimeId: block.runtimeId ?? null }
   if (checked?.clearMineGravel) return { ...target, accessPreparation: 'mine_gravel', expectedName: block.name, expectedRuntimeId: block.runtimeId ?? null }
+  // The corridor's own floor slab over an ore: the mining check digs no slab on its own (「自動採掘の対象外」 seven times,
+  // live 2026-12-05 08:26-08:41 JST), only this one received block.
+  if (checked?.liftFloor) return { ...target, accessPreparation: 'mine_floor', expectedName: block.name, expectedRuntimeId: block.runtimeId ?? null }
   if (checked?.shaftDescent) return { ...target, accessPreparation: 'shaft_descent', expectedName: block.name, expectedRuntimeId: block.runtimeId ?? null }
   if (checked?.onLadder) return { ...target, onLadder: true }
   return target

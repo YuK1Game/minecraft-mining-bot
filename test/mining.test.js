@@ -76,6 +76,24 @@ test('glowing redstone ore is the same ore: an iron pickaxe mines it, a stone on
   }
 })
 
+// Live 2026-12-05 08:26-08:41 JST: the corridor's floor slab over a diamond was refused 「自動採掘の対象外です: cobblestone_slab」.
+test('the mine floor slab is lifted only when asked for by name, with a pickaxe in the hand', () => {
+  const { mining, state, set, target } = fixture()
+  set(target, 'cobblestone_slab', 5)
+  state.selectedSlot = 0
+  state.heldItem = { name: 'minecraft:stone_pickaxe' }
+  assert.equal(mining.preview([target]).ready, false, 'an ordinary request leaves slabs alone')
+  const lift = { ...target, accessPreparation: 'mine_floor', expectedName: 'minecraft:cobblestone_slab', expectedRuntimeId: 5 }
+  assert.equal(mining.preview([lift]).ready, true, JSON.stringify(mining.preview([lift]).errors))
+  assert.equal(mining.preview([{ ...lift, expectedRuntimeId: 6 }]).ready, false, 'a changed block stops')
+  state.heldItem = { name: 'minecraft:cobblestone' }
+  assert.equal(mining.preview([lift]).ready, false, 'no pickaxe, no lift')
+  state.heldItem = { name: 'minecraft:stone_pickaxe' }
+  set(target, 'stone', 5)
+  assert.equal(mining.preview([{ ...lift, expectedRuntimeId: null }]).ready, false, 'only the slab')
+  assert.throws(() => mining.preview([{ ...target, accessPreparation: 'mine_floor', expectedName: 'minecraft:stone' }]), /slab/)
+})
+
 test('quarry tools may make the final safe use at remaining two but never start with the last one', () => {
   const f = fixture()
   f.set(f.target, 'stone')
