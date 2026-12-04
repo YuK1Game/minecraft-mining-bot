@@ -317,7 +317,11 @@ function createMineSupplies (ctx, actions, storage) {
       return craftAtTable(name, batches)
     }
     if (name === 'cobblestone_slab') {
-      const batches = Math.min(8, Math.ceil((amount - have(name)) / 6))
+      // The slabs the cobblestone in hand makes are made first: two short of the eighth batch, the Bot walked the house
+      // for surface stone with no way to it, eleven times in three minutes, 「cobblestone 22/24」 (live 2026-12-05
+      // 01:24-01:27 JST). Seven batches are 42 slabs, over the 12 that end the refill (mine-needs.js).
+      const wanted = Math.min(8, Math.ceil((amount - have(name)) / 6)), spare = Math.floor((have('cobblestone') - needs.cobblestone) / 3)
+      const batches = spare >= 1 ? Math.min(wanted, spare) : wanted
       if (have('cobblestone') < batches * 3 + needs.cobblestone) return acquire('cobblestone', batches * 3 + needs.cobblestone)
       return craftAtTable(name, batches)
     }

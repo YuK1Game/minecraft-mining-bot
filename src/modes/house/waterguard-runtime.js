@@ -484,6 +484,21 @@ async function runWaterguard (ctx, options = {}) {
       configured: prepared.toggles.filter(s => sight.current.has(s.id)).length, total: prepared.steps.length }
     if (state.done && sight.missing.length) { state.done = false; if (ctx.shared.playerHouse?.origin?.blueprint === model.ID) ctx.shared.playerHouse.done = false }
   }
+  // The finished base keeps none of the Bot's scaffold dirt (waterguard-scaffold-sweep.js): taken down whenever the Bot
+  // is at home, one block a step, through the levelling's own cut.
+  if (state.done && !options.urgentLeakOnly && near(ctx.getFeet(), state.origin)) {
+    const step = require('./waterguard-scaffold-sweep').nextLeftover(state.origin, ctx.getBlock, ctx.getFeet(), state.failures)
+    if (step) {
+      const out = await execute(ctx, { ...step, origin: state.origin, dependencies: [], expectedCells: [], look: null }, { origin: state.origin, beforeAction: log.beforeAction })
+      await log.afterAction(out)
+      if (out?.status === 'completed') {
+        delete state.failures[step.id]
+        return result(working('施工で積んだ仮の土ブロックを撤去しました。', 'WATERGUARD_SCAFFOLD_SWEEP'), 0)
+      }
+      state.failures[step.id] = { tries: Math.min(3, (state.failures[step.id]?.tries ?? 0) + 1), code: out?.code, at: Date.now() }
+      return result(waiting(out?.reason ?? '施工で積んだ仮の土ブロックへの足場と視線を確認します。', out?.code ?? 'WATERGUARD_SCAFFOLD_SWEEP_BLOCKED'))
+    }
+  }
   if (state.done) return null
   if (!options.urgentLeakOnly && state.operational && !state.adopted && !oldUsable && !phase.initial) {
     return result(await adoptWaterguard(ctx, state) ? working('新拠点の生活設備と復帰地点を保存しました。', 'WATERGUARD_OPERATIONAL') : waiting('新拠点のベッドと保存状態を確認しています。', 'WATERGUARD_ADOPT'))

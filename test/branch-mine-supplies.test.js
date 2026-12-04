@@ -145,3 +145,11 @@ test('a received final rung removes the ladder reserve from an unfinished landin
   assert.equal(supplyNeeds(f.plan, 'lower', { inventory: f.inv, getBlock: received(bottomY) }).ladder, 2)
   assert.equal(supplyNeeds(f.plan, 'lower', { inventory: f.inv, getBlock: received(null) }).ladder, 0)
 })
+
+// Live 2026-12-05 01:24-01:27 JST: 「cobblestone 22/24」 for eight slab batches, and the Bot walked the house for surface
+// stone with no way to it. The cobblestone in hand makes seven batches first.
+test('slab crafting uses the batches the carried cobblestone makes before gathering more', async () => {
+  const slabs = fixture([], { ladder: 64, cobblestone: 22, cobbled_deepslate: 64, cobblestone_slab: 0 })
+  await slabs.supplies.ensure(slabs.plan)
+  assert.equal(slabs.calls.some(call => call[0] === 'acquire' && call[1] === 'cobblestone'), false, JSON.stringify(slabs.calls))
+})
