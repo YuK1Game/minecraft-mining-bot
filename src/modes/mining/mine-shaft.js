@@ -305,11 +305,37 @@ async function sealShaftSides (ctx, branch, y) {
     const b = at(ctx, side)
     if (b?.known !== true) return observe(ctx, [side], '縦坑の横壁を受信します。')
     if (air(b)) {
+      // A side with nothing solid around it cannot be placed: the cell under it first when that one has a face,
+      // otherwise it is left open and the rung goes on. Live 2026-12-05 06:08-06:12 JST: the ground beside the shaft
+      // top dug away round (15360,73,11502), 「置く面になる受信済みの固いブロックがありません」 every step and the Bot held
+      // on the ladder at Y72 under the lost rung Y73, whose own wall had a face above and below.
+      const face = sideFace(ctx, side)
+      if (face === null) return observe(ctx, around(side).filter(p => at(ctx, p)?.known !== true), '縦坑の横壁のまわりを受信します。')
+      if (face === false) {
+        const below = { x: side.x, y: side.y - 1, z: side.z }
+        if (!air(at(ctx, below)) || sideFace(ctx, below) !== true) { noteOpenSide(ctx, side); continue }
+        const under = await fillCell(ctx, branch, below, 'shaft')
+        if (!received(under)) return under
+      }
       const sealed = await fillCell(ctx, branch, side, 'shaft')
       if (!received(sealed)) return sealed
     }
   }
   return filled()
+}
+
+const around = p => [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map(([dx, dy, dz]) => ({ x: p.x + dx, y: p.y + dy, z: p.z + dz }))
+// true: a received solid block touches the cell; false: every neighbour received and none solid; null: not yet known.
+function sideFace (ctx, p) {
+  let known = true
+  for (const q of around(p)) { const b = at(ctx, q); if (solid(b)) return true; if (b?.known !== true) known = false }
+  return known ? false : null
+}
+function noteOpenSide (ctx, side) {
+  const line = `採掘場: 縦坑の横壁 (${side.x}, ${side.y}, ${side.z}) は置く面がないため開けたまま、はしごを先に直します`
+  if (ctx.shared && ctx.shared.mineOpenSideSaid === line) return
+  if (ctx.shared) ctx.shared.mineOpenSideSaid = line
+  ctx.log?.(line)
 }
 
 async function installRungsUpward (ctx, branch, fromY, toY) {

@@ -627,3 +627,29 @@ test('leaveMine from a landing beside the column mends a rung lost near the top 
   assert.equal(out.status, 'completed', JSON.stringify(out))
   assert.equal(w.getBlock(lost.x, lost.y, lost.z).name, 'minecraft:ladder')
 })
+
+// Live 2026-12-05 06:08-06:12 JST: the ground round the shaft top dug away beside the lost rung Y73. Its open side
+// (15360,73,11502) touched nothing solid; 「置く面になる受信済みの固いブロックがありません」 every step, the Bot held on
+// the ladder at Y72 and the rung, whose own wall had a face above and below, was never mended.
+for (const deep of [false, true]) {
+  test(`a rung lost beside an open side with no face is mended; the side is sealed from below${deep ? ' or left open' : ''}`, async t => {
+    const w = createMineWorld(t), shaft = w.plan.shaft
+    await upper(w)
+    const y = shaft.topY - 3, column = { x: shaft.ladder.x, z: shaft.ladder.z }
+    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: column.x + dx, z: column.z + dz }))
+      .filter(p => !(p.x === shaft.ladder.support.x && p.z === shaft.ladder.support.z))
+    const side = sides.map(p => ({ ...p, y })).find(p => !shaft.landings.some(l => l.clear.some(c => key(c) === key(p))))
+    w.put({ ...column, y }, 'air')
+    w.put({ ...shaft.ladder.support, y }, 'air')
+    const dx = side.x - column.x, dz = side.z - column.z
+    const open = [side, { ...side, y: y + 1 }, { ...side, y: y - 1 }, { x: side.x + dx, y, z: side.z + dz }, { x: side.x + dz, y, z: side.z + dx }, { x: side.x - dz, y, z: side.z - dx }]
+    if (deep) open.push({ ...side, y: y - 2 }, { x: side.x + dx, y: y - 1, z: side.z + dz }, { x: side.x + dz, y: y - 1, z: side.z + dx }, { x: side.x - dz, y: y - 1, z: side.z - dx })
+    for (const p of open) w.put(p, 'air')
+    w.setFeet(topStand(w.plan))
+    let out
+    for (let i = 0; i < 6; i++) { out = await ensureShaft(w.ctx, w.branch, 'upper'); if (out.code === 'MINE_SHAFT_READY') break }
+    assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
+    assert.equal(w.getBlock(column.x, y, column.z).name, 'minecraft:ladder')
+    assert.equal(w.getBlock(side.x, y, side.z).boundingBox === 'block', !deep, w.getBlock(side.x, y, side.z).name)
+  })
+}
