@@ -5,7 +5,10 @@ const {constructionSupplies,builtWork}=require('./mine-needs')
 const {isSpentPickaxe}=require('../dig-tool')
 const {waterguardKeep}=require('../house/waterguard-carry')
 const bare=name=>String(name??'').replace(/^minecraft:/,'')
-const CARGO=/^(?:cobblestone|cobbled_deepslate|stone|deepslate|granite|diorite|andesite|tuff|calcite|dirt|gravel|flint|raw_iron|raw_gold|raw_copper|coal|diamond|redstone|lapis_lazuli|emerald)$/
+// What the branch mine digs goes to its chests and is taken out when it is needed (owner 2026-12-05 07:09 JST:
+// 「基本的にブランチマイニング時に掘れたものはチェストに預け、必要なときに取り出して使うようにして」), the rock of the
+// caves it cuts through included.
+const CARGO=/^(?:cobblestone|cobbled_deepslate|stone|deepslate|granite|diorite|andesite|tuff|calcite|dirt|gravel|flint|clay_ball|dripstone_block|pointed_dripstone|smooth_basalt|amethyst_shard|raw_iron|raw_gold|raw_copper|coal|diamond|redstone|lapis_lazuli|emerald)$/
 // Coal is kept for the torches: banked with the cargo, every torch refill climbed out, felled a tree and burnt the
 // logs to charcoal in a furnace made for it (live 2026-11-26 13:22 JST, one such trip about every 15 minutes).
 const RETAIN={cobblestone:64,cobbled_deepslate:16,torch:32,ladder:32,cobblestone_slab:128,stick:16,coal:16,bone:16,bone_meal:32,oak_sapling:16,birch_sapling:16,spruce_sapling:16}
