@@ -11,10 +11,20 @@ const { createContainerPorts } = require('../return/container-ports')
 const { createOpenStand } = require('../open-stand')
 const { cargoOperations, mainSnapshot, knownChest } = require('./waterguard-cargo')
 const { liveScope } = require('./waterguard-journal')
-const MILESTONES = [2, 5, 10, 20, 30], NEXT_RETURN_SLOTS = 36
+const MILESTONES = [2, 5, 10, 20, 30], NEXT_RETURN_SLOTS = 36, MAX_OBSERVE_TRIES = 3
 const key = at => `${at.x},${at.y},${at.z}`
 const same = (a, b) => a && b && key(a) === key(b)
 const observation = rows => JSON.stringify(rows?.map(({ slot, known, name, count, metadata, stackId }) => ({ slot, known, name, count, metadata, stackId })) ?? null)
+function latestMemory (memory, pair) {
+  let best = null
+  for (const step of pair) {
+    const pos = key(step.position), rows = memory?.seen?.get(pos)
+    if (!Array.isArray(rows)) continue
+    const at = memory?.at?.get(pos) ?? 0
+    if (!best || at > best.at) best = { at, rows }
+  }
+  return best
+}
 function expansionHold (state, { getBlock, memory } = {}) {
   // A held return wakes when a newly verified pair (or a real withdrawal)
   // supplies space. The fixed design never delegates arbitrary chest sites
@@ -59,7 +69,7 @@ function capacity (windows, cargo, additionalSlots = 0) {
 
 function decideGrowth (state, windows, cargo, { verified = windows.length, finish = false, nextReturnSlots = NEXT_RETURN_SLOTS } = {}) {
   const storage = state.storage ??= { target: 2, active: false }
-  if (finish) { storage.target = 30; storage.active = verified < 30; return { target: 30, urgent: false } }
+  if (finish) { storage.target = 30; storage.active = verified < 30; if (verified >= 30) storage.urgent = false; return { target: 30, urgent: false } }
   const seen = capacity(windows, cargo, nextReturnSlots)
   if (!seen.known) return { target: storage.target, known: false, urgent: storage.urgent === true }
   const need = !seen.fits || seen.occupancy >= 0.8 && seen.projectedSlots > seen.total
@@ -82,6 +92,9 @@ async function storageBudget (ctx, state, prepared, sight, { reach, finish = fal
   if (!state.operational) return { target: 2, urgent: false }
   const stored = state.storage ??= { target: 2, active: false }
   if (current.length < stored.target) return { target: stored.target, urgent: stored.urgent === true }
+  // All 30 blueprint chest pairs are already standing and verified: no further growth milestone exists, so do not
+  // walk all 30 chests on every capacityOnly check (live 2026-12-04 17:37 JST).
+  if (prepared.chestPairs.length > 0 && current.length >= prepared.chestPairs.length) return decideGrowth(state, [], [], { verified: current.length, finish: true })
   const inventory = typeof ctx.getInventory === 'function' ? ctx.getInventory() : ctx.runtime.inventory()
   const raw = mainSnapshot(ctx, inventory)
   if (!raw || !current.length) return { target: stored.target, known: false }
@@ -90,31 +103,60 @@ async function storageBudget (ctx, state, prepared, sight, { reach, finish = fal
   const cargo = bankableAll(inventory, { worn: ctx.runtime.armor?.(), keep }).map(row => ({ ...row, fingerprint: raw[row.slot]?.fingerprint }))
   const scope = `${liveScope(ctx)}:${key(state.origin)}:${state.visit?.startedAt ?? 'bootstrap'}:${current.length}`
   let cache = ctx.shared.waterguardCapacity
-  if (cache?.scope !== scope) cache = ctx.shared.waterguardCapacity = { scope, seen: new Map(), signatures: new Map(), times: new Map() }
+  if (cache?.scope !== scope) cache = ctx.shared.waterguardCapacity = { scope, seen: new Map(), signatures: new Map(), times: new Map(), failures: new Map() }
+  cache.failures ??= new Map()
   const memory = ctx.shared.playerChestMemory
   for (const pair of current) {
-    const position = key(pair[0].position), at = memory?.at?.get(position) ?? 0
-    if (cache.seen.has(position) && (at > (cache.times.get(position) ?? 0) || observation(memory?.seen?.get(position)) !== cache.signatures.get(position))) cache.seen.delete(position)
+    const position = key(pair[0].position), latest = latestMemory(memory, pair), at = latest?.at ?? 0
+    if (cache.seen.has(position) && (at > (cache.times.get(position) ?? 0) || observation(latest?.rows) !== cache.signatures.get(position))) cache.seen.delete(position)
   }
-  const missing = current.find(pair => !cache.seen.has(key(pair[0].position)))
+  const missing = current.find(pair => {
+    const pairKey = key(pair[0].position)
+    return !cache.seen.has(pairKey) && (cache.failures.get(pairKey) ?? 0) < MAX_OBSERVE_TRIES
+  })
   if (missing) {
-    const position = missing[0].position
-    if (!await reach(ctx, state) || ctx.cancelled()) return { target: stored.target, observing: true }
+    const pairKey = key(missing[0].position)
+    const recordFailure = why => {
+      const tries = (cache.failures.get(pairKey) ?? 0) + 1
+      cache.failures.set(pairKey, tries)
+      if (tries >= MAX_OBSERVE_TRIES) ctx.log?.(`水守の倉庫: 収納 (${pairKey}) の54枠確認が ${tries} 回続けて完了しなかったため、この確認周回では見送ります (${why})`)
+    }
+    if (!await reach(ctx, state) || ctx.cancelled()) {
+      if (!ctx.cancelled()) recordFailure('reach')
+      return { target: stored.target, observing: true }
+    }
     const walk = createOpenStand({ getBlock: ctx.getBlock, getFeet: ctx.getFeet, walk: ctx.hands.walk })
-    if (!await walk.go(position, ctx.cancelled)) return { target: stored.target, observing: true }
     const containers = createContainerPorts({ operations: cargoOperations(ctx.operations), getInventory: () => typeof ctx.getInventory === 'function' ? ctx.getInventory() : ctx.runtime.inventory(), getBlock: ctx.getBlock, getFeet: ctx.getFeet,
       disposed: ctx.cancelled, memory: ctx.shared.playerChestMemory ??= { seen: new Map() }, ...(ctx.sleep ? { sleep: ctx.sleep, now: ctx.now } : {}) })
-    const receipt = await containers.inspect(position, { aborted: ctx.cancelled })
-    const rows = containers.contents(position)
-    if (!ctx.cancelled() && receipt?.status === 'completed' && receipt.evidence?.slotCount === 54 && knownChest(rows) &&
-      same(ctx.house.chestPair(position), missing[1].position) && same(ctx.house.chestPair(missing[1].position), position)) {
-      cache.seen.set(key(position), rows)
-      cache.signatures.set(key(position), observation(rows))
-      cache.times.set(key(position), ctx.shared.playerChestMemory?.at?.get(key(position)) ?? 0)
+    // Either half of a verified large chest opens the same 54-slot window: fall back to the mate when one half's
+    // sightline is obstructed (e.g. dirt in front of pair[8][0], live 2026-12-04 17:37-17:57 JST).
+    const halves = [
+      { target: missing[0].position, mate: missing[1].position },
+      { target: missing[1].position, mate: missing[0].position }
+    ]
+    let lastWhy = 'stand_unreached'
+    for (const { target, mate } of halves) {
+      if (ctx.cancelled()) return { target: stored.target, observing: true }
+      if (!await walk.go(target, ctx.cancelled)) { lastWhy = 'stand_unreached'; continue }
+      const receipt = await containers.inspect(target, { aborted: ctx.cancelled })
+      const rows = containers.contents(target)
+      if (ctx.cancelled()) return { target: stored.target, observing: true }
+      if (receipt?.status === 'completed' && receipt.evidence?.slotCount === 54 && knownChest(rows) &&
+        same(ctx.house.chestPair(target), mate) && same(ctx.house.chestPair(mate), target)) {
+        cache.seen.set(pairKey, rows)
+        cache.signatures.set(pairKey, observation(rows))
+        cache.times.set(pairKey, ctx.shared.playerChestMemory?.at?.get(key(target)) ?? 0)
+        cache.failures.delete(pairKey)
+        return { target: stored.target, observing: true }
+      }
+      lastWhy = receipt?.code ?? receipt?.status ?? 'pair_unconfirmed'
     }
+    recordFailure(lastWhy)
     return { target: stored.target, observing: true }
   }
-  return decideGrowth(state, current.map(pair => cache.seen.get(key(pair[0].position))), cargo, { verified: current.length })
+  const observed = current.map(pair => cache.seen.get(key(pair[0].position)))
+  if (observed.some(rows => !rows)) return { target: stored.target, known: false, urgent: stored.urgent === true }
+  return decideGrowth(state, observed, cargo, { verified: current.length })
 }
 
 module.exports = { capacity, decideGrowth, storageBudget, expansionHold, MILESTONES, NEXT_RETURN_SLOTS }
