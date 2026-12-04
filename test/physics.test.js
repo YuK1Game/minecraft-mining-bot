@@ -365,3 +365,40 @@ test('waterSurface accepts a wall stone_button above shallow water and allowWate
   assert.equal(route.ready, true, route.reason)
   assert.equal(route.waypoints.at(-1).medium, 'water')
 })
+
+// Live 2026-12-04 09:28-09:38 JST (.local/incidents/porch-stuck-0928-0945.log): in the flooded Waterguard porch,
+// feet at (15338.5,79.2,11517.3) sit in shallow flowing water at y=79 over waterlogged bottom slabs at y=78, with a
+// stone_button at y=80 and a solid ceiling at y=81. Planning must fall back from surfaceY (80, which clips the y=81
+// ceiling) to waterY (79) and allow same-surface transitions between open-headroom and 2-high ceiling cells.
+test('allowWater navigation plans through a 2-high ceiling flooded porch with waterlogged bottom slabs and buttons', () => {
+  const slab = () => ({
+    known: true,
+    name: 'minecraft:cobblestone_slab',
+    properties: { 'minecraft:vertical_half': 'bottom' },
+    extra: [{ known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }]
+  })
+  const world = {
+    getBlock: (x, y, z) => {
+      if (y < 78) return block('cobblestone')
+      if (y === 78) return slab()
+      if (y === 79 && x >= 0 && x <= 2 && z >= 0 && z <= 2) return block('flowing_water', { liquid_depth: 2 })
+      if (y === 80 && ((x === 0 && z === 0) || (x === 2 && z === 2))) return block('stone_button', { facing_direction: 3, button_pressed_bit: 0 })
+      if (y === 81 && ((x === 0 && z === 0) || (x === 2 && z === 2))) return block('cobblestone')
+      return block('air')
+    },
+    revision: () => 1
+  }
+  const navigator = createNavigator({ world, allowWater: true })
+  const underCeiling = navigator.physics.fromServer({ position: { x: 0.507, y: 79.2 + 1.62, z: 0.3 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' }, { onGround: false })
+  const route = navigator.plan(underCeiling, { x: 2.5, y: 79, z: 2.5 }, { maxDistance: 8 })
+  assert.equal(route.ready, true, route.reason)
+  assert.equal(route.waypoints.at(-1).medium, 'water')
+  assert.equal(route.waypoints.at(-1).position.y, 79)
+
+  // Starting from the open-headroom middle cell (y=81 air, where roundedY is surfaceY=80) into the 2-high ceiling
+  // outer-door step (y=81 cobblestone, where only y=79 clears the ceiling) must also plan cleanly.
+  const openMiddle = navigator.physics.fromServer({ position: { x: 1.5, y: 79.2 + 1.62, z: 2.5 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' }, { onGround: false })
+  const intoCeiling = navigator.plan(openMiddle, { x: 2.5, y: 79, z: 2.5 }, { maxDistance: 6 })
+  assert.equal(intoCeiling.ready, true, intoCeiling.reason)
+  assert.equal(intoCeiling.waypoints.at(-1).position.y, 79)
+})

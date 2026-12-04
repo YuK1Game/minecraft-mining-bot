@@ -40,7 +40,9 @@ function standable (getBlock, feet, { allowShallowWater = false } = {}) {
   if (floor.extra.length && !((upperSlab(floor) || wetLowerSlab(floor)) && waterloggedSupport(floor))) return false
   const boxes = receivedBoxes(floor)
   if (!boxes?.some(b => b[0] <= bounds[0] && b[2] <= bounds[1] && b[3] >= bounds[2] && b[5] >= bounds[3] && Math.abs(at.y + b[4] - feet.y) < 1e-6)) return false
-  for (let y = Math.floor(feet.y); y < feet.y + 1.8 - 1e-7; y++) if (!bodyClear(read(getBlock, { ...at, y }), Math.max(0, feet.y - y), Math.min(1, feet.y + 1.8 - y), bounds, { allowShallowWater: allowShallowWater && y === Math.floor(feet.y) })) return false
+  // For half-block floors (e.g. a waterlogged lower slab at y=78 with feet.y=78.5), the shallow water runs in
+  // y = Math.ceil(feet.y) (= 79) while y = Math.floor(feet.y) (= 78) holds the slab itself; integer floors share both.
+  for (let y = Math.floor(feet.y); y < feet.y + 1.8 - 1e-7; y++) if (!bodyClear(read(getBlock, { ...at, y }), Math.max(0, feet.y - y), Math.min(1, feet.y + 1.8 - y), bounds, { allowShallowWater: allowShallowWater && y === Math.ceil(feet.y) })) return false
   return true
 }
 

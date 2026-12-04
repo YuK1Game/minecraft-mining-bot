@@ -604,3 +604,21 @@ test('readyWork prioritizes a flooded dry wall leak and executeWaterguardStep se
   assert.equal(fixed.status, 'completed', JSON.stringify(fixed))
   assert.equal(f.getBlock(leakPos.x, leakPos.y, leakPos.z).name, 'minecraft:cobblestone', 'sealed leak from shallow-water porch stand')
 })
+
+// Live 2026-12-04 09:28-09:38 JST (.local/incidents/porch-stuck-0928-0945.log): the Waterguard porch floor is made of
+// waterlogged bottom cobblestone slabs (y = 78, feet.y = 78.5) with shallow flowing water in y = 79. standable with
+// allowShallowWater must permit shallow water at y = Math.ceil(feet.y) while still requiring dry headroom at y + 1.
+test('standable allows shallow porch water over a waterlogged bottom slab when allowShallowWater is set', () => {
+  const f = fixture()
+  const wetSlab = block('cobblestone_slab', { 'minecraft:vertical_half': 'bottom' }, [block('water', { liquid_depth: 0 })])
+  f.set({ x: 4, y: 64, z: 4 }, wetSlab)
+  f.set({ x: 4, y: 65, z: 4 }, block('flowing_water', { liquid_depth: 2 }))
+  f.set({ x: 4, y: 66, z: 4 }, block('air'))
+
+  assert.equal(standable(f.getBlock, { x: 4.5, y: 64.5, z: 4.5 }), false, 'dry stand check still rejects shallow water')
+  assert.equal(standable(f.getBlock, { x: 4.5, y: 64.5, z: 4.5 }, { allowShallowWater: true }), true, 'allowShallowWater accepts shallow water at ceil(feet.y) above a waterlogged lower slab')
+
+  // Head cell flooded (falling/deep water at y = 66) must remain refused even with allowShallowWater.
+  f.set({ x: 4, y: 66, z: 4 }, block('flowing_water', { liquid_depth: 8 }))
+  assert.equal(standable(f.getBlock, { x: 4.5, y: 64.5, z: 4.5 }, { allowShallowWater: true }), false)
+})

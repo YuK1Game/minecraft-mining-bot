@@ -315,6 +315,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
 
   function edgeClear (from, to, action) {
     const count = Math.max(1, Math.ceil(horizontalDistance(from.position, to.position) / 0.15))
+    const sameWaterSurface = from.medium === 'water' && to.medium === 'water' && Number.isFinite(from.surfaceY) && from.surfaceY === to.surfaceY
     for (let index = 0; index <= count; index++) {
       const ratio = index / count
       const position = {
@@ -322,7 +323,10 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         // Three-high excavated stairs leave 1.2 blocks above the standing
         // feet after accounting for the 1.8-block body. The shared collision
         // model clips a normal jump there and still clears a one-block riser.
-        y: action === 'jump' ? Math.max(from.position.y, to.position.y) + 0.2 : Math.max(from.position.y, to.position.y),
+        // Between two nodes on the same water surface where one sits under a
+        // 2-block-high ceiling (y = waterY) and the other has open headroom
+        // (y = surfaceY), the swimmer crosses at the lower in-water height.
+        y: action === 'jump' ? Math.max(from.position.y, to.position.y) + 0.2 : sameWaterSurface ? Math.min(from.position.y, to.position.y) : Math.max(from.position.y, to.position.y),
         z: from.position.z + (to.position.z - from.position.z) * ratio
       }
       if (!bodyFree(position)) return false
@@ -580,7 +584,17 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     try { originWater = waterAt(origin) } catch (error) { noteUnknown(origin, error) }
     // The graph uses the observed water-cell top; the physics state keeps its
     // actual floating/falling height and must reach the shore by simulation.
-    const roundedY = originWater?.surfaceY ?? Math.round(origin.y * 2) / 2
+    // Under a 2-block-high ceiling (e.g. a flooded porch with water at y=79,
+    // button/air at y=80, and roof at y=81: live 2026-12-04 09:28-09:38 JST),
+    // standing at surfaceY (80) clips the ceiling at y=81, so fall back to the
+    // water block's own Y (waterY = 79) when that height is clear and valid.
+    let roundedY = Math.round(origin.y * 2) / 2
+    if (originWater) {
+      roundedY = originWater.surfaceY
+      try {
+        if (!waterAt({ ...origin, y: originWater.surfaceY }) && waterAt({ ...origin, y: originWater.waterY })) roundedY = originWater.waterY
+      } catch { /* Unknown headroom stays on the surface height so noteUnknown handles it below. */ }
+    }
     if (Math.abs(origin.y - roundedY) > CONTACT_EPSILON) {
       if (!originWater) return empty('Wait for a supported landing before planning', 'NAVIGATION_ORIGIN_UNSUPPORTED')
     }
@@ -743,7 +757,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     }
     const directWaterStart = () => {
       const first = waypoints[0]; const next = waypoints[1]
-      if (!originWater || initialState.isInLava || !next || first.medium !== 'water' || next.medium !== 'water' || first.action !== 'swim' || next.action !== 'swim' || next.waterSurfaceY !== originWater.surfaceY || !policyEdge(origin, next.position, true)) return false
+      if (!originWater || initialState.isInLava || !next || first.medium !== 'water' || next.medium !== 'water' || first.action !== 'swim' || next.action !== 'swim' || next.waterSurfaceY !== originWater.surfaceY || next.position.y !== roundedY || !policyEdge(origin, next.position, true)) return false
       // Grid recentering can send a swimming player backwards immediately
       // after a server correction. Skip that node only when the direct
       // connector has known water and clear body space all the way across.
@@ -751,7 +765,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
       try {
         for (let index = 0; index <= count; index++) {
           const ratio = index / count
-          const point = { x: origin.x + (next.position.x - origin.x) * ratio, y: originWater.surfaceY, z: origin.z + (next.position.z - origin.z) * ratio }
+          const point = { x: origin.x + (next.position.x - origin.x) * ratio, y: roundedY, z: origin.z + (next.position.z - origin.z) * ratio }
           const wet = waterAt(point)
           if (!wet || wet.surfaceY !== originWater.surfaceY) return false
         }

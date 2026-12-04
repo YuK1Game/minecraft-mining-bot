@@ -149,9 +149,10 @@ function createDragonRuntime (ports) {
     // Hunger of 6 or less and nothing to eat: a meal or the way to food before the work (dragon-heal.js).
     const want = hungry({ ctx, record, dim, shared, runtime, threatened: ports.threatened })
     // An active flooded leak in the Waterguard (e.g. a missing dry wall block flooding the porch) is plugged with
-    // carried/home cobblestone before leaving on a food search while hunger is still above starvation danger (> 6):
-    // otherwise food trips from the flooded house looped for 32 minutes and leak repair never ran (live 2026-12-04 09:03-09:15 JST).
-    if (want === 'food' && dim === 'overworld' && !inMine && !ports.threatened() && shared.waterguardAutoBuild === true && Number(ctx.operations.food?.snapshot?.()?.hunger) > 6) {
+    // carried/home cobblestone before leaving on a food search while hunger is still above starvation damage (> 0):
+    // otherwise food trips from the flooded house looped without sealing the leak even at hunger 6 / health 19.1
+    // (live 2026-12-04 09:03-09:15 and 09:28-09:38 JST).
+    if (want === 'food' && dim === 'overworld' && !inMine && !ports.threatened() && shared.waterguardAutoBuild === true && Number(ctx.operations.food?.snapshot?.()?.hunger) > 0) {
       const leak = await require('./house/waterguard-runtime').runWaterguard(ctx, { urgentLeakOnly: true })
       if (leak) return leak
     }

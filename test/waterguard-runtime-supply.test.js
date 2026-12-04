@@ -286,3 +286,52 @@ test('urgentLeakOnly plugs a flooded dry wall ahead of prep/food and yields when
   const retried = await runWaterguard(g.ctx, { execute: g.execute, urgentLeakOnly: true })
   assert.equal(retried?.code, 'WATERGUARD_PROGRESS')
 })
+
+// Live 2026-12-04 09:28-09:38 JST (.local/incidents/porch-stuck-0928-0945.log): at hunger 6 (health 19.1, no food)
+// the expedition looped on food searches without ever calling urgentLeakOnly because the guard required hunger > 6.
+// Leak repair must still run ahead of food search at hunger 6 (> 0), yielding only at starvation damage (hunger <= 0).
+test('dragon-runtime runs urgentLeakOnly ahead of food search at hunger 6 and yields at hunger 0', async t => {
+  const wgPath = require.resolve('../src/modes/house/waterguard-runtime')
+  const origRun = require(wgPath).runWaterguard
+  const runCase = async hunger => {
+    const f = fixture({ built: true, ordinary: true }), mine = createMineWorld(t)
+    const lifecycle = { deathId: 0 }
+    const raw = () => ({
+      profile: 'test', realm: { id: 'test' }, dimension: 'overworld', connectionId: 'connection', startedAt: 'start',
+      runtimeEntityId: '1', lifecycle, health: 19.1, phase: 'spawned', position: f.ctx.getFeet(), inventory: f.inventory
+    })
+    const host = () => ({ getLife: () => lifecycle, meta: { startGame: { seed: 1 } } })
+    f.ctx.runtime = { ...f.ctx.runtime, raw, host }
+    f.ctx.operations = { food: { snapshot: () => ({ hunger }), preview: () => ({ ready: false }) } }
+    f.state.verifiedPairs = f.p.chestPairs.map(pair => ({ ...pair[0].position }))
+    f.state.verificationScope = liveScope(f.ctx)
+    const seed = createDragonState({ root: mine.ctx.root, shared: {}, getState: raw, getLife: () => lifecycle, getWorldId: () => 1 })
+    const record = seed.record()
+    Object.assign(record.early, f.ctx.memory.early)
+    assert.equal(await seed.save(record), true)
+
+    let urgentCalls = 0
+    require(wgPath).runWaterguard = async (_ctx, opts = {}) => {
+      if (opts.urgentLeakOnly) {
+        urgentCalls++
+        return { phase: 'working', done: false, reason: 'leak', code: 'WATERGUARD_PROGRESS' }
+      }
+      return null
+    }
+    try {
+      const rt = createDragonRuntime({
+        root: mine.ctx.root, shared: f.ctx.shared, runtime: f.ctx.runtime, getBlock: f.ctx.getBlock, getFeet: f.ctx.getFeet,
+        active: () => true, loading: () => false, threatened: () => false, legacyBusy: () => false, legacyIdle: () => true,
+        stopLegacy () {}, lifeKey: () => 'connection/0', now: () => 1000, log () {},
+        stepPorts: signal => ({ ...f.ctx, signal, cancelled: () => signal.aborted })
+      })
+      assert.equal(rt.tick(), true)
+      await rt.settled()
+      return { urgentCalls, foodTrip: f.ctx.shared.dragonFoodTrip === true }
+    } finally {
+      require(wgPath).runWaterguard = origRun
+    }
+  }
+  assert.deepEqual(await runCase(6), { urgentCalls: 1, foodTrip: true }, 'hunger 6 (above starvation) plugs urgent leak before food search')
+  assert.deepEqual(await runCase(0), { urgentCalls: 0, foodTrip: true }, 'hunger 0 (starvation) yields to food search first')
+})
