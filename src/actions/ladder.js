@@ -166,6 +166,9 @@ function createLadderMovement ({ getState, getBlock, getPhysics, getInput, acqui
       if (run.stalled > 40) fail('LADDER_NO_PROGRESS')
       run.physical = next.predicted
       const wire = movementInput(next.controls, run.previous, next.predicted), predicted = copy(next.predicted), position = run.physics.toServerPosition(predicted)
+      // On the first tick of a non-sneaking ladder move, explicitly release any
+      // server-side sneak carried over from before a hot reload or another stream.
+      if (run.ticks === 1 && !next.controls.sneak && !wire.flags.includes('stop_sneaking')) wire.flags.push('stop_sneaking')
       run.previous = next.controls; run.expectedTick = String(tick)
       return { position, delta: copy(predicted.velocity), physicsState: predicted, predictedState: predicted, controls: next.controls, moveVector: wire.vector, inputFlags: wire.flags,
         commitPrediction: () => { if (active === run && !run.cancelled && !run.failure && ownsInput(run.token, run.input)) onPrediction({ position, feetPosition: copy(predicted.position), velocity: copy(predicted.velocity), onGround: predicted.onGround, physicsState: predicted, source: 'client_prediction', serverConfirmed: false }) } }

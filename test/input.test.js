@@ -389,3 +389,44 @@ test('the held sneak rides on neutral provided frames (the live bot always has a
   assert.ok(after[0]?.includes('stop_sneaking'), JSON.stringify(after))
   assert.ok(after.slice(1).every(f => !f.includes('sneaking')))
 })
+
+// Live 2026-12-04 19:49-20:00 JST: idle-ladder-hold sent start_sneaking via frameProvider on the roof ladder,
+// then ladder descent switched to neutral frames without stop_sneaking so the server kept the player sneaking.
+test('a sneak started by a frameProvider sends stop_sneaking once when frames stop sneaking', async t => {
+  let holdLadder = true
+  const { input, packets } = fixture({
+    frameProvider: ({ state }) => ({
+      position: state.position,
+      delta: { x: 0, y: 0, z: 0 },
+      inputFlags: holdLadder ? ['sneaking', 'sneak_down', 'start_sneaking'] : []
+    })
+  })
+  t.after(() => input.stop())
+  input.start()
+  await new Promise(resolve => setTimeout(resolve, 160))
+  const flags = () => packets.filter(p => p.name === 'player_auth_input').map(p => p.params.input_data)
+  const sneaking = flags()
+  assert.ok(sneaking.length >= 2, JSON.stringify(sneaking))
+  assert.ok(sneaking[0].includes('start_sneaking') && sneaking[0].includes('sneaking'), JSON.stringify(sneaking[0]))
+  assert.ok(sneaking.slice(1).every(f => f.includes('sneaking') && !f.includes('start_sneaking')), 'start_sneaking once')
+  const before = packets.length
+  holdLadder = false
+  await new Promise(resolve => setTimeout(resolve, 120))
+  const after = packets.slice(before).filter(p => p.name === 'player_auth_input').map(p => p.params.input_data)
+  assert.ok(after[0]?.includes('stop_sneaking'), JSON.stringify(after))
+  assert.ok(after.slice(1).every(f => !f.includes('sneaking') && !f.includes('stop_sneaking')))
+  const serializer = createSerializer('1.26.60')
+  const release = packets.slice(before).find(p => p.name === 'player_auth_input' && p.params.input_data.includes('stop_sneaking'))
+  assert.doesNotThrow(() => serializer.createPacketBuffer({ name: 'player_auth_input', params: release.params }))
+})
+
+test('idleFrameControls emits stop_sneaking when leaving a ladder hold', () => {
+  const { idleFrameControls } = require('../src/movement/idle-ladder-hold')
+  const world = { getBlock: (_x, y) => ({ name: y === 83 ? 'minecraft:ladder' : 'minecraft:air' }) }
+  const held = idleFrameControls({ position: { x: 0.5, y: 83, z: 0.5 }, onGround: false, controls: {} }, world, false)
+  assert.equal(held.controls.sneak, true)
+  assert.ok(held.inputFlags.includes('start_sneaking') && held.inputFlags.includes('sneaking'))
+  const landed = idleFrameControls({ position: { x: 0.5, y: 79, z: 0.5 }, onGround: true, controls: { sneak: true } }, world, false)
+  assert.equal(landed.controls.sneak, undefined)
+  assert.deepEqual(landed.inputFlags, ['stop_sneaking'])
+})

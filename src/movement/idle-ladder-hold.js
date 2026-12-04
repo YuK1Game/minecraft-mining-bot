@@ -9,11 +9,12 @@ function idleFrameControls (physicsState, world, floating) {
   const wasJumping = physicsState.controls?.jump === true
   const wasSneaking = physicsState.controls?.sneak === true
   const controls = onLadder ? { sneak: true } : { jump: !!floating }
-  const inputFlags = floating
-    ? ['jumping', 'want_up', ...(!wasJumping ? ['start_jumping'] : [])]
-    : onLadder
+  const inputFlags = [
+    ...(floating ? ['jumping', 'want_up', ...(!wasJumping ? ['start_jumping'] : [])] : []),
+    ...(onLadder
       ? ['sneaking', 'sneak_down', ...(!wasSneaking ? ['start_sneaking'] : [])]
-      : []
+      : wasSneaking ? ['stop_sneaking'] : [])
+  ]
   return { controls, inputFlags }
 }
 

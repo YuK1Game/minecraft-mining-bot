@@ -105,9 +105,12 @@ function createInput ({ client, getState, version, startGame, startGameReceivedA
   let actionRevision = 0
   let activeTarget = null
   let stationarySneak = false
-  // Whether the server was told the stationary sneak began (start_sneaking): the flag 'sneaking' alone did not make the
-  // server treat the player as sneaking, so a chest held over a placed chest opened it instead of placing (live
-  // 2026-12-03 17:29-17:37 JST, chest-2-4-1-west at (15335, 80, 11513), the lower chest's window open every 90 s).
+  // Whether the server was told a sneak began (start_sneaking): Bedrock 1.26.60
+  // ignores bare 'sneaking' without 'start_sneaking' (live 2026-12-03 17:29 JST,
+  // chest placement), and keeps the player sneaking on a ladder until an
+  // explicit 'stop_sneaking' arrives (live 2026-12-04 19:49-20:00 JST:
+  // idle-ladder-hold sent start_sneaking on the roof ladder, then ladder descent
+  // sent [] without stop_sneaking and hung with LADDER_POSITION_UNCONFIRMED).
   let sneakSent = false
   let lastError = null
   let sent = 0
@@ -199,10 +202,16 @@ function createInput ({ client, getState, version, startGame, startGameReceivedA
     const walking = !!providedFrame?.moveVector && (providedFrame.moveVector.x !== 0 || providedFrame.moveVector.z !== 0)
     if (stationarySneak && !walking) {
       flags.add('sneaking'); flags.add('sneak_down')
+    }
+    const sneaking = flags.has('sneaking')
+    if (sneaking) {
       if (!sneakSent) flags.add('start_sneaking')
+      else flags.delete('start_sneaking')
+      flags.delete('stop_sneaking')
       sneakSent = true
     } else if (sneakSent) {
-      if (!flags.has('sneaking')) flags.add('stop_sneaking')
+      flags.add('stop_sneaking')
+      flags.delete('start_sneaking')
       sneakSent = false
     }
     packet.delta = delta

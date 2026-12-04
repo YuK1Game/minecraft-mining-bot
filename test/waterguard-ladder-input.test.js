@@ -106,3 +106,66 @@ test('standing on the ladder panel top in the hatch cell, the descent steps off 
   const result = await f.move(f.layout.bottom)
   assert.equal(result.status, 'completed', JSON.stringify({ result, peer: f.peer.position, errors: f.errors }))
 })
+
+// Live 2026-12-04 19:49-20:00 JST: on the top roof ladder rung (origin.y + 5, eye y = 84.62), idle-ladder-hold sent
+// start_sneaking; ladder descent then sent [] without stop_sneaking, so Bedrock kept the player sneaking on the rung
+// and every descent failed LADDER_POSITION_UNCONFIRMED at shaftGround.
+for (const [label, idleTicks, initialServerSneaking] of [
+  ['after idle-ladder-hold sent start_sneaking on the top rung', 3, false],
+  ['immediately after a hot reload while the server still holds sneak', 0, true]
+]) test(`roof ladder descent releases Bedrock edge-triggered sneak (${label})`, async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const { idleFrameControls } = require('../src/movement/idle-ladder-hold')
+  const f = waterguardWorld({ rotation: 0 }), layout = accessLayout(f.origin), packets = [], errors = []
+  f.setOpen(layout.hatch, true)
+  const topRung = { x: layout.column.x + 0.5, y: f.origin.y + 5, z: layout.column.z + 0.5 }
+  const shaftGround = { x: layout.column.x + 0.5, y: f.origin.y + 1, z: layout.column.z + 0.5 }
+  let clock = 1000, owner = 'idle', prediction = null, ladder, serverSneaking = initialServerSneaking
+  const host = createState('test', () => new Date(clock).toISOString())
+  const start = { current_tick: 100n, player_gamemode: 'survival', world_gamemode: 'survival', server_authoritative_block_breaking: true, runtime_entity_id: 1n, dimension: 0, player_position: { ...topRung, y: topRung.y + 1.62 }, rotation: { x: 0, z: 0 } }
+  host.applyPacket('start_game', start)
+  Object.assign(host.state, { phase: 'spawned', realm: { id: 'realm' }, connectionId: 'connection', health: 20, lifecycle: { deathId: 1 } })
+  host.applyPacket('move_player', { runtime_id: 1n, position: start.player_position, pitch: 0, yaw: 0 })
+  const state = () => { const raw = host.snapshot(); return { ...raw, rawServerPosition: raw.position, rawServerPositionUpdatedAt: raw.positionUpdatedAt, ...(prediction ? { position: prediction.position, positionSource: 'client_prediction', predicted: prediction } : {}) } }
+  const physics = createPhysics({ world: { getBlock: f.getBlock } }), peerPhysics = createPhysics({ world: { getBlock: f.getBlock } })
+  let peer = peerPhysics.fromServer(host.snapshot()), idlePhysics = physics.fromServer(host.snapshot())
+  const encoder = createSerializer('1.26.60'), decoder = createDeserializer('1.26.60')
+  const client = { queue (name, packet) {
+    assert.equal(name, 'player_auth_input')
+    const decoded = decoder.parsePacketBuffer(encoder.createPacketBuffer({ name, params: packet })).data.params, flags = new Set(decoded.input_data)
+    if (flags.has('start_sneaking')) serverSneaking = true
+    if (flags.has('stop_sneaking')) serverSneaking = false
+    const controls = { forward: flags.has('up'), back: flags.has('down'), left: flags.has('left'), right: flags.has('right'), jump: flags.has('jumping'), sneak: serverSneaking, sprint: flags.has('sprinting') }
+    peer = peerPhysics.step({ ...peer, yaw: decoded.yaw, pitch: decoded.pitch }, controls)
+    packets.push(decoded)
+    host.applyPacket('move_player', { runtime_id: 1n, position: peerPhysics.toServerPosition(peer), pitch: decoded.pitch, yaw: decoded.yaw })
+    return { tick: packet.tick }
+  } }
+  const idleFrame = ({ rotation }) => {
+    const { controls, inputFlags } = idleFrameControls(idlePhysics, { getBlock: f.getBlock }, false)
+    idlePhysics = physics.step({ ...idlePhysics, yaw: rotation.yaw, pitch: rotation.pitch }, controls)
+    const position = physics.toServerPosition(idlePhysics), predicted = structuredClone(idlePhysics)
+    return { position, delta: predicted.velocity, physicsState: predicted, predictedState: predicted, controls, inputFlags, commitPrediction: () => { prediction = { position, feetPosition: predicted.position, velocity: predicted.velocity, onGround: predicted.onGround, physicsState: predicted, source: 'client_prediction', serverConfirmed: false } } }
+  }
+  const stream = createInput({ client, getState: state, version: '1.26.60', startGame: start, startGameReceivedAt: 1000, clock: () => clock, frameProvider: frame => ladder.frame(frame) ?? idleFrame(frame), onQueuedFrame: frame => ladder.onQueuedFrame(frame), onError: error => errors.push(error.message) })
+  const input = { ...stream, stop: () => { owner = 'idle'; stream.release() } }
+  const sleep = async () => { clock += 50; t.mock.timers.tick(50); await Promise.resolve() }
+  ladder = createLadderRuntime({ getState: state, getBlock: f.getBlock, getPhysics: () => physics, getInput: () => input, currentGeneration: () => true, requireIdle: () => { assert.equal(owner, 'idle') }, canAcquire: () => owner === 'idle', taskOwnsInput: () => owner === 'task', setTaskOwner: () => { owner = 'task' }, guard: () => true, now: () => clock, sleep, timeoutMs: 15000, onPrediction: p => { prediction = p } })
+  t.after(() => stream.stop(false))
+  if (idleTicks > 0) {
+    stream.start()
+    for (let i = 0; i < idleTicks; i++) await sleep()
+    assert.equal(serverSneaking, true, 'idle-ladder-hold keeps the server player sneaking on the top rung')
+    assert.ok(Math.abs(peer.position.y - topRung.y) < 0.05)
+  }
+  const beforeDescent = packets.length
+  const live = state().position
+  const result = await ladder.move({ column: layout.column, from: { ...live, y: live.y - 1.62 }, to: shaftGround })
+  assert.equal(result.status, 'completed', JSON.stringify({ result, peer: peer.position, serverSneaking, errors }))
+  assert.equal(result.serverConfirmed, true)
+  assert.equal(serverSneaking, false)
+  assert.equal(peer.onGround, true)
+  assert.ok(Math.abs(peer.position.y - shaftGround.y) < 0.04)
+  assert.ok(packets.slice(beforeDescent)[0]?.input_data.includes('stop_sneaking'), 'first descent packet releases server sneak')
+  assert.equal(errors.length, 0)
+})
