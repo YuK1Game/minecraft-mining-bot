@@ -581,7 +581,15 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
       } catch (error) { noteUnknown(origin, error) }
     }
     let originWater = null
-    try { originWater = waterAt(origin) } catch (error) { noteUnknown(origin, error) }
+    try {
+      originWater = waterAt(origin)
+      // Buoyancy under a 2-high ceiling (water at y=79, roof at y=81) pins feet near waterY+0.2;
+      // float32/correction noise just above 79.2 clips y=81 in bodyFree even though waterY is clear.
+      if (!originWater && allowWater) {
+        const surface = physics.waterSurface(origin)
+        if (surface && origin.y >= surface.waterY - CONTACT_EPSILON && origin.y <= surface.waterY + 0.21) originWater = waterAt({ ...origin, y: surface.waterY })
+      }
+    } catch (error) { noteUnknown(origin, error) }
     // The graph uses the observed water-cell top; the physics state keeps its
     // actual floating/falling height and must reach the shore by simulation.
     // Under a 2-block-high ceiling (e.g. a flooded porch with water at y=79,
@@ -887,7 +895,8 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         }
         if (index === waypoints.length) {
           const final = waypoints.at(-1) ?? { position: route.target ?? route.origin, medium: 'land' }
-          const controls = final.medium === 'water' ? { jump: predicted.position.y < final.position.y + 0.15 } : {}
+          const lowCeilingFinal = Number.isFinite(final.waterSurfaceY) && final.position.y < final.waterSurfaceY - CONTACT_EPSILON
+          const controls = final.medium === 'water' ? { jump: predicted.position.y < final.position.y + (lowCeilingFinal ? -0.15 : 0.15) } : {}
           const beforeFloat = copy(predicted.position)
           predicted = physics.step(predicted, controls)
           const atTarget = horizontalDistance(predicted.position, final.position) <= 0.35 && Math.abs(predicted.position.y - final.position.y) <= (final.medium === 'water' ? 0.8 : 0.14)
@@ -927,7 +936,8 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         const oriented = { ...predicted, yaw: Math.atan2(waypoint.position.x - predicted.position.x, waypoint.position.z - predicted.position.z) * -180 / Math.PI, pitch: waypoint.action === 'swim' ? 0 : WALK_PITCH }
         const jump = waypoint.action === 'jump' && jumpedIndex !== index && predicted.onGround && waypointDistance < 1.5
         const immersedOnSupport = waypoint.action === 'swim' && predicted.onGround && isWater(geometryBlockAt({ ...predicted.position, y: predicted.position.y + 0.401 }))
-        const waterRise = waypoint.action === 'swim' && predicted.position.y < waypoint.position.y + 0.15 && (!predicted.onGround || immersedOnSupport)
+        const lowCeilingWater = Number.isFinite(waypoint.waterSurfaceY) && waypoint.position.y < waypoint.waterSurfaceY - CONTACT_EPSILON
+        const waterRise = waypoint.action === 'swim' && predicted.position.y < waypoint.position.y + (lowCeilingWater ? -0.15 : 0.15) && (!predicted.onGround || immersedOnSupport)
         let sprintCandidate = false
         try { sprintCandidate = canSprint(waypoint) } catch { /* An unproven footprint keeps normal speed. */ }
         const nearDryPulse = !route.partialRecenter && !route.partialDrop && !route.controlledDrop && waypoint.medium === 'land' && waypoint.action === 'walk' && predicted.onGround === true && !predicted.isInWater && !predicted.isInLava && Math.abs(predicted.position.y - waypoint.position.y) <= CONTACT_EPSILON && waypointDistance <= 0.6 && fullFootprintSupport(predicted.position)

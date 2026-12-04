@@ -402,3 +402,48 @@ test('allowWater navigation plans through a 2-high ceiling flooded porch with wa
   assert.equal(intoCeiling.ready, true, intoCeiling.reason)
   assert.equal(intoCeiling.waypoints.at(-1).position.y, 79)
 })
+
+// Live 2026-12-04 10:12-10:25 JST (.local/incidents/porch-water-1012-1025.log, 20261204-101316-standstill-STANDSTILL.json):
+// under a waterlogged stone_stairs ceiling at y=81 above shallow porch water at y=79, buoyancy/server-correction puts
+// feet a fraction of a millimetre above 79.2 (79.2 + 1.8 = 81). Planning must still resolve originWater at waterY=79,
+// stepping must not trip intersectsWetSlab on ceiling contact, and low-ceiling water waypoints must not hold jump.
+test('allowWater navigation plans and steps without jumping when feet press against a waterlogged 2-high ceiling at y=79.2+', () => {
+  const topSlab = () => ({
+    known: true,
+    name: 'minecraft:cobblestone_slab',
+    properties: { 'minecraft:vertical_half': 'top' },
+    extra: [{ known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }]
+  })
+  const wetStair = () => ({
+    known: true,
+    name: 'minecraft:stone_stairs',
+    properties: { 'minecraft:corner': 'none', upside_down_bit: 0, weirdo_direction: 2 },
+    extra: [{ known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }]
+  })
+  const world = {
+    getBlock: (x, y, z) => {
+      if (y < 78) return block('cobblestone')
+      if (y === 78) return topSlab()
+      if (y === 79 && x >= 0 && x <= 2 && z >= 0 && z <= 2) return block('water', { liquid_depth: 2 })
+      if (y === 80 && ((x === 0 && z === 0) || (x === 2 && z === 2))) return block('stone_button', { facing_direction: 3, button_pressed_bit: 0 })
+      if (y === 81 && x === 0 && z === 0) return wetStair()
+      if (y === 81 && x === 2 && z === 2) return block('cobblestone')
+      return block('air')
+    },
+    revision: () => 1
+  }
+  const navigator = createNavigator({ world, allowWater: true })
+  const pinned = navigator.physics.fromServer({ position: { x: 0.51, y: 79.20005 + 1.62, z: 0.495 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' }, { onGround: false })
+  const toPorch = navigator.plan(pinned, { x: 0.5, y: 79, z: 1.5 }, { maxDistance: 8 })
+  assert.equal(toPorch.ready, true, toPorch.reason)
+  assert.equal(toPorch.waypoints.at(-1).position.y, 79)
+
+  const toDoor = navigator.plan(pinned, { x: 2.5, y: 79, z: 2.5 }, { maxDistance: 8 })
+  assert.equal(toDoor.ready, true, toDoor.reason)
+  assert.equal(toDoor.waypoints.at(-1).position.y, 79)
+
+  const stepper = navigator.createStepper(toPorch, pinned, { maxTicks: 20, sprint: false })
+  const first = stepper.next()
+  assert.notEqual(first.phase, 'failed', first.reason)
+  assert.equal(first.controls.jump, false)
+})

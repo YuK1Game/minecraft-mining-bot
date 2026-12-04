@@ -128,11 +128,19 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     if (cut) log(`プレイヤーモード: 体に重なっていた木の葉を ${cut} 個払いました`)
     return cut > 0
   }
+  const inWater = at => {
+    if (!at) return false
+    const found = block(Math.floor(at.x), Math.floor(at.y + 0.01), Math.floor(at.z))
+    return found?.known === true && /^minecraft:(?:flowing_)?water$/.test(found.name ?? '')
+  }
   // sprint: asked for by a walk away from an enemy; the movement grants it only above six hunger points on a dry route.
   const walk = (target, { sprint = false, allowWater = false } = {}) => stride(target, false, sprint === true, allowWater === true)
   async function stride (target, again, sprint = false, allowWater = false) {
     const how = { maxDistance: 16, ...(sprint ? { sprint: true } : {}), ...(allowWater ? { allowWater: true } : {}) }
     if (!again) await unlatch(target)
+    // Dry-only settle/stepOff/footing always run with allowWater:false; in water they fail with
+    // "Water prediction is experimental and disabled" and overwrite the real walk refusal (live 2026-12-04 10:12-10:25 JST).
+    const wetOrigin = allowWater && inWater(getFeet())
     const started = await normalizeFootOrigin({
       target,
       startWalk: () => begin(() => operations.movement.start(target, how)),
@@ -140,9 +148,9 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
       getFeet,
       offGrid,
       freeBody,
-      footing,
-      stepOff,
-      land
+      footing: wetOrigin ? () => false : footing,
+      stepOff: wetOrigin ? () => false : stepOff,
+      land: wetOrigin ? () => false : land
     })
     if (!started) return false
     await sleep(50)

@@ -35,7 +35,7 @@ const wetLowerSlab = (raw, template, extras) => raw?.known === true && slabShape
 function intersectsWetSlab (positions, feet) {
   return positions.some(at => feet.x + 0.3 > at.x + 1e-7 && feet.x - 0.3 < at.x + 1 - 1e-7 &&
     feet.z + 0.3 > at.z + 1e-7 && feet.z - 0.3 < at.z + 1 - 1e-7 &&
-    feet.y + 1.8 > at.y + 1e-7 && feet.y < at.y + (at.dryFrom ?? 1) - 1e-4)
+    feet.y + 1.8 > at.y + 1e-4 && feet.y < at.y + (at.dryFrom ?? 1) - 1e-4)
 }
 
 module.exports = { upperWaterSlab, wetSolid, safeWaterloggedUpperSlab, sealedLowerSlab, slabShape, intersectsWetSlab, wetLowerSlab }
