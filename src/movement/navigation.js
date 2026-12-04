@@ -964,7 +964,9 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         try { sprintCandidate = canSprint(waypoint) } catch { /* An unproven footprint keeps normal speed. */ }
         const nearDryPulse = !route.partialRecenter && !route.partialDrop && !route.controlledDrop && waypoint.medium === 'land' && waypoint.action === 'walk' && predicted.onGround === true && !predicted.isInWater && !predicted.isInLava && Math.abs(predicted.position.y - waypoint.position.y) <= CONTACT_EPSILON && waypointDistance <= 0.6 && fullFootprintSupport(predicted.position)
         const releaseForecast = route.partialRecenter || nearDryPulse
-        const candidates = [...(sprintCandidate ? [{ forward: true, sprint: true }] : []), { forward: true }, {}, { back: true }]
+        // Flowing water can push a swimmer laterally into an alcove corner where pure forward input stalls against the current.
+        const swimStrafe = waypoint.action === 'swim' ? [{ forward: true, left: true }, { forward: true, right: true }, { left: true }, { right: true }] : []
+        const candidates = [...(sprintCandidate ? [{ forward: true, sprint: true }] : []), { forward: true }, ...swimStrafe, {}, { back: true }]
         let selected
         for (const candidate of candidates) {
           const controls = { ...candidate, jump: jump || waterRise }
