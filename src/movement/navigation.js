@@ -15,6 +15,7 @@ const HALF_WIDTH = 0.3
 const HEIGHT = 1.8
 const EPSILON = 1e-6
 const CONTACT_EPSILON = 1e-4
+const FOOTPRINT_GRAZE = 0.005
 // A position touching a wall arrives as float32: far from the world origin one
 // step of that grid is larger than the micron skin (0.00049 at x = 5000), so the
 // received body overlaps the wall by up to one step. Live 2026-11-15: a Bot
@@ -202,6 +203,12 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         if (support.shapes.length !== 0) return false
         continue
       }
+      // A column the body only grazes by millimetres is neither its contact nor a ledge beside it. Pressed against a
+      // chest in the waterguard's aisle, feet (15327.556, 80, 11511.2976) reached 0.0024 into the chest's column, the
+      // origin was proved neither full nor partial, and every walk sent no input for 18 minutes (live 2026-12-05
+      // 00:12-00:30 JST). Such an origin is now a stable partial one, and the route's recenter steps off it.
+      if (Math.min(position.x + HALF_WIDTH, x + 1) - Math.max(position.x - HALF_WIDTH, x) < FOOTPRINT_GRAZE ||
+        Math.min(position.z + HALF_WIDTH, z + 1) - Math.max(position.z - HALF_WIDTH, z) < FOOTPRINT_GRAZE) continue
       // For explicit partialRecenter / partialDrop connectors (not wall-skin excuses),
       // allow upper slabs (1x1 top at y + 1) and shaft ladders adjacent to real contact.
       if (allowTopSurface && support.name === 'ladder') continue
