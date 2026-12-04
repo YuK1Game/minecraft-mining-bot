@@ -179,9 +179,23 @@ function unavailable (ctx) {
   const overworld = ctx.runtime.raw().dimension === 'overworld'
   const house = ctx.shared.playerHouse, progress = ctx.memory?.early?.waterguard
   const origins = overworld ? [house?.origin, ...(house?.protectedOrigins ?? []), progress?.origin, progress?.previousHouse?.origin].filter(Boolean) : []
+  const shaft = overworld ? shaftBox(ctx.memory?.early?.mine?.branch?.plan?.shaft) : null
   return (block, position) => block.protected || !!block.protectionSource ||
-    origins.some(origin => protectedAt(origin, position) || inYard(origin, position, block))
+    origins.some(origin => protectedAt(origin, position) || inYard(origin, position, block)) || inBox(shaft, position)
 }
+
+// The branch mine's shaft, its ladder's wall and the rock two round them: not a source of stone. Live 2026-12-05
+// 04:43-06:06 JST the cobblestone gathering took the stone round the shaft top again and again (32 lines of
+// 「stone (15361, 73, 11502) を掘れなかった…」 and the like); at 06:06 the wall of rung Y73 (15361,73,11501) was gone,
+// the rung with it, and the Bot held on the ladder at Y72 under the gap.
+const SHAFT_MARGIN = 2
+function shaftBox (shaft) {
+  const cells = [...(Array.isArray(shaft?.columns) ? shaft.columns : []), shaft?.ladder, shaft?.ladder?.support].filter(p => p && Number.isSafeInteger(p.x) && Number.isSafeInteger(p.z))
+  if (!cells.length || !Number.isSafeInteger(shaft.topY) || !Number.isSafeInteger(shaft.bottomY)) return null
+  const xs = cells.map(p => p.x), zs = cells.map(p => p.z)
+  return { x0: Math.min(...xs) - SHAFT_MARGIN, x1: Math.max(...xs) + SHAFT_MARGIN, z0: Math.min(...zs) - SHAFT_MARGIN, z1: Math.max(...zs) + SHAFT_MARGIN, y0: shaft.bottomY - 1, y1: shaft.topY + 2 }
+}
+const inBox = (box, p) => !!box && p.x >= box.x0 && p.x <= box.x1 && p.z >= box.z0 && p.z <= box.z1 && p.y >= box.y0 && p.y <= box.y1
 
 async function collect (ctx, name) {
   const mining = require('./mining/mine-controller')
@@ -380,4 +394,4 @@ async function walkTreeAccess (ctx, target) {
   return false
 }
 
-module.exports = { collect, findCells, inView, approach, explore, walkTreeAccess, SOURCES, MOBS }
+module.exports = { shaftBox, collect, findCells, inView, approach, explore, walkTreeAccess, SOURCES, MOBS }
