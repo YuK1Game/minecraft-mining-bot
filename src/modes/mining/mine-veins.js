@@ -93,19 +93,39 @@ const frontierOf = (ctx,cells,y) => cells.clear.filter(p=>p.y===y && openColumn(
 // Work that resumed during finishing can already have a useful ore face.
 // Revisit only confirmed, currently supported sections with a received
 // candidate in the same bounded pocket geometry used for ordinary digging.
-function observedVeinStep (ctx,branch,steps,progress,{allOres=true}={}) {
+function observedVeinStep (ctx,branch,steps,progress,{allOres=true,near:nearM=NEAR_SECTIONS_M}={}) {
   const feet=ctx.getFeet(),plan=branch.plan,request=branch.request
   if(!feet || !progress.cursor || fillCount(ctx)<2)return null
   const distance=stand=>Math.hypot(stand.x-feet.x,stand.z-feet.z)
   const finished=steps.slice(0,progress.cursor)
     .filter((step,index)=>step.kind!=='storage' && !progress.blocked?.some(span=>index>=span.fromCursor && index<span.toCursor))
-    .map(step=>stepCells(plan,step)).filter(cells=>distance(cells.stand)<=NEAR_SECTIONS_M).sort((a,b)=>distance(a.stand)-distance(b.stand))
-  for(const cells of finished){
+    .map(step=>stepCells(plan,step))
+  const near=finished.filter(cells=>distance(cells.stand)<=nearM).sort((a,b)=>distance(a.stand)-distance(b.stand))
+  const found=sectionOre(ctx,branch,near,request,{allOres})
+  if(found)return found
+  // The sections left further back are looked over a few at a time, round the whole layer, for the ore asked for: the
+  // corridors dug while the veins could not be worked (no fill counted in the deepslate, 01:20-07:15 JST 2026-12-05)
+  // kept their wall ores out of reach of the near look for good (owner 07:36 JST: 「まだ露出してるダイヤ5個くらい
+  // 残ってるけどこれが回収されない原因は？」). Only from inside the layer: a walk from the surface is not a vein's.
+  const layer=plan.layers.find(p=>p.id===request.layer)
+  if(!layer || Math.abs(feet.y-layer.y)>2.5 || !insideMine(ctx,branch))return null
+  const far=finished.filter(cells=>distance(cells.stand)>nearM)
+  if(!far.length)return null
+  const sweep=ctx.shared?(ctx.shared.mineFarVeinSweep??=0):0,batch=[]
+  for(let i=0;i<Math.min(FAR_SECTIONS,far.length);i++)batch.push(far[(sweep+i)%far.length])
+  if(ctx.shared)ctx.shared.mineFarVeinSweep=(sweep+batch.length)%far.length
+  return sectionOre(ctx,branch,batch,request,{allOres:false})
+}
+
+const FAR_SECTIONS=8
+function sectionOre (ctx,branch,sections,request,{allOres}) {
+  for(const cells of sections){
     const frontier=frontierOf(ctx,cells,Math.ceil(cells.stand.y))
+    const here=ctx.getFeet(),from=p=>Math.hypot(p.x-here.x,p.z-here.z)
     const stands=frontier.flatMap(p=>{
       const floor=at(ctx,{...p,y:p.y-1})
       return solid(floor)?[{...centre(p),y:standY(floor,p.y)}]:[]
-    }).sort((a,b)=>distance(a)-distance(b))
+    }).sort((a,b)=>from(a)-from(b))
     for(const stand of stands){
       const ore=candidates(ctx,branch,request.resource,anchorFrom(stand),frontier,stand,{allOres}).find(({pocket,ceiling,x,y,z})=>{
         if(ceiling)return typeof inspectDig(ctx,{x,y,z},branch).clear==='boolean'
@@ -260,4 +280,4 @@ async function workVein (ctx,branch,cells=null) {
   return {...results.partial('MINE_VEIN_ADVANCED',{progress:{mined:vein.mined}}),serverConfirmed:true}
 }
 
-module.exports={workVein,restoreVein,observedVeinStep,candidates,ORES}
+module.exports={workVein,restoreVein,observedVeinStep,candidates,ORES,FAR_SECTIONS}

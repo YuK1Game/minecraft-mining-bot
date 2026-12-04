@@ -651,3 +651,28 @@ test('in the deepslate a vein is worked and closed with cobbled deepslate when n
   assert.equal(w.branch.vein,undefined,JSON.stringify(out))
   assert.equal(w.getBlock(9,66,7).name==='minecraft:iron_ore',false)
 })
+
+// Owner 2026-12-05 07:36 JST: 「まだ露出してるダイヤ5個くらい残ってるけどこれが回収されない原因は？」. Sections further than
+// the near look from the Bot were never looked over again; the far ones are swept a few at a time from inside the layer.
+test('a wall ore of a far finished section is found by the rotating sweep from inside the layer, for the ore asked for only',async t=>{
+  const {observedVeinStep,FAR_SECTIONS}=require('../src/modes/mining/mine-veins')
+  const w=createMineWorld(t);await upper(w)
+  const steps=mineSteps(w.plan,{layer:'upper'}),progress=w.branch.progress.upper
+  const sections=steps.slice(0,progress.cursor).filter(s=>s.kind!=='storage').map(s=>stepCells(w.plan,s))
+  // A wall cell of the second main section, beside its open corridor.
+  const wall={x:9,y:66,z:7}
+  assert.equal(w.getBlock(wall.x,wall.y,wall.z).name,'minecraft:stone')
+  w.put(wall,'diamond_ore')
+  w.branch.request={resource:'iron_ingot',targetHeld:1,layer:'upper',requester:'far-test'}
+  const landing=w.plan.shaft.landings.find(p=>p.layer==='upper').stand
+  w.setFeet(landing)
+  const look=()=>{for(let i=0;i<=Math.ceil(sections.length/FAR_SECTIONS)+1;i++){const out=observedVeinStep(w.ctx,w.branch,steps,progress,{near:-1});if(out)return out}return null}
+  assert.equal(look(),null,'another ore than the one asked for is not walked to from far')
+  w.branch.request.resource='diamond'
+  const found=look()
+  assert.ok(found,'the diamond is found within one round of the sweep')
+  assert.deepEqual({x:found.ore.x,y:found.ore.y,z:found.ore.z},wall)
+  w.setFeet({x:landing.x,y:landing.y+20,z:landing.z})
+  w.ctx.shared.mineFarVeinSweep=0
+  assert.equal(look(),null,'not from outside the layer')
+})
