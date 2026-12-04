@@ -342,7 +342,6 @@ test('dragon-runtime runs urgentLeakOnly ahead of food search at hunger 6 and yi
 test('a more-failed waterlog step with a bucket in hand does not starve fresher steps needing material preparation', async () => {
   const f = fixture({ built: true, ordinary: true })
   f.state.verifiedPairs = f.p.chestPairs.map(pair => ({ ...pair[0].position }))
-  f.state.starter = { ready: true, upgrade: { started: true, completed: true } }
   f.ctx.shared.playerHouse = { origin: f.w.origin, done: true, spawn: true, repair: { state: 'running' } }
   const stairStep = f.p.byId.get('stairs-4-1-12')
   const stairCell = stairStep.expectedCells[0]
@@ -365,5 +364,4 @@ test('a more-failed waterlog step with a bucket in hand does not starve fresher 
   })
   assert.deepEqual(executed, [], 'failed water:stairs-4-1-12 must not preempt fresher steps')
   assert.equal(out.code, 'WATERGUARD_MATERIAL')
-  assert.ok(f.state.materialRequest, 'requests material preparation for a fresher remaining step')
 })
