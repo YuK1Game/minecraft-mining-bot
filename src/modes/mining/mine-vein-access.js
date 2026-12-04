@@ -1,6 +1,6 @@
 'use strict'
 
-const {at,solid,count,scope,live,received,save,blocked,stopped,results,prerequisiteResult}=require('./mine-common')
+const {at,solid,count,fillCount,scope,live,received,save,blocked,stopped,results,prerequisiteResult}=require('./mine-common')
 const {walkCell}=require('./mine-excavate')
 const {reachLayer,walkLayer,leaveMine}=require('./mine-route')
 const {reachStorage}=require('./mine-stock')
@@ -46,7 +46,7 @@ async function prepareVeinReturn(ctx,branch){
   const vein=branch.vein,layer=veinLayer(branch)
   if(!layer)return blocked('MINE_VEIN_LAYER_INVALID','未完の鉱脈と採掘層の記録を照合します。','owner_released')
   const needed=vein.opened.filter(p=>!veinCellClosed(at(ctx,p))).length
-  if(count(ctx,'cobblestone')<needed){
+  if(fillCount(ctx)<needed){
     vein.closing=true
     const out=await pocketExit(ctx,branch,layer)
     if(!received(out))return out
@@ -60,7 +60,7 @@ async function prepareVeinReturn(ctx,branch){
       vein.supplyChecked=key
       if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','埋戻し資材の確認結果を保存します。','owner_released')
     }
-    if(count(ctx,'cobblestone')<needed){
+    if(fillCount(ctx)<needed){
       if(insideMine(ctx,branch)){
         const left=await leaveMine(ctx,branch)
         if(!received(left))return left

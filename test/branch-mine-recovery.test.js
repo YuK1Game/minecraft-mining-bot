@@ -633,3 +633,21 @@ test('a step whose approach stand is filled rock is skipped, not walked to for e
   assert.equal(w.branch.progress.upper.blocked.at(-1).code,'MINE_APPROACH_SEALED')
   assert.ok(w.lines.some(line=>/届かないため、掘らずに次へ/.test(line)),w.lines.slice(-3).join(' | '))
 })
+
+// Live 2026-12-05 07:07 JST: four diamond ores in the wall of the lower corridor at (15331,-55,11505) were passed by.
+// Below Y0 every block mined is cobbled deepslate; the veins counted cobblestone alone (0) and never opened a pocket.
+test('in the deepslate a vein is worked and closed with cobbled deepslate when no cobblestone is held',async t=>{
+  const w=createMineWorld(t);await upper(w)
+  for(const row of w.items)if(row.name==='minecraft:cobblestone')row.name='minecraft:cobbled_deepslate'
+  assert.equal(held(w,'cobblestone'),0)
+  assert.ok(held(w,'cobbled_deepslate')>=4)
+  w.setFeet({x:9.5,y:65.5,z:6.5})
+  w.branch.request={resource:'raw_iron',targetHeld:10,layer:'upper',requester:'deepslate-test'}
+  w.put({x:9,y:66,z:7},'iron_ore');w.put({x:9,y:66,z:8},'iron_ore')
+  const cells=stepCells(w.plan,mineSteps(w.plan,{layer:'upper'}).filter(p=>p.kind==='main')[1])
+  assert.equal((await workVein(w.ctx,w.branch,cells)).code,'MINE_VEIN_ADVANCED')
+  let out
+  for(let i=0;i<8 && w.branch.vein;i++)out=await workVein(w.ctx,w.branch,cells)
+  assert.equal(w.branch.vein,undefined,JSON.stringify(out))
+  assert.equal(w.getBlock(9,66,7).name==='minecraft:iron_ore',false)
+})

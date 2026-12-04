@@ -1,7 +1,7 @@
 'use strict'
 
 const { classifyMineCell, stepCells } = require('./mine-geometry')
-const { at, air, open, solid, standY, key, centre, live, inventory, count, received, save, scope, blocked, stopped, results } = require('./mine-common')
+const { at, air, open, solid, standY, key, centre, live, inventory, count, fillCount, received, save, scope, blocked, stopped, results } = require('./mine-common')
 const { digCell, inspectDig, walkCell } = require('./mine-excavate')
 const { fillCell } = require('./mine-shaft')
 const { cellRest } = require('../supply-cell-rest')
@@ -95,7 +95,7 @@ const frontierOf = (ctx,cells,y) => cells.clear.filter(p=>p.y===y && openColumn(
 // candidate in the same bounded pocket geometry used for ordinary digging.
 function observedVeinStep (ctx,branch,steps,progress,{allOres=true}={}) {
   const feet=ctx.getFeet(),plan=branch.plan,request=branch.request
-  if(!feet || !progress.cursor || count(ctx,'cobblestone')<2)return null
+  if(!feet || !progress.cursor || fillCount(ctx)<2)return null
   const distance=stand=>Math.hypot(stand.x-feet.x,stand.z-feet.z)
   const finished=steps.slice(0,progress.cursor)
     .filter((step,index)=>step.kind!=='storage' && !progress.blocked?.some(span=>index>=span.fromCursor && index<span.toCursor))
@@ -164,7 +164,7 @@ async function workVein (ctx,branch,cells=null) {
   if(branch.vein && (branch.vein.liveScope!==scope(ctx) || !insideMine(ctx,branch))){branch.vein.closing=true;return restoreVein(ctx,branch)}
   const request=branch.request
   if(!branch.vein){
-    if(!cells || count(ctx,'cobblestone')<2)return {...results.completed('MINE_NO_VEIN'),serverConfirmed:true}
+    if(!cells || fillCount(ctx)<2)return {...results.completed('MINE_NO_VEIN'),serverConfirmed:true}
     const feet=ctx.getFeet(),anchor=anchorFrom(feet)
     const layer=branch.plan.layers.find(p=>p.id===request.layer),frontier=frontierOf(ctx,cells,layer.y).map(p=>({...p}))
     if(!candidates(ctx,branch,request.resource,anchor,frontier).length)return {...results.completed('MINE_NO_VEIN'),serverConfirmed:true}
@@ -177,7 +177,7 @@ async function workVein (ctx,branch,cells=null) {
   if(!ore){vein.closing=true;return restoreVein(ctx,branch)}
   if(ore.ceiling){
     const p={x:ore.x,y:ore.y,z:ore.z},miss=()=>cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance)
-    if(count(ctx,'cobblestone')<vein.opened.length+1){vein.closing=true;return restoreVein(ctx,branch)}
+    if(fillCount(ctx)<vein.opened.length+1){vein.closing=true;return restoreVein(ctx,branch)}
     const under=await walkCell(ctx,branch,{...centre(ore.stand),y:require('./mine-common').standY(at(ctx,{...ore.stand,y:ore.stand.y-1}),ore.stand.y)},'vein_frontier')
     if(!received(under)){if(UNREACHED.has(under?.code))miss();return under}
     if(inspectDig(ctx,p,branch,'vein').code){miss();vein.closing=true;return restoreVein(ctx,branch)}
@@ -198,7 +198,7 @@ async function workVein (ctx,branch,cells=null) {
   // Every opened cell must be closable with material already received in the
   // pack. Do not spend the last fill blocks on a new pocket and then strand
   // the refill ahead of the ordinary supply/return path.
-  if(count(ctx,'cobblestone')<vein.opened.length+adding){vein.closing=true;return restoreVein(ctx,branch)}
+  if(fillCount(ctx)<vein.opened.length+adding){vein.closing=true;return restoreVein(ctx,branch)}
   // A two-high pocket gives the drops a reachable stand. Its floor is mined only as the ore the pocket was opened for
   // (floorOre), from the stand beside it.
   if(!solid(at(ctx,floor)) || !isMineNaturalBlock(at(ctx,floor)) || [base,head].some(p=>classifyMineCell(branch.plan,p).protected)){

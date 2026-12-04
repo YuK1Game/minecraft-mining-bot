@@ -1,7 +1,7 @@
 'use strict'
 
 const results = require('../return/return-result')
-const { bottomSlab, scopeOf } = require('./mine-observed')
+const { bottomSlab, scopeOf, FILL_BLOCKS } = require('./mine-observed')
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const FLUID = /(?:water|lava|bubble_column)/
 const key = p => `${p.x},${p.y},${p.z}`
@@ -67,4 +67,8 @@ async function action (ctx, branch, intent, call, confirm = () => true) {
 
 const feetAt = (ctx, target) => { const feet = ctx.getFeet(); return !!feet && Math.hypot(feet.x - target.x, feet.z - target.z) <= 0.2 && Math.abs(feet.y - target.y) < 0.12 }
 
-module.exports = { key, point, centre, at, air, open, wet, solid, standY, received, inventory, count, scope, live, blocked, pending, stopped, prerequisiteResult, observe, save, action, feetAt, results }
+// The blocks a pocket or a shaft cell is filled with: cobblestone and, in the deepslate, cobbled deepslate. The veins
+// counted cobblestone alone, so below Y0, where every block mined is cobbled deepslate, no ore beside a corridor was
+// ever taken (live 2026-12-05 07:07 JST: four diamond ores in the wall at (15331,-55,11505), cobblestone 0).
+const fillCount = ctx => FILL_BLOCKS.reduce((n, name) => n + count(ctx, name), 0)
+module.exports = { key, point, centre, at, air, open, wet, solid, standY, received, inventory, count, fillCount, scope, live, blocked, pending, stopped, prerequisiteResult, observe, save, action, feetAt, results }
