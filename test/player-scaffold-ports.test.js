@@ -192,3 +192,28 @@ test('allowWater walk from water skips dry-only settle and keeps its real refusa
   assert.equal(settled, 0)
   assert.equal(ports.why(), 'Wait for a supported landing before planning')
 })
+
+test('allowWater walk floating above shallow water (feet at y=80.15 over water at y=79) skips dry-only settle (live 2026-12-04 10:48 JST)', async () => {
+  let settled = 0
+  const getBlock = (x, y) => y <= 78
+    ? { known: true, name: 'minecraft:cobblestone', boundingBox: 'block' }
+    : y === 79
+      ? { known: true, name: 'minecraft:water', properties: { liquid_depth: 3 }, boundingBox: 'empty', extra: [] }
+      : y === 80
+        ? { known: true, name: 'minecraft:torch', boundingBox: 'empty', extra: [] }
+        : { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  const operations = {
+    movement: {
+      start: (target, options) => {
+        if (options.allowWater !== true) throw new Error('Water prediction is experimental and disabled')
+        throw new Error('Wait for a supported landing before planning')
+      },
+      settle: () => { settled++; throw new Error('Water prediction is experimental and disabled') }
+    }
+  }
+  let clock = 0
+  const ports = createScaffoldPorts({ operations, getBlock, getFeet: () => ({ x: 15337.5, y: 80.15, z: 11519.6 }), getInventory: () => ({ known: true, items: [] }), getMotion: () => ({ phase: 'idle' }), pillarStep: async () => ({}), sleep: async ms => { clock += ms }, now: () => clock })
+  assert.equal(await ports.walk({ x: 15340.5, y: 79, z: 11519.5 }, { allowWater: true }), false)
+  assert.equal(settled, 0)
+  assert.equal(ports.why(), 'Wait for a supported landing before planning')
+})

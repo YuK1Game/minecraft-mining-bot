@@ -261,8 +261,8 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     return { position: copy(position), medium: 'land' }
   }
 
-  function waterAt (position) {
-    if (!allowWater || !bodyFree(position)) return null
+  function waterAt (position, horizontalSkin = EPSILON) {
+    if (!allowWater || !bodyFree(position, horizontalSkin)) return null
     const surface = physics.waterSurface(position)
     if (!surface) return null
     return { position: copy(position), medium: 'water', surfaceY: surface.surfaceY, waterY: surface.waterY }
@@ -583,24 +583,31 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     let originWater = null
     try {
       originWater = waterAt(origin)
-      // Buoyancy under a 2-high ceiling (water at y=79, roof at y=81) pins feet near waterY+0.2;
-      // float32/correction noise just above 79.2 clips y=81 in bodyFree even though waterY is clear.
+      // Buoyancy/server-correction under a 2-high (y=81) or 3-high (y=82) ceiling pins feet near waterY+0.2 or
+      // surfaceY+0.2, and flowing water can press the body into a wall within float32 wallSkin. Resolve originWater
+      // with wallSkin and at surfaceY/waterY so ceiling/wall contact does not reject planning as unsupported.
       if (!originWater && allowWater) {
         const surface = physics.waterSurface(origin)
-        if (surface && origin.y >= surface.waterY - CONTACT_EPSILON && origin.y <= surface.waterY + 0.21) originWater = waterAt({ ...origin, y: surface.waterY })
+        const skin = wallSkin(origin)
+        if (surface && origin.y >= surface.waterY - CONTACT_EPSILON && origin.y <= surface.surfaceY + 0.21) {
+          originWater = waterAt(origin, skin) ??
+            (origin.y >= surface.surfaceY - CONTACT_EPSILON ? waterAt({ ...origin, y: surface.surfaceY }, skin) : null) ??
+            waterAt({ ...origin, y: surface.waterY }, skin)
+        }
       }
     } catch (error) { noteUnknown(origin, error) }
     // The graph uses the observed water-cell top; the physics state keeps its
     // actual floating/falling height and must reach the shore by simulation.
-    // Under a 2-block-high ceiling (e.g. a flooded porch with water at y=79,
-    // button/air at y=80, and roof at y=81: live 2026-12-04 09:28-09:38 JST),
-    // standing at surfaceY (80) clips the ceiling at y=81, so fall back to the
+    // Under a 2-block-high ceiling (y=81, live 2026-12-04 09:28-09:38 JST) or a
+    // 3-block-high ceiling (y=82 waterlogged slabs, live 2026-12-04 10:47-11:00 JST),
+    // standing or rising above surfaceY (80) clips the ceiling, so fall back to the
     // water block's own Y (waterY = 79) when that height is clear and valid.
     let roundedY = Math.round(origin.y * 2) / 2
     if (originWater) {
       roundedY = originWater.surfaceY
       try {
-        if (!waterAt({ ...origin, y: originWater.surfaceY }) && waterAt({ ...origin, y: originWater.waterY })) roundedY = originWater.waterY
+        const skin = wallSkin(origin)
+        if ((!waterAt({ ...origin, y: originWater.surfaceY }, skin) || !bodyFree({ ...origin, y: originWater.surfaceY + 0.25 }, skin)) && waterAt({ ...origin, y: originWater.waterY }, skin)) roundedY = originWater.waterY
       } catch { /* Unknown headroom stays on the surface height so noteUnknown handles it below. */ }
     }
     if (Math.abs(origin.y - roundedY) > CONTACT_EPSILON) {
@@ -624,9 +631,9 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
       if (!originFree && bodyFree(roundedOrigin, wallSkin(roundedOrigin))) {
         const full = fullFootprintSupport(roundedOrigin)
         initialPartialSkin = !full && initialState.onGround === true && initialState.isInWater !== true && initialState.isInLava !== true && knownUnitSupportOrAir(roundedOrigin)
-        initialContactSkin = full || initialPartialSkin
+        initialContactSkin = full || initialPartialSkin || !!originWater
       }
-      if (!originClass && ((!originFree && !initialContactSkin) || !physics.hasSupport(roundedOrigin))) return empty('The current footprint has no known safe support', 'NAVIGATION_ORIGIN_UNSUPPORTED')
+      if (!originClass && ((!originFree && !initialContactSkin) || (!originWater && !physics.hasSupport(roundedOrigin)))) return empty('The current footprint has no known safe support', 'NAVIGATION_ORIGIN_UNSUPPORTED')
       // A real jump can land with only part of the footprint on a ledge. Start
       // from a nearby fully supported node only if every point of the short
       // connector remains physically supported; never cross a gap this way.
@@ -648,8 +655,9 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
             const ratio = index / count
             const point = { x: origin.x + (candidate.position.x - origin.x) * ratio, y: roundedY, z: origin.z + (candidate.position.z - origin.z) * ratio }
             if (initialPartialSkin && !knownUnitSupportOrAir(point)) { safe = false; break }
-            const free = bodyFree(point) || (initialContactSkin && (initialPartialSkin || fullFootprintSupport(point)) && bodyFree(point, wallSkin(point)))
-            if (!free || (candidate.medium === 'water' ? !waterAt(point) : !physics.hasSupport(point))) { safe = false; break }
+            const free = bodyFree(point) || (initialContactSkin && (candidate.medium === 'water' || initialPartialSkin || fullFootprintSupport(point)) && bodyFree(point, wallSkin(point)))
+            const waterOk = candidate.medium === 'water' && (waterAt(point) || (initialContactSkin && waterAt(point, wallSkin(point))))
+            if (!free || (candidate.medium === 'water' ? !waterOk : !physics.hasSupport(point))) { safe = false; break }
           }
           if (safe) { start = candidate; break }
         } catch (error) { noteUnknown(candidate.position, error) }
@@ -895,7 +903,8 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         }
         if (index === waypoints.length) {
           const final = waypoints.at(-1) ?? { position: route.target ?? route.origin, medium: 'land' }
-          const lowCeilingFinal = Number.isFinite(final.waterSurfaceY) && final.position.y < final.waterSurfaceY - CONTACT_EPSILON
+          let lowCeilingFinal = Number.isFinite(final.waterSurfaceY) && final.position.y < final.waterSurfaceY - CONTACT_EPSILON
+          if (!lowCeilingFinal && final.medium === 'water') { try { lowCeilingFinal = !bodyFree({ ...final.position, y: final.position.y + 0.25 }) } catch { /* keep default */ } }
           const controls = final.medium === 'water' ? { jump: predicted.position.y < final.position.y + (lowCeilingFinal ? -0.15 : 0.15) } : {}
           const beforeFloat = copy(predicted.position)
           predicted = physics.step(predicted, controls)
@@ -936,7 +945,12 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         const oriented = { ...predicted, yaw: Math.atan2(waypoint.position.x - predicted.position.x, waypoint.position.z - predicted.position.z) * -180 / Math.PI, pitch: waypoint.action === 'swim' ? 0 : WALK_PITCH }
         const jump = waypoint.action === 'jump' && jumpedIndex !== index && predicted.onGround && waypointDistance < 1.5
         const immersedOnSupport = waypoint.action === 'swim' && predicted.onGround && isWater(geometryBlockAt({ ...predicted.position, y: predicted.position.y + 0.401 }))
-        const lowCeilingWater = Number.isFinite(waypoint.waterSurfaceY) && waypoint.position.y < waypoint.waterSurfaceY - CONTACT_EPSILON
+        let lowCeilingWater = Number.isFinite(waypoint.waterSurfaceY) && waypoint.position.y < waypoint.waterSurfaceY - CONTACT_EPSILON
+        if (!lowCeilingWater && waypoint.action === 'swim') {
+          const nextWaypoint = waypoints[index + 1]
+          if (nextWaypoint?.medium === 'water' && nextWaypoint.position.y < waypoint.position.y - CONTACT_EPSILON) lowCeilingWater = true
+          else { try { lowCeilingWater = !bodyFree({ ...waypoint.position, y: waypoint.position.y + 0.25 }) } catch { /* keep default */ } }
+        }
         const waterRise = waypoint.action === 'swim' && predicted.position.y < waypoint.position.y + (lowCeilingWater ? -0.15 : 0.15) && (!predicted.onGround || immersedOnSupport)
         let sprintCandidate = false
         try { sprintCandidate = canSprint(waypoint) } catch { /* An unproven footprint keeps normal speed. */ }

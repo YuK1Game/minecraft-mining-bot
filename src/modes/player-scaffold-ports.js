@@ -128,10 +128,15 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     if (cut) log(`プレイヤーモード: 体に重なっていた木の葉を ${cut} 個払いました`)
     return cut > 0
   }
+  const isWaterBlock = found => found?.known === true && /^minecraft:(?:flowing_)?water$/.test(found.name ?? '')
   const inWater = at => {
     if (!at) return false
-    const found = block(Math.floor(at.x), Math.floor(at.y + 0.01), Math.floor(at.z))
-    return found?.known === true && /^minecraft:(?:flowing_)?water$/.test(found.name ?? '')
+    const x = Math.floor(at.x), y = Math.floor(at.y + 0.01), z = Math.floor(at.z)
+    const found = block(x, y, z)
+    if (isWaterBlock(found)) return true
+    // Floating on top of shallow water (e.g. feet.y 80.0-80.2 above water at y=79, cell y=80 is air/torch):
+    // still water-buoyant, so dry-only settle/footing must be skipped (live 2026-12-04 10:47-11:00 JST).
+    return at.y - y <= 0.51 && found?.known === true && found.boundingBox !== 'block' && isWaterBlock(block(x, y - 1, z))
   }
   // sprint: asked for by a walk away from an enemy; the movement grants it only above six hunger points on a dry route.
   const walk = (target, { sprint = false, allowWater = false } = {}) => stride(target, false, sprint === true, allowWater === true)

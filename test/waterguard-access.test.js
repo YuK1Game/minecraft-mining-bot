@@ -182,3 +182,26 @@ test('leaveHome and approachHome forward allowWater when crossing a flooded porc
   assert.ok(walkCalls.some(c => c.allowWater === true), 'leaveHome forwards allowWater to hands.walk')
   assert.ok(!waterguardInside(f.world.origin, f.getFeet()))
 })
+
+// Live 2026-12-04 10:48 JST: floating above shallow porch water (feet at y=origin.y+2.15 over water at y=origin.y+1)
+// must still be recognised as wet so walking through the outer door requests allowWater.
+test('crossWaterguard treats feet floating just above shallow porch water as wet', async () => {
+  const f = fixture(0)
+  for (let x = f.world.origin.x + 12; x <= f.world.origin.x + 15; x++) {
+    f.world.set({ x, y: f.world.origin.y + 1, z: f.world.origin.z + 14 }, received('water', { liquid_depth: 2 }))
+  }
+  f.setFeet({ x: f.layout.outer.inside.x - 1, y: f.world.origin.y + 2.15, z: f.layout.outer.inside.z })
+  const walkCalls = []
+  const args = {
+    ...f.args,
+    walk: async (to, opts) => {
+      walkCalls.push({ to: { ...to }, allowWater: opts?.allowWater === true })
+      if (opts?.allowWater !== true) return false
+      f.setFeet({ ...to })
+      return true
+    }
+  }
+  assert.equal(await crossWaterguard({ ...args, direction: 'leave' }), true)
+  assert.ok(walkCalls.every(c => c.allowWater === true), 'both approach to outer door and exit use allowWater')
+  assert.ok(!waterguardInside(f.world.origin, f.getFeet()))
+})

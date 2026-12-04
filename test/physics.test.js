@@ -447,3 +447,52 @@ test('allowWater navigation plans and steps without jumping when feet press agai
   assert.notEqual(first.phase, 'failed', first.reason)
   assert.equal(first.controls.jump, false)
 })
+
+// Live 2026-12-04 10:47-11:00 JST (.local/incidents/porch-door-1047-1100.log, porch-blocks-1100.json):
+// in the flooded Waterguard porch (x=15337..15340, z=11519) with shallow flowing water at y=79, torch/air/button at
+// y=80, cobblestone above the outer-door step at (15340,81,11519), and a 3-high waterlogged lower-slab ceiling at y=82,
+// buoyancy pinned feet near y=80.2 and flowing water pushed them against the west wall at x=15337.3 within float32
+// wallSkin. Planning must resolve originWater at y=79 (waterY), keep all waypoints at y=79, and step without jumping.
+test('allowWater navigation plans at waterY under a 3-high waterlogged slab ceiling and from wall-contact water without jumping', () => {
+  const topSlab = () => ({
+    known: true,
+    name: 'minecraft:cobblestone_slab',
+    properties: { 'minecraft:vertical_half': 'top' },
+    extra: [{ known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }]
+  })
+  const bottomSlab = () => ({
+    known: true,
+    name: 'minecraft:cobblestone_slab',
+    properties: { 'minecraft:vertical_half': 'bottom' },
+    extra: [{ known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, extra: [] }]
+  })
+  const world = {
+    getBlock: (x, y, z) => {
+      if (y < 78) return block('cobblestone')
+      if (y === 78) return topSlab()
+      if (y === 82) return bottomSlab()
+      if (x < 15337 || x > 15340 || z !== 11519) return block('cobblestone')
+      if (y === 79) return block('water', { liquid_depth: x === 15337 ? 3 : x === 15339 ? 1 : 2 })
+      if (y === 80 && x === 15337) return block('torch', { torch_facing_direction: 'south' })
+      if (y === 80 && x === 15340) return block('stone_button', { facing_direction: 3, button_pressed_bit: 0 })
+      if (y === 81 && x === 15340) return block('cobblestone')
+      return block('air')
+    },
+    revision: () => 1
+  }
+  const navigator = createNavigator({ world, allowWater: true })
+  const ceilingPinned = navigator.physics.fromServer({ position: { x: 15337.5, y: 80.20005 + 1.62, z: 11519.6 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' }, { onGround: false })
+  const route = navigator.plan(ceilingPinned, { x: 15340.5, y: 79, z: 11519.5 }, { maxDistance: 8 })
+  assert.equal(route.ready, true, route.reason)
+  assert.ok(route.waypoints.length > 0 && route.waypoints.every(w => w.position.y === 79), 'all waypoints stay at waterY=79 under the y=82 ceiling')
+
+  const stepper = navigator.createStepper(route, ceilingPinned, { maxTicks: 20, sprint: false })
+  const first = stepper.next()
+  assert.notEqual(first.phase, 'failed', first.reason)
+  assert.equal(first.controls.jump, false)
+
+  const wallPinned = navigator.physics.fromServer({ position: { x: 15337.2995, y: 80.1 + 1.62, z: 11519.6 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' }, { onGround: false })
+  const fromWall = navigator.plan(wallPinned, { x: 15340.5, y: 79, z: 11519.5 }, { maxDistance: 8 })
+  assert.equal(fromWall.ready, true, fromWall.reason)
+  assert.ok(fromWall.waypoints.length > 0 && fromWall.waypoints.every(w => w.position.y === 79))
+})

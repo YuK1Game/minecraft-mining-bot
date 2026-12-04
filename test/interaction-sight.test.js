@@ -40,3 +40,22 @@ test('candidate visibility follows exact interaction range, torch and extra-laye
   const read = cell => key(cell) === key(clicked) ? dirt : air
   assert.equal(interactionSightError(read, eye, { x: 2.5, y: 91.5, z: 0.5 }, clicked), null)
 })
+
+// Live 2026-12-04 10:48 JST (.local/incidents/porch-door-1047-1100.log, porch-blocks-1100.json):
+// standing in the outer iron door cell (15341,79..80,11519) with cardinal_direction=north, open_bit=0 (panel on the
+// east edge x=15341.8125..15342), the eye at x=15341.4 is west of the panel and has clear sight to the west-side
+// porch button at (15340,80,11519), while sight through the east panel remains blocked.
+test('ownDoorRayClear uses the actual hinged door panel instead of the static registry box', () => {
+  const lower = { known: true, name: 'minecraft:iron_door', extra: [], boundingBox: 'block', properties: { 'minecraft:cardinal_direction': 'north', open_bit: 0, upper_block_bit: 0, door_hinge_bit: 0 } }
+  const upper = { known: true, name: 'minecraft:iron_door', extra: [], boundingBox: 'block', properties: { 'minecraft:cardinal_direction': 'north', open_bit: 0, upper_block_bit: 1, door_hinge_bit: 0 } }
+  const button = { known: true, name: 'minecraft:stone_button', extra: [], boundingBox: 'empty', properties: { facing_direction: 3, button_pressed_bit: 0 } }
+  const read = p => {
+    if (p.x === 15341 && p.z === 11519 && p.y === 79) return lower
+    if (p.x === 15341 && p.z === 11519 && p.y === 80) return upper
+    if (p.x === 15340 && p.z === 11519 && p.y === 80) return button
+    return air
+  }
+  const eye = { x: 15341.4, y: 80.62, z: 11519.6 }
+  assert.equal(interactionSightError(read, eye, { x: 15340.5, y: 80.5, z: 11519.125 }, { x: 15340, y: 80, z: 11519 }), null)
+  assert.match(interactionSightError(read, eye, { x: 15342.5, y: 80.5, z: 11519.5 }, { x: 15342, y: 80, z: 11519 }), /視線/)
+})
