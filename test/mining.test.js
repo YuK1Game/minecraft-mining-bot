@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 const { setTimeout } = require('node:timers/promises')
 const { createMining } = require('../src/actions/mining')
 
-function fixture () {
+function fixture ({ blockTimeoutMs = 120 } = {}) {
   const state = { phase: 'spawned', dimension: 'overworld', gameMode: 'survival', position: { x: 0.5, y: 66.62, z: 0.5 }, health: 20, inventory: { known: true, items: [] }, selectedSlot: null, heldItem: null }
   const blocks = new Map()
   const id = p => `${p.x},${p.y},${p.z}`
@@ -17,7 +17,7 @@ function fixture () {
   let running = false
   const actions = []
   const input = { lookAt () {}, start () { running = true }, stop () { running = false }, sendAction (...action) { actions.push(action) }, stats: () => ({ running }) }
-  const mining = createMining({ getState: () => state, world, getInput: () => input, blockTimeoutMs: 120 })
+  const mining = createMining({ getState: () => state, world, getInput: () => input, blockTimeoutMs })
   return { mining, state, blocks, set, target, actions, id }
 }
 
@@ -280,6 +280,34 @@ test('bare hands clear vanilla tree foliage while unknown leaves and wet or unsa
   assert.equal(actions.length, 0)
 })
 
+// Live 2026-12-05 08:01-08:09 JST: the ceiling redstone at (15322,-53,11481/11482) lit up at the first hit and every
+// break stopped 「対象ブロックが変更されたため停止しました」.
+test('redstone ore lighting up while it is broken is the same ore; another block in its place still stops', async t => {
+  const { mining, state, set, target } = fixture({ blockTimeoutMs: 2000 })
+  t.after(() => mining.stop())
+  state.selectedSlot = 0
+  state.heldItem = { name: 'minecraft:iron_pickaxe' }
+  set(target, 'deepslate_redstone_ore', 7)
+  mining.start([target])
+  assert.equal(mining.snapshot().phase, 'mining')
+  set(target, 'lit_deepslate_redstone_ore', 8)
+  await setTimeout(250)
+  assert.equal(mining.snapshot().phase, 'mining', JSON.stringify(mining.snapshot()))
+  set(target, 'air', 0)
+  await setTimeout(140)
+  assert.equal(mining.snapshot().phase, 'completed')
+
+  const other = fixture({ blockTimeoutMs: 2000 })
+  t.after(() => other.mining.stop())
+  other.state.selectedSlot = 0
+  other.state.heldItem = { name: 'minecraft:iron_pickaxe' }
+  other.set(other.target, 'redstone_ore', 7)
+  other.mining.start([other.target])
+  other.set(other.target, 'stone', 9)
+  await setTimeout(250)
+  assert.equal(other.mining.snapshot().phase, 'failed', JSON.stringify(other.mining.snapshot()))
+})
+
 test('only a server-observed air block completes mining; sending an action is not success', async t => {
   const { mining, set, target, actions } = fixture()
   t.after(() => mining.stop())
@@ -384,7 +412,7 @@ test('timeout and player movement abort instead of continuing or reporting succe
   await setTimeout(240)
   assert.equal(mining.snapshot().phase, 'failed')
   assert.equal(mining.snapshot().completed.length, 0)
-  const other = fixture()
+  const other = fixture({ blockTimeoutMs: 2000 })
   t.after(() => other.mining.stop())
   other.mining.start([other.target])
   other.state.position.x += 1

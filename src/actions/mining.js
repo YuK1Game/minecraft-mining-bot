@@ -38,6 +38,8 @@ const HAND_ROCK = new Set(['stone', 'andesite', 'diorite', 'granite', 'cobblesto
 const FALLING_BELOW = /(?:sand$|gravel$|concrete_powder$)/
 const { blockRule: quarryRule, toolOf: quarryTool, levellingRule } = require('../quarry/quarry-rules')
 const blockName = block => String(block?.name ?? '').replace(/^minecraft:/, '')
+const REDSTONE_ORE = /^(?:minecraft:)?(?:lit_)?(deepslate_)?(?:lit_)?redstone_ore$/
+const sameRedstone = (a, b) => { const x = REDSTONE_ORE.exec(String(a ?? '')), y = REDSTONE_ORE.exec(String(b ?? '')); return !!x && !!y && (x[1] ?? '') === (y[1] ?? '') }
 const { pointKey: key } = require('../common/vec3')
 const adjacent = [{ x: 1, y: 0, z: 0 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: -1 }]
 
@@ -509,6 +511,9 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
         return
       }
       const current = validate(target, state, new Set(), expected.aim)
+      // Redstone ore lights up when it is struck and goes dark again: the same ore, not a changed target (live 2026-12-05
+      // 08:01-08:09 JST: the ceiling redstone at (15322,-53,11481/11482) stopped every break on its first hit, 4 times).
+      if (current.runtimeId !== expected.runtimeId && sameRedstone(current.name, expected.name)) { expected.runtimeId = current.runtimeId; expected.name = current.name }
       if (current.runtimeId !== expected.runtimeId) throw new Error('対象ブロックが変更されたため停止しました。')
       if (now() - startedBlockAt >= blockTimeoutMs) throw new Error('制限時間内にブロック破壊を確認できませんでした。')
       if (!activeInput.stats().running) throw new Error('入力送信が停止しました。')
