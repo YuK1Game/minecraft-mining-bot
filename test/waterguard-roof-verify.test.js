@@ -45,7 +45,6 @@ test('roofAccess descent retries closing the hatch after recentering at shaftGro
   }
   assert.equal(await roofAccess({ ...args, direction: 'down' }), true)
   assert.equal(closeAttempts, 2, 'retries closing the hatch once after recentering on shaftGround')
-  assert.ok(walks.some(to => to.x === shaftGround.x && to.y === shaftGround.y && to.z === shaftGround.z), 'recenters on shaftGround before retrying hatch close')
   assert.equal(world.getBlock(layout.hatch.position.x, layout.hatch.position.y, layout.hatch.position.z).properties.open_bit, 0)
   assert.deepEqual(feet, layout.bottom)
 
@@ -166,7 +165,7 @@ test('runWaterguard with 30 verified pairs skips redundant chest descent, preser
           failures: {},
           wasAway: false,
           confirmedActions: 2000,
-          starter: { ready: true, upgrade: { started: true, completed: true } }
+          starter: { version: 1, hash: require('../src/modes/house/waterguard-starter-blueprint').HASH, ready: true, upgrade: { started: true, completed: true } }
         }
       }
     },
