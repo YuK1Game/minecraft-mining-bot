@@ -546,3 +546,64 @@ test('leaveMine from the ladder column at an unbuilt layer height installs remai
     assert.equal(w.getBlock(shaft.ladder.x, y, shaft.ladder.z).name, 'minecraft:ladder')
   }
 })
+
+// Live 2026-12-04 21:32-21:49 JST: after a diamond-direct shaft reached lower (Y=-55), requesting raw_iron on upper
+// (Y=16) tried to descend to (ladder.x, 16, ladder.z) without midLadderStop and looped 130+ times on
+// LADDER_TARGET_UNSUPPORTED because (ladder.x, 15, ladder.z) is a ladder rung rather than solid stone.
+test('ensureShaft finishes an unbuilt upper landing via midLadderStop when the shaft already continues down to lower', async t => {
+  const w = createMineWorld(t), shaft = w.plan.shaft
+  w.branch.request = { resource: 'diamond', targetHeld: 3, layer: 'lower', requester: 'test' }
+  w.branch.shaft = { depth: shaft.topY, entry: true, landings: {} }
+  for (let i = 0; i < 12 && !w.branch.shaft?.landings?.lower; i++) {
+    const out = await ensureShaft(w.ctx, w.branch, 'lower')
+    assert.ok(['partial', 'completed'].includes(out.status), JSON.stringify(out))
+  }
+  assert.equal(w.branch.shaft.landings.lower, true)
+  assert.equal(w.branch.shaft.depth, 62)
+  assert.equal(w.branch.shaft.landings.upper, undefined)
+
+  w.setFeet(shaft.approach)
+  w.branch.request = { resource: 'raw_iron', targetHeld: 3, layer: 'upper', requester: 'test' }
+  const climbsBefore = w.climbs.length, digsBefore = w.digs.length, placesBefore = w.places.length
+
+  const out = await ensureShaft(w.ctx, w.branch, 'upper')
+  assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
+  assert.equal(w.branch.shaft.landings.upper, true)
+
+  const upperClimbs = w.climbs.slice(climbsBefore)
+  assert.ok(upperClimbs.length >= 2, JSON.stringify(upperClimbs))
+  assert.equal(upperClimbs[0].to.y, 66)
+  assert.equal(upperClimbs[0].midLadderStop, true)
+  const upperLanding = shaft.landings.find(l => l.layer === 'upper')
+  assert.deepEqual(upperClimbs.at(-1).to, upperLanding.stand)
+  assert.equal(upperClimbs.at(-1).midLadderStop, undefined)
+
+  const upperDigs = w.digs.slice(digsBefore)
+  assert.ok(upperDigs.length >= 3, JSON.stringify(upperDigs))
+  assert.ok(upperDigs.every(d => d.target.onLadder === true), JSON.stringify(upperDigs))
+
+  const upperPlaces = w.places.slice(placesBefore)
+  assert.ok(upperPlaces.length >= 2, JSON.stringify(upperPlaces))
+  assert.ok(upperPlaces.every(p => p.holdSneak === true), JSON.stringify(upperPlaces))
+})
+
+test('ensureShaft resumes an interrupted upper landing from the ladder rung without re-descending', async t => {
+  const w = createMineWorld(t), shaft = w.plan.shaft
+  w.branch.request = { resource: 'raw_iron', targetHeld: 3, layer: 'upper', requester: 'test' }
+  w.branch.shaft = { depth: 62, entry: true, landings: { lower: true } }
+  w.put({ ...shaft.ladder.support, y: shaft.topY }, 'cobblestone')
+  for (let y = 62; y <= shaft.topY; y++) {
+    w.put({ x: shaft.ladder.x, y, z: shaft.ladder.z }, 'ladder', { facing_direction: shaft.ladder.face })
+  }
+  const upperLanding = shaft.landings.find(l => l.layer === 'upper')
+  w.put(upperLanding.clear[0], 'air')
+  w.setFeet({ x: shaft.ladder.x + 0.5, y: 65.96, z: shaft.ladder.z + 0.5 })
+  const climbsBefore = w.climbs.length
+
+  const out = await ensureShaft(w.ctx, w.branch, 'upper')
+  assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
+  assert.equal(w.branch.shaft.landings.upper, true)
+  const addedClimbs = w.climbs.slice(climbsBefore)
+  assert.equal(addedClimbs.filter(c => c.midLadderStop === true).length, 0, JSON.stringify(addedClimbs))
+  assert.deepEqual(addedClimbs.at(-1).to, upperLanding.stand)
+})

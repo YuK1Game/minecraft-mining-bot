@@ -59,6 +59,12 @@ function standFor (getBlock, target, from) {
 function createMineLighting (ctx, actions) {
   const block = actions.block, stopped = () => ctx.cancelled() || ctx.signal?.aborted
   const wait = (code, extra = {}) => blocked(code, { kind: 'terrain_received' }, extra)
+  const onLadderNow = () => {
+    const feet = ctx.getFeet?.()
+    if (!feet) return false
+    const x = Math.floor(feet.x), y = Math.floor(feet.y + 0.01), z = Math.floor(feet.z)
+    return block({ x, y, z })?.name === 'minecraft:ladder' && !solid(block({ x, y: y - 1, z }))
+  }
   async function approach (position, canUse = () => true) {
     const at = ctx.getFeet()
     if (!at) return wait('MINE_POSITION_UNKNOWN')
@@ -183,7 +189,7 @@ function createMineLighting (ctx, actions) {
           else if (!pending) seal.name = name
           if (!await actions.save()) return wait('MINE_CHECKPOINT_FAILED')
         }
-        const out = await actions.place(stand.plan)
+        const out = await actions.place(onLadderNow() ? { ...stand.plan, holdSneak: true } : stand.plan)
         if (!confirmed(out)) return out
         if (++changed >= 12) return pause()
       } else if (!wallClosed(p, b)) {
@@ -213,10 +219,10 @@ function createMineLighting (ctx, actions) {
           !found.protected && !found.protectionSource && !found.extra?.length
           ? { ...p, accessPreparation: 'mine_gravel', expectedName: found.name, expectedRuntimeId: found.runtimeId ?? null }
           : p
-        const out = await actions.mine(dig)
+        const out = await actions.mine(onLadderNow() ? { ...dig, onLadder: true } : dig)
         if (!confirmed(out)) return out
       }
-      const out = await actions.place({ position: p, name: 'cobblestone_slab', clickY: 0.25 })
+      const out = await actions.place({ position: p, name: 'cobblestone_slab', clickY: 0.25, ...(onLadderNow() ? { holdSneak: true } : {}) })
       if (!confirmed(out)) return out
       if (++changed >= 12) return pause()
     }
@@ -231,7 +237,7 @@ function createMineLighting (ctx, actions) {
         if (!(held(actions.inventory(), 'cobblestone_slab') > 0)) return blocked('MINE_FLOOR_MATERIAL_MISSING', { kind: 'supplies_changed' })
         const stand = await approach(under, feet => floorVisible(under, feet))
         if (!confirmed(stand)) continue
-        const out = await actions.place({ position: under, name: 'cobblestone_slab', clickY: 0.25 })
+        const out = await actions.place({ position: under, name: 'cobblestone_slab', clickY: 0.25, ...(onLadderNow() ? { holdSneak: true } : {}) })
         if (!confirmed(out)) return out
         changed++
       }

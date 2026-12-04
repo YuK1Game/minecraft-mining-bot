@@ -335,7 +335,23 @@ function createDragonSupplies (ctx) {
     // Keep either sword's entire dependency chain (including cobblestone/wooden_pickaxe when bare after respawn)
     // out of finishMineWork so MINE_UNARMED can never recurse infinitely (live 2026-11-27 21:41 JST).
     const makingSword = ['wooden_sword', 'stone_sword'].some(item => (activeAcquire.get(item) ?? 0) > 0)
-    if(name!=='food' && !mining.MINERALS.has(name) && (ctx.memory?.early?.mine?.branch?.vein || (!makingSword && !/^(?:wooden_sword|stone_sword|cobblestone|wooden_pickaxe|crafting_table|planks|stick|log)$/.test(name)) || !require('./player-flee').unarmed(getInventory()))){
+    const makingDigger = (activeAcquire.get('stone_pickaxe') ?? 0) > 0
+    // Before returning underground to finish an open segment with only an iron pickaxe (e.g. after crafting a
+    // replacement iron_pickaxe under early.diamond_kit), craft a stone_pickaxe while on the surface with its parts
+    // in hand so deepslate does not wear out the iron pickaxe in minutes and bounce back to early.diamond_kit
+    // (live 2026-12-04 21:20-21:26 JST).
+    const activeBranch = ctx.memory?.early?.mine?.branch
+    if (name !== 'food' && !mining.MINERALS.has(name) && !makingSword && !makingDigger && !ctx.mineSupplyWork &&
+        activeBranch?.segmentTask && !activeBranch.vein && !insideMine(ctx, activeBranch) && digger() === DIGGER) {
+      if (await own('stone_pickaxe', DIGGER, WOOD, DIGGER_SAYS)) {
+        for (let made = 1; made < 3 && !cancelled() && held('cobblestone') >= 3 && held('stick') >= 2; made++) {
+          const before = held('stone_pickaxe')
+          await acquire('stone_pickaxe', before + 1)
+          if (held('stone_pickaxe') <= before) break
+        }
+      }
+    }
+    if(name!=='food' && !mining.MINERALS.has(name) && !makingDigger && (ctx.memory?.early?.mine?.branch?.vein || (!makingSword && !/^(?:wooden_sword|stone_sword|cobblestone|wooden_pickaxe|stone_pickaxe|crafting_table|planks|stick|log)$/.test(name)) || !require('./player-flee').unarmed(getInventory()))){
       const finishing=await mining.finishMineWork(ctx)
       if(finishing?.result?.code==='MINE_UNARMED' && !cancelled() && !makingSword)return acquire('stone_sword',1)
       if(finishing)return finishing

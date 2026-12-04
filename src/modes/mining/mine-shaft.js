@@ -122,13 +122,15 @@ async function climb (ctx,branch,to,{midLadderStop=false,gap=null,gapRungs=null}
   const shaft=branch.plan.shaft
   const sameColumn=Math.floor(from.x)===Math.floor(to.x) && Math.floor(from.z)===Math.floor(to.z)
   const sameLevel=Math.abs(from.y-to.y)<0.12 && (sameColumn || Math.hypot(from.x-to.x,from.z-to.z)<=1)
+  const onLadder=Math.floor(from.x)===shaft.ladder.x && Math.floor(from.z)===shaft.ladder.z &&
+    ladder(at(ctx,here(shaft.ladder,Math.floor(from.y+1e-7))))
   // A correction can settle on a landing's slab while the body centre
   // remains in the ladder column. Use a short supported walk on that level.
   if(!midLadderStop && (feetAt(ctx,to) || sameLevel))return walkCell(ctx,branch,to,'ladder_landing')
-  if(midLadderStop && sameColumn && Math.abs(from.y-to.y)<=0.22)return {...results.completed('MINE_POSITION_RECEIVED'),serverConfirmed:true}
+  if(midLadderStop && sameColumn && Math.abs(from.y-to.y)<=0.28)return {...results.completed('MINE_POSITION_RECEIVED'),serverConfirmed:true}
   const missing=missingLadderTerrain(ctx,shaft,from,to)
   if(missing.length)return observe(ctx,missing,'はしごと乗り降りする足場の地形を受信します。')
-  if(!midLadderStop && from.y>=shaft.topY-0.2 && !besideLadder(from,shaft.ladder)){
+  if(!onLadder && from.y>=shaft.topY-0.2 && !besideLadder(from,shaft.ladder)){
     const mounted=await walkCell(ctx,branch,topStand(branch.plan),'shaft_mount')
     if(!received(mounted))return mounted
     from={...ctx.getFeet()}
@@ -145,13 +147,13 @@ async function climb (ctx,branch,to,{midLadderStop=false,gap=null,gapRungs=null}
   // In the ladder's column or next to it, standing on a floor but more than 0.2 off the cell's centre (the correction
   // at the foot: Y32.5 on the slab, 0.22 off): the ladder answers LADDER_ORIGIN_NOT_CENTRED on every look. One step
   // from the landing it is walked to; otherwise the Bot centres itself in its own cell and the ladder is asked again.
-  if(!midLadderStop && !offLadder && !besideLadder(from,shaft.ladder) && [-0.3,0.3].some(dx=>[-0.3,0.3].some(dz=>solid(at(ctx,{x:Math.floor(from.x+dx),y:Math.ceil(from.y-0.02)-1,z:Math.floor(from.z+dz)}))))){
+  if(!onLadder && !offLadder && !besideLadder(from,shaft.ladder) && [-0.3,0.3].some(dx=>[-0.3,0.3].some(dz=>solid(at(ctx,{x:Math.floor(from.x+dx),y:Math.ceil(from.y-0.02)-1,z:Math.floor(from.z+dz)}))))){
     if(Math.abs(from.y-to.y)<=1.01 && Math.hypot(from.x-to.x,from.z-to.z)<=1.5)return walkCell(ctx,branch,to,'ladder_landing')
     const centred=await walkCell(ctx,branch,{x:Math.floor(from.x)+0.5,y:from.y,z:Math.floor(from.z)+0.5},'ladder_centre')
     if(!received(centred))return centred
     from={...ctx.getFeet()}
   }
-  if(!midLadderStop && offLadder){
+  if(!onLadder && offLadder){
     const y=Math.floor(from.y+0.001)
     const stands=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dz])=>({x:shaft.ladder.x+dx,y,z:shaft.ladder.z+dz}))
       .filter(c=>solid(at(ctx,{...c,y:y-1})) && open(at(ctx,c)) && open(at(ctx,{...c,y:y+1})))
@@ -248,7 +250,12 @@ async function finishLanding (ctx,branch,layer) {
   for(const p of landing.clear){const out=await digCell(ctx,branch,p,'landing');if(!received(out))return out}
   const finish=await action(ctx,branch,{kind:'shaft_landing',layer},()=>ctx.minePorts.ensureSegment(branch.plan,landingFinish(branch,landing)),()=>landing.clear.every(p=>open(at(ctx,p))))
   if(!received(finish))return finish
-  const moved=await walkCell(ctx,branch,landing.stand,'landing')
+  // When finishing an upper layer whose shaft already continues down below it, the Bot hangs on the ladder rung
+  // (no solid floor below). Dismount sideways onto landing.stand through the ladder controller instead of walkCell.
+  const feetAfter=ctx.getFeet(), shaft=branch.plan.shaft
+  const hanging=!!feetAfter && Math.floor(feetAfter.x)===shaft.ladder.x && Math.floor(feetAfter.z)===shaft.ladder.z &&
+    !solid(at(ctx,{x:Math.floor(feetAfter.x),y:Math.floor(feetAfter.y-0.01),z:Math.floor(feetAfter.z)}))
+  const moved=hanging ? await climb(ctx,branch,landing.stand) : await walkCell(ctx,branch,landing.stand,'landing')
   if(!received(moved))return moved
   branch.shaft.landings ??= {}
   const prior=branch.shaft.landings[layer]
@@ -667,9 +674,17 @@ async function ensureShaft (ctx,branch,layer) {
   if(branch.shaft.landings[layer])return {...results.completed('MINE_SHAFT_READY'),serverConfirmed:true}
 
   // Phase 3: Descend to target.y (if we climbed up while placing ladders) and finish the landing.
+  // When a deeper layer was dug first (e.g. diamond lower Y=-55 before upper Y=16), the ladder column continues
+  // below target.y with no solid floor at target.y - 1: descend with midLadderStop so ladderPlan accepts the rung
+  // instead of looping on LADDER_TARGET_UNSUPPORTED (live 2026-12-04 21:32-21:49 JST).
   const bottomFeet=centre(here(shaft.ladder,target.y))
-  if(!feetAt(ctx,bottomFeet)){
-    const down=await climb(ctx,branch,bottomFeet)
+  const midStop=!solid(at(ctx,here(shaft.ladder,target.y-1)))
+  const feetNow=ctx.getFeet()
+  const atBottom=midStop
+    ? (!!feetNow && Math.floor(feetNow.x)===shaft.ladder.x && Math.floor(feetNow.z)===shaft.ladder.z && Math.abs(feetNow.y-target.y)<=0.28)
+    : feetAt(ctx,bottomFeet)
+  if(!atBottom){
+    const down=await climb(ctx,branch,bottomFeet,{midLadderStop:midStop})
     if(!received(down))return down
   }
   return finishLanding(ctx,branch,layer)

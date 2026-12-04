@@ -45,7 +45,7 @@ function targetList (targets) {
     if (!position || !['x', 'y', 'z'].every(axis => Number.isSafeInteger(position[axis]) && Math.abs(position[axis]) <= 30000000)) {
       throw new Error('採掘座標のx/y/zは範囲内の整数で指定してください。')
     }
-    const target = { x: position.x, y: position.y, z: position.z }
+    const target = { x: position.x, y: position.y, z: position.z, ...(position.onLadder === true ? { onLadder: true } : {}) }
     if (position.accessPreparation === 'owned_bed') {
       if (position.expectedName !== 'minecraft:bed' || typeof position.ownershipKey !== 'string' || !position.ownershipKey.length || position.ownershipKey.length > 200) throw new Error('Owned-bed mining requires an exact ownership key')
       Object.assign(target, { accessPreparation: 'owned_bed', expectedName: 'minecraft:bed', ownershipKey: position.ownershipKey })
@@ -246,11 +246,16 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     const feetY = state.position.y - 1.62
     const support = world.getBlock(feet.x, feet.y - 1, feet.z)
     const slabFooting = !['pillar_descent', 'shaft_descent', 'travel_down'].includes(target.accessPreparation) && require('../common/cobblestone-slab').bottomSlabFooting(world, state)
-    // Hanging on a received ladder, a levelling cut of a block in the same column right over the head (the Bot's own dirt
-    // over the waterguard's roof hatch: live 2026-12-04 00:13-00:20 JST, feet 83.51 on the ladder (15339, 83, 11514), every
-    // cut of (15339, 85, 11514) refused here, the Bot stuck in the shaft).
-    const ladderStance = target.onLadder === true && target.accessPreparation === 'site_levelling' && /(?:^|_)ladder$/.test(blockName(world.getBlock(feet.x, feet.y, feet.z))) &&
-      target.x === feet.x && target.z === feet.z && target.y > feet.y && target.y <= feet.y + 3
+    // Hanging on a received ladder:
+    // - site_levelling clears a block in the same column right over the head (Waterguard roof hatch, live 2026-12-04 00:13 JST).
+    // - mid-shaft landing construction (mine-shaft.js / mine-lighting.js) clears the doorway and floor beside a rung
+    //   when the shaft already continues below that layer (live 2026-12-04 21:32-21:49 JST, upper Y=16 over Y=-55 shaft).
+    const onLadderBlock = /(?:^|_)ladder$/.test(blockName(world.getBlock(feet.x, feet.y, feet.z)))
+    const ladderStance = target.onLadder === true && onLadderBlock && (
+      target.accessPreparation === 'site_levelling'
+        ? (target.x === feet.x && target.z === feet.z && target.y > feet.y && target.y <= feet.y + 3)
+        : !(target.x === feet.x && target.z === feet.z && target.y <= feet.y)
+    )
     if (!slabFooting && !ladderStance && (Math.abs(feetY - Math.round(feetY)) > 0.05 || !support.known || AIR.has(blockName(support)) || HAZARDS.test(blockName(support)))) {
       throw new Error('通常の地面に静止していることを確認できません。')
     }
@@ -445,6 +450,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
   function stop (reason = '停止しました。', phase = 'stopped') {
     if (timer) clearInterval(timer)
     timer = null
+    activeInput?.setStationarySneak?.(false)
     activeInput?.stop()
     activeInput = null
     status.phase = phase
@@ -462,6 +468,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     expected = validate(target, getState())
     status.activeTarget = { ...target }
     startedBlockAt = now()
+    activeInput.setStationarySneak?.(target.onLadder === true)
     activeInput.lookAt(expected.aim.point)
     activeInput.start()
     // A bed's top face is 9/16 high (live 2026-11-17 12:08 JST: its top-face hit

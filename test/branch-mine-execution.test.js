@@ -287,3 +287,19 @@ test('the real ingot supplier finishes the active mined section before opening a
   assert.equal(w.branch.progress.upper.cursor,1)
   assert.equal(opened,0)
 })
+
+// Live 2026-12-04 21:18:30 JST: after the last pickaxe broke mid-segment, excavateSegment walked 6 stands and returned
+// MINE_DIG_REFUSED instead of immediately requesting MINE_TOOL_SUPPLY.
+test('excavateSegment returns MINE_TOOL_SUPPLY immediately when no usable pickaxe remains instead of walking stands to MINE_DIG_REFUSED',async t=>{
+  const w=createMineWorld(t),target={x:2,y:70,z:0}
+  w.setFeet({x:.5,y:70,z:.5})
+  w.put(target,'deepslate')
+  w.items.splice(0,w.items.length,...w.items.filter(item=>!/_pickaxe$/.test(item.name)))
+  w.ctx.operations.mining.preview=()=>({ready:false,errors:['2,70,0: 適切なツルハシの装備を確認できません: deepslate']})
+  const walksBefore=w.walks.length
+  const step={id:'lower:main:0',layer:'lower',kind:'main'}
+  const cells={clear:[target],stand:w.feet(),approach:w.feet()}
+  const result=await excavateSegment(w.ctx,w.branch,step,cells)
+  assert.equal(result.code,'MINE_TOOL_SUPPLY',JSON.stringify(result))
+  assert.equal(w.walks.length,walksBefore)
+})

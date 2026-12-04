@@ -32,13 +32,17 @@ function inspectDig (ctx, target, branch = null, kind = null) {
   if (shaftDescent && !solid(at(ctx, cell(target, 0, -1, 0)))) return { code: 'MINE_SHAFT_LANDING_UNSUPPORTED', target }
   const feet = ctx.getFeet()
   if (!shaftDescent && feet && Math.floor(feet.x) === target.x && Math.floor(feet.z) === target.z && target.y < feet.y && feet.y - target.y <= 1.05) return { code: 'MINE_OWN_FLOOR', target }
-  return { clear: false, ...(clearEntryPlant ? { clearEntryPlant: true } : {}), ...(clearMineGravel ? { clearMineGravel: true } : {}), ...(shaftDescent ? { shaftDescent: true } : {}) }
+  const onLadder = kind === 'landing' && !!feet &&
+    at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y + 0.01), z: Math.floor(feet.z) })?.name === 'minecraft:ladder' &&
+    !solid(at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y - 0.01), z: Math.floor(feet.z) }))
+  return { clear: false, ...(clearEntryPlant ? { clearEntryPlant: true } : {}), ...(clearMineGravel ? { clearMineGravel: true } : {}), ...(shaftDescent ? { shaftDescent: true } : {}), ...(onLadder ? { onLadder: true } : {}) }
 }
 
 function digTarget (target, block, checked) {
   if (checked?.clearEntryPlant) return { ...target, accessPreparation: 'quarry', expectedName: block.name, expectedRuntimeId: block.runtimeId ?? null }
   if (checked?.clearMineGravel) return { ...target, accessPreparation: 'mine_gravel', expectedName: block.name, expectedRuntimeId: block.runtimeId ?? null }
   if (checked?.shaftDescent) return { ...target, accessPreparation: 'shaft_descent', expectedName: block.name, expectedRuntimeId: block.runtimeId ?? null }
+  if (checked?.onLadder) return { ...target, onLadder: true }
   return target
 }
 
@@ -107,6 +111,13 @@ async function excavateSegment (ctx, branch, step, cells) {
       if (prepare && await ctx.hands.pick(prepare)) {
         if (!live(ctx)) return stopped()
         target = candidates.find(p => ctx.hands.canMine(previewTarget(p)))
+      }
+      // If the last usable pickaxe just broke mid-segment, return MINE_TOOL_SUPPLY immediately
+      // instead of walking 6 stands and counting MINE_DIG_REFUSED toward closing the corridor
+      // (live 2026-12-04 21:18:30 JST: lower:main:0 deepslate refused 6 stands after pick broke).
+      if (!target && candidates.some(p => toolNeeded(at(ctx, p).name)) &&
+          candidates.every(p => !toolNeeded(at(ctx, p).name) || !digTool(items, at(ctx, p).name, held))) {
+        return blocked('MINE_TOOL_SUPPLY', '採掘に必要なツルハシを補給します。', 'supplies_changed')
       }
     }
     if (target) {

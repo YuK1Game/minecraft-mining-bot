@@ -12,8 +12,9 @@ function fixture () {
   const target = { x: 1, y: 65, z: 0 }
   set({ x: 0, y: 64, z: 0 }, 'stone'); set(target, 'dirt')
   const world = { getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: true, name: 'minecraft:air', runtimeId: 0, extra: [] } }
-  const input = { lookAt () {}, start () {}, stop () {}, sendAction () {}, stats: () => ({ running: false }) }
-  return { mining: createMining({ getState: () => state, world, getInput: () => input, blockTimeoutMs: 120 }), set, setRaw, target, state }
+  const sneak = []
+  const input = { lookAt () {}, start () {}, stop () {}, sendAction () {}, setStationarySneak (v) { sneak.push(v) }, stats: () => ({ running: false }) }
+  return { mining: createMining({ getState: () => state, world, getInput: () => input, blockTimeoutMs: 120 }), set, setRaw, target, state, sneak }
 }
 
 test('gravel directly below the target does not refuse it; gravel beside or above still does', () => {
@@ -213,4 +214,27 @@ test('waterguardOpener allows plain water directly below and clearOwn crafting_t
   const water = { known: true, name: 'minecraft:water', properties: { liquid_depth: 0 } }
   t.setRaw({ x: 1, y: 65, z: 1 }, { known: true, name: 'minecraft:stone_stairs', runtimeId: 4, boundingBox: 'block', properties: { weirdo_direction: 0, upside_down_bit: 0 }, extra: [water] })
   assert.equal(t.mining.preview([{ ...t.target, accessPreparation: 'site_levelling', expectedName: 'minecraft:crafting_table', clearOwn: true, waterguardOpener: true }]).ready, true, 'clearOwn + waterguardOpener allows crafting_table beside waterlogged stairs')
+})
+
+// Live 2026-12-04 21:32-21:49 JST: finishing an upper shaft landing while hanging on a ladder rung that continues
+// below requires onLadder mining beside the column with stationary sneak held during the dig and released on stop.
+test('onLadder allows mining adjacent landing rock while holding stationary sneak and releases sneak on stop', () => {
+  const f = fixture()
+  f.state.selectedSlot = 0
+  f.state.heldItem = { name: 'minecraft:stone_pickaxe' }
+  f.state.inventory.items = [{ slot: 0, name: 'minecraft:stone_pickaxe', count: 1 }]
+  f.state.position = { x: 0.5, y: 15.96 + 1.62, z: 0.5 }
+  f.setRaw({ x: 0, y: 15, z: 0 }, { known: true, name: 'minecraft:ladder', runtimeId: 2, boundingBox: 'empty', properties: { facing_direction: 4 }, extra: [] })
+  f.setRaw({ x: 0, y: 16, z: 0 }, { known: true, name: 'minecraft:ladder', runtimeId: 2, boundingBox: 'empty', properties: { facing_direction: 4 }, extra: [] })
+  f.set({ x: 1, y: 16, z: 0 }, 'stone')
+
+  assert.equal(f.mining.preview([{ x: 1, y: 16, z: 0 }]).ready, false, 'without onLadder, hanging on a ladder is still refused')
+  const ok = f.mining.preview([{ x: 1, y: 16, z: 0, onLadder: true }])
+  assert.equal(ok.ready, true, JSON.stringify(ok.errors))
+  assert.equal(f.mining.preview([{ x: 0, y: 15, z: 0, onLadder: true }]).ready, false, 'cannot dig below feet in the ladder column')
+
+  f.mining.start([{ x: 1, y: 16, z: 0, onLadder: true }])
+  assert.equal(f.sneak.at(-1), true)
+  f.mining.stop()
+  assert.equal(f.sneak.at(-1), false)
 })
