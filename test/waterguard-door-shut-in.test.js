@@ -31,12 +31,8 @@ test('shut in the inner door\'s cell, the crossing presses a button it reaches a
   const { w, options, layout } = scene()
   assert.equal(await crossWaterguard({ ...options, direction: 'enter' }), true)
   assert.equal(w.pressed.length, 1)
-  // Off the cell's centre (0.49, 0.71) it first steps to the centre, where the swinging panel cannot touch it, then
-  // walks on into the room: never back to the near side.
-  const door = layout.inner.step.position
-  assert.deepEqual(w.walks[0], { x: door.x + 0.5, y: door.y, z: door.z + 0.5 }, 'to the centre of the door cell first')
-  assert.deepEqual(w.walks.at(-1), layout.inner.inside, 'no walk to the near side first')
-  assert.ok(!w.walks.some(at => at.x === layout.inner.outside.x && at.z === layout.inner.outside.z))
+  // The step back to the near side is refused from the cell here, so it presses from the cell and walks on.
+  assert.deepEqual(w.walks.at(-1), layout.inner.inside, 'walks on into the room')
 })
 
 test('when this side\'s button is not reached the other one is pressed', async () => {
@@ -122,15 +118,27 @@ test('shut in the outer door cell beside a flooded porch passes allowWater when 
   assert.deepEqual(w.feet, layout.outer.outside)
 })
 
-// Live 2026-12-04 11:19-11:29 JST: in the outer door's cell at (0.4, 0.6) of it, the opened panel lay over the Bot's
-// edge and no walk out started. From that spot the navigator reaches the cell's centre with the door shut, and from
-// the centre walks out through the open door, the panel never touching the body.
-test('in the outer door cell the centre is reached shut and the way out is walked open from it', () => {
+// Live 2026-12-04 11:19-11:58 JST: in the outer door's cell at (0.44, 0.62) of it the opened panel lay over the Bot's
+// edge and no walk out was planned. With the door shut it steps back to the near side first and crosses from there.
+test('shut in the outer door cell off its centre, it steps back to the near side and crosses from there', async () => {
+  const { w, options, layout } = scene()
+  const outer = layout.outer.step.position
+  w.feet = { x: outer.x + 0.44, y: outer.y, z: outer.z + 0.62 }
+  const args = { ...options, direction: 'leave',
+    walk: async at => { w.walks.push({ ...at }); w.feet = { ...at }; for (const step of model.plan(origin).steps) if (step.assemblyId === 'outer-door' && /door/.test(step.id)) for (const cell of step.expectedCells) options.getBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 0; return true },
+    useBlock: async request => { w.pressed.push(key(request.position)); for (const step of model.plan(origin).steps) if (step.assemblyId === 'outer-door' && /door/.test(step.id)) for (const cell of step.expectedCells) options.getBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 1; return true } }
+  assert.equal(await crossWaterguard(args), true)
+  assert.deepEqual(w.walks[0], layout.outer.inside, 'back to the near side first')
+  assert.deepEqual(w.pressed, [key(layout.outer.buttons[1].position)], 'the inside button, from the near side')
+  assert.deepEqual(w.feet, layout.outer.outside)
+})
+
+// From the near side the open door is walked through along the cell's middle, clear of the swung panel.
+test('the open outer door is walked through from its near side, hinged as live', () => {
   const { createNavigator } = require('../src/movement/navigation')
   const { waterguardWorld } = require('./helpers/waterguard-world')
   const f = waterguardWorld({ rotation: 0 }), layout = accessLayout(f.origin)
-  const door = layout.outer.step.position
-  // Hinged as live, so that the open panel lies on the side the Bot stood against.
+  // Hinged as live, so that the open panel lies along the way through.
   for (const cell of layout.outer.step.cells) { const prev = f.getBlock(cell.x, cell.y, cell.z); f.set(cell, { ...prev, properties: { ...prev.properties, door_hinge_bit: 0 } }) }
   const navigator = createNavigator({ world: { getBlock: f.getBlock } })
   const poseAt = feet => navigator.physics.fromServer({ position: { ...feet, y: feet.y + 1.62 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' })
@@ -143,8 +151,8 @@ test('in the outer door cell the centre is reached shut and the way out is walke
     assert.equal(frame.phase, 'awaiting_server_confirmation', frame.reason)
     assert.ok(Math.hypot(frame.predictedState.position.x - to.x, frame.predictedState.position.z - to.z) < 0.3)
   }
-  const centre = { x: door.x + 0.5, y: door.y, z: door.z + 0.5 }
-  walk({ x: door.x + 0.4, y: door.y, z: door.z + 0.6 }, centre)
+  const door = layout.outer.step.position
+  walk({ x: door.x + 0.44, y: door.y, z: door.z + 0.62 }, layout.outer.inside)
   f.setOpen(layout.outer.step, true)
-  walk(centre, layout.outer.outside)
+  walk(layout.outer.inside, layout.outer.outside)
 })

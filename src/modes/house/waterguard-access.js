@@ -117,7 +117,7 @@ async function crossDoor (ctx, door, other, entering) {
   // Bot stood in the inner door's cell (15338.49, 79, 11516.71) and every approach of the build ended there (live
   // 2026-12-02 09:12-09:20 JST, 「The current footprint has no known safe support」, 「NO_BUILD_ROUTE・調べたマス 22」).
   const inDoor = () => { const at = ctx.getFeet(), cell = door.step.position; return !!at && Math.floor(at.x) === cell.x && Math.floor(at.z) === cell.z && Math.abs(at.y - cell.y) < 1 }
-  const shutIn = inDoor()
+  let shutIn = inDoor()
   // The plain walk digs nothing: shut in a pit of the Bot's own scaffold dirt in the porch, dug out round a stair it
   // waterlogged, every way out was 「手前まで歩けません」 and 「NO_BUILD_ROUTE」 to stands past the shut outer door, 1,700
   // times in five minutes (live 2026-12-02 19:07-19:14 JST, feet (15336.5, 80, 11518.5), dirt east of it). The door's
@@ -126,28 +126,22 @@ async function crossDoor (ctx, door, other, entering) {
   const reach = async () => await walkTo(ctx, from, wetWalk(from)) ||
     !wetWalk(from) && porchFlooded(ctx.getBlock, ctx.origin) && await walkTo(ctx, from, true) ||
     typeof ctx.buildWalk === 'function' && !ctx.aborted() && await ctx.buildWalk(from) && await walkTo(ctx, from, wetWalk(from))
-  if (!shutIn && !await reach()) return fail('手前まで歩けません')
   const state = () => doorState(ctx.getBlock, door.step)
+  // Shut in the door's cell off its centre, the opening panel swings over the Bot's own edge, and no walk starts from
+  // there: 「通り抜けられません」 about 300 times in twenty minutes (live 2026-12-04 11:19-11:58 JST, feet (15341.44, 79,
+  // 11519.62) in the outer door (15341, 79, 11519), 「The current footprint has no known safe support」; a step to the
+  // cell's centre was too short to be planned at all). With the door shut it first steps back to the near side and
+  // crosses from there like any crossing; only where that step is refused does it press from the cell.
+  if (shutIn && state() === 'closed' && await walkTo(ctx, from, wetWalk(from))) shutIn = false
+  if (!shutIn && !await reach()) return fail('手前まで歩けません')
   if (state() === 'absent') return walkTo(ctx, to, wetWalk(to))
   if (state() === 'unknown' || typeof ctx.useBlock !== 'function') return fail(`扉の状態 ${state()}`)
   // There is never an instruction to open the other door while this one is
   // open. A powered/stuck/unknown opposite door keeps the passage stopped.
   const isolated = () => ['closed', 'absent'].includes(doorState(ctx.getBlock, other.step))
   if (!await waitFor(isolated, ctx)) return fail('もう一方の扉が閉まりません')
-  // Shut in the door's cell off its centre, the opening panel swings over the Bot's own edge and no walk starts from
-  // there: 「通り抜けられません」 about 300 times in ten minutes (live 2026-12-04 11:19-11:29 JST, feet (15341.4, 80.6,
-  // 11519.6) in the outer door (15341, 79, 11519)). From the cell's centre neither the closed nor the open panel
-  // (3/16 of a block) touches the 0.6-wide body, so it steps there before pressing. Best effort: a refused step still
-  // presses.
-  const centreIn = () => ({ ...centred(door.step.position), y: ctx.getFeet()?.y ?? door.step.position.y })
-  const recentre = async () => {
-    const at = ctx.getFeet(), c = centreIn()
-    if (!shutIn || !inDoor() || !at || Math.hypot(at.x - c.x, at.z - c.z) <= 0.08) return
-    try { await (wetWalk(c) ? ctx.walk(c, { allowWater: true }) : ctx.walk(c)) } catch { /* pressed from where it stands */ }
-  }
   for (let attempt = 0; attempt < 2 && !ctx.aborted(); attempt++) {
     if (state() !== 'open') {
-      await recentre()
       // Inner: button 1 is in the room. Outer: button 3 is outside.
       const index = door.step.assemblyId === 'outer-door' ? entering ? 0 : 1 : entering ? 1 : 0
       // From the door's own cell either button will do: the one of this side first, then the other.
