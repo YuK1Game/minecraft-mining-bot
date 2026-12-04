@@ -8,6 +8,7 @@ const { knownSurfaceBody } = require('./low-health-water')
 const { planBoundedJumpSteps, createBoundedJumpStepper } = require('./bounded-jump')
 const { planWaterExitSteps, createWaterExitStepper } = require('./water-exit')
 const { planLowStepDown } = require('./low-step-down')
+const { openDoorFootCell } = require('./door-cell')
 
 const HALF_WIDTH = 0.3
 const HEIGHT = 1.8
@@ -131,7 +132,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     } finally { iterator.return() }
   }
 
-  function bodyFree (position, horizontalSkin = EPSILON) {
+  function bodyFree (position, horizontalSkin = EPSILON, ignoreOpenDoor = null) {
     for (let x = Math.floor(position.x - HALF_WIDTH + EPSILON); x <= Math.floor(position.x + HALF_WIDTH - EPSILON); x++) {
       for (let z = Math.floor(position.z - HALF_WIDTH + EPSILON); z <= Math.floor(position.z + HALF_WIDTH - EPSILON); z++) {
         for (let y = Math.floor(position.y + EPSILON); y <= Math.floor(position.y + HEIGHT - EPSILON); y++) {
@@ -144,6 +145,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
             const raw = block.name === 'firefly_bush' && world.getBlock(x, y, z)
             if (!(block.name === 'firefly_bush' && block.shapes.length === 0 && raw?.known === true && String(raw.name).replace(/^minecraft:/, '') === 'firefly_bush' && raw.boundingBox === 'empty' && !raw.extra?.length)) return false
           }
+          if (ignoreOpenDoor && x === ignoreOpenDoor.x && z === ignoreOpenDoor.z && (y === ignoreOpenDoor.y || y === ignoreOpenDoor.y + 1)) continue
           for (const shape of block.shapes) {
             if (position.x + HALF_WIDTH > x + shape[0] + horizontalSkin && position.x - HALF_WIDTH < x + shape[3] - horizontalSkin &&
                 position.y + HEIGHT > y + shape[1] + EPSILON && position.y < y + shape[4] - EPSILON &&
@@ -633,7 +635,12 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         initialPartialSkin = !full && initialState.onGround === true && initialState.isInWater !== true && initialState.isInLava !== true && knownUnitSupportOrAir(roundedOrigin)
         initialContactSkin = full || initialPartialSkin || !!originWater
       }
-      if (!originClass && ((!originFree && !initialContactSkin) || (!originWater && !physics.hasSupport(roundedOrigin)))) return empty('The current footprint has no known safe support', 'NAVIGATION_ORIGIN_UNSUPPORTED')
+      // Standing in a closed door's cell, opening it swings its 3/16 panel onto the player's edge
+      // (live 2026-12-04 11:15-11:30 JST: outer door (15341,79,11519) swung to south z=[0.8125,1]
+      // over feet at z=11519.6). Allow only the initial connector out of that open door's panel.
+      const doorCell = !originFree && !initialContactSkin ? openDoorFootCell((x, y, z) => world.getBlock(x, y, z), roundedOrigin) : null
+      const originOpenDoor = doorCell && bodyFree(roundedOrigin, wallSkin(roundedOrigin), doorCell) ? doorCell : null
+      if (!originClass && ((!originFree && !initialContactSkin && !originOpenDoor) || (!originWater && !physics.hasSupport(roundedOrigin)))) return empty('The current footprint has no known safe support', 'NAVIGATION_ORIGIN_UNSUPPORTED')
       // A real jump can land with only part of the footprint on a ledge. Start
       // from a nearby fully supported node only if every point of the short
       // connector remains physically supported; never cross a gap this way.
@@ -655,7 +662,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
             const ratio = index / count
             const point = { x: origin.x + (candidate.position.x - origin.x) * ratio, y: roundedY, z: origin.z + (candidate.position.z - origin.z) * ratio }
             if (initialPartialSkin && !knownUnitSupportOrAir(point)) { safe = false; break }
-            const free = bodyFree(point) || (initialContactSkin && (candidate.medium === 'water' || initialPartialSkin || fullFootprintSupport(point)) && bodyFree(point, wallSkin(point)))
+            const free = bodyFree(point) || (initialContactSkin && (candidate.medium === 'water' || initialPartialSkin || fullFootprintSupport(point)) && bodyFree(point, wallSkin(point))) || (!!originOpenDoor && bodyFree(point, wallSkin(point), originOpenDoor))
             const waterOk = candidate.medium === 'water' && (waterAt(point) || (initialContactSkin && waterAt(point, wallSkin(point))))
             if (!free || (candidate.medium === 'water' ? !waterOk : !physics.hasSupport(point))) { safe = false; break }
           }

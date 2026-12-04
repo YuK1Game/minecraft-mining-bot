@@ -29,6 +29,8 @@ const shallowWaterAt = (getBlock, feet) => {
   const clear = plainAir(b) || b?.known === true && b.boundingBox === 'empty' && !/water|lava/.test(b.name ?? '') && !b.extra?.length
   return feet.y - y <= 0.51 && clear && shallowWaterCell(getBlock, x, y - 1, z)
 }
+const footprintWet = (getBlock, feet) => !!feet && (shallowWaterAt(getBlock, feet) ||
+  [-0.3, 0.3].some(dx => [-0.3, 0.3].some(dz => shallowWaterAt(getBlock, { x: feet.x + dx, y: feet.y, z: feet.z + dz }))))
 const porchFlooded = (getBlock, origin) => !!origin && entryFloorCells(origin).some(at => shallowWaterAt(getBlock, { x: at.x + 0.5, y: at.y + 1, z: at.z + 0.5 }))
 const near = (a, b, wet = false) => !!a && Math.hypot(a.x - b.x, a.z - b.z) <= 0.65 && Math.abs(a.y - b.y) <= (wet ? 0.85 : 0.25)
 
@@ -120,7 +122,7 @@ async function crossDoor (ctx, door, other, entering) {
   // waterlogged, every way out was 「手前まで歩けません」 and 「NO_BUILD_ROUTE」 to stands past the shut outer door, 1,700
   // times in five minutes (live 2026-12-02 19:07-19:14 JST, feet (15336.5, 80, 11518.5), dirt east of it). The door's
   // near side is on this side of it, so the dig-and-stack way reaches it.
-  const wetWalk = target => shallowWaterAt(ctx.getBlock, target) || shallowWaterAt(ctx.getBlock, ctx.getFeet())
+  const wetWalk = target => shallowWaterAt(ctx.getBlock, target) || footprintWet(ctx.getBlock, ctx.getFeet())
   const reach = async () => await walkTo(ctx, from, wetWalk(from)) ||
     !wetWalk(from) && porchFlooded(ctx.getBlock, ctx.origin) && await walkTo(ctx, from, true) ||
     typeof ctx.buildWalk === 'function' && !ctx.aborted() && await ctx.buildWalk(from) && await walkTo(ctx, from, wetWalk(from))
@@ -146,7 +148,8 @@ async function crossDoor (ctx, door, other, entering) {
       if (!pressed) return fail('ボタンを押せません')
       if (!await waitFor(() => state() === 'open', ctx, 1500)) return fail('押しても開きません')
     }
-    if (await walkTo(ctx, to, wetWalk(to))) return waitFor(() => state() === 'closed', ctx)
+    const stepOut = async () => await walkTo(ctx, to, wetWalk(to)) || (!wetWalk(to) && porchFlooded(ctx.getBlock, ctx.origin) && await walkTo(ctx, to, true))
+    if (await stepOut()) return waitFor(() => state() === 'closed', ctx)
     if (shutIn && inDoor()) continue // still in the cell: the button again
     if (!await walkTo(ctx, from, wetWalk(from)) || !await waitFor(() => state() === 'closed', ctx)) return fail('通り抜けられず、戻れません')
   }

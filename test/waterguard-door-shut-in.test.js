@@ -80,3 +80,76 @@ test('when the plain walk cannot reach the door\'s near side, the dig-and-stack 
   assert.deepEqual(dug, [layout.outer.inside], 'the dig-and-stack way to the outer door\'s near side')
   assert.deepEqual(w.feet, layout.outer.outside)
 })
+
+// Live 2026-12-04 11:15-11:30 JST: standing inside the outer iron door cell (15341, 79..80, 11519) at z=11519.6,
+// pressing the button swung the door panel onto the south edge (z=[0.8125, 1]), overlapping the player's own edge
+// (z+0.3=11519.9) by 0.0875. Navigation refused the origin with NAVIGATION_ORIGIN_UNSUPPORTED ~300 times in 10 minutes.
+test('opening the outer iron door onto the player\'s own edge still plans and steps out of the doorway, while closed or wall overlaps stay refused', () => {
+  const { createNavigator } = require('../src/movement/navigation')
+  const { waterguardWorld } = require('./helpers/waterguard-world')
+  const f = waterguardWorld({ rotation: 0 }), layout = accessLayout(f.origin)
+  const door = layout.outer.step.position
+  for (const cell of layout.outer.step.cells) {
+    const prev = f.getBlock(cell.x, cell.y, cell.z)
+    f.set(cell, { ...prev, properties: { ...prev.properties, door_hinge_bit: 0 } })
+  }
+  const navigator = createNavigator({ world: { getBlock: f.getBlock } })
+  const poseAt = feet => navigator.physics.fromServer({ position: { ...feet, y: feet.y + 1.62 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' })
+  const feet = { x: door.x + 0.4, y: door.y, z: door.z + 0.6 }
+
+  // Closed door: never bypass the closed panel.
+  assert.equal(navigator.plan(poseAt(feet), layout.outer.outside).ready, false)
+
+  // Open door: south panel [0.8125, 1] overlaps feet.z + 0.3 = 0.9; initial connector leaves the doorway cleanly.
+  f.setOpen(layout.outer.step, true)
+  const pose = poseAt(feet)
+  const route = navigator.plan(pose, layout.outer.outside)
+  assert.equal(route.ready, true, route.reason)
+  const stepper = navigator.createStepper(route, pose, { maxTicks: 240, sprint: false })
+  let frame
+  for (let i = 0; i < 240; i++) {
+    frame = stepper.next()
+    if (frame.phase !== 'moving') break
+  }
+  assert.equal(frame.phase, 'awaiting_server_confirmation', frame.reason)
+  assert.ok(Math.hypot(frame.predictedState.position.x - layout.outer.outside.x, frame.predictedState.position.z - layout.outer.outside.z) < 0.3)
+
+  // Solid wall overlap (south cobblestone at door.z + 1) must remain refused even while the door is open.
+  assert.equal(navigator.plan(poseAt({ x: door.x + 0.4, y: door.y, z: door.z + 0.8 }), layout.outer.outside).ready, false)
+})
+
+test('shut in the outer door cell beside a flooded porch passes allowWater when the footprint touches adjacent water', async () => {
+  const { w, options, layout } = scene()
+  const outer = layout.outer.step.position
+  const waterCell = { x: outer.x - 1, y: outer.y, z: outer.z }
+  const waterHead = { x: outer.x - 1, y: outer.y + 1, z: outer.z }
+  const baseGetBlock = options.getBlock
+  const getBlock = (x, y, z) => {
+    if (x === waterCell.x && y === waterCell.y && z === waterCell.z) return { known: true, name: 'minecraft:water', boundingBox: 'empty', properties: { liquid_depth: 2 }, extra: [] }
+    if (x === waterHead.x && y === waterHead.y && z === waterHead.z) return { ...baseGetBlock(x, y, z), boundingBox: 'empty' }
+    return baseGetBlock(x, y, z)
+  }
+  w.feet = { x: outer.x + 0.2, y: outer.y, z: outer.z + 0.6 }
+  const walkOptions = []
+  const args = {
+    ...options,
+    getBlock,
+    direction: 'leave',
+    walk: async (at, opts) => {
+      walkOptions.push(opts ?? null)
+      if (!opts?.allowWater) return false
+      w.feet = { ...at }
+      for (const step of model.plan(origin).steps) if (step.assemblyId === 'outer-door' && /door/.test(step.id)) for (const cell of step.expectedCells) baseGetBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 0
+      return true
+    },
+    useBlock: async request => {
+      w.pressed.push(key(request.position))
+      for (const step of model.plan(origin).steps) if (step.assemblyId === 'outer-door' && /door/.test(step.id)) for (const cell of step.expectedCells) baseGetBlock(cell.position.x, cell.position.y, cell.position.z).properties.open_bit = 1
+      return true
+    }
+  }
+  assert.equal(await crossWaterguard(args), true)
+  assert.equal(w.pressed.length, 1)
+  assert.equal(walkOptions[0]?.allowWater, true)
+  assert.deepEqual(w.feet, layout.outer.outside)
+})
