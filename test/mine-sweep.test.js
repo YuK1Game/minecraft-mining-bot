@@ -44,10 +44,24 @@ test('an ore seen at the last sweep does not pull the Bot down again, nor while 
   const ore=[{...wall,x:wall.x+1},{...wall,x:wall.x-1},{...wall,z:wall.z+1},{...wall,z:wall.z-1}].find(p=>!cells.clear.some(c=>c.x===p.x && c.z===p.z))
   w.put(ore,'deepslate_diamond_ore')
   assert.equal(sweepTarget(w.ctx,w.branch)?.resource,'diamond')
-  w.branch.sweepSeen=[`${ore.x},${ore.y},${ore.z}:deepslate_diamond_ore`]
+  w.branch.sweepLeft=[`${ore.x},${ore.y},${ore.z}:deepslate_diamond_ore`]
   delete w.ctx.shared.mineSweepScan
   assert.equal(sweepTarget(w.ctx,w.branch),null)
   w.branch.request={resource:'raw_iron',targetHeld:5,layer:'upper'}
-  w.branch.sweepSeen=[]
+  w.branch.sweepLeft=[]
   assert.equal(sweepTarget(w.ctx,w.branch),null,'never while another order is open')
+})
+
+// Live 2026-12-05 09:19 JST: the sweep went down with no stone in the bag and gave up five of seven ores.
+test('with no fill in the bag the sweep takes stone from the layer chest before working the ore',async t=>{
+  const w=createMineWorld(t)
+  for(const pair of w.plan.storage.find(r=>r.layer==='upper').pairs)w.boxes.set(pair.id,Array.from({length:54},(_,slot)=>slot===0?{known:true,slot,count:40,name:'minecraft:cobblestone'}:{known:true,slot,count:0,name:null}))
+  await upper(w)
+  for(const item of w.items)if(/cobblestone$|cobbled_deepslate$/.test(item.name))item.count=0
+  const gold={x:9,y:66,z:7}
+  w.put(gold,'gold_ore');delete w.ctx.shared.mineSweepScan
+  let out=null
+  for(let i=0;i<60;i++){out=await sweepMine(w.ctx);if(out?.result?.code==='MINE_SWEEP_DONE' || !out)break}
+  assert.equal(out?.result?.code,'MINE_SWEEP_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
+  assert.notEqual(w.getBlock(gold.x,gold.y,gold.z).name,'minecraft:gold_ore',w.lines.slice(-8).join('\n'))
 })

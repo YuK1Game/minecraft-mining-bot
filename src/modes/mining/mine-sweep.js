@@ -7,15 +7,15 @@
 //
 // One ore at a time, through the vein's own work (mine-veins.js `workVein`: its pocket, refill and torch/slab put back).
 // An ore no stand reaches or the vein refuses is left for this sweep; when none is left the bag's cargo goes into the
-// layer's chest and the Bot climbs out. The ores seen then are remembered (`branch.sweepSeen`): only an ore seen for the
+// layer's chest and the Bot climbs out. The ores seen then are remembered (`branch.sweepLeft`): only an ore seen for the
 // first time later starts another sweep, so the ones left behind never pull the Bot down again.
 
 const { mineSteps, stepCells } = require('./mine-geometry')
-const { at, key, received, save, pending, blocked, live, scope } = require('./mine-common')
+const { at, key, count, fillCount, received, save, pending, blocked, live, scope } = require('./mine-common')
 const { walkLayer, reachLayer, leaveMine } = require('./mine-route')
 const { workVein, restoreVein, sectionOre } = require('./mine-veins')
 const { ensureShaft } = require('./mine-shaft')
-const { depositMine } = require('./mine-stock')
+const { depositMine, reachStorage } = require('./mine-stock')
 const { insideMine } = require('./mine-location')
 const { constructionKeep } = require('./mine-carry')
 const { cellRest } = require('../supply-cell-rest')
@@ -25,6 +25,10 @@ const RESOURCE = { gold: 'raw_gold', diamond: 'diamond', redstone: 'redstone', l
 const bare = name => String(name ?? '').replace(/^minecraft:/, '')
 const resourceOf = name => RESOURCE[VALUABLE.exec(bare(name))?.[1]] ?? null
 const SCAN_MS = 30000, NEAR_M = 8
+// Fill for the pockets and a slab for a floor lifted off an ore, taken from the layer's own chests: the first sweep
+// went down with the bag's stone just stored and gave up five of seven ores 「採掘の条件がそろわない」 (live 2026-12-05
+// 09:19 JST, cobbled_deepslate 0). An ore still there after TRIES tries is left for this sweep.
+const FILL_LOW = 6, FILL_WANT = 16, TRIES = 3
 // Beside a corridor's cleared cells: its walls, the row over its ceiling, the floor's row beside it and the cell under
 // its floor slab (mine-veins.js `candidates`: wall, ceiling, floorOre and underFloor).
 const AROUND = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1], [0, -2, 0]]
@@ -68,7 +72,7 @@ function sweepTarget (ctx, branch) {
   const request = branch?.request
   if (!branch?.plan || branch.retiring || request && request.delivered !== true && !request.sweep) return null
   const active = request?.sweep === true && request.delivered !== true
-  const seenBefore = new Set(branch.sweepSeen ?? []), skipped = new Set(active ? request.skipped ?? [] : [])
+  const seenBefore = new Set(branch.sweepLeft ?? []), skipped = new Set(active ? request.skipped ?? [] : [])
   const resting = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now })
   const ores = exposedValuables(ctx, branch).filter(ore => !skipped.has(oreKey(ore)) && !resting.resting(ore))
   const wanted = active ? ores : ores.filter(ore => !seenBefore.has(oreKey(ore)))
@@ -77,6 +81,9 @@ function sweepTarget (ctx, branch) {
   const distance = ore => feet ? Math.hypot(ore.x + 0.5 - feet.x, ore.y - feet.y, ore.z + 0.5 - feet.z) : 0
   return wanted.sort((a, b) => (a.layer === here ? 0 : 1) - (b.layer === here ? 0 : 1) || distance(a) - distance(b))[0]
 }
+
+// The stone of the layer's own rock: deepslate's below y 0.
+const layerFill = (branch, layer) => (branch.plan.layers.find(l => l.id === layer)?.y ?? 64) < 0 ? 'cobbled_deepslate' : 'cobblestone'
 
 const said = (ctx, line) => { if (ctx.shared && ctx.shared.mineSweepSaid !== line) { ctx.shared.mineSweepSaid = line; ctx.log?.('採掘場: ' + line) } }
 
@@ -110,6 +117,21 @@ async function sweepMine (ctx, { prepare, enter } = {}) {
     const reached = await reachLayer(ctx, branch, layer)
     if (!received(reached)) return pending('露出した鉱石のある層へ下ります。', reached)
   }
+  if (fillCount(ctx) < FILL_LOW || count(ctx, 'cobblestone_slab') < 1) {
+    const stocked = branch.request.stocked === scope(ctx)
+    if (!stocked) {
+      const reached = await reachStorage(ctx, branch, layer)
+      if (!received(reached)) return pending('埋め戻し用の石を採掘場のチェストへ取りに行きます。', reached)
+      const out = await ctx.minePorts.storage.take(branch.plan, { layer, needs: { [layerFill(branch, layer)]: FILL_WANT, cobblestone_slab: 2 } })
+      if (!live(ctx)) return pending('埋め戻し用の石を取り出します。', out)
+      branch.request.stocked = scope(ctx)
+      await save(ctx, branch)
+      if (fillCount(ctx) < 2) said(ctx, `埋め戻し用の石がチェストにもありません（${fillCount(ctx)} 個）。`)
+    }
+  }
+  if (fillCount(ctx) < 2) return skip('埋め戻し用の石が足りない')
+  const tries = branch.request.tries ??= {}, id = oreKey(ore)
+  if ((tries[id] = (tries[id] ?? 0) + 1) > TRIES) return skip(`${TRIES} 回試しても取れない`)
   const sections = finishedSections(branch, layer)
     .map(cells => ({ cells, d: Math.hypot(cells.stand.x - ore.x - 0.5, cells.stand.z - ore.z - 0.5) }))
     .filter(s => s.d <= NEAR_M).sort((a, b) => a.d - b.d).map(s => s.cells)
@@ -134,10 +156,10 @@ async function finish (ctx, branch) {
     const left = await leaveMine(ctx, branch)
     if (!received(left)) return pending('採掘場から地上へ戻ります。', left)
   }
-  branch.sweepSeen = exposedValuables(ctx, branch).map(oreKey)
+  branch.sweepLeft = exposedValuables(ctx, branch).map(oreKey)
   request.delivered = true
   if (!await save(ctx, branch)) return pending('回収の完了を保存します。', blocked('MINE_CHECKPOINT', '回収の完了を保存します。', 'owner_released'))
-  said(ctx, `露出していた鉱石の回収を終え、チェストへ預けました（掘れる位置にない残り ${branch.sweepSeen.length} 個）。`)
+  said(ctx, `露出していた鉱石の回収を終え、チェストへ預けました（掘れる位置にない残り ${branch.sweepLeft.length} 個）。`)
   return pending('露出していた鉱石を回収し、チェストへ預けました。', { status: 'completed', code: 'MINE_SWEEP_DONE', serverConfirmed: true })
 }
 
