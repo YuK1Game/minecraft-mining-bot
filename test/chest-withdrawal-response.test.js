@@ -167,3 +167,11 @@ for (const mode of ['cancel', 'scope', 'target', 'targetABA', 'throw']) test(`re
   f.chest.cancel('callback changed ownership'); await assert.rejects(pending)
   assert.equal(f.packets.filter(packet => packet.name === 'item_stack_request').length, 1)
 })
+
+test('a worn tool whose ACK carries its own damage as the correction is taken (live 2026-12-05 22:01 JST, spare iron armor)', async t => {
+  const f = setup(t), pending = f.start()
+  f.ack(response => { response.containers[0].slots[0].durability_correction = 29 }); f.chestSlot()
+  assert.equal((await pending).serverConfirmed, true)
+  assert.deepEqual(f.crafting.rawItem(14), { ...f.source, stack_id: 901 })
+  assert.equal(f.uncertain.length, 0)
+})

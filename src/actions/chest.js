@@ -5,6 +5,7 @@ const { serialize } = require('node:v8')
 const { resourceMinHealth } = require('../safety/learning-health')
 const { isShulkerBox, storageContainerType, storageWindowMatches, canonicalWindowId: windowId } = require('../inventory/container-types')
 const { stackLimit } = require('../inventory/stack-limit')
+const { correctionHeld } = require('../inventory/response-delta')
 
 // Bedrock 1.26.60: WindowType 0=container; ContainerEnumName 7=LevelEntity,
 // 12=CombinedHotbarAndInventory, 30=ShulkerBox. Both storage windows use type0.
@@ -31,7 +32,7 @@ function knownUnnamedItem (raw) {
   return !Object.hasOwn(tag.value, 'display') || display?.type === 'compound' && display.value && typeof display.value === 'object' && !Array.isArray(display.value) &&
     (!Object.hasOwn(display.value, 'Name') || unnamed(display.value.Name))
 }
-const uncorrectedSlot = slot => slot?.durability_correction === 0 && slot.custom_name === '' && slot.filtered_custom_name === ''
+const uncorrectedSlot = (slot, source) => slot?.durability_correction != null && correctionHeld(source, slot) && slot.custom_name === '' && slot.filtered_custom_name === ''
 const fullName = container_id => ({ container_id, dynamic_container_id: null })
 const stackSlot = (container, slot, raw) => ({ slot_type: fullName(container), slot, stack_id: rawEmpty(raw) ? 0 : raw.stack_id })
 const canonical = name => String(name).includes(':') ? String(name) : `minecraft:${name}`
@@ -219,7 +220,7 @@ function createChest ({ client, getState, world, crafting, interactions, allocat
       ? rawEmpty(chest)
       : chest.count === chestCount && isDeepStrictEqual(identity(chest), identity(attempt.source)) && chest.stack_id === ack.chest.item_stack_id)
     if (!attempt.wireSent || !mainAlias || !(wholeToEmpty && knownUnnamedItem(attempt.source) || plainPartialOrMerge) ||
-      !chestMatches || !uncorrectedSlot(ack.player) || !uncorrectedSlot(ack.chest) ||
+      !chestMatches || !uncorrectedSlot(ack.player, attempt.source) || !uncorrectedSlot(ack.chest, attempt.source) ||
       blockAt(attempt.position).runtimeId !== attempt.blockRuntimeId) return false
     const targetVersion = playerVersions.get(attempt.playerSlot) ?? 0, sourceVersion = slotVersions.get(attempt.chestSlot)
     if (targetVersion > attempt.beforeSequence || !isDeepStrictEqual(crafting.rawItem(attempt.playerSlot), attempt.destination)) return false

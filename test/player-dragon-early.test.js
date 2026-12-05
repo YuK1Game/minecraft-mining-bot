@@ -544,3 +544,34 @@ test('lava right beside the feet is cooled by water poured where the Bot stands'
   assert.deepEqual(poured, [{ x: 4, y: -55, z: 0 }])
   assert.deepEqual(ctx.memory.early.mine.pond.lava, { x: 5, y: -55, z: 0 })
 })
+
+test('a basin whose water is never poured is left after three pours or three minutes', async () => {
+  const { coolLava } = require('../src/modes/dragon-early-quarry')
+  const block = (name, box = 'block') => ({ known: true, name: 'minecraft:' + name, boundingBox: box, properties: name === 'lava' ? { liquid_depth: 0 } : {}, extra: [] })
+  const world = new Map([['5,-55,0', block('lava', 'empty')], ['4,-55,0', block('deepslate')]])
+  const poured = [], said = []
+  let clock = 1000
+  const ctx = {
+    memory: { early: { mine: {} } }, cancelled: () => false, shared: {}, log: line => said.push(line), now: () => clock,
+    runtime: { inventory: () => observed([{ name: 'minecraft:water_bucket', slot: 0, count: 1 }]) },
+    getBlock: (x, y, z) => world.get(`${x},${y},${z}`) ?? (y < -55 ? block('deepslate') : block('air', 'empty')),
+    getFeet: () => ({ x: 4.5, y: -54, z: 0.5 }),
+    supplies: { waterAt: async cell => { poured.push(cell) } }
+  }
+  // Live 2026-12-05 21:35-22:00 JST: chosen once, then nothing poured, logged or moved for 25 minutes.
+  for (let i = 0; i < 3; i++) assert.equal(await coolLava(ctx, []), true)
+  assert.equal(poured.length, 3)
+  assert.equal(await coolLava(ctx, []), false)
+  assert.equal(ctx.memory.early.mine.pond, undefined)
+  assert.ok(said.some(line => line.includes('別の溶岩を探します')), said.join('\n'))
+  assert.equal(await coolLava(ctx, []), false, 'the same lava is not taken up again at once')
+
+  // A pond that waits without pouring (its water cell not air) ends after three minutes.
+  clock += 30 * 60000
+  ctx.memory.early.mine = { pond: { bank: { x: 4, y: -55, z: 0 }, stand: { x: 4, y: -54, z: 0 }, water: { x: 4, y: -54, z: 0 }, lava: { x: 5, y: -55, z: 0 }, waits: 0, attempt: { empty: 0, filled: 1 } } }
+  world.set('4,-54,0', block('cobblestone'))
+  assert.equal(await coolLava(ctx, []), true)
+  clock += 3 * 60000 + 1
+  assert.equal(await coolLava(ctx, []), false)
+  assert.equal(ctx.memory.early.mine.pond, undefined)
+})

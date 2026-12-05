@@ -19,6 +19,9 @@ const limits = { pad: 4, rise: 3, maxNodes: 550, maxMs: 200, greed: 8, allowShaf
 const HEADINGS = 4
 // A lava basin whose stand was not reached is not chosen again for BAD_LAVA_MS; a stand further than LEG_M is dug to a leg at a time.
 const BAD_LAVA_MS = 20 * 60000, LEG_M = 10
+// A basin whose water is not poured within POND_MS of choosing it, or after POUR_TRIES pours, is left (and not chosen
+// again for BAD_LAVA_MS): the wait has no other end.
+const POND_MS = 3 * 60000, POUR_TRIES = 3
 const point = p => ({ x: Math.floor(p.x), y: Math.floor(p.y + 0.05), z: Math.floor(p.z) })
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
@@ -141,7 +144,7 @@ async function coolLava (ctx, sources) {
       const at = { x: Math.floor(feetAt.x), y: Math.floor(feetAt.y + 0.05), z: Math.floor(feetAt.z) }, under = { x: at.x, y: at.y - 1, z: at.z }
       const beside = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
         .flatMap(([dx, dz]) => [0, -1].map(dy => ({ x: at.x + dx, y: at.y + dy, z: at.z + dz })))
-        .find(cell => lake(get(cell)))
+        .find(cell => lake(get(cell)) && !bad.some(p => distance(p, cell) <= 4))
       if (beside && safeBank(get(under)) && air(get(at))) {
         pond = { bank: under, stand: at, water: at, lava: beside, waits: 0, here: true }
         ctx.log?.(`プレイヤーモード: すぐ横に溶岩 (${beside.x}, ${beside.y}, ${beside.z}) があるため、足元に水を置いて黒曜石にします`)
@@ -149,6 +152,17 @@ async function coolLava (ctx, sources) {
     }
     if (!pond) return false
     checkpoint.pond = pond
+  }
+  // Every quiet wait on a basin ends. Beside lava at (15486,-54,11477) the pour at the feet was chosen once and then
+  // nothing was logged, poured or moved for 25 minutes, obsidian 4/10, until a skeleton shot the Bot dead
+  // (live 2026-12-05 21:35-22:00 JST).
+  const now = (ctx.now ?? Date.now)()
+  pond.since ??= now
+  if (!pond.placed && (now - pond.since > POND_MS || (pond.tries ?? 0) >= POUR_TRIES)) {
+    ctx.log?.(`プレイヤーモード: 溶岩 (${pond.lava.x}, ${pond.lava.y}, ${pond.lava.z}) に水を注げないまま${(pond.tries ?? 0) >= POUR_TRIES ? ` ${pond.tries} 回試した` : '3 分たった'}ため、別の溶岩を探します`)
+    checkpoint.badLava = [...(checkpoint.badLava ?? []).filter(p => p.until > now), { ...pond.lava, until: now + BAD_LAVA_MS }].slice(-16)
+    delete checkpoint.pond
+    return false
   }
   if (pond.attempt && source(get(pond.water)) && count('bucket') > pond.attempt.empty && count('water_bucket') < pond.attempt.filled) pond.placed = true
   if (pond.attempt && !pond.placed && !air(get(pond.water))) return true
@@ -212,6 +226,7 @@ async function coolLava (ctx, sources) {
   if (!pond.placed) {
     if (!lake(get(pond.lava)) || !air(get(pond.water))) { delete checkpoint.pond; return true }
     pond.attempt = { empty: count('bucket'), filled: count('water_bucket') }
+    pond.tries = (pond.tries ?? 0) + 1
     await ctx.supplies.waterAt(pond.bank)
     if (source(get(pond.water)) && count('bucket') > pond.attempt.empty && count('water_bucket') < pond.attempt.filled) pond.placed = true
     return true

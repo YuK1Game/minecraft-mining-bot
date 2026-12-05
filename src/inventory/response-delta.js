@@ -31,9 +31,22 @@ function responseSlot (response, kind, slot, count, { allowMissingEmptyStackId =
   return row
 }
 
+// The damage the item's own NBT records (0 with none); null when that cannot be read.
+function damageOf (raw) {
+  const tag = raw?.extra?.nbt?.nbt ?? raw?.extra?.nbt, damage = tag?.value?.Damage
+  if ([false, 'false', 0].includes(raw?.extra?.has_nbt) || damage == null) return 0
+  return ['int', 'short'].includes(damage.type) && Number.isSafeInteger(damage.value) && damage.value >= 0 ? damage.value : null
+}
+// A response row's durability correction is the server's damage for the stack: one equal to the damage the moved
+// item already carries changes nothing. A worn tool or armor piece always comes with its damage there, and every
+// move of the spare iron armor and shield failed on it, so the Bot walked on with none worn (live 2026-12-05
+// 22:01-22:04 JST, after a death).
+const correctionHeld = (before, row) => row?.durability_correction == null || row.durability_correction === 0 ||
+  row.count > 0 && damageOf(before) != null && row.durability_correction === damageOf(before)
+
 function receivedItem (before, row) {
   const name = before?.extra?.nbt?.nbt?.value?.display?.value?.Name?.value
-  if (row.durability_correction != null && row.durability_correction !== 0 || [row.custom_name, row.filtered_custom_name].some(value => value != null && value !== '' && value !== name)) throw Error('受理応答のアイテム補正には実スロットの再受信が必要です。')
+  if (!correctionHeld(before, row) || [row.custom_name, row.filtered_custom_name].some(value => value != null && value !== '' && value !== name)) throw Error('受理応答のアイテム補正には実スロットの再受信が必要です。')
   if (row.count === 0) return emptyItem()
   if (!valid(before) || empty(before)) throw Error('応答を照合する元アイテムが未受信です。')
   return { ...structuredClone(before), count: row.count, has_stack_id: true, stack_id: row.item_stack_id }
@@ -56,4 +69,4 @@ function mainDelta (slot, item, requestId, operation) {
   return { window_id: 'inventory', slot, item: structuredClone(item), source: 'server_item_stack_response', requestId, operation, fullRefresh: false }
 }
 
-module.exports = { empty, valid, same, scopeOf, responseSlot, receivedItem, captureMain, validateMain, mainDelta }
+module.exports = { damageOf, correctionHeld, empty, valid, same, scopeOf, responseSlot, receivedItem, captureMain, validateMain, mainDelta }
