@@ -290,7 +290,7 @@ async function provisionFood (ctx, wanted = 32) {
     if (!gave && hunt?.target && !(hunt.foodGained > 0) && !(hunt.hits > 0)) {
       const at = hunt.target.position, here = ctx.getFeet?.(), ev = hunt.correctionEvidence, no = hunt.rejectedPreviews?.[0]
       const gap = at && here ? `${Math.hypot(at.x - here.x, at.z - here.z).toFixed(1)}m 高低${(at.y - here.y).toFixed(1)}` : '?'
-      const facts = [`距離=${gap}`, here ? `足元=${[here.x, here.y, here.z].map(v => Number(v).toFixed(1)).join(',')}` : null, ev ? `補正=新${ev.fresh ? 1 : 0}・予測床${ev.workingSupported ? 1 : 0}・受信床${ev.serverSupported ? 1 : 0}` : null, no ? `下見=${no.code}:${String(no.errors?.[0] ?? '').slice(0, 50)}` : null].filter(Boolean).join(' ')
+      const facts = [`距離=${gap}`, here ? `足元=${[here.x, here.y, here.z].map(v => Number(v).toFixed(1)).join(',')}` : null, ev ? `補正=新${ev.fresh ? 1 : 0}・予測床${ev.workingSupported ? 1 : 0}・受信床${ev.serverSupported ? 1 : 0}` : null, no ? `下見=${no.code}:${String(no.errors?.[0] ?? '').slice(0, 50)}` : null, hunt.huntRefusal ? `攻撃不可=${String(hunt.huntRefusal).slice(0, 60)}` : null].filter(Boolean).join(' ')
       ctx.log?.(`プレイヤーモード: 狩りは空振り ${name(hunt.target)}#${hunt.target.runtimeId} 歩数=${hunt.steps ?? 0} ${facts}（${String(hunt.reason ?? '理由不明').slice(0, 40)}）`)
     }
     if (gave) ctx.log?.(gave.chased ? `プレイヤーモード: 食料源 ${name(hunt.target)} は歩いても当てられないため、5分あけて別の食料源を探します（${hunt.reason ?? '理由不明'}）` : `プレイヤーモード: 食料源 ${name(hunt.target)} へ歩いて近づけません（${hunt.reason ?? '理由不明'}）`)

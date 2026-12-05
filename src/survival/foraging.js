@@ -419,6 +419,9 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
           const entry = memory(target)
           if (entry.hits >= 12) { entry.hits = 0; cooldown(target, 60000, 'target_hit_budget'); continue }
           const preview = await call(run, () => combat.previewHunt(String(idOf(target))))
+          // Why the swing was not ready, for the miss line (live 2026-12-05 12:53-13:12 JST: 13 batches ended on the
+          // step limit 0.1-2.3 m from a sheep or chicken with no hit and no word of why).
+          status.huntRefusal = preview?.ready ? null : String(preview?.errors?.[0] ?? 'preview_not_ready').slice(0, 80)
           // In reach by the preview's own measure, the eye to its aim point (combat.js plan, hunt-aim.js): measured to
           // the feet, an animal down a bank was never "near" though the swing reached its back.
           if (preview?.ready && (Number.isFinite(preview.distance) ? preview.distance : spatial(observation.state.position, target.position)) <= 2.8) {
