@@ -251,9 +251,30 @@ function createDragonSupplies (ctx) {
         if (wasRenewable && ctx.shared) ctx.shared.lastWaterBucketScoop = { x: source.x, y: source.y, z: source.z, at: (ctx.now ?? Date.now)() }
       } else if (!cancelled()) {
         rested.miss(source, 0, 0)
-        // Said each time: with a pond two cells off the scoop was never seen in the log (live 2026-12-05 17:07-17:24 JST,
-        // 「obsidian 0/10 ← water_bucket 0/1」 by (15372,62,11630)).
-        ctx.log?.(`プレイヤーモード: 水源 (${source.x}, ${source.y}, ${source.z}) で${vessel === 'bucket' ? 'バケツ' : '瓶'}に水を汲めませんでした（${String(ctx.hands?.why?.() ?? '理由不明').slice(0, 60)}）`)
+        // A pond four cells off behind the wall of a dug side tunnel: every source of it was 「No safe route found」 and
+        // the next was tried at once, 314 lines in four minutes and no scoop (live 2026-12-05 17:31-17:37 JST, feet
+        // (15367,63,11632), water (15371,62,11632)). The third miss in a row digs and stacks its way to the source
+        // instead, and the misses are said once a minute with their count.
+        const now2 = (ctx.now ?? Date.now)(), misses = ctx.shared ? (ctx.shared.waterFillMisses ??= { count: 0, said: -Infinity, at: 0 }) : { count: 0, said: -Infinity, at: 0 }
+        if (now2 - misses.at > 60000) misses.count = 0
+        misses.count++; misses.at = now2
+        if (now2 - misses.said >= 60000) {
+          misses.said = now2
+          ctx.log?.(`プレイヤーモード: 水源 (${source.x}, ${source.y}, ${source.z}) で${vessel === 'bucket' ? 'バケツ' : '瓶'}に水を汲めませんでした（${String(ctx.hands?.why?.() ?? '理由不明').slice(0, 60)}・続けて ${misses.count} か所）`)
+        }
+        if (misses.count >= 3 && typeof ctx.hands?.block === 'function') {
+          misses.count = 0
+          ctx.log?.(`プレイヤーモード: 歩いて水源へ近づけないため、掘る・積む道で水源 (${source.x}, ${source.y}, ${source.z}) の横へ向かいます`)
+          try {
+            const walk = require('./player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+            const out = await walk(source, { done: at => Math.hypot(at.x - source.x, at.z - source.z) <= 2.5 && at.y - source.y >= 1 && at.y - source.y <= 2, aborted: cancelled, limits: { rise: 4 } })
+            if (out?.ok === true && !cancelled()) {
+              rested.reconsider(source)
+              const got = held(name)
+              if (await useWater(vessel, source) && held(name) > got && renewable(source) && ctx.shared) ctx.shared.lastWaterBucketScoop = { x: source.x, y: source.y, z: source.z, at: (ctx.now ?? Date.now)() }
+            }
+          } catch {}
+        }
       }
       return
     }
@@ -691,7 +712,7 @@ function createDragonSupplies (ctx) {
     const actual = getBlock(cell.x, cell.y + 1, cell.z)
     return actual?.known === true && actual.name === 'minecraft:water' && actual.properties?.liquid_depth === 0 ? done('水源を確認しました。') : pending('注いだ水源の受信を待ちます。')
   }
-  return { acquire, prepare, reserve, waterAt, weapon, arm, station, prepareHomeIron: batch => homeIron.prepareHomeIron(ctx, batch, { held, house, acquire }),
+  return { acquire, prepare, reserve, waterAt, fill, weapon, arm, station, prepareHomeIron: batch => homeIron.prepareHomeIron(ctx, batch, { held, house, acquire }),
     store:(p,n,c) => bank(p,n,c,false), withdraw:(p,n,c) => bank(p,n,c,true),
     // Any chest, single or large: `bank` reads only a 54-slot chest, and the house's single chests holding saplings
     // answered 「54枠を確認します」 every five minutes with nothing taken (live 2026-11-29 00:54-00:59 JST).
