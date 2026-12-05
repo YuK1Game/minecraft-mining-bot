@@ -44,7 +44,7 @@ test('an ore seen at the last sweep does not pull the Bot down again, nor while 
   const ore=[{...wall,x:wall.x+1},{...wall,x:wall.x-1},{...wall,z:wall.z+1},{...wall,z:wall.z-1}].find(p=>!cells.clear.some(c=>c.x===p.x && c.z===p.z))
   w.put(ore,'deepslate_diamond_ore')
   assert.equal(sweepTarget(w.ctx,w.branch)?.resource,'diamond')
-  w.branch.sweepLeft=[`${ore.x},${ore.y},${ore.z}:deepslate_diamond_ore`]
+  w.branch.sweepLeft=[`${ore.x},${ore.y},${ore.z}:deepslate_diamond_ore`];w.branch.sweepRev=2
   delete w.ctx.shared.mineSweepScan
   assert.equal(sweepTarget(w.ctx,w.branch),null)
   w.branch.request={resource:'raw_iron',targetHeld:5,layer:'upper'}

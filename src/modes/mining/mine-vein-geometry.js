@@ -24,18 +24,22 @@ function closedCells (plan) {
 // with it and the section's finish puts it back once the pocket is closed (mine-veins.js restoreVeinOnce). Two
 // diamonds at (15332,-55/-54,11520) stood behind the torch of lower:branch-29-left (owner 2026-12-05 07:36 JST).
 const ORE=/^minecraft:(?:lit_)?(?:deepslate_)?(?:lit_)?(?:coal|iron|copper|gold|diamond|redstone|lapis|emerald)_ore$/
-function veinCell(plan,p,block=null){
+function veinCell(plan,p,block=null,{overOre=false}={}){
   const role=classifyMineCell(plan,p)
   if(!role.protected && (role.role==='vein_candidate' || closedCells(plan).has(cellKey(p))))return true
-  return role.role==='lighting' && !!block && ORE.test(block.name??'') && !!torchSupportOf(plan,p)
+  // So is the rock or the Bot's own fill of such a wall over an ore under it (`overOre`, the floor row's ore): a diamond in the floor row beside a branch,
+  // under the refilled torch wall of lower:branch-29-left, had no pocket to be dug from (live 2026-12-05 09:45 JST,
+  // (15332,-56,11520) and (15323,-56,11502): 「掘れる立ち位置が見つからない」).
+  return role.role==='lighting' && !!block && (ORE.test(block.name??'') || overOre && (FILL.test(block.name??'') || isMineNaturalBlock(block))) && !!torchSupportOf(plan,p)
 }
-function pocketOf(plan,{layer,anchor,position,frontier,read=null}){
+const FILL=/^minecraft:(?:cobblestone|cobbled_deepslate)$/
+function pocketOf(plan,{layer,anchor,position,frontier,read=null,overOre=false}){
   const level=plan.layers.find(p=>p.id===layer),radius=Math.min(3,plan.vein?.radius??3)
   if(!level || !anchor || !position || !Array.isArray(frontier) || ![level.y,level.y+1].includes(position.y) || Math.abs(position.x-anchor.x)+Math.abs(position.z-anchor.z)>radius)return null
   const base={x:position.x,y:level.y,z:position.z},head={...base,y:level.y+1},floor={...base,y:level.y-1}
   const neighbours=frontier.filter(p=>p.y===level.y && Math.abs(p.x-base.x)+Math.abs(p.z-base.z)===1)
   if(!neighbours.length)return null
-  if([base,head].some(p=>!veinCell(plan,p,read?.(p))))return null
+  if([base,head].some(p=>!veinCell(plan,p,read?.(p),{overOre})))return null
   return {base,head,floor,cells:[head,base],neighbours}
 }
 

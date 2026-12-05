@@ -24,6 +24,8 @@ const VALUABLE = /^(?:lit_)?(?:deepslate_)?(?:lit_)?(gold|diamond|redstone|lapis
 const RESOURCE = { gold: 'raw_gold', diamond: 'diamond', redstone: 'redstone', lapis: 'lapis_lazuli', emerald: 'emerald' }
 const bare = name => String(name ?? '').replace(/^minecraft:/, '')
 const resourceOf = name => RESOURCE[VALUABLE.exec(bare(name))?.[1]] ?? null
+// The ores left are tried again once when the way they are worked changes (2: a torch wall over a floor ore).
+const SWEEP_REV = 2
 const SCAN_MS = 30000, NEAR_M = 8
 // Fill for the pockets and a slab for a floor lifted off an ore, taken from the layer's own chests: the first sweep
 // went down with the bag's stone just stored and gave up five of seven ores 「採掘の条件がそろわない」 (live 2026-12-05
@@ -72,7 +74,7 @@ function sweepTarget (ctx, branch) {
   const request = branch?.request
   if (!branch?.plan || branch.retiring || request && request.delivered !== true && !request.sweep) return null
   const active = request?.sweep === true && request.delivered !== true
-  const seenBefore = new Set(branch.sweepLeft ?? []), skipped = new Set(active ? request.skipped ?? [] : [])
+  const seenBefore = new Set(branch.sweepRev === SWEEP_REV ? branch.sweepLeft ?? [] : []), skipped = new Set(active ? request.skipped ?? [] : [])
   const resting = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now })
   const ores = exposedValuables(ctx, branch).filter(ore => !skipped.has(oreKey(ore)) && !resting.resting(ore))
   const wanted = active ? ores : ores.filter(ore => !seenBefore.has(oreKey(ore)))
@@ -186,7 +188,7 @@ async function finish (ctx, branch) {
     const left = await leaveMine(ctx, branch)
     if (!received(left)) return pending('採掘場から地上へ戻ります。', left)
   }
-  branch.sweepLeft = exposedValuables(ctx, branch).map(oreKey)
+  branch.sweepLeft = exposedValuables(ctx, branch).map(oreKey); branch.sweepRev = SWEEP_REV
   request.delivered = true
   if (!await save(ctx, branch)) return pending('回収の完了を保存します。', blocked('MINE_CHECKPOINT', '回収の完了を保存します。', 'owner_released'))
   said(ctx, `露出していた鉱石の回収を終え、チェストへ預けました（掘れる位置にない残り ${branch.sweepLeft.length} 個）。`)

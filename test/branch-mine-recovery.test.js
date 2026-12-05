@@ -700,6 +700,26 @@ test('an ore a corridor torch hangs on is taken and the torch is put back when t
   assert.equal(w.getBlock(lit.torch.position.x,lit.torch.position.y,lit.torch.position.z).name,'minecraft:torch')
 })
 
+// Live 2026-12-05 09:45 JST: a diamond in the floor row under a refilled torch wall had no pocket to be dug from
+// (「掘れる立ち位置が見つからない」 at (15332,-56,11520)).
+test('a floor ore under the refilled wall a corridor torch hangs on is taken and the torch is put back',async t=>{
+  const w=createMineWorld(t);await upper(w)
+  const steps=mineSteps(w.plan,{layer:'upper'}),progress=w.branch.progress.upper
+  let lit=null
+  for(const step of steps.slice(0,progress.cursor).filter(s=>s.kind==='main'))for(const torch of stepCells(w.plan,step).torch)if(!lit && w.getBlock(torch.position.x,torch.position.y,torch.position.z).name==='minecraft:torch')lit={step,torch,cells:stepCells(w.plan,step)}
+  assert.ok(lit,'a placed corridor torch')
+  const support=lit.torch.support,base={...support,y:support.y-1},ore={...support,y:support.y-2}
+  w.put(support,'cobblestone');w.put(base,'cobblestone');w.put(ore,'diamond_ore')
+  w.onMine(p=>{if(p.x===support.x && p.y===support.y && p.z===support.z)w.put(lit.torch.position,'air')})
+  w.branch.request={resource:'diamond',targetHeld:5,layer:'upper',requester:'torch-floor-test'}
+  w.setFeet(lit.cells.stand)
+  let out=await workVein(w.ctx,w.branch,lit.cells)
+  for(let i=0;i<12 && w.branch.vein;i++)out=await workVein(w.ctx,w.branch,lit.cells)
+  assert.equal(w.branch.vein,undefined,JSON.stringify({out,last:w.lines.slice(-4)}))
+  assert.equal(held(w,'diamond'),1,JSON.stringify(w.lines.slice(-4)))
+  assert.equal(w.getBlock(lit.torch.position.x,lit.torch.position.y,lit.torch.position.z).name,'minecraft:torch')
+})
+
 // Owner 2026-12-05 08:06 JST (via the coordinator): the exposed diamonds under the Bot's own blocks are taken too, each
 // own block lifted only when it holds nothing back, and put back after.
 test('a floor ore under a refilled pocket is taken through the fill, which holds nothing back',async t=>{

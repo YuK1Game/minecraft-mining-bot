@@ -78,7 +78,7 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
     if(Math.abs(dx)+Math.abs(dz)>radius)continue
     const p={x:anchor.x+dx,y:layer.y-1,z:anchor.z+dz},b=at(ctx,p)
     if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(ctx,b))continue
-    const role=classifyMineCell(plan,p),pocket=pocketOf(plan,{layer:layer.id,anchor,position:{...p,y:layer.y},frontier,read:q=>at(ctx,q)})
+    const role=classifyMineCell(plan,p),pocket=pocketOf(plan,{layer:layer.id,anchor,position:{...p,y:layer.y},frontier,read:q=>at(ctx,q),overOre:true})
     if(!pocket || role.protected || role.role!=='vein_candidate' || !solid(at(ctx,{...p,y:p.y-1})))continue
     if(![pocket.head,pocket.base].every(cell=>canHarvest(ctx,at(ctx,cell))))continue
     const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
@@ -305,7 +305,7 @@ async function workVein (ctx,branch,cells=null) {
   if(fillCount(ctx)<vein.opened.length+adding){vein.closing=true;return restoreVein(ctx,branch)}
   // A two-high pocket gives the drops a reachable stand. Its floor is mined only as the ore the pocket was opened for
   // (floorOre), from the stand beside it.
-  if(!solid(at(ctx,floor)) || !isMineNaturalBlock(at(ctx,floor)) || [base,head].some(p=>!open(at(ctx,p)) && !veinCell(branch.plan,p,at(ctx,p)) && classifyMineCell(branch.plan,p).protected)){
+  if(!solid(at(ctx,floor)) || !isMineNaturalBlock(at(ctx,floor)) || [base,head].some(p=>!open(at(ctx,p)) && !veinCell(branch.plan,p,at(ctx,p),{overOre:!!ore.floorOre}) && classifyMineCell(branch.plan,p).protected)){
     veinMiss(ctx,ore)
     vein.closing=true
     return restoreVein(ctx,branch)
