@@ -464,6 +464,7 @@ function createDragonSupplies (ctx) {
       const batch = mining.enabled(ctx) ? Math.max(1, Math.min(name === 'iron_ingot' ? 24 : 8, target - held(name))) : 1
       const plank = rows().find(i => matches('planks', i))
       const fuel = held('coal') ? 'minecraft:coal' : held('charcoal') ? 'minecraft:charcoal' : plank?.name
+      if (fuel) delete ctx.shared.dragonSmeltCoalSince
       // Read a nearby furnace before gathering: it may already hold the result,
       // the raw item or burning fuel from the interrupted previous look.
       // Once its shortage was received, let that gathering continue for up to a
@@ -505,10 +506,12 @@ function createDragonSupplies (ctx) {
         // Being in the mine is not having coal near: ten minutes of looking for it there, then planks (to charcoal) as
         // on the surface. One coal for the furnace was looked for through the branches for half an hour (live
         // 2026-11-30 10:00-10:33 JST, 「coal 0/1」).
+        // Coal in view counts in the same ten minutes: an ore seen and never reached kept the look on coal for good
+        // while 18 raw iron waited for one fuel (live 2026-12-06 08:16-08:37 JST, 「coal 0/1」 sixteen times).
         const seen = inView(ctx, 'coal').length > 0, at = (ctx.now ?? Date.now)()
-        if (!inMine || seen) delete ctx.shared.dragonSmeltCoalSince
+        if (!inMine && !seen) delete ctx.shared.dragonSmeltCoalSince
         else ctx.shared.dragonSmeltCoalSince ??= at
-        const coalNear = seen || inMine && at - ctx.shared.dragonSmeltCoalSince < 10 * 60000
+        const coalNear = (seen || inMine) && at - ctx.shared.dragonSmeltCoalSince < 10 * 60000
         const fuelResult = await acquire(coalNear ? 'coal' : 'planks', coalNear ? 1 : 2)
         if (!fuelResult.done && fuelResult.result) return fuelResult
       }
