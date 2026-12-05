@@ -9,7 +9,7 @@ const capture = require('./fixtures/navigation-water-float254.json')
 
 function captured () {
   const blocks = new Map(capture.blocks.map(block => [`${block.position.x},${block.position.y},${block.position.z}`, block]))
-  const world = { getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: false } }
+  const world = { revision: () => blocks.size, getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: false } }
   const state = structuredClone(capture.state)
   const target = { runtimeId: '60', uniqueId: '-600', entityType: 'minecraft:creeper', kind: 'mob', hostile: true, alive: true, positionKnown: true, dimension: 'overworld', position: { x: state.position.x - 5.5, y: 63, z: state.position.z } }
   return { state, world, target, blocks }
@@ -39,7 +39,7 @@ test('combat immediately replaces idle protection and sends a real native shore-
 function pond ({ bank = false } = {}) {
   const state = { phase: 'spawned', profile: 'test', realm: { id: '1' }, connectionId: 'test', startedAt: new Date().toISOString(), runtimeEntityId: '1', dimension: 'overworld', gameMode: 'survival', health: 20,
     position: { x: 0.5, y: 64.2, z: 0.5 }, positionSource: 'server_move', positionUpdatedAt: Date.now(), rotation: { yaw: -90, pitch: 0 }, physicsState: { velocity: { x: 0, y: 0, z: 0 }, onGround: false, isInWater: true, isInLava: false } }
-  const world = { getBlock(x, y, z) {
+  const world = { revision: () => 1, getBlock(x, y, z) {
     if (Math.abs(x) > 9 || Math.abs(z) > 6 || y < 58 || y > 68) return { known: false }
     const solid = y < 60 || bank && x >= 1 && y < 63
     const water = !solid && y < 63

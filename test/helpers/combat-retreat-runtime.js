@@ -20,8 +20,9 @@ function combatRetreatRuntime (t, { state: received, world, target }) {
   const client = { queue(name, packet) { packets.push({ name, packet: structuredClone(packet) }); return { tick: packet.tick } } }
   const movement = createMovement({ client, getState: () => seed, world, version: '1.26.60', startGame: { current_tick: 1000n }, startGameReceivedAt: 0, clock: () => clock,
     waterPhysics: navigator.physics, onPrediction: prediction => { state = { ...state, position: { ...prediction.position }, positionSource: 'client_prediction', predicted: structuredClone(prediction) } }, onError: error => errors.push(error) })
-  const nativePreview = movement.preview, nativeStart = movement.start
+  const nativePreview = movement.preview, nativePreviewAsync = movement.previewAsync, nativeStart = movement.start
   movement.preview = (point, options) => { previews.push(options); return nativePreview(point, options) }
+  movement.previewAsync = (point, options) => { previews.push(options); return nativePreviewAsync(point, options) }
   let beforeStart = null
   movement.start = (point, options) => { starts.push({ point, options }); events.push('movement.start'); beforeStart?.(); return nativeStart(point, options) }
   const current = () => ({ ...state, entities: [actor] })

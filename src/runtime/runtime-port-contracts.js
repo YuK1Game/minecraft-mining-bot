@@ -30,7 +30,7 @@ module.exports = {
   operations: {
     groups: {
       work: 'activeBase autonomy bowSightClearAt cancelQuarryRestore chunkMoveHeld chunkTravel commitBrewMainDelta confirmQuarryPosition controlLocation createPlainsLocator createStoragePlacementAudit defenseEnabled depotMission depotPrebuild dragonInput emptyHandedPrep ensureChunkTravel ensureLoadoutReset ensureLongTravel ensureQuarryJob excavation executeSurfaceReturn findFlatArea foraging getRegisteredQuarryHomeSite inputStream interactions loadManualShulkerRecovery loadQuarryFile loadShoreHistory loadoutReset logicalWorkHeld longTravelLogAllowance manualGroundAccessProof manualShulkerAbort manualShulkerDocument manualShulkerRecovery manualShulkerTask measureSnapshots mineLadder mining missionJournal missionReady nearestHostileDistance normalizeChunkArea plainsLocator portableKeys portablePolicyError profileCpu prospecting quarryJob quarryPillar quarryPlacementPreparation quarryPorts quarryPositionVerifier quarryRuntime readCurrentTunnelFloors recovery requestQuarryTerrain resetHeld runManualShulkerRecovery runner selfEffectEvents selfResistance selfSlowFalling shoreMemory stopActions storagePlacementAudit surfaceReturn surfaceReturnOwner surveyShore testQuarryPillar travelPlaceTable travelRuntime travelSupplyBoxTake tunneling verifiedInitialLifeReceipt'.split(' '),
-      lifecycle: 'actualLifeId disposed disposing ownedCall replaying'.split(' '),
+      lifecycle: 'actualLifeId disposed disposing initialization ownedCall replaying'.split(' '),
       observation: 'allActors chestStatus guardRouteSnapshot idlePhysicsState lightweightRawState manualRecoveryState planningWorld quarrySnapshot quarryState raw rawScope safetySnapshot userBehaviorSnapshot userScope working'.split(' '),
       inventory: 'armor armorAutoAllowed armorTask armorWorkFree chest crafting ensureManualChestStorage equipManualArmor food foodKnownLife furnace inventory inventoryInspection inventoryLifeBaseKey inventoryStore manualChestStorage receivedEquipmentView requestInventoryResyncWithReceipt'.split(' '),
       motion: 'cancelChunkMovement clearMovementDestination clearNavigationDestination guardRoute guardRouteProgress inputHistory inputOwner motionOrigin movement movementDestination portableMovementOptions publishWalker startMotion walker yieldPortableMovement'.split(' '),
@@ -42,7 +42,7 @@ module.exports = {
   travel: {
     groups: {
       environment: '__dirname host require'.split(' '),
-      lifecycle: 'actualLifeId disposed disposing'.split(' '),
+      lifecycle: 'actualLifeId disposed disposing initialization'.split(' '),
       observation: 'allActors idlePhysicsState quarryState raw working'.split(' '),
       inventory: 'armor armorTask armorThreatNear armorWorkFree crafting inventory inventoryStore manualArmorOwner manualChestStorage'.split(' '),
       work: 'autonomy chunkMoveDepth chunkMoveJobIdentity chunkMoveLease chunkTravel controlLocation createChunkTravel createNavigator depotMission discardWorkingPrediction interactions loadoutReset longTravelLogAllowance manualShulkerTask nearestHostileDistance operations quarryJob quarryRestoreTask reconcilePlanningOrigin requestQuarryTerrain resetHeld verifyChunkMoveLease'.split(' '),

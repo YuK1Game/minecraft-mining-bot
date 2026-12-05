@@ -28,6 +28,7 @@ function createDaylightRuntime (rt) {
     } catch { /* The next check retries. */ }
   }, 30000)
   daylightTimer.unref?.()
+  rt.initialization.onFailure(() => clearInterval(daylightTimer))
   return {
   }
 }

@@ -3,6 +3,7 @@
 const { performance } = require('node:perf_hooks')
 const { createTerrainCache } = require('../common/terrain-cache')
 const { combatSearchBudgetFor } = require('./combat-search-budget')
+const { terrainHazard } = require('../common/terrain-hazards')
 
 // Bounded walk-route evidence for hostiles. A hostile inside the engage radius
 // counts as engageable only while a walkable route from the bot to the
@@ -31,7 +32,6 @@ const CELL_CACHE_LIMIT = 300000
 const SEEK_REUSE_DISTANCE = 3
 const MAX_DROP = 3
 const AXES = ['x', 'y', 'z']
-const HAZARD = /(?:lava|fire|magma|cactus|sweet_berry|powder_snow|wither_rose|campfire)/
 const finite = p => p && AXES.every(axis => Number.isFinite(p[axis]) && Math.abs(p[axis]) <= 30000000)
 const idOf = e => e?.runtimeId ?? e?.runtimeEntityId ?? e?.entityId ?? e?.id ?? null
 let fill = null
@@ -84,7 +84,7 @@ function reachableNow (state, entity, { world, entities = [entity], now = Date.n
 function kind (block) {
   if (!block?.known) return 'unknown'
   const name = String(block.name ?? '').replace(/^minecraft:/, '')
-  if (HAZARD.test(name) || (block.extra ?? []).some(layer => HAZARD.test(String(layer?.name ?? '')))) return 'hazard'
+  if (terrainHazard(block) || (block.extra ?? []).some(layer => terrainHazard(layer))) return 'hazard'
   if (/water/.test(name) || (block.extra ?? []).some(layer => /water/.test(String(layer?.name ?? '')))) return 'water'
   if (block.boundingBox === 'empty') return 'open'
   if (block.boundingBox === 'block') return 'solid'

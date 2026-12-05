@@ -41,6 +41,7 @@ const { distance3: distance } = require('../common/vec3')
 const { createOpenList } = require('../common/open-list')
 const { createPointCache } = require('./plan-cache')
 const { createTerrainCache } = require('../common/terrain-cache')
+const { knownEmptyFirefly } = require('../common/terrain-hazards')
 
 function segmentDistance (point, from, to) {
   const delta = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }
@@ -145,7 +146,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
             // The received harmless plant is not fire. Require its exact raw
             // identity, no secondary layer, and the native empty shape.
             const raw = block.name === 'firefly_bush' && world.getBlock(x, y, z)
-            if (!(block.name === 'firefly_bush' && block.shapes.length === 0 && raw?.known === true && String(raw.name).replace(/^minecraft:/, '') === 'firefly_bush' && raw.boundingBox === 'empty' && !raw.extra?.length)) return false
+            if (!knownEmptyFirefly(raw, block.shapes)) return false
           }
           for (const shape of block.shapes) {
             if (position.x + HALF_WIDTH > x + shape[0] + horizontalSkin && position.x - HALF_WIDTH < x + shape[3] - horizontalSkin &&

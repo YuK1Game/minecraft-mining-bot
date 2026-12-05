@@ -40,6 +40,10 @@ function isSafeStand (getBlock, x, y, z, entities = []) {
     const b = getBlock(x + dx, y + dy, z + dz)
     if (b?.known === true && HAZARD.test(b.name ?? '')) return false
   }
+  return clearOfHostiles({ x, y, z }, entities)
+}
+
+function clearOfHostiles ({ x, y, z }, entities = []) {
   for (const entity of entities) {
     if (entity?.hostile !== true || entity.alive === false || !entity.position) continue
     const d = Math.hypot(entity.position.x - (x + 0.5), entity.position.y - y, entity.position.z - (z + 0.5))
@@ -54,7 +58,7 @@ function hasCastSight (getBlock, stand, water) {
   return !interactionSightError(pos => getBlock(pos.x, pos.y, pos.z), eye, point, water, { throughWater: true })
 }
 
-function scanWater (getBlock, center, radius, height, found) {
+function * scanWater (waterAt, center, radius, height, found) {
   if (!center || ![center.x, center.y, center.z].every(Number.isFinite)) return
   const x0 = Math.floor(center.x)
   const y0 = Math.floor(center.y)
@@ -65,24 +69,40 @@ function scanWater (getBlock, center, radius, height, found) {
         const x = x0 + dx, y = y0 + dy, z = z0 + dz
         const key = `${x},${y},${z}`
         if (found.has(key)) continue
-        if (isFishableWater(getBlock, x, y, z)) found.set(key, { x, y, z })
+        if (waterAt(x, y, z)) found.set(key, { x, y, z })
       }
+      yield
     }
   }
 }
 
-function findFishingSpots (getBlock, { origin = null, feet = null, entities = [], rested = null, baseRadius = 20, localRadius = 16, height = 6 } = {}) {
+// This survey contains only terrain-derived geometry. Enemies and route rests
+// are checked after it finishes, including on a cached result. The generators
+// keep the original scan order and best-water tie-breaker for every stand.
+function * fishingSpotSurvey (getBlock, { origin = null, feet = null, baseRadius = 20, localRadius = 16, height = 6 } = {}) {
   if (typeof getBlock !== 'function') return []
+  const blocks = new Map(), fishable = new Map(), safe = new Map()
+  const read = (x, y, z) => {
+    const key = `${x},${y},${z}`
+    if (!blocks.has(key)) blocks.set(key, getBlock(x, y, z))
+    return blocks.get(key)
+  }
+  const waterAt = (x, y, z) => {
+    const key = `${x},${y},${z}`
+    if (!fishable.has(key)) fishable.set(key, isFishableWater(read, x, y, z))
+    return fishable.get(key)
+  }
   const waters = new Map()
-  if (origin) scanWater(getBlock, origin, baseRadius, height, waters)
+  if (origin) yield * scanWater(waterAt, origin, baseRadius, height, waters)
   if (feet && (!origin || Math.hypot(feet.x - origin.x, feet.z - origin.z) > 8)) {
-    scanWater(getBlock, feet, localRadius, height, waters)
+    yield * scanWater(waterAt, feet, localRadius, height, waters)
   }
   if (!waters.size) return []
 
   const spots = new Map()
   for (const water of waters.values()) {
-    const area = waterAreaScore(getBlock, water.x, water.y, water.z)
+    let area = 0
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (waterAt(water.x + dx, water.y, water.z + dz)) area++
     for (let dx = -MAX_CAST_M; dx <= MAX_CAST_M; dx++) {
       for (let dz = -MAX_CAST_M; dz <= MAX_CAST_M; dz++) {
         const horiz = Math.hypot(dx, dz)
@@ -90,27 +110,28 @@ function findFishingSpots (getBlock, { origin = null, feet = null, entities = []
         for (let dy = 0; dy <= 3; dy++) {
           const stand = { x: water.x + dx, y: water.y + dy, z: water.z + dz }
           const standKey = `${stand.x},${stand.y},${stand.z}`
-          if (rested?.resting?.(stand)) continue
           const existing = spots.get(standKey)
           if (existing && existing.area >= area) continue
-          if (!isSafeStand(getBlock, stand.x, stand.y, stand.z, entities)) continue
-          if (!hasCastSight(getBlock, stand, water)) continue
-          const baseDist = origin ? Math.hypot(stand.x + 0.5 - origin.x, stand.z + 0.5 - origin.z) : Infinity
-          const feetDist = feet ? Math.hypot(stand.x + 0.5 - feet.x, stand.y - feet.y, stand.z + 0.5 - feet.z) : 0
-          spots.set(standKey, {
-            stand,
-            water,
-            area,
-            nearBase: baseDist <= BASE_PRIORITY_M,
-            baseDist,
-            feetDist
-          })
+          if (!safe.has(standKey)) safe.set(standKey, isSafeStand(read, stand.x, stand.y, stand.z))
+          if (!safe.get(standKey)) continue
+          if (!hasCastSight(read, stand, water)) continue
+          spots.set(standKey, { stand, water, area })
         }
       }
+      yield
     }
   }
+  return [...spots.values()]
+}
 
-  return [...spots.values()].sort((a, b) =>
+function rankFishingSpots (geometry, { origin = null, feet = null, entities = [], rested = null } = {}) {
+  const liveEntities = typeof entities === 'function' ? entities() : entities
+  return geometry.filter(({ stand }) => !rested?.resting?.(stand) && clearOfHostiles(stand, liveEntities ?? []))
+    .map(({ stand, water, area }) => {
+      const baseDist = origin ? Math.hypot(stand.x + 0.5 - origin.x, stand.z + 0.5 - origin.z) : Infinity
+      const feetDist = feet ? Math.hypot(stand.x + 0.5 - feet.x, stand.y - feet.y, stand.z + 0.5 - feet.z) : 0
+      return { stand: { ...stand }, water: { ...water }, area, nearBase: baseDist <= BASE_PRIORITY_M, baseDist, feetDist }
+    }).sort((a, b) =>
     Number(b.nearBase) - Number(a.nearBase) ||
     Number(b.area >= 2) - Number(a.area >= 2) ||
     b.area - a.area ||
@@ -119,12 +140,21 @@ function findFishingSpots (getBlock, { origin = null, feet = null, entities = []
   )
 }
 
+// Synchronous compatibility for previews/tests. The live food step runs the
+// same survey cooperatively via fishing-search.js.
+function findFishingSpots (getBlock, options = {}) {
+  const run = fishingSpotSurvey(getBlock, options)
+  for (;;) { const next = run.next(); if (next.done) return rankFishingSpots(next.value, options) }
+}
+
 module.exports = {
   isFishableWater,
   waterAreaScore,
   isSafeStand,
   hasCastSight,
   findFishingSpots,
+  fishingSpotSurvey,
+  rankFishingSpots,
   HOSTILE_KEEP_OUT_M,
   BASE_PRIORITY_M,
   MIN_CAST_M,

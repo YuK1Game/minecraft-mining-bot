@@ -215,6 +215,12 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
     if (!runtime || runtime === current || typeof runtime.dispose !== 'function') return
     try { await runtime.dispose(reason) } catch { /* The previous runtime and stable client remain owned by the host. */ }
   }
+  async function activate (candidate, signal) {
+    if (typeof candidate.activate !== 'function') return candidate
+    const active = await guarded(() => candidate.activate(), signal)
+    validateRuntime(active)
+    return active
+  }
 
   async function performReload (reason, signal, request) {
     const startedAt = Date.now()
@@ -236,7 +242,7 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
         validateSyntax()
         status.phase = 'loading'
         backup ??= captureCache()
-        let exported,candidateSources
+        let exported,factory,candidateSources
         // Keep the existing bounded discovery/reconstruction contract.
         for (let pass = 0; pass < 32; pass++) {
           clearTargetCache()
@@ -244,9 +250,10 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
           candidateSources=sourceSnapshot()
           exported = require(entry)
           if (typeof exported?.createRuntime !== 'function') throw new Error('entryはmodule.exports.createRuntime(ctx)を公開する必要があります。')
+          factory = typeof exported.prepareRuntime === 'function' ? exported.prepareRuntime : exported.createRuntime
           if (discoverDependencies(backup)) continue
           const context = await guarded(() => createContext(), signal)
-          next = await guarded(() => exported.createRuntime(context), signal)
+          next = await guarded(() => factory(context), signal)
           validateRuntime(next)
           if (!discoverDependencies(backup)) break
           await discard(next, 'dependency_discovery')
@@ -264,9 +271,14 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
           previousDisposed = true
           await guarded(() => previous.dispose('hot_reload'), signal)
         }
+        next = await activate(next, signal)
+        // Activation may first require lazy actors. Their current disk bytes
+        // may already differ from the code just required, so leave their hash
+        // unconfirmed. The ordinary follow-up loads them as watched sources.
+        discoverDependencies(backup)
         await guarded(() => onSwap(next, previous), signal)
         current = next
-        currentFactory = exported.createRuntime
+        currentFactory = factory
         loadedSources=candidateSources
         swappedAt=Date.now();cachedAtSwap=new Set(Object.keys(require.cache).map(keyOf))
         status.generation++
@@ -289,10 +301,13 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
         // if activation fails after its old instance was already disposed.
         try {
           const restoredContext = await guarded(() => createContext(), signal)
-          const restored = await guarded(() => previousFactory(restoredContext), signal)
+          let restored = await guarded(() => previousFactory(restoredContext), signal)
           validateRuntime(restored)
-          await guarded(() => onSwap(restored, previous), signal)
-          current = restored
+          try {
+            restored = await activate(restored, signal)
+            await guarded(() => onSwap(restored, previous), signal)
+            current = restored
+          } catch (error) { await discard(restored, 'recovery_failed'); throw error }
           currentFactory = previousFactory
         } catch (recoveryError) {
           status.recoveryFailed = true
@@ -357,6 +372,9 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
     if (status.watching) return snapshot()
     for (const directory of directories) watchDirectory(directory)
     status.watching = true
+    // Initial activation can discover dependencies before watch() is called.
+    // Its unconfirmed hashes still need the same follow-up as a watched swap.
+    if (current && !sourcesUnchanged()) enqueueWatchReload()
     return snapshot()
   }
   function addWatchFile (file) {

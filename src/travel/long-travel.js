@@ -36,7 +36,7 @@ const reasons = {
   LONG_TRAVEL_NO_PROGRESS: '同じ場所から先へ進めていません'
 }
 
-function createLongTravel ({ getState, chunkTravel, requestTerrain = null, terrainRevision = null, findPoint = null, walkTo = null, detour = null, inventoryReady = null, beforeLeg = null, record = null, onSurface = null, save = async () => {}, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findPoint = null, walkTo = null, detour = null, inventoryReady = null, beforeLeg = null, record = null, onSurface = null, save = async () => {}, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   legM = LEG_M, arriveM = 20, chunkTries = 3, stopWhenBlocked = false, blockedBackoffMs = 10000, maxLegs = 600, maxFailuresInRow = 6, damagePauseMs = 3000, legWaitMs = 25000, pollMs = 250 } = {}) {
   if (typeof getState !== 'function' || typeof chunkTravel?.start !== 'function' || typeof chunkTravel?.status !== 'function') throw new TypeError('Long travel needs getState and chunk travel')
   let run = null, task = null
@@ -66,15 +66,9 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, terra
   async function leg (area, signal) {
     if (typeof requestTerrain === 'function') { try { await requestTerrain(area, { signal }) } catch {} }
     if (signal.aborted) throw fail('LONG_TRAVEL_CANCELLED')
-    // Live 2026-11-14 09:46: terrain arriving during route planning changed the
-    // world revision and every plan aborted (NAVIGATION_CONTEXT_CHANGED). Wait
-    // until the received terrain stops changing (bounded) before planning.
-    if (typeof terrainRevision === 'function') {
-      const until = now() + 6000
-      let last = terrainRevision(), stableSince = now()
-      while (now() < until && now() - stableSince < 800) { await sleep(150); if (signal.aborted) break; const r = terrainRevision(); if (r !== last) { last = r; stableSince = now() } }
-    }
-    if (signal.aborted) throw fail('LONG_TRAVEL_CANCELLED')
+    // The requested area's received footing and the planner's section witness
+    // decide readiness. Unrelated world updates must not add a 0.9–6 s pause
+    // before every fallback leg. Unknown terrain remains a planner refusal.
     try { await chunkTravel.start({ area }) } catch (error) { return { ok: false, code: error.code ?? 'CHUNK_TRAVEL_START_FAILED', message: String(error.message ?? error).slice(0, 160) } }
     const s = await waitChunkTravel(signal)
     if (s.phase === 'arrived' && s.serverConfirmed === true) return { ok: true }

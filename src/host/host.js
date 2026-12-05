@@ -374,14 +374,14 @@ async function main () {
   const options = require('bedrock-protocol/src/options')
   const version = config.version ?? options.CURRENT_VERSION
   if (!options.Versions[version]) throw new Error(`未対応の接続バージョンです: ${version}`)
-  const { state, applyPacket: applyState, snapshot: rawSnapshot, snapshotFields: rawFields } = createState(config.profile)
+  const { state, applyPacket: applyState, snapshot: rawSnapshot, snapshotFields: rawFields, invalidateInventory } = createState(config.profile)
   state.version = version
   state.connectionId = randomUUID()
   const world = createWorld({ version })
   // Surface columns the server sent, kept as a map-item style record for the dashboard map.
   const worldMap = createWorldMapRecorder({ world, store: createWorldMapStore({ root: path.resolve(__dirname, '..', '..', '.local', 'world-map') }), realmId: () => state.realm?.id ?? null, log: (...args) => log(...args) })
   const entities = createEntities()
-  const cache = createSessionCache()
+  const cache = createSessionCache({ onInventoryInvalidated: invalidateInventory })
   const controlInfo = {}
   const meta = { version, startGame: null, startGameReceivedAt: null, workspaceRoot: process.cwd(), profile: config.profile }
   const shared = { autoWanted: args.includes('--auto'), safetyWanted: args.includes('--auto'), autoOptions: {}, autonomyProgress: null, loadingScreenEnded: false, motionSource: null, prediction: null, equipment: null }
@@ -574,6 +574,7 @@ async function main () {
       onDeath: ({ deathId, deathInfo }) => {
         shared.dragonDeathLocation = { dimension: dimensionName(state.dimension), position: finite(state.position) ? { ...state.position } : null, deathId, connectionId: state.connectionId, at: Date.now(), cause: deathInfo?.cause ?? null }
         resetLifeScope(shared, `${state.connectionId}:${deathId}:dead`)
+        cache.invalidateInventory()
         state.dead = true
         void shared.persistDragonBoundary?.()?.catch(error => log('遠征の死亡地点を保存できません。', { level: 'ERROR', category: 'system', error }))
         respawnTerrainHandoff.cancel('Player died'); shared.prediction = null; shared.equipment = null; current()?.stopActions('死亡を確認しました。'); deathRespawn.observe() },

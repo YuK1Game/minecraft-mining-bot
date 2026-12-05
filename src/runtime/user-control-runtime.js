@@ -296,6 +296,11 @@ function createUserControlRuntime (rt) {
         return Math.hypot(from.x + t * dx - circle.position.x, from.y + t * dy - circle.position.y, from.z + t * dz - circle.position.z) >= circle.minDistance + (circle.padding ?? 0) - 1e-4
       })
     }
+    const routePreparation = rt.require('./combat/route-preparation').createCombatRoutePreparation({
+      requireLease: requireUserLease, getMovement: () => rt.generationMovement, scopeOf: rt.userScope,
+      getTarget: id => rt.host.entities.snapshot({ kind: 'all' }).find(actor => String(actor.runtimeId) === String(id)),
+      avoidance: userAvoidance, prepare: () => { rt.motionOrigin = rt.working() }
+    })
     async function moveUserNative (target, context, primary = null, surface = null, retreat = null) {
       const initial = requireUserLease(context), expectedScope = rt.userScope(initial), controller = rt.generationMovement, owner = rt.userBehaviorLease
       const waterMove = surface !== null || retreat?.options.allowWater === true
@@ -347,7 +352,8 @@ function createUserControlRuntime (rt) {
         return userAvoidance(fresh, primary).every(a => Math.hypot(eye.x - a.position.x, eye.y - a.position.y, eye.z - a.position.z) >= a.minDistance)
       } }
       ensure(); rt.motionOrigin = rt.working()
-      const preview = controller.preview(target, options)
+      const planning = routePreparation(context, primary, { validate: ensure })
+      const preview = await planning.preview(target, options)
       if (!preview?.ready || surface && preview.directSurface !== true) return { ready: false, reason: 'No known native user movement route' }
       if (retreat && !retreat.prove(preview, ensure(), currentPrimary(), userAvoidance(initial, primary))) return { ready: false, reason: 'No known outward retreat trajectory' }
       if (retreat) {
@@ -360,14 +366,16 @@ function createUserControlRuntime (rt) {
       }
       if ((owner.defenseAnchor || emergencyCounterhit) && (!Array.isArray(preview.waypoints) || !preview.waypoints.length)) return { ready: false, reason: 'Defense route waypoints are unknown' }
       checkDefenseRoute(ensure(), target, preview.waypoints ?? [])
-      ensure(); rt.stopOrdinaryUserStream(); rt.motionOrigin = rt.working(); rt.host.shared.motionSource = 'navigation'
+      planning.check(); ensure(); rt.stopOrdinaryUserStream(); rt.motionOrigin = rt.working(); rt.host.shared.motionSource = 'navigation'
       const owns = () => sameLease(context) && rt.userBehaviorLease === owner && controller === rt.movement && (!waterMove || waterSerial === rt.portableMovementSerial)
       const cancel = () => { if (owns()) controller.stop('User movement cancelled') }
       context.signal?.addEventListener('abort', cancel, { once: true })
       try {
         ensure()
         if (waterMove) { rt.yieldPortableMovement(); waterSerial = ++rt.portableMovementSerial; rt.portableMovementOwner = null }
-        controller.start(target, options)
+        // Keep the tracked synchronous activation boundary. Calling the
+        // controller's startPrepared alias would bypass its owner wrapper.
+        controller.start(target, { ...options, requirePrepared: true })
         const deadline = Date.now() + 6000
         while (Date.now() < deadline) {
           const fresh = ensure(), motion = controller.snapshot()
@@ -382,7 +390,7 @@ function createUserControlRuntime (rt) {
         throw new Error('User movement step timed out')
       } finally { context.signal?.removeEventListener('abort', cancel); if (owns()) controller.stop('User movement step ended') }
     }
-    async function approachSurfaceMelee (target, context) {
+    async function approachSurfaceMelee (target, context, planning) {
       const initial = surfaceCombatState(target, context)
       if (!initial) return null
       const pinned = { scope: initial.scope, surfaceY: initial.surfaceY }
@@ -393,7 +401,7 @@ function createUserControlRuntime (rt) {
         if (Math.hypot(candidate.x - current.state.position.x, candidate.y - current.state.position.y + 1.62, candidate.z - current.state.position.z) > 6) continue
         const options = { allowWater: true, emergency: true, directSurface: true, exactGoal: true, sprint: false, maxTicks: 80, maxDistance: 6, maxExpanded: 300, avoidance: userAvoidance(current.state, current.actor) }
         rt.motionOrigin = rt.working()
-        const preview = rt.generationMovement.preview(candidate, options)
+        const preview = await planning.preview(candidate, options)
         if (preview?.ready && preview.directSurface === true) return moveUserNative(candidate, context, current.actor, pinned)
       }
       return { ready: false, reason: 'No known bounded surface melee stance' }
@@ -494,6 +502,7 @@ function createUserControlRuntime (rt) {
       const maxStep = Number.isFinite(context.maxStep) && context.maxStep > 0 && context.maxStep <= 6 ? context.maxStep : 3
       let tried = 0, lastReason = null, navigator = null
       const until = performance.now() + PLAN_MS
+      const planning = routePreparation(context, target, { maxMs: PLAN_MS })
       for (const candidate of retreatCandidates({ state, target, radii, angles: rt.KITE_ANGLES, maxStep, physics: rt.generationPhysics })) {
         const current = requireUserLease(context)
         if (performance.now() > until) { lastReason = 'Retreat planning time bound reached'; break }
@@ -507,7 +516,7 @@ function createUserControlRuntime (rt) {
           if (result?.ready !== false) return result
           lastReason = result.reason
         } else {
-          const preview = rt.generationMovement.preview(candidate.target, { ...candidate.options, avoidance: userAvoidance(current, target) })
+          const preview = await planning.preview(candidate.target, { ...candidate.options, avoidance: userAvoidance(current, target) })
           if (preview?.ready) return moveUserNative(candidate.target, context, target)
           lastReason = preview?.reason ?? preview?.error ?? lastReason
         }
@@ -533,9 +542,9 @@ function createUserControlRuntime (rt) {
       getBlock: (x, y, z) => rt.host.world.getBlock(x, y, z),
       sightClear: bowSightClear,
       standingClear: rt.fullStandingGeometry,
-      previewRoute: (point, state, target) => {
+      previewRoute: (point, state, target, context, check) => {
         rt.motionOrigin = rt.working()
-        return rt.generationMovement.preview(point, { emergency: true, allowWater: false, maxDistance: 18, maxExpanded: 900, avoidance: userAvoidance(state, target) })
+        return rt.generationMovement.previewAsync(point, { emergency: true, allowWater: false, maxDistance: 18, maxExpanded: 900, avoidance: userAvoidance(state, target), signal: context.signal, check })
       },
       move: moveUserNative,
       log: message => rt.host.log(message)
@@ -547,6 +556,7 @@ function createUserControlRuntime (rt) {
     async function approachUserTarget (target, context) {
       if (context?.purpose === 'sight') return seekSightStance(target, context)
       if (context.emergencyCreeperStrike === true && target?.entityType === 'minecraft:creeper') {
+        const planning = routePreparation(context, target)
         const state=requireUserLease(context),dx=target.position.x-state.position.x,dz=target.position.z-state.position.z,d=Math.hypot(dx,dz),feetY=state.position.y-1.62
         if(!d)return {ready:false,reason:'No horizontal creeper counterstep'}
         for(const step of [...new Set([Math.min(1.2,Math.max(0.25,d-2.4)),0.6,0.3])]) {
@@ -554,17 +564,18 @@ function createUserControlRuntime (rt) {
           const probe={...state,position:{...p,y:p.y+1.62},predicted:null,physicsState:null}
           if(!rt.fullStandingGeometry(probe,p))continue
           rt.motionOrigin=rt.working()
-          if(!rt.generationMovement.preview(p,{emergency:true,allowWater:false,maxDistance:2,maxExpanded:200,avoidance:userAvoidance(state,target)})?.ready)continue
+          if(!(await planning.preview(p,{emergency:true,allowWater:false,maxDistance:2,maxExpanded:200,avoidance:userAvoidance(state,target)}))?.ready)continue
           return moveUserNative(p,context,target)
         }
         return {ready:false,reason:'No known safe short creeper counterstep'}
       }
       // An airborne body lands first (combat/approach-landing.js): the planner refuses every route from it.
       await rt.require('./combat/approach-landing').landFirst(landing(context))
-      const surface = await approachSurfaceMelee(target, context)
+      const planning = routePreparation(context, target)
+      const surface = await approachSurfaceMelee(target, context, planning)
       if (surface) return surface
       validateHealthyMeleeApproach(requireUserLease(context), target)
-      const why = rt.require('./combat/approach-why').approachWhy(), look = (point, options) => why.note(rt.generationMovement.preview(point, options))
+      const why = rt.require('./combat/approach-why').approachWhy(), look = async (point, options) => why.note(await planning.preview(point, options))
       const state = requireUserLease(context), dx = state.position.x - target.position.x, dz = state.position.z - target.position.z, d = Math.hypot(dx, dz)
       if (!d) return { ready: false, reason: 'Approach direction is unknown' }
       const candidates = []
@@ -572,7 +583,7 @@ function createUserControlRuntime (rt) {
       for (const candidate of candidates) {
         if (Math.hypot(candidate.x - state.position.x, candidate.y - state.position.y + 1.62, candidate.z - state.position.z) > 6) continue
         rt.motionOrigin = rt.working()
-        if (look(candidate, { emergency: true, allowWater: false, maxDistance: 6, maxExpanded: 300, avoidance: userAvoidance(state, target) })?.ready) return moveUserNative(candidate, context, target)
+        if ((await look(candidate, { emergency: true, allowWater: false, maxDistance: 6, maxExpanded: 300, avoidance: userAvoidance(state, target) }))?.ready) return moveUserNative(candidate, context, target)
       }
       for (const candidate of candidates) {
         const range = Math.hypot(candidate.x - state.position.x, candidate.y - state.position.y + 1.62, candidate.z - state.position.z)
@@ -580,7 +591,7 @@ function createUserControlRuntime (rt) {
         requireUserLease(context)
         rt.motionOrigin = rt.working()
         const options = { emergency: true, allowWater: false, maxDistance: 12, maxExpanded: 600, avoidance: userAvoidance(state, target) }
-        const route = look(candidate, options)
+        const route = await look(candidate, options)
         if (!route?.ready || !Array.isArray(route.waypoints)) continue
         const relays = route.waypoints.filter(waypoint => {
           const p = waypoint.position
@@ -595,7 +606,7 @@ function createUserControlRuntime (rt) {
         for (const relay of relays) {
           requireUserLease(context)
           rt.motionOrigin = rt.working()
-          if (!look(relay.position, { ...options, maxDistance: 6, maxExpanded: 300 })?.ready) continue
+          if (!(await look(relay.position, { ...options, maxDistance: 6, maxExpanded: 300 }))?.ready) continue
           const result = await moveUserNative(relay.position, context, target)
           return { ...result, code: 'PARTIAL_APPROACH', partialApproach: true, targetReached: false, serverConfirmed: false }
         }
@@ -608,7 +619,7 @@ function createUserControlRuntime (rt) {
         const probe = { ...state, position: { x: point.x, y: point.y + 1.62, z: point.z }, predicted: null, physicsState: null }
         if (!rt.fullStandingGeometry(probe, point)) { why.stand(); continue }
         rt.motionOrigin = rt.working()
-        if (!look(point, { emergency: true, allowWater: false, maxDistance: 6, maxExpanded: 300, avoidance: userAvoidance(state, target) })?.ready) continue
+        if (!(await look(point, { emergency: true, allowWater: false, maxDistance: 6, maxExpanded: 300, avoidance: userAvoidance(state, target) }))?.ready) continue
         const result = await moveUserNative(point, context, target)
         return { ...result, code: 'PARTIAL_APPROACH', partialApproach: true, targetReached: false, serverConfirmed: false }
       }
