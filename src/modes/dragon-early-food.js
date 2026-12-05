@@ -51,15 +51,19 @@ const HOME_COOK_FAILS = 2, HOME_COOK_WINDOW_MS = 2 * 60000, HOME_COOK_BLOCK_MS =
 // JST, (15331.5, 79, 11509.5), 「収穫できる距離まで近づきます。」, 29 decisions again).
 const HARVEST_MISSES = 2, HARVEST_REST_MS = 5 * 60000
 const missedPlant = (state, at, now = Date.now()) => { const miss = state?.harvestMiss?.[key(at)]; return !!miss && miss.count >= HARVEST_MISSES && now - miss.at < HARVEST_REST_MS }
+// Harvesting, tilling and sowing share the same bounded route memory. A farm
+// job that cannot be reached must leave room for the other food sources.
+function missPlant (ctx, state, at) {
+  if (!state || ctx.cancelled()) return false
+  const misses = state.harvestMiss ??= {}, last = misses[key(at)], now = (ctx.now ?? Date.now)()
+  misses[key(at)] = { count: last && now - last.at < HARVEST_REST_MS ? last.count + 1 : 1, at: now }
+  return missedPlant(state, at, now)
+}
 // A plant the Bot stood beside but could not see or dig (the preview refused it) counts the same: one in the stream
 // below the Waterguard held the food step 28 minutes, 「収穫対象への射線と足元を確認します。」 at every look
 // (live 2026-12-03 13:26-13:54 JST, (15314.5, 72, 11504.4)).
 async function harvest (ctx, plant, block, state = null) {
-  const miss = () => {
-    if (!state || ctx.cancelled()) return
-    const misses = state.harvestMiss ??= {}, last = misses[key(plant)], now = Date.now()
-    misses[key(plant)] = { count: last && now - last.at < HARVEST_REST_MS ? last.count + 1 : 1, at: now }
-  }
+  const miss = () => missPlant(ctx, state, plant)
   if (!await ctx.hands.approach(plant, 3) || ctx.cancelled()) { miss(); return pending('収穫できる距離まで近づきます。') }
   const target = { ...plant, accessPreparation: 'farm_harvest', expectedName: block.name, expectedRuntimeId: block.runtimeId }
   const mining = ctx.operations.mining
@@ -71,11 +75,12 @@ async function harvest (ctx, plant, block, state = null) {
 
 async function tend (ctx, items, origin, state) {
   if (!Array.isArray(state.plots) || !state.plots.length) state.plots = farmSites(ctx.getBlock, origin)
+  const now = (ctx.now ?? Date.now)()
   const seeds = items.find(item => item.name === 'minecraft:wheat_seeds' && item.count > 0)
   const plots = state.plots.map(at => ({ at, soil: ctx.getBlock(at.x, at.y, at.z), above: ctx.getBlock(at.x, at.y + 1, at.z) }))
-  const ripe = plots.find(plot => known(plot.above, /^minecraft:wheat$/) && plot.above.properties?.growth === 7 && !missedPlant(state, { ...plot.at, y: plot.at.y + 1 }))
+  const ripe = plots.find(plot => known(plot.above, /^minecraft:wheat$/) && plot.above.properties?.growth === 7 && !missedPlant(state, { ...plot.at, y: plot.at.y + 1 }, now))
   if (ripe) return harvest(ctx, { ...ripe.at, y: ripe.at.y + 1 }, ripe.above, state)
-  const empty = plots.filter(plot => known(plot.above, AIR))
+  const empty = plots.filter(plot => known(plot.above, AIR) && !missedPlant(state, plot.at, now))
   if (!empty.length) return null
   if (!seeds) {
     const from = ctx.getFeet()
@@ -83,7 +88,7 @@ async function tend (ctx, items, origin, state) {
     for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) for (const dy of [0, 1, -1]) {
       const at = { x: Math.floor(from.x) + dx, y: Math.floor(from.y) + dy, z: Math.floor(from.z) + dz }
       const block = ctx.getBlock(at.x, at.y, at.z)
-      if (known(block, SEED_GRASS) && !block.protected && !missedPlant(state, at) && (!grass || distance(from, at) < distance(from, grass.at))) grass = { at, block }
+      if (known(block, SEED_GRASS) && !block.protected && !missedPlant(state, at, now) && (!grass || distance(from, at) < distance(from, grass.at))) grass = { at, block }
     }
     return grass ? harvest(ctx, grass.at, grass.block, state) : null
   }
@@ -93,7 +98,10 @@ async function tend (ctx, items, origin, state) {
   const name = ready ? 'minecraft:wheat_seeds' : 'minecraft:stone_hoe'
   const tool = items.find(item => item.name === name && item.count > 0)
   if (!tool) return ctx.supplies.acquire('stone_hoe', 1)
-  if (!await ctx.hands.approach(plot.at, 3) || ctx.cancelled()) return pending('本拠点の畑へ近づきます。')
+  const approached = await ctx.hands.approach(plot.at, 3)
+  if (ctx.cancelled()) return pending('畑の作業を中断しました。')
+  if (!approached) return missPlant(ctx, state, plot.at) ? null : pending('本拠点の畑へ近づきます。', failed('FARM_UNREACHED'))
+  if (state.harvestMiss) delete state.harvestMiss[key(plot.at)]
   const equip = await ctx.operations.inventory.equip(tool.slot)
   if (!equip || !['completed', 'unchanged', 'already_selected'].includes(equip.phase) || ctx.cancelled()) return pending('農具を持ち替えています。')
   const slot = ctx.runtime.inventory()?.items?.find(item => item.slot === equip.slot && item.name === name && item.count > 0)?.slot
@@ -259,7 +267,7 @@ async function provisionFood (ctx, wanted = 32) {
       }
     }
     const farm = await tend(ctx, items, origin, state)
-    if (farm) return pending(farm.reason)
+    if (farm) return pending(farm.reason, farm.result)
   }
   // Prefer fishing over hunting whenever a rod or >= 2 string and >= 3 sticks
   // can be assembled (from inventory, chests, or held wood).

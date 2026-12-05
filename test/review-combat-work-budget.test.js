@@ -59,8 +59,13 @@ test('refresh, enemy attack routes and a second exposure instance spend one worl
   reach.clear()
 })
 
-test('combat cell and route caches survive unrelated revisions but invalidate received geometry, unknowns and reset', () => {
-  const f = terrain({ corridor: true }), current = state(), enemy = actor(6.5)
+test('combat cell and route caches survive unrelated revisions but invalidate received geometry, unknowns and reset', t => {
+  // This case isolates cache dependencies, not worker scheduling or cache age.
+  // Charge deterministic read work; the test above exercises budget exhaustion.
+  let cpu = 0
+  t.mock.method(performance, 'now', () => cpu)
+  t.mock.method(Date, 'now', () => 1000)
+  const f = terrain({ corridor: true, read: () => { cpu += 0.001 } }), current = state(), enemy = actor(6.5)
   const exposure = createCombatExposure({ world: f.world, entities: {}, scopeOf: () => 'same-life' })
   reach.clear()
   assert.equal(reach.seekCells(f.world, enemy.position, { ...current.position, y: 64 }), true)

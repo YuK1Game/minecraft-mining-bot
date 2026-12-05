@@ -383,6 +383,7 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
   const observedSelection = state => state.rawServerSelectedSlot ?? state.rawSelectedSlot ?? state.selectedSlot ?? null
   function sendRequest (request) {
     if (pending !== request || request.cancelled || request.transactionQueued) return
+    request.plan.checkUse?.()
     request.transactionQueued = true
     request.queuedAt = Date.now()
     request.input.sendTransaction(packedTransaction(request.plan, request.id, request.kind === 'place'), { onSent: () => {
@@ -418,6 +419,11 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
     try {
       const state = session(pending.plan.expectedBlock === 'minecraft:bed' && ['place', 'bed_use'].includes(pending.kind))
       requireRequestContext(pending, state)
+      if (pending.kind === 'dragon_item_use' && !pending.wireSent) {
+        pending.plan.checkUse?.()
+        if (pending.plan.alignFacing) checkAlignment(pending, state)
+        return
+      }
       if (pending.kind === 'waterguard_use') {
         if (!pending.wireSent) return
         if (state.inventory?.known !== true || state.inventory.uncertain) throw new Error('拠点操作後の持ち物が未確定です。')
@@ -620,8 +626,16 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
   const previewOpenShulker = (position, slot) => { try { const plan = openPlan(position, slot, 'shulker'); return { ready: true, position: plan.target, face: plan.face, point: plan.point, blockName: plan.expectedBlock } } catch (error) { return { ready: false, errors: [error.message] } } }
   const previewQuarryPlace = options => { try { const plan = quarryPlacementPlan(options); return { ready: true, position: plan.target, clicked: plan.clicked, face: plan.face, slot: plan.slot, expectedBlock: plan.expectedBlock } } catch (error) { return { ready: false, errors: [error.message] } } }
   const makeDragonUse = options => {
+    const checkUse = () => {
+      if (options.beforeUse == null) return
+      if (typeof options.beforeUse !== 'function') throw new TypeError('Item-use guard must be a synchronous function')
+      const allowed = options.beforeUse()
+      if (allowed?.then) Promise.resolve(allowed).catch(() => {})
+      if (allowed !== true) throw Object.assign(new Error('Item-use observations changed before sending'), { code: 'DRAGON_ITEM_CONTEXT_CHANGED' })
+    }
+    checkUse()
     const plan = dragonItemPlan(options, { state: session(), raw: slotItem(options.slot), inventory: crafting.snapshot(), world, lineOfSight })
-    return plan.alignFacing ? { ...plan, replan: () => makeDragonUse(options) } : plan
+    return { ...plan, checkUse, ...(plan.alignFacing ? { replan: () => makeDragonUse(options) } : {}) }
   }
   const useDragonItem = options => begin('dragon_item_use', makeDragonUse(options))
   const makeWaterguardUse = options => {

@@ -559,6 +559,7 @@ function createLongTravelRuntime (rt) {
     Promise.resolve().then(() => rt.operations.quarry.travelTo({ destination: r.destination })).then(() => rt.host.log(`長距離移動: 行動コードの反映後に移動を再開しました（目的地 ${r.destination.x}, ${r.destination.z}）`), error => rt.host.log(`長距離移動: 反映後の再開に失敗しました: ${String(error.message ?? error).slice(0, 100)}`))
   }, 2000)
   travelResumeTimer.unref?.() // never keeps a process (or a test) alive
+  rt.initialization?.onFailure(() => clearInterval(travelResumeTimer))
   function ensureLongTravel () {
     if (longTravel) return longTravel
     longTravel = rt.require('./travel/long-travel').createLongTravel({
@@ -568,7 +569,6 @@ function createLongTravelRuntime (rt) {
       chunkTravel: { start: input => { const a = input?.area; if (a && Number.isFinite(a.x1) && Number.isFinite(a.z1)) { const cx = a.x1 * 16 + 8, cz = a.z1 * 16 + 8, p = rt.quarryState().position; if (inDangerZone(cx, cz) && !(p && inDangerZone(p.x, p.z))) throw Object.assign(new Error('危険地帯の中のチャンクへは移動しません'), { code: 'CHUNK_TRAVEL_DANGER_ZONE' }) } return ensureChunkTravel().start(input) }, status: () => ensureChunkTravel().status(), cancel: reason => rt.cancelChunkMovement(reason ?? 'LONG_TRAVEL') },
       // Only a read request; the chunk travel itself uses received terrain only.
       requestTerrain: async (area, { signal } = {}) => { const st = rt.quarryState(); const y = Math.floor((st.position?.y ?? 65) - 1.62); return rt.requestQuarryTerrain({ config: { target: { chunks: [{ x: area.x1, z: area.z1 }] } }, yTop: Math.min(300, y + 12), yBottom: Math.max(-60, y - 12) }, { signal }) },
-      terrainRevision: () => rt.host.world.revision?.() ?? null,
       stopWhenBlocked: () => rt.require('./travel/travel-blocked').stopsWhenBlocked(rt.host.shared),
       // The play mode lends its dig/stack/bridge walk and its way up (modes/mode-runtime.js sets it while it plays).
       detour: (destination, options) => rt.host.shared.travelDetour?.(destination, options) ?? null,

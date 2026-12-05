@@ -11,7 +11,8 @@
 
 const PASS = /^minecraft:(?:air|cave_air|void_air|short_grass|tall_grass|grass|fern|large_fern|dead_bush|deadbush|dandelion|poppy|blue_orchid|allium|azure_bluet|red_tulip|orange_tulip|white_tulip|pink_tulip|oxeye_daisy|cornflower|lily_of_the_valley|sweet_berry_bush|snow_layer|wildflowers|leaf_litter|short_dry_grass|tall_dry_grass|bush|firefly_bush)$/
 const WATER = /^minecraft:(?:flowing_)?water$/
-const HAZARD = /lava|fire|magma|cactus|campfire|powder_snow|cobweb|wither_rose|dripstone|sweet_berry/
+const { terrainHazard } = require('../common/terrain-hazards')
+const hazardous = block => terrainHazard(block, { cobweb: true, dripstone: true })
 const { skyOver } = require('./open-sky')
 // Cover over a stand: a solid block that is not a tree's.
 const covers = b => b.boundingBox === 'block' && !/leaves|log|wood/.test(b.name ?? '')
@@ -20,7 +21,7 @@ function classify (b) {
   if (!b || b.known !== true) return 'unknown'
   const name = b.name ?? ''
   if (WATER.test(name)) return 'water'
-  if (HAZARD.test(name)) return 'hazard'
+  if (hazardous(b)) return 'hazard'
   // Live 2026-11-14 13:47: the route crossed a tree canopy on its leaves and the
   // bot was stranded up there. Leaves are neither a floor nor passable.
   if (/leaves/.test(name)) return 'leaves'
@@ -140,7 +141,7 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
       if (allowDig && !col.stands.length && !(dx && dz)) {
         const b = (yy, xx = x, zz = z) => getBlock(xx, yy, zz)
         const floor = b(n.y), c1 = b(n.y + 1), c2 = b(n.y + 2), sky = b(n.y + 3), head = b(n.y + 2, n.x, n.z)
-        const solid = v => v?.known === true && v.boundingBox === 'block' && !HAZARD.test(v.name ?? '') && !WATER.test(v.name ?? '')
+        const solid = v => v?.known === true && v.boundingBox === 'block' && !hazardous(v) && !WATER.test(v.name ?? '')
         const diggable = v => solid(v) && !NOT_DIGGABLE.test(v.name ?? '') && v.natural !== false && v.protected !== true
         const isOpen = v => classify(v) === 'pass'
         if (solid(floor) && diggable(c1) && (diggable(c2) || isOpen(c2)) && (isOpen(sky) || faceStairs && openFace(x, n.y + 2, z, dx, dz)) && (isOpen(head) || diggable(head))) {
@@ -160,9 +161,9 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
       if (faceStairs && allowDig && !(dx && dz) && !onLeaves(n)) {
         const b = yy => getBlock(x, yy, z)
         const floor = b(n.y - 2), cells = [n.y + 1, n.y, n.y - 1].map(yy => ({ y: yy, v: b(yy) }))
-        const diggable = v => v?.known === true && v.boundingBox === 'block' && !NOT_DIGGABLE.test(v.name ?? '') && !HAZARD.test(v.name ?? '') && !WATER.test(v.name ?? '') && v.natural !== false && v.protected !== true
+        const diggable = v => v?.known === true && v.boundingBox === 'block' && !NOT_DIGGABLE.test(v.name ?? '') && !hazardous(v) && !WATER.test(v.name ?? '') && v.natural !== false && v.protected !== true
         const dry = (xx, yy, zz) => { const v = getBlock(xx, yy, zz); return v?.known === true && !WATER.test(v.name ?? '') && !/lava/.test(v.name ?? '') }
-        const floorOk = floor?.known === true && floor.boundingBox === 'block' && !HAZARD.test(floor.name ?? '') && !WATER.test(floor.name ?? '') && !/leaves/.test(floor.name ?? '')
+        const floorOk = floor?.known === true && floor.boundingBox === 'block' && !hazardous(floor) && !WATER.test(floor.name ?? '') && !/leaves/.test(floor.name ?? '')
         const cellsOk = cells.every(c => diggable(c.v) || classify(c.v) === 'pass') && cells.some(c => diggable(c.v))
         const dryOk = cellsOk && cells.filter(c => diggable(c.v)).every(c => [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([ox, oz]) => dry(x + ox, c.y, z + oz)))
         if (floorOk && cellsOk && dryOk && (sky(x, n.y, z) || openFace(x, n.y, z, dx, dz))) {

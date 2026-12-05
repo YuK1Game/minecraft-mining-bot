@@ -89,6 +89,7 @@ function fixture (t, { mutateFrame = null, mutatePreview = null, onWait = null, 
       })
       return { ...movement,
         preview: (target, options) => { const result = movement.preview(target, options); previews.push({ target: copy(target), options, result }); mutatePreview?.({ f, hooks, target, options, result }); return result },
+        previewAsync: async (target, options) => { const result = await movement.previewAsync(target, options); previews.push({ target: copy(target), options, result }); mutatePreview?.({ f, hooks, target, options, result }); return result },
         start: (target, options) => {
           starts.push({ target: copy(target), options })
           const guard = options?.beforeInput

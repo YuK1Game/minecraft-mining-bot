@@ -310,6 +310,13 @@ function createActualQueuedWireClock ({ client, shared, getState }) {
 }
 
 function createRuntime (host) {
+  return require('./runtime/runtime-activation').constructRuntime(buildRuntime, host)
+}
+function prepareRuntime (host) {
+  return require('./runtime/runtime-activation').prepareRuntime(() => createRuntime(host))
+}
+
+function buildRuntime (host, initialization) {
   host.registerPacketEvents?.(['set_spawn_position', 'set_time', 'sync_world_clocks', 'completed_using_item', 'set_entity_motion', 'motion_prediction_hints', 'inventory_transaction', 'update_abilities', 'update_adventure_settings', 'animate', 'set_health', 'mob_effect', 'container_set_data'])
   let inventoryLifeReceiptTask = null
   let foodBaselineRefreshTask = null
@@ -446,6 +453,8 @@ function createRuntime (host) {
   let motionOrigin = null
   let disposed = false
   let disposing = false
+  initialization.onFailure(() => { disposed = true; disposing = true; inputStream?.stop(false); clearInterval(idleTimer); clearInterval(userBehaviorTimer) })
+  initialization.onFailure(() => depotMission?.close())
   let replaying = true
   let readDurability = null
   function craftStatus () { return typeof crafting.status === 'function' ? crafting.status() : crafting.snapshot() }
@@ -710,6 +719,7 @@ function createRuntime (host) {
     onError: error => { host.shared.missionMemoryError = error.code; host.log(`拠点記録を保存・復元できませんでした: ${error.code}`) }
   })
   const missionReady = result => result?.status !== 'deferred' && !(result?.status === 'skipped' && result.code !== 'EXISTING_MEMORY')
+  initialization.onFailure(() => missionJournal.close())
   const shoreMemory = missionJournal.enabled ? createShoreLandmarks({ workspaceRoot: host.meta.workspaceRoot }) : null
   let shoreMemoryTask = null
   function loadShoreHistory () {
@@ -741,31 +751,19 @@ function createRuntime (host) {
   function noteHutProgress (data) { host.shared.hutMemo = data.memo; void missionJournal.save(); host.noteProgress(data) }
   // Route evidence for nearby hostiles (see threat-reachability.js). Missing
   // or truncated evidence stays unknown and the normal threat policy applies.
-  // Daylight watchdog. The owner keeps this sandbox Realm at permanent day; it
-  // was found at night twice (mobs on the surface, a death at the chests).
-  // Every 30s: if the overworld clock moved since the last check (day cycle
-  // running) or it is night, log it and re-apply noon + no day cycle (at most
-  // every 5 minutes). Only the world-clock packets are read; no proof claimed.
-  const daylightTimer = setInterval(() => {
-    if (disposed || disposing) { clearInterval(daylightTimer); return }
-    try {
-      const clock = Object.values(host.shared.worldClocks ?? {}).find(c => /overworld/.test(c?.name ?? ''))
-      if (!clock || !Number.isFinite(Number(clock.time)) || raw().phase !== 'spawned') return
-      const t = Number(clock.time); const day = ((t % 24000) + 24000) % 24000
-      const w = host.shared.daylightWatch ?? (host.shared.daylightWatch = { lastTime: null, lastFixAt: 0, fixes: 0 })
-      const moving = w.lastTime !== null && Math.abs(t - w.lastTime) > 40
-      const night = day >= 12500 && day <= 23500
-      w.lastTime = t
-      if (!moving && !night) return
-      host.log(`昼固定の監視: 時刻の変化を検知しました time=${t} dayTime=${day} cycleRunning=${moving} night=${night}`)
-      if (Date.now() - w.lastFixAt < 300000) return
-      w.lastFixAt = Date.now(); w.fixes++
-      for (const command of ['/gamerule dodaylightcycle false', '/time set noon']) host.client.queue('command_request', { command, origin: { type: 'player', uuid: require('node:crypto').randomUUID(), request_id: '', player_entity_id: 0n }, internal: false, version: 'latest' })
-      host.log(`昼固定の監視: 昼固定を再設定しました（${w.fixes}回目）`)
-    } catch { /* The next check retries. */ }
-  }, 30000)
-  daylightTimer.unref?.()
+  // This part lives in daylight-runtime.js. It reads and writes these bindings of
+  // this closure through accessors, so each use sees the current value exactly
+  // as the code did when it was written here.
+  const daylightRuntime = require('./runtime/daylight-runtime').createDaylightRuntime({
+    get disposed () { return disposed }, set disposed ($value) { disposed = $value },
+    get disposing () { return disposing }, set disposing ($value) { disposing = $value },
+    get host () { return host }, set host ($value) { host = $value },
+    get initialization () { return initialization }, set initialization ($value) { initialization = $value },
+    get raw () { return raw },
+    get require () { return require }
+  })
   let reachabilityTimer = null
+  initialization.onFailure(() => clearTimeout(reachabilityTimer))
   function refreshThreatReachability () {
     // The flood fill runs outside the caller's state read, one timer at once.
     if (reachabilityTimer || disposed || disposing) return
@@ -806,7 +804,7 @@ function createRuntime (host) {
   const inventoryStore = createInventoryStore({ shared: host.shared, getScope: () => {
     const s = raw()
     if (s.connectionId == null || s.startedAt == null || s.runtimeEntityId == null) return null
-    return [s.profile ?? host.meta.profile ?? null, s.realm?.id == null ? null : String(s.realm.id), s.connectionId, s.startedAt, String(s.runtimeEntityId)]
+    return [s.profile ?? host.meta.profile ?? null, s.realm?.id == null ? null : String(s.realm.id), s.connectionId, s.startedAt, String(s.runtimeEntityId), actualLifeId()]
   } })
   migrateLegacyInventoryRecords()
   const crafting = createCrafting({ client: host.client, getState: working, version: host.meta.version, onInventory, onUncertain, onContainerClose: packet => host.cache.observe('container_close', packet), screenMemory: host.shared.screenMemory ??= {}, allocateRequestId: () => host.allocate('craft'), inventory: inventoryStore.map('main', 'crafting') })
@@ -2942,6 +2940,7 @@ function createRuntime (host) {
   // this closure through accessors, so each use sees the current value exactly
   // as the code did when it was written here.
   const runtimeOperations = require('./runtime/runtime-operations').createRuntimeOperations({
+    get initialization () { return initialization },
     get dragonInput () { return input }, commitBrewMainDelta: commitChestMainDelta,
     get activeBase () { return activeBase },
     get actualLifeId () { return actualLifeId }, get allActors () { return allActors },
@@ -3454,6 +3453,7 @@ function createRuntime (host) {
   // this closure through accessors, so each use sees the current value exactly
   // as the code did when it was written here.
   const quarryRuntime = require('./runtime/quarry-runtime').createQuarryRuntime({
+    get initialization () { return initialization },
     get __dirname () { return __dirname },
     get armor () { return armor },
     get armorTask () { return armorTask },
@@ -3587,12 +3587,14 @@ function createRuntime (host) {
   }
   const inventoryStoreTimer = setInterval(() => { if (disposed || disposing) { clearInterval(inventoryStoreTimer); return } try { inventoryStoreResyncTick() } catch {} }, 1000)
   const worldRetentionTimer = setInterval(() => { if (disposed || disposing) { clearInterval(worldRetentionTimer); return } try { updateWorldRetention() } catch {} }, 5000)
+  initialization.onFailure(() => { clearInterval(inventoryStoreTimer); clearInterval(worldRetentionTimer) })
   worldRetentionTimer.unref?.()
   const eventLoopStallWatch = createLoggedStallWatch({
     context: () => describeWork({ quarry: quarryJob?.status?.(), travel: travelRuntime.longTravel?.status?.(), behavior: userBehaviorSnapshot().activeKind, player: host.shared.botMode === 'player' && host.shared.playerWanted === true ? (host.shared.dragonGoal?.key ?? 'player') : null }),
     log: host.log, root: require('node:path').join(__dirname, '..')
   })
   eventLoopStallWatch.start()
+  initialization.onFailure(() => eventLoopStallWatch.stop())
 
   function resumeRequested () {
     if (disposed || disposing || resetHeld() || manualChestStorage?.isBusy()) return
@@ -3720,6 +3722,7 @@ function createRuntime (host) {
   // these bindings of this closure through accessors, so each use sees the
   // current value exactly as the code did when it was written here.
   const travelRuntime = require('./runtime/long-travel-runtime').createLongTravelRuntime({
+    get initialization () { return initialization },
     get __dirname () { return __dirname },
     get actualLifeId () { return actualLifeId },
     get allActors () { return allActors },
@@ -3869,4 +3872,4 @@ function createRuntime (host) {
   }
 }
 
-module.exports = { createRuntime }
+module.exports = { createRuntime, prepareRuntime }

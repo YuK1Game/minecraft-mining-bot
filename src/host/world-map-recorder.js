@@ -95,6 +95,10 @@ function createWorldMapRecorder ({ world, store, realmId, flushMs = 10000, log =
     if (stopped) return
     for (let n = 0; n < BATCH && queue.length; n++) {
       const event = queue.shift()
+      // The queued height/position belongs to the world that emitted it. An
+      // empty terrain witness tracks its lifecycle epoch without depending on
+      // unrelated block revisions (including a dimension round trip).
+      if (String(realmId()) !== event.realm || world.dimension() !== event.dimension || event.witness?.current() === false) continue
       try { event.kind === 'subchunk' ? recordSection(event) : recordBlock(event) } catch (error) { log('[地図] 記録できませんでした。', { level: 'WARN', category: 'system', error }) }
     }
     if (queue.length) { scheduled = true; schedule(drain) }
@@ -105,7 +109,7 @@ function createWorldMapRecorder ({ world, store, realmId, flushMs = 10000, log =
     if (stopped || realm == null) return
     if (event.kind === 'subchunk' && event.heightmapType !== 'has_data') return
     if (queue.length > 4096) queue.shift()
-    queue.push({ ...event, realm: String(realm), dimension: world.dimension() })
+    queue.push({ ...event, realm: String(realm), dimension: world.dimension(), witness: world.observeTerrain?.() })
     if (!scheduled) { scheduled = true; schedule(drain) }
   }
 
@@ -116,7 +120,7 @@ function createWorldMapRecorder ({ world, store, realmId, flushMs = 10000, log =
   return {
     flush: () => store.flush(),
     drain,
-    stop () { stopped = true; unsubscribe(); if (flushTimer) timers.clearInterval(flushTimer); try { store.flush() } catch (error) { log('[地図] 終了時に保存できませんでした。', { level: 'WARN', category: 'system', error }) } },
+    stop () { stopped = true; queue.length = 0; unsubscribe(); if (flushTimer) timers.clearInterval(flushTimer); try { store.flush() } catch (error) { log('[地図] 終了時に保存できませんでした。', { level: 'WARN', category: 'system', error }) } },
     pending: () => queue.length
   }
 }

@@ -1,0 +1,279 @@
+{
+  "measuredAt": "2026-12-05T07:34:55.600Z",
+  "baselineCommit": "7da885159bcdb491c2d7a50ecc8f2363049acd02",
+  "node": "v24.22.3",
+  "platform": "linux x64",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "methodology": "Three serial runs per synthetic received-world shape. Production old synchronous search is loaded from git; production new asynchronous search and terrain observer are used unchanged. Complete ordered arrays are compared with deepStrictEqual. Default radii (base 20, local 16), height 6. Each cold run uses a fresh world object, then one cache hit. No Realm connection or Windows measurement. Timings can include GC and other host load; 4ms is a cooperative target, not a hard deadline. Active slices exclude setImmediate waiting.",
+  "shapes": {
+    "pond": "3x3 water at x=3..5,z=-1..1,y=63",
+    "shore": "water for x>=4,y=63",
+    "lake": "39x39 water at x=-19..19,z=-19..19,y=63"
+  },
+  "modifiedSources": {
+    "src/modes/fishing/fishing-spot.js": "c24796774a8c07095e8035214beaca3c86bf49f45ef547571882de6bd7df3716",
+    "src/modes/fishing/fishing-search.js": "82f2df95bda7e59fd3ad1470a128127e8672b20b3db483e94f272711cfd750d4"
+  },
+  "summaries": [
+    {
+      "scene": "pond",
+      "allRankedCandidatesEqual": true,
+      "oldReads": 29945,
+      "coldReads": 21853,
+      "cachedReads": 0,
+      "oldMedianMs": 11.517,
+      "coldMedianMs": 31.452,
+      "cachedMedianMs": 0.242,
+      "maxActiveSliceMs": 7.351
+    },
+    {
+      "scene": "shore",
+      "allRankedCandidatesEqual": true,
+      "oldReads": 302266,
+      "coldReads": 23621,
+      "cachedReads": 0,
+      "oldMedianMs": 117.296,
+      "coldMedianMs": 67.55,
+      "cachedMedianMs": 0.103,
+      "maxActiveSliceMs": 13.611
+    },
+    {
+      "scene": "lake",
+      "allRankedCandidatesEqual": true,
+      "oldReads": 649522,
+      "coldReads": 24941,
+      "cachedReads": 0,
+      "oldMedianMs": 252.106,
+      "coldMedianMs": 104.44,
+      "cachedMedianMs": 0.482,
+      "maxActiveSliceMs": 9.838
+    }
+  ],
+  "runs": [
+    {
+      "scene": "pond",
+      "run": 1,
+      "old": {
+        "blockReads": 29945,
+        "elapsedMs": 15.714,
+        "cpuMs": 33.302,
+        "spots": 88
+      },
+      "cold": {
+        "blockReads": 21853,
+        "elapsedMs": 44.776,
+        "cpuMs": 80.503,
+        "spots": 88,
+        "pauses": 8,
+        "maxActiveSliceMs": 7.351
+      },
+      "cached": {
+        "blockReads": 0,
+        "elapsedMs": 0.242,
+        "cpuMs": 0.541,
+        "spots": 88
+      },
+      "allRankedCandidatesEqual": true
+    },
+    {
+      "scene": "pond",
+      "run": 2,
+      "old": {
+        "blockReads": 29945,
+        "elapsedMs": 9.237,
+        "cpuMs": 25.436,
+        "spots": 88
+      },
+      "cold": {
+        "blockReads": 21853,
+        "elapsedMs": 31.452,
+        "cpuMs": 67.549,
+        "spots": 88,
+        "pauses": 6,
+        "maxActiveSliceMs": 6.937
+      },
+      "cached": {
+        "blockReads": 0,
+        "elapsedMs": 0.381,
+        "cpuMs": 1.079,
+        "spots": 88
+      },
+      "allRankedCandidatesEqual": true
+    },
+    {
+      "scene": "pond",
+      "run": 3,
+      "old": {
+        "blockReads": 29945,
+        "elapsedMs": 11.517,
+        "cpuMs": 24.805,
+        "spots": 88
+      },
+      "cold": {
+        "blockReads": 21853,
+        "elapsedMs": 22.898,
+        "cpuMs": 36.872,
+        "spots": 88,
+        "pauses": 5,
+        "maxActiveSliceMs": 5.5
+      },
+      "cached": {
+        "blockReads": 0,
+        "elapsedMs": 0.098,
+        "cpuMs": 0.102,
+        "spots": 88
+      },
+      "allRankedCandidatesEqual": true
+    },
+    {
+      "scene": "shore",
+      "run": 1,
+      "old": {
+        "blockReads": 302266,
+        "elapsedMs": 117.296,
+        "cpuMs": 146.802,
+        "spots": 184
+      },
+      "cold": {
+        "blockReads": 23621,
+        "elapsedMs": 67.55,
+        "cpuMs": 104.824,
+        "spots": 184,
+        "pauses": 15,
+        "maxActiveSliceMs": 5.343
+      },
+      "cached": {
+        "blockReads": 0,
+        "elapsedMs": 0.103,
+        "cpuMs": 0.106,
+        "spots": 184
+      },
+      "allRankedCandidatesEqual": true
+    },
+    {
+      "scene": "shore",
+      "run": 2,
+      "old": {
+        "blockReads": 302266,
+        "elapsedMs": 122.942,
+        "cpuMs": 143.617,
+        "spots": 184
+      },
+      "cold": {
+        "blockReads": 23621,
+        "elapsedMs": 105.286,
+        "cpuMs": 120.7,
+        "spots": 184,
+        "pauses": 18,
+        "maxActiveSliceMs": 13.611
+      },
+      "cached": {
+        "blockReads": 0,
+        "elapsedMs": 0.122,
+        "cpuMs": 0.129,
+        "spots": 184
+      },
+      "allRankedCandidatesEqual": true
+    },
+    {
+      "scene": "shore",
+      "run": 3,
+      "old": {
+        "blockReads": 302266,
+        "elapsedMs": 110.455,
+        "cpuMs": 118.634,
+        "spots": 184
+      },
+      "cold": {
+        "blockReads": 23621,
+        "elapsedMs": 49.654,
+        "cpuMs": 51.036,
+        "spots": 184,
+        "pauses": 11,
+        "maxActiveSliceMs": 4.053
+      },
+      "cached": {
+        "blockReads": 0,
+        "elapsedMs": 0.089,
+        "cpuMs": 0.092,
+        "spots": 184
+      },
+      "allRankedCandidatesEqual": true
+    },
+    {
+      "scene": "lake",
+      "run": 1,
+      "old": {
+        "blockReads": 649522,
+        "elapsedMs": 252.106,
+        "cpuMs": 293.3,
+        "spots": 664
+      },
+      "cold": {
+        "blockReads": 24941,
+        "elapsedMs": 104.44,
+        "cpuMs": 166.755,
+        "spots": 664,
+        "pauses": 24,
+        "maxActiveSliceMs": 4.798
+      },
+      "cached": {
+        "blockReads": 0,
+        "elapsedMs": 0.482,
+        "cpuMs": 0.912,
+        "spots": 664
+      },
+      "allRankedCandidatesEqual": true
+    },
+    {
+      "scene": "lake",
+      "run": 2,
+      "old": {
+        "blockReads": 649522,
+        "elapsedMs": 272.845,
+        "cpuMs": 296.469,
+        "spots": 664
+      },
+      "cold": {
+        "blockReads": 24941,
+        "elapsedMs": 107.66,
+        "cpuMs": 132.171,
+        "spots": 664,
+        "pauses": 24,
+        "maxActiveSliceMs": 5.668
+      },
+      "cached": {
+        "blockReads": 0,
+        "elapsedMs": 0.456,
+        "cpuMs": 0.466,
+        "spots": 664
+      },
+      "allRankedCandidatesEqual": true
+    },
+    {
+      "scene": "lake",
+      "run": 3,
+      "old": {
+        "blockReads": 649522,
+        "elapsedMs": 234.982,
+        "cpuMs": 238.831,
+        "spots": 664
+      },
+      "cold": {
+        "blockReads": 24941,
+        "elapsedMs": 102.961,
+        "cpuMs": 120.649,
+        "spots": 664,
+        "pauses": 22,
+        "maxActiveSliceMs": 9.838
+      },
+      "cached": {
+        "blockReads": 0,
+        "elapsedMs": 0.689,
+        "cpuMs": 0.697,
+        "spots": 664
+      },
+      "allRankedCandidatesEqual": true
+    }
+  ]
+}
