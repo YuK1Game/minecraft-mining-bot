@@ -187,6 +187,12 @@ async function runDragonEarly (ctx) {
     }
     return result(next.label)
   }
+  // Past the diamond gear, the valuable ores left exposed along the mine's corridors are taken and stored in its chest
+  // before the next goal (mining/mine-sweep.js; owner 2026-12-05 07:09 JST and the four diamonds left at 08:56 JST).
+  if (ctx.minePorts && !['wood', 'stone', 'home_spawn', 'diamond', 'diamond_kit'].includes(next.id)) {
+    const swept = await require('./mining/mine-controller').sweepMine(ctx)
+    if (swept) return swept
+  }
   const origin = shared.playerHouse.origin
   const acquire = (name, count) => name === 'food' ? provisionFood(ctx, count) : supplies.acquire(name, count)
   if (next.id === 'home_spawn') {

@@ -1,0 +1,53 @@
+'use strict'
+
+// Exposed valuable ores along finished corridors are taken and stored even when nothing asks for them
+// (owner 2026-12-05 07:09 JST; four diamonds left exposed after the diamond armour at 08:56 JST).
+const test=require('node:test'),assert=require('node:assert/strict')
+const {createMineWorld}=require('./helpers/branch-mine-world')
+const {mineSteps,stepCells}=require('../src/modes/mining/mine-geometry')
+const {requestMine,sweepMine}=require('../src/modes/mining/mine-controller')
+const {exposedValuables,sweepTarget}=require('../src/modes/mining/mine-sweep')
+const held=(w,name)=>w.items.filter(i=>i.name==='minecraft:'+name && i.count>0).reduce((n,i)=>n+i.count,0)
+
+async function upper(w){
+  const step=mineSteps(w.plan,{layer:'upper'}).filter(p=>p.kind==='main')[1]
+  w.put(stepCells(w.plan,step).clear.findLast(p=>p.y===66),'iron_ore')
+  let out
+  for(let i=0;i<40;i++){out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:1});if(out.done)break}
+  assert.equal(out.done,true,JSON.stringify(out))
+}
+
+test('an exposed gold ore by a finished corridor is taken, stored, and the Bot climbs out; it is not looked for again',async t=>{
+  const w=createMineWorld(t);await upper(w)
+  assert.equal(w.branch.request.delivered,true)
+  assert.equal(await sweepMine(w.ctx),null,'nothing exposed, nothing to do')
+  const gold={x:9,y:66,z:7}
+  w.put(gold,'gold_ore');delete w.ctx.shared.mineSweepScan
+  assert.deepEqual(exposedValuables(w.ctx,w.branch).map(o=>[o.x,o.y,o.z,o.resource]),[[9,66,7,'raw_gold']])
+  let out=null
+  for(let i=0;i<60;i++){out=await sweepMine(w.ctx);if(out?.result?.code==='MINE_SWEEP_DONE' || !out)break}
+  assert.equal(out?.result?.code,'MINE_SWEEP_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
+  assert.notEqual(w.getBlock(gold.x,gold.y,gold.z).name,'minecraft:gold_ore')
+  assert.equal(held(w,'raw_gold'),0,'stored in the chest, not carried')
+  assert.equal(w.branch.request.delivered,true)
+  assert.ok(w.lines.some(line=>/露出した gold_ore/.test(line)),w.lines.slice(-6).join('\n'))
+  delete w.ctx.shared.mineSweepScan
+  assert.equal(await sweepMine(w.ctx),null,'done until a new ore is seen')
+})
+
+test('an ore seen at the last sweep does not pull the Bot down again, nor while another order is open',t=>{
+  const w=createMineWorld(t)
+  w.branch.request={resource:'raw_iron',targetHeld:1,layer:'upper',delivered:true}
+  w.branch.progress.upper.cursor=3
+  const cells=stepCells(w.plan,mineSteps(w.plan,{layer:'upper'})[2])
+  const wall=cells.clear.find(p=>p.y===66)
+  const ore=[{...wall,x:wall.x+1},{...wall,x:wall.x-1},{...wall,z:wall.z+1},{...wall,z:wall.z-1}].find(p=>!cells.clear.some(c=>c.x===p.x && c.z===p.z))
+  w.put(ore,'deepslate_diamond_ore')
+  assert.equal(sweepTarget(w.ctx,w.branch)?.resource,'diamond')
+  w.branch.sweepSeen=[`${ore.x},${ore.y},${ore.z}:deepslate_diamond_ore`]
+  delete w.ctx.shared.mineSweepScan
+  assert.equal(sweepTarget(w.ctx,w.branch),null)
+  w.branch.request={resource:'raw_iron',targetHeld:5,layer:'upper'}
+  w.branch.sweepSeen=[]
+  assert.equal(sweepTarget(w.ctx,w.branch),null,'never while another order is open')
+})

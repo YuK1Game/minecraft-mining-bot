@@ -362,4 +362,4 @@ async function workVein (ctx,branch,cells=null) {
   return {...results.partial('MINE_VEIN_ADVANCED',{progress:{mined:vein.mined}}),serverConfirmed:true}
 }
 
-module.exports={workVein,restoreVein,observedVeinStep,candidates,ORES,FAR_SECTIONS,veinBrake,VEIN_BRAKE_MISSES,VEIN_BRAKE_MS}
+module.exports={workVein,restoreVein,observedVeinStep,sectionOre,candidates,ORES,FAR_SECTIONS,veinBrake,VEIN_BRAKE_MISSES,VEIN_BRAKE_MS}
