@@ -467,3 +467,12 @@ test('a lava basin left for its height is taken up again at its level and dug to
   assert.ok(logs.some(line => line.includes('同じ高さまで下りたため')))
   assert.equal(typeof buildWalk.createBuildWalk, 'function')
 })
+
+test('lava seen while obsidian is wanted is remembered, once per place, and forgotten once received as something else', () => {
+  const { rememberLava } = require('../src/modes/dragon-supply-gather')
+  const blocks = new Map()
+  const ctx = { memory: { early: {} }, getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: false } }
+  assert.deepEqual(rememberLava(ctx, [{ x: 10, y: -55, z: 4 }, { x: 11, y: -55, z: 4 }, { x: 40, y: -40, z: 4 }]), [{ x: 10, y: -55, z: 4 }, { x: 40, y: -40, z: 4 }])
+  blocks.set('10,-55,4', { known: true, name: 'minecraft:obsidian' })
+  assert.deepEqual(rememberLava(ctx, []), [{ x: 40, y: -40, z: 4 }])
+})

@@ -150,6 +150,8 @@ async function coolLava (ctx, sources) {
     if (!pond.placed && Math.abs(here.y - pond.stand.y) > 8) {
       ctx.log?.(`プレイヤーモード: 覚えていた溶岩 (${pond.lava.x}, ${pond.lava.y}, ${pond.lava.z}) は高さが ${Math.abs(here.y - pond.stand.y)} ブロック離れているため、下りながら溶岩を探し直します`)
       checkpoint.lavaHint = { bank: pond.bank, stand: pond.stand, water: pond.water, lava: pond.lava }
+      const seen = ctx.memory.early.lavaSeen ??= []
+      if (!seen.some(q => q.x === pond.lava.x && q.y === pond.lava.y && q.z === pond.lava.z)) seen.push({ ...pond.lava })
       delete checkpoint.pond
       return false
     }

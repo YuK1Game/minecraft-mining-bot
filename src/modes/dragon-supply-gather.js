@@ -118,6 +118,24 @@ function buildToWood (ctx) {
   })
 }
 
+// Lava sources received while obsidian is wanted, kept across lives in the expedition's record (at most 16, one per
+// 8 blocks). A source now received as anything else is dropped.
+function rememberLava (ctx, found) {
+  const early = ctx.memory?.early
+  if (!early) return []
+  const list = early.lavaSeen ??= []
+  for (const p of found.slice(0, 8)) {
+    if (list.some(q => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) <= 8)) continue
+    list.push({ x: p.x, y: p.y, z: p.z })
+    if (list.length > 16) list.shift()
+  }
+  for (let i = list.length - 1; i >= 0; i--) {
+    const b = ctx.getBlock(list[i].x, list[i].y, list[i].z)
+    if (b?.known === true && !lake(b)) list.splice(i, 1)
+  }
+  return list
+}
+
 async function explore (ctx, resource) {
   const feet = ctx.getFeet()
   if (!feet || ctx.cancelled()) return
@@ -383,7 +401,25 @@ async function collect (ctx, name) {
     // dug past a recorded lava pool 26 blocks off (live 2026-12-05 18:13-18:19 JST, lava (15372,-55,11632)).
     if (name === 'obsidian') {
       const near = findCells(ctx, lake)
-      if (await coolLava(ctx, near.length ? near : findCells(ctx, lake, 32, 6))) return
+      const found = near.length ? near : findCells(ctx, lake, 32, 6)
+      const seen = rememberLava(ctx, found)
+      if (await coolLava(ctx, found)) return
+      // Lava seen before and far off: the Bot goes over it and digs down there, rather than down where it stands. The
+      // descents went down and came back up three times with no lava found (live 2026-12-05 17:59, 18:46, 19:44 JST).
+      const feet = ctx.getFeet()
+      const far = !found.length && feet && seen
+        .filter(p => Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) > 24)
+        .sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z))[0]
+      if (far && typeof ctx.travelTo === 'function') {
+        const key = `${far.x},${far.y},${far.z}`
+        const tries = ctx.memory.early.lavaTrips ??= {}
+        if ((tries[key] ?? 0) < 3) {
+          tries[key] = (tries[key] ?? 0) + 1
+          ctx.log?.(`プレイヤーモード: 前に見た溶岩 (${far.x}, ${far.y}, ${far.z}) の上へ向かい、そこから下ります（${tries[key]} 回目）`)
+          try { await ctx.travelTo({ destination: { x: far.x, z: far.z } }, { aborted: ctx.cancelled }) } catch {}
+          return
+        }
+      }
     }
     if (await searchMine(ctx, name)) return
   }
@@ -411,4 +447,4 @@ async function walkTreeAccess (ctx, target) {
   return false
 }
 
-module.exports = { shaftBox, collect, findCells, inView, approach, explore, walkTreeAccess, SOURCES, MOBS }
+module.exports = { shaftBox, collect, findCells, inView, approach, explore, rememberLava, walkTreeAccess, SOURCES, MOBS }
