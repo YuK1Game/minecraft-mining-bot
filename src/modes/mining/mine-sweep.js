@@ -14,7 +14,7 @@ const { mineSteps, stepCells } = require('./mine-geometry')
 const { at, key, count, fillCount, received, save, pending, blocked, live, scope } = require('./mine-common')
 const { walkLayer, reachLayer, leaveMine } = require('./mine-route')
 const { workVein, restoreVein, sectionOre } = require('./mine-veins')
-const { ensureShaft } = require('./mine-shaft')
+const { ensureShaft, fillCell } = require('./mine-shaft')
 const { depositMine, reachStorage } = require('./mine-stock')
 const { insideMine } = require('./mine-location')
 const { constructionKeep } = require('./mine-carry')
@@ -138,10 +138,39 @@ async function sweepMine (ctx, { prepare, enter } = {}) {
   const found = sectionOre(ctx, branch, sections, branch.request, { allOres: false })
   if (!found) return skip('掘れる立ち位置が見つからない')
   const walked = await walkLayer(ctx, branch, layer, found.stand)
+  if (walked?.code === 'MINE_ROUTE_BLOCKED' && await patchHoles(ctx, branch)) return pending('坑道の床の穴を埋めました。', walked)
   if (!received(walked)) return /^MINE_ROUTE_(?:UNKNOWN|BLOCKED)$/.test(walked?.code ?? '') ? skip('坑道から歩いて行けない') : pending('露出した鉱石の前へ歩きます。', walked)
   const out = await workVein(ctx, branch, found.cells)
   if (out?.code === 'MINE_NO_VEIN') return skip('採掘の条件がそろわない')
   return pending('露出していた鉱石を回収し、埋め戻します。', out)
+}
+
+// A hole a vein left in a finished corridor's floor near the Bot (mine-veins.js `restoreVein`, a pocket left open) is
+// filled from where it stands, the lowest cell first: the way back to the chests ran over it (live 2026-12-05
+// 09:46-09:51 JST, (15340,-56/-57,11526), MINE_ROUTE_BLOCKED 「確認済み坑道だけでは目的の枝へ届きません」).
+async function patchHoles (ctx, branch) {
+  const feet = ctx.getFeet()
+  if (!feet) return 0
+  let placed = 0
+  for (const layer of branch.plan.layers ?? []) {
+    if (Math.abs(feet.y - layer.y) > 2.5) continue
+    for (const cells of finishedSections(branch, layer.id)) {
+      for (const f of cells.floor ?? []) {
+        const q = f.position ?? f
+        if (Math.hypot(q.x + 0.5 - feet.x, q.z + 0.5 - feet.z) > 4.5) continue
+        const column = [{ ...q, y: q.y - 1 }, q]
+        if (at(ctx, q)?.known !== true || at(ctx, q).boundingBox !== 'empty' && !/air$/.test(at(ctx, q).name ?? '')) continue
+        for (const p of column) {
+          const b = at(ctx, p)
+          if (b?.known !== true || !(b.boundingBox === 'empty' || /air$/.test(b.name ?? ''))) continue
+          const out = await fillCell(ctx, branch, p, 'sweep_patch')
+          if (received(out)) placed++
+        }
+      }
+    }
+  }
+  if (placed) said(ctx, `坑道の床に開いていた穴を ${placed} マス埋めました。`)
+  return placed
 }
 
 // Nothing more to take: the vein is closed, the bag's cargo goes into this layer's chest, and the Bot climbs out.
@@ -149,6 +178,7 @@ async function finish (ctx, branch) {
   if (branch.vein) { branch.vein.closing = true; return pending('鉱脈を埋め戻します。', await restoreVein(ctx, branch)) }
   const request = branch.request
   if (insideMine(ctx, branch)) {
+    await patchHoles(ctx, branch)
     const before = scope(ctx)
     const stored = await depositMine(ctx, branch, request.layer, constructionKeep(ctx, branch, request.layer), { drain: true })
     if (!received(stored) && stored?.code !== 'MINE_CARGO_EMPTY') return pending('回収した鉱石を採掘場のチェストへ預けます。', stored)
@@ -163,4 +193,4 @@ async function finish (ctx, branch) {
   return pending('露出していた鉱石を回収し、チェストへ預けました。', { status: 'completed', code: 'MINE_SWEEP_DONE', serverConfirmed: true })
 }
 
-module.exports = { sweepMine, sweepTarget, exposedValuables, VALUABLE }
+module.exports = { sweepMine, patchHoles, sweepTarget, exposedValuables, VALUABLE }

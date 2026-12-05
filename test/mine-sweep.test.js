@@ -65,3 +65,17 @@ test('with no fill in the bag the sweep takes stone from the layer chest before 
   assert.equal(out?.result?.code,'MINE_SWEEP_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
   assert.notEqual(w.getBlock(gold.x,gold.y,gold.z).name,'minecraft:gold_ore',w.lines.slice(-8).join('\n'))
 })
+
+// Live 2026-12-05 09:46-09:51 JST: a vein left a hole two deep across a branch floor, the Bot on its far side.
+test('a hole left in a finished corridor floor near the Bot is filled from where it stands, lowest cell first',async t=>{
+  const {patchHoles}=require('../src/modes/mining/mine-sweep')
+  const w=createMineWorld(t);await upper(w)
+  const cells=stepCells(w.plan,mineSteps(w.plan,{layer:'upper'}).filter(p=>p.kind==='main')[1])
+  const floor=cells.floor[1].position
+  w.put(floor,'air');w.put({...floor,y:floor.y-1},'air')
+  w.setFeet({x:floor.x+0.5,y:floor.y+1,z:floor.z+1.5})
+  const placed=await patchHoles(w.ctx,w.branch)
+  assert.equal(placed,2,JSON.stringify(w.lines.slice(-4)))
+  assert.notEqual(w.getBlock(floor.x,floor.y-1,floor.z).name,'minecraft:air')
+  assert.notEqual(w.getBlock(floor.x,floor.y,floor.z).name,'minecraft:air')
+})

@@ -190,6 +190,14 @@ async function restoreVein (ctx,branch) {
   if(!UNREACHED.has(out?.code) || unclosed()<before){delete vein.unreached;return out}
   vein.unreached=(vein.unreached??0)+1
   if(vein.unreached<RESTORE_TRIES)return out
+  // What is in reach is filled from where the Bot stands before the pocket is left: a lapis taken from under a branch
+  // floor left a hole two deep across the branch, the Bot on its far side, and the way back to the chests cut
+  // (MINE_ROUTE_BLOCKED from 09:46 JST 2026-12-05, (15340,-56/-57,11526)).
+  for(const p of veinFillOrder(vein)){
+    if(!live(ctx))return stopped()
+    if(veinCellClosed(at(ctx,p)))continue
+    await fillCell(ctx,branch,p,'vein_left')
+  }
   ctx.log?.(`採掘場: 鉱脈跡へ ${RESTORE_TRIES} 回続けて歩けなかったため、${unclosed()} マスを開けたまま埋戻しを終えます（${out.code}${out.detail?`・${String(out.detail).slice(0,60)}`:''}）`)
   delete branch.vein
   if(!await save(ctx,branch))return blocked('MINE_CHECKPOINT','鉱脈の埋戻し結果を保存します。','owner_released')
