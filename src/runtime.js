@@ -331,6 +331,7 @@ function buildRuntime (host, initialization) {
   }
   const portableActionOwners = createActionOwnerTracker({ isCurrent: owner => !disposed && !disposing && owner.context?.generation === quarryPorts && owner.context?.revision === quarryCancellationRevision && owner.context?.scope === portableCancellationScope() })
   let idleTimer = null
+  const serverSilence = require('./runtime/server-silence-watch').watchHost({ host, raw: () => raw(), input: () => inputStream })
   let idlePhysics = null
   let idlePhysicsState = null
   let idleOriginNavigator = null
@@ -974,7 +975,6 @@ function buildRuntime (host, initialization) {
     const predictedState = structuredClone(idlePhysicsState)
     return { position, delta: predictedState.velocity, physicsState: predictedState, predictedState, controls, inputFlags, commitPrediction: () => publishControlPrediction({ position, feetPosition: predictedState.position, velocity: predictedState.velocity, onGround: predictedState.onGround, physicsState: predictedState, source: 'client_prediction', serverConfirmed: false }, 'idle_physics') }
   }
-  const serverSilence = require('./runtime/server-silence-watch').watchHost({ host, raw, input: () => inputStream })
   function maintainIdle () {
     if (disposed || disposing || !inputStream || !host.shared.loadingScreenEnded || host.shared.respawnTerrain?.pending) return
     try { serverSilence.tick() } catch { /* The watch never holds the idle tick. */ }
