@@ -26,7 +26,7 @@ const point = p => ({ x: Math.floor(p.x), y: Math.floor(p.y + 0.05), z: Math.flo
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
 const safeBank = b => b?.known === true && b.boundingBox === 'block' && !b.extra?.length &&
-  /^(?:minecraft:)(?:stone|deepslate|andesite|diorite|granite|tuff|dirt|grass_block|obsidian)$/.test(b.name)
+  /^(?:minecraft:)(?:stone|deepslate|cobblestone|cobbled_deepslate|andesite|diorite|granite|tuff|dirt|grass_block|obsidian)$/.test(b.name)
 const lake = b => b?.known && /^(?:minecraft:)(?:flowing_)?lava$/.test(b.name) && b.properties?.liquid_depth === 0
 const source = b => b?.known && b.name === 'minecraft:water' && b.properties?.liquid_depth === 0
 const air = b => b?.known && b.name === 'minecraft:air' && !b.extra?.length
@@ -121,17 +121,24 @@ async function coolLava (ctx, sources) {
     const origin = ctx.shared.playerHouse?.origin
     const now = (ctx.now ?? Date.now)()
     const bad = (checkpoint.badLava ?? []).filter(p => p.until > now)
-    for (const lava of sources) {
-      if (!lake(get(lava)) || origin && distance(origin, lava) < 20 || !air(get({ ...lava, y: lava.y + 1 }))) continue
-      if (bad.some(p => distance(p, lava) <= 4)) continue
-      for (const [dx, dz] of DIRECTIONS) {
-        const bank = { x: lava.x + dx, y: lava.y, z: lava.z + dz }
-        const stand = { x: lava.x + 2 * dx, y: lava.y + 2, z: lava.z + 2 * dz }
-        const water = { ...bank, y: bank.y + 1 }
-        if (safeBank(get(bank)) && standable(ctx.getBlock, stand.x, stand.y, stand.z) && air(get(water))) {
-          pond = { bank, stand, water, lava: { x: lava.x, y: lava.y, z: lava.z }, waits: 0 }
-          break
+    // Two shapes, the second only when no lava has the first: a stand one block up and two out, the water poured on the
+    // bank between; or the bank itself stood on, the water poured at the feet and running over the edge onto the lava.
+    // Sixteen lava sources were seen in the mine's caves and none had the first shape: the Bot went from one to the
+    // next and up to the surface between, obsidian 0/10 for twenty minutes (live 2026-12-06 02:12-02:34 JST).
+    for (const side of [false, true]) {
+      for (const lava of sources) {
+        if (!lake(get(lava)) || origin && distance(origin, lava) < 20 || !air(get({ ...lava, y: lava.y + 1 }))) continue
+        if (bad.some(p => distance(p, lava) <= 4)) continue
+        for (const [dx, dz] of DIRECTIONS) {
+          const bank = { x: lava.x + dx, y: lava.y, z: lava.z + dz }
+          const stand = side ? { ...bank, y: lava.y + 1 } : { x: lava.x + 2 * dx, y: lava.y + 2, z: lava.z + 2 * dz }
+          const water = { ...bank, y: bank.y + 1 }
+          if (safeBank(get(bank)) && standable(ctx.getBlock, stand.x, stand.y, stand.z) && air(get(water))) {
+            pond = { bank, stand, water, lava: { x: lava.x, y: lava.y, z: lava.z }, waits: 0, ...(side ? { here: true } : {}) }
+            break
+          }
         }
+        if (pond) break
       }
       if (pond) break
     }

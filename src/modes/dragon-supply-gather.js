@@ -404,6 +404,20 @@ async function collect (ctx, name) {
       const found = near.length ? near : findCells(ctx, lake, 32, 6)
       const seen = rememberLava(ctx, found)
       if (await coolLava(ctx, found)) return
+      // The bucket is filled before the trip down to lava, not after a basin is chosen there: the Bot went down with an
+      // empty bucket and the climbs and trips between the lava and the surface took the time (live 2026-12-06
+      // 02:12-02:34 JST). Three tries in ten minutes, then the trip goes on without it.
+      const carried = name => ctx.runtime.inventory().items.some(i => i.name === 'minecraft:' + name && i.count > 0)
+      if (!found.length && !carried('water_bucket') && carried('bucket') && typeof ctx.supplies?.acquire === 'function') {
+        const at = (ctx.now ?? Date.now)(), first = ctx.memory.early.waterFirst ??= { count: 0, at: 0 }
+        if (at - first.at > 10 * 60000) first.count = 0
+        if (first.count < 3) {
+          first.count++; first.at = at
+          if (first.count === 1) ctx.log?.('プレイヤーモード: 黒曜石のため、溶岩へ向かう前にバケツへ水を汲みます')
+          await ctx.supplies.acquire('water_bucket', 1)
+          return
+        }
+      }
       // No lava in reach: down the mine's shaft to its deepest layer, at lava level, before digging stairs here.
       if (!found.length) {
         const mining = require('./mining/mine-controller')

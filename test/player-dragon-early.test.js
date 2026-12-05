@@ -97,6 +97,8 @@ test('cooled obsidian requires dry high ground and a verified bucket exchange be
   const lava = { x: 25, y: 64, z: 0 }
   world.set('25,64,0', block('lava', 'empty', { liquid_depth: 0 }))
   world.set('26,64,0', block('stone', 'block'))
+  // No head room on the bank itself: only the stand one up and two out is a place to pour from.
+  world.set('26,66,0', block('stone', 'block'))
   const inventory = [{ name: 'minecraft:water_bucket', slot: 0, count: 1 }]
   const ctx = {
     memory: { early: {} }, cancelled: () => false, shared: {},
@@ -120,6 +122,29 @@ test('cooled obsidian requires dry high ground and a verified bucket exchange be
   assert.equal(await coolLava(ctx, []), true)
   assert.equal(ctx.memory.early.mine.pond, undefined)
   assert.equal(inventory[0].name, 'minecraft:water_bucket')
+})
+
+test('lava in a cave with no stand two out is cooled from the bank beside it, the water poured at the feet', async () => {
+  const { coolLava } = require('../src/modes/dragon-early-quarry')
+  const id = (x, y, z) => [x, y, z].join(',')
+  const world = new Map(), block = (name, box, more) => ({ known: true, name: 'minecraft:' + name, boundingBox: box, properties: more, extra: [] })
+  const getBlock = (x, y, z) => world.get(id(x, y, z)) ?? block('deepslate', 'block')
+  // A source in a cave at y -56: open above, deepslate round it, one cell of air over the bank to the east, nothing
+  // two out to stand on (live 2026-12-06 02:12-02:34 JST: sixteen sources seen and none chosen).
+  world.set('10,-56,0', block('lava', 'empty', { liquid_depth: 0 }))
+  for (const y of [-55, -54]) { world.set(id(10, y, 0), block('air', 'empty')); world.set(id(11, y, 0), block('air', 'empty')) }
+  const inventory = [{ name: 'minecraft:water_bucket', slot: 0, count: 1 }]
+  let poured = null
+  const ctx = {
+    memory: { early: {} }, cancelled: () => false, shared: {},
+    runtime: { inventory: () => observed(inventory) }, getBlock, getFeet: () => ({ x: 11.5, y: -55, z: 0.5 }),
+    supplies: { waterAt: async at => { poured = at; return { done: true } } }
+  }
+  assert.equal(await coolLava(ctx, [{ x: 10, y: -56, z: 0 }]), true)
+  const pond = ctx.memory.early.mine.pond
+  assert.deepEqual(pond.stand, { x: 11, y: -55, z: 0 })
+  assert.deepEqual(pond.water, { x: 11, y: -55, z: 0 })
+  assert.deepEqual(poured, { x: 11, y: -56, z: 0 })
 })
 
 test('when no ore is exposed the mineral search returns to the recorded stairs of the same Realm', async () => {
