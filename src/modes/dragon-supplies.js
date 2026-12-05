@@ -313,7 +313,11 @@ function createDragonSupplies (ctx) {
               reached = out?.ok === true
             } catch {}
           }
-          if (!cancelled() && !nearSources().length) rested.miss(best, 0, 0)
+          // Beside the source now: it is scooped in this look. The walk ended at the source and the next look found it
+          // out of the near look's height, so nothing was scooped and the obsidian trip went on with an empty bucket
+          // (live 2026-12-06 02:43:54 JST, water (15329,62,11577)).
+          if (!cancelled() && nearSources().length) { await fill(name); return }
+          if (!cancelled()) rested.miss(best, 0, 0)
           return
         }
         try {

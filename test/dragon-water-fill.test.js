@@ -44,3 +44,27 @@ test('a pond that cannot be walked to is reached by the dig-and-stack way, and t
   assert.equal(walks.length, 1)
   assert.equal(items[0].name, 'minecraft:water_bucket')
 })
+
+// Live 2026-12-06 02:43:54 JST: the walk to a received source 12 blocks below ended beside it, and the look returned
+// with nothing scooped; the obsidian trip then went on with an empty bucket. Once beside it, it is scooped at once.
+test('a received source beyond the near look is scooped in the same look once the walk ends beside it', async () => {
+  const water = (x, y, z) => y === 62 && x >= 5 && x <= 7 && z >= -1 && z <= 1
+  const getBlock = (x, y, z) => water(x, y, z)
+    ? { known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, boundingBox: 'empty', extra: [] }
+    : y <= 62 ? { known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [] } : { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  // Twelve blocks above the water, on a pillar: out of the near look's eight.
+  let feet = { x: 0.5, y: 75, z: 0.5 }
+  const items = [{ slot: 0, name: 'minecraft:bucket', count: 1 }]
+  const ctx = {
+    cancelled: () => false, now: () => 1000, getFeet: () => feet, getBlock, log: () => {},
+    shared: {}, memory: { early: {} }, travelTo: async () => {},
+    runtime: { inventory: () => ({ known: true, items }), raw: () => ({ dimension: 'overworld' }) },
+    hands: { walk: async () => false, approach: async () => { feet = { x: 4.5, y: 63, z: 0.5 }; return true } },
+    operations: {
+      inventory: { equip: async slot => ({ slot }) },
+      interactions: { useDragonItem: async ({ item }) => { assert.equal(item, 'minecraft:bucket'); items[0].name = 'minecraft:water_bucket' } }
+    }
+  }
+  await createDragonSupplies(ctx).fill('water_bucket')
+  assert.equal(items[0].name, 'minecraft:water_bucket')
+})

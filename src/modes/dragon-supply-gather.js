@@ -406,12 +406,12 @@ async function collect (ctx, name) {
       if (await coolLava(ctx, found)) return
       // The bucket is filled before the trip down to lava, not after a basin is chosen there: the Bot went down with an
       // empty bucket and the climbs and trips between the lava and the surface took the time (live 2026-12-06
-      // 02:12-02:34 JST). Three tries in ten minutes, then the trip goes on without it.
+      // 02:12-02:34 JST). Five tries in ten minutes, then the trip goes on without it.
       const carried = name => ctx.runtime.inventory().items.some(i => i.name === 'minecraft:' + name && i.count > 0)
       if (!found.length && !carried('water_bucket') && carried('bucket') && typeof ctx.supplies?.acquire === 'function') {
         const at = (ctx.now ?? Date.now)(), first = ctx.memory.early.waterFirst ??= { count: 0, at: 0 }
         if (at - first.at > 10 * 60000) first.count = 0
-        if (first.count < 3) {
+        if (first.count < 5) {
           first.count++; first.at = at
           if (first.count === 1) ctx.log?.('プレイヤーモード: 黒曜石のため、溶岩へ向かう前にバケツへ水を汲みます')
           await ctx.supplies.acquire('water_bucket', 1)
@@ -426,8 +426,11 @@ async function collect (ctx, name) {
       // Lava seen before and far off: the Bot goes over it and digs down there, rather than down where it stands. The
       // descents went down and came back up three times with no lava found (live 2026-12-05 17:59, 18:46, 19:44 JST).
       const feet = ctx.getFeet()
+      // A lava under a lake is not gone over: the trips ended swimming, one source after another, and nothing was dug
+      // down from the water (live 2026-12-06 02:44-02:53 JST, lava (15408,-60,11574) and others under the lake at y 62).
+      const underWater = p => { for (let y = 40; y <= 100; y++) { const b = ctx.getBlock(p.x, y, p.z); if (b?.known === true && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '')) return true } return false }
       const far = !found.length && feet && seen
-        .filter(p => Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) > 24)
+        .filter(p => Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) > 24 && !underWater(p))
         .sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z))[0]
       if (far && typeof ctx.travelTo === 'function') {
         const key = `${far.x},${far.y},${far.z}`
