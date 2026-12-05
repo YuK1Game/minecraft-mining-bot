@@ -123,3 +123,18 @@ test('a cobblestone request is served by a carried stone pickaxe, not by making 
   const tools = createMineTools(ctx, { inventory: () => ({ known: true, items }), done: (code, evidence) => ({ code, evidence, status: 'completed', serverConfirmed: true }) })
   assert.equal((await tools({ request: { resource: 'cobblestone' } })).serverConfirmed, true)
 })
+
+// Live 2026-12-05 08:31 - 2026-12-06 08:31 JST: 18 stone picks, a climb to the surface table for each one or two.
+test('a stone pick asked for in the mine brings up to three spares made from the parts carried', async () => {
+  const { createMineTools } = require('../src/modes/mining/mine-tools')
+  const ask = async (cobblestone, stick) => {
+    const calls = []
+    const items = [{ name: 'minecraft:cobblestone', slot: 2, count: cobblestone }, { name: 'minecraft:stick', slot: 3, count: stick }]
+    const ctx = { cancelled: () => false, memory: { stage: 'early', early: {} }, runtime: { raw: () => null }, supplies: { acquire: async (...args) => calls.push(args) } }
+    await createMineTools(ctx, { inventory: () => ({ known: true, items }) })({ request: { resource: 'raw_iron', targetHeld: 3 }, blockName: 'minecraft:stone' })
+    return calls[0]
+  }
+  assert.deepEqual(await ask(64, 10), ['stone_pickaxe', 4])
+  assert.deepEqual(await ask(64, 5), ['stone_pickaxe', 2], 'as many as the sticks carried make')
+  assert.deepEqual(await ask(3, 2), ['stone_pickaxe', 1])
+})
