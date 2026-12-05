@@ -1,5 +1,9 @@
 'use strict'
 
+const fs = require('node:fs')
+const path = require('node:path')
+const defaultFile = () => path.resolve(__dirname, '..', '..', '.local', 'server-silence.json')
+
 // A connection the server has stopped answering is left, and the keep-alive (scripts/keep-alive.js) joins again.
 //
 // The Bot sent its input twenty times a second while the server sent back only the world clock: no correction of its
@@ -11,9 +15,14 @@
 // the last correction and the attributes' receipt times. While the expedition is wanted and input is being sent,
 // none of these changing for SILENT_MS ends the process with EXIT_CODE (not 0), so the keep-alive starts it again and
 // the expedition resumes from its saved record. Once per COOLDOWN_MS at most, as the keep-alive counts its restarts.
-const SILENT_MS = 5 * 60000, COOLDOWN_MS = 30 * 60000, CHECK_MS = 5000, EXIT_CODE = 75
+//
+// …and only while the Bot's own position is apart from the last one the server sent (APART_M): a Bot standing still
+// gets nothing back either, and the first watch left a connection that answered, then again on the next join (live
+// 2026-12-06 05:46 and 05:52 JST, keep-alive restarts 5 → 7 of its 5 in ten minutes). The last leave is kept in a file
+// so that a join does not leave again within COOLDOWN_MS.
+const SILENT_MS = 5 * 60000, COOLDOWN_MS = 30 * 60000, CHECK_MS = 5000, EXIT_CODE = 75, APART_M = 1.5
 
-function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, log = () => {}, now = Date.now, shared = {} } = {}) {
+function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, apart = () => true, log = () => {}, now = Date.now, shared = {} } = {}) {
   if ([fingerprint, sending, wanted, leave].some(fn => typeof fn !== 'function')) throw new Error('The silence watch needs its server fingerprint, input, wanted and leave ports')
   let last = null, since = now(), checkedAt = -Infinity, left = false
   function tick () {
@@ -22,7 +31,7 @@ function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, log = 
     checkedAt = at
     let print = null
     try { print = fingerprint() } catch { print = null }
-    if (print == null || print !== last || !wanted() || !sending()) { last = print; since = at; return null }
+    if (print == null || print !== last || !wanted() || !sending() || !apart()) { last = print; since = at; return null }
     if (at - since < SILENT_MS) return null
     if (at - (shared.serverSilenceLeftAt ?? -Infinity) < COOLDOWN_MS) return null
     left = true
@@ -35,9 +44,15 @@ function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, log = 
 }
 
 // The watch on the Host's received state (runtime.js `maintainIdle`).
-function watchHost ({ host, raw, input, now = Date.now, exit = code => process.exit(code) }) {
+function watchHost ({ host, raw, input, now = Date.now, exit = code => process.exit(code), file = defaultFile() }) {
   let sentBefore = null
+  const shared = host.shared
+  if (file && !Number.isFinite(shared.serverSilenceLeftAt)) { try { shared.serverSilenceLeftAt = Number(JSON.parse(fs.readFileSync(file, 'utf8')).leftAt) } catch { /* none yet */ } }
   return createServerSilenceWatch({
+    apart: () => {
+      const own = host.getState?.()?.position, server = raw()?.position
+      return !!own && !!server && Math.hypot(own.x - server.x, own.y - server.y, own.z - server.z) >= APART_M
+    },
     // Only what a packet of the server sets: the entity table's version also moves with the world clock's packet, and
     // so it kept the first watch from ever firing (live 2026-12-06 05:19-05:35 JST).
     fingerprint: () => {
@@ -47,10 +62,13 @@ function watchHost ({ host, raw, input, now = Date.now, exit = code => process.e
     },
     sending: () => { const sent = input()?.stats().sent; const moving = Number.isFinite(sent) && sentBefore != null && sent > sentBefore; sentBefore = sent; return moving },
     wanted: () => host.shared.autoWanted === true || host.shared.userBehaviorsEnabled === true,
-    leave: code => { Promise.resolve(host.shared.flushDragonCheckpoints?.()).catch(() => {}).finally(() => setTimeout(() => exit(code), 500)) },
+    leave: code => {
+      if (file) { try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ leftAt: shared.serverSilenceLeftAt })) } catch { /* the cooldown of this process still holds */ } }
+      Promise.resolve(host.shared.flushDragonCheckpoints?.()).catch(() => {}).finally(() => setTimeout(() => exit(code), 500))
+    },
     now,
     log: line => host.log(line, { level: 'WARN', category: 'connection' }), shared: host.shared
   })
 }
 
-module.exports = { createServerSilenceWatch, watchHost, SILENT_MS, COOLDOWN_MS, EXIT_CODE }
+module.exports = { createServerSilenceWatch, watchHost, SILENT_MS, COOLDOWN_MS, EXIT_CODE, APART_M }

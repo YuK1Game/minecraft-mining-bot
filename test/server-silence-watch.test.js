@@ -38,9 +38,16 @@ test('the Host watch leaves on server silence though the entity table and the pr
     world: { stats: () => ({ blockUpdates: 21980, levelChunks: 300, subchunks: 900 }) },
     entities: { version: () => ++version },
     shared: { autoWanted: true, vitals: { health: { observedAt: 'h' } }, lastServerCorrection: { receivedAt: 'c' } },
+    getState: () => ({ position: own }),
     log: () => {}
   }
-  const watch = watchHost({ host, raw: () => ({ positionUpdatedAt: 'p', health: 20 }), input: () => ({ stats: () => ({ sent: sent += 100 }) }), now: () => clock, exit: code => left.push(code) })
+  const server = { x: 15340.5, y: 17.12, z: 11488.7 }
+  let own = { ...server }
+  const watch = watchHost({ host, raw: () => ({ position: server, positionUpdatedAt: 'p', health: 20 }), input: () => ({ stats: () => ({ sent: sent += 100 }) }), now: () => clock, exit: code => left.push(code), file: null })
+  // Standing where the server last put it: nothing comes back, and nothing is wrong (live 2026-12-06 05:52 JST).
+  for (let t = 0; t < SILENT_MS * 2; t += 5000) { clock += 5000; watch.tick() }
+  assert.deepEqual(left, [])
+  own = { x: 15340.5, y: 17.12, z: 11482.44 }
   for (let t = 0; t < SILENT_MS + 20000; t += 5000) { clock += 5000; watch.tick() }
   return new Promise(resolve => setTimeout(() => { assert.deepEqual(left, [EXIT_CODE]); resolve() }, 700))
 })
