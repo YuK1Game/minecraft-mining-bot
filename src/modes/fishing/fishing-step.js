@@ -120,6 +120,10 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
   if (ctx.cancelled?.()) return { done: false, reason: '水辺への移動を中断しました。' }
   if (!arrived) {
     rested.miss(spot.stand, 0, 0)
+    // Where and why, each time: three misses in a row were said only as 「水辺の立ち位置へ移動できません」 (live 2026-12-05
+    // 12:52-13:13 JST, food 18/32).
+    const s = spot.stand, here = ctx.getFeet?.()
+    ctx.log?.(`プレイヤーモード: 釣りの立ち位置 (${Math.floor(s.x)}, ${Math.floor(s.y)}, ${Math.floor(s.z)}) へ着けませんでした（足元 ${here ? [here.x, here.y, here.z].map(v => Number(v).toFixed(1)).join(',') : '?'}・${String(ctx.hands?.why?.() ?? '理由不明').slice(0, 60)}）`)
     const gaveUp = recordMiss(ctx, state, now, '水辺の立ち位置へ移動できません')
     return gaveUp ? null : { done: false, reason: '安全な水辺の立ち位置を探し直します。', result: failed('FISHING_SPOT_UNREACHABLE', { remaining: left('fish') }) }
   }
