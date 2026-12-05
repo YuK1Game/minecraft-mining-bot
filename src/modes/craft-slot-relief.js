@@ -17,7 +17,7 @@ async function relieveFullBag (ctx, refusal) {
   let out = null
   try {
     out = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : ctx.runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk,
-      why: () => ctx.hands?.why?.(), cells: ctx.cells, keep: () => waterguardKeep(ctx.memory?.early?.waterguard), log: ctx.log, dig: require('./discard-dig').discardDigger(ctx) })
+      why: () => ctx.hands?.why?.(), cells: ctx.cells, keep: () => waterguardKeep(ctx.memory?.early?.waterguard), log: ctx.log, dig: require('./discard-dig').discardDigger(ctx), seal: require('./discard-dig').discardSealer(ctx) })
   } catch { out = null }
   return !!out
 }

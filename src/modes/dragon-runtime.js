@@ -106,7 +106,7 @@ function createDragonRuntime (ports) {
     // reached, and a craft of the base's closing materials stood on 「クラフト結果を置く空きスロットがありません」 with
     // leftovers in the bag that nobody was asked to throw (live 2026-12-01 05:37-05:43 JST).
     if (dim === 'overworld' && ctx.drop && !carryingMigration && !ports.threatened() && packed(shared.inventoryUncertain ? null : runtime.inventory())) {
-      const freed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: () => waterguardKeep(record.early?.waterguard), log: ctx.log, dig: require('./discard-dig').discardDigger(ctx) })
+      const freed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: () => waterguardKeep(record.early?.waterguard), log: ctx.log, dig: require('./discard-dig').discardDigger(ctx), seal: require('./discard-dig').discardSealer(ctx) })
       if (freed) { judge(...says.pack(runtime.inventory())); return freed }
     }
     if (dim === 'overworld' && !recoverHealth && ctx.drop && !carryingMigration &&
@@ -121,7 +121,7 @@ function createDragonRuntime (ports) {
       const stored = await require('./mining/mine-controller').minePackRoom(ctx, { returningToMine })
       if (stored) { judge(...says.mineCargo(runtime.inventory(), capacityPending)); return stored }
       if (!ports.threatened()) {
-        const packed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: () => waterguardKeep(record.early?.waterguard), log: ctx.log, dig: require('./discard-dig').discardDigger(ctx) })
+        const packed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: () => waterguardKeep(record.early?.waterguard), log: ctx.log, dig: require('./discard-dig').discardDigger(ctx), seal: require('./discard-dig').discardSealer(ctx) })
         if (packed) { judge(...says.pack(runtime.inventory())); return packed }
       }
     }

@@ -82,17 +82,17 @@ function throwSpots (cells, feet) {
 
 // `pick`: which stacks go (throwable, or leftovers for a bag that is full of nothing throwable).
 // `dig(cell)`: a dig-and-build walk to a cell, asked only when no walkable spot is in reach (discard-dig.js).
-async function discardJunk ({ drop, walk = null, why = () => null, cells = () => null, getInventory, getFeet, shared, say = () => {}, now = Date.now, pick = throwable, dig = null }) {
+async function discardJunk ({ drop, walk = null, why = () => null, cells = () => null, getInventory, getFeet, shared, say = () => {}, now = Date.now, pick = throwable, dig = null, seal = null }) {
   const list = pick(getInventory())
   if (!list.length) return 0
   // Not again within a minute: a pickup that undid the throw must not loop (live 23:24-23:25 JST: 18 stacks every 8 s).
   if ((shared.playerDiscards ?? []).some(entry => entry.until - AGAIN_MS > now() - 60000)) return 0
   const home = getFeet()
   const spots = walk && home ? throwSpots(cells(), home) : []
-  let spot = null
+  let spot = null, dug = false
   if (walk && !spots.length && typeof dig === 'function' && home) {
     // None in reach: one is dug four cells to a side, and the throw is made from its end (discard-dig.js).
-    for (const cell of require('./discard-dig').sideCells(home)) if (await dig(cell)) { spot = cell; break }
+    for (const cell of require('./discard-dig').sideCells(home)) if (await dig(cell)) { spot = cell; dug = true; break }
     if (spot) say(`いらない物を捨てる場所がないため、横へ掘った (${spot.x}, ${spot.y}, ${spot.z}) から捨てます`)
   }
   if (walk && !spots.length && !spot) { say('いらない物を捨てる場所がありません（3〜6m先に歩ける場所がありません。足元に捨てると拾い直すため）'); return 0 }
@@ -113,6 +113,11 @@ async function discardJunk ({ drop, walk = null, why = () => null, cells = () =>
   if (spot && thrown) {
     const back = { x: Math.floor(home.x) + 0.5, y: Math.floor(home.y + 0.05), z: Math.floor(home.z) + 0.5 }
     if (!await walk(back) && typeof dig === 'function') await dig({ x: Math.floor(home.x), y: Math.floor(home.y + 0.05), z: Math.floor(home.z) })
+    // A dug side is closed at its mouth, so the stacks at its end are not walked over again (discard-dig.js).
+    if (dug && typeof seal === 'function') {
+      const mouth = require('./discard-dig').mouthOf(home, spot)
+      if (!await seal(mouth)) say(`捨てた物のある横穴の入口 (${mouth.x}, ${mouth.y}, ${mouth.z}) をふさげませんでした`)
+    }
   }
   if (thrown && at) {
     const record = shared.playerDiscards = (shared.playerDiscards ?? []).filter(entry => entry.until > now())

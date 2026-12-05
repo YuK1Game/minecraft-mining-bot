@@ -23,10 +23,24 @@ function discardDigger (ctx) {
   }
 }
 
+// After the throw, the dug side is closed at its mouth (feet height) with a block from the bag: the stacks thrown at its
+// end were walked over and taken up again within a minute or so, four times (live 2026-12-05 17:00-17:06 JST, the
+// same cobbled deepslate 64 / tuff 11 / cobbled deepslate 51 thrown again and again, the bag 33 <-> 36).
+function discardSealer (ctx) {
+  if (typeof ctx?.hands?.place !== 'function') return null
+  return async cell => { try { return !!await ctx.hands.place(cell, { any: true }) } catch { return false } }
+}
+
+// The mouth of a side dug from `home` towards `end`.
+const mouthOf = (home, end) => {
+  const x = Math.floor(home.x), y = Math.floor(home.y + 0.05), z = Math.floor(home.z)
+  return { x: x + Math.sign(end.x - x), y, z: z + Math.sign(end.z - z) }
+}
+
 // The cells tried, nearest side first.
 const sideCells = feet => {
   const x = Math.floor(feet.x), y = Math.floor(feet.y + 0.05), z = Math.floor(feet.z)
   return SIDES.map(([dx, dz]) => ({ x: x + SIDE * dx, y, z: z + SIDE * dz }))
 }
 
-module.exports = { discardDigger, sideCells, SIDE }
+module.exports = { discardDigger, discardSealer, mouthOf, sideCells, SIDE }

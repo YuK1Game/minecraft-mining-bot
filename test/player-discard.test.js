@@ -132,9 +132,12 @@ test('with no walkable spot in reach the discard digs one four cells to a side, 
   const drop = async slot => { inventory = inv(items.filter(item => item[0] !== slot)); return { phase: 'completed' } }
   const dig = async cell => { dug.push(cell); if (cell.x !== 6) return false; feet = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }; return true }
   const walk = async to => { walked.push(to); feet = to; return true }
-  const thrown = await discardJunk({ drop, walk, dig, cells: () => new Map(), getInventory: () => inventory, getFeet: () => feet, shared, say: text => said.push(text), now: () => 1000 })
+  const sealed = []
+  const seal = async cell => { sealed.push(cell); return true }
+  const thrown = await discardJunk({ drop, walk, dig, seal, cells: () => new Map(), getInventory: () => inventory, getFeet: () => feet, shared, say: text => said.push(text), now: () => 1000 })
   assert.equal(thrown, 1)
   assert.deepEqual(dug.map(c => [c.x, c.y, c.z]), [[14, 63, 20], [6, 63, 20]])
+  assert.deepEqual(sealed, [{ x: 9, y: 63, z: 20 }], 'the side is closed at its mouth after the throw')
   assert.deepEqual(walked.at(-1), { x: 10.5, y: 63, z: 20.5 }, 'back where it stood')
   assert.ok(said.some(text => /横へ掘った \(6, 63, 20\)/.test(text)), said.join('\n'))
 })
