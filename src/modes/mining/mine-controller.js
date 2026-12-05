@@ -189,6 +189,16 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
   if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','施工する区間を保存します。','owner_released')
   async function closeHazardBranch(code,attempts){
     const far=p=>Math.hypot(p.x+0.5-cells.approach.x,p.z+0.5-cells.approach.z)
+    // Out of the section before it is closed: the close stood in the section and filled the cell between itself and
+    // the corridor, and the Bot was walled in a one-cell hole (live 2026-12-06 07:01-07:23 JST, (15334,16,11504) filled
+    // from (15334,15.5,11505)). A Bot that cannot walk out fills nothing.
+    const at0=ctx.getFeet(),inside=at0 && cells.clear.some(p=>p.x===Math.floor(at0.x) && p.z===Math.floor(at0.z) && Math.abs(p.y-Math.floor(at0.y+0.5))<=1)
+    if(inside){
+      const out=await walkLayer(ctx,branch,layer,cells.approach)
+      if(!received(out))return out
+      const now=ctx.getFeet()
+      if(!now || cells.clear.some(p=>p.x===Math.floor(now.x) && p.z===Math.floor(now.z)))return blocked('MINE_CLOSE_FROM_INSIDE','区間の外へ出てから埋め戻します。','position_changed')
+    }
     const opened=cells.clear.filter(p=>air(at(ctx,p))).sort((a,b)=>far(b)-far(a) || a.y-b.y)
     // A far cell that no stand reaches (it opens into the cave beyond) is left; the branch is then shut at its mouth,
     // the opened cell nearest the corridor (live 2026-11-26 07:16-07:42 JST: upper:branch-56-right:33 refilling

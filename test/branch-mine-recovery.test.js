@@ -873,3 +873,37 @@ test('a begun section unfinished for twenty minutes is skipped before any walk',
   assert.equal(w.branch.segmentTask,undefined)
   assert.ok(w.lines.some(line=>/20 分仕上がらないため、手放します/.test(line)),w.lines.slice(-3).join(' | '))
 })
+
+// Live 2026-12-06 07:01-07:23 JST: the close of a section stood inside it and filled the cell between the Bot and the
+// corridor; the Bot was walled in a one-cell hole. Inside the section, the close walks out first, and fills nothing
+// while it cannot.
+test('a section is not closed from inside it: the Bot walks out first, and fills nothing when it cannot', async t => {
+  const w=createMineWorld(t),plan=createMineGeometry({scope:w.plan.scope,anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:66,lowerY:60,width:12,length:32})
+  w.branch.plan=plan;w.branch.progress={upper:createMineState(plan,{layer:'upper'}),lower:createMineState(plan,{layer:'lower'})}
+  await upper(w,plan)
+  const steps=mineSteps(plan,{layer:'upper'}),mainEnd=steps.findIndex(p=>p.kind==='branch')
+  for(let i=0;i<30 && w.branch.progress.upper.cursor<mainEnd;i++)await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
+  const index=w.branch.progress.upper.cursor,step=steps[index]
+  assert.equal(step.kind,'branch')
+  const cells=stepCells(plan,step)
+  for(const p of cells.clear)w.put(p,'air')
+  const columns=[...new Map(cells.clear.map(p=>[`${p.x},${p.z}`,p])).values()]
+  const far=p=>Math.hypot(p.x+0.5-cells.approach.x,p.z+0.5-cells.approach.z)
+  columns.sort((a,b)=>far(a)-far(b))
+  const inner=columns[Math.min(1,columns.length-1)]
+  w.setFeet({x:inner.x+0.5,y:66,z:inner.z+0.5})
+  w.branch.segmentTask={layer:'upper',stepId:step.id,cursor:index,lobbyOnly:false,closingHazard:true,hazardCode:'MINE_FINISH_STALLED',startedAt:Date.now()}
+  // The way out is shut (as the 07:01 fill left it): nothing more is filled.
+  const mouth=columns[0]
+  for(const y of [66,67])w.put({x:mouth.x,y,z:mouth.z},'cobblestone')
+  const placed=w.places.length
+  const {stepLayer}=require('../src/modes/mining/mine-controller')
+  const out=await stepLayer(w.ctx,w.branch,'upper',{finishOnly:true})
+  assert.notEqual(out?.status,'completed',JSON.stringify(out))
+  assert.equal(w.places.length,placed,'nothing is filled from inside the section: '+JSON.stringify(w.places.slice(placed)))
+  // With the way open, the Bot walks out and the section is closed behind it from outside.
+  for(const y of [66,67])w.put({x:mouth.x,y,z:mouth.z},'air')
+  for(let i=0;i<6 && w.branch.segmentTask;i++)await stepLayer(w.ctx,w.branch,'upper',{finishOnly:true})
+  const f=w.feet()
+  assert.ok(!cells.clear.some(p=>p.x===Math.floor(f.x) && p.z===Math.floor(f.z)),'the Bot stands outside the closed section: '+JSON.stringify(f))
+})
