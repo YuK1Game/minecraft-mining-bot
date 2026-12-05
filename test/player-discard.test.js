@@ -164,3 +164,15 @@ test('a spot where something was thrown in the last ten minutes is not thrown fr
   assert.ok(thrown > 0)
   assert.deepEqual(walked[0], { x: 0.5, y: 0, z: 5.5 }, 'the fresh spot, not the one thrown from before')
 })
+
+test('a stone pickaxe whose wear was not received stays as the spare beside a diamond one', () => {
+  const { throwable } = require('../src/modes/player-discard')
+  const inventory = { known: true, items: [
+    { slot: 0, name: 'minecraft:diamond_pickaxe', count: 1, maxDurability: 1561, durabilityUsed: 10 },
+    { slot: 1, name: 'minecraft:stone_pickaxe', count: 1 },
+    { slot: 2, name: 'minecraft:wooden_pickaxe', count: 1 }
+  ] }
+  const thrown = throwable(inventory).map(item => item.name)
+  assert.ok(!thrown.includes('minecraft:stone_pickaxe'))
+  assert.ok(thrown.includes('minecraft:wooden_pickaxe'))
+})

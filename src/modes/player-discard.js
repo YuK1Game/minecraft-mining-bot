@@ -48,8 +48,10 @@ function throwable (inventory) {
   for (const kind of ['sword', 'pickaxe']) {
     const tools = items.filter(item => new RegExp(`_${kind}$`).test(item.name ?? ''))
     const best = Math.max(0, ...tools.filter(item => (usesOf(item) ?? 99) > 2).map(item => tierOf(item.name)))
-    // One working spare pickaxe stays (the best one can wear out deep underground).
-    const spare = kind === 'pickaxe' ? tools.filter(item => tierOf(item.name) < best && (usesOf(item) ?? 0) > 2).sort((a, b) => tierOf(b.name) - tierOf(a.name))[0] : null
+    // One working spare pickaxe stays (the best one can wear out deep underground). A pick whose wear was not received
+    // is a working one: a stone pickaxe made for the rock a diamond one is kept from was thrown a minute after it was
+    // made, and made again (live 2026-12-05 17:28-18:06 JST, four times on the way down to lava).
+    const spare = kind === 'pickaxe' ? tools.filter(item => tierOf(item.name) < best && (usesOf(item) ?? 99) > 2).sort((a, b) => tierOf(b.name) - tierOf(a.name) || (usesOf(b) ?? 99) - (usesOf(a) ?? 99))[0] : null
     for (const item of tools) if (tierOf(item.name) < best && item !== spare) out.set(item.slot, { slot: item.slot, name: item.name, count: item.count })
     // More than two of one kind and tier: the two with the most uses stay (live 2026-12-03 04:20 JST, 13 stone pickaxes
     // filled the bag and nothing could be thrown).
