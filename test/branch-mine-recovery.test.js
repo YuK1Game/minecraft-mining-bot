@@ -852,3 +852,24 @@ test('a begun section a stalled goal lets go twice is closed, then skipped befor
   assert.equal(w.branch.segmentTask,undefined)
   assert.ok(w.lines.some(line=>/仕上げが進まないため/.test(line)),w.lines.slice(-3).join(' | '))
 })
+
+// Live 2026-12-06 06:13-07:11 JST: the section's close waited on a fill of the cell the Bot's head was in, and the
+// stalled goal's release did not reach the record. A section begun twenty minutes ago is let go by its own clock.
+test('a begun section unfinished for twenty minutes is skipped before any walk', async t => {
+  const w=createMineWorld(t),plan=createMineGeometry({scope:w.plan.scope,anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:66,lowerY:60,width:12,length:32})
+  w.branch.plan=plan;w.branch.progress={upper:createMineState(plan,{layer:'upper'}),lower:createMineState(plan,{layer:'lower'})}
+  await upper(w,plan)
+  const steps=mineSteps(plan,{layer:'upper'}),mainEnd=steps.findIndex(p=>p.kind==='branch')
+  for(let i=0;i<30 && w.branch.progress.upper.cursor<mainEnd;i++)await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
+  const far=steps.findIndex((p,i)=>i>=mainEnd && p.kind==='branch')
+  let clock=1e6
+  w.ctx.now=()=>clock
+  w.branch.progress.upper={...w.branch.progress.upper,cursor:far}
+  w.branch.segmentTask={layer:'upper',stepId:steps[far].id,cursor:far,lobbyOnly:false,closingHazard:true,hazardCode:'MINE_FINISH_STALLED',startedAt:clock-20*60000}
+  w.ctx.walk=async()=>{throw new Error('a section begun twenty minutes ago is not walked to')}
+  const out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
+  assert.equal(out.result?.code,'MINE_SEGMENT_CLOSED',JSON.stringify(out))
+  assert.ok(w.branch.progress.upper.cursor>far)
+  assert.equal(w.branch.segmentTask,undefined)
+  assert.ok(w.lines.some(line=>/20 分仕上がらないため、手放します/.test(line)),w.lines.slice(-3).join(' | '))
+})

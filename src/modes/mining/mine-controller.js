@@ -23,6 +23,8 @@ const {commissioningPlan}=require('./mine-commissioning')
 const APPROACH_MISSES=3
 const {layerOf,layerFor}=require('./mine-layers')
 const STUCK_SEGMENT_TRIES=12
+// One section of a branch is dug and finished in a few minutes; one begun this long ago stands (requestMine).
+const SEGMENT_MAX_MS=20*60000
 const MINERALS=new Set(['raw_iron','coal','diamond','raw_gold','redstone','cobblestone'])
 const bare=name=>String(name??'').replace(/^minecraft:/,'')
 // On this mine: iron and coal work the upper level, and the level stacked under it once the upper one is worked out
@@ -182,7 +184,8 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
   if(branch.approachMiss)delete branch.approachMiss
   const before=scope(ctx)
   const closingHazard=branch.segmentTask?.closingHazard===true,hazardCode=branch.segmentTask?.hazardCode
-  branch.segmentTask={layer,stepId:step.id,cursor:progress.cursor,lobbyOnly,...(retained?{retainedTorchSupport:retained.retainedTorchSupport}:{}),...(closingHazard?{closingHazard:true,hazardCode}:{})}
+  const startedAt=branch.segmentTask?.stepId===step.id && Number.isFinite(branch.segmentTask.startedAt)?branch.segmentTask.startedAt:(ctx.now??Date.now)()
+  branch.segmentTask={layer,stepId:step.id,cursor:progress.cursor,lobbyOnly,startedAt,...(retained?{retainedTorchSupport:retained.retainedTorchSupport}:{}),...(closingHazard?{closingHazard:true,hazardCode}:{})}
   if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','施工する区間を保存します。','owner_released')
   async function closeHazardBranch(code,attempts){
     const far=p=>Math.hypot(p.x+0.5-cells.approach.x,p.z+0.5-cells.approach.z)
@@ -324,6 +327,15 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(branch.segmentTask){
     const task=branch.segmentTask,current=mineSteps(branch.plan,{layer:task.layer})[branch.progress[task.layer]?.cursor]
     if(current?.id!==task.stepId || task.cursor!==branch.progress[task.layer]?.cursor)return outcome(blocked('MINE_ACTIVE_STEP_MISMATCH','保存した未完区間を現在の施工順と照合します。','owner_released'))
+    // A section begun SEGMENT_MAX_MS ago and not finished is let go the same way, by its own clock: the release of a
+    // stalled goal did not reach the record the next step was handed, and the close of the section waited on a fill of
+    // the cell the Bot's own head was in (live 2026-12-06 06:13-07:11 JST, upper:branch-26-left:3).
+    const clock=(ctx.now??Date.now)()
+    if(!Number.isFinite(task.startedAt)){task.startedAt=clock;await save(ctx,branch)}
+    if(!task.abandon && clock-task.startedAt>=SEGMENT_MAX_MS && ['branch','main'].includes(current?.kind)){
+      task.abandon=true
+      ctx.log?.(`採掘場: 区間 ${task.stepId} を始めてから ${Math.round((clock-task.startedAt)/60000)} 分仕上がらないため、手放します`)
+    }
     // Let go by a stalled goal twice: skipped before any supply or walk that may be what stands (stepLayer).
     if(task.abandon)return outcome(await stepLayer(ctx,branch,task.layer,{lobbyOnly:task.lobbyOnly,finishOnly:true}),'進まない区間を飛ばして次へ進みます。')
     let prepared=await prepare(ctx,branch,task.layer,{blockName:remainingPickBlock(ctx,branch,current)})
