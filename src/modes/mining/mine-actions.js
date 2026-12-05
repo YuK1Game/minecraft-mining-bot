@@ -89,6 +89,17 @@ function createMineActions (ctx) {
       if (!same(scope)) return interrupted('MINE_SCOPE_CHANGED')
       ctx.log?.(`採掘場: 前の生存回か離れた場所の ${String(left.name).replace('minecraft:', '')} 設置待ち (${key(left.position)}) は採掘場の構造ではないため、記録を外して作業を続けます`)
     }
+    // A placement whose cell is received empty, asked from another connection or life or two minutes ago, did not
+    // happen: nothing stands there to confirm, and its record held every later step of the mine. A cobblestone asked
+    // just before the server stopped answering stayed 'attempting' through the rejoin, and the Bot stood by its
+    // section for over an hour (live 2026-12-06 04:45:57-05:57 JST, place:15340,15,11489).
+    const unplaced = state.pendingAction
+    const old = unplaced && (unplaced.scope !== scope || (ctx.now ?? Date.now)() - (Number.isFinite(unplaced.at) ? unplaced.at : 0) > 120000)
+    if (unplaced?.kind === 'place' && old && cell(unplaced.position) && air(block(unplaced.position))) {
+      if (!await clear(unplaced.key)) return wait('MINE_CHECKPOINT_FAILED', 'owner_released')
+      if (!same(scope)) return interrupted('MINE_SCOPE_CHANGED')
+      ctx.log?.(`採掘場: 確認できないまま残っていた ${String(unplaced.name ?? '').replace('minecraft:', '')} の設置待ち (${key(unplaced.position)}) は、置き先が空のままのため記録を外して作業を続けます`)
+    }
     // Looked at again in a few seconds: the reconciliation (reconcilePlacement) runs on the next tick, and a wait for an
     // inventory change alone held the expedition for ten minutes when nothing in the bag changed (live 2026-11-26 08:37-08:47 JST).
     if (state.pendingAction) return blocked('MINE_ACTION_UNCONFIRMED', { kind: 'time', ms: 5000 }, { evidence: state.pendingAction })

@@ -246,3 +246,22 @@ test('a future planned corridor is sealed when it opens into an unfinished cave'
   const light = createMineLighting(ctx, { block: () => air })
   assert.ok(light.boundary(plan, current).some(p => future.has(`${p.x},${p.y},${p.z}`)))
 })
+
+// Live 2026-12-06 04:45:57-05:57 JST: a cobblestone asked just before the server stopped answering stayed 'attempting'
+// through the rejoin, its cell received empty, and every later step of the mine waited on it for over an hour.
+test('a placement left unconfirmed by another connection, or two minutes old, over a received empty cell is let go', async () => {
+  const f = fixture(), request = { position: { x: 1, y: 1, z: 1 }, name: 'cobblestone' }
+  const branch = f.ctx.memory.early.mine.branch, logs = []
+  f.ctx.log = line => logs.push(line)
+  assert.equal((await f.ports.place(request)).code, 'MINE_PLACEMENT_UNCONFIRMED')
+  assert.equal((await f.ports.place(request)).code, 'MINE_ACTION_UNCONFIRMED', 'the same connection, at once: still held')
+  f.state.connectionId = 'rejoined'
+  assert.equal((await f.ports.place(request)).code, 'MINE_PLACEMENT_UNCONFIRMED', 'asked again on the new connection')
+  assert.equal(f.sends(), 2)
+  assert.equal(branch.pendingAction.scope.includes('rejoined'), true)
+  assert.ok(logs.some(line => line.includes('記録を外して作業を続けます')))
+  let clock = Date.now() + 121000
+  f.ctx.now = () => clock
+  assert.equal((await f.ports.place(request)).code, 'MINE_PLACEMENT_UNCONFIRMED', 'two minutes on: asked again')
+  assert.equal(f.sends(), 3)
+})
