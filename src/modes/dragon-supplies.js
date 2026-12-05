@@ -544,8 +544,11 @@ function createDragonSupplies (ctx) {
       for (let made = 0; made < extra && !cancelled(); made++) {
         if (made > 0 && (held('cobblestone') < 3 || held('stick') < 2 && held('planks') < 2)) break
         const before = held(pick)
-        await acquire(pick, before + 1)
-        if (held(pick) <= before) break
+        const got = await acquire(pick, before + 1)
+        // The first pickaxe not made yet: what holds it (the mine's answer for its diamonds) is the step's answer. Dropped
+        // here, the step said only 「obsidian を準備しています（0/10）」 with no result while the mine stood for 12 minutes
+        // (live 2026-12-05 23:55-00:07 JST).
+        if (held(pick) <= before) { if (made === 0 && got && !got.done && got.result) return got; break }
       }
     } else if (pickFor[name] && digger()) {
       // Rock on the way to ore is dug with a stone pickaxe (dig-tool.js); the better one is kept for what needs it.

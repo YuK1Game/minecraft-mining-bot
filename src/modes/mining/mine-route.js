@@ -107,14 +107,29 @@ function layerStands(ctx,plan,layer){
   return out
 }
 
-// The floor cell of a corridor column, received as air with the body above it open and a solid block under it; null otherwise.
+// The floor cell of a corridor column, received as air with the body above it open and a block beside or under it to
+// place against; null otherwise. A pocket under the floor can be deeper than one block (a lapis taken from under a
+// branch floor left a hole two deep across it: live 2026-12-05 09:46 and 23:55 JST).
 function floorHole (ctx, plan, layer, target) {
   const y = plan.layers.find(p => p.id === layer)?.y
   if (y == null) return null
   const x = Math.floor(target.x), z = Math.floor(target.z)
   if (plan.shaft.columns.some(c => c.x === x && c.z === z)) return null
   const cell = { x, y: y - 1, z }
-  return air(at(ctx, cell)) && solid(at(ctx, { x, y: y - 2, z })) && open(at(ctx, { x, y, z })) && open(at(ctx, { x, y: y + 1, z })) ? cell : null
+  const support = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([dx, dy, dz]) => solid(at(ctx, { x: x + dx, y: cell.y + dy, z: z + dz })))
+  return air(at(ctx, cell)) && support && open(at(ctx, { x, y, z })) && open(at(ctx, { x, y: y + 1, z })) ? cell : null
+}
+
+// The columns of the layer's planned corridors (a hole is filled only where a corridor runs).
+const corridorCache = new WeakMap()
+function corridorColumns (plan, layer) {
+  let byLayer = corridorCache.get(plan)
+  if (!byLayer) corridorCache.set(plan, byLayer = new Map())
+  if (byLayer.has(layer)) return byLayer.get(layer)
+  const y = plan.layers.find(p => p.id === layer)?.y, out = new Set()
+  if (y != null) for (const step of mineSteps(plan, { layer })) for (const p of stepCells(plan, step).clear) if (p.y === y) out.add(`${p.x},${p.z}`)
+  byLayer.set(layer, out)
+  return out
 }
 
 function columnKnown (ctx, plan, layer, target) {
@@ -166,6 +181,7 @@ async function walkLayer (ctx, branch, layer, target) {
     if (ctx.shared && ctx.shared.mineRouteSaid !== said) { ctx.shared.mineRouteSaid = said; ctx.log?.(`採掘場: 坑道の道順が決まりません（${why}・行先 ${at(target)}・足元 ${at(feet)}・層 ${layer}）`) }
     return blocked('MINE_ROUTE_UNKNOWN', '採掘場の通路と帰路を再確認します。')
   }
+  const routeBlocked = why => { unknown(why); return blocked('MINE_ROUTE_BLOCKED', '確認済み坑道だけでは目的の枝へ届きません。', 'position_changed') }
   const finish = columnKey(target)
   const holeFilled = new Set()
   let retried = 0
@@ -221,11 +237,35 @@ async function walkLayer (ctx, branch, layer, target) {
       if (received(walked) || !transientWalk(walked) || ++retried > 2) return walked
       continue
     }
+    // A hole across the corridor between the Bot and the target: its floor is filled from the reached side, then the
+    // walk goes on. The Bot stood on the far side of a pocket left open for 12 minutes, every way back cut, nothing
+    // said (live 2026-12-05 23:55-00:07 JST, (15307,-55,11525), the pocket at (15307,-57,11518)).
+    const corridor = corridorColumns(branch.plan, layer)
+    let gap = null
+    for (const id of parents.keys()) {
+      const p = nodes.get(id), x = Math.floor(p.x), z = Math.floor(p.z)
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const col = `${x + dx},${z + dz}`
+        if (nodes.has(col) || !corridor.has(col) || holeFilled.has(col)) continue
+        const cell = floorHole(ctx, branch.plan, layer, { x: x + dx, z: z + dz })
+        const d = cell && Math.hypot(cell.x + 0.5 - target.x, cell.z + 0.5 - target.z)
+        if (cell && (!gap || d < gap.d)) gap = { from: id, cell, col, d }
+      }
+    }
+    if (gap) {
+      const walked = gap.from === start ? { ...results.completed('MINE_ROUTE_CONFIRMED'), serverConfirmed: true } : await walkPath(ctx, branch, nodes, parents, start, gap.from)
+      if (!received(walked)) { if (!transientWalk(walked) || ++retried > 2) return walked; continue }
+      holeFilled.add(gap.col)
+      ctx.log?.(`採掘場: 坑道の床 (${gap.cell.x}, ${gap.cell.y}, ${gap.cell.z}) が掘られて穴になっているため、ブロックで埋めてから進みます`)
+      const filled = await fillCell(ctx, branch, gap.cell, 'corridor_floor')
+      if (!received(filled)) return filled
+      continue
+    }
     const canStreamFrontier = targetUnreceived || [...parents.keys()].some(id => {
       const p = nodes.get(id), x = Math.floor(p.x), z = Math.floor(p.z)
       return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => !columnKnown(ctx, branch.plan, layer, { x: x + dx, z: z + dz }))
     })
-    if (!canStreamFrontier) return blocked('MINE_ROUTE_BLOCKED', '確認済み坑道だけでは目的の枝へ届きません。', 'position_changed')
+    if (!canStreamFrontier) return routeBlocked('no received corridor reaches the target')
     const startNode = nodes.get(start)
     const startDist = Math.hypot(startNode.x - target.x, startNode.z - target.z)
     let best = null, bestDist = startDist - 0.5
@@ -234,7 +274,7 @@ async function walkLayer (ctx, branch, layer, target) {
       const p = nodes.get(id), d = Math.hypot(p.x - target.x, p.z - target.z)
       if (d < bestDist) { bestDist = d; best = id }
     }
-    if (!best) return targetUnreceived ? unknown('target unreceived, no nearer received stand') : blocked('MINE_ROUTE_BLOCKED', '確認済み坑道だけでは目的の枝へ届きません。', 'position_changed')
+    if (!best) return targetUnreceived ? unknown('target unreceived, no nearer received stand') : routeBlocked('no nearer received stand')
     const stepped = await walkPath(ctx, branch, nodes, parents, start, best)
     if (!received(stepped) && (!transientWalk(stepped) || ++retried > 2)) return stepped
   }

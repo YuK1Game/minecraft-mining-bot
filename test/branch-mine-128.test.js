@@ -163,14 +163,18 @@ test('walkLayer advances along received 128x128 corridor floors when the target 
   const feet = { ...landing }
   const walks = []
   const VIEW_RADIUS = 56
-  let breakTargetFloor = false, deepHole = true, filledFloor = false
-  const placed = []
+  let breakTargetFloor = false, deepHole = true, filledFloor = false, gapAt = null
+  const placed = [], gapFilled = new Set()
+  const water = { known: true, name: 'minecraft:water', boundingBox: 'empty', properties: { liquid_depth: 0 }, extra: [] }
   const solidStone = { known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [] }
   const slab = { known: true, name: 'minecraft:cobblestone_slab', boundingBox: 'block', properties: { 'minecraft:vertical_half': 'bottom' }, extra: [] }
   const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
   const getBlock = (x, y, z) => {
     if (Math.hypot(x - feet.x, z - feet.z) > VIEW_RADIUS) return { known: false }
-    if (breakTargetFloor && x === Math.floor(target.x) && z === Math.floor(target.z) && (y === 15 || y === 14 && deepHole)) return filledFloor && y === 15 ? solidStone : air
+    if (breakTargetFloor && x === Math.floor(target.x) && z === Math.floor(target.z) && y === 15) return filledFloor ? solidStone : deepHole ? water : air
+    // The gap runs across the corridor's whole width at x gapAt.x.
+    if (gapAt && x === gapAt.x && excavated.has(`${x},${z}`) && y === 15) return gapFilled.has(z) ? solidStone : air
+    if (gapAt && x === gapAt.x && excavated.has(`${x},${z}`) && y === 14) return air
     if (excavated.has(`${x},${z}`)) {
       if (y === 15) return slab
       if (y === 16 || y === 17) return air
@@ -198,7 +202,7 @@ test('walkLayer advances along received 128x128 corridor floors when the target 
         Object.assign(feet, point)
         return { status: 'completed', serverConfirmed: true }
       },
-      place: async request => { placed.push(request); filledFloor = true; return { status: 'completed', serverConfirmed: true } }
+      place: async request => { placed.push(request); if (gapAt && request.position.x === gapAt.x) gapFilled.add(request.position.z); else filledFloor = true; return { status: 'completed', serverConfirmed: true } }
     }
   }
 
@@ -213,7 +217,7 @@ test('walkLayer advances along received 128x128 corridor floors when the target 
   assert.equal(back.status, 'completed', JSON.stringify(back))
   assert.ok(Math.hypot(feet.x - landing.x, feet.z - landing.z) < 0.5)
 
-  // A received broken target still returns MINE_ROUTE_UNKNOWN without walking.
+  // A received broken target (its floor water) still returns MINE_ROUTE_UNKNOWN without walking.
   Object.assign(feet, { x: target.x + 6, y: target.y, z: target.z })
   breakTargetFloor = true
   const beforeBroken = walks.length
@@ -228,6 +232,17 @@ test('walkLayer advances along received 128x128 corridor floors when the target 
   const filled = await walkLayer(ctx, branch, 'upper', target)
   assert.equal(filled.status, 'completed', JSON.stringify(filled))
   assert.deepEqual(placed.map(p => p.position), [{ x: Math.floor(target.x), y: 15, z: Math.floor(target.z) }])
+  assert.ok(Math.hypot(feet.x - target.x, feet.z - target.z) < 0.5)
+
+  // A pocket two deep across the corridor between the Bot and the target is filled from the near side (live 2026-12-05
+  // 23:55-00:07 JST, the Bot on the far side of a pocket left open at (15307,-57,11518)).
+  Object.assign(feet, { x: target.x + 6, y: target.y, z: target.z })
+  gapAt = { x: Math.floor(target.x) + 3, z: Math.floor(target.z) }
+  const before = placed.length
+  const crossed = await walkLayer(ctx, branch, 'upper', target)
+  assert.equal(crossed.status, 'completed', JSON.stringify(crossed))
+  assert.equal(placed.slice(before).length, 1, JSON.stringify(placed.slice(before)))
+  assert.equal(placed.at(-1).position.x, gapAt.x)
   assert.ok(Math.hypot(feet.x - target.x, feet.z - target.z) < 0.5)
 })
 

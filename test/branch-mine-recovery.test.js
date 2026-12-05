@@ -645,9 +645,9 @@ for (const begun of [false, true]) test(`a step whose approach the walk misses t
   const far=steps.findIndex((p,i)=>i>=mainEnd && p.kind==='branch' && Math.hypot(stepCells(plan,p).approach.x-w.feet().x,stepCells(plan,p).approach.z-w.feet().z)>6)
   w.branch.progress.upper={...w.branch.progress.upper,cursor:far}
   const approach=stepCells(plan,steps[far]).approach,cell={x:Math.floor(approach.x),z:Math.floor(approach.z)}
-  // The floor is gone two deep: no stand, and nothing to fill it on.
+  // The floor is water: no stand, and no hole to fill.
   for(const y of [66,67])w.put({...cell,y},'air')
-  for(const y of [64,65])w.put({...cell,y},'air')
+  w.put({...cell,y:65},'water')
   // Begun: the finish (floor, light, seal) walked to a stand that was filled (live 2026-12-05 22:17-22:58 JST).
   if(begun)w.branch.segmentTask={layer:'upper',stepId:steps[far].id,cursor:far,lobbyOnly:false}
   const codes=[]
