@@ -974,8 +974,10 @@ function buildRuntime (host, initialization) {
     const predictedState = structuredClone(idlePhysicsState)
     return { position, delta: predictedState.velocity, physicsState: predictedState, predictedState, controls, inputFlags, commitPrediction: () => publishControlPrediction({ position, feetPosition: predictedState.position, velocity: predictedState.velocity, onGround: predictedState.onGround, physicsState: predictedState, source: 'client_prediction', serverConfirmed: false }, 'idle_physics') }
   }
+  const serverSilence = require('./runtime/server-silence-watch').watchHost({ host, raw, input: () => inputStream })
   function maintainIdle () {
     if (disposed || disposing || !inputStream || !host.shared.loadingScreenEnded || host.shared.respawnTerrain?.pending) return
+    try { serverSilence.tick() } catch { /* The watch never holds the idle tick. */ }
     if (userBehaviorSleeping || userBehaviorWakePending || userBehaviorSnapshot().sleeping) { stopOrdinaryUserStream(); return }
     publishWalker()
     const state = working()
