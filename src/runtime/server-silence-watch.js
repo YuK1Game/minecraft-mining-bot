@@ -7,8 +7,8 @@
 // verification that never came and the expedition stood still (live 2026-12-06 04:45:57-05:06 JST, right after a
 // cobblestone placed at (15340,15,11489); the same shape at 2026-12-05 19:20, 21:07 and 02:59).
 //
-// The watch reads what only the server changes: block updates and chunks received, the entity table's version, the
-// own position's receipt time and the inventory's revision. While the expedition is wanted and input is being sent,
+// The watch reads what only the server changes: block updates and chunks received, the own position's receipt time,
+// the last correction and the attributes' receipt times. While the expedition is wanted and input is being sent,
 // none of these changing for SILENT_MS ends the process with EXIT_CODE (not 0), so the keep-alive starts it again and
 // the expedition resumes from its saved record. Once per COOLDOWN_MS at most, as the keep-alive counts its restarts.
 const SILENT_MS = 5 * 60000, COOLDOWN_MS = 30 * 60000, CHECK_MS = 5000, EXIT_CODE = 75
@@ -35,13 +35,20 @@ function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, log = 
 }
 
 // The watch on the Host's received state (runtime.js `maintainIdle`).
-function watchHost ({ host, raw, input }) {
+function watchHost ({ host, raw, input, now = Date.now, exit = code => process.exit(code) }) {
   let sentBefore = null
   return createServerSilenceWatch({
-    fingerprint: () => { const w = host.world.stats(), r = raw(); return [w.blockUpdates, w.levelChunks, w.subchunks, host.entities.version?.(), r.positionUpdatedAt, r.health].join('|') },
+    // Only what a packet of the server sets: the entity table's version also moves with the world clock's packet, and
+    // so it kept the first watch from ever firing (live 2026-12-06 05:19-05:35 JST).
+    fingerprint: () => {
+      const w = host.world.stats(), r = raw(), vitals = host.shared.vitals ?? {}
+      const seen = Object.keys(vitals).sort().map(key => vitals[key]?.observedAt ?? '').join(',')
+      return [w.blockUpdates, w.levelChunks, w.subchunks, r.positionUpdatedAt, r.health, host.shared.lastServerCorrection?.receivedAt ?? '', seen].join('|')
+    },
     sending: () => { const sent = input()?.stats().sent; const moving = Number.isFinite(sent) && sentBefore != null && sent > sentBefore; sentBefore = sent; return moving },
-    wanted: () => host.shared.autoWanted === true,
-    leave: code => { Promise.resolve(host.shared.flushDragonCheckpoints?.()).catch(() => {}).finally(() => setTimeout(() => process.exit(code), 500)) },
+    wanted: () => host.shared.autoWanted === true || host.shared.userBehaviorsEnabled === true,
+    leave: code => { Promise.resolve(host.shared.flushDragonCheckpoints?.()).catch(() => {}).finally(() => setTimeout(() => exit(code), 500)) },
+    now,
     log: line => host.log(line, { level: 'WARN', category: 'connection' }), shared: host.shared
   })
 }
