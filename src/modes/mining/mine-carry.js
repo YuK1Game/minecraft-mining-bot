@@ -15,7 +15,9 @@ const RETAIN={cobblestone:64,cobbled_deepslate:16,torch:32,ladder:32,cobblestone
 // Collected materials and miscellaneous surface/building extras are useful in storage,
 // but are not an underground carry requirement. Capacity relief can also bank confirmed spent pickaxes.
 const STORED=/^(?:wheat|carrot|potato|beetroot|melon_slice|apple|sweet_berries|glow_berries|(?:wheat|beetroot|melon|pumpkin)_seeds|beef|porkchop|mutton|chicken|rabbit|cod|salmon|rotten_flesh|poisonous_potato|feather|leather|bone|bone_meal|string|spider_eye|egg|ink_sac|glow_ink_sac|gunpowder|slime_ball|phantom_membrane|rabbit_hide|rabbit_foot|leaf_litter|clay_ball|sand|red_sand|sandstone|netherrack|glass|glass_pane|brick|bricks|bowl|paper|book|vine|lily_pad|sugar_cane|bamboo|cactus|moss_block|moss_carpet|azalea|flowering_azalea|short_grass|tall_grass|fern|large_fern|dead_bush|pink_petals|wildflowers|brown_mushroom|red_mushroom|dandelion|poppy|blue_orchid|allium|azure_bluet|(?:red|orange|white|pink)_tulip|oxeye_daisy|cornflower|lily_of_the_valley|sunflower|lilac|rose_bush|peony|(?:[a-z_]+_)?(?:wool|sapling|leaves|slab|stairs|fence|fence_gate|door|trapdoor|button|pressure_plate|sign|boat|chest_boat|carpet|terracotta|banner))$/
-const FLINT_KEEP_MS=15*60000
+// Arrows are spent in every fight and asked for again: the gravel stays with the Bot for an hour after the last flint need
+// (live 2026-12-05 13:16 JST: 8 gravel banked during the food step, the arrows 31/32 at 13:36 with gravel 0).
+const FLINT_KEEP_MS=60*60000
 const GROUPS=[['planks',32],['log',8],['food',32]]
 // Raw meat is the food not yet cooked: it is kept with the food, up to the food's own count, not banked. Banked as an
 // extra, 44 pieces lay in the mine's large chest (mutton 17, beef 7, porkchop 9, chicken 11 at (15279, 32, 11552)) while
@@ -57,7 +59,7 @@ function constructionKeep(ctx,branch,layer,{waterguard=true}={}){
   const keep={...RETAIN,...Object.fromEntries(Object.entries(needs).map(([name,n])=>[name,Math.max(n,RETAIN[name]??0)]))}
   // Gravel is kept while flint is wanted: banked at 12:10 with the cargo, the flint for the last two arrows had nothing
   // to be sifted from (live 2026-12-05 12:10-12:40 JST, flint-sift.js).
-  const flintAt=ctx.shared?.flintWantedAt,now=(ctx.now??Date.now)()
+  const flintAt=ctx.shared?.flintWantedAt,now=Date.now()
   if(Number.isFinite(flintAt) && now-flintAt<FLINT_KEEP_MS)keep.gravel=Math.max(keep.gravel??0,64)
   return waterguard ? waterguardKeep(ctx.memory?.early?.waterguard,keep) : keep
 }

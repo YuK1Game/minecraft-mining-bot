@@ -29,6 +29,8 @@ test('gravel banked in the layer chest is fetched for flint, and the Bot climbs 
   const p=pair.positions[0]
   w.ctx.shared.playerChestMemory={seen:new Map([[`${p.x},${p.y},${p.z}`,slots('gravel',18)]])}
   assert.deepEqual(storedLayer(w.ctx,w.branch,'gravel'),{layer:'upper',stored:18})
+  // An order met but left open (live 13:36-13:43 JST: coal 1/1, no delivered) does not hold the trip.
+  w.branch.request={resource:'coal',targetHeld:1,layer:'upper',requester:'early'}
   let out=null
   for(let i=0;i<60;i++){out=await fetchMine(w.ctx,{name:'gravel',target:16});if(out?.result?.code==='MINE_FETCH_DONE' || !out)break}
   assert.equal(out?.result?.code,'MINE_FETCH_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
@@ -37,9 +39,9 @@ test('gravel banked in the layer chest is fetched for flint, and the Bot climbs 
   assert.equal(await fetchMine(w.ctx,{name:'gravel',target:32}),null,'read once per deposit revision')
 })
 
-test('no trip while the mine works an order of its own; gravel is kept from deposits while flint is wanted',t=>{
+test('no trip while the mine sweeps; gravel is kept from deposits while flint is wanted',t=>{
   const w=createMineWorld(t)
-  w.branch.request={resource:'raw_iron',targetHeld:5,layer:'upper'}
+  w.branch.request={resource:'raw_gold',targetHeld:5,layer:'upper',sweep:true}
   return fetchMine(w.ctx,{name:'gravel',target:16}).then(out=>{
     assert.equal(out,null)
     assert.equal(constructionKeep(w.ctx,w.branch,'upper',{waterguard:false}).gravel,undefined)

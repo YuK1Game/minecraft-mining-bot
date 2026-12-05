@@ -381,7 +381,7 @@ function createDragonSupplies (ctx) {
     // searched (flint-sift.js). The gravel carried went to the chests with the mine's cargo, and the Bot walked six
     // surface cells out of reach for flint with 18 gravel in a chest (live 2026-12-05 12:10-12:40 JST, 「arrow 30/32 ← flint 0/1」).
     // The gravel carried stays out of the mine's deposits while flint is wanted (mine-carry.js `constructionKeep`).
-    if (name === 'flint') ctx.shared.flintWantedAt = (ctx.now ?? Date.now)()
+    if (name === 'flint') ctx.shared.flintWantedAt = Date.now()
     if (name === 'flint' && held('gravel') < 1) {
       const gravel = await require('./dragon-stored-items').takeStored(ctx, 'gravel', SIFT_GRAVEL, { held, bank, pending, inMine: mining.enabled(ctx) && insideMine(ctx, branch) })
       if (gravel) return gravel

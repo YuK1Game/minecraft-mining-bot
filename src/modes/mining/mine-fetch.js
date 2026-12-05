@@ -44,8 +44,10 @@ async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
   const branch = ctx.memory?.early?.mine?.branch
   if (!branch?.plan || branch.retiring || !ctx.minePorts?.storage?.withdraw || ctx.runtime.raw()?.dimension !== 'overworld') return null
   const request = branch.request
-  // Never while the mine works an order or a vein of its own.
-  if (branch.vein || branch.segmentTask || request && request.delivered !== true) return null
+  // Never while the mine works a vein, a section or a sweep of its own. An order left open is no bar: a coal order met
+  // (coal 1/1) but never marked delivered kept the trip from the 8 gravel in the upper room while the arrows waited on
+  // flint (live 2026-12-05 13:36-13:43 JST, request {coal, targetHeld 1} with no delivered).
+  if (branch.vein || branch.segmentTask || request?.sweep === true && request.delivered !== true) return null
   const trip = ctx.shared?.mineFetch
   const inside = insideMine(ctx, branch)
   if (count(ctx, name) >= target || trip?.done === true) {
