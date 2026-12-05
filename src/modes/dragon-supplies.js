@@ -569,7 +569,8 @@ function createDragonSupplies (ctx) {
       return out
     }
     else if (SOURCES[name] || MOBS[name]) {
-      const returning = await mining.beforeSurfaceSupply(ctx)
+      // Obsidian is looked for from the mine's deepest layer (mine-descend.js): the Bot is not taken out of the mine for it.
+      const returning = name === 'obsidian' && mining.enabled(ctx) && insideMine(ctx, branch) ? null : await mining.beforeSurfaceSupply(ctx)
       if (returning) return returning
       await collect(ctx, name)
     }

@@ -4,7 +4,7 @@ const { createBuildWalk } = require('./player-build-walk')
 const { recordedFloors } = require('./player-tunnel-exit')
 const { standable } = require('./house/house-steps')
 
-const DEPTH = { raw_iron: 16, coal: 48, raw_gold: -16, redstone: -48, diamond: -48, obsidian: -50 }
+const DEPTH = { raw_iron: 16, coal: 48, raw_gold: -16, redstone: -48, diamond: -48, obsidian: -55 }
 const DIRECTIONS = [[1, 0], [0, 1], [-1, 0], [0, -1]]
 // The short dig routes of the mine. `greed` leans the search toward the target (movement/build-route.js): through
 // rock one step costs about eleven (two blocks mined), and with the plain distance as its guide the search spread

@@ -404,6 +404,11 @@ async function collect (ctx, name) {
       const found = near.length ? near : findCells(ctx, lake, 32, 6)
       const seen = rememberLava(ctx, found)
       if (await coolLava(ctx, found)) return
+      // No lava in reach: down the mine's shaft to its deepest layer, at lava level, before digging stairs here.
+      if (!found.length) {
+        const mining = require('./mining/mine-controller')
+        if (mining.enabled(ctx) && await mining.descendMine(ctx, { why: 'obsidian' })) return
+      }
       // Lava seen before and far off: the Bot goes over it and digs down there, rather than down where it stands. The
       // descents went down and came back up three times with no lava found (live 2026-12-05 17:59, 18:46, 19:44 JST).
       const feet = ctx.getFeet()
