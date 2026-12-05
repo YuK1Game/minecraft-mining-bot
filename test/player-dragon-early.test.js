@@ -124,29 +124,6 @@ test('cooled obsidian requires dry high ground and a verified bucket exchange be
   assert.equal(inventory[0].name, 'minecraft:water_bucket')
 })
 
-test('lava in a cave with no stand two out is cooled from the bank beside it, the water poured at the feet', async () => {
-  const { coolLava } = require('../src/modes/dragon-early-quarry')
-  const id = (x, y, z) => [x, y, z].join(',')
-  const world = new Map(), block = (name, box, more) => ({ known: true, name: 'minecraft:' + name, boundingBox: box, properties: more, extra: [] })
-  const getBlock = (x, y, z) => world.get(id(x, y, z)) ?? block('deepslate', 'block')
-  // A source in a cave at y -56: open above, deepslate round it, one cell of air over the bank to the east, nothing
-  // two out to stand on (live 2026-12-06 02:12-02:34 JST: sixteen sources seen and none chosen).
-  world.set('10,-56,0', block('lava', 'empty', { liquid_depth: 0 }))
-  for (const y of [-55, -54]) { world.set(id(10, y, 0), block('air', 'empty')); world.set(id(11, y, 0), block('air', 'empty')) }
-  const inventory = [{ name: 'minecraft:water_bucket', slot: 0, count: 1 }]
-  let poured = null
-  const ctx = {
-    memory: { early: {} }, cancelled: () => false, shared: {},
-    runtime: { inventory: () => observed(inventory) }, getBlock, getFeet: () => ({ x: 11.5, y: -55, z: 0.5 }),
-    supplies: { waterAt: async at => { poured = at; return { done: true } } }
-  }
-  assert.equal(await coolLava(ctx, [{ x: 10, y: -56, z: 0 }]), true)
-  const pond = ctx.memory.early.mine.pond
-  assert.deepEqual(pond.stand, { x: 11, y: -55, z: 0 })
-  assert.deepEqual(pond.water, { x: 11, y: -55, z: 0 })
-  assert.deepEqual(poured, { x: 11, y: -56, z: 0 })
-})
-
 test('when no ore is exposed the mineral search returns to the recorded stairs of the same Realm', async () => {
   const { searchMine } = require('../src/modes/dragon-early-quarry')
   const scope = { profile: 'test', realm: { id: '42' }, dimension: 'overworld' }
@@ -552,7 +529,9 @@ test('a lava basin whose stand was not reached three times is not chosen again; 
   }
 })
 
-test('lava right beside the feet is cooled by water poured where the Bot stands', async () => {
+// Live 2026-12-06 03:23:54-03:24:04 JST: standing on the bank, the water poured at the feet pushed the Bot into the
+// lava beside it. Lava beside the feet with no stand one up and two out is not cooled from where the Bot stands.
+test('lava right beside the feet is not cooled by water poured where the Bot stands', async () => {
   const { coolLava } = require('../src/modes/dragon-early-quarry')
   const block = (name, box = 'block') => ({ known: true, name: 'minecraft:' + name, boundingBox: box, properties: name === 'lava' ? { liquid_depth: 0 } : {}, extra: [] })
   const world = new Map([['5,-55,0', block('lava', 'empty')], ['4,-55,0', block('deepslate')]])
@@ -564,36 +543,41 @@ test('lava right beside the feet is cooled by water poured where the Bot stands'
     getFeet: () => ({ x: 4.5, y: -54.02, z: 0.5 }),
     supplies: { waterAt: async cell => { poured.push(cell) } }
   }
-  // Feet received a hair under the block's top (live 2026-12-05 21:22-21:45 JST, client y -52.4 for the eye).
-  assert.equal(await coolLava(ctx, []), true)
-  assert.deepEqual(poured, [{ x: 4, y: -55, z: 0 }])
-  assert.deepEqual(ctx.memory.early.mine.pond.lava, { x: 5, y: -55, z: 0 })
+  assert.equal(await coolLava(ctx, [{ x: 5, y: -55, z: 0 }]), false)
+  assert.deepEqual(poured, [])
+  assert.equal(ctx.memory.early.mine.pond, undefined)
+  // A pour at the feet saved before is dropped.
+  ctx.memory.early.mine.pond = { bank: { x: 4, y: -55, z: 0 }, stand: { x: 4, y: -54, z: 0 }, water: { x: 4, y: -54, z: 0 }, lava: { x: 5, y: -55, z: 0 }, waits: 0, here: true }
+  assert.equal(await coolLava(ctx, []), false)
+  assert.deepEqual(poured, [])
+  assert.equal(ctx.memory.early.mine.pond, undefined)
 })
 
 test('a basin whose water is never poured is left after three pours or three minutes', async () => {
   const { coolLava } = require('../src/modes/dragon-early-quarry')
   const block = (name, box = 'block') => ({ known: true, name: 'minecraft:' + name, boundingBox: box, properties: name === 'lava' ? { liquid_depth: 0 } : {}, extra: [] })
-  const world = new Map([['5,-55,0', block('lava', 'empty')], ['4,-55,0', block('deepslate')]])
+  const world = new Map([['5,-55,0', block('lava', 'empty')], ['4,-55,0', block('deepslate')], ['3,-54,0', block('deepslate')]])
   const poured = [], said = []
   let clock = 1000
   const ctx = {
     memory: { early: { mine: {} } }, cancelled: () => false, shared: {}, log: line => said.push(line), now: () => clock,
     runtime: { inventory: () => observed([{ name: 'minecraft:water_bucket', slot: 0, count: 1 }]) },
     getBlock: (x, y, z) => world.get(`${x},${y},${z}`) ?? (y < -55 ? block('deepslate') : block('air', 'empty')),
-    getFeet: () => ({ x: 4.5, y: -54, z: 0.5 }),
+    getFeet: () => ({ x: 3.5, y: -53, z: 0.5 }),
     supplies: { waterAt: async cell => { poured.push(cell) } }
   }
   // Live 2026-12-05 21:35-22:00 JST: chosen once, then nothing poured, logged or moved for 25 minutes.
-  for (let i = 0; i < 3; i++) assert.equal(await coolLava(ctx, []), true)
+  const lava = [{ x: 5, y: -55, z: 0 }]
+  for (let i = 0; i < 3; i++) assert.equal(await coolLava(ctx, lava), true)
   assert.equal(poured.length, 3)
-  assert.equal(await coolLava(ctx, []), false)
+  assert.equal(await coolLava(ctx, lava), false)
   assert.equal(ctx.memory.early.mine.pond, undefined)
   assert.ok(said.some(line => line.includes('別の溶岩を探します')), said.join('\n'))
-  assert.equal(await coolLava(ctx, []), false, 'the same lava is not taken up again at once')
+  assert.equal(await coolLava(ctx, lava), false, 'the same lava is not taken up again at once')
 
   // A pond that waits without pouring (its water cell not air) ends after three minutes.
   clock += 30 * 60000
-  ctx.memory.early.mine = { pond: { bank: { x: 4, y: -55, z: 0 }, stand: { x: 4, y: -54, z: 0 }, water: { x: 4, y: -54, z: 0 }, lava: { x: 5, y: -55, z: 0 }, waits: 0, attempt: { empty: 0, filled: 1 } } }
+  ctx.memory.early.mine = { pond: { bank: { x: 4, y: -55, z: 0 }, stand: { x: 3, y: -53, z: 0 }, water: { x: 4, y: -54, z: 0 }, lava: { x: 5, y: -55, z: 0 }, waits: 0, attempt: { empty: 0, filled: 1 } } }
   world.set('4,-54,0', block('cobblestone'))
   assert.equal(await coolLava(ctx, []), true)
   clock += 3 * 60000 + 1

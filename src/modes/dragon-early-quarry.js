@@ -103,6 +103,8 @@ async function searchMine (ctx, name) {
 async function coolLava (ctx, sources) {
   const checkpoint = ctx.memory.early.mine ??= {}
   let pond = checkpoint.pond
+  // A pour at the feet chosen before that shape was taken out is dropped (see the search below).
+  if (pond?.here && !pond.placed) { delete checkpoint.pond; pond = undefined }
   const get = at => ctx.getBlock(at.x, at.y, at.z)
   const held = name => ctx.runtime.inventory().items.find(i => i.name === 'minecraft:' + name && i.count > 0)
   const count = name => ctx.runtime.inventory().items.reduce((sum, i) => sum + (i.name === 'minecraft:' + name ? i.count : 0), 0)
@@ -121,41 +123,22 @@ async function coolLava (ctx, sources) {
     const origin = ctx.shared.playerHouse?.origin
     const now = (ctx.now ?? Date.now)()
     const bad = (checkpoint.badLava ?? []).filter(p => p.until > now)
-    // Two shapes, the second only when no lava has the first: a stand one block up and two out, the water poured on the
-    // bank between; or the bank itself stood on, the water poured at the feet and running over the edge onto the lava.
-    // Sixteen lava sources were seen in the mine's caves and none had the first shape: the Bot went from one to the
-    // next and up to the surface between, obsidian 0/10 for twenty minutes (live 2026-12-06 02:12-02:34 JST).
-    for (const side of [false, true]) {
-      for (const lava of sources) {
-        if (!lake(get(lava)) || origin && distance(origin, lava) < 20 || !air(get({ ...lava, y: lava.y + 1 }))) continue
-        if (bad.some(p => distance(p, lava) <= 4)) continue
-        for (const [dx, dz] of DIRECTIONS) {
-          const bank = { x: lava.x + dx, y: lava.y, z: lava.z + dz }
-          const stand = side ? { ...bank, y: lava.y + 1 } : { x: lava.x + 2 * dx, y: lava.y + 2, z: lava.z + 2 * dz }
-          const water = { ...bank, y: bank.y + 1 }
-          if (safeBank(get(bank)) && standable(ctx.getBlock, stand.x, stand.y, stand.z) && air(get(water))) {
-            pond = { bank, stand, water, lava: { x: lava.x, y: lava.y, z: lava.z }, waits: 0, ...(side ? { here: true } : {}) }
-            break
-          }
+    // Only a stand one block up and two out, the water poured on the bank between: the water stays below the feet.
+    // Standing on the bank itself with the water poured at the feet, the flow pushed the Bot into the lava beside it,
+    // dead in five seconds (live 2026-12-06 03:23:54-03:24:04 JST, stand (15421,-54,11499), lava (15420,-55,11499)).
+    for (const lava of sources) {
+      if (!lake(get(lava)) || origin && distance(origin, lava) < 20 || !air(get({ ...lava, y: lava.y + 1 }))) continue
+      if (bad.some(p => distance(p, lava) <= 4)) continue
+      for (const [dx, dz] of DIRECTIONS) {
+        const bank = { x: lava.x + dx, y: lava.y, z: lava.z + dz }
+        const stand = { x: lava.x + 2 * dx, y: lava.y + 2, z: lava.z + 2 * dz }
+        const water = { ...bank, y: bank.y + 1 }
+        if (safeBank(get(bank)) && standable(ctx.getBlock, stand.x, stand.y, stand.z) && air(get(water))) {
+          pond = { bank, stand, water, lava: { x: lava.x, y: lava.y, z: lava.z }, waits: 0 }
+          break
         }
-        if (pond) break
       }
       if (pond) break
-    }
-    // Lava right beside the feet and a water bucket in hand: the water is poured where the Bot stands, on the block
-    // under it, and flows onto the lava beside. Beside a basin every way out was 「Lava traversal is unsupported」 and
-    // the Bot stood seven minutes with obsidian 4/10 (live 2026-12-05 21:22-21:29 JST, feet (15486,-54,11477)).
-    const feetAt = ctx.getFeet?.()
-    if (!pond && feetAt && held('water_bucket')) {
-      // Feet received a hair under the block's top (-54.02 on a block whose top is -54) are on that block, not in it.
-      const at = { x: Math.floor(feetAt.x), y: Math.floor(feetAt.y + 0.05), z: Math.floor(feetAt.z) }, under = { x: at.x, y: at.y - 1, z: at.z }
-      const beside = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
-        .flatMap(([dx, dz]) => [0, -1].map(dy => ({ x: at.x + dx, y: at.y + dy, z: at.z + dz })))
-        .find(cell => lake(get(cell)) && !bad.some(p => distance(p, cell) <= 4))
-      if (beside && safeBank(get(under)) && air(get(at))) {
-        pond = { bank: under, stand: at, water: at, lava: beside, waits: 0, here: true }
-        ctx.log?.(`プレイヤーモード: すぐ横に溶岩 (${beside.x}, ${beside.y}, ${beside.z}) があるため、足元に水を置いて黒曜石にします`)
-      }
     }
     if (!pond) return false
     checkpoint.pond = pond
