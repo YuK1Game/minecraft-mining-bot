@@ -17,6 +17,8 @@ const DIRECTIONS = [[1, 0], [0, 1], [-1, 0], [0, -1]]
 const limits = { pad: 4, rise: 3, maxNodes: 550, maxMs: 200, greed: 8, allowShaft: false, blocks: 0 }
 // Every heading of the mine failed from one cell: nothing is planned from that cell again.
 const HEADINGS = 4
+// A lava basin whose stand was not reached is not chosen again for BAD_LAVA_MS; a stand further than LEG_M is dug to a leg at a time.
+const BAD_LAVA_MS = 20 * 60000, LEG_M = 10
 const point = p => ({ x: Math.floor(p.x), y: Math.floor(p.y + 0.001), z: Math.floor(p.z) })
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
@@ -114,8 +116,11 @@ async function coolLava (ctx, sources) {
   }
   if (!pond) {
     const origin = ctx.shared.playerHouse?.origin
+    const now = (ctx.now ?? Date.now)()
+    const bad = (checkpoint.badLava ?? []).filter(p => p.until > now)
     for (const lava of sources) {
       if (!lake(get(lava)) || origin && distance(origin, lava) < 20 || !air(get({ ...lava, y: lava.y + 1 }))) continue
+      if (bad.some(p => distance(p, lava) <= 4)) continue
       for (const [dx, dz] of DIRECTIONS) {
         const bank = { x: lava.x + dx, y: lava.y, z: lava.z + dz }
         const stand = { x: lava.x + 2 * dx, y: lava.y + 2, z: lava.z + 2 * dz }
@@ -162,15 +167,28 @@ async function coolLava (ctx, sources) {
       if (distance(here, pond.stand) > 16) went = await ctx.hands.approach(pond.stand, 10)
       else went = await ctx.hands.walk({ x: pond.stand.x + 0.5, y: pond.stand.y, z: pond.stand.z + 0.5 })
     } catch { went = false }
-    // Underground the walk finds no way through the rock: dig and stack to the stand.
+    // Underground the walk finds no way through the rock: dig and stack to the stand. A stand far off is dug to a leg
+    // at a time: the whole way of 38 m ended on the search's limit every time, and the same stand was chosen again
+    // after each 「別の溶岩を探します」 (live 2026-12-05 21:05-21:12 JST, 42 times, stand (15484,-53,11480)).
     if (!went && !ctx.cancelled() && typeof ctx.hands?.block === 'function') {
       try {
         const walk = createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared.playerHouse, log: ctx.log })
-        went = (await walk(pond.stand, { done: cell => same(cell, pond.stand), aborted: ctx.cancelled }))?.ok === true
+        const span = Math.hypot(pond.stand.x - here.x, pond.stand.z - here.z)
+        if (span > LEG_M) {
+          const k = LEG_M / span
+          const leg = { x: Math.round(here.x + (pond.stand.x - here.x) * k), y: Math.abs(here.y - pond.stand.y) <= 3 ? pond.stand.y : here.y, z: Math.round(here.z + (pond.stand.z - here.z) * k) }
+          const out = await walk(leg, { done: cell => Math.hypot(cell.x - leg.x, cell.z - leg.z) <= 1.5 && Math.abs(cell.y - leg.y) <= 2, aborted: ctx.cancelled })
+          went = out?.ok === true
+          if (went) { pond.missed = 0; return true }
+        } else {
+          went = (await walk(pond.stand, { done: cell => same(cell, pond.stand), aborted: ctx.cancelled }))?.ok === true
+        }
       } catch { went = false }
     }
     if (!ctx.cancelled() && !went && !same(point(ctx.getFeet()), pond.stand) && !pond.placed && (pond.missed = (pond.missed ?? 0) + 1) >= 3) {
       ctx.log?.(`プレイヤーモード: 溶岩を冷やす足場 (${pond.stand.x}, ${pond.stand.y}, ${pond.stand.z}) へ3回続けて行けなかったため、別の溶岩を探します`)
+      const now = (ctx.now ?? Date.now)()
+      checkpoint.badLava = [...(checkpoint.badLava ?? []).filter(p => p.until > now), { ...pond.lava, until: now + BAD_LAVA_MS }].slice(-16)
       delete checkpoint.pond
       return false
     }

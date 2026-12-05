@@ -495,3 +495,34 @@ test('a place the obsidian search gave up on twice is left by a 64 m trip', asyn
   assert.equal(Math.hypot(trips[0].x, trips[0].z) >= 60, true)
   assert.ok(logs.some(line => line.includes('64m 離れた')))
 })
+
+test('a lava basin whose stand was not reached three times is not chosen again; a far stand is dug to a leg at a time', async () => {
+  const { coolLava } = require('../src/modes/dragon-early-quarry')
+  const buildWalk = require('../src/modes/player-build-walk')
+  const original = buildWalk.createBuildWalk
+  const legs = []
+  let ok = false
+  buildWalk.createBuildWalk = () => async target => { legs.push(target); return { ok } }
+  delete require.cache[require.resolve('../src/modes/dragon-early-quarry')]
+  const quarry = require('../src/modes/dragon-early-quarry')
+  try {
+    const block = (name, box = 'block') => ({ known: true, name: 'minecraft:' + name, boundingBox: box, properties: name === 'lava' ? { liquid_depth: 0 } : {}, extra: [] })
+    const getBlock = (x, y, z) => x === 30 && y === -55 && z === 0 ? block('lava', 'empty') : y <= -55 || y === -54 && x !== 30 && x !== 31 ? block('stone') : block('air', 'empty')
+    const ctx = {
+      memory: { early: { mine: {} } }, cancelled: () => false, shared: {}, log: () => {}, now: () => 1000,
+      runtime: { inventory: () => observed([{ name: 'minecraft:water_bucket', slot: 0, count: 1 }]) },
+      getBlock, getFeet: () => ({ x: 0.5, y: -54, z: 0.5 }),
+      hands: { approach: async () => false, walk: async () => false, block: () => null }
+    }
+    const lava = { x: 30, y: -55, z: 0 }
+    assert.equal(await quarry.coolLava(ctx, [lava]), true)
+    assert.ok(ctx.memory.early.mine.pond)
+    assert.ok(Math.hypot(legs[0].x, legs[0].z) <= 11, JSON.stringify(legs[0]))
+    await quarry.coolLava(ctx, [lava]); await quarry.coolLava(ctx, [lava])
+    assert.equal(ctx.memory.early.mine.pond, undefined)
+    assert.equal(await quarry.coolLava(ctx, [lava]), false, 'the same basin is not chosen again')
+  } finally {
+    buildWalk.createBuildWalk = original
+    delete require.cache[require.resolve('../src/modes/dragon-early-quarry')]
+  }
+})
