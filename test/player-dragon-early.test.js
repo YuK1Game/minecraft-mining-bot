@@ -428,3 +428,21 @@ test('a fulfilled cobblestone mine order under base_finish closes immediately an
   assert.match((await runDragonEarly(ctx)).reason, /採掘場の入口へ戻り/)
   assert.equal(left, 1)
 })
+
+test('a remembered lava basin far below with no water of ours is forgotten and the search goes on', async () => {
+  const { coolLava } = require('../src/modes/dragon-early-quarry')
+  const pond = { bank: { x: 1, y: -55, z: 0 }, stand: { x: 0, y: -53, z: 0 }, water: { x: 1, y: -54, z: 0 }, lava: { x: 2, y: -55, z: 0 }, waits: 0 }
+  const logs = []
+  let approached = 0
+  const ctx = {
+    memory: { early: { mine: { pond } } }, cancelled: () => false, shared: {}, log: line => logs.push(line),
+    runtime: { inventory: () => observed([{ name: 'minecraft:water_bucket', slot: 0, count: 1 }]) },
+    getBlock: (x, y) => ({ known: true, name: y === -54 && x === 0 ? 'minecraft:deepslate' : 'minecraft:air', boundingBox: y === -54 && x === 0 ? 'block' : 'empty', extra: [] }),
+    getFeet: () => ({ x: 0.5, y: 66, z: 0.5 }),
+    hands: { approach: async () => { approached++; return false } }
+  }
+  assert.equal(await coolLava(ctx, []), false)
+  assert.equal(ctx.memory.early.mine.pond, undefined)
+  assert.equal(approached, 0)
+  assert.ok(logs.some(line => line.includes('下りながら溶岩を探し直します')))
+})

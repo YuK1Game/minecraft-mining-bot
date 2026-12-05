@@ -132,10 +132,27 @@ async function coolLava (ctx, sources) {
   }
   const here = point(ctx.getFeet())
   if (!same(here, pond.stand)) {
+    // A basin far above or below, with no water of ours in it yet, is forgotten: the search goes down again and cools
+    // the lava it finds there. The Bot filled its bucket on the surface and then stood still for eleven minutes, the
+    // walk to a stand 120 blocks below ending at once on every tick with nothing said (live 2026-12-05 17:45-17:56
+    // JST, feet (15369,66,11631), stand (15370,-53,11632)).
+    if (!pond.placed && Math.abs(here.y - pond.stand.y) > 8) {
+      ctx.log?.(`プレイヤーモード: 覚えていた溶岩 (${pond.lava.x}, ${pond.lava.y}, ${pond.lava.z}) は高さが ${Math.abs(here.y - pond.stand.y)} ブロック離れているため、下りながら溶岩を探し直します`)
+      delete checkpoint.pond
+      return false
+    }
     // Refill trips can end away from the basin. Approach the remembered *dry*
     // stand, never the source cell or the obsidian above the lava lake.
-    if (distance(here, pond.stand) > 16) await ctx.hands.approach(pond.stand, 10)
-    else await ctx.hands.walk({ x: pond.stand.x + 0.5, y: pond.stand.y, z: pond.stand.z + 0.5 })
+    let went = false
+    try {
+      if (distance(here, pond.stand) > 16) went = await ctx.hands.approach(pond.stand, 10)
+      else went = await ctx.hands.walk({ x: pond.stand.x + 0.5, y: pond.stand.y, z: pond.stand.z + 0.5 })
+    } catch { went = false }
+    if (!ctx.cancelled() && !went && !same(point(ctx.getFeet()), pond.stand) && !pond.placed && (pond.missed = (pond.missed ?? 0) + 1) >= 3) {
+      ctx.log?.(`プレイヤーモード: 溶岩を冷やす足場 (${pond.stand.x}, ${pond.stand.y}, ${pond.stand.z}) へ3回続けて行けなかったため、別の溶岩を探します`)
+      delete checkpoint.pond
+      return false
+    }
     return true
   }
   if (!pond.placed) {
