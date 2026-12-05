@@ -422,6 +422,27 @@ async function collect (ctx, name) {
       }
     }
     if (await searchMine(ctx, name)) return
+    // A place the mine's search has given up on twice within ten minutes is left by a long trip, not by the short
+    // walks of the search for another place: those ended five steps off, the search gave up again there and the walk
+    // came back, every few seconds (live 2026-12-05 20:00-20:03 JST, (15329,10,11444) by a pool, 29 times).
+    const feet = ctx.getFeet()
+    if (name === 'obsidian' && feet && typeof ctx.travelTo === 'function' && ctx.runtime.raw().dimension === 'overworld') {
+      const at = (ctx.now ?? Date.now)()
+      const state = ctx.memory.early.mine ??= {}
+      const gaveUp = (state.gaveUp ?? []).filter(p => at - p.at < 10 * 60000)
+      const here = gaveUp.filter(p => Math.hypot(p.x - feet.x, p.z - feet.z) <= 16)
+      gaveUp.push({ x: Math.floor(feet.x), z: Math.floor(feet.z), at })
+      state.gaveUp = gaveUp.slice(-12)
+      if (here.length >= 1) {
+        const turn = state.leaveTurn = ((state.leaveTurn ?? 0) + 1) % 4
+        const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][turn]
+        const destination = { x: Math.floor(feet.x) + dx * 64, z: Math.floor(feet.z) + dz * 64 }
+        state.gaveUp = []
+        ctx.log?.(`プレイヤーモード: ここ (${Math.floor(feet.x)}, ${Math.floor(feet.y)}, ${Math.floor(feet.z)}) のまわりでは ${name} を探して掘り進めないため、64m 離れた (${destination.x}, ${destination.z}) へ移ってから探します`)
+        try { await ctx.travelTo({ destination }, { aborted: ctx.cancelled }) } catch {}
+        return
+      }
+    }
   }
   await explore(ctx, name)
 }

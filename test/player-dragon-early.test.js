@@ -476,3 +476,22 @@ test('lava seen while obsidian is wanted is remembered, once per place, and forg
   blocks.set('10,-55,4', { known: true, name: 'minecraft:obsidian' })
   assert.deepEqual(rememberLava(ctx, []), [{ x: 40, y: -40, z: 4 }])
 })
+
+test('a place the obsidian search gave up on twice is left by a 64 m trip', async () => {
+  const { collect } = require('../src/modes/dragon-supply-gather')
+  const trips = [], logs = []
+  const ctx = {
+    memory: { early: { mine: {} } }, shared: {}, cancelled: () => false, log: line => logs.push(line), now: () => 1000,
+    runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => observed([]) },
+    getFeet: () => ({ x: 0.5, y: 10, z: 0.5 }), getBlock: () => ({ known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [] }),
+    hands: { walk: async () => false, approach: async () => false },
+    travelTo: async ({ destination }) => { trips.push(destination) }
+  }
+  // Every heading from here already failed (dragon-early-quarry.js `searchMine`), and the search gave up 3 m off before.
+  ctx.memory.early.mine.stuck = { key: '0,10,0,-1', count: 4 }
+  ctx.memory.early.mine.gaveUp = [{ x: 3, z: 0, at: 500 }]
+  await collect(ctx, 'obsidian')
+  assert.equal(trips.length, 1, logs.join('\n'))
+  assert.equal(Math.hypot(trips[0].x, trips[0].z) >= 60, true)
+  assert.ok(logs.some(line => line.includes('64m 離れた')))
+})
