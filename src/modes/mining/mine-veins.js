@@ -180,14 +180,20 @@ function sectionOre (ctx,branch,sections,request,{allOres}) {
 // them: the mine stood 25 minutes at one spot beside an open pocket, every look 「鉱脈の処理が止まっています
 // （code=MINE_WALK_REFUSED・理由=No safe route found）」 (live 2026-12-03 10:15-10:40 JST, (15363,49,11506)). An open
 // pocket beside a lit corridor costs less than the mine standing still.
-const RESTORE_TRIES=3,UNREACHED=new Set(['MINE_WALK_REFUSED','MINE_POSITION_UNCONFIRMED','MINE_FINISH_STAND_UNAVAILABLE'])
+const RESTORE_TRIES=3,RESTORE_MISS_MS=20000,UNREACHED=new Set(['MINE_WALK_REFUSED','MINE_POSITION_UNCONFIRMED','MINE_FINISH_STAND_UNAVAILABLE'])
 async function restoreVein (ctx,branch) {
   const vein=branch.vein
   if(!vein)return {...results.completed('MINE_VEIN_CLOSED'),serverConfirmed:true}
   const unclosed=()=>vein.opened.filter(p=>!veinCellClosed(at(ctx,p))).length,before=unclosed()
   const out=await restoreVeinOnce(ctx,branch)
   if(received(out) || !live(ctx) || branch.vein!==vein)return out
-  if(!UNREACHED.has(out?.code) || unclosed()<before){delete vein.unreached;return out}
+  if(unclosed()<before){delete vein.unreached;delete vein.missAt;return out}
+  // Any other answer that closed nothing counts as well, once in RESTORE_MISS_MS (looks two seconds apart are one
+  // try): the return walked to the corridor and its finish waited 「MINE_FLOOR_OR_CLEARANCE_UNCONFIRMED」 for nine
+  // minutes beside a lapis pocket (live 2026-12-05 23:09-23:18 JST, (15313,-57,11489)).
+  const at0=Date.now()
+  if(!UNREACHED.has(out?.code) && at0-(vein.missAt??0)<RESTORE_MISS_MS)return out
+  vein.missAt=at0
   vein.unreached=(vein.unreached??0)+1
   if(vein.unreached<RESTORE_TRIES)return out
   // What is in reach is filled from where the Bot stands before the pocket is left: a lapis taken from under a branch
@@ -198,7 +204,7 @@ async function restoreVein (ctx,branch) {
     if(veinCellClosed(at(ctx,p)))continue
     await fillCell(ctx,branch,p,'vein_left')
   }
-  ctx.log?.(`採掘場: 鉱脈跡へ ${RESTORE_TRIES} 回続けて歩けなかったため、${unclosed()} マスを開けたまま埋戻しを終えます（${out.code}${out.detail?`・${String(out.detail).slice(0,60)}`:''}）`)
+  ctx.log?.(`採掘場: 鉱脈跡の埋戻しが ${RESTORE_TRIES} 回続けて進まなかったため、${unclosed()} マスを開けたまま埋戻しを終えます（${out.code}${out.detail?`・${String(out.detail).slice(0,60)}`:''}）`)
   delete branch.vein
   if(!await save(ctx,branch))return blocked('MINE_CHECKPOINT','鉱脈の埋戻し結果を保存します。','owner_released')
   return {...results.completed('MINE_VEIN_LEFT_OPEN'),serverConfirmed:true}

@@ -29,6 +29,14 @@ const RELEASES = [
     delete mine.lavaHint
     return 'lavaHint'
   },
+  // A pocket of a vein not closed: the next answer that closes nothing leaves it open (mine-veins.js restoreVein).
+  function minePocket (record) {
+    const vein = record?.early?.mine?.branch?.vein
+    if (!vein) return null
+    vein.unreached = Math.max(vein.unreached ?? 0, 2)
+    delete vein.missAt
+    return 'vein'
+  },
   // The step of the mine that the walk did not reach: the next look counts it as missed until it is skipped
   // (mine-controller.js stepLayer, APPROACH_MISSES).
   function mineApproach (record) {

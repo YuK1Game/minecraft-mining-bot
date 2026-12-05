@@ -153,5 +153,25 @@ test('a pocket the Bot cannot walk back to is left open after three refused walk
   assert.equal(outs.at(-1).status, 'completed')
   assert.ok(codes.slice(-4, -1).every(code => /^MINE_(?:WALK_REFUSED|FINISH_STAND_UNAVAILABLE)$/.test(code)), codes.join(' '))
   assert.equal(f.branch.vein, undefined)
-  assert.match(f.lines.join('\n'), /3 回続けて歩けなかったため/)
+  assert.match(f.lines.join('\n'), /3 回続けて進まなかったため/)
+})
+
+// A stalled goal lets go of the pocket: the next answer that closes nothing leaves it open (goal/stall-release.js).
+test('after a stalled goal lets go of it, one more answer that closes nothing leaves the pocket open', async () => {
+  const f = fixture()
+  f.branch.plan.layers = [{ id: 'upper', y: 48 }]
+  f.branch.plan.site = { anchor: { x: 9870, z: 10230 }, direction: 'east', width: 32, length: 32 }
+  f.branch.vein.anchor = { x: 9879, y: 48, z: 10235 }
+  f.branch.plan.shaft = { topY: 64, bottomY: 16, columns: [{ x: 9879, z: 10235 }], ladder: { x: 9879, z: 10235, face: 2, support: { x: 9879, z: 10236 } }, landings: [{ layer: 'upper', stand: { ...VEIN.returnTo }, clear: [{ x: 9879, y: 48, z: 10235 }] }] }
+  f.branch.shaft = { landings: { upper: true } }
+  f.ctx.minePorts.confirmPosition = async () => ({ status: 'completed', code: 'MINE_POSITION_RECEIVED', serverConfirmed: true })
+  f.refuse.on = true
+  const outs = []
+  // Run until the answers close nothing any more, then let go.
+  for (let i = 0; i < 12 && f.branch.vein && outs.filter(o => o.code === 'MINE_FINISH_STAND_UNAVAILABLE' || o.code === 'MINE_WALK_REFUSED').length < 1; i++) outs.push(await restoreVein(f.ctx, f.branch))
+  const dropped = require('../src/modes/goal/stall-release').releaseStalledTargets({ early: { mine: { branch: f.branch } } })
+  assert.ok(dropped.includes('vein'))
+  const out = await restoreVein(f.ctx, f.branch)
+  assert.equal(out.code, 'MINE_VEIN_LEFT_OPEN', [...outs, out].map(o => o.code).join(' '))
+  assert.equal(f.branch.vein, undefined)
 })
