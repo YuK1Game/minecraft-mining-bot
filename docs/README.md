@@ -27,6 +27,7 @@
 | [quality-plan.md](quality-plan.md) | 品質改善の計画と現在の状況（性能・可読性・保守性・信頼性・使いやすさ） |
 | [ci.md](ci.md) | CI が実行する内容、基準の結果の使い回しと3分割、遅かった原因と計測値、速さを保つための決まり |
 | [review-hardening.md](review-hardening.md) | コードレビュー対応の記録と、`npm run test:review` / `test:compare` の読み方、実Realmで未実施の確認項目 |
+| [design-bottleneck-fixes.md](design-bottleneck-fixes.md) | 設計レビュー9件の修正、受信・切替境界、探索の分割実行と検証条件（[計測値](design-bottleneck-measurements.json)） |
 | [review-efficiency.md](review-efficiency.md) | 実装の共通化・重複処理削減の記録（検証結果は [review-efficiency-results.json](review-efficiency-results.json)） |
 | [travel-storage-recovery.md](travel-storage-recovery.md) | 移動・退避・帰還収納の判定統一、原因別の復旧、検証と反映手順 |
 | [inventory-navigation-food.md](inventory-navigation-food.md) | 所持品の応答照合、資材付き経路と中断、食料調達・炉の残り物・探索のレビュー対応 |

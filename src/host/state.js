@@ -39,9 +39,15 @@ function createState (profile, clock = () => new Date().toISOString()) {
       .sort((a, b) => a.slot - b.slot)
     state.heldItem = state.selectedSlot === null ? null : state.inventory.items.find(item => item.slot === state.selectedSlot) ?? null
   }
+  function invalidateInventory () {
+    slots.clear()
+    state.inventory.known = false
+    updateInventory()
+  }
   function applyPacket (name, packet) {
     switch (name) {
       case 'start_game':
+        invalidateInventory()
         state.chunkPublisher = null
         state.healthSource = null
         state.spawnPending = false
@@ -155,7 +161,7 @@ function createState (profile, clock = () => new Date().toISOString()) {
     if (!Array.isArray(fields) || fields.some(field => typeof field !== 'string')) throw new TypeError('State fields must be an array of names')
     return structuredClone(Object.fromEntries(fields.filter(field => Object.hasOwn(state, field)).map(field => [field, state[field]])))
   }
-  return { state, applyPacket, snapshot: () => structuredClone(state), snapshotFields }
+  return { state, applyPacket, snapshot: () => structuredClone(state), snapshotFields, invalidateInventory }
 }
 
 module.exports = { createState }

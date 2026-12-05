@@ -62,9 +62,11 @@ function setup (t, { timeout=900 }={}) {
     f.raw.inventory={known:true,items:bag.flatMap((v,slot)=>v.count?[{slot,name:ids.get(v.network_id),count:v.count,stackId:v.stack_id,networkId:v.network_id}]:[])}
     packet('inventory_content',{window_id:'inventory',input:structuredClone(bag)})
   }
-  packet('item_registry',{itemstates:[...ids].map(([runtime_id,name])=>({runtime_id,name}))});main()
-  // Require the same received host life used by inventory resynchronisation.
+  // Changing deathId is a death boundary, even in this fixture. Establish the
+  // life before receiving main; an earlier life's inventory cannot authorize
+  // the same-life pending transfers this test exercises.
   f.shared.deathRespawn={deathId:2};f.raw.lifecycle={phase:'alive',dead:false,deathId:2}
+  packet('item_registry',{itemstates:[...ids].map(([runtime_id,name])=>({runtime_id,name}))});main()
   const startDeposit=()=>{
     packet('container_open',{window_id:5,window_type:'container',coordinates:target,runtime_entity_id:-1n})
     packet('inventory_content',{window_id:5,input:Array.from({length:27},()=>raw())})

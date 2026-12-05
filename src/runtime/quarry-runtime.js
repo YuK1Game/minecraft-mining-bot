@@ -83,6 +83,7 @@ function createQuarryRuntime (rt) {
   }
   // Never throws out of the timer: a fault only logs (a timer error ends the process).
   idleEat.timer = setInterval(() => { idleEatTick().catch(error => { idleEat.busy = false; try { rt.host.log(`待機中の食事の確認に失敗: ${String(error?.message ?? error).slice(0, 120)}`) } catch {} }) }, 5000)
+  rt.initialization?.onFailure(() => clearInterval(idleEat.timer))
   idleEat.timer.unref?.()
   // Drowned are fought as melee enemies on land (coordinator 2026-11-14: a drowned
   // killed the bot at 18:48 while it would not fight back); never from the water.
@@ -752,8 +753,10 @@ function createQuarryRuntime (rt) {
     Promise.resolve().then(() => rt.ensureLoadoutReset().restoreFeedbackIfPending?.()).then(result => { if (result) rt.host.log(`初期セット: コマンド応答の設定を戻しました ${JSON.stringify(result)}`) }).catch(error => rt.host.log(`初期セット: コマンド応答の復元を確認できません: ${String(error.message).slice(0, 160)}`))
   }, 15000)
   feedbackRestoreTimer.unref?.()
+  rt.initialization?.onFailure(() => clearInterval(feedbackRestoreTimer))
   const quarryRestoreTimer = setInterval(() => { if (rt.disposed || rt.disposing) { clearInterval(quarryRestoreTimer); return } try { maybeRestoreQuarryJob() } catch {} }, 15000)
   quarryRestoreTimer.unref?.()
+  rt.initialization?.onFailure(() => clearInterval(quarryRestoreTimer))
   // Keep the quarry's terrain: its chunks and the exit column are never evicted
   // from the world cache, and eviction starts far from them and from the bot.
   return {

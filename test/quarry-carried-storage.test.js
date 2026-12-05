@@ -121,6 +121,23 @@ async function until (predicate) {
   while (!predicate()) { if (Date.now() >= deadline) throw new Error('Carried-storage test timed out'); await new Promise(resolve => setTimeout(resolve, 5)) }
 }
 
+// Checkpoint persistence can finish after pause has already aborted the call.
+// AbortSignal does not replay that event to a listener registered afterwards.
+function abortWaiter () {
+  let entered = false, cancel = () => {}
+  return {
+    entered: () => entered,
+    cancel: () => cancel(),
+    wait: signal => new Promise((resolve, reject) => {
+      entered = true
+      const stopped = () => { signal.removeEventListener('abort', stopped); cancel = () => {}; reject(new Error('stopped')) }
+      cancel = stopped
+      if (signal.aborted) stopped()
+      else signal.addEventListener('abort', stopped, { once: true })
+    })
+  }
+}
+
 test('paused storage uses single, double or shulker priority with a bounded transfer and returns to pause', async () => {
   for (const [containers, expected] of [
     [[{ name: 'chest', count: 1 }], 'single_chest'],
@@ -165,20 +182,48 @@ test('full shulkers are recovered then skipped for the next carried chest before
   } finally { await f.job.pause() }
 })
 
-test('an interrupted shulker operation reloads its checkpoint before any new placement', async () => {
+test('an interrupted shulker operation reloads its checkpoint before any new placement', async t => {
   const f = fixture([{ name: 'shulker_box', count: 1, stackId: 12 }])
-  let first = true
+  const interruption = abortWaiter(), releaseSave = Promise.withResolvers()
+  let first = true, savingPlaced = false, storageSignal = null, alreadyAborted = false, restored = null
+  const save = f.options.storage.save
+  f.options.storage.save = async (id, doc) => {
+    if (!savingPlaced && doc.portableStorage?.checkpoint?.stage === 'placed') {
+      savingPlaced = true
+      await releaseSave.promise
+    }
+    return save(id, doc)
+  }
   const c = controller(f, { afterPlaced: async (cp, signal) => {
     if (!first) return
     first = false
-    await new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('stopped')), { once: true }))
+    alreadyAborted = signal.aborted
+    await interruption.wait(signal)
   } })
+  const store = f.sim.adapter.storeCarried
+  f.sim.adapter.storeCarried = (request, ports) => { storageSignal = ports.signal; return store(request, ports) }
   const task = f.job.storeCarriedNow({ deposits: [{ slot: 3, name: 'minecraft:cobblestone', count: 8 }] }).catch(error => error)
-  await until(() => f.job.document().portableStorage?.checkpoint?.stage === 'placed')
-  await f.job.pause(); await task
+  t.after(async () => {
+    releaseSave.resolve(); interruption.cancel()
+    f.job.retire(); restored?.retire()
+    await Promise.allSettled([f.job.pause(), restored?.pause()])
+    await Promise.allSettled([task, f.job.drain(), restored?.drain()])
+  })
+  // Reproduce the Windows ordering: the in-memory checkpoint is visible,
+  // but persistence and the fixture's cancellation wait have not completed.
+  await until(() => savingPlaced)
+  assert.equal(f.job.document().portableStorage.checkpoint.stage, 'placed')
+  assert.equal(interruption.entered(), false)
+  const paused = f.job.pause()
+  void paused.catch(() => {})
+  await until(() => storageSignal.aborted)
+  releaseSave.resolve()
+  await paused; await task
+  assert.equal(alreadyAborted, true, 'the waiter must observe an abort delivered during checkpoint persistence')
+  assert.equal(f.job.holdsWork(), false, 'the stopped adapter and its watcher have drained')
   const saved = f.job.document()
   assert.equal(saved.portableStorage.checkpoint.stage, 'placed')
-  const restored = createQuarryJob(f.options); restored.load(saved)
+  restored = createQuarryJob(f.options); restored.load(saved)
   const result = await restored.storeCarriedNow()
   assert.equal(c.placements(), 1)
   assert.equal(c.calls[1].operationId, c.calls[0].operationId)
@@ -222,12 +267,20 @@ test('a successful manual retry clears the old carried-storage failure while rem
   assert.equal(restored.ledger.deposited, 8)
 })
 
-test('death changes block carried-storage recovery instead of mining or replacing the old box', async () => {
+test('death changes block carried-storage recovery instead of mining or replacing the old box', async t => {
   const f = fixture([{ name: 'shulker_box', count: 1, stackId: 15 }])
-  const c = controller(f, { afterPlaced: (cp, signal) => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('stopped')), { once: true })) })
+  const interruption = abortWaiter()
+  const c = controller(f, { afterPlaced: (cp, signal) => interruption.wait(signal) })
   const task = f.job.storeCarriedNow().catch(error => error)
-  await until(() => f.job.document().portableStorage?.checkpoint?.stage === 'placed')
+  t.after(async () => {
+    interruption.cancel(); f.job.retire()
+    await f.job.pause()
+    await Promise.allSettled([task, f.job.drain()])
+  })
+  // Cover the other ordering too: pause only once the abort listener exists.
+  await until(() => interruption.entered())
   await f.job.pause(); await task
+  assert.equal(f.job.holdsWork(), false)
   f.sim.state.lifecycle.deathId++
   f.job.resume()
   await until(() => f.job.status().state === 'PAUSED')

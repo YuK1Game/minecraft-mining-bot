@@ -129,9 +129,14 @@ function createSightStanceSearch ({ requireLease, getTarget, getActors, getVeloc
         tally.sight++
         const state = verify(), probe = { ...state, position: { x: p.x, y: p.y + 1.62, z: p.z }, predicted: null, physicsState: null }
         if (!standingClear(probe, p)) continue
-        const route = previewRoute(p, state, target, context)
-        // The existing route preview is synchronous and has no time-budget
-        // option. Yield immediately after an overrun, then recheck its inputs.
+        const routeStarted = now()
+        const route = await previewRoute(p, state, target, context, () => {
+          verify()
+          if (now() - routeStarted >= 250) throw Object.assign(new Error('Sight route planning time budget exhausted'), { code: 'COMBAT_ROUTE_BUDGET' })
+          return true
+        })
+        // Native previews yield during route/physics work and revalidate this
+        // search on each slice. Recheck before consuming a prepared result.
         if (sliceExpired()) await pause()
         verify()
         if (route?.ready !== true) continue

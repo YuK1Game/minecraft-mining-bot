@@ -1,7 +1,7 @@
 {
   "note": "Bytes without carriage returns, lowered after the 2026-12-02 working-state extraction and expanded to guard core movement/operations files. npm run check reports growth beyond these. Lower a value after moving code out; do not raise one to fit new code.",
   "files": {
-    "src/runtime.js": 340600,
+    "src/runtime.js": 340506,
     "src/quarry/quarry-job.js": 248300,
     "src/runtime/runtime-operations.js": 81300,
     "src/movement/navigation.js": 80900,

@@ -12,7 +12,17 @@ const { evaluateThreats } = require('../../src/combat/threats')
 function combatRetreatRuntime (t, { state: received, world, target }) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
   const seed = { ...structuredClone(received), health: 20, phase: 'spawned', inventory: { known: true, items: [] } }
-  let state = structuredClone(seed), facade, clock = 0
+  let state = structuredClone(seed), facade, clock = 0, planningMs = 0
+  const requireRuntime = createRequire(require.resolve('../../src/runtime.js'))
+  // Geometry/ownership is independent of a CI worker's wall-clock scheduling.
+  // Inject only the enclosing candidate-budget clock. The actual navigator
+  // retains its real 8ms cooperative slices and all prepared-route witnesses.
+  const requireForFixture = name => {
+    const loaded = requireRuntime(name)
+    if (name === 'node:perf_hooks') return { ...loaded, performance: { now: () => planningMs } }
+    if (name === './combat/route-preparation') return { ...loaded, createCombatRoutePreparation: ports => loaded.createCombatRoutePreparation({ ...ports, now: () => planningMs }) }
+    return loaded
+  }
   const actor = structuredClone(target), events = [], packets = [], previews = [], starts = [], errors = []
   const navigator = createNavigator({ world, allowWater: true })
   const idle = () => ({ busy: false, pendingRequestId: null })
@@ -20,13 +30,14 @@ function combatRetreatRuntime (t, { state: received, world, target }) {
   const client = { queue(name, packet) { packets.push({ name, packet: structuredClone(packet) }); return { tick: packet.tick } } }
   const movement = createMovement({ client, getState: () => seed, world, version: '1.26.60', startGame: { current_tick: 1000n }, startGameReceivedAt: 0, clock: () => clock,
     waterPhysics: navigator.physics, onPrediction: prediction => { state = { ...state, position: { ...prediction.position }, positionSource: 'client_prediction', predicted: structuredClone(prediction) } }, onError: error => errors.push(error) })
-  const nativePreview = movement.preview, nativeStart = movement.start
+  const nativePreview = movement.preview, nativePreviewAsync = movement.previewAsync, nativeStart = movement.start
   movement.preview = (point, options) => { previews.push(options); return nativePreview(point, options) }
-  let beforeStart = null
+  let afterPreview = null, beforeStart = null
+  movement.previewAsync = async (point, options) => { previews.push(options); const result = await nativePreviewAsync(point, options); afterPreview?.(result); return result }
   movement.start = (point, options) => { starts.push({ point, options }); events.push('movement.start'); beforeStart?.(); return nativeStart(point, options) }
   const current = () => ({ ...state, entities: [actor] })
   const rt = {
-    require: createRequire(require.resolve('../../src/runtime.js')),
+    require: requireForFixture,
     host: { shared: { autoWanted: true, userBehaviorsEnabled: true, deathRespawn: { deathId: 0 } }, client, world, entities: { snapshot: () => [actor] }, meta: { version: '1.26.60' }, log() {} },
     requireGeneration() {}, currentGeneration: () => true, lightweightUserState: current, working: current, raw: current, rawScope: current,
     userScope: value => `${value.connectionId}:${value.dimension}:${value.runtimeEntityId}`, actualLifeId: () => 0, evaluateThreats, resourceMinHealth: () => 0,
@@ -55,7 +66,7 @@ function combatRetreatRuntime (t, { state: received, world, target }) {
     return context
   }
   return { acquire, retreat: context => facade.retreat(actor, { ...context, radii: [9, 10, 8.5], maxStep: 6 }), rt, actor, movement, navigator, events, packets, previews, starts, errors, state: current,
-    beforeStart: hook => { beforeStart = hook }, changeState: change => { Object.assign(state, change); Object.assign(seed, change) } }
+    beforeStart: hook => { beforeStart = hook }, afterPreview: hook => { afterPreview = hook }, advancePlanning: ms => { planningMs += ms }, changeState: change => { Object.assign(state, change); Object.assign(seed, change) } }
 }
 
 module.exports = { combatRetreatRuntime }

@@ -9,7 +9,7 @@ const capture = require('./fixtures/navigation-water-float254.json')
 
 function captured () {
   const blocks = new Map(capture.blocks.map(block => [`${block.position.x},${block.position.y},${block.position.z}`, block]))
-  const world = { getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: false } }
+  const world = { revision: () => blocks.size, getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: false } }
   const state = structuredClone(capture.state)
   const target = { runtimeId: '60', uniqueId: '-600', entityType: 'minecraft:creeper', kind: 'mob', hostile: true, alive: true, positionKnown: true, dimension: 'overworld', position: { x: state.position.x - 5.5, y: 63, z: state.position.z } }
   return { state, world, target, blocks }
@@ -33,13 +33,13 @@ test('combat immediately replaces idle protection and sends a real native shore-
   assert.ok(f.packets.every(({ packet }) => packet.position.x >= input.state.position.x - 1e-4))
   assert.ok(f.state().position.x > input.state.position.x + 0.15)
   assert.equal(f.errors.length, 0)
-  t.diagnostic(`capture planning through first proven start: ${planningMs.toFixed(1)} ms; native frames: ${f.packets.length}`)
+  t.diagnostic(`capture wall time through first proven start: ${planningMs.toFixed(1)} ms; native frames: ${f.packets.length}`)
 })
 
 function pond ({ bank = false } = {}) {
   const state = { phase: 'spawned', profile: 'test', realm: { id: '1' }, connectionId: 'test', startedAt: new Date().toISOString(), runtimeEntityId: '1', dimension: 'overworld', gameMode: 'survival', health: 20,
     position: { x: 0.5, y: 64.2, z: 0.5 }, positionSource: 'server_move', positionUpdatedAt: Date.now(), rotation: { yaw: -90, pitch: 0 }, physicsState: { velocity: { x: 0, y: 0, z: 0 }, onGround: false, isInWater: true, isInLava: false } }
-  const world = { getBlock(x, y, z) {
+  const world = { revision: () => 1, getBlock(x, y, z) {
     if (Math.abs(x) > 9 || Math.abs(z) > 6 || y < 58 || y > 68) return { known: false }
     const solid = y < 60 || bank && x >= 1 && y < 63
     const water = !solid && y < 63
@@ -69,5 +69,15 @@ for (const change of ['unknown', 'actor', 'owner']) test(`a ${change} change aft
     if (change === 'owner') f.rt.userBehaviorLease = { kind: 'combat', claimId: 'replacement', token: {}, generation: f.rt.generationStream, ready: true }
   })
   await assert.rejects(f.retreat(context))
+  assert.equal(f.packets.length, 0)
+})
+
+test('a real water retreat prepared at the 250ms candidate deadline is refused before activation', async t => {
+  const f = combatRetreatRuntime(t, captured()), context = await f.acquire()
+  let ready = false
+  f.afterPreview(route => { ready = route.ready === true; f.advancePlanning(250) })
+  await assert.rejects(f.retreat(context), { code: 'COMBAT_ROUTE_BUDGET' })
+  assert.equal(ready, true, 'budget exhaustion follows a real successful native preview')
+  assert.equal(f.starts.length, 0)
   assert.equal(f.packets.length, 0)
 })

@@ -8,11 +8,12 @@
 //   strictly from server-received inventory changes.
 // - Never waits indefinitely: timeouts or repeated misses enter a cooldown so
 //   provisionFood re-decides (e.g. hunting or searching).
-const { partial, failed } = require('../return/return-result')
+const { partial, failed, blocked } = require('../return/return-result')
 const { cellRest } = require('../supply-cell-rest')
 const { leaveHome } = require('../house/leave-home')
 const { ROD, usableRod, hasFishingMaterials, ensureFishingRod } = require('./fishing-ready')
-const { findFishingSpots, HOSTILE_KEEP_OUT_M } = require('./fishing-spot')
+const { isFishableWater, isSafeStand, hasCastSight, HOSTILE_KEEP_OUT_M } = require('./fishing-spot')
+const { findFishingSpotsAsync } = require('./fishing-search')
 const { HOOK_TYPE, ALL_FISH, findOwnHook, createBiteTracker, inventoryCounts, diffCatch } = require('./fishing-hook')
 
 const HOOK_SPAWN_MS = 4000
@@ -61,7 +62,10 @@ async function moveToSpot (ctx, spot) {
   if (ctx.cancelled?.()) return false
   if (dist() > 22 && typeof ctx.travelTo === 'function' && !ctx.operations?.quarry?.travelStatus?.()?.busy) {
     await ctx.travelTo({ destination: { x: spot.stand.x, z: spot.stand.z } }, { aborted: ctx.cancelled })
-    return dist() <= STAND_ARRIVE_M
+    if (ctx.cancelled?.()) return false
+    // Long travel arrives within 20m. The final, confirmed local approach is
+    // still needed before this shore stand can be used or called unreachable.
+    if (dist() <= STAND_ARRIVE_M) return true
   }
   if (typeof ctx.hands?.walk === 'function') {
     try {
@@ -105,9 +109,13 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
 
   // 2. Find a safe nearby water spot (preferring water near the base).
   const feet = ctx.getFeet?.()
-  const entities = ctx.operations.perception.entities() ?? []
   const rested = cellRest(ctx.shared, 'overworld:fishing-spot', { now })
-  const spots = findFishingSpots(ctx.getBlock, { origin, feet, entities, rested })
+  const spots = await findFishingSpotsAsync(ctx.getBlock, {
+    origin, feet, entities: () => ctx.operations.perception.entities() ?? [], rested,
+    world: ctx.runtime.host?.()?.world ?? null, cancelled: () => ctx.cancelled?.() === true
+  })
+  if (ctx.cancelled?.()) return { done: false, reason: '水辺の確認を中断しました。' }
+  if (spots === null) return { done: false, reason: '水辺の地形が変わったため確認し直します。', result: blocked('FISHING_TERRAIN_CHANGED', { kind: 'now' }) }
   if (!spots.length) {
     state.restUntil = now() + REST_MS
     ctx.log?.('プレイヤーモード: 近くに安全な水辺が見つからないため、別の食料調達へ切り替えます')
@@ -147,6 +155,17 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
   const confirmedRod = (confirmedInv?.items ?? []).find(item => item.slot === slot && usableRod(item))
   if (!confirmedRod) return { done: false, reason: '釣り竿の装備確定を待ちます。' }
 
+  // Movement/equipment waits can outlive the survey. Check the received shore,
+  // water and enemies again immediately before the cast, without the cache.
+  const safeToCast = () => !ctx.cancelled?.() &&
+    isFishableWater(ctx.getBlock, spot.water.x, spot.water.y, spot.water.z) &&
+    isSafeStand(ctx.getBlock, spot.stand.x, spot.stand.y, spot.stand.z, ctx.operations.perception.entities() ?? []) &&
+    hasCastSight(ctx.getBlock, spot.stand, spot.water)
+  const changedSpot = () => ({ done: false, reason: '釣りの前に水辺の安全を確認し直します。', result: blocked('FISHING_SPOT_CHANGED', { kind: 'now' }) })
+  if (!safeToCast()) {
+    return changedSpot()
+  }
+
   // 5. Record pre-cast received inventory and existing bobbers, then cast.
   const beforeCounts = inventoryCounts(confirmedInv)
   if (!beforeCounts) return { done: false, reason: '釣りの前に持ち物の確定を待ちます。' }
@@ -157,8 +176,10 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
   )
 
   try {
-    await ctx.operations.interactions.useDragonItem({ item: ROD, position: spot.water, slot })
+    await ctx.operations.interactions.useDragonItem({ item: ROD, position: spot.water, slot, beforeUse: safeToCast })
   } catch (error) {
+    if (ctx.cancelled?.()) return { done: false, reason: '釣りを中断しました。' }
+    if (error?.code === 'DRAGON_ITEM_CONTEXT_CHANGED') return changedSpot()
     rested.miss(spot.stand, 0, 0)
     const gaveUp = recordMiss(ctx, state, now, String(error?.message ?? error).slice(0, 60))
     return gaveUp ? null : { done: false, reason: '釣り竿を投げられなかったため場所を見直します。', result: failed('FISHING_CAST_FAILED', { remaining: left('fish') }) }
