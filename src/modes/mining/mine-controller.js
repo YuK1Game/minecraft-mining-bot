@@ -409,7 +409,17 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(count(ctx,resource)>=targetHeld)return outcome({...results.partial('MINE_STOCK_READY'),serverConfirmed:true},'保管済みの鉱石を受信しました。確認済みの帰路で地上へ戻ります。')
   // The bag is filled while digging and emptied in one trip (mine-storage.js `drain`), not topped up to six free slots.
   const held=occupied(inventory(ctx))??36
-  if(held>=DEPOSIT_AT){const out=await depositMine(ctx,branch,layer,mergeKeep(constructionKeep(ctx,branch,layer),{[resource]:targetHeld}),{freeSlots:6,drain:true});if(!received(out))return outcome(out,'必要な携行品を残し、採掘用の空き枠をラージチェストへの収納で確保します。')}
+  // A full bag whose every stack is kept for work frees nothing at the chest: the dig goes on with it, and the chest is
+  // not tried again for RETAINED_REST_MS. Answered MINE_CAPACITY_RETAINED, this step waited at the upper room's chest for
+  // six minutes right after 「…箱へ入れる物がありません。収納をやめて作業を続けます」 (live 2026-12-05 13:16-13:22 JST, 33/36, coal 0/1).
+  const retainedRest=(ctx.shared?.mineCapacityRetainedUntil??0)>(ctx.now??Date.now)()
+  if(held>=DEPOSIT_AT && !retainedRest){
+    const out=await depositMine(ctx,branch,layer,mergeKeep(constructionKeep(ctx,branch,layer),{[resource]:targetHeld}),{freeSlots:6,drain:true})
+    if(out?.code==='MINE_CAPACITY_RETAINED' && live(ctx)){
+      if(ctx.shared)ctx.shared.mineCapacityRetainedUntil=(ctx.now??Date.now)()+RETAINED_REST_MS
+      ctx.log?.(`採掘場: 持ち物 ${occupied(inventory(ctx))}/36 枠はすべて作業用に残す物で、箱へ入れる物がありません。収納をやめて作業を続けます（${RETAINED_REST_MS/60000} 分は収納に戻りません）`)
+    } else if(!received(out))return outcome(out,'必要な携行品を残し、採掘用の空き枠をラージチェストへの収納で確保します。')
+  }
   if(observedVein){
     const reached=await walkLayer(ctx,branch,layer,observedVein.stand)
     if(received(reached))return outcome(await workVein(ctx,branch,observedVein.cells),'完成済みの坑道から確認できる鉱脈を回収します。')

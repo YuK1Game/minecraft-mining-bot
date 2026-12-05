@@ -783,3 +783,21 @@ test('ore after ore refused rests every observed vein for a while; one ore taken
   clock+=VEIN_BRAKE_MS-1;assert.equal(brake.resting(),true)
   clock+=1;assert.equal(brake.resting(),false)
 })
+
+// Live 2026-12-05 13:16-13:22 JST: 33/36 slots all kept for work; the mine order's own deposit step answered
+// MINE_CAPACITY_RETAINED at the upper room's chest for six minutes. It gives the chest up and digs on.
+test('a mine order whose full bag is all retained stops depositing and digs on',async t=>{
+  const w=createMineWorld(t);await upper(w)
+  const calls=[]
+  w.ctx.minePorts.storage.deposit=async()=>{calls.push(1);return {status:'blocked',code:'MINE_CAPACITY_RETAINED',serverConfirmed:false}}
+  for(let slot=0;slot<36;slot++)if(!w.items.some(i=>i.slot===slot && i.count>0))w.items.push({slot,name:'minecraft:iron_pickaxe',count:1,durabilityKnown:true,durabilityRemaining:100})
+  let out
+  for(let i=0;i<6;i++){out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:9});if(calls.length)break}
+  if(!calls.length)return t.skip('the order did not reach the deposit step in this world')
+  out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:9})
+  assert.ok(Number.isFinite(w.ctx.shared.mineCapacityRetainedUntil),JSON.stringify(out))
+  assert.doesNotMatch(String(out?.reason??''),/空き枠をラージチェストへの収納で確保します/)
+  const n=calls.length
+  await requestMine(w.ctx,{resource:'raw_iron',targetHeld:9})
+  assert.equal(calls.length,n,'the chest is not tried again during the rest')
+})
