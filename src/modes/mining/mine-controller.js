@@ -127,6 +127,17 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
     ctx.log?.(`プレイヤーモード: 採掘場の支線 ${step.id} から先は、横に水・溶岩・砂利などがあるため掘らずに次へ進みます`)
     return {...results.partial('MINE_SEGMENT_CLOSED',{progress:{layer,cursor:branch.progress[layer].cursor}}),serverConfirmed:true}
   }
+  // A begun section whose close a stalled goal let go again (goal/stall-release.js): skipped as it is.
+  if(branch.segmentTask?.abandon && ['branch','main'].includes(step.kind) && typeof state.skipMineSegment==='function'){
+    const before=scope(ctx),task=branch.segmentTask
+    if(!before)return stopped()
+    try{branch.progress[layer]=state.skipMineSegment(progress,{segmentId:step.segmentId,code:'MINE_FINISH_STALLED',attempts:Math.max(3,branch.failures[step.segmentId]??0),plan:branch.plan,liveScope:before})}
+    catch{delete task.abandon;return blocked('MINE_SEGMENT_SKIP_DENIED','進まない区間を飛ばせるか確認します。','owner_released')}
+    delete branch.segmentTask;delete branch.approachMiss
+    if(!await save(ctx,branch,before)){branch.progress[layer]=progress;branch.segmentTask=task;return blocked('MINE_CHECKPOINT','進まない区間を飛ばした記録を保存します。','owner_released')}
+    ctx.log?.(`プレイヤーモード: 採掘場の区間 ${step.id} の仕上げが進まないため、この区間はこのままにして次へ進みます`)
+    return {...results.partial('MINE_SEGMENT_CLOSED',{progress:{layer,cursor:branch.progress[layer].cursor}}),serverConfirmed:true}
+  }
   const planned=stepCells(branch.plan,step),recorded=branch.segmentTask?.retainedTorchSupport
   const retained=retainStorageTorchSupport(ctx,branch.plan,step,planned,recorded)
   if(recorded && !retained)return blocked('MINE_RETAINED_LAYOUT_CHANGED','残した丸石と周囲の通路を再確認します。')
@@ -313,6 +324,8 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(branch.segmentTask){
     const task=branch.segmentTask,current=mineSteps(branch.plan,{layer:task.layer})[branch.progress[task.layer]?.cursor]
     if(current?.id!==task.stepId || task.cursor!==branch.progress[task.layer]?.cursor)return outcome(blocked('MINE_ACTIVE_STEP_MISMATCH','保存した未完区間を現在の施工順と照合します。','owner_released'))
+    // Let go by a stalled goal twice: skipped before any supply or walk that may be what stands (stepLayer).
+    if(task.abandon)return outcome(await stepLayer(ctx,branch,task.layer,{lobbyOnly:task.lobbyOnly,finishOnly:true}),'進まない区間を飛ばして次へ進みます。')
     let prepared=await prepare(ctx,branch,task.layer,{blockName:remainingPickBlock(ctx,branch,current)})
     // The face needs a pick that is itself being gathered from this mine (mine-tools.js MINE_TOOL_UNAVAILABLE): the
     // section is closed as a hazard rather than waiting on a pick that this wait keeps from being made (live

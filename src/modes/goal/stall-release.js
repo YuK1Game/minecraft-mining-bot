@@ -45,6 +45,18 @@ const RELEASES = [
     if (!miss?.stepId) return null
     miss.count = Math.max(miss.count ?? 0, miss.limit ?? 3)
     return `mine ${miss.stepId}`
+  },
+  // The section of the mine begun and not finished (floor, light, seal): its finish waited at the stand for 21 minutes
+  // with no walk refused, so nothing counted it (live 2026-12-06 06:13-06:35 JST, upper:branch-26-left:3; the same
+  // shape 04:46). The first release closes it as a hazard (the opened cells are filled, then the step is skipped);
+  // a second, while that close still stands, skips it as it is (mine-controller.js stepLayer).
+  function mineSegment (record) {
+    const task = record?.early?.mine?.branch?.segmentTask
+    if (!task?.stepId) return null
+    if (task.closingHazard) { task.abandon = true; return `mine finish ${task.stepId} skipped` }
+    task.closingHazard = true
+    task.hazardCode = 'MINE_FINISH_STALLED'
+    return `mine finish ${task.stepId}`
   }
 ]
 

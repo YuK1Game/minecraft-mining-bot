@@ -827,3 +827,28 @@ test('a mine order whose full bag is all retained stops depositing and digs on',
   await requestMine(w.ctx,{resource:'raw_iron',targetHeld:9})
   assert.equal(calls.length,n,'the chest is not tried again during the rest')
 })
+
+// Live 2026-12-06 06:13-06:35 JST: the finish of upper:branch-26-left:3 waited at its stand for 21 minutes and no walk
+// was refused, so nothing counted it. A stalled goal closes it as a hazard, and a second stall skips it as it is.
+test('a begun section a stalled goal lets go twice is closed, then skipped before any walk', async t => {
+  const {releaseStalledTargets}=require('../src/modes/goal/stall-release')
+  const w=createMineWorld(t),plan=createMineGeometry({scope:w.plan.scope,anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:66,lowerY:60,width:12,length:32})
+  w.branch.plan=plan;w.branch.progress={upper:createMineState(plan,{layer:'upper'}),lower:createMineState(plan,{layer:'lower'})}
+  await upper(w,plan)
+  const steps=mineSteps(plan,{layer:'upper'}),mainEnd=steps.findIndex(p=>p.kind==='branch')
+  for(let i=0;i<30 && w.branch.progress.upper.cursor<mainEnd;i++)await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
+  const far=steps.findIndex((p,i)=>i>=mainEnd && p.kind==='branch')
+  w.branch.progress.upper={...w.branch.progress.upper,cursor:far}
+  w.branch.segmentTask={layer:'upper',stepId:steps[far].id,cursor:far,lobbyOnly:false}
+  const record={early:{mine:{branch:w.branch}}}
+  assert.deepEqual(releaseStalledTargets(record),[`mine finish ${steps[far].id}`])
+  assert.equal(w.branch.segmentTask.closingHazard,true)
+  assert.deepEqual(releaseStalledTargets(record),[`mine finish ${steps[far].id} skipped`])
+  w.ctx.walk=async()=>{throw new Error('a section let go twice is not walked to')}
+  const out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
+  assert.equal(out.result?.code,'MINE_SEGMENT_CLOSED',JSON.stringify(out))
+  assert.ok(w.branch.progress.upper.cursor>far)
+  assert.equal(w.branch.progress.upper.blocked.at(-1).code,'MINE_FINISH_STALLED')
+  assert.equal(w.branch.segmentTask,undefined)
+  assert.ok(w.lines.some(line=>/仕上げが進まないため/.test(line)),w.lines.slice(-3).join(' | '))
+})
