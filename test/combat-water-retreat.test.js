@@ -33,7 +33,7 @@ test('combat immediately replaces idle protection and sends a real native shore-
   assert.ok(f.packets.every(({ packet }) => packet.position.x >= input.state.position.x - 1e-4))
   assert.ok(f.state().position.x > input.state.position.x + 0.15)
   assert.equal(f.errors.length, 0)
-  t.diagnostic(`capture planning through first proven start: ${planningMs.toFixed(1)} ms; native frames: ${f.packets.length}`)
+  t.diagnostic(`capture wall time through first proven start: ${planningMs.toFixed(1)} ms; native frames: ${f.packets.length}`)
 })
 
 function pond ({ bank = false } = {}) {
@@ -69,5 +69,15 @@ for (const change of ['unknown', 'actor', 'owner']) test(`a ${change} change aft
     if (change === 'owner') f.rt.userBehaviorLease = { kind: 'combat', claimId: 'replacement', token: {}, generation: f.rt.generationStream, ready: true }
   })
   await assert.rejects(f.retreat(context))
+  assert.equal(f.packets.length, 0)
+})
+
+test('a real water retreat prepared at the 250ms candidate deadline is refused before activation', async t => {
+  const f = combatRetreatRuntime(t, captured()), context = await f.acquire()
+  let ready = false
+  f.afterPreview(route => { ready = route.ready === true; f.advancePlanning(250) })
+  await assert.rejects(f.retreat(context), { code: 'COMBAT_ROUTE_BUDGET' })
+  assert.equal(ready, true, 'budget exhaustion follows a real successful native preview')
+  assert.equal(f.starts.length, 0)
   assert.equal(f.packets.length, 0)
 })
