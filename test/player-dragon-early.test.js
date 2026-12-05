@@ -526,3 +526,20 @@ test('a lava basin whose stand was not reached three times is not chosen again; 
     delete require.cache[require.resolve('../src/modes/dragon-early-quarry')]
   }
 })
+
+test('lava right beside the feet is cooled by water poured where the Bot stands', async () => {
+  const { coolLava } = require('../src/modes/dragon-early-quarry')
+  const block = (name, box = 'block') => ({ known: true, name: 'minecraft:' + name, boundingBox: box, properties: name === 'lava' ? { liquid_depth: 0 } : {}, extra: [] })
+  const world = new Map([['5,-55,0', block('lava', 'empty')], ['4,-55,0', block('deepslate')]])
+  const poured = []
+  const ctx = {
+    memory: { early: { mine: {} } }, cancelled: () => false, shared: {}, log: () => {},
+    runtime: { inventory: () => observed([{ name: 'minecraft:water_bucket', slot: 0, count: 1 }]) },
+    getBlock: (x, y, z) => world.get(`${x},${y},${z}`) ?? (y < -55 ? block('deepslate') : block('air', 'empty')),
+    getFeet: () => ({ x: 4.5, y: -54, z: 0.5 }),
+    supplies: { waterAt: async cell => { poured.push(cell) } }
+  }
+  assert.equal(await coolLava(ctx, []), true)
+  assert.deepEqual(poured, [{ x: 4, y: -55, z: 0 }])
+  assert.deepEqual(ctx.memory.early.mine.pond.lava, { x: 5, y: -55, z: 0 })
+})

@@ -132,6 +132,20 @@ async function coolLava (ctx, sources) {
       }
       if (pond) break
     }
+    // Lava right beside the feet and a water bucket in hand: the water is poured where the Bot stands, on the block
+    // under it, and flows onto the lava beside. Beside a basin every way out was 「Lava traversal is unsupported」 and
+    // the Bot stood seven minutes with obsidian 4/10 (live 2026-12-05 21:22-21:29 JST, feet (15486,-54,11477)).
+    const feetAt = ctx.getFeet?.()
+    if (!pond && feetAt && held('water_bucket')) {
+      const at = point(feetAt), under = { x: at.x, y: at.y - 1, z: at.z }
+      const beside = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+        .flatMap(([dx, dz]) => [0, -1].map(dy => ({ x: at.x + dx, y: at.y + dy, z: at.z + dz })))
+        .find(cell => lake(get(cell)))
+      if (beside && safeBank(get(under)) && air(get(at))) {
+        pond = { bank: under, stand: at, water: at, lava: beside, waits: 0, here: true }
+        ctx.log?.(`プレイヤーモード: すぐ横に溶岩 (${beside.x}, ${beside.y}, ${beside.z}) があるため、足元に水を置いて黒曜石にします`)
+      }
+    }
     if (!pond) return false
     checkpoint.pond = pond
   }
