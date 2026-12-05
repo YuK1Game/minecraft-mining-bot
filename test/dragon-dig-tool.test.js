@@ -268,3 +268,13 @@ test('with the parts for more carried, the stone pickaxes for the rock are made 
   assert.equal(count('stick', w.items), 1)
   assert.equal(w.tables.length, 1, 'one table, put down once')
 })
+
+test('a diamond pickaxe keeps its last uses for obsidian: rock is not dug with it, obsidian still is', () => {
+  const { digTool, diggerWanted, PREMIUM_KEEP } = require('../src/modes/dig-tool')
+  const diamond = left => ({ slot: 3, name: 'minecraft:diamond_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: left, maxDurability: 1561 })
+  assert.equal(digTool([diamond(PREMIUM_KEEP)], 'minecraft:deepslate'), null)
+  assert.equal(digTool([diamond(PREMIUM_KEEP)]), null)
+  assert.equal(digTool([diamond(PREMIUM_KEEP)], 'minecraft:obsidian')?.name, 'minecraft:diamond_pickaxe')
+  assert.equal(digTool([diamond(PREMIUM_KEEP + 200)], 'minecraft:deepslate')?.name, 'minecraft:diamond_pickaxe')
+  assert.equal(diggerWanted([diamond(PREMIUM_KEEP)], name => ({ cobblestone: 10, planks: 2 })[name] ?? 0), 'make')
+})

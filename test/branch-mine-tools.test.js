@@ -27,8 +27,9 @@ test('mine admission uses iron-or-below tools down to Bedrock last use (0), and 
   }
 })
 
+// A diamond one down to its kept uses is left for obsidian (dig-tool.js PREMIUM_KEEP); one well above them is used.
 test('received usable higher-tier tools satisfy a lower-tier mine without making a duplicate', async () => {
-  const items = [{ name: 'minecraft:diamond_pickaxe', slot: 0, count: 1, durabilityKnown: true, durabilityRemaining: 3 }]
+  const items = [{ name: 'minecraft:diamond_pickaxe', slot: 0, count: 1, durabilityKnown: true, durabilityRemaining: 800 }]
   const ctx = { cancelled: () => false, supplies: { acquire: async () => assert.fail('already has a usable tool') } }
   const tools = createMineTools(ctx, { inventory: () => ({ known: true, items }), done: (code, evidence) => ({ code, evidence, status: 'completed', serverConfirmed: true }) })
   assert.equal((await tools({ request: { resource: 'raw_iron' } })).serverConfirmed, true)

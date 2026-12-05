@@ -20,6 +20,12 @@ const ROCK = Object.freeze({ kind: 'dig', tool: 'pickaxe', needs: 'pickaxe', tie
 // tier <= 3) are disposable and used until they break at 0 durability so worn
 // tools do not clog inventory. Diamond/netherite (tier >= 4) keep 2 uses.
 const DISPOSABLE_MAX_TIER = 3
+const PREMIUM_TIER = 4, PREMIUM_KEEP = 300
+const PREMIUM = /^minecraft:(?:diamond|netherite)_pickaxe$/
+// A diamond or netherite pickaxe down to its kept uses (or of unreceived wear) for a block a lesser one mines.
+const premiumSpent = item => PREMIUM.test(item?.name ?? '') && !(item.durabilityKnown === true && Number.isFinite(item.durabilityRemaining) && item.durabilityRemaining > PREMIUM_KEEP)
+// The only pickaxe that digs rock is a diamond or netherite one: its uses go on rock until a stone one is made.
+const premiumRock = items => { const now = digTool(items, null, null, { premium: true }); return !!now && now.tier >= PREMIUM_TIER }
 const KEEP = { reserveMinUses: 2, disposableMaxTier: DISPOSABLE_MAX_TIER }
 // A rock slab (the mine's corridor floor, lifted off an ore under it: mine-excavate.js `liftFloor`) has no dig rule
 // of its own; it is rock to the pickaxe and drops nothing without one.
@@ -30,7 +36,7 @@ const ruleOf = name => ROCK_SLAB.test(name ?? '') ? ROCK : blockRule(name)
 // hand: the row in the hand, when known. A working pickaxe of the chosen tier that is already there stays: of two
 // alike the one with more uses left is chosen, and without this they would change places every other block.
 // → { slot, name, tier, remaining } or null (no working pickaxe mines it, or the block has no dig rule).
-function digTool (items, name = null, hand = null) {
+function digTool (items, name = null, hand = null, { premium = false } = {}) {
   let wanted = ROCK
   if (name) {
     const rule = ruleOf(name)
@@ -38,6 +44,11 @@ function digTool (items, name = null, hand = null) {
     if (rule.needs === 'pickaxe') wanted = { ...rule, ore: false }
     else if (rule.needs) return null
   }
+  // Rock and ore a lesser pickaxe mines leave a diamond or netherite one its last PREMIUM_KEEP uses, for the obsidian
+  // and ore only it can take (live 2026-12-05 18:06-18:31 JST: with the stone pickaxe thrown and no wood underground,
+  // 1,258 blocks of the way down to lava and the mine's branches were dug with the diamond one, 1,241 uses, until it
+  // broke with obsidian 0/10).
+  if (!premium && (wanted.tier ?? 0) < PREMIUM_TIER) items = (Array.isArray(items) ? items : []).filter(item => !premiumSpent(item))
   const chosen = selectTool(wanted, items, KEEP)
   if (!chosen.ok || chosen.kind !== 'pickaxe') return null
   const held = hand && hand.slot !== chosen.slot ? toolState((Array.isArray(items) ? items : []).find(item => item?.slot === hand.slot && item.name === hand.name && item.count === 1), KEEP) : null
@@ -57,7 +68,7 @@ const STONE_TIER = 2
 // plank or log, and a stone pickaxe with two uses. The stairs down from y 66 to y 44 (123 blocks) and the shaft back
 // up (24 levels) were dug with the iron pickaxe: 177 uses at 17:51:03, 28 at 17:56:06.
 function diggerWanted (items, held) {
-  const now = digTool(items)
+  const now = digTool(items, null, null, { premium: true })
   if (!now || now.tier <= STONE_TIER || held('cobblestone') < 3) return false
   // With a diamond pickaxe carried, the iron one is no longer kept for diamond ore: it is a disposable tool (user
   // 2026-11-24) and digs the rock. A stone one for the rock meant a climb from Y-45 to a table on the surface every few
@@ -71,4 +82,4 @@ function isSpentPickaxe (item) {
   return tool?.kind === 'pickaxe' && tool.reason === 'DURABILITY_RESERVE'
 }
 
-module.exports = { digTool, toolNeeded, diggerWanted, isSpentPickaxe, DISPOSABLE_MAX_TIER }
+module.exports = { digTool, toolNeeded, diggerWanted, isSpentPickaxe, premiumSpent, premiumRock, DISPOSABLE_MAX_TIER, PREMIUM_KEEP }

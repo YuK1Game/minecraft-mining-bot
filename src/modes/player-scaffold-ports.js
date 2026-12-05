@@ -10,7 +10,7 @@ const DIRT = 'minecraft:dirt'
 const FILL = [DIRT, 'minecraft:cobblestone', 'minecraft:cobbled_deepslate']
 const { low, offGrid } = require('./low-block')
 const { adrift, footings } = require('./ledge-footing')
-const { digTool, toolNeeded } = require('./dig-tool')
+const { digTool, toolNeeded, premiumSpent } = require('./dig-tool')
 const { toolOf } = require('../quarry/quarry-rules')
 const { shutDoorOnWay } = require('./door-on-way')
 const { isOpen } = require('../movement/door-cell')
@@ -337,7 +337,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   const usablePick = item => {
     if (!/_pickaxe$/.test(item?.name ?? '') || !(item.count > 0) || item.durabilityKnown !== true || !Number.isFinite(item.durabilityRemaining)) return false
     const tool = toolOf(item)
-    return tool && tool.tier <= 3 ? item.durabilityRemaining >= 0 : item.durabilityRemaining > 2
+    return tool && tool.tier <= 3 ? item.durabilityRemaining >= 0 : item.durabilityRemaining > 2 && !premiumSpent(item)
   }
   const picks = () => (getInventory()?.items ?? []).filter(usablePick).sort((a, b) => b.durabilityRemaining - a.durabilityRemaining)
   const chosen = cell => {

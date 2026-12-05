@@ -163,7 +163,7 @@ function createDragonSupplies (ctx) {
     const feet = ctx.getFeet()
     return !!feet && openAbove(getBlock, Math.floor(feet.x), Math.floor(feet.y + 0.001), Math.floor(feet.z))
   }
-  const wayTo = (want, made, wood) => want === 'make' ? (ctx.goal?.spent?.(made) === true ? null : made) : ctx.goal?.spent?.(wood) === true || insideMine(ctx, ctx.memory?.early?.mine?.branch) ? null : inView(ctx, 'log').length > 0 || sky() ? wood : null
+  const wayTo = (want, made, wood) => want === 'make' ? (ctx.goal?.spent?.(made) === true ? null : made) : ctx.goal?.spent?.(wood) === true || insideMine(ctx, ctx.memory?.early?.mine?.branch) ? null : inView(ctx, 'log').length > 0 || sky() || require('./dig-tool').premiumRock(rows()) ? wood : null
   function digger () {
     const want = diggerWanted(rows(), held)
     return want && (held('crafting_table') || bench.tableNear()) ? wayTo(want, DIGGER, WOOD) : null
