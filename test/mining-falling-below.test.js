@@ -238,3 +238,16 @@ test('onLadder allows mining adjacent landing rock while holding stationary snea
   f.mining.stop()
   assert.equal(f.sneak.at(-1), false)
 })
+
+// Live 2026-12-05 19:24-19:35 JST: feet on gravel over gravel and stone in a 1x1 hole, every dig refused
+// 「通常の地面に静止していることを確認できません」 for eleven minutes.
+test('standing on gravel held up by stone, a dig off the column is allowed; under the feet, or over air, it is not', () => {
+  const f = fixture(); f.set({ x: 0, y: 65, z: 0 }, 'gravel'); f.set({ x: 0, y: 64, z: 0 }, 'gravel'); f.set({ x: 0, y: 63, z: 0 }, 'stone')
+  f.state.position = { x: 0.5, y: 67.62, z: 0.5 }
+  const side = { x: 1, y: 66, z: 0 }; f.set(side, 'stone')
+  const out = f.mining.preview([side])
+  assert.ok(!out.errors.some(e => String(e).includes('通常の地面に静止')), JSON.stringify(out.errors))
+  const hollow = fixture(); hollow.set({ x: 0, y: 65, z: 0 }, 'gravel'); hollow.setRaw({ x: 0, y: 64, z: 0 }, { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] })
+  hollow.state.position = { x: 0.5, y: 67.62, z: 0.5 }; hollow.set(side, 'stone')
+  assert.ok(hollow.mining.preview([side]).errors.some(e => String(e).includes('通常の地面に静止')))
+})

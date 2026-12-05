@@ -32,6 +32,7 @@ const PICK = new Map([
 // dripstone_block is mined like stone (live 2026-11-26 02:31 JST: a branch cell refused 「自動採掘の対象外です: dripstone_block」
 // held the mine for 10+ minutes); a pointed dripstone beside the target may fall or drop, so it still denies.
 const HAZARDS = /(?:water|lava|sand$|gravel$|concrete_powder$|anvil$|dragon_egg|scaffolding|pointed_dripstone)/
+const FALLING_FOOTING = /(?:^|:)(?:gravel|sand|red_sand|suspicious_gravel|suspicious_sand)$/
 const QUARRY_HAZARDS = /(?:water|lava|bubble_column)/
 // Plain rock a hand breaks within the block timeout (no ore, nothing that drops something worth a tool).
 const HAND_ROCK = new Set(['stone', 'andesite', 'diorite', 'granite', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'tuff'])
@@ -265,7 +266,18 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
         ? (target.x === feet.x && target.z === feet.z && target.y > feet.y && target.y <= feet.y + 3)
         : !(target.x === feet.x && target.z === feet.z && target.y <= feet.y)
     )
-    if (!slabFooting && !ladderStance && (Math.abs(feetY - Math.round(feetY)) > 0.05 || !support.known || AIR.has(blockName(support)) || HAZARDS.test(blockName(support)))) {
+    // Gravel or sand underfoot falls only when what holds it up goes: standing on it over a solid block, a dig off
+    // that column is safe. Every dig was refused from gravel in a 1x1 hole by a pool and the Bot stood eleven minutes
+    // (live 2026-12-05 19:24-19:35 JST, feet (15322,14,11445) on gravel over gravel and stone).
+    const fallingFooting = FALLING_FOOTING.test(blockName(support)) && !(target.x === feet.x && target.z === feet.z && target.y < feet.y) && (() => {
+      for (let y = feet.y - 2; y >= feet.y - 6; y--) {
+        const under = world.getBlock(feet.x, y, feet.z)
+        if (under?.known !== true || under.boundingBox !== 'block') return false
+        if (!FALLING_FOOTING.test(blockName(under))) return !HAZARDS.test(blockName(under))
+      }
+      return false
+    })()
+    if (!slabFooting && !ladderStance && (Math.abs(feetY - Math.round(feetY)) > 0.05 || !support.known || AIR.has(blockName(support)) || HAZARDS.test(blockName(support)) && !fallingFooting)) {
       throw new Error('通常の地面に静止していることを確認できません。')
     }
     const descent = target.accessPreparation === 'pillar_descent' || target.accessPreparation === 'shaft_descent'
