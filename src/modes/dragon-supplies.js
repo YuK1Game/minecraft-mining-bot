@@ -24,6 +24,8 @@ const { reservedShaftCell, insideMine } = require('./mining/mine-location')
 const { mineWorldScope, sameWorld } = require('./mining/mine-state')
 const { occupied } = require('./mining/mine-carry')
 const homeIron = require('./dragon-home-iron')
+// Gravel taken from a chest for flint: ten digs give about one flint, and the arrows ask for one flint at a time.
+const SIFT_GRAVEL = 16
 const DIGGER = { stage: 'digger', target: 'stone_pickaxe', code: 'NOT_MADE' }
 const WOOD = { stage: 'digger', target: 'log', code: 'NOT_FOUND' }
 const SWORD = { stage: 'weapon', target: 'stone_sword', code: 'NOT_MADE' }
@@ -375,6 +377,18 @@ function createDragonSupplies (ctx) {
     // What a recorded chest holds is taken before it is made (owner 2026-12-02, dragon-stored-items.js).
     const stocked = await require('./dragon-stored-items').takeStored(ctx, name, target, { held, bank, pending, inMine: mining.enabled(ctx) && insideMine(ctx, branch) })
     if (stocked) return stocked
+    // Flint is not banked, the gravel it is sifted from is: taken back from a recorded chest before the surface is
+    // searched (flint-sift.js). The gravel carried went to the chests with the mine's cargo, and the Bot walked six
+    // surface cells out of reach for flint with 18 gravel in a chest (live 2026-12-05 12:10-12:40 JST, 「arrow 30/32 ← flint 0/1」).
+    // The gravel carried stays out of the mine's deposits while flint is wanted (mine-carry.js `constructionKeep`).
+    if (name === 'flint') ctx.shared.flintWantedAt = (ctx.now ?? Date.now)()
+    if (name === 'flint' && held('gravel') < 1) {
+      const gravel = await require('./dragon-stored-items').takeStored(ctx, 'gravel', SIFT_GRAVEL, { held, bank, pending, inMine: mining.enabled(ctx) && insideMine(ctx, branch) })
+      if (gravel) return gravel
+      // A layer's room down the shaft is out of the chests read above: the mine fetches from it (mine-fetch.js).
+      const fetched = mining.enabled(ctx) ? await mining.fetchMine(ctx, { name: 'gravel', target: SIFT_GRAVEL }) : null
+      if (fetched) return fetched
+    }
     if (name === 'food') {
       // Cooking raw meat with coal mines coal inside the planned branch mine.
       // Do not force leaving the mine via beforeSurfaceSupply while coal is
