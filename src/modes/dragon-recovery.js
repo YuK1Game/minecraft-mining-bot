@@ -13,6 +13,19 @@ const near = (p, q, range) => p && q && dist(p, q) <= range
 const hazards = /lava|fire|magma|cactus|campfire|wither_rose|powder_snow|sweet_berry|portal/
 const HAZARD_CAUSE = /outOfWorld|out_of_world|fell\.out|lava|void/i
 const WALK_BACK_M = 160, TRIP_ARRIVES_M = 24, MISS_MS = 20000
+// Dropped items age only while their chunk is simulated, near a player. The time counted against the five minutes is
+// the time the Bot was within LOADED_M of the site (or the first FIRST_MS after the death, while the site may still
+// tick); away from it they lie unaged, up to KEEP_MS. The kit of a death 130 m from the bed was given up at five
+// minutes while it still lay there (live 2026-12-05 22:00 JST: a diamond pickaxe, sword and armour by lava at y -55).
+const LOADED_M = 96, FIRST_MS = 30000, KEEP_MS = 60 * 60000
+function lootAge (loot, position, now = Date.now()) {
+  const last = loot.agedAt ?? loot.at
+  const step = Math.max(0, now - last)
+  const loaded = now - loot.at <= FIRST_MS || !position || Math.hypot(position.x - loot.position.x, position.z - loot.position.z) <= LOADED_M
+  loot.aged = (loot.aged ?? Math.min(step, FIRST_MS)) + (loot.agedAt != null && loaded ? step : 0)
+  loot.agedAt = now
+  return now - loot.at > KEEP_MS ? Infinity : loot.aged
+}
 
 // The last metres to the death site: the ordinary walk, then the dig-and-build walk. True when the Bot moved.
 async function closeIn (ctx, loot) {
@@ -57,13 +70,15 @@ async function recoverLoot (ctx, record) {
   const s = ctx.runtime.raw()
   const abandon = () => { record.lootRecovery = null; return { done: true } }
   const bare = emptyHanded(ctx, s), fit = bare ? s.health > 0 : s.health >= 16
-  if (!loot || !loot.position || loot.repeated || HAZARD_CAUSE.test(loot.cause ?? '') || !Number.isFinite(loot.at) || Date.now() - loot.at > 5 * 60000) return abandon()
+  if (!loot || !loot.position || loot.repeated || HAZARD_CAUSE.test(loot.cause ?? '') || !Number.isFinite(loot.at)) return abandon()
+  const age = lootAge(loot, s.position)
+  if (age > 5 * 60000) return abandon()
   // Dropped items last five minutes. A death site in the same dimension within WALK_BACK_M is walked back to while the
   // drops still lie there: from the house's bed the pickup never started, and a diamond pickaxe, a diamond sword and a
   // diamond were left to vanish 100 m away (live 2026-11-29 08:35 JST, an enderman in the forest). The threat check below
   // still gives the site up when the killer stands by it.
   if (s.dimension === loot.dimension && !near(s.position, loot.position, 16) && near(s.position, loot.position, WALK_BACK_M) &&
-      Date.now() - loot.at < 4 * 60000 && typeof ctx.travelTo === 'function' && !ctx.cancelled() && fit) {
+      age < 4 * 60000 && typeof ctx.travelTo === 'function' && !ctx.cancelled() && fit) {
     // The long trip "arrives" within 20 m of its destination, and the pickup below starts within 16 m (in three
     // dimensions): between the two the trip arrived where the Bot stood, 30 times a minute for four minutes, 17.7 m from
     // the drops, until they were gone (live 2026-11-30 17:01-17:05 JST; the drops of 16:01, the base's materials, went
@@ -183,4 +198,4 @@ async function recoverDragon (ctx, record) {
   return working('復帰装備を持ち物で確認しました。保存した遠征を再開します。')
 }
 
-module.exports = { recoverDragon }
+module.exports = { lootAge, recoverDragon }

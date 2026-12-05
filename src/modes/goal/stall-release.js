@@ -1,0 +1,52 @@
+'use strict'
+
+// What a stalled goal lets go of when it is decided again (dragon-progress.js onReset).
+//
+// The decision dropped only what the step held in memory for this run, and the targets a step keeps in the saved
+// record were chosen again at once: the same lava basin, the same mine step. Three stalls of one day each went on
+// until the user saw them, 43 decisions and more each (live 2026-12-05: a pour beside lava 21:35-22:00 that ended in
+// a death, a stand of an unreachable basin 21:05-21:12, a mine corridor target 22:17-22:37).
+//
+// Each target a step keeps in the record is let go here, and one that can be chosen again is kept away for
+// AVOID_MS, so the next decision takes another target or another way.
+const AVOID_MS = 20 * 60000
+
+// Each release reads the expedition record and returns a short name of what it dropped, or null.
+const RELEASES = [
+  // A lava basin chosen for obsidian whose water is not poured yet: left and not chosen again for a while.
+  function lavaPond (record, at) {
+    const mine = record?.early?.mine
+    const pond = mine?.pond
+    if (!pond || pond.placed || !pond.lava) return null
+    mine.badLava = [...(mine.badLava ?? []).filter(p => p.until > at), { x: pond.lava.x, y: pond.lava.y, z: pond.lava.z, until: at + AVOID_MS }].slice(-16)
+    delete mine.pond
+    return `lava ${pond.lava.x},${pond.lava.y},${pond.lava.z}`
+  },
+  // A basin remembered for its height: taken up again only when found again.
+  function lavaHint (record) {
+    const mine = record?.early?.mine
+    if (!mine?.lavaHint) return null
+    delete mine.lavaHint
+    return 'lavaHint'
+  },
+  // The step of the mine that the walk did not reach: the next look counts it as missed until it is skipped
+  // (mine-controller.js stepLayer, APPROACH_MISSES).
+  function mineApproach (record) {
+    const branch = record?.early?.mine?.branch
+    const miss = branch?.approachMiss
+    if (!miss?.stepId) return null
+    miss.count = Math.max(miss.count ?? 0, miss.limit ?? 3)
+    return `mine ${miss.stepId}`
+  }
+]
+
+function releaseStalledTargets (record, { now = Date.now } = {}) {
+  const at = now()
+  const dropped = []
+  for (const release of RELEASES) {
+    try { const name = release(record, at); if (name) dropped.push(name) } catch { /* one target's record is left as it was */ }
+  }
+  return dropped
+}
+
+module.exports = { releaseStalledTargets, AVOID_MS }

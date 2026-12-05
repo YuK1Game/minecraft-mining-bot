@@ -20,6 +20,7 @@ const {occupied,constructionKeep}=require('./mine-carry')
 const {ladderDetail}=require('./mine-ladder-result')
 const {mergeKeep}=require('../house/waterguard-carry')
 const {commissioningPlan}=require('./mine-commissioning')
+const APPROACH_MISSES=3
 const {layerOf,layerFor}=require('./mine-layers')
 const STUCK_SEGMENT_TRIES=12
 const MINERALS=new Set(['raw_iron','coal','diamond','raw_gold','redstone','cobblestone'])
@@ -142,17 +143,28 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
       const y=branch.plan.layers.find(p=>p.id===layer)?.y,cell={x:Math.floor(cells.approach.x),z:Math.floor(cells.approach.z)}
       const body=[at(ctx,{...cell,y}),at(ctx,{...cell,y:y+1})]
       const sealed=moved?.code==='MINE_ROUTE_UNKNOWN' && Number.isInteger(y) && body.every(b=>b?.known===true) && body.some(b=>solid(b))
-      if(sealed && !branch.segmentTask && ['branch','main'].includes(step.kind) && typeof state.skipMineSegment==='function'){
+      // Any other walk to this step that does not arrive is counted; the step is skipped like a sealed one at
+      // APPROACH_MISSES in a row (a stalled goal sets the count there at once: goal/stall-release.js). The Bot stood
+      // at the shaft foot for 18 minutes on 「target received but not a stand」 (live 2026-12-05 22:17-22:37 JST).
+      const missed=!sealed && ['MINE_ROUTE_UNKNOWN','MINE_ROUTE_BLOCKED','MINE_WALK_REFUSED'].includes(moved?.code)
+      if(missed){
+        const miss=branch.approachMiss?.stepId===step.id?branch.approachMiss:{stepId:step.id,count:0,limit:APPROACH_MISSES}
+        miss.count++;branch.approachMiss=miss
+      }
+      const unreached=missed && branch.approachMiss.count>=APPROACH_MISSES
+      if((sealed || unreached) && !branch.segmentTask && ['branch','main'].includes(step.kind) && typeof state.skipMineSegment==='function'){
+        delete branch.approachMiss
         const before=scope(ctx)
         if(!before)return stopped()
-        branch.progress[layer]=state.skipMineSegment(progress,{segmentId:step.segmentId,code:'MINE_APPROACH_SEALED',attempts:3,plan:branch.plan,liveScope:before})
+        branch.progress[layer]=state.skipMineSegment(progress,{segmentId:step.segmentId,code:unreached?'MINE_APPROACH_UNREACHED':'MINE_APPROACH_SEALED',attempts:3,plan:branch.plan,liveScope:before})
         if(!await save(ctx,branch,before)){branch.progress[layer]=progress;return blocked('MINE_CHECKPOINT','届かない支線の記録を保存します。','owner_released')}
-        ctx.log?.(`プレイヤーモード: 採掘場の区間 ${step.id} は、そこへ続く坑道が埋め戻されていて届かないため、掘らずに次へ進みます`)
+        ctx.log?.(unreached?`プレイヤーモード: 採掘場の区間 ${step.id} へ ${APPROACH_MISSES} 回続けて歩けなかったため、掘らずに次へ進みます（${moved.code}）`:`プレイヤーモード: 採掘場の区間 ${step.id} は、そこへ続く坑道が埋め戻されていて届かないため、掘らずに次へ進みます`)
         return {...results.partial('MINE_SEGMENT_CLOSED',{progress:{layer,cursor:branch.progress[layer].cursor}}),serverConfirmed:true}
       }
       return moved
     }
   }
+  if(branch.approachMiss)delete branch.approachMiss
   const before=scope(ctx)
   const closingHazard=branch.segmentTask?.closingHazard===true,hazardCode=branch.segmentTask?.hazardCode
   branch.segmentTask={layer,stepId:step.id,cursor:progress.cursor,lobbyOnly,...(retained?{retainedTorchSupport:retained.retainedTorchSupport}:{}),...(closingHazard?{closingHazard:true,hazardCode}:{})}

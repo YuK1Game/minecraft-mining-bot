@@ -634,6 +634,29 @@ test('a step whose approach stand is filled rock is skipped, not walked to for e
   assert.ok(w.lines.some(line=>/届かないため、掘らずに次へ/.test(line)),w.lines.slice(-3).join(' | '))
 })
 
+// Live 2026-12-05 22:17-22:37 JST: the walk to the next step answered 「target received but not a stand」 on every look
+// and the Bot stood at the shaft foot. A step the walk misses three times in a row is skipped.
+test('a step whose approach the walk misses three times in a row is skipped', async t => {
+  const w=createMineWorld(t),plan=createMineGeometry({scope:w.plan.scope,anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:66,lowerY:60,width:12,length:32})
+  w.branch.plan=plan;w.branch.progress={upper:createMineState(plan,{layer:'upper'}),lower:createMineState(plan,{layer:'lower'})}
+  await upper(w,plan)
+  const steps=mineSteps(plan,{layer:'upper'}),mainEnd=steps.findIndex(p=>p.kind==='branch')
+  for(let i=0;i<30 && w.branch.progress.upper.cursor<mainEnd;i++)await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
+  const far=steps.findIndex((p,i)=>i>=mainEnd && p.kind==='branch' && Math.hypot(stepCells(plan,p).approach.x-w.feet().x,stepCells(plan,p).approach.z-w.feet().z)>6)
+  w.branch.progress.upper={...w.branch.progress.upper,cursor:far}
+  const approach=stepCells(plan,steps[far]).approach,cell={x:Math.floor(approach.x),z:Math.floor(approach.z)}
+  // The floor is gone two deep: no stand, and nothing to fill it on.
+  for(const y of [66,67])w.put({...cell,y},'air')
+  for(const y of [64,65])w.put({...cell,y},'air')
+  const codes=[]
+  for(let i=0;i<3;i++){const out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2});codes.push(out.result?.code??out.code)}
+  assert.equal(codes.at(-1),'MINE_SEGMENT_CLOSED',JSON.stringify(codes))
+  assert.ok(w.branch.progress.upper.cursor>far)
+  assert.equal(w.branch.progress.upper.blocked.at(-1).code,'MINE_APPROACH_UNREACHED')
+  assert.ok(w.lines.some(line=>/3 回続けて歩けなかったため、掘らずに次へ/.test(line)),w.lines.slice(-3).join(' | '))
+  assert.equal(w.branch.approachMiss,undefined)
+})
+
 // Live 2026-12-05 07:07 JST: four diamond ores in the wall of the lower corridor at (15331,-55,11505) were passed by.
 // Below Y0 every block mined is cobbled deepslate; the veins counted cobblestone alone (0) and never opened a pocket.
 test('in the deepslate a vein is worked and closed with cobbled deepslate when no cobblestone is held',async t=>{
