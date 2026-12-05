@@ -2,7 +2,7 @@
 
 const { mineSteps,stepCells }=require('./mine-geometry')
 const { at,air,open,solid,standY,key,scope,live,received,feetAt,blocked,stopped,action,results }=require('./mine-common')
-const { walkCell }=require('./mine-excavate')
+const { walkCell,digCell }=require('./mine-excavate')
 const { climb,topStand,installRungsUpward,rungInstalled,fillCell }=require('./mine-shaft')
 const { insideMine }=require('./mine-location')
 const { createBuildWalk } = require('../player-build-walk')
@@ -120,6 +120,36 @@ function floorHole (ctx, plan, layer, target) {
   return air(at(ctx, cell)) && support && open(at(ctx, { x, y, z })) && open(at(ctx, { x, y: y + 1, z })) ? cell : null
 }
 
+const DIG_THROUGH = 3
+const LIQUID = /water|lava/
+// The planned column beside the reached stands whose body cells are received solid with no liquid beside them, and
+// past which a stand not yet reached lies: the one nearest the target, as { x, z, cells }, or null.
+function digThroughColumn (ctx, plan, layer, nodes, parents, target) {
+  const y = plan.layers.find(p => p.id === layer)?.y
+  if (y == null) return null
+  const planned = new Set()
+  for (const step of mineSteps(plan, { layer })) for (const p of stepCells(plan, step).clear) if (p.y === y) planned.add(`${p.x},${p.z}`)
+  const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+  const dry = cell => [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].every(([dx, dy, dz]) => {
+    const b = at(ctx, { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz })
+    return b?.known === true && !LIQUID.test(b.name ?? '') && !b.extra?.length
+  })
+  let best = null
+  for (const id of parents.keys()) {
+    const p = nodes.get(id), x = Math.floor(p.x), z = Math.floor(p.z)
+    for (const [dx, dz] of sides) {
+      const cx = x + dx, cz = z + dz, col = `${cx},${cz}`
+      if (nodes.has(col) || !planned.has(col) || !solid(at(ctx, { x: cx, y: y - 1, z: cz }))) continue
+      const cells = [{ x: cx, y, z: cz }, { x: cx, y: y + 1, z: cz }]
+      if (!cells.some(c => solid(at(ctx, c))) || !cells.every(c => solid(at(ctx, c)) || open(at(ctx, c))) || !cells.every(dry)) continue
+      if (!sides.some(([ex, ez]) => { const past = `${cx + ex},${cz + ez}`; return past !== id && nodes.has(past) && !parents.has(past) })) continue
+      const d = Math.hypot(cx + 0.5 - target.x, cz + 0.5 - target.z)
+      if (!best || d < best.d) best = { x: cx, z: cz, cells, d }
+    }
+  }
+  return best
+}
+
 // The columns of the layer's planned corridors (a hole is filled only where a corridor runs).
 const corridorCache = new WeakMap()
 function corridorColumns (plan, layer) {
@@ -184,7 +214,7 @@ async function walkLayer (ctx, branch, layer, target) {
   const routeBlocked = why => { unknown(why); return blocked('MINE_ROUTE_BLOCKED', '確認済み坑道だけでは目的の枝へ届きません。', 'position_changed') }
   const finish = columnKey(target)
   const holeFilled = new Set()
-  let retried = 0
+  let retried = 0, dug = 0
   for (let hop = 0; hop < 8; hop++) {
     if (!live(ctx)) return stopped()
     if (feetAt(ctx, target)) return walkCell(ctx, branch, target, 'mine_route')
@@ -260,6 +290,22 @@ async function walkLayer (ctx, branch, layer, target) {
       const filled = await fillCell(ctx, branch, gap.cell, 'corridor_floor')
       if (!received(filled)) return filled
       continue
+    }
+    // A planned column filled between the reached stands and a corridor beyond them is dug through: a section closed
+    // from inside walled the Bot in a one-cell hole, cobblestone on both sides, the corridor two blocks away (live
+    // 2026-12-06 07:01-08:05 JST, (15334,15.5,11505)). Only cells received solid and dry, at most DIG_THROUGH per walk.
+    if (dug < DIG_THROUGH) {
+      const through = digThroughColumn(ctx, branch.plan, layer, nodes, parents, target)
+      if (through) {
+        dug++
+        ctx.log?.(`採掘場: 坑道 (${through.x}, ${through.z}) がふさがれていて戻れないため、掘って通ります`)
+        for (const cell of through.cells) {
+          if (!solid(at(ctx, cell))) continue
+          const opened = await digCell(ctx, branch, cell, 'mine_route_through')
+          if (!received(opened)) return opened
+        }
+        continue
+      }
     }
     const canStreamFrontier = targetUnreceived || [...parents.keys()].some(id => {
       const p = nodes.get(id), x = Math.floor(p.x), z = Math.floor(p.z)

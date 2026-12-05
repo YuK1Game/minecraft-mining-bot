@@ -3,7 +3,7 @@
 const { DIRECTIONS, mineSteps, stepCells } = require('./mine-geometry')
 const {mineWorldScope,sameWorld}=require('./mine-state')
 
-function undergroundCell (branch, feet) {
+function undergroundCell (branch, feet, block = null) {
   const { plan } = branch
   const x = Math.floor(feet.x), z = Math.floor(feet.z)
   const sameColumn = point => point.x === x && point.z === z
@@ -21,8 +21,11 @@ function undergroundCell (branch, feet) {
   const active = branch.segmentTask
   const working = active?.layer === layer.id && active.cursor === cursor && active.stepId === steps[cursor]?.id
   const end = cursor + Number(working)
+  // A section passed by (blocked) is still the mine where it was opened: the Bot stood in one after its close and,
+  // read as outside, tried to climb through the rock for half an hour (live 2026-12-06 07:23-08:05 JST, (15334,15,11505)).
+  const opened = () => { const y = layer.y; const cell = c => block?.(x, c, z); return [cell(y), cell(y + 1)].every(b => b?.known === true && /^minecraft:(?:air|cave_air|torch)$/.test(b.name ?? '')) }
   return (columnSteps(plan, layer.id, steps).get(`${x},${z}`) ?? []).some(index =>
-    index < end && !progress?.blocked?.some(span => index >= span.fromCursor && index < span.toCursor))
+    index < end && (!progress?.blocked?.some(span => index >= span.fromCursor && index < span.toCursor) || opened()))
 }
 
 // The steps that clear each column of a layer, worked out once per plan. Every look at "inside the mine" built the
@@ -58,7 +61,7 @@ function mineLocation(ctx,branch){
   const dx=feet.x-plan.site.anchor.x,dz=feet.z-plan.site.anchor.z,u=dx*direction.x+dz*direction.z,v=-dx*direction.z+dz*direction.x
   const margin=Math.min(3,plan.vein?.radius??3)+1
   if(u < -margin || u > plan.site.length+margin || v < -margin || v > plan.site.width+margin || feet.y < plan.shaft.bottomY-0.6 || feet.y > plan.shaft.topY+1.1)return null
-  return { feet, inside: feet.y < plan.shaft.topY - 0.2 && undergroundCell(branch, feet) }
+  return { feet, inside: feet.y < plan.shaft.topY - 0.2 && undergroundCell(branch, feet, typeof ctx.getBlock === 'function' ? (x, y, z) => ctx.getBlock(x, y, z) : null) }
 }
 const insideMine=(ctx,branch)=>mineLocation(ctx,branch)?.inside===true
 

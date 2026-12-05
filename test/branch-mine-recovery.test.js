@@ -893,9 +893,9 @@ test('a section is not closed from inside it: the Bot walks out first, and fills
   const inner=columns[Math.min(1,columns.length-1)]
   w.setFeet({x:inner.x+0.5,y:66,z:inner.z+0.5})
   w.branch.segmentTask={layer:'upper',stepId:step.id,cursor:index,lobbyOnly:false,closingHazard:true,hazardCode:'MINE_FINISH_STALLED',startedAt:Date.now()}
-  // The way out is shut (as the 07:01 fill left it): nothing more is filled.
+  // The way out is shut by what the walk does not dig: nothing more is filled.
   const mouth=columns[0]
-  for(const y of [66,67])w.put({x:mouth.x,y,z:mouth.z},'cobblestone')
+  for(const y of [66,67])w.put({x:mouth.x,y,z:mouth.z},'bedrock')
   const placed=w.places.length
   const {stepLayer}=require('../src/modes/mining/mine-controller')
   const out=await stepLayer(w.ctx,w.branch,'upper',{finishOnly:true})
@@ -906,4 +906,30 @@ test('a section is not closed from inside it: the Bot walks out first, and fills
   for(let i=0;i<6 && w.branch.segmentTask;i++)await stepLayer(w.ctx,w.branch,'upper',{finishOnly:true})
   const f=w.feet()
   assert.ok(!cells.clear.some(p=>p.x===Math.floor(f.x) && p.z===Math.floor(f.z)),'the Bot stands outside the closed section: '+JSON.stringify(f))
+})
+
+// Live 2026-12-06 07:23-08:05 JST: walled in a one-cell hole of a section passed by, cobblestone between the Bot and
+// the corridor two blocks away, every climb and trip refused. The walk digs through the planned column.
+test('a Bot walled in a passed-by section digs through the planned column back to the corridor', async t => {
+  const w=createMineWorld(t),plan=createMineGeometry({scope:w.plan.scope,anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:66,lowerY:60,width:12,length:32})
+  w.branch.plan=plan;w.branch.progress={upper:createMineState(plan,{layer:'upper'}),lower:createMineState(plan,{layer:'lower'})}
+  await upper(w,plan)
+  const steps=mineSteps(plan,{layer:'upper'}),mainEnd=steps.findIndex(p=>p.kind==='branch')
+  for(let i=0;i<30 && w.branch.progress.upper.cursor<mainEnd;i++)await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
+  const index=w.branch.progress.upper.cursor,step=steps[index],cells=stepCells(plan,step)
+  for(const p of cells.clear)w.put(p,'air')
+  const far=p=>Math.hypot(p.x+0.5-cells.approach.x,p.z+0.5-cells.approach.z)
+  const columns=[...new Map(cells.clear.map(p=>[`${p.x},${p.z}`,p])).values()].sort((a,b)=>far(a)-far(b))
+  const mouth=columns[0],inner=columns[1],beyond=columns[2]
+  for(const c of [mouth,beyond])for(const y of [66,67])w.put({x:c.x,y,z:c.z},'cobblestone')
+  w.setFeet({x:inner.x+0.5,y:66,z:inner.z+0.5})
+  const {skipMineSegment}=require('../src/modes/mining/mine-state')
+  w.branch.progress.upper=skipMineSegment(w.branch.progress.upper,{segmentId:step.segmentId,code:'MINE_FINISH_STALLED',attempts:3,plan,liveScope:w.branch.progress.upper.liveScope??'s'})
+  const {insideMine}=require('../src/modes/mining/mine-location')
+  assert.equal(insideMine(w.ctx,w.branch),true,'the opened cell of a passed-by section is inside the mine')
+  const out=await walkLayer(w.ctx,w.branch,'upper',cells.approach)
+  assert.equal(out.status,'completed',JSON.stringify(out))
+  assert.ok(w.lines.some(line=>/ふさがれていて戻れないため、掘って通ります/.test(line)),w.lines.slice(-3).join(' | '))
+  assert.ok(w.digs.some(d=>d.target.x===mouth.x && d.target.z===mouth.z))
+  assert.ok(!w.digs.some(d=>d.target.x===beyond.x && d.target.z===beyond.z),'only the way to the corridor is dug')
 })

@@ -28,7 +28,8 @@ function inspectDig (ctx, target, branch = null, kind = null) {
   // pocket and under a corridor's floor slab are taken too): a fill block, or the floor slab of a finished corridor,
   // that holds nothing back. Every neighbour is received, nothing wet, and any open neighbour is the mine's own
   // corridor, never a cave the block seals.
-  const lift = !!branch?.plan && (kind === 'vein' && FILL_BLOCKS.includes(block.name) || kind === 'vein_floor' && bottomSlab(block) && classifyMineCell(branch.plan, target).role === 'floor') &&
+  // …and a fill block in a planned corridor cell between a walled-in Bot and its corridor (mine-route.js digThroughColumn).
+  const lift = !!branch?.plan && ((kind === 'vein' || kind === 'mine_route_through') && FILL_BLOCKS.includes(block.name) || kind === 'vein_floor' && bottomSlab(block) && classifyMineCell(branch.plan, target).role === 'floor') &&
     !block.extra?.length && sealsNothing(ctx, branch.plan, target, branch.vein?.opened ?? [])
   if (block.protected || block.protectionSource || !owned && !lift && !isMineNaturalBlock(block) && !clearEntryPlant && !clearMineGravel || wet(block)) return { code: 'MINE_PROTECTED_OR_UNSAFE', target }
   const neighbours = SIDES.map(([x,y,z]) => cell(target,x,y,z))
