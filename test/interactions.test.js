@@ -654,6 +654,8 @@ test('plain stone blocks such as andesite are placed as themselves', () => {
   assert.equal(preview.expectedBlock, 'minecraft:andesite')
   f.names.set(777, 'minecraft:gravel')
   assert.equal(f.interactions.previewPlace({ position: f.target, slot: 0 }).ready, false)
+  // Gravel only when asked for by name, to be dug again for flint (modes/flint-sift.js).
+  assert.equal(f.interactions.previewPlace({ position: f.target, slot: 0, sift: true }).ready, true)
 })
 
 test('placing an obsidian portal frame block needs both the real terrain update and the inventory decrease', async () => {

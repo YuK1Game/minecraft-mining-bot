@@ -5,17 +5,18 @@
 // 「チェストを作るために木が拾えないのであればいらないアイテムを捨てればいいのでは？」;
 // live 23:10 JST at y=-37: 「チェストを作る板材が足りません（板材 8・原木 0・必要 板材 20）」).
 // - Thrown: whole stacks of what the chest would take (stone beyond the
-//   cobblestone/dirt reserve, gravel, flint, leaf litter, rotten flesh, worn
-//   pickaxes) and plain junk (saplings, spider eyes, bones, feathers, swords
+//   cobblestone/dirt reserve, gravel, leaf litter, rotten flesh, worn
+//   pickaxes) and plain junk (saplings, spider eyes, bones, swords
 //   and pickaxes weaker than a held better one). Never diamonds, ores, coal,
-//   food, wood, armour, the best tools, arrows, wool, string or gunpowder.
+//   food, wood, armour, the best tools, arrows, flint, feathers, wool, string,
+//   gunpowder or the largest stack of gravel.
 // - A throw counts only when the server answers it (inventory/discard.js).
 // - Where it was thrown is kept for ten minutes, so the drop-pickup planning
 //   does not walk back for the same things (player-drops.js).
 const { storable } = require('./player-storage-rubble')
 
 // Saplings and bones are kept: they grow the house's trees (dragon-saplings.js).
-const JUNK = /^minecraft:(?:dark_oak_sapling|spider_eye|feather|poisonous_potato|rotten_flesh|wheat_seeds|pumpkin_seeds|melon_seeds|beetroot_seeds|stick_unused)$/
+const JUNK = /^minecraft:(?:dark_oak_sapling|spider_eye|poisonous_potato|rotten_flesh|wheat_seeds|pumpkin_seeds|melon_seeds|beetroot_seeds|stick_unused)$/
 const TIER = { wooden: 1, golden: 1, stone: 2, iron: 3, diamond: 4, netherite: 5 }
 const AGAIN_MS = 10 * 60 * 1000
 const tierOf = name => TIER[/^minecraft:(\w+?)_(?:sword|pickaxe)$/.exec(name ?? '')?.[1]] ?? 0
@@ -58,6 +59,10 @@ function throwable (inventory) {
       for (const item of same.slice(2)) out.set(item.slot, { slot: item.slot, name: item.name, count: item.count })
     }
   }
+  // Flint and feathers make arrows, and one stack of gravel is flint to come (flint-sift.js): ten gravel and the
+  // feathers went out with the rubble while the arrows asked for both (live 2026-12-05 10:49 JST).
+  const gravel = items.filter(item => item.name === 'minecraft:gravel').sort((a, b) => b.count - a.count)[0]
+  for (const [slot, item] of out) if (/^minecraft:(?:flint|feather)$/.test(item.name) || gravel && slot === gravel.slot) out.delete(slot)
   return [...out.values()]
 }
 

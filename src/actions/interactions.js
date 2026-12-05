@@ -136,7 +136,8 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
     // `sight` says which of the two it was (OUT_OF_REACH, SIGHT_BLOCKED) to a preview's caller.
     if (failure) throw Object.assign(new Error(failure.message), { sight: failure.code })
   }
-  function placementPlan ({ position, slot, face, alignFacing = false }, requiredBlock = null) {
+  // `sift`: gravel, only when asked for by name, set down on solid ground to be dug again for flint (modes/flint-sift.js).
+  function placementPlan ({ position, slot, face, alignFacing = false, sift = false }, requiredBlock = null) {
     if (typeof alignFacing !== 'boolean') throw new Error('設置前の向き合わせは真偽値で指定してください。')
     const state = session(requiredBlock === 'minecraft:bed')
     const target = integerPosition(position)
@@ -146,7 +147,7 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
     const description = observed.inventory.find(item => item.slot === slot)
     const expectedBlock = description?.name
     const explicitBed = requiredBlock === 'minecraft:bed' && expectedBlock === 'minecraft:bed'
-    if ((!PLACEABLE.has(expectedBlock) && !explicitBed) || raw.count < 1 || description.count !== raw.count || description.stackId != null && description.stackId !== raw.stack_id) throw new Error('指定スロットの実アイテムは設置に対応していません。')
+    if ((!PLACEABLE.has(expectedBlock) && !explicitBed && !(sift === true && expectedBlock === 'minecraft:gravel')) || raw.count < 1 || description.count !== raw.count || description.stackId != null && description.stackId !== raw.stack_id) throw new Error('指定スロットの実アイテムは設置に対応していません。')
     if (requiredBlock && expectedBlock !== requiredBlock) throw new Error(requiredBlock === 'minecraft:bed' ? '指定スロットにベッドがありません。' : '指定スロットに作業台がありません。')
     if (explicitBed) {
       const actual = state.inventory.items?.find(item => item.slot === slot)
