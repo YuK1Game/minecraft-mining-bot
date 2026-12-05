@@ -33,6 +33,7 @@ const SIGHT_STALE_GRACE_MS = 900
 const SIGHT_STALE_MAX_RETRIES = 8
 // Repeated no-route outcomes for the same target double the wait (2,4,8,16s).
 const NO_ROUTE_BACKOFF_MAX_MS = 16000
+const IMMEDIATE_NO_ROUTE = 3
 const RETREAT_PRESSURE_DEFENSE_RANGE = 12
 const RETREAT_PRESSURE_WINDOW_MS = 5000
 // Melee reach measured to the body centre (Bedrock allows 3 to the hitbox).
@@ -208,7 +209,12 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       const preferred = preferredMode(s, actor), key = targetKey(scope, actor)
       // Reject distance and retry holds before route, work and bow surveys.
       const immediate = typeof canEngage === 'function' && (preferred.distance <= MELEE_SELECT_REACH || actor.entityType === 'minecraft:creeper' && (actor.primed === true || preferred.distance < creeperShotDistance(actor, s)))
-      if (preferred.distance > engageRadius || retreating && preferred.distance > retreatDefenseRange() && !corneredStrike(actor, scope, preferred.distance) || !immediate && (backoffs.get(key) ?? -Infinity) > clock()) continue
+      // In reach skips the retry hold, but not for a hostile that ended without a route IMMEDIATE_NO_ROUTE times in a row:
+      // a zombie 1.3-1.8 m off and two blocks up behind the house's wall (LOS_BLOCKED, 「No known bounded melee stance」)
+      // was claimed and released about 470 times in 17 minutes while the expedition waited for the fight to end
+      // (live 2026-12-05 14:14-14:31 JST). Creepers keep the bypass.
+      const held = immediate && actor.entityType !== 'minecraft:creeper' && (noRouteStreaks.get(key) ?? 0) >= IMMEDIATE_NO_ROUTE
+      if (preferred.distance > engageRadius || retreating && preferred.distance > retreatDefenseRange() && !corneredStrike(actor, scope, preferred.distance) || (!immediate || held) && (backoffs.get(key) ?? -Infinity) > clock()) continue
       const target = { ...copy(actor), runtimeId: id(actor.runtimeId), uniqueId: id(actor.uniqueId, true) }
       if (workAllows('canSelectTarget', target, s, { distance: preferred.distance, provoked: provokedBy(s, target) }).allowed !== true) continue
       if (!engageable(target, s)) continue

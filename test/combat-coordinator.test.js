@@ -422,3 +422,12 @@ test('a creeper behind terrain (>= 8m) leaves resource control untouched', async
   assert.equal(r.code, 'NO_CANDIDATE'); assert.equal(f.resourceMoving(), true)
 })
 
+// Live 2026-12-05 14:14-14:31 JST: a zombie 1.3-1.8 m off behind the house's wall (LOS_BLOCKED) was claimed and released
+// about 470 times; the in-reach bypass of the retry hold ended after IMMEDIATE_NO_ROUTE no-route outcomes in a row.
+test('a hostile in reach that keeps ending without a route is held back after three tries', async () => {
+  const f = fixture({ approachHook: () => ({ ready: false, reason: 'LOS_BLOCKED' }), canEngage: () => true }); f.setMeleeReady(false)
+  for (let i = 0; i < 3; i++) { const r = await f.coordinator.tick(); assert.equal(r.code, 'APPROACH_NOT_READY', JSON.stringify(r)) }
+  assert.equal(f.acquisitions.length, 3, 'in reach: tried again at once')
+  await f.coordinator.tick(); assert.equal(f.acquisitions.length, 3, 'then held by the backoff')
+  f.advance(9000); await f.coordinator.tick(); assert.equal(f.acquisitions.length, 4, 'tried again after the backoff')
+})
