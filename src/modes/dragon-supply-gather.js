@@ -30,6 +30,12 @@ const SOURCES = {
   flint: /^gravel$/, obsidian: /^obsidian$/, soul_sand: /^soul_sand$/, nether_wart: /^nether_wart$/,
   log: /^(?!stripped_)[a-z_]+_(?:log|stem)$/, string: /^web$/
 }
+// A block buried on every side is not a candidate: the dig needs a face in sight. Only stone had this check; a layer
+// of gravel under the dirt north of the house (47 blocks, none with a face in sight) was tried 80 times in twelve
+// minutes, each refused 「射程内の採掘面への視線が遮られているか、未取得です」 or with no safe stand, and the long trip
+// to look elsewhere was cancelled at once as 「探していたものが見つかった」 (live 2026-12-05 10:29-10:42 JST, flint). Ore is
+// another matter: the gathering digs its way to an ore in view through rock (dragon-early-quarry.js `approachOre`).
+const NEEDS_FACE = new Set(['cobblestone', 'flint', 'sand'])
 const MOBS = { string: 'spider', feather: 'chicken', phantom_membrane: 'phantom', slime_ball: 'slime', magma_cream: 'magma_cube', wool: 'sheep' }
 const WOOD_SEARCH_STEPS = 7
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
@@ -59,7 +65,7 @@ function inView (ctx, name) {
   const rested = cellRest(ctx.shared, ctx.runtime?.raw?.().dimension, { now: ctx.now })
   const taken = unavailable(ctx)
   return findCells(ctx, (b, p) => re.test(bare(b.name)) && !rested.resting(p) && !taken(b, p) &&
-    (name !== 'cobblestone' || exposedStone(ctx, p)) && (name !== 'log' || exposedLog(ctx, p)))
+    (name === 'log' ? exposedLog(ctx, p) : !NEEDS_FACE.has(name) || exposedStone(ctx, p)))
 }
 
 // `avoid`: cells no hop of the walk ends in (the inside of the house, for wood: house/house-outdoors.js).
@@ -252,7 +258,7 @@ async function collect (ctx, name) {
     // Cobblestone is quarried sideways, not down a stair of its own making (stone-depth.js).
     const floor = name === 'cobblestone' && ctx.runtime.raw().dimension === 'overworld' ? stoneFloor(ctx) : -Infinity
     const cells = findCells(ctx, (b, p) => re.test(bare(b.name)) && !skip(b, p) && p.y >= floor &&
-      !rested.resting(p) && (name !== 'cobblestone' || exposedStone(ctx, p)) && (name !== 'log' || exposedLog(ctx, p)))
+      !rested.resting(p) && (name === 'log' ? exposedLog(ctx, p) : !NEEDS_FACE.has(name) || exposedStone(ctx, p)))
     // A stone is one of the six only with a place to take it from (dragon-stone-cover.js `stoneStands`): the nearest
     // STONE_LOOK stones are asked, so a cliff face of six does not send the Bot on a trip.
     // …and a walk to that place: the cells walked to from the feet. From a cell with no walk at all (a ledge, a pillar)
