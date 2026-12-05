@@ -69,4 +69,16 @@ function releaseStalledTargets (record, { now = Date.now } = {}) {
   return dropped
 }
 
-module.exports = { releaseStalledTargets, AVOID_MS }
+// The record a release changes is the copy the last step was handed (dragon-state.js `record`), and the next step is
+// handed a new copy of the saved one: what was let go came back at once. The finish of upper:branch-26-left:3 was let
+// go at decisions 75 and 76 and was chosen again each time (live 2026-12-06 06:42-06:51 JST). So the changed copy is
+// saved here, unless a step still runs: that step saves the same copy when it returns.
+function releaseAndSave (record, { save, running = () => false, now = Date.now } = {}) {
+  const dropped = releaseStalledTargets(record, { now })
+  if (dropped.length && record && typeof save === 'function' && !running()) {
+    try { Promise.resolve(save(record)).catch(() => {}) } catch { /* the next release tries again */ }
+  }
+  return dropped
+}
+
+module.exports = { releaseStalledTargets, releaseAndSave, AVOID_MS }

@@ -283,7 +283,7 @@ function createDragonRuntime (ports) {
     const letGo = expedition.stepMs() >= LET_GO_MS && expedition.abandon('進まない遠征の1歩をやめて、状態を再確認します。') && 'step'
     // A wait past its limit (another owner, the night) is only looked at again; the step's choices are for work that stood.
     if (waiting) return [letGo].filter(Boolean).join('・')
-    const targets = require('./goal/stall-release').releaseStalledTargets(stepRecord, { now })
+    const targets = require('./goal/stall-release').releaseAndSave(stepRecord, { now, save: value => state.save(value), running: () => expedition.busy() })
     const dropped = [stepRecord?.early?.gather && 'gather ' + stepRecord.early.gather.name, shared.dragonHomeWalk && 'homeWalk', shared.dragonHomeInner && 'homeInner', ...targets, letGo].filter(Boolean)
     unpin = true
     delete shared.dragonHomeWalk; delete shared.dragonHomeInner

@@ -49,3 +49,18 @@ test('dropped items age only while the Bot is near their site', () => {
   assert.equal(lootAge(loot, near, 20 * 60000 + 60000), 90000)
   assert.equal(lootAge(loot, far, 2 * 60 * 60000), Infinity, 'kept an hour at most')
 })
+
+// Live 2026-12-06 06:42-06:51 JST: the finish let go at decisions 75 and 76 came back with the next step's new copy.
+test('what a release lets go is saved, unless a step still runs and saves it itself', () => {
+  const { releaseAndSave } = require('../src/modes/goal/stall-release')
+  const saved = []
+  const record = () => ({ early: { mine: { branch: { segmentTask: { stepId: 'upper:branch-26-left:3' } } } } })
+  const one = record()
+  assert.deepEqual(releaseAndSave(one, { save: value => saved.push(value) }), ['mine finish upper:branch-26-left:3'])
+  assert.deepEqual(saved, [one])
+  assert.equal(saved[0].early.mine.branch.segmentTask.closingHazard, true)
+  releaseAndSave(record(), { save: value => saved.push(value), running: () => true })
+  releaseAndSave({ early: {} }, { save: value => saved.push(value) })
+  assert.equal(saved.length, 1, 'nothing let go, or a running step, saves nothing here')
+  assert.doesNotThrow(() => releaseAndSave(record(), { save: () => { throw new Error('no world') } }))
+})
