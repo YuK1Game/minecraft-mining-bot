@@ -1,9 +1,9 @@
 'use strict'
 
 const { mineSteps,stepCells }=require('./mine-geometry')
-const { at,open,solid,standY,key,scope,live,received,feetAt,blocked,stopped,action,results }=require('./mine-common')
+const { at,air,open,solid,standY,key,scope,live,received,feetAt,blocked,stopped,action,results }=require('./mine-common')
 const { walkCell }=require('./mine-excavate')
-const { climb,topStand,installRungsUpward,rungInstalled }=require('./mine-shaft')
+const { climb,topStand,installRungsUpward,rungInstalled,fillCell }=require('./mine-shaft')
 const { insideMine }=require('./mine-location')
 const { createBuildWalk } = require('../player-build-walk')
 const same=(a,b)=>a.x===b.x && a.z===b.z
@@ -107,6 +107,16 @@ function layerStands(ctx,plan,layer){
   return out
 }
 
+// The floor cell of a corridor column, received as air with the body above it open and a solid block under it; null otherwise.
+function floorHole (ctx, plan, layer, target) {
+  const y = plan.layers.find(p => p.id === layer)?.y
+  if (y == null) return null
+  const x = Math.floor(target.x), z = Math.floor(target.z)
+  if (plan.shaft.columns.some(c => c.x === x && c.z === z)) return null
+  const cell = { x, y: y - 1, z }
+  return air(at(ctx, cell)) && solid(at(ctx, { x, y: y - 2, z })) && open(at(ctx, { x, y, z })) && open(at(ctx, { x, y: y + 1, z })) ? cell : null
+}
+
 function columnKnown (ctx, plan, layer, target) {
   const y = plan.layers.find(p => p.id === layer)?.y
   if (y == null) return true
@@ -157,6 +167,7 @@ async function walkLayer (ctx, branch, layer, target) {
     return blocked('MINE_ROUTE_UNKNOWN', '採掘場の通路と帰路を再確認します。')
   }
   const finish = columnKey(target)
+  const holeFilled = new Set()
   let retried = 0
   for (let hop = 0; hop < 8; hop++) {
     if (!live(ctx)) return stopped()
@@ -165,7 +176,14 @@ async function walkLayer (ctx, branch, layer, target) {
     const feet = ctx.getFeet()
     if (!feet) return unknown('no feet')
     const targetUnreceived = !nodes.has(finish) && !columnKnown(ctx, branch.plan, layer, target)
-    if (!nodes.has(finish) && !targetUnreceived) return unknown('target received but not a stand')
+    // A corridor cell whose floor was dug out (a vein or ore under it taken, nothing put back) is a hole one block deep:
+    // the walk goes to the corridor beside it and the floor is filled, then the walk goes on. The Bot stood at the shaft
+    // foot for 18 minutes, 「target received but not a stand」, the next step's approach (15313,-55,11488) on air with
+    // its floor block mined and cobbled deepslate one lower (live 2026-12-05 22:17-22:37 JST, lower layer y -55).
+    const hole = !nodes.has(finish) && !targetUnreceived ? floorHole(ctx, branch.plan, layer, target) : null
+    const side = hole && !holeFilled.has(finish) ? [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => `${hole.x + dx},${hole.z + dz}`).find(id => nodes.has(id)) : null
+    if (!nodes.has(finish) && !targetUnreceived && !side) return unknown('target received but not a stand')
+    const goal = side ?? finish
     let start = columnKey(feet)
     if (!nodes.has(start)) {
       // After a ladder dismount the received position can be supported at the
@@ -182,12 +200,21 @@ async function walkLayer (ctx, branch, layer, target) {
       if (!nodes.has(start)) return unknown('still off the corridor after the side step')
     }
     const queue = [start], parents = new Map([[start, null]])
-    for (let i = 0; i < queue.length && !parents.has(finish); i++) {
+    for (let i = 0; i < queue.length && !parents.has(goal); i++) {
       const from = nodes.get(queue[i]), x = Math.floor(from.x), z = Math.floor(from.z)
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const id = `${x + dx},${z + dz}`, next = nodes.get(id)
         if (next && Math.abs(next.y - from.y) <= 0.5 && !parents.has(id)) { parents.set(id, queue[i]); queue.push(id) }
       }
+    }
+    if (side && (parents.has(side) || side === start)) {
+      const walked = side === start ? { ...results.completed('MINE_ROUTE_CONFIRMED'), serverConfirmed: true } : await walkPath(ctx, branch, nodes, parents, start, side)
+      if (!received(walked)) { if (!transientWalk(walked) || ++retried > 2) return walked; continue }
+      holeFilled.add(finish)
+      ctx.log?.(`採掘場: 坑道の床 (${hole.x}, ${hole.y}, ${hole.z}) が掘られて穴になっているため、ブロックで埋めてから進みます`)
+      const filled = await fillCell(ctx, branch, hole, 'corridor_floor')
+      if (!received(filled)) return filled
+      continue
     }
     if (parents.has(finish)) {
       const walked = await walkPath(ctx, branch, nodes, parents, start, finish)

@@ -163,13 +163,14 @@ test('walkLayer advances along received 128x128 corridor floors when the target 
   const feet = { ...landing }
   const walks = []
   const VIEW_RADIUS = 56
-  let breakTargetFloor = false
+  let breakTargetFloor = false, deepHole = true, filledFloor = false
+  const placed = []
   const solidStone = { known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [] }
   const slab = { known: true, name: 'minecraft:cobblestone_slab', boundingBox: 'block', properties: { 'minecraft:vertical_half': 'bottom' }, extra: [] }
   const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
   const getBlock = (x, y, z) => {
     if (Math.hypot(x - feet.x, z - feet.z) > VIEW_RADIUS) return { known: false }
-    if (breakTargetFloor && x === Math.floor(target.x) && z === Math.floor(target.z) && y === 15) return air
+    if (breakTargetFloor && x === Math.floor(target.x) && z === Math.floor(target.z) && (y === 15 || y === 14 && deepHole)) return filledFloor && y === 15 ? solidStone : air
     if (excavated.has(`${x},${z}`)) {
       if (y === 15) return slab
       if (y === 16 || y === 17) return air
@@ -185,7 +186,7 @@ test('walkLayer advances along received 128x128 corridor floors when the target 
     saveMine: async () => true,
     runtime: {
       raw: () => ({ profile: 'HouchiChan', realm: { id: '21225335' }, runtimeEntityId: '1', phase: 'spawned', dead: false, dimension: 'overworld', connectionId: 'c1', startedAt: '2026-11-25T00:00:00Z', lifecycle: { deathId: 0 }, health: 20, inventory: { known: true, items: [] } }),
-      inventory: () => ({ known: true, items: [] })
+      inventory: () => ({ known: true, items: [{ name: 'minecraft:cobblestone', count: 16, slot: 0 }] })
     },
     shared: {},
     minePorts: {
@@ -196,7 +197,8 @@ test('walkLayer advances along received 128x128 corridor floors when the target 
         walks.push({ ...point })
         Object.assign(feet, point)
         return { status: 'completed', serverConfirmed: true }
-      }
+      },
+      place: async request => { placed.push(request); filledFloor = true; return { status: 'completed', serverConfirmed: true } }
     }
   }
 
@@ -219,6 +221,14 @@ test('walkLayer advances along received 128x128 corridor floors when the target 
   assert.equal(broken.status, 'blocked')
   assert.equal(broken.code, 'MINE_ROUTE_UNKNOWN')
   assert.equal(walks.length, beforeBroken)
+
+  // A floor dug out one deep (solid under it) is filled from the corridor beside, and the walk goes on (live 2026-12-05
+  // 22:17-22:37 JST, approach (15313,-55,11488) on air, cobbled deepslate one lower).
+  deepHole = false
+  const filled = await walkLayer(ctx, branch, 'upper', target)
+  assert.equal(filled.status, 'completed', JSON.stringify(filled))
+  assert.deepEqual(placed.map(p => p.position), [{ x: Math.floor(target.x), y: 15, z: Math.floor(target.z) }])
+  assert.ok(Math.hypot(feet.x - target.x, feet.z - target.z) < 0.5)
 })
 
 test('mine-lighting clears natural gravel floor cells with accessPreparation mine_gravel before placing slabs', async () => {
