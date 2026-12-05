@@ -101,6 +101,17 @@ async function coolLava (ctx, sources) {
   const get = at => ctx.getBlock(at.x, at.y, at.z)
   const held = name => ctx.runtime.inventory().items.find(i => i.name === 'minecraft:' + name && i.count > 0)
   const count = name => ctx.runtime.inventory().items.reduce((sum, i) => sum + (i.name === 'minecraft:' + name ? i.count : 0), 0)
+  // A basin left for its height is taken up again once the Bot is down at its level: the descent ended 26 blocks from
+  // it and the mine's branches were dug east and west past it, out of the 12-block look for lava (live 2026-12-05
+  // 18:13-18:19 JST, feet y -50 by z 11606, lava (15372,-55,11632)).
+  const hint = checkpoint.lavaHint, feetNow = ctx.getFeet?.()
+  if (!pond && hint && feetNow && Math.abs(Math.floor(feetNow.y) - hint.stand.y) <= 8 && Math.hypot(feetNow.x - hint.stand.x, feetNow.z - hint.stand.z) <= 64) {
+    delete checkpoint.lavaHint
+    if (lake(get(hint.lava)) && air(get(hint.water))) {
+      pond = checkpoint.pond = { ...hint, waits: 0 }
+      ctx.log?.(`プレイヤーモード: 覚えていた溶岩 (${hint.lava.x}, ${hint.lava.y}, ${hint.lava.z}) と同じ高さまで下りたため、そこへ向かいます`)
+    }
+  }
   if (!pond) {
     const origin = ctx.shared.playerHouse?.origin
     for (const lava of sources) {
@@ -138,6 +149,7 @@ async function coolLava (ctx, sources) {
     // JST, feet (15369,66,11631), stand (15370,-53,11632)).
     if (!pond.placed && Math.abs(here.y - pond.stand.y) > 8) {
       ctx.log?.(`プレイヤーモード: 覚えていた溶岩 (${pond.lava.x}, ${pond.lava.y}, ${pond.lava.z}) は高さが ${Math.abs(here.y - pond.stand.y)} ブロック離れているため、下りながら溶岩を探し直します`)
+      checkpoint.lavaHint = { bank: pond.bank, stand: pond.stand, water: pond.water, lava: pond.lava }
       delete checkpoint.pond
       return false
     }
@@ -148,6 +160,13 @@ async function coolLava (ctx, sources) {
       if (distance(here, pond.stand) > 16) went = await ctx.hands.approach(pond.stand, 10)
       else went = await ctx.hands.walk({ x: pond.stand.x + 0.5, y: pond.stand.y, z: pond.stand.z + 0.5 })
     } catch { went = false }
+    // Underground the walk finds no way through the rock: dig and stack to the stand.
+    if (!went && !ctx.cancelled() && typeof ctx.hands?.block === 'function') {
+      try {
+        const walk = createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared.playerHouse, log: ctx.log })
+        went = (await walk(pond.stand, { done: cell => same(cell, pond.stand), aborted: ctx.cancelled }))?.ok === true
+      } catch { went = false }
+    }
     if (!ctx.cancelled() && !went && !same(point(ctx.getFeet()), pond.stand) && !pond.placed && (pond.missed = (pond.missed ?? 0) + 1) >= 3) {
       ctx.log?.(`プレイヤーモード: 溶岩を冷やす足場 (${pond.stand.x}, ${pond.stand.y}, ${pond.stand.z}) へ3回続けて行けなかったため、別の溶岩を探します`)
       delete checkpoint.pond

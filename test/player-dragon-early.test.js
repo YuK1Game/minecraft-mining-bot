@@ -445,4 +445,25 @@ test('a remembered lava basin far below with no water of ours is forgotten and t
   assert.equal(ctx.memory.early.mine.pond, undefined)
   assert.equal(approached, 0)
   assert.ok(logs.some(line => line.includes('下りながら溶岩を探し直します')))
+  assert.deepEqual(ctx.memory.early.mine.lavaHint.lava, pond.lava)
+})
+
+test('a lava basin left for its height is taken up again at its level and dug to', async () => {
+  const { coolLava } = require('../src/modes/dragon-early-quarry')
+  const buildWalk = require('../src/modes/player-build-walk')
+  const lavaHint = { bank: { x: 1, y: -55, z: 30 }, stand: { x: 0, y: -53, z: 30 }, water: { x: 1, y: -54, z: 30 }, lava: { x: 2, y: -55, z: 30 } }
+  const logs = []
+  const ctx = {
+    memory: { early: { mine: { lavaHint } } }, cancelled: () => false, shared: {}, log: line => logs.push(line),
+    runtime: { inventory: () => observed([{ name: 'minecraft:water_bucket', slot: 0, count: 1 }]) },
+    getBlock: (x, y, z) => x === 2 && y === -55 && z === 30 ? { known: true, name: 'minecraft:lava', properties: { liquid_depth: 0 }, extra: [] }
+      : y === -54 && x === 0 ? { known: true, name: 'minecraft:deepslate', boundingBox: 'block', extra: [] } : { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] },
+    getFeet: () => ({ x: 0.5, y: -50, z: 4.5 }),
+    hands: { approach: async () => false, walk: async () => false, block: () => null }
+  }
+  assert.equal(await coolLava(ctx, []), true)
+  assert.deepEqual(ctx.memory.early.mine.pond.stand, lavaHint.stand)
+  assert.equal(ctx.memory.early.mine.lavaHint, undefined)
+  assert.ok(logs.some(line => line.includes('同じ高さまで下りたため')))
+  assert.equal(typeof buildWalk.createBuildWalk, 'function')
 })

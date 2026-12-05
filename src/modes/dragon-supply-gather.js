@@ -379,7 +379,12 @@ async function collect (ctx, name) {
     }
   }
   if (oreSearch) {
-    if (name === 'obsidian' && await coolLava(ctx, findCells(ctx, lake))) return
+    // Lava received beyond the near look is cooled before more of the mine is dug: down at its level the branches were
+    // dug past a recorded lava pool 26 blocks off (live 2026-12-05 18:13-18:19 JST, lava (15372,-55,11632)).
+    if (name === 'obsidian') {
+      const near = findCells(ctx, lake)
+      if (await coolLava(ctx, near.length ? near : findCells(ctx, lake, 32, 6))) return
+    }
     if (await searchMine(ctx, name)) return
   }
   await explore(ctx, name)
