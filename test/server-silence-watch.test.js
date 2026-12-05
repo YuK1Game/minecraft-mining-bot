@@ -51,3 +51,20 @@ test('the Host watch leaves on server silence though the entity table and the pr
   for (let t = 0; t < SILENT_MS + 20000; t += 5000) { clock += 5000; watch.tick() }
   return new Promise(resolve => setTimeout(() => { assert.deepEqual(left, [EXIT_CODE]); resolve() }, 700))
 })
+
+// Live 2026-12-06 06:31-07:37 JST: at the server's own position, a climb waited for a confirmation that never came.
+test('the Host watch leaves a silent server at the same position once the goal has stood ten minutes', () => {
+  const { watchHost, STALLED_MS } = require('../src/runtime/server-silence-watch')
+  let sent = 0, clock = 1e6
+  const left = []
+  const shared = { autoWanted: true, vitals: {}, lastServerCorrection: null }
+  const position = { x: 15334.5, y: 17.12, z: 11505.5 }
+  const host = { world: { stats: () => ({ blockUpdates: 211, levelChunks: 116, subchunks: 169 }) }, shared, getState: () => ({ position }), log: () => {} }
+  const watch = watchHost({ host, raw: () => ({ position, positionUpdatedAt: 'p', health: 20 }), input: () => ({ stats: () => ({ sent: sent += 100 }) }), now: () => clock, exit: code => left.push(code), file: null })
+  shared.dragonStall = { since: clock }
+  for (let t = 0; t < STALLED_MS - 10000; t += 5000) { clock += 5000; watch.tick() }
+  assert.equal(shared.serverSilenceLeftAt, undefined, 'a goal stood for less than ten minutes keeps the connection')
+  for (let t = 0; t < SILENT_MS + 20000; t += 5000) { clock += 5000; watch.tick() }
+  assert.ok(Number.isFinite(shared.serverSilenceLeftAt))
+  return new Promise(resolve => setTimeout(() => { assert.deepEqual(left, [EXIT_CODE]); resolve() }, 700))
+})

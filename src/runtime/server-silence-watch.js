@@ -20,7 +20,12 @@ const defaultFile = () => path.resolve(__dirname, '..', '..', '.local', 'server-
 // gets nothing back either, and the first watch left a connection that answered, then again on the next join (live
 // 2026-12-06 05:46 and 05:52 JST, keep-alive restarts 5 → 7 of its 5 in ten minutes). The last leave is kept in a file
 // so that a join does not leave again within COOLDOWN_MS.
-const SILENT_MS = 5 * 60000, COOLDOWN_MS = 30 * 60000, CHECK_MS = 5000, EXIT_CODE = 75, APART_M = 1.5
+//
+// …or while the expedition's goal has stood STALLED_MS (dragon-progress.js `shared.dragonStall`): the Bot at the same
+// place as the server's position waited for the server to confirm it before a climb, and nothing came for 40 minutes
+// (live 2026-12-06 06:31-07:37 JST, (15334,15,11505), 「ASCENT_POSITION_UNCONFIRMED」 on every try; a join had sent the
+// position at once at 06:31). The cooldown keeps it to one join per half hour.
+const SILENT_MS = 5 * 60000, COOLDOWN_MS = 30 * 60000, CHECK_MS = 5000, EXIT_CODE = 75, APART_M = 1.5, STALLED_MS = 10 * 60000
 
 function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, apart = () => true, log = () => {}, now = Date.now, shared = {} } = {}) {
   if ([fingerprint, sending, wanted, leave].some(fn => typeof fn !== 'function')) throw new Error('The silence watch needs its server fingerprint, input, wanted and leave ports')
@@ -50,6 +55,8 @@ function watchHost ({ host, raw, input, now = Date.now, exit = code => process.e
   if (file && !Number.isFinite(shared.serverSilenceLeftAt)) { try { shared.serverSilenceLeftAt = Number(JSON.parse(fs.readFileSync(file, 'utf8')).leftAt) } catch { /* none yet */ } }
   return createServerSilenceWatch({
     apart: () => {
+      const stall = host.shared.dragonStall
+      if (Number.isFinite(stall?.since) && now() - stall.since >= STALLED_MS) return true
       const own = host.getState?.()?.position, server = raw()?.position
       return !!own && !!server && Math.hypot(own.x - server.x, own.y - server.y, own.z - server.z) >= APART_M
     },
@@ -71,4 +78,4 @@ function watchHost ({ host, raw, input, now = Date.now, exit = code => process.e
   })
 }
 
-module.exports = { createServerSilenceWatch, watchHost, SILENT_MS, COOLDOWN_MS, EXIT_CODE, APART_M }
+module.exports = { createServerSilenceWatch, watchHost, SILENT_MS, COOLDOWN_MS, EXIT_CODE, APART_M, STALLED_MS }
