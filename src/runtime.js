@@ -741,30 +741,16 @@ function createRuntime (host) {
   function noteHutProgress (data) { host.shared.hutMemo = data.memo; void missionJournal.save(); host.noteProgress(data) }
   // Route evidence for nearby hostiles (see threat-reachability.js). Missing
   // or truncated evidence stays unknown and the normal threat policy applies.
-  // Daylight watchdog. The owner keeps this sandbox Realm at permanent day; it
-  // was found at night twice (mobs on the surface, a death at the chests).
-  // Every 30s: if the overworld clock moved since the last check (day cycle
-  // running) or it is night, log it and re-apply noon + no day cycle (at most
-  // every 5 minutes). Only the world-clock packets are read; no proof claimed.
-  const daylightTimer = setInterval(() => {
-    if (disposed || disposing) { clearInterval(daylightTimer); return }
-    try {
-      const clock = Object.values(host.shared.worldClocks ?? {}).find(c => /overworld/.test(c?.name ?? ''))
-      if (!clock || !Number.isFinite(Number(clock.time)) || raw().phase !== 'spawned') return
-      const t = Number(clock.time); const day = ((t % 24000) + 24000) % 24000
-      const w = host.shared.daylightWatch ?? (host.shared.daylightWatch = { lastTime: null, lastFixAt: 0, fixes: 0 })
-      const moving = w.lastTime !== null && Math.abs(t - w.lastTime) > 40
-      const night = day >= 12500 && day <= 23500
-      w.lastTime = t
-      if (!moving && !night) return
-      host.log(`昼固定の監視: 時刻の変化を検知しました time=${t} dayTime=${day} cycleRunning=${moving} night=${night}`)
-      if (Date.now() - w.lastFixAt < 300000) return
-      w.lastFixAt = Date.now(); w.fixes++
-      for (const command of ['/gamerule dodaylightcycle false', '/time set noon']) host.client.queue('command_request', { command, origin: { type: 'player', uuid: require('node:crypto').randomUUID(), request_id: '', player_entity_id: 0n }, internal: false, version: 'latest' })
-      host.log(`昼固定の監視: 昼固定を再設定しました（${w.fixes}回目）`)
-    } catch { /* The next check retries. */ }
-  }, 30000)
-  daylightTimer.unref?.()
+  // This part lives in daylight-runtime.js. It reads and writes these bindings of
+  // this closure through accessors, so each use sees the current value exactly
+  // as the code did when it was written here.
+  const daylightRuntime = require('./runtime/daylight-runtime').createDaylightRuntime({
+    get disposed () { return disposed }, set disposed ($value) { disposed = $value },
+    get disposing () { return disposing }, set disposing ($value) { disposing = $value },
+    get host () { return host }, set host ($value) { host = $value },
+    get raw () { return raw },
+    get require () { return require }
+  })
   let reachabilityTimer = null
   function refreshThreatReachability () {
     // The flood fill runs outside the caller's state read, one timer at once.

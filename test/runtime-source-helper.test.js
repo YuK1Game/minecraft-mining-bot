@@ -27,10 +27,10 @@ for (const [owner, least, landmarks] of [
       const body = moved.slice(moved.indexOf(`function ${part.factory} (rt) {\n`), moved.lastIndexOf('\n  return {\n')).split('\n').slice(1)
       // A long line of the moved code that needed no prefix is in the text as it is.
       let sample = body.filter(line => line.length > 80 && !line.includes('rt.')).slice(0, 3)
-      // A compact snapshot factory may consist entirely of port reads. Check
-      // its actual return expression after alias expansion, instead of forcing
-      // production code to contain an arbitrary long, alias-free line.
-      if (!sample.length) sample = body.filter(line => /^\s*return \{/.test(line) && line.length > 80).slice(0, 1).map(line => line
+      // Compact factories (including timer setup) need not contain an
+      // arbitrary long, alias-free line. Check actual statements after alias
+      // expansion; comments alone cannot prove that the body was inlined.
+      if (!sample.length) sample = body.filter(line => line.trim().length > 20 && !/^\s*\/\//.test(line)).slice(0, 3).map(line => line
         .replace(/\b(\w+): rt\.\1(?=\s*[,}])/g, '$1')
         .replace(/\brt\./g, '')
         .replace(new RegExp(`\\b(?:${parts.map(value => value.instance).join('|')})\\.`, 'g'), ''))
