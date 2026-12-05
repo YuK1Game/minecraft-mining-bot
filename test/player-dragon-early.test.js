@@ -536,9 +536,10 @@ test('lava right beside the feet is cooled by water poured where the Bot stands'
     memory: { early: { mine: {} } }, cancelled: () => false, shared: {}, log: () => {},
     runtime: { inventory: () => observed([{ name: 'minecraft:water_bucket', slot: 0, count: 1 }]) },
     getBlock: (x, y, z) => world.get(`${x},${y},${z}`) ?? (y < -55 ? block('deepslate') : block('air', 'empty')),
-    getFeet: () => ({ x: 4.5, y: -54, z: 0.5 }),
+    getFeet: () => ({ x: 4.5, y: -54.02, z: 0.5 }),
     supplies: { waterAt: async cell => { poured.push(cell) } }
   }
+  // Feet received a hair under the block's top (live 2026-12-05 21:22-21:45 JST, client y -52.4 for the eye).
   assert.equal(await coolLava(ctx, []), true)
   assert.deepEqual(poured, [{ x: 4, y: -55, z: 0 }])
   assert.deepEqual(ctx.memory.early.mine.pond.lava, { x: 5, y: -55, z: 0 })

@@ -438,13 +438,17 @@ async function collect (ctx, name) {
       const here = gaveUp.filter(p => Math.hypot(p.x - feet.x, p.z - feet.z) <= 16)
       gaveUp.push({ x: Math.floor(feet.x), z: Math.floor(feet.z), at })
       state.gaveUp = gaveUp.slice(-12)
-      if (here.length >= 1) {
+      if (here.length >= 1 && !(state.leaveBlockedUntil > at)) {
         const turn = state.leaveTurn = ((state.leaveTurn ?? 0) + 1) % 4
         const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][turn]
         const destination = { x: Math.floor(feet.x) + dx * 64, z: Math.floor(feet.z) + dz * 64 }
         state.gaveUp = []
         ctx.log?.(`プレイヤーモード: ここ (${Math.floor(feet.x)}, ${Math.floor(feet.y)}, ${Math.floor(feet.z)}) のまわりでは ${name} を探して掘り進めないため、64m 離れた (${destination.x}, ${destination.z}) へ移ってから探します`)
         try { await ctx.travelTo({ destination }, { aborted: ctx.cancelled }) } catch {}
+        // A trip that did not leave (trapped beside lava, every trip refused) is not started again for five minutes:
+        // it was started and refused several times a second (live 2026-12-05 21:28-21:45 JST).
+        const after = ctx.getFeet()
+        if (after && Math.hypot(after.x - feet.x, after.z - feet.z) < 2) state.leaveBlockedUntil = at + 5 * 60000
         return
       }
     }

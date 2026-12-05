@@ -19,7 +19,7 @@ const limits = { pad: 4, rise: 3, maxNodes: 550, maxMs: 200, greed: 8, allowShaf
 const HEADINGS = 4
 // A lava basin whose stand was not reached is not chosen again for BAD_LAVA_MS; a stand further than LEG_M is dug to a leg at a time.
 const BAD_LAVA_MS = 20 * 60000, LEG_M = 10
-const point = p => ({ x: Math.floor(p.x), y: Math.floor(p.y + 0.001), z: Math.floor(p.z) })
+const point = p => ({ x: Math.floor(p.x), y: Math.floor(p.y + 0.05), z: Math.floor(p.z) })
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
 const safeBank = b => b?.known === true && b.boundingBox === 'block' && !b.extra?.length &&
@@ -137,7 +137,8 @@ async function coolLava (ctx, sources) {
     // the Bot stood seven minutes with obsidian 4/10 (live 2026-12-05 21:22-21:29 JST, feet (15486,-54,11477)).
     const feetAt = ctx.getFeet?.()
     if (!pond && feetAt && held('water_bucket')) {
-      const at = point(feetAt), under = { x: at.x, y: at.y - 1, z: at.z }
+      // Feet received a hair under the block's top (-54.02 on a block whose top is -54) are on that block, not in it.
+      const at = { x: Math.floor(feetAt.x), y: Math.floor(feetAt.y + 0.05), z: Math.floor(feetAt.z) }, under = { x: at.x, y: at.y - 1, z: at.z }
       const beside = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
         .flatMap(([dx, dz]) => [0, -1].map(dy => ({ x: at.x + dx, y: at.y + dy, z: at.z + dz })))
         .find(cell => lake(get(cell)))
