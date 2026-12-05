@@ -149,3 +149,18 @@ test('with no spot and no dig the discard still says so and throws nothing', asy
   assert.equal(thrown, 0)
   assert.match(said[0], /捨てる場所がありません/)
 })
+
+// Live 2026-12-05 17:16-17:22 JST: the same stacks thrown from the same side again and again, each walk there taking the
+// last throw up.
+test('a spot where something was thrown in the last ten minutes is not thrown from again', async () => {
+  const items = [[0, 'granite', 10], [1, 'tuff', 11]]
+  let inventory = inv(items), feet = { x: 0.5, y: 0, z: 0.5 }
+  const shared = { playerDiscards: [{ x: 4.5, y: 0, z: 0.5, names: [mc('granite')], until: 10 * 60 * 1000 }] }
+  const walked = []
+  const cells = () => new Map([['4,0,0', { x: 4, y: 0, z: 0 }], ['0,0,5', { x: 0, y: 0, z: 5 }]])
+  const drop = async slot => { inventory = inv(items.filter(item => item[0] !== slot)); return { phase: 'completed' } }
+  const walk = async to => { walked.push(to); feet = to; return true }
+  const thrown = await discardJunk({ drop, walk, cells, getInventory: () => inventory, getFeet: () => feet, shared, say: () => {}, now: () => 70000 })
+  assert.ok(thrown > 0)
+  assert.deepEqual(walked[0], { x: 0.5, y: 0, z: 5.5 }, 'the fresh spot, not the one thrown from before')
+})

@@ -251,6 +251,9 @@ function createDragonSupplies (ctx) {
         if (wasRenewable && ctx.shared) ctx.shared.lastWaterBucketScoop = { x: source.x, y: source.y, z: source.z, at: (ctx.now ?? Date.now)() }
       } else if (!cancelled()) {
         rested.miss(source, 0, 0)
+        // Said each time: with a pond two cells off the scoop was never seen in the log (live 2026-12-05 17:07-17:24 JST,
+        // 「obsidian 0/10 ← water_bucket 0/1」 by (15372,62,11630)).
+        ctx.log?.(`プレイヤーモード: 水源 (${source.x}, ${source.y}, ${source.z}) で${vessel === 'bucket' ? 'バケツ' : '瓶'}に水を汲めませんでした（${String(ctx.hands?.why?.() ?? '理由不明').slice(0, 60)}）`)
       }
       return
     }

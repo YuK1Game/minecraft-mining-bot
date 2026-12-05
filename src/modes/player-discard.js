@@ -88,11 +88,15 @@ async function discardJunk ({ drop, walk = null, why = () => null, cells = () =>
   // Not again within a minute: a pickup that undid the throw must not loop (live 23:24-23:25 JST: 18 stacks every 8 s).
   if ((shared.playerDiscards ?? []).some(entry => entry.until - AGAIN_MS > now() - 60000)) return 0
   const home = getFeet()
-  const spots = walk && home ? throwSpots(cells(), home) : []
+  // Not where something was thrown before: walking there took the last throw up again, and the same three stacks went
+  // out every minute or so from the side dug at (15366,62,11628) (live 2026-12-05 17:16-17:22 JST).
+  const thrownAt = (shared.playerDiscards ?? []).filter(entry => entry.until > now())
+  const fresh = cell => !thrownAt.some(entry => Math.hypot(cell.x + 0.5 - entry.x, cell.z + 0.5 - entry.z) <= 3 && Math.abs(cell.y - entry.y) <= 3)
+  const spots = walk && home ? throwSpots(cells(), home).filter(fresh) : []
   let spot = null, dug = false
   if (walk && !spots.length && typeof dig === 'function' && home) {
     // None in reach: one is dug four cells to a side, and the throw is made from its end (discard-dig.js).
-    for (const cell of require('./discard-dig').sideCells(home)) if (await dig(cell)) { spot = cell; dug = true; break }
+    for (const cell of require('./discard-dig').sideCells(home).filter(fresh)) if (await dig(cell)) { spot = cell; dug = true; break }
     if (spot) say(`いらない物を捨てる場所がないため、横へ掘った (${spot.x}, ${spot.y}, ${spot.z}) から捨てます`)
   }
   if (walk && !spots.length && !spot) { say('いらない物を捨てる場所がありません（3〜6m先に歩ける場所がありません。足元に捨てると拾い直すため）'); return 0 }
