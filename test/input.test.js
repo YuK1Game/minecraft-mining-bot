@@ -430,3 +430,32 @@ test('idleFrameControls emits stop_sneaking when leaving a ladder hold', () => {
   assert.equal(landed.controls.sneak, undefined)
   assert.deepEqual(landed.inputFlags, ['stop_sneaking'])
 })
+
+// Live 2026-12-06 02:59-03:14 JST: idle held sneak on the shaft ladder's last rung, two blocks over the floor, for
+// fifteen minutes. An unbroken idle hold lets go after HOLD_MS over a short received drop, and stays let go down the column.
+test('an idle ladder hold lets go after its time over a short drop, not over a long one, and not across operations', () => {
+  const { idleFrameControls, HOLD_MS } = require('../src/movement/idle-ladder-hold')
+  const ladder = { known: true, name: 'minecraft:ladder', boundingBox: 'empty' }, airB = { known: true, name: 'minecraft:air', boundingBox: 'empty' }, rock = { known: true, name: 'minecraft:deepslate', boundingBox: 'block' }
+  const world = floor => ({ getBlock: (_x, y) => y >= -53 && y <= -50 ? ladder : y > floor ? airB : y === floor ? rock : rock })
+  const body = (y, controls = { sneak: true }) => ({ position: { x: 0.5, y, z: 0.5 }, onGround: false, controls })
+  let clock = 1e6
+  const now = () => clock
+  const short = world(-56)
+  for (let t = 0; t < HOLD_MS; t += 50) { clock += 50; assert.equal(idleFrameControls(body(-52.93), short, false, { now }).controls.sneak, true) }
+  clock += 50
+  const let_go = idleFrameControls(body(-52.93), short, false, { now })
+  assert.equal(let_go.controls.sneak, undefined)
+  assert.ok(let_go.inputFlags.includes('stop_sneaking'))
+  clock += 50
+  assert.equal(idleFrameControls(body(-53.4, {}), short, false, { now }).controls.sneak, undefined, 'stays let go sliding down the column')
+  // Landed: the next hold starts again.
+  clock += 50; idleFrameControls({ position: { x: 0.5, y: -55, z: 0.5 }, onGround: true, controls: {} }, short, false, { now })
+  // A long drop below the ladder: held on.
+  const long = world(-60)
+  for (let t = 0; t <= HOLD_MS + 1000; t += 50) { clock += 50; assert.equal(idleFrameControls(body(-51.5), long, false, { now }).controls.sneak, true) }
+  // Holds broken by an operation's frames do not add up.
+  for (let n = 0; n < 4; n++) {
+    clock += 5000
+    for (let t = 0; t < HOLD_MS / 2; t += 50) { clock += 50; assert.equal(idleFrameControls(body(-50.5), short, false, { now }).controls.sneak, true) }
+  }
+})
