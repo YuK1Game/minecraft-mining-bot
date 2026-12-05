@@ -51,7 +51,7 @@ function offered (inventory, keep = {}) {
   return { ...inventory, items: rows.filter(item => !KEPT.test(item?.name ?? '') && !protectedSlots.has(item.slot)) }
 }
 
-async function packRoom ({ shared, getInventory, getFeet, drop, walk, why = () => null, cells, keep = {}, log = () => {}, now = Date.now }) {
+async function packRoom ({ shared, getInventory, getFeet, drop, walk, why = () => null, cells, keep = {}, log = () => {}, now = Date.now, dig = null }) {
   const seen = getInventory()
   if (!crowded(seen)) return null
   if (now() < Number(shared.dragonPackAt ?? 0)) return null
@@ -60,7 +60,7 @@ async function packRoom ({ shared, getInventory, getFeet, drop, walk, why = () =
   const full = packed(seen)
   const pick = throwable(view()).length ? throwable : full && leftovers(view()).length ? leftovers : null
   if (!pick) { shared.dragonPackAt = now() + AGAIN_MS; log('プレイヤーモード: 持ち物が満杯ですが、捨てられる物がありません'); return null }
-  const thrown = await discardJunk({ drop, walk, why, cells, getInventory: view, getFeet, shared, say: text => log(`プレイヤーモード: ${text}`), now, pick })
+  const thrown = await discardJunk({ drop, walk, why, cells, getInventory: view, getFeet, shared, say: text => log(`プレイヤーモード: ${text}`), now, pick, dig })
   if (!thrown) { shared.dragonPackAt = now() + AGAIN_MS; return null }
   return { phase: 'waiting', reason: `持ち物が満杯のため、いらない物を ${thrown} 枠捨てました。` }
 }

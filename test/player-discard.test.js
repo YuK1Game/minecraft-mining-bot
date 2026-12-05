@@ -123,3 +123,26 @@ test('beyond two pickaxes of one tier, the ones with the fewest uses are thrown'
   const out = throwable({ known: true, items }).map(row => row.slot).sort()
   assert.deepEqual(out, [2, 3, 4])
 })
+
+// Live 2026-12-05 16:37-16:51 JST: up a pillar in a one-wide shaft, 36/36 slots, no walkable cell 3-6 m away.
+test('with no walkable spot in reach the discard digs one four cells to a side, throws there and comes back', async () => {
+  const items = [[0, 'granite', 10], [1, 'diamond', 4]]
+  let inventory = inv(items), feet = { x: 10.5, y: 63, z: 20.5 }
+  const shared = {}, said = [], dug = [], walked = []
+  const drop = async slot => { inventory = inv(items.filter(item => item[0] !== slot)); return { phase: 'completed' } }
+  const dig = async cell => { dug.push(cell); if (cell.x !== 6) return false; feet = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }; return true }
+  const walk = async to => { walked.push(to); feet = to; return true }
+  const thrown = await discardJunk({ drop, walk, dig, cells: () => new Map(), getInventory: () => inventory, getFeet: () => feet, shared, say: text => said.push(text), now: () => 1000 })
+  assert.equal(thrown, 1)
+  assert.deepEqual(dug.map(c => [c.x, c.y, c.z]), [[14, 63, 20], [6, 63, 20]])
+  assert.deepEqual(walked.at(-1), { x: 10.5, y: 63, z: 20.5 }, 'back where it stood')
+  assert.ok(said.some(text => /横へ掘った \(6, 63, 20\)/.test(text)), said.join('\n'))
+})
+
+test('with no spot and no dig the discard still says so and throws nothing', async () => {
+  const inventory = inv([[0, 'granite', 10]])
+  const said = []
+  const thrown = await discardJunk({ drop: async () => ({ phase: 'completed' }), walk: async () => true, cells: () => new Map(), getInventory: () => inventory, getFeet: () => ({ x: 0.5, y: 0, z: 0.5 }), shared: {}, say: text => said.push(text), now: () => 1000 })
+  assert.equal(thrown, 0)
+  assert.match(said[0], /捨てる場所がありません/)
+})
