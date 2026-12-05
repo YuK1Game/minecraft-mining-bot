@@ -1,7 +1,7 @@
 'use strict'
 
 const { blocked, interrupted } = require('../return/return-result')
-const { held, bare, solid, air, confirmed } = require('./mine-observed')
+const { held, bare, solid, air, confirmed, slabHeld } = require('./mine-observed')
 const { createOpenStand } = require('../open-stand')
 const { homeFurnace } = require('../station-yard')
 const { insideMine, reservedShaftCell } = require('./mine-location')
@@ -21,7 +21,7 @@ function createMineSupplies (ctx, actions, storage) {
   const wait = (code, detail = null) => blocked(code, { kind: 'supplies_changed' }, { detail })
   const have = name => name === 'planks' || name === 'log'
     ? count(name, actions.inventory()?.items ?? [])
-    : held(actions.inventory(), name) ?? 0
+    : name === 'cobblestone_slab' ? slabHeld(actions.inventory()) ?? 0 : held(actions.inventory(), name) ?? 0
   const item = test => actions.inventory()?.items.find(i => i.count > 0 && test(bare(i.name)))
   const openStand = createOpenStand({ getBlock: (x, y, z) => actions.block({ x, y, z }), getFeet: ctx.getFeet, walk: to => actions.walk(to) })
   async function acquire (name, amount) {
@@ -321,6 +321,9 @@ function createMineSupplies (ctx, actions, storage) {
       // for surface stone with no way to it, eleven times in three minutes, 「cobblestone 22/24」 (live 2026-12-05
       // 01:24-01:27 JST). Seven batches are 42 slabs, over the 12 that end the refill (mine-needs.js).
       const wanted = Math.min(8, Math.ceil((amount - have(name)) / 6)), spare = Math.floor((have('cobblestone') - needs.cobblestone) / 3)
+      // Below y 0 the slabs are made of the cobbled deepslate the corridor gives (mine-observed.js SLABS).
+      const deep = Math.floor((have('cobbled_deepslate') - (needs.cobbled_deepslate ?? 0)) / 3)
+      if (spare < 1 && deep >= 1) return craftAtTable('cobbled_deepslate_slab', Math.min(wanted, deep))
       const batches = spare >= 1 ? Math.min(wanted, spare) : wanted
       if (have('cobblestone') < batches * 3 + needs.cobblestone) return acquire('cobblestone', batches * 3 + needs.cobblestone)
       return craftAtTable(name, batches)

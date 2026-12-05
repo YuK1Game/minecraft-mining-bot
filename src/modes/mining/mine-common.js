@@ -15,7 +15,7 @@ const solid = b => b?.known === true && b.boundingBox === 'block' && !wet(b) && 
 const standY = (floor, y) => bottomSlab(floor) ? y - 0.5 : y
 const received = receipt => receipt?.status === 'completed' && (receipt.serverConfirmed === true || receipt.evidence?.serverConfirmed === true)
 const inventory = ctx => { const inv = ctx.runtime.inventory(); return !ctx.shared?.inventoryUncertain && inv?.known === true && inv.uncertain !== true && Array.isArray(inv.items) ? inv : null }
-const count = (ctx, name) => (inventory(ctx)?.items ?? []).reduce((n, row) => n + (row.name === 'minecraft:' + name.replace(/^minecraft:/, '') ? Math.max(0, row.count ?? 0) : 0), 0)
+const count = (ctx, name) => name === 'cobblestone_slab' ? count(ctx, 'minecraft:cobblestone_slab') + count(ctx, 'minecraft:cobbled_deepslate_slab') : (inventory(ctx)?.items ?? []).reduce((n, row) => n + (row.name === 'minecraft:' + name.replace(/^minecraft:/, '') ? Math.max(0, row.count ?? 0) : 0), 0)
 const scope = ctx => scopeOf(ctx)
 const live = (ctx, before = scope(ctx)) => !!before && !ctx.cancelled() && scope(ctx) === before && inventory(ctx) !== null
 const blocked = (code, detail, kind = 'terrain_received') => results.blocked(code, { kind }, { detail })

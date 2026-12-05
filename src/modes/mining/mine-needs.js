@@ -1,6 +1,6 @@
 'use strict'
 
-const {held}=require('./mine-observed')
+const {held,slabHeld}=require('./mine-observed')
 const {commissioningPlan}=require('./mine-commissioning')
 // Two stacks: one lasted about one lower branch, and each refill was a climb from Y-45 to a table on the surface (live
 // 2026-11-29 07:47, 08:02, 08:09 JST, 「cobblestone_slab 57」 each after a climb).
@@ -44,7 +44,7 @@ function supplyNeeds(plan,layer,{inventory,getBlock,refillCobblestone=false,refi
   const deepslate=have('cobbled_deepslate')
   const fillReserve=refillCobblestone || have('cobblestone')+deepslate<32?64:32
   const keptDeepslate=Math.min(deepslate,fillReserve)
-  return {ladder:ladders,torch:refillTorches || have('torch')<8?32:8,cobblestone_slab:have('cobblestone_slab')<12?SLAB_REFILL:12,
+  return {ladder:ladders,torch:refillTorches || have('torch')<8?32:8,cobblestone_slab:(slabHeld(inventory)??0)<12?SLAB_REFILL:12,
     cobblestone:fillReserve-keptDeepslate,cobbled_deepslate:keptDeepslate,chest:chests}
 }
 

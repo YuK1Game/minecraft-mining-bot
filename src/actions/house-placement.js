@@ -14,7 +14,7 @@
 // - With `alignFacing` the Bot first turns to the point (chests, furnaces, the
 //   door and the bed face from the turn); the plan can be checked again.
 const WOODS = '(?:oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)'
-const HOUSE = new RegExp(`^minecraft:(?:cobblestone|cobbled_deepslate|cobblestone_slab|stone_stairs|cobblestone_wall|stone_button|iron_door|trapdoor|ladder|glass|torch|chest|furnace|crafting_table|bed|wooden_door|${WOODS}_(?:log|stem|planks|slab|door|trapdoor))$`)
+const HOUSE = new RegExp(`^minecraft:(?:cobblestone|cobbled_deepslate|cobblestone_slab|cobbled_deepslate_slab|stone_stairs|cobblestone_wall|stone_button|iron_door|trapdoor|ladder|glass|torch|chest|furnace|crafting_table|bed|wooden_door|${WOODS}_(?:log|stem|planks|slab|door|trapdoor))$`)
 const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
 const { propertiesMatch, possibleProperties, receivedFaceContains } = require('./waterguard-geometry')
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'])
@@ -86,7 +86,7 @@ function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, 
     if (support?.known !== true || AIR.has(support.name) || LIQUID.test(support.name) || support.boundingBox === 'empty' || support.extra?.length && !(allowWaterloggedSupport && waterloggedSupport(support))) throw new Error('クリックするブロックは取得済みの通常ブロックである必要があります。')
     const { side, clickPos, point } = houseClickGeometry(click, face, clickY, clickAcross, clickX, clickZ, clickHeight)
     if (strictHouse && !receivedFaceContains(support, face, clickPos)) throw new Error('クリック位置が受信した支持ブロックの実際の面にありません。')
-    const ladder = expectedBlock === 'minecraft:ladder', slab = expectedBlock === 'minecraft:cobblestone_slab'
+    const ladder = expectedBlock === 'minecraft:ladder', slab = expectedBlock === 'minecraft:cobblestone_slab' || expectedBlock === 'minecraft:cobbled_deepslate_slab'
     const slabHalf = slab ? expectedProperties?.['minecraft:vertical_half'] ?? 'bottom' : null
     const bottomSlab = slab && slabHalf === 'bottom'
     if (ladder || slab) {

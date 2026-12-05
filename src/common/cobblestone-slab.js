@@ -1,7 +1,7 @@
 'use strict'
 
 // This is the received Bedrock state, not the item's name or a guessed shape.
-const bottomCobblestoneSlab = block => block?.known === true && block.name === 'minecraft:cobblestone_slab' && block.properties?.['minecraft:vertical_half'] === 'bottom' && !block.extra?.length
+const bottomCobblestoneSlab = block => block?.known === true && /^minecraft:(?:cobblestone|cobbled_deepslate)_slab$/.test(block.name ?? '') && block.properties?.['minecraft:vertical_half'] === 'bottom' && !block.extra?.length
 
 function bottomSlabFooting (world, state) {
   const eye = state?.position

@@ -9,7 +9,7 @@ const { sameWorld, mineWorldScope } = require('./mine-state')
 const { digTool, toolNeeded } = require('../dig-tool')
 const { supportIntent, recordSupportReceipt } = require('./mine-support-receipt')
 const { mineLadderResult } = require('./mine-ladder-result')
-const RETRYABLE_MATERIALS = new Set(['minecraft:torch', 'minecraft:cobblestone_slab', 'minecraft:ladder', 'minecraft:crafting_table', 'minecraft:furnace', ...FILL_BLOCKS])
+const RETRYABLE_MATERIALS = new Set(['minecraft:torch', 'minecraft:cobblestone_slab', 'minecraft:cobbled_deepslate_slab', 'minecraft:ladder', 'minecraft:crafting_table', 'minecraft:furnace', ...FILL_BLOCKS])
 const NORMAL = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]
 
 function placements (block, request) {

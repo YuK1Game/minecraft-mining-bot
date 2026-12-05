@@ -2,7 +2,7 @@
 
 const { completed, partial, blocked, interrupted } = require('../return/return-result')
 const { classifyMineCell, isMineTorchTarget, mineSteps, stepCells } = require('./mine-geometry')
-const { key, air, solid, bottomSlab, confirmed, held, FILL_BLOCKS, fillMaterial } = require('./mine-observed')
+const { key, air, solid, bottomSlab, confirmed, held, FILL_BLOCKS, fillMaterial, slabHeld, slabName } = require('./mine-observed')
 const { low } = require('../low-block')
 const { placementSupportOk, supportIssue } = require('../../quarry/storage/storage-site-terrain')
 const { shaftBoundary } = require('./mine-shaft-boundary')
@@ -99,7 +99,7 @@ function createMineLighting (ctx, actions) {
   async function recoverFloorStand (cells) {
     const target = (cells.floor ?? []).map(cellOf).find(p => !bottomSlab(block(p)))
     if (!target || !air(block(target)) || !solid(block({ ...target, y: target.y - 1 })) ||
-      !(held(actions.inventory(), 'cobblestone_slab') > 0) || floorVisible(target, ctx.getFeet())) return false
+      !(slabHeld(actions.inventory()) > 0) || floorVisible(target, ctx.getFeet())) return false
     const out = await approach(target, feet => floorVisible(target, feet))
     return confirmed(out) && out.code === 'MINE_POSITION_RECEIVED'
   }
@@ -205,7 +205,7 @@ function createMineLighting (ctx, actions) {
     for (const p of floors) {
       if (stopped()) return interrupted('MINE_INTERRUPTED')
       if (bottomSlab(block(p))) continue
-      if (!(held(actions.inventory(), 'cobblestone_slab') > 0)) return blocked('MINE_FLOOR_MATERIAL_MISSING', { kind: 'supplies_changed' })
+      if (!(slabHeld(actions.inventory()) > 0)) return blocked('MINE_FLOOR_MATERIAL_MISSING', { kind: 'supplies_changed' })
       const below = block({ ...p, y: p.y - 1 })
       if (below?.known !== true || /water|lava/.test(below.name ?? '') || below.extra?.length) return wait('MINE_FLOOR_SUPPORT_UNKNOWN')
       const stand = await approach(p, feet => floorVisible(p, feet))
@@ -222,7 +222,7 @@ function createMineLighting (ctx, actions) {
         const out = await actions.mine(onLadderNow() ? { ...dig, onLadder: true } : dig)
         if (!confirmed(out)) return out
       }
-      const out = await actions.place({ position: p, name: 'cobblestone_slab', clickY: 0.25, ...(onLadderNow() ? { holdSneak: true } : {}) })
+      const out = await actions.place({ position: p, name: slabName(actions.inventory()), clickY: 0.25, ...(onLadderNow() ? { holdSneak: true } : {}) })
       if (!confirmed(out)) return out
       if (++changed >= 12) return pause()
     }
@@ -234,10 +234,10 @@ function createMineLighting (ctx, actions) {
         if (stopped()) return interrupted('MINE_INTERRUPTED')
         if (!air(block(under)) || classifyMineCell(plan, under).role !== 'floor' ||
           [...SIDE, [0, -1, 0]].some(([dx, dy, dz]) => solid(block({ x: p.x + dx, y: p.y + dy, z: p.z + dz })))) continue
-        if (!(held(actions.inventory(), 'cobblestone_slab') > 0)) return blocked('MINE_FLOOR_MATERIAL_MISSING', { kind: 'supplies_changed' })
+        if (!(slabHeld(actions.inventory()) > 0)) return blocked('MINE_FLOOR_MATERIAL_MISSING', { kind: 'supplies_changed' })
         const stand = await approach(under, feet => floorVisible(under, feet))
         if (!confirmed(stand)) continue
-        const out = await actions.place({ position: under, name: 'cobblestone_slab', clickY: 0.25, ...(onLadderNow() ? { holdSneak: true } : {}) })
+        const out = await actions.place({ position: under, name: slabName(actions.inventory()), clickY: 0.25, ...(onLadderNow() ? { holdSneak: true } : {}) })
         if (!confirmed(out)) return out
         changed++
       }

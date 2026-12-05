@@ -122,7 +122,7 @@ test('a lower-layer trip budgets both unfinished rooms and excludes already rece
 })
 
 
-test('carried cobbled deepslate counts for supports while slab crafting still asks for ordinary cobblestone', async () => {
+test('carried cobbled deepslate counts for supports and makes the floor slabs when no cobblestone is spare', async () => {
   const { supplyNeeds } = require('../src/modes/mining/mine-needs')
   const stocked = fixture([], { cobblestone: 29, cobbled_deepslate: 35 })
   const block = () => ({ known: true, name: 'minecraft:stone' })
@@ -131,8 +131,9 @@ test('carried cobbled deepslate counts for supports while slab crafting still as
   assert.equal(needs.cobblestone, 29)
 
   const slabs = fixture([], { ladder: 64, cobblestone: 0, cobbled_deepslate: 64, cobblestone_slab: 0 })
-  assert.equal((await slabs.supplies.ensure(slabs.plan)).code, 'MINE_SUPPLIES_IN_PROGRESS')
-  assert.deepEqual(slabs.calls, [['acquire', 'cobblestone', 24]])
+  await slabs.supplies.ensure(slabs.plan)
+  // Live 2026-12-05 01:17-01:43 JST: four climbs for 24 cobblestone with cobbled deepslate in the bag.
+  assert.equal(slabs.calls.some(call => call[0] === 'acquire' && call[1] === 'cobblestone'), false, JSON.stringify(slabs.calls))
 })
 
 
@@ -152,4 +153,16 @@ test('slab crafting uses the batches the carried cobblestone makes before gather
   const slabs = fixture([], { ladder: 64, cobblestone: 22, cobbled_deepslate: 64, cobblestone_slab: 0 })
   await slabs.supplies.ensure(slabs.plan)
   assert.equal(slabs.calls.some(call => call[0] === 'acquire' && call[1] === 'cobblestone'), false, JSON.stringify(slabs.calls))
+})
+
+test('a bottom cobbled deepslate slab is a mine floor, and either slab counts toward the floor supply', () => {
+  const { bottomSlab, slabHeld, slabName } = require('../src/modes/mining/mine-observed')
+  const slab = name => ({ known: true, name, boundingBox: 'block', extra: [], properties: { 'minecraft:vertical_half': 'bottom' } })
+  assert.equal(bottomSlab(slab('minecraft:cobbled_deepslate_slab')), true)
+  assert.equal(bottomSlab(slab('minecraft:cobblestone_slab')), true)
+  assert.equal(require('../src/common/cobblestone-slab').bottomCobblestoneSlab(slab('minecraft:cobbled_deepslate_slab')), true)
+  const inv = { known: true, items: [{ name: 'minecraft:cobbled_deepslate_slab', count: 12, slot: 0 }, { name: 'minecraft:cobblestone_slab', count: 3, slot: 1 }] }
+  assert.equal(slabHeld(inv), 15)
+  assert.equal(slabName(inv), 'cobblestone_slab')
+  assert.equal(slabName({ known: true, items: [inv.items[0]] }), 'cobbled_deepslate_slab')
 })
