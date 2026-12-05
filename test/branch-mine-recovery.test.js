@@ -636,7 +636,7 @@ test('a step whose approach stand is filled rock is skipped, not walked to for e
 
 // Live 2026-12-05 22:17-22:37 JST: the walk to the next step answered 「target received but not a stand」 on every look
 // and the Bot stood at the shaft foot. A step the walk misses three times in a row is skipped.
-test('a step whose approach the walk misses three times in a row is skipped', async t => {
+for (const begun of [false, true]) test(`a step whose approach the walk misses three times in a row is skipped${begun ? ', also once begun' : ''}`, async t => {
   const w=createMineWorld(t),plan=createMineGeometry({scope:w.plan.scope,anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:66,lowerY:60,width:12,length:32})
   w.branch.plan=plan;w.branch.progress={upper:createMineState(plan,{layer:'upper'}),lower:createMineState(plan,{layer:'lower'})}
   await upper(w,plan)
@@ -648,6 +648,8 @@ test('a step whose approach the walk misses three times in a row is skipped', as
   // The floor is gone two deep: no stand, and nothing to fill it on.
   for(const y of [66,67])w.put({...cell,y},'air')
   for(const y of [64,65])w.put({...cell,y},'air')
+  // Begun: the finish (floor, light, seal) walked to a stand that was filled (live 2026-12-05 22:17-22:58 JST).
+  if(begun)w.branch.segmentTask={layer:'upper',stepId:steps[far].id,cursor:far,lobbyOnly:false}
   const codes=[]
   for(let i=0;i<3;i++){const out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2});codes.push(out.result?.code??out.code)}
   assert.equal(codes.at(-1),'MINE_SEGMENT_CLOSED',JSON.stringify(codes))
@@ -655,6 +657,7 @@ test('a step whose approach the walk misses three times in a row is skipped', as
   assert.equal(w.branch.progress.upper.blocked.at(-1).code,'MINE_APPROACH_UNREACHED')
   assert.ok(w.lines.some(line=>/3 回続けて歩けなかったため、掘らずに次へ/.test(line)),w.lines.slice(-3).join(' | '))
   assert.equal(w.branch.approachMiss,undefined)
+  assert.equal(w.branch.segmentTask,undefined)
 })
 
 // Live 2026-12-05 07:07 JST: four diamond ores in the wall of the lower corridor at (15331,-55,11505) were passed by.
