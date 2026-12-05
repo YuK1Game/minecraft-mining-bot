@@ -219,7 +219,11 @@ async function collect (ctx, name) {
   // live 2026-12-05 03:42-03:50 JST, cobblestone 0/24). Out by the door first, as for the trees above.
   const stoneHouse = name === 'cobblestone' && ctx.runtime.raw().dimension === 'overworld' ? enclosedHome(ctx) : null
   if (stoneHouse && !await leaveHome(ctx, stoneHouse) || ctx.cancelled()) return
-  // The gravel carried is set down and dug again for flint before more is looked for (flint-sift.js).
+  // The gravel carried is set down and dug again for flint before more is looked for (flint-sift.js), outside the house:
+  // inside it no cell beside the feet was taken, and the gathering went on at gravel out of reach for twenty minutes
+  // (live 2026-12-05 11:00-11:20 JST, gravel 24, 「arrow 16/32 ← flint 0/1」).
+  const siftHouse = name === 'flint' && ctx.runtime.raw().dimension === 'overworld' && (ctx.runtime.inventory()?.items ?? []).some(i => i?.name === 'minecraft:gravel' && i.count > 0) ? enclosedHome(ctx) : null
+  if (siftHouse && !await leaveHome(ctx, siftHouse) || ctx.cancelled()) return
   if (name === 'flint' && await require('./flint-sift').siftFlint(ctx, { inside: p => inside(ctx.shared.playerHouse?.origin, { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }) })) return
   const re = SOURCES[name]
   const mob = MOBS[name]

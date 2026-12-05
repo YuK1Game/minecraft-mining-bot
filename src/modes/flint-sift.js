@@ -35,6 +35,8 @@ async function until (ctx, test, ms = WAIT_MS) {
   return true
 }
 
+const said = (ctx, line) => { if (ctx.shared && ctx.shared.flintSiftSaid !== line) { ctx.shared.flintSiftSaid = line; ctx.log?.('プレイヤーモード: ' + line) } }
+
 // true when a round ran (a flint may or may not have dropped); false when nothing could be done here.
 async function siftFlint (ctx, { inside = () => false } = {}) {
   if (ctx.runtime.raw()?.dimension !== 'overworld' || held(ctx, 'gravel') < 1) return false
@@ -42,7 +44,7 @@ async function siftFlint (ctx, { inside = () => false } = {}) {
   for (let round = 0; round < ROUNDS; round++) {
     if (ctx.cancelled() || held(ctx, 'gravel') < 1) break
     const p = spot(ctx)
-    if (!p || inside(p)) break
+    if (!p || inside(p)) { if (!ran) said(ctx, `砂利 ${held(ctx, 'gravel')} 個を置き直して火打石を作る場所が足元にありません。`); break }
     const item = (ctx.runtime.inventory()?.items ?? []).find(i => i?.name === 'minecraft:gravel' && i.count > 0)
     if (!item) break
     let slot = item.slot
@@ -57,6 +59,7 @@ async function siftFlint (ctx, { inside = () => false } = {}) {
     const block = ctx.getBlock(p.x, p.y, p.z)
     const mined = await ctx.hands.mine({ ...p, accessPreparation: 'quarry', expectedName: block.name, expectedRuntimeId: block.runtimeId })
     if (!mined) break
+    if (!ran) said(ctx, `手持ちの砂利 ${held(ctx, 'gravel') + 1} 個を足元に置いて掘り直し、火打石を作ります。`)
     ran = true
     // The drop lies at the cell beside the feet, in pickup range: the bag is read again before the next round.
     await until(ctx, () => held(ctx, 'flint') > flint || held(ctx, 'gravel') > 0 && open(ctx.getBlock(p.x, p.y, p.z)), 1500)
