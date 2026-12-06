@@ -63,11 +63,11 @@ test('open lava in a neighbouring column outside the footprint does not block se
   const world = {
     getBlock: (x, y, z) => {
       if (x === -1 && ((y === -46 && (z === 0 || z === 1)) || (y === -45 && z === 1))) return block('lava', { liquid_depth: 2 })
-      if (y <= -47) return block('deepslate')
-      if (y === -46 && x === 0 && z === 1) return block('deepslate')
+      if (y <= -47) return block('stone')
+      if (y === -46 && x === 0 && z === 1) return block('stone')
       if (y === -46 && x === 0 && z === 0) return block('air')
       if (y >= -45) return block('air')
-      return block('deepslate')
+      return block('stone')
     }
   }
   const navigator = createNavigator({ world })

@@ -103,15 +103,38 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
   // Never stand on, directly above, or adjacent to lava (cardinally around floor/feet/head, diagonally around feet/head).
   // When already starting inside a lava-adjacent cell (!lavaSafe(start)), allow escaping through solid non-lava cells
   // with a heavy penalty until reaching a fully lavaSafe cell; never re-enter lava-adjacent cells once safe.
-  const lavaBodyOrFloor = (x, y, z) => at(x, y - 1, z).lava || at(x, y, z).lava || at(x, y + 1, z).lava
-  const lavaSideBody = (x, y, z) => SIDES.some(([dx, dz]) => at(x + dx, y, z + dz).lava || at(x + dx, y + 1, z + dz).lava)
+  // Lava lookups read only the block name (no classification), each cell once: the lava checks touch about twenty
+  // cells per offered cell, and full reads there pushed the no-route answer past the time limit on Windows CI
+  // (BUILD_ROUTE_SEARCH_LIMIT instead of NO_BUILD_ROUTE).
+  const lavaSeen = new Map()
+  const lavaAt = (x, y, z) => {
+    const k = keyOf(x, y, z)
+    const cell = seen.get(k)
+    if (cell) return cell.lava
+    let lava = lavaSeen.get(k)
+    if (lava === undefined) {
+      const found = getBlock(x, y, z), name = found?.name ?? ''
+      lava = found?.known === true && (LAVA_RE.test(name) || (Array.isArray(found.extra) && found.extra.some(layer => LAVA_RE.test(layer?.name ?? ''))))
+      lavaSeen.set(k, lava)
+    }
+    return lava
+  }
+  const lavaBodyOrFloor = (x, y, z) => lavaAt(x, y - 1, z) || lavaAt(x, y, z) || lavaAt(x, y + 1, z)
+  const lavaSideBody = (x, y, z) => SIDES.some(([dx, dz]) => lavaAt(x + dx, y, z + dz) || lavaAt(x + dx, y + 1, z + dz))
+  const safeMemo = new Map()
   const lavaSafe = (x, y, z) => {
-    if (at(x, y - 2, z).lava || lavaBodyOrFloor(x, y, z)) return false
+    const k = keyOf(x, y, z)
+    let safe = safeMemo.get(k)
+    if (safe === undefined) safeMemo.set(k, safe = lavaSafeAt(x, y, z))
+    return safe
+  }
+  const lavaSafeAt = (x, y, z) => {
+    if (lavaAt(x, y - 2, z) || lavaBodyOrFloor(x, y, z)) return false
     for (const dy of [-1, 0, 1]) {
-      for (const [dx, dz] of SIDES) if (at(x + dx, y + dy, z + dz).lava) return false
+      for (const [dx, dz] of SIDES) if (lavaAt(x + dx, y + dy, z + dz)) return false
     }
     for (const dy of [0, 1]) {
-      for (const [dx, dz] of DIAGONALS) if (at(x + dx, y + dy, z + dz).lava) return false
+      for (const [dx, dz] of DIAGONALS) if (lavaAt(x + dx, y + dy, z + dz)) return false
     }
     return true
   }
