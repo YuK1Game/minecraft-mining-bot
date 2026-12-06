@@ -360,4 +360,4 @@ async function coolLava (ctx, sources) {
   return true
 }
 
-module.exports = { approachOre, searchMine, coolLava, DEPTH, lake }
+module.exports = { approachOre, searchMine, coolLava, stepTowardWall, DEPTH, lake }

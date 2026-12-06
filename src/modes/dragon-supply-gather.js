@@ -23,6 +23,8 @@ const { uncoverStone, walkStoneStand, hasStoneStand, stoneStands, canCollectBrok
 const { stoneFloor } = require('./stone-depth')
 const STONE_HEIGHTS = [0, 1, 2, -1], STONE_LOOK = 48
 const { mobRest } = require('./supply-mob-rest')
+const { collectObsidian } = require('./dragon-obsidian')
+const { classifyObsidian } = require('../actions/obsidian-mining-safety')
 
 const SOURCES = {
   raw_iron: /^(?:deepslate_)?iron_ore$/, raw_gold: /^(?:deepslate_)?gold_ore$/,
@@ -66,7 +68,7 @@ function inView (ctx, name) {
   const rested = cellRest(ctx.shared, ctx.runtime?.raw?.().dimension, { now: ctx.now })
   const taken = unavailable(ctx)
   return findCells(ctx, (b, p) => re.test(bare(b.name)) && !rested.resting(p) && !taken(b, p) &&
-    (name === 'log' ? exposedLog(ctx, p) : !NEEDS_FACE.has(name) || exposedStone(ctx, p)))
+    (name === 'log' ? exposedLog(ctx, p) : name === 'obsidian' ? classifyObsidian(ctx.getBlock, p).eligible : !NEEDS_FACE.has(name) || exposedStone(ctx, p)))
 }
 
 // `avoid`: cells no hop of the walk ends in (the inside of the house, for wood: house/house-outdoors.js).
@@ -281,7 +283,10 @@ async function collect (ctx, name) {
   }
   const oreSearch = Object.hasOwn(DEPTH, name) && ctx.runtime.raw().dimension === 'overworld'
   if (name === 'obsidian' && ctx.memory.early?.mine?.pond && await coolLava(ctx, [])) return
-  if (re) {
+  if (name === 'obsidian' && ctx.runtime.raw().dimension === 'overworld') {
+    const rested = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now })
+    if (await collectObsidian(ctx, { rested, skip: unavailable(ctx) })) return
+  } else if (re) {
     // A block that was tried and not taken rests (supply-cell-rest.js): the next nearest ones get their turn.
     const rested = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now })
     const far = cell => { const feet = ctx.getFeet(); return feet ? Math.hypot(cell.x + 0.5 - feet.x, cell.y - feet.y, cell.z + 0.5 - feet.z) : Infinity }

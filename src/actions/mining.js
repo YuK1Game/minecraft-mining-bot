@@ -11,6 +11,7 @@ const { fluidRoofNeighbourSafe } = require('../quarry/quarry-fluid-roof-safety')
 const { stationTarget, stationScope, assertOwnedStation } = require('./station-recovery')
 const { waterloggedSupport } = require('./house-placement')
 const temporaryRemoval = require('./waterguard-owned-removal')
+const { validateObsidianMine } = require('./obsidian-mining-safety')
 
 const AIR = new Set(['air', 'cave_air', 'void_air'])
 const STRONGHOLD = new Set(['minecraft:mob_spawner', 'minecraft:stonebrick', 'minecraft:stone_bricks', 'minecraft:cracked_stone_bricks', 'minecraft:mossy_stone_bricks'])
@@ -130,6 +131,12 @@ function targetList (targets) {
         if (targets.length !== 1 || rule.gravity || !rt || !Number.isSafeInteger(rt.reserve) || rt.reserve < 1 || rule.needs && (rt.kind !== rule.needs || rt.tier < rule.tier) || !p || !['x', 'y', 'z'].every(axis => Number.isSafeInteger(p[axis]) && Math.abs(p[axis]) <= 30000000) || p.x !== target.x || p.y !== target.y - 1 || p.z !== target.z || !['minecraft:lava', 'minecraft:flowing_lava', 'minecraft:water', 'minecraft:flowing_water'].includes(source.expectedName) || !Number.isSafeInteger(source.expectedRuntimeId) || source.expectedRuntimeId < 0 || source.expectedRuntimeId > 4294967295) throw new Error('Fluid-roof mining requires one non-gravity roof, a reserved proper tool and its exact immediately-below water/lava source')
         target.fluidSource = { position: { x: p.x, y: p.y, z: p.z }, expectedName: source.expectedName, expectedRuntimeId: source.expectedRuntimeId }
       }
+    } else if (position.accessPreparation === 'obsidian_mine') {
+      const rt = position.requiredTool ?? { kind: 'pickaxe', tier: 4, reserve: 1 }
+      if (targets.length !== 1 || position.expectedName !== 'minecraft:obsidian' || (position.expectedRuntimeId != null && !Number.isSafeInteger(position.expectedRuntimeId)) || rt.kind !== 'pickaxe' || !Number.isSafeInteger(rt.tier) || rt.tier < 4 || !Number.isSafeInteger(rt.reserve) || rt.reserve < 1) {
+        throw new Error('Obsidian mining requires one received obsidian target and a reserved diamond/netherite pickaxe')
+      }
+      Object.assign(target, { accessPreparation: 'obsidian_mine', expectedName: 'minecraft:obsidian', expectedRuntimeId: position.expectedRuntimeId ?? null, requiredTool: { kind: 'pickaxe', tier: rt.tier, reserve: rt.reserve } })
     } else if (position.accessPreparation != null || position.expectedName != null) {
       if (position.accessPreparation !== 'tree_access' || !(['minecraft:leaf_litter', 'minecraft:vine'].includes(position.expectedName) || /^minecraft:[a-z0-9_]+_leaves$/.test(position.expectedName ?? ''))) throw new Error('植物の準備採掘には許可された対象名が必要です。')
       Object.assign(target, { accessPreparation: 'tree_access', expectedName: position.expectedName })
@@ -248,7 +255,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     // cobblestone. With 36 slots taken (the expansion's materials) and three stacks of logs at 5, 3 and 1, every log was
     // refused 「持ち物が満杯です。」 and 「log を準備しています（9/16）」 stood for thirty-three minutes (live 2026-12-01
     // 01:46-02:19 JST).
-    const dropOf = name => name === 'minecraft:stone' ? 'minecraft:cobblestone' : /_log$|^minecraft:(?:cobblestone|dirt|andesite|diorite|granite)$/.test(name ?? '') ? name : null
+    const dropOf = name => name === 'minecraft:stone' ? 'minecraft:cobblestone' : /_log$|^minecraft:(?:cobblestone|dirt|andesite|diorite|granite|obsidian)$/.test(name ?? '') ? name : null
     const dropName = dropOf(world.getBlock(target.x, target.y, target.z)?.name)
     const dropStackRoom = !!dropName && state.inventory.items.some(item => Number.isInteger(item.slot) && item.slot >= 0 && item.slot < 36 && item.name === dropName && Number.isSafeInteger(item.count) && item.count > 0 && item.count < 64)
     if (!fullAllowed && !stationStackRoom && !dropStackRoom && state.inventory.items.filter(item => item.slot < 36).length >= 36) throw new Error('持ち物が満杯です。')
@@ -338,6 +345,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       }
     }
     const fluidRoof = target.accessPreparation === 'quarry_fluid_roof'
+    const obsidianMine = target.accessPreparation === 'obsidian_mine'
     const quarry = target.accessPreparation === 'quarry' || fluidRoof
     if (quarry) {
       if (block.name !== target.expectedName || target.expectedRuntimeId != null && block.runtimeId !== target.expectedRuntimeId) throw new Error('露天掘りの対象ブロックが計画時から変わりました。')
@@ -353,6 +361,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       }
     }
     if (fluidRoof) validateFluidRoofContext(target, state, block)
+    if (obsidianMine) validateObsidianMine({ target, state, world, block, isProtected, pickTier })
     // Player mode's starter house only: its own wooden door, taken down while
     // work inside is left (src/modes/house/house-build.js openDoorway).
     const houseDoor = target.accessPreparation === 'house_door' && /^minecraft:[a-z_]+_door$/.test(block.name ?? '') && !/iron/.test(block.name ?? '') && block.name === target.expectedName
@@ -387,13 +396,13 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     const levelling = (levelRule?.kind === 'dig' || levelRule && (plotTree || name === 'torch' || ownTable)) && block.name === target.expectedName && block.protected !== true && !block.protectionSource && !isProtected(target, state, block)
     if (target.accessPreparation === 'site_levelling' && !levelling) throw new Error(`整地では掘らないブロックです: ${name}（${levelRule?.kind === 'dig' || plotTree || name === 'torch' || ownTable ? '保護されているか、受信した種類が変わりました' : levelRule?.reason ?? '不明'}）`)
     if (levelling && levelRule.needs === 'pickaxe' && pickTier(state) < levelRule.tier) throw new Error(`適切なツルハシの装備を確認できません: ${name}`)
-    if (!farmHarvest && !endTarget && !quarry && !levelling && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel && !mineFloor) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
+    if (!farmHarvest && !endTarget && !quarry && !obsidianMine && !levelling && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel && !mineFloor) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
     if (clearance && (block.name !== 'minecraft:stone' || block.runtimeId !== target.expectedRuntimeId || block.protected === true || block.protectionSource || block.natural === false || isProtected(target, state, block))) throw new Error('Stone clearance target changed or is protected')
     const handDig = target.accessPreparation === 'hand_dig'
     if (handDig && !HAND_ROCK.has(name)) throw new Error(`素手で掘るのは普通の石だけです: ${name}`)
     if (!clearance && !quarry && !handDig && target.accessPreparation !== 'pillar_descent' && PICK.has(name) && pickTier(state) < PICK.get(name)) throw new Error(`適切なツルハシの装備を確認できません: ${name}`)
     if (block.extra?.some(layer => !AIR.has(blockName(layer)))) throw new Error('対象に水などの追加レイヤーがあります。')
-    for (const offset of adjacent) {
+    if (!obsidianMine) for (const offset of adjacent) {
       const neighbour = world.getBlock(target.x + offset.x, target.y + offset.y, target.z + offset.z)
       if (!neighbour.known) throw new Error('対象の周辺に未取得のブロックがあります。')
       // Only this already-verified, exact source directly below the one roof
@@ -518,7 +527,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       if (target.accessPreparation === 'owned_station') requireOwnedStation(target, state, block)
       if (target.accessPreparation === 'waterguard_temporary') requireOwnedTemporary(target, state, block)
       if (target.accessPreparation === 'stone_clearance' && (block.protected === true || block.protectionSource || isProtected(target, state, block))) throw new Error('Stone clearance target became protected')
-      const cleared = block.known && (AIR.has(blockName(block)) || target.waterguardOpener === true && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && !block.extra?.length)
+      const cleared = block.known && (AIR.has(blockName(block)) || target.waterguardOpener === true && /^minecraft:(?:flowing_)?water$/.test(block.name ?? '') && !block.extra?.length || target.accessPreparation === 'obsidian_mine' && /^(?:flowing_)?(?:water|lava)$/.test(blockName(block)))
       if (cleared) {
         activeInput.stop()
         status.completed.push(status.remaining.shift())
@@ -527,6 +536,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
         if (target.accessPreparation === 'owned_station') { status.blockCleared = true; status.confirmedBy = 'received_block_air'; status.serverConfirmed = true }
         if (target.accessPreparation === 'waterguard_temporary') { status.blockCleared = true; status.confirmedBy = 'received_block_air'; status.serverConfirmed = true }
         if (target.accessPreparation === 'quarry_fluid_roof') { status.blockCleared = true; status.confirmedBy = 'received_block_air'; status.serverConfirmed = true }
+        if (target.accessPreparation === 'obsidian_mine') { status.blockCleared = true; status.confirmedBy = AIR.has(blockName(block)) ? 'received_block_air' : 'received_block_cleared'; status.serverConfirmed = true }
         beginNext()
         return
       }
@@ -547,7 +557,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
   function applyPacket (name, packet) {
     if (status.phase !== 'mining' || !status.activeTarget) return
     const target = status.activeTarget
-    const touches = entry => entry?.position && (['x', 'y', 'z'].every(axis => entry.position[axis] === target[axis]) || target.accessPreparation === 'quarry_fluid_roof' && ['x', 'y', 'z'].reduce((sum, axis) => sum + Math.abs(entry.position[axis] - target[axis]), 0) === 1)
+    const touches = entry => entry?.position && (['x', 'y', 'z'].every(axis => entry.position[axis] === target[axis]) || (target.accessPreparation === 'quarry_fluid_roof' || target.accessPreparation === 'obsidian_mine') && ['x', 'y', 'z'].reduce((sum, axis) => sum + Math.abs(entry.position[axis] - target[axis]), 0) === 1)
     if (name === 'update_block') { if (!touches(packet)) return }
     else if (name === 'update_subchunk_blocks') { if (![...(packet.blocks ?? []), ...(packet.extra ?? [])].some(touches)) return }
     else if (name !== 'subchunk' && name !== 'level_chunk') return
