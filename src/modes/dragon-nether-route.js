@@ -3,6 +3,7 @@
 const { walkableCells } = require('./player-drops')
 const { cell, center, distance, floor, air, live, pending } = require('./dragon-nether-portal')
 const { wrap } = require('../common/work-spans')
+const { predictedFortresses } = require('./nether/fortress-seed')
 
 const sectors = p => [Math.floor(p.x / 8), Math.floor(p.y / 5), Math.floor(p.z / 8)].join(',')
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
@@ -71,7 +72,7 @@ async function returnAlongRoute (ctx, nether) {
 
 async function tunnel (ctx, nether, at) {
   const dirs = directions.slice()
-  const goal = nether.fortress ?? nether.heading
+  const goal = nether.fortress ?? nether.fortressGuess ?? nether.heading
   if (goal) dirs.sort(([x, z], [u, v]) => (u - x) * (goal.x - at.x) + (v - z) * (goal.z - at.z))
   for (const [dx, dz] of dirs) {
     const x = at.x + dx, z = at.z + dz
@@ -86,6 +87,22 @@ async function tunnel (ctx, nether, at) {
     return pending('足元と溶岩を確認し、ネザーラックに高さ2の退路を掘ります')
   }
   return null
+}
+
+function fortressGuess (ctx, nether, at) {
+  if (nether.fortress) return null
+  const tried = nether.fortressGuessesTried ??= []
+  const current = nether.fortressGuess
+  if (current && Math.hypot(current.x - at.x, current.z - at.z) <= 24) { tried.push({ x: current.x, z: current.z }); delete nether.fortressGuess }
+  if (!nether.fortressGuess) {
+    let seed = null
+    try { seed = ctx.runtime.host?.()?.meta?.startGame?.seed ?? null } catch { seed = null }
+    // Nearest to where the Bot stands when the guess is made; kept until reached.
+    const next = predictedFortresses(seed, at, 6).find(p => !tried.some(t => t.x === p.x && t.z === p.z))
+    if (!next) return null
+    nether.fortressGuess = { x: next.x, y: at.y, z: next.z }
+  }
+  return nether.fortressGuess
 }
 
 async function survey (ctx, nether, objective = 'blaze') {
@@ -113,7 +130,11 @@ async function survey (ctx, nether, objective = 'blaze') {
     nether.fortress = findBricks(ctx.getBlock, at)
     nether.scanned = sector
   }
-  const goal = objective === 'magma' ? null : objective === 'piglin' ? nether.piglinSite ?? null : objective === 'wart' ? nether.fortress : nether.blazeSite ?? nether.fortress
+  // With no bricks seen yet, the walk goes toward where the seed puts the nearest fortress (nether/fortress-seed.js):
+  // the fixed heading two thousand blocks east went away from it (live 2026-12-07 01:34-01:46 JST, the seed's
+  // nearest fortress about 650 blocks south). Reached without bricks, the guess is dropped for the next one.
+  const guess = fortressGuess(ctx, nether, at)
+  const goal = objective === 'magma' ? null : objective === 'piglin' ? nether.piglinSite ?? null : objective === 'wart' ? nether.fortress ?? guess : nether.blazeSite ?? nether.fortress ?? guess
   const target = goal && distance(at, goal) > 7 ? goal : null
   const heading = nether.heading ??= { x: at.x + 2000, y: at.y, z: at.z }
   const around = reachable(ctx).filter(p => distance(at, p) >= 4 && distance(at, p) <= 10)
@@ -125,12 +146,36 @@ async function survey (ctx, nether, objective = 'blaze') {
     visits[key] = (visits[key] ?? 0) + 1
     if (await walkTo(ctx, p)) {
       recordStep(nether, cell(ctx.getFeet()))
+      delete nether.dead
       return pending(objective === 'piglin' ? '退路を記録しながら交易できるピグリンを探します' : target ? '退路を記録しながら要塞へ近づきます' : '往復できる地形をたどってブレイズを探します')
     }
   }
   const result = await tunnel(ctx, nether, at)
   if (result) return result
-  if (around.length && await walkTo(ctx, around[0])) recordStep(nether, cell(ctx.getFeet()))
+  if (around.length && await walkTo(ctx, around[0])) { recordStep(nether, cell(ctx.getFeet())); delete nether.dead; return pending('崖と溶岩を避けて別の通路を探します') }
+  // No way on from here: this pass stood still on a ledge between a cliff and lava for minutes, asked again each
+  // time (live 2026-12-07 01:39-01:47 JST, (2037, 84, 1452)). The third time the sectors round here are marked as
+  // visited and the Bot walks back along its recorded route to try another way.
+  const dead = nether.dead = nether.dead && same(nether.dead.at, at) ? { at, count: nether.dead.count + 1 } : { at, count: 1 }
+  if (dead.count >= 3) {
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const key = sectors({ x: at.x + dx * 8, y: at.y, z: at.z + dz * 8 })
+      visits[key] = (visits[key] ?? 0) + 4
+    }
+    const route = nether.route ?? [], choices = reachable(ctx)
+    const back = route.slice(0, -1).reverse().find(p => distance(p, at) >= 3 && distance(p, at) <= 13 && choices.some(q => same(q, p)))
+    if (back && await walkTo(ctx, back)) {
+      const i = route.findIndex(p => same(p, back))
+      if (i >= 0) route.splice(i + 1)
+      delete nether.dead
+      return pending('行き止まりのため、記録した退路を戻って別の道を探します')
+    }
+    if (route.length >= 2) {
+      // Too far for one walk: the crumb before the last, by the same walk as the way home.
+      const target = route[Math.max(0, route.length - 3)]
+      if (await walkTo(ctx, target)) { route.splice(route.length - 2); delete nether.dead; return pending('行き止まりのため、記録した退路を戻って別の道を探します') }
+    }
+  }
   return pending('崖と溶岩を避けて別の通路を探します')
 }
 
