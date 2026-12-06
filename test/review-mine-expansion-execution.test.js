@@ -97,10 +97,11 @@ test('a fully observed impossible lower layer safely archives the upper mine and
   assert.equal(mine.sites[0].progress.upper.confirmedSteps, before.progress.upper.confirmedSteps)
   assert.deepEqual(mine.sites[0].storage, before.storage)
   assert.equal(protectedBySites(mine.sites, before.plan.scope)(point(before.plan, 4, 48, 5)), true)
+  // The retired site is not taken up again for diamond (deepTried); the next request starts a new site. Since
+  // PLAN_RULES 11 a safe Y=-55 diamond layout may be planned straight away instead of searching further centres.
   await requestMine(w.ctx, { resource: 'diamond', targetHeld: 1 })
-  assert.equal(mine.search.index, 1)
-  await requestMine(w.ctx, { resource: 'diamond', targetHeld: 1 })
-  assert.equal(mine.search.index, 2)
+  assert.equal(mine.sites[0].deepTried, true)
+  assert.ok(mine.branch ? !mine.branch.revived && mine.branch.plan.id !== before.plan.id : mine.search.index >= 1, JSON.stringify(Object.keys(mine)))
 })
 
 // Owner 2026-12-01 22:23 JST: with the level worked out, a level five or so above or below in the same mine has iron too.

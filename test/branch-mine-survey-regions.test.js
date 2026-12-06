@@ -15,7 +15,8 @@ test('the default 128x128 lower survey at Y65 scans all bounded regions instead 
   const world = { getBlock: () => { reads++; return { known: false } }, revision: () => 1 }
   const out = await planMine({ world, getState: () => current, origin: { x: 0.5, y: 65, z: 0.5 }, resource: 'diamond', yieldNow: async () => { yields++ } })
   assert.equal(out.status, 'observing')
-  assert.equal(out.code, 'MINE_LOWER_ORE_OBSERVATION_NEEDED')
+  // Diamond at Y=-55 is planned without an observed lower ore (PLAN_RULES 11), so the unknown terrain is what it waits on.
+  assert.equal(out.code, 'MINE_TERRAIN_UNKNOWN')
   assert.equal(reads, 105 * 105 * 137)
   assert.equal(out.diagnostics.unknown, reads)
   assert.equal(out.diagnostics.surveyRegions, 2)
