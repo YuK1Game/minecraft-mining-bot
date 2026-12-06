@@ -76,7 +76,7 @@ async function digCell (ctx, branch, target, kind = 'corridor') {
   const miningTarget = digTarget(target, block, checked)
   const out = await action(ctx, branch, { kind: 'dig', purpose: kind, target: { ...target }, expectedName: block.name },
     () => ctx.minePorts.mine(miningTarget), () => air(at(ctx,target)))
-  if (received(out)) for (const name of ['temporarySeals','supportFills']) if (branch[name]) branch[name]=branch[name].filter(p=>key(p)!==key(target))
+  if (received(out) && Object.isExtensible(branch)) for (const name of ['temporarySeals','supportFills']) if (branch[name]) branch[name]=branch[name].filter(p=>key(p)!==key(target))
   return out
 }
 

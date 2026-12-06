@@ -115,7 +115,7 @@ async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
   // (coal 1/1) but never marked delivered kept the trip from the 8 gravel in the upper room while the arrows waited on
   // flint (live 2026-12-05 13:36-13:43 JST, request {coal, targetHeld 1} with no delivered).
   if (branch && (branch.vein || branch.segmentTask || request?.sweep === true && request.delivered !== true)) return null
-  const trip = ctx.shared?.mineFetch
+  let trip = ctx.shared?.mineFetch
   const activeMine = trip?.mine ?? branch
   if (countOf(ctx, name) >= target || trip?.done === true) {
     if (!trip || trip.name !== name) return null
@@ -124,7 +124,8 @@ async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
       if (!received(left)) return pending(`${name} を取り出したので、採掘場から地上へ戻ります。`, left)
     }
     delete ctx.shared.mineFetch
-    return null
+    trip = null
+    if (countOf(ctx, name) >= target) return null
   }
   const candidates = storedTargets(ctx, name)
   const found = candidates.find(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer)))

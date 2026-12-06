@@ -49,3 +49,22 @@ test('no trip while the mine sweeps; gravel is kept from deposits while flint is
     assert.equal(constructionKeep(w.ctx,w.branch,'upper',{waterguard:false}).gravel,64)
   })
 })
+
+test('string banked in a frozen archived mine site is fetched without mutating intent on the frozen site',async t=>{
+  const {compactSite}=require('../src/modes/mining/mine-sites')
+  const {freeze}=require('../src/common/checkpoint-parts')
+  const w=createMineWorld(t);await upper(w)
+  const pair=w.plan.storage.find(r=>r.layer==='upper').pairs.find(p=>w.branch.storage?.pairs?.[p.id])
+  w.boxes.set(pair.id,slots('string',2))
+  const p=pair.positions[0]
+  w.ctx.shared.playerChestMemory={seen:new Map([[`${p.x},${p.y},${p.z}`,slots('string',2)]])}
+  const archived=freeze(compactSite(w.branch))
+  w.ctx.memory.early.mine.sites=freeze([archived])
+  delete w.ctx.memory.early.mine.branch
+  let out=null
+  for(let i=0;i<60;i++){out=await fetchMine(w.ctx,{name:'string',target:3});if(out?.result?.code==='MINE_FETCH_DONE' || !out)break}
+  assert.equal(out?.result?.code,'MINE_FETCH_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
+  assert.equal(held(w,'string'),2)
+  assert.equal(insideMine(w.ctx,archived),false,'back on the surface from archived site')
+  assert.equal(Object.hasOwn(archived,'intent'),false,'archived site stayed frozen and untouched')
+})
