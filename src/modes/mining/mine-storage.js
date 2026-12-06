@@ -257,22 +257,27 @@ function createMineStorage (ctx, actions) {
     }
     return wait('MINE_HOME_STORAGE_FULL_OR_UNKNOWN', 'container_update')
   }
-  async function withdraw (plan, { layer, resource, targetHeld } = {}) {
-    const room = roomOf(plan, layer), name = 'minecraft:' + bare(resource)
+  async function withdraw (plan, { layer, resource, targetHeld, pairs = null } = {}) {
+    const room = roomOf(plan, layer), item = bare(resource)
     if (!room || !Number.isSafeInteger(targetHeld) || targetHeld < 1) return failed('MINE_STOCK_REQUEST_INVALID')
-    const held = () => actions.inventory()?.items.filter(i => i.name === name && i.count > 0).reduce((sum, i) => sum + i.count, 0) ?? null
+    const { matches } = require('../dragon-supply-kit')
+    const held = () => {
+      const inv = actions.inventory()
+      return inv ? inv.items.filter(i => matches(item, i)).reduce((sum, i) => sum + i.count, 0) : null
+    }
     if (held() == null) return wait('MINE_INVENTORY_UNKNOWN', 'inventory_update')
+    const activePairs = pairs ?? registry().pairs
     for (const pair of room.pairs) {
       if (held() >= targetHeld) break
-      if (!registry().pairs[pair.id]) continue
+      if (!activePairs?.[pair.id]) continue
       const receipt = await inspect(pair)
       if (!confirmed(receipt)) return receipt
       const pick = slots => {
         let need = Math.max(0, targetHeld - (held() ?? targetHeld))
         return slots.flatMap(slot => {
-          if (slot.known !== true || slot.name !== name || slot.count <= 0 || !need) return []
+          if (slot.known !== true || !matches(item, slot) || !need) return []
           const count = Math.min(need, slot.count); need -= count
-          return [{ chestSlot: slot.slot, name, count }]
+          return [{ chestSlot: slot.slot, name: slot.name, count }]
         })
       }
       const out = await box.withdraw(pair.positions[0], pick, { aborted: stopped })
@@ -280,7 +285,7 @@ function createMineStorage (ctx, actions) {
       if (!actions.inventory()) return wait('MINE_INVENTORY_UNKNOWN', 'inventory_update')
       if (!['completed', 'partial'].includes(out.status)) return out
     }
-    return actions.done(held() >= targetHeld ? 'MINE_STOCK_RECEIVED' : 'MINE_STOCK_CHECKED', { resource: bare(resource), held: held(), missing: Math.max(0, targetHeld - held()) })
+    return actions.done(held() >= targetHeld ? 'MINE_STOCK_RECEIVED' : 'MINE_STOCK_CHECKED', { resource: item, held: held(), missing: Math.max(0, targetHeld - held()) })
   }
   const needsRoom = () => { const inv = actions.inventory(); return !inv || inv.items.filter(i => i.count > 0).length >= 28 }
   return { ensure, deposit, depositHome, takeHome, take, withdraw, inspect, needsRoom, contents: box.contents, room: box.room }

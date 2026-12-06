@@ -23,22 +23,24 @@ const REST_MS = 10 * 60000, WALK_MS = 4 * 60000, LOOKS = 4
 // Not things: the water is filled at a source, the food is a group with its own provisioning.
 const SKIPPED = new Set(['food', 'water_bucket'])
 
-function storedItems (shared, name, feet, missing = 1, { inMine = false } = {}) {
+function storedItems (shared, name, feet, missing = 1, { inMine = false, maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false } = {}) {
   const memory = shared?.playerChestMemory, item = bare(name)
   if (!memory || !feet || SKIPPED.has(item) || !(missing > 0)) return []
   try { memory.ensure?.() } catch { /* read back on the next look */ }
   const origin = shared.playerHouse?.origin ?? null, out = []
+  const minNeeded = minCount == null ? Math.ceil(missing / 4) : minCount
   for (const [key, slots] of memory.seen ?? []) {
     const [x, y, z] = String(key).split(',').map(Number)
-    // The supplies read a chest as a large one (54 slots received).
-    if (![x, y, z].every(Number.isFinite) || !Array.isArray(slots) || slots.length !== 54) continue
+    // By default the supplies read a chest as a large one (54 slots received); single chests (27) are opt-in.
+    const validSlots = Array.isArray(slots) && (slots.length === 54 || (allowSingle && slots.length === 27))
+    if (![x, y, z].every(Number.isFinite) || !validSlots) continue
     const count = slots.filter(slot => matches(item, slot)).reduce((sum, slot) => sum + slot.count, 0)
-    if (count < Math.ceil(missing / 4)) continue
+    if (count < minNeeded) continue
     const distance = Math.hypot(x + 0.5 - feet.x, z + 0.5 - feet.z)
     const home = !!origin && Math.hypot(x - origin.x - 3, z - origin.z - 3) <= HOME_M && Math.abs(y - origin.y) <= 8
     const near = distance <= NEAR_M && Math.abs(y - feet.y) <= NEAR_DY
-    if (!near && !(home && !inMine && distance <= HOME_REACH_M)) continue
-    out.push({ pos: { x, y, z }, name: item, count, home, distance })
+    if (!near && !(home && !inMine && distance <= maxHomeDistance)) continue
+    out.push({ pos: { x, y, z }, name: item, count, home, distance, single: slots.length !== 54 })
   }
   // Enough in one chest before the nearest: one walk, not two.
   return out.sort((a, b) => (b.count >= missing) - (a.count >= missing) || a.distance - b.distance)
@@ -47,9 +49,9 @@ function storedItems (shared, name, feet, missing = 1, { inMine = false } = {}) 
 const keyOf = entry => `${entry.pos.x},${entry.pos.y},${entry.pos.z}:${entry.name}`
 
 // The chest to take from now, or null. `have` counts the bag.
-function nextStored (shared, name, feet, missing, { inMine = false, have = 0, now = Date.now() } = {}) {
+function nextStored (shared, name, feet, missing, { inMine = false, have = 0, now = Date.now(), maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false } = {}) {
   const tried = shared.dragonStoredTried ??= {}
-  for (const entry of storedItems(shared, name, feet, missing, { inMine })) {
+  for (const entry of storedItems(shared, name, feet, missing, { inMine, maxHomeDistance, minCount, allowSingle })) {
     const last = tried[keyOf(entry)]
     if (last?.at != null && now - last.at < REST_MS && have <= last.held && (last.looks == null || last.looks >= LOOKS)) continue
     return entry
@@ -76,15 +78,28 @@ function walking (shared, entry, have, now = Date.now()) {
 // One step of taking `name` up to `target` from a recorded chest: a result of the supplies while a chest is being
 // walked to or taken from, null when no chest has it (the supplies then make it as before).
 // `held(name)` counts the bag, `bank(pos, item, amount, take)` is the supplies' own chest step.
-async function takeStored (ctx, name, target, { held, bank, pending, inMine = false, approachHome = null } = {}) {
+async function takeStored (ctx, name, target, { held, bank, takeAny = null, pending, inMine = false, approachHome = null, allowFarHome = false, allowSingle = false } = {}) {
   if (ctx.runtime?.raw?.()?.dimension !== 'overworld' || ctx.cancelled?.()) return null
   const feet = ctx.getFeet?.(), have = held(name), now = (ctx.now ?? Date.now)()
   if (!feet || !(have < target)) return null
-  const entry = nextStored(ctx.shared, name, feet, target - have, { inMine, have, now })
+  let entry = nextStored(ctx.shared, name, feet, target - have, { inMine, have, now })
+  if (!entry && (allowFarHome || allowSingle)) {
+    entry = nextStored(ctx.shared, name, feet, target - have, {
+      inMine, have, now,
+      maxHomeDistance: allowFarHome ? Infinity : HOME_REACH_M,
+      minCount: allowFarHome ? 1 : null,
+      allowSingle
+    })
+  }
   if (!entry) {
     // Why a recorded chest that holds it was passed over, once a minute: with 58 cobblestone in the house chest the Bot
     // walked the house for surface stone, and the log said nothing of the chest (live 2026-12-05 01:24-01:32 JST).
-    const resting = storedItems(ctx.shared, name, feet, target - have, { inMine })[0]
+    const resting = storedItems(ctx.shared, name, feet, target - have, {
+      inMine,
+      maxHomeDistance: allowFarHome ? Infinity : HOME_REACH_M,
+      minCount: allowFarHome ? 1 : null,
+      allowSingle
+    })[0]
     const tried = resting && ctx.shared.dragonStoredTried?.[keyOf(resting)]
     if (resting && now - (ctx.shared.dragonStoredRestSaid ?? 0) >= 60000) {
       ctx.shared.dragonStoredRestSaid = now
@@ -107,7 +122,10 @@ async function takeStored (ctx, name, target, { held, bank, pending, inMine = fa
     return pending(`${entry.name} を記録済みのチェスト (${x}, ${y}, ${z}) へ取りに向かっています。`)
   }
   markStored(ctx.shared, entry, have, now)
-  const taken = await bank(entry.pos, entry.name, have + Math.min(entry.count, target - have), true)
+  const takeCount = Math.min(entry.count, target - have)
+  const taken = entry.single && typeof takeAny === 'function'
+    ? await takeAny(entry.pos, entry.name, takeCount)
+    : await bank(entry.pos, entry.name, have + takeCount, true)
   return taken?.done ? pending(`${entry.name} をチェストから取り出しました。`) : taken
 }
 

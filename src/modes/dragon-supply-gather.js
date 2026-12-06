@@ -24,7 +24,7 @@ const { stoneFloor } = require('./stone-depth')
 const STONE_HEIGHTS = [0, 1, 2, -1], STONE_LOOK = 48
 const { mobRest } = require('./supply-mob-rest')
 const { collectObsidian, belowLavaSuppressed } = require('./dragon-obsidian')
-const { classifyObsidian, isFluid, standClearOfLava } = require('../actions/obsidian-mining-safety')
+const { classifyObsidian, isFluid, isLava, standClearOfLava } = require('../actions/obsidian-mining-safety')
 
 const SOURCES = {
   raw_iron: /^(?:deepslate_)?iron_ore$/, raw_gold: /^(?:deepslate_)?gold_ore$/,
@@ -145,18 +145,70 @@ function rememberLava (ctx, found) {
   return list
 }
 
+function mobInView (ctx, name) {
+  const mob = MOBS[name]
+  if (!mob) return false
+  const feet = ctx.getFeet?.()
+  const actors = ctx.operations?.perception?.entities?.() ?? []
+  if (!feet || !actors.length) return false
+  const tired = mobRest(ctx.shared ?? {}, { now: ctx.now })
+  return actors.some(a => a?.entityType === full(mob) && a.alive !== false && a.position && !a.baby && !a.isBaby && !tired.resting(a.runtimeId))
+}
+
+async function receivedSourceDestination (ctx, resource, feet) {
+  const re = SOURCES[resource]
+  if (!re) return null
+  const origin = { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) }
+  const approached = cellRest(ctx.shared, `overworld:${resource}-approach`, { now: ctx.now })
+  const rested = cellRest(ctx.shared, ctx.runtime?.raw?.().dimension ?? 'overworld', { now: ctx.now })
+  const taken = unavailable(ctx)
+  const minDy = resource === 'string' ? -32 : -12
+  const maxDy = resource === 'string' ? 16 : 12
+  let destination = null, at = null, best = ROAM_M ** 2
+  const lavaBeside = p => SIDES.some(([dx, dy, dz]) => isLava(ctx.getBlock(p.x + dx, p.y + dy, p.z + dz)))
+  for (let dx = -ROAM_M; dx <= ROAM_M; dx++) {
+    if (ctx.cancelled()) return null
+    for (let dz = -ROAM_M; dz <= ROAM_M; dz++) {
+      const distance = dx * dx + dz * dz
+      if (distance >= best || Math.max(Math.abs(dx), Math.abs(dz)) <= 12) continue
+      const column = { x: origin.x + dx, y: 0, z: origin.z + dz }
+      if (approached.resting(column)) continue
+      for (let dy = maxDy; dy >= minDy; dy--) {
+        const p = { x: column.x, y: origin.y + dy, z: column.z }, block = ctx.getBlock(p.x, p.y, p.z)
+        if (block?.known !== true || !re.test(bare(block.name)) || rested.resting(p) || taken(block, p)) continue
+        if (NEEDS_FACE.has(resource) && !exposedStone(ctx, p)) continue
+        if (lavaBeside(p)) continue
+        destination = column
+        at = p.y
+        best = distance
+        break
+      }
+    }
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  if (!destination || ctx.cancelled()) return null
+  approached.miss(destination, 0, 0)
+  return { x: destination.x, y: at, z: destination.z }
+}
+
 async function explore (ctx, resource) {
   const feet = ctx.getFeet()
   if (!feet || ctx.cancelled()) return
   const state = ctx.memory?.early ?? ctx.shared
   const step = state.supplySearch ??= {}
-  const wood = resource === 'log' && ctx.runtime.raw().dimension === 'overworld'
-  const visible = () => inView(ctx, resource).length > 0
-  const findWood = wood ? () => receivedWoodDestination(ctx, feet) : null
+  const overworld = ctx.runtime.raw().dimension === 'overworld'
+  const wood = resource === 'log' && overworld
+  const visible = () => inView(ctx, resource).length > 0 || mobInView(ctx, resource)
+  const findSource = wood
+    ? () => receivedWoodDestination(ctx, feet)
+    : (overworld && SOURCES[resource] && !Object.hasOwn(DEPTH, resource) && resource !== 'cobblestone'
+        ? () => receivedSourceDestination(ctx, resource, feet)
+        : null)
   const buildTo = wood && typeof ctx.hands?.block === 'function' ? buildToWood(ctx) : null
-  if (wood && (step['log:shortWalks'] ?? 0) >= WOOD_SEARCH_STEPS) {
-    step['log:shortWalks'] = 0
-    if (await roam(ctx, resource, step, feet, visible, { afterWalks: true, findWood, buildTo })) return
+  const shortKey = resource + ':shortWalks'
+  if (overworld && (step[shortKey] ?? 0) >= WOOD_SEARCH_STEPS) {
+    step[shortKey] = 0
+    if (await roam(ctx, resource, step, feet, visible, { afterWalks: true, findWood: findSource, buildTo })) return
   }
   const offset = Number(step[resource] ?? 0)
   const options = [[1, 0], [0, 1], [-1, 0], [0, -1]]
@@ -165,11 +217,12 @@ async function explore (ctx, resource) {
   const avoid = resource === 'log' ? indoors(ctx) : null
   // Spend multiple steps on one heading. A blocked route switches to another
   // heading rather than digging unknown ground or crossing an unseen gap.
-  const target = wood ? step['log:roamTarget'] : null
+  const targetKey = resource + ':roamTarget'
+  const target = overworld ? step[targetKey] : null
   const dx = target ? target.x - feet.x : 0, dz = target ? target.z - feet.z : 0
   const remaining = Math.hypot(dx, dz)
   const nearTarget = target && remaining > 8 && remaining <= 24
-  if (target && !nearTarget) delete step['log:roamTarget']
+  if (target && !nearTarget) delete step[targetKey]
   const direction = nearTarget
     ? (Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz)])
     : options[Math.floor(offset / 7) % 4]
@@ -179,17 +232,17 @@ async function explore (ctx, resource) {
     for (const dy of [0, 1, -1, 2, -2]) {
       const y = Math.floor(feet.y) + dy
       if (inside(house, { x: x + 0.5, y, z: z + 0.5 })) continue
-      if (standable(ctx.getBlock, x, y, z) && await ctx.hands.approach({ x, y, z }, 1.5, { avoid }) && !inside(house, ctx.getFeet())) {
+      if (standable(ctx.getBlock, x, y, z) && standClearOfLava(ctx.getBlock, { x, y, z }) && await ctx.hands.approach({ x, y, z }, 1.5, { avoid }) && !inside(house, ctx.getFeet())) {
         step[resource] = offset + 1
         step[resource + ':miss'] = 0
-        if (wood) step['log:shortWalks'] = (step['log:shortWalks'] ?? 0) + 1
+        if (overworld) step[shortKey] = (step[shortKey] ?? 0) + 1
         ctx.goal?.reached?.('search:' + resource)
         return
       }
       if (ctx.cancelled()) return
     }
   }
-  if (nearTarget) delete step['log:roamTarget']
+  if (nearTarget) delete step[targetKey]
   step[resource] = (Math.floor(offset / 7) + 1) * 7
   // No heading had a place to walk to (a tunnel underground has none): the long trip goes instead (supply-roam.js).
   // Inside our own branch mine, climb out by its ladder first rather than pillar-climbing straight up to MAX_STEPS.
@@ -198,7 +251,7 @@ async function explore (ctx, resource) {
     const exiting = await mining.beforeSurfaceSupply(ctx)
     if (exiting || ctx.cancelled()) return
   }
-  await roam(ctx, resource, step, feet, visible, { findWood, buildTo })
+  await roam(ctx, resource, step, feet, visible, { findWood: findSource, buildTo })
 }
 
 function protectedAt (origin, p) {
@@ -283,7 +336,10 @@ async function collect (ctx, name) {
       if (mob === 'chicken' || mob === 'sheep') { try { await ctx.operations.combat.hunt(found.runtimeId) } catch (error) { ctx.log?.(`プレイヤーモード: ${mob} を狩れませんでした（${String(error?.message ?? error).slice(0, 80)}）`) } }
       else if (['spider', 'slime'].includes(mob)) await ctx.operations.combat.engage(found.runtimeId)
       else await ctx.runtime.expeditionStrike(found, 'bow', { signal: ctx.signal })
-      if (!ctx.cancelled()) await approach(ctx, found.position)
+      if (!ctx.cancelled()) {
+        const dropCell = { x: Math.floor(found.position.x), y: Math.floor(found.position.y), z: Math.floor(found.position.z) }
+        if (standClearOfLava(ctx.getBlock, dropCell)) await approach(ctx, found.position)
+      }
       return
     }
   }
@@ -391,7 +447,7 @@ async function collect (ctx, name) {
         }
       }
       if (mined && !ctx.cancelled()) {
-        if (standable(ctx.getBlock,target.x,target.y,target.z)) await ctx.walk({x:target.x+0.5,y:target.y,z:target.z+0.5})
+        if (standable(ctx.getBlock, target.x, target.y, target.z) && standClearOfLava(ctx.getBlock, target)) await ctx.walk({ x: target.x + 0.5, y: target.y, z: target.z + 0.5 })
         return
       }
       left()
@@ -613,4 +669,4 @@ async function collectSafeNearbyDiamond (ctx) {
   return false
 }
 
-module.exports = { shaftBox, collect, collectSafeNearbyDiamond, findCells, inView, approach, explore, rememberLava, walkTreeAccess, SOURCES, MOBS }
+module.exports = { shaftBox, collect, collectSafeNearbyDiamond, findCells, inView, mobInView, approach, explore, rememberLava, walkTreeAccess, SOURCES, MOBS }

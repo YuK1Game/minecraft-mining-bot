@@ -42,54 +42,60 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
   // clearing. Keep a fixed centre for the next trips and expand after a turn.
   const here = { x: Math.floor(feet.x), z: Math.floor(feet.z) }
   const wood = resource === 'log'
-  let receivedWood = wood && findWood ? await findWood() : null
+  let receivedSource = findWood ? await findWood() : null
   if (ctx.cancelled()) return false
   // A log that hangs on a branch (air or leaves under it, no trunk down to the ground) is not walked or stacked to
   // as a new tree: the dig-and-stack road under it ends at the leaves (live 2026-11-26/28 by the house, oak_log
   // (9898, 71, 10142): ASCENT_HEADSPACE_BLOCKED, then 「視線が遮られている」, then the trip again, for half an hour).
   // A tree already begun is finished elsewhere (dragon-tree.js); this only passes over such a log as the next one.
-  if (receivedWood && branchOnly(ctx, receivedWood)) receivedWood = null
-  if (receivedWood && Math.round(Math.hypot(receivedWood.x + 0.5 - feet.x, receivedWood.z + 0.5 - feet.z)) <= ARRIVED_M) {
-    if (typeof buildTo === 'function') {
-      ctx.log?.(`プレイヤーモード: 近くの受信済みの原木 (${receivedWood.x}, ${receivedWood.z}) へ歩く道がないため、掘る・積む道で向かいます`)
-      const went = await buildTo(receivedWood)
+  if (wood && receivedSource && branchOnly(ctx, receivedSource)) receivedSource = null
+  if (receivedSource && Math.round(Math.hypot(receivedSource.x + 0.5 - feet.x, receivedSource.z + 0.5 - feet.z)) <= ARRIVED_M) {
+    if (wood && typeof buildTo === 'function') {
+      ctx.log?.(`プレイヤーモード: 近くの受信済みの原木 (${receivedSource.x}, ${receivedSource.z}) へ歩く道がないため、掘る・積む道で向かいます`)
+      const went = await buildTo(receivedSource)
       if (ctx.cancelled()) return false
       if (went?.ok === true) return true
     }
-    receivedWood = null
+    receivedSource = null
   }
   // The house's planted trees first (dragon-saplings.js): from the mine 130 m away the search turned around the bare
   // entrance in 48 m legs while trees grew by the house (live 2026-11-29 08:53 JST, after the house's trees were felled
   // twice that morning). At most every ten minutes, and only when the house is not near already.
   const origin0 = ctx.shared.playerHouse?.origin
-  if (wood && !receivedWood && origin0 && now() - Number(step['log:houseTriedAt'] ?? 0) > 10 * 60000 && Math.hypot(feet.x - origin0.x - 3, feet.z - origin0.z - 3) > 40) {
+  if (wood && !receivedSource && origin0 && now() - Number(step['log:houseTriedAt'] ?? 0) > 10 * 60000 && Math.hypot(feet.x - origin0.x - 3, feet.z - origin0.z - 3) > 40) {
     step['log:houseTriedAt'] = now()
     const home = { x: origin0.x + 3, z: origin0.z + 3 }
     ctx.log?.(`プレイヤーモード: 家のまわりに植えた木を伐りに戻ります（目的地 (${home.x}, ${home.z})）`)
     try { await ctx.travelTo({ destination: home }, { aborted: ctx.cancelled, until: inView }); return true } catch { /* the ordinary legs below */ }
   }
-  if (wood && !step['log:roamOrigin']) {
-    step['log:roamOrigin'] = here
+  const originKey = resource + ':roamOrigin'
+  const targetKey = resource + ':roamTarget'
+  if (!step[originKey]) {
+    step[originKey] = here
     step[turnKey] = 0
   }
   const turn = Number(step[turnKey] ?? 0)
-  if (!receivedWood) step[turnKey] = turn + 1
+  if (!receivedSource) step[turnKey] = turn + 1
   const direction = HEADINGS[turn % HEADINGS.length]
-  const origin = wood ? step['log:roamOrigin'] : here
-  const radius = wood ? ROAM_M * (1 + Math.floor(turn / HEADINGS.length)) : ROAM_M
-  const destination = receivedWood ? { x: receivedWood.x, z: receivedWood.z } : { x: origin.x + direction[0] * radius, z: origin.z + direction[1] * radius }
+  const origin = step[originKey]
+  const radius = ROAM_M * (1 + Math.floor(turn / HEADINGS.length))
+  const destination = receivedSource ? { x: receivedSource.x, z: receivedSource.z } : { x: origin.x + direction[0] * radius, z: origin.z + direction[1] * radius }
   const said = ctx.shared.supplyRoamSaid ??= {}
   if (now() - Number(said[resource] ?? 0) >= SAY_MS) {
     said[resource] = now()
-    const why = afterWalks ? '周辺で原木が見つからないため' : `${resource} を探して歩ける場所がまわりにないため`
-    const description = receivedWood ? '受信済みの原木へ向かいます' : why + '、長距離移動で場所を変えます'
+    const why = afterWalks
+      ? (wood ? '周辺で原木が見つからないため' : `周辺で ${resource} が見つからないため`)
+      : `${resource} を探して歩ける場所がまわりにないため`
+    const description = receivedSource
+      ? (wood ? '受信済みの原木へ向かいます' : `受信済みの ${resource} へ向かいます`)
+      : why + '、長距離移動で場所を変えます'
     ctx.log?.(`プレイヤーモード: ${description}（目的地 (${destination.x}, ${destination.z})）`)
   }
   try {
     const result = await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until: inView })
     // Long travel can finish up to 20 m away. Finish observing the selected
     // area on foot before choosing the usual short-search heading again.
-    if (wood && !ctx.cancelled() && result?.phase === 'arrived' && result.ended === 'finished') step['log:roamTarget'] = destination
+    if (!ctx.cancelled() && result?.phase === 'arrived' && result.ended === 'finished') step[targetKey] = destination
     return true
   } catch (error) {
     ctx.log?.(`プレイヤーモード: ${resource} を探す長距離移動を始められません（${String(error?.message ?? error).slice(0, 80)}）`)

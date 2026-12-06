@@ -26,6 +26,7 @@ const { occupied } = require('./mining/mine-carry')
 const homeIron = require('./dragon-home-iron')
 // Gravel taken from a chest for flint: ten digs give about one flint, and the arrows ask for one flint at a time.
 const SIFT_GRAVEL = 16
+const COMMON_SURFACE = new Set(['log', 'planks', 'stick', 'cobblestone', 'sand'])
 const DIGGER = { stage: 'digger', target: 'stone_pickaxe', code: 'NOT_MADE' }
 const WOOD = { stage: 'digger', target: 'log', code: 'NOT_FOUND' }
 const SWORD = { stage: 'weapon', target: 'stone_sword', code: 'NOT_MADE' }
@@ -412,15 +413,30 @@ function createDragonSupplies (ctx) {
       return done(name + ' を持ち物で確認しました。')
     }
     // What a recorded chest holds is taken before it is made (owner 2026-12-02, dragon-stored-items.js).
-    const stocked = await require('./dragon-stored-items').takeStored(ctx, name, target, { held, bank, pending, inMine: mining.enabled(ctx) && insideMine(ctx, branch) })
+    const inMineNow = mining.enabled(ctx) && insideMine(ctx, branch)
+    const takeStored = require('./dragon-stored-items').takeStored
+    const stocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow })
     if (stocked) return stocked
+    // Any item banked in a mine's storage room (active or retired) or a farther/single home chest is taken before
+    // crafting or gathering (owner 2026-12-02 / 2026-12-05). Common surface materials (wood, stone, sand) only fall
+    // back to deep mine rooms or far home chests when none are in view nearby.
+    const canMineFetch = mining.enabled(ctx) && !ctx.mineSupplyWork && !makingSword && !makingDigger && !plannedMining &&
+      name !== 'food' && name !== 'water_bucket'
+    if (!COMMON_SURFACE.has(name)) {
+      if (canMineFetch) {
+        const fetched = await mining.fetchMine(ctx, { name, target })
+        if (fetched) return fetched
+      }
+      const farStocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true })
+      if (farStocked) return farStocked
+    }
     // Flint is not banked, the gravel it is sifted from is: taken back from a recorded chest before the surface is
     // searched (flint-sift.js). The gravel carried went to the chests with the mine's cargo, and the Bot walked six
     // surface cells out of reach for flint with 18 gravel in a chest (live 2026-12-05 12:10-12:40 JST, 「arrow 30/32 ← flint 0/1」).
     // The gravel carried stays out of the mine's deposits while flint is wanted (mine-carry.js `constructionKeep`).
     if (name === 'flint') ctx.shared.flintWantedAt = Date.now()
     if (name === 'flint' && held('gravel') < 1) {
-      const gravel = await require('./dragon-stored-items').takeStored(ctx, 'gravel', SIFT_GRAVEL, { held, bank, pending, inMine: mining.enabled(ctx) && insideMine(ctx, branch) })
+      const gravel = await takeStored(ctx, 'gravel', SIFT_GRAVEL, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true })
       if (gravel) return gravel
       // A layer's room down the shaft is out of the chests read above: the mine fetches from it (mine-fetch.js).
       const fetched = mining.enabled(ctx) ? await mining.fetchMine(ctx, { name: 'gravel', target: SIFT_GRAVEL }) : null
@@ -592,6 +608,16 @@ function createDragonSupplies (ctx) {
       return out
     }
     else if (SOURCES[name] || MOBS[name]) {
+      // If a common surface material (log, stone, sand) is not in view nearby, still check mine rooms and far/single
+      // home chests before roaming.
+      if (COMMON_SURFACE.has(name) && inView(ctx, name).length === 0) {
+        if (canMineFetch) {
+          const fetched = await mining.fetchMine(ctx, { name, target })
+          if (fetched) return fetched
+        }
+        const farStocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true })
+        if (farStocked) return farStocked
+      }
       // Obsidian is looked for from the mine's deepest layer (mine-descend.js): the Bot is not taken out of the mine for it.
       const returning = name === 'obsidian' && mining.enabled(ctx) && insideMine(ctx, branch) ? null : await mining.beforeSurfaceSupply(ctx)
       if (returning) return returning
@@ -737,14 +763,15 @@ function createDragonSupplies (ctx) {
     const depth = actual?.properties?.liquid_depth?.value ?? actual?.properties?.liquid_depth
     return actual?.known === true && /^minecraft:(?:flowing_)?water$/.test(actual.name ?? '') && depth === 0 && !actual.extra?.length ? done('水源を確認しました。') : pending('注いだ水源の受信を待ちます。')
   }
+  // Any chest, single or large: `bank` reads only a 54-slot chest, and the house's single chests holding saplings
+  // answered 「54枠を確認します」 every five minutes with nothing taken (live 2026-11-29 00:54-00:59 JST).
+  async function takeAny (p, n, c) {
+    if (cancelled() || !getInventory() || !await approach(ctx, p) || cancelled()) return pending('チェストへ近づきます。')
+    const out = await box.withdraw(p, slots => select(slots, n, c, true), { aborted: cancelled })
+    return out?.progress?.confirmedTransferred > 0 ? done(n + ' を取り出しました。') : pending(n + ' を取り出せませんでした（' + String(out?.code ?? out?.status ?? '?') + '）。')
+  }
   return { acquire, prepare, reserve, waterAt, fill, weapon, arm, station, prepareHomeIron: batch => homeIron.prepareHomeIron(ctx, batch, { held, house, acquire }),
     store:(p,n,c) => bank(p,n,c,false), withdraw:(p,n,c) => bank(p,n,c,true),
-    // Any chest, single or large: `bank` reads only a 54-slot chest, and the house's single chests holding saplings
-    // answered 「54枠を確認します」 every five minutes with nothing taken (live 2026-11-29 00:54-00:59 JST).
-    takeAny: async (p, n, c) => {
-      if (cancelled() || !getInventory() || !await approach(ctx, p) || cancelled()) return pending('チェストへ近づきます。')
-      const out = await box.withdraw(p, slots => select(slots, n, c, true), { aborted: cancelled })
-      return out?.progress?.confirmedTransferred > 0 ? done(n + ' を取り出しました。') : pending(n + ' を取り出せませんでした（' + String(out?.code ?? out?.status ?? '?') + '）。')
-    }, ...brewing }
+    takeAny, ...brewing }
 }
 module.exports = { createDragonSupplies }

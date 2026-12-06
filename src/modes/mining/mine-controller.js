@@ -514,10 +514,23 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
 
 async function beforeSurfaceSupply(ctx){
   const branch=mineOf(ctx)
-  if(!inside(ctx,branch))return null
-  if(branch.vein){branch.vein.closing=true;const out=await restoreVein(ctx,branch);if(!received(out))return outcome(out)}
-  const out=await leaveMine(ctx,branch)
-  return outcome(out,'採掘場の入口へ戻り、必要な資材を補給します。')
+  if(inside(ctx,branch)){
+    if(branch.vein){branch.vein.closing=true;const out=await restoreVein(ctx,branch);if(!received(out))return outcome(out)}
+    const out=await leaveMine(ctx,branch)
+    return outcome(out,'採掘場の入口へ戻り、必要な資材を補給します。')
+  }
+  const fetched=ctx.shared?.mineFetch?.mine
+  if(fetched && fetched!==branch && inside(ctx,fetched)){
+    const out=await leaveMine(ctx,fetched)
+    if(received(out))delete ctx.shared.mineFetch
+    return outcome(out,'採掘場の入口へ戻り、必要な資材を補給します。')
+  }
+  const site=(ctx.memory?.early?.mine?.sites??[]).find(s=>s && s!==branch && inside(ctx,s))
+  if(site){
+    const out=await leaveMine(ctx,site)
+    return outcome(out,'採掘場の入口へ戻り、必要な資材を補給します。')
+  }
+  return null
 }
 
 async function finishMineWork(ctx){
