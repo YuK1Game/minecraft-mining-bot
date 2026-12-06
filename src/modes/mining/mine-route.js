@@ -327,6 +327,43 @@ async function walkLayer (ctx, branch, layer, target) {
   return unknown('eight hops without arriving')
 }
 
+function climbLevel (ctx, shaft, p) {
+  const x = Math.floor(p.x), z = Math.floor(p.z)
+  if (x === shaft.ladder.x && z === shaft.ladder.z) return Math.floor(p.y + 1e-5)
+  const ceilY = Math.ceil(p.y - 1e-5), halfStep = ceilY - p.y
+  if (halfStep > 0.001 && halfStep <= 0.55 && solid(at(ctx, { x: shaft.ladder.x, y: ceilY - 1, z: shaft.ladder.z }))) return ceilY
+  return p.y
+}
+
+function climbRungRange (ctx, shaft, from, to) {
+  const a = climbLevel(ctx, shaft, from), b = climbLevel(ctx, shaft, to)
+  return { minY: Math.floor(Math.min(a, b) + 1e-5), maxY: Math.ceil(Math.max(a, b) - 1e-5) }
+}
+
+// Repair missing rungs along the actual climb range [minY, maxY] between the Bot's current feet and `to`.
+// Climbing up from a lower shaft foot whose bottom rungs are air (live 2026-12-06 09:47-12:37 JST at (15359,-55,11501),
+// rungs ending at Y-53, heading to upper Y15.5) cannot be mended by ensureShaft(upper), which only checks upper.y..topY.
+async function repairLadderRoute (ctx, branch, to, layer = null) {
+  const feet = ctx.getFeet(), shaft = branch.plan.shaft
+  if (!feet) return blocked('MINE_POSITION_UNKNOWN', '現在位置を確認します。')
+  const { minY, maxY } = climbRungRange(ctx, shaft, feet, to)
+  const repairMaxY = Math.min(shaft.topY, maxY)
+  let missingFrom = null
+  for (let y = minY; y <= repairMaxY; y++) {
+    if (!rungInstalled(ctx, shaft, y)) { missingFrom = y; break }
+  }
+  if (missingFrom != null && feet.y <= missingFrom + 0.6) {
+    const laddered = await installRungsUpward(ctx, branch, missingFrom, repairMaxY)
+    if (!received(laddered)) return laddered
+    const inColumn = Math.floor(feet.x) === shaft.ladder.x && Math.floor(feet.z) === shaft.ladder.z
+    const floorY = Math.floor(feet.y + 0.001)
+    if (inColumn && branch.shaft && floorY < (branch.shaft.depth ?? shaft.topY)) branch.shaft.depth = floorY
+    return laddered
+  }
+  if (layer) return require('./mine-shaft').ensureShaft(ctx, branch, layer)
+  return null
+}
+
 async function reachLayer(ctx,branch,layer){
   const plan=branch.plan,target=plan.shaft.landings.find(p=>p.layer===layer)
   if(!target || !branch.shaft?.landings?.[layer])return blocked('MINE_LANDING_UNKNOWN','採掘層の踊り場を先に施工します。')
@@ -349,16 +386,17 @@ async function reachLayer(ctx,branch,layer){
     // the rung at Y65 gone: every supply and stock visit stopped at the entrance with LADDER_CONTINUITY_UNCONFIRMED).
     return climbRepairing(ctx,branch,layer,target.stand)
   }
-  return climb(ctx,branch,target.stand)
+  return climbRepairing(ctx,branch,layer,target.stand)
 }
 
-// A ladder broken in the middle (a rung received as air) refuses the climb with no end, from the top or from a rung
-// part way down (live 2026-11-29 14:14-14:23 JST, held at Y66 above the lost Y65 rung): the shaft work re-places the
-// missing rungs (or asks for ladders), then the climb is tried again.
+// A ladder broken in the middle or missing at the foot (a rung received as air) refuses the climb with no end,
+// whether heading down from the top or climbing up from a lower shaft foot: repair the missing rungs on the actual
+// climb range (or ask for ladders), then try the climb again.
 async function climbRepairing(ctx,branch,layer,to){
   const down=await climb(ctx,branch,to)
   if(received(down) || !/CONTINUITY|TARGET_UNSUPPORTED/.test(`${down?.code??''}`))return down
-  const fixed=await require('./mine-shaft').ensureShaft(ctx,branch,layer)
+  const fixed=await repairLadderRoute(ctx,branch,to,layer)
+  if(!fixed)return down
   const said=`${down?.code}>${fixed?.code}@${Math.floor(Date.now()/300000)}`
   if(ctx.shared && ctx.shared.mineClimbRepairSaid!==said){ctx.shared.mineClimbRepairSaid=said;ctx.log?.(`採掘場: 縦坑のはしご補修 ${said}（${String(fixed?.detail??'').slice(0,80)}）${JSON.stringify({retry:fixed?.retry,intent:branch.intent,pending:branch.pendingAction,evidence:fixed?.evidence}).slice(0,700)}`)}
   if(!received(fixed))return fixed
@@ -378,29 +416,15 @@ async function leaveMine(ctx,branch){
   const current=!inLadderColumn && plan.layers.find(p=>branch.shaft?.landings?.[p.id] && (Math.abs(feet.y-(p.y-0.5))<0.15 || Math.abs(feet.y-p.y)<0.15))
   if(current){const landing=plan.shaft.landings.find(p=>p.layer===current.id),out=await walkLayer(ctx,branch,current.id,landing.stand);if(!received(out))return out}
   else if(feet.y>=plan.shaft.topY-0.2)return {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
-  // If exiting mid-descent (e.g. inventory full at 35/36 during direct-down digging, live 2026-11-27 16:46 JST at y=-1),
-  // place missing ladders from the current floor up to the existing shaft ladder before climbing to the surface.
-  // From a layer's landing beside the column too: the rung at Y76 lost, the climb from the lower landing was refused
-  // 「LADDER_CONTINUITY_UNCONFIRMED」 for good, because only a Bot standing in the column itself mended the rungs above it
-  // (live 2026-12-05 01:43-01:50 JST, feet (15359.56, -55.5, 11501.45) beside the ladder at x 15360).
-  const nowFeet=ctx.getFeet(), shaft=plan.shaft
+  // If exiting mid-descent or with missing rungs anywhere along the climb out (including bottom rungs at the shaft
+  // foot), repair missing rungs upward from the lowest missing rung on the climb range before climbing to the surface.
+  const nowFeet=ctx.getFeet(), shaft=plan.shaft, top=topStand(plan)
   const besideColumn=nowFeet && Math.abs(nowFeet.x-(shaft.ladder.x+0.5))<=1.6 && Math.abs(nowFeet.z-(shaft.ladder.z+0.5))<=1.6
   if(besideColumn){
-    const inColumn=Math.floor(nowFeet.x)===shaft.ladder.x && Math.floor(nowFeet.z)===shaft.ladder.z
-    const floorY=Math.floor(nowFeet.y+0.001)
-    let missingFrom=null,firstRung=floorY
-    // Beside the column the cells below its lowest rung (the landing's floor, the rock under it) are not rungs.
-    if(!inColumn)while(firstRung<shaft.topY && !rungInstalled(ctx,shaft,firstRung) && firstRung<=floorY+1)firstRung++
-    for(let y=firstRung;y<=shaft.topY;y++){
-      if(!rungInstalled(ctx,shaft,y)){missingFrom=y;break}
-    }
-    if(missingFrom!=null && missingFrom<shaft.topY){
-      const laddered=await installRungsUpward(ctx,branch,missingFrom,shaft.topY)
-      if(!received(laddered))return laddered
-      if(inColumn && branch.shaft && floorY<(branch.shaft.depth??shaft.topY))branch.shaft.depth=floorY
-    }
+    const repaired=await repairLadderRoute(ctx,branch,top)
+    if(repaired && !received(repaired))return repaired
   }
-  const out=await climb(ctx,branch,topStand(plan))
+  const out=await climbRepairing(ctx,branch,null,top)
   if(!received(out))return out
   return walkCell(ctx,branch,plan.shaft.approach,'mine_exit')
 }

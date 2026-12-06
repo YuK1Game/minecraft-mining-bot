@@ -28,7 +28,7 @@ function createMinePorts (ctx) {
       // 「MINE_FINISH_STAND_UNAVAILABLE」 from Y66). The sight check still decides whether it is seen.
       if (x === shaft.ladder.x && z === shaft.ladder.z && /ladder$/.test(actions.block({ x, y: Math.floor(feet.y + 0.01), z })?.name ?? '') &&
         Math.abs(request.position.y - Math.floor(feet.y + 0.01)) <= 1) return true
-      if (Math.abs(feet.y - depth) > 1) return false
+      if (Math.abs(feet.y - depth) > 1 && Math.abs(feet.y - request.position.y) > 2) return false
       return stands.some(p => Math.floor(p.x) === x && Math.floor(p.z) === z) &&
         solid(actions.block({ x, y: Math.floor(feet.y - 0.01), z }))
     })

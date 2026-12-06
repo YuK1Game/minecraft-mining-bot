@@ -4,7 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { createMineWorld } = require('./helpers/branch-mine-world')
 const { ensureShaft, shaftFinish, climb, fillCell, topStand } = require('../src/modes/mining/mine-shaft')
-const { leaveMine } = require('../src/modes/mining/mine-route')
+const { leaveMine, reachLayer } = require('../src/modes/mining/mine-route')
 const { shaftBoundary } = require('../src/modes/mining/mine-shaft-boundary')
 const { scopeOf } = require('../src/modes/mining/mine-observed')
 const { visibleMinePlacement } = require('../src/modes/mining/mine-actions')
@@ -653,3 +653,63 @@ for (const deep of [false, true]) {
     assert.equal(w.getBlock(side.x, y, side.z).boundingBox === 'block', !deep, w.getBlock(side.x, y, side.z).name)
   })
 }
+
+// Live 2026-12-06 09:47-12:37 JST at (15359,-55,11501): standing beside the lower shaft foot with the bottom two
+// rungs (y=-55, -54) air and ladders starting at y=-53, climbing up to upper (Y15.5) failed LADDER_CONTINUITY_UNCONFIRMED
+// forever because ensureShaft('upper') only checked upper.y..topY and reachLayer from a finished landing skipped repair.
+for (const lowerReady of [false, true]) {
+  test(`reachLayer climbing up from a lower shaft foot (${lowerReady ? 'finished landing' : 'unfinished shaft'}) repairs missing bottom rungs first`, async t => {
+    const w = createMineWorld(t), shaft = w.plan.shaft
+    await upper(w)
+    for (let i = 0; i < 20 && !w.branch.shaft?.landings?.lower; i++) {
+      const out = await ensureShaft(w.ctx, w.branch, 'lower')
+      assert.ok(['partial', 'completed'].includes(out.status), JSON.stringify(out))
+    }
+    assert.equal(w.branch.shaft.landings.lower, true)
+    const lowerLayer = w.plan.layers.find(p => p.id === 'lower')
+    const upperLayer = w.plan.layers.find(p => p.id === 'upper')
+    const lowerLanding = shaft.landings.find(p => p.layer === 'lower')
+    const upperLanding = shaft.landings.find(p => p.layer === 'upper')
+    const footY = lowerLayer.y
+    // Remove the bottom two rungs (footY and footY + 1) and the backing behind footY + 1.
+    w.put({ x: shaft.ladder.x, y: footY, z: shaft.ladder.z }, 'air')
+    w.put({ x: shaft.ladder.x, y: footY + 1, z: shaft.ladder.z }, 'air')
+    w.put({ x: shaft.ladder.support.x, y: footY + 1, z: shaft.ladder.support.z }, 'air')
+    if (!lowerReady) {
+      delete w.branch.shaft.landings.lower
+      w.branch.shaft.depth = upperLayer.y
+      // Stand on a solid full-block floor beside the ladder column (matching y=-55 at (15359,-55,11501)).
+      w.put({ x: Math.floor(lowerLanding.stand.x), y: footY - 1, z: Math.floor(lowerLanding.stand.z) }, 'cobblestone')
+      w.setFeet({ x: lowerLanding.stand.x, y: footY, z: lowerLanding.stand.z })
+    } else {
+      w.setFeet(lowerLanding.stand)
+    }
+    const out = await reachLayer(w.ctx, w.branch, 'upper')
+    assert.equal(out.status, 'completed', JSON.stringify(out))
+    assert.equal(w.getBlock(shaft.ladder.x, footY, shaft.ladder.z).name, 'minecraft:ladder')
+    assert.equal(w.getBlock(shaft.ladder.x, footY + 1, shaft.ladder.z).name, 'minecraft:ladder')
+    assert.ok(Math.abs(w.feet().y - upperLanding.stand.y) <= 0.15, JSON.stringify({ feet: w.feet(), target: upperLanding.stand }))
+  })
+}
+
+test('leaveMine from beside the lower shaft foot repairs missing bottom two rungs instead of skipping them', async t => {
+  const w = createMineWorld(t), shaft = w.plan.shaft
+  await upper(w)
+  for (let i = 0; i < 20 && !w.branch.shaft?.landings?.lower; i++) {
+    const out = await ensureShaft(w.ctx, w.branch, 'lower')
+    assert.ok(['partial', 'completed'].includes(out.status), JSON.stringify(out))
+  }
+  const lowerLayer = w.plan.layers.find(p => p.id === 'lower')
+  const lowerLanding = shaft.landings.find(p => p.layer === 'lower')
+  const footY = lowerLayer.y
+  w.put({ x: shaft.ladder.x, y: footY, z: shaft.ladder.z }, 'air')
+  w.put({ x: shaft.ladder.x, y: footY + 1, z: shaft.ladder.z }, 'air')
+  delete w.branch.shaft.landings.lower
+  w.put({ x: Math.floor(lowerLanding.stand.x), y: footY - 1, z: Math.floor(lowerLanding.stand.z) }, 'cobblestone')
+  w.setFeet({ x: lowerLanding.stand.x, y: footY, z: lowerLanding.stand.z })
+  const out = await leaveMine(w.ctx, w.branch)
+  assert.equal(out.status, 'completed', JSON.stringify(out))
+  assert.equal(w.getBlock(shaft.ladder.x, footY, shaft.ladder.z).name, 'minecraft:ladder')
+  assert.equal(w.getBlock(shaft.ladder.x, footY + 1, shaft.ladder.z).name, 'minecraft:ladder')
+  assert.ok(Math.abs(w.feet().y - shaft.topY) <= 0.2, JSON.stringify(w.feet()))
+})

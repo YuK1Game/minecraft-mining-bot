@@ -419,8 +419,10 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   for(const other of branch.plan.layers.filter(p=>p.id!==layer && p.y>ownY && branch.lobbyReady?.[p.id] && branch.shaft?.landings?.[p.id]).map(p=>p.id)){
     if(stockIsChecked(ctx,branch,other))continue
     const entered=await enterRepairing(ctx,branch,other)
+    if(needsLadders(entered))break
     if(!received(entered))return outcome(entered)
     const stocked=await checkStock(ctx,branch,other)
+    if(needsLadders(stocked))break
     if(!received(stocked))return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')
     if(count(ctx,resource)>=targetHeld)return deliverRequest(ctx,branch,`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`)
   }
