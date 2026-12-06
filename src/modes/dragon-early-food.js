@@ -4,7 +4,8 @@ const { createHousePorts } = require('./house/house-ports')
 const { spiralPoint } = require('./house/house-sand')
 const { approachHome } = require('./dragon-early-home')
 const { threatWait, WAIT_MS } = require('./dragon-threat-wait')
-const { foodReach, HUNT_M } = require('./dragon-food-reach')
+const { foodReach } = require('./dragon-food-reach')
+const { MAX_BATCH = 8 } = require('../survival/foraging')
 const { partial, failed, blocked } = require('./return/return-result')
 const { homeTarget, homeUse, same } = require('./dragon-home-use')
 const { homeCookBlocked } = require('./raw-meat-keep')
@@ -46,6 +47,7 @@ function farmSites (getBlock, center) {
 }
 
 const HOME_COOK_FAILS = 2, HOME_COOK_WINDOW_MS = 2 * 60000, HOME_COOK_BLOCK_MS = 5 * 60000
+const SEARCH_STOP_M = 32, APPROACH_STOP_M = 3
 // A plant the approach could not reach twice is left for a while: from the shut room the walk to the farm failed at
 // once, and the food step asked it again for fourteen minutes with the Bot where it stood (live 2026-12-03 05:35-05:49
 // JST, (15331.5, 79, 11509.5), 「収穫できる距離まで近づきます。」, 29 decisions again).
@@ -275,16 +277,24 @@ async function provisionFood (ctx, wanted = 32) {
   const fished = await tryFishing(ctx, { origin, items, wanted, cookedCount: count })
   if (fished) return fished
   const forage = ctx.operations.foraging
-  const plan = forage.preview({ stockpile: true })
+  let plan = forage.preview({ stockpile: true })
   // Sources the hunt could not walk to are walked to once, then left alone (dragon-food-reach.js).
   const reach = foodReach(ctx.shared, { now: ctx.now })
+  // When the nearest source is already given up with no trip left, look past it for another live source
+  // instead of departing on a search trip that immediately cancels on that neighbour.
+  let excludeRuntimeIds = null
+  if (plan.ready && reach.given(plan.target?.runtimeId) && !reach.trip(plan.target, feet)) {
+    const ids = reach.givenIds()
+    const alt = ids.length ? forage.preview({ stockpile: true, excludeRuntimeIds: ids }) : null
+    if (alt?.ready && !reach.given(alt.target?.runtimeId)) { plan = alt; excludeRuntimeIds = ids }
+  }
   const name = target => String(target?.name ?? '').replace(/^minecraft:/, '')
   // A source beyond the hunt's own walk is walked up to first (dragon-food-reach.js).
   if (plan.ready && !reach.given(plan.target?.runtimeId) && reach.far(plan.target, feet) && typeof ctx.hands?.approach === 'function' && !ctx.cancelled()) {
     const at = plan.target.position, before = ctx.getFeet?.() ?? feet
     ctx.log?.(`プレイヤーモード: 食料源 ${name(plan.target)}#${plan.target.runtimeId} へ歩いて近づきます（${Math.round(plan.distance ?? 0)}m）`)
     // Out of the home by its door first: the hops do not pass its walls (house/leave-home.js).
-    try { if (await require('./house/leave-home').leaveHome(ctx)) await ctx.hands.approach({ x: at.x, y: at.y, z: at.z }, HUNT_M) } catch { /* judged by where the Bot stands now */ }
+    try { if (await require('./house/leave-home').leaveHome(ctx)) await ctx.hands.approach({ x: at.x, y: at.y, z: at.z }, APPROACH_STOP_M) } catch { /* judged by where the Bot stands now */ }
     const gave = reach.approached(plan.target, before, ctx.getFeet?.() ?? before)
     if (gave) ctx.log?.(`プレイヤーモード: 食料源 ${name(plan.target)} へ歩いて近づけません（${String(ctx.hands.why?.() ?? '理由不明').slice(0, 60)}）。5分あけて別の食料源を探します`)
     return pending('食料源へ近づいてから狩ります。', gave ? failed('HUNT_NOT_REACHED', { remaining: left('gather') }) : partial('FOOD_HUNT', { remaining: left('gather') }))
@@ -293,7 +303,7 @@ async function provisionFood (ctx, wanted = 32) {
     const stop = () => forage.stop('食料集めを中断しました。')
     ctx.signal.addEventListener('abort', stop, { once: true })
     let hunt
-    try { hunt = await forage.execute({ stockpile: true, timeoutMs: 12000 }) } finally { ctx.signal.removeEventListener('abort', stop) }
+    try { hunt = await forage.execute({ stockpile: true, maxSteps: MAX_BATCH, maxHits: MAX_BATCH, timeoutMs: 25000, ...(excludeRuntimeIds ? { excludeRuntimeIds } : {}) }) } finally { ctx.signal.removeEventListener('abort', stop) }
     const gave = reach.note(hunt, ctx.getFeet?.())
     // A hunt that got nothing says which source it was and why, each time (it was silent until the source was given up).
     if (!gave && hunt?.target && !(hunt.foodGained > 0) && !(hunt.hits > 0)) {
@@ -339,7 +349,13 @@ async function provisionFood (ctx, wanted = 32) {
     const destination = index % 3 === 2 ? { x: origin.x + 3, z: origin.z + 9 } : spiralPoint(origin, index - Math.floor(index / 3))
     // The search trip ends as soon as a fresh food source comes into view (dragon-trip.js).
     let found = null
-    await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until: () => { const seen = forage.preview({ stockpile: true }); if (seen.ready !== true || reach.missed(seen.target?.runtimeId)) return false; found = seen; return true } })
+    await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until: () => {
+      const seen = forage.preview({ stockpile: true, excludeRuntimeIds: reach.missedIds() })
+      if (seen.ready !== true || reach.missed(seen.target?.runtimeId)) return false
+      if (Number.isFinite(seen.distance) && seen.distance > SEARCH_STOP_M) return false
+      found = seen
+      return true
+    } })
     if (found) ctx.log?.(`プレイヤーモード: 食料源 ${name(found.target)}#${found.target?.runtimeId} が見えたため探す移動をやめました（${Math.round(found.distance ?? 0)}m）`)
     if (!ctx.cancelled()) state.foodSearch = index + 1
   }

@@ -145,3 +145,54 @@ test('a source beyond the hunt\'s own walk is walked up to first, once a minute;
   at += REST_MS
   assert.equal(reach().given(far.runtimeId), false, 'tried again after the rest')
 })
+
+test('a chased source that missed with steps > 0 does not cancel a search trip, and far sources beyond 32 m wait until nearer', async () => {
+  let cooldown = false
+  let previewTarget = COW
+  let previewDistance = 20
+  const f = scene({ hunt: () => { cooldown = true; return { ...miss(COW), steps: 2, reason: '接地した新しいサーバー補正を確認できないため食料移動を停止します。' } } })
+  f.ctx.operations.foraging.preview = (opts = {}) => {
+    if (cooldown) return { ready: false, code: 'NO_KNOWN_FOOD_SOURCE' }
+    if (opts.excludeRuntimeIds?.includes(String(previewTarget.runtimeId))) return { ready: false, code: 'NO_KNOWN_FOOD_SOURCE' }
+    return { ready: true, kind: 'prey', target: previewTarget, distance: previewDistance }
+  }
+  f.ctx.travelTo = async (input, options) => {
+    f.trips.push(input.destination)
+    cooldown = false
+    f.untils.push(options.until())
+    previewTarget = { ...COW, runtimeId: '9999' }
+    previewDistance = 60
+    f.untils.push(options.until())
+    previewDistance = 24
+    f.untils.push(options.until())
+  }
+  await f.steps(2)
+  assert.equal(f.hunts, 1)
+  assert.equal(f.trips.length, 1)
+  assert.deepEqual(f.untils, [false, false, true])
+})
+
+test('when the nearest source is already given up with no trip left, another live neighbour is hunted instead of departing', async () => {
+  const PIG = { runtimeId: '2001', name: 'minecraft:pig', kind: 'prey', position: { x: 42.5, y: 64, z: 0.5 } }
+  const SHEEP = { runtimeId: '2002', name: 'minecraft:sheep', kind: 'prey', position: { x: 44.5, y: 64, z: 0.5 } }
+  const executed = []
+  const f = scene({ target: PIG })
+  f.ctx.operations.foraging.preview = (opts = {}) => {
+    const excluded = new Set((opts.excludeRuntimeIds ?? []).map(String))
+    const pick = [PIG, SHEEP].find(t => !excluded.has(String(t.runtimeId)))
+    return pick ? { ready: true, kind: 'prey', target: pick, distance: 4 } : { ready: false, code: 'NO_KNOWN_FOOD_SOURCE' }
+  }
+  f.ctx.operations.foraging.execute = async opts => {
+    f.hunts++
+    executed.push(opts)
+    const excluded = new Set((opts?.excludeRuntimeIds ?? []).map(String))
+    const target = excluded.has(PIG.runtimeId) ? SHEEP : PIG
+    return target === SHEEP ? { ok: true, target: SHEEP, steps: 1, hits: 1, foodGained: 1 } : { ...miss(PIG), steps: 3 }
+  }
+  await f.steps(4)
+  assert.equal(f.trips.length, 0, 'did not depart on a search trip while a neighbour remained')
+  assert.equal(f.hunts, 4)
+  assert.ok(executed[3].excludeRuntimeIds.includes(PIG.runtimeId))
+  assert.equal(executed[3].maxSteps, 8)
+  assert.equal(executed[3].maxHits, 8)
+})
