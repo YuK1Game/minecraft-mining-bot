@@ -83,6 +83,9 @@ function allowedModes (entityType, { hasBow = false, distance = Infinity, elevat
   // stance (live 2026-12-07 01:54 JST: repeated APPROACH_NOT_READY). Answer
   // with the bow from where we stand, or let retreat/cover take over.
   if (entityType === 'minecraft:ghast') return distance <= MELEE_REACH ? ['melee'] : hasBow ? ['ranged'] : []
+  // Bouncing magma cubes and slimes are fought with the sword: in the nether the bow emptied all 32 arrows on
+  // magma cubes, most of them lost, and sent the Bot home to make more (live 2026-12-07 02:11 JST).
+  if (entityType === 'minecraft:magma_cube' || entityType === 'minecraft:slime') return ['melee', 'approach']
   return ['melee', 'ranged', 'approach']
 }
 
