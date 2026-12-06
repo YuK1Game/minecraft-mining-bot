@@ -81,7 +81,7 @@ test('returning from distant supplies travels to the fixed site, then verifies t
     minePorts: { walk: async point => { calls.push(['walk', point]); feet = point; return { status: 'completed', serverConfirmed: true } } }
   }
   const result = await enterMine(ctx, branch)
-  assert.deepEqual(calls, [['travel', { x: 96, z: 24 }], ['approach', to], ['walk', to]])
+  assert.deepEqual(calls, [['travel', { x: 96, y: 64, z: 24 }], ['approach', to], ['walk', to]])
   assert.equal(result.serverConfirmed, true)
   assert.equal(branch.intent, undefined)
 })
