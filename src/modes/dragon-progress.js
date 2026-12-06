@@ -84,7 +84,10 @@ function createProgress ({ shared = {}, ledger, now = Date.now, log = () => {}, 
     const g = ledger.goal()
     if (!g || g.hold) return false
     const { used } = ledger.decide()
-    if (used % ledger.limit === 0) ledger.clearFailures?.()
+    // Every third decision of a stall also forgets the spent ways: a way refused three times from the same cell
+    // stays spent until the Bot moves, and a Bot that cannot move would otherwise never try it again
+    // (live 2026-12-06 19:35-20:10 JST, MINE_ENTRY_UNREACHABLE at (15481, -51, 11283)).
+    if (used % ledger.limit === 0) (ledger.resetFailures ?? ledger.clearFailures)?.()
     const dropped = onReset({ waiting: null })
     log(`遠征: 目的 ${g.id} の覚えていた選択を捨てて、受信した状態から決め直します（立ち止まり${why ? '・' + why : ''}・${dropped ? dropped + '・' : ''}決め直し ${used} 回目）。`)
     return true
