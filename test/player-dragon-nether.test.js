@@ -231,3 +231,85 @@ test('the way back in is the nearer linked overworld gate, never one whose porta
   assert.equal(entryGate(ctx, { ...n, gate: { x: 200, y: 70, z: 200 } }), home)
   assert.equal(entryGate({ ...ctx, getFeet: () => ({ x: 2, y: 64, z: 2 }) }, n), home)
 })
+
+test('nether survey rotates heading and backtracks along recorded route at a cliff/lava dead end without approaching lava', async () => {
+  const { survey } = require('../src/modes/dragon-nether-route')
+  const netherrack = { known: true, boundingBox: 'block', name: 'minecraft:netherrack', extra: [] }
+  const lava = { known: true, boundingBox: 'empty', name: 'minecraft:lava', extra: [] }
+  let feet = { x: 2037.5, y: 85, z: 1452.5 }
+  const walked = []
+  // Narrow ledge from x=2030..2037 at z=1452, cliff and lava on +x and +/-z edges.
+  const getBlock = (x, y, z) => {
+    if (y === 84 && z === 1452 && x >= 2030 && x <= 2037) return netherrack
+    if (y === 84 && x === 2038 && z === 1452) return lava
+    if (y < 84) return empty
+    return empty
+  }
+  const nether = {
+    gate: { x: 2020, y: 85, z: 1452 },
+    route: [{ x: 2030, y: 85, z: 1452 }, { x: 2034, y: 85, z: 1452 }],
+    visits: { '254,17,181': 6, '253,17,181': 6 }
+  }
+  const ctx = {
+    getFeet: () => feet,
+    where: () => ({ x: feet.x, y: feet.y + 1.62, z: feet.z }),
+    getBlock,
+    runtime: { host: () => ({ world: {} }) },
+    hands: {
+      walk: async target => {
+        walked.push(target)
+        feet = { x: target.x, y: target.y, z: target.z }
+        return true
+      }
+    }
+  }
+  const res = await survey(ctx, nether, 'blaze')
+  assert.equal(res.done, false)
+  assert.ok(walked.length >= 1, 'should walk away from the dead end')
+  assert.ok(nether.headingIndex > 0, 'should rotate search heading')
+  assert.ok(feet.x < 2037, 'should backtrack away from the +x lava cliff')
+})
+
+test('nether survey walks to a safe netherrack wall to tunnel while skipping lava-adjacent netherrack', async () => {
+  const { survey } = require('../src/modes/dragon-nether-route')
+  const netherrack = { known: true, boundingBox: 'block', name: 'minecraft:netherrack', extra: [] }
+  const lava = { known: true, boundingBox: 'empty', name: 'minecraft:lava', extra: [] }
+  let feet = { x: 100.5, y: 85, z: 100.5 }
+  const mined = new Set()
+  const key = (x, y, z) => `${x},${y},${z}`
+  // Small safe platform x=100..102, z=100..100.
+  // At x=103 is netherrack next to lava at x=104 (must NOT be mined).
+  // At x=99 is safe netherrack wall with solid floor and safe surrounding blocks (should be mined).
+  const getBlock = (x, y, z) => {
+    if (mined.has(key(x, y, z))) return empty
+    if (x === 104 && y === 85 && z === 100) return lava
+    if (x === 103 && y >= 84 && y <= 87 && z === 100) return netherrack
+    if (x <= 99 && x >= 97 && z >= 99 && z <= 101 && y >= 84 && y <= 88) return netherrack
+    if (y === 84 && x >= 100 && x <= 102 && z === 100) return netherrack
+    return empty
+  }
+  const nether = { gate: { x: 100, y: 85, z: 100 }, route: [] }
+  const ctx = {
+    getFeet: () => feet,
+    where: () => ({ x: feet.x, y: feet.y + 1.62, z: feet.z }),
+    getBlock,
+    runtime: { host: () => ({ world: {} }) },
+    hands: {
+      walk: async target => { feet = { x: target.x, y: target.y, z: target.z }; return true },
+      pick: async () => true,
+      canMine: () => true,
+      mine: async target => { mined.add(key(target.x, target.y, target.z)); return true }
+    }
+  }
+  const first = await survey(ctx, nether, 'blaze')
+  assert.equal(first.done, false)
+  assert.equal(mined.has('103,85,100'), false)
+  assert.equal(mined.has('103,86,100'), false)
+  assert.equal(mined.has('99,86,100'), true)
+  const second = await survey(ctx, nether, 'blaze')
+  assert.equal(second.done, false)
+  assert.equal(mined.has('99,85,100'), true)
+  const third = await survey(ctx, nether, 'blaze')
+  assert.equal(third.done, false)
+  assert.equal(Math.floor(feet.x), 99)
+})
