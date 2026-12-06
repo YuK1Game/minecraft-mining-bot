@@ -50,7 +50,7 @@ function confirmedInfinity (raw, infinity) {
 function bowBodyAim (eye, entity) {
   if (!finite(eye) || !finite(entity?.position)) throw failure('Known finite shooter and target positions required', 'POSITION_UNKNOWN')
   const low = ['minecraft:spider', 'minecraft:cave_spider', 'minecraft:silverfish', 'minecraft:endermite', 'minecraft:slime', 'minecraft:magma_cube', 'minecraft:phantom', 'minecraft:vex'].includes(entity.entityType)
-  const point = { ...entity.position, y: entity.position.y + (low ? 0.2 : 0.9) }
+  const point = { ...entity.position, y: entity.position.y + (entity.entityType === 'minecraft:ghast' ? 2.0 : low ? 0.2 : 0.9) }
   const dx = point.x - eye.x; const dy = point.y - eye.y; const dz = point.z - eye.z
   const yaw = Math.atan2(-dx, dz) * 180 / Math.PI
   const pitch = Math.max(-90, Math.min(90, -Math.atan2(dy, Math.hypot(dx, dz)) * 180 / Math.PI))
