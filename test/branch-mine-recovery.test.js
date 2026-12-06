@@ -933,3 +933,16 @@ test('a Bot walled in a passed-by section digs through the planned column back t
   assert.ok(w.digs.some(d=>d.target.x===mouth.x && d.target.z===mouth.z))
   assert.ok(!w.digs.some(d=>d.target.x===beyond.x && d.target.z===beyond.z),'only the way to the corridor is dug')
 })
+
+// Live 2026-12-06 09:37-09:54 JST: two diamonds lay in the upper room while the lower diamond request read only the
+// lower room. The finished room above is read once on the way down.
+test('a lower request takes what the finished upper room holds first, once per request', async t => {
+  const w=createMineWorld(t);await upper(w)
+  assert.ok(w.branch.lobbyReady?.upper && w.branch.shaft?.landings?.upper,JSON.stringify({lobby:w.branch.lobbyReady,landings:w.branch.shaft?.landings}))
+  const asked=[]
+  const withdraw=w.ctx.minePorts.storage.withdraw
+  w.ctx.minePorts.storage.withdraw=async(plan,request)=>{asked.push(request.layer);if(request.layer==='upper'){w.give('diamond',3);return {status:'completed',code:'MINE_STOCK_TAKEN',serverConfirmed:true}}return withdraw(plan,request)}
+  const out=await requestMine(w.ctx,{resource:'diamond',targetHeld:3})
+  assert.deepEqual(asked,['upper'],JSON.stringify(out))
+  assert.equal(out.done,true,JSON.stringify(out))
+})

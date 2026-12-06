@@ -412,6 +412,18 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   // A shaft that needs ladders to be whole again (a rung lost) is not read through: the supplies below make the ladders
   // and the shaft work places them (live 2026-11-29 14:04-14:07 JST, 「保管した鉱石を…確認します」 at the top, no ladder).
   const needsLadders=out=>out?.code==='MINE_LADDER_SUPPLY'
+  // The ore asked for may lie in another layer's finished room: two diamonds banked in the upper room while the lower
+  // request read only the lower one and dug on for them (live 2026-12-06 09:37-09:54 JST, (15358,16,11503) diamond ×2).
+  // Only a room above, passed on the way down the shaft; once for each request and confirmed deposit (mine-stock.js).
+  const ownY=branch.plan.layers.find(p=>p.id===layer)?.y
+  for(const other of branch.plan.layers.filter(p=>p.id!==layer && p.y>ownY && branch.lobbyReady?.[p.id] && branch.shaft?.landings?.[p.id]).map(p=>p.id)){
+    if(stockIsChecked(ctx,branch,other))continue
+    const entered=await enterRepairing(ctx,branch,other)
+    if(!received(entered))return outcome(entered)
+    const stocked=await checkStock(ctx,branch,other)
+    if(!received(stocked))return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')
+    if(count(ctx,resource)>=targetHeld)return deliverRequest(ctx,branch,`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`)
+  }
   stock: if(branch.lobbyReady?.[layer] && !stockIsChecked(ctx,branch,layer)){
     const entered=await enterRepairing(ctx,branch,layer)
     if(needsLadders(entered))break stock
