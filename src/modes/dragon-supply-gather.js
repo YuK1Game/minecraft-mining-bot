@@ -24,7 +24,7 @@ const { stoneFloor } = require('./stone-depth')
 const STONE_HEIGHTS = [0, 1, 2, -1], STONE_LOOK = 48
 const { mobRest } = require('./supply-mob-rest')
 const { collectObsidian } = require('./dragon-obsidian')
-const { classifyObsidian } = require('../actions/obsidian-mining-safety')
+const { classifyObsidian, isFluid, standClearOfLava } = require('../actions/obsidian-mining-safety')
 
 const SOURCES = {
   raw_iron: /^(?:deepslate_)?iron_ore$/, raw_gold: /^(?:deepslate_)?gold_ore$/,
@@ -515,4 +515,89 @@ async function walkTreeAccess (ctx, target) {
   return false
 }
 
-module.exports = { shaftBox, collect, findCells, inView, approach, explore, rememberLava, walkTreeAccess, SOURCES, MOBS }
+const FALLING_ABOVE = /(?:sand$|gravel$|concrete_powder$|anvil$|pointed_dripstone|bubble_column)/
+
+function safeDiamondOre (getBlock, cell) {
+  for (const [dx, dy, dz] of SIDES) {
+    const n = getBlock(cell.x + dx, cell.y + dy, cell.z + dz)
+    if (n?.known !== true || isFluid(n)) return false
+    if (dy === 1 && FALLING_ABOVE.test(bare(n.name))) return false
+  }
+  return true
+}
+
+// When already deep underground outside the saved mine (e.g. after a diamond pickaxe breaks in a deep cave),
+// mine a directly reachable, strictly lava-free diamond ore nearby before climbing to the surface.
+async function collectSafeNearbyDiamond (ctx) {
+  if (ctx.cancelled?.() || ctx.runtime?.raw?.()?.dimension !== 'overworld') return false
+  const feet = ctx.getFeet?.()
+  if (!feet || feet.y > 16 || typeof ctx.getBlock !== 'function' || typeof ctx.hands?.canMine !== 'function' || typeof ctx.hands?.mine !== 'function') return false
+  const items = ctx.runtime?.inventory?.()?.items ?? []
+  const pick = items
+    .filter(item => workingPickTier(item) >= 3)
+    .sort((a, b) => workingPickTier(b) - workingPickTier(a) || (b.durabilityRemaining ?? 0) - (a.durabilityRemaining ?? 0))[0]
+  if (!pick) return false
+  const rested = cellRest(ctx.shared, 'overworld', { now: ctx.now })
+  const taken = unavailable(ctx)
+  const ores = findCells(ctx, (b, p) => SOURCES.diamond.test(bare(b.name)) && !rested.resting(p) && !taken(b, p) && safeDiamondOre(ctx.getBlock, p), 10, 4).slice(0, 4)
+  if (!ores.length) return false
+  const equipFn = typeof ctx.operations?.inventory?.equipForMining === 'function'
+    ? ctx.operations.inventory.equipForMining
+    : ctx.operations?.inventory?.equip
+  const cellOf = p => ({ x: Math.floor(p.x), y: Math.floor(p.y + 0.05), z: Math.floor(p.z) })
+  for (const ore of ores) {
+    if (ctx.cancelled?.()) return true
+    const block = ctx.getBlock(ore.x, ore.y, ore.z)
+    if (block?.known !== true || !SOURCES.diamond.test(bare(block.name))) continue
+    const target = { x: ore.x, y: ore.y, z: ore.z, expectedName: block.name, expectedRuntimeId: block.runtimeId }
+    const startFeet = ctx.getFeet?.()
+    if (!startFeet) return false
+    const beforeDist = Math.hypot(ore.x + 0.5 - startFeet.x, ore.y - startFeet.y, ore.z + 0.5 - startFeet.z)
+    let ready = standClearOfLava(ctx.getBlock, cellOf(startFeet)) && ctx.hands.canMine(target)
+    if (!ready && typeof ctx.hands?.walk === 'function') {
+      const stands = stoneStands(ctx, ore, [0, 1, -1, 2, -2])
+        .filter(s => Math.hypot(s.x - startFeet.x, s.z - startFeet.z) <= 8 && standClearOfLava(ctx.getBlock, cellOf(s)))
+        .slice(0, 3)
+      for (const stand of stands) {
+        if (ctx.cancelled?.()) return true
+        try { await ctx.hands.walk(stand) } catch {}
+        if (ctx.cancelled?.()) return true
+        const nowFeet = ctx.getFeet?.()
+        if (nowFeet && standClearOfLava(ctx.getBlock, cellOf(nowFeet)) && ctx.hands.canMine(target)) {
+          ready = true
+          break
+        }
+      }
+    }
+    if (!ready) {
+      const nowFeet = ctx.getFeet?.()
+      const afterDist = nowFeet ? Math.hypot(ore.x + 0.5 - nowFeet.x, ore.y - nowFeet.y, ore.z + 0.5 - nowFeet.z) : Infinity
+      rested.miss(ore, beforeDist, afterDist)
+      continue
+    }
+    if (typeof equipFn === 'function') {
+      try {
+        const eq = await equipFn(pick.slot)
+        if (eq?.phase === 'failed') return false
+      } catch {
+        return false
+      }
+    }
+    if (ctx.cancelled?.()) return true
+    const mined = await ctx.hands.mine(target)
+    if (ctx.cancelled?.()) return true
+    const afterBlock = ctx.getBlock(ore.x, ore.y, ore.z)
+    if (mined || (afterBlock?.known === true && !SOURCES.diamond.test(bare(afterBlock.name)))) {
+      if (standable(ctx.getBlock, ore.x, ore.y, ore.z) && standClearOfLava(ctx.getBlock, ore) && typeof ctx.walk === 'function') {
+        try { await ctx.walk({ x: ore.x + 0.5, y: ore.y, z: ore.z + 0.5 }) } catch {}
+      }
+      return true
+    }
+    const nowFeet = ctx.getFeet?.()
+    const afterDist = nowFeet ? Math.hypot(ore.x + 0.5 - nowFeet.x, ore.y - nowFeet.y, ore.z + 0.5 - nowFeet.z) : Infinity
+    rested.miss(ore, beforeDist, afterDist)
+  }
+  return false
+}
+
+module.exports = { shaftBox, collect, collectSafeNearbyDiamond, findCells, inView, approach, explore, rememberLava, walkTreeAccess, SOURCES, MOBS }

@@ -19,7 +19,7 @@
 //   only, bounded search). Up to TRIES cells are tried.
 // - Moved counts by the feet only (MOVED_M or more). A cell the detour could
 //   not leave is not tried again for REST_MS.
-const AHEAD_MIN = 6, AHEAD_MAX = 12, UP = 6, DOWN = 10, TRIES = 3, MOVED_M = 3, REST_MS = 60000
+const AHEAD_MIN = 6, AHEAD_MAX = 12, UP = 12, DOWN = 10, TRIES = 3, MOVED_M = 3, REST_MS = 60000
 const ANGLES = [0, 30, -30, 60, -60, 90, -90]
 const PASSABLE = /^minecraft:(?:air|cave_air|void_air|short_grass|tall_grass|fern|large_fern|leaf_litter|dandelion|poppy|snow)$/
 
@@ -31,6 +31,7 @@ function standpoints (getBlock, feet, destination) {
   const heading = Math.atan2(destination.z - feet.z, destination.x - feet.x)
   const left = Math.hypot(destination.x - feet.x, destination.z - feet.z)
   const fy = Math.floor(feet.y + 0.001), seen = new Set(), found = []
+  const wantY = Number.isFinite(destination?.y) ? destination.y : null
   for (const angle of ANGLES) for (const far of [AHEAD_MAX, 9, AHEAD_MIN]) {
     if (far > left + 2) continue
     const a = heading + angle * Math.PI / 180
@@ -39,7 +40,10 @@ function standpoints (getBlock, feet, destination) {
     seen.add(`${x},${z}`)
     for (let y = fy + UP; y >= fy - DOWN; y--) {
       if (!solid(getBlock(x, y - 1, z)) || !open(getBlock(x, y, z)) || !open(getBlock(x, y + 1, z))) continue
-      found.push({ x, y, z, score: Math.abs(angle) / 15 + Math.abs(y - fy) - far / 4 })
+      const dy = y - fy
+      const towardY = wantY !== null && ((wantY > fy + 2 && dy > 0 && y <= wantY + 2) || (wantY < fy - 2 && dy < 0 && y >= wantY - 2))
+      const heightCost = towardY ? Math.abs(dy) * 0.25 : Math.abs(dy)
+      found.push({ x, y, z, score: Math.abs(angle) / 15 + heightCost - far / 4 })
       break
     }
   }

@@ -4,7 +4,7 @@ const { createStoragePorts } = require('./player-storage-ports')
 const { bestWool } = require('./house/house-needs')
 const { createHousePorts } = require('./house/house-ports')
 const { createContainerPorts } = require('./return/container-ports')
-const { approach, findCells, inView, collect, SOURCES, MOBS } = require('./dragon-supply-gather')
+const { approach, findCells, inView, collect, collectSafeNearbyDiamond, SOURCES, MOBS } = require('./dragon-supply-gather')
 const { createDragonBrewing } = require('./dragon-brew')
 const { home, end, nether, spare, combined, compactReserveKit, matches, count, full, bare, homeCarryNeed, hasWorkingPick } = require('./dragon-supply-kit')
 const { provisionFood } = require('./dragon-early-food')
@@ -580,6 +580,10 @@ function createDragonSupplies (ctx) {
         }
       }
     } else if (plannedMining) {
+      if (name === 'diamond' && !insideMine(ctx, branch) && hasWorkingPick(rows(), 'iron') && await collectSafeNearbyDiamond(ctx)) {
+        const current = held(name)
+        return current >= target ? done(name + ' の所持数を確認しました。') : pending(name + ' を準備しています（' + current + '/' + target + '）。')
+      }
       const out = await mining.requestMine(ctx, { resource: name, targetHeld: target })
       // If local carry-weapon gave up (no nearby tree) while armed-entry refuses
       // the mine, acquire a stone_sword through normal supply roaming so the Bot

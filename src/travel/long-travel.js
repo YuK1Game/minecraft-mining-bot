@@ -22,6 +22,10 @@ const copy = value => structuredClone(value)
 const finite = p => p && ['x', 'z'].every(k => Number.isFinite(p[k]))
 const feetOf = s => s?.position && Number.isFinite(s.position.x) ? { x: s.position.x, y: s.position.y - 1.62, z: s.position.z } : null
 const horizontal = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+const progressDistance = (a, b) => {
+  const h = horizontal(a, b)
+  return Number.isFinite(b?.y) && Number.isFinite(a?.y) ? Math.hypot(h, a.y - b.y) : h
+}
 const fail = (code, message) => Object.assign(new Error(message ?? code), { code })
 
 const LEG_M = 32
@@ -255,8 +259,8 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findP
         }
         await timedSleep('backoff', 1500)
       }
-      // Progress guard: the received position must keep getting closer.
-      const here = after ? Math.round(horizontal(after, run.destination) / 8) : null
+      // Progress guard: the received position must keep getting closer (including vertical climb toward destination.y).
+      const here = after ? Math.round(progressDistance(after, run.destination) / 8) : null
       if (here != null && here === stuckAt) { if (++stuckCount >= 12) { if (stops()) throw fail('LONG_TRAVEL_NO_PROGRESS'); say(`${reasons.LONG_TRAVEL_NO_PROGRESS}。${blockedBackoffMs / 1000}秒後にもう一度試します`); stuckCount = 0; await timedSleep('backoff', blockedBackoffMs) } } else { stuckAt = here; stuckCount = 0 }
     }
     throw fail('LONG_TRAVEL_CANCELLED')

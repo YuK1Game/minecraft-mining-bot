@@ -122,3 +122,46 @@ test('a position_changed block after a nudged walk does not re-trigger immediate
   await job.settled()
   assert.equal(runs, 2, 'rechecks after LOOK_AGAIN_MS')
 })
+
+test('far (>24m) on a mountain slope, partial travel progress returns partial instead of MINE_ENTRY_UNREACHABLE', async () => {
+  const w = slopeScene()
+  let currentFeet = { x: 15297.5, y: 82, z: 11307.5 }
+  w.ctx.getFeet = () => ({ ...currentFeet })
+  let seenDest = null
+  w.ctx.travelTo = async input => {
+    seenDest = input.destination
+    // Simulate climbing 5m closer before travelTo ends early.
+    currentFeet = { x: 15299.5, y: 85, z: 11312.5 }
+    return { phase: 'stopped', reason: 'LONG_TRAVEL_BLOCKED', ended: 'finished' }
+  }
+  const out = await enterMine(w.ctx, w.branch)
+  assert.equal(seenDest.y, 101, 'passes destination.y to travelTo')
+  assert.equal(out.status, 'partial', JSON.stringify(out))
+  assert.equal(out.code, 'MINE_ENTRY_APPROACHING')
+})
+
+test('far (>24m) on a mountain slope, spent travelTo falls back to a bounded build-walk leg instead of stalling', async () => {
+  const outside = (x, y, z) => {
+    const rise = z <= 11307 ? 0 : Math.min(20, Math.floor((z - 11307) * 0.5))
+    const top = 81 + rise
+    return y < top ? 'stone' : y === top ? 'grass_block' : 'air'
+  }
+  const items = [
+    { slot: 0, name: 'minecraft:stone_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 120 },
+    { slot: 1, name: 'minecraft:cobblestone', count: 64 }
+  ]
+  const w = createDigWorld({ x0: 0, z0: 0, feet: { x: 15297.5, y: 82, z: 11307.5 }, legend: {}, rows: {} }, { outside, items })
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  const raw = w.ctx.runtime.raw
+  w.ctx.runtime.raw = () => ({ ...raw(), ...state })
+  w.ctx.shared = {}
+  w.ctx.saveMine = async () => true
+  w.ctx.minePorts = { walk: async () => results.blocked('MINE_WALK_REFUSED', { kind: 'position_changed' }), confirmPosition: async () => ({ status: 'completed', serverConfirmed: true }) }
+  w.ctx.travelTo = async () => ({ phase: 'stopped', reason: 'LONG_TRAVEL_NO_PROGRESS', ended: 'spent' })
+  const branch = { plan: { id: 'far-slope', shaft: { topY: 101, approach: TO, columns: [{ x: 15319, z: 11383 }] } } }
+  const out = await enterMine(w.ctx, branch)
+  assert.equal(out.status, 'partial', `${JSON.stringify(out)}\n${w.lines.join('\n')}`)
+  assert.equal(out.code, 'MINE_ENTRY_APPROACHING')
+  assert.ok(w.ctx.getFeet().z > 11310, `expected build-walk leg to advance toward z=11382, got ${JSON.stringify(w.ctx.getFeet())}`)
+})

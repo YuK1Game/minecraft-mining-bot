@@ -7,10 +7,12 @@ const { climb,topStand,installRungsUpward,rungInstalled,fillCell }=require('./mi
 const { insideMine }=require('./mine-location')
 const { createBuildWalk } = require('../player-build-walk')
 const { underCover } = require('../player-surface')
+const { standpoints } = require('../../travel/travel-detour')
 const same=(a,b)=>a.x===b.x && a.z===b.z
 const MAX_COVERED_DY = 12, MAX_SURFACE_DY = 48
 const FLANK_DIST = 32, FLANK_REACHED_M = 24, FLANK_TRIES = 3, FLANK_WINDOW_MS = 5 * 60000
-const UNDERGROUND_REENTRY_MIN_DEPTH = 16, UNDERGROUND_REENTRY_RADIUS = 32, UNDERGROUND_REENTRY_DY = 12, UNDERGROUND_REENTRY_LEG = 10
+const UNDERGROUND_REENTRY_MIN_DEPTH = 16, UNDERGROUND_REENTRY_RADIUS = 48, UNDERGROUND_REENTRY_DY = 12, UNDERGROUND_REENTRY_LEG = 10
+const ENTRY_LEG_TRIES = 3
 
 // When already underground outside the mine (e.g. after exploring a lava cave at Y-51 for obsidian),
 // walk or build-walk directly back into a nearby opened corridor/shaft stand on a matching layer
@@ -134,6 +136,43 @@ async function tryEntryFlank (ctx, branch, before, to, local) {
   return null
 }
 
+async function advanceEntryLeg (ctx, branch, before, to, from) {
+  if (!from || typeof ctx.getBlock !== 'function' || typeof ctx.hands?.block !== 'function') return null
+  const spots = standpoints(ctx.getBlock, from, to).slice(0, ENTRY_LEG_TRIES)
+  if (!spots.length) return null
+  const columns = new Set((branch.plan?.shaft?.columns ?? []).map(p => `${p.x},${p.z}`))
+  const hands = {
+    ...ctx.hands,
+    block: (x, y, z) => columns.has(`${x},${z}`) ? { known: false } : ctx.hands.block(x, y, z)
+  }
+  const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+  const startDist = Math.hypot(from.x - to.x, from.z - to.z)
+  const startDy = Math.abs(from.y - to.y)
+  const startChunkX = Math.floor(from.x / 16), startChunkZ = Math.floor(from.z / 16)
+  const fy = Math.floor(from.y + 0.001)
+  for (const spot of spots) {
+    if (!live(ctx, before)) return stopped()
+    try {
+      await build(spot, {
+        done: c => Math.abs(c.x - spot.x) <= 1 && Math.abs(c.z - spot.z) <= 1 && Math.abs(c.y - spot.y) <= 1,
+        aborted: () => !live(ctx, before),
+        limits: { allowShaft: false, pad: 8, rise: Math.max(8, Math.abs(spot.y - fy) + 2), maxNodes: 12000, maxMs: 2000, greed: 3 }
+      })
+    } catch {}
+    if (!live(ctx, before)) return stopped()
+    const after = ctx.getFeet()
+    if (!after) continue
+    const afterDist = Math.hypot(after.x - to.x, after.z - to.z)
+    const afterDy = Math.abs(after.y - to.y)
+    const leftChunk = Math.floor(after.x / 16) !== startChunkX || Math.floor(after.z / 16) !== startChunkZ
+    if (afterDist <= 24) return 'reached'
+    if (afterDist <= startDist - 2 || (afterDy <= startDy - 2 && afterDist <= startDist + 2) || (leftChunk && afterDist <= startDist + 4)) {
+      return results.partial('MINE_ENTRY_APPROACHING', { detail: '採掘場の入口へ向かって斜面を進んでいます。' })
+    }
+  }
+  return null
+}
+
 // Every underground consumer enters through the same received surface approach
 // and ladder. A chest or saved work point is not a surface walking destination.
 async function enterMine(ctx,branch){
@@ -193,13 +232,31 @@ async function enterMine(ctx,branch){
   // Travel only to the saved surface entrance, then check its exact arrival.
   const feet = ctx.getFeet()
   if (feet && distance(feet) > 24 && typeof ctx.travelTo === 'function') {
+    const beforeDist = distance(feet), beforeDy = Math.abs(feet.y - to.y)
     try {
-      await ctx.travelTo({ destination: { x: Math.floor(to.x), z: Math.floor(to.z) } }, { aborted: () => !live(ctx, before) })
+      await ctx.travelTo({ destination: { x: Math.floor(to.x), y: Math.floor(to.y), z: Math.floor(to.z) } }, { aborted: () => !live(ctx, before) })
     } catch (error) {
       return live(ctx, before) ? noRoute(`採掘場への地上移動を開始できません（${error.code ?? error.message}）。`) : stopped()
     }
     if (!live(ctx, before)) return stopped()
-    if (distance(ctx.getFeet()) > 24) return noRoute()
+    const afterTravel = ctx.getFeet()
+    if (!afterTravel || distance(afterTravel) > 24) {
+      const afterDist = afterTravel ? distance(afterTravel) : Infinity
+      const afterDy = afterTravel ? Math.abs(afterTravel.y - to.y) : Infinity
+      if (afterTravel && (afterDist <= beforeDist - 2 || (afterDy <= beforeDy - 2 && afterDist <= beforeDist + 2))) {
+        return results.partial('MINE_ENTRY_APPROACHING', { detail: '採掘場の入口へ向かって地上を進んでいます。' })
+      }
+      const leg = await advanceEntryLeg(ctx, branch, before, to, afterTravel ?? feet)
+      if (leg && leg !== 'reached') return leg
+      if (leg !== 'reached') {
+        const current = ctx.getFeet() ?? afterTravel ?? feet
+        if (!covered(current)) {
+          const flanked = await tryEntryFlank(ctx, branch, before, to, current)
+          if (flanked) return flanked
+        }
+        return noRoute()
+      }
+    }
   }
   if (distance(ctx.getFeet()) > 12 && typeof ctx.hands?.approach === 'function') {
     await ctx.hands.approach(to, 1)

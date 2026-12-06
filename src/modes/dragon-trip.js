@@ -45,8 +45,12 @@ async function expeditionTrip ({ start, status, cancel, cancelled = () => false,
     try { found = typeof until === 'function' && until() === true } catch { /* Not in view. */ }
     if (found) { why = 'found'; break }
     const left = status()?.remaining
-    if (place && Number.isFinite(left)) goal?.mark('trip:' + place, left)
-    if (resting() || (Number.isFinite(left) && left < best - STALL_M)) { if (Number.isFinite(left)) best = Math.min(best, left); bestAt = now() }
+    const feet = getFeet()
+    const progressLeft = Number.isFinite(left) && Number.isFinite(destination?.y) && Number.isFinite(feet?.y)
+      ? Math.hypot(left, feet.y - destination.y)
+      : left
+    if (place && Number.isFinite(progressLeft)) goal?.mark('trip:' + place, progressLeft)
+    if (resting() || (Number.isFinite(progressLeft) && progressLeft < best - STALL_M)) { if (Number.isFinite(progressLeft)) best = Math.min(best, progressLeft); bestAt = now() }
     if (now() - bestAt >= stallMs) { why = 'stalled'; break }
     await sleep(pollMs)
   }

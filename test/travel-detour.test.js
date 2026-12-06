@@ -88,3 +88,15 @@ test('in water the detour leaves the water first and digs or stacks nothing from
   assert.deepEqual(stuck, { ok: false, code: 'DETOUR_WET:NO_LEDGE' })
   assert.equal(state.builds, 0)
 })
+
+test('standpoints climb steep mountain slopes up to 12 blocks higher when destination.y is above feet', () => {
+  const slope = (x, y, z) => {
+    const rise = z <= 0 ? 0 : Math.min(20, z)
+    const top = 81 + rise
+    return y < top ? block('stone') : y === top ? block('grass_block') : air
+  }
+  const spots = standpoints(slope, { x: 0.5, y: 82, z: 0.5 }, { x: 0, y: 101, z: 80 })
+  assert.ok(spots.length > 0, 'finds uphill standpoints on a 1:1 slope')
+  assert.ok(spots[0].y > 88, `prefers high uphill ledge straight ahead, got y=${spots[0].y}`)
+  assert.ok(Math.abs(spots[0].x) <= 2, `stays on heading instead of veering sideways, got x=${spots[0].x}`)
+})
