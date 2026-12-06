@@ -574,7 +574,9 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
   }
   // Delivery ends the mining demand, but its still-carried result remains
   // available to the consumer (for example raw iron awaiting smelting).
-  const keep=mergeKeep(constructionKeep(ctx,branch,layer),branch.request?{[branch.request.resource]:branch.request.targetHeld}:{})
+  // Active supply materials and fetched items (e.g. feathers/flint for arrows)
+  // are also kept so minePackRoom never re-banks what fetchMine just took out.
+  const keep=mergeKeep(constructionKeep(ctx,branch,layer),branch.request?{[branch.request.resource]:branch.request.targetHeld}:{},require('../dragon-pack-stash').activeSupplyKeep(ctx))
   if(destination==='home'){
     const before=scope(ctx),left=await leaveMine(ctx,branch)
     if(!received(left))return outcome(left,'採掘場の入口へ戻り、地上の箱へ採掘物を運びます。')

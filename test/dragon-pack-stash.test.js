@@ -1,0 +1,143 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { activeSupplyKeep, stashableStacks, stashPackRoom } = require('../src/modes/dragon-pack-stash')
+
+function makeInventory (entries) {
+  return {
+    known: true,
+    items: entries.map(([name, count], slot) => ({
+      slot,
+      name: name.startsWith('minecraft:') ? name : `minecraft:${name}`,
+      count,
+      ...(/pickaxe|sword|helmet|chestplate|leggings|boots|shield|bow/.test(name) ? { maxDurability: 200, durabilityUsed: 10 } : {})
+    }))
+  }
+}
+
+test('activeSupplyKeep protects arrow ingredients, gravel for flint, and active mineFetch item', () => {
+  const now = 100000
+  const keep = activeSupplyKeep({
+    now: () => now,
+    shared: {
+      activeSupply: { name: 'arrow', target: 32, at: now - 5000 },
+      mineFetch: { name: 'feather', target: 1 }
+    }
+  })
+  assert.equal(keep.arrow, 32)
+  assert.ok(keep.feather >= 64)
+  assert.ok(keep.flint >= 64)
+  assert.ok(keep.gravel >= 64)
+  assert.ok(keep.stick >= 64)
+  assert.ok(keep.planks >= 64)
+  assert.ok(keep.crafting_table >= 1)
+})
+
+test('stashableStacks keeps nether kit and arrow materials while banking unneeded useful stacks', () => {
+  const now = 100000
+  const inv = makeInventory([
+    ['diamond_sword', 1],
+    ['diamond_pickaxe', 1],
+    ['stone_pickaxe', 1],
+    ['iron_pickaxe', 1],
+    ['bow', 1],
+    ['arrow', 28],
+    ['flint_and_steel', 1],
+    ['golden_boots', 1],
+    ['diamond_boots', 1],
+    ['water_bucket', 1],
+    ['bucket', 2],
+    ['cobblestone', 64],
+    ['cobblestone', 64],
+    ['cobblestone', 20],
+    ['cobbled_deepslate', 48],
+    ['cobblestone_slab', 64],
+    ['cobbled_deepslate_slab', 32],
+    ['ladder', 24],
+    ['torch', 32],
+    ['oak_planks', 16],
+    ['birch_planks', 4],
+    ['stick', 8],
+    ['feather', 2],
+    ['flint', 3],
+    ['gravel', 12],
+    ['cooked_beef', 32],
+    ['cooked_chicken', 3],
+    ['bread', 2],
+    ['crafting_table', 1],
+    ['iron_ingot', 18],
+    ['raw_copper', 32],
+    ['redstone', 24],
+    ['oak_sapling', 6],
+    ['bone_meal', 12],
+    ['furnace', 1]
+  ])
+  assert.equal(inv.items.length, 35)
+  const ctx = {
+    now: () => now,
+    shared: { activeSupply: { name: 'arrow', target: 32, at: now - 1000 } },
+    memory: { stage: 'early', early: {} },
+    runtime: {
+      armor: () => ({
+        known: true,
+        worn: [
+          { name: 'minecraft:diamond_helmet' },
+          { name: 'minecraft:diamond_chestplate' },
+          { name: 'minecraft:diamond_leggings' },
+          { name: 'minecraft:golden_boots' }
+        ],
+        offhand: { name: 'minecraft:shield' }
+      })
+    }
+  }
+  const stashed = stashableStacks(ctx, inv, { goalKey: 'early.nether_kit' })
+  const names = new Set(stashed.map(s => s.name.replace('minecraft:', '')))
+  for (const kept of ['diamond_sword', 'diamond_pickaxe', 'stone_pickaxe', 'bow', 'arrow', 'flint_and_steel', 'diamond_boots', 'water_bucket', 'torch', 'stick', 'feather', 'flint', 'gravel', 'cooked_beef', 'crafting_table']) {
+    assert.equal(names.has(kept), false, `${kept} should stay in the bag`)
+  }
+  for (const banked of ['iron_pickaxe', 'bucket', 'cobbled_deepslate', 'cobblestone_slab', 'cobbled_deepslate_slab', 'ladder', 'cooked_chicken', 'bread', 'iron_ingot', 'raw_copper', 'redstone', 'oak_sapling', 'bone_meal', 'furnace']) {
+    assert.equal(names.has(banked), true, `${banked} should be stashed into chest`)
+  }
+  assert.ok(stashed.length >= 14, `expected at least 14 whole stacks to free, got ${stashed.length}`)
+})
+
+test('stashPackRoom banks unneeded items into home chests at 35/36 slots', async () => {
+  const now = 100000
+  let inv = makeInventory([
+    ...Array.from({ length: 20 }, (_, i) => [i === 0 ? 'arrow' : i === 1 ? 'bow' : i === 2 ? 'diamond_sword' : i === 3 ? 'diamond_pickaxe' : i === 4 ? 'cooked_beef' : 'cobblestone', i === 0 ? 28 : 1]),
+    ...Array.from({ length: 15 }, () => ['iron_ingot', 16])
+  ])
+  const logs = []
+  let depositedCount = 0
+  const ctx = {
+    now: () => now,
+    shared: {
+      playerHouse: { origin: { x: 0, y: 64, z: 0 } },
+      activeSupply: { name: 'arrow', target: 32, at: now - 1000 },
+      dragonPackAt: now + 60000
+    },
+    memory: { stage: 'early', early: {} },
+    runtime: { inventory: () => inv, armor: () => ({ known: true, worn: [] }) },
+    log: line => logs.push(line),
+    minePorts: {
+      storage: {
+        depositHome: async ({ select }) => {
+          const picked = select(inv)
+          depositedCount = picked.length
+          const slots = new Set(picked.map(s => s.slot))
+          inv = { ...inv, items: inv.items.filter(item => !slots.has(item.slot)) }
+          return { status: 'completed', code: 'MINE_CAPACITY_FREED' }
+        }
+      }
+    }
+  }
+  const out = await stashPackRoom(ctx, { goalKey: 'early.nether_kit', inMine: false })
+  assert.equal(out?.phase, 'waiting')
+  assert.equal(out?.where, 'home')
+  assert.ok(depositedCount >= 15)
+  assert.ok(inv.items.length <= 20)
+  assert.equal(ctx.shared.dragonStashPending, undefined)
+  assert.equal(ctx.shared.dragonPackAt, undefined)
+  assert.ok(logs.some(line => line.includes('本拠点のチェストへ預けて持ち物を空けました')))
+})

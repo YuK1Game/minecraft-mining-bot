@@ -32,6 +32,7 @@ module.exports = {
   restLeave: health => ['rest.leave', '回復の穴から出ます', `体力 ${one(health)} で回復待ちが終わった`],
   night: clock => ['night', '夜なので本拠点へ戻り、朝を待ちます', `受信した時計 ${Number.isSafeInteger(clock?.time) ? ((clock.time % 24000) + 24000) % 24000 : '?'}（夕方は 11500 から）`],
   mineCargo: (inventory, pending) => ['mine.cargo', '採掘場の荷を収納します', pending ? '収納の続きが残っている' : slots(inventory)],
+  stash: (inventory, where) => ['stash', where === 'mine' ? 'いま要らない物を採掘場のチェストへ預けて持ち物を空けます' : 'いま要らない物を本拠点のチェストへ預けて持ち物を空けます', `${slots(inventory)}（35 枠から）`],
   pack: inventory => ['pack', 'いらない物を捨てて持ち物を空けます', `${slots(inventory)}（35 枠から）`],
   heal: (health, hunger) => ['heal', '体力の回復を先にします', `体力 ${one(health)}（12 以下で始め、18 で終わり）・満腹度 ${one(hunger)}`],
   hungry: (hunger, want) => ['hungry', want === 'eat' ? '食事を先に取ります' : '食料を先に用意します', Number.isFinite(hunger) && hunger >= 18 && want !== 'eat' ? `満腹度 ${one(hunger)}（遠征用の食料を補充中）` : `満腹度 ${one(hunger)}（18 未満）${want === 'eat' ? '' : 'で、食べられる物がない'}`],

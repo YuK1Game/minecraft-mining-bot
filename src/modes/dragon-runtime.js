@@ -1,6 +1,7 @@
 'use strict'
 
 const { packRoom, crowded, packed } = require('./dragon-pack-room')
+const { stashPackRoom, activeSupplyKeep } = require('./dragon-pack-stash')
 const { createDragonExpedition } = require('./dragon-expedition')
 const { createDragonState } = require('./dragon-state')
 const { objectiveNow, runDragonEarly } = require('./dragon-early')
@@ -26,7 +27,7 @@ const { createJournal, expeditionJudge } = require('./decision-journal')
 const { createIncidentRecorder } = require('./incident-snapshot')
 const says = require('./dragon-judge')
 const { inOwnMine, leaveOwnMine } = require('./dragon-mine-exit')
-const { waterguardKeep } = require('./house/waterguard-carry')
+const { mergeKeep, waterguardKeep } = require('./house/waterguard-carry')
 
 const HELD = '進まない目的を保留しています。場所・持ち物・接続が変わった時か、時間をおいて見直します。'
 const LET_GO_MS = 60000
@@ -103,15 +104,17 @@ function createDragonRuntime (ports) {
     const capacityPending = mine?.capacityDestination || mine?.homeCapacityPending === true
     const migration = record.early?.waterguard?.migration
     const carryingMigration = migration?.pending || migration?.pendingDeposit || migration?.inTransit
+    const stashPending = shared.dragonStashPending === true
+    const keepForPack = () => mergeKeep(waterguardKeep(record.early?.waterguard), activeSupplyKeep(ctx))
     // With no slot left at all the pack room comes first, before the storage trips below: they return before it is
     // reached, and a craft of the base's closing materials stood on 「クラフト結果を置く空きスロットがありません」 with
     // leftovers in the bag that nobody was asked to throw (live 2026-12-01 05:37-05:43 JST).
     if (dim === 'overworld' && ctx.drop && !carryingMigration && !ports.threatened() && packed(shared.inventoryUncertain ? null : runtime.inventory())) {
-      const freed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: () => waterguardKeep(record.early?.waterguard), log: ctx.log, dig: require('./discard-dig').discardDigger(ctx), seal: require('./discard-dig').discardSealer(ctx) })
+      const freed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: keepForPack, log: ctx.log, dig: require('./discard-dig').discardDigger(ctx), seal: require('./discard-dig').discardSealer(ctx) })
       if (freed) { judge(...says.pack(runtime.inventory())); return freed }
     }
     if (dim === 'overworld' && !recoverHealth && ctx.drop && !carryingMigration &&
-        (capacityPending || crowded(shared.inventoryUncertain ? null : runtime.inventory()) && !ports.threatened())) {
+        (capacityPending || stashPending || crowded(shared.inventoryUncertain ? null : runtime.inventory()) && !ports.threatened())) {
       // A full home must be allowed to add its next verified chest pair
       // before the mine's repeated capacity return consumes the whole tick.
       if (!inMine && shared.waterguardAutoBuild === true && !ports.threatened()) {
@@ -122,7 +125,9 @@ function createDragonRuntime (ports) {
       const stored = await require('./mining/mine-controller').minePackRoom(ctx, { returningToMine })
       if (stored) { judge(...says.mineCargo(runtime.inventory(), capacityPending)); return stored }
       if (!ports.threatened()) {
-        const packed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: () => waterguardKeep(record.early?.waterguard), log: ctx.log, dig: require('./discard-dig').discardDigger(ctx), seal: require('./discard-dig').discardSealer(ctx) })
+        const stashed = await stashPackRoom(ctx, { goalKey: ledger.goal()?.key, inMine })
+        if (stashed) { judge(...says.stash(runtime.inventory(), stashed.where)); return stashed }
+        const packed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: keepForPack, log: ctx.log, dig: require('./discard-dig').discardDigger(ctx), seal: require('./discard-dig').discardSealer(ctx) })
         if (packed) { judge(...says.pack(runtime.inventory())); return packed }
       }
     }

@@ -137,7 +137,7 @@ async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
   const tripKey = fetchKey(ctx, targetMine, name, layer)
   const now = (ctx.now ?? Date.now)()
   if (ctx.shared && trip?.key !== tripKey) {
-    ctx.shared.mineFetch = { name, key: tripKey, mine: targetMine, isBranch, startedAt: now, fails: 0 }
+    ctx.shared.mineFetch = { name, target, key: tripKey, mine: targetMine, isBranch, startedAt: now, fails: 0 }
     const where = isBranch ? '採掘場' : `過去の採掘場 (${Math.floor(targetMine.plan.shaft.approach.x)}, ${Math.floor(targetMine.plan.shaft.approach.z)})`
     ctx.log?.(`プレイヤーモード: ${name} は${where}の収納室（${layer === 'lower' ? '下層' : '上層'}）のチェストに ${found.stored} 個あるため、取りに下ります（持ち物 ${countOf(ctx, name)}、必要 ${target}）`)
   }
@@ -186,7 +186,7 @@ async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
   if (!live(ctx, before)) return pending(`${name} を取り出します。`, out)
   if (!received(out)) return failRetired(`${name} を採掘場のチェストから取り出します。`, out)
   markChecked(ctx, targetMine, isBranch, tripKey)
-  if (ctx.shared) ctx.shared.mineFetch = { name, key: tripKey, mine: targetMine, isBranch, done: true }
+  if (ctx.shared) ctx.shared.mineFetch = { name, target, key: tripKey, mine: targetMine, isBranch, done: true }
   if (isBranch && !await save(ctx, targetMine, before)) return pending('取り出した記録を保存します。', blocked('MINE_CHECKPOINT', '取り出した記録を保存します。', 'owner_released'))
   ctx.log?.(`プレイヤーモード: 採掘場のチェストから ${name} を取り出しました（持ち物 ${countOf(ctx, name)}）`)
   const left = await leaveMine(ctx, targetMine)
