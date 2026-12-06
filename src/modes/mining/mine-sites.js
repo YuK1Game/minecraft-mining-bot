@@ -2,11 +2,11 @@
 
 // A finished footprint remains protected. Only its geometry and storage
 // registry survive retirement; per-cell ore estimates and live receipts do not.
-const { planMine,PLAN_RULES }=require('./mine-plan')
+const { planMine,PLAN_RULES,DIAMOND_PREFERRED_Y }=require('./mine-plan')
 const { planMineExtension,STACKED }=require('./mine-extension')
 const { nearest,reviveSite }=require('./mine-revive')
 const { DIRECTIONS,segmentPoint,lineLength }=require('./mine-geometry')
-const {selectedLayer}=require('./mine-layers')
+const {selectedLayer,DEEP_RESOURCES}=require('./mine-layers')
 const state=require('./mine-state')
 const { at,air,solid,count,scope,live,received,save,blocked,stopped,results }=require('./mine-common')
 const { enterMine,leaveMine }=require('./mine-route')
@@ -43,7 +43,7 @@ function compactSite(branch){
   const {evaluation,...geometry}=branch.plan
   return {version:1,plan:structuredClone(geometry),bounds:footprint(geometry),shaft:structuredClone(branch.shaft),storage:structuredClone(branch.storage??{pairs:{}}),
     progress:Object.fromEntries(Object.entries(branch.progress).map(([layer,p])=>[layer,{cursor:p.cursor,confirmedSteps:p.confirmedSteps,status:p.status,...(p.orderVersion?{orderVersion:p.orderVersion}:{}),...(p.blocked?.length?{blocked:structuredClone(p.blocked)}:{})}])),
-    exhausted:branch.request?.resource??null,...(typeof branch.retiring==='string'?{retireReason:branch.retiring}:{}),...(branch.stackTried?{stackTried:true}:{})}
+    exhausted:branch.request?.resource??null,...(typeof branch.retiring==='string'?{retireReason:branch.retiring}:{}),...(branch.stackTried?{stackTried:true}:{}),...(branch.deepTried?{deepTried:true}:{})}
 }
 
 function protectedBySites(sites,world){
@@ -100,12 +100,27 @@ function originAt(ctx,index,sites,origin=null){
 }
 
 const MAX_OBSERVATION_CELLS = 48
-function observationCells(planned,origin=null){
-  const cells=(planned.needsObservation??[]).map(p=>typeof p==='string'?Object.fromEntries(['x','y','z'].map((axis,i)=>[axis,Number(p.split(',')[i])])):{x:p.x*16+8,y:p.y*16+8,z:p.z*16+8})
-  if(origin && Number.isFinite(origin.x) && Number.isFinite(origin.z)){
-    cells.sort((a,b)=>Math.hypot(a.x-origin.x,a.z-origin.z)-Math.hypot(b.x-origin.x,b.z-origin.z) || b.y-a.y)
+const MAX_PENDING_RETRIES = 6
+function observationCells(planned,origin=null,resource=null){
+  const deep=DEEP_RESOURCES.includes(resource),seen=new Set(),exact=[],sections=[]
+  for(const p of planned.needsObservation??[]){
+    const cell=typeof p==='string'?Object.fromEntries(['x','y','z'].map((axis,i)=>[axis,Number(p.split(',')[i])])):{x:p.x*16+8,y:p.y*16+8,z:p.z*16+8}
+    const id=`${cell.x},${cell.y},${cell.z}`
+    if(seen.has(id))continue
+    seen.add(id)
+    if(typeof p==='string')exact.push(cell)
+    else sections.push(cell)
   }
-  return cells.slice(0,MAX_OBSERVATION_CELLS)
+  const byOrder=(a,b)=>{
+    if(origin && Number.isFinite(origin.x) && Number.isFinite(origin.z)){
+      const da=Math.floor(Math.hypot(a.x-origin.x,a.z-origin.z)/16),db=Math.floor(Math.hypot(b.x-origin.x,b.z-origin.z)/16)
+      if(da!==db)return da-db
+    }
+    return deep?Math.abs(a.y-DIAMOND_PREFERRED_Y)-Math.abs(b.y-DIAMOND_PREFERRED_Y):b.y-a.y
+  }
+  exact.sort(byOrder)
+  sections.sort(byOrder)
+  return [...exact,...sections].slice(0,MAX_OBSERVATION_CELLS)
 }
 
 // The Bot's own cell is evidence only for the extension's survey; for a site candidate only the chunk it stands in (a
@@ -197,21 +212,23 @@ async function nextMine(ctx,resource,targetHeld){
   const world=ctx.runtime.host?.()?.world??{getBlock:ctx.getBlock}
   if(!live(ctx))return {result:stopped()}
   if(mine.branch?.segmentTask || mine.branch?.vein || mine.branch?.pendingAction)return {result:blocked('MINE_OBSERVATION_PENDING_WORK','施工中の区間と埋戻しを完了してから次の採掘場を調べます。','inventory_update')}
-  // A mine left with its shaft and stores standing is taken up again before a new site is looked for (mine-revive.js).
-  if(STACKED.includes(resource) && !mine.branch){
-    const home=ctx.shared?.playerHouse?.origin??ctx.getFeet(),site=nearest(sites,worldScope,home)[0]
+  // A mine left with its shaft and stores standing (or with an unfinished layer for this resource, e.g. Y=-55 diamond)
+  // is taken up again before a new site is looked for (mine-revive.js).
+  if(!mine.branch){
+    const home=ctx.shared?.playerHouse?.origin??ctx.getFeet(),site=nearest(sites,worldScope,home,resource)[0]
     if(site){
       const branch=reviveSite(site),search=mine.search
       mine.sites=sites.filter(other=>other!==site);mine.branch=branch;delete mine.search
       if(!await save(ctx,branch)){mine.sites=sites;delete mine.branch;if(search)mine.search=search;return {result:blocked('MINE_CHECKPOINT','再利用する採掘場の記録を保存します。','owner_released')}}
-      ctx.log?.(`プレイヤーモード: 引退していた近くの採掘場（上層Y${branch.plan.layers[0].y}・入口 ${Math.floor(branch.plan.shaft.approach.x)}, ${Math.floor(branch.plan.shaft.approach.z)}）を再利用します`)
+      const activeLayer=selectedLayer(branch,resource)??branch.plan.layers[0]
+      ctx.log?.(`プレイヤーモード: 引退していた近くの採掘場（${activeLayer.id==='upper'?'上層':activeLayer.id}Y${activeLayer.y}・入口 ${Math.floor(branch.plan.shaft.approach.x)}, ${Math.floor(branch.plan.shaft.approach.z)}）を再利用します`)
       return {branch}
     }
   }
   if(sites.length>=MAX_SITES)return {result:blocked('MINE_SITE_LIMIT',`確認済み採掘場が${MAX_SITES}か所に達しました。保管した鉱石と採掘範囲を確認します。`,'supplies_changed')}
   const search=mine.search??={index:0},candidateCount=siteOffsets(sites).length
   const requestKey=searchKey(resource,targetHeld,scope(ctx))
-  if(search.requestKey!==requestKey){search.requestKey=requestKey;search.index=0;delete search.wait;delete search.deferred;delete search.exhaustedRevision;delete search.origin;delete search.rejected;delete search.entranceSurveyed;delete search.visited}
+  if(search.requestKey!==requestKey){search.requestKey=requestKey;search.index=0;delete search.wait;delete search.deferred;delete search.exhaustedRevision;delete search.origin;delete search.rejected;delete search.entranceSurveyed;delete search.visited;delete search.pending}
   // A search saved with a longer centre list keeps no centre this list lacks.
   if(search.wait?.index>=candidateCount)delete search.wait
   for(const [id,wait] of Object.entries(search.deferred??{}))if(!(wait?.index<candidateCount))delete search.deferred[id]
@@ -253,17 +270,34 @@ async function nextMine(ctx,resource,targetHeld){
   }
   if(!live(ctx))return {result:stopped()}
   if(planned.status!=='planned'){
-    const cells=found.unknown??observationCells(planned,found.origin)
+    const cells=found.unknown??observationCells(planned,found.origin,resource)
     if(cells.length){
+      delete search.pending?.[search.index]
       const previous=search.wait?.index===search.index?search.wait:search.deferred?.[search.index]
       search.wait={revision,requestKey,index:search.index,code:planned.code??'MINE_PLAN_PENDING',cells,terrainReceiptId:rememberPlanEvidence(world,planned.terrainReceipt),...(previous?.observation?{observation:previous.observation}:{}),...(previous?.revisits?{revisits:previous.revisits}:{})}
       return observeSite(ctx,search,search.wait,siteOffsets(sites))
     }else if(rejectsSite(planned)){
+      delete search.pending?.[search.index]
       rejectSite(ctx,search,planned,candidateCount)
       delete search.wait;advance(search,search.index,candidateCount)
       if(search.index>=candidateCount)search.exhaustedRevision=revision
     }else{
-      return {result:planned.status==='cancelled'?stopped():blocked(planned.code??'MINE_PLAN_PENDING','採掘候補を保持し、観測・計算の条件を確認します。','owner_released')}
+      if(planned.status==='cancelled')return {result:stopped()}
+      if(planned.code==='MINE_SCOPE_CHANGED')return {result:blocked(planned.code,'採掘候補を保持し、観測・計算の条件を確認します。','owner_released')}
+      search.pending??={}
+      const tries=(search.pending[search.index]??0)+1
+      search.pending[search.index]=tries
+      if(planned.code==='MINE_PLAN_BUDGET' || tries>=MAX_PENDING_RETRIES){
+        const offsets=siteOffsets(sites),offset=offsets[search.index],centre=offset?centreOf(search.origin,offset):null
+        const wait={revision,requestKey,index:search.index,code:planned.code??'MINE_PLAN_PENDING',cells:centre?[{x:centre.x,y:Math.floor(search.origin.y),z:centre.z}]:[],stalled:true,revisits:MAX_REVISITS}
+        search.deferred??={}
+        search.deferred[search.index]={...wait,signature:candidateEvidence(ctx,wait,withinWalk(ctx,search,offset)&&'chunk'),deferCode:planned.code??'MINE_PLAN_PENDING'}
+        delete search.wait;delete search.pending[search.index];advance(search,search.index,candidateCount)
+        if(!await save(ctx,null))return {result:blocked('MINE_CHECKPOINT','保留した採掘候補の記録を保存します。','owner_released')}
+        return {result:blocked(planned.code??'MINE_PLAN_PENDING','この採掘候補の計算・受信が安定しないため保留し、別の候補を調べます。','now')}
+      }
+      await save(ctx,null)
+      return {result:blocked(planned.code??'MINE_PLAN_PENDING','採掘候補を保持し、観測・計算の条件を確認します。','now')}
     }
     if(!await save(ctx,null))return {result:blocked('MINE_CHECKPOINT','次の採掘候補の確認結果を保存します。','owner_released')}
     return {result:blocked(planned.code??'MINE_PLAN_PENDING','既存の採掘場を保護し、次の2層の採掘範囲を観測しています。','now')}
@@ -304,8 +338,12 @@ async function ensureMineLayer(ctx,branch,{resource,targetHeld=1,stack=false}={}
     // Only a complete received comparison can retire this footprint. A
     // budget, cancellation, save failure or unknown cell is never evidence
     // that its lower layer is impossible.
-    if(planned.status==='blocked' && planned.diagnostics?.unknown===0 && ['MINE_NO_OBSERVED_LOWER_ORE','MINE_NO_SAFE_RESOURCE_PLAN','MINE_SHAFT_DEPTH_EXCEEDED','MINE_LAYER_LIMIT'].includes(planned.code))return retireMine(ctx,branch)
-    const cells=observationCells(planned,previous?.shaft?.approach)
+    if(planned.status==='blocked' && planned.diagnostics?.unknown===0 && ['MINE_NO_OBSERVED_LOWER_ORE','MINE_NO_SAFE_RESOURCE_PLAN','MINE_SHAFT_DEPTH_EXCEEDED','MINE_LAYER_LIMIT'].includes(planned.code)){
+      if(STACKED.includes(resource))branch.stackTried=true
+      else if(DEEP_RESOURCES.includes(resource))branch.deepTried=true
+      return retireMine(ctx,branch)
+    }
+    const cells=observationCells(planned,previous?.shaft?.approach,resource)
     const previousSearch=branch.extensionSearch?.requestKey===requestKey?branch.extensionSearch:null
     branch.extensionSearch={requestKey,revision,status:planned.status,code:planned.code??'MINE_PLAN_PENDING',cells,terrainReceiptId:rememberPlanEvidence(world,planned.terrainReceipt),
       ...(previousSearch?.observation?{observation:previousSearch.observation}:{}),...(previousSearch?.deferred?{deferred:true,signature:previousSearch.signature}:{}),...(previousSearch?.stalled?{stalled:true}:{})}

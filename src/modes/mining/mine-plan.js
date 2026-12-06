@@ -173,7 +173,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
     const backing = { ...plan.shaft.ladder.support, y: plan.shaft.topY }, block = get(backing)
     if (block.known && (!shaftEntryBackingUsable(block) || !solid(block) && shaftEntryBackingSupportable(get, backing) === false)) blocked.add(key(backing))
   }
-  if (missing.size || blocked.size) return failure('surface', { surfaceBlocked: true })
+  if (missing.size || blocked.size) return failure('surface', { surfaceBlocked: true, ...(missing.size ? { needsObservation: [...missing].slice(0, 16) } : {}) })
   // The part of the shaft that is still to be dug stands in rock only (mine-shaft-boundary.js, shaftVoids).
   for (const p of shaftVoids(plan, get, { maxY: Math.min(plan.shaft.topY - 2, shaftTop - 1) })) blocked.add(key(p))
   if (blocked.size) return failure('shaft_void')
@@ -183,7 +183,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
     const p = { ...chest, y: chest.y - 1 }, b = get(p)
     if (b.known && (b.boundingBox !== 'block' || !FULL_GROUND.has(b.name) || hazardous(b) || b.protected || INFRASTRUCTURE.test(b.name))) blocked.add(key(p))
   }
-  if (missing.size || blocked.size) return failure('storage')
+  if (missing.size || blocked.size) return failure('storage', missing.size ? { needsObservation: [...missing].slice(0, 16) } : {})
   const construction = new Map(excavate)
   for (const [id, p] of floor) {
     working = owners.get(id)?.stepId ?? null
@@ -502,7 +502,7 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
     const selected = [...pools.values()].sort(compare).slice(0, maxCandidates), used = new Set(selected)
     for (const entry of ranked.sort(compare)) { if (selected.length >= maxCandidates) break; if (!used.has(entry)) { used.add(entry); selected.push(entry) } }
     let best = null
-    const unsafeSamples = {}
+    const unsafeSamples = {}, missingCells = new Set()
     for (const { options } of selected) {
       guard()
       let plan = withEntrance(createMineGeometry(options), options), evaluation = await evaluateMineGeometry(plan, survey, { origin, resource, targetCount, checkpoint, read, account })
@@ -525,7 +525,10 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
         if (adjustment === 7) evaluation = { eligible: false, unknown: 0, hazards: 0, code: 'MINE_STORAGE_BUDGET' }
       }
       evaluated++
-      if (evaluation.unknown) rejectedUnknown++
+      if (evaluation.unknown) {
+        rejectedUnknown++
+        for (const id of evaluation.needsObservation ?? []) { if (missingCells.size < 48) missingCells.add(id) }
+      }
       if (evaluation.hazards) {
         rejectedHazard++
         if (evaluation.unsafe) unsafeSamples[evaluation.unsafe.stage] ??= evaluation.unsafe.blocks
@@ -537,7 +540,7 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
       await yieldNow(); guard()
     }
     const diagnostics = { candidates: candidates.length, prefiltered: selected.length, evaluated, work, known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length, rejectedUnknown, rejectedHazard, unsafeSamples, upperYs: uppers, lowerYs: lowers.filter(y => y != null), dimensions, upperOnly, surveyRegions: survey.regions ?? 1 }
-    if (!best) return observed({ status: rejectedUnknown ? 'observing' : 'blocked', code: rejectedUnknown ? 'MINE_TERRAIN_UNKNOWN' : 'MINE_NO_SAFE_RESOURCE_PLAN', needsObservation: survey.needsObservation, diagnostics })
+    if (!best) return observed({ status: rejectedUnknown ? 'observing' : 'blocked', code: rejectedUnknown ? 'MINE_TERRAIN_UNKNOWN' : 'MINE_NO_SAFE_RESOURCE_PLAN', needsObservation: rejectedUnknown && missingCells.size ? [...missingCells, ...survey.needsObservation] : survey.needsObservation, diagnostics })
     withClosed(best.plan, best.evaluation)
     best.plan.evaluation = { ...best.evaluation, observationOnly: true, source: 'current_received_world', terrainRevision: survey.revision, optimality: 'best_complete_candidate_in_bounded_search', ...diagnostics }
     return observed({ status: 'planned', code: best.evaluation.meetsTarget ? 'MINE_TARGET_REACHABLE' : 'MINE_RESOURCE_SHORTFALL', plan: best.plan, needsObservation: survey.needsObservation, diagnostics })

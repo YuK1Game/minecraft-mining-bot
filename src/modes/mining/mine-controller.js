@@ -21,7 +21,7 @@ const {ladderDetail}=require('./mine-ladder-result')
 const {mergeKeep}=require('../house/waterguard-carry')
 const {commissioningPlan}=require('./mine-commissioning')
 const APPROACH_MISSES=3
-const {layerOf,layerFor}=require('./mine-layers')
+const {layerOf,layerFor,DEEP_RESOURCES}=require('./mine-layers')
 const STUCK_SEGMENT_TRIES=12
 // One section of a branch is dug and finished in a few minutes; one begun this long ago stands (requestMine).
 const SEGMENT_MAX_MS=20*60000
@@ -288,9 +288,9 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(!live(ctx))return outcome(inventory(ctx)?stopped():blocked('MINE_INVENTORY_UNKNOWN','持ち物の受信を待ちます。','inventory_update'))
   let branch=mineOf(ctx)
   if(!branch && count(ctx,resource)>=targetHeld)return {done:true,reason:`${resource} ${count(ctx,resource)}個を持ち物で確認しました。`,result:results.completed('MINE_ALREADY_HELD')}
-  // A mine in hand far from the home is put by when a nearer one can be taken up again (mine-revive.js).
-  if(branch && STACKED.includes(resource)){
-    const home=ctx.shared?.playerHouse?.origin,near=home?nearerSite(ctx.memory.early?.mine?.sites,state.mineWorldScope(raw(ctx)),home,branch.plan):null
+  // A mine in hand far from the home (or lacking an unfinished layer for this resource) is put by when a better archived one can be taken up again (mine-revive.js).
+  if(branch && (STACKED.includes(resource) || DEEP_RESOURCES.includes(resource))){
+    const home=ctx.shared?.playerHouse?.origin,near=home?nearerSite(ctx.memory.early?.mine?.sites,state.mineWorldScope(raw(ctx)),home,branch.plan,resource,branch):null
     if(near && await parkMine(ctx,branch)){
       ctx.log?.(`プレイヤーモード: 拠点に近い引退済みの採掘場を再利用するため、いまの採掘場（入口 ${Math.floor(branch.plan.shaft.approach.x)}, ${Math.floor(branch.plan.shaft.approach.z)}）は進み具合を残して休ませます`)
       branch=null

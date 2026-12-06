@@ -17,26 +17,74 @@
 // reads shaft, stores and corridors again from the received world before it trusts them (resumeMineState).
 const state = require('./mine-state')
 const { STACKED } = require('./mine-extension')
+const { mineSteps, MAX_SHAFT_DEPTH } = require('./mine-geometry')
+const { supportsResource, DEEP_RESOURCES, MAX_LAYERS } = require('./mine-layers')
+const { DIAMOND_PREFERRED_Y } = require('./mine-plan')
 
 const SWITCH_M = 64
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 
-function revivable (site, world) {
+function unfinishedLayers (site, resource) {
   const plan = site?.plan
-  return !!plan && state.sameWorld(plan.scope, world) && plan.layers?.length === 1 && plan.layers[0].id === 'upper' && !site.stackTried && !site.retireReason &&
-    !!site.shaft && Object.keys(site.storage?.pairs ?? {}).length > 0 && !!plan.shaft?.approach
+  if (!plan?.layers?.length || !Array.isArray(plan?.segments) || !resource) return []
+  return plan.layers.filter(layer => {
+    if (!supportsResource(layer, resource)) return false
+    const saved = site.progress?.[layer.id]
+    const total = mineSteps(plan, { layer: layer.id }).length
+    const cursor = Number.isInteger(saved?.cursor) ? saved.cursor : 0
+    return total > 0 && cursor < total
+  })
 }
 
-// The revivable mines, nearest the home first.
-function nearest (sites, world, home) {
+function canExtendFor (site, resource) {
+  const plan = site?.plan
+  if (!plan?.layers?.length || Object.keys(site.storage?.pairs ?? {}).length === 0) return false
+  if (!resource || STACKED.includes(resource)) {
+    return plan.layers.length === 1 && plan.layers[0].id === 'upper' && !site.stackTried
+  }
+  if (DEEP_RESOURCES.includes(resource)) {
+    if (site.deepTried || plan.layers.some(layer => supportsResource(layer, resource))) return false
+    if (plan.layers.length >= MAX_LAYERS) return false
+    const bottomY = plan.shaft?.bottomY, surfaceY = plan.site?.surfaceY
+    return Number.isFinite(bottomY) && Number.isFinite(surfaceY) && bottomY - 6 >= Math.max(-58, surfaceY - MAX_SHAFT_DEPTH)
+  }
+  return false
+}
+
+function revivable (site, world, resource = null) {
+  const plan = site?.plan
+  if (!plan || !state.sameWorld(plan.scope, world) || site.retireReason || !site.shaft || !plan.shaft?.approach) return false
+  if (resource && unfinishedLayers(site, resource).length > 0) return true
+  return canExtendFor(site, resource)
+}
+
+function reviveRank (site, resource) {
+  if (!resource) return 0
+  const open = unfinishedLayers(site, resource)
+  if (!open.length) return 2
+  if (resource === 'diamond' && open.some(layer => layer.y === DIAMOND_PREFERRED_Y)) return 0
+  return 1
+}
+
+// The revivable mines, preferring an unfinished matching layer (e.g. an existing Y=-55 diamond layer) then nearest the home.
+function nearest (sites, world, home, resource = null) {
   if (!home || ![home.x, home.z].every(Number.isFinite)) return []
-  return (sites ?? []).filter(site => revivable(site, world)).sort((a, b) => flat(a.plan.shaft.approach, home) - flat(b.plan.shaft.approach, home))
+  return (sites ?? [])
+    .filter(site => revivable(site, world, resource))
+    .sort((a, b) => reviveRank(a, resource) - reviveRank(b, resource) || flat(a.plan.shaft.approach, home) - flat(b.plan.shaft.approach, home))
 }
 
 // The left mine a mine in hand (its plan) is put by for, or null.
-function nearerSite (sites, world, home, plan) {
-  const best = nearest(sites, world, home)[0]
-  return best && plan?.shaft?.approach && flat(plan.shaft.approach, home) - flat(best.plan.shaft.approach, home) >= SWITCH_M ? best : null
+function nearerSite (sites, world, home, plan, resource = null, currentBranch = null) {
+  const best = nearest(sites, world, home, resource)[0]
+  if (!best || !plan?.shaft?.approach) return null
+  if (resource && currentBranch) {
+    const bestOpen = unfinishedLayers(best, resource).length > 0
+    const currentOpen = unfinishedLayers(currentBranch, resource).length > 0
+    if (bestOpen && !currentOpen) return best
+    if (!bestOpen && currentOpen) return null
+  }
+  return flat(plan.shaft.approach, home) - flat(best.plan.shaft.approach, home) >= SWITCH_M ? best : null
 }
 
 // The mine's working record again, from what its retirement kept.
@@ -47,7 +95,7 @@ function reviveSite (site) {
     const cursor = Number.isInteger(saved.cursor) ? Math.max(0, Math.min(fresh.stepCount, saved.cursor)) : 0
     return [layer.id, { ...fresh, cursor, ...(saved.orderVersion ? { orderVersion: saved.orderVersion } : {}), blocked: structuredClone(saved.blocked ?? []), confirmedSteps: Number.isInteger(saved.confirmedSteps) ? saved.confirmedSteps : 0, status: cursor === fresh.stepCount ? 'partial' : cursor ? 'building' : 'planned' }]
   }))
-  return { version: 1, plan, progress, shaft: structuredClone(site.shaft), storage: structuredClone(site.storage ?? { pairs: {} }), request: null, failures: {}, revived: true }
+  return { version: 1, plan, progress, shaft: structuredClone(site.shaft), storage: structuredClone(site.storage ?? { pairs: {} }), request: null, failures: {}, revived: true, ...(site.stackTried ? { stackTried: true } : {}), ...(site.deepTried ? { deepTried: true } : {}) }
 }
 
-module.exports = { revivable, nearest, nearerSite, reviveSite, SWITCH_M }
+module.exports = { revivable, unfinishedLayers, nearest, nearerSite, reviveSite, SWITCH_M }
