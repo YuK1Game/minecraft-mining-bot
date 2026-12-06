@@ -2669,6 +2669,7 @@ function buildRuntime (host, initialization) {
     crafting.applyPacket(name, packet)
     inventoryInspection.applyPacket(name, packet, { replaying })
     if (!replaying) require('./modes/dragon-brew-window').observeBrewing(host, name, packet)
+    if (!replaying && name === 'set_entity_data') require('./modes/dragon-heal-escape').observeOwnFire(host, packet)
     furnace.applyPacket(name, packet)
     chest.applyPacket(name, packet, { replaying })
     inventory.applyPacket(name, packet, { replaying })
@@ -2796,10 +2797,13 @@ function buildRuntime (host, initialization) {
     const cleanup = Promise.allSettled([quarryPillarTask, mineLadderTask, quarryEgressTask, userCleanup, safetyCleanup, keepSafety ? null : idleSafety?.drain(), excavation?.stop(reason), tunneling?.stop(reason), recoveryCleanup, foraging?.stop(reason), surfaceReturn?.stop(reason), shelter?.stop(reason), hut?.stop(reason), combatCleanup, guardCleanup])
     pendingStops.add(cleanup)
     cleanup.finally(() => pendingStops.delete(cleanup))
+    const keepHazardEscape = !disposing && !disposed && reason === 'ダメージを検知しました。' && host.shared.dragonHazardEscapeActive === true && current.phase === 'spawned' && !current.dead && !current.isDead && Number.isFinite(current.health) && current.health > 0
     mining.stop(reason)
-    walker?.stop(reason)
-    movement?.stop(reason)
-    if (!keepEngagement) input?.stop()
+    if (!keepHazardEscape) {
+      walker?.stop(reason)
+      movement?.stop(reason)
+    }
+    if (!keepEngagement && !keepHazardEscape) input?.stop()
     crafting.cancel(reason)
     furnace.cancel(reason)
     chest.cancel(reason)

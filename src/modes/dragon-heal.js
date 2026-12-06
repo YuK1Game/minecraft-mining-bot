@@ -18,6 +18,8 @@ const { threatWait } = require('./dragon-threat-wait')
 
 const { REST } = require('./dragon-rest-pit')
 const { meleeHold } = require('./melee-hold')
+const { nearestGate, cell } = require('./dragon-nether-portal')
+const { isOnFire, inFireHazard, trackHealDamage, runWithHazardEscape, escapeHazard } = require('./dragon-heal-escape')
 
 const REGEN = 18
 const FIGHT = '剣の届く敵を先に倒します。'
@@ -35,15 +37,44 @@ function unfed ({ meal, inventory, hunger }) {
 // rest: the wait's covered pit (dragon-rest-pit.js), or null.
 async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, nether, recover, rest = null, now = Date.now }) {
   const hunger = () => ctx.operations.food.snapshot?.()?.hunger
-  // Under its lid the wait and its meals go on whatever stands above; with nothing left to feed it, out to the food.
+  const feet = ctx.getFeet?.()
+  const raw = runtime.raw?.()
+  const host = runtime.host?.()
+  const inFire = inFireHazard(ctx.getBlock, feet)
+  const onFire = isOnFire(raw, shared, host)
+  const losingHealth = trackHealDamage(shared, raw?.health, now())
+  const hazardNow = inFire || onFire || losingHealth
+  // Under its lid the wait and its meals go on whatever stands above; with nothing left to feed it,
+  // or if burning / taking ongoing damage inside, leave the pit.
   if (rest?.inside()) {
+    if (hazardNow) return rest.leave('hurt')
     const meal = ctx.operations.food.preview()
     if (meal.ready) await ctx.operations.food.eat()
     else if (!(Number.isFinite(hunger()) && hunger() >= REGEN) && unfed({ meal, inventory: runtime.inventory(), hunger: hunger() })) return rest.leave('unfed')
     return { phase: 'recovering', reason: REST }
   }
+  // Standing in fire / soul_fire / magma / campfire: step out to a safe non-lava cell immediately
+  // instead of waiting or eating in the fire (live 2026-12-07 03:10 JST).
+  if (inFire) {
+    const escaped = await escapeHazard({ ctx, shared, feet, inFire, onFire, losingHealth })
+    if (escaped) return escaped
+  }
+  // In the Nether, do not stand and wait for health when a return gate is available:
+  // cross back to the Overworld to recover safely, even while holding food.
+  if (dim === 'nether' && record?.nether) {
+    if (!record.nether.gate && typeof ctx.getBlock === 'function' && feet) {
+      const foundGate = nearestGate(ctx.getBlock, cell(feet), 10)
+      if (foundGate) record.nether.gate = foundGate
+    }
+    const arrival = record.nether.arrival
+    const gateCooling = Boolean(arrival && !arrival.cleared && Number.isFinite(arrival.leftAt) && now() - arrival.leftAt < 16000)
+    if (record.nether.gate && !gateCooling) {
+      record.nether.returning = 'supplies'
+      return runWithHazardEscape(shared, () => nether(ctx))
+    }
+  }
   // Badly hurt in the open with nothing near: the wait is taken under a lid, before a retreat leads it on.
-  if (dim === 'overworld' && rest) {
+  if (dim === 'overworld' && rest && !hazardNow) {
     const dug = await rest.enter({ fed: ctx.operations.food.preview().ready === true || Number.isFinite(hunger()) && hunger() >= REGEN })
     if (dug) return dug
   }
@@ -51,11 +82,16 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
   // (live 2026-11-19 01:21-01:34 JST: thirteen minutes at health 7 with no food, then a creeper).
   // Armed, with an enemy within the sword's few steps: the fight finishes it, the retreat does not take the input
   // (melee-hold.js). A creeper is still backed away from.
-  if (threatened() && meleeHold({ inventory: runtime.inventory(), hostiles: runtime.hostiles?.(), feet: ctx.getFeet?.() })) return { phase: 'recovering', reason: FIGHT }
+  if (threatened() && meleeHold({ inventory: runtime.inventory(), hostiles: runtime.hostiles?.(), feet })) return { phase: 'recovering', reason: FIGHT }
   const hit = now() - Number(shared.travelLastDamageAt ?? 0) < 10000
-  if (threatened() && threatWait(shared, 'recover', { fighting: hit, slot: 'dragonRecoverWait' })) {
-    await runtime.travel().retreatFromHostiles()
+  if (threatened() && threatWait(shared, 'recover', { fighting: hit || hazardNow, slot: 'dragonRecoverWait' })) {
+    await runWithHazardEscape(shared, () => runtime.travel().retreatFromHostiles())
     return { phase: 'recovering', reason: '被弾したため、攻撃を中断して退避します。' }
+  }
+  // Burning or still losing health while waiting: move to a safe non-lava cell instead of standing still.
+  if (onFire || losingHealth) {
+    const escaped = await escapeHazard({ ctx, shared, feet, inFire, onFire, losingHealth })
+    if (escaped) return escaped
   }
   const food = ctx.operations.food
   const meal = food.preview()
