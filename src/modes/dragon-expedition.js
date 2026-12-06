@@ -20,7 +20,7 @@ const CARRY_MS = 5000
 //   it runs); the limit of each code is the ledger's (goal/goal-ledger.js WAITS).
 // - An exception is an outcome (`failed`, STEP_THREW), shown as 「recovering」, and is not a wait.
 function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy, legacyIdle, stopLegacy, run, lifeKey = () => null, loading = () => false, finish = () => {}, onStepDone = null, log = () => {}, now = Date.now, retryState, getBlock }) {
-  let job = null, displayed = null, recoveringHealth = false, previousHealth = null
+  let job = null, displayed = null, recoveringHealth = false, recoveringStep = false, previousHealth = null
   let currentController = null, fence = null, acting = false, stepSince = 0
   let runs = 0, live = null, last = null
   const retry = createExpeditionRetry({ raw, lifeKey, legacyBusy, legacyIdle, loading, now, retryState, getBlock })
@@ -56,6 +56,7 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
     retry.clear()
     displayed = null
     recoveringHealth = false
+    recoveringStep = false
     previousHealth = null
   }
   // Called during long actions too. Stop the underlying motion before another
@@ -70,7 +71,9 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
     const hurt = Number.isFinite(previousHealth) && current?.health < previousHealth && current.health <= 12
     if (hurt) recoveringHealth = true
     const changed = fence !== lifeKey() || !active() || !ready(current)
-    if (changed || hurt) {
+    // Do not abort a step that is already running health recovery/hazard escape on
+    // repeated burn ticks (0.5 s fire damage would cancel every escape walk).
+    if (changed || (hurt && !recoveringStep)) {
       currentController.abort()
       // A hit alone must not end a fight that already owns the input.
       stopLegacy('遠征中の入力を解除して状態を再確認します。', { hurtOnly: !changed })
@@ -96,6 +99,7 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
     if (seen.health >= 18) recoveringHealth = false
     const before = state.signature?.(record) ?? JSON.stringify(record)
     const preconditions = retry.snapshot()
+    recoveringStep = recoveringHealth
     acting = true
     mine.acted = true
     const result = await run(record, controller.signal, recoveringHealth, { n: mine.n, wait: code => { if (live === mine) mine.wait = code ? { code } : null } })
@@ -142,6 +146,7 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
       // A step that was given up (abandon) must not clear the one that replaced it.
       if (job !== mine) return
       acting = false
+      recoveringStep = false
       job = null
       currentController = null
       last = { wait: entry.wait, outcome: entry.outcome }
@@ -163,6 +168,7 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
     job = null
     currentController = null
     acting = false
+    recoveringStep = false
     last = { wait: null, outcome: failed('STEP_ABANDONED', { detail: reason }) }
     live = null
     stopLegacy(reason)
