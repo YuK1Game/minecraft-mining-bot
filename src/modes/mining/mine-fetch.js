@@ -59,7 +59,10 @@ function mineCandidates (ctx) {
     if (!Array.isArray(site.plan.storage) || !Object.keys(site.storage?.pairs ?? {}).length) continue
     if (site.plan.id && seenIds.has(site.plan.id)) continue
     if (worldScope && site.plan.scope && !sameWorld(site.plan.scope, worldScope)) continue
-    out.push({ mine: site, isBranch: false })
+    // A retired site is kept frozen in the saved state; the trip writes its intent and route notes on the mine
+    // it walks, so it walks a copy (live 2026-12-06 23:42 JST: 「Cannot add property intent, object is not
+    // extensible」 at the old mine entrance (15317, 11495)).
+    out.push({ mine: Object.isFrozen(site) || !Object.isExtensible(site) ? structuredClone(site) : site, isBranch: false })
     if (site.plan.id) seenIds.add(site.plan.id)
   }
   return out
