@@ -26,6 +26,11 @@ const { mobRest } = require('./supply-mob-rest')
 const { collectObsidian, belowLavaSuppressed } = require('./dragon-obsidian')
 const { classifyObsidian, isFluid, isLava, standClearOfLava } = require('../actions/obsidian-mining-safety')
 
+// No received lava on, under or around a stand (unknown cells allowed): ordinary gathering walks over ground that is
+// not all received, so the strict obsidian rule (standClearOfLava: every neighbour received) would refuse it.
+const LAVA_AROUND = [[0, -2, 0], [0, -1, 0], [0, 0, 0], [0, 1, 0], ...[-1, 0, 1].flatMap(dy => [[1, dy, 0], [-1, dy, 0], [0, dy, 1], [0, dy, -1]]), ...[0, 1].flatMap(dy => [[1, dy, 1], [1, dy, -1], [-1, dy, 1], [-1, dy, -1]])]
+const noLavaNear = (getBlock, p) => LAVA_AROUND.every(([dx, dy, dz]) => !isLava(getBlock(p.x + dx, p.y + dy, p.z + dz)))
+
 const SOURCES = {
   raw_iron: /^(?:deepslate_)?iron_ore$/, raw_gold: /^(?:deepslate_)?gold_ore$/,
   coal: /^(?:deepslate_)?coal_ore$/, redstone: /^(?:lit_)?(?:deepslate_)?(?:lit_)?redstone_ore$/,
@@ -206,7 +211,10 @@ async function explore (ctx, resource) {
         : null)
   const buildTo = wood && typeof ctx.hands?.block === 'function' ? buildToWood(ctx) : null
   const shortKey = resource + ':shortWalks'
-  if (overworld && (step[shortKey] ?? 0) >= WOOD_SEARCH_STEPS) {
+  // The widening search after short walks is only for what has a received-source finder (logs, webs, gravel...):
+  // depth resources (ores) dig on from where they stand instead (dragon-mine-stuck-cell.test.js).
+  const widen = wood || !!findSource
+  if (widen && (step[shortKey] ?? 0) >= WOOD_SEARCH_STEPS) {
     step[shortKey] = 0
     if (await roam(ctx, resource, step, feet, visible, { afterWalks: true, findWood: findSource, buildTo })) return
   }
@@ -218,7 +226,7 @@ async function explore (ctx, resource) {
   // Spend multiple steps on one heading. A blocked route switches to another
   // heading rather than digging unknown ground or crossing an unseen gap.
   const targetKey = resource + ':roamTarget'
-  const target = overworld ? step[targetKey] : null
+  const target = widen ? step[targetKey] : null
   const dx = target ? target.x - feet.x : 0, dz = target ? target.z - feet.z : 0
   const remaining = Math.hypot(dx, dz)
   const nearTarget = target && remaining > 8 && remaining <= 24
@@ -232,10 +240,10 @@ async function explore (ctx, resource) {
     for (const dy of [0, 1, -1, 2, -2]) {
       const y = Math.floor(feet.y) + dy
       if (inside(house, { x: x + 0.5, y, z: z + 0.5 })) continue
-      if (standable(ctx.getBlock, x, y, z) && standClearOfLava(ctx.getBlock, { x, y, z }) && await ctx.hands.approach({ x, y, z }, 1.5, { avoid }) && !inside(house, ctx.getFeet())) {
+      if (standable(ctx.getBlock, x, y, z) && noLavaNear(ctx.getBlock, { x, y, z }) && await ctx.hands.approach({ x, y, z }, 1.5, { avoid }) && !inside(house, ctx.getFeet())) {
         step[resource] = offset + 1
         step[resource + ':miss'] = 0
-        if (overworld) step[shortKey] = (step[shortKey] ?? 0) + 1
+        if (widen) step[shortKey] = (step[shortKey] ?? 0) + 1
         ctx.goal?.reached?.('search:' + resource)
         return
       }
@@ -338,7 +346,7 @@ async function collect (ctx, name) {
       else await ctx.runtime.expeditionStrike(found, 'bow', { signal: ctx.signal })
       if (!ctx.cancelled()) {
         const dropCell = { x: Math.floor(found.position.x), y: Math.floor(found.position.y), z: Math.floor(found.position.z) }
-        if (standClearOfLava(ctx.getBlock, dropCell)) await approach(ctx, found.position)
+        if (noLavaNear(ctx.getBlock, dropCell)) await approach(ctx, found.position)
       }
       return
     }
@@ -447,7 +455,7 @@ async function collect (ctx, name) {
         }
       }
       if (mined && !ctx.cancelled()) {
-        if (standable(ctx.getBlock, target.x, target.y, target.z) && standClearOfLava(ctx.getBlock, target)) await ctx.walk({ x: target.x + 0.5, y: target.y, z: target.z + 0.5 })
+        if (standable(ctx.getBlock, target.x, target.y, target.z) && noLavaNear(ctx.getBlock, target)) await ctx.walk({ x: target.x + 0.5, y: target.y, z: target.z + 0.5 })
         return
       }
       left()
