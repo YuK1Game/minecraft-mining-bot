@@ -118,7 +118,7 @@ function createDragonSupplies (ctx) {
     return pos ? remember(pos) : null
   }
 
-  async function useWater (item, pos) {
+  async function useWater (item, pos, { stay = false } = {}) {
     const stack = rows().filter(i => i.name === full(item)).sort((a, b) => a.count - b.count || Number(b.slot < 9) - Number(a.slot < 9))[0]
     if (!stack || !pos || cancelled()) return false
     const { nearbyStands, standable, eyeAt, read } = require('./house/waterguard-placement-plan')
@@ -132,6 +132,7 @@ function createDragonSupplies (ctx) {
         !interactionSightError(p => read(getBlock, p), eye, point, pos)
     }
     if (!canUseFrom(feet)) {
+      if (stay) return false
       let stood = false
       if (typeof ctx.hands?.walk === 'function') {
         const stands = nearbyStands(getBlock, pos, feet).filter(at => standable(getBlock, at) && canUseFrom(at)).slice(0, 6)
@@ -320,11 +321,19 @@ function createDragonSupplies (ctx) {
           if (!cancelled()) rested.miss(best, 0, 0)
           return
         }
+        if (mining.enabled(ctx) && insideMine(ctx, ctx.memory?.early?.mine?.branch)) {
+          const exiting = await mining.beforeSurfaceSupply(ctx)
+          if (exiting || cancelled()) return
+        }
         try {
           await ctx.travelTo({ destination: { x: best.x, z: best.z } }, { aborted: cancelled, until: () => nearSources().length > 0 })
         } catch { /* fall through to ring search on next tick */ }
         if (!cancelled() && !nearSources().length) rested.miss(best, 0, 0)
         return
+      }
+      if (mining.enabled(ctx) && insideMine(ctx, ctx.memory?.early?.mine?.branch)) {
+        const exiting = await mining.beforeSurfaceSupply(ctx)
+        if (exiting || cancelled()) return
       }
       // No received water within 48 m: search outward in widening rings instead of explore('water')'s closed 48 m square.
       const { nextDestination, RING_M } = require('./house/waterguard-water-search')
@@ -717,11 +726,12 @@ function createDragonSupplies (ctx) {
     }
     return done('遠征用の装備・食料・矢・足場の所持を確認しました。')
   }
-  async function waterAt (cell) {
+  async function waterAt (cell, options = {}) {
     if (!held('water_bucket')) return pending('水バケツが必要です。')
-    await useWater('water_bucket', cell)
+    await useWater('water_bucket', cell, options)
     const actual = getBlock(cell.x, cell.y + 1, cell.z)
-    return actual?.known === true && actual.name === 'minecraft:water' && actual.properties?.liquid_depth === 0 ? done('水源を確認しました。') : pending('注いだ水源の受信を待ちます。')
+    const depth = actual?.properties?.liquid_depth?.value ?? actual?.properties?.liquid_depth
+    return actual?.known === true && /^minecraft:(?:flowing_)?water$/.test(actual.name ?? '') && depth === 0 && !actual.extra?.length ? done('水源を確認しました。') : pending('注いだ水源の受信を待ちます。')
   }
   return { acquire, prepare, reserve, waterAt, fill, weapon, arm, station, prepareHomeIron: batch => homeIron.prepareHomeIron(ctx, batch, { held, house, acquire }),
     store:(p,n,c) => bank(p,n,c,false), withdraw:(p,n,c) => bank(p,n,c,true),

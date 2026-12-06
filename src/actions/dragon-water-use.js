@@ -9,7 +9,8 @@ function dragonWaterPlan ({ item, position, slot }, { state, raw, inventory, wor
   if (!valid || !position || !['x', 'y', 'z'].every(key => Number.isSafeInteger(position[key]))) throw Error('水と手持ち道具の受信を待ちます。')
   const { x, y, z } = position
   const source = world.getBlock(x, y, z), above = world.getBlock(x, y + 1, z)
-  const sourceWater = source?.name === 'minecraft:water' && source.properties?.liquid_depth === 0
+  const depth = source?.properties?.liquid_depth?.value ?? source?.properties?.liquid_depth
+  const sourceWater = /^minecraft:(?:flowing_)?water$/.test(source?.name ?? '') && depth === 0
   const placing = item === 'minecraft:water_bucket'
   if (source?.known !== true || source.extra?.length || !(placing ? source.boundingBox === 'block' : sourceWater) ||
       above?.known !== true || !/^minecraft:(?:air|cave_air|void_air)$/.test(above.name) || above.extra?.length) throw Error('水源または注水先の上面を確認できません。')

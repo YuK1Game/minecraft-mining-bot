@@ -16,6 +16,7 @@ const { walkableCells } = require('./player-drops')
 const { inYard } = require('../safety/house-protection')
 const { isWaterguardOrigin } = require('./house/waterguard-blueprint')
 const { localFeet } = require('./house/waterguard-access')
+const { insideMine } = require('./mining/mine-location')
 const { sightPassable } = require('../actions/interaction-sight')
 const { isDryAccessPlant, safeAccessPlant } = require('../actions/action-access')
 const { uncoverStone, walkStoneStand, hasStoneStand, stoneStands, canCollectBrokenStone, pickUpStone } = require('./dragon-stone-cover')
@@ -183,6 +184,12 @@ async function explore (ctx, resource) {
   if (nearTarget) delete step['log:roamTarget']
   step[resource] = (Math.floor(offset / 7) + 1) * 7
   // No heading had a place to walk to (a tunnel underground has none): the long trip goes instead (supply-roam.js).
+  // Inside our own branch mine, climb out by its ladder first rather than pillar-climbing straight up to MAX_STEPS.
+  const mining = require('./mining/mine-controller')
+  if (mining.enabled(ctx) && insideMine(ctx, ctx.memory?.early?.mine?.branch)) {
+    const exiting = await mining.beforeSurfaceSupply(ctx)
+    if (exiting || ctx.cancelled()) return
+  }
   await roam(ctx, resource, step, feet, visible, { findWood, buildTo })
 }
 
@@ -436,6 +443,10 @@ async function collect (ctx, name) {
         const key = `${far.x},${far.y},${far.z}`
         const tries = ctx.memory.early.lavaTrips ??= {}
         if ((tries[key] ?? 0) < 3) {
+          if (mining.enabled(ctx) && insideMine(ctx, ctx.memory?.early?.mine?.branch)) {
+            const exiting = await mining.beforeSurfaceSupply(ctx)
+            if (exiting || ctx.cancelled()) return
+          }
           tries[key] = (tries[key] ?? 0) + 1
           ctx.log?.(`プレイヤーモード: 前に見た溶岩 (${far.x}, ${far.y}, ${far.z}) の上へ向かい、そこから下ります（${tries[key]} 回目）`)
           try { await ctx.travelTo({ destination: { x: far.x, z: far.z } }, { aborted: ctx.cancelled }) } catch {}
@@ -456,6 +467,10 @@ async function collect (ctx, name) {
       gaveUp.push({ x: Math.floor(feet.x), z: Math.floor(feet.z), at })
       state.gaveUp = gaveUp.slice(-12)
       if (here.length >= 1 && !(state.leaveBlockedUntil > at)) {
+        if (mining.enabled(ctx) && insideMine(ctx, ctx.memory?.early?.mine?.branch)) {
+          const exiting = await mining.beforeSurfaceSupply(ctx)
+          if (exiting || ctx.cancelled()) return
+        }
         const turn = state.leaveTurn = ((state.leaveTurn ?? 0) + 1) % 4
         const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][turn]
         const destination = { x: Math.floor(feet.x) + dx * 64, z: Math.floor(feet.z) + dz * 64 }
