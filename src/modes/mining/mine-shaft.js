@@ -6,6 +6,8 @@ const { value, fillMaterial } = require('./mine-observed')
 const { noteMineProgress } = require('./mine-progress')
 const { clearableSitePlant } = require('../../quarry/storage/storage-site-terrain')
 const { shaftEntryBackingUsable, shaftEntryBackingSupportable, shaftLandingHasAnchor } = require('./mine-shaft-boundary')
+const { selectVisibleBlockFace } = require('../../combat/aim')
+const { digTool, toolNeeded } = require('../dig-tool')
 
 const here = (column,y) => ({ x:column.x,y,z:column.z })
 const ladder = b => b?.known === true && b.name === 'minecraft:ladder' && !b.extra?.length
@@ -487,18 +489,82 @@ async function waitDescentLanding (ctx, targetY) {
 }
 
 // The entrance planned out of a hillside (mine-plan.js `entranceDig`, user 2026-12-02 22:57 JST): its rock and soil are
-// dug from the top down, from a stand on the entrance's own open columns (the approach is open by plan).
+// dug from the top down. Equip a suitable pickaxe when visible targets are held back by the current hand item, and allow
+// received safe hillside stands around the entrance (not only the planned columns at `shaft.topY`) that have line of sight
+// to a remaining target (live 2026-12-06 14:59 JST: stone at (15319,101,11382) with open air west at 15317..15318 and above
+// refused every tick as 「入口の (15319,101,11382) に届く足場がありません。」).
 const ENTRANCE_ROUNDS=40
+const ENTRANCE_STAND_LIMIT=12
+const ENTRANCE_STAND_RADIUS=4
+function entranceStands (ctx, shaft, left, feet, triedStands) {
+  const world = { getBlock: ctx.getBlock }
+  const visibleFrom = (target, stand) => selectVisibleBlockFace({ eye: { x: stand.x, y: stand.y + 1.62, z: stand.z }, target, world, maxReach: 4.5 })
+  const plannedCols = [...shaft.columns, shaft.approach, shaft.topLanding, shaft.entryTorch?.position]
+    .filter(Boolean).map(p => ({ x: Math.floor(p.x), z: Math.floor(p.z) }))
+  const plannedSet = new Set(plannedCols.map(c => `${c.x},${c.z}`))
+  const standMap = new Map()
+  const addStand = (x, y, z, planned) => {
+    const floor = at(ctx, { x, y: y - 1, z })
+    if (!solid(floor) || !open(at(ctx, { x, y, z })) || !open(at(ctx, { x, y: y + 1, z }))) return
+    const pos = { x: x + 0.5, y: standY(floor, y), z: z + 0.5 }
+    const id = `${x},${y},${z}`
+    if (triedStands.has(id) || feetAt(ctx, pos)) return
+    const sees = left.some(t => !(x === t.x && z === t.z && t.y <= Math.floor(pos.y)) && visibleFrom(t, pos))
+    if (!sees && !planned) return
+    const existing = standMap.get(id)
+    if (!existing || (planned && !existing.planned) || (sees && !existing.sees)) {
+      standMap.set(id, { id, pos, planned, sees })
+    }
+  }
+  for (const c of plannedCols) addStand(c.x, shaft.topY, c.z, true)
+  const visitedXZ = new Set()
+  for (const t of left) {
+    for (let dx = -ENTRANCE_STAND_RADIUS; dx <= ENTRANCE_STAND_RADIUS; dx++) {
+      for (let dz = -ENTRANCE_STAND_RADIUS; dz <= ENTRANCE_STAND_RADIUS; dz++) {
+        if (dx * dx + dz * dz > ENTRANCE_STAND_RADIUS * ENTRANCE_STAND_RADIUS + 1) continue
+        const x = t.x + dx, z = t.z + dz, xz = `${x},${z}`
+        if (visitedXZ.has(xz)) continue
+        visitedXZ.add(xz)
+        const planned = plannedSet.has(xz)
+        for (let y = shaft.topY - 2; y <= shaft.topY + 3; y++) addStand(x, y, z, planned && y === shaft.topY)
+      }
+    }
+  }
+  return [...standMap.values()].sort((a, b) =>
+    Number(b.sees) - Number(a.sees) ||
+    Number(b.planned) - Number(a.planned) ||
+    Math.hypot(a.pos.x - feet.x, a.pos.y - feet.y, a.pos.z - feet.z) - Math.hypot(b.pos.x - feet.x, b.pos.y - feet.y, b.pos.z - feet.z) ||
+    Math.hypot(a.pos.x - (left[0].x + 0.5), a.pos.z - (left[0].z + 0.5)) - Math.hypot(b.pos.x - (left[0].x + 0.5), b.pos.z - (left[0].z + 0.5))
+  )
+}
 async function clearEntrance (ctx,branch) {
   const shaft=branch.plan.shaft,cells=shaft.entranceClear,triedStands=new Set()
-  const columns=[...shaft.columns,shaft.approach,shaft.topLanding,shaft.entryTorch?.position].filter(Boolean).map(p=>({x:Math.floor(p.x),z:Math.floor(p.z)}))
+  const world={getBlock:ctx.getBlock}
+  const visibleFrom=(target,feet)=>selectVisibleBlockFace({eye:{x:feet.x,y:feet.y+1.62,z:feet.z},target,world,maxReach:4.5})
   for(let round=0;round<ENTRANCE_ROUNDS;round++){
     if(!live(ctx))return stopped()
     const feet=ctx.getFeet()
     if(!feet)return blocked('MINE_POSITION_UNKNOWN','入口を掘る位置を受信します。','position_changed')
+    const unknown=cells.filter(p=>at(ctx,p)?.known!==true)
+    if(unknown.length)return observe(ctx,unknown,'入口の掘削範囲を受信します。')
     const left=cells.filter(p=>!open(at(ctx,p))).sort((a,b)=>b.y-a.y || Math.hypot(a.x+0.5-feet.x,a.z+0.5-feet.z)-Math.hypot(b.x+0.5-feet.x,b.z+0.5-feet.z))
     if(!left.length)return {...results.completed('MINE_ENTRANCE_CLEAR'),serverConfirmed:true}
-    const target=left.find(p=>ctx.hands?.canMine?.(p))
+    let target=left.find(p=>ctx.hands?.canMine?.(p))
+    if(!target){
+      const held=ctx.runtime?.raw?.()?.heldItem ?? null, items=inventory(ctx)?.items ?? []
+      const prepare=left.find(p=>{
+        const name=at(ctx,p)?.name, tool=name && toolNeeded(name) && digTool(items,name,held)
+        return tool && (tool.slot!==held?.slot || tool.name!==held?.name) && visibleFrom(p,feet)
+      })
+      if(prepare && typeof ctx.hands?.pick==='function' && await ctx.hands.pick(prepare)){
+        if(!live(ctx))return stopped()
+        target=left.find(p=>ctx.hands?.canMine?.(p))
+      }
+      if(!target && left.some(p=>toolNeeded(at(ctx,p)?.name)) &&
+          left.every(p=>!toolNeeded(at(ctx,p)?.name) || !digTool(items,at(ctx,p).name,held))){
+        return blocked('MINE_TOOL_SUPPLY','入口を掘るためのツルハシを補給します。','supplies_changed')
+      }
+    }
     if(target){
       if(round===0)ctx.log?.(`採掘場: 入口を平らにするため、${left.length} マスの土や石を掘ります`)
       const out=await digCell(ctx,branch,target)
@@ -506,12 +572,19 @@ async function clearEntrance (ctx,branch) {
       triedStands.clear()
       continue
     }
-    const stands=columns.filter(c=>open(at(ctx,here(c,shaft.topY))) && open(at(ctx,here(c,shaft.topY+1))) && solid(at(ctx,here(c,shaft.topY-1))))
-      .map(c=>({x:c.x+0.5,y:shaft.topY,z:c.z+0.5})).filter(p=>!triedStands.has(key(p)) && !feetAt(ctx,p))
-      .sort((a,b)=>Math.hypot(a.x-left[0].x,a.z-left[0].z)-Math.hypot(b.x-left[0].x,b.z-left[0].z))
-    if(!stands.length)return blocked('MINE_ENTRANCE_DIG_REFUSED',`入口の (${key(left[0])}) に届く足場がありません。`,'position_changed')
-    triedStands.add(key(stands[0]))
-    const walked=await walkCell(ctx,branch,stands[0],'shaft_entry')
+    const stands=entranceStands(ctx,shaft,left,feet,triedStands)
+    if(!stands.length || triedStands.size>=ENTRANCE_STAND_LIMIT){
+      const why=ctx.hands?.reason?.(left[0])
+      const detail=`入口の (${key(left[0])}) に届く足場がありません${why?`（${why}）`:''}。`
+      const sig=`${key(left[0])}:${detail}`
+      if(ctx.shared && ctx.shared.mineEntranceRefusedSaid!==sig){
+        ctx.shared.mineEntranceRefusedSaid=sig
+        ctx.log?.(`採掘場: 入口の (${key(left[0])}) を掘れません（足元 ${feet.x.toFixed(1)},${feet.y.toFixed(1)},${feet.z.toFixed(1)}・足場候補 ${stands.length}・試行 ${triedStands.size}${why?`・理由: ${why}`:''}）`)
+      }
+      return blocked('MINE_ENTRANCE_DIG_REFUSED',detail,'position_changed')
+    }
+    triedStands.add(stands[0].id)
+    const walked=await walkCell(ctx,branch,stands[0].pos,'shaft_entry')
     if(!received(walked) && !['MINE_WALK_REFUSED','MINE_POSITION_UNCONFIRMED'].includes(walked.code))return walked
   }
   return blocked('MINE_ENTRANCE_DIG_ROUNDS','入口の掘削をいったん区切って再確認します。','position_changed')

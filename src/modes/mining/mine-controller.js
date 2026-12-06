@@ -21,6 +21,7 @@ const {ladderDetail}=require('./mine-ladder-result')
 const {mergeKeep}=require('../house/waterguard-carry')
 const {commissioningPlan}=require('./mine-commissioning')
 const APPROACH_MISSES=3
+const ENTRANCE_REFUSE_LIMIT=3
 const {layerOf,layerFor,DEEP_RESOURCES}=require('./mine-layers')
 const STUCK_SEGMENT_TRIES=12
 // One section of a branch is dug and finished in a few minutes; one begun this long ago stands (requestMine).
@@ -450,8 +451,23 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   const entered=await enterRepairing(ctx,branch,current)
   if(!received(entered))return outcome(entered)
   const shaft=await ensureShaft(ctx,branch,current)
+  if(received(shaft) || branch.shaft?.entry){
+    if(branch.shaft){delete branch.shaft.entryFailures;delete branch.shaft.entryStalled}
+  }
   if(['MINE_SHAFT_ENTRY_BACKING_BLOCKED','MINE_SHAFT_LANDING_UNSUPPORTED'].includes(shaft.code)){
     return outcome(await retireMine(ctx,branch,shaft.code),shaft.detail)
+  }
+  if(['MINE_ENTRANCE_DIG_REFUSED','MINE_ENTRANCE_DIG_ROUNDS'].includes(shaft.code)){
+    const topY=branch.plan.shaft.topY
+    const unstarted=!branch.shaft?.entry && (branch.shaft?.depth??topY)===topY && !Object.keys(branch.shaft?.landings??{}).length
+    if(unstarted){
+      branch.shaft??={depth:topY,landings:{}}
+      branch.shaft.entryFailures=(branch.shaft.entryFailures??0)+1
+      ctx.goal?.fail?.({stage:'mine',target:'shaft:entry',code:shaft.code})
+      if(branch.shaft.entryFailures>=ENTRANCE_REFUSE_LIMIT){
+        return outcome(await retireMine(ctx,branch,shaft.code),shaft.detail)
+      }
+    }
   }
   if(!received(shaft)){await save(ctx,branch);const detail=shaft?.detail||shaft?.code;return outcome(shaft,`採掘場の${current==='upper'?'上層':'下層'}へ、足場とはしごを確認しながら縦坑を施工します${detail?`（${detail}）`:''}。`)}
   if(shaftOnly)return outcome({...results.partial('MINE_LANDING_READY'),serverConfirmed:true},'縦坑と踊り場を確認し、収納室に必要な資材を整えます。')

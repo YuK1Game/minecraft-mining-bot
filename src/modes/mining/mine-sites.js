@@ -396,7 +396,10 @@ async function retireMine(ctx,branch,reason=null){
   if(!await save(ctx,null)){mine.branch=branch;mine.sites=sites;mine.search=search;return blocked('MINE_CHECKPOINT','採掘場の保存を確認します。','owner_released')}
   const reasonText={
     MINE_SHAFT_ENTRY_BACKING_BLOCKED:'入口の支持位置を使えないため',
-    MINE_SHAFT_LANDING_UNSUPPORTED:'次の足場を設置できない空洞を確認したため'
+    MINE_SHAFT_LANDING_UNSUPPORTED:'次の足場を設置できない空洞を確認したため',
+    MINE_ENTRANCE_DIG_REFUSED:'入口の掘削に届く足場を確保できないため',
+    MINE_ENTRANCE_DIG_ROUNDS:'入口の掘削が完了しないため',
+    MINE_ENTRANCE_STALLED:'縦坑の入口施工が進まないため'
   }
   const detail=reasonText[archived.retireReason]??'採掘範囲を使い終えたため'
   ctx.log?.(`プレイヤーモード: ${detail}、確認済みの施工を残して次の採掘場を調べます（保存済み${next.length}か所）`)

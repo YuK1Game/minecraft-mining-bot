@@ -91,6 +91,24 @@ const RELEASES = [
       return 'mine extension search give up'
     }
     return null
+  },
+  // An unstarted mine shaft stuck at its entrance (unable to clear or reach the hillside entry):
+  // give it one more look on the first stall, then retire the site so the controller moves on
+  // to the next candidate instead of stalling indefinitely (live 2026-12-06 14:59 JST).
+  function mineShaftEntry (record) {
+    const branch = record?.early?.mine?.branch
+    const topY = branch?.plan?.shaft?.topY
+    if (!branch || branch.retiring || branch.pendingAction || branch.segmentTask || branch.vein || !Number.isInteger(topY)) return null
+    const shaft = branch.shaft ?? { depth: topY, landings: {} }
+    const unstarted = !shaft.entry || (shaft.depth ?? topY) === topY && !Object.keys(shaft.landings ?? {}).length
+    if (!unstarted) return null
+    branch.shaft = shaft
+    shaft.entryStalled = (shaft.entryStalled ?? 0) + 1
+    if (shaft.entryStalled >= 2 || (shaft.entryFailures ?? 0) >= 1) {
+      branch.retiring = 'MINE_ENTRANCE_STALLED'
+      return 'mine shaft entry retire'
+    }
+    return 'mine shaft entry retry'
   }
 ]
 
