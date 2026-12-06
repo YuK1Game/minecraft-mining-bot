@@ -28,6 +28,7 @@ const FALLING = /^minecraft:(?:gravel|sand|red_sand|suspicious_(?:sand|gravel)|.
 const LEAVES = /_leaves$/
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const { climbDown } = require('./player-climb-down')
+const { standClearOfLava } = require('../actions/obsidian-mining-safety')
 const RADIUS = 12, SCAN_UP = 64, MIN_KNOWN = 8, TRIES = 3
 
 const wet = found => found?.known !== true || !!found.extra?.length || LIQUID.test(found.name ?? '')
@@ -120,8 +121,10 @@ async function sidestep ({ ports, log = () => {}, aborted = () => false, tries =
     const from = here() ?? origin
     // Through a cave the column may simply be walked to.
     const spot = standY(column.x, column.z)
-    const walkable = spot !== null && dryColumn(block, column.x, spot, column.z)
-    const path = [false, true].map(zFirst => driftPath(from, column, zFirst)).find(cells => openPath(block, cells, at, refusedCells))
+    const walkable = spot !== null && dryColumn(block, column.x, spot, column.z) && standClearOfLava(block, { x: column.x, y: spot, z: column.z })
+    const path = standClearOfLava(block, { x: column.x, y: at, z: column.z })
+      ? [false, true].map(zFirst => driftPath(from, column, zFirst)).find(cells => openPath(block, cells, at, refusedCells))
+      : null
     if (!walkable && !path) continue
     tried++
     log(`プレイヤーモード: 真上へ掘れないため、横へ${column.steps}マス掘ってから上がります（${column.x},${at},${column.z}）`)

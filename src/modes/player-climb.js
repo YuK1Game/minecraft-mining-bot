@@ -24,7 +24,7 @@ const MAX_STEPS = 96
 const { gatherFill, arrives } = require('./fill-source')
 
 // ports: the scaffold's hands (player-scaffold-ports.js).
-async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), maxSteps = MAX_STEPS, wayOut = null }) {
+async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), maxSteps = MAX_STEPS, wayOut = null, force = false }) {
   const { feet, block, dirt, walk, canMine, mine, pillar } = ports
   // Dirt, or the cobblestone mined on the way up (real Realm 2026-11-16 08:39
   // JST: 64 blocks under the surface with 34 dirt).
@@ -44,7 +44,9 @@ async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep =
     return 'open'
   }
   let steps = 0, top = null, reason = null, detail = null, walkable = false
-  if (above(Math.floor(start.y + 0.001)) !== 'cover') return { ok: false, reason: 'NOT_UNDER_COVER', steps }
+  const startAbove = above(Math.floor(start.y + 0.001))
+  if (startAbove === 'open') return { ok: false, reason: 'NOT_UNDER_COVER', steps }
+  if (startAbove === 'unknown' && !force) return { ok: false, reason: 'UNKNOWN_ABOVE', steps }
   const base = Math.floor(start.y + 0.001), centre = { x: column.x + 0.5, y: base, z: column.z + 0.5 }
   await walk(centre)
   // The pillar step is confirmed by the server within 0.12 of the column's
@@ -78,12 +80,13 @@ async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep =
     const at = level()
     if (at === null) { reason = 'LEFT_COLUMN'; break }
     const sky = above(at)
+    if (sky === 'open' && (top === null || at > top)) break // already under open sky or level with dug ground
     if (sky !== 'cover' && top !== null && at > top) break // feet level with the ground dug through
     // Out of the ground with more ground far overhead (an overhang, a cave with
     // a mouth): where a walk leads to the open sky, the climb ends here and
     // does not stack its pillar through the open air (player-sky-walk.js).
     if (sky === 'cover' && top !== null && at > top && wayOut?.()) { walkable = true; break }
-    if (sky === 'unknown' && top === null) { reason = 'UNKNOWN_ABOVE'; break }
+    if (sky === 'unknown' && top === null && !force) { reason = 'UNKNOWN_ABOVE'; break }
     if (steps >= maxSteps) { reason = 'TOO_HIGH'; break }
     let took = false // a block mined with a tool in this step: its drop is on the way
     for (const y of [at + 2, at + 3]) {

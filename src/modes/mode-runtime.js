@@ -169,11 +169,12 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     })
   }
   // Out of a tunnel to the open sky, shared by the recovery and the base trip.
-  async function climbUp (aborted) {
+  async function climbUp (aborted, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
     for (let i = 0; i < 50 && !aborted() && !idle(); i++) await new Promise(resolve => setTimeout(resolve, 200))
     const stop = () => aborted() || flee.status().active || shelter.status().active
     // The tunnel it dug itself on foot, a walk to the open sky, or straight up (player-rise.js).
-    return riseToSky({ ports: hands, floors: recordedFloors(shared, runtime.raw()), log, aborted: stop, sky: () => !underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), build: createBuildWalk({ hands, getHouse: protectedHouse, log }) })
+    return riseToSky({ ports: hands, floors: recordedFloors(shared, runtime.raw()), log, aborted: stop, sky: () => !underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), build: createBuildWalk({ hands, getHouse: protectedHouse, log }), dry: () => water.needed() ? water.exit(stop) : null, force: opts.force === true })
   }
   // The keeper of the house: observed damage starts the repair, a repair out of time is held (house/house-damage.js).
   const houseDamage = require('./house/house-damage').createHouseDamage({ shared, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getFeet: () => feetNow(), getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), dimension: () => runtime.raw().dimension, scope: () => lifeKey(), building: () => house.status().active === true, save: house => writeDurableJson(houseFile(root), houseDoc(house)), log })
@@ -460,12 +461,17 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
         if (cancelled() || runtime.raw().dimension !== 'overworld') throw Error('地上の長距離移動は現世でのみ開始できます。')
         // The step keeps its trip until it ends (dragon-trip.js); nothing else of the expedition starts between two legs.
         const aborted = () => cancelled() || options.aborted?.() === true
-        return expeditionTrip({ start: async () => { if (!await shaftFirst()) return null; await tripRise(input?.destination ?? input ?? null, () => climbUp(cancelled)); return travelTo(input, { aborted }) }, status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel(), cancelled: aborted, until: options.until, resting: () => !!shared.travelNight?.cover, log, goal: expedition?.goal ?? null, destination: input?.destination ?? input ?? null, getFeet: () => feetNow() })
+        const dest = input?.destination ?? input ?? null
+        const deepTrip = () => {
+          const at = feetNow()
+          return !!at && (at.y < 32 || (Number.isFinite(dest?.y) && at.y < dest.y - 48))
+        }
+        return expeditionTrip({ start: async () => { if (!await shaftFirst()) return null; const force = deepTrip(); await tripRise(dest, () => climbUp(cancelled, { force }), { force }); return travelTo(input, { aborted }) }, status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel(), cancelled: aborted, until: options.until, resting: () => !!shared.travelNight?.cover, log, goal: expedition?.goal ?? null, destination: dest, getFeet: () => feetNow() })
       }
       const actions = guardDragonOperations(operations, cancelled)
       const hands = buildHands(cancelled, actions)
       const ctx = { operations: actions, runtime, shared, root, log, getBlock, where, feetNow, getFeet: feetNow, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(),
-        hands, house: hands.house, walk: hands.walk, drop: (slot, count) => cancelled() ? null : storagePorts.drop(slot, count), cells: () => { const at = where(); return at ? walkableCells(at, (x, y, z) => runtime.host().world.getBlock(x, y, z)) : null }, travelTo: travel, climbUp: async () => (await shaftFirst()) ? tripRise(null, () => climbUp(cancelled)) : { rose: false, code: 'MINE_SHAFT_EXIT' }, rise: () => climbUp(cancelled), storage, cancelled, signal }
+        hands, house: hands.house, walk: hands.walk, drop: (slot, count) => cancelled() ? null : storagePorts.drop(slot, count), cells: () => { const at = where(); return at ? walkableCells(at, (x, y, z) => runtime.host().world.getBlock(x, y, z)) : null }, travelTo: travel, climbUp: async (options = {}) => { const opts = options && typeof options === 'object' ? options : {}; return (await shaftFirst()) ? tripRise(null, () => climbUp(cancelled, opts), opts) : { rose: false, code: 'MINE_SHAFT_EXIT' } }, rise: (options = {}) => climbUp(cancelled, options && typeof options === 'object' ? options : {}), storage, cancelled, signal }
       ctx.minePorts = createMinePorts(ctx)
       return ctx
     }

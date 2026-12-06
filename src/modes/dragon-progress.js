@@ -84,6 +84,7 @@ function createProgress ({ shared = {}, ledger, now = Date.now, log = () => {}, 
     const g = ledger.goal()
     if (!g || g.hold) return false
     const { used } = ledger.decide()
+    if (used % ledger.limit === 0) ledger.clearFailures?.()
     const dropped = onReset({ waiting: null })
     log(`遠征: 目的 ${g.id} の覚えていた選択を捨てて、受信した状態から決め直します（立ち止まり${why ? '・' + why : ''}・${dropped ? dropped + '・' : ''}決め直し ${used} 回目）。`)
     return true

@@ -169,11 +169,25 @@ async function enterMine(ctx,branch){
   if (reentered) return reentered
   const deepUnderground = !!start && start.y < to.y - MAX_SURFACE_DY
   if (start && start.y < to.y - 3 && (typeof ctx.climbUp === 'function' || deepUnderground && typeof ctx.rise === 'function') && (typeof ctx.getBlock !== 'function' || covered(start) || deepUnderground)) {
+    let riseOut = null
     try {
-      if (deepUnderground && !covered(start) && typeof ctx.rise === 'function') await ctx.rise()
-      else if (typeof ctx.climbUp === 'function') await ctx.climbUp()
+      if (deepUnderground && typeof ctx.climbUp === 'function') riseOut = await ctx.climbUp({ force: true })
+      else if (deepUnderground && !covered(start) && typeof ctx.rise === 'function') riseOut = await ctx.rise({ force: true })
+      else if (typeof ctx.climbUp === 'function') riseOut = await ctx.climbUp()
     } catch {}
     if (!live(ctx, before)) return stopped()
+    const afterRise = ctx.getFeet()
+    const roseStep = !!afterRise && (afterRise.y >= start.y + 2 || Math.hypot(afterRise.x - start.x, afterRise.z - start.z) >= 3)
+    if (deepUnderground && roseStep && afterRise.y < to.y - MAX_SURFACE_DY && distance(afterRise) > 24) {
+      return results.partial('MINE_UNDERGROUND_RISING', { detail: '地下から地上へ登って採掘場へ向かっています。' })
+    }
+    if (deepUnderground && !roseStep && ctx.shared) {
+      const sig = `${Math.floor(start.x)},${Math.floor(start.y)},${Math.floor(start.z)}:${riseOut?.code ?? riseOut?.reason ?? 'NONE'}`
+      if (ctx.shared.mineUndergroundRiseSaid !== sig) {
+        ctx.shared.mineUndergroundRiseSaid = sig
+        ctx.log?.(`採掘場: 地下 (${Math.floor(start.x)}, ${Math.floor(start.y)}, ${Math.floor(start.z)}) から地上へ登れませんでした（${riseOut?.code ?? riseOut?.reason ?? '変化なし'}）`)
+      }
+    }
   }
   // Supply work can end well beyond the local approach and build budgets.
   // Travel only to the saved surface entrance, then check its exact arrival.

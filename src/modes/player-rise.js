@@ -21,21 +21,28 @@ const { stairOut } = require('./player-stair-out')
 
 // ports: the scaffold's hands. `sky()`: whether the Bot stands under the open sky now.
 // `build`: the way that digs and stacks (player-build-walk.js), for the stair.
-async function riseToSky ({ ports, floors = [], log = () => {}, aborted = () => false, sky = () => false, sleep, build = null }) {
+// `dry`: optional async step to leave water onto a dry ledge before climbing.
+// `force`: true when known to be deep underground even if an overhead cave ceiling is unreceived.
+const SIDESTEP_REASONS = /^(?:CANNOT_MINE|LEAVES_ABOVE|UNKNOWN_ABOVE|MINE_FAILED|PILLAR_)/
+async function riseToSky ({ ports, floors = [], log = () => {}, aborted = () => false, sky = () => false, sleep, build = null, dry = null, force = false }) {
+  if (typeof dry === 'function' && !aborted()) { try { await dry() } catch {} }
+  if (aborted()) return { ok: false, reason: 'INTERRUPTED' }
   const walked = await walkOut({ ports, floors, log, aborted, open: sky })
   if (walked.ok && sky()) return { ok: true, steps: 0, walked: walked.walked }
   const onFoot = () => walkToSky({ ports, log, aborted }), wayOut = () => skyWay({ block: ports.block, feet: ports.feet() }).ready
   if (!aborted()) { const foot = await onFoot(); if (foot.ok && sky()) return { ok: true, steps: 0, walked: foot.walked } }
   if (aborted()) return { ok: false, reason: 'INTERRUPTED' }
-  const climb = extra => climbOut({ ports, log, aborted, ...(sleep ? { sleep } : {}), ...extra })
+  const climb = extra => climbOut({ ports, log, aborted, force, ...(sleep ? { sleep } : {}), ...extra })
   let out = await climb({ wayOut })
-  for (let i = 0; i < 3 && !out.ok && (out.reason === 'CANNOT_MINE' || out.reason === 'LEAVES_ABOVE') && !aborted(); i++) {
+  for (let i = 0; i < 3 && !out.ok && SIDESTEP_REASONS.test(out.reason ?? '') && !aborted(); i++) {
     if (!(await sidestep({ ports, log, aborted })).ok) break
     out = await climb({ wayOut })
   }
   if (out.ok && out.walkable && !(await onFoot()).ok && !aborted()) out = await climb({})
-  if (!out.ok && build && !aborted() && !sky() && !/INTERRUPTED|NOT_UNDER_COVER/.test(out.reason ?? '')) {
-    const stair = await stairOut({ ports, build, log, aborted })
+  const feetY = ports.feet?.()?.y
+  const deep = force === true || (Number.isFinite(feetY) && feetY < 32)
+  if (!out.ok && build && !aborted() && (!sky() || deep) && !/INTERRUPTED|NOT_UNDER_COVER/.test(out.reason ?? '')) {
+    const stair = await stairOut({ ports, build, log, aborted, allowClimb: deep })
     if (stair.ok) return { ...stair, steps: out.steps ?? 0, walked: stair.steps }
   }
   return out

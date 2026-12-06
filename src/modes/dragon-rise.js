@@ -24,9 +24,10 @@ function createTripRise ({ covered, climb, getFeet, log = () => {}, now = Date.n
   let failed = null, said = null
   const cell = () => { const f = getFeet(); return f ? `${Math.floor(f.x)},${Math.floor(f.y)},${Math.floor(f.z)}` : null }
   const failure = code => ({ stage: 'rise', code, state: { cell: cell() } })
-  return async function rise (destination = null, climbNow = climb) {
+  return async function rise (destination = null, climbNow = climb, options = {}) {
+    const force = options?.force === true
     const feet = getFeet()
-    if (!feet || covered() !== true) return { rose: false, code: 'OPEN_SKY' }
+    if (!feet || (!force && covered() !== true)) return { rose: false, code: 'OPEN_SKY' }
     if (destination && Number.isFinite(destination.x) && Number.isFinite(destination.z) && Math.hypot(destination.x - feet.x, destination.z - feet.z) <= NEAR_M) return { rose: false, code: 'NEAR' }
     const at = cell()
     if (goal()?.spent(failure('STILL_COVERED'))) {
@@ -37,7 +38,10 @@ function createTripRise ({ covered, climb, getFeet, log = () => {}, now = Date.n
     log(`遠征: 地下（y=${Math.floor(feet.y)}）にいるため、長距離移動の前に地上へ出ます`)
     let out = null
     try { out = await climbNow() } catch (error) { log(`遠征: 地上へ出られませんでした（${String(error?.message ?? error).slice(0, 120)}）`) }
-    if (covered() === true) {
+    const after = getFeet()
+    const climbed = !!after && (after.y >= feet.y + 2 || Math.hypot(after.x - feet.x, after.z - feet.z) >= 3)
+    const stillUnder = covered() === true || (force && out?.ok !== true)
+    if (stillUnder && !climbed) {
       failed = { cell: cell(), at: now() }
       const noted = cell() === at && !/INTERRUPTED/.test(out?.reason ?? '') ? goal()?.fail(failure('STILL_COVERED')) : null
       log(`遠征: まだ地下にいます${noted ? `（この場所から ${noted.count} 回目${/^[A-Z_]+$/.test(out?.reason ?? '') ? '・' + out.reason : ''}）` : ''}。長距離移動をこのまま始めます`)
@@ -45,7 +49,7 @@ function createTripRise ({ covered, climb, getFeet, log = () => {}, now = Date.n
     }
     failed = null
     goal()?.step('rise')
-    return { rose: true, code: 'ROSE' }
+    return { rose: true, code: stillUnder ? 'CLIMBED' : 'ROSE' }
   }
 }
 

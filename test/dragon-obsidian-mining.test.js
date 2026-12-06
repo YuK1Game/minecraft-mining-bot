@@ -306,4 +306,92 @@ test('enterMine from deep underground (Y-51) reenters a nearby opened mine layer
   ctx.rise = async () => { rises++; return { rose: false, code: 'TRYING' } }
   await enterMine(ctx, branch)
   assert.equal(rises, 1)
+
+  // With climbUp available far underground (190m from entrance, Y=-51.4), enterMine passes force:true and returns MINE_UNDERGROUND_RISING when height increases.
+  let climbOpts = null
+  let travelCalls = 0
+  feet = { x: 162.5, y: -51.4, z: -99.5 }
+  ctx.climbUp = async opts => {
+    climbOpts = opts
+    feet = { x: 162.5, y: -35, z: -99.5 }
+    return { rose: true, code: 'CLIMBED' }
+  }
+  ctx.travelTo = async () => { travelCalls++; return { phase: 'failed' } }
+  const rising = await enterMine(ctx, branch)
+  assert.equal(climbOpts?.force, true)
+  assert.equal(rising.status, 'partial')
+  assert.equal(rising.code, 'MINE_UNDERGROUND_RISING')
+  assert.equal(travelCalls, 0)
+})
+
+test('deep underground climbTarget avoids lava-adjacent ledges and decideNow clears spent failures', () => {
+  const { climbTarget } = require('../src/modes/player-stair-out')
+  const { createGoalLedger } = require('../src/modes/goal/goal-ledger')
+  const { createProgress } = require('../src/modes/dragon-progress')
+
+  const air = { known: true, name: 'minecraft:cave_air', boundingBox: 'empty' }
+  const stone = { known: true, name: 'minecraft:deepslate', boundingBox: 'block' }
+  const lava = { known: true, name: 'minecraft:lava', boundingBox: 'empty' }
+  const block = (x, y, z) => {
+    // Higher ledge at (3, -44, 0) has lava right beside it at (4, -44, 0) -> must be rejected.
+    if (x === 4 && y === -44 && z === 0) return lava
+    if (x === 3 && z === 0 && (y === -44 || y === -43)) return air
+    if (x === 3 && z === 0 && y === -45) return stone
+    // Safe dry ledge at (-4, -46, 0) with no lava nearby -> must be selected.
+    if (x === -4 && z === 0 && (y === -46 || y === -45)) return air
+    if (x === -4 && z === 0 && y === -47) return stone
+    if (y === -51 || y === -50) return air
+    return stone
+  }
+  const picked = climbTarget({ block, feet: { x: 0.5, y: -51.4, z: 0.5 } })
+  assert.ok(picked)
+  assert.deepEqual(picked.target, { x: -4, y: -46, z: 0 })
+
+  const shared = {}
+  const ledger = createGoalLedger({ shared, now: () => 1000 })
+  ledger.open('early.diamond')
+  ledger.look({ value: 2, scope: 's/0' })
+  const failure = { stage: 'rise', code: 'STILL_COVERED', state: { cell: '0,-51,0' } }
+  for (let i = 0; i < 3; i++) ledger.fail(failure)
+  assert.equal(ledger.spent(failure), true)
+  const progress = createProgress({ shared, ledger, now: () => 1000 })
+  progress.decideNow('60 秒')
+  progress.decideNow('120 秒')
+  assert.equal(ledger.spent(failure), true)
+  progress.decideNow('180 秒')
+  assert.equal(ledger.spent(failure), false)
+})
+
+test('climbOut with force rises under unreceived cave ceiling and stops once open sky is confirmed', async () => {
+  const { climbOut } = require('../src/modes/player-climb')
+  const cells = new Map()
+  const at = { x: 0.5, y: -51, z: 0.5 }
+  let dirt = 10
+  const block = (x, y, z) => {
+    const key = `${x},${y},${z}`
+    if (cells.has(key)) return cells.get(key)
+    // Until feet reach y=-49, ceiling above y=-45 is unreceived; once at y=-49, open sky is received.
+    if (at.y < -49 && y > -45) return { known: false }
+    if (y >= -51) return { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+    return { known: true, name: 'minecraft:deepslate', boundingBox: 'block' }
+  }
+  const ports = {
+    feet: () => ({ ...at }),
+    block,
+    dirt: () => dirt,
+    walk: async () => true,
+    why: () => null,
+    canMine: () => true,
+    mine: async () => true,
+    pillar: async (column, y) => {
+      cells.set(`${column.x},${y},${column.z}`, { known: true, name: 'minecraft:dirt', boundingBox: 'block' })
+      at.y = y + 1
+      dirt--
+      return { ok: true }
+    }
+  }
+  const out = await climbOut({ ports, force: true, sleep: async () => {} })
+  assert.equal(out.ok, true)
+  assert.equal(at.y, -49)
+  assert.equal(out.steps, 2)
 })
