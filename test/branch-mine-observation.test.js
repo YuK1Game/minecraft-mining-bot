@@ -77,7 +77,7 @@ test('no safe route defers an unknown candidate and the next received candidate 
   assert.equal(f.ctx.memory.early.mine.search.index, 2); assert.equal(f.walks.length, 0)
   f.receiveSite(0, 3)
   const out = await tick(f)
-  assert.ok(out.branch, JSON.stringify(out)); assert.ok(out.branch.plan.site.anchor.z > 20)
+  assert.ok(out.branch, JSON.stringify(out)); assert.ok(out.branch.plan.shaft.approach.z > 20, JSON.stringify(out.branch.plan.shaft.approach))
 })
 
 test('all nine inaccessible candidates exhaust once and unrelated revisions do not restart zero-request or walk loops', async () => {
