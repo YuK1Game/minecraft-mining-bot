@@ -168,7 +168,7 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
   // floor of the next cell, every walk ended with "Navigation made no
   // progress" and the Bot stood for 20 minutes with seven diamonds).
   const EMPTY = { known: true, name: 'minecraft:air', extra: [] }
-  let stepFeetY = null, stepInputPos = null, sealedLava = [], besideLava = [], wetSlabs = []
+  let stepFeetY = null, stepInputPos = null, stepStationary = false, sealedLava = [], besideLava = [], wetSlabs = []
   const disjointHorizontally = (pos, point) =>
     point.x + 1 <= pos.x - HALF_WIDTH + 1e-9 || point.x >= pos.x + HALF_WIDTH - 1e-9 ||
     point.z + 1 <= pos.z - HALF_WIDTH + 1e-9 || point.z >= pos.z + HALF_WIDTH - 1e-9
@@ -194,6 +194,14 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
           // horizontal footprint enters that column is still rejected after the tick.
           if (stepInputPos !== null && disjointHorizontally(stepInputPos, point)) {
             besideLava.push(point)
+            return readBlock(point, true, EMPTY)
+          }
+          // Stationary aim/shoot on a narrow ledge beside open lava: the body is above the lava
+          // (point.y + 1 <= stepFeetY) and sends no movement controls. Treat the underfoot cell as
+          // empty for broadphase only; if the body actually enters that cell after the tick, the
+          // post-step sealedLava check still rejects it with "Lava prediction is unsupported".
+          if (stepStationary && stepFeetY !== null && point.y + 1 <= stepFeetY + 1e-9) {
+            sealedLava.push(point)
             return readBlock(point, true, EMPTY)
           }
         }
@@ -242,9 +250,12 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     // Determine the initial contact geometrically. Never infer it from a blank
     // collision shape or an unreceived neighbouring cell.
     let contact = false
+    const y = Math.floor(feet.y - 1e-4)
     for (let x = Math.floor(feet.x - 0.3 + 1e-7); x <= Math.floor(feet.x + 0.3 - 1e-7); x++) {
       for (let z = Math.floor(feet.z - 0.3 + 1e-7); z <= Math.floor(feet.z + 0.3 - 1e-7); z++) {
-        const block = blockAt({ x, y: Math.floor(feet.y - 1e-4), z })
+        const raw = world.getBlock(x, y, z)
+        if (raw?.known === true && isLava(nameOf(raw))) continue
+        const block = blockAt({ x, y, z })
         if (block.shapes.some(box => Math.abs(block.position.y + box[4] - feet.y) < 1e-4 && feet.x + 0.3 > x + box[0] && feet.x - 0.3 < x + box[3] && feet.z + 0.3 > z + box[2] && feet.z - 0.3 < z + box[5])) contact = true
       }
     }
@@ -265,6 +276,8 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     let surface = null, partial = false
     for (let x = Math.floor(minX + 1e-9); x <= Math.floor(maxX - 1e-9); x++) {
       for (let z = Math.floor(minZ + 1e-9); z <= Math.floor(maxZ - 1e-9); z++) {
+        const raw = world.getBlock(x, y, z)
+        if (raw?.known === true && isLava(nameOf(raw))) { partial = true; continue }
         const support = blockAt({ x, y, z })
         const x0 = Math.max(minX, x); const x1 = Math.min(maxX, x + 1)
         const z0 = Math.max(minZ, z); const z1 = Math.min(maxZ, z + 1)
@@ -382,6 +395,8 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     // This is route classification only: never lower the real/predicted feet or
     // force isInWater. The dependency recomputes fluid contact each tick.
     for (let y = Math.floor(feet.y + EYE_HEIGHT); y >= Math.floor(feet.y - 0.5); y--) {
+      const raw = world.getBlock(Math.floor(feet.x), y, Math.floor(feet.z))
+      if (raw?.known === true && isLava(nameOf(raw))) continue
       const block = blockAt({ x: feet.x, y, z: feet.z })
       if (!isWater(block.name)) continue
       if (block.metadata < 0 || block.metadata >= 8) return null
@@ -469,10 +484,12 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     }
     for (const name of FLAG_NAMES) bot.entity[name] = !!input[name]
     let simulated
-    stepFeetY = input.onGround === true || nearFloor(input.position) ? input.position.y : null
+    const stationary = !CONTROL_NAMES.some(key => control[key])
+    stepFeetY = input.onGround === true || nearFloor(input.position) || (stationary && grounded(position)) ? position.y : null
     stepInputPos = position
+    stepStationary = stationary
     sealedLava = []; besideLava = []; wetSlabs = []
-    try { simulated = engine.simulatePlayer(new PlayerState(bot, control), engineWorld) } finally { stepFeetY = null; stepInputPos = null }
+    try { simulated = engine.simulatePlayer(new PlayerState(bot, control), engineWorld) } finally { stepFeetY = null; stepInputPos = null; stepStationary = false }
     if (intersectsWetSlab(wetSlabs, input.position) || intersectsWetSlab(wetSlabs, simulated.pos)) throw new Error('Entering a waterlogged slab is unsupported; only its dry upper surface is modeled')
     if (sealedLava.some(cell => simulated.pos.x + 0.3 > cell.x && simulated.pos.x - 0.3 < cell.x + 1 && simulated.pos.z + 0.3 > cell.z && simulated.pos.z - 0.3 < cell.z + 1 && simulated.pos.y + 1.8 > cell.y && simulated.pos.y < cell.y + 1)) throw new Error('Lava prediction is unsupported')
     if (besideLava.some(cell => {

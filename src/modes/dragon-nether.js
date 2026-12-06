@@ -6,7 +6,7 @@ const { approachHome } = require('./dragon-early-home')
 const { chestOf } = require('./house/house-spawn')
 const { inside, leaveHouse } = require('./house/house-exit')
 const { openDoor } = require('./house/house-door')
-const { nearby, recordStep, retrieve, returnAlongRoute, survey, findWart, reachable } = require('./dragon-nether-route')
+const { nearby, recordStep, retrieve, returnAlongRoute, retreatFromFlyer, survey, findWart, reachable } = require('./dragon-nether-route')
 const { barterGoldGoal, pearlProgress, stepBarter } = require('./dragon-barter')
 // A return through the nether gate can come out at another overworld gate (one the server made when the home gate
 // was out of its search range): that gate is recorded and accepts the return proof. Without it the probe trip never
@@ -157,6 +157,16 @@ async function hunt (ctx, n) {
       enemies.some(a => /wither_skeleton|piglin_brute/.test(a.entityType) && a.distance < 5)) {
     n.returning = 'supplies'
     return pending('体力・補給・接敵状況から退路へ戻ります')
+  }
+  // Under fire from a ghast we cannot shoot back at (no bow/arrows or out of
+  // 32 m bow range): step back along the recorded route or into a safer cell
+  // instead of standing exposed on a ledge.
+  const hasBow = count(ctx, 'bow') > 0 && count(ctx, 'arrow') > 0
+  const recentHit = Date.now() - Number(ctx.shared?.recentDamageNoPrimary?.at ?? NaN) <= 6000
+  const unshootableGhasts = enemies.filter(a => a.entityType === 'minecraft:ghast' && (!hasBow || a.distance > 32))
+  if (unshootableGhasts.length && (recentHit || ctx.runtime.raw().health <= 16)) {
+    const backed = await retreatFromFlyer(ctx, n, unshootableGhasts)
+    if (backed) return backed
   }
   const blaze = enemies.find(a => a.entityType === 'minecraft:blaze')
   if (blaze && !n.blazeSite) n.blazeSite = at

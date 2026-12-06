@@ -9,7 +9,7 @@ function id (value, signed = false) {
   if (value == null || typeof value === 'number' && !Number.isSafeInteger(value) || typeof value === 'string' && !(signed ? /^-?\d+$/ : /^\d+$/).test(value)) return null
   try { const n = BigInt(value); return n >= (signed ? -(1n << 63n) : 0n) && n < 1n << (signed ? 63n : 64n) ? String(n) : null } catch { return null }
 }
-const bodyAim = e => ({ ...e.position, y: e.position.y + (['minecraft:spider', 'minecraft:cave_spider', 'minecraft:silverfish', 'minecraft:endermite', 'minecraft:slime', 'minecraft:magma_cube', 'minecraft:vex', 'minecraft:phantom'].includes(e.entityType) ? 0.2 : 0.9) })
+const bodyAim = e => ({ ...e.position, y: e.position.y + (e.entityType === 'minecraft:ghast' ? 2.0 : ['minecraft:spider', 'minecraft:cave_spider', 'minecraft:silverfish', 'minecraft:endermite', 'minecraft:slime', 'minecraft:magma_cube', 'minecraft:vex', 'minecraft:phantom'].includes(e.entityType) ? 0.2 : 0.9) })
 const POSE_WAIT_POLLS = 10
 const SHOOTER_MOVED_RETRIES = 3
 // Bow selection band upper edge, matched to the 32-block engage radius.
@@ -96,7 +96,10 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     const d = distance(s.position, bodyAim(e))
     // Ranged is chosen only up to RANGED_SELECT_MAX: a draw takes ~1s and a
     // release at the 16-block hard limit was observed not to fire.
-    return { distance: d, mode: d <= MELEE_SELECT_REACH ? 'melee' : d >= RANGED_SELECT_MIN && d <= RANGED_SELECT_MAX && hasBowAndArrows(s) ? 'ranged' : null }
+    // Ghasts stay airborne and are never approached on foot, so answer them
+    // with the bow down to the bow controller's 4m floor.
+    const rangedMin = e.entityType === 'minecraft:ghast' ? 4 : RANGED_SELECT_MIN
+    return { distance: d, mode: d <= MELEE_SELECT_REACH ? 'melee' : d >= rangedMin && d <= RANGED_SELECT_MAX && hasBowAndArrows(s) ? 'ranged' : null }
   }
   function engageable (target, state) {
     if (!canEngage) return true
@@ -447,7 +450,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     // approaching enemy. Other profiles retain their bounded close holds.
     const modesNow = profiles.allowedModes(lease.target.entityType, { hasBow: hasBowAndArrows(observation.state), distance: observation.distance, elevated: elevatedFrom(lease.target, observation.state), cornered: cornered(lease.target, lease.scope) })
     if (!modesNow.includes('approach') && !(observation.distance <= MELEE_SELECT_REACH && modesNow.includes('melee'))) {
-      if (!creeper && (lease.noApproachHolds = (lease.noApproachHolds ?? 0) + 1) <= 20) return null
+      if (!creeper && lease.target.entityType !== 'minecraft:ghast' && (lease.noApproachHolds = (lease.noApproachHolds ?? 0) + 1) <= 20) return null
       return stop('PROFILE_MODE_BLOCKED', `The ${lease.target.entityType} profile forbids an approach and no shot is ready`, { previewCode: preview?.code ?? null })
     }
     if (!approach || ['INVALID_TARGET', 'OTHER_PLAYER', 'FRIENDLY_IN_PATH', 'ACTOR_UNKNOWN', 'INVENTORY_UNKNOWN', 'INPUT_BUSY', 'BUSY', 'CONTAINER_OPEN', 'CLEANUP_PENDING'].includes(preview?.code)) return stop('NO_READY_ACTION', 'No safe ready combat or approach action is available', { previewCode: preview?.code ?? null, previewErrors: (Array.isArray(preview?.errors) ? preview.errors : []).slice(0, 3).map(error => String(error).slice(0, 200)), observedMode: observation.mode ?? null, observedDistance: Number.isFinite(observation.distance) ? observation.distance : null })

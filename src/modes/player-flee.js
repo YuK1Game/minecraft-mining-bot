@@ -55,6 +55,7 @@ const RANGED = /skeleton|stray|bogged|pillager|witch|blaze|ghast/, RANGED_M = 12
 // there was no cover and no fight, and three arrows in 12 s took 11 health
 // while the Bot stood still).
 const SHOT_M = 20
+const shotRange = type => /ghast/.test(type) ? 40 : SHOT_M
 // One step: 1.5 s of planning and at most 8 s of walking (long-travel-runtime.js retreatStep).
 const STEP_MS = 12000
 const WEAPON = /_sword$|_axe$|^minecraft:(?:bow|crossbow|trident|mace)$/
@@ -73,7 +74,7 @@ function fleeWanted ({ health, totem, hostiles, position, weaponless = false, he
     const distance = Math.hypot(actor.position.x - position.x, actor.position.y - (position.y - 1.62), actor.position.z - position.z)
     const type = String(actor.entityType ?? actor.name ?? '')
     const shooter = RANGED.test(type) || actor.tridentThrower === true
-    if (distance <= (hurt ? (struck && shooter ? SHOT_M : 12) : /creeper/.test(type) ? CREEPER_M : shooter ? RANGED_M : -1) && (!nearest || distance < nearest.distance)) nearest = { distance, name: text(actor.entityType ?? actor.name), ...(idOf(actor) != null ? { id: String(idOf(actor)) } : {}) }
+    if (distance <= (hurt ? (struck && shooter ? shotRange(type) : 12) : /creeper/.test(type) ? CREEPER_M : shooter ? RANGED_M : -1) && (!nearest || distance < nearest.distance)) nearest = { distance, name: text(actor.entityType ?? actor.name), ...(idOf(actor) != null ? { id: String(idOf(actor)) } : {}) }
   }
   // Armed and already in melee contact: turning away only gives free hits
   // (live 2026-11-16 10:00 JST: with a stone sword at 6.4 health and a drowned
@@ -144,7 +145,7 @@ function createPlayerFlee ({ getMode, shared, agent, travel = null, motion = nul
       while (!stopped && inPlay() && now() < until && failed < 3) {
         const current = getState()
         if (!(current.health > 0)) break
-        const near = (hostiles() ?? []).filter(actor => actor?.position && current.position && Math.hypot(actor.position.x - current.position.x, actor.position.z - current.position.z) <= 16)
+        const near = (hostiles() ?? []).filter(actor => actor?.position && current.position && Math.hypot(actor.position.x - current.position.x, actor.position.z - current.position.z) <= (/ghast/.test(String(actor.entityType ?? actor.name ?? '')) ? 32 : 16))
         if (!near.length) break
         // Caught up with while armed: combat takes the fight back.
         if (steps + failed > 0 && !unarmed(current.inventory) && near.some(actor => Math.hypot(actor.position.x - current.position.x, actor.position.y - (current.position.y - 1.62), actor.position.z - current.position.z) <= CONTACT_M)) break

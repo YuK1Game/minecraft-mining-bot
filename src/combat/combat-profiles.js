@@ -79,6 +79,10 @@ function allowedModes (entityType, { hasBow = false, distance = Infinity, elevat
   if (routine === 'special_objective' && entityType === 'minecraft:creeper' && cornered) return distance <= MELEE_REACH ? ['melee'] : distance <= CREEPER_CORNERED_STRIKE ? ['melee', 'approach'] : hasBow ? ['ranged'] : distance < CREEPER_EVADED_DISTANCE ? ['evade'] : []
   if (routine === 'special_objective' && entityType === 'minecraft:creeper') return distance <= MELEE_REACH ? ['melee'] : distance < (elevated ? CREEPER_ELEVATED_SHOT_DISTANCE : CREEPER_MIN_SHOT_DISTANCE) ? ['evade'] : hasBow ? ['ranged'] : []
   if (routine === 'no_ranged_no_gaze') return ['melee']
+  // Ghasts hover over cliffs and lava: never walk toward them for a melee
+  // stance (live 2026-12-07 01:54 JST: repeated APPROACH_NOT_READY). Answer
+  // with the bow from where we stand, or let retreat/cover take over.
+  if (entityType === 'minecraft:ghast') return distance <= MELEE_REACH ? ['melee'] : hasBow ? ['ranged'] : []
   return ['melee', 'ranged', 'approach']
 }
 

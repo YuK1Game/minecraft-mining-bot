@@ -38,14 +38,17 @@ const { MELEE_HOLD_M } = require('./melee-hold')
 const { createControlOwner, holdOf } = require('./control-owner')
 const { blocked: blockedResult, interrupted, completed, failed } = require('./return/return-result')
 
-const ARCHER = /^minecraft:(?:skeleton|stray|bogged|pillager|witch)$/
+const ARCHER = /^minecraft:(?:skeleton|stray|bogged|pillager|witch|blaze|ghast)$/
+const FLYER = /^minecraft:(?:ghast|blaze)$/
 // A witch throws potions from close by, so it counts from sword reach (3 m).
 const nearOf = actor => String(actor?.entityType ?? '') === 'minecraft:witch' ? 3 : NEAR_M
+// Ghasts fire from beyond 20 m over open nether terrain.
+const farOf = actor => String(actor?.entityType ?? '') === 'minecraft:ghast' ? 40 : FAR_M
 const HIT_MS = 4000, NEAR_M = 4, FAR_M = 20, REACH_CELLS = 8, TRIES = 3
 // One walk: at most 12.3 s once it has started (player-scaffold-ports.js walk).
 const WALK_MS = 14000
 const hasBow = inventory => { const items = inventory?.items ?? []; return items.some(item => item?.name === 'minecraft:bow' && item.count > 0) && items.some(item => item?.name === 'minecraft:arrow' && item.count > 0) }
-const eyeOf = actor => ({ x: actor.position.x, y: actor.position.y + 1.6, z: actor.position.z })
+const eyeOf = actor => ({ x: actor.position.x, y: actor.position.y + (String(actor?.entityType ?? '') === 'minecraft:ghast' ? 2.0 : 1.6), z: actor.position.z })
 
 // Archers that see the body standing with its feet at `feet` (eye or centre).
 function exposedTo (feet, archers, sight) {
@@ -67,6 +70,26 @@ function coverCells ({ feet, cells, archers, sight, limit = TRIES }) {
   return found
 }
 
+// Fallback when open terrain (e.g. a nether ledge) has no fully occluded cell:
+// safe walkable cells that put distance between us and flying shooters.
+function retreatCells ({ feet, cells, archers, limit = TRIES }) {
+  if (!archers.length) return []
+  const home = { x: Math.floor(feet.x), y: Math.floor(feet.y + 0.001), z: Math.floor(feet.z) }
+  const dist = (p, a) => Math.hypot(a.position.x - p.x, a.position.y - p.y, a.position.z - p.z)
+  const minHere = Math.min(...archers.map(a => dist(feet, a)))
+  const scored = []
+  for (const cell of cells) {
+    if (cell.x === home.x && cell.y === home.y && cell.z === home.z) continue
+    if (Math.max(Math.abs(cell.x - home.x), Math.abs(cell.z - home.z)) > REACH_CELLS) continue
+    const p = { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }
+    const gain = Math.min(...archers.map(a => dist(p, a))) - minHere
+    if (gain < 1.5) continue
+    scored.push({ cell, gain })
+  }
+  scored.sort((a, b) => b.gain - a.gain)
+  return scored.slice(0, limit).map(item => item.cell)
+}
+
 function createPlayerCover ({ getMode, shared, agent = null, hold = null, getState, hostiles, sight, cells, walk, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), owner = createControlOwner({ shared, now, sleep }) }) {
   let busy = false, restUntil = 0, last = null, saidAt = -Infinity
   // Why the last tick did not run, for the hit note (damage-note.js).
@@ -81,7 +104,7 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
     if (!(state?.health > 0) || !state.position || state.inventory == null || !Array.isArray(seen)) return null
     const feet = { x: state.position.x, y: state.position.y - 1.62, z: state.position.z }
     const range = actor => Math.hypot(actor.position.x - feet.x, actor.position.y - feet.y, actor.position.z - feet.z)
-    const within = seen.filter(actor => actor?.position && isArcher(actor) && range(actor) <= FAR_M)
+    const within = seen.filter(actor => actor?.position && isArcher(actor) && range(actor) <= farOf(actor))
     return { state, feet, range, within, far: within.filter(actor => range(actor) > nearOf(actor)), seenBy: exposedTo(feet, within, sight) }
   }
 
@@ -93,13 +116,18 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
     const first = view()
     if (!first) { skip = 'state_unknown'; return false }
     const { state, feet, range } = first
-    if (hasBow(state.inventory)) { skip = 'bow'; return false }
+    const bowHeld = hasBow(state.inventory)
     const armed = !unarmed(state.inventory)
     // An archer within the sword's few steps of an armed Bot is fought, not walked away from (melee-hold.js): a witch
     // 3.7 m off was 「近づけない」 for want of a fight that had just been cut short.
     const near = armed ? first.far.filter(actor => first.range(actor) > MELEE_HOLD_M) : first.far
-    const archers = near.length ? exposedTo(feet, near, sight) : []
+    const seenNear = near.length ? exposedTo(feet, near, sight) : []
+    // With a bow and arrows, combat answers ordinary shooters. A flying shooter
+    // beyond bow range (> 32 m) cannot be answered with a bow, so still take cover.
+    const archers = bowHeld ? seenNear.filter(actor => FLYER.test(String(actor.entityType ?? '')) && range(actor) > 32) : seenNear
+    if (bowHeld && !archers.length) { skip = 'bow'; return false }
     if (!archers.length) { skip = !near.length ? 'no_archer_4_20m' : `unseen_by_${near.length}`; return false }
+    const flyer = archers.some(actor => FLYER.test(String(actor.entityType ?? '')))
     // An armed fight that is on, or another walk, keeps the input (control-owner.js). Check and record are one step.
     const got = owner.acquire('cover', { ms: WALK_MS, armed })
     if (!got.acquired) { skip = got.code === 'FIGHT_ON' ? 'fighting' : got.code === 'INPUT_HELD' ? (got.holder.who === 'flee' ? 'fleeing' : `${got.holder.who}_walking`) : got.code.toLowerCase(); return false }
@@ -108,7 +136,10 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
     busy = true
     try {
       const name = String(archers[0].entityType).replace(/^minecraft:/, '')
-      if (!coverCells({ feet, cells: cells(state.position), archers: near, sight, limit: 1 }).length) {
+      const initialCells = [...cells(state.position)]
+      const coverFound = coverCells({ feet, cells: initialCells, archers: bowHeld ? archers : near, sight, limit: 1 })
+      const retreatFound = !coverFound.length && flyer ? retreatCells({ feet, cells: initialCells, archers, limit: 1 }) : []
+      if (!coverFound.length && !retreatFound.length) {
         restUntil = now() + 10000
         last = failed('NO_COVER', { evidence: { lease: lease.id } })
         log(`プレイヤーモード: ${name} の射線から外れられる場所が近くにありません（${range(archers[0]).toFixed(1)}m）`)
@@ -129,7 +160,13 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
         // The archers move: each walk is planned from where they and the Bot are now.
         const here = view()
         if (!here) { last = failed('COVER_UNKNOWN', { evidence: { lease: lease.id } }); break }
-        const cell = coverCells({ feet: here.feet, cells: cells(here.state.position), archers: here.within, sight, limit: TRIES + tried.size }).find(found => !tried.has(`${found.x},${found.y},${found.z}`))
+        const hereCells = [...cells(here.state.position)]
+        const activeArchers = bowHeld ? here.within.filter(actor => FLYER.test(String(actor.entityType ?? '')) && here.range(actor) > 32) : here.within
+        const targetArchers = activeArchers.length ? activeArchers : here.within
+        const coverPool = coverCells({ feet: here.feet, cells: hereCells, archers: targetArchers, sight, limit: TRIES + tried.size })
+        const retreatPool = !coverPool.length && flyer ? retreatCells({ feet: here.feet, cells: hereCells, archers: targetArchers, limit: TRIES + tried.size }) : []
+        const usedRetreat = !coverPool.length && retreatPool.length > 0
+        const cell = (coverPool.length ? coverPool : retreatPool).find(found => !tried.has(`${found.x},${found.y},${found.z}`))
         if (!cell) break
         tried.add(`${cell.x},${cell.y},${cell.z}`)
         if (!lease.renew(WALK_MS)) { last = interrupted(lease.lost() ?? 'LEASE_RELEASED', { evidence: { lease: lease.id } }); return false }
@@ -144,7 +181,8 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
           if (now() - saidAt >= 10000) { saidAt = now(); log(`プレイヤーモード: 射線から外れる歩きをやめました（${code}、操作権 ${lease.id}）`) }
           return false
         }
-        if (after && !after.seenBy.length) {
+        const backedOff = usedRetreat && arrived && after && targetArchers.length > 0 && Math.min(...targetArchers.map(a => Math.hypot(a.position.x - after.feet.x, a.position.y - after.feet.y, a.position.z - after.feet.z))) >= Math.min(...targetArchers.map(a => here.range(a))) + 1.2
+        if (after && (!after.seenBy.length || backedOff)) {
           restUntil = now() + 2000
           last = completed(after.within.length ? 'COVERED' : 'ARCHER_GONE', { progress: { walks: attempt + 1 }, evidence: { lease: lease.id, arrived, archers: after.within.length } })
           log(after.within.length ? 'プレイヤーモード: 射線から外れました' : 'プレイヤーモード: 撃っていた弓の敵が近くにいなくなりました')
@@ -163,4 +201,4 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
   return { tick, status: () => ({ active: busy, reason: busy ? '弓の敵の射線から外れています。' : null, skip, last }) }
 }
 
-module.exports = { createPlayerCover, coverCells, exposedTo }
+module.exports = { createPlayerCover, coverCells, retreatCells, exposedTo }

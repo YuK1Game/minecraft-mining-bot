@@ -70,6 +70,33 @@ async function returnAlongRoute (ctx, nether) {
   return pending('足元と、確認済みの帰路への合流点を照合しています')
 }
 
+async function retreatFromFlyer (ctx, nether, flyers) {
+  if (!flyers?.length || !live(ctx)) return null
+  const at = cell(ctx.getFeet()), route = nether.route ?? [], choices = reachable(ctx)
+  if (!choices.length) return null
+  const minDist = p => Math.min(...flyers.map(f => distance(p, f.position)))
+  const hereDist = minDist(at)
+  // Prefer stepping back along the recorded safe route; otherwise pick the
+  // reachable safe cell that puts a roof or distance between us and the flying
+  // shooter. walkableCells already excludes lava, fire, magma and unreceived terrain.
+  const back = route.slice().reverse().find(p => distance(p, at) >= 2 && distance(p, at) <= 13 && choices.some(q => same(q, p)) && (minDist(p) >= hereDist - 0.5 || floor(ctx.getBlock(p.x, p.y + 2, p.z))))
+  if (back && await walkTo(ctx, back)) {
+    const i = route.findIndex(p => same(p, back))
+    if (i >= 0) route.splice(i + 1)
+    return pending('飛んでいる敵の攻撃を避け、記録した退路へ下がります')
+  }
+  const safe = choices
+    .filter(p => !same(p, at) && distance(p, at) >= 1.5 && distance(p, at) <= 10)
+    .map(p => ({ p, gain: minDist(p) - hereDist, roof: floor(ctx.getBlock(p.x, p.y + 2, p.z)) ? 1 : 0 }))
+    .filter(c => c.roof > 0 || c.gain >= 1.5)
+    .sort((a, b) => b.roof - a.roof || b.gain - a.gain)[0]
+  if (safe && await walkTo(ctx, safe.p)) {
+    recordStep(nether, cell(ctx.getFeet()))
+    return pending('飛んでいる敵の攻撃を避け、安全なマスへ下がります')
+  }
+  return null
+}
+
 async function tunnel (ctx, nether, at) {
   const dirs = directions.slice()
   const goal = nether.fortress ?? nether.fortressGuess ?? nether.heading
@@ -190,4 +217,4 @@ function findWart (ctx, at) {
   return null
 }
 
-module.exports = { nearby, recordStep, retrieve, returnAlongRoute, survey, findWart, reachable, sectors }
+module.exports = { nearby, recordStep, retrieve, returnAlongRoute, retreatFromFlyer, survey, findWart, reachable, sectors }
