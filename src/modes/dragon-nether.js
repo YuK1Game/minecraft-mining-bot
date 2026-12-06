@@ -8,6 +8,10 @@ const { inside, leaveHouse } = require('./house/house-exit')
 const { openDoor } = require('./house/house-door')
 const { nearby, recordStep, retrieve, returnAlongRoute, survey, findWart, reachable } = require('./dragon-nether-route')
 const { barterGoldGoal, pearlProgress, stepBarter } = require('./dragon-barter')
+// A return through the nether gate can come out at another overworld gate (one the server made when the home gate
+// was out of its search range): that gate is recorded and accepts the return proof. Without it the probe trip never
+// certified and the Bot went in and out again (live 2026-12-07 00:56-01:11 JST, a new gate about 190 m from home).
+const { recordOverworldArrivalGate } = require('./dragon-nether-relink')
 
 const count = (ctx, name) => held(ctx, 'minecraft:' + name)
 const eyeBudget = ctx => count(ctx, 'ender_eye') + count(ctx, 'blaze_powder') + 2 * count(ctx, 'blaze_rod')
@@ -16,10 +20,12 @@ const effect = ctx => ctx.supplies.remainingEffect('fire_resistance')
 const safetyFood = ctx => (ctx.runtime.inventory()?.items ?? []).reduce((sum, i) => sum + (isSupportedFood(i.name, ctx.runtime.raw()) ? i.count : 0), 0)
 const stopped = reason => ({ done: false, phase: 'waiting', reason })
 
-function portalProof (record, raw, destination) {
+function portalProof (record, raw, destination, arrivedGate = null) {
   const event = record.lastTransition, departure = record.nether.departure
-  const gate = destination === 'nether' ? record.nether.gate : record.nether.homeGate
-  return !!gate && !!event?.position && distance(event.position, gate) < 8 && !!departure && event?.from === departure.from && event.to === destination && event.respawn === false &&
+  const gates = destination === 'nether'
+    ? [record.nether.gate].filter(Boolean)
+    : [record.nether.homeGate, arrivedGate, ...(record.nether.extraOverworldGates ?? [])].filter(Boolean)
+  return gates.length > 0 && !!event?.position && gates.some(gate => distance(event.position, gate) < 8) && !!departure && event?.from === departure.from && event.to === destination && event.respawn === false &&
     (!raw.dimension || raw.dimension === destination) && event.connectionId === departure.connectionId &&
     event.deathId === departure.deathId && Number.isSafeInteger(event.sequence) && event.sequence > departure.sequence
 }
@@ -212,7 +218,8 @@ async function overworld (ctx, n) {
     n.homeGate = gate
     return pending('地上のゲートブロックと座標を記録しました')
   }
-  const proof = portalProof(ctx.memory, ctx.runtime.raw(), 'overworld')
+  const arrivedGate = recordOverworldArrivalGate(ctx, n)
+  const proof = portalProof(ctx.memory, ctx.runtime.raw(), 'overworld', arrivedGate)
   if (proof && n.returning) {
     if (n.returning === 'unsafe_exit') n.unsafeExit = true
     if (n.returning === 'probe') n.roundTrip = true
@@ -243,7 +250,7 @@ async function overworld (ctx, n) {
     ctx.shared.dragonGoldBoots = false
     return { done: true, reason: 'ネザー往復と、地上でアイ20個分のブレイズ素材を確認しました。' }
   }
-  const cooldown = await afterEntry(ctx, n, n.homeGate, 'overworld')
+  const cooldown = await afterEntry(ctx, n, arrivedGate ?? n.homeGate, 'overworld')
   if (cooldown) return cooldown
   if (n.firstReturned) {
     const chest = ctx.shared.playerBase ?? (ctx.shared.playerHouse?.origin && chestOf(ctx.shared.playerHouse.origin))

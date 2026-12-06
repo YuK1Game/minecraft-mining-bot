@@ -154,3 +154,64 @@ test('a suspended Nether portal builds only toward a visible supported floor cel
   ctx.getBlock = (x, y, z) => y === 59 && z === 1 ? { ...empty, name: 'minecraft:lava' } : y === 59 && z === -1 ? { known: false } : read(x, y, z)
   assert.equal(landingStep(ctx, gate), null)
 })
+
+test('nether gate relink detects 1/8 drift, avoids lava sites, and records extra overworld gates', async () => {
+  const { isGateLinked, idealNetherCoords, findSafeNetherPortalSite, recordOverworldArrivalGate, relinkNetherGate } = require('../src/modes/dragon-nether-relink')
+  const homeGate = { x: 15330, y: 80, z: 11520 }
+  const driftedNetherGate = { x: 1932, y: 73, z: 1456 }
+  assert.deepEqual(idealNetherCoords(homeGate), { x: 1916, z: 1440 })
+  assert.equal(isGateLinked(homeGate, driftedNetherGate), false)
+  assert.equal(isGateLinked(homeGate, { x: 1916, y: 73, z: 1440 }), true)
+
+  // A site near lava must never be selected.
+  const lava = { known: true, boundingBox: 'empty', name: 'minecraft:lava', extra: [] }
+  const netherrack = { known: true, boundingBox: 'block', name: 'minecraft:netherrack', extra: [] }
+  const siteCtx = {
+    getFeet: () => ({ x: 1916.5, y: 70, z: 1440.5 }),
+    getBlock: (x, y, z) => {
+      if (x === 1918 && y === 70 && z === 1440) return lava
+      return y < 70 ? netherrack : empty
+    }
+  }
+  const safeSite = findSafeNetherPortalSite(siteCtx, { x: 1916, z: 1440 }, { maxRadius: 8 })
+  assert.ok(safeSite)
+  assert.ok(Math.max(Math.abs(safeSite.x + 1 - 1918), Math.abs(safeSite.z - 1440)) > 3)
+
+  // Without obsidian in the Nether, relink marks relinkNeeded and requests return to restock.
+  const nCtx = fixture('nether', { cobblestone: 128, flint_and_steel: 1 })
+  nCtx.memory.nether.homeGate = homeGate
+  nCtx.memory.nether.gate = driftedNetherGate
+  nCtx.getFeet = () => ({ x: 1932.5, y: 73, z: 1456.5 })
+  nCtx.getBlock = (x, y, z) => y < 73 ? netherrack : empty
+  const relinkResult = await relinkNetherGate(nCtx, nCtx.memory.nether)
+  assert.equal(relinkResult, null)
+  assert.equal(nCtx.memory.nether.relinkNeeded, true)
+  assert.equal(nCtx.memory.nether.returning, 'relink')
+
+  // Returning to a newly generated overworld gate 190m away records it and certifies portalProof.
+  const extraGate = { x: 15462, y: 73, z: 11654 }
+  const owCtx = fixture('overworld', {})
+  owCtx.memory.nether.homeGate = homeGate
+  owCtx.memory.nether.gate = driftedNetherGate
+  owCtx.memory.nether.departure = { from: 'nether', sequence: 1, connectionId: 'a', deathId: 0 }
+  owCtx.memory.lastTransition = { position: extraGate, from: 'nether', to: 'overworld', connectionId: 'a', deathId: 0, sequence: 2, respawn: false }
+  owCtx.getFeet = () => ({ x: extraGate.x + 0.5, y: extraGate.y, z: extraGate.z + 0.5 })
+  owCtx.getBlock = (x, y, z) => x === extraGate.x && y === extraGate.y && z === extraGate.z ? portal
+    : y < extraGate.y ? obsidian : empty
+  const arrived = recordOverworldArrivalGate(owCtx, owCtx.memory.nether)
+  assert.deepEqual(arrived, extraGate)
+  assert.equal(owCtx.memory.nether.extraOverworldGates.length, 1)
+  assert.deepEqual({ x: owCtx.memory.nether.extraOverworldGates[0].x, y: owCtx.memory.nether.extraOverworldGates[0].y, z: owCtx.memory.nether.extraOverworldGates[0].z }, extraGate)
+  assert.equal(portalProof(owCtx.memory, { connectionId: 'a' }, 'overworld', arrived), true)
+})
+
+test('a return through the nether gate that comes out at another overworld gate still proves the probe trip', () => {
+  const ctx = fixture()
+  const far = { x: gate.x + 130, y: gate.y, z: gate.z + 130 }
+  ctx.memory.nether.departure = { from: 'nether', sequence: 2, connectionId: 'a', deathId: 3 }
+  ctx.memory.lastTransition = { position: far, from: 'nether', to: 'overworld', connectionId: 'a', deathId: 3, sequence: 3, respawn: false }
+  assert.equal(portalProof(ctx.memory, { connectionId: 'a' }, 'overworld'), false)
+  assert.equal(portalProof(ctx.memory, { connectionId: 'a' }, 'overworld', far), true)
+  ctx.memory.nether.extraOverworldGates = [far]
+  assert.equal(portalProof(ctx.memory, { connectionId: 'a' }, 'overworld'), true)
+})

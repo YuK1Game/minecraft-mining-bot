@@ -149,7 +149,11 @@ async function buildGate (ctx, nether) {
 
 async function useGate (ctx, gate, destination) {
   if (distance(ctx.getFeet(), gate) > 12) {
-    await ctx.hands.approach(center(gate), 5)
+    if (destination === 'nether' && distance(ctx.getFeet(), gate) > 48 && typeof ctx.travelTo === 'function') {
+      await ctx.travelTo({ destination: { x: gate.x, ...(Number.isFinite(gate.y) ? { y: gate.y } : {}), z: gate.z } }, { aborted: ctx.aborted })
+    } else {
+      await ctx.hands.approach(center(gate), 5)
+    }
     return pending('記録済みのゲートへ戻ります')
   }
   const block = ctx.getBlock(gate.x, gate.y, gate.z)
