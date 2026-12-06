@@ -68,7 +68,9 @@ const SOFT = /dirt|grass_block|gravel|sand|clay|snow|mud|podzol|mycelium|farmlan
 const FALLING = /gravel|(?:^|:|_)sand$|concrete_powder|anvil/
 const OWN = /^minecraft:(?:dirt|grass_block|cobblestone|cobbled_deepslate)$/
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+const DIAGONALS = [[1, 1], [1, -1], [-1, 1], [-1, -1]]
 const AROUND = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]]
+const LAVA_RE = /^(?:minecraft:)?(?:flowing_)?lava$/
 const COST = { walk: 1, step: 1.5, soft: 2, hard: 5, shaft: 3, stack: 5, bridge: 6, drop: 4 }
 const SAFE_FALL = 3, MAX_FALL = 6, HURT = 8
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
@@ -92,10 +94,22 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
     if (!cell) {
       const found = getBlock(x, y, z), kind = classify(found), name = found?.name ?? ''
       const doorway = kind !== 'pass' && kind !== 'unknown' && openDoorCell(getBlock, x, y, z)
-      cell = { kind, name, open: kind === 'pass' && !CLIMB.test(name) || doorway, floor: kind === 'solid' && !low(found) && !doorway, leaf: kind === 'leaves' && found.boundingBox === 'block', rock: kind === 'solid' && !low(found) && found.natural !== false && !FIXED.test(name) && !found.extra?.length }
+      const lava = found?.known === true && (LAVA_RE.test(name) || (Array.isArray(found.extra) && found.extra.some(layer => LAVA_RE.test(layer?.name ?? ''))))
+      cell = { kind, name, lava, open: kind === 'pass' && !CLIMB.test(name) || doorway, floor: kind === 'solid' && !low(found) && !doorway, leaf: kind === 'leaves' && found.boundingBox === 'block', rock: kind === 'solid' && !low(found) && found.natural !== false && !FIXED.test(name) && !found.extra?.length }
       seen.set(k, cell)
     }
     return cell
+  }
+  // Never stand on, directly above, or adjacent to lava (cardinally around floor/feet/head, diagonally around feet/head).
+  const lavaSafe = (x, y, z) => {
+    if (at(x, y - 2, z).lava || at(x, y - 1, z).lava || at(x, y, z).lava || at(x, y + 1, z).lava) return false
+    for (const dy of [-1, 0, 1]) {
+      for (const [dx, dz] of SIDES) if (at(x + dx, y + dy, z + dz).lava) return false
+    }
+    for (const dy of [0, 1]) {
+      for (const [dx, dz] of DIAGONALS) if (at(x + dx, y + dy, z + dz).lava) return false
+    }
+    return true
   }
   // A floor to step onto from (x, y, z). Leaves are a floor only for a body that stands on leaves already: the way
   // off a canopy is over its leaves and off their edge, and no route climbs onto one (leaves are never dug or passed).
@@ -132,7 +146,7 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
     return top
   }
   const offer = (node, x, y, z, cost, step, used = node.used) => {
-    if (!inside(x, y, z) || barred?.has(`${keyOf(node.x, node.y, node.z)}>${keyOf(x, y, z)}`)) return
+    if (!inside(x, y, z) || !lavaSafe(x, y, z) || barred?.has(`${keyOf(node.x, node.y, node.z)}>${keyOf(x, y, z)}`)) return
     const k = keyOf(x, y, z), g = node.g + cost
     let labels = best.get(k)
     // A cheaper way to the same cell may have spent the last floor block.

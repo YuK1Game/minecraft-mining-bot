@@ -5,7 +5,7 @@ const { workingPickTier } = require('./dragon-supply-kit')
 const { digTool } = require('./dig-tool')
 const { createBuildWalk } = require('./player-build-walk')
 const { stepTowardWall } = require('./dragon-early-quarry')
-const { classifyObsidian, standClearOfLava, findObsidianStands } = require('../actions/obsidian-mining-safety')
+const { classifyObsidian, standClearOfLava, findObsidianStands, isFluid } = require('../actions/obsidian-mining-safety')
 
 const NEAR_RADIUS = 12, NEAR_HEIGHT = 5
 const MID_RADIUS = 32, MID_HEIGHT = 8
@@ -99,7 +99,9 @@ async function scanObsidianRing (ctx, { rested, skip }, radius, height, yieldEve
         if (skip(block, pos) || rested.resting(pos)) continue
         const info = classifyObsidian(ctx.getBlock, pos)
         if (!info.eligible) continue
-        if (info.hasBelowLava && belowLavaSuppressed(ctx, pos)) continue
+        // Never mine obsidian with lava directly below or beside it: drops burn in lava
+        // and flowing lava turns the broken cell into a trap. Cool neighbouring lava first.
+        if (info.hasBelowLava || info.hasSideLava) continue
         out.push({ x, y, z, block, info, distance: dx * dx + dy * dy + dz * dz })
       }
     }
@@ -116,6 +118,77 @@ async function scanObsidian (ctx, opts) {
   return scanObsidianRing(ctx, opts, FAR_RADIUS, FAR_HEIGHT, true)
 }
 
+function directPathNearLava (getBlock, from, to) {
+  const isLava = b => b?.known === true && /^(?:minecraft:)?(?:flowing_)?lava$/.test(b.name ?? '')
+  const steps = Math.min(32, Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z))))
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps
+    const cx = Math.round(from.x + (to.x - from.x) * t)
+    const cy = Math.round(from.y + (to.y - from.y) * t)
+    const cz = Math.round(from.z + (to.z - from.z) * t)
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dy = -2; dy <= 1; dy++) {
+          if (isLava(getBlock(cx + dx, cy + dy, cz + dz))) return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+async function pickupObsidianDrop (ctx, cell, info, beforeInv) {
+  if (ctx.cancelled?.() || obsidianCount(ctx) > beforeInv) return true
+  const walkFn = typeof ctx.hands?.walk === 'function' ? ctx.hands.walk : null
+  if (!walkFn) return false
+  const feet = ctx.getFeet?.()
+  if (!feet) return false
+  const anchors = [{ x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }]
+  try {
+    const dim = ctx.runtime?.raw?.()?.dimension ?? 'overworld'
+    const items = ctx.runtime?.host?.()?.entities?.snapshot?.({ kind: 'item' }) ?? []
+    for (const drop of items) {
+      if (drop?.alive === false || drop.dimension !== dim || drop.name !== 'minecraft:obsidian' || !drop.positionKnown || !drop.position) continue
+      if (Math.hypot(drop.position.x - (cell.x + 0.5), drop.position.y - cell.y, drop.position.z - (cell.z + 0.5)) <= 3.5) {
+        anchors.unshift(drop.position)
+      }
+    }
+  } catch { /* ignore snapshot errors */ }
+  const seen = new Set()
+  const candidates = []
+  for (const anchor of anchors) {
+    const ax = Math.floor(anchor.x), ay = Math.floor(anchor.y), az = Math.floor(anchor.z)
+    for (let dy = 0; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const p = { x: ax + dx, y: ay + dy, z: az + dz }
+          if (info.hasFluid && same(p, cell)) continue
+          const k = `${p.x},${p.y},${p.z}`
+          if (seen.has(k)) continue
+          seen.add(k)
+          if (!standable(ctx.getBlock, p.x, p.y, p.z)) continue
+          if (!standClearOfLava(ctx.getBlock, p)) continue
+          if (isFluid(ctx.getBlock(p.x, p.y, p.z)) || isFluid(ctx.getBlock(p.x, p.y + 1, p.z))) continue
+          const dropDist = Math.hypot(p.x + 0.5 - anchor.x, p.y - anchor.y, p.z + 0.5 - anchor.z)
+          if (dropDist > 1.6) continue
+          const moveDist = Math.hypot(p.x + 0.5 - feet.x, p.y - feet.y, p.z + 0.5 - feet.z)
+          if (moveDist > 6) continue
+          candidates.push({ ...p, dropDist, moveDist })
+        }
+      }
+    }
+  }
+  candidates.sort((a, b) => a.dropDist - b.dropDist || a.moveDist - b.moveDist)
+  for (const spot of candidates.slice(0, 2)) {
+    if (ctx.cancelled?.() || obsidianCount(ctx) > beforeInv) return true
+    const nowFeet = ctx.getFeet?.()
+    if (nowFeet && same(point(nowFeet), spot)) continue
+    try { await walkFn({ x: spot.x + 0.5, y: spot.y, z: spot.z + 0.5 }) } catch {}
+    if (obsidianCount(ctx) > beforeInv) return true
+  }
+  return obsidianCount(ctx) > beforeInv
+}
+
 async function moveToSafeStand (ctx, target, stands, beforeDist) {
   const far = () => {
     const f = ctx.getFeet?.()
@@ -129,13 +202,17 @@ async function moveToSafeStand (ctx, target, stands, beforeDist) {
     if (!same(here, stand)) {
       let went = false
       const distToStand = Math.hypot(stand.x + 0.5 - startFeet.x, stand.y - startFeet.y, stand.z + 0.5 - startFeet.z)
-      try {
-        if (distToStand <= 16 && typeof ctx.hands?.walk === 'function') {
-          went = await ctx.hands.walk({ x: stand.x + 0.5, y: stand.y, z: stand.z + 0.5 }) === true
-        } else if (typeof ctx.hands?.approach === 'function') {
-          went = await ctx.hands.approach(stand, 8) === true
-        }
-      } catch { went = false }
+      // When lava is near the straight segment and buildWalk is available, prefer lava-isolated buildWalk over plain walk.
+      const preferBuildWalk = typeof ctx.hands?.block === 'function' && directPathNearLava(ctx.getBlock, here, stand)
+      if (!preferBuildWalk) {
+        try {
+          if (distToStand <= 16 && typeof ctx.hands?.walk === 'function') {
+            went = await ctx.hands.walk({ x: stand.x + 0.5, y: stand.y, z: stand.z + 0.5 }) === true
+          } else if (typeof ctx.hands?.approach === 'function') {
+            went = await ctx.hands.approach(stand, 8) === true
+          }
+        } catch { went = false }
+      }
       if (ctx.cancelled?.()) return 'cancelled'
       if (!went && typeof ctx.hands?.block === 'function') {
         await stepTowardWall(ctx, stand)
@@ -244,14 +321,23 @@ async function collectObsidian (ctx, { rested, skip }) {
         miss()
         continue
       }
+      if (obsidianCount(ctx) <= beforeInv) {
+        for (let waited = 0; waited < 400 && !ctx.cancelled?.() && obsidianCount(ctx) <= beforeInv; waited += 100) {
+          await sleep(100)
+        }
+      }
       // Never step into a broken obsidian cell that borders lava or water.
-      if (!info.hasFluid && standable(ctx.getBlock, x, y, z) && standClearOfLava(ctx.getBlock, cell) && typeof ctx.walk === 'function') {
+      if (obsidianCount(ctx) <= beforeInv && !info.hasFluid && standable(ctx.getBlock, x, y, z) && standClearOfLava(ctx.getBlock, cell) && !isFluid(ctx.getBlock(x, y, z)) && typeof ctx.walk === 'function') {
         await ctx.walk({ x: x + 0.5, y, z: z + 0.5 })
+      }
+      if (obsidianCount(ctx) <= beforeInv && !ctx.cancelled?.()) {
+        await pickupObsidianDrop(ctx, cell, info, beforeInv)
       }
       for (let waited = 0; waited < 1200 && !ctx.cancelled?.() && obsidianCount(ctx) <= beforeInv; waited += 100) {
         await sleep(100)
       }
       if (obsidianCount(ctx) <= beforeInv) {
+        rested.miss(cell, beforeDist, beforeDist)
         if (info.hasBelowLava) {
           noteBelowLavaLoss(ctx, cell)
           ctx.log?.(`プレイヤーモード: 下が溶岩の黒曜石 (${x}, ${y}, ${z}) は破壊できましたが、所持数の増加を確認できませんでした`)

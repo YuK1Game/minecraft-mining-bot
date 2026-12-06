@@ -37,10 +37,14 @@ function isDryFullFloor (block) {
 }
 
 // Keep the standing position strictly isolated from lava and unreceived cells:
+// - floor, feet, head and directly under the floor must not be lava
 // - 4 cardinal neighbours around floor (dy=-1), feet (dy=0) and head (dy=+1) must be received and non-lava
 // - 4 diagonal neighbours around feet (dy=0) and head (dy=+1) must also be received and non-lava
 function standClearOfLava (getBlock, stand) {
+  if (isLava(getBlock(stand.x, stand.y - 2, stand.z))) return false
   for (const dy of [-1, 0, 1]) {
+    const self = getBlock(stand.x, stand.y + dy, stand.z)
+    if (self?.known !== true || isLava(self)) return false
     for (const [dx, dz] of CARDINALS) {
       const b = getBlock(stand.x + dx, stand.y + dy, stand.z + dz)
       if (b?.known !== true || isLava(b)) return false

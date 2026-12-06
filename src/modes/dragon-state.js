@@ -9,8 +9,19 @@ const { createDragonCheckpoint } = require('./dragon-checkpoint')
 const DIMENSIONS = ['overworld', 'nether', 'end']
 const STAGES = ['early', 'nether', 'stronghold', 'end', 'complete']
 const LIMIT = 1024 * 1024
+const VALUED_ITEM = /^minecraft:(?:(?:iron|golden|diamond|netherite|chainmail)_|shield$|bucket$|water_bucket$|lava_bucket$|bow$|crossbow$|trident$|elytra$|totem_of_undying$|diamond$|emerald$|ender_|blaze_)/
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const point = p => p && [p.x, p.y, p.z].every(Number.isFinite) ? { x: p.x, y: p.y, z: p.z } : null
+function inventorySummary (inv) {
+  if (inv?.known !== true || inv.uncertain || !Array.isArray(inv.items)) return null
+  let valuedCount = 0, totalCount = 0
+  for (const item of inv.items) {
+    if (!item || !(item.count > 0)) continue
+    totalCount += item.count
+    if (VALUED_ITEM.test(item.name ?? '')) valuedCount++
+  }
+  return { known: true, valuedCount, totalCount }
+}
 function initial () {
   return { stage: 'early', early: {}, nether: {}, stronghold: {}, end: {}, lastDimension: null, lastDeath: null, lastTransition: null, lastLife: null, recovery: null }
 }
@@ -31,7 +42,7 @@ function createDragonState ({ root, shared, getState, getLife = () => null, getW
     const deathId = Number.isSafeInteger(life.deathId) && life.deathId >= 0 ? life.deathId : null
     const dead = state.dead === true || life.dead === true || state.health === 0
     const fence = JSON.stringify([key, connectionId, state.startedAt, String(state.runtimeEntityId), deathId, dead, dimension, shared.dragonDimensionTransition?.sequence ?? 0])
-    return { key, dimension, connectionId, deathId, dead, fence, position: point(state.rawServerPosition ?? (state.positionSource !== 'client_prediction' && state.position)) }
+    return { key, dimension, connectionId, deathId, dead, fence, position: point(state.rawServerPosition ?? (state.positionSource !== 'client_prediction' && state.position)), inventory: inventorySummary(state.inventory) }
   }
   function store (env) {
     if (!env) return null
@@ -103,7 +114,23 @@ function createDragonState ({ root, shared, getState, getLife = () => null, getW
         const position = from?.position ?? (env.dead && env.dimension === dimension ? env.position : entry.lastPose?.dimension === dimension ? entry.lastPose.position : null)
         const at = from?.at ?? Date.now()
         const recent = current.lastDeath && current.lastDeath.stage === current.stage && at - current.lastDeath.at <= 15 * 60000
-        value = { ...current, lootRecovery: null, lastDeath: { stage: current.stage, at }, recovery: { fromStage: current.stage, dimension, position, deathId: env.deathId, cause: from?.cause ?? null, at, repeated: !!recent } }
+        let early = current.early
+        if (dimension === 'overworld' && position && (/lava/i.test(from?.cause ?? '') || position.y <= 0)) {
+          const site = { x: Math.floor(position.x), y: Math.floor(position.y), z: Math.floor(position.z), at }
+          const prevSites = (early?.lavaDeathSites ?? []).filter(d => at - d.at < 30 * 60000)
+          const nextSeen = Array.isArray(early?.lavaSeen)
+            ? early.lavaSeen.filter(p => !(Math.hypot(p.x - site.x, p.z - site.z) <= 32 && Math.abs(p.y - site.y) <= 16))
+            : early?.lavaSeen
+          const nextMine = early?.mine ? { ...early.mine } : undefined
+          if (nextMine) { delete nextMine.pond; delete nextMine.lavaHint }
+          early = {
+            ...early,
+            lavaDeathSites: [...prevSites, site].slice(-8),
+            ...(nextSeen ? { lavaSeen: nextSeen } : {}),
+            ...(nextMine ? { mine: nextMine } : {})
+          }
+        }
+        value = { ...current, early, lootRecovery: null, lastDeath: { stage: current.stage, at }, recovery: { fromStage: current.stage, dimension, position, deathId: env.deathId, cause: from?.cause ?? null, at, repeated: !!recent, deathInventory: entry.lastInventory ?? null } }
       }
       const transition = shared.dragonDimensionTransition
       if (transition && transition.connectionId === env.connectionId && transition.to === env.dimension && (current.lastTransition?.connectionId !== transition.connectionId || current.lastTransition?.sequence !== transition.sequence)) value = { ...value, lastTransition: structuredClone(transition) }
@@ -111,6 +138,7 @@ function createDragonState ({ root, shared, getState, getLife = () => null, getW
         await replace(entry, env, { ...value, lastDimension: env.dimension, lastLife: { connectionId: env.connectionId, deathId: env.deathId, dead: env.dead } })
       }
       if (!env.dead && env.position) entry.lastPose = { dimension: env.dimension, position: env.position }
+      if (!env.dead && env.inventory?.known === true) entry.lastInventory = env.inventory
       return true
     })
   }

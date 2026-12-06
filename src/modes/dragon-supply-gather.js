@@ -23,7 +23,7 @@ const { uncoverStone, walkStoneStand, hasStoneStand, stoneStands, canCollectBrok
 const { stoneFloor } = require('./stone-depth')
 const STONE_HEIGHTS = [0, 1, 2, -1], STONE_LOOK = 48
 const { mobRest } = require('./supply-mob-rest')
-const { collectObsidian } = require('./dragon-obsidian')
+const { collectObsidian, belowLavaSuppressed } = require('./dragon-obsidian')
 const { classifyObsidian, isFluid, standClearOfLava } = require('../actions/obsidian-mining-safety')
 
 const SOURCES = {
@@ -122,17 +122,23 @@ function buildToWood (ctx) {
 }
 
 // Lava sources received while obsidian is wanted, kept across lives in the expedition's record (at most 16, one per
-// 8 blocks). A source now received as anything else is dropped.
+// 8 blocks). A source now received as anything else is dropped, and sites near a recent lava death are excluded.
 function rememberLava (ctx, found) {
   const early = ctx.memory?.early
   if (!early) return []
+  const now = (ctx.now ?? Date.now)()
+  const deathSites = (early.lavaDeathSites ?? []).filter(d => now - d.at < 30 * 60000)
+  if (early.lavaDeathSites) early.lavaDeathSites = deathSites
+  const nearDeath = p => deathSites.some(d => Math.hypot(d.x - p.x, d.z - p.z) <= 32 && Math.abs(d.y - p.y) <= 16)
   const list = early.lavaSeen ??= []
   for (const p of found.slice(0, 8)) {
+    if (nearDeath(p)) continue
     if (list.some(q => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) <= 8)) continue
     list.push({ x: p.x, y: p.y, z: p.z })
     if (list.length > 16) list.shift()
   }
   for (let i = list.length - 1; i >= 0; i--) {
+    if (nearDeath(list[i])) { list.splice(i, 1); continue }
     const b = ctx.getBlock(list[i].x, list[i].y, list[i].z)
     if (b?.known === true && !lake(b)) list.splice(i, 1)
   }
@@ -442,8 +448,15 @@ async function collect (ctx, name) {
       // A lava under a lake is not gone over: the trips ended swimming, one source after another, and nothing was dug
       // down from the water (live 2026-12-06 02:44-02:53 JST, lava (15408,-60,11574) and others under the lake at y 62).
       const underWater = p => { for (let y = 40; y <= 100; y++) { const b = ctx.getBlock(p.x, y, p.z); if (b?.known === true && /^minecraft:(?:flowing_)?water$/.test(b.name ?? '')) return true } return false }
+      const now = (ctx.now ?? Date.now)()
+      const badLava = (ctx.memory.early.mine?.badLava ?? []).filter(p => p.until > now)
+      const deathSites = (ctx.memory.early.lavaDeathSites ?? []).filter(d => now - d.at < 30 * 60000)
+      const lavaAvoided = p =>
+        badLava.some(b => Math.hypot(b.x - p.x, b.z - p.z) <= 16 && Math.abs(b.y - p.y) <= 8) ||
+        deathSites.some(d => Math.hypot(d.x - p.x, d.z - p.z) <= 32 && Math.abs(d.y - p.y) <= 16) ||
+        belowLavaSuppressed(ctx, p)
       const far = !found.length && feet && seen
-        .filter(p => Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) > 24 && !underWater(p))
+        .filter(p => Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) > 24 && !underWater(p) && !lavaAvoided(p))
         .sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z))[0]
       if (far && typeof ctx.travelTo === 'function') {
         const key = `${far.x},${far.y},${far.z}`

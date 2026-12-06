@@ -11,8 +11,9 @@ const working = reason => ({ done: false, reason })
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const near = (p, q, range) => p && q && dist(p, q) <= range
 const hazards = /lava|fire|magma|cactus|campfire|wither_rose|powder_snow|sweet_berry|portal/
+const LAVA_RE = /^(?:minecraft:)?(?:flowing_)?lava$/
 const HAZARD_CAUSE = /outOfWorld|out_of_world|fell\.out|lava|void/i
-const WALK_BACK_M = 160, TRIP_ARRIVES_M = 24, MISS_MS = 20000
+const WALK_BACK_M = 160, TRIP_ARRIVES_M = 24, CLOSE_IN_MAX_DY = 24, MISS_MS = 20000
 // Dropped items age only while their chunk is simulated, near a player. The time counted against the five minutes is
 // the time the Bot was within LOADED_M of the site (or the first FIRST_MS after the death, while the site may still
 // tick); away from it they lie unaged, up to KEEP_MS. The kit of a death 130 m from the bed was given up at five
@@ -62,6 +63,28 @@ function emptyHanded (ctx, state) {
 }
 const itemCount = (state, name) => (state.inventory?.items ?? []).filter(i => i.name === name).reduce((sum, i) => sum + i.count, 0)
 
+function keepInventoryEnabled (ctx, state, recovery = null) {
+  const rules = ctx.runtime?.host?.()?.meta?.startGame?.gamerules
+  if (Array.isArray(rules) && rules.some(r => String(r?.name ?? '').toLowerCase() === 'keepinventory' && r?.value === true)) return true
+  if (state?.gameRules?.keepinventory === true || state?.gameRules?.keepInventory === true) return true
+  // If the Bot carried valued gear before dying and still carries valued gear right after respawn, nothing dropped.
+  if (recovery?.deathInventory?.valuedCount > 0 && state?.inventory?.known === true && !state.inventory.uncertain && !emptyHanded(ctx, state)) return true
+  return false
+}
+
+function isLavaDeath (ctx, info) {
+  if (!info) return false
+  if (HAZARD_CAUSE.test(info.cause ?? '')) return true
+  const pos = info.position
+  if (!pos || ![pos.x, pos.y, pos.z].every(Number.isFinite) || typeof ctx.getBlock !== 'function') return false
+  const fx = Math.floor(pos.x), fy = Math.floor(pos.y - 1.62 + 0.001), fz = Math.floor(pos.z)
+  const isLava = b => b?.known === true && (LAVA_RE.test(b.name ?? '') || (Array.isArray(b.extra) && b.extra.some(l => LAVA_RE.test(l?.name ?? ''))))
+  for (const [dx, dy, dz] of [[0, 0, 0], [0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+    if (isLava(ctx.getBlock(fx + dx, fy + dy, fz + dz))) return true
+  }
+  return false
+}
+
 // Opportunistic local pickup. Walking the already planned expedition route
 // may bring the Bot back near the drops; this never opens a portal or sends a
 // fresh loadout to explore an unknown death site.
@@ -70,7 +93,7 @@ async function recoverLoot (ctx, record) {
   const s = ctx.runtime.raw()
   const abandon = () => { record.lootRecovery = null; return { done: true } }
   const bare = emptyHanded(ctx, s), fit = bare ? s.health > 0 : s.health >= 16
-  if (!loot || !loot.position || loot.repeated || HAZARD_CAUSE.test(loot.cause ?? '') || !Number.isFinite(loot.at)) return abandon()
+  if (!loot || !loot.position || loot.repeated || !Number.isFinite(loot.at) || keepInventoryEnabled(ctx, s, record.recovery) || isLavaDeath(ctx, loot)) return abandon()
   const age = lootAge(loot, s.position)
   if (age > 5 * 60000) return abandon()
   // Dropped items last five minutes. A death site in the same dimension within WALK_BACK_M is walked back to while the
@@ -85,12 +108,14 @@ async function recoverLoot (ctx, record) {
     // the same way). Inside the trip's arrival distance, and after a trip that did not move the Bot, the last metres are
     // walked, or dug and built (player-build-walk.js), to within reach of the drops.
     const flat = Math.hypot(s.position.x - loot.position.x, s.position.z - loot.position.z)
+    const verticalGap = Math.abs(s.position.y - loot.position.y)
     const before = ctx.getFeet?.()
     if (flat > TRIP_ARRIVES_M) {
       try { await ctx.travelTo({ destination: { x: Math.floor(loot.position.x), z: Math.floor(loot.position.z) } }, { aborted: ctx.cancelled }) } catch { return abandon() }
       const after = ctx.getFeet?.()
       if (ctx.cancelled() || !before || !after || Math.hypot(after.x - before.x, after.z - before.z) >= 3) return working('死亡地点の落とし物を拾いに戻っています。')
     }
+    if (verticalGap > CLOSE_IN_MAX_DY) return abandon()
     if (!await closeIn(ctx, loot) && !ctx.cancelled()) {
       // A try that got nowhere counts once in MISS_MS: three looks two seconds apart are one try, not three.
       if (Date.now() - (loot.closeMissAt ?? 0) >= MISS_MS) { loot.closeMisses = (loot.closeMisses ?? 0) + 1; loot.closeMissAt = Date.now() }
@@ -142,7 +167,9 @@ async function recoverDragon (ctx, record) {
   const state = ctx.runtime.raw()
   if (ctx.cancelled() || state.dead || state.spawnPending || state.inventory?.known !== true || state.inventory.uncertain) return working('復帰後の位置と持ち物の受信を待っています。')
   if (!recovery.lootChecked) {
-    if (!recovery.repeated && recovery.position && !HAZARD_CAUSE.test(recovery.cause ?? '')) record.lootRecovery = { position: recovery.position, dimension: recovery.dimension, at: recovery.at, cause: recovery.cause }
+    if (!recovery.repeated && recovery.position && !keepInventoryEnabled(ctx, state, recovery) && !isLavaDeath(ctx, recovery)) {
+      record.lootRecovery = { position: recovery.position, dimension: recovery.dimension, at: recovery.at, cause: recovery.cause }
+    }
     recovery.lootChecked = true
   }
   if (record.lootRecovery && state.dimension === recovery.dimension) {

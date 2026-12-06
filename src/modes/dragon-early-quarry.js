@@ -4,6 +4,7 @@ const { createBuildWalk } = require('./player-build-walk')
 const { recordedFloors } = require('./player-tunnel-exit')
 const { standable } = require('./house/house-steps')
 const { low } = require('./low-block')
+const { standClearOfLava } = require('../actions/obsidian-mining-safety')
 
 const DEPTH = { raw_iron: 16, coal: 48, raw_gold: -16, redstone: -48, diamond: -48, obsidian: -55 }
 const DIRECTIONS = [[1, 0], [0, 1], [-1, 0], [0, -1]]
@@ -52,16 +53,6 @@ function safeToClear (get, p, { checkBelow = true } = {}) {
   return true
 }
 
-// Keep the stand isolated from any lava beside its floor or body.
-function standClearOfLava (get, stand) {
-  for (const dy of [-1, 0, 1]) {
-    for (const [dx, dz] of DIRECTIONS) {
-      if (isLava(get({ x: stand.x + dx, y: stand.y + dy, z: stand.z + dz }))) return false
-    }
-  }
-  return true
-}
-
 // Walk along dry walkable cells (including branch-mine bottom slabs) to the nearest
 // cell toward `target` that borders a full-block wall, so buildWalk does not start
 // trapped in the middle of a slab floor with NO_BUILD_ROUTE.
@@ -74,8 +65,7 @@ async function stepTowardWall (ctx, target) {
   const get = (x, y, z) => ctx.getBlock(x, y, z)
   const open = (x, y, z) => { const b = get(x, y, z); return b?.known === true && !b.extra?.length && !isFluid(b) && (air(b) || b.boundingBox === 'empty') }
   const floorOk = (x, y, z) => { const b = get(x, y, z); return b?.known === true && b.boundingBox === 'block' && !b.extra?.length && !isFluid(b) }
-  const canStand = (x, y, z) => floorOk(x, y - 1, z) && open(x, y, z) && open(x, y + 1, z) &&
-    DIRECTIONS.every(([dx, dz]) => !isLava(get(x + dx, y - 1, z + dz)) && !isLava(get(x + dx, y, z + dz)))
+  const canStand = (x, y, z) => floorOk(x, y - 1, z) && open(x, y, z) && open(x, y + 1, z) && standClearOfLava(get, { x, y, z })
   if (!canStand(fx, fy, fz)) return false
   const hasFullWall = (x, y, z) => DIRECTIONS.some(([dx, dz]) => {
     const b = get(x + dx, y - 1, z + dz)
@@ -201,6 +191,7 @@ async function coolLava (ctx, sources) {
     const origin = ctx.shared.playerHouse?.origin
     const now = (ctx.now ?? Date.now)()
     const bad = (checkpoint.badLava ?? []).filter(p => p.until > now)
+    const deathSites = (ctx.memory.early.lavaDeathSites ?? []).filter(p => now - p.at < 30 * 60000)
     const here0 = feetNow ? point(feetNow) : null
     const canCarve = typeof ctx.hands?.block === 'function'
     const allSources = [...sources]
@@ -218,6 +209,16 @@ async function coolLava (ctx, sources) {
     let best = null, bestTier = Infinity, bestScore = Infinity
     for (const lava of allSources) {
       if (!lake(get(lava)) || origin && distance(origin, lava) < 20 || !air(get({ ...lava, y: lava.y + 1 }))) continue
+      if (deathSites.some(d => Math.hypot(d.x - lava.x, d.z - lava.z) <= 24 && Math.abs(d.y - lava.y) <= 12)) continue
+      const belowLava = get({ x: lava.x, y: lava.y - 1, z: lava.z })
+      const solidBelow = belowLava?.known === true && belowLava.boundingBox === 'block' && !isLava(belowLava)
+      const bordersDryObsidian = DIRECTIONS.some(([dx, dz]) => {
+        const nb = get({ x: lava.x + dx, y: lava.y, z: lava.z + dz })
+        if (nb?.known !== true || nb.name !== 'minecraft:obsidian') return false
+        const underNb = get({ x: lava.x + dx, y: lava.y - 1, z: lava.z + dz })
+        return underNb?.known === true && !isLava(underNb)
+      })
+      const coolPriority = (solidBelow || bordersDryObsidian) ? 0 : 1
       for (const [dx, dz] of DIRECTIONS) {
         const bank = { x: lava.x + dx, y: lava.y, z: lava.z + dz }
         const stand = { x: lava.x + 2 * dx, y: lava.y + 2, z: lava.z + 2 * dz }
@@ -225,7 +226,7 @@ async function coolLava (ctx, sources) {
         const win = { ...bank, y: bank.y + 2 }
         if (bad.some(p => p.stand ? same(p.stand, stand) : distance(p, lava) <= 4)) continue
         if (!safeBank(get(bank)) || !air(get(water))) continue
-        if (!safeBank(get({ ...stand, y: stand.y - 1 })) || !standClearOfLava(get, stand)) continue
+        if (!safeBank(get({ ...stand, y: stand.y - 1 })) || !standClearOfLava(ctx.getBlock, stand)) continue
         const windowOpen = air(get(win))
         if (!windowOpen && !safeToClear(get, win, { checkBelow: false })) continue
         const standOpen = standable(ctx.getBlock, stand.x, stand.y, stand.z)
@@ -233,7 +234,7 @@ async function coolLava (ctx, sources) {
           (air(get(stand)) || safeToClear(get, stand)) &&
           (air(get({ ...stand, y: stand.y + 1 })) || safeToClear(get, { ...stand, y: stand.y + 1 }))
         if (!standOpen && !standCarvable) continue
-        const tier = !standOpen ? 2 : windowOpen ? 0 : 1
+        const tier = coolPriority * 4 + (!standOpen ? 2 : windowOpen ? 0 : 1)
         const score = here0 ? Math.hypot(stand.x - here0.x, stand.z - here0.z) + Math.abs(stand.y - here0.y) * 2 : 0
         if (tier < bestTier || (tier === bestTier && score < bestScore)) {
           bestTier = tier; bestScore = score
@@ -262,7 +263,7 @@ async function coolLava (ctx, sources) {
     return true
   }
   if (ctx.cancelled()) return true
-  const standSafe = standClearOfLava(get, pond.stand) && (pond.carve
+  const standSafe = standClearOfLava(ctx.getBlock, pond.stand) && (pond.carve
     ? safeBank(get({ ...pond.stand, y: pond.stand.y - 1 }))
     : standable(ctx.getBlock, pond.stand.x, pond.stand.y, pond.stand.z))
   if (!standSafe) {
@@ -286,7 +287,20 @@ async function coolLava (ctx, sources) {
     // Refill trips can end away from the basin. Approach the remembered *dry*
     // stand, never the source cell or the obsidian above the lava lake.
     let went = false
-    if (!pond.carve) {
+    const pathNearLava = () => {
+      const steps = Math.min(32, Math.max(1, Math.ceil(Math.hypot(pond.stand.x - here.x, pond.stand.y - here.y, pond.stand.z - here.z))))
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps
+        const cx = Math.round(here.x + (pond.stand.x - here.x) * t)
+        const cy = Math.round(here.y + (pond.stand.y - here.y) * t)
+        const cz = Math.round(here.z + (pond.stand.z - here.z) * t)
+        for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let dy = -2; dy <= 1; dy++) {
+          if (isLava(ctx.getBlock(cx + dx, cy + dy, cz + dz))) return true
+        }
+      }
+      return false
+    }
+    if (!pond.carve && !(typeof ctx.hands?.block === 'function' && pathNearLava())) {
       try {
         if (distance(here, pond.stand) > 16) went = await ctx.hands.approach(pond.stand, 10)
         else went = await ctx.hands.walk({ x: pond.stand.x + 0.5, y: pond.stand.y, z: pond.stand.z + 0.5 })
