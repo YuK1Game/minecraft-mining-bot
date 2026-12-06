@@ -77,7 +77,19 @@ async function rung (ctx,branch,y,{holdSneak=false}={}) {
       }
     }
   }
-  if(!solid(at(ctx,support))){const made=await fillCell(ctx,branch,support,'ladder_support');if(!received(made))return made}
+  if(!solid(at(ctx,support))){
+    let made=await fillCell(ctx,branch,support,'ladder_support')
+    // A wall cell over air whose only face is the ceiling above it is not placed from the shaft foot: the cell under it
+    // is filled from the floor first, then this one on top of it (live 2026-12-06 09:46-10:01 JST, (15361,-54,11501) over
+    // air at the lower shaft foot, 「MINE_FINISH_STAND_UNAVAILABLE」 for a quarter of an hour).
+    const under={x:support.x,y:support.y-1,z:support.z}
+    if(made?.code==='MINE_FINISH_STAND_UNAVAILABLE' && air(at(ctx,under)) && solid(at(ctx,{...under,y:under.y-1}))){
+      const base=await fillCell(ctx,branch,under,'ladder_support')
+      if(!received(base))return base
+      made=await fillCell(ctx,branch,support,'ladder_support')
+    }
+    if(!received(made))return made
+  }
   const installed = () => ladder(at(ctx, target)) && Number(value(at(ctx, target).properties?.facing_direction)) === shaft.ladder.face && solid(at(ctx, support))
   const pending = branch.pendingAction
   if (installed()) {
