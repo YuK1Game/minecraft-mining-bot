@@ -2802,8 +2802,8 @@ function buildRuntime (host, initialization) {
     if (!keepHazardEscape) {
       walker?.stop(reason)
       movement?.stop(reason)
+      if (!keepEngagement) input?.stop()
     }
-    if (!keepEngagement && !keepHazardEscape) input?.stop()
     crafting.cancel(reason)
     furnace.cancel(reason)
     chest.cancel(reason)
