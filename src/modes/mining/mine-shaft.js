@@ -475,17 +475,66 @@ async function repairMissingFromAbove (ctx, branch, openBottomY, missingOpen, pr
   return filled()
 }
 
-async function waitDescentLanding (ctx, targetY) {
+const DESCENT_LANDING_MS = 2500
+const DESCENT_POLL_MS = 50
+const DESCENT_SETTLE_Y = 0.05
+const DESCENT_CONFIRM_RETRY_MS = 100
+const DESCENT_CONFIRM_ATTEMPTS = 8
+const DESCENT_UNCONFIRMED_RETRY_MS = 2000
+
+const transientDescentConfirm = out => out?.code === 'MINE_POSITION_UNCONFIRMED' &&
+  (!out.detail || /^(?:off |moved |no proof (?:POSITION_NOT_FOUND|POSITION_TIMEOUT|POSITION_VERIFIER_BUSY|-))/.test(String(out.detail)))
+
+async function waitDescentLanding (ctx, targetY, deadline = null) {
   const sleep = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
   const now = ctx.now ?? Date.now
-  const deadline = now() + 2500
-  while (live(ctx) && now() < deadline) {
+  const limit = deadline ?? (now() + DESCENT_LANDING_MS)
+  let prevY = null
+  while (live(ctx) && now() < limit) {
     const feet = ctx.getFeet()
-    if (feet && Math.abs(feet.y - targetY) <= 0.15) return true
-    await sleep(50)
+    if (feet && Math.abs(feet.y - targetY) <= DESCENT_SETTLE_Y) {
+      if (prevY != null && Math.abs(feet.y - prevY) <= 0.002) return true
+      prevY = feet.y
+    } else {
+      prevY = feet?.y ?? null
+    }
+    const remaining = limit - now()
+    if (remaining <= 0) break
+    await sleep(Math.min(DESCENT_POLL_MS, remaining))
   }
   const feet = ctx.getFeet()
-  return !!feet && Math.abs(feet.y - targetY) <= 0.15
+  return !!feet && Math.abs(feet.y - targetY) <= DESCENT_SETTLE_Y
+}
+
+// Wait for the 1-block shaft descent to settle on the new floor and obtain a server position witness.
+// Previously `waitDescentLanding` returned as soon as `|feet.y - targetY| <= 0.15` (still mid-air or on the
+// exact tick the landing `player_auth_input` was queued), then called `confirmPosition` once; when the Realm
+// server had not yet processed that fall tick, `/testfor` answered `POSITION_NOT_FOUND`, which returned
+// `retry: { kind: 'position_changed' }` on the already-landed cell and stalled for LOOK_AGAIN_MS (20s) every
+// 1-15 rungs (live 2026-12-06 16:23 JST, shaft (15318,11382)).
+async function confirmDescentLanding (ctx, cellPos) {
+  const sleep = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
+  const now = ctx.now ?? Date.now
+  const to = centre(cellPos)
+  const deadline = now() + DESCENT_LANDING_MS
+  let last = null
+  for (let attempt = 0; attempt < DESCENT_CONFIRM_ATTEMPTS; attempt++) {
+    if (!live(ctx)) return stopped()
+    await waitDescentLanding(ctx, cellPos.y, deadline)
+    if (!live(ctx)) return stopped()
+    const landed = await ctx.minePorts.confirmPosition(to)
+    if (received(landed)) return landed
+    if (!live(ctx) || landed?.status === 'interrupted' || landed?.status === 'cancelled') return landed
+    last = landed
+    if (!transientDescentConfirm(landed) || now() >= deadline || attempt + 1 >= DESCENT_CONFIRM_ATTEMPTS) break
+    const remaining = deadline - now()
+    if (remaining <= 0) break
+    await sleep(Math.min(DESCENT_CONFIRM_RETRY_MS, remaining))
+  }
+  if (last?.code === 'MINE_POSITION_UNCONFIRMED') {
+    return { ...last, retry: { kind: 'time', ms: DESCENT_UNCONFIRMED_RETRY_MS } }
+  }
+  return last ?? blocked('MINE_POSITION_UNCONFIRMED', '直下掘り後の着地位置を確認します。', 'time')
 }
 
 // The entrance planned out of a hillside (mine-plan.js `entranceDig`, user 2026-12-02 22:57 JST): its rock and soil are
@@ -740,9 +789,7 @@ async function ensureShaft (ctx,branch,layer) {
         const dug=await digCell(ctx,branch,cellPos,'shaft_descent')
         if(!received(dug))return dug
         dugAny=true
-        await waitDescentLanding(ctx,y)
-        if(!live(ctx))return stopped()
-        const landed=await ctx.minePorts.confirmPosition(centre(cellPos))
+        const landed=await confirmDescentLanding(ctx,cellPos)
         if(!received(landed))return landed
         branch.shaft.dugDepth=y
         const sealed=await sealShaftSides(ctx,branch,y)

@@ -713,3 +713,50 @@ test('leaveMine from beside the lower shaft foot repairs missing bottom two rung
   assert.equal(w.getBlock(shaft.ladder.x, footY + 1, shaft.ladder.z).name, 'minecraft:ladder')
   assert.ok(Math.abs(w.feet().y - shaft.topY) <= 0.2, JSON.stringify(w.feet()))
 })
+
+// Live 2026-12-06 16:23 JST, shaft (15318,11382): after digging 1 block down, waitDescentLanding returned
+// at |feet.y - targetY| <= 0.15 and confirmPosition ran once; when the server had not yet applied the fall
+// tick, /testfor answered POSITION_NOT_FOUND and position_changed stalled for LOOK_AGAIN_MS (20s) every 1-15 rungs.
+test('shaft descent waits for vertical settle and retries transient POSITION_NOT_FOUND without stalling', async t => {
+  const w = createMineWorld(t), shaft = w.plan.shaft
+  const baseFeet = w.ctx.getFeet, origConfirm = w.ctx.runtime.mineConfirmPosition
+  let fallFrames = [], laggedCalls = 0
+  const witnessedAt68 = []
+  w.onMine(p => { if (p.y === 68 && p.x === shaft.ladder.x && p.z === shaft.ladder.z) fallFrames = [68.1, 68] })
+  w.ctx.getFeet = () => {
+    const f = baseFeet()
+    return fallFrames.length ? { ...f, y: fallFrames.shift() } : f
+  }
+  w.ctx.runtime.mineConfirmPosition = async (to, options) => {
+    if (Math.round(to.y) === 68) {
+      witnessedAt68.push(to.y)
+      if (++laggedCalls <= 2) return { serverConfirmed: false, reason: 'POSITION_NOT_FOUND' }
+    }
+    return origConfirm(to, options)
+  }
+  const out = await ensureShaft(w.ctx, w.branch, 'upper')
+  assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
+  assert.equal(w.branch.shaft.depth, 66)
+  assert.equal(laggedCalls, 3)
+  assert.ok(witnessedAt68.every(y => Math.abs(y - 68) <= 0.05), `confirmPosition must not fire mid-air: ${JSON.stringify(witnessedAt68)}`)
+})
+
+test('persistent POSITION_NOT_FOUND during shaft descent still blocks without skipping proof and uses timed retry', async t => {
+  const w = createMineWorld(t), shaft = w.plan.shaft
+  const origConfirm = w.ctx.runtime.mineConfirmPosition
+  let attempts = 0
+  w.ctx.runtime.mineConfirmPosition = async (to, options) => {
+    if (Math.round(to.y) === 69) {
+      attempts++
+      return { serverConfirmed: false, reason: 'POSITION_NOT_FOUND' }
+    }
+    return origConfirm(to, options)
+  }
+  const out = await ensureShaft(w.ctx, w.branch, 'upper')
+  assert.equal(out.status, 'blocked', JSON.stringify(out))
+  assert.equal(out.code, 'MINE_POSITION_UNCONFIRMED', JSON.stringify(out))
+  assert.equal(out.serverConfirmed, false)
+  assert.equal(out.retry?.kind, 'time')
+  assert.ok(attempts >= 2, `expected bounded retries before blocking, got ${attempts}`)
+  assert.notEqual(w.getBlock(shaft.ladder.x, 69, shaft.ladder.z).name, 'minecraft:ladder', 'must not place rung without server position confirmation')
+})
