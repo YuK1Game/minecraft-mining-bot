@@ -30,6 +30,7 @@ const { waterguardKeep } = require('./house/waterguard-carry')
 
 const HELD = '進まない目的を保留しています。場所・持ち物・接続が変わった時か、時間をおいて見直します。'
 const LET_GO_MS = 60000
+const ACTIVE_SUPPLY_TTL_MS = 15000
 const cell16 = feet => feet && Number.isFinite(feet.x) ? [feet.x, feet.y, feet.z].map(v => Math.floor(v / 16)).join(',') : '?'
 
 function createDragonRuntime (ports) {
@@ -91,7 +92,7 @@ function createDragonRuntime (ports) {
     if (rest.inside() && !recoverHealth) { judge(...says.restLeave(raw().health)); return rest.leave() }
     // From dusk the overworld part before the Nether goes home to its bed when
     // on the surface (not safely working underground in the branch mine) (dragon-night.js).
-    const inMine = dim === 'overworld' && require('./mining/mine-location').insideMine(ctx, record.early?.mine?.branch)
+    const inMine = dim === 'overworld' && require('./mining/mine-location').insideAnyMine(ctx, record)
     const recoveryBlocksNight = !!record.recovery && !record.recovery.gather
     if (dim === 'overworld' && record.stage === 'early' && !inMine && !recoveryBlocksNight && !record.lootRecovery && !rest.inside() && !(recoverHealth && ports.threatened())) {
       const night = await nightHome(ctx, { clock: () => runtime.travel?.()?.travelClock?.() })
@@ -167,13 +168,17 @@ function createDragonRuntime (ports) {
     }
     // Armour carried for an empty armour slot is worn before other work (dragon-wear.js).
     if (dim === 'overworld' && ctx.shared.mineArmedEntry === true && !ports.threatened()) await require('./dragon-wear').wearCarried(ctx)
+    // While actively fetching or gathering a supply item (or past the early base-building stage),
+    // do not let surface side chores (saplings, base lighting, plot-tree starts) preempt the work.
+    const supplyActive = Boolean(shared.mineFetch) ||
+      (shared.activeSupply != null && now() - Number(shared.activeSupply.at ?? 0) < ACTIVE_SUPPLY_TTL_MS)
     // Saplings and bone meal by the house, so its wood grows back; before the recovery, which ran for hours while the saplings stayed in the bag (dragon-saplings.js).
-    if (dim === 'overworld' && ctx.shared.mineArmedEntry === true && !ports.threatened()) {
+    if (dim === 'overworld' && record.stage === 'early' && !inMine && !supplyActive && ctx.shared.mineArmedEntry === true && !ports.threatened()) {
       const planting = await require('./dragon-saplings').plantSaplings(ctx)
       if (planting) return planting
     }
     // The surface round the house and the mine's entrance is lit until nothing there is dark (dragon-surface-light.js).
-    if (dim === 'overworld' && !inMine && !rest.inside() && !ports.threatened()) {
+    if (dim === 'overworld' && record.stage === 'early' && !inMine && !supplyActive && !rest.inside() && !ports.threatened()) {
       const lighting = await require('./dragon-surface-light').lightSurface(ctx, record)
       if (lighting) { judge('surface_light', '地上を松明で湧き潰しします', lighting.reason); return lighting }
     }
@@ -203,7 +208,7 @@ function createDragonRuntime (ports) {
     }
     // A tree that was begun is cut down to its last log before other work (dragon-tree.js); a tree standing over the
     // base's plot is begun here (house/waterguard-canopy.js).
-    if (dim === 'overworld' && !shared.playerTree && !ports.threatened()) {
+    if (dim === 'overworld' && record.stage === 'early' && !inMine && !supplyActive && !shared.playerTree && !ports.threatened()) {
       const crown = await plotTreeStep(ctx)
       if (crown) { judge(...says.tree(1)); return crown }
     }
@@ -286,7 +291,7 @@ function createDragonRuntime (ports) {
     const targets = require('./goal/stall-release').releaseAndSave(stepRecord, { now, save: value => state.save(value), running: () => expedition.busy() })
     const dropped = [stepRecord?.early?.gather && 'gather ' + stepRecord.early.gather.name, shared.dragonHomeWalk && 'homeWalk', shared.dragonHomeInner && 'homeInner', ...targets, letGo].filter(Boolean)
     unpin = true
-    delete shared.dragonHomeWalk; delete shared.dragonHomeInner
+    delete shared.dragonHomeWalk; delete shared.dragonHomeInner; delete shared.activeSupply
     return dropped.join('・')
   }, onStall: ({ code = 'NO_PROGRESS' } = {}) => {
     if (ledger.goal()?.key === 'early.base_finish') {

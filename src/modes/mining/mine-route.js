@@ -598,10 +598,10 @@ async function repairLadderRoute (ctx, branch, to, layer = null) {
     if (!received(laddered)) return laddered
     const inColumn = Math.floor(feet.x) === shaft.ladder.x && Math.floor(feet.z) === shaft.ladder.z
     const floorY = Math.floor(feet.y + 0.001)
-    if (inColumn && branch.shaft && floorY < (branch.shaft.depth ?? shaft.topY)) branch.shaft.depth = floorY
+    if (inColumn && branch.shaft && Object.isExtensible(branch.shaft) && !Object.isFrozen(branch.shaft) && floorY < (branch.shaft.depth ?? shaft.topY)) branch.shaft.depth = floorY
     return laddered
   }
-  if (layer) return require('./mine-shaft').ensureShaft(ctx, branch, layer)
+  if (layer && Object.isExtensible(branch)) return require('./mine-shaft').ensureShaft(ctx, branch, layer)
   return null
 }
 

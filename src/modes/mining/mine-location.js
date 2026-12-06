@@ -64,6 +64,13 @@ function mineLocation(ctx,branch){
   return { feet, inside: feet.y < plan.shaft.topY - 0.2 && undergroundCell(branch, feet, typeof ctx.getBlock === 'function' ? (x, y, z) => ctx.getBlock(x, y, z) : null) }
 }
 const insideMine=(ctx,branch)=>mineLocation(ctx,branch)?.inside===true
+function insideAnyMine (ctx, record = ctx.memory) {
+  const mine = record?.early?.mine
+  if (insideMine(ctx, mine?.branch)) return true
+  const fetched = ctx.shared?.mineFetch?.mine
+  if (fetched && fetched !== mine?.branch && insideMine(ctx, fetched)) return true
+  return (mine?.sites ?? []).some(site => site && site !== mine?.branch && site !== fetched && insideMine(ctx, site))
+}
 
 // Keep the entrance's walk cells and the shaft itself clear of temporary equipment.
 function reservedShaftCell (plan, cell) {
@@ -75,4 +82,4 @@ function reservedShaftCell (plan, cell) {
     position && sameColumn(position) && Math.abs(cell.y - position.y) <= 1)
 }
 
-module.exports={mineLocation,insideMine,reservedShaftCell}
+module.exports={mineLocation,insideMine,insideAnyMine,reservedShaftCell}

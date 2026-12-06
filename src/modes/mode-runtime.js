@@ -441,8 +441,8 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
       // broke into the cave over the branches and the Bot died there among zombies and skeletons. Both the trip and
       // the expedition's own climb (`ctx.climbUp`, used by the walk home: 17:52 JST from the storage room) ask here.
       const shaftFirst = async () => {
-        const mine = require('./mining/mine-controller'), { insideMine, mineLocation } = require('./mining/mine-location'), branch = ctx.memory?.early?.mine?.branch
-        if (!branch || !insideMine(ctx, branch)) {
+        const mine = require('./mining/mine-controller'), { insideAnyMine, mineLocation } = require('./mining/mine-location'), branch = ctx.memory?.early?.mine?.branch
+        if (!insideAnyMine(ctx, ctx.memory)) {
           const at = branch ? mineLocation(ctx, branch) : null
           if (at && at.feet.y < (branch.plan?.shaft?.topY ?? Infinity) - 2 && underCover(getBlock, where())) {
             const said = `${Math.floor(at.feet.x)},${Math.floor(at.feet.y)},${Math.floor(at.feet.z)}`
@@ -455,7 +455,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
         }
         delete shared.mineOutsideRiseSaid
         await mine.beforeSurfaceSupply(ctx)
-        return !insideMine(ctx, branch)
+        return !insideAnyMine(ctx, ctx.memory)
       }
       const travel = (input, options = {}) => {
         if (cancelled() || runtime.raw().dimension !== 'overworld') throw Error('地上の長距離移動は現世でのみ開始できます。')

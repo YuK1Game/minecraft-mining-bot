@@ -357,9 +357,17 @@ function createDragonSupplies (ctx) {
   const activeAcquire = new Map()
   async function acquire (requested, target = 1, options = {}) {
     const key = bare(requested)
+    const topLevel = activeAcquire.size === 0
     const leave = ctx.judge?.need?.(key, getInventory() ? held(key) : '?', target)
     activeAcquire.set(key, (activeAcquire.get(key) ?? 0) + 1)
-    try { return await gain(requested, target, options) } finally {
+    try {
+      const result = await gain(requested, target, options)
+      if (topLevel && ctx.shared) {
+        if (result?.done === true) delete ctx.shared.activeSupply
+        else if (!cancelled() && result?.noSource !== true) ctx.shared.activeSupply = { name: key, target, at: (ctx.now ?? Date.now)() }
+      }
+      return result
+    } finally {
       const left = (activeAcquire.get(key) ?? 1) - 1
       if (left > 0) activeAcquire.set(key, left)
       else activeAcquire.delete(key)
