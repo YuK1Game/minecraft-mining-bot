@@ -37,8 +37,10 @@ function foodReach (shared, { now = Date.now } = {}) {
   const entry = id => held[String(id)] ?? null
   // The source is not hunted from here: walked to once, or left alone.
   const given = id => (entry(id)?.count ?? 0) >= MISSES
-  // A source that already failed to reach once must not cancel a search trip when its short foraging cooldown expires.
-  const missed = id => (entry(id)?.count ?? 0) > 0
+  // A source that already failed to reach or chase once must not cancel a search trip when its short foraging cooldown expires.
+  const missed = id => (entry(id)?.count ?? 0) > 0 || (entry(id)?.chases ?? 0) > 0
+  const givenIds = () => Object.keys(held).filter(id => given(id))
+  const missedIds = () => Object.keys(held).filter(id => missed(id))
   // What a finished hunt says about its source. Returns the entry on the miss that gives it up.
   // `feet`: where the Bot stands after the hunt. A chase that ended nearer its source than the last one is
   // progress, not a miss: a hunt batch ends after a fixed number of steps, and an animal that walks off is closed
@@ -87,7 +89,7 @@ function foodReach (shared, { now = Date.now } = {}) {
     seen.count++
     return seen.count === MISSES ? seen : null
   }
-  return { given, missed, note, trip, walked, far, approached }
+  return { given, missed, givenIds, missedIds, note, trip, walked, far, approached }
 }
 
 module.exports = { foodReach, MISSES, CHASES, REST_MS, NEAR_M, HUNT_M, APPROACH_MS }

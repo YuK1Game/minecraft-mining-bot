@@ -9,8 +9,23 @@ const { velocityOf, leadPoint, offTrack, knockFrom, knocked, runOff, swingAt, st
 
 const PREY = new Set(['minecraft:cow', 'minecraft:pig', 'minecraft:sheep'])
 const AIR = new Set(['air', 'cave_air', 'void_air'])
-const PASSABLE = new Set([...AIR, 'short_grass', 'fern', 'deadbush', 'torch', 'leaf_litter'])
-const FLOOR = new Set(['grass_block', 'dirt', 'coarse_dirt', 'rooted_dirt', 'stone', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'andesite', 'diorite', 'granite', 'tuff', 'calcite', 'moss_block', 'sand', 'red_sand'])
+const PASSABLE = new Set([
+  ...AIR, 'short_grass', 'tall_grass', 'tallgrass', 'double_plant', 'fern', 'large_fern',
+  'short_dry_grass', 'tall_dry_grass', 'bush', 'deadbush', 'torch', 'leaf_litter',
+  'dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip',
+  'white_tulip', 'pink_tulip', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley',
+  'sunflower', 'lilac', 'rose_bush', 'peony', 'wildflowers', 'pink_petals',
+  'brown_mushroom', 'red_mushroom', 'wheat', 'carrots', 'potatoes', 'beetroots',
+  'snow_layer', 'glow_lichen'
+])
+const FLOOR = new Set([
+  'grass_block', 'dirt', 'coarse_dirt', 'rooted_dirt', 'podzol', 'mycelium', 'mud', 'packed_mud', 'clay',
+  'stone', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'andesite', 'diorite', 'granite', 'tuff', 'calcite',
+  'moss_block', 'sand', 'red_sand', 'sandstone', 'red_sandstone', 'terracotta', 'snow',
+  'stone_bricks', 'deepslate_bricks', 'smooth_stone',
+  'oak_planks', 'spruce_planks', 'birch_planks', 'jungle_planks', 'acacia_planks', 'dark_oak_planks', 'mangrove_planks', 'cherry_planks', 'pale_oak_planks',
+  'oak_log', 'spruce_log', 'birch_log', 'jungle_log', 'acacia_log', 'dark_oak_log', 'mangrove_log', 'cherry_log', 'pale_oak_log'
+])
 const HAZARD = /(?:water|lava|fire|cactus|magma|campfire|sweet_berry_bush|powder_snow|cobweb|wither_rose|pointed_dripstone|gravel$|concrete_powder$|anvil$)/
 const nameOf = value => String(value ?? '').replace(/^minecraft:/, '')
 const typeOf = entity => { const name = entity?.entityType ?? entity?.name; return typeof name === 'string' ? name.includes(':') ? name : `minecraft:${name}` : null }
@@ -29,6 +44,13 @@ function requestedTarget (value) {
   const valid = typeof value === 'number' ? Number.isSafeInteger(value) && value >= 0 : typeof value === 'bigint' ? value >= 0n : typeof value === 'string' && /^\d{1,20}$/.test(value)
   if (!valid || BigInt(value) > 18446744073709551615n) throw new ForagingError('食料の対象IDは観測済みの非負整数で指定してください。', 'INVALID_TARGET_ID')
   return String(BigInt(value))
+}
+
+function normalizeExcluded (value) {
+  if (!value) return null
+  const items = value instanceof Set ? [...value] : Array.isArray(value) ? value : null
+  if (!items || !items.length) return null
+  return new Set(items.map(id => String(id)))
 }
 
 class ForagingError extends Error {
@@ -88,9 +110,9 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
     const validId = typeof id === 'bigint' ? id >= 0n : typeof id === 'number' ? Number.isSafeInteger(id) && id >= 0 : typeof id === 'string' && /^\d+$/.test(id)
     return entity && validId && entity.positionKnown === true && finite(entity.position) && dimension(entity.dimension) === dimension(state.dimension) && entity.protected !== true && entity.natural !== false && entity.owned !== true && entity.tamed !== true && entity.isTamed !== true && entity.owner == null && entity.ownerId == null && entity.ownerUniqueId == null
   }
-  function choose (observation, { targetRuntimeId = null, collectionOrigin = null } = {}) {
+  function choose (observation, { targetRuntimeId = null, collectionOrigin = null, excluded = null } = {}) {
     const { state, actors } = observation
-    const available = actors.filter(entity => supported(entity, state) && spatial(state.position, entity.position) <= 96 && (history.get(String(idOf(entity)))?.blockedUntil ?? 0) <= clock())
+    const available = actors.filter(entity => supported(entity, state) && spatial(state.position, entity.position) <= 96 && (history.get(String(idOf(entity)))?.blockedUntil ?? 0) <= clock() && (targetRuntimeId !== null || !excluded || !excluded.has(String(idOf(entity)))))
     const eligible = targetRuntimeId === null ? available : available.filter(entity => String(idOf(entity)) === targetRuntimeId)
     const drops = eligible.filter(entity => entity.kind === 'item' && isSupportedFood(entity.name, state) && entity.count > 0 && (!collectionOrigin || spatial(entity.position, collectionOrigin) <= 8))
     const prey = eligible.filter(entity => !collectionOrigin && entity.kind === 'mob' && (PREY.has(typeOf(entity)) || typeOf(entity) === 'minecraft:chicken' && resourceMinHealth(state) === 0 && entity.isBaby !== true && entity.baby !== true && entity.uniqueId != null) && entity.alive === true && entity.hostile !== true && entity.isNpc !== true && typeof entity.username !== 'string' && !entity.customName && !entity.nameTag)
@@ -106,16 +128,17 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
   function targetPin (selected) {
     return { runtimeId: String(idOf(selected.entity)), uniqueId: selected.entity.uniqueId == null ? null : String(selected.entity.uniqueId), kind: selected.kind, name: selected.kind === 'prey' ? typeOf(selected.entity) : selected.entity.name, lastPosition: copy(selected.entity.position), terminalObserved: false }
   }
-  function retainedPrey (observation) {
+  function retainedPrey (observation, excluded = null) {
     const scope = preyScope(observation.state), memo = continuation
     if (!scope || memo?.scope !== scope) return null
+    if (excluded?.has(memo.pin.runtimeId)) return null
     const selected = choose(observation, { targetRuntimeId: memo.pin.runtimeId })
     return selected?.kind === 'prey' && String(selected.entity.uniqueId) === memo.pin.uniqueId && typeOf(selected.entity) === memo.pin.name ? selected : null
   }
-  function initialChoice (observation, requestedId = null) {
-    const selected = choose(observation, { targetRuntimeId: requestedId })
+  function initialChoice (observation, requestedId = null, excluded = null) {
+    const selected = choose(observation, { targetRuntimeId: requestedId, excluded })
     if (requestedId !== null || selected?.kind === 'drop') return selected
-    return retainedPrey(observation) ?? selected
+    return retainedPrey(observation, excluded) ?? selected
   }
   function rememberPrey (run, observation, pin) {
     if (!run.automatic || pin.kind !== 'prey' || pin.terminalObserved) return
@@ -128,8 +151,9 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
   function preview (options = {}) {
     try {
       const targetRuntimeId = requestedTarget(options?.targetRuntimeId)
+      const excluded = normalizeExcluded(options?.excludeRuntimeIds)
       const observation = observe()
-      const selected = initialChoice(observation, targetRuntimeId)
+      const selected = initialChoice(observation, targetRuntimeId, excluded)
       if (targetRuntimeId !== null && !selected) throw new ForagingError('指定された食料源は未観測・不適格・除外中です。別の動物へは切り替えません。', 'FORAGING_TARGET_UNAVAILABLE')
       if (options.stockpile !== true && foodCount(observation.state)) return { ready: false, code: 'FOOD_ALREADY_AVAILABLE', recommendation: 'eat' }
       if (!selected) return { ready: false, code: 'NO_KNOWN_FOOD_SOURCE', capability: 'food_source_observation', errors: ['観測済みの対応食料か、保護されていない牛・豚・羊が必要です。'] }
@@ -139,13 +163,13 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
   function chooseForRun (run, observation) {
     if (run.automatic && run.continuationScope !== null && preyScope(observation.state) !== run.continuationScope) { continuation = null; throw new ForagingError('食料源の継続中に現在の接続・生存回が変わりました。', 'SESSION_CHANGED') }
     if (run.automatic && !run.pin?.terminalObserved) {
-      const available = choose(observation)
+      const available = choose(observation, { excluded: run.excluded })
       if (available?.kind === 'drop') { continuation = null; run.pin = null; return available }
-      if (run.pin && (history.get(run.pin.runtimeId)?.blockedUntil ?? 0) > clock()) { continuation = null; run.pin = null }
+      if (run.pin && ((history.get(run.pin.runtimeId)?.blockedUntil ?? 0) > clock() || run.excluded?.has(run.pin.runtimeId))) { continuation = null; run.pin = null }
     }
     const pin = run.pin
     if (!pin) {
-      const selected = choose(observation)
+      const selected = choose(observation, { excluded: run.excluded })
       if (run.automatic && selected?.kind === 'prey') { run.pin = targetPin(selected); rememberPrey(run, observation, run.pin) }
       return selected
     }
@@ -204,11 +228,14 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
       const finalDistance = horizontal(point, target)
       if (kind === 'drop' && distance <= 10 && (finalDistance > 0.8 || target.y < y - 0.35 || target.y > y + 2.05)) continue
       if (distance > 3 && finalDistance > distance - 0.4) continue
-      points.push({ position: point, score: finalDistance + travel * 0.08 + Math.abs(y - foot) * 0.3 })
+      points.push({ position: point, score: finalDistance + Math.abs(y - target.y) * 0.8 + travel * 0.08 + Math.abs(y - foot) * 0.1 })
     } }
     if (distance <= 10) {
       if (kind === 'drop') for (const [x, z] of [[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4], [0.4, 0.4], [0.4, -0.4], [-0.4, 0.4], [-0.4, -0.4]]) add(target.x + x, target.z + z)
-      else for (const r of [1.3, 1.8, 0.8]) for (const side of [0, -0.6, 0.6]) add(target.x - direction.x * r - direction.z * side, target.z - direction.z * r + direction.x * side)
+      else {
+        add(target.x, target.z)
+        for (const r of [0.6, 1.1, 1.5]) for (const side of [0, -0.6, 0.6]) add(target.x - direction.x * r - direction.z * side, target.z - direction.z * r + direction.x * side)
+      }
     }
     for (const amount of [10, 8, 6, 4, 2]) for (const side of [0, -2, 2, -4, 4]) {
       const travel = Math.min(amount, Math.max(0.5, distance - 1.5))
@@ -268,7 +295,7 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
     if (physics?.onGround === false || physics?.isInWater === true || physics?.isInLava === true) return false
     const feet = position.y - 1.62
     const level = Math.round(feet)
-    return Math.abs(feet - level) <= 1e-4 && safeStance({ x: position.x, y: level, z: position.z })
+    return Math.abs(feet - level) <= 1e-3 && safeStance({ x: position.x, y: level, z: position.z })
   }
   function correctionEvidence (before, current, startedAt) {
     const previous = rawPose(before)
@@ -329,7 +356,7 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
             // A correction can arrive while the local pose is still settling.
             // Give fresh, genuinely supported state a short bounded chance to
             // arrive; recheck threats and the original deadline on every wait.
-            for (let n = 0; n < 10 && !freshCorrection(before, observed.state, startedAt); n++) {
+            for (let n = 0; n < 16 && !freshCorrection(before, observed.state, startedAt); n++) {
               await pause(run, 50)
               observed = check(run)
             }
@@ -384,18 +411,19 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
     entry.failures++; entry.blockedUntil = clock() + milliseconds; entry.reason = reason
     if (continuation?.pin.runtimeId === String(idOf(entity))) continuation = null
   }
-  async function execute ({ targetRuntimeId, stockpile = false, maxSteps = BATCH, maxHits = BATCH, timeoutMs = 30000 } = {}, { signal } = {}) {
+  async function execute ({ targetRuntimeId, stockpile = false, maxSteps = BATCH, maxHits = BATCH, timeoutMs = 30000, excludeRuntimeIds = null } = {}, { signal } = {}) {
     if (active) throw new ForagingError('前の食料探しが進行中です。', 'BUSY')
     if (!Number.isInteger(maxSteps) || maxSteps < 0 || maxSteps > MAX_BATCH || !Number.isInteger(maxHits) || maxHits < 0 || maxHits > MAX_BATCH || !Number.isFinite(timeoutMs) || timeoutMs < 100 || timeoutMs > 30000) throw new ForagingError(`食料探しは30秒、移動${MAX_BATCH}回・攻撃${MAX_BATCH}打以内です。`, 'INVALID_LIMIT')
     const requestedId = requestedTarget(targetRuntimeId)
+    const excluded = normalizeExcluded(excludeRuntimeIds)
     let initial
     try { initial = observe() } catch (error) { continuation = null; throw error }
-    if (requestedId !== null && requestedId !== continuation?.pin.runtimeId || !retainedPrey(initial)) continuation = null
-    const initialTarget = initialChoice(initial, requestedId)
+    if (requestedId !== null && requestedId !== continuation?.pin.runtimeId || !retainedPrey(initial, excluded)) continuation = null
+    const initialTarget = initialChoice(initial, requestedId, excluded)
     if (requestedId !== null && !initialTarget) throw new ForagingError('指定された食料源は未観測・不適格・除外中です。', 'FORAGING_TARGET_UNAVAILABLE')
     if (!stockpile && foodCount(initial.state)) return { ok: true, phase: 'observed', foodAvailable: true, foodGained: 0, collected: false, serverConfirmed: true, reason: '対応食料を既に持っています。食事を優先してください。' }
     const controller = new AbortController()
-    const run = { controller, signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal, baseline: initial.state, initialFood: foodCount(initial.state), deadline: clock() + timeoutMs, maxSteps, correctionBudgetExhausted: false, attempted: new Set(), moved: false, predicted: false, cleanup: null }
+    const run = { controller, signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal, baseline: initial.state, initialFood: foodCount(initial.state), deadline: clock() + timeoutMs, maxSteps, correctionBudgetExhausted: false, attempted: new Set(), moved: false, predicted: false, cleanup: null, excluded }
     run.automatic = requestedId === null; run.continuationScope = preyScope(initial.state)
     run.pin = initialTarget && (requestedId !== null || initialTarget.kind === 'prey') ? targetPin(initialTarget) : null
     active = run
