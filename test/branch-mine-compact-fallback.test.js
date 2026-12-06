@@ -1,6 +1,10 @@
 'use strict'
-
-const test = require('node:test')
+// Each planner fallback run takes about 10 s here (three or more times that on the Windows runner), so this file runs
+// as 3 processes: itself and its part files (branch-mine-compact-fallback.partN.test.js), each keeping every 3rd test.
+const { test: register } = require('node:test')
+const PARTS = 3, PART = Number(globalThis.testFilePart ?? 0)
+let ordinal = 0
+const test = (...args) => (ordinal++ % PARTS === PART ? register(...args) : undefined)
 const assert = require('node:assert/strict')
 const { createWorld } = require('../src/host/world')
 const { planMine, PLAN_RULES } = require('../src/modes/mining/mine-plan')
@@ -37,7 +41,7 @@ function deepWorld () {
   return { world, getState: () => structuredClone(current), put }
 }
 
-test('diamond request falls back to lower-only when upper levels are blocked by water/cobblestone', { timeout: 30000 }, async () => {
+test('diamond request falls back to lower-only when upper levels are blocked by water/cobblestone', { timeout: 90000 }, async () => {
   assert.ok(PLAN_RULES >= 12)
   const f = deepWorld()
   // Fill every upper candidate height (Y16/32/48) around the centre with non-natural cobblestone
@@ -62,7 +66,7 @@ test('diamond request falls back to lower-only when upper levels are blocked by 
   assert.deepEqual(shaftVoids(out.plan, p => f.world.getBlock(p.x, p.y, p.z)), [])
 })
 
-test('diamond request finds a compact safe mine near observed diamond when caves and past workings block 128x128 and 64x64', { timeout: 30000 }, async () => {
+test('diamond request finds a compact safe mine near observed diamond when caves and past workings block 128x128 and 64x64', { timeout: 90000 }, async () => {
   const f = deepWorld()
   // Put caves under the immediate origin +/- 10 area and cobblestone workings across Y=-55 near origin,
   // leaving a safe pocket around (20, -54, 0) with a single observed diamond ore.
@@ -82,7 +86,7 @@ test('diamond request finds a compact safe mine near observed diamond when caves
   assert.deepEqual(shaftVoids(out.plan, p => f.world.getBlock(p.x, p.y, p.z)), [])
 })
 
-test('compact diamond fallback never plans adjacent to lava', { timeout: 30000 }, async () => {
+test('compact diamond fallback never plans adjacent to lava', { timeout: 90000 }, async () => {
   const f = deepWorld()
   // Block all of Y=-55..-52 with cobblestone except around a diamond ore that has lava right beside it.
   for (let x = -40; x <= 40; x++) for (let z = -40; z <= 40; z++) {
