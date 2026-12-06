@@ -352,10 +352,11 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     // then reads the old hand (real Realm 07:01 JST: refused with the wooden
     // pickaxe selected).
     try {
-      const moved = await operations.inventory.equip(item.slot)
+      const equipFn = typeof operations.inventory.equipForMining === 'function' ? operations.inventory.equipForMining : operations.inventory.equip
+      const moved = await equipFn(item.slot)
       if (moved?.phase !== 'completed') return false
-      // Already in the hand: nothing was swapped and nothing is waited for.
-      if (moved.selectedSlotChanged === false && moved.slot === moved.sourceSlot) return true
+      // Already in the hand without a fresh hotbar selection packet: nothing was swapped or sent.
+      if (moved.selectedSlotChanged === false && moved.slot === moved.sourceSlot && moved.selectionSent !== true) return true
     } catch (error) { return refused(error) }
     await sleep(250)
     return true

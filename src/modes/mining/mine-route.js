@@ -10,6 +10,89 @@ const { underCover } = require('../player-surface')
 const same=(a,b)=>a.x===b.x && a.z===b.z
 const MAX_COVERED_DY = 12, MAX_SURFACE_DY = 48
 const FLANK_DIST = 32, FLANK_REACHED_M = 24, FLANK_TRIES = 3, FLANK_WINDOW_MS = 5 * 60000
+const UNDERGROUND_REENTRY_MIN_DEPTH = 16, UNDERGROUND_REENTRY_RADIUS = 32, UNDERGROUND_REENTRY_DY = 12, UNDERGROUND_REENTRY_LEG = 10
+
+// When already underground outside the mine (e.g. after exploring a lava cave at Y-51 for obsidian),
+// walk or build-walk directly back into a nearby opened corridor/shaft stand on a matching layer
+// instead of demanding a surface route to the entrance 120+ blocks above.
+async function reenterUnderground (ctx, branch, before, to) {
+  const start = ctx.getFeet()
+  const plan = branch?.plan
+  if (!start || !plan || start.y >= to.y - UNDERGROUND_REENTRY_MIN_DEPTH) return null
+  if (typeof ctx.getBlock !== 'function' || typeof ctx.hands?.walk !== 'function') return null
+  const layers = Array.isArray(plan.layers) ? plan.layers : []
+  const candidates = []
+  for (const layer of layers) {
+    if (!Number.isFinite(layer?.y) || Math.abs(layer.y - start.y) > UNDERGROUND_REENTRY_DY) continue
+    let stands
+    try { stands = layerStands(ctx, plan, layer.id) } catch { continue }
+    for (const stand of stands.values()) {
+      const dist = Math.hypot(stand.x - start.x, stand.z - start.z)
+      if (dist > UNDERGROUND_REENTRY_RADIUS) continue
+      candidates.push({ stand, dist, dy: Math.abs(stand.y - start.y) })
+    }
+  }
+  if (!candidates.length) return null
+  candidates.sort((a, b) => (a.dist + a.dy * 1.5) - (b.dist + b.dy * 1.5))
+  const seen = new Set()
+  const targets = []
+  for (const c of candidates) {
+    const id = `${Math.floor(c.stand.x)},${Math.floor(c.stand.y)},${Math.floor(c.stand.z)}`
+    if (seen.has(id)) continue
+    seen.add(id)
+    targets.push(c)
+    if (targets.length >= 3) break
+  }
+  for (const { stand, dist } of targets) {
+    if (!live(ctx, before)) return stopped()
+    const goalCell = { x: Math.floor(stand.x), y: Math.floor(stand.y + 0.05), z: Math.floor(stand.z) }
+    try {
+      if (dist <= 16) await ctx.hands.walk(stand)
+      else if (typeof ctx.hands?.approach === 'function') await ctx.hands.approach(goalCell, 6)
+    } catch {}
+    if (!live(ctx, before)) return stopped()
+    if (insideMine(ctx, branch)) {
+      if (ctx.shared?.mineEntryFlank) delete ctx.shared.mineEntryFlank
+      return { ...results.completed('MINE_INSIDE'), serverConfirmed: true }
+    }
+    const afterWalk = ctx.getFeet()
+    if (afterWalk && Math.hypot(afterWalk.x - stand.x, afterWalk.z - stand.z) <= dist - 2) {
+      return results.partial('MINE_REENTRY_APPROACHED', { detail: '地下から採掘場の開通済み坑道へ戻っています。' })
+    }
+    if (typeof ctx.hands?.block === 'function') {
+      const here = afterWalk ?? start
+      const hereX = Math.floor(here.x), hereZ = Math.floor(here.z)
+      const span = Math.hypot(goalCell.x - hereX, goalCell.z - hereZ)
+      const buildTarget = span > UNDERGROUND_REENTRY_LEG
+        ? {
+            x: Math.round(hereX + (goalCell.x - hereX) * (UNDERGROUND_REENTRY_LEG / span)),
+            y: Math.abs(here.y - goalCell.y) <= 3 ? goalCell.y : Math.floor(here.y + 0.05),
+            z: Math.round(hereZ + (goalCell.z - hereZ) * (UNDERGROUND_REENTRY_LEG / span))
+          }
+        : goalCell
+      const build = createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+      try {
+        await build(buildTarget, {
+          done: p => span > UNDERGROUND_REENTRY_LEG
+            ? Math.hypot(p.x - buildTarget.x, p.z - buildTarget.z) <= 1.5 && Math.abs(p.y - buildTarget.y) <= 2
+            : (p.x === goalCell.x && p.z === goalCell.z && Math.abs(p.y - goalCell.y) <= 1),
+          aborted: () => !live(ctx, before),
+          limits: { allowShaft: false, pad: 6, rise: 4, maxNodes: 3000, maxMs: 800, greed: 6 }
+        })
+      } catch {}
+      if (!live(ctx, before)) return stopped()
+      if (insideMine(ctx, branch)) {
+        if (ctx.shared?.mineEntryFlank) delete ctx.shared.mineEntryFlank
+        return { ...results.completed('MINE_INSIDE'), serverConfirmed: true }
+      }
+      const afterBuild = ctx.getFeet()
+      if (afterBuild && Math.hypot(afterBuild.x - stand.x, afterBuild.z - stand.z) <= dist - 2) {
+        return results.partial('MINE_REENTRY_APPROACHED', { detail: '地下から採掘場の開通済み坑道へ戻っています。' })
+      }
+    }
+  }
+  return null
+}
 
 // Candidate points on other sides of the mine entrance when a steep cliff blocks climbing from the current side.
 function entryFlankPoint (to, local, attempt) {
@@ -82,8 +165,14 @@ async function enterMine(ctx,branch){
     if (!left) return noRoute('家の扉から外へ出られませんでした。')
   }
   const start = ctx.getFeet()
-  if (start && start.y < to.y - 3 && typeof ctx.climbUp === 'function' && (typeof ctx.getBlock !== 'function' || covered(start))) {
-    try { await ctx.climbUp() } catch {}
+  const reentered = await reenterUnderground(ctx, branch, before, to)
+  if (reentered) return reentered
+  const deepUnderground = !!start && start.y < to.y - MAX_SURFACE_DY
+  if (start && start.y < to.y - 3 && (typeof ctx.climbUp === 'function' || deepUnderground && typeof ctx.rise === 'function') && (typeof ctx.getBlock !== 'function' || covered(start) || deepUnderground)) {
+    try {
+      if (deepUnderground && !covered(start) && typeof ctx.rise === 'function') await ctx.rise()
+      else if (typeof ctx.climbUp === 'function') await ctx.climbUp()
+    } catch {}
     if (!live(ctx, before)) return stopped()
   }
   // Supply work can end well beyond the local approach and build budgets.

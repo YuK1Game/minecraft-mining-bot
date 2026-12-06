@@ -68,7 +68,7 @@ function overlapsPlayer (block, position, conservative = false) {
   return block.x < position.x + 0.3 && block.x + 1 > position.x - 0.3 && block.z < position.z + 0.3 && block.z + 1 > position.z - 0.3 && block.y < top && block.y + 1 > bottom
 }
 
-function createInteractions ({ client, getState, world, crafting, getInput, version = '1.26.60', timeoutMs = 8000, onInventory = () => {}, allocateLegacyId, onUncertain = () => {} }) {
+function createInteractions ({ client, getState, world, crafting, getInput, version = '1.26.60', timeoutMs = 8000, onInventory = () => {}, allocateLegacyId, onUncertain = () => {}, onSelectionSent = null }) {
   if (version !== '1.26.60') throw new Error('設置・使用操作は1.26.60専用です。')
   if (typeof client?.queue !== 'function' || typeof getState !== 'function' || typeof crafting?.rawItem !== 'function' || typeof crafting?.snapshot !== 'function' || typeof crafting?.applyPacket !== 'function' || typeof getInput !== 'function') throw new Error('設置・使用操作には接続、持ち物、入力の取得機能が必要です。')
   if (allocateLegacyId !== undefined && typeof allocateLegacyId !== 'function') throw new Error('allocateLegacyIdは関数で指定してください。')
@@ -125,6 +125,7 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
     const state = session(bedRequest === true && pending?.plan.expectedBlock === 'minecraft:bed' && ['place', 'bed_use'].includes(pending.kind))
     const raw = slotItem(slot)
     client.queue('mob_equipment', { runtime_entity_id: BigInt(state.runtimeEntityId), item: raw, slot, selected_slot: slot, window_id: 'inventory' })
+    if (typeof onSelectionSent === 'function') { try { onSelectionSent(slot) } catch {} }
     selected = { requestedSlot: slot, confirmedSlot: null }
     // A local hotbar selection has no guaranteed server echo. Keep it requested
     // until a server packet or successful item use confirms the relevant state.

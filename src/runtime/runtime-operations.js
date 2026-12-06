@@ -848,6 +848,12 @@ function createRuntimeOperations (rt) {
         if (result.serverConfirmed) rt.host.shared.equipment = null
         return result
       },
+      equipForMining: async (slot, options) => {
+        rt.requireIdle()
+        const result = await rt.inventory.equipForMining(slot, options)
+        if (result.serverConfirmed || result.selectionSent) rt.host.shared.equipment = null
+        return result
+      },
       // Throwing a held stack away (player mode, no chest and no wood).
       discard: (slot, count) => { rt.requireIdle(); return rt.armor.discard(slot, count) }
     },

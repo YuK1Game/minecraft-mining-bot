@@ -173,3 +173,137 @@ test('collectObsidian prioritizes solid-below obsidian, walks to safe elevated s
   assert.equal(postWalks.length, 0, 'must never walk into a fluid-adjacent broken obsidian cell')
   assert.ok(findObsidianStands(getBlock, { x: 10, y: -55, z: 10 }, classifyObsidian(getBlock, { x: 10, y: -55, z: 10 }), feet).length > 0)
 })
+
+test('collectObsidian uses equipForMining to sync server hand to diamond pickaxe before mining and refuses iron hand', async () => {
+  const cells = new Map([
+    ['10,-55,10', block('obsidian', 'block', {}, 101)],
+    ['11,-55,10', block('deepslate', 'block')]
+  ])
+  const { getBlock } = makeWorld(cells)
+  const feet = { x: 11.5, y: -54, z: 10.5 }
+  const ironPick = { name: 'minecraft:iron_pickaxe', slot: 0, count: 1, durabilityKnown: true, durabilityRemaining: 120 }
+  const diamondPick = { name: 'minecraft:diamond_pickaxe', slot: 2, count: 1, durabilityKnown: true, durabilityRemaining: 200 }
+  const items = [ironPick, diamondPick]
+  let selectedSlot = 0
+  const equipCalls = []
+  const mined = []
+
+  const ctx = {
+    shared: {},
+    now: () => 1000,
+    sleep: async () => {},
+    cancelled: () => false,
+    log: () => {},
+    getBlock,
+    getFeet: () => feet,
+    runtime: {
+      inventory: () => ({ known: true, items }),
+      raw: () => ({ dimension: 'overworld', selectedSlot, rawSelectedSlot: selectedSlot, heldItem: items.find(i => i.slot === selectedSlot) ?? null })
+    },
+    operations: {
+      inventory: {
+        equip: async () => { throw new Error('expected equipForMining instead of equip') },
+        equipForMining: async slot => {
+          equipCalls.push(slot)
+          selectedSlot = slot
+          return { phase: 'completed', slot, sourceSlot: slot, selectionSent: true }
+        }
+      }
+    },
+    hands: {
+      walk: async () => true,
+      canMine: () => selectedSlot === 2,
+      mine: async target => {
+        assert.equal(selectedSlot, 2, 'must hold diamond pickaxe when mining obsidian')
+        mined.push(target)
+        cells.set(`${target.x},${target.y},${target.z}`, block('cave_air', 'empty', {}, 0))
+        items.push({ name: 'minecraft:obsidian', slot: 3, count: 1 })
+        return true
+      }
+    }
+  }
+
+  const rested = cellRest(ctx.shared, 'overworld', { now: ctx.now })
+  const acted = await collectObsidian(ctx, { rested, skip: () => false })
+  assert.equal(acted, true)
+  assert.ok(equipCalls.length >= 2 && equipCalls.every(slot => slot === 2))
+  assert.equal(mined.length, 1)
+
+  // If equip leaves an iron pickaxe in hand, collectObsidian must abort instead of breaking obsidian with iron.
+  selectedSlot = 0
+  cells.set('10,-55,10', block('obsidian', 'block', {}, 102))
+  ctx.operations.inventory.equipForMining = async () => ({ phase: 'completed', slot: 0, sourceSlot: 0, selectionSent: true })
+  const actedBad = await collectObsidian(ctx, { rested, skip: () => false })
+  assert.equal(actedBad, false)
+  assert.equal(mined.length, 1)
+})
+
+test('enterMine from deep underground (Y-51) reenters a nearby opened mine layer or rises even when cave ceiling is unreceived', async () => {
+  const { enterMine } = require('../src/modes/mining/mine-route')
+  const scope = { profile: 'test', realmId: 'one', dimension: 'overworld' }
+  const plan = {
+    version: 1,
+    id: 'deep-mine',
+    scope,
+    segments: [],
+    site: { anchor: { x: 0, z: 0 }, direction: 'east', length: 32, width: 16 },
+    shaft: {
+      topY: 101,
+      bottomY: -55,
+      approach: { x: 0.5, y: 101, z: 0.5 },
+      columns: [{ x: 0, z: 1 }, { x: 1, z: 1 }],
+      landings: [{ layer: 'deep', clear: [{ x: 2, y: -55, z: 1 }] }]
+    },
+    layers: [{ id: 'deep', y: -55 }]
+  }
+  const branch = { plan, shaft: { landings: { deep: true } }, progress: { deep: { cursor: 0 } } }
+  let feet = { x: 10.5, y: -51, z: 1.5 }
+  const walks = []
+  const getBlock = (x, y, z) => {
+    if (y === -56) return block('deepslate', 'block')
+    if (y >= -55 && y <= -50) return block('cave_air', 'empty', {}, 0)
+    return { known: false }
+  }
+  const rawState = {
+    profile: 'test',
+    realm: { id: 'one' },
+    dimension: 'overworld',
+    connectionId: 'c1',
+    startedAt: 't1',
+    runtimeEntityId: '1',
+    lifecycle: { deathId: 0 },
+    phase: 'spawned',
+    health: 20
+  }
+  const ctx = {
+    shared: {},
+    cancelled: () => false,
+    log: () => {},
+    getBlock,
+    getFeet: () => feet,
+    runtime: {
+      raw: () => rawState,
+      mineState: () => rawState,
+      inventory: () => ({ known: true, uncertain: false, items: [] })
+    },
+    hands: {
+      walk: async target => {
+        walks.push(target)
+        feet = { x: target.x, y: target.y, z: target.z }
+        return true
+      }
+    }
+  }
+
+  const out = await enterMine(ctx, branch)
+  assert.equal(out.status, 'completed')
+  assert.equal(out.code, 'MINE_INSIDE')
+  assert.ok(walks.length >= 1)
+
+  // When no nearby opened layer stand exists and the cave ceiling is unreceived, enterMine falls back to rise().
+  let rises = 0
+  feet = { x: 80.5, y: -51, z: 80.5 }
+  ctx.rise = async () => { rises++; return { rose: false, code: 'TRYING' } }
+  await enterMine(ctx, branch)
+  assert.equal(rises, 1)
+})

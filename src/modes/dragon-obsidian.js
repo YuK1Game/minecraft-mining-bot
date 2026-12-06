@@ -47,7 +47,27 @@ async function equipObsidianPick (ctx) {
     items.filter(i => workingPickTier(i) >= 4)
       .sort((a, b) => workingPickTier(b) - workingPickTier(a) || (b.durabilityRemaining ?? 0) - (a.durabilityRemaining ?? 0))[0]
   if (!tool) return false
-  await ctx.operations.inventory.equip(tool.slot)
+  const equipFn = typeof ctx.operations?.inventory?.equipForMining === 'function'
+    ? ctx.operations.inventory.equipForMining
+    : ctx.operations?.inventory?.equip
+  if (typeof equipFn !== 'function') return false
+  let result = null
+  try {
+    result = await equipFn(tool.slot)
+  } catch {
+    return false
+  }
+  if (result?.phase === 'failed') return false
+  const raw = ctx.runtime?.raw?.()
+  const latestItems = ctx.runtime?.inventory?.()?.items ?? items
+  const selectedSlot = Number.isInteger(result?.slot) ? result.slot
+    : Number.isInteger(raw?.rawSelectedSlot) ? raw.rawSelectedSlot
+      : Number.isInteger(raw?.selectedSlot) ? raw.selectedSlot
+        : null
+  const held = selectedSlot != null
+    ? (latestItems.find(i => i?.slot === selectedSlot) ?? raw?.heldItem ?? null)
+    : (raw?.heldItem ?? null)
+  if (held && workingPickTier(held) < 4) return false
   return true
 }
 
@@ -209,6 +229,12 @@ async function collectObsidian (ctx, { rested, skip }) {
         miss()
         continue
       }
+      if (!await equipObsidianPick(ctx)) return false
+      if (ctx.cancelled?.()) return true
+      if (!ctx.hands.canMine(target)) {
+        miss()
+        continue
+      }
       const beforeInv = obsidianCount(ctx)
       const mined = await ctx.hands.mine(target)
       if (ctx.cancelled?.()) return true
@@ -222,12 +248,17 @@ async function collectObsidian (ctx, { rested, skip }) {
       if (!info.hasFluid && standable(ctx.getBlock, x, y, z) && standClearOfLava(ctx.getBlock, cell) && typeof ctx.walk === 'function') {
         await ctx.walk({ x: x + 0.5, y, z: z + 0.5 })
       }
-      for (let waited = 0; waited < 400 && !ctx.cancelled?.() && obsidianCount(ctx) <= beforeInv; waited += 100) {
+      for (let waited = 0; waited < 1200 && !ctx.cancelled?.() && obsidianCount(ctx) <= beforeInv; waited += 100) {
         await sleep(100)
       }
-      if (info.hasBelowLava && obsidianCount(ctx) <= beforeInv) {
-        noteBelowLavaLoss(ctx, cell)
-        ctx.log?.(`プレイヤーモード: 下が溶岩の黒曜石 (${x}, ${y}, ${z}) は破壊できましたが、所持数の増加を確認できませんでした`)
+      if (obsidianCount(ctx) <= beforeInv) {
+        if (info.hasBelowLava) {
+          noteBelowLavaLoss(ctx, cell)
+          ctx.log?.(`プレイヤーモード: 下が溶岩の黒曜石 (${x}, ${y}, ${z}) は破壊できましたが、所持数の増加を確認できませんでした`)
+        } else {
+          const heldName = ctx.runtime?.raw?.()?.heldItem?.name ?? '不明'
+          ctx.log?.(`プレイヤーモード: 黒曜石 (${x}, ${y}, ${z}) は破壊できましたが、所持数の増加を確認できませんでした（手持ち: ${heldName}）`)
+        }
       }
       return true
     }

@@ -322,7 +322,8 @@ async function collect (ctx, name) {
       const hold = async () => {
         const items = ctx.runtime.inventory().items, minTier = name === 'obsidian' ? 4 : 1
         const tool = digTool(items, block.name, ctx.runtime.raw().heldItem) ?? items.filter(i => workingPickTier(i) >= minTier).sort((a, b) => workingPickTier(b) - workingPickTier(a) || (b.durabilityRemaining ?? 0) - (a.durabilityRemaining ?? 0))[0]
-        if (tool) await ctx.operations.inventory.equip(tool.slot)
+        const equipFn = typeof ctx.operations?.inventory?.equipForMining === 'function' ? ctx.operations.inventory.equipForMining : ctx.operations?.inventory?.equip
+        if (tool && typeof equipFn === 'function') await equipFn(tool.slot)
         return !!tool
       }
       if (picked && !await hold()) return
