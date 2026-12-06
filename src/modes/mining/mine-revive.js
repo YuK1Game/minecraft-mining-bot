@@ -36,9 +36,10 @@ function unfinishedLayers (site, resource) {
   })
 }
 
-function canExtendFor (site, resource) {
+function canExtendFor (site, resource, liveScope = null) {
   const plan = site?.plan
   if (!plan?.layers?.length || Object.keys(site.storage?.pairs ?? {}).length === 0) return false
+  if (liveScope && site.extensionDeferredScope === liveScope) return false
   if (!resource || STACKED.includes(resource)) {
     return plan.layers.length === 1 && plan.layers[0].id === 'upper' && !site.stackTried
   }
@@ -51,11 +52,11 @@ function canExtendFor (site, resource) {
   return false
 }
 
-function revivable (site, world, resource = null) {
+function revivable (site, world, resource = null, liveScope = null) {
   const plan = site?.plan
   if (!plan || !state.sameWorld(plan.scope, world) || site.retireReason || !site.shaft || !plan.shaft?.approach) return false
   if (resource && unfinishedLayers(site, resource).length > 0) return true
-  return canExtendFor(site, resource)
+  return canExtendFor(site, resource, liveScope)
 }
 
 function reviveRank (site, resource) {
@@ -67,16 +68,16 @@ function reviveRank (site, resource) {
 }
 
 // The revivable mines, preferring an unfinished matching layer (e.g. an existing Y=-55 diamond layer) then nearest the home.
-function nearest (sites, world, home, resource = null) {
+function nearest (sites, world, home, resource = null, liveScope = null) {
   if (!home || ![home.x, home.z].every(Number.isFinite)) return []
   return (sites ?? [])
-    .filter(site => revivable(site, world, resource))
+    .filter(site => revivable(site, world, resource, liveScope))
     .sort((a, b) => reviveRank(a, resource) - reviveRank(b, resource) || flat(a.plan.shaft.approach, home) - flat(b.plan.shaft.approach, home))
 }
 
 // The left mine a mine in hand (its plan) is put by for, or null.
-function nearerSite (sites, world, home, plan, resource = null, currentBranch = null) {
-  const best = nearest(sites, world, home, resource)[0]
+function nearerSite (sites, world, home, plan, resource = null, currentBranch = null, liveScope = null) {
+  const best = nearest(sites, world, home, resource, liveScope)[0]
   if (!best || !plan?.shaft?.approach) return null
   if (resource && currentBranch) {
     const bestOpen = unfinishedLayers(best, resource).length > 0

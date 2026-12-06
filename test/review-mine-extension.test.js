@@ -221,3 +221,60 @@ test('a persisted stacked iron layer has its own capability and accepts a third 
   const changedOrder = structuredClone(plan); changedOrder.schedule.upper = 'progressive_v1'
   assert.throws(() => resumeMineState(progress.upper, { plan: changedOrder, scope: plan.scope }), /ORDER_CHANGED/)
 })
+
+test('128x128 diamond extension clamps survey around the shaft, plans Y=-55 without opening-cell diamonds, and retires confirmed shaft hazards without far visits', async () => {
+  const { extensionBounds } = require('../src/modes/mining/mine-extension')
+  const { revivable } = require('../src/modes/mining/mine-revive')
+  const { releaseStalledTargets } = require('../src/modes/goal/stall-release')
+  const f = plannerWorld()
+  const plan = createMineGeometry({ scope: mineWorldScope(f.current), anchor: { x: 0, z: -63 }, direction: 'east', width: 128, length: 128, surfaceY: 64, upperY: 16 })
+  const bounds = extensionBounds(plan, 'diamond')
+  assert.ok(bounds.max.x - Math.floor(plan.shaft.approach.x) <= 52)
+  assert.ok(Math.floor(plan.shaft.approach.x) - bounds.min.x <= 52)
+  assert.ok(bounds.max.z - Math.floor(plan.shaft.approach.z) <= 52)
+  assert.ok(Math.floor(plan.shaft.approach.z) - bounds.min.z <= 52)
+
+  // No diamond ore received near the shaft: Y=-55 still plans on 128x128 because outer branches are inspected live.
+  const planned = await planMineExtension({ ...f, plan, resource: 'diamond', targetCount: 1 })
+  assert.equal(planned.status, 'planned', JSON.stringify(planned))
+  const lower = planned.plan.layers.find(layer => layer.id === 'lower')
+  assert.equal(lower.y, -55)
+
+  // A received void in the shaft makes the extension impossible even if far corners are unreceived:
+  // needsObservation is empty and ensureMineLayer retires the site with deepTried=true.
+  const fVoid = plannerWorld()
+  fVoid.put({ ...plan.shaft.columns[2], y: -20 }, 'air')
+  const blocked = await planMineExtension({ ...fVoid, plan, resource: 'diamond', targetCount: 1 })
+  assert.equal(blocked.status, 'blocked', JSON.stringify(blocked))
+  assert.equal(blocked.code, 'MINE_NO_SAFE_RESOURCE_PLAN')
+  assert.equal(blocked.diagnostics.rejectedUnknown, 0)
+  assert.deepEqual(blocked.needsObservation, [])
+
+  const branch = { plan, progress: { upper: createMineState(plan, { layer: 'upper' }) }, shaft: { depth: 16, landings: { upper: true }, entry: true }, storage: { pairs: { 'upper:supply': { slots: 54 } } } }
+  const mine = { branch, sites: [] }
+  const ctx = {
+    shared: {}, memory: { early: { mine } }, cancelled: () => false,
+    getFeet: () => plan.shaft.approach, getBlock: fVoid.world.getBlock,
+    runtime: { mineState: fVoid.getState, inventory: () => ({ known: true, items: [] }), host: () => ({ world: fVoid.world }) },
+    minePorts: { confirmPosition: async () => ({ status: 'completed', serverConfirmed: true }), observe: async () => { throw Error('confirmed hazard must not start observation') } },
+    saveMine: async () => true
+  }
+  const retired = await ensureMineLayer(ctx, branch, { resource: 'diamond', targetHeld: 3 })
+  assert.equal(retired.code, 'MINE_SITE_RETIRED', JSON.stringify(retired))
+  assert.equal(mine.branch, undefined)
+  assert.equal(mine.sites.length, 1)
+  assert.equal(mine.sites[0].deepTried, true)
+  assert.equal(revivable(mine.sites[0], mineWorldScope(fVoid.current), 'diamond'), false)
+
+  // Repeated stalled extension observation releases first to deferred/stalled, then to giveUp;
+  // a site deferred for the current liveScope is skipped in that scope only.
+  const record = { early: { mine: { branch: { extensionSearch: { cells: [], terrainReceiptId: 'r1' } } } } }
+  assert.deepEqual(releaseStalledTargets(record), ['mine extension search'])
+  assert.equal(record.early.mine.branch.extensionSearch.deferred, true)
+  assert.equal(record.early.mine.branch.extensionSearch.stalled, true)
+  assert.deepEqual(releaseStalledTargets(record), ['mine extension search give up'])
+  assert.equal(record.early.mine.branch.extensionSearch.giveUp, true)
+  const deferredSite = { ...mine.sites[0], deepTried: undefined, extensionDeferredScope: 'scope-a' }
+  assert.equal(revivable(deferredSite, mineWorldScope(fVoid.current), 'diamond', 'scope-a'), false)
+  assert.equal(revivable(deferredSite, mineWorldScope(fVoid.current), 'diamond', 'scope-b'), true)
+})

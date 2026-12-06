@@ -43,7 +43,7 @@ function compactSite(branch){
   const {evaluation,...geometry}=branch.plan
   return {version:1,plan:structuredClone(geometry),bounds:footprint(geometry),shaft:structuredClone(branch.shaft),storage:structuredClone(branch.storage??{pairs:{}}),
     progress:Object.fromEntries(Object.entries(branch.progress).map(([layer,p])=>[layer,{cursor:p.cursor,confirmedSteps:p.confirmedSteps,status:p.status,...(p.orderVersion?{orderVersion:p.orderVersion}:{}),...(p.blocked?.length?{blocked:structuredClone(p.blocked)}:{})}])),
-    exhausted:branch.request?.resource??null,...(typeof branch.retiring==='string'?{retireReason:branch.retiring}:{}),...(branch.stackTried?{stackTried:true}:{}),...(branch.deepTried?{deepTried:true}:{})}
+    exhausted:branch.request?.resource??null,...(typeof branch.retiring==='string'?{retireReason:branch.retiring}:{}),...(branch.stackTried?{stackTried:true}:{}),...(branch.deepTried?{deepTried:true}:{}),...(branch.extensionDeferredScope?{extensionDeferredScope:branch.extensionDeferredScope}:{})}
 }
 
 function protectedBySites(sites,world){
@@ -171,10 +171,15 @@ async function observeExtension(ctx,branch,search){
     if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','採掘場へ戻った後の観測状態を保存します。','owner_released')
     return results.partial('MINE_OBSERVATION_RECEIVED',{evidence:entered.evidence})
   }
-  if(search.deferred && (search.stalled || search.signature===candidateEvidence(ctx,search))){
+  if(search.deferred && (search.stalled || search.giveUp || search.signature===candidateEvidence(ctx,search))){
     // Cells too far to be received from the mine: once over them (mine-site-visit.js visitUnknownCells).
     const visit=await visitUnknownCells(ctx,branch,search.cells)
     if(visit){if(!live(ctx,before))return stopped();if(visit.status==='partial')delete branch.extensionSearch;if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','下層の観測結果を保存します。','owner_released');return visit}
+    if(search.giveUp){
+      delete branch.extensionSearch
+      branch.extensionDeferredScope=before
+      return retireMine(ctx,branch)
+    }
     if(search.stalled){delete search.stalled;search.signature=candidateEvidence(ctx,search);await save(ctx,branch,before)}
     return blocked('MINE_OBSERVATION_EXHAUSTED','既設の上層を保持しています。下層の受信が変わるまで観測移動を繰り返しません。')
   }
@@ -215,7 +220,7 @@ async function nextMine(ctx,resource,targetHeld){
   // A mine left with its shaft and stores standing (or with an unfinished layer for this resource, e.g. Y=-55 diamond)
   // is taken up again before a new site is looked for (mine-revive.js).
   if(!mine.branch){
-    const home=ctx.shared?.playerHouse?.origin??ctx.getFeet(),site=nearest(sites,worldScope,home,resource)[0]
+    const home=ctx.shared?.playerHouse?.origin??ctx.getFeet(),site=nearest(sites,worldScope,home,resource,scope(ctx))[0]
     if(site){
       const branch=reviveSite(site),search=mine.search
       mine.sites=sites.filter(other=>other!==site);mine.branch=branch;delete mine.search
@@ -337,8 +342,10 @@ async function ensureMineLayer(ctx,branch,{resource,targetHeld=1,stack=false}={}
   if(planned.status!=='planned'){
     // Only a complete received comparison can retire this footprint. A
     // budget, cancellation, save failure or unknown cell is never evidence
-    // that its lower layer is impossible.
-    if(planned.status==='blocked' && planned.diagnostics?.unknown===0 && ['MINE_NO_OBSERVED_LOWER_ORE','MINE_NO_SAFE_RESOURCE_PLAN','MINE_SHAFT_DEPTH_EXCEEDED','MINE_LAYER_LIMIT'].includes(planned.code)){
+    // that its lower layer is impossible. On 128x128 sites, rejectedUnknown===0
+    // means every required shaft/storage/opening cell was received and rejected.
+    const confirmedRejection=planned.diagnostics?.unknown===0 || (planned.code==='MINE_NO_SAFE_RESOURCE_PLAN' && planned.diagnostics?.rejectedUnknown===0)
+    if(planned.status==='blocked' && confirmedRejection && ['MINE_NO_OBSERVED_LOWER_ORE','MINE_NO_SAFE_RESOURCE_PLAN','MINE_SHAFT_DEPTH_EXCEEDED','MINE_LAYER_LIMIT'].includes(planned.code)){
       if(STACKED.includes(resource))branch.stackTried=true
       else if(DEEP_RESOURCES.includes(resource))branch.deepTried=true
       return retireMine(ctx,branch)
@@ -346,7 +353,7 @@ async function ensureMineLayer(ctx,branch,{resource,targetHeld=1,stack=false}={}
     const cells=observationCells(planned,previous?.shaft?.approach,resource)
     const previousSearch=branch.extensionSearch?.requestKey===requestKey?branch.extensionSearch:null
     branch.extensionSearch={requestKey,revision,status:planned.status,code:planned.code??'MINE_PLAN_PENDING',cells,terrainReceiptId:rememberPlanEvidence(world,planned.terrainReceipt),
-      ...(previousSearch?.observation?{observation:previousSearch.observation}:{}),...(previousSearch?.deferred?{deferred:true,signature:previousSearch.signature}:{}),...(previousSearch?.stalled?{stalled:true}:{})}
+      ...(previousSearch?.observation?{observation:previousSearch.observation}:{}),...(previousSearch?.deferred?{deferred:true,signature:previousSearch.signature}:{}),...(previousSearch?.stalled?{stalled:true}:{}),...(previousSearch?.giveUp?{giveUp:true}:{})}
     if(planned.status==='observing' || cells.length)return observeExtension(ctx,branch,branch.extensionSearch)
     if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','下層の観測状況を保存します。','owner_released')
     return blocked(planned.code??'MINE_PLAN_PENDING','既設の上層を保持し、下層の鉱石と施工範囲を確認します。')

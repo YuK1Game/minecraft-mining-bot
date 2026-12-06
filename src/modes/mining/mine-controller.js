@@ -290,7 +290,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(!branch && count(ctx,resource)>=targetHeld)return {done:true,reason:`${resource} ${count(ctx,resource)}個を持ち物で確認しました。`,result:results.completed('MINE_ALREADY_HELD')}
   // A mine in hand far from the home (or lacking an unfinished layer for this resource) is put by when a better archived one can be taken up again (mine-revive.js).
   if(branch && (STACKED.includes(resource) || DEEP_RESOURCES.includes(resource))){
-    const home=ctx.shared?.playerHouse?.origin,near=home?nearerSite(ctx.memory.early?.mine?.sites,state.mineWorldScope(raw(ctx)),home,branch.plan,resource,branch):null
+    const home=ctx.shared?.playerHouse?.origin,near=home?nearerSite(ctx.memory.early?.mine?.sites,state.mineWorldScope(raw(ctx)),home,branch.plan,resource,branch,scope(ctx)):null
     if(near && await parkMine(ctx,branch)){
       ctx.log?.(`プレイヤーモード: 拠点に近い引退済みの採掘場を再利用するため、いまの採掘場（入口 ${Math.floor(branch.plan.shaft.approach.x)}, ${Math.floor(branch.plan.shaft.approach.z)}）は進み具合を残して休ませます`)
       branch=null
@@ -394,7 +394,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   }
   if(!branch.plan.layers.some(p=>p.id===layer)){
     const planned=await ensureMineLayer(ctx,branch,{resource,targetHeld})
-    if(!received(planned) || mineOf(ctx)!==branch || !branch.progress[layer])return outcome(planned,'受信した地形から次の採掘層を計画します。')
+    if(!received(planned) || mineOf(ctx)!==branch || !branch.progress[layer])return outcome(planned,planned?.detail??'受信した地形から次の採掘層を計画します。')
   }
   // A checked, exhausted layer needs only its exit. An interrupted climb
   // must not take the Bot back to the chest on its next tick.

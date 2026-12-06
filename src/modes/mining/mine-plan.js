@@ -341,7 +341,11 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   }
   const prefixTrips = Math.max(1, Math.ceil(prefixDrops / (64 * 27))), prefixHaul = prefixTrips * 2 * (plan.shaft.topY - targetY + 1 + access + plan.site.length / 2)
   const targetCost = prefixCost + prefixHaul * 0.05, meetsTarget = available >= targetCount
-  return { eligible: available > 0, unknown: 0, hazards: blocked.size, requestedOre: requested.size, availableTargetOre: available, targetCount, targetLayer, meetsTarget, shortfall: Math.max(0, targetCount - available),
+  // On 128x128 sites, outer Y=-55 diamond branches beyond the 4-chunk view horizon are inspected live during digging.
+  // Once entrance, shaft, storage room and opening main are fully received and safe, do not reject Y=-55 merely because
+  // sparse diamonds did not appear in the few received opening cells; candidates with observed diamonds still rank first.
+  const openDeferredDiamond = resource === 'diamond' && deferFarUnknown && deferredSteps.size > 0 && targetY === DIAMOND_PREFERRED_Y
+  return { eligible: available > 0 || openDeferredDiamond, unknown: 0, hazards: blocked.size, requestedOre: requested.size, availableTargetOre: available, targetCount, targetLayer, meetsTarget, shortfall: Math.max(0, targetCount - available),
     oreCounts: counts, oreUnion: oreUnion.map(({ access, ...ore }) => ore), estimatedDrops, value, costs, totalCost, targetCost, requiredPrefix: { layer: targetLayer, steps: prefixSteps, haulTrips: prefixTrips, haulDistance: prefixHaul }, costModel: 'weighted_work_units_v1', score: 1 / Math.max(1, targetCost),
     ...(closed.size ? { closedSteps: steps.filter(step => closed.has(step.id)).map(step => step.id) } : {}) }
 }
@@ -445,14 +449,15 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
   const checkpoint = async () => { if (work >= nextYield) { nextYield = work + 512; await yieldNow(); guard() } }
   try {
     guard()
+    const deferFarDiamond = resource === 'diamond' && dimensions.some(([w, l]) => Math.max(w, l) > 64)
+    const preferredDiamondYOk = upperY => DIAMOND_PREFERRED_Y >= survey.bounds.min.y + 2 && DIAMOND_PREFERRED_Y >= surfaceY - MAX_SHAFT_DEPTH && DIAMOND_PREFERRED_Y <= upperY - 6
     const observedLowers = upperOnly ? [] : [...new Set(uppers.flatMap(upperY => lowerLevels(survey, upperY, maxLowerLevels, -Infinity, resource)))]
-    if (!upperOnly && !observedLowers.length) return observed({ status: survey.unknown === 0 ? 'blocked' : 'observing', code: survey.unknown === 0 ? 'MINE_NO_OBSERVED_LOWER_ORE' : 'MINE_LOWER_ORE_OBSERVATION_NEEDED', needsObservation: survey.needsObservation, diagnostics: { known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length, surveyRegions: survey.regions ?? 1 } })
+    if (!upperOnly && !observedLowers.length && !(deferFarDiamond && uppers.some(preferredDiamondYOk))) return observed({ status: survey.unknown === 0 ? 'blocked' : 'observing', code: survey.unknown === 0 ? 'MINE_NO_OBSERVED_LOWER_ORE' : 'MINE_LOWER_ORE_OBSERVATION_NEEDED', needsObservation: survey.needsObservation, diagnostics: { known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length, surveyRegions: survey.regions ?? 1 } })
     const lowersByUpper = new Map(uppers.map(upperY => {
       if (upperOnly) return [upperY, [null]]
       const found = lowerLevels(survey, upperY, maxLowerLevels, surfaceY - MAX_SHAFT_DEPTH, resource)
       // Diamond requests prefer Y=-55 when safe and reachable while keeping observed ore levels as fallback (user spec 2026-11-27).
-      if (resource === 'diamond' && found.length > 0 && !found.includes(DIAMOND_PREFERRED_Y) &&
-        DIAMOND_PREFERRED_Y >= survey.bounds.min.y + 2 && DIAMOND_PREFERRED_Y >= surfaceY - MAX_SHAFT_DEPTH && DIAMOND_PREFERRED_Y <= upperY - 6) {
+      if (resource === 'diamond' && (found.length > 0 || deferFarDiamond) && !found.includes(DIAMOND_PREFERRED_Y) && preferredDiamondYOk(upperY)) {
         return [upperY, [DIAMOND_PREFERRED_Y, ...found]]
       }
       return [upperY, found]
@@ -533,9 +538,10 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
         rejectedHazard++
         if (evaluation.unsafe) unsafeSamples[evaluation.unsafe.stage] ??= evaluation.unsafe.blocks
       }
+      const hasOre = evaluation.availableTargetOre > 0, bestHasOre = (best?.evaluation.availableTargetOre ?? 0) > 0
       const preferThis = preferY != null && plan.layers.find(l => l.id === 'lower')?.y === preferY
       const preferBest = preferY != null && best?.plan.layers.find(l => l.id === 'lower')?.y === preferY
-      if (evaluation.eligible && (!best || Number(preferThis) > Number(preferBest) || preferThis === preferBest && (Number(evaluation.meetsTarget) > Number(best.evaluation.meetsTarget) || evaluation.meetsTarget === best.evaluation.meetsTarget && (evaluation.meetsTarget ? evaluation.targetCost < best.evaluation.targetCost : evaluation.shortfall < best.evaluation.shortfall || evaluation.shortfall === best.evaluation.shortfall && evaluation.targetCost < best.evaluation.targetCost)))) best = { plan, evaluation }
+      if (evaluation.eligible && (!best || Number(hasOre) > Number(bestHasOre) || hasOre === bestHasOre && (Number(preferThis) > Number(preferBest) || preferThis === preferBest && (Number(evaluation.meetsTarget) > Number(best.evaluation.meetsTarget) || evaluation.meetsTarget === best.evaluation.meetsTarget && (evaluation.meetsTarget ? evaluation.targetCost < best.evaluation.targetCost : evaluation.shortfall < best.evaluation.shortfall || evaluation.shortfall === best.evaluation.shortfall && evaluation.targetCost < best.evaluation.targetCost))))) best = { plan, evaluation }
       // Geometry work itself also yields, including uniformly unknown areas.
       await yieldNow(); guard()
     }
@@ -559,7 +565,8 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
 // required-prefix work includes only the shared initial chest commission.
 // 9: an entrance may be dug level out of natural rock or soil, and only what a retired site dug is kept off.
 // 10: a centre with no safe 128-block layout is planned at 64 blocks.
-const PLAN_RULES = 10
+// 11: a safe 128-block diamond layout at Y=-55 with deferred outer branches may start without an observed diamond in the opening cells.
+const PLAN_RULES = 11
 
 // A 128-block site in ground full of water, gravel and caves met one in every one of its twelve layouts: every centre
 // round the home answered MINE_NO_SAFE_RESOURCE_PLAN, visited twice over (live 2026-12-02 23:45 - 2026-12-03 00:48 JST).

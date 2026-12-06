@@ -74,14 +74,23 @@ const RELEASES = [
     search.index = next
     return `mine search #${wait.index + 1}`
   },
-  // A lower-layer extension search stuck in observation: defer it so the next tick visits the unknown cells.
+  // A lower-layer extension search stuck in observation: defer it first so the next tick visits the unknown cells;
+  // if it stays stuck after being deferred, let the mine go for this session so another site can be used.
   function mineExtensionSearch (record) {
     const search = record?.early?.mine?.branch?.extensionSearch
-    if (!search || search.deferred) return null
-    search.deferred = true
-    search.stalled = true
-    delete search.terrainReceiptId
-    return 'mine extension search'
+    if (!search) return null
+    if (!search.deferred) {
+      search.deferred = true
+      search.stalled = true
+      delete search.terrainReceiptId
+      return 'mine extension search'
+    }
+    if (!search.giveUp) {
+      search.giveUp = true
+      delete search.terrainReceiptId
+      return 'mine extension search give up'
+    }
+    return null
   }
 ]
 
