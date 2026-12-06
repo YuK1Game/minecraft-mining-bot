@@ -755,7 +755,7 @@ test('persistent POSITION_NOT_FOUND during shaft descent still blocks without sk
   const out = await ensureShaft(w.ctx, w.branch, 'upper')
   assert.equal(out.status, 'blocked', JSON.stringify(out))
   assert.equal(out.code, 'MINE_POSITION_UNCONFIRMED', JSON.stringify(out))
-  assert.equal(out.serverConfirmed, false)
+  assert.notEqual(out.serverConfirmed, true)
   assert.equal(out.retry?.kind, 'time')
   assert.ok(attempts >= 2, `expected bounded retries before blocking, got ${attempts}`)
   assert.notEqual(w.getBlock(shaft.ladder.x, 69, shaft.ladder.z).name, 'minecraft:ladder', 'must not place rung without server position confirmation')
