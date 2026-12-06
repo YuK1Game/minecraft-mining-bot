@@ -83,23 +83,27 @@ async function evaluateMineGeometry (plan, survey, options = {}) {
   }
 }
 
-async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount = 1, checkpoint, read, account = () => {}, existingPlan = null, ownedFills = [], workLayer = null } = {}, closed, cache) {
+async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount = 1, checkpoint, read, account = () => {}, existingPlan = null, ownedFills = [], workLayer = null, targetLayerOnly = false } = {}, closed, cache) {
   const excavate = new Map(), floor = new Map(), torches = new Map(), owners = new Map(), stepCosts = new Map(), geometry = new Map(), torchStep = new Map()
   // workLayer: the layer the resource is worked on when it is not its usual one (a level stacked under a worked-out
   // upper level for iron or coal: mine-extension.js).
   const targetLayer = workLayer ?? (['coal', 'raw_iron', 'raw_copper'].includes(resource) ? 'upper' : 'lower')
-  const layers = existingPlan ? plan.layers.filter(layer => !existingPlan.layers.some(old => old.id === layer.id)) : plan.layers
+  const layers = existingPlan
+    ? plan.layers.filter(layer => !existingPlan.layers.some(old => old.id === layer.id))
+    : targetLayerOnly
+      ? plan.layers.filter(layer => layer.id === targetLayer)
+      : plan.layers
   const steps = mineSteps(plan).filter(step => layers.some(layer => layer.id === step.layer)), rooms = plan.storage.filter(room => layers.some(layer => layer.id === room.layer))
   const shaftTop = existingPlan ? existingPlan.shaft.bottomY - 1 : plan.shaft.topY + 1
   const retainedFloors = new Set((existingPlan?.shaft.landings ?? []).flatMap(landing => (landing.floor ?? []).map(entry => key(entry.position))))
   const existingFloors = new Set([...retainedFloors, ...(existingPlan ? mineSteps(existingPlan).flatMap(step => stepCells(existingPlan, step).floor.map(entry => key(entry.position))) : [])])
   const owned = new Map(ownedFills.map(p => [key(p), p.name ?? 'minecraft:cobblestone']))
   const priorFixture = (p, b) => existingPlan && (p.x === existingPlan.shaft.ladder.x && p.z === existingPlan.shaft.ladder.z && p.y >= existingPlan.shaft.bottomY && p.y <= existingPlan.shaft.topY && b.name === 'minecraft:ladder' || p.x === existingPlan.shaft.columns[3].x && p.z === existingPlan.shaft.columns[3].z && p.y === existingPlan.shaft.bottomY && b.name === 'minecraft:torch')
-  // Large sites (>64 blocks per side) extend beyond the 4-chunk view horizon.
+  // Large sites (>=64 blocks per side) extend beyond the 4-chunk view horizon.
   // Entrance, shaft, full storage room and the opening main step must still be
   // 100% received and safe upfront; unreceived outer corridors are deferred to
   // live cell-by-cell inspection (`inspectDig`) and never counted as safe or ore.
-  const deferFarUnknown = Math.max(plan.site.width, plan.site.length) > 64
+  const deferFarUnknown = Math.max(plan.site.width, plan.site.length) >= 64
   const stepById = new Map(steps.map(step => [step.id, step]))
   const segById = new Map(plan.segments.map(seg => [seg.id, seg]))
   const isDeferrable = id => {
@@ -425,7 +429,7 @@ function observedSurfaceY (site, radius, read) {
 }
 
 async function planMineSized ({ world, getState, origin, resource = 'raw_iron', targetCount = 1, width = null, length = null, sizes = SIZES, searchRadius = 8, upperYs = [16, 32, 48], maxLowerLevels = 2,
-  maxCandidates = MAX_CANDIDATES, maxWork = 16000000, yieldNow = immediate, requestSections = null, maxCells = 1500000, survey: suppliedSurvey = null, isProtected = () => false } = {}, { signal } = {}) {
+  maxCandidates = MAX_CANDIDATES, maxWork = 16000000, yieldNow = immediate, requestSections = null, maxCells = 1500000, survey: suppliedSurvey = null, isProtected = () => false, targetLayerOnly = false, nearObservedOres = false } = {}, { signal } = {}, internal = null) {
   const state = getState?.(), scope = mineWorldScope(state), liveScope = mineLiveScope(state)
   if (!scope || !liveScope || !origin || !['x', 'y', 'z'].every(axis => Number.isFinite(origin[axis]))) return { status: 'blocked', code: 'MINE_SCOPE_UNKNOWN' }
   resource = resourceName(resource)
@@ -436,11 +440,15 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
   if (!possibleUppers.length) return { status: 'blocked', code: 'MINE_SURFACE_TOO_LOW' }
   const uppers = possibleUppers.filter(y => surfaceY - y <= MAX_SHAFT_DEPTH)
   if (!uppers.length) return { status: 'blocked', code: 'MINE_SHAFT_DEPTH_EXCEEDED' }
+  // When planning a deep layer directly (targetLayerOnly), the unused upper layer is not evaluated;
+  // keeping a single valid upperY avoids spending candidate slots on identical shaft/lower layouts.
+  const evalUppers = targetLayerOnly && !upperOnly ? uppers.slice(-1) : uppers
   const surfaceRadius = Math.min(8, searchRadius)
   const radius = Math.min(Math.ceil(Math.max(...dimensions.flat()) / 2) + searchRadius + 4, 52)
   const bounds = { min: { x: Math.floor(origin.x) - radius, y: upperOnly ? Math.min(...uppers) - 2 : -60, z: Math.floor(origin.z) - radius }, max: { x: Math.floor(origin.x) + radius, y: Math.min(319, surfaceY + 3 + surfaceRadius), z: Math.floor(origin.z) + radius } }
   const survey = suppliedSurvey ?? await surveyMineRegions({ world, getState, bounds, requestSections, maxCells, yieldNow, isProtected }, { signal })
   if (!['ready', 'partial'].includes(survey.status)) return survey
+  if (internal) internal.survey = survey
   const observed = result => ({ ...result, terrainReceipt: survey.terrainReceipt })
   let work = 0, nextYield = 512, evaluated = 0, rejectedUnknown = 0, rejectedHazard = 0
   const guard = () => { if (signal?.aborted) fail('MINE_CANCELLED'); if (mineLiveScope(getState()) !== liveScope || survey.liveScope !== liveScope) fail('MINE_SCOPE_CHANGED'); if (!survey.current()) fail('MINE_TERRAIN_CHANGED'); if (work > maxWork) fail('MINE_PLAN_BUDGET') }
@@ -449,11 +457,11 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
   const checkpoint = async () => { if (work >= nextYield) { nextYield = work + 512; await yieldNow(); guard() } }
   try {
     guard()
-    const deferFarDiamond = resource === 'diamond' && dimensions.some(([w, l]) => Math.max(w, l) > 64)
+    const deferFarDiamond = resource === 'diamond' && dimensions.some(([w, l]) => Math.max(w, l) >= 64)
     const preferredDiamondYOk = upperY => DIAMOND_PREFERRED_Y >= survey.bounds.min.y + 2 && DIAMOND_PREFERRED_Y >= surfaceY - MAX_SHAFT_DEPTH && DIAMOND_PREFERRED_Y <= upperY - 6
-    const observedLowers = upperOnly ? [] : [...new Set(uppers.flatMap(upperY => lowerLevels(survey, upperY, maxLowerLevels, -Infinity, resource)))]
-    if (!upperOnly && !observedLowers.length && !(deferFarDiamond && uppers.some(preferredDiamondYOk))) return observed({ status: survey.unknown === 0 ? 'blocked' : 'observing', code: survey.unknown === 0 ? 'MINE_NO_OBSERVED_LOWER_ORE' : 'MINE_LOWER_ORE_OBSERVATION_NEEDED', needsObservation: survey.needsObservation, diagnostics: { known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length, surveyRegions: survey.regions ?? 1 } })
-    const lowersByUpper = new Map(uppers.map(upperY => {
+    const observedLowers = upperOnly ? [] : [...new Set(evalUppers.flatMap(upperY => lowerLevels(survey, upperY, maxLowerLevels, -Infinity, resource)))]
+    if (!upperOnly && !observedLowers.length && !(deferFarDiamond && evalUppers.some(preferredDiamondYOk))) return observed({ status: survey.unknown === 0 ? 'blocked' : 'observing', code: survey.unknown === 0 ? 'MINE_NO_OBSERVED_LOWER_ORE' : 'MINE_LOWER_ORE_OBSERVATION_NEEDED', needsObservation: survey.needsObservation, diagnostics: { known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length, surveyRegions: survey.regions ?? 1 } })
+    const lowersByUpper = new Map(evalUppers.map(upperY => {
       if (upperOnly) return [upperY, [null]]
       const found = lowerLevels(survey, upperY, maxLowerLevels, surfaceY - MAX_SHAFT_DEPTH, resource)
       // Diamond requests prefer Y=-55 when safe and reachable while keeping observed ore levels as fallback (user spec 2026-11-27).
@@ -464,15 +472,20 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
     }))
     const lowers = [...new Set([...lowersByUpper.values()].flat())]
     if (!lowers.length) return observed({ status: 'blocked', code: 'MINE_SHAFT_DEPTH_EXCEEDED', diagnostics: { surfaceY, observedLowerYs: observedLowers, maximumShaftDepth: MAX_SHAFT_DEPTH } })
-    const halfShift = searchRadius >= 4 ? Math.floor(searchRadius / 2) : null
-    const shifts = [...new Set(halfShift ? [-searchRadius, -halfShift, 0, halfShift, searchRadius] : [-searchRadius, 0, searchRadius])]
-    const candidates = [], surfaces = new Map(), shaftClearCache = new Map()
-    for (const [width, length] of dimensions) for (const dx of shifts) for (const dz of shifts) for (const direction of Object.keys(DIRECTIONS)) for (const upperY of uppers) for (const lowerY of lowersByUpper.get(upperY)) {
-      const f = DIRECTIONS[direction], r = { x: -f.z, z: f.x }
-      // For large sites (>64), keep the shaft entrance and storage room inside
-      // the received chunks near origin instead of 64 blocks away.
-      const uOffset = length > 64 ? 16 : (length - 1) / 2
-      const anchor = { x: Math.floor(origin.x + dx - f.x * uOffset - r.x * (width - 1) / 2), z: Math.floor(origin.z + dz - f.z * uOffset - r.z * (width - 1) / 2) }
+    const shifts = []
+    if (searchRadius === 0) shifts.push(0)
+    else if (searchRadius >= 4) {
+      for (let d = -searchRadius; d <= searchRadius; d += 2) shifts.push(d)
+      if (!shifts.includes(0)) shifts.push(0)
+      shifts.sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)
+    } else {
+      shifts.push(0, -searchRadius, searchRadius)
+    }
+    const candidates = [], surfaces = new Map(), shaftClearCache = new Map(), seenAnchors = new Set()
+    const addCandidate = async (width, length, anchor, direction, upperY, lowerY) => {
+      const candidateKey = `${width},${length},${anchor.x},${anchor.z},${direction},${upperY},${lowerY}`
+      if (seenAnchors.has(candidateKey)) return
+      seenAnchors.add(candidateKey)
       const surfaceKey = `${anchor.x},${anchor.z},${direction},${width}`
       if (!surfaces.has(surfaceKey)) surfaces.set(surfaceKey, observedSurfaceY({ anchor, direction, width, surfaceY }, surfaceRadius, read))
       const entrance = surfaces.get(surfaceKey)
@@ -481,16 +494,49 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
         const shaftKey = `${surfaceKey},${entrance.y},${bottomY}`
         if (!shaftClearCache.has(shaftKey)) {
           const { columns } = shaftSurfaceLayout({ anchor, direction, width, surfaceY: entrance.y })
-          shaftClearCache.set(shaftKey, shaftVoids({ shaft: { columns, topY: entrance.y, bottomY } }, read).length === 0)
+          shaftClearCache.set(shaftKey, shaftVoids({ shaft: { columns, topY: entrance.y, bottomY } }, read, { stopOnFirst: true }).length === 0)
         }
         candidates.push({ options: { scope, anchor, direction, width, length, surfaceY: entrance.y, upperY, lowerY, progressive: true, ...(entrance.clear?.length ? { entranceClear: entrance.clear } : {}) }, entranceReady: entrance.ready, shaftClear: shaftClearCache.get(shaftKey) })
       }
       await checkpoint()
     }
+    for (const [width, length] of dimensions) for (const dx of shifts) for (const dz of shifts) for (const direction of Object.keys(DIRECTIONS)) for (const upperY of evalUppers) for (const lowerY of lowersByUpper.get(upperY)) {
+      const f = DIRECTIONS[direction], r = { x: -f.z, z: f.x }
+      // For large sites (>=64), keep the shaft entrance and storage room inside
+      // the received chunks near origin instead of far away.
+      const uOffset = length >= 64 ? 16 : (length - 1) / 2
+      const anchor = { x: Math.floor(origin.x + dx - f.x * uOffset - r.x * (width - 1) / 2), z: Math.floor(origin.z + dz - f.z * uOffset - r.z * (width - 1) / 2) }
+      await addCandidate(width, length, anchor, direction, upperY, lowerY)
+    }
+    if (nearObservedOres && searchRadius > 0) {
+      // Compact fallbacks can place a safe shaft near received target ore inside the current survey
+      // when caves or past workings occupy the immediate origin +/- 8 area.
+      const matching = survey.ores
+        .filter(ore => ore.resource === resource && (upperOnly ? evalUppers.some(y => Math.abs(ore.position.y - y) <= 2) : ore.position.y <= evalUppers[0] - 6))
+        .sort((a, b) => Math.hypot(a.position.x - origin.x, a.position.z - origin.z) - Math.hypot(b.position.x - origin.x, b.position.z - origin.z))
+      const oreTargets = []
+      for (const ore of matching) {
+        if (oreTargets.length >= 12) break
+        if (oreTargets.every(other => Math.hypot(other.position.x - ore.position.x, other.position.z - ore.position.z) >= 4)) oreTargets.push(ore)
+      }
+      const inSurveyMargin = (x, z, margin = 4) => x >= survey.bounds.min.x + margin && x <= survey.bounds.max.x - margin && z >= survey.bounds.min.z + margin && z <= survey.bounds.max.z - margin
+      for (const ore of oreTargets) for (const [width, length] of dimensions) for (const direction of Object.keys(DIRECTIONS)) {
+        const f = DIRECTIONS[direction], r = { x: -f.z, z: f.x }
+        const uMid = Math.floor(length / 2), vMid = Math.floor(width / 2)
+        const anchor = { x: ore.position.x - f.x * uMid - r.x * vMid, z: ore.position.z - f.z * uMid - r.z * vMid }
+        const shaftApproxX = anchor.x + r.x * Math.floor((width - 2) / 2), shaftApproxZ = anchor.z + r.z * Math.floor((width - 2) / 2)
+        if (!inSurveyMargin(shaftApproxX, shaftApproxZ) || Math.hypot(shaftApproxX - origin.x, shaftApproxZ - origin.z) > 36) continue
+        for (const upperY of evalUppers) {
+          const validLowers = upperOnly ? [null] : [...new Set([ore.position.y - 1, ore.position.y, ...lowersByUpper.get(upperY)])].filter(y => y != null && y >= survey.bounds.min.y + 2 && y >= surfaceY - MAX_SHAFT_DEPTH && y <= upperY - 6)
+          for (const lowerY of validLowers) await addCandidate(width, length, anchor, direction, upperY, lowerY)
+        }
+      }
+    }
     // Cheap bounds compare every rectangle before expensive construction and
     // vein evaluation. Keep all size/direction/upper-height families represented.
     const pools = new Map(), ranked = []
-    const potentialAt = await potentialIndex(survey, resource, [...new Set([...uppers, ...lowers.filter(y => y != null)])], account, checkpoint)
+    const allLowerYs = [...new Set([...lowers.filter(y => y != null), ...candidates.map(c => c.options.lowerY).filter(y => y != null)])]
+    const potentialAt = await potentialIndex(survey, resource, [...new Set([...evalUppers, ...allLowerYs])], account, checkpoint)
     const preferY = resource === 'diamond' ? DIAMOND_PREFERRED_Y : null
     const compare = (a, b) => Number(b.entranceReady) - Number(a.entranceReady) || Number(b.shaftClear) - Number(a.shaftClear) || Number(Boolean(a.options.entranceClear)) - Number(Boolean(b.options.entranceClear)) || (preferY != null ? Number(b.options.lowerY === preferY) - Number(a.options.lowerY === preferY) : 0) || Number(b.potential >= targetCount) - Number(a.potential >= targetCount) || a.optimisticCost - b.optimisticCost
     for (const { options, entranceReady, shaftClear } of candidates) {
@@ -504,20 +550,22 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
       ranked.push(candidate)
       await yieldNow(); guard()
     }
+    const sortedRanked = ranked.sort(compare)
     const selected = [...pools.values()].sort(compare).slice(0, maxCandidates), used = new Set(selected)
-    for (const entry of ranked.sort(compare)) { if (selected.length >= maxCandidates) break; if (!used.has(entry)) { used.add(entry); selected.push(entry) } }
+    for (const entry of sortedRanked) { if (selected.length >= maxCandidates) break; if (!used.has(entry)) { used.add(entry); selected.push(entry) } }
     let best = null
     const unsafeSamples = {}, missingCells = new Set()
-    for (const { options } of selected) {
+    const evaluateCandidate = async options => {
       guard()
-      let plan = withEntrance(createMineGeometry(options), options), evaluation = await evaluateMineGeometry(plan, survey, { origin, resource, targetCount, checkpoint, read, account })
+      const evalOpts = { origin, resource, targetCount, checkpoint, read, account, targetLayerOnly: targetLayerOnly && !upperOnly }
+      let plan = withEntrance(createMineGeometry(options), options), evaluation = await evaluateMineGeometry(plan, survey, evalOpts)
       const expectedDrops = {}
       // A larger chest room changes excavation and can expose more ore. Grow
       // conservatively to a fixed layout before publishing its cargo capacity,
       // never shrinking below the full site's planned excavation drop estimate.
       const baseDrops = defaultDropEstimate(options.width, options.length)
       for (let adjustment = 0; evaluation.eligible && adjustment < 8; adjustment++) {
-        for (const layer of plan.layers) expectedDrops[layer.id] = Math.max(baseDrops, expectedDrops[layer.id] ?? 0, evaluation.estimatedDrops[layer.id])
+        for (const layer of plan.layers) if (evaluation.estimatedDrops[layer.id] != null) expectedDrops[layer.id] = Math.max(baseDrops, expectedDrops[layer.id] ?? 0, evaluation.estimatedDrops[layer.id])
         let resized
         try { resized = withEntrance(createMineGeometry({ ...options, expectedDrops }), options) } catch (error) {
           if (!['MINE_STORAGE_CAPACITY_EXCEEDED', 'MINE_STORAGE_ROOM_TOO_LARGE'].includes(error.message)) throw error
@@ -526,7 +574,7 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
         const unchanged = JSON.stringify(resized.segments) === JSON.stringify(plan.segments) && JSON.stringify(resized.storage.map(s => s.pairs)) === JSON.stringify(plan.storage.map(s => s.pairs))
         plan = resized
         if (unchanged) break
-        evaluation = await evaluateMineGeometry(plan, survey, { origin, resource, targetCount, checkpoint, read, account })
+        evaluation = await evaluateMineGeometry(plan, survey, evalOpts)
         if (adjustment === 7) evaluation = { eligible: false, unknown: 0, hazards: 0, code: 'MINE_STORAGE_BUDGET' }
       }
       evaluated++
@@ -545,8 +593,30 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
       // Geometry work itself also yields, including uniformly unknown areas.
       await yieldNow(); guard()
     }
-    const diagnostics = { candidates: candidates.length, prefiltered: selected.length, evaluated, work, known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length, rejectedUnknown, rejectedHazard, unsafeSamples, upperYs: uppers, lowerYs: lowers.filter(y => y != null), dimensions, upperOnly, surveyRegions: survey.regions ?? 1 }
+    for (const { options } of selected) await evaluateCandidate(options)
+    if (!best) {
+      // When the top candidate per direction/upper family failed construction, try additional distinct
+      // shifted positions whose surface and shaft are already confirmed clear before giving up on the site.
+      const triedPositions = new Set(selected.map(({ options: o }) => `${o.anchor.x},${o.anchor.z},${o.direction},${o.upperY},${o.lowerY}`))
+      const extraLimit = Math.min(24, maxCandidates * 2)
+      let extra = 0
+      for (const entry of sortedRanked) {
+        if (extra >= extraLimit) break
+        if (used.has(entry) || !entry.entranceReady || !entry.shaftClear) continue
+        const o = entry.options, posKey = `${o.anchor.x},${o.anchor.z},${o.direction},${o.upperY},${o.lowerY}`
+        if (triedPositions.has(posKey)) continue
+        triedPositions.add(posKey)
+        used.add(entry)
+        selected.push(entry)
+        extra++
+        await evaluateCandidate(o)
+      }
+    }
+    const diagnostics = { candidates: candidates.length, prefiltered: selected.length, evaluated, work, known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length, rejectedUnknown, rejectedHazard, unsafeSamples, upperYs: evalUppers, lowerYs: allLowerYs, dimensions, upperOnly, targetLayerOnly: targetLayerOnly && !upperOnly, surveyRegions: survey.regions ?? 1 }
     if (!best) return observed({ status: rejectedUnknown ? 'observing' : 'blocked', code: rejectedUnknown ? 'MINE_TERRAIN_UNKNOWN' : 'MINE_NO_SAFE_RESOURCE_PLAN', needsObservation: rejectedUnknown && missingCells.size ? [...missingCells, ...survey.needsObservation] : survey.needsObservation, diagnostics })
+    if (targetLayerOnly && !upperOnly) {
+      for (const layer of best.plan.layers) if (layer.id !== best.evaluation.targetLayer) layer.resources = []
+    }
     withClosed(best.plan, best.evaluation)
     best.plan.evaluation = { ...best.evaluation, observationOnly: true, source: 'current_received_world', terrainRevision: survey.revision, optimality: 'best_complete_candidate_in_bounded_search', ...diagnostics }
     return observed({ status: 'planned', code: best.evaluation.meetsTarget ? 'MINE_TARGET_REACHABLE' : 'MINE_RESOURCE_SHORTFALL', plan: best.plan, needsObservation: survey.needsObservation, diagnostics })
@@ -566,18 +636,38 @@ async function planMineSized ({ world, getState, origin, resource = 'raw_iron', 
 // 9: an entrance may be dug level out of natural rock or soil, and only what a retired site dug is kept off.
 // 10: a centre with no safe 128-block layout is planned at 64 blocks.
 // 11: a safe 128-block diamond layout at Y=-55 with deferred outer branches may start without an observed diamond in the opening cells.
-const PLAN_RULES = 11
+// 12: deep requests fall back to lower-only, 64-block deferred, and compact (32/24/16) layouts near observed ore with finer shift search and extra clear-shaft retries.
+const PLAN_RULES = 12
 
 // A 128-block site in ground full of water, gravel and caves met one in every one of its twelve layouts: every centre
 // round the home answered MINE_NO_SAFE_RESOURCE_PLAN, visited twice over (live 2026-12-02 23:45 - 2026-12-03 00:48 JST).
-// Until hazards beside the corridors are filled and used (user 2026-12-03 01:11 JST, 「危ない所を埋めて使う」), a centre
-// with no safe 128-block layout is tried at 64 blocks (01:17 JST, 「あなたがベストと思う対応をして」).
+// Live 2026-12-06 12:57-14:42 JST: with diamond 2/3, centres 1,3,4,5,7,8 all answered MINE_NO_SAFE_RESOURCE_PLAN
+// (unknown 0, unsafe 12, samples shaft_void/construction/surface) in deep terrain full of caves and past workings.
+// Fall back in stages using the same current survey: lower-only 128 -> 64 (with deferred outer corridors) -> compact
+// 32/24/16 layouts (including near received target ore) while keeping all hazard and shaft-void safety checks intact.
 const SMALLER_SIZES = Object.freeze([64])
+const COMPACT_SIZES = Object.freeze([32, 24, 16])
 async function planMine (options = {}, run = {}) {
-  const planned = await planMineSized(options, run)
+  const internal = {}
+  const planned = await planMineSized(options, run, internal)
   if (planned.status !== 'blocked' || planned.code !== 'MINE_NO_SAFE_RESOURCE_PLAN' || options.width != null || options.length != null || options.sizes != null || options.survey != null) return planned
-  const smaller = await planMineSized({ ...options, sizes: SMALLER_SIZES }, run)
-  return smaller.status === 'planned' || smaller.status === 'observing' ? smaller : { ...planned, diagnostics: { ...planned.diagnostics, smaller: smaller.diagnostics ?? { code: smaller.code } } }
+  const resource = resourceName(options.resource ?? 'raw_iron')
+  const upperOnly = ['coal', 'raw_iron', 'raw_copper'].includes(resource)
+  if (upperOnly && planned.diagnostics?.observedOres === 0) return planned
+  const reusedSurvey = () => internal.survey?.current?.() ? internal.survey : null
+  const fallbacks = [
+    ...(!upperOnly ? [{ sizes: SIZES, targetLayerOnly: true }] : []),
+    { sizes: SMALLER_SIZES, targetLayerOnly: !upperOnly },
+    ...(planned.diagnostics?.observedOres > 0 ? COMPACT_SIZES.map(size => ({ sizes: [size], targetLayerOnly: !upperOnly, maxLowerLevels: Math.max(options.maxLowerLevels ?? 2, 4), nearObservedOres: true })) : [])
+  ]
+  let last = planned
+  for (const step of fallbacks) {
+    const survey = reusedSurvey()
+    const next = await planMineSized({ ...options, ...step, ...(survey ? { survey } : {}) }, run)
+    if (next.status === 'planned' || next.status === 'observing') return next
+    last = next
+  }
+  return { ...planned, diagnostics: { ...planned.diagnostics, smaller: last.diagnostics ?? { code: last.code } } }
 }
 
 module.exports = { planMine, evaluateMineGeometry, lowerLevels, resourceName, withClosed, PLAN_RULES, DIAMOND_PREFERRED_Y }

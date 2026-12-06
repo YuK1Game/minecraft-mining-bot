@@ -59,12 +59,15 @@ function shaftEntryBackingSupportable (read, target) {
 // Live 2026-11-23 12:03-12:39 JST, plan 0bc096c1f571cda9c1fe: the shaft at (9884..9885, 10126..10127)
 // reached depth 52 above a cave (three of its columns air at y50, all four at y47-49); the landing floor
 // (9885,50,10126) had no face to place against.
-function shaftVoids (plan, read, { maxY = plan?.shaft?.topY - 2 } = {}) {
+function shaftVoids (plan, read, { maxY = plan?.shaft?.topY - 2, stopOnFirst = false } = {}) {
   const shaft = plan?.shaft, voids = []
   if (!shaft?.columns?.length || !Number.isInteger(maxY)) return voids
   for (let y = shaft.bottomY - 1; y <= maxY; y++) for (const column of shaft.columns) {
     const p = { x: column.x, y, z: column.z }, b = read(p)
-    if (b?.known === true && b.boundingBox !== 'block') voids.push(p)
+    if (b?.known === true && b.boundingBox !== 'block') {
+      voids.push(p)
+      if (stopOnFirst) return voids
+    }
   }
   return voids
 }
