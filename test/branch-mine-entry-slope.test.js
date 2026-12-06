@@ -23,7 +23,7 @@ function slopeScene ({ bedrockWall = false, carriedCobble = 64, travel = null } 
       if (x >= 15319) return y <= 99 ? 'stone' : y === 100 ? 'grass_block' : 'air'
       return y <= 77 ? 'stone' : y === 78 ? 'grass_block' : 'air'
     }
-    const rise = x <= 15312 ? 0 : Math.min(22, (x - 15312) * 3)
+    const rise = x <= 15312 ? 0 : x >= 15319 ? 22 : Math.min(21, (x - 15312) * 3)
     const top = 78 + rise
     return y < top ? 'stone' : y === top ? 'grass_block' : 'air'
   }
