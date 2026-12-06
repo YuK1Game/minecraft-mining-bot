@@ -154,3 +154,101 @@ test('a suspended Nether portal builds only toward a visible supported floor cel
   ctx.getBlock = (x, y, z) => y === 59 && z === 1 ? { ...empty, name: 'minecraft:lava' } : y === 59 && z === -1 ? { known: false } : read(x, y, z)
   assert.equal(landingStep(ctx, gate), null)
 })
+
+test('nether entry refuses to cross the gate when cobblestone or other required kit items are short', async () => {
+  const { missingNetherEntryItem } = require('../src/modes/dragon-nether')
+  const ctx = fixture('overworld', {
+    golden_boots: 1, shield: 1, flint_and_steel: 1, bow: 1, arrow: 32, cooked_beef: 32, cobblestone: 106
+  })
+  const acquired = []
+  let walked = 0
+  ctx.supplies.acquire = async (name, count) => { acquired.push([name, count]); return { done: false, reason: `acquiring ${name}` } }
+  ctx.hands.walk = async () => { walked++; return true }
+  const missing = missingNetherEntryItem(ctx, ctx.memory.nether)
+  assert.equal(missing.name, 'cobblestone')
+  assert.equal(missing.have, 106)
+  assert.equal(missing.totalNeed, 128)
+  const out = await stepNether(ctx)
+  assert.equal(out.done, false)
+  assert.deepEqual(acquired, [['cobblestone', 128]])
+  assert.equal(walked, 0)
+  assert.equal(ctx.memory.nether.departure, undefined)
+})
+
+test('nether gate relink detects 1/8 drift, avoids lava sites, and records extra overworld gates', async () => {
+  const { isGateLinked, idealNetherCoords, findSafeNetherPortalSite, recordOverworldArrivalGate, relinkNetherGate } = require('../src/modes/dragon-nether-relink')
+  const homeGate = { x: 15330, y: 80, z: 11520 }
+  const driftedNetherGate = { x: 1932, y: 73, z: 1456 }
+  assert.deepEqual(idealNetherCoords(homeGate), { x: 1916, z: 1440 })
+  assert.equal(isGateLinked(homeGate, driftedNetherGate), false)
+  assert.equal(isGateLinked(homeGate, { x: 1916, y: 73, z: 1440 }), true)
+
+  // A site near lava must never be selected.
+  const lava = { known: true, boundingBox: 'empty', name: 'minecraft:lava', extra: [] }
+  const netherrack = { known: true, boundingBox: 'block', name: 'minecraft:netherrack', extra: [] }
+  const siteCtx = {
+    getFeet: () => ({ x: 1916.5, y: 70, z: 1440.5 }),
+    getBlock: (x, y, z) => {
+      if (x === 1918 && y === 70 && z === 1440) return lava
+      return y < 70 ? netherrack : empty
+    }
+  }
+  const safeSite = findSafeNetherPortalSite(siteCtx, { x: 1916, z: 1440 }, { maxRadius: 8 })
+  assert.ok(safeSite)
+  assert.ok(Math.max(Math.abs(safeSite.x + 1 - 1918), Math.abs(safeSite.z - 1440)) > 3)
+
+  // Without obsidian in the Nether, relink marks relinkNeeded and requests return to restock.
+  const nCtx = fixture('nether', { cobblestone: 128, flint_and_steel: 1 })
+  nCtx.memory.nether.homeGate = homeGate
+  nCtx.memory.nether.gate = driftedNetherGate
+  nCtx.getFeet = () => ({ x: 1932.5, y: 73, z: 1456.5 })
+  nCtx.getBlock = (x, y, z) => y < 73 ? netherrack : empty
+  const relinkResult = await relinkNetherGate(nCtx, nCtx.memory.nether)
+  assert.equal(relinkResult, null)
+  assert.equal(nCtx.memory.nether.relinkNeeded, true)
+  assert.equal(nCtx.memory.nether.returning, 'relink')
+
+  // Returning to a newly generated overworld gate 190m away records it and certifies portalProof.
+  const extraGate = { x: 15462, y: 73, z: 11654 }
+  const owCtx = fixture('overworld', {})
+  owCtx.memory.nether.homeGate = homeGate
+  owCtx.memory.nether.gate = driftedNetherGate
+  owCtx.memory.nether.departure = { from: 'nether', sequence: 1, connectionId: 'a', deathId: 0 }
+  owCtx.memory.lastTransition = { position: extraGate, from: 'nether', to: 'overworld', connectionId: 'a', deathId: 0, sequence: 2, respawn: false }
+  owCtx.getFeet = () => ({ x: extraGate.x + 0.5, y: extraGate.y, z: extraGate.z + 0.5 })
+  owCtx.getBlock = (x, y, z) => x === extraGate.x && y === extraGate.y && z === extraGate.z ? portal
+    : y < extraGate.y ? obsidian : empty
+  const arrived = recordOverworldArrivalGate(owCtx, owCtx.memory.nether)
+  assert.deepEqual(arrived, extraGate)
+  assert.equal(owCtx.memory.nether.extraOverworldGates.length, 1)
+  assert.deepEqual({ x: owCtx.memory.nether.extraOverworldGates[0].x, y: owCtx.memory.nether.extraOverworldGates[0].y, z: owCtx.memory.nether.extraOverworldGates[0].z }, extraGate)
+  assert.equal(portalProof(owCtx.memory, { connectionId: 'a' }, 'overworld', arrived), true)
+})
+
+test('requestDimensionTerrain re-requests chunk radius and queues nearby/outer subchunks after dimension change', () => {
+  const { requestDimensionTerrain } = require('../src/host/host')
+  const { createWorld } = require('../src/host/world')
+  const fakeRegistry = {
+    blocksByRuntimeId: { 0: { stateId: 0, name: 'air', boundingBox: 'empty', diggable: false } },
+    blockStates: [{ name: 'air', states: {} }],
+    handleStartGame () {}
+  }
+  const world = createWorld({ registry: fakeRegistry })
+  world.applyPacket('start_game', { dimension: 'overworld' })
+  world.applyPacket('change_dimension', { dimension: 0 })
+  world.applyPacket('level_chunk', { dimension: 0, x: 0, z: 0, sub_chunk_count: 0xfffffffe, cache_enabled: false, payload: Buffer.alloc(0) })
+  world.applyPacket('level_chunk', { dimension: 0, x: 2, z: 0, sub_chunk_count: 0xfffffffe, cache_enabled: false, payload: Buffer.alloc(0) })
+  const sent = []
+  const ok = requestDimensionTerrain({
+    state: { phase: 'spawned', dead: false, spawnPending: false, dimension: 'overworld', position: { x: 8, y: 74, z: 8 } },
+    shared: { loadingScreenEnded: true },
+    world,
+    queue: (name, packet) => sent.push([name, packet]),
+    viewDistance: 4,
+    requestRadius: true
+  })
+  assert.equal(ok, true)
+  assert.deepEqual(sent[0], ['request_chunk_radius', { chunk_radius: 4, max_radius: 4 }])
+  assert.ok(sent.some(([name, p]) => name === 'subchunk_request' && p.requests.some(r => r.x === 0 && r.z === 0)))
+  assert.ok(sent.some(([name, p]) => name === 'subchunk_request' && p.requests.some(r => r.x === 2 && r.z === 0)))
+})

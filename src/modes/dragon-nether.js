@@ -8,6 +8,8 @@ const { inside, leaveHouse } = require('./house/house-exit')
 const { openDoor } = require('./house/house-door')
 const { nearby, recordStep, retrieve, returnAlongRoute, survey, findWart, reachable } = require('./dragon-nether-route')
 const { barterGoldGoal, pearlProgress, stepBarter } = require('./dragon-barter')
+const { nether: NETHER_KIT, count: countKit } = require('./dragon-supply-kit')
+const { RELINK_OBSIDIAN, recordOverworldArrivalGate, relinkNetherGate } = require('./dragon-nether-relink')
 
 const count = (ctx, name) => held(ctx, 'minecraft:' + name)
 const eyeBudget = ctx => count(ctx, 'ender_eye') + count(ctx, 'blaze_powder') + 2 * count(ctx, 'blaze_rod')
@@ -16,16 +18,59 @@ const effect = ctx => ctx.supplies.remainingEffect('fire_resistance')
 const safetyFood = ctx => (ctx.runtime.inventory()?.items ?? []).reduce((sum, i) => sum + (isSupportedFood(i.name, ctx.runtime.raw()) ? i.count : 0), 0)
 const stopped = reason => ({ done: false, phase: 'waiting', reason })
 
-function portalProof (record, raw, destination) {
+function missingNetherEntryItem (ctx, n) {
+  const inv = ctx.runtime.inventory?.()
+  if (inv?.known !== true || inv.uncertain === true || ctx.shared?.inventoryUncertain) {
+    return { name: null, reason: 'ネザーに入る前に持ち物の受信を確認しています' }
+  }
+  const armor = ctx.runtime.armor?.()
+  if (armor && armor.known !== true) {
+    return { name: null, reason: 'ネザーに入る前に装備枠の受信を確認しています' }
+  }
+  const carried = inv.items ?? []
+  const wornItems = [
+    ...(armor?.worn ?? []).filter(i => i?.name).map(i => ({ ...i, count: 1 })),
+    ...(armor?.offhand?.name ? [{ ...armor.offhand, count: 1 }] : [])
+  ]
+  for (const [name, need] of NETHER_KIT) {
+    const equipped = countKit(name, wornItems)
+    const have = countKit(name, carried) + equipped
+    if (have < need) return { name, need: Math.max(1, need - equipped), have, totalNeed: need }
+  }
+  if (n?.relinkNeeded && !n.relinkAborted) {
+    const haveObsidian = count(ctx, 'obsidian')
+    if (haveObsidian < RELINK_OBSIDIAN) return { name: 'obsidian', need: RELINK_OBSIDIAN, have: haveObsidian, totalNeed: RELINK_OBSIDIAN }
+  }
+  if (n?.barterGoal) {
+    const goldGoal = barterGoldGoal(Math.max(1, n.barterGoal - pearlProgress(ctx)))
+    const haveGold = count(ctx, 'gold_ingot')
+    if (haveGold < goldGoal) return { name: 'gold_ingot', need: goldGoal, have: haveGold, totalNeed: goldGoal }
+  }
+  return null
+}
+
+function portalProof (record, raw, destination, arrivedGate = null) {
   const event = record.lastTransition, departure = record.nether.departure
-  const gate = destination === 'nether' ? record.nether.gate : record.nether.homeGate
-  return !!gate && !!event?.position && distance(event.position, gate) < 8 && !!departure && event?.from === departure.from && event.to === destination && event.respawn === false &&
+  const gates = destination === 'nether'
+    ? [record.nether.gate].filter(Boolean)
+    : [record.nether.homeGate, arrivedGate, ...(record.nether.extraOverworldGates ?? [])].filter(Boolean)
+  return gates.length > 0 && !!event?.position && gates.some(gate => distance(event.position, gate) < 8) && !!departure && event?.from === departure.from && event.to === destination && event.respawn === false &&
     (!raw.dimension || raw.dimension === destination) && event.connectionId === departure.connectionId &&
     event.deathId === departure.deathId && Number.isSafeInteger(event.sequence) && event.sequence > departure.sequence
 }
 
 async function cross (ctx, gate, to) {
   const record = ctx.memory, raw = ctx.runtime.raw(), n = record.nether
+  if (to === 'nether') {
+    const missing = missingNetherEntryItem(ctx, n)
+    if (missing) {
+      if (missing.name && typeof ctx.supplies?.acquire === 'function') {
+        const got = await ctx.supplies.acquire(missing.name, missing.need)
+        return pending(got.reason, got.result)
+      }
+      return stopped(missing.reason ?? `ネザー入場に必要な ${missing.name} が不足しています（${missing.have}/${missing.totalNeed}）`)
+    }
+  }
   const life = record.lastLife
   if (!life || life.connectionId !== raw.connectionId || life.deathId == null) return stopped('ゲートに入る前に生存情報を確認しています')
   // Save the departure before stepping into the gate. A dimension transition
@@ -212,7 +257,8 @@ async function overworld (ctx, n) {
     n.homeGate = gate
     return pending('地上のゲートブロックと座標を記録しました')
   }
-  const proof = portalProof(ctx.memory, ctx.runtime.raw(), 'overworld')
+  const arrivedGate = recordOverworldArrivalGate(ctx, n)
+  const proof = portalProof(ctx.memory, ctx.runtime.raw(), 'overworld', arrivedGate)
   if (proof && n.returning) {
     if (n.returning === 'unsafe_exit') n.unsafeExit = true
     if (n.returning === 'probe') n.roundTrip = true
@@ -243,7 +289,7 @@ async function overworld (ctx, n) {
     ctx.shared.dragonGoldBoots = false
     return { done: true, reason: 'ネザー往復と、地上でアイ20個分のブレイズ素材を確認しました。' }
   }
-  const cooldown = await afterEntry(ctx, n, n.homeGate, 'overworld')
+  const cooldown = await afterEntry(ctx, n, arrivedGate ?? n.homeGate, 'overworld')
   if (cooldown) return cooldown
   if (n.firstReturned) {
     const chest = ctx.shared.playerBase ?? (ctx.shared.playerHouse?.origin && chestOf(ctx.shared.playerHouse.origin))
@@ -276,10 +322,13 @@ async function overworld (ctx, n) {
     await ctx.operations.armor.equipBest()
     return pending('金のブーツを装備枠で確認しています')
   }
-  if (count(ctx, 'cobblestone') < 24 && !n.sheltered) { const got = await ctx.supplies.acquire('cobblestone', 24); return pending(got.reason, got.result) }
-  if (n.barterGoal && typeof ctx.supplies?.acquire === 'function') {
-    const goldGoal = barterGoldGoal(Math.max(1, n.barterGoal - pearlProgress(ctx)))
-    if (count(ctx, 'gold_ingot') < goldGoal) { const got = await ctx.supplies.acquire('gold_ingot', goldGoal); return pending(got.reason, got.result) }
+  const missingEntry = missingNetherEntryItem(ctx, n)
+  if (missingEntry) {
+    if (missingEntry.name && typeof ctx.supplies?.acquire === 'function') {
+      const got = await ctx.supplies.acquire(missingEntry.name, missingEntry.need)
+      return pending(got.reason, got.result)
+    }
+    return stopped(missingEntry.reason ?? `ネザー入場に必要な ${missingEntry.name} が不足しています（${missingEntry.have}/${missingEntry.totalNeed}）`)
   }
   if (inside(ctx.shared.playerHouse?.origin, ctx.getFeet())) return exitHome(ctx)
   return cross(ctx, n.homeGate, 'nether')
@@ -311,6 +360,10 @@ async function stepNether (ctx) {
   }
   const cooldown = await afterEntry(ctx, n, n.gate, 'nether')
   if (cooldown) return cooldown
+  if (!n.returning && ctx.runtime.raw().health > 12 && safetyFood(ctx) >= 8) {
+    const relinking = await relinkNetherGate(ctx, n)
+    if (relinking) return relinking
+  }
   if (!n.returning && !n.sheltered) {
     const cover = await outpost(ctx, n)
     if (cover) return cover
@@ -325,4 +378,4 @@ async function stepNether (ctx) {
   return hunt(ctx, n)
 }
 
-module.exports = { stepNether, portalProof, eyeBudget, landingStep }
+module.exports = { stepNether, portalProof, eyeBudget, landingStep, missingNetherEntryItem }

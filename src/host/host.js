@@ -204,6 +204,30 @@ function requestStartupTerrain ({ state, shared, world, queue, version }) {
   return true
 }
 
+// After a dimension change, world caches are cleared. Re-request the chunk
+// radius and immediately pull nearby/outer subchunks as level_chunk headers
+// arrive so overworld travel does not crawl on unreceived terrain.
+function requestDimensionTerrain ({ state, shared, world, queue, viewDistance = 4, requestRadius = false }) {
+  if (!state || state.dead || state.spawnPending || !finite(state.position)) return false
+  const dimension = dimensionName(state.dimension)
+  const bounds = dimension === 'overworld' ? [-68, 324] : dimension === 'nether' ? [-4, 132] : dimension === 'end' ? [-4, 260] : null
+  if (!bounds || state.position.y < bounds[0] || state.position.y > bounds[1] || Math.abs(state.position.x) > 30000000 || Math.abs(state.position.z) > 30000000) return false
+  let sent = false
+  if (requestRadius) {
+    const radius = Number.isInteger(viewDistance) && viewDistance >= 2 ? viewDistance : 4
+    try { queue('request_chunk_radius', { chunk_radius: radius, max_radius: radius }); sent = true } catch {}
+  }
+  const request = world.buildSubchunkRequest(state.position, { horizontalRadius: 1, verticalRadius: 2 })
+  if (request) { queue('subchunk_request', request); sent = true }
+  if (shared?.loadingScreenEnded === true) {
+    for (const survey of world.buildSurfaceSurveyRequests(state.position, { horizontalRadius: 4, maxRequestsPerBatch: 12 })) {
+      queue('subchunk_request', survey)
+      sent = true
+    }
+  }
+  return sent
+}
+
 // Respawn ends the death handshake before the destination's chunks necessarily
 // arrive. Knowledge here only permits the normal live body checks to resume.
 function respawnTerrainKnown (world, position) {
@@ -433,7 +457,12 @@ async function main () {
   const dimensionHandoff = createDimensionHandoff({
     state, shared, getLife: () => lifecycle?.stats(), queue: (name, packet) => connection.queue(name, packet),
     terrainKnown: position => respawnTerrainKnown(world, position), onError: error => log('次元移動前の操作の停止を再確認します。', { level: 'WARN', category: 'safety', error }), stopActions: () => current()?.stopActions('次元が切り替わりました。'),
-    ready: () => resumeRuntimeSafely(current(), { shared, source: 'dimension_ready', onError: reportResumeError })
+    ready: () => {
+      const now = Date.now()
+      shared.dimensionTerrainRefresh = { sequence: shared.dragonDimensionTransition?.sequence ?? 0, until: now + 30000, radiusRetries: 0, lastRadiusAt: now }
+      if (!stopping) requestDimensionTerrain({ state, shared, world, queue: (type, data) => connection.queue(type, data), viewDistance: client?.viewDistance ?? 4, requestRadius: true })
+      resumeRuntimeSafely(current(), { shared, source: 'dimension_ready', onError: reportResumeError })
+    }
   })
   const packetEvents = createHostPacketEvents({
     receive: (name, packet) => {
@@ -445,7 +474,12 @@ async function main () {
       receiver.receive(name, packet)
       deathRespawn.observe()
       respawnTerrainHandoff.observe(name)
-      if (name === 'level_chunk' && !stopping) requestStartupTerrain({ state, shared, world, queue: (type, data) => connection.queue(type, data), version: meta.version })
+      if (name === 'level_chunk' && !stopping) {
+        requestStartupTerrain({ state, shared, world, queue: (type, data) => connection.queue(type, data), version: meta.version })
+        if (state.phase === 'spawned' && (dimensionHandoff.pending() || Date.now() < (shared.dimensionTerrainRefresh?.until ?? 0))) {
+          requestDimensionTerrain({ state, shared, world, queue: (type, data) => connection.queue(type, data), requestRadius: false })
+        }
+      }
       if (process.env.MINECRAFT_CAPTURE_EMERGENCY === '1' && !shared.loadingScreenEnded && ['add_entity', 'set_entity_data', 'entity_event'].includes(name)) {
         const id = name === 'add_entity' ? packet.runtime_id : packet.runtime_entity_id
         const actor = entities.snapshot({ kind: 'all' }).find(item => item.runtimeId === String(id) && item.entityType === 'minecraft:creeper')
@@ -678,10 +712,18 @@ async function main () {
       // terrain at the server's ready destination without presenting that
       // destination as the player's confirmed position.
       const requestPosition = life.spawnPending && life.readyPosition ? life.readyPosition : workingSnapshot().position
-      const request = world.buildSubchunkRequest(requestPosition)
+      const refresh = shared.dimensionTerrainRefresh
+      const refreshing = refresh != null && Date.now() < refresh.until
+      if (refreshing && shared.loadingScreenEnded && !life.spawnPending && world.stats().announcedColumns <= 9 && refresh.radiusRetries < 3 && Date.now() - refresh.lastRadiusAt >= 5000) {
+        refresh.radiusRetries++
+        refresh.lastRadiusAt = Date.now()
+        const radius = Number.isInteger(client?.viewDistance) && client.viewDistance >= 2 ? client.viewDistance : 4
+        try { connection.queue('request_chunk_radius', { chunk_radius: radius, max_radius: radius }) } catch {}
+      }
+      const request = world.buildSubchunkRequest(requestPosition, { horizontalRadius: 1, verticalRadius: refreshing || dimensionName(state.dimension) === 'overworld' ? 2 : 1 })
       if (request) connection.queue('subchunk_request', request)
       if (shared.loadingScreenEnded && !life.spawnPending) {
-        for (const survey of world.buildSurfaceSurveyRequests(requestPosition, { horizontalRadius: 4, maxRequestsPerBatch: 4 })) connection.queue('subchunk_request', survey)
+        for (const survey of world.buildSurfaceSurveyRequests(requestPosition, { horizontalRadius: 4, maxRequestsPerBatch: refreshing ? 12 : 8 })) connection.queue('subchunk_request', survey)
       }
       const readyFeet = life.spawnPending && life.readyPosition ? { x: Math.floor(life.readyPosition.x), y: Math.floor(life.readyPosition.y - 1.62), z: Math.floor(life.readyPosition.z) } : null
       const destinationKnown = !readyFeet || world.getBlock(readyFeet.x, readyFeet.y, readyFeet.z).known
@@ -711,4 +753,4 @@ async function main () {
   } catch (error) { if (!stopping) { dashboardSession?.failed(error); log(error.code === 'CANCELLED' ? '接続を取り消しました。' : 'Botの起動準備に失敗しました。', { level: error.code === 'CANCELLED' ? 'INFO' : 'ERROR', category: error.code === 'CANCELLED' ? 'connection' : 'system', error }); stop(error.code === 'CANCELLED' ? 0 : 1) } }
 }
 
-module.exports = { main, errorText, createHostPacketEvents, createHostPacketReceiver, startupFuseDanger, createStartupFuseGuard, resumeRuntimeSafely, formatOnlineEmergency, createOnlineEmergencyHandler, createDeathRespawnReflex, requestStartupTerrain, respawnTerrainKnown, createRespawnTerrainHandoff }
+module.exports = { main, errorText, createHostPacketEvents, createHostPacketReceiver, startupFuseDanger, createStartupFuseGuard, resumeRuntimeSafely, formatOnlineEmergency, createOnlineEmergencyHandler, createDeathRespawnReflex, requestStartupTerrain, requestDimensionTerrain, respawnTerrainKnown, createRespawnTerrainHandoff }

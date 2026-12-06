@@ -108,14 +108,15 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
     // the goal, request the received-terrain frontier closest to the
     // destination (up to three chunks, each at most every two minutes) and
     // plan again; the best reachable point toward the goal is used.
+    const terrainScope = `${rt.working()?.dimension ?? world.dimension?.() ?? 'overworld'}:${rt.host.shared.dragonDimensionTransition?.sequence ?? 0}`
     if (!route.reached && route.frontier.length) {
       const asked = rt.host.shared.longTravelFrontierAsked ??= new Map()
       const chunks = [...new Map(route.frontier.map(f => [`${Math.floor(f.x / 16)},${Math.floor(f.z / 16)}`, f])).values()]
         .sort((a, b) => Math.hypot(destination.x - a.x, destination.z - a.z) - Math.hypot(destination.x - b.x, destination.z - b.z))
-        .filter(f => Date.now() - (asked.get(`${Math.floor(f.x / 16)},${Math.floor(f.z / 16)}`) ?? 0) > 120000).slice(0, 3)
+        .filter(f => Date.now() - (asked.get(`${terrainScope}:${Math.floor(f.x / 16)},${Math.floor(f.z / 16)}`) ?? 0) > 120000).slice(0, 3)
       if (chunks.length) {
         const y = Math.floor(feet.y)
-        for (const f of chunks) asked.set(`${Math.floor(f.x / 16)},${Math.floor(f.z / 16)}`, Date.now())
+        for (const f of chunks) asked.set(`${terrainScope}:${Math.floor(f.x / 16)},${Math.floor(f.z / 16)}`, Date.now())
         // New receipts are expected here; discard the old route witness.
         check(); currentTerrain = null
         try { await rt.requestQuarryTerrain({ config: { target: { chunks: chunks.map(f => ({ x: Math.floor(f.x / 16), z: Math.floor(f.z / 16) })) } }, yTop: Math.min(150, y + 40), yBottom: Math.max(-60, y - 24) }, { signal }) } catch (error) { interrupted(error) }
@@ -128,7 +129,7 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
     // (97 nodes, no frontier). Request the terrain above once per spot
     // and plan again; unreceived terrain still never counts as open.
     if (!route.ready && !route.frontier.length) {
-      const key = `${Math.floor(feet.x / 16)},${Math.floor(feet.z / 16)}`
+      const key = `${terrainScope}:${Math.floor(feet.x / 16)},${Math.floor(feet.z / 16)}`
       const asked = rt.host.shared.longTravelSkyAsked ??= new Map()
       if (Date.now() - (asked.get(key) ?? 0) > 120000) {
         asked.set(key, Date.now())
