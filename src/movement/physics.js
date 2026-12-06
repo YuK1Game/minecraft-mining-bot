@@ -168,7 +168,10 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
   // floor of the next cell, every walk ended with "Navigation made no
   // progress" and the Bot stood for 20 minutes with seven diamonds).
   const EMPTY = { known: true, name: 'minecraft:air', extra: [] }
-  let stepFeetY = null, sealedLava = [], wetSlabs = []
+  let stepFeetY = null, stepInputPos = null, sealedLava = [], besideLava = [], wetSlabs = []
+  const disjointHorizontally = (pos, point) =>
+    point.x + 1 <= pos.x - HALF_WIDTH + 1e-9 || point.x >= pos.x + HALF_WIDTH - 1e-9 ||
+    point.z + 1 <= pos.z - HALF_WIDTH + 1e-9 || point.z >= pos.z + HALF_WIDTH - 1e-9
   const fullBlock = raw => { try { const shapes = raw?.known === true && !(raw.extra ?? []).length ? templateFor(raw, true).shapes : []; return shapes.length === 1 && shapes[0].every((value, index) => value === (index < 3 ? 0 : 1)) } catch { return false } }
   // A body hanging less than one block above a received full block (a fall cut
   // short, onGround false) counts as standing for this rule: the full block
@@ -179,10 +182,22 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
   const nearFloor = position => { try { const y = Math.floor(position.y) - 1; return position.y - (y + 1) < 1 && topSurface(world.getBlock(Math.floor(position.x), y, Math.floor(position.z))) } catch { return false } }
   const engineWorld = {
     getBlock: position => {
-      if (stepFeetY !== null) {
+      if (stepFeetY !== null || stepInputPos !== null) {
         const point = vector(position, 'Block position').floored(), raw = world.getBlock(point.x, point.y, point.z)
-        if (raw?.known === true && isLava(nameOf(raw)) && point.y + 1 <= stepFeetY - 1 + 1e-9 && fullBlock(world.getBlock(point.x, point.y + 1, point.z))) { sealedLava.push(point); return readBlock(point, true, EMPTY) }
-        if (raw?.known === true && raw.extra?.length && point.y + 2 <= stepFeetY + 1e-4) {
+        if (raw?.known === true && isLava(nameOf(raw))) {
+          if (stepFeetY !== null && point.y + 1 <= stepFeetY - 1 + 1e-9 && fullBlock(world.getBlock(point.x, point.y + 1, point.z))) {
+            sealedLava.push(point)
+            return readBlock(point, true, EMPTY)
+          }
+          // Broadphase reads +/-1 cells around the AABB; open lava in a neighbouring column outside the body's
+          // horizontal footprint must not abort settling or stepping away from it. Any movement whose swept
+          // horizontal footprint enters that column is still rejected after the tick.
+          if (stepInputPos !== null && disjointHorizontally(stepInputPos, point)) {
+            besideLava.push(point)
+            return readBlock(point, true, EMPTY)
+          }
+        }
+        if (stepFeetY !== null && raw?.known === true && raw.extra?.length && point.y + 2 <= stepFeetY + 1e-4) {
           const cover = world.getBlock(point.x, point.y + 1, point.z)
           if (cover?.known === true && sealedLowerSlab(raw, templateFor(raw, true), cover, templateFor(cover, true))) {
             templateFor({ ...raw.extra[0], known: true }, true)
@@ -454,10 +469,19 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     }
     for (const name of FLAG_NAMES) bot.entity[name] = !!input[name]
     let simulated
-    stepFeetY = input.onGround === true || nearFloor(input.position) ? input.position.y : null; sealedLava = []; wetSlabs = []
-    try { simulated = engine.simulatePlayer(new PlayerState(bot, control), engineWorld) } finally { stepFeetY = null }
+    stepFeetY = input.onGround === true || nearFloor(input.position) ? input.position.y : null
+    stepInputPos = position
+    sealedLava = []; besideLava = []; wetSlabs = []
+    try { simulated = engine.simulatePlayer(new PlayerState(bot, control), engineWorld) } finally { stepFeetY = null; stepInputPos = null }
     if (intersectsWetSlab(wetSlabs, input.position) || intersectsWetSlab(wetSlabs, simulated.pos)) throw new Error('Entering a waterlogged slab is unsupported; only its dry upper surface is modeled')
     if (sealedLava.some(cell => simulated.pos.x + 0.3 > cell.x && simulated.pos.x - 0.3 < cell.x + 1 && simulated.pos.z + 0.3 > cell.z && simulated.pos.z - 0.3 < cell.z + 1 && simulated.pos.y + 1.8 > cell.y && simulated.pos.y < cell.y + 1)) throw new Error('Lava prediction is unsupported')
+    if (besideLava.some(cell => {
+      const minX = Math.min(input.position.x, position.x, simulated.pos.x) - HALF_WIDTH
+      const maxX = Math.max(input.position.x, position.x, simulated.pos.x) + HALF_WIDTH
+      const minZ = Math.min(input.position.z, position.z, simulated.pos.z) - HALF_WIDTH
+      const maxZ = Math.max(input.position.z, position.z, simulated.pos.z) + HALF_WIDTH
+      return maxX > cell.x + 1e-9 && minX < cell.x + 1 - 1e-9 && maxZ > cell.z + 1e-9 && minZ < cell.z + 1 - 1e-9
+    })) throw new Error('Lava prediction is unsupported')
     if (![simulated.pos.x, simulated.pos.y, simulated.pos.z, simulated.vel.x, simulated.vel.y, simulated.vel.z].every(Number.isFinite)) throw new Error('Physics produced a non-finite prediction')
     if (simulated.isInLava) throw new Error('Lava prediction is unsupported')
     if (simulated.isInWater && !allowWater) throw new Error('Water prediction is experimental and disabled')

@@ -114,8 +114,10 @@ async function buildGate (ctx, nether) {
   const origin = nether.site
   if (nether.missing && held(ctx, nether.missing.name) < nether.missing.count) { const got = await ctx.supplies.acquire(nether.missing.name, nether.missing.count); return pending(got.reason, got.result) }
   if (distance(ctx.getFeet(), origin) > 12) {
-    if (distance(ctx.getFeet(), origin) > 64) await ctx.travelTo({ destination: { x: origin.x, z: origin.z } }, { aborted: ctx.aborted })
-    else await ctx.hands.approach(center(origin), 5)
+    if (distance(ctx.getFeet(), origin) > 64) {
+      const trip = await ctx.travelTo({ destination: { x: origin.x, ...(Number.isFinite(origin.y) ? { y: origin.y } : {}), z: origin.z } }, { aborted: ctx.aborted })
+      if (trip?.ended === 'spent' && ctx.getFeet().y < 32 && typeof ctx.rise === 'function' && live(ctx)) await ctx.rise({ force: true })
+    } else await ctx.hands.approach(center(origin), 5)
     return pending('記録済みのゲート建築地点へ戻ります')
   }
   const plan = framePlan(origin)

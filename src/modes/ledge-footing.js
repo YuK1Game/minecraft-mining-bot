@@ -110,7 +110,18 @@ function footings (block, feet, toward = null) {
     if (room(x, at.y, z)) level.push({ target: { x: x + 0.5, y: at.y, z: z + 0.5 }, options: shore ? { ...SHORE } : { ...LEVEL } })
     else if (!shore && room(x, at.y - 1, z) && air(x, at.y + 1, z)) lower.push({ target: { x: x + 0.5, y: at.y - 1, z: z + 0.5 }, options: { partialDrop: true, maxDistance: 2, maxTicks: 40 } })
   }
-  const near = (a, b) => cost(a.target) - cost(b.target)
+  const isLava = found => found?.known === true && (/^(?:minecraft:)?(?:flowing_)?lava$/.test(found.name ?? '') || (Array.isArray(found.extra) && found.extra.some(l => /^(?:minecraft:)?(?:flowing_)?lava$/.test(l?.name ?? ''))))
+  const lavaNear = (x, y, z) => {
+    for (const dy of [-1, 0, 1]) {
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (isLava(block(x + dx, y + dy, z + dz))) return true
+    }
+    return false
+  }
+  const near = (a, b) => {
+    const la = lavaNear(Math.floor(a.target.x), Math.round(a.target.y), Math.floor(a.target.z)) ? 1 : 0
+    const lb = lavaNear(Math.floor(b.target.x), Math.round(b.target.y), Math.floor(b.target.z)) ? 1 : 0
+    return la - lb || cost(a.target) - cost(b.target)
+  }
   return [...level.sort(near), ...lower.sort(near)].slice(0, TRIES)
 }
 

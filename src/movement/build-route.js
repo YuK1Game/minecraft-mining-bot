@@ -101,8 +101,12 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
     return cell
   }
   // Never stand on, directly above, or adjacent to lava (cardinally around floor/feet/head, diagonally around feet/head).
+  // When already starting inside a lava-adjacent cell (!lavaSafe(start)), allow escaping through solid non-lava cells
+  // with a heavy penalty until reaching a fully lavaSafe cell; never re-enter lava-adjacent cells once safe.
+  const lavaBodyOrFloor = (x, y, z) => at(x, y - 1, z).lava || at(x, y, z).lava || at(x, y + 1, z).lava
+  const lavaSideBody = (x, y, z) => SIDES.some(([dx, dz]) => at(x + dx, y, z + dz).lava || at(x + dx, y + 1, z + dz).lava)
   const lavaSafe = (x, y, z) => {
-    if (at(x, y - 2, z).lava || at(x, y - 1, z).lava || at(x, y, z).lava || at(x, y + 1, z).lava) return false
+    if (at(x, y - 2, z).lava || lavaBodyOrFloor(x, y, z)) return false
     for (const dy of [-1, 0, 1]) {
       for (const [dx, dz] of SIDES) if (at(x + dx, y + dy, z + dz).lava) return false
     }
@@ -146,8 +150,11 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
     return top
   }
   const offer = (node, x, y, z, cost, step, used = node.used) => {
-    if (!inside(x, y, z) || !lavaSafe(x, y, z) || barred?.has(`${keyOf(node.x, node.y, node.z)}>${keyOf(x, y, z)}`)) return
-    const k = keyOf(x, y, z), g = node.g + cost
+    if (!inside(x, y, z) || lavaBodyOrFloor(x, y, z) || barred?.has(`${keyOf(node.x, node.y, node.z)}>${keyOf(x, y, z)}`)) return
+    const safe = lavaSafe(x, y, z)
+    if (!safe && node.safe) return
+    const escapePenalty = safe ? 0 : (lavaSideBody(x, y, z) ? 40 : 20)
+    const k = keyOf(x, y, z), g = node.g + cost + escapePenalty
     let labels = best.get(k)
     // A cheaper way to the same cell may have spent the last floor block.
     // Keep every cost/material tradeoff; discard a label only when another
@@ -159,12 +166,12 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
     labels.set(used, g)
     // An immutable predecessor retains the exact resource label even if a
     // better label at that coordinate is discovered after this one expanded.
-    push({ x, y, z, g, f: g + h(x, y, z), used, prev: node, step: { ...step, to: { x, y, z } } })
+    push({ x, y, z, g, f: g + h(x, y, z), used, safe, prev: node, step: { ...step, to: { x, y, z } } })
   }
 
   const deadline = now() + maxMs
   let expanded = 0, end = null, code = 'NO_BUILD_ROUTE'
-  push({ x: start.x, y: start.y, z: start.z, g: 0, f: h(start.x, start.y, start.z), used: 0 })
+  push({ x: start.x, y: start.y, z: start.z, g: 0, f: h(start.x, start.y, start.z), used: 0, safe: lavaSafe(start.x, start.y, start.z) })
   best.set(keyOf(start.x, start.y, start.z), new Map([[0, 0]]))
   while (open.length) {
     if (expanded >= maxNodes) { code = 'BUILD_ROUTE_SEARCH_LIMIT'; break }

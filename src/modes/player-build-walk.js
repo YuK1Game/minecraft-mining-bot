@@ -28,9 +28,10 @@ const isLavaCell = (block, x, y, z) => {
   const b = block(x, y, z)
   return b?.known === true && (LAVA.test(b.name ?? '') || (Array.isArray(b.extra) && b.extra.some(l => LAVA.test(l?.name ?? ''))))
 }
+const lavaBodyOrFloorCell = (block, p) => !p || isLavaCell(block, p.x, p.y - 1, p.z) || isLavaCell(block, p.x, p.y, p.z) || isLavaCell(block, p.x, p.y + 1, p.z)
 const lavaSafeCell = (block, p) => {
   if (!p) return false
-  if (isLavaCell(block, p.x, p.y - 2, p.z) || isLavaCell(block, p.x, p.y - 1, p.z) || isLavaCell(block, p.x, p.y, p.z) || isLavaCell(block, p.x, p.y + 1, p.z)) return false
+  if (isLavaCell(block, p.x, p.y - 2, p.z) || lavaBodyOrFloorCell(block, p)) return false
   for (const dy of [-1, 0, 1]) {
     for (const [dx, dz] of LAVA_SIDES) if (isLavaCell(block, p.x + dx, p.y + dy, p.z + dz)) return false
   }
@@ -145,7 +146,7 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
     for (let i = 0; i < route.steps.length && !failed; i++) {
       if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }
       const step = route.steps[i]
-      if (!lavaSafeCell(block, step.to)) { why = 'LAVA_ADJACENT'; bar(at, step.to, why); failed = true; continue }
+      if (lavaBodyOrFloorCell(block, step.to) || (lavaSafeCell(block, at) && !lavaSafeCell(block, step.to))) { why = 'LAVA_ADJACENT'; bar(at, step.to, why); failed = true; continue }
       if (step.kind === 'walk' && !step.dig.length) {
         // Plain steps in a row are one continuous walk (up to LONG_RUN within navigation's search box), falling back to
         // RUN and then one step. If a walk stopped partway on a later step of the run, advance to it instead of walking back.

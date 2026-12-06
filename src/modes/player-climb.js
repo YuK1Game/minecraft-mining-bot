@@ -29,6 +29,17 @@ async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep =
   // Dirt, or the cobblestone mined on the way up (real Realm 2026-11-16 08:39
   // JST: 64 blocks under the surface with 34 dirt).
   const fill = () => ports.fill?.() ?? dirt()
+  const isAirborne = () => {
+    const at = feet()
+    if (!at || ![at.x, at.y, at.z].every(Number.isFinite)) return false
+    if (Math.abs(at.y * 2 - Math.round(at.y * 2)) > 0.02) return true
+    const under = block(Math.floor(at.x), Math.ceil(at.y - 0.01) - 1, Math.floor(at.z))
+    return under?.known === true && under.boundingBox !== 'block'
+  }
+  // Land and step off a block rim onto a supported floor before locking the pillar column:
+  // otherwise an airborne/rim pose fails every pillar step with ASCENT_POSITION_UNCONFIRMED.
+  if (!aborted() && isAirborne() && typeof ports.land === 'function') { try { await ports.land() } catch {} }
+  if (!aborted() && typeof ports.footing === 'function') { try { await ports.footing() } catch {} }
   const start = feet()
   if (!start || ![start.x, start.y, start.z].every(Number.isFinite)) return { ok: false, reason: 'NO_POSITION', steps: 0 }
   const column = { x: Math.floor(start.x), z: Math.floor(start.z) }
@@ -75,6 +86,11 @@ async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep =
       if (open) { side = { ...cell, y: base }; break }
     }
     if (side) await there(side)
+  }
+  const startFloor = block(column.x, base - 1, column.z)
+  if (startFloor?.known === true && startFloor.boundingBox !== 'block') {
+    log(`プレイヤーモード: 真上へ掘る途中で止まりました（0段、PILLAR_NO_FLOOR）`)
+    return { ok: false, reason: 'PILLAR_NO_FLOOR', steps }
   }
   while (!reason && !aborted()) {
     const at = level()
