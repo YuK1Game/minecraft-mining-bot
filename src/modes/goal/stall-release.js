@@ -57,6 +57,31 @@ const RELEASES = [
     task.closingHazard = true
     task.hazardCode = 'MINE_FINISH_STALLED'
     return `mine finish ${task.stepId}`
+  },
+  // A site candidate stuck in terrain observation (MINE_TERRAIN_REQUESTED / repeated replans): defer it now and
+  // advance the search so it reaches the remaining candidates and visitDeferred instead of looping in place.
+  function mineSiteSearch (record) {
+    const mine = record?.early?.mine
+    const search = mine?.search
+    const wait = search?.wait
+    if (!wait || !Number.isInteger(wait.index)) return null
+    search.deferred ??= {}
+    search.deferred[wait.index] = { ...wait, stalled: true, revisits: 2, deferCode: 'MINE_OBSERVATION_STALLED' }
+    delete search.wait
+    let next = wait.index + 1
+    const count = mine.sites?.length ? 33 : 9
+    while (next < count && (search.deferred?.[next] || search.rejected?.[next])) next++
+    search.index = next
+    return `mine search #${wait.index + 1}`
+  },
+  // A lower-layer extension search stuck in observation: defer it so the next tick visits the unknown cells.
+  function mineExtensionSearch (record) {
+    const search = record?.early?.mine?.branch?.extensionSearch
+    if (!search || search.deferred) return null
+    search.deferred = true
+    search.stalled = true
+    delete search.terrainReceiptId
+    return 'mine extension search'
   }
 ]
 

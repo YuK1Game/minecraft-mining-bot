@@ -100,8 +100,12 @@ function originAt(ctx,index,sites,origin=null){
 }
 
 const MAX_OBSERVATION_CELLS = 48
-function observationCells(planned){
-  return (planned.needsObservation??[]).slice(0,MAX_OBSERVATION_CELLS).map(p=>typeof p==='string'?Object.fromEntries(['x','y','z'].map((axis,i)=>[axis,Number(p.split(',')[i])])):{x:p.x*16+8,y:p.y*16+8,z:p.z*16+8})
+function observationCells(planned,origin=null){
+  const cells=(planned.needsObservation??[]).map(p=>typeof p==='string'?Object.fromEntries(['x','y','z'].map((axis,i)=>[axis,Number(p.split(',')[i])])):{x:p.x*16+8,y:p.y*16+8,z:p.z*16+8})
+  if(origin && Number.isFinite(origin.x) && Number.isFinite(origin.z)){
+    cells.sort((a,b)=>Math.hypot(a.x-origin.x,a.z-origin.z)-Math.hypot(b.x-origin.x,b.z-origin.z) || b.y-a.y)
+  }
+  return cells.slice(0,MAX_OBSERVATION_CELLS)
 }
 
 // The Bot's own cell is evidence only for the extension's survey; for a site candidate only the chunk it stands in (a
@@ -131,7 +135,7 @@ async function observeSite(ctx,search,wait,offsets){
     search.deferred??={}
     search.deferred[wait.index]={...wait,signature:candidateEvidence(ctx,wait,withinWalk(ctx,search,offsets[wait.index])&&'chunk'),deferCode:out.result.code}
     delete search.wait;advance(search,wait.index,offsets.length)
-  }else if(out.changed){delete search.wait;delete search.deferred?.[wait.index]}
+  }else if(out.changed){wait.terrainReceiptId=null;delete search.deferred?.[wait.index]}
   if(!await save(ctx,null,before))return {result:blocked('MINE_CHECKPOINT','採掘候補の観測結果を保存します。','owner_released')}
   return {result:out.defer || out.changed?{...out.result,retry:{kind:'now'}}:out.result}
 }
@@ -152,10 +156,11 @@ async function observeExtension(ctx,branch,search){
     if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','採掘場へ戻った後の観測状態を保存します。','owner_released')
     return results.partial('MINE_OBSERVATION_RECEIVED',{evidence:entered.evidence})
   }
-  if(search.deferred && search.signature===candidateEvidence(ctx,search)){
+  if(search.deferred && (search.stalled || search.signature===candidateEvidence(ctx,search))){
     // Cells too far to be received from the mine: once over them (mine-site-visit.js visitUnknownCells).
     const visit=await visitUnknownCells(ctx,branch,search.cells)
     if(visit){if(!live(ctx,before))return stopped();if(visit.status==='partial')delete branch.extensionSearch;if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','下層の観測結果を保存します。','owner_released');return visit}
+    if(search.stalled){delete search.stalled;search.signature=candidateEvidence(ctx,search);await save(ctx,branch,before)}
     return blocked('MINE_OBSERVATION_EXHAUSTED','既設の上層を保持しています。下層の受信が変わるまで観測移動を繰り返しません。')
   }
   // A lower survey can start while the Bot is underground. Use the existing
@@ -169,7 +174,7 @@ async function observeExtension(ctx,branch,search){
   const out=await observeCandidate(ctx,search,{cells:search.cells,reason:search.code,branch})
   if(!live(ctx,before))return stopped()
   if(out.defer){search.deferred=true;search.signature=candidateEvidence(ctx,search)}
-  if(out.changed)delete branch.extensionSearch
+  if(out.changed){search.terrainReceiptId=null}
   if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','下層の観測結果を保存します。','owner_released')
   // Terrain receipt asks for another planning pass; it does not establish
   // the absent lower layer for ensureMineLayer's caller.
@@ -226,7 +231,7 @@ async function nextMine(ctx,resource,targetHeld){
     // An unrelated packet does not reset exhausted walk/request budgets.
     // Revisit only a deferred candidate whose own missing-cell evidence
     // changed. An unknown column cannot monopolise the remaining candidates.
-    const offsets=siteOffsets(sites),ready=Object.values(search.deferred??{}).find(wait=>(wait.revisits??0)<MAX_REVISITS && wait.signature!==candidateEvidence(ctx,wait,withinWalk(ctx,search,offsets[wait.index])&&'chunk'))
+    const offsets=siteOffsets(sites),ready=Object.values(search.deferred??{}).find(wait=>!wait.stalled && (wait.revisits??0)<MAX_REVISITS && wait.signature!==candidateEvidence(ctx,wait,withinWalk(ctx,search,offsets[wait.index])&&'chunk'))
     if(!ready){
       // Nothing brings the terrain of a far centre here: go to each deferred centre once (mine-site-visit.js).
       const visit=await visitDeferred(ctx,search,siteOffsets(sites))
@@ -248,7 +253,7 @@ async function nextMine(ctx,resource,targetHeld){
   }
   if(!live(ctx))return {result:stopped()}
   if(planned.status!=='planned'){
-    const cells=found.unknown??observationCells(planned)
+    const cells=found.unknown??observationCells(planned,found.origin)
     if(cells.length){
       const previous=search.wait?.index===search.index?search.wait:search.deferred?.[search.index]
       search.wait={revision,requestKey,index:search.index,code:planned.code??'MINE_PLAN_PENDING',cells,terrainReceiptId:rememberPlanEvidence(world,planned.terrainReceipt),...(previous?.observation?{observation:previous.observation}:{}),...(previous?.revisits?{revisits:previous.revisits}:{})}
@@ -300,10 +305,10 @@ async function ensureMineLayer(ctx,branch,{resource,targetHeld=1,stack=false}={}
     // budget, cancellation, save failure or unknown cell is never evidence
     // that its lower layer is impossible.
     if(planned.status==='blocked' && planned.diagnostics?.unknown===0 && ['MINE_NO_OBSERVED_LOWER_ORE','MINE_NO_SAFE_RESOURCE_PLAN','MINE_SHAFT_DEPTH_EXCEEDED','MINE_LAYER_LIMIT'].includes(planned.code))return retireMine(ctx,branch)
-    const cells=observationCells(planned)
+    const cells=observationCells(planned,previous?.shaft?.approach)
     const previousSearch=branch.extensionSearch?.requestKey===requestKey?branch.extensionSearch:null
     branch.extensionSearch={requestKey,revision,status:planned.status,code:planned.code??'MINE_PLAN_PENDING',cells,terrainReceiptId:rememberPlanEvidence(world,planned.terrainReceipt),
-      ...(previousSearch?.observation?{observation:previousSearch.observation}:{}),...(previousSearch?.deferred?{deferred:true,signature:previousSearch.signature}:{})}
+      ...(previousSearch?.observation?{observation:previousSearch.observation}:{}),...(previousSearch?.deferred?{deferred:true,signature:previousSearch.signature}:{}),...(previousSearch?.stalled?{stalled:true}:{})}
     if(planned.status==='observing' || cells.length)return observeExtension(ctx,branch,branch.extensionSearch)
     if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','下層の観測状況を保存します。','owner_released')
     return blocked(planned.code??'MINE_PLAN_PENDING','既設の上層を保持し、下層の鉱石と施工範囲を確認します。')

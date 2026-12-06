@@ -6,6 +6,7 @@ const { STANDING_GROUND } = require('../../common/standing-ground')
 const { at, air, point, key, scope, live, received, save, blocked, stopped, feetAt, results } = require('./mine-common')
 const GROUND = new Set(STANDING_GROUND.map(name => `minecraft:${name}`))
 const MAX_MOVES = 6, MAX_WAITS = 3, MAX_VISITS = 512, WALK_DISTANCE = 8
+const MAX_ATTEMPTS = 24, MAX_REPLANS = 4, MAX_OBSERVE_MS = 90000
 const ground = b => b?.known === true && b.boundingBox === 'block' && GROUND.has(b.name) && !b.extra?.length
 const signature = (ctx, cells) => JSON.stringify(cells.map(p => { const b = at(ctx, p); return [key(p), b?.known === true ? [b.name, b.properties ?? null, b.extra ?? []] : null] }))
 
@@ -45,35 +46,46 @@ async function observeCandidate (ctx, record, { cells, reason, branch = null, tr
   const before = scope(ctx)
   if (!live(ctx, before)) return { result: stopped() }
   if (branch && (branch.segmentTask || branch.vein || branch.pendingAction)) return { result: blocked('MINE_OBSERVATION_PENDING_WORK', '施工中の区間と埋戻しを完了してから観測します。', 'inventory_update') }
+  const startedNow = (ctx.now ?? Date.now)()
   const evidenceKey = signature(ctx, cells)
   const changedEvidence = record.observation?.scope === before && record.observation.signature !== evidenceKey
   const unknownBefore = cells.some(p => at(ctx, p)?.known !== true)
-  if (!record.observation || record.observation.scope !== before) record.observation = { scope: before, moves: 0, waits: 0, tried: [], signature: evidenceKey }
+  if (!record.observation || record.observation.scope !== before) record.observation = { scope: before, moves: 0, waits: 0, attempts: 0, replans: 0, startedAt: startedNow, tried: [], signature: evidenceKey }
   const observation = record.observation
-  if (observation.signature !== evidenceKey) { observation.waits = 0; observation.signature = evidenceKey; delete observation.requestedAt }
+  observation.attempts = (observation.attempts ?? 0) + 1
+  observation.startedAt ??= startedNow
+  if (observation.signature !== evidenceKey) {
+    observation.replans = (observation.replans ?? 0) + 1
+    observation.signature = evidenceKey
+    if (observation.replans <= MAX_REPLANS) { observation.waits = 0; delete observation.requestedAt }
+  }
   let out
   try { out = await ctx.minePorts.observe({ cells, reason }) } catch (error) { return { result: results.failed('MINE_OBSERVATION_FAILED', { detail: error.message }) } }
   if (!live(ctx, before)) return { result: stopped() }
-  if (received(out) && (unknownBefore || changedEvidence)) return { result: out, changed: true }
+  const now = (ctx.now ?? Date.now)()
+  const exhausted = observation.attempts >= MAX_ATTEMPTS || now - observation.startedAt >= MAX_OBSERVE_MS
+  if (received(out) && (unknownBefore || changedEvidence)) {
+    if (exhausted) return { result: blocked('MINE_OBSERVATION_DEFERRED', '受信を確認できない候補を保留し、別の候補を調べます。'), defer: true }
+    return { result: out, changed: true }
+  }
   // Survey samples can already be known while other cells in their section
   // have an unknown palette. Re-reading the same known sample must not
   // release an expensive planner loop without any new terrain evidence.
   if (received(out)) out = blocked('MINE_OBSERVATION_SAMPLE_INCOMPLETE', '観測点は受信済みですが、計画範囲の未確認部分が残っています。')
   if (out?.status === 'interrupted' || out?.status === 'cancelled' || out?.status === 'failed') return { result: out }
   if (out?.code === 'MINE_TERRAIN_REQUEST_REFUSED' || out?.code === 'MINE_OBSERVATION_UNAVAILABLE') return { result: out }
-  const now = (ctx.now ?? Date.now)()
   if (out?.evidence?.requested > 0 && observation.requestedAt == null) observation.requestedAt = now
   observation.waits++
   // Give positive requests and unknown in-flight suppression a finite chance
   // to arrive before considering another observation position.
-  if (observation.waits < MAX_WAITS || observation.requestedAt != null && now - observation.requestedAt < 5000) {
+  if (!exhausted && (observation.waits < MAX_WAITS || observation.requestedAt != null && now - observation.requestedAt < 5000)) {
     if (!await save(ctx, branch, before)) return { result: blocked('MINE_CHECKPOINT', '観測待ちの記録を保存します。', 'owner_released') }
     // These are bounded network/observation attempts. Once their budget is
     // spent the next call chooses a safe walk or a different candidate; it
     // must not become an indefinite terrain wait in the expedition owner.
     return { result: out?.status ? { ...out, retry: { kind: observation.requestedAt != null ? 'time' : 'now', ms: 2000 } } : blocked('MINE_OBSERVATION_UNAVAILABLE', '地形の観測結果を確認できません。', 'owner_released') }
   }
-  if (!travel || observation.moves >= MAX_MOVES) return { result: blocked('MINE_OBSERVATION_DEFERRED', '受信を確認できない候補を保留し、別の候補を調べます。'), defer: true }
+  if (exhausted || !travel || observation.moves >= MAX_MOVES) return { result: blocked('MINE_OBSERVATION_DEFERRED', '受信を確認できない候補を保留し、別の候補を調べます。'), defer: true }
   const frontier = [], target = observationStand(ctx, cells, observation.tried, frontier)
   observation.frontier = frontier
   if (!target) return { result: blocked('MINE_OBSERVATION_NO_SAFE_ROUTE', '受信済みの安全な観測経路がないため、この候補を保留します。', 'position_changed'), defer: true }
@@ -98,4 +110,4 @@ async function observeCandidate (ctx, record, { cells, reason, branch = null, tr
   return { result: out?.status ? { ...out, retry: { kind: 'now' } } : blocked('MINE_OBSERVATION_UNAVAILABLE', '観測移動後の地形を確認します。'), changed: received(out) }
 }
 
-module.exports = { observationStand, observeCandidate, observationSignature: signature, MAX_MOVES, MAX_WAITS }
+module.exports = { observationStand, observeCandidate, observationSignature: signature, MAX_MOVES, MAX_WAITS, MAX_ATTEMPTS, MAX_REPLANS, MAX_OBSERVE_MS }
