@@ -215,3 +215,19 @@ test('a return through the nether gate that comes out at another overworld gate 
   ctx.memory.nether.extraOverworldGates = [far]
   assert.equal(portalProof(ctx.memory, { connectionId: 'a' }, 'overworld'), true)
 })
+
+test('the way back in is the nearer linked overworld gate, never one whose portal is gone', () => {
+  const { entryGate } = require('../src/modes/dragon-nether')
+  const home = { x: 0, y: 64, z: 0 }, extra = { x: 130, y: 64, z: 130, fromNetherGate: { x: 16, y: 70, z: 16 } }
+  const blocks = new Map()
+  const ctx = { getFeet: () => ({ x: 128, y: 64, z: 128 }), getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: false } }
+  const n = { homeGate: home, gate: { x: 16, y: 70, z: 16 }, extraOverworldGates: [extra] }
+  assert.equal(entryGate(ctx, n), extra)
+  blocks.set('130,64,130', { known: true, name: 'minecraft:portal' })
+  assert.equal(entryGate(ctx, n), extra)
+  blocks.set('130,64,130', { known: true, name: 'minecraft:air' })
+  assert.equal(entryGate(ctx, n), home)
+  blocks.clear()
+  assert.equal(entryGate(ctx, { ...n, gate: { x: 200, y: 70, z: 200 } }), home)
+  assert.equal(entryGate({ ...ctx, getFeet: () => ({ x: 2, y: 64, z: 2 }) }, n), home)
+})

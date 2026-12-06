@@ -209,6 +209,17 @@ async function exitHome (ctx) {
   return pending('ネザーゲートへ向かうため本拠点のドアから出ます')
 }
 
+// The way in is the nearer of the home gate and an overworld gate the return came out at from this same nether
+// gate: after a return the Bot walked about 190 m back to the home gate on every trip (live 2026-12-07 01:16-01:26
+// JST, nine minutes). A received gate cell that is no longer a portal is not used.
+function entryGate (ctx, n) {
+  const feet = ctx.getFeet()
+  const portalGone = g => { const b = ctx.getBlock(g.x, g.y, g.z); return b?.known === true && !/portal$/.test(String(b.name ?? '')) }
+  const linked = (n.extraOverworldGates ?? []).filter(g => (!g.fromNetherGate || !n.gate || distance(g.fromNetherGate, n.gate) < 8) && !portalGone(g))
+  if (!feet || !linked.length) return n.homeGate
+  return [n.homeGate, ...linked].sort((a, b) => distance(feet, a) - distance(feet, b))[0]
+}
+
 async function overworld (ctx, n) {
   const at = cell(ctx.getFeet())
   if ((!n.homeGate || n.departure?.from === 'overworld') && inside(ctx.shared.playerHouse?.origin, ctx.getFeet())) return exitHome(ctx)
@@ -289,7 +300,7 @@ async function overworld (ctx, n) {
     if (count(ctx, 'gold_ingot') < goldGoal) { const got = await ctx.supplies.acquire('gold_ingot', goldGoal); return pending(got.reason, got.result) }
   }
   if (inside(ctx.shared.playerHouse?.origin, ctx.getFeet())) return exitHome(ctx)
-  return cross(ctx, n.homeGate, 'nether')
+  return cross(ctx, entryGate(ctx, n), 'nether')
 }
 
 async function stepNether (ctx) {
@@ -332,4 +343,4 @@ async function stepNether (ctx) {
   return hunt(ctx, n)
 }
 
-module.exports = { stepNether, portalProof, eyeBudget, landingStep }
+module.exports = { stepNether, portalProof, eyeBudget, landingStep, entryGate }
