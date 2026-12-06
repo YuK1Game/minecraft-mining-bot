@@ -8,6 +8,8 @@ const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const DIRT = 'minecraft:dirt'
 // What the climb may stand on: dirt first, then the cobblestone it mined on the way.
 const FILL = [DIRT, 'minecraft:cobblestone', 'minecraft:cobbled_deepslate']
+const FACES = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]
+const OPENS = /chest|shulker|barrel|furnace|smoker|crafting_table|(?:^minecraft:|_)bed$|door|fence_gate|button|lever|anvil|enchanting_table|brewing_stand|hopper|dispenser|dropper|grindstone|loom|stonecutter|cartography_table|smithing_table|lectern|bell$|note_block|jukebox|beacon|cauldron|composter/
 const { low, offGrid } = require('./low-block')
 const { adrift, footings } = require('./ledge-footing')
 const { digTool, toolNeeded, premiumSpent } = require('./dig-tool')
@@ -68,11 +70,49 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     }
   }
   const LANDING = /supported landing|Low block step-down lacks bounded known support/
+  const LAVA_RE = /^(?:minecraft:)?(?:flowing_)?lava$/
+  const isLava = found => found?.known === true && (LAVA_RE.test(found.name ?? '') || (Array.isArray(found.extra) && found.extra.some(layer => LAVA_RE.test(layer?.name ?? ''))))
+  const lavaAdjacentTo = at => {
+    if (!at || ![at.x, at.y, at.z].every(Number.isFinite)) return false
+    const cx = Math.floor(at.x), cy = Math.floor(at.y + 0.001), cz = Math.floor(at.z)
+    for (const dy of [-2, -1, 0, 1]) {
+      for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (isLava(block(cx + dx, cy + dy, cz + dz))) return true
+      }
+    }
+    return false
+  }
+  const underfootCell = at => {
+    if (!at || ![at.x, at.y, at.z].every(Number.isFinite)) return null
+    const cx = Math.floor(at.x), cy = Math.floor(at.y + 0.001), cz = Math.floor(at.z)
+    if (at.y < cy - 0.01) return null
+    return { x: cx, y: cy - 1, z: cz }
+  }
+  // True when the cell directly under the feet is received air with no lava right below or in the body:
+  // placing a carried block there turns an airborne/rim perch into a solid floor without stepping toward lava.
+  const underfootAir = at => {
+    const under = underfootCell(at)
+    if (!under) return false
+    const found = block(under.x, under.y, under.z)
+    if (found?.known !== true || !AIR.test(found.name ?? '') || found.extra?.length) return false
+    const below = block(under.x, under.y - 1, under.z)
+    if (below?.known !== true || isLava(below) || isLava(block(under.x, under.y + 1, under.z)) || isLava(block(under.x, under.y + 2, under.z))) return false
+    return true
+  }
   async function land () {
     if (typeof operations.movement.settle !== 'function') return false
-    try { operations.movement.settle({ maxTicks: 40, maxDrop: 1, maxHorizontal: 1 }) } catch (error) { return refused(error) }
-    await waitMotion(5000)
-    return true
+    const started = await begin(() => operations.movement.settle({ maxTicks: 40, maxDrop: 1, maxHorizontal: 1 }))
+    if (started) {
+      await waitMotion(5000)
+      if (!offGrid(getFeet())) return true
+    }
+    // If a stale horizontal prediction velocity drifts into an adjacent lava column during settle,
+    // retry once as a stationary vertical drop (zero horizontal velocity) so the body settles straight down.
+    if (offGrid(getFeet()) && await begin(() => operations.movement.settle({ maxTicks: 40, maxDrop: 1, maxHorizontal: 1, velocity: { x: 0, y: 0, z: 0 }, onGround: false }))) {
+      await waitMotion(5000)
+      return !offGrid(getFeet())
+    }
+    return started
   }
   // Standing on a chest (feet off the half-block grid) no walk can be
   // planned: one step down onto a floor cell beside it first
@@ -97,13 +137,72 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   // no walk can be planned either: one simulated connector onto a full stand, level or one block lower. It counts
   // when the feet's own cell has a floor and no edge of the body is over water.
   const RIM = /starting footprint has no known safe support/
+  async function plugUnderfoot () {
+    const under = underfootCell(getFeet())
+    if (!under || !underfootAir(getFeet())) return false
+    if (typeof operations.interactions?.previewPlaceAgainst !== 'function' || typeof operations.interactions?.placeAgainst !== 'function') return false
+    const solid = () => { const found = block(under.x, under.y, under.z); return found?.known === true && found.boundingBox === 'block' }
+    if (solid()) return true
+    const material = FILL.find(name => held(name) > 0)
+    if (!material) { why = 'NO_BLOCK'; return false }
+    const have = () => (getInventory()?.items ?? []).filter(item => item?.name === material && item.count > 0)
+    let item = have().find(stack => stack.slot <= 8)
+    if (!item && have().length) { try { await operations.inventory.equip(have()[0].slot) } catch (error) { return refused(error) } item = have().find(stack => stack.slot <= 8) }
+    if (!item) { why = 'NO_BLOCK'; return false }
+    const supports = [
+      { x: under.x, y: under.y - 1, z: under.z },
+      { x: under.x, y: under.y, z: under.z - 1 },
+      { x: under.x, y: under.y, z: under.z + 1 },
+      { x: under.x - 1, y: under.y, z: under.z },
+      { x: under.x + 1, y: under.y, z: under.z }
+    ]
+    for (const clicked of supports) {
+      const face = FACES.findIndex(([dx, dy, dz]) => clicked.x + dx === under.x && clicked.y + dy === under.y && clicked.z + dz === under.z)
+      if (face < 0) continue
+      const support = block(clicked.x, clicked.y, clicked.z)
+      if (support?.known !== true || support.boundingBox !== 'block' || OPENS.test(support.name ?? '')) continue
+      const options = { position: under, slot: item.slot, clicked, face }
+      let preview = null
+      try { preview = operations.interactions.previewPlaceAgainst(options) } catch (error) { refused(error); continue }
+      if (preview?.ready !== true) { why = String(preview?.errors?.[0] ?? 'PLACE_REFUSED'); continue }
+      let sent = false
+      if (!await begin(() => { const run = operations.interactions.placeAgainst(options); sent = true; Promise.resolve(run).catch(refused) })) { if (sent) return false; continue }
+      const laid = await until(solid, 5000)
+      if (laid) {
+        noted(under)
+        log(`プレイヤーモード: 宙づり・縁の足元 (${under.x}, ${under.y}, ${under.z}) に足場ブロックを置きました`)
+      }
+      return laid
+    }
+    return false
+  }
   async function footing (toward = null) {
-    if (!adrift(block, getFeet())) return false
-    for (const stand of footings(block, getFeet(), toward)) {
-      if (!await begin(() => operations.movement.start(stand.target, stand.options))) continue
-      await waitMotion(5000)
-      const at = getFeet()
-      if (at && !offGrid(at) && !adrift(block, at)) return true
+    const at = getFeet()
+    if (!at) return false
+    const onLedge = adrift(block, at)
+    const airUnder = underfootAir(at)
+    if (!onLedge && !airUnder) return false
+    // When hanging off-grid over air or perched on a rim beside lava, secure a solid block directly underfoot
+    // before attempting any sideways step that could be refused or slip near lava.
+    if (airUnder && (offGrid(at) || lavaAdjacentTo(at))) {
+      if (await plugUnderfoot()) {
+        if (offGrid(getFeet())) await land()
+        const after = getFeet()
+        if (after && !offGrid(after) && !adrift(block, after)) return true
+      }
+    }
+    if (adrift(block, getFeet())) {
+      for (const stand of footings(block, getFeet(), toward)) {
+        if (!await begin(() => operations.movement.start(stand.target, stand.options))) continue
+        await waitMotion(5000)
+        const after = getFeet()
+        if (after && !offGrid(after) && !adrift(block, after)) return true
+      }
+    }
+    if (underfootAir(getFeet()) && await plugUnderfoot()) {
+      if (offGrid(getFeet())) await land()
+      const after = getFeet()
+      if (after && !offGrid(after) && !adrift(block, after)) return true
     }
     return false
   }
@@ -297,8 +396,6 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   // A floor block into the gap `cell` beside the feet (modes/player-build-walk.js): the ordinary
   // placement against a side face, the block under the feet first, then a block beside the gap.
   // It counts by the received block; a placement sent and not answered is not sent a second time.
-  const FACES = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]
-  const OPENS = /chest|shulker|barrel|furnace|smoker|crafting_table|(?:^minecraft:|_)bed$|door|fence_gate|button|lever|anvil|enchanting_table|brewing_stand|hopper|dispenser|dropper|grindstone|loom|stonecutter|cartography_table|smithing_table|lectern|bell$|note_block|jukebox|beacon|cauldron|composter/
   async function bridge (cell, from) {
     const solid = () => { const found = block(cell.x, cell.y, cell.z); return found?.known === true && found.boundingBox === 'block' }
     if (solid()) return true
@@ -384,7 +481,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     const at = getFeet()
     return !!at && Math.floor(at.x) === Math.floor(target.x) && Math.floor(at.z) === Math.floor(target.z) && Math.abs(at.y - target.y) < 0.3
   }
-  return { freeBody, feet: getFeet, block, dirt, fill, walk, stepOff, footing, land, approach, canMine, mine, canDig, dig, descend, pillar, bridge, drop, health: () => { const value = getHealth(); return Number.isFinite(value) ? value : null }, place, pick, reason, why: () => why,
+  return { freeBody, feet: getFeet, block, dirt, fill, walk, stepOff, footing, plugUnderfoot, land, approach, canMine, mine, canDig, dig, descend, pillar, bridge, drop, health: () => { const value = getHealth(); return Number.isFinite(value) ? value : null }, place, pick, reason, why: () => why,
     buildConditions: () => ({ scope: getScope(), inventory: getInventory() }) }
 }
 

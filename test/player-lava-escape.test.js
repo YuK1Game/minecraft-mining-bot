@@ -6,6 +6,8 @@ const { planBuildRoute } = require('../src/movement/build-route')
 const { buildWalk } = require('../src/modes/player-build-walk')
 const { transientFailure } = require('../src/modes/build-walk-memo')
 const { climbOut } = require('../src/modes/player-climb')
+const { createScaffoldPorts } = require('../src/modes/player-scaffold-ports')
+const { outTarget } = require('../src/modes/standstill-aside')
 
 const solid = (name = 'deepslate') => ({ known: true, name: `minecraft:${name}`, boundingBox: 'block', extra: [] })
 const air = () => ({ known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] })
@@ -57,6 +59,9 @@ test('pose-normalization walk refusals are transient and do not bar edges in bui
   assert.equal(transientFailure('The starting footprint has no known safe support'), true)
   assert.equal(transientFailure('The current footprint has no known safe support'), true)
   assert.equal(transientFailure('Low block step-down lacks bounded known support'), true)
+  assert.equal(transientFailure('Controlled descent lacks bounded known support'), true)
+  assert.equal(transientFailure('Partial recenter lacks bounded known support'), true)
+  assert.equal(transientFailure('15401,-45,11399: 通常の地面に静止していることを確認できません。'), true)
 })
 
 test('climbOut lands and steps off a rim onto a supported column before choosing its pillar column', async () => {
@@ -94,4 +99,108 @@ test('climbOut lands and steps off a rim onto a supported column before choosing
   assert.equal(footed, 1)
   assert.equal(out.ok, true, out.reason)
   assert.ok(pillared.length > 0 && pillared.every(p => p.col.x === 0 && p.col.z === 1))
+})
+
+test('footing plugs air directly underfoot on a lava-adjacent rim and retries settle with zero horizontal velocity (live 2026-12-06 21:11 JST)', async () => {
+  // Real incident geometry at (15401.328, -44.834, 11400.769): hanging 0.069m on the rim of (15401, -46, 11401),
+  // air at (15401, -46, 11400) over deepslate at (15401, -47, 11400), open lava on the west at x=15400.
+  const cells = new Map([
+    ['15400,-46,11400', lava()],
+    ['15400,-46,11401', lava()],
+    ['15400,-45,11401', lava()],
+    ['15401,-47,11400', solid('deepslate')],
+    ['15401,-46,11400', air()],
+    ['15401,-46,11401', solid('deepslate')],
+    ['15401,-46,11399', solid('deepslate')],
+    ['15401,-45,11399', solid('deepslate')],
+    ['15401,-45,11400', air()],
+    ['15401,-45,11401', air()],
+    ['15401,-44,11400', air()],
+    ['15401,-44,11401', air()]
+  ])
+  const getBlock = (x, y, z) => cells.get(`${x},${y},${z}`) ?? (y <= -47 ? solid('deepslate') : air())
+  const at = { x: 15401.328, y: -44.834, z: 11400.769 }
+  const settleCalls = []
+  const placed = []
+  const items = [{ slot: 0, name: 'minecraft:cobblestone', count: 40 }]
+  const operations = {
+    inventory: { equip: async () => ({ phase: 'completed' }) },
+    movement: {
+      settle: options => {
+        settleCalls.push(options)
+        // First settle without explicit velocity fails as if stale west velocity drifted toward lava.
+        if (!options.velocity) throw new Error('Lava prediction is unsupported')
+        at.y = -45
+      },
+      start: () => { throw new Error('should not step sideways into lava-adjacent rim before plugging underfoot') }
+    },
+    mining: {},
+    interactions: {
+      previewPlaceAgainst: options => {
+        const sup = getBlock(options.clicked.x, options.clicked.y, options.clicked.z)
+        return sup?.known === true && sup.boundingBox === 'block' ? { ready: true } : { ready: false, errors: ['no support'] }
+      },
+      placeAgainst: async options => {
+        placed.push(options)
+        cells.set(`${options.position.x},${options.position.y},${options.position.z}`, solid('cobblestone'))
+      }
+    }
+  }
+  const ports = createScaffoldPorts({
+    operations,
+    getBlock,
+    getFeet: () => ({ ...at }),
+    getInventory: () => ({ known: true, items }),
+    getMotion: () => ({ phase: 'idle' }),
+    pillarStep: async () => ({}),
+    sleep: async () => {}
+  })
+  assert.equal(await ports.footing({ x: 15329, z: 11520 }), true)
+  assert.equal(placed.length, 1)
+  assert.deepEqual(placed[0].position, { x: 15401, y: -46, z: 11400 })
+  assert.equal(getBlock(15401, -46, 11400).name, 'minecraft:cobblestone')
+  assert.equal(at.y, -45)
+  assert.ok(settleCalls.some(c => c.velocity && c.velocity.x === 0 && c.velocity.y === 0 && c.velocity.z === 0))
+})
+
+test('plugUnderfoot refuses to place a floor directly above lava', async () => {
+  const getBlock = (x, y, z) => {
+    if (x === 0 && y === -47 && z === 0) return lava()
+    if (x === 0 && y === -46 && z === 0) return air()
+    if (x === 0 && y === -46 && z === 1) return solid('deepslate')
+    return y <= -47 ? solid('deepslate') : air()
+  }
+  let called = 0
+  const operations = {
+    inventory: { equip: async () => ({ phase: 'completed' }) },
+    movement: {},
+    mining: {},
+    interactions: {
+      previewPlaceAgainst: () => { called++; return { ready: true } },
+      placeAgainst: async () => { called++ }
+    }
+  }
+  const ports = createScaffoldPorts({
+    operations,
+    getBlock,
+    getFeet: () => ({ x: 0.328, y: -44.834, z: 0.769 }),
+    getInventory: () => ({ known: true, items: [{ slot: 0, name: 'minecraft:cobblestone', count: 10 }] }),
+    getMotion: () => ({ phase: 'idle' }),
+    pillarStep: async () => ({}),
+    sleep: async () => {}
+  })
+  assert.equal(await ports.plugUnderfoot(), false)
+  assert.equal(called, 0)
+})
+
+test('standstill outTarget falls back to a lava-free cave footing when underground with no open sky', () => {
+  // Underground cave ceiling at y=-41 (no 8-block open sky), lava along x=0, safe cave pocket at x=3..4.
+  const getBlock = (x, y, z) => {
+    if (x === 0 && (y === -46 || y === -45)) return lava()
+    if (y <= -46 || y >= -41) return solid('deepslate')
+    return air()
+  }
+  const target = outTarget({ cells: new Map(), feet: { x: 1.328, y: -44.834, z: 0.769 }, getBlock })
+  assert.ok(target, 'finds a lava-free underground footing instead of refusing to move')
+  assert.ok(target.x >= 2, `target should stay clear of lava at x=0, got x=${target.x}`)
 })

@@ -53,28 +53,41 @@ function asideTarget ({ cells, feet, turn = 1, getBlock = null }) {
 // gathering left, ten below the plot, the answer was 「歩いて移れる受信済みの足場が近くにないため、立つ場所は変えません」
 // and the Bot stayed there (live 2026-11-30 01:24 JST).
 const OUT_M = 12, OUT_UP = 16, SKY = 8
+const LAVA_RE = /^(?:minecraft:)?(?:flowing_)?lava$/
 function outTarget ({ cells, feet, getBlock }) {
   if (!feet || typeof getBlock !== 'function' || ![feet.x, feet.y, feet.z].every(Number.isFinite)) return null
   const fx = Math.floor(feet.x), fy = Math.floor(feet.y + 0.001), fz = Math.floor(feet.z)
   const air = (x, y, z) => { const b = getBlock(x, y, z); return b?.known === true && AIR.test(b.name ?? '') }
   const floor = (x, y, z) => { const b = getBlock(x, y, z); return b?.known === true && b.boundingBox === 'block' && !b.extra?.length && !/water|lava|magma|cactus|fire|leaves/.test(b.name ?? '') }
+  const safeDry = (x, y, z) => { const b = getBlock(x, y, z); return b?.known === true && !LAVA_RE.test(b.name ?? '') && !(Array.isArray(b.extra) && b.extra.some(l => LAVA_RE.test(l?.name ?? ''))) }
+  const lavaFree = (x, y, z) => {
+    if (!safeDry(x, y - 2, z) || !safeDry(x, y - 1, z) || !safeDry(x, y, z) || !safeDry(x, y + 1, z)) return false
+    for (const dy of [-1, 0, 1]) {
+      for (const [dx, dz] of HEADINGS) if (!safeDry(x + dx, y + dy, z + dz)) return false
+    }
+    return true
+  }
   const reached = new Set()
   for (const cell of cells?.values ? cells.values() : cells ?? []) reached.add(`${cell.x},${cell.y},${cell.z}`)
-  let best = null
+  let best = null, cave = null
   for (let dx = -OUT_M; dx <= OUT_M; dx++) for (let dz = -OUT_M; dz <= OUT_M; dz++) {
     const far = Math.hypot(dx, dz)
     if (far < 2 || far > OUT_M) continue
     for (let y = fy - 2; y <= fy + OUT_UP; y++) {
       const x = fx + dx, z = fz + dz
-      if (reached.has(`${x},${y},${z}`) || !floor(x, y - 1, z)) continue
-      let open = true
-      for (let up = 0; up < SKY && open; up++) open = air(x, y + up, z)
-      if (!open) continue
+      if (reached.has(`${x},${y},${z}`) || !floor(x, y - 1, z) || !air(x, y, z) || !air(x, y + 1, z)) continue
       const cost = far + 2 * Math.abs(y - fy)
-      if (!best || cost < best.cost) best = { x, y, z, cost }
+      let open = true
+      for (let up = 2; up < SKY && open; up++) open = air(x, y + up, z)
+      if (open) {
+        if (!best || cost < best.cost) best = { x, y, z, cost }
+      } else if (y <= fy + 8 && lavaFree(x, y, z)) {
+        if (!cave || cost < cave.cost) cave = { x, y, z, cost }
+      }
     }
   }
-  return best ? { x: best.x, y: best.y, z: best.z } : null
+  const pick = best ?? cave
+  return pick ? { x: pick.x, y: pick.y, z: pick.z } : null
 }
 
 async function digOut (ctx, feet) {
@@ -102,7 +115,12 @@ async function standAside (ctx, { allowed = true, now = Date.now } = {}) {
   delete ctx.shared.standstillAside
   const feet = ctx.getFeet?.()
   const target = asideTarget({ cells: ctx.cells?.(), feet, turn: asked.turn, getBlock: (x, y, z) => ctx.getBlock(x, y, z) })
-  if (!target) return digOut(ctx, feet)
+  if (!target) {
+    if (typeof ctx.hands?.land === 'function') { try { await ctx.hands.land() } catch {} }
+    if (typeof ctx.hands?.footing === 'function') { try { await ctx.hands.footing() } catch {} }
+    if (ctx.cancelled?.()) return null
+    return digOut(ctx, ctx.getFeet?.() ?? feet)
+  }
   ctx.log?.(`立ち止まり対応: 同じ場所で進まないため、(${target.x}, ${target.y}, ${target.z}) へ立つ場所を変えます（${asked.turn} 回目${asked.reason ? '・' + asked.reason : ''}）`)
   let walked = false
   try { walked = await ctx.walk({ x: target.x + 0.5, y: target.y, z: target.z + 0.5 }) !== false } catch { walked = false }

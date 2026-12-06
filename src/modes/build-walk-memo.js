@@ -5,7 +5,7 @@
 // Unrelated chunk packets and ordinary tool wear do not clear this memory.
 const MEMO_MS = 3 * 60000, MEMO_MAX = 256
 const NEAR = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0], [0, 2, 0]]
-const TRANSIENT = /(?:interrupt|cancel|abort|(?:^|_)busy(?:$|_)|context_changed|terrain_changed|replan|inventory_(?:unknown|uncertain|resync)|supported landing|(?:starting|current) footprint has no known safe support|low block step-down lacks bounded known support|待って|待機|使用中|確認しています|戦闘中)/i
+const TRANSIENT = /(?:interrupt|cancel|abort|(?:^|_)busy(?:$|_)|context_changed|terrain_changed|replan|inventory_(?:unknown|uncertain|resync)|supported landing|(?:starting|current) footprint has no known safe support|low block step-down lacks bounded known support|controlled descent lacks bounded known support|partial (?:recenter|ledge descent) lacks bounded known support|通常の地面に静止していることを確認できません|待って|待機|使用中|確認しています|戦闘中)/i
 
 function createMemo ({ now = Date.now, ms = MEMO_MS, max = MEMO_MAX } = {}) {
   const kept = { refused: new Map(), barred: new Map() }

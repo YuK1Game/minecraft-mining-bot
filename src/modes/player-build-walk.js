@@ -121,7 +121,13 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
     // 2026-12-02 16:49-16:53 JST).
     if (!aborted() && airborne() && typeof ports.land === 'function') { try { await ports.land() } catch {} }
     await ports.freeBody?.()
-    if (await ports.footing?.(target)) say('ブロックの縁に立っていたため、先に床のあるマスへ移りました')
+    if (await ports.footing?.(target)) {
+      say('ブロックの縁に立っていたため、先に床のあるマスへ移りました')
+      refused.clear()
+      barred.clear()
+      for (const k of memo?.live('refused', valid) ?? []) refused.add(k)
+      for (const k of memo?.live('barred', valid) ?? []) barred.add(k)
+    }
     if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }
     const start = cell()
     if (!start) return { ok: false, code: 'NO_POSITION', moved, mined, stacked }
