@@ -5,7 +5,8 @@ const { spiralPoint } = require('./house/house-sand')
 const { approachHome } = require('./dragon-early-home')
 const { threatWait, WAIT_MS } = require('./dragon-threat-wait')
 const { foodReach } = require('./dragon-food-reach')
-const { MAX_BATCH = 8 } = require('../survival/foraging')
+// Same cap as foraging.execute's MAX_BATCH (player modes do not require legacy survival directly).
+const MAX_BATCH = 8
 const { partial, failed, blocked } = require('./return/return-result')
 const { homeTarget, homeUse, same } = require('./dragon-home-use')
 const { homeCookBlocked } = require('./raw-meat-keep')
