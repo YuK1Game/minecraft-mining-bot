@@ -111,7 +111,8 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
     if (saved === false) return pause(mine, 'CHECKPOINT', '現在のワールド・次元・復帰状態を再確認しています。')
     mine.wait = result?.wait?.code ? { code: result.wait.code } : null
     mine.outcome = result?.result ?? null
-    retry.arm(mine.outcome, preconditions)
+    const armedBefore = mine.outcome?.retry?.kind === 'position_changed' ? { ...preconditions, position: retry.snapshot().position } : preconditions
+    retry.arm(mine.outcome, armedBefore)
     if (result?.reason) show(result.phase ?? 'working', result.reason)
     if (record.stage === 'complete') finish()
   }

@@ -275,7 +275,7 @@ async function runDragonEarly (ctx) {
   const worn = runtime.armor()
   const equipped = worn?.known === true ? worn.worn ?? [] : []
   const kit = await supplies.prepare('nether', { signal: ctx.signal })
-  if (!kit.done || cancelled()) return result(kit.reason)
+  if (!kit.done || cancelled()) return kit.result ? { ...result(kit.reason), result: kit.result } : result(kit.reason)
   if (!scoutArmor(equipped)) {
     await ctx.operations.armor.equipBest()
     return result('金のブーツと残り3部位のダイヤ以上の防具を装着します。')

@@ -270,16 +270,16 @@ async function overworld (ctx, n) {
     if (potion(ctx)) { n.brewed = true; n.brewing = false }
   }
   const kit = await ctx.supplies.prepare('nether', { signal: ctx.signal })
-  if (!kit.done) return pending(kit.reason)
+  if (!kit.done) return pending(kit.reason, kit.result)
   ctx.shared.dragonGoldBoots = true
   if (!ctx.runtime.armor()?.worn?.some(piece => piece.name === 'minecraft:golden_boots')) {
     await ctx.operations.armor.equipBest()
     return pending('金のブーツを装備枠で確認しています')
   }
-  if (count(ctx, 'cobblestone') < 24 && !n.sheltered) return pending((await ctx.supplies.acquire('cobblestone', 24)).reason)
+  if (count(ctx, 'cobblestone') < 24 && !n.sheltered) { const got = await ctx.supplies.acquire('cobblestone', 24); return pending(got.reason, got.result) }
   if (n.barterGoal && typeof ctx.supplies?.acquire === 'function') {
     const goldGoal = barterGoldGoal(Math.max(1, n.barterGoal - pearlProgress(ctx)))
-    if (count(ctx, 'gold_ingot') < goldGoal) return pending((await ctx.supplies.acquire('gold_ingot', goldGoal)).reason)
+    if (count(ctx, 'gold_ingot') < goldGoal) { const got = await ctx.supplies.acquire('gold_ingot', goldGoal); return pending(got.reason, got.result) }
   }
   if (inside(ctx.shared.playerHouse?.origin, ctx.getFeet())) return exitHome(ctx)
   return cross(ctx, n.homeGate, 'nether')

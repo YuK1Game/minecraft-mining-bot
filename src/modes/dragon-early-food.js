@@ -158,7 +158,8 @@ async function provisionFood (ctx, wanted = 32) {
     if (recovered.produced > 0) return pending('かまどに残っていた食料の受け取りを確認しました。', partial('FOOD_COOKED', { progress: { cooked: recovered.produced }, remaining: left('receive') }))
     if (recovered.needed?.fuel && !fuel && !ctx.cancelled()) {
       const lack = require('./cook-fuel').fuelWanted(items, 3, ctx)
-      return pending((await ctx.supplies.acquire(lack.name, lack.count)).reason)
+      const got = await ctx.supplies.acquire(lack.name, lack.count)
+      return pending(got.reason, got.result)
     }
   }
   // No registered house, but the base being built has a furnace standing: the meat is cooked there (early-kitchen.js).
@@ -171,7 +172,7 @@ async function provisionFood (ctx, wanted = 32) {
     if (hurt || require('./cook-trip').cookNow({ raw: rawCount, here: atKitchen, huntReady })) {
       const amount = Math.min(8, rawCount, Math.max(1, wanted - count), raw.count)
       const lack = require('./cook-fuel').fuelWanted(items, amount, ctx)
-      if (lack) return pending((await ctx.supplies.acquire(lack.name, lack.count)).reason)
+      if (lack) { const got = await ctx.supplies.acquire(lack.name, lack.count); return pending(got.reason, got.result) }
       const fuel = require('./cook-fuel').cookFuel(items, amount)
       const out = await kitchens.cookAtKitchen(ctx, kitchen, { raw, amount, fuel })
       if (out.cooked > 0) return pending('建設中の拠点のかまどで肉を焼きました。', partial('FOOD_COOKED', { progress: { cooked: out.cooked }, remaining: left('receive') }))
@@ -188,7 +189,7 @@ async function provisionFood (ctx, wanted = 32) {
     // Fuel for all the raw meat carried, not for the first stack only: one porkchop asked one log, the next stack the
     // next log, each a walk out and back (live 2026-11-29 04:03-04:23 JST: 「food 1/6 ← log 0/1」, 「food 2/6 ← log 0/2」).
     const lack = bread ? null : require('./cook-fuel').fuelWanted(items, Math.max(amount, Math.min(8, rawCount, wanted - count)), ctx)
-    if (lack && !inspectHere) return pending((await ctx.supplies.acquire(lack.name, lack.count)).reason)
+    if (lack && !inspectHere) { const got = await ctx.supplies.acquire(lack.name, lack.count); return pending(got.reason, got.result) }
     const fuel = bread ? null : require('./cook-fuel').cookFuel(items, amount)
     const choice = { spent: at => !bread && ctx.goal?.spent?.(cookFailure(fuel?.name, at)) === true }
     const station = homeTarget(ctx, thing, choice).at
@@ -225,7 +226,7 @@ async function provisionFood (ctx, wanted = 32) {
     } else {
       const cooked = await house.smelt(station, raw.name, amount, fuel?.name, fuel?.count, raw.name.replace('minecraft:', 'minecraft:cooked_'))
       if (!getInventory() || ctx.cancelled()) return pending('食料の所持数を確認します。')
-      if (!(cooked > 0) && lack && house.smeltNeed()?.fuel && !ctx.cancelled()) return pending((await ctx.supplies.acquire(lack.name, lack.count)).reason)
+      if (!(cooked > 0) && lack && house.smeltNeed()?.fuel && !ctx.cancelled()) { const got = await ctx.supplies.acquire(lack.name, lack.count); return pending(got.reason, got.result) }
       // A cook that gained nothing says why (live 2026-11-18 23:15-23:19 JST: four minutes at the door with this step's
       // text and no log line).
       if (!(cooked > 0) && !ctx.cancelled()) {

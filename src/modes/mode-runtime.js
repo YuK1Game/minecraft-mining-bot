@@ -443,9 +443,16 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
         const mine = require('./mining/mine-controller'), { insideMine, mineLocation } = require('./mining/mine-location'), branch = ctx.memory?.early?.mine?.branch
         if (!branch || !insideMine(ctx, branch)) {
           const at = branch ? mineLocation(ctx, branch) : null
-          if (at && at.feet.y < (branch.plan?.shaft?.topY ?? Infinity) - 2) log(`採掘場: 縦坑の外として地上へ出ます（足元 ${Math.floor(at.feet.x)}, ${Math.floor(at.feet.y)}, ${Math.floor(at.feet.z)}）`)
+          if (at && at.feet.y < (branch.plan?.shaft?.topY ?? Infinity) - 2 && underCover(getBlock, where())) {
+            const said = `${Math.floor(at.feet.x)},${Math.floor(at.feet.y)},${Math.floor(at.feet.z)}`
+            if (shared.mineOutsideRiseSaid !== said) {
+              shared.mineOutsideRiseSaid = said
+              log(`採掘場: 縦坑の外として地上へ出ます（足元 ${Math.floor(at.feet.x)}, ${Math.floor(at.feet.y)}, ${Math.floor(at.feet.z)}）`)
+            }
+          }
           return true
         }
+        delete shared.mineOutsideRiseSaid
         await mine.beforeSurfaceSupply(ctx)
         return !insideMine(ctx, branch)
       }

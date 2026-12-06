@@ -1,26 +1,77 @@
 'use strict'
 
 const { mineSteps,stepCells }=require('./mine-geometry')
-const { at,air,open,solid,standY,key,scope,live,received,feetAt,blocked,stopped,action,results }=require('./mine-common')
+const { at,air,open,solid,standY,key,scope,live,received,feetAt,blocked,stopped,observe,action,results }=require('./mine-common')
 const { walkCell,digCell }=require('./mine-excavate')
 const { climb,topStand,installRungsUpward,rungInstalled,fillCell }=require('./mine-shaft')
 const { insideMine }=require('./mine-location')
 const { createBuildWalk } = require('../player-build-walk')
+const { underCover } = require('../player-surface')
 const same=(a,b)=>a.x===b.x && a.z===b.z
+const MAX_COVERED_DY = 12, MAX_SURFACE_DY = 48
+const FLANK_DIST = 32, FLANK_REACHED_M = 24, FLANK_TRIES = 3, FLANK_WINDOW_MS = 5 * 60000
+
+// Candidate points on other sides of the mine entrance when a steep cliff blocks climbing from the current side.
+function entryFlankPoint (to, local, attempt) {
+  const dx = to.x - local.x, dz = to.z - local.z
+  const len = Math.hypot(dx, dz)
+  const ux = len >= 0.5 ? dx / len : 1, uz = len >= 0.5 ? dz / len : 0
+  const dirs = [[ux, uz], [-uz, ux], [uz, -ux]]
+  const [vx, vz] = dirs[attempt % dirs.length]
+  return { x: Math.floor(to.x + vx * FLANK_DIST), z: Math.floor(to.z + vz * FLANK_DIST) }
+}
+
+async function tryEntryFlank (ctx, branch, before, to, local) {
+  if (typeof ctx.travelTo !== 'function' || !local) return null
+  const now = (ctx.now ?? Date.now)()
+  const keyScope = `${branch.plan?.id ?? 'mine'}|${before}`
+  const memo = ctx.shared ? (ctx.shared.mineEntryFlank ??= { key: null, tries: 0, since: 0 }) : { key: null, tries: 0, since: 0 }
+  if (memo.key !== keyScope || now - memo.since >= FLANK_WINDOW_MS) {
+    memo.key = keyScope; memo.tries = 0; memo.since = now
+  }
+  if (memo.tries >= FLANK_TRIES) return null
+  let flank = null
+  while (memo.tries < FLANK_TRIES && !flank) {
+    const candidate = entryFlankPoint(to, local, memo.tries++)
+    if (Math.hypot(candidate.x + 0.5 - local.x, candidate.z + 0.5 - local.z) > FLANK_REACHED_M) flank = candidate
+  }
+  if (!flank) return null
+  const cell = { x: Math.floor(to.x), y: to.y, z: Math.floor(to.z) }
+  ctx.log?.(`採掘場: 入口 (${cell.x}, ${cell.y}, ${cell.z}) へ現在の側から登れないため、別の側 (${flank.x}, ${flank.z}) へ回ってから入り直します（${memo.tries}/${FLANK_TRIES}）`)
+  try {
+    await ctx.travelTo({ destination: flank }, { aborted: () => !live(ctx, before) })
+  } catch {
+    return null
+  }
+  if (!live(ctx, before)) return stopped()
+  const after = ctx.getFeet()
+  if (after && (Math.hypot(after.x - local.x, after.z - local.z) >= 8 || Math.abs(after.y - to.y) <= Math.abs(local.y - to.y) - 2)) {
+    return results.partial('MINE_ENTRY_FLANKED', { detail: '採掘場の入口へ別の側から入り直します。' })
+  }
+  return null
+}
 
 // Every underground consumer enters through the same received surface approach
 // and ladder. A chest or saved work point is not a surface walking destination.
 async function enterMine(ctx,branch){
   if(!live(ctx))return stopped()
-  if(insideMine(ctx,branch))return {...results.completed('MINE_INSIDE'),serverConfirmed:true}
+  if(insideMine(ctx,branch)){
+    if (ctx.shared?.mineEntryFlank) delete ctx.shared.mineEntryFlank
+    return {...results.completed('MINE_INSIDE'),serverConfirmed:true}
+  }
   const before = scope(ctx), { shaft } = branch.plan, to = shaft.approach
   const distance = feet => feet ? Math.hypot(feet.x - to.x, feet.z - to.z) : Infinity
+  const covered = feet => !!feet && typeof ctx.getBlock === 'function' && underCover(ctx.getBlock, { x: feet.x, y: feet.y + 1.62, z: feet.z })
   const noRoute = (detail = '採掘場の入口へ安全な地上路が見つかりません。') => blocked('MINE_ENTRY_UNREACHABLE', detail, 'position_changed')
   // Below the entrance and outside the mine (a pit the gathering dug, a cave): every way on from here is a surface
   // approach, so the shared way up runs first (the expedition's `climbUp`, dragon-rise.js: own tunnel, a walk to
   // the open sky, or straight up; nothing under the open sky). Live 2026-11-24 16:35:53 JST: from the bottom of
   // the stone pit at (9862, 52, 10245), 14 below the entrance and 15m from it, 「採掘場の入口へ安全な地上路が
   // 見つかりません」 every two seconds and the feet did not move.
+  // Live 2026-12-06 15:37-15:58 JST: on an open mountain slope (15311..15312, 78..80, 11384), 22 below the entrance
+  // (15319, 101, 11382), `climbUp` ran unconditionally under open sky (spamming 「縦坑の外として地上へ出ます」) and
+  // the 12-block height cap refused the build-walk immediately. Only call `climbUp` when under cover, and allow
+  // open-sky slope climbs up to MAX_SURFACE_DY (with bounded flanking if a cliff cannot be climbed directly).
   // Inside the enclosed home (the Waterguard's rooms): out by its door first. The walk and the build walk end behind
   // its walls, which they may not dig: 「採掘場の入口への道を作れません（NO_BUILD_ROUTE）」 from beside the furnace
   // for six minutes after the iron pickaxe was made there (live 2026-12-03 11:09-11:15 JST, (15330,79,11514)).
@@ -31,7 +82,7 @@ async function enterMine(ctx,branch){
     if (!left) return noRoute('家の扉から外へ出られませんでした。')
   }
   const start = ctx.getFeet()
-  if (start && start.y < to.y - 3 && typeof ctx.climbUp === 'function') {
+  if (start && start.y < to.y - 3 && typeof ctx.climbUp === 'function' && (typeof ctx.getBlock !== 'function' || covered(start))) {
     try { await ctx.climbUp() } catch {}
     if (!live(ctx, before)) return stopped()
   }
@@ -65,34 +116,64 @@ async function enterMine(ctx,branch){
       }
     }
     const walked = await walkCell(ctx, branch, to, 'mine_entry')
-    if (walked.code !== 'MINE_WALK_REFUSED') return walked
+    if (walked.code !== 'MINE_WALK_REFUSED') {
+      if (received(walked) && ctx.shared?.mineEntryFlank) delete ctx.shared.mineEntryFlank
+      return walked
+    }
   }
 
   // The nearest walking hop can end at the same edge on every try. Build a
   // bounded approach to the saved entrance, preserving its shaft columns.
   const local = ctx.getFeet()
   const cell = { x: Math.floor(to.x), y: to.y, z: Math.floor(to.z) }
-  if (!local || distance(local) > 24 || Math.abs(local.y - to.y) > 12 || typeof ctx.hands?.block !== 'function' ||
+  const under = covered(local)
+  const dy = local ? Math.abs(local.y - to.y) : Infinity
+  const maxDy = under ? MAX_COVERED_DY : MAX_SURFACE_DY
+  if (!local || distance(local) > 24 || typeof ctx.hands?.block !== 'function' ||
       typeof ctx.minePorts?.confirmPosition !== 'function') return noRoute()
+  if (dy > maxDy) {
+    if (!under) {
+      const flanked = await tryEntryFlank(ctx, branch, before, to, local)
+      if (flanked) return flanked
+    }
+    return noRoute()
+  }
+  const entranceCells = [{ ...cell, y: cell.y - 1 }, cell, { ...cell, y: cell.y + 1 }]
+  const unknownEntrance = entranceCells.filter(p => at(ctx, p)?.known !== true)
+  if (unknownEntrance.length && typeof ctx.minePorts?.observe === 'function') {
+    return observe(ctx, unknownEntrance, '採掘場の入口の床と頭上を受信します。')
+  }
   const entranceKnown = () => solid(at(ctx, { ...cell, y: cell.y - 1 })) && open(at(ctx, cell)) && open(at(ctx, { ...cell, y: cell.y + 1 }))
   if (!entranceKnown()) return noRoute('採掘場の入口の床と頭上を再確認します。')
-  const columns = new Set(shaft.columns.map(p => `${p.x},${p.z}`))
+  const columns = new Set((shaft.columns ?? []).map(p => `${p.x},${p.z}`))
   const hands = { ...ctx.hands, block: (x, y, z) => {
     if (columns.has(`${x},${z}`)) return { known: false }
     return ctx.hands.block(x, y, z)
   } }
   const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
-  return action(ctx, branch, { kind: 'walk', purpose: 'mine_entry', target: { ...to } }, async () => {
+  const limits = dy > MAX_COVERED_DY
+    ? { allowShaft: false, pad: Math.min(16, Math.max(10, Math.ceil(dy * 0.6))), rise: 6, maxNodes: 24000, maxMs: 3000, greed: 3 }
+    : { allowShaft: false, pad: 7, rise: 5, maxNodes: 9000 }
+  const built = await action(ctx, branch, { kind: 'walk', purpose: 'mine_entry', target: { ...to } }, async () => {
     const route = await build(cell, {
       done: p => p.x === cell.x && p.y === cell.y && p.z === cell.z,
       aborted: () => !live(ctx, before),
-      limits: { allowShaft: false, pad: 7, rise: 5, maxNodes: 9000 }
+      limits
     })
     if (!live(ctx, before)) return stopped()
     if (!route.ok) return noRoute(`採掘場の入口への道を作れません（${route.code}）。`)
     if (!feetAt(ctx, to) || !entranceKnown()) return noRoute('採掘場の入口の足場と到着位置を再確認します。')
     return ctx.minePorts.confirmPosition(to)
   }, () => feetAt(ctx, to) && entranceKnown())
+  if (received(built)) {
+    if (ctx.shared?.mineEntryFlank) delete ctx.shared.mineEntryFlank
+    return built
+  }
+  if (built?.code === 'MINE_ENTRY_UNREACHABLE' && !under && live(ctx, before)) {
+    const flanked = await tryEntryFlank(ctx, branch, before, to, ctx.getFeet() ?? local)
+    if (flanked) return flanked
+  }
+  return built
 }
 
 function layerStands(ctx,plan,layer){

@@ -12,7 +12,7 @@ const floor = block => block?.known === true && block.boundingBox === 'block' &&
 const cell = p => ({ x: Math.floor(p.x), y: Math.floor(p.y + 0.001), z: Math.floor(p.z) })
 const center = p => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 })
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
-const pending = reason => ({ done: false, reason })
+const pending = (reason, result = null) => result ? { done: false, reason, result } : { done: false, reason }
 const held = (ctx, name) => (ctx.runtime.inventory()?.items ?? []).filter(i => i.name === name && i.count > 0).reduce((n, i) => n + i.count, 0)
 const live = ctx => !ctx.signal?.aborted && !ctx.aborted?.()
 
@@ -112,7 +112,7 @@ async function buildGate (ctx, nether) {
     return pending('ゲートの建築場所を記録しました')
   }
   const origin = nether.site
-  if (nether.missing && held(ctx, nether.missing.name) < nether.missing.count) return pending((await ctx.supplies.acquire(nether.missing.name, nether.missing.count)).reason)
+  if (nether.missing && held(ctx, nether.missing.name) < nether.missing.count) { const got = await ctx.supplies.acquire(nether.missing.name, nether.missing.count); return pending(got.reason, got.result) }
   if (distance(ctx.getFeet(), origin) > 12) {
     if (distance(ctx.getFeet(), origin) > 64) await ctx.travelTo({ destination: { x: origin.x, z: origin.z } }, { aborted: ctx.aborted })
     else await ctx.hands.approach(center(origin), 5)
@@ -127,13 +127,14 @@ async function buildGate (ctx, nether) {
     const need = missing.filter(s => s.item === step.item).length
     if (held(ctx, step.item) < need) {
       nether.missing = { name: step.item, count: need }
-      return pending((await ctx.supplies.acquire(step.item, need)).reason)
+      const got = await ctx.supplies.acquire(step.item, need)
+      return pending(got.reason, got.result)
     }
     delete nether.missing
     return place(ctx, step)
   }
   const foot = { x: origin.x + 1, y: origin.y, z: origin.z }
-  if (!held(ctx, 'minecraft:flint_and_steel')) return pending((await ctx.supplies.acquire('flint_and_steel', 1)).reason)
+  if (!held(ctx, 'minecraft:flint_and_steel')) { const got = await ctx.supplies.acquire('flint_and_steel', 1); return pending(got.reason, got.result) }
   const top = { x: foot.x + 0.5, y: foot.y + 1, z: foot.z + 0.5 }, here = ctx.getFeet(), eye = { ...here, y: here.y + 1.62 }
   if (distance(eye, top) > 4.2 || eye.y <= top.y || !clearLine(ctx.getBlock, eye, top, foot)) {
     await ctx.hands.walk({ x: top.x, y: foot.y, z: foot.z + 1.5 })

@@ -8,7 +8,7 @@ const { bedStands } = require('./house/house-spawn')
 const { active, air, cell, center, digStep, dir, distance, flat, floor, frames, intersection, localSurvey, miningTarget, navigate, read, standsAround } = require('./dragon-stronghold-navigation')
 
 const EYE = 'minecraft:ender_eye', PEARL = 'minecraft:ender_pearl', ROD = 'minecraft:blaze_rod', POWDER = 'minecraft:blaze_powder'
-const working = reason => ({ phase: 'working', reason })
+const working = (reason, result = null) => result ? { phase: 'working', reason, result } : { phase: 'working', reason }
 const waiting = reason => ({ phase: 'waiting', reason })
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const eyeActor = a => a?.entityType === 'minecraft:eye_of_ender_signal' && a.position && a.dimension === 'overworld'
@@ -235,7 +235,7 @@ function createDragonStronghold (ctx) {
   async function prepareBed (s) {
     if (!s.bed || !bedAlive(s.bed)) {
       if (s.bed && read(getBlock, s.bed)?.known !== true) return waiting('前哨ベッドの地形を確認しています。')
-      if (!count('minecraft:bed')) return working((await supplies.acquire('bed', 1)).reason)
+      if (!count('minecraft:bed')) { const got = await supplies.acquire('bed', 1); return working(got.reason, got.result) }
       const at = getFeet(), nearby = [...walkableCells({ ...at, y: at.y + 1.62 }, getBlock).values()]
       const choices = nearby.filter(p => flat(center(s.portal), center(p)) >= 5 && flat(center(s.portal), center(p)) <= 12 && Math.abs(s.portal.y - p.y) <= 3 && floor(getBlock(p.x, p.y - 1, p.z)) && air(read(getBlock, p)))
       choices.sort((a, b) => distance(center(a), at) - distance(center(b), at))
@@ -307,11 +307,11 @@ function createDragonStronghold (ctx) {
     if (!s.departed) {
       const made = await makeEyes(record, 20, signal)
       if (made) return made
-      for (const [name, need] of [['minecraft:bed', 1], ['minecraft:chest', 2]]) if (count(name) < need) return working((await supplies.acquire(name, need)).reason)
+      for (const [name, need] of [['minecraft:bed', 1], ['minecraft:chest', 2]]) if (count(name) < need) { const got = await supplies.acquire(name, need); return working(got.reason, got.result) }
       const combat = await supplies.prepare('end')
-      if (!combat.done) return working(combat.reason)
+      if (!combat.done) return working(combat.reason, combat.result)
       const spare = await supplies.prepare('reserve-end-compact')
-      if (!spare.done) return working(spare.reason)
+      if (!spare.done) return working(spare.reason, spare.result)
       s.departed = true
       return working('アイ20個・ベッド・ラージチェストの材料・戦闘装備と前哨予備のクラフト資材をそろえました。')
     }
@@ -356,7 +356,7 @@ function createDragonStronghold (ctx) {
     if (!s.reserve) {
       const result = await supplies.reserve(s.outpostChest, { mode: 'stock', kit: 'end', aborted: cancelled, signal })
       if (result.done) s.reserve = true
-      if (!result.done && result.missing && !cancelled()) return working((await supplies.acquire(result.missing.name, result.missing.count)).reason)
+      if (!result.done && result.missing && !cancelled()) { const got = await supplies.acquire(result.missing.name, result.missing.count); return working(got.reason, got.result) }
       return working(result.reason)
     }
     if (!active(getBlock, s.portal)) {
