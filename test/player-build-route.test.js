@@ -270,3 +270,18 @@ test('no pillar step is planned on a floor a block may not be set down on; besid
   assert.ok(Math.abs(from.x) > 2 || Math.abs(from.z) > 2, `the pillar starts on ground, at ${JSON.stringify(from)}`)
   assert.equal(route.stack, 3)
 })
+
+test('the dig-and-stack way lays floor blocks into water where the floor around is flooded (live 2026-12-08 00:50 JST)', () => {
+  const world = flatWorld()
+  // Live: the Bot on one cobblestone at (15343, 74, 11522) in a flooded crater, the base's cobblestone over its head and
+  // west of it, rock north, water for the floor east and south. 「NO_BUILD_ROUTE・調べたマス 2」 352 times.
+  for (let x = 0; x <= 4; x++) for (let z = -8; z <= 8; z++) if (x || z) world.set(x, 63, z, 'water')
+  world.set(0, 66, 0, 'bedrock')
+  world.set(-1, 64, 0, 'bedrock'); world.set(-1, 65, 0, 'bedrock')
+  world.set(0, 64, -1, 'bedrock'); world.set(0, 65, -1, 'bedrock')
+  const start = { x: 0, y: 64, z: 0 }, target = { x: 5, y: 64, z: 0 }
+  const done = cell => cell.x === 5 && cell.y === 64 && cell.z === 0
+  const route = planBuildRoute({ getBlock: world.getBlock, start, target, done, blocks: 8, pad: 4, allowBridge: true })
+  assert.equal(route.ok, true, route.code)
+  assert.deepEqual(route.steps[0].place, { x: 1, y: 63, z: 0 })
+})

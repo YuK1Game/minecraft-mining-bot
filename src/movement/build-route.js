@@ -147,8 +147,11 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
     if (FALLING.test(at(x, y + 1, z).name)) return false
     return AROUND.every(([dx, dy, dz]) => { const near = at(x + dx, y + dy, z + dz); return near.kind !== 'unknown' && near.kind !== 'water' && near.kind !== 'hazard' }) && at(x, y - 1, z).kind !== 'unknown'
   }
-  // A cell a floor block may be placed into: received air, nothing unreceived and no lava beside or under it.
-  const gap = (x, y, z) => AIR.test(at(x, y, z).name) && [...SIDES.map(([dx, dz]) => [dx, 0, dz]), [0, -1, 0]].every(([dx, dy, dz]) => { const near = at(x + dx, y + dy, z + dz); return near.kind !== 'unknown' && near.kind !== 'hazard' })
+  // A cell a floor block may be placed into: received air or plain water (the placement replaces it), nothing unreceived
+  // and no lava beside or under it. Water was no gap: in the base's flooded creeper crater south of the porch every
+  // neighbour's floor was water, and the dig-and-stack way stopped at 「NO_BUILD_ROUTE・調べたマス 2」 every two seconds
+  // (live 2026-12-08 00:50 JST, feet (15343, 75, 11522)).
+  const gap = (x, y, z) => (AIR.test(at(x, y, z).name) || /^minecraft:(?:flowing_)?water$/.test(at(x, y, z).name)) && [...SIDES.map(([dx, dz]) => [dx, 0, dz]), [0, -1, 0]].every(([dx, dy, dz]) => { const near = at(x + dx, y + dy, z + dz); return near.kind !== 'unknown' && near.kind !== 'hazard' })
   // The cells the body passes: each open or minable. Returns the ones to mine, or null.
   const through = cells => {
     const dig = []
