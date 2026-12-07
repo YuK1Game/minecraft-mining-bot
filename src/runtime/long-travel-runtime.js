@@ -607,6 +607,7 @@ function createLongTravelRuntime (rt) {
           try { rt.requireIdle({ inventoryRequired: false }) } catch (error) { return { ok: false, code: 'CHUNK_TRAVEL_BUSY', message: String(error.message ?? error).slice(0, 120) } }
         }
         const startHealth = rt.working().health
+        const startFeet = (p => ({ x: p?.x ?? 0, z: p?.z ?? 0 }))(rt.working().position)
         // Empty-handed: sprint out of range while hunger allows it (> 6).
         const v = rt.host.shared.vitals?.hunger, hunger = Number.isFinite(v) ? v : v?.value
         const sprint = rt.working().emptyHandedPrep === true && Number.isFinite(hunger) && hunger > 6
@@ -619,10 +620,15 @@ function createLongTravelRuntime (rt) {
           const st = rt.working(), m = rt.movement?.snapshot() ?? {}
           if (st.health < startHealth && st.emptyHandedPrep !== true) { try { rt.movement?.stop?.('damage') } catch {} return { ok: false, code: 'CHUNK_TRAVEL_DAMAGED' } }
           if (['failed', 'stopped'].includes(m.phase) && !/replan|correction|stalled|ticks were missed/i.test(String(m.reason ?? ''))) { const bad = rt.host.shared.longTravelBadCells ??= new Set(); bad.add(`${Math.floor(target.x)},${Math.floor(target.z)}`); if (bad.size > 2000) bad.delete(bad.values().next().value) }
+          // A step refused for a threat counts toward the same wait (live 2026-12-07 14:09-14:19 JST: drowned on the shore,
+          // 「Movement frame guard rejected the proposed input [threat]」 and the trip went nowhere for ten minutes).
+          if (['failed', 'stopped', 'replan_required'].includes(m.phase) && /frame guard/.test(String(m.reason ?? '')) && /threat/.test(String(rt.host.shared.waterGuardWhy ?? m.reason ?? ''))) rt.noteTravelThreatWait?.(true)
           if (['failed', 'stopped', 'replan_required'].includes(m.phase)) return { ok: false, code: m.phase === 'replan_required' || /replan|correction|stalled|ticks were missed/i.test(String(m.reason ?? '')) ? 'POINT_REPLAN' : 'POINT_WALK_FAILED', message: `${String(m.reason ?? m.phase).slice(0, 120)}${/frame guard/.test(String(m.reason)) && rt.host.shared.waterGuardWhy ? ` [${rt.host.shared.waterGuardWhy}]` : ''}` }
           if (['completed', 'idle', 'awaiting_server_confirmation'].includes(m.phase) && m.running !== true) {
             const feet = { x: st.position.x, y: st.position.y - 1.62, z: st.position.z }
-            return Math.hypot(feet.x - target.x, feet.z - target.z) <= 1.2 && Math.abs(feet.y - target.y) <= 1.6 ? { ok: true } : { ok: false, code: 'POINT_ENDED_SHORT' }
+            const arrived = Math.hypot(feet.x - target.x, feet.z - target.z) <= 1.2 && Math.abs(feet.y - target.y) <= 1.6
+            if (arrived && Math.hypot(feet.x - startFeet.x, feet.z - startFeet.z) >= 3) rt.noteTravelThreatWait?.(false)
+            return arrived ? { ok: true } : { ok: false, code: 'POINT_ENDED_SHORT' }
           }
           if (Date.now() > until) { try { rt.movement?.stop?.('timeout') } catch {} return { ok: false, code: 'POINT_WALK_TIMEOUT' } }
         }
@@ -644,7 +650,6 @@ function createLongTravelRuntime (rt) {
         const { chunkTravelAvoidance } = rt.require('./travel/chunk-travel-threats')
         let out = chunkTravelAvoidance({ state, attackExposure: rt.combatAttackExposure, escapePaused: rt.escapePaused?.() === true })
         if (out?.code === 'NEARBY_THREAT' && rt.noteTravelThreatWait?.(true) === true) out = chunkTravelAvoidance({ state, attackExposure: rt.combatAttackExposure, escapePaused: true })
-        else if (out?.ready === true) rt.noteTravelThreatWait?.(false)
         return out
       },
       planRoute: async (target, options) => {
