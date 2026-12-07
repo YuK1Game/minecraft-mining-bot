@@ -16,3 +16,17 @@ test('worn-out iron armour asks for a fresh piece before the nether; a fresh spa
   // Unknown durability is not a reason to make more.
   assert.equal(armorWanted([{ name: 'minecraft:iron_helmet' }, { name: 'minecraft:diamond_chestplate' }, { name: 'minecraft:iron_leggings' }], []), null)
 })
+
+test('the worn armour carries the inspected durability of the same piece', () => {
+  const { wornWithWear } = require('../src/modes/worn-armor')
+  const armor = { known: true, worn: [{ piece: 'helmet', name: 'minecraft:iron_helmet' }, { piece: 'chestplate', name: 'minecraft:iron_chestplate' }, { piece: 'leggings', name: null }, { piece: 'boots', name: 'minecraft:iron_boots' }] }
+  const inspected = { slots: [
+    { piece: 'helmet', name: 'minecraft:iron_helmet', durabilityKnown: true, durabilityRemaining: 112, maxDurability: 165 },
+    { piece: 'chestplate', name: 'minecraft:iron_chestplate', durabilityKnown: true, durabilityRemaining: 13, maxDurability: 240 },
+    { piece: 'leggings', name: null },
+    { piece: 'boots', name: 'minecraft:golden_boots', durabilityKnown: true, durabilityRemaining: 5, maxDurability: 91 }] }
+  const out = wornWithWear(armor, inspected)
+  assert.equal(out.worn[1].durabilityRemaining, 13)
+  assert.equal(out.worn[3].durabilityKnown, undefined, 'a different piece in the slot is not read')
+  assert.deepEqual(armorWanted(out.worn.filter(p => p.name), []), ['iron_chestplate', 1])
+})
