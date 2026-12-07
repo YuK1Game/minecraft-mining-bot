@@ -59,3 +59,32 @@ test('the tunnel goes down a stair to the tunnel level, along without touching l
   // Every step moves one block.
   for (let i = 1; i < path.length; i++) assert.ok(Math.abs(path[i].x - path[i - 1].x) + Math.abs(path[i].z - path[i - 1].z) <= 1)
 })
+
+// Live 2026-12-08 04:00-04:08 JST: the cells of a stair down were taken bottom first, the lowest showed no face in sight,
+// and every stair was refused 「掘れないブロックを避けて地下通路の向きを変えます」 (47 times, never below Y73).
+test('a stair down is dug from the top, so each cell shows a face when it is taken', async () => {
+  const w = world({ '0,73,0': air, '0,74,0': air })
+  const sides = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+  const exposed = p => sides.some(([dx, dy, dz]) => w.getBlock(p.x + dx, p.y + dy, p.z + dz).name === 'minecraft:air')
+  let feet = { x: 0, y: 73, z: 0 }
+  const nether = {}, said = []
+  const ctx = { getBlock: w.getBlock, log () {}, hands: { canMine: exposed, pick: async () => true, mine: async p => { w.set.set(`${p.x},${p.y},${p.z}`, air); return true } } }
+  for (let i = 0; i < 12; i++) {
+    const out = await tunnelStep(ctx, nether, feet, { x: 600, z: 0 }, { pending: reason => ({ done: false, reason }), walk: async p => { feet = { ...p }; return true }, recordStep: () => {} })
+    said.push(out?.reason)
+  }
+  assert.equal(said.some(r => /掘れないブロック/.test(r ?? '')), false, said.join('\n'))
+  assert.ok(feet.y <= 73 - 10, JSON.stringify(feet))
+})
+
+test('a tunnel ended walled in begins again 16 m away, and a plan of the older rule starts again', async () => {
+  const w = world({ '0,73,0': air, '0,74,0': air, '20,73,0': air, '20,74,0': air })
+  const ctx = { getBlock: w.getBlock, log () {}, hands: { canMine: () => true, pick: async () => true, mine: async p => { w.set.set(`${p.x},${p.y},${p.z}`, air); return true } } }
+  const opts = { pending: reason => ({ done: false, reason }), walk: async () => true, recordStep: () => {} }
+  const old = { fortressTunnel: { goal: { x: 600, z: 0 }, refused: ['1,72,0'], dug: ['5,5,5'], stuck: 3, done: true } }
+  assert.notEqual(await tunnelStep(ctx, old, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts), null)
+  assert.deepEqual(old.fortressTunnel.dug.includes('5,5,5'), true)
+  const walled = { fortressTunnel: { v: 2, goal: { x: 600, z: 0 }, refused: [], dug: [], stuck: 3, done: true, walled: { x: 0, y: 73, z: 0 } } }
+  assert.equal(await tunnelStep(ctx, walled, { x: 5, y: 73, z: 0 }, { x: 600, z: 0 }, opts), null, 'still near where it ended')
+  assert.notEqual(await tunnelStep(ctx, walled, { x: 20, y: 73, z: 0 }, { x: 600, z: 0 }, opts), null, '16 m away it begins again')
+})

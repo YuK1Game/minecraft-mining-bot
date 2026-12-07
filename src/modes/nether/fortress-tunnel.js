@@ -12,6 +12,8 @@
 const TUNNEL_Y = 40 // feet; the lava sea's surface is Y31
 const RISE_FROM = 40 // horizontal distance to the goal where the climb starts
 const STUCK_LIMIT = 3
+const WALLED_M = 16
+const PLAN_V = 2
 const CEILING_Y = 110 // the nether's bedrock roof is at Y127
 
 const key = p => `${p.x},${p.y},${p.z}`
@@ -77,7 +79,11 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
   const getBlock = ctx.getBlock
   let plan = nether.fortressTunnel
   // The cells dug on an earlier trip stay known as dug, so walking the old tunnel is never taken for open ground.
-  if (!plan || plan.goal.x !== goal.x || plan.goal.z !== goal.z) plan = nether.fortressTunnel = { goal: { x: goal.x, z: goal.z }, refused: [], dug: plan?.dug ?? [], stuck: 0 }
+  // A plan of an older rule (PLAN_V) starts again with its dug cells: its refusals and its end were that rule's.
+  if (!plan || plan.goal.x !== goal.x || plan.goal.z !== goal.z || plan.v !== PLAN_V) plan = nether.fortressTunnel = { v: PLAN_V, goal: { x: goal.x, z: goal.z }, refused: [], dug: plan?.dug ?? [], stuck: 0 }
+  // A tunnel ended walled in is begun again once the Bot is WALLED_M away from where it ended (the walk above went
+  // round the lava): the rest of the way still goes under the ground.
+  if (plan.done && plan.walled && Math.hypot(at.x - plan.walled.x, at.z - plan.walled.z) >= WALLED_M) { delete plan.done; delete plan.walled; plan.stuck = 0 }
   if (plan.done) return null
   const dug = new Set(plan.dug), refused = new Set(plan.refused)
   const flat = Math.hypot(goal.x - at.x, goal.z - at.z)
@@ -104,13 +110,17 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
     plan.stuck++
     if (plan.stuck >= STUCK_LIMIT) {
       plan.done = true
+      plan.walled = { x: at.x, y: at.y, z: at.z }
       ctx.log?.(`プレイヤーモード: 地下通路の先が溶岩などで囲まれているため、地下通路をここまでにします（${at.x}, ${at.y}, ${at.z}）`)
       return null
     }
     return pending('溶岩を避けて地下通路の向きを変えます')
   }
   plan.stuck = 0
-  for (const p of chosen.open) {
+  // From the top down: a cell is taken from a face in sight, and the lowest cell of a stair down shows none until the
+  // ones over it are gone. Taken bottom first, every stair down was refused 「掘れないブロックを避けて地下通路の向きを
+  // 変えます」 (47 times, the Bot kept at Y73-78 and the tunnel ended twice as walled in, live 2026-12-08 04:00-04:08 JST).
+  for (const p of [...chosen.open].sort((a, b) => b.y - a.y)) {
     if (isAir(getBlock(p.x, p.y, p.z))) continue
     if (ctx.hands.canMine && !ctx.hands.canMine(p)) { refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400); return pending('掘れないブロックを避けて地下通路の向きを変えます') }
     if (!await ctx.hands.pick(p) || !await ctx.hands.mine(p)) return pending('地下通路のブロックを掘っています')
