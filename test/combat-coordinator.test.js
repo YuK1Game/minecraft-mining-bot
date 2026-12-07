@@ -445,3 +445,12 @@ test('while burning no bow target beyond reach is taken, and one in reach still 
   const near = fixture({ burning: () => true, canEngage: () => true })
   assert.equal((await near.coordinator.tick()).code, 'TARGET_DEAD')
 })
+
+// Live 2026-12-07 18:34:57-18:35:42 JST, Nether by the gate: the walk back waited for each magma cube until death.
+test('hurt on the way back to a near gate, no fight is taken, even in reach; afterwards it is again', async () => {
+  let back = true
+  const f = fixture({ canEngage: () => true, yieldToGate: () => back })
+  assert.equal((await f.coordinator.tick()).code, 'NO_CANDIDATE')
+  back = false; f.advance(500)
+  assert.equal((await f.coordinator.tick()).code, 'TARGET_DEAD')
+})

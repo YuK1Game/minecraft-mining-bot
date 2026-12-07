@@ -37,6 +37,8 @@ function recordStep (nether, pos) {
   else if (!route.length || distance(pos, route.at(-1)) >= 3) route.push(pos)
 }
 
+const GATE_YIELD_DISTANCE = 32, GATE_YIELD_MS = 5000
+
 async function walkTo (ctx, p) {
   return live(ctx) && await ctx.hands.walk(center(p))
 }
@@ -56,6 +58,11 @@ async function returnAlongRoute (ctx, nether) {
   const at = cell(ctx.getFeet()), route = nether.route ??= []
   while (route.length && distance(route.at(-1), at) < 1.8) route.pop()
   if (distance(at, nether.gate) <= 6) return null
+  // Hurt and near the gate: the fight gives way to the walk back for a few seconds (combat-coordinator.js
+  // `yieldToGate`). By the gate's magma cubes the walk waited for each fight and the Bot died 20 m from the portal
+  // (live 2026-12-07 18:34:57-18:35:42 JST, 「記録済みの退路をゲートまで戻ります」 six times, health 10.2 → 0).
+  const health = ctx.runtime?.raw?.()?.health
+  if (ctx.shared && Number.isFinite(health) && health <= 12 && distance(at, nether.gate) <= GATE_YIELD_DISTANCE) ctx.shared.gateRetreat = { until: Date.now() + GATE_YIELD_MS }
   const choices = reachable(ctx)
   // A crumb is removed only after reaching it. On reconnect or a knockback,
   // reconnect to a received reachable segment nearer the gate.
