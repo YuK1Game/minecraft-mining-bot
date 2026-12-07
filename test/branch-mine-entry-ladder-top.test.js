@@ -167,3 +167,74 @@ test('a surface job from the top rung with the landing floor gone puts the floor
   assert.deepEqual(feet, plan.shaft.topLanding)
   assert.equal(await leaveTopRung(ctx, branch), null, 'off the rung: nothing to do')
 })
+
+test('a table craft from the top rung steps onto the landing before the table is used', async () => {
+  const { createDragonSupplies } = require('../src/modes/dragon-supplies')
+  const plan = { id: 'rung-exit', shaft: { ...shaft, bottomY: 90,
+    ladder: { x: 15318, z: 11382, face: 3, support: { x: 15318, z: 11381 } }, landings: [], topLanding: { x: 15319.5, y: 101, z: 11382.5 } } }
+  const branch = { plan, shaft: { depth: 90, landings: {} }, progress: {} }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  const placed = new Set()
+  const terrain = (x, y, z) => {
+    if (x === 15319 && y === 100 && z === 11382) return placed.has('floor') ? b('cobbled_deepslate') : b('air', {}, 'empty')
+    if (x === 15318 && z === 11382 && y >= 90 && y <= 101) return b('ladder', { facing_direction: 3 }, 'empty')
+    return world(x, y, z)
+  }
+  // Live 2026-12-07 16:08-16:16 JST: (15318.7, 100.8, 11382.5), 「arrow を準備しています（8/32）。（作業台: …）」.
+  let feet = { x: 15318.7, y: 100.83, z: 11382.49 }
+  const order = []
+  const receipt = async () => ({ status: 'completed', serverConfirmed: true })
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items: [{ slot: 0, name: 'minecraft:cobbled_deepslate', count: 48 }, { slot: 1, name: 'minecraft:feather', count: 1 }, { slot: 2, name: 'minecraft:flint', count: 1 }, { slot: 3, name: 'minecraft:stick', count: 4 }] }) },
+    getFeet: () => feet, getBlock: terrain, cancelled: () => false, saveMine: async () => true, shared: {}, memory: { early: { mine: { branch } } }, log: () => {},
+    operations: { interactions: { openCraftingTable: async () => { order.push(['table']); throw new Error('サーバーから設置・使用の完了を確認できませんでした。') } }, crafting: { closeContainer () {} } },
+    hands: { feet: () => feet, block: terrain, approach: async () => false, walk: async target => { feet = target; return true } },
+    minePorts: {
+      confirmPosition: receipt, walk: async target => { order.push(['walk']); feet = target; return receipt() },
+      place: async request => { order.push(['place', request.position.y, request.holdSneak === true]); placed.add('floor'); return receipt() },
+      ladderMove: async ({ to }) => { order.push(['ladder', to.y]); feet = { ...to }; return receipt() },
+      observe: async () => ({ status: 'blocked', code: 'TERRAIN_UNKNOWN' })
+    }
+  }
+  const out = await createDragonSupplies(ctx).acquire('arrow', 32)
+  assert.equal(out?.done, false)
+  assert.deepEqual(order, [['place', 100, true], ['ladder', 101], ['table']], 'off the rung, then the table: ' + JSON.stringify(order))
+  assert.deepEqual(feet, plan.shaft.topLanding)
+})
+
+test('the top rung of a retired mine is left too, while the current mine is another', async () => {
+  const { createDragonSupplies } = require('../src/modes/dragon-supplies')
+  const plan = { id: 'rung-exit', shaft: { ...shaft, bottomY: 90,
+    ladder: { x: 15318, z: 11382, face: 3, support: { x: 15318, z: 11381 } }, landings: [], topLanding: { x: 15319.5, y: 101, z: 11382.5 } } }
+  const site = Object.freeze({ plan, shaft: { depth: 90, landings: {} }, progress: {} })
+  const branch = { plan: { id: 'current', shaft: { ...shaft, topY: 71, ladder: { x: 15317, z: 11493, face: 3, support: { x: 15317, z: 11492 } }, columns: [{ x: 15317, z: 11493 }], topLanding: { x: 15318.5, y: 71, z: 11493.5 } } }, shaft: { depth: 48, landings: {} }, progress: {} }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  const placed = new Set()
+  const terrain = (x, y, z) => {
+    if (x === 15319 && y === 100 && z === 11382) return placed.has('floor') ? b('cobbled_deepslate') : b('air', {}, 'empty')
+    if (x === 15318 && z === 11382 && y >= 90 && y <= 101) return b('ladder', { facing_direction: 3 }, 'empty')
+    return world(x, y, z)
+  }
+  // Live 2026-12-07 16:07-16:20 JST: on the retired site afb64709's top rung, the current mine 97200d47 elsewhere.
+  let feet = { x: 15318.7, y: 100.83, z: 11382.49 }
+  const order = []
+  const receipt = async () => ({ status: 'completed', serverConfirmed: true })
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items: [{ slot: 0, name: 'minecraft:cobbled_deepslate', count: 48 }, { slot: 1, name: 'minecraft:feather', count: 1 }, { slot: 2, name: 'minecraft:flint', count: 1 }, { slot: 3, name: 'minecraft:stick', count: 4 }] }) },
+    getFeet: () => feet, getBlock: terrain, cancelled: () => false, saveMine: async () => true, shared: {}, memory: { early: { mine: { branch, sites: [site] } } }, log: () => {},
+    operations: { interactions: { openCraftingTable: async () => { order.push(['table']); throw new Error('サーバーから設置・使用の完了を確認できませんでした。') } }, crafting: { closeContainer () {} } },
+    hands: { feet: () => feet, block: terrain, approach: async () => false, walk: async target => { feet = target; return true } },
+    minePorts: {
+      confirmPosition: receipt, walk: async target => { order.push(['walk']); feet = target; return receipt() },
+      place: async request => { order.push(['place', request.position.y, request.holdSneak === true]); placed.add('floor'); return receipt() },
+      ladderMove: async ({ to }) => { order.push(['ladder', to.y]); feet = { ...to }; return receipt() },
+      observe: async () => ({ status: 'blocked', code: 'TERRAIN_UNKNOWN' })
+    }
+  }
+  const out = await createDragonSupplies(ctx).acquire('arrow', 32)
+  assert.equal(out?.done, false)
+  assert.deepEqual(order, [['place', 100, true], ['ladder', 101], ['table']], 'off the rung, then the table: ' + JSON.stringify(order))
+  assert.deepEqual(feet, plan.shaft.topLanding)
+})

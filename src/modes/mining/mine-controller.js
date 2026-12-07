@@ -519,8 +519,14 @@ async function beforeSurfaceSupply(ctx){
     const out=await leaveMine(ctx,branch)
     return outcome(out,'採掘場の入口へ戻り、必要な資材を補給します。')
   }
-  if(branch){
-    const off=await require('./mine-route').leaveTopRung(ctx,branch)
+  // The top rung of any recorded shaft, not only the current mine's: a fetch from a retired mine's room climbed its
+  // shaft, stopped on the top rung with the landing's floor gone, and the table craft and the standstill steps all
+  // started from there for good (live 2026-12-07 16:07-16:20 JST, (15318.7, 100.8, 11382.5) on site afb64709 while
+  // the current mine was 97200d47; 「arrow を準備しています（8/32）。（作業台: …確認できませんでした。）」).
+  const shafts=[branch,ctx.shared?.mineFetch?.mine,...(ctx.memory?.early?.mine?.sites??[])].filter((m,i,all)=>m?.plan?.shaft && all.indexOf(m)===i)
+  for(const m of shafts){
+    // A retired site is kept frozen in the saved state (mine-fetch.js): the climb's notes go on a copy.
+    const off=await require('./mine-route').leaveTopRung(ctx,Object.isFrozen(m) || !Object.isExtensible(m)?structuredClone(m):m)
     if(off && !received(off))return outcome(off,'縦坑のはしごの上端から入口の足場へ出ます。')
   }
   const fetched=ctx.shared?.mineFetch?.mine
