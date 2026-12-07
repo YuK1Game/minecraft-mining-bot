@@ -21,6 +21,7 @@ const { matches, count: countMatching } = require('../dragon-supply-kit')
 const bare = name => String(name ?? '').replace(/^minecraft:/, '')
 const countOf = (ctx, name) => countMatching(name, ctx.runtime?.inventory?.()?.items ?? [])
 const SITE_FAIL_LIMIT = 12
+const BRANCH_ENTRY_FAIL_LIMIT = 3
 const SITE_TIMEOUT_MS = 5 * 60000
 
 // The layer whose recorded chests hold the most of `name`: { layer, stored } or null.
@@ -42,7 +43,7 @@ function storedLayer (ctx, branch, name) {
   return best
 }
 
-function mineCandidates (ctx) {
+function mineCandidates (ctx, { excludeBranch = false } = {}) {
   const mine = ctx.memory?.early?.mine
   if (!mine) return []
   const raw = ctx.runtime?.mineState?.() ?? ctx.runtime?.raw?.()
@@ -50,9 +51,11 @@ function mineCandidates (ctx) {
   const out = []
   const seenIds = new Set()
   const branch = mine.branch
-  if (branch?.plan && !branch.retiring && Array.isArray(branch.plan.storage)) {
+  if (!excludeBranch && branch?.plan && !branch.retiring && Array.isArray(branch.plan.storage)) {
     out.push({ mine: branch, isBranch: true })
     if (branch.plan.id) seenIds.add(branch.plan.id)
+  } else if (excludeBranch && branch?.plan?.id) {
+    seenIds.add(branch.plan.id)
   }
   for (const site of mine.sites ?? []) {
     if (!site?.plan || site.retireReason || !site.shaft || !site.plan.shaft?.approach) continue
@@ -68,14 +71,14 @@ function mineCandidates (ctx) {
   return out
 }
 
-function storedTargets (ctx, name) {
+function storedTargets (ctx, name, options = {}) {
   const seen = ctx.shared?.playerChestMemory?.seen
   if (!seen) return []
   try { ctx.shared.playerChestMemory.ensure?.() } catch { /* read back on the next look */ }
   const item = bare(name)
   const feet = ctx.getFeet?.()
   const out = []
-  for (const { mine, isBranch } of mineCandidates(ctx)) {
+  for (const { mine, isBranch } of mineCandidates(ctx, options)) {
     const approach = mine.plan.shaft?.approach
     const distance = feet && approach ? Math.hypot(approach.x - feet.x, approach.z - feet.z) : 0
     const inside = insideMine(ctx, mine)
@@ -109,7 +112,7 @@ function markChecked (ctx, targetMine, isBranch, tripKey) {
 }
 
 // A step of the trip, or null when no mine holds it (or it was read already, or the active mine is busy).
-async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
+async function fetchMine (ctx, { name, target, prepare, enter, excludeBranch = false } = {}) {
   name = bare(name)
   const branch = ctx.memory?.early?.mine?.branch
   if (!ctx.minePorts?.storage?.withdraw || ctx.runtime.raw()?.dimension !== 'overworld') return null
@@ -130,61 +133,66 @@ async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
     trip = null
     if (countOf(ctx, name) >= target) return null
   }
-  const candidates = storedTargets(ctx, name)
+  const candidates = storedTargets(ctx, name, { excludeBranch })
   const found = candidates.find(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer)))
   if (!found) return null
   const { mine: targetMine, isBranch, layer } = found
   const tripKey = fetchKey(ctx, targetMine, name, layer)
   const now = (ctx.now ?? Date.now)()
   if (ctx.shared && trip?.key !== tripKey) {
-    ctx.shared.mineFetch = { name, target, key: tripKey, mine: targetMine, isBranch, startedAt: now, fails: 0 }
+    ctx.shared.mineFetch = { name, target, key: tripKey, mine: targetMine, isBranch, startedAt: now, fails: 0, entryFails: 0 }
     const where = isBranch ? '採掘場' : `過去の採掘場 (${Math.floor(targetMine.plan.shaft.approach.x)}, ${Math.floor(targetMine.plan.shaft.approach.z)})`
     ctx.log?.(`プレイヤーモード: ${name} は${where}の収納室（${layer === 'lower' ? '下層' : '上層'}）のチェストに ${found.stored} 個あるため、取りに下ります（持ち物 ${countOf(ctx, name)}、必要 ${target}）`)
   }
   const inside = insideMine(ctx, targetMine)
-  const failRetired = async (reason, result) => {
-    if (isBranch || !ctx.shared?.mineFetch) return pending(reason, result)
+  const failTrip = async (reason, result) => {
+    if (!ctx.shared?.mineFetch) return pending(reason, result)
     if (result?.status === 'blocked' || result?.status === 'failed') {
       ctx.shared.mineFetch.fails = (ctx.shared.mineFetch.fails ?? 0) + 1
+      if (result?.code === 'MINE_ENTRY_UNREACHABLE') {
+        ctx.shared.mineFetch.entryFails = (ctx.shared.mineFetch.entryFails ?? 0) + 1
+      }
     } else if (result?.status === 'partial') {
       ctx.shared.mineFetch.fails = 0
+      ctx.shared.mineFetch.entryFails = 0
     }
     const elapsed = now - (ctx.shared.mineFetch.startedAt ?? now)
-    if ((ctx.shared.mineFetch.fails ?? 0) < SITE_FAIL_LIMIT && elapsed < SITE_TIMEOUT_MS) return pending(reason, result)
+    const entryExceeded = (ctx.shared.mineFetch.entryFails ?? 0) >= BRANCH_ENTRY_FAIL_LIMIT
+    if (!entryExceeded && (ctx.shared.mineFetch.fails ?? 0) < SITE_FAIL_LIMIT && elapsed < SITE_TIMEOUT_MS) return pending(reason, result)
     if (insideMine(ctx, targetMine)) {
       const left = await leaveMine(ctx, targetMine)
-      if (!received(left)) return pending('過去の採掘場から地上へ戻ります。', left)
+      if (!received(left)) return pending(isBranch ? '採掘場から地上へ戻ります。' : '過去の採掘場から地上へ戻ります。', left)
     }
-    markChecked(ctx, targetMine, false, tripKey)
+    markChecked(ctx, targetMine, isBranch, tripKey)
     delete ctx.shared.mineFetch
-    ctx.log?.(`プレイヤーモード: 過去の採掘場 (${Math.floor(targetMine.plan.shaft.approach.x)}, ${Math.floor(targetMine.plan.shaft.approach.z)}) の収納室へ到達できないため、ほかのチェスト・手段へ切り替えます（${result?.code ?? 'UNREACHABLE'}）`)
+    ctx.log?.(`プレイヤーモード: ${isBranch ? '採掘場' : '過去の採掘場'} (${Math.floor(targetMine.plan.shaft.approach.x)}, ${Math.floor(targetMine.plan.shaft.approach.z)}) の収納室へ到達できないため、ほかのチェスト・手段へ切り替えます（${result?.code ?? 'UNREACHABLE'}）`)
     return null
   }
   const y = targetMine.plan.layers?.find(l => l.id === layer)?.y
   if (!(inside && Number.isFinite(y) && Math.abs((ctx.getFeet()?.y ?? 1e9) - y) <= 2.5)) {
     if (isBranch) {
       const prepared = await prepare(ctx, targetMine, layer, { shaftOnly: true })
-      if (!received(prepared)) return pending(`${name} を取りに下りる前に、縦坑の資材を確かめます。`, prepared)
+      if (!received(prepared)) return failTrip(`${name} を取りに下りる前に、縦坑の資材を確かめます。`, prepared)
       const entered = await enter(ctx, targetMine, layer)
-      if (!received(entered)) return pending('採掘場へ入ります。', entered)
+      if (!received(entered)) return failTrip('採掘場へ入ります。', entered)
       const shaft = await ensureShaft(ctx, targetMine, layer)
-      if (!received(shaft)) return pending('縦坑のはしごを確かめます。', shaft)
+      if (!received(shaft)) return failTrip('縦坑のはしごを確かめます。', shaft)
     } else {
       const entered = await enterMine(ctx, targetMine)
-      if (!received(entered)) return failRetired('過去の採掘場へ入ります。', entered)
+      if (!received(entered)) return failTrip('過去の採掘場へ入ります。', entered)
     }
     const reached = await reachLayer(ctx, targetMine, layer)
-    if (!received(reached)) return failRetired(`${name} のある層へ下ります。`, reached)
+    if (!received(reached)) return failTrip(`${name} のある層へ下ります。`, reached)
   }
   const reached = await reachStorage(ctx, targetMine, layer)
-  if (!received(reached)) return failRetired(`${name} を採掘場のチェストへ取りに行きます。`, reached)
+  if (!received(reached)) return failTrip(`${name} を採掘場のチェストへ取りに行きます。`, reached)
   const before = scope(ctx)
   const out = await ctx.minePorts.storage.withdraw(
     targetMine.plan,
     isBranch ? { layer, resource: name, targetHeld: target } : { layer, resource: name, targetHeld: target, pairs: targetMine.storage?.pairs }
   )
   if (!live(ctx, before)) return pending(`${name} を取り出します。`, out)
-  if (!received(out)) return failRetired(`${name} を採掘場のチェストから取り出します。`, out)
+  if (!received(out)) return failTrip(`${name} を採掘場のチェストから取り出します。`, out)
   markChecked(ctx, targetMine, isBranch, tripKey)
   if (ctx.shared) ctx.shared.mineFetch = { name, target, key: tripKey, mine: targetMine, isBranch, done: true }
   if (isBranch && !await save(ctx, targetMine, before)) return pending('取り出した記録を保存します。', blocked('MINE_CHECKPOINT', '取り出した記録を保存します。', 'owner_released'))

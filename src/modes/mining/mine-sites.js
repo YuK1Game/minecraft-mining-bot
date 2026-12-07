@@ -374,14 +374,26 @@ async function ensureMineLayer(ctx,branch,{resource,targetHeld=1,stack=false}={}
 }
 
 async function retireMine(ctx,branch,reason=null){
-  if(branch.pendingAction || branch.vein || branch.segmentTask)return blocked('MINE_RETIRE_PENDING_ACTION','未確認の施工と鉱脈の埋戻しを終えてから次の採掘場へ移ります。','inventory_update')
+  const effectiveReason=reason??(typeof branch.retiring==='string'?branch.retiring:null)
+  const outsideEntryRetire=(effectiveReason==='MINE_ENTRY_UNREACHABLE' || effectiveReason==='MINE_ENTRANCE_STALLED') && !insideMine(ctx,branch)
+  if(branch.pendingAction || (!outsideEntryRetire && (branch.vein || branch.segmentTask)))return blocked('MINE_RETIRE_PENDING_ACTION','未確認の施工と鉱脈の埋戻しを終えてから次の採掘場へ移ります。','inventory_update')
+  if(outsideEntryRetire && (branch.vein || branch.segmentTask)){
+    delete branch.vein
+    delete branch.segmentTask
+  }
   if(!branch.retiring){
     branch.retiring=reason??true
     if(!await save(ctx,branch)){delete branch.retiring;return blocked('MINE_CHECKPOINT','採掘場からの帰路を保存します。','owner_released')}
   }
   const left=await leaveMine(ctx,branch)
-  if(!received(left) || !live(ctx))return live(ctx)?left:stopped()
-  if(left.code==='MINE_OUTSIDE'){
+  if(!received(left) || !live(ctx)){
+    if(outsideEntryRetire && live(ctx) && !insideMine(ctx,branch)){
+      const outside=await ctx.minePorts.confirmPosition(ctx.getFeet())
+      if(!received(outside) || !live(ctx))return live(ctx)?outside:stopped()
+    } else {
+      return live(ctx)?left:stopped()
+    }
+  } else if(left.code==='MINE_OUTSIDE'){
     const outside=await ctx.minePorts.confirmPosition(ctx.getFeet())
     if(!received(outside) || !live(ctx))return live(ctx)?outside:stopped()
   }
@@ -399,7 +411,8 @@ async function retireMine(ctx,branch,reason=null){
     MINE_SHAFT_LANDING_UNSUPPORTED:'次の足場を設置できない空洞を確認したため',
     MINE_ENTRANCE_DIG_REFUSED:'入口の掘削に届く足場を確保できないため',
     MINE_ENTRANCE_DIG_ROUNDS:'入口の掘削が完了しないため',
-    MINE_ENTRANCE_STALLED:'縦坑の入口施工が進まないため'
+    MINE_ENTRANCE_STALLED:'縦坑の入口施工が進まないため',
+    MINE_ENTRY_UNREACHABLE:'採掘場の入口へ到達する道を作れないため'
   }
   const detail=reasonText[archived.retireReason]??'採掘範囲を使い終えたため'
   ctx.log?.(`プレイヤーモード: ${detail}、確認済みの施工を残して次の採掘場を調べます（保存済み${next.length}か所）`)

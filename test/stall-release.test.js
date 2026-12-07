@@ -64,3 +64,48 @@ test('what a release lets go is saved, unless a step still runs and saves it its
   assert.equal(saved.length, 1, 'nothing let go, or a running step, saves nothing here')
   assert.doesNotThrow(() => releaseAndSave(record(), { save: () => { throw new Error('no world') } }))
 })
+
+// Live 2026-12-07 06:02-09:47 JST: an already-started mine stuck on NO_BUILD_ROUTE at its entrance
+// was never released by mineShaftEntry (which only checked unstarted shafts).
+test('an already-started mine with entryUnreachable retires and enables directFallback on stall release', () => {
+  const record = {
+    early: {
+      mine: {
+        branch: {
+          plan: { shaft: { topY: 101 } },
+          shaft: { entry: true, depth: 60, landings: { upper: true } },
+          entryUnreachable: 1,
+          segmentTask: { stepId: 'lower:branch-1-left:0' }
+        }
+      }
+    }
+  }
+  const first = releaseStalledTargets(record, { now: () => 1000 })
+  assert.ok(first.includes('mine entry unreachable retry'))
+  assert.equal(record.early.mine.branch.retiring, undefined)
+
+  const second = releaseStalledTargets(record, { now: () => 2000 })
+  assert.ok(second.includes('mine entry unreachable retire'))
+  assert.equal(record.early.mine.branch.retiring, 'MINE_ENTRY_UNREACHABLE')
+  assert.equal(record.early.mine.branch.segmentTask, undefined)
+  assert.equal(record.early.mine.directFallback.until, 2000 + AVOID_MS)
+  assert.equal(record.early.mine.directFallback.reason, 'MINE_ENTRY_UNREACHABLE')
+})
+
+test('repeated stall decisions with no other release target enable mine directFallback', () => {
+  const record = {
+    early: {
+      mine: {
+        branch: {
+          plan: { shaft: { topY: 101 } },
+          shaft: { entry: true, depth: 60, landings: { upper: true } }
+        }
+      }
+    }
+  }
+  assert.deepEqual(releaseStalledTargets(record, { now: () => 1000 }), [])
+  assert.equal(record.early.mine.directFallback, undefined)
+  assert.deepEqual(releaseStalledTargets(record, { now: () => 2000 }), ['mine direct fallback'])
+  assert.equal(record.early.mine.directFallback.until, 2000 + AVOID_MS)
+  assert.equal(record.early.mine.directFallback.reason, 'MINE_STALLED')
+})

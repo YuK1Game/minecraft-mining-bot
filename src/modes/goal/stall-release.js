@@ -92,13 +92,27 @@ const RELEASES = [
     }
     return null
   },
-  // An unstarted mine shaft stuck at its entrance (unable to clear or reach the hillside entry):
-  // give it one more look on the first stall, then retire the site so the controller moves on
-  // to the next candidate instead of stalling indefinitely (live 2026-12-06 14:59 JST).
-  function mineShaftEntry (record) {
+  // An unstarted mine shaft stuck at its entrance (unable to clear or reach the hillside entry),
+  // or any mine whose surface entrance is repeatedly unreachable (NO_BUILD_ROUTE):
+  // give it one more look on the first stall, then retire the site and enable direct fallback
+  // so the controller moves on to another mine or direct mining instead of stalling indefinitely
+  // (live 2026-12-06 14:59 JST, live 2026-12-07 06:02-09:47 JST).
+  function mineShaftEntry (record, at) {
     const branch = record?.early?.mine?.branch
     const topY = branch?.plan?.shaft?.topY
-    if (!branch || branch.retiring || branch.pendingAction || branch.segmentTask || branch.vein || !Number.isInteger(topY)) return null
+    if (!branch || branch.retiring || branch.pendingAction || !Number.isInteger(topY)) return null
+    if ((branch.entryUnreachable ?? 0) >= 1) {
+      branch.entryStalled = (branch.entryStalled ?? 0) + 1
+      if (branch.entryStalled >= 2 || branch.entryUnreachable >= 2) {
+        branch.retiring = 'MINE_ENTRY_UNREACHABLE'
+        delete branch.segmentTask
+        delete branch.vein
+        record.early.mine.directFallback = { until: at + AVOID_MS, reason: 'MINE_ENTRY_UNREACHABLE' }
+        return 'mine entry unreachable retire'
+      }
+      return 'mine entry unreachable retry'
+    }
+    if (branch.segmentTask || branch.vein) return null
     const shaft = branch.shaft ?? { depth: topY, landings: {} }
     const unstarted = !shaft.entry || (shaft.depth ?? topY) === topY && !Object.keys(shaft.landings ?? {}).length
     if (!unstarted) return null
@@ -117,6 +131,17 @@ function releaseStalledTargets (record, { now = Date.now } = {}) {
   const dropped = []
   for (const release of RELEASES) {
     try { const name = release(record, at); if (name) dropped.push(name) } catch { /* one target's record is left as it was */ }
+  }
+  if (!dropped.length) {
+    const mine = record?.early?.mine
+    const branch = mine?.branch
+    if (branch && !branch.retiring && !branch.pendingAction && Number.isInteger(branch.plan?.shaft?.topY)) {
+      branch.stallDecisions = (branch.stallDecisions ?? 0) + 1
+      if (branch.stallDecisions >= 2) {
+        mine.directFallback = { until: at + AVOID_MS, reason: 'MINE_STALLED' }
+        dropped.push('mine direct fallback')
+      }
+    }
   }
   return dropped
 }

@@ -141,9 +141,19 @@ async function advanceEntryLeg (ctx, branch, before, to, from) {
   const spots = standpoints(ctx.getBlock, from, to).slice(0, ENTRY_LEG_TRIES)
   if (!spots.length) return null
   const columns = new Set((branch.plan?.shaft?.columns ?? []).map(p => `${p.x},${p.z}`))
+  const fromX = Math.floor(from.x), fromZ = Math.floor(from.z), topY = branch.plan?.shaft?.topY
   const hands = {
     ...ctx.hands,
-    block: (x, y, z) => columns.has(`${x},${z}`) ? { known: false } : ctx.hands.block(x, y, z)
+    block: (x, y, z) => {
+      if (columns.has(`${x},${z}`)) {
+        if (x === fromX && z === fromZ && Number.isFinite(topY) && y >= topY - 1) {
+          const b = ctx.hands.block(x, y, z)
+          return b?.known === true ? { ...b, natural: false, protected: true } : b
+        }
+        return { known: false }
+      }
+      return ctx.hands.block(x, y, z)
+    }
   }
   const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
   const startDist = Math.hypot(from.x - to.x, from.z - to.z)
@@ -306,8 +316,17 @@ async function enterMine(ctx,branch){
   const entranceKnown = () => solid(at(ctx, { ...cell, y: cell.y - 1 })) && open(at(ctx, cell)) && open(at(ctx, { ...cell, y: cell.y + 1 }))
   if (!entranceKnown()) return noRoute('採掘場の入口の床と頭上を再確認します。')
   const columns = new Set((shaft.columns ?? []).map(p => `${p.x},${p.z}`))
+  const localX = Math.floor(local.x), localZ = Math.floor(local.z)
   const hands = { ...ctx.hands, block: (x, y, z) => {
-    if (columns.has(`${x},${z}`)) return { known: false }
+    if (columns.has(`${x},${z}`)) {
+      // When the Bot already stands on a shaft column at/above the surface rim, keep the start column readable
+      // (non-minable/protected) so build-route can step off it instead of failing immediately with NO_BUILD_ROUTE.
+      if (x === localX && z === localZ && Number.isFinite(shaft.topY) && y >= shaft.topY - 1) {
+        const b = ctx.hands.block(x, y, z)
+        return b?.known === true ? { ...b, natural: false, protected: true } : b
+      }
+      return { known: false }
+    }
     return ctx.hands.block(x, y, z)
   } }
   const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })

@@ -429,11 +429,11 @@ function createDragonSupplies (ctx) {
     // Any item banked in a mine's storage room (active or retired) or a farther/single home chest is taken before
     // crafting or gathering (owner 2026-12-02 / 2026-12-05). Common surface materials (wood, stone, sand) only fall
     // back to deep mine rooms or far home chests when none are in view nearby.
-    const canMineFetch = mining.enabled(ctx) && !ctx.mineSupplyWork && !makingSword && !makingDigger && !plannedMining &&
-      name !== 'food' && name !== 'water_bucket'
+    const canMineFetch = mining.enabled(ctx) && !ctx.mineSupplyWork && !makingSword && !makingDigger &&
+      name !== 'food' && name !== 'water_bucket' && (!plannedMining || (!inMineNow && name !== 'cobblestone'))
     if (!COMMON_SURFACE.has(name)) {
       if (canMineFetch) {
-        const fetched = await mining.fetchMine(ctx, { name, target })
+        const fetched = await mining.fetchMine(ctx, { name, target, excludeBranch: plannedMining })
         if (fetched) return fetched
       }
       const farStocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true })
@@ -609,11 +609,47 @@ function createDragonSupplies (ctx) {
         const current = held(name)
         return current >= target ? done(name + ' の所持数を確認しました。') : pending(name + ' を準備しています（' + current + '/' + target + '）。')
       }
+      const now = (ctx.now ?? Date.now)()
+      const fallback = ctx.memory?.early?.mine?.directFallback
+      const fallbackActive = !inMineNow && name !== 'cobblestone' && fallback && Number(fallback.until) > now
+      if (fallbackActive) {
+        const sig = `${name}:${fallback.until}:${fallback.reason ?? ''}`
+        if (ctx.shared.dragonMineDirectFallbackSaid !== sig) {
+          ctx.shared.dragonMineDirectFallbackSaid = sig
+          ctx.log?.(`プレイヤーモード: 採掘場へ進めないため（${fallback.reason ?? 'UNREACHABLE'}）、${name} は地上からの採掘・別の場所の探索へ切り替えます`)
+        }
+        await collect(ctx, name, { directMine: true })
+        const current = held(name)
+        if (current >= target) {
+          if (ctx.memory?.early?.mine?.directFallback) delete ctx.memory.early.mine.directFallback
+          return done(name + ' の所持数を確認しました。')
+        }
+        return pending(name + ' を別の手段で探しています（' + current + '/' + target + '）。')
+      }
       const out = await mining.requestMine(ctx, { resource: name, targetHeld: target })
       // If local carry-weapon gave up (no nearby tree) while armed-entry refuses
       // the mine, acquire a stone_sword through normal supply roaming so the Bot
       // does not deadlock on MINE_UNARMED (live 2026-11-27 20:06-20:30 JST).
       if (out?.result?.code === 'MINE_UNARMED' && !cancelled() && !makingSword) return acquire('stone_sword', 1)
+      if (!out?.done && !inMineNow && name !== 'cobblestone' && !cancelled()) {
+        const code = out?.result?.code
+        const immediateFallback = ['MINE_SITE_LIMIT', 'MINE_ARCHIVE_LIMIT', 'MINE_OBSERVATION_EXHAUSTED'].includes(code)
+        const repeatedFallback = ['MINE_ENTRY_UNREACHABLE', 'MINE_NO_SAFE_RESOURCE_PLAN'].includes(code)
+        if (immediateFallback || repeatedFallback) {
+          const tracker = ctx.shared.mineFallbackFails ??= { name: null, count: 0, since: 0 }
+          if (tracker.name !== name || now - tracker.since > 10 * 60000) {
+            tracker.name = name; tracker.count = 0; tracker.since = now
+          }
+          tracker.count++
+          if (immediateFallback || tracker.count >= 4) {
+            tracker.count = 0
+            ctx.memory.early ??= {}
+            ctx.memory.early.mine ??= {}
+            ctx.memory.early.mine.directFallback = { until: now + 20 * 60000, reason: code }
+            ctx.log?.(`プレイヤーモード: 採掘場での ${name} 調達が ${code} で進めないため、地上からの採掘・別の場所の探索へ切り替えます`)
+          }
+        }
+      }
       return out
     }
     else if (SOURCES[name] || MOBS[name]) {

@@ -22,6 +22,8 @@ const {mergeKeep}=require('../house/waterguard-carry')
 const {commissioningPlan}=require('./mine-commissioning')
 const APPROACH_MISSES=3
 const ENTRANCE_REFUSE_LIMIT=3
+const ENTRY_UNREACHABLE_LIMIT=3
+const DIRECT_FALLBACK_MS=20*60000
 const {layerOf,layerFor,DEEP_RESOURCES}=require('./mine-layers')
 const STUCK_SEGMENT_TRIES=12
 // One section of a branch is dug and finished in a few minutes; one begun this long ago stands (requestMine).
@@ -106,6 +108,40 @@ async function prepare(ctx,branch,layer,{blockName=null,shaftOnly=false}={}){
 // The entry's ladder move refused for a broken ladder (a rung received as air) is followed by the shaft work, which
 // re-places missing rungs, and one more try: the move alone was refused for an hour at the entrance with the rung at Y65
 // gone (live 2026-11-29 12:52-13:56 JST, LADDER_CONTINUITY_UNCONFIRMED).
+async function handleEntryResult(ctx,branch,entered){
+  if(received(entered) || inside(ctx,branch)){
+    if(branch.entryUnreachable || branch.entryStalled || branch.stallDecisions){
+      delete branch.entryUnreachable
+      delete branch.entryStalled
+      delete branch.stallDecisions
+    }
+    return null
+  }
+  if(entered?.code==='MINE_ENTRY_UNREACHABLE' && !inside(ctx,branch) && live(ctx)){
+    branch.entryUnreachable=(branch.entryUnreachable??0)+1
+    ctx.goal?.fail?.({stage:'mine',target:'shaft:entry',code:'MINE_ENTRY_UNREACHABLE'})
+    if(branch.entryUnreachable>=ENTRY_UNREACHABLE_LIMIT && !branch.pendingAction){
+      const approach=branch.plan?.shaft?.approach
+      if(branch.segmentTask || branch.vein){
+        delete branch.segmentTask
+        delete branch.vein
+      }
+      ctx.log?.(`プレイヤーモード: 採掘場の入口 (${approach?`${Math.floor(approach.x)}, ${Math.floor(approach.y)}, ${Math.floor(approach.z)}`:'?'}) へ道を作れない状態が ${branch.entryUnreachable} 回続いたため、この採掘場を引退して別の採掘場・手段へ切り替えます`)
+      const retired=await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE')
+      if(!received(retired) && live(ctx)){
+        const mine=ctx.memory?.early?.mine
+        if(mine){
+          mine.directFallback={until:(ctx.now??Date.now)()+DIRECT_FALLBACK_MS,reason:retired?.code??'MINE_ENTRY_UNREACHABLE'}
+          await save(ctx,branch)
+        }
+      }
+      return outcome(retired,entered.detail)
+    }
+    await save(ctx,branch)
+  }
+  return outcome(entered)
+}
+
 async function enterRepairing(ctx,branch,layer){
   const first=await entry(ctx,branch)
   if(received(first) || !/CONTINUITY|LADDER_TARGET_UNSUPPORTED|はしごと乗降する足場/.test(`${first?.code??''} ${first?.detail??''}`))return first
@@ -277,6 +313,7 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
     if(failure!==undefined)branch.failures[step.segmentId]=failure
     return blocked('MINE_CHECKPOINT','坑道の確認済み区間を保存します。','owner_released')
   }
+  if(branch.stallDecisions)delete branch.stallDecisions
   noteMineProgress(ctx)
   if(!lobbyOnly && !finishOnly && count(ctx,branch.request.resource)<branch.request.targetHeld){const vein=await workVein(ctx,branch,cells);if(!received(vein) && vein.status!=='partial')return vein}
   return {...results.partial('MINE_SEGMENT_ADVANCED',{progress:{layer,cursor:branch.progress[layer].cursor}}),serverConfirmed:true}
@@ -370,7 +407,8 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     const shaftReady=await ensureShaft(ctx,branch,task.layer)
     if(!received(shaftReady))return outcome(shaftReady,'縦坑のはしごを確認・補修します。')
     const entered=await entry(ctx,branch)
-    if(!received(entered))return outcome(entered)
+    const entryBlocked=await handleEntryResult(ctx,branch,entered)
+    if(entryBlocked)return entryBlocked
     const reached=await reachLayer(ctx,branch,task.layer)
     if(!received(reached))return outcome(reached)
     return outcome(await stepLayer(ctx,branch,task.layer,{lobbyOnly:task.lobbyOnly,finishOnly:true}),'掘り始めた区間の床・照明・封鎖を確認してから次へ進みます。')
@@ -421,7 +459,8 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     if(stockIsChecked(ctx,branch,other))continue
     const entered=await enterRepairing(ctx,branch,other)
     if(needsLadders(entered))break
-    if(!received(entered))return outcome(entered)
+    const entryBlocked=await handleEntryResult(ctx,branch,entered)
+    if(entryBlocked)return entryBlocked
     const stocked=await checkStock(ctx,branch,other)
     if(needsLadders(stocked))break
     if(!received(stocked))return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')
@@ -430,7 +469,8 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   stock: if(branch.lobbyReady?.[layer] && !stockIsChecked(ctx,branch,layer)){
     const entered=await enterRepairing(ctx,branch,layer)
     if(needsLadders(entered))break stock
-    if(!received(entered))return outcome(entered)
+    const entryBlocked=await handleEntryResult(ctx,branch,entered)
+    if(entryBlocked)return entryBlocked
     const stocked=await checkStock(ctx,branch,layer)
     if(needsLadders(stocked))break stock
     if(!received(stocked))return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')
@@ -449,7 +489,8 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     return outcome(prepared, detail ? `採掘場の資材を準備しています（${detail}）。` : '採掘場のはしご・照明・床材・収納箱を準備します。')
   }
   const entered=await enterRepairing(ctx,branch,current)
-  if(!received(entered))return outcome(entered)
+  const entryBlocked=await handleEntryResult(ctx,branch,entered)
+  if(entryBlocked)return entryBlocked
   const shaft=await ensureShaft(ctx,branch,current)
   if(received(shaft) || branch.shaft?.entry){
     if(branch.shaft){delete branch.shaft.entryFailures;delete branch.shaft.entryStalled}
@@ -535,7 +576,8 @@ async function beforeSurfaceSupply(ctx){
 
 async function finishMineWork(ctx){
   const branch=mineOf(ctx)
-  if(ctx.mineSupplyWork || !branch?.request || !state.sameWorld(branch.plan?.scope,state.mineWorldScope(raw(ctx))) || !branch.segmentTask && !branch.vein)return null
+  if(ctx.mineSupplyWork || !branch?.request || branch.retiring || !state.sameWorld(branch.plan?.scope,state.mineWorldScope(raw(ctx))) || !branch.segmentTask && !branch.vein)return null
+  if(!inside(ctx,branch) && Number(ctx.memory?.early?.mine?.directFallback?.until)>(ctx.now??Date.now)())return null
   return requestMine(ctx,branch.request)
 }
 
@@ -669,4 +711,4 @@ async function releaseRetained(ctx,branch,destination){
   return null
 }
 
-module.exports={sweepMine:ctx=>require('./mine-sweep').sweepMine(ctx,{prepare,enter:enterRepairing}),fetchMine:(ctx,{name,target})=>require('./mine-fetch').fetchMine(ctx,{name,target,prepare,enter:enterRepairing}),descendMine:(ctx,{why}={})=>require('./mine-descend').descendMine(ctx,{why,prepare,enter:enterRepairing}),layerOf,hazardRefusal,requestMine,createBranchMine:ctx=>({request:request=>requestMine(ctx,request)}),MINERALS,enabled,layerFor,beforeSurfaceSupply,finishMineWork,minePackRoom,stepLayer,remainingPickBlock}
+module.exports={sweepMine:ctx=>require('./mine-sweep').sweepMine(ctx,{prepare,enter:enterRepairing}),fetchMine:(ctx,{name,target,excludeBranch=false})=>require('./mine-fetch').fetchMine(ctx,{name,target,excludeBranch,prepare,enter:enterRepairing}),descendMine:(ctx,{why}={})=>require('./mine-descend').descendMine(ctx,{why,prepare,enter:enterRepairing}),layerOf,hazardRefusal,requestMine,createBranchMine:ctx=>({request:request=>requestMine(ctx,request)}),MINERALS,enabled,layerFor,beforeSurfaceSupply,finishMineWork,minePackRoom,stepLayer,remainingPickBlock}

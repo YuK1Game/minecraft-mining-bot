@@ -297,12 +297,12 @@ function shaftBox (shaft) {
 }
 const inBox = (box, p) => !!box && p.x >= box.x0 && p.x <= box.x1 && p.z >= box.z0 && p.z <= box.z1 && p.y >= box.y0 && p.y <= box.y1
 
-async function collect (ctx, name) {
+async function collect (ctx, name, { directMine = false } = {}) {
   const mining = require('./mining/mine-controller')
   // Bounded construction-stone requests are owned by dragon-supplies.
   // Its fallback here supplies tools/shaft/vein repairs from the surface;
   // entering the same mine again would recursively request that repair.
-  if (name !== 'cobblestone' && mining.enabled(ctx) && ctx.runtime.raw().dimension === 'overworld' && mining.MINERALS.has(name)) return mining.requestMine(ctx, { resource: name, targetHeld: Math.max(1, require('./dragon-supply-kit').count(name, ctx.runtime.inventory()?.items ?? []) + 1) })
+  if (!directMine && name !== 'cobblestone' && mining.enabled(ctx) && ctx.runtime.raw().dimension === 'overworld' && mining.MINERALS.has(name)) return mining.requestMine(ctx, { resource: name, targetHeld: Math.max(1, require('./dragon-supply-kit').count(name, ctx.runtime.inventory()?.items ?? []) + 1) })
   const house = name === 'log' ? enclosedHome(ctx) : null
   // Nearby tree targets are visible in the terrain cache from inside the house, but an approach within range can
   // still end behind its wall: out by the door first (house/leave-home.js).
@@ -364,7 +364,8 @@ async function collect (ctx, name) {
     // Cobblestone is quarried sideways, not down a stair of its own making (stone-depth.js).
     const floor = name === 'cobblestone' && ctx.runtime.raw().dimension === 'overworld' ? stoneFloor(ctx) : -Infinity
     const cells = findCells(ctx, (b, p) => re.test(bare(b.name)) && !skip(b, p) && p.y >= floor &&
-      !rested.resting(p) && (name === 'log' ? exposedLog(ctx, p) : !NEEDS_FACE.has(name) || exposedStone(ctx, p)))
+      !rested.resting(p) && (name === 'log' ? exposedLog(ctx, p) : !NEEDS_FACE.has(name) || exposedStone(ctx, p)) &&
+      (!directMine || !oreSearch || safeDiamondOre(ctx.getBlock, p)))
     // A stone is one of the six only with a place to take it from (dragon-stone-cover.js `stoneStands`): the nearest
     // STONE_LOOK stones are asked, so a cliff face of six does not send the Bot on a trip.
     // …and a walk to that place: the cells walked to from the feet. From a cell with no walk at all (a ledge, a pillar)
@@ -441,6 +442,11 @@ async function collect (ctx, name) {
           if (picked) await hold()
           if (!ctx.hands.canMine(target)) { left(); continue }
         }
+      }
+      if (directMine && oreSearch) {
+        const nowFeet = ctx.getFeet?.()
+        const standCell = nowFeet ? { x: Math.floor(nowFeet.x), y: Math.floor(nowFeet.y + 0.05), z: Math.floor(nowFeet.z) } : null
+        if (!standCell || !standClearOfLava(ctx.getBlock, standCell) || !safeDiamondOre(ctx.getBlock, target)) { left(); continue }
       }
       // With its first log mined the tree is the work until it is down (dragon-tree.js).
       const mined = await ctx.hands.mine(target)
@@ -542,7 +548,7 @@ async function collect (ctx, name) {
     // walks of the search for another place: those ended five steps off, the search gave up again there and the walk
     // came back, every few seconds (live 2026-12-05 20:00-20:03 JST, (15329,10,11444) by a pool, 29 times).
     const feet = ctx.getFeet()
-    if (name === 'obsidian' && feet && typeof ctx.travelTo === 'function' && ctx.runtime.raw().dimension === 'overworld') {
+    if ((name === 'obsidian' || directMine) && feet && typeof ctx.travelTo === 'function' && ctx.runtime.raw().dimension === 'overworld') {
       const at = (ctx.now ?? Date.now)()
       const state = ctx.memory.early.mine ??= {}
       const gaveUp = (state.gaveUp ?? []).filter(p => at - p.at < 10 * 60000)
