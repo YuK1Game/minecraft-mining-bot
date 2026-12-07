@@ -795,6 +795,25 @@ async function leaveTopRung(ctx,branch){
 
 async function leaveMine(ctx,branch){
   const feet=ctx.getFeet(),plan=branch.plan
+  // A worn shaft top (ladder up to Y74 of topY 77): out over the stand beside its highest rung, which is the way in too
+  // (lowLadderEntry). The climb to the saved top found no rungs and the Bot hung on the top rung (live 2026-12-07
+  // 14:37-14:41 JST, (15360.5, 74.6, 11501.5) with raw_gold taken from the old mine).
+  const low=feet && lowLadderEntry(ctx,plan.shaft)
+  if(low){
+    const atLow=Math.floor(feet.x)===low.x && Math.floor(feet.z)===low.z && Math.abs(feet.y-low.y)<0.6
+    if(atLow)return {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
+    const onTop=Math.floor(feet.x)===plan.shaft.ladder.x && Math.floor(feet.z)===plan.shaft.ladder.z && feet.y>=low.y-1.5 && feet.y<low.y+1.2
+    if(onTop){
+      const out=await climb(ctx,branch,{x:low.x+0.5,y:low.y,z:low.z+0.5})
+      if(!received(out))return out
+      return {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
+    }
+    if(insideMine(ctx,branch) && Math.abs(feet.x-(plan.shaft.ladder.x+0.5))<=1.6 && Math.abs(feet.z-(plan.shaft.ladder.z+0.5))<=1.6 && feet.y<low.y-1.5){
+      const up=await climbRepairing(ctx,branch,null,{x:plan.shaft.ladder.x+0.5,y:low.y,z:plan.shaft.ladder.z+0.5})
+      if(!received(up))return up
+      return results.partial('MINE_LOW_TOP_CLIMBED',{detail:'縦坑のはしごの上端から出ます。'})
+    }
+  }
   if(!insideMine(ctx,branch)){
     const atShaftTop=branch.shaft && feet && Math.abs(feet.y-plan.shaft.topY)<=0.6 &&
       plan.shaft.columns.some(p=>p.x===Math.floor(feet.x) && p.z===Math.floor(feet.z))

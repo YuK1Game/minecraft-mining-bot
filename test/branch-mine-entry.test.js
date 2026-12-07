@@ -196,3 +196,28 @@ test('a worn shaft top is entered from beside its highest rung (live 2026-12-07 
   assert.equal(Math.floor(feet.y), 61)
   assert.equal(Math.abs(Math.floor(feet.x) - 18) + Math.abs(Math.floor(feet.z) - 0), 1, 'beside the highest rung')
 })
+
+test('out of a worn shaft over the stand beside its highest rung (live 2026-12-07 14:37 JST)', async () => {
+  const { leaveMine } = require('../src/modes/mining/mine-route')
+  const to = { x: 16.5, y: 64, z: 0.5 }
+  const branch = { plan: { shaft: { columns: [{ x: 18, z: 0 }, { x: 18, z: 1 }], ladder: { x: 18, z: 0 }, topY: 64, bottomY: 0, approach: to } } }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  let feet = { x: 18.5, y: 61.6, z: 0.5 }
+  const getBlock = (x, y, z) => {
+    if (x === 18 && z === 0 && y >= 1 && y <= 61) return { known: true, name: 'minecraft:ladder', boundingBox: 'empty' }
+    const ground = y <= 60
+    return { known: true, name: ground ? 'minecraft:stone' : 'minecraft:air', boundingBox: ground ? 'block' : 'empty' }
+  }
+  const moves = []
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items: [] }) },
+    getFeet: () => feet, getBlock, cancelled: () => false, saveMine: async () => true,
+    minePorts: { ladderMove: async ({ to: dest }) => { moves.push(dest); feet = { ...dest }; return { status: 'completed', serverConfirmed: true } },
+      walk: async dest => { moves.push(dest); feet = { ...dest }; return { status: 'completed', serverConfirmed: true } },
+      confirmPosition: async () => ({ status: 'completed', serverConfirmed: true }), observe: async () => ({ status: 'completed', serverConfirmed: true }) }
+  }
+  const out = await leaveMine(ctx, branch)
+  assert.equal(out.code, 'MINE_OUTSIDE', JSON.stringify({ out, moves }))
+  assert.deepEqual({ x: Math.floor(feet.x), y: feet.y, z: Math.floor(feet.z) }, { x: 18, y: 61, z: 1 })
+})
