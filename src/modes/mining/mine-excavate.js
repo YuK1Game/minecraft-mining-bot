@@ -39,7 +39,9 @@ function inspectDig (ctx, target, branch = null, kind = null) {
   if (shaftDescent && !solid(at(ctx, cell(target, 0, -1, 0)))) return { code: 'MINE_SHAFT_LANDING_UNSUPPORTED', target }
   const feet = ctx.getFeet()
   if (!shaftDescent && feet && Math.floor(feet.x) === target.x && Math.floor(feet.z) === target.z && target.y < feet.y && feet.y - target.y <= 1.05) return { code: 'MINE_OWN_FLOOR', target }
-  const onLadder = kind === 'landing' && !!feet &&
+  // 'shaft_head': the block over the head of a Bot clinging to the shaft's top rung (mine-route.js enterMine). From the
+  // rung every dig was refused 「通常の地面に静止していることを確認できません。」 (live 2026-12-07 10:17 JST).
+  const onLadder = (kind === 'landing' || kind === 'shaft_head' && !!feet && target.x === Math.floor(feet.x) && target.z === Math.floor(feet.z) && target.y > feet.y) && !!feet &&
     at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y + 0.01), z: Math.floor(feet.z) })?.name === 'minecraft:ladder' &&
     !solid(at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y - 0.01), z: Math.floor(feet.z) }))
   return { clear: false, ...(lift && kind === 'vein_floor' ? { liftFloor: true } : {}), ...(clearEntryPlant ? { clearEntryPlant: true } : {}), ...(clearMineGravel ? { clearMineGravel: true } : {}), ...(shaftDescent ? { shaftDescent: true } : {}), ...(onLadder ? { onLadder: true } : {}) }

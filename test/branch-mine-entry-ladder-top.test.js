@@ -91,11 +91,11 @@ test('a block over the head on the top rung is dug before the ladder moves the b
     hands: { feet: () => feet, block: terrain, approach: async () => false, walk: async target => { feet = target; return true } },
     minePorts: {
       confirmPosition: receipt, walk: async target => { feet = target; return receipt() },
-      mine: async target => { order.push(['mine', target.y]); dug.add('head'); return receipt() },
+      mine: async target => { order.push(['mine', target.y, target.onLadder === true]); dug.add('head'); return receipt() },
       ladderMove: async ({ to }) => { order.push(['ladder', to.y]); feet = { ...to }; return receipt() },
       observe: async () => ({ status: 'blocked', code: 'TERRAIN_UNKNOWN' })
     }
   }
   await enterMine(ctx, branch)
-  assert.deepEqual(order.slice(0, 2), [['mine', 103], ['ladder', 101]], JSON.stringify(order))
+  assert.deepEqual(order.slice(0, 2), [['mine', 103, true], ['ladder', 101]], JSON.stringify(order))
 })
