@@ -71,3 +71,17 @@ test('a plug is cut as the opener cuts and cobblestone is set into its cell at o
   assert.equal(f.getBlock(15342, 80, 11521).name, 'minecraft:cobblestone')
   assert.equal(await sweepOnce(ctx, state, execute, {}), null)
 })
+
+// Live 2026-12-07 19:34-19:35 JST: the pillar stacked up to the nether gate beside the base was swept away under the
+// Bot each time it stepped into the gate. Blocks within reach of a portal stay.
+test('scaffold dirt under the nether gate beside the base is kept', () => {
+  const origin = { x: 15325, y: 78, z: 11505, blueprint: 'waterguard-storage-rooftop', rotation: 0 }
+  const f = waterguardWorld({ origin })
+  for (const x of [15330, 15331]) for (let y = 80; y <= 82; y++) f.set({ x, y, z: 11520 }, received('portal'))
+  f.set({ x: 15330, y: 79, z: 11522 }, received('dirt'))
+  f.set({ x: 15330, y: 78, z: 11522 }, received('dirt'))
+  f.set({ x: 15327, y: 79, z: 11511 }, received('dirt'))
+  const ledger = { cells: () => [{ position: { x: 15330, y: 79, z: 11522 }, name: 'minecraft:dirt' }], drop () {} }
+  const found = scaffoldLeftovers(origin, f.getBlock, ledger)
+  assert.deepEqual(found.map(s => [s.position.x, s.position.y, s.position.z]), [[15327, 79, 11511]])
+})

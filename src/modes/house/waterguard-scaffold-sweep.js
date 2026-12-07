@@ -64,17 +64,29 @@ function ledgerLeftovers (origin, getBlock, ledger, blueprint) {
   return out
 }
 
+// The steps up to the nether gate stay: the gate stands on a ledge beside the base, and taking the pillar the Bot stacked
+// to reach it dropped the Bot back below the gate every time it stepped in (live 2026-12-07 19:34-19:35 JST, gate
+// (15330,80,11520), pillar under (15330,79,11522): climb, 「仮ブロックを撤去しました」, climb again).
+const PORTAL = /^minecraft:(?:nether_)?portal$/
+function byGate (position, getBlock) {
+  for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = -2; dy <= 6; dy++) {
+    const block = getBlock(position.x + dx, position.y + dy, position.z + dz)
+    if (block?.known === true && PORTAL.test(block.name ?? '')) return true
+  }
+  return false
+}
+
 function scaffoldLeftovers (origin, getBlock, ledger = null) {
   if (!origin || ![origin.x, origin.y, origin.z].every(Number.isFinite)) return []
   const blueprint = new Set(model.plan(origin).cells.map(cell => key(cell.position)))
-  const out = ledgerLeftovers(origin, getBlock, ledger, blueprint), seen = new Set(out.map(s => s.id))
+  const out = ledgerLeftovers(origin, getBlock, ledger, blueprint).filter(s => !byGate(s.position, getBlock)), seen = new Set(out.map(s => s.id))
   for (let dx = -1; dx <= 18; dx++) for (let dz = -1; dz <= 17; dz++) {
     const column = model.transform([dx, 0, dz], origin)
     for (let y = origin.y + 1; y <= origin.y + HEIGHT; y++) {
       const position = { x: column.x, y, z: column.z }
       if (blueprint.has(key(position))) continue
       const block = getBlock(position.x, y, position.z)
-      if (block?.known !== true || !SCAFFOLD.test(block.name ?? '') || !unprotected(block) || seen.has(`sweep:${key(position)}`)) continue
+      if (block?.known !== true || !SCAFFOLD.test(block.name ?? '') || !unprotected(block) || seen.has(`sweep:${key(position)}`) || byGate(position, getBlock)) continue
       out.push(plugged(position, getBlock))
     }
   }
