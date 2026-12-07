@@ -308,7 +308,40 @@ function createMineActions (ctx) {
     try { moved = await ctx.hands.walk(to) } catch (error) { return failed('MINE_WALK_REFUSED', { detail: error.message }) }
     if (!same(scope)) return interrupted('MINE_SCOPE_CHANGED')
     if (!moved) return wait('MINE_WALK_REFUSED', 'position_changed', { detail: ctx.hands.why?.() })
-    return confirmPosition(to)
+    // The walk counts itself arrived within 0.45 m (player-scaffold-ports.js `stride`), the confirmation only within
+    // 0.2 m; between the two nothing moves the body again, so the wait for a new position never ended. Live
+    // 2026-12-07 22:07-23:10 JST at the new shaft's top (15339, 88, 11467): 「採掘場の資材を準備しています（off
+    // 15339.50,88.00,11467.71）」 five times, 14 minutes the last, until a long walk elsewhere happened to move it.
+    // A walk again, then a step off to a neighbouring stand and back, settles the body on the cell's middle.
+    if (offCentre(to)) {
+      await settleOn(to, scope)
+      if (!same(scope)) return interrupted('MINE_SCOPE_CHANGED')
+    }
+    const confirmed = await confirmPosition(to)
+    // Still short of the middle after the settle: look again shortly instead of waiting for a move that no one makes.
+    if (confirmed?.code === 'MINE_POSITION_UNCONFIRMED' && offCentre(to)) return blocked('MINE_POSITION_UNCONFIRMED', { kind: 'time', ms: 3000 }, { detail: confirmed.detail })
+    return confirmed
+  }
+  function offCentre (to) {
+    const feet = ctx.getFeet?.()
+    if (!feet) return false
+    const flat = Math.hypot(feet.x - to.x, feet.z - to.z)
+    return flat > 0.2 && flat <= 0.6 && Math.abs(feet.y - to.y) <= 0.12
+  }
+  async function settleOn (to, scope) {
+    try { await ctx.hands.walk(to) } catch {}
+    if (!same(scope) || !offCentre(to)) return
+    const x = Math.floor(to.x), y = Math.floor(to.y + 1e-7), z = Math.floor(to.z)
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const side = { x: x + dx, y, z: z + dz }
+      if (!solid(block({ ...side, y: y - 1 })) || !air(block(side)) || !air(block({ ...side, y: y + 1 }))) continue
+      let off = false
+      try { off = await ctx.hands.walk({ x: side.x + 0.5, y: to.y, z: side.z + 0.5 }) } catch {}
+      if (!same(scope)) return
+      if (!off) continue
+      try { await ctx.hands.walk(to) } catch {}
+      return
+    }
   }
   async function ladderMove (request) {
     const scope = scopeOf(ctx)
