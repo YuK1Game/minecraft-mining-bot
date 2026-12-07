@@ -4,6 +4,7 @@ const { walkableCells } = require('./player-drops')
 const { cell, center, distance, floor, air, live, pending } = require('./dragon-nether-portal')
 const { wrap } = require('../common/work-spans')
 const { predictedFortresses } = require('./nether/fortress-seed')
+const { tunnelStep } = require('./nether/fortress-tunnel')
 
 const sectors = p => [Math.floor(p.x / 8), Math.floor(p.y / 5), Math.floor(p.z / 8)].join(',')
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
@@ -129,7 +130,9 @@ function fortressGuess (ctx, nether, at) {
   if (nether.fortress) return null
   const tried = nether.fortressGuessesTried ??= []
   const current = nether.fortressGuess
-  if (current && Math.hypot(current.x - at.x, current.z - at.z) <= 24) { tried.push({ x: current.x, z: current.z }); delete nether.fortressGuess }
+  // Not while the tunnel under it still climbs toward it (nether/fortress-tunnel.js): the guess is judged from the top.
+  const climbing = nether.fortressTunnel && !nether.fortressTunnel.done && current && nether.fortressTunnel.goal.x === current.x && nether.fortressTunnel.goal.z === current.z
+  if (current && !climbing && Math.hypot(current.x - at.x, current.z - at.z) <= 24) { tried.push({ x: current.x, z: current.z }); delete nether.fortressGuess }
   if (!nether.fortressGuess) {
     let seed = null
     try { seed = ctx.runtime.host?.()?.meta?.startGame?.seed ?? null } catch { seed = null }
@@ -172,6 +175,12 @@ async function survey (ctx, nether, objective = 'blaze') {
   const guess = fortressGuess(ctx, nether, at)
   const goal = objective === 'magma' ? null : objective === 'piglin' ? nether.piglinSite ?? null : objective === 'wart' ? nether.fortress ?? guess : nether.blazeSite ?? nether.fortress ?? guess
   const target = goal && distance(at, goal) > 7 ? goal : null
+  // The fortress is reached under the ground, not across it (nether/fortress-tunnel.js, user 2026-12-07 21:47 JST).
+  if ((objective === 'blaze' || objective === 'wart') && !nether.blazeSite && target) {
+    if (nether.fortressTunnel?.done && nether.gate && distance(at, nether.gate) < 16) nether.fortressTunnel = { ...nether.fortressTunnel, done: false, stuck: 0, refused: [] }
+    const dug = await tunnelStep(ctx, nether, at, target, { pending, walk: p => walkTo(ctx, p), recordStep })
+    if (dug) return dug
+  }
   const heading = nether.heading ??= { x: at.x + 2000, y: at.y, z: at.z }
   const around = reachable(ctx).filter(p => distance(at, p) >= 4 && distance(at, p) <= 10)
   // Basalt deltas are walked round: magma cubes never stop coming there and three trips died in one, 60-100 m from

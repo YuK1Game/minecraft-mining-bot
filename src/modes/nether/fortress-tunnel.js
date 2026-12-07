@@ -1,0 +1,125 @@
+'use strict'
+
+// The way to the seed-predicted nether fortress goes under the ground: down from the gate to TUNNEL_Y, along a tunnel
+// to below the fortress, then up into it (user 2026-12-07 21:47 JST: 「直接、ネザー要塞に行くのではなく、地面を深く掘って
+// ネザー要塞の真下に繋いで上に登る形にしてください」「直下掘り、真上掘りのときに溶岩に当たらないような座標で調整してください」).
+// Five trips over the basalt delta by the gate died to magma cubes and ghasts (2026-12-07 18:12-19:42 JST).
+//
+// One step a call: the next feet cell is one block toward the goal (down a stair, level, or up a stair). Every cell
+// to open and its six neighbours must be received and free of lava, fire and magma, and nothing that falls may stand
+// over an opened cell; a step that fails this is moved sideways (the shaft and the tunnel shift round the lava), and
+// a column refused once is not tried again. The tunnel stays dug, so the next trip walks it.
+const TUNNEL_Y = 40 // feet; the lava sea's surface is Y31
+const RISE_FROM = 40 // horizontal distance to the goal where the climb starts
+const STUCK_LIMIT = 3
+const CEILING_Y = 110 // the nether's bedrock roof is at Y127
+
+const key = p => `${p.x},${p.y},${p.z}`
+const LAVA = /lava|fire|magma/
+const FALLS = /^minecraft:(?:gravel|sand|red_sand|.*concrete_powder|anvil|pointed_dripstone)$/
+const AIR = /^minecraft:(?:air|cave_air|void_air)$/
+const isAir = b => b?.known === true && AIR.test(b.name ?? '') && !b.extra?.length
+const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+
+function cellIssue (getBlock, p) {
+  const b = getBlock(p.x, p.y, p.z)
+  if (b?.known !== true) return 'unknown'
+  if (LAVA.test(b.name ?? '') || b.extra?.some(layer => /lava|water/.test(layer?.name ?? ''))) return 'lava'
+  for (const [dx, dy, dz] of SIDES) {
+    const n = getBlock(p.x + dx, p.y + dy, p.z + dz)
+    if (n?.known !== true) return 'unknown'
+    if (LAVA.test(n.name ?? '') || n.extra?.some(layer => /lava/.test(layer?.name ?? ''))) return 'lava'
+  }
+  const above = getBlock(p.x, p.y + 1, p.z)
+  if (FALLS.test(above?.name ?? '')) return 'falling'
+  return null
+}
+
+const floorOk = b => b?.known === true && b.boundingBox === 'block' && !LAVA.test(b.name ?? '') && !b.extra?.length
+
+// The cells a move from `at` to `next` opens, and the floor it stands on.
+function stepCells (at, next) {
+  if (next.y < at.y) return { open: [next, { ...next, y: next.y + 1 }, { ...next, y: next.y + 2 }], floor: { ...next, y: next.y - 1 } }
+  if (next.y > at.y) return { open: [{ ...at, y: at.y + 2 }, next, { ...next, y: next.y + 1 }], floor: { ...next, y: next.y - 1 } }
+  return { open: [next, { ...next, y: next.y + 1 }], floor: { ...next, y: next.y - 1 } }
+}
+
+function checkStep (getBlock, at, next) {
+  const { open, floor } = stepCells(at, next)
+  if (!floorOk(getBlock(floor.x, floor.y, floor.z))) return { ok: false, why: 'floor' }
+  for (const p of open) {
+    const why = cellIssue(getBlock, p)
+    if (why) return { ok: false, why }
+  }
+  return { ok: true, open }
+}
+
+// Next feet cells to try, best first: toward the goal on the longer axis, then the shorter, then sideways.
+function candidates (at, goal, dy) {
+  const ex = goal.x - at.x, ez = goal.z - at.z
+  const major = Math.abs(ex) >= Math.abs(ez) ? [Math.sign(ex) || 1, 0] : [0, Math.sign(ez) || 1]
+  const minor = major[0] ? [0, Math.sign(ez) || 1] : [Math.sign(ex) || 1, 0]
+  const dirs = [major, minor, [-minor[0], -minor[1]]]
+  const out = []
+  for (const y of [dy, ...(dy ? [0] : [])]) for (const [dx, dz] of dirs) out.push({ x: at.x + dx, y: at.y + y, z: at.z + dz })
+  return out
+}
+
+// Out of the rock: the Bot stands in an open space it did not dig (the fortress corridor, or a cave or the open
+// ground beside it), with room for its head.
+function emerged (getBlock, at, dug) {
+  return !dug.has(key(at)) && isAir(getBlock(at.x, at.y, at.z)) && isAir(getBlock(at.x, at.y + 1, at.z))
+}
+
+// One step toward `goal` ({x, z}). Returns a pending result, or null when the tunnel has done its part (the Bot is
+// up in the fortress or out of the rock by it) or cannot go on; `nether.fortressTunnel` keeps the plan.
+async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep }) {
+  const getBlock = ctx.getBlock
+  let plan = nether.fortressTunnel
+  // The cells dug on an earlier trip stay known as dug, so walking the old tunnel is never taken for open ground.
+  if (!plan || plan.goal.x !== goal.x || plan.goal.z !== goal.z) plan = nether.fortressTunnel = { goal: { x: goal.x, z: goal.z }, refused: [], dug: plan?.dug ?? [], stuck: 0 }
+  if (plan.done) return null
+  const dug = new Set(plan.dug), refused = new Set(plan.refused)
+  const flat = Math.hypot(goal.x - at.x, goal.z - at.z)
+  // Up into the fortress's open corridor (or out of the rock beside it), or as high as the nether lets a climb go.
+  if (flat <= RISE_FROM && at.y >= TUNNEL_Y + 2 && emerged(getBlock, at, dug) || at.y >= CEILING_Y) {
+    plan.done = true
+    ctx.log?.(`プレイヤーモード: 地下通路から要塞の近くへ出ました（${at.x}, ${at.y}, ${at.z}）`)
+    return null
+  }
+  const dy = flat > RISE_FROM ? (at.y > TUNNEL_Y ? -1 : at.y < TUNNEL_Y ? 1 : 0) : 1
+  let chosen = null, unknown = false
+  for (const next of candidates(at, goal, dy)) {
+    // A cell already opened is walked back into only when it brings the Bot nearer: round a lava pocket the sidestep
+    // keeps to one side instead of swinging between two cells.
+    if (refused.has(key(next)) || dug.has(key(next)) && Math.hypot(goal.x - next.x, goal.z - next.z) > flat - 0.5) continue
+    const check = checkStep(getBlock, at, next)
+    if (check.ok) { chosen = { next, open: check.open }; break }
+    if (check.why === 'unknown') { unknown = true; continue }
+    refused.add(key(next))
+  }
+  plan.refused = [...refused].slice(-400)
+  if (!chosen) {
+    if (unknown) return pending('地下通路の先の地形を受信しています')
+    plan.stuck++
+    if (plan.stuck >= STUCK_LIMIT) {
+      plan.done = true
+      ctx.log?.(`プレイヤーモード: 地下通路の先が溶岩などで囲まれているため、地下通路をここまでにします（${at.x}, ${at.y}, ${at.z}）`)
+      return null
+    }
+    return pending('溶岩を避けて地下通路の向きを変えます')
+  }
+  plan.stuck = 0
+  for (const p of chosen.open) {
+    if (isAir(getBlock(p.x, p.y, p.z))) continue
+    if (ctx.hands.canMine && !ctx.hands.canMine(p)) { refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400); return pending('掘れないブロックを避けて地下通路の向きを変えます') }
+    if (!await ctx.hands.pick(p) || !await ctx.hands.mine(p)) return pending('地下通路のブロックを掘っています')
+    dug.add(key(p))
+  }
+  plan.dug = [...dug].slice(-6000)
+  if (await walk(chosen.next)) recordStep(nether, chosen.next)
+  const what = dy < 0 ? '地下へ下る階段' : dy > 0 && flat <= RISE_FROM ? '要塞へ上る階段' : '要塞の下へ向かう地下通路'
+  return pending(`溶岩を確かめながら${what}を掘ります（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
+}
+
+module.exports = { tunnelStep, checkStep, cellIssue, candidates, stepCells, TUNNEL_Y, RISE_FROM }

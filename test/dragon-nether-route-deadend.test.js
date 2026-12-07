@@ -53,6 +53,8 @@ test('with no bricks seen, the search heads for the seed-predicted fortress and 
   assert.equal(nether.fortressGuess.x, 1960)
   assert.equal(nether.fortressGuess.z, 2104)
   ctx.move({ x: 1960.5, y: 64, z: 2100.5 })
+  // The guess is judged once the tunnel under it has climbed out (nether/fortress-tunnel.js).
+  if (nether.fortressTunnel) nether.fortressTunnel.done = true
   await survey(ctx, nether)
   assert.deepEqual(nether.fortressGuessesTried, [{ x: 1960, z: 2104 }])
   assert.notEqual(nether.fortressGuess?.x === 1960 && nether.fortressGuess?.z === 2104, true)
