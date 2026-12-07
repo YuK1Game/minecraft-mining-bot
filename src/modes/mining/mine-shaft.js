@@ -26,7 +26,9 @@ async function fillCell (ctx,branch,target,purpose = 'shaft') {
   const name=fillMaterial(inventory(ctx))
   if(!name)return blocked('MINE_FILL_SUPPLY','縦坑の足場と埋戻し用ブロックを補給します。','supplies_changed')
   return action(ctx,branch,{kind:'fill',purpose,target},async()=>{
-    const request={position:target,name,supportPurpose:purpose}
+    // From a rung the body slides unless sneak is held: the top landing's floor placed from the ladder was cut off
+    // 「操作中にプレイヤー位置が30cmを超えて変わりました。」 (live 2026-12-07 11:04 JST), as mine-lighting.js holds it.
+    const request={position:target,name,supportPurpose:purpose,...(purpose==='shaft_top_floor'?{holdSneak:true}:{})}
     // The cell is clicked from a stand that sees it: the shaft for a ladder's wall, the pocket for a vein (mine-ports.js).
     const approach={ladder_support:ctx.minePorts.approachLadderSupport,vein_restore:ctx.minePorts.approachVeinFill,hazard_close:ctx.minePorts.lighting?.placementStand?request=>ctx.minePorts.lighting.placementStand(request):null}[purpose]
     if(!approach || branch.pendingAction)return ctx.minePorts.place(request)

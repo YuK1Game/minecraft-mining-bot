@@ -124,11 +124,11 @@ test('leaving the mine with the top landing floor dug away puts the floor back f
     hands: { feet: () => feet, block: terrain, approach: async () => false, walk: async target => { feet = target; return true } },
     minePorts: {
       confirmPosition: receipt, walk: async target => { order.push(['walk']); feet = target; return receipt() },
-      place: async request => { order.push(['place', request.position.y]); placed.add('floor'); return receipt() },
+      place: async request => { order.push(['place', request.position.y, request.holdSneak === true]); placed.add('floor'); return receipt() },
       ladderMove: async ({ to }) => { order.push(['ladder', to.y]); feet = { ...to }; return receipt() },
       observe: async () => ({ status: 'blocked', code: 'TERRAIN_UNKNOWN' })
     }
   }
   await leaveMine(ctx, branch)
-  assert.deepEqual(order.slice(0, 3), [['ladder', 100], ['place', 100], ['ladder', 101]], JSON.stringify(order))
+  assert.deepEqual(order.slice(0, 3), [['ladder', 100], ['place', 100, true], ['ladder', 101]], JSON.stringify(order))
 })
