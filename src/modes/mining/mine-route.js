@@ -206,6 +206,16 @@ async function enterMine(ctx,branch){
       Math.floor(rungFeet.x) === shaft.ladder.x && Math.floor(rungFeet.z) === shaft.ladder.z &&
       rungFeet.y >= shaft.topY - 2 && rungFeet.y < shaft.topY + 1 &&
       at(ctx, { x: shaft.ladder.x, y: Math.floor(rungFeet.y + 1e-7), z: shaft.ladder.z })?.name === 'minecraft:ladder') {
+    // A block over the head (the shaft's top was left covered: dirt at (15318, 103, 11382) over the rung, the body
+    // 1.8 tall from 101.51) keeps the ladder from taking the body: LADDER_ORIGIN_UNSUPPORTED (live 2026-12-07 10:04 JST).
+    // It is dug first, as the entrance's own ground.
+    for (let y = Math.floor(rungFeet.y + 1e-7) + 1; y <= Math.floor(rungFeet.y + 1.8 - 1e-7); y++) {
+      const head = { x: shaft.ladder.x, y, z: shaft.ladder.z }
+      if (!solid(at(ctx, head))) continue
+      const dug = await digCell(ctx, branch, head, 'shaft_head')
+      if (!live(ctx, before)) return stopped()
+      if (!received(dug)) return dug
+    }
     const off = await climb(ctx, branch, topStand(branch.plan))
     if (!live(ctx, before)) return stopped()
     if (!received(off)) return off

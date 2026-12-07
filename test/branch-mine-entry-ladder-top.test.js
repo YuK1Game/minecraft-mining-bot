@@ -72,3 +72,30 @@ test('enterMine from the top rung takes the ladder up onto the top landing befor
   assert.deepEqual(moves[0].to, plan.shaft.topLanding)
   assert.ok(walks.every(p => !(Math.floor(p.x) === 15318 && Math.floor(p.z) === 11382)), 'no walk was asked from the rung')
 })
+
+test('a block over the head on the top rung is dug before the ladder moves the body off', async () => {
+  const { enterMine } = require('../src/modes/mining/mine-route')
+  const plan = { id: 'ladder-head', shaft: { ...shaft, bottomY: -55, ladder: { x: 15318, z: 11382, face: 3, support: { x: 15318, z: 11381 } },
+    topLanding: { x: 15319.5, y: 101, z: 11382.5 } } }
+  const branch = { plan }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  const dug = new Set()
+  const terrain = (x, y, z) => x === 15318 && z === 11382 && y === 103 && !dug.has('head') ? b('dirt') : world(x, y, z)
+  let feet = { x: 15318.68, y: 101.51, z: 11382.49 }
+  const order = []
+  const receipt = async () => ({ status: 'completed', serverConfirmed: true })
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items: [] }) },
+    getFeet: () => feet, getBlock: terrain, cancelled: () => false, saveMine: async () => true, shared: {},
+    hands: { feet: () => feet, block: terrain, approach: async () => false, walk: async target => { feet = target; return true } },
+    minePorts: {
+      confirmPosition: receipt, walk: async target => { feet = target; return receipt() },
+      mine: async target => { order.push(['mine', target.y]); dug.add('head'); return receipt() },
+      ladderMove: async ({ to }) => { order.push(['ladder', to.y]); feet = { ...to }; return receipt() },
+      observe: async () => ({ status: 'blocked', code: 'TERRAIN_UNKNOWN' })
+    }
+  }
+  await enterMine(ctx, branch)
+  assert.deepEqual(order.slice(0, 2), [['mine', 103], ['ladder', 101]], JSON.stringify(order))
+})
