@@ -95,15 +95,27 @@ function storedTargets (ctx, name) {
 const fetchKey = (ctx, targetMine, name, layer) =>
   JSON.stringify([name, targetMine.plan?.id ?? 'mine', layer, scope(ctx), targetMine.storage?.lastDeposit?.revision ?? 0])
 
+// A site given up as unreachable is tried again after FAILED_RETRY_MS: the trip to the old mine's raw_gold was given
+// up from a floating island (live 2026-12-07 12:28 JST), and an hour later the Bot walked past that mine's entrance
+// with raw_gold 0/2 while it dug a new mine for gold.
+const FAILED_RETRY_MS = 15 * 60000
 function isChecked (ctx, targetMine, isBranch, tripKey) {
   if (isBranch && targetMine.fetchChecked === tripKey) return true
-  return ctx.shared?.mineFetchChecked?.has?.(tripKey) === true
+  const failedAt = ctx.shared?.mineFetchFailed?.get?.(tripKey)
+  if (Number.isFinite(failedAt)) return (ctx.now ?? Date.now)() - failedAt < FAILED_RETRY_MS
+  return ctx.shared?.mineFetchDone?.has?.(tripKey) === true
+}
+
+function markFailed (ctx, tripKey) {
+  if (!ctx.shared) return
+  if (!(ctx.shared.mineFetchFailed instanceof Map)) ctx.shared.mineFetchFailed = new Map()
+  ctx.shared.mineFetchFailed.set(tripKey, (ctx.now ?? Date.now)())
 }
 
 function markChecked (ctx, targetMine, isBranch, tripKey) {
   if (ctx.shared) {
-    if (!(ctx.shared.mineFetchChecked instanceof Set)) ctx.shared.mineFetchChecked = new Set()
-    ctx.shared.mineFetchChecked.add(tripKey)
+    if (!(ctx.shared.mineFetchDone instanceof Set)) ctx.shared.mineFetchDone = new Set()
+    ctx.shared.mineFetchDone.add(tripKey)
   }
   if (isBranch) targetMine.fetchChecked = tripKey
 }
@@ -160,7 +172,7 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
       const left = await leaveMine(ctx, targetMine)
       if (!received(left)) return pending('過去の採掘場から地上へ戻ります。', left)
     }
-    markChecked(ctx, targetMine, false, tripKey)
+    markFailed(ctx, tripKey)
     delete ctx.shared.mineFetch
     ctx.log?.(`プレイヤーモード: 過去の採掘場 (${Math.floor(targetMine.plan.shaft.approach.x)}, ${Math.floor(targetMine.plan.shaft.approach.z)}) の収納室へ到達できないため、ほかのチェスト・手段へ切り替えます（${result?.code ?? 'UNREACHABLE'}）`)
     return null
