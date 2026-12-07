@@ -126,8 +126,13 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
     // with the bow still held after a ghast, each cell answered 「適切なツルハシの装備を確認できません」 and the tunnel
     // turned at the gate until a fire and a fall killed the Bot (live 2026-12-08 07:07:40-07:07:57 JST, (1935, 73, 1456)).
     if (ctx.hands.canMine && !ctx.hands.canMine(p) && !(await ctx.hands.pick(p) && ctx.hands.canMine(p))) {
-      refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400)
       const why = String(ctx.hands.reason?.(p) ?? '').slice(0, 60)
+      // A hand not yet holding the pickaxe is the Bot's state, not the cell's: the fights by the gate took the hand
+      // between checks (38 magma cubes in four minutes), and every cell of the way down was refused for it (live
+      // 2026-12-08 07:51:57-07:52:15 JST, blackstone at (1939..1941, 73, 1454..1456), iron pickaxe 181/250 carried).
+      // The cell is kept and the step tried again.
+      if (TOOL_STATE.test(why)) return pending(`ツルハシを持ち直してから地下通路を掘ります（${p.x}, ${p.y}, ${p.z}）`)
+      refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400)
       return pending(`掘れないブロックを避けて地下通路の向きを変えます（${p.x}, ${p.y}, ${p.z} ${String(getBlock(p.x, p.y, p.z)?.name ?? '?').replace(/^minecraft:/, '')}${why ? '・' + why : ''}）`)
     }
     if (!await ctx.hands.pick(p) || !await ctx.hands.mine(p)) return pending('地下通路のブロックを掘っています')
@@ -138,5 +143,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
   const what = dy < 0 ? '地下へ下る階段' : dy > 0 && flat <= RISE_FROM ? '要塞へ上る階段' : '要塞の下へ向かう地下通路'
   return pending(`溶岩を確かめながら${what}を掘ります（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
 }
+
+const TOOL_STATE = /ツルハシ|道具|装備|TOOL_|手に持/
 
 module.exports = { tunnelStep, checkStep, cellIssue, candidates, stepCells, TUNNEL_Y, RISE_FROM }

@@ -100,3 +100,20 @@ test('the pickaxe is taken in hand before a cell is judged unminable', async () 
   assert.doesNotMatch(out.reason, /掘れないブロック/)
   assert.equal(nether.fortressTunnel.refused.length, 0)
 })
+
+// Live 2026-12-08 07:51:57-07:52:15 JST: fights by the gate kept the sword in hand; each cell of the way down was
+// refused 「適切なツルハシの装備を確認できません」 although the iron pickaxe was carried.
+test('a cell refused only for the hand is kept and tried again', async () => {
+  const w = world({ '0,73,0': air, '0,74,0': air })
+  let fights = 2
+  const ctx = { getBlock: w.getBlock, log () {}, hands: {
+    canMine: () => fights === 0, pick: async () => { fights = Math.max(0, fights - 1); return true },
+    reason: () => '適切なツルハシの装備を確認できません: blackstone',
+    mine: async p => { w.set.set(`${p.x},${p.y},${p.z}`, air); return true } } }
+  const nether = {}, opts = { pending: reason => ({ done: false, reason }), walk: async () => true, recordStep: () => {} }
+  const first = await tunnelStep(ctx, nether, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts)
+  assert.match(first.reason, /ツルハシを持ち直して/)
+  assert.equal(nether.fortressTunnel.refused.length, 0)
+  const next = await tunnelStep(ctx, nether, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts)
+  assert.doesNotMatch(next.reason, /掘れないブロック|持ち直して/)
+})
