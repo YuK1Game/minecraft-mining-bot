@@ -44,11 +44,13 @@ test('half the arrows and food is enough for the nether kit', async () => {
 })
 
 // Live 2026-12-08 03:42 JST: accepted with 17 arrows, 11 after zombies on the way, turned back 191 m from 9 m of the gate.
-test('a nether kit accepted once still goes in with a quarter of its arrows, and is topped up below that', async () => {
+// Live 2026-12-08 08:41 JST: 5 arrows left at the gate after a night walk; turned back for feathers again.
+test('a nether kit accepted once still goes in while any arrow is left, and is topped up when none is', async () => {
   const shared = { playerChestMemory: { seen: new Map() } }
   const at = arrows => supplies([['arrow', arrows], ['gravel', 4]], { food: 18, shared }).s.prepare('nether').catch(error => ({ error }))
   assert.notEqual((await supplies([['arrow', 11], ['gravel', 4]], { food: 18 }).s.prepare('nether').catch(error => ({ error }))).done, true, 'never accepted: half is wanted')
   assert.equal((await at(17)).done, true)
   assert.equal((await at(11)).done, true, 'accepted: 11 of 32 still goes in')
-  assert.notEqual((await at(7)).done, true, 'below a quarter it is topped up')
+  assert.equal((await at(5)).done, true, 'accepted: 5 still goes in')
+  assert.notEqual((await at(0)).done, true, 'none left: topped up')
 })
