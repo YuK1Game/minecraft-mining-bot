@@ -109,7 +109,7 @@ function markChecked (ctx, targetMine, isBranch, tripKey) {
 }
 
 // A step of the trip, or null when no mine holds it (or it was read already, or the active mine is busy).
-async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
+async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = false } = {}) {
   name = bare(name)
   const branch = ctx.memory?.early?.mine?.branch
   if (!ctx.minePorts?.storage?.withdraw || ctx.runtime.raw()?.dimension !== 'overworld') return null
@@ -117,7 +117,12 @@ async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
   // Never while the mine works a vein, a section or a sweep of its own. An order left open is no bar: a coal order met
   // (coal 1/1) but never marked delivered kept the trip from the 8 gravel in the upper room while the arrows waited on
   // flint (live 2026-12-05 13:36-13:43 JST, request {coal, targetHeld 1} with no delivered).
-  if (branch && (branch.vein || branch.segmentTask || request?.sweep === true && request.delivered !== true)) return null
+  // An ore the active mine was ordered to dig, already banked in a mine's chests (`stockFirst`, dragon-supplies.js), is
+  // taken while the Bot stands outside the mine: the open order is met by the stock (live 2026-12-07 11:51 JST,
+  // raw_gold 4 + 1 in the old mine's rooms while 「golden_boots ← raw_gold」 waited on the new mine's entrance).
+  const busy = branch && (branch.vein || branch.segmentTask || request?.sweep === true && request.delivered !== true)
+  const otherTrip = ctx.shared?.mineFetch ? ctx.shared.mineFetch.isBranch !== true : !insideMine(ctx, branch)
+  if (busy && !(stockFirst && !branch.vein && otherTrip)) return null
   let trip = ctx.shared?.mineFetch
   const activeMine = trip?.mine ?? branch
   if (countOf(ctx, name) >= target || trip?.done === true) {

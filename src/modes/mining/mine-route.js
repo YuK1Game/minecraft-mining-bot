@@ -340,6 +340,23 @@ async function enterMine(ctx,branch){
     return observe(ctx, unknownEntrance, '採掘場の入口の床と頭上を受信します。')
   }
   const entranceKnown = () => solid(at(ctx, { ...cell, y: cell.y - 1 })) && open(at(ctx, cell)) && open(at(ctx, { ...cell, y: cell.y + 1 }))
+  // The entrance's own floor dug away (a gathering took the stand, the ground under it still solid): it is placed
+  // back as the shaft's top landing is. Live 2026-12-07 11:51 JST: (15318, 100, 11384) air over grass, 「採掘場の入口の
+  // 床と頭上を再確認します」 every few seconds.
+  const floorCell = { ...cell, y: cell.y - 1 }
+  if (!entranceKnown() && air(at(ctx, floorCell)) && solid(at(ctx, { ...floorCell, y: floorCell.y - 1 })) &&
+      open(at(ctx, cell)) && open(at(ctx, { ...cell, y: cell.y + 1 }))) {
+    const reach = feet => feet ? Math.hypot(feet.x - (floorCell.x + 0.5), feet.y + 1.62 - (floorCell.y + 0.5), feet.z - (floorCell.z + 0.5)) : Infinity
+    if (reach(ctx.getFeet()) > 4 && typeof ctx.hands?.approach === 'function') {
+      await ctx.hands.approach({ x: floorCell.x + 0.5, y: floorCell.y, z: floorCell.z + 0.5 }, 2)
+      if (!live(ctx, before)) return stopped()
+    }
+    if (reach(ctx.getFeet()) <= 4.5) {
+      const floored = await fillCell(ctx, branch, floorCell, 'mine_entry_floor')
+      if (!live(ctx, before)) return stopped()
+      if (!received(floored)) return floored
+    }
+  }
   if (!entranceKnown()) return noRoute('採掘場の入口の床と頭上を再確認します。')
   const hands = { ...ctx.hands, block: shaftHiddenBlock(ctx.hands.block, shaft) }
   const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })

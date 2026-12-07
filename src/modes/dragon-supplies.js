@@ -431,7 +431,15 @@ function createDragonSupplies (ctx) {
     // back to deep mine rooms or far home chests when none are in view nearby.
     const canMineFetch = mining.enabled(ctx) && !ctx.mineSupplyWork && !makingSword && !makingDigger && !plannedMining &&
       name !== 'food' && name !== 'water_bucket'
+    // An ore planned for mining is still taken from the mines' chests first when they hold what is missing.
+    let stockFirst = false
+    if (plannedMining && !canMineFetch && name !== 'cobblestone' && !ctx.mineSupplyWork && !makingSword && !makingDigger &&
+        (ctx.shared?.mineFetch?.name === name || (mining.storedInMines?.(ctx, name) ?? 0) >= target - held(name))) stockFirst = true
     if (!COMMON_SURFACE.has(name)) {
+      if (stockFirst) {
+        const fetched = await mining.fetchMine(ctx, { name, target, stockFirst: true })
+        if (fetched) return fetched
+      }
       if (canMineFetch) {
         const fetched = await mining.fetchMine(ctx, { name, target })
         if (fetched) return fetched

@@ -68,3 +68,24 @@ test('string banked in a frozen archived mine site is fetched without mutating i
   assert.equal(insideMine(w.ctx,archived),false,'back on the surface from archived site')
   assert.equal(Object.hasOwn(archived,'intent'),false,'archived site stayed frozen and untouched')
 })
+
+test('raw_gold banked in an old mine is fetched while the new mine holds an open gold segment (stockFirst)',async t=>{
+  const {compactSite}=require('../src/modes/mining/mine-sites')
+  const {freeze}=require('../src/common/checkpoint-parts')
+  const w=createMineWorld(t);await upper(w)
+  const pair=w.plan.storage.find(r=>r.layer==='upper').pairs.find(p=>w.branch.storage?.pairs?.[p.id])
+  w.boxes.set(pair.id,slots('raw_gold',4))
+  const p=pair.positions[0]
+  w.ctx.shared.playerChestMemory={seen:new Map([[`${p.x},${p.y},${p.z}`,slots('raw_gold',4)]])}
+  const archived=freeze(compactSite(w.branch))
+  w.ctx.memory.early.mine.sites=freeze([archived])
+  const fresh=structuredClone(w.branch)
+  fresh.plan.id='new-mine';fresh.storage={pairs:{}};fresh.segmentTask={layer:'upper'}
+  fresh.request={resource:'raw_gold',targetHeld:2,layer:'upper',requester:'early'}
+  w.ctx.memory.early.mine.branch=fresh
+  assert.equal(await fetchMine(w.ctx,{name:'raw_gold',target:2}),null,'the open segment holds a plain trip')
+  let out=null
+  for(let i=0;i<60;i++){out=await fetchMine(w.ctx,{name:'raw_gold',target:2,stockFirst:true});if(out?.result?.code==='MINE_FETCH_DONE' || !out)break}
+  assert.equal(out?.result?.code,'MINE_FETCH_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
+  assert.equal(held(w,'raw_gold'),2)
+})
