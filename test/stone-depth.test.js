@@ -20,3 +20,12 @@ test('the stone gathering keeps a floor a few blocks under the highest place it 
   assert.equal(stoneFloor(ctx), 50 - DEPTH)
   assert.equal(stoneFloor({ shared: {}, getFeet: () => null }), -Infinity)
 })
+
+test('far under the floor the stair could reach (down a ladder shaft) the floor is counted from there', () => {
+  let clock = 0, feet = { x: 15318.5, y: 101, z: 11382.5 }
+  const ctx = { shared: {}, getFeet: () => feet, runtime: { raw: () => ({ dimension: 'overworld' }) }, now: () => clock }
+  assert.equal(stoneFloor(ctx), 101 - DEPTH)
+  // Live 2026-12-07 10:46 JST: at the shaft's foot the entrance's top left no stone in reach.
+  feet = { x: 15318.5, y: -55, z: 11383.5 }; clock += 60000
+  assert.equal(stoneFloor(ctx), -55 - DEPTH)
+})

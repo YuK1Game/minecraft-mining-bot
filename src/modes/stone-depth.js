@@ -20,7 +20,12 @@ function stoneFloor (ctx, { now = ctx.now ?? Date.now } = {}) {
   const dimension = ctx.runtime?.raw?.().dimension ?? null
   let top = ctx.shared.stoneGatherTop
   // Another place, another dimension or another errand: counted from here again.
-  if (!top || top.dimension !== dimension || Math.hypot(top.x - x, top.z - z) > NEAR_M || at - top.at > IDLE_MS) top = { x, y, z, dimension, at }
+  // Far under the floor the gathering's own stair could reach (down a ladder shaft, a fall into a cave): counted from
+  // here again. The top kept from the mine entrance (y 101) left no stone at the shaft's foot (y -55): 「cobblestone を
+  // 探して歩ける場所がまわりにないため」 and a pillar 150 blocks up that used the 42 cobblestone held (live 2026-12-07
+  // 10:46-10:57 JST).
+  const deepBelow = top && y < top.y - 3 * DEPTH
+  if (!top || deepBelow || top.dimension !== dimension || Math.hypot(top.x - x, top.z - z) > NEAR_M || at - top.at > IDLE_MS) top = { x, y, z, dimension, at }
   top = { ...top, y: Math.max(top.y, y), at }
   ctx.shared.stoneGatherTop = top
   return top.y - DEPTH
