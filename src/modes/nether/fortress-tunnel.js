@@ -122,7 +122,10 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
   // 変えます」 (47 times, the Bot kept at Y73-78 and the tunnel ended twice as walled in, live 2026-12-08 04:00-04:08 JST).
   for (const p of [...chosen.open].sort((a, b) => b.y - a.y)) {
     if (isAir(getBlock(p.x, p.y, p.z))) continue
-    if (ctx.hands.canMine && !ctx.hands.canMine(p)) {
+    // The pickaxe is taken in hand before the check, as every other dig does (player-climb.js, player-pit.js): checked
+    // with the bow still held after a ghast, each cell answered 「適切なツルハシの装備を確認できません」 and the tunnel
+    // turned at the gate until a fire and a fall killed the Bot (live 2026-12-08 07:07:40-07:07:57 JST, (1935, 73, 1456)).
+    if (ctx.hands.canMine && !ctx.hands.canMine(p) && !(await ctx.hands.pick(p) && ctx.hands.canMine(p))) {
       refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400)
       const why = String(ctx.hands.reason?.(p) ?? '').slice(0, 60)
       return pending(`掘れないブロックを避けて地下通路の向きを変えます（${p.x}, ${p.y}, ${p.z} ${String(getBlock(p.x, p.y, p.z)?.name ?? '?').replace(/^minecraft:/, '')}${why ? '・' + why : ''}）`)

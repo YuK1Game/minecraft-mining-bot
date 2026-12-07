@@ -88,3 +88,15 @@ test('a tunnel ended walled in begins again 16 m away, and a plan of the older r
   assert.equal(await tunnelStep(ctx, walled, { x: 5, y: 73, z: 0 }, { x: 600, z: 0 }, opts), null, 'still near where it ended')
   assert.notEqual(await tunnelStep(ctx, walled, { x: 20, y: 73, z: 0 }, { x: 600, z: 0 }, opts), null, '16 m away it begins again')
 })
+
+// Live 2026-12-08 07:07:40 JST: the bow still held after a ghast; every cell was checked before the pickaxe was taken
+// and refused 「適切なツルハシの装備を確認できません」, so the tunnel only turned at the gate.
+test('the pickaxe is taken in hand before a cell is judged unminable', async () => {
+  const w = world({ '0,73,0': air, '0,74,0': air })
+  let holding = 'bow'
+  const ctx = { getBlock: w.getBlock, log () {}, hands: { canMine: () => holding === 'pickaxe', pick: async () => { holding = 'pickaxe'; return true }, mine: async p => { w.set.set(`${p.x},${p.y},${p.z}`, air); return true } } }
+  const nether = {}
+  const out = await tunnelStep(ctx, nether, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, { pending: reason => ({ done: false, reason }), walk: async () => true, recordStep: () => {} })
+  assert.doesNotMatch(out.reason, /掘れないブロック/)
+  assert.equal(nether.fortressTunnel.refused.length, 0)
+})

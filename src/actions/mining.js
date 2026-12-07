@@ -22,9 +22,12 @@ const GROUND_PLANTS = ['short_grass', 'tall_grass', 'tallgrass', 'fern', 'large_
   'dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley',
   // A sapling on a building plot is a plant to clear like the others (it grows into the build: live 2026-11-30 11:14 JST).
   'oak_sapling', 'spruce_sapling', 'birch_sapling', 'jungle_sapling', 'acacia_sapling', 'dark_oak_sapling', 'cherry_sapling', 'sapling']
-const HAND = new Set(['dirt', 'grass_block', 'grass', 'coarse_dirt', 'rooted_dirt', 'moss_block', 'vine', ...GROUND_PLANTS])
+const HAND = new Set(['dirt', 'grass_block', 'grass', 'coarse_dirt', 'rooted_dirt', 'moss_block', 'vine', 'soul_sand', 'soul_soil', ...GROUND_PLANTS])
 const PICK = new Map([
-  ...['stone', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'andesite', 'diorite', 'granite', 'tuff', 'calcite', 'dripstone_block', 'netherrack', 'coal_ore', 'deepslate_coal_ore', 'nether_quartz_ore'].map(name => [name, 1]),
+  ...['stone', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'andesite', 'diorite', 'granite', 'tuff', 'calcite', 'dripstone_block', 'netherrack', 'coal_ore', 'deepslate_coal_ore', 'nether_quartz_ore',
+    // The Nether's own rock (live 2026-12-08 07:07 JST: the tunnel by the gate refused 「自動採掘の対象外です: blackstone」).
+    'blackstone', 'basalt', 'smooth_basalt', 'polished_basalt', 'magma', 'magma_block', 'nether_gold_ore', 'gilded_blackstone',
+    'crimson_nylium', 'warped_nylium', 'nether_bricks', 'nether_brick', 'red_nether_bricks', 'red_nether_brick', 'end_stone'].map(name => [name, 1]),
   ...['iron_ore', 'deepslate_iron_ore', 'copper_ore', 'deepslate_copper_ore', 'lapis_ore', 'deepslate_lapis_ore'].map(name => [name, 2]),
   // Redstone ore glows (lit_) for a while after it is touched or stepped near; it is the same ore (live 2026-12-05
   // 06:50 JST: a branch cell refused 「自動採掘の対象外です: lit_deepslate_redstone_ore」 four times).
