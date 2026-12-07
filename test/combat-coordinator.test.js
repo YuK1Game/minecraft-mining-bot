@@ -431,3 +431,17 @@ test('a hostile in reach that keeps ending without a route is held back after th
   await f.coordinator.tick(); assert.equal(f.acquisitions.length, 3, 'then held by the backoff')
   f.advance(9000); await f.coordinator.tick(); assert.equal(f.acquisitions.length, 4, 'tried again after the backoff')
 })
+
+// Live 2026-12-07 18:12:44-18:12:53 JST, Nether (2013, 90, 1493): a ghast 22-24 m off was shot at while the Bot
+// burned, and the way back to the gate waited for the fight until death.
+test('while burning no bow target beyond reach is taken, and one in reach still is', async () => {
+  let fire = true
+  const far = fixture({ bow: true, targetX: 12, approachHook: () => ({ ready: false, reason: 'blocked' }), burning: () => fire })
+  await far.coordinator.tick()
+  assert.equal(far.rangedCalls.length, 0)
+  fire = false; far.advance(500)
+  await far.coordinator.tick()
+  assert.equal(far.rangedCalls.length, 1, 'out of the fire the shot is taken again')
+  const near = fixture({ burning: () => true, canEngage: () => true })
+  assert.equal((await near.coordinator.tick()).code, 'TARGET_DEAD')
+})
