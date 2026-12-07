@@ -837,6 +837,16 @@ async function leaveMine(ctx,branch){
       return results.partial('MINE_LOW_TOP_CLIMBED',{detail:'縦坑のはしごの上端から出ます。'})
     }
   }
+  // On the ground in a shaft column just under its top (a filled column cell beside a lost top rung), not on the
+  // ladder: the climb asked for the lost rung with no stand to put it from, and the build walk read the column's floor
+  // as unknown (shaftHiddenBlock), so nothing moved (live 2026-12-07 17:05-17:15 JST, (15318.5, 100, 11383.5), the
+  // entrance's approach one step up and one south). Out by a plain walk to the approach.
+  const feetY=feet?Math.floor(feet.y+1e-7):null
+  if(feet && !(Math.floor(feet.x)===plan.shaft.ladder.x && Math.floor(feet.z)===plan.shaft.ladder.z) && feet.y>=plan.shaft.topY-1.5 && feet.y<plan.shaft.topY-0.2 && plan.shaft.approach &&
+    plan.shaft.columns.some(p=>p.x===Math.floor(feet.x) && p.z===Math.floor(feet.z)) && solid(at(ctx,{x:Math.floor(feet.x),y:feetY-1,z:Math.floor(feet.z)}))){
+    const out=await walkCell(ctx,branch,plan.shaft.approach,'mine_exit')
+    return received(out)?{...results.completed('MINE_OUTSIDE'),serverConfirmed:true}:out
+  }
   if(!insideMine(ctx,branch)){
     const atShaftTop=branch.shaft && feet && Math.abs(feet.y-plan.shaft.topY)<=0.6 &&
       plan.shaft.columns.some(p=>p.x===Math.floor(feet.x) && p.z===Math.floor(feet.z))
