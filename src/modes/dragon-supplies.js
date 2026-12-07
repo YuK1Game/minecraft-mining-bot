@@ -775,6 +775,8 @@ function createDragonSupplies (ctx) {
     // or two between the rounds sent the Bot back for one more feather instead of into the nether (live 2026-12-07
     // 03:21-03:48 JST, arrows 27-31 of 32, nether entry never reached).
     const filled = ctx.shared.dragonKitFilled ??= {}
+    const armor = kind === 'nether' ? require('./dragon-nether-armor').armorWanted(worn(), rows()) : null
+    if (armor) return { ...await acquire(armor[0], armor[1]), done: false }
     for (const [name, need] of kit) {
       const equipped = count(name, worn()), carried = held(name)
       if (equipped + carried >= need) continue

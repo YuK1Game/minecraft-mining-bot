@@ -13,7 +13,7 @@ function supplies (extra = [], { feather = 1, food = 32 } = {}) {
   const items = [['golden_boots', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', food], ['cobblestone', 128], ...(feather ? [['feather', feather]] : []), ...extra]
     .map(([name, count], slot) => ({ slot, name: full(name), count }))
   const lines = [], needs = [], shared = { playerChestMemory: { seen: new Map() } }
-  const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: [] }) },
+  const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: ['iron_helmet', 'iron_chestplate', 'iron_leggings'].map(n => ({ name: 'minecraft:' + n, count: 1 })) }) },
     getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared, memory: { early: {} }, log: line => lines.push(line), judge: { need: (name, have, target) => { needs.push([name, target]) } } }
   return { s: createDragonSupplies(ctx), lines, needs }
 }
