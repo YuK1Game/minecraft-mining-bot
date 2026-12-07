@@ -122,7 +122,11 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
   // 変えます」 (47 times, the Bot kept at Y73-78 and the tunnel ended twice as walled in, live 2026-12-08 04:00-04:08 JST).
   for (const p of [...chosen.open].sort((a, b) => b.y - a.y)) {
     if (isAir(getBlock(p.x, p.y, p.z))) continue
-    if (ctx.hands.canMine && !ctx.hands.canMine(p)) { refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400); return pending('掘れないブロックを避けて地下通路の向きを変えます') }
+    if (ctx.hands.canMine && !ctx.hands.canMine(p)) {
+      refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400)
+      const why = String(ctx.hands.reason?.(p) ?? '').slice(0, 60)
+      return pending(`掘れないブロックを避けて地下通路の向きを変えます（${p.x}, ${p.y}, ${p.z} ${String(getBlock(p.x, p.y, p.z)?.name ?? '?').replace(/^minecraft:/, '')}${why ? '・' + why : ''}）`)
+    }
     if (!await ctx.hands.pick(p) || !await ctx.hands.mine(p)) return pending('地下通路のブロックを掘っています')
     dug.add(key(p))
   }
