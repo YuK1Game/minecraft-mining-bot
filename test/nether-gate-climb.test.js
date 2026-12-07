@@ -15,9 +15,12 @@ test('a gate on a ledge above the Bot is reached by the build walk to the stand 
     const getBlock = (x, y, z) => z === 11520 && (x === 15330 || x === 15331) && y >= 80 && y <= 82
       ? { known: true, name: 'minecraft:portal' }
       : { known: true, name: 'minecraft:air' }
-    const ctx = { getBlock, getFeet: () => ({ x: 15329.4, y: 73, z: 11528.4 }), shared: {}, hands: { walk: async () => false } }
+    const walks = []
+    const ctx = { getBlock, getFeet: () => ({ x: 15329.4, y: 73, z: 11528.4 }), shared: {}, hands: { walk: async to => { walks.push(to); return false } } }
     const out = await useGate(ctx, gate, 'nether')
     assert.equal(out.done, false)
+    // After the climb: onto the stand, then into the gate (live 2026-12-08 03:54-03:58 JST, two cells off the portal).
+    assert.deepEqual(walks.slice(1), [{ x: 15330.5, y: 80, z: 11521.5 }, { x: 15330.5, y: 80, z: 11520.5 }])
     assert.deepEqual(targets.map(t => t.target), [{ x: 15330, y: 80, z: 11521 }])
     assert.equal(targets[0].reached, true)
     // A failed climb is not retried every tick.

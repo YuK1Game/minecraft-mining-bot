@@ -204,8 +204,13 @@ async function climbToGate (ctx, gate) {
       limits: { rise: 12, pad: 6 }
     })
   } catch {}
-  if (!out?.ok) shared.gateClimbUntil = Date.now() + 20_000
-  return out?.ok === true
+  if (!out?.ok) { shared.gateClimbUntil = Date.now() + 20_000; return false }
+  // The walk ends within a cell of the stand, diagonals included, and from there the step into the gate was never
+  // taken: the Bot waited 「ゲート内でネザーへの次元変更を待っています」 at (15464.5, 72, 11653.5), two cells off the
+  // portal (15462, 72-74, 11654-11655) (live 2026-12-08 03:54-03:58 JST). It steps onto the stand, then into the gate.
+  if (live(ctx)) await ctx.hands.walk(center(stand))
+  if (live(ctx)) await ctx.hands.walk(center(gate))
+  return true
 }
 
 // A player arriving inside a portal must leave it once before a return trip.
