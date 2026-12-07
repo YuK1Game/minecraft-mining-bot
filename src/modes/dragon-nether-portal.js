@@ -171,8 +171,37 @@ async function useGate (ctx, gate, destination) {
   }
   const at = cell(ctx.getFeet())
   // Dimension evidence arrives independently; never infer entry from footsteps.
-  if (!portal(ctx.getBlock(at.x, at.y, at.z)) && live(ctx)) await ctx.hands.walk(center(gate))
+  if (!portal(ctx.getBlock(at.x, at.y, at.z)) && live(ctx)) {
+    const walked = await ctx.hands.walk(center(gate))
+    const now = cell(ctx.getFeet())
+    if (!walked && !portal(ctx.getBlock(now.x, now.y, now.z)) && live(ctx)) await climbToGate(ctx, gate)
+  }
   return pending(destination === 'nether' ? 'ゲート内でネザーへの次元変更を待っています' : 'ゲート内で地上への次元変更を待っています')
+}
+
+// A plain walk cannot reach a gate set on a ledge above the Bot (2026-12-07 19:14 JST: the Bot stood 7 blocks below
+// the overworld gate and waited for a dimension change outside it). Dig or pillar to the stand in front of the gate.
+async function climbToGate (ctx, gate) {
+  const shared = ctx.shared ?? {}
+  if (shared.gateClimbUntil > Date.now()) return false
+  const alongX = portal(ctx.getBlock(gate.x + 1, gate.y, gate.z)) || portal(ctx.getBlock(gate.x - 1, gate.y, gate.z))
+  const here = ctx.getFeet()
+  const fronts = alongX
+    ? [{ x: gate.x, y: gate.y, z: gate.z + 1 }, { x: gate.x, y: gate.y, z: gate.z - 1 }]
+    : [{ x: gate.x + 1, y: gate.y, z: gate.z }, { x: gate.x - 1, y: gate.y, z: gate.z }]
+  fronts.sort((a, b) => distance(center(a), here) - distance(center(b), here))
+  const stand = fronts[0]
+  let out = null
+  try {
+    const walk = require('./player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+    out = await walk(stand, {
+      done: p => Math.abs(p.x - stand.x) <= 1 && Math.abs(p.z - stand.z) <= 1 && Math.abs(p.y - stand.y) <= 0.5,
+      aborted: () => !live(ctx),
+      limits: { rise: 12, pad: 6 }
+    })
+  } catch {}
+  if (!out?.ok) shared.gateClimbUntil = Date.now() + 20_000
+  return out?.ok === true
 }
 
 // A player arriving inside a portal must leave it once before a return trip.
