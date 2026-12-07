@@ -70,5 +70,6 @@ test('retreatFromFlyer walks back along the recorded nether route away from a gh
 })
 
 test('magma cubes and slimes are fought with the sword, never the bow', () => {
-  for (const type of ['minecraft:magma_cube', 'minecraft:slime']) assert.deepEqual(profiles.allowedModes(type, { hasBow: true, distance: 20 }), ['melee', 'approach'])
+  assert.deepEqual(profiles.allowedModes('minecraft:slime', { hasBow: true, distance: 20 }), ['melee', 'approach'])
+  assert.deepEqual(profiles.allowedModes('minecraft:magma_cube', { hasBow: true, distance: 20 }), ['melee'])
 })

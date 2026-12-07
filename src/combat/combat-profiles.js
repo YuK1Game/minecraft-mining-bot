@@ -85,7 +85,10 @@ function allowedModes (entityType, { hasBow = false, distance = Infinity, elevat
   if (entityType === 'minecraft:ghast') return distance <= MELEE_REACH ? ['melee'] : hasBow ? ['ranged'] : []
   // Bouncing magma cubes and slimes are fought with the sword: in the nether the bow emptied all 32 arrows on
   // magma cubes, most of them lost, and sent the Bot home to make more (live 2026-12-07 02:11 JST).
-  if (entityType === 'minecraft:magma_cube' || entityType === 'minecraft:slime') return ['melee', 'approach']
+  // Magma cubes are not walked into either: going after them in the nether the Bot was ringed by three or more and
+  // died five times in an hour (live 2026-12-07 04:11-05:03 JST). They are struck when they come within reach.
+  if (entityType === 'minecraft:magma_cube') return ['melee']
+  if (entityType === 'minecraft:slime') return ['melee', 'approach']
   return ['melee', 'ranged', 'approach']
 }
 
