@@ -101,15 +101,22 @@ const fetchKey = (ctx, targetMine, name, layer) =>
 const FAILED_RETRY_MS = 15 * 60000
 function isChecked (ctx, targetMine, isBranch, tripKey) {
   if (isBranch && targetMine.fetchChecked === tripKey) return true
-  const failedAt = ctx.shared?.mineFetchFailed?.get?.(tripKey)
-  if (Number.isFinite(failedAt)) return (ctx.now ?? Date.now)() - failedAt < FAILED_RETRY_MS
+  const failed = ctx.shared?.mineFetchFailed?.get?.(tripKey)
+  const failedAt = Number.isFinite(failed) ? failed : failed?.at, times = Number.isFinite(failed) ? 1 : failed?.times ?? 1
+  if (Number.isFinite(failedAt)) return (ctx.now ?? Date.now)() - failedAt < retryAfter(times)
   return ctx.shared?.mineFetchDone?.has?.(tripKey) === true
 }
 
+// The same site given up again waits four times longer each time: an old shaft with a hole under its ladder sent the
+// Bot back to its top every fifteen minutes for one raw_iron, five minutes lost each time (live 2026-12-07 20:25-20:28
+// and 20:45 JST, (15282, 89, 11543), MINE_SHAFT_LANDING_UNSUPPORTED).
+const retryAfter = times => FAILED_RETRY_MS * 4 ** Math.max(0, Math.min(3, times - 1))
 function markFailed (ctx, tripKey) {
   if (!ctx.shared) return
   if (!(ctx.shared.mineFetchFailed instanceof Map)) ctx.shared.mineFetchFailed = new Map()
-  ctx.shared.mineFetchFailed.set(tripKey, (ctx.now ?? Date.now)())
+  const before = ctx.shared.mineFetchFailed.get(tripKey)
+  const times = (Number.isFinite(before) ? 1 : before?.times ?? 0) + 1
+  ctx.shared.mineFetchFailed.set(tripKey, { at: (ctx.now ?? Date.now)(), times })
 }
 
 function markChecked (ctx, targetMine, isBranch, tripKey) {
@@ -227,4 +234,4 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   return pending(`${name} を採掘場のチェストから取り出しました。`, { status: 'completed', code: 'MINE_FETCH_DONE', serverConfirmed: true })
 }
 
-module.exports = { fetchMine, storedLayer, storedTargets }
+module.exports = { fetchMine, storedLayer, storedTargets, isChecked, markFailed }
