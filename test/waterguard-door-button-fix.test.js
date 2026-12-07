@@ -84,3 +84,10 @@ test('entering with the outside button gone: the crossing puts one back, presses
   assert.deepEqual(clicks[0], f.button.position)
   assert.equal(doorState(world.getBlock, layout.outer.step), 'closed')
 })
+
+test('the base counts a wooden button in a stone button cell as standing', () => {
+  const model = require('../src/modes/house/waterguard-blueprint')
+  const f = fixture()
+  f.world.set(f.button.position, received('wooden_button', { facing_direction: 5 }))
+  assert.equal(model.standing(f.button, f.world.getBlock), true)
+})

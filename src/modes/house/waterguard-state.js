@@ -54,6 +54,9 @@ function itemMatches (item, name) {
   if (expected === 'wooden_trapdoor') return WOOD_TRAPDOOR.test(actual)
   if (expected === 'wooden_door') return WOOD_DOOR.test(actual)
   if (expected === 'furnace') return /^(?:lit_)?furnace$/.test(actual)
+  // A wooden button put back where the stone one was knocked off (door-button-fix.js) opens the iron door as well; the
+  // base counts it as standing instead of asking for stone and materials again (live 2026-12-08 00:49 JST).
+  if (expected === 'stone_button') return /^(?:stone|wooden|[a-z_]+)_button$/.test(actual)
   return short(nativeName(expected)) === actual
 }
 
