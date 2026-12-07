@@ -3272,6 +3272,7 @@ function buildRuntime (host, initialization) {
     get raw () { return raw }
   })
   function escapePaused (...args) { return escapeOutcomesRuntime.escapePaused(...args) }
+  function noteTravelThreatWait (...args) { return escapeOutcomesRuntime.noteTravelThreatWait(...args) }
   function logEscapePhase (...args) { return escapeOutcomesRuntime.logEscapePhase(...args) }
   const combatExposure = createCombatExposure({ world: host.world, entities: host.entities, scopeOf: userScope })
   function combatSightEvidence (from, to) { return combatExposure.sight(from, to) }
@@ -3729,6 +3730,8 @@ function buildRuntime (host, initialization) {
   // current value exactly as the code did when it was written here.
   const travelRuntime = require('./runtime/long-travel-runtime').createLongTravelRuntime({
     get initialization () { return initialization },
+    get escapePaused () { return escapePaused },
+    get noteTravelThreatWait () { return noteTravelThreatWait },
     get __dirname () { return __dirname },
     get actualLifeId () { return actualLifeId },
     get allActors () { return allActors },

@@ -56,8 +56,27 @@ function createEscapeOutcomesRuntime (rt) {
       throw error
     })
   }
+  // A trip held at its start by 「現在の敵を避けて歩ける状態になるまで待ちます」 with no harm done: after
+  // TRAVEL_THREAT_WAIT_MS the same pause as three no-route escapes is taken, so steps that keep out of reach and do not
+  // close in are allowed (chunk-travel-threats.js `escapePaused`). Drowned 11-32 m off in the water held a trip on the
+  // shore for six minutes and none came (live 2026-12-07 13:51-13:58 JST, (15285, 64, 11317)).
+  const TRAVEL_THREAT_WAIT_MS = 90000
+  function noteTravelThreatWait (waiting) {
+    const shared = rt.host.shared
+    if (!waiting) { delete shared.travelThreatWait; return false }
+    const scope = escapeScope(), hp = rt.raw().health, now = Date.now()
+    const wait = shared.travelThreatWait
+    if (!wait || wait.scope !== scope || !(hp >= wait.health)) { shared.travelThreatWait = { scope, since: now, health: hp }; return false }
+    if (now - wait.since < TRAVEL_THREAT_WAIT_MS || rt.nearestHostileDistance() <= 4) return false
+    const stuck = currentHistory()
+    stuck.until = now + ESCAPE_PAUSE_MS; stuck.health = hp; stuck.fails = 0
+    shared.travelThreatWait = { scope, since: now, health: hp }
+    rt.host.log(`長距離移動: 敵を避けて待つ状態が${Math.round(TRAVEL_THREAT_WAIT_MS / 1000)}秒続き被弾なしのため、敵へ近づかない一歩で進みます（${ESCAPE_PAUSE_MS / 1000}秒）`)
+    return true
+  }
   return {
     escapePaused,
+    noteTravelThreatWait,
     logEscapePhase
   }
 }
