@@ -26,6 +26,24 @@ const PASSABLE = /^minecraft:(?:air|cave_air|void_air|short_grass|tall_grass|fer
 const solid = block => block?.known === true && block.boundingBox === 'block' && !/water|lava|leaves|_door$|chest|_bed$/.test(block.name ?? '')
 const open = block => block?.known === true && (block.boundingBox === 'empty' && !/water|lava|fire|cobweb|powder_snow|portal/.test(block.name ?? '') || PASSABLE.test(block.name ?? ''))
 
+// Standing on a thin floating ledge: at most ALOFT_SOLID solid cells under the feet, then ALOFT_GAP open cells.
+// No walk or standpoint leads off its cliffs, and the stand cells toward the destination are on the ledge itself: the
+// detour walked to and fro on a floating island 27 over the ground (live 2026-12-07 12:14-12:25 JST, (15334, 137,
+// 11379), 「掘る・積む道で進みます（13 歩・掘る 0 個・自分の柱を下りる 0 段」 every 20 s). The way down is asked
+// first: a received stand ALOFT_GAP or more lower with ground beside it (down the own pillar, or off a low edge).
+const ALOFT_GAP = 8, ALOFT_SOLID = 4, ALOFT_PAD = 24, ALOFT_DEPTH = 48
+function aloft (getBlock, feet) {
+  const x = Math.floor(feet.x), z = Math.floor(feet.z)
+  let y = Math.floor(feet.y + 0.001) - 1, under = 0
+  while (under < ALOFT_SOLID && solid(getBlock(x, y, z))) { y--; under++ }
+  if (!under) return false
+  for (let k = 0; k < ALOFT_GAP; k++) if (!open(getBlock(x, y - k, z))) return false
+  return true
+}
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+const grounded = (getBlock, c) => SIDES.some(([dx, dz]) => [-1, 0, 1].some(dy =>
+  solid(getBlock(c.x + dx, c.y + dy - 1, c.z + dz)) && open(getBlock(c.x + dx, c.y + dy, c.z + dz)) && open(getBlock(c.x + dx, c.y + dy + 1, c.z + dz))))
+
 // Received cells to stand on toward the destination, best first.
 function standpoints (getBlock, feet, destination) {
   const heading = Math.atan2(destination.z - feet.z, destination.x - feet.x)
@@ -74,6 +92,17 @@ function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb =
       if (covered() !== true || movedFrom(start)) return { ok: true, code: 'DETOUR_CLIMBED' }
       return fail('DETOUR_CLIMB_FAILED')
     }
+    if (aloft(getBlock, start)) {
+      const fy = Math.floor(start.y + 0.001)
+      const down = { x: Math.floor(start.x), y: fy - ALOFT_DEPTH, z: Math.floor(start.z) }
+      log(`長距離移動: 浮いた足場（y=${fy}）の上にいるため、先に下へ降ります`)
+      const done = cell => cell.y <= fy - ALOFT_GAP && grounded(getBlock, cell)
+      let low = null
+      try { low = await build(down, { done, aborted, limits: { pad: ALOFT_PAD, rise: 4, maxNodes: 40000, maxMs: 4000, greed: 1 } }) } catch (error) { low = { ok: false, code: String(error?.code ?? error?.message ?? 'BUILD_FAILED').slice(0, 60) } }
+      const now = getFeet()
+      if (now && now.y <= start.y - 3) return { ok: true, code: 'DETOUR_DESCENDED' }
+      log(`長距離移動: 浮いた足場から降りる道が見つかりません（${low?.code ?? '不明'}）`)
+    }
     const spots = standpoints(getBlock, start, destination).slice(0, TRIES)
     if (!spots.length) { log('長距離移動: 歩く道がなく、掘る・積む道の行き先（受信した立てるマス）も見つかりません'); return fail('DETOUR_NO_STANDPOINT') }
     let last = null
@@ -89,4 +118,4 @@ function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb =
   }
 }
 
-module.exports = { createTravelDetour, standpoints, AHEAD_MIN, AHEAD_MAX, REST_MS }
+module.exports = { createTravelDetour, standpoints, aloft, AHEAD_MIN, AHEAD_MAX, REST_MS }

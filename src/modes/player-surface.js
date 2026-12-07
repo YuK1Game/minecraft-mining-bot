@@ -18,6 +18,10 @@ const AHEAD_M = 48
 const SCAN_UP = 64
 
 // Whether received solid ground (not a tree's crown) lies above the head.
+// Ground COVER_GAP or more open cells over the head is not a roof to climb through: a floating island 27 cells over
+// the slope at (15315, 109, 11378) was taken for cover, the climb stacked 26 blocks straight up onto it, and from its
+// cliffs no trip led on (live 2026-12-07 12:13-12:25 JST, CHUNK_TRAVEL_NO_ROUTE every few seconds).
+const COVER_GAP = 20
 function underCover (getBlock, position) {
   if (!position || ![position.x, position.y, position.z].every(Number.isFinite) || typeof getBlock !== 'function') return false
   const x = Math.floor(position.x), z = Math.floor(position.z), top = Math.floor(position.y) + 1
@@ -25,7 +29,7 @@ function underCover (getBlock, position) {
     const block = getBlock(x, y, z)
     if (block?.known !== true) return false
     if (BUILT.test(block.name ?? '')) continue // (a mineshaft's planks under rock are still cover: the rock above counts)
-    if (block.boundingBox === 'block' && !TREE.test(block.name ?? '')) return true
+    if (block.boundingBox === 'block' && !TREE.test(block.name ?? '')) return y - top < COVER_GAP
   }
   return false
 }
@@ -57,4 +61,4 @@ function surfaceAhead (position, tree, heading) {
   return { x: Math.round(position.x + Math.cos(angle) * AHEAD_M), z: Math.round(position.z + Math.sin(angle) * AHEAD_M) }
 }
 
-module.exports = { underCover, surfaceAhead, openAbove, BUILT, SKY_KNOWN }
+module.exports = { underCover, surfaceAhead, openAbove, BUILT, SKY_KNOWN, COVER_GAP }

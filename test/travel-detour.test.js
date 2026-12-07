@@ -100,3 +100,36 @@ test('standpoints climb steep mountain slopes up to 12 blocks higher when destin
   assert.ok(spots[0].y > 88, `prefers high uphill ledge straight ahead, got y=${spots[0].y}`)
   assert.ok(Math.abs(spots[0].x) <= 2, `stays on heading instead of veering sideways, got x=${spots[0].x}`)
 })
+
+// Live 2026-12-07 12:13-12:25 JST: the climb took a floating island 27 over the slope for cover and stacked a dirt
+// pillar onto it; on the island every standpoint lay on the island and the detour walked it to and fro.
+test('on a floating ledge the detour first goes down the own pillar (planned by the real build route)', async () => {
+  const { planBuildRoute } = require('../src/movement/build-route')
+  const { underCover } = require('../src/modes/player-surface')
+  const { aloft } = require('../src/travel/travel-detour')
+  const world = (x, y, z) => {
+    if (y <= 0) return block('stone')
+    if (y === 25 && x >= 0 && x <= 10 && z >= 0 && z <= 10) return block('grass_block')
+    if (x === 11 && z === 5 && y >= 1 && y <= 24) return block('dirt')
+    return air
+  }
+  assert.equal(underCover(world, { x: 3.5, y: 1, z: 3.5 }), false, 'an island 23 over the head is not a roof to climb through')
+  assert.equal(aloft(world, { x: 5.5, y: 26, z: 5.5 }), true)
+  assert.equal(aloft(world, { x: 5.5, y: 1, z: 5.5 }), false)
+  let planned = null
+  const { state, detour } = setup({
+    getBlock: world,
+    build: async (target, { done, limits }) => {
+      state.builds.push(target)
+      planned = planBuildRoute({ getBlock: world, start: { x: 5, y: 26, z: 5 }, target, done, allowDrop: true, ...limits })
+      if (planned.ok) { const end = planned.steps.at(-1).to; state.feet = { x: end.x + 0.5, y: end.y, z: end.z + 0.5 } }
+      return planned
+    }
+  })
+  state.feet = { x: 5.5, y: 26, z: 5.5 }
+  const went = await detour({ x: 200, z: 200 })
+  assert.equal(planned?.ok, true, JSON.stringify({ code: planned?.code, logs: state.logs }))
+  assert.ok(planned.shaft >= 10, 'down the own pillar: ' + JSON.stringify({ shaft: planned.shaft, logs: state.logs, targets: state.builds }))
+  assert.deepEqual(went, { ok: true, code: 'DETOUR_DESCENDED' })
+  assert.ok(state.feet.y <= 2, JSON.stringify(state.feet))
+})
