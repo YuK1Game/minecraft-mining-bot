@@ -232,6 +232,32 @@ test('the way back in is the nearer linked overworld gate, never one whose porta
   assert.equal(entryGate({ ...ctx, getFeet: () => ({ x: 2, y: 64, z: 2 }) }, n), home)
 })
 
+// Live 2026-12-08 03:16-03:22 JST: the home gate (15330, 80, 11520) had been replaced by the base's cobblestone and air,
+// and the Bot waited beside it for a portal block that would never be received.
+test('a home gate received as air over no obsidian is not the way in; with none left the gate is looked for again', () => {
+  const { entryGate } = require('../src/modes/dragon-nether')
+  const home = { x: 0, y: 64, z: 0 }, extra = { x: 130, y: 64, z: 130, fromNetherGate: { x: 16, y: 70, z: 16 } }
+  const blocks = new Map([['0,64,0', empty], ['0,63,0', { known: true, boundingBox: 'block', name: 'minecraft:cobblestone', extra: [] }]])
+  const ctx = { getFeet: () => ({ x: 2, y: 64, z: 2 }), getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: false } }
+  const n = { homeGate: home, gate: { x: 16, y: 70, z: 16 }, extraOverworldGates: [extra] }
+  assert.equal(entryGate(ctx, n), extra)
+  assert.equal(entryGate(ctx, { ...n, extraOverworldGates: [] }), null)
+  blocks.set('0,63,0', obsidian)
+  assert.equal(entryGate(ctx, { ...n, extraOverworldGates: [] }), home, 'a frame to relight is still the home gate')
+})
+
+test('with the home gate gone and no other, the overworld step forgets it instead of waiting', async () => {
+  const ctx = fixture('overworld')
+  ctx.getBlock = () => empty
+  ctx.memory.nether = { homeGate: { x: 0, y: 60, z: 0 }, site: { x: -1, y: 60, z: 0 }, sheltered: true }
+  const lines = []
+  ctx.log = line => lines.push(line)
+  await stepNether(ctx)
+  assert.equal(ctx.memory.nether.homeGate, undefined)
+  assert.equal(ctx.memory.nether.site, undefined)
+  assert.ok(lines.some(line => /ゲートを探し直すか建て直します/.test(line)), lines.join('\n'))
+})
+
 // Live 2026-12-07 22:42-22:46 JST: a departure kept from an earlier trip sent the Bot out of the door every tick
 // while the kit's supply walked it back to a chest inside.
 test('inside the house with a gate known, the nether kit comes before the way out', async () => {

@@ -3,6 +3,7 @@
 const { clicks, stands, clearLine } = require('./house/house-steps')
 const { walkableCells } = require('./player-drops')
 const { wrap } = require('../common/work-spans')
+const { inside } = require('./house/house-exit')
 
 const obsidian = 'minecraft:obsidian'
 const stone = 'minecraft:cobblestone'
@@ -37,10 +38,13 @@ const findSite = wrap('dragon-nether.portal-site', ctx => {
   }
   // Keep the entrance and its access steps outside the actual starter house.
   const house = ctx.shared.playerHouse?.origin
+  // Nor on the waterguard base's plot: the gate built there was replaced by the base's own blocks (live 2026-12-08).
+  const onPlot = o => !!house && [[-3, -2], [4, -2], [-3, 1], [4, 1], [0, 0]].some(([x, z]) => inside(house, { x: o.x + x + 0.5, y: o.y, z: o.z + z + 0.5 }))
   for (const dy of [0, -1, 1, -2, 2]) for (let r = 0; r <= 10; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
     if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue
     const o = { x: base.x + dx, y: base.y + dy, z: base.z + dz }
     if (house && o.x + 4 >= house.x && o.x - 3 <= house.x + 6 && o.z + 1 >= house.z && o.z - 2 <= house.z + 8) continue
+    if (onPlot(o)) continue
     let clear = true
     for (let x = -3; x <= 4 && clear; x++) for (let z = -2; z <= 1 && clear; z++) {
       clear = floor(get(o.x + x, o.y - 1, o.z + z))

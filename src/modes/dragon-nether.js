@@ -227,12 +227,19 @@ async function exitHome (ctx) {
 // The way in is the nearer of the home gate and an overworld gate the return came out at from this same nether
 // gate: after a return the Bot walked about 190 m back to the home gate on every trip (live 2026-12-07 01:16-01:26
 // JST, nine minutes). A received gate cell that is no longer a portal is not used.
+// The home gate is passed over too once its cell is received as something with no obsidian under it to relight: the
+// base's building had replaced it with cobblestone and air, and the Bot waited beside it 「帰り道のポータルブロックの受信を
+// 確認しています」 (live 2026-12-08 03:16-03:22 JST, home gate (15330, 80, 11520)). With no gate left: null.
 function entryGate (ctx, n) {
   const feet = ctx.getFeet()
   const portalGone = g => { const b = ctx.getBlock(g.x, g.y, g.z); return b?.known === true && !/portal$/.test(String(b.name ?? '')) }
+  const frameGone = g => portalGone(g) && !(air(ctx.getBlock(g.x, g.y, g.z)) && ctx.getBlock(g.x, g.y - 1, g.z)?.name === 'minecraft:obsidian')
   const linked = (n.extraOverworldGates ?? []).filter(g => (!g.fromNetherGate || !n.gate || distance(g.fromNetherGate, n.gate) < 8) && !portalGone(g))
-  if (!feet || !linked.length) return n.homeGate
-  return [n.homeGate, ...linked].sort((a, b) => distance(feet, a) - distance(feet, b))[0]
+  const home = n.homeGate && !frameGone(n.homeGate) ? [n.homeGate] : []
+  const gates = [...home, ...linked]
+  if (!gates.length) return null
+  if (!feet || !linked.length) return gates[0]
+  return gates.sort((a, b) => distance(feet, a) - distance(feet, b))[0]
 }
 
 async function overworld (ctx, n) {
@@ -319,7 +326,15 @@ async function overworld (ctx, n) {
     if (count(ctx, 'gold_ingot') < goldGoal) { const got = await ctx.supplies.acquire('gold_ingot', goldGoal); return pending(got.reason, got.result) }
   }
   if (inside(ctx.shared.playerHouse?.origin, ctx.getFeet())) return exitHome(ctx)
-  return cross(ctx, entryGate(ctx, n), 'nether')
+  const way = entryGate(ctx, n)
+  if (!way) {
+    ctx.log?.(`ネザー遠征: 地上のゲート (${n.homeGate.x}, ${n.homeGate.y}, ${n.homeGate.z}) が無くなっていたため、ゲートを探し直すか建て直します`)
+    delete n.homeGate
+    delete n.site
+    delete n.departure
+    return pending('地上のゲートを探し直します')
+  }
+  return cross(ctx, way, 'nether')
 }
 
 async function stepNether (ctx) {
