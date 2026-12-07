@@ -519,6 +519,10 @@ async function beforeSurfaceSupply(ctx){
     const out=await leaveMine(ctx,branch)
     return outcome(out,'採掘場の入口へ戻り、必要な資材を補給します。')
   }
+  if(branch){
+    const off=await require('./mine-route').leaveTopRung(ctx,branch)
+    if(off && !received(off))return outcome(off,'縦坑のはしごの上端から入口の足場へ出ます。')
+  }
   const fetched=ctx.shared?.mineFetch?.mine
   if(fetched && fetched!==branch && inside(ctx,fetched)){
     const out=await leaveMine(ctx,fetched)

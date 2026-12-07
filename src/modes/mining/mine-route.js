@@ -676,6 +676,36 @@ async function climbRepairing(ctx,branch,layer,to){
   return climb(ctx,branch,to)
 }
 
+// The top landing's floor dug away (the way out by steps from the rung took it): every climb out answered
+// LADDER_TARGET_UNSUPPORTED at the shaft's foot (live 2026-12-07 10:40-10:45 JST, (15319, 100, 11382) stone → air).
+// From the rung one below the top, beside that floor cell, the floor is put back first. Null when it is there.
+async function repairTopFloor(ctx,branch){
+  const shaft=branch.plan.shaft,top=topStand(branch.plan)
+  const topFloor={x:Math.floor(top.x),y:Math.round(top.y)-1,z:Math.floor(top.z)}
+  if(!air(at(ctx,topFloor)) || !solid(at(ctx,{...topFloor,y:topFloor.y-1})) || at(ctx,{x:shaft.ladder.x,y:topFloor.y,z:shaft.ladder.z})?.name!=='minecraft:ladder')return null
+  const rung={x:shaft.ladder.x+0.5,y:topFloor.y,z:shaft.ladder.z+0.5}
+  const up=await climb(ctx,branch,rung,{midLadderStop:true})
+  if(!received(up))return up
+  return fillCell(ctx,branch,topFloor,'shaft_top_floor')
+}
+
+// Clinging to the shaft's ladder at its top, which insideMine counts as outside: a surface job's walk starts from no
+// floor. Live 2026-12-07 11:06-11:16 JST: feet (15318.7, 100.8, 11382.5) on the top rung, the top landing's floor gone,
+// 「golden_boots を準備しています（かまど: サーバーから設置・使用の完了を確認できませんでした。）」 for ten minutes.
+function onTopRung(ctx,branch){
+  const feet=ctx.getFeet?.(),shaft=branch?.plan?.shaft
+  if(!feet || !shaft?.ladder || !Number.isFinite(shaft.topY))return false
+  if(Math.floor(feet.x)!==shaft.ladder.x || Math.floor(feet.z)!==shaft.ladder.z || feet.y<shaft.topY-2 || feet.y>=shaft.topY+1)return false
+  return at(ctx,{x:shaft.ladder.x,y:Math.floor(feet.y+1e-7),z:shaft.ladder.z})?.name==='minecraft:ladder'
+}
+
+async function leaveTopRung(ctx,branch){
+  if(!onTopRung(ctx,branch))return null
+  const floored=await repairTopFloor(ctx,branch)
+  if(floored && !received(floored))return floored
+  return climb(ctx,branch,topStand(branch.plan))
+}
+
 async function leaveMine(ctx,branch){
   const feet=ctx.getFeet(),plan=branch.plan
   if(!insideMine(ctx,branch)){
@@ -697,20 +727,11 @@ async function leaveMine(ctx,branch){
     const repaired=await repairLadderRoute(ctx,branch,top)
     if(repaired && !received(repaired))return repaired
   }
-  // The top landing's floor dug away (the way out by steps from the rung took it): every climb out answered
-  // LADDER_TARGET_UNSUPPORTED at the shaft's foot (live 2026-12-07 10:40-10:45 JST, (15319, 100, 11382) stone → air).
-  // From the rung one below the top, beside that floor cell, the floor is put back first.
-  const topFloor={x:Math.floor(top.x),y:Math.round(top.y)-1,z:Math.floor(top.z)}
-  if(air(at(ctx,topFloor)) && solid(at(ctx,{...topFloor,y:topFloor.y-1})) && at(ctx,{x:shaft.ladder.x,y:topFloor.y,z:shaft.ladder.z})?.name==='minecraft:ladder'){
-    const rung={x:shaft.ladder.x+0.5,y:topFloor.y,z:shaft.ladder.z+0.5}
-    const up=await climb(ctx,branch,rung,{midLadderStop:true})
-    if(!received(up))return up
-    const floored=await fillCell(ctx,branch,topFloor,'shaft_top_floor')
-    if(!received(floored))return floored
-  }
+  const floored=await repairTopFloor(ctx,branch)
+  if(floored && !received(floored))return floored
   const out=await climbRepairing(ctx,branch,null,top)
   if(!received(out))return out
   return walkCell(ctx,branch,plan.shaft.approach,'mine_exit')
 }
 
-module.exports={layerStands,walkLayer,reachLayer,leaveMine,enterMine,shaftHiddenBlock}
+module.exports={layerStands,walkLayer,reachLayer,leaveMine,leaveTopRung,enterMine,shaftHiddenBlock}
