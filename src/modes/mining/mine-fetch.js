@@ -105,7 +105,8 @@ const FAILED_RETRY_MS = 15 * 60000
 const siteKey = (ctx, targetMine, layer) => { let world = null; try { world = scope(ctx) } catch {} return JSON.stringify(['site', targetMine.plan?.id ?? 'mine', layer ?? null, world]) }
 function isChecked (ctx, targetMine, isBranch, tripKey, layer) {
   if (isBranch && targetMine.fetchChecked === tripKey) return true
-  const failed = ctx.shared?.mineFetchFailed?.get?.(siteKey(ctx, targetMine, layer)) ?? ctx.shared?.mineFetchFailed?.get?.(tripKey)
+  const failed = ctx.shared?.mineFetchFailed?.get?.(siteKey(ctx, targetMine, layer)) ?? ctx.shared?.mineFetchFailed?.get?.(siteKey(ctx, targetMine, null)) ??
+    ctx.shared?.mineFetchFailed?.get?.(tripKey)
   const failedAt = Number.isFinite(failed) ? failed : failed?.at, times = Number.isFinite(failed) ? 1 : failed?.times ?? 1
   if (Number.isFinite(failedAt)) return (ctx.now ?? Date.now)() - failedAt < retryAfter(times)
   return ctx.shared?.mineFetchDone?.has?.(tripKey) === true
@@ -181,11 +182,14 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
     }
     const elapsed = now - (ctx.shared.mineFetch.startedAt ?? now)
     if ((ctx.shared.mineFetch.fails ?? 0) < SITE_FAIL_LIMIT && elapsed < SITE_TIMEOUT_MS) return pending(reason, result)
-    if (insideMine(ctx, targetMine)) {
+    // Not in the mine when given up: the way to its entrance failed, which holds for every room of it (live 2026-12-08
+    // 06:09 and 06:44 JST, (15318, 11384) given up from the same pond for its upper room, then tried again for its lower).
+    const outside = !insideMine(ctx, targetMine)
+    if (!outside) {
       const left = await leaveMine(ctx, targetMine)
       if (!received(left)) return pending('過去の採掘場から地上へ戻ります。', left)
     }
-    markFailed(ctx, siteKey(ctx, targetMine, layer))
+    markFailed(ctx, siteKey(ctx, targetMine, outside ? null : layer))
     delete ctx.shared.mineFetch
     ctx.log?.(`プレイヤーモード: 過去の採掘場 (${Math.floor(targetMine.plan.shaft.approach.x)}, ${Math.floor(targetMine.plan.shaft.approach.z)}) の収納室へ到達できないため、ほかのチェスト・手段へ切り替えます（${result?.code ?? 'UNREACHABLE'}）`)
     return null

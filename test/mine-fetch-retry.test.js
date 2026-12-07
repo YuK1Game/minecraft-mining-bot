@@ -33,3 +33,15 @@ test('a site given up for one item is not tried for another item until its wait 
   now = 16 * 60000
   assert.equal(isChecked(ctx, mine, false, JSON.stringify(['feather', 'old', 'upper']), 'upper'), false)
 })
+
+// Live 2026-12-08 06:09 and 06:44 JST: a site given up on the way to its entrance was tried again for its other room.
+test('a site given up outside it waits for all its rooms', () => {
+  let now = 0
+  const ctx = { shared: {}, now: () => now }
+  const mine = { plan: { id: 'far' } }
+  const { siteKey } = require('../src/modes/mining/mine-fetch')
+  markFailed(ctx, siteKey(ctx, mine, null))
+  now = 5 * 60000
+  assert.equal(isChecked(ctx, mine, false, 'feather-upper', 'upper'), true)
+  assert.equal(isChecked(ctx, mine, false, 'feather-lower', 'lower'), true)
+})
