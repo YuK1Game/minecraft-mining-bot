@@ -221,6 +221,32 @@ async function enterMine(ctx,branch){
     if (!received(off)) return off
   }
   const noRoute = (detail = '採掘場の入口へ安全な地上路が見つかりません。') => blocked('MINE_ENTRY_UNREACHABLE', detail, 'position_changed')
+  // The shaft's top worn away (an old mine: ladder only up to Y74 of topY 77, the approach's floor gone, live
+  // 2026-12-07 13:26-13:28 JST at (15358, 11501)): the ladder is mounted from a stand beside its highest rung.
+  const low = lowLadderEntry(ctx, shaft)
+  if (low && distance(ctx.getFeet()) <= 12) {
+    const here = ctx.getFeet()
+    if (here && Math.floor(here.x) === low.x && Math.floor(here.z) === low.z && Math.abs(here.y - low.y) < 0.6) {
+      if (ctx.shared?.mineEntryFlank) delete ctx.shared.mineEntryFlank
+      return { ...results.completed('MINE_LOW_TOP'), serverConfirmed: true }
+    }
+    const stand = { x: low.x + 0.5, y: low.y, z: low.z + 0.5 }
+    if (typeof ctx.hands?.block === 'function') {
+      // The stand is often the bay's own column beside the ladder, which the hidden shaft would bar: plain terrain here.
+      const build = createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+      let route = null
+      try {
+        route = await build(low, { done: p => p.x === low.x && p.y === low.y && p.z === low.z, aborted: () => !live(ctx, before),
+          limits: { allowShaft: false, pad: 7, rise: 5, maxNodes: 9000 } })
+      } catch {}
+      if (!live(ctx, before)) return stopped()
+      const now = ctx.getFeet()
+      if (now && Math.floor(now.x) === low.x && Math.floor(now.z) === low.z && Math.abs(now.y - low.y) < 0.6) {
+        return walkCell(ctx, branch, stand, 'mine_entry')
+      }
+      if (!route?.ok) ctx.log?.(`採掘場: はしごの上端 (${low.x}, ${low.y}, ${low.z}) のそばへ行けません（${route?.code ?? '不明'}）`)
+    }
+  }
   // Below the entrance and outside the mine (a pit the gathering dug, a cave): every way on from here is a surface
   // approach, so the shared way up runs first (the expedition's `climbUp`, dragon-rise.js: own tunnel, a walk to
   // the open sky, or straight up; nothing under the open sky). Live 2026-11-24 16:35:53 JST: from the bottom of
@@ -400,6 +426,26 @@ async function enterMine(ctx,branch){
     if (flanked) return flanked
   }
   return built
+}
+
+// The highest received rung when the ladder stops 2+ below the shaft's top, and a stand beside it: { x, y, z } or null.
+function lowLadderEntry (ctx, shaft) {
+  if (!shaft?.ladder || !Number.isFinite(shaft.topY)) return null
+  const rung = y => at(ctx, { x: shaft.ladder.x, y, z: shaft.ladder.z })
+  if (rung(shaft.topY - 1)?.name === 'minecraft:ladder' || rung(shaft.topY)?.name === 'minecraft:ladder') return null
+  let top = null
+  for (let y = shaft.topY - 2; y >= shaft.topY - 12 && y > shaft.bottomY; y--) {
+    const b = rung(y)
+    if (b?.known !== true) return null
+    if (b.name === 'minecraft:ladder') { top = y; break }
+    if (!open(b)) return null
+  }
+  if (top === null || !open(rung(top + 1))) return null
+  for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    const c = { x: shaft.ladder.x + dx, y: top, z: shaft.ladder.z + dz }
+    if (solid(at(ctx, { ...c, y: top - 1 })) && open(at(ctx, c)) && open(at(ctx, { ...c, y: top + 1 }))) return c
+  }
+  return null
 }
 
 function layerStands(ctx,plan,layer){
@@ -686,8 +732,9 @@ async function reachLayer(ctx,branch,layer){
   else {
     const entered=await enterMine(ctx,branch)
     if(!received(entered))return entered
-    const stand=topStand(plan)
-    if(!feetAt(ctx,stand)){const out=await walkCell(ctx,branch,stand,'mine_entry');if(!received(out))return out}
+    const stand=topStand(plan),low=lowLadderEntry(ctx,plan.shaft),f=ctx.getFeet()
+    const atLow=low && f && Math.floor(f.x)===low.x && Math.floor(f.z)===low.z && Math.abs(f.y-low.y)<0.6
+    if(!atLow && !feetAt(ctx,stand)){const out=await walkCell(ctx,branch,stand,'mine_entry');if(!received(out))return out}
     // From the top, a ladder broken in the middle (a rung received as air) refuses the climb with no end; the shaft
     // work re-places missing rungs (or asks for ladders), then the climb is tried again (live 2026-11-29 12:52-14:03 JST,
     // the rung at Y65 gone: every supply and stock visit stopped at the entrance with LADDER_CONTINUITY_UNCONFIRMED).

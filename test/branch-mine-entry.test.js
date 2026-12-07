@@ -168,3 +168,31 @@ test('an entrance whose floor was dug away is filled back before the walk onto i
   assert.deepEqual(places[0], { x: 16, y: 63, z: 0 }, JSON.stringify({ out, places }))
   assert.equal(out.serverConfirmed, true, JSON.stringify(out))
 })
+
+test('a worn shaft top is entered from beside its highest rung (live 2026-12-07 13:26 JST)', async () => {
+  const to = { x: 16.5, y: 64, z: 0.5 }
+  const branch = { plan: { shaft: { columns: [{ x: 18, z: 0 }, { x: 18, z: 1 }], ladder: { x: 18, z: 0 }, topY: 64, bottomY: 0, approach: to } } }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  let feet = { x: 16.5, y: 61, z: 2.5 }
+  const getBlock = (x, y, z) => {
+    if (x === 18 && z === 0 && y >= 1 && y <= 61) return { known: true, name: 'minecraft:ladder', boundingBox: 'empty' }
+    const ground = y <= 60
+    return { known: true, name: ground ? 'minecraft:stone' : 'minecraft:air', boundingBox: ground ? 'block' : 'empty' }
+  }
+  const walks = [], logs = []
+  const ok = async () => ({ status: 'completed', serverConfirmed: true })
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items: [] }) },
+    getFeet: () => feet, getBlock, cancelled: () => false, saveMine: async () => true,
+    hands: { feet: () => feet, block: getBlock, approach: async () => false,
+      walk: async target => { walks.push(target); feet = { ...target }; return true } },
+    log: line => logs.push(line),
+    minePorts: { confirmPosition: ok, observe: ok, walk: async target => { if (getBlock(Math.floor(target.x), Math.floor(target.y) - 1, Math.floor(target.z)).boundingBox !== 'block') return { status: 'blocked', code: 'MINE_WALK_REFUSED' }; feet = { ...target }; return { status: 'completed', serverConfirmed: true } } }
+  }
+  let out
+  for (let i = 0; i < 6 && out?.code !== 'MINE_LOW_TOP' && out?.code !== 'MINE_INSIDE'; i++) out = await enterMine(ctx, branch)
+  assert.ok(['MINE_LOW_TOP', 'MINE_INSIDE'].includes(out?.code), JSON.stringify({ out, feet, logs, walks }))
+  assert.equal(Math.floor(feet.y), 61)
+  assert.equal(Math.abs(Math.floor(feet.x) - 18) + Math.abs(Math.floor(feet.z) - 0), 1, 'beside the highest rung')
+})
