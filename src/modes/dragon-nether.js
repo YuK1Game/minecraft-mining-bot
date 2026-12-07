@@ -153,7 +153,9 @@ async function hunt (ctx, n) {
   const drops = actors.filter(a => a.kind === 'item' && ['blaze_rod', 'nether_wart', 'soul_sand', 'magma_cream'].some(name => a.name === 'minecraft:' + name))
   const enemies = actors.filter(a => a.kind !== 'item')
   if (n.firstReturned && !n.brewed && potion(ctx) > 0) n.brewed = true
-  if (ctx.runtime.raw().health <= 12 || safetyFood(ctx) < 8 || !count(ctx, 'arrow') ||
+  // No arrows is no reason to turn back: the kit may come without them when feathers and flint are not at hand
+  // (dragon-supplies.js `arrowStock`), and the sword answers a blaze that comes close.
+  if (ctx.runtime.raw().health <= 12 || safetyFood(ctx) < 8 ||
       enemies.some(a => /wither_skeleton|piglin_brute/.test(a.entityType) && a.distance < 5)) {
     n.returning = 'supplies'
     return pending('体力・補給・接敵状況から退路へ戻ります')
@@ -194,7 +196,7 @@ async function hunt (ctx, n) {
       return pending('受信した耐火効果を確認しています')
     }
     // Leave other hostiles to the regular defensive combat mode.
-    const weapon = target.distance <= 3 ? 'melee' : 'bow'
+    const weapon = target.distance <= 3 || !hasBow ? 'melee' : 'bow'
     if (live(ctx)) {
       try {
         const result = await ctx.runtime.expeditionStrike(target, weapon, { signal: ctx.signal })

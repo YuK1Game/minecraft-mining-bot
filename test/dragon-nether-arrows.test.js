@@ -1,0 +1,32 @@
+'use strict'
+
+// Arrows for the nether are made only from feathers and flint already at hand or banked in a mine
+// (src/modes/dragon-supplies.js `arrowStock`). Live 2026-12-07 15:34-15:46 JST: feather 1, flint 0, gravel 0,
+// 「arrow を準備しています（0/32）」; the Bot walked the surface for gravel among zombies, a skeleton and a creeper and
+// died at (15315, 73, 11422).
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { createDragonSupplies } = require('../src/modes/dragon-supplies')
+
+const full = name => 'minecraft:' + name
+function supplies (extra = []) {
+  const items = [['golden_boots', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', 32], ['cobblestone', 128], ['feather', 1], ...extra]
+    .map(([name, count], slot) => ({ slot, name: full(name), count }))
+  const lines = [], shared = { playerChestMemory: { seen: new Map() } }
+  const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: [] }) },
+    getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared, memory: { early: {} }, log: line => lines.push(line) }
+  return { s: createDragonSupplies(ctx), lines }
+}
+
+test('with a feather but no flint or gravel anywhere, the nether kit does not wait for arrows', async () => {
+  const { s, lines } = supplies()
+  const out = await s.prepare('nether')
+  assert.equal(out.done, true, out.reason)
+  assert.ok(lines.some(line => /ネザー用の矢は材料/.test(line)), lines.join('\n'))
+})
+
+test('with a feather and gravel in the bag, arrows are still made', async () => {
+  const { s } = supplies([['gravel', 4]])
+  const out = await s.prepare('nether').catch(error => ({ error }))
+  assert.notEqual(out.done, true, 'the kit is not done while arrows can be made')
+})

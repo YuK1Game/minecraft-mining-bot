@@ -755,6 +755,13 @@ function createDragonSupplies (ctx) {
   }
 
   const brewing = createDragonBrewing(ctx, { rows, acquire, station, fill, sleep })
+  // Arrows for the nether are made only from feathers and flint (or gravel to sift) already in the bag or banked in a
+  // mine. With feather 1 and no flint the Bot walked the surface for gravel among zombies, a skeleton and a creeper and
+  // died (live 2026-12-07 15:34-15:46 JST, 「arrow を準備しています（0/32）」, death at 15315,73,11422); 32 arrows
+  // also needed seven more feathers from chickens. The nether entry and the blaze search do not wait for that.
+  const stored = name => { try { return held(name) + (mining.storedInMines?.(ctx, name) ?? 0) } catch { return held(name) } }
+  const arrowStock = () => stored('feather') > 0 && stored('flint') + stored('gravel') > 0
+  const saidOnce = line => { if (ctx.shared.netherArrowSaid !== line) { ctx.shared.netherArrowSaid = line; ctx.log?.('プレイヤーモード: ' + line) } }
   async function prepare (kind) {
     if (!getInventory() || cancelled()) return pending('遠征用の持ち物の受信を待ちます。')
     const kit = kind === 'nether' ? nether
@@ -769,6 +776,7 @@ function createDragonSupplies (ctx) {
       const equipped = count(name, worn()), carried = held(name)
       if (equipped + carried >= need) continue
       if (filled[kind] && TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.75)) continue
+      if (kind === 'nether' && name === 'arrow' && !arrowStock()) { saidOnce('ネザー用の矢は材料（feather・flint）が手元と採掘場にないため、今ある ' + carried + ' 本で進みます。'); continue }
       delete filled[kind]
       return { ...await acquire(name, need - equipped), done: false }
     }
