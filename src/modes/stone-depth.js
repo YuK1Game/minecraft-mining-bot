@@ -13,16 +13,16 @@
 const DEPTH = 5, NEAR_M = 32, IDLE_MS = 10 * 60000
 
 // The lowest y a stone may be taken at, from where the Bot stands now. The record is in `shared`, so a reload keeps it.
-function stoneFloor (ctx, { now = ctx.now ?? Date.now } = {}) {
+function stoneFloor (ctx, { now = ctx.now ?? Date.now, update = true } = {}) {
   const feet = ctx.getFeet?.()
   if (!feet || ![feet.x, feet.y, feet.z].every(Number.isFinite)) return -Infinity
   const at = now(), x = Math.floor(feet.x), y = Math.floor(feet.y + 0.001), z = Math.floor(feet.z)
   const dimension = ctx.runtime?.raw?.().dimension ?? null
-  let top = ctx.shared.stoneGatherTop
+  let top = ctx.shared?.stoneGatherTop
   // Another place, another dimension or another errand: counted from here again.
   if (!top || top.dimension !== dimension || Math.hypot(top.x - x, top.z - z) > NEAR_M || at - top.at > IDLE_MS) top = { x, y, z, dimension, at }
   top = { ...top, y: Math.max(top.y, y), at }
-  ctx.shared.stoneGatherTop = top
+  if (update && ctx.shared) ctx.shared.stoneGatherTop = top
   return top.y - DEPTH
 }
 

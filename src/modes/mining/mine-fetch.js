@@ -42,7 +42,7 @@ function storedLayer (ctx, branch, name) {
   return best
 }
 
-function mineCandidates (ctx) {
+function mineCandidates (ctx, { excludeBranch = false } = {}) {
   const mine = ctx.memory?.early?.mine
   if (!mine) return []
   const raw = ctx.runtime?.mineState?.() ?? ctx.runtime?.raw?.()
@@ -51,7 +51,7 @@ function mineCandidates (ctx) {
   const seenIds = new Set()
   const branch = mine.branch
   if (branch?.plan && !branch.retiring && Array.isArray(branch.plan.storage)) {
-    out.push({ mine: branch, isBranch: true })
+    if (!excludeBranch) out.push({ mine: branch, isBranch: true })
     if (branch.plan.id) seenIds.add(branch.plan.id)
   }
   for (const site of mine.sites ?? []) {
@@ -68,14 +68,14 @@ function mineCandidates (ctx) {
   return out
 }
 
-function storedTargets (ctx, name) {
+function storedTargets (ctx, name, { excludeBranch = false } = {}) {
   const seen = ctx.shared?.playerChestMemory?.seen
   if (!seen) return []
   try { ctx.shared.playerChestMemory.ensure?.() } catch { /* read back on the next look */ }
   const item = bare(name)
   const feet = ctx.getFeet?.()
   const out = []
-  for (const { mine, isBranch } of mineCandidates(ctx)) {
+  for (const { mine, isBranch } of mineCandidates(ctx, { excludeBranch })) {
     const approach = mine.plan.shaft?.approach
     const distance = feet && approach ? Math.hypot(approach.x - feet.x, approach.z - feet.z) : 0
     const inside = insideMine(ctx, mine)
@@ -109,7 +109,7 @@ function markChecked (ctx, targetMine, isBranch, tripKey) {
 }
 
 // A step of the trip, or null when no mine holds it (or it was read already, or the active mine is busy).
-async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
+async function fetchMine (ctx, { name, target, prepare, enter, excludeBranch = false } = {}) {
   name = bare(name)
   const branch = ctx.memory?.early?.mine?.branch
   if (!ctx.minePorts?.storage?.withdraw || ctx.runtime.raw()?.dimension !== 'overworld') return null
@@ -117,7 +117,9 @@ async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
   // Never while the mine works a vein, a section or a sweep of its own. An order left open is no bar: a coal order met
   // (coal 1/1) but never marked delivered kept the trip from the 8 gravel in the upper room while the arrows waited on
   // flint (live 2026-12-05 13:36-13:43 JST, request {coal, targetHeld 1} with no delivered).
-  if (branch && (branch.vein || branch.segmentTask || request?.sweep === true && request.delivered !== true)) return null
+  // When excludeBranch is set (called during mine-supplies for an active mine), archived sites may still supply
+  // materials even while a segmentTask is open, without recursing into the active mine's prepare().
+  if (branch && (branch.vein || (!excludeBranch && branch.segmentTask) || request?.sweep === true && request.delivered !== true)) return null
   let trip = ctx.shared?.mineFetch
   const activeMine = trip?.mine ?? branch
   if (countOf(ctx, name) >= target || trip?.done === true) {
@@ -130,7 +132,7 @@ async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
     trip = null
     if (countOf(ctx, name) >= target) return null
   }
-  const candidates = storedTargets(ctx, name)
+  const candidates = storedTargets(ctx, name, { excludeBranch })
   const found = candidates.find(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer)))
   if (!found) return null
   const { mine: targetMine, isBranch, layer } = found
@@ -170,6 +172,10 @@ async function fetchMine (ctx, { name, target, prepare, enter } = {}) {
       const shaft = await ensureShaft(ctx, targetMine, layer)
       if (!received(shaft)) return pending('縦坑のはしごを確かめます。', shaft)
     } else {
+      if (branch && branch !== targetMine && insideMine(ctx, branch)) {
+        const left = await leaveMine(ctx, branch)
+        if (!received(left)) return pending(`ほかの採掘場へ ${name} を取りに行くため、現在の採掘場から地上へ戻ります。`, left)
+      }
       const entered = await enterMine(ctx, targetMine)
       if (!received(entered)) return failRetired('過去の採掘場へ入ります。', entered)
     }

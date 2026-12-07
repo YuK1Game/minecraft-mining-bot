@@ -255,7 +255,8 @@ function createMineSupplies (ctx, actions, storage) {
     // Only unopened deficits are withdrawn, and an existing supply pair is
     // physically read again. Stored estimates never masquerade as inventory.
     const deficits = Object.fromEntries(Object.entries(needs).map(([name, n]) => [name, Math.max(0, n - have(name))]).filter(([, n]) => n > 0))
-    if (Object.keys(deficits).length && plan.storage.find(room=>room.layer===id)?.pairs.some(pair=>branch.storage?.pairs?.[pair.id])) {
+    const fetchingOtherMine = !!ctx.shared?.mineFetch?.mine && ctx.shared.mineFetch.mine !== branch
+    if (!fetchingOtherMine && Object.keys(deficits).length && plan.storage.find(room=>room.layer===id)?.pairs.some(pair=>branch.storage?.pairs?.[pair.id])) {
       const out = await takeSupplies(ctx, branch, id, needs, storage)
       // The supply room behind a broken ladder: the ladders are made up here first (the shaft asks for them).
       if (!confirmed(out) && out?.code !== 'MINE_LADDER_SUPPLY') return out

@@ -669,4 +669,4 @@ async function releaseRetained(ctx,branch,destination){
   return null
 }
 
-module.exports={sweepMine:ctx=>require('./mine-sweep').sweepMine(ctx,{prepare,enter:enterRepairing}),fetchMine:(ctx,{name,target})=>require('./mine-fetch').fetchMine(ctx,{name,target,prepare,enter:enterRepairing}),descendMine:(ctx,{why}={})=>require('./mine-descend').descendMine(ctx,{why,prepare,enter:enterRepairing}),layerOf,hazardRefusal,requestMine,createBranchMine:ctx=>({request:request=>requestMine(ctx,request)}),MINERALS,enabled,layerFor,beforeSurfaceSupply,finishMineWork,minePackRoom,stepLayer,remainingPickBlock}
+module.exports={sweepMine:ctx=>require('./mine-sweep').sweepMine(ctx,{prepare,enter:enterRepairing}),fetchMine:(ctx,{name,target,excludeBranch=false})=>require('./mine-fetch').fetchMine(ctx,{name,target,excludeBranch,prepare,enter:enterRepairing}),descendMine:(ctx,{why}={})=>require('./mine-descend').descendMine(ctx,{why,prepare,enter:enterRepairing}),layerOf,hazardRefusal,requestMine,createBranchMine:ctx=>({request:request=>requestMine(ctx,request)}),MINERALS,enabled,layerFor,beforeSurfaceSupply,finishMineWork,minePackRoom,stepLayer,remainingPickBlock}

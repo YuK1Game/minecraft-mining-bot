@@ -70,10 +70,20 @@ function findCells (ctx, test, radius = 12, height = 5) {
 function inView (ctx, name) {
   const re = SOURCES[name]
   if (!re) return []
-  const rested = cellRest(ctx.shared, ctx.runtime?.raw?.().dimension, { now: ctx.now })
+  const dimension = ctx.runtime?.raw?.().dimension
+  const rested = cellRest(ctx.shared, dimension, { now: ctx.now })
   const taken = unavailable(ctx)
-  return findCells(ctx, (b, p) => re.test(bare(b.name)) && !rested.resting(p) && !taken(b, p) &&
+  const floor = name === 'cobblestone' && dimension === 'overworld' ? stoneFloor(ctx, { update: false }) : -Infinity
+  const found = findCells(ctx, (b, p) => re.test(bare(b.name)) && !rested.resting(p) && !taken(b, p) && p.y >= floor &&
     (name === 'log' ? exposedLog(ctx, p) : name === 'obsidian' ? classifyObsidian(ctx.getBlock, p).eligible : !NEEDS_FACE.has(name) || exposedStone(ctx, p)))
+  if (name !== 'cobblestone') return found
+  // Only stones with a stand that can mine and collect them count as in view: cliff/shaft-wall stones with no stand
+  // were skipped by collect() yet cancelled roam()'s long trip at once as 「探していたものが見つかった」 every 8 s
+  // (live 2026-12-07 10:27 JST, shaft entrance (15318,101,11382), cobblestone 40/88).
+  const feet = ctx.getFeet?.()
+  const takeable = p => (canCollectBrokenStone(ctx.getBlock, p, feet) && typeof ctx.hands?.canMine === 'function' && ctx.hands.canMine(p)) ||
+    hasStoneStand(ctx, p, STONE_HEIGHTS, { forPickup: true })
+  return found.slice(0, STONE_LOOK).filter(takeable)
 }
 
 // `avoid`: cells no hop of the walk ends in (the inside of the house, for wood: house/house-outdoors.js).
@@ -203,7 +213,11 @@ async function explore (ctx, resource) {
   const step = state.supplySearch ??= {}
   const overworld = ctx.runtime.raw().dimension === 'overworld'
   const wood = resource === 'log' && overworld
-  const visible = () => inView(ctx, resource).length > 0 || mobInView(ctx, resource)
+  // Ignore blocks already in view when leaving: collect() just failed to take them here, so stopping the long trip
+  // on the same cells would cancel it at once in a tight loop.
+  const cellId = p => `${p.x},${p.y},${p.z}`
+  const already = new Set(inView(ctx, resource).map(cellId))
+  const visible = () => inView(ctx, resource).some(p => !already.has(cellId(p))) || mobInView(ctx, resource)
   const findSource = wood
     ? () => receivedWoodDestination(ctx, feet)
     : (overworld && SOURCES[resource] && !Object.hasOwn(DEPTH, resource) && resource !== 'cobblestone'

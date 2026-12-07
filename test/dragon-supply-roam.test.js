@@ -130,3 +130,28 @@ test('protected logs at home do not cancel travel as though wood had been found'
   assert.equal(h.trips.length, 1)
   assert.equal(h.trips[0].until, false)
 })
+
+test('unstandable or below-floor cliff stone is excluded from cobblestone inView and does not cancel roam immediately', async () => {
+  const trips = [], lines = []
+  let feet = { x: 0.5, y: 101, z: 0.5 }
+  const ctx = {
+    memory: { early: {} },
+    shared: { stoneGatherTop: { x: 0, y: 101, z: 0, dimension: 'overworld', at: Date.now() } },
+    log: line => lines.push(line),
+    cancelled: () => false,
+    runtime: { raw: () => ({ dimension: 'overworld' }) },
+    getFeet: () => feet,
+    getBlock: (x, y, z) => {
+      // Standing on a 1x1 perch at (0, 100, 0) with exposed cliff stone at x=4 (y=101..104) and below stoneFloor (y=94).
+      if (x === 0 && y === 100 && z === 0) return { known: true, name: 'minecraft:dirt', boundingBox: 'block', extra: [] }
+      if (x === 4 && z === 0 && (y >= 101 && y <= 104 || y === 94)) return { known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [] }
+      return { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+    },
+    hands: { approach: async () => false, canMine: () => false },
+    travelTo: async (input, options) => { trips.push({ input, until: options.until() }); return true }
+  }
+  assert.deepEqual(inView(ctx, 'cobblestone'), [])
+  for (let i = 0; i < MISSES; i++) await explore(ctx, 'cobblestone')
+  assert.equal(trips.length, 1)
+  assert.equal(trips[0].until, false)
+})

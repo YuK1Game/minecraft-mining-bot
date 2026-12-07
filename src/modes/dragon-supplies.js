@@ -418,6 +418,11 @@ function createDragonSupplies (ctx) {
     const plannedMining = mining.enabled(ctx) && runtime.raw().dimension === 'overworld' && mining.MINERALS.has(name) &&
       (name !== 'cobblestone' || (ctx.waterguardGather === true || openCobbleOrder) && stoneMine && !ctx.mineSupplyWork && !makingSword)
     if (held(name) >= target) {
+      const activeFetch = ctx.shared?.mineFetch
+      if (activeFetch && activeFetch.name === name && activeFetch.mine && mining.enabled(ctx) && insideMine(ctx, activeFetch.mine)) {
+        const exited = await mining.fetchMine(ctx, { name, target, excludeBranch: ctx.mineSupplyWork === true })
+        if (exited) return exited
+      }
       if (plannedMining && ctx.memory?.early?.mine?.branch?.request?.resource === name) return mining.requestMine(ctx, { resource: name, targetHeld: target })
       return done(name + ' を持ち物で確認しました。')
     }
@@ -429,11 +434,14 @@ function createDragonSupplies (ctx) {
     // Any item banked in a mine's storage room (active or retired) or a farther/single home chest is taken before
     // crafting or gathering (owner 2026-12-02 / 2026-12-05). Common surface materials (wood, stone, sand) only fall
     // back to deep mine rooms or far home chests when none are in view nearby.
-    const canMineFetch = mining.enabled(ctx) && !ctx.mineSupplyWork && !makingSword && !makingDigger && !plannedMining &&
+    // During mineSupplyWork, archived mine sites are still eligible (excludeBranch: true) without recursing into
+    // the active mine's own prepare().
+    const excludeBranch = ctx.mineSupplyWork === true
+    const canMineFetch = mining.enabled(ctx) && !makingSword && !makingDigger && !plannedMining &&
       name !== 'food' && name !== 'water_bucket'
     if (!COMMON_SURFACE.has(name)) {
       if (canMineFetch) {
-        const fetched = await mining.fetchMine(ctx, { name, target })
+        const fetched = await mining.fetchMine(ctx, { name, target, excludeBranch })
         if (fetched) return fetched
       }
       const farStocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true })
@@ -618,10 +626,11 @@ function createDragonSupplies (ctx) {
     }
     else if (SOURCES[name] || MOBS[name]) {
       // If a common surface material (log, stone, sand) is not in view nearby, still check mine rooms and far/single
-      // home chests before roaming.
-      if (COMMON_SURFACE.has(name) && inView(ctx, name).length === 0) {
+      // home chests before roaming. Keep an in-progress mineFetch going even if blocks appear in view underground.
+      const continuingFetch = ctx.shared?.mineFetch?.name === name
+      if (COMMON_SURFACE.has(name) && (continuingFetch || inView(ctx, name).length === 0)) {
         if (canMineFetch) {
-          const fetched = await mining.fetchMine(ctx, { name, target })
+          const fetched = await mining.fetchMine(ctx, { name, target, excludeBranch })
           if (fetched) return fetched
         }
         const farStocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true })

@@ -68,3 +68,23 @@ test('string banked in a frozen archived mine site is fetched without mutating i
   assert.equal(insideMine(w.ctx,archived),false,'back on the surface from archived site')
   assert.equal(Object.hasOwn(archived,'intent'),false,'archived site stayed frozen and untouched')
 })
+
+test('excludeBranch fetches cobblestone from an archived site without touching the active branch',async t=>{
+  const {compactSite}=require('../src/modes/mining/mine-sites')
+  const {freeze}=require('../src/common/checkpoint-parts')
+  const w=createMineWorld(t);await upper(w)
+  const pair=w.plan.storage.find(r=>r.layer==='upper').pairs.find(p=>w.branch.storage?.pairs?.[p.id])
+  w.boxes.set(pair.id,slots('cobblestone',64))
+  const p=pair.positions[0]
+  w.ctx.shared.playerChestMemory={seen:new Map([[`${p.x},${p.y},${p.z}`,slots('cobblestone',64)]])}
+  const archived=freeze(compactSite(w.branch))
+  w.ctx.memory.early.mine.sites=freeze([archived])
+  // Simulate another active branch with an open segmentTask; excludeBranch skips it and uses the archived site.
+  w.ctx.memory.early.mine.branch={plan:{...w.plan,id:'other-active-mine'},shaft:{depth:w.plan.shaft.topY},storage:{pairs:{}},segmentTask:{layer:'lower',stepId:'x',cursor:0}}
+  const before=held(w,'cobblestone')
+  let out=null
+  for(let i=0;i<60;i++){out=await fetchMine(w.ctx,{name:'cobblestone',target:before+48,excludeBranch:true});if(out?.result?.code==='MINE_FETCH_DONE' || !out)break}
+  assert.equal(out?.result?.code,'MINE_FETCH_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
+  assert.ok(held(w,'cobblestone')>=before+48)
+  assert.equal(insideMine(w.ctx,archived),false,'back on the surface from archived site')
+})
