@@ -792,7 +792,10 @@ async function leaveTopRung(ctx,branch){
   if(!onTopRung(ctx,branch))return null
   const floored=await repairTopFloor(ctx,branch)
   if(floored && !received(floored))return floored
-  return climb(ctx,branch,topStand(branch.plan))
+  // The top rung itself gone (ladder up to Y100 of topY 101, its wall at Y101 air too): the climb onto the landing
+  // was refused LADDER_CONTINUITY_UNCONFIRMED with no end (live 2026-12-07 16:32-16:42 JST, site afb64709). The
+  // missing rungs are put back first, as on any climb (climbRepairing).
+  return climbRepairing(ctx,branch,null,topStand(branch.plan))
 }
 
 async function leaveMine(ctx,branch){

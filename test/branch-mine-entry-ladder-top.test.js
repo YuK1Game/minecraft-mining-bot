@@ -238,3 +238,44 @@ test('the top rung of a retired mine is left too, while the current mine is anot
   assert.deepEqual(order, [['place', 100, true], ['ladder', 101], ['table']], 'off the rung, then the table: ' + JSON.stringify(order))
   assert.deepEqual(feet, plan.shaft.topLanding)
 })
+
+test('with the top rung and its wall gone, they are put back before the climb onto the landing', async () => {
+  const { leaveTopRung } = require('../src/modes/mining/mine-route')
+  const plan = { id: 'rung-gone', shaft: { ...shaft, bottomY: 90,
+    ladder: { x: 15318, z: 11382, face: 3, support: { x: 15318, z: 11381 } }, landings: [], topLanding: { x: 15319.5, y: 101, z: 11382.5 } } }
+  const branch = { plan, shaft: { depth: 90, landings: {} }, progress: {} }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  const placed = new Map(), k = p => `${p.x},${p.y},${p.z}`
+  // Live 2026-12-07 16:20 JST (RC /blocks): ladder Y99-100 only, (15318, 101, 11382) and its wall (15318, 101, 11381) air.
+  const terrain = (x, y, z) => {
+    const put = placed.get(k({ x, y, z }))
+    if (put) return put === 'minecraft:ladder' ? b('ladder', { facing_direction: 3 }, 'empty') : b(put.replace('minecraft:', ''))
+    if (x === 15319 && y === 100 && z === 11382) return b('air', {}, 'empty')
+    if (x === 15318 && y === 101 && (z === 11382 || z === 11381)) return b('air', {}, 'empty')
+    if (x === 15318 && z === 11382 && y >= 90 && y <= 100) return b('ladder', { facing_direction: 3 }, 'empty')
+    return world(x, y, z)
+  }
+  let feet = { x: 15318.7, y: 100.83, z: 11382.49 }
+  const order = []
+  const receipt = async () => ({ status: 'completed', serverConfirmed: true })
+  const items = [{ slot: 0, name: 'minecraft:cobbled_deepslate', count: 48 }, { slot: 1, name: 'minecraft:ladder', count: 4 }]
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items }) },
+    getFeet: () => feet, getBlock: terrain, cancelled: () => false, saveMine: async () => true, shared: {}, log: () => {},
+    hands: { feet: () => feet, block: terrain, approach: async () => false, walk: async target => { feet = target; return true } },
+    minePorts: {
+      confirmPosition: receipt, walk: async target => { order.push(['walk']); feet = target; return receipt() },
+      place: async request => { order.push(['place', request.name?.replace('minecraft:', ''), request.position.x, request.position.y, request.position.z]); placed.set(k(request.position), request.name ?? 'minecraft:cobbled_deepslate'); return receipt() },
+      ladderMove: async ({ to }) => {
+        if (terrain(15318, 101, 11382).name !== 'minecraft:ladder') { order.push(['ladder-refused']); return { status: 'blocked', code: 'LADDER_CONTINUITY_UNCONFIRMED' } }
+        order.push(['ladder', to.y]); feet = { ...to }; return receipt()
+      },
+      observe: async () => ({ status: 'blocked', code: 'TERRAIN_UNKNOWN' })
+    }
+  }
+  let out = null
+  for (let i = 0; i < 12 && !(out?.serverConfirmed && feet.y === 101); i++) out = await leaveTopRung(ctx, branch) ?? out
+  assert.ok(order.some(([kind, name, x, y, z]) => kind === 'place' && name === 'ladder' && x === 15318 && y === 101 && z === 11382), JSON.stringify(order))
+  assert.deepEqual(feet, plan.shaft.topLanding, JSON.stringify(order))
+})
