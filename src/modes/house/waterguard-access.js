@@ -7,7 +7,7 @@ const starter = require('./waterguard-starter-blueprint')
 const starterAccess = require('./waterguard-starter-access')
 const { low } = require('../low-block')
 const { hingedDoorShape } = require('../../movement/iron-door-shape')
-const { BUTTON } = require('./door-button-fix')
+const { BUTTON, buttonFixer } = require('./door-button-fix')
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const DELTA = { east: [1, 0], west: [-1, 0], south: [0, 1], north: [0, -1] }
 const DOOR_PANEL_WIDTH = 3 / 16
@@ -214,8 +214,9 @@ async function crossDoor (ctx, door, other, entering) {
       // A button of another kind in the drawn cell opens the iron door too (door-button-fix.js puts back a wooden one).
       const pressable = button => !!button && (model.standing(button, ctx.getBlock) || BUTTON.test(read(ctx.getBlock, button.position)?.name ?? ''))
       // This side's button knocked off (a creeper, live 2026-12-07 22:50 JST): put one back before giving up.
-      if (!shutIn && door.buttons[index] && !pressable(door.buttons[index]) && typeof ctx.fixButton === 'function' && !ctx.aborted()) {
-        try { await ctx.fixButton(door.buttons[index]) } catch { /* reported as missing below */ }
+      const fix = typeof ctx.fixButton === 'function' ? ctx.fixButton : buttonFixer()
+      if (!shutIn && door.buttons[index] && !pressable(door.buttons[index]) && typeof fix === 'function' && !ctx.aborted()) {
+        try { await fix(door.buttons[index]) } catch { /* reported as missing below */ }
       }
       const buttons = shutIn ? [door.buttons[index], door.buttons[1 - index]].filter(pressable) : [door.buttons[index]]
       if (!buttons.length || !pressable(buttons[0])) return fail('ボタンがありません')

@@ -4,7 +4,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { waterguardWorld, received } = require('./helpers/waterguard-world')
 const { accessLayout, crossWaterguard, doorState, waterguardInside } = require('../src/modes/house/waterguard-access')
-const { createButtonFix } = require('../src/modes/house/door-button-fix')
+const { createButtonFix, setButtonFixer } = require('../src/modes/house/door-button-fix')
 
 // Live 2026-12-07 22:50 JST: the outer door's outside button (button-3) was knocked off its cobblestone, and the Bot
 // stood outside 「外扉を入る向きに通れません（ボタンがありません）」 with oak planks 2 and no stone button.
@@ -75,10 +75,11 @@ test('entering with the outside button gone: the crossing puts one back, presses
       const door = [layout.inner, layout.outer].find(d => d.buttons.some(b => world.key(b.position) === world.key(options.position)))
       world.setOpen(door.step, true); pending.push({ door, until: clock + 1000 })
       return { status: 'completed' }
-    },
-    fixButton: step => f.fix(step)
+    }
   }
-  assert.equal(await crossWaterguard(args), true)
+  // No fixer passed in: the crossings to the furnace and the chests call crossWaterguard directly (live 23:33 JST).
+  setButtonFixer(step => f.fix(step))
+  try { assert.equal(await crossWaterguard(args), true) } finally { setButtonFixer(null) }
   assert.ok(waterguardInside(world.origin, feet))
   assert.deepEqual(clicks[0], f.button.position)
   assert.equal(doorState(world.getBlock, layout.outer.step), 'closed')

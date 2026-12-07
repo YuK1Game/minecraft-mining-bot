@@ -253,7 +253,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   })
   // Underground, a torch every eight blocks (player-torch.js).
   // The finished house's door, opened by an ordinary click before going in (house/house-door.js).
-  const houseDoor = (options = {}) => routedHouse()?.origin ? openDoor({ origin: routedHouse().origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), useDoor: target => operations.interactions.useDoor(target), useBlock: hands.useBlock, ladderMove: request => runtime.mineLadderMove(request), reconcileOrigin: () => require('./house/crossing-origin').reconcileCrossingOrigin(runtime, { log }), aborted: disposed, fixButton: step => require('./house/door-button-fix').createButtonFix({ operations, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: chestPack, craftSmall: storagePorts.craftSmall, log })(step), ...options, walk: (target, walkOptions) => walkOptions ? hands.walk(target, walkOptions) : hands.walk(target), getFeet: feetNow, reach: () => toEntrance({ origin: routedHouse().origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getFeet: feetNow, hands, build: buildWalk, aborted: disposed }), log }) : Promise.resolve(true)
+  const houseDoor = (options = {}) => routedHouse()?.origin ? openDoor({ origin: routedHouse().origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), useDoor: target => operations.interactions.useDoor(target), useBlock: hands.useBlock, ladderMove: request => runtime.mineLadderMove(request), reconcileOrigin: () => require('./house/crossing-origin').reconcileCrossingOrigin(runtime, { log }), aborted: disposed, ...options, walk: (target, walkOptions) => walkOptions ? hands.walk(target, walkOptions) : hands.walk(target), getFeet: feetNow, reach: () => toEntrance({ origin: routedHouse().origin, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getFeet: feetNow, hands, build: buildWalk, aborted: disposed }), log }) : Promise.resolve(true)
   const feetNow = () => { const position = where(); return position ? { x: position.x, y: position.y - 1.62, z: position.z } : null }
   const torch = createPlayerTorch({
     getMode: control.get, shared, log, disposed, getFeet: feetNow,
@@ -283,6 +283,8 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   shared.scaffoldLedger = require('./scaffold-ledger').createScaffoldLedger({ root, state: () => runtime.raw(), log })
   const chestPack = require('./chest-pack').createChestPack({ uncertain: () => !!shared.inventoryUncertain, rawItem: slot => runtime.mainSlot(slot), inventory: () => runtime.inventory() })
   const storagePorts = createStoragePorts({ operations, disposed, held: () => runtime.combatOwns?.() === true, getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: chestPack, memory: shared.playerChestMemory ??= { seen: new Map() } })
+  // Every door crossing (furnace, chests, build, mode) puts back a knocked-off button with these hands (door-button-fix.js).
+  require('./house/door-button-fix').setButtonFixer(step => disposed() ? false : require('./house/door-button-fix').createButtonFix({ operations, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: chestPack, craftSmall: storagePorts.craftSmall, log })(step))
   const storage = createPlayerStorage({
     file: path.join(root, '.local', 'player-chest-pairs.json'), write: writeDurableJson, worldScope: () => stationWorldScope(runtime.raw()),
     fieldChests,

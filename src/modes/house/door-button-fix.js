@@ -40,25 +40,36 @@ function createButtonFix ({ operations, getBlock, getInventory, craftSmall, log 
   return async function fixButton (step) {
     const at = step?.position, support = step?.support
     const face = FACES[support?.face]
-    if (!at || !support?.position || face == null) return false
+    // Each refusal says why in the log: the first deploy put nothing back and said nothing (live 2026-12-07 23:33 JST).
+    const no = why => { log(`プレイヤーモード: 扉のボタン${at ? ` (${at.x}, ${at.y}, ${at.z})` : ''} を付け直せません（${why}）`); return false }
+    if (!at || !support?.position || face == null) return no('設計の支えがありません')
     const here = read(at)
     if (here?.known === true && BUTTON.test(here.name ?? '')) return true
     const wall = read(support.position)
-    if (here?.known !== true || !AIR.test(here.name ?? '') || wall?.known !== true || wall.boundingBox !== 'block') return false
+    if (here?.known !== true || !AIR.test(here.name ?? '')) return no(`ボタンの場所が ${here?.known === true ? here.name : '未受信'}`)
+    if (wall?.known !== true || wall.boundingBox !== 'block') return no(`支えが ${wall?.known === true ? wall.name : '未受信'}`)
     const [dx, dy, dz] = DELTA[face]
-    if (support.position.x + dx !== at.x || support.position.y + dy !== at.y || support.position.z + dz !== at.z) return false
+    if (support.position.x + dx !== at.x || support.position.y + dy !== at.y || support.position.z + dz !== at.z) return no('支えの面が合いません')
     const stack = await buttonInHand()
     if (!stack) { log(`プレイヤーモード: 扉のボタン (${at.x}, ${at.y}, ${at.z}) を付け直すボタンも板材もありません`); return false }
     const options = { position: at, slot: stack.slot, clicked: support.position, face }
     try {
       const preview = operations.interactions.previewPlaceAgainst?.(options)
-      if (preview && preview.ready !== true) return false
+      if (preview && preview.ready !== true) return no(String(preview.errors?.[0] ?? preview.reason ?? '設置の確認が通りません').slice(0, 80))
       await operations.interactions.placeAgainst(options)
-    } catch { return false }
+    } catch (error) { return no(String(error?.message ?? error).slice(0, 80)) }
     const placed = await until(() => BUTTON.test(read(at)?.name ?? ''), 5000)
+    if (!placed) return no('設置を受信できません')
     if (placed) log(`プレイヤーモード: 外れていた扉のボタンを (${at.x}, ${at.y}, ${at.z}) に付け直しました（${stack.name.replace('minecraft:', '')}）`)
     return placed
   }
 }
 
-module.exports = { createButtonFix, BUTTON }
+// Every crossing of the doors uses the fixer the running mode registered: the crossings to the furnace, the chests and
+// the build go through crossWaterguard directly, not only through the mode's own house door (live 2026-12-07 23:33 JST:
+// the first deploy reached only the latter, and the way to the furnace still stopped at the missing button).
+let registered = null
+const setButtonFixer = fix => { registered = typeof fix === 'function' ? fix : null }
+const buttonFixer = () => registered
+
+module.exports = { createButtonFix, setButtonFixer, buttonFixer, BUTTON }
