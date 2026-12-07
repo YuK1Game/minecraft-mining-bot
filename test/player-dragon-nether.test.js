@@ -231,3 +231,14 @@ test('the way back in is the nearer linked overworld gate, never one whose porta
   assert.equal(entryGate(ctx, { ...n, gate: { x: 200, y: 70, z: 200 } }), home)
   assert.equal(entryGate({ ...ctx, getFeet: () => ({ x: 2, y: 64, z: 2 }) }, n), home)
 })
+
+// Live 2026-12-07 22:42-22:46 JST: a departure kept from an earlier trip sent the Bot out of the door every tick
+// while the kit's supply walked it back to a chest inside.
+test('inside the house with a gate known, the nether kit comes before the way out', async () => {
+  const ctx = fixture('overworld', {})
+  ctx.memory.nether.departure = { from: 'overworld', sequence: 1, connectionId: 'a', deathId: 0 }
+  ctx.shared.playerHouse = { origin: { x: -1, y: 59, z: -2 } }
+  ctx.supplies.prepare = async () => ({ done: false, reason: 'cobblestone を準備しています' })
+  const result = await stepNether(ctx)
+  assert.equal(result.reason, 'cobblestone を準備しています')
+})

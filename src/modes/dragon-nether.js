@@ -237,7 +237,11 @@ function entryGate (ctx, n) {
 
 async function overworld (ctx, n) {
   const at = cell(ctx.getFeet())
-  if ((!n.homeGate || n.departure?.from === 'overworld') && inside(ctx.shared.playerHouse?.origin, ctx.getFeet())) return exitHome(ctx)
+  // Out of the house first only to find the gate. A departure left from an earlier trip (a death in the nether keeps
+  // it) no longer sends the Bot out before the kit is ready: it walked out of the door every five seconds while the
+  // kit's own supply walked it back to the chest inside (live 2026-12-07 22:42-22:46 JST, 「ネザーゲートへ向かうため
+  // 本拠点のドアから出ます」 and 「掘り始めた区間を仕上げる床材・照明・道具を補給します」). The way out comes after the kit.
+  if (!n.homeGate && inside(ctx.shared.playerHouse?.origin, ctx.getFeet())) return exitHome(ctx)
   if (!n.homeGate) {
     const gate = nearestGate(ctx.getBlock, at, 8)
     if (!gate) return buildGate(ctx, n)
