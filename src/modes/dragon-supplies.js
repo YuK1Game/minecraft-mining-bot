@@ -6,6 +6,7 @@ const { createHousePorts } = require('./house/house-ports')
 const { createContainerPorts } = require('./return/container-ports')
 const { approach, findCells, inView, collect, collectSafeNearbyDiamond, SOURCES, MOBS } = require('./dragon-supply-gather')
 const { createDragonBrewing } = require('./dragon-brew')
+const TOPPED = new Set(['arrow', 'food', 'cobblestone'])
 const { home, end, nether, spare, combined, compactReserveKit, matches, count, full, bare, homeCarryNeed, hasWorkingPick } = require('./dragon-supply-kit')
 const { provisionFood } = require('./dragon-early-food')
 const { placeStation } = require('./station-room')
@@ -752,11 +753,18 @@ function createDragonSupplies (ctx) {
       : kind === 'reserve-end' ? combined(end, spare)
         : kind === 'reserve-end-compact' ? compactReserveKit(rows(), worn())
           : end
+    // Consumables of a kit that was once complete are topped up only below three quarters: arrows spent on a zombie
+    // or two between the rounds sent the Bot back for one more feather instead of into the nether (live 2026-12-07
+    // 03:21-03:48 JST, arrows 27-31 of 32, nether entry never reached).
+    const filled = ctx.shared.dragonKitFilled ??= {}
     for (const [name, need] of kit) {
       const equipped = count(name, worn()), carried = held(name)
       if (equipped + carried >= need) continue
+      if (filled[kind] && TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.75)) continue
+      delete filled[kind]
       return { ...await acquire(name, need - equipped), done: false }
     }
+    filled[kind] = true
     const wantedPotions = kind === 'reserve-end' || kind === 'reserve-end-compact' ? 8 : 4
     if (kind !== 'nether' && brewing.countPotion('slow_falling') < wantedPotions &&
         (held('phantom_membrane') > 0 || ctx.operations.perception.entities().some(e => e.entityType === 'minecraft:phantom' && e.alive !== false))) {
