@@ -431,3 +431,15 @@ test('planning-world block reads read the floor scope from three fields, not the
   f.parsed.state.dimension = 'nether'
   assert.throws(() => view.getBlock(1, 5, 0), /帰路の床/, 'a changed dimension is still read and fails closed')
 })
+
+// Live 2026-12-08 04:18-04:47 JST: the generation was made in the nether (a reload there); a death sent the Bot to the
+// overworld spawn and every dig was refused 「掘削のワールドが変わったため帰路の床を再確認してください。」.
+test('a respawn in another dimension makes the movement generation for the world it is in', async t => {
+  const f = fixture(t)
+  f.parsed.state.dimension = 'nether'; f.runtime.onSpawn()
+  assert.deepEqual(f.observed.tunneling.getPreservedFloors(), [])
+  f.parsed.state.dimension = 'overworld'
+  assert.throws(() => f.observed.tunneling.getPreservedFloors(), /ワールドが変わった/)
+  await f.runtime.onRespawn({ serverConfirmed: false })
+  assert.deepEqual(f.observed.tunneling.getPreservedFloors(), [])
+})

@@ -452,6 +452,8 @@ function buildRuntime (host, initialization) {
   let ownedCall = 0
   const pendingStops = new Set()
   let motionOrigin = null
+  // The world the movement generation (and its tunnel floor journal view) was made for (initialiseMotion).
+  let motionWorldScope = null
   let disposed = false
   let disposing = false
   initialization.onFailure(() => { disposed = true; disposing = true; inputStream?.stop(false); clearInterval(idleTimer); clearInterval(userBehaviorTimer) })
@@ -2073,6 +2075,7 @@ function buildRuntime (host, initialization) {
     excavation = generationExcavation
     const tunnelScopeOf = state => JSON.stringify([state.profile ?? null, state.realm?.id == null ? null : String(state.realm.id), state.dimension ?? null])
     const tunnelScope = tunnelScopeOf(raw())
+    motionWorldScope = tunnelScope
     const tunnelFloors = () => {
       requireGeneration()
       if (tunnelScopeOf(raw()) !== tunnelScope) throw new Error('掘削のワールドが変わったため帰路の床を再確認してください。')
@@ -3201,6 +3204,12 @@ function buildRuntime (host, initialization) {
     if (confirmed?.serverConfirmed === true && confirmed.health > 0 && actual.health === confirmed.health && actual.position && confirmed.position && ['x', 'y', 'z'].every(k => actual.position[k] === confirmed.position[k])) { userBehaviorLease = null; userBehaviorSleeping = false; userBehaviorWakePending = false; userBehaviorSleepWitness = null; clearNavigationDestination() }
     inputOwner = 'none'
     observeStationaryRaw()
+    // A respawn in another dimension (a death in the nether, back at the overworld spawn) gets a movement generation of
+    // its own world: the one made in the nether refused every dig in the overworld 「掘削のワールドが変わったため帰路の
+    // 床を再確認してください。」 until the next reload (live 2026-12-08 04:18-04:47 JST). A portal crossing spawns anew.
+    const now = raw()
+    const worldNow = JSON.stringify([now.profile ?? null, now.realm?.id == null ? null : String(now.realm.id), now.dimension ?? null])
+    if (motionWorldScope != null && worldNow !== motionWorldScope) initialiseMotion()
   }
   function physicalWorkBusy () {
     const snapshot = createSnapshotReader()
