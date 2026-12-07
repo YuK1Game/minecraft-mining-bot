@@ -790,6 +790,19 @@ function onTopRung(ctx,branch){
 
 async function leaveTopRung(ctx,branch){
   if(!onTopRung(ctx,branch))return null
+  // The top rung itself gone with its wall (ladder up to Y100 of topY 101): no rung can be put back without a stand
+  // for the wall (MINE_FINISH_STAND_UNAVAILABLE), and the climb onto the landing is refused LADDER_CONTINUITY_UNCONFIRMED
+  // (live 2026-12-07 16:08-17:02 JST, site afb64709, (15318.7, 100.8, 11382.5)). Off sideways onto a stand level with
+  // the highest rung, as from a worn shaft top (lowLadderEntry); the surface walk goes on from there.
+  const shaft=branch.plan.shaft,y=Math.floor(ctx.getFeet().y+1e-7)
+  if(!/ladder$/.test(at(ctx,{x:shaft.ladder.x,y:shaft.topY,z:shaft.ladder.z})?.name??'') && y<shaft.topY){
+    const side=[[0,1],[1,0],[-1,0],[0,-1]].map(([dx,dz])=>({x:shaft.ladder.x+dx,y,z:shaft.ladder.z+dz}))
+      .find(c=>solid(at(ctx,{...c,y:y-1})) && open(at(ctx,c)) && open(at(ctx,{...c,y:y+1})))
+    if(side){
+      const out=await climb(ctx,branch,{x:side.x+0.5,y:side.y,z:side.z+0.5})
+      return received(out)?{...results.completed('MINE_OUTSIDE'),serverConfirmed:true}:out
+    }
+  }
   const floored=await repairTopFloor(ctx,branch)
   if(floored && !received(floored))return floored
   // The top rung itself gone (ladder up to Y100 of topY 101, its wall at Y101 air too): the climb onto the landing

@@ -239,7 +239,7 @@ test('the top rung of a retired mine is left too, while the current mine is anot
   assert.deepEqual(feet, plan.shaft.topLanding)
 })
 
-test('with the top rung and its wall gone, they are put back before the climb onto the landing', async () => {
+test('with the top rung and its wall gone, the Bot steps off sideways onto the stand level with the highest rung', async () => {
   const { leaveTopRung } = require('../src/modes/mining/mine-route')
   const plan = { id: 'rung-gone', shaft: { ...shaft, bottomY: 90,
     ladder: { x: 15318, z: 11382, face: 3, support: { x: 15318, z: 11381 } }, landings: [], topLanding: { x: 15319.5, y: 101, z: 11382.5 } } }
@@ -268,14 +268,15 @@ test('with the top rung and its wall gone, they are put back before the climb on
       confirmPosition: receipt, walk: async target => { order.push(['walk']); feet = target; return receipt() },
       place: async request => { order.push(['place', request.name?.replace('minecraft:', ''), request.position.x, request.position.y, request.position.z]); placed.set(k(request.position), request.name ?? 'minecraft:cobbled_deepslate'); return receipt() },
       ladderMove: async ({ to }) => {
-        if (terrain(15318, 101, 11382).name !== 'minecraft:ladder') { order.push(['ladder-refused']); return { status: 'blocked', code: 'LADDER_CONTINUITY_UNCONFIRMED' } }
+        if (to.y > 100 && terrain(15318, 101, 11382).name !== 'minecraft:ladder') { order.push(['ladder-refused']); return { status: 'blocked', code: 'LADDER_CONTINUITY_UNCONFIRMED' } }
         order.push(['ladder', to.y]); feet = { ...to }; return receipt()
       },
       observe: async () => ({ status: 'blocked', code: 'TERRAIN_UNKNOWN' })
     }
   }
-  let out = null
-  for (let i = 0; i < 12 && !(out?.serverConfirmed && feet.y === 101); i++) out = await leaveTopRung(ctx, branch) ?? out
-  assert.ok(order.some(([kind, name, x, y, z]) => kind === 'place' && name === 'ladder' && x === 15318 && y === 101 && z === 11382), JSON.stringify(order))
-  assert.deepEqual(feet, plan.shaft.topLanding, JSON.stringify(order))
+  const out = await leaveTopRung(ctx, branch)
+  assert.equal(out?.serverConfirmed, true, JSON.stringify({ out, order }))
+  assert.deepEqual(order, [['ladder', 100]], 'no floor filled into the stand, no rung asked for: ' + JSON.stringify(order))
+  assert.deepEqual(feet, { x: 15319.5, y: 100, z: 11382.5 })
+  assert.equal(await leaveTopRung(ctx, branch), null, 'off the rung: nothing to do')
 })
