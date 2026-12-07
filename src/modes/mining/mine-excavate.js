@@ -31,7 +31,9 @@ function inspectDig (ctx, target, branch = null, kind = null) {
   // …and a fill block in a planned corridor cell between a walled-in Bot and its corridor (mine-route.js digThroughColumn).
   const lift = !!branch?.plan && ((kind === 'vein' || kind === 'mine_route_through') && FILL_BLOCKS.includes(block.name) || kind === 'vein_floor' && bottomSlab(block) && classifyMineCell(branch.plan, target).role === 'floor') &&
     !block.extra?.length && sealsNothing(ctx, branch.plan, target, branch.vein?.opened ?? [])
-  if (block.protected || block.protectionSource || !owned && !lift && !isMineNaturalBlock(block) && !clearEntryPlant && !clearMineGravel || wet(block)) return { code: 'MINE_PROTECTED_OR_UNSAFE', target }
+  // A fill block over the way out of a worn shaft top (cobblestone at (15360, 75, 11502), live 2026-12-07 14:54 JST).
+  const headFill = kind === 'shaft_head' && FILL_BLOCKS.includes(block.name)
+  if (block.protected || block.protectionSource || !owned && !lift && !headFill && !isMineNaturalBlock(block) && !clearEntryPlant && !clearMineGravel || wet(block)) return { code: 'MINE_PROTECTED_OR_UNSAFE', target }
   const neighbours = SIDES.map(([x,y,z]) => cell(target,x,y,z))
   const unknown = neighbours.filter(p => at(ctx, p)?.known !== true)
   if (unknown.length) return { unknown }
@@ -41,7 +43,7 @@ function inspectDig (ctx, target, branch = null, kind = null) {
   if (!shaftDescent && feet && Math.floor(feet.x) === target.x && Math.floor(feet.z) === target.z && target.y < feet.y && feet.y - target.y <= 1.05) return { code: 'MINE_OWN_FLOOR', target }
   // 'shaft_head': the block over the head of a Bot clinging to the shaft's top rung (mine-route.js enterMine). From the
   // rung every dig was refused 「通常の地面に静止していることを確認できません。」 (live 2026-12-07 10:17 JST).
-  const onLadder = (kind === 'landing' || kind === 'shaft_head' && !!feet && target.x === Math.floor(feet.x) && target.z === Math.floor(feet.z) && target.y > feet.y) && !!feet &&
+  const onLadder = (kind === 'landing' || kind === 'shaft_head' && !!feet && Math.abs(target.x - Math.floor(feet.x)) + Math.abs(target.z - Math.floor(feet.z)) <= 1 && target.y > feet.y) && !!feet &&
     at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y + 0.01), z: Math.floor(feet.z) })?.name === 'minecraft:ladder' &&
     !solid(at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y - 0.01), z: Math.floor(feet.z) }))
   return { clear: false, ...(lift && kind === 'vein_floor' ? { liftFloor: true } : {}), ...(clearEntryPlant ? { clearEntryPlant: true } : {}), ...(clearMineGravel ? { clearMineGravel: true } : {}), ...(shaftDescent ? { shaftDescent: true } : {}), ...(onLadder ? { onLadder: true } : {}) }

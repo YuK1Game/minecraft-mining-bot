@@ -221,3 +221,33 @@ test('out of a worn shaft over the stand beside its highest rung (live 2026-12-0
   assert.equal(out.code, 'MINE_OUTSIDE', JSON.stringify({ out, moves }))
   assert.deepEqual({ x: Math.floor(feet.x), y: feet.y, z: Math.floor(feet.z) }, { x: 18, y: 61, z: 1 })
 })
+
+test('a block over the stand beside the highest rung is dug from the rung on the way out (live 2026-12-07 14:54 JST)', async () => {
+  const { leaveMine } = require('../src/modes/mining/mine-route')
+  const branch = { plan: { shaft: { columns: [{ x: 18, z: 0 }, { x: 18, z: 1 }], ladder: { x: 18, z: 0 }, topY: 64, bottomY: 0, approach: { x: 16.5, y: 64, z: 0.5 } } } }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  let feet = { x: 18.5, y: 61.6, z: 0.5 }
+  const dug = new Set()
+  const getBlock = (x, y, z) => {
+    const k = `${x},${y},${z}`
+    if (x === 18 && z === 0 && y >= 1 && y <= 61) return { known: true, name: 'minecraft:ladder', boundingBox: 'empty' }
+    if (k === '18,62,1' && !dug.has(k)) return { known: true, name: 'minecraft:cobblestone', boundingBox: 'block' }
+    const wall = y >= 61 && y <= 62 && ((x === 17 && z === 0) || (x === 19 && z === 0) || (x === 18 && z === -1))
+    const ground = y <= 60 || wall
+    return { known: true, name: ground ? 'minecraft:stone' : 'minecraft:air', boundingBox: ground ? 'block' : 'empty' }
+  }
+  const ok = { status: 'completed', serverConfirmed: true }
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items: [] }) },
+    getFeet: () => feet, getBlock, cancelled: () => false, saveMine: async () => true,
+    minePorts: { ladderMove: async ({ to: dest }) => { feet = { ...dest }; return ok },
+      mine: async target => { dug.add(`${target.x},${target.y},${target.z}`); return ok },
+      walk: async dest => { feet = { ...dest }; return ok }, confirmPosition: async () => ok, observe: async () => ok }
+  }
+  let out
+  for (let i = 0; i < 4 && out?.code !== 'MINE_OUTSIDE'; i++) out = await leaveMine(ctx, branch)
+  assert.equal(out?.code, 'MINE_OUTSIDE', JSON.stringify({ out, feet, dug: [...dug] }))
+  assert.ok(dug.has('18,62,1'))
+  assert.deepEqual({ x: Math.floor(feet.x), y: feet.y, z: Math.floor(feet.z) }, { x: 18, y: 61, z: 1 })
+})

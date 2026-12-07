@@ -441,11 +441,13 @@ function lowLadderEntry (ctx, shaft) {
     if (!open(b)) return null
   }
   if (top === null || !open(rung(top + 1))) return null
-  for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-    const c = { x: shaft.ladder.x + dx, y: top, z: shaft.ladder.z + dz }
-    if (solid(at(ctx, { ...c, y: top - 1 })) && open(at(ctx, c)) && open(at(ctx, { ...c, y: top + 1 }))) return c
-  }
-  return null
+  const sides = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([dx, dz]) => ({ x: shaft.ladder.x + dx, y: top, z: shaft.ladder.z + dz }))
+    .filter(c => solid(at(ctx, { ...c, y: top - 1 })) && open(at(ctx, c)))
+  const clear = sides.find(c => open(at(ctx, { ...c, y: top + 1 })))
+  if (clear) return clear
+  // A block over the stand's head (cobblestone at (15360, 75, 11502), live 2026-12-07 14:54 JST) is dug from the rung.
+  const head = sides.find(c => { const b = at(ctx, { ...c, y: top + 1 }); return solid(b) && !/bedrock|chest|furnace|crafting_table|ladder|_door|barrel|shulker/.test(b.name ?? '') })
+  return head ? { ...head, dig: [{ x: head.x, y: top + 1, z: head.z }] } : null
 }
 
 function layerStands(ctx,plan,layer){
@@ -804,6 +806,11 @@ async function leaveMine(ctx,branch){
     if(atLow)return {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
     const onTop=Math.floor(feet.x)===plan.shaft.ladder.x && Math.floor(feet.z)===plan.shaft.ladder.z && feet.y>=low.y-1.5 && feet.y<low.y+1.2
     if(onTop){
+      for(const cell of low.dig??[]){
+        if(!solid(at(ctx,cell)))continue
+        const dug=await digCell(ctx,branch,cell,'shaft_head')
+        if(!received(dug))return dug
+      }
       const out=await climb(ctx,branch,{x:low.x+0.5,y:low.y,z:low.z+0.5})
       if(!received(out))return out
       return {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
