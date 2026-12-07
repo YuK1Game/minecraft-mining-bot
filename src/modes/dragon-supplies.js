@@ -779,6 +779,9 @@ function createDragonSupplies (ctx) {
       const equipped = count(name, worn()), carried = held(name)
       if (equipped + carried >= need) continue
       if (filled[kind] && TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.75)) continue
+      // Three quarters of the nether's arrows is enough to go in, filled before or not: the last four arrows sent the
+      // Bot walking the surface for one flint (live 2026-12-07 17:27-17:32 JST, arrow 28/32 ← flint 0/1).
+      if (kind === 'nether' && name === 'arrow' && equipped + carried >= Math.ceil(need * 0.75)) continue
       if (kind === 'nether' && name === 'arrow' && !arrowStock()) { saidOnce('ネザー用の矢は材料（feather・flint）が手元と採掘場にないため、今ある ' + carried + ' 本で進みます。'); continue }
       delete filled[kind]
       return { ...await acquire(name, need - equipped), done: false }

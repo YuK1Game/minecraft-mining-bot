@@ -36,3 +36,9 @@ test('the parts for all arrows still wanted are asked for at once', async () => 
   await s.acquire('arrow', 32).catch(() => null)
   assert.deepEqual(needs.find(([name]) => name === 'feather'), ['feather', 8], JSON.stringify(needs))
 })
+
+test('three quarters of the arrows is enough for the nether kit', async () => {
+  const { s } = supplies([['arrow', 28], ['gravel', 4]])
+  const out = await s.prepare('nether')
+  assert.equal(out.done, true, out.reason)
+})
