@@ -100,7 +100,7 @@ test('a block over the head on the top rung is dug before the ladder moves the b
   assert.deepEqual(order.slice(0, 2), [['mine', 103, true], ['ladder', 101]], JSON.stringify(order))
 })
 
-test('leaving the mine with the top landing floor dug away puts the floor back from the rung below the top first', async () => {
+test('leaving the mine with the top landing floor dug away puts the floor back from the top rung first', async () => {
   const { leaveMine } = require('../src/modes/mining/mine-route')
   const plan = { id: 'top-floor', scope: { profile: 'test', realmId: 'one', dimension: 'overworld' }, site: { anchor: { x: 15316, z: 11380 }, direction: 'east', length: 8, width: 8 },
     layers: [{ id: 'lower', y: -55 }], storage: [], shaft: { ...shaft, bottomY: 90,
@@ -125,12 +125,12 @@ test('leaving the mine with the top landing floor dug away puts the floor back f
     minePorts: {
       confirmPosition: receipt, walk: async target => { order.push(['walk']); feet = target; return receipt() },
       place: async request => { order.push(['place', request.position.y, request.holdSneak === true]); placed.add('floor'); return receipt() },
-      ladderMove: async ({ to }) => { order.push(['ladder', to.y]); feet = { ...to }; return receipt() },
+      ladderMove: async ({ to, midLadderStop }) => { order.push(['ladder', to.y]); feet = midLadderStop ? { ...to, y: to.y - 0.17 } : { ...to }; return receipt() },
       observe: async () => ({ status: 'blocked', code: 'TERRAIN_UNKNOWN' })
     }
   }
   await leaveMine(ctx, branch)
-  assert.deepEqual(order.slice(0, 3), [['ladder', 100], ['place', 100, true], ['ladder', 101]], JSON.stringify(order))
+  assert.deepEqual(order.slice(0, 3), [['ladder', 101], ['place', 100, true], ['ladder', 101]], JSON.stringify(order))
 })
 
 test('a surface job from the top rung with the landing floor gone puts the floor back and steps onto the landing', async () => {
@@ -162,7 +162,7 @@ test('a surface job from the top rung with the landing floor gone puts the floor
     }
   }
   const out = await leaveTopRung(ctx, branch)
-  assert.deepEqual(order, [['ladder', 100], ['place', 100, true], ['ladder', 101]], JSON.stringify(order))
+  assert.deepEqual(order, [['place', 100, true], ['ladder', 101]], JSON.stringify(order))
   assert.equal(out?.serverConfirmed, true)
   assert.deepEqual(feet, plan.shaft.topLanding)
   assert.equal(await leaveTopRung(ctx, branch), null, 'off the rung: nothing to do')

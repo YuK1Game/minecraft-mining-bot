@@ -683,9 +683,15 @@ async function repairTopFloor(ctx,branch){
   const shaft=branch.plan.shaft,top=topStand(branch.plan)
   const topFloor={x:Math.floor(top.x),y:Math.round(top.y)-1,z:Math.floor(top.z)}
   if(!air(at(ctx,topFloor)) || !solid(at(ctx,{...topFloor,y:topFloor.y-1})) || at(ctx,{x:shaft.ladder.x,y:topFloor.y,z:shaft.ladder.z})?.name!=='minecraft:ladder')return null
-  const rung={x:shaft.ladder.x+0.5,y:topFloor.y,z:shaft.ladder.z+0.5}
-  const up=await climb(ctx,branch,rung,{midLadderStop:true})
-  if(!received(up))return up
+  // Placed from the top rung, where a climb up the ladder stops on its own: the floor is beside and under the body
+  // there. A stop one rung lower was never held: the body slid on down the shaft to its foot, LADDER_NO_PROGRESS and
+  // the climb again, the floor never placed (live 2026-12-07 11:28-11:31 JST, held at 100.83, asked for Y100).
+  const feet=ctx.getFeet?.()
+  const high=feet && Math.floor(feet.x)===shaft.ladder.x && Math.floor(feet.z)===shaft.ladder.z && feet.y>=shaft.topY-1.5 && feet.y<shaft.topY+1
+  if(!high){
+    const up=await climb(ctx,branch,{x:shaft.ladder.x+0.5,y:shaft.topY,z:shaft.ladder.z+0.5},{midLadderStop:true})
+    if(!received(up))return up
+  }
   return fillCell(ctx,branch,topFloor,'shaft_top_floor')
 }
 
