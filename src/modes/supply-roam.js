@@ -68,6 +68,13 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
     ctx.log?.(`プレイヤーモード: 家のまわりに植えた木を伐りに戻ります（目的地 (${home.x}, ${home.z})）`)
     try { await ctx.travelTo({ destination: home }, { aborted: ctx.cancelled, until: inView }); return true } catch { /* the ordinary legs below */ }
   }
+  // A material already in view when the trip starts is one the gathering here could not take (protected, out of reach):
+  // that view does not end the trip, or it ends before its first leg, every time. Live 2026-12-07 10:33-10:35 JST at the
+  // mine entrance on a stone cliff: 「cobblestone を探して歩ける場所がまわりにないため」 then 「探していたものが見つかった
+  // ため、長距離移動を取り消します（0区間）」 every 8 s round all eight headings, cobblestone 40/88, gold unmined.
+  let seenBefore = false
+  try { seenBefore = inView() === true } catch { /* Not in view. */ }
+  const until = seenBefore ? () => false : inView
   const originKey = resource + ':roamOrigin'
   const targetKey = resource + ':roamTarget'
   if (!step[originKey]) {
@@ -92,7 +99,7 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
     ctx.log?.(`プレイヤーモード: ${description}（目的地 (${destination.x}, ${destination.z})）`)
   }
   try {
-    const result = await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until: inView })
+    const result = await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until })
     // Long travel can finish up to 20 m away. Finish observing the selected
     // area on foot before choosing the usual short-search heading again.
     if (!ctx.cancelled() && result?.phase === 'arrived' && result.ended === 'finished') step[targetKey] = destination

@@ -130,3 +130,13 @@ test('protected logs at home do not cancel travel as though wood had been found'
   assert.equal(h.trips.length, 1)
   assert.equal(h.trips[0].until, false)
 })
+
+test('a material already in view when the trip starts does not end that trip before it goes', async () => {
+  const h = tunnel()
+  // Rock round the Bot's own cell: its faces are open stone in view, yet nowhere to walk (the mine entrance's cliff,
+  // live 2026-12-07 10:33-10:35 JST, eight trips cancelled 「探していたものが見つかったため」 at 0 legs).
+  assert.ok(inView(h.ctx, 'cobblestone').length > 0, 'stone in view')
+  for (let i = 0; i < MISSES; i++) await explore(h.ctx, 'cobblestone')
+  assert.equal(h.trips.length, 1)
+  assert.equal(h.trips[0].until, false, 'the stone seen before the trip does not end it')
+})
