@@ -99,3 +99,36 @@ test('a block over the head on the top rung is dug before the ladder moves the b
   await enterMine(ctx, branch)
   assert.deepEqual(order.slice(0, 2), [['mine', 103, true], ['ladder', 101]], JSON.stringify(order))
 })
+
+test('leaving the mine with the top landing floor dug away puts the floor back from the rung below the top first', async () => {
+  const { leaveMine } = require('../src/modes/mining/mine-route')
+  const plan = { id: 'top-floor', scope: { profile: 'test', realmId: 'one', dimension: 'overworld' }, site: { anchor: { x: 15316, z: 11380 }, direction: 'east', length: 8, width: 8 },
+    layers: [{ id: 'lower', y: -55 }], storage: [], shaft: { ...shaft, bottomY: 90,
+    ladder: { x: 15318, z: 11382, face: 3, support: { x: 15318, z: 11381 } }, landings: [], topLanding: { x: 15319.5, y: 101, z: 11382.5 } } }
+  const branch = { plan, shaft: { depth: 90, landings: {} }, progress: {} }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  const placed = new Set()
+  // Live 2026-12-07 10:46 JST: the floor under the top landing (15319, 100, 11382) was air, the stone under it kept.
+  const terrain = (x, y, z) => {
+    if (x === 15319 && y === 100 && z === 11382) return placed.has('floor') ? b('cobblestone') : b('air', {}, 'empty')
+    if (x === 15318 && z === 11382 && y >= 90 && y <= 101) return b('ladder', { facing_direction: 3 }, 'empty')
+    return world(x, y, z)
+  }
+  let feet = { x: 15318.5, y: 95, z: 11382.5 }
+  const order = []
+  const receipt = async () => ({ status: 'completed', serverConfirmed: true })
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items: [{ slot: 0, name: 'minecraft:cobblestone', count: 42 }] }) },
+    getFeet: () => feet, getBlock: terrain, cancelled: () => false, saveMine: async () => true, shared: {},
+    hands: { feet: () => feet, block: terrain, approach: async () => false, walk: async target => { feet = target; return true } },
+    minePorts: {
+      confirmPosition: receipt, walk: async target => { order.push(['walk']); feet = target; return receipt() },
+      place: async request => { order.push(['place', request.position.y]); placed.add('floor'); return receipt() },
+      ladderMove: async ({ to }) => { order.push(['ladder', to.y]); feet = { ...to }; return receipt() },
+      observe: async () => ({ status: 'blocked', code: 'TERRAIN_UNKNOWN' })
+    }
+  }
+  await leaveMine(ctx, branch)
+  assert.deepEqual(order.slice(0, 3), [['ladder', 100], ['place', 100], ['ladder', 101]], JSON.stringify(order))
+})

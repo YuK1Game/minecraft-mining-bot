@@ -697,6 +697,17 @@ async function leaveMine(ctx,branch){
     const repaired=await repairLadderRoute(ctx,branch,top)
     if(repaired && !received(repaired))return repaired
   }
+  // The top landing's floor dug away (the way out by steps from the rung took it): every climb out answered
+  // LADDER_TARGET_UNSUPPORTED at the shaft's foot (live 2026-12-07 10:40-10:45 JST, (15319, 100, 11382) stone → air).
+  // From the rung one below the top, beside that floor cell, the floor is put back first.
+  const topFloor={x:Math.floor(top.x),y:Math.round(top.y)-1,z:Math.floor(top.z)}
+  if(air(at(ctx,topFloor)) && solid(at(ctx,{...topFloor,y:topFloor.y-1})) && at(ctx,{x:shaft.ladder.x,y:topFloor.y,z:shaft.ladder.z})?.name==='minecraft:ladder'){
+    const rung={x:shaft.ladder.x+0.5,y:topFloor.y,z:shaft.ladder.z+0.5}
+    const up=await climb(ctx,branch,rung,{midLadderStop:true})
+    if(!received(up))return up
+    const floored=await fillCell(ctx,branch,topFloor,'shaft_top_floor')
+    if(!received(floored))return floored
+  }
   const out=await climbRepairing(ctx,branch,null,top)
   if(!received(out))return out
   return walkCell(ctx,branch,plan.shaft.approach,'mine_exit')
