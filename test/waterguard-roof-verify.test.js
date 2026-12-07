@@ -225,3 +225,112 @@ test('runWaterguard with 30 verified pairs skips redundant chest descent, preser
   assert.equal(upMoves, 1, 'does not re-climb up when roofUpVerified is already true on the roof')
   assert.equal(downMoves, 3, 'initial descent to room + failed descent + single retry descent')
 })
+
+test('a base finished once does not let a failing roof check hold everything: three tries, then on (live 2026-12-08 01:12-01:24 JST)', async () => {
+  const world = waterguardWorld({ rotation: 0 })
+  const origin = world.origin
+  const layout = accessLayout(origin)
+  const stone = received('stone')
+  const getBlock = (x, y, z) => world.blocks.get(`${x},${y},${z}`) ?? (y <= origin.y ? stone : received('air'))
+  const pairs = model.chestPairs(origin)
+  const mateByPos = new Map()
+  for (const pair of pairs) {
+    mateByPos.set(key(pair[0].position), pair[1].position)
+    mateByPos.set(key(pair[1].position), pair[0].position)
+  }
+  let feet = { ...layout.roof }, clock = 1000
+  let upMoves = 0, downMoves = 0
+  const rawState = {
+    dimension: 'overworld',
+    realm: { id: 'realm-1' },
+    connectionId: 'conn-1',
+    startedAt: 1,
+    runtimeEntityId: '1',
+    lifecycle: { deathId: 1 }
+  }
+  const inv = {
+    known: true,
+    items: [
+      { slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityRemaining: 200 },
+      { slot: 1, name: 'minecraft:shield', count: 1 },
+      { slot: 2, name: 'minecraft:cooked_beef', count: 8 },
+      { slot: 3, name: 'minecraft:iron_helmet', count: 1, durabilityRemaining: 100 },
+      { slot: 4, name: 'minecraft:iron_chestplate', count: 1, durabilityRemaining: 100 },
+      { slot: 5, name: 'minecraft:iron_leggings', count: 1, durabilityRemaining: 100 },
+      { slot: 6, name: 'minecraft:iron_boots', count: 1, durabilityRemaining: 100 }
+    ]
+  }
+  const ctx = {
+    shared: {
+      waterguardAutoBuild: true,
+      playerDiamondFirst: true,
+      playerHouse: { origin, operational: true, done: false, spawn: true },
+      playerBase: { ...pairs[0][0].position }
+    },
+    memory: {
+      early: {
+        spawnReady: true,
+        waterguard: {
+          version: 1,
+          blueprint: model.ID,
+          hash: model.HASH,
+          origin: { ...origin },
+          operational: true,
+          done: false,
+          adopted: true,
+          roofVerified: false,
+          completedAt: 1,
+          verifiedPairs: pairs.map(pair => ({ ...pair[0].position })),
+          failures: {},
+          wasAway: false,
+          confirmedActions: 2000,
+          starter: { version: 1, hash: require('../src/modes/house/waterguard-starter-blueprint').HASH, ready: true, upgrade: { started: true, completed: true } }
+        }
+      }
+    },
+    cancelled: () => false,
+    getBlock,
+    getFeet: () => feet,
+    getInventory: () => inv,
+    now: () => clock,
+    sleep: async ms => { clock += ms },
+    saveMine: async () => true,
+    log: () => {},
+    goal: { step: () => {} },
+    hands: { walk: async to => { feet = { ...to }; return true }, why: () => null },
+    house: {
+      chestPair: at => mateByPos.get(key(at)) ?? null,
+      useBlock: async req => {
+        if (req.action === 'toggle') { world.setOpen(layout.hatch, req.open); return true }
+        return false
+      },
+      why: () => null
+    },
+    operations: { interactions: { useDoor: async () => true } },
+    runtime: {
+      raw: () => rawState,
+      inventory: () => inv,
+      armor: () => ({ known: true, worn: [] }),
+      mineLadderMove: async request => {
+        if (request.to.y > request.from.y) {
+          upMoves++
+          feet = { ...request.to }
+          return { status: 'completed', serverConfirmed: true }
+        }
+        downMoves++
+        // Fail the final verification descent once after roofAccess(up) has already succeeded.
+        if (upMoves >= 1) {
+          return { status: 'blocked', reason: 'LADDER_NO_PROGRESS', serverConfirmed: false }
+        }
+        feet = { ...request.to }
+        return { status: 'completed', serverConfirmed: true }
+      }
+    }
+  }
+  ctx.memory.early.waterguard.verificationScope = liveScope(ctx)
+  const codes = []
+  for (let n = 0; n < 3; n++) { world.setOpen(layout.hatch, false); codes.push((await runWaterguard(ctx)).code) }
+  assert.deepEqual(codes, ['WATERGUARD_VERIFY_ROOF', 'WATERGUARD_VERIFY_ROOF', 'WATERGUARD_ROOF_READY'])
+  assert.equal(ctx.memory.early.waterguard.roofVerified, true)
+  assert.equal(ctx.memory.early.waterguard.roofTries, undefined)
+})

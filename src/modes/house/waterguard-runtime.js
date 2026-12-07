@@ -1,5 +1,7 @@
 'use strict'
 
+const ROOF_TRIES = 3 // failed roof-way checks a once-finished base allows before it goes on
+
 // The automatic builder is a step of the expedition, sharing its cancellation,
 // health/combat ownership and durable world-scoped checkpoint with mining.
 // It does not create a competing timer or replace a saved mine plan/cursor.
@@ -748,13 +750,25 @@ async function runWaterguard (ctx, options = {}) {
   if (!await verifyPairs(ctx, state, 30)) return result(working('ラージチェスト30組の結合と各54枠を確認しています。', 'WATERGUARD_VERIFY_STORAGE'))
   if (!state.roofVerified) {
     const onRoof = () => { const f = ctx.getFeet(); return !!f && waterguardInside(state.origin, f) && f.y >= state.origin.y + 4 }
+    // A base already finished once had its roof way proved then. Its check again (a part was put back, or a new
+    // connection) is not let hold everything else: after three failed tries it is taken as proved. Live 2026-12-08
+    // 01:12-01:24 JST the ladder down failed with LADDER_POSITION_UNCONFIRMED again and again, 76 rounds of
+    // 「屋上へ上り、室内へ戻れることを確認しています」, and the golden boots waited behind it.
+    const roofFailed = () => {
+      if (state.completedAt && (state.roofTries = (state.roofTries ?? 0) + 1) >= ROOF_TRIES) {
+        state.roofVerified = true; delete state.roofUpVerified; delete state.roofTries
+        ctx.log?.('プレイヤーモード: 完成済みの水守の倉庫のため、屋上経路の再確認を3回で終えて次へ進みます')
+        return result(working('完成時に確かめた屋上経路を使います。', 'WATERGUARD_ROOF_READY'))
+      }
+      return result(waiting('屋上へ上り、室内へ戻れることを確認しています。', 'WATERGUARD_VERIFY_ROOF'))
+    }
     if (state.roofUpVerified && !onRoof()) state.roofUpVerified = false
     if (!state.roofUpVerified) {
-      if (!await reachWaterguard(ctx, state) || !await roofAccess({ ...access(ctx, state.origin), direction: 'up' })) return result(waiting('屋上へ上り、室内へ戻れることを確認しています。', 'WATERGUARD_VERIFY_ROOF'))
+      if (!await reachWaterguard(ctx, state) || !await roofAccess({ ...access(ctx, state.origin), direction: 'up' })) return roofFailed()
       state.roofUpVerified = true
     }
-    if (!await roofAccess({ ...access(ctx, state.origin), direction: 'down' })) return result(waiting('屋上へ上り、室内へ戻れることを確認しています。', 'WATERGUARD_VERIFY_ROOF'))
-    state.roofVerified = true; delete state.roofUpVerified
+    if (!await roofAccess({ ...access(ctx, state.origin), direction: 'down' })) return roofFailed()
+    state.roofVerified = true; delete state.roofUpVerified; delete state.roofTries
     return result(working('屋上と室内を往復し、閉じたハッチを確認しました。', 'WATERGUARD_ROOF_READY'))
   }
   if ((state.previousHouse?.origin || state.previousBase) && !state.migration?.done) {
