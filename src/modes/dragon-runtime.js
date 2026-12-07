@@ -291,10 +291,15 @@ function createDragonRuntime (ports) {
     expedition.reconsider()
     // Only a step that has not returned for LET_GO_MS is let go: one that answers every two seconds is asked again anyway.
     const letGo = expedition.stepMs() >= LET_GO_MS && expedition.abandon('進まない遠征の1歩をやめて、状態を再確認します。') && 'step'
+    // Remembered places received as gone are let go on every decision, a wait's too (goal/landmark-check.js).
+    const seenNow = raw()
+    const stale = require('./goal/landmark-check').staleLandmarks({ record: stepRecord, shared, dimension: seenNow?.dimension ?? null,
+      scope: require('../common/world-scope').stationWorldScope(seenNow), getBlock, log: ports.log })
+    if (stale.length && stepRecord && !expedition.busy()) { try { Promise.resolve(state.save(stepRecord)).catch(() => {}) } catch { /* saved by the next step */ } }
     // A wait past its limit (another owner, the night) is only looked at again; the step's choices are for work that stood.
-    if (waiting) return [letGo].filter(Boolean).join('・')
+    if (waiting) return [...stale, letGo].filter(Boolean).join('・')
     const targets = require('./goal/stall-release').releaseAndSave(stepRecord, { now, save: value => state.save(value), running: () => expedition.busy() })
-    const dropped = [stepRecord?.early?.gather && 'gather ' + stepRecord.early.gather.name, shared.dragonHomeWalk && 'homeWalk', shared.dragonHomeInner && 'homeInner', ...targets, letGo].filter(Boolean)
+    const dropped = [stepRecord?.early?.gather && 'gather ' + stepRecord.early.gather.name, shared.dragonHomeWalk && 'homeWalk', shared.dragonHomeInner && 'homeInner', ...stale, ...targets, letGo].filter(Boolean)
     unpin = true
     delete shared.dragonHomeWalk; delete shared.dragonHomeInner; delete shared.activeSupply
     return dropped.join('・')

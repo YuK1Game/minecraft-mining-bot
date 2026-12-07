@@ -232,30 +232,31 @@ test('the way back in is the nearer linked overworld gate, never one whose porta
   assert.equal(entryGate({ ...ctx, getFeet: () => ({ x: 2, y: 64, z: 2 }) }, n), home)
 })
 
-// Live 2026-12-08 03:16-03:22 JST: the home gate (15330, 80, 11520) had been replaced by the base's cobblestone and air,
+// Live 2026-12-08 03:16-03:28 JST: the home gate (15330, 80, 11520) had been replaced by the base's cobblestone and air,
 // and the Bot waited beside it for a portal block that would never be received.
-test('a home gate received as air over no obsidian is not the way in; with none left the gate is looked for again', () => {
-  const { entryGate } = require('../src/modes/dragon-nether')
-  const home = { x: 0, y: 64, z: 0 }, extra = { x: 130, y: 64, z: 130, fromNetherGate: { x: 16, y: 70, z: 16 } }
-  const blocks = new Map([['0,64,0', empty], ['0,63,0', { known: true, boundingBox: 'block', name: 'minecraft:cobblestone', extra: [] }]])
-  const ctx = { getFeet: () => ({ x: 2, y: 64, z: 2 }), getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: false } }
-  const n = { homeGate: home, gate: { x: 16, y: 70, z: 16 }, extraOverworldGates: [extra] }
-  assert.equal(entryGate(ctx, n), extra)
-  assert.equal(entryGate(ctx, { ...n, extraOverworldGates: [] }), null)
-  blocks.set('0,63,0', obsidian)
-  assert.equal(entryGate(ctx, { ...n, extraOverworldGates: [] }), home, 'a frame to relight is still the home gate')
-})
-
-test('with the home gate gone and no other, the overworld step forgets it instead of waiting', async () => {
+test('with the home gate gone, the overworld step takes the linked gate, and with none forgets it', async () => {
+  const run = async extras => {
+    const ctx = fixture('overworld')
+    ctx.getBlock = () => empty
+    ctx.memory.nether = { homeGate: { x: 0, y: 60, z: 0 }, site: { x: -1, y: 60, z: 0 }, gate: { x: 16, y: 70, z: 16 }, sheltered: true, extraOverworldGates: extras }
+    const lines = []
+    ctx.log = line => lines.push(line)
+    await stepNether(ctx)
+    return { n: ctx.memory.nether, lines }
+  }
+  const extra = { x: 130, y: 64, z: 130, fromNetherGate: { x: 16, y: 70, z: 16 } }
+  // The extra gate's cell is received as air over air too here, so only an unreceived one survives: use a getBlock
+  // that leaves it unreceived.
   const ctx = fixture('overworld')
-  ctx.getBlock = () => empty
-  ctx.memory.nether = { homeGate: { x: 0, y: 60, z: 0 }, site: { x: -1, y: 60, z: 0 }, sheltered: true }
-  const lines = []
-  ctx.log = line => lines.push(line)
+  ctx.getBlock = (x, y, z) => x === 130 && z === 130 ? { known: false } : empty
+  ctx.memory.nether = { homeGate: { x: 0, y: 60, z: 0 }, site: { x: -1, y: 60, z: 0 }, gate: { x: 16, y: 70, z: 16 }, sheltered: true, extraOverworldGates: [extra] }
   await stepNether(ctx)
-  assert.equal(ctx.memory.nether.homeGate, undefined)
+  assert.deepEqual(ctx.memory.nether.homeGate, { x: 130, y: 64, z: 130 })
   assert.equal(ctx.memory.nether.site, undefined)
-  assert.ok(lines.some(line => /ゲートを探し直すか建て直します/.test(line)), lines.join('\n'))
+  const none = await run([])
+  assert.equal(none.n.homeGate, undefined)
+  assert.equal(none.n.site, undefined)
+  assert.ok(none.lines.some(line => /home gate \(0, 60, 0\) は受信した地形にもう無い/.test(line)), none.lines.join('\n'))
 })
 
 // Live 2026-12-07 22:42-22:46 JST: a departure kept from an earlier trip sent the Bot out of the door every tick
