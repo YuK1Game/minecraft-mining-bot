@@ -141,7 +141,9 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   // raw_gold 4 + 1 in the old mine's rooms while 「golden_boots ← raw_gold」 waited on the new mine's entrance).
   const busy = branch && (branch.vein || branch.segmentTask || request?.sweep === true && request.delivered !== true)
   const otherTrip = ctx.shared?.mineFetch ? ctx.shared.mineFetch.isBranch !== true : !insideMine(ctx, branch)
-  if (busy && !(stockFirst && !branch.vein && otherTrip)) return null
+  // Outside the mine a vein's fill is not under way either: the ore for the pickaxe it waits on is fetched (live
+  // 2026-12-07 22:06-22:17 JST, the Bot on the surface with raw_iron 4 in the lower room).
+  if (busy && !(stockFirst && otherTrip && (!branch.vein || !insideMine(ctx, branch)))) return null
   let trip = ctx.shared?.mineFetch
   const activeMine = trip?.mine ?? branch
   if (countOf(ctx, name) >= target || trip?.done === true) {

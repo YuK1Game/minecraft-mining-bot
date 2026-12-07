@@ -89,3 +89,21 @@ test('raw_gold banked in an old mine is fetched while the new mine holds an open
   assert.equal(out?.result?.code,'MINE_FETCH_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
   assert.equal(held(w,'raw_gold'),2)
 })
+
+// Live 2026-12-07 22:06-22:17 JST: the mine's iron pickaxe broke with a vein's fill unfinished; the Bot stood on the
+// surface while the raw_iron for the new pickaxe lay in the mine's own room.
+test('ore banked in the mine is fetched from the surface while a vein fill waits (stockFirst)',async t=>{
+  const w=createMineWorld(t);await upper(w)
+  const pair=w.plan.storage.find(r=>r.layer==='upper').pairs.find(p=>w.branch.storage?.pairs?.[p.id])
+  w.boxes.set(pair.id,slots('raw_iron',4))
+  const p=pair.positions[0]
+  w.ctx.shared.playerChestMemory={seen:new Map([[`${p.x},${p.y},${p.z}`,slots('raw_iron',4)]])}
+  w.branch.vein={layer:'upper',anchor:{x:0,y:0,z:0},frontier:[],opened:[],mined:0}
+  const inside=require('../src/modes/mining/mine-location').insideMine(w.ctx,w.branch)
+  if(inside){t.skip('fixture starts inside the mine');return}
+  assert.equal(await fetchMine(w.ctx,{name:'raw_iron',target:3}),null,'a plain trip still waits for the vein')
+  let out=null
+  for(let i=0;i<60;i++){out=await fetchMine(w.ctx,{name:'raw_iron',target:3,stockFirst:true});if(out?.result?.code==='MINE_FETCH_DONE' || !out)break}
+  assert.equal(out?.result?.code,'MINE_FETCH_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
+  assert.equal(held(w,'raw_iron'),3)
+})

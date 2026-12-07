@@ -27,6 +27,7 @@ const { occupied } = require('./mining/mine-carry')
 const homeIron = require('./dragon-home-iron')
 // Gravel taken from a chest for flint: ten digs give about one flint, and the arrows ask for one flint at a time.
 const SIFT_GRAVEL = 16
+const BANKED_ORE = /^(?:raw_(?:iron|gold|copper)|iron_ingot|gold_ingot|coal|diamond)$/
 const COMMON_SURFACE = new Set(['log', 'planks', 'stick', 'cobblestone', 'sand'])
 const DIGGER = { stage: 'digger', target: 'stone_pickaxe', code: 'NOT_MADE' }
 const WOOD = { stage: 'digger', target: 'log', code: 'NOT_FOUND' }
@@ -434,6 +435,11 @@ function createDragonSupplies (ctx) {
     // An ore planned for mining is still taken from the mines' chests first when they hold what is missing.
     let stockFirst = false
     if (plannedMining && !canMineFetch && name !== 'cobblestone' && !ctx.mineSupplyWork && !makingSword && !makingDigger &&
+        (ctx.shared?.mineFetch?.name === name || (mining.storedInMines?.(ctx, name) ?? 0) >= target - held(name))) stockFirst = true
+    // The mine's own tool supply (a broken iron pickaxe) takes the ore banked in the mine's rooms too: mining more ore
+    // waited on the same unfinished section that waited on the pickaxe (live 2026-12-07 22:06-22:17 JST,
+    // 「iron_pickaxe ← iron_ingot 0/3 ← raw_iron」 with raw_iron 4 in the lower room's chest, MINE_EXTENSION_PENDING_WORK).
+    if (ctx.mineSupplyWork && BANKED_ORE.test(name) && !makingSword && !makingDigger &&
         (ctx.shared?.mineFetch?.name === name || (mining.storedInMines?.(ctx, name) ?? 0) >= target - held(name))) stockFirst = true
     if (!COMMON_SURFACE.has(name)) {
       if (stockFirst) {
