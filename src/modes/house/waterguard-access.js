@@ -7,6 +7,7 @@ const starter = require('./waterguard-starter-blueprint')
 const starterAccess = require('./waterguard-starter-access')
 const { low } = require('../low-block')
 const { hingedDoorShape } = require('../../movement/iron-door-shape')
+const { BUTTON } = require('./door-button-fix')
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const DELTA = { east: [1, 0], west: [-1, 0], south: [0, 1], north: [0, -1] }
 const DOOR_PANEL_WIDTH = 3 / 16
@@ -210,8 +211,14 @@ async function crossDoor (ctx, door, other, entering) {
       // Inner: button 1 is in the room. Outer: button 3 is outside.
       const index = door.step.assemblyId === 'outer-door' ? entering ? 0 : 1 : entering ? 1 : 0
       // From the door's own cell either button will do: the one of this side first, then the other.
-      const buttons = shutIn ? [door.buttons[index], door.buttons[1 - index]].filter(button => button && model.standing(button, ctx.getBlock)) : [door.buttons[index]]
-      if (!buttons.length || !model.standing(buttons[0], ctx.getBlock)) return fail('ボタンがありません')
+      // A button of another kind in the drawn cell opens the iron door too (door-button-fix.js puts back a wooden one).
+      const pressable = button => !!button && (model.standing(button, ctx.getBlock) || BUTTON.test(read(ctx.getBlock, button.position)?.name ?? ''))
+      // This side's button knocked off (a creeper, live 2026-12-07 22:50 JST): put one back before giving up.
+      if (!shutIn && door.buttons[index] && !pressable(door.buttons[index]) && typeof ctx.fixButton === 'function' && !ctx.aborted()) {
+        try { await ctx.fixButton(door.buttons[index]) } catch { /* reported as missing below */ }
+      }
+      const buttons = shutIn ? [door.buttons[index], door.buttons[1 - index]].filter(pressable) : [door.buttons[index]]
+      if (!buttons.length || !pressable(buttons[0])) return fail('ボタンがありません')
       let pressed = false
       for (const button of buttons) {
         try { if (await ctx.useBlock({ action: 'toggle', position: button.position, open: true }) !== false) { pressed = true; break } } catch { /* the next button */ }

@@ -1,0 +1,85 @@
+'use strict'
+
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { waterguardWorld, received } = require('./helpers/waterguard-world')
+const { accessLayout, crossWaterguard, doorState, waterguardInside } = require('../src/modes/house/waterguard-access')
+const { createButtonFix } = require('../src/modes/house/door-button-fix')
+
+// Live 2026-12-07 22:50 JST: the outer door's outside button (button-3) was knocked off its cobblestone, and the Bot
+// stood outside 「外扉を入る向きに通れません（ボタンがありません）」 with oak planks 2 and no stone button.
+function fixture ({ items = [{ slot: 12, name: 'minecraft:oak_planks', count: 2 }], craftOk = true } = {}) {
+  const world = waterguardWorld({ rotation: 0 }), layout = accessLayout(world.origin), button = layout.outer.buttons[0]
+  world.set(button.position, received('air'))
+  const pack = { items: items.map(stack => ({ ...stack })) }
+  const placed = [], crafted = []
+  const operations = {
+    inventory: { equip: async slot => { const stack = pack.items.find(s => s.slot === slot); stack.slot = 3 } },
+    interactions: {
+      previewPlaceAgainst: () => ({ ready: true }),
+      placeAgainst: async options => {
+        placed.push(options)
+        const stack = pack.items.find(s => s.slot === options.slot)
+        world.set(options.position, received(stack.name.replace('minecraft:', ''), { facing_direction: options.face }))
+        stack.count--
+      }
+    }
+  }
+  const craftSmall = async output => {
+    if (!craftOk) return false
+    crafted.push(output)
+    const plank = pack.items.find(s => /_planks$/.test(s.name)); plank.count--
+    pack.items.push({ slot: 20, name: output, count: 1 })
+    return true
+  }
+  let clock = 0
+  const fix = createButtonFix({ operations, getBlock: world.getBlock, getInventory: () => ({ items: pack.items.filter(s => s.count > 0) }), craftSmall, sleep: async ms => { clock += ms }, now: () => clock })
+  return { world, layout, button, fix, placed, crafted }
+}
+
+test('a knocked-off outside button is put back as a wooden one made from a plank, clicked on its drawn support', async () => {
+  const f = fixture()
+  assert.equal(await f.fix(f.button), true)
+  assert.deepEqual(f.crafted, ['minecraft:wooden_button'])
+  assert.equal(f.placed.length, 1)
+  assert.deepEqual(f.placed[0].clicked, f.button.support.position)
+  assert.equal(f.placed[0].face, 5)
+  assert.equal(f.world.getBlock(f.button.position.x, f.button.position.y, f.button.position.z).name, 'minecraft:wooden_button')
+})
+
+test('a held stone button is used before any crafting', async () => {
+  const f = fixture({ items: [{ slot: 2, name: 'minecraft:stone_button', count: 1 }, { slot: 12, name: 'minecraft:oak_planks', count: 2 }] })
+  assert.equal(await f.fix(f.button), true)
+  assert.deepEqual(f.crafted, [])
+  assert.equal(f.world.getBlock(f.button.position.x, f.button.position.y, f.button.position.z).name, 'minecraft:stone_button')
+})
+
+test('with no button and no plank nothing is placed', async () => {
+  const f = fixture({ items: [] })
+  assert.equal(await f.fix(f.button), false)
+  assert.equal(f.placed.length, 0)
+})
+
+test('entering with the outside button gone: the crossing puts one back, presses it and goes in', async () => {
+  const f = fixture()
+  const { world, layout } = f
+  let feet = layout.outer.outside, clock = 1000
+  const pending = []
+  const clicks = []
+  const args = {
+    origin: world.origin, getBlock: world.getBlock, getFeet: () => feet, aborted: () => false, now: () => clock,
+    sleep: async ms => { clock += ms; for (const action of pending.splice(0)) { if (action.until <= clock) world.setOpen(action.door.step, false); else pending.push(action) } },
+    walk: async to => { feet = { ...to }; return true },
+    useBlock: async options => {
+      clicks.push(options.position)
+      const door = [layout.inner, layout.outer].find(d => d.buttons.some(b => world.key(b.position) === world.key(options.position)))
+      world.setOpen(door.step, true); pending.push({ door, until: clock + 1000 })
+      return { status: 'completed' }
+    },
+    fixButton: step => f.fix(step)
+  }
+  assert.equal(await crossWaterguard(args), true)
+  assert.ok(waterguardInside(world.origin, feet))
+  assert.deepEqual(clicks[0], f.button.position)
+  assert.equal(doorState(world.getBlock, layout.outer.step), 'closed')
+})
