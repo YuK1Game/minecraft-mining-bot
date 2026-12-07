@@ -9,8 +9,8 @@ const assert = require('node:assert/strict')
 const { createDragonSupplies } = require('../src/modes/dragon-supplies')
 
 const full = name => 'minecraft:' + name
-function supplies (extra = [], { feather = 1 } = {}) {
-  const items = [['golden_boots', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', 32], ['cobblestone', 128], ...(feather ? [['feather', feather]] : []), ...extra]
+function supplies (extra = [], { feather = 1, food = 32 } = {}) {
+  const items = [['golden_boots', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', food], ['cobblestone', 128], ...(feather ? [['feather', feather]] : []), ...extra]
     .map(([name, count], slot) => ({ slot, name: full(name), count }))
   const lines = [], needs = [], shared = { playerChestMemory: { seen: new Map() } }
   const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: [] }) },
@@ -37,8 +37,8 @@ test('the parts for all arrows still wanted are asked for at once', async () => 
   assert.deepEqual(needs.find(([name]) => name === 'feather'), ['feather', 8], JSON.stringify(needs))
 })
 
-test('three quarters of the arrows is enough for the nether kit', async () => {
-  const { s } = supplies([['arrow', 28], ['gravel', 4]])
+test('half the arrows and food is enough for the nether kit', async () => {
+  const { s } = supplies([['arrow', 16], ['gravel', 4]], { food: 18 })
   const out = await s.prepare('nether')
   assert.equal(out.done, true, out.reason)
 })
