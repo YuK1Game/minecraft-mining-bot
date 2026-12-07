@@ -194,7 +194,7 @@ async function enterMine(ctx,branch){
     if (ctx.shared?.mineEntryFlank) delete ctx.shared.mineEntryFlank
     return {...results.completed('MINE_INSIDE'),serverConfirmed:true}
   }
-  const before = scope(ctx), { shaft } = branch.plan, to = shaft.approach
+  const before = scope(ctx), { shaft } = branch.plan, to = entryStand(ctx, branch.plan)
   const distance = feet => feet ? Math.hypot(feet.x - to.x, feet.z - to.z) : Infinity
   const covered = feet => !!feet && typeof ctx.getBlock === 'function' && underCover(ctx.getBlock, { x: feet.x, y: feet.y + 1.62, z: feet.z })
   // Clinging to the shaft's own ladder near its top: no walk or build walk starts from a rung (the settling slides down
@@ -426,6 +426,23 @@ async function enterMine(ctx,branch){
     if (flanked) return flanked
   }
   return built
+}
+
+// Where the mine is entered from: the approach, or the top landing beside the ladder when the approach's floor is
+// received gone and the landing stands. The way down climbs from the top landing either way (reachLayer). Live
+// 2026-12-08 05:24 JST: on the top landing (15360.5, 77, 11502.5) after climbing the shaft, the approach
+// (15358, 76, 11501) a hole three deep, 「採掘場の入口の床と頭上を再確認します」 with no end.
+function entryStand (ctx, plan) {
+  const shaft = plan.shaft
+  if (typeof ctx.getBlock !== 'function' || !shaft.approach) return shaft.approach
+  const stands = p => {
+    const x = Math.floor(p.x), z = Math.floor(p.z), y = Math.floor(p.y + 0.01)
+    return solid(at(ctx, { x, y: y - 1, z })) && open(at(ctx, { x, y, z })) && open(at(ctx, { x, y: y + 1, z }))
+  }
+  const approachFloor = at(ctx, { x: Math.floor(shaft.approach.x), y: Math.floor(shaft.approach.y + 0.01) - 1, z: Math.floor(shaft.approach.z) })
+  if (approachFloor?.known !== true || solid(approachFloor)) return shaft.approach
+  const landing = shaft.topLanding ?? (shaft.columns?.length >= 3 && Number.isFinite(shaft.topY) ? topStand(plan) : null)
+  return landing && stands(landing) ? landing : shaft.approach
 }
 
 // The highest received rung when the ladder stops 2+ below the shaft's top, and a stand beside it: { x, y, z } or null.
