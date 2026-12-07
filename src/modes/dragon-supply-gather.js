@@ -370,10 +370,16 @@ async function collect (ctx, name) {
     // …and a walk to that place: the cells walked to from the feet. From a cell with no walk at all (a ledge, a pillar)
     // every place counts, as before.
     let reach = null
-    if (name === 'cobblestone') { const feet = ctx.getFeet(), cells = feet ? walkableCells({ ...feet, y: feet.y + 1.62 }, ctx.getBlock, ctx.runtime.host?.()?.world?.revision?.()) : null; reach = cells?.size > 1 ? cells : null }
+    // Gravel and sand too: a face open to the side (a cliff, a crater wall) is not one in sight from where a walk ends.
+    // The gathering took gravel by an open side, walked within 2.7 m, and each dig was refused 「射程内の採掘面への視線が
+    // 遮られているか、未取得です」 (24 times in ten minutes, flint 0/5, arrows held at 15/32, live 2026-12-08 02:20-02:31
+    // JST). Only blocks with a stand whose eye sees a face are taken, and the walk goes to that stand.
+    const faced = NEEDS_FACE.has(name) && name !== 'cobblestone'
+    if (name === 'cobblestone' || faced) { const feet = ctx.getFeet(), cells = feet ? walkableCells({ ...feet, y: feet.y + 1.62 }, ctx.getBlock, ctx.runtime.host?.()?.world?.revision?.()) : null; reach = cells?.size > 1 ? cells : null }
     const takeable = p => canCollectBrokenStone(ctx.getBlock, p, ctx.getFeet()) && ctx.hands.canMine(p) || hasStoneStand(ctx, p, STONE_HEIGHTS, { forPickup: true, reach })
+    const seeable = p => ctx.hands.canMine(p) || hasStoneStand(ctx, p, STONE_HEIGHTS, { reach })
     const six = []
-    if (name === 'cobblestone') { for (const p of cells.slice(0, STONE_LOOK)) { if (takeable(p)) six.push(p); if (six.length >= 6) break } } else six.push(...cells.slice(0, 6))
+    if (name === 'cobblestone' || faced) { for (const p of cells.slice(0, STONE_LOOK)) { if ((faced ? seeable : takeable)(p)) six.push(p); if (six.length >= 6) break } } else six.push(...cells.slice(0, 6))
     for (const seen of six) {
       // A log is taken as the first of its tree (dragon-tree.js): the lowest one standing, walked to at the trunk's
       // foot (the nearest stand at the height of a log in the crown is on the leaves).
@@ -412,6 +418,7 @@ async function collect (ctx, name) {
         if (!ready()) { left(); continue }
       } else {
         await approach(ctx, trunk ? { x: target.x, y: trunk[0].y, z: target.z } : target, house ? indoors(ctx) : null)
+        if (faced && !ctx.cancelled() && !ctx.hands.canMine(target)) await walkStoneStand(ctx, target, () => ctx.hands.canMine(target), STONE_HEIGHTS, { reach })
       }
       if (ctx.cancelled()) return
       if (!ctx.hands.canMine(target)) {
