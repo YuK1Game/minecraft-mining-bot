@@ -16,8 +16,8 @@ function fixture ({ items = [{ slot: 12, name: 'minecraft:oak_planks', count: 2 
   const operations = {
     inventory: { equip: async slot => { const stack = pack.items.find(s => s.slot === slot); stack.slot = 3 } },
     interactions: {
-      previewPlaceAgainst: () => ({ ready: true }),
-      placeAgainst: async options => {
+      previewHouseBlock: () => ({ ready: true }),
+      placeHouseBlock: async options => {
         placed.push(options)
         const stack = pack.items.find(s => s.slot === options.slot)
         world.set(options.position, received(stack.name.replace('minecraft:', ''), { facing_direction: options.face }))

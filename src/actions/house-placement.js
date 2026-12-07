@@ -14,7 +14,7 @@
 // - With `alignFacing` the Bot first turns to the point (chests, furnaces, the
 //   door and the bed face from the turn); the plan can be checked again.
 const WOODS = '(?:oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)'
-const HOUSE = new RegExp(`^minecraft:(?:cobblestone|cobbled_deepslate|cobblestone_slab|cobbled_deepslate_slab|stone_stairs|cobblestone_wall|stone_button|iron_door|trapdoor|ladder|glass|torch|chest|furnace|crafting_table|bed|wooden_door|${WOODS}_(?:log|stem|planks|slab|door|trapdoor))$`)
+const HOUSE = new RegExp(`^minecraft:(?:cobblestone|cobbled_deepslate|cobblestone_slab|cobbled_deepslate_slab|stone_stairs|cobblestone_wall|stone_button|wooden_button|iron_door|trapdoor|ladder|glass|torch|chest|furnace|crafting_table|bed|wooden_door|${WOODS}_(?:log|stem|planks|slab|door|trapdoor|button))$`)
 const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
 const { propertiesMatch, possibleProperties, receivedFaceContains } = require('./waterguard-geometry')
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'])
@@ -99,7 +99,7 @@ function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, 
       const upside = expectedProperties?.upside_down_bit
       if (upside != null && Boolean(upside) !== (face === 0 || side && clickPos.y > 0.5)) throw new Error('階段の上下とクリック面が一致していません。')
     }
-    if (expectedBlock === 'minecraft:stone_button' && expectedProperties?.facing_direction != null && expectedProperties.facing_direction !== face) throw new Error('ボタンの支持面と向きが一致していません。')
+    if (/_button$/.test(expectedBlock ?? '') && expectedProperties?.facing_direction != null && expectedProperties.facing_direction !== face) throw new Error('ボタンの支持面と向きが一致していません。')
     const eye = state.position
     if (Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z) > 4.5) throw new Error('操作対象が手の届く範囲外です。')
     const error = sightError(eye, point, click, intoWater === true ? { throughWater: true } : intoFlow === true ? { throughRunningWater: true } : undefined)

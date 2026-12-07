@@ -52,11 +52,13 @@ function createButtonFix ({ operations, getBlock, getInventory, craftSmall, log 
     if (support.position.x + dx !== at.x || support.position.y + dy !== at.y || support.position.z + dz !== at.z) return no('支えの面が合いません')
     const stack = await buttonInHand()
     if (!stack) { log(`プレイヤーモード: 扉のボタン (${at.x}, ${at.y}, ${at.z}) を付け直すボタンも板材もありません`); return false }
-    const options = { position: at, slot: stack.slot, clicked: support.position, face }
+    // The house's own placement (house-placement.js) takes buttons; the plain placeAgainst takes only seal and floor
+    // blocks: 「指定スロットに止水・足場用のブロックがありません」 five times (live 2026-12-07 23:42-23:43 JST).
+    const options = { position: at, slot: stack.slot, clicked: support.position, face, clickY: 0.5 }
     try {
-      const preview = operations.interactions.previewPlaceAgainst?.(options)
-      if (preview && preview.ready !== true) return no(String(preview.errors?.[0] ?? preview.reason ?? '設置の確認が通りません').slice(0, 80))
-      await operations.interactions.placeAgainst(options)
+      const preview = operations.interactions.previewHouseBlock(options)
+      if (preview?.ready !== true) return no(String(preview?.errors?.[0] ?? preview?.reason ?? '設置の確認が通りません').slice(0, 80))
+      await operations.interactions.placeHouseBlock(options)
     } catch (error) { return no(String(error?.message ?? error).slice(0, 80)) }
     const placed = await until(() => BUTTON.test(read(at)?.name ?? ''), 5000)
     if (!placed) return no('設置を受信できません')
