@@ -44,7 +44,7 @@ const { fought } = require('./provocation')
 function stop (code, reason, extra = {}) { return { phase: 'stopped', code, reason, targetDead: false, targetRemoved: false, serverConfirmed: false, botCausedDamage: null, botCausedDeath: null, attribution: 'unconfirmed', ...extra } }
 
 const { totemGuarded } = require('../safety/learning-health')
-function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, resume, approach = null, canAcquireMeleeApproach = null, canEngage = null, engageRadius = 32, getRecentDamageAt = null, provoked = null, retreat = null, log = () => {}, canAct = () => false, controlReady = () => true, now = () => performance.now(), sleep = ms => delay(ms), pollMs = 50, backoffMs = 400, durationMs = 120000, maxChaseDistance = 40, controllerSliceMs = 8000, workGuard = null, withDecision = fn => fn(), burning = null, yieldToGate = null }) {
+function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, resume, approach = null, canAcquireMeleeApproach = null, canEngage = null, engageRadius = 32, getRecentDamageAt = null, provoked = null, retreat = null, log = () => {}, canAct = () => false, controlReady = () => true, now = () => performance.now(), sleep = ms => delay(ms), pollMs = 50, backoffMs = 400, durationMs = 120000, maxChaseDistance = 40, controllerSliceMs = 8000, workGuard = null, withDecision = fn => fn(), burning = null, yieldToGate = null, bodyInFire = null }) {
   if ([getState, acquire, resume, canAct, controlReady, now, sleep, withDecision].some(f => typeof f !== 'function') || typeof entities?.snapshot !== 'function' || [melee, ranged].some(c => ['preview', 'engage', 'cancel', 'drain', 'snapshot'].some(k => typeof c?.[k] !== 'function')) || approach != null && typeof approach !== 'function' || canAcquireMeleeApproach != null && typeof canAcquireMeleeApproach !== 'function' || canEngage != null && typeof canEngage !== 'function' || retreat != null && typeof retreat !== 'function' || !(engageRadius > 0)) throw new Error('Combat coordinator requires observed state, controllers and protective lease callbacks')
   if (!(pollMs >= 10 && pollMs <= 250) || !(backoffMs >= 100 && backoffMs <= 30000) || !Number.isInteger(durationMs) || durationMs < 1000 || durationMs > 120000 || !(maxChaseDistance > 0 && maxChaseDistance <= 48) || !Number.isInteger(controllerSliceMs) || controllerSliceMs < 1200 || controllerSliceMs > 120000) throw new Error('Invalid combat coordination bounds')
   let claim = null; let worker = null; let sequence = 0; let lastResult = null; let lastError = null; let hpRetreating = false; let lastTargetKey = null
@@ -142,6 +142,10 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
   // through the gate's magma cubes is not held by each one (dragon-nether-route.js `returnAlongRoute`).
   function gateFirst (s) { if (typeof yieldToGate !== 'function') return false; try { return yieldToGate(s) === true } catch { return false } }
   function onFire (s) { if (typeof burning !== 'function') return false; try { return burning(s) === true } catch { return false } }
+  // Standing in fire no fight is begun, not even in reach: the fight held the Bot in the fire a ghast's fireball lit,
+  // a magma cube 1.2 m off, until it burned (live 2026-12-08 04:17:55-04:18:04 JST). The idle escape steps out first
+  // (runtime/idle-escape/escape-port-fire.js).
+  function inFire (s) { if (typeof bodyInFire !== 'function') return false; try { return bodyInFire(s) === true } catch { return false } }
   // Bedrock has no attack cooldown: while taking hits a critical hop (jump,
   // fall, hit) is interrupted by knockback, so plain hits are faster.
   function underPressure () {
@@ -201,7 +205,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     const s = getState(); const scope = readScope(s)
     if (!live(s) || !scope || !enabled()) return null
     const retreating = updateHpRetreat(s), bow = hasBowAndArrows(s), burning_ = onFire(s)
-    if (crowdedLowHp(s)) return null
+    if (crowdedLowHp(s) || inFire(s)) return null
     const gate = gateFirst(s)
     // Selection deliberately precedes controller.preview(): another resource
     // movement may own input until acquire() has suspended and drained it.

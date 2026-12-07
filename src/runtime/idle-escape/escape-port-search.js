@@ -5,6 +5,8 @@
 // of st.<name> reads or writes the caller's own variable at that moment.
 // It returns { value } where the caller returns that value.
 
+const { stepOutOfFire } = require('./escape-port-fire')
+
 async function collectEscapeCandidates (rt, st) {
             st.ensure()
             const initial = st.planningState; st.initial = initial
@@ -13,6 +15,9 @@ async function collectEscapeCandidates (rt, st) {
             const primary = baseline.threats.find(actor => actor.runtimeId === st.context.threats?.[0]?.runtimeId) ?? baseline.threats[0]; st.primary = primary
             const away = (from, to, actors = known, constrained = false) => st.awayFromActors(from, to, actors, constrained)
             const origin = st.feet(initial); st.origin = origin
+            // Out of fire before anything else (escape-port-fire.js).
+            const fireStep = await stepOutOfFire(rt, st, initial)
+            if (fireStep) return fireStep
             const lowHealthSurfaceDiagnostic = { observedAt: new Date().toISOString(), health: initial.health, reason: 'not_checked', previews: 0, ready: 0, attempts: 0, maxSlice: st.surfaceTiming.maxSlice }; st.lowHealthSurfaceDiagnostic = lowHealthSurfaceDiagnostic
             const receivedSurfaceOrigin = rt.lowHealthSurfaceEligible(initial, known, rt.generationPhysics, { diagnostic: lowHealthSurfaceDiagnostic }); st.receivedSurfaceOrigin = receivedSurfaceOrigin
             rt.host.shared.lowHealthWaterDiagnostic = lowHealthSurfaceDiagnostic
