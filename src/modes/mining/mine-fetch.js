@@ -180,8 +180,13 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   const y = targetMine.plan.layers?.find(l => l.id === layer)?.y
   if (!(inside && Number.isFinite(y) && Math.abs((ctx.getFeet()?.y ?? 1e9) - y) <= 2.5)) {
     if (isBranch) {
-      const prepared = await prepare(ctx, targetMine, layer, { shaftOnly: true })
-      if (!received(prepared)) return pending(`${name} を取りに下りる前に、縦坑の資材を確かめます。`, prepared)
+      // A trip down a finished shaft to a built room only carries out: the mine's own supply list (cobblestone 88,
+      // torches) is not gathered for it. It sent the Bot between the home's chest and its door every five seconds
+      // with feather wanted for arrows (live 2026-12-07 15:11-15:14 JST, 「cobblestone 13/88」).
+      if (!targetMine.shaft?.landings?.[layer]) {
+        const prepared = await prepare(ctx, targetMine, layer, { shaftOnly: true })
+        if (!received(prepared)) return pending(`${name} を取りに下りる前に、縦坑の資材を確かめます。`, prepared)
+      }
       const entered = await enter(ctx, targetMine, layer)
       if (!received(entered)) return pending('採掘場へ入ります。', entered)
       const shaft = await ensureShaft(ctx, targetMine, layer)
