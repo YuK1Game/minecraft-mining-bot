@@ -250,3 +250,14 @@ test('sight crosses only the received empty part of an open hatch and still bloc
   hatch = { ...hatch, properties: {} }
   assert.match(interactionSightError(read, eye, point, target), /視線/)
 })
+
+test('a wooden button put back by the outer door is pressed like the stone one (live 2026-12-07 23:53 JST)', async () => {
+  const f = fixture(null, 0)
+  f.receive(f.target, block('wooden_button', { facing_direction: 2, button_pressed_bit: false }))
+  const options = { action: 'toggle', position: f.target, open: true }
+  const preview = f.interactions.previewWaterguardUse({ ...options, slot: 0 })
+  assert.equal(preview.ready, true, JSON.stringify(preview.errors))
+  const pending = f.interactions.useWaterguardBlock(options); f.sent()
+  f.receive(f.target, block('wooden_button', { facing_direction: 2, button_pressed_bit: true }))
+  assert.equal((await pending).confirmedBy, 'server_block_state')
+})

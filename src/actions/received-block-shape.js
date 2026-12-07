@@ -34,7 +34,7 @@ function receivedBoxes (block) {
   const state = states.find(row => Object.keys(row.properties).length === Object.keys(block.properties).length && propertiesMatch(row.properties, block.properties))
   if (!state || !definition) return null
   // Buttons have an empty collision box but a small, solid selection face.
-  if (name === 'stone_button') {
+  if (/button$/.test(name ?? '')) {
     const face = block.properties.facing_direction, n = NORMAL[face]
     if (!n) return null
     const thickness = equal(block.properties.button_pressed_bit, true) ? 1 / 16 : 2 / 16

@@ -59,9 +59,11 @@ function waterguardUsePlan (options, { state, raw, inventory, world, lineOfSight
     lineOfSight(point, position)
     face = { face: 1, clickPos: { x: 0.5, y: 0.875, z: 0.5 }, point }
   } else {
-    if (block.name === 'minecraft:stone_button') { property = 'button_pressed_bit'; desired = true; if (open === false) throw new Error('ボタンの解除はサーバーの自然復帰を待ってください。') }
+    // Any button: a wooden one put back where the stone one was knocked off opens the iron door the same way
+    // (door-button-fix.js; live 2026-12-07 23:53 JST 「ボタンを押せません」 five times on the new wooden_button).
+    if (/^minecraft:[a-z_]*button$/.test(block.name ?? '')) { property = 'button_pressed_bit'; desired = true; if (open === false) throw new Error('ボタンの解除はサーバーの自然復帰を待ってください。') }
     else if (TRAPDOOR.test(block.name)) { property = 'open_bit'; desired = open; if (typeof desired !== 'boolean') throw new Error('ハッチの開閉状態を指定してください。') }
-    else throw new Error('受信した石ボタンまたは木製ハッチが必要です。鉄扉はボタンで操作します。')
+    else throw new Error('受信したボタンまたは木製ハッチが必要です。鉄扉はボタンで操作します。')
     if (block.extra?.length || bit(block.properties?.[property]) === null) throw new Error('対象の乾いた開閉状態を受信していません。')
     alreadyDone = bit(block.properties[property]) === desired
     if (!alreadyDone && raw.network_id !== 0 && !TOOLS.test(stack?.name ?? '')) throw new Error('ボタン・ハッチは空の手か通常の道具で操作してください。')
