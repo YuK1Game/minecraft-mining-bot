@@ -248,6 +248,17 @@ function createMineLighting (ctx, actions) {
     }
     for (const torch of cells.torch ?? []) {
       if (stopped()) return interrupted('MINE_INTERRUPTED')
+      // A torch support received as air (the ground dips below the planned surface: entry torch support
+      // (15338,87,11467) under a grass hollow, live 2026-12-07 21:04-21:12 JST) is filled first, as a wall is.
+      if (air(block(torch.support))) {
+        const name = fillMaterial(actions.inventory())
+        if (!name) return blocked('MINE_FILL_SUPPLY', { kind: 'supplies_changed' })
+        const stand = await placementStand({ position: torch.support, name })
+        if (!stand.plan) return stand.result
+        const out = await actions.place(onLadderNow() ? { ...stand.plan, holdSneak: true } : stand.plan)
+        if (!confirmed(out)) return out
+        return pause()
+      }
       if (!wallClosed(torch.support, block(torch.support))) return wait('MINE_TORCH_SUPPORT_UNKNOWN')
       if (block(torch.position)?.known === true && block(torch.position).name === 'minecraft:torch') continue
       const stand = await placementStand({ ...torch, clicked: torch.support, name: 'torch' })
