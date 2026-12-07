@@ -569,7 +569,10 @@ function createDragonSupplies (ctx) {
           // then iron_leggings ← 4, iron_helmet ← 5, iron_boots ← 2, shield ← 1, and never reached the lower layer).
           const kitIron = missing[0] === 'iron_ingot' && mining.enabled(ctx) && name !== 'iron_pickaxe' && home.some(([item]) => item === name)
             ? home.reduce((sum, [item, amount]) => sum + (ingredient[item]?.iron_ingot ?? 0) * homeCarryNeed(item, amount, rows(), worn()), 0) : 0
-          const input = await acquire(missing[0], Math.max(missing[1] * times, Math.min(24, kitIron)))
+          // Arrow parts for every arrow still wanted, four arrows a craft: one feather a trip sent the Bot down a mine
+          // for each four arrows (live 2026-12-07 15:54-16:04 JST, 36 feathers banked, arrow 4 → 8 of 32).
+          const arrowParts = name === 'arrow' ? Math.ceil(Math.max(1, target - held(name)) / 4) * missing[1] : 0
+          const input = await acquire(missing[0], Math.max(missing[1] * times, arrowParts, Math.min(24, kitIron)))
           if (!input.done && input.result) return input
         }
       } else if (small.has(name)) await bench.craftSmall(full(name), 1)

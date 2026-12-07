@@ -9,13 +9,13 @@ const assert = require('node:assert/strict')
 const { createDragonSupplies } = require('../src/modes/dragon-supplies')
 
 const full = name => 'minecraft:' + name
-function supplies (extra = []) {
-  const items = [['golden_boots', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', 32], ['cobblestone', 128], ['feather', 1], ...extra]
+function supplies (extra = [], { feather = 1 } = {}) {
+  const items = [['golden_boots', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', 32], ['cobblestone', 128], ...(feather ? [['feather', feather]] : []), ...extra]
     .map(([name, count], slot) => ({ slot, name: full(name), count }))
-  const lines = [], shared = { playerChestMemory: { seen: new Map() } }
+  const lines = [], needs = [], shared = { playerChestMemory: { seen: new Map() } }
   const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: [] }) },
-    getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared, memory: { early: {} }, log: line => lines.push(line) }
-  return { s: createDragonSupplies(ctx), lines }
+    getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared, memory: { early: {} }, log: line => lines.push(line), judge: { need: (name, have, target) => { needs.push([name, target]) } } }
+  return { s: createDragonSupplies(ctx), lines, needs }
 }
 
 test('with a feather but no flint or gravel anywhere, the nether kit does not wait for arrows', async () => {
@@ -29,4 +29,10 @@ test('with a feather and gravel in the bag, arrows are still made', async () => 
   const { s } = supplies([['gravel', 4]])
   const out = await s.prepare('nether').catch(error => ({ error }))
   assert.notEqual(out.done, true, 'the kit is not done while arrows can be made')
+})
+
+test('the parts for all arrows still wanted are asked for at once', async () => {
+  const { s, needs } = supplies([['flint', 8], ['stick', 8]], { feather: 0 })
+  await s.acquire('arrow', 32).catch(() => null)
+  assert.deepEqual(needs.find(([name]) => name === 'feather'), ['feather', 8], JSON.stringify(needs))
 })
