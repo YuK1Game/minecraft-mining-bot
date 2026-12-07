@@ -37,7 +37,9 @@ function recordStep (nether, pos) {
   else if (!route.length || distance(pos, route.at(-1)) >= 3) route.push(pos)
 }
 
-const GATE_YIELD_DISTANCE = 32, GATE_YIELD_MS = 5000
+// Any distance: the third death came 100 m out, where 32 m did not reach (live 2026-12-07 19:01:45-19:02:03 JST).
+const GATE_YIELD_MS = 5000
+const DELTA_FLOOR = /^minecraft:(?:basalt|polished_basalt|smooth_basalt|blackstone|magma)$/, DELTA_PENALTY = 24
 
 async function walkTo (ctx, p) {
   return live(ctx) && await ctx.hands.walk(center(p))
@@ -58,11 +60,11 @@ async function returnAlongRoute (ctx, nether) {
   const at = cell(ctx.getFeet()), route = nether.route ??= []
   while (route.length && distance(route.at(-1), at) < 1.8) route.pop()
   if (distance(at, nether.gate) <= 6) return null
-  // Hurt and near the gate: the fight gives way to the walk back for a few seconds (combat-coordinator.js
+  // Hurt on the way back: the fight gives way to the walk back for a few seconds (combat-coordinator.js
   // `yieldToGate`). By the gate's magma cubes the walk waited for each fight and the Bot died 20 m from the portal
   // (live 2026-12-07 18:34:57-18:35:42 JST, 「記録済みの退路をゲートまで戻ります」 six times, health 10.2 → 0).
   const health = ctx.runtime?.raw?.()?.health
-  if (ctx.shared && Number.isFinite(health) && health <= 12 && distance(at, nether.gate) <= GATE_YIELD_DISTANCE) ctx.shared.gateRetreat = { until: Date.now() + GATE_YIELD_MS }
+  if (ctx.shared && Number.isFinite(health) && health <= 12) ctx.shared.gateRetreat = { until: Date.now() + GATE_YIELD_MS }
   const choices = reachable(ctx)
   // A crumb is removed only after reaching it. On reconnect or a knockback,
   // reconnect to a received reachable segment nearer the gate.
@@ -172,7 +174,10 @@ async function survey (ctx, nether, objective = 'blaze') {
   const target = goal && distance(at, goal) > 7 ? goal : null
   const heading = nether.heading ??= { x: at.x + 2000, y: at.y, z: at.z }
   const around = reachable(ctx).filter(p => distance(at, p) >= 4 && distance(at, p) <= 10)
-  const preferred = p => (visits[sectors(p)] ?? 0) * 16 + (target ? distance(p, target) : distance(p, heading)) - distance(p, at) * 0.25
+  // Basalt deltas are walked round: magma cubes never stop coming there and three trips died in one, 60-100 m from
+  // the gate on basalt and blackstone (live 2026-12-07 18:12, 18:35, 19:02 JST, 92 magma cube fights on the last).
+  const delta = p => DELTA_FLOOR.test(ctx.getBlock(p.x, p.y - 1, p.z)?.name ?? '') ? DELTA_PENALTY : 0
+  const preferred = p => (visits[sectors(p)] ?? 0) * 16 + delta(p) + (target ? distance(p, target) : distance(p, heading)) - distance(p, at) * 0.25
   around.sort((a, b) => preferred(a) - preferred(b))
   for (const p of around.filter(p => sectors(p) !== sector).slice(0, 3)) {
     if (!live(ctx)) return pending('ネザーの探索を中断しました')

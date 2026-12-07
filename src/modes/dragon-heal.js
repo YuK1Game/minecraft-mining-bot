@@ -70,6 +70,8 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
     const gateCooling = Boolean(arrival && !arrival.cleared && Number.isFinite(arrival.leftAt) && now() - arrival.leftAt < 16000)
     if (record.nether.gate && !gateCooling) {
       record.nether.returning = 'supplies'
+      // The fight gives way to the walk back for a few seconds (combat-coordinator.js `yieldToGate`).
+      if (shared) shared.gateRetreat = { until: now() + 5000 }
       return runWithHazardEscape(shared, () => nether(ctx))
     }
   }

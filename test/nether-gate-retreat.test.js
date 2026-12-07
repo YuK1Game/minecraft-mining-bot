@@ -12,7 +12,7 @@ function ctx (health, feet) {
     runtime: { raw: () => ({ health, dimension: 'nether' }), host: () => ({ world: { revision: () => 1 } }) } }
 }
 
-test('hurt within 32 m of the gate, the fight gives way for a few seconds; healthy or far, it does not', async () => {
+test('hurt on the way back, the fight gives way for a few seconds, near the gate or far; healthy, it does not', async () => {
   const nether = { gate: { x: 1966, y: 75, z: 1440 }, route: [] }
   const hurt = ctx(10.2, { x: 1967.5, y: 75, z: 1455.5 })
   await returnAlongRoute(hurt, nether).catch(() => null)
@@ -22,5 +22,5 @@ test('hurt within 32 m of the gate, the fight gives way for a few seconds; healt
   assert.equal(well.shared.gateRetreat, undefined)
   const far = ctx(8, { x: 2013.5, y: 90, z: 1495.5 })
   await returnAlongRoute(far, nether).catch(() => null)
-  assert.equal(far.shared.gateRetreat, undefined)
+  assert.ok(far.shared.gateRetreat?.until > Date.now(), '100 m out too (19:02 JST)')
 })
