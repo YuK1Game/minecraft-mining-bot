@@ -355,13 +355,30 @@ async function enterMine(ctx,branch){
       const floored = await fillCell(ctx, branch, floorCell, 'mine_entry_floor')
       if (!live(ctx, before)) return stopped()
       if (!received(floored)) return floored
+    } else if (local && typeof ctx.hands?.block === 'function') {
+      // Out of reach (33 above it on a floating island's pillar, live 2026-12-07 12:31 JST): the build walk goes to a
+      // stand beside the missing floor first; the next pass places it.
+      const hands = { ...ctx.hands, block: shaftHiddenBlock(ctx.hands.block, shaft) }
+      const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+      const beside = p => Math.abs(p.x - floorCell.x) <= 2 && Math.abs(p.z - floorCell.z) <= 2 && Math.abs(p.y - cell.y) <= 1 &&
+        !(p.x === floorCell.x && p.z === floorCell.z)
+      const high = local.y > cell.y + MAX_COVERED_DY
+      let route = null
+      try {
+        route = await build(cell, { done: beside, aborted: () => !live(ctx, before),
+          limits: { allowShaft: high, pad: Math.min(16, Math.max(7, Math.ceil(dy * 0.6))), rise: 6, maxNodes: 24000, maxMs: 3000, greed: 3 } })
+      } catch {}
+      if (!live(ctx, before)) return stopped()
+      if (reach(ctx.getFeet()) > 4.5) return noRoute(`採掘場の入口の床のそばへ行けません（${route?.code ?? '不明'}）。`)
+      return results.partial('MINE_ENTRY_APPROACHING', { detail: '採掘場の入口の床を置き直すため、そばへ来ました。' })
     }
   }
   if (!entranceKnown()) return noRoute('採掘場の入口の床と頭上を再確認します。')
   const hands = { ...ctx.hands, block: shaftHiddenBlock(ctx.hands.block, shaft) }
   const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+  // Well above the entrance (a floating island, a pillar): the own pillar may be dug down (build-route.js 'shaft').
   const limits = dy > MAX_COVERED_DY
-    ? { allowShaft: false, pad: Math.min(16, Math.max(10, Math.ceil(dy * 0.6))), rise: 6, maxNodes: 24000, maxMs: 3000, greed: 3 }
+    ? { allowShaft: local.y > to.y + MAX_COVERED_DY, pad: Math.min(16, Math.max(10, Math.ceil(dy * 0.6))), rise: 6, maxNodes: 24000, maxMs: 3000, greed: 3 }
     : { allowShaft: false, pad: 7, rise: 5, maxNodes: 9000 }
   const built = await action(ctx, branch, { kind: 'walk', purpose: 'mine_entry', target: { ...to } }, async () => {
     const route = await build(cell, {
