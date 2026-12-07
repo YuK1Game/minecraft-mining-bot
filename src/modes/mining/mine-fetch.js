@@ -99,9 +99,13 @@ const fetchKey = (ctx, targetMine, name, layer) =>
 // up from a floating island (live 2026-12-07 12:28 JST), and an hour later the Bot walked past that mine's entrance
 // with raw_gold 0/2 while it dug a new mine for gold.
 const FAILED_RETRY_MS = 15 * 60000
-function isChecked (ctx, targetMine, isBranch, tripKey) {
+// A site given up is given up for every item: whether its room can be reached does not depend on what is fetched.
+// Keyed by the item, the old shaft with the hole under its ladder was tried again at once for feather after raw_iron
+// (live 2026-12-08 05:57 and 06:18 JST, (15282, 89, 11543), MINE_SHAFT_LANDING_UNSUPPORTED, six times that night).
+const siteKey = (ctx, targetMine, layer) => { let world = null; try { world = scope(ctx) } catch {} return JSON.stringify(['site', targetMine.plan?.id ?? 'mine', layer ?? null, world]) }
+function isChecked (ctx, targetMine, isBranch, tripKey, layer) {
   if (isBranch && targetMine.fetchChecked === tripKey) return true
-  const failed = ctx.shared?.mineFetchFailed?.get?.(tripKey)
+  const failed = ctx.shared?.mineFetchFailed?.get?.(siteKey(ctx, targetMine, layer)) ?? ctx.shared?.mineFetchFailed?.get?.(tripKey)
   const failedAt = Number.isFinite(failed) ? failed : failed?.at, times = Number.isFinite(failed) ? 1 : failed?.times ?? 1
   if (Number.isFinite(failedAt)) return (ctx.now ?? Date.now)() - failedAt < retryAfter(times)
   return ctx.shared?.mineFetchDone?.has?.(tripKey) === true
@@ -157,7 +161,7 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
     if (countOf(ctx, name) >= target) return null
   }
   const candidates = storedTargets(ctx, name)
-  const found = candidates.find(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer)))
+  const found = candidates.find(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer), entry.layer))
   if (!found) return null
   const { mine: targetMine, isBranch, layer } = found
   const tripKey = fetchKey(ctx, targetMine, name, layer)
@@ -181,7 +185,7 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
       const left = await leaveMine(ctx, targetMine)
       if (!received(left)) return pending('過去の採掘場から地上へ戻ります。', left)
     }
-    markFailed(ctx, tripKey)
+    markFailed(ctx, siteKey(ctx, targetMine, layer))
     delete ctx.shared.mineFetch
     ctx.log?.(`プレイヤーモード: 過去の採掘場 (${Math.floor(targetMine.plan.shaft.approach.x)}, ${Math.floor(targetMine.plan.shaft.approach.z)}) の収納室へ到達できないため、ほかのチェスト・手段へ切り替えます（${result?.code ?? 'UNREACHABLE'}）`)
     return null
@@ -224,7 +228,7 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   // 14:37 JST: raw_gold 1 of 2 from the upper room, 4 left in the lower room of the same shaft, and the Bot climbed out).
   if (countOf(ctx, name) < target) {
     const next = storedTargets(ctx, name).find(entry => entry.mine.plan?.id === targetMine.plan?.id && entry.layer !== layer &&
-      !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer)))
+      !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer), entry.layer))
     if (next) {
       delete ctx.shared?.mineFetch
       return pending(`${name} がまだ足りないため、同じ採掘場の${next.layer === 'lower' ? '下層' : '上層'}の収納室へ向かいます。`, { status: 'partial', code: 'MINE_FETCH_NEXT_ROOM' })
@@ -236,4 +240,4 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   return pending(`${name} を採掘場のチェストから取り出しました。`, { status: 'completed', code: 'MINE_FETCH_DONE', serverConfirmed: true })
 }
 
-module.exports = { fetchMine, storedLayer, storedTargets, isChecked, markFailed }
+module.exports = { fetchMine, storedLayer, storedTargets, isChecked, markFailed, siteKey }

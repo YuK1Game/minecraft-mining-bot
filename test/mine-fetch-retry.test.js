@@ -19,3 +19,17 @@ test('a mine fetch given up again waits four times longer before the next try', 
   ctx.shared.mineFetchFailed.set('old', 0); now = 10 * 60000
   assert.equal(isChecked(ctx, mine, false, 'old'), true)
 })
+
+// Live 2026-12-08 05:57 and 06:18 JST: the old shaft given up for raw_iron was tried again at once for feather.
+test('a site given up for one item is not tried for another item until its wait ends', () => {
+  let now = 0
+  const ctx = { shared: {}, now: () => now }
+  const mine = { plan: { id: 'old' } }
+  const { siteKey } = require('../src/modes/mining/mine-fetch')
+  markFailed(ctx, siteKey(ctx, mine, 'upper'))
+  now = 5 * 60000
+  assert.equal(isChecked(ctx, mine, false, JSON.stringify(['feather', 'old', 'upper']), 'upper'), true)
+  assert.equal(isChecked(ctx, mine, false, JSON.stringify(['feather', 'old', 'lower']), 'lower'), false, 'another room of the site is its own place')
+  now = 16 * 60000
+  assert.equal(isChecked(ctx, mine, false, JSON.stringify(['feather', 'old', 'upper']), 'upper'), false)
+})
