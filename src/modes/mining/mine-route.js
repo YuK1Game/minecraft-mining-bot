@@ -136,15 +136,28 @@ async function tryEntryFlank (ctx, branch, before, to, local) {
   return null
 }
 
+// The shaft's columns as the entry routes see them: below the cell under the top they are hidden (unreceived), so no
+// route digs into or stands in the shaft. The cell under the top is a floor that is never mined (the filled columns'
+// ground beside the ladder), and the top and above are the real surface. With the whole column hidden, the Bot that
+// clung to the shaft's top ladder rung had no start: 「採掘場の入口への道を作れません（NO_BUILD_ROUTE）」 with
+// 「調べたマス 2」 every 24 s from (15318.7, 101.5, 11382.5), the entrance two cells away, for almost four hours
+// (live 2026-12-07 06:02-09:50 JST). A plan without topY keeps the whole column hidden.
+function shaftHiddenBlock (block, shaft) {
+  const columns = new Set((shaft?.columns ?? []).map(p => `${p.x},${p.z}`))
+  const top = Number.isFinite(shaft?.topY) ? shaft.topY : Infinity
+  return (x, y, z) => {
+    if (!columns.has(`${x},${z}`) || y >= top) return block(x, y, z)
+    if (y < top - 1) return { known: false }
+    const found = block(x, y, z)
+    return found && typeof found === 'object' ? { ...found, natural: false } : found
+  }
+}
+
 async function advanceEntryLeg (ctx, branch, before, to, from) {
   if (!from || typeof ctx.getBlock !== 'function' || typeof ctx.hands?.block !== 'function') return null
   const spots = standpoints(ctx.getBlock, from, to).slice(0, ENTRY_LEG_TRIES)
   if (!spots.length) return null
-  const columns = new Set((branch.plan?.shaft?.columns ?? []).map(p => `${p.x},${p.z}`))
-  const hands = {
-    ...ctx.hands,
-    block: (x, y, z) => columns.has(`${x},${z}`) ? { known: false } : ctx.hands.block(x, y, z)
-  }
+  const hands = { ...ctx.hands, block: shaftHiddenBlock(ctx.hands.block, branch.plan?.shaft) }
   const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
   const startDist = Math.hypot(from.x - to.x, from.z - to.z)
   const startDy = Math.abs(from.y - to.y)
@@ -184,6 +197,19 @@ async function enterMine(ctx,branch){
   const before = scope(ctx), { shaft } = branch.plan, to = shaft.approach
   const distance = feet => feet ? Math.hypot(feet.x - to.x, feet.z - to.z) : Infinity
   const covered = feet => !!feet && typeof ctx.getBlock === 'function' && underCover(ctx.getBlock, { x: feet.x, y: feet.y + 1.62, z: feet.z })
+  // Clinging to the shaft's own ladder near its top: no walk or build walk starts from a rung (the settling slides down
+  // the ladder: 「Settling exceeds the bounded vertical displacement」, and each failed step off it was barred), so the
+  // ladder's own move takes the body up onto the top landing first. Live 2026-12-07 06:02-09:50 JST: feet
+  // (15318.7, 101.5, 11382.5) in the top rung, 「採掘場の入口への道を作れません（NO_BUILD_ROUTE・調べたマス 2）」 every 24 s.
+  const rungFeet = ctx.getFeet()
+  if (rungFeet && shaft?.ladder && Number.isFinite(shaft.topY) && typeof ctx.minePorts?.ladderMove === 'function' &&
+      Math.floor(rungFeet.x) === shaft.ladder.x && Math.floor(rungFeet.z) === shaft.ladder.z &&
+      rungFeet.y >= shaft.topY - 2 && rungFeet.y < shaft.topY + 1 &&
+      at(ctx, { x: shaft.ladder.x, y: Math.floor(rungFeet.y + 1e-7), z: shaft.ladder.z })?.name === 'minecraft:ladder') {
+    const off = await climb(ctx, branch, topStand(branch.plan))
+    if (!live(ctx, before)) return stopped()
+    if (!received(off)) return off
+  }
   const noRoute = (detail = '採掘場の入口へ安全な地上路が見つかりません。') => blocked('MINE_ENTRY_UNREACHABLE', detail, 'position_changed')
   // Below the entrance and outside the mine (a pit the gathering dug, a cave): every way on from here is a surface
   // approach, so the shared way up runs first (the expedition's `climbUp`, dragon-rise.js: own tunnel, a walk to
@@ -305,11 +331,7 @@ async function enterMine(ctx,branch){
   }
   const entranceKnown = () => solid(at(ctx, { ...cell, y: cell.y - 1 })) && open(at(ctx, cell)) && open(at(ctx, { ...cell, y: cell.y + 1 }))
   if (!entranceKnown()) return noRoute('採掘場の入口の床と頭上を再確認します。')
-  const columns = new Set((shaft.columns ?? []).map(p => `${p.x},${p.z}`))
-  const hands = { ...ctx.hands, block: (x, y, z) => {
-    if (columns.has(`${x},${z}`)) return { known: false }
-    return ctx.hands.block(x, y, z)
-  } }
+  const hands = { ...ctx.hands, block: shaftHiddenBlock(ctx.hands.block, shaft) }
   const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
   const limits = dy > MAX_COVERED_DY
     ? { allowShaft: false, pad: Math.min(16, Math.max(10, Math.ceil(dy * 0.6))), rise: 6, maxNodes: 24000, maxMs: 3000, greed: 3 }
@@ -670,4 +692,4 @@ async function leaveMine(ctx,branch){
   return walkCell(ctx,branch,plan.shaft.approach,'mine_exit')
 }
 
-module.exports={layerStands,walkLayer,reachLayer,leaveMine,enterMine}
+module.exports={layerStands,walkLayer,reachLayer,leaveMine,enterMine,shaftHiddenBlock}

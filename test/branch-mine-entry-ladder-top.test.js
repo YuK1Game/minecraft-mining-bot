@@ -1,0 +1,74 @@
+'use strict'
+// The Bot clinging to the shaft's top ladder rung finds the way to the entrance (src/modes/mining/mine-route.js
+// `shaftHiddenBlock`). Live 2026-12-07 06:02-09:50 JST: feet (15318.7, 101.5, 11382.5) in the ladder cell at the
+// shaft's top (topY 101), the entrance (15318.5, 101, 11384.5) two cells south; the whole shaft column was hidden from
+// the build walk, so the plan had no start: 「NO_BUILD_ROUTE・調べたマス 2」 every 24 s for almost four hours.
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { shaftHiddenBlock } = require('../src/modes/mining/mine-route')
+const { planBuildRoute } = require('../src/movement/build-route')
+
+const b = (name, properties = {}, boundingBox = 'block') => ({ known: true, name: `minecraft:${name}`, properties, boundingBox, extra: [] })
+const shaft = {
+  topY: 101,
+  columns: [{ x: 15318, z: 11382 }, { x: 15318, z: 11383 }, { x: 15317, z: 11382 }, { x: 15317, z: 11383 }],
+  approach: { x: 15318.5, y: 101, z: 11384.5 }
+}
+// Received terrain round the live shaft top (RC /blocks 2026-12-07 09:50-09:53 JST), simplified.
+function world (x, y, z) {
+  if (x === 15318 && z === 11382 && y >= 60 && y <= 101) return b('ladder', { facing_direction: 3 }, 'empty')
+  if (z <= 11381) return y <= 103 ? b('stone') : b('air', {}, 'empty')
+  if (x === 15319 && y === 101 && z === 11383) return b('torch', { torch_facing_direction: 'top' }, 'empty')
+  if (x === 15319 && y === 101 && z === 11384) return b('crafting_table')
+  if (x >= 15321) return y <= 104 ? b('stone') : b('air', {}, 'empty')
+  if (y <= 99) return b('stone')
+  if (y === 100) return x >= 15317 ? b('grass_block') : b('air', {}, 'empty')
+  return b('air', {}, 'empty')
+}
+
+test('shaft columns: hidden below the cell under the top, an unmined floor there, real at the top and above', () => {
+  const block = shaftHiddenBlock(world, shaft)
+  assert.equal(block(15318, 99, 11383).known, false)
+  assert.equal(block(15318, 100, 11383).name, 'minecraft:grass_block')
+  assert.equal(block(15318, 100, 11383).natural, false)
+  assert.equal(block(15318, 101, 11382).name, 'minecraft:ladder')
+  assert.equal(block(15320, 50, 11383).name, 'minecraft:stone')
+  assert.equal(shaftHiddenBlock(world, { columns: shaft.columns })(15318, 101, 11382).known, false, 'no topY: whole column hidden')
+})
+
+test('from the top ladder rung the build route reaches the entrance without digging the shaft', () => {
+  const target = { x: 15318, y: 101, z: 11384 }
+  const route = planBuildRoute({
+    getBlock: shaftHiddenBlock(world, shaft), start: { x: 15318, y: 101, z: 11382 }, target, blocks: 0, allowShaft: false, pad: 7, rise: 5, maxNodes: 9000,
+    done: p => p.x === target.x && p.y === target.y && p.z === target.z
+  })
+  assert.equal(route.ok, true, route.code)
+  const dug = route.steps.flatMap(s => s.dig)
+  assert.equal(dug.some(c => shaft.columns.some(p => p.x === c.x && p.z === c.z) && c.y < shaft.topY), false)
+})
+
+test('enterMine from the top rung takes the ladder up onto the top landing before any walk', async () => {
+  const { enterMine } = require('../src/modes/mining/mine-route')
+  const plan = { id: 'ladder-top', shaft: { ...shaft, bottomY: -55, ladder: { x: 15318, z: 11382, face: 3, support: { x: 15318, z: 11381 } },
+    topLanding: { x: 15319.5, y: 101, z: 11382.5 } } }
+  const branch = { plan }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  let feet = { x: 15318.68, y: 101.51, z: 11382.49 }
+  const moves = [], walks = []
+  const receipt = async () => ({ status: 'completed', serverConfirmed: true })
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items: [] }) },
+    getFeet: () => feet, getBlock: world, cancelled: () => false, saveMine: async () => true, shared: {},
+    hands: { feet: () => feet, block: world, approach: async () => false, walk: async target => { walks.push(target); feet = target; return true } },
+    minePorts: {
+      confirmPosition: receipt, walk: async target => { walks.push(target); feet = target; return receipt() },
+      ladderMove: async ({ to }) => { moves.push({ from: { ...feet }, to }); feet = { ...to }; return receipt() },
+      observe: async () => ({ status: 'blocked', code: 'TERRAIN_UNKNOWN' })
+    }
+  }
+  await enterMine(ctx, branch)
+  assert.equal(moves.length, 1, 'the ladder move ran from the rung')
+  assert.deepEqual(moves[0].to, plan.shaft.topLanding)
+  assert.ok(walks.every(p => !(Math.floor(p.x) === 15318 && Math.floor(p.z) === 11382)), 'no walk was asked from the rung')
+})
