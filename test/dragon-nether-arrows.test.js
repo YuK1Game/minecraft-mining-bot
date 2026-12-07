@@ -9,10 +9,10 @@ const assert = require('node:assert/strict')
 const { createDragonSupplies } = require('../src/modes/dragon-supplies')
 
 const full = name => 'minecraft:' + name
-function supplies (extra = [], { feather = 1, food = 32 } = {}) {
+function supplies (extra = [], { feather = 1, food = 32, shared: given = null } = {}) {
   const items = [['golden_boots', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', food], ['cobblestone', 128], ...(feather ? [['feather', feather]] : []), ...extra]
     .map(([name, count], slot) => ({ slot, name: full(name), count }))
-  const lines = [], needs = [], shared = { playerChestMemory: { seen: new Map() } }
+  const lines = [], needs = [], shared = given ?? { playerChestMemory: { seen: new Map() } }
   const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: ['iron_helmet', 'iron_chestplate', 'iron_leggings'].map(n => ({ name: 'minecraft:' + n, count: 1 })) }) },
     getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared, memory: { early: {} }, log: line => lines.push(line), judge: { need: (name, have, target) => { needs.push([name, target]) } } }
   return { s: createDragonSupplies(ctx), lines, needs }
@@ -41,4 +41,14 @@ test('half the arrows and food is enough for the nether kit', async () => {
   const { s } = supplies([['arrow', 16], ['gravel', 4]], { food: 18 })
   const out = await s.prepare('nether')
   assert.equal(out.done, true, out.reason)
+})
+
+// Live 2026-12-08 03:42 JST: accepted with 17 arrows, 11 after zombies on the way, turned back 191 m from 9 m of the gate.
+test('a nether kit accepted once still goes in with a quarter of its arrows, and is topped up below that', async () => {
+  const shared = { playerChestMemory: { seen: new Map() } }
+  const at = arrows => supplies([['arrow', arrows], ['gravel', 4]], { food: 18, shared }).s.prepare('nether').catch(error => ({ error }))
+  assert.notEqual((await supplies([['arrow', 11], ['gravel', 4]], { food: 18 }).s.prepare('nether').catch(error => ({ error }))).done, true, 'never accepted: half is wanted')
+  assert.equal((await at(17)).done, true)
+  assert.equal((await at(11)).done, true, 'accepted: 11 of 32 still goes in')
+  assert.notEqual((await at(7)).done, true, 'below a quarter it is topped up')
 })

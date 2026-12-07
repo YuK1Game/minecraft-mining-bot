@@ -7,6 +7,8 @@ const { createContainerPorts } = require('./return/container-ports')
 const { approach, findCells, inView, collect, collectSafeNearbyDiamond, SOURCES, MOBS } = require('./dragon-supply-gather')
 const { createDragonBrewing } = require('./dragon-brew')
 const TOPPED = new Set(['arrow', 'food', 'cobblestone'])
+// Below this share of a kit's consumables, a kit once accepted is topped up again.
+const LOW_WATER = 0.25
 const { home, end, nether, spare, combined, compactReserveKit, matches, count, full, bare, homeCarryNeed, hasWorkingPick } = require('./dragon-supply-kit')
 const { provisionFood } = require('./dragon-early-food')
 const { placeStation } = require('./station-room')
@@ -792,6 +794,11 @@ function createDragonSupplies (ctx) {
       // the food went 14 → 18 of 32 in twenty minutes of missed hunts (17:44-18:03 JST) with the gate waiting. The
       // nether hunt turns back on its own when the food runs low (dragon-nether.js `hunt`).
       if (kind === 'nether' && TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.5)) continue
+      // A kit accepted once is not taken back for what the walk to its use spent: at a quarter it still goes in. The
+      // nether kit was accepted with 17 arrows, zombies on the way to the gate took six, and at 9 m from the gate the
+      // Bot turned back 191 m for feathers (live 2026-12-08 03:42 JST, arrow 11/32 ← feather 0/6); each walk spends
+      // arrows again. A trip's own hunts turn back when food runs low.
+      if (filled[kind] && TOPPED.has(name) && equipped + carried >= Math.ceil(need * LOW_WATER)) continue
       if (kind === 'nether' && name === 'arrow' && !arrowStock()) { saidOnce('ネザー用の矢は材料（feather・flint）が手元と採掘場にないため、今ある ' + carried + ' 本で進みます。'); continue }
       delete filled[kind]
       return { ...await acquire(name, need - equipped), done: false }
