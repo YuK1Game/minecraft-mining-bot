@@ -434,14 +434,18 @@ function createDragonSupplies (ctx) {
     const canMineFetch = mining.enabled(ctx) && !ctx.mineSupplyWork && !makingSword && !makingDigger && !plannedMining &&
       name !== 'food' && name !== 'water_bucket'
     // An ore planned for mining is still taken from the mines' chests first when they hold what is missing.
+    // Half of what is missing is enough to go for it: raw_iron 9 in the mine's rooms was passed by for 10 to mine, five
+    // times in ten minutes (live 2026-12-09 02:19-02:29 JST, 「…取りに行かずに掘ります（持ち物 0・必要 10・site:upper:5,
+    // site:lower:4・no-flags）」). The rest is mined after the trip (the stock is then empty).
+    const banked = () => require('./mining/mine-fetch').bankedEnough(mining.storedInMines?.(ctx, name) ?? 0, target - held(name))
     let stockFirst = false
     if (plannedMining && !canMineFetch && name !== 'cobblestone' && !ctx.mineSupplyWork && !makingSword && !makingDigger &&
-        (ctx.shared?.mineFetch?.name === name || (mining.storedInMines?.(ctx, name) ?? 0) >= target - held(name))) stockFirst = true
+        (ctx.shared?.mineFetch?.name === name || banked())) stockFirst = true
     // The mine's own tool supply (a broken iron pickaxe) takes the ore banked in the mine's rooms too: mining more ore
     // waited on the same unfinished section that waited on the pickaxe (live 2026-12-07 22:06-22:17 JST,
     // 「iron_pickaxe ← iron_ingot 0/3 ← raw_iron」 with raw_iron 4 in the lower room's chest, MINE_EXTENSION_PENDING_WORK).
     if (ctx.mineSupplyWork && BANKED_ORE.test(name) && !makingSword && !makingDigger &&
-        (ctx.shared?.mineFetch?.name === name || (mining.storedInMines?.(ctx, name) ?? 0) >= target - held(name))) stockFirst = true
+        (ctx.shared?.mineFetch?.name === name || banked())) stockFirst = true
     if (!COMMON_SURFACE.has(name)) {
       if (stockFirst) {
         const fetched = await mining.fetchMine(ctx, { name, target, stockFirst: true })

@@ -265,4 +265,7 @@ const reachableStored = (ctx, name) => storedTargets(ctx, name)
   .filter(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, bare(name), entry.layer), entry.layer))
   .reduce((n, entry) => n + entry.stored, 0)
 
-module.exports = { fetchMine, storedLayer, storedTargets, reachableStored, isChecked, markFailed, siteKey, fetchKey }
+// Whether the mines' rooms hold enough of what is missing to go for it before mining: half of it or more.
+const bankedEnough = (stored, missing) => Number.isFinite(stored) && Number.isFinite(missing) && stored > 0 && stored * 2 >= missing
+
+module.exports = { bankedEnough, fetchMine, storedLayer, storedTargets, reachableStored, isChecked, markFailed, siteKey, fetchKey }

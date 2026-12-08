@@ -24,3 +24,13 @@ test('an ore banked in a parked mine and mined again says once which guard held 
   assert.match(lines[0], /stockFirst/)
   assert.match(lines[0], /segmentTask/)
 })
+
+// Live 2026-12-09 02:19-02:29 JST: raw_iron 9 banked (upper 5, lower 4) was passed by for 10 to mine, five times.
+test('half or more of what is missing banked is fetched before mining', () => {
+  const { bankedEnough } = require('../src/modes/mining/mine-fetch')
+  assert.equal(bankedEnough(9, 10), true)
+  assert.equal(bankedEnough(5, 10), true)
+  assert.equal(bankedEnough(4, 10), false)
+  assert.equal(bankedEnough(0, 1), false)
+  assert.equal(bankedEnough(3, 0), true)
+})
