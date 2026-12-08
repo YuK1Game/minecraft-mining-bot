@@ -133,3 +133,27 @@ test('armed, an archer within the sword\'s few steps is not walked away from; un
   await far.cover.tick()
   assert.ok(asked.length >= 1 && asked.every(options => options?.sprint === true), JSON.stringify(asked))
 })
+
+// Live 2026-12-08 17:53:54-17:54:24 JST: a skeleton 6 m off, out of reach, nowhere to step behind; the Bot stood and
+// was shot from 7 health to none. With no cover to walk to, two blocks are laid on the archer's side.
+test('no cover near: two blocks are laid toward the archer and the line of fire is cut', async () => {
+  const laid = new Set()
+  const flat = terrain({ wall: false })
+  const getBlock = (x, y, z) => laid.has(`${x},${y},${z}`) ? { known: true, name: 'minecraft:cobblestone', boundingBox: 'block' } : flat(x, y, z)
+  let time = 100000
+  const logs = [], placed = []
+  const shared = { playerWanted: true, recentDamageNoPrimary: { at: time - 1000 } }
+  const sleep = async ms => { time += ms }
+  const cover = createPlayerCover({
+    getMode: () => 'player', shared, log: text => logs.push(text), now: () => time, sleep, owner: createControlOwner({ shared, now: () => time, fight: () => null, sleep }),
+    agent: { running: () => false, stop () {} },
+    getState: () => ({ health: 7, position: { ...eye }, inventory: { items: [{ name: 'minecraft:stone_sword', count: 1 }, { name: 'minecraft:cobblestone', count: 20 }] } }),
+    hostiles: () => [skeleton(-10.5, 0.5)], ...real(getBlock),
+    walk: async () => assert.fail('no walk'),
+    place: async cell => { placed.push(cell); laid.add(`${cell.x},${cell.y},${cell.z}`); return true }
+  })
+  assert.equal(await cover.tick(), true)
+  assert.deepEqual(placed, [{ x: -1, y: 64, z: 0 }, { x: -1, y: 65, z: 0 }])
+  assert.equal(cover.status().last.code, 'WALLED')
+  assert.match(logs.at(-1), /間にブロックを 2 個置きました（射線が切れました）/)
+})

@@ -45,6 +45,13 @@ function createDefenseWalks ({ shared, getMode, log, disposed, runtime, agent, a
     // Every operation of the walk is checked against the lease where it is called.
     // A walk away from an enemy is a run (owner 2026-12-01 19:09 JST); the movement grants it above six hunger points.
     walk: (target, lease, options) => hands(lease).walk(target, options),
+    // A cover block where no cover is walked to (player-cover.js `wallUp`): any carried fill block.
+    // It is a temporary block like any scaffold (owner 2026-12-01: every temporary block is taken away afterwards).
+    place: async (cell, lease) => {
+      const ports = hands(lease), laid = await ports.place(cell, { any: true })
+      if (laid === true) { try { const found = ports.block(cell.x, cell.y, cell.z); if (found?.name) shared.scaffoldLedger?.note({ x: cell.x, y: cell.y, z: cell.z }, found.name) } catch { /* the cover stands */ } }
+      return laid
+    },
     // Whether the flee holds the input is the owner's answer (acquire), not asked here.
     blocked: () => blocked() || coverHold.tripBlocks()
   })

@@ -90,7 +90,7 @@ function retreatCells ({ feet, cells, archers, limit = TRIES }) {
   return scored.slice(0, limit).map(item => item.cell)
 }
 
-function createPlayerCover ({ getMode, shared, agent = null, hold = null, getState, hostiles, sight, cells, walk, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), owner = createControlOwner({ shared, now, sleep }) }) {
+function createPlayerCover ({ getMode, shared, agent = null, hold = null, getState, hostiles, sight, cells, walk, place = null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), owner = createControlOwner({ shared, now, sleep }) }) {
   let busy = false, restUntil = 0, last = null, saidAt = -Infinity
   // Why the last tick did not run, for the hit note (damage-note.js).
   let skip = null
@@ -106,6 +106,20 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
     const range = actor => Math.hypot(actor.position.x - feet.x, actor.position.y - feet.y, actor.position.z - feet.z)
     const within = seen.filter(actor => actor?.position && isArcher(actor) && range(actor) <= farOf(actor))
     return { state, feet, range, within, far: within.filter(actor => range(actor) > nearOf(actor)), seenBy: exposedTo(feet, within, sight) }
+  }
+
+  // The body's two cells beside the feet on the archer's side (the longer axis toward it), body cell first so the head
+  // cell has a block under it. Returns how many blocks were laid.
+  async function wallUp (feet, archer, lease) {
+    const dx = archer.position.x - feet.x, dz = archer.position.z - feet.z
+    const [sx, sz] = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz) || 1]
+    const base = { x: Math.floor(feet.x) + sx, y: Math.floor(feet.y + 0.001), z: Math.floor(feet.z) + sz }
+    let laid = 0
+    for (const cell of [base, { ...base, y: base.y + 1 }]) {
+      if (disposed() || lease.lost()) break
+      try { if (await place(cell, lease) === true) laid++ } catch { /* the next cell is tried */ }
+    }
+    return laid
   }
 
   async function tick () {
@@ -140,6 +154,20 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
       const coverFound = coverCells({ feet, cells: initialCells, archers: bowHeld ? archers : near, sight, limit: 1 })
       const retreatFound = !coverFound.length && flyer ? retreatCells({ feet, cells: initialCells, archers, limit: 1 }) : []
       if (!coverFound.length && !retreatFound.length) {
+        // No cover to walk to: the cover is laid instead, two blocks on the side the archer shoots from. A skeleton 6 m
+        // off and 3 m below, out of the sword's reach and with nowhere to step behind, shot the Bot from 7 health to
+        // none in 30 s while it stood (live 2026-12-08 17:53:54-17:54:24 JST, (15358, 76, 11541)).
+        if (typeof place === 'function' && !flyer) {
+          const taken = await owner.handoff(lease, input, { reason: '弓の敵との間にブロックを置きます。' })
+          if (taken.ok) {
+            const laid = await wallUp(feet, archers[0], lease)
+            const after = view()
+            restUntil = now() + (laid && after && !after.seenBy.length ? 2000 : 5000)
+            last = laid && after && !after.seenBy.length ? completed('WALLED', { evidence: { lease: lease.id, laid } }) : failed('NO_COVER', { evidence: { lease: lease.id, laid } })
+            log(`プレイヤーモード: ${name}（${range(archers[0]).toFixed(1)}m）の射線から外れられる場所がないため、間にブロックを ${laid} 個置きました${last.code === 'WALLED' ? '（射線が切れました）' : ''}`)
+            return last.code === 'WALLED'
+          }
+        }
         restUntil = now() + 10000
         last = failed('NO_COVER', { evidence: { lease: lease.id } })
         log(`プレイヤーモード: ${name} の射線から外れられる場所が近くにありません（${range(archers[0]).toFixed(1)}m）`)
