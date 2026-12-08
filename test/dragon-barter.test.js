@@ -4,6 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const {
   PEARL_TARGET,
+  MAX_TOTAL_GOLD,
   PIGLIN_COOLDOWN_MS,
   BARTER_WAIT_AFTER_DROP_MS,
   MAX_SURVEY_STEPS,
@@ -173,6 +174,20 @@ test('stepBarter waits briefly after last gold drop, then returns to restock gol
   clock += BARTER_WAIT_AFTER_DROP_MS
   await stepBarter(ctx, ctx.memory.nether, { pearlTarget: 20, now: () => clock })
   assert.equal(ctx.memory.nether.returning, 'barter')
+})
+
+test('stepBarter stops bartering after MAX_TOTAL_GOLD ingots and leaves the rest to endermen', async () => {
+  const clock = 300000
+  const { ctx } = makeNetherCtx({ cargo: { ender_pearl: 4 }, now: () => clock })
+  ctx.memory.nether.barterGoldGiven = MAX_TOTAL_GOLD
+  const out = await stepBarter(ctx, ctx.memory.nether, { pearlTarget: 20, now: () => clock })
+  assert.equal(ctx.memory.nether.barterExhausted, true)
+  assert.equal(ctx.memory.nether.returning, 'barter_none')
+  assert.match(out.reason, /エンダーマン/)
+  const under = makeNetherCtx({ cargo: {}, now: () => clock }).ctx
+  under.memory.nether.barterGoldGiven = MAX_TOTAL_GOLD - 1
+  await stepBarter(under, under.memory.nether, { pearlTarget: 20, now: () => clock })
+  assert.equal(under.memory.nether.returning, 'barter')
 })
 
 test('stepBarter marks barterExhausted and returns when no Piglin is found within survey budget', async () => {

@@ -13,6 +13,10 @@ const PEARL_TARGET = 20
 const GOLD_PER_PEARL_BATCH = 4
 const MIN_GOLD_BATCH = 16
 const MAX_GOLD_BATCH = 48
+// A piglin gives pearls for about one gold in forty (2-4 at a time), so twenty pearls cost some 300 gold ingots,
+// every one mined and smelted first. After MAX_TOTAL_GOLD given, the pearls still missing come from endermen
+// (dragon-stronghold.js `pearls`) instead of another walk to the mine for gold.
+const MAX_TOTAL_GOLD = 96
 const PIGLIN_COOLDOWN_MS = 7500
 const BARTER_WAIT_AFTER_DROP_MS = 9000
 const MAX_SURVEY_STEPS = 24
@@ -106,6 +110,11 @@ async function stepBarter (ctx, n, { pearlTarget = PEARL_TARGET, now = Date.now 
   const waitingLastBarter = Number.isFinite(n.lastBarterDropAt) && currentTime - n.lastBarterDropAt < BARTER_WAIT_AFTER_DROP_MS
   if (!goldSlot) {
     if (waitingLastBarter) return pending('最後に渡した金インゴットの交易結果がドロップするのを待っています')
+    if ((n.barterGoldGiven ?? 0) >= MAX_TOTAL_GOLD) {
+      n.barterExhausted = true
+      n.returning = 'barter_none'
+      return pending(`金インゴットを ${n.barterGoldGiven} 個渡してもパールが ${pearlProgress(ctx)} 個のため、交易をやめて地上でエンダーマンから集めます`)
+    }
     n.returning = 'barter'
     return pending('交易用の金インゴットを使い切ったため地上へ戻って確認・補充します')
   }
@@ -153,6 +162,7 @@ async function stepBarter (ctx, n, { pearlTarget = PEARL_TARGET, now = Date.now 
       if (dropped?.serverConfirmed === true) {
         cooldowns.set(ready.runtimeId, now() + PIGLIN_COOLDOWN_MS)
         n.lastBarterDropAt = now()
+        n.barterGoldGiven = (n.barterGoldGiven ?? 0) + 1
         return pending('ピグリンに金インゴットを1個渡しました。交易品のドロップと持ち物増加を確認します')
       }
       return pending('金インゴットの受け渡し応答を確認しています')
@@ -170,6 +180,7 @@ async function stepBarter (ctx, n, { pearlTarget = PEARL_TARGET, now = Date.now 
 
 module.exports = {
   PEARL_TARGET,
+  MAX_TOTAL_GOLD,
   BARTER_LOOT_PRIORITY,
   PIGLIN_COOLDOWN_MS,
   BARTER_WAIT_AFTER_DROP_MS,
