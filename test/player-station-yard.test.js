@@ -38,3 +38,19 @@ test('homeFurnace refuses portable furnace fallback within 48m of the house even
   assert.equal(blocked.result?.code, 'HOME_FURNACE_UNREACHED')
   assert.equal(await homeFurnace(ctx({ feet: { x: 200.5, y: 64, z: 100.5 }, spent: true })), null)
 })
+
+// Live 2026-12-08 14:49-15:05 JST: spent at the outer door, the way stayed spent until the goal's third decision.
+test('a spent way to the house furnace within the yard is tried again after 90 s', async () => {
+  let now = 1000, spent = true
+  const c = ctx(), lines = []
+  Object.assign(c, { now: () => now, log: line => lines.push(line) })
+  c.goal = { spent: trial => spent && trial.code === TRIAL.code, forget: trial => { if (trial.code === TRIAL.code) spent = false }, fail: () => ({}) }
+  assert.equal((await homeFurnace(c)).result?.code, 'HOME_FURNACE_UNREACHED')
+  now += 60000
+  assert.equal((await homeFurnace(c)).result?.code, 'HOME_FURNACE_UNREACHED')
+  assert.equal(spent, true)
+  now += 31000
+  try { await homeFurnace(c) } catch { /* the walk itself is not wired here */ }
+  assert.equal(spent, false)
+  assert.ok(lines.some(line => /もう一度試します/.test(line)))
+})

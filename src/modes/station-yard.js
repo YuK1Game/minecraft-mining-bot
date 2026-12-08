@@ -35,7 +35,16 @@ function homeFurnaceFirst (ctx) {
 // To the house's furnace: { at } when it can be opened from where the Bot stands, { reason, result } while on the
 // way, null when the house's furnace is not the one to use. Within 48m of the house with a standing house furnace,
 // no portable furnace is placed even after three failed approaches (live 2026-12-04 14:22-14:32 JST).
+// Spent within the yard, the way to the house's furnace is tried again after RETRY_MS: only the goal's third decision of
+// a stall forgot it before, and the Bot stood at the outer door for twenty minutes after the button was fixed (live
+// 2026-12-08 14:49-15:05 JST, (15342, 79, 11519)).
+const RETRY_MS = 90000
 async function homeFurnace (ctx) {
+  if (ctx.goal?.spent?.(TRIAL) === true && inHomeYard(ctx) && ctx.shared && typeof ctx.goal.forget === 'function') {
+    const at = (ctx.now ?? Date.now)(), since = ctx.shared.homeFurnaceSpentAt
+    if (!Number.isFinite(since)) ctx.shared.homeFurnaceSpentAt = at
+    else if (at - since >= RETRY_MS) { delete ctx.shared.homeFurnaceSpentAt; ctx.goal.forget(TRIAL); ctx.log?.('プレイヤーモード: 本拠点のかまどへの道をもう一度試します') }
+  } else if (ctx.shared) delete ctx.shared.homeFurnaceSpentAt
   if (!homeFurnaceFirst(ctx)) {
     if (inHomeYard(ctx)) {
       const { blocked } = require('./return/return-result')
