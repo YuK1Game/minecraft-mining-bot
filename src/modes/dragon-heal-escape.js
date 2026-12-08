@@ -19,6 +19,7 @@ const HAZARD = /water|lava|fire|magma|cactus|campfire|powder_snow|cobweb|sweet_b
 const HALF_WIDTH = 0.3
 const HEIGHT = 1.8
 const EPS = 1e-4
+const FLOOR_TOUCH = 0.05
 const DROP_WINDOW_MS = 4000
 const WATCH_RESET_MS = 15000
 
@@ -66,7 +67,11 @@ function inFireHazard (getBlock, feet) {
   if (typeof getBlock !== 'function' || !feet || ![feet.x, feet.y, feet.z].every(Number.isFinite)) return false
   const xLo = Math.floor(feet.x - HALF_WIDTH + EPS), xHi = Math.floor(feet.x + HALF_WIDTH - EPS)
   const zLo = Math.floor(feet.z - HALF_WIDTH + EPS), zHi = Math.floor(feet.z + HALF_WIDTH - EPS)
-  const yLo = Math.floor(feet.y + EPS), yHi = Math.floor(feet.y + HEIGHT - EPS)
+  // A fire under feet that stand on the cell's top face counts too: with the feet read at 75.99999 the body test saw fire
+  // at Y75 (BODY_HAZARD) while this test, rounding up to Y76, saw none, so the fire step was skipped and the escape
+  // answered no_known_escape_origin (live 2026-12-08 22:57:28 JST, nether (1938, 75, 1464)). A fire in the cell below
+  // the feet is never a floor, so it is a hazard either way.
+  const yLo = Math.floor(feet.y - FLOOR_TOUCH), yHi = Math.floor(feet.y + HEIGHT - EPS)
   for (let x = xLo; x <= xHi; x++) {
     for (let z = zLo; z <= zHi; z++) {
       for (let y = yLo; y <= yHi; y++) {

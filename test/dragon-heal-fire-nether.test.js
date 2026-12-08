@@ -265,3 +265,13 @@ test('in the overworld the health wait steps out of a portal before eating', asy
   assert.deepEqual(calls, [], 'no meal inside the gate')
   assert.match(out.reason, /ゲートの外/)
 })
+
+// Live 2026-12-08 22:57:28 JST, nether (1938, 75, 1464): the body test saw fire at Y75 under feet read at 75.99999,
+// this test rounded the feet up to Y76 and saw none, and the fire step was skipped (no_known_escape_origin).
+test('inFireHazard counts a fire just under feet that touch its cell, and not one a block lower', () => {
+  const getBlock = makeWorld({ '0,75,0': blockOf('minecraft:fire'), '0,74,0': solid() })
+  assert.equal(inFireHazard(getBlock, { x: 0.5, y: 75.99999, z: 0.5 }), true)
+  assert.equal(inFireHazard(getBlock, { x: 0.5, y: 76, z: 0.5 }), true)
+  const lower = makeWorld({ '0,74,0': blockOf('minecraft:fire'), '0,73,0': solid() })
+  assert.equal(inFireHazard(lower, { x: 0.5, y: 76, z: 0.5 }), false)
+})
