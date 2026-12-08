@@ -66,8 +66,17 @@ function createEscapeOutcomesRuntime (rt) {
     if (!waiting) { delete shared.travelThreatWait; return false }
     const scope = escapeScope(), hp = rt.raw().health, now = Date.now()
     const wait = shared.travelThreatWait
-    if (!wait || wait.scope !== scope || !(hp >= wait.health)) { shared.travelThreatWait = { scope, since: now, health: hp }; return false }
-    if (now - wait.since < TRAVEL_THREAT_WAIT_MS || rt.nearestHostileDistance() <= 4) return false
+    if (!wait || wait.scope !== scope || !(hp >= wait.health)) {
+      // Why a long wait started over is logged: the 90 s step never came on 2026-12-08 13:35-13:50 JST (no line at all).
+      if (wait && now - wait.since >= 30000) rt.host.log(`長距離移動: 敵を避けて待つ時間を数え直します（${wait.scope !== scope ? '接続・命が変わった' : `体力 ${wait.health}→${hp}`}）`)
+      shared.travelThreatWait = { scope, since: now, health: hp }; return false
+    }
+    if (now - wait.since < TRAVEL_THREAT_WAIT_MS) return false
+    const nearest = rt.nearestHostileDistance()
+    if (nearest <= 4) {
+      if (!(now - (wait.saidAt ?? 0) < 60000)) { wait.saidAt = now; rt.host.log(`長距離移動: 敵を避けて待つ状態が${Math.round((now - wait.since) / 1000)}秒続いていますが、敵が ${nearest.toFixed(1)}m にいるため待ちます`) }
+      return false
+    }
     const stuck = currentHistory()
     stuck.until = now + TRAVEL_PAUSE_MS; stuck.health = hp; stuck.fails = 0
     shared.travelThreatWait = { scope, since: now, health: hp }
