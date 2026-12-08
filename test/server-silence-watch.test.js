@@ -69,3 +69,21 @@ test('the Host watch leaves a silent server at the same position once the goal h
   assert.ok(Number.isFinite(shared.serverSilenceLeftAt))
   return new Promise(resolve => setTimeout(() => { assert.deepEqual(left, [EXIT_CODE]); resolve() }, 700))
 })
+
+// Live 2026-12-08 11:40-12:15 JST: after a portal every meal's swap went unanswered while other packets kept coming.
+test('the Host watch leaves once the goal and the server position have both stood twenty minutes, whatever else comes', () => {
+  const { watchHost, STUCK_MS } = require('../src/runtime/server-silence-watch')
+  let sent = 0, clock = 1e9, blocks = 0
+  const left = []
+  const shared = { playerWanted: true, vitals: {}, lastServerCorrection: null }
+  const position = { x: 15462.5, y: 73.62, z: 11654.6 }
+  const host = { world: { stats: () => ({ blockUpdates: blocks++, levelChunks: 1, subchunks: 1 }) }, shared, getState: () => ({ position }), log: () => {} }
+  const stamp = new Date(clock).toISOString()
+  const watch = watchHost({ host, raw: () => ({ position, positionUpdatedAt: stamp, health: 10 }), input: () => ({ stats: () => ({ sent: sent += 100 }) }), now: () => clock, exit: code => left.push(code), file: null })
+  shared.dragonStall = { since: clock }
+  for (let t = 0; t < STUCK_MS - 10000; t += 5000) { clock += 5000; watch.tick() }
+  assert.equal(shared.serverSilenceLeftAt, undefined, 'under twenty minutes the connection is kept')
+  for (let t = 0; t < 20000; t += 5000) { clock += 5000; watch.tick() }
+  assert.ok(Number.isFinite(shared.serverSilenceLeftAt))
+  return new Promise(resolve => setTimeout(() => { assert.deepEqual(left, [EXIT_CODE]); resolve() }, 700))
+})

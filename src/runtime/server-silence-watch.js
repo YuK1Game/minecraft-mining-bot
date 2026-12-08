@@ -27,7 +27,12 @@ const defaultFile = () => path.resolve(__dirname, '..', '..', '.local', 'server-
 // position at once at 06:31). The cooldown keeps it to one join per half hour.
 const SILENT_MS = 5 * 60000, COOLDOWN_MS = 30 * 60000, CHECK_MS = 5000, EXIT_CODE = 75, APART_M = 1.5, STALLED_MS = 10 * 60000
 
-function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, apart = () => true, log = () => {}, now = Date.now, shared = {} } = {}) {
+// …or, whatever else is received, while the goal has stood STUCK_MS and the server's own position of the Bot has not
+// changed for as long (`stuck`): after a portal every meal's swap and the armour resync went unanswered, while other
+// packets kept arriving, and the Bot stood at the gate for over half an hour (live 2026-12-08 11:40-12:15 JST).
+const STUCK_MS = 20 * 60000
+
+function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, apart = () => true, stuck = () => false, log = () => {}, now = Date.now, shared = {} } = {}) {
   if ([fingerprint, sending, wanted, leave].some(fn => typeof fn !== 'function')) throw new Error('The silence watch needs its server fingerprint, input, wanted and leave ports')
   let last = null, since = now(), checkedAt = -Infinity, left = false, quietSince = now(), saidAt = -Infinity
   function tick () {
@@ -42,6 +47,17 @@ function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, apart 
     // unanswered).
     const gates = print == null ? ['print'] : [!wanted() && 'wanted', !sending() && 'sending', !apart() && 'apart'].filter(Boolean)
     if (gates.length && at - quietSince >= SILENT_MS && at - saidAt >= SILENT_MS) { saidAt = at; log(`接続: サーバーからの更新が ${Math.round((at - quietSince) / 60000)} 分ありませんが、再接続の条件を満たしていません（${gates.join('・')}）`) }
+    if (wanted() && at - (shared.serverSilenceLeftAt ?? -Infinity) >= COOLDOWN_MS) {
+      let still = false
+      try { still = stuck() === true } catch { still = false }
+      if (still) {
+        left = true
+        shared.serverSilenceLeftAt = at
+        log(`接続: 目的が ${Math.round(STUCK_MS / 60000)} 分進まず、サーバー上の位置も変わらないため、接続し直します`)
+        try { leave(EXIT_CODE) } catch { left = false }
+        return 'left'
+      }
+    }
     if (print == null || print !== last || gates.length) { last = print; since = at; return null }
     if (at - since < SILENT_MS) return null
     if (at - (shared.serverSilenceLeftAt ?? -Infinity) < COOLDOWN_MS) return null
@@ -60,6 +76,10 @@ function watchHost ({ host, raw, input, now = Date.now, exit = code => process.e
   const shared = host.shared
   if (file && !Number.isFinite(shared.serverSilenceLeftAt)) { try { shared.serverSilenceLeftAt = Number(JSON.parse(fs.readFileSync(file, 'utf8')).leftAt) } catch { /* none yet */ } }
   return createServerSilenceWatch({
+    stuck: () => {
+      const stall = host.shared.dragonStall, at = raw()?.positionUpdatedAt, stamp = typeof at === 'number' ? at : Date.parse(at ?? '')
+      return Number.isFinite(stall?.since) && now() - stall.since >= STUCK_MS && Number.isFinite(stamp) && now() - stamp >= STUCK_MS
+    },
     apart: () => {
       const stall = host.shared.dragonStall
       if (Number.isFinite(stall?.since) && now() - stall.since >= STALLED_MS) return true
@@ -84,4 +104,4 @@ function watchHost ({ host, raw, input, now = Date.now, exit = code => process.e
   })
 }
 
-module.exports = { createServerSilenceWatch, watchHost, SILENT_MS, COOLDOWN_MS, EXIT_CODE, APART_M, STALLED_MS }
+module.exports = { createServerSilenceWatch, watchHost, SILENT_MS, COOLDOWN_MS, EXIT_CODE, APART_M, STALLED_MS, STUCK_MS }
