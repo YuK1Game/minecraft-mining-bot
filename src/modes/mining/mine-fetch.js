@@ -244,4 +244,11 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   return pending(`${name} を採掘場のチェストから取り出しました。`, { status: 'completed', code: 'MINE_FETCH_DONE', serverConfirmed: true })
 }
 
-module.exports = { fetchMine, storedLayer, storedTargets, isChecked, markFailed, siteKey }
+// What the mines hold that a trip would still go for now: a room given up and waiting, or already read, is left out.
+// Counted whole, the 36 feathers of a shaft given up kept the arrows waiting on feathers while the trip never went
+// there (live 2026-12-08 08:58-09:15 JST, arrow 4/32 ← feather 0/7, (15282, 11543) MINE_WALK_REFUSED).
+const reachableStored = (ctx, name) => storedTargets(ctx, name)
+  .filter(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, bare(name), entry.layer), entry.layer))
+  .reduce((n, entry) => n + entry.stored, 0)
+
+module.exports = { fetchMine, storedLayer, storedTargets, reachableStored, isChecked, markFailed, siteKey }

@@ -45,3 +45,19 @@ test('a site given up outside it waits for all its rooms', () => {
   assert.equal(isChecked(ctx, mine, false, 'feather-upper', 'upper'), true)
   assert.equal(isChecked(ctx, mine, false, 'feather-lower', 'lower'), true)
 })
+
+// Live 2026-12-08 08:58-09:15 JST: a given-up shaft's 36 feathers kept the arrows waiting on feathers.
+test('stock in a room given up is not counted as reachable', () => {
+  const { reachableStored, siteKey } = require('../src/modes/mining/mine-fetch')
+  let now = 0
+  const site = { plan: { id: 'old', shaft: { approach: { x: 0.5, y: 70, z: 0.5 } }, storage: [{ layer: 'upper', pairs: [{ id: 'p', positions: [{ x: 1, y: 2, z: 3 }] }] }] },
+    shaft: {}, storage: { pairs: { p: true } } }
+  const ctx = { now: () => now, getFeet: () => ({ x: 100, y: 70, z: 100 }), getBlock: () => ({ known: false }), runtime: { raw: () => ({ dimension: 'overworld' }) },
+    memory: { early: { mine: { sites: [site] } } },
+    shared: { playerChestMemory: { seen: new Map([['1,2,3', [{ name: 'minecraft:feather', count: 36 }]]]) } } }
+  assert.equal(reachableStored(ctx, 'feather'), 36)
+  markFailed(ctx, siteKey(ctx, site, null))
+  assert.equal(reachableStored(ctx, 'feather'), 0)
+  now = 16 * 60000
+  assert.equal(reachableStored(ctx, 'feather'), 36)
+})
