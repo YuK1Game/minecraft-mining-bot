@@ -23,7 +23,8 @@ test('a server silent for five minutes while the expedition sends input is left 
   sending = true
   run(SILENT_MS + 10000)
   assert.deepEqual(left, [EXIT_CODE])
-  assert.ok(logs[0].includes('接続し直します'))
+  assert.ok(logs.some(line => /再接続の条件を満たしていません（wanted）/.test(line)), logs.join('\n'))
+  assert.ok(logs.at(-1).includes('接続し直します'))
   run(SILENT_MS * 3)
   assert.equal(left.length, 1, 'left once')
 })

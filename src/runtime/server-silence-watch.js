@@ -29,14 +29,20 @@ const SILENT_MS = 5 * 60000, COOLDOWN_MS = 30 * 60000, CHECK_MS = 5000, EXIT_COD
 
 function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, apart = () => true, log = () => {}, now = Date.now, shared = {} } = {}) {
   if ([fingerprint, sending, wanted, leave].some(fn => typeof fn !== 'function')) throw new Error('The silence watch needs its server fingerprint, input, wanted and leave ports')
-  let last = null, since = now(), checkedAt = -Infinity, left = false
+  let last = null, since = now(), checkedAt = -Infinity, left = false, quietSince = now(), saidAt = -Infinity
   function tick () {
     const at = now()
     if (left || at - checkedAt < CHECK_MS) return null
     checkedAt = at
     let print = null
     try { print = fingerprint() } catch { print = null }
-    if (print == null || print !== last || !wanted() || !sending() || !apart()) { last = print; since = at; return null }
+    if (print == null || print !== last) quietSince = at
+    // Which gate held the leave is said once per SILENT_MS while the server has been quiet that long: the Bot stood at
+    // the gate for 20 minutes with nothing said (live 2026-12-08 11:40-12:02 JST, (15462, 72, 11654), every meal's swap
+    // unanswered).
+    const gates = print == null ? ['print'] : [!wanted() && 'wanted', !sending() && 'sending', !apart() && 'apart'].filter(Boolean)
+    if (gates.length && at - quietSince >= SILENT_MS && at - saidAt >= SILENT_MS) { saidAt = at; log(`接続: サーバーからの更新が ${Math.round((at - quietSince) / 60000)} 分ありませんが、再接続の条件を満たしていません（${gates.join('・')}）`) }
+    if (print == null || print !== last || gates.length) { last = print; since = at; return null }
     if (at - since < SILENT_MS) return null
     if (at - (shared.serverSilenceLeftAt ?? -Infinity) < COOLDOWN_MS) return null
     left = true
@@ -68,7 +74,7 @@ function watchHost ({ host, raw, input, now = Date.now, exit = code => process.e
       return [w.blockUpdates, w.levelChunks, w.subchunks, r.positionUpdatedAt, r.health, host.shared.lastServerCorrection?.receivedAt ?? '', seen].join('|')
     },
     sending: () => { const sent = input()?.stats().sent; const moving = Number.isFinite(sent) && sentBefore != null && sent > sentBefore; sentBefore = sent; return moving },
-    wanted: () => host.shared.autoWanted === true || host.shared.userBehaviorsEnabled === true,
+    wanted: () => host.shared.autoWanted === true || host.shared.userBehaviorsEnabled === true || host.shared.playerWanted === true,
     leave: code => {
       if (file) { try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ leftAt: shared.serverSilenceLeftAt })) } catch { /* the cooldown of this process still holds */ } }
       Promise.resolve(host.shared.flushDragonCheckpoints?.()).catch(() => {}).finally(() => setTimeout(() => exit(code), 500))
