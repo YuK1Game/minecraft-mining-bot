@@ -321,6 +321,15 @@ async function collect (ctx, name) {
   if (name === 'flint' && await require('./flint-sift').siftFlint(ctx, { inside: p => inside(ctx.shared.playerHouse?.origin, { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }) })) return
   const re = SOURCES[name]
   const mob = MOBS[name]
+  // A place where the count has not risen for minutes is left for another (gather-spent-place.js).
+  if (re && !mob && name !== 'obsidian' && ctx.runtime.raw().dimension === 'overworld' && typeof ctx.travelTo === 'function') {
+    const trip = require('./gather-spent-place').spentPlace(ctx.shared, name, ctx.runtime.inventory()?.items, ctx.getFeet(), (ctx.now ?? Date.now)())
+    if (trip) {
+      ctx.log?.(`プレイヤーモード: ここでは ${name} が ${trip.minutes} 分増えないため（${trip.have} 個）、${Math.round(require('./gather-spent-place').SPENT_TRIP_M)}m 離れた (${trip.destination.x}, ${trip.destination.z}) へ移って探します`)
+      try { await ctx.travelTo({ destination: trip.destination }, { aborted: ctx.cancelled }) } catch {}
+      return
+    }
+  }
   if (mob) {
     const actors = ctx.operations.perception.entities() ?? []
     const feet = ctx.getFeet()
