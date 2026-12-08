@@ -132,7 +132,17 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
       // between checks (38 magma cubes in four minutes), and every cell of the way down was refused for it (live
       // 2026-12-08 07:51:57-07:52:15 JST, blackstone at (1939..1941, 73, 1454..1456), iron pickaxe 181/250 carried).
       // The cell is kept and the step tried again.
-      if (TOOL_STATE.test(why)) return pending(`ツルハシを持ち直してから地下通路を掘ります（${p.x}, ${p.y}, ${p.z}）`)
+      if (TOOL_STATE.test(why)) {
+        // With no working pickaxe carried at all, holding one again never comes: the Bot goes back for one
+        // (live 2026-12-08 12:56-13:06 JST, the iron pickaxe broken, ten minutes on this line by the gate).
+        const items = ctx.runtime?.inventory?.()?.items
+        if (Array.isArray(items) && !require('../dragon-supply-kit').hasWorkingPick(items, 'stone')) {
+          nether.returning = 'supplies'
+          ctx.log?.('プレイヤーモード: 使えるツルハシを持っていないため、地上へ戻って用意します')
+          return pending('使えるツルハシを持っていないため、地上へ戻って用意します')
+        }
+        return pending(`ツルハシを持ち直してから地下通路を掘ります（${p.x}, ${p.y}, ${p.z}）`)
+      }
       refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400)
       return pending(`掘れないブロックを避けて地下通路の向きを変えます（${p.x}, ${p.y}, ${p.z} ${String(getBlock(p.x, p.y, p.z)?.name ?? '?').replace(/^minecraft:/, '')}${why ? '・' + why : ''}）`)
     }

@@ -9,8 +9,8 @@ const assert = require('node:assert/strict')
 const { createDragonSupplies } = require('../src/modes/dragon-supplies')
 
 const full = name => 'minecraft:' + name
-function supplies (extra = [], { feather = 1, food = 32, shared: given = null, now = null } = {}) {
-  const items = [['golden_boots', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', food], ['cobblestone', 128], ...(feather ? [['feather', feather]] : []), ...extra]
+function supplies (extra = [], { feather = 1, food = 32, shared: given = null, now = null, pick = true } = {}) {
+  const items = [['golden_boots', 1], ...(pick ? [['iron_pickaxe', 1]] : []), ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', food], ['cobblestone', 128], ...(feather ? [['feather', feather]] : []), ...extra]
     .map(([name, count], slot) => ({ slot, name: full(name), count }))
   const lines = [], needs = [], shared = given ?? { playerChestMemory: { seen: new Map() } }
   const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: ['iron_helmet', 'iron_chestplate', 'iron_leggings'].map(n => ({ name: 'minecraft:' + n, count: 1 })) }) },
@@ -74,4 +74,14 @@ test('arrows that have not risen for ten minutes are not waited for; after the s
   assert.equal((await at(1)).out.done, true, 'accepted: kept while any arrow is left')
   clock += 31 * 60 * 1000
   assert.notEqual((await at(0)).out.done, true, 'after the skip, with none left: tried again')
+})
+
+// Live 2026-12-08 12:56-13:06 JST: the nether kit had no pickaxe; the iron one broke and the tunnel stood by the gate.
+test('the nether kit asks for a pickaxe when none that works is carried', async () => {
+  const { s, needs } = supplies([['arrow', 32]], { pick: false })
+  const out = await s.prepare('nether').catch(error => ({ error }))
+  assert.notEqual(out.done, true)
+  assert.ok(needs.some(([name]) => name === 'iron_pickaxe') || /pickaxe|ツルハシ/.test(String(out.reason ?? out.error?.message ?? '')), JSON.stringify({ needs, out: String(out.reason ?? out.error) }))
+  const ok = await supplies([['arrow', 32]]).s.prepare('nether')
+  assert.equal(ok.done, true, ok.reason)
 })

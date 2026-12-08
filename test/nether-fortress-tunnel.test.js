@@ -130,3 +130,14 @@ test('a cell the dig fails on again and again is said with its reason, then turn
   assert.equal(nether.fortressTunnel.refused.length, 1)
   assert.ok(said.some(line => /4 回掘れなかった/.test(line)), said.join('\n'))
 })
+
+// Live 2026-12-08 12:56-13:06 JST: the iron pickaxe broken, 「ツルハシを持ち直してから地下通路を掘ります」 for ten minutes.
+test('with no working pickaxe carried, the tunnel sends the Bot back for one', async () => {
+  const w = world({ '0,73,0': air, '0,74,0': air })
+  const ctx = { getBlock: w.getBlock, log: () => {}, runtime: { inventory: () => ({ known: true, items: [{ slot: 0, name: 'minecraft:bow', count: 1 }] }) },
+    hands: { canMine: () => false, pick: async () => false, reason: () => '適切なツルハシの装備を確認できません' } }
+  const nether = {}, opts = { pending: reason => ({ done: false, reason }), walk: async () => true, recordStep: () => {} }
+  const out = await tunnelStep(ctx, nether, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts)
+  assert.match(out.reason, /ツルハシを持っていない/)
+  assert.equal(nether.returning, 'supplies')
+})
