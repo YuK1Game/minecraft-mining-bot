@@ -85,3 +85,23 @@ test('the nether kit asks for a pickaxe when none that works is carried', async 
   const ok = await supplies([['arrow', 32]]).s.prepare('nether')
   assert.equal(ok.done, true, ok.reason)
 })
+
+// Live 2026-12-08 20:17-20:27 JST: food 4 accepted after ten minutes without a rise, and the nether hunt turned back
+// below 8 at once; the Bot went in and out of the gate about once a minute.
+test('food below the nether turn-back line is never accepted, even when it has not risen for ten minutes', async () => {
+  const { NETHER_FOOD_MIN } = require('../src/modes/nether/nether-food')
+  const shared = { playerChestMemory: { seen: new Map() } }
+  let clock = 1e9
+  const at = food => {
+    const k = supplies([['arrow', 32]], { food, shared, now: () => clock })
+    return k.s.prepare('nether').catch(error => ({ error })).then(out => ({ out, lines: k.lines }))
+  }
+  assert.notEqual((await at(4)).out.done, true)
+  clock += 11 * 60 * 1000
+  const late = await at(4)
+  assert.notEqual(late.out.done, true, 'four is below the line: still gathered')
+  assert.ok(!late.lines.some(line => /food が 10 分増えないため/.test(line)), late.lines.join('\n'))
+  assert.notEqual((await at(NETHER_FOOD_MIN)).out.done, true, 'at the line the ten-minute watch starts')
+  clock += 11 * 60 * 1000
+  assert.equal((await at(NETHER_FOOD_MIN)).out.done, true, 'at the line, ten minutes without a rise: goes in')
+})

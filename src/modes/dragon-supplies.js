@@ -7,6 +7,7 @@ const { createContainerPorts } = require('./return/container-ports')
 const { approach, findCells, inView, collect, collectSafeNearbyDiamond, SOURCES, MOBS } = require('./dragon-supply-gather')
 const { createDragonBrewing } = require('./dragon-brew')
 const TOPPED = new Set(['arrow', 'food', 'cobblestone'])
+const { NETHER_FOOD_MIN } = require('./nether/nether-food')
 const { home, end, nether, spare, combined, compactReserveKit, matches, count, full, bare, homeCarryNeed, hasWorkingPick } = require('./dragon-supply-kit')
 const { provisionFood } = require('./dragon-early-food')
 const { placeStation } = require('./station-room')
@@ -820,6 +821,8 @@ function createDragonSupplies (ctx) {
     for (const [name, need] of kit) {
       const equipped = count(name, worn()), carried = held(name)
       if (equipped + carried >= need) continue
+      // Below the line the nether's hunt turns back at, no rule below lets the food go (nether/nether-food.js).
+      if (kind === 'nether' && name === 'food' && equipped + carried < NETHER_FOOD_MIN) { delete filled[kind]; return { ...await acquire(name, need - equipped), done: false } }
       if (filled[kind] && TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.75)) continue
       // Half the nether's arrows, food and cobblestone is enough to go in, filled before or not: the last four arrows
       // sent the Bot walking the surface for one flint (live 2026-12-07 17:27-17:32 JST, arrow 28/32 ← flint 0/1), and

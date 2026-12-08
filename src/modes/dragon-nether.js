@@ -13,6 +13,7 @@ const { barterGoldGoal, pearlProgress, stepBarter } = require('./dragon-barter')
 // certified and the Bot went in and out again (live 2026-12-07 00:56-01:11 JST, a new gate about 190 m from home).
 const { recordOverworldArrivalGate } = require('./dragon-nether-relink')
 const { staleLandmarks } = require('./goal/landmark-check')
+const { NETHER_FOOD_MIN } = require('./nether/nether-food')
 
 const count = (ctx, name) => held(ctx, 'minecraft:' + name)
 const eyeBudget = ctx => count(ctx, 'ender_eye') + count(ctx, 'blaze_powder') + 2 * count(ctx, 'blaze_rod')
@@ -156,7 +157,7 @@ async function hunt (ctx, n) {
   if (n.firstReturned && !n.brewed && potion(ctx) > 0) n.brewed = true
   // No arrows is no reason to turn back: the kit may come without them when feathers and flint are not at hand
   // (dragon-supplies.js `arrowStock`), and the sword answers a blaze that comes close.
-  if (ctx.runtime.raw().health <= 12 || safetyFood(ctx) < 8 ||
+  if (ctx.runtime.raw().health <= 12 || safetyFood(ctx) < NETHER_FOOD_MIN ||
       enemies.some(a => /wither_skeleton|piglin_brute/.test(a.entityType) && a.distance < 5)) {
     n.returning = 'supplies'
     return pending('体力・補給・接敵状況から退路へ戻ります')
