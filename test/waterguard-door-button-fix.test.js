@@ -62,7 +62,7 @@ test('with no button and no plank nothing is placed', async () => {
   assert.equal(f.placed.length, 0)
   // Live 2026-12-09 04:01-04:09 JST: the want is kept for the furnace station to get a plank first.
   assert.equal(buttonWantsPlank(0), true)
-  assert.equal(buttonWantsPlank(120000), false, 'kept two minutes')
+  assert.equal(buttonWantsPlank(600000), false, 'kept ten minutes')
   const g = fixture()
   assert.equal(await g.fix(g.button), true)
   assert.equal(buttonWantsPlank(0), false, 'a button put back clears it')

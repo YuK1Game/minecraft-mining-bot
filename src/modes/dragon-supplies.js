@@ -112,14 +112,18 @@ function createDragonSupplies (ctx) {
     if (existingOnly) return null
     // Near the house the house's furnace is used; no portable one is put down beside it (station-yard.js).
     if (name === 'furnace') {
-      const home = await homeFurnace(ctx)
-      if (home?.at) return remember(home.at)
-      // The door on the way lost its button and nothing to make one is carried: a plank first (door-button-fix.js).
-      if (home && require('./house/door-button-fix').buttonWantsPlank((ctx.now ?? Date.now)()) && !held('planks') && !rows().some(i => /button$/.test(i.name ?? ''))) {
-        ctx.log?.('プレイヤーモード: 拠点の扉のボタンを作る板材がないため、木を用意します')
+      // The door on the way lost its button and nothing to make one is carried: a plank first (door-button-fix.js),
+      // before the walk to the house's furnace, which would take the Bot back to the door between the steps to a tree
+      // (live 2026-12-09 04:28-04:29 JST, 「木を用意します」 then the door again).
+      if (require('./house/door-button-fix').buttonWantsPlank((ctx.now ?? Date.now)()) && !held('planks') && !rows().some(i => /button$/.test(i.name ?? ''))) {
+        trouble = '拠点の扉のボタンを作る板材がないため、木を用意します'
+        if (ctx.shared?.buttonPlankSaid !== true) { if (ctx.shared) ctx.shared.buttonPlankSaid = true; ctx.log?.('プレイヤーモード: ' + trouble) }
         await acquire('planks', 1)
         return null
       }
+      if (ctx.shared) delete ctx.shared.buttonPlankSaid
+      const home = await homeFurnace(ctx)
+      if (home?.at) return remember(home.at)
       if (home) { trouble = home.reason; return null }
     }
     if (!held(name)) { await acquire(name, 1); return null }

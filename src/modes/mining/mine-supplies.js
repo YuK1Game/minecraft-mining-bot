@@ -158,10 +158,11 @@ function createMineSupplies (ctx, actions, storage) {
     if (accessibleOnly) return {}
     // Near the house the house's furnace is used; no portable one is put down by the mine entrance (station-yard.js).
     if (name === 'furnace') {
+      // The door on the way lost its button and nothing to make one is carried: a plank first (door-button-fix.js),
+      // before the walk back to that door.
+      if (require('../house/door-button-fix').buttonWantsPlank((ctx.now ?? Date.now)()) && have('planks') < 1) return { result: await acquire('planks', 1) }
       const home = await homeFurnace(ctx)
       if (home?.at) return { position: home.at }
-      // The door on the way lost its button and nothing to make one is carried: a plank first (door-button-fix.js).
-      if (home && require('../house/door-button-fix').buttonWantsPlank((ctx.now ?? Date.now)()) && have('planks') < 1) return { result: await acquire('planks', 1) }
       if (home) return { result: home.result ?? wait('MINE_HOME_STATION_APPROACH', home.reason) }
     }
     if (have(name) < 1) {

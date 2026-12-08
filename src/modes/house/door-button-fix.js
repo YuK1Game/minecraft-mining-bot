@@ -44,7 +44,7 @@ function createButtonFix ({ operations, getBlock, getInventory, craftSmall, log 
     const no = why => { log(`プレイヤーモード: 扉のボタン${at ? ` (${at.x}, ${at.y}, ${at.z})` : ''} を付け直せません（${why}）`); return false }
     if (!at || !support?.position || face == null) return no('設計の支えがありません')
     const here = read(at)
-    if (here?.known === true && BUTTON.test(here.name ?? '')) return true
+    if (here?.known === true && BUTTON.test(here.name ?? '')) { wanted = null; return true }
     const wall = read(support.position)
     if (here?.known !== true || !AIR.test(here.name ?? '')) return no(`ボタンの場所が ${here?.known === true ? here.name : '未受信'}`)
     if (wall?.known !== true || wall.boundingBox !== 'block') return no(`支えが ${wall?.known === true ? wall.name : '未受信'}`)
@@ -79,9 +79,9 @@ function createButtonFix ({ operations, getBlock, getInventory, craftSmall, log 
 // the build go through crossWaterguard directly, not only through the mode's own house door (live 2026-12-07 23:33 JST:
 // the first deploy reached only the latter, and the way to the furnace still stopped at the missing button).
 let registered = null
-// A button that could not be put back for want of a plank, kept WANT_MS: { at, position }.
+// A button that could not be put back for want of a plank, kept WANT_MS or until a button stands there: { at, position }.
 let wanted = null
-const WANT_MS = 120000
+const WANT_MS = 10 * 60000 // a tree may be minutes away
 const buttonWantsPlank = (at = Date.now()) => !!wanted && at - wanted.at < WANT_MS
 const clearButtonWant = () => { wanted = null }
 const setButtonFixer = fix => { registered = typeof fix === 'function' ? fix : null }
