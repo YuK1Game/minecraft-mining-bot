@@ -496,7 +496,7 @@ const DIG_THROUGH = 3
 const LIQUID = /water|lava/
 // The planned column beside the reached stands whose body cells are received solid with no liquid beside them, and
 // past which a stand not yet reached lies: the one nearest the target, as { x, z, cells }, or null.
-function digThroughColumn (ctx, plan, layer, nodes, parents, target) {
+function digThroughColumn (ctx, plan, layer, nodes, parents, target, finish = null) {
   const y = plan.layers.find(p => p.id === layer)?.y
   if (y == null) return null
   const planned = new Set()
@@ -514,12 +514,29 @@ function digThroughColumn (ctx, plan, layer, nodes, parents, target) {
       if (nodes.has(col) || !planned.has(col) || !solid(at(ctx, { x: cx, y: y - 1, z: cz }))) continue
       const cells = [{ x: cx, y, z: cz }, { x: cx, y: y + 1, z: cz }]
       if (!cells.some(c => solid(at(ctx, c))) || !cells.every(c => solid(at(ctx, c)) || open(at(ctx, c))) || !cells.every(dry)) continue
-      if (!sides.some(([ex, ez]) => { const past = `${cx + ex},${cz + ez}`; return past !== id && nodes.has(past) && !parents.has(past) })) continue
+      // The target column itself needs no stand past it: its own floor is the end of the walk.
+      if (col !== finish && !sides.some(([ex, ez]) => { const past = `${cx + ex},${cz + ez}`; return past !== id && nodes.has(past) && !parents.has(past) })) continue
       const d = Math.hypot(cx + 0.5 - target.x, cz + 0.5 - target.z)
-      if (!best || d < best.d) best = { x: cx, z: cz, cells, d }
+      if (!best || d < best.d) best = { x: cx, z: cz, cells, d, from: id }
     }
   }
   return best
+}
+
+// The planned target column with a solid floor and a body of received solid or open cells, at least one solid, and no
+// liquid next to them: one that digThroughColumn may open.
+function targetDiggable (ctx, plan, layer, target) {
+  const y = plan.layers.find(p => p.id === layer)?.y
+  if (y == null) return false
+  const x = Math.floor(target.x), z = Math.floor(target.z)
+  if (!corridorColumns(plan, layer).has(`${x},${z}`) || !solid(at(ctx, { x, y: y - 1, z }))) return false
+  const cells = [{ x, y, z }, { x, y: y + 1, z }]
+  const dry = cell => [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].every(([dx, dy, dz]) => {
+    const b = at(ctx, { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz })
+    return b?.known === true && !LIQUID.test(b.name ?? '') && !b.extra?.length
+  })
+  // Both cells solid is a column filled on purpose (a hazard close): that step is skipped by the controller instead.
+  return cells.some(c => solid(at(ctx, c))) && cells.some(c => open(at(ctx, c))) && cells.every(c => solid(at(ctx, c)) || open(at(ctx, c))) && cells.every(dry)
 }
 
 // The columns of the layer's planned corridors (a hole is filled only where a corridor runs).
@@ -600,7 +617,11 @@ async function walkLayer (ctx, branch, layer, target) {
     // its floor block mined and cobbled deepslate one lower (live 2026-12-05 22:17-22:37 JST, lower layer y -55).
     const hole = !nodes.has(finish) && !targetUnreceived ? floorHole(ctx, branch.plan, layer, target) : null
     const side = hole && !holeFilled.has(finish) ? [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => `${hole.x + dx},${hole.z + dz}`).find(id => nodes.has(id)) : null
-    if (!nodes.has(finish) && !targetUnreceived && !side) return unknown('target received but not a stand')
+    // A target column whose floor is received solid and whose body holds a block (a backfill or an ore left in the
+    // corridor) is dug through below, beside a reached stand: answered 「target received but not a stand」 the Bot stood
+    // one cell short of it at (15325, 15.5, 11530) for nine minutes, the head cell (15325, 17, 11528) solid
+    // (live 2026-12-08 14:01-14:10 JST, upper layer).
+    if (!nodes.has(finish) && !targetUnreceived && !side && !targetDiggable(ctx, branch.plan, layer, target)) return unknown('target received but not a stand')
     const goal = side ?? finish
     let start = columnKey(feet)
     if (!nodes.has(start)) {
@@ -667,9 +688,14 @@ async function walkLayer (ctx, branch, layer, target) {
     // from inside walled the Bot in a one-cell hole, cobblestone on both sides, the corridor two blocks away (live
     // 2026-12-06 07:01-08:05 JST, (15334,15.5,11505)). Only cells received solid and dry, at most DIG_THROUGH per walk.
     if (dug < DIG_THROUGH) {
-      const through = digThroughColumn(ctx, branch.plan, layer, nodes, parents, target)
+      const through = digThroughColumn(ctx, branch.plan, layer, nodes, parents, target, finish)
       if (through) {
         dug++
+        // The target column is dug from the reached stand beside it (a way through is dug from where the Bot stands).
+        if (`${through.x},${through.z}` === finish && through.from !== start) {
+          const walked = await walkPath(ctx, branch, nodes, parents, start, through.from)
+          if (!received(walked)) { if (!transientWalk(walked) || ++retried > 2) return walked; continue }
+        }
         ctx.log?.(`採掘場: 坑道 (${through.x}, ${through.z}) がふさがれていて戻れないため、掘って通ります`)
         for (const cell of through.cells) {
           if (!solid(at(ctx, cell))) continue

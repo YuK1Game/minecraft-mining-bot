@@ -934,6 +934,28 @@ test('a Bot walled in a passed-by section digs through the planned column back t
   assert.ok(!w.digs.some(d=>d.target.x===beyond.x && d.target.z===beyond.z),'only the way to the corridor is dug')
 })
 
+// Live 2026-12-08 14:01-14:10 JST: the target column's head cell held a block, one cell from the Bot, and the walk
+// answered 「target received but not a stand」 for nine minutes. The target column is dug like a blocked way.
+test('a target column with a block in its body, beside a reached stand, is dug and walked to', async t => {
+  const w=createMineWorld(t),plan=createMineGeometry({scope:w.plan.scope,anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:66,lowerY:60,width:12,length:32})
+  w.branch.plan=plan;w.branch.progress={upper:createMineState(plan,{layer:'upper'}),lower:createMineState(plan,{layer:'lower'})}
+  await upper(w,plan)
+  const steps=mineSteps(plan,{layer:'upper'}),mainEnd=steps.findIndex(p=>p.kind==='branch')
+  for(let i=0;i<30 && w.branch.progress.upper.cursor<mainEnd;i++)await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
+  const index=w.branch.progress.upper.cursor,step=steps[index],cells=stepCells(plan,step)
+  for(const p of cells.clear)w.put(p,'air')
+  const far=p=>Math.hypot(p.x+0.5-cells.approach.x,p.z+0.5-cells.approach.z)
+  const columns=[...new Map(cells.clear.map(p=>[`${p.x},${p.z}`,p])).values()].sort((a,b)=>far(a)-far(b))
+  const near=columns[0],next=columns[2]
+  w.put({x:next.x,y:67,z:next.z},'stone')
+  w.setFeet({x:near.x+0.5,y:66,z:near.z+0.5})
+  const target={x:next.x+0.5,y:66,z:next.z+0.5}
+  const out=await walkLayer(w.ctx,w.branch,'upper',target)
+  assert.equal(out.status,'completed',JSON.stringify(out)+' '+w.lines.slice(-3).join(' | '))
+  assert.ok(w.digs.some(d=>d.target.x===next.x && d.target.y===67 && d.target.z===next.z))
+  assert.ok(Math.hypot(w.feet().x-target.x,w.feet().z-target.z)<0.5)
+})
+
 // Live 2026-12-06 09:37-09:54 JST: two diamonds lay in the upper room while the lower diamond request read only the
 // lower room. The finished room above is read once on the way down.
 test('a lower request takes what the finished upper room holds first, once per request', async t => {
