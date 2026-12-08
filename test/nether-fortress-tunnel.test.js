@@ -248,3 +248,20 @@ test('a new trip far from where the tunnel last stood starts with its level and 
   await tunnelStep(ctx, near, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts)
   assert.equal(near.fortressTunnel.raises, 2, 'the same trip keeps its raises')
 })
+
+// Live 2026-12-09 03:03 JST: at the gate (1932, 73, 1454) the portal's obsidian and lava closed every way, and the
+// level was raised Y83 → Y93 → Y103 within four seconds from the same cell, then the tunnel stayed ended.
+test('a second raise from the same cell is not made: the tunnel ends for the walk above to move the Bot', async () => {
+  const special = {}
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let y = 72; y <= 76; y++) special[`${dx},${y},${dz}`] = lava
+  const w = world({ ...special, '0,73,0': air, '0,74,0': air })
+  const lines = []
+  const ctx = { getBlock: w.getBlock, log: line => lines.push(line), hands: { canMine: () => true, pick: async () => true, mine: async () => true } }
+  const nether = {}, opts = { pending: reason => ({ done: false, reason }), walk: async () => true, recordStep: () => {} }
+  let out
+  for (let i = 0; i < 8 && out !== null; i++) out = await tunnelStep(ctx, nether, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts)
+  assert.equal(out, null, lines.join('\n'))
+  assert.equal(nether.fortressTunnel.raises, 1, lines.join('\n'))
+  assert.equal(nether.fortressTunnel.done, true)
+  assert.equal(lines.filter(line => /通路の高さを/.test(line)).length, 1)
+})

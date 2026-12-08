@@ -187,7 +187,12 @@ async function survey (ctx, nether, objective = 'blaze') {
   const target = goal && distance(at, goal) > 7 ? goal : null
   // The fortress is reached under the ground, not across it (nether/fortress-tunnel.js, user 2026-12-07 21:47 JST).
   if ((objective === 'blaze' || objective === 'wart') && !nether.blazeSite && target) {
-    if (nether.fortressTunnel?.done && nether.gate && distance(at, nether.gate) < 16) nether.fortressTunnel = { ...nether.fortressTunnel, done: false, stuck: 0, refused: [] }
+    // Back by the gate, the tunnel starts afresh: its level, raises and steps back too. Kept, a tunnel walled at the gate
+    // with its raises spent began again at Y103 every time and ended at once (live 2026-12-09 03:03-03:20 JST).
+    if (nether.fortressTunnel?.done && nether.gate && distance(at, nether.gate) < 16) {
+      const { level, raises, raisedAt, backtracks, ...rest } = nether.fortressTunnel
+      nether.fortressTunnel = { ...rest, done: false, stuck: 0, refused: [] }
+    }
     const dug = await tunnelStep(ctx, nether, at, target, { pending, walk: p => walkTo(ctx, p), recordStep })
     if (dug) return dug
   }

@@ -102,7 +102,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
   // A new trip (the Bot back from the gate after a death, WALLED_M or more from where the tunnel last stood) starts at
   // the plain level with its raises and steps back unused: after the 21:59 death the next trip began at the gate with
   // two of three raises spent and climbed to Y93 within three seconds (live 2026-12-08 22:43:29-22:43:32 JST).
-  if (plan.lastAt && Math.hypot(at.x - plan.lastAt.x, at.z - plan.lastAt.z) >= WALLED_M) { delete plan.level; delete plan.raises; delete plan.backtracks; plan.stuck = 0 }
+  if (plan.lastAt && Math.hypot(at.x - plan.lastAt.x, at.z - plan.lastAt.z) >= WALLED_M) { delete plan.level; delete plan.raises; delete plan.raisedAt; delete plan.backtracks; plan.stuck = 0 }
   plan.lastAt = { x: at.x, y: at.y, z: at.z }
   if (plan.done) return null
   const dug = new Set(plan.dug), refused = new Set(plan.refused)
@@ -133,8 +133,14 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
     if (plan.stuck >= STUCK_LIMIT) {
       const back = await backUp(ctx, nether, plan, at, dug, refused, { walk, recordStep })
       if (back) return pending(back)
-      if ((plan.raises ?? 0) < LEVEL_RAISES && at.y + LEVEL_STEP < CEILING_Y - 10) {
+      // A raise from the cell the last raise was made at is not made: that level was not reached by one step, and the
+      // next would only spend the rest (live 2026-12-09 03:03 JST, at the gate (1932, 73, 1454) the portal's obsidian
+      // and lava closed every way, Y83 → Y93 → Y103 within four seconds, then 「決め直し 217 回」 for 15 minutes).
+      // The tunnel ends here instead and the walk above takes the Bot to another place to start from.
+      const sameCell = plan.raisedAt && Math.abs(plan.raisedAt.x - at.x) + Math.abs(plan.raisedAt.z - at.z) <= 1 && Math.abs(plan.raisedAt.y - at.y) <= 1
+      if ((plan.raises ?? 0) < LEVEL_RAISES && at.y + LEVEL_STEP < CEILING_Y - 10 && !sameCell) {
         plan.raises = (plan.raises ?? 0) + 1
+        plan.raisedAt = { x: at.x, y: at.y, z: at.z }
         plan.level = Math.max(level, at.y) + LEVEL_STEP
         plan.stuck = 0
         plan.backtracks = 0

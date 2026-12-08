@@ -59,3 +59,14 @@ test('with no bricks seen, the search heads for the seed-predicted fortress and 
   assert.deepEqual(nether.fortressGuessesTried, [{ x: 1960, z: 2104 }])
   assert.notEqual(nether.fortressGuess?.x === 1960 && nether.fortressGuess?.z === 2104, true)
 })
+
+// Live 2026-12-09 03:03-03:20 JST: walled at the gate with its raises spent, the tunnel began again at Y103 each time.
+test('back by the gate, a walled tunnel starts afresh with its level and raises unused', async () => {
+  const { ctx } = ledge()
+  const nether = { gate: { x: 12, y: 64, z: 0 }, route: [], fortressGuess: { x: 600, y: 64, z: 0 }, fortressTunnel: { v: 3, goal: { x: 600, z: 0 }, refused: ['1,1,1'], dug: [], stuck: 0, done: true, walled: { x: 12, y: 64, z: 0 }, level: 103, raises: 3, raisedAt: { x: 12, y: 64, z: 0 }, backtracks: 5, lastAt: { x: 12, y: 64, z: 0 } } }
+  await survey(ctx, nether)
+  const plan = nether.fortressTunnel
+  assert.notEqual(plan.level, 103)
+  assert.ok((plan.raises ?? 0) <= 1, JSON.stringify(plan))
+  assert.equal(plan.backtracks ?? 0, 0)
+})
