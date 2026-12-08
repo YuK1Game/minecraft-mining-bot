@@ -156,8 +156,8 @@ test('hunger below 18 with food in the pack: the meal is taken here; hunger 18+,
   }
 })
 
-test('not for the hungry step: an enemy near, no home, a death recovery, another dimension or stage', async () => {
-  for (const over of [{ threatened: true }, { house: false }, { recovery: { dimension: 'overworld' } }, { dim: 'nether' }, { stage: 'nether' }]) {
+test('not for the hungry step: an enemy near, no home, a death recovery or another dimension', async () => {
+  for (const over of [{ threatened: true }, { house: false }, { recovery: { dimension: 'overworld' } }, { dim: 'nether' }]) {
     const f = hungryScene(over)
     assert.equal(await f.run(), null)
     assert.deepEqual(f.calls, [])
@@ -216,4 +216,11 @@ test('when home cooking is blocked, hungry clears dragonFoodTrip and yields once
   hunger = 18
   assert.equal(hungry({ ctx, record: { stage: 'early', recovery: null }, dim: 'overworld', shared, runtime, threatened: () => false }), null)
   assert.equal(shared.dragonFoodTrip, undefined)
+})
+
+// Live 2026-12-09 07:08-07:20 JST: at the nether stage on the overworld, no food left, health 6 among seven enemies.
+test('the nether stage on the overworld goes for food too', async () => {
+  const f = hungryScene({ stage: 'nether' })
+  assert.deepEqual(await f.run(), { done: false, reason: 'hunt' })
+  assert.deepEqual(f.calls, [`acquire food ${FOOD_TRIP}`])
 })

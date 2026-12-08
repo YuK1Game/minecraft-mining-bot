@@ -148,7 +148,10 @@ const MEAL_REST_MS = 3 * 60000, MEAL_URGENT = 12
 function hungry ({ ctx, record, dim, shared, runtime, threatened }) {
   const food = ctx.operations.food, hunger = food?.snapshot?.()?.hunger
   const recoveryCheckingChest = !!record.recovery && (!record.recovery.gather || record.recovery.gather.name === 'food')
-  if (dim !== 'overworld' || record.stage !== 'early' || recoveryCheckingChest || !shared?.playerHouse?.origin) {
+  // Every stage on the overworld: at the nether stage the Bot mined gold at Y-15 for its boots with no food left, ate the
+  // raw meat down at hunger 6 and fought seven enemies at health 6 with nothing to eat (live 2026-12-09 07:08-07:20 JST);
+  // the food line was only the early stage's.
+  if (dim !== 'overworld' || recoveryCheckingChest || !shared?.playerHouse?.origin) {
     if (shared) delete shared.dragonFoodTrip
     return null
   }
