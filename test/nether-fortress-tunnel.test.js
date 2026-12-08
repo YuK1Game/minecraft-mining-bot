@@ -117,3 +117,16 @@ test('a cell refused only for the hand is kept and tried again', async () => {
   const next = await tunnelStep(ctx, nether, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts)
   assert.doesNotMatch(next.reason, /掘れないブロック|持ち直して/)
 })
+
+// Live 2026-12-08 09:40-09:47 JST: 「地下通路のブロックを掘っています」 for seven minutes by the gate, no reason logged.
+test('a cell the dig fails on again and again is said with its reason, then turned from', async () => {
+  const w = world({ '0,73,0': air, '0,74,0': air })
+  const said = []
+  const ctx = { getBlock: w.getBlock, log: line => said.push(line), hands: { canMine: () => true, pick: async () => true, mine: async () => false, why: () => 'MINE_FAILED:test' } }
+  const nether = {}, opts = { pending: reason => ({ done: false, reason }), walk: async () => true, recordStep: () => {} }
+  const out = await tunnelStep(ctx, nether, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts)
+  assert.match(out.reason, /MINE_FAILED:test/)
+  for (let i = 0; i < 3; i++) await tunnelStep(ctx, nether, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts)
+  assert.equal(nether.fortressTunnel.refused.length, 1)
+  assert.ok(said.some(line => /4 回掘れなかった/.test(line)), said.join('\n'))
+})

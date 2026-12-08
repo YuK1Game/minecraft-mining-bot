@@ -12,6 +12,7 @@
 const TUNNEL_Y = 40 // feet; the lava sea's surface is Y31
 const RISE_FROM = 40 // horizontal distance to the goal where the climb starts
 const STUCK_LIMIT = 3
+const DIG_TRIES = 4
 const WALLED_M = 16
 const PLAN_V = 2
 const CEILING_Y = 110 // the nether's bedrock roof is at Y127
@@ -135,7 +136,22 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
       refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400)
       return pending(`掘れないブロックを避けて地下通路の向きを変えます（${p.x}, ${p.y}, ${p.z} ${String(getBlock(p.x, p.y, p.z)?.name ?? '?').replace(/^minecraft:/, '')}${why ? '・' + why : ''}）`)
     }
-    if (!await ctx.hands.pick(p) || !await ctx.hands.mine(p)) return pending('地下通路のブロックを掘っています')
+    if (!await ctx.hands.pick(p) || !await ctx.hands.mine(p)) {
+      // A dig that fails again and again on the same cell is said with its reason, and after DIG_TRIES the step is
+      // turned like a refused one: 「地下通路のブロックを掘っています」 stood for seven minutes by the gate with no
+      // reason in the log (live 2026-12-08 09:40-09:47 JST, (1934, 73, 1456)).
+      const why = String(ctx.hands.why?.() ?? ctx.hands.reason?.(p) ?? '').slice(0, 80)
+      const tries = plan.digFail?.cell === key(p) ? plan.digFail.tries + 1 : 1
+      plan.digFail = { cell: key(p), tries }
+      if (tries >= DIG_TRIES) {
+        delete plan.digFail
+        refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400)
+        ctx.log?.(`プレイヤーモード: 地下通路の (${p.x}, ${p.y}, ${p.z}) ${String(getBlock(p.x, p.y, p.z)?.name ?? '?').replace(/^minecraft:/, '')} を ${tries} 回掘れなかったため、向きを変えます（${why || '理由不明'}）`)
+        return pending('掘れなかったブロックを避けて地下通路の向きを変えます')
+      }
+      return pending(`地下通路のブロックを掘っています（${p.x}, ${p.y}, ${p.z}${why ? '・' + why : ''}）`)
+    }
+    delete plan.digFail
     dug.add(key(p))
   }
   plan.dug = [...dug].slice(-6000)
