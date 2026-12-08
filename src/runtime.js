@@ -2075,9 +2075,11 @@ function buildRuntime (host, initialization) {
     const tunnelScopeOf = state => JSON.stringify([state.profile ?? null, state.realm?.id == null ? null : String(state.realm.id), state.dimension ?? null])
     const tunnelScope = tunnelScopeOf(raw())
     motionWorldScope = tunnelScope
-    const tunnelFloors = () => {
+    // Account/Realm fail closed; the dimension follows the Bot through portals (2026-12-08 09:40 JST digs refused).
+    const currentScope = () => { const now = tunnelScopeOf(raw()); if (now.slice(0, now.lastIndexOf(',')) !== tunnelScope.slice(0, tunnelScope.lastIndexOf(','))) throw new Error('掘削のワールドが変わったため帰路の床を再確認してください。'); return now }
+    const tunnelFloors = () => floorsOf(currentScope())
+    const floorsOf = tunnelScope => {
       requireGeneration()
-      if (tunnelScopeOf(raw()) !== tunnelScope) throw new Error('掘削のワールドが変わったため帰路の床を再確認してください。')
       const journal = host.shared.tunnelFloors
       if (journal != null && (journal.version !== 1 || !journal.scopes || typeof journal.scopes !== 'object' || Array.isArray(journal.scopes))) throw new Error('帰路の床の記録が不明なため掘削を停止します。')
       const entry = journal?.scopes[tunnelScope]
@@ -2088,7 +2090,7 @@ function buildRuntime (host, initialization) {
     }
     readCurrentTunnelFloors = tunnelFloors
     tunneling = createTunneling({ getState: () => { requireGeneration(); return stoneAccessObservedState() }, world: planningWorld, excavation: generationExcavation, movement: ownedMovement, getMovement: () => generationMovement.snapshot(), mining: { preview: ownedMining.preview }, getPreservedFloors: tunnelFloors, onPreserveFloor: point => {
-      const floors = tunnelFloors()
+      requireGeneration(); const tunnelScope = currentScope(), floors = floorsOf(tunnelScope)
       if (!point || !['x', 'y', 'z'].every(axis => Number.isSafeInteger(point[axis]) && Math.abs(point[axis]) <= 30000000) || point.y < -64 || point.y > 319) throw new Error('帰路の床の座標が不正です。')
       if (floors.some(floor => floor.x === point.x && floor.y === point.y && floor.z === point.z)) return
       if (floors.length >= 1024) throw new Error('帰路の床の保存上限に達したため掘削を停止します。')

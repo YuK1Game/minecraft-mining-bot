@@ -297,7 +297,7 @@ test('floor journals remain isolated by profile, Realm and dimension and never e
   assert.deepEqual(f.host.shared.tunnelFloors.scopes[originalScope], original)
   assert.deepEqual(f.host.shared.tunnelFloors.scopes[realmScope].floors, [{ x: 3, y: 4, z: 0 }])
   f.parsed.state.dimension = 'nether'
-  assert.throws(() => f.observed.tunneling.getPreservedFloors(), /ワールドが変わった/)
+  assert.deepEqual(f.observed.tunneling.getPreservedFloors(), [], 'a portal: the floors of the world the Bot is in')
   f.runtime.onSpawn()
   assert.deepEqual(f.observed.tunneling.getPreservedFloors(), [])
   f.parsed.state.profile = 'another-profile'
@@ -429,7 +429,9 @@ test('planning-world block reads read the floor scope from three fields, not the
   for (let n = 0; n < 500; n++) view.getBlock(n % 7, 5, 0)
   assert.ok((f.host.shared.serverStateReads ?? 0) - before <= 2, 'no whole-state copy per block read: ' + ((f.host.shared.serverStateReads ?? 0) - before))
   f.parsed.state.dimension = 'nether'
-  assert.throws(() => view.getBlock(1, 5, 0), /帰路の床/, 'a changed dimension is still read and fails closed')
+  assert.notEqual(view.getBlock(1, 5, 0)?.protected, true, 'a changed dimension reads the floors of the world the Bot is in')
+  f.parsed.state.dimension = 'overworld'
+  assert.equal(view.getBlock(1, 5, 0).protected, true, 'back in the overworld its floors are kept')
 })
 
 // Live 2026-12-08 04:18-04:47 JST: the generation was made in the nether (a reload there); a death sent the Bot to the
@@ -439,7 +441,22 @@ test('a respawn in another dimension makes the movement generation for the world
   f.parsed.state.dimension = 'nether'; f.runtime.onSpawn()
   assert.deepEqual(f.observed.tunneling.getPreservedFloors(), [])
   f.parsed.state.dimension = 'overworld'
-  assert.throws(() => f.observed.tunneling.getPreservedFloors(), /ワールドが変わった/)
+  assert.deepEqual(f.observed.tunneling.getPreservedFloors(), [], 'read for the world it is in, not refused')
   await f.runtime.onRespawn({ serverConfirmed: false })
   assert.deepEqual(f.observed.tunneling.getPreservedFloors(), [])
+})
+
+// Live 2026-12-08 09:40-09:52 and 11:35-11:39 JST: a generation made in the overworld refused every dig in the nether
+// after a portal (no respawn), 「掘削のワールドが変わったため帰路の床を再確認してください。」.
+test('after a portal, floors are read and kept for the world the Bot is in', t => {
+  const f = fixture(t)
+  const scopeOf = dimension => JSON.stringify([f.parsed.state.profile ?? null, f.parsed.state.realm?.id == null ? null : String(f.parsed.state.realm.id), dimension])
+  f.host.shared.tunnelFloors = { version: 1, scopes: { [scopeOf('overworld')]: { floors: [{ x: 1, y: 5, z: 0 }] } } }
+  f.parsed.state.dimension = 'overworld'
+  assert.deepEqual(f.observed.tunneling.getPreservedFloors(), [{ x: 1, y: 5, z: 0 }])
+  f.parsed.state.dimension = 'nether'
+  assert.deepEqual(f.observed.tunneling.getPreservedFloors(), [])
+  f.observed.tunneling.onPreserveFloor({ x: 3, y: 70, z: 4 })
+  assert.deepEqual(f.host.shared.tunnelFloors.scopes[scopeOf('nether')].floors, [{ x: 3, y: 70, z: 4 }])
+  assert.deepEqual(f.host.shared.tunnelFloors.scopes[scopeOf('overworld')].floors, [{ x: 1, y: 5, z: 0 }])
 })
