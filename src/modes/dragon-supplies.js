@@ -804,6 +804,18 @@ function createDragonSupplies (ctx) {
     if (kind === 'nether' && !hasWorkingPick([...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20)), 'stone')) { delete filled[kind]; return { ...await acquire('iron_pickaxe', 1), done: false } }
     // The same for the sword: the one carried went with the pickaxe, and the fights by the gate were taken by hand.
     if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { delete filled[kind]; return { ...await acquire('iron_sword', 1), done: false } }
+    // Pickaxe uses for the rest of the tunnel to the fortress go in with the kit (nether/tunnel-pick-budget.js); one
+    // pickaxe a trip took a walk back through the gate every 120 m. Not waited on past TOPUP_STALL_MS.
+    if (kind === 'nether') {
+      const budget = require('./nether/tunnel-pick-budget')
+      const carriedPicks = [...rows(), ...worn()]
+      const want = budget.pickWanted(ctx.memory?.nether, carriedPicks, { diamonds: held('diamond') + budget.banked(ctx.shared, 'diamond') })
+      if (want && !toppingStalled('tunnel_pickaxe', budget.carriedUses(carriedPicks))) {
+        saidOnce(`地下通路の残り約 ${budget.cellsLeft(ctx.memory?.nether)} ブロック分のツルハシを用意します（${want[0]}）。`)
+        delete filled[kind]
+        return { ...await acquire(want[0], want[1]), done: false }
+      }
+    }
     for (const [name, need] of kit) {
       const equipped = count(name, worn()), carried = held(name)
       if (equipped + carried >= need) continue
