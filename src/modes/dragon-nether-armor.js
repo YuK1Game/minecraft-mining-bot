@@ -11,6 +11,7 @@ const MIN_LEFT = 0.4
 const PIECES = ['helmet', 'chestplate', 'leggings']
 const SLOT = /_(helmet|chestplate|leggings|boots)$/
 const BETTER = /^minecraft:(?:iron|diamond|netherite)_/
+const GOLD_BOOTS = /^(?:minecraft:)?golden_boots$/
 
 const fresh = item => item?.durabilityKnown !== true || !Number.isFinite(item.maxDurability) || item.maxDurability <= 0 ||
   item.durabilityRemaining / item.maxDurability >= MIN_LEFT
@@ -23,6 +24,11 @@ function armorWanted (worn = [], carried = []) {
     const spare = carried.some(item => item?.count > 0 && SLOT.exec(item.name ?? '')?.[1] === piece && BETTER.test(item.name) && fresh(item))
     if (!spare) return ['iron_' + piece, 1]
   }
+  // The gold boots the nether wants (piglins leave a gold-shod Bot alone) wear out too: 4 of 91 were left on the way in
+  // and none in the bag (live 2026-12-09 03:05 JST). A pair below MIN_LEFT asks for a fresh pair in the bag.
+  const boots = worn.find(item => SLOT.exec(item?.name ?? '')?.[1] === 'boots')
+  if (!(boots && GOLD_BOOTS.test(boots.name) && fresh(boots)) &&
+      !carried.some(item => item?.count > 0 && GOLD_BOOTS.test(item.name ?? '') && fresh(item))) return ['golden_boots', 1]
   return null
 }
 
