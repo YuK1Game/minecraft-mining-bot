@@ -43,4 +43,12 @@ async function stepOutOfFire (rt, st, initial) {
   return null
 }
 
-module.exports = { stepOutOfFire }
+// A body in fire is no route origin, so the idle escape (whose first step is stepOutOfFire) is let run anyway
+// (safety/escape/escape-choice.js). `state.position` is the eye.
+function bodyInFire (rt, state) {
+  const p = state?.position
+  if (!p || ![p.x, p.y, p.z].every(Number.isFinite) || typeof rt.host?.world?.getBlock !== 'function') return false
+  return inFireHazard((x, y, z) => rt.host.world.getBlock(x, y, z), { x: p.x, y: p.y - 1.62, z: p.z })
+}
+
+module.exports = { stepOutOfFire, bodyInFire }

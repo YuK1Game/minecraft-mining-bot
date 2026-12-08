@@ -8,6 +8,7 @@ const { reportEmergencyStop } = require('./idle-escape/escape-port-emergency')
 
 const { prepareEscapePort } = require('./idle-escape/escape-port-prepare')
 const { collectEscapeCandidates } = require('./idle-escape/escape-port-search')
+const { bodyInFire } = require('./idle-escape/escape-port-fire')
 const { candidatePreviews } = require('./idle-escape/escape-port-previews')
 const { tryEscapeCandidates } = require('./idle-escape/escape-port-candidates')
 const { tryDetour } = require('./idle-escape/escape-port-detour')
@@ -488,6 +489,7 @@ function createIdleSafetyRuntime (rt) {
         context.signal?.addEventListener('abort', cancel, { once: true })
         try { return await rt.generationCombat.attack(id) } finally { context.signal?.removeEventListener('abort', cancel) }
       }),
+      bodyInFire: state => bodyInFire(rt, state),
       verifyBody: (state, context) => { requireSafety(); return rt.verifyRouteOrigin(state, { ...state.position, y: state.position.y - 1.62 }, { ...context, stablePartialOrigin: true }) },
       verifyCompletedDryProgress: rt.verifyCompletedDryProgress,
       partialEscape: partialEscapeAction = context => {

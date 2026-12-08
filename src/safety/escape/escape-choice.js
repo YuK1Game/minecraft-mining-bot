@@ -9,9 +9,14 @@ async function chooseEscapeAction (rt, st) {
       st.lastWaterEpisodeLeg = null
       const supported = await rt.bodyReady(st.run, st.op, st.value.state); st.supported = supported
       let physical = st.value.state.predicted?.physicsState ?? st.value.state.physicsState
-      const mayUsePartial = !supported && rt.partialEscape && rt.verifyLedgeBody && physical?.onGround === true && !physical?.isInWater && !physical?.isInLava && await rt.call(st.run, st.op, 'Verify partial escape support', signal => rt.verifyLedgeBody(rt.copy(st.value.state), { signal, operationId: st.op.id })); st.mayUsePartial = mayUsePartial
-      const mayUseShallowWater = !supported && !mayUsePartial && rt.escape && rt.verifyShallowWater && (!physical || physical.isInWater === true || physical.onGround === false) && !physical?.isInLava && await rt.call(st.run, st.op, 'Verify shallow water escape', signal => rt.verifyShallowWater(rt.copy(st.value.state), { signal, operationId: st.op.id })); st.mayUseShallowWater = mayUseShallowWater
-      const escapeAction = supported || mayUseShallowWater ? rt.escape : mayUsePartial ? rt.partialEscape : null; st.escapeAction = escapeAction
+      // A body standing in fire is refused as a route origin (BODY_HAZARD), so no escape ran: a ghast's fire burned the
+      // Bot from 19.5 to 0 in nine seconds while 待機保護 answered DEFENSE_UNAVAILABLE with supported=false twice (live
+      // 2026-12-08 21:59:28-21:59:37 JST, nether (1950, 58, 1536), fire at (1949, 58, 1536)). The escape is run anyway:
+      // its first step leads out of the fire (escape-port-fire.js).
+      const fireOrigin = !supported && typeof rt.escape === 'function' && typeof rt.bodyInFire === 'function' && physical?.onGround !== false && !physical?.isInWater && !physical?.isInLava && rt.bodyInFire(st.value.state) === true
+      const mayUsePartial = !supported && !fireOrigin && rt.partialEscape && rt.verifyLedgeBody && physical?.onGround === true && !physical?.isInWater && !physical?.isInLava && await rt.call(st.run, st.op, 'Verify partial escape support', signal => rt.verifyLedgeBody(rt.copy(st.value.state), { signal, operationId: st.op.id })); st.mayUsePartial = mayUsePartial
+      const mayUseShallowWater = !supported && !fireOrigin && !mayUsePartial && rt.escape && rt.verifyShallowWater && (!physical || physical.isInWater === true || physical.onGround === false) && !physical?.isInLava && await rt.call(st.run, st.op, 'Verify shallow water escape', signal => rt.verifyShallowWater(rt.copy(st.value.state), { signal, operationId: st.op.id })); st.mayUseShallowWater = mayUseShallowWater
+      const escapeAction = supported || mayUseShallowWater || fireOrigin ? rt.escape : mayUsePartial ? rt.partialEscape : null; st.escapeAction = escapeAction
       if (!escapeAction) return { flow: 'break' }
       rt.stage(st.op, 'escape'); st.op.owns = true; st.op.allowedIds = new Set([...st.value.threats.threats, ...st.value.workClearance].map(actor => actor.runtimeId))
       for (const actor of st.value.threats.outsideDanger) {

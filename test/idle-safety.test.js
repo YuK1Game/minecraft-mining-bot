@@ -30,6 +30,7 @@ function fixture (t, hooks = {}) {
     previewEmergency: hooks.emergencyStrike ? async (id, context) => hooks.previewEmergency ? hooks.previewEmergency(id, context, { state, actors }) : ({ ready: hooks.emergencyReady !== false, cooldownRemainingMs: 0 }) : null,
     emergencyStrike: hooks.emergencyStrike ? async (id, context) => { calls.push({ type: 'emergency_strike', id, context }); return hooks.emergencyStrike(id, context, { state, actors }) } : null,
     strike: hooks.strike ? async (id, context) => { calls.push({ type: 'strike', id, context }); return hooks.strike(id, context, { state, actors }) } : null,
+    bodyInFire: hooks.bodyInFire ? observed => hooks.bodyInFire(observed) : null,
     escape: hooks.escape ? async context => { calls.push({ type: 'escape', context }); return hooks.escape(context, { state, actors }) } : null,
     partialEscape: hooks.partialEscape ? async context => { calls.push({ type: 'partial_escape', context }); return hooks.partialEscape(context, { state, actors }) } : null,
     clearEscape: hooks.clearEscape ? async context => { calls.push({ type: 'clear_escape', context }); return hooks.clearEscape(context, { state, actors }) } : null,
@@ -2172,4 +2173,15 @@ test('new server health loss overrides predicted closed-refuge protection and it
   assert.equal(f.emergencies.length, 1)
   assert.equal(f.safety.snapshot().emergencySent, true)
   assert.equal(f.calls.some(call => call.type === 'engage'), false, 'no visible hostile cannot be invented from a health update')
+})
+
+test('a body standing in fire still runs the escape, whose first step leads out of the fire', async t => {
+  for (const inFire of [true, false]) {
+    let attempts = 0
+    const f = fixture(t, { bodyReady: false, bodyInFire: () => inFire, escape: (context, { state, actors }) => { attempts++; state.position.x += 1; actors.splice(0); return { supported: true, arrived: true, escaped: true } } })
+    f.state.health = 17; f.actors.push(f.enemy('zombie', -3))
+    await f.start(); await f.safety.drain()
+    assert.equal(attempts, inFire ? 1 : 0, String(inFire))
+    assert.equal(f.emergencies.length, inFire ? 0 : 1, String(inFire))
+  }
 })
