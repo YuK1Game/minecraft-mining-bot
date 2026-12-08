@@ -177,8 +177,8 @@ test('a tunnel ended walled in while the Bot still stands in it is taken up agai
   const out = await tunnelStep(ctx, nether, { x: 5, y: 50, z: 0 }, { x: 200, z: 0 }, { pending: reason => ({ done: false, reason }), walk: async () => true, recordStep: () => {} })
   assert.notEqual(out, null)
   assert.equal(nether.fortressTunnel.done, undefined)
-  nether.fortressTunnel = { ...nether.fortressTunnel, done: true, walled: { x: 5, y: 50, z: 0 }, backtracks: BACKTRACK_LIMIT }
-  assert.equal(await tunnelStep(ctx, nether, { x: 5, y: 50, z: 0 }, { x: 200, z: 0 }, { pending: reason => ({ done: false, reason }), walk: async () => true, recordStep: () => {} }), null, 'no steps back left: stays ended')
+  nether.fortressTunnel = { ...nether.fortressTunnel, done: true, walled: { x: 5, y: 50, z: 0 }, backtracks: BACKTRACK_LIMIT, raises: require('../src/modes/nether/fortress-tunnel').LEVEL_RAISES }
+  assert.equal(await tunnelStep(ctx, nether, { x: 5, y: 50, z: 0 }, { x: 200, z: 0 }, { pending: reason => ({ done: false, reason }), walk: async () => true, recordStep: () => {} }), null, 'no steps back and no raise left: stays ended')
 })
 
 test('lava on every way on, behind too: the tunnel backs up its own stair one step', async () => {
@@ -194,4 +194,25 @@ test('lava on every way on, behind too: the tunnel backs up its own stair one st
   assert.ok(lines.some(line => /掘った通路を 1 マス戻って/.test(line)))
   assert.equal(nether.fortressTunnel.done, undefined)
   assert.ok(nether.fortressTunnel.refused.includes('5,50,0'))
+})
+
+// Live 2026-12-08 21:40-21:44 JST: 32 steps back at Y48-49, lava beside every way on. The level goes up instead.
+test('lava on every way on with no step back left: the tunnel level is raised and the stair climbs', async () => {
+  const { BACKTRACK_LIMIT, LEVEL_STEP } = require('../src/modes/nether/fortress-tunnel')
+  const special = { '5,50,0': air, '5,51,0': air }
+  // Lava under and beside every way on (the level step east is rock but sits on lava's shoulder).
+  for (const k of ['6,49,0', '5,49,1', '5,49,-1', '5,50,1', '5,50,-1', '4,50,0', '4,49,0']) special[k] = lava
+  const w = world(special)
+  let feet = { x: 5, y: 50, z: 0 }
+  const lines = []
+  const nether = { fortressTunnel: { v: 2, goal: { x: 200, z: 0 }, refused: [], dug: ['5,50,0', '5,51,0'], stuck: 0, backtracks: BACKTRACK_LIMIT } }
+  const ctx = { getBlock: w.getBlock, log: line => lines.push(line), hands: { canMine: () => true, pick: async () => true, mine: async p => { w.set.set(`${p.x},${p.y},${p.z}`, air); return true } } }
+  const step = () => tunnelStep(ctx, nether, feet, { x: 200, z: 0 }, { pending: reason => ({ done: false, reason }), walk: async p => { feet = { ...p }; return true }, recordStep: () => {} })
+  for (let i = 0; i < 3; i++) await step()
+  assert.ok(lines.some(line => /通路の高さを Y60 に上げて/.test(line)), lines.join('\n'))
+  assert.equal(nether.fortressTunnel.level, 50 + LEVEL_STEP)
+  assert.equal(nether.fortressTunnel.done, undefined)
+  // From the raised level the stair goes up, not down.
+  await step()
+  assert.ok(feet.y > 50, JSON.stringify(feet) + '\n' + lines.slice(-3).join('\n'))
 })
