@@ -114,6 +114,12 @@ function createDragonSupplies (ctx) {
     if (name === 'furnace') {
       const home = await homeFurnace(ctx)
       if (home?.at) return remember(home.at)
+      // The door on the way lost its button and nothing to make one is carried: a plank first (door-button-fix.js).
+      if (home && require('./house/door-button-fix').buttonWantsPlank((ctx.now ?? Date.now)()) && !held('planks') && !rows().some(i => /button$/.test(i.name ?? ''))) {
+        ctx.log?.('プレイヤーモード: 拠点の扉のボタンを作る板材がないため、木を用意します')
+        await acquire('planks', 1)
+        return null
+      }
       if (home) { trouble = home.reason; return null }
     }
     if (!held(name)) { await acquire(name, 1); return null }

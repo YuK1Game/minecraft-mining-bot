@@ -55,9 +55,17 @@ test('a held stone button is used before any crafting', async () => {
 })
 
 test('with no button and no plank nothing is placed', async () => {
+  const { buttonWantsPlank, clearButtonWant } = require('../src/modes/house/door-button-fix')
+  clearButtonWant()
   const f = fixture({ items: [] })
   assert.equal(await f.fix(f.button), false)
   assert.equal(f.placed.length, 0)
+  // Live 2026-12-09 04:01-04:09 JST: the want is kept for the furnace station to get a plank first.
+  assert.equal(buttonWantsPlank(0), true)
+  assert.equal(buttonWantsPlank(120000), false, 'kept two minutes')
+  const g = fixture()
+  assert.equal(await g.fix(g.button), true)
+  assert.equal(buttonWantsPlank(0), false, 'a button put back clears it')
 })
 
 test('entering with the outside button gone: the crossing puts one back, presses it and goes in', async () => {

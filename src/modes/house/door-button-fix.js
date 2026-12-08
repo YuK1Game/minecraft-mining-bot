@@ -51,7 +51,15 @@ function createButtonFix ({ operations, getBlock, getInventory, craftSmall, log 
     const [dx, dy, dz] = DELTA[face]
     if (support.position.x + dx !== at.x || support.position.y + dy !== at.y || support.position.z + dz !== at.z) return no('支えの面が合いません')
     const stack = await buttonInHand()
-    if (!stack) { log(`プレイヤーモード: 扉のボタン (${at.x}, ${at.y}, ${at.z}) を付け直すボタンも板材もありません`); return false }
+    if (!stack) {
+      // Said, then wanted: the station that waits on the house's furnace behind this door gets a plank first
+      // (dragon-supplies.js / mine-supplies.js `station`). Only said, the Bot stood at the outer door for eight minutes
+      // with no plank and no log, 643 times 「付け直すボタンも板材もありません」 (live 2026-12-09 04:01-04:09 JST, (15342, 80, 11518)).
+      wanted = { at: now(), position: { ...at } }
+      log(`プレイヤーモード: 扉のボタン (${at.x}, ${at.y}, ${at.z}) を付け直すボタンも板材もありません`)
+      return false
+    }
+    wanted = null
     // The house's own placement (house-placement.js) takes buttons; the plain placeAgainst takes only seal and floor
     // blocks: 「指定スロットに止水・足場用のブロックがありません」 five times (live 2026-12-07 23:42-23:43 JST).
     const options = { position: at, slot: stack.slot, clicked: support.position, face, clickY: 0.5 }
@@ -71,7 +79,12 @@ function createButtonFix ({ operations, getBlock, getInventory, craftSmall, log 
 // the build go through crossWaterguard directly, not only through the mode's own house door (live 2026-12-07 23:33 JST:
 // the first deploy reached only the latter, and the way to the furnace still stopped at the missing button).
 let registered = null
+// A button that could not be put back for want of a plank, kept WANT_MS: { at, position }.
+let wanted = null
+const WANT_MS = 120000
+const buttonWantsPlank = (at = Date.now()) => !!wanted && at - wanted.at < WANT_MS
+const clearButtonWant = () => { wanted = null }
 const setButtonFixer = fix => { registered = typeof fix === 'function' ? fix : null }
 const buttonFixer = () => registered
 
-module.exports = { createButtonFix, setButtonFixer, buttonFixer, BUTTON }
+module.exports = { createButtonFix, setButtonFixer, buttonFixer, buttonWantsPlank, clearButtonWant, BUTTON }
