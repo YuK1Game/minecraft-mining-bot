@@ -144,6 +144,10 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   // An ore the active mine was ordered to dig, already banked in a mine's chests (`stockFirst`, dragon-supplies.js), is
   // taken while the Bot stands outside the mine: the open order is met by the stock (live 2026-12-07 11:51 JST,
   // raw_gold 4 + 1 in the old mine's rooms while 「golden_boots ← raw_gold」 waited on the new mine's entrance).
+  // A finished trip for another item is no trip: its own caller is gone once that item was had or no longer wanted, and
+  // its record turned every later fetch away. A finished log trip from 17:17 kept raw_gold 4 in the parked mine's upper
+  // room while the Bot dug another mine for gold (live 2026-12-08 19:05-19:32 JST, 「site:upper:4・stockFirst,trip:log」).
+  if (ctx.shared?.mineFetch?.done === true && ctx.shared.mineFetch.name !== name) delete ctx.shared.mineFetch
   const busy = branch && (branch.vein || branch.segmentTask || request?.sweep === true && request.delivered !== true)
   const otherTrip = ctx.shared?.mineFetch ? ctx.shared.mineFetch.isBranch !== true : !insideMine(ctx, branch)
   // Outside the mine a vein's fill is not under way either: the ore for the pickaxe it waits on is fetched (live

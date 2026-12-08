@@ -107,3 +107,18 @@ test('ore banked in the mine is fetched from the surface while a vein fill waits
   assert.equal(out?.result?.code,'MINE_FETCH_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
   assert.equal(held(w,'raw_iron'),3)
 })
+
+// Live 2026-12-08 19:05-19:32 JST: a finished log trip (17:17) left in shared.mineFetch kept raw_gold 4 in a mine's
+// room while the Bot dug another mine for gold (「site:upper:4・stockFirst,trip:log」).
+test('a finished trip for another item does not turn the next fetch away',async t=>{
+  const w=createMineWorld(t);await upper(w)
+  const pair=w.plan.storage.find(r=>r.layer==='upper').pairs.find(p=>w.branch.storage?.pairs?.[p.id])
+  w.boxes.set(pair.id,slots('gravel',18))
+  const p=pair.positions[0]
+  w.ctx.shared.playerChestMemory={seen:new Map([[`${p.x},${p.y},${p.z}`,slots('gravel',18)]])}
+  w.ctx.shared.mineFetch={name:'log',target:1,key:'old',mine:w.branch,isBranch:true,done:true}
+  let out=null
+  for(let i=0;i<60;i++){out=await fetchMine(w.ctx,{name:'gravel',target:16});if(out?.result?.code==='MINE_FETCH_DONE' || !out)break}
+  assert.equal(out?.result?.code,'MINE_FETCH_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
+  assert.equal(held(w,'gravel'),16)
+})
