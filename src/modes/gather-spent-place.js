@@ -11,8 +11,10 @@
 const { count } = require('./dragon-supply-kit')
 
 const SPENT_MS = 8 * 60000
-const SPENT_TRIP_M = 80
-const SAME_PLACE_M = 48
+const SPENT_TRIP_M = 128
+// The gathering's own walks to logs in view went 60 m round the house (15275..15382, live 2026-12-08 16:25-16:36 JST)
+// and a 48 m place started the watch again on each of them.
+const SAME_PLACE_M = 96
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]]
 
 // The trip to take now, or null. `watch` is kept in shared state per material.
