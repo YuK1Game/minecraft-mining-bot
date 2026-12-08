@@ -803,9 +803,12 @@ function createDragonSupplies (ctx) {
     // The nether is reached through a tunnel (nether/fortress-tunnel.js): a working pickaxe goes in with the kit. The
     // kit had none, the iron pickaxe broke, and the Bot stood by the nether gate on 「ツルハシを持ち直してから地下通路を
     // 掘ります」 (live 2026-12-08 12:56-13:06 JST, (1934, 72, 1455)). One about to break (0/250 went in) does not count.
-    if (kind === 'nether' && !hasWorkingPick([...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20)), 'stone')) { delete filled[kind]; return { ...await acquire('iron_pickaxe', 1), done: false } }
+    // A worn one carried counts in the held total, so one more than is carried is asked for: asked for 1, the acquire
+    // answered 「iron_sword を持ち物で確認しました。」 for the sword about to break, and the Bot stood 19 m from the gate
+    // (live 2026-12-08 23:09-23:11 JST, (15455, 64, 11636)).
+    if (kind === 'nether' && !hasWorkingPick([...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20)), 'stone')) { delete filled[kind]; return { ...await acquire('iron_pickaxe', held('iron_pickaxe') + 1), done: false } }
     // The same for the sword: the one carried went with the pickaxe, and the fights by the gate were taken by hand.
-    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { delete filled[kind]; return { ...await acquire('iron_sword', 1), done: false } }
+    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { delete filled[kind]; return { ...await acquire('iron_sword', held('iron_sword') + 1), done: false } }
     // Pickaxe uses for the rest of the tunnel to the fortress go in with the kit (nether/tunnel-pick-budget.js); one
     // pickaxe a trip took a walk back through the gate every 120 m. Not waited on past TOPUP_STALL_MS.
     if (kind === 'nether') {

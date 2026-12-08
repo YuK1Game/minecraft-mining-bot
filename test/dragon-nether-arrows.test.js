@@ -105,3 +105,18 @@ test('food below the nether turn-back line is never accepted, even when it has n
   clock += 11 * 60 * 1000
   assert.equal((await at(NETHER_FOOD_MIN)).out.done, true, 'at the line, ten minutes without a rise: goes in')
 })
+
+// Live 2026-12-08 23:09-23:11 JST: the only sword carried was about to break; the kit asked for iron_sword 1, the
+// acquire answered 「iron_sword を持ち物で確認しました。」 for that same sword, and the Bot stood 19 m from the gate.
+test('a sword about to break asks for one more than is carried, not for the one already held', async () => {
+  const items = [['golden_boots', 1], ['iron_pickaxe', 1], ['iron_sword', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['arrow', 32], ['cooked_beef', 32], ['cobblestone', 128]]
+    .map(([name, count], slot) => ({ slot, name: full(name), count, ...(name === 'iron_sword' ? { durabilityRemaining: 5 } : {}) }))
+  const needs = []
+  const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: ['iron_helmet', 'iron_chestplate', 'iron_leggings'].map(n => ({ name: 'minecraft:' + n, count: 1 })) }) },
+    getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared: { playerChestMemory: { seen: new Map() } }, memory: { early: {} }, log () {}, judge: { need: (name, have, target) => { needs.push([name, target]) } } }
+  const out = await createDragonSupplies(ctx).prepare('nether').catch(error => ({ error }))
+  assert.notEqual(out.done, true)
+  assert.doesNotMatch(String(out.reason ?? ''), /iron_sword を持ち物で確認しました/)
+  const sword = needs.find(([name]) => name === 'iron_sword')
+  assert.ok(!sword || sword[1] === 2, JSON.stringify(needs))
+})
