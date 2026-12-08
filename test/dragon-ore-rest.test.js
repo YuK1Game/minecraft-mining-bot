@@ -180,3 +180,35 @@ test('a resting block is tried again when its rest is over', async () => {
   time += REST_MS
   assert.equal(inView(w.ctx, 'coal').some(cell => key(cell) === key(nearest)), true)
 })
+
+// Live 2026-12-08 15:57-16:15 JST: twelve trees by the house refused in turn, each back after five minutes, so the
+// search for wood elsewhere never started. A block that fails again after its rest rests twice as long.
+test('a block refused again after its rest rests twice as long, up to an hour', () => {
+  const { MAX_REST_MS } = require('../src/modes/supply-cell-rest')
+  let t = 1000000
+  const shared = {}
+  const rest = () => cellRest(shared, 'overworld', { now: () => t })
+  const log = { x: 15326, y: 84, z: 15492 }
+  assert.equal(rest().miss(log, 2, 2), true)
+  t += REST_MS - 1
+  assert.equal(rest().resting(log), true)
+  t += 1
+  assert.equal(rest().resting(log), false)
+  assert.equal(rest().miss(log, 2, 2), true)
+  t += REST_MS
+  assert.equal(rest().resting(log), true, 'second rest is longer than the first')
+  t += REST_MS
+  assert.equal(rest().resting(log), false)
+  for (let i = 0; i < 6; i++) { rest().miss(log, 2, 2); t += shared.dragonCellRest['overworld:15326,84,15492'].restMs }
+  assert.equal(shared.dragonCellRest['overworld:15326,84,15492'].restMs, MAX_REST_MS)
+})
+
+test('a block only tried and never rested is forgotten after REST_MS as before', () => {
+  let t = 1000000
+  const shared = {}
+  const log = { x: 1, y: 2, z: 3 }
+  assert.equal(cellRest(shared, 'overworld', { now: () => t }).miss(log, 10, 8), false)
+  t += REST_MS
+  cellRest(shared, 'overworld', { now: () => t })
+  assert.deepEqual(shared.dragonCellRest, {})
+})

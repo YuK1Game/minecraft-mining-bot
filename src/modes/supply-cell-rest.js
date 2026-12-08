@@ -16,18 +16,36 @@
 // TRIES tries that only came nearer. A resting block is not a candidate and is not "in view" for the search for
 // another place (inView in dragon-supply-gather.js). Nothing is concluded about the block itself: after REST_MS it is
 // tried again.
-const REST_MS = 5 * 60000, TRIES = 3, LIMIT = 256, NEAR_M = 3.2, CLOSER_M = 1
+//
+// A block that comes back from its rest and fails again rests twice as long each time, up to MAX_REST_MS; the count is
+// kept for KEEP_MS after its last try. Twelve trees by the house that never gave a log (「射程内の採掘面への視線が遮られて
+// いるか、未取得です」, acacia beside water, the crowns on the hill) took their five-minute rests in turn, so one of them
+// was always "in view" and the search for wood elsewhere never started (live 2026-12-08 15:57-16:15 JST, log 0/10
+// for 18 minutes, each of them refused again after its rest).
+const REST_MS = 5 * 60000, MAX_REST_MS = 60 * 60000, KEEP_MS = 2 * 60 * 60000, TRIES = 3, LIMIT = 256, NEAR_M = 3.2, CLOSER_M = 1
 
 function cellRest (shared, dimension = 'overworld', { now = Date.now } = {}) {
   const held = shared.dragonCellRest ??= {}
-  for (const key of Object.keys(held)) if (now() - held[key].at >= REST_MS) delete held[key]
+  const t = now()
+  for (const key of Object.keys(held)) {
+    const seen = held[key]
+    if (t - seen.at >= Math.max(KEEP_MS, seen.restMs ?? REST_MS)) { delete held[key]; continue }
+    // Its rest is over: tried afresh, its earlier rests remembered.
+    if (seen.rest && t - seen.at >= (seen.restMs ?? REST_MS)) { seen.rest = false; seen.tries = 0 }
+    // A block that never rested is forgotten after REST_MS, as before.
+    if (!seen.rest && !seen.strikes && t - seen.at >= REST_MS) delete held[key]
+  }
   const keyOf = cell => `${dimension}:${cell.x},${cell.y},${cell.z}`
   const resting = cell => held[keyOf(cell)]?.rest === true
   // One try that did not take the block. before, after: how far the feet were from it. Returns true when it rests now.
   function miss (cell, before, after) {
     const key = keyOf(cell), seen = held[key] ??= { at: now(), tries: 0 }
     seen.tries++; seen.at = now()
-    if (!(after > NEAR_M && after <= before - CLOSER_M) || seen.tries >= TRIES) seen.rest = true
+    if (!seen.rest && (!(after > NEAR_M && after <= before - CLOSER_M) || seen.tries >= TRIES)) {
+      seen.rest = true
+      seen.strikes = (seen.strikes ?? 0) + 1
+      seen.restMs = Math.min(MAX_REST_MS, REST_MS * 2 ** (seen.strikes - 1))
+    }
     const keys = Object.keys(held)
     if (keys.length > LIMIT) delete held[keys.find(other => other !== key)]
     return seen.rest === true
@@ -36,4 +54,4 @@ function cellRest (shared, dimension = 'overworld', { now = Date.now } = {}) {
   return { resting, miss, reconsider }
 }
 
-module.exports = { cellRest, REST_MS, TRIES }
+module.exports = { cellRest, REST_MS, MAX_REST_MS, TRIES }
