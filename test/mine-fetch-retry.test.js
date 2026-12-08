@@ -61,3 +61,24 @@ test('stock in a room given up is not counted as reachable', () => {
   now = 16 * 60000
   assert.equal(reachableStored(ctx, 'feather'), 36)
 })
+
+// Live 2026-12-08 05:57-23:52 JST: the shaft at (15282, 89, 11543) was given up six times; the wait lived only in the
+// session, so each rejoin or death forgot it and the Bot walked back to the same shaft.
+test('a site given up is kept on the mine record, so a new session still waits, longer each time', () => {
+  const { siteKey } = require('../src/modes/mining/mine-fetch')
+  let now = 0
+  const mine = { plan: { id: 'old' } }
+  const first = { shared: {}, now: () => now }
+  markFailed(first, siteKey(first, mine, null), { mine, layer: null })
+  assert.deepEqual(mine.fetchGivenUp, { at: 0, times: 1, layer: null })
+  const fresh = { shared: {}, now: () => now }
+  now = 10 * 60000
+  assert.equal(isChecked(fresh, mine, false, 'log-upper', 'upper'), true, 'a new session reads the record')
+  now = 16 * 60000
+  assert.equal(isChecked(fresh, mine, false, 'log-upper', 'upper'), false)
+  markFailed(fresh, siteKey(fresh, mine, null), { mine, layer: null })
+  assert.equal(mine.fetchGivenUp.times, 2)
+  const third = { shared: {}, now: () => now }
+  now += 59 * 60000
+  assert.equal(isChecked(third, mine, false, 'log-upper', 'upper'), true, 'the second give-up waits an hour')
+})

@@ -105,8 +105,13 @@ const FAILED_RETRY_MS = 15 * 60000
 const siteKey = (ctx, targetMine, layer) => { let world = null; try { world = scope(ctx) } catch {} return JSON.stringify(['site', targetMine.plan?.id ?? 'mine', layer ?? null, world]) }
 function isChecked (ctx, targetMine, isBranch, tripKey, layer) {
   if (isBranch && targetMine.fetchChecked === tripKey) return true
-  const failed = ctx.shared?.mineFetchFailed?.get?.(siteKey(ctx, targetMine, layer)) ?? ctx.shared?.mineFetchFailed?.get?.(siteKey(ctx, targetMine, null)) ??
+  // The site's own record (saved with the expedition) counts too: kept only in the session, it was lost on each rejoin
+  // and death, and the shaft with the hole under its ladder was walked to again and again (live 2026-12-08 05:57, 06:18,
+  // 08:58, 20:25, 22:16 and 23:52 JST, (15282, 89, 11543)).
+  const kept = targetMine?.fetchGivenUp && (targetMine.fetchGivenUp.layer == null || targetMine.fetchGivenUp.layer === layer) ? targetMine.fetchGivenUp : null
+  const session = ctx.shared?.mineFetchFailed?.get?.(siteKey(ctx, targetMine, layer)) ?? ctx.shared?.mineFetchFailed?.get?.(siteKey(ctx, targetMine, null)) ??
     ctx.shared?.mineFetchFailed?.get?.(tripKey)
+  const failed = kept && !(Number.isFinite(session?.at ?? session) && (session?.times ?? 1) > kept.times) ? kept : session
   const failedAt = Number.isFinite(failed) ? failed : failed?.at, times = Number.isFinite(failed) ? 1 : failed?.times ?? 1
   if (Number.isFinite(failedAt)) return (ctx.now ?? Date.now)() - failedAt < retryAfter(times)
   return ctx.shared?.mineFetchDone?.has?.(tripKey) === true
@@ -116,12 +121,16 @@ function isChecked (ctx, targetMine, isBranch, tripKey, layer) {
 // Bot back to its top every fifteen minutes for one raw_iron, five minutes lost each time (live 2026-12-07 20:25-20:28
 // and 20:45 JST, (15282, 89, 11543), MINE_SHAFT_LANDING_UNSUPPORTED).
 const retryAfter = times => FAILED_RETRY_MS * 4 ** Math.max(0, Math.min(3, times - 1))
-function markFailed (ctx, tripKey) {
+// `site` ({ mine, layer }): the give-up is also kept on the mine's own record, which the expedition saves.
+function markFailed (ctx, tripKey, site = null) {
   if (!ctx.shared) return
   if (!(ctx.shared.mineFetchFailed instanceof Map)) ctx.shared.mineFetchFailed = new Map()
   const before = ctx.shared.mineFetchFailed.get(tripKey)
-  const times = (Number.isFinite(before) ? 1 : before?.times ?? 0) + 1
-  ctx.shared.mineFetchFailed.set(tripKey, { at: (ctx.now ?? Date.now)(), times })
+  const kept = site?.mine?.fetchGivenUp
+  const times = Math.max(Number.isFinite(before) ? 1 : before?.times ?? 0, kept?.times ?? 0) + 1
+  const at = (ctx.now ?? Date.now)()
+  ctx.shared.mineFetchFailed.set(tripKey, { at, times })
+  if (site?.mine) site.mine.fetchGivenUp = { at, times, layer: site.layer ?? null }
 }
 
 function markChecked (ctx, targetMine, isBranch, tripKey) {
@@ -193,7 +202,8 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
       const left = await leaveMine(ctx, targetMine)
       if (!received(left)) return pending('過去の採掘場から地上へ戻ります。', left)
     }
-    markFailed(ctx, siteKey(ctx, targetMine, outside ? null : layer))
+    markFailed(ctx, siteKey(ctx, targetMine, outside ? null : layer), { mine: targetMine, layer: outside ? null : layer })
+    try { await ctx.saveMine?.() } catch { /* saved with the next step */ }
     delete ctx.shared.mineFetch
     ctx.log?.(`プレイヤーモード: 過去の採掘場 (${Math.floor(targetMine.plan.shaft.approach.x)}, ${Math.floor(targetMine.plan.shaft.approach.z)}) の収納室へ到達できないため、ほかのチェスト・手段へ切り替えます（${result?.code ?? 'UNREACHABLE'}）`)
     return null
