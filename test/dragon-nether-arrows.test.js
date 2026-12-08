@@ -101,9 +101,15 @@ test('food below the nether turn-back line is never accepted, even when it has n
   const late = await at(4)
   assert.notEqual(late.out.done, true, 'four is below the line: still gathered')
   assert.ok(!late.lines.some(line => /food が 10 分増えないため/.test(line)), late.lines.join('\n'))
-  assert.notEqual((await at(NETHER_FOOD_MIN)).out.done, true, 'at the line the ten-minute watch starts')
+  // Live 2026-12-09 01:49 JST: sent in with exactly the turn-back line (8) and one meal on the way turns the trip back.
+  const { NETHER_FOOD_ENTER } = require('../src/modes/nether/nether-food')
+  assert.ok(NETHER_FOOD_ENTER > NETHER_FOOD_MIN)
+  assert.notEqual((await at(NETHER_FOOD_MIN)).out.done, true, 'at the turn-back line: still gathered')
   clock += 11 * 60 * 1000
-  assert.equal((await at(NETHER_FOOD_MIN)).out.done, true, 'at the line, ten minutes without a rise: goes in')
+  assert.notEqual((await at(NETHER_FOOD_MIN)).out.done, true, 'at the turn-back line, ten minutes without a rise: still gathered')
+  assert.notEqual((await at(NETHER_FOOD_ENTER)).out.done, true, 'at the entry line the ten-minute watch starts')
+  clock += 11 * 60 * 1000
+  assert.equal((await at(NETHER_FOOD_ENTER)).out.done, true, 'at the entry line, ten minutes without a rise: goes in')
 })
 
 // Live 2026-12-08 23:09-23:11 JST: the only sword carried was about to break; the kit asked for iron_sword 1, the
