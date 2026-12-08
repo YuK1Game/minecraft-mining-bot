@@ -250,7 +250,15 @@ function createQuarryPillar ({ getState, getBlock, getPhysics, getInput, equipDi
         if (run.failure) throw new Error(run.failure)
         if (run.placeError) throw Object.assign(new Error('ASCENT_PLACEMENT_UNCONFIRMED'), { detail: { placeError: String(run.placeError).slice(0, 300), target: { ...target }, fill } })
         const block = getBlock(target.x, target.y, target.z), currentPose = usableServerPose(current, { ...centre, y: feetY + 1 }, now(), !!confirmPosition)
-        const placed = run.placeResult?.phase === 'completed' && run.placeResult.confirmedBy === 'server_block_and_inventory' && block?.known === true && block.name === fill && dirtTotal(current, fill) === checkpoint.beforeDirt - 1
+        // The fill count is one less, or back where it was after a pickup or a spend was seen: climbing out through rock,
+        // the stone dug over the head drops the cobblestone the pillar is laid with, and every step of twenty timed out
+        // ASCENT_PLACEMENT_UNCONFIRMED after 8 s although each block was placed (live 2026-12-08 23:33-23:36 JST,
+        // (15354, 96..115, 11538)). A count that never moved is still no placement.
+        const fillNow = dirtTotal(current, fill)
+        if (fillNow > checkpoint.beforeDirt) run.fillPickedUp = true
+        if (fillNow < checkpoint.beforeDirt) run.fillSpent = true
+        const fillAccounted = fillNow === checkpoint.beforeDirt - 1 || fillNow === checkpoint.beforeDirt && (run.fillPickedUp === true || run.fillSpent === true)
+        const placed = run.placeResult?.phase === 'completed' && run.placeResult.confirmedBy === 'server_block_and_inventory' && block?.known === true && block.name === fill && fillAccounted
         const rawConfirmed = currentPose && currentPose.stamp !== checkpoint.originStamp && currentPose.stamp !== run.landingStamp
         if (placed && run.landed && !rawConfirmed && confirmPosition && !run.positionVolume) {
           run.positionVolume = await positionVolume({ ...centre, y: feetY + 1 }, { signal, operationId: request.operationId }, () => check(run))

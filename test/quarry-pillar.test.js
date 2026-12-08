@@ -271,3 +271,18 @@ test('placement diagnostics expose the prior working frame and retain a normal 0
   assert.equal(d.failureObservation.inventoryUncertain, true)
   assert.equal(d.failureObservation.dirt, 64)
 })
+
+// Live 2026-12-08 23:33-23:36 JST, (15354, 96..115, 11538): climbing out through rock with cobblestone, the stone dug
+// over the head dropped the cobblestone back into the bag, the count stood where it was, and every placed step timed
+// out ASCENT_PLACEMENT_UNCONFIRMED.
+test('a placed step whose fill count came back by a pickup still completes', async () => {
+  let bumped = false
+  const f = fixture({ interrupt: ({ state }) => {
+    const placed = state.inventory.items.find(i => i.slot === 0)?.count === 63
+    if (placed && !bumped) { bumped = true; state.inventory.items[0].count++ }
+  } })
+  const result = await f.step()
+  assert.equal(bumped, true)
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  assert.equal(f.placements.length, 1)
+})
