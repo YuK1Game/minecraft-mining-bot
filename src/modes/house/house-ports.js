@@ -81,7 +81,10 @@ function createHousePorts ({ operations, getBlock, getInventory, memory = null, 
       const held = items()
       slot = Array.from({ length: 9 }, (_, n) => n).find(n => !held.some(item => item.slot === n && item.count > 0))
       if (slot == null) {
-        const tool = held.find(item => item.count > 0 && /_(?:pickaxe|axe|shovel|hoe|sword)$|^minecraft:shears$/.test(item.name ?? ''))
+        // A tool first, else an item that does nothing on a block (waterguard-use.js INERT): a full hotbar with no tool
+        // left the outer door's button unpressed (live 2026-12-08 14:49-14:55 JST).
+        const { TOOLS, INERT } = require('../../actions/waterguard-use')
+        const tool = held.find(item => item.count > 0 && TOOLS.test(item.name ?? '')) ?? held.find(item => item.count > 0 && INERT.test(item.name ?? ''))
         slot = tool ? await inHand(tool.name) : null
       }
     }

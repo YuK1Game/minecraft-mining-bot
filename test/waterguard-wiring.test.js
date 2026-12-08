@@ -47,3 +47,17 @@ test('waterguard interaction wrapper selects an empty hand and never retries an 
   assert.equal(calls, 1)
   assert.equal(ports.interactionRetrySafe(), false)
 })
+
+// Live 2026-12-08 14:49-14:55 JST: the last stone pickaxe used up, the hotbar full of blocks and food, and the outer
+// door's button never pressed (「ボタンを押せません」 24 times). A stick or an ingot in hand presses it.
+test('a full hotbar with no tool presses a button with an item that places nothing', async () => {
+  let selected
+  const items = Array.from({ length: 9 }, (_, slot) => ({ slot, name: slot === 6 ? 'minecraft:stick' : 'minecraft:cobblestone', count: 30 }))
+  const ports = createHousePorts({ getInventory: () => ({ known: true, items }), getBlock: () => null,
+    operations: { interactions: { previewWaterguardUse: () => ({ ready: true }), useWaterguardBlock: async options => { selected = options.slot } } } })
+  assert.equal(await ports.useBlock({ action: 'toggle', position: { x: 0, y: 65, z: 0 }, open: true }), true)
+  assert.equal(selected, 6)
+  const { INERT, TOOLS } = require('../src/actions/waterguard-use')
+  for (const name of ['stick', 'iron_ingot', 'coal']) assert.ok(INERT.test('minecraft:' + name), name)
+  for (const name of ['cobblestone', 'torch', 'water_bucket', 'cooked_mutton', 'flint_and_steel']) assert.ok(!INERT.test('minecraft:' + name) && !TOOLS.test('minecraft:' + name), name)
+})

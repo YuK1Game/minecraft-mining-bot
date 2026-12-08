@@ -9,6 +9,10 @@ const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const WATERLOGGABLE = /^minecraft:(?:cobblestone_slab|stone_stairs|cobblestone_wall)$/
 const TRAPDOOR = /^minecraft:(?:trapdoor|(?:oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)_trapdoor)$/
 const TOOLS = /^minecraft:(?:[a-z_]+_(?:pickaxe|axe|shovel|hoe|sword)|shears|shield|compass|clock)$/
+// Items that do nothing when used on a block and place nothing: a button is pressed with one of them in hand when the
+// hotbar is full and no tool is held (live 2026-12-08 14:49-14:55 JST, the last stone pickaxe used up, the hotbar full of
+// blocks and food: 「外扉を入る向きに通れません（ボタンを押せません）」 at the outer door, 24 times).
+const INERT = /^minecraft:(?:stick|coal|charcoal|raw_(?:iron|gold|copper)|(?:iron|gold|copper)_ingot|iron_nugget|gold_nugget|diamond|emerald|flint|feather|string|leather|gunpowder|bone|rotten_flesh|blaze_rod|ender_pearl|lapis_lazuli|redstone|quartz|amethyst_shard|paper|book)$/
 const validPoint = point => point && ['x', 'y', 'z'].every(axis => Number.isSafeInteger(point[axis]))
 const bit = value => [0, false].includes(value) ? false : [1, true].includes(value) ? true : null
 const sourceWater = block => block?.known !== false && /^minecraft:(?:flowing_)?water$/.test(block?.name ?? '') && block.properties?.liquid_depth === 0
@@ -66,7 +70,7 @@ function waterguardUsePlan (options, { state, raw, inventory, world, lineOfSight
     else throw new Error('受信したボタンまたは木製ハッチが必要です。鉄扉はボタンで操作します。')
     if (block.extra?.length || bit(block.properties?.[property]) === null) throw new Error('対象の乾いた開閉状態を受信していません。')
     alreadyDone = bit(block.properties[property]) === desired
-    if (!alreadyDone && raw.network_id !== 0 && !TOOLS.test(stack?.name ?? '')) throw new Error('ボタン・ハッチは空の手か通常の道具で操作してください。')
+    if (!alreadyDone && raw.network_id !== 0 && !TOOLS.test(stack?.name ?? '') && !INERT.test(stack?.name ?? '')) throw new Error('ボタン・ハッチは空の手か通常の道具で操作してください。')
     face = visibleWaterguardFace({ eye: state.position, target: position, block, getBlock: (x, y, z) => world.getBlock(x, y, z) })
   }
   if (!face) throw new Error('給水・操作対象の実際の面へ視線が届きません。')
@@ -109,4 +113,4 @@ function observeWaterguardUse (request, name, packet, crafting) {
   if (raw && isDeepStrictEqual(raw, crafting.rawItem(request.plan.slot))) request.useSourceReceipt = { raw: structuredClone(raw), at: Date.now() }
 }
 
-module.exports = { waterguardUsePlan, waterguardUseReceived, observeWaterguardUse, watered }
+module.exports = { TOOLS, INERT, waterguardUsePlan, waterguardUseReceived, observeWaterguardUse, watered }
