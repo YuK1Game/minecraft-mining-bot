@@ -770,6 +770,21 @@ function createDragonSupplies (ctx) {
   // also needed seven more feathers from chickens. The nether entry and the blaze search do not wait for that.
   const stored = name => { try { return held(name) + (mining.storedInMines?.(ctx, name) ?? 0) } catch { return held(name) } }
   const arrowStock = () => stored('feather') > 0 && stored('flint') + stored('gravel') > 0
+  const TOPUP_STALL_MS = 10 * 60 * 1000
+  // A count that has not risen for TOPUP_STALL_MS is skipped for TOPUP_SKIP_MS, then tried again from a fresh start.
+  const TOPUP_SKIP_MS = 30 * 60 * 1000
+  const toppingStalled = (name, have) => {
+    const now = typeof ctx.now === 'function' ? ctx.now() : Date.now()
+    const watch = ctx.shared.netherTopUp ??= {}
+    const w = watch[name]
+    if (!w || w.skipUntil && now >= w.skipUntil) { watch[name] = { last: have, since: now }; return false }
+    if (w.skipUntil) return true
+    if (have > w.last) w.since = now
+    w.last = have
+    if (now - w.since < TOPUP_STALL_MS) return false
+    w.skipUntil = now + TOPUP_SKIP_MS
+    return true
+  }
   const saidOnce = line => { if (ctx.shared.netherArrowSaid !== line) { ctx.shared.netherArrowSaid = line; ctx.log?.('プレイヤーモード: ' + line) } }
   async function prepare (kind) {
     if (!getInventory() || cancelled()) return pending('遠征用の持ち物の受信を待ちます。')
@@ -801,6 +816,10 @@ function createDragonSupplies (ctx) {
       // accepted, only an empty count sends the Bot back.
       if (kind === 'nether' && filled[kind] && TOPPED.has(name) && equipped + carried > 0) continue
       if (kind === 'nether' && name === 'arrow' && !arrowStock()) { saidOnce('ネザー用の矢は材料（feather・flint）が手元と採掘場にないため、今ある ' + carried + ' 本で進みます。'); continue }
+      // A consumable whose count has not risen for TOPUP_STALL_MS is not waited for: the nether goes ahead with what is
+      // carried. Chickens out of reach and skeletons on the way spent the arrows faster than they were made (live
+      // 2026-12-08 10:38-11:02 JST, arrow 8 → 1 of 32 ← feather 0/7, the goal 25 minutes without progress).
+      if (kind === 'nether' && TOPPED.has(name) && toppingStalled(name, equipped + carried)) { saidOnce(`ネザー用の ${name} が ${Math.round(TOPUP_STALL_MS / 60000)} 分増えないため、今ある ${equipped + carried} 個で進みます。`); continue }
       delete filled[kind]
       return { ...await acquire(name, need - equipped), done: false }
     }

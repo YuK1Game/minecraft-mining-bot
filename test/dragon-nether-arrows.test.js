@@ -9,12 +9,12 @@ const assert = require('node:assert/strict')
 const { createDragonSupplies } = require('../src/modes/dragon-supplies')
 
 const full = name => 'minecraft:' + name
-function supplies (extra = [], { feather = 1, food = 32, shared: given = null } = {}) {
+function supplies (extra = [], { feather = 1, food = 32, shared: given = null, now = null } = {}) {
   const items = [['golden_boots', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', food], ['cobblestone', 128], ...(feather ? [['feather', feather]] : []), ...extra]
     .map(([name, count], slot) => ({ slot, name: full(name), count }))
   const lines = [], needs = [], shared = given ?? { playerChestMemory: { seen: new Map() } }
   const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: ['iron_helmet', 'iron_chestplate', 'iron_leggings'].map(n => ({ name: 'minecraft:' + n, count: 1 })) }) },
-    getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared, memory: { early: {} }, log: line => lines.push(line), judge: { need: (name, have, target) => { needs.push([name, target]) } } }
+    getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared, ...(now ? { now } : {}), memory: { early: {} }, log: line => lines.push(line), judge: { need: (name, have, target) => { needs.push([name, target]) } } }
   return { s: createDragonSupplies(ctx), lines, needs }
 }
 
@@ -53,4 +53,25 @@ test('a nether kit accepted once still goes in while any arrow is left, and is t
   assert.equal((await at(11)).done, true, 'accepted: 11 of 32 still goes in')
   assert.equal((await at(5)).done, true, 'accepted: 5 still goes in')
   assert.notEqual((await at(0)).done, true, 'none left: topped up')
+})
+
+// Live 2026-12-08 10:38-11:02 JST: chickens out of reach and skeletons on the way, arrow 8 → 1 of 32 ← feather 0/7,
+// the goal 25 minutes without progress.
+test('arrows that have not risen for ten minutes are not waited for; after the skip they are tried again', async () => {
+  const shared = { playerChestMemory: { seen: new Map() } }
+  let clock = 1e9
+  const at = arrows => {
+    const k = supplies([['arrow', arrows], ['gravel', 4]], { food: 18, shared, now: () => clock })
+    return k.s.prepare('nether').catch(error => ({ error })).then(out => ({ out, lines: k.lines }))
+  }
+  assert.notEqual((await at(8)).out.done, true)
+  clock += 5 * 60 * 1000
+  assert.notEqual((await at(4)).out.done, true, 'five minutes: still made')
+  clock += 5 * 60 * 1000
+  const late = await at(1)
+  assert.equal(late.out.done, true, 'ten minutes without a rise: goes in')
+  assert.ok(late.lines.some(line => /10 分増えないため、今ある 1 個で進みます/.test(line)), late.lines.join('\n'))
+  assert.equal((await at(1)).out.done, true, 'accepted: kept while any arrow is left')
+  clock += 31 * 60 * 1000
+  assert.notEqual((await at(0)).out.done, true, 'after the skip, with none left: tried again')
 })
