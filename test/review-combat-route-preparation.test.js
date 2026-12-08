@@ -90,3 +90,20 @@ test('failed stance previews share one budget and a budget exhausted inside a na
   await assert.rejects(batch.preview({ x: 4, y: 64, z: 0 }), { code: 'COMBAT_ROUTE_BUDGET' })
   assert.equal(calls, 3)
 })
+
+// Live 2026-12-08 17:30:31-17:32:16 JST: a walking creeper moved within every retreat plan (19 ended 「Combat approach
+// target changed during planning」) and the Bot died in the mine. A body that moved less than DRIFT_M keeps the plan.
+test('a target or another body that moved a little keeps the plan; a block or more still starts it again', async () => {
+  const { sameAvoidance, DRIFT_M } = require('../src/combat/route-preparation')
+  const f = fixture(), batch = f.factory(f.context, f.enemy)
+  const pending = batch.preview({ x: 3.5, y: 64, z: 0.5 }, { maxDistance: 6 })
+  f.enemy.position.x -= 0.3
+  const route = await pending
+  assert.equal(route.ready, true, route.reason)
+  f.movement.stop()
+  const zombie = { id: '9', position: { x: 2, y: 64, z: 2 }, minDistance: 1.5, padding: 0 }
+  assert.equal(sameAvoidance([zombie], [{ ...zombie, position: { x: 2.4, y: 64, z: 2 } }]), true)
+  assert.equal(sameAvoidance([zombie], [{ ...zombie, position: { x: 2 + DRIFT_M + 0.1, y: 64, z: 2 } }]), false)
+  assert.equal(sameAvoidance([zombie], [{ ...zombie, minDistance: 3 }]), false)
+  assert.equal(sameAvoidance([zombie], []), false)
+})

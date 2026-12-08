@@ -5,6 +5,23 @@ const { finitePoint: finite } = require('../common/vec3')
 const copy = value => structuredClone(value)
 const samePoint = (a, b) => finite(a) && finite(b) && ['x', 'y', 'z'].every(axis => a[axis] === b[axis])
 const actorKey = actor => actor && JSON.stringify([String(actor.runtimeId), String(actor.uniqueId), actor.entityType, actor.dimension])
+// A moving body is planned around where it was when the batch began, while it has not moved DRIFT_M since. Exact
+// positions were asked: a walking creeper (about 0.25 m a tick) moved within every plan, and each retreat ended
+// 「Combat approach target changed during planning」 (19 times in 100 s, then a zombie and the creeper killed the
+// Bot in the mine, live 2026-12-08 17:30:31-17:32:16 JST, (15304, -20, 11442)). The same for the other bodies the
+// route keeps clear of. Under 1 m: a block's move still starts the plan again.
+const DRIFT_M = 0.75
+const near = (a, b, m = DRIFT_M) => finite(a) && finite(b) && Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= m
+function sameAvoidance (a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b)) return JSON.stringify(a) === JSON.stringify(b)
+  if (a.length !== b.length) return false
+  return a.every((circle, i) => {
+    const other = b[i]
+    const { position: p, ...rest } = circle ?? {}, { position: q, ...restOther } = other ?? {}
+    if (JSON.stringify(rest) !== JSON.stringify(restOther)) return false
+    return p === q || near(p, q)
+  })
+}
 
 // One bounded batch spans every stance candidate, including failed previews.
 // The actual native previewAsync slices its A*/physics work; yielding only
@@ -14,7 +31,7 @@ function createCombatRoutePreparation ({ requireLease, getMovement, getTarget, s
     if (!Number.isFinite(maxMs) || maxMs <= 0) throw new TypeError('Combat route budget must be positive')
     const initial = copy(requireLease(context)), scope = scopeOf(initial), movement = getMovement()
     const expectedActor = primary ? copy(primary) : null
-    const expectedAvoidance = JSON.stringify(avoidance(initial, primary)), deadline = now() + maxMs
+    const expectedAvoidance = copy(avoidance(initial, primary)), deadline = now() + maxMs
     const stale = message => Object.assign(new Error(message), { code: 'NAVIGATION_CONTEXT_CHANGED' })
     const check = () => {
       context.signal?.throwIfAborted()
@@ -23,9 +40,9 @@ function createCombatRoutePreparation ({ requireLease, getMovement, getTarget, s
       let actor = null
       if (expectedActor) {
         actor = getTarget(expectedActor.runtimeId)
-        if (actorKey(actor) !== actorKey(expectedActor) || actor.alive !== true || actor.positionKnown !== true || !samePoint(actor.position, expectedActor.position) || actor.primed !== expectedActor.primed) throw stale('Combat approach target changed during planning')
+        if (actorKey(actor) !== actorKey(expectedActor) || actor.alive !== true || actor.positionKnown !== true || !near(actor.position, expectedActor.position) || actor.primed !== expectedActor.primed) throw stale('Combat approach target changed during planning')
       }
-      if (JSON.stringify(avoidance(state, actor)) !== expectedAvoidance) throw stale('Combat route avoidance changed during planning')
+      if (!sameAvoidance(avoidance(state, actor), expectedAvoidance)) throw stale('Combat route avoidance changed during planning')
       validate(state)
       if (now() >= deadline) throw Object.assign(new Error('Combat route candidate time budget exhausted'), { code: 'COMBAT_ROUTE_BUDGET' })
       return true
@@ -50,4 +67,4 @@ function createCombatRoutePreparation ({ requireLease, getMovement, getTarget, s
   }
 }
 
-module.exports = { createCombatRoutePreparation }
+module.exports = { createCombatRoutePreparation, sameAvoidance, DRIFT_M }
