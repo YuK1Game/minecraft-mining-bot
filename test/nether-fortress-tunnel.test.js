@@ -141,3 +141,57 @@ test('with no working pickaxe carried, the tunnel sends the Bot back for one', a
   assert.match(out.reason, /ツルハシを持っていない/)
   assert.equal(nether.returning, 'supplies')
 })
+
+// Live 2026-12-08 21:22-21:31 JST: the stair down met lava ahead and on both sides at (1935, 49, 1489); the tunnel ended
+// as walled in and the walk above found no ground from the bottom of the stair. It backs up along its own cells instead.
+test('lava ahead and on both sides of the stair: the tunnel steps away and goes round', async () => {
+  const special = {}
+  for (let y = 30; y <= 52; y++) {
+    for (let z = -2; z <= 2; z++) special[`12,${y},${z}`] = lava
+    for (let x = 10; x <= 11; x++) { special[`${x},${y},2`] = lava; special[`${x},${y},-2`] = lava }
+  }
+  const w = world(special)
+  let feet = { x: 0, y: 60, z: 0 }
+  w.set.set('0,60,0', air); w.set.set('0,61,0', air)
+  const nether = {}, lines = []
+  const ctx = { getBlock: w.getBlock, log: line => lines.push(line), hands: { canMine: () => true, pick: async () => true, mine: async p => { w.set.set(`${p.x},${p.y},${p.z}`, air); return true } } }
+  let ended = false
+  for (let i = 0; i < 300 && !ended; i++) {
+    const out = await tunnelStep(ctx, nether, feet, { x: 200, z: 0 }, { pending: reason => ({ done: false, reason }), walk: async p => { feet = { ...p }; return true }, recordStep: () => {} })
+    if (out === null) ended = true
+  }
+  assert.ok(!lines.some(line => /地下通路をここまでにします/.test(line)), lines.join('\n'))
+  assert.ok(feet.x > 12, 'went round the lava: ' + JSON.stringify(feet) + '\n' + lines.slice(-5).join('\n'))
+  const lavaAt = new Set(Object.keys(special))
+  for (const k of w.set.keys()) if (w.set.get(k) === air) {
+    const [x, y, z] = k.split(',').map(Number)
+    for (const [dx, dy, dz] of [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) assert.ok(!lavaAt.has(`${x + dx},${y + dy},${z + dz}`), `opened ${k} next to lava`)
+  }
+})
+
+test('a tunnel ended walled in while the Bot still stands in it is taken up again with steps back left', async () => {
+  const { BACKTRACK_LIMIT } = require('../src/modes/nether/fortress-tunnel')
+  const w = world({ '5,50,0': air, '5,51,0': air, '4,51,0': air, '4,52,0': air })
+  const nether = { fortressTunnel: { v: 2, goal: { x: 200, z: 0 }, refused: [], dug: ['5,50,0', '5,51,0', '4,51,0', '4,52,0'], stuck: 0, done: true, walled: { x: 5, y: 50, z: 0 } } }
+  const ctx = { getBlock: w.getBlock, log () {}, hands: { canMine: () => true, pick: async () => true, mine: async () => true } }
+  const out = await tunnelStep(ctx, nether, { x: 5, y: 50, z: 0 }, { x: 200, z: 0 }, { pending: reason => ({ done: false, reason }), walk: async () => true, recordStep: () => {} })
+  assert.notEqual(out, null)
+  assert.equal(nether.fortressTunnel.done, undefined)
+  nether.fortressTunnel = { ...nether.fortressTunnel, done: true, walled: { x: 5, y: 50, z: 0 }, backtracks: BACKTRACK_LIMIT }
+  assert.equal(await tunnelStep(ctx, nether, { x: 5, y: 50, z: 0 }, { x: 200, z: 0 }, { pending: reason => ({ done: false, reason }), walk: async () => true, recordStep: () => {} }), null, 'no steps back left: stays ended')
+})
+
+test('lava on every way on, behind too: the tunnel backs up its own stair one step', async () => {
+  const special = { '5,50,0': air, '5,51,0': air, '4,51,0': air, '4,52,0': air }
+  for (const k of ['6,49,0', '5,49,1', '5,49,-1', '6,50,0', '5,50,1', '5,50,-1', '3,50,0']) special[k] = lava
+  const w = world(special)
+  let feet = { x: 5, y: 50, z: 0 }
+  const lines = []
+  const nether = { fortressTunnel: { v: 2, goal: { x: 200, z: 0 }, refused: [], dug: ['5,50,0', '5,51,0', '4,51,0', '4,52,0'], stuck: 0 } }
+  const ctx = { getBlock: w.getBlock, log: line => lines.push(line), hands: { canMine: () => true, pick: async () => true, mine: async () => true } }
+  for (let i = 0; i < 3; i++) await tunnelStep(ctx, nether, feet, { x: 200, z: 0 }, { pending: reason => ({ done: false, reason }), walk: async p => { feet = { ...p }; return true }, recordStep: () => {} })
+  assert.deepEqual(feet, { x: 4, y: 51, z: 0 }, lines.join('\n'))
+  assert.ok(lines.some(line => /掘った通路を 1 マス戻って/.test(line)))
+  assert.equal(nether.fortressTunnel.done, undefined)
+  assert.ok(nether.fortressTunnel.refused.includes('5,50,0'))
+})

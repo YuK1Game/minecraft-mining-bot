@@ -16,6 +16,8 @@ const DIG_TRIES = 4
 const WALLED_M = 16
 const PLAN_V = 2
 const CEILING_Y = 110 // the nether's bedrock roof is at Y127
+// Steps the tunnel may take back along its own dug cells when lava closes every way on (see `backUp`).
+const BACKTRACK_LIMIT = 32
 
 const key = p => `${p.x},${p.y},${p.z}`
 const LAVA = /lava|fire|magma/
@@ -65,6 +67,9 @@ function candidates (at, goal, dy) {
   const dirs = [major, minor, [-minor[0], -minor[1]]]
   const out = []
   for (const y of [dy, ...(dy ? [0] : [])]) for (const [dx, dz] of dirs) out.push({ x: at.x + dx, y: at.y + y, z: at.z + dz })
+  // Last, one level step away from the goal: round a lava pocket as wide as the tunnel's side steps, the way on lies
+  // behind the first cells of the sidestep (live 2026-12-08 21:22 JST, lava ahead and on both sides at (1935, 49, 1489)).
+  out.push({ x: at.x - major[0], y: at.y, z: at.z - major[1], away: true })
   return out
 }
 
@@ -85,6 +90,10 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
   // A tunnel ended walled in is begun again once the Bot is WALLED_M away from where it ended (the walk above went
   // round the lava): the rest of the way still goes under the ground.
   if (plan.done && plan.walled && Math.hypot(at.x - plan.walled.x, at.z - plan.walled.z) >= WALLED_M) { delete plan.done; delete plan.walled; plan.stuck = 0 }
+  // Still inside its own tunnel with steps back left: the tunnel backs up instead of handing the Bot to the walk above,
+  // which finds no ground to walk from the bottom of a dug stair (live 2026-12-08 21:22-21:31 JST, (1935, 49, 1489),
+  // 「崖と溶岩を避けて別の通路を探します」 nine minutes after 「地下通路の先が溶岩などで囲まれている」).
+  if (plan.done && plan.walled && (plan.backtracks ?? 0) < BACKTRACK_LIMIT && new Set(plan.dug).has(key(at))) { delete plan.done; delete plan.walled; plan.stuck = 0 }
   if (plan.done) return null
   const dug = new Set(plan.dug), refused = new Set(plan.refused)
   const flat = Math.hypot(goal.x - at.x, goal.z - at.z)
@@ -100,8 +109,9 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
     // A cell already opened is walked back into only when it brings the Bot nearer: round a lava pocket the sidestep
     // keeps to one side instead of swinging between two cells.
     if (refused.has(key(next)) || dug.has(key(next)) && Math.hypot(goal.x - next.x, goal.z - next.z) > flat - 0.5) continue
-    const check = checkStep(getBlock, at, next)
-    if (check.ok) { chosen = { next, open: check.open }; break }
+    const check = checkStep(getBlock, at, { x: next.x, y: next.y, z: next.z })
+    // A step away from the goal leaves a dead end: the cell left is not walked back into.
+    if (check.ok) { if (next.away) refused.add(key(at)); chosen = { next: { x: next.x, y: next.y, z: next.z }, open: check.open }; break }
     if (check.why === 'unknown') { unknown = true; continue }
     refused.add(key(next))
   }
@@ -110,6 +120,8 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
     if (unknown) return pending('地下通路の先の地形を受信しています')
     plan.stuck++
     if (plan.stuck >= STUCK_LIMIT) {
+      const back = await backUp(ctx, nether, plan, at, dug, refused, { walk, recordStep })
+      if (back) return pending(back)
       plan.done = true
       plan.walled = { x: at.x, y: at.y, z: at.z }
       ctx.log?.(`プレイヤーモード: 地下通路の先が溶岩などで囲まれているため、地下通路をここまでにします（${at.x}, ${at.y}, ${at.z}）`)
@@ -172,4 +184,27 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
 
 const TOOL_STATE = /ツルハシ|道具|装備|TOOL_|手に持/
 
-module.exports = { tunnelStep, checkStep, cellIssue, candidates, stepCells, TUNNEL_Y, RISE_FROM }
+// Lava on every way on from here: one step back along the tunnel's own dug cells (back up the stair first), this cell
+// refused, and the ways on are looked for again from there. The tunnel goes round a lava pocket a step at a time
+// instead of ending at the first one met. Returns the line to say, or null when no step back is left.
+async function backUp (ctx, nether, plan, at, dug, refused, { walk, recordStep }) {
+  if ((plan.backtracks ?? 0) >= BACKTRACK_LIMIT || !dug.has(key(at))) return null
+  const options = []
+  for (const dy of [1, 0, -1]) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const p = { x: at.x + dx, y: at.y + dy, z: at.z + dz }
+    if (refused.has(key(p)) || !dug.has(key(p)) || !dug.has(key({ ...p, y: p.y + 1 }))) continue
+    if (!isAir(ctx.getBlock(p.x, p.y, p.z)) || !isAir(ctx.getBlock(p.x, p.y + 1, p.z)) || !floorOk(ctx.getBlock(p.x, p.y - 1, p.z))) continue
+    options.push(p)
+  }
+  const prev = options[0]
+  if (!prev) return null
+  refused.add(key(at))
+  plan.refused = [...refused].slice(-400)
+  plan.backtracks = (plan.backtracks ?? 0) + 1
+  plan.stuck = 0
+  if (await walk(prev)) recordStep(nether, prev)
+  ctx.log?.(`プレイヤーモード: 地下通路の先が溶岩などで囲まれているため、掘った通路を 1 マス戻って別の向きを探します（${at.x}, ${at.y}, ${at.z} → ${prev.x}, ${prev.y}, ${prev.z}・${plan.backtracks}/${BACKTRACK_LIMIT}）`)
+  return '溶岩を避けて、掘った地下通路を 1 マス戻ります'
+}
+
+module.exports = { tunnelStep, checkStep, cellIssue, candidates, stepCells, backUp, TUNNEL_Y, RISE_FROM, BACKTRACK_LIMIT }
