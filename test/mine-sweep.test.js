@@ -79,3 +79,16 @@ test('a hole left in a finished corridor floor near the Bot is filled from where
   assert.notEqual(w.getBlock(floor.x,floor.y-1,floor.z).name,'minecraft:air')
   assert.notEqual(w.getBlock(floor.x,floor.y,floor.z).name,'minecraft:air')
 })
+
+// Live 2026-12-08 17:16-17:27 JST: the sweep banked the four raw gold the golden boots waited on (raw_gold 4 → 0) and
+// the Bot went down to mine gold again. What the expedition is gathering stays carried on every deposit.
+test('the sweep keeps carried what the active supply chain needs',async t=>{
+  const w=createMineWorld(t);await upper(w)
+  w.ctx.shared.activeSupply={name:'golden_boots',target:1,at:Date.now()}
+  const gold={x:9,y:66,z:7}
+  w.put(gold,'gold_ore');delete w.ctx.shared.mineSweepScan
+  let out=null
+  for(let i=0;i<60;i++){out=await sweepMine(w.ctx);if(out?.result?.code==='MINE_SWEEP_DONE' || !out)break}
+  assert.notEqual(w.getBlock(gold.x,gold.y,gold.z).name,'minecraft:gold_ore')
+  assert.equal(held(w,'raw_gold'),1,JSON.stringify({out,lines:w.lines.slice(-6)}))
+})

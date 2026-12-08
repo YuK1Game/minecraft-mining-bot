@@ -46,6 +46,10 @@ async function checkStock(ctx,branch,layer){
 }
 
 async function depositMine(ctx,branch,layer,keep,options={}){
+  // What the expedition is gathering right now stays carried on every deposit, not only on the request's own: the vein
+  // sweep banked the four raw gold the golden boots waited on, and the Bot went down to mine gold again (live
+  // 2026-12-08 17:16-17:27 JST, raw_gold 4 → 0, 「golden_boots 0/1 ← gold_ingot 0/4 ← raw_gold 0/4」 again).
+  keep=require('../house/waterguard-carry').mergeKeep(keep??{},require('../dragon-pack-stash').activeSupplyKeep(ctx))
   const commission=commissioningPlan(branch.plan,layer,{branch})
   if(commission.pairIds.some(id=>!branch.storage?.pairs?.[id])){
     // Capacity relief can run before requestMine's ordinary preparation. It
