@@ -64,3 +64,15 @@ test('what a release lets go is saved, unless a step still runs and saves it its
   assert.equal(saved.length, 1, 'nothing let go, or a running step, saves nothing here')
   assert.doesNotThrow(() => releaseAndSave(record(), { save: () => { throw new Error('no world') } }))
 })
+
+// Live 2026-12-08 18:18 JST: a floor fill asked before a death in the mine (17:34) held the next layer's planning.
+test('a stalled goal lets go of a mine action unconfirmed for over ten minutes, not a fresh one', () => {
+  const { PENDING_STALE_MS } = require('../src/modes/goal/stall-release')
+  const pending = { key: 'place:15310,-16,11431', kind: 'place', position: { x: 15310, y: -16, z: 11431 }, name: 'minecraft:cobbled_deepslate', scope: 'old', stage: 'attempting', at: 1000 }
+  const fresh = { early: { mine: { branch: { pendingAction: { ...pending } } } } }
+  assert.deepEqual(releaseStalledTargets(fresh, { now: () => 1000 + PENDING_STALE_MS - 1 }), [])
+  assert.ok(fresh.early.mine.branch.pendingAction)
+  const stale = { early: { mine: { branch: { pendingAction: { ...pending } } } } }
+  assert.deepEqual(releaseStalledTargets(stale, { now: () => 1000 + PENDING_STALE_MS + 1 }), ['mine pending place:15310,-16,11431'])
+  assert.equal(stale.early.mine.branch.pendingAction, undefined)
+})

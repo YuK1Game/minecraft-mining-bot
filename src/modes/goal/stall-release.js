@@ -10,6 +10,8 @@
 // Each target a step keeps in the record is let go here, and one that can be chosen again is kept away for
 // AVOID_MS, so the next decision takes another target or another way.
 const AVOID_MS = 20 * 60000
+// A mine action unconfirmed this long is not waited for again (minePending).
+const PENDING_STALE_MS = 10 * 60000
 
 // Each release reads the expedition record and returns a short name of what it dropped, or null.
 const RELEASES = [
@@ -109,6 +111,19 @@ const RELEASES = [
       return 'mine shaft entry retire'
     }
     return 'mine shaft entry retry'
+  },
+  // A mine action (dig or place) asked long ago and never confirmed. Its cell is checked only by the next mine step
+  // (mine-actions.js begin/reconcilePlacement), but the planning of the next layer and the observation both wait for
+  // it to go first (mine-sites.js ensureMineLayer MINE_EXTENSION_PENDING_WORK, mine-observation.js), so nothing walks
+  // back to it. A floor fill asked at 17:34, just before a death in the mine, held the Bot at the mine entrance from
+  // 18:18 on (live 2026-12-08, place:15310,-16,11431 cobbled_deepslate, scope of the previous life). The record goes;
+  // the step that asked it sees the cell as received when it passes there again (a hole is found and filled again).
+  function minePending (record, at) {
+    const branch = record?.early?.mine?.branch
+    const pending = branch?.pendingAction
+    if (!pending || !(at - (Number.isFinite(pending.at) ? pending.at : 0) > PENDING_STALE_MS)) return null
+    delete branch.pendingAction
+    return `mine pending ${pending.key ?? pending.kind}`
   }
 ]
 
@@ -133,4 +148,4 @@ function releaseAndSave (record, { save, running = () => false, now = Date.now }
   return dropped
 }
 
-module.exports = { releaseStalledTargets, releaseAndSave, AVOID_MS }
+module.exports = { releaseStalledTargets, releaseAndSave, AVOID_MS, PENDING_STALE_MS }
