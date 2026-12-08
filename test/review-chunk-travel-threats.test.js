@@ -202,7 +202,7 @@ test('an armed and armoured Bot with its health up walks past a zombie or skelet
   assert.equal(c.clear({ attackExposure: exposed }), false, 'a creeper keeps its distance rule')
 })
 
-test('battleReady reads four iron-or-better worn pieces and a sword of stone or better from what the runtime hands it', () => {
+test('battleReady reads three iron, gold or better worn pieces and a sword of stone or better from what the runtime hands it', () => {
   const { battleReady } = require('../src/safety/threat-policy')
   const iron = ['helmet', 'chestplate', 'leggings', 'boots'].map(piece => ({ piece, name: `minecraft:iron_${piece}` }))
   const kit = (worn, names) => ({ battleKit: () => ({ worn, items: names.map(name => ({ name, count: 1 })) }) })
@@ -210,8 +210,11 @@ test('battleReady reads four iron-or-better worn pieces and a sword of stone or 
   const ask = shared => { clock += 5000; return battleReady(shared, () => clock) }
   assert.equal(ask(kit(iron, ['minecraft:cobblestone', 'minecraft:stone_sword'])), true)
   assert.equal(ask(kit(iron, ['minecraft:wooden_sword'])), false, 'a wooden sword is not enough')
-  assert.equal(ask(kit([...iron.slice(0, 3), { piece: 'boots', name: 'minecraft:leather_boots' }], ['minecraft:stone_sword'])), false, 'one leather piece is not the set')
-  assert.equal(ask(kit([...iron.slice(0, 3), { piece: 'boots', name: null }], ['minecraft:stone_sword'])), false, 'an empty slot is not the set')
+  // Live 2026-12-09 02:36-02:39 JST: no chestplate after a death and the nether's golden boots; three pieces are enough.
+  assert.equal(ask(kit([...iron.slice(0, 3), { piece: 'boots', name: 'minecraft:golden_boots' }], ['minecraft:stone_sword'])), true, 'golden boots count')
+  assert.equal(ask(kit([iron[0], { piece: 'chestplate', name: null }, iron[2], { piece: 'boots', name: 'minecraft:golden_boots' }], ['minecraft:iron_sword'])), true, 'one empty slot is still armoured')
+  assert.equal(ask(kit([iron[0], { piece: 'chestplate', name: null }, iron[2], { piece: 'boots', name: 'minecraft:leather_boots' }], ['minecraft:stone_sword'])), false, 'two iron pieces and leather are not')
+  assert.equal(ask(kit([...iron.slice(0, 2), { piece: 'leggings', name: null }, { piece: 'boots', name: null }], ['minecraft:stone_sword'])), false, 'two empty slots are not')
   assert.equal(ask({}), false)
 })
 
