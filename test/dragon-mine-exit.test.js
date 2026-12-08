@@ -121,3 +121,30 @@ test('unarmed death-recovery gathering crafts a stone sword before re-entering t
   }
   assert.ok(lines.some(line => /石の剣を作ります/.test(line)), 'weapon crafting must run before recovery.gather\n' + lines.join('\n'))
 })
+
+// Live 2026-12-09 07:21 JST: at the nether stage on the overworld the Bot fought with its diamond pickaxe (no sword,
+// cobblestone and sticks carried) and died among skeletons in the mine.
+test('at the nether stage on the overworld an unarmed Bot makes a stone sword before other work', async t => {
+  const w = createMineWorld(t)
+  w.items.splice(0, w.items.length,
+    { slot: 0, name: 'minecraft:cobblestone', count: 16 },
+    { slot: 1, name: 'minecraft:stick', count: 4 },
+    { slot: 2, name: 'minecraft:crafting_table', count: 1 }
+  )
+  const raw = () => ({ ...w.raw, position: w.feet() }), host = () => ({ getLife: () => w.raw.lifecycle, meta: { startGame: { seed: 1 } }, world: { getBlock: w.getBlock } })
+  const seed = createDragonState({ root: w.ctx.root, shared: {}, getState: raw, getLife: () => w.raw.lifecycle, getWorldId: () => 1 })
+  const record = seed.record()
+  Object.assign(record.early, { spawnReady: true, mine: { branch: w.branch } })
+  record.stage = 'nether'
+  assert.equal(await seed.save(record), true)
+  const shared = { playerHouse: { origin: { x: 40, y: 70, z: 40 }, done: true, built: true } }, lines = []
+  let at = 1e9
+  const rt = createDragonRuntime({ now: () => at, shared, root: w.ctx.root, getBlock: w.getBlock, log: line => lines.push(line), getFeet: w.feet,
+    runtime: { ...w.ctx.runtime, raw, host, armor: () => ({ known: true, worn: [] }), inventory: () => w.inv },
+    active: () => true, legacyBusy: () => false, legacyIdle: () => true, stopLegacy: () => {}, lifeKey: () => 'a/0', loading: () => false, threatened: () => false,
+    stepPorts: signal => ({ ...w.ctx, shared, cancelled: () => signal.aborted, signal, log: line => lines.push(line) }) })
+  for (const end = Date.now() + 5000; Date.now() < end && !lines.some(line => /石の剣を作ります/.test(line));) {
+    at += 2000; rt.tick(); await turns(50); await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  assert.ok(lines.some(line => /石の剣を作ります/.test(line)), lines.join('\n'))
+})

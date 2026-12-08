@@ -210,8 +210,10 @@ function createDragonRuntime (ports) {
       const leaving = await leaveOwnMine(ctx)
       if (leaving) { judge(...says.mineExit(objectiveNow({ runtime, shared, memory: record, getFeet: ports.getFeet }).label)); return leaving }
     }
-    // No weapon in the bag: a stone sword is made of what is carried before other work (carry-weapon.js).
-    if (dim === 'overworld' && record.stage === 'early') {
+    // No weapon in the bag: a stone sword is made of what is carried before other work (carry-weapon.js). On the overworld
+    // at every stage: at the nether stage the Bot fought with its diamond pickaxe, cobblestone and sticks carried, and
+    // died among skeletons in the mine (live 2026-12-09 07:21 JST, swordHeld=false on every guard line).
+    if (dim === 'overworld') {
       const way = supplies.weapon()
       // With the parts carried the sword is made even while hostiles are about: it is a moment's crafting, and the
       // fight preempts it as any other step. Waiting for a quiet moment kept the Bot unarmed among zombies (live
