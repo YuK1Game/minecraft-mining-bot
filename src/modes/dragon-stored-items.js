@@ -51,7 +51,12 @@ const keyOf = entry => `${entry.pos.x},${entry.pos.y},${entry.pos.z}:${entry.nam
 // The chest to take from now, or null. `have` counts the bag.
 function nextStored (shared, name, feet, missing, { inMine = false, have = 0, now = Date.now(), maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false } = {}) {
   const tried = shared.dragonStoredTried ??= {}
+  // The home's chests share one way home: when the walk to one of them did not get there, the others rest as long.
+  // Live 2026-12-09 08:43-08:51 JST: after (15336, 79, 11513) was not reached, (15335, 79, 11513) beside it was walked to
+  // for another four minutes from the same pond, and the furnace was never made from what the Bot carried.
+  const away = shared.dragonStoredHomeAway?.[bare(name)]
   for (const entry of storedItems(shared, name, feet, missing, { inMine, maxHomeDistance, minCount, allowSingle })) {
+    if (entry.home && away != null && now - away < REST_MS) continue
     const last = tried[keyOf(entry)]
     if (last?.at != null && now - last.at < REST_MS && have <= last.held && (last.looks == null || last.looks >= LOOKS)) continue
     return entry
@@ -115,6 +120,7 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
   }
   if (entry.home && Math.hypot(feet.x - x - 0.5, feet.y - y, feet.z - z - 0.5) > BESIDE_M) {
     if (!walking(ctx.shared, entry, have, now)) {
+      ;(ctx.shared.dragonStoredHomeAway ??= {})[entry.name] = now
       ctx.log?.(`プレイヤーモード: チェスト (${x}, ${y}, ${z}) へ着けないため、${entry.name} はほかの方法で用意します`)
       return null
     }

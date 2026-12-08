@@ -105,6 +105,21 @@ test('away from home the way home is walked first, and given up after WALK_MS', 
   assert.equal(f.calls.filter(c => c[0] === 'bank').length, 0)
 })
 
+// Live 2026-12-09 08:43-08:51 JST: the first house chest was not reached from a pond, and the one beside it was walked
+// to for four more minutes; the furnace was never made.
+test('a home chest not reached rests the home\'s other chests for that thing too', async () => {
+  const f = fixture({ feet: { x: 140.5, y: 70, z: 140.5 }, bag: 0 })
+  f.ctx.shared.playerChestMemory.seen.set('105,65,104', large([['oak_log', 30]]))
+  await takeStored(f.ctx, 'log', 12, f.ports)
+  assert.deepEqual(f.calls, [['walk', 105]])
+  f.tick(WALK_MS + 1000)
+  assert.equal(await takeStored(f.ctx, 'log', 12, f.ports), null, 'not reached: made another way')
+  assert.equal(await takeStored(f.ctx, 'log', 12, f.ports), null, 'the chest beside it is not walked to either')
+  assert.deepEqual(f.calls, [['walk', 105]])
+  f.tick(REST_MS)
+  assert.notEqual(await takeStored(f.ctx, 'log', 12, f.ports), null, 'after the rest the home is tried again')
+})
+
 test('nothing is looked for outside the overworld or with enough in the bag', async () => {
   const f = fixture({ feet: { x: 103.5, y: 64, z: 103.5 }, bag: 13 })
   assert.equal(await takeStored(f.ctx, 'log', 13, f.ports), null)

@@ -20,6 +20,11 @@
 // - Moved counts by the feet only (MOVED_M or more). A cell the detour could
 //   not leave is not tried again for REST_MS.
 const AHEAD_MIN = 6, AHEAD_MAX = 12, UP = 12, DOWN = 10, TRIES = 3, MOVED_M = 3, REST_MS = 60000
+// Out of the same water again and again: the walk on leads back into it. Live 2026-12-09 08:39-08:51 JST, a pond in a
+// hollow walled 3-4 high to the north and west (15359, 62, 11616): 「水から上がりました」 39 times, each pass counted as
+// moved, the walk went back into the water, and the dig-and-stack way never ran until the trip gave up the place. From
+// the DRY_AGAIN-th exit of the same water within DRY_MS the detour goes on, from the dry cell, to the dig-and-stack way.
+const DRY_AGAIN = 2, DRY_MS = 5 * 60000, DRY_NEAR = 2
 const ANGLES = [0, 30, -30, 60, -60, 90, -90]
 const PASSABLE = /^minecraft:(?:air|cave_air|void_air|short_grass|tall_grass|fern|large_fern|leaf_litter|dandelion|poppy|snow)$/
 
@@ -69,11 +74,11 @@ function standpoints (getBlock, feet, destination) {
 }
 
 function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb = null, wet = () => false, dry = null, build, log = () => {}, now = Date.now, restMs = REST_MS } = {}) {
-  let rested = null
+  let rested = null, dried = []
   const cellOf = feet => `${Math.floor(feet.x)},${Math.floor(feet.y + 0.001)},${Math.floor(feet.z)}`
   const movedFrom = start => { const feet = getFeet(); return !!feet && Math.hypot(feet.x - start.x, feet.y - start.y, feet.z - start.z) >= MOVED_M }
   return async function detour (destination, { aborted = () => false } = {}) {
-    const start = getFeet()
+    let start = getFeet()
     if (!start || !destination || ![destination.x, destination.z].every(Number.isFinite)) return { ok: false, code: 'DETOUR_NO_POSITION' }
     const here = cellOf(start)
     if (rested?.at === here && now() < rested.until) return { ok: false, code: 'DETOUR_RESTING' }
@@ -83,8 +88,14 @@ function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb =
       log('長距離移動: 歩く道がなく水に入っているため、先に水から上がります')
       let out = null
       try { out = await dry(aborted) } catch (error) { out = { ok: false, reason: String(error?.message ?? error).slice(0, 80) } }
-      if (wet() !== true || movedFrom(start)) return { ok: true, code: 'DETOUR_DRIED' }
-      return fail(`DETOUR_WET:${String(out?.reason ?? '').slice(0, 40)}`)
+      if (wet() === true && !movedFrom(start)) return fail(`DETOUR_WET:${String(out?.reason ?? '').slice(0, 40)}`)
+      const t = now(), near = c => Math.abs(c.x - start.x) <= DRY_NEAR && Math.abs(c.z - start.z) <= DRY_NEAR
+      dried = dried.filter(c => t - c.at < DRY_MS)
+      const again = dried.filter(near).length + 1
+      dried.push({ x: start.x, z: start.z, at: t })
+      if (again < DRY_AGAIN || wet() === true) return { ok: true, code: 'DETOUR_DRIED' }
+      log(`長距離移動: 同じ水から ${again} 回上がりました。歩く道はまた水へ戻るため、ここから掘る・積む道で進みます`)
+      start = getFeet() ?? start
     }
     if (typeof climb === 'function' && covered() === true) {
       log(`長距離移動: 歩く道がなく地下（y=${Math.floor(start.y)}）にいるため、地上へ出ます`)

@@ -89,6 +89,27 @@ test('in water the detour leaves the water first and digs or stacks nothing from
   assert.equal(state.builds, 0)
 })
 
+// Live 2026-12-09 08:39-08:51 JST: out of the same pond 39 times, the walk led back into it every time, and the
+// dig-and-stack way never ran. The second exit of the same water goes on to dig or stack from the dry cell.
+test('out of the same water a second time the detour digs or stacks from the dry cell', async () => {
+  const state = { feet: { x: 1.5, y: 77, z: 0.5 }, wet: true, logs: [], builds: [], clock: 0 }
+  const detour = createTravelDetour({
+    getFeet: () => state.feet, getBlock: step, wet: () => state.wet, now: () => state.clock, log: text => state.logs.push(text),
+    dry: async () => { state.wet = false; state.feet = { x: 1.5, y: 77, z: 1.5 }; return { ok: true } },
+    build: async target => { state.builds.push(target); state.feet = { x: target.x + 0.5, y: target.y, z: target.z + 0.5 }; return { ok: true } }
+  })
+  assert.deepEqual(await detour({ x: 1, z: 200 }), { ok: true, code: 'DETOUR_DRIED' })
+  assert.equal(state.builds.length, 0)
+  // The walk went back into the same water.
+  Object.assign(state, { wet: true, feet: { x: 1.5, y: 77, z: 0.5 }, clock: 20000 })
+  assert.deepEqual(await detour({ x: 1, z: 200 }), { ok: true, code: 'DETOUR_BUILT' })
+  assert.equal(state.builds.length, 1)
+  assert.ok(state.logs.some(text => /同じ水から 2 回上がりました/.test(text)))
+  // Long after, the same water counts afresh.
+  Object.assign(state, { wet: true, feet: { x: 1.5, y: 77, z: 0.5 }, clock: 20000 + 6 * 60000 })
+  assert.deepEqual(await detour({ x: 1, z: 200 }), { ok: true, code: 'DETOUR_DRIED' })
+})
+
 test('standpoints climb steep mountain slopes up to 12 blocks higher when destination.y is above feet', () => {
   const slope = (x, y, z) => {
     const rise = z <= 0 ? 0 : Math.min(20, z)
