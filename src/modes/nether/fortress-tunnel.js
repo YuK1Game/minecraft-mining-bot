@@ -14,7 +14,7 @@ const RISE_FROM = 40 // horizontal distance to the goal where the climb starts
 const STUCK_LIMIT = 3
 const DIG_TRIES = 4
 const WALLED_M = 16
-const PLAN_V = 2
+const PLAN_V = 3
 const CEILING_Y = 110 // the nether's bedrock roof is at Y127
 // Steps the tunnel may take back along its own dug cells when lava closes every way on (see `backUp`).
 const BACKTRACK_LIMIT = 32
@@ -99,6 +99,11 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
   // which finds no ground to walk from the bottom of a dug stair (live 2026-12-08 21:22-21:31 JST, (1935, 49, 1489),
   // 「崖と溶岩を避けて別の通路を探します」 nine minutes after 「地下通路の先が溶岩などで囲まれている」).
   if (plan.done && plan.walled && ((plan.backtracks ?? 0) < BACKTRACK_LIMIT || (plan.raises ?? 0) < LEVEL_RAISES) && new Set(plan.dug).has(key(at))) { delete plan.done; delete plan.walled; plan.stuck = 0 }
+  // A new trip (the Bot back from the gate after a death, WALLED_M or more from where the tunnel last stood) starts at
+  // the plain level with its raises and steps back unused: after the 21:59 death the next trip began at the gate with
+  // two of three raises spent and climbed to Y93 within three seconds (live 2026-12-08 22:43:29-22:43:32 JST).
+  if (plan.lastAt && Math.hypot(at.x - plan.lastAt.x, at.z - plan.lastAt.z) >= WALLED_M) { delete plan.level; delete plan.raises; delete plan.backtracks; plan.stuck = 0 }
+  plan.lastAt = { x: at.x, y: at.y, z: at.z }
   if (plan.done) return null
   const dug = new Set(plan.dug), refused = new Set(plan.refused)
   const flat = Math.hypot(goal.x - at.x, goal.z - at.z)
@@ -158,6 +163,10 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
       // between checks (38 magma cubes in four minutes), and every cell of the way down was refused for it (live
       // 2026-12-08 07:51:57-07:52:15 JST, blackstone at (1939..1941, 73, 1454..1456), iron pickaxe 181/250 carried).
       // The cell is kept and the step tried again.
+      // A full bag is the Bot's state too: the cell is kept and the expedition's pack room throws rubble first
+      // (dragon-runtime.js). Refused, every way on was taken for a dead end, 99 times in six minutes (live 2026-12-08
+      // 22:47-22:49 JST, (1934, 91, 1477), 36/36 slots with 113 basalt).
+      if (BAG_FULL.test(why)) return pending(`持ち物が満杯のため、空きを作ってから地下通路を掘ります（${p.x}, ${p.y}, ${p.z}）`)
       if (TOOL_STATE.test(why)) {
         // With no working pickaxe carried at all, holding one again never comes: the Bot goes back for one
         // (live 2026-12-08 12:56-13:06 JST, the iron pickaxe broken, ten minutes on this line by the gate).
@@ -177,6 +186,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
       // turned like a refused one: 「地下通路のブロックを掘っています」 stood for seven minutes by the gate with no
       // reason in the log (live 2026-12-08 09:40-09:47 JST, (1934, 73, 1456)).
       const why = String(ctx.hands.why?.() ?? ctx.hands.reason?.(p) ?? '').slice(0, 80)
+      if (BAG_FULL.test(why)) return pending(`持ち物が満杯のため、空きを作ってから地下通路を掘ります（${p.x}, ${p.y}, ${p.z}）`)
       const tries = plan.digFail?.cell === key(p) ? plan.digFail.tries + 1 : 1
       plan.digFail = { cell: key(p), tries }
       if (tries >= DIG_TRIES) {
@@ -197,6 +207,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
 }
 
 const TOOL_STATE = /ツルハシ|道具|装備|TOOL_|手に持/
+const BAG_FULL = /持ち物が満杯/
 
 // Lava on every way on from here: one step back along the tunnel's own dug cells (back up the stair first), this cell
 // refused, and the ways on are looked for again from there. The tunnel goes round a lava pocket a step at a time

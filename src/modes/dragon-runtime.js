@@ -109,8 +109,12 @@ function createDragonRuntime (ports) {
     // With no slot left at all the pack room comes first, before the storage trips below: they return before it is
     // reached, and a craft of the base's closing materials stood on 「クラフト結果を置く空きスロットがありません」 with
     // leftovers in the bag that nobody was asked to throw (live 2026-12-01 05:37-05:43 JST).
-    if (dim === 'overworld' && ctx.drop && !carryingMigration && !ports.threatened() && packed(shared.inventoryUncertain ? null : runtime.inventory())) {
-      const freed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: keepForPack, log: ctx.log, dig: require('./discard-dig').discardDigger(ctx), seal: require('./discard-dig').discardSealer(ctx) })
+    // In the Nether too: there the fortress tunnel's every dig was refused 「持ち物が満杯です。」 with 113 basalt and 32
+    // netherrack in the bag, and the tunnel turned between four dead ends 99 times in six minutes (live 2026-12-08
+    // 22:47-22:49 JST, (1934, 91, 1477)). Outside the overworld no side is dug to throw from (lava lies behind rock).
+    if ((dim === 'overworld' || dim === 'nether') && ctx.drop && !carryingMigration && !ports.threatened() && packed(shared.inventoryUncertain ? null : runtime.inventory())) {
+      const sideDig = dim === 'overworld'
+      const freed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: keepForPack, log: ctx.log, dig: sideDig ? require('./discard-dig').discardDigger(ctx) : null, seal: sideDig ? require('./discard-dig').discardSealer(ctx) : null })
       if (freed) { judge(...says.pack(runtime.inventory())); return freed }
     }
     if (dim === 'overworld' && !recoverHealth && ctx.drop && !carryingMigration &&

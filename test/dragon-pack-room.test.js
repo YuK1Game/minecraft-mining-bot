@@ -84,3 +84,18 @@ test('a bag with every slot taken and nothing to throw gives up one stack of lef
   assert.equal(await partly.run({ keep: { cobblestone: 308, cobblestone_slab: 187 } }), null, 'with a slot free nothing more goes')
   assert.deepEqual(partly.dropped, [])
 })
+
+// Live 2026-12-08 22:49 JST in the Nether: 36/36 slots, basalt 113, netherrack 32, blackstone 2; the fortress tunnel
+// could dig nothing.
+test('a Nether bag full of basalt and netherrack throws them, never the kit', async () => {
+  const names = [['minecraft:basalt', 64], ['minecraft:basalt', 49], ['minecraft:netherrack', 32], ['minecraft:blackstone', 2], ['minecraft:cobblestone', 64], ['minecraft:cobblestone', 4], ['minecraft:magma_cream', 64], ['minecraft:magma_cream', 3], ['minecraft:dirt', 36],
+    ['minecraft:torch', 9], ['minecraft:iron_ingot', 6], ['minecraft:cooked_mutton', 6], ['minecraft:feather', 5], ['minecraft:rotten_flesh', 3], ['minecraft:obsidian', 2], ['minecraft:glass_bottle', 2], ['minecraft:cooked_beef', 2], ['minecraft:stick', 2], ['minecraft:leather', 2],
+    ['minecraft:iron_pickaxe', 1], ['minecraft:diamond_pickaxe', 1], ['minecraft:iron_sword', 1], ['minecraft:bow', 1], ['minecraft:iron_helmet', 1], ['minecraft:iron_chestplate', 1], ['minecraft:iron_boots', 1], ['minecraft:bucket', 1], ['minecraft:water_bucket', 1],
+    ['minecraft:ladder', 1], ['minecraft:oak_log', 1], ['minecraft:crafting_table', 1], ['minecraft:fishing_rod', 1], ['minecraft:flint_and_steel', 1], ['minecraft:lead', 1], ['minecraft:cooked_chicken', 1], ['minecraft:beef', 1]]
+  const h = harness({ known: true, items: names.map(([name, count], slot) => ({ slot, name, count, ...(/pickaxe|sword/.test(name) ? { maxDurability: 250, durabilityUsed: 10 } : {}) })) })
+  const out = await h.run()
+  assert.equal(out?.phase, 'waiting')
+  const left = h.inventory().items.map(item => item.name)
+  for (const gone of ['minecraft:basalt', 'minecraft:netherrack', 'minecraft:blackstone']) assert.ok(!left.includes(gone), gone)
+  for (const kept of ['minecraft:diamond_pickaxe', 'minecraft:iron_pickaxe', 'minecraft:water_bucket', 'minecraft:feather', 'minecraft:cooked_mutton', 'minecraft:obsidian']) assert.ok(left.includes(kept), kept)
+})
