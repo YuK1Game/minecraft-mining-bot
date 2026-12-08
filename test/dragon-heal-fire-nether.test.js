@@ -227,3 +227,41 @@ test('dragon-expedition guard does not abort an in-progress recovery step on rep
   await job.settled()
   assert.equal(aborted, false)
 })
+
+// Live 2026-12-08 11:40-12:24 JST: the health wait stood inside the overworld gate (15462, 72, 11654); every meal's
+// swap there timed out 「持ち替え結果を確認できませんでした」 for over half an hour, again after a rejoin.
+test('in the overworld the health wait steps out of a portal before eating', async () => {
+  const walked = [], calls = []
+  const getBlock = (x, y, z) => {
+    if (y <= 71) return solid('minecraft:grass_block')
+    if (x === 15462 && z >= 11654 && z <= 11655 && y >= 72 && y <= 74) return blockOf('minecraft:portal')
+    if ((x === 15462 && (z === 11653 || z === 11656)) && y >= 71 && y <= 75) return solid('minecraft:obsidian')
+    return air()
+  }
+  const out = await heal({
+    ctx: {
+      getFeet: () => ({ x: 15462.5, y: 72, z: 11654.6 }),
+      getBlock,
+      hands: { walk: async p => { walked.push(p); return true } },
+      operations: { food: { preview: () => ({ ready: true }), eat: async () => { calls.push('eat') }, snapshot: () => ({ hunger: 16 }) } }
+    },
+    record: { nether: { gate: { x: 1932, y: 73, z: 1456 } }, recovery: null },
+    dim: 'overworld',
+    shared: { playerWanted: true, botMode: 'player' },
+    now: () => 1000000,
+    runtime: {
+      raw: () => ({ health: 10, dimension: 'overworld' }),
+      inventory: () => ({ known: true, items: [{ slot: 11, name: 'minecraft:cooked_chicken', count: 1 }] }),
+      hostiles: () => [],
+      travel: () => ({ retreatFromHostiles: async () => { calls.push('retreat') } })
+    },
+    threatened: () => false,
+    supplies: { acquire: async () => ({ done: false, reason: 'acquire' }) },
+    nether: async () => { calls.push('nether'); return { phase: 'working', reason: 'nether' } },
+    recover: async () => ({ done: false, reason: 'recover' })
+  })
+  assert.equal(walked.length, 1, out.reason)
+  assert.ok(Math.hypot(Math.floor(walked[0].x) - 15462, Math.floor(walked[0].z) - 11654) >= 2, JSON.stringify(walked[0]))
+  assert.deepEqual(calls, [], 'no meal inside the gate')
+  assert.match(out.reason, /ゲートの外/)
+})

@@ -21,6 +21,19 @@ const { meleeHold } = require('./melee-hold')
 const { nearestGate, cell } = require('./dragon-nether-portal')
 const { isOnFire, inFireHazard, trackHealDamage, runWithHazardEscape, escapeHazard } = require('./dragon-heal-escape')
 
+const PORTAL = /^minecraft:(?:nether_)?portal$/
+const inPortal = (getBlock, feet) => typeof getBlock === 'function' && [0, 1].some(dy => PORTAL.test(getBlock(Math.floor(feet.x), Math.floor(feet.y) + dy, Math.floor(feet.z))?.name ?? ''))
+async function stepOutOfPortal (ctx, feet) {
+  if (typeof ctx.hands?.walk !== 'function') return false
+  const { walkableCells } = require('./player-drops')
+  const at = { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) }
+  const eye = typeof ctx.where === 'function' ? ctx.where() : { x: feet.x, y: feet.y + 1.62, z: feet.z }
+  const near = [...walkableCells(eye, ctx.getBlock).values()]
+    .filter(p => !inPortal(ctx.getBlock, { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }) && Math.hypot(p.x - at.x, p.z - at.z) >= 2 && Math.hypot(p.x - at.x, p.z - at.z) <= 6)
+    .sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))
+  for (const p of near.slice(0, 4)) if (await ctx.hands.walk({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 })) return true
+  return false
+}
 const REGEN = 18
 const FIGHT = '剣の届く敵を先に倒します。'
 const WAIT = '安全な場所で食事を取り、体力18以上への回復を待ちます。'
@@ -58,6 +71,13 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
   if (inFire) {
     const escaped = await escapeHazard({ ctx, shared, feet, inFire, onFire, losingHealth })
     if (escaped) return escaped
+  }
+  // In the overworld the wait is not taken inside a portal: there the server answered no inventory opening, so every
+  // meal's swap timed out 「持ち替え結果を確認できませんでした」 and the Bot stood in the gate at health 10 for over half an
+  // hour, again after a rejoin (live 2026-12-08 11:40-12:24 JST, (15462, 72, 11654)). It steps out first.
+  if (dim === 'overworld' && feet && inPortal(ctx.getBlock, feet)) {
+    const out = await stepOutOfPortal(ctx, feet)
+    return { phase: 'recovering', reason: out ? 'ゲートの外へ出てから食事を取ります。' : 'ゲートの外の立ち位置を探しています。' }
   }
   // In the Nether, do not stand and wait for health when a return gate is available:
   // cross back to the Overworld to recover safely, even while holding food.
