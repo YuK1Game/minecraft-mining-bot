@@ -24,3 +24,20 @@ test('hurt on the way back, the fight gives way for a few seconds, near the gate
   await returnAlongRoute(far, nether).catch(() => null)
   assert.ok(far.shared.gateRetreat?.until > Date.now(), '100 m out too (19:02 JST)')
 })
+
+// Live 2026-12-08 09:52:53-09:53:17 JST: burning 8 m from the portal with no crumb to join, the Bot stood on
+// 「足元と、確認済みの帰路への合流点を照合しています」 for 14 s until it died.
+test('with no recorded crumb near, the walk back takes the received safe cells toward the gate', async () => {
+  const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  const rack = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
+  const feet = { x: 1940.5, y: 74.62, z: 1454.5 }
+  const walked = []
+  const c = { shared: {}, getFeet: () => feet, where: () => feet, getBlock: (x, y, z) => y <= 72 ? rack : air, cancelled: () => false,
+    hands: { walk: async p => { walked.push(p); return true } },
+    runtime: { raw: () => ({ health: 6, dimension: 'nether' }), host: () => ({ world: { revision: () => 7 } }) } }
+  const nether = { gate: { x: 1932, y: 73, z: 1456 }, route: [] }
+  const out = await returnAlongRoute(c, nether)
+  assert.match(out.reason, /ゲートへ戻ります/)
+  assert.equal(walked.length, 1)
+  assert.ok(Math.hypot(walked[0].x - 1932.5, walked[0].z - 1456.5) < 4, JSON.stringify(walked[0]))
+})

@@ -76,7 +76,17 @@ async function returnAlongRoute (ctx, nether) {
     if (await walkTo(ctx, target)) route.splice(i)
     return pending('記録済みの退路をゲートまで戻ります')
   }
-  if (route.length && distance(route.at(-1), at) <= 15) await walkTo(ctx, route.at(-1))
+  if (route.length && distance(route.at(-1), at) <= 15 && await walkTo(ctx, route.at(-1))) return pending('足元と、確認済みの帰路への合流点を照合しています')
+  // No crumb to join: the received safe cells are walked toward the gate itself. Burning 8 m from the portal, the
+  // Bot answered 「足元と、確認済みの帰路への合流点を照合しています」 and stood 14 s until it died (live 2026-12-08
+  // 09:52:53-09:53:17 JST, (1940, 74, 1454), gate (1932, 73, 1456); the tunnel steps had left no crumb there).
+  const gate = nether.gate
+  const toward = choices.filter(p => distance(p, gate) < distance(at, gate) - 1).sort((a, b) => distance(a, gate) - distance(b, gate))[0]
+  if (toward) {
+    await walkTo(ctx, toward)
+    return pending('帰路の記録がないため、受信済みの安全なマスをたどってゲートへ戻ります')
+  }
+  if (!choices.length && await walkTo(ctx, gate)) return pending('帰路の記録がないため、ゲートへ直接戻ります')
   return pending('足元と、確認済みの帰路への合流点を照合しています')
 }
 
