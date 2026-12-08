@@ -28,6 +28,8 @@ class MT {
   }
 
   int (n) { return this.next() % n }
+
+  float () { return Math.fround(this.next() * 2.3283064365386963e-10) }
 }
 
 const low32 = seed => Number(BigInt.asIntN(32, BigInt(seed)))
@@ -52,4 +54,4 @@ function predictedFortresses (seed, at, count = 3) {
   return found.sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z)).slice(0, count)
 }
 
-module.exports = { predictedFortresses, netherRegion, low32 }
+module.exports = { predictedFortresses, netherRegion, low32, MT }
