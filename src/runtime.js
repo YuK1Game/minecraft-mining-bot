@@ -971,7 +971,10 @@ function buildRuntime (host, initialization) {
     // waterSurface intentionally rejects a head that is still underwater.
     const floating = idlePhysicsState.isInWater || !!feetInSurfaceWater
     const { controls, inputFlags } = require('./movement/idle-ladder-hold').idleFrameControls(idlePhysicsState, host.world, floating)
-    idlePhysicsState = idlePhysics.step({ ...idlePhysicsState, yaw: rotation.yaw, pitch: rotation.pitch }, controls)
+    try { idlePhysicsState = idlePhysics.step({ ...idlePhysicsState, yaw: rotation.yaw, pitch: rotation.pitch }, controls) } catch (error) {
+      idlePhysicsState = null
+      return require('./runtime/idle-frame-fallback').stationaryFrame({ state, error, shared: host.shared, log: line => host.log(line, { level: 'WARN', category: 'movement' }) })
+    }
     const position = idlePhysics.toServerPosition(idlePhysicsState)
     const predictedState = structuredClone(idlePhysicsState)
     return { position, delta: predictedState.velocity, physicsState: predictedState, predictedState, controls, inputFlags, commitPrediction: () => publishControlPrediction({ position, feetPosition: predictedState.position, velocity: predictedState.velocity, onGround: predictedState.onGround, physicsState: predictedState, source: 'client_prediction', serverConfirmed: false }, 'idle_physics') }

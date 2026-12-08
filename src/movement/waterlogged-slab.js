@@ -32,9 +32,14 @@ const sealedLowerSlab = (raw, template, cover, coverTemplate) => raw?.known === 
 const wetLowerSlab = (raw, template, extras) => raw?.known === true && slabShape(template, false) && sourceWater(extras)
 
 // An entry may carry `dryFrom`: the height in its cell from which the body may be (0.5 above a watered lower slab).
+// Sideways the body touches a wet cell only past WET_SKIN, the margin the game's own water test shrinks the body by: the
+// server put the Bot at x 15342.2998 (float32) against a watered wall and stairs at x 15341, 0.0002 into their column,
+// and every idle frame threw here, so no input was sent and the server stopped ticking the player: no fall, no natural
+// regeneration and no fight for over 25 minutes at health 3.9 (live 2026-12-09 00:03-00:28 JST, (15342.3, 80.2, 11520.7)).
+const WET_SKIN = 1e-3
 function intersectsWetSlab (positions, feet) {
-  return positions.some(at => feet.x + 0.3 > at.x + 1e-7 && feet.x - 0.3 < at.x + 1 - 1e-7 &&
-    feet.z + 0.3 > at.z + 1e-7 && feet.z - 0.3 < at.z + 1 - 1e-7 &&
+  return positions.some(at => feet.x + 0.3 > at.x + WET_SKIN && feet.x - 0.3 < at.x + 1 - WET_SKIN &&
+    feet.z + 0.3 > at.z + WET_SKIN && feet.z - 0.3 < at.z + 1 - WET_SKIN &&
     feet.y + 1.8 > at.y + 1e-4 && feet.y < at.y + (at.dryFrom ?? 1) - 1e-4)
 }
 
