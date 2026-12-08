@@ -10,7 +10,7 @@ const { createDragonSupplies } = require('../src/modes/dragon-supplies')
 
 const full = name => 'minecraft:' + name
 function supplies (extra = [], { feather = 1, food = 32, shared: given = null, now = null, pick = true } = {}) {
-  const items = [['golden_boots', 1], ...(pick ? [['iron_pickaxe', 1]] : []), ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', food], ['cobblestone', 128], ...(feather ? [['feather', feather]] : []), ...extra]
+  const items = [['golden_boots', 1], ...(pick ? [['iron_pickaxe', 1], ['iron_sword', 1]] : []), ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_beef', food], ['cobblestone', 128], ...(feather ? [['feather', feather]] : []), ...extra]
     .map(([name, count], slot) => ({ slot, name: full(name), count }))
   const lines = [], needs = [], shared = given ?? { playerChestMemory: { seen: new Map() } }
   const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: ['iron_helmet', 'iron_chestplate', 'iron_leggings'].map(n => ({ name: 'minecraft:' + n, count: 1 })) }) },

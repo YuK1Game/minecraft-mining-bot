@@ -802,6 +802,8 @@ function createDragonSupplies (ctx) {
     // kit had none, the iron pickaxe broke, and the Bot stood by the nether gate on 「ツルハシを持ち直してから地下通路を
     // 掘ります」 (live 2026-12-08 12:56-13:06 JST, (1934, 72, 1455)). One about to break (0/250 went in) does not count.
     if (kind === 'nether' && !hasWorkingPick([...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20)), 'stone')) { delete filled[kind]; return { ...await acquire('iron_pickaxe', 1), done: false } }
+    // The same for the sword: the one carried went with the pickaxe, and the fights by the gate were taken by hand.
+    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { delete filled[kind]; return { ...await acquire('iron_sword', 1), done: false } }
     for (const [name, need] of kit) {
       const equipped = count(name, worn()), carried = held(name)
       if (equipped + carried >= need) continue
