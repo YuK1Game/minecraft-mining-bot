@@ -800,8 +800,8 @@ function createDragonSupplies (ctx) {
     if (armor) return { ...await acquire(armor[0], armor[1]), done: false }
     // The nether is reached through a tunnel (nether/fortress-tunnel.js): a working pickaxe goes in with the kit. The
     // kit had none, the iron pickaxe broke, and the Bot stood by the nether gate on 「ツルハシを持ち直してから地下通路を
-    // 掘ります」 (live 2026-12-08 12:56-13:06 JST, (1934, 72, 1455)).
-    if (kind === 'nether' && !hasWorkingPick([...rows(), ...worn()], 'stone')) { delete filled[kind]; return { ...await acquire('iron_pickaxe', 1), done: false } }
+    // 掘ります」 (live 2026-12-08 12:56-13:06 JST, (1934, 72, 1455)). One about to break (0/250 went in) does not count.
+    if (kind === 'nether' && !hasWorkingPick([...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20)), 'stone')) { delete filled[kind]; return { ...await acquire('iron_pickaxe', 1), done: false } }
     for (const [name, need] of kit) {
       const equipped = count(name, worn()), carried = held(name)
       if (equipped + carried >= need) continue
