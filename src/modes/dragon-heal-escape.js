@@ -22,6 +22,7 @@ const EPS = 1e-4
 const FLOOR_TOUCH = 0.05
 const DROP_WINDOW_MS = 4000
 const WATCH_RESET_MS = 15000
+const SAY_MS = 10000
 
 function scopeOf (state, host = null) {
   if (!state) return null
@@ -185,7 +186,14 @@ async function escapeHazard ({ ctx, shared, feet, inFire, onFire, losingHealth }
   const walk = ctx?.hands?.walk ?? ctx?.walk
   if (typeof walk !== 'function' || typeof ctx?.getBlock !== 'function' || !feet) return null
   const candidates = findSafeEscapeCells(ctx.getBlock, feet, { inFire })
-  if (!candidates.length) return null
+  // Why no step was taken, once per SAY_MS: a ghast's fire burned the Bot from 18.4 to 0 in ten seconds and nothing
+  // said whether a cell was found or the walk refused (live 2026-12-09 01:21:41-51 JST, nether (1946, 85, 1496)).
+  const say = why => {
+    if (!shared || Date.now() - Number(shared.dragonHazardSaidAt ?? 0) < SAY_MS) return
+    shared.dragonHazardSaidAt = Date.now()
+    ctx.log?.(`火や危険から離れる場所: ${why}（足 ${[feet.x, feet.y, feet.z].map(v => Math.floor(v)).join(', ')}）`)
+  }
+  if (!candidates.length) { say('溶岩から離れた安全なマスが 6m 以内にありません'); return null }
   const moved = await runWithHazardEscape(shared, async () => {
     for (const p of candidates.slice(0, 3)) {
       if (ctx.signal?.aborted || ctx.aborted?.()) return false
@@ -197,7 +205,7 @@ async function escapeHazard ({ ctx, shared, feet, inFire, onFire, losingHealth }
     }
     return false
   })
-  if (!moved) return null
+  if (!moved) { say(`近い ${Math.min(3, candidates.length)} マスへ歩けませんでした`); return null }
   const reason = inFire
     ? '足元の火や危険から安全なマスへ離れます。'
     : onFire
@@ -213,6 +221,7 @@ module.exports = {
   isOnFire,
   inFireHazard,
   nearLava,
+  nearFire,
   findSafeEscapeCells,
   trackHealDamage,
   runWithHazardEscape,

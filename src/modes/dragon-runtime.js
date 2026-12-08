@@ -12,6 +12,7 @@ const { recoverDragon } = require('./dragon-recovery')
 const { createDragonSupplies } = require('./dragon-supplies')
 const { nightHome } = require('./dragon-night')
 const { heal, hungry, feed } = require('./dragon-heal')
+const { fireGuard } = require('./dragon-fire-guard')
 const { createRest } = require('./dragon-rest-pit')
 const { finishTree } = require('./dragon-tree')
 // Loaded with this file, so a change to it is hot-reloaded with the runtime (a lazy require kept the old module).
@@ -87,6 +88,9 @@ function createDragonRuntime (ports) {
       record.stage = 'complete'
       return { phase: 'completed', reason: endReturn.reason }
     }
+    // In fire, out of it before any work (dragon-fire-guard.js).
+    const fire = await fireGuard({ ctx, shared, raw: raw(), host: runtime.host?.() })
+    if (fire) return fire
     const stronghold = createDragonStronghold(ctx)
     // The health wait's covered pit (dragon-rest-pit.js): left as soon as the wait is over, before anything else goes on.
     const rest = createRest({ ctx, health: () => raw().health, hostileDistance: () => runtime.nearestHostile?.(), dig: runtime.travel?.()?.travelNightPit, climb: ctx.rise, now })
