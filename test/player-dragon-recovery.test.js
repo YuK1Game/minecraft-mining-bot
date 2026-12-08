@@ -131,3 +131,21 @@ test('empty-handed, the drops are gone for with an enemy by them and at low heal
   assert.equal(record.lootRecovery, null)
   assert.equal(calls.length, 0)
 })
+
+// Live 2026-12-08 22:00-22:08 JST: every item was kept by the nether death, and the recovery began smelting six iron
+// ingots for the home reserve.
+test('a death under keepInventory ends the recovery at once: no reserve trip, no gathering', async () => {
+  const { ctx, record, raw, calls } = setup('overworld')
+  record.stage = 'nether'
+  record.recovery = { dimension: 'nether', position: { x: 0, y: 60, z: 0 }, at: Date.now(), repeated: false, deathInventory: { valuedCount: 3 } }
+  raw.inventory.items.push({ name: 'minecraft:iron_sword', count: 1 })
+  const out = await recoverDragon(ctx, record)
+  assert.equal(record.recovery, null)
+  assert.equal(record.lootRecovery ?? null, null)
+  assert.equal(calls.length, 0)
+  assert.match(out.reason, /予備装備を取りに行かず/)
+  record.stage = 'end'
+  record.recovery = { rearm: true, cause: 'rearm', lootChecked: true, at: Date.now(), deathInventory: { valuedCount: 3 } }
+  await recoverDragon(ctx, record)
+  assert.equal(calls[0][0], 'reserve', 'a rearm is no death: its reserve trip stays')
+})

@@ -176,6 +176,13 @@ async function recoverDragon (ctx, record) {
     const loot = await recoverLoot(ctx, record)
     if (!loot.done) return loot
   }
+  // Nothing was lost to a death under keepInventory: the kit is still carried, so no reserve is fetched and nothing is
+  // gathered for it. After a nether death with every item kept, the recovery went home and began smelting six iron
+  // ingots for the reserve before the expedition could go on (live 2026-12-08 22:00-22:08 JST, 「iron_ingot 0/6」).
+  if (!recovery.rearm && !record.lootRecovery && keepInventoryEnabled(ctx, state, recovery)) {
+    record.recovery = null
+    return working('持ち物はそのまま残っているため、予備装備を取りに行かずに遠征を再開します。')
+  }
   // If a non-Overworld respawn anchor exists, let the owning stage navigate
   // that dimension. The outstanding reserve withdrawal survives until home.
   if (state.dimension !== 'overworld') return { done: true }
