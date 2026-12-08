@@ -20,6 +20,11 @@ const { roofAccess, accessLayout, waterguardInside, waterguardRoom } = require('
 const working = (reason, code = 'WATERGUARD_BUILD') => ({ phase: 'working', done: false, reason, code })
 const waiting = (reason, code) => ({ phase: 'waiting', done: false, reason, code })
 const CURB_RETRY_MS = 10 * 60 * 1000
+// The ground cells of a working base's levelling missed three times, set aside for CURB_RETRY_MS (see runWaterguard).
+function restGroundMisses (steps, state, now) {
+  if (state?.operational !== true && state?.done !== true) return steps
+  return steps.filter(s => !(s.kind === 'ground' && (state.failures?.[s.id]?.tries ?? 0) >= 3 && now - (state.failures[s.id]?.at ?? 0) < CURB_RETRY_MS))
+}
 const copy = value => value == null ? null : structuredClone(value)
 const near = (feet, origin, radius = 36) => feet && Math.abs(feet.y - origin.y) < 12 && Math.hypot(feet.x - origin.x - 8.5, feet.z - origin.z - 8) <= radius
 const save = async ctx => !ctx.cancelled() && await ctx.saveMine() === true && !ctx.cancelled()
@@ -478,6 +483,11 @@ async function runWaterguard (ctx, options = {}) {
   const cellKey = p => `${p.x},${p.y},${p.z}`
   const heldCurbs = new Set(prep.steps.filter(s => s.curb && (state.failures[s.id]?.tries ?? 0) >= 3 && Date.now() - (state.failures[s.id]?.at ?? 0) < CURB_RETRY_MS).map(s => cellKey(s.position)))
   if (heldCurbs.size) prep.steps = prep.steps.filter(s => !(s.curb && heldCurbs.has(cellKey(s.position))))
+  // On a finished, working base any ground cell missed three times waits its ten minutes too: four cells east of the
+  // outer door, none with a stand, were tried in turn every two seconds for five minutes while the iron pickaxe and the
+  // nether waited (live 2026-12-08 15:18-15:23 JST, ground:15342,77,11511-11513 and 15341,76,11514, 125 times). Before
+  // the base works the levelling still comes first (a wall over an open cell seals a pocket in).
+  prep.steps = restGroundMisses(prep.steps, state, Date.now())
   const heldWalls = new Set(heldCurbs.size ? prepared.waterlogging.filter(s => model.spillCells(s, ctx.getBlock, prepared).some(cell => heldCurbs.has(cellKey(cell.position)))).map(s => s.id) : [])
   if (options.capacityOnly && prep.steps.length) return null
   const sight = schedule.observed(ctx.getBlock, prepared)
@@ -781,4 +791,4 @@ async function runWaterguard (ctx, options = {}) {
   return working('水守の倉庫が完成しました。30組の収納・生活設備・含水防壁・屋上経路を受信状態で確認しました。', 'WATERGUARD_COMPLETE')
 }
 
-module.exports = { returnOnFoot, runWaterguard, progressOf, prepStep, near, chooseSite, bulkCobblestoneFor }
+module.exports = { returnOnFoot, runWaterguard, progressOf, prepStep, near, chooseSite, bulkCobblestoneFor, restGroundMisses }

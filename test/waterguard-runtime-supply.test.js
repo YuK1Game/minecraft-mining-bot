@@ -250,6 +250,17 @@ test('a curb not reached three times holds only its own wall, not the build', as
   assert.equal(g.calls.some(call => call[0] === 'place' && call[1].startsWith('ground:')), false, JSON.stringify(g.calls))
 })
 
+// Live 2026-12-08 15:18-15:23 JST: four ground cells by the outer door of the working base, none with a stand, were tried in
+// turn every two seconds for five minutes. On a working base a ground cell missed three times waits ten minutes.
+test('on a working base a ground cell missed three times is set aside for ten minutes; before the base works it is not', () => {
+  const { restGroundMisses } = require('../src/modes/house/waterguard-runtime')
+  const now = 10_000_000, steps = [{ id: 'ground:1,64,1', kind: 'ground' }, { id: 'ground:2,64,1', kind: 'ground' }, { id: 'cut:3,65,1', kind: 'cut' }]
+  const failures = { 'ground:1,64,1': { tries: 3, at: now - 60000 }, 'ground:2,64,1': { tries: 3, at: now - 11 * 60000 }, 'cut:3,65,1': { tries: 3, at: now } }
+  assert.deepEqual(restGroundMisses(steps, { operational: true, failures }, now).map(s => s.id), ['ground:2,64,1', 'cut:3,65,1'])
+  assert.deepEqual(restGroundMisses(steps, { done: true, failures }, now).map(s => s.id), ['ground:2,64,1', 'cut:3,65,1'])
+  assert.equal(restGroundMisses(steps, { operational: false, failures }, now).length, 3)
+})
+
 // Live 2026-12-04 09:02-09:15 JST (.local/incidents/inside-0902-0915.log): a missing dry wall block holding water
 // flooded the porch while surface levelling (prep) and hungry food-search loops kept leak repair from running.
 test('urgentLeakOnly plugs a flooded dry wall ahead of prep/food and yields when cobble is unavailable or retries are spent', async () => {
