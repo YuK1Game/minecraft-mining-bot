@@ -446,6 +446,7 @@ function createDragonSupplies (ctx) {
         const fetched = await mining.fetchMine(ctx, { name, target, stockFirst: true })
         if (fetched) return fetched
       }
+      if (plannedMining) require('./mining/mine-fetch-why').sayWhy(ctx, name, target, { held: held(name), stockFirst, canMineFetch, makingDigger, makingSword })
       if (canMineFetch) {
         const fetched = await mining.fetchMine(ctx, { name, target })
         if (fetched) return fetched

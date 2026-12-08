@@ -251,4 +251,4 @@ const reachableStored = (ctx, name) => storedTargets(ctx, name)
   .filter(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, bare(name), entry.layer), entry.layer))
   .reduce((n, entry) => n + entry.stored, 0)
 
-module.exports = { fetchMine, storedLayer, storedTargets, reachableStored, isChecked, markFailed, siteKey }
+module.exports = { fetchMine, storedLayer, storedTargets, reachableStored, isChecked, markFailed, siteKey, fetchKey }
