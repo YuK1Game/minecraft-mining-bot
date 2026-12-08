@@ -141,3 +141,13 @@ test('stashPackRoom banks unneeded items into home chests at 35/36 slots', async
   assert.equal(ctx.shared.dragonPackAt, undefined)
   assert.ok(logs.some(line => line.includes('本拠点のチェストへ預けて持ち物を空けました')))
 })
+
+// Live 2026-12-09 05:32-05:53 JST: the furnace for golden_boots ← gold_ingot ← raw_gold was banked, then made again.
+test('activeSupplyKeep keeps the furnace for a supply smelted on the way', () => {
+  const keep = activeSupplyKeep({ shared: { activeSupply: { name: 'golden_boots', target: 1, at: 1000 } }, now: () => 2000 })
+  assert.ok(keep.furnace >= 1, JSON.stringify(keep))
+  assert.ok(keep.raw_gold >= 4)
+  const inv = makeInventory([['furnace', 1], ['dirt', 64]])
+  const names = stashableStacks({ shared: { activeSupply: { name: 'golden_boots', target: 1, at: 1000 } }, now: () => 2000, memory: { stage: 'nether' } }, inv).map(s => s.name)
+  assert.ok(!names.includes('minecraft:furnace'), names.join(','))
+})

@@ -66,6 +66,10 @@ function addMaterialChain (out, name, seen = new Set()) {
   if (raw) {
     out[raw] = Math.max(out[raw] ?? 0, 64)
     out.coal = Math.max(out.coal ?? 0, 16)
+    // The furnace that smelts it too, as the crafting table for a recipe: banked with the bag's room made, the furnace
+    // for golden_boots ← gold_ingot ← raw_gold was asked for again ten minutes later, and eight logs and sixty-four
+    // cobblestone were gathered for a new one (live 2026-12-09 05:32-05:53 JST).
+    out.furnace = Math.max(out.furnace ?? 0, 1)
     addMaterialChain(out, raw, seen)
   }
 }
