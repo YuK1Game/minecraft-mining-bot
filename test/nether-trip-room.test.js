@@ -69,6 +69,15 @@ test('by the house the stash is asked instead of a throw; with nowhere to throw 
   assert.ok(pond.lines.some(line => /捨てる場所がありません/.test(line)), pond.lines.join('\n'))
 })
 
+test('the parts of arrows, of a bow and of a rod are not spare', () => {
+  const items = liveBag()
+  for (const [slot, name] of [[1, 'feather'], [7, 'flint'], [10, 'string']]) items[slot] = { slot, name: 'minecraft:' + name, count: 3 }
+  const s = scene({ items })
+  const names = spare(s.ctx, s.bag).map(stack => stack.name.replace('minecraft:', ''))
+  for (const part of ['feather', 'flint', 'string', 'stick']) assert.equal(names.includes(part), false, `${part}: ${names.join(', ')}`)
+  assert.ok(names.includes('rotten_flesh'))
+})
+
 test('what the active supply asks for is not spare: wool while a bed is being made', () => {
   const s = scene()
   assert.ok(spare(s.ctx, s.bag).some(stack => stack.name === 'minecraft:light_gray_wool'))
