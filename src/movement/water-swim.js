@@ -21,7 +21,12 @@ const { water } = require('./wet-cell')
 const open = found => found?.known === true && found.boundingBox === 'empty' && !water(found) && !/lava/.test(found.name ?? '')
 const copy = value => structuredClone(value)
 
-const swimmable = (getBlock, x, top, z) => { const cell = getBlock(x, top, z); return cell?.known === true && water(cell) && open(getBlock(x, top + 1, z)) && open(getBlock(x, top + 2, z)) }
+// The head of a body afloat at the surface reaches into the second cell above the water: a received solid block
+// there (leaves of a tree over the pond) only lowers the head, so it is swum under. Live 2026-12-09 21:02-21:55 JST:
+// afloat under an oak's leaves (y64 over water y60-62), every way was refused at the first cell, the shore 10 cells
+// north was never found and 「水から上がれないため、長距離移動を始めません」 stood for 50 minutes.
+const ceiling = found => open(found) || found?.known === true && found.boundingBox === 'block' && !water(found) && !/lava|fire|magma|cactus|berry/.test(found.name ?? '')
+const swimmable = (getBlock, x, top, z) => { const cell = getBlock(x, top, z); return cell?.known === true && water(cell) && open(getBlock(x, top + 1, z)) && ceiling(getBlock(x, top + 2, z)) }
 function stand (getBlock, x, y, z) {
   const floor = getBlock(x, y - 1, z)
   return floor?.known === true && floor.boundingBox === 'block' && !water(floor) && open(getBlock(x, y, z)) && open(getBlock(x, y + 1, z))

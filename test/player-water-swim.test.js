@@ -131,3 +131,40 @@ test('stuck afloat for 15 s in open water: the tick stops the autonomy, swims ou
   assert.equal(run.calls.at(-1), 'start')
   assert.equal(run.feet().y, 63)
 })
+
+test('a pond under leaves: the way swims under the canopy to the shore (live 2026-12-09 21:02-21:55 JST)', () => {
+  // Water y60-62 for z > 0, a dirt shore at y62 for z <= 0, oak leaves at y64 over x -3..3, z 3..12; the Bot at z 10.
+  const getBlock = (x, y, z) => {
+    const b = (name, boundingBox) => ({ known: true, position: { x, y, z }, name, boundingBox, properties: name === 'minecraft:water' ? { liquid_depth: 0 } : /leaves/.test(name) ? { persistent_bit: 0, update_bit: 1 } : {}, extra: [] })
+    if (y <= 59) return b('minecraft:dirt', 'block')
+    if (z <= 0) return y <= 62 ? b('minecraft:dirt', 'block') : b('minecraft:air', 'empty')
+    if (y <= 62) return b('minecraft:water', 'empty')
+    if (y === 64 && Math.abs(x) <= 3 && z >= 3 && z <= 12) return b('minecraft:oak_leaves', 'block')
+    return b('minecraft:air', 'empty')
+  }
+  const feet = { x: 0.9, y: 62.3, z: 10.6 }
+  assert.deepEqual(ledges(getBlock, feet), [])
+  const found = way(getBlock, feet)
+  assert.ok(found, 'a way under the leaves')
+  assert.equal(found.shore.y, 63)
+  assert.equal(found.shore.z, 0.5)
+  const lava = (x, y, z) => y === 64 && Math.abs(x) <= 3 && z >= 3 && z <= 12 ? { known: true, name: 'minecraft:magma', boundingBox: 'block' } : getBlock(x, y, z)
+  assert.equal(way(lava, feet), null, 'not under magma')
+  const physics = createPhysics({ world: { getBlock }, allowWater: true })
+  let state = physics.fromServer({ position: { x: feet.x, y: feet.y + 1.62, z: feet.z }, gameMode: 'survival' })
+  Object.assign(state, { isInWater: true, onGround: false, velocity: { x: 0, y: 0, z: 0 } })
+  let legs = 0
+  while (!ledges(getBlock, state.position).length) {
+    assert.ok(++legs <= 4, 'a few legs')
+    const leg = way(getBlock, state.position).leg
+    const route = planWaterExit({ physics, initial: state, target: leg })
+    assert.equal(route.ready, true, route.reason)
+    const stepper = createWaterExitStepper({ route, initial: state, physics })
+    let frame = stepper.next()
+    for (let i = 0; i < 300 && frame.phase === 'moving'; i++) frame = stepper.next()
+    assert.equal(frame.phase, 'awaiting_server_confirmation', frame.reason)
+    state = frame.predictedState
+  }
+  const out = planWaterExit({ physics, initial: state, target: ledges(getBlock, state.position)[0] })
+  assert.equal(out.ready, true, out.reason)
+})
