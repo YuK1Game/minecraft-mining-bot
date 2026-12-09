@@ -7,6 +7,7 @@ const { predictedFortresses } = require('./nether/fortress-seed')
 const { tunnelStep, reopen } = require('./nether/fortress-tunnel')
 const { site: blazePlace, inSight: blazeInSight } = require('./nether/blaze-site')
 const blazeSpawner = require('./nether/blaze-spawner')
+const { approach } = require('./nether/place-approach')
 const { nearestDug } = require('./nether/tunnel-way')
 
 const sectors = p => [Math.floor(p.x / 8), Math.floor(p.y / 5), Math.floor(p.z / 8)].join(',')
@@ -249,7 +250,12 @@ async function survey (ctx, nether, objective = 'blaze') {
   const preferred = p => (target ? Math.min(walked(p), VISIT_CAP) * VISIT_M : walked(p) * 16) + delta(p) +
     (target ? distance(p, target) : stay ? Math.max(0, distance(p, stay) - ROUND_M) * 4 : distance(p, heading)) - distance(p, at) * 0.25
   around.sort((a, b) => preferred(a) - preferred(b))
-  for (const p of around.filter(p => sectors(p) !== sector).slice(0, 3)) {
+  // Toward the fortress's places a walk is taken only where it ends nearer, and where no walk does, the way is the
+  // route that digs, stacks and lays a floor (nether/place-approach.js). A walk to the best of the cells in reach
+  // went back into the tunnel from its mouth, the tunnel led forward again, and so on (live 2026-12-10 03:43 JST).
+  const planned = Boolean(target) && (objective === 'blaze' || objective === 'wart')
+  const nearer = p => distance(p, target) < distance(at, target) - 1
+  for (const p of around.filter(p => sectors(p) !== sector && (!planned || nearer(p))).slice(0, 3)) {
     if (!live(ctx)) return pending('ネザーの探索を中断しました')
     const key = sectors(p)
     visits[key] = (visits[key] ?? 0) + 1
@@ -257,6 +263,14 @@ async function survey (ctx, nether, objective = 'blaze') {
       recordStep(nether, cell(ctx.getFeet()))
       delete nether.dead
       return pending(objective === 'piglin' ? '退路を記録しながら交易できるピグリンを探します' : target === spawner && spawner ? '退路を記録しながらブレイズのスポナーへ近づきます' : target ? '退路を記録しながら要塞へ近づきます' : stay ? objective === 'wart' ? '要塞のまわりを歩いてネザーウォートを探します' : '要塞のまわりを歩いてブレイズを探します' : '往復できる地形をたどってブレイズを探します')
+    }
+  }
+  if (planned) {
+    const name = target === spawner ? 'ブレイズのスポナー' : target === blazeNow ? 'ブレイズ' : '要塞'
+    const hop = await approach(ctx, at, target, { name, alive: () => live(ctx), build: ctx.createBuildWalk })
+    if (hop !== null) {
+      if (hop) { recordStep(nether, cell(ctx.getFeet())); delete nether.dead }
+      return pending(hop ? `歩ける道がないため、掘る・積む・足場を置く道で${name}へ近づきます` : `${name}へ近づく道を計画し直します`)
     }
   }
   const result = await tunnel(ctx, nether, at)
