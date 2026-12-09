@@ -85,3 +85,15 @@ test('a climb another owner interrupted is no failure of the way', async () => {
     goal: () => ({ fail: (f, o) => ledger.fail(f, o), spent: f => ledger.spent(f), step: k => ledger.step(k) }) })
   for (let i = 0; i < 5; i++) { assert.equal((await rise({ x: 100, z: 0 })).code, 'STILL_COVERED'); state.clock += 61000 }
 })
+
+// Live 2026-12-09 14:02-14:24 JST: inside the hill north-east of the house (y 98-100), bound for its approach at y 79,
+// the climb took the Bot 17-25 blocks back up four times and the trip dug in again.
+test('inside a hill above the destination the trip digs on instead of climbing', async () => {
+  const { state, rise } = setup()
+  state.feet = { x: 15360, y: 98, z: 11470 }
+  assert.equal((await rise({ x: 15344, y: 79, z: 11520 })).code, 'ABOVE_DESTINATION')
+  assert.equal(state.climbed, 0)
+  assert.equal((await rise({ x: 15344, y: 96, z: 11520 })).code, 'ROSE', 'level with the destination it still climbs')
+  state.covered = true; state.feet = { x: 15360, y: 98, z: 11470 }
+  assert.equal((await rise({ x: 15344, y: 79, z: 11520 }, undefined, { force: true })).code !== 'ABOVE_DESTINATION', true, 'a forced climb still climbs')
+})
