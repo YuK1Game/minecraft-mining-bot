@@ -9,6 +9,7 @@ const { createControlOwner } = require('./control-owner')
 const { createPlayerFlee } = require('./player-flee')
 const { fleeThreats } = require('./player-flee-threats')
 const { createPlayerCover } = require('./player-cover')
+const { placeCover } = require('./cover-place')
 const { createCoverPorts } = require('./cover-ports')
 const { healing } = require('./flee-healing')
 const { hasFood } = require('./player-food')
@@ -47,8 +48,9 @@ function createDefenseWalks ({ shared, getMode, log, disposed, runtime, agent, a
     walk: (target, lease, options) => hands(lease).walk(target, options),
     // A cover block where no cover is walked to (player-cover.js `wallUp`): any carried fill block.
     // It is a temporary block like any scaffold (owner 2026-12-01: every temporary block is taken away afterwards).
+    // Any carried fill block, by every placement the scaffold ports know (cover-place.js).
     place: async (cell, lease) => {
-      const ports = hands(lease), laid = await ports.place(cell, { any: true })
+      const ports = hands(lease), laid = await placeCover(ports, cell, { stop: () => disposed() || !!lease.lost?.() })
       if (laid === true) { try { const found = ports.block(cell.x, cell.y, cell.z); if (found?.name) shared.scaffoldLedger?.note({ x: cell.x, y: cell.y, z: cell.z }, found.name) } catch { /* the cover stands */ } }
       return laid
     },
