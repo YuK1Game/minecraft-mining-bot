@@ -13,7 +13,10 @@ const { TUNNEL_Y, FORTRESS_Y } = require('./fortress-tunnel')
 
 const KEEP = 10 // a diamond or netherite pickaxe keeps a few uses back (durability reserve)
 const MARGIN = 32
-const MAX_STONE = 6 // stone pickaxes carried at once; the rest of the tunnel is the next trip's
+// Stone pickaxes carried at once. Ten are the whole tunnel (1,310 uses for about 1,290 cells): with six and a worn
+// diamond one the kit left 150 to 760 uses short, and each return through the gate for more is some fifty minutes
+// (live 2026-12-09 20:03 JST: left with 523 uses for 1,286 cells). The netherrack dug fills the bag whatever is carried.
+const MAX_STONE = 10
 const STONE_TIER = toolOf('stone_pickaxe').tier
 
 const cellOf = text => { const [x, y, z] = String(text).split(',').map(Number); return [x, y, z].every(Number.isFinite) ? { x, y, z } : null }
