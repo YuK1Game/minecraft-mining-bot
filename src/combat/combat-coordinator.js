@@ -57,7 +57,7 @@ const { fought } = require('./provocation')
 function stop (code, reason, extra = {}) { return { phase: 'stopped', code, reason, targetDead: false, targetRemoved: false, serverConfirmed: false, botCausedDamage: null, botCausedDeath: null, attribution: 'unconfirmed', ...extra } }
 
 const { totemGuarded } = require('../safety/learning-health')
-function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, resume, approach = null, canAcquireMeleeApproach = null, canEngage = null, engageRadius = 32, getRecentDamageAt = null, provoked = null, retreat = null, log = () => {}, canAct = () => false, controlReady = () => true, now = () => performance.now(), sleep = ms => delay(ms), pollMs = 50, backoffMs = 400, durationMs = 120000, maxChaseDistance = 40, controllerSliceMs = 8000, workGuard = null, withDecision = fn => fn(), burning = null, yieldToGate = null, bodyInFire = null }) {
+function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, resume, approach = null, canAcquireMeleeApproach = null, canEngage = null, engageRadius = 32, getRecentDamageAt = null, provoked = null, retreat = null, log = () => {}, canAct = () => false, controlReady = () => true, now = () => performance.now(), sleep = ms => delay(ms), pollMs = 50, backoffMs = 400, durationMs = 120000, maxChaseDistance = 40, controllerSliceMs = 8000, workGuard = null, withDecision = fn => fn(), burning = null, yieldToGate = null, bodyInFire = null, holdPost = null }) {
   if ([getState, acquire, resume, canAct, controlReady, now, sleep, withDecision].some(f => typeof f !== 'function') || typeof entities?.snapshot !== 'function' || [melee, ranged].some(c => ['preview', 'engage', 'cancel', 'drain', 'snapshot'].some(k => typeof c?.[k] !== 'function')) || approach != null && typeof approach !== 'function' || canAcquireMeleeApproach != null && typeof canAcquireMeleeApproach !== 'function' || canEngage != null && typeof canEngage !== 'function' || retreat != null && typeof retreat !== 'function' || !(engageRadius > 0)) throw new Error('Combat coordinator requires observed state, controllers and protective lease callbacks')
   if (!(pollMs >= 10 && pollMs <= 250) || !(backoffMs >= 100 && backoffMs <= 30000) || !Number.isInteger(durationMs) || durationMs < 1000 || durationMs > 120000 || !(maxChaseDistance > 0 && maxChaseDistance <= 48) || !Number.isInteger(controllerSliceMs) || controllerSliceMs < 1200 || controllerSliceMs > 120000) throw new Error('Invalid combat coordination bounds')
   let claim = null; let worker = null; let sequence = 0; let lastResult = null; let lastError = null; let hpRetreating = false; let lastTargetKey = null
@@ -125,8 +125,12 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       return ['starting', 'drawing', 'charging', 'awaiting_fire'].includes(current.phase) && id(current.targetRuntimeId) === id(lease.target.runtimeId)
     } catch { return false }
   }
+  // holdPost: the Bot waits in a hole dug for the fight (nether/pearl-post.js); it strikes from there and is not walked
+  // out after a target beyond reach (in the open it is hit and an enderman teleports away; the first warped-forest
+  // hunt, live 2026-12-10 06:21-06:38 JST, struck 1-2 times in each of three fights and killed none).
+  const postHeld = state => { try { return typeof holdPost === 'function' && holdPost(state) === true } catch { return false } }
   function mayAcquireApproach (state, actor, range) {
-    if (!approach || range <= 2.8 || range > maxChaseDistance) return false
+    if (!approach || range <= 2.8 || range > maxChaseDistance || postHeld(state)) return false
     // An identified hostile just outside actual melee reach needs a normal
     // known stance, including when a bow is owned but its minimum is 4m.
     // Root still owns acquisition and every native route/body/actor proof.
@@ -478,6 +482,8 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
   async function approachOnce (lease, observation, preview) {
     const creeper = lease.target.entityType === 'minecraft:creeper'
     const urgentCreeperStrike = lease.target.entityType === 'minecraft:creeper' && observation.actor?.entityType === 'minecraft:creeper' && id(observation.actor.runtimeId) === id(lease.target.runtimeId) && id(observation.actor.uniqueId, true) === id(lease.target.uniqueId, true) && observation.distance <= CLOSE_HOLD_RANGE && (cornered(lease.target, lease.scope) || observation.actor.primed === true)
+    // In the post the target is waited for, not walked to: 40 polls (2 s), then the claim ends and the post waits on.
+    if (postHeld(observation.state)) return (lease.postHolds = (lease.postHolds ?? 0) + 1) <= 40 ? null : stop('POST_HELD', 'The Bot holds its post; the target beyond reach is not walked to')
     if (preview?.code === 'LOS_BLOCKED' && (observation.mode === 'ranged' || lease.initialMode === 'ranged' && observation.distance >= RANGED_SELECT_MIN)) return stop('LOS_BLOCKED', 'No observed bow sight line; do not replace work with sight-search movement')
     // Aggressive: a bow target that is not shootable right now (range, sight
     // line) is closed in on instead of being left alone; ranged is retaken on
