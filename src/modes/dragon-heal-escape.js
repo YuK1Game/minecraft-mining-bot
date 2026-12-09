@@ -182,6 +182,14 @@ async function runWithHazardEscape (shared, fn) {
   }
 }
 
+function refusal (ctx) {
+  try {
+    const why = ctx?.hands?.why?.() ?? ctx?.why?.()
+    if (!why) return '?'
+    return (typeof why === 'string' ? why : why.code ?? why.reason ?? JSON.stringify(why)).toString().slice(0, 80)
+  } catch { return '?' }
+}
+
 async function escapeHazard ({ ctx, shared, feet, inFire, onFire, losingHealth }) {
   const walk = ctx?.hands?.walk ?? ctx?.walk
   if (typeof walk !== 'function' || typeof ctx?.getBlock !== 'function' || !feet) return null
@@ -194,18 +202,24 @@ async function escapeHazard ({ ctx, shared, feet, inFire, onFire, losingHealth }
     ctx.log?.(`火や危険から離れる場所: ${why}（足 ${[feet.x, feet.y, feet.z].map(v => Math.floor(v)).join(', ')}）`)
   }
   if (!candidates.length) { say('溶岩から離れた安全なマスが 6m 以内にありません'); return null }
+  // Each refused walk keeps its reason: the Bot burned from 13.8 to 0 in seven seconds at (1910, 71, 2122) with only
+  // 「近い 3 マスへ歩けませんでした」 in the log, so nobody could tell whether the origin, the lava or the cells were refused
+  // (live 2026-12-10 00:56:25-32 JST, nether by the fortress).
+  const whys = []
   const moved = await runWithHazardEscape(shared, async () => {
     for (const p of candidates.slice(0, 3)) {
       if (ctx.signal?.aborted || ctx.aborted?.()) return false
       try {
         if (await walk({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 })) return true
+        whys.push(`${p.x},${p.y},${p.z}:${refusal(ctx)}`)
       } catch (error) {
         if (ctx.signal?.aborted) throw error
+        whys.push(`${p.x},${p.y},${p.z}:${String(error?.message ?? error).slice(0, 80)}`)
       }
     }
     return false
   })
-  if (!moved) { say(`近い ${Math.min(3, candidates.length)} マスへ歩けませんでした`); return null }
+  if (!moved) { say(`近い ${Math.min(3, candidates.length)} マスへ歩けませんでした [${whys.join(' / ')}]`); return null }
   const reason = inFire
     ? '足元の火や危険から安全なマスへ離れます。'
     : onFire
