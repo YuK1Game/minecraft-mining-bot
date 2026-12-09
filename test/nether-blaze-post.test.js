@@ -305,6 +305,14 @@ test('a column that cannot be walked to or dug is passed over after two tries; w
   let now = 1000
   await post.step(b.ctx, nether, b.at(), { now })
   await post.step(b.ctx, nether, b.at(), { now: now += 1500 })
+  // From 9 m off a refused walk is not the column's fault: the hunt's own approach goes on for 8 s.
+  const off = bot(world(), { x: 1986, y: 67, z: 2111 }, { walk: false }), n0 = { blazeSpawner: SPAWNER }
+  assert.equal(await post.step(off.ctx, n0, off.at(), { now }), null)
+  assert.equal(await post.step(off.ctx, n0, off.at(), { now: now + 4000 }), null)
+  assert.equal(off.state.walks.length, 1)
+  assert.deepEqual(off.ctx.shared.netherBlazePost.skip, [])
+  assert.equal(await post.step(off.ctx, n0, off.at(), { now: now + 9000 }), null)
+  assert.equal(off.state.walks.length, 2)
   assert.deepEqual(b.ctx.shared.netherBlazePost.skip, ['1993,2115'])
   assert.match(b.state.lines.at(-1), /穴の場所（1993, 67, 2115）は 2 回使えなかったため、別の場所にします（NO_ROUTE）/)
   const next = await post.step(b.ctx, nether, b.at(), { now: now += 1500 })

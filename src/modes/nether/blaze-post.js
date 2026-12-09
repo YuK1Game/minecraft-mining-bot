@@ -43,6 +43,8 @@ const HIT_MS = 3000
 const LID_HOLD_MS = 15000
 const ROD_MS = 15000
 const REST_MS = 60000
+const CLOSE_M = 5
+const APPROACH_MS = 8000
 const COLUMN_TRIES = 2
 const LEAVE_TRIES = 3
 const CUT_TRIES = 3
@@ -180,7 +182,11 @@ async function enter (ctx, nether, at, { now = Date.now(), dig = ctx.runtime?.tr
   }
   delete post.dir
   if (at.x !== post.x || at.z !== post.z || at.y !== post.y) {
-    if (!await walk(ctx, post)) missed(ctx, nether, post, ctx.hands.why?.() ?? 'WALK')
+    if (await walk(ctx, post)) return `ブレイズのスポナーの横の、穴を掘れる場所（${post.x}, ${post.y}, ${post.z}）へ行きます`
+    // From farther off a walk that is refused is the way's fault, not the column's: the hunt's own approach (a hop
+    // of the build walk) goes on for a while, and the post asks again from nearer.
+    if (far(at, post) > CLOSE_M) { state.restUntil = now + APPROACH_MS; return null }
+    missed(ctx, nether, post, ctx.hands.why?.() ?? 'WALK')
     return `ブレイズのスポナーの横の、穴を掘れる場所（${post.x}, ${post.y}, ${post.z}）へ行きます`
   }
   let result = null
