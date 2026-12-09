@@ -53,3 +53,12 @@ test('a pool one cell wide is fished from the cell beside it', () => {
   assert.ok(spots.length > 0)
   for (const { stand, water } of spots) assert.ok(Math.max(Math.abs(stand.x - water.x), Math.abs(stand.z - water.z)) === 1, JSON.stringify(stand))
 })
+
+test('the edge of a flow is not fished: only still water counts', () => {
+  const flow = { known: true, name: 'minecraft:water', boundingBox: 'empty', properties: { liquid_depth: 5 } }
+  const still = { known: true, name: 'minecraft:water', boundingBox: 'empty', properties: { liquid_depth: 0 } }
+  const at = block => (x, y, z) => y === 72 ? block : y < 72 ? STONE : AIR
+  assert.equal(isFishableWater(at(flow), 0, 72, 0), false)
+  assert.equal(isFishableWater(at(still), 0, 72, 0), true)
+  assert.equal(isFishableWater(at(WATER), 0, 72, 0), true, 'a block without the depth property is taken as received')
+})

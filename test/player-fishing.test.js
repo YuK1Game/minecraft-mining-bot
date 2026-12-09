@@ -225,7 +225,18 @@ test('bite tracker detects entity_event bites and bobber dip, and diffCatch requ
   const dipTracker = createBiteTracker()
   assert.equal(dipTracker.observe({ runtimeId: '43', position: { x: 4.5, y: 63.9, z: 0.5 } }, 1000).bite, false)
   assert.equal(dipTracker.observe({ runtimeId: '43', position: { x: 4.5, y: 63.9, z: 0.5 } }, 1400).bite, false)
-  assert.equal(dipTracker.observe({ runtimeId: '43', position: { x: 4.5, y: 63.55, z: 0.5 } }, 1500).bite, true)
+  assert.equal(dipTracker.observe({ runtimeId: '43', position: { x: 4.5, y: 63.62, z: 0.5 } }, 1500).bite, false, 'the settling of a bobber is not a bite')
+  assert.equal(dipTracker.observe({ runtimeId: '43', position: { x: 4.5, y: 63.45, z: 0.5 } }, 1600).bite, true)
+
+  // A fish that comes and goes (fish_hook_tease) is not the bite, and once the server has sent an event for the hook
+  // only fish_hook_hook is (live 2026-12-09 14:46-14:48 JST: reeled in on the tease, nothing came).
+  const teased = createBiteTracker()
+  const float = { runtimeId: '44', position: { x: 4.5, y: 63.9, z: 0.5 } }
+  assert.equal(teased.observe(float, 1000).bite, false)
+  assert.equal(teased.observe(float, 1400).bite, false)
+  assert.equal(teased.observe({ ...float, lastEvent: { event: 'fish_hook_tease', data: 0, time: 'a' } }, 4300).bite, false)
+  assert.equal(teased.observe({ ...float, position: { ...float.position, y: 63.4 }, lastEvent: { event: 'fish_hook_tease', data: 0, time: 'a' } }, 4400).bite, false)
+  assert.equal(teased.observe({ ...float, lastEvent: { event: 'fish_hook_hook', data: 0, time: 'b' } }, 9000).bite, true)
 
   assert.equal(findOwnHook([{ runtimeId: '10', entityType: 'minecraft:fishing_hook', alive: true, position: { x: 4.5, y: 63.9, z: 0.5 } }], { beforeIds: new Set(['10']), water: { x: 4, y: 63, z: 0 } }), null)
 

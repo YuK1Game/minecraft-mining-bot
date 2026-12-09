@@ -6,16 +6,21 @@
 const HOOK_TYPE = 'minecraft:fishing_hook'
 const RAW_FISH = /^minecraft:(?:cod|salmon)$/
 const ALL_FISH = /^minecraft:(?:cod|salmon|tropical_fish|pufferfish)$/
-// Bedrock 1.26.60 entity_event IDs / names for fishing hook bites.
-// fish_hook_position (53) is regular bobber sync and NOT a bite.
-const BITE_EVENTS = new Set(['fish_hook_hook', 'fish_hook_tease', 'fish_hook_bite', 55, 56])
-const BUBBLE_EVENTS = new Set(['fish_hook_bubble', 54])
+// Bedrock 1.26.60 entity_event names for the fishing hook (ids 11-14): fish_hook_bubble, fish_hook_position,
+// fish_hook_hook, fish_hook_tease. Only fish_hook_hook is the bite. fish_hook_tease is a fish that comes and
+// goes: on the real Realm it arrived 3.3 and 4.1 s after two casts whose bobber was in water, the tracker called
+// it a bite, the Bot reeled in and nothing came (2026-12-09 14:46-14:48 JST, 「当たり=entity_event:fish_hook_tease」,
+// 「引き上げ後に持ち物の変化を確認できません」; no catch in any session before either).
+const BITE_EVENTS = new Set(['fish_hook_hook', 13])
+const BUBBLE_EVENTS = new Set(['fish_hook_bubble', 11])
 
 const MAX_HOOK_DISTANCE_M = 16
 const SETTLE_MS = 300
 const SETTLE_EPSILON = 0.08
 const BUBBLE_DIP_M = 0.12
-const BOBBER_DIP_M = 0.25
+// A dip alone counts only for a hook the server has sent no event for (the bobber's own settling moved it 0.27 m
+// in the first seconds of the casts above).
+const BOBBER_DIP_M = 0.4
 
 function findOwnHook (entities = [], { beforeIds = new Set(), feet = null, water = null } = {}) {
   const ref = water ? { x: water.x + 0.5, y: water.y + 0.9, z: water.z + 0.5 } : feet
@@ -39,13 +44,14 @@ function createBiteTracker () {
   let stableSince = null
   let stableY = null
   let settledY = null
+  let events = 0
 
   function observe (hook, now = Date.now()) {
     if (!hook) return { bite: false }
     const ev = hook.lastEvent
     const evKey = ev ? `${ev.event}|${ev.data ?? ''}|${ev.time ?? ''}` : null
     const freshEvent = ev != null && evKey !== lastEventKey
-    if (freshEvent) lastEventKey = evKey
+    if (freshEvent) { lastEventKey = evKey; events++ }
 
     if (freshEvent && BITE_EVENTS.has(ev.event)) {
       return { bite: true, reason: `entity_event:${ev.event}` }
@@ -57,7 +63,7 @@ function createBiteTracker () {
         if (freshEvent && BUBBLE_EVENTS.has(ev.event) && y <= settledY - BUBBLE_DIP_M) {
           return { bite: true, reason: 'bubble_dip' }
         }
-        if (y <= settledY - BOBBER_DIP_M) {
+        if (events === 0 && y <= settledY - BOBBER_DIP_M) {
           return { bite: true, reason: 'bobber_dip' }
         }
         if (y > settledY) settledY = y

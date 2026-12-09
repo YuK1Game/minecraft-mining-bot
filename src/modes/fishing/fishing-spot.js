@@ -20,8 +20,13 @@ const MAX_CAST_M = 5
 
 const known = (block, pattern) => block?.known === true && pattern.test(block.name ?? '') && !block.extra?.length
 
+// Still water only: the edge of a flow is a film over the ground, and the bobber thrown at one lay on the stone
+// beside it (live 2026-12-09 14:46 JST, 「狙った水 (15316, 72, 11515)」, the bobber at (15316.1, 72.06, 11516.0)).
 function isFishableWater (getBlock, x, y, z) {
-  if (!known(getBlock(x, y, z), WATER)) return false
+  const block = getBlock(x, y, z)
+  if (!known(block, WATER)) return false
+  const raw = block.properties?.liquid_depth ?? block.properties?.['minecraft:liquid_depth'], depth = raw?.value ?? raw
+  if (block.name === 'minecraft:flowing_water' || Number.isFinite(depth) && depth !== 0) return false
   return known(getBlock(x, y + 1, z), AIR) && known(getBlock(x, y + 2, z), AIR)
 }
 

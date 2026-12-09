@@ -18,7 +18,8 @@ const { HOOK_TYPE, ALL_FISH, findOwnHook, createBiteTracker, inventoryCounts, di
 const { barrenRest, caught, createCastRecord, REST_MS } = require('./fishing-rest')
 
 const HOOK_SPAWN_MS = 4000
-const BITE_WAIT_MS = 25000
+// A fish takes up to half a minute to come, and its coming (fish_hook_tease) is not the bite.
+const BITE_WAIT_MS = 45000
 const RECEIPT_WAIT_MS = 3000
 const POLL_MS = 100
 const MAX_FAILS = 3
