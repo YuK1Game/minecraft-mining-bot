@@ -361,11 +361,14 @@ test('a column that cannot be walked to (two tries) or dug (four, three seconds 
   assert.equal(holed.at().y, 66)
   assert.match((await post.step(holed.ctx, n5, holed.at(), { now: 2500 })).reason, /掘り直します/)
   assert.equal(holed.state.digs, 1)
+  assert.match(holed.state.lines.at(-1), /穴（1993, 67, 2115）を足元 Y66 から掘り進められません（1\/4 回目・OPEN_WALL）/)
   // Every column passed over: one line, a minute of the hunt as before.
   const none = bot(world({ open: Array.from({ length: 49 }, (_, i) => [SPAWNER.x - 3 + i % 7, 64, SPAWNER.z - 3 + Math.floor(i / 7)]) }), TOP)
   const n3 = { blazeSpawner: SPAWNER }
   assert.equal(await post.step(none.ctx, n3, none.at(), { now: 1000 }), null)
-  assert.match(none.state.lines.at(-1), /の横に、深さ 3 の穴を掘れる場所がありません（調べた列 24・使えなかった列 0）。60 秒はこれまでどおりスポナーのそばで待ちます/)
+  // The line says why, column by column: here the brick under the platform is two thick over air.
+  assert.match(none.state.lines.at(-1), /の横に、深さ 3 の穴を掘れる場所がありません（調べた列 24・NOT_DIGGABLE:air 24）。60 秒はこれまでどおりスポナーのそばで待ちます/)
+  assert.equal(post.siteWhy(world().getBlock, SPAWNER, ['1993,2115']), 'READY 23、PASSED_OVER 1')
   assert.equal(await post.step(none.ctx, n3, none.at(), { now: 30000 }), null)
   assert.equal(none.state.lines.length, 1)
 })

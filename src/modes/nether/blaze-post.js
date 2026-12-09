@@ -89,6 +89,27 @@ function site (getBlock, spawner, at, skip = []) {
   return best ? { x: best.x, y: best.y, z: best.z } : null
 }
 
+// Why no column of the ring is a place, for the one line that says so: each column's reason (the lowest standing
+// room's), counted. 'NO_STAND' = no two cells of air over a floor there.
+function siteWhy (getBlock, spawner, skip = []) {
+  const tally = new Map()
+  for (let dx = -RING; dx <= RING; dx++) for (let dz = -RING; dz <= RING; dz++) {
+    if (!dx && !dz) continue
+    const x = spawner.x + dx, z = spawner.z + dz
+    let why = skip.includes(`${x},${z}`) ? 'PASSED_OVER' : 'NO_STAND'
+    if (why === 'NO_STAND') {
+      for (let y = spawner.y + 2; y >= spawner.y - 1; y--) {
+        if (!airAt(getBlock, { x, y, z }) || !airAt(getBlock, { x, y: y + 1, z })) continue
+        const plan = planPit(getBlock, { x: x + 0.5, y, z: z + 0.5 })
+        why = plan.ready === true ? 'READY' : `${plan.reason}${plan.name ? ':' + String(plan.name).replace('minecraft:', '') : ''}`
+        if (plan.ready === true) break
+      }
+    }
+    tally.set(why, (tally.get(why) ?? 0) + 1)
+  }
+  return [...tally].sort((a, b) => b[1] - a[1]).map(([why, n]) => `${why} ${n}`).join('、')
+}
+
 // The stair out of the pit toward [dx, dz]: `door` beside the Bot's head, `over` above it, `lip` one out and one up,
 // `exit` the platform cell the stair comes out on.
 function stairOf (post, dir = post.dir) {
@@ -189,7 +210,7 @@ async function enter (ctx, nether, at, { now = Date.now() } = {}) {
     const passed = skipped(state, now), found = site(getBlock, spawner, at, passed)
     if (!found) {
       state.restUntil = now + REST_MS
-      if (now - (state.saidAt ?? -Infinity) >= SAY_MS) { state.saidAt = now; ctx.log?.(`プレイヤーモード: ブレイズのスポナー（${spawner.x}, ${spawner.y}, ${spawner.z}）の横に、深さ 3 の穴を掘れる場所がありません（調べた列 ${(2 * RING + 1) ** 2 - 1}・使えなかった列 ${passed.length}）。${REST_MS / 1000} 秒はこれまでどおりスポナーのそばで待ちます`) }
+      if (now - (state.saidAt ?? -Infinity) >= SAY_MS) { state.saidAt = now; ctx.log?.(`プレイヤーモード: ブレイズのスポナー（${spawner.x}, ${spawner.y}, ${spawner.z}）の横に、深さ 3 の穴を掘れる場所がありません（調べた列 ${(2 * RING + 1) ** 2 - 1}・${siteWhy(getBlock, spawner, passed).slice(0, 120)}）。${REST_MS / 1000} 秒はこれまでどおりスポナーのそばで待ちます`) }
       return null
     }
     post = nether.blazePost = { ...found, spawner: key(spawner) }
@@ -249,6 +270,7 @@ async function sink (ctx, nether, post, at, now) {
   // DIG_TRIES times and the column is passed over, the Bot first up and out of what it dug.
   if (now - (state.digMissAt ?? -Infinity) >= DIG_GAP_MS) {
     state.digMissAt = now
+    ctx.log?.(`プレイヤーモード: ブレイズのスポナー横の穴（${post.x}, ${post.y}, ${post.z}）を足元 Y${here.y} から掘り進められません（${(state.tries[`${post.x},${post.z}`] ?? 0) + 1}/${DIG_TRIES} 回目・${String(reason ?? 'DIG').slice(0, 100)}）`)
     if ((state.tries[`${post.x},${post.z}`] ?? 0) + 1 >= DIG_TRIES) await leave(ctx, nether, here, '穴を掘り進められないため')
     missed(ctx, nether, post, reason ?? 'DIG', { limit: DIG_TRIES, now })
   }
@@ -408,4 +430,4 @@ async function heal (ctx, nether, feet, { now = Date.now() } = {}) {
   return { phase: 'recovering', reason: 'ブレイズのスポナーの横の穴を閉じて、体力の回復を待ちます。' }
 }
 
-module.exports = { site, stairOf, stairDir, inside, step, heal, leave, NEAR_M, ABOUT_M, RING, DEPTH, LID_AT, OPEN_AT, TRAP_MS, LID_HOLD_MS, HIT_MS, REST_MS, ROD_MS, COLUMN_TRIES, DIG_TRIES, SKIP_MS, LEAVE_TRIES }
+module.exports = { site, siteWhy, stairOf, stairDir, inside, step, heal, leave, NEAR_M, ABOUT_M, RING, DEPTH, LID_AT, OPEN_AT, TRAP_MS, LID_HOLD_MS, HIT_MS, REST_MS, ROD_MS, COLUMN_TRIES, DIG_TRIES, SKIP_MS, LEAVE_TRIES }
