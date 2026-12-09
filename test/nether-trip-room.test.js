@@ -84,3 +84,18 @@ test('what the active supply asks for is not spare: wool while a bed is being ma
   s.shared.activeSupply = { name: 'bed', target: 1, at: s.clock.t }
   assert.equal(spare(s.ctx, s.bag).some(stack => stack.name === 'minecraft:light_gray_wool'), false)
 })
+
+test('afloat, nothing is thrown: the expedition asks neither the trip room nor the pack room while the Bot is in water', () => {
+  // Live 2026-12-09 22:28-22:32 JST in a pond: 「いらない物を捨てる場所がありません」 once or twice a minute, each after four
+  // dig-walks to a side that found no way (「掘る・積む道もありません（NO_BUILD_ROUTE・調べたマス 2）」).
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/modes/dragon-runtime.js'), 'utf8')
+  assert.match(source, /const afloat = dim === 'overworld' && require\('\.\/player-water'\)\.wet\(getBlock, ctx\.getFeet\(\)\)/)
+  assert.match(source, /record\.stage === 'nether' && ctx\.drop && !afloat && [^\n]*\n\s*const room = await require\('\.\/nether\/trip-room'\)\.makeRoom/)
+  assert.match(source, /ctx\.drop && !afloat && !carryingMigration && !ports\.threatened\(\) && packed\(/)
+  assert.match(source, /const packed = afloat \? null : await packRoom\(/)
+  const { wet } = require('../src/modes/player-water')
+  const water = { known: true, name: 'minecraft:water', boundingBox: 'empty', properties: { liquid_depth: 0 } }, dirt = { known: true, name: 'minecraft:dirt', boundingBox: 'block' }, air = { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  const pond = (x, y, z) => y <= 61 ? dirt : y === 62 ? water : air
+  assert.equal(wet(pond, { x: 15370.5, y: 62.1, z: 11566.5 }), true)
+  assert.equal(wet((x, y, z) => y <= 62 ? dirt : air, { x: 15371.5, y: 63, z: 11564.5 }), false)
+})
