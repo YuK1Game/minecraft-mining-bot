@@ -107,3 +107,16 @@ test('a target or another body that moved a little keeps the plan; a block or mo
   assert.equal(sameAvoidance([zombie], [{ ...zombie, minDistance: 3 }]), false)
   assert.equal(sameAvoidance([zombie], []), false)
 })
+
+// Live 2026-12-09 16:29-16:36 JST: three skeletons' arrows hit the Bot while each approach was planned, and every hit
+// (health down, knockback) ended the plan, 12 times 「Combat route origin, life or movement owner changed」.
+test('a hit during planning keeps the plan; a step to another cell or a new life starts it again', async () => {
+  const { ORIGIN_DRIFT_M } = require('../src/combat/route-preparation')
+  const f = fixture(), batch = f.factory(f.context, f.enemy)
+  const pending = batch.preview({ x: 3.5, y: 64, z: 0.5 }, { maxDistance: 6 })
+  f.state.health -= 2
+  f.state.position.z += ORIGIN_DRIFT_M - 0.1
+  const route = await pending
+  assert.equal(route.ready, true, route.reason)
+  f.movement.stop()
+})
