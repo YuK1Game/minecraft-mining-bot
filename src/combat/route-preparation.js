@@ -8,8 +8,11 @@ const actorKey = actor => actor && JSON.stringify([String(actor.runtimeId), Stri
 // positions were asked: a walking creeper (about 0.25 m a tick) moved within every plan, and each retreat ended
 // 「Combat approach target changed during planning」 (19 times in 100 s, then a zombie and the creeper killed the
 // Bot in the mine, live 2026-12-08 17:30:31-17:32:16 JST, (15304, -20, 11442)). The same for the other bodies the
-// route keeps clear of. Under 1 m: a block's move still starts the plan again.
-const DRIFT_M = 0.75
+// route keeps clear of.
+// 1.5 m since 2026-12-09 00:15-00:17 JST: two skeletons strafing 2-5 m off ended 6 of 12 approaches 「Combat route
+// avoidance changed during planning」 / 「Combat approach target changed during planning」 and their arrows killed
+// the Bot south-east of the house (15341, 71, 11521); a strafing archer moves more than 0.75 m in one plan.
+const DRIFT_M = 1.5
 // The Bot's own body: half a block, so a step to the next cell (or a fall) still plans again.
 const ORIGIN_DRIFT_M = 0.5
 const near = (a, b, m = DRIFT_M) => finite(a) && finite(b) && Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= m

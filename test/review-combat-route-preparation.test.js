@@ -47,7 +47,7 @@ test('combat uses real cooperative native preparation and the tracked prepared-o
 })
 
 test('a yielded combat route cannot use changed pose, target, actors, life, lease or cancellation', async () => {
-  for (const change of [f => { f.state.position.x++ }, f => { f.enemy.position.x++ }, f => { f.enemy.uniqueId = '-8' }, f => { f.state.lifecycle.deathId++ }, f => f.changeAvoidance(), f => f.changeOwner(), f => f.revokeLease(), f => f.controller.abort(new Error('cancelled'))]) {
+  for (const change of [f => { f.state.position.x++ }, f => { f.enemy.position.x += 2 }, f => { f.enemy.uniqueId = '-8' }, f => { f.state.lifecycle.deathId++ }, f => f.changeAvoidance(), f => f.changeOwner(), f => f.revokeLease(), f => f.controller.abort(new Error('cancelled'))]) {
     const f = fixture(), batch = f.factory(f.context, f.enemy)
     const pending = batch.preview({ x: 3.5, y: 64, z: 0.5 }, { maxDistance: 6 })
     change(f)
