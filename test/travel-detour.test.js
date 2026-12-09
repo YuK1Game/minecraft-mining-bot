@@ -45,6 +45,17 @@ test('under natural ground the way up comes first', async () => {
   assert.equal(state.builds.length, 0)
 })
 
+// Live 2026-12-09 18:31 JST: beside the house under the hill (y 77), the gate at y 72; the climb stacked 49 cells up.
+test('under ground with the destination lower, the dig-and-stack way runs instead of the climb', async () => {
+  const { state, detour } = setup({ covered: true })
+  assert.deepEqual(await detour({ x: 1, y: 72, z: 200 }), { ok: true, code: 'DETOUR_BUILT' })
+  assert.equal(state.climbs, 0)
+  assert.equal(state.builds.length, 1)
+  assert.match(state.logs[0], /目的地（y=72）の方が低いため/)
+  const higher = setup({ covered: true })
+  assert.deepEqual(await higher.detour({ x: 1, y: 74, z: 200 }), { ok: true, code: 'DETOUR_CLIMBED' }, 'less than 4 above it still climbs')
+})
+
 test('a detour that did not move the feet rests on that cell for a minute, and three standpoints are the most', async () => {
   let asked = 0
   const { state, detour } = setup({ build: async () => { asked++; return { ok: false, code: 'NO_BUILD_ROUTE' } } })
