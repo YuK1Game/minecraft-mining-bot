@@ -2881,15 +2881,15 @@ function buildRuntime (host, initialization) {
       } else {
         if(risk.requiresObservation||risk.threats.length)return G('threat')
         for(const a of [...risk.outsideDanger,...risk.suppressedByTerrain]){
-        if(!current.entities.some(e=>String(e.runtimeId)===a.runtimeId&&e.uniqueId!=null&&/^-?\d+$/.test(String(e.uniqueId))&&String(e.uniqueId)!=='0'&&e.entityType===a.name&&e.dimension===current.dimension&&e.positionKnown===true&&e.position&&['x','y','z'].every(k=>Number.isFinite(e.position[k]))))return false
+        if(!current.entities.some(e=>String(e.runtimeId)===a.runtimeId&&e.uniqueId!=null&&/^-?\d+$/.test(String(e.uniqueId))&&String(e.uniqueId)!=='0'&&e.entityType===a.name&&e.dimension===current.dimension&&e.positionKnown===true&&e.position&&['x','y','z'].every(k=>Number.isFinite(e.position[k]))))return G('unseen')
         const q=a.position,dx=p.x-previous.x,dy=p.y-previous.y,dz=p.z-previous.z,den=dx*dx+dy*dy+dz*dz,t=den?Math.max(0,Math.min(1,((q.x-previous.x)*dx+(q.y-previous.y)*dy+(q.z-previous.z)*dz)/den)):0
-        if(Math.hypot(previous.x+t*dx-q.x,previous.y+t*dy-q.y,previous.z+t*dz-q.z)<a.dangerRadius-1e-4)return false
+        if(Math.hypot(previous.x+t*dx-q.x,previous.y+t*dy-q.y,previous.z+t*dz-q.z)<a.dangerRadius-1e-4)return G('danger')
         }
       }
       try{for(let x=Math.floor(n.position.x-.3+1e-6);x<=Math.floor(n.position.x+.3-1e-6);x++)for(let z=Math.floor(n.position.z-.3+1e-6);z<=Math.floor(n.position.z+.3-1e-6);z++)for(let y=Math.floor(n.position.y+1e-6);y<=Math.floor(n.position.y+1.8-1e-6);y++){
         const b=idlePhysics.blockAt({x,y,z});if(!b||b.known===false||['lava','flowing_lava','fire','soul_fire','magma','magma_block','cactus'].includes(String(b.name).replace(/^minecraft:/,''))||!Array.isArray(b.shapes))return G('body')
-        for(const box of b.shapes)if(n.position.x+.3>x+box[0]+1e-4&&n.position.x-.3<x+box[3]-1e-4&&n.position.z+.3>z+box[2]+1e-4&&n.position.z-.3<z+box[5]-1e-4&&n.position.y+1.8>y+box[1]+1e-4&&n.position.y<y+box[4]-1e-4)return false
-      }}catch{return false}
+        for(const box of b.shapes)if(n.position.x+.3>x+box[0]+1e-4&&n.position.x-.3<x+box[3]-1e-4&&n.position.z+.3>z+box[2]+1e-4&&n.position.z-.3<z+box[5]-1e-4&&n.position.y+1.8>y+box[1]+1e-4&&n.position.y<y+box[4]-1e-4)return G(`overlap:${b.name}`)
+      }}catch{return G('blocks')}
       previous={...p};return true
     }}
   }
