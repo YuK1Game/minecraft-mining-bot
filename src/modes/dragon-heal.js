@@ -98,6 +98,8 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
     const gateCooling = Boolean(arrival && !arrival.cleared && Number.isFinite(arrival.leftAt) && now() - arrival.leftAt < 16000)
     if (record.nether.gate && !gateCooling) {
       record.nether.returning = 'supplies'
+      // Said to the nether's step: a walk back for health is let go once the health is back (dragon-nether.js).
+      record.nether.returningFor = 'health'
       // The fight gives way to the walk back for a few seconds (combat-coordinator.js `yieldToGate`).
       if (shared) shared.gateRetreat = { until: now() + 5000 }
       return runWithHazardEscape(shared, () => nether(ctx))
@@ -129,6 +131,7 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
   else if (unfed({ meal, inventory: runtime.inventory(), hunger: food.snapshot?.()?.hunger })) {
     if (dim === 'nether' && record.nether.gate) {
       record.nether.returning = 'supplies'
+      delete record.nether.returningFor
       return nether(ctx)
     }
     if (record.recovery && (!record.recovery.gather || record.recovery.gather.name === 'food')) return recover(ctx, record)

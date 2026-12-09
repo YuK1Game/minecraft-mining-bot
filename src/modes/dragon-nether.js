@@ -433,6 +433,13 @@ async function stepNether (ctx) {
     const cover = await outpost(ctx, n)
     if (cover) return cover
   }
+  // A walk back begun only for health (dragon-heal.js) is let go once the health is back and the food is enough: the
+  // mark stayed until the overworld, so a Bot healed on its way walked on out through the gate at full health.
+  if (n.returning === 'supplies' && n.returningFor === 'health' && raw.health >= 18 && safetyFood(ctx) >= NETHER_FOOD_MIN) {
+    n.returning = null
+    ctx.log?.(`プレイヤーモード: 体力が ${Math.round(raw.health * 10) / 10} まで戻ったため、ゲートへは戻らずネザーの作業を続けます`)
+  }
+  if (n.returning !== 'supplies') delete n.returningFor
   if (!n.returning && !n.roundTrip) n.returning = 'probe'
   if (n.returning) {
     const walking = await returnAlongRoute(ctx, n)

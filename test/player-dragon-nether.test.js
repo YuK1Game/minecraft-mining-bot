@@ -359,3 +359,32 @@ test('a wither skeleton within five blocks sends the Bot home only while it has 
   await stepNether(dug)
   assert.equal(dug.memory.nether.returning ?? null, null)
 })
+
+// The mark for the walk back stayed until the overworld: healed on the way, the Bot still walked out through the gate.
+test('a walk back begun for health is let go once the health is back; one for food is not', async () => {
+  const healed = fixture('nether', { cooked_beef: 16 })
+  const said = []
+  healed.log = line => said.push(line)
+  Object.assign(healed.memory.nether, { returning: 'supplies', returningFor: 'health', fortress: { x: 3, y: 60, z: 0 }, blazeSite: { x: 3, y: 60, z: 0 } })
+  await stepNether(healed)
+  assert.equal(healed.memory.nether.returning, null)
+  assert.equal(healed.memory.nether.returningFor, undefined)
+  assert.match(said.join('\n'), /体力が 20 まで戻ったため、ゲートへは戻らずネザーの作業を続けます/)
+
+  const hurt = fixture('nether', { cooked_beef: 16 })
+  const raw = hurt.runtime.raw
+  hurt.runtime.raw = () => ({ ...raw(), health: 14 })
+  Object.assign(hurt.memory.nether, { returning: 'supplies', returningFor: 'health' })
+  await stepNether(hurt)
+  assert.equal(hurt.memory.nether.returning, 'supplies', 'still hurt: the walk back goes on')
+
+  const hungry = fixture('nether', { carrot: 2 })
+  Object.assign(hungry.memory.nether, { returning: 'supplies', returningFor: 'health' })
+  await stepNether(hungry)
+  assert.equal(hungry.memory.nether.returning, 'supplies', 'food under the line is its own reason')
+
+  const forFood = fixture('nether', { cooked_beef: 16 })
+  Object.assign(forFood.memory.nether, { returning: 'supplies' })
+  await stepNether(forFood)
+  assert.equal(forFood.memory.nether.returning, 'supplies', 'a return not begun for health is kept')
+})
