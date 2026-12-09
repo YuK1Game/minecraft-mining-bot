@@ -16,7 +16,7 @@ const { staleLandmarks } = require('./goal/landmark-check')
 const { NETHER_FOOD_MIN } = require('./nether/nether-food')
 const { EYES_WANTED } = require('./stronghold/eye-plan')
 const { keepInventoryRule } = require('./keep-inventory')
-const { noteWarped, huntOpen, stepPearlHunt, pearlsHeld } = require('./nether/warped-forest')
+const { noteWarped, biomeReport, huntOpen, stepPearlHunt, pearlsHeld } = require('./nether/warped-forest')
 const { bootsWaived, noteNether, noteOverworld } = require('./nether/boots-waiver')
 // The fire resistance brew is made when its nether wart is at hand or was seen; it is not searched for, and the plan
 // does not wait on it. Required, it stood between the first rods and the rest: a trip for wart that a fortress may
@@ -398,6 +398,7 @@ async function overworld (ctx, n) {
 async function stepNether (ctx) {
   if (!live(ctx) || !ctx.getFeet() || ctx.runtime.inventory()?.known !== true || ctx.shared.inventoryUncertain) return stopped('現在地と持ち物の受信を待っています')
   const raw = ctx.runtime.raw(), n = ctx.memory.nether
+  biomeReport(ctx, (ctx.now ?? Date.now)())
   if (raw.dimension === 'overworld') { noteOverworld(ctx); return overworld(ctx, n) }
   if (raw.dimension !== 'nether') return stopped('ネザー遠征の次元を再確認しています')
   noteNether(ctx, (ctx.now ?? Date.now)())

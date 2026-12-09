@@ -95,3 +95,22 @@ test('on the overworld the pearl goal ends the nether stage with the pearls, or 
   assert.equal(back.done, true)
   assert.match(back.reason, /洞窟/)
 })
+
+test('what the biome reader took in is said once an hour, with the biomes it knows by name', () => {
+  // The reader was written without a captured packet; the swamp round the pond by the house is its check in the overworld.
+  const { biomeReport, REPORT_MS } = require('../src/modes/nether/warped-forest')
+  const lines = []
+  const counts = { 6: 40, 7: 3, 180: 0 }
+  let stats = { biomeColumns: 4, biomeErrors: 0 }
+  const ctx = { shared: {}, log: line => lines.push(line), runtime: { host: () => ({ world: { stats: () => stats, biomeColumns: id => new Array(counts[id] ?? 0).fill({ x: 0, z: 0 }) } }) } }
+  assert.equal(biomeReport(ctx, 1000), null, 'too few columns yet')
+  stats = { biomeColumns: 289, biomeErrors: 2 }
+  assert.match(biomeReport(ctx, 2000), /289 列読みました（読めなかった列 2・沼地 40、川 3）/)
+  assert.equal(biomeReport(ctx, 2000 + REPORT_MS - 1), null)
+  assert.equal(lines.length, 1)
+  stats = { biomeColumns: 0, biomeErrors: 300 }; counts[6] = 0; counts[7] = 0
+  assert.match(biomeReport(ctx, 2000 + REPORT_MS), /0 列読みました（読めなかった列 300・名前を知っているバイオームなし）/)
+  // A world without the reader's counts (an older host still running) says nothing.
+  assert.equal(biomeReport({ shared: {}, runtime: { host: () => ({ world: { stats: () => ({}) } }) } }, 1), null)
+  assert.equal(biomeReport({ shared: {}, runtime: { host: () => { throw new Error('no host') } } }, 1), null)
+})
