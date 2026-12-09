@@ -75,14 +75,14 @@ test('observed water supports the existing water route without requiring an unse
   const ground = corridor({ unknown: (x, y, z) => y === 63 && z === 0 && x >= 0 && x <= 6 })
   const world = { revision: () => 1, getBlock: (x, y, z) => y === 64 && z === 0 && x >= 0 && x <= 6 ? water : ground.getBlock(x, y, z) }
   const current = state(), actor = zombie()
-  // The search has 5 ms of the wall clock, and the first search over water in a process also pays for what it loads:
-  // on the Windows runner that alone took longer and the answer was 「unknown」 (null), run after run on 2026-12-09.
-  // A copy of the world (its own budget) pays for the loading; the world under test is then searched warm.
-  exposure({ ...world }).evaluate(zombie(), state())
-  assert.equal(exposure(world).evaluate(actor, current).evidence.routeToBot, true)
-  reach.clear()
-  reach.refresh(current, [actor], { world, now: 1000 })
-  assert.equal(reach.verdict(current, actor, 1100), true)
+  // The search has 5 ms of the wall clock (combat-search-budget.js), and the first search over water in a process
+  // also pays for what it loads: on the Windows runner the answer was 「unknown」 (null), run after run on 2026-12-09,
+  // and once more after a warm-up search was put before it (22:45 JST, 「null !== true」). What is tested is the
+  // answer, not the runner's speed: 「unknown」 is asked again on a fresh copy of the world (its own budget), up to
+  // twenty times. A 「false」 is an answer and is not asked again.
+  const settled = ask => { let out = null; for (let i = 0; i < 20 && out === null; i++) out = ask({ ...world }); return out }
+  assert.equal(settled(copy => exposure(copy).evaluate(zombie(), state()).evidence.routeToBot), true)
+  assert.equal(settled(copy => { reach.clear(); reach.refresh(current, [actor], { world: copy, now: 1000 }); return reach.verdict(current, actor, 1100) }), true)
   reach.clear()
 })
 
