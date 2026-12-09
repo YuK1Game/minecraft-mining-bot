@@ -205,7 +205,8 @@ async function hunt (ctx, n) {
     if (backed) return backed
   }
   const blaze = enemies.find(a => a.entityType === 'minecraft:blaze')
-  if (blaze && !n.blazeSite) n.blazeSite = at
+  // The place is the blaze's own, taken again at each sight of one (nether/blaze-site.js).
+  if (blaze) require('./nether/blaze-site').seen(n, blaze)
   const needsWart = !n.brewed && !count(ctx, 'nether_wart')
   const needsCream = !n.brewed && !count(ctx, 'magma_cream') && !count(ctx, 'slime_ball')
   const cube = needsCream && enemies.find(a => a.entityType === 'minecraft:magma_cube')

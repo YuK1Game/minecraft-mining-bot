@@ -10,7 +10,9 @@
 // side, the meals of that wait left 4 food of the 8 a trip needs, and the kit sent it 185 m home for food: one bad
 // half minute at the gate cost the trip. A tunnel one cell wide and two high lets no large or middle cube in, and what
 // does come in comes one at a time from one side.
-// So, with something to eat (or a hunger that regenerates) and no fire:
+// So, with something to eat (or a hunger that regenerates), and not standing in a fire it could not step out of
+// (burning, or shot at by a ghast, the Bot goes in all the same: live 2026-12-10 00:42:34-00:43:26 JST it burned
+// fifteen metres from its stairs and the walk was the one toward the gate):
 // - outside the tunnel with one of its roofed cells within REACH_M, the Bot walks into it, the fight giving way for
 //   the walk as it does for the walk to the gate (shared.gateRetreat, combat-coordinator.js `yieldToGate`);
 // - inside, an enemy within the sword's reach is fought where the Bot stands; hit, or with an enemy within NEAR_M,

@@ -5,6 +5,8 @@ const { cell, center, distance, floor, air, live, pending } = require('./dragon-
 const { wrap } = require('../common/work-spans')
 const { predictedFortresses } = require('./nether/fortress-seed')
 const { tunnelStep, reopen } = require('./nether/fortress-tunnel')
+const { site: blazePlace } = require('./nether/blaze-site')
+const { nearestDug } = require('./nether/tunnel-way')
 
 const sectors = p => [Math.floor(p.x / 8), Math.floor(p.y / 5), Math.floor(p.z / 8)].join(',')
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
@@ -81,7 +83,15 @@ async function returnAlongRoute (ctx, nether) {
   // Bot answered 「足元と、確認済みの帰路への合流点を照合しています」 and stood 14 s until it died (live 2026-12-08
   // 09:52:53-09:53:17 JST, (1940, 74, 1454), gate (1932, 73, 1456); the tunnel steps had left no crumb there).
   const gate = nether.gate
-  const toward = choices.filter(p => distance(p, gate) < distance(at, gate) - 1).sort((a, b) => distance(a, gate) - distance(b, gate))[0]
+  const nearer = aim => choices.filter(p => distance(p, aim) < distance(at, aim) - 1).sort((a, b) => distance(a, aim) - distance(b, aim))[0]
+  // Out of its own tunnel, the tunnel is the way to the gate and is walked to first (nether/tunnel-way.js).
+  const mouth = nearestDug(nether, at)
+  const back = mouth && distance(mouth, at) > 2 ? nearer(mouth) : null
+  if (back) {
+    await walkTo(ctx, back)
+    return pending('帰路の記録がないため、近くの自分で掘った地下通路へ戻ります')
+  }
+  const toward = nearer(gate)
   if (toward) {
     await walkTo(ctx, toward)
     return pending('帰路の記録がないため、受信済みの安全なマスをたどってゲートへ戻ります')
@@ -183,14 +193,18 @@ async function survey (ctx, nether, objective = 'blaze') {
   // the fixed heading two thousand blocks east went away from it (live 2026-12-07 01:34-01:46 JST, the seed's
   // nearest fortress about 650 blocks south). Reached without bricks, the guess is dropped for the next one.
   const guess = fortressGuess(ctx, nether, at)
-  const goal = objective === 'magma' ? null : objective === 'piglin' ? nether.piglinSite ?? null : objective === 'wart' ? nether.fortress ?? guess : nether.blazeSite ?? nether.fortress ?? guess
+  const goal = objective === 'magma' ? null : objective === 'piglin' ? nether.piglinSite ?? null : objective === 'wart' ? nether.fortress ?? guess : blazePlace(nether) ?? nether.fortress ?? guess
   const target = goal && distance(at, goal) > 7 ? goal : null
   // The fortress is reached under the ground, not across it (nether/fortress-tunnel.js, user 2026-12-07 21:47 JST).
-  if ((objective === 'blaze' || objective === 'wart') && !nether.blazeSite && target) {
+  // The tunnel leads to the fortress (its bricks, or the seed's place) until it ends there, whatever blaze is seen
+  // on the way: a blaze seen through the rock ended it thirty metres short, and with a blaze's place known every
+  // later trip would have walked the open ground from the gate (nether/blaze-site.js).
+  const under = objective === 'blaze' || objective === 'wart' ? nether.fortress ?? guess : null
+  if (under && distance(at, under) > 7) {
     // Back by the gate, a tunnel that ended is taken up again (a new trip); one that found no way from here is not
     // asked again within the minute (nether/fortress-tunnel.js `reopen`).
     if (nether.fortressTunnel?.done && nether.gate && distance(at, nether.gate) < 16) reopen(nether.fortressTunnel)
-    const dug = await tunnelStep(ctx, nether, at, target, { pending, walk: p => walkTo(ctx, p), recordStep })
+    const dug = await tunnelStep(ctx, nether, at, under, { pending, walk: p => walkTo(ctx, p), recordStep })
     if (dug) return dug
   }
   const heading = nether.heading ??= { x: at.x + 2000, y: at.y, z: at.z }

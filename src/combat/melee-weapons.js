@@ -14,6 +14,7 @@ for (const [materials, pickaxe, shovel, hoe] of [[["wooden","golden"],3,2,3],[["
   BASE_DAMAGE.set(`minecraft:${material}_shovel`, shovel)
   BASE_DAMAGE.set(`minecraft:${material}_hoe`, hoe)
 }
+const TOOL = /_(?:pickaxe|shovel|hoe|axe)$/
 const UNDEAD = new Set(['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'drowned', 'skeleton', 'stray', 'bogged', 'wither_skeleton', 'wither', 'phantom', 'zombie_pigman', 'zoglin', 'zombie_horse', 'skeleton_horse'].map(n => `minecraft:${n}`))
 const ARTHROPODS = new Set(['spider', 'cave_spider', 'silverfish', 'endermite', 'bee'].map(n => `minecraft:${n}`))
 const FIST_ITEMS = new Set(['minecraft:stick', 'minecraft:dirt', 'minecraft:stone', 'minecraft:cobblestone', 'minecraft:rotten_flesh', 'minecraft:bow', 'minecraft:arrow', 'minecraft:crafting_table', 'minecraft:torch'])
@@ -82,7 +83,11 @@ function selectMeleeWeapon ({ items, rawItem, selectedSlot, target = null, targe
     const raw = rawItem(slot)
     if (validRaw(raw) && raw.network_id === 0) candidates.push({ ...scoreMeleeWeapon(null, raw), slot, raw: structuredClone(raw), requiresEmptySelection: slot !== selectedSlot })
   }
-  candidates.sort((a, b) => b.damage - a.damage || b.baseDamage - a.baseDamage || Number(b.slot === selectedSlot) - Number(a.slot === selectedSlot) || a.slot - b.slot)
+  // Equal damage: a weapon before a tool. A hit with a tool costs it two uses, and a diamond pickaxe (6) ties a stone
+  // sword (6): in the lower slot it was the weapon of every fight and hunt, 273 → 137 uses with no rock dug by it
+  // (live 2026-12-09 23:29 → 2026-12-10 00:45 JST, 「狩りの前に diamond_pickaxe に持ち替えました」 at 00:08:29).
+  const tool = c => Number(TOOL.test(c.name ?? ''))
+  candidates.sort((a, b) => b.damage - a.damage || tool(a) - tool(b) || b.baseDamage - a.baseDamage || Number(b.slot === selectedSlot) - Number(a.slot === selectedSlot) || a.slot - b.slot)
   if (!candidates.length) return { ready: false, source: 'no_proven_weapon_or_empty_hotbar', unknownCandidates }
   return { ready: true, ...candidates[0], selectionBasis: 'highest_proven_normal_bedrock_per_hit_damage', unknownCandidates }
 }

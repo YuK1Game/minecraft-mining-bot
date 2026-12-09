@@ -60,3 +60,16 @@ test('tool wear and raw metadata never replace the observed normal attack damage
   assert.equal(mismatch.damage, 1)
   assert.equal(mismatch.unknownCandidates[0].source, 'unconfirmed_stack')
 })
+
+// Live 2026-12-09 23:29 → 2026-12-10 00:45 JST: the diamond pickaxe went from 273 uses to 137 with no rock dug by it.
+// It ties the stone sword at 6 and stood in the lower slot, so every fight and hunt hit with it, two uses a hit.
+test('at equal damage a sword is taken before a tool, whichever slot or hand the tool is in', () => {
+  const lower = selection(['diamond_pickaxe', 'stone_sword'])
+  assert.equal(lower.name, 'minecraft:stone_sword')
+  assert.equal(lower.damage, 6)
+  assert.equal(lower.slot, 1)
+  assert.equal(selection(['diamond_pickaxe', 'stone_sword'], 0).name, 'minecraft:stone_sword', 'the pickaxe in the hand')
+  assert.equal(selection(['stone_sword', 'diamond_hoe'], 1).name, 'minecraft:stone_sword')
+  // With no sword the tool is still the weapon.
+  assert.equal(selection(['diamond_pickaxe', 'stone_pickaxe']).name, 'minecraft:diamond_pickaxe')
+})

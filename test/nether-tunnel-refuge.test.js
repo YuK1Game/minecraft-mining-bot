@@ -17,7 +17,7 @@ const getBlock = (x, y, z) => hall(x, y, z) || tunnel(x, y, z) ? air : solid
 const dug = []
 for (let x = 10; x <= 40; x++) dug.push(`${x},70,5`, `${x},71,5`)
 
-function scene ({ feet = { x: 7.5, y: 70, z: 5.5 }, hostiles = [], mealReady = true, hunger = 16, hitAgo = 60000, walks = () => true, cells = dug, nether = {} } = {}) {
+function scene ({ feet = { x: 7.5, y: 70, z: 5.5 }, hostiles = [], mealReady = true, hunger = 16, hitAgo = 60000, walks = () => true, cells = dug, nether = {}, burning = false } = {}) {
   const calls = []
   const record = { nether: { gate: { x: 2, y: 70, z: 5 }, returning: null, fortressTunnel: { dug: cells }, ...nether }, recovery: null }
   const shared = {}
@@ -31,7 +31,7 @@ function scene ({ feet = { x: 7.5, y: 70, z: 5.5 }, hostiles = [], mealReady = t
         runtime: { inventory, raw: () => ({ health: 9, dimension: 'nether' }) },
         operations: { food: { preview: () => ({ ready: mealReady }), eat: async () => { calls.push('eat') }, snapshot: () => ({ hunger }) } } },
       record, dim: 'nether', shared,
-      runtime: { raw: () => ({ health: 9, dimension: 'nether' }), host: () => ({}), inventory, hostiles: () => hostiles },
+      runtime: { raw: () => ({ health: 9, dimension: 'nether', onFire: burning }), host: () => ({}), inventory, hostiles: () => hostiles },
       threatened: () => hostiles.length > 0, supplies: {}, nether: async () => { calls.push('gate'); return { phase: 'waiting', reason: 'gate' } }, recover: async () => null, now: () => now
     })
   }
@@ -120,3 +120,14 @@ test('on its stairs, three cells high, the Bot counts as inside', async () => {
   assert.deepEqual(calls, ['eat'])
   assert.match(result.reason, /地下通路の中で食事を取り/)
 })
+
+// Live 2026-12-10 00:42:34-00:43:26 JST: set alight by a ghast fifteen metres from its stairs, the Bot was walked
+// toward the gate over the open ground (「燃えているため、危険な場所から離れて回復します」), the ghast still on it.
+test('burning from a ghast\'s fire beside its tunnel, the Bot still goes into the tunnel', async () => {
+  const s = scene({ burning: true, hitAgo: 500 })
+  const result = await s.step()
+  assert.match(result.reason, /近くの自分で掘った地下通路へ入って/)
+  assert.equal(s.calls.filter(c => c.startsWith('walk:')).length, 1)
+  assert.ok(!s.calls.includes('gate'))
+})
+
