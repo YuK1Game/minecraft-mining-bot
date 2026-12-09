@@ -101,6 +101,10 @@ function nextLeftover (origin, getBlock, feet, failures = {}, now = Date.now(), 
   return scaffoldLeftovers(origin, getBlock, ledger).filter(step => !rested(step) && (plugs || !step.plug)).sort((a, b) => b.position.y - a.position.y || far(a) - far(b))[0] ?? null
 }
 
+// Misses in a row across cells rest the whole sweep: each cell rests only after its own three, so a dozen leftovers
+// out of reach held the Bot at home for eight minutes while the expedition waited (live 2026-12-09 12:35-12:43 JST,
+// 「施工で積んだ仮ブロックへの足場と視線を確認します」 with NO_BUILD_ROUTE 24 times, stand (15355,87,11538) unreached).
+const SWEEP_MISSES = 6
 const COBBLE = 'minecraft:cobblestone'
 const held = (inventory, name) => (inventory?.items ?? []).filter(item => item?.name === name).reduce((sum, item) => sum + (item.count ?? 0), 0)
 
@@ -114,14 +118,18 @@ async function sweepOnce (ctx, state, execute, opts) {
     if (out?.status === 'completed') { delete state.plugPending; return { done: true, code: 'WATERGUARD_SCAFFOLD_PLUG', reason: `水をせき止めていた仮ブロックの跡 (${at.x}, ${at.y}, ${at.z}) に丸石を置きました。` } }
     return { done: false, code: out?.code ?? 'WATERGUARD_SCAFFOLD_PLUG_BLOCKED', reason: out?.reason ?? `仮ブロックの跡 (${at.x}, ${at.y}, ${at.z}) へ丸石を置き直します。` }
   }
+  if (state.sweepRest != null && Date.now() - state.sweepRest < RETRY_MS) return null
   const next = nextLeftover(origin, ctx.getBlock, ctx.getFeet(), state.failures, Date.now(), ledger, { plugs: held(ctx.getInventory?.(), COBBLE) > 0 })
   if (!next) return null
   const out = await execute(ctx, { ...next, ...base, ...(next.plug ? { waterguardOpener: true } : {}) }, opts)
   if (out?.status !== 'completed') {
     state.failures[next.id] = { tries: Math.min(3, (state.failures[next.id]?.tries ?? 0) + 1), code: out?.code, at: Date.now() }
+    state.sweepMisses = (state.sweepMisses ?? 0) + 1
+    if (state.sweepMisses >= SWEEP_MISSES) { state.sweepRest = Date.now(); state.sweepMisses = 0 }
     return { done: false, code: out?.code ?? 'WATERGUARD_SCAFFOLD_SWEEP_BLOCKED', reason: out?.reason ?? '施工で積んだ仮ブロックへの足場と視線を確認します。' }
   }
   delete state.failures[next.id]
+  delete state.sweepMisses; delete state.sweepRest
   try { ledger?.drop(next.position) } catch { /* read again on the next look */ }
   if (!next.plug) return { done: true, code: 'WATERGUARD_SCAFFOLD_SWEEP', reason: '施工で積んだ仮ブロックを撤去しました。' }
   state.plugPending = { ...next.position }
@@ -130,4 +138,4 @@ async function sweepOnce (ctx, state, execute, opts) {
   return { done: false, code: sealed?.code ?? 'WATERGUARD_SCAFFOLD_PLUG_BLOCKED', reason: sealed?.reason ?? '仮ブロックの跡へ丸石を置き直します。' }
 }
 
-module.exports = { sweepOnce, scaffoldLeftovers, nextLeftover, around, holdsWater, SCAFFOLD, RETRY_MS, REACH }
+module.exports = { sweepOnce, scaffoldLeftovers, nextLeftover, around, holdsWater, SCAFFOLD, RETRY_MS, REACH, SWEEP_MISSES }

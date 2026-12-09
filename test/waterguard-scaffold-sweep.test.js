@@ -85,3 +85,21 @@ test('scaffold dirt under the nether gate beside the base is kept', () => {
   const found = scaffoldLeftovers(origin, f.getBlock, ledger)
   assert.deepEqual(found.map(s => [s.position.x, s.position.y, s.position.z]), [[15327, 79, 11511]])
 })
+
+// Live 2026-12-09 12:35-12:43 JST: leftovers out of reach were tried one after another (NO_BUILD_ROUTE 24 times) while
+// the expedition waited. Misses in a row across cells rest the whole sweep; a cut that lands ends the rest.
+test('misses in a row across leftovers rest the whole sweep', async () => {
+  const { SWEEP_MISSES, RETRY_MS } = require('../src/modes/house/waterguard-scaffold-sweep')
+  const origin = { x: 0, y: 64, z: 0, blueprint: 'waterguard-storage-rooftop', rotation: 0 }
+  const f = waterguardWorld({ origin })
+  for (let x = 1; x <= 8; x++) f.set({ x, y: 66, z: 6 }, received('dirt'))
+  let tries = 0
+  const execute = async () => { tries++; return { status: 'blocked', code: 'NO_BUILD_ROUTE' } }
+  const ctx = { getBlock: f.getBlock, getFeet: () => ({ x: 0.5, y: 65, z: 7.5 }), getInventory: () => ({ known: true, items: [] }), shared: {} }
+  const state = { origin, failures: {} }
+  for (let i = 0; i < SWEEP_MISSES; i++) assert.equal((await sweepOnce(ctx, state, execute, {})).done, false)
+  assert.equal(await sweepOnce(ctx, state, execute, {}), null, 'the sweep rests')
+  assert.equal(tries, SWEEP_MISSES)
+  state.sweepRest -= RETRY_MS
+  assert.equal((await sweepOnce(ctx, state, execute, {})).done, false, 'tried again after the rest')
+})
