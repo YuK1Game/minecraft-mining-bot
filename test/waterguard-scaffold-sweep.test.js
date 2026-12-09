@@ -107,7 +107,8 @@ test('misses in a row across leftovers rest the whole sweep', async () => {
 // Live 2026-12-09 14:06-14:24 JST: the climb's pillar up its own shaft inside the hill north-east of the house
 // (15354, 94-109, 11538) was swept: the Bot dug back into the hill and climbed out again, leaving a new pillar.
 test('a recorded footing walled in on four sides by ground leaves the ledger; one beside another footing stays', () => {
-  const origin = { x: 15325, y: 78, z: 11505, blueprint: 'waterguard-storage-rooftop', rotation: 0 }
+  // The origin is set so that the cells stand within the base's height (a climb above it is not swept at all).
+  const origin = { x: 15325, y: 86, z: 11505, blueprint: 'waterguard-storage-rooftop', rotation: 0 }
   const f = waterguardWorld({ origin })
   const shaft = { x: 15354, y: 95, z: 11538 }, open = { x: 15352, y: 95, z: 11530 }, pair = [{ x: 15356, y: 90, z: 11530 }, { x: 15357, y: 90, z: 11530 }]
   for (const p of [shaft, open, ...pair]) f.set(p, received('dirt'))
@@ -136,7 +137,30 @@ test('the sweep takes only its share of each window, then waits for the next', a
   const state = { origin, failures: {} }
   while (await sweepOnce(ctx, state, execute, {})) { /* until the share is spent */ }
   assert.equal(cuts, Math.ceil(SWEEP_BUDGET_MS / 50000), 'four cuts of 50 s spend the three minutes')
-  assert.match(lines.at(-1), /仮ブロックの撤去にこの 15 分で \d+ 分使ったため、残りは \d+ 分後にします/)
+  assert.match(lines.at(-1), /仮ブロックの撤去にこの 15 分で \d+ 分使ったため、残りは 15 分後にします/)
   t += SWEEP_WINDOW_MS
   assert.equal((await sweepOnce(ctx, state, execute, {})).done, true, 'the next window takes the rest')
+})
+
+// Live 2026-12-09 16:36-16:49 JST: the sweep took climb pillars in the hill east of the house (Y 88-100), the climb out
+// left new ones higher up, and one dig-and-stack way of six minutes outran the share and rested only three.
+test('a recorded footing above the base\'s height is not swept, and an outrun share rests a whole window', async () => {
+  const { SWEEP_WINDOW_MS } = require('../src/modes/house/waterguard-scaffold-sweep')
+  const origin = { x: 0, y: 64, z: 0, blueprint: 'waterguard-storage-rooftop', rotation: 0 }
+  const f = waterguardWorld({ origin })
+  const climb = { x: 20, y: 64 + 12, z: 5 }, low = { x: 20, y: 64 + 2, z: 5 }
+  f.set(climb, received('dirt')); f.set(low, received('dirt'))
+  const cells = [climb, low].map(position => ({ position, name: 'minecraft:dirt' }))
+  const ledger = { cells: () => cells, drop: () => {} }
+  assert.deepEqual(scaffoldLeftovers(origin, f.getBlock, ledger).map(s => s.position.y), [66], 'only the footing at the base\'s height')
+  let t = 1_000_000
+  const execute = async () => { t += 6 * 60000; return { status: 'completed' } }
+  const ctx = { getBlock: f.getBlock, getFeet: () => ({ x: 0.5, y: 65, z: 7.5 }), getInventory: () => ({ known: true, items: [] }), shared: { scaffoldLedger: ledger }, now: () => t, log: () => {} }
+  const state = { origin, failures: {} }
+  assert.equal((await sweepOnce(ctx, state, execute, {})).done, true)
+  f.set(low, received('dirt'))
+  t += SWEEP_WINDOW_MS - 60000
+  assert.equal(await sweepOnce(ctx, state, execute, {}), null, 'still resting a minute before the whole window')
+  t += 60000
+  assert.equal((await sweepOnce(ctx, state, execute, {})).done, true)
 })

@@ -62,6 +62,12 @@ const walledIn = (position, getBlock, placed = new Set()) => [[1, 0], [-1, 0], [
   return !placed.has(key(side)) && SOLID_SIDE(getBlock(side.x, side.y, side.z))
 })
 
+// The base's highest block is BUILT_TOP above its origin, and no footing for it stands higher than one below that: a
+// recorded footing above origin + BUILT_TOP + 1 is a climb out of the hill around the base, not the build's. Taking
+// one took the Bot into the hill, out of which it climbed on a new pillar higher up, which the next sweep took again:
+// stands at Y 88-92, then 96-100, then 24-32 rungs up to Y 123 four times (live 2026-12-09 16:36-16:49 JST,
+// (15353-15356, 88-100, 11535-11539), the iron for the helmet waiting in the house chest). Such cells stay recorded.
+const BUILT_TOP = 8
 // The ledger's cells still standing as placed; a cell that holds something else now leaves the ledger.
 function ledgerLeftovers (origin, getBlock, ledger, blueprint) {
   if (!ledger?.cells) return []
@@ -70,6 +76,7 @@ function ledgerLeftovers (origin, getBlock, ledger, blueprint) {
     const block = getBlock(entry.position.x, entry.position.y, entry.position.z)
     if (block?.known !== true) continue
     if (block.name !== entry.name || blueprint.has(key(entry.position)) || walledIn(entry.position, getBlock, placed)) { try { ledger.drop(entry.position) } catch {} continue }
+    if (entry.position.y > origin.y + BUILT_TOP + 1) continue
     if (unprotected(block)) out.push(plugged(entry.position, getBlock))
   }
   return out
@@ -145,7 +152,12 @@ async function sweepOnce (ctx, state, execute, opts) {
   let out
   try { out = await execute(ctx, { ...next, ...base, ...(next.plug ? { waterguardOpener: true } : {}) }, opts) } finally {
     state.sweepWindow.spent += Math.max(0, clock() - began)
-    if (state.sweepWindow.spent >= SWEEP_BUDGET_MS) ctx.log?.(`プレイヤーモード: 仮ブロックの撤去にこの ${SWEEP_WINDOW_MS / 60000} 分で ${Math.round(state.sweepWindow.spent / 60000)} 分使ったため、残りは ${Math.ceil((SWEEP_WINDOW_MS - (clock() - state.sweepWindow.at)) / 60000)} 分後にします`)
+    // One cut can outrun the share (a dig-and-stack way of six minutes, live 2026-12-09 16:49:06 JST, rested only three):
+    // the next window then begins a whole window after this one ended.
+    if (state.sweepWindow.spent >= SWEEP_BUDGET_MS) {
+      ctx.log?.(`プレイヤーモード: 仮ブロックの撤去にこの ${SWEEP_WINDOW_MS / 60000} 分で ${Math.round(state.sweepWindow.spent / 60000)} 分使ったため、残りは ${SWEEP_WINDOW_MS / 60000} 分後にします`)
+      state.sweepWindow = { at: clock(), spent: SWEEP_BUDGET_MS }
+    }
   }
   if (out?.status !== 'completed') {
     state.failures[next.id] = { tries: Math.min(3, (state.failures[next.id]?.tries ?? 0) + 1), code: out?.code, at: Date.now() }
