@@ -34,6 +34,13 @@ const SIGHT_STALE_MAX_RETRIES = 8
 // Repeated no-route outcomes for the same target double the wait (2,4,8,16s).
 const NO_ROUTE_BACKOFF_MAX_MS = 16000
 const IMMEDIATE_NO_ROUTE = 3
+// Outcomes after which the same hostile is tried again only after a growing rest (2 s, 4 s ... 16 s).
+// NOT_A_CURRENT_THREAT joined 2026-12-10: four skeletons 3-6 blocks below the Bot flickered in and out of sight
+// (cover blocks, sight steps). Each was claimed and dropped as no threat 13 times in 8 min, and each drop also
+// reset its APPROACH_NOT_READY streak. Every claim took the input from the dig-and-stack walk and the flight
+// (「WALK_SHORT:user_behavior」), so the Bot stood 34 s in about 3 cells and died
+// (live 2026-12-10 02:11:47-02:12:34 JST, south-east of the house (15347, 74, 11518)).
+const NO_ROUTE_CODES = ['APPROACH_NOT_READY', 'NO_READY_ACTION', 'NO_PROGRESS', 'CREEPER_NO_SIGHT', 'CREEPER_APPROACH_BLOCKED', 'NOT_A_CURRENT_THREAT']
 const RETREAT_PRESSURE_DEFENSE_RANGE = 12
 const RETREAT_PRESSURE_WINDOW_MS = 5000
 // Melee reach measured to the body centre (Bedrock allows 3 to the hitbox).
@@ -437,7 +444,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     }
     // No backoff after a creeper evade/closing outcome: the single knockback
     // hit (or the next evade step) must be available as soon as it applies.
-    if (!(lease.target.entityType === 'minecraft:creeper' && ['CREEPER_CLOSING', 'CREEPER_EVADED', 'CREEPER_EVADE_UNAVAILABLE', 'PROFILE_MODE_BLOCKED', 'PROFILE_HIT_LIMIT'].includes(outcome.code))) { const key = targetKey(lease.scope, lease.target), noRoute = ['APPROACH_NOT_READY', 'NO_READY_ACTION', 'NO_PROGRESS', 'CREEPER_NO_SIGHT', 'CREEPER_APPROACH_BLOCKED'].includes(outcome.code); const streak = noRoute ? (noRouteStreaks.get(key) ?? 0) + 1 : 0; if (noRoute) noRouteStreaks.set(key, streak); else noRouteStreaks.delete(key); if (noRouteStreaks.size > 64) noRouteStreaks.delete(noRouteStreaks.keys().next().value); backoffs.set(key, clock() + (noRoute ? Math.max(backoffMs, Math.min(NO_ROUTE_BACKOFF_MAX_MS, (outcome.code === 'CREEPER_NO_SIGHT' ? 1000 : NO_ROUTE_BACKOFF_MS) * 2 ** (streak - 1))) : backoffMs)) } // no route right now: retrying every tick only churns the lease
+    if (!(lease.target.entityType === 'minecraft:creeper' && ['CREEPER_CLOSING', 'CREEPER_EVADED', 'CREEPER_EVADE_UNAVAILABLE', 'PROFILE_MODE_BLOCKED', 'PROFILE_HIT_LIMIT'].includes(outcome.code))) { const key = targetKey(lease.scope, lease.target), noRoute = NO_ROUTE_CODES.includes(outcome.code); const streak = noRoute ? (noRouteStreaks.get(key) ?? 0) + 1 : 0; if (noRoute) noRouteStreaks.set(key, streak); else noRouteStreaks.delete(key); if (noRouteStreaks.size > 64) noRouteStreaks.delete(noRouteStreaks.keys().next().value); backoffs.set(key, clock() + (noRoute ? Math.max(backoffMs, Math.min(NO_ROUTE_BACKOFF_MAX_MS, (outcome.code === 'CREEPER_NO_SIGHT' ? 1000 : NO_ROUTE_BACKOFF_MS) * 2 ** (streak - 1))) : backoffMs)) } // no route right now: retrying every tick only churns the lease
     while (backoffs.size > 128) backoffs.delete(backoffs.keys().next().value)
     if (claim === lease) claim = null
     lastResult = { ...outcome, claimId: lease.id, targetRuntimeId: lease.target.runtimeId, targetUniqueId: lease.target.uniqueId, targetName: lease.target.entityType, controllerCalls: lease.controllerCalls, approachCalls: lease.approachCalls, elapsedMs: Math.max(0, clock() - lease.startedAt), blocked: false }
