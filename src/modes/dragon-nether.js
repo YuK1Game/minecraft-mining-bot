@@ -18,6 +18,7 @@ const { EYES_WANTED } = require('./stronghold/eye-plan')
 const { keepInventoryRule } = require('./keep-inventory')
 const { noteWarped, biomeReport, huntOpen, stepPearlHunt, pearlsHeld } = require('./nether/warped-forest')
 const { bootsWaived, noteNether, noteOverworld } = require('./nether/boots-waiver')
+const blazePost = require('./nether/blaze-post')
 // The fire resistance brew is made when its nether wart is at hand or was seen; it is not searched for, and the plan
 // does not wait on it. Required, it stood between the first rods and the rest: a trip for wart that a fortress may
 // not have, then bottles, a stand and the brewing, for three potions of three minutes each.
@@ -224,6 +225,11 @@ async function hunt (ctx, n) {
   if (cargoReady) {
     n.returning = bootstrap ? 'first_rods' : brewTrip ? 'ingredients' : 'rods'
     return pending('採取した素材を持って地上へ戻ります')
+  }
+  // By the blazes' spawner the hunt is held from a pit next to it (nether/blaze-post.js), not on the open platform.
+  if (!brewTrip) {
+    const posted = await blazePost.step(ctx, n, at, { blazes: enemies.filter(a => a.entityType === 'minecraft:blaze'), rods: drops.filter(a => a.name === 'minecraft:blaze_rod') })
+    if (posted) return posted
   }
   const missed = n.missedShot
   const occluded = missed?.id === target?.runtimeId && missed?.position && target?.position && distance(missed.position, target.position) < 1 && Date.now() < missed.until
@@ -446,6 +452,8 @@ async function stepNether (ctx) {
   if (n.returning !== 'supplies') delete n.returningFor
   if (!n.returning && !n.roundTrip) n.returning = 'probe'
   if (n.returning) {
+    // Out of the pit by the blazes' spawner first: no walk leads out of it.
+    if (await blazePost.leave(ctx, n, at, 'ゲートへ戻るため') !== null) return pending('ブレイズのスポナーの横の穴から上がります')
     const walking = await returnAlongRoute(ctx, n)
     if (walking) return walking
     return cross(ctx, n.gate, 'overworld')
