@@ -64,6 +64,10 @@ test('what the bag makes and what the hands have left for rock', () => {
   assert.equal(canMake([{ name: full('cobblestone'), count: 73 }, { name: full('oak_planks'), count: 8 }]), 4, 'four planks for the table, four for eight sticks')
   assert.equal(canMake([{ name: full('cobblestone'), count: 26 }, { name: full('crafting_table'), count: 1 }, { name: full('stick'), count: 8 }]), 0, 'the cobblestone kept')
   assert.equal(canMake([{ name: full('cobblestone'), count: 640 }, { name: full('crafting_table'), count: 1 }, { name: full('stick'), count: 64 }]), MAKE_MAX)
+  // Logs are sticks to be: one log is four planks, eight sticks, four pickaxes.
+  assert.equal(canMake([{ name: full('cobblestone'), count: 100 }, { name: full('crafting_table'), count: 1 }, { name: full('oak_log'), count: 1 }]), 4)
+  assert.equal(canMake([{ name: full('cobblestone'), count: 100 }, { name: full('oak_log'), count: 1 }]), 0, 'the one log is the table')
+  assert.equal(canMake([{ name: full('cobblestone'), count: 100 }, { name: full('oak_log'), count: 7 }]), MAKE_MAX)
 })
 
 test('at its last uses the tunnel makes the pickaxes its cells need from the bag, and takes the table back', async () => {

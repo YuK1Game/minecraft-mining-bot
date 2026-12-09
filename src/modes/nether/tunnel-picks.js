@@ -42,9 +42,11 @@ function rockUses (items) {
 }
 
 // How many stone pickaxes the bag's parts make: three cobblestone and two sticks each, four sticks from two planks,
-// and four planks for a table when none is carried.
+// four planks from a log, and four planks for a table when none is carried.
+// Logs count: back from the gate with eight oak logs of the tree felled there for one pickaxe, the Bot carried the
+// wood of sixty more and the tunnel counted the two sticks left over (live 2026-12-10 03:17 JST).
 function canMake (items, { table = false } = {}) {
-  let planks = count(items, name => /_planks$/.test(name))
+  let planks = count(items, name => /_planks$/.test(name)) + 4 * count(items, name => /_(?:log|stem)$/.test(name) && !/^minecraft:stripped_/.test(name))
   if (!table && count(items, name => name === 'minecraft:crafting_table') < 1) planks -= 4
   if (planks < 0) return 0
   const sticks = count(items, name => name === 'minecraft:stick') + Math.floor(planks / 2) * 4
