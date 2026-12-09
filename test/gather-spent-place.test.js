@@ -81,3 +81,19 @@ test('a place left more than two hours ago is watched for the full time again', 
   assert.equal(spentPlace(shared, 'log', [], feet, t += 3 * 60000), null)
   assert.equal(shared.gatherSpent.log.left, undefined)
 })
+
+test('a place left as spent is known as one for two hours, for that material and near there only', () => {
+  const { knownSpent, LEFT_KEEP_MS } = require('../src/modes/gather-spent-place')
+  const shared = {}, feet = { x: 15340.5, y: 79, z: 11515.5 }
+  let now = 1e9
+  assert.equal(knownSpent(shared, 'log', feet, now), false)
+  spentPlace(shared, 'log', [], feet, now)
+  now += SPENT_MS
+  assert.ok(spentPlace(shared, 'log', [], feet, now), 'left after eight minutes')
+  assert.equal(knownSpent(shared, 'log', feet, now), true)
+  assert.equal(knownSpent(shared, 'log', { x: feet.x + 60, y: 79, z: feet.z }, now), true, 'the same place')
+  assert.equal(knownSpent(shared, 'log', { x: feet.x + 128, y: 70, z: feet.z }, now), false, 'where the trip leads')
+  assert.equal(knownSpent(shared, 'cobblestone', feet, now), false)
+  assert.equal(knownSpent(shared, 'log', feet, now + LEFT_KEEP_MS), false)
+  assert.equal(knownSpent(shared, 'log', null, now), false)
+})

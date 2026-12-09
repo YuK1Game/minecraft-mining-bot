@@ -667,9 +667,15 @@ function createDragonSupplies (ctx) {
     else if (SOURCES[name] || MOBS[name]) {
       // If a common surface material (log, stone, sand) is not in view nearby, still check mine rooms and far/single
       // home chests before roaming.
-      if (COMMON_SURFACE.has(name) && inView(ctx, name).length === 0) {
+      // At a place left as spent for it (gather-spent-place.js) what is in view is no source either: the trees round
+      // the house showed logs that no dig reached, so the five logs in the mine's room and the sticks in the old
+      // mine's chest were never asked for, and the tunnel's pickaxes stood on 「stick 0/2 ← planks 0/2 ← log 0/1」
+      // (live 2026-12-09 19:34-20:03 JST).
+      if (COMMON_SURFACE.has(name) && (inView(ctx, name).length === 0 || require('./gather-spent-place').knownSpent(ctx.shared, name, ctx.getFeet?.(), (ctx.now ?? Date.now)()))) {
         if (canMineFetch) {
-          const fetched = await mining.fetchMine(ctx, { name, target })
+          // Logs are brought up for the reserve in the one trip (wood-reserve.js `fetchTarget`).
+          const wanted = name === 'log' ? require('./wood-reserve').fetchTarget(rows(), target, ctx.shared.playerHouse?.origin ?? null, ctx.shared.playerChestMemory?.seen) : target
+          const fetched = await mining.fetchMine(ctx, { name, target: wanted })
           if (fetched) return fetched
         }
         const farStocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true, nearOnly })
@@ -874,11 +880,18 @@ function createDragonSupplies (ctx) {
     if (kind === 'nether') {
       const budget = require('./nether/tunnel-pick-budget')
       const carriedPicks = [...rows(), ...worn()]
-      const want = budget.pickWanted(ctx.memory?.nether, carriedPicks, { diamonds: held('diamond') + budget.banked(ctx.shared, 'diamond') })
+      // A diamond pickaxe for it when three diamonds are in the bag or the home's chests. The ones in the rooms of
+      // the mines (seven at Y-15) are a trip of their own and are not counted.
+      const diamonds = held('diamond') + budget.banked(ctx.shared, 'diamond', { home: true })
+      let want = budget.pickWanted(ctx.memory?.nether, carriedPicks, { diamonds })
       const uses = budget.carriedUses(carriedPicks)
-      // Below the least a trip carries (`tripFloor`) the top-up is made where the Bot is and is not given up.
+      // Below the least a trip carries (`tripFloor`) the top-up is made where the Bot is and is not given up: what
+      // has not come in ten minutes of the kit's time is then a stone pickaxe (cobblestone and a stick), not the
+      // diamond one whose diamonds lie in a mine's room.
       const floor = budget.tripFloor(ctx.memory?.nether)
-      if (want && budget.topUpHere({ feet: ctx.getFeet?.(), origin: ctx.shared.playerHouse?.origin, uses, floor }) && (uses < floor || !toppingStalled('tunnel_pickaxe', uses))) {
+      const stalledNow = !!want && toppingStalled('tunnel_pickaxe', uses)
+      if (want && stalledNow && uses < floor) want = budget.pickWanted(ctx.memory?.nether, carriedPicks, { diamonds: 0 })
+      if (want && budget.topUpHere({ feet: ctx.getFeet?.(), origin: ctx.shared.playerHouse?.origin, uses, floor }) && (uses < floor || !stalledNow)) {
         saidOnce(`地下通路の残り約 ${budget.cellsLeft(ctx.memory?.nether)} ブロック分のツルハシを用意します（${want[0]}）。`)
         delete filled[kind]
         return { ...await acquire(want[0], want[1]), done: false }

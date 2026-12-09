@@ -51,4 +51,12 @@ function spentPlace (shared, name, items, feet, now) {
   return { destination, minutes: Math.round((again ? AGAIN_MS : SPENT_MS) / 60000), have }
 }
 
-module.exports = { spentPlace, SPENT_MS, SPENT_TRIP_M, AGAIN_MS, LEFT_KEEP_MS }
+// True at a place that was left as spent for `name` and is still remembered so. What is in view there does not count
+// as a source: the supplies ask the chests of the mines and of the house first (dragon-supplies.js).
+function knownSpent (shared, name, feet, now) {
+  if (!feet) return false
+  const at = { x: Math.floor(feet.x), z: Math.floor(feet.z) }
+  return (shared?.gatherSpent?.[name]?.left ?? []).some(p => now - p.at < LEFT_KEEP_MS && near(p, at))
+}
+
+module.exports = { spentPlace, knownSpent, SPENT_MS, SPENT_TRIP_M, AGAIN_MS, LEFT_KEEP_MS }

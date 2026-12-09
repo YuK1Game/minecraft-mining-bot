@@ -27,6 +27,9 @@ const REST_MS = 10 * 60000, WALK_MS = 4 * 60000, LOOKS = 4
 // raw meat and seven coal (live 2026-12-09 10:15-10:35 JST, hunger 12; food-stock.js).
 const SKIPPED = new Set(['water_bucket'])
 
+// A chest of the home: the ones the supplies take from over the house's own way (HOME_M of its origin, on its floors).
+const homeChest = (origin, pos) => !!origin && !!pos && Math.hypot(pos.x - origin.x - 3, pos.z - origin.z - 3) <= HOME_M && Math.abs(pos.y - origin.y) <= 8
+
 function storedItems (shared, name, feet, missing = 1, { inMine = false, maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false } = {}) {
   const memory = shared?.playerChestMemory, item = bare(name)
   if (!memory || !feet || SKIPPED.has(item) || !(missing > 0)) return []
@@ -41,7 +44,7 @@ function storedItems (shared, name, feet, missing = 1, { inMine = false, maxHome
     const count = slots.filter(slot => matches(item, slot)).reduce((sum, slot) => sum + slot.count, 0)
     if (count < minNeeded) continue
     const distance = Math.hypot(x + 0.5 - feet.x, z + 0.5 - feet.z)
-    const home = !!origin && Math.hypot(x - origin.x - 3, z - origin.z - 3) <= HOME_M && Math.abs(y - origin.y) <= 8
+    const home = homeChest(origin, { x, y, z })
     const near = distance <= NEAR_M && Math.abs(y - feet.y) <= NEAR_DY
     if (!near && !(home && !inMine && distance <= maxHomeDistance)) continue
     out.push({ pos: { x, y, z }, name: item, count, home, distance, single: slots.length !== 54 })
@@ -152,4 +155,4 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
   return taken?.done ? pending(`${entry.name} をチェストから取り出しました。`) : taken
 }
 
-module.exports = { storedItems, nextStored, markStored, takeStored, HOME_M, HOME_REACH_M, NEAR_M, REST_MS, WALK_MS, STEP_GAP_MS, LOOKS }
+module.exports = { storedItems, nextStored, markStored, takeStored, HOME_M, HOME_REACH_M, NEAR_M, REST_MS, WALK_MS, STEP_GAP_MS, LOOKS, homeChest }

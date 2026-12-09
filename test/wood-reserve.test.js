@@ -81,3 +81,25 @@ test('the count of trees in a row is forgotten ten minutes after the last one', 
   assert.equal(another(s.ctx, { now, gather: s.gather }), true)
   assert.equal(s.ctx.shared.woodReserve.trees, 1)
 })
+
+// Chest record of 2026-12-02 01:38 JST: the old mine's chest at (15279, 32, 11552) was last read with 44 oak and 8
+// acacia logs, behind a shaft given up since. Counted as wood at hand it kept the reserve full on 2026-12-09 while
+// 「stone_pickaxe 2/3 ← stick 0/2 ← planks 0/2 ← log 0/1」 stood for half an hour.
+test('with a house only its chests count as wood at hand, and a trip down a mine brings logs for the reserve', () => {
+  const { fetchTarget } = require('../src/modes/wood-reserve')
+  const origin = { x: 15334, y: 79, z: 11505 }
+  const chests = new Map([
+    ['15279,32,11552', [{ name: full('oak_log'), count: 44 }, { name: full('acacia_log'), count: 8 }]], // the old mine's room
+    ['15355,16,11503', [{ name: full('oak_log'), count: 5 }]], // the mine's upper room, under the house's ground
+    ['15335,80,11513', [{ name: full('oak_planks'), count: 8 }]] // the house
+  ])
+  assert.equal(woodAtHand([], chests, origin), 2)
+  assert.equal(woodAtHand([], chests), 44 + 8 + 5 + 2, 'no house: every chest as before')
+  // Asked for one log with nothing carried: ten are brought (the reserve less the two logs' worth in the house).
+  assert.equal(fetchTarget([], 1, origin, chests), RESERVE - 2)
+  assert.equal(fetchTarget([{ name: full('oak_log'), count: 3 }], 1, origin, chests), 3 + RESERVE - 5)
+  assert.equal(fetchTarget([{ name: full('oak_log'), count: 14 }], 16, origin, chests), 16, 'more asked than the reserve: what is asked')
+  const s = scene({ trunks: [{ x: 4, z: -3 }], chests })
+  s.ctx.shared.playerHouse = { origin }
+  assert.equal(another(s.ctx, { now: () => 1000, gather: s.gather }), true, 'the mines\' logs do not hold the next tree back')
+})

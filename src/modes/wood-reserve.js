@@ -20,8 +20,13 @@ const KEEP_MS = 10 * 60000
 const LOG = /^minecraft:(?!stripped_)[a-z_]+_(?:log|stem)$/
 const PLANKS = /^minecraft:[a-z_]+_planks$/
 
-// Logs' worth of wood in the bag and in the chests remembered by player-chest-index.js.
-function woodAtHand (items, chests) {
+// Logs' worth of wood in the bag and in the home's chests remembered by player-chest-index.js (`origin`: the house;
+// with no house every remembered chest counts). The rooms of the mines are not at hand: the old mine's chest was last
+// read with 52 logs a week before, at Y32 behind a shaft that was given up, and counted they kept the reserve full
+// while the Bot had no log to make a stick of (chest record of 2026-12-02 01:38 JST, (15279, 32, 11552)).
+function woodAtHand (items, chests, origin = null) {
+  const { homeChest } = require('./dragon-stored-items')
+  const counted = key => { if (!origin) return true; const [x, y, z] = String(key).split(',').map(Number); return homeChest(origin, { x, y, z }) }
   let logs = 0, planks = 0
   const add = slot => {
     if (!(slot?.count > 0)) return
@@ -29,8 +34,15 @@ function woodAtHand (items, chests) {
     else if (PLANKS.test(slot.name ?? '')) planks += slot.count
   }
   for (const item of items ?? []) add(item)
-  for (const [, slots] of chests ?? []) if (Array.isArray(slots)) for (const slot of slots) add(slot)
+  for (const [key, slots] of chests ?? []) if (Array.isArray(slots) && counted(key)) for (const slot of slots) add(slot)
   return logs + Math.floor(planks / 4)
+}
+
+// Logs to bring from a room of a mine in one trip down (mine-fetch.js takes up to the number asked): what is asked
+// for, or what fills the reserve when that is more. Asked by the log, each stick was a climb down the shaft.
+function fetchTarget (items, target, origin = null, chests = null) {
+  const logs = (items ?? []).filter(item => item?.count > 0 && LOG.test(item.name ?? '')).reduce((n, item) => n + item.count, 0)
+  return Math.max(target, logs + Math.max(0, RESERVE - woodAtHand(items, chests, origin)))
 }
 
 // Called when a tree the expedition began is down with logs taken. true: another tree is the work now.
@@ -39,7 +51,7 @@ function another (ctx, { now = Date.now, gather = require('./dragon-supply-gathe
   if (shared.playerTree || ctx.runtime?.raw?.().dimension !== 'overworld') return false
   const run = shared.woodReserve && t - shared.woodReserve.at < KEEP_MS ? shared.woodReserve : { trees: 0, at: t }
   try { shared.playerChestMemory?.ensure?.() } catch { /* read back on the next look */ }
-  const have = woodAtHand(ctx.runtime.inventory?.()?.items, shared.playerChestMemory?.seen)
+  const have = woodAtHand(ctx.runtime.inventory?.()?.items, shared.playerChestMemory?.seen, shared.playerHouse?.origin ?? null)
   const feet = ctx.getFeet?.()
   if (have >= RESERVE || run.trees >= MORE_TREES || !feet) { delete shared.woodReserve; return false }
   const skip = gather.unavailable(ctx)
@@ -63,4 +75,4 @@ function another (ctx, { now = Date.now, gather = require('./dragon-supply-gathe
   return false
 }
 
-module.exports = { another, woodAtHand, RESERVE, MORE_TREES, NEXT_M }
+module.exports = { another, woodAtHand, fetchTarget, RESERVE, MORE_TREES, NEXT_M }

@@ -92,3 +92,13 @@ test('the bag keeps the tunnel\'s stone pickaxes while the tunnel has cells left
   assert.equal(stoneKept({ ...live(), fortress: { x: 1960, y: 70, z: 2100 } }), 0)
   assert.equal(stoneKept(undefined), 0)
 })
+
+// Chest record of 2026-12-09: diamonds 1 + 1 in the house's chests, 7 in a mine's room at Y-15, 1 each at Y16 and Y-55.
+test('the diamonds for the tunnel\'s pickaxe are counted in the home\'s chests when asked so', () => {
+  const origin = { x: 15334, y: 79, z: 11505 }
+  const d = count => [{ name: 'minecraft:diamond', count }]
+  const shared = { playerHouse: { origin }, playerChestMemory: { seen: new Map([['15336,79,11513', d(1)], ['15335,79,11513', d(1)], ['15337,-15,11468', d(7)], ['15358,16,11503', d(1)], ['15320,-55,11384', d(1)]]) } }
+  assert.equal(banked(shared, 'diamond'), 11)
+  assert.equal(banked(shared, 'diamond', { home: true }), 2)
+  assert.equal(banked({ playerChestMemory: shared.playerChestMemory }, 'diamond', { home: true }), 11, 'no house known: as before')
+})

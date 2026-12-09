@@ -55,7 +55,9 @@ async function expedition (t, { scene = forest, feet = { x: 9887.5, y: 65, z: 10
     getBlock: dig.getBlock,
     live: () => ({ position: dig.ctx.getFeet(), inventory: dig.ctx.runtime.inventory(), heldItem: dig.ctx.runtime.raw().heldItem }),
     ports: (signal, shared) => {
-      if (banked > 0) (shared.playerChestMemory ??= { seen: new Map() }).seen.set('9000,64,9000', [{ slot: 0, name: full('oak_log'), count: banked }])
+      // In a chest of the home: the rooms of the mines do not count as wood at hand.
+      const home = shared.playerHouse?.origin ?? { x: 9000, y: 64, z: 9000 }
+      if (banked > 0) (shared.playerChestMemory ??= { seen: new Map() }).seen.set(`${home.x + 3},${home.y},${home.z + 3}`, [{ slot: 0, name: full('oak_log'), count: banked }])
       return { ...dig.ctx, shared, cancelled: () => signal.aborted, log: line => w.lines.push(line), goal: undefined }
     },
     step: async ctx => {

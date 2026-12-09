@@ -51,12 +51,15 @@ function usesOf (item) {
 
 const carriedUses = items => (items ?? []).reduce((sum, item) => sum + usesOf(item), 0)
 
-// What the chests remembered by player-chest-index.js hold of `name`, all of them.
-function banked (shared, name) {
+// What the chests remembered by player-chest-index.js hold of `name`, all of them; with `home`, the home's chests
+// only (the ones the supplies take from at once, dragon-stored-items.js).
+function banked (shared, name, { home = false } = {}) {
   const full = 'minecraft:' + name
+  const origin = home ? shared?.playerHouse?.origin ?? null : null
   let total = 0
-  for (const [, slots] of shared?.playerChestMemory?.seen ?? []) {
+  for (const [key, slots] of shared?.playerChestMemory?.seen ?? []) {
     if (!Array.isArray(slots)) continue
+    if (origin) { const [x, y, z] = String(key).split(',').map(Number); if (!require('../dragon-stored-items').homeChest(origin, { x, y, z })) continue }
     for (const slot of slots) if (slot?.name === full && slot.count > 0) total += slot.count
   }
   return total
