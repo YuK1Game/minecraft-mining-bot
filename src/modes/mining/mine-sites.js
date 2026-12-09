@@ -143,9 +143,19 @@ function advance(search,from,candidateCount){
 // Each deferred candidate is taken up again for new evidence at most this many times; after that only its visit.
 const MAX_REVISITS=2
 
+// A far centre (beyond the survey walk) whose terrain was asked for twice and did not come: the server sends no
+// columns that far from the player, so the waits only spent minutes before the deferral and the visit (live
+// 2026-12-09 11:43-11:52 JST: candidates 0, 1 and 4, 80 m off, y -20, 48 cells all unknown, each held 2-4 minutes until
+// the stall release deferred it). It is deferred at once, and visitDeferred goes there when the list is spent.
+const FAR_ASKS=2,UNSENT=/^MINE_TERRAIN_(?:REQUESTED|WAITING|UNREQUESTABLE)$/
 async function observeSite(ctx,search,wait,offsets){
-  const before=scope(ctx),out=await observeCandidate(ctx,wait,{cells:wait.cells,reason:wait.code,travel:withinWalk(ctx,search,offsets[wait.index])})
+  const near=withinWalk(ctx,search,offsets[wait.index])
+  const before=scope(ctx),out=await observeCandidate(ctx,wait,{cells:wait.cells,reason:wait.code,travel:near})
   if(!live(ctx,before))return {result:stopped()}
+  if(!near && !out.defer && !out.changed && UNSENT.test(out.result?.code??'') && (wait.observation?.attempts??0)>=FAR_ASKS){
+    out.defer=true
+    out.result=blocked('MINE_OBSERVATION_DEFERRED','遠くて受信できない候補を保留し、あとでその場所へ行って調べます。')
+  }
   if(out.defer){
     search.deferred??={}
     search.deferred[wait.index]={...wait,signature:candidateEvidence(ctx,wait,withinWalk(ctx,search,offsets[wait.index])&&'chunk'),deferCode:out.result.code}

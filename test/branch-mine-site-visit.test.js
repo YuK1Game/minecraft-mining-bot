@@ -193,3 +193,16 @@ test('a retired site keeps its corridors and shaft, not the surface over its box
   const column = plan.shaft.columns[0]
   for (const y of [plan.shaft.bottomY, 60, plan.shaft.topY, plan.shaft.topY + 1]) assert.equal(kept({ ...column, y }), true)
 })
+
+// Live 2026-12-09 11:43-11:54 JST: candidates 80 m off at y -20, 48 cells all unknown; each was held 2-4 minutes on
+// MINE_TERRAIN_REQUESTED until the stall release deferred it. The second unsent ask defers a far centre.
+test('a far centre whose terrain does not come is deferred on its second unsent ask', async () => {
+  const f = observationWorld({ index: 5 })
+  let out
+  for (let i = 0; i < 12; i++) { out = await tick(f); if (f.ctx.memory.early.mine.search.deferred?.[5]) break }
+  const deferred = f.ctx.memory.early.mine.search.deferred?.[5]
+  assert.ok(deferred, JSON.stringify(out.result))
+  assert.ok(deferred.observation.attempts <= 2, `asked ${deferred.observation.attempts} times`)
+  assert.equal(deferred.deferCode, 'MINE_OBSERVATION_DEFERRED')
+  assert.equal(f.walks.length, 0)
+})
