@@ -45,6 +45,12 @@ const RETREAT_PRESSURE_DEFENSE_RANGE = 12
 const RETREAT_PRESSURE_WINDOW_MS = 5000
 // Melee reach measured to the body centre (Bedrock allows 3 to the hitbox).
 const MELEE_SELECT_REACH = 3.0
+// Burning, a hostile this near is still fought: by the blazes' spawner every fireball set the Bot alight, and seven
+// fights ended FIRE_DISENGAGE 0.1-0.5 s after they began, each with the blaze 3-6 m off (the source of the fire, not a
+// fire cell to leave); the blazes that were fought on died to the sword (live 2026-12-10 04:09:32-04:10:13 JST, nether
+// (1994, 67, 2115)). A target farther off, or a body in a fire cell, still gives way to leaving the fire (a ghast
+// 22-24 m off, 2026-12-07 18:12).
+const BURNING_FIGHT_M = 6
 const EMERGENCY_STRIKE_REACH = 3.5 // cornered creeper, no path: in-place swing reach
 const profiles = require('./combat-profiles')
 const { fought } = require('./provocation')
@@ -236,7 +242,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       // was claimed and released about 470 times in 17 minutes while the expedition waited for the fight to end
       // (live 2026-12-05 14:14-14:31 JST). Creepers keep the bypass.
       const held = immediate && actor.entityType !== 'minecraft:creeper' && (noRouteStreaks.get(key) ?? 0) >= IMMEDIATE_NO_ROUTE
-      if (burning_ && !immediate || gate && actor.entityType !== 'minecraft:creeper') continue
+      if (burning_ && !immediate && preferred.distance > BURNING_FIGHT_M || gate && actor.entityType !== 'minecraft:creeper') continue
       if (preferred.distance > engageRadius || retreating && preferred.distance > retreatDefenseRange() && !corneredStrike(actor, scope, preferred.distance) || (!immediate || held) && (backoffs.get(key) ?? -Infinity) > clock()) continue
       const target = { ...copy(actor), runtimeId: id(actor.runtimeId), uniqueId: id(actor.uniqueId, true) }
       if (workAllows('canSelectTarget', target, s, { distance: preferred.distance, provoked: provokedBy(s, target) }).allowed !== true) continue
@@ -343,7 +349,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       }
       if (crowdedLowHp(s)) return { outcome: stop('HP_DISENGAGE', 'Low health among several close hostiles: disengage and recover before fighting again') }
       if (gateFirst(s) && lease.target.entityType !== 'minecraft:creeper') return { outcome: stop('GATE_RETREAT', 'Hurt in the Nether: the walk back to the gate goes first') }
-      if (onFire(s) && observed.distance > MELEE_SELECT_REACH && lease.target.entityType !== 'minecraft:creeper') return { outcome: stop('FIRE_DISENGAGE', 'Burning: leave the fire before fighting beyond reach') }
+      if (onFire(s) && observed.distance > BURNING_FIGHT_M && lease.target.entityType !== 'minecraft:creeper') return { outcome: stop('FIRE_DISENGAGE', 'Burning: leave the fire before fighting beyond reach') }
       if (updateHpRetreat(s) && observed.distance > retreatDefenseRange() && !corneredStrike(lease.target, lease.scope, observed.distance)) return { outcome: stop('HP_RETREAT', 'Health is below the retreat threshold; only immediate defence within the approach range continues') }
       if (!preparing) {
         const modes = profiles.allowedModes(lease.target.entityType, { hasBow: hasBowAndArrows(s), distance: observed.distance, elevated: elevatedFrom(lease.target, s), cornered: cornered(lease.target, lease.scope) })

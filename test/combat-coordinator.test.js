@@ -466,3 +466,13 @@ test('a hostile dropped as no current threat is held back longer on each repeat'
   f.advance(3000); await tick(); assert.equal(f.acquisitions.length, 2, 'held 4 s after the second drop')
   f.advance(1100); await tick(); assert.equal(f.acquisitions.length, 3)
 })
+
+// Live 2026-12-10 04:09-04:10 JST: by the blazes' spawner seven fights ended FIRE_DISENGAGE with the blaze 3-6 m off.
+test('burning, a hostile within six metres is still taken; farther off it is not', async () => {
+  const near = fixture({ bow: true, targetX: 5, approachHook: () => ({ ready: false, reason: 'blocked' }), burning: () => true, canEngage: () => true })
+  await near.coordinator.tick()
+  assert.equal(near.acquisitions.length, 1)
+  const far = fixture({ bow: true, targetX: 8, approachHook: () => ({ ready: false, reason: 'blocked' }), burning: () => true, canEngage: () => true })
+  await far.coordinator.tick()
+  assert.equal(far.acquisitions.length, 0)
+})
