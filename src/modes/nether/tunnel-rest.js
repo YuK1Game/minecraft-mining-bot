@@ -11,7 +11,7 @@ const { NETHER_FOOD_MIN } = require('./nether-food')
 const { inTunnel } = require('./fortress-tunnel')
 
 const REGEN = 18
-const foodCount = ctx => (ctx.runtime.inventory()?.items ?? []).reduce((sum, i) => sum + (isSupportedFood(i.name, ctx.runtime.raw()) ? i.count : 0), 0)
+const foodCount = ctx => { try { return (ctx.runtime.inventory()?.items ?? []).reduce((sum, i) => sum + (isSupportedFood(i.name, ctx.runtime.raw()) ? i.count : 0), 0) } catch { return 0 } }
 
 // True when this step's wait is taken here (the caller eats and waits); `nether.returning` set for health is let go.
 function tunnelRest ({ ctx, nether, feet, hazardNow = false, threatened = false, hit = false, hunger = null }) {

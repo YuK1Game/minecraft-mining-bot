@@ -8,6 +8,7 @@
 const { cell, center, distance, held, live, pending } = require('./dragon-nether-portal')
 const { nearby, recordStep, retrieve, survey, reachable } = require('./dragon-nether-route')
 const { isSupportedFood } = require('../actions/food')
+const { NETHER_FOOD_MIN } = require('./nether/nether-food')
 
 const { EYES_WANTED: PEARL_TARGET } = require('./stronghold/eye-plan')
 const GOLD_PER_PEARL_BATCH = 4
@@ -86,7 +87,7 @@ async function stepBarter (ctx, n, { pearlTarget = PEARL_TARGET, now = Date.now 
     n.returning = 'barter'
     return pending('ピグリン交易で必要なエンダーパールを確認したため地上へ戻ります')
   }
-  if (ctx.runtime.raw().health <= 12 || safetyFood(ctx) < 8 ||
+  if (ctx.runtime.raw().health <= 12 || safetyFood(ctx) < NETHER_FOOD_MIN ||
       enemies.some(a => DANGEROUS_NEARBY.test(a.entityType ?? '') && a.distance < 5)) {
     n.returning = 'supplies'
     return pending('体力・補給・危険な敵の接近から退路へ戻ります')

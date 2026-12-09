@@ -55,7 +55,7 @@ function createJournal ({ shared, log = () => {}, now = Date.now }) {
 // `judge.need(name, have, want)` for a thing a kit step sets out to get. Things asked for inside one another
 // (a helmet, for it ingots, for them raw iron) are written as one line, left to right, once the asking has gone
 // as deep as it goes: SETTLE_MS after the first one at the latest, and when the outermost one returns.
-function expeditionJudge ({ journal, goal = () => null, later = (run, ms) => { const timer = setTimeout(run, ms); timer.unref?.(); return timer } }) {
+function expeditionJudge ({ journal, goal = () => null, clock = null, now = Date.now, later = (run, ms) => { const timer = setTimeout(run, ms); timer.unref?.(); return timer } }) {
   const tag = () => { const g = goal(); return g?.id ?? g?.key ?? '目的は未定' }
   const judge = (branch, action, why = null) => journal.note('遠征', `${tag()}|${branch}`, `遠征［${tag()}］ ${String(action).replace(/。$/, '')}` + (why ? `｜理由: ${why}` : ''))
   const stack = []
@@ -69,8 +69,10 @@ function expeditionJudge ({ journal, goal = () => null, later = (run, ms) => { c
   judge.need = (name, have, want) => {
     stack.push({ name, have, want })
     if (!deepest || stack.length >= deepest.length) { deepest = stack.slice(); timer ??= later(flush, SETTLE_MS) }
+    // The time under the outermost thing is counted for it (goal/need-clock.js).
     let left = false
-    return () => { if (left) return; left = true; stack.pop(); if (!stack.length) flush() }
+    const outermost = stack.length === 1, began = now()
+    return () => { if (left) return; left = true; stack.pop(); if (outermost) clock?.add(name, now() - began); if (!stack.length) flush() }
   }
   return judge
 }
