@@ -178,14 +178,16 @@ async function finishTree (ctx, { now = Date.now, sleep = ms => new Promise(reso
   const feet = ctx.getFeet()
   if (!feet || ctx.cancelled()) return null
   // The tree is over: what was dug to get under it goes back first (one try), then the record goes.
-  const leave = async text => {
+  const leave = async (text, down = false) => {
     if (tree.dug?.length) { await refill(ctx, tree); if (ctx.cancelled()) return WORKING }
     ctx.log?.(`プレイヤーモード: ${text}`)
     delete shared.playerTree
+    // With little wood carried and banked, the next tree in view is felled on the same trip (wood-reserve.js).
+    if (down && tree.by === 'expedition' && require('./wood-reserve').another(ctx, { now })) return WORKING
     return null
   }
   const left = logsLeft(tree, p => ctx.getBlock(p.x, p.y, p.z))
-  if (!left.length) return leave(`木を1本伐り終えました（原木 ${tree.logs.length} 個）`)
+  if (!left.length) return leave(`木を1本伐り終えました（原木 ${tree.logs.length} 個）`, true)
   const foot = tree.logs.reduce((low, p) => p.y < low.y ? p : low)
   if (Math.hypot(feet.x - foot.x, feet.z - foot.z) > FAR_M) { ctx.log?.(`プレイヤーモード: 伐っていた木から離れたため、残りの原木 ${left.length} 個はそのままにします`); delete shared.playerTree; return null }
   if (left.length < tree.left) Object.assign(tree, { left: left.length, misses: 0, progressAt: now() })
@@ -216,7 +218,7 @@ async function finishTree (ctx, { now = Date.now, sleep = ms => new Promise(reso
     return WORKING
   }
   const still = logsLeft(tree, p => ctx.getBlock(p.x, p.y, p.z))
-  return still.length ? leave(`届かない原木が ${still.length} 個残りました。この木はここまでにします`) : leave(`木を1本伐り終えました（原木 ${tree.logs.length} 個）`)
+  return still.length ? leave(`届かない原木が ${still.length} 個残りました。この木はここまでにします`) : leave(`木を1本伐り終えました（原木 ${tree.logs.length} 個）`, true)
 }
 
 module.exports = { treeAt, beginTree, finishTree, clearTreeAccess, under, MAX, BURROW_LIMITS }

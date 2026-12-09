@@ -693,4 +693,4 @@ async function collectSafeNearbyDiamond (ctx) {
   return false
 }
 
-module.exports = { shaftBox, collect, collectSafeNearbyDiamond, findCells, inView, mobInView, approach, explore, rememberLava, walkTreeAccess, SOURCES, MOBS }
+module.exports = { shaftBox, collect, collectSafeNearbyDiamond, findCells, inView, mobInView, approach, explore, rememberLava, walkTreeAccess, unavailable, SOURCES, MOBS }

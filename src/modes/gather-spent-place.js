@@ -15,7 +15,14 @@ const SPENT_TRIP_M = 128
 // The gathering's own walks to logs in view went 60 m round the house (15275..15382, live 2026-12-08 16:25-16:36 JST)
 // and a 48 m place started the watch again on each of them.
 const SAME_PLACE_M = 96
+// A place left as spent is remembered: back there for the same material within LEFT_KEEP_MS the watch runs AGAIN_MS,
+// not SPENT_MS. The trees round the house refused in turn for eight minutes at every need of a log, the same trees
+// each time (live 2026-12-09 04:01, 08:39, 15:45 and 19:34 JST). A count that rises there clears the memory.
+const LEFT_KEEP_MS = 2 * 60 * 60000
+const AGAIN_MS = 2 * 60000
+const LEFT_MAX = 8
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]]
+const near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) <= SAME_PLACE_M
 
 // The trip to take now, or null. `watch` is kept in shared state per material.
 function spentPlace (shared, name, items, feet, now) {
@@ -25,7 +32,10 @@ function spentPlace (shared, name, items, feet, now) {
   const at = { x: Math.floor(feet.x), z: Math.floor(feet.z) }
   const w = watches[name]
   if (!w || have > w.have || Math.hypot(at.x - w.at.x, at.z - w.at.z) > SAME_PLACE_M || now - w.seen > SPENT_MS) {
-    watches[name] = { have, since: now, seen: now, at, turn: w?.turn ?? 0 }
+    const rose = !!w && have > w.have
+    const left = (w?.left ?? []).filter(p => now - p.at < LEFT_KEEP_MS && !(rose && near(p, at)))
+    const again = left.some(p => near(p, at))
+    watches[name] = { have, since: again ? now - (SPENT_MS - AGAIN_MS) : now, seen: now, at, turn: w?.turn ?? 0, ...(left.length ? { left } : {}) }
     return null
   }
   w.have = Math.min(w.have, have)
@@ -34,9 +44,11 @@ function spentPlace (shared, name, items, feet, now) {
   w.turn = (w.turn + 1) % DIRS.length
   const [dx, dz] = DIRS[w.turn]
   const destination = { x: at.x + dx * SPENT_TRIP_M, z: at.z + dz * SPENT_TRIP_M }
+  const again = (w.left ?? []).some(p => near(p, at))
+  w.left = [...(w.left ?? []).filter(p => now - p.at < LEFT_KEEP_MS && !near(p, at)), { x: at.x, z: at.z, at: now }].slice(-LEFT_MAX)
   w.since = now
   w.at = destination
-  return { destination, minutes: Math.round(SPENT_MS / 60000), have }
+  return { destination, minutes: Math.round((again ? AGAIN_MS : SPENT_MS) / 60000), have }
 }
 
-module.exports = { spentPlace, SPENT_MS, SPENT_TRIP_M }
+module.exports = { spentPlace, SPENT_MS, SPENT_TRIP_M, AGAIN_MS, LEFT_KEEP_MS }

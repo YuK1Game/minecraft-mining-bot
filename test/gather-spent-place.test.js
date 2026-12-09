@@ -38,3 +38,46 @@ test('the gathering own walks round the house (60 m) do not start the watch agai
   for (let i = 1; i <= 8 && !trip; i++) trip = spentPlace(shared, 'log', [], { ...spots[i % 4], y: 74 }, t += 60000)
   assert.ok(trip)
 })
+
+// Live 2026-12-09 04:01, 08:39, 15:45 and 19:34 JST: each need of a log began with eight minutes among the same trees
+// round the house.
+test('back at a place left as spent the watch runs two minutes; a count that rises there clears the memory', () => {
+  const { AGAIN_MS } = require('../src/modes/gather-spent-place')
+  const shared = {}
+  let t = 1000
+  spentPlace(shared, 'log', [], feet, t)
+  let first = null
+  for (let i = 0; i < 9 && !first; i++) first = spentPlace(shared, 'log', [], feet, t += 60000)
+  assert.equal(first.minutes, 8)
+  // At the trees 128 m off the count rises; an hour later the Bot is back by the house with no wood.
+  const away = { x: first.destination.x + 0.5, y: 70, z: first.destination.z + 0.5 }
+  assert.equal(spentPlace(shared, 'log', [{ name: 'minecraft:oak_log', count: 5 }], away, t += 4 * 60000), null)
+  t += 60 * 60000
+  assert.equal(spentPlace(shared, 'log', [], feet, t), null)
+  assert.equal(spentPlace(shared, 'log', [], feet, t += AGAIN_MS - 1000), null)
+  const again = spentPlace(shared, 'log', [], feet, t += 2000)
+  assert.ok(again, 'the second leave comes after two minutes')
+  assert.equal(again.minutes, 2)
+  assert.notDeepEqual(again.destination, first.destination, 'another quarter')
+  // A trip that did not leave the place is followed by the next quarter two minutes later.
+  assert.equal(spentPlace(shared, 'log', [], feet, t += 30000), null)
+  assert.ok(spentPlace(shared, 'log', [], feet, t += AGAIN_MS))
+  // A log taken by the house: the place gives again, the watch is the long one.
+  assert.equal(spentPlace(shared, 'log', [{ name: 'minecraft:oak_log', count: 1 }], feet, t += 30000), null)
+  assert.equal(shared.gatherSpent.log.left, undefined)
+  for (let i = 0; i < 7; i++) assert.equal(spentPlace(shared, 'log', [{ name: 'minecraft:oak_log', count: 1 }], feet, t += 60000), null)
+  assert.ok(spentPlace(shared, 'log', [{ name: 'minecraft:oak_log', count: 1 }], feet, t += 60000))
+})
+
+test('a place left more than two hours ago is watched for the full time again', () => {
+  const { LEFT_KEEP_MS } = require('../src/modes/gather-spent-place')
+  const shared = {}
+  let t = 1000
+  spentPlace(shared, 'log', [], feet, t)
+  for (let i = 0; i < 8; i++) spentPlace(shared, 'log', [], feet, t += 60000)
+  assert.ok(shared.gatherSpent.log.left?.length)
+  t += LEFT_KEEP_MS + 1000
+  assert.equal(spentPlace(shared, 'log', [], feet, t), null)
+  assert.equal(spentPlace(shared, 'log', [], feet, t += 3 * 60000), null)
+  assert.equal(shared.gatherSpent.log.left, undefined)
+})

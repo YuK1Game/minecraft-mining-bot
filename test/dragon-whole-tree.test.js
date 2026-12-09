@@ -45,15 +45,19 @@ test('a request for logs walks through the received open door before searching o
   assert.ok(lines.some(line => line.includes('家のドアから外へ出ました')))
 })
 
-// The expedition over the forest: its step asks for `want` logs, then does "its next work".
-async function expedition (t, { scene = forest, feet = { x: 9887.5, y: 65, z: 10158.5 }, want = 1 } = {}) {
+// The expedition over the forest: its step asks for `want` logs, then does "its next work". `banked`: logs a
+// remembered chest holds; with a dozen the wood reserve is met and one tree is the whole work (wood-reserve.js).
+async function expedition (t, { scene = forest, feet = { x: 9887.5, y: 65, z: 10158.5 }, want = 1, banked = 12 } = {}) {
   const items = [{ slot: 0, name: full('stone_sword'), count: 1, durabilityKnown: true, durabilityRemaining: 89 }, { slot: 1, name: full('stone_pickaxe'), count: 1, durabilityKnown: true, durabilityRemaining: 100 }]
   const dig = createDigWorld({ ...scene, feet }, { items, logs: true, outside: (x, y, z) => within(x, z) ? (y < 63 ? 'stone' : 'air') : null })
   const standing = cells => cells.filter(cell => /_log$/.test(dig.getBlock(cell.x, cell.y, cell.z).name ?? '')).length
   const w = await createWorld(t, {
     getBlock: dig.getBlock,
     live: () => ({ position: dig.ctx.getFeet(), inventory: dig.ctx.runtime.inventory(), heldItem: dig.ctx.runtime.raw().heldItem }),
-    ports: (signal, shared) => ({ ...dig.ctx, shared, cancelled: () => signal.aborted, log: line => w.lines.push(line), goal: undefined }),
+    ports: (signal, shared) => {
+      if (banked > 0) (shared.playerChestMemory ??= { seen: new Map() }).seen.set('9000,64,9000', [{ slot: 0, name: full('oak_log'), count: banked }])
+      return { ...dig.ctx, shared, cancelled: () => signal.aborted, log: line => w.lines.push(line), goal: undefined }
+    },
     step: async ctx => {
       if (dig.count('oak_log') + dig.count('birch_log') < want) { await collect(ctx, 'log'); return { done: false, reason: '原木を集めています。' } }
       w.next ??= { looks: 0, standing: w.tree ? standing(w.tree) : null }
@@ -85,6 +89,30 @@ test('a log taken for the expedition is the first of its tree: the tree is down 
   // Blocking leaves are cleared via tree_access without digging ground around the trunk (user spec 2026-11-27).
   assert.equal(w.dig.getBlock(9884, 65, 10158).boundingBox, 'block', 'the ground under the trunk')
   assert.ok(w.dig.cell().y <= 66, `not on the leaves: ${JSON.stringify(w.dig.cell())}`)
+})
+
+// Live 2026-12-09 19:34-19:47 JST: no log, plank or stick carried or banked, 「stone_pickaxe 2/3 ← stick 0/2 ← planks
+// 0/2 ← log 0/1」, the fourth search for one log that day. With no wood at hand the trees next to the first one are
+// felled on the same trip until a dozen logs are carried (wood-reserve.js); each one whole.
+test('with no wood carried or banked the trip fells the trees next to the first until a dozen logs are carried', async t => {
+  const MORE = /木材の蓄えが原木 (\d+) 個分（目安 12 個）のため、近くの木をもう 1 本伐ります（原木 (\d+) 個・/
+  const w = await expedition(t, { banked: 0 })
+  w.tree = OAK
+  await w.pass(240000, { tickMs: 2000 })
+  const log = w.lines.join('\n')
+  assert.ok(w.next, `the next work was reached\n${log}`)
+  assert.equal(w.next.standing, 0, log)
+  const more = w.said(MORE).map(line => MORE.exec(line).slice(1).map(Number))
+  assert.ok(more.length >= 1 && more.length <= 3, log)
+  assert.equal(more[0][0], 4, 'the oak\'s four logs were the wood at hand')
+  const logs = w.dig.minedNames.filter(name => /_log$/.test(name)).length
+  assert.ok(logs >= 12, `logs carried: ${logs}\n${log}`)
+  assert.equal(w.said(DOWN).length, more.length + 1, log)
+  assert.equal(w.said(LEFT).length, 0, log)
+  assert.equal(w.shared.playerTree, undefined)
+  assert.equal(w.shared.woodReserve, undefined)
+  // Every tree that was begun is down: no log of the trees named in the lines is left standing.
+  assert.ok(w.dig.minedNames.filter(name => !/_log$/.test(name)).every(name => /_leaves$/.test(name)), w.dig.minedNames.join(' '))
 })
 
 // The birch at (9880, 66..72, 10164): seven logs, its leaves from the fifth up. Nothing is dug for it.
