@@ -855,7 +855,20 @@ function createDragonSupplies (ctx) {
     // Gold boots that are owed (none worn or carried, and not waived) are not part of that: the step after the kit
     // would stand on putting them on.
     let leaving = kind === 'nether' && kitCommit.committed(ctx.shared, nowMs)
-    if (leaving && armor?.[0] === 'golden_boots' && !noBoots) { kitCommit.release(ctx.shared); leaving = false }
+    // Back from the tunnel for pickaxes only: the kit carried is committed as after a death there (nether/pick-return.js).
+    if (kind === 'nether' && !leaving && runtime.raw()?.dimension === 'overworld' &&
+        require('./nether/pick-return').backForPicks({ nether: ctx.memory?.nether, accepted: filled[kind] === true, keepInventory: require('./keep-inventory').keepInventoryRule(ctx), items: [...rows(), ...worn()] }) &&
+        kitCommit.reenter(ctx.shared, nowMs)) {
+      leaving = true
+      ctx.log?.(`プレイヤーモード: ツルハシを用意しに戻っただけのため、ネザー用の装備はそろえ直しません（岩に使えるツルハシ・剣・食料 ${NETHER_FOOD_MIN} 個だけ確かめて入り直します。1 時間に 3 回まで）`)
+    }
+    // A kit committed for a way back in (a death, the pickaxes) keeps its commitment while what it still asks is made:
+    // released, the kit after the new pickaxe was judged in full again.
+    const reentry = leaving && ctx.shared.netherKitCommit?.reentry === true
+    if (leaving && armor?.[0] === 'golden_boots' && !noBoots) {
+      if (reentry) return { ...await acquire(armor[0], armor[1]), done: false }
+      kitCommit.release(ctx.shared); leaving = false
+    }
     if (armor && !leaving && !(noBoots && armor[0] === 'golden_boots')) return { ...await acquire(armor[0], armor[1]), done: false }
     // The nether is reached through a tunnel (nether/fortress-tunnel.js): a working pickaxe goes in with the kit. The
     // kit had none, the iron pickaxe broke, and the Bot stood by the nether gate on 「ツルハシを持ち直してから地下通路を
@@ -866,10 +879,11 @@ function createDragonSupplies (ctx) {
     // Working means one the hands take for rock (dig-tool.js): a diamond pickaxe down to the uses kept for obsidian
     // counted, and the kit went in with nothing that digs netherrack (live 2026-12-09 20:24 JST).
     const rockPicks = [...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20))
-    if (kind === 'nether' && (!hasWorkingPick(rockPicks, 'stone') || require('./dig-tool').noPickFor(rockPicks))) { delete filled[kind]; kitCommit.release(ctx.shared); const pick = kitTool('pickaxe', held('iron_ingot')); return { ...await acquire(pick, held(pick) + 1), done: false } }
+    // A tool replaced leaves the accepted kit accepted (`filled`): its arrows and food were not what wore out.
+    if (kind === 'nether' && (!hasWorkingPick(rockPicks, 'stone') || require('./dig-tool').noPickFor(rockPicks))) { if (!reentry) kitCommit.release(ctx.shared); const pick = kitTool('pickaxe', held('iron_ingot')); return { ...await acquire(pick, held(pick) + 1), done: false } }
     // The same for the sword: the one carried went with the pickaxe, and the fights by the gate were taken by hand.
     // Iron when the ingots lie in the bag, else stone (nether/kit-tools.js): the kit does not wait on iron for them.
-    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { delete filled[kind]; kitCommit.release(ctx.shared); const sword = kitTool('sword', held('iron_ingot')); return { ...await acquire(sword, held(sword) + 1), done: false } }
+    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { if (!reentry) kitCommit.release(ctx.shared); const sword = kitTool('sword', held('iron_ingot')); return { ...await acquire(sword, held(sword) + 1), done: false } }
     // Pickaxe uses for the rest of the tunnel to the fortress go in with the kit (nether/tunnel-pick-budget.js); one
     // pickaxe a trip took a walk back through the gate every 120 m. Not waited on past TOPUP_STALL_MS.
     if (kind === 'nether') {
@@ -893,7 +907,6 @@ function createDragonSupplies (ctx) {
       // On a walk to the gate with the kit accepted (`leaving`) only that is done: it needs no step away.
       if (want && (fromBag || !leaving && budget.topUpHere({ feet: ctx.getFeet?.(), origin: ctx.shared.playerHouse?.origin, uses, floor }) && (uses < floor || !stalledNow))) {
         saidOnce(`地下通路の残り約 ${budget.cellsLeft(ctx.memory?.nether)} ブロック分のツルハシを用意します（${want[0]}）。`)
-        delete filled[kind]
         return { ...await acquire(want[0], want[1]), done: false }
       }
     }

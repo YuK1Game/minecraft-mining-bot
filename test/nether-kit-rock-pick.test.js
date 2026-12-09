@@ -68,3 +68,61 @@ test('with the wood and the cobblestone in the bag the stone pickaxes are made w
   const ten = kit([tool('diamond_pickaxe', 300), ...Array.from({ length: 10 }, () => tool('stone_pickaxe', ONE_STONE)), { name: 'oak_log', count: 2 }])
   assert.equal((await ten.s.prepare('nether')).done, true)
 })
+
+// Live 2026-12-09 23:29-23:38 JST: 32 m short of the fortress the stone pickaxes were gone and the Bot came out through
+// the gate. In the bag: the diamond pickaxe at 273, a stone sword, 8 cooked cod, no arrow, 73 cobblestone, 2 sticks, 3
+// planks, a crafting table, 65 gold nuggets. The kit accepted at 23:05 (`dragonKitFilled.nether`) was judged again from
+// its first line.
+const { backForPicks, BEGUN } = require('../src/modes/nether/pick-return')
+const kitCommit = require('../src/modes/nether/kit-commit')
+const dugTunnel = () => ({ ...nether(), fortressTunnel: { goal: { x: 1960, z: 2104 }, dug: Array.from({ length: 600 }, (_, i) => `1960,114,${1470 + i}`) } })
+
+test('back for pickaxes: a tunnel begun, a kit accepted before, items kept on a death, and no pickaxe for rock', () => {
+  const bag = [{ ...tool('minecraft:diamond_pickaxe', 273), slot: 1 }, { ...tool('minecraft:stone_sword', 72), slot: 33 }]
+  const yes = { nether: dugTunnel(), accepted: true, keepInventory: true, items: bag }
+  assert.equal(backForPicks(yes), true)
+  assert.equal(backForPicks({ ...yes, keepInventory: false }), false, 'a death would cost the kit')
+  assert.equal(backForPicks({ ...yes, accepted: false }), false, 'no kit was accepted yet')
+  assert.equal(backForPicks({ ...yes, items: [...bag, { ...tool('minecraft:stone_pickaxe', 40), slot: 2 }] }), false, 'a pickaxe for rock is carried')
+  assert.equal(backForPicks({ ...yes, items: [{ slot: 1, name: 'minecraft:diamond_pickaxe', count: 1, durabilityKnown: false }] }), false, 'wear not received')
+  assert.equal(backForPicks({ ...yes, nether: nether() }), false, 'the tunnel has not left the gate (' + BEGUN + ' cells)')
+  assert.equal(backForPicks({ ...yes, nether: { ...dugTunnel(), fortress: { x: 1960, y: 60, z: 2100 } } }), false, 'the fortress is found')
+  assert.equal(backForPicks({ ...yes, items: null }), false)
+})
+
+test('back for pickaxes the kit is not judged again: a pickaxe is asked, then the Bot goes in with 8 food and no arrows', async () => {
+  const keep = { host: () => ({ meta: { startGame: { gamerules: [{ name: 'keepInventory', value: true }] } } }) }
+  const make = (picks, shared) => {
+    const items = [{ name: 'golden_boots', count: 1 }, tool('stone_sword', 72), { name: 'bow', count: 1 }, { name: 'flint_and_steel', count: 1 },
+      { name: 'cooked_cod', count: 8 }, { name: 'cobblestone', count: 73 }, { name: 'crafting_table', count: 1 }, ...picks].map((item, slot) => ({ ...item, slot, name: 'minecraft:' + item.name }))
+    const lines = [], needs = []
+    const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), ...keep, inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: ['iron_helmet', 'iron_chestplate', 'iron_leggings'].map(n => ({ name: 'minecraft:' + n, count: 1 })) }) },
+      getBlock: () => null, cancelled: () => false, getFeet: () => GATE, shared, now: () => 1e9, memory: { early: {}, nether: dugTunnel() }, log: line => lines.push(line), judge: { need: (name, have, target) => { needs.push([name, target]) } } }
+    return { s: createDragonSupplies(ctx), lines, needs }
+  }
+  const shared = { playerChestMemory: { seen: new Map() }, playerHouse: { origin: HOUSE }, dragonKitFilled: { nether: true } }
+  // First look: only the diamond pickaxe at its kept uses. The kit is committed and a stone pickaxe asked.
+  const first = make([tool('diamond_pickaxe', 273)], shared)
+  assert.notEqual((await first.s.prepare('nether').catch(error => ({ error }))).done, true)
+  assert.equal(first.lines.filter(line => /ツルハシを用意しに戻っただけのため、ネザー用の装備はそろえ直しません/.test(line)).length, 1, first.lines.join('\n'))
+  assert.deepEqual(first.needs.map(([name]) => name).filter(name => name !== 'stone_pickaxe' && name !== 'cobblestone' && name !== 'stick' && name !== 'planks' && name !== 'log' && name !== 'crafting_table'), [], JSON.stringify(first.needs))
+  assert.equal(asked(first.needs, 'stone_pickaxe')[0], 1)
+  assert.equal(kitCommit.committed(shared, 1e9), true, 'the commitment stays while the pickaxe is made')
+  assert.equal(shared.dragonKitFilled.nether, true)
+  // With pickaxes for the 600 cells left made, the Bot goes: food 8 of 32 and no arrow are not asked.
+  const then = make([tool('diamond_pickaxe', 273), ...Array.from({ length: 10 }, () => tool('stone_pickaxe', ONE_STONE))], shared)
+  const out = await then.s.prepare('nether')
+  assert.equal(out.done, true, JSON.stringify(then.needs) + then.lines.join('\n'))
+  assert.match(out.reason, /出発を決めた装備のまま/)
+  assert.deepEqual(then.needs, [])
+
+  // Without keepInventory the kit is judged in full as before.
+  const plain = { playerChestMemory: { seen: new Map() }, playerHouse: { origin: HOUSE }, dragonKitFilled: { nether: true } }
+  const items = [{ name: 'golden_boots', count: 1 }, tool('stone_sword', 72), { name: 'cooked_cod', count: 8 }, { name: 'cobblestone', count: 73 }, tool('diamond_pickaxe', 273)].map((item, slot) => ({ ...item, slot, name: 'minecraft:' + item.name }))
+  const said = []
+  const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: [] }) },
+    getBlock: () => null, cancelled: () => false, getFeet: () => GATE, shared: plain, now: () => 1e9, memory: { early: {}, nether: dugTunnel() }, log: line => said.push(line), judge: { need: () => {} } }
+  await createDragonSupplies(ctx).prepare('nether').catch(error => ({ error }))
+  assert.equal(kitCommit.committed(plain, 1e9), false)
+  assert.equal(said.some(line => /そろえ直しません/.test(line)), false)
+})

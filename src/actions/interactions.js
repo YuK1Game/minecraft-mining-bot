@@ -169,7 +169,8 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
     for (const player of players.values()) if (overlapsPlayer(target, player.position, true)) throw new Error('他のプレイヤーに重なる可能性があります。')
     const supportPosition = { x: target.x, y: target.y - 1, z: target.z }
     const support = world.getBlock(supportPosition.x, supportPosition.y, supportPosition.z)
-    if (!placementSupportOk(support)) throw new Error('設置先の下に安全な通常の地面ブロックが必要です。')
+    // A crafting table or furnace also goes on leaves, logs and the nether's rock (station-floor.js).
+    if (!placementSupportOk(support) && !require('./station-floor').stationFloorOk(expectedBlock, support)) throw new Error('設置先の下に安全な通常の地面ブロックが必要です。')
     for (const offset of FACE) {
       const neighbour = world.getBlock(target.x + offset.x, target.y + offset.y, target.z + offset.z)
       // A placed block takes no support away: sand or gravel beside or above
