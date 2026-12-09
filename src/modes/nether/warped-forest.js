@@ -71,7 +71,8 @@ function biomeReport (ctx, now = Date.now()) {
   if (stats.biomeColumns + stats.biomeErrors < 16) return null
   said[dim] = now
   const seen = Object.entries(KNOWN).map(([id, name]) => { let n = 0; try { n = world.biomeColumns?.(Number(id))?.length ?? 0 } catch { n = 0 } return [name, n] }).filter(([, n]) => n > 0).map(([name, n]) => `${name} ${n}`)
-  const text = `受信したチャンクのバイオームを ${stats.biomeColumns} 列読みました（読めなかった列 ${stats.biomeErrors}・${seen.length ? seen.join('、') : '名前を知っているバイオームなし'}）`
+  // One column holds several biomes, so the counts add up to more than the columns (541 columns: 541, 108, 43 and 139).
+  const text = `受信したチャンクのバイオームを ${stats.biomeColumns} 列読みました（読めなかった列 ${stats.biomeErrors}・そのバイオームがある列の数は ${seen.length ? seen.join('、') : '名前を知っているものなし'}）`
   ctx.log?.(`プレイヤーモード: ${text}`)
   return text
 }

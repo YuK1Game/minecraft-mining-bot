@@ -278,3 +278,38 @@ test('a diamond pickaxe keeps its last uses for obsidian: rock is not dug with i
   assert.equal(digTool([diamond(PREMIUM_KEEP + 200)], 'minecraft:deepslate')?.name, 'minecraft:diamond_pickaxe')
   assert.equal(diggerWanted([diamond(PREMIUM_KEEP)], name => ({ cobblestone: 10, planks: 2 })[name] ?? 0), 'make')
 })
+
+// Live 2026-12-09 23:29:51 JST, (1960, 68, 2072): 32 m from the fortress (about 80 cells) the ten stone pickaxes were worn
+// out, the diamond one stood at 273 uses, and the Bot walked 600 m back to the gate for pickaxes.
+test('a job that names the few cells it has left may finish them with the kept uses of a diamond pickaxe, down to 100', () => {
+  const { digTool, noPickFor, premiumSpent, finishWith, onLeave, PREMIUM_KEEP, LAST_KEEP, LEAVE_MS } = require('../src/modes/dig-tool')
+  const diamond = left => ({ slot: 3, name: 'minecraft:diamond_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: left, maxDurability: 1561 })
+  const stone = left => ({ slot: 5, name: 'minecraft:stone_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: left, maxDurability: 131 })
+  try {
+    assert.equal(digTool([diamond(273)], 'minecraft:netherrack'), null)
+    assert.equal(noPickFor([diamond(273)], 'minecraft:netherrack'), true)
+    // 96 cells left: 273 - 100 opens them.
+    finishWith(96)
+    assert.equal(digTool([diamond(273)], 'minecraft:netherrack')?.name, 'minecraft:diamond_pickaxe')
+    assert.equal(noPickFor([diamond(273)], 'minecraft:netherrack'), false)
+    assert.equal(premiumSpent(diamond(273)), false)
+    assert.equal(onLeave([diamond(273)])?.slot, 3)
+    // A stone pickaxe still carried digs first, and a diamond one above its kept uses is not on leave.
+    assert.equal(digTool([diamond(273), stone(40)], 'minecraft:netherrack')?.name, 'minecraft:stone_pickaxe')
+    assert.equal(onLeave([diamond(PREMIUM_KEEP + 50)]), null)
+    // As the cells are opened both numbers fall together; the kept 100 are never passed.
+    finishWith(10)
+    assert.equal(digTool([diamond(LAST_KEEP + 10)], 'minecraft:netherrack')?.name, 'minecraft:diamond_pickaxe')
+    assert.equal(digTool([diamond(LAST_KEEP + 9)], 'minecraft:netherrack'), null)
+    // More cells than the uses above 100: nothing changes, the pickaxes are fetched.
+    finishWith(174)
+    assert.equal(digTool([diamond(273)], 'minecraft:netherrack'), null)
+    // The leave runs out when the job stops naming it, and a job with nothing left gives it back.
+    finishWith(96, Date.now() - LEAVE_MS - 1)
+    assert.equal(digTool([diamond(273)], 'minecraft:netherrack'), null)
+    finishWith(96); finishWith(0)
+    assert.equal(digTool([diamond(273)], 'minecraft:netherrack'), null)
+    // Obsidian is the diamond pickaxe's own work with or without it.
+    assert.equal(digTool([diamond(60)], 'minecraft:obsidian')?.name, 'minecraft:diamond_pickaxe')
+  } finally { finishWith(0) }
+})

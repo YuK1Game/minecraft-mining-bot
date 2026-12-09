@@ -105,11 +105,11 @@ test('what the biome reader took in is said once an hour, with the biomes it kno
   const ctx = { shared: {}, log: line => lines.push(line), runtime: { host: () => ({ world: { stats: () => stats, biomeColumns: id => new Array(counts[id] ?? 0).fill({ x: 0, z: 0 }) } }) } }
   assert.equal(biomeReport(ctx, 1000), null, 'too few columns yet')
   stats = { biomeColumns: 289, biomeErrors: 2 }
-  assert.match(biomeReport(ctx, 2000), /289 列読みました（読めなかった列 2・沼地 40、川 3）/)
+  assert.match(biomeReport(ctx, 2000), /289 列読みました（読めなかった列 2・そのバイオームがある列の数は 沼地 40、川 3）/)
   assert.equal(biomeReport(ctx, 2000 + REPORT_MS - 1), null)
   assert.equal(lines.length, 1)
   stats = { biomeColumns: 0, biomeErrors: 300 }; counts[6] = 0; counts[7] = 0
-  assert.match(biomeReport(ctx, 2000 + REPORT_MS), /0 列読みました（読めなかった列 300・名前を知っているバイオームなし）/)
+  assert.match(biomeReport(ctx, 2000 + REPORT_MS), /0 列読みました（読めなかった列 300・そのバイオームがある列の数は 名前を知っているものなし）/)
   // Each dimension has its own hour: through the gate the nether's columns are said at once.
   let dim = 'overworld'
   const two = { shared: { biomeReportAt: 5 }, log () {}, runtime: { raw: () => ({ dimension: dim }), host: () => ({ world: { stats: () => ({ biomeColumns: 200, biomeErrors: 0 }), biomeColumns: id => id === 180 && dim === 'nether' ? [{ x: 1, z: 1 }] : [] } }) } }

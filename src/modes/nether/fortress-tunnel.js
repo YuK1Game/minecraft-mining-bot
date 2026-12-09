@@ -18,12 +18,13 @@
 // BLOCK_MS. The tunnel stays dug, so the next trip walks it.
 const { key, cellIssue, checkStep, stepCells, isAir, LAVA } = require('./tunnel-cells')
 const { findPath, REACH, BUDGET } = require('./tunnel-path')
-const { noPickFor, premiumSpent } = require('../dig-tool')
+const { noPickFor, premiumSpent, digTool, finishWith, onLeave, LAST_KEEP } = require('../dig-tool')
 
 const TUNNEL_Y = 114 // feet; the bedrock roof begins at Y123
 const FORTRESS_Y = 60 // feet, where the fortress has not been seen (its pieces lie between Y48 and Y70)
 const NEAR_M = 64 // from here the tunnel goes down to the fortress's height
 const ARRIVE_M = 4
+const FINISH_SPARE = 16 // cells over the straight count (a turn round lava, gold ore beside the way) for dig-tool.js `finishWith`
 const OUT_ABOVE = 12 // out in the open this little above the fortress's height, the tunnel has done its part
 const DIG_TRIES = 4
 const WALK_TRIES = 4
@@ -99,6 +100,10 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   // 400 m dug in ten minutes counted as a stall, said twice (live 2026-12-09 23:16 and 23:24 JST, a block every 1.5 s).
   ctx.goal?.mark?.(`tunnel:${goal.x},${goal.z}`, flat)
   const level = levelOf(nether, goal, flat)
+  // The cells left to open, said to the hands on every step: with that few left a diamond pickaxe's kept uses may
+  // finish the tunnel when the stone ones are gone (dig-tool.js `finishWith`).
+  const toOpen = Math.ceil(2 * flat + Math.abs(at.y - level) + Math.abs(level - levelOf(nether, goal, 0))) + FINISH_SPARE
+  finishWith(toOpen)
   if (near && (flat <= ARRIVE_M && Math.abs(at.y - level) <= 2 || at.y <= level + OUT_ABOVE && emerged(getBlock, at, dug))) {
     plan.done = true
     delete plan.path
@@ -183,6 +188,11 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
       const line = `岩に使えるツルハシがなくなったため、地上へ戻って用意します（要塞まで約 ${Math.round(flat)}m${kept ? `・${kept.name.replace(/^minecraft:/, '')} の残り ${kept.durabilityRemaining} 回は黒曜石と鉱石のために残します` : ''}）`
       ctx.log?.('プレイヤーモード: ' + line)
       return pending(line)
+    }
+    const last = onLeave(bag)
+    if (last && plan.finishSaid !== true && digTool(bag, getBlock(p.x, p.y, p.z)?.name)?.slot === last.slot) {
+      plan.finishSaid = true
+      ctx.log?.(`プレイヤーモード: 石のツルハシがなくなったため、地下通路の残り約 ${toOpen - FINISH_SPARE} マスは ${last.name.replace(/^minecraft:/, '')}（残り ${last.durabilityRemaining} 回）で掘り切ります（黒曜石と鉱石のために ${LAST_KEEP} 回は残します）`)
     }
     // The pickaxe is taken in hand before the check, as every other dig does (player-climb.js, player-pit.js): checked
     // with the bow still held after a ghast, each cell answered 「適切なツルハシの装備を確認できません」 and the tunnel

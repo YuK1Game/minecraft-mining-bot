@@ -69,6 +69,14 @@ test('the tunnel left shrinks with the dug cells nearest the goal', () => {
   assert.deepEqual(pickWanted(near, [pick('iron_pickaxe', 235), pick('stone_pickaxe', 131)], { diamonds: 0 }), null)
 })
 
+// Live 2026-12-09 23:29 JST: the stairs down had reached (1960, 68, 2072), 32 m from the guess. Counted up to Y114 and
+// down again that was 164 cells; it is 72.
+test('on the stairs down by the fortress only the height still left is counted', () => {
+  const end = live(); end.fortressTunnel.dug.push('1960,68,2072')
+  assert.equal(cellsLeft(end), 2 * 32 + 8)
+  assert.deepEqual(pickWanted(end, [pick('stone_pickaxe', 131)], { diamonds: 0 }), null)
+})
+
 test('banked counts every remembered chest', () => {
   const shared = { playerChestMemory: { seen: new Map([['1,2,3', [{ name: 'minecraft:diamond', count: 12 }, null]], ['4,5,6', [{ name: 'minecraft:diamond', count: 1 }]]]) } }
   assert.equal(banked(shared, 'diamond'), 13)

@@ -22,8 +22,21 @@ const ROCK = Object.freeze({ kind: 'dig', tool: 'pickaxe', needs: 'pickaxe', tie
 const DISPOSABLE_MAX_TIER = 3
 const PREMIUM_TIER = 4, PREMIUM_KEEP = 300
 const PREMIUM = /^minecraft:(?:diamond|netherite)_pickaxe$/
+// The end of a job may take the kept uses down to LAST_KEEP. A job that knows how many cells it still has to open
+// says so on each of its steps (`finishWith`); while it says so, a diamond pickaxe that opens them all and still
+// keeps LAST_KEEP digs rock. The hands choose the tool in many places (player-scaffold-ports.js), so the leave is
+// held here and runs out LEAVE_MS after the job last named it.
+// Live 2026-12-09 23:29:51 JST: the fortress tunnel stopped 32 m from its end (about 80 cells) with the ten stone
+// pickaxes worn out and a diamond one at 273 uses, 「岩に使えるツルハシがなくなったため、地上へ戻って用意します」, and
+// the Bot walked 600 m back to the gate.
+const LAST_KEEP = 100, LEAVE_MS = 10000
+let leave = null
+function finishWith (cells, now = Date.now()) { leave = Number.isFinite(cells) && cells > 0 ? { cells: Math.ceil(cells), until: now + LEAVE_MS } : null }
+const keptOf = (item, now = Date.now()) => leave && now < leave.until && item.durabilityRemaining - LAST_KEEP >= leave.cells ? LAST_KEEP : PREMIUM_KEEP
 // A diamond or netherite pickaxe down to its kept uses (or of unreceived wear) for a block a lesser one mines.
-const premiumSpent = item => PREMIUM.test(item?.name ?? '') && !(item.durabilityKnown === true && Number.isFinite(item.durabilityRemaining) && item.durabilityRemaining > PREMIUM_KEEP)
+const premiumSpent = item => PREMIUM.test(item?.name ?? '') && !(item.durabilityKnown === true && Number.isFinite(item.durabilityRemaining) && item.durabilityRemaining > keptOf(item))
+// The diamond or netherite pickaxe that digs rock only by that leave (at or under PREMIUM_KEEP and not spent now).
+const onLeave = items => (Array.isArray(items) ? items : []).find(item => PREMIUM.test(item?.name ?? '') && item.count > 0 && item.durabilityKnown === true && item.durabilityRemaining <= PREMIUM_KEEP && !premiumSpent(item)) ?? null
 // The only pickaxe that digs rock is a diamond or netherite one: its uses go on rock until a stone one is made.
 const premiumRock = items => { const now = digTool(items, null, null, { premium: true }); return !!now && now.tier >= PREMIUM_TIER }
 const KEEP = { reserveMinUses: 2, disposableMaxTier: DISPOSABLE_MAX_TIER }
@@ -94,4 +107,4 @@ function isSpentPickaxe (item) {
   return tool?.kind === 'pickaxe' && tool.reason === 'DURABILITY_RESERVE'
 }
 
-module.exports = { digTool, toolNeeded, diggerWanted, isSpentPickaxe, premiumSpent, premiumRock, noPickFor, DISPOSABLE_MAX_TIER, PREMIUM_KEEP }
+module.exports = { digTool, toolNeeded, diggerWanted, isSpentPickaxe, premiumSpent, premiumRock, noPickFor, finishWith, onLeave, DISPOSABLE_MAX_TIER, PREMIUM_KEEP, LAST_KEEP, LEAVE_MS }

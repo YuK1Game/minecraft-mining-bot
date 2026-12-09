@@ -9,7 +9,7 @@
 // Before going in, the kit now carries pickaxe uses for the rest of the tunnel: a diamond pickaxe when three
 // diamonds are carried or banked (1,561 uses, it is also the end kit's pickaxe), else a few stone pickaxes.
 const { toolOf } = require('../../quarry/quarry-rules')
-const { TUNNEL_Y, FORTRESS_Y } = require('./fortress-tunnel')
+const { TUNNEL_Y, FORTRESS_Y, NEAR_M } = require('./fortress-tunnel')
 
 // A diamond or netherite pickaxe gives the tunnel only the uses above the ones the hands keep for obsidian and ore
 // (dig-tool.js PREMIUM_KEEP). Counted down to ten, a diamond one at 345 was 335 uses in the budget and 45 in the
@@ -36,6 +36,9 @@ function cellsLeft (nether) {
   const dug = (plan?.dug ?? []).map(cellOf).filter(Boolean).sort((a, b) => flat(a) - flat(b))
   const from = dug[0] ?? nether.gate
   if (!from || ![from.x, from.y, from.z].every(Number.isFinite)) return 0
+  // Within NEAR_M the tunnel is on its stairs down already: only the height still left to the fortress's counts. Counted
+  // up to TUNNEL_Y and down again, the end at (1960, 68, 2072) was 164 cells for the 72 it has (live 2026-12-09 23:29 JST).
+  if (flat(from) <= NEAR_M) return Math.max(0, 2 * flat(from) + Math.abs(from.y - FORTRESS_Y))
   const up = Math.abs(TUNNEL_Y - from.y), down = Math.max(0, TUNNEL_Y - FORTRESS_Y)
   return Math.max(0, 2 * flat(from) + up + down)
 }

@@ -323,3 +323,35 @@ test('with no pickaxe the hands take for rock, the tunnel sends the Bot back for
   assert.match(next.reason, /要塞へ向かう地下通路を掘ります/)
   assert.equal(nether.returning, undefined)
 })
+
+// Live 2026-12-09 23:29:51 JST: 「岩に使えるツルハシがなくなったため、地上へ戻って用意します（要塞まで約 32m・diamond_pickaxe
+// の残り 273 回は黒曜石と鉱石のために残します）」 at (1960, 68, 2072), and a walk of 600 m back to the gate.
+test('with the stone pickaxes gone a few cells from the end, the tunnel is finished with the diamond pickaxe and says so once', async () => {
+  const { digTool, finishWith, LAST_KEEP } = require('../src/modes/dig-tool')
+  const w = world({ '0,68,568': air, '0,69,568': air })
+  const row = (slot, name, left) => ({ slot, name: 'minecraft:' + name, count: 1, durabilityKnown: true, durabilityRemaining: left })
+  const bag = [row(0, 'diamond_pickaxe', 273), { slot: 1, name: 'minecraft:cobblestone', count: 64 }]
+  // The cell the Bot stands in is one of its own tunnel.
+  const nether = { fortressTunnel: { v: PLAN_V, goal: { x: 0, z: 600 }, dug: ['0,68,568'] } }, said = []
+  // The hands as they are: the pickaxe is the one dig-tool.js chooses, and each cell opened is one use.
+  const ctx = { getBlock: w.getBlock, log: line => said.push(line), runtime: { inventory: () => ({ items: bag }) },
+    hands: { canMine: p => !!digTool(bag, w.getBlock(p.x, p.y, p.z).name), pick: async p => !!digTool(bag, w.getBlock(p.x, p.y, p.z).name),
+      mine: async p => { if (!digTool(bag, w.getBlock(p.x, p.y, p.z).name)) return false; bag[0].durabilityRemaining--; w.set.set(`${p.x},${p.y},${p.z}`, air); return true } } }
+  let feet = { x: 0, y: 68, z: 568 }
+  try {
+    let ended = false
+    for (let i = 0; i < 200 && !ended; i++) ended = await tunnelStep(ctx, nether, feet, { x: 0, z: 600 }, { pending, walk: async p => { feet = { ...p }; return true }, recordStep: () => {} }) === null
+    assert.equal(nether.returning, undefined, said.join('\n'))
+    assert.equal(ended, true, JSON.stringify(feet) + '\n' + said.join('\n'))
+    assert.equal(nether.fortressTunnel.walled, undefined)
+    assert.equal(said.filter(line => /石のツルハシがなくなったため、地下通路の残り約 72 マスは diamond_pickaxe（残り 273 回）で掘り切ります（黒曜石と鉱石のために 100 回は残します）/.test(line)).length, 1, said.join('\n'))
+    assert.ok(bag[0].durabilityRemaining >= LAST_KEEP && bag[0].durabilityRemaining < 273, String(bag[0].durabilityRemaining))
+
+    // The same pickaxe 120 m out (256 cells) is not enough: the Bot goes back for pickaxes as before.
+    const far = world({ '0,114,480': air, '0,115,480': air }), other = {}
+    bag[0].durabilityRemaining = 273
+    const out = await tunnelStep({ ...ctx, getBlock: far.getBlock }, other, { x: 0, y: 114, z: 480 }, { x: 0, z: 600 }, { pending, walk: async () => true, recordStep: () => {} })
+    assert.match(out.reason, /岩に使えるツルハシがなくなったため、地上へ戻って用意します（要塞まで約 120m/)
+    assert.equal(other.returning, 'supplies')
+  } finally { finishWith(0) }
+})
