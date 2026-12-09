@@ -80,7 +80,7 @@ function standpoints (getBlock, feet, destination) {
   return found.sort((a, b) => a.score - b.score)
 }
 
-function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb = null, wet = () => false, dry = null, build, log = () => {}, now = Date.now, restMs = REST_MS } = {}) {
+function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb = null, wet = () => false, dry = null, onWet = () => {}, build, log = () => {}, now = Date.now, restMs = REST_MS } = {}) {
   let rested = null, dried = []
   const cellOf = feet => `${Math.floor(feet.x)},${Math.floor(feet.y + 0.001)},${Math.floor(feet.z)}`
   const movedFrom = start => { const feet = getFeet(); return !!feet && Math.hypot(feet.x - start.x, feet.y - start.y, feet.z - start.z) >= MOVED_M }
@@ -93,6 +93,8 @@ function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb =
     // A body in water (or reaching into it from the edge) leaves the water first: nothing is dug or stacked from there.
     if (typeof dry === 'function' && wet() === true) {
       log('長距離移動: 歩く道がなく水に入っているため、先に水から上がります')
+      // The trip's own walk led into water: later plans keep out of water for a while (travel-relay-planner.js).
+      try { onWet() } catch {}
       let out = null
       try { out = await dry(aborted) } catch (error) { out = { ok: false, reason: String(error?.message ?? error).slice(0, 80) } }
       if (wet() === true && !movedFrom(start)) return fail(`DETOUR_WET:${String(out?.reason ?? '').slice(0, 40)}`)

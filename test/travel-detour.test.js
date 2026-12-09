@@ -165,3 +165,14 @@ test('on a floating ledge the detour first goes down the own pillar (planned by 
   assert.deepEqual(went, { ok: true, code: 'DETOUR_DESCENDED' })
   assert.ok(state.feet.y <= 2, JSON.stringify(state.feet))
 })
+
+// Live 2026-12-09 22:55 JST: out of the pond, the trip home walked back into it; a walk that led into water now tells
+// the caller (mode-runtime sets shared.waterTroubleAt, and the relay planner keeps out of water for an hour).
+test('a trip walk that led into water calls onWet before the water exit', async () => {
+  const state = { feet: { x: 1.5, y: 77, z: 0.5 }, wet: true, wets: 0 }
+  const detour = createTravelDetour({ getFeet: () => state.feet, getBlock: step, wet: () => state.wet, dry: async () => { state.wet = false; return { ok: true } }, onWet: () => { state.wets++ }, build: async () => ({ ok: true }) })
+  assert.deepEqual(await detour({ x: 1, z: 200 }), { ok: true, code: 'DETOUR_DRIED' })
+  assert.equal(state.wets, 1)
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/modes/mode-runtime.js'), 'utf8')
+  assert.match(src, /onWet: \(\) => \{ shared\.waterTroubleAt = Date\.now\(\) \}/)
+})
