@@ -29,3 +29,22 @@ test('a plant reached but refused by the preview twice is left for five minutes 
   assert.equal(started.length, 1)
   assert.equal(state.harvestMiss[`${plant.x},${plant.y},${plant.z}`], undefined, 'a dig sent clears the misses')
 })
+
+// Live 2026-12-09 13:29-13:34 JST: the seed use threw 「対象の上面が見えていません」 from a stand below the plot, out of the
+// step (STEP_THREW), for five minutes. A refused use is a miss of that plot.
+test('a seed use the hand refuses is a miss of the plot, not a thrown step', async () => {
+  const { tend } = require('../src/modes/dragon-early-food')
+  const plot = { x: 5, y: 76, z: 5 }, logs = []
+  const getBlock = (x, y, z) => y === plot.y ? { known: true, name: 'minecraft:farmland' } : { known: true, name: 'minecraft:air' }
+  const items = [{ slot: 3, name: 'minecraft:wheat_seeds', count: 4 }]
+  const ctx = {
+    getBlock, getFeet: () => ({ x: 6.5, y: 76, z: 6.5 }), cancelled: () => false, log: line => logs.push(line),
+    hands: { approach: async () => true }, runtime: { inventory: () => ({ items }) },
+    operations: { inventory: { equip: async slot => ({ phase: 'completed', slot }) }, interactions: { useDragonItem: async () => { throw Error('対象の上面が見えていません。') } } }
+  }
+  const state = { plots: [plot] }
+  assert.match((await tend(ctx, items, plot, state)).reason, /立ち位置/)
+  assert.equal(await tend(ctx, items, plot, state), null, 'the second miss lets the plot rest')
+  assert.equal(await tend(ctx, items, plot, state), null)
+  assert.ok(logs.some(line => /種をまけません（対象の上面が見えていません/.test(line)))
+})

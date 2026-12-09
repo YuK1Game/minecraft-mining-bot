@@ -104,12 +104,18 @@ async function tend (ctx, items, origin, state) {
   const approached = await ctx.hands.approach(plot.at, 3)
   if (ctx.cancelled()) return pending('畑の作業を中断しました。')
   if (!approached) return missPlant(ctx, state, plot.at) ? null : pending('本拠点の畑へ近づきます。', failed('FARM_UNREACHED'))
-  if (state.harvestMiss) delete state.harvestMiss[key(plot.at)]
   const equip = await ctx.operations.inventory.equip(tool.slot)
   if (!equip || !['completed', 'unchanged', 'already_selected'].includes(equip.phase) || ctx.cancelled()) return pending('農具を持ち替えています。')
   const slot = ctx.runtime.inventory()?.items?.find(item => item.slot === equip.slot && item.name === name && item.count > 0)?.slot
   if (slot == null) return pending('農具の装備確認を待ちます。')
-  await ctx.operations.interactions.useDragonItem({ item: name, position: plot.at, slot })
+  // A plan the hand refuses (「対象の上面が見えていません」 from a stand below the plot) counts as a miss of that plot:
+  // thrown out of the step it held the Bot 5 minutes by the farm with STEP_THREW (live 2026-12-09 13:29-13:34 JST,
+  // feet (15325.5, 76, 11501.4)), and no other plot or food source was tried.
+  try { await ctx.operations.interactions.useDragonItem({ item: name, position: plot.at, slot }) } catch (error) {
+    ctx.log?.(`プレイヤーモード: 畑 (${plot.at.x}, ${plot.at.y}, ${plot.at.z}) に${ready ? '種をまけません' : '鍬を使えません'}（${String(error?.message ?? error).slice(0, 60)}）`)
+    return missPlant(ctx, state, plot.at) ? null : pending('畑の作業の立ち位置を変えます。')
+  }
+  if (state.harvestMiss) delete state.harvestMiss[key(plot.at)]
   return pending(ready ? '種をまき、作物の出現を確認します。' : '耕した畑のブロック更新を待ちます。')
 }
 
@@ -363,4 +369,4 @@ async function provisionFood (ctx, wanted = 32) {
   return pending('畑の成長を待ちながら、周囲の食料源を探します。')
 }
 
-module.exports = { provisionFood, farmSites, PROVISIONS, harvest, missedPlant }
+module.exports = { provisionFood, farmSites, PROVISIONS, harvest, missedPlant, tend }
