@@ -157,3 +157,47 @@ test('no cover near: two blocks are laid toward the archer and the line of fire 
   assert.equal(cover.status().last.code, 'WALLED')
   assert.match(logs.at(-1), /間にブロックを 2 個置きました（射線が切れました）/)
 })
+
+// Live 2026-12-09 19:11:44-19:12:31 JST, nether (1951, 67, 1517) over lava: a ghast shot the Bot from 16 to 0 while no
+// cover cell was near (flyer: the wall was never laid) and every walk to a cover cell was refused.
+function walled ({ hostile, walk, flat = terrain({ wall: false }) }) {
+  const laid = new Set()
+  const getBlock = (x, y, z) => laid.has(`${x},${y},${z}`) ? { known: true, name: 'minecraft:cobblestone', boundingBox: 'block' } : flat(x, y, z)
+  let time = 100000
+  const logs = [], placed = []
+  const shared = { playerWanted: true, recentDamageNoPrimary: { at: time - 1000 } }
+  const sleep = async ms => { time += ms }
+  const cover = createPlayerCover({
+    getMode: () => 'player', shared, log: text => logs.push(text), now: () => time, sleep, owner: createControlOwner({ shared, now: () => time, fight: () => null, sleep }),
+    agent: { running: () => false, stop () {} },
+    getState: () => ({ health: 9, position: { ...eye }, inventory: { items: [{ name: 'minecraft:stone_sword', count: 1 }, { name: 'minecraft:netherrack', count: 20 }] } }),
+    hostiles: () => [hostile], ...real(getBlock),
+    walk: walk ?? (async () => assert.fail('no walk')),
+    place: async cell => { placed.push(cell); laid.add(`${cell.x},${cell.y},${cell.z}`); return true }
+  })
+  return { cover, logs, placed }
+}
+const ghast = (x, y = 65) => ({ entityType: 'minecraft:ghast', hostile: true, position: { x, y, z: 0.5 } })
+
+test('a ghast with no cover cell near: the wall is laid toward it too', async () => {
+  const { cover, logs, placed } = walled({ hostile: ghast(-12.5) })
+  await cover.tick()
+  assert.deepEqual(placed.slice(0, 2), [{ x: -1, y: 64, z: 0 }, { x: -1, y: 65, z: 0 }])
+  assert.match(logs.at(-1), /ghast（13\.\dm）の射線から外れられる場所がないため、間にブロックを \d 個置きました/)
+})
+
+test('a ghast high over the feet gets a third block on its side', async () => {
+  const { cover, placed } = walled({ hostile: ghast(-12.5, 70) })
+  await cover.tick()
+  assert.deepEqual(placed, [{ x: -1, y: 64, z: 0 }, { x: -1, y: 65, z: 0 }, { x: -1, y: 66, z: 0 }])
+})
+
+test('every walk to a cover cell refused: the wall is laid from where the Bot stands', async () => {
+  const tried = []
+  const { cover, logs, placed } = walled({ hostile: skeleton(-10.5, 0.5), flat: terrain(), walk: async target => { tried.push(target); return false } })
+  assert.equal(await cover.tick(), true)
+  assert.ok(tried.length >= 1)
+  assert.deepEqual(placed, [{ x: -1, y: 64, z: 0 }, { x: -1, y: 65, z: 0 }])
+  assert.ok(logs.some(line => /射線から外れる場所へ歩けませんでした/.test(line)))
+  assert.match(logs.at(-1), /間にブロックを 2 個置きました（射線が切れました）/)
+})

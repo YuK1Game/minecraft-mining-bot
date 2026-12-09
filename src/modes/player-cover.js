@@ -40,6 +40,7 @@ const { blocked: blockedResult, interrupted, completed, failed } = require('./re
 
 const ARCHER = /^minecraft:(?:skeleton|stray|bogged|pillager|witch|blaze|ghast)$/
 const FLYER = /^minecraft:(?:ghast|blaze)$/
+const FLYER_HIGH = 2.5
 // A witch throws potions from close by, so it counts from sword reach (3 m).
 const nearOf = actor => String(actor?.entityType ?? '') === 'minecraft:witch' ? 3 : NEAR_M
 // Ghasts fire from beyond 20 m over open nether terrain.
@@ -110,16 +111,28 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
 
   // The body's two cells beside the feet on the archer's side (the longer axis toward it), body cell first so the head
   // cell has a block under it. Returns how many blocks were laid.
+  // A shooter flying more than FLYER_HIGH over the feet also gets the cell over the head-high one on its side.
   async function wallUp (feet, archer, lease) {
     const dx = archer.position.x - feet.x, dz = archer.position.z - feet.z
     const [sx, sz] = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz) || 1]
     const base = { x: Math.floor(feet.x) + sx, y: Math.floor(feet.y + 0.001), z: Math.floor(feet.z) + sz }
+    const wall = [base, { ...base, y: base.y + 1 }]
+    if (archer.position.y - feet.y > FLYER_HIGH) wall.push({ ...base, y: base.y + 2 })
     let laid = 0
-    for (const cell of [base, { ...base, y: base.y + 1 }]) {
+    for (const cell of wall) {
       if (disposed() || lease.lost()) break
       try { if (await place(cell, lease) === true) laid++ } catch { /* the next cell is tried */ }
     }
     return laid
+  }
+
+  async function layWall (name, feet, archer, lease, distance) {
+    const laid = await wallUp(feet, archer, lease)
+    const after = view()
+    restUntil = now() + (laid && after && !after.seenBy.length ? 2000 : 5000)
+    last = laid && after && !after.seenBy.length ? completed('WALLED', { evidence: { lease: lease.id, laid } }) : failed('NO_COVER', { evidence: { lease: lease.id, laid } })
+    log(`プレイヤーモード: ${name}（${distance.toFixed(1)}m）の射線から外れられる場所がないため、間にブロックを ${laid} 個置きました${last.code === 'WALLED' ? '（射線が切れました）' : ''}`)
+    return last.code === 'WALLED'
   }
 
   async function tick () {
@@ -157,16 +170,11 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
         // No cover to walk to: the cover is laid instead, two blocks on the side the archer shoots from. A skeleton 6 m
         // off and 3 m below, out of the sword's reach and with nowhere to step behind, shot the Bot from 7 health to
         // none in 30 s while it stood (live 2026-12-08 17:53:54-17:54:24 JST, (15358, 76, 11541)).
-        if (typeof place === 'function' && !flyer) {
+        // A ghast too (live 2026-12-09 19:11:44-19:12:31 JST, nether (1951, 67, 1517) over lava: no cover cell, the walks
+        // refused, 「射線から外れられる場所が近くにありません」 four times, fireballs 16 → 0 while it stood).
+        if (typeof place === 'function') {
           const taken = await owner.handoff(lease, input, { reason: '弓の敵との間にブロックを置きます。' })
-          if (taken.ok) {
-            const laid = await wallUp(feet, archers[0], lease)
-            const after = view()
-            restUntil = now() + (laid && after && !after.seenBy.length ? 2000 : 5000)
-            last = laid && after && !after.seenBy.length ? completed('WALLED', { evidence: { lease: lease.id, laid } }) : failed('NO_COVER', { evidence: { lease: lease.id, laid } })
-            log(`プレイヤーモード: ${name}（${range(archers[0]).toFixed(1)}m）の射線から外れられる場所がないため、間にブロックを ${laid} 個置きました${last.code === 'WALLED' ? '（射線が切れました）' : ''}`)
-            return last.code === 'WALLED'
-          }
+          if (taken.ok) return await layWall(name, feet, archers[0], lease, range(archers[0]))
         }
         restUntil = now() + 10000
         last = failed('NO_COVER', { evidence: { lease: lease.id } })
@@ -222,6 +230,11 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
       restUntil = now() + 5000
       if (last?.code !== 'COVER_UNKNOWN') last = failed(stillSeen ? 'STILL_EXPOSED' : 'COVER_NOT_REACHED', { progress: { walks: tried.size }, evidence: { lease: lease.id } })
       log(last.code === 'COVER_UNKNOWN' ? 'プレイヤーモード: 位置か敵の受信がなく、射線から外れたか確かめられません' : stillSeen ? `プレイヤーモード: 歩いた先でも ${stillSeen} の射線が通っています` : 'プレイヤーモード: 射線から外れる場所へ歩けませんでした')
+      // No walk led out of the line of fire: the wall is laid from where the Bot stands now (the input is still held).
+      // Over lava every walk was refused for its prediction and the Bot stood in a ghast's fire (live 2026-12-09 19:11:44).
+      const still = last.code !== 'COVER_UNKNOWN' && typeof place === 'function' && !lease.lost() ? view() : null
+      const shooter = still?.seenBy?.[0]
+      if (shooter) return await layWall(String(shooter.entityType ?? '').replace(/^minecraft:/, ''), still.feet, shooter, lease, still.range(shooter))
       return false
     } finally { lease.release(); busy = false }
   }
