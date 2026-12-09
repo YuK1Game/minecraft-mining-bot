@@ -58,13 +58,18 @@ const REPORT_MS = 60 * 60000
 const KNOWN = { 1: '平原', 4: '森', 6: '沼地', 7: '川', 8: 'ネザーの荒地', 178: 'ソウルサンドの谷', 179: '真紅の森', 180: '歪んだ森', 181: '玄武岩の三角州' }
 function biomeReport (ctx, now = Date.now()) {
   const shared = ctx.shared ??= {}
-  if (now - (shared.biomeReportAt ?? -Infinity) < REPORT_MS) return null
+  // An hour for each dimension: the overworld's line (22:53 JST, 「117 列…沼地 99」) kept the nether's back until the
+  // tunnel was done.
+  let dim = '?'
+  try { dim = ctx.runtime.raw?.()?.dimension ?? '?' } catch { dim = '?' }
+  const said = shared.biomeReportAt && typeof shared.biomeReportAt === 'object' ? shared.biomeReportAt : shared.biomeReportAt = {}
+  if (now - (said[dim] ?? -Infinity) < REPORT_MS) return null
   let world = null, stats = null
   try { world = ctx.runtime.host().world; stats = world.stats?.() } catch { return null }
   if (!stats || !Number.isFinite(stats.biomeColumns) || !Number.isFinite(stats.biomeErrors)) return null
   // A dimension just entered has few columns yet.
   if (stats.biomeColumns + stats.biomeErrors < 16) return null
-  shared.biomeReportAt = now
+  said[dim] = now
   const seen = Object.entries(KNOWN).map(([id, name]) => { let n = 0; try { n = world.biomeColumns?.(Number(id))?.length ?? 0 } catch { n = 0 } return [name, n] }).filter(([, n]) => n > 0).map(([name, n]) => `${name} ${n}`)
   const text = `受信したチャンクのバイオームを ${stats.biomeColumns} 列読みました（読めなかった列 ${stats.biomeErrors}・${seen.length ? seen.join('、') : '名前を知っているバイオームなし'}）`
   ctx.log?.(`プレイヤーモード: ${text}`)

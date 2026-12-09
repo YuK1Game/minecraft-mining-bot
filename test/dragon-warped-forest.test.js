@@ -110,6 +110,14 @@ test('what the biome reader took in is said once an hour, with the biomes it kno
   assert.equal(lines.length, 1)
   stats = { biomeColumns: 0, biomeErrors: 300 }; counts[6] = 0; counts[7] = 0
   assert.match(biomeReport(ctx, 2000 + REPORT_MS), /0 列読みました（読めなかった列 300・名前を知っているバイオームなし）/)
+  // Each dimension has its own hour: through the gate the nether's columns are said at once.
+  let dim = 'overworld'
+  const two = { shared: { biomeReportAt: 5 }, log () {}, runtime: { raw: () => ({ dimension: dim }), host: () => ({ world: { stats: () => ({ biomeColumns: 200, biomeErrors: 0 }), biomeColumns: id => id === 180 && dim === 'nether' ? [{ x: 1, z: 1 }] : [] } }) } }
+  assert.match(biomeReport(two, 1000), /200 列/)
+  assert.equal(biomeReport(two, 2000), null)
+  dim = 'nether'
+  assert.match(biomeReport(two, 3000), /歪んだ森 1/)
+  assert.equal(biomeReport(two, 4000), null)
   // A world without the reader's counts (an older host still running) says nothing.
   assert.equal(biomeReport({ shared: {}, runtime: { host: () => ({ world: { stats: () => ({}) } }) } }, 1), null)
   assert.equal(biomeReport({ shared: {}, runtime: { host: () => { throw new Error('no host') } } }, 1), null)
