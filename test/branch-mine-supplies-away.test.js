@@ -103,3 +103,14 @@ test('ladders asked for at a broken shaft are still asked for away from it, and 
   try { await f.supplies.ensure(p, { layer: 'upper' }) } finally { Date.now = realNow }
   assert.ok(f.calls.some(c => c[0] === 'acquire' || (c[0] === 'craft' && /ladder|stick/.test(c[1]))), JSON.stringify(f.calls))
 })
+
+// Live 2026-12-09 10:58-11:07 JST: back from the 128 m wood trip, the stock look walked straight to the broken shaft.
+test('a shaft that asked for ladders waits on them: until carried, for 30 minutes', () => {
+  const { laddersPending, LADDER_WANT_MS } = require('../src/modes/mining/mine-needs')
+  const branch = { ladderWant: { at: 1000, count: 3 } }
+  assert.equal(laddersPending(branch, 0, 2000), true)
+  assert.equal(laddersPending(branch, 2, 2000), true)
+  assert.equal(laddersPending(branch, 3, 2000), false, 'carried')
+  assert.equal(laddersPending(branch, 0, 1000 + LADDER_WANT_MS), false, 'an old ask')
+  assert.equal(laddersPending({}, 0, 2000), false)
+})

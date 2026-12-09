@@ -142,6 +142,10 @@ function markChecked (ctx, targetMine, isBranch, tripKey) {
 }
 
 // A step of the trip, or null when no mine holds it (or it was read already, or the active mine is busy).
+// A room behind a shaft that asked for ladders the Bot does not carry is not walked to (mine-needs.js laddersPending):
+// the log for those ladders sat in that very room (live 2026-12-09 10:19 JST, log 6 in the upper room of dc8ed48e).
+const shaftWaits = (ctx, mine) => require('./mine-needs').laddersPending(mine, countOf(ctx, 'ladder'))
+
 async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = false } = {}) {
   name = bare(name)
   const branch = ctx.memory?.early?.mine?.branch
@@ -175,7 +179,7 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
     if (countOf(ctx, name) >= target) return null
   }
   const candidates = storedTargets(ctx, name)
-  const found = candidates.find(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer), entry.layer))
+  const found = candidates.find(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer), entry.layer) && !shaftWaits(ctx, entry.mine))
   if (!found) return null
   const { mine: targetMine, isBranch, layer } = found
   const tripKey = fetchKey(ctx, targetMine, name, layer)
@@ -262,7 +266,7 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
 // Counted whole, the 36 feathers of a shaft given up kept the arrows waiting on feathers while the trip never went
 // there (live 2026-12-08 08:58-09:15 JST, arrow 4/32 ← feather 0/7, (15282, 11543) MINE_WALK_REFUSED).
 const reachableStored = (ctx, name) => storedTargets(ctx, name)
-  .filter(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, bare(name), entry.layer), entry.layer))
+  .filter(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, bare(name), entry.layer), entry.layer) && !shaftWaits(ctx, entry.mine))
   .reduce((n, entry) => n + entry.stored, 0)
 
 // Whether the mines' rooms hold enough of what is missing to go for it before mining: half of it or more.

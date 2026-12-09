@@ -46,6 +46,14 @@ function wantLadders (branch, getBlock, now = Date.now()) {
   branch.ladderWant = { at: now, count: last && now - last.at < LADDER_WANT_MS ? Math.max(last.count, count) : count }
 }
 
+// The shaft asked for ladders and the Bot does not carry them: nothing that needs the shaft walks to it first (the stock
+// look and the fetch from its rooms). Live 2026-12-09 10:58-11:07 JST: the 128 m trip for wood arrived and the next
+// tick walked straight back to the entrance to read the upper room's stock, where the climb asked for ladders again.
+function laddersPending (branch, held, now = Date.now()) {
+  const want = branch?.ladderWant
+  return !!want && Number.isFinite(want.count) && now - want.at < LADDER_WANT_MS && (Number(held) || 0) < want.count
+}
+
 function supplyNeeds(plan,layer,{inventory,getBlock,refillCobblestone=false,refillTorches=false,built=null,singleLayer=false,branch=null,request=branch?.request,now=Date.now()}){
   const level=plan.layers.find(p=>p.id===layer),room=plan.storage.find(p=>p.layer===layer)
   if(!level || !room)return null
@@ -83,4 +91,4 @@ function constructionSupplies(plan, layer, options) {
   return { ...needs, cobblestone_slab: SLAB_REFILL, stick: 7 * ladderBatches(needs.ladder, held(options.inventory, 'ladder') ?? 0) }
 }
 
-module.exports={supplyNeeds,wantLadders,LADDER_WANT_MS,constructionSupplies,ladderBatches,builtWork}
+module.exports={supplyNeeds,wantLadders,laddersPending,LADDER_WANT_MS,constructionSupplies,ladderBatches,builtWork}

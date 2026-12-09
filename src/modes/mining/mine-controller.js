@@ -20,6 +20,7 @@ const {occupied,constructionKeep}=require('./mine-carry')
 const {ladderDetail}=require('./mine-ladder-result')
 const {mergeKeep}=require('../house/waterguard-carry')
 const {commissioningPlan}=require('./mine-commissioning')
+const {laddersPending}=require('./mine-needs')
 const APPROACH_MISSES=3
 const ENTRANCE_REFUSE_LIMIT=3
 const {layerOf,layerFor,DEEP_RESOURCES}=require('./mine-layers')
@@ -417,7 +418,9 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   // request read only the lower one and dug on for them (live 2026-12-06 09:37-09:54 JST, (15358,16,11503) diamond ×2).
   // Only a room above, passed on the way down the shaft; once for each request and confirmed deposit (mine-stock.js).
   const ownY=branch.plan.layers.find(p=>p.id===layer)?.y
+  const shaftWaits=laddersPending(branch,count(ctx,'ladder'))
   for(const other of branch.plan.layers.filter(p=>p.id!==layer && p.y>ownY && branch.lobbyReady?.[p.id] && branch.shaft?.landings?.[p.id]).map(p=>p.id)){
+    if(shaftWaits)break
     if(stockIsChecked(ctx,branch,other))continue
     const entered=await enterRepairing(ctx,branch,other)
     if(needsLadders(entered))break
@@ -427,7 +430,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     if(!received(stocked))return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')
     if(count(ctx,resource)>=targetHeld)return deliverRequest(ctx,branch,`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`)
   }
-  stock: if(branch.lobbyReady?.[layer] && !stockIsChecked(ctx,branch,layer)){
+  stock: if(!shaftWaits && branch.lobbyReady?.[layer] && !stockIsChecked(ctx,branch,layer)){
     const entered=await enterRepairing(ctx,branch,layer)
     if(needsLadders(entered))break stock
     if(!received(entered))return outcome(entered)
