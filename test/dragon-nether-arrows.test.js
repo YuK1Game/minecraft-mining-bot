@@ -135,6 +135,31 @@ test('a sword about to break asks for one more than is carried, not for the one 
   assert.ok(!sword || sword[1] === 2, JSON.stringify(needs))
 })
 
+// Live 2026-12-09 19:17-19:25 JST: after a death the only sword was a worn stone one from the house's chest; the kit
+// asked 「iron_sword 0/1 ← iron_ingot 1/6 ← coal 0/1」 with no fuel, no log and three skeletons at the door.
+test('with no working sword the kit asks for a stone one, and for an iron one only when the ingots lie in the bag', async () => {
+  const kit = async extra => {
+    const items = [['golden_boots', 1], ['iron_pickaxe', 1], ['stone_sword', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['arrow', 32], ['cooked_beef', 32], ['cobblestone', 128], ...extra]
+      .map(([name, count], slot) => ({ slot, name: full(name), count, ...(name === 'stone_sword' ? { durabilityRemaining: 7 } : {}) }))
+    const needs = []
+    const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: ['iron_helmet', 'iron_chestplate', 'iron_leggings'].map(n => ({ name: 'minecraft:' + n, count: 1 })) }) },
+      getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared: { playerChestMemory: { seen: new Map() } }, memory: { early: {} }, log () {}, judge: { need: (name, have, target) => { needs.push([name, target]) } } }
+    const out = await createDragonSupplies(ctx).prepare('nether').catch(error => ({ error }))
+    assert.notEqual(out.done, true)
+    return needs
+  }
+  const none = await kit([])
+  assert.deepEqual(none.find(([name]) => /_sword$/.test(name)), ['stone_sword', 2], JSON.stringify(none))
+  assert.equal(none.some(([name]) => name === 'iron_ingot' || name === 'iron_sword'), false, JSON.stringify(none))
+  const one = await kit([['iron_ingot', 1]])
+  assert.deepEqual(one.find(([name]) => /_sword$/.test(name)), ['stone_sword', 2])
+  const two = await kit([['iron_ingot', 2], ['stick', 1]])
+  assert.deepEqual(two.find(([name]) => /_sword$/.test(name)), ['iron_sword', 1])
+  const { toolWanted } = require('../src/modes/nether/kit-tools')
+  assert.equal(toolWanted('pickaxe', 2), 'stone_pickaxe')
+  assert.equal(toolWanted('pickaxe', 3), 'iron_pickaxe')
+})
+
 // A kit item the trip can do without is not waited on for ever: a bow is three strings from spiders.
 test('a bow that cannot be made within ten minutes is left out of the nether kit, and tried again after the skip', async () => {
   let clock = 1000

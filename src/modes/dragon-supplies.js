@@ -11,6 +11,7 @@ const OTHER_KIT_FLOOR = { arrow: 32, food: 8, cobblestone: 32 }
 const NETHER_OPTIONAL = new Set(['bow', 'shield', 'flint_and_steel'])
 const { NETHER_FOOD_ENTER, NETHER_FOOD_MIN } = require('./nether/nether-food')
 const kitCommit = require('./nether/kit-commit')
+const { toolWanted: kitTool } = require('./nether/kit-tools')
 const { home, end, endLight, countOrBetter, nether, spare, combined, compactReserveKit, matches, count, full, bare, homeCarryNeed, hasWorkingPick } = require('./dragon-supply-kit')
 const { provisionFood } = require('./dragon-early-food')
 const { placeStation } = require('./station-room')
@@ -856,9 +857,10 @@ function createDragonSupplies (ctx) {
     // A worn one carried counts in the held total, so one more than is carried is asked for: asked for 1, the acquire
     // answered 「iron_sword を持ち物で確認しました。」 for the sword about to break, and the Bot stood 19 m from the gate
     // (live 2026-12-08 23:09-23:11 JST, (15455, 64, 11636)).
-    if (kind === 'nether' && !hasWorkingPick([...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20)), 'stone')) { delete filled[kind]; kitCommit.release(ctx.shared); return { ...await acquire('iron_pickaxe', held('iron_pickaxe') + 1), done: false } }
+    if (kind === 'nether' && !hasWorkingPick([...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20)), 'stone')) { delete filled[kind]; kitCommit.release(ctx.shared); const pick = kitTool('pickaxe', held('iron_ingot')); return { ...await acquire(pick, held(pick) + 1), done: false } }
     // The same for the sword: the one carried went with the pickaxe, and the fights by the gate were taken by hand.
-    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { delete filled[kind]; kitCommit.release(ctx.shared); return { ...await acquire('iron_sword', held('iron_sword') + 1), done: false } }
+    // Iron when the ingots lie in the bag, else stone (nether/kit-tools.js): the kit does not wait on iron for them.
+    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { delete filled[kind]; kitCommit.release(ctx.shared); const sword = kitTool('sword', held('iron_ingot')); return { ...await acquire(sword, held(sword) + 1), done: false } }
     if (leaving) {
       if (held('food') >= NETHER_FOOD_MIN) return done('出発を決めた装備のまま、ネザーゲートへ向かいます。')
       kitCommit.release(ctx.shared)
