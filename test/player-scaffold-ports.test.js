@@ -292,3 +292,25 @@ test('house-ports useBlock retries synchronous requireIdle busy errors before gi
   assert.equal(await sentPorts.useBlock({ action: 'toggle', position: { x: 15340, y: 80, z: 11519 }, open: true }), false)
   assert.equal(sentCalls, 1, 'never retries an interaction that may already have been sent')
 })
+
+// Live 2026-12-10 07:20-07:57 JST: every step up or down in the warped forest ended the dry walk with an accepted server
+// correction; returned as a refusal, the way back chose another cell each time and went to and fro for 37 minutes.
+test('a dry walk cut by a server correction is walked on while it comes nearer, and still ends when it does not', async () => {
+  const ground = (x, y) => ({ known: true, name: y <= 63 ? 'minecraft:stone' : 'minecraft:air', boundingBox: y <= 63 ? 'block' : 'empty' })
+  const cut = { phase: 'replan_required', reason: 'Server correction replayed through sent input; replan from the corrected present prediction' }
+  {
+    const feet = { x: 0.5, y: 64, z: 0.5 }; let clock = 0, motion = { phase: 'idle' }, starts = 0
+    const operations = { movement: { start: target => { starts++; if (starts < 3) { feet.z += 1; motion = cut } else { Object.assign(feet, target); motion = { phase: 'completed' } } } } }
+    const ports = createScaffoldPorts({ operations, getBlock: ground, getFeet: () => ({ ...feet }), getInventory: () => ({ known: true, items: [] }), getMotion: () => motion, pillarStep: async () => ({}), sleep: async ms => { clock += ms }, now: () => clock })
+    assert.equal(await ports.walk({ x: 0.5, y: 64, z: 4.5 }), true)
+    assert.equal(starts, 3)
+  }
+  {
+    const feet = { x: 0.5, y: 64, z: 0.5 }; let clock = 0, motion = { phase: 'idle' }, starts = 0
+    const operations = { movement: { start: () => { starts++; motion = cut } } }
+    const ports = createScaffoldPorts({ operations, getBlock: ground, getFeet: () => ({ ...feet }), getInventory: () => ({ known: true, items: [] }), getMotion: () => motion, pillarStep: async () => ({}), sleep: async ms => { clock += ms }, now: () => clock })
+    assert.equal(await ports.walk({ x: 0.5, y: 64, z: 4.5 }), false)
+    assert.ok(starts <= 2, String(starts))
+    assert.match(ports.why(), /^WALK_SHORT:Server correction/)
+  }
+})

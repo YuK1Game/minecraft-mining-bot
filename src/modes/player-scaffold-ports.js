@@ -251,9 +251,18 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   }
   // sprint: asked for by a walk away from an enemy; the movement grants it only above six hunger points on a dry route.
   const walk = (target, { sprint = false, allowWater = false } = {}) => stride(target, false, sprint === true, allowWater === true)
-  async function stride (target, again, sprint = false, allowWater = false) {
+  // A dry walk is ended by the movement at every accepted server correction (movement.js continues only wet walks),
+  // and on a step up or down the server corrects the landing a few hundredths of a metre. Returned as a refusal, the
+  // nether way back chose another cell each time and went to and fro between two cells for over half an hour
+  // (live 2026-12-10 07:20-07:57 JST, (1934, 71, 1811), 「WALK_SHORT:Server correction replayed through sent input」
+  // ×178). Such a walk is walked on from where the Bot stands while each one comes nearer, up to CORRECTED_MAX times.
+  const CORRECTED_MAX = 4
+  const corrected = () => /Server correction replayed|Authoritative server (?:update|position)/.test(String(getMotion()?.reason ?? ''))
+  const gap = (at, target) => at ? Math.hypot(at.x - target.x, at.z - target.z) + Math.abs(at.y - target.y) : Infinity
+  async function stride (target, again, sprint = false, allowWater = false, walkedOn = 0) {
     const how = { maxDistance: 16, ...(sprint ? { sprint: true } : {}), ...(allowWater ? { allowWater: true } : {}) }
     if (!again) await unlatch(target)
+    const from = gap(getFeet(), target)
     // Dry-only settle/stepOff/footing always run with allowWater:false; in water they fail with
     // "Water prediction is experimental and disabled" and overwrite the real walk refusal (live 2026-12-04 10:12-10:25 JST).
     const wetOrigin = allowWater && inWater(getFeet())
@@ -275,6 +284,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     // A walk that began and ended short: how the motion itself ended is the refusal the caller logs (before, `why`
     // kept an older refusal or nothing: real Realm 2026-11-23 17:38:26 and 18:20:41 JST, DOOR_WALK_REFUSED 0.3 s
     // after the walk through the house door began, with no reason in the log).
+    if (!there && walkedOn < CORRECTED_MAX && corrected() && gap(at, target) < from - 0.05) return stride(target, true, sprint, allowWater, walkedOn + 1)
     if (!there && !again && await unlatch(target)) return stride(target, true, sprint, allowWater)
     if (!there) { const motion = getMotion(); why = `WALK_SHORT:${String(motion?.reason ?? motion?.phase ?? '?').slice(0, 90)}` }
     return there
