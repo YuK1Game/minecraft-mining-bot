@@ -9,17 +9,17 @@
 // Before going in, the kit now carries pickaxe uses for the rest of the tunnel: a diamond pickaxe when three
 // diamonds are carried or banked (1,561 uses, it is also the end kit's pickaxe), else a few stone pickaxes.
 const { toolOf } = require('../../quarry/quarry-rules')
-const { TUNNEL_Y } = require('./fortress-tunnel')
+const { TUNNEL_Y, FORTRESS_Y } = require('./fortress-tunnel')
 
 const KEEP = 10 // a diamond or netherite pickaxe keeps a few uses back (durability reserve)
 const MARGIN = 32
 const MAX_STONE = 6 // stone pickaxes carried at once; the rest of the tunnel is the next trip's
-const FORTRESS_Y = 75 // the corridor's floor when the fortress has not been seen yet
 const STONE_TIER = toolOf('stone_pickaxe').tier
 
 const cellOf = text => { const [x, y, z] = String(text).split(',').map(Number); return [x, y, z].every(Number.isFinite) ? { x, y, z } : null }
 
-// Cells the tunnel still has to open: two a metre along the way, one more a metre down to TUNNEL_Y and back up.
+// Cells the tunnel still has to open: two a metre along the way, one more a metre up to TUNNEL_Y and down again to
+// the fortress's height.
 function cellsLeft (nether) {
   if (!nether || nether.fortress) return 0
   const plan = nether.fortressTunnel
@@ -29,8 +29,8 @@ function cellsLeft (nether) {
   const dug = (plan?.dug ?? []).map(cellOf).filter(Boolean).sort((a, b) => flat(a) - flat(b))
   const from = dug[0] ?? nether.gate
   if (!from || ![from.x, from.y, from.z].every(Number.isFinite)) return 0
-  const down = Math.max(0, from.y - TUNNEL_Y), up = Math.max(0, (goal.y ?? FORTRESS_Y) - TUNNEL_Y)
-  return Math.max(0, 2 * flat(from) + down + up)
+  const up = Math.abs(TUNNEL_Y - from.y), down = Math.max(0, TUNNEL_Y - FORTRESS_Y)
+  return Math.max(0, 2 * flat(from) + up + down)
 }
 
 function usesOf (item) {

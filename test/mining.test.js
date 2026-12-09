@@ -63,6 +63,24 @@ test('tool requirement prevents ore loss until an appropriate selected pickaxe i
   assert.equal(mining.preview([target]).ready, true)
 })
 
+// Live 2026-12-09 18:52-18:56 JST: the nether tunnel turned from 「自動採掘の対象外です: quartz_ore」 at (1932, 51, 1489)
+// and from 「…: brown_mushroom」 at (1950, 65, 1524).
+test('the nether\'s quartz ore is mined with any pickaxe, and what grows on its ground breaks by hand', () => {
+  for (const name of ['quartz_ore', 'glowstone', 'bone_block']) {
+    const { mining, state, set, target } = fixture()
+    set(target, name)
+    assert.equal(mining.preview([target]).ready, false, name + ' without a pickaxe')
+    state.selectedSlot = 0
+    state.heldItem = { name: 'minecraft:stone_pickaxe' }
+    assert.equal(mining.preview([target]).ready, true, name)
+  }
+  for (const name of ['brown_mushroom', 'red_mushroom', 'crimson_roots', 'warped_fungus']) {
+    const { mining, set, target } = fixture()
+    set(target, name)
+    assert.equal(mining.preview([target]).ready, true, name)
+  }
+})
+
 // Live 2026-12-05 06:50 JST: a branch cell refused 「自動採掘の対象外です: lit_deepslate_redstone_ore」 four times.
 test('glowing redstone ore is the same ore: an iron pickaxe mines it, a stone one does not', () => {
   for (const name of ['lit_redstone_ore', 'lit_deepslate_redstone_ore']) {

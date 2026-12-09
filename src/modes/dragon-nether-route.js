@@ -4,7 +4,7 @@ const { walkableCells } = require('./player-drops')
 const { cell, center, distance, floor, air, live, pending } = require('./dragon-nether-portal')
 const { wrap } = require('../common/work-spans')
 const { predictedFortresses } = require('./nether/fortress-seed')
-const { tunnelStep } = require('./nether/fortress-tunnel')
+const { tunnelStep, reopen } = require('./nether/fortress-tunnel')
 
 const sectors = p => [Math.floor(p.x / 8), Math.floor(p.y / 5), Math.floor(p.z / 8)].join(',')
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
@@ -187,12 +187,9 @@ async function survey (ctx, nether, objective = 'blaze') {
   const target = goal && distance(at, goal) > 7 ? goal : null
   // The fortress is reached under the ground, not across it (nether/fortress-tunnel.js, user 2026-12-07 21:47 JST).
   if ((objective === 'blaze' || objective === 'wart') && !nether.blazeSite && target) {
-    // Back by the gate, the tunnel starts afresh: its level, raises and steps back too. Kept, a tunnel walled at the gate
-    // with its raises spent began again at Y103 every time and ended at once (live 2026-12-09 03:03-03:20 JST).
-    if (nether.fortressTunnel?.done && nether.gate && distance(at, nether.gate) < 16) {
-      const { level, raises, raisedAt, backtracks, ...rest } = nether.fortressTunnel
-      nether.fortressTunnel = { ...rest, done: false, stuck: 0, refused: [] }
-    }
+    // Back by the gate, a tunnel that ended is taken up again (a new trip); one that found no way from here is not
+    // asked again within the minute (nether/fortress-tunnel.js `reopen`).
+    if (nether.fortressTunnel?.done && nether.gate && distance(at, nether.gate) < 16) reopen(nether.fortressTunnel)
     const dug = await tunnelStep(ctx, nether, at, target, { pending, walk: p => walkTo(ctx, p), recordStep })
     if (dug) return dug
   }

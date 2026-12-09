@@ -21,12 +21,18 @@ const STRONGHOLD = new Set(['minecraft:mob_spawner', 'minecraft:stonebrick', 'mi
 const GROUND_PLANTS = ['short_grass', 'tall_grass', 'tallgrass', 'fern', 'large_fern', 'dead_bush', 'deadbush', 'leaf_litter', 'short_dry_grass', 'tall_dry_grass', 'bush', 'firefly_bush', 'pink_petals', 'wildflowers', 'snow_layer',
   'dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley',
   // A sapling on a building plot is a plant to clear like the others (it grows into the build: live 2026-11-30 11:14 JST).
-  'oak_sapling', 'spruce_sapling', 'birch_sapling', 'jungle_sapling', 'acacia_sapling', 'dark_oak_sapling', 'cherry_sapling', 'sapling']
+  'oak_sapling', 'spruce_sapling', 'birch_sapling', 'jungle_sapling', 'acacia_sapling', 'dark_oak_sapling', 'cherry_sapling', 'sapling',
+  // What grows on the nether's ground and in its caves: a mushroom in a cell of the tunnel was refused
+  // 「自動採掘の対象外です: brown_mushroom」 and the cell given up (live 2026-12-09 18:56 JST, (1950, 65, 1524)).
+  'brown_mushroom', 'red_mushroom', 'crimson_roots', 'warped_roots', 'nether_sprouts', 'crimson_fungus', 'warped_fungus']
 const HAND = new Set(['dirt', 'grass_block', 'grass', 'coarse_dirt', 'rooted_dirt', 'moss_block', 'vine', 'soul_sand', 'soul_soil', ...GROUND_PLANTS])
 const PICK = new Map([
   ...['stone', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'andesite', 'diorite', 'granite', 'tuff', 'calcite', 'dripstone_block', 'netherrack', 'coal_ore', 'deepslate_coal_ore', 'nether_quartz_ore',
     // The Nether's own rock (live 2026-12-08 07:07 JST: the tunnel by the gate refused 「自動採掘の対象外です: blackstone」).
     'blackstone', 'basalt', 'smooth_basalt', 'polished_basalt', 'magma', 'magma_block', 'nether_gold_ore', 'gilded_blackstone',
+    // Bedrock's name for nether quartz ore is `quartz_ore`: the tunnel turned from every one it met (live 2026-12-09
+    // 18:52 JST, (1932, 51, 1489) 「自動採掘の対象外です: quartz_ore」). Glowstone, bone and wart blocks lie in the same rock.
+    'quartz_ore', 'glowstone', 'bone_block', 'nether_wart_block', 'warped_wart_block', 'shroomlight',
     'crimson_nylium', 'warped_nylium', 'nether_bricks', 'nether_brick', 'red_nether_bricks', 'red_nether_brick', 'end_stone'].map(name => [name, 1]),
   ...['iron_ore', 'deepslate_iron_ore', 'copper_ore', 'deepslate_copper_ore', 'lapis_ore', 'deepslate_lapis_ore'].map(name => [name, 2]),
   // Redstone ore glows (lit_) for a while after it is touched or stepped near; it is the same ore (live 2026-12-05

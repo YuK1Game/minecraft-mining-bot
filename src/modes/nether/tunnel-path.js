@@ -1,0 +1,108 @@
+'use strict'
+
+// The way of the nether tunnel, searched a dozen steps ahead before the first cell is opened.
+//
+// Until 2026-12-09 the tunnel chose one step at a time: the cell toward the goal, else a cell to the side, and a cell
+// that failed its check was refused for good. Round a lava pocket that grew a rule a day: a step away, 32 steps back
+// along the dug cells, the level raised by ten three times, the raise not twice from one cell, the refusals dropped
+// by the gate. After two days the tunnel stood 65 m from the gate: at Y49 and again at Y59-69 the rock ends in a
+// cavern with no floor ((1940, 49, 1492) and (1944, 67, 1522), live 18:52-18:57 JST), and the cells round it were
+// all refused on earlier trips, so every raise ended on the cell it began at.
+// Here the cells are searched instead (weighted A*): from the feet, over every step the tunnel's rule allows
+// (tunnel-cells.js: level, a stair up, a stair down, in four directions), for a cell AHEAD nearer the goal, where
+// "nearer" counts the way along the ground and the way left to the tunnel's level. Rock to dig costs a little, a cell
+// that stands open without the Bot having dug it costs more (it is seen there), so the way stays in the rock, climbs
+// or goes round where the rock ends, and uses the cells dug on an earlier trip. Nothing is refused for good: the next search
+// reads the blocks again. With no cell nearer in reach the answer is an empty way and the count of what closed it.
+const { checkStep, isAir, key } = require('./tunnel-cells')
+
+const AHEAD = 12
+const REACH = 28
+const BUDGET = 2500
+const WEIGHT = 2
+const DIG_COST = 0.35
+const OPEN_COST = 1.25 // a cell
+const MIN_Y = 34 // the lava sea's surface is Y31
+const MAX_Y = 119 // the bedrock roof begins at Y123
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+
+// A small binary heap of [f, node].
+function heap () {
+  const rows = []
+  const up = i => { while (i > 0) { const p = (i - 1) >> 1; if (rows[p][0] <= rows[i][0]) break; [rows[p], rows[i]] = [rows[i], rows[p]]; i = p } }
+  const down = i => {
+    for (;;) {
+      const l = 2 * i + 1, r = l + 1
+      let m = i
+      if (l < rows.length && rows[l][0] < rows[m][0]) m = l
+      if (r < rows.length && rows[r][0] < rows[m][0]) m = r
+      if (m === i) return
+      ;[rows[m], rows[i]] = [rows[i], rows[m]]; i = m
+    }
+  }
+  return {
+    get size () { return rows.length },
+    push (f, node) { rows.push([f, node]); up(rows.length - 1) },
+    pop () { const top = rows[0], last = rows.pop(); if (rows.length) { rows[0] = last; down(0) } return top[1] }
+  }
+}
+
+// The way left from `p`: along the ground to the goal, and up or down to the tunnel's level.
+const left = (p, goal, level) => Math.abs(goal.x - p.x) + Math.abs(goal.z - p.z) + Math.abs(p.y - level)
+
+// Feet cells from `at` (not included) to a cell `ahead` nearer `goal` ({x, z}) at `level`, or as near as the search
+// came. `dug` holds the keys of the tunnel's own cells, `blocked(p)` says a cell is left out for now, `openCost` is
+// what a cell standing open costs (none by the fortress, where the open space is where the way leads).
+// Returns { path, reached, searched, why: { floor, lava, falling, unknown }, gain }.
+function findPath (getBlock, at, goal, { level, dug = null, blocked = null, ahead = AHEAD, reach = REACH, budget = BUDGET, minY = MIN_Y, maxY = MAX_Y, openCost = OPEN_COST } = {}) {
+  const ox = at.x - 64, oz = at.z - 64
+  const id = (x, y, z) => ((x - ox) << 14) | (y << 7) | (z - oz)
+  // One read a block: the checks of neighbouring steps ask for the same cells again and again.
+  const seen = new Map()
+  const get = (x, y, z) => {
+    if (y < 0 || y > 127) return getBlock(x, y, z)
+    const k = id(x, y, z)
+    let b = seen.get(k)
+    if (b === undefined) { b = getBlock(x, y, z) ?? null; seen.set(k, b) }
+    return b
+  }
+  const why = { floor: 0, lava: 0, falling: 0, unknown: 0 }
+  const h0 = left(at, goal, level), want = Math.max(0, h0 - ahead)
+  const start = { p: { x: at.x, y: at.y, z: at.z }, k: id(at.x, at.y, at.z), g: 0, h: h0, from: null, closed: false }
+  const nodes = new Map([[start.k, start]])
+  const open = heap()
+  open.push(WEIGHT * h0, start)
+  let best = start, reached = null, searched = 0
+  while (open.size && searched < budget) {
+    const node = open.pop()
+    // A cell found again by a cheaper way left its first entry in the heap: only the entry on record is searched from.
+    if (node.closed || nodes.get(node.k) !== node) continue
+    node.closed = true
+    searched++
+    if (node.h < best.h || node.h === best.h && node.g < best.g) best = node
+    if (node.h <= want) { reached = node; break }
+    for (const [dx, dz] of DIRS) for (const dy of [0, 1, -1]) {
+      const n = { x: node.p.x + dx, y: node.p.y + dy, z: node.p.z + dz }
+      if (n.y < minY && dy <= 0 || n.y > maxY && dy >= 0 || Math.abs(n.x - at.x) > reach || Math.abs(n.z - at.z) > reach) continue
+      const k = id(n.x, n.y, n.z), old = nodes.get(k)
+      if (old?.closed || blocked?.(n)) continue
+      const check = checkStep(get, node.p, n)
+      if (!check.ok) { why[check.why] = (why[check.why] ?? 0) + 1; continue }
+      // Rock to dig, and cells that stand open without the Bot having dug them (a cave, the ground's surface): there
+      // it is seen and shot at, so a trench along a cave's floor is no tunnel either.
+      let digs = 0, bare = 0
+      for (const c of check.open) { if (!isAir(get(c.x, c.y, c.z))) digs++; else if (!dug?.has(key(c))) bare++ }
+      const g = node.g + 1 + digs * DIG_COST + bare * openCost
+      if (old && old.g <= g) continue
+      const next = { p: n, k, g, h: left(n, goal, level), from: node, closed: false }
+      nodes.set(k, next)
+      open.push(g + WEIGHT * next.h, next)
+    }
+  }
+  const end = reached ?? (best.h < h0 ? best : null)
+  const path = []
+  for (let node = end; node && node.from; node = node.from) path.unshift(node.p)
+  return { path, reached: Boolean(reached), searched, why, gain: end ? h0 - end.h : 0 }
+}
+
+module.exports = { findPath, left, AHEAD, REACH, BUDGET, MIN_Y, MAX_Y }

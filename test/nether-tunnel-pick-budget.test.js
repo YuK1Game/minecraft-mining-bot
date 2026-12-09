@@ -35,7 +35,7 @@ test('a finished tunnel or a found fortress needs no pickaxe budget', () => {
 })
 
 test('the tunnel left shrinks with the dug cells nearest the goal', () => {
-  const near = live(); near.fortressTunnel.dug.push('1955,40,2050')
+  const near = live(); near.fortressTunnel.dug.push('1955,114,2050')
   assert.ok(cellsLeft(near) < 200)
   assert.deepEqual(pickWanted(near, [pick('iron_pickaxe', 235), pick('stone_pickaxe', 131)], { diamonds: 0 }), null)
 })

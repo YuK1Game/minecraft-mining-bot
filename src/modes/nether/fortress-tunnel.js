@@ -1,82 +1,38 @@
 'use strict'
 
-// The way to the seed-predicted nether fortress goes under the ground: down from the gate to TUNNEL_Y, along a tunnel
-// to below the fortress, then up into it (user 2026-12-07 21:47 JST: 「直接、ネザー要塞に行くのではなく、地面を深く掘って
-// ネザー要塞の真下に繋いで上に登る形にしてください」「直下掘り、真上掘りのときに溶岩に当たらないような座標で調整してください」).
-// Five trips over the basalt delta by the gate died to magma cubes and ghasts (2026-12-07 18:12-19:42 JST).
+// The way to the seed-predicted nether fortress goes through the rock, not across the open ground (user 2026-12-07
+// 21:47 JST: 「直接、ネザー要塞に行くのではなく、地面を深く掘ってネザー要塞の真下に繋いで上に登る形にしてください」
+// 「直下掘り、真上掘りのときに溶岩に当たらないような座標で調整してください」). Five trips over the basalt delta by the
+// gate died to magma cubes and ghasts (2026-12-07 18:12-19:42 JST).
 //
-// One step a call: the next feet cell is one block toward the goal (down a stair, level, or up a stair). Every cell
-// to open and its six neighbours must be received and free of lava, fire and magma, and nothing that falls may stand
-// over an opened cell; a step that fails this is moved sideways (the shaft and the tunnel shift round the lava), and
-// a column refused once is not tried again. The tunnel stays dug, so the next trip walks it.
-const TUNNEL_Y = 40 // feet; the lava sea's surface is Y31
-const RISE_FROM = 40 // horizontal distance to the goal where the climb starts
-const STUCK_LIMIT = 3
+// Until 2026-12-09 the tunnel ran deep, at Y40, and came up under the fortress. Two days of it ended 65 m from the
+// gate: south of z 1490 the rock at Y47-71 gives way to a cavern with no floor (the lava sea lies at Y31 under it), so
+// there is no rock to dig at that depth (live 18:52-18:57 JST, 61 times 「地下通路の次の一歩がありません（…床なし…）」).
+// The tunnel now runs high, at TUNNEL_Y in the rock under the bedrock roof, where the caverns do not reach, and
+// goes down to the fortress's height within NEAR_M of it. The user's point is kept: through the rock, every opened
+// cell checked for lava (tunnel-cells.js); only the depth is changed, because the deep way is not there.
+//
+// The way is searched a dozen steps ahead (tunnel-path.js) and followed a step a call: the cells of the step are
+// opened from the top down, then walked into. Cells already open (the tunnel of an earlier trip) are walked HOP at a
+// time. A step whose blocks changed is searched again; a cell that cannot be dug or walked into is left out for
+// BLOCK_MS. The tunnel stays dug, so the next trip walks it.
+const { key, cellIssue, checkStep, stepCells, isAir, LAVA } = require('./tunnel-cells')
+const { findPath, REACH, BUDGET } = require('./tunnel-path')
+
+const TUNNEL_Y = 114 // feet; the bedrock roof begins at Y123
+const FORTRESS_Y = 60 // feet, where the fortress has not been seen (its pieces lie between Y48 and Y70)
+const NEAR_M = 64 // from here the tunnel goes down to the fortress's height
+const ARRIVE_M = 4
+const OUT_ABOVE = 12 // out in the open this little above the fortress's height, the tunnel has done its part
 const DIG_TRIES = 4
+const WALK_TRIES = 4
 const WALLED_M = 16
-const PLAN_V = 3
-const CEILING_Y = 110 // the nether's bedrock roof is at Y127
-// Steps the tunnel may take back along its own dug cells when lava closes every way on (see `backUp`).
-const BACKTRACK_LIMIT = 32
-// Lava round the tunnel's level on every side: the level is raised by LEVEL_STEP, up to LEVEL_RAISES times, and the
-// tunnel goes on above the lava (live 2026-12-08 21:40-21:44 JST, 32 steps back at Y48-49 by (1935, 49, 1489), every
-// way on beside lava, 「地下通路をここまでにします」 49 times).
-const LEVEL_STEP = 10
-const LEVEL_RAISES = 3
-
-const key = p => `${p.x},${p.y},${p.z}`
-const LAVA = /lava|fire|magma/
-const FALLS = /^minecraft:(?:gravel|sand|red_sand|.*concrete_powder|anvil|pointed_dripstone)$/
-const AIR = /^minecraft:(?:air|cave_air|void_air)$/
-const isAir = b => b?.known === true && AIR.test(b.name ?? '') && !b.extra?.length
-const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
-
-function cellIssue (getBlock, p) {
-  const b = getBlock(p.x, p.y, p.z)
-  if (b?.known !== true) return 'unknown'
-  if (LAVA.test(b.name ?? '') || b.extra?.some(layer => /lava|water/.test(layer?.name ?? ''))) return 'lava'
-  for (const [dx, dy, dz] of SIDES) {
-    const n = getBlock(p.x + dx, p.y + dy, p.z + dz)
-    if (n?.known !== true) return 'unknown'
-    if (LAVA.test(n.name ?? '') || n.extra?.some(layer => /lava/.test(layer?.name ?? ''))) return 'lava'
-  }
-  const above = getBlock(p.x, p.y + 1, p.z)
-  if (FALLS.test(above?.name ?? '')) return 'falling'
-  return null
-}
-
-const floorOk = b => b?.known === true && b.boundingBox === 'block' && !LAVA.test(b.name ?? '') && !b.extra?.length
-
-// The cells a move from `at` to `next` opens, and the floor it stands on.
-function stepCells (at, next) {
-  if (next.y < at.y) return { open: [next, { ...next, y: next.y + 1 }, { ...next, y: next.y + 2 }], floor: { ...next, y: next.y - 1 } }
-  if (next.y > at.y) return { open: [{ ...at, y: at.y + 2 }, next, { ...next, y: next.y + 1 }], floor: { ...next, y: next.y - 1 } }
-  return { open: [next, { ...next, y: next.y + 1 }], floor: { ...next, y: next.y - 1 } }
-}
-
-function checkStep (getBlock, at, next) {
-  const { open, floor } = stepCells(at, next)
-  if (!floorOk(getBlock(floor.x, floor.y, floor.z))) return { ok: false, why: 'floor' }
-  for (const p of open) {
-    const why = cellIssue(getBlock, p)
-    if (why) return { ok: false, why }
-  }
-  return { ok: true, open }
-}
-
-// Next feet cells to try, best first: toward the goal on the longer axis, then the shorter, then sideways.
-function candidates (at, goal, dy) {
-  const ex = goal.x - at.x, ez = goal.z - at.z
-  const major = Math.abs(ex) >= Math.abs(ez) ? [Math.sign(ex) || 1, 0] : [0, Math.sign(ez) || 1]
-  const minor = major[0] ? [0, Math.sign(ez) || 1] : [Math.sign(ex) || 1, 0]
-  const dirs = [major, minor, [-minor[0], -minor[1]]]
-  const out = []
-  for (const y of [dy, ...(dy ? [0] : [])]) for (const [dx, dz] of dirs) out.push({ x: at.x + dx, y: at.y + y, z: at.z + dz })
-  // Last, one level step away from the goal: round a lava pocket as wide as the tunnel's side steps, the way on lies
-  // behind the first cells of the sidestep (live 2026-12-08 21:22 JST, lava ahead and on both sides at (1935, 49, 1489)).
-  out.push({ x: at.x - major[0], y: at.y, z: at.z - major[1], away: true })
-  return out
-}
+const REOPEN_MS = 60000
+const BLOCK_MS = 10 * 60000
+const HOP = 8
+const UNKNOWN_WAITS = 40
+const WIDE = 1.6 // the second search when the first finds no way: this much farther round, twice the cells
+const PLAN_V = 4
 
 // Out of the rock: the Bot stands in an open space it did not dig (the fortress corridor, or a cave or the open
 // ground beside it), with room for its head.
@@ -84,92 +40,135 @@ function emerged (getBlock, at, dug) {
   return !dug.has(key(at)) && isAir(getBlock(at.x, at.y, at.z)) && isAir(getBlock(at.x, at.y + 1, at.z))
 }
 
+// The height the tunnel keeps: high on the way, the fortress's own within NEAR_M of it.
+function levelOf (nether, goal, flat) {
+  if (flat > NEAR_M) return TUNNEL_Y
+  const seen = nether?.fortress
+  return seen && seen.x === goal.x && seen.z === goal.z && Number.isFinite(seen.y) ? seen.y : FORTRESS_Y
+}
+
+// By the predicted place the bricks are looked for over the whole height before the walk judges the guess
+// (fortress-look.js). Only for the fortress's guess: the tunnel also leads to other places (warped-forest.js).
+function lookFrom (ctx, nether, goal, at) {
+  const guess = nether?.fortressGuess
+  if (!guess || guess.x !== goal.x || guess.z !== goal.z) return
+  try { require('./fortress-look').lookAtTunnelEnd(ctx, nether, at) } catch { /* the walk's own look goes on */ }
+}
+
+function block (plan, p, t) {
+  (plan.blocked ??= {})[key(p)] = t + BLOCK_MS
+  delete plan.path
+}
+
+function blockedNow (plan, t) {
+  const out = new Set()
+  for (const [cell, until] of Object.entries(plan.blocked ?? {})) { if (until > t) out.add(cell); else delete plan.blocked[cell] }
+  return out
+}
+
+// A tunnel that ended is taken up again: by the gate on a new trip (dragon-nether-route.js), or WALLED_M from where
+// it found no way. One that found no way is not asked again within REOPEN_MS from the same place.
+function reopen (plan, now = Date.now()) {
+  if (!plan?.done) return false
+  if (plan.walled && now - (plan.walledAt ?? 0) < REOPEN_MS) return false
+  delete plan.done; delete plan.walled; delete plan.walledAt; delete plan.path
+  return true
+}
+
 // One step toward `goal` ({x, z}). Returns a pending result, or null when the tunnel has done its part (the Bot is
-// up in the fortress or out of the rock by it) or cannot go on; `nether.fortressTunnel` keeps the plan.
-async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep }) {
-  const getBlock = ctx.getBlock
+// out of the rock by the fortress, or at its place) or finds no way on; `nether.fortressTunnel` keeps the plan.
+async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, now = Date.now }) {
+  const getBlock = ctx.getBlock, t = now()
   let plan = nether.fortressTunnel
   // The cells dug on an earlier trip stay known as dug, so walking the old tunnel is never taken for open ground.
-  // A plan of an older rule (PLAN_V) starts again with its dug cells: its refusals and its end were that rule's.
-  if (!plan || plan.goal.x !== goal.x || plan.goal.z !== goal.z || plan.v !== PLAN_V) plan = nether.fortressTunnel = { v: PLAN_V, goal: { x: goal.x, z: goal.z }, refused: [], dug: plan?.dug ?? [], stuck: 0 }
-  // A tunnel ended walled in is begun again once the Bot is WALLED_M away from where it ended (the walk above went
-  // round the lava): the rest of the way still goes under the ground.
-  if (plan.done && plan.walled && Math.hypot(at.x - plan.walled.x, at.z - plan.walled.z) >= WALLED_M) { delete plan.done; delete plan.walled; plan.stuck = 0 }
-  // Still inside its own tunnel with steps back left: the tunnel backs up instead of handing the Bot to the walk above,
-  // which finds no ground to walk from the bottom of a dug stair (live 2026-12-08 21:22-21:31 JST, (1935, 49, 1489),
-  // 「崖と溶岩を避けて別の通路を探します」 nine minutes after 「地下通路の先が溶岩などで囲まれている」).
-  if (plan.done && plan.walled && ((plan.backtracks ?? 0) < BACKTRACK_LIMIT || (plan.raises ?? 0) < LEVEL_RAISES) && new Set(plan.dug).has(key(at))) { delete plan.done; delete plan.walled; plan.stuck = 0 }
-  // A new trip (the Bot back from the gate after a death, WALLED_M or more from where the tunnel last stood) starts at
-  // the plain level with its raises and steps back unused: after the 21:59 death the next trip began at the gate with
-  // two of three raises spent and climbed to Y93 within three seconds (live 2026-12-08 22:43:29-22:43:32 JST).
-  if (plan.lastAt && Math.hypot(at.x - plan.lastAt.x, at.z - plan.lastAt.z) >= WALLED_M) { delete plan.level; delete plan.raises; delete plan.raisedAt; delete plan.backtracks; plan.stuck = 0 }
-  plan.lastAt = { x: at.x, y: at.y, z: at.z }
+  // A plan of an older rule (PLAN_V) starts again with its dug cells: its refusals, its level and its end were that rule's.
+  if (!plan || plan.goal.x !== goal.x || plan.goal.z !== goal.z || plan.v !== PLAN_V) {
+    plan = nether.fortressTunnel = { v: PLAN_V, goal: { x: goal.x, z: goal.z }, dug: plan?.dug ?? [], ...(plan?.goldSkipped ? { goldSkipped: plan.goldSkipped } : {}), ...(plan?.goldTaken ? { goldTaken: plan.goldTaken } : {}) }
+  }
+  // A tunnel that found no way is begun again once the Bot is WALLED_M from where it ended (the walk above took it
+  // elsewhere), and not within REOPEN_MS: walking back along its own tunnel and forward again finds the same end.
+  if (plan.done && plan.walled && Math.hypot(at.x - plan.walled.x, at.z - plan.walled.z) >= WALLED_M) reopen(plan, t)
   if (plan.done) return null
   // Gold ore that touches the tunnel is taken on the way, for the next pair of boots (tunnel-gold.js).
   const gold = await require('./tunnel-gold').mineGoldBeside(ctx, plan, at, { cellIssue, pending })
   if (gold) return gold
-  const dug = new Set(plan.dug), refused = new Set(plan.refused)
-  const flat = Math.hypot(goal.x - at.x, goal.z - at.z)
-  // Up into the fortress's open corridor (or out of the rock beside it), or as high as the nether lets a climb go.
-  const level = plan.level ?? TUNNEL_Y
-  if (flat <= RISE_FROM && at.y >= level + 2 && emerged(getBlock, at, dug) || at.y >= CEILING_Y) {
+  const dug = new Set(plan.dug)
+  const flat = Math.hypot(goal.x - at.x, goal.z - at.z), near = flat <= NEAR_M
+  const level = levelOf(nether, goal, flat)
+  if (near && (flat <= ARRIVE_M && Math.abs(at.y - level) <= 2 || at.y <= level + OUT_ABOVE && emerged(getBlock, at, dug))) {
     plan.done = true
+    delete plan.path
     ctx.log?.(`プレイヤーモード: 地下通路から要塞の近くへ出ました（${at.x}, ${at.y}, ${at.z}）`)
+    lookFrom(ctx, nether, goal, at)
     return null
   }
-  const dy = flat > RISE_FROM ? (at.y > level ? -1 : at.y < level ? 1 : 0) : 1
-  let chosen = null, unknown = false
-  const whys = []
-  for (const next of candidates(at, goal, dy)) {
-    // A cell already opened is walked back into only when it brings the Bot nearer: round a lava pocket the sidestep
-    // keeps to one side instead of swinging between two cells.
-    if (refused.has(key(next)) || dug.has(key(next)) && Math.hypot(goal.x - next.x, goal.z - next.z) > flat - 0.5) { whys.push([next, refused.has(key(next)) ? 'refused' : 'dug']); continue }
-    const check = checkStep(getBlock, at, { x: next.x, y: next.y, z: next.z })
-    // A step away from the goal leaves a dead end: the cell left is not walked back into.
-    if (check.ok) { if (next.away) refused.add(key(at)); chosen = { next: { x: next.x, y: next.y, z: next.z }, open: check.open }; break }
-    whys.push([next, check.why])
-    if (check.why === 'unknown') { unknown = true; continue }
-    refused.add(key(next))
+  // The way searched before is followed from the cell the Bot stands on; off it (a knock, a fight), or with the
+  // level changed, it is searched again.
+  let path = Array.isArray(plan.path) && plan.pathLevel === level ? plan.path : []
+  const on = path.findIndex(p => p.x === at.x && p.y === at.y && p.z === at.z)
+  path = on >= 0 ? path.slice(on) : []
+  const openNow = cells => cells.every(p => isAir(getBlock(p.x, p.y, p.z)))
+  // Walking cells already open, the way is searched on before its end is in reach, so each walk is a full HOP.
+  if (path.length >= 2 && path.length <= HOP) {
+    const ahead = checkStep(getBlock, at, path[1])
+    if (ahead.ok && openNow(ahead.open)) path = []
   }
-  plan.refused = [...refused].slice(-400)
-  if (!chosen) {
-    if (unknown) return pending('地下通路の先の地形を受信しています')
-    // Which way was closed by what, once a cell: 「溶岩を避けて地下通路の向きを変えます」 alone did not say whether the
-    // way on lacked a floor, met lava or was a cell given up before (live 2026-12-09 17:33 JST, by the gate).
-    if (plan.saidClosed !== key(at)) {
-      plan.saidClosed = key(at)
-      ctx.log?.(`プレイヤーモード: 地下通路の次の一歩がありません（${at.x}, ${at.y}, ${at.z}・${whys.map(([p, why]) => `${p.x - at.x},${p.y - at.y},${p.z - at.z} ${CLOSED[why] ?? why}`).join('、')}）`)
-    }
-    plan.stuck++
-    if (plan.stuck >= STUCK_LIMIT) {
-      const back = await backUp(ctx, nether, plan, at, dug, refused, { walk, recordStep })
-      if (back) return pending(back)
-      // A raise from the cell the last raise was made at is not made: that level was not reached by one step, and the
-      // next would only spend the rest (live 2026-12-09 03:03 JST, at the gate (1932, 73, 1454) the portal's obsidian
-      // and lava closed every way, Y83 → Y93 → Y103 within four seconds, then 「決め直し 217 回」 for 15 minutes).
-      // The tunnel ends here instead and the walk above takes the Bot to another place to start from.
-      const sameCell = plan.raisedAt && Math.abs(plan.raisedAt.x - at.x) + Math.abs(plan.raisedAt.z - at.z) <= 1 && Math.abs(plan.raisedAt.y - at.y) <= 1
-      if ((plan.raises ?? 0) < LEVEL_RAISES && at.y + LEVEL_STEP < CEILING_Y - 10 && !sameCell) {
-        plan.raises = (plan.raises ?? 0) + 1
-        plan.raisedAt = { x: at.x, y: at.y, z: at.z }
-        plan.level = Math.max(level, at.y) + LEVEL_STEP
-        plan.stuck = 0
-        plan.backtracks = 0
-        ctx.log?.(`プレイヤーモード: 地下通路のまわりが溶岩に囲まれているため、通路の高さを Y${plan.level} に上げて進みます（${at.x}, ${at.y}, ${at.z}・${plan.raises}/${LEVEL_RAISES}）`)
-        return pending(`溶岩の上へ、地下通路の高さを Y${plan.level} に上げます`)
-      }
+  if (path.length < 2) {
+    const left = blockedNow(plan, t)
+    // By the fortress the open space is where the way leads (its corridors, the cave it stands in): no cost there.
+    const options = { level, dug, blocked: left.size ? p => left.has(key(p)) : null, ...(near ? { openCost: 0 } : {}) }
+    let found = findPath(getBlock, at, goal, options)
+    if (!found.path.length && found.why.unknown > 0 && (plan.unknownWaits = (plan.unknownWaits ?? 0) + 1) <= UNKNOWN_WAITS) return pending('地下通路の先の地形を受信しています')
+    if (!found.path.length) found = findPath(getBlock, at, goal, { ...options, reach: Math.round(REACH * WIDE), budget: BUDGET * 2 })
+    delete plan.unknownWaits
+    if (!found.path.length) {
+      delete plan.path
       plan.done = true
       plan.walled = { x: at.x, y: at.y, z: at.z }
-      ctx.log?.(`プレイヤーモード: 地下通路の先が溶岩などで囲まれているため、地下通路をここまでにします（${at.x}, ${at.y}, ${at.z}）`)
+      plan.walledAt = t
+      ctx.log?.(`プレイヤーモード: 地下通路の先へ近づく道が岩の中に見つからないため、地下通路をここまでにします（${at.x}, ${at.y}, ${at.z}・高さの目標 Y${level}・${found.searched} マス調べて、床なし ${found.why.floor}・溶岩 ${found.why.lava}・未受信 ${found.why.unknown}・落ちる物 ${found.why.falling}）`)
+      if (near) lookFrom(ctx, nether, goal, at)
       return null
     }
-    return pending('溶岩を避けて地下通路の向きを変えます')
+    // A way that comes less than a search's reach nearer is said, once for the cell it ends at: the rock ends ahead,
+    // and what closed it is counted.
+    const end = key(found.path.at(-1))
+    if (!found.reached && plan.saidShort !== end) {
+      plan.saidShort = end
+      ctx.log?.(`プレイヤーモード: 地下通路は ${found.path.length} 歩先までしか近づけません（${at.x}, ${at.y}, ${at.z}・高さの目標 Y${level}・床なし ${found.why.floor}・溶岩 ${found.why.lava}・未受信 ${found.why.unknown}）`)
+    }
+    path = [{ x: at.x, y: at.y, z: at.z }, ...found.path]
+    plan.pathLevel = level
   }
-  plan.stuck = 0
+  plan.path = path
+  const next = path[1]
+  const check = checkStep(getBlock, at, next)
+  if (!check.ok) {
+    // The blocks are not what the search read (lava ran in, a cell fell, the terrain is being sent again).
+    delete plan.path
+    return pending(check.why === 'unknown' ? '地下通路の先の地形を受信しています' : '地下通路の道を選び直します')
+  }
+  // Cells already open are walked several at a time: a step a call took 2.2 s a cell through the tunnel of an
+  // earlier trip (live 2026-12-09 18:49-18:51 JST, 35 m in two minutes), 24 minutes for the whole way.
+  if (plan.noHop && plan.noHop !== key(at)) delete plan.noHop
+  if (!plan.noHop && openNow(check.open)) {
+    let hop = 1
+    while (hop < HOP && hop + 1 < path.length) {
+      const more = checkStep(getBlock, path[hop], path[hop + 1])
+      if (!more.ok || !openNow(more.open)) break
+      hop++
+    }
+    if (hop >= 2) {
+      if (await walk(path[hop])) recordStep(nether, path[hop])
+      else plan.noHop = key(at)
+      const own = path.slice(1, hop + 1).every(p => dug.has(key(p)))
+      return pending(`${own ? '掘ってある地下通路' : '開いている所'}を進みます（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
+    }
+  }
   // From the top down: a cell is taken from a face in sight, and the lowest cell of a stair down shows none until the
   // ones over it are gone. Taken bottom first, every stair down was refused 「掘れないブロックを避けて地下通路の向きを
   // 変えます」 (47 times, the Bot kept at Y73-78 and the tunnel ended twice as walled in, live 2026-12-08 04:00-04:08 JST).
-  for (const p of [...chosen.open].sort((a, b) => b.y - a.y)) {
+  for (const p of [...check.open].sort((a, b) => b.y - a.y)) {
     if (isAir(getBlock(p.x, p.y, p.z))) continue
     // The pickaxe is taken in hand before the check, as every other dig does (player-climb.js, player-pit.js): checked
     // with the bow still held after a ghast, each cell answered 「適切なツルハシの装備を確認できません」 and the tunnel
@@ -195,7 +194,12 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
         }
         return pending(`ツルハシを持ち直してから地下通路を掘ります（${p.x}, ${p.y}, ${p.z}）`)
       }
-      refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400)
+      // So is a body not at rest (a knock, a fall, a fight's last step): 「通常の地面に静止していることを確認できません」
+      // gave up a basalt cell at (1953, 71, 1511) that was in the way (live 2026-12-09 19:06 JST). Asked again for a
+      // while; a cell that keeps answering so is left out like any other.
+      if (BODY_STATE.test(why) && stateTries(plan, p) < STATE_TRIES) return pending(`足元が落ち着いてから地下通路を掘ります（${p.x}, ${p.y}, ${p.z}・${why}）`)
+      delete plan.stateFail
+      block(plan, next, t)
       return pending(`掘れないブロックを避けて地下通路の向きを変えます（${p.x}, ${p.y}, ${p.z} ${String(getBlock(p.x, p.y, p.z)?.name ?? '?').replace(/^minecraft:/, '')}${why ? '・' + why : ''}）`)
     }
     if (!await ctx.hands.pick(p) || !await ctx.hands.mine(p)) {
@@ -204,50 +208,45 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
       // reason in the log (live 2026-12-08 09:40-09:47 JST, (1934, 73, 1456)).
       const why = String(ctx.hands.why?.() ?? ctx.hands.reason?.(p) ?? '').slice(0, 80)
       if (BAG_FULL.test(why)) return pending(`持ち物が満杯のため、空きを作ってから地下通路を掘ります（${p.x}, ${p.y}, ${p.z}）`)
+      if (BODY_STATE.test(why) && stateTries(plan, p) < STATE_TRIES) return pending(`足元が落ち着いてから地下通路を掘ります（${p.x}, ${p.y}, ${p.z}・${why}）`)
       const tries = plan.digFail?.cell === key(p) ? plan.digFail.tries + 1 : 1
       plan.digFail = { cell: key(p), tries }
       if (tries >= DIG_TRIES) {
         delete plan.digFail
-        refused.add(key(chosen.next)); plan.refused = [...refused].slice(-400)
+        block(plan, next, t)
         ctx.log?.(`プレイヤーモード: 地下通路の (${p.x}, ${p.y}, ${p.z}) ${String(getBlock(p.x, p.y, p.z)?.name ?? '?').replace(/^minecraft:/, '')} を ${tries} 回掘れなかったため、向きを変えます（${why || '理由不明'}）`)
         return pending('掘れなかったブロックを避けて地下通路の向きを変えます')
       }
       return pending(`地下通路のブロックを掘っています（${p.x}, ${p.y}, ${p.z}${why ? '・' + why : ''}）`)
     }
     delete plan.digFail
+    delete plan.stateFail
     dug.add(key(p))
   }
   plan.dug = [...dug].slice(-6000)
-  if (await walk(chosen.next)) recordStep(nether, chosen.next)
-  const what = dy < 0 ? '地下へ下る階段' : dy > 0 && flat <= RISE_FROM ? '要塞へ上る階段' : '要塞の下へ向かう地下通路'
+  if (await walk(next)) { recordStep(nether, next); delete plan.walkFail } else {
+    // A cell opened and not walked into, again and again, is left out for a while like one that could not be dug.
+    const tries = plan.walkFail?.cell === key(next) ? plan.walkFail.tries + 1 : 1
+    plan.walkFail = { cell: key(next), tries }
+    if (tries >= WALK_TRIES) {
+      delete plan.walkFail
+      block(plan, next, t)
+      ctx.log?.(`プレイヤーモード: 地下通路の (${next.x}, ${next.y}, ${next.z}) へ ${tries} 回歩けなかったため、別の道を探します`)
+    }
+  }
+  const what = !near && at.y < level - 1 ? '岩の高い所へ上る階段' : near && at.y > level ? '要塞の高さへ下りる階段' : '要塞へ向かう地下通路'
   return pending(`溶岩を確かめながら${what}を掘ります（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
 }
 
-const CLOSED = { floor: '床なし', lava: '溶岩のそば', falling: '上に落ちる物', unknown: '未受信', refused: '前に断った所', dug: '掘った通路（遠ざかる）' }
 const TOOL_STATE = /ツルハシ|道具|装備|TOOL_|手に持/
 const BAG_FULL = /持ち物が満杯/
-
-// Lava on every way on from here: one step back along the tunnel's own dug cells (back up the stair first), this cell
-// refused, and the ways on are looked for again from there. The tunnel goes round a lava pocket a step at a time
-// instead of ending at the first one met. Returns the line to say, or null when no step back is left.
-async function backUp (ctx, nether, plan, at, dug, refused, { walk, recordStep }) {
-  if ((plan.backtracks ?? 0) >= BACKTRACK_LIMIT || !dug.has(key(at))) return null
-  const options = []
-  for (const dy of [1, 0, -1]) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    const p = { x: at.x + dx, y: at.y + dy, z: at.z + dz }
-    if (refused.has(key(p)) || !dug.has(key(p)) || !dug.has(key({ ...p, y: p.y + 1 }))) continue
-    if (!isAir(ctx.getBlock(p.x, p.y, p.z)) || !isAir(ctx.getBlock(p.x, p.y + 1, p.z)) || !floorOk(ctx.getBlock(p.x, p.y - 1, p.z))) continue
-    options.push(p)
-  }
-  const prev = options[0]
-  if (!prev) return null
-  refused.add(key(at))
-  plan.refused = [...refused].slice(-400)
-  plan.backtracks = (plan.backtracks ?? 0) + 1
-  plan.stuck = 0
-  if (await walk(prev)) recordStep(nether, prev)
-  ctx.log?.(`プレイヤーモード: 地下通路の先が溶岩などで囲まれているため、掘った通路を 1 マス戻って別の向きを探します（${at.x}, ${at.y}, ${at.z} → ${prev.x}, ${prev.y}, ${prev.z}・${plan.backtracks}/${BACKTRACK_LIMIT}）`)
-  return '溶岩を避けて、掘った地下通路を 1 マス戻ります'
+// The dig's answers about the Bot itself, not the cell (actions/mining.js).
+const BODY_STATE = /静止していること|体力を確認|持ち物の一覧|位置取得|足元は掘れません|ACTION_BUSY/
+const STATE_TRIES = 40
+function stateTries (plan, p) {
+  const tries = plan.stateFail?.cell === key(p) ? plan.stateFail.tries + 1 : 1
+  plan.stateFail = { cell: key(p), tries }
+  return tries
 }
 
 // Whether `at` (a feet cell) is a cell of the Bot's own tunnel with rock over its head.
@@ -258,4 +257,4 @@ function inTunnel (nether, at, getBlock) {
   return roof?.known === true && roof.boundingBox === 'block' && !LAVA.test(String(roof.name ?? ''))
 }
 
-module.exports = { inTunnel, tunnelStep, checkStep, cellIssue, candidates, stepCells, backUp, PLAN_V, TUNNEL_Y, RISE_FROM, BACKTRACK_LIMIT, LEVEL_STEP, LEVEL_RAISES }
+module.exports = { inTunnel, tunnelStep, reopen, levelOf, checkStep, cellIssue, stepCells, PLAN_V, TUNNEL_Y, FORTRESS_Y, NEAR_M, HOP, BLOCK_MS }
