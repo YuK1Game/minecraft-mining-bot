@@ -182,8 +182,12 @@ async function hunt (ctx, n) {
   if (n.firstReturned && !n.brewed && potion(ctx) > 0) n.brewed = true
   // No arrows is no reason to turn back: the kit may come without them when feathers and flint are not at hand
   // (dragon-supplies.js `arrowStock`), and the sword answers a blaze that comes close.
+  // A wither skeleton or a brute within five blocks sent the Bot home through the gate. With its own tunnel behind it
+  // that is 650 m and a kit judged again for an enemy the fight answers, and one that a tunnel two cells high keeps
+  // out: hurt, the wait for health takes the Bot into the tunnel (nether/tunnel-refuge.js). Without a tunnel as before.
+  const tunnelled = Array.isArray(n.fortressTunnel?.dug) && n.fortressTunnel.dug.length >= 16
   if (ctx.runtime.raw().health <= 12 || safetyFood(ctx) < NETHER_FOOD_MIN ||
-      enemies.some(a => /wither_skeleton|piglin_brute/.test(a.entityType) && a.distance < 5)) {
+      !tunnelled && enemies.some(a => /wither_skeleton|piglin_brute/.test(a.entityType) && a.distance < 5)) {
     n.returning = 'supplies'
     return pending('体力・補給・接敵状況から退路へ戻ります')
   }

@@ -341,3 +341,21 @@ test('a Bot that goes on from the arrival gate does not stand the gate rest out;
   assert.notEqual((await stepNether(ctx)).reason, 'ゲートの外で再使用できるまで待機しています')
   assert.equal(ctx.memory.nether.arrival.cleared, true)
 })
+
+// A wither skeleton close by is the fight's, not a reason for 650 m of tunnel and a kit judged again.
+test('a wither skeleton within five blocks sends the Bot home only while it has no tunnel of its own', async () => {
+  const withSkeleton = () => {
+    const ctx = fixture('nether', { cooked_beef: 16 })
+    ctx.runtime.host().entities.applyPacket('add_entity', { runtime_id: 9n, unique_id: -9n, entity_type: 'minecraft:wither_skeleton', position: { x: 5.5, y: 60, z: 0.5 } })
+    ctx.memory.nether.fortress = { x: 3, y: 60, z: 0 }
+    ctx.memory.nether.blazeSite = { x: 3, y: 60, z: 0 }
+    return ctx
+  }
+  const bare = withSkeleton()
+  await stepNether(bare)
+  assert.equal(bare.memory.nether.returning, 'supplies')
+  const dug = withSkeleton()
+  dug.memory.nether.fortressTunnel = { v: 4, goal: { x: 3, z: 0 }, done: true, dug: Array.from({ length: 40 }, (_, i) => `${-i - 3},60,0`) }
+  await stepNether(dug)
+  assert.equal(dug.memory.nether.returning ?? null, null)
+})
