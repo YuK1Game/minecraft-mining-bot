@@ -50,14 +50,18 @@ test('a diamond pickaxe counts only the uses above the ones kept for obsidian', 
   assert.equal(tripFloor(live()), TRIP_STONE * ONE_STONE)
   const near = live(); near.fortressTunnel.dug.push('1960,60,2100')
   assert.ok(tripFloor(near) < 2 * ONE_STONE, String(tripFloor(near)))
-  assert.equal(tripFloor({ ...live(), fortress: { x: 1960, y: 70, z: 2100 } }), 0)
+  assert.equal(tripFloor({ ...live(), fortressTunnel: { ...live().fortressTunnel, done: true } }), 0)
   const origin = { x: 15334, y: 79, z: 11505 }, gate = { x: 15462, y: 72, z: 11654 }
   assert.equal(topUpHere({ feet: gate, origin, uses: ONE_STONE, floor: tripFloor(live()) }), true, 'one pickaxe by the gate: two more are made there')
   assert.equal(topUpHere({ feet: gate, origin, uses: TRIP_STONE * ONE_STONE, floor: tripFloor(live()) }), false)
 })
 
-test('a finished tunnel or a found fortress needs no pickaxe budget', () => {
-  assert.equal(cellsLeft({ ...live(), fortress: { x: 1960, y: 70, z: 2100 } }), 0)
+test('a finished tunnel needs no pickaxe budget; the fortress seen leaves the tunnel to it to be dug', () => {
+  // Live 2026-12-10 01:25 JST: bricks seen at (1976, 69, 2105), the second tunnel 575 m from them, one stone pickaxe.
+  const seen = { ...live(), fortress: { x: 1976, y: 69, z: 2105 } }
+  assert.ok(cellsLeft(seen) > 1300, String(cellsLeft(seen)))
+  seen.fortressTunnel.dug.push('1966,70,2077')
+  assert.equal(cellsLeft(seen), 2 * (10 + 28) + 1, 'from the old stairs: the way to the bricks and down to their height')
   assert.equal(cellsLeft({ ...live(), fortressTunnel: { ...live().fortressTunnel, done: true } }), 0)
   assert.ok(cellsLeft({ ...live(), fortressTunnel: { ...live().fortressTunnel, done: true, walled: { x: 1933, y: 40, z: 1700 } } }) > 0)
   assert.equal(pickWanted(undefined, [], { diamonds: 13 }), null)
@@ -97,7 +101,8 @@ test('the pickaxes are topped up at home, and away from it only when less than o
 test('the bag keeps the tunnel\'s stone pickaxes while the tunnel has cells left', () => {
   const { stoneKept } = require('../src/modes/nether/tunnel-pick-budget')
   assert.equal(stoneKept(live()), MAX_STONE)
-  assert.equal(stoneKept({ ...live(), fortress: { x: 1960, y: 70, z: 2100 } }), 0)
+  assert.equal(stoneKept({ ...live(), fortress: { x: 1960, y: 70, z: 2100 } }), MAX_STONE, 'the fortress seen, the tunnel still to dig')
+  assert.equal(stoneKept({ ...live(), fortressTunnel: { ...live().fortressTunnel, done: true } }), 0)
   assert.equal(stoneKept(undefined), 0)
 })
 

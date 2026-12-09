@@ -12,12 +12,17 @@
 
 const key = p => `${p.x},${p.y},${p.z}`
 
-function seen (nether, blaze) {
+// `at`: when it was seen. A blaze in sight is walked up to; one seen before is only where the search begins
+// (dragon-nether-route.js `survey`), and the wait by a spawner counts from the last one seen (blaze-spawner.js).
+function seen (nether, blaze, now = Date.now()) {
   const p = blaze?.position
   if (!nether || !p || ![p.x, p.y, p.z].every(Number.isFinite)) return null
-  nether.blazeSite = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }
+  nether.blazeSite = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z), at: now }
   return nether.blazeSite
 }
+
+const IN_SIGHT_MS = 15000
+const inSight = (nether, now = Date.now()) => { const at = Number(nether?.blazeSite?.at); return Number.isFinite(at) && now >= at && now - at < IN_SIGHT_MS }
 
 function site (nether) {
   const place = nether?.blazeSite
@@ -26,4 +31,4 @@ function site (nether) {
   return Array.isArray(dug) && dug.includes(key(place)) ? null : place
 }
 
-module.exports = { seen, site }
+module.exports = { seen, site, inSight, IN_SIGHT_MS }

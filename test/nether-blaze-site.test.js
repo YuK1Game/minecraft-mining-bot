@@ -6,7 +6,7 @@
 // blazes' place", the tunnel was dug no further, and the walk by sectors led it out under two ghasts.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { seen, site } = require('../src/modes/nether/blaze-site')
+const { seen, site, inSight, IN_SIGHT_MS } = require('../src/modes/nether/blaze-site')
 const { nearestDug } = require('../src/modes/nether/tunnel-way')
 const { survey, returnAlongRoute } = require('../src/modes/dragon-nether-route')
 
@@ -16,13 +16,17 @@ const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [
 test('the place is the blaze\'s own cell, taken again at each sight; one inside the Bot\'s own tunnel is no place', () => {
   const nether = { fortressTunnel: { dug: ['1965,71,2077', '1965,72,2077'] }, blazeSite: { x: 1965, y: 71, z: 2077 } }
   assert.equal(site(nether), null, 'the record of the older rule: the Bot\'s own stair')
-  assert.deepEqual(seen(nether, { position: { x: 1965.77, y: 64, z: 2107.5 } }), { x: 1965, y: 64, z: 2107 })
-  assert.deepEqual(site(nether), { x: 1965, y: 64, z: 2107 })
-  seen(nether, { position: { x: 1970.2, y: 66.5, z: 2101.9 } })
-  assert.deepEqual(nether.blazeSite, { x: 1970, y: 66, z: 2101 })
-  assert.equal(seen(nether, { position: { x: NaN, y: 1, z: 1 } }), null)
-  assert.deepEqual(nether.blazeSite, { x: 1970, y: 66, z: 2101 }, 'a position not received changes nothing')
+  assert.deepEqual(seen(nether, { position: { x: 1965.77, y: 64, z: 2107.5 } }, 1000), { x: 1965, y: 64, z: 2107, at: 1000 })
+  assert.deepEqual(site(nether), { x: 1965, y: 64, z: 2107, at: 1000 })
+  seen(nether, { position: { x: 1970.2, y: 66.5, z: 2101.9 } }, 2000)
+  assert.deepEqual(nether.blazeSite, { x: 1970, y: 66, z: 2101, at: 2000 })
+  assert.equal(seen(nether, { position: { x: NaN, y: 1, z: 1 } }, 3000), null)
+  assert.deepEqual(nether.blazeSite, { x: 1970, y: 66, z: 2101, at: 2000 }, 'a position not received changes nothing')
   assert.equal(site({}), null)
+  // In sight for fifteen seconds after it was seen; a place kept from an earlier trip has no time and is not.
+  assert.equal(inSight(nether, 2000 + IN_SIGHT_MS - 1), true)
+  assert.equal(inSight(nether, 2000 + IN_SIGHT_MS), false)
+  assert.equal(inSight({ blazeSite: { x: 1, y: 2, z: 3 } }, 5000), false)
 })
 
 // A tunnel along x at feet Y70 from x -20 to x 0, in rock; the bricks seen thirty blocks on.

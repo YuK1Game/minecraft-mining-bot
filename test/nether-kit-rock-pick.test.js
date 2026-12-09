@@ -32,9 +32,10 @@ test('a diamond pickaxe at the uses kept for obsidian is not the nether kit\'s w
   assert.notEqual(out.done, true)
   assert.deepEqual(asked(k.needs, 'stone_pickaxe').slice(0, 1), [1], JSON.stringify(k.needs))
   // With the tunnel finished the rule is the same: the fortress is rock too.
-  const done = kit([tool('diamond_pickaxe', 300)], { memory: { early: {}, nether: { ...nether(), fortress: { x: 1960, y: 60, z: 2100 } } } })
+  const ended = () => ({ ...nether(), fortress: { x: 1960, y: 60, z: 2100 }, fortressTunnel: { ...nether().fortressTunnel, done: true } })
+  const done = kit([tool('diamond_pickaxe', 300)], { memory: { early: {}, nether: ended() } })
   assert.notEqual((await done.s.prepare('nether').catch(error => ({ error }))).done, true)
-  const fine = kit([tool('diamond_pickaxe', 300), tool('stone_pickaxe', 131)], { memory: { early: {}, nether: { ...nether(), fortress: { x: 1960, y: 60, z: 2100 } } } })
+  const fine = kit([tool('diamond_pickaxe', 300), tool('stone_pickaxe', 131)], { memory: { early: {}, nether: ended() } })
   assert.equal((await fine.s.prepare('nether')).done, true)
 })
 
@@ -86,7 +87,9 @@ test('back for pickaxes: a tunnel begun, a kit accepted before, items kept on a 
   assert.equal(backForPicks({ ...yes, items: [...bag, { ...tool('minecraft:stone_pickaxe', 40), slot: 2 }] }), false, 'a pickaxe for rock is carried')
   assert.equal(backForPicks({ ...yes, items: [{ slot: 1, name: 'minecraft:diamond_pickaxe', count: 1, durabilityKnown: false }] }), false, 'wear not received')
   assert.equal(backForPicks({ ...yes, nether: nether() }), false, 'the tunnel has not left the gate (' + BEGUN + ' cells)')
-  assert.equal(backForPicks({ ...yes, nether: { ...dugTunnel(), fortress: { x: 1960, y: 60, z: 2100 } } }), false, 'the fortress is found')
+  // Live 2026-12-10 01:47 JST: the bricks had been seen at 00:38, and the kit was judged in full for an iron helmet.
+  assert.equal(backForPicks({ ...yes, nether: { ...dugTunnel(), fortress: { x: 1976, y: 69, z: 2105 } } }), true, 'the fortress seen changes nothing')
+  assert.equal(backForPicks({ ...yes, nether: { ...dugTunnel(), fortressTunnel: { ...dugTunnel().fortressTunnel, done: true } } }), true, 'nor does the tunnel at its end')
   assert.equal(backForPicks({ ...yes, items: null }), false)
 })
 

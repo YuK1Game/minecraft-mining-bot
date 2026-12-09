@@ -5,7 +5,8 @@ const { cell, center, distance, floor, air, live, pending } = require('./dragon-
 const { wrap } = require('../common/work-spans')
 const { predictedFortresses } = require('./nether/fortress-seed')
 const { tunnelStep, reopen } = require('./nether/fortress-tunnel')
-const { site: blazePlace } = require('./nether/blaze-site')
+const { site: blazePlace, inSight: blazeInSight } = require('./nether/blaze-site')
+const blazeSpawner = require('./nether/blaze-spawner')
 const { nearestDug } = require('./nether/tunnel-way')
 
 const sectors = p => [Math.floor(p.x / 8), Math.floor(p.y / 5), Math.floor(p.z / 8)].join(',')
@@ -43,6 +44,8 @@ function recordStep (nether, pos) {
 // Any distance: the third death came 100 m out, where 32 m did not reach (live 2026-12-07 19:01:45-19:02:03 JST).
 const GATE_YIELD_MS = 5000
 const DELTA_FLOOR = /^minecraft:(?:basalt|polished_basalt|smooth_basalt|blackstone|magma)$/, DELTA_PENALTY = 24
+const VISIT_CAP = 4, VISIT_M = 8 // toward a place: a sector walked before costs at most 32 m of detour
+const ROUND_M = 24 // at the place: the round the walk keeps to before it widens
 
 async function walkTo (ctx, p) {
   return live(ctx) && await ctx.hands.walk(center(p))
@@ -208,8 +211,13 @@ async function survey (ctx, nether, objective = 'blaze') {
   // the fixed heading two thousand blocks east went away from it (live 2026-12-07 01:34-01:46 JST, the seed's
   // nearest fortress about 650 blocks south). Reached without bricks, the guess is dropped for the next one.
   const guess = fortressGuess(ctx, nether, at)
-  const goal = objective === 'magma' ? null : objective === 'piglin' ? nether.piglinSite ?? null : objective === 'wart' ? nether.fortress ?? guess : blazePlace(nether) ?? nether.fortress ?? guess
-  const target = goal && distance(at, goal) > 7 ? goal : null
+  // The blazes' spawner, once one is read in what was received, is where the hunt goes and waits (nether/blaze-spawner.js).
+  const spawner = objective === 'blaze' && blazeSpawner.look(ctx, nether, at) ? blazeSpawner.place(ctx, nether) : null
+  const goal = objective === 'magma' ? null : objective === 'piglin' ? nether.piglinSite ?? null : objective === 'wart' ? nether.fortress ?? guess : spawner ?? blazePlace(nether) ?? nether.fortress ?? guess
+  // A blaze in sight and the spawner are walked right up to: the sword reaches three blocks, and from four to seven
+  // of a blaze the walk had no place to go to and went on along `heading`.
+  const upTo = objective === 'blaze' && goal && (goal === spawner || goal === blazePlace(nether) && blazeInSight(nether)) ? 3 : 7
+  const target = goal && distance(at, goal) > upTo ? goal : null
   // The fortress is reached under the ground, not across it (nether/fortress-tunnel.js, user 2026-12-07 21:47 JST).
   // The tunnel leads to the fortress (its bricks, or the seed's place) until it ends there, whatever blaze is seen
   // on the way: a blaze seen through the rock ended it thirty metres short, and with a blaze's place known every
@@ -222,12 +230,20 @@ async function survey (ctx, nether, objective = 'blaze') {
     const dug = await tunnelStep(ctx, nether, at, under, { pending, walk: p => walkTo(ctx, p), recordStep })
     if (dug) return dug
   }
+  if (spawner && blazeSpawner.waiting(ctx, nether, at)) return pending(`ブレイズのスポナー（${spawner.x}, ${spawner.y}, ${spawner.z}）のそばでブレイズが湧くのを待ちます`)
   const heading = nether.heading ??= { x: at.x + 2000, y: at.y, z: at.z }
   const around = reachable(ctx).filter(p => distance(at, p) >= 4 && distance(at, p) <= 10)
   // Basalt deltas are walked round: magma cubes never stop coming there and three trips died in one, 60-100 m from
   // the gate on basalt and blackstone (live 2026-12-07 18:12, 18:35, 19:02 JST, 92 magma cube fights on the last).
   const delta = p => DELTA_FLOOR.test(ctx.getBlock(p.x, p.y - 1, p.z)?.name ?? '') ? DELTA_PENALTY : 0
-  const preferred = p => (visits[sectors(p)] ?? 0) * 16 + delta(p) + (target ? distance(p, target) : distance(p, heading)) - distance(p, at) * 0.25
+  // Toward a place the sectors walked before cost a bounded detour: counted without end (and kept on the record from
+  // trip to trip) they pushed the walk away from the place it was sent to, 66 m west of the fortress in eighteen
+  // minutes (live 2026-12-10 00:38-00:56 JST). At the place, with nothing there, the walk goes round it and wider
+  // with each round, not off along `heading` (2,000 blocks east of the first step in the nether).
+  const stay = goal && !target ? goal : null
+  const walked = p => visits[sectors(p)] ?? 0
+  const preferred = p => (target ? Math.min(walked(p), VISIT_CAP) * VISIT_M : walked(p) * 16) + delta(p) +
+    (target ? distance(p, target) : stay ? Math.max(0, distance(p, stay) - ROUND_M) * 4 : distance(p, heading)) - distance(p, at) * 0.25
   around.sort((a, b) => preferred(a) - preferred(b))
   for (const p of around.filter(p => sectors(p) !== sector).slice(0, 3)) {
     if (!live(ctx)) return pending('ネザーの探索を中断しました')
@@ -236,7 +252,7 @@ async function survey (ctx, nether, objective = 'blaze') {
     if (await walkTo(ctx, p)) {
       recordStep(nether, cell(ctx.getFeet()))
       delete nether.dead
-      return pending(objective === 'piglin' ? '退路を記録しながら交易できるピグリンを探します' : target ? '退路を記録しながら要塞へ近づきます' : '往復できる地形をたどってブレイズを探します')
+      return pending(objective === 'piglin' ? '退路を記録しながら交易できるピグリンを探します' : target === spawner && spawner ? '退路を記録しながらブレイズのスポナーへ近づきます' : target ? '退路を記録しながら要塞へ近づきます' : stay ? objective === 'wart' ? '要塞のまわりを歩いてネザーウォートを探します' : '要塞のまわりを歩いてブレイズを探します' : '往復できる地形をたどってブレイズを探します')
     }
   }
   const result = await tunnel(ctx, nether, at)

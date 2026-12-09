@@ -27,19 +27,24 @@ const cellOf = text => { const [x, y, z] = String(text).split(',').map(Number); 
 
 // Cells the tunnel still has to open: two a metre along the way, one more a metre up to TUNNEL_Y and down again to
 // the fortress's height.
+// The fortress seen does not end the count: the tunnel is dug on to its bricks (dragon-nether-route.js `survey`), down
+// to their height. Counted as nothing left from the minute the bricks were seen, the kit of 2026-12-10 01:25 JST went
+// in with one stone pickaxe for a tunnel 575 m from them.
 function cellsLeft (nether) {
-  if (!nether || nether.fortress) return 0
+  if (!nether) return 0
   const plan = nether.fortressTunnel
-  const goal = plan?.goal ?? nether.fortressGuess
+  const seen = nether.fortress && [nether.fortress.x, nether.fortress.y, nether.fortress.z].every(Number.isFinite) ? nether.fortress : null
+  const goal = seen ?? plan?.goal ?? nether.fortressGuess
   if (!goal || plan?.done && !plan.walled) return 0
+  const END_Y = seen ? seen.y : FORTRESS_Y
   const flat = p => Math.abs(goal.x - p.x) + Math.abs(goal.z - p.z)
   const dug = (plan?.dug ?? []).map(cellOf).filter(Boolean).sort((a, b) => flat(a) - flat(b))
   const from = dug[0] ?? nether.gate
   if (!from || ![from.x, from.y, from.z].every(Number.isFinite)) return 0
   // Within NEAR_M the tunnel is on its stairs down already: only the height still left to the fortress's counts. Counted
   // up to TUNNEL_Y and down again, the end at (1960, 68, 2072) was 164 cells for the 72 it has (live 2026-12-09 23:29 JST).
-  if (flat(from) <= NEAR_M) return Math.max(0, 2 * flat(from) + Math.abs(from.y - FORTRESS_Y))
-  const up = Math.abs(TUNNEL_Y - from.y), down = Math.max(0, TUNNEL_Y - FORTRESS_Y)
+  if (flat(from) <= NEAR_M) return Math.max(0, 2 * flat(from) + Math.abs(from.y - END_Y))
+  const up = Math.abs(TUNNEL_Y - from.y), down = Math.max(0, TUNNEL_Y - END_Y)
   return Math.max(0, 2 * flat(from) + up + down)
 }
 
