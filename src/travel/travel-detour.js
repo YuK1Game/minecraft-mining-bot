@@ -25,6 +25,13 @@ const AHEAD_MIN = 6, AHEAD_MAX = 12, UP = 12, DOWN = 10, TRIES = 3, MOVED_M = 3,
 // moved, the walk went back into the water, and the dig-and-stack way never ran until the trip gave up the place. From
 // the DRY_AGAIN-th exit of the same water within DRY_MS the detour goes on, from the dry cell, to the dig-and-stack way.
 const DRY_AGAIN = 2, DRY_MS = 5 * 60000, DRY_NEAR = 2
+// No climb when the destination lies lower: under a hill the cover is the hill itself, not a cave roof. Live 2026-12-09
+// 18:31-18:37 JST, the trip to the nether gate (15462, 72, 11654) from beside the house (15357, 77, 11522): the walk came
+// back to one column 4 times, the climb stacked 49 cells straight up through the hill to y 129, and from the hilltop the
+// trip walked to and fro for 6 minutes without the distance falling (the same trip at 17:22 went along the low ground
+// in 10 minutes). The same rule as the expedition's own rise (modes/dragon-rise.js ABOVE_M): with the destination's
+// height known and the feet CLIMB_ABOVE_M or more above it, the dig-and-stack way toward the destination runs instead.
+const CLIMB_ABOVE_M = 4
 const ANGLES = [0, 30, -30, 60, -60, 90, -90]
 const PASSABLE = /^minecraft:(?:air|cave_air|void_air|short_grass|tall_grass|fern|large_fern|leaf_litter|dandelion|poppy|snow)$/
 
@@ -97,7 +104,9 @@ function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb =
       log(`長距離移動: 同じ水から ${again} 回上がりました。歩く道はまた水へ戻るため、ここから掘る・積む道で進みます`)
       start = getFeet() ?? start
     }
-    if (typeof climb === 'function' && covered() === true) {
+    const below = Number.isFinite(destination.y) && start.y >= destination.y + CLIMB_ABOVE_M
+    if (typeof climb === 'function' && covered() === true && below) log(`長距離移動: 地下（y=${Math.floor(start.y)}）ですが、目的地（y=${Math.floor(destination.y)}）の方が低いため、上へは出ずに掘る・積む道で進みます`)
+    if (typeof climb === 'function' && covered() === true && !below) {
       log(`長距離移動: 歩く道がなく地下（y=${Math.floor(start.y)}）にいるため、地上へ出ます`)
       try { await climb(aborted) } catch (error) { log(`長距離移動: 地上へ出られませんでした（${String(error?.message ?? error).slice(0, 100)}）`) }
       if (covered() !== true || movedFrom(start)) return { ok: true, code: 'DETOUR_CLIMBED' }
@@ -129,4 +138,4 @@ function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb =
   }
 }
 
-module.exports = { createTravelDetour, standpoints, aloft, AHEAD_MIN, AHEAD_MAX, REST_MS }
+module.exports = { createTravelDetour, standpoints, aloft, AHEAD_MIN, AHEAD_MAX, REST_MS, CLIMB_ABOVE_M }
