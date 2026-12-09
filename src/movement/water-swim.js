@@ -16,7 +16,7 @@
 //   judges progress from the working position and then uses the ordinary exit.
 const { surface } = require('./water-ledges')
 
-const RANGE = 48, CELLS = 6000, LEG = 8, REACH = 10, TICKS = 200, NEAR = 0.7
+const RANGE = 48, CELLS = 6000, LEG = 8, REACH = 10, TICKS = 200, NEAR = 0.7, CENTRE = 0.2
 const { water } = require('./wet-cell')
 const open = found => found?.known === true && found.boundingBox === 'empty' && !water(found) && !/lava/.test(found.name ?? '')
 const copy = value => structuredClone(value)
@@ -85,6 +85,9 @@ function * planSteps ({ physics, initial, target: to, control = null }) {
   const empty = reason => ({ ready: false, reason, waypoints: [], predictionOnly: true, serverConfirmed: false })
   const goal = { x: Math.floor(to.x) + 0.5, y: Math.round(to.y), z: Math.floor(to.z) + 0.5 }
   if (flat(initial.position, goal) > REACH) return empty('Water swim reaches only a water cell within ten blocks')
+  // A leg to the cell the body already half fills centres it there (CENTRE): within NEAR it was "reached" at the first
+  // tick and the body never left the lily pad's column beside it (live 2026-12-09 22:03-22:05 JST, 4 swims, 0.1 m).
+  if (flat(initial.position, goal) < 1) goal.near = CENTRE
   let predicted = copy(initial)
   const frames = [], controls = { forward: true, jump: true }
   try {
@@ -93,7 +96,7 @@ function * planSteps ({ physics, initial, target: to, control = null }) {
       predicted = physics.step({ ...predicted, yaw: yawTo(predicted.position, goal), pitch: 0 }, controls)
       frames.push({ controls, state: copy(predicted) })
       if (predicted.isInLava) return empty('Water swim tape enters lava')
-      if (flat(predicted.position, goal) <= NEAR) {
+      if (flat(predicted.position, goal) <= (goal.near ?? NEAR)) {
         return { ready: true, origin: { ...initial.position }, target: goal, waypoints: [{ position: goal, action: 'swim', medium: 'water' }], waterExit: { yaw: yawTo(initial.position, goal), swim: true }, exitFrames: frames, predictionOnly: true, serverConfirmed: false }
       }
     }
@@ -112,7 +115,7 @@ function stepper ({ route, initial, physics, maxTicks = TICKS + 60 }) {
       predicted = physics.step({ ...predicted, yaw: yawTo(predicted.position, goal), pitch: 0 }, controls)
       index++
       if (predicted.isInLava) throw new Error('Water swim entered lava')
-      if (flat(predicted.position, goal) <= NEAR) { phase = 'awaiting_server_confirmation'; reason = 'Water swim reached the water cell in prediction; server verification remains pending' }
+      if (flat(predicted.position, goal) <= (goal.near ?? NEAR)) { phase = 'awaiting_server_confirmation'; reason = 'Water swim reached the water cell in prediction; server verification remains pending' }
       return snapshot(controls)
     } catch (error) { phase = 'failed'; reason = error.message; return snapshot() }
   }

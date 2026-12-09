@@ -168,3 +168,35 @@ test('a pond under leaves: the way swims under the canopy to the shore (live 202
   const out = planWaterExit({ physics, initial: state, target: ledges(getBlock, state.position)[0] })
   assert.equal(out.ready, true, out.reason)
 })
+
+test('a body half in the column of a lily pad is centred in the next cell first, then swims on (live 2026-12-09 22:03-22:05 JST)', () => {
+  const getBlock = (x, y, z) => {
+    const b = (name, boundingBox) => ({ known: true, position: { x, y, z }, name, boundingBox, properties: name === 'minecraft:water' ? { liquid_depth: 0 } : /leaves/.test(name) ? { persistent_bit: 0, update_bit: 1 } : {}, extra: [] })
+    if (y <= 59) return b('minecraft:dirt', 'block')
+    if (z <= 0) return y <= 62 ? b('minecraft:dirt', 'block') : b('minecraft:air', 'empty')
+    if (y <= 62) return b('minecraft:water', 'empty')
+    if (y === 63 && x === 0 && z === 9) return b('minecraft:waterlily', 'block')
+    if (y === 64 && Math.abs(x) <= 3 && z >= 3 && z <= 12) return b('minecraft:oak_leaves', 'block')
+    return b('minecraft:air', 'empty')
+  }
+  const feet = { x: 0.92, y: 62.2, z: 10.59 }
+  const first = way(getBlock, feet)
+  assert.deepEqual([first.leg.x, first.leg.z], [1.5, 10.5], 'the cell beside, out of the lily pad\'s column')
+  const physics = createPhysics({ world: { getBlock }, allowWater: true })
+  let state = physics.fromServer({ position: { x: feet.x, y: feet.y + 1.62, z: feet.z }, gameMode: 'survival' })
+  Object.assign(state, { isInWater: true, onGround: false, velocity: { x: 0, y: 0, z: 0 } })
+  let legs = 0
+  while (!ledges(getBlock, state.position).length) {
+    assert.ok(++legs <= 5, 'a few legs')
+    const from = { ...state.position }
+    const route = planWaterExit({ physics, initial: state, target: way(getBlock, state.position).leg })
+    assert.equal(route.ready, true, route.reason)
+    const stepper = createWaterExitStepper({ route, initial: state, physics })
+    let frame = stepper.next()
+    for (let i = 0; i < 300 && frame.phase === 'moving'; i++) frame = stepper.next()
+    assert.equal(frame.phase, 'awaiting_server_confirmation', frame.reason)
+    state = frame.predictedState
+    assert.ok(Math.hypot(state.position.x - from.x, state.position.z - from.z) >= 0.4, `leg ${legs} moved`)
+  }
+  assert.ok(state.position.z < 6, `near the shore: ${state.position.z}`)
+})
