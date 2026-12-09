@@ -3,7 +3,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { createMining } = require('../src/actions/mining')
 
-function fixture () {
+function fixture ({ logAllowance = () => false } = {}) {
   const state = { phase: 'spawned', dimension: 'overworld', gameMode: 'survival', position: { x: 0.5, y: 66.62, z: 0.5 }, health: 20, inventory: { known: true, items: [] }, selectedSlot: null, heldItem: null }
   const blocks = new Map()
   // A torch is received with an empty bounding box: the general aim passes through it.
@@ -14,7 +14,7 @@ function fixture () {
   const world = { getBlock: (x, y, z) => blocks.get(`${x},${y},${z}`) ?? { known: true, name: 'minecraft:air', runtimeId: 0, extra: [] } }
   const sneak = []
   const input = { lookAt () {}, start () {}, stop () {}, sendAction () {}, setStationarySneak (v) { sneak.push(v) }, stats: () => ({ running: false }) }
-  return { mining: createMining({ getState: () => state, world, getInput: () => input, blockTimeoutMs: 120 }), set, setRaw, target, state, sneak }
+  return { mining: createMining({ getState: () => state, world, getInput: () => input, blockTimeoutMs: 120, logAllowance }), set, setRaw, target, state, sneak }
 }
 
 test('gravel directly below the target does not refuse it; gravel beside or above still does', () => {
@@ -250,4 +250,21 @@ test('standing on gravel held up by stone, a dig off the column is allowed; unde
   const hollow = fixture(); hollow.set({ x: 0, y: 65, z: 0 }, 'gravel'); hollow.setRaw({ x: 0, y: 64, z: 0 }, { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] })
   hollow.state.position = { x: 0.5, y: 67.62, z: 0.5 }; hollow.set(side, 'stone')
   assert.ok(hollow.mining.preview([side]).errors.some(e => String(e).includes('通常の地面に静止')))
+})
+
+// Live 2026-12-09 08:39-10:45 JST: three trees by the house refused 「対象の隣に液体・落下ブロック」 (water beside the
+// trunk) while the Bot had no log for two hours.
+test('a log beside water may be cut; lava or sand beside it, and water beside stone, still refuse', () => {
+  const bank = fixture({ logAllowance: () => true }); bank.set(bank.target, 'oak_log'); bank.set({ x: 2, y: 65, z: 0 }, 'water'); bank.set({ x: 1, y: 64, z: 0 }, 'flowing_water')
+  const ok = bank.mining.preview([bank.target])
+  assert.equal(ok.ready, true, JSON.stringify(ok.errors))
+  const leaves = fixture({ logAllowance: () => true }); leaves.set(leaves.target, 'acacia_log')
+  leaves.setRaw({ x: 1, y: 66, z: 0 }, { known: true, name: 'minecraft:acacia_leaves', runtimeId: 2, boundingBox: 'block', extra: [{ name: 'minecraft:water' }] })
+  assert.equal(leaves.mining.preview([leaves.target]).ready, true, 'waterlogged leaves over the trunk')
+  const lava = fixture({ logAllowance: () => true }); lava.set(lava.target, 'oak_log'); lava.set({ x: 2, y: 65, z: 0 }, 'lava')
+  assert.equal(lava.mining.preview([lava.target]).ready, false)
+  const sand = fixture({ logAllowance: () => true }); sand.set(sand.target, 'oak_log'); sand.set({ x: 1, y: 66, z: 0 }, 'sand')
+  assert.equal(sand.mining.preview([sand.target]).ready, false)
+  const rock = fixture({ logAllowance: () => true }); rock.set(rock.target, 'dirt'); rock.set({ x: 2, y: 65, z: 0 }, 'water')
+  assert.equal(rock.mining.preview([rock.target]).ready, false)
 })

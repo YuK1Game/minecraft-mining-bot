@@ -38,6 +38,15 @@ const PICK = new Map([
 const HAZARDS = /(?:water|lava|sand$|gravel$|concrete_powder$|anvil$|dragon_egg|scaffolding|pointed_dripstone)/
 const FALLING_FOOTING = /(?:^|:)(?:gravel|sand|red_sand|suspicious_gravel|suspicious_sand)$/
 const QUARRY_HAZARDS = /(?:water|lava|bubble_column)/
+const WOOD = /^(?:minecraft:)?[a-z0-9_]+_(?:log|stem|wood|hyphae)$/
+const WATER = /^(?:flowing_)?water$/
+// Water, or a non-hazard block holding water as its only extra layer (waterlogged leaves, seagrass in water).
+const waterOnly = block => {
+  const n = String(block?.name ?? '').replace(/^minecraft:/, '')
+  const layers = (block?.extra ?? []).map(layer => String(layer?.name ?? layer).replace(/^minecraft:/, '')).filter(layer => !/air$/.test(layer))
+  if (WATER.test(n)) return layers.every(layer => WATER.test(layer))
+  return layers.length > 0 && layers.every(layer => WATER.test(layer)) && !HAZARDS.test(n)
+}
 // Plain rock a hand breaks within the block timeout (no ore, nothing that drops something worth a tool).
 const HAND_ROCK = new Set(['stone', 'andesite', 'diorite', 'granite', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'tuff'])
 const FALLING_BELOW = /(?:sand$|gravel$|concrete_powder$)/
@@ -425,6 +434,11 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       // and unknown cells still stop the dig.
       // Levelling goes from the top down in the open, as the quarry does: sand or gravel beside the cut only settles.
       const hazards = quarry || levelling ? QUARRY_HAZARDS : HAZARDS
+      // A tree's log beside water (a trunk on a bank, mangrove roots, waterlogged leaves): the water only flows into the
+      // cut cell, as it does beside any bank. Three trees by the house were refused 「対象の隣に液体・落下ブロック」 over and
+      // over while the Bot had no log for two hours (live 2026-12-09 08:39-10:45 JST: acacia (15309, 71-72, 11498), oak
+      // (15325, 74, 11537), oak (15417, 62, 11541)). Lava, sand and gravel beside it still deny.
+      if (WOOD.test(name) && waterOnly(neighbour)) continue
       // A falling block directly below the target stays where it is when the
       // target goes: nothing falls into the hole (real Realm 2026-11-16: two
       // diamond ores with visible top faces were refused for the gravel under
