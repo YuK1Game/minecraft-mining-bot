@@ -8,7 +8,7 @@ const { tunnelStep, reopen } = require('./nether/fortress-tunnel')
 const { site: blazePlace, inSight: blazeInSight } = require('./nether/blaze-site')
 const blazeSpawner = require('./nether/blaze-spawner')
 const { approach } = require('./nether/place-approach')
-const { nearestDug } = require('./nether/tunnel-way')
+const { tunnelBack } = require('./nether/tunnel-return')
 const { wanted: dropWanted } = require('./nether/drop-wait')
 
 const sectors = p => [Math.floor(p.x / 8), Math.floor(p.y / 5), Math.floor(p.z / 8)].join(',')
@@ -76,6 +76,22 @@ async function walkBack (ctx, p, what) {
   return false
 }
 
+const HOT = /lava|fire|magma/
+const HOT_AT = [[0, -2, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1]]
+const hot = (ctx, p) => HOT_AT.some(([dx, dy, dz]) => HOT.test(ctx.getBlock(p.x + dx, p.y + dy, p.z + dz)?.name ?? ''))
+
+// Walks back refused in a row to the same cell (`nether.backFail`). The cell is taken for shut after BACK_TRIES of
+// them over BACK_MS: what holds the input for a few seconds (a fire, a fight, a knock) refuses a walk too, three times
+// in a second.
+const BACK_TRIES = 3
+const BACK_MS = 15000
+const cellKey = p => `${p.x},${p.y},${p.z}`
+function refused (nether, p, now = Date.now()) {
+  const same = nether.backFail?.cell === cellKey(p)
+  nether.backFail = { cell: cellKey(p), tries: (same ? nether.backFail.tries : 0) + 1, since: same ? nether.backFail.since : now }
+}
+const shut = (nether, p, now = Date.now()) => nether.backFail?.cell === cellKey(p) && nether.backFail.tries >= BACK_TRIES && now - nether.backFail.since >= BACK_MS
+
 async function retrieve (ctx, nether, drops) {
   const candidates = reachable(ctx)
   for (const drop of drops) {
@@ -90,7 +106,7 @@ async function retrieve (ctx, nether, drops) {
 async function returnAlongRoute (ctx, nether) {
   const at = cell(ctx.getFeet()), route = nether.route ??= []
   while (route.length && distance(route.at(-1), at) < 1.8) route.pop()
-  if (distance(at, nether.gate) <= 6) return null
+  if (distance(at, nether.gate) <= 6) { delete nether.tunnelBack; delete nether.backFail; return null }
   // Hurt on the way back: the fight gives way to the walk back for a few seconds (combat-coordinator.js
   // `yieldToGate`). By the gate's magma cubes the walk waited for each fight and the Bot died 20 m from the portal
   // (live 2026-12-07 18:34:57-18:35:42 JST, 「記録済みの退路をゲートまで戻ります」 six times, health 10.2 → 0).
@@ -103,31 +119,41 @@ async function returnAlongRoute (ctx, nether) {
     if (distance(route[i], at) > 13) continue
     if (!choices.some(p => same(p, route[i]))) continue
     const target = route[i]
-    if (await walkBack(ctx, target, '記録済みの退路')) route.splice(i)
+    if (await walkBack(ctx, target, '記録済みの退路')) { route.splice(i); delete nether.backFail; delete nether.tunnelBack?.join } else {
+      // A crumb whose walk stays refused is let go: the next one, or the tunnel's own way below.
+      refused(nether, target)
+      if (shut(nether, target)) { route.splice(i, 1); delete nether.backFail }
+    }
     return pending('記録済みの退路をゲートまで戻ります')
   }
   // No walk, or one the hands refused: the yield is given back (the enemy beside the Bot is the fight's).
   const stood = () => require('./nether/fight-yield').back(ctx.shared)
+  // Not a cell beside or over fire or lava: the cell nearest the gate from the forest's ledge, (1934, 70, 1807), stood
+  // on one block over a fire, and the Bot had burned to death a block from it (live 2026-12-10 06:22:39 JST).
+  const nearer = aim => choices.filter(p => distance(p, aim) < distance(at, aim) - 1 && !hot(ctx, p)).sort((a, b) => distance(a, aim) - distance(b, aim))[0]
+  // With no crumb in reach the Bot's own tunnel is the way, by the tunnel's own rule (nether/tunnel-return.js): the
+  // dug cells as a graph, not the straight line to the gate.
+  const under = await tunnelBack(ctx, nether, at, { pending, walk: p => walkTo(ctx, p), alive: () => live(ctx), nearer })
+  if (under) { if (same(cell(ctx.getFeet()), at)) stood(); return under }
   if (route.length && distance(route.at(-1), at) <= 15) { if (await walkTo(ctx, route.at(-1))) return pending('足元と、確認済みの帰路への合流点を照合しています'); stood() }
   // No crumb to join: the received safe cells are walked toward the gate itself. Burning 8 m from the portal, the
   // Bot answered 「足元と、確認済みの帰路への合流点を照合しています」 and stood 14 s until it died (live 2026-12-08
   // 09:52:53-09:53:17 JST, (1940, 74, 1454), gate (1932, 73, 1456); the tunnel steps had left no crumb there).
   const gate = nether.gate
-  const nearer = aim => choices.filter(p => distance(p, aim) < distance(at, aim) - 1).sort((a, b) => distance(a, aim) - distance(b, aim))[0]
-  // Out of its own tunnel, the tunnel is the way to the gate and is walked to first (nether/tunnel-way.js).
-  const mouth = nearestDug(nether, at)
-  const back = mouth && distance(mouth, at) > 2 ? nearer(mouth) : null
-  if (back) {
-    await walkBack(ctx, back, '近くの自分で掘った地下通路')
-    return pending('帰路の記録がないため、近くの自分で掘った地下通路へ戻ります')
-  }
+  // Each walk here ends nearer the gate than it began, so this rule alone does not turn back. A cell whose walk
+  // stays refused, or no cell nearer at all, and the way is the route that digs, stacks and lays a floor
+  // (nether/place-approach.js, user 2026-11-18), which rests by its own count.
   const toward = nearer(gate)
-  if (toward) {
-    await walkBack(ctx, toward, 'ゲートへ向かう安全なマス')
+  if (toward && !shut(nether, toward)) {
+    if (await walkBack(ctx, toward, 'ゲートへ向かう安全なマス')) { delete nether.backFail; delete nether.tunnelBack?.join } else refused(nether, toward)
     return pending('帰路の記録がないため、受信済みの安全なマスをたどってゲートへ戻ります')
   }
   if (!choices.length && await walkTo(ctx, gate)) return pending('帰路の記録がないため、ゲートへ直接戻ります')
-  stood()
+  const hop = await approach(ctx, at, gate, { name: 'ネザーのゲート', alive: () => live(ctx) })
+  if (hop === true) delete nether.backFail
+  else stood()
+  if (hop !== null) return pending('帰路の記録がないため、掘る・積む・足場を置く道でゲートへ近づきます')
+  delete nether.backFail
   return pending('足元と、確認済みの帰路への合流点を照合しています')
 }
 

@@ -49,11 +49,21 @@ function emerged (getBlock, at, dug) {
   return !dug.has(key(at)) && isAir(getBlock(at.x, at.y, at.z)) && isAir(getBlock(at.x, at.y + 1, at.z))
 }
 
-// The height the tunnel keeps: high on the way, the fortress's own within NEAR_M of it.
+// The height the tunnel keeps: high on the way, the fortress's own within NEAR_M of it. A goal that names its own
+// height (`level`: the gate, for the walk back, tunnel-return.js) ends at that.
 function levelOf (nether, goal, flat) {
   if (flat > NEAR_M) return TUNNEL_Y
+  if (Number.isFinite(goal?.level)) return goal.level
   const seen = nether?.fortress
   return seen && seen.x === goal.x && seen.z === goal.z && Number.isFinite(seen.y) ? seen.y : FORTRESS_Y
+}
+
+// What is left from a cell to `goal` by the tunnel's own rule: the way along the ground, and far from the goal the
+// climb to the tunnel's height and the way down at the end.
+function leftTo (nether, goal) {
+  const end = levelOf(nether, goal, 0)
+  return p => Math.abs(goal.x - p.x) + Math.abs(goal.z - p.z) +
+    (Math.hypot(goal.x - p.x, goal.z - p.z) > NEAR_M ? Math.abs(TUNNEL_Y - p.y) + Math.abs(TUNNEL_Y - end) : Math.abs(p.y - end))
 }
 
 // By the predicted place the bricks are looked for over the whole height before the walk judges the guess
@@ -99,7 +109,10 @@ function reopen (plan, now = Date.now()) {
 
 // One step toward `goal` ({x, z}). Returns a pending result, or null when the tunnel has done its part (the Bot is
 // out of the rock by the fortress, or at its place) or finds no way on; `nether.fortressTunnel` keeps the plan.
-async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, now = Date.now }) {
+// `to`: the goal's name in the lines. `toOpen`: the cells the caller expects to open, where the way is its own tunnel
+// walked again (the count from the distance stands for a tunnel still to dig). `noPick`: asked in place of the walk
+// back for pickaxes when a cell needs one the Bot has not got (the walk back itself, which must not send itself back).
+async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, now = Date.now, to = '要塞', toOpen: openCount = null, noPick = null }) {
   const getBlock = ctx.getBlock, t = now()
   let plan = nether.fortressTunnel
   // The cells dug on an earlier trip stay known as dug, so walking the old tunnel is never taken for open ground.
@@ -122,12 +135,12 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   const level = levelOf(nether, goal, flat)
   // The cells left to open, said to the hands on every step: with that few left a diamond pickaxe's kept uses may
   // finish the tunnel when the stone ones are gone (dig-tool.js `finishWith`).
-  const toOpen = Math.ceil(2 * flat + Math.abs(at.y - level) + Math.abs(level - levelOf(nether, goal, 0))) + FINISH_SPARE
+  const toOpen = (Number.isFinite(openCount) ? openCount : Math.ceil(2 * flat + Math.abs(at.y - level) + Math.abs(level - levelOf(nether, goal, 0)))) + FINISH_SPARE
   finishWith(toOpen)
   if (near && (flat <= ARRIVE_M && Math.abs(at.y - level) <= 2 || at.y <= level + OUT_ABOVE && emerged(getBlock, at, dug))) {
     plan.done = true
     delete plan.path
-    ctx.log?.(`プレイヤーモード: 地下通路から要塞の近くへ出ました（${at.x}, ${at.y}, ${at.z}）`)
+    ctx.log?.(`プレイヤーモード: 地下通路から${to}の近くへ出ました（${at.x}, ${at.y}, ${at.z}）`)
     lookFrom(ctx, nether, goal, at)
     return null
   }
@@ -143,9 +156,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   // What is left from a cell by the tunnel's own rule: the way along the ground, and far from the goal the climb to
   // the tunnel's height and the way down at the end (so the stairs up by the gate lead on, an older tunnel's stairs
   // down do not).
-  const end = levelOf(nether, goal, 0)
-  const leftFrom = p => Math.abs(goal.x - p.x) + Math.abs(goal.z - p.z) +
-    (Math.hypot(goal.x - p.x, goal.z - p.z) > NEAR_M ? Math.abs(TUNNEL_Y - p.y) + Math.abs(TUNNEL_Y - end) : Math.abs(p.y - end))
+  const leftFrom = leftTo(nether, goal)
   const standable = p => isAir(getBlock(p.x, p.y, p.z)) && isAir(getBlock(p.x, p.y + 1, p.z)) && floorOk(getBlock(p.x, p.y - 1, p.z))
   const { path: way, seen: joined } = trunkSearch(dug, at, leftFrom, standable)
   const trunkShut = (plan.trunkFail?.tries ?? 0) >= WALK_TRIES && t - (plan.trunkFail.since ?? 0) >= REFUSED_MS
@@ -187,7 +198,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
         plan.noHop = key(at)
         plan.trunkFail = { cell: key(at), tries: (plan.trunkFail?.tries ?? 0) + 1, since: plan.trunkFail?.since ?? t, to: `${trunk[hop].x}, ${trunk[hop].y}, ${trunk[hop].z}`, why: String(ctx.hands?.why?.() ?? '理由不明').slice(0, 100) }
       }
-      return pending(`掘ってある地下通路を進みます（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
+      return pending(`掘ってある地下通路を進みます（${to}まで約 ${Math.round(flat)}m・Y${at.y}）`)
     }
   }
   // The way searched before is followed from the cell the Bot stands on; off it (a knock, a fight), or with the
@@ -255,7 +266,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
       if (await walk(path[hop])) recordStep(nether, path[hop])
       else plan.noHop = key(at)
       const own = path.slice(1, hop + 1).every(p => dug.has(key(p)))
-      return pending(`${own ? '掘ってある地下通路' : '開いている所'}を進みます（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
+      return pending(`${own ? '掘ってある地下通路' : '開いている所'}を進みます（${to}まで約 ${Math.round(flat)}m・Y${at.y}）`)
     }
   }
   // From the top down: a cell is taken from a face in sight, and the lowest cell of a stair down shows none until the
@@ -268,9 +279,10 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
     // (dig-tool.js `noPickFor`). The cell is not counted as one that could not be dug.
     const bag = ctx.runtime?.inventory?.()?.items
     if (noPickFor(bag, getBlock(p.x, p.y, p.z)?.name)) {
+      if (noPick) return noPick()
       nether.returning = 'supplies'
       const kept = bag.find(item => item?.count > 0 && premiumSpent(item))
-      const line = `岩に使えるツルハシがなくなったため、地上へ戻って用意します（要塞まで約 ${Math.round(flat)}m${kept ? `・${kept.name.replace(/^minecraft:/, '')} の残り ${kept.durabilityRemaining} 回は黒曜石と鉱石のために残します` : ''}）`
+      const line = `岩に使えるツルハシがなくなったため、地上へ戻って用意します（${to}まで約 ${Math.round(flat)}m${kept ? `・${kept.name.replace(/^minecraft:/, '')} の残り ${kept.durabilityRemaining} 回は黒曜石と鉱石のために残します` : ''}）`
       ctx.log?.('プレイヤーモード: ' + line)
       return pending(line)
     }
@@ -297,6 +309,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
         // (live 2026-12-08 12:56-13:06 JST, the iron pickaxe broken, ten minutes on this line by the gate).
         const items = ctx.runtime?.inventory?.()?.items
         if (Array.isArray(items) && !require('../dragon-supply-kit').hasWorkingPick(items, 'stone')) {
+          if (noPick) return noPick()
           nether.returning = 'supplies'
           ctx.log?.('プレイヤーモード: 使えるツルハシを持っていないため、地上へ戻って用意します')
           return pending('使えるツルハシを持っていないため、地上へ戻って用意します')
@@ -347,9 +360,9 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
       ctx.log?.(`プレイヤーモード: 地下通路の (${next.x}, ${next.y}, ${next.z}) へ ${tries} 回歩けなかったため、別の道を探します`)
     }
   }
-  if (joining) return pending(`掘ってある地下通路（${rejoin.x}, ${rejoin.y}, ${rejoin.z}）へつなぐ道を進みます（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
-  const what = !near && at.y < level - 1 ? '岩の高い所へ上る階段' : near && at.y > level ? '要塞の高さへ下りる階段' : '要塞へ向かう地下通路'
-  return pending(`溶岩を確かめながら${what}を掘ります（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
+  if (joining) return pending(`掘ってある地下通路（${rejoin.x}, ${rejoin.y}, ${rejoin.z}）へつなぐ道を進みます（${to}まで約 ${Math.round(flat)}m・Y${at.y}）`)
+  const what = !near && at.y < level - 1 ? '岩の高い所へ上る階段' : near && at.y > level ? `${to}の高さへ下りる階段` : `${to}へ向かう地下通路`
+  return pending(`溶岩を確かめながら${what}を掘ります（${to}まで約 ${Math.round(flat)}m・Y${at.y}）`)
 }
 
 const TOOL_STATE = /ツルハシ|道具|装備|TOOL_|手に持/
@@ -371,4 +384,4 @@ function inTunnel (nether, at, getBlock) {
   return roof?.known === true && roof.boundingBox === 'block' && !LAVA.test(String(roof.name ?? ''))
 }
 
-module.exports = { inTunnel, tunnelStep, reopen, levelOf, checkStep, cellIssue, stepCells, PLAN_V, TUNNEL_Y, FORTRESS_Y, NEAR_M, HOP, BLOCK_MS }
+module.exports = { inTunnel, tunnelStep, reopen, levelOf, leftTo, checkStep, cellIssue, stepCells, PLAN_V, TUNNEL_Y, FORTRESS_Y, NEAR_M, HOP, BLOCK_MS }

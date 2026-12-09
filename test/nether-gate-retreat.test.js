@@ -67,3 +67,22 @@ test('with no recorded crumb near, the walk back takes the received safe cells t
   assert.equal(walked.length, 1)
   assert.ok(Math.hypot(walked[0].x - 1932.5, walked[0].z - 1456.5) < 4, JSON.stringify(walked[0]))
 })
+
+// Live 2026-12-10 06:22:39 and 08:05:18 JST by the warped forest: the received cell nearest the gate, (1934, 70, 1807),
+// stood on one block over a fire; the Bot burned to death a block from it, and later stood on its rim.
+test('a cell toward the gate that stands over fire or beside lava is not walked to', async () => {
+  const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  const rack = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
+  const fire = { known: true, name: 'minecraft:fire', boundingBox: 'empty', extra: [] }
+  const feet = { x: 1940.5, y: 73, z: 1500.5 }
+  const walked = []
+  // North of the Bot (toward the gate) every floor block lies over a fire.
+  const getBlock = (x, y, z) => y === 71 && z < 1500 ? fire : y <= 72 ? rack : air
+  const c = { shared: {}, getFeet: () => feet, where: () => ({ x: feet.x, y: feet.y + 1.62, z: feet.z }), getBlock, cancelled: () => false, log: () => {},
+    hands: { walk: async p => { walked.push(p); return true }, why: () => '' },
+    runtime: { raw: () => ({ health: 20, dimension: 'nether' }), host: () => ({ world: { revision: () => null } }) } }
+  const nether = { gate: { x: 1932, y: 73, z: 1456 }, route: [] }
+  const out = await returnAlongRoute(c, nether)
+  assert.equal(walked.filter(p => p.z < 1500).length, 0, JSON.stringify(walked))
+  assert.match(out.reason, /掘る・積む・足場を置く道でゲートへ近づきます/)
+})

@@ -22,7 +22,8 @@ const cellOf = feet => ({ x: Math.floor(feet.x), y: Math.floor(feet.y + 0.05), z
 
 // → true: a hop was walked. false: none this time (asked again, or resting). null: left to the caller's older rules.
 // `build`: the route walk's maker, for a test (player-build-walk.js `createBuildWalk` when left out).
-async function approach (ctx, at, place, { name = '目的地', alive = () => true, now = Date.now(), build = null } = {}) {
+// `upTo`: how near the place counts as there (a cell to stand on, tunnel-return.js: 1).
+async function approach (ctx, at, place, { name = '目的地', alive = () => true, now = Date.now(), build = null, upTo = AT_M } = {}) {
   if (!place || !at || typeof ctx.hands?.walk !== 'function') return null
   const state = ctx.shared ? ctx.shared.netherApproach ??= {} : {}
   const key = `${place.x},${place.y},${place.z}`
@@ -30,7 +31,7 @@ async function approach (ctx, at, place, { name = '目的地', alive = () => tru
   if (state.leftUntil > now) return null
   if (state.restUntil > now) return false
   const from = far(at, place)
-  const done = p => far(p, place) <= AT_M || far(p, place) <= from - HOP_M
+  const done = p => far(p, place) <= upTo || far(p, place) <= from - HOP_M
   let out = null
   try {
     const walk = (build ?? require('../player-build-walk').createBuildWalk)({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })

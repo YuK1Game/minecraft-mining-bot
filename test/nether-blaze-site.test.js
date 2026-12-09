@@ -116,11 +116,11 @@ test('with no crumb to join, the walk back goes to the Bot\'s own tunnel before 
   }
   // The stairs lie to the south, the gate 650 m to the north.
   const dug = []
-  for (let z = 2104; z <= 2110; z++) dug.push(`1966,73,${z}`, `1966,74,${z}`)
+  for (let z = 2104; z <= 2112; z++) dug.push(`1966,73,${z}`, `1966,74,${z}`)
   const withTunnel = scene({ gate: { x: 1932, y: 73, z: 1456 }, route: [], fortressTunnel: { dug } })
   assert.deepEqual(nearestDug(withTunnel.nether, { x: 1966, y: 73, z: 2092 }), { x: 1966, y: 73, z: 2104 })
   const out = await returnAlongRoute(withTunnel.ctx, withTunnel.nether)
-  assert.equal(out.reason, '帰路の記録がないため、近くの自分で掘った地下通路へ戻ります')
+  assert.equal(out.reason, 'ゲートへ戻るため、近くの自分で掘った地下通路（1966, 73, 2104）へ戻ります')
   assert.ok(withTunnel.walked[0].z > 2093, 'south, to the tunnel: ' + JSON.stringify(withTunnel.walked[0]))
 
   const bare = scene({ gate: { x: 1932, y: 73, z: 1456 }, route: [] })
