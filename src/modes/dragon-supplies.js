@@ -831,7 +831,20 @@ function createDragonSupplies (ctx) {
     // or two between the rounds sent the Bot back for one more feather instead of into the nether (live 2026-12-07
     // 03:21-03:48 JST, arrows 27-31 of 32, nether entry never reached).
     const filled = ctx.shared.dragonKitFilled ??= {}
-    const armor = kind === 'nether' ? require('./dragon-nether-armor').armorWanted(worn(), rows()) : null
+    // An iron piece that broke is made again, but under keepInventory not waited on past TOPUP_STALL_MS without one
+    // more ingot or raw iron in the bag: the kit goes on with the armour it has and asks again after TOPUP_SKIP_MS.
+    // Skeletons by the house door wore the pieces out one after another while the kit was made (leggings 15:08,
+    // helmet 16:32 JST on 2026-12-09), each one seven or six ingots from a mine whose sites were spent, with food 15
+    // of the 16 the gate asks for (「iron_helmet 0/1 ← iron_ingot 0/6」). A death in the nether loses nothing then.
+    const passedArmor = new Set()
+    let armor = kind === 'nether' ? require('./dragon-nether-armor').armorWanted(worn(), rows()) : null
+    while (armor && armor[0] !== 'golden_boots' && require('./keep-inventory').keepInventoryRule(ctx) &&
+        toppingStalled('armor:' + armor[0], held('iron_ingot') + held('raw_iron') + held(armor[0]))) {
+      const watch = ctx.shared.netherTopUp['armor:' + armor[0]]
+      if (watch && !watch.said) { watch.said = true; ctx.log?.(`プレイヤーモード: ネザー用の ${armor[0]} を ${Math.round(TOPUP_STALL_MS / 60000)} 分用意できないため、今ある防具で進みます（キープインベントリ中。${Math.round(TOPUP_SKIP_MS / 60000)} 分後にもう一度用意します）`) }
+      passedArmor.add(armor[0])
+      armor = require('./dragon-nether-armor').armorWanted(worn(), rows(), passedArmor)
+    }
     // Gold boots are not waited for when no gold is at hand and a death loses nothing (nether/boots-waiver.js).
     const noBoots = kind === 'nether' && (armor?.[0] === 'golden_boots' || count('golden_boots', worn()) + held('golden_boots') < 1) &&
       require('./nether/boots-waiver').bootsWaived(ctx, typeof ctx.now === 'function' ? ctx.now() : Date.now())

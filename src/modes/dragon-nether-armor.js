@@ -27,9 +27,11 @@ const ingots = (carried, name) => carried.reduce((sum, item) => sum + (item?.nam
 // A slot is covered by a piece above MIN_LEFT, or by one above HARD_LEFT while its ingots are not in the bag.
 const covers = (item, carried, ingot, piece) => left(item) >= MIN_LEFT || left(item) >= HARD_LEFT && ingots(carried, ingot) < COST[piece]
 
-// The first piece to make: [name, 1] or null when every slot is covered.
-function armorWanted (worn = [], carried = []) {
+// The first piece to make: [name, 1] or null when every slot is covered. `passed`: names the kit goes on without
+// for now (dragon-supplies.js, a piece not obtained within the kit's stall time).
+function armorWanted (worn = [], carried = [], passed = null) {
   for (const piece of PIECES) {
+    if (passed?.has('iron_' + piece)) continue
     const on = worn.find(item => SLOT.exec(item?.name ?? '')?.[1] === piece)
     if (on && BETTER.test(on.name) && covers(on, carried, 'iron_ingot', piece)) continue
     const spare = carried.some(item => item?.count > 0 && SLOT.exec(item.name ?? '')?.[1] === piece && BETTER.test(item.name) && fresh(item))
@@ -38,6 +40,7 @@ function armorWanted (worn = [], carried = []) {
   // The gold boots the nether wants (piglins leave a gold-shod Bot alone) wear out too: 4 of 91 were left on the way in
   // and none in the bag (live 2026-12-09 03:05 JST). A worn pair asks for a fresh pair in the bag.
   const boots = worn.find(item => SLOT.exec(item?.name ?? '')?.[1] === 'boots')
+  if (passed?.has('golden_boots')) return null
   if (!(boots && GOLD_BOOTS.test(boots.name) && covers(boots, carried, 'gold_ingot', 'boots')) &&
       !carried.some(item => item?.count > 0 && GOLD_BOOTS.test(item.name ?? '') && fresh(item))) return ['golden_boots', 1]
   return null
