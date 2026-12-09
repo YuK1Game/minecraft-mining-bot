@@ -34,3 +34,11 @@ test('the record of a cast names the bobber heights, each event once per receipt
   assert.match(text, /fish_hook_position×2・fish_hook_tease×1/)
   assert.match(createCastRecord(() => 0).text({ vanished: true }), /当たり=なし.*未受信.*なし・浮きが消えました/)
 })
+
+test('the record says where the bobber ended: its cell, the cell under it and the water aimed at', () => {
+  const cast = createCastRecord(() => 0)
+  cast.see({ position: { x: 15311.4, y: 71.0, z: 11500.6 } })
+  const getBlock = (x, y, z) => ({ name: y === 71 ? 'minecraft:air' : 'minecraft:grass_block' })
+  const text = cast.text({ getBlock, water: { x: 15310, y: 70, z: 11500 } })
+  assert.match(text, /浮きの位置 \(15311\.4, 71\.00, 11500\.6\) のマス air・その下 grass_block・狙った水 \(15310, 70, 11500\)/)
+})

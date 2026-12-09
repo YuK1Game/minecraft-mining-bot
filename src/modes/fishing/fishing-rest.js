@@ -23,19 +23,25 @@ const caught = state => { delete state.barren }
 // What one cast received while it waited: the bobber's heights and the events the server sent for it.
 function createCastRecord (now = Date.now) {
   const startedAt = now(), events = new Map()
-  let low = Infinity, high = -Infinity, lastKey = null
+  let low = Infinity, high = -Infinity, lastKey = null, last = null
   return {
     see (hook) {
       const y = hook?.position?.y
-      if (Number.isFinite(y)) { low = Math.min(low, y); high = Math.max(high, y) }
+      if (Number.isFinite(y)) { low = Math.min(low, y); high = Math.max(high, y); last = { ...hook.position } }
       const ev = hook?.lastEvent, evKey = ev ? `${ev.event}|${ev.time ?? ''}` : null
       if (ev && evKey !== lastKey) { lastKey = evKey; events.set(String(ev.event), (events.get(String(ev.event)) ?? 0) + 1) }
     },
-    text ({ bite = null, vanished = false } = {}) {
+    // `getBlock` names the cell the bobber ended in and the one under it: a bobber lying on the shore has no bite.
+    text ({ bite = null, vanished = false, getBlock = null, water = null } = {}) {
       const waited = ((now() - startedAt) / 1000).toFixed(1)
       const heights = Number.isFinite(low) ? `${low.toFixed(2)}〜${high.toFixed(2)}` : '未受信'
       const said = events.size ? [...events].map(([name, count]) => `${name}×${count}`).join('・') : 'なし'
-      return `当たり=${bite ?? 'なし'}・待ち ${waited} 秒・浮きの高さ ${heights}・受信した合図 ${said}${vanished ? '・浮きが消えました' : ''}`
+      const name = (x, y, z) => { try { return String(getBlock(x, y, z)?.name ?? '未受信').replace(/^minecraft:/, '') } catch { return '?' } }
+      const cell = last && [Math.floor(last.x), Math.floor(last.y), Math.floor(last.z)]
+      const where = cell && typeof getBlock === 'function'
+        ? `・浮きの位置 (${last.x.toFixed(1)}, ${last.y.toFixed(2)}, ${last.z.toFixed(1)}) のマス ${name(...cell)}・その下 ${name(cell[0], cell[1] - 1, cell[2])}${water ? `・狙った水 (${water.x}, ${water.y}, ${water.z})` : ''}`
+        : ''
+      return `当たり=${bite ?? 'なし'}・待ち ${waited} 秒・浮きの高さ ${heights}・受信した合図 ${said}${vanished ? '・浮きが消えました' : ''}${where}`
     }
   }
 }

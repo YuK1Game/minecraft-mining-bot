@@ -268,7 +268,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
     }
   }
 
-  ctx.log?.(`プレイヤーモード: 釣りの空振りの記録（${cast.text({ bite: bitten?.reason, vanished: hookVanished })}）`)
+  ctx.log?.(`プレイヤーモード: 釣りの空振りの記録（${cast.text({ bite: bitten?.reason, vanished: hookVanished, getBlock: ctx.getBlock, water: spot.water })}）`)
   const missReason = bitten ? '引き上げ後に持ち物の変化を確認できません' : '制限時間内に当たりを受信できません'
   const gaveUp = recordMiss(ctx, state, now, missReason)
   if (gaveUp) return null
