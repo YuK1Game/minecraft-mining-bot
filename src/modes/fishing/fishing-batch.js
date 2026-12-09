@@ -36,11 +36,21 @@ function provenFirst (spots, state) {
   return i > 0 ? [spots[i], ...spots.slice(0, i), ...spots.slice(i + 1)] : spots
 }
 
-function fishOn ({ state, raw = 0, wanted = 0, cooked = 0, at, hurt = false, hungry = false } = {}) {
-  if (hurt || hungry || !(raw > 0)) return false
+// Only at the water: a Bot that is in the house for another reason cooks what it carries. Live 2026-12-09
+// 15:29-15:31 JST it stood by the furnace with five raw cod, walked out for the sixth, found no way down to the
+// water from the platform by the door and came back a minute later to cook.
+const AT_WATER_M = 8
+
+function atWater (state, feet) {
+  const from = state?.caughtFrom?.stand
+  return !!from && !!feet && Math.hypot(feet.x - from.x - 0.5, feet.z - from.z - 0.5) <= AT_WATER_M && Math.abs(feet.y - from.y) <= 3
+}
+
+function fishOn ({ state, feet = null, raw = 0, wanted = 0, cooked = 0, at, hurt = false, hungry = false } = {}) {
+  if (hurt || hungry || !(raw > 0) || !atWater(state, feet)) return false
   if (!Number.isFinite(state?.caughtAt) || !(at - state.caughtAt < FRESH_MS) || at < state.caughtAt) return false
   if (Number.isFinite(state.restUntil) && at < state.restUntil) return false
   return raw < Math.min(BATCH, Math.max(1, wanted - cooked))
 }
 
-module.exports = { fishOn, noteCatch, provenFirst, BATCH, FRESH_MS, STARVING }
+module.exports = { fishOn, noteCatch, provenFirst, BATCH, FRESH_MS, STARVING, AT_WATER_M }

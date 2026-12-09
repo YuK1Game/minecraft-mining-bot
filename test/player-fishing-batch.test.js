@@ -1,7 +1,22 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { fishOn, noteCatch, provenFirst, BATCH, FRESH_MS } = require('../src/modes/fishing/fishing-batch')
+const { fishOn: rule, noteCatch: note, provenFirst, BATCH, FRESH_MS, AT_WATER_M } = require('../src/modes/fishing/fishing-batch')
+
+// The catches of these tests come from the stand (10, 64, 10), and the Bot still stands on it unless a test says so.
+const SPOT = { stand: { x: 10, y: 64, z: 10 }, water: { x: 12, y: 63, z: 10 } }
+const noteCatch = (state, at, spot = SPOT) => note(state, at, spot)
+const fishOn = options => rule({ feet: { x: 10.5, y: 64, z: 10.5 }, ...options })
+
+test('only a Bot still at the water fishes on: in the house it cooks what it carries', () => {
+  const state = {}
+  noteCatch(state, 1000)
+  assert.equal(fishOn({ state, raw: 5, wanted: 32, cooked: 0, at: 2000 }), true)
+  assert.equal(fishOn({ state, raw: 5, wanted: 32, cooked: 0, at: 2000, feet: { x: 10.5 + AT_WATER_M + 1, y: 64, z: 10.5 } }), false)
+  assert.equal(fishOn({ state, raw: 5, wanted: 32, cooked: 0, at: 2000, feet: { x: 12.5, y: 70, z: 10.5 } }), false)
+  assert.equal(fishOn({ state, raw: 5, wanted: 32, cooked: 0, at: 2000, feet: null }), false)
+  assert.equal(rule({ state: { caughtAt: 1000 }, feet: { x: 10.5, y: 64, z: 10.5 }, raw: 5, wanted: 32, cooked: 0, at: 2000 }), false, 'no stand remembered')
+})
 
 test('after a fresh catch the Bot fishes on until a batch of raw fish is carried', () => {
   const state = {}
@@ -36,7 +51,7 @@ test('the stand and water of the last catch are tried first while the survey sti
   const c = { stand: { x: 5, y: 64, z: 1 }, water: { x: 4, y: 63, z: 2 } }
   const state = {}
   assert.deepEqual(provenFirst([a, b, c], state), [a, b, c])
-  noteCatch(state, 1000, { stand: { ...c.stand }, water: { ...c.water }, area: 4 })
+  note(state, 1000, { stand: { ...c.stand }, water: { ...c.water }, area: 4 })
   assert.deepEqual(state.caughtFrom, { stand: c.stand, water: c.water })
   assert.deepEqual(provenFirst([a, b, c], state), [c, a, b])
   assert.deepEqual(provenFirst([a, b], state), [a, b], 'a remembered stand the survey dropped is not used')

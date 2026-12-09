@@ -79,6 +79,15 @@ async function moveToSpot (ctx, spot) {
       await ctx.hands.approach(spot.stand, 1.0)
     } catch { /* check feet below */ }
   }
+  // No walk leads there: the route that digs and stacks, as every other trip of the Bot does (player-build-walk.js).
+  // Live 2026-12-09 15:31 JST: from the platform by the house door (15324.5, 79.0, 11518.6) all three stands by the
+  // water six blocks below answered 「No safe route found」 and the fishing rested, minutes after it had given six fish.
+  if (dist() > STAND_ARRIVE_M && !ctx.cancelled?.() && typeof ctx.hands?.block === 'function') {
+    try {
+      const walk = require('../player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+      await walk(spot.stand, { done: at => Math.hypot(at.x - target.x, at.y - target.y, at.z - target.z) <= STAND_ARRIVE_M, aborted: () => ctx.cancelled?.() === true })
+    } catch { /* check feet below */ }
+  }
   return dist() <= STAND_ARRIVE_M
 }
 

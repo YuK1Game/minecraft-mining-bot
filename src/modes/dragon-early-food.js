@@ -191,7 +191,7 @@ async function provisionFood (ctx, wanted = 32) {
     }
   }
   // While the water by the house gives fish, the next cast comes before the furnace (fishing/fishing-batch.js).
-  if (!homeless && !bread && require('./fishing/fishing-batch').fishOn({ state: ctx.shared.playerFishing, raw: rawCount, wanted, cooked: count, at: now(), hurt, hungry: count === 0 && Number(ctx.operations.food?.snapshot?.()?.hunger) <= require('./fishing/fishing-batch').STARVING })) {
+  if (!homeless && !bread && require('./fishing/fishing-batch').fishOn({ state: ctx.shared.playerFishing, feet, raw: rawCount, wanted, cooked: count, at: now(), hurt, hungry: count === 0 && Number(ctx.operations.food?.snapshot?.()?.hunger) <= require('./fishing/fishing-batch').STARVING })) {
     const fished = await tryFishing(ctx, { origin, items, wanted, cookedCount: count })
     if (fished) return fished
   }
