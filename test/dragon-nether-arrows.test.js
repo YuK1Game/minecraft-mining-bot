@@ -68,11 +68,11 @@ test('arrows that have not risen for ten minutes are not waited for; after the s
     const k = supplies([['arrow', arrows], ['gravel', 4]], { food: 18, shared, now: () => clock })
     return k.s.prepare('nether').catch(error => ({ error })).then(out => ({ out, lines: k.lines }))
   }
+  // The kit's own time, a look every half minute (supply-stall-watch.js).
+  const over = async (minutes, arrows) => { let last = null; for (let i = 0; i < minutes * 2; i++) { clock += 30000; last = await at(arrows) } return last }
   assert.notEqual((await at(8)).out.done, true)
-  clock += 5 * 60 * 1000
-  assert.notEqual((await at(4)).out.done, true, 'five minutes: still made')
-  clock += 5 * 60 * 1000
-  const late = await at(1)
+  assert.notEqual((await over(5, 4)).out.done, true, 'five minutes: still made')
+  const late = await over(5, 1)
   assert.equal(late.out.done, true, 'ten minutes without a rise: goes in')
   assert.ok(late.lines.some(line => /10 分増えないため、今ある 1 個で進みます/.test(line)), late.lines.join('\n'))
   assert.equal((await at(1)).out.done, true, 'accepted: kept while any arrow is left')
@@ -112,8 +112,12 @@ test('food below the nether turn-back line is never accepted, even when it has n
   clock += 11 * 60 * 1000
   assert.notEqual((await at(NETHER_FOOD_MIN)).out.done, true, 'at the turn-back line, ten minutes without a rise: still gathered')
   assert.notEqual((await at(NETHER_FOOD_ENTER)).out.done, true, 'at the entry line the ten-minute watch starts')
-  clock += 11 * 60 * 1000
-  assert.equal((await at(NETHER_FOOD_ENTER)).out.done, true, 'at the entry line, ten minutes without a rise: goes in')
+  // Looked at again an hour later, the watch has one more minute on it, not sixty (live 2026-12-09 17:21:56 JST).
+  clock += 60 * 60 * 1000
+  assert.notEqual((await at(NETHER_FOOD_ENTER)).out.done, true, 'an hour on the wall is not ten minutes of the kit')
+  let last = null
+  for (let i = 0; i < 18; i++) { clock += 30000; last = await at(NETHER_FOOD_ENTER) }
+  assert.equal(last.out.done, true, 'at the entry line, ten minutes of looks without a rise: goes in')
 })
 
 // Live 2026-12-08 23:09-23:11 JST: the only sword carried was about to break; the kit asked for iron_sword 1, the
@@ -144,8 +148,9 @@ test('a bow that cannot be made within ten minutes is left out of the nether kit
     return { s: createDragonSupplies(ctx), lines }
   }
   assert.notEqual((await kit().s.prepare('nether').catch(error => ({ error }))).done, true, 'first the bow is tried')
-  clock += 11 * 60000
-  const late = kit(), out = await late.s.prepare('nether')
+  // Ten minutes of the kit's own looks (supply-stall-watch.js counts a look at a time).
+  let late = null, out = null
+  for (let i = 0; i < 22; i++) { clock += 30000; late = kit(); out = await late.s.prepare('nether').catch(error => ({ error })); if (out.done) break }
   assert.equal(out.done, true, out.reason)
   assert.ok(late.lines.some(line => /bow を 10 分用意できない/.test(line)), late.lines.join('\n'))
   clock += 31 * 60000

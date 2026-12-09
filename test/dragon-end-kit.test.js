@@ -46,13 +46,14 @@ test('arrows of the End kit that do not rise for ten minutes are not waited for 
   const shared = { playerChestMemory: { seen: new Map() } }
   const at = arrows => supplies([...base, ['cooked_beef', 32], ['arrow', arrows], ['cobblestone', 128]], { now: () => clock, shared })
   assert.notEqual((await at(40).s.prepare('end').catch(error => ({ error }))).done, true, 'first look: arrows are made')
-  clock += 11 * 60000
-  const late = at(40), out = await late.s.prepare('end')
+  // Ten minutes of the kit's own looks (supply-stall-watch.js counts a look at a time).
+  let late = null, out = null
+  for (let i = 0; i < 22 && !out?.done; i++) { clock += 30000; late = at(40); out = await late.s.prepare('end').catch(error => ({ error })) }
   assert.equal(out.done, true, out.reason)
   assert.ok(late.lines.some(line => /遠征用の arrow が 10 分増えない/.test(line)), late.lines.join('\n'))
   const few = { playerChestMemory: { seen: new Map() } }
   const low = arrows => supplies([...base, ['cooked_beef', 32], ['arrow', arrows], ['cobblestone', 128]], { now: () => clock, shared: few })
   await low(10).s.prepare('end').catch(() => null)
-  clock += 11 * 60000
+  for (let i = 0; i < 22; i++) { clock += 30000; await low(10).s.prepare('end').catch(() => null) }
   assert.notEqual((await low(10).s.prepare('end').catch(error => ({ error }))).done, true, 'ten arrows are not a fight')
 })

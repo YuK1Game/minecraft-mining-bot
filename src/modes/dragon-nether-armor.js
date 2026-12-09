@@ -46,4 +46,19 @@ function armorWanted (worn = [], carried = [], passed = null) {
   return null
 }
 
-module.exports = { armorWanted, MIN_LEFT, HARD_LEFT }
+const IRON_PIECES = PIECES.map(piece => 'iron_' + piece)
+const IRON_PIECE = /^minecraft:iron_(helmet|chestplate|leggings)$/
+// The iron the kit's armour has to show for itself, in ingots: ingots and raw iron carried, and the ingots in each iron
+// piece carried or worn. Making a piece leaves it as it was; only iron that came in raises it.
+function ironAtHand (items = []) {
+  let sum = 0
+  for (const item of items) {
+    if (!(item?.count > 0)) continue
+    if (item.name === 'minecraft:iron_ingot' || item.name === 'minecraft:raw_iron') sum += item.count
+    const piece = IRON_PIECE.exec(item.name ?? '')?.[1]
+    if (piece) sum += COST[piece] * item.count
+  }
+  return sum
+}
+
+module.exports = { armorWanted, ironAtHand, IRON_PIECES, MIN_LEFT, HARD_LEFT }

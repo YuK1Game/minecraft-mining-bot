@@ -84,30 +84,50 @@ function wornKit (shared, clock, { keep = true, pieces = ['iron_chestplate'], ir
   return { prepare: () => createDragonSupplies(ctx).prepare('nether').catch(error => ({ error })), lines, asked }
 }
 
-test('under keepInventory a broken iron piece is asked for ten minutes, then the kit goes on without it for thirty', async () => {
+// The kit looks every half minute for `minutes`; the last look is returned.
+async function looks (shared, clock, minutes, options) {
+  let last = null
+  for (let i = 0; i < minutes * 2; i++) {
+    clock.t += 30000
+    last = wornKit(shared, clock, options)
+    last.out = await last.prepare()
+  }
+  return last
+}
+
+test('under keepInventory the broken iron pieces are asked for ten minutes of the kit\'s time, then the kit goes on without them for thirty', async () => {
   const shared = { playerChestMemory: { seen: new Map() } }, clock = { t: 1e9 }
   const first = wornKit(shared, clock)
   assert.notEqual((await first.prepare()).done, true, 'helmet and leggings are missing: asked for')
   assert.ok(first.asked.includes('iron_helmet'), first.asked.join())
-  clock.t += 5 * 60000
-  assert.notEqual((await wornKit(shared, clock, { iron: 3 }).prepare()).done, true, 'iron came in: still made')
-  clock.t += 9 * 60000
-  assert.notEqual((await wornKit(shared, clock, { iron: 3 }).prepare()).done, true, 'nine minutes since the iron rose')
-  clock.t += 60000
-  const late = wornKit(shared, clock, { iron: 3 })
-  const helmetPassed = await late.prepare()
-  assert.ok(late.lines.some(line => /ネザー用の iron_helmet を 10 分用意できないため、今ある防具で進みます/.test(line)), late.lines.join('\n'))
-  assert.notEqual(helmetPassed.done, true, 'the leggings are asked for in their turn')
-  assert.ok(late.asked.includes('iron_leggings') && !late.asked.includes('iron_helmet'), late.asked.join())
-  clock.t += 10 * 60000
+  await looks(shared, clock, 5)
+  assert.notEqual((await looks(shared, clock, 9, { iron: 3 })).out.done, true, 'iron came in: nine minutes since it rose, still made')
+  const late = await looks(shared, clock, 1.5, { iron: 3 })
+  assert.equal(late.out.done, true, 'one count for the pieces together: the kit is accepted with the chestplate alone')
+  const said = late.lines.filter(line => /ネザー用の鉄の防具（iron_helmet）を 10 分用意できないため、今ある防具で進みます/.test(line))
   const go = wornKit(shared, clock, { iron: 3 })
-  assert.equal((await go.prepare()).done, true, 'both passed: the kit is accepted with the chestplate alone')
-  assert.ok(!go.lines.some(line => /iron_helmet を 10 分/.test(line)), 'each piece is said once')
+  assert.equal((await go.prepare()).done, true)
+  assert.ok(said.length + go.lines.filter(line => /鉄の防具/.test(line)).length <= 1, 'said once')
   release(shared)
   clock.t += 31 * 60000
   const again = wornKit(shared, clock, { iron: 3 })
   assert.notEqual((await again.prepare()).done, true, 'after the skip the pieces are asked for again')
   assert.ok(again.asked.includes('iron_helmet'))
+})
+
+// Live 2026-12-09 17:21:56 JST: a watch last looked at an hour before gave up in the second it was looked at again.
+test('a watch that was not looked at for an hour does not give up at once, and other steps\' minutes are not charged', async () => {
+  const shared = { playerChestMemory: { seen: new Map() } }, clock = { t: 1e9 }
+  assert.notEqual((await wornKit(shared, clock).prepare()).done, true)
+  clock.t += 60 * 60000
+  const back = wornKit(shared, clock)
+  assert.notEqual((await back.prepare()).done, true, 'one look after an hour is one minute of the kit\'s time')
+  assert.ok(back.asked.includes('iron_helmet'))
+  // One minute for the look after the hour, seven of looks, a twenty-minute fight charged as one: nine of the ten.
+  await looks(shared, clock, 7)
+  clock.t += 20 * 60000
+  assert.notEqual((await looks(shared, clock, 0.5)).out.done, true)
+  assert.equal((await looks(shared, clock, 1)).out.done, true)
 })
 
 test('without keepInventory a broken piece is waited for as before', async () => {

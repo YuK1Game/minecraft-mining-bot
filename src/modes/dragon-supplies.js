@@ -807,18 +807,8 @@ function createDragonSupplies (ctx) {
   const TOPUP_STALL_MS = 10 * 60 * 1000
   // A count that has not risen for TOPUP_STALL_MS is skipped for TOPUP_SKIP_MS, then tried again from a fresh start.
   const TOPUP_SKIP_MS = 30 * 60 * 1000
-  const toppingStalled = (name, have) => {
-    const now = typeof ctx.now === 'function' ? ctx.now() : Date.now()
-    const watch = ctx.shared.netherTopUp ??= {}
-    const w = watch[name]
-    if (!w || w.skipUntil && now >= w.skipUntil) { watch[name] = { last: have, since: now }; return false }
-    if (w.skipUntil) return true
-    if (have > w.last) w.since = now
-    w.last = have
-    if (now - w.since < TOPUP_STALL_MS) return false
-    w.skipUntil = now + TOPUP_SKIP_MS
-    return true
-  }
+  // Counted as the kit's own time on the line, a look at a time (supply-stall-watch.js).
+  const toppingStalled = (name, have) => require('./supply-stall-watch').stalled(ctx.shared.netherTopUp ??= {}, name, have, typeof ctx.now === 'function' ? ctx.now() : Date.now())
   const saidOnce = line => { if (ctx.shared.netherArrowSaid !== line) { ctx.shared.netherArrowSaid = line; ctx.log?.('プレイヤーモード: ' + line) } }
   async function prepare (kind) {
     if (!getInventory() || cancelled()) return pending('遠征用の持ち物の受信を待ちます。')
@@ -836,14 +826,18 @@ function createDragonSupplies (ctx) {
     // Skeletons by the house door wore the pieces out one after another while the kit was made (leggings 15:08,
     // helmet 16:32 JST on 2026-12-09), each one seven or six ingots from a mine whose sites were spent, with food 15
     // of the 16 the gate asks for (「iron_helmet 0/1 ← iron_ingot 0/6」). A death in the nether loses nothing then.
+    // One count for the iron pieces together (ingots, raw iron and the ingots in the pieces carried or worn): a count a
+    // piece, one after the other, asked ten minutes for the leggings, then ten for the chestplate that wore out next
+    // (17:07 and 17:37 JST), and thirty minutes later each again.
+    const ironKit = require('./dragon-nether-armor')
     const passedArmor = new Set()
-    let armor = kind === 'nether' ? require('./dragon-nether-armor').armorWanted(worn(), rows()) : null
-    while (armor && armor[0] !== 'golden_boots' && require('./keep-inventory').keepInventoryRule(ctx) &&
-        toppingStalled('armor:' + armor[0], held('iron_ingot') + held('raw_iron') + held(armor[0]))) {
-      const watch = ctx.shared.netherTopUp['armor:' + armor[0]]
-      if (watch && !watch.said) { watch.said = true; ctx.log?.(`プレイヤーモード: ネザー用の ${armor[0]} を ${Math.round(TOPUP_STALL_MS / 60000)} 分用意できないため、今ある防具で進みます（キープインベントリ中。${Math.round(TOPUP_SKIP_MS / 60000)} 分後にもう一度用意します）`) }
-      passedArmor.add(armor[0])
-      armor = require('./dragon-nether-armor').armorWanted(worn(), rows(), passedArmor)
+    let armor = kind === 'nether' ? ironKit.armorWanted(worn(), rows()) : null
+    if (armor && armor[0] !== 'golden_boots' && require('./keep-inventory').keepInventoryRule(ctx) &&
+        toppingStalled('armor:iron', ironKit.ironAtHand([...worn(), ...rows()]))) {
+      const watch = ctx.shared.netherTopUp['armor:iron']
+      if (watch && !watch.said) { watch.said = true; ctx.log?.(`プレイヤーモード: ネザー用の鉄の防具（${armor[0]}）を ${Math.round(TOPUP_STALL_MS / 60000)} 分用意できないため、今ある防具で進みます（キープインベントリ中。${Math.round(TOPUP_SKIP_MS / 60000)} 分後にもう一度用意します）`) }
+      for (const piece of ironKit.IRON_PIECES) passedArmor.add(piece)
+      armor = ironKit.armorWanted(worn(), rows(), passedArmor)
     }
     // Gold boots are not waited for when no gold is at hand and a death loses nothing (nether/boots-waiver.js).
     const noBoots = kind === 'nether' && (armor?.[0] === 'golden_boots' || count('golden_boots', worn()) + held('golden_boots') < 1) &&
