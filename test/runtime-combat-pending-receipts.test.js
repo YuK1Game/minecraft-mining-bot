@@ -87,7 +87,15 @@ function setup (t, { timeout=900 }={}) {
   const acquire=async()=>{
     f.actors.push({kind:'mob',runtimeId:'916',uniqueId:'9916',entityType:'minecraft:creeper',dimension:'overworld',hostile:true,alive:true,positionKnown:true,positionSource:'move_entity_delta',position:{x:12.5,y:65,z:.5}})
     f.advance(50)
-    await until(()=>!!lease,()=>JSON.stringify(facade.explainCombat()))
+    // The Bot's combat ticks every 50 ms; this fixture ticked once. On a loaded runner that one tick ended
+    // 「no_candidate」 and nothing ticked again, so the lease never came (Windows and ubuntu review lanes, tests
+    // 3014/3016/3017, several runs on 2026-12-08/09). A tick that found no candidate is followed by the next one,
+    // as on the real clock, twenty at most.
+    let extra=0
+    await until(()=>{
+      if(!lease&&extra<20&&facade.explainCombat()?.tick?.last==='no_candidate'){extra++;f.advance(50)}
+      return !!lease
+    },()=>JSON.stringify({extra,...facade.explainCombat()}))
   }
   const mismatch=()=>f.wire.filter(p=>p.name==='inventory_transaction'&&p.p.transaction?.transaction_type==='inventory_mismatch')
   return {f,bag,main,packet,actualChest,facade,shots,roots,weapons,startDeposit,acknowledge,acquire,mismatch,
