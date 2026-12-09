@@ -15,8 +15,8 @@
 // A stretch that stood open before the tunnel came was never dug, so it is not on record: near the Bot, where the
 // terrain is received, cells that stand open with a floor join the dug ones, up to BRIDGE of them in a row (the gate's
 // own cell and the way to the stairs' mouth, a cave the tunnel crossed). The way always ends on a dug cell.
-// Farther off, where the terrain is not read, a short break in the record is taken as passed: the tunnel was dug
-// through it, so the Bot walked it. Without that the record's far side was not seen from the corner at all. Live
+// A short break in the record is taken as passed, read or not: the tunnel was dug through it, so the Bot walked it.
+// Without that the record's far side was not seen from the corner at all. Live
 // 2026-12-10 03:09 JST, the first trip with this file: the old tunnel (x 1960) has breaks of one and two cells at
 // z 1481, 1539-1540, 1692 and seven more (a pocket's feet cell or head cell that stood open), the one at z 1539 lay
 // 59 m from the corner, so its 560 m counted as 58, and the Bot walked the second tunnel (x 1976, breaks from z 1645)
@@ -44,8 +44,11 @@ function feetCells (dug) {
 // `left(p)`: what is left from a cell. `standable(p)`: the cell stands open with a floor (received terrain), or
 // nothing for the dug cells alone. Returns the cells after `at` on the way to the best cell of the dug tunnel, or []
 // when no dug way from here is worth its walk.
-function trunkWay (dug, at, left, standable = null) {
-  if (!(dug instanceof Set) || !dug.size || !at) return []
+const trunkWay = (dug, at, left, standable = null) => trunkSearch(dug, at, left, standable).path
+
+// The same, with the cells the search came to (`seen`, by key): `rejoinCell` asks only for cells it did not.
+function trunkSearch (dug, at, left, standable = null) {
+  if (!(dug instanceof Set) || !dug.size || !at) return { path: [], seen: new Map() }
   const cells = feetCells(dug)
   const start = { p: { x: at.x, y: at.y, z: at.z }, from: null, steps: 0, bare: 0 }
   const seen = new Map([[key(at), start]])
@@ -68,7 +71,11 @@ function trunkWay (dug, at, left, standable = null) {
       const worth = gain * DIG_PER_WALK - next.steps
       if (gain >= MIN_GAIN && worth > bestWorth) { best = next; bestWorth = worth }
     }
-    // Past a break in the record, straight on, where the terrain is not read from here.
+    // Past a break in the record, straight on. Near the Bot as well as far from it: taken as passed only where the
+    // terrain was not read, a break whose cells do not stand open with a floor was a way on from 34 blocks off and
+    // none from 26, and the Bot walked eight cells toward it and eight back, every three seconds (live 2026-12-10
+    // 03:22-03:27 JST in the second tunnel, between (1976, 114, 1747) and (1976, 111, 1755)). The step over such a
+    // break is the walk's own to plan, or the search's (fortress-tunnel.js `rejoinCell`).
     if (!cells.has(key(node.p))) continue
     for (const [dx, dz] of DIRS) {
       if ([0, 1, -1].some(dy => cells.has(`${node.p.x + dx},${node.p.y + dy},${node.p.z + dz}`))) continue
@@ -76,8 +83,7 @@ function trunkWay (dug, at, left, standable = null) {
         const x = node.p.x + dx * n, z = node.p.z + dz * n
         const own = [0, 1, -1].map(dy => cells.get(`${x},${node.p.y + dy},${z}`)).find(Boolean)
         if (!own) continue
-        const read = standable && Math.abs(node.p.x + dx - at.x) <= BRIDGE_NEAR && Math.abs(node.p.z + dz - at.z) <= BRIDGE_NEAR && Math.abs(x - dx - at.x) <= BRIDGE_NEAR && Math.abs(z - dz - at.z) <= BRIDGE_NEAR
-        if (read || seen.has(key(own))) break
+        if (seen.has(key(own))) break
         const next = { p: own, from: node, steps: node.steps + n, bare: 0 }
         seen.set(key(own), next)
         queue.push(next)
@@ -90,7 +96,26 @@ function trunkWay (dug, at, left, standable = null) {
   }
   const path = []
   for (let node = best; node && node.from; node = node.from) path.unshift(node.p)
-  return path
+  return { path, seen }
 }
 
-module.exports = { trunkWay, feetCells, MIN_GAIN, DIG_PER_WALK, BRIDGE, GAP }
+// The cell of the dug way the search leads to when that way is not walked from here: its first cell shut (a block
+// set down against a ghast, gravel fallen in), its walk refused, or the Bot knocked off it. A few cells on along the
+// way, or, standing beside it with no way onto it, the nearest of its cells from which it leads on. Without this the
+// search led to the fortress from wherever the Bot stood: knocked off its stairs by the gate under a ghast's fire it
+// dug new stairs beside the old ones, on the one pickaxe it had come back with (live 2026-12-10 03:19-03:21 JST,
+// (1934, 74-77, 1461-1466); the record by the gate holds four stairs side by side from such trips).
+const REJOIN = 8
+function rejoinCell (dug, at, way, left, standable = null, seen = null) {
+  if (way.length) return way[Math.min(way.length, REJOIN) - 1]
+  if (!(dug instanceof Set) || !dug.size || !at) return null
+  const far = p => Math.abs(p.x - at.x) + Math.abs(p.y - at.y) + Math.abs(p.z - at.z)
+  // Cells the search from here came to lead no farther than it did: only the ones it had no way to are asked.
+  const beside = [...feetCells(dug).values()]
+    .filter(p => Math.abs(p.x - at.x) <= REJOIN && Math.abs(p.y - at.y) <= REJOIN && Math.abs(p.z - at.z) <= REJOIN && far(p) > 0 && !seen?.has(key(p)))
+    .sort((a, b) => far(a) - far(b)).slice(0, 2)
+  for (const p of beside) if (trunkWay(dug, p, left, standable).length) return p
+  return null
+}
+
+module.exports = { trunkWay, trunkSearch, rejoinCell, feetCells, MIN_GAIN, DIG_PER_WALK, BRIDGE, GAP, REJOIN }

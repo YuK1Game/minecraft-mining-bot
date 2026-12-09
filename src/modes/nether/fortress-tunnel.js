@@ -18,7 +18,7 @@
 // BLOCK_MS. The tunnel stays dug, so the next trip walks it.
 const { key, cellIssue, checkStep, stepCells, isAir, floorOk, LAVA } = require('./tunnel-cells')
 const { findPath, REACH, BUDGET } = require('./tunnel-path')
-const { trunkWay } = require('./tunnel-trunk')
+const { trunkSearch, rejoinCell } = require('./tunnel-trunk')
 const { noPickFor, premiumSpent, digTool, finishWith, onLeave, LAST_KEEP } = require('../dig-tool')
 
 const TUNNEL_Y = 114 // feet; the bedrock roof begins at Y123
@@ -29,6 +29,12 @@ const FINISH_SPARE = 16 // cells over the straight count (a turn round lava, gol
 const OUT_ABOVE = 12 // out in the open this little above the fortress's height, the tunnel has done its part
 const DIG_TRIES = 4
 const WALK_TRIES = 4
+// A walk along the Bot's own open cells is refused by what holds its input (a ghast's fire, a fight, the cover from
+// them), not by the cells: such a walk is asked again for this long before the way is taken for shut. Four refusals
+// come within two seconds, and the answer to them was a way dug round the open cells (live 2026-12-10 03:19 JST).
+const REFUSED_MS = 15000
+const TURNS = 3
+const TURN_REST_MS = 5 * 60000
 const WALLED_M = 16
 const REOPEN_MS = 60000
 const BLOCK_MS = 10 * 60000
@@ -141,7 +147,23 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   const leftFrom = p => Math.abs(goal.x - p.x) + Math.abs(goal.z - p.z) +
     (Math.hypot(goal.x - p.x, goal.z - p.z) > NEAR_M ? Math.abs(TUNNEL_Y - p.y) + Math.abs(TUNNEL_Y - end) : Math.abs(p.y - end))
   const standable = p => isAir(getBlock(p.x, p.y, p.z)) && isAir(getBlock(p.x, p.y + 1, p.z)) && floorOk(getBlock(p.x, p.y - 1, p.z))
-  const trunk = (plan.trunkFail?.tries ?? 0) >= WALK_TRIES ? [] : trunkWay(dug, at, leftFrom, standable)
+  const { path: way, seen: joined } = trunkSearch(dug, at, leftFrom, standable)
+  const trunkShut = (plan.trunkFail?.tries ?? 0) >= WALK_TRIES && t - (plan.trunkFail.since ?? 0) >= REFUSED_MS
+  if (trunkShut && !plan.trunkFail.said) {
+    plan.trunkFail.said = true
+    ctx.log?.(`プレイヤーモード: 掘ってある地下通路の (${plan.trunkFail.to}) へ ${Math.round(REFUSED_MS / 1000)} 秒歩けなかったため、その先へつなぐ道を探します（足 ${at.x}, ${at.y}, ${at.z}・${plan.trunkFail.tries} 回・${plan.trunkFail.why}）`)
+  }
+  // A dug way that leads back over the cell the last walk along it began at, three times: its end is not settled
+  // (two ways of about the same worth, or a reading of the record that differs from cell to cell), and to and fro
+  // is no way. For TURN_REST_MS the tunnel is dug on from here by the search. Live 2026-12-10 03:22-03:30 JST the
+  // Bot walked eight cells south and eight north in its second tunnel 130 times.
+  const turning = (plan.trunkTurn?.n ?? 0) >= TURNS && t - plan.trunkTurn.at < TURN_REST_MS
+  if (turning && !plan.trunkTurn.said) {
+    plan.trunkTurn.said = true
+    ctx.log?.(`プレイヤーモード: 掘ってある地下通路の行き先が ${TURNS} 回入れ替わったため、${Math.round(TURN_REST_MS / 60000)} 分はここ（${at.x}, ${at.y}, ${at.z}）から先を掘って進みます`)
+  }
+  if (plan.trunkTurn && t - plan.trunkTurn.at >= TURN_REST_MS) delete plan.trunkTurn
+  const trunk = trunkShut || turning ? [] : way
   if (trunk.length) {
     const first = checkStep(getBlock, at, trunk[0])
     if (!first.ok && first.why === 'unknown' && (plan.unknownWaits = (plan.unknownWaits ?? 0) + 1) <= UNKNOWN_WAITS) return pending('地下通路の先の地形を受信しています')
@@ -155,16 +177,26 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
       }
       delete plan.unknownWaits
       delete plan.path
-      if (await walk(trunk[hop])) { recordStep(nether, trunk[hop]); delete plan.trunkFail } else {
+      if (await walk(trunk[hop])) {
+        recordStep(nether, trunk[hop]); delete plan.trunkFail
+        // Back over the cell the last walk along the dug way began at, or beginning at it again (the search between
+        // the two walks led the other way).
+        if (plan.trunkCame && (plan.trunkCame === key(at) || trunk.slice(0, hop + 1).some(p => key(p) === plan.trunkCame))) plan.trunkTurn = { n: (plan.trunkTurn?.n ?? 0) + 1, at: t }
+        plan.trunkCame = key(at)
+      } else {
         plan.noHop = key(at)
-        plan.trunkFail = { cell: key(at), tries: (plan.trunkFail?.tries ?? 0) + 1 }
+        plan.trunkFail = { cell: key(at), tries: (plan.trunkFail?.tries ?? 0) + 1, since: plan.trunkFail?.since ?? t, to: `${trunk[hop].x}, ${trunk[hop].y}, ${trunk[hop].z}`, why: String(ctx.hands?.why?.() ?? '理由不明').slice(0, 100) }
       }
       return pending(`掘ってある地下通路を進みます（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
     }
   }
   // The way searched before is followed from the cell the Bot stands on; off it (a knock, a fight), or with the
   // level changed, it is searched again.
-  let path = Array.isArray(plan.path) && plan.pathLevel === level ? plan.path : []
+  // A dug way that is not walked from here is where the search leads, a few cells on along it (tunnel-trunk.js
+  // `rejoinCell`): round the cell that closed it and back onto it, not on to the fortress beside it.
+  const rejoin = turning ? null : rejoinCell(dug, at, way, leftFrom, standable, joined)
+  let joining = false
+  let path = !rejoin && Array.isArray(plan.path) && plan.pathLevel === level ? plan.path : []
   const on = path.findIndex(p => p.x === at.x && p.y === at.y && p.z === at.z)
   path = on >= 0 ? path.slice(on) : []
   // Walking cells already open, the way is searched on before its end is in reach, so each walk is a full HOP.
@@ -176,7 +208,9 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
     const left = blockedNow(plan, t)
     // By the fortress the open space is where the way leads (its corridors, the cave it stands in): no cost there.
     const options = { level, dug, blocked: left.size ? p => left.has(key(p)) : null, ...(near ? { openCost: 0 } : {}) }
-    let found = findPath(getBlock, at, goal, options)
+    let found = rejoin ? findPath(getBlock, at, { x: rejoin.x, z: rejoin.z }, { ...options, level: rejoin.y, ahead: 4 * REACH }) : null
+    joining = Boolean(found?.path.length)
+    if (!joining) found = findPath(getBlock, at, goal, options)
     if (!found.path.length && found.why.unknown > 0 && (plan.unknownWaits = (plan.unknownWaits ?? 0) + 1) <= UNKNOWN_WAITS) return pending('地下通路の先の地形を受信しています')
     if (!found.path.length) found = findPath(getBlock, at, goal, { ...options, reach: Math.round(REACH * WIDE), budget: BUDGET * 2 })
     delete plan.unknownWaits
@@ -192,12 +226,12 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
     // A way that comes less than a search's reach nearer is said, once for the cell it ends at: the rock ends ahead,
     // and what closed it is counted.
     const end = key(found.path.at(-1))
-    if (!found.reached && plan.saidShort !== end) {
+    if (!joining && !found.reached && plan.saidShort !== end) {
       plan.saidShort = end
       ctx.log?.(`プレイヤーモード: 地下通路は ${found.path.length} 歩先までしか近づけません（${at.x}, ${at.y}, ${at.z}・高さの目標 Y${level}・床なし ${found.why.floor}・溶岩 ${found.why.lava}・未受信 ${found.why.unknown}）`)
     }
     path = [{ x: at.x, y: at.y, z: at.z }, ...found.path]
-    plan.pathLevel = level
+    plan.pathLevel = joining ? null : level
   }
   plan.path = path
   const next = path[1]
@@ -227,6 +261,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   // From the top down: a cell is taken from a face in sight, and the lowest cell of a stair down shows none until the
   // ones over it are gone. Taken bottom first, every stair down was refused 「掘れないブロックを避けて地下通路の向きを
   // 変えます」 (47 times, the Bot kept at Y73-78 and the tunnel ended twice as walled in, live 2026-12-08 04:00-04:08 JST).
+  const stoodOpen = openNow(check.open)
   for (const p of [...check.open].sort((a, b) => b.y - a.y)) {
     if (isAir(getBlock(p.x, p.y, p.z))) continue
     // With no pickaxe the hands take for this block, no cell of the tunnel opens: the Bot goes back for pickaxes now
@@ -300,14 +335,19 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   plan.dug = [...dug].slice(-6000)
   if (await walk(next)) { recordStep(nether, next); delete plan.walkFail } else {
     // A cell opened and not walked into, again and again, is left out for a while like one that could not be dug.
-    const tries = plan.walkFail?.cell === key(next) ? plan.walkFail.tries + 1 : 1
-    plan.walkFail = { cell: key(next), tries }
-    if (tries >= WALK_TRIES) {
+    // A cell of the Bot's own that stood open before this step is asked again for REFUSED_MS (see there).
+    const same = plan.walkFail?.cell === key(next)
+    const tries = same ? plan.walkFail.tries + 1 : 1
+    const since = same ? plan.walkFail.since ?? t : t
+    plan.walkFail = { cell: key(next), tries, since }
+    const own = stoodOpen && dug.has(key(next))
+    if (tries >= WALK_TRIES && (!own || t - since >= REFUSED_MS)) {
       delete plan.walkFail
       block(plan, next, t)
       ctx.log?.(`プレイヤーモード: 地下通路の (${next.x}, ${next.y}, ${next.z}) へ ${tries} 回歩けなかったため、別の道を探します`)
     }
   }
+  if (joining) return pending(`掘ってある地下通路（${rejoin.x}, ${rejoin.y}, ${rejoin.z}）へつなぐ道を進みます（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
   const what = !near && at.y < level - 1 ? '岩の高い所へ上る階段' : near && at.y > level ? '要塞の高さへ下りる階段' : '要塞へ向かう地下通路'
   return pending(`溶岩を確かめながら${what}を掘ります（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
 }

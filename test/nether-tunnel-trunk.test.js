@@ -112,11 +112,10 @@ test('the stairs up are taken across a cave that was never dug, and an older tun
   assert.ok(way.length > 150, `the way leads on (${way.length} cells)`)
   assert.deepEqual(way.at(-1), { x: 0, y: 108, z: 200 })
   assert.ok(way.every(p => p.x === 0), 'never into the older tunnel')
-  // Without the open cells read, a break of six cells in the record is taken as passed (the tunnel was dug through).
+  // A break of six cells in the record is taken as passed (the tunnel was dug through), read or not.
   assert.deepEqual(trunkWay(dug, { x: 0, y: 73, z: 0 }, left).at(-1), { x: 0, y: 108, z: 200 })
-  // Read and found shut, it is where the way ends: the search has to find the way on.
   const shut = p => standable(p) && !(p.z >= 20 && p.z <= 25)
-  assert.deepEqual(trunkWay(dug, { x: 0, y: 73, z: 0 }, left, shut).at(-1), { x: 0, y: 92, z: 19 })
+  assert.deepEqual(trunkWay(dug, { x: 0, y: 73, z: 0 }, left, shut).at(-1), { x: 0, y: 108, z: 200 })
 })
 
 // Live 2026-12-10 03:09 JST, the first trip with the dug way walked: the old tunnel (x 1960, z 1480-2040) has breaks
@@ -147,10 +146,117 @@ test('a short break in the record far from the Bot does not end the old tunnel t
   for (let z = 100; z <= 107; z++) { broken.delete(`0,${Y},${z}`); broken.delete(`0,${Y + 1},${z}`) }
   assert.deepEqual(trunkWay(broken, { x: 0, y: Y, z: 0 }, left, standable).at(-1), { x: 16, y: Y, z: 306 })
 
-  // Near the Bot the terrain itself decides: a break that does not stand open (fallen in, lava) is not walked.
+  // The same answer from every cell, whether the break is near enough to be read or not: with the break taken as
+  // passed only where it was not read, the way led on from 34 blocks before it and back from 26 (live 03:22-03:27
+  // JST, eight cells to and fro every three seconds).
   const alone = new Set([...dug].filter(k => k.startsWith('0,')))
   const shut = p => standable(p) && !(p.x === 0 && (p.z === 59 || p.z === 60))
-  const from = { x: 0, y: Y, z: 40 }
-  assert.deepEqual(trunkWay(alone, from, left, shut).at(-1), { x: 0, y: Y, z: 58 }, 'as far as the break')
-  assert.deepEqual(trunkWay(alone, from, left, standable).at(-1), { x: 0, y: Y, z: 560 })
+  for (const z of [20, 30, 40, 50, 58]) {
+    const way = trunkWay(alone, { x: 0, y: Y, z }, left, shut)
+    assert.deepEqual(way.at(-1), { x: 0, y: Y, z: 560 }, `from z ${z}`)
+    assert.ok(way[0].z > z, `from z ${z} the first step leads on: ` + JSON.stringify(way[0]))
+  }
+  // Standing at the break, the next cell of the way is the one past it.
+  assert.deepEqual(trunkWay(alone, { x: 0, y: Y, z: 58 }, left, shut)[0], { x: 0, y: Y, z: 61 })
+})
+
+// Live 2026-12-10 03:19-03:21 JST: back in the nether with the one pickaxe it had come out for, the Bot was shot at
+// by a ghast on its stairs by the gate ((1934, 73, 1459) up to Y114), set two blocks down against it, was knocked
+// off, and from (1934, 74-77, 1461-1466) dug new stairs beside the old ones: the search leads to the fortress from
+// wherever the Bot stands.
+function stairScene ({ feet, shut = [], pocket = [], refuse = () => false, stepMs = 500 } = {}) {
+  const open = new Set(), dug = []
+  // Stairs up along z from (0, 73, 0) to Y114, three high, then a level tunnel on to z 300: all on record.
+  for (let i = 0; i <= 300; i++) for (const up of [0, 1, 2]) { const k = `0,${Math.min(73 + i, Y) + up},${i}`; open.add(k); dug.push(k) }
+  for (const k of pocket) open.add(k)
+  const filled = new Set(shut)
+  const cobble = { known: true, name: 'minecraft:cobblestone', boundingBox: 'block', extra: [] }
+  const getBlock = (x, y, z) => filled.has(`${x},${y},${z}`) ? cobble : open.has(`${x},${y},${z}`) ? air : rock
+  let at = { ...feet }
+  const mined = [], walks = [], said = [], reasons = []
+  const ctx = { getBlock, log: line => said.push(line), hands: { why: () => 'ACTION_BUSY: another operation holds the input', canMine: () => true, pick: async () => true, mine: async p => { mined.push({ ...p }); filled.delete(`${p.x},${p.y},${p.z}`); open.add(`${p.x},${p.y},${p.z}`); return true } } }
+  const nether = { fortress: { x: 0, y: 69, z: 700 }, fortressTunnel: { v: 4, goal: { x: 0, z: 700 }, dug } }
+  let clock = 1e9
+  const step = async () => {
+    clock += stepMs
+    const out = await tunnelStep(ctx, nether, at, { x: 0, z: 700 }, { pending, recordStep: () => {}, now: () => clock, walk: async p => { if (refuse(p, at)) return false; walks.push({ ...p }); at = { ...p }; return true } })
+    reasons.push(out?.reason)
+    return out
+  }
+  const onStairs = p => p.x === 0 && p.y === Math.min(73 + p.z, Y)
+  return { step, nether, mined, walks, said, reasons, at: () => at, onStairs }
+}
+
+test('a block set down on the dug stairs is gone through, and the stairs are walked on: no new stairs beside them', async () => {
+  // Two cobblestone blocks in the stair cell three steps up from the Bot.
+  const s = stairScene({ feet: { x: 0, y: 78, z: 5 }, shut: ['0,81,8', '0,82,8'] })
+  for (let i = 0; i < 14; i++) await s.step()
+  assert.ok(s.at().z >= 40 && s.onStairs(s.at()), 'on the stairs, well past the block: ' + JSON.stringify(s.at()))
+  assert.ok(s.mined.length <= 3, 'only the blocks in the way are taken: ' + JSON.stringify(s.mined))
+  assert.ok(s.mined.every(p => p.x === 0 && p.z === 8), JSON.stringify(s.mined))
+})
+
+test('knocked off its stairs into a pocket beside them, the Bot digs back onto them', async () => {
+  // A pocket two cells east of the stair at z 8 (feet Y80, one under the stair's Y81), a cell of rock between.
+  const s = stairScene({ feet: { x: 2, y: 80, z: 8 }, pocket: ['2,80,8', '2,81,8'] })
+  for (let i = 0; i < 4; i++) await s.step()
+  assert.ok(s.reasons.some(r => /掘ってある地下通路（0, \d+, \d+）へつなぐ道を進みます/.test(r)), s.reasons.join(' / '))
+  assert.ok(s.onStairs(s.at()), 'back on the stairs: ' + JSON.stringify(s.at()))
+  assert.ok(s.mined.length <= 4 && s.mined.every(p => p.x === 1), 'the rock between, nothing more: ' + JSON.stringify(s.mined))
+  for (let i = 0; i < 10; i++) await s.step()
+  assert.ok(s.at().z >= 60 && s.onStairs(s.at()), JSON.stringify(s.at()))
+  assert.ok(s.mined.length <= 4)
+})
+
+test('a walk along the dug way refused for a few seconds is asked again, and nothing is dug beside the stairs', async () => {
+  // Every walk from the cell (0, 78, 5) is refused eight times in four seconds (a ghast's fire takes the input).
+  let refused = 0
+  const s = stairScene({ feet: { x: 0, y: 78, z: 5 }, refuse: (p, at) => at.z === 5 && refused++ < 8 })
+  for (let i = 0; i < 14; i++) await s.step()
+  assert.equal(s.mined.length, 0, JSON.stringify(s.mined))
+  assert.ok(s.onStairs(s.at()) && s.at().z >= 30, JSON.stringify(s.at()))
+  assert.deepEqual(s.said, [])
+  assert.ok(s.reasons.every(r => /掘ってある地下通路を進みます/.test(r)), s.reasons.join(' / '))
+})
+
+test('refused for fifteen seconds it says why once, and the search leads back onto the dug way', async () => {
+  let refused = 0
+  const s = stairScene({ feet: { x: 0, y: 78, z: 5 }, stepMs: 4000, refuse: (p, at) => at.z === 5 && refused++ < 7 })
+  for (let i = 0; i < 16; i++) await s.step()
+  assert.equal(s.said.filter(line => /掘ってある地下通路の \(0, \d+, \d+\) へ 15 秒歩けなかったため、その先へつなぐ道を探します（足 0, 78, 5・\d+ 回・ACTION_BUSY/.test(line)).length, 1, s.said.join('\n'))
+  assert.ok(s.reasons.some(r => /へつなぐ道を進みます/.test(r)), s.reasons.join(' / '))
+  assert.ok(s.onStairs(s.at()) && s.at().z > 20, JSON.stringify(s.at()))
+  assert.equal(s.mined.length, 0, 'the open cells are still the way: ' + JSON.stringify(s.mined))
+})
+
+// Live 2026-12-10 03:22-03:30 JST: eight cells north along the dug way, eight cells south by the search, 130 times.
+test('a dug way that leads to and fro is left after three turns, and the tunnel is dug on from there', async () => {
+  // Whatever the cause, the walk here always ends eight cells back the way it came.
+  const s = scene([[0, 0, 0, 400]], { feet: { x: 0, y: Y, z: 100 } })
+  let at = { x: 0, y: Y, z: 100 }, flip = false, clock = 1e9
+  const said = [], reasons = [], mined = []
+  const getBlock = (x, y, z) => x === 0 && (y === Y || y === Y + 1) && z >= 0 && z <= 400 || mined.includes(`${x},${y},${z}`) ? air : rock
+  const ctx = { getBlock, log: line => said.push(line), hands: { canMine: () => true, pick: async () => true, mine: async p => { mined.push(`${p.x},${p.y},${p.z}`); return true } } }
+  const step = async () => {
+    clock += 3000
+    const out = await tunnelStep(ctx, s.nether, at, { x: 16, z: 600 }, { pending, now: () => clock, recordStep: () => {}, walk: async () => {
+      at = flip ? { x: 0, y: Y, z: 100 } : { x: 0, y: Y, z: 108 }
+      flip = !flip
+      return true
+    } })
+    reasons.push(out?.reason)
+  }
+  for (let i = 0; i < 12; i++) await step()
+  assert.equal(said.filter(line => /掘ってある地下通路の行き先が 3 回入れ替わったため、5 分はここ（0, 114, \d+）から先を掘って進みます/.test(line)).length, 1, said.join('\n') + reasons.join(' / '))
+  // From then on the search leads (toward the fortress, here along the same open cells): the dug way's own answer is
+  // not asked, so nothing counts as a turn any more.
+  const plan = s.nether.fortressTunnel
+  assert.equal(plan.trunkTurn.n, 3)
+  const counted = plan.trunkTurn.at
+  for (let i = 0; i < 6; i++) await step()
+  assert.equal(plan.trunkTurn.at, counted, 'no dug-way walk while it rests')
+  // Five minutes on the dug way is read again.
+  clock += 5 * 60000
+  await step()
+  assert.ok((plan.trunkTurn?.n ?? 0) < 3, 'counted anew: ' + JSON.stringify(plan.trunkTurn))
 })
