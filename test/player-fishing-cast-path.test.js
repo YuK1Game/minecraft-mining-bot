@@ -1,0 +1,55 @@
+'use strict'
+
+// A bobber lands short of the point it is thrown at. Live 2026-12-09 14:15 JST: from the stand (15319, 74, 11512)
+// the water aimed at was (15317, 72, 11514) and the bobber lay on the ledge between them, 「浮きの位置 (15319.1,
+// 73.00, 11514.2) のマス air・その下 stone」; no catch in 27 sessions since the evening before.
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { findFishingSpots, landsInWater, isFishableWater } = require('../src/modes/fishing/fishing-spot')
+
+const AIR = { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+const STONE = { known: true, name: 'minecraft:stone', boundingBox: 'block' }
+const WATER = { known: true, name: 'minecraft:water', boundingBox: 'empty' }
+
+// A pond 4x4 at y 72 (x 14..17, z 14..17) in stone ground whose top is y 72; `special` overrides cells.
+function world (special = {}) {
+  return (x, y, z) => special[`${x},${y},${z}`] ?? (y === 72 && x >= 14 && x <= 17 && z >= 14 && z <= 17 ? WATER : y <= 72 ? STONE : AIR)
+}
+const waterAt = getBlock => (x, y, z) => isFishableWater(getBlock, x, y, z)
+
+test('a throw over a ledge between the stand and the water is refused; one over water alone is accepted', () => {
+  // The live shape: the stand two above the water, a ledge one below the stand on the way.
+  const special = { '19,73,12': STONE, '19,72,13': STONE, '18,72,13': STONE }
+  const getBlock = world(special)
+  assert.equal(landsInWater(waterAt(getBlock), getBlock, { x: 19, y: 74, z: 12 }, { x: 17, y: 72, z: 14 }), false)
+  // From the rim beside the water every cell on the way is water.
+  assert.equal(landsInWater(waterAt(getBlock), getBlock, { x: 18, y: 73, z: 15 }, { x: 17, y: 72, z: 15 }), true)
+  assert.equal(landsInWater(waterAt(getBlock), getBlock, { x: 18, y: 73, z: 15 }, { x: 15, y: 72, z: 15 }), true)
+  // One shore cell between the stand and the water is enough to refuse.
+  assert.equal(landsInWater(waterAt(getBlock), getBlock, { x: 19, y: 73, z: 15 }, { x: 17, y: 72, z: 15 }), false)
+})
+
+test('a roof over the water on the way, below the head of a higher stand, refuses the throw', () => {
+  const getBlock = world({ '17,75,15': STONE, '18,74,15': STONE, '18,73,15': STONE })
+  assert.equal(landsInWater(waterAt(getBlock), getBlock, { x: 18, y: 75, z: 15 }, { x: 16, y: 72, z: 15 }), false)
+  const open = world({ '18,74,15': STONE, '18,73,15': STONE })
+  assert.equal(landsInWater(waterAt(open), open, { x: 18, y: 75, z: 15 }, { x: 16, y: 72, z: 15 }), true)
+})
+
+test('every spot the search gives stands at the rim: nothing but water between the stand and its water', () => {
+  const getBlock = world()
+  const spots = findFishingSpots(getBlock, { origin: { x: 16, y: 73, z: 16 }, feet: { x: 20.5, y: 73, z: 16.5 }, baseRadius: 8, localRadius: 8, height: 2 })
+  assert.ok(spots.length > 0)
+  for (const { stand, water } of spots) {
+    assert.ok(landsInWater(waterAt(getBlock), getBlock, stand, water), JSON.stringify({ stand, water }))
+    const rim = stand.x >= 13 && stand.x <= 18 && stand.z >= 13 && stand.z <= 18
+    assert.ok(rim, `stand ${JSON.stringify(stand)} is beside the pond`)
+  }
+})
+
+test('a pool one cell wide is fished from the cell beside it', () => {
+  const getBlock = (x, y, z) => y === 72 && x === 5 && z === 5 ? WATER : y <= 72 ? STONE : AIR
+  const spots = findFishingSpots(getBlock, { origin: { x: 5, y: 73, z: 5 }, feet: { x: 7.5, y: 73, z: 5.5 }, baseRadius: 6, localRadius: 6, height: 2 })
+  assert.ok(spots.length > 0)
+  for (const { stand, water } of spots) assert.ok(Math.max(Math.abs(stand.x - water.x), Math.abs(stand.z - water.z)) === 1, JSON.stringify(stand))
+})

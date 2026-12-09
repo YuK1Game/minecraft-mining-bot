@@ -2,7 +2,8 @@
 
 // Safe fishing spot selection for player mode:
 // - Finds received water cells with open air above them and a safe, standable
-//   shore cell within casting range (2..5 blocks horizontally) and clear sight.
+//   shore cell within casting range (1..5 blocks horizontally), clear sight, and
+//   nothing but water between the stand and the water aimed at.
 // - Prioritizes water near the home base origin, then wider water surfaces,
 //   then closer stands.
 const { standable } = require('../house/house-steps')
@@ -14,7 +15,7 @@ const HAZARD = /^minecraft:(?:flowing_)?lava$|^minecraft:(?:magma|cactus|campfir
 
 const HOSTILE_KEEP_OUT_M = 8
 const BASE_PRIORITY_M = 24
-const MIN_CAST_M = 2
+const MIN_CAST_M = 1
 const MAX_CAST_M = 5
 
 const known = (block, pattern) => block?.known === true && pattern.test(block.name ?? '') && !block.extra?.length
@@ -56,6 +57,25 @@ function hasCastSight (getBlock, stand, water) {
   const eye = { x: stand.x + 0.5, y: stand.y + 1.62, z: stand.z + 0.5 }
   const point = { x: water.x + 0.5, y: water.y + 0.9, z: water.z + 0.5 }
   return !interactionSightError(pos => getBlock(pos.x, pos.y, pos.z), eye, point, water, { throughWater: true })
+}
+
+// A bobber falls below the line it is thrown along and lands short of the point aimed at. On the real Realm it
+// never reached the water: 27 sessions without a catch (2026-12-08 19:53 to 2026-12-09 13:26 JST), and the first
+// record of a cast read 「浮きの位置 (15319.1, 73.00, 11514.2) のマス air・その下 stone・狙った水 (15317, 72, 11514)」
+// from the stand (15319, 74, 11512): it lay on a ledge between the stand and the water. A stand is used only when
+// every cell the throw crosses on its way to the water aimed at is fishable water of that level, open up to the
+// Bot's head: a bobber that lands short still lands in water.
+function landsInWater (waterAt, getBlock, stand, water) {
+  const dx = water.x - stand.x, dz = water.z - stand.z, steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) * 4))
+  const seen = new Set()
+  for (let i = 1; i <= steps; i++) {
+    const x = Math.floor(stand.x + 0.5 + dx * i / steps), z = Math.floor(stand.z + 0.5 + dz * i / steps)
+    if (x === stand.x && z === stand.z || seen.has(`${x},${z}`)) continue
+    seen.add(`${x},${z}`)
+    if (!waterAt(x, water.y, z)) return false
+    for (let y = water.y + 3; y <= stand.y + 1; y++) if (!known(getBlock(x, y, z), AIR)) return false
+  }
+  return true
 }
 
 function * scanWater (waterAt, center, radius, height, found) {
@@ -114,7 +134,7 @@ function * fishingSpotSurvey (getBlock, { origin = null, feet = null, baseRadius
           if (existing && existing.area >= area) continue
           if (!safe.has(standKey)) safe.set(standKey, isSafeStand(read, stand.x, stand.y, stand.z))
           if (!safe.get(standKey)) continue
-          if (!hasCastSight(read, stand, water)) continue
+          if (!landsInWater(waterAt, read, stand, water) || !hasCastSight(read, stand, water)) continue
           spots.set(standKey, { stand, water, area })
         }
       }
@@ -152,6 +172,7 @@ module.exports = {
   waterAreaScore,
   isSafeStand,
   hasCastSight,
+  landsInWater,
   findFishingSpots,
   fishingSpotSurvey,
   rankFishingSpots,
