@@ -434,3 +434,15 @@ test('a thing in flight on the aim line is not a friendly actor: the sword still
   cow.actors.push({ ...cow.target, runtimeId: '71', uniqueId: '-701', entityType: 'minecraft:cow', hostile: false, position: { x: 1.3, y: 65, z: 0.5 } })
   assert.equal(cow.melee.preview('70').code, 'FRIENDLY_IN_PATH', 'an animal still is')
 })
+
+// Live 2026-12-09 23:49:40-23:49:51 JST: standing in the overworld gate, a magma cube 0.6-2.7 m off was refused
+// LOS_BLOCKED four times while it took health 13.3 to 5.5. The portal of the attacker's own body cells is no wall.
+test('the nether portal the attacker stands in does not block its melee sight; a portal elsewhere on the line still does', () => {
+  const portal = (x, y, z) => ({ known: true, name: 'minecraft:portal', position: { x, y, z }, properties: {}, extra: [], boundingBox: 'empty' })
+  const own = fixture()
+  own.blocks.set('0,66,0', portal(0, 66, 0)); own.blocks.set('0,65,0', portal(0, 65, 0))
+  assert.notEqual(own.melee.preview('70', { critical: false }).code, 'LOS_BLOCKED')
+  const beyond = fixture()
+  beyond.blocks.set('1,66,0', portal(1, 66, 0)); beyond.blocks.set('1,65,0', portal(1, 65, 0))
+  assert.equal(beyond.melee.preview('70', { critical: false }).code, 'LOS_BLOCKED')
+})
