@@ -7,7 +7,12 @@
 // cod came at 15:06:18 and was cooked at 15:07:16. Each fish cost a walk in through the doors, a cook and a walk
 // back, 2 min 20 s for one piece of food while the casts themselves took about 10 s each.
 // While the last catch is fresh, the Bot fishes on until a batch of raw fish is carried, then cooks them in one
-// visit. A hurt or hungry Bot cooks what it has at once; so does one whose water stopped giving fish.
+// visit. A hurt Bot cooks what it has at once; so does one whose water stopped giving fish.
+// Hunger alone is not a reason to leave the water: a Bot below hunger 18 ate each fish as it was cooked, so the
+// cooked count stayed at 0 or 1 and every fish was still a trip of its own, with one coal fetched from the chest
+// for each (live 2026-12-09 15:11-15:23 JST: four fish in twelve minutes, coal in the chest 7 to 5). Only a Bot
+// with no cooked food at hunger STARVING or less (no sprint, health about to fall) cooks the single fish first.
+const STARVING = 6
 const BATCH = 6
 const FRESH_MS = 3 * 60000
 
@@ -38,4 +43,4 @@ function fishOn ({ state, raw = 0, wanted = 0, cooked = 0, at, hurt = false, hun
   return raw < Math.min(BATCH, Math.max(1, wanted - cooked))
 }
 
-module.exports = { fishOn, noteCatch, provenFirst, BATCH, FRESH_MS }
+module.exports = { fishOn, noteCatch, provenFirst, BATCH, FRESH_MS, STARVING }
