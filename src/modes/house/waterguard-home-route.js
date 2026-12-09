@@ -32,7 +32,7 @@ async function approachWaterguardHome (ctx, destination, { open = false } = {}) 
       if (!up?.code || up.rose || up.code === 'STILL_COVERED' || cancelled()) return false
     }
     if (operations.quarry.travelStatus().busy) return false
-    const from = { ...getFeet() }, stop = { x: layout.approach.x, z: layout.approach.z }
+    const from = { ...getFeet() }, stop = { x: layout.approach.x, y: layout.approach.y, z: layout.approach.z }
     await ctx.travelTo({ destination: stop }, { aborted: cancelled, until: () => near(layout.approach, 20) })
     if (cancelled() || operations.quarry.travelStatus().busy) return false
     const feet = getFeet()

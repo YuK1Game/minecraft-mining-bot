@@ -26,6 +26,11 @@ const progressDistance = (a, b) => {
   const h = horizontal(a, b)
   return Number.isFinite(b?.y) && Number.isFinite(a?.y) ? Math.hypot(h, a.y - b.y) : h
 }
+// A destination with a height is reached only near that height. Live 2026-12-09 09:55-09:57 JST: the trip home ended
+// 「目的地に着きました（残り 14m）」 on a mountain 51 m above the house's approach (15353, 131, 11529), the home walk
+// measured the approach in 3D, found it far, and asked the trip again: 191 trips in two minutes, none moving.
+const ARRIVE_DY = 10
+const level = (feet, destination) => !Number.isFinite(destination?.y) || Math.abs(feet.y - destination.y) <= ARRIVE_DY
 const fail = (code, message) => Object.assign(new Error(message ?? code), { code })
 
 const LEG_M = 32
@@ -120,7 +125,7 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findP
         if (typeof inventoryReady === 'function' && inventoryReady() !== true) { run.phase = 'waiting'; await timedSleep('waiting', 500); continue }
       }
       run.remaining = Math.round(horizontal(feet, run.destination))
-      if (run.remaining <= arriveM && (typeof onSurface !== 'function' || onSurface(feet) === true)) { run.phase = 'arrived'; run.reason = 'LONG_TRAVEL_ARRIVED'; say(`${reasons.LONG_TRAVEL_ARRIVED}（残り ${run.remaining}m・${run.legs}区間）`); await persist(); return }
+      if (run.remaining <= arriveM && level(feet, run.destination) && (typeof onSurface !== 'function' || onSurface(feet) === true)) { run.phase = 'arrived'; run.reason = 'LONG_TRAVEL_ARRIVED'; say(`${reasons.LONG_TRAVEL_ARRIVED}（残り ${run.remaining}m・${run.legs}区間）`); await persist(); return }
       if (run.legs >= maxLegs) throw fail('LONG_TRAVEL_LEG_LIMIT')
       run.phase = 'moving'
       const passStart = now(), remainingBefore = run.remaining, fromFeet = { x: Math.round(feet.x), y: Math.round(feet.y), z: Math.round(feet.z) }
@@ -165,7 +170,7 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findP
           if (signal.aborted) throw fail('LONG_TRAVEL_CANCELLED')
           const reached = result?.ok ? feetOf(getState()) : null
           const changedColumn = reached && (Math.floor(reached.x) !== Math.floor(feet.x) || Math.floor(reached.z) !== Math.floor(feet.z))
-          const arrivedInColumn = reached && Math.round(horizontal(reached, run.destination)) <= arriveM &&
+          const arrivedInColumn = reached && Math.round(horizontal(reached, run.destination)) <= arriveM && level(reached, run.destination) &&
             (typeof onSurface !== 'function' || onSurface(reached) === true)
           // A walk that ends in a column for the third time has gone round (trip-circle.js): it did not advance the trip.
           const times = changedColumn && !arrivedInColumn ? circle.arrived(reached) : 0

@@ -168,3 +168,24 @@ test('by default a blocked trip backs off and keeps trying', async () => {
   assert.equal(f.travel.status().busy, true)
   await f.travel.cancel()
 })
+
+// Live 2026-12-09 09:55-09:57 JST: the trip home ended 14 m off on a mountain 51 m above the house's approach, and the
+// home walk asked it again 191 times. A destination with a height is reached near that height only.
+test('a destination with a height is not reached high above it; the trip goes on down', async () => {
+  const state = { phase: 'spawned', health: 20, position: { x: 0.5, y: 131 + 1.62, z: 0.5 } }
+  let detours = 0
+  const travel = createLongTravel({
+    getState: () => state,
+    findPoint: async () => null,
+    chunkTravel: { start: async () => {}, status: () => ({ busy: false, phase: 'failed', error: { code: 'CHUNK_TRAVEL_NO_ROUTE' } }) },
+    detour: async () => { detours++; state.position = { x: 5.5, y: 80 + 1.62, z: 0.5 }; return { ok: true } },
+    sleep: () => new Promise(resolve => setImmediate(resolve)), stopWhenBlocked: true
+  })
+  travel.start({ destination: { x: 14, y: 80, z: 0 } })
+  const result = await finish({ travel })
+  assert.equal(result.phase, 'arrived', JSON.stringify(result))
+  assert.equal(detours, 1, 'the way down was taken before the arrival')
+  const flat = createLongTravel({ getState: () => ({ phase: 'spawned', health: 20, position: { x: 0.5, y: 132.62, z: 0.5 } }), chunkTravel: { start: async () => {}, status: () => ({ busy: false }) }, sleep: () => new Promise(resolve => setImmediate(resolve)) })
+  flat.start({ destination: { x: 14, z: 0 } })
+  assert.equal((await finish({ travel: flat })).phase, 'arrived', 'without a height the column is enough, as before')
+})

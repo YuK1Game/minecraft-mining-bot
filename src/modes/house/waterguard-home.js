@@ -36,7 +36,7 @@ async function reachWaterguard (ctx, state) {
     if (left === false || left?.ok === false || ctx.cancelled()) return false
   }
   if (Math.hypot(feet.x - layout.approach.x, feet.z - layout.approach.z) > 20) {
-    await ctx.travelTo({ destination: { x: layout.approach.x, z: layout.approach.z } }, { aborted: ctx.cancelled })
+    await ctx.travelTo({ destination: { x: layout.approach.x, y: layout.approach.y, z: layout.approach.z } }, { aborted: ctx.cancelled })
     return false
   }
   return crossWaterguard({ ...access(ctx, origin), direction: 'enter' })
