@@ -47,7 +47,14 @@ test('from the gate the tunnel climbs into the high rock, runs over a cavern wit
   const w = world({ '0,73,0': air, '0,74,0': air }, shape)
   let feet = { x: 0, y: 73, z: 0 }
   const nether = {}, mined = [], said = [], path = [feet]
-  const ctx = { getBlock: w.getBlock, log: line => said.push(line), hands: { ...hands(w), mine: async p => { mined.push(p); w.set.set(`${p.x},${p.y},${p.z}`, air); return true } } }
+  // The goal's ledger is told how near the tunnel is: nearer than ever by 16 m is progress (live 2026-12-09 23:24 JST:
+  // 「目的 nether#26 が 5 分進んでいません」 while the tunnel advanced 460 m).
+  let clock = 0
+  const shared = {}, ledger = require('../src/modes/goal/goal-ledger').createGoalLedger({ shared, now: () => clock })
+  ledger.open('nether')
+  let progressed = 0
+  const goal = { mark: (key, value, by) => { const ok = ledger.mark(key, value, by); if (ok) progressed++; return ok } }
+  const ctx = { goal, getBlock: w.getBlock, log: line => said.push(line), hands: { ...hands(w), mine: async p => { mined.push(p); w.set.set(`${p.x},${p.y},${p.z}`, air); return true } } }
   let ended = false
   for (let i = 0; i < 900 && !ended; i++) {
     const before = feet, digs = mined.length
@@ -65,6 +72,8 @@ test('from the gate the tunnel climbs into the high rock, runs over a cavern wit
   assert.ok(Math.hypot(feet.x, feet.z - 400) <= NEAR_M && feet.y === FORTRESS_Y, JSON.stringify(feet))
   assert.equal(w.getBlock(feet.x, FORTRESS_Y - 1, feet.z).name, 'minecraft:nether_bricks', 'stands on the fortress floor')
   assert.match(said.join('\n'), /地下通路から要塞の近くへ出ました/)
+  assert.ok(progressed >= 20, `400 m of tunnel is progress of the goal about every 16 m (${progressed} marks)`)
+  assert.deepEqual(Object.keys(shared.dragonGoal.marks), ['tunnel:0,400'])
   // No opened cell touches lava.
   for (const p of mined) for (const [dx, dy, dz] of SIDES) assert.notEqual(w.getBlock(p.x + dx, p.y + dy, p.z + dz).name, 'minecraft:lava', `opened ${p.x},${p.y},${p.z} next to lava`)
 })

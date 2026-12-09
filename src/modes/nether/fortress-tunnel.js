@@ -95,6 +95,9 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   if (gold) return gold
   const dug = new Set(plan.dug)
   const flat = Math.hypot(goal.x - at.x, goal.z - at.z), near = flat <= NEAR_M
+  // Nearer than ever by 16 m is progress of the goal (goal/goal-ledger.js `mark`). The tunnel told its goal nothing:
+  // 400 m dug in ten minutes counted as a stall, said twice (live 2026-12-09 23:16 and 23:24 JST, a block every 1.5 s).
+  ctx.goal?.mark?.(`tunnel:${goal.x},${goal.z}`, flat)
   const level = levelOf(nether, goal, flat)
   if (near && (flat <= ARRIVE_M && Math.abs(at.y - level) <= 2 || at.y <= level + OUT_ABOVE && emerged(getBlock, at, dug))) {
     plan.done = true
