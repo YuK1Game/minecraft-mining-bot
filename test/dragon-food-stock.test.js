@@ -77,8 +77,10 @@ test('from afar the way home is walked, and from inside the mine the mine is lef
 
 test('the cook\'s fuel is the coal a recorded chest holds, before a tree is looked for', () => {
   const f = fixture({ chests: [['104,65,104', large([['coal', 7]])]] })
-  assert.deepEqual(stockedFuel(f.ctx), { name: 'coal', count: 1 })
-  assert.deepEqual(fuelWanted([{ name: 'minecraft:beef', count: 6 }], 3, f.ctx), { name: 'coal', count: 1 })
+  assert.deepEqual(stockedFuel(f.ctx), { name: 'coal', count: 4 }, 'one visit brings the coal of a kit\'s food, not one piece a batch')
+  assert.deepEqual(fuelWanted([{ name: 'minecraft:beef', count: 6 }], 3, f.ctx), { name: 'coal', count: 4 })
+  const two = fixture({ chests: [['104,65,104', large([['coal', 2]])]] })
+  assert.deepEqual(stockedFuel(two.ctx), { name: 'coal', count: 2 }, 'no more than the chest holds')
   assert.equal(fuelWanted([{ name: 'minecraft:beef', count: 6 }, { name: 'minecraft:charcoal', count: 1 }], 3, f.ctx), null, 'fuel in the bag is used as before')
   const none = fixture({ chests: [['104,65,104', large([['oak_log', 7]])]] })
   assert.equal(stockedFuel(none.ctx), null)

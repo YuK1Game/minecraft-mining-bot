@@ -42,11 +42,16 @@ async function takeFoodStock (ctx, target, { held, bank, takeAny = null, pending
 }
 
 // Coal in a recorded chest the supplies would take from now: the cook's fuel before a tree is looked for.
+// One visit brings the coal of a whole kit's food (FUEL_TRIP pieces, eight items each), where the chest holds it:
+// asked one at a time, each eight fish were a walk of their own into the house, three in twenty minutes with twelve
+// coal lying there (live 2026-12-10 00:00:35, 00:01:15 and 00:18:58 JST, 「food 10/32 ← coal 0/1」, each by a
+// dig-and-stack way up to the chest at (15335, 80, 11513)).
+const FUEL_TRIP = 4
 function stockedFuel (ctx, { inMine = false } = {}) {
   const feet = ctx?.getFeet?.()
   if (!feet || !ctx.shared?.playerChestMemory || ctx.runtime?.raw?.()?.dimension !== 'overworld') return null
   const entry = nextStored(ctx.shared, 'coal', feet, 1, { inMine, have: 0, now: (ctx.now ?? Date.now)(), maxHomeDistance: Infinity, minCount: 1, allowSingle: true })
-  return entry ? { name: 'coal', count: 1 } : null
+  return entry ? { name: 'coal', count: Math.max(1, Math.min(FUEL_TRIP, entry.count)) } : null
 }
 
-module.exports = { takeFoodStock, stockedFuel }
+module.exports = { takeFoodStock, stockedFuel, FUEL_TRIP }
