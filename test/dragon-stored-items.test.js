@@ -25,11 +25,11 @@ test('the home\'s chests from afar, other chests only when near and level, a sin
   assert.deepEqual(storedItems(shared, 'log', { x: 300, y: 64, z: 100 }, 13), [], 'too far for a walk home')
 })
 
-test('a chest must hold a quarter of what is missing; food and water are not looked for', () => {
+test('a chest must hold a quarter of what is missing; water is not looked for', () => {
   const shared = world(), feet = { x: 102, y: 64, z: 102 }
   assert.equal(storedItems(shared, 'stick', feet, 12).length, 1)
   assert.equal(storedItems(shared, 'stick', feet, 13).length, 0)
-  assert.equal(storedItems(shared, 'food', feet, 1).length, 0)
+  assert.equal(storedItems(shared, 'food', feet, 1).length, 0, 'none of these chests holds food')
   assert.equal(storedItems(shared, 'water_bucket', feet, 1).length, 0)
   assert.equal(storedItems(shared, 'boat', feet, 1).length, 0, 'an exact name, not a part of one')
   assert.equal(storedItems(shared, 'oak_boat', feet, 1).length, 1)

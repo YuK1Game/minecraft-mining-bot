@@ -39,6 +39,17 @@ function fuelWanted (items, amount, ctx) {
     return { name: 'planks', count: heldPlanks + Math.max(need, 4) }
   }
   const feet = ctx?.getFeet?.()
+  // Coal a recorded chest holds is the fuel before a tree is looked for (food-stock.js): seven coal lay in the home's
+  // chest while the cook asked for a log that no tree near gave (live 2026-12-09 10:17-10:35 JST, 「food 0/6 ← log 0/2」).
+  let inMine = false
+  try {
+    const branch = ctx?.memory?.early?.mine?.branch
+    inMine = !!(branch?.plan && feet && require('./mining/mine-location').insideMine(ctx, branch))
+  } catch {}
+  try {
+    const stock = require('./food-stock').stockedFuel(ctx, { inMine })
+    if (stock) return stock
+  } catch {}
   if (feet && ctx.getBlock) {
     const x0 = Math.floor(feet.x), y0 = Math.floor(feet.y), z0 = Math.floor(feet.z)
     for (let dx = -12; dx <= 12; dx++) for (let dz = -12; dz <= 12; dz++) for (let dy = -5; dy <= 5; dy++) {

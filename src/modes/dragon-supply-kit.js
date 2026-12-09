@@ -4,6 +4,8 @@ const { toolOf } = require('../quarry/quarry-rules')
 const { ingredient } = require('./dragon-supply-recipes')
 
 const FOOD = /^minecraft:(?:bread|baked_potato|cooked_(?:beef|porkchop|mutton|chicken|salmon|cod|rabbit))$/
+// What the house's furnace makes into food (`raw_food`): counted and taken from a chest as one group, as `food` is.
+const RAW_FOOD = /^minecraft:(?:beef|porkchop|mutton|chicken|salmon|cod|rabbit)$/
 const ITEMS = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots', 'iron_sword', 'iron_pickaxe', 'shield']
 const SPARE_CRAFTED = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots', 'iron_sword', 'shield']
 // The first kit at home: armour and a sword come before the food, and the food is a small first stock.
@@ -32,6 +34,7 @@ function toolUsable (item) {
 function matches (name, item) {
   if (!item?.name || !item.count || !toolUsable(item)) return false
   if (name === 'food') return FOOD.test(item.name)
+  if (name === 'raw_food') return RAW_FOOD.test(item.name)
   if (name === 'bed') return /^(?:minecraft:)(?:bed|[a-z_]+_bed)$/.test(item.name)
   if (name === 'planks') return /_planks$/.test(item.name)
   if (name === 'log') return /_(?:log|stem)$/.test(item.name)

@@ -482,6 +482,9 @@ function createDragonSupplies (ctx) {
       if (fetched) return fetched
     }
     if (name === 'food') {
+      // Cooked food, then raw meat for the furnace, from a recorded chest before the hunt (food-stock.js).
+      const fromStock = await require('./food-stock').takeFoodStock(ctx, target, { held, bank, takeAny, pending, inMine: inMineNow, leaveMine: () => mining.beforeSurfaceSupply(ctx) })
+      if (fromStock) return fromStock
       // Cooking raw meat with coal mines coal inside the planned branch mine.
       // Do not force leaving the mine via beforeSurfaceSupply while coal is
       // needed for cooking (live 2026-11-28 18:55-19:00 JST: shaft bounce loop).

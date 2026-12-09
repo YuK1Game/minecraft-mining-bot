@@ -20,8 +20,12 @@ const { matches, bare } = require('./dragon-supply-kit')
 
 const HOME_M = 48, HOME_REACH_M = 128, NEAR_M = 32, NEAR_DY = 6, BESIDE_M = 5
 const REST_MS = 10 * 60000, WALK_MS = 4 * 60000, LOOKS = 4
-// Not things: the water is filled at a source, the food is a group with its own provisioning.
-const SKIPPED = new Set(['food', 'water_bucket'])
+// Not a thing: the water is filled at a source.
+// Food is taken as any other thing (`food`: cooked, `raw_food`: meat for the furnace; dragon-supply-kit.js `matches`).
+// It was skipped until 2026-12-09: the Bot banked its raw meat with every full bag and never took any back, and stood
+// at 「food 0/6 ← log 0/2」 with nothing to eat, fishing and hunting among zombies, while the home's chests held nine
+// raw meat and seven coal (live 2026-12-09 10:15-10:35 JST, hunger 12; food-stock.js).
+const SKIPPED = new Set(['water_bucket'])
 
 function storedItems (shared, name, feet, missing = 1, { inMine = false, maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false } = {}) {
   const memory = shared?.playerChestMemory, item = bare(name)
