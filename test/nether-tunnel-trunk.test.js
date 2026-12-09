@@ -112,7 +112,45 @@ test('the stairs up are taken across a cave that was never dug, and an older tun
   assert.ok(way.length > 150, `the way leads on (${way.length} cells)`)
   assert.deepEqual(way.at(-1), { x: 0, y: 108, z: 200 })
   assert.ok(way.every(p => p.x === 0), 'never into the older tunnel')
-  // Without the open cells read, the way ends at the cave's edge: the search crosses it.
-  const short = trunkWay(dug, { x: 0, y: 73, z: 0 }, left)
-  assert.deepEqual(short.at(-1), { x: 0, y: 92, z: 19 })
+  // Without the open cells read, a break of six cells in the record is taken as passed (the tunnel was dug through).
+  assert.deepEqual(trunkWay(dug, { x: 0, y: 73, z: 0 }, left).at(-1), { x: 0, y: 108, z: 200 })
+  // Read and found shut, it is where the way ends: the search has to find the way on.
+  const shut = p => standable(p) && !(p.z >= 20 && p.z <= 25)
+  assert.deepEqual(trunkWay(dug, { x: 0, y: 73, z: 0 }, left, shut).at(-1), { x: 0, y: 92, z: 19 })
+})
+
+// Live 2026-12-10 03:09 JST, the first trip with the dug way walked: the old tunnel (x 1960, z 1480-2040) has breaks
+// in its record of one and two cells (a pocket's feet or head cell that stood open and was never dug) at z 1481,
+// 1539-1540, 1692 …; the second tunnel (x 1976, to z 1786) has its first at z 1645. Open cells are read only 32
+// blocks round the Bot, so from the corner the old tunnel counted as far as z 1538 and the second as far as z 1645:
+// the Bot walked the second one to its end, 336 m short, and dug on.
+test('a short break in the record far from the Bot does not end the old tunnel there', () => {
+  const dug = new Set()
+  const run = (x, z0, z1, skip = []) => { for (let z = z0; z <= z1; z++) if (!skip.includes(z)) { dug.add(`${x},${Y},${z}`); dug.add(`${x},${Y + 1},${z}`) } }
+  // The old tunnel along x 0 to z 560, with a two-cell break 59 blocks on and a one-cell break at z 212.
+  run(0, 0, 560, [59, 60, 212])
+  // Only the head cell dug at one place (the feet cell stood open): no feet cell on record there either.
+  dug.delete(`0,${Y},300`)
+  // The second tunnel: sixteen east along z 0, then south along x 16 to z 306 without a break.
+  for (let x = 1; x <= 16; x++) { dug.add(`${x},${Y},0`); dug.add(`${x},${Y + 1},0`) }
+  run(16, 0, 306)
+  const left = p => Math.abs(16 - p.x) + Math.abs(625 - p.z)
+  // Real terrain is read near the Bot only: everything dug stands open there, and so do the break's cells.
+  const standable = p => p.y === Y && (p.x === 0 || p.x === 16 || p.z === 0)
+  const way = trunkWay(dug, { x: 0, y: Y, z: 0 }, left, standable)
+  assert.deepEqual(way.at(-1), { x: 0, y: Y, z: 560 }, 'the far end of the old tunnel: ' + JSON.stringify(way.at(-1)))
+  assert.deepEqual(way[0], { x: 0, y: Y, z: 1 })
+  assert.ok(way.slice(0, 30).every((p, i) => p.z === i + 1 && p.x === 0), 'cell by cell near the Bot')
+
+  // A break longer than six cells is not taken as passed: the way ends before it, and the second tunnel is the better one.
+  const broken = new Set(dug)
+  for (let z = 100; z <= 107; z++) { broken.delete(`0,${Y},${z}`); broken.delete(`0,${Y + 1},${z}`) }
+  assert.deepEqual(trunkWay(broken, { x: 0, y: Y, z: 0 }, left, standable).at(-1), { x: 16, y: Y, z: 306 })
+
+  // Near the Bot the terrain itself decides: a break that does not stand open (fallen in, lava) is not walked.
+  const alone = new Set([...dug].filter(k => k.startsWith('0,')))
+  const shut = p => standable(p) && !(p.x === 0 && (p.z === 59 || p.z === 60))
+  const from = { x: 0, y: Y, z: 40 }
+  assert.deepEqual(trunkWay(alone, from, left, shut).at(-1), { x: 0, y: Y, z: 58 }, 'as far as the break')
+  assert.deepEqual(trunkWay(alone, from, left, standable).at(-1), { x: 0, y: Y, z: 560 })
 })

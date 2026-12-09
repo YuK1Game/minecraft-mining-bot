@@ -15,6 +15,12 @@
 // A stretch that stood open before the tunnel came was never dug, so it is not on record: near the Bot, where the
 // terrain is received, cells that stand open with a floor join the dug ones, up to BRIDGE of them in a row (the gate's
 // own cell and the way to the stairs' mouth, a cave the tunnel crossed). The way always ends on a dug cell.
+// Farther off, where the terrain is not read, a short break in the record is taken as passed: the tunnel was dug
+// through it, so the Bot walked it. Without that the record's far side was not seen from the corner at all. Live
+// 2026-12-10 03:09 JST, the first trip with this file: the old tunnel (x 1960) has breaks of one and two cells at
+// z 1481, 1539-1540, 1692 and seven more (a pocket's feet cell or head cell that stood open), the one at z 1539 lay
+// 59 m from the corner, so its 560 m counted as 58, and the Bot walked the second tunnel (x 1976, breaks from z 1645)
+// to its end 336 m short of the fortress and dug on from there.
 const { key } = require('./tunnel-cells')
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
@@ -22,6 +28,7 @@ const MIN_GAIN = 16 // less than this nearer is the search's own business
 const DIG_PER_WALK = 4 // cells walked in the time one is opened
 const BRIDGE = 12
 const BRIDGE_NEAR = 32 // open cells are read only this near the Bot
+const GAP = 6 // cells of a break in the record taken as passed where the terrain is not read
 
 // Feet cells of the tunnel on record: dug, the cell over it dug, the one under it not.
 function feetCells (dug) {
@@ -61,10 +68,29 @@ function trunkWay (dug, at, left, standable = null) {
       const worth = gain * DIG_PER_WALK - next.steps
       if (gain >= MIN_GAIN && worth > bestWorth) { best = next; bestWorth = worth }
     }
+    // Past a break in the record, straight on, where the terrain is not read from here.
+    if (!cells.has(key(node.p))) continue
+    for (const [dx, dz] of DIRS) {
+      if ([0, 1, -1].some(dy => cells.has(`${node.p.x + dx},${node.p.y + dy},${node.p.z + dz}`))) continue
+      for (let n = 2; n <= GAP + 1; n++) {
+        const x = node.p.x + dx * n, z = node.p.z + dz * n
+        const own = [0, 1, -1].map(dy => cells.get(`${x},${node.p.y + dy},${z}`)).find(Boolean)
+        if (!own) continue
+        const read = standable && Math.abs(node.p.x + dx - at.x) <= BRIDGE_NEAR && Math.abs(node.p.z + dz - at.z) <= BRIDGE_NEAR && Math.abs(x - dx - at.x) <= BRIDGE_NEAR && Math.abs(z - dz - at.z) <= BRIDGE_NEAR
+        if (read || seen.has(key(own))) break
+        const next = { p: own, from: node, steps: node.steps + n, bare: 0 }
+        seen.set(key(own), next)
+        queue.push(next)
+        const gain = here - left(own)
+        const worth = gain * DIG_PER_WALK - next.steps
+        if (gain >= MIN_GAIN && worth > bestWorth) { best = next; bestWorth = worth }
+        break
+      }
+    }
   }
   const path = []
   for (let node = best; node && node.from; node = node.from) path.unshift(node.p)
   return path
 }
 
-module.exports = { trunkWay, feetCells, MIN_GAIN, DIG_PER_WALK, BRIDGE }
+module.exports = { trunkWay, feetCells, MIN_GAIN, DIG_PER_WALK, BRIDGE, GAP }
