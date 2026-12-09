@@ -135,8 +135,17 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
     return last.code === 'WALLED'
   }
 
+  // The blazes' pit by the spawner (nether/blaze-post.js) is the one covered place there: a cover walk cut the walks
+  // into it short and would take the Bot out of it (live 2026-12-10 05:05:47 and 05:07:45 JST, 「射線から外れます」).
+  // Stood down while the Bot stands in the pit (marked within 3 s) or walks in or digs it (gateRetreat, nether).
+  const blazePost = () => {
+    const inside = Number(shared.netherBlazePost?.inside?.at ?? NaN)
+    if (now() - inside >= 0 && now() - inside <= 3000) return true
+    if (!(Number(shared.gateRetreat?.until ?? 0) > now())) return false
+    try { return getState?.()?.dimension === 'nether' } catch { return false }
+  }
   async function tick () {
-    const reason = busy ? 'busy' : !inPlay() ? 'not_playing' : now() < restUntil ? 'rest' : shared.travelNight?.cover ? 'night_pit' : blocked() ? 'blocked' : null
+    const reason = busy ? 'busy' : !inPlay() ? 'not_playing' : now() < restUntil ? 'rest' : shared.travelNight?.cover ? 'night_pit' : blazePost() ? 'blaze_post' : blocked() ? 'blocked' : null
     if (reason) { skip = reason; return false }
     const hitAt = Number(shared.recentDamageNoPrimary?.at ?? NaN)
     if (!(now() - hitAt >= 0 && now() - hitAt <= HIT_MS)) { skip = 'no_recent_hit'; return false }
