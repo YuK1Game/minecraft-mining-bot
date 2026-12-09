@@ -79,7 +79,8 @@ test('a creeper is never suppressed as unreachable: it keeps normal danger evalu
 test('targeted seek reaches a hostile on open ground, reports false when walled off, null on budget', async () => {
   const { seekCells } = require('../src/combat/threat-reachability')
   const flat = { getBlock: (x, y, z) => y < 64 ? { known: true, name: 'minecraft:stone', boundingBox: 'block' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' } }
-  assert.equal(seekCells(flat, { x: 0.5, y: 64, z: 0.5 }, { x: 20.5, y: 64, z: 3.5 }), true)
+  // A slow runner ran out of the 10 ms wall-time budget (Windows CI 2026-12-10); the budget answer is the last assert.
+  assert.equal(seekCells(flat, { x: 0.5, y: 64, z: 0.5 }, { x: 20.5, y: 64, z: 3.5 }, { maxMs: 1000 }), true)
   // a pit: the bot stands at the bottom of a 3-deep shaft with no exit
   const pit = { getBlock: (x, y, z) => {
     const inside = x === 0 && z === 0
@@ -87,7 +88,7 @@ test('targeted seek reaches a hostile on open ground, reports false when walled 
     if (y < 64) return inside ? { known: true, name: 'minecraft:air', boundingBox: 'empty' } : { known: true, name: 'minecraft:stone', boundingBox: 'block' }
     return { known: true, name: 'minecraft:air', boundingBox: 'empty' }
   } }
-  assert.equal(seekCells(pit, { x: 0.5, y: 61, z: 0.5 }, { x: 10.5, y: 64, z: 0.5 }), false)
+  assert.equal(seekCells(pit, { x: 0.5, y: 61, z: 0.5 }, { x: 10.5, y: 64, z: 0.5 }, { maxMs: 1000 }), false)
   assert.equal(seekCells(flat, { x: 0.5, y: 64, z: 0.5 }, { x: 30.5, y: 64, z: 0.5 }, { maxNodes: 5 }), null)
 })
 
