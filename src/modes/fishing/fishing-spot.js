@@ -163,9 +163,16 @@ function * fishingSpotSurvey (getBlock, { origin = null, feet = null, baseRadius
   return [...spots.values()]
 }
 
-function rankFishingSpots (geometry, { origin = null, feet = null, entities = [], rested = null } = {}) {
+// `tally`, when given, is filled with what the survey found and what was left out of it now, for the line that
+// says why no water is fished: stands judged usable from the terrain, those resting, those by an enemy.
+function rankFishingSpots (geometry, { origin = null, feet = null, entities = [], rested = null, tally = null } = {}) {
   const liveEntities = typeof entities === 'function' ? entities() : entities
-  return geometry.filter(({ stand }) => !rested?.resting?.(stand) && clearOfHostiles(stand, liveEntities ?? []))
+  if (tally) Object.assign(tally, { stands: geometry.length, resting: 0, enemies: 0 })
+  return geometry.filter(({ stand }) => {
+    if (rested?.resting?.(stand)) { if (tally) tally.resting++; return false }
+    if (!clearOfHostiles(stand, liveEntities ?? [])) { if (tally) tally.enemies++; return false }
+    return true
+  })
     .map(({ stand, water, area, sure }) => {
       const baseDist = origin ? Math.hypot(stand.x + 0.5 - origin.x, stand.z + 0.5 - origin.z) : Infinity
       const feetDist = feet ? Math.hypot(stand.x + 0.5 - feet.x, stand.y - feet.y, stand.z + 0.5 - feet.z) : 0

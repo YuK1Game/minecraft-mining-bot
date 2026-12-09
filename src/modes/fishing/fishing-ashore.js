@@ -26,4 +26,15 @@ function createAshoreWatch (getBlock, now = Date.now) {
   }
 }
 
-module.exports = { createAshoreWatch, SETTLE_MS }
+// The same aim does not always land the same way, so one bobber on the shore does not rest a stand: the second in
+// a row from the same stand does. A catch clears the count (fishing-step.js).
+function restAfterAshore (state, stand) {
+  const key = `${stand.x},${stand.y},${stand.z}`
+  const seen = state.ashore?.key === key ? state.ashore : (state.ashore = { key, n: 0 })
+  seen.n++
+  if (seen.n < 2) return false
+  delete state.ashore
+  return true
+}
+
+module.exports = { createAshoreWatch, restAfterAshore, SETTLE_MS }

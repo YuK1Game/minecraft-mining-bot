@@ -112,15 +112,16 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
   // 2. Find a safe nearby water spot (preferring water near the base).
   const feet = ctx.getFeet?.()
   const rested = cellRest(ctx.shared, 'overworld:fishing-spot', { now })
+  const tally = {}
   const spots = await findFishingSpotsAsync(ctx.getBlock, {
-    origin, feet, entities: () => ctx.operations.perception.entities() ?? [], rested,
+    origin, feet, entities: () => ctx.operations.perception.entities() ?? [], rested, tally,
     world: ctx.runtime.host?.()?.world ?? null, cancelled: () => ctx.cancelled?.() === true
   })
   if (ctx.cancelled?.()) return { done: false, reason: '水辺の確認を中断しました。' }
   if (spots === null) return { done: false, reason: '水辺の地形が変わったため確認し直します。', result: blocked('FISHING_TERRAIN_CHANGED', { kind: 'now' }) }
   if (!spots.length) {
     state.restUntil = now() + REST_MS
-    ctx.log?.('プレイヤーモード: 近くに安全な水辺が見つからないため、別の食料調達へ切り替えます')
+    ctx.log?.(`プレイヤーモード: 近くに安全な水辺が見つからないため、別の食料調達へ切り替えます（地形で使える立ち位置 ${tally.stands ?? 0}・うち休ませ中 ${tally.resting ?? 0}・敵のそば ${tally.enemies ?? 0}）`)
     return null
   }
   const spot = require('./fishing-batch').provenFirst(spots, state)[0]
@@ -232,13 +233,13 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
   }
   if (ctx.cancelled?.()) return { done: false, reason: '釣りを中断しました。' }
 
-  // A bobber on the shore catches nothing: no wait for a receipt, and the stand rests so that another is tried
-  // (fishing-ashore.js).
+  // A bobber on the shore catches nothing: no wait for a receipt, and after the second in a row the stand rests so
+  // that another is tried (fishing-ashore.js).
   if (ashore) {
     ctx.log?.(`プレイヤーモード: 釣りの空振りの記録（浮きが水の外に落ちました・${cast.text({ getBlock: ctx.getBlock, water: spot.water, stand: ctx.getFeet?.() })}）`)
-    rested.miss(spot.stand, 0, 0)
+    if (require('./fishing-ashore').restAfterAshore(state, spot.stand)) rested.miss(spot.stand, 0, 0)
     const gaveUp = recordMiss(ctx, state, now, '浮きが水の外に落ちました')
-    return gaveUp ? null : { done: false, reason: '浮きが水の外に落ちたため、立ち位置を変えて投げ直します。', result: failed('FISHING_ASHORE', { remaining: left('fish') }) }
+    return gaveUp ? null : { done: false, reason: '浮きが水の外に落ちたため、投げ直します。', result: failed('FISHING_ASHORE', { remaining: left('fish') }) }
   }
 
   // 8. Confirm any catch strictly from server-received inventory changes.
@@ -272,6 +273,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
     state.failCount = 0
     delete state.restUntil
     caught(state)
+    delete state.ashore
     require('./fishing-batch').noteCatch(state, now(), spot)
     const names = catchDiff.items.map(i => `${i.name.replace(/^minecraft:/, '')} x${i.gained}`).join(', ')
     ctx.log?.(`プレイヤーモード: 釣りで ${names} の回収を持ち物変化で確認しました`)
