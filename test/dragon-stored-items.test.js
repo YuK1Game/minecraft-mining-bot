@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { storedItems, nextStored, markStored, takeStored, REST_MS, WALK_MS, LOOKS } = require('../src/modes/dragon-stored-items')
+const { storedItems, nextStored, markStored, takeStored, REST_MS, WALK_MS, STEP_GAP_MS, LOOKS } = require('../src/modes/dragon-stored-items')
 
 // Owner 2026-12-02 01:33 JST: before a thing is made, every chest is checked for it and it is taken from there.
 const origin = { x: 100, y: 64, z: 100 }
@@ -97,12 +97,25 @@ test('away from home the way home is walked first, and given up after WALK_MS', 
   const out = await takeStored(f.ctx, 'log', 12, f.ports)
   assert.match(out.result.reason, /取りに向かっています/)
   assert.deepEqual(f.calls, [['walk', 104]])
-  f.tick(WALK_MS - 1000)
-  assert.notEqual(await takeStored(f.ctx, 'log', 12, f.ports), null)
-  f.tick(2000)
+  for (let t = 30000; t < WALK_MS; t += 30000) { f.tick(30000); assert.notEqual(await takeStored(f.ctx, 'log', 12, f.ports), null) }
+  f.tick(30000)
   assert.equal(await takeStored(f.ctx, 'log', 12, f.ports), null, 'not reached in time: made another way')
   assert.equal(await takeStored(f.ctx, 'log', 12, f.ports), null, 'and it rests')
   assert.equal(f.calls.filter(c => c[0] === 'bank').length, 0)
+})
+
+// Live 2026-12-09 15:00-15:08 JST: the walk for iron_leggings began, the food step took six minutes, and the next
+// look called the chest 20 m away not reached.
+test('time the Bot spent on another step does not count as the walk to the chest', async () => {
+  const f = fixture({ feet: { x: 140.5, y: 70, z: 140.5 }, bag: 0 })
+  assert.notEqual(await takeStored(f.ctx, 'log', 12, f.ports), null)
+  f.tick(WALK_MS * 2)
+  assert.notEqual(await takeStored(f.ctx, 'log', 12, f.ports), null, 'eight minutes elsewhere count as one gap')
+  assert.ok(!f.logs.some(line => /着けないため/.test(line)))
+  const left = Math.ceil((WALK_MS - STEP_GAP_MS) / 30000)
+  for (let i = 1; i < left; i++) { f.tick(30000); assert.notEqual(await takeStored(f.ctx, 'log', 12, f.ports), null) }
+  f.tick(30000)
+  assert.equal(await takeStored(f.ctx, 'log', 12, f.ports), null, 'four minutes of walking in all: made another way')
 })
 
 // Live 2026-12-09 08:43-08:51 JST: the first house chest was not reached from a pond, and the one beside it was walked
@@ -112,7 +125,9 @@ test('a home chest not reached rests the home\'s other chests for that thing too
   f.ctx.shared.playerChestMemory.seen.set('105,65,104', large([['oak_log', 30]]))
   await takeStored(f.ctx, 'log', 12, f.ports)
   assert.deepEqual(f.calls, [['walk', 105]])
-  f.tick(WALK_MS + 1000)
+  for (let t = 60000; t < WALK_MS; t += 60000) { f.tick(60000); assert.notEqual(await takeStored(f.ctx, 'log', 12, f.ports), null) }
+  f.calls.length = 1
+  f.tick(60000)
   assert.equal(await takeStored(f.ctx, 'log', 12, f.ports), null, 'not reached: made another way')
   assert.equal(await takeStored(f.ctx, 'log', 12, f.ports), null, 'the chest beside it is not walked to either')
   assert.deepEqual(f.calls, [['walk', 105]])

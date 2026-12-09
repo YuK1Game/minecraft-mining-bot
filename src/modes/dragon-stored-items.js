@@ -76,10 +76,17 @@ function markStored (shared, entry, have, now = Date.now()) {
 }
 
 // The walk to a chest that is not beside: true while it may go on, false once it took WALK_MS (the chest then rests).
+// Only the time the walk was the step counts, STEP_GAP_MS at most between two looks: the clock ran on while the
+// Bot did something else. Live 2026-12-09 JST: the walk for iron_leggings began at 15:00:06, the food step took
+// over from 15:02 to 15:08, and the next look at 15:08:32 called the chest 20 m away not reached; the Bot then
+// set out to mine seven iron for leggings that lay in that chest.
+const STEP_GAP_MS = 60000
 function walking (shared, entry, have, now = Date.now()) {
   const tried = shared.dragonStoredTried ??= {}, key = keyOf(entry), last = tried[key]
-  if (last?.since == null || now - last.since >= REST_MS) { tried[key] = { since: now }; return true }
-  if (now - last.since < WALK_MS) return true
+  if (last?.since == null || now - (last.seen ?? last.since) >= REST_MS) { tried[key] = { since: now, seen: now, spent: 0 }; return true }
+  last.spent = (last.spent ?? 0) + Math.min(STEP_GAP_MS, Math.max(0, now - (last.seen ?? last.since)))
+  last.seen = now
+  if (last.spent < WALK_MS) return true
   tried[key] = { at: now, held: have }
   return false
 }
@@ -141,4 +148,4 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
   return taken?.done ? pending(`${entry.name} をチェストから取り出しました。`) : taken
 }
 
-module.exports = { storedItems, nextStored, markStored, takeStored, HOME_M, HOME_REACH_M, NEAR_M, REST_MS, WALK_MS, LOOKS }
+module.exports = { storedItems, nextStored, markStored, takeStored, HOME_M, HOME_REACH_M, NEAR_M, REST_MS, WALK_MS, STEP_GAP_MS, LOOKS }
