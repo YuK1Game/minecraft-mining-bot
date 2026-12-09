@@ -17,6 +17,7 @@ const { NETHER_FOOD_MIN } = require('./nether/nether-food')
 const { EYES_WANTED } = require('./stronghold/eye-plan')
 const { keepInventoryRule } = require('./keep-inventory')
 const { noteWarped, huntOpen, stepPearlHunt, pearlsHeld } = require('./nether/warped-forest')
+const { bootsWaived, noteNether, noteOverworld } = require('./nether/boots-waiver')
 // The fire resistance brew is made when its nether wart is at hand or was seen; it is not searched for, and the plan
 // does not wait on it. Required, it stood between the first rods and the rest: a trip for wart that a fortress may
 // not have, then bottles, a stand and the brewing, for three potions of three minutes each.
@@ -360,7 +361,8 @@ async function overworld (ctx, n) {
   const kit = await ctx.supplies.prepare('nether', { signal: ctx.signal })
   if (!kit.done) return pending(kit.reason, kit.result)
   ctx.shared.dragonGoldBoots = true
-  if (!ctx.runtime.armor()?.worn?.some(piece => piece.name === 'minecraft:golden_boots')) {
+  if (!ctx.runtime.armor()?.worn?.some(piece => piece.name === 'minecraft:golden_boots') &&
+      (count(ctx, 'golden_boots') > 0 || !bootsWaived(ctx, (ctx.now ?? Date.now)()))) {
     await ctx.operations.armor.equipBest()
     return pending('金のブーツを装備枠で確認しています')
   }
@@ -376,8 +378,9 @@ async function overworld (ctx, n) {
 async function stepNether (ctx) {
   if (!live(ctx) || !ctx.getFeet() || ctx.runtime.inventory()?.known !== true || ctx.shared.inventoryUncertain) return stopped('現在地と持ち物の受信を待っています')
   const raw = ctx.runtime.raw(), n = ctx.memory.nether
-  if (raw.dimension === 'overworld') return overworld(ctx, n)
+  if (raw.dimension === 'overworld') { noteOverworld(ctx); return overworld(ctx, n) }
   if (raw.dimension !== 'nether') return stopped('ネザー遠征の次元を再確認しています')
+  noteNether(ctx, (ctx.now ?? Date.now)())
   const at = cell(ctx.getFeet())
   if (!n.gate) {
     const gate = nearestGate(ctx.getBlock, at, 10)

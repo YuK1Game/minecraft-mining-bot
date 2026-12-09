@@ -827,7 +827,10 @@ function createDragonSupplies (ctx) {
     // 03:21-03:48 JST, arrows 27-31 of 32, nether entry never reached).
     const filled = ctx.shared.dragonKitFilled ??= {}
     const armor = kind === 'nether' ? require('./dragon-nether-armor').armorWanted(worn(), rows()) : null
-    if (armor) return { ...await acquire(armor[0], armor[1]), done: false }
+    // Gold boots are not waited for when no gold is at hand and a death loses nothing (nether/boots-waiver.js).
+    const noBoots = kind === 'nether' && (armor?.[0] === 'golden_boots' || count('golden_boots', worn()) + held('golden_boots') < 1) &&
+      require('./nether/boots-waiver').bootsWaived(ctx, typeof ctx.now === 'function' ? ctx.now() : Date.now())
+    if (armor && !(noBoots && armor[0] === 'golden_boots')) return { ...await acquire(armor[0], armor[1]), done: false }
     // The nether is reached through a tunnel (nether/fortress-tunnel.js): a working pickaxe goes in with the kit. The
     // kit had none, the iron pickaxe broke, and the Bot stood by the nether gate on 「ツルハシを持ち直してから地下通路を
     // 掘ります」 (live 2026-12-08 12:56-13:06 JST, (1934, 72, 1455)). One about to break (0/250 went in) does not count.
@@ -851,7 +854,7 @@ function createDragonSupplies (ctx) {
     }
     for (const [name, need] of kit) {
       const equipped = tiered ? countOrBetter(name, worn()) : count(name, worn()), carried = tiered ? countOrBetter(name, rows()) : held(name)
-      if (equipped + carried >= need) continue
+      if (equipped + carried >= need || noBoots && name === 'golden_boots') continue
       // Below the line the kit sends the Bot in at (a margin over the hunt's turn-back line), no rule below lets the food go
       // (nether/nether-food.js).
       if (kind === 'nether' && name === 'food' && equipped + carried < NETHER_FOOD_ENTER) { delete filled[kind]; return { ...await acquire(name, need - equipped), done: false } }
