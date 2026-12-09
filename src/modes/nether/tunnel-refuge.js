@@ -91,7 +91,7 @@ async function takeRefuge ({ ctx, nether, feet, shared, hostiles, hazardNow = fa
   if (inside && foe && foe.d <= SWORD_M) return { phase: 'recovering', reason: '自分で掘った地下通路の中で、剣の届く敵を先に倒します。' }
   const to = !inside || hit || pressed ? choose(cells, at, foe, inside) : null
   if (to && typeof ctx.hands?.walk === 'function') {
-    if (shared) shared.gateRetreat = { until: now + YIELD_MS }
+    require('./fight-yield').give(shared, YIELD_MS, now)
     if (state.said !== inside) {
       state.said = inside
       ctx.log?.(inside
@@ -100,6 +100,8 @@ async function takeRefuge ({ ctx, nether, feet, shared, hostiles, hazardNow = fa
     }
     let walked = false
     try { walked = Boolean(await ctx.hands.walk({ x: to.x + 0.5, y: to.y, z: to.z + 0.5 }, { sprint: true })) } catch { walked = false }
+    // A walk that did not go gives the fight its turn back (fight-yield.js).
+    if (!walked) require('./fight-yield').back(shared)
     if (walked) state.misses = 0
     else if ((state.misses = (state.misses ?? 0) + 1) >= MISSES) {
       Object.assign(state, { misses: 0, restUntil: now + REST_MS })

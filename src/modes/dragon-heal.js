@@ -110,8 +110,9 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
       record.nether.returning = 'supplies'
       // Said to the nether's step: a walk back for health is let go once the health is back (dragon-nether.js).
       record.nether.returningFor = 'health'
-      // The fight gives way to the walk back for a few seconds (combat-coordinator.js `yieldToGate`).
-      if (shared) shared.gateRetreat = { until: now() + 5000 }
+      // The fight gives way to the walk back for a few seconds (combat-coordinator.js `yieldToGate`), within reach of
+      // the gate only: far from it the walk ends nowhere and the enemy beside the Bot is the fight's.
+      if (require('./dragon-nether-route').gateYields(feet, record.nether.gate)) require('./nether/fight-yield').give(shared, 5000, now())
       return runWithHazardEscape(shared, () => nether(ctx))
     }
   }

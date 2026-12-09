@@ -131,3 +131,22 @@ test('burning from a ghast\'s fire beside its tunnel, the Bot still goes into th
   assert.ok(!s.calls.includes('gate'))
 })
 
+
+// Live 2026-12-10 05:22:37-05:22:43 JST: the refuge walk was refused (「Settling exceeds the bounded horizontal
+// displacement」), the yield stayed for its six seconds, and a skeleton at 1.8 m killed the Bot with no swing in answer.
+test('a refuge walk the hands refuse gives the fight its turn back; so does a walk for the gate from far off', async () => {
+  const refused = scene({ hostiles: [cube(5.5, 70, 5.5)], hitAgo: 1000, walks: () => false })
+  await refused.step()
+  assert.equal(refused.calls.filter(c => c.startsWith('walk:')).length, 1)
+  assert.equal(refused.shared.gateRetreat, undefined)
+  // No tunnel cell near and the gate 650 m off: the heal asks the walk back, and the fight keeps its turn.
+  const far = scene({ hostiles: [cube(5.5, 70, 5.5)], hitAgo: 1000, cells: [], nether: { gate: { x: 2, y: 76, z: -640 } } })
+  await far.step()
+  assert.ok(far.calls.includes('gate'))
+  assert.equal(far.shared.gateRetreat, undefined)
+  // By the gate as before: the walk through the gate's magma cubes is not held by each one.
+  const near = scene({ hostiles: [cube(5.5, 70, 5.5)], hitAgo: 1000, cells: [] })
+  await near.step()
+  assert.ok(near.calls.includes('gate'))
+  assert.ok(near.shared.gateRetreat.until > 1000000)
+})

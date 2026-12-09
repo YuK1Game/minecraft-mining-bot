@@ -200,12 +200,14 @@ const inside = (ctx, nether, at) => inColumn(posted(ctx, nether), at)
 // in the way) is seldom the column's own.
 const skipped = (state, now) => (state.skip = (state.skip ?? []).filter(entry => entry?.until > now)).map(entry => entry.column)
 
-const yields = ctx => { if (ctx.shared) ctx.shared.gateRetreat = { until: Date.now() + YIELD_MS } }
+const yields = ctx => require('./fight-yield').give(ctx.shared, YIELD_MS)
 const aboutOf = (blazes, at) => (blazes ?? []).filter(b => b?.position && far(b.position, at) <= ABOUT_M)
 
 // A way or a dig that failed, counted against the column once in MISS_GAP_MS. True when the column was passed over.
 function missed (ctx, nether, post, why, { limit = COLUMN_TRIES, now = Date.now(), what = '行けません' } = {}) {
   const state = states(ctx), column = `${post.x},${post.z}`
+  // Refused, the walk or the dig no longer needs the fight's turn (fight-yield.js).
+  require('./fight-yield').back(ctx.shared)
   if (now - (state.missAt ?? -Infinity) < MISS_GAP_MS) return false
   state.missAt = now
   const n = state.tries[column] = (state.tries[column] ?? 0) + 1

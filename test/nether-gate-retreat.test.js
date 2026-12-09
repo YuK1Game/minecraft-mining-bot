@@ -4,7 +4,7 @@
 // magma cubes 「記録済みの退路をゲートまで戻ります」 waited for each fight and the Bot died 20 m from the portal.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { returnAlongRoute } = require('../src/modes/dragon-nether-route')
+const { returnAlongRoute, gateYields, GATE_YIELD_M } = require('../src/modes/dragon-nether-route')
 
 function ctx (health, feet) {
   const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
@@ -12,17 +12,43 @@ function ctx (health, feet) {
     runtime: { raw: () => ({ health, dimension: 'nether' }), host: () => ({ world: { revision: () => 1 } }) } }
 }
 
-test('hurt on the way back, the fight gives way for a few seconds, near the gate or far; healthy, it does not', async () => {
+// One received floor at y 74 so that a walk has somewhere to go; `walks`: what the hands answer.
+function ctxOn (health, feet, walks) {
+  const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  const rack = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
+  return { shared: {}, getFeet: () => feet, where: () => feet, getBlock: (x, y, z) => y <= Math.floor(feet.y) - 1 ? rack : air, hands: { walk: async () => walks, why: () => 'No safe route found' }, cancelled: () => false, log: () => {},
+    runtime: { raw: () => ({ health, dimension: 'nether' }), host: () => ({ world: { revision: () => 1 } }) } }
+}
+
+test('hurt on the way back, the fight gives way for a few seconds while the walk goes, near the gate or 75 m out; healthy, it does not', async () => {
   const nether = { gate: { x: 1966, y: 75, z: 1440 }, route: [] }
-  const hurt = ctx(10.2, { x: 1967.5, y: 75, z: 1455.5 })
+  const hurt = ctxOn(10.2, { x: 1967.5, y: 75, z: 1455.5 }, true)
   await returnAlongRoute(hurt, nether).catch(() => null)
   assert.ok(hurt.shared.gateRetreat?.until > Date.now())
-  const well = ctx(18, { x: 1967.5, y: 75, z: 1455.5 })
+  const well = ctxOn(18, { x: 1967.5, y: 75, z: 1455.5 }, true)
   await returnAlongRoute(well, nether).catch(() => null)
   assert.equal(well.shared.gateRetreat, undefined)
-  const far = ctx(8, { x: 2013.5, y: 90, z: 1495.5 })
+  const far = ctxOn(8, { x: 2013.5, y: 90, z: 1495.5 }, true)
   await returnAlongRoute(far, nether).catch(() => null)
-  assert.ok(far.shared.gateRetreat?.until > Date.now(), '100 m out too (19:02 JST)')
+  assert.ok(far.shared.gateRetreat?.until > Date.now(), '75 m out too (2026-12-07 19:02 JST)')
+})
+
+// Live 2026-12-10 05:49:22-05:49:25 JST at the blazes' spawner (1994, 67, 2115), gate (1932, 73, 1456): the heal asked
+// for the gate, the walk was refused, and a blaze at 1.1 m struck four times with no swing in answer.
+test('650 m from the gate the fight keeps its turn, and near the gate a refused walk gives the yield back', async () => {
+  const nether = { gate: { x: 1932, y: 73, z: 1456 }, route: [] }
+  assert.equal(gateYields({ x: 1994, y: 67, z: 2115 }, nether.gate), false)
+  assert.equal(gateYields({ x: 1940, y: 74, z: 1470 }, nether.gate), true)
+  assert.ok(GATE_YIELD_M >= 75 && GATE_YIELD_M < 600)
+  const spawner = ctxOn(11.3, { x: 1994.5, y: 67, z: 2115.5 }, false)
+  await returnAlongRoute(spawner, nether).catch(() => null)
+  assert.equal(spawner.shared.gateRetreat, undefined)
+  const refused = ctxOn(8, { x: 1940.5, y: 74, z: 1470.5 }, false)
+  await returnAlongRoute(refused, nether).catch(() => null)
+  assert.equal(refused.shared.gateRetreat, undefined, 'the walk did not go: the enemy beside the Bot is the fight\'s')
+  const going = ctxOn(8, { x: 1940.5, y: 74, z: 1470.5 }, true)
+  await returnAlongRoute(going, nether).catch(() => null)
+  assert.ok(going.shared.gateRetreat?.until > Date.now())
 })
 
 // Live 2026-12-08 09:52:53-09:53:17 JST: burning 8 m from the portal with no crumb to join, the Bot stood on

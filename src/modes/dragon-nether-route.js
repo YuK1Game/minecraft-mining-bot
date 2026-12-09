@@ -45,6 +45,13 @@ function recordStep (nether, pos) {
 
 // Any distance: the third death came 100 m out, where 32 m did not reach (live 2026-12-07 19:01:45-19:02:03 JST).
 const GATE_YIELD_MS = 5000
+// The fight gives way only to a walk that can end at the gate, and only while that walk goes. From the blazes'
+// spawner, 650 m off, the same yield took the sword away three times: 「体力の回復を先にします」, the walk toward the
+// gate refused (「No safe route found」), and a wither skeleton at 1.0 m or a blaze at 1.1 m struck four times in three
+// seconds with no swing in answer (live 2026-12-10 05:22:43, 05:42:12 and 05:49:25 JST, health 11.3 → 0 in the last).
+// Farther than GATE_YIELD_M the fight keeps its turn; nearer, a walk the hands refuse gives the yield back at once.
+const GATE_YIELD_M = 128
+const gateYields = (feet, gate) => !!feet && !!gate && Math.hypot(feet.x - gate.x, feet.y - gate.y, feet.z - gate.z) <= GATE_YIELD_M
 const DELTA_FLOOR = /^minecraft:(?:basalt|polished_basalt|smooth_basalt|blackstone|magma)$/, DELTA_PENALTY = 24
 const VISIT_CAP = 4, VISIT_M = 8 // toward a place: a sector walked before costs at most 32 m of detour
 const ROUND_M = 24 // at the place: the round the walk keeps to before it widens
@@ -60,6 +67,7 @@ const STUCK_SAY_MS = 10000
 async function walkBack (ctx, p, what) {
   if (await walkTo(ctx, p)) return true
   const shared = ctx.shared
+  require('./nether/fight-yield').back(shared)
   if (shared && Date.now() - Number(shared.netherWalkBackSaidAt ?? 0) >= STUCK_SAY_MS) {
     shared.netherWalkBackSaidAt = Date.now()
     const at = cell(ctx.getFeet())
@@ -87,7 +95,7 @@ async function returnAlongRoute (ctx, nether) {
   // `yieldToGate`). By the gate's magma cubes the walk waited for each fight and the Bot died 20 m from the portal
   // (live 2026-12-07 18:34:57-18:35:42 JST, 「記録済みの退路をゲートまで戻ります」 six times, health 10.2 → 0).
   const health = ctx.runtime?.raw?.()?.health
-  if (ctx.shared && Number.isFinite(health) && health <= 12) ctx.shared.gateRetreat = { until: Date.now() + GATE_YIELD_MS }
+  if (ctx.shared && Number.isFinite(health) && health <= 12 && gateYields(at, nether.gate)) require('./nether/fight-yield').give(ctx.shared, GATE_YIELD_MS)
   const choices = reachable(ctx)
   // A crumb is removed only after reaching it. On reconnect or a knockback,
   // reconnect to a received reachable segment nearer the gate.
@@ -98,7 +106,9 @@ async function returnAlongRoute (ctx, nether) {
     if (await walkBack(ctx, target, '記録済みの退路')) route.splice(i)
     return pending('記録済みの退路をゲートまで戻ります')
   }
-  if (route.length && distance(route.at(-1), at) <= 15 && await walkTo(ctx, route.at(-1))) return pending('足元と、確認済みの帰路への合流点を照合しています')
+  // No walk, or one the hands refused: the yield is given back (the enemy beside the Bot is the fight's).
+  const stood = () => require('./nether/fight-yield').back(ctx.shared)
+  if (route.length && distance(route.at(-1), at) <= 15) { if (await walkTo(ctx, route.at(-1))) return pending('足元と、確認済みの帰路への合流点を照合しています'); stood() }
   // No crumb to join: the received safe cells are walked toward the gate itself. Burning 8 m from the portal, the
   // Bot answered 「足元と、確認済みの帰路への合流点を照合しています」 and stood 14 s until it died (live 2026-12-08
   // 09:52:53-09:53:17 JST, (1940, 74, 1454), gate (1932, 73, 1456); the tunnel steps had left no crumb there).
@@ -117,6 +127,7 @@ async function returnAlongRoute (ctx, nether) {
     return pending('帰路の記録がないため、受信済みの安全なマスをたどってゲートへ戻ります')
   }
   if (!choices.length && await walkTo(ctx, gate)) return pending('帰路の記録がないため、ゲートへ直接戻ります')
+  stood()
   return pending('足元と、確認済みの帰路への合流点を照合しています')
 }
 
@@ -314,4 +325,4 @@ function findWart (ctx, at) {
   return null
 }
 
-module.exports = { nearby, recordStep, retrieve, returnAlongRoute, retreatFromFlyer, survey, findWart, reachable, sectors }
+module.exports = { nearby, recordStep, retrieve, returnAlongRoute, retreatFromFlyer, survey, findWart, reachable, sectors, gateYields, GATE_YIELD_M }

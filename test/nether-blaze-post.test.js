@@ -366,7 +366,10 @@ test('a column that cannot be reached (two tries, the post resting 8 s after eac
   assert.equal(b.state.walks.length, 1)
   assert.equal(b.state.builds.length, 1)
   // The second time the column is passed over, and the post rests a minute: the next column has the same way.
+  // A refused way gives the fight its turn back at once (fight-yield.js): no walk, and no sword, was three deaths.
+  b.ctx.shared.gateRetreat = { until: Date.now() + 6000 }
   await post.step(b.ctx, nether, b.at(), { now: now += post.APPROACH_MS + 500 })
+  assert.equal(b.ctx.shared.gateRetreat, undefined)
   assert.deepEqual(b.ctx.shared.netherBlazePost.skip, [{ column: '1993,2115', until: now + post.SKIP_MS }])
   assert.match(b.state.lines.at(-1), /穴の場所（1993, 67, 2115）は 2 回使えなかったため、10 分は別の場所にします（NO_ROUTE）/)
   assert.equal(await post.step(b.ctx, nether, b.at(), { now: now + 30000 }), null)
