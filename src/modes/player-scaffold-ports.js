@@ -6,8 +6,10 @@
 // received inventory, a walk the working position at the target.
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const DIRT = 'minecraft:dirt'
-// What the climb may stand on: dirt first, then the cobblestone it mined on the way.
-const FILL = [DIRT, 'minecraft:cobblestone', 'minecraft:cobbled_deepslate']
+// What the climb may stand on: dirt first, then the cobblestone it mined on the way. In the nether the rock dug on
+// the way is netherrack: the bridge toward the blaze spawner over the fortress's cavern had only the 78 cobblestone
+// carried (live 2026-12-10 03:48 JST, (1976, 69, 2098)).
+const FILL = [DIRT, 'minecraft:cobblestone', 'minecraft:cobbled_deepslate', 'minecraft:netherrack']
 const FACES = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]
 const OPENS = /chest|shulker|barrel|furnace|smoker|crafting_table|(?:^minecraft:|_)bed$|door|fence_gate|button|lever|anvil|enchanting_table|brewing_stand|hopper|dispenser|dropper|grindstone|loom|stonecutter|cartography_table|smithing_table|lectern|bell$|note_block|jukebox|beacon|cauldron|composter/
 const { low, offGrid } = require('./low-block')
