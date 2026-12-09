@@ -204,6 +204,15 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     const touching = contact.touching(allActors().filter(e => eligible(e, s)).map(e => distance(s.position, bodyAim(e))))
     return updateHpRetreat(s) && closeHostiles(s) >= 2 && !touching
   }
+  // While the bound hostile stays beyond reach, one in sword reach is fought first: a blaze 3.4-4.4 m off was approached
+  // for 3.3 s while a wither skeleton 2.7 m off took 13 health in three blows, and the Bot died two seconds after it
+  // turned to it (live 2026-12-10 05:42:04-05:42:12 JST, nether by the blazes' spawner (1993, 67, 2115)).
+  function nearerInReach (lease, s, range) {
+    if (!(range > MELEE_SELECT_REACH) || lease.target.entityType === 'minecraft:creeper' || lease.activeController === ranged) return false
+    try {
+      return allActors().some(e => id(e.runtimeId) !== id(lease.target.runtimeId) && eligible(e, s) && profileEligible(e, s) && distance(s.position, bodyAim(e)) <= MELEE_SELECT_REACH && engageable({ ...copy(e), runtimeId: id(e.runtimeId), uniqueId: id(e.uniqueId, true) }, s))
+    } catch { return false }
+  }
   function provokedBy (s, e) {
     if (typeof provoked === 'function') return provoked(s, e) === true
     const at = Number(getRecentDamageAt?.() ?? NaN)
@@ -348,6 +357,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
         if (unsafeStart || (drawing || !cornered(lease.target, lease.scope)) && (drawing && observed.distance < shotFloor || observed.distance - closing * lookahead < shotFloor)) return { outcome: stop('CREEPER_CLOSING', `Creeper at ${observed.distance.toFixed(1)}m cannot retain the ${drawing ? 'draw' : 'shot start'} and ${shotFloor}-block finish margin`, { creeperDistance: observed.distance, closingSpeed: closing }) }
       }
       if (crowdedLowHp(s)) return { outcome: stop('HP_DISENGAGE', 'Low health among several close hostiles: disengage and recover before fighting again') }
+      if (nearerInReach(lease, s, observed.distance)) return { outcome: stop('NEARER_THREAT', 'Another hostile stands in sword reach while the bound one is beyond it') }
       if (gateFirst(s) && lease.target.entityType !== 'minecraft:creeper') return { outcome: stop('GATE_RETREAT', 'Hurt in the Nether: the walk back to the gate goes first') }
       if (onFire(s) && observed.distance > BURNING_FIGHT_M && lease.target.entityType !== 'minecraft:creeper') return { outcome: stop('FIRE_DISENGAGE', 'Burning: leave the fire before fighting beyond reach') }
       if (updateHpRetreat(s) && observed.distance > retreatDefenseRange() && !corneredStrike(lease.target, lease.scope, observed.distance)) return { outcome: stop('HP_RETREAT', 'Health is below the retreat threshold; only immediate defence within the approach range continues') }

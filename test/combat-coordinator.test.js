@@ -476,3 +476,13 @@ test('burning, a hostile within six metres is still taken; farther off it is not
   await far.coordinator.tick()
   assert.equal(far.acquisitions.length, 0)
 })
+
+// Live 2026-12-10 05:42:04-12 JST: a blaze beyond reach was approached while a wither skeleton 2.7 m off struck.
+test('while the bound hostile is beyond reach, one that walks into sword reach ends the approach', async () => {
+  const f = fixture({ targetX: 8, canEngage: () => true, canAcquireMeleeApproach: () => true, approachHook: ({ actors }) => {
+    if (!actors.some(a => a.runtimeId === '71')) actors.push({ ...structuredClone(actors[0]), runtimeId: '71', uniqueId: '-710', position: { x: 2.2, y: 65, z: 0.5 } })
+    return { ready: true, phase: 'completed' }
+  } }); f.setMeleeReady(false); f.setRangedReady(false)
+  const r = await f.coordinator.tick()
+  assert.equal(r.code, 'NEARER_THREAT', JSON.stringify(r))
+})
