@@ -51,14 +51,25 @@ function around (origin) {
     position.y >= origin.y - BELOW && position.y <= origin.y + ABOVE
 }
 
+// A footing walled in on all four sides fills a hole in the ground (the climb's pillar up its own shaft, 「土の柱は
+// 残します」): taking it digs into the hill for nothing. The sweep walked back into the hill north-east of the house
+// for such pillars (15354, 94-109, 11538) and climbed out again, leaving a new one each time (live 2026-12-09
+// 14:06-14:24 JST). It leaves the ledger.
+const SOLID_SIDE = block => block?.known === true && block.boundingBox === 'block' && !wet(block)
+// A side that is itself a recorded footing does not wall it in (a stack two wide stays scaffold).
+const walledIn = (position, getBlock, placed = new Set()) => [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dz]) => {
+  const side = { x: position.x + dx, y: position.y, z: position.z + dz }
+  return !placed.has(key(side)) && SOLID_SIDE(getBlock(side.x, side.y, side.z))
+})
+
 // The ledger's cells still standing as placed; a cell that holds something else now leaves the ledger.
 function ledgerLeftovers (origin, getBlock, ledger, blueprint) {
   if (!ledger?.cells) return []
-  const out = []
-  for (const entry of ledger.cells(around(origin))) {
+  const out = [], entries = [...ledger.cells(around(origin))], placed = new Set(entries.map(entry => key(entry.position)))
+  for (const entry of entries) {
     const block = getBlock(entry.position.x, entry.position.y, entry.position.z)
     if (block?.known !== true) continue
-    if (block.name !== entry.name || blueprint.has(key(entry.position))) { try { ledger.drop(entry.position) } catch {} continue }
+    if (block.name !== entry.name || blueprint.has(key(entry.position)) || walledIn(entry.position, getBlock, placed)) { try { ledger.drop(entry.position) } catch {} continue }
     if (unprotected(block)) out.push(plugged(entry.position, getBlock))
   }
   return out

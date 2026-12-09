@@ -103,3 +103,21 @@ test('misses in a row across leftovers rest the whole sweep', async () => {
   state.sweepRest -= RETRY_MS
   assert.equal((await sweepOnce(ctx, state, execute, {})).done, false, 'tried again after the rest')
 })
+
+// Live 2026-12-09 14:06-14:24 JST: the climb's pillar up its own shaft inside the hill north-east of the house
+// (15354, 94-109, 11538) was swept: the Bot dug back into the hill and climbed out again, leaving a new pillar.
+test('a recorded footing walled in on four sides by ground leaves the ledger; one beside another footing stays', () => {
+  const origin = { x: 15325, y: 78, z: 11505, blueprint: 'waterguard-storage-rooftop', rotation: 0 }
+  const f = waterguardWorld({ origin })
+  const shaft = { x: 15354, y: 95, z: 11538 }, open = { x: 15352, y: 95, z: 11530 }, pair = [{ x: 15356, y: 90, z: 11530 }, { x: 15357, y: 90, z: 11530 }]
+  for (const p of [shaft, open, ...pair]) f.set(p, received('dirt'))
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) f.set({ x: shaft.x + dx, y: shaft.y, z: shaft.z + dz }, received('stone'))
+  for (const p of pair) for (const [dx, dz] of [[0, 1], [0, -1]]) f.set({ x: p.x + dx, y: p.y, z: p.z + dz }, received('stone'))
+  f.set({ x: 15355, y: 90, z: 11530 }, received('stone')); f.set({ x: 15358, y: 90, z: 11530 }, received('stone'))
+  const dropped = []
+  const ledger = { cells: () => [shaft, open, ...pair].map(position => ({ position, name: 'minecraft:dirt' })), drop: p => dropped.push(`${p.x},${p.y},${p.z}`) }
+  const found = scaffoldLeftovers(origin, f.getBlock, ledger).map(s => `${s.position.x},${s.position.y},${s.position.z}`)
+  assert.deepEqual(dropped, ['15354,95,11538'])
+  assert.ok(found.includes('15352,95,11530'))
+  assert.ok(found.includes('15356,90,11530') && found.includes('15357,90,11530'))
+})
