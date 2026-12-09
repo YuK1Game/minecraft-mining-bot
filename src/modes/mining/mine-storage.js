@@ -247,9 +247,12 @@ function createMineStorage (ctx, actions) {
       if (stopped()) return stoppedResult()
       if (read.status !== 'completed') return read
       if (read.evidence?.slotCount !== 54) continue
+      // The window read 54 slots: it is a large chest whatever its other half is. In the house's rows of ten chests the
+      // half was not named (no block entity pairing received, and the neighbour rule answers nothing in a row), so 26
+      // empty large chests were each opened and passed over as unpaired, MINE_HOME_STORAGE_FULL_OR_UNKNOWN, and the
+      // stash walked the house for its four minutes twice in a quarter of an hour (live 2026-12-10 04:30 and 04:41 JST).
       const mate = pairedChest(ctx.getBlock, position, box.contents, pairAt)
-      if (!mate) continue
-      visited.add(key(position)); visited.add(key(mate))
+      visited.add(key(position)); if (mate) visited.add(key(mate))
       const out = await box.deposit(position, () => stacks() ?? [], { aborted: stopped })
       if (stopped()) return stoppedResult()
       if (stacks() && !stacks().length) return capacity && !enough() ? wait('MINE_CAPACITY_RETAINED', 'inventory_update') : actions.done(capacity ? 'MINE_CAPACITY_FREED' : 'MINE_HOME_CARGO_STORED', { chest: position, confirmedTransferred: out.progress?.confirmedTransferred ?? 0, freeSlots: 36 - occupied(actions.inventory()) })

@@ -197,3 +197,11 @@ test('wool of any colour stays in the bag while the supply being made asks for w
   assert.equal(names().includes('minecraft:white_wool'), false)
   assert.ok(names().includes('minecraft:gunpowder'))
 })
+
+// Live 2026-12-10 04:30/04:41 JST: 26 empty large chests in the house's rows were passed over as unpaired.
+test('the home deposit uses a 54-slot chest whose other half is not named', () => {
+  const text = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/modes/mining/mine-storage.js'), 'utf8')
+  const body = text.slice(text.indexOf('async function depositHome'), text.indexOf('async function withdraw'))
+  assert.ok(!/if \(!mate\) continue/.test(body), 'an unnamed half does not skip the chest')
+  assert.match(body, /if \(read\.evidence\?\.slotCount !== 54\) continue/)
+})
