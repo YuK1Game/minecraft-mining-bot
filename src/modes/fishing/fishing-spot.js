@@ -163,6 +163,11 @@ function * fishingSpotSurvey (getBlock, { origin = null, feet = null, baseRadius
   return [...spots.values()]
 }
 
+// A stand the Bot already stands on comes before every other: the widest water nearest the house was chosen each
+// time, and the walk to it failed from a block away while the Bot stood where a cast was possible (live 2026-12-09
+// 15:35 JST, 「釣りの立ち位置 (15319, 74, 11515) へ着けませんでした（足元 15320.6,73.0,11516.5・No safe route found）」).
+const HERE_M = 0.75
+
 // `tally`, when given, is filled with what the survey found and what was left out of it now, for the line that
 // says why no water is fished: stands judged usable from the terrain, those resting, those by an enemy.
 function rankFishingSpots (geometry, { origin = null, feet = null, entities = [], rested = null, tally = null } = {}) {
@@ -176,8 +181,9 @@ function rankFishingSpots (geometry, { origin = null, feet = null, entities = []
     .map(({ stand, water, area, sure }) => {
       const baseDist = origin ? Math.hypot(stand.x + 0.5 - origin.x, stand.z + 0.5 - origin.z) : Infinity
       const feetDist = feet ? Math.hypot(stand.x + 0.5 - feet.x, stand.y - feet.y, stand.z + 0.5 - feet.z) : 0
-      return { stand: { ...stand }, water: { ...water }, area, sure: sure === true, nearBase: baseDist <= BASE_PRIORITY_M, baseDist, feetDist }
+      return { stand: { ...stand }, water: { ...water }, area, sure: sure === true, here: !!feet && feetDist <= HERE_M, nearBase: baseDist <= BASE_PRIORITY_M, baseDist, feetDist }
     }).sort((a, b) =>
+    Number(b.here) - Number(a.here) ||
     Number(b.sure) - Number(a.sure) ||
     Number(b.nearBase) - Number(a.nearBase) ||
     Number(b.area >= 2) - Number(a.area >= 2) ||
@@ -206,6 +212,7 @@ module.exports = {
   rankFishingSpots,
   HOSTILE_KEEP_OUT_M,
   BASE_PRIORITY_M,
+  HERE_M,
   MIN_CAST_M,
   MAX_CAST_M
 }

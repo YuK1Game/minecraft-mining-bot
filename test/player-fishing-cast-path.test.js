@@ -77,3 +77,13 @@ test('a throw with two more cells of water behind the water aimed at is used bef
   assert.ok(spots.some(spot => spot.sure === false), 'throws without the margin stay in the list, behind the sure ones')
   assert.ok(spots.findIndex(spot => !spot.sure) > spots.findIndex(spot => spot.sure))
 })
+
+test('a stand the Bot already stands on is used before a wider water elsewhere', () => {
+  const { rankFishingSpots } = require('../src/modes/fishing/fishing-spot')
+  const wide = { stand: { x: 0, y: 64, z: 0 }, water: { x: 2, y: 63, z: 0 }, area: 9, sure: true }
+  const here = { stand: { x: 30, y: 64, z: 0 }, water: { x: 31, y: 63, z: 0 }, area: 2, sure: false }
+  const origin = { x: 0, y: 64, z: 0 }
+  assert.deepEqual(rankFishingSpots([wide, here], { origin, feet: { x: 30.5, y: 64, z: 0.5 } }).map(s => s.stand.x), [30, 0])
+  assert.deepEqual(rankFishingSpots([wide, here], { origin, feet: { x: 28.5, y: 64, z: 0.5 } }).map(s => s.stand.x), [0, 30])
+  assert.deepEqual(rankFishingSpots([wide, here], { origin }).map(s => s.stand.x), [0, 30])
+})
