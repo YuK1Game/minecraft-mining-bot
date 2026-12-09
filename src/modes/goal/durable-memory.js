@@ -15,7 +15,7 @@ const fs = require('node:fs')
 const { createHash } = require('node:crypto')
 const { writeDurableJson } = require('../../common/durable-json')
 
-const PLAIN = ['dragonStoredTried', 'dragonStoredHomeAway', 'dragonStoredIronTried', 'dragonCellRest', 'gatherSpent', 'dragonFoodMiss', 'dragonKitFilled', 'netherTopUp', 'playerChestTried']
+const PLAIN = ['dragonStoredTried', 'dragonStoredHomeAway', 'dragonStoredIronTried', 'dragonCellRest', 'gatherSpent', 'dragonFoodMiss', 'dragonKitFilled', 'netherTopUp', 'playerChestTried', 'playerFishing']
 const MAPS = ['mineFetchFailed']
 const SAVE_MS = 30000
 const KEEP_MS = 2 * 60 * 60000

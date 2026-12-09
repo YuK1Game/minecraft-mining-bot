@@ -15,13 +15,13 @@ const { ROD, usableRod, hasFishingMaterials, ensureFishingRod } = require('./fis
 const { isFishableWater, isSafeStand, hasCastSight, HOSTILE_KEEP_OUT_M } = require('./fishing-spot')
 const { findFishingSpotsAsync } = require('./fishing-search')
 const { HOOK_TYPE, ALL_FISH, findOwnHook, createBiteTracker, inventoryCounts, diffCatch } = require('./fishing-hook')
+const { barrenRest, caught, createCastRecord, REST_MS } = require('./fishing-rest')
 
 const HOOK_SPAWN_MS = 4000
 const BITE_WAIT_MS = 25000
 const RECEIPT_WAIT_MS = 3000
 const POLL_MS = 100
 const MAX_FAILS = 3
-const REST_MS = 3 * 60000
 const STAND_ARRIVE_M = 1.2
 
 const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -41,9 +41,10 @@ function recordMiss (ctx, state, now, reason) {
   state.failCount = count
   state.lastFailAt = at
   if (count >= MAX_FAILS) {
-    state.restUntil = at + REST_MS
+    const rest = barrenRest(state)
+    state.restUntil = at + rest
     state.failCount = 0
-    ctx.log?.(`プレイヤーモード: 釣りが ${count} 回続けて成果なし（${reason}）のため、しばらく別の食料調達へ切り替えます`)
+    ctx.log?.(`プレイヤーモード: 釣りが ${count} 回続けて成果なし（${reason}）のため、しばらく別の食料調達へ切り替えます（${Math.round(rest / 60000)} 分後にもう一度試します）`)
     return true
   }
   return false
@@ -206,7 +207,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
 
   // 7. Wait boundedly for a received bite on the bobber, then reel in.
   const hookId = String(hook.runtimeId)
-  const tracker = createBiteTracker()
+  const tracker = createBiteTracker(), cast = createCastRecord(now)
   const waitStart = now()
   let bitten = null
   let hookVanished = false
@@ -216,6 +217,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
     if (hostileNearby(live, ctx.getFeet?.())) break
     const current = live.find(e => String(e?.runtimeId ?? '') === hookId && e.alive !== false)
     if (!current) { hookVanished = true; break }
+    cast.see(current)
     const obs = tracker.observe(current, now())
     if (obs.bite) { bitten = obs; break }
     await pause(POLL_MS)
@@ -256,6 +258,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
   if (catchDiff.caught) {
     state.failCount = 0
     delete state.restUntil
+    caught(state)
     const names = catchDiff.items.map(i => `${i.name.replace(/^minecraft:/, '')} x${i.gained}`).join(', ')
     ctx.log?.(`プレイヤーモード: 釣りで ${names} の回収を持ち物変化で確認しました`)
     return {
@@ -265,6 +268,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
     }
   }
 
+  ctx.log?.(`プレイヤーモード: 釣りの空振りの記録（${cast.text({ bite: bitten?.reason, vanished: hookVanished })}）`)
   const missReason = bitten ? '引き上げ後に持ち物の変化を確認できません' : '制限時間内に当たりを受信できません'
   const gaveUp = recordMiss(ctx, state, now, missReason)
   if (gaveUp) return null
