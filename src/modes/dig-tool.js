@@ -43,7 +43,13 @@ const KEEP = { reserveMinUses: 2, disposableMaxTier: DISPOSABLE_MAX_TIER }
 // A rock slab (the mine's corridor floor, lifted off an ore under it: mine-excavate.js `liftFloor`) has no dig rule
 // of its own; it is rock to the pickaxe and drops nothing without one.
 const ROCK_SLAB = /^(?:minecraft:)?(?:cobblestone|cobbled_deepslate|stone|smooth_stone|stone_brick|deepslate_brick|deepslate_tile|polished_deepslate)_slab$/
-const ruleOf = name => ROCK_SLAB.test(name ?? '') ? ROCK : blockRule(name)
+// Nether brick has no rule of its own either (quarry-rules.js answers UNKNOWN_BLOCK), and the mining check asks a
+// pickaxe for it (actions/mining.js PICK). With no rule the hands left the sword where it was and every dig of the
+// pit by the blazes' spawner was refused, fight or no fight (live 2026-12-10 05:07:37 and 05:14:11 JST,
+// 「適切なツルハシの装備を確認できません: nether_brick」 at (1996, 66, 2116)); the long trip's pit asks the same rule
+// (travel/pit-tool.js).
+const ROCK_BRICK = /^(?:minecraft:)?(?:red_|cracked_|chiseled_)?nether_bricks?$/
+const ruleOf = name => ROCK_SLAB.test(name ?? '') || ROCK_BRICK.test(name ?? '') ? ROCK : blockRule(name)
 
 // items: inventory rows with the received durability. name: the block's name, or nothing for plain rock.
 // hand: the row in the hand, when known. A working pickaxe of the chosen tier that is already there stays: of two

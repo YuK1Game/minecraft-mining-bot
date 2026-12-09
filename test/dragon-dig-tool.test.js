@@ -38,6 +38,12 @@ test('the pickaxe for a block is the working one of the lowest tier that mines i
   assert.equal(digTool(items, 'minecraft:iron_ore').slot, 3, 'iron-or-below tools are disposable: finish the 2-use stone pickaxe first to free inventory slots')
   assert.equal(digTool([pick(0, 'diamond', 2), pick(1, 'diamond', 50)], 'minecraft:obsidian').slot, 1, 'diamond pickaxes keep their 2-use durability reserve')
   assert.equal(of('minecraft:diamond_ore'), 'iron_pickaxe')
+  // Nether brick is rock to the pickaxe (the mining check asks one for it): with no rule the hand kept the sword and
+  // every dig by the blazes' spawner was refused (live 2026-12-10 05:14:11 JST, (1996, 66, 2116)).
+  for (const brick of ['minecraft:nether_brick', 'minecraft:red_nether_brick', 'minecraft:cracked_nether_bricks', 'minecraft:chiseled_nether_bricks']) assert.equal(of(brick), 'wooden_pickaxe', brick)
+  assert.equal(require('../src/modes/dig-tool').toolNeeded('minecraft:nether_brick'), true)
+  assert.equal(require('../src/modes/dig-tool').toolNeeded('minecraft:nether_brick_fence'), false)
+  assert.equal(require('../src/travel/pit-tool').unmined([sword(2)], ['minecraft:nether_brick']), 'nether_brick', 'the covered pit is not begun in brick with no pickaxe')
   assert.equal(of('minecraft:obsidian'), null, 'nothing here mines obsidian')
   assert.equal(of('minecraft:mob_spawner'), null, 'a block with no dig rule has no answer: the caller keeps its old choice')
   assert.equal(of(null), 'wooden_pickaxe')
