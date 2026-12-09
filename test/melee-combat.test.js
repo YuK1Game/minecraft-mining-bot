@@ -446,3 +446,17 @@ test('the nether portal the attacker stands in does not block its melee sight; a
   beyond.blocks.set('1,66,0', portal(1, 66, 0)); beyond.blocks.set('1,65,0', portal(1, 65, 0))
   assert.equal(beyond.melee.preview('70', { critical: false }).code, 'LOS_BLOCKED')
 })
+
+// Live 2026-12-10 05:54:12 JST: two piglins in a line in the fortress tunnel; the rear one (not yet blamed for a hit)
+// was read as friendly, the front one that was hitting the Bot was never struck, death in 3.3 s.
+test('a piglin behind the piglin being fought, or a neutral mob that is itself attacking, does not hold the sword', () => {
+  const pig = (f, extra = {}) => { f.target.entityType = 'minecraft:piglin'; f.target.hostile = false; f.actors.push({ ...f.target, runtimeId: '71', uniqueId: '-701', position: { x: 1.3, y: 65, z: 0.5 }, ...extra }) }
+  const rear = fixture({ missionTarget: e => e.runtimeId === '70' }); pig(rear); rear.actors[0].entityType = 'minecraft:piglin'; rear.actors[0].hostile = false
+  assert.equal(rear.melee.preview('70').ready, true, rear.melee.preview('70').code)
+  const brute = fixture({ missionTarget: e => e.runtimeId === '70' }); pig(brute, { entityType: 'minecraft:piglin_brute' }); brute.actors[0].entityType = 'minecraft:piglin'; brute.actors[0].hostile = false
+  assert.equal(brute.melee.preview('70').ready, true)
+  const angry = fixture({ missionTarget: e => e.runtimeId === '71' }); angry.actors.push({ ...angry.target, runtimeId: '71', uniqueId: '-701', entityType: 'minecraft:enderman', hostile: false, position: { x: 1.3, y: 65, z: 0.5 } })
+  assert.equal(angry.melee.preview('70').ready, true, 'the enderman hitting the Bot is no friend')
+  const cow = fixture({ missionTarget: e => e.runtimeId === '70' }); pig(cow, { entityType: 'minecraft:cow' }); cow.actors[0].entityType = 'minecraft:piglin'; cow.actors[0].hostile = false
+  assert.equal(cow.melee.preview('70').code, 'FRIENDLY_IN_PATH', 'an animal behind a piglin still holds the sword')
+})
