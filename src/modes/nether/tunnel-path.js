@@ -50,6 +50,21 @@ function heap () {
 // The way left from `p`: along the ground to the goal, and up or down to the tunnel's level.
 const left = (p, goal, level) => Math.abs(goal.x - p.x) + Math.abs(goal.z - p.z) + Math.abs(p.y - level)
 
+// Whether a feet cell of the way stands on `c`: a step of the way being searched (the last few before `node`), or a
+// cell of the tunnel on record. Such a block is a floor and is not opened as the headroom of a lower step: stairs
+// that turn back under themselves are a way down only. Live 2026-12-10 the stairs to the warped forest went
+// (1944, 92, 1811) → (1944, 91, 1812) → (1944, 90, 1811); on the walk back the upper step had no floor, and the
+// Bot stood under it for forty minutes. One under a step of stairs is no better: from the new cell the step above is
+// two up.
+const BACK = 8
+function standsOn (c, node, dug) {
+  // A cell of the tunnel itself that stands shut again (a block set down in it) was no floor.
+  if (dug?.has(`${c.x},${c.y},${c.z}`)) return false
+  if (dug?.has(`${c.x},${c.y + 1},${c.z}`) && dug.has(`${c.x},${c.y + 2},${c.z}`)) return true
+  for (let a = node, i = 0; a && i < BACK; a = a.from, i++) if (a.p.x === c.x && a.p.z === c.z && a.p.y === c.y + 1) return true
+  return false
+}
+
 // Feet cells from `at` (not included) to a cell `ahead` nearer `goal` ({x, z}) at `level`, or as near as the search
 // came. `dug` holds the keys of the tunnel's own cells, `blocked(p)` says a cell is left out for now, `openCost` is
 // what a cell standing open costs (none by the fortress, where the open space is where the way leads).
@@ -66,7 +81,7 @@ function findPath (getBlock, at, goal, { level, dug = null, blocked = null, ahea
     if (b === undefined) { b = getBlock(x, y, z) ?? null; seen.set(k, b) }
     return b
   }
-  const why = { floor: 0, lava: 0, falling: 0, unknown: 0 }
+  const why = { floor: 0, lava: 0, falling: 0, unknown: 0, undercut: 0 }
   const h0 = left(at, goal, level), want = Math.max(0, h0 - ahead)
   const start = { p: { x: at.x, y: at.y, z: at.z }, k: id(at.x, at.y, at.z), g: 0, h: h0, from: null, closed: false }
   const nodes = new Map([[start.k, start]])
@@ -88,6 +103,7 @@ function findPath (getBlock, at, goal, { level, dug = null, blocked = null, ahea
       if (old?.closed || blocked?.(n)) continue
       const check = checkStep(get, node.p, n)
       if (!check.ok) { why[check.why] = (why[check.why] ?? 0) + 1; continue }
+      if (check.open.some(c => !isAir(get(c.x, c.y, c.z)) && standsOn(c, node, dug))) { why.undercut = (why.undercut ?? 0) + 1; continue }
       // Rock to dig, and cells that stand open without the Bot having dug them (a cave, the ground's surface): there
       // it is seen and shot at, so a trench along a cave's floor is no tunnel either.
       let digs = 0, bare = 0
@@ -105,4 +121,4 @@ function findPath (getBlock, at, goal, { level, dug = null, blocked = null, ahea
   return { path, reached: Boolean(reached), searched, why, gain: end ? h0 - end.h : 0 }
 }
 
-module.exports = { findPath, left, AHEAD, REACH, BUDGET, MIN_Y, MAX_Y }
+module.exports = { findPath, left, standsOn, AHEAD, REACH, BUDGET, MIN_Y, MAX_Y }

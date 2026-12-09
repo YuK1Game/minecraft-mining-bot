@@ -1,0 +1,118 @@
+'use strict'
+// The hole the pearl hunt draws endermen to (src/modes/nether/pearl-post.js): two cells into rock, two high, one way
+// in. Live 2026-12-10 06:19-07:19 JST the hunt had none: three endermen struck once or twice from a ledge and from
+// stairs three high, no kill, no pearl in sixty minutes.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { step, site, stands, DEPTH, IN_M, TRIES, REST_MS } = require('../src/modes/nether/pearl-post')
+
+const rock = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
+const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+const lava = { known: true, name: 'minecraft:lava', boundingBox: 'empty', extra: [] }
+const pending = reason => ({ done: false, reason })
+
+// A floor at y 59 and a cliff of rock from x 5 eastward; `special` over it.
+function scene ({ feet = { x: 2.5, y: 60, z: 0.5 }, actors = [], special = {}, wall = true, mines = true } = {}) {
+  const set = new Map(Object.entries(special))
+  const getBlock = (x, y, z) => set.get(`${x},${y},${z}`) ?? (y <= 59 || wall && x >= 5 && y <= 70 ? rock : air)
+  let at = { ...feet }
+  const walks = [], mined = [], strikes = [], looks = [], said = []
+  const stand = p => getBlock(p.x, p.y, p.z) === air && getBlock(p.x, p.y + 1, p.z) === air && getBlock(p.x, p.y - 1, p.z) === rock
+  const input = { stats: () => ({ target: null, running: true }), lookAt: p => looks.push(p), start () {}, stop () {} }
+  const ctx = {
+    shared: {}, log: line => said.push(line), getFeet: () => at, getBlock,
+    hands: {
+      walk: async to => { const p = { x: Math.floor(to.x), y: Math.floor(to.y + 0.001), z: Math.floor(to.z) }; if (!stand(p)) return false; walks.push(p); at = { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }; return true },
+      canMine: () => true, pick: async () => true, why: () => 'refused',
+      mine: async p => { if (!mines) return false; mined.push(p); set.set(`${p.x},${p.y},${p.z}`, air); return true }
+    },
+    runtime: { host: () => ({ entities: { snapshot: () => actors } }), dragonItems: { input: () => input },
+      expeditionStrike: async mob => { strikes.push(mob.runtimeId); return { hitsRequested: 1 } } }
+  }
+  const n = {}, hunt = {}
+  const cellNow = () => ({ x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) })
+  const run = (now = 1000) => step(ctx, n, cellNow(), { pending, hunt, now })
+  return { ctx, n, hunt, run, walks, mined, strikes, looks, said, getBlock, set, cellNow }
+}
+const enderman = (x, y, z) => ({ runtimeId: '7', entityType: 'minecraft:enderman', alive: true, dimension: 'nether', kind: 'mob', position: { x, y, z } })
+
+test('the place for the hole: from a cell with room for an enderman, two cells into rock with rock over, under, beside and behind', () => {
+  const s = scene()
+  const found = site(s.getBlock, { x: 2.5, y: 60, z: 0.5 })
+  assert.deepEqual(found.mouth, { x: 4, y: 60, z: 0 })
+  assert.deepEqual(found.cells, [{ x: 5, y: 60, z: 0 }, { x: 6, y: 60, z: 0 }])
+  assert.equal(DEPTH, 2)
+  // No wall, no place. Lava behind the wall's face, no place there. A pocket beside the second cell (a second way in), none.
+  assert.equal(site(scene({ wall: false }).getBlock, { x: 2.5, y: 60, z: 0.5 }), null)
+  const hot = {}
+  for (let z = -12; z <= 12; z++) hot[`6,61,${z}`] = lava
+  assert.equal(site(scene({ special: hot }).getBlock, { x: 2.5, y: 60, z: 0.5 }), null)
+  const pocket = site(scene({ special: { '6,60,1': air } }).getBlock, { x: 2.5, y: 60, z: 0.5 })
+  assert.notDeepEqual(pocket.mouth, { x: 4, y: 60, z: 0 })
+  // A place left out is not offered again.
+  assert.notEqual(site(s.getBlock, { x: 2.5, y: 60, z: 0.5 }, { skip: [found.key] }).key, found.key)
+})
+
+test('the hole is dug head first from the mouth and from inside, and with no enderman in sight the Bot waits at its end', async () => {
+  const s = scene()
+  for (let i = 0; i < 12 && !s.n.pearlPost?.ready; i++) await s.run()
+  assert.equal(s.n.pearlPost.ready, true, s.said.join('\n'))
+  assert.deepEqual(s.mined, [{ x: 5, y: 61, z: 0 }, { x: 5, y: 60, z: 0 }, { x: 6, y: 61, z: 0 }, { x: 6, y: 60, z: 0 }])
+  assert.equal(stands(s.getBlock, s.n.pearlPost), true)
+  await s.run()
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
+  const out = await s.run()
+  assert.equal(s.ctx.shared.netherPearlPost.inside, true)
+  assert.match(out.reason, /横穴の奥で、エンダーマンが現れるのを待ちます/)
+  assert.match(s.said.join('\n'), /エンダーマンを待つ横穴ができました（奥 6, 60, 0）/)
+})
+
+test('an enderman far off is looked at from where its head is seen; when it comes the Bot is at the end, and strikes it at the mouth', async () => {
+  const mob = enderman(-15.5, 60, 0.5)
+  const s = scene({ actors: [mob] })
+  for (let i = 0; i < 14 && !s.n.pearlPost?.ready; i++) await s.run()
+  // From the end of the hole the look goes straight out of its mouth: 22 blocks west on the same line.
+  for (let i = 0; i < 4 && !s.looks.length; i++) await s.run()
+  assert.equal(s.looks.length, 1, s.said.join('\n'))
+  assert.equal(s.hunt.looks, 1)
+  // Off the line of the hole, the look is given from the mouth.
+  mob.position = { x: -5.5, y: 60, z: 14.5 }
+  let out = null
+  for (let i = 0; i < 4 && s.looks.length < 2; i++) out = await s.run()
+  assert.deepEqual(s.cellNow(), { x: 4, y: 60, z: 0 })
+  assert.match(out.reason, /見つめて誘います/)
+  // It comes: nearer than IN_M the Bot goes to the end of the hole and waits.
+  mob.position = { x: -1.5, y: 60, z: 4.5 }
+  assert.ok(Math.hypot(6, 4) < IN_M)
+  for (let i = 0; i < 3; i++) out = await s.run()
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
+  assert.match(out.reason, /入口へ来るのを待ちます/)
+  assert.equal(s.strikes.length, 0)
+  // At the mouth it is in the sword's reach from the end.
+  mob.position = { x: 4.5, y: 60, z: 0.5 }
+  out = await s.run()
+  assert.deepEqual(s.strikes, ['7'])
+  assert.match(out.reason, /横穴の奥から、入口に来たエンダーマンを剣で狙います/)
+  assert.equal(s.hunt.swings, 1)
+})
+
+test('with no wall near the hunt goes on in the open, asked again after a minute; a hole that cannot be dug is left for another', async () => {
+  const open = scene({ wall: false })
+  assert.equal(await open.run(1000), null)
+  assert.equal(await open.run(1000 + REST_MS - 1), null)
+  assert.equal(open.said.filter(line => /横穴を掘れる壁が/.test(line)).length, 1)
+  const hard = scene({ mines: false })
+  let first = null
+  for (let i = 0; i < TRIES + 3; i++) { await hard.run(); first ??= hard.n.pearlPost?.key }
+  assert.match(hard.said.join('\n'), /回作れなかったため、別の壁を探します/)
+  assert.ok(hard.ctx.shared.netherPearlPost.skip.includes(first))
+  assert.notEqual(hard.n.pearlPost?.key, first)
+})
+
+test('an enderman in the sword\'s reach is struck before anything is dug', async () => {
+  const s = scene({ actors: [enderman(3.5, 60, 0.5)] })
+  const out = await s.run()
+  assert.deepEqual(s.strikes, ['7'])
+  assert.equal(s.mined.length, 0)
+  assert.match(out.reason, /近づいたエンダーマンを剣で狙います/)
+})

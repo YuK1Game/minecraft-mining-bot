@@ -1,0 +1,166 @@
+'use strict'
+
+// A hole of the Bot's own in the warped forest, to draw endermen to and strike them from.
+//
+// An enderman is three blocks tall and does not come under a roof two high; from two cells inside, the sword still
+// reaches one that stands at the opening. The first hunt had no such place: the look was given from the ledge the
+// tunnel came out on and from its stairs (three high, as every stair of the tunnel is), three endermen were struck
+// once or twice and none was killed, and one blow of theirs is a quarter of the Bot's health in what armour was left
+// (live 2026-12-10 06:19-07:19 JST, 0 pearls in 60 minutes). An enderman has 40 health and the stone sword takes 6:
+// seven swings each, some thirty endermen for fourteen pearls. That is only done from where they cannot answer.
+//
+// `site`: a cell a walk reaches with room for an enderman (three high: the mouth), and from it DEPTH cells straight
+// into rock: rock to open at the feet and the head, rock over them, under them, on both sides and behind. One way
+// in. `step` digs it (the cell's head first, from the mouth, then from inside), and then, on every step of the hunt:
+// an enderman in the sword's reach is struck from wherever the Bot stands; with one nearer than IN_M, or none in
+// sight, the Bot is at the hole's end (out of a ghast's sight too); one farther off is looked at, from the end when
+// its head is seen from there, else from the mouth, and the Bot goes in when it comes.
+// The swings are the fight's (`runtime.expeditionStrike`); `shared.netherPearlPost.inside` says the Bot is at the end.
+// A site whose dig or walk fails TRIES times is left out, and with no site within SEARCH_M the hunt goes on in the
+// open as before (enderman-lure.js) and looks again after REST_MS.
+const { walkableCells } = require('../player-drops')
+const { clearLine } = require('../house/house-steps')
+const { cell, center, live } = require('../dragon-nether-portal')
+const { checkStep, isAir } = require('./tunnel-cells')
+
+const DEPTH = 2
+const SEARCH_M = 10
+const IN_M = 10
+const RANGE = 40
+const REACH = 2.9
+const HEAD = 2.55
+const TRIES = 4
+const REST_MS = 60000
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
+const solid = b => b?.known === true && b.boundingBox === 'block' && !/lava|fire|magma/.test(b.name ?? '') && !b.extra?.length
+const text = p => `${p.x}, ${p.y}, ${p.z}`
+
+// The nearest place for a hole, or null. `skip`: keys of places left out.
+function site (getBlock, feet, { skip = [] } = {}) {
+  const mouths = [...walkableCells({ ...feet, y: feet.y + 1.62 }, getBlock).values()].filter(p => far(center(p), feet) <= SEARCH_M)
+  let best = null
+  for (const mouth of mouths) {
+    if (!isAir(getBlock(mouth.x, mouth.y + 2, mouth.z))) continue
+    for (const [dx, dz] of DIRS) {
+      const key = `${mouth.x},${mouth.y},${mouth.z},${dx},${dz}`
+      if (skip.includes(key)) continue
+      const cells = []
+      let from = mouth, ok = true
+      for (let i = 1; i <= DEPTH + 1 && ok; i++) {
+        const c = { x: mouth.x + dx * i, y: mouth.y, z: mouth.z + dz * i }
+        const rock = solid(getBlock(c.x, c.y, c.z)) && solid(getBlock(c.x, c.y + 1, c.z))
+        // The cell behind the end stays shut.
+        if (i > DEPTH) { ok = rock; break }
+        ok = rock && solid(getBlock(c.x, c.y + 2, c.z)) && checkStep(getBlock, from, c).ok &&
+          [[dz, dx], [-dz, -dx]].every(([sx, sz]) => solid(getBlock(c.x + sx, c.y, c.z + sz)) && solid(getBlock(c.x + sx, c.y + 1, c.z + sz)))
+        cells.push(c)
+        from = c
+      }
+      if (!ok) continue
+      const d = far(center(mouth), feet)
+      if (!best || d < best.d) best = { mouth, cells, key, d }
+    }
+  }
+  return best
+}
+
+// Whether the hole stands as it was dug: open, roofed, its end shut.
+function stands (getBlock, post) {
+  return post.cells.every(c => isAir(getBlock(c.x, c.y, c.z)) && isAir(getBlock(c.x, c.y + 1, c.z)) && solid(getBlock(c.x, c.y + 2, c.z)) && solid(getBlock(c.x, c.y - 1, c.z)))
+}
+
+function endermen (ctx, feet) {
+  let actors = []
+  try { actors = ctx.runtime.host().entities.snapshot({ kind: 'all' }) } catch { actors = [] }
+  return actors.filter(a => a.entityType === 'minecraft:enderman' && a.alive && a.position && a.dimension === 'nether')
+    .sort((a, b) => far(a.position, feet) - far(b.position, feet))
+}
+
+async function look (ctx, at) {
+  const input = ctx.runtime.dragonItems.input()
+  if (input.stats().target) return false
+  const started = !input.stats().running
+  input.lookAt(at)
+  if (started) input.start()
+  try { for (let i = 0; i < 12 && live(ctx); i++) await sleep(70) } finally { if (started && live(ctx)) input.stop() }
+  return true
+}
+
+// → a pending result while the hole is the hunt's step, null when there is no place for one (the hunt in the open).
+async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
+  const state = ctx.shared ? ctx.shared.netherPearlPost ??= {} : {}
+  const feet = ctx.getFeet(), getBlock = ctx.getBlock
+  const walk = p => live(ctx) && ctx.hands.walk(center(p))
+  const mob = endermen(ctx, feet).find(a => far(a.position, feet) <= RANGE) ?? null
+  const off = mob ? far(mob.position, feet) : Infinity
+  state.inside = Boolean(n.pearlPost?.ready && same(at, n.pearlPost.cells.at(-1)))
+  if (mob && off <= REACH) {
+    // The swing is refused while the fight itself holds the sword, or at ten health and under: counted, with the reason.
+    try { await ctx.runtime.expeditionStrike(mob, 'melee', { signal: ctx.signal }); hunt.swings = (hunt.swings ?? 0) + 1 } catch (error) {
+      hunt.misses = (hunt.misses ?? 0) + 1
+      hunt.missWhy = String(error?.message ?? error).slice(0, 40)
+    }
+    return pending(state.inside ? '横穴の奥から、入口に来たエンダーマンを剣で狙います' : '近づいたエンダーマンを剣で狙います')
+  }
+  let post = n.pearlPost
+  if (post?.ready && !stands(getBlock, post)) { ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（${text(post.cells.at(-1))}）が崩れたため、場所を選び直します`); post = null; delete n.pearlPost }
+  if (!post) {
+    if (state.restUntil > now) return null
+    const found = site(getBlock, feet, { skip: state.skip ?? [] })
+    if (!found) {
+      state.restUntil = now + REST_MS
+      ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴を掘れる壁が ${SEARCH_M}m 以内にないため、開けた所で誘います（足 ${text(at)}）`)
+      return null
+    }
+    post = n.pearlPost = { mouth: found.mouth, cells: found.cells, key: found.key, ready: false }
+    ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴を掘ります（入口 ${text(post.mouth)}・奥 ${text(post.cells.at(-1))}・高さ 2・奥行き ${DEPTH}）`)
+  }
+  const end = post.cells.at(-1)
+  const failed = why => {
+    post.tries = (post.tries ?? 0) + 1
+    if (post.tries < TRIES) return pending('エンダーマンを待つ横穴の作業をやり直します')
+    state.skip = [...(state.skip ?? []), post.key].slice(-20)
+    delete n.pearlPost
+    ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（入口 ${text(post.mouth)}）を ${TRIES} 回作れなかったため、別の壁を探します（${why}）`)
+    return pending('エンダーマンを待つ横穴の場所を選び直します')
+  }
+  if (!post.ready) {
+    for (let i = 0; i < post.cells.length; i++) {
+      const c = post.cells[i]
+      for (const p of [{ ...c, y: c.y + 1 }, c]) {
+        if (isAir(getBlock(p.x, p.y, p.z))) continue
+        const from = i === 0 ? post.mouth : post.cells[i - 1]
+        if (!same(at, from)) return await walk(from) ? pending('エンダーマンを待つ横穴を掘る場所へ行きます') : failed(String(ctx.hands.why?.() ?? '歩けません').slice(0, 60))
+        if (ctx.hands.canMine && !ctx.hands.canMine(p) && !(await ctx.hands.pick(p) && ctx.hands.canMine(p))) return failed(String(ctx.hands.reason?.(p) ?? '掘れません').slice(0, 60))
+        if (!await ctx.hands.pick(p) || !await ctx.hands.mine(p)) return failed(String(ctx.hands.why?.() ?? ctx.hands.reason?.(p) ?? '掘れません').slice(0, 60))
+        return pending('エンダーマンを待つ横穴を掘ります')
+      }
+    }
+    post.ready = true
+    delete post.tries
+    ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴ができました（奥 ${text(end)}）。ここから誘って、入口に来た個体を剣で倒します`)
+  }
+  const inside = same(at, end)
+  // One near, or none to draw: at the end of the hole.
+  if (!mob || off <= IN_M) {
+    if (!inside) return await walk(end) ? pending('エンダーマンを待つ横穴の奥へ入ります') : failed(String(ctx.hands.why?.() ?? '歩けません').slice(0, 60))
+    return pending(mob ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、エンダーマンが現れるのを待ちます')
+  }
+  // One farther off is drawn by the look: from the end when its head is seen from there, else from the mouth.
+  const head = { ...mob.position, y: mob.position.y + HEAD }
+  const sees = p => clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, head, cell(head))
+  const stand = sees(end) ? end : sees(post.mouth) ? post.mouth : null
+  if (!stand) {
+    if (!inside) await walk(end)
+    return pending('横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
+  }
+  if (!same(at, stand)) { await walk(stand); return pending('エンダーマンを見通せる所へ出ます') }
+  if (await look(ctx, head)) hunt.looks = (hunt.looks ?? 0) + 1
+  return pending('エンダーマンを見つめて誘います（来たら横穴の奥へ入ります）')
+}
+
+module.exports = { step, site, stands, DEPTH, SEARCH_M, IN_M, REACH, TRIES, REST_MS }

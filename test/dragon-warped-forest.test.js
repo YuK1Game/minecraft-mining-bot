@@ -4,7 +4,7 @@
 // biomes of the received chunk columns, the hunt goes there while `nether.pearlGoal` is set, and every wait ends.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { noteWarped, huntOpen, stepPearlHunt, HUNT_MS, REST_MS } = require('../src/modes/nether/warped-forest')
+const { noteWarped, huntOpen, huntSite, cores, stepPearlHunt, HUNT_MS, REST_MS, TRIPS, TALLY_MS, HUNT_V } = require('../src/modes/nether/warped-forest')
 const { PLAN_V } = require('../src/modes/nether/fortress-tunnel')
 const { stepNether } = require('../src/modes/dragon-nether')
 
@@ -32,13 +32,43 @@ test('the warped forest nearest the gate is recorded from the received columns, 
   assert.equal(huntOpen(n), false)
   noteWarped(ctx, n, 100000)
   assert.deepEqual({ x: n.warped.x, z: n.warped.z }, { x: 131 * 16 + 8, z: 92 * 16 + 8 })
-  assert.equal(lines.length, 1)
+  assert.equal(lines.length, 2)
   assert.match(lines[0], /歪んだ森を受信しました/)
+  assert.match(lines[1], /歪んだ森の奥を記録します/)
   noteWarped(ctx, n, 200000)
-  assert.equal(lines.length, 1, 'the same forest is not said again')
+  assert.equal(lines.length, 2, 'the same forest is not said again')
   assert.equal(huntOpen(n), true)
-  assert.equal(huntOpen({ ...n, pearlHuntSpent: 1000 }, 1000 + REST_MS - 1), false)
-  assert.equal(huntOpen({ ...n, pearlHuntSpent: 1000 }, 1000 + REST_MS + 1), true)
+  assert.equal(huntOpen({ ...n, pearlHuntSpent: 1000, pearlHuntClosed: HUNT_V }, 1000 + REST_MS - 1), false)
+  assert.equal(huntOpen({ ...n, pearlHuntSpent: 1000, pearlHuntClosed: HUNT_V }, 1000 + REST_MS + 1), true)
+  // A close of the older rule (one trip at the forest's edge, live 2026-12-10 07:19:51 JST) does not hold.
+  assert.equal(huntOpen({ ...n, pearlHuntSpent: 1000 }, 2000), true)
+})
+
+// Live 2026-12-10: the column nearest the gate, (1944, 1816), is the forest's edge: a ledge over it, the wastes and
+// their ghasts beside it, no enderman within forty metres for 35 of 60 minutes.
+test('the hunt goes to the forest\'s middle: columns whose neighbours hold the forest and nothing else, some way apart, in turn', () => {
+  // A forest of 7 x 9 columns; its west edge shares its columns with the nether wastes.
+  const columns = [], wastes = []
+  for (let x = 120; x <= 126; x++) for (let z = 113; z <= 121; z++) { columns.push({ x, z }); if (x === 120) wastes.push({ x, z }) }
+  const from = { x: 1932, y: 73, z: 1456 }
+  const found = cores(columns, wastes, from)
+  assert.equal(found.length, 3)
+  assert.equal(found[0].score, 18, 'every neighbour holds the forest alone')
+  // The middle nearest the gate among the best; not the edge column the gate sees first.
+  assert.ok(found[0].x > 1936 + 16 && found[0].z > 1816 + 8, JSON.stringify(found[0]))
+  for (const a of found) for (const b of found) if (a !== b) assert.ok(Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) >= 48)
+  const { ctx, n, lines } = fixture({ columns })
+  noteWarped(ctx, n, 100000)
+  assert.equal(n.warpedCores.length, 3)
+  assert.match(lines.join('\n'), /歪んだ森の奥を記録します（.*まわりの森の列 18\/18/)
+  assert.deepEqual(huntSite(n), n.warpedCores[0])
+  n.pearlHunt = { trips: 1 }
+  assert.deepEqual(huntSite(n), n.warpedCores[1])
+  n.pearlHunt = { trips: 3 }
+  assert.deepEqual(huntSite(n), n.warpedCores[0])
+  // With no middle on record, the edge as before.
+  assert.deepEqual(huntSite({ warped: { x: 1944, z: 1816 } }), { x: 1944, z: 1816 })
+  assert.equal(huntSite({}), null)
 })
 
 test('at the forest an enderman is drawn by the look and struck when it is close; the pearls end the hunt', async () => {
@@ -59,18 +89,43 @@ test('at the forest an enderman is drawn by the look and struck when it is close
   assert.equal(n.returning, 'pearls')
 })
 
-test('forty-five minutes at the forest with no pearl ends the hunt for three hours', async () => {
+test('forty-five minutes at the forest with no pearl ends the trip, not the hunt; four such trips close the forest for three hours', async () => {
   const { ctx, n, lines } = fixture()
   n.warped = { x: 2104, z: 1480, d: 174 }
   n.fortressTunnel = { v: PLAN_V, goal: { x: 2104, z: 1480 }, done: true, dug: [], refused: [], lastAt: { x: 2100, y: 60, z: 1500 } }
   let clock = 1000
+  for (let trip = 1; trip <= TRIPS; trip++) {
+    n.returning = null
+    await stepPearlHunt(ctx, n, { target: 14, now: () => clock })
+    assert.equal(n.returning ?? null, null, `trip ${trip} hunts from its first minute: the minutes of the trip before are not counted on`)
+    assert.ok(n.pearlHunt.arrived)
+    clock += HUNT_MS + 1000
+    await stepPearlHunt(ctx, n, { target: 14, now: () => clock })
+    assert.equal(n.returning, 'pearls_none')
+    assert.equal(n.pearlHunt.arrived, undefined)
+    assert.equal(huntOpen(n, clock), trip < TRIPS, `after trip ${trip}`)
+  }
+  assert.match(lines.join('\n'), /この場所でのエンダーパール集めを切り上げます（45 分パールが増えません）。補給に戻り、次は森の別の場所/)
+  assert.match(lines.join('\n'), /歪んだ森でのエンダーパール集めをやめます（45 分パールが増えません）。3 時間はほかの方法で集めます/)
+  assert.equal(huntOpen(n, clock + REST_MS + 1), true)
+})
+
+test('what the hunt sees is said every twenty seconds: endermen, how near, other enemies, swings, health lost', async () => {
+  const mob = { runtimeId: '7', entityType: 'minecraft:enderman', alive: true, dimension: 'nether', kind: 'mob', position: { x: 2120.5, y: 54, z: 1500.5 } }
+  const ghast = { runtimeId: '8', entityType: 'minecraft:ghast', alive: true, dimension: 'nether', kind: 'mob', position: { x: 2100.5, y: 80, z: 1520.5 } }
+  const { ctx, n, lines } = fixture({ actors: [mob, ghast] })
+  n.warped = { x: 2104, z: 1480, d: 174 }
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 2104, z: 1480 }, done: true, dug: [], refused: [], lastAt: { x: 2100, y: 60, z: 1500 } }
+  let clock = 100000
   await stepPearlHunt(ctx, n, { target: 14, now: () => clock })
-  assert.equal(n.returning ?? null, null)
-  clock += HUNT_MS + 1000
+  clock += 5000
   await stepPearlHunt(ctx, n, { target: 14, now: () => clock })
-  assert.equal(n.returning, 'pearls_none')
-  assert.equal(huntOpen(n, clock), false)
-  assert.match(lines.join('\n'), /45 分パールが増えません/)
+  const said = lines.filter(line => /歪んだ森の様子/.test(line))
+  assert.equal(said.length, 1, lines.join('\n'))
+  assert.match(said[0], /エンダーマン 1 体（いちばん近い個体 21m・高さの差 -6）、ほかの敵 ghast 1、剣を振った回数 0、見つめた回数 \d+、減った体力 0、待つ横穴 なし、パール 0\/14/)
+  clock += TALLY_MS
+  await stepPearlHunt(ctx, n, { target: 14, now: () => clock })
+  assert.equal(lines.filter(line => /歪んだ森の様子/.test(line)).length, 2)
 })
 
 test('low health or food turns the hunt back, and no recorded forest ends it', async () => {
@@ -90,7 +145,7 @@ test('on the overworld the pearl goal ends the nether stage with the pearls, or 
   assert.equal(out.done, true)
   assert.equal(got.n.pearlGoal, undefined)
   const spent = fixture({ dimension: 'overworld', feet: { x: 15462.5, y: 72, z: 11656.5 } })
-  Object.assign(spent.n, { pearlGoal: 14, warped: { x: 2104, z: 1480, d: 174 }, pearlHuntSpent: Date.now() })
+  Object.assign(spent.n, { pearlGoal: 14, warped: { x: 2104, z: 1480, d: 174 }, pearlHuntSpent: Date.now(), pearlHuntClosed: HUNT_V })
   const back = await stepNether(spent.ctx)
   assert.equal(back.done, true)
   assert.match(back.reason, /洞窟/)

@@ -115,3 +115,18 @@ test('the diamonds for the tunnel\'s pickaxe are counted in the home\'s chests w
   assert.equal(banked(shared, 'diamond', { home: true }), 2)
   assert.equal(banked({ playerChestMemory: shared.playerChestMemory }, 'diamond', { home: true }), 11, 'no house known: as before')
 })
+
+// The pearl hunt's tunnel (warped-forest.js): its cells are the ones counted while pearls are the goal, and a plan that
+// is done for another place (the gate, after the walk back of tunnel-return.js) does not say nothing is left.
+test('while pearls are the goal the cells counted are the ones to the warped forest\'s place', () => {
+  const dug = []
+  for (let z = 1480; z <= 2040; z++) dug.push(`1960,114,${z}`, `1960,115,${z}`)
+  const nether = { gate: { x: 1932, y: 73, z: 1456 }, fortress: { x: 1976, y: 69, z: 2105 }, fortressTunnel: { goal: { x: 1932, z: 1456 }, done: true, dug },
+    pearlGoal: 14, warpedCores: [{ x: 1976, z: 1912, score: 18, d: 458 }] }
+  // From the trunk over the forest: sixteen blocks aside and 54 down.
+  assert.equal(cellsLeft(nether), 2 * 16 + 54)
+  // Arrived by its own tunnel: nothing left.
+  assert.equal(cellsLeft({ ...nether, fortressTunnel: { goal: { x: 1976, z: 1912 }, done: true, dug } }), 0)
+  // Without the pearl goal the fortress is the place again.
+  assert.ok(cellsLeft({ ...nether, pearlGoal: undefined }) > 0)
+})

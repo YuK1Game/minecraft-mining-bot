@@ -355,3 +355,31 @@ test('with the stone pickaxes gone a few cells from the end, the tunnel is finis
     assert.equal(other.returning, 'supplies')
   } finally { finishWith(0) }
 })
+
+// Live 2026-12-10 07:19-08:05 JST: the stairs down to the warped forest's mouth went (1944, 92, 1811) → (1944, 91,
+// 1812) → (1944, 90, 1811), the third step's headroom being the first step's floor, and the walk back stood under it.
+test('stairs down do not take the floor of their own upper steps or of the tunnel on record: every step can be walked back up', () => {
+  const { stepCells } = require('../src/modes/nether/tunnel-cells')
+  const { standsOn } = require('../src/modes/nether/tunnel-path')
+  const w = world()
+  // Straight down under the start: the way must wind, forty levels.
+  let at = { x: 0, y: 100, z: 0 }
+  const feet = [at], opened = new Set()
+  for (let round = 0; round < 12 && at.y > 62; round++) {
+    const found = findPath(w.getBlock, at, { x: 0, z: 0 }, { level: 60, dug: opened })
+    assert.ok(found.path.length, JSON.stringify(found.why))
+    for (const next of found.path) {
+      for (const c of stepCells(at, next).open) {
+        // No cell opened is the floor of a feet cell walked before.
+        assert.equal(feet.some(f => f.x === c.x && f.z === c.z && f.y === c.y + 1), false, `step to ${next.x},${next.y},${next.z} opens the floor of an earlier step at ${c.x},${c.y + 1},${c.z}`)
+        opened.add(`${c.x},${c.y},${c.z}`); w.set.set(`${c.x},${c.y},${c.z}`, air)
+      }
+      at = next; feet.push(at)
+    }
+  }
+  assert.ok(at.y <= 62, JSON.stringify(at))
+  // The rule itself: a cell under a recorded feet cell (itself and the cell over it dug), or under a step just taken.
+  assert.equal(standsOn({ x: 5, y: 69, z: 5 }, null, new Set(['5,70,5', '5,71,5'])), true)
+  assert.equal(standsOn({ x: 5, y: 69, z: 5 }, null, new Set(['5,70,5'])), false)
+  assert.equal(standsOn({ x: 5, y: 69, z: 5 }, { p: { x: 6, y: 69, z: 5 }, from: { p: { x: 5, y: 70, z: 5 }, from: null } }, null), true)
+})

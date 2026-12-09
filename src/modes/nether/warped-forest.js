@@ -10,8 +10,20 @@
 // (host/chunk-biomes.js) is kept on the record, so the place is known by the time pearls are wanted.
 // `stepPearlHunt` is the nether's step while `nether.pearlGoal` is set (dragon-stronghold.js `makeEyes` sets it):
 // under the ground to the forest (fortress-tunnel.js, the same tunnel rule as to the fortress), up into it, and
-// there the draw and the strike of stronghold/enderman-lure.js. HUNT_MS with no pearl gained ends the hunt for
-// REST_MS, and the pearls are looked for as before (the overworld's caves).
+// there the draw and the strike of stronghold/enderman-lure.js, from a hole of the Bot's own (pearl-post.js).
+//
+// The first hunt, live 2026-12-10 06:19-07:19 JST: sixty minutes, no pearl, three endermen struck once or twice
+// each. The place was the column nearest the gate, which is the forest's edge: the tunnel came out on a ledge six
+// blocks over the forest's floor at (1932, 72, 1812), beside the nether wastes (a ghast's fire killed the Bot at
+// 06:22:39) and a piglin brute; for 35 of the minutes no enderman was within forty metres, and the ones the look
+// drew could not come up the ledge. After 45 minutes the hunt was closed for three hours in favour of the
+// overworld's caves, where no enderman had been struck in 33 hours. So:
+// - the place is the forest's middle (`cores`: a column whose neighbours hold the forest too, and no other biome),
+//   up to CORES of them some way apart, taken in turn from one trip to the next;
+// - HUNT_MS with no pearl ends the trip, not the hunt: the Bot goes back for food and comes again to the next
+//   place. TRIPS such trips in a row close the forest for REST_MS;
+// - what the hunt sees is said every TALLY_MS (endermen, how near, how much higher or lower, other enemies, swings,
+//   health lost), so the next change is made from numbers.
 const { cell, center, held, live, pending } = require('../dragon-nether-portal')
 const { nearby, recordStep, retrieve } = require('../dragon-nether-route')
 const { tunnelStep } = require('./fortress-tunnel')
@@ -25,6 +37,12 @@ const NEARER_M = 32
 const ARRIVED_M = 64
 const HUNT_MS = 45 * 60000
 const REST_MS = 3 * 60 * 60000
+const TRIPS = 4 // trips in a row that ended with no pearl gained
+const CORES = 3
+const CORE_APART = 3 // chunk columns between two places
+const OTHER_BIOMES = [8, 178, 179, 181] // nether wastes, soul sand valley, crimson forest, basalt deltas
+const TALLY_MS = 20000
+const HUNT_V = 2
 const PEARL = 'minecraft:ender_pearl'
 
 const pearlsHeld = ctx => held(ctx, PEARL) + held(ctx, 'minecraft:ender_eye')
@@ -48,7 +66,46 @@ function noteWarped (ctx, n, now = Date.now()) {
     n.warped = { ...best, at: now }
     ctx.log?.(`プレイヤーモード: 歪んだ森を受信しました（${best.x}, ${best.z}・ネザーのゲートから ${best.d}m）。エンダーパールを集める場所として記録します`)
   }
+  noteCores(ctx, n, columns, from)
   return n.warped ?? null
+}
+
+// The forest's middle among the columns received: a column counts one for itself and each neighbour that holds the
+// forest, and one more for each of those that holds no other biome. The best CORES of them, CORE_APART columns from
+// one another, nearest the gate first among equals. Kept on the record; replaced when a better middle is received.
+function cores (columns, others, from) {
+  const has = new Set(columns.map(c => `${c.x},${c.z}`))
+  const mixed = new Set(others.map(c => `${c.x},${c.z}`))
+  const scored = columns.map(c => {
+    let score = 0
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { const k = `${c.x + dx},${c.z + dz}`; if (has.has(k)) score += mixed.has(k) ? 1 : 2 }
+    const p = { x: c.x * 16 + 8, z: c.z * 16 + 8 }
+    return { ...p, cx: c.x, cz: c.z, score, d: Math.round(flat(p, from)) }
+  }).sort((a, b) => b.score - a.score || a.d - b.d)
+  const out = []
+  for (const c of scored) {
+    if (out.some(o => Math.max(Math.abs(o.cx - c.cx), Math.abs(o.cz - c.cz)) < CORE_APART)) continue
+    out.push(c)
+    if (out.length >= CORES) break
+  }
+  return out.map(({ x, z, score, d }) => ({ x, z, score, d }))
+}
+
+function noteCores (ctx, n, columns, from) {
+  if (!columns.length) return
+  let others = []
+  try { const world = ctx.runtime.host().world; others = OTHER_BIOMES.flatMap(id => world.biomeColumns?.(id) ?? []) } catch { others = [] }
+  const found = cores(columns, others, from)
+  const best = found[0], old = n.warpedCores?.[0]
+  if (!best || old && best.score <= old.score) return
+  n.warpedCores = found
+  ctx.log?.(`プレイヤーモード: 歪んだ森の奥を記録します（${found.map(c => `${c.x}, ${c.z}・まわりの森の列 ${c.score}/18・ゲートから ${c.d}m`).join(' ／ ')}・森のある列 ${columns.length}）`)
+}
+
+// The place of this trip: the middles in turn, the edge nearest the gate when no middle is on record.
+function huntSite (n) {
+  const list = Array.isArray(n?.warpedCores) && n.warpedCores.length ? n.warpedCores : n?.warped ? [n.warped] : []
+  return list.length ? list[(n.pearlHunt?.trips ?? 0) % list.length] : null
 }
 
 // What the biome reader took in, said once an hour. The reader was written without a captured packet
@@ -77,44 +134,107 @@ function biomeReport (ctx, now = Date.now()) {
   return text
 }
 
-// Whether the forest is a way to pearls now: known, and not given up within REST_MS.
-const huntOpen = (n, now = Date.now()) => Boolean(n?.warped) && !(n.pearlHuntSpent && now - n.pearlHuntSpent < REST_MS)
+// Whether the forest is a way to pearls now: known, and not closed within REST_MS. A close of the older rule (one
+// trip of 45 minutes at the forest's edge) does not count.
+const huntOpen = (n, now = Date.now()) => Boolean(n?.warped) && !(n.pearlHuntSpent && n.pearlHuntClosed === HUNT_V && now - n.pearlHuntSpent < REST_MS)
 
-function giveUp (ctx, n, why, now) {
-  n.pearlHuntSpent = now
+// The trip ends with no pearl gained. The next one goes to the next place; TRIPS of them in a row and the forest is
+// closed for REST_MS (`closes`: at once, when there is no place to go to).
+function giveUp (ctx, n, why, now, { closes = false } = {}) {
+  const hunt = n.pearlHunt ??= {}
+  hunt.trips = (hunt.trips ?? 0) + 1
+  hunt.barren = (hunt.barren ?? 0) + 1
+  hunt.sinceGain = 0
+  delete hunt.arrived
+  delete n.pearlPost
   n.returning = 'pearls_none'
-  ctx.log?.(`プレイヤーモード: 歪んだ森でのエンダーパール集めをやめます（${why}）。${Math.round(REST_MS / 3600000)} 時間はほかの方法で集めます`)
-  return pending('歪んだ森での収集をやめて地上へ戻ります')
+  if (closes || hunt.barren >= TRIPS) {
+    n.pearlHuntSpent = now
+    n.pearlHuntClosed = HUNT_V
+    hunt.barren = 0
+    ctx.log?.(`プレイヤーモード: 歪んだ森でのエンダーパール集めをやめます（${why}）。${Math.round(REST_MS / 3600000)} 時間はほかの方法で集めます`)
+    return pending('歪んだ森での収集をやめて地上へ戻ります')
+  }
+  const next = huntSite(n)
+  ctx.log?.(`プレイヤーモード: 歪んだ森のこの場所でのエンダーパール集めを切り上げます（${why}）。補給に戻り、次は森の別の場所（${next ? `${next.x}, ${next.z}` : '未定'}）で集めます（パールなしの往復 ${hunt.barren}/${TRIPS} 回）`)
+  return pending('歪んだ森のこの場所を切り上げて補給に戻ります')
+}
+
+// What the hunt sees, every TALLY_MS: the next change to it is made from these numbers.
+function tally (ctx, n, hunt, at, have, target, t) {
+  const health = ctx.runtime.raw()?.health
+  if (Number.isFinite(health)) { if (Number.isFinite(hunt.health) && health < hunt.health) hunt.hurt = (hunt.hurt ?? 0) + hunt.health - health; hunt.health = health }
+  if (t - (hunt.talliedAt ?? 0) < TALLY_MS) return
+  hunt.talliedAt = t
+  let actors = []
+  try { actors = ctx.runtime.host().entities.snapshot({ kind: 'all' }).filter(a => a.alive && a.position && a.dimension === 'nether') } catch { actors = [] }
+  const feet = ctx.getFeet()
+  const far = a => Math.hypot(a.position.x - feet.x, a.position.y - feet.y, a.position.z - feet.z)
+  const endermen = actors.filter(a => a.entityType === 'minecraft:enderman').sort((a, b) => far(a) - far(b))
+  const others = {}
+  for (const a of actors) if (a.kind !== 'item' && a.entityType && a.entityType !== 'minecraft:enderman' && !/player|item|xp_orb|arrow|fireball/.test(a.entityType) && far(a) <= 48) others[a.entityType.replace(/^minecraft:/, '')] = (others[a.entityType.replace(/^minecraft:/, '')] ?? 0) + 1
+  const near = endermen[0]
+  const post = n.pearlPost?.ready ? `あり（${n.pearlPost.cells.at(-1).x}, ${n.pearlPost.cells.at(-1).y}, ${n.pearlPost.cells.at(-1).z}）` : 'なし'
+  ctx.log?.(`プレイヤーモード: 歪んだ森の様子（足 ${at.x}, ${at.y}, ${at.z}・着いてから ${Math.round(((hunt.sinceGain ?? 0) + t - hunt.arrived.at) / 60000)} 分）: エンダーマン ${endermen.length} 体${near ? `（いちばん近い個体 ${Math.round(far(near))}m・高さの差 ${Math.round(near.position.y - feet.y)}）` : ''}、ほかの敵 ${Object.entries(others).map(([name, count]) => `${name} ${count}`).join('・') || 'なし'}、剣を振った回数 ${hunt.swings ?? 0}${hunt.misses ? `（振れなかった ${hunt.misses} 回・${hunt.missWhy}）` : ''}、見つめた回数 ${hunt.looks ?? 0}、減った体力 ${Math.round((hunt.hurt ?? 0) * 10) / 10}、待つ横穴 ${post}、パール ${have}/${target}`)
 }
 
 async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   const at = cell(ctx.getFeet()), have = pearlsHeld(ctx), hunt = n.pearlHunt ??= {}
+  // A hunt of the older rule begins again: its minutes were counted toward a three-hour close.
+  if (hunt.v !== HUNT_V) { for (const k of Object.keys(hunt)) delete hunt[k]; hunt.v = HUNT_V; delete n.pearlPost }
   if (have >= target) { n.returning = 'pearls'; return pending('必要なエンダーパールを確認したため地上へ戻ります') }
   if (ctx.runtime.raw().health <= 12 || food(ctx) < NETHER_FOOD_MIN) { n.returning = 'supplies'; return pending('体力・食料から退路へ戻ります') }
   const drops = nearby(ctx, 40).filter(a => a.kind === 'item' && a.name === PEARL)
   const loot = await retrieve(ctx, n, drops)
   if (loot) return loot
-  const site = n.warped
-  if (!site) return giveUp(ctx, n, '場所の記録がありません', now())
+  const site = huntSite(n)
+  if (!site) return giveUp(ctx, n, '場所の記録がありません', now(), { closes: true })
   // A new trip (after a death, or back with supplies) goes the way again: the place it stood is far behind.
   if (hunt.arrived && flat(at, hunt.arrived.cell) > ARRIVED_M) {
     hunt.sinceGain = (hunt.sinceGain ?? 0) + Math.max(0, hunt.arrived.seen - hunt.arrived.at)
     delete hunt.arrived
     if (n.fortressTunnel?.goal?.x === site.x && n.fortressTunnel.goal.z === site.z) delete n.fortressTunnel.done
   }
+  // A better middle received since (the columns come in as the Bot nears the forest): the hunt goes on to it.
+  const stood = hunt.arrived?.site
+  if (stood && (stood.x !== site.x || stood.z !== site.z) && flat(at, site) > ARRIVED_M) {
+    hunt.sinceGain = (hunt.sinceGain ?? 0) + Math.max(0, hunt.arrived.seen - hunt.arrived.at)
+    delete hunt.arrived
+    delete n.pearlPost
+    ctx.log?.(`プレイヤーモード: 歪んだ森のもっと奥（${site.x}, ${site.z}）を受信したため、そこへ移ります（足 ${at.x}, ${at.y}, ${at.z}・あと ${Math.round(flat(at, site))}m）`)
+  }
   if (!hunt.arrived) {
-    const dug = await tunnelStep(ctx, n, at, site, { pending, walk: p => live(ctx) && ctx.hands.walk(center(p)), recordStep })
+    const dug = await tunnelStep(ctx, n, at, site, { pending, walk: p => live(ctx) && ctx.hands.walk(center(p)), recordStep, to: '歪んだ森' })
     if (dug) return dug
     if (flat(at, site) > ARRIVED_M) return giveUp(ctx, n, `地下通路が森の ${Math.round(flat(at, site))}m 手前で進めません`, now())
-    hunt.arrived = { at: now(), seen: now(), pearls: have, cell: at }
-    ctx.log?.(`プレイヤーモード: 歪んだ森に着きました（${at.x}, ${at.y}, ${at.z}）。エンダーマンを誘って剣で倒し、パールを集めます（${have}/${target}）`)
+    hunt.arrived = { at: now(), seen: now(), pearls: have, cell: at, site: { x: site.x, z: site.z } }
+    delete n.pearlPost
+    ctx.log?.(`プレイヤーモード: 歪んだ森に着きました（${at.x}, ${at.y}, ${at.z}・目当ての場所 ${site.x}, ${site.z} まで ${Math.round(flat(at, site))}m）。エンダーマンを誘って剣で倒し、パールを集めます（${have}/${target}）`)
   }
-  if (have > hunt.arrived.pearls) { hunt.arrived.pearls = have; hunt.arrived.at = now(); hunt.sinceGain = 0 }
+  if (have > hunt.arrived.pearls) { hunt.arrived.pearls = have; hunt.arrived.at = now(); hunt.sinceGain = 0; hunt.barren = 0 }
   hunt.arrived.seen = now()
   if ((hunt.sinceGain ?? 0) + now() - hunt.arrived.at > HUNT_MS) return giveUp(ctx, n, `${Math.round(HUNT_MS / 60000)} 分パールが増えません`, now())
-  const { result } = await lureEnderman({ ...ctx, cancelled: () => !live(ctx) }, { dimension: 'nether', signal: ctx.signal, working: pending, openField: true })
-  if (result) return result
+  tally(ctx, n, hunt, at, have, target, now())
+  // From a hole of its own, two cells deep and two high, where an enderman does not follow (pearl-post.js).
+  const posted = await require('./pearl-post').step(ctx, n, at, { pending, hunt, now: now() })
+  if (posted) return posted
+  // In the open, as before. The swing is refused while the fight itself holds the sword, or at ten health and under.
+  let lured = null
+  try { lured = await lureEnderman({ ...ctx, cancelled: () => !live(ctx) }, { dimension: 'nether', signal: ctx.signal, working: pending, openField: true }) } catch (error) {
+    hunt.misses = (hunt.misses ?? 0) + 1
+    hunt.missWhy = String(error?.message ?? error).slice(0, 40)
+    return pending('エンダーマンを剣で狙い直します')
+  }
+  if (lured.result) { count(hunt, ctx, lured.mob); return lured.result }
   return pending('歪んだ森でエンダーマンが近くに現れるのを待ちます')
 }
 
-module.exports = { noteWarped, biomeReport, huntOpen, stepPearlHunt, pearlsHeld, WARPED_FOREST, HUNT_MS, REST_MS, REPORT_MS }
+// A swing when the enderman was in the sword's reach, a look otherwise (enderman-lure.js).
+function count (hunt, ctx, mob) {
+  const feet = ctx.getFeet()
+  if (!mob?.position || !feet) return
+  if (Math.hypot(mob.position.x - feet.x, mob.position.y - feet.y, mob.position.z - feet.z) <= 2.9) hunt.swings = (hunt.swings ?? 0) + 1
+  else hunt.looks = (hunt.looks ?? 0) + 1
+}
+
+module.exports = { noteWarped, biomeReport, huntOpen, huntSite, cores, stepPearlHunt, pearlsHeld, WARPED_FOREST, HUNT_MS, REST_MS, REPORT_MS, TRIPS, TALLY_MS, HUNT_V }

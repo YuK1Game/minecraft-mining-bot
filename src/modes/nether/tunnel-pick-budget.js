@@ -30,12 +30,19 @@ const cellOf = text => { const [x, y, z] = String(text).split(',').map(Number); 
 // The fortress seen does not end the count: the tunnel is dug on to its bricks (dragon-nether-route.js `survey`), down
 // to their height. Counted as nothing left from the minute the bricks were seen, the kit of 2026-12-10 01:25 JST went
 // in with one stone pickaxe for a tunnel 575 m from them.
+// While pearls are the trip's goal the tunnel leads to the warped forest (warped-forest.js `huntSite`), and its cells
+// are the ones counted. The plan on record may be another place's (the walk back made the gate its goal,
+// tunnel-return.js): a plan that is done says nothing is left only of its own goal.
 function cellsLeft (nether) {
   if (!nether) return 0
   const plan = nether.fortressTunnel
-  const seen = nether.fortress && [nether.fortress.x, nether.fortress.y, nether.fortress.z].every(Number.isFinite) ? nether.fortress : null
-  const goal = seen ?? plan?.goal ?? nether.fortressGuess
-  if (!goal || plan?.done && !plan.walled) return 0
+  const forest = nether.pearlGoal ? require('./warped-forest').huntSite(nether) : null
+  const seen = !forest && nether.fortress && [nether.fortress.x, nether.fortress.y, nether.fortress.z].every(Number.isFinite) ? nether.fortress : null
+  const goal = forest ?? seen ?? plan?.goal ?? nether.fortressGuess
+  if (!goal) return 0
+  // The plan's own goal, or one beside it (the seed's place of a fortress whose bricks were seen a few blocks off).
+  const own = !plan?.goal || Math.hypot(plan.goal.x - goal.x, plan.goal.z - goal.z) <= NEAR_M
+  if (plan?.done && !plan.walled && own) return 0
   const END_Y = seen ? seen.y : FORTRESS_Y
   const flat = p => Math.abs(goal.x - p.x) + Math.abs(goal.z - p.z)
   const dug = (plan?.dug ?? []).map(cellOf).filter(Boolean).sort((a, b) => flat(a) - flat(b))
