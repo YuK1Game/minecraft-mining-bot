@@ -57,3 +57,14 @@ test('below three stone pickaxes\' worth the tunnel\'s pickaxes are made where t
   assert.notEqual((await home.s.prepare('nether').catch(error => ({ error }))).done, true)
   assert.deepEqual(asked(home.needs, 'stone_pickaxe').slice(0, 1), [TRIP_STONE + 1], JSON.stringify(home.needs))
 })
+
+// Live 2026-12-09 20:46 JST: a tree felled by the gate gave five logs, 185 m from the house.
+test('with the wood and the cobblestone in the bag the stone pickaxes are made where the Bot stands, past three', async () => {
+  const three = Array.from({ length: TRIP_STONE }, () => tool('stone_pickaxe', ONE_STONE))
+  const k = kit([tool('diamond_pickaxe', 300), ...three, { name: 'oak_log', count: 5 }])
+  assert.notEqual((await k.s.prepare('nether').catch(error => ({ error }))).done, true)
+  assert.deepEqual(asked(k.needs, 'stone_pickaxe').slice(0, 1), [TRIP_STONE + 1], JSON.stringify(k.needs))
+  // Ten carried: the kit goes in.
+  const ten = kit([tool('diamond_pickaxe', 300), ...Array.from({ length: 10 }, () => tool('stone_pickaxe', ONE_STONE)), { name: 'oak_log', count: 2 }])
+  assert.equal((await ten.s.prepare('nether')).done, true)
+})

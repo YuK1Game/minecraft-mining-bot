@@ -250,3 +250,39 @@ test('a log wrapped on all four sides by leaves clears only the blocking leaf be
   assert.equal(w.said(DOWN).length, 1, w.lines.join('\n'))
   assert.ok(w.dig.minedNames.includes('oak_leaves'), `blocking leaf was cleared: ${w.dig.minedNames.join(',')}`)
 })
+
+// Live 2026-12-09 20:43-20:45 JST by the overworld gate (15462, 72, 11654): the Bot stood at Y72 with an oak's trunk
+// from Y63 up one block away and nine below, no walk down; each log answered 「射程内の採掘面への視線が遮られているか、
+// 未取得です」 and the tree was passed over, as two more were, with the tunnel's pickaxes waiting on a stick.
+test('a tree with no walk to its foot is reached by the dig-and-stack road, and felled from the foot', async t => {
+  // A stone shelf six high along the west side, the Bot on its edge; grass below with an oak six cells east.
+  const X = forest.x0, Z = forest.z0
+  const row = fill => Array.from({ length: 15 }, (_, z) => Array.from({ length: 15 }, (_, x) => fill(x, z)).join(''))
+  const shelf = x => x <= 4
+  const trunk = (x, z) => x === 10 && z === 7
+  const crown = (x, z, r) => Math.abs(x - 10) <= r && Math.abs(z - 7) <= r && !trunk(x, z)
+  const rows = {
+    63: row(() => 'd'),
+    64: row(() => 'g'),
+    65: row((x, z) => shelf(x) ? 's' : trunk(x, z) ? 'O' : '.'),
+    66: row((x, z) => shelf(x) ? 's' : trunk(x, z) ? 'O' : '.'),
+    67: row((x, z) => shelf(x) ? 's' : trunk(x, z) ? 'O' : crown(x, z, 2) ? 'o' : '.'),
+    68: row((x, z) => shelf(x) ? 's' : trunk(x, z) ? 'O' : crown(x, z, 2) ? 'o' : '.'),
+    69: row((x, z) => shelf(x) ? 's' : trunk(x, z) || crown(x, z, 1) ? 'o' : '.'),
+    70: row(x => shelf(x) ? 's' : '.'),
+    71: row(() => '.'), 72: row(() => '.'), 73: row(() => '.')
+  }
+  const scene = { x0: X, z0: Z, legend: { '.': 'air', d: 'dirt', g: 'grass_block', s: 'stone', O: 'oak_log', o: 'oak_leaves' }, rows }
+  const oak = [65, 66, 67, 68].map(y => ({ x: X + 10, y, z: Z + 7 }))
+  const w = await expedition(t, { scene, feet: { x: X + 4.5, y: 71, z: Z + 7.5 } })
+  w.tree = oak
+  assert.equal(w.standing(oak), 4)
+  await w.pass(120000, { tickMs: 2000 })
+  const log = w.lines.join('\n')
+  assert.match(log, /原木 \(\d+, 65, \d+\) の根元へ歩く道がないため、掘る・積む道で幹の横へ向かいます/)
+  assert.ok(w.next, `the next work was reached\n${log}`)
+  assert.equal(w.next.standing, 0, log)
+  assert.equal(w.dig.count('oak_log'), 4, log)
+  assert.equal(w.said(DOWN).length, 1, log)
+  assert.equal(w.said(LEFT).length, 0, log)
+})

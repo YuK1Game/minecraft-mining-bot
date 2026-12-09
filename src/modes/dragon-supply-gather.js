@@ -426,7 +426,12 @@ async function collect (ctx, name) {
         if (!ready()) await walkStoneStand(ctx, target, ready, STONE_HEIGHTS, { forPickup: true, reach })
         if (!ready()) { left(); continue }
       } else {
-        await approach(ctx, trunk ? { x: target.x, y: trunk[0].y, z: target.z } : target, house ? indoors(ctx) : null)
+        const reached = await approach(ctx, trunk ? { x: target.x, y: trunk[0].y, z: target.z } : target, house ? indoors(ctx) : null)
+        // No walk to the trunk's foot: the dig-and-stack road to a cell beside it (tree-road.js), once a trunk.
+        if (trunk && !reached && !ctx.cancelled() && !ctx.hands.canMine(target)) {
+          await require('./tree-road').trunkRoad(ctx, trunk[0], { outside: cell => !inside(ctx.shared.playerHouse?.origin, { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 }) })
+          if (ctx.cancelled()) return
+        }
         if (faced && !ctx.cancelled() && !ctx.hands.canMine(target)) await walkStoneStand(ctx, target, () => ctx.hands.canMine(target), STONE_HEIGHTS, { reach })
       }
       if (ctx.cancelled()) return

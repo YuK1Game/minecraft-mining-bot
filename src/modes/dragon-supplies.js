@@ -891,7 +891,11 @@ function createDragonSupplies (ctx) {
       const floor = budget.tripFloor(ctx.memory?.nether)
       const stalledNow = !!want && toppingStalled('tunnel_pickaxe', uses)
       if (want && stalledNow && uses < floor) want = budget.pickWanted(ctx.memory?.nether, carriedPicks, { diamonds: 0 })
-      if (want && budget.topUpHere({ feet: ctx.getFeet?.(), origin: ctx.shared.playerHouse?.origin, uses, floor }) && (uses < floor || !stalledNow)) {
+      // A stone pickaxe whose parts lie in the bag is made wherever the Bot stands, up to the tunnel's whole length:
+      // with the five logs of a tree just felled by the gate the kit would have gone in with three pickaxes, the
+      // rest being left for the house 185 m away (live 2026-12-09 20:46 JST).
+      const fromBag = want?.[0] === 'stone_pickaxe' && held('cobblestone') >= 3 && (held('stick') >= 2 || held('planks') >= 2 || held('log') >= 1)
+      if (want && (fromBag || budget.topUpHere({ feet: ctx.getFeet?.(), origin: ctx.shared.playerHouse?.origin, uses, floor }) && (uses < floor || !stalledNow))) {
         saidOnce(`地下通路の残り約 ${budget.cellsLeft(ctx.memory?.nether)} ブロック分のツルハシを用意します（${want[0]}）。`)
         delete filled[kind]
         return { ...await acquire(want[0], want[1]), done: false }
