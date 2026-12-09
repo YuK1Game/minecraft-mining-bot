@@ -82,6 +82,11 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
   // In the Nether, do not stand and wait for health when a return gate is available:
   // cross back to the Overworld to recover safely, even while holding food.
   if (dim === 'nether' && record?.nether) {
+    // Fed, unseen and inside its own tunnel: the wait is taken there, not behind 650 m of walk (nether/tunnel-rest.js).
+    if (require('./nether/tunnel-rest').tunnelRest({ ctx, nether: record.nether, feet, hazardNow, threatened: threatened(), hit: now() - Number(shared?.travelLastDamageAt ?? 0) < 10000, hunger: hunger() })) {
+      if (ctx.operations.food.preview().ready) await ctx.operations.food.eat()
+      return { phase: 'recovering', reason: '自分で掘った地下通路の中で食事を取り、体力の回復を待ちます。' }
+    }
     if (!record.nether.gate && typeof ctx.getBlock === 'function' && feet) {
       const foundGate = nearestGate(ctx.getBlock, cell(feet), 10)
       if (foundGate) record.nether.gate = foundGate

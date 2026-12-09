@@ -238,4 +238,12 @@ async function backUp (ctx, nether, plan, at, dug, refused, { walk, recordStep }
   return '溶岩を避けて、掘った地下通路を 1 マス戻ります'
 }
 
-module.exports = { tunnelStep, checkStep, cellIssue, candidates, stepCells, backUp, PLAN_V, TUNNEL_Y, RISE_FROM, BACKTRACK_LIMIT, LEVEL_STEP, LEVEL_RAISES }
+// Whether `at` (a feet cell) is a cell of the Bot's own tunnel with rock over its head.
+function inTunnel (nether, at, getBlock) {
+  const dug = nether?.fortressTunnel?.dug
+  if (!Array.isArray(dug) || !dug.includes(key(at))) return false
+  const roof = getBlock(at.x, at.y + 2, at.z)
+  return roof?.known === true && roof.boundingBox === 'block' && !LAVA.test(String(roof.name ?? ''))
+}
+
+module.exports = { inTunnel, tunnelStep, checkStep, cellIssue, candidates, stepCells, backUp, PLAN_V, TUNNEL_Y, RISE_FROM, BACKTRACK_LIMIT, LEVEL_STEP, LEVEL_RAISES }
