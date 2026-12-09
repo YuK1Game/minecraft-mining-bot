@@ -126,3 +126,24 @@ test('a sword about to break asks for one more than is carried, not for the one 
   const sword = needs.find(([name]) => name === 'iron_sword')
   assert.ok(!sword || sword[1] === 2, JSON.stringify(needs))
 })
+
+// A kit item the trip can do without is not waited on for ever: a bow is three strings from spiders.
+test('a bow that cannot be made within ten minutes is left out of the nether kit, and tried again after the skip', async () => {
+  let clock = 1000
+  const shared = { playerChestMemory: { seen: new Map() } }
+  const kit = () => {
+    const items = [['golden_boots', 1], ['iron_pickaxe', 1], ['iron_sword', 1], ['shield', 1], ['flint_and_steel', 1], ['cooked_beef', 32], ['cobblestone', 128], ['arrow', 32]]
+      .map(([name, count], slot) => ({ slot, name: full(name), count }))
+    const lines = []
+    const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: ['iron_helmet', 'iron_chestplate', 'iron_leggings'].map(n => ({ name: 'minecraft:' + n, count: 1 })) }) },
+      getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared, now: () => clock, memory: { early: {} }, log: line => lines.push(line), judge: { need: () => {} } }
+    return { s: createDragonSupplies(ctx), lines }
+  }
+  assert.notEqual((await kit().s.prepare('nether').catch(error => ({ error }))).done, true, 'first the bow is tried')
+  clock += 11 * 60000
+  const late = kit(), out = await late.s.prepare('nether')
+  assert.equal(out.done, true, out.reason)
+  assert.ok(late.lines.some(line => /bow を 10 分用意できない/.test(line)), late.lines.join('\n'))
+  clock += 31 * 60000
+  assert.notEqual((await kit().s.prepare('nether').catch(error => ({ error }))).done, true, 'after the skip it is tried again')
+})

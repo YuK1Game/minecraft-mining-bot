@@ -8,6 +8,7 @@ const { approach, findCells, inView, collect, collectSafeNearbyDiamond, SOURCES,
 const { createDragonBrewing } = require('./dragon-brew')
 const TOPPED = new Set(['arrow', 'food', 'cobblestone'])
 const OTHER_KIT_FLOOR = { arrow: 32, food: 8, cobblestone: 32 }
+const NETHER_OPTIONAL = new Set(['bow', 'shield', 'flint_and_steel'])
 const { NETHER_FOOD_ENTER } = require('./nether/nether-food')
 const { home, end, endLight, countOrBetter, nether, spare, combined, compactReserveKit, matches, count, full, bare, homeCarryNeed, hasWorkingPick } = require('./dragon-supply-kit')
 const { provisionFood } = require('./dragon-early-food')
@@ -867,6 +868,10 @@ function createDragonSupplies (ctx) {
       // carried. Chickens out of reach and skeletons on the way spent the arrows faster than they were made (live
       // 2026-12-08 10:38-11:02 JST, arrow 8 → 1 of 32 ← feather 0/7, the goal 25 minutes without progress).
       if (kind === 'nether' && TOPPED.has(name) && toppingStalled(name, equipped + carried)) { saidOnce(`ネザー用の ${name} が ${Math.round(TOPUP_STALL_MS / 60000)} 分増えないため、今ある ${equipped + carried} 個で進みます。`); continue }
+      // What the nether trip can do without (the sword answers a blaze, dragon-nether.js `hunt`) is not waited on for
+      // ever either: a bow is three strings from spiders that a Realm kept at day seldom has, and a kit item that
+      // cannot be made kept the gate waiting however long. Tried again after TOPUP_SKIP_MS.
+      if (kind === 'nether' && NETHER_OPTIONAL.has(name) && toppingStalled('optional:' + name, equipped + carried)) { saidOnce(`ネザー用の ${name} を ${Math.round(TOPUP_STALL_MS / 60000)} 分用意できないため、持たずに進みます。`); continue }
       // The other kits are not waited on for ever either, above a floor the End's fight cannot do without (the bow
       // answers the crystals and the dragon in flight, dragon-end.js).
       if (kind !== 'nether' && TOPPED.has(name) && equipped + carried >= (OTHER_KIT_FLOOR[name] ?? 0) && toppingStalled(kind + ':' + name, equipped + carried)) { saidOnce(`遠征用の ${name} が ${Math.round(TOPUP_STALL_MS / 60000)} 分増えないため、今ある ${equipped + carried} 個で進みます。`); continue }

@@ -334,8 +334,11 @@ function createDragonRuntime (ports) {
   }
   // Looked at on every tick, not after a step: a step that never returns is a stall too. While another owner has
   // the player nothing is counted and nothing is cleared: the same goal goes on when the expedition has it again.
+  // What was given up on is kept over a restart (goal/durable-memory.js).
+  const given = require('./goal/durable-memory').createDurableMemory({ root, shared, scope: () => state.scope(), now, log: ports.log })
   function tick () {
     const owned = expedition.tick()
+    try { given.tick() } catch { /* the next tick looks again */ }
     if (!owned) return owned
     const at = keyNow()
     if (!at?.key) return owned
