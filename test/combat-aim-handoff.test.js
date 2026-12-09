@@ -34,9 +34,15 @@ function fixture (kind = 'legacy', { water = false, nativeFailure = false, fakeI
 test('aim handoff uses a real future-cursor input receipt after 55ms before Legacy hunt and water ordinary melee', async t => {
   for (const kind of ['legacy', 'melee']) {
     const f = fixture(kind, { water: kind === 'melee' }), work = f.run(); t.after(() => f.input.stop())
+    // A loaded runner can return from the 55 ms timer after the first input went out at about 100 ms (Windows CI
+    // 2026-12-09 22:37 JST: 「1 !== 0」 here, with nothing of the aim's code changed): the look at "nothing sent yet"
+    // is taken only when the timer was on time.
+    const waited = performance.now()
     await delay(55)
-    assert.equal(f.input.stats().sent, 0, 'the healthy shared cursor is still one tick ahead at the old fixed timeout')
-    assert.equal(f.attacks().length, 0)
+    if (performance.now() - waited < 80) {
+      assert.equal(f.input.stats().sent, 0, 'the healthy shared cursor is still one tick ahead at the old fixed timeout')
+      assert.equal(f.attacks().length, 0)
+    }
     const result = await work, aim = f.packets.find(packet => packet.name === 'player_auth_input'), attack = f.attacks()[0]
     assert.ok(aim && attack); assert.ok(aim.at >= 90 && aim.at < 250, String(aim.at))
     assert.ok(f.packets.indexOf(aim) < f.packets.indexOf(attack)); assert.ok(BigInt(aim.params.tick) > 1001n)
