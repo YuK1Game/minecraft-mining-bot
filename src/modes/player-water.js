@@ -7,7 +7,7 @@ const { ledges, wetColumn } = require('../movement/water-ledges')
 const { way } = require('../movement/water-swim')
 const { createSupplyOutcomeTracker } = require('./supply-task-runner')
 
-const STUCK_MS = 15000, AGAIN_MS = 30000, EXIT_RETRY_MS = 10000, MOVED_M = 1, TRIES = 8, LEGS = 12, SAY_MS = 60000
+const SETTLE_TICKS = 15, STUCK_MS = 15000, AGAIN_MS = 30000, EXIT_RETRY_MS = 10000, MOVED_M = 1, TRIES = 8, LEGS = 12, SAY_MS = 60000
 const finite = p => !!p && [p.x, p.y, p.z].every(Number.isFinite)
 const wet = (getBlock, feet) => finite(feet) && wetColumn(getBlock, feet) !== null
 
@@ -79,6 +79,9 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
       if (!refused) {
         await sleep(300)
         for (let i = 0; i < 75 && moving() && !disposed(); i++) await sleep(200)
+        // The swim ends 'awaiting_server_confirmation' when the prediction reaches the cell, before the server's
+        // position follows: measured at once, every leg read as no progress (live 2026-12-09 22:04-22:05 JST).
+        for (let i = 0; i < SETTLE_TICKS && !disposed() && Math.hypot(getPosition().x - feet.x, getPosition().z - feet.z) < 1; i++) await sleep(200)
       }
       const after = getPosition()
       if (Math.hypot(after.x - feet.x, after.z - feet.z) >= 1) { stalls = 0; continue }
