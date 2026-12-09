@@ -11,7 +11,25 @@
 const BATCH = 6
 const FRESH_MS = 3 * 60000
 
-const noteCatch = (state, at) => { if (state) state.caughtAt = at }
+const cell = p => p && { x: p.x, y: p.y, z: p.z }
+const same = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.z === b.z
+
+// A catch is remembered with the stand and the water it came from.
+function noteCatch (state, at, spot = null) {
+  if (!state) return
+  state.caughtAt = at
+  if (spot?.stand && spot?.water) state.caughtFrom = { stand: cell(spot.stand), water: cell(spot.water) }
+}
+
+// The stand and water of the last catch come before every stand the survey only judged from the terrain: of the
+// first casts into the water by the house on 2026-12-09, the same aim once landed in the water and once on the
+// stone behind it. The survey has already dropped a stand that rests or stands by an enemy, so a remembered one
+// that is no longer in the list is not used.
+function provenFirst (spots, state) {
+  const from = state?.caughtFrom
+  const i = from ? spots.findIndex(spot => same(spot.stand, from.stand) && same(spot.water, from.water)) : -1
+  return i > 0 ? [spots[i], ...spots.slice(0, i), ...spots.slice(i + 1)] : spots
+}
 
 function fishOn ({ state, raw = 0, wanted = 0, cooked = 0, at, hurt = false, hungry = false } = {}) {
   if (hurt || hungry || !(raw > 0)) return false
@@ -20,4 +38,4 @@ function fishOn ({ state, raw = 0, wanted = 0, cooked = 0, at, hurt = false, hun
   return raw < Math.min(BATCH, Math.max(1, wanted - cooked))
 }
 
-module.exports = { fishOn, noteCatch, BATCH, FRESH_MS }
+module.exports = { fishOn, noteCatch, provenFirst, BATCH, FRESH_MS }
