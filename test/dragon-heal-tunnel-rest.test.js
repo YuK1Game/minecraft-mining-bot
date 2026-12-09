@@ -32,7 +32,8 @@ test('fed, unseen and in its own tunnel, the Bot eats and waits there', async ()
   assert.equal(record.nether.returning, null, 'the walk home for health is let go')
 })
 
-test('outside the tunnel, with an enemy near, just hit, or short of food, the walk to the gate is taken as before', async () => {
+// The tunnel here is three cells long. One of sixteen cells and more is a refuge also with an enemy about (test/nether-tunnel-refuge.test.js).
+test('outside the tunnel, or in a tunnel just begun with an enemy near, just hit, or short of food, the walk to the gate is taken as before', async () => {
   for (const [why, options] of [['not in the tunnel', { dug: false }], ['an enemy near', { threatened: true }], ['hit two seconds ago', { hitAgo: 2000 }],
     ['food under the turn-back line', { food: 3 }], ['nothing ready to eat and hungry', { mealReady: false, hunger: 10 }]]) {
     const { calls, record } = await wait(options)

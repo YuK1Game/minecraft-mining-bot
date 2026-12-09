@@ -87,6 +87,9 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
       if (ctx.operations.food.preview().ready) await ctx.operations.food.eat()
       return { phase: 'recovering', reason: '自分で掘った地下通路の中で食事を取り、体力の回復を待ちます。' }
     }
+    // Beside its own tunnel, or in it with an enemy about: into the tunnel, not through the gate (nether/tunnel-refuge.js).
+    const refuge = await require('./nether/tunnel-refuge').takeRefuge({ ctx, nether: record.nether, feet, shared, hostiles: runtime.hostiles?.(), hazardNow, hit: now() - Number(shared?.travelLastDamageAt ?? 0) < 10000, hunger: hunger(), now: now() })
+    if (refuge) return refuge
     if (!record.nether.gate && typeof ctx.getBlock === 'function' && feet) {
       const foundGate = nearestGate(ctx.getBlock, cell(feet), 10)
       if (foundGate) record.nether.gate = foundGate
