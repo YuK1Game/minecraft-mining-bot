@@ -9,7 +9,7 @@ const { cell, center, distance, held, live, pending } = require('./dragon-nether
 const { nearby, recordStep, retrieve, survey, reachable } = require('./dragon-nether-route')
 const { isSupportedFood } = require('../actions/food')
 
-const PEARL_TARGET = 20
+const { EYES_WANTED: PEARL_TARGET } = require('./stronghold/eye-plan')
 const GOLD_PER_PEARL_BATCH = 4
 const MIN_GOLD_BATCH = 16
 const MAX_GOLD_BATCH = 48
@@ -180,6 +180,7 @@ async function stepBarter (ctx, n, { pearlTarget = PEARL_TARGET, now = Date.now 
 
 module.exports = {
   PEARL_TARGET,
+  MIN_GOLD_BATCH,
   MAX_TOTAL_GOLD,
   BARTER_LOOT_PRIORITY,
   PIGLIN_COOLDOWN_MS,

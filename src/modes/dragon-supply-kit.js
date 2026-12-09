@@ -22,6 +22,10 @@ const spare = [...ITEMS.map(name => [name === 'iron_pickaxe' ? 'diamond_pickaxe'
 const spareCompact = [['iron_ingot', 27], ['planks', 12], ['crafting_table', 1], ['diamond_pickaxe', 1], ['bow', 1], ['arrow', 64], ['water_bucket', 1], ['food', 32], ['cobblestone', 128]]
 const active = ['diamond_helmet', 'diamond_chestplate', 'diamond_leggings', 'diamond_boots', 'diamond_pickaxe', 'diamond_sword', 'shield', 'water_bucket', 'bow'].map(name => [name, 1])
 const end = [...active, ['food', 32], ['arrow', 128], ['cobblestone', 128]]
+// The End while the server keeps the inventory over a death (keep-inventory.js): a death costs the walk from the outpost
+// bed and nothing else, so working iron or better is enough. The diamond kit asks for twenty-nine diamonds, and a kit
+// lost before the rule was on left the Bot in iron (2026-12-06); `countOrBetter` counts a better piece as the iron one.
+const endLight = [...['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots', 'iron_pickaxe', 'iron_sword', 'shield', 'water_bucket', 'bow'].map(name => [name, 1]), ['food', 32], ['arrow', 128], ['cobblestone', 128]]
 const nether = [['golden_boots', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['arrow', 32], ['food', 32], ['cobblestone', 128]]
 const bare = name => String(name).replace(/^minecraft:/, '')
 const full = name => 'minecraft:' + bare(name)
@@ -41,6 +45,9 @@ function matches (name, item) {
   return item.name === full(name)
 }
 const count = (name, items) => items.filter(row => matches(name, row)).reduce((sum, row) => sum + row.count, 0)
+// An iron piece or tool, or the same of diamond or netherite.
+const countOrBetter = (name, items) => count(name, items) +
+  (name.startsWith('iron_') ? ['diamond_', 'netherite_'].reduce((sum, prefix) => sum + count(prefix + name.slice(5), items), 0) : 0)
 // Amount of this exact item that must stay in main inventory while stocking
 // a second kit. A worn piece or a working higher-tier equivalent covers it.
 function homeCarryNeed (name, amount, main, worn) {
@@ -97,4 +104,4 @@ function compactReserveKit (items = [], worn = []) {
   return combined(end, extraParts)
 }
 
-module.exports = { home, spare, spareCompact, end, nether, combined, compactReserveKit, matches, count, full, bare, workingPickTier, hasWorkingPick, homeCarryNeed }
+module.exports = { home, spare, spareCompact, end, endLight, countOrBetter, nether, combined, compactReserveKit, matches, count, full, bare, workingPickTier, hasWorkingPick, homeCarryNeed }

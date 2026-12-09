@@ -7,13 +7,19 @@ const { chestOf } = require('./house/house-spawn')
 const { inside, leaveHouse } = require('./house/house-exit')
 const { openDoor } = require('./house/house-door')
 const { nearby, recordStep, retrieve, returnAlongRoute, retreatFromFlyer, survey, findWart, reachable } = require('./dragon-nether-route')
-const { barterGoldGoal, pearlProgress, stepBarter } = require('./dragon-barter')
+const { barterGoldGoal, pearlProgress, stepBarter, MIN_GOLD_BATCH } = require('./dragon-barter')
 // A return through the nether gate can come out at another overworld gate (one the server made when the home gate
 // was out of its search range): that gate is recorded and accepts the return proof. Without it the probe trip never
 // certified and the Bot went in and out again (live 2026-12-07 00:56-01:11 JST, a new gate about 190 m from home).
 const { recordOverworldArrivalGate } = require('./dragon-nether-relink')
 const { staleLandmarks } = require('./goal/landmark-check')
 const { NETHER_FOOD_MIN } = require('./nether/nether-food')
+const { EYES_WANTED } = require('./stronghold/eye-plan')
+const { keepInventoryRule } = require('./keep-inventory')
+// The fire resistance brew is made when its nether wart is at hand or was seen; it is not searched for, and the plan
+// does not wait on it. Required, it stood between the first rods and the rest: a trip for wart that a fortress may
+// not have, then bottles, a stand and the brewing, for three potions of three minutes each.
+const BREW_GIVE_UP_MS = 30 * 60000
 
 const count = (ctx, name) => held(ctx, 'minecraft:' + name)
 const eyeBudget = ctx => count(ctx, 'ender_eye') + count(ctx, 'blaze_powder') + 2 * count(ctx, 'blaze_rod')
@@ -21,6 +27,11 @@ const potion = ctx => ctx.supplies.countPotion('fire_resistance')
 const effect = ctx => ctx.supplies.remainingEffect('fire_resistance')
 const safetyFood = ctx => (ctx.runtime.inventory()?.items ?? []).reduce((sum, i) => sum + (isSupportedFood(i.name, ctx.runtime.raw()) ? i.count : 0), 0)
 const stopped = reason => ({ done: false, phase: 'waiting', reason })
+// Gold for the barter that needs no mining: ingots and raw gold, carried or in a recorded chest.
+function goldAtHand (ctx) {
+  const { banked } = require('./nether/tunnel-pick-budget')
+  return ['gold_ingot', 'raw_gold'].reduce((sum, name) => sum + count(ctx, name) + banked(ctx.shared, name), 0)
+}
 
 function portalProof (record, raw, destination, arrivedGate = null) {
   const event = record.lastTransition, departure = record.nether.departure
@@ -180,20 +191,23 @@ async function hunt (ctx, n) {
   const needsWart = !n.brewed && !count(ctx, 'nether_wart')
   const needsCream = !n.brewed && !count(ctx, 'magma_cream') && !count(ctx, 'slime_ball')
   const cube = needsCream && enemies.find(a => a.entityType === 'minecraft:magma_cube')
-  const target = n.firstReturned && !n.brewed ? cube || (blaze?.distance < 8 && blaze) : blaze || cube
+  // The trip for the brew's ingredients is made only for wart that is carried or was seen (BREW_GIVE_UP_MS above).
+  const brewTrip = Boolean(n.firstReturned && !n.brewed && !n.brewGivenUp && (count(ctx, 'nether_wart') || n.wartBed))
+  const target = brewTrip ? cube || (blaze?.distance < 8 && blaze) : blaze || cube
   const resourcesReady = !needsWart && !needsCream
-  const bootstrap = !n.firstReturned
+  // The first two rods are carried home at once only where a death would lose them.
+  const bootstrap = !n.firstReturned && !keepInventoryRule(ctx)
   const sourceFound = Boolean(n.fortress || n.blazeSite)
-  const cargoReady = bootstrap ? count(ctx, 'blaze_rod') >= 2 && sourceFound : n.brewed ? eyeBudget(ctx) >= 20 && sourceFound : resourcesReady
+  const cargoReady = bootstrap ? count(ctx, 'blaze_rod') >= 2 && sourceFound : brewTrip ? resourcesReady : eyeBudget(ctx) >= EYES_WANTED && sourceFound
   if (cargoReady) {
-    n.returning = bootstrap ? 'first_rods' : n.brewed ? 'rods' : 'ingredients'
+    n.returning = bootstrap ? 'first_rods' : brewTrip ? 'ingredients' : 'rods'
     return pending('採取した素材を持って地上へ戻ります')
   }
   const missed = n.missedShot
   const occluded = missed?.id === target?.runtimeId && missed?.position && target?.position && distance(missed.position, target.position) < 1 && Date.now() < missed.until
   if (target && !occluded && target.distance <= 32) {
-    if (n.brewed && effect(ctx) < 20000) {
-      if (!potion(ctx)) { n.returning = 'supplies'; return pending('耐火の残量が少ないので帰還します') }
+    // A potion carried is drunk; none left is no reason to walk home (the plan does not wait on the brew).
+    if (potion(ctx) && effect(ctx) < 20000) {
       await ctx.supplies.drink('fire_resistance', { signal: ctx.signal })
       return pending('受信した耐火効果を確認しています')
     }
@@ -215,7 +229,7 @@ async function hunt (ctx, n) {
     const gathered = await ingredients(ctx, n, at)
     if (gathered) return gathered
   }
-  return survey(ctx, n, n.firstReturned && !n.brewed ? needsWart ? 'wart' : 'magma' : 'blaze')
+  return survey(ctx, n, brewTrip ? needsWart ? 'wart' : 'magma' : 'blaze')
 }
 
 async function exitHome (ctx) {
@@ -281,35 +295,57 @@ async function overworld (ctx, n) {
       ctx.shared.dragonGoldBoots = false
       return { done: true, reason: 'ネザーで交易できるピグリンが見つからなかったため、現世の洞窟探索へ切り替えます。' }
     }
-  } else if (n.roundTrip && n.brewed && n.fortressReturn && eyeBudget(ctx) >= 20) {
+    // Only gold that is carried or banked is bartered. A piglin gives pearls for about one ingot in fifteen, and the
+    // mine gave about one raw gold an hour (live 2026-12-09 03:14-10:28 JST, four for one pair of boots): mined for,
+    // a batch of forty-eight ingots stood days in front of a handful of pearls.
+    const gold = goldAtHand(ctx)
+    if (count(ctx, 'gold_ingot') < MIN_GOLD_BATCH && gold < MIN_GOLD_BATCH) {
+      delete n.barterGoal
+      n.barterExhausted = true
+      ctx.shared.dragonGoldBoots = false
+      ctx.log?.(`プレイヤーモード: 交易に使える金は手持ちと収納を合わせて ${gold} 個です（${MIN_GOLD_BATCH} 個未満）。金を掘りには行かず、エンダーマンからパールを集めます`)
+      return { done: true, reason: '交易に使える金が足りないため、エンダーマンからパールを集めます。' }
+    }
+  // Rods carried on the overworld are home, whichever way they came (a death under keepInventory brings them too).
+  } else if (n.roundTrip && eyeBudget(ctx) >= EYES_WANTED) {
     ctx.shared.dragonGoldBoots = false
-    return { done: true, reason: 'ネザー往復と、地上でアイ20個分のブレイズ素材を確認しました。' }
+    return { done: true, reason: `ネザー往復と、地上でアイ${EYES_WANTED}個分のブレイズ素材を確認しました。` }
   }
   const cooldown = await afterEntry(ctx, n, arrivedGate ?? n.homeGate, 'overworld')
   if (cooldown) return cooldown
   if (n.firstReturned) {
     const chest = ctx.shared.playerBase ?? (ctx.shared.playerHouse?.origin && chestOf(ctx.shared.playerHouse.origin))
-    if (!chest) return stopped('最初のロッドを預ける本拠点のチェストを確認しています')
-    if (!n.banked) {
+    // The first rods are banked only where a death would lose them; rods banked earlier stay for the brew.
+    const bankFirst = !n.banked && !n.brewed && !keepInventoryRule(ctx)
+    if (bankFirst) {
+      if (!chest) return stopped('最初のロッドを預ける本拠点のチェストを確認しています')
       if (!await approachHome(ctx, chest)) return pending('最初のロッドを本拠点へ運んでいます')
       const bank = await ctx.supplies.store(chest, 'blaze_rod', 2)
       if (bank.done) n.banked = true
       return pending(bank.reason)
     }
-    if (!potion(ctx)) {
+    if (!potion(ctx) && !n.brewGivenUp) {
       const ready = count(ctx, 'nether_wart') && (count(ctx, 'magma_cream') || count(ctx, 'slime_ball'))
-      if (n.brewed || n.brewing || ready) {
-        if (!n.brewed && !n.brewing) {
+      if (n.brewing || ready) {
+        if (!n.brewing && n.banked && !n.rodsBack) {
+          if (!chest) return stopped('醸造に使うロッドを預けた本拠点のチェストを確認しています')
           if (!await approachHome(ctx, chest)) return pending('醸造に使うロッドを受け取りに戻ります')
           const retrieved = await ctx.supplies.withdraw(chest, 'blaze_rod', 2)
-          if (retrieved.done) n.brewing = true
+          if (retrieved.done) { n.rodsBack = true; n.brewing = true; n.brewingSince = Date.now() }
           return pending(retrieved.reason)
+        }
+        if (!n.brewing || !n.brewingSince) { n.brewing = true; n.brewingSince = Date.now() }
+        // Every wait has an end: a brew that does not come (no bottle, no stand, wart gone) is let go, and the rods go on.
+        if (Date.now() - n.brewingSince > BREW_GIVE_UP_MS) {
+          n.brewing = false; n.brewGivenUp = true
+          ctx.log?.('プレイヤーモード: 耐火のポーションを 30 分作れなかったため、醸造を待たずにブレイズロッドを集めます')
+          return pending('耐火のポーションは作らずに進みます')
         }
         const brew = await ctx.supplies.brew('fire_resistance', { count: 3, signal: ctx.signal })
         if (!brew.done || !potion(ctx)) return pending(brew.reason)
       }
     }
-    if (potion(ctx)) { n.brewed = true; n.brewing = false }
+    if (potion(ctx)) { n.brewed = true; n.brewing = false; delete n.brewingSince }
   }
   const kit = await ctx.supplies.prepare('nether', { signal: ctx.signal })
   if (!kit.done) return pending(kit.reason, kit.result)
@@ -320,7 +356,7 @@ async function overworld (ctx, n) {
   }
   if (count(ctx, 'cobblestone') < 24 && !n.sheltered) { const got = await ctx.supplies.acquire('cobblestone', 24); return pending(got.reason, got.result) }
   if (n.barterGoal && typeof ctx.supplies?.acquire === 'function') {
-    const goldGoal = barterGoldGoal(Math.max(1, n.barterGoal - pearlProgress(ctx)))
+    const goldGoal = Math.min(barterGoldGoal(Math.max(1, n.barterGoal - pearlProgress(ctx))), Math.max(MIN_GOLD_BATCH, goldAtHand(ctx)))
     if (count(ctx, 'gold_ingot') < goldGoal) { const got = await ctx.supplies.acquire('gold_ingot', goldGoal); return pending(got.reason, got.result) }
   }
   if (inside(ctx.shared.playerHouse?.origin, ctx.getFeet())) return exitHome(ctx)

@@ -1,0 +1,58 @@
+'use strict'
+
+// The End's kit while the server keeps the inventory over a death (src/modes/keep-inventory.js): working iron or
+// better is enough, half the arrows, food and cobblestone lets the Bot go, and no kit waits for ever on a count that
+// does not rise. The diamond kit asks for twenty-nine diamonds and 128 arrows; the Bot was in iron after the kit lost
+// on 2026-12-06, and the rules that let the nether go in stood only in the nether's kit.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { createDragonSupplies } = require('../src/modes/dragon-supplies')
+const { countOrBetter } = require('../src/modes/dragon-supply-kit')
+
+const full = name => 'minecraft:' + name
+function supplies (bag, { keep = true, wornNames = ['iron_helmet', 'diamond_chestplate', 'iron_leggings', 'iron_boots'], now = null, shared = null } = {}) {
+  const items = bag.map(([name, count], slot) => ({ slot, name: full(name), count }))
+  const lines = [], asked = []
+  const ctx = { operations: { perception: { entities: () => [] } },
+    runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }),
+      host: () => ({ meta: { startGame: { gamerules: keep ? [{ name: 'keepinventory', value: true }] : [] } } }),
+      armor: () => ({ known: true, worn: wornNames.map(n => ({ name: full(n), count: 1 })) }) },
+    getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared: shared ?? { playerChestMemory: { seen: new Map() } }, ...(now ? { now } : {}),
+    memory: { early: {} }, log: line => lines.push(line), judge: { need: (name, have, target) => { asked.push([name, target]) } } }
+  return { s: createDragonSupplies(ctx), lines, asked }
+}
+const base = [['diamond_pickaxe', 1], ['iron_sword', 1], ['shield', 1], ['water_bucket', 1], ['bow', 1]]
+
+test('a better piece counts as the iron one', () => {
+  assert.equal(countOrBetter('iron_helmet', [{ name: full('diamond_helmet'), count: 1 }]), 1)
+  assert.equal(countOrBetter('shield', [{ name: full('diamond_helmet'), count: 1 }]), 0)
+})
+
+test('under keepInventory the End kit is done in iron with half the arrows, food and cobblestone', async () => {
+  const { s } = supplies([...base, ['cooked_beef', 16], ['arrow', 64], ['cobblestone', 64]])
+  const out = await s.prepare('end')
+  assert.equal(out.done, true, out.reason)
+})
+
+test('without the rule the End kit still asks for the diamond pieces', async () => {
+  const { s, asked } = supplies([...base, ['cooked_beef', 32], ['arrow', 128], ['cobblestone', 128]], { keep: false })
+  const out = await s.prepare('end').catch(error => ({ error }))
+  assert.notEqual(out.done, true)
+  assert.ok(asked.some(([name]) => /^diamond/.test(name)), JSON.stringify(asked))
+})
+
+test('arrows of the End kit that do not rise for ten minutes are not waited for above thirty-two, and are below', async () => {
+  let clock = 1000
+  const shared = { playerChestMemory: { seen: new Map() } }
+  const at = arrows => supplies([...base, ['cooked_beef', 32], ['arrow', arrows], ['cobblestone', 128]], { now: () => clock, shared })
+  assert.notEqual((await at(40).s.prepare('end').catch(error => ({ error }))).done, true, 'first look: arrows are made')
+  clock += 11 * 60000
+  const late = at(40), out = await late.s.prepare('end')
+  assert.equal(out.done, true, out.reason)
+  assert.ok(late.lines.some(line => /遠征用の arrow が 10 分増えない/.test(line)), late.lines.join('\n'))
+  const few = { playerChestMemory: { seen: new Map() } }
+  const low = arrows => supplies([...base, ['cooked_beef', 32], ['arrow', arrows], ['cobblestone', 128]], { now: () => clock, shared: few })
+  await low(10).s.prepare('end').catch(() => null)
+  clock += 11 * 60000
+  assert.notEqual((await low(10).s.prepare('end').catch(error => ({ error }))).done, true, 'ten arrows are not a fight')
+})

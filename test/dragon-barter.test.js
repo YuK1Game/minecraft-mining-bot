@@ -199,16 +199,27 @@ test('stepBarter marks barterExhausted and returns when no Piglin is found withi
 })
 
 test('stepNether acquires gold_ingot in overworld for barterGoal and completes when pearls reach target', async () => {
-  const { ctx, items, acquired } = makeNetherCtx({ dimension: 'overworld', cargo: { ender_pearl: 5 } })
+  const { ctx, items, acquired } = makeNetherCtx({ dimension: 'overworld', cargo: { ender_pearl: 5, raw_gold: 20 } })
   const res = await stepNether(ctx)
   assert.equal(res.done, false)
-  assert.deepEqual(acquired, [['gold_ingot', 48]])
+  assert.deepEqual(acquired, [['gold_ingot', 20]], 'the gold at hand is smelted, no more is asked of the mine')
 
   items.find(i => i.name === 'minecraft:ender_pearl').count = 20
   const done = await stepNether(ctx)
   assert.equal(done.done, true)
   assert.equal(ctx.memory.nether.barterGoal, undefined)
   assert.equal(ctx.shared.dragonGoldBoots, false)
+})
+
+// The mine gave about one raw gold an hour (live 2026-12-09 03:14-10:28 JST): gold is not mined for the barter.
+test('with no gold carried or banked the barter ends at once and the pearls come from endermen', async () => {
+  const { ctx, acquired } = makeNetherCtx({ dimension: 'overworld', cargo: { ender_pearl: 5, gold_ingot: 3 } })
+  const res = await stepNether(ctx)
+  assert.equal(res.done, true)
+  assert.match(res.reason, /エンダーマン/)
+  assert.deepEqual(acquired, [])
+  assert.equal(ctx.memory.nether.barterGoal, undefined)
+  assert.equal(ctx.memory.nether.barterExhausted, true)
 })
 
 test('stronghold prefers Nether Piglin bartering for pearls and falls back to cave Enderman hunt when exhausted', async () => {
@@ -236,7 +247,7 @@ test('stronghold prefers Nether Piglin bartering for pearls and falls back to ca
   }
   const routed = await makeJob(barterRecord).step(barterRecord)
   assert.equal(barterRecord.stage, 'nether')
-  assert.equal(barterRecord.nether.barterGoal, 20)
+  assert.equal(barterRecord.nether.barterGoal, require('../src/modes/stronghold/eye-plan').EYES_WANTED)
   assert.equal(barterRecord.stronghold.resumeSurface, true)
   assert.match(routed.reason, /ピグリン交易/)
 

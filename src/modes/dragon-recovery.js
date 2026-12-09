@@ -64,9 +64,7 @@ function emptyHanded (ctx, state) {
 const itemCount = (state, name) => (state.inventory?.items ?? []).filter(i => i.name === name).reduce((sum, i) => sum + i.count, 0)
 
 function keepInventoryEnabled (ctx, state, recovery = null) {
-  const rules = ctx.runtime?.host?.()?.meta?.startGame?.gamerules
-  if (Array.isArray(rules) && rules.some(r => String(r?.name ?? '').toLowerCase() === 'keepinventory' && r?.value === true)) return true
-  if (state?.gameRules?.keepinventory === true || state?.gameRules?.keepInventory === true) return true
+  if (require('./keep-inventory').keepInventoryRule(ctx, state)) return true
   // If the Bot carried valued gear before dying and still carries valued gear right after respawn, nothing dropped.
   if (recovery?.deathInventory?.valuedCount > 0 && state?.inventory?.known === true && !state.inventory.uncertain && !emptyHanded(ctx, state)) return true
   return false

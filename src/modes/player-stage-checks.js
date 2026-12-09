@@ -1,6 +1,7 @@
 'use strict'
 
 const { key, mineSteps } = require('./mining/mine-geometry')
+const { EYES_WANTED } = require('./stronghold/eye-plan')
 const { selectedLayer } = require('./mining/mine-layers')
 const { bare, count, home } = require('./dragon-supply-kit')
 const { reserveCounts } = require('./dragon-reserve-seen')
@@ -369,10 +370,10 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
       const brewed = Boolean(nether?.brewed || stage.reached)
       return [
         check('ネザー要塞またはブレイズの出現場所を発見', Boolean(nether?.fortress || nether?.blazeSite || stage.reached)),
-        check('最初のブレイズロッド 2 本を本拠点へ預ける', banked, banked ? '2 / 2 本' : fmtCount(known, rods, 2, '本')),
-        check('耐火醸造素材（ウォート 1・マグマクリーム/スライム 1）', brewed || (known && wart >= 1 && cream >= 1), brewed ? '確保済み' : known ? `ウォート${wart}/1・玉${cream}/1` : '受信待ち'),
-        check('耐火のポーションを確保（1 本以上・最大 3 本醸造）', brewed, brewed ? '確保済み' : known ? `${potions} / 1 本以上` : '受信待ち'),
-        check('アイ 20 個分のブレイズ素材（ロッド 10 本分）で帰還（達成で次へ）', stage.reached, stage.reached ? '20 / 20 個分' : fmtCount(known, budget, 20, '個分'))
+        // The brew is made when its wart is at hand and is not waited on (dragon-nether.js): shown only once it is under way.
+        ...(banked && !stage.reached ? [check('最初のブレイズロッド 2 本を本拠点へ預ける', true, '2 / 2 本')] : []),
+        ...(brewed || wart >= 1 || potions >= 1 ? [check('耐火のポーション（材料が手元にある時だけ醸造）', brewed, brewed ? '確保済み' : known ? `ウォート${wart}・玉${cream}・${potions} 本` : '受信待ち')] : []),
+        check(`アイ ${EYES_WANTED} 個分のブレイズ素材（ロッド ${Math.ceil(EYES_WANTED / 2)} 本分）で帰還（達成で次へ）`, stage.reached, stage.reached ? `${EYES_WANTED} / ${EYES_WANTED} 個分` : fmtCount(known, budget, EYES_WANTED, '個分'))
       ]
     }
     case 'stronghold': {
@@ -381,9 +382,9 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
       const beds = held(items, 'bed'), chests = held(items, 'chest')
       const iron = held(items, 'iron_ingot'), planks = held(items, 'planks'), tables = held(items, 'crafting_table')
       const arrows = held(items, 'arrow'), food = held(items, 'food'), cobble = held(items, 'cobblestone'), water = held(items, 'water_bucket')
-      const pearlSummary = gold > 0 ? `アイ ${eyes}/20（玉${pearls}・金${gold}）` : `アイ ${eyes}/20（玉${pearls}）`
+      const pearlSummary = gold > 0 ? `アイ ${eyes}/${EYES_WANTED}（玉${pearls}・金${gold}）` : `アイ ${eyes}/${EYES_WANTED}（玉${pearls}）`
       return [
-        check('エンダーアイを 20 個用意（ピグリン交易等でパール収集）', departed || (known && eyes >= 20), departed ? '20 / 20 個' : known ? pearlSummary : '受信待ち'),
+        check(`エンダーアイを ${EYES_WANTED} 個用意（エンダーマン・手持ちの金での交易でパール収集）`, departed || (known && eyes >= EYES_WANTED), departed ? `${EYES_WANTED} / ${EYES_WANTED} 個` : known ? pearlSummary : '受信待ち'),
         check('前哨用のベッド 1 個・チェスト 2 個を用意', departed || (known && beds >= 1 && chests >= 2), departed ? '準備済み' : known ? `ベッド${beds}/1・箱${chests}/2` : '受信待ち'),
         check('前哨予備の圧縮資材（鉄27・板材12・作業台1）', departed || Boolean(stronghold?.reserve) || (known && iron >= 27 && planks >= 12 && tables >= 1), departed || stronghold?.reserve ? '準備済み' : known ? `鉄${iron}/27・板${planks}/12・台${tables}/1` : '受信待ち'),
         check('地下要塞のポータル部屋を発見', Boolean(stronghold?.portal || stage.reached)),

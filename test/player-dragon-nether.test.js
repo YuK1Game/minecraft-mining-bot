@@ -70,14 +70,15 @@ test('remaining rods, powder and existing eyes are counted only after a confirme
   assert.equal(ctx.shared.dragonGoldBoots, false)
 })
 
-test('rod farming switches to a return trip when no fire resistance remains', async () => {
+// The plan does not wait on the brew: no potion left is no reason to walk home.
+test('rod farming goes on when no fire resistance remains', async () => {
   const ctx = fixture('nether', { blaze_rod: 1 })
   Object.assign(ctx.memory.nether, { firstReturned: true, brewed: true })
   const actors = ctx.runtime.host().entities
   actors.applyPacket('add_entity', { runtime_id: 45n, unique_id: 83n, entity_type: 'minecraft:blaze', position: { x: 8.5, y: 60, z: 0.5 } })
   assert.equal(actors.nearby(ctx.where(), { kind: 'all', radius: 40 })[0].entityType, 'minecraft:blaze')
   await stepNether(ctx)
-  assert.equal(ctx.memory.nether.returning, 'supplies')
+  assert.equal(ctx.memory.nether.returning ?? null, null)
 })
 
 test('a manually stopped expedition sends no navigation or item use', async () => {
@@ -268,4 +269,52 @@ test('inside the house with a gate known, the nether kit comes before the way ou
   ctx.supplies.prepare = async () => ({ done: false, reason: 'cobblestone を準備しています' })
   const result = await stepNether(ctx)
   assert.equal(result.reason, 'cobblestone を準備しています')
+})
+
+// The plan after 2026-12-09: the brew is not waited on, fourteen eyes are asked for (stronghold/eye-plan.js), and the
+// first two rods are carried home at once only where a death would lose them.
+test('under keepInventory two rods do not lead back; the rods for the eyes do', async () => {
+  const keep = ctx => { const host = ctx.runtime.host; ctx.runtime.host = () => ({ ...host(), meta: { startGame: { gamerules: [{ name: 'keepInventory', value: true }] } } }) }
+  const few = fixture('nether', { blaze_rod: 2 })
+  keep(few)
+  few.memory.nether.fortress = { x: 20, y: 60, z: 4 }
+  await stepNether(few)
+  assert.equal(few.memory.nether.returning ?? null, null)
+  const enough = fixture('nether', { blaze_rod: 7 })
+  keep(enough)
+  enough.memory.nether.fortress = { x: 20, y: 60, z: 4 }
+  await stepNether(enough)
+  assert.equal(enough.memory.nether.returning, 'rods')
+})
+
+test('after the first rods the rods go on without a trip for wart nobody has seen', async () => {
+  const ctx = fixture('nether', { blaze_rod: 7 })
+  Object.assign(ctx.memory.nether, { firstReturned: true, fortress: { x: 20, y: 60, z: 4 } })
+  await stepNether(ctx)
+  assert.equal(ctx.memory.nether.returning, 'rods', 'seven rods are fourteen eyes: home, with no brew made')
+  const seen = fixture('nether', { blaze_rod: 7, nether_wart: 1, magma_cream: 1 })
+  Object.assign(seen.memory.nether, { firstReturned: true, fortress: { x: 20, y: 60, z: 4 } })
+  await stepNether(seen)
+  assert.equal(seen.memory.nether.returning, 'ingredients', 'wart that is carried is still brought home for the brew')
+})
+
+test('rods for fourteen eyes carried on the overworld end the nether stage with no brew and no gate receipt', async () => {
+  const ctx = fixture('overworld', { blaze_rod: 7 })
+  const out = await stepNether(ctx)
+  assert.equal(out.done, true)
+  assert.equal(ctx.shared.dragonGoldBoots, false)
+  const short = fixture('overworld', { blaze_rod: 6 })
+  assert.notEqual((await stepNether(short)).done, true)
+})
+
+test('a brew that does not come within thirty minutes is let go', async () => {
+  const ctx = fixture('overworld', { blaze_rod: 2, nether_wart: 1, magma_cream: 1 })
+  const n = ctx.memory.nether, lines = []
+  Object.assign(n, { firstReturned: true, banked: true, rodsBack: true, brewing: true, brewingSince: Date.now() - 31 * 60000 })
+  ctx.log = line => lines.push(line)
+  ctx.supplies.brew = async () => { throw new Error('the brew is not tried again') }
+  await stepNether(ctx)
+  assert.equal(n.brewGivenUp, true)
+  assert.equal(n.brewing, false)
+  assert.match(lines.join('\n'), /醸造を待たずに/)
 })

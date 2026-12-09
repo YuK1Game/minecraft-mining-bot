@@ -5,31 +5,42 @@
 // The nether kit (dragon-supply-kit.js) asks only for gold boots; the iron helmet, chestplate and leggings were counted
 // as present at any durability. The Bot went in with head 140, chest 41, legs 26, gold boots 18 and died twice among
 // magma cubes and a ghast, health 19.6 -> 0 in seven seconds (live 2026-12-07 19:33 and 19:42 JST, legs 4 afterwards).
-// A worn piece below MIN_LEFT of its durability, or an empty slot, asks for one fresh iron piece in the bag; the worn
+// A worn piece (see MIN_LEFT and HARD_LEFT), or an empty slot, asks for one fresh iron piece in the bag; the worn
 // piece is used to the end (iron is spent, AGENTS.md) and dragon-wear.js puts the fresh one on when the slot empties.
 const MIN_LEFT = 0.4
+// Below MIN_LEFT a piece is replaced only from ingots already in the bag. The trip to the mine for the ingots waits
+// until HARD_LEFT: at 0.4 for every piece the Bot left for seven iron ingots with leggings at 70 of 225 while the
+// nether waited (live 2026-12-09 12:36-12:45 JST), and iron armour took 75 minutes of the seven hours of kit work
+// that morning; a pair of gold boots costs hours in the mine, and two fifths of each pair were never worn.
+const HARD_LEFT = 0.15
+const COST = { helmet: 5, chestplate: 8, leggings: 7, boots: 4 }
 const PIECES = ['helmet', 'chestplate', 'leggings']
 const SLOT = /_(helmet|chestplate|leggings|boots)$/
 const BETTER = /^minecraft:(?:iron|diamond|netherite)_/
 const GOLD_BOOTS = /^(?:minecraft:)?golden_boots$/
 
-const fresh = item => item?.durabilityKnown !== true || !Number.isFinite(item.maxDurability) || item.maxDurability <= 0 ||
-  item.durabilityRemaining / item.maxDurability >= MIN_LEFT
+const left = item => item?.durabilityKnown !== true || !Number.isFinite(item.maxDurability) || item.maxDurability <= 0
+  ? 1
+  : item.durabilityRemaining / item.maxDurability
+const fresh = item => left(item) >= MIN_LEFT
+const ingots = (carried, name) => carried.reduce((sum, item) => sum + (item?.name === 'minecraft:' + name && item.count > 0 ? item.count : 0), 0)
+// A slot is covered by a piece above MIN_LEFT, or by one above HARD_LEFT while its ingots are not in the bag.
+const covers = (item, carried, ingot, piece) => left(item) >= MIN_LEFT || left(item) >= HARD_LEFT && ingots(carried, ingot) < COST[piece]
 
-// The first iron piece to make: [name, 1] or null when every slot is covered.
+// The first piece to make: [name, 1] or null when every slot is covered.
 function armorWanted (worn = [], carried = []) {
   for (const piece of PIECES) {
     const on = worn.find(item => SLOT.exec(item?.name ?? '')?.[1] === piece)
-    if (on && BETTER.test(on.name) && fresh(on)) continue
+    if (on && BETTER.test(on.name) && covers(on, carried, 'iron_ingot', piece)) continue
     const spare = carried.some(item => item?.count > 0 && SLOT.exec(item.name ?? '')?.[1] === piece && BETTER.test(item.name) && fresh(item))
     if (!spare) return ['iron_' + piece, 1]
   }
   // The gold boots the nether wants (piglins leave a gold-shod Bot alone) wear out too: 4 of 91 were left on the way in
-  // and none in the bag (live 2026-12-09 03:05 JST). A pair below MIN_LEFT asks for a fresh pair in the bag.
+  // and none in the bag (live 2026-12-09 03:05 JST). A worn pair asks for a fresh pair in the bag.
   const boots = worn.find(item => SLOT.exec(item?.name ?? '')?.[1] === 'boots')
-  if (!(boots && GOLD_BOOTS.test(boots.name) && fresh(boots)) &&
+  if (!(boots && GOLD_BOOTS.test(boots.name) && covers(boots, carried, 'gold_ingot', 'boots')) &&
       !carried.some(item => item?.count > 0 && GOLD_BOOTS.test(item.name ?? '') && fresh(item))) return ['golden_boots', 1]
   return null
 }
 
-module.exports = { armorWanted, MIN_LEFT }
+module.exports = { armorWanted, MIN_LEFT, HARD_LEFT }

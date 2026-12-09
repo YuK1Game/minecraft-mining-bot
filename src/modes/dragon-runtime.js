@@ -142,8 +142,9 @@ function createDragonRuntime (ports) {
     // Reconcile any timed-out mine placement before heal/hungry/recovery too:
     // low-health heal and hungry paths can delegate into mine work and hit
     // MINE_ACTION_UNCONFIRMED forever if they return before reconcilePlacement
-    // runs (live 2026-11-27 19:27 JST, 2026-11-28 06:28 JST).
-    if (dim === 'overworld' && record.stage === 'early') {
+    // runs (live 2026-11-27 19:27 JST, 2026-11-28 06:28 JST). Every stage mines in the overworld (gold for the nether
+    // boots, diamonds for the End), so the stage is not asked.
+    if (dim === 'overworld') {
       const mineGoal = ['early.home_reserve', 'early.diamond', 'early.diamond_kit'].includes(ledger.goal()?.key)
       if (mineGoal || record.recovery || record.lootRecovery || mine?.pendingAction) {
         const reconciled = await ctx.minePorts?.reconcilePlacement?.()
@@ -353,7 +354,9 @@ function createDragonRuntime (ports) {
     const building = waterguardKeep(record?.early?.waterguard)
     const buildingOnly = Object.keys(building).length ? building : null
     const branch = record?.early?.mine?.branch, request = branch?.request
-    if (record?.stage !== 'early' || !request || branch.retiring ||
+    // The ore a later stage asked the mine for is kept as well (raw gold for the nether boots was banked by a
+    // deposit while the boots waited on it, live 2026-12-08 17:16-17:27 JST): the stage is not asked.
+    if (!request || branch.retiring ||
       !sameWorld(branch.plan?.scope, mineWorldScope(runtime.mineState?.() ?? raw()))) return buildingOnly
     const needOre = request.delivered !== true && held(inventory, request.resource) < request.targetHeld
     const producingReserve = request.delivered !== true && request.requester === 'home_reserve' && record.early.reserveReady !== true

@@ -133,3 +133,16 @@ test('raw meat is kept with the food when the bag is relieved, and only what is 
   const many = { known: true, items: [row(0, 'mutton', 30), row(1, 'porkchop', 9)] }
   assert.deepEqual(capacityCargo(many, {}).map(item => [item.name, item.count]), [['minecraft:porkchop', 7]], 'over 32 the rest is banked')
 })
+
+test('the ore a later stage asked the mine for is kept as well (raw gold for the nether boots)', async t => {
+  const w = createMineWorld(t), raw = () => ({ ...w.raw, position: w.feet() })
+  const seed = createDragonState({ root: w.ctx.root, shared: {}, getState: raw, getLife: () => w.raw.lifecycle, getWorldId: () => 1 })
+  const record = seed.record()
+  record.stage = 'nether'
+  w.branch.request = { resource: 'raw_gold', targetHeld: 4, requester: 'nether', layer: 'upper' }
+  Object.assign(record.early, { mine: { branch: w.branch } })
+  assert.equal(await seed.save(record), true)
+  const rt = createDragonRuntime({ root: w.ctx.root, shared: {}, getBlock: w.getBlock, active: () => true,
+    runtime: { ...w.ctx.runtime, raw, host: () => ({ getLife: () => w.raw.lifecycle, meta: { startGame: { seed: 1 } } }) } })
+  assert.equal(rt.mineKeep(w.inv)?.raw_gold, 4, 'the stage is not asked: a deposit must not bank the gold the boots wait on')
+})

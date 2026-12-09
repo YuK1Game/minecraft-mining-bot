@@ -183,9 +183,9 @@ test('stage details list exact transition item requirements and live received co
   assert.equal(nether.checks.find(c => c.label.includes('黒曜石')).value, '3 / 10 個')
 
   const rods = viewStages.find(s => s.id === 'rods')
-  assert.equal(rods.checks.find(c => c.label.includes('アイ 20 個分')).value, '6 / 20 個分')
+  assert.equal(rods.checks.find(c => c.label.includes('アイ 14 個分')).value, '6 / 14 個分')
 
   const stronghold = viewStages.find(s => s.id === 'stronghold')
-  assert.equal(stronghold.checks[0].value, 'アイ 0/20（玉7）')
+  assert.equal(stronghold.checks[0].value, 'アイ 0/14（玉7）')
   assert.equal(stronghold.checks.find(c => c.label.includes('前哨予備の圧縮資材')).value, '鉄4/27・板0/12・台0/1')
 })

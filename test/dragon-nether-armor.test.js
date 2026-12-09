@@ -39,3 +39,17 @@ test('worn-out gold boots ask for a fresh pair; a fresh pair in the bag covers t
   assert.equal(armorWanted([...iron, piece('golden_boots', 4, 91)], [piece('golden_boots', 91, 91)]), null)
   assert.equal(armorWanted([...iron, piece('golden_boots', 80, 91)], []), null)
 })
+
+// Live 2026-12-09 12:36 JST: leggings 70/225 sent the Bot for seven iron ingots while the nether waited.
+test('a piece between the two lines is replaced only from ingots already in the bag', () => {
+  const ingot = (name, count) => ({ name: 'minecraft:' + name, count })
+  const worn = [piece('iron_helmet', 160, 165), piece('iron_chestplate', 237, 240), piece('iron_leggings', 70, 225), piece('golden_boots', 30, 91)]
+  assert.equal(armorWanted(worn, []), null, 'no trip to the mine for a piece that still holds')
+  assert.equal(armorWanted(worn, [ingot('iron_ingot', 6)]), null)
+  assert.deepEqual(armorWanted(worn, [ingot('iron_ingot', 7)]), ['iron_leggings', 1])
+  assert.deepEqual(armorWanted(worn, [ingot('gold_ingot', 4)]), ['golden_boots', 1])
+  worn[2] = piece('iron_leggings', 30, 225)
+  assert.deepEqual(armorWanted(worn, []), ['iron_leggings', 1], 'below the hard line the trip is made')
+  worn[2] = piece('iron_leggings', 200, 225); worn[3] = piece('golden_boots', 12, 91)
+  assert.deepEqual(armorWanted(worn, []), ['golden_boots', 1])
+})

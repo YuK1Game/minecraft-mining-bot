@@ -7,8 +7,9 @@ const { createContainerPorts } = require('./return/container-ports')
 const { approach, findCells, inView, collect, collectSafeNearbyDiamond, SOURCES, MOBS } = require('./dragon-supply-gather')
 const { createDragonBrewing } = require('./dragon-brew')
 const TOPPED = new Set(['arrow', 'food', 'cobblestone'])
+const OTHER_KIT_FLOOR = { arrow: 32, food: 8, cobblestone: 32 }
 const { NETHER_FOOD_ENTER } = require('./nether/nether-food')
-const { home, end, nether, spare, combined, compactReserveKit, matches, count, full, bare, homeCarryNeed, hasWorkingPick } = require('./dragon-supply-kit')
+const { home, end, endLight, countOrBetter, nether, spare, combined, compactReserveKit, matches, count, full, bare, homeCarryNeed, hasWorkingPick } = require('./dragon-supply-kit')
 const { provisionFood } = require('./dragon-early-food')
 const { placeStation } = require('./station-room')
 const { homeFurnace } = require('./station-yard')
@@ -810,7 +811,8 @@ function createDragonSupplies (ctx) {
     const kit = kind === 'nether' ? nether
       : kind === 'reserve-end' ? combined(end, spare)
         : kind === 'reserve-end-compact' ? compactReserveKit(rows(), worn())
-          : end
+          : require('./keep-inventory').keepInventoryRule(ctx) ? endLight : end
+    const tiered = kit === endLight
     // Consumables of a kit that was once complete are topped up only below three quarters: arrows spent on a zombie
     // or two between the rounds sent the Bot back for one more feather instead of into the nether (live 2026-12-07
     // 03:21-03:48 JST, arrows 27-31 of 32, nether entry never reached).
@@ -839,7 +841,7 @@ function createDragonSupplies (ctx) {
       }
     }
     for (const [name, need] of kit) {
-      const equipped = count(name, worn()), carried = held(name)
+      const equipped = tiered ? countOrBetter(name, worn()) : count(name, worn()), carried = tiered ? countOrBetter(name, rows()) : held(name)
       if (equipped + carried >= need) continue
       // Below the line the kit sends the Bot in at (a margin over the hunt's turn-back line), no rule below lets the food go
       // (nether/nether-food.js).
@@ -849,7 +851,9 @@ function createDragonSupplies (ctx) {
       // sent the Bot walking the surface for one flint (live 2026-12-07 17:27-17:32 JST, arrow 28/32 ← flint 0/1), and
       // the food went 14 → 18 of 32 in twenty minutes of missed hunts (17:44-18:03 JST) with the gate waiting. The
       // nether hunt turns back on its own when the food runs low (dragon-nether.js `hunt`).
-      if (kind === 'nether' && TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.5)) continue
+      // The same half is enough for every kit since 2026-12-09: the End's 128 arrows are thirty-two flint and thirty-two
+      // feathers, and the rule that let the nether go in stood only in the nether's kit.
+      if (TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.5)) continue
       // A kit accepted once is not taken back for what the walk to its use spent: at a quarter it still goes in. The
       // nether kit was accepted with 17 arrows, zombies on the way to the gate took six, and at 9 m from the gate the
       // Bot turned back 191 m for feathers (live 2026-12-08 03:42 JST, arrow 11/32 ← feather 0/6); each walk spends
@@ -863,6 +867,9 @@ function createDragonSupplies (ctx) {
       // carried. Chickens out of reach and skeletons on the way spent the arrows faster than they were made (live
       // 2026-12-08 10:38-11:02 JST, arrow 8 → 1 of 32 ← feather 0/7, the goal 25 minutes without progress).
       if (kind === 'nether' && TOPPED.has(name) && toppingStalled(name, equipped + carried)) { saidOnce(`ネザー用の ${name} が ${Math.round(TOPUP_STALL_MS / 60000)} 分増えないため、今ある ${equipped + carried} 個で進みます。`); continue }
+      // The other kits are not waited on for ever either, above a floor the End's fight cannot do without (the bow
+      // answers the crystals and the dragon in flight, dragon-end.js).
+      if (kind !== 'nether' && TOPPED.has(name) && equipped + carried >= (OTHER_KIT_FLOOR[name] ?? 0) && toppingStalled(kind + ':' + name, equipped + carried)) { saidOnce(`遠征用の ${name} が ${Math.round(TOPUP_STALL_MS / 60000)} 分増えないため、今ある ${equipped + carried} 個で進みます。`); continue }
       delete filled[kind]
       return { ...await acquire(name, need - equipped), done: false }
     }

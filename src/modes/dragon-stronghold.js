@@ -5,6 +5,8 @@ const { walkableCells } = require('./player-drops')
 const { stands, clearLine } = require('./house/house-steps')
 const { createHousePorts } = require('./house/house-ports')
 const { bedStands } = require('./house/house-spawn')
+const { EYES_WANTED, EYES_TO_THROW } = require('./stronghold/eye-plan')
+const { keepInventoryRule } = require('./keep-inventory')
 const { active, air, cell, center, digStep, dir, distance, flat, floor, frames, intersection, localSurvey, miningTarget, navigate, read, standsAround } = require('./dragon-stronghold-navigation')
 
 const EYE = 'minecraft:ender_eye', PEARL = 'minecraft:ender_pearl', ROD = 'minecraft:blaze_rod', POWDER = 'minecraft:blaze_powder'
@@ -305,15 +307,20 @@ function createDragonStronghold (ctx) {
     const inv = inventory()
     if (runtime.raw().dimension !== 'overworld' || cancelled() || inv?.known !== true || inv.uncertain || !getFeet()) return waiting('現世の位置・持ち物の受信を待っています。')
     if (!s.departed) {
-      const made = await makeEyes(record, 20, signal)
+      const made = await makeEyes(record, EYES_WANTED, signal)
       if (made) return made
-      for (const [name, need] of [['minecraft:bed', 1], ['minecraft:chest', 2]]) if (count(name) < need) { const got = await supplies.acquire(name, need); return working(got.reason, got.result) }
+      // The spare kit and its chest at the outpost are for a death that loses the kit: while the server keeps the
+      // inventory (keep-inventory.js) neither is made, and the bed alone brings the Bot back to the portal.
+      const keep = keepInventoryRule(ctx)
+      for (const [name, need] of [['minecraft:bed', 1], ...(keep ? [] : [['minecraft:chest', 2]])]) if (count(name) < need) { const got = await supplies.acquire(name, need); return working(got.reason, got.result) }
       const combat = await supplies.prepare('end')
       if (!combat.done) return working(combat.reason, combat.result)
-      const spare = await supplies.prepare('reserve-end-compact')
-      if (!spare.done) return working(spare.reason, spare.result)
+      if (!keep) {
+        const spare = await supplies.prepare('reserve-end-compact')
+        if (!spare.done) return working(spare.reason, spare.result)
+      }
       s.departed = true
-      return working('アイ20個・ベッド・ラージチェストの材料・戦闘装備と前哨予備のクラフト資材をそろえました。')
+      return working(keep ? `アイ${EYES_WANTED}個・ベッド・戦闘装備をそろえました。` : `アイ${EYES_WANTED}個・ベッド・ラージチェストの材料・戦闘装備と前哨予備のクラフト資材をそろえました。`)
     }
     if (operations.quarry.travelStatus().busy) return working('記録した目的地まで地上を移動しています。')
     if (s.resumeSurface && s.surface) {
@@ -321,8 +328,8 @@ function createDragonStronghold (ctx) {
       s.resumeSurface = false
     }
     if (!s.portal && !s.surface) {
-      if (count(EYE) <= 12) {
-        const made = await makeEyes(record, 16, signal)
+      if (count(EYE) < EYES_TO_THROW) {
+        const made = await makeEyes(record, EYES_TO_THROW + 2, signal)
         if (made) return made
       }
       if (ctx.climbUp && underCover(getBlock, ctx.where())) { await ctx.climbUp(cancelled); return working('投げたアイと進行方向を確認できる地上へ出ます。') }
@@ -351,14 +358,15 @@ function createDragonStronghold (ctx) {
     }
     const bed = await prepareBed(s)
     if (bed) return bed
-    if (!s.outpostChest || read(getBlock, s.outpostChest)?.known === true && read(getBlock, s.outpostChest).name !== 'minecraft:chest') {
+    const spareKit = !keepInventoryRule(ctx)
+    if (spareKit && (!s.outpostChest || read(getBlock, s.outpostChest)?.known === true && read(getBlock, s.outpostChest).name !== 'minecraft:chest')) {
       const choices = bedStands(getBlock, s.bed)
       if (distance(getFeet(), center(s.bed)) > 3.5 && choices[0]) { await hands.walk(choices[0]); return working('ベッド脇の備蓄場所へ移動します。') }
       const p = await ctx.storage.chest({ aborted: cancelled, avoid: [s.bed, ...frames(s.portal)] })
       if (p) { s.outpostChest = p; s.reserve = false }
       return working('前哨ラージチェストを設置し、54枠の受信を確認します。')
     }
-    if (!s.reserve) {
+    if (spareKit && !s.reserve) {
       const result = await supplies.reserve(s.outpostChest, { mode: 'stock', kit: 'end', aborted: cancelled, signal })
       if (result.done) s.reserve = true
       if (!result.done && result.missing && !cancelled()) { const got = await supplies.acquire(result.missing.name, result.missing.count); return working(got.reason, got.result) }
