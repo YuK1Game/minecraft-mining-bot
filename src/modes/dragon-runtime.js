@@ -246,7 +246,8 @@ function createDragonRuntime (ports) {
     }
     const buildHeld = ports.threatened() && require('./dragon-threat-wait').threatWait(shared, 'waterguard', { fighting: runtime.combatOwns?.() === true || Date.now() - Number(shared.travelLastDamageAt ?? 0) < 10000, slot: 'dragonBuildWait' })
     if (dim === 'overworld' && shared.waterguardAutoBuild === true && !buildHeld) {
-      const building = await require('./house/waterguard-runtime').runWaterguard(ctx)
+      // On the walk to the gate with the nether kit accepted, the build does not call the Bot back (nether/kit-commit.js).
+      const building = await require('./house/waterguard-runtime').runWaterguard(ctx, require('./nether/kit-commit').buildOptions(shared))
       if (building) return building
     }
     const currentGoal = ledger.goal()

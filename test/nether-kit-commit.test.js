@@ -139,3 +139,29 @@ test('without keepInventory a broken piece is waited for as before', async () =>
   assert.notEqual((await late.prepare()).done, true)
   assert.ok(late.asked.includes('iron_helmet'))
 })
+
+// Live 2026-12-09 20:11:50 JST: 93 m from the gate, eight minutes after the kit was accepted, a hot reload made the
+// step decide again; a creeper's hole at the base had made its repair the forced work and 「施工の続きへ戻っています」
+// walked the Bot 100 m back to the house.
+test('with the kit committed the base\'s build is asked for a flooding leak at home only, and that never calls the Bot back', async () => {
+  const { commit, release, buildOptions, COMMIT_MS } = require('../src/modes/nether/kit-commit')
+  const { runWaterguard } = require('../src/modes/house/waterguard-runtime')
+  const shared = { waterguardAutoBuild: true }
+  let t = 1e9
+  assert.deepEqual(buildOptions(shared, t), {}, 'no kit accepted: the build as before')
+  commit(shared, t)
+  assert.deepEqual(buildOptions(shared, t += 8 * 60000), { urgentLeakOnly: true })
+  // The build's own rule for that request: away from the plot it is nothing, whatever stands open at the base.
+  const origin = { x: 15334, y: 79, z: 11507 }
+  const ctx = {
+    shared, cancelled: () => false, runtime: { raw: () => ({ dimension: 'overworld' }) },
+    memory: { early: { waterguard: { origin, operational: true, done: true } } },
+    getFeet: () => ({ x: 15395.5, y: 70, z: 11590.5 }),
+    travelTo: () => assert.fail('a trip home was asked for')
+  }
+  assert.equal(await runWaterguard(ctx, buildOptions(shared, t)), null)
+  assert.deepEqual(buildOptions(shared, t += COMMIT_MS), {}, 'the commit ran out')
+  commit(shared, t)
+  release(shared)
+  assert.deepEqual(buildOptions(shared, t), {}, 'through the gate')
+})

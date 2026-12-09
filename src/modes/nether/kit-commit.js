@@ -30,4 +30,11 @@ function committed (shared, now = Date.now()) {
 
 const release = shared => { if (shared) delete shared.netherKitCommit }
 
-module.exports = { commit, committed, release, COMMIT_MS }
+// What the base's build may do while the kit is committed (dragon-runtime.js hands this to runWaterguard in
+// house/waterguard-runtime.js): a flooding leak where the Bot stands at home, nothing that calls it back. Live
+// 2026-12-09 20:11:50 JST, 93 m from the gate eight minutes after 「ネザー用の装備がそろったため出発します」: the step
+// decided again after a hot reload, a hole a creeper left at the base (20:03) made its repair the forced work, and
+// 「施工の続きへ戻っています」 walked the Bot 100 m back to the house. The repair waits for the next time at home.
+const buildOptions = (shared, now = Date.now()) => committed(shared, now) ? { urgentLeakOnly: true } : {}
+
+module.exports = { commit, committed, release, buildOptions, COMMIT_MS }
