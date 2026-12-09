@@ -14,7 +14,7 @@ const key=p=>`${p.x},${p.y},${p.z}`
 const block=(name,properties={})=>({known:true,name:'minecraft:'+name,boundingBox:/^(?:air|torch|ladder)$/.test(name)?'empty':'block',properties,extra:[]})
 
 function createMineWorld(t,{extraChestPairs=[]}={}){
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'branch-execution-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'branch-execution-'));t.after(()=>fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
   const plan=createMineGeometry({scope:{profile:'test',realmId:'r',dimension:'overworld'},anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:66,lowerY:60,width:12,length:12})
   const overrides=new Map(),digs=[],places=[],walks=[],climbs=[],saved=[],lines=[],opened=[],boxes=new Map()
   let clock=1000,revision=1,stopped=false,proof=true,receive=true,onMine=null

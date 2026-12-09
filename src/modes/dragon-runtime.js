@@ -119,6 +119,11 @@ function createDragonRuntime (ports) {
     // In the Nether too: there the fortress tunnel's every dig was refused 「持ち物が満杯です。」 with 113 basalt and 32
     // netherrack in the bag, and the tunnel turned between four dead ends 99 times in six minutes (live 2026-12-08
     // 22:47-22:49 JST, (1934, 91, 1477)). Outside the overworld no side is dug to throw from (lava lies behind rock).
+    // At the nether stage the bag keeps room for the tunnel's kit, wherever the Bot stands (nether/trip-room.js).
+    if (dim === 'overworld' && record.stage === 'nether' && ctx.drop && !carryingMigration && !inMine && !recoverHealth && !ports.threatened()) {
+      const room = await require('./nether/trip-room').makeRoom(ctx, { goalKey: ledger.goal()?.key, dig: require('./discard-dig').discardDigger(ctx), seal: require('./discard-dig').discardSealer(ctx) })
+      if (room) { judge('pack', 'ネザーへ持って行く道具の枠を空けます', room.reason); return room }
+    }
     if ((dim === 'overworld' || dim === 'nether') && ctx.drop && !carryingMigration && !ports.threatened() && packed(shared.inventoryUncertain ? null : runtime.inventory())) {
       const sideDig = dim === 'overworld'
       const freed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: keepForPack, log: ctx.log, dig: sideDig ? require('./discard-dig').discardDigger(ctx) : null, seal: sideDig ? require('./discard-dig').discardSealer(ctx) : null })

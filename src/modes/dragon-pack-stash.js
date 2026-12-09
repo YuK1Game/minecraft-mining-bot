@@ -162,6 +162,8 @@ function stageKeep (ctx, goalKey) {
     // The stone pickaxes made for the tunnel to the fortress stay in the bag (nether/tunnel-pick-budget.js).
     const tunnelPicks = require('./nether/tunnel-pick-budget').stoneKept(record.nether)
     if (tunnelPicks > 0) out.stone_pickaxe = Math.max(out.stone_pickaxe ?? 0, tunnelPicks)
+    // The bed for the overworld gate is carried until it stands there (nether/gate-bed.js).
+    if (!record.nether?.gateBed?.bed) out.bed = Math.max(out.bed ?? 0, 1)
     if (stage === 'nether') {
       out.gold_ingot = Math.max(out.gold_ingot ?? 0, 64)
       out.nether_wart = Math.max(out.nether_wart ?? 0, 64)

@@ -16,7 +16,7 @@ const turns = async n => { for (let i = 0; i < n; i++) await new Promise(resolve
 // more: further ports of the runtime itself (the long trip, the nearest hostile).
 async function createWorld (t, { items = [PICK], step = async () => ({ done: false, reason: 'iron_helmet を準備しています（0/2）。' }), live = () => ({}), ports = () => ({}), getBlock = () => ({ known: false }), more = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dragon-goal-'))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
   const w = { root, at: 1e9, lines: [], life: 'a/0', step, calls: 0, hung: false, shared: null, rt: null, worn: [],
     raw: { profile: 'bot', realm: { id: 'r' }, connectionId: 'a', startedAt: 't', dimension: 'overworld', health: 20, phase: 'spawned', lifecycle: { deathId: 0 },
       position: { x: 0.5, y: 70, z: 0.5 }, inventory: { known: true, items: items.map(item => ({ ...item })) } } }

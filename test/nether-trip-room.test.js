@@ -1,0 +1,77 @@
+'use strict'
+
+// Room in the bag for the nether trip (src/modes/nether/trip-room.js).
+// Live 2026-12-09 21:22 JST, by the pond 60 m from the house: 36/36 slots, the bag below. Six more stone pickaxes
+// were wanted (「stone_pickaxe を準備しています（4/5）」), none of the stacks was rubble, the stash's chest was at home.
+// Real: trip-room.js, the stash's choice of stacks (dragon-pack-stash.js), the throw with its walk off and back
+// (player-discard.js). Stand-in: the bag, the feet, a walk that arrives, a drop the server answers.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { makeRoom, spare, FREE } = require('../src/modes/nether/trip-room')
+
+const LIVE = 'stone_pickaxe 1 130,iron_ingot 1,cooked_salmon 2,stone_pickaxe 1 131,cooked_cod 12,fishing_rod 1,stone_sword 1 83,magma_cream 1,diamond_pickaxe 1 287,bow 1,gunpowder 2,cobblestone 34,obsidian 2,stone_pickaxe 1 130,glass_bottle 2,brown_mushroom 3,cobblestone 58,light_gray_wool 1,mutton 2,beef 1,stone_pickaxe 1 130,stick 2,pufferfish 1,water_bucket 1,leather 1,oak_log 3,flint_and_steel 1,torch 9,dirt 64,cod 2,leather_boots 1,apple 1,crafting_table 1,rotten_flesh 4,tropical_fish 1,magma_cream 64'
+const MAX = { stone_pickaxe: 131, diamond_pickaxe: 1561, stone_sword: 131 }
+const liveBag = () => LIVE.split(',').map((text, slot) => { const [name, count, left] = text.split(' '); return { slot, name: 'minecraft:' + name, count: +count, ...(left ? { durabilityKnown: true, durabilityRemaining: +left, maxDurability: MAX[name], durabilityUsed: MAX[name] - left } : {}) } })
+
+function scene ({ items = liveBag(), feet = { x: 15368.9, y: 62, z: 11573.6 }, stage = 'nether', dimension = 'overworld', spot = true } = {}) {
+  const clock = { t: 1e9 }, lines = [], thrown = []
+  const bag = { known: true, items }
+  const state = { feet: { ...feet } }
+  const shared = { playerHouse: { origin: { x: 15334, y: 79, z: 11505 } } }
+  const ctx = {
+    shared, now: () => clock.t, log: line => lines.push(line), getFeet: () => state.feet, cancelled: () => false,
+    memory: { stage, nether: { gate: { x: 1932, y: 73, z: 1456 }, fortressGuess: { x: 1960, z: 2104 } }, early: {} },
+    runtime: { raw: () => ({ dimension }), inventory: () => bag, armor: () => ({ known: true, worn: [] }) },
+    cells: () => new Map(spot ? [['a', { x: Math.floor(state.feet.x) + 4, y: state.feet.y, z: Math.floor(state.feet.z) }]] : []),
+    walk: async to => { state.feet = { x: to.x, y: to.y, z: to.z }; return true },
+    drop: async (slot, count) => { const row = bag.items.find(item => item.slot === slot); thrown.push(row.name.replace('minecraft:', '')); bag.items = bag.items.filter(item => item.slot !== slot); return { phase: 'completed', count } },
+    hands: { why: () => null }
+  }
+  return { ctx, shared, bag, lines, thrown, clock, state }
+}
+const used = s => new Set(s.bag.items.map(item => item.slot)).size
+
+test('the live bag of 36 stacks: away from the house the odds and ends are thrown until eight slots are free', async () => {
+  const s = scene()
+  assert.equal(used(s), 36)
+  const out = await makeRoom(s.ctx)
+  assert.equal(out?.phase, 'waiting', s.lines.join('\n'))
+  assert.ok(used(s) <= 36 - FREE + 1, `slots taken after the throw: ${used(s)} (${s.thrown.join(', ')})`)
+  for (const kept of ['stone_pickaxe', 'diamond_pickaxe', 'stone_sword', 'bow', 'cooked_cod', 'cooked_salmon', 'cobblestone', 'crafting_table', 'flint_and_steel', 'torch', 'oak_log', 'stick', 'fishing_rod', 'iron_ingot', 'beef', 'cod', 'mutton', 'apple', 'water_bucket', 'obsidian']) {
+    assert.equal(s.thrown.includes(kept), false, `${kept} is not thrown`)
+  }
+  assert.equal(s.bag.items.filter(item => item.name === 'minecraft:stone_pickaxe').length, 4)
+  for (const gone of ['rotten_flesh', 'pufferfish', 'tropical_fish', 'leather', 'dirt', 'gunpowder', 'brown_mushroom', 'light_gray_wool']) assert.ok(s.thrown.includes(gone), `${gone} goes: ${s.thrown.join(', ')}`)
+  assert.equal(s.bag.items.some(item => item.name === 'minecraft:magma_cream' && item.count === 64), true, 'the stack the brew keeps stays')
+  assert.ok(s.lines.some(line => /ネザーへ持って行く道具の枠を空けるため（36\/36 枠/.test(line)), s.lines.join('\n'))
+  // With room in the bag nothing more goes.
+  s.clock.t += 10 * 60000
+  assert.equal(await makeRoom(s.ctx), null)
+})
+
+test('with eight slots free, at another stage, in the nether: nothing is thrown', async () => {
+  const roomy = scene({ items: liveBag().slice(0, 28) })
+  assert.equal(await makeRoom(roomy.ctx), null)
+  assert.equal(roomy.thrown.length, 0)
+  for (const other of [scene({ stage: 'early' }), scene({ dimension: 'nether' })]) { assert.equal(await makeRoom(other.ctx), null); assert.equal(other.thrown.length, 0) }
+})
+
+test('by the house the stash is asked instead of a throw; with nowhere to throw from the look rests a minute', async () => {
+  const home = scene({ feet: { x: 15345.5, y: 79, z: 11520.5 } })
+  assert.equal(await makeRoom(home.ctx), null)
+  assert.equal(home.thrown.length, 0)
+  assert.equal(home.shared.dragonStashPending, true)
+  // In water: no cell 3-6 m off to throw from.
+  const pond = scene({ spot: false })
+  assert.equal(await makeRoom(pond.ctx), null)
+  assert.equal(pond.thrown.length, 0)
+  assert.ok(pond.shared.tripRoomAt > pond.clock.t)
+  assert.ok(pond.lines.some(line => /捨てる場所がありません/.test(line)), pond.lines.join('\n'))
+})
+
+test('what the active supply asks for is not spare: wool while a bed is being made', () => {
+  const s = scene()
+  assert.ok(spare(s.ctx, s.bag).some(stack => stack.name === 'minecraft:light_gray_wool'))
+  s.shared.activeSupply = { name: 'bed', target: 1, at: s.clock.t }
+  assert.equal(spare(s.ctx, s.bag).some(stack => stack.name === 'minecraft:light_gray_wool'), false)
+})

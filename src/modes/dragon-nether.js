@@ -383,8 +383,16 @@ async function overworld (ctx, n) {
     const goldGoal = Math.min(barterGoldGoal(Math.max(1, n.barterGoal - pearlProgress(ctx))), Math.max(MIN_GOLD_BATCH, goldAtHand(ctx)))
     if (count(ctx, 'gold_ingot') < goldGoal) { const got = await ctx.supplies.acquire('gold_ingot', goldGoal); return pending(got.reason, got.result) }
   }
+  // Under keepInventory a bed by the gate is where the Bot wakes after a death in the nether (nether/gate-bed.js): made
+  // at home from wool at hand, set down and used within sight of the gate. Without one the trip goes on as before.
+  const gateBed = require('./nether/gate-bed')
+  const bedMade = await gateBed.carry(ctx, n)
+  if (bedMade) return bedMade
   if (inside(ctx.shared.playerHouse?.origin, ctx.getFeet())) return exitHome(ctx)
-  return cross(ctx, entryGate(ctx, n), 'nether')
+  const gate = entryGate(ctx, n)
+  const bedSet = await gateBed.place(ctx, n, gate)
+  if (bedSet) return bedSet
+  return cross(ctx, gate, 'nether')
 }
 
 async function stepNether (ctx) {

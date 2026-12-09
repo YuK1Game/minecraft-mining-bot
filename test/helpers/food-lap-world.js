@@ -27,7 +27,7 @@ const total = (rows, test) => rows.reduce((sum, row) => sum + (row?.name && test
 // is complete in both. rubble: the chest's other slots are full of stone. animals: [{ at: { x, z } (metres from the porch), drops }].
 async function createFoodLap (t, { chestFood = 7, chestFoodName = 'cooked_beef', rubble = false, handFood = 8, fuel = 4, animals = [{ at: { x: 30, z: 40 }, drops: 2 }] } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'food-lap-'))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
   const world = createHouseWorld()
   const chest = chestOf(ORIGIN)
   const kit = home.filter(([name]) => name !== 'food')
