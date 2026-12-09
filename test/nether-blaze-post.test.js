@@ -22,32 +22,32 @@ function world ({ open = [], set = [] } = {}) {
   return { blocks, getBlock }
 }
 
-// The Bot's ports as the post uses them: the walk, the lid's mining and placing, the pillar step, the long trip's pit.
+// The Bot's ports as the post uses them: the walk, the descent, the lid's mining and placing, the pillar step.
 function bot (w, feet, { health = 20, hunger = 20, walk = true, dig = 'ok' } = {}) {
   const state = { feet: { ...feet }, health, hunger, lines: [], walks: [], digs: 0, eaten: 0, pillars: 0 }
   const set = (p, name) => name ? w.blocks.set(k(p.x, p.y, p.z), name) : w.blocks.delete(k(p.x, p.y, p.z))
   const hands = {
     walk: async to => { state.walks.push(to); if (!walk) return false; state.feet = { x: Math.floor(to.x), y: to.y, z: Math.floor(to.z) }; return true },
-    why: () => 'NO_ROUTE',
     block: (x, y, z) => w.getBlock(x, y, z),
-    mine: async cell => { set(cell, null); return true },
+    // A cell named `travel_down` is the block under the feet (the mining rule refuses any other): mined, and the fall
+    // received. dig 'half': only the first block comes loose. Any other cell is mined from where the Bot stands.
+    mine: async cell => {
+      if (cell.accessPreparation !== 'travel_down') { set(cell, null); return true }
+      state.digs++
+      state.allowed = ctx.shared.travelDownUntil > Date.now()
+      if (cell.x !== state.feet.x || cell.z !== state.feet.z || cell.y !== state.feet.y - 1) { state.why = 'Travel descent mines only the block directly under the feet'; return false }
+      if (dig === 'refused' || dig === 'half' && state.digs > 1) { state.why = 'MINE_STOPPED:WEAPON_CHANGED'; return false }
+      set(cell, null)
+      state.feet = { x: cell.x, y: cell.y, z: cell.z }
+      return true
+    },
     place: async cell => { set(cell, 'minecraft:cobblestone'); return true },
     pillar: async (column, y) => { state.pillars++; set({ x: column.x, y, z: column.z }, 'minecraft:cobblestone'); state.feet = { x: column.x, y: y + 1, z: column.z }; return { ok: true } }
   }
-  const digPit = async () => {
-    state.digs++
-    if (dig === 'refused') return { ok: false, reason: 'DIG_REFUSED' }
-    const { x, y, z } = state.feet
-    const depth = dig === 'half' ? 1 : 3
-    for (let d = 1; d <= depth; d++) set({ x, y: y - d, z }, null)
-    state.feet = { x, y: y - depth, z }
-    if (dig === 'half') return { ok: false, reason: 'DIG_UNCONFIRMED' }
-    set({ x, y: y - 1, z }, 'minecraft:cobblestone')
-    return { ok: true, cover: { x, y: y - 1, z } }
-  }
+  hands.why = () => state.why ?? 'NO_ROUTE'
   const ctx = {
     shared: {}, hands, getBlock: w.getBlock, getFeet: () => ({ x: state.feet.x + 0.5, y: state.feet.y, z: state.feet.z + 0.5 }), log: line => state.lines.push(line),
-    runtime: { raw: () => ({ health: state.health, hunger: state.hunger }), travel: () => ({ travelNightPit: digPit }) },
+    runtime: { raw: () => ({ health: state.health, hunger: state.hunger }) },
     operations: { food: { preview: () => ({ ready: state.hunger < 20 }), eat: async () => { state.eaten++; state.hunger = 20 }, snapshot: () => ({ hunger: state.hunger }) } }
   }
   return { ctx, state, at: () => ({ ...state.feet }) }
@@ -94,7 +94,9 @@ test('near the spawner the Bot walks to the pit, digs in under a lid, and at hea
   assert.match(out.reason, /穴を掘れる場所（1993, 67, 2115）へ行きます/)
   assert.deepEqual(b.at(), TOP)
   out = await post.step(b.ctx, nether, b.at(), { now: now += 1500, blazes: [blazeAt(1996.5, 68, 2118.5)] })
-  assert.equal(b.state.digs, 1)
+  // Three blocks, each the one under the feet, by the long trip's rule for a covered pit (its allowance set first).
+  assert.equal(b.state.digs, 3)
+  assert.equal(b.state.allowed, true)
   assert.deepEqual(b.at(), BOTTOM)
   assert.match(b.state.lines.at(-1), /ブレイズのスポナー（1995, 67, 2117）の横（1993, 67, 2115）に深さ 3 の穴を掘って入りました（ふたあり）/)
   assert.equal(post.inside(b.ctx, nether, b.at()), true)
@@ -184,7 +186,7 @@ test('with the pit standing the fight on the platform goes on; hurt, the Bot wal
   out = await post.heal(b.ctx, nether, b.ctx.getFeet(), { now: now += 1500 })
   assert.match(out.reason, /穴（1993, 64, 2115）へ入ります/)
   assert.deepEqual(b.at(), BOTTOM)
-  assert.equal(b.state.digs, 1)
+  assert.equal(b.state.digs, 3)
   assert.equal(solid(w, LID), true)
   out = await post.heal(b.ctx, nether, b.ctx.getFeet(), { now: now += 1500 })
   assert.equal(solid(w, DOOR), true)
@@ -212,7 +214,7 @@ test('a pit left shut by a death is opened from the stair\'s upper step, then wa
   out = await post.step(b.ctx, nether, b.at(), { now: 6500 })
   assert.deepEqual(b.at(), BOTTOM)
   assert.equal(solid(w, LID), true)
-  assert.equal(b.state.digs, 1)
+  assert.equal(b.state.digs, 3)
 })
 
 test('a rod lying outside takes the Bot up the stair for 15 s at most, then it walks in again', async () => {
@@ -232,7 +234,7 @@ test('a rod lying outside takes the Bot up the stair for 15 s at most, then it w
   // …and a rod that is not had after 15 s holds the Bot no longer: in again.
   out = await post.step(b.ctx, nether, b.at(), { now: now += 5000, rods })
   assert.deepEqual(b.at(), BOTTOM)
-  assert.equal(b.state.digs, 1)
+  assert.equal(b.state.digs, 3)
   // That rod does not take it up a second time.
   out = await post.step(b.ctx, nether, b.at(), { now: now += 1500, rods })
   assert.match(out.reason, /穴の底で/)
@@ -299,7 +301,7 @@ test('where no stair can be cut the lid is the door and the way out is the pilla
   assert.deepEqual(b.at(), TOP)
 })
 
-test('a column that cannot be walked to or dug is passed over after two tries; with none left the post rests a minute', async () => {
+test('a column that cannot be walked to (two tries) or dug (four, three seconds apart) is passed over for ten minutes; with none left the post rests a minute', async () => {
   const w = world(), b = bot(w, { x: 1990, y: 67, z: 2114 }, { walk: false })
   const nether = { blazeSpawner: SPAWNER }
   let now = 1000
@@ -313,19 +315,52 @@ test('a column that cannot be walked to or dug is passed over after two tries; w
   assert.deepEqual(off.ctx.shared.netherBlazePost.skip, [])
   assert.equal(await post.step(off.ctx, n0, off.at(), { now: now + 9000 }), null)
   assert.equal(off.state.walks.length, 2)
-  assert.deepEqual(b.ctx.shared.netherBlazePost.skip, ['1993,2115'])
-  assert.match(b.state.lines.at(-1), /穴の場所（1993, 67, 2115）は 2 回使えなかったため、別の場所にします（NO_ROUTE）/)
+  assert.deepEqual(b.ctx.shared.netherBlazePost.skip, [{ column: '1993,2115', until: 2500 + post.SKIP_MS }])
+  assert.match(b.state.lines.at(-1), /穴の場所（1993, 67, 2115）は 2 回使えなかったため、10 分は別の場所にします（NO_ROUTE）/)
   const next = await post.step(b.ctx, nether, b.at(), { now: now += 1500 })
   assert.notEqual(nether.blazePost.x + ',' + nether.blazePost.z, '1993,2115')
   assert.match(next.reason, /穴を掘れる場所/)
-  // A dig that ends half way: up again, the column counted.
+  // Ten minutes on the column is a place again.
+  assert.deepEqual(post.site(w.getBlock, SPAWNER, b.at(), []), { x: 1993, y: 67, z: 2115 })
+  const later = bot(world(), { x: 1990, y: 67, z: 2114 }), n4 = { blazeSpawner: SPAWNER }
+  later.ctx.shared.netherBlazePost = { skip: [{ column: '1993,2115', until: 5000 }, '1993,2116'], tries: {}, rods: {} }
+  await post.step(later.ctx, n4, later.at(), { now: 4000 })
+  assert.notEqual(n4.blazePost.x + ',' + n4.blazePost.z, '1993,2115')
+  delete n4.blazePost
+  later.state.feet = { x: 1990, y: 67, z: 2114 }
+  await post.step(later.ctx, n4, later.at(), { now: 6000 })
+  assert.equal(n4.blazePost.x + ',' + n4.blazePost.z, '1993,2115')
+  assert.deepEqual(later.ctx.shared.netherBlazePost.skip, [])
+  // A dig a fight cut short goes on from the depth reached…
+  const cutShort = bot(world(), TOP, { dig: 'half' })
+  const n1 = { blazeSpawner: SPAWNER }
+  assert.match((await post.step(cutShort.ctx, n1, cutShort.at(), { now: 1000 })).reason, /穴を掘っています/)
+  assert.equal(cutShort.at().y, 66)
+  cutShort.state.digs = -9 // the hand is free again
+  assert.match((await post.step(cutShort.ctx, n1, cutShort.at(), { now: 2500 })).reason, /掘った穴に入りました/)
+  assert.deepEqual(cutShort.at(), BOTTOM)
+  // …and one that gets no deeper is counted once in three seconds (a fight holds the hand for seconds at a time);
+  // the fourth time the Bot goes up by the pillar step and the column is passed over.
   const half = bot(world(), TOP, { dig: 'half' })
   const n2 = { blazeSpawner: SPAWNER }
   await post.step(half.ctx, n2, half.at(), { now: 1000 })
   assert.equal(half.at().y, 66)
-  const again = await post.step(half.ctx, n2, half.at(), { now: 2500 })
-  assert.match(again.reason, /掘り直します/)
+  let at = 1000
+  for (const [gap, tries] of [[1500, 1], [500, 1], [3000, 2], [3000, 3]]) {
+    assert.match((await post.step(half.ctx, n2, half.at(), { now: at += gap })).reason, /掘り直します/)
+    assert.equal(half.at().y, 66)
+    assert.equal(half.ctx.shared.netherBlazePost.tries['1993,2115'], tries)
+  }
+  assert.match((await post.step(half.ctx, n2, half.at(), { now: at += 3000 })).reason, /掘り直します/)
   assert.equal(half.at().y, 67)
+  assert.deepEqual(half.ctx.shared.netherBlazePost.skip, [{ column: '1993,2115', until: at + post.SKIP_MS }])
+  assert.match(half.state.lines.at(-1), /4 回使えなかったため、10 分は別の場所にします（MINE_STOPPED:WEAPON_CHANGED）/)
+  // A wall of the column gone since it was chosen (lava behind it could be next): not dug.
+  const holed = bot(world({ open: [[1992, 65, 2115]] }), TOP), n5 = { blazeSpawner: SPAWNER, blazePost: { ...TOP, spawner: '1995,67,2117' } }
+  assert.match((await post.step(holed.ctx, n5, holed.at(), { now: 1000 })).reason, /穴を掘っています/)
+  assert.equal(holed.at().y, 66)
+  assert.match((await post.step(holed.ctx, n5, holed.at(), { now: 2500 })).reason, /掘り直します/)
+  assert.equal(holed.state.digs, 1)
   // Every column passed over: one line, a minute of the hunt as before.
   const none = bot(world({ open: Array.from({ length: 49 }, (_, i) => [SPAWNER.x - 3 + i % 7, 64, SPAWNER.z - 3 + Math.floor(i / 7)]) }), TOP)
   const n3 = { blazeSpawner: SPAWNER }
@@ -361,4 +396,24 @@ test('shot from out of the sword\'s reach the pit is shut for 15 s; a block the 
   out = await post.step(b.ctx, nether, b.at(), { now: now += 1500, blazes: high })
   assert.match(out.reason, /あと 15 秒はそのまま待ちます/)
   assert.equal(solid(w, DOOR), true)
+})
+
+// The real mining rule (actions/mining.js), not the fake hands above: the platform is nether brick, which the hands'
+// own `descend` (`pillar_descent`: dirt and cobblestone alone) refuses. The post names the block under the feet the
+// way the long trip's covered pit does, and only while the allowance it sets runs.
+test('the mining rule takes the nether brick under the feet as the post names it, and only under the allowance', t => {
+  const { createMining } = require('../src/actions/mining')
+  const pick = { slot: 0, name: 'minecraft:stone_pickaxe', count: 1, networkId: 1, metadata: 0, stackId: 7, durability: { remaining: 100, max: 131 } }
+  const state = { phase: 'spawned', profile: 'bot', realm: { id: '42' }, connectionId: 'connection', startedAt: '2026-11-05T01:30:00.000Z', runtimeEntityId: '41', dimension: 'nether', lifecycle: { deathId: 3 }, gameMode: 'survival', health: 20, hunger: 20, position: { x: TOP.x + 0.5, y: TOP.y + 1.62, z: TOP.z + 0.5 }, inventory: { known: true, items: [pick] }, heldItem: pick, selectedSlot: 0, onGround: true }
+  const w = world()
+  const getBlock = (x, y, z) => { const b = w.getBlock(x, y, z); return { ...b, position: { x, y, z }, runtimeId: b.boundingBox === 'block' ? 5 : 0, properties: {}, extra: [] } }
+  const input = { lookAt () {}, start () {}, stop () {}, sendAction () {}, stats: () => ({ running: false }) }
+  const shared = {}
+  const mining = createMining({ getState: () => state, world: { getBlock }, getInput: () => input, travelDownAllowance: () => Date.now() < (shared.travelDownUntil ?? 0) })
+  t.after(() => mining.stop('cleanup'))
+  const under = { x: LID[0], y: LID[1], z: LID[2], accessPreparation: 'travel_down' }
+  assert.match(String(mining.preview([under]).errors?.[0] ?? ''), /only during long travel/)
+  assert.throws(() => mining.preview([{ ...under, accessPreparation: 'pillar_descent', expectedName: 'minecraft:nether_brick' }]), /Pillar descent mines only the dirt/)
+  shared.travelDownUntil = Date.now() + 40000
+  assert.equal(mining.preview([under]).ready, true)
 })
