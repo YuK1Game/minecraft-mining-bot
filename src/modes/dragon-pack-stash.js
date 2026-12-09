@@ -98,6 +98,11 @@ function activeSupplyKeep (ctx) {
     out.flint = Math.max(out.flint ?? 0, 64)
     out.gravel = Math.max(out.gravel ?? 0, 64)
   }
+  // The tunnel's stone pickaxes (nether/tunnel-pick-budget.js) are kept by the pack room too, not only by the stash: a
+  // full bag threw two of them while the third was being made (live 2026-12-09 20:53:53 JST, 「チェストを使えないため、
+  // いらない物を 9 枠捨てました（… stone_pickaxe、stone_pickaxe …）」), as the discard keeps two of one tier.
+  const tunnelPicks = require('./nether/tunnel-pick-budget').stoneKept(ctx?.memory?.nether)
+  if (tunnelPicks > 0) out.stone_pickaxe = Math.max(out.stone_pickaxe ?? 0, tunnelPicks)
   const gather = ctx?.memory?.early?.gather
   if (gather?.name) {
     const item = bare(gather.name)

@@ -175,3 +175,11 @@ test('the stone pickaxes made for the fortress tunnel are not stashed', () => {
   const found = names({ stage: 'nether', early: {}, nether: { ...tunnel, fortress: { x: 1960, y: 70, z: 2100 } } })
   assert.equal(found.filter(name => name === 'minecraft:stone_pickaxe').length, 5, 'with the fortress found only the best pickaxe stays')
 })
+
+// Live 2026-12-09 20:53:53 JST: a full bag threw two of the tunnel's stone pickaxes while the third was being made.
+test('activeSupplyKeep keeps the tunnel\'s stone pickaxes while the tunnel has cells left', () => {
+  const nether = { gate: { x: 1932, y: 73, z: 1456 }, fortressTunnel: { v: 2, goal: { x: 1960, z: 2104 }, dug: ['1933,72,1454'], refused: [], stuck: 0 } }
+  assert.equal(activeSupplyKeep({ shared: {}, memory: { nether }, now: () => 1 }).stone_pickaxe, 10)
+  assert.equal(activeSupplyKeep({ shared: {}, memory: { nether: { ...nether, fortress: { x: 1, y: 2, z: 3 } } }, now: () => 1 }).stone_pickaxe, undefined)
+  assert.equal(activeSupplyKeep({ shared: {}, memory: {}, now: () => 1 }).stone_pickaxe, undefined)
+})
