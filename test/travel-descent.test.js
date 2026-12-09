@@ -173,3 +173,12 @@ test('the live Runtime applies remembered zones to the extracted fallback relay 
   assert.equal(inZone(zones, point.x, point.z, destination), false)
   assert.deepEqual(queued, [], 'selection is read-only and cannot send movement input')
 })
+
+// Live 2026-12-09 22:42-22:46 JST: afloat under an oak's leaves the head bobbed 0.08 m into them and every swim frame
+// was refused [overlap:oak_leaves]; a head within HEAD_GRAZE of a ceiling's underside is no overlap.
+test('the water frame guard lets a floating head graze a ceiling, and names an overlap', () => {
+  const src = require('./helpers/runtime-source').runtimeSource()
+  const guard = src.slice(src.indexOf('  const HEAD_GRAZE='), src.indexOf('  function startMotion ('))
+  assert.match(guard, /^  const HEAD_GRAZE=\.2\n/)
+  assert.match(guard, /n\.position\.y\+1\.8>y\+box\[1\]\+HEAD_GRAZE&&n\.position\.y<y\+box\[4\]-1e-4\)return G\(`overlap:\$\{b\.name\}`\)/)
+})

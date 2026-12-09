@@ -2863,6 +2863,8 @@ function buildRuntime (host, initialization) {
     try{await prepareInventoryLifeReceipt()}catch{ /* reported below as an unknown life */ }
     return movementKnownLife()!=null
   }
+  // A head afloat bobs up to 0.1 m into the leaves over a pond: every swim frame was refused [overlap:oak_leaves] (live 2026-12-09 22:42-22:46 JST).
+  const HEAD_GRAZE=.2
   function normalWaterMovementOptions (options, { combatAware = false } = {}) {
     if(options?.allowWater!==true||options.beforeInput!=null)return options
     const initial=lightweightUserState();initial.lifecycle={...initial.lifecycle,deathId:movementKnownLife()};const scope=continuationScope(initial),controller=movement,generation=inputHistoryGeneration,serial=portableMovementSerial,force=userBehaviorForceRevision
@@ -2888,7 +2890,7 @@ function buildRuntime (host, initialization) {
       }
       try{for(let x=Math.floor(n.position.x-.3+1e-6);x<=Math.floor(n.position.x+.3-1e-6);x++)for(let z=Math.floor(n.position.z-.3+1e-6);z<=Math.floor(n.position.z+.3-1e-6);z++)for(let y=Math.floor(n.position.y+1e-6);y<=Math.floor(n.position.y+1.8-1e-6);y++){
         const b=idlePhysics.blockAt({x,y,z});if(!b||b.known===false||['lava','flowing_lava','fire','soul_fire','magma','magma_block','cactus'].includes(String(b.name).replace(/^minecraft:/,''))||!Array.isArray(b.shapes))return G('body')
-        for(const box of b.shapes)if(n.position.x+.3>x+box[0]+1e-4&&n.position.x-.3<x+box[3]-1e-4&&n.position.z+.3>z+box[2]+1e-4&&n.position.z-.3<z+box[5]-1e-4&&n.position.y+1.8>y+box[1]+1e-4&&n.position.y<y+box[4]-1e-4)return G(`overlap:${b.name}`)
+        for(const box of b.shapes)if(n.position.x+.3>x+box[0]+1e-4&&n.position.x-.3<x+box[3]-1e-4&&n.position.z+.3>z+box[2]+1e-4&&n.position.z-.3<z+box[5]-1e-4&&n.position.y+1.8>y+box[1]+HEAD_GRAZE&&n.position.y<y+box[4]-1e-4)return G(`overlap:${b.name}`)
       }}catch{return G('blocks')}
       previous={...p};return true
     }}
