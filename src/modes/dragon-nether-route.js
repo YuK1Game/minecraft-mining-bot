@@ -213,10 +213,14 @@ async function survey (ctx, nether, objective = 'blaze') {
   const guess = fortressGuess(ctx, nether, at)
   // The blazes' spawner, once one is read in what was received, is where the hunt goes and waits (nether/blaze-spawner.js).
   const spawner = objective === 'blaze' && blazeSpawner.look(ctx, nether, at) ? blazeSpawner.place(ctx, nether) : null
-  const goal = objective === 'magma' ? null : objective === 'piglin' ? nether.piglinSite ?? null : objective === 'wart' ? nether.fortress ?? guess : spawner ?? blazePlace(nether) ?? nether.fortress ?? guess
+  // A blaze in sight comes before the bricks, one seen on an earlier walk after them: blazes follow the Bot far from
+  // their fortress, and the last place of one (1901, 64, 2095, by the fire the Bot died in at 00:56 JST on
+  // 2026-12-10) lay 75 m west of the bricks at (1976, 69, 2105).
+  const blazeNow = objective === 'blaze' && blazeInSight(nether) ? blazePlace(nether) : null
+  const goal = objective === 'magma' ? null : objective === 'piglin' ? nether.piglinSite ?? null : objective === 'wart' ? nether.fortress ?? guess : spawner ?? blazeNow ?? nether.fortress ?? blazePlace(nether) ?? guess
   // A blaze in sight and the spawner are walked right up to: the sword reaches three blocks, and from four to seven
   // of a blaze the walk had no place to go to and went on along `heading`.
-  const upTo = objective === 'blaze' && goal && (goal === spawner || goal === blazePlace(nether) && blazeInSight(nether)) ? 3 : 7
+  const upTo = goal && (goal === spawner || goal === blazeNow) ? 3 : 7
   const target = goal && distance(at, goal) > upTo ? goal : null
   // The fortress is reached under the ground, not across it (nether/fortress-tunnel.js, user 2026-12-07 21:47 JST).
   // The tunnel leads to the fortress (its bricks, or the seed's place) until it ends there, whatever blaze is seen

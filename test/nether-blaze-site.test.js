@@ -82,12 +82,24 @@ test('once the tunnel has ended by the fortress, the walk goes to where the blaz
   const ctx = { getBlock, getFeet: () => feet, where: () => ({ x: feet.x, y: feet.y + 1.62, z: feet.z }), log () {},
     runtime: { host: () => ({ world: { revision: () => 3 }, meta: { startGame: { seed: null } } }) },
     hands: { canMine: () => true, pick: async () => true, mine: async () => true, walk: async p => { walks.push(p); return true } } }
-  const nether = { gate: { x: -600, y: 73, z: 0 }, route: [], fortress: { x: 30, y: 70, z: 0 }, blazeSite: { x: 0, y: 70, z: 30 },
+  const nether = { gate: { x: -600, y: 73, z: 0 }, route: [], fortress: { x: 30, y: 70, z: 0 }, blazeSite: { x: 0, y: 70, z: 30, at: Date.now() },
     fortressTunnel: { v: 4, goal: { x: 30, z: 0 }, done: true, dug: ['-1,70,0', '-1,71,0'] } }
   const out = await survey(ctx, nether)
   assert.equal(out.reason, '退路を記録しながら要塞へ近づきます')
   assert.equal(walks.length, 1)
   assert.ok(walks[0].z > 3 && Math.abs(walks[0].x) < walks[0].z, 'toward the blaze\'s place to the south, not the bricks to the east: ' + JSON.stringify(walks[0]))
+
+  // A blaze seen on an earlier walk is not where this one goes: the bricks are (live 2026-12-10: the last blaze's
+  // place lay 75 m west of the fortress, by the fire the Bot died in).
+  walks.length = 0
+  const later = { ...nether, route: [], visits: {}, blazeSite: { x: 0, y: 70, z: 30, at: Date.now() - 60000 } }
+  await survey(ctx, later)
+  assert.ok(walks[0].x > 3 && Math.abs(walks[0].z) < walks[0].x, 'toward the bricks to the east: ' + JSON.stringify(walks[0]))
+  // With no bricks seen, the old place is still better than the seed's guess.
+  walks.length = 0
+  const bare = { gate: { x: -600, y: 73, z: 0 }, route: [], blazeSite: { x: 0, y: 70, z: 30 }, fortressTunnel: { v: 4, goal: { x: 30, z: 0 }, done: true, dug: ['-1,70,0', '-1,71,0'] } }
+  await survey(ctx, bare)
+  assert.ok(walks[0].z > 3, 'south, to the old place: ' + JSON.stringify(walks[0]))
 })
 
 // Live 2026-12-10 00:42:43 JST: 「帰路の記録がないため、受信済みの安全なマスをたどってゲートへ戻ります」 at (1966, 85, 2092),
