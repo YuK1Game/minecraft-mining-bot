@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { next, covered, FAR_M } = require('../src/modes/nether/armor-at-hand')
+const { next, pieces, covered, FAR_M, FAR_POINTS } = require('../src/modes/nether/armor-at-hand')
 
 const item = (name, count = 1) => ({ name: 'minecraft:' + name, count })
 // A large chest's 54 slots with these items first.
@@ -19,19 +19,38 @@ const home = () => new Map([
 ])
 const shared = (seen = home()) => ({ playerHouse: { origin }, playerChestMemory: { seen } })
 const gate = { x: 15462.5, y: 72, z: 11654.5 }
+const atHome = { x: 15340.5, y: 79, z: 11516.5 }
 const helmet = [{ name: 'minecraft:iron_helmet', count: 1 }]
 
 test('from the gate, the pieces the home gives are named one slot at a time, the most armour first', () => {
   const s = shared()
   assert.deepEqual(next(s, gate, helmet, []), { slot: 'chestplate', take: 'iron_chestplate', count: 1, make: null })
+  assert.deepEqual(pieces(s, gate, helmet, []).map(piece => [piece.slot, piece.make ?? piece.take, piece.points]), [['chestplate', 'iron_chestplate', 6], ['leggings', 'leather_leggings', 2], ['boots', 'golden_boots', 1]])
   const bag = [item('iron_chestplate')]
-  assert.deepEqual(next(s, gate, helmet, bag), { slot: 'leggings', take: 'leather', count: 7, make: 'leather_leggings' })
+  assert.deepEqual(next(s, atHome, helmet, bag), { slot: 'leggings', take: 'leather', count: 7, make: 'leather_leggings' })
   bag.push(item('leather', 7))
-  assert.deepEqual(next(s, gate, helmet, bag), { slot: 'leggings', take: 'leather', count: 7, make: 'leather_leggings' }, 'held, the leggings are still to be made')
+  assert.deepEqual(next(s, atHome, helmet, bag), { slot: 'leggings', take: 'leather', count: 7, make: 'leather_leggings' }, 'held, the leggings are still to be made')
   bag.pop(); bag.push(item('leather_leggings'))
-  assert.deepEqual(next(s, gate, helmet, bag), { slot: 'boots', take: 'golden_boots', count: 1, make: null })
-  assert.equal(next(s, gate, [...helmet, { name: 'minecraft:golden_boots', count: 1 }], bag), null)
+  assert.deepEqual(next(s, atHome, helmet, bag), { slot: 'boots', take: 'golden_boots', count: 1, make: null })
+  assert.equal(next(s, atHome, [...helmet, { name: 'minecraft:golden_boots', count: 1 }], bag), null)
   assert.deepEqual([...covered(helmet, bag)].sort(), ['chestplate', 'helmet', 'leggings'])
+})
+
+// Live 2026-12-10 06:23:15 JST: the gold boots broke in the nether, and from the gate the Bot set out for the house,
+// six minutes each way, for a pair of leather boots.
+test('from far off the walk is made for three armour points or more; by the house any piece is taken', () => {
+  const s = shared()
+  const worn = [...helmet, { name: 'minecraft:iron_chestplate', count: 1 }, { name: 'minecraft:leather_leggings', count: 1 }]
+  assert.deepEqual(pieces(s, gate, worn, []).map(piece => piece.points), [1])
+  assert.equal(next(s, gate, worn, []), null, 'one point: the boots wait for the next visit')
+  assert.deepEqual(next(s, atHome, worn, []), { slot: 'boots', take: 'golden_boots', count: 1, make: null })
+  // Leggings and boots together are worth it.
+  const legless = [...helmet, { name: 'minecraft:iron_chestplate', count: 1 }]
+  assert.equal(pieces(s, gate, legless, []).reduce((sum, piece) => sum + piece.points, 0), FAR_POINTS)
+  assert.deepEqual(next(s, gate, legless, []), { slot: 'leggings', take: 'leather', count: 7, make: 'leather_leggings' })
+  // One chest's ten leather are one piece, not two.
+  const seen = new Map([['15335,79,11513', chest(item('leather', 10))]])
+  assert.deepEqual(pieces(shared(seen), atHome, [], []).map(piece => piece.make), ['leather_chestplate'])
 })
 
 test('a slot with any piece worn is covered, and the mine\'s rooms are not the home', () => {
@@ -48,8 +67,8 @@ test('material counts only where the bag and one chest make the piece; nothing i
   const seen = new Map([['15335,79,11513', chest(item('leather', 4))], ['15333,79,11513', chest(item('leather', 4))], ['15334,80,11513', chest(item('iron_ingot', 3))]])
   const s = shared(seen)
   const worn = [...helmet, { name: 'minecraft:iron_chestplate', count: 1 }]
-  assert.deepEqual(next(s, gate, worn, []), { slot: 'boots', take: 'leather', count: 4, make: 'leather_boots' }, 'no leggings from 4 + 4 in two chests; boots from one')
-  assert.deepEqual(next(s, gate, worn, [item('leather', 3)]), { slot: 'leggings', take: 'leather', count: 7, make: 'leather_leggings' }, '3 carried + 4 in one chest')
+  assert.deepEqual(next(s, atHome, worn, []), { slot: 'boots', take: 'leather', count: 4, make: 'leather_boots' }, 'no leggings from 4 + 4 in two chests; boots from one')
+  assert.deepEqual(next(s, atHome, worn, [item('leather', 3)]), { slot: 'leggings', take: 'leather', count: 7, make: 'leather_leggings' }, '3 carried + 4 in one chest')
   assert.deepEqual(next(s, gate, worn, [item('iron_ingot', 4)]), { slot: 'leggings', take: 'iron_ingot', count: 7, make: 'iron_leggings' }, '4 carried + 3 in the chest: iron before leather')
   assert.equal(next({ playerChestMemory: { seen } }, gate, worn, []), null)
   assert.equal(next(s, null, worn, []), null)

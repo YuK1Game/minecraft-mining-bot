@@ -14,6 +14,11 @@
 // leather). Only the home's large chests (dragon-stored-items.js `homeChest`): a mine's rooms are the mine's own
 // and their way is long. A worn piece of any kind covers its slot here; the iron kit replaces worn pieces as before.
 // The caller bounds the time (dragon-supplies.js: ten minutes of the kit's own time without one more piece).
+//
+// From farther than NEAR_HOME_M the walk is made only for FAR_POINTS armour points or more over the empty slots
+// together: the first walk from the gate brought a chestplate, leggings and boots (nine points, six minutes each way,
+// thirty seconds in the house: live 2026-12-10 05:55-06:09 JST); twenty minutes later the gold boots broke and the
+// Bot set out on the same twelve minutes for a pair of leather boots, one point (06:23:15).
 const { storedItems } = require('../dragon-stored-items')
 
 const SLOTS = ['chestplate', 'leggings', 'helmet', 'boots'] // the most armour first
@@ -21,6 +26,12 @@ const COST = { helmet: 5, chestplate: 8, leggings: 7, boots: 4 }
 const READY = ['diamond', 'iron', 'golden', 'chainmail', 'leather']
 const MADE = [['diamond', 'diamond'], ['iron', 'iron_ingot'], ['leather', 'leather']]
 const SLOT = /_(helmet|chestplate|leggings|boots)$/
+const POINTS = {
+  leather: { helmet: 1, chestplate: 3, leggings: 2, boots: 1 }, golden: { helmet: 2, chestplate: 5, leggings: 3, boots: 1 },
+  chainmail: { helmet: 2, chestplate: 5, leggings: 4, boots: 1 }, iron: { helmet: 2, chestplate: 6, leggings: 5, boots: 2 },
+  diamond: { helmet: 3, chestplate: 8, leggings: 6, boots: 3 }
+}
+const NEAR_HOME_M = 64, FAR_POINTS = 3
 // The gate stands 185 m from the house; farther than this the walk is the long trip's, not the kit's.
 const FAR_M = 400
 
@@ -30,21 +41,36 @@ const carriedOf = (carried, name) => carried.reduce((sum, item) => sum + (item?.
 // Armour slots that have a piece, worn or in the bag.
 const covered = (worn = [], carried = []) => new Set([...worn, ...carried].map(slotOf).filter(Boolean))
 
+// Every piece the home gives now, a slot at a time: [{ slot, take, count, make, points }].
+function pieces (shared, feet, worn = [], carried = []) {
+  if (!feet || !shared?.playerHouse?.origin) return []
+  const have = covered(worn, carried), out = []
+  const home = (name, count) => storedItems(shared, name, feet, count, { maxHomeDistance: FAR_M, minCount: count }).some(entry => entry.home)
+  // Material named for one slot is not named again for the next: one chest's ten leather are not two pieces of seven.
+  const spent = {}
+  for (const slot of SLOTS) {
+    if (have.has(slot)) continue
+    const ready = READY.find(kind => home(`${kind}_${slot}`, 1))
+    if (ready) { out.push({ slot, take: `${ready}_${slot}`, count: 1, make: null, points: POINTS[ready][slot] }); continue }
+    for (const [kind, material] of MADE) {
+      if (spent[material]) continue
+      const held = carriedOf(carried, material)
+      if (held >= COST[slot] || home(material, COST[slot] - held)) { spent[material] = true; out.push({ slot, take: material, count: COST[slot], make: `${kind}_${slot}`, points: POINTS[kind][slot] }); break }
+    }
+  }
+  return out
+}
+
 // The next piece: { slot, take, count, make } or null. `take` is what the bag must hold `count` of (the piece itself,
 // or its material), `make` the piece crafted from it (null for a piece taken as it lies).
 function next (shared, feet, worn = [], carried = []) {
-  if (!feet || !shared?.playerHouse?.origin) return null
-  const have = covered(worn, carried)
-  const home = (name, count) => storedItems(shared, name, feet, count, { maxHomeDistance: FAR_M, minCount: count }).some(entry => entry.home)
-  for (const slot of SLOTS) {
-    if (have.has(slot)) continue
-    for (const kind of READY) if (home(`${kind}_${slot}`, 1)) return { slot, take: `${kind}_${slot}`, count: 1, make: null }
-    for (const [kind, material] of MADE) {
-      const held = carriedOf(carried, material)
-      if (held >= COST[slot] || home(material, COST[slot] - held)) return { slot, take: material, count: COST[slot], make: `${kind}_${slot}` }
-    }
-  }
-  return null
+  const all = pieces(shared, feet, worn, carried)
+  if (!all.length) return null
+  const origin = shared.playerHouse.origin
+  const far = Math.hypot(feet.x - origin.x - 3, feet.z - origin.z - 3) > NEAR_HOME_M
+  if (far && all.reduce((sum, piece) => sum + piece.points, 0) < FAR_POINTS) return null
+  const { slot, take, count, make } = all[0]
+  return { slot, take, count, make }
 }
 
-module.exports = { next, covered, SLOTS, COST, FAR_M }
+module.exports = { next, pieces, covered, SLOTS, COST, FAR_M, NEAR_HOME_M, FAR_POINTS }

@@ -42,6 +42,8 @@ const release = shared => { if (shared) delete shared.netherKitCommit }
 // the entry before (`rods`), the count begins again. The fourth death in an hour cost 45 minutes at home (leggings
 // that could not be made, food by fishing: live 2026-12-10 04:11-04:56 JST) against five and a half for a re-entry,
 // after a trip that had brought the first rod.
+// `rods` is what the trips are for, counted by the caller so that crafting changes nothing: rods, the powder made
+// of them, pearls and eyes (dragon-recovery.js `tripGains`). A hunt for pearls that brings one is no repeated death either.
 const REENTRY_MAX = 3
 const REENTRY_WINDOW_MS = 60 * 60000
 function reenter (shared, now = Date.now(), { rods = null } = {}) {
