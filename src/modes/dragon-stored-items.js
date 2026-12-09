@@ -87,7 +87,7 @@ function walking (shared, entry, have, now = Date.now()) {
 // One step of taking `name` up to `target` from a recorded chest: a result of the supplies while a chest is being
 // walked to or taken from, null when no chest has it (the supplies then make it as before).
 // `held(name)` counts the bag, `bank(pos, item, amount, take)` is the supplies' own chest step.
-async function takeStored (ctx, name, target, { held, bank, takeAny = null, pending, inMine = false, approachHome = null, allowFarHome = false, allowSingle = false } = {}) {
+async function takeStored (ctx, name, target, { held, bank, takeAny = null, pending, inMine = false, approachHome = null, allowFarHome = false, allowSingle = false, nearOnly = false } = {}) {
   if (ctx.runtime?.raw?.()?.dimension !== 'overworld' || ctx.cancelled?.()) return null
   const feet = ctx.getFeet?.(), have = held(name), now = (ctx.now ?? Date.now)()
   if (!feet || !(have < target)) return null
@@ -100,6 +100,8 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
       allowSingle
     })
   }
+  // What the bag can make in one craft is not walked for (craft-at-hand.js): only a chest near the Bot is used.
+  if (nearOnly && entry && entry.distance > NEAR_M) return null
   if (!entry) {
     // Why a recorded chest that holds it was passed over, once a minute: with 58 cobblestone in the house chest the Bot
     // walked the house for surface stone, and the log said nothing of the chest (live 2026-12-05 01:24-01:32 JST).

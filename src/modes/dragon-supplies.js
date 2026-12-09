@@ -438,7 +438,8 @@ function createDragonSupplies (ctx) {
     // What a recorded chest holds is taken before it is made (owner 2026-12-02, dragon-stored-items.js).
     const inMineNow = mining.enabled(ctx) && insideMine(ctx, branch)
     const takeStored = require('./dragon-stored-items').takeStored
-    const stocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow })
+    const nearOnly = require('./craft-at-hand').madeFromBag(name, target - held(name), held)
+    const stocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, nearOnly })
     if (stocked) return stocked
     // Any item banked in a mine's storage room (active or retired) or a farther/single home chest is taken before
     // crafting or gathering (owner 2026-12-02 / 2026-12-05). Common surface materials (wood, stone, sand) only fall
@@ -468,7 +469,7 @@ function createDragonSupplies (ctx) {
         const fetched = await mining.fetchMine(ctx, { name, target })
         if (fetched) return fetched
       }
-      const farStocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true })
+      const farStocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true, nearOnly })
       if (farStocked) return farStocked
     }
     // Flint is not banked, the gravel it is sifted from is: taken back from a recorded chest before the surface is
@@ -662,7 +663,7 @@ function createDragonSupplies (ctx) {
           const fetched = await mining.fetchMine(ctx, { name, target })
           if (fetched) return fetched
         }
-        const farStocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true })
+        const farStocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true, nearOnly })
         if (farStocked) return farStocked
       }
       // Obsidian is looked for from the mine's deepest layer (mine-descend.js): the Bot is not taken out of the mine for it.

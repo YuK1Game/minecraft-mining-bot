@@ -127,3 +127,23 @@ test('nothing is looked for outside the overworld or with enough in the bag', as
   g.ctx.runtime.raw = () => ({ dimension: 'nether' })
   assert.equal(await takeStored(g.ctx, 'log', 13, g.ports), null)
 })
+
+// Live 2026-12-09 13:10 JST: planks 30/32 with four logs in the bag, and a walk of 54 m to the home chest for two.
+test('planks and sticks the bag can make are not walked for; a chest near the Bot is still used', async () => {
+  const { madeFromBag } = require('../src/modes/craft-at-hand')
+  const bag = { log: 4, planks: 30 }, held = name => bag[name] ?? 0
+  assert.equal(madeFromBag('planks', 2, held), true)
+  assert.equal(madeFromBag('planks', 17, held), false, 'four logs are sixteen planks')
+  assert.equal(madeFromBag('stick', 8, held), true)
+  assert.equal(madeFromBag('oak_boat', 1, held), false, 'only the plain parts: a boat in a chest is still taken')
+  const shared = world()
+  shared.playerChestMemory.seen.set('104,65,104', large([['oak_planks', 20]]))
+  const calls = []
+  const options = { held, bank: async (...args) => { calls.push(args); return { done: true } }, pending: reason => ({ done: false, reason }), approachHome: async () => { calls.push('walk'); return false } }
+  const far = { runtime: { raw: () => ({ dimension: 'overworld' }) }, getFeet: () => ({ x: 150, y: 64, z: 104 }), shared, log () {} }
+  assert.equal(await takeStored(far, 'planks', 32, { ...options, nearOnly: true }), null, '46 m off: made from the logs instead')
+  assert.deepEqual(calls, [])
+  const near = { ...far, getFeet: () => ({ x: 103.5, y: 65, z: 104.5 }) }
+  assert.notEqual(await takeStored(near, 'planks', 32, { ...options, nearOnly: true }), null, 'beside the chest it is taken')
+  assert.notEqual(await takeStored(far, 'planks', 32, options), null, 'without the rule the walk is made as before')
+})
