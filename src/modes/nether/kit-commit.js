@@ -1,0 +1,33 @@
+'use strict'
+
+// The nether kit, once accepted, stays accepted until the Bot is through the gate.
+//
+// The kit is judged again on every step of the walk to the gate, and each of its lines has its own way back in:
+// a count the walk spent, a skip that runs out, a top-up that became possible again. Live 2026-12-09 JST the kit
+// was accepted at 16:08:37 with food 16 of 32 and the Bot left for the gate 178 m away; at 16:13 the pickaxe top-up's
+// half-hour skip ran out and it walked back to the house, at 16:19 the arrows' skip had run out as well and it
+// walked to an old mine for two gravel, at 16:22 the food stood at 15 (one eaten on the way) and the kit asked for
+// food again. Earlier walks turned back for feathers 9 m from the gate (2026-12-08 03:42) and for a pickaxe from
+// 19 m (23:09). Each of those got a rule of its own; this is the rule they share.
+// From the moment the whole kit is accepted, for COMMIT_MS or until the Bot stands in the nether, only what the trip
+// cannot do without sends it back: a working pickaxe, a working sword (dragon-supplies.js checks both first) and food
+// at the line the nether's own hunt turns back at (nether-food.js NETHER_FOOD_MIN).
+const COMMIT_MS = 30 * 60000
+
+function commit (shared, now = Date.now()) {
+  if (!shared) return false
+  if (shared.netherKitCommit && now - shared.netherKitCommit.at < COMMIT_MS) return false
+  shared.netherKitCommit = { at: now }
+  return true
+}
+
+function committed (shared, now = Date.now()) {
+  const held = shared?.netherKitCommit
+  if (!held) return false
+  if (!(now - held.at < COMMIT_MS) || now < held.at) { delete shared.netherKitCommit; return false }
+  return true
+}
+
+const release = shared => { if (shared) delete shared.netherKitCommit }
+
+module.exports = { commit, committed, release, COMMIT_MS }

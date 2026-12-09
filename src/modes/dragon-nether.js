@@ -381,6 +381,7 @@ async function stepNether (ctx) {
   if (raw.dimension === 'overworld') { noteOverworld(ctx); return overworld(ctx, n) }
   if (raw.dimension !== 'nether') return stopped('ネザー遠征の次元を再確認しています')
   noteNether(ctx, (ctx.now ?? Date.now)())
+  require('./nether/kit-commit').release(ctx.shared) // through the gate: the next kit is judged in full
   const at = cell(ctx.getFeet())
   if (!n.gate) {
     const gate = nearestGate(ctx.getBlock, at, 10)

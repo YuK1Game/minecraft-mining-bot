@@ -9,7 +9,8 @@ const { createDragonBrewing } = require('./dragon-brew')
 const TOPPED = new Set(['arrow', 'food', 'cobblestone'])
 const OTHER_KIT_FLOOR = { arrow: 32, food: 8, cobblestone: 32 }
 const NETHER_OPTIONAL = new Set(['bow', 'shield', 'flint_and_steel'])
-const { NETHER_FOOD_ENTER } = require('./nether/nether-food')
+const { NETHER_FOOD_ENTER, NETHER_FOOD_MIN } = require('./nether/nether-food')
+const kitCommit = require('./nether/kit-commit')
 const { home, end, endLight, countOrBetter, nether, spare, combined, compactReserveKit, matches, count, full, bare, homeCarryNeed, hasWorkingPick } = require('./dragon-supply-kit')
 const { provisionFood } = require('./dragon-early-food')
 const { placeStation } = require('./station-room')
@@ -798,7 +799,11 @@ function createDragonSupplies (ctx) {
   // died (live 2026-12-07 15:34-15:46 JST, 「arrow を準備しています（0/32）」, death at 15315,73,11422); 32 arrows
   // also needed seven more feathers from chickens. The nether entry and the blaze search do not wait for that.
   const stored = name => { try { return held(name) + (mining.storedInMines?.(ctx, name) ?? 0) } catch { return held(name) } }
-  const arrowStock = () => stored('feather') > 0 && stored('flint') + stored('gravel') > 0
+  // Gravel in the bag is sifted where the Bot stands; banked gravel counts from one sifting's worth (SIFT_GRAVEL).
+  // Two gravel in an old mine's chest are not flint for arrows: sifting gives about one flint in ten, and the walk for
+  // them took the Bot to a mine it cannot enter, every time the arrows' skip ran out (live 2026-12-09 15:39 and 16:19
+  // JST, 「gravel は過去の採掘場 (15282, 11543)…に 2 個あるため、取りに下ります（持ち物 0、必要 16）」).
+  const arrowStock = () => stored('feather') > 0 && (stored('flint') > 0 || held('gravel') > 0 || stored('gravel') >= SIFT_GRAVEL)
   const TOPUP_STALL_MS = 10 * 60 * 1000
   // A count that has not risen for TOPUP_STALL_MS is skipped for TOPUP_SKIP_MS, then tried again from a fresh start.
   const TOPUP_SKIP_MS = 30 * 60 * 1000
@@ -830,16 +835,27 @@ function createDragonSupplies (ctx) {
     // Gold boots are not waited for when no gold is at hand and a death loses nothing (nether/boots-waiver.js).
     const noBoots = kind === 'nether' && (armor?.[0] === 'golden_boots' || count('golden_boots', worn()) + held('golden_boots') < 1) &&
       require('./nether/boots-waiver').bootsWaived(ctx, typeof ctx.now === 'function' ? ctx.now() : Date.now())
-    if (armor && !(noBoots && armor[0] === 'golden_boots')) return { ...await acquire(armor[0], armor[1]), done: false }
+    // A nether kit accepted a moment ago is not judged line by line again on the way to the gate (nether/kit-commit.js).
+    const nowMs = typeof ctx.now === 'function' ? ctx.now() : Date.now()
+    // Gold boots that are owed (none worn or carried, and not waived) are not part of that: the step after the kit
+    // would stand on putting them on.
+    let leaving = kind === 'nether' && kitCommit.committed(ctx.shared, nowMs)
+    if (leaving && armor?.[0] === 'golden_boots' && !noBoots) { kitCommit.release(ctx.shared); leaving = false }
+    if (armor && !leaving && !(noBoots && armor[0] === 'golden_boots')) return { ...await acquire(armor[0], armor[1]), done: false }
     // The nether is reached through a tunnel (nether/fortress-tunnel.js): a working pickaxe goes in with the kit. The
     // kit had none, the iron pickaxe broke, and the Bot stood by the nether gate on 「ツルハシを持ち直してから地下通路を
     // 掘ります」 (live 2026-12-08 12:56-13:06 JST, (1934, 72, 1455)). One about to break (0/250 went in) does not count.
     // A worn one carried counts in the held total, so one more than is carried is asked for: asked for 1, the acquire
     // answered 「iron_sword を持ち物で確認しました。」 for the sword about to break, and the Bot stood 19 m from the gate
     // (live 2026-12-08 23:09-23:11 JST, (15455, 64, 11636)).
-    if (kind === 'nether' && !hasWorkingPick([...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20)), 'stone')) { delete filled[kind]; return { ...await acquire('iron_pickaxe', held('iron_pickaxe') + 1), done: false } }
+    if (kind === 'nether' && !hasWorkingPick([...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20)), 'stone')) { delete filled[kind]; kitCommit.release(ctx.shared); return { ...await acquire('iron_pickaxe', held('iron_pickaxe') + 1), done: false } }
     // The same for the sword: the one carried went with the pickaxe, and the fights by the gate were taken by hand.
-    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { delete filled[kind]; return { ...await acquire('iron_sword', held('iron_sword') + 1), done: false } }
+    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { delete filled[kind]; kitCommit.release(ctx.shared); return { ...await acquire('iron_sword', held('iron_sword') + 1), done: false } }
+    if (leaving) {
+      if (held('food') >= NETHER_FOOD_MIN) return done('出発を決めた装備のまま、ネザーゲートへ向かいます。')
+      kitCommit.release(ctx.shared)
+      ctx.log?.(`プレイヤーモード: ゲートへ向かう途中で食料が ${held('food')} 個（${NETHER_FOOD_MIN} 個未満）になったため、ネザー用の装備をそろえ直します`)
+    }
     // Pickaxe uses for the rest of the tunnel to the fortress go in with the kit (nether/tunnel-pick-budget.js); one
     // pickaxe a trip took a walk back through the gate every 120 m. Not waited on past TOPUP_STALL_MS.
     if (kind === 'nether') {
@@ -896,6 +912,7 @@ function createDragonSupplies (ctx) {
         (held('phantom_membrane') > 0 || ctx.operations.perception.entities().some(e => e.entityType === 'minecraft:phantom' && e.alive !== false))) {
       return { ...await brewing.brew('slow_falling', { count:wantedPotions }), done:false }
     }
+    if (kind === 'nether' && kitCommit.commit(ctx.shared, nowMs)) ctx.log?.(`プレイヤーモード: ネザー用の装備がそろったため出発します。ゲートをくぐるまでの ${Math.round(kitCommit.COMMIT_MS / 60000)} 分は、途中で減った食料（${NETHER_FOOD_MIN} 個以上）や矢・ツルハシの補充には戻りません`)
     return done('遠征用の装備・食料・矢・足場の所持を確認しました。')
   }
   async function waterAt (cell, options = {}) {
