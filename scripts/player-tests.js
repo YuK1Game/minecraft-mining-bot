@@ -40,6 +40,15 @@ const totals = Object.fromEntries(['tests', 'pass', 'fail', 'cancelled', 'skippe
 // Only what failed is printed in full; the passing lines stay out of the way.
 const failed = out.split('\n# Subtest: ').slice(1).filter(block => /^not ok /m.test(block))
 for (const block of failed) console.log(`# Subtest: ${block.trimEnd()}`)
+// A file that failed without one result of its own ended before its tests reported (seen only on Windows:
+// dragon-rest-pit.test.js, three runs on 2026-12-09). What it wrote before it ended is in the comment lines the
+// reporter put ahead of it, so those are printed too.
+for (const block of failed.filter(block => !/^\s+(?:not )?ok /m.test(block))) {
+  const name = block.split('\n')[0], before = out.slice(0, out.indexOf(`\n# Subtest: ${name}\n`)).split('\n')
+  const said = before.slice(-200).filter(line => /^# (?!Subtest: )/.test(line)).slice(-40)
+  console.log(`test:player: ${name} ended without a result of its own; the last comment lines before it (${said.length}):`)
+  for (const line of said) console.log(line)
+}
 if (run.stderr) process.stderr.write(run.stderr)
 console.log(`test:player: ${files.length} files, ${totals.tests} tests: pass ${totals.pass}, fail ${totals.fail}, cancelled ${totals.cancelled}, skipped ${totals.skipped}, todo ${totals.todo} (${elapsedSec}s, concurrency=${concurrency})`)
 for (const [name, why] of Object.entries(EXCLUDED)) console.log(`test:player: not in the lane: ${name} (${why})`)

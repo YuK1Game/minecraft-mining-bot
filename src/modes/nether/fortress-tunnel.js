@@ -105,6 +105,9 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
   if (plan.lastAt && Math.hypot(at.x - plan.lastAt.x, at.z - plan.lastAt.z) >= WALLED_M) { delete plan.level; delete plan.raises; delete plan.raisedAt; delete plan.backtracks; plan.stuck = 0 }
   plan.lastAt = { x: at.x, y: at.y, z: at.z }
   if (plan.done) return null
+  // Gold ore that touches the tunnel is taken on the way, for the next pair of boots (tunnel-gold.js).
+  const gold = await require('./tunnel-gold').mineGoldBeside(ctx, plan, at, { cellIssue, pending })
+  if (gold) return gold
   const dug = new Set(plan.dug), refused = new Set(plan.refused)
   const flat = Math.hypot(goal.x - at.x, goal.z - at.z)
   // Up into the fortress's open corridor (or out of the rock beside it), or as high as the nether lets a climb go.

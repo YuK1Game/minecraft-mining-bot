@@ -441,6 +441,13 @@ function createDragonSupplies (ctx) {
     const nearOnly = require('./craft-at-hand').madeFromBag(name, target - held(name), held)
     const stocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, nearOnly })
     if (stocked) return stocked
+    // Gold ingots from nuggets, carried or banked, before any gold is mined (gold-nuggets.js).
+    if (name === 'gold_ingot') {
+      const fromNuggets = await require('./gold-nuggets').ingotsFromNuggets(ctx, target, { held, station, bench, pending, cancelled,
+        banked: item => runtime.raw()?.dimension === 'overworld' ? require('./nether/tunnel-pick-budget').banked(ctx.shared, item) : 0,
+        takeStored: (item, count) => takeStored(ctx, item, count, { held, bank, takeAny, pending, inMine: inMineNow, allowFarHome: true, allowSingle: true }) })
+      if (fromNuggets) return fromNuggets
+    }
     // Any item banked in a mine's storage room (active or retired) or a farther/single home chest is taken before
     // crafting or gathering (owner 2026-12-02 / 2026-12-05). Common surface materials (wood, stone, sand) only fall
     // back to deep mine rooms or far home chests when none are in view nearby.
