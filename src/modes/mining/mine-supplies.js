@@ -7,7 +7,7 @@ const { homeFurnace } = require('../station-yard')
 const { insideMine, reservedShaftCell } = require('./mine-location')
 const { takeSupplies } = require('./mine-stock')
 const TRIP_LOGS = 10
-const { supplyNeeds, ladderBatches, builtWork } = require('./mine-needs')
+const { supplyNeeds, ladderBatches, builtWork, laddersPending } = require('./mine-needs')
 const { occupied } = require('./mine-carry')
 const { count } = require('../dragon-supply-kit')
 const { placementTopVisible, planPlacementAccess } = require('../../actions/action-access')
@@ -258,7 +258,9 @@ function createMineSupplies (ctx, actions, storage) {
     // Only unopened deficits are withdrawn, and an existing supply pair is
     // physically read again. Stored estimates never masquerade as inventory.
     const deficits = Object.fromEntries(Object.entries(needs).map(([name, n]) => [name, Math.max(0, n - have(name))]).filter(([, n]) => n > 0))
-    if (Object.keys(deficits).length && plan.storage.find(room=>room.layer===id)?.pairs.some(pair=>branch.storage?.pairs?.[pair.id])) {
+    // Not through a shaft that waits on ladders the Bot does not carry: the walk to its room went back to the broken rung
+    // from every wood trip (live 2026-12-09 11:15-11:17 JST, 「はしごと乗り降りする足場の地形を受信します」 at the entrance).
+    if (Object.keys(deficits).length && !laddersPending(branch, have('ladder')) && plan.storage.find(room=>room.layer===id)?.pairs.some(pair=>branch.storage?.pairs?.[pair.id])) {
       const out = await takeSupplies(ctx, branch, id, needs, storage)
       // The supply room behind a broken ladder: the ladders are made up here first (the shaft asks for them).
       if (!confirmed(out) && out?.code !== 'MINE_LADDER_SUPPLY') return out
