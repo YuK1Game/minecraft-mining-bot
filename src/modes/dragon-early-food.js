@@ -343,7 +343,9 @@ async function provisionFood (ctx, wanted = 32) {
     }
     if (ctx.drop && !ctx.cancelled()) {
       const { discardJunk } = require('./player-discard')
-      const dropped = await discardJunk({ drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands?.why?.(), cells: ctx.cells, getInventory, getFeet: ctx.getFeet, shared: ctx.shared, say: text => ctx.log?.(`プレイヤーモード: ${text}`), now: ctx.now })
+      // The same stacks stay as in the pack room's throw (the active supply's chain and the tunnel's stone pickaxes).
+      const kept = () => require('./dragon-pack-room').offered(getInventory(), require('./dragon-pack-stash').activeSupplyKeep(ctx))
+      const dropped = await discardJunk({ drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands?.why?.(), cells: ctx.cells, getInventory: kept, getFeet: ctx.getFeet, shared: ctx.shared, say: text => ctx.log?.(`プレイヤーモード: ${text}`), now: ctx.now })
       if (dropped > 0) return pending('食料を回収するため不要品を整理して空き枠を確保しました。')
     }
   }

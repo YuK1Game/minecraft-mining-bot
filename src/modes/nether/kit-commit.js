@@ -30,6 +30,25 @@ function committed (shared, now = Date.now()) {
 
 const release = shared => { if (shared) delete shared.netherKitCommit }
 
+// After a death in the nether with every item kept (keepInventory), the kit the Bot stands in at its bed is the kit
+// it went in with: it is accepted as it is, as on the walk to the gate. Judged in full again, each death was a kit of
+// its own: 51 to 142 minutes of armour, arrows, food and pickaxes between the respawn and the next 「出発します」
+// (live 2026-12-09 JST: deaths at 13:27, 17:33 and 19:12, the nether entered again at 16:09, 18:29 and 20:03), for
+// 24 minutes in the nether that day. What the trip cannot do without is still asked (a pickaxe for rock, a sword,
+// food at the turn-back line: dragon-supplies.js).
+// At most REENTRY_MAX times in REENTRY_WINDOW_MS: past that the kit is judged in full, so a death that repeats is not
+// walked into every few minutes with whatever is left.
+const REENTRY_MAX = 3
+const REENTRY_WINDOW_MS = 60 * 60000
+function reenter (shared, now = Date.now()) {
+  if (!shared) return false
+  const recent = (shared.netherReentries?.at ?? []).filter(at => at <= now && now - at < REENTRY_WINDOW_MS)
+  if (recent.length >= REENTRY_MAX) { shared.netherReentries = { at: recent }; return false }
+  shared.netherReentries = { at: [...recent, now] }
+  shared.netherKitCommit = { at: now, reentry: true }
+  return true
+}
+
 // What the base's build may do while the kit is committed (dragon-runtime.js hands this to runWaterguard in
 // house/waterguard-runtime.js): a flooding leak where the Bot stands at home, nothing that calls it back. Live
 // 2026-12-09 20:11:50 JST, 93 m from the gate eight minutes after 「ネザー用の装備がそろったため出発します」: the step
@@ -37,4 +56,9 @@ const release = shared => { if (shared) delete shared.netherKitCommit }
 // 「施工の続きへ戻っています」 walked the Bot 100 m back to the house. The repair waits for the next time at home.
 const buildOptions = (shared, now = Date.now()) => committed(shared, now) ? { urgentLeakOnly: true } : {}
 
-module.exports = { commit, committed, release, buildOptions, COMMIT_MS }
+// With the kit accepted and the Bot still on the overworld, the steps that walk it away for anything but its safety
+// are passed by (dragon-runtime.js): the stash's walk home with a crowded bag (what may go is thrown where the Bot
+// stands) and the plank for the house door's button. Healing, hunger with nothing to eat and a weapon stay.
+const onTrip = (shared, dim, now = Date.now()) => dim === 'overworld' && committed(shared, now)
+
+module.exports = { commit, committed, release, reenter, onTrip, buildOptions, COMMIT_MS, REENTRY_MAX, REENTRY_WINDOW_MS }

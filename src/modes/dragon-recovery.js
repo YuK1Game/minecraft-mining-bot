@@ -178,6 +178,11 @@ async function recoverDragon (ctx, record) {
   // gathered for it. After a nether death with every item kept, the recovery went home and began smelting six iron
   // ingots for the reserve before the expedition could go on (live 2026-12-08 22:00-22:08 JST, 「iron_ingot 0/6」).
   if (!recovery.rearm && !record.lootRecovery && keepInventoryEnabled(ctx, state, recovery)) {
+    // A death in the nether: the kit carried is the kit of the next entry (nether/kit-commit.js `reenter`).
+    if (recovery.dimension === 'nether' && record.stage === 'nether' && state.dimension === 'overworld' &&
+        require('./nether/kit-commit').reenter(ctx.shared, (ctx.now ?? Date.now)())) {
+      ctx.log?.('プレイヤーモード: ネザーで倒れましたが持ち物は残っているため、装備をそろえ直さずに入り直します（岩に使えるツルハシ・剣・食料 8 個だけ確かめます。1 時間に 3 回まで）')
+    }
     record.recovery = null
     return working('持ち物はそのまま残っているため、予備装備を取りに行かずに遠征を再開します。')
   }

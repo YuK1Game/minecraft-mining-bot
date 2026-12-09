@@ -870,11 +870,6 @@ function createDragonSupplies (ctx) {
     // The same for the sword: the one carried went with the pickaxe, and the fights by the gate were taken by hand.
     // Iron when the ingots lie in the bag, else stone (nether/kit-tools.js): the kit does not wait on iron for them.
     if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { delete filled[kind]; kitCommit.release(ctx.shared); const sword = kitTool('sword', held('iron_ingot')); return { ...await acquire(sword, held(sword) + 1), done: false } }
-    if (leaving) {
-      if (held('food') >= NETHER_FOOD_MIN) return done('出発を決めた装備のまま、ネザーゲートへ向かいます。')
-      kitCommit.release(ctx.shared)
-      ctx.log?.(`プレイヤーモード: ゲートへ向かう途中で食料が ${held('food')} 個（${NETHER_FOOD_MIN} 個未満）になったため、ネザー用の装備をそろえ直します`)
-    }
     // Pickaxe uses for the rest of the tunnel to the fortress go in with the kit (nether/tunnel-pick-budget.js); one
     // pickaxe a trip took a walk back through the gate every 120 m. Not waited on past TOPUP_STALL_MS.
     if (kind === 'nether') {
@@ -889,17 +884,23 @@ function createDragonSupplies (ctx) {
       // has not come in ten minutes of the kit's time is then a stone pickaxe (cobblestone and a stick), not the
       // diamond one whose diamonds lie in a mine's room.
       const floor = budget.tripFloor(ctx.memory?.nether)
-      const stalledNow = !!want && toppingStalled('tunnel_pickaxe', uses)
+      const stalledNow = !!want && !leaving && toppingStalled('tunnel_pickaxe', uses)
       if (want && stalledNow && uses < floor) want = budget.pickWanted(ctx.memory?.nether, carriedPicks, { diamonds: 0 })
       // A stone pickaxe whose parts lie in the bag is made wherever the Bot stands, up to the tunnel's whole length:
       // with the five logs of a tree just felled by the gate the kit would have gone in with three pickaxes, the
       // rest being left for the house 185 m away (live 2026-12-09 20:46 JST).
       const fromBag = want?.[0] === 'stone_pickaxe' && held('cobblestone') >= 3 && (held('stick') >= 2 || held('planks') >= 2 || held('log') >= 1)
-      if (want && (fromBag || budget.topUpHere({ feet: ctx.getFeet?.(), origin: ctx.shared.playerHouse?.origin, uses, floor }) && (uses < floor || !stalledNow))) {
+      // On a walk to the gate with the kit accepted (`leaving`) only that is done: it needs no step away.
+      if (want && (fromBag || !leaving && budget.topUpHere({ feet: ctx.getFeet?.(), origin: ctx.shared.playerHouse?.origin, uses, floor }) && (uses < floor || !stalledNow))) {
         saidOnce(`地下通路の残り約 ${budget.cellsLeft(ctx.memory?.nether)} ブロック分のツルハシを用意します（${want[0]}）。`)
         delete filled[kind]
         return { ...await acquire(want[0], want[1]), done: false }
       }
+    }
+    if (leaving) {
+      if (held('food') >= NETHER_FOOD_MIN) return done('出発を決めた装備のまま、ネザーゲートへ向かいます。')
+      kitCommit.release(ctx.shared)
+      ctx.log?.(`プレイヤーモード: ゲートへ向かう途中で食料が ${held('food')} 個（${NETHER_FOOD_MIN} 個未満）になったため、ネザー用の装備をそろえ直します`)
     }
     for (const [name, need] of kit) {
       const equipped = tiered ? countOrBetter(name, worn()) : count(name, worn()), carried = tiered ? countOrBetter(name, rows()) : held(name)

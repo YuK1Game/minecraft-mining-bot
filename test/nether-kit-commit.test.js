@@ -165,3 +165,58 @@ test('with the kit committed the base\'s build is asked for a flooding leak at h
   release(shared)
   assert.deepEqual(buildOptions(shared, t), {}, 'through the gate')
 })
+
+// Live 2026-12-09 JST: deaths in the nether at 13:27, 17:33 and 19:12 with every item kept (keepInventory); the
+// next 「ネザー用の装備がそろったため出発します」 came 142, 56 and 51 minutes later, the kit judged line by line.
+test('after a death in the nether with every item kept, the kit carried is accepted as it is, three times an hour', async () => {
+  const { reenter, REENTRY_MAX, REENTRY_WINDOW_MS } = require('../src/modes/nether/kit-commit')
+  const { recoverDragon } = require('../src/modes/dragon-recovery')
+  const shared = { playerChestMemory: { seen: new Map() } }, clock = { t: 1e9 }
+  // Never accepted here, the kit with food 12, no arrows and no leggings is not complete.
+  assert.notEqual((await kit(shared, clock, { food: 12, leggings: false }).prepare()).done, true)
+  const lines = []
+  const died = dimension => {
+    const raw = { dimension: 'overworld', position: { x: 0.5, y: 65.62, z: 0.5 }, health: 20, inventory: { known: true, items: [{ slot: 0, name: full('iron_sword'), count: 1 }] } }
+    const record = { stage: 'nether', early: { reserveReady: true }, stronghold: {}, recovery: { fromStage: 'nether', dimension, position: { x: 1951, y: 67, z: 1517 }, at: clock.t, repeated: false, lootChecked: false } }
+    const ctx = { runtime: { raw: () => raw, host: () => ({ meta: { startGame: { gamerules: [{ name: 'keepinventory', value: true }] } }, entities: { snapshot: () => [] } }) },
+      getBlock: () => ({ known: false }), getFeet: () => ({ x: 0.5, y: 65, z: 0.5 }), shared, now: () => clock.t, cancelled: () => false, log: line => lines.push(line) }
+    return recoverDragon(ctx, record).then(out => ({ out, record }))
+  }
+  const first = await died('nether')
+  assert.equal(first.record.recovery, null)
+  assert.equal(committed(shared, clock.t), true)
+  assert.equal(lines.filter(line => /装備をそろえ直さずに入り直します/.test(line)).length, 1, lines.join('\n'))
+  assert.equal((await kit(shared, clock, { food: 12, leggings: false }).prepare()).done, true, 'goes in with what it carries')
+  assert.notEqual((await kit(shared, clock, { food: 12, sword: false }).prepare()).done, true, 'a sword is still asked for')
+  release(shared)
+  assert.notEqual((await kit(shared, clock, { food: NETHER_FOOD_MIN - 1 }).prepare()).done, true, 'and food at the turn-back line')
+  // A death on the overworld is no re-entry.
+  release(shared)
+  await died('overworld')
+  assert.equal(committed(shared, clock.t), false)
+  // Three an hour: the fourth death in the nether is a kit judged in full.
+  for (let i = 1; i < REENTRY_MAX; i++) { release(shared); clock.t += 5 * 60000; await died('nether'); assert.equal(committed(shared, clock.t), true, `re-entry ${i + 1}`) }
+  release(shared); clock.t += 5 * 60000
+  await died('nether')
+  assert.equal(committed(shared, clock.t), false, 'the fourth within the hour')
+  clock.t += REENTRY_WINDOW_MS
+  assert.equal(reenter(shared, clock.t), true, 'an hour later again')
+})
+
+// The walk from the house to the gate is 185 m; a bag that filled on it sent the Bot home to its chests, and a door
+// button knocked off behind it made a plank the step (live 2026-12-09 15:45 and 18:31-18:41 JST).
+test('with the kit accepted, on the overworld only, the runtime passes the stash walk and the door\'s plank by', () => {
+  const { commit, release, onTrip, COMMIT_MS } = require('../src/modes/nether/kit-commit')
+  const shared = {}, t = 1e9
+  assert.equal(onTrip(shared, 'overworld', t), false)
+  commit(shared, t)
+  assert.equal(onTrip(shared, 'overworld', t + 60000), true)
+  assert.equal(onTrip(shared, 'nether', t + 60000), false)
+  assert.equal(onTrip(shared, 'overworld', t + COMMIT_MS + 1), false)
+  release(shared)
+  assert.equal(onTrip(shared, 'overworld', t + 60000), false)
+  // The runtime asks it before those two steps (and still throws what may go from a full bag where the Bot stands).
+  const source = require('node:fs').readFileSync(require.resolve('../src/modes/dragon-runtime'), 'utf8')
+  assert.match(source, /const stashed = onTrip \? null : await stashPackRoom\(/)
+  assert.match(source, /!inMine && !onTrip \? await require\('\.\/house\/door-button-need'\)/)
+})

@@ -111,6 +111,8 @@ function createDragonRuntime (ports) {
     const carryingMigration = migration?.pending || migration?.pendingDeposit || migration?.inTransit
     const stashPending = shared.dragonStashPending === true
     const keepForPack = () => mergeKeep(waterguardKeep(record.early?.waterguard), activeSupplyKeep(ctx))
+    // Between the nether kit's acceptance and the gate only safety turns the Bot round (nether/kit-commit.js onTrip).
+    const onTrip = require('./nether/kit-commit').onTrip(shared, dim, now())
     // With no slot left at all the pack room comes first, before the storage trips below: they return before it is
     // reached, and a craft of the base's closing materials stood on 「クラフト結果を置く空きスロットがありません」 with
     // leftovers in the bag that nobody was asked to throw (live 2026-12-01 05:37-05:43 JST).
@@ -126,15 +128,15 @@ function createDragonRuntime (ports) {
         (capacityPending || stashPending || crowded(shared.inventoryUncertain ? null : runtime.inventory()) && !ports.threatened())) {
       // A full home must be allowed to add its next verified chest pair
       // before the mine's repeated capacity return consumes the whole tick.
-      if (!inMine && shared.waterguardAutoBuild === true && !ports.threatened()) {
+      if (!inMine && !onTrip && shared.waterguardAutoBuild === true && !ports.threatened()) {
         const storage = await require('./house/waterguard-runtime').runWaterguard(ctx, { capacityOnly: true })
         if (storage) return storage
       }
       const returningToMine = record.stage === 'early' && ['early.diamond', 'early.diamond_kit', 'early.home_reserve'].includes(ledger.goal()?.key)
-      const stored = await require('./mining/mine-controller').minePackRoom(ctx, { returningToMine })
+      const stored = onTrip ? null : await require('./mining/mine-controller').minePackRoom(ctx, { returningToMine })
       if (stored) { judge(...says.mineCargo(runtime.inventory(), capacityPending)); return stored }
       if (!ports.threatened()) {
-        const stashed = await stashPackRoom(ctx, { goalKey: ledger.goal()?.key, inMine })
+        const stashed = onTrip ? null : await stashPackRoom(ctx, { goalKey: ledger.goal()?.key, inMine })
         if (stashed) { judge(...says.stash(runtime.inventory(), stashed.where)); return stashed }
         const packed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: keepForPack, log: ctx.log, dig: require('./discard-dig').discardDigger(ctx), seal: require('./discard-dig').discardSealer(ctx) })
         if (packed) { judge(...says.pack(runtime.inventory())); return packed }
@@ -163,7 +165,7 @@ function createDragonRuntime (ports) {
       return heal({ ctx, record, dim, shared, runtime, threatened: ports.threatened, supplies, nether: stepNether, recover: recoverDragon, rest })
     }
     // The house's door lost its button and nothing to make one is carried: the plank first (house/door-button-need.js).
-    const door = dim === 'overworld' && !inMine ? await require('./house/door-button-need').buttonNeed({ ctx, supplies }) : null
+    const door = dim === 'overworld' && !inMine && !onTrip ? await require('./house/door-button-need').buttonNeed({ ctx, supplies }) : null
     if (door) return door
     // Hunger of 6 or less and nothing to eat: a meal or the way to food before the work (dragon-heal.js).
     const want = hungry({ ctx, record, dim, shared, runtime, threatened: ports.threatened })
