@@ -195,6 +195,18 @@ async function provisionFood (ctx, wanted = 32) {
     const fished = await tryFishing(ctx, { origin, items, wanted, cookedCount: count })
     if (fished) return fished
   }
+  // Far from the house the batch is cooked where the Bot stands, not carried home (field-kitchen.js).
+  const field = require('./field-kitchen')
+  if (!homeless && raw && !bread && field.away(feet, origin) && field.open(ctx.shared, now()) && (hurt || require('./cook-trip').cookNow({ raw: rawCount, here: false, huntReady }))) {
+    const amount = Math.min(8, raw.count, Math.max(1, wanted - count))
+    const lack = require('./cook-fuel').fuelWanted(items, amount, ctx)
+    if (lack) { const got = await ctx.supplies.acquire(lack.name, lack.count); return pending(got.reason, got.result) }
+    const out = await field.cookHere(ctx, { raw, amount, fuel: require('./cook-fuel').cookFuel(items, amount), house: makeHouse() })
+    if (!getInventory() || ctx.cancelled()) return pending('食料の所持数を確認します。')
+    if (out.cooked > 0) return pending('調理後の食料数を確認します。', partial('FOOD_COOKED', { progress: { cooked: out.cooked }, remaining: left('receive') }))
+    if (out.moving) return pending('今いる場所で焼くためのかまどを用意しています。', partial('COOK_STATION', { remaining: left('cook') }))
+    return pending(`今いる場所のかまどで調理をやり直します。（かまど: ${out.reason}）`, failed('COOK_NOTHING', { remaining: left('cook'), detail: out.reason }))
+  }
   if (!homeless && (bread || hurt && keptForKitchen && rawCount > 0 || require('./cook-trip').cookNow({ raw: rawCount, here, huntReady })) && !spent && !cookBlocked) {
     // The thing the cook needs, from its received blocks now (dragon-home-use.js): never from the house's record.
     const thing = bread ? 'table' : 'furnace'

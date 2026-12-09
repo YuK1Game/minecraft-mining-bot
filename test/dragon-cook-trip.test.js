@@ -40,7 +40,16 @@ test('away from home with one raw piece and an animal in view, the food step hun
   assert.match(hunting.reason, /狩り/)
   ready = false
   calls.length = 0
+  // No animal in view, 102 m from the house: the piece is cooked where the Bot stands (field-kitchen.js), the
+  // furnace asked of the supplies; it is not carried home (live 2026-12-09 20:55 JST, the walk home ended in a pond).
+  ctx.supplies = { station: async name => { calls.push('station:' + name); return null }, acquire: async () => ({ done: false, reason: '' }) }
+  const field = await provisionFood(ctx)
+  assert.deepEqual(calls, ['station:furnace'])
+  assert.match(field.reason, /今いる場所で焼くためのかまど/)
+  // Within 64 m of the house the way is still home.
+  calls.length = 0
+  ctx.getFeet = () => ({ x: 48.5, y: 64, z: 40.5 })
   const home = await provisionFood(ctx)
-  assert.ok(!calls.includes('hunt'))
+  assert.ok(!calls.includes('hunt') && !calls.includes('station:furnace'), calls.join(','))
   assert.match(home.reason, /本拠点で調理/)
 })
