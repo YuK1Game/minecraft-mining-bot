@@ -162,6 +162,9 @@ function createDragonRuntime (ports) {
       judge(...says.heal(raw().health, ctx.operations.food?.snapshot?.()?.hunger))
       return heal({ ctx, record, dim, shared, runtime, threatened: ports.threatened, supplies, nether: stepNether, recover: recoverDragon, rest })
     }
+    // The house's door lost its button and nothing to make one is carried: the plank first (house/door-button-need.js).
+    const door = dim === 'overworld' && !inMine ? await require('./house/door-button-need').buttonNeed({ ctx, supplies }) : null
+    if (door) return door
     // Hunger of 6 or less and nothing to eat: a meal or the way to food before the work (dragon-heal.js).
     const want = hungry({ ctx, record, dim, shared, runtime, threatened: ports.threatened })
     // An active flooded leak in the Waterguard (e.g. a missing dry wall block flooding the porch) is plugged with

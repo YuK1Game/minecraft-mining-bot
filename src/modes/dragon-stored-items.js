@@ -53,13 +53,15 @@ function storedItems (shared, name, feet, missing = 1, { inMine = false, maxHome
 const keyOf = entry => `${entry.pos.x},${entry.pos.y},${entry.pos.z}:${entry.name}`
 
 // The chest to take from now, or null. `have` counts the bag.
-function nextStored (shared, name, feet, missing, { inMine = false, have = 0, now = Date.now(), maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false } = {}) {
+// `homeShut(pos)`: the house's door cannot be opened now and this chest stands behind it (house/door-button-need.js).
+function nextStored (shared, name, feet, missing, { inMine = false, have = 0, now = Date.now(), maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false, homeShut = null } = {}) {
   const tried = shared.dragonStoredTried ??= {}
   // The home's chests share one way home: when the walk to one of them did not get there, the others rest as long.
   // Live 2026-12-09 08:43-08:51 JST: after (15336, 79, 11513) was not reached, (15335, 79, 11513) beside it was walked to
   // for another four minutes from the same pond, and the furnace was never made from what the Bot carried.
   const away = shared.dragonStoredHomeAway?.[bare(name)]
   for (const entry of storedItems(shared, name, feet, missing, { inMine, maxHomeDistance, minCount, allowSingle })) {
+    if (homeShut?.(entry.pos)) continue
     if (entry.home && away != null && now - away < REST_MS) continue
     const last = tried[keyOf(entry)]
     if (last?.at != null && now - last.at < REST_MS && have <= last.held && (last.looks == null || last.looks >= LOOKS)) continue
@@ -98,10 +100,11 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
   if (ctx.runtime?.raw?.()?.dimension !== 'overworld' || ctx.cancelled?.()) return null
   const feet = ctx.getFeet?.(), have = held(name), now = (ctx.now ?? Date.now)()
   if (!feet || !(have < target)) return null
-  let entry = nextStored(ctx.shared, name, feet, target - have, { inMine, have, now })
+  const homeShut = require('./house/door-button-need').behindShutDoor(ctx)
+  let entry = nextStored(ctx.shared, name, feet, target - have, { inMine, have, now, homeShut })
   if (!entry && (allowFarHome || allowSingle)) {
     entry = nextStored(ctx.shared, name, feet, target - have, {
-      inMine, have, now,
+      inMine, have, now, homeShut,
       maxHomeDistance: allowFarHome ? Infinity : HOME_REACH_M,
       minCount: allowFarHome ? 1 : null,
       allowSingle
@@ -109,6 +112,7 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
   }
   // What the bag can make in one craft is not walked for (craft-at-hand.js): only a chest near the Bot is used.
   if (nearOnly && entry && entry.distance > NEAR_M) return null
+  if (!entry && homeShut) return null
   if (!entry) {
     // Why a recorded chest that holds it was passed over, once a minute: with 58 cobblestone in the house chest the Bot
     // walked the house for surface stone, and the log said nothing of the chest (live 2026-12-05 01:24-01:32 JST).
