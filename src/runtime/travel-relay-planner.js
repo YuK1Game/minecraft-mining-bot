@@ -61,6 +61,10 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
     feet,
     destination,
     badCells,
+    // After a water exit failed within the hour the trip keeps out of water much harder: the route home swam across a pond
+    // under leaves, the walk failed in the water and the Bot was stuck there 110 minutes; out again, the same route led
+    // straight back in (live 2026-12-09 21:02-22:54 JST).
+    waterMultiplier: Date.now() - (rt.host.shared.waterTroubleAt ?? -Infinity) < 3600000 ? 200 : 10,
     nightShelter: Boolean(rt.require('./travel/night-stop').dayPhase(travelClock()).shelter)
   })
   const here = Math.hypot(destination.x - feet.x, destination.z - feet.z)

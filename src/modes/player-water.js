@@ -119,7 +119,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     if (!found.length) {
       const swum = await swim(aborted)
       if (!swum.ok) {
-        if (swum.reason !== 'INTERRUPTED') lastExitFail = { x: feet.x, y: feet.y, z: feet.z, at: now(), reason: swum.reason }
+        if (swum.reason !== 'INTERRUPTED') { lastExitFail = { x: feet.x, y: feet.y, z: feet.z, at: now(), reason: swum.reason }; shared.waterTroubleAt = now() }
         return swum
       }
       if (!wet(getBlock, getPosition())) { log('プレイヤーモード: 水から上がりました'); since = null; anchor = null; lastExitFail = null; return { ok: true } }
@@ -139,6 +139,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     }
     const reason = [...new Set(reasons)].slice(0, 2).join(' / ') || '不明'
     lastExitFail = { x: feet.x, y: feet.y, z: feet.z, at: now(), reason }
+    shared.waterTroubleAt = now()
     log(`プレイヤーモード: 水から上がれません（${reason}）`)
     return { ok: false, reason }
   }

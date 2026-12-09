@@ -215,3 +215,13 @@ test('a ledge 5 m off is reached by swimming beside it first, then climbing out 
   assert.equal(exits.length, 1)
   assert.match(run.logs.at(-1), /水から上がりました/)
 })
+
+test('a failed exit marks water trouble, and the trip planner then keeps out of water much harder (live 2026-12-09 22:54 JST)', async () => {
+  const shared = { playerWanted: true }
+  const run = player(feet => feet, { shared })
+  const out = await run.water.exit()
+  assert.equal(out.ok, false)
+  assert.ok(Number.isFinite(shared.waterTroubleAt))
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/runtime/travel-relay-planner.js'), 'utf8')
+  assert.match(src, /waterMultiplier: Date\.now\(\) - \(rt\.host\.shared\.waterTroubleAt \?\? -Infinity\) < 3600000 \? 200 : 10/)
+})
