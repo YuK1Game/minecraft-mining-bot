@@ -127,6 +127,12 @@ function createMeleeCombat ({ log = () => {}, client, getState, getRawState, wor
   // Bot lies on the line between the two: read as a friendly actor in the aim it ended the fight after the first hit,
   // other steps took the input, and the Bot was killed with the witch one hit from dead (live 2026-12-01 18:40:11 JST,
   // 「FRIENDLY_IN_PATH」, nothing friendly within 18 m; owner 19:09 JST: 「進めてください」).
+  // A neutral mob that is itself fighting the Bot, or one of the target's own angry group (piglins anger together;
+  // so do zombified piglins), is no friend to spare: two piglins in a line in the fortress tunnel, the rear one read
+  // as friendly, the front one was never struck and the two killed the Bot in 3.3 s (live 2026-12-10 05:54:12-05:54:15 JST,
+  // 「FRIENDLY_IN_PATH」 then NO_READY_ACTION ×3).
+  const ANGRY_GROUP = { 'minecraft:piglin': 'piglin', 'minecraft:piglin_brute': 'piglin', 'minecraft:zombified_piglin': 'zombified_piglin' }
+  const sameAngryGroup = (target, e) => ANGRY_GROUP[target.entityType] != null && ANGRY_GROUP[target.entityType] === ANGRY_GROUP[e.entityType]
   function actorGuards (s, target, aim, all) {
     for (const e of all) {
       if (id(e.runtimeId) === id(target.runtimeId) || id(e.runtimeId) === id(s.state.runtimeEntityId) || e.alive === false || e.kind === 'item' || THROWN.test(e.entityType ?? '') || e.dimension != null && e.dimension !== s.state.dimension) continue
@@ -134,6 +140,7 @@ function createMeleeCombat ({ log = () => {}, client, getState, getRawState, wor
       const player = e.kind === 'player' || e.entityType === 'minecraft:player'
       if (player && (e.dimension !== s.state.dimension || id(e.runtimeId) === null)) throw failure('Another player identity or world scope is unknown', 'ACTOR_UNKNOWN')
       if (e.hostile === true && !player) continue
+      if (!player && (missionTarget(e) || sameAngryGroup(target, e))) continue
       const center = { ...e.position, y: e.position.y + 0.9 }; const v = { x: aim.x - s.state.position.x, y: aim.y - s.state.position.y, z: aim.z - s.state.position.z }; const length = distance(s.state.position, aim)
       const t = ((center.x - s.state.position.x) * v.x + (center.y - s.state.position.y) * v.y + (center.z - s.state.position.z) * v.z) / (length * length)
       if (t < 0 || t > 1) continue
