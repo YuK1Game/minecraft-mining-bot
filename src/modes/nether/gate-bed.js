@@ -11,8 +11,13 @@
 //   (three of one colour, taken out by its own name). Nothing is hunted for it; five minutes of its own steps at
 //   most, then two hours without.
 // - `place`: within 16 m of the gate the bed is set down on walked ground, used, and the server's notice of the
-//   place to wake is read (shared.lastSpawnSet within 3 of it). Six passes without that: left alone two hours, and
-//   the trip goes on as before.
+//   place to wake is read (shared.lastSpawnSet within 3 of it). Six tries without that, ten seconds apart at the
+//   least: left alone two hours, and the trip goes on as before.
+// - The ground may lie up to RISE_M above or below the gate, which stands on a hill: the Bot came up to it from
+//   eight cells below, within three of the gate's height there was no cell in its reach, and the six tries were
+//   spent in two seconds (live 2026-12-09 23:11:38-23:11:40 JST, feet (15444, 64, 11649), 「歩ける場所 940・候補 0」).
+//   With no cell to try from where the Bot stands nothing is counted and the walk to the gate goes on: the next pass
+//   looks again from nearer.
 // - A later notice that names another place (the house's bed used again) has the gate's bed used again.
 // - The bed stays: it is the outpost of every trip, not a temporary block.
 const { walkableCells } = require('../player-drops')
@@ -20,8 +25,15 @@ const { bedStands } = require('../house/house-spawn')
 const { keepInventoryRule } = require('../keep-inventory')
 const { homeChest } = require('../dragon-stored-items')
 
-const NEAR_M = 16, MIN_M = 5, MAX_M = 12, HOME_M = 48
-const CARRY_MS = 5 * 60000, GAP_MS = 30000, REST_MS = 2 * 60 * 60000, TRIES = 6
+const NEAR_M = 16, MIN_M = 5, MAX_M = 12, RISE_M = 8, HOME_M = 48
+const CARRY_MS = 5 * 60000, GAP_MS = 30000, REST_MS = 2 * 60 * 60000, TRIES = 6, TRY_GAP_MS = 10000, SAY_MS = 60000
+// The record's rule: a rest written by an older rule (the two hours of 23:11:40 JST above) is not kept.
+const RULE = 2
+function stateOf (n) {
+  const state = n.gateBed ??= {}
+  if (state.v !== RULE) { state.v = RULE; delete state.restUntil; delete state.triedAt; state.tries = 0 }
+  return state
+}
 const BED = /^minecraft:(?:bed|[a-z_]+_bed)$/, WOOL = /^minecraft:([a-z_]+)_wool$/
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const pending = reason => ({ done: false, phase: 'working', reason })
@@ -56,7 +68,7 @@ const woolAtHand = ctx => bestWool(ctx)?.total ?? Math.max(0, ...bag(ctx).map(ro
 // At home, before the walk: the bed for the gate, when its wool is at hand.
 async function carry (ctx, n) {
   if (!wanted(ctx, n)) return null
-  const state = n.gateBed ??= {}, now = clock(ctx)
+  const state = stateOf(n), now = clock(ctx)
   if (state.bed || state.restUntil > now || bedCarried(ctx)) return null
   const origin = ctx.shared?.playerHouse?.origin, feet = ctx.getFeet?.()
   if (!origin || !feet || Math.hypot(feet.x - origin.x - 8, feet.z - origin.z - 8) > HOME_M) return null
@@ -78,8 +90,10 @@ async function carry (ctx, n) {
   return { ...pending(got?.reason ?? 'ゲートの横に置くベッドを用意しています。'), ...(got?.result ? { result: got.result } : {}) }
 }
 
+// One try is counted every TRY_GAP_MS at the most: the passes come every second or two.
 function giveUp (ctx, state, why) {
-  state.tries = (state.tries ?? 0) + 1
+  const now = clock(ctx)
+  if (!(now - (state.triedAt ?? -Infinity) < TRY_GAP_MS)) { state.tries = (state.tries ?? 0) + 1; state.triedAt = now }
   if (state.tries < TRIES) return pending(why)
   state.tries = 0
   state.restUntil = clock(ctx) + REST_MS
@@ -90,7 +104,7 @@ function giveUp (ctx, state, why) {
 // By the gate: the bed is set down and used once. `ports`: { preview(item, plan), place(item, plan) } (house-ports.js).
 async function place (ctx, n, gate, { ports = null, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   if (!wanted(ctx, n) || !gate) return null
-  const state = n.gateBed ??= {}, now = clock(ctx), feet = ctx.getFeet?.()
+  const state = stateOf(n), now = clock(ctx), feet = ctx.getFeet?.()
   if (state.restUntil > now || !feet || flat(feet, gate) > NEAR_M) return null
   const getBlock = ctx.getBlock, use = ctx.operations?.interactions
   const read = p => getBlock(p.x, p.y, p.z)
@@ -106,8 +120,13 @@ async function place (ctx, n, gate, { ports = null, sleep = ms => new Promise(re
     const nearby = [...walkableCells({ ...feet, y: feet.y + 1.62 }, getBlock).values()]
     const walked = p => nearby.some(q => q.x === p.x && q.y === p.y && q.z === p.z)
     const choices = nearby.filter(p => flat({ x: p.x + 0.5, z: p.z + 0.5 }, { x: gate.x + 0.5, z: gate.z + 0.5 }) >= MIN_M && flat({ x: p.x + 0.5, z: p.z + 0.5 }, { x: gate.x + 0.5, z: gate.z + 0.5 }) <= MAX_M &&
-      Math.abs(p.y - gate.y) <= 3 && isFloor({ x: p.x, y: p.y - 1, z: p.z }) && isAir(p))
+      Math.abs(p.y - gate.y) <= RISE_M && isFloor({ x: p.x, y: p.y - 1, z: p.z }) && isAir(p))
       .sort((a, b) => flat({ x: a.x + 0.5, z: a.z + 0.5 }, feet) - flat({ x: b.x + 0.5, z: b.z + 0.5 }, feet))
+    // None from where the Bot stands: not a try, and the walk to the gate goes on (said once a minute).
+    if (!choices.length) {
+      if (!(now - (state.saidAt ?? -Infinity) < SAY_MS)) { state.saidAt = now; ctx.log?.(`プレイヤーモード: ゲートから ${MIN_M}〜${MAX_M}m に、ここから歩いて行けてベッドを置ける場所がまだ見えません（歩ける場所 ${nearby.length}）。ゲートへ進んでから探します`) }
+      return null
+    }
     // Three cells a pass, the next three on the next (a walk can take seconds).
     const offset = (state.cursor ?? 0) % Math.max(1, choices.length)
     state.cursor = offset + 3
@@ -148,4 +167,4 @@ async function place (ctx, n, gate, { ports = null, sleep = ms => new Promise(re
   return giveUp(ctx, state, '起きる場所の通知が届きません')
 }
 
-module.exports = { carry, place, woolAtHand, wanted, NEAR_M, MIN_M, MAX_M, TRIES, REST_MS, CARRY_MS }
+module.exports = { carry, place, woolAtHand, wanted, NEAR_M, MIN_M, MAX_M, RISE_M, TRIES, TRY_GAP_MS, REST_MS, CARRY_MS }

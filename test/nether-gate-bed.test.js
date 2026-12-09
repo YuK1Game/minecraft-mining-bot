@@ -9,20 +9,20 @@
 // notice of the place to wake.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { carry, place, woolAtHand, TRIES, REST_MS, CARRY_MS } = require('../src/modes/nether/gate-bed')
+const { carry, place, woolAtHand, TRIES, TRY_GAP_MS, REST_MS, CARRY_MS } = require('../src/modes/nether/gate-bed')
 
 const GATE = { x: 100, y: 72, z: 100 }
 const HOUSE = { x: 0, y: 72, z: 0 }
 const large = rows => { const slots = Array.from({ length: 54 }, (_, slot) => ({ slot, name: null, count: 0 })); rows.forEach(([name, count], i) => { slots[i] = { slot: i, name: 'minecraft:' + name, count } }); return slots }
 
-function scene ({ keep = true, items = [], feet = { x: 104.5, y: 72, z: 100.5 }, floor = () => true, chests = [] } = {}) {
+function scene ({ keep = true, items = [], feet = { x: 104.5, y: 72, z: 100.5 }, floor = () => true, top = () => 71, chests = [] } = {}) {
   const clock = { t: 1e9 }, lines = [], asked = [], walks = [], beds = new Set()
   const bag = { known: true, items: items.map(([name, count], slot) => ({ slot, name: 'minecraft:' + name, count })) }
   const state = { feet: { ...feet }, notice: true }
   const getBlock = (x, y, z) => {
     if (beds.has(`${x},${y},${z}`)) return { known: true, name: 'minecraft:bed', boundingBox: 'block' }
     if (x === GATE.x && z === GATE.z && y >= GATE.y && y <= GATE.y + 2) return { known: true, name: 'minecraft:portal', boundingBox: 'empty' }
-    if (y <= 71 && floor(x, z)) return { known: true, name: 'minecraft:stone', boundingBox: 'block' }
+    if (y <= top(x, z) && floor(x, z)) return { known: true, name: 'minecraft:stone', boundingBox: 'block' }
     return { known: true, name: 'minecraft:air', boundingBox: 'empty' }
   }
   const shared = { playerHouse: { origin: HOUSE }, playerChestMemory: { seen: new Map(chests.map(([id, rows]) => [id, large(rows)])) } }
@@ -77,21 +77,53 @@ test('not under keepInventory, far from the gate, or with no bed carried: nothin
   assert.equal(await scene({ items: [['cobblestone', 64]] }).place(), null)
 })
 
-test('no flat pair of cells, or no notice: six passes, then the trip goes on without the bed for two hours', async () => {
+test('no cell to try from where the Bot stands is not a try: the walk to the gate goes on and the next pass looks again', async () => {
   // A pillar of five cells east of the gate with nothing round it: no cell 5 m from the gate to set a bed on.
   const ledge = scene({ items: [['bed', 1]], floor: (x, z) => z === 100 && x >= 100 && x <= 104 })
-  let out = null
-  for (let i = 0; i < TRIES; i++) out = await ledge.place()
-  assert.equal(out, null, ledge.lines.join('\n'))
-  assert.ok(ledge.n.gateBed.restUntil >= ledge.clock.t + REST_MS)
-  assert.ok(ledge.lines.some(line => /ベッドなしでゲートをくぐります/.test(line)))
-  assert.equal(await ledge.place(), null)
+  for (let i = 0; i < TRIES * 3; i++) { assert.equal(await ledge.place(), null, ledge.lines.join('\n')); ledge.clock.t += 2000 }
+  assert.equal(ledge.n.gateBed.restUntil, undefined, 'nothing was given up')
+  assert.equal(ledge.lines.filter(line => /ベッドを置ける場所がまだ見えません/.test(line)).length, 1, 'said once a minute: ' + ledge.lines.join('\n'))
   assert.equal(ledge.bag.items.some(row => row.name === 'minecraft:bed'), true, 'the bed is still carried')
+})
+
+test('the gate on a hill: from eight cells below it, the bed is set down on the ground the Bot stands on', async () => {
+  // Live 2026-12-09 23:11:38 JST: feet (15444, 64, 11649), the gate (15462, 72, 11654) on its hill, 「歩ける場所 940・
+  // 候補 0」 and the six tries spent in two seconds. Here: the gate's plateau from x 97 on, the low ground eight below.
+  const s = scene({ items: [['bed', 1]], feet: { x: 90.5, y: 64, z: 100.5 }, top: x => x >= 97 ? 71 : 63 })
+  const first = await s.place()
+  assert.equal(first?.done, false, s.lines.join('\n'))
+  assert.ok(s.n.gateBed.bed, 'the bed stands: ' + s.lines.join('\n'))
+  assert.equal(s.n.gateBed.bed.y, 64)
+  const d = Math.hypot(s.n.gateBed.bed.x - GATE.x, s.n.gateBed.bed.z - GATE.z)
+  assert.ok(d >= 5 && d <= 12, `distance from the gate ${d}`)
+  assert.equal((await s.place())?.done, false)
+  assert.ok(s.n.gateBed.spawnAt > 0)
+  // A rest written by the older rule (two hours from 23:11:40) is not kept.
+  const old = scene({ items: [['bed', 1]] })
+  old.n.gateBed = { tries: 0, restUntil: old.clock.t + REST_MS }
+  assert.equal((await old.place())?.done, false, 'tried again at once')
+  assert.ok(old.n.gateBed.bed)
+})
+
+test('cells that take no bed, or no notice: six tries ten seconds apart, then the trip goes on without the bed for two hours', async () => {
+  const refused = scene({ items: [['bed', 1]] })
+  refused.ports.preview = () => false
+  // Passes a second apart count as one try.
+  for (let i = 0; i < 8; i++) { assert.equal((await refused.place())?.done, false); refused.clock.t += 1000 }
+  assert.equal(refused.n.gateBed.tries, 1)
+  let out = 'unset'
+  for (let i = 0; i < TRIES && out !== null; i++) { refused.clock.t += TRY_GAP_MS; out = await refused.place() }
+  assert.equal(out, null, refused.lines.join('\n'))
+  assert.ok(refused.n.gateBed.restUntil >= refused.clock.t + REST_MS)
+  assert.ok(refused.lines.some(line => /ベッドなしでゲートをくぐります/.test(line)))
+  assert.equal(await refused.place(), null)
+  assert.equal(refused.bag.items.some(row => row.name === 'minecraft:bed'), true, 'the bed is still carried')
   // The bed stands but the server never names it.
   const mute = scene({ items: [['bed', 1]] })
   mute.state.notice = false
   await mute.place()
-  for (let i = 0; i < TRIES - 1; i++) assert.equal((await mute.place())?.done, false, `pass ${i}`)
+  for (let i = 0; i < TRIES - 1; i++) { mute.clock.t += TRY_GAP_MS; assert.equal((await mute.place())?.done, false, `try ${i}`) }
+  mute.clock.t += TRY_GAP_MS
   assert.equal(await mute.place(), null)
   assert.ok(mute.lines.some(line => /起きる場所の通知が届きません/.test(line)), mute.lines.join('\n'))
 })
