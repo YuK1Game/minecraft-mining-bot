@@ -183,3 +183,14 @@ test('activeSupplyKeep keeps the tunnel\'s stone pickaxes while the tunnel has c
   assert.equal(activeSupplyKeep({ shared: {}, memory: { nether: { ...nether, fortress: { x: 1, y: 2, z: 3 } } }, now: () => 1 }).stone_pickaxe, undefined)
   assert.equal(activeSupplyKeep({ shared: {}, memory: {}, now: () => 1 }).stone_pickaxe, undefined)
 })
+
+test('wool of any colour stays in the bag while the supply being made asks for wool (a bed)', () => {
+  const { stashableStacks } = require('../src/modes/dragon-pack-stash')
+  const items = [['white_wool', 3], ['gunpowder', 2], ['oak_planks', 8], ['cobblestone', 64]].map(([name, count], slot) => ({ slot, name: 'minecraft:' + name, count }))
+  const ctx = { shared: {}, now: () => 1e9, memory: { stage: 'nether', nether: {}, early: {} }, runtime: { armor: () => ({ known: true, worn: [] }) } }
+  const names = () => stashableStacks(ctx, { known: true, items }, {}).map(stack => stack.name)
+  assert.ok(names().includes('minecraft:white_wool'), 'with nothing asking for it, wool is banked')
+  ctx.shared.activeSupply = { name: 'bed', target: 1, at: 1e9 }
+  assert.equal(names().includes('minecraft:white_wool'), false)
+  assert.ok(names().includes('minecraft:gunpowder'))
+})

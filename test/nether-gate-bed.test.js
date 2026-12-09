@@ -101,12 +101,16 @@ test('at home the bed is made only from wool at hand, for five minutes of its ow
   const none = scene({ feet: home })
   assert.equal(await carry(none.ctx, none.n), null, 'no wool: no bed is asked for')
   const mixed = scene({ feet: home, items: [['white_wool', 2], ['gray_wool', 2]] })
-  assert.equal(woolAtHand(mixed.ctx), 2)
+  assert.equal(woolAtHand(mixed.ctx) < 3, true)
   assert.equal(await carry(mixed.ctx, mixed.n), null, 'two and two of different colours are not three')
   const s = scene({ feet: home, items: [['white_wool', 1]], chests: [['3,72,3', [['white_wool', 2]]], ['300,72,300', [['white_wool', 9]]]] })
   assert.equal(woolAtHand(s.ctx), 3, 'the bag and the home\'s chest; the far chest is not counted')
   assert.equal((await carry(s.ctx, s.n))?.done, false)
-  assert.deepEqual(s.asked, [['bed', 1]])
+  assert.deepEqual(s.asked, [['white_wool', 3]], 'the wool is asked for by its own name: the chest is read for exact names')
+  // With the three carried, the bed itself.
+  s.bag.items = [{ slot: 0, name: 'minecraft:white_wool', count: 3 }]
+  assert.equal((await carry(s.ctx, s.n))?.done, false)
+  assert.deepEqual(s.asked.at(-1), ['bed', 1])
   assert.equal(s.lines.filter(line => /家の羊毛でベッドを 1 つ用意します/.test(line)).length, 1)
   // Away from home nothing is asked: no walk back for a bed.
   s.set({ x: 104.5, y: 72, z: 100.5 })

@@ -261,6 +261,12 @@ function stashableStacks (ctx, inventory, { goalKey = null } = {}) {
         matched = true
       }
     }
+    // Wool asked for by its group (a bed's three) is wool of any colour: only exact names were read, and the wool taken
+    // out for a bed could go back into the chest it came from.
+    if (!matched && remaining.wool > 0 && /_wool$/.test(name)) {
+      remaining.wool = Math.max(0, remaining.wool - item.count)
+      matched = true
+    }
     if (!matched && rawMeatLeft > 0 && RAW_MEAT.test(name)) {
       rawMeatLeft = Math.max(0, rawMeatLeft - item.count)
       matched = true

@@ -8,7 +8,8 @@
 // and nether/kit-commit.js `reenter` sends it in with what it carries.
 // - Only under keepInventory: without it the Bot must wake beside its spare kit at home.
 // - `carry`: at home, before the walk, a bed is made only from wool that is carried or lies in the home's chests
-//   (three of one colour). Nothing is hunted for it; five minutes of its own steps at most, then two hours without.
+//   (three of one colour, taken out by its own name). Nothing is hunted for it; five minutes of its own steps at
+//   most, then two hours without.
 // - `place`: within 16 m of the gate the bed is set down on walked ground, used, and the server's notice of the
 //   place to wake is read (shared.lastSpawnSet within 3 of it). Six passes without that: left alone two hours, and
 //   the trip goes on as before.
@@ -33,17 +34,24 @@ const spawnAt = (set, bed) => playerSpawn(set) && [0, 'overworld'].includes(set.
 
 const wanted = (ctx, n) => !!n?.homeGate && ctx.runtime?.raw?.()?.dimension === 'overworld' && keepInventoryRule(ctx) === true
 
-// The most wool of one colour that is carried or lies in the home's chests.
-function woolAtHand (ctx) {
+// The colour with the most wool carried or in the home's chests: { colour, carried, total } or null.
+function bestWool (ctx) {
   const origin = ctx.shared?.playerHouse?.origin, by = new Map()
-  const add = row => { const colour = WOOL.exec(row?.name ?? '')?.[1]; if (colour && row.count > 0) by.set(colour, (by.get(colour) ?? 0) + row.count) }
-  for (const row of bag(ctx)) add(row)
+  const add = (row, carried) => {
+    const colour = WOOL.exec(row?.name ?? '')?.[1]
+    if (!colour || !(row.count > 0)) return
+    const entry = by.get(colour) ?? { colour, carried: 0, total: 0 }
+    entry.total += row.count; if (carried) entry.carried += row.count
+    by.set(colour, entry)
+  }
+  for (const row of bag(ctx)) add(row, true)
   for (const [id, slots] of ctx.shared?.playerChestMemory?.seen ?? []) {
     const [x, y, z] = String(id).split(',').map(Number)
-    if (origin && homeChest(origin, { x, y, z })) for (const row of slots ?? []) add(row)
+    if (origin && homeChest(origin, { x, y, z })) for (const row of slots ?? []) add(row, false)
   }
-  return Math.max(0, ...by.values())
+  return [...by.values()].sort((a, b) => b.carried - a.carried || b.total - a.total).find(entry => entry.total >= 3) ?? null
 }
+const woolAtHand = ctx => bestWool(ctx)?.total ?? Math.max(0, ...bag(ctx).map(row => WOOL.test(row?.name ?? '') ? row.count : 0))
 
 // At home, before the walk: the bed for the gate, when its wool is at hand.
 async function carry (ctx, n) {
@@ -52,7 +60,8 @@ async function carry (ctx, n) {
   if (state.bed || state.restUntil > now || bedCarried(ctx)) return null
   const origin = ctx.shared?.playerHouse?.origin, feet = ctx.getFeet?.()
   if (!origin || !feet || Math.hypot(feet.x - origin.x - 8, feet.z - origin.z - 8) > HOME_M) return null
-  if (woolAtHand(ctx) < 3) return null
+  const wool = bestWool(ctx)
+  if (!wool) return null
   // Its own steps' time only: other steps between two looks are not charged (30 s a gap at most).
   const watch = state.carry ??= { ms: 0, last: now }
   watch.ms += Math.min(GAP_MS, Math.max(0, now - watch.last)); watch.last = now
@@ -63,7 +72,9 @@ async function carry (ctx, n) {
     return null
   }
   if (!watch.said) { watch.said = true; ctx.log?.('プレイヤーモード: ネザーで倒れたときにゲートの横で起きられるよう、家の羊毛でベッドを 1 つ用意します') }
-  const got = await ctx.supplies.acquire('bed', 1)
+  // The wool by its own name first: the supplies read a chest for exact names, and 'wool' names no colour (it would
+  // send the Bot to look for sheep with three white wool in the chest beside it).
+  const got = wool.carried < 3 ? await ctx.supplies.acquire(`${wool.colour}_wool`, 3) : await ctx.supplies.acquire('bed', 1)
   return { ...pending(got?.reason ?? 'ゲートの横に置くベッドを用意しています。'), ...(got?.result ? { result: got.result } : {}) }
 }
 
