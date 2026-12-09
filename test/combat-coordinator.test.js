@@ -486,3 +486,16 @@ test('while the bound hostile is beyond reach, one that walks into sword reach e
   const r = await f.coordinator.tick()
   assert.equal(r.code, 'NEARER_THREAT', JSON.stringify(r))
 })
+
+// Warped forest 2026-12-10: in the pearl post (nether/pearl-post.js) the Bot strikes from the hole and is not walked out
+// after a target beyond reach.
+test('holding the post, a hostile beyond reach is not walked to; one in reach is still struck', async () => {
+  let approaches = 0
+  const far = fixture({ targetX: 8, canEngage: () => true, canAcquireMeleeApproach: () => true, holdPost: () => true, approachHook: () => { approaches++; return { ready: true, phase: 'completed' } } }); far.setMeleeReady(false); far.setRangedReady(false)
+  const r = await far.coordinator.tick()
+  assert.equal(approaches, 0, JSON.stringify(r))
+  const near = fixture({ holdPost: () => true })
+  const hit = await near.coordinator.tick()
+  assert.notEqual(hit?.code, 'POST_HELD', JSON.stringify(hit))
+  assert.ok(near.meleeCalls.length > 0, JSON.stringify(hit))
+})
