@@ -38,13 +38,20 @@ const release = shared => { if (shared) delete shared.netherKitCommit }
 // food at the turn-back line: dragon-supplies.js).
 // At most REENTRY_MAX times in REENTRY_WINDOW_MS: past that the kit is judged in full, so a death that repeats is not
 // walked into every few minutes with whatever is left.
+// A trip that brought a blaze rod home through its death is not a death that repeats: with more rods carried than at
+// the entry before (`rods`), the count begins again. The fourth death in an hour cost 45 minutes at home (leggings
+// that could not be made, food by fishing: live 2026-12-10 04:11-04:56 JST) against five and a half for a re-entry,
+// after a trip that had brought the first rod.
 const REENTRY_MAX = 3
 const REENTRY_WINDOW_MS = 60 * 60000
-function reenter (shared, now = Date.now()) {
+function reenter (shared, now = Date.now(), { rods = null } = {}) {
   if (!shared) return false
-  const recent = (shared.netherReentries?.at ?? []).filter(at => at <= now && now - at < REENTRY_WINDOW_MS)
-  if (recent.length >= REENTRY_MAX) { shared.netherReentries = { at: recent }; return false }
-  shared.netherReentries = { at: [...recent, now] }
+  const before = shared.netherReentries
+  const gained = Number.isFinite(rods) && Number.isFinite(before?.rods) && rods > before.rods
+  const recent = gained ? [] : (before?.at ?? []).filter(at => at <= now && now - at < REENTRY_WINDOW_MS)
+  const carried = Number.isFinite(rods) ? rods : before?.rods
+  if (recent.length >= REENTRY_MAX) { shared.netherReentries = { at: recent, rods: carried }; return false }
+  shared.netherReentries = { at: [...recent, now], rods: carried }
   shared.netherKitCommit = { at: now, reentry: true }
   return true
 }

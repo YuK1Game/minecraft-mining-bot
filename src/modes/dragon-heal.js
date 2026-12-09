@@ -83,7 +83,9 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
   // cross back to the Overworld to recover safely, even while holding food.
   if (dim === 'nether' && record?.nether) {
     // By the blazes' spawner: under the lid of the pit next to it, not 650 m back to the gate (nether/blaze-post.js).
-    const posted = await require('./nether/blaze-post').heal(ctx, record.nether, feet, { now: now() })
+    // A pit that stands is walked into at once; one still to be dug is asked for after the tunnel's refuge below.
+    const blazePost = require('./nether/blaze-post')
+    const posted = await blazePost.heal(ctx, record.nether, feet, { now: now(), dig: false })
     if (posted) return posted
     // Fed, unseen and inside its own tunnel: the wait is taken there, not behind 650 m of walk (nether/tunnel-rest.js).
     if (require('./nether/tunnel-rest').tunnelRest({ ctx, nether: record.nether, feet, hazardNow, threatened: threatened(), hit: now() - Number(shared?.travelLastDamageAt ?? 0) < 10000, hunger: hunger() })) {
@@ -95,6 +97,9 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
     // Bot that could not step out of the fire it stands in is left to the steps below.
     const refuge = await require('./nether/tunnel-refuge').takeRefuge({ ctx, nether: record.nether, feet, shared, hostiles: runtime.hostiles?.(), hazardNow: inFire, hit: now() - Number(shared?.travelLastDamageAt ?? 0) < 10000, hunger: hunger(), now: now() })
     if (refuge) return refuge
+    // No tunnel of its own at hand and no blaze about: the pit is dug now (three blocks, a few seconds), not 650 m walked.
+    const dugIn = await blazePost.heal(ctx, record.nether, feet, { now: now(), blazes: (runtime.hostiles?.() ?? []).filter(actor => actor?.entityType === 'minecraft:blaze') })
+    if (dugIn) return dugIn
     if (!record.nether.gate && typeof ctx.getBlock === 'function' && feet) {
       const foundGate = nearestGate(ctx.getBlock, cell(feet), 10)
       if (foundGate) record.nether.gate = foundGate

@@ -201,6 +201,17 @@ test('after a death in the nether with every item kept, the kit carried is accep
   assert.equal(committed(shared, clock.t), false, 'the fourth within the hour')
   clock.t += REENTRY_WINDOW_MS
   assert.equal(reenter(shared, clock.t), true, 'an hour later again')
+  // A trip that brought a blaze rod is not a death that repeats: with more rods than at the entry before, the count
+  // begins again (live 2026-12-10 04:11 JST: the fourth entry of the hour, after the first rod, was 45 minutes at home).
+  const hunt = {}
+  let t = 5e9
+  for (let i = 0; i < REENTRY_MAX; i++) assert.equal(reenter(hunt, t += 5 * 60000, { rods: 1 }), true)
+  assert.equal(reenter(hunt, t += 5 * 60000, { rods: 1 }), false, 'the fourth with no rod gained')
+  assert.equal(reenter(hunt, t += 5 * 60000, { rods: 2 }), true, 'a rod gained')
+  assert.deepEqual(hunt.netherReentries, { at: [t], rods: 2 })
+  // A bag not read tells nothing: counted as before, the last known number kept.
+  assert.equal(reenter(hunt, t += 60000, { rods: null }), true)
+  assert.equal(hunt.netherReentries.rods, 2)
 })
 
 // The walk from the house to the gate is 185 m; a bag that filled on it sent the Bot home to its chests, and a door

@@ -23,8 +23,9 @@ function world ({ open = [], set = [] } = {}) {
 }
 
 // The Bot's ports as the post uses them: the walk, the descent, the lid's mining and placing, the pillar step.
-function bot (w, feet, { health = 20, hunger = 20, walk = true, dig = 'ok' } = {}) {
-  const state = { feet: { ...feet }, health, hunger, lines: [], walks: [], digs: 0, eaten: 0, pillars: 0 }
+// `build`: whether the route that digs, stacks and drops (player-build-walk.js) leads where a walk does not.
+function bot (w, feet, { health = 20, hunger = 20, walk = true, dig = 'ok', build = false } = {}) {
+  const state = { feet: { ...feet }, health, hunger, lines: [], walks: [], builds: [], digs: 0, eaten: 0, pillars: 0 }
   const set = (p, name) => name ? w.blocks.set(k(p.x, p.y, p.z), name) : w.blocks.delete(k(p.x, p.y, p.z))
   const hands = {
     walk: async to => { state.walks.push(to); if (!walk) return false; state.feet = { x: Math.floor(to.x), y: to.y, z: Math.floor(to.z) }; return true },
@@ -45,8 +46,14 @@ function bot (w, feet, { health = 20, hunger = 20, walk = true, dig = 'ok' } = {
     pillar: async (column, y) => { state.pillars++; set({ x: column.x, y, z: column.z }, 'minecraft:cobblestone'); state.feet = { x: column.x, y: y + 1, z: column.z }; return { ok: true } }
   }
   hands.why = () => state.why ?? 'NO_ROUTE'
+  const buildWalk = () => async target => {
+    state.builds.push(target)
+    if (!build) return { ok: false, code: 'NO_BUILD_ROUTE' }
+    state.feet = { x: target.x, y: target.y, z: target.z }
+    return { ok: true, code: 'BUILD_ROUTE_DONE' }
+  }
   const ctx = {
-    shared: {}, hands, getBlock: w.getBlock, getFeet: () => ({ x: state.feet.x + 0.5, y: state.feet.y, z: state.feet.z + 0.5 }), log: line => state.lines.push(line),
+    buildWalk, shared: {}, hands, getBlock: w.getBlock, getFeet: () => ({ x: state.feet.x + 0.5, y: state.feet.y, z: state.feet.z + 0.5 }), log: line => state.lines.push(line),
     runtime: { raw: () => ({ health: state.health, hunger: state.hunger }) },
     operations: { food: { preview: () => ({ ready: state.hunger < 20 }), eat: async () => { state.eaten++; state.hunger = 20 }, snapshot: () => ({ hunger: state.hunger }) } }
   }
@@ -93,10 +100,17 @@ test('near the spawner the Bot walks to the pit, digs in under a lid, and at hea
   let out = await post.step(b.ctx, nether, b.at(), { now })
   assert.match(out.reason, /穴を掘れる場所（1993, 67, 2115）へ行きます/)
   assert.deepEqual(b.at(), TOP)
-  out = await post.step(b.ctx, nether, b.at(), { now: now += 1500, blazes: [blazeAt(1996.5, 68, 2118.5)] })
-  // Three blocks, each the one under the feet, by the long trip's rule for a covered pit (its allowance set first).
+  // A blaze about: the fight on the platform goes first and nothing is dug (live 2026-12-10 05:07: every dig under
+  // fire was refused, the hand being the fight's, and the post held the hunt's step until the Bot died).
+  assert.equal(await post.step(b.ctx, nether, b.at(), { now: now += 1500, blazes: [blazeAt(1996.5, 68, 2118.5)] }), null)
+  assert.equal(b.state.digs, 0)
+  assert.equal(b.ctx.shared.gateRetreat, undefined)
+  // The lull: three blocks, each the one under the feet, by the long trip's rule for a covered pit (its allowance
+  // set first), the fight standing down so that the pickaxe stays in the hand.
+  out = await post.step(b.ctx, nether, b.at(), { now: now += 1500 })
   assert.equal(b.state.digs, 3)
   assert.equal(b.state.allowed, true)
+  assert.ok(b.ctx.shared.gateRetreat.until > Date.now())
   assert.deepEqual(b.at(), BOTTOM)
   assert.match(b.state.lines.at(-1), /ブレイズのスポナー（1995, 67, 2117）の横（1993, 67, 2115）に深さ 3 の穴を掘って入りました（ふたあり）/)
   assert.equal(post.inside(b.ctx, nether, b.at()), true)
@@ -161,6 +175,21 @@ test('hurt on the platform near the spawner, the wait for health goes into the p
   assert.deepEqual(b.at(), BOTTOM)
   out = await post.heal(b.ctx, nether, b.ctx.getFeet(), { now: now += 1500 })
   assert.match(out.reason, /穴を閉じて、体力の回復を待ちます/)
+  // Asked first for a pit that stands only (the tunnel's refuge is asked between, dragon-heal.js): none yet, nothing;
+  // one that stands is walked into.
+  const first = bot(world(), { x: 1991, y: 67, z: 2114 }, { health: 9, hunger: 19 }), n1 = { blazeSpawner: SPAWNER }
+  assert.equal(await post.heal(first.ctx, n1, first.ctx.getFeet(), { now: 5000, dig: false }), null)
+  assert.equal(n1.blazePost, undefined)
+  // Nor is one begun under fire, whoever asks.
+  assert.equal(await post.heal(first.ctx, n1, first.ctx.getFeet(), { now: 5000, blazes: [blazeAt(1996.5, 68, 2118.5)] }), null)
+  assert.equal(n1.blazePost, undefined)
+  const d = await dugIn()
+  await post.leave(d.b.ctx, d.nether, d.b.at(), '試験のため')
+  assert.deepEqual(d.b.at(), EXIT)
+  delete d.b.ctx.shared.gateRetreat
+  assert.match((await post.heal(d.b.ctx, d.nether, d.b.ctx.getFeet(), { now: 9000, dig: false, blazes: [blazeAt(1996.5, 68, 2118.5)] })).reason, /穴（1993, 64, 2115）へ入ります/)
+  assert.deepEqual(d.b.at(), BOTTOM)
+  assert.ok(d.b.ctx.shared.gateRetreat.until > Date.now(), 'the fight stands down for the walk in')
   // Far from the spawner the post has nothing to say.
   const far = bot(world(), { x: 1960, y: 67, z: 2100 }, { health: 9 })
   assert.equal(await post.heal(far.ctx, { blazeSpawner: SPAWNER }, far.ctx.getFeet(), { now }), null)
@@ -301,23 +330,48 @@ test('where no stair can be cut the lid is the door and the way out is the pilla
   assert.deepEqual(b.at(), TOP)
 })
 
-test('a column that cannot be walked to (two tries) or dug (four, three seconds apart) is passed over for ten minutes; with none left the post rests a minute', async () => {
+test('where no walk leads to the pit the route that digs, stacks and drops is taken: the approach comes in three above the platform', async () => {
+  // Live 2026-12-10 05:05:44 JST: from (1991, 70, 2114) on the approach's own floor, 「No safe route found」 to the top.
+  const w = world(), b = bot(w, { x: 1991, y: 70, z: 2114 }, { walk: false, build: true })
+  const nether = { blazeSpawner: SPAWNER }
+  const out = await post.step(b.ctx, nether, b.at(), { now: 1000 })
+  assert.match(out.reason, /穴を掘れる場所（1993, 67, 2115）へ行きます/)
+  assert.deepEqual(b.state.builds, [{ x: 1993, y: 67, z: 2115 }])
+  assert.deepEqual(b.at(), TOP)
+  assert.equal(b.state.lines.length, 0)
+  await post.step(b.ctx, nether, b.at(), { now: 2500 })
+  assert.deepEqual(b.at(), BOTTOM)
+  // A pit that stands, from up there: to the stair's head by that route, then down the stair by a walk.
+  const d = await dugIn()
+  await post.leave(d.b.ctx, d.nether, d.b.at(), '試験のため')
+  d.b.state.feet = { x: 1991, y: 70, z: 2114 }
+  const plain = d.b.ctx.hands.walk
+  d.b.ctx.hands.walk = async to => d.b.state.feet.y === 70 ? false : plain(to)
+  d.b.ctx.buildWalk = () => async target => { d.b.state.feet = { ...target }; return { ok: true } }
+  await post.step(d.b.ctx, d.nether, d.b.at(), { now: 20000 })
+  assert.deepEqual(d.b.at(), EXIT)
+  await post.step(d.b.ctx, d.nether, d.b.at(), { now: 21500 })
+  assert.deepEqual(d.b.at(), BOTTOM)
+})
+
+test('a column that cannot be reached (two tries, the post resting 8 s after each) or dug (four, three seconds apart) is passed over for ten minutes; with none left the post rests a minute', async () => {
   const w = world(), b = bot(w, { x: 1990, y: 67, z: 2114 }, { walk: false })
   const nether = { blazeSpawner: SPAWNER }
   let now = 1000
-  await post.step(b.ctx, nether, b.at(), { now })
-  await post.step(b.ctx, nether, b.at(), { now: now += 1500 })
-  // From 9 m off a refused walk is not the column's fault: the hunt's own approach goes on for 8 s.
-  const off = bot(world(), { x: 1986, y: 67, z: 2111 }, { walk: false }), n0 = { blazeSpawner: SPAWNER }
-  assert.equal(await post.step(off.ctx, n0, off.at(), { now }), null)
-  assert.equal(await post.step(off.ctx, n0, off.at(), { now: now + 4000 }), null)
-  assert.equal(off.state.walks.length, 1)
-  assert.deepEqual(off.ctx.shared.netherBlazePost.skip, [])
-  assert.equal(await post.step(off.ctx, n0, off.at(), { now: now + 9000 }), null)
-  assert.equal(off.state.walks.length, 2)
-  assert.deepEqual(b.ctx.shared.netherBlazePost.skip, [{ column: '1993,2115', until: 2500 + post.SKIP_MS }])
+  // Neither a walk nor a built route: said with its reason, and the post rests 8 s (the hunt fights meanwhile).
+  assert.match((await post.step(b.ctx, nether, b.at(), { now })).reason, /穴を掘れる場所（1993, 67, 2115）へ行きます/)
+  assert.match(b.state.lines.at(-1), /穴の場所（1993, 67, 2115）へ行けません（1\/2 回目・NO_ROUTE）/)
+  assert.equal(await post.step(b.ctx, nether, b.at(), { now: now + 4000 }), null)
+  assert.equal(await post.heal(b.ctx, nether, b.ctx.getFeet(), { now: now + 4000 }), null)
+  assert.equal(b.state.walks.length, 1)
+  assert.equal(b.state.builds.length, 1)
+  // The second time the column is passed over, and the post rests a minute: the next column has the same way.
+  await post.step(b.ctx, nether, b.at(), { now: now += post.APPROACH_MS + 500 })
+  assert.deepEqual(b.ctx.shared.netherBlazePost.skip, [{ column: '1993,2115', until: now + post.SKIP_MS }])
   assert.match(b.state.lines.at(-1), /穴の場所（1993, 67, 2115）は 2 回使えなかったため、10 分は別の場所にします（NO_ROUTE）/)
-  const next = await post.step(b.ctx, nether, b.at(), { now: now += 1500 })
+  assert.equal(await post.step(b.ctx, nether, b.at(), { now: now + 30000 }), null)
+  assert.equal(b.state.walks.length, 2)
+  const next = await post.step(b.ctx, nether, b.at(), { now: now += post.REST_MS + 500 })
   assert.notEqual(nether.blazePost.x + ',' + nether.blazePost.z, '1993,2115')
   assert.match(next.reason, /穴を掘れる場所/)
   // Ten minutes on the column is a place again.
@@ -361,7 +415,7 @@ test('a column that cannot be walked to (two tries) or dug (four, three seconds 
   assert.equal(holed.at().y, 66)
   assert.match((await post.step(holed.ctx, n5, holed.at(), { now: 2500 })).reason, /掘り直します/)
   assert.equal(holed.state.digs, 1)
-  assert.match(holed.state.lines.at(-1), /穴（1993, 67, 2115）を足元 Y66 から掘り進められません（1\/4 回目・OPEN_WALL）/)
+  assert.match(holed.state.lines.at(-1), /穴の場所（1993, 67, 2115）を足元 Y66 から掘り進められません（1\/4 回目・OPEN_WALL）/)
   // Every column passed over: one line, a minute of the hunt as before.
   const none = bot(world({ open: Array.from({ length: 49 }, (_, i) => [SPAWNER.x - 3 + i % 7, 64, SPAWNER.z - 3 + Math.floor(i / 7)]) }), TOP)
   const n3 = { blazeSpawner: SPAWNER }

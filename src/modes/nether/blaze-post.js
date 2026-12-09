@@ -13,7 +13,7 @@
 //   trip's covered pit, actions/mining.js `travel_down`; the hands' own `descend` takes dirt and cobblestone alone,
 //   and the platform is nether brick), then a lid. The long trip's pit itself waits 35 s for a cell whatever became
 //   of the mining; here the wait ends when the mining ends, a dig a fight cut short goes on from the depth reached,
-//   and a dig that gets no deeper counts against the column once in DIG_GAP_MS, DIG_TRIES times.
+//   and a dig that gets no deeper counts against the column once in MISS_GAP_MS, DIG_TRIES times.
 //   From its bottom a stair of three mined blocks leads up to the platform (`stairOf`), so the
 //   way in and out is a walk. The stair's lowest cell is the door. A step up or down needs three cells of height
 //   in the pit's column, so the lid is mined for the walk and laid again once the Bot stands at the bottom: while it
@@ -27,8 +27,20 @@
 // - A rod lying outside, with no blaze at the sword: out, the hunt's own walk to the drop. One rod holds the Bot
 //   outside for ROD_MS at most.
 // - No blaze received for the spawner's own wait (blaze-spawner.js `waiting`): out, and the hunt looks elsewhere.
-// - A column whose walk fails COLUMN_TRIES times (its dig DIG_TRIES times) is passed over for SKIP_MS; none left
-//   rests the post REST_MS (the hunt as it was).
+// - The pit is walked to and dug only in a lull (no blaze within ABOUT_M): with blazes shooting the hand is the
+//   fight's and the feet are thrown about, and every dig was refused (live 2026-12-10 05:07:37-05:07:54 JST,
+//   「適切なツルハシの装備を確認できません」 and 「通常の地面に静止していることを確認できません」 on four columns while the
+//   post held the hunt's step: no blaze struck, death at 05:07:55; the fight on the platform alone had killed three
+//   in forty seconds at 04:09). While it digs, and on the walk into a standing pit for health, the fight yields
+//   (`shared.gateRetreat`, as for the tunnel's refuge).
+// - The way to the pit: a walk; where no walk leads (the approach comes in on its own floor three above the platform:
+//   live 2026-12-10 05:05:44 JST, 「No safe route found」 from (1991, 70, 2114) to the top (1994, 67, 2117), two columns
+//   passed over in one second and the wait for health sent toward the gate), the route that digs, stacks and drops
+//   (player-build-walk.js, REACH_MS at most).
+// - A miss (a way or a dig that fails) is counted once in MISS_GAP_MS. A way that fails rests the post APPROACH_MS
+//   (the hunt fights meanwhile); a column whose way fails COLUMN_TRIES times (its dig DIG_TRIES times) is passed over
+//   for SKIP_MS, and one passed over for its way rests the post REST_MS: the next column has the same way. None left
+//   rests the post REST_MS too (the hunt as it was).
 // The record `nether.blazePost` is the top cell (the feet before the dig) with the stair's direction.
 // `ctx.shared.netherBlazePost.inside` tells the standstill watch that the Bot stands still on purpose.
 const { planPit } = require('../../travel/night-stop')
@@ -47,11 +59,12 @@ const HIT_MS = 3000
 const LID_HOLD_MS = 15000
 const ROD_MS = 15000
 const REST_MS = 60000
-const CLOSE_M = 5
 const APPROACH_MS = 8000
 const COLUMN_TRIES = 2
 const DIG_TRIES = 4
-const DIG_GAP_MS = 3000
+const MISS_GAP_MS = 3000
+const REACH_MS = 12000 // the route that digs, stacks and drops, to the pit's top or its stair
+const YIELD_MS = 6000 // the fight's stand-down for a dig or the walk in (combat-coordinator.js `yieldToGate`)
 const SKIP_MS = 10 * 60000
 const DOWN_MS = 40000 // the long trip's own allowance for one block under the feet (runtime/long-travel-runtime.js)
 const FALL_MS = 5000
@@ -145,6 +158,18 @@ const fed = ctx => { try { const food = ctx.operations?.food; return food?.previ
 const eat = async ctx => { try { const food = ctx.operations?.food; if (food?.preview?.().ready === true) await food.eat() } catch { /* the wait goes on */ } }
 const mine = async (ctx, p) => { try { return Boolean(await ctx.hands.mine(p)) } catch { return false } }
 const walk = async (ctx, p) => { try { return Boolean(await ctx.hands.walk(mid(p), { sprint: true })) } catch { return false } }
+// To a cell by a walk, else by the route that digs, stacks and drops off an edge. True when the feet are there.
+async function reach (ctx, p) {
+  if (await walk(ctx, p)) return true
+  const there = c => !!c && c.x === p.x && c.y === p.y && c.z === p.z
+  const end = Date.now() + REACH_MS
+  try {
+    const build = (ctx.buildWalk ?? require('../player-build-walk').createBuildWalk)({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+    await build({ x: p.x, y: p.y, z: p.z }, { done: there, aborted: () => ctx.cancelled?.() === true || Date.now() > end, limits: { pad: 8, rise: 6 } })
+  } catch { /* judged by where the feet are */ }
+  const feet = ctx.getFeet?.()
+  return !!feet && there(cellOf(feet))
+}
 
 // The rods that still hold the Bot outside. start: the Bot is outside (a rod's time begins).
 function wantedRods (state, rods, now, start) {
@@ -175,32 +200,59 @@ const inside = (ctx, nether, at) => inColumn(posted(ctx, nether), at)
 // in the way) is seldom the column's own.
 const skipped = (state, now) => (state.skip = (state.skip ?? []).filter(entry => entry?.until > now)).map(entry => entry.column)
 
-function missed (ctx, nether, post, why, { limit = COLUMN_TRIES, now = Date.now() } = {}) {
+const yields = ctx => { if (ctx.shared) ctx.shared.gateRetreat = { until: Date.now() + YIELD_MS } }
+const aboutOf = (blazes, at) => (blazes ?? []).filter(b => b?.position && far(b.position, at) <= ABOUT_M)
+
+// A way or a dig that failed, counted against the column once in MISS_GAP_MS. True when the column was passed over.
+function missed (ctx, nether, post, why, { limit = COLUMN_TRIES, now = Date.now(), what = '行けません' } = {}) {
   const state = states(ctx), column = `${post.x},${post.z}`
+  if (now - (state.missAt ?? -Infinity) < MISS_GAP_MS) return false
+  state.missAt = now
   const n = state.tries[column] = (state.tries[column] ?? 0) + 1
-  if (n < limit) return
+  const reason = String(why ?? '理由不明').slice(0, 100)
+  if (n < limit) {
+    ctx.log?.(`プレイヤーモード: ブレイズのスポナー横の穴の場所（${post.x}, ${post.y}, ${post.z}）${what}（${n}/${limit} 回目・${reason}）`)
+    return false
+  }
   delete state.tries[column]
   state.skip = [...(state.skip ?? []).filter(entry => entry?.column && entry.column !== column), { column, until: now + SKIP_MS }]
   delete nether.blazePost
-  ctx.log?.(`プレイヤーモード: ブレイズのスポナー横の穴の場所（${post.x}, ${post.y}, ${post.z}）は ${n} 回使えなかったため、${SKIP_MS / 60000} 分は別の場所にします（${String(why ?? '理由不明').slice(0, 100)}）`)
+  ctx.log?.(`プレイヤーモード: ブレイズのスポナー横の穴の場所（${post.x}, ${post.y}, ${post.z}）は ${n} 回使えなかったため、${SKIP_MS / 60000} 分は別の場所にします（${reason}）`)
+  return true
+}
+
+// A way to the pit that failed: the post rests (the hunt's own fight and approach go on), longer once the column is
+// passed over for it.
+function wayMissed (ctx, nether, post, now) {
+  const state = states(ctx)
+  const passed = missed(ctx, nether, post, ctx.hands.why?.() ?? 'WALK', { now, what: 'へ行けません' })
+  state.restUntil = now + (passed ? REST_MS : APPROACH_MS)
 }
 
 // Outside and near: into the pit. Text of the step, or null (no place: the hunt as before).
-async function enter (ctx, nether, at, { now = Date.now() } = {}) {
+// `hurt`: asked by the wait for health; the fight stands down for the walk in.
+async function enter (ctx, nether, at, { now = Date.now(), hurt = false } = {}) {
   const spawner = nether.blazeSpawner, state = states(ctx), getBlock = ctx.getBlock
   if (now < (state.restUntil ?? 0) || typeof ctx.hands?.walk !== 'function') return null
   let post = posted(ctx, nether)
   if (post?.dir && stands(getBlock, post)) {
+    if (hurt) yields(ctx)
     // The pit stands: a walk down its stair. A door or a lid left on (the Bot died behind them) is mined from the
     // stair's upper step first: under the lid there is no room to step down into the pit.
     const stair = stairOf(post), lid = lidOf(post)
     if (solidAt(getBlock, stair.door) || solidAt(getBlock, lid)) {
-      if (!(at.x === stair.lip.x && at.y === stair.lip.y && at.z === stair.lip.z) && !await walk(ctx, stair.lip)) { missed(ctx, nether, post, ctx.hands.why?.() ?? 'WALK', { now }); return 'ブレイズのスポナーの横の穴の入口へ行きます' }
+      if (!(at.x === stair.lip.x && at.y === stair.lip.y && at.z === stair.lip.z) && !await walk(ctx, stair.lip)) {
+        // No walk to the stair's upper step: onto the platform at the stair's head first, by the route that drops.
+        if (!(at.x === stair.exit.x && at.y === stair.exit.y && at.z === stair.exit.z) && await reach(ctx, stair.exit)) return 'ブレイズのスポナーの横の穴の入口へ行きます'
+        wayMissed(ctx, nether, post, now)
+        return 'ブレイズのスポナーの横の穴の入口へ行きます'
+      }
       for (const p of [lid, stair.door]) if (solidAt(getBlock, p)) await mine(ctx, p)
       return 'ブレイズのスポナーの横の穴の入口を開けます'
     }
-    if (!await walk(ctx, bottomOf(post))) missed(ctx, nether, post, ctx.hands.why?.() ?? 'WALK', { now })
-    else { Object.assign(state, { openSince: now, shutAt: null, engagedAt: now }); await placeCover(ctx.hands, lid) }
+    if (await walk(ctx, bottomOf(post))) { Object.assign(state, { openSince: now, shutAt: null, engagedAt: now }); await placeCover(ctx.hands, lid) }
+    // The stair is walked from its head: there first where no walk leads into the pit (the pit's own cells are not dug at).
+    else if ((at.x === stair.exit.x && at.y === stair.exit.y && at.z === stair.exit.z) || !await reach(ctx, stair.exit)) wayMissed(ctx, nether, post, now)
     return `ブレイズのスポナーの横の穴（${post.x}, ${post.y - DEPTH}, ${post.z}）へ入ります`
   }
   if (typeof ctx.hands.mine !== 'function') return null
@@ -217,11 +269,7 @@ async function enter (ctx, nether, at, { now = Date.now() } = {}) {
   }
   delete post.dir
   if (at.x !== post.x || at.z !== post.z || at.y !== post.y) {
-    if (await walk(ctx, post)) return `ブレイズのスポナーの横の、穴を掘れる場所（${post.x}, ${post.y}, ${post.z}）へ行きます`
-    // From farther off a walk that is refused is the way's fault, not the column's: the hunt's own approach (a hop
-    // of the build walk) goes on for a while, and the post asks again from nearer.
-    if (far(at, post) > CLOSE_M) { state.restUntil = now + APPROACH_MS; return null }
-    missed(ctx, nether, post, ctx.hands.why?.() ?? 'WALK', { now })
+    if (!await reach(ctx, post)) wayMissed(ctx, nether, post, now)
     return `ブレイズのスポナーの横の、穴を掘れる場所（${post.x}, ${post.y}, ${post.z}）へ行きます`
   }
   return sink(ctx, nether, post, at, now)
@@ -255,24 +303,25 @@ async function down (ctx, post, cell) {
 async function sink (ctx, nether, post, at, now) {
   const spawner = nether.blazeSpawner, state = states(ctx)
   let reason = null
-  for (let y = Math.min(at.y, post.y) - 1; y >= post.y - DEPTH && !reason; y--) reason = await down(ctx, post, { x: post.x, y, z: post.z })
+  for (let y = Math.min(at.y, post.y) - 1; y >= post.y - DEPTH && !reason; y--) {
+    yields(ctx) // the pickaxe stays in the hand
+    reason = await down(ctx, post, { x: post.x, y, z: post.z })
+  }
   const feet = ctx.getFeet?.(), here = feet ? cellOf(feet) : at
   if (atBottom(post, here)) {
     const laid = await placeCover(ctx.hands, lidOf(post))
-    Object.assign(state, { openSince: null, shutAt: null, engagedAt: now, digMissAt: null })
+    Object.assign(state, { openSince: null, shutAt: null, engagedAt: now })
     delete state.tries[`${post.x},${post.z}`]
     ctx.log?.(`プレイヤーモード: ブレイズのスポナー（${spawner.x}, ${spawner.y}, ${spawner.z}）の横（${post.x}, ${post.y}, ${post.z}）に深さ 3 の穴を掘って入りました${laid ? '（ふたあり）' : '（ふたは置けていません）'}。体力 ${OPEN_AT} 以上で出入口を開け、剣の届くところへ来るブレイズを待ちます`)
     return 'ブレイズのスポナーの横に掘った穴に入りました'
   }
   // Deeper than before: the dig goes on at the next step.
   if (here.y < at.y) return 'ブレイズのスポナーの横の穴を掘っています'
-  // No deeper: counted against the column once in DIG_GAP_MS (a fight takes the hand for a few seconds at a time);
+  // No deeper: counted against the column (once in MISS_GAP_MS: a fight takes the hand for seconds at a time);
   // DIG_TRIES times and the column is passed over, the Bot first up and out of what it dug.
-  if (now - (state.digMissAt ?? -Infinity) >= DIG_GAP_MS) {
-    state.digMissAt = now
-    ctx.log?.(`プレイヤーモード: ブレイズのスポナー横の穴（${post.x}, ${post.y}, ${post.z}）を足元 Y${here.y} から掘り進められません（${(state.tries[`${post.x},${post.z}`] ?? 0) + 1}/${DIG_TRIES} 回目・${String(reason ?? 'DIG').slice(0, 100)}）`)
+  if (now - (state.missAt ?? -Infinity) >= MISS_GAP_MS) {
     if ((state.tries[`${post.x},${post.z}`] ?? 0) + 1 >= DIG_TRIES) await leave(ctx, nether, here, '穴を掘り進められないため')
-    missed(ctx, nether, post, reason ?? 'DIG', { limit: DIG_TRIES, now })
+    missed(ctx, nether, post, reason ?? 'DIG', { limit: DIG_TRIES, now, what: `を足元 Y${here.y} から掘り進められません` })
   }
   return 'ブレイズのスポナーの横の穴を掘り直します'
 }
@@ -286,6 +335,7 @@ async function cut (ctx, nether, post) {
   if (!dir) return none('掘れる向きがありません')
   const cutting = state.cutting = { post: key(post), dir, tries: (state.cutting?.tries ?? 0) + 1 }
   const stair = stairOf(post, dir)
+  yields(ctx) // the pickaxe stays in the hand
   for (const p of [stair.door, stair.over, stair.lip]) if (!await mine(ctx, p)) return cutting.tries >= CUT_TRIES ? none(`${cutting.tries} 回掘れませんでした・${String(ctx.hands.why?.() ?? '理由不明').slice(0, 60)}`) : false
   post.dir = dir
   delete state.cutting
@@ -346,8 +396,9 @@ async function step (ctx, nether, at, { now = Date.now(), blazes = [], rods = []
     if (resting || far(at, spawner) > NEAR_M) return null
     // A rod on the ground first (the hunt's own walk to the drop).
     if (wantedRods(state, rods, now, true).length && health > LID_AT) return null
-    // With the pit standing and blazes about, the fight on the platform goes on; hurt, the wait for health leads in.
-    if (post?.dir && stands(getBlock, post) && blazes.some(b => b?.position && far(b.position, at) <= ABOUT_M)) return null
+    // With blazes about the fight on the platform goes on, pit or no pit: a pit is walked to and dug in a lull. Hurt,
+    // the wait for health leads into one that stands.
+    if (aboutOf(blazes, at).length) return null
     const text = await enter(ctx, nether, at, { now })
     return text ? pending(text) : null
   }
@@ -406,7 +457,10 @@ async function step (ctx, nether, at, { now = Date.now(), blazes = [], rods = []
 
 // The wait for health by the spawner (dragon-heal.js, before the walk back to the gate): in the pit, shut.
 // null: not by the spawner, nothing feeds the wait, or no pit can be had (the gate, as before).
-async function heal (ctx, nether, feet, { now = Date.now() } = {}) {
+// `dig: false`: only into a pit that stands (asked first; a pit still to be dug is asked for after the tunnel's refuge,
+// which lies away from the blazes: dragon-heal.js).
+// `blazes`: the blazes received; with one within ABOUT_M no pit is begun (it cannot be dug under fire).
+async function heal (ctx, nether, feet, { now = Date.now(), dig = true, blazes = [] } = {}) {
   const spawner = nether?.blazeSpawner
   if (!spawner || !feet || typeof ctx.getBlock !== 'function' || !ctx.hands) return null
   const at = cellOf(feet), post = posted(ctx, nether), state = states(ctx)
@@ -414,7 +468,8 @@ async function heal (ctx, nether, feet, { now = Date.now() } = {}) {
   if (!fed(ctx)) return null
   if (!inColumn(post, at)) {
     if (far(at, spawner) > NEAR_M || Number(ctx.shared?.netherSpawnerWait?.restUntil ?? 0) > now) return null
-    const text = await enter(ctx, nether, at, { now })
+    if (!(post && Array.isArray(post.dir) && stands(ctx.getBlock, post)) && (!dig || aboutOf(blazes, at).length)) return null
+    const text = await enter(ctx, nether, at, { now, hurt: true })
     if (text && nether.returning === 'supplies') nether.returning = null
     return text ? { phase: 'recovering', reason: text } : null
   }
@@ -430,4 +485,4 @@ async function heal (ctx, nether, feet, { now = Date.now() } = {}) {
   return { phase: 'recovering', reason: 'ブレイズのスポナーの横の穴を閉じて、体力の回復を待ちます。' }
 }
 
-module.exports = { site, siteWhy, stairOf, stairDir, inside, step, heal, leave, NEAR_M, ABOUT_M, RING, DEPTH, LID_AT, OPEN_AT, TRAP_MS, LID_HOLD_MS, HIT_MS, REST_MS, ROD_MS, COLUMN_TRIES, DIG_TRIES, SKIP_MS, LEAVE_TRIES }
+module.exports = { site, siteWhy, stairOf, stairDir, inside, step, heal, leave, NEAR_M, ABOUT_M, RING, DEPTH, LID_AT, OPEN_AT, TRAP_MS, LID_HOLD_MS, HIT_MS, REST_MS, ROD_MS, COLUMN_TRIES, DIG_TRIES, SKIP_MS, APPROACH_MS, LEAVE_TRIES }

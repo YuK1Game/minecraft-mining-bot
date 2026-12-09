@@ -62,6 +62,8 @@ function emptyHanded (ctx, state) {
   return !pieces.some(piece => VALUED.test(piece.name))
 }
 const itemCount = (state, name) => (state.inventory?.items ?? []).filter(i => i.name === name).reduce((sum, i) => sum + i.count, 0)
+// Blaze rods carried, or null while the bag is unread (nether/kit-commit.js `reenter`: a trip that brought one).
+const rodsCarried = ctx => { try { const bag = ctx.getInventory?.() ?? ctx.runtime?.inventory?.(); return bag?.known === false || !Array.isArray(bag?.items) ? null : bag.items.filter(i => i?.name === 'minecraft:blaze_rod').reduce((sum, i) => sum + (i.count ?? 0), 0) } catch { return null } }
 
 function keepInventoryEnabled (ctx, state, recovery = null) {
   if (require('./keep-inventory').keepInventoryRule(ctx, state)) return true
@@ -180,8 +182,8 @@ async function recoverDragon (ctx, record) {
   if (!recovery.rearm && !record.lootRecovery && keepInventoryEnabled(ctx, state, recovery)) {
     // A death in the nether: the kit carried is the kit of the next entry (nether/kit-commit.js `reenter`).
     if (recovery.dimension === 'nether' && record.stage === 'nether' && state.dimension === 'overworld' &&
-        require('./nether/kit-commit').reenter(ctx.shared, (ctx.now ?? Date.now)())) {
-      ctx.log?.('プレイヤーモード: ネザーで倒れましたが持ち物は残っているため、装備をそろえ直さずに入り直します（岩に使えるツルハシ・剣・食料 8 個だけ確かめます。1 時間に 3 回まで）')
+        require('./nether/kit-commit').reenter(ctx.shared, (ctx.now ?? Date.now)(), { rods: rodsCarried(ctx) })) {
+      ctx.log?.('プレイヤーモード: ネザーで倒れましたが持ち物は残っているため、装備をそろえ直さずに入り直します（岩に使えるツルハシ・剣・食料 8 個だけ確かめます。ブレイズロッドが増えない入り直しは 1 時間に 3 回まで）')
     }
     record.recovery = null
     return working('持ち物はそのまま残っているため、予備装備を取りに行かずに遠征を再開します。')
