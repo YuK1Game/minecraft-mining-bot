@@ -106,7 +106,12 @@ function createMeleeCombat ({ log = () => {}, client, getState, getRawState, wor
   }
   function sight (from, to) {
     const axes = ['x', 'y', 'z']; const cell = {}; const step = {}; const next = {}; const delta = {}
-    const check = p => { if (!passable(p)) throw failure('Melee sight line is blocked or unknown', 'LOS_BLOCKED') }
+    // The nether portal the attacker itself stands in (eye or feet cell of its own column) has no collision and does not hide
+    // a mob beside it: standing in the overworld gate, a magma cube 0.6-2.7 m off was refused LOS_BLOCKED four times and
+    // took health 13.3 to 5.5 (live 2026-12-09 23:49:40-23:49:51 JST).
+    const own = { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }
+    const ownPortal = p => p.x === own.x && p.z === own.z && p.y <= own.y && p.y >= own.y - 1 && (() => { const b = world.getBlock(p.x, p.y, p.z); return b?.known === true && b.name === 'minecraft:portal' && b.boundingBox !== 'block' && !b.extra?.length })()
+    const check = p => { if (!passable(p) && !ownPortal(p)) throw failure('Melee sight line is blocked or unknown', 'LOS_BLOCKED') }
     for (const k of axes) { cell[k] = Math.floor(from[k]); const d = to[k] - from[k]; step[k] = Math.sign(d); delta[k] = d ? 1 / Math.abs(d) : Infinity; next[k] = d ? (cell[k] + Number(d > 0) - from[k]) / d : Infinity }
     check(cell)
     for (let count = 0; count < 64; count++) {
