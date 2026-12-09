@@ -8,6 +8,7 @@ const { bedStands } = require('./house/house-spawn')
 const { EYES_WANTED, EYES_TO_THROW } = require('./stronghold/eye-plan')
 const { keepInventoryRule } = require('./keep-inventory')
 const { lureEnderman } = require('./stronghold/enderman-lure')
+const { chase } = require('./stronghold/enderman-chase')
 const { active, air, cell, center, digStep, dir, distance, flat, floor, frames, intersection, localSurvey, miningTarget, navigate, read, standsAround } = require('./dragon-stronghold-navigation')
 
 const EYE = 'minecraft:ender_eye', PEARL = 'minecraft:ender_pearl', ROD = 'minecraft:blaze_rod', POWDER = 'minecraft:blaze_powder'
@@ -101,7 +102,8 @@ function createDragonStronghold (ctx) {
     // Scout accessible cave levels as well as the surface; a Realm may have
     // permanent daylight. Prefer horizontal travel in existing dark cavities.
     const anchor = s.hunt ??= { ...cell(feet), visits: {} }
-    if (mob && distance(mob.position, feet) > 9 && await navigate(ctx, anchor, mob.position)) return working('受信したエンダーマンのいる通路へ向かいます。')
+    // Walked, else dug, and left alone when it comes no nearer: stronghold/enderman-chase.js.
+    if (mob && await chase(ctx, anchor, mob)) return working('受信したエンダーマンのいる通路へ向かいます。')
     const below = { x: anchor.x + 8, y: anchor.y - 14, z: anchor.z + 8 }
     if (feet.y > below.y + 1) {
       if (!await navigate(ctx, anchor, below)) await digStep(ctx, anchor, below, true)
