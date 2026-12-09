@@ -151,3 +151,10 @@ test('activeSupplyKeep keeps the furnace for a supply smelted on the way', () =>
   const names = stashableStacks({ shared: { activeSupply: { name: 'golden_boots', target: 1, at: 1000 } }, now: () => 2000, memory: { stage: 'nether' } }, inv).map(s => s.name)
   assert.ok(!names.includes('minecraft:furnace'), names.join(','))
 })
+
+test('the fishing rod is never stashed: it was walked back for before every fishing session', () => {
+  const inv = makeInventory([['fishing_rod', 1], ['dirt', 64], ['andesite', 64]])
+  const names = stashableStacks({ shared: {}, now: () => 2000, memory: { stage: 'nether' } }, inv).map(s => s.name)
+  assert.ok(!names.includes('minecraft:fishing_rod'), names.join(','))
+  assert.ok(names.includes('minecraft:andesite'), names.join(','))
+})

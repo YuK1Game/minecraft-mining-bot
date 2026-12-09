@@ -31,7 +31,10 @@ const FLINT_KEEP_MS = 60 * 60000
 const RETAINED_REST_MS = 5 * 60000
 const STASH_TIMEOUT_MS = 4 * 60000
 
-const ALWAYS_KEEP = /^(?:totem_of_undying|arrow|spectral_arrow|tipped_arrow|ender_eye|ender_pearl|blaze_rod|blaze_powder|potion)$/
+// The fishing rod stays in the bag: stashed with the rest, it was walked back for from the house's chest before every
+// fishing session (live 2026-12-09 13:24, 14:04, 14:11 and 14:43 JST, 「釣り竿がチェスト … にあるため、作らずに取り出します」,
+// one to three minutes each, after the stashes of 13:53 and 14:40).
+const ALWAYS_KEEP = /^(?:totem_of_undying|arrow|spectral_arrow|tipped_arrow|ender_eye|ender_pearl|blaze_rod|blaze_powder|potion|fishing_rod)$/
 const RAW_MEAT = /^(?:beef|porkchop|mutton|chicken|rabbit|cod|salmon)$/
 const ARMOR_SLOTS = ['helmet', 'chestplate', 'leggings', 'boots']
 const ARMOR_TIER = { leather: 1, golden: 2, chainmail: 2, iron: 3, diamond: 4, netherite: 5 }
