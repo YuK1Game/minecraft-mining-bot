@@ -174,6 +174,12 @@ test('runtime asks whether the ground attacker can reach the bot in the real ter
   // The 5m cliff drops in two steps (3m, then 2m). A ground mob can
   // descend here, but it cannot jump two or three blocks to climb back up.
   terrain=(x,y,z)=>z!==0||x<0||x>5||y<(x===0?70:x===1?67:65)
+  // The search has a few ms of the wall clock in each 50 ms window, and the first one in a process also pays for
+  // what it loads: on the Windows runner that alone spent the allowance and the answer was 「cannot reach」 (test 309,
+  // many runs). One search is thrown away and the next window awaited, so the searches under test run warm.
+  eligible('creeper',high,low)
+  { const window=Math.floor(performance.now()/50); while(Math.floor(performance.now()/50)===window); }
+  revision++
   assert.equal(eligible('creeper',high,low),true)
   assert.equal(eligible('creeper',low,high),false)
   revision++

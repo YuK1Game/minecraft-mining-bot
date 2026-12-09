@@ -75,6 +75,10 @@ test('observed water supports the existing water route without requiring an unse
   const ground = corridor({ unknown: (x, y, z) => y === 63 && z === 0 && x >= 0 && x <= 6 })
   const world = { revision: () => 1, getBlock: (x, y, z) => y === 64 && z === 0 && x >= 0 && x <= 6 ? water : ground.getBlock(x, y, z) }
   const current = state(), actor = zombie()
+  // The search has 5 ms of the wall clock, and the first search over water in a process also pays for what it loads:
+  // on the Windows runner that alone took longer and the answer was 「unknown」 (null), run after run on 2026-12-09.
+  // A copy of the world (its own budget) pays for the loading; the world under test is then searched warm.
+  exposure({ ...world }).evaluate(zombie(), state())
   assert.equal(exposure(world).evaluate(actor, current).evidence.routeToBot, true)
   reach.clear()
   reach.refresh(current, [actor], { world, now: 1000 })
