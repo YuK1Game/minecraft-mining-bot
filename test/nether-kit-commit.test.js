@@ -101,8 +101,9 @@ test('under keepInventory the broken iron pieces are asked for ten minutes of th
   assert.notEqual((await first.prepare()).done, true, 'helmet and leggings are missing: asked for')
   assert.ok(first.asked.includes('iron_helmet'), first.asked.join())
   await looks(shared, clock, 5)
-  assert.notEqual((await looks(shared, clock, 9, { iron: 3 })).out.done, true, 'iron came in: nine minutes since it rose, still made')
-  const late = await looks(shared, clock, 1.5, { iron: 3 })
+  // Live 2026-12-09 17:55-18:07 JST: one raw iron every few minutes started the ten minutes again each time.
+  assert.notEqual((await looks(shared, clock, 4, { iron: 3 })).out.done, true, 'iron came in: nine minutes of the share used')
+  const late = await looks(shared, clock, 1.5, { iron: 4 })
   assert.equal(late.out.done, true, 'one count for the pieces together: the kit is accepted with the chestplate alone')
   const said = late.lines.filter(line => /ネザー用の鉄の防具（iron_helmet）を 10 分用意できないため、今ある防具で進みます/.test(line))
   const go = wornKit(shared, clock, { iron: 3 })

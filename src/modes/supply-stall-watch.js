@@ -10,18 +10,23 @@
 // - A step that other steps interrupt (a fight, a heal, the scaffold sweep) is not charged for their minutes; the same
 //   shape as the chest walk of dragon-stored-items.js.
 // A rise starts the count again. Given up, the line is passed for SKIP_MS and then watched from a fresh start.
+//
+// `budget: true` makes the ten minutes a share instead: a rise does not start them again. The iron for a chestplate came
+// one raw iron at a time from a mine whose near sites were spent (17:55-18:07 JST, raw_iron 0 → 1 of 8 in twelve
+// minutes), and each one gave the armour ten more minutes while the nether waited; eight would have been over an hour.
+// What was gathered stays in the bag for the next share.
 const STALL_MS = 10 * 60000
 const SKIP_MS = 30 * 60000
 const STEP_GAP_MS = 60000
 
 // `watch`: the saved map (shared.netherTopUp). Returns true while `name` is passed.
-function stalled (watch, name, have, now = Date.now()) {
+function stalled (watch, name, have, now = Date.now(), { budget = false } = {}) {
   const w = watch[name]
   if (!w || w.skipUntil && now >= w.skipUntil || now < (w.seen ?? w.since ?? 0)) { watch[name] = { last: have, since: now, seen: now, spent: 0 }; return false }
   if (w.skipUntil) return true
   w.spent = (w.spent ?? 0) + Math.min(STEP_GAP_MS, now - (w.seen ?? w.since ?? now))
   w.seen = now
-  if (have > w.last) { w.spent = 0; w.since = now }
+  if (have > w.last && !budget) { w.spent = 0; w.since = now }
   w.last = have
   if (w.spent < STALL_MS) return false
   w.skipUntil = now + SKIP_MS
