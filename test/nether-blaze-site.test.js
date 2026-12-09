@@ -117,3 +117,18 @@ test('with no crumb to join, the walk back goes to the Bot\'s own tunnel before 
   // A tunnel farther than the walk back looks (48 m) is not walked to.
   assert.equal(nearestDug({ fortressTunnel: { dug: ['1966,73,2200'] } }, { x: 1966, y: 73, z: 2092 }), null)
 })
+
+// Live 2026-12-10 00:56:26-00:56:32 JST: six seconds on 「記録済みの退路をゲートまで戻ります」 without a step, then death.
+test('a walk back that is refused says why, once in ten seconds', async () => {
+  const getBlock = (x, y, z) => y <= 72 ? rock : air
+  const feet = { x: 1910.5, y: 73, z: 2122.5 }
+  const said = []
+  const ctx = { shared: {}, getFeet: () => feet, where: () => ({ x: feet.x, y: feet.y + 1.62, z: feet.z }), getBlock, cancelled: () => false, log: line => said.push(line),
+    hands: { walk: async () => false, why: () => 'The current footprint has no known safe support' },
+    runtime: { raw: () => ({ health: 9, dimension: 'nether' }), host: () => ({ world: { revision: () => 7 } }) } }
+  const nether = { gate: { x: 1932, y: 73, z: 1456 }, route: [{ x: 1912, y: 73, z: 2118 }] }
+  for (let i = 0; i < 3; i++) assert.equal((await returnAlongRoute(ctx, nether)).reason, '記録済みの退路をゲートまで戻ります')
+  assert.equal(said.length, 1)
+  assert.match(said[0], /記録済みの退路（1912, 73, 2118）へ歩けませんでした（足 1910, 73, 2122・The current footprint has no known safe support）/)
+  assert.equal(nether.route.length, 1, 'the crumb is kept')
+})

@@ -16,8 +16,9 @@
 // opened from the top down, then walked into. Cells already open (the tunnel of an earlier trip) are walked HOP at a
 // time. A step whose blocks changed is searched again; a cell that cannot be dug or walked into is left out for
 // BLOCK_MS. The tunnel stays dug, so the next trip walks it.
-const { key, cellIssue, checkStep, stepCells, isAir, LAVA } = require('./tunnel-cells')
+const { key, cellIssue, checkStep, stepCells, isAir, floorOk, LAVA } = require('./tunnel-cells')
 const { findPath, REACH, BUDGET } = require('./tunnel-path')
+const { trunkWay } = require('./tunnel-trunk')
 const { noPickFor, premiumSpent, digTool, finishWith, onLeave, LAST_KEEP } = require('../dig-tool')
 
 const TUNNEL_Y = 114 // feet; the bedrock roof begins at Y123
@@ -128,12 +129,44 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   // Before the last pickaxe is gone, stone ones are made here from the cobblestone and sticks carried (tunnel-picks.js).
   const making = await require('./tunnel-picks').makePicks(ctx, plan, { toOpen: toOpen - FINISH_SPARE, pending, now: t })
   if (making) return making
+  const openNow = cells => cells.every(p => isAir(getBlock(p.x, p.y, p.z)))
+  // The cells dug before are the way as far as they lead, before any new cell is searched for (tunnel-trunk.js).
+  // A cell of it not received yet is waited for; one that no longer stands open is the search's to go round.
+  if (plan.trunkFail && plan.trunkFail.cell !== key(at)) delete plan.trunkFail
+  if (plan.noHop && plan.noHop !== key(at)) delete plan.noHop
+  // What is left from a cell by the tunnel's own rule: the way along the ground, and far from the goal the climb to
+  // the tunnel's height and the way down at the end (so the stairs up by the gate lead on, an older tunnel's stairs
+  // down do not).
+  const end = levelOf(nether, goal, 0)
+  const leftFrom = p => Math.abs(goal.x - p.x) + Math.abs(goal.z - p.z) +
+    (Math.hypot(goal.x - p.x, goal.z - p.z) > NEAR_M ? Math.abs(TUNNEL_Y - p.y) + Math.abs(TUNNEL_Y - end) : Math.abs(p.y - end))
+  const standable = p => isAir(getBlock(p.x, p.y, p.z)) && isAir(getBlock(p.x, p.y + 1, p.z)) && floorOk(getBlock(p.x, p.y - 1, p.z))
+  const trunk = (plan.trunkFail?.tries ?? 0) >= WALK_TRIES ? [] : trunkWay(dug, at, leftFrom, standable)
+  if (trunk.length) {
+    const first = checkStep(getBlock, at, trunk[0])
+    if (!first.ok && first.why === 'unknown' && (plan.unknownWaits = (plan.unknownWaits ?? 0) + 1) <= UNKNOWN_WAITS) return pending('地下通路の先の地形を受信しています')
+    if (first.ok && openNow(first.open)) {
+      // A hop that was refused from this cell is taken a cell at a time, as the searched way is.
+      let hop = 0
+      while (!plan.noHop && hop + 1 < HOP && hop + 1 < trunk.length) {
+        const more = checkStep(getBlock, trunk[hop], trunk[hop + 1])
+        if (!more.ok || !openNow(more.open)) break
+        hop++
+      }
+      delete plan.unknownWaits
+      delete plan.path
+      if (await walk(trunk[hop])) { recordStep(nether, trunk[hop]); delete plan.trunkFail } else {
+        plan.noHop = key(at)
+        plan.trunkFail = { cell: key(at), tries: (plan.trunkFail?.tries ?? 0) + 1 }
+      }
+      return pending(`掘ってある地下通路を進みます（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
+    }
+  }
   // The way searched before is followed from the cell the Bot stands on; off it (a knock, a fight), or with the
   // level changed, it is searched again.
   let path = Array.isArray(plan.path) && plan.pathLevel === level ? plan.path : []
   const on = path.findIndex(p => p.x === at.x && p.y === at.y && p.z === at.z)
   path = on >= 0 ? path.slice(on) : []
-  const openNow = cells => cells.every(p => isAir(getBlock(p.x, p.y, p.z)))
   // Walking cells already open, the way is searched on before its end is in reach, so each walk is a full HOP.
   if (path.length >= 2 && path.length <= HOP) {
     const ahead = checkStep(getBlock, at, path[1])

@@ -48,6 +48,21 @@ async function walkTo (ctx, p) {
   return live(ctx) && await ctx.hands.walk(center(p))
 }
 
+// A walk back that does not move says why the hands refused it, once every STUCK_SAY_MS: burning at (1910, 71, 2122)
+// the Bot answered 「記録済みの退路をゲートまで戻ります」 for six seconds without a step and died, with no reason
+// in the log (live 2026-12-10 00:56:26-00:56:32 JST).
+const STUCK_SAY_MS = 10000
+async function walkBack (ctx, p, what) {
+  if (await walkTo(ctx, p)) return true
+  const shared = ctx.shared
+  if (shared && Date.now() - Number(shared.netherWalkBackSaidAt ?? 0) >= STUCK_SAY_MS) {
+    shared.netherWalkBackSaidAt = Date.now()
+    const at = cell(ctx.getFeet())
+    ctx.log?.(`プレイヤーモード: ${what}（${p.x}, ${p.y}, ${p.z}）へ歩けませんでした（足 ${at.x}, ${at.y}, ${at.z}・${String(ctx.hands?.why?.() ?? '理由不明').slice(0, 120)}）`)
+  }
+  return false
+}
+
 async function retrieve (ctx, nether, drops) {
   const candidates = reachable(ctx)
   for (const drop of drops) {
@@ -75,7 +90,7 @@ async function returnAlongRoute (ctx, nether) {
     if (distance(route[i], at) > 13) continue
     if (!choices.some(p => same(p, route[i]))) continue
     const target = route[i]
-    if (await walkTo(ctx, target)) route.splice(i)
+    if (await walkBack(ctx, target, '記録済みの退路')) route.splice(i)
     return pending('記録済みの退路をゲートまで戻ります')
   }
   if (route.length && distance(route.at(-1), at) <= 15 && await walkTo(ctx, route.at(-1))) return pending('足元と、確認済みの帰路への合流点を照合しています')
@@ -88,12 +103,12 @@ async function returnAlongRoute (ctx, nether) {
   const mouth = nearestDug(nether, at)
   const back = mouth && distance(mouth, at) > 2 ? nearer(mouth) : null
   if (back) {
-    await walkTo(ctx, back)
+    await walkBack(ctx, back, '近くの自分で掘った地下通路')
     return pending('帰路の記録がないため、近くの自分で掘った地下通路へ戻ります')
   }
   const toward = nearer(gate)
   if (toward) {
-    await walkTo(ctx, toward)
+    await walkBack(ctx, toward, 'ゲートへ向かう安全なマス')
     return pending('帰路の記録がないため、受信済みの安全なマスをたどってゲートへ戻ります')
   }
   if (!choices.length && await walkTo(ctx, gate)) return pending('帰路の記録がないため、ゲートへ直接戻ります')
