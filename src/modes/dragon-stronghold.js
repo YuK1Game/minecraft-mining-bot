@@ -7,6 +7,7 @@ const { createHousePorts } = require('./house/house-ports')
 const { bedStands } = require('./house/house-spawn')
 const { EYES_WANTED, EYES_TO_THROW } = require('./stronghold/eye-plan')
 const { keepInventoryRule } = require('./keep-inventory')
+const { lureEnderman } = require('./stronghold/enderman-lure')
 const { active, air, cell, center, digStep, dir, distance, flat, floor, frames, intersection, localSurvey, miningTarget, navigate, read, standsAround } = require('./dragon-stronghold-navigation')
 
 const EYE = 'minecraft:ender_eye', PEARL = 'minecraft:ender_pearl', ROD = 'minecraft:blaze_rod', POWDER = 'minecraft:blaze_powder'
@@ -94,30 +95,9 @@ function createDragonStronghold (ctx) {
       await hands.approach(drop.position, 0.9)
       return working('観測したエンダーパールを回収します。')
     }
-    const mob = actors().filter(a => a.entityType === 'minecraft:enderman' && a.alive && a.position && a.dimension === 'overworld').sort((a, b) => distance(a.position, feet) - distance(b.position, feet))[0]
-    const cells = [...walkableCells({ ...feet, y: feet.y + 1.62 }, getBlock).values()]
-    if (mob && distance(mob.position, feet) < 40) {
-      const roofs = cells.filter(p => floor(getBlock(p.x, p.y + 2, p.z)) && clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, { ...mob.position, y: mob.position.y + 2.5 }, cell({ ...mob.position, y: mob.position.y + 2.5 })))
-      roofs.sort((a, b) => distance(center(a), mob.position) - distance(center(b), mob.position))
-      const stand = roofs[0]
-      if (stand && distance(center(stand), feet) > 0.45) {
-        await hands.walk(center(stand))
-        return working('エンダーマンから身を守れる高さ2の通路へ移動します。')
-      }
-      if (stand && !cancelled()) {
-        if (distance(feet, mob.position) <= 2.9) await runtime.expeditionStrike(mob, 'melee', { signal })
-        else {
-          const input = runtime.dragonItems.input()
-          if (!input.stats().target) {
-            const started = !input.stats().running
-            input.lookAt({ ...mob.position, y: mob.position.y + 2.55 })
-            if (started) input.start()
-            try { for (let n = 0; n < 12 && !cancelled(); n++) await sleep(70) } finally { if (started && !cancelled()) input.stop() }
-          }
-        }
-        return working('屋根の下からエンダーマンを誘い、接近した個体を剣で狙います。')
-      }
-    }
+    // The draw and the strike from under a roof: stronghold/enderman-lure.js.
+    const { mob, result: lured } = await lureEnderman(ctx, { dimension: 'overworld', signal, working })
+    if (lured) return lured
     // Scout accessible cave levels as well as the surface; a Realm may have
     // permanent daylight. Prefer horizontal travel in existing dark cavities.
     const anchor = s.hunt ??= { ...cell(feet), visits: {} }
@@ -169,6 +149,19 @@ function createDragonStronghold (ctx) {
         record.nether.barterGoal = target
         record.stage = 'nether'
         return working('エンダーパールをネザーのピグリン交易で集めます（金インゴットを準備して出発します）。')
+      }
+      // Then the endermen of a warped forest the nether trips came by (nether/warped-forest.js).
+      if (gate && require('./nether/warped-forest').huntOpen(record.nether)) {
+        if (flat(feet, gate) > 24) {
+          if (operations.quarry.travelStatus().busy) return working('歪んだ森へ向かうため地上のゲートへ戻ります。')
+          if (ctx.climbUp && underCover(getBlock, ctx.where())) await ctx.climbUp(cancelled)
+          else await trip(gate)
+          return working('歪んだ森へ向かうため地上のゲートへ戻ります。')
+        }
+        if (s.surface) s.resumeSurface = true
+        record.nether.pearlGoal = target
+        record.stage = 'nether'
+        return working('エンダーパールをネザーの歪んだ森のエンダーマンから集めます。')
       }
       return pearls(record.stronghold, signal)
     }

@@ -16,6 +16,7 @@ const { staleLandmarks } = require('./goal/landmark-check')
 const { NETHER_FOOD_MIN } = require('./nether/nether-food')
 const { EYES_WANTED } = require('./stronghold/eye-plan')
 const { keepInventoryRule } = require('./keep-inventory')
+const { noteWarped, huntOpen, stepPearlHunt, pearlsHeld } = require('./nether/warped-forest')
 // The fire resistance brew is made when its nether wart is at hand or was seen; it is not searched for, and the plan
 // does not wait on it. Required, it stood between the first rods and the rest: a trip for wart that a fortress may
 // not have, then bottles, a stand and the brewing, for three potions of three minutes each.
@@ -306,6 +307,15 @@ async function overworld (ctx, n) {
       ctx.log?.(`プレイヤーモード: 交易に使える金は手持ちと収納を合わせて ${gold} 個です（${MIN_GOLD_BATCH} 個未満）。金を掘りには行かず、エンダーマンからパールを集めます`)
       return { done: true, reason: '交易に使える金が足りないため、エンダーマンからパールを集めます。' }
     }
+  } else if (n.pearlGoal) {
+    // The pearls of the warped forest (nether/warped-forest.js): done with the pearls, or when the hunt gave up.
+    if (pearlsHeld(ctx) >= n.pearlGoal || !huntOpen(n)) {
+      const got = pearlsHeld(ctx) >= n.pearlGoal
+      delete n.pearlGoal
+      delete n.pearlHunt
+      ctx.shared.dragonGoldBoots = false
+      return { done: true, reason: got ? '歪んだ森で必要なエンダーパールを確認し、現世へ戻りました。' : '歪んだ森でパールを集められなかったため、現世の洞窟探索へ切り替えます。' }
+    }
   // Rods carried on the overworld are home, whichever way they came (a death under keepInventory brings them too).
   } else if (n.roundTrip && eyeBudget(ctx) >= EYES_WANTED) {
     ctx.shared.dragonGoldBoots = false
@@ -376,6 +386,7 @@ async function stepNether (ctx) {
     return pending('ネザー側の帰還ゲートと退路の起点を記録しました')
   }
   if (n.unsafeExit) delete n.unsafeExit
+  noteWarped(ctx, n)
   if (!n.sheltered && !n.returning && !n.shelter && !n.arrival?.cleared) {
     // On a suspended portal the only initial foothold may be the sill itself.
     // Confirm a walkable landing; build each outward floor from received air
@@ -400,6 +411,7 @@ async function stepNether (ctx) {
     return cross(ctx, n.gate, 'overworld')
   }
   if (n.barterGoal) return stepBarter(ctx, n, { pearlTarget: n.barterGoal })
+  if (n.pearlGoal) return stepPearlHunt(ctx, n, { target: n.pearlGoal })
   return hunt(ctx, n)
 }
 

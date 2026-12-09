@@ -238,4 +238,4 @@ async function backUp (ctx, nether, plan, at, dug, refused, { walk, recordStep }
   return '溶岩を避けて、掘った地下通路を 1 マス戻ります'
 }
 
-module.exports = { tunnelStep, checkStep, cellIssue, candidates, stepCells, backUp, TUNNEL_Y, RISE_FROM, BACKTRACK_LIMIT, LEVEL_STEP, LEVEL_RAISES }
+module.exports = { tunnelStep, checkStep, cellIssue, candidates, stepCells, backUp, PLAN_V, TUNNEL_Y, RISE_FROM, BACKTRACK_LIMIT, LEVEL_STEP, LEVEL_RAISES }

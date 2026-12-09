@@ -76,6 +76,7 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
   const sections = new Map()
   const terrainObservers = require('./terrain-observer').createTerrainObservers({ epoch: () => terrainEpoch, version: id => sections.get(id)?.terrainRevision ?? null })
   const columns = new Set()
+  const biomes = require('./chunk-biomes').createBiomeColumns()
   // Listeners for received surface sections and block changes (the world map). They run after the change is applied.
   const terrainListeners = new Set()
   const emitTerrain = event => { for (const listener of terrainListeners) { try { listener(event) } catch {} } }
@@ -209,6 +210,7 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
       resolved.clear()
       sections.clear()
       columns.clear()
+      biomes.clear()
       pending.clear()
       surveyHistory.clear()
       dimension = dimensionName(packet.dimension)
@@ -231,6 +233,7 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
     if (name === 'change_dimension') {
       sections.clear()
       columns.clear()
+      biomes.clear()
       pending.clear()
       surveyHistory.clear()
       dimension = dimensionName(packet.dimension)
@@ -246,7 +249,8 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
       if (packet.cache_enabled) { counters.skippedCached++; return }
       // -1/-2 are unsigned varint sentinels on newer protocol definitions.
       const count = packet.sub_chunk_count
-      if (count < 0 || count >= 0xfffffffe) return
+      // The blocks come one sub-chunk at a time on request; the payload starts with the column's biomes (chunk-biomes.js).
+      if (count < 0 || count >= 0xfffffffe) { biomes.note(packet.x, packet.z, packet.payload); return }
       if (!Number.isInteger(count) || count > 64) { fail(new Error('Invalid subchunk count')); return }
       let offset = 0
       const parsed = []
@@ -257,6 +261,7 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
           offset = section.offset
         }
         for (const section of parsed) remember(packet.x, section.y, packet.z, { complete: true, layers: section.layers })
+        biomes.note(packet.x, packet.z, packet.payload, offset)
       } catch (error) { fail(error) }
     } else if (name === 'subchunk') {
       for (const entry of packet.entries ?? []) {
@@ -423,8 +428,8 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
   }
   return {
     applyPacket, getBlock, getArea, buildSubchunkRequest, buildSurfaceSurveyRequests, setRetention, revision: () => revision, observeTerrain: terrainObservers.observe,
-    dimension: () => dimension, onTerrain: listener => { terrainListeners.add(listener); return () => terrainListeners.delete(listener) },
-    stats: () => ({ version, dimension, initialized, mappingIssue, loadedSections: [...sections.values()].filter(section => section.complete).length, cachedSections: sections.size, maxSections, retainedColumns: retain.pinned.size, announcedColumns: columns.size, ...counters, lastError })
+    dimension: () => dimension, biomeColumns: id => biomes.columnsWith(id), onTerrain: listener => { terrainListeners.add(listener); return () => terrainListeners.delete(listener) },
+    stats: () => ({ version, dimension, initialized, mappingIssue, loadedSections: [...sections.values()].filter(section => section.complete).length, cachedSections: sections.size, maxSections, retainedColumns: retain.pinned.size, announcedColumns: columns.size, ...biomes.stats(), ...counters, lastError })
   }
 }
 
