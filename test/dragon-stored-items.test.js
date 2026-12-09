@@ -151,6 +151,16 @@ test('planks and sticks the bag can make are not walked for; a chest near the Bo
   assert.equal(madeFromBag('planks', 17, held), false, 'four logs are sixteen planks')
   assert.equal(madeFromBag('stick', 8, held), true)
   assert.equal(madeFromBag('oak_boat', 1, held), false, 'only the plain parts: a boat in a chest is still taken')
+  // A furnace away from the house (live 2026-12-09 22:54 JST: 65 m back through the pond for the one in a home chest,
+  // 77 cobblestone and a crafting table in the bag). By the house the chest's furnace is taken as before.
+  const farBag = { cobblestone: 77, crafting_table: 1 }, heldFar = name => farBag[name] ?? 0
+  assert.equal(madeFromBag('furnace', 1, heldFar, { away: true }), true)
+  assert.equal(madeFromBag('furnace', 1, heldFar, { away: false }), false)
+  assert.equal(madeFromBag('furnace', 1, heldFar), false)
+  assert.equal(madeFromBag('furnace', 1, name => ({ cobblestone: 7, crafting_table: 1 })[name] ?? 0, { away: true }), false)
+  assert.equal(madeFromBag('furnace', 1, name => ({ cobblestone: 77 })[name] ?? 0, { away: true }), false, 'no table and nothing to make one of')
+  assert.equal(madeFromBag('furnace', 1, name => ({ cobblestone: 77, log: 1 })[name] ?? 0, { away: true }), true)
+  assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/modes/dragon-supplies.js'), 'utf8'), /madeFromBag\(name, target - held\(name\), held, \{ away: runtime\.raw\(\)\?\.dimension === 'overworld' && require\('\.\/field-kitchen'\)\.away\(/)
   const shared = world()
   shared.playerChestMemory.seen.set('104,65,104', large([['oak_planks', 20]]))
   const calls = []

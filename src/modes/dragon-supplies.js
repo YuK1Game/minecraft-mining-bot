@@ -440,7 +440,7 @@ function createDragonSupplies (ctx) {
     // What a recorded chest holds is taken before it is made (owner 2026-12-02, dragon-stored-items.js).
     const inMineNow = mining.enabled(ctx) && insideMine(ctx, branch)
     const takeStored = require('./dragon-stored-items').takeStored
-    const nearOnly = require('./craft-at-hand').madeFromBag(name, target - held(name), held)
+    const nearOnly = require('./craft-at-hand').madeFromBag(name, target - held(name), held, { away: runtime.raw()?.dimension === 'overworld' && require('./field-kitchen').away(ctx.getFeet?.(), ctx.shared.playerHouse?.origin) })
     const stocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, nearOnly })
     if (stocked) return stocked
     // Gold ingots from nuggets, carried or banked, before any gold is mined (gold-nuggets.js).
