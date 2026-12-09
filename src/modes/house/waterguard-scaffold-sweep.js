@@ -116,6 +116,12 @@ function nextLeftover (origin, getBlock, feet, failures = {}, now = Date.now(), 
 // out of reach held the Bot at home for eight minutes while the expedition waited (live 2026-12-09 12:35-12:43 JST,
 // 「施工で積んだ仮ブロックへの足場と視線を確認します」 with NO_BUILD_ROUTE 24 times, stand (15355,87,11538) unreached).
 const SWEEP_MISSES = 6
+// The sweep's share of the Bot's time at home: SWEEP_BUDGET_MS of every SWEEP_WINDOW_MS, a water plug excepted. Every
+// trip home stacks new footings on the dig-and-stack way, and the sweep that took them down one at a time drew the Bot
+// from the pond, the chest and the kit back to the hill east of the house again and again while the nether waited
+// (live 2026-12-09 16:16-16:26 JST: 「施工で積んだ仮ブロックを撤去しました」 between the pickaxe fetches, then from
+// fishing with food 15/32 to (15356, 75, 11537) and 「真上へ掘る途中で止まりました」). What is left waits for the next window.
+const SWEEP_BUDGET_MS = 3 * 60000, SWEEP_WINDOW_MS = 15 * 60000
 const COBBLE = 'minecraft:cobblestone'
 const held = (inventory, name) => (inventory?.items ?? []).filter(item => item?.name === name).reduce((sum, item) => sum + (item.count ?? 0), 0)
 
@@ -129,10 +135,18 @@ async function sweepOnce (ctx, state, execute, opts) {
     if (out?.status === 'completed') { delete state.plugPending; return { done: true, code: 'WATERGUARD_SCAFFOLD_PLUG', reason: `水をせき止めていた仮ブロックの跡 (${at.x}, ${at.y}, ${at.z}) に丸石を置きました。` } }
     return { done: false, code: out?.code ?? 'WATERGUARD_SCAFFOLD_PLUG_BLOCKED', reason: out?.reason ?? `仮ブロックの跡 (${at.x}, ${at.y}, ${at.z}) へ丸石を置き直します。` }
   }
-  if (state.sweepRest != null && Date.now() - state.sweepRest < RETRY_MS) return null
-  const next = nextLeftover(origin, ctx.getBlock, ctx.getFeet(), state.failures, Date.now(), ledger, { plugs: held(ctx.getInventory?.(), COBBLE) > 0 })
+  const clock = typeof ctx.now === 'function' ? ctx.now : Date.now
+  if (state.sweepRest != null && clock() - state.sweepRest < RETRY_MS) return null
+  if (state.sweepWindow == null || clock() - state.sweepWindow.at >= SWEEP_WINDOW_MS) state.sweepWindow = { at: clock(), spent: 0 }
+  if (state.sweepWindow.spent >= SWEEP_BUDGET_MS) return null
+  const next = nextLeftover(origin, ctx.getBlock, ctx.getFeet(), state.failures, clock(), ledger, { plugs: held(ctx.getInventory?.(), COBBLE) > 0 })
   if (!next) return null
-  const out = await execute(ctx, { ...next, ...base, ...(next.plug ? { waterguardOpener: true } : {}) }, opts)
+  const began = clock()
+  let out
+  try { out = await execute(ctx, { ...next, ...base, ...(next.plug ? { waterguardOpener: true } : {}) }, opts) } finally {
+    state.sweepWindow.spent += Math.max(0, clock() - began)
+    if (state.sweepWindow.spent >= SWEEP_BUDGET_MS) ctx.log?.(`プレイヤーモード: 仮ブロックの撤去にこの ${SWEEP_WINDOW_MS / 60000} 分で ${Math.round(state.sweepWindow.spent / 60000)} 分使ったため、残りは ${Math.ceil((SWEEP_WINDOW_MS - (clock() - state.sweepWindow.at)) / 60000)} 分後にします`)
+  }
   if (out?.status !== 'completed') {
     state.failures[next.id] = { tries: Math.min(3, (state.failures[next.id]?.tries ?? 0) + 1), code: out?.code, at: Date.now() }
     state.sweepMisses = (state.sweepMisses ?? 0) + 1
@@ -149,4 +163,4 @@ async function sweepOnce (ctx, state, execute, opts) {
   return { done: false, code: sealed?.code ?? 'WATERGUARD_SCAFFOLD_PLUG_BLOCKED', reason: sealed?.reason ?? '仮ブロックの跡へ丸石を置き直します。' }
 }
 
-module.exports = { sweepOnce, scaffoldLeftovers, nextLeftover, around, holdsWater, SCAFFOLD, RETRY_MS, REACH, SWEEP_MISSES }
+module.exports = { sweepOnce, scaffoldLeftovers, nextLeftover, around, holdsWater, SCAFFOLD, RETRY_MS, REACH, SWEEP_MISSES, SWEEP_BUDGET_MS, SWEEP_WINDOW_MS }

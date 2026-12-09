@@ -3,7 +3,6 @@
 const { setImmediate: nextTurn } = require('node:timers/promises')
 const { finitePoint: finite } = require('../common/vec3')
 const copy = value => structuredClone(value)
-const samePoint = (a, b) => finite(a) && finite(b) && ['x', 'y', 'z'].every(axis => a[axis] === b[axis])
 const actorKey = actor => actor && JSON.stringify([String(actor.runtimeId), String(actor.uniqueId), actor.entityType, actor.dimension])
 // A moving body is planned around where it was when the batch began, while it has not moved DRIFT_M since. Exact
 // positions were asked: a walking creeper (about 0.25 m a tick) moved within every plan, and each retreat ended
@@ -11,6 +10,8 @@ const actorKey = actor => actor && JSON.stringify([String(actor.runtimeId), Stri
 // Bot in the mine, live 2026-12-08 17:30:31-17:32:16 JST, (15304, -20, 11442)). The same for the other bodies the
 // route keeps clear of. Under 1 m: a block's move still starts the plan again.
 const DRIFT_M = 0.75
+// The Bot's own body: half a block, so a step to the next cell (or a fall) still plans again.
+const ORIGIN_DRIFT_M = 0.5
 const near = (a, b, m = DRIFT_M) => finite(a) && finite(b) && Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= m
 function sameAvoidance (a, b) {
   if (!Array.isArray(a) || !Array.isArray(b)) return JSON.stringify(a) === JSON.stringify(b)
@@ -36,7 +37,11 @@ function createCombatRoutePreparation ({ requireLease, getMovement, getTarget, s
     const check = () => {
       context.signal?.throwIfAborted()
       const state = requireLease(context)
-      if (getMovement() !== movement || scopeOf(state) !== scope || state.health < initial.health || !samePoint(state.position, initial.position)) throw stale('Combat route origin, life or movement owner changed')
+      // A hit during planning is not a new origin: the life is the scope's (deathId), and an arrow's knockback moves the
+      // body less than ORIGIN_DRIFT_M. Both started every plan again: under three skeletons the approach ended
+      // 「Combat route origin, life or movement owner changed」 12 times in 7 min and reached one of them once, while
+      // their arrows took the Bot from 19.6 to 10.1 (live 2026-12-09 16:29-16:36 JST, south of the outer door).
+      if (getMovement() !== movement || scopeOf(state) !== scope || !near(state.position, initial.position, ORIGIN_DRIFT_M)) throw stale('Combat route origin, life or movement owner changed')
       let actor = null
       if (expectedActor) {
         actor = getTarget(expectedActor.runtimeId)
@@ -67,4 +72,4 @@ function createCombatRoutePreparation ({ requireLease, getMovement, getTarget, s
   }
 }
 
-module.exports = { createCombatRoutePreparation, sameAvoidance, DRIFT_M }
+module.exports = { createCombatRoutePreparation, sameAvoidance, DRIFT_M, ORIGIN_DRIFT_M }
