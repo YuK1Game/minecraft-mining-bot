@@ -32,14 +32,14 @@ function createCastRecord (now = Date.now) {
       if (ev && evKey !== lastKey) { lastKey = evKey; events.set(String(ev.event), (events.get(String(ev.event)) ?? 0) + 1) }
     },
     // `getBlock` names the cell the bobber ended in and the one under it: a bobber lying on the shore has no bite.
-    text ({ bite = null, vanished = false, getBlock = null, water = null } = {}) {
+    text ({ bite = null, vanished = false, getBlock = null, water = null, stand = null } = {}) {
       const waited = ((now() - startedAt) / 1000).toFixed(1)
       const heights = Number.isFinite(low) ? `${low.toFixed(2)}〜${high.toFixed(2)}` : '未受信'
       const said = events.size ? [...events].map(([name, count]) => `${name}×${count}`).join('・') : 'なし'
       const name = (x, y, z) => { try { return String(getBlock(x, y, z)?.name ?? '未受信').replace(/^minecraft:/, '') } catch { return '?' } }
       const cell = last && [Math.floor(last.x), Math.floor(last.y), Math.floor(last.z)]
       const where = cell && typeof getBlock === 'function'
-        ? `・浮きの位置 (${last.x.toFixed(1)}, ${last.y.toFixed(2)}, ${last.z.toFixed(1)}) のマス ${name(...cell)}・その下 ${name(cell[0], cell[1] - 1, cell[2])}${water ? `・狙った水 (${water.x}, ${water.y}, ${water.z})` : ''}`
+        ? `・浮きの位置 (${last.x.toFixed(1)}, ${last.y.toFixed(2)}, ${last.z.toFixed(1)}) のマス ${name(...cell)}・その下 ${name(cell[0], cell[1] - 1, cell[2])}${water ? `・狙った水 (${water.x}, ${water.y}, ${water.z})` : ''}${stand && [stand.x, stand.y, stand.z].every(Number.isFinite) ? `・足元 (${stand.x.toFixed(1)}, ${stand.y.toFixed(1)}, ${stand.z.toFixed(1)})` : ''}`
         : ''
       return `当たり=${bite ?? 'なし'}・待ち ${waited} 秒・浮きの高さ ${heights}・受信した合図 ${said}${vanished ? '・浮きが消えました' : ''}${where}`
     }

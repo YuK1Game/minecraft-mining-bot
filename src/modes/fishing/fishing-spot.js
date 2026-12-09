@@ -83,6 +83,18 @@ function landsInWater (waterAt, getBlock, stand, water) {
   return true
 }
 
+// A bobber also flies past the water aimed at: live 2026-12-09 15:08 JST it lay two cells beyond it on the stone
+// (fishing-ashore.js). A throw is sure when the two cells behind the water aimed at, on the line of the throw, are
+// fishable water as well. Sure throws are used first; a pond too small for one is still fished.
+function sureThrow (waterAt, stand, water) {
+  const dx = water.x - stand.x, dz = water.z - stand.z, far = Math.hypot(dx, dz)
+  if (!(far > 0)) return false
+  for (const more of [1, 2]) {
+    if (!waterAt(Math.floor(water.x + 0.5 + dx / far * more), water.y, Math.floor(water.z + 0.5 + dz / far * more))) return false
+  }
+  return true
+}
+
 function * scanWater (waterAt, center, radius, height, found) {
   if (!center || ![center.x, center.y, center.z].every(Number.isFinite)) return
   const x0 = Math.floor(center.x)
@@ -136,11 +148,13 @@ function * fishingSpotSurvey (getBlock, { origin = null, feet = null, baseRadius
           const stand = { x: water.x + dx, y: water.y + dy, z: water.z + dz }
           const standKey = `${stand.x},${stand.y},${stand.z}`
           const existing = spots.get(standKey)
-          if (existing && existing.area >= area) continue
+          if (existing?.sure && existing.area >= area) continue
           if (!safe.has(standKey)) safe.set(standKey, isSafeStand(read, stand.x, stand.y, stand.z))
           if (!safe.get(standKey)) continue
+          const sure = sureThrow(waterAt, stand, water)
+          if (existing && (existing.sure && !sure || existing.sure === sure && existing.area >= area)) continue
           if (!landsInWater(waterAt, read, stand, water) || !hasCastSight(read, stand, water)) continue
-          spots.set(standKey, { stand, water, area })
+          spots.set(standKey, { stand, water, area, sure })
         }
       }
       yield
@@ -152,11 +166,12 @@ function * fishingSpotSurvey (getBlock, { origin = null, feet = null, baseRadius
 function rankFishingSpots (geometry, { origin = null, feet = null, entities = [], rested = null } = {}) {
   const liveEntities = typeof entities === 'function' ? entities() : entities
   return geometry.filter(({ stand }) => !rested?.resting?.(stand) && clearOfHostiles(stand, liveEntities ?? []))
-    .map(({ stand, water, area }) => {
+    .map(({ stand, water, area, sure }) => {
       const baseDist = origin ? Math.hypot(stand.x + 0.5 - origin.x, stand.z + 0.5 - origin.z) : Infinity
       const feetDist = feet ? Math.hypot(stand.x + 0.5 - feet.x, stand.y - feet.y, stand.z + 0.5 - feet.z) : 0
-      return { stand: { ...stand }, water: { ...water }, area, nearBase: baseDist <= BASE_PRIORITY_M, baseDist, feetDist }
+      return { stand: { ...stand }, water: { ...water }, area, sure: sure === true, nearBase: baseDist <= BASE_PRIORITY_M, baseDist, feetDist }
     }).sort((a, b) =>
+    Number(b.sure) - Number(a.sure) ||
     Number(b.nearBase) - Number(a.nearBase) ||
     Number(b.area >= 2) - Number(a.area >= 2) ||
     b.area - a.area ||
@@ -178,6 +193,7 @@ module.exports = {
   isSafeStand,
   hasCastSight,
   landsInWater,
+  sureThrow,
   findFishingSpots,
   fishingSpotSurvey,
   rankFishingSpots,

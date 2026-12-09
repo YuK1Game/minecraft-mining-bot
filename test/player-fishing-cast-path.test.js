@@ -62,3 +62,18 @@ test('the edge of a flow is not fished: only still water counts', () => {
   assert.equal(isFishableWater(at(still), 0, 72, 0), true)
   assert.equal(isFishableWater(at(WATER), 0, 72, 0), true, 'a block without the depth property is taken as received')
 })
+
+test('a throw with two more cells of water behind the water aimed at is used before one that ends at the shore', () => {
+  const { findFishingSpots, sureThrow } = require('../src/modes/fishing/fishing-spot')
+  // A ditch 4 long (x 0..3) and 1 wide (z 0) at y 63, ground at y 63 all round, the Bot's ground level y 64.
+  const block = name => ({ known: true, name, boundingBox: name === 'minecraft:air' || name === 'minecraft:water' ? 'empty' : 'block' })
+  const wet = (x, y, z) => y === 63 && x >= 0 && x <= 3 && z === 0
+  const getBlock = (x, y, z) => y > 63 ? block('minecraft:air') : wet(x, y, z) ? block('minecraft:water') : block('minecraft:stone')
+  assert.equal(sureThrow(wet, { x: -1, y: 64, z: 0 }, { x: 0, y: 63, z: 0 }), true)
+  assert.equal(sureThrow(wet, { x: 1, y: 64, z: -1 }, { x: 1, y: 63, z: 0 }), false)
+  const spots = findFishingSpots(getBlock, { origin: { x: 2, y: 64, z: 0 }, feet: { x: 2.5, y: 64, z: -2.5 } })
+  assert.ok(spots.length > 0)
+  assert.equal(spots[0].sure, true)
+  assert.ok(spots.some(spot => spot.sure === false), 'throws without the margin stay in the list, behind the sure ones')
+  assert.ok(spots.findIndex(spot => !spot.sure) > spots.findIndex(spot => spot.sure))
+})

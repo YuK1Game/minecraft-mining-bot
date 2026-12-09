@@ -212,6 +212,8 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
   const waitStart = now()
   let bitten = null
   let hookVanished = false
+  let ashore = false
+  const lyingAshore = require('./fishing-ashore').createAshoreWatch(ctx.getBlock, now)
 
   while (now() - waitStart < BITE_WAIT_MS && !ctx.cancelled?.()) {
     const live = ctx.operations.perception.entities() ?? []
@@ -221,6 +223,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
     cast.see(current)
     const obs = tracker.observe(current, now())
     if (obs.bite) { bitten = obs; break }
+    if (lyingAshore(current)) { ashore = true; break }
     await pause(POLL_MS)
   }
 
@@ -228,6 +231,15 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
     try { await ctx.operations.interactions.useDragonItem({ item: ROD, position: null, slot }) } catch { /* ignore reel error */ }
   }
   if (ctx.cancelled?.()) return { done: false, reason: '釣りを中断しました。' }
+
+  // A bobber on the shore catches nothing: no wait for a receipt, and the stand rests so that another is tried
+  // (fishing-ashore.js).
+  if (ashore) {
+    ctx.log?.(`プレイヤーモード: 釣りの空振りの記録（浮きが水の外に落ちました・${cast.text({ getBlock: ctx.getBlock, water: spot.water, stand: ctx.getFeet?.() })}）`)
+    rested.miss(spot.stand, 0, 0)
+    const gaveUp = recordMiss(ctx, state, now, '浮きが水の外に落ちました')
+    return gaveUp ? null : { done: false, reason: '浮きが水の外に落ちたため、立ち位置を変えて投げ直します。', result: failed('FISHING_ASHORE', { remaining: left('fish') }) }
+  }
 
   // 8. Confirm any catch strictly from server-received inventory changes.
   let catchDiff = { confirmed: false, caught: false, fish: 0, otherFish: 0, items: [] }
@@ -270,7 +282,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
     }
   }
 
-  ctx.log?.(`プレイヤーモード: 釣りの空振りの記録（${cast.text({ bite: bitten?.reason, vanished: hookVanished, getBlock: ctx.getBlock, water: spot.water })}）`)
+  ctx.log?.(`プレイヤーモード: 釣りの空振りの記録（${cast.text({ bite: bitten?.reason, vanished: hookVanished, getBlock: ctx.getBlock, water: spot.water, stand: ctx.getFeet?.() })}）`)
   const missReason = bitten ? '引き上げ後に持ち物の変化を確認できません' : '制限時間内に当たりを受信できません'
   const gaveUp = recordMiss(ctx, state, now, missReason)
   if (gaveUp) return null
