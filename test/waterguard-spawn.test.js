@@ -110,3 +110,19 @@ test('an unrelated first spawn notification does not hide the later correct play
   assert.equal(await confirmSpawn(f.ctx, f.progress), true)
   assert.equal(f.progress.spawnReceipt.type, 'player')
 })
+
+// Live 2026-12-09 19:15-19:17 and 19:39-19:43 JST: a repair took the finished base back through its checks and the
+// adoption touched the bed again, waiting for a notice the server does not send for the same point.
+test('an adopted base whose bed still stands keeps its confirmed spawn without touching the bed again', async t => {
+  const f = fixture(t)
+  f.use(() => f.receive())
+  assert.equal(await adoptWaterguard(f.ctx, f.progress), true)
+  assert.equal(f.transactions.length, 1)
+  f.use(() => {})
+  assert.equal(await confirmSpawn(f.ctx, f.progress), true)
+  assert.equal(await adoptWaterguard(f.ctx, f.progress, { complete: true }), true)
+  assert.equal(f.transactions.length, 1, 'no second bed use')
+  const fresh = fixture(t)
+  fresh.progress.spawnReceipt = { type: 'player', dimension: 0, position: { ...fresh.bed }, at: 1, scope: 'old' }
+  assert.equal(await confirmSpawn(fresh.ctx, fresh.progress), false, 'a receipt without the adoption is not enough')
+})
