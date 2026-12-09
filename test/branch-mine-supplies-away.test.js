@@ -78,3 +78,28 @@ test('a chest pair whose 54 slots were received is not asked for again; an unreg
   const gone = q => cargo.positions.some(c => c.x === q.x && c.y === q.y && c.z === q.z) ? { known: true, name: 'minecraft:air' } : { known: false }
   assert.equal(needs(gone, { storage: { pairs: { [cargo.id]: { slots: 54 }, [supply.id]: { slots: 54 } } } }), 2)
 })
+
+// Live 2026-12-09 09:25-09:46 JST, retired mine dc8ed48e reused: at the entrance the shaft's rung was missing
+// (LADDER_CONTINUITY_UNCONFIRMED → MINE_LADDER_SUPPLY, 「planks 0/2 ← log 0/1」); 128 m off for wood the shaft was not
+// received, the saved depth read every rung as installed, the ladder need was 0, and the Bot walked straight back.
+test('ladders asked for at a broken shaft are still asked for away from it, and received rungs win', async () => {
+  const { wantLadders, LADDER_WANT_MS } = require('../src/modes/mining/mine-needs')
+  const p = plan(), top = p.shaft.topY, now = 1_000_000
+  const branch = { plan: p, shaft: { depth: 32, entry: true, landings: { upper: true } } }
+  // At the entrance: every rung received, the one at Y50 is air.
+  const atShaft = q => q.x === p.shaft.ladder.x && q.z === p.shaft.ladder.z && q.y >= 32 && q.y <= top
+    ? { known: true, name: q.y === 50 ? 'minecraft:air' : 'minecraft:ladder' } : { known: false }
+  wantLadders(branch, atShaft, now)
+  assert.deepEqual(branch.ladderWant, { at: now, count: 2 })
+  const needs = (getBlock, at) => supplyNeeds(p, 'upper', { inventory: inventory({}), getBlock, built: builtWork(branch), branch, now: at }).ladder
+  assert.equal(needs(UNRECEIVED, now + 60000), 2, 'away from the mine the ask stands')
+  assert.equal(needs(UNRECEIVED, now + LADDER_WANT_MS + 1), 0, 'an old ask is not read')
+  const mended = q => q.x === p.shaft.ladder.x && q.z === p.shaft.ladder.z && q.y >= 32 && q.y <= top ? { known: true, name: 'minecraft:ladder' } : { known: false }
+  assert.equal(needs(mended, now + 60000), 0, 'the received shaft is read as it is')
+  // The supplies go for wood with the ask, from 70 m away.
+  const f = away({ torch: 32, cobblestone_slab: 64, cobblestone: 64, chest: 4 }, branch)
+  const realNow = Date.now
+  Date.now = () => now + 60000
+  try { await f.supplies.ensure(p, { layer: 'upper' }) } finally { Date.now = realNow }
+  assert.ok(f.calls.some(c => c[0] === 'acquire' || (c[0] === 'craft' && /ladder|stick/.test(c[1]))), JSON.stringify(f.calls))
+})

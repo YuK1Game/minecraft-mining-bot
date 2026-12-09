@@ -8,6 +8,7 @@ const { clearableSitePlant } = require('../../quarry/storage/storage-site-terrai
 const { shaftEntryBackingUsable, shaftEntryBackingSupportable, shaftLandingHasAnchor } = require('./mine-shaft-boundary')
 const { selectVisibleBlockFace } = require('../../combat/aim')
 const { digTool, toolNeeded } = require('../dig-tool')
+const { wantLadders } = require('./mine-needs')
 
 const here = (column,y) => ({ x:column.x,y,z:column.z })
 const ladder = b => b?.known === true && b.name === 'minecraft:ladder' && !b.extra?.length
@@ -103,7 +104,7 @@ async function rung (ctx,branch,y,{holdSneak=false}={}) {
     if (pending?.kind !== 'place' || pending.name !== 'minecraft:ladder' || !pending.position || key(pending.position) !== key(target)) return filled()
   } else {
     if (!air(at(ctx, target))) return blocked('MINE_LADDER_CELL', 'はしごの列に空間を確保します。')
-    if (!count(ctx, 'ladder')) return blocked('MINE_LADDER_SUPPLY', '縦坑のはしごを補給します。', 'supplies_changed')
+    if (!count(ctx, 'ladder')) { wantLadders(branch, p => at(ctx, p)); return blocked('MINE_LADDER_SUPPLY', '縦坑のはしごを補給します。', 'supplies_changed') }
   }
   return action(ctx, branch, { kind: 'ladder', target },
     () => ctx.minePorts.place({ position: target, name: 'minecraft:ladder', clicked: support, face: shaft.ladder.face, clickY: 0.5, ...(holdSneak ? { holdSneak: true } : {}) }), installed)
@@ -696,6 +697,7 @@ async function ensureShaft (ctx,branch,layer) {
   let missingLadders=0
   for(let y=target.y;y<=shaft.topY;y++)if(!rungInstalled(ctx,shaft,y))missingLadders++
   if(missingLadders>0 && count(ctx,'ladder')<missingLadders){
+    wantLadders(branch,p=>at(ctx,p))
     return blocked('MINE_LADDER_SUPPLY',`縦坑に必要なはしごを補給します（${count(ctx,'ladder')}/${missingLadders}）。`,'supplies_changed')
   }
 

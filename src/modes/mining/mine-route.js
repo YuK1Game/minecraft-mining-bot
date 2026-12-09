@@ -2,6 +2,7 @@
 
 const { mineSteps,stepCells }=require('./mine-geometry')
 const { at,air,open,solid,standY,key,scope,live,received,feetAt,blocked,stopped,observe,action,results }=require('./mine-common')
+const { wantLadders }=require('./mine-needs')
 const { walkCell,digCell }=require('./mine-excavate')
 const { climb,topStand,installRungsUpward,rungInstalled,fillCell }=require('./mine-shaft')
 const { insideMine }=require('./mine-location')
@@ -798,6 +799,7 @@ async function climbRepairing(ctx,branch,layer,to){
   if(!fixed)return down
   const said=`${down?.code}>${fixed?.code}@${Math.floor(Date.now()/300000)}`
   if(ctx.shared && ctx.shared.mineClimbRepairSaid!==said){ctx.shared.mineClimbRepairSaid=said;ctx.log?.(`採掘場: 縦坑のはしご補修 ${said}（${String(fixed?.detail??'').slice(0,80)}）${JSON.stringify({retry:fixed?.retry,intent:branch.intent,pending:branch.pendingAction,evidence:fixed?.evidence}).slice(0,700)}`)}
+  if(fixed?.code==='MINE_LADDER_SUPPLY')wantLadders(branch,p=>at(ctx,p))
   if(!received(fixed))return fixed
   return climb(ctx,branch,to)
 }

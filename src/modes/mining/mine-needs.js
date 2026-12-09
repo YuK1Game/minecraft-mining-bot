@@ -23,19 +23,46 @@ function builtWork (branch) {
 // storing ladders still needed below would immediately withdraw them again.
 // A received cell is read as it is. A cell that is not received is read from `built` (builtWork): installed
 // when the saved record confirms it, still to be built otherwise.
-function supplyNeeds(plan,layer,{inventory,getBlock,refillCobblestone=false,refillTorches=false,built=null,singleLayer=false,branch=null,request=branch?.request}){
+// A shaft found broken at the entrance (a rung received as air, LADDER_CONTINUITY_UNCONFIRMED) asks for ladders there;
+// away from the mine its cells are not received, the saved depth reads every rung as installed, and the ladder need
+// was 0 again. Live 2026-12-09 09:25-09:46 JST, retired mine dc8ed48e reused (15359, 11501): 「planks 0/2 ← log 0/1」
+// at the entrance, a 128 m trip for wood, and on arrival the need was gone, so the Bot walked straight back to the
+// shaft to receive its terrain, found the rung missing again, and left again: no log in 20 minutes. The ask is kept
+// on the branch (wantLadders) and read here while any rung of the shaft is not received, for LADDER_WANT_MS.
+const LADDER_WANT_MS = 30 * 60000
+function shaftLow (plan, branch) {
+  const low = Math.min(...plan.layers.map(p => p.y))
+  return Number.isInteger(branch?.shaft?.depth) ? Math.max(low, branch.shaft.depth) : low
+}
+function wantLadders (branch, getBlock, now = Date.now()) {
+  const plan = branch?.plan
+  if (!plan?.shaft?.ladder || !Array.isArray(plan.layers) || !Object.isExtensible(branch)) return
+  let missing = 0
+  for (let y = shaftLow(plan, branch); y <= plan.shaft.topY; y++) {
+    const seen = getBlock({ x: plan.shaft.ladder.x, y, z: plan.shaft.ladder.z })
+    if (seen?.known === true && seen.name !== 'minecraft:ladder') missing++
+  }
+  const count = Math.max(1, missing) + 1, last = branch.ladderWant
+  branch.ladderWant = { at: now, count: last && now - last.at < LADDER_WANT_MS ? Math.max(last.count, count) : count }
+}
+
+function supplyNeeds(plan,layer,{inventory,getBlock,refillCobblestone=false,refillTorches=false,built=null,singleLayer=false,branch=null,request=branch?.request,now=Date.now()}){
   const level=plan.layers.find(p=>p.id===layer),room=plan.storage.find(p=>p.layer===layer)
   if(!level || !room)return null
   const have=name=>held(inventory,name)??0
-  let installed=0
+  let installed=0,unseen=false
   for(let y=level.y;y<=plan.shaft.topY;y++){
     const seen=getBlock({x:plan.shaft.ladder.x,y,z:plan.shaft.ladder.z})
+    if(seen?.known!==true)unseen=true
     if(seen?.known===true ? seen.name==='minecraft:ladder' : Number.isInteger(built?.shaftDepth) && built.shaftDepth<plan.shaft.topY && y>=built.shaftDepth)installed++
   }
   const remainingRungs=plan.shaft.topY-level.y+1-installed
   // A spare is useful while installing rungs. A finished ladder does not
   // need another supply trip just to meet a carried reserve.
-  const ladders=remainingRungs>0?remainingRungs+1:0
+  let ladders=remainingRungs>0?remainingRungs+1:0
+  // Received rungs are read as they are; the ask from the entrance stands only for a shaft not received now.
+  const want=branch?.ladderWant
+  if(unseen && want && Number.isFinite(want.count) && now-want.at<LADDER_WANT_MS)ladders=Math.max(ladders,want.count)
   const commissioning=commissioningPlan(plan,layer,{branch,request,singleLayer})
   const chests=commissioning.pairs.reduce((sum,pair)=>sum+pair.positions.filter(p=>{
     const block=getBlock(p)
@@ -56,4 +83,4 @@ function constructionSupplies(plan, layer, options) {
   return { ...needs, cobblestone_slab: SLAB_REFILL, stick: 7 * ladderBatches(needs.ladder, held(options.inventory, 'ladder') ?? 0) }
 }
 
-module.exports={supplyNeeds,constructionSupplies,ladderBatches,builtWork}
+module.exports={supplyNeeds,wantLadders,LADDER_WANT_MS,constructionSupplies,ladderBatches,builtWork}
