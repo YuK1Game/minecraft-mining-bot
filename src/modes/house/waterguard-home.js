@@ -12,7 +12,7 @@ const { createOpenStand } = require('../open-stand')
 const { houseFile, houseDoc } = require('./house-build')
 const { baseFile } = require('../player-base')
 const { writeDurableJson } = require('../../common/durable-json')
-const { setSpawn } = require('./house-spawn')
+const { setSpawn, bedOf } = require('./house-spawn')
 const { liveScope } = require('./waterguard-journal')
 const cargo = require('./waterguard-cargo')
 const { stackLimit } = require('../../inventory/stack-limit')
@@ -42,7 +42,20 @@ async function reachWaterguard (ctx, state) {
   return crossWaterguard({ ...access(ctx, origin), direction: 'enter' })
 }
 
+// A base adopted once keeps the respawn point it confirmed while its bed stands: the server does not announce the same
+// point again. After a repair took the finished base back through its checks, the adoption touched the bed and waited
+// for that announcement from wherever it stood (live 2026-12-09 19:15-19:17 JST 「拠点の家のベッドに触れましたが、
+// リスポーン地点の設定を確認できません」 x16; 19:39-19:43 「完成した拠点とリスポーン地点を保存しています」 with the outer
+// door unreachable, 120 s standing, while the nether kit waited on a log).
+function keptSpawn (ctx, state) {
+  const r = state.spawnReceipt?.position, foot = bedOf(state.origin)
+  if (!state.adopted || !r || !foot) return false
+  const bed = ctx.getBlock(foot.x, foot.y, foot.z)
+  return bed?.known === true && /bed$/.test(bed.name ?? '') && Math.hypot(r.x - foot.x, r.y - foot.y, r.z - foot.z) <= 3
+}
+
 async function confirmSpawn (ctx, state) {
+  if (keptSpawn(ctx, state)) return true
   if (!await reachWaterguard(ctx, state) || ctx.cancelled()) return false
   const use = ctx.operations.interactions, scope = liveScope(ctx), aborted = () => ctx.cancelled() || liveScope(ctx) !== scope
   const confirmed = await setSpawn({ origin: state.origin, shared: ctx.shared, getBlock: ctx.getBlock, getFeet: ctx.getFeet, strict: true, aborted,
