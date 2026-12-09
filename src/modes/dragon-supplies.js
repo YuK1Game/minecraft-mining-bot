@@ -839,6 +839,28 @@ function createDragonSupplies (ctx) {
     // One count for the iron pieces together (ingots, raw iron and the ingots in the pieces carried or worn): a count a
     // piece, one after the other, asked ten minutes for the leggings, then ten for the chestplate that wore out next
     // (17:07 and 17:37 JST), and thirty minutes later each again.
+    // Armour the home's chests give at once goes on first, also for a kit committed for a way back in and after
+    // the iron's ten minutes are spent (nether/armor-at-hand.js): a walk and a craft, no mining. A piece not in the
+    // bag after TOPUP_STALL_MS of the kit's own time is passed for TOPUP_SKIP_MS (every wait has an end).
+    if (kind === 'nether' && runtime.raw()?.dimension === 'overworld' && runtime.armor?.()?.known === true) {
+      const atHand = require('./nether/armor-at-hand')
+      const piece = atHand.next(ctx.shared, ctx.getFeet?.(), worn(), rows())
+      const state = ctx.shared.netherArmorAtHand ??= {}
+      if (piece && toppingStalled('armor:athand', atHand.covered(worn(), rows()).size)) {
+        if (state.passed !== piece.slot) { state.passed = piece.slot; ctx.log?.(`プレイヤーモード: 家のチェストの防具（${piece.make ?? piece.take}）を ${Math.round(TOPUP_STALL_MS / 60000)} 分用意できなかったため、今ある防具で進みます（${Math.round(TOPUP_SKIP_MS / 60000)} 分後にもう一度確かめます）`) }
+      } else if (piece) {
+        if (state.said !== piece.slot) {
+          state.said = piece.slot; delete state.passed
+          ctx.log?.(piece.make
+            ? `プレイヤーモード: ${piece.slot} の防具がないため、家のチェストの ${piece.take} ${piece.count} 個で ${piece.make} を作って着けます`
+            : `プレイヤーモード: ${piece.slot} の防具がないため、家のチェストにある ${piece.take} を取りに戻って着けます`)
+        }
+        if (held(piece.take) < piece.count) {
+          const taken = await require('./dragon-stored-items').takeStored(ctx, piece.take, piece.count, { held, bank, takeAny, pending, allowFarHome: true, allowSingle: true })
+          if (taken) return { ...taken, done: false }
+        } else if (piece.make) return { ...await acquire(piece.make, held(piece.make) + 1), done: false }
+      } else if (state.said) delete state.said
+    }
     const ironKit = require('./dragon-nether-armor')
     const passedArmor = new Set()
     let armor = kind === 'nether' ? ironKit.armorWanted(worn(), rows()) : null
