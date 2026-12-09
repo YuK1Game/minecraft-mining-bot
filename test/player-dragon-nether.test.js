@@ -388,3 +388,20 @@ test('a walk back begun for health is let go once the health is back; one for fo
   await stepNether(forFood)
   assert.equal(forFood.memory.nether.returning, 'supplies', 'a return not begun for health is kept')
 })
+
+// Live 2026-12-10 05:23:29 JST: a kit committed for a way back in was done with no gold boots carried, the waiver was
+// refused, and the step stood on 「金のブーツを装備枠で確認しています」 by the gate with nothing making the boots.
+test('gold boots that are owed and not carried are asked of the supplies, not waited for at the armour slot', async () => {
+  const ctx = fixture('overworld')
+  ctx.memory.nether.roundTrip = false
+  ctx.runtime.armor = () => ({ known: true, worn: [] })
+  const asked = []
+  let equips = 0
+  ctx.operations = { armor: { equipBest: async () => { equips++ } } }
+  ctx.supplies.acquire = async (name, count) => { asked.push([name, count]); return { done: false, reason: 'golden_boots を用意しています' } }
+  const result = await stepNether(ctx)
+  assert.equal(result.done, false)
+  assert.deepEqual(asked, [['golden_boots', 1]])
+  assert.equal(equips, 0)
+  assert.match(result.reason, /golden_boots を用意しています/)
+})

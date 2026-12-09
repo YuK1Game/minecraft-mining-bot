@@ -387,11 +387,14 @@ async function overworld (ctx, n) {
   const kit = await ctx.supplies.prepare('nether', { signal: ctx.signal })
   if (!kit.done) return pending(kit.reason, kit.result)
   ctx.shared.dragonGoldBoots = true
-  if (!ctx.runtime.armor()?.worn?.some(piece => piece.name === 'minecraft:golden_boots') &&
-      (count(ctx, 'golden_boots') > 0 || !bootsWaived(ctx, (ctx.now ?? Date.now)()))) {
+  const shod = ctx.runtime.armor()?.worn?.some(piece => piece.name === 'minecraft:golden_boots')
+  if (!shod && count(ctx, 'golden_boots') > 0) {
     await ctx.operations.armor.equipBest()
     return pending('金のブーツを装備枠で確認しています')
   }
+  // Owed and not carried, the boots are made, not waited for: a kit committed for a way back in passes its armour
+  // over, and the Bot stood by the gate putting on boots it did not have (live 2026-12-10 05:23:29-).
+  if (!shod && !bootsWaived(ctx, (ctx.now ?? Date.now)())) { const got = await ctx.supplies.acquire('golden_boots', 1); return pending(got.reason, got.result) }
   if (count(ctx, 'cobblestone') < 24 && !n.sheltered) { const got = await ctx.supplies.acquire('cobblestone', 24); return pending(got.reason, got.result) }
   if (n.barterGoal && typeof ctx.supplies?.acquire === 'function') {
     const goldGoal = Math.min(barterGoldGoal(Math.max(1, n.barterGoal - pearlProgress(ctx))), Math.max(MIN_GOLD_BATCH, goldAtHand(ctx)))
