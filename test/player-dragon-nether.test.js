@@ -318,3 +318,26 @@ test('a brew that does not come within thirty minutes is let go', async () => {
   assert.equal(n.brewing, false)
   assert.match(lines.join('\n'), /醸造を待たずに/)
 })
+
+// Live 2026-12-09 17:32:53-17:33:12 JST: sixteen seconds 「ゲートの外で再使用できるまで待機しています」 on the rim by the
+// gate, then a magma cube's knock and a 25-block fall. The rest is the gate's, for the way back only.
+test('a Bot that goes on from the arrival gate does not stand the gate rest out; one that turns back does', async () => {
+  const ctx = fixture('nether', { blaze_rod: 2 })
+  const lines = []
+  ctx.log = line => lines.push(line)
+  ctx.memory.nether.fortress = { x: 20, y: 60, z: 4 }
+  ctx.memory.lastTransition = { position: gate, from: 'overworld', to: 'nether', connectionId: 'a', deathId: 0, sequence: 2, respawn: false }
+  assert.equal((await stepNether(ctx)).reason, '到着ゲートから一度外へ出ます')
+  assert.ok(Number.isFinite(ctx.memory.nether.arrival.leftAt))
+  assert.ok(lines.some(line => /ネザーのゲートを出ました（足元 2, 60, 0・落ちる側 \d\/8/.test(line)), lines.join('\n'))
+  // Going on: the next step is the hunt's own (two rods carried turn it back), not the wait.
+  const on = await stepNether(ctx)
+  assert.notEqual(on.reason, 'ゲートの外で再使用できるまで待機しています')
+  assert.equal(ctx.memory.nether.returning, 'first_rods')
+  assert.notEqual(ctx.memory.nether.arrival.cleared, true)
+  // Turned back within the sixteen seconds: the rest is stood out before the gate is used.
+  assert.equal((await stepNether(ctx)).reason, 'ゲートの外で再使用できるまで待機しています')
+  ctx.memory.nether.arrival.leftAt -= 17000
+  assert.notEqual((await stepNether(ctx)).reason, 'ゲートの外で再使用できるまで待機しています')
+  assert.equal(ctx.memory.nether.arrival.cleared, true)
+})

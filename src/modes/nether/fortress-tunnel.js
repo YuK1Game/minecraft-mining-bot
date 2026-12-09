@@ -119,19 +119,27 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
   }
   const dy = flat > RISE_FROM ? (at.y > level ? -1 : at.y < level ? 1 : 0) : 1
   let chosen = null, unknown = false
+  const whys = []
   for (const next of candidates(at, goal, dy)) {
     // A cell already opened is walked back into only when it brings the Bot nearer: round a lava pocket the sidestep
     // keeps to one side instead of swinging between two cells.
-    if (refused.has(key(next)) || dug.has(key(next)) && Math.hypot(goal.x - next.x, goal.z - next.z) > flat - 0.5) continue
+    if (refused.has(key(next)) || dug.has(key(next)) && Math.hypot(goal.x - next.x, goal.z - next.z) > flat - 0.5) { whys.push([next, refused.has(key(next)) ? 'refused' : 'dug']); continue }
     const check = checkStep(getBlock, at, { x: next.x, y: next.y, z: next.z })
     // A step away from the goal leaves a dead end: the cell left is not walked back into.
     if (check.ok) { if (next.away) refused.add(key(at)); chosen = { next: { x: next.x, y: next.y, z: next.z }, open: check.open }; break }
+    whys.push([next, check.why])
     if (check.why === 'unknown') { unknown = true; continue }
     refused.add(key(next))
   }
   plan.refused = [...refused].slice(-400)
   if (!chosen) {
     if (unknown) return pending('地下通路の先の地形を受信しています')
+    // Which way was closed by what, once a cell: 「溶岩を避けて地下通路の向きを変えます」 alone did not say whether the
+    // way on lacked a floor, met lava or was a cell given up before (live 2026-12-09 17:33 JST, by the gate).
+    if (plan.saidClosed !== key(at)) {
+      plan.saidClosed = key(at)
+      ctx.log?.(`プレイヤーモード: 地下通路の次の一歩がありません（${at.x}, ${at.y}, ${at.z}・${whys.map(([p, why]) => `${p.x - at.x},${p.y - at.y},${p.z - at.z} ${CLOSED[why] ?? why}`).join('、')}）`)
+    }
     plan.stuck++
     if (plan.stuck >= STUCK_LIMIT) {
       const back = await backUp(ctx, nether, plan, at, dug, refused, { walk, recordStep })
@@ -215,6 +223,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep })
   return pending(`溶岩を確かめながら${what}を掘ります（要塞まで約 ${Math.round(flat)}m・Y${at.y}）`)
 }
 
+const CLOSED = { floor: '床なし', lava: '溶岩のそば', falling: '上に落ちる物', unknown: '未受信', refused: '前に断った所', dug: '掘った通路（遠ざかる）' }
 const TOOL_STATE = /ツルハシ|道具|装備|TOOL_|手に持/
 const BAG_FULL = /持ち物が満杯/
 

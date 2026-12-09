@@ -214,13 +214,14 @@ async function climbToGate (ctx, gate) {
 }
 
 // A player arriving inside a portal must leave it once before a return trip.
-async function leaveGate (ctx, gate) {
+// `entrance`: the Bot's own walled corridor by the gate, taken first; then the cells with the fewest drops beside them
+// (nether/gate-exit.js).
+async function leaveGate (ctx, gate, { entrance = null } = {}) {
   const at = cell(ctx.getFeet())
   if (!portal(ctx.getBlock(at.x, at.y, at.z)) && distance(center(at), center(gate)) >= 1) return true
   const cells = walkableCells(ctx.where(), ctx.getBlock)
   const choices = [...cells.values()].filter(p => distance(gate, p) >= 2 && distance(gate, p) <= 5 && air(ctx.getBlock(p.x, p.y, p.z)))
-  choices.sort((a, b) => distance(at, a) - distance(at, b))
-  for (const target of choices.slice(0, 4)) if (live(ctx) && await ctx.hands.walk(center(target))) return true
+  for (const target of require('./nether/gate-exit').exitOrder(ctx.getBlock, choices, at, entrance).slice(0, 4)) if (live(ctx) && await ctx.hands.walk(center(target))) return true
   return false
 }
 

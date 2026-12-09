@@ -82,3 +82,30 @@ test('a site given up is kept on the mine record, so a new session still waits, 
   now += 59 * 60000
   assert.equal(isChecked(third, mine, false, 'log-upper', 'upper'), true, 'the second give-up waits an hour')
 })
+
+// Live 2026-12-09 17:00 and 17:37 JST: the saved site is frozen, the trip walks a copy, and the give-up written on the
+// copy was gone with the session. The shaft at (15282, 89, 11543) was walked to twice in 37 minutes.
+test('a frozen saved site keeps its give-up in the expedition record, and the wait grows across sessions', () => {
+  const { siteKey } = require('../src/modes/mining/mine-fetch')
+  let now = 0
+  const site = Object.freeze({ plan: Object.freeze({ id: 'frozen' }) })
+  const memory = { early: { mine: { sites: [site] } } }
+  const first = { shared: {}, memory, now: () => now }
+  const walked = structuredClone(site)
+  markFailed(first, siteKey(first, walked, 'upper'), { mine: walked, layer: 'upper' })
+  assert.deepEqual(memory.early.mine.fetchGivenUps.frozen, { at: 0, times: 1, layer: 'upper' })
+  // A new session and a new copy of the frozen site.
+  const second = { shared: {}, memory, now: () => now }
+  const again = structuredClone(site)
+  now = 10 * 60000
+  assert.equal(isChecked(second, again, false, 'raw_iron-upper', 'upper'), true)
+  now = 16 * 60000
+  assert.equal(isChecked(second, again, false, 'raw_iron-upper', 'upper'), false)
+  markFailed(second, siteKey(second, again, 'upper'), { mine: again, layer: 'upper' })
+  assert.equal(memory.early.mine.fetchGivenUps.frozen.times, 2)
+  const third = { shared: {}, memory, now: () => now }
+  now += 35 * 60000
+  assert.equal(isChecked(third, structuredClone(site), false, 'raw_iron-upper', 'upper'), true, 'an hour after the second give-up, not fifteen minutes')
+  now += 30 * 60000
+  assert.equal(isChecked(third, structuredClone(site), false, 'raw_iron-upper', 'upper'), false)
+})

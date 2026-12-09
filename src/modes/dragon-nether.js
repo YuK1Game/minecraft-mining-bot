@@ -63,11 +63,23 @@ async function afterEntry (ctx, n, gate, dim) {
   const key = proof && proof.to === dim && proof.connectionId === ctx.runtime.raw().connectionId ? [proof.connectionId, proof.sequence].join(':') : null
   if (!key || n.arrival?.key === key && n.arrival.cleared) return null
   if (!n.arrival || n.arrival.key !== key) n.arrival = { key }
+  const exit = require('./nether/gate-exit')
   if (!n.arrival.leftAt) {
-    if (await leaveGate(ctx, gate)) n.arrival.leftAt = Date.now()
+    if (await leaveGate(ctx, gate, { entrance: dim === 'nether' && n.sheltered ? n.shelter?.entrance ?? null : null })) {
+      n.arrival.leftAt = Date.now()
+      if (dim === 'nether') {
+        const feet = cell(ctx.getFeet())
+        ctx.log?.(`プレイヤーモード: ネザーのゲートを出ました（足元 ${feet.x}, ${feet.y}, ${feet.z}・落ちる側 ${exit.dropSides(ctx.getBlock, feet)}/8${n.shelter?.entrance && feet.x === n.shelter.entrance.x && feet.z === n.shelter.entrance.z ? '・囲いの入口' : ''}）`)
+      }
+    }
     return pending('到着ゲートから一度外へ出ます')
   }
-  if (Date.now() - n.arrival.leftAt < 16000) return pending('ゲートの外で再使用できるまで待機しています')
+  if (Date.now() - n.arrival.leftAt < 16000) {
+    // The gate's rest matters only to a Bot that goes back through it: one that goes on does not stand it out in the
+    // open (nether/gate-exit.js). `cleared` is set once the rest is over, on whichever later step sees it.
+    if (dim === 'nether' && exit.goesOn(n)) return null
+    return pending('ゲートの外で再使用できるまで待機しています')
+  }
   n.arrival.cleared = true
   return null
 }

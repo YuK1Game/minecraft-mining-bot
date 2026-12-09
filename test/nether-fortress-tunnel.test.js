@@ -194,6 +194,10 @@ test('lava on every way on, behind too: the tunnel backs up its own stair one st
   assert.ok(lines.some(line => /掘った通路を 1 マス戻って/.test(line)))
   assert.equal(nether.fortressTunnel.done, undefined)
   assert.ok(nether.fortressTunnel.refused.includes('5,50,0'))
+  // What closed each way is said once for the cell (live 2026-12-09 17:33 JST: the line alone did not say).
+  const closed = lines.filter(line => /地下通路の次の一歩がありません（5, 50, 0・/.test(line))
+  assert.equal(closed.length, 1, lines.join('\n'))
+  assert.match(closed[0], /1,-1,0 溶岩のそば/)
 })
 
 // Live 2026-12-08 21:40-21:44 JST: 32 steps back at Y48-49, lava beside every way on. The level goes up instead.

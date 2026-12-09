@@ -108,7 +108,8 @@ function isChecked (ctx, targetMine, isBranch, tripKey, layer) {
   // The site's own record (saved with the expedition) counts too: kept only in the session, it was lost on each rejoin
   // and death, and the shaft with the hole under its ladder was walked to again and again (live 2026-12-08 05:57, 06:18,
   // 08:58, 20:25, 22:16 and 23:52 JST, (15282, 89, 11543)).
-  const kept = targetMine?.fetchGivenUp && (targetMine.fetchGivenUp.layer == null || targetMine.fetchGivenUp.layer === layer) ? targetMine.fetchGivenUp : null
+  const given = keptGiveUp(ctx, targetMine)
+  const kept = given && (given.layer == null || given.layer === layer) ? given : null
   const session = ctx.shared?.mineFetchFailed?.get?.(siteKey(ctx, targetMine, layer)) ?? ctx.shared?.mineFetchFailed?.get?.(siteKey(ctx, targetMine, null)) ??
     ctx.shared?.mineFetchFailed?.get?.(tripKey)
   const failed = kept && !(Number.isFinite(session?.at ?? session) && (session?.times ?? 1) > kept.times) ? kept : session
@@ -126,11 +127,32 @@ function markFailed (ctx, tripKey, site = null) {
   if (!ctx.shared) return
   if (!(ctx.shared.mineFetchFailed instanceof Map)) ctx.shared.mineFetchFailed = new Map()
   const before = ctx.shared.mineFetchFailed.get(tripKey)
-  const kept = site?.mine?.fetchGivenUp
+  const kept = keptGiveUp(ctx, site?.mine)
   const times = Math.max(Number.isFinite(before) ? 1 : before?.times ?? 0, kept?.times ?? 0) + 1
   const at = (ctx.now ?? Date.now)()
   ctx.shared.mineFetchFailed.set(tripKey, { at, times })
-  if (site?.mine) site.mine.fetchGivenUp = { at, times, layer: site.layer ?? null }
+  if (site?.mine) {
+    site.mine.fetchGivenUp = { at, times, layer: site.layer ?? null }
+    const saved = ctx.memory?.early?.mine, id = site.mine.plan?.id
+    if (saved && id) {
+      const all = { ...(saved.fetchGivenUps ?? {}), [id]: { at, times, layer: site.layer ?? null } }
+      for (const old of Object.keys(all).sort((a, b) => all[a].at - all[b].at).slice(0, -GIVEN_UP_KEPT)) delete all[old]
+      try { saved.fetchGivenUps = all } catch { /* a record that takes no new key keeps the session's own note */ }
+    }
+  }
+}
+
+// The give-up of a site, from the mine walked or from the expedition's saved record. A retired site is frozen in the
+// saved state and the trip walks a copy of it (`mineCandidates`): the give-up written on the copy went with the
+// session, the count began at one again, and the shaft that asks for three ladders was walked to at 17:00 and again
+// at 17:37 (live 2026-12-09 JST, (15282, 89, 11543), MINE_LADDER_SUPPLY, five minutes each; the saved site carried no
+// `fetchGivenUp` at all). The saved record's own list, keyed by the plan's id, is written and read beside it.
+const GIVEN_UP_KEPT = 16
+function keptGiveUp (ctx, mine) {
+  const own = mine?.fetchGivenUp ?? null
+  const saved = mine?.plan?.id ? ctx?.memory?.early?.mine?.fetchGivenUps?.[mine.plan.id] ?? null : null
+  if (!own || !saved) return own ?? saved
+  return (saved.times ?? 0) > (own.times ?? 0) || (saved.times ?? 0) === (own.times ?? 0) && saved.at > own.at ? saved : own
 }
 
 function markChecked (ctx, targetMine, isBranch, tripKey) {
