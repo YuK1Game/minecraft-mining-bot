@@ -61,6 +61,12 @@ test('by the house the stash is asked instead of a throw; with nowhere to throw 
   assert.equal(await makeRoom(home.ctx), null)
   assert.equal(home.thrown.length, 0)
   assert.equal(home.shared.dragonStashPending, true)
+  // The stash gave up its walk home and rests (dragon-pack-stash.js): the room is made by the throw, here.
+  const rest = scene({ feet: { x: 15345.5, y: 79, z: 11520.5 } })
+  rest.shared.dragonStashRetainedUntil = rest.clock.t + 5 * 60000
+  assert.equal((await makeRoom(rest.ctx))?.phase, 'waiting', rest.lines.join('\n'))
+  assert.ok(rest.thrown.includes('rotten_flesh') && rest.thrown.length >= 8, rest.thrown.join(', '))
+  assert.notEqual(rest.shared.dragonStashPending, true)
   // In water: no cell 3-6 m off to throw from.
   const pond = scene({ spot: false })
   assert.equal(await makeRoom(pond.ctx), null)

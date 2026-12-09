@@ -9,7 +9,8 @@
 // only. With no slot free the pickaxes could not be made, the walk home could not dig its step (20:58 JST
 // 「DIG_START_FAILED: 持ち物が満杯です。」) and ended in a pond for fifty minutes.
 // - At the nether stage on the overworld the bag keeps FREE slots free.
-// - Near the house (HOME_M) the stash is asked to bank what it would bank at 35 slots (dragon-pack-stash.js).
+// - Near the house (HOME_M) the stash is asked to bank what it would bank at 35 slots (dragon-pack-stash.js). When
+//   the stash gave up its walk and rests, the room is made by the throw, as away from the house.
 // - Away from it, the stacks the stash would bank are thrown from where the Bot stands (player-discard.js walks 3-6 m
 //   off and back), least useful first, until FREE slots are free. Never food or what becomes food, never metal, ore,
 //   gems or coal, never the parts of arrows, bow and rod, never what the stage's kit or the active supply keeps
@@ -48,8 +49,11 @@ async function makeRoom (ctx, { goalKey = null, dig = null, seal = null } = {}) 
   if (used == null || used <= 36 - FREE) return null
   if (now < Number(shared.tripRoomAt ?? 0)) return null
   const origin = shared.playerHouse?.origin, feet = ctx.getFeet?.()
-  // By the house the chests take it: the stash is asked now, not at 35 slots.
-  if (origin && feet && Math.hypot(feet.x - origin.x - 8, feet.z - origin.z - 8) <= HOME_M) {
+  // By the house the chests take it: the stash is asked now, not at 35 slots. A stash that just gave up its walk
+  // (four minutes, then five of rest: dragon-pack-stash.js) is not asked again at once: asked on every pass it would
+  // hold the kit behind a walk that does not arrive. While it rests the throw below makes the room here.
+  const stashRests = now < Number(shared.dragonStashRetainedUntil ?? 0)
+  if (!stashRests && origin && feet && Math.hypot(feet.x - origin.x - 8, feet.z - origin.z - 8) <= HOME_M) {
     if (used > 30 && shared.dragonStashPending !== true && spare(ctx, inventory, goalKey).length) shared.dragonStashPending = true
     return null
   }
