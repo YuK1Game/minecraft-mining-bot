@@ -69,7 +69,7 @@ function targetList (targets) {
     if (!position || !['x', 'y', 'z'].every(axis => Number.isSafeInteger(position[axis]) && Math.abs(position[axis]) <= 30000000)) {
       throw new Error('採掘座標のx/y/zは範囲内の整数で指定してください。')
     }
-    const target = { x: position.x, y: position.y, z: position.z, ...(position.onLadder === true ? { onLadder: true } : {}) }
+    const target = { x: position.x, y: position.y, z: position.z, ...(position.onLadder === true ? { onLadder: true } : {}), ...(position.travelStep === true ? { travelStep: true } : {}) }
     if (position.accessPreparation === 'owned_bed') {
       if (position.expectedName !== 'minecraft:bed' || typeof position.ownershipKey !== 'string' || !position.ownershipKey.length || position.ownershipKey.length > 200) throw new Error('Owned-bed mining requires an exact ownership key')
       Object.assign(target, { accessPreparation: 'owned_bed', expectedName: 'minecraft:bed', ownershipKey: position.ownershipKey })
@@ -267,7 +267,9 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     // with a full bag and leaves the drops; only plain quarry targets may.
     // Bare-hand digging of plain rock (the player's storage room digs a wall
     // with a stone stack in hand to free a slot) drops nothing to pick up.
-    const fullAllowed = target.allowFullInventory === true && target.accessPreparation === 'quarry' || target.accessPreparation === 'pillar_descent' || target.accessPreparation === 'hand_dig'
+    // A long-travel step or way down is dug with a full bag too: the drop is left where it falls. With 36 slots taken the
+    // trip home to bank them was refused at every carved step 「持ち物が満杯です。」 (live 2026-12-09 20:58 JST, grass_block).
+    const fullAllowed = target.allowFullInventory === true && target.accessPreparation === 'quarry' || target.accessPreparation === 'pillar_descent' || target.accessPreparation === 'hand_dig' || target.accessPreparation === 'travel_down' || target.travelStep === true
     const stationStackRoom = target.accessPreparation === 'owned_station' && state.inventory.items.some(item => Number.isInteger(item.slot) && item.slot >= 0 && item.slot < 36 && item.name === target.expectedName && Number.isSafeInteger(item.count) && item.count > 0 && item.count < 64)
     // A full bag still takes what stacks onto a stack it carries: a log onto its logs, the cobblestone of a stone onto its
     // cobblestone. With 36 slots taken (the expansion's materials) and three stacks of logs at 5, 3 and 1, every log was

@@ -596,7 +596,7 @@ function createLongTravelRuntime (rt) {
             // Hold the best received pickaxe (stone-like) or shovel (soft) first.
             try { await travelHoldTool(cell.name) } catch {}
             if (cancelled()) return cancelled()
-            try { rt.operations.mining.start([{ x: cell.x, y: cell.y, z: cell.z }]) } catch (error) { (rt.host.shared.longTravelBadCells ??= new Set()).add(`${cell.x},${cell.z}`); return { ok: false, code: 'DIG_START_FAILED', message: String(error.message ?? error).slice(0, 120) } }
+            try { rt.operations.mining.start([{ x: cell.x, y: cell.y, z: cell.z, travelStep: true }]) } catch (error) { (rt.host.shared.longTravelBadCells ??= new Set()).add(`${cell.x},${cell.z}`); return { ok: false, code: 'DIG_START_FAILED', message: String(error.message ?? error).slice(0, 120) } }
             const until = Date.now() + 30000
             while (!air()) {
               if (signal?.aborted) { try { rt.operations.mining.stop?.('LONG_TRAVEL_CANCELLED') } catch {} return { ok: false, code: 'LONG_TRAVEL_CANCELLED' } }
