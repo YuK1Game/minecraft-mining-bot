@@ -303,7 +303,9 @@ test('A5: arrived where an archer still sees the body, with no other place: said
   assert.equal(cover.status().last.status, 'failed')
   assert.equal(cover.status().last.code, 'STILL_EXPOSED')
   assert.ok(!w.logs.some(text => /射線から外れました/.test(text)))
-  assert.match(w.logs.at(-1), /歩いた先でも skeleton の射線が通っています/)
+  assert.ok(w.logs.some(text => /歩いた先でも skeleton の射線が通っています/.test(text)))
+  // Then the wall is tried from where it stands (player-cover.js, live 2026-12-09 19:11); with nothing laid the walk's code stands.
+  assert.match(w.logs.at(-1), /間にブロックを 0 個置きました$/)
 })
 
 test('A5: an unread position after the walk is not cover', async () => {

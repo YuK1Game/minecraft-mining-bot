@@ -234,7 +234,12 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
       // Over lava every walk was refused for its prediction and the Bot stood in a ghast's fire (live 2026-12-09 19:11:44).
       const still = last.code !== 'COVER_UNKNOWN' && typeof place === 'function' && !lease.lost() ? view() : null
       const shooter = still?.seenBy?.[0]
-      if (shooter) return await layWall(String(shooter.entityType ?? '').replace(/^minecraft:/, ''), still.feet, shooter, lease, still.range(shooter))
+      if (shooter) {
+        const walked = last
+        if (await layWall(String(shooter.entityType ?? '').replace(/^minecraft:/, ''), still.feet, shooter, lease, still.range(shooter))) return true
+        // Nothing laid: the walk's own answer stands.
+        if (!last?.evidence?.laid) last = walked
+      }
       return false
     } finally { lease.release(); busy = false }
   }
