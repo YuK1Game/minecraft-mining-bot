@@ -454,3 +454,15 @@ test('hurt on the way back to a near gate, no fight is taken, even in reach; aft
   back = false; f.advance(500)
   assert.equal((await f.coordinator.tick()).code, 'TARGET_DEAD')
 })
+
+// Live 2026-12-10 02:11-02:12 JST: skeletons below the Bot were claimed and dropped as no threat over and over.
+test('a hostile dropped as no current threat is held back longer on each repeat', async () => {
+  let claimed = false
+  const f = fixture({ bow: true, targetX: 8, canEngage: () => !claimed, acquireHook: () => { claimed = true; return { acquired: true, token: 'root-token' } }, approachHook: () => ({ ready: false, reason: 'blocked' }) }); f.setMeleeReady(false)
+  const tick = () => { claimed = false; return f.coordinator.tick() }
+  const first = await tick(); assert.equal(first.code, 'NOT_A_CURRENT_THREAT', JSON.stringify(first)); assert.equal(f.acquisitions.length, 1)
+  f.advance(1000); await tick(); assert.equal(f.acquisitions.length, 1, 'held 2 s after the first drop')
+  f.advance(1100); const second = await tick(); assert.equal(second.code, 'NOT_A_CURRENT_THREAT'); assert.equal(f.acquisitions.length, 2)
+  f.advance(3000); await tick(); assert.equal(f.acquisitions.length, 2, 'held 4 s after the second drop')
+  f.advance(1100); await tick(); assert.equal(f.acquisitions.length, 3)
+})
