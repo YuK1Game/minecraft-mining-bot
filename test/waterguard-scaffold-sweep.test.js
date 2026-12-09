@@ -121,3 +121,22 @@ test('a recorded footing walled in on four sides by ground leaves the ledger; on
   assert.ok(found.includes('15352,95,11530'))
   assert.ok(found.includes('15356,90,11530') && found.includes('15357,90,11530'))
 })
+
+// Live 2026-12-09 16:16-16:26 JST: the sweep drew the Bot from the chest and from fishing back to the hill east of the
+// house again and again while the nether kit waited. It takes SWEEP_BUDGET_MS of every SWEEP_WINDOW_MS.
+test('the sweep takes only its share of each window, then waits for the next', async () => {
+  const { SWEEP_BUDGET_MS, SWEEP_WINDOW_MS } = require('../src/modes/house/waterguard-scaffold-sweep')
+  const origin = { x: 0, y: 64, z: 0, blueprint: 'waterguard-storage-rooftop', rotation: 0 }
+  const f = waterguardWorld({ origin })
+  for (let x = 1; x <= 8; x++) f.set({ x, y: 66, z: 6 }, received('dirt'))
+  let t = 1_000_000, cuts = 0
+  const execute = async (c, step) => { t += 50000; cuts++; f.set(step.position, received('air')); return { status: 'completed' } }
+  const lines = []
+  const ctx = { getBlock: f.getBlock, getFeet: () => ({ x: 0.5, y: 65, z: 7.5 }), getInventory: () => ({ known: true, items: [] }), shared: {}, now: () => t, log: line => lines.push(line) }
+  const state = { origin, failures: {} }
+  while (await sweepOnce(ctx, state, execute, {})) { /* until the share is spent */ }
+  assert.equal(cuts, Math.ceil(SWEEP_BUDGET_MS / 50000), 'four cuts of 50 s spend the three minutes')
+  assert.match(lines.at(-1), /仮ブロックの撤去にこの 15 分で \d+ 分使ったため、残りは \d+ 分後にします/)
+  t += SWEEP_WINDOW_MS
+  assert.equal((await sweepOnce(ctx, state, execute, {})).done, true, 'the next window takes the rest')
+})
