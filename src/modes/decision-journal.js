@@ -72,7 +72,7 @@ function expeditionJudge ({ journal, goal = () => null, clock = null, now = Date
     // The time under the outermost thing is counted for it (goal/need-clock.js).
     let left = false
     const outermost = stack.length === 1, began = now()
-    return () => { if (left) return; left = true; stack.pop(); if (outermost) clock?.add(name, now() - began); if (!stack.length) flush() }
+    return () => { if (left) return; left = true; stack.pop(); if (outermost) clock?.add(name, now() - began, have); if (!stack.length) flush() }
   }
   return judge
 }

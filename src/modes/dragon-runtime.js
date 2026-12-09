@@ -51,7 +51,7 @@ function createDragonRuntime (ports) {
   // What a step may tell its goal: a confirmed step, a mark, a failure of one way (`spent` after three), a wait on purpose.
   // What the step chose and why, for the log (decision-journal.js); nothing reads it back.
   const journal = createJournal({ shared, log: ports.log, now })
-  const needClock = require('./goal/need-clock').createNeedClock({ shared, now, say: text => ports.log?.('プレイヤーモード: ' + text, { level: 'INFO', category: 'planning' }) })
+  const needClock = require('./goal/need-clock').createNeedClock({ shared, now, say: (text, about) => ports.log?.('プレイヤーモード: ' + text, { level: about?.warn ? 'WARN' : 'INFO', category: 'planning' }) })
   const incidents = ports.incidents ?? createIncidentRecorder({
     root, shared, getState: raw, getFeet: ports.getFeet, getBlock,
     getInventory: () => shared.inventoryUncertain ? null : runtime.inventory?.(),

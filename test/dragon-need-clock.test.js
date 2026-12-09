@@ -32,3 +32,33 @@ test('the book is in shared so a reload goes on counting, and a jumped clock is 
   again.add('food', 5 * 3600000)
   assert.equal(shared.needClock.spent.food, 60000 + 10 * 60000)
 })
+
+test('a thing asked for an hour with its count where it was is named, and again after each further hour', () => {
+  const { STUCK_MS } = require('../src/modes/goal/need-clock')
+  let clock = 0
+  const lines = [], shared = {}
+  const needs = createNeedClock({ shared, now: () => clock, say: line => { if (/進んでいません/.test(line)) lines.push(line) } })
+  const judge = expeditionJudge({ journal: { note () {} }, clock: needs, now: () => clock, later: () => null })
+  const step = (name, have, ms) => { const leave = judge.need(name, have, 4); clock += ms; leave() }
+  for (let i = 0; i < 11; i++) { step('golden_boots', 0, 5 * 60000); step('food', i, 60000) }
+  assert.deepEqual(lines, [], 'under an hour, and food rises')
+  step('golden_boots', 0, 5 * 60000)
+  assert.deepEqual(lines, ['調達が進んでいません: golden_boots に合計 60 分使い、手元の数は 0 のままです'])
+  for (let i = 0; i < 12; i++) step('golden_boots', 0, 5 * 60000)
+  assert.equal(lines.length, 2)
+  assert.match(lines[1], /合計 120 分/)
+  assert.equal(STUCK_MS, 60 * 60000)
+})
+
+test('a count that rises starts the hour again; one that falls (food eaten) does not', () => {
+  let clock = 0
+  const lines = [], shared = {}
+  const needs = createNeedClock({ shared, now: () => clock, say: line => { if (/進んでいません/.test(line)) lines.push(line) } })
+  for (let i = 0; i < 11; i++) { clock += 5 * 60000; needs.add('iron_ingot', 5 * 60000, 2) }
+  clock += 5 * 60000; needs.add('iron_ingot', 5 * 60000, 3)
+  for (let i = 0; i < 10; i++) { clock += 5 * 60000; needs.add('iron_ingot', 5 * 60000, 3) }
+  assert.deepEqual(lines, [], 'the count rose inside the hour')
+  for (let i = 0; i < 12; i++) { clock += 5 * 60000; needs.add('food', 5 * 60000, 12 - i) }
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /food に合計 60 分使い、手元の数は 1 のまま/)
+})
