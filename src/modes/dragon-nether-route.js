@@ -9,6 +9,7 @@ const { site: blazePlace, inSight: blazeInSight } = require('./nether/blaze-site
 const blazeSpawner = require('./nether/blaze-spawner')
 const { approach } = require('./nether/place-approach')
 const { nearestDug } = require('./nether/tunnel-way')
+const { wanted: dropWanted } = require('./nether/drop-wait')
 
 const sectors = p => [Math.floor(p.x / 8), Math.floor(p.y / 5), Math.floor(p.z / 8)].join(',')
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
@@ -71,7 +72,7 @@ async function retrieve (ctx, nether, drops) {
   const candidates = reachable(ctx)
   for (const drop of drops) {
     const stand = candidates.find(p => Math.abs(p.x + 0.5 - drop.position.x) < 1.2 && Math.abs(p.z + 0.5 - drop.position.z) < 1.2 && Math.abs(p.y - drop.position.y) <= 0.8)
-    if (!stand) continue
+    if (!stand || !dropWanted(ctx, drop)) continue
     if (await walkTo(ctx, stand)) recordStep(nether, cell(ctx.getFeet()))
     return pending('足場のあるドロップに近づき、持ち物の受信で回収を確認します')
   }

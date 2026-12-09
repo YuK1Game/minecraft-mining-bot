@@ -24,6 +24,7 @@ const { bootsWaived, noteNether, noteOverworld } = require('./nether/boots-waive
 const BREW_GIVE_UP_MS = 30 * 60000
 
 const count = (ctx, name) => held(ctx, 'minecraft:' + name)
+const DROPS_WANTED = { blaze_rod: Infinity, nether_wart: 16, soul_sand: 4, magma_cream: 4 }
 const eyeBudget = ctx => count(ctx, 'ender_eye') + count(ctx, 'blaze_powder') + 2 * count(ctx, 'blaze_rod')
 const potion = ctx => ctx.supplies.countPotion('fire_resistance')
 const effect = ctx => ctx.supplies.remainingEffect('fire_resistance')
@@ -177,7 +178,9 @@ async function ingredients (ctx, n, at) {
 
 async function hunt (ctx, n) {
   const at = cell(ctx.getFeet()), actors = nearby(ctx, 40)
-  const drops = actors.filter(a => a.kind === 'item' && ['blaze_rod', 'nether_wart', 'soul_sand', 'magma_cream'].some(name => a.name === 'minecraft:' + name))
+  // A drop is walked to only while the bag holds fewer of it than the plan can use: with 65 magma cream carried the Bot
+  // still stood by one more at its gate (live 2026-12-10 04:00:31 JST).
+  const drops = actors.filter(a => a.kind === 'item' && Object.entries(DROPS_WANTED).some(([name, most]) => a.name === 'minecraft:' + name && count(ctx, name) < most))
   const enemies = actors.filter(a => a.kind !== 'item')
   if (n.firstReturned && !n.brewed && potion(ctx) > 0) n.brewed = true
   // No arrows is no reason to turn back: the kit may come without them when feathers and flint are not at hand
