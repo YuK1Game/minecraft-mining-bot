@@ -25,7 +25,7 @@ const eye = { x: 0.5, y: 65.62, z: 0.5 }
 // Combat's snapshot while a fight holds the input.
 const FIGHT = { busy: true, claim: { claimId: 7 }, lastResult: null }
 
-function setup ({ getBlock = terrain(), hostiles = [skeleton(-10.5, 0.5)], inventory = { items: [{ name: 'minecraft:stone_sword', count: 1 }] }, hitAgo = 1000, walk, fight = null } = {}) {
+function setup ({ getBlock = terrain(), hostiles = [skeleton(-10.5, 0.5)], inventory = { items: [{ name: 'minecraft:stone_sword', count: 1 }] }, hitAgo = 1000, walk, fight = null, dimension = undefined } = {}) {
   let time = 100000, running = true
   const logs = [], walks = [], stops = [], at = { ...eye }
   const shared = { playerWanted: true, recentDamageNoPrimary: { at: time - hitAgo } }
@@ -34,10 +34,10 @@ function setup ({ getBlock = terrain(), hostiles = [skeleton(-10.5, 0.5)], inven
     getMode: () => 'player', shared, log: text => logs.push(text), now: () => time, sleep, owner: createControlOwner({ shared, now: () => time, fight: () => fight, sleep }),
     // The work stops when it is told to; a walk that arrives stands at its target.
     agent: { running: () => running, stop: reason => { running = false; stops.push(reason) } },
-    getState: () => ({ health: 12, position: at, inventory }), hostiles: () => hostiles, ...real(getBlock),
+    getState: () => ({ health: 12, position: at, inventory, dimension }), hostiles: () => hostiles, ...real(getBlock),
     walk: walk ?? (async target => { walks.push({ target, flee: shared.playerFlee }); Object.assign(at, { x: target.x, y: target.y + 1.62, z: target.z }); return true })
   })
-  return { cover, shared, logs, walks, stops, at, advance: ms => { time += ms } }
+  return { cover, shared, logs, walks, stops, at, advance: ms => { time += ms }, now: () => time }
 }
 
 test('the wall hides the body: cells behind it are cover, open cells are not', () => {
@@ -200,4 +200,21 @@ test('every walk to a cover cell refused: the wall is laid from where the Bot st
   assert.deepEqual(placed, [{ x: -1, y: 64, z: 0 }, { x: -1, y: 65, z: 0 }])
   assert.ok(logs.some(line => /射線から外れる場所へ歩けませんでした/.test(line)))
   assert.match(logs.at(-1), /間にブロックを 2 個置きました（射線が切れました）/)
+})
+
+// Live 2026-12-10 05:05:47 and 05:07:45 JST: cover walks cut short the walks into the blazes' pit.
+test('it stands down while the Bot is in or walking into its pit by the blazes\' spawner', async () => {
+  const inPit = setup()
+  inPit.shared.netherBlazePost = { inside: { at: inPit.now() - 1000 } }
+  assert.equal(await inPit.cover.tick(), false)
+  assert.equal(inPit.cover.snapshot?.().skip ?? 'blaze_post', 'blaze_post')
+  const walking = setup({ dimension: 'nether' })
+  walking.shared.gateRetreat = { until: walking.now() + 5000 }
+  assert.equal(await walking.cover.tick(), false)
+  const overworld = setup({ dimension: 'overworld' })
+  overworld.shared.gateRetreat = { until: overworld.now() + 5000 }
+  assert.equal(await overworld.cover.tick(), true)
+  const stale = setup()
+  stale.shared.netherBlazePost = { inside: { at: stale.now() - 4000 } }
+  assert.equal(await stale.cover.tick(), true)
 })
