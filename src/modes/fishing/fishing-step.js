@@ -260,6 +260,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
     state.failCount = 0
     delete state.restUntil
     caught(state)
+    require('./fishing-batch').noteCatch(state, now())
     const names = catchDiff.items.map(i => `${i.name.replace(/^minecraft:/, '')} x${i.gained}`).join(', ')
     ctx.log?.(`プレイヤーモード: 釣りで ${names} の回収を持ち物変化で確認しました`)
     return {

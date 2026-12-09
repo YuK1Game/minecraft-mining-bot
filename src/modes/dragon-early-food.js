@@ -190,6 +190,11 @@ async function provisionFood (ctx, wanted = 32) {
       return pending(`建設中の拠点のかまどで調理をやり直します。（${out.reason}）`, failed('COOK_NOTHING', { remaining: left('cook'), detail: out.reason }))
     }
   }
+  // While the water by the house gives fish, the next cast comes before the furnace (fishing/fishing-batch.js).
+  if (!homeless && !bread && require('./fishing/fishing-batch').fishOn({ state: ctx.shared.playerFishing, raw: rawCount, wanted, cooked: count, at: now(), hurt, hungry: count === 0 && Number(ctx.operations.food?.snapshot?.()?.hunger) < 18 })) {
+    const fished = await tryFishing(ctx, { origin, items, wanted, cookedCount: count })
+    if (fished) return fished
+  }
   if (!homeless && (bread || hurt && keptForKitchen && rawCount > 0 || require('./cook-trip').cookNow({ raw: rawCount, here, huntReady })) && !spent && !cookBlocked) {
     // The thing the cook needs, from its received blocks now (dragon-home-use.js): never from the house's record.
     const thing = bread ? 'table' : 'furnace'
