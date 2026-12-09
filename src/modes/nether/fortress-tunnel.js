@@ -111,6 +111,9 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
     lookFrom(ctx, nether, goal, at)
     return null
   }
+  // Before the last pickaxe is gone, stone ones are made here from the cobblestone and sticks carried (tunnel-picks.js).
+  const making = await require('./tunnel-picks').makePicks(ctx, plan, { toOpen: toOpen - FINISH_SPARE, pending, now: t })
+  if (making) return making
   // The way searched before is followed from the cell the Bot stands on; off it (a knock, a fight), or with the
   // level changed, it is searched again.
   let path = Array.isArray(plan.path) && plan.pathLevel === level ? plan.path : []

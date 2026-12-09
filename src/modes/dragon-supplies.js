@@ -59,6 +59,8 @@ function createDragonSupplies (ctx) {
   // One memory of received chest contents with the return and the storage (mode-runtime.js): what any of them last received of a chest.
   const deps = { operations, getFeet: ctx.getFeet, getBlock, getInventory, disposed: cancelled, memory: ctx.shared.playerChestMemory ??= { seen: new Map() }, ...(ctx.sleep ? { sleep: ctx.sleep, now: ctx.now } : {}) }
   const reserved = cell => {
+    // Cells a step names as its own way (the nether tunnel's dug cells, nether/tunnel-picks.js): no station stands in them.
+    if (ctx.stationKeepOut?.(cell) === true) return true
     if (require('./house/waterguard-site').reservedCell(ctx.memory?.early?.waterguard, cell)) return true
     const plan = ctx.memory?.early?.mine?.branch?.plan
     return reservedShaftCell(plan, cell) && sameWorld(plan.scope, mineWorldScope(runtime.mineState?.() ?? runtime.raw?.()))

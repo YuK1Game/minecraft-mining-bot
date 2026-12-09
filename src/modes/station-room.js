@@ -98,12 +98,16 @@ function placementAccess (getBlock, feet, reserved) {
 const NON_PLANT = /(?:water|lava|torch|button|sign|ladder|plate|banner|lever|redstone_wire|tripwire|rail|carpet|snow_layer)/
 const inPlant = (getBlock, feet) => { const at = cellOf(feet), here = getBlock(at.x, at.y, at.z); return here?.known === true && !OPEN.test(here.name ?? '') && !NON_PLANT.test(here.name ?? '') && here.boundingBox === 'empty' && !here.extra?.length }
 
-// Wall blocks beside the feet that may be opened: plain rock on a solid floor.
+// Wall blocks beside the feet that may be opened: plain rock on a solid floor, with nothing liquid and nothing
+// unreceived on its other sides (the niche is opened in the nether's tunnel too, where lava lies in the rock).
+const LIQUID = /water|lava/
+const NICHE_SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]]
+const dry = (getBlock, cell) => NICHE_SIDES.every(([dx, dy, dz]) => { const b = getBlock(cell.x + dx, cell.y + dy, cell.z + dz); return b?.known === true && !LIQUID.test(b.name ?? '') && !b.extra?.some(layer => LIQUID.test(layer?.name ?? '')) })
 function wallSpots (getBlock, feet) {
   const at = cellOf(feet), out = []
   for (const [dx, dz] of SIDES) {
     const cell = { x: at.x + dx, y: at.y, z: at.z + dz }, here = getBlock(cell.x, cell.y, cell.z)
-    if (solid(here) && ROCK.test(here.name ?? '') && !here.protected && !here.protectionSource && solid(getBlock(cell.x, cell.y - 1, cell.z))) out.push(cell)
+    if (solid(here) && ROCK.test(here.name ?? '') && !here.protected && !here.protectionSource && solid(getBlock(cell.x, cell.y - 1, cell.z)) && dry(getBlock, cell)) out.push(cell)
   }
   return out
 }
