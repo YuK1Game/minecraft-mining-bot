@@ -846,7 +846,8 @@ function createDragonSupplies (ctx) {
       const budget = require('./nether/tunnel-pick-budget')
       const carriedPicks = [...rows(), ...worn()]
       const want = budget.pickWanted(ctx.memory?.nether, carriedPicks, { diamonds: held('diamond') + budget.banked(ctx.shared, 'diamond') })
-      if (want && !toppingStalled('tunnel_pickaxe', budget.carriedUses(carriedPicks))) {
+      const uses = budget.carriedUses(carriedPicks)
+      if (want && budget.topUpHere({ feet: ctx.getFeet?.(), origin: ctx.shared.playerHouse?.origin, uses }) && !toppingStalled('tunnel_pickaxe', uses)) {
         saidOnce(`地下通路の残り約 ${budget.cellsLeft(ctx.memory?.nether)} ブロック分のツルハシを用意します（${want[0]}）。`)
         delete filled[kind]
         return { ...await acquire(want[0], want[1]), done: false }

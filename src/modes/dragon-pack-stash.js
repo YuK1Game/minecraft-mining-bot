@@ -154,6 +154,9 @@ function stageKeep (ctx, goalKey) {
   } else if (goalKey === 'early.nether_kit' || stage === 'nether') {
     addKit(nether, 1)
     out.obsidian = Math.max(out.obsidian ?? 0, 14)
+    // The stone pickaxes made for the tunnel to the fortress stay in the bag (nether/tunnel-pick-budget.js).
+    const tunnelPicks = require('./nether/tunnel-pick-budget').stoneKept(record.nether)
+    if (tunnelPicks > 0) out.stone_pickaxe = Math.max(out.stone_pickaxe ?? 0, tunnelPicks)
     if (stage === 'nether') {
       out.gold_ingot = Math.max(out.gold_ingot ?? 0, 64)
       out.nether_wart = Math.max(out.nether_wart ?? 0, 64)

@@ -44,3 +44,22 @@ test('banked counts every remembered chest', () => {
   const shared = { playerChestMemory: { seen: new Map([['1,2,3', [{ name: 'minecraft:diamond', count: 12 }, null]], ['4,5,6', [{ name: 'minecraft:diamond', count: 1 }]]]) } }
   assert.equal(banked(shared, 'diamond'), 13)
 })
+
+// Live 2026-12-09 16:09-16:13 JST: the top-up's half-hour skip ran out four minutes into the walk to the gate and
+// the Bot turned round for one more stone pickaxe, 130 m back.
+test('the pickaxes are topped up at home, and away from it only when less than one fresh stone pickaxe is carried', () => {
+  const { topUpHere, HOME_M, ONE_STONE } = require('../src/modes/nether/tunnel-pick-budget')
+  const origin = { x: 15334, y: 79, z: 11505 }
+  assert.equal(topUpHere({ feet: { x: 15340, y: 79, z: 11520 }, origin, uses: ONE_STONE }), true, 'at home')
+  assert.equal(topUpHere({ feet: { x: origin.x + HOME_M + 20, y: 70, z: origin.z }, origin, uses: ONE_STONE }), false, 'on the way to the gate with a pickaxe')
+  assert.equal(topUpHere({ feet: { x: 15462, y: 72, z: 11654 }, origin, uses: ONE_STONE - 1 }), true, 'by the gate with a worn one: back for more')
+  assert.equal(topUpHere({ feet: { x: 15462, y: 72, z: 11654 }, origin: null, uses: 500 }), true, 'no house known: as before')
+  assert.equal(topUpHere({ feet: null, origin, uses: 500 }), true)
+})
+
+test('the bag keeps the tunnel\'s stone pickaxes while the tunnel has cells left', () => {
+  const { stoneKept } = require('../src/modes/nether/tunnel-pick-budget')
+  assert.equal(stoneKept(live()), MAX_STONE)
+  assert.equal(stoneKept({ ...live(), fortress: { x: 1960, y: 70, z: 2100 } }), 0)
+  assert.equal(stoneKept(undefined), 0)
+})

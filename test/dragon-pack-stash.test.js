@@ -158,3 +158,20 @@ test('the fishing rod is never stashed: it was walked back for before every fish
   assert.ok(!names.includes('minecraft:fishing_rod'), names.join(','))
   assert.ok(names.includes('minecraft:andesite'), names.join(','))
 })
+
+// Live 2026-12-09 JST: six stone pickaxes were carried for the fortress tunnel at 15:33, the stash of 15:37 banked
+// five of them, and at 15:38 the kit asked 「stone_pickaxe 1/2」 again.
+test('the stone pickaxes made for the fortress tunnel are not stashed', () => {
+  const inv = makeInventory([
+    ['iron_sword', 1], ['stone_pickaxe', 1], ['stone_pickaxe', 1], ['stone_pickaxe', 1], ['stone_pickaxe', 1], ['stone_pickaxe', 1], ['stone_pickaxe', 1],
+    ['cooked_cod', 16], ['raw_copper', 32], ['redstone', 24], ['oak_sapling', 6]
+  ])
+  const tunnel = { gate: { x: 1932, y: 73, z: 1456 }, fortressTunnel: { v: 2, goal: { x: 1960, z: 2104 }, dug: ['1933,72,1454'], refused: [], stuck: 0 } }
+  const ctx = record => ({ now: () => 100000, shared: {}, memory: record, runtime: { armor: () => ({ known: true, worn: [] }) } })
+  const names = record => stashableStacks(ctx(record), inv, { goalKey: 'nether' }).map(item => item.name)
+  const kept = names({ stage: 'nether', early: {}, nether: tunnel })
+  assert.equal(kept.filter(name => name === 'minecraft:stone_pickaxe').length, 0)
+  assert.ok(kept.includes('minecraft:raw_copper'))
+  const found = names({ stage: 'nether', early: {}, nether: { ...tunnel, fortress: { x: 1960, y: 70, z: 2100 } } })
+  assert.equal(found.filter(name => name === 'minecraft:stone_pickaxe').length, 5, 'with the fortress found only the best pickaxe stays')
+})

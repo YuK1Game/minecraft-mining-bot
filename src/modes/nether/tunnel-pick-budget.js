@@ -69,4 +69,21 @@ function pickWanted (nether, items, { diamonds = 0 } = {}) {
   return null
 }
 
-module.exports = { cellsLeft, carriedUses, usesOf, banked, pickWanted, MAX_STONE, MARGIN }
+// Where the pickaxes for the tunnel are topped up: at home, or anywhere once less than one fresh stone pickaxe is
+// carried. The top-up is skipped for half an hour when it stalls (dragon-supplies.js), and when that skip ran out
+// the Bot was four minutes into its walk to the gate with one pickaxe: it turned round for the next one, 130 m back
+// to the house's chest (live 2026-12-09 16:09-16:13 JST, 「記録済みのゲートへ戻ります」 then 「stone_pickaxe 1/2」).
+const HOME_M = 64
+const ONE_STONE = 131
+
+function topUpHere ({ feet = null, origin = null, uses = 0 } = {}) {
+  if (!(uses >= ONE_STONE) || !feet || !origin) return true
+  return Math.hypot(feet.x - origin.x, feet.z - origin.z) <= HOME_M
+}
+
+// Stone pickaxes the bag keeps for the tunnel when its room is made (dragon-pack-stash.js): banked with the rest,
+// five of the six just made went back into the house's chest and the kit asked for them again (live 2026-12-09
+// 15:33 JST six carried, 15:37 「いま要らない物を本拠点のチェストへ預けて」, 15:38 「stone_pickaxe 1/2」).
+const stoneKept = nether => cellsLeft(nether) > 0 ? MAX_STONE : 0
+
+module.exports = { cellsLeft, carriedUses, usesOf, banked, pickWanted, topUpHere, stoneKept, MAX_STONE, MARGIN, HOME_M, ONE_STONE }
