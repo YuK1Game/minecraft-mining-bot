@@ -178,7 +178,7 @@ test('with no working pickaxe carried, the tunnel sends the Bot back for one', a
     hands: { canMine: () => false, pick: async () => false, reason: () => '適切なツルハシの装備を確認できません' } }
   const nether = {}, opts = { pending, walk: async () => true, recordStep: () => {} }
   const out = await tunnelStep(ctx, nether, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts)
-  assert.match(out.reason, /ツルハシを持っていない/)
+  assert.match(out.reason, /ツルハシがなくなったため、地上へ戻って用意します/)
   assert.equal(nether.returning, 'supplies')
 })
 
@@ -275,4 +275,42 @@ test('the search goes round a lava lake at the tunnel level by a few steps up or
   let at = { x: 0, y: 114, z: 0 }
   for (const p of found.path) { assert.equal(checkStep(w.getBlock, at, p).ok, true, JSON.stringify(p)); at = p }
   assert.ok(600 - at.z + Math.abs(at.y - 114) <= 600 - 12)
+})
+
+// Live 2026-12-09 20:24-20:31 JST, (1960, 114, 1470): the two stone pickaxes broke on the stairs up from the gate, the
+// diamond one stood at the 300 uses the hands keep for obsidian, and each cell answered 「4 回掘れなかったため、向きを
+// 変えます（理由不明）」: 400 turns in seven minutes between Y109 and Y114, 627 m from the fortress.
+test('with no pickaxe the hands take for rock, the tunnel sends the Bot back for pickaxes and gives up no cell', async () => {
+  const w = world({ '0,114,0': air, '0,115,0': air })
+  const row = (slot, name, left, known = true) => ({ slot, name: 'minecraft:' + name, count: 1, durabilityKnown: known, durabilityRemaining: left })
+  let bag = [row(0, 'diamond_pickaxe', 300), { slot: 1, name: 'minecraft:cobblestone', count: 64 }]
+  const nether = {}, said = []
+  let asked = 0
+  const ctx = {
+    getBlock: w.getBlock, log: line => said.push(line), runtime: { inventory: () => ({ items: bag }) },
+    // The hands as they are: no pickaxe chosen, so `pick` answers false at once.
+    hands: { canMine: () => true, pick: async () => { asked++; return false }, mine: async () => false }
+  }
+  const opts = { pending, walk: async () => true, recordStep: () => {} }
+  const out = await tunnelStep(ctx, nether, { x: 0, y: 114, z: 0 }, { x: 0, z: 600 }, opts)
+  assert.match(out.reason, /岩に使えるツルハシがなくなったため、地上へ戻って用意します（要塞まで約 600m・diamond_pickaxe の残り 300 回は黒曜石と鉱石のために残します）/)
+  assert.equal(nether.returning, 'supplies')
+  assert.equal(asked, 0, 'no dig is tried')
+  assert.equal(nether.fortressTunnel.digFail, undefined)
+  assert.deepEqual(Object.keys(nether.fortressTunnel.blocked ?? {}), [])
+  assert.equal(said.filter(line => /掘れなかった/.test(line)).length, 0)
+
+  // A pickaxe whose wear has not been received is no proof: the dig is tried as before.
+  delete nether.returning
+  bag = [row(0, 'diamond_pickaxe', null, false)]
+  await tunnelStep(ctx, nether, { x: 0, y: 114, z: 0 }, { x: 0, z: 600 }, opts)
+  assert.equal(nether.returning, undefined)
+  assert.ok(asked > 0)
+
+  // With a stone pickaxe beside the kept diamond one the tunnel goes on.
+  bag = [row(0, 'diamond_pickaxe', 300), row(2, 'stone_pickaxe', 0)]
+  const on = { ...ctx, hands: hands(w) }
+  const next = await tunnelStep(on, nether, { x: 0, y: 114, z: 0 }, { x: 0, z: 600 }, opts)
+  assert.match(next.reason, /要塞へ向かう地下通路を掘ります/)
+  assert.equal(nether.returning, undefined)
 })

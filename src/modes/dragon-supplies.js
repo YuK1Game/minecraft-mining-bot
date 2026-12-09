@@ -857,7 +857,10 @@ function createDragonSupplies (ctx) {
     // A worn one carried counts in the held total, so one more than is carried is asked for: asked for 1, the acquire
     // answered 「iron_sword を持ち物で確認しました。」 for the sword about to break, and the Bot stood 19 m from the gate
     // (live 2026-12-08 23:09-23:11 JST, (15455, 64, 11636)).
-    if (kind === 'nether' && !hasWorkingPick([...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20)), 'stone')) { delete filled[kind]; kitCommit.release(ctx.shared); const pick = kitTool('pickaxe', held('iron_ingot')); return { ...await acquire(pick, held(pick) + 1), done: false } }
+    // Working means one the hands take for rock (dig-tool.js): a diamond pickaxe down to the uses kept for obsidian
+    // counted, and the kit went in with nothing that digs netherrack (live 2026-12-09 20:24 JST).
+    const rockPicks = [...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20))
+    if (kind === 'nether' && (!hasWorkingPick(rockPicks, 'stone') || require('./dig-tool').noPickFor(rockPicks))) { delete filled[kind]; kitCommit.release(ctx.shared); const pick = kitTool('pickaxe', held('iron_ingot')); return { ...await acquire(pick, held(pick) + 1), done: false } }
     // The same for the sword: the one carried went with the pickaxe, and the fights by the gate were taken by hand.
     // Iron when the ingots lie in the bag, else stone (nether/kit-tools.js): the kit does not wait on iron for them.
     if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { delete filled[kind]; kitCommit.release(ctx.shared); const sword = kitTool('sword', held('iron_ingot')); return { ...await acquire(sword, held(sword) + 1), done: false } }
@@ -873,7 +876,9 @@ function createDragonSupplies (ctx) {
       const carriedPicks = [...rows(), ...worn()]
       const want = budget.pickWanted(ctx.memory?.nether, carriedPicks, { diamonds: held('diamond') + budget.banked(ctx.shared, 'diamond') })
       const uses = budget.carriedUses(carriedPicks)
-      if (want && budget.topUpHere({ feet: ctx.getFeet?.(), origin: ctx.shared.playerHouse?.origin, uses }) && !toppingStalled('tunnel_pickaxe', uses)) {
+      // Below the least a trip carries (`tripFloor`) the top-up is made where the Bot is and is not given up.
+      const floor = budget.tripFloor(ctx.memory?.nether)
+      if (want && budget.topUpHere({ feet: ctx.getFeet?.(), origin: ctx.shared.playerHouse?.origin, uses, floor }) && (uses < floor || !toppingStalled('tunnel_pickaxe', uses))) {
         saidOnce(`地下通路の残り約 ${budget.cellsLeft(ctx.memory?.nether)} ブロック分のツルハシを用意します（${want[0]}）。`)
         delete filled[kind]
         return { ...await acquire(want[0], want[1]), done: false }

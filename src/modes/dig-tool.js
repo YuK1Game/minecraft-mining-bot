@@ -77,9 +77,21 @@ function diggerWanted (items, held) {
   return held('stick') >= 2 || held('planks') >= 2 || held('log') >= 1 ? 'make' : 'wood'
 }
 
+// True when no pickaxe carried is one the hands take for this block (`name`; nothing for plain rock), and the answer
+// is certain: the block is one only a pickaxe mines, and the wear of every pickaxe carried has been received.
+// A diamond pickaxe down to its kept uses is carried, shown in the hand and counted as working by the kits, and the
+// hands still refuse it for rock: the tunnel to the fortress turned 400 times in seven minutes on 「4 回掘れなかった
+// ため、向きを変えます（理由不明）」 with nothing saying that the pickaxes were gone (live 2026-12-09 20:24-20:31 JST,
+// (1960, 114, 1470): two stone pickaxes broken on the stairs up, the diamond one at its kept 300 uses).
+function noPickFor (items, name = null) {
+  if (!Array.isArray(items) || name && !toolNeeded(name)) return false
+  if (items.some(item => /_pickaxe$/.test(item?.name ?? '') && item.count > 0 && !(item.durabilityKnown === true && Number.isFinite(item.durabilityRemaining)))) return false
+  return !digTool(items, name)
+}
+
 function isSpentPickaxe (item) {
   const tool = toolState(item, KEEP)
   return tool?.kind === 'pickaxe' && tool.reason === 'DURABILITY_RESERVE'
 }
 
-module.exports = { digTool, toolNeeded, diggerWanted, isSpentPickaxe, premiumSpent, premiumRock, DISPOSABLE_MAX_TIER, PREMIUM_KEEP }
+module.exports = { digTool, toolNeeded, diggerWanted, isSpentPickaxe, premiumSpent, premiumRock, noPickFor, DISPOSABLE_MAX_TIER, PREMIUM_KEEP }

@@ -18,6 +18,7 @@
 // BLOCK_MS. The tunnel stays dug, so the next trip walks it.
 const { key, cellIssue, checkStep, stepCells, isAir, LAVA } = require('./tunnel-cells')
 const { findPath, REACH, BUDGET } = require('./tunnel-path')
+const { noPickFor, premiumSpent } = require('../dig-tool')
 
 const TUNNEL_Y = 114 // feet; the bedrock roof begins at Y123
 const FORTRESS_Y = 60 // feet, where the fortress has not been seen (its pieces lie between Y48 and Y70)
@@ -170,6 +171,16 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   // 変えます」 (47 times, the Bot kept at Y73-78 and the tunnel ended twice as walled in, live 2026-12-08 04:00-04:08 JST).
   for (const p of [...check.open].sort((a, b) => b.y - a.y)) {
     if (isAir(getBlock(p.x, p.y, p.z))) continue
+    // With no pickaxe the hands take for this block, no cell of the tunnel opens: the Bot goes back for pickaxes now
+    // (dig-tool.js `noPickFor`). The cell is not counted as one that could not be dug.
+    const bag = ctx.runtime?.inventory?.()?.items
+    if (noPickFor(bag, getBlock(p.x, p.y, p.z)?.name)) {
+      nether.returning = 'supplies'
+      const kept = bag.find(item => item?.count > 0 && premiumSpent(item))
+      const line = `岩に使えるツルハシがなくなったため、地上へ戻って用意します（要塞まで約 ${Math.round(flat)}m${kept ? `・${kept.name.replace(/^minecraft:/, '')} の残り ${kept.durabilityRemaining} 回は黒曜石と鉱石のために残します` : ''}）`
+      ctx.log?.('プレイヤーモード: ' + line)
+      return pending(line)
+    }
     // The pickaxe is taken in hand before the check, as every other dig does (player-climb.js, player-pit.js): checked
     // with the bow still held after a ghast, each cell answered 「適切なツルハシの装備を確認できません」 and the tunnel
     // turned at the gate until a fire and a fall killed the Bot (live 2026-12-08 07:07:40-07:07:57 JST, (1935, 73, 1456)).

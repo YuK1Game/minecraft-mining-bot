@@ -24,7 +24,36 @@ test('without diamonds stone pickaxes are added one at a time up to the cap', ()
 })
 
 test('a carried diamond pickaxe that covers the rest asks for nothing more', () => {
-  assert.equal(pickWanted(live(), [pick('diamond_pickaxe', 1561)], { diamonds: 13 }), null)
+  const near = live(); near.fortressTunnel.dug.push('1955,114,1700')
+  assert.equal(pickWanted(near, [pick('diamond_pickaxe', 1561)], { diamonds: 13 }), null)
+})
+
+// Live 2026-12-09: a diamond pickaxe at 345 uses was 335 in the budget (「523 回分」 with two stone ones, 20:03 JST)
+// and 45 in the rock: the hands keep its last 300 for obsidian and ore (dig-tool.js). The pickaxes were gone at
+// 20:24, 9 m into the level tunnel.
+test('a diamond pickaxe counts only the uses above the ones kept for obsidian', () => {
+  const { usesOf, tripFloor, topUpHere, TRIP_STONE, ONE_STONE } = require('../src/modes/nether/tunnel-pick-budget')
+  const { PREMIUM_KEEP } = require('../src/modes/dig-tool')
+  assert.equal(usesOf(pick('diamond_pickaxe', 345)), 345 - PREMIUM_KEEP)
+  assert.equal(usesOf(pick('diamond_pickaxe', 300)), 0)
+  assert.equal(carriedUses([pick('diamond_pickaxe', 345), pick('stone_pickaxe', 47), pick('stone_pickaxe', 131)]), 45 + 47 + 131)
+  // A new one is 1,261 uses of rock: the rest of the live tunnel (about 1,450 cells) takes two stone ones more.
+  assert.deepEqual(pickWanted(live(), [pick('diamond_pickaxe', 1561)], { diamonds: 13 }), ['stone_pickaxe', 1])
+  assert.deepEqual(pickWanted(live(), [pick('diamond_pickaxe', 1561), pick('stone_pickaxe', 131)], { diamonds: 0 }), ['stone_pickaxe', 2])
+  assert.equal(pickWanted(live(), [pick('diamond_pickaxe', 1561), pick('stone_pickaxe', 131), pick('stone_pickaxe', 131)], { diamonds: 0 }), null)
+  // One at its kept uses is no pickaxe for the tunnel: a second diamond one with the diamonds for it, else stone ones.
+  // The number asked for counts the ones carried, so a worn one in the bag does not answer the request.
+  assert.deepEqual(pickWanted(live(), [pick('diamond_pickaxe', 300)], { diamonds: 3 }), ['diamond_pickaxe', 2])
+  assert.deepEqual(pickWanted(live(), [pick('diamond_pickaxe', 300), pick('stone_pickaxe', 0)], { diamonds: 0 }), ['stone_pickaxe', 2])
+  // The least a trip carries: three stone pickaxes' worth, or the rest of the tunnel when that is less. Below it
+  // the pickaxes are made wherever the Bot is.
+  assert.equal(tripFloor(live()), TRIP_STONE * ONE_STONE)
+  const near = live(); near.fortressTunnel.dug.push('1960,60,2100')
+  assert.ok(tripFloor(near) < 2 * ONE_STONE, String(tripFloor(near)))
+  assert.equal(tripFloor({ ...live(), fortress: { x: 1960, y: 70, z: 2100 } }), 0)
+  const origin = { x: 15334, y: 79, z: 11505 }, gate = { x: 15462, y: 72, z: 11654 }
+  assert.equal(topUpHere({ feet: gate, origin, uses: ONE_STONE, floor: tripFloor(live()) }), true, 'one pickaxe by the gate: two more are made there')
+  assert.equal(topUpHere({ feet: gate, origin, uses: TRIP_STONE * ONE_STONE, floor: tripFloor(live()) }), false)
 })
 
 test('a finished tunnel or a found fortress needs no pickaxe budget', () => {

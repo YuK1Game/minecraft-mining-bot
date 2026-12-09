@@ -44,7 +44,8 @@ function bot (w, { nuggets = 0, mineOk = true } = {}) {
   const ctx = {
     getBlock: w.getBlock,
     log: line => logs.push(line),
-    runtime: { inventory: () => ({ items: nuggets ? [{ name: 'minecraft:gold_nugget', count: nuggets }] : [] }) },
+    // A pickaxe is carried: with none the hands take for rock the tunnel goes back for one (dig-tool.js `noPickFor`).
+    runtime: { inventory: () => ({ items: [{ slot: 0, name: 'minecraft:stone_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 100 }, ...(nuggets ? [{ slot: 1, name: 'minecraft:gold_nugget', count: nuggets }] : [])] }) },
     hands: { canMine: () => true, pick: async () => true, mine: async p => { if (!mineOk) return false; mined.push(p); w.set.set(`${p.x},${p.y},${p.z}`, air); return true } }
   }
   return { ctx, mined, logs }

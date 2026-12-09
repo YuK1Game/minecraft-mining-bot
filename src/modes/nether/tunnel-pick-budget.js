@@ -11,7 +11,11 @@
 const { toolOf } = require('../../quarry/quarry-rules')
 const { TUNNEL_Y, FORTRESS_Y } = require('./fortress-tunnel')
 
-const KEEP = 10 // a diamond or netherite pickaxe keeps a few uses back (durability reserve)
+// A diamond or netherite pickaxe gives the tunnel only the uses above the ones the hands keep for obsidian and ore
+// (dig-tool.js PREMIUM_KEEP). Counted down to ten, a diamond one at 345 was 335 uses in the budget and 45 in the
+// rock: the kit left with 「523 回分」 and the pickaxes were gone 9 m into the level tunnel (live 2026-12-09 20:03 and
+// 20:24 JST).
+const { PREMIUM_KEEP: KEEP } = require('../dig-tool')
 const MARGIN = 32
 // Stone pickaxes carried at once. Ten are the whole tunnel (1,310 uses for about 1,290 cells): with six and a worn
 // diamond one the kit left 150 to 760 uses short, and each return through the gate for more is some fifty minutes
@@ -66,10 +70,21 @@ function pickWanted (nether, items, { diamonds = 0 } = {}) {
   const have = carriedUses(items)
   if (have >= left + MARGIN) return null
   const named = name => (items ?? []).filter(item => item?.name === 'minecraft:' + name && usesOf(item) > 0).reduce((n, item) => n + item.count, 0)
-  if (named('diamond_pickaxe') + named('netherite_pickaxe') === 0 && diamonds >= 3) return ['diamond_pickaxe', 1]
-  const stone = named('stone_pickaxe')
-  if (stone < MAX_STONE) return ['stone_pickaxe', stone + 1]
+  // One more than is carried, worn out or not: asked for the number that still dig plus one, a pickaxe carried with no
+  // use left for rock answers the request by itself.
+  const carried = name => (items ?? []).filter(item => item?.name === 'minecraft:' + name && item.count > 0).reduce((n, item) => n + item.count, 0)
+  if (named('diamond_pickaxe') + named('netherite_pickaxe') === 0 && diamonds >= 3) return ['diamond_pickaxe', carried('diamond_pickaxe') + 1]
+  if (named('stone_pickaxe') < MAX_STONE) return ['stone_pickaxe', carried('stone_pickaxe') + 1]
   return null
+}
+
+// The least a trip through the gate carries: three stone pickaxes' worth of rock, or what the tunnel still needs when
+// that is less. Below it the top-up is not given up and is made wherever the Bot is: a trip with less is a walk to
+// the gate and back for a few metres of tunnel, and one log makes four pickaxes.
+const TRIP_STONE = 3
+function tripFloor (nether) {
+  const left = cellsLeft(nether)
+  return left > 0 ? Math.min(left + MARGIN, TRIP_STONE * ONE_STONE) : 0
 }
 
 // Where the pickaxes for the tunnel are topped up: at home, or anywhere once less than one fresh stone pickaxe is
@@ -79,8 +94,8 @@ function pickWanted (nether, items, { diamonds = 0 } = {}) {
 const HOME_M = 64
 const ONE_STONE = 131
 
-function topUpHere ({ feet = null, origin = null, uses = 0 } = {}) {
-  if (!(uses >= ONE_STONE) || !feet || !origin) return true
+function topUpHere ({ feet = null, origin = null, uses = 0, floor = ONE_STONE } = {}) {
+  if (!(uses >= Math.max(ONE_STONE, floor)) || !feet || !origin) return true
   return Math.hypot(feet.x - origin.x, feet.z - origin.z) <= HOME_M
 }
 
@@ -89,4 +104,4 @@ function topUpHere ({ feet = null, origin = null, uses = 0 } = {}) {
 // 15:33 JST six carried, 15:37 「いま要らない物を本拠点のチェストへ預けて」, 15:38 「stone_pickaxe 1/2」).
 const stoneKept = nether => cellsLeft(nether) > 0 ? MAX_STONE : 0
 
-module.exports = { cellsLeft, carriedUses, usesOf, banked, pickWanted, topUpHere, stoneKept, MAX_STONE, MARGIN, HOME_M, ONE_STONE }
+module.exports = { cellsLeft, carriedUses, usesOf, banked, pickWanted, topUpHere, stoneKept, tripFloor, MAX_STONE, MARGIN, HOME_M, ONE_STONE, TRIP_STONE }
