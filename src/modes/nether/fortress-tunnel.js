@@ -57,6 +57,19 @@ function lookFrom (ctx, nether, goal, at) {
   try { require('./fortress-look').lookAtTunnelEnd(ctx, nether, at) } catch { /* the walk's own look goes on */ }
 }
 
+// On the way the same look is taken every LOOK_EVERY_M the tunnel comes nearer than it has been: the predicted place
+// is a guess, a fortress is a hundred blocks and more across, and from under the roof the walk's own look (eight
+// blocks up and down from the feet) sees none of it. Bricks seen become the place the tunnel leads to
+// (dragon-nether-route.js `survey`). A stretch looked at before is not looked at again on the next trip's walk.
+const LOOK_EVERY_M = 24
+function lookOnWay (ctx, nether, plan, goal, flat, at) {
+  const guess = nether?.fortressGuess
+  if (nether?.fortress || !guess || guess.x !== goal.x || guess.z !== goal.z) return false
+  if (Number.isFinite(plan.lookedFlat) && flat > plan.lookedFlat - LOOK_EVERY_M) return false
+  plan.lookedFlat = flat
+  try { return Boolean(require('./fortress-look').lookAtTunnelEnd(ctx, nether, at, { onWay: true })) } catch { return false }
+}
+
 function block (plan, p, t) {
   (plan.blocked ??= {})[key(p)] = t + BLOCK_MS
   delete plan.path
@@ -111,6 +124,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
     lookFrom(ctx, nether, goal, at)
     return null
   }
+  if (lookOnWay(ctx, nether, plan, goal, flat, at)) return pending('要塞のレンガが見えたため、地下通路の行き先をそこへ変えます')
   // Before the last pickaxe is gone, stone ones are made here from the cobblestone and sticks carried (tunnel-picks.js).
   const making = await require('./tunnel-picks').makePicks(ctx, plan, { toOpen: toOpen - FINISH_SPARE, pending, now: t })
   if (making) return making
