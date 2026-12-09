@@ -200,3 +200,18 @@ test('a body half in the column of a lily pad is centred in the next cell first,
   }
   assert.ok(state.position.z < 6, `near the shore: ${state.position.z}`)
 })
+
+test('a ledge 5 m off is reached by swimming beside it first, then climbing out (live 2026-12-09 22:20-22:32 JST)', async () => {
+  const run = player((feet, target) => ({ x: target.x, y: target.y === 62 ? 62.3 : target.y, z: target.z }))
+  // Start 4.6 m north-west... of a shore ledge: in reach of the exit, but farther than CLOSE.
+  const ledge = { x: -4902.5, y: 63, z: -4861.5 }
+  run.put({ x: ledge.x, y: 62.3, z: ledge.z - 4.6 })
+  const before = ledges(lake.getBlock, run.feet())
+  assert.ok(before.length && before.every(l => Math.hypot(l.x - run.feet().x, l.z - run.feet().z) > 4), 'only far ledges at the start')
+  const out = await run.water.exit()
+  assert.deepEqual(out, { ok: true })
+  const swims = run.calls.filter(call => call.swim), exits = run.calls.filter(call => call.swim === false)
+  assert.ok(swims.length >= 1, 'swam nearer first')
+  assert.equal(exits.length, 1)
+  assert.match(run.logs.at(-1), /水から上がりました/)
+})

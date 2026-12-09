@@ -7,8 +7,9 @@ const { ledges, wetColumn } = require('../movement/water-ledges')
 const { way } = require('../movement/water-swim')
 const { createSupplyOutcomeTracker } = require('./supply-task-runner')
 
-const SETTLE_TICKS = 15, STUCK_MS = 15000, AGAIN_MS = 30000, EXIT_RETRY_MS = 10000, MOVED_M = 1, TRIES = 8, LEGS = 12, SAY_MS = 60000
+const CLOSE_M = 4, SETTLE_TICKS = 15, STUCK_MS = 15000, AGAIN_MS = 30000, EXIT_RETRY_MS = 10000, MOVED_M = 1, TRIES = 8, LEGS = 12, SAY_MS = 60000
 const finite = p => !!p && [p.x, p.y, p.z].every(Number.isFinite)
+const near = feet => ledge => Math.hypot(ledge.x - feet.x, ledge.z - feet.z) <= CLOSE_M
 const wet = (getBlock, feet) => finite(feet) && wetColumn(getBlock, feet) !== null
 
 function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, start, moving, scope = () => null, why = () => null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
@@ -65,11 +66,11 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     log('プレイヤーモード: 水の中で止まっていますが、受信した水面の先に上がれる岸が見つかりません')
   }
 
-  async function swim (aborted) {
+  async function swim (aborted, { close = false } = {}) {
     let stalls = 0
     for (let leg = 0; leg < LEGS; leg++) {
       const feet = getPosition()
-      if (!wet(getBlock, feet) || ledges(getBlock, feet).length) return { ok: true }
+      if (!wet(getBlock, feet) || (close ? ledges(getBlock, feet).some(near(feet)) : ledges(getBlock, feet).length)) return { ok: true }
       const far = way(getBlock, feet)
       if (!far) { none(); return { ok: false, reason: 'NO_LEDGE' } }
       if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
@@ -104,6 +105,17 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
       return { ok: false, reason: lastExitFail.reason }
     }
     let found = ledges(getBlock, feet).slice(0, TRIES)
+    // A ledge 5 m off is in reach but the exit's tape seldom stands on it (live 2026-12-09 22:20-22:32 JST: 30 times
+    // 「水から上がれません（… Water exit tape did not stand on the ledge within its tick bound）」 5 m from the shore,
+    // under the edge of an oak's leaves): swim up beside a ledge first, and fall back on the far ledges only when no swim
+    // leads nearer.
+    if (found.length && !found.some(near(feet))) {
+      const swum = await swim(aborted, { close: true })
+      if (swum.reason === 'INTERRUPTED') return swum
+      if (swum.ok && !wet(getBlock, getPosition())) { log('プレイヤーモード: 水から上がりました'); since = null; anchor = null; lastExitFail = null; return { ok: true } }
+      const after = ledges(getBlock, getPosition()).slice(0, TRIES)
+      if (after.length) found = after
+    }
     if (!found.length) {
       const swum = await swim(aborted)
       if (!swum.ok) {
