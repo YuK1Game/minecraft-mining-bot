@@ -268,7 +268,7 @@ test('historical302 exact moving seed cannot prove a fourth descent through its 
     assert.equal(route.ready, true, route.reason)
     last = consume(navigator.createStepper(route, physical, { maxTicks: 80, sprint: false }))
     if (index < 3) { assert.equal(last.phase, 'awaiting_server_confirmation', last.reason); assert.equal(navigator.verifyOrigin(physical), true); preserve() }
-    else { assert.equal(last.phase, 'failed'); assert.equal(last.reason, 'No safe one-tick prediction is available') }
+    else { assert.equal(last.phase, 'failed'); assert.match(last.reason, /^No safe one-tick prediction is available/) }
   }
   assert.equal(missing.has('-124,83,232'), true)
   assert.equal(received.get('-124,84,232').known, true, 'known support does not fill an unknown physics broadphase cell below it')

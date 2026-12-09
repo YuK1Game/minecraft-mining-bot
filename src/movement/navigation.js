@@ -991,6 +991,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         const swimStrafe = waypoint.action === 'swim' && predicted.isCollidedHorizontally === true && steps - lastImprovement >= 8 ? [{ forward: true, left: true }, { forward: true, right: true }, { left: true }, { right: true }] : []
         const candidates = [...(sprintCandidate ? [{ forward: true, sprint: true }] : []), { forward: true }, ...swimStrafe, {}, { back: true }]
         let selected
+        const refusedBy = new Set()
         for (const candidate of candidates) {
           const controls = { ...candidate, jump: jump || waterRise }
           let future = oriented
@@ -1023,13 +1024,14 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
               if (future.position.y < minimumHeight) throw new Error('Prediction would fall below the planned support')
               if (ahead === 0) first = future
             }
-          } catch { continue }
+          } catch (error) { refusedBy.add(String(error?.message ?? error).slice(0, 60)); continue }
           const finalLeg = index === waypoints.length - 1
           const remaining = horizontalDistance(future.position, waypoint.position)
           const score = remaining ** 2 + Math.min(2, Math.abs(future.position.y - waypoint.position.y)) * 0.1 + (finalLeg ? Math.hypot(future.velocity.x, future.velocity.z) * 0.15 : 0) + (route.partialRecenter && !fullFootprintSupport(future.position) ? 0.2 + 2 * remaining : 0)
           if (!selected || score < selected.score) selected = { controls, next: first, score }
         }
-        if (!selected) throw new Error('No safe one-tick prediction is available')
+        // Refusals named: walks out of fire ended with this line alone (live 2026-12-10 05:07 JST).
+        if (!selected) throw new Error(`No safe one-tick prediction is available${refusedBy.size ? ` (${[...refusedBy].join('; ')})` : ''}`)
         predicted = selected.next
         if (jump) jumpedIndex = index
         return snapshot(selected.controls)
