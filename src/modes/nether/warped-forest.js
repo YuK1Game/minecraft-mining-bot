@@ -201,7 +201,7 @@ function tally (ctx, n, hunt, at, have, target, t) {
   for (const a of actors) if (a.kind !== 'item' && a.entityType && a.entityType !== 'minecraft:enderman' && !/player|item|xp_orb|arrow|fireball/.test(a.entityType) && far(a) <= 48) others[a.entityType.replace(/^minecraft:/, '')] = (others[a.entityType.replace(/^minecraft:/, '')] ?? 0) + 1
   const near = endermen[0]
   const post = n.pearlPost?.ready ? `あり（${n.pearlPost.cells.at(-1).x}, ${n.pearlPost.cells.at(-1).y}, ${n.pearlPost.cells.at(-1).z}）` : 'なし'
-  ctx.log?.(`プレイヤーモード: 歪んだ森の様子（足 ${at.x}, ${at.y}, ${at.z}・着いてから ${Math.round(((hunt.sinceGain ?? 0) + t - hunt.arrived.at) / 60000)} 分）: エンダーマン ${endermen.length} 体${near ? `（いちばん近い個体 ${Math.round(far(near))}m・高さの差 ${Math.round(near.position.y - feet.y)}）` : ''}、ほかの敵 ${Object.entries(others).map(([name, count]) => `${name} ${count}`).join('・') || 'なし'}、剣を振った回数 ${hunt.swings ?? 0}${hunt.misses ? `（振れなかった ${hunt.misses} 回・${hunt.missWhy}）` : ''}、剣の減り ${hunt.worn ?? 0}、見つめた回数 ${hunt.looks ?? 0}（来られる相手へ ${hunt.draws ?? 0}）、減った体力 ${Math.round((hunt.hurt ?? 0) * 10) / 10}、待つ横穴 ${post}、パール ${have}/${target}`)
+  ctx.log?.(`プレイヤーモード: 歪んだ森の様子（足 ${at.x}, ${at.y}, ${at.z}・着いてから ${Math.round(((hunt.sinceGain ?? 0) + t - hunt.arrived.at) / 60000)} 分）: エンダーマン ${endermen.length} 体${near ? `（いちばん近い個体 ${Math.round(far(near))}m・高さの差 ${Math.round(near.position.y - feet.y)}）` : ''}、ほかの敵 ${Object.entries(others).map(([name, count]) => `${name} ${count}`).join('・') || 'なし'}、剣を振った回数 ${hunt.swings ?? 0}${hunt.misses ? `（振れなかった ${hunt.misses} 回・${hunt.missWhy}）` : ''}、剣の減り ${hunt.worn ?? 0}${hunt.dropsSeen ? `、落ちたパールを見た数 ${hunt.dropsSeen}` : ''}、見つめた回数 ${hunt.looks ?? 0}（来られる相手へ ${hunt.draws ?? 0}）、減った体力 ${Math.round((hunt.hurt ?? 0) * 10) / 10}、待つ横穴 ${post}、パール ${have}/${target}`)
 }
 
 async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
@@ -213,6 +213,9 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   const drops = nearby(ctx, 40).filter(a => a.kind === 'item' && a.name === PEARL)
   const loot = await retrieve(ctx, n, drops)
   if (loot) return loot
+  // One that no walk leads to (pearl-drop.js): said once, and gone to by the route that digs and stacks.
+  const fetched = await require('./pearl-drop').step(ctx, at, drops, hunt, { pending, now: now(), alive: () => live(ctx) })
+  if (fetched) return fetched
   const site = huntSite(n)
   if (!site) return giveUp(ctx, n, '場所の記録がありません', now(), { closes: true })
   // A sword about to break is made again where the Bot stands, from the bag (hunt-sword.js); the tunnel's own cells
