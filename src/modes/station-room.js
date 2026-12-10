@@ -64,12 +64,12 @@ function bareStance (getBlock, feet) {
 }
 // The nearest standing cell (air for feet and head on a solid floor) within eight cells and from six below to two
 // above the feet, other than the feet's own, with a bare ground cell beside it; null when none is received.
-function nearGround (getBlock, feet) {
+function nearGround (getBlock, feet, minDist = 0) {
   const at = cellOf(feet), bare = cell => { const here = getBlock(cell.x, cell.y, cell.z); return here?.known === true && OPEN.test(here.name ?? '') && !here.extra?.length }
   const ground = cell => bare(cell) && solid(getBlock(cell.x, cell.y - 1, cell.z))
   let best = null, far = Infinity
   for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) for (let dy = -6; dy <= 2; dy++) {
-    if (!dx && !dz) continue
+    if (!dx && !dz || Math.hypot(dx, dz) < minDist) continue
     const cell = { x: at.x + dx, y: at.y + dy, z: at.z + dz }, d = Math.hypot(dx, dz) + Math.abs(dy) * 0.5
     if (d >= far || !ground(cell) || !bare({ ...cell, y: cell.y + 1 })) continue
     if (!SIDES.some(([sx, sz]) => ground({ x: cell.x + sx, y: cell.y, z: cell.z + sz }))) continue
@@ -186,8 +186,12 @@ async function placeStation ({ getBlock, feet, reserved = () => false, getFeet =
   // (9778, 72, 10246) after felling a birch, 「作業台を置ける場所がありません（空いたマス 0・掘れる壁 0）」 once a
   // minute for twelve minutes with no step): to the nearest ground within eight cells, at any height from six below
   // to two above, that has ground beside it, and the placement is tried from there.
-  if (hands?.walk && getFeet && !cancelled() && !openCells().length && !walls.length) {
-    const ground = nearGround(getBlock, feet)
+  // Also when cells and walls were there and none took the station: in a pit dug under a tree by the water the two
+  // open cells and two walls all failed (「操作対象への視線が遮られているか、未取得です」) and the kit stood on the stone
+  // sword with everything at hand (live 2026-12-10 09:31:29 JST, (15354, 63, 11604)). Then ground two or more away.
+  const tried = openCells().length > 0 || walls.length > 0
+  if (hands?.walk && getFeet && !cancelled()) {
+    const ground = nearGround(getBlock, feet, tried ? 2 : 0)
     // A walk there that did not move the Bot is not asked again at once: the same ground was walked to 4932 times in nine
     // minutes, nine a second, with the Bot where it was (live 2026-12-03 03:04-03:13 JST, (15340, 79, 11522)).
     const key = ground && `${ground.x},${ground.y},${ground.z}`
