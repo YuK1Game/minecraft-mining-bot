@@ -53,6 +53,11 @@ function endermen (ctx, feet) {
 // → a pending result while the Bot is on its way to the endermen's level, null when the hunt goes on where it is.
 // `hunt`: nether.pearlHunt (its `level` is this rule's record, `swings` and `draws` the hunt's counts).
 // `home`: the cell the tunnel came out at.
+const GHAST_M = 48
+function ghastNear (ctx, feet) {
+  try { return ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a?.entityType === 'minecraft:ghast' && a.alive !== false && a.position && far(a.position, feet) <= GHAST_M) } catch { return false }
+}
+
 async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () => true, build = null, home = null } = {}) {
   const level = hunt.level ??= { since: now, movedAt: now, swings: hunt.swings ?? 0, draws: hunt.draws ?? 0 }
   const feet = ctx.getFeet()
@@ -94,6 +99,10 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   if (ctx.shared?.netherPearlPost?.ground) { level.since = now; return null }
   const hole = n.pearlPost?.ready ? JSON.stringify(n.pearlPost.cells?.[0] ?? n.pearlPost.mouth ?? null) : null
   if (hole && level.hole !== hole) { level.hole = hole; level.since = now }
+  // No new place is gone to while a ghast is about: the hole there is yet to be dug, and the walk and the dig are in
+  // its sight. Live 2026-12-11 03:10:19 JST the Bot went down to a new level with two ghasts about (one 18.5 m off),
+  // began a hole at 03:10:33, and died to their fireballs and the fire at 03:10:51. The hole it has is its cover.
+  if (ghastNear(ctx, feet)) return null
   const moves = level.moves ?? 0
   const free = !(level.restUntil > now) && moves < MOVES
   // Endermen that walk within WALK_M of the Bot on another level cannot come to it, however often they are looked
@@ -148,4 +157,4 @@ function best (list, at, min = MIN_SEEN) {
   return out
 }
 
-module.exports = { step, best, NEAR_SEEN, WALK_M, GAP, WAIT_MS, SEEN_MS, NOTE_MS, MIN_SEEN, ROOF_Y, RANGE, AT_M, LEVEL_M, MOVES, REST_MS }
+module.exports = { step, best, GHAST_M, NEAR_SEEN, WALK_M, GAP, WAIT_MS, SEEN_MS, NOTE_MS, MIN_SEEN, ROOF_Y, RANGE, AT_M, LEVEL_M, MOVES, REST_MS }

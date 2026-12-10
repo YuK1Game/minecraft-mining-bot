@@ -87,6 +87,11 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
     const blazePost = require('./nether/blaze-post')
     const posted = await blazePost.heal(ctx, record.nether, feet, { now: now(), dig: false })
     if (posted) return posted
+    // A pearl just dropped beside the Bot first (nether/pearl-grab.js): the walk to the tunnel left one behind.
+    if (record.nether.pearlGoal && !inFire) {
+      const grabbed = await require('./nether/pearl-grab').grab(ctx, feet, { health: raw?.health, hitAt: Number(shared?.travelLastDamageAt ?? 0), hostiles: runtime.hostiles?.(), now: now() })
+      if (grabbed) return grabbed
+    }
     // By the pearl hunt's hole: at its end with the mouth shut, not a walk across the open to the tunnel (nether/hole-heal.js).
     const holed = await require('./nether/hole-heal').heal(ctx, record.nether, feet, { now: now(), hostiles: runtime.hostiles?.(), hit: now() - Number(shared?.travelLastDamageAt ?? 0) < 10000, hunger: hunger() })
     if (holed) return holed

@@ -181,3 +181,14 @@ test('on the way to open ground, or with a new hole made ready, the quiet is cou
   assert.equal(await s.run(t), null)
   assert.equal(s.hunt.level.since, t)
 })
+
+test('no new place is gone to while a ghast is about', async () => {
+  const ghast = { runtimeId: '9', entityType: 'minecraft:ghast', alive: true, dimension: 'nether', kind: 'mob', position: { x: 1945.5, y: 80, z: 1812.5 } }
+  const s = scene({ actors: [enderman(1935.5, 64, 1815.5), ghast], hops: [{ x: 1934, y: 64, z: 1815 }] })
+  assert.equal(await wait(s, 1000, 3 * WAIT_MS), null)
+  assert.equal(s.hunt.level.to, undefined)
+  // Gone: the move is made.
+  s.actors.pop()
+  const go = await s.run(1000 + 3 * WAIT_MS)
+  assert.match(go.reason, /エンダーマンのいる高さ（1935, 64, 1815）へ下ります/)
+})
