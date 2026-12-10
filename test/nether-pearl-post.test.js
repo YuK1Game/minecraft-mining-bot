@@ -210,3 +210,16 @@ test('an enderman that can come and is seen from where the Bot stands is looked 
   await low.run(1000)
   assert.equal(low.looks.length, 0)
 })
+
+test('with a piglin about the Bot stays at the end of its hole and looks only at what is seen from there', async () => {
+  const mob = enderman(-15.5, 60, 14.5)
+  const piglin = { runtimeId: '8', entityType: 'minecraft:piglin', alive: true, dimension: 'nether', kind: 'mob', position: { x: -6.5, y: 60, z: 3.5 } }
+  const s = scene({ actors: [mob, piglin] })
+  for (let i = 0; i < 14 && !s.n.pearlPost?.ready; i++) await s.run()
+  const before = s.looks.length
+  let out = null
+  for (let i = 0; i < 4; i++) out = await s.run()
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
+  assert.equal(s.looks.length, before, 'no look from the mouth')
+  assert.match(out.reason, /撃ってくる相手から隠れて/)
+})

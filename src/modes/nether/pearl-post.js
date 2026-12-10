@@ -41,6 +41,8 @@ const TRIES = 4
 const REST_MS = 60000
 const LOW_HEALTH = 12
 const GHAST_M = 48
+const ARCHERS = /^minecraft:(?:piglin|skeleton)$/
+const ARCHER_M = 24
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -205,7 +207,9 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // is seen. Live 2026-12-10 11:13-11:22 JST endermen were about (21 sightings in five minutes) and from the end
   // none was in sight for three minutes at a time; the one kill came from a look given outside. The end is for the
   // moments after a look, for an enderman near by, for low health and for a ghast about.
-  const shooter = () => { try { return ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a.entityType === 'minecraft:ghast' && a.alive && a.position && far(a.position, feet) <= GHAST_M) } catch { return false } }
+  // A piglin's crossbow is the same: with no gold worn every piglin shoots, and at the mouth four bolts took the
+  // health from 16.4 to 6.4 in ten seconds, piglins 4-6 m off (live 2026-12-10 23:59:13-23:59:23 JST).
+  const shooter = () => { try { return ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a.alive && a.position && (a.entityType === 'minecraft:ghast' && far(a.position, feet) <= GHAST_M || ARCHERS.test(a.entityType ?? '') && far(a.position, feet) <= ARCHER_M)) } catch { return false } }
   const watch = async (out, into) => {
     const health = ctx.runtime.raw?.()?.health
     if (Number.isFinite(health) && health <= LOW_HEALTH || shooter()) return goIn(into)
@@ -224,8 +228,11 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   const resting = now - (state.lookedAt ?? -Infinity) < DRAW_MS
   // On watch at the mouth the look is given from there, to the first in order that is seen.
   const fromMouth = resting ? null : order.find(m => sees(post.mouth, m)) ?? null
-  const onWatch = same(at, post.mouth) && fromMouth
-  const target = onWatch ? fromMouth : fromEnd ?? fromMouth
+  // Under fire only the end's view is used: nothing is looked at from the mouth.
+  const shot = shooter()
+  const onWatch = !shot && same(at, post.mouth) && fromMouth
+  const target = onWatch ? fromMouth : fromEnd ?? (shot ? null : fromMouth)
+  if (!target && shot) return goIn('横穴の奥で、撃ってくる相手から隠れてエンダーマンを待ちます')
   if (!target) {
     if (off <= IN_M || resting) return goIn(off <= IN_M ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、見つめたエンダーマンが来るのを待ちます')
     return watch('横穴の入口で、見通せる所へエンダーマンが来るのを見張ります', '横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
