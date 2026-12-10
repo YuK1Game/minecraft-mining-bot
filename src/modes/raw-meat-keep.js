@@ -56,7 +56,9 @@ const huntForSnack = (shared, vitals) => !keeping(shared, vitals)
 const NO_FUEL_HUNGER = 16
 function fuelLess (items, vitals) {
   if (!Array.isArray(items) || !(Number(vitals?.hunger) < NO_FUEL_HUNGER)) return false
-  return require('./cook-fuel').cookFuel(items, 1) === null
+  // Fuel for all the raw meat carried: one plank does not cook five fish (live 22:14 JST, oak_planks 1).
+  const raw = items.reduce((sum, item) => sum + (RAW.test(item?.name ?? '') ? item.count ?? 0 : 0), 0)
+  return require('./cook-fuel').cookFuel(items, Math.max(1, Math.min(8, raw))) === null
 }
 
 // `items`: the bag's items now, when the runtime can tell them (null: not known, the rule keeps as before).

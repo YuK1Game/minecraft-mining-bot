@@ -64,6 +64,8 @@ test('with nothing in the bag that burns, a hungry Bot eats the raw meat it carr
   assert.equal(rule({ name: 'minecraft:cod' }, { hunger: 17, health: 15.9 }), true)
   bag = [{ name: 'minecraft:cod', count: 4 }, { name: 'minecraft:charcoal', count: 1 }]
   assert.equal(rule({ name: 'minecraft:cod' }, { hunger: 11, health: 15.9 }), true)
+  bag = [{ name: 'minecraft:cod', count: 4 }, { name: 'minecraft:salmon', count: 1 }, { name: 'minecraft:oak_planks', count: 1 }]
+  assert.equal(rule({ name: 'minecraft:cod' }, { hunger: 11, health: 15.9 }), false, 'one plank does not cook five fish')
   bag = null
   assert.equal(rule({ name: 'minecraft:cod' }, { hunger: 11, health: 15.9 }), true)
 })
