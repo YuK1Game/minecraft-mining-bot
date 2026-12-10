@@ -237,3 +237,24 @@ test('with golden boots worn a piglin is no shooter: the Bot keeps its watch at 
   assert.deepEqual(s.cellNow(), { x: 4, y: 60, z: 0 })
   assert.match(out.reason, /横穴の入口で/)
 })
+
+test('an enderman about but on no clear line from the hole for a minute is looked at from a cell near the mouth', async () => {
+  const pillar = {}
+  for (let z = -1; z <= 1; z++) for (let y = 60; y <= 64; y++) pillar[`0,${y},${z}`] = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
+  const mob = enderman(-10.5, 60, 0.5)
+  const s = scene({ actors: [mob], special: pillar })
+  for (let i = 0; i < 14 && !s.n.pearlPost?.ready; i++) await s.run()
+  assert.equal(s.n.pearlPost.ready, true)
+  for (let i = 0; i < 3; i++) await s.run(1000)
+  assert.equal(s.looks.length, 0, 'not seen from the hole')
+  let out = await s.run(1000 + 61000)
+  assert.match(out.reason, /エンダーマンが見える所/)
+  const spot = s.cellNow()
+  assert.notDeepEqual(spot, { x: 4, y: 60, z: 0 })
+  out = await s.run(1000 + 62000)
+  assert.equal(s.looks.length, 1)
+  assert.match(out.reason, /横穴の外から見えるエンダーマンを見つめて誘います/)
+  // Then back into the hole while the look draws.
+  await s.run(1000 + 63000)
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
+})

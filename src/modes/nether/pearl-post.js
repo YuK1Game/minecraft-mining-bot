@@ -43,6 +43,8 @@ const LOW_HEALTH = 12
 const GHAST_M = 48
 const ARCHER_M = 24
 const SHOT_HOLD_MS = 8000
+const BLIND_MS = 60000
+const OUT_M = 6
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -81,6 +83,23 @@ function site (getBlock, feet, { skip = [] } = {}) {
 }
 
 // Whether the hole stands as it was dug: open, roofed, its end shut.
+// A cell within OUT_M of the hole's mouth to stand on that has a clear line to one of `order`, nearest the mouth
+// first; `bad` cells (a walk there failed) are left out.
+function lookout (getBlock, post, order, sees, bad = []) {
+  const m = post.mouth, skip = new Set(bad), found = []
+  for (let dx = -OUT_M; dx <= OUT_M; dx++) for (let dz = -OUT_M; dz <= OUT_M; dz++) for (let dy = -2; dy <= 2; dy++) {
+    const p = { x: m.x + dx, y: m.y + dy, z: m.z + dz }
+    const d = Math.hypot(dx, dy, dz)
+    if (d > OUT_M || d < 1 || skip.has(`${p.x},${p.y},${p.z}`)) continue
+    if (post.cells.some(c => same(c, p))) continue
+    if (!isAir(getBlock(p.x, p.y, p.z)) || !isAir(getBlock(p.x, p.y + 1, p.z)) || !solid(getBlock(p.x, p.y - 1, p.z))) continue
+    found.push({ ...p, d })
+  }
+  found.sort((a, b) => a.d - b.d)
+  for (const p of found) if (order.some(mob => sees(p, mob))) return { x: p.x, y: p.y, z: p.z }
+  return null
+}
+
 function stands (getBlock, post) {
   return post.cells.every(c => isAir(getBlock(c.x, c.y, c.z)) && isAir(getBlock(c.x, c.y + 1, c.z)) && solid(getBlock(c.x, c.y + 2, c.z)) && solid(getBlock(c.x, c.y - 1, c.z)))
 }
@@ -249,6 +268,26 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   const onWatch = !shot && same(at, post.mouth) && fromMouth
   const target = onWatch ? fromMouth : fromEnd ?? (shot ? null : fromMouth)
   if (!target && shot) return goIn('横穴の奥で、撃ってくる相手から隠れてエンダーマンを待ちます')
+  // Endermen about, none on a clear line from the hole for BLIND_MS: a look from a cell near the mouth that sees one,
+  // and back into the hole. Live 2026-12-11 01:31-01:39 JST one to three endermen stood 14-41 m off in 21 of 23
+  // tallies and none was looked at (the look count stood at 89): the hole in the wall sees a narrow cone.
+  if (!target && order.length && !resting) {
+    state.blindSince ??= now
+    const here = order.find(m => sees(at, m))
+    if (here && !same(at, end) && !same(at, post.mouth)) {
+      if (await look(ctx, headOf(here))) { hunt.looks = (hunt.looks ?? 0) + 1; if (comes(here)) hunt.draws = (hunt.draws ?? 0) + 1; drawnAt[here.runtimeId] = now; state.lookedAt = now }
+      delete state.blindSince
+      return pending('横穴の外から見えるエンダーマンを見つめて誘います（来たら横穴の奥へ入ります）')
+    }
+    if (now - state.blindSince >= BLIND_MS) {
+      const spot = lookout(getBlock, post, order, sees, state.badSpots ?? [])
+      if (spot) {
+        if (await walk(spot)) return pending(`エンダーマンが見える所（${text(spot)}）へ出て見つめます`)
+        state.badSpots = [...(state.badSpots ?? []), `${spot.x},${spot.y},${spot.z}`].slice(-30)
+      }
+      state.blindSince = now
+    }
+  } else if (target || !order.length) delete state.blindSince
   if (!target) {
     if (off <= IN_M || resting) return goIn(off <= IN_M ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、見つめたエンダーマンが来るのを待ちます')
     return watch('横穴の入口で、見通せる所へエンダーマンが来るのを見張ります', '横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
