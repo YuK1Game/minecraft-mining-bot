@@ -88,6 +88,12 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     }
     return pending(`エンダーマンのいる高さ（${text(to)}）へ${to.y < at.y ? '下り' : '上り'}ます`)
   }
+  // The hunt's own place moves under it: on the way to open ground (pearl-post.js `ground`), and with a new hole made
+  // ready, the quiet is counted from there. Live 2026-12-11 03:04:50 JST, on the way to open ground 21 m off, 「733 秒
+  // …1 体も見えません」 turned the Bot back to the tunnel's exit for 11 s, and the walk to the ground began again.
+  if (ctx.shared?.netherPearlPost?.ground) { level.since = now; return null }
+  const hole = n.pearlPost?.ready ? JSON.stringify(n.pearlPost.cells?.[0] ?? n.pearlPost.mouth ?? null) : null
+  if (hole && level.hole !== hole) { level.hole = hole; level.since = now }
   const moves = level.moves ?? 0
   const free = !(level.restUntil > now) && moves < MOVES
   // Endermen that walk within WALK_M of the Bot on another level cannot come to it, however often they are looked

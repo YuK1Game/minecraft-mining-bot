@@ -43,6 +43,7 @@ const LOW_HEALTH = 12
 const GHAST_M = 48
 const ARCHER_M = 24
 const SHOT_HOLD_MS = 8000
+const CLOSE_M = 8 // under fire, one this near the mouth is still looked at from it
 const BLIND_MS = 60000
 const VIEW_M = 12
 const VIEW_RAYS = 2
@@ -326,7 +327,15 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // Under fire only the end's view is used: nothing is looked at from the mouth.
   const shot = shooter()
   const onWatch = !shot && same(at, post.mouth) && fromMouth
-  const target = onWatch ? fromMouth : fromEnd ?? (shot ? null : fromMouth)
+  // Under fire an enderman close to the mouth on the Bot's level is still looked at from the mouth, a step out and
+  // back: it walks in, and the fight is at the hole. Live 2026-12-11 03:05:36-03:07:00 JST the Bot hid at the end
+  // from two ghasts while an enderman came to 4 m of it on its level; it was in the end's view for 0.1 s and walked
+  // off (43 m by 03:06:56).
+  const health = ctx.runtime.raw?.()?.health
+  const close = shot && !fromEnd && !resting && !(Number.isFinite(health) && health <= LOW_HEALTH)
+    ? order.find(m => far(m.position, center(post.mouth)) <= CLOSE_M && Math.abs(m.position.y - post.mouth.y) < LEVEL_GAP && sees(post.mouth, m)) ?? null
+    : null
+  const target = onWatch ? fromMouth : fromEnd ?? (shot ? close : fromMouth)
   if (!target && shot) return goIn('横穴の奥で、撃ってくる相手から隠れてエンダーマンを待ちます')
   // Endermen about, none on a clear line from the hole for BLIND_MS: a look from a cell near the mouth that sees one,
   // and back into the hole. Live 2026-12-11 01:31-01:39 JST one to three endermen stood 14-41 m off in 21 of 23
@@ -365,4 +374,4 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   return pending('エンダーマンを見つめて誘います（来たら横穴の奥へ入ります）')
 }
 
-module.exports = { step, site, stands, openRays, openGround, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }
+module.exports = { step, site, stands, openRays, openGround, CLOSE_M, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }

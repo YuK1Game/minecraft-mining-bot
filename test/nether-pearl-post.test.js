@@ -296,3 +296,32 @@ test('shut in with no wall to dig a hole in, the Bot goes to the nearest floor w
   const narrow = (x, y, z) => z === 0 && x <= 0 && x >= -30 && (y === 60 || y === 61) ? airB : rockB
   assert.equal(openGround(narrow, { x: 0, y: 60, z: 0 }), null)
 })
+
+test('hidden from a ghast, an enderman close to the mouth on the Bot\'s level is still looked at from the mouth, and the Bot goes back in', async () => {
+  const { CLOSE_M } = require('../src/modes/nether/pearl-post')
+  const actors = []
+  const s = scene({ actors })
+  for (let i = 0; i < 14 && !s.n.pearlPost?.ready; i++) await s.run()
+  actors.push({ runtimeId: '9', entityType: 'minecraft:ghast', alive: true, dimension: 'nether', kind: 'mob', position: { x: -20.5, y: 70, z: 0.5 } })
+  for (let i = 0; i < 3; i++) await s.run()
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
+  const before = s.looks.length
+  // Off the end's line, 5 m from the mouth, on its level.
+  const mob = enderman(1.5, 60, 4.5)
+  actors.push(mob)
+  let out = null
+  for (let i = 0; i < 3 && s.looks.length === before; i++) out = await s.run()
+  assert.equal(s.looks.length, before + 1, s.said.join('\n'))
+  assert.deepEqual(s.cellNow(), { x: 4, y: 60, z: 0 })
+  assert.match(out.reason, /見つめて誘います/)
+  for (let i = 0; i < 2; i++) out = await s.run()
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 }, 'back in after the look')
+  // One farther than CLOSE_M, or on another level, is left while the ghast is about.
+  const t = 1000 + 7000
+  mob.position = { x: 4.5 - CLOSE_M - 3, y: 60, z: 4.5 }
+  for (let i = 0; i < 3; i++) await s.run(t)
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
+  mob.position = { x: 1.5, y: 66, z: 4.5 }
+  for (let i = 0; i < 3; i++) await s.run(t)
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
+})

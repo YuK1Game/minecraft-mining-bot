@@ -165,3 +165,19 @@ test('six moves a stay', async () => {
   assert.equal(await s.run(1000 + 20 * WAIT_MS), null)
   assert.equal(s.hunt.level.to, undefined)
 })
+
+test('on the way to open ground, or with a new hole made ready, the quiet is counted from there', async () => {
+  const s = scene()
+  assert.equal(await s.run(1000), null)
+  // The pearl-post walk to open ground runs: nothing turns the Bot back however long it takes.
+  s.ctx.shared.netherPearlPost = { ground: { x: 1950, y: 64, z: 1830 } }
+  assert.equal(await s.run(1000 + 10 * WAIT_MS), null)
+  delete s.ctx.shared.netherPearlPost.ground
+  assert.equal(await s.run(1000 + 10 * WAIT_MS + 1000), null)
+  assert.equal(s.hunt.level.since, 1000 + 10 * WAIT_MS)
+  // A new hole: counted from its being ready.
+  s.n.pearlPost = { ready: true, cells: [{ x: 1950, y: 64, z: 1830 }] }
+  const t = 1000 + 10 * WAIT_MS + 5000
+  assert.equal(await s.run(t), null)
+  assert.equal(s.hunt.level.since, t)
+})
