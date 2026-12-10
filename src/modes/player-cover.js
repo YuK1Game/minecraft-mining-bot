@@ -112,16 +112,31 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
   // The body's two cells beside the feet on the archer's side (the longer axis toward it), body cell first so the head
   // cell has a block under it. Returns how many blocks were laid.
   // A shooter flying more than FLYER_HIGH over the feet also gets the cell over the head-high one on its side.
-  async function wallUp (feet, archer, lease) {
+  // A placement refused because a hit moved the body (「操作中にプレイヤー位置が30cmを超えて変わりました」) is tried again once
+  // from where the body is now: the wall cells were the old feet's, and 「間にブロックを 0 個」 followed while a ghast's
+  // fireballs took 13.8 → 3.9 (live 2026-12-11 03:10:44-03:10:49 JST, nether (1952, 56, 1818)).
+  const wallOf = (feet, archer) => {
     const dx = archer.position.x - feet.x, dz = archer.position.z - feet.z
     const [sx, sz] = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz) || 1]
     const base = { x: Math.floor(feet.x) + sx, y: Math.floor(feet.y + 0.001), z: Math.floor(feet.z) + sz }
     const wall = [base, { ...base, y: base.y + 1 }]
     if (archer.position.y - feet.y > FLYER_HIGH) wall.push({ ...base, y: base.y + 2 })
-    let laid = 0
-    for (const cell of wall) {
+    return wall
+  }
+  async function wallUp (feet, archer, lease) {
+    let wall = wallOf(feet, archer), laid = 0, again = true
+    for (let i = 0; i < wall.length; i++) {
       if (disposed() || lease.lost()) break
-      try { if (await place(cell, lease) === true) laid++ } catch { /* the next cell is tried */ }
+      let ok = false
+      try { ok = await place(wall[i], lease) === true } catch { ok = false }
+      if (ok) { laid++; continue }
+      const now = again ? view() : null
+      if (!now) continue
+      const moved = Math.hypot(now.feet.x - feet.x, now.feet.z - feet.z) >= 0.3 || Math.abs(now.feet.y - feet.y) >= 0.5
+      if (!moved) continue
+      again = false
+      const shooter = now.within.find(actor => actor.runtimeId === archer.runtimeId) ?? archer
+      wall = wallOf(now.feet, shooter); feet = now.feet; i = -1; laid = 0
     }
     return laid
   }

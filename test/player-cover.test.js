@@ -218,3 +218,30 @@ test('it stands down while the Bot is in or walking into its pit by the blazes\'
   stale.shared.netherBlazePost = { inside: { at: stale.now() - 4000 } }
   assert.equal(await stale.cover.tick(), true)
 })
+
+// Live 2026-12-11 03:10:44-03:10:49 JST, nether (1952, 56, 1818): the first cover block was refused because a
+// fireball moved the body 0.4 m; the wall cells were the old feet's and 「間にブロックを 0 個」 followed.
+test('a wall block refused after a hit moved the body is laid again from the new feet', async () => {
+  const laid = new Set()
+  const flat = terrain({ wall: false })
+  const getBlock = (x, y, z) => laid.has(`${x},${y},${z}`) ? { known: true, name: 'minecraft:cobblestone', boundingBox: 'block' } : flat(x, y, z)
+  let time = 100000
+  const logs = [], placed = [], at = { ...eye }
+  const shared = { playerWanted: true, recentDamageNoPrimary: { at: time - 1000 } }
+  const sleep = async ms => { time += ms }
+  let first = true
+  const cover = createPlayerCover({
+    getMode: () => 'player', shared, log: text => logs.push(text), now: () => time, sleep, owner: createControlOwner({ shared, now: () => time, fight: () => null, sleep }),
+    agent: { running: () => false, stop () {} },
+    getState: () => ({ health: 9, position: at, inventory: { items: [{ name: 'minecraft:stone_sword', count: 1 }, { name: 'minecraft:cobblestone', count: 20 }] } }),
+    hostiles: () => [skeleton(-10.5, 0.5)], ...real(getBlock),
+    walk: async () => assert.fail('no walk'),
+    place: async cell => {
+      if (first) { first = false; at.z += 1; return false }
+      placed.push(cell); laid.add(`${cell.x},${cell.y},${cell.z}`); return true
+    }
+  })
+  assert.equal(await cover.tick(), true)
+  assert.deepEqual(placed, [{ x: -1, y: 64, z: 1 }, { x: -1, y: 65, z: 1 }])
+  assert.match(logs.at(-1), /間にブロックを 2 個置きました（射線が切れました）/)
+})
