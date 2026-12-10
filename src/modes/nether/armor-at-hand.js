@@ -46,16 +46,30 @@ function pieces (shared, feet, worn = [], carried = []) {
   if (!feet || !shared?.playerHouse?.origin) return []
   const have = covered(worn, carried), out = []
   const home = (name, count) => storedItems(shared, name, feet, count, { maxHomeDistance: FAR_M, minCount: count }).some(entry => entry.home)
-  // Material named for one slot is not named again for the next: one chest's ten leather are not two pieces of seven.
-  const spent = {}
+  // Material is counted over all the home's chests together (they stand in one room: the supply takes from one after
+  // another), each large chest once though the index lists it under both its halves. Live 2026-12-10 13:13 JST the
+  // Bot left for the nether with no armour at all while the home held leather 2, 3, 2, 2 and 2 in five chests: no
+  // one chest made a piece. A slot's material is taken off the pool before the next slot is named.
+  const pool = {}
+  const stock = material => {
+    if (pool[material] != null) return pool[material]
+    const counted = []
+    for (const entry of storedItems(shared, material, feet, 1, { maxHomeDistance: FAR_M, minCount: 1 })) {
+      if (!entry.home) continue
+      if (counted.some(o => o.pos.y === entry.pos.y && Math.abs(o.pos.x - entry.pos.x) + Math.abs(o.pos.z - entry.pos.z) === 1 && o.count === entry.count)) continue
+      counted.push(entry)
+    }
+    return (pool[material] = carriedOf(carried, material) + counted.reduce((sum, entry) => sum + entry.count, 0))
+  }
   for (const slot of SLOTS) {
     if (have.has(slot)) continue
     const ready = READY.find(kind => home(`${kind}_${slot}`, 1))
     if (ready) { out.push({ slot, take: `${ready}_${slot}`, count: 1, make: null, points: POINTS[ready][slot] }); continue }
     for (const [kind, material] of MADE) {
-      if (spent[material]) continue
-      const held = carriedOf(carried, material)
-      if (held >= COST[slot] || home(material, COST[slot] - held)) { spent[material] = true; out.push({ slot, take: material, count: COST[slot], make: `${kind}_${slot}`, points: POINTS[kind][slot] }); break }
+      if (stock(material) < COST[slot]) continue
+      pool[material] -= COST[slot]
+      out.push({ slot, take: material, count: COST[slot], make: `${kind}_${slot}`, points: POINTS[kind][slot] })
+      break
     }
   }
   return out
