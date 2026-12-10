@@ -179,6 +179,8 @@ async function finishTree (ctx, { now = Date.now, sleep = ms => new Promise(reso
   if (!feet || ctx.cancelled()) return null
   // The tree is over: what was dug to get under it goes back first (one try), then the record goes.
   const leave = async (text, down = false) => {
+    // What fell beside the trunk and was not walked into (a trunk in shallow water) is picked up first (tree-drops.js).
+    if (down && !tree.dropsPicked) { tree.dropsPicked = true; await require('./tree-drops').pickTreeDrops(ctx, tree); if (ctx.cancelled()) return WORKING }
     if (tree.dug?.length) { await refill(ctx, tree); if (ctx.cancelled()) return WORKING }
     ctx.log?.(`プレイヤーモード: ${text}`)
     delete shared.playerTree
