@@ -400,6 +400,27 @@ async function enterMine(ctx,branch){
       return results.partial('MINE_ENTRY_APPROACHING', { detail: '採掘場の入口の床を置き直すため、そばへ来ました。' })
     }
   }
+  // The entrance's body filled (dirt over a reused mine's stand: (15360, 96..97, 11460) under a torch, every walk
+  // 「No safe route found」, live 2026-12-11 00:23-00:27 JST): the filled cells are dug from beside, head first.
+  if (!entranceKnown() && solid(at(ctx, floorCell))) {
+    const body = [{ ...cell, y: cell.y + 1 }, cell].filter(p => !open(at(ctx, p)))
+    if (body.length && body.every(p => solid(at(ctx, p)))) {
+      const reach = (feet, p) => feet ? Math.hypot(feet.x - (p.x + 0.5), feet.y + 1.62 - (p.y + 0.5), feet.z - (p.z + 0.5)) : Infinity
+      for (const p of body) {
+        if (reach(ctx.getFeet(), p) > 4.5 && typeof ctx.hands?.approach === 'function') {
+          await ctx.hands.approach({ x: p.x + 0.5, y: cell.y, z: p.z + 0.5 }, 2)
+          if (!live(ctx, before)) return stopped()
+        }
+        if (reach(ctx.getFeet(), p) > 4.5) return noRoute(`採掘場の入口をふさぐ ${String(at(ctx, p)?.name ?? '').replace('minecraft:', '')} のそばへ行けません。`)
+        const name = String(at(ctx, p)?.name ?? '').replace('minecraft:', '')
+        const dug = await digCell(ctx, branch, p, 'mine_entry_clear')
+        if (!live(ctx, before)) return stopped()
+        if (!received(dug)) return dug
+        ctx.log?.(`採掘場: 入口の立つ場所 (${p.x}, ${p.y}, ${p.z}) をふさいでいた ${name} を掘りました`)
+      }
+      if (entranceKnown()) return walkCell(ctx, branch, to, 'mine_entry')
+    }
+  }
   if (!entranceKnown()) return noRoute('採掘場の入口の床と頭上を再確認します。')
   const hands = { ...ctx.hands, block: shaftHiddenBlock(ctx.hands.block, shaft) }
   const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })

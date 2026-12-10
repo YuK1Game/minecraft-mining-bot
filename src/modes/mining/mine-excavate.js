@@ -33,7 +33,9 @@ function inspectDig (ctx, target, branch = null, kind = null) {
     !block.extra?.length && sealsNothing(ctx, branch.plan, target, branch.vein?.opened ?? [])
   // A fill block over the way out of a worn shaft top (cobblestone at (15360, 75, 11502), live 2026-12-07 14:54 JST).
   const headFill = kind === 'shaft_head' && FILL_BLOCKS.includes(block.name)
-  if (block.protected || block.protectionSource || !owned && !lift && !headFill && !isMineNaturalBlock(block) && !clearEntryPlant && !clearMineGravel || wet(block)) return { code: 'MINE_PROTECTED_OR_UNSAFE', target }
+  // A fill or soil block over the mine entrance's own stand (mine-route.js enterMine), never a protected one.
+  const entryFill = kind === 'mine_entry_clear' && block.boundingBox === 'block' && (FILL_BLOCKS.includes(block.name) || /(?:^|:)(?:dirt|coarse_dirt|grass_block|podzol|rooted_dirt|mud|cobblestone|stone|andesite|diorite|granite|gravel|sand)$/.test(block.name ?? ''))
+  if (block.protected || block.protectionSource || !owned && !lift && !headFill && !entryFill && !isMineNaturalBlock(block) && !clearEntryPlant && !clearMineGravel || wet(block)) return { code: 'MINE_PROTECTED_OR_UNSAFE', target }
   const neighbours = SIDES.map(([x,y,z]) => cell(target,x,y,z))
   const unknown = neighbours.filter(p => at(ctx, p)?.known !== true)
   if (unknown.length) return { unknown }
