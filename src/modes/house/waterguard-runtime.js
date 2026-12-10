@@ -475,6 +475,7 @@ async function runWaterguard (ctx, options = {}) {
           : waiting('拠点の中央へ移る道を確認しています。まだ届いていない地盤を受信できません。', 'WATERGUARD_SITE_LOOK_UNREACHED'))
       }
     }
+    if (require('./site-block-rest').siteBlockRest(state, prep, Date.now(), ctx.log)) return null
     return result(waiting('拠点の地盤を確認しています。未受信・既存ブロックには施工しません。', prep.code))
   }
   // A curb (waterguard-site.js) whose stand was not reached three times holds only the watering of its own wall for ten

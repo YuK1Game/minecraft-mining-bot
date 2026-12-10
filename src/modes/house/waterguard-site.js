@@ -43,7 +43,7 @@ function ground (b) {
   if (!dry(b) || b.boundingBox !== 'block' || !(TERRAIN.test(b.name ?? '') || levellable(b) && !isGravityName(b.name ?? '')) || b.protected || b.protectionSource) return false
   return fullBlock(b)
 }
-const MAX_CUT = 4, MAX_FILL = 3, WATER_REACH = 16, DEEPER = 4
+const MAX_CUT = 4, MAX_FILL = 3, WATER_REACH = 16, DEEPER = 8
 const tagged = origin => origin?.blueprint === ID
 const overlaps = (a, b, margin = 2) => a.x - 1 <= b.maxX + margin && a.x + 18 >= b.minX - margin && a.z - 1 <= b.maxZ + margin && a.z + 17 >= b.minZ - margin
 
