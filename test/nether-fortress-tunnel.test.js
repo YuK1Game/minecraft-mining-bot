@@ -383,3 +383,16 @@ test('stairs down do not take the floor of their own upper steps or of the tunne
   assert.equal(standsOn({ x: 5, y: 69, z: 5 }, null, new Set(['5,70,5'])), false)
   assert.equal(standsOn({ x: 5, y: 69, z: 5 }, { p: { x: 6, y: 69, z: 5 }, from: { p: { x: 5, y: 70, z: 5 }, from: null } }, null), true)
 })
+
+// Live 2026-12-10 13:47 JST: by a bastion's wall the tunnel dug a gilded blackstone (piglins anger at it).
+test('gilded blackstone is not dug: the step is turned as for a block no pickaxe takes', async () => {
+  const w = world({ '0,73,0': air, '0,74,0': air })
+  const gilded = { known: true, boundingBox: 'block', name: 'minecraft:gilded_blackstone', extra: [] }
+  const getBlock = (x, y, z) => { const b = w.getBlock(x, y, z); return b?.boundingBox === 'block' && x === 1 ? gilded : b }
+  const mined = []
+  const ctx = { getBlock, log () {}, hands: { ...hands(w), mine: async p => { mined.push(p); return true } } }
+  const nether = {}, opts = { pending, walk: async () => true, recordStep: () => {} }
+  const out = await tunnelStep(ctx, nether, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts)
+  assert.match(out.reason, /ピグリンを怒らせるブロックを避けて地下通路の向きを変えます（1, 7\d, 0 gilded_blackstone）/)
+  assert.equal(mined.some(p => p.x === 1), false, 'no gilded cell is dug')
+})

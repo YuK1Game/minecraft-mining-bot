@@ -299,6 +299,13 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
     // The pickaxe is taken in hand before the check, as every other dig does (player-climb.js, player-pit.js): checked
     // with the bow still held after a ghast, each cell answered 「適切なツルハシの装備を確認できません」 and the tunnel
     // turned at the gate until a fire and a fall killed the Bot (live 2026-12-08 07:07:40-07:07:57 JST, (1935, 73, 1456)).
+    // Gilded blackstone and gold blocks are a bastion's: breaking one angers every piglin that sees it. With no armour
+    // worn the tunnel dug one by a bastion's wall (live 2026-12-10 13:47 JST, gilded_blackstone 1 in the bag). The
+    // step is turned as for a block no pickaxe takes.
+    if (PIGLIN_GOLD.test(getBlock(p.x, p.y, p.z)?.name ?? '')) {
+      block(plan, next, t)
+      return pending(`ピグリンを怒らせるブロックを避けて地下通路の向きを変えます（${p.x}, ${p.y}, ${p.z} ${String(getBlock(p.x, p.y, p.z)?.name).replace(/^minecraft:/, '')}）`)
+    }
     if (ctx.hands.canMine && !ctx.hands.canMine(p) && !(await ctx.hands.pick(p) && ctx.hands.canMine(p))) {
       const why = String(ctx.hands.reason?.(p) ?? '').slice(0, 60)
       // A hand not yet holding the pickaxe is the Bot's state, not the cell's: the fights by the gate took the hand
@@ -371,6 +378,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
 }
 
 const TOOL_STATE = /ツルハシ|道具|装備|TOOL_|手に持/
+const PIGLIN_GOLD = /^minecraft:(?:gilded_blackstone|gold_block|raw_gold_block)$/
 const BAG_FULL = /持ち物が満杯/
 // The dig's answers about the Bot itself, not the cell (actions/mining.js).
 const BODY_STATE = /静止していること|体力を確認|持ち物の一覧|位置取得|足元は掘れません|ACTION_BUSY/
