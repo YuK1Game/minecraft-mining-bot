@@ -10,7 +10,7 @@ const { planWaterExitSteps, createWaterExitStepper } = require('./water-exit')
 const { planLowStepDown } = require('./low-step-down')
 const { settledInWater } = require('./water-settle')
 const { originDoorEscape } = require('./origin-door-escape')
-const { originFireEscape } = require('./origin-fire-escape')
+const { originFireEscape, originFirePatch, sliceWithPatch } = require('./origin-fire-escape')
 
 const HALF_WIDTH = 0.3
 const HEIGHT = 1.8
@@ -61,11 +61,13 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
   if (physics.capabilities.version !== version) throw new Error('Navigation physics version mismatch')
   if (allowWater && physics.capabilities.water === 'disabled') throw new Error('Water navigation requires explicit water prediction')
 
-  let planGeometry = null
+  let planGeometry = null, firePatch = null
   function geometryBlockAt (position) {
     if (!planGeometry) return physics.blockAt(position)
     const x = Math.floor(position.x), y = Math.floor(position.y), z = Math.floor(position.z)
-    return planGeometry.read(x, y, z, () => physics.blockAt(position))
+    const block = planGeometry.read(x, y, z, () => physics.blockAt(position))
+    // The burning patch the body stands in is open ground for this plan only (origin-fire-escape.js originFirePatch).
+    return firePatch?.has(`${x},${y},${z}`) && !block.shapes?.length ? { ...block, name: 'minecraft:air' } : block
   }
   const keptGeometry = createTerrainCache(world)
   function plan (initialState, target, options) {
@@ -87,6 +89,11 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     return { ready: false, code: 'NAVIGATION_TIME_LIMIT', reason: asynchronous ? 'The trusted asynchronous planning time limit was reached' : 'The trusted planning time limit was reached', waypoints: [], unknownFrontier: [], predictionOnly: true, serverConfirmed: false, ...(planningDistanceLimit > 24 ? { planningOnly: true } : {}) }
   }
   function * planCore (initialState, target, options, control = null) {
+    const patch = originFirePatch({ origin: initialState?.position, target, blockAt: geometryBlockAt, HALF_WIDTH, HEIGHT, EPSILON })
+    const inner = planCoreUnpatched(initialState, target, options, control)
+    return patch ? yield * sliceWithPatch(inner, patch, value => { const was = firePatch; firePatch = value; return was }) : yield * inner
+  }
+  function * planCoreUnpatched (initialState, target, options, control = null) {
     const route = yield * planWithoutCache(initialState, target, options, control)
     if (planningDistanceLimit > 24) route.planningOnly = true
     const first = route.waypoints?.[0]
