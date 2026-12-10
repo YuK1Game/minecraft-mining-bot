@@ -4,7 +4,7 @@
 // stairs three high, no kill, no pearl in sixty minutes.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { step, site, stands, DEPTH, IN_M, TRIES, REST_MS } = require('../src/modes/nether/pearl-post')
+const { step, site, stands, DEPTH, IN_M, DRAW_MS, TRIES, REST_MS } = require('../src/modes/nether/pearl-post')
 
 const rock = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
 const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
@@ -81,19 +81,27 @@ test('an enderman far off is looked at from where its head is seen; when it come
   for (let i = 0; i < 4 && s.looks.length < 2; i++) out = await s.run()
   assert.deepEqual(s.cellNow(), { x: 4, y: 60, z: 0 })
   assert.match(out.reason, /見つめて誘います/)
-  // It comes: nearer than IN_M the Bot goes to the end of the hole and waits.
+  // It comes: nearer than IN_M and just looked at, the Bot goes to the end of the hole and waits.
   mob.position = { x: -1.5, y: 60, z: 4.5 }
   assert.ok(Math.hypot(6, 4) < IN_M)
   for (let i = 0; i < 3; i++) out = await s.run()
   assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
   assert.match(out.reason, /入口へ来るのを待ちます/)
   assert.equal(s.strikes.length, 0)
-  // One that walks by on the line of the hole, nearer than IN_M and never looked at, is looked at from the end.
+  // Still there DRAW_MS later: it is only walking by. Looked at again, from the mouth (the end does not see it),
+  // and the Bot is back at the end.
   const before = s.looks.length
-  mob.position = { x: -1.5, y: 60, z: 0.5 }
-  out = await s.run()
+  for (let i = 0; i < 3 && s.looks.length === before; i++) out = await s.run(1000 + DRAW_MS)
+  assert.equal(s.looks.length, before + 1)
+  assert.deepEqual(s.cellNow(), { x: 4, y: 60, z: 0 })
+  for (let i = 0; i < 3; i++) out = await s.run(1000 + DRAW_MS + 500)
   assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
   assert.equal(s.looks.length, before + 1)
+  // On the line of the hole the end itself looks.
+  mob.position = { x: -1.5, y: 60, z: 0.5 }
+  out = await s.run(1000 + 2 * DRAW_MS + 500)
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
+  assert.equal(s.looks.length, before + 2)
   assert.match(out.reason, /見つめて誘います/)
   // At the mouth it is in the sword's reach from the end.
   mob.position = { x: 4.5, y: 60, z: 0.5 }

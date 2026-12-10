@@ -43,6 +43,7 @@ const CORE_APART = 3 // chunk columns between two places
 const OTHER_BIOMES = [8, 178, 179, 181] // nether wastes, soul sand valley, crimson forest, basalt deltas
 const TALLY_MS = 20000
 const HUNT_V = 2
+const PICK_CELLS = 64 // the rock a stay at the forest opens: holes, and the ways between levels
 const PEARL = 'minecraft:ender_pearl'
 
 const pearlsHeld = ctx => held(ctx, PEARL) + held(ctx, 'minecraft:ender_eye')
@@ -226,6 +227,11 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   hunt.arrived.seen = now()
   if ((hunt.sinceGain ?? 0) + now() - hunt.arrived.at > HUNT_MS) return giveUp(ctx, n, `${Math.round(HUNT_MS / 60000)} 分パールが増えません`, now())
   tally(ctx, n, hunt, at, have, target, now())
+  // The hole and the way to the endermen's level are dug: with the uses for rock nearly gone a stone pickaxe is made
+  // here from the bag, as the tunnel does on its way (tunnel-picks.js). Live 2026-12-10 10:20:58 JST the bag's last
+  // stone pickaxe was gone at the forest, the dig was refused six times, cobblestone 57 and sticks 2 were carried.
+  const picks = await require('./tunnel-picks').makePicks(ctx, n.fortressTunnel, { toOpen: PICK_CELLS, pending, now: now() })
+  if (picks) return picks
   // Endermen seen only above or below the feet: to their level first (hunt-level.js).
   const moved = await require('./hunt-level').step(ctx, n, at, hunt, { pending, now: now(), alive: () => live(ctx) })
   if (moved) return moved

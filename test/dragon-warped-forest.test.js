@@ -92,6 +92,25 @@ test('at the forest an enderman is drawn by the look and struck when it is close
   assert.equal(n.returning, 'pearls')
 })
 
+test('at the forest a stone pickaxe is made from the bag when the uses for rock are nearly gone', async () => {
+  const { ctx, n, items, lines } = fixture({ cargo: { stick: 2, crafting_table: 1 } })
+  items.push({ name: 'minecraft:diamond_pickaxe', count: 1, slot: 20, durabilityKnown: true, durabilityRemaining: 122 })
+  items.push({ name: 'minecraft:stone_sword', count: 1, slot: 19, durabilityKnown: true, durabilityRemaining: 100 })
+  const asked = []
+  ctx.supplies.acquire = async (name, count) => { asked.push([name, count]); items.push({ name: 'minecraft:stone_pickaxe', count: 1, slot: 21, durabilityKnown: true, durabilityRemaining: 131 }); return { done: false, reason: '作りました' } }
+  n.warped = { x: 2104, z: 1480, d: 174 }
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 2104, z: 1480 }, done: true, dug: [], refused: [], lastAt: { x: 2100, y: 60, z: 1500 } }
+  const out = await stepPearlHunt(ctx, n, { target: 14, now: () => 1000 })
+  assert.deepEqual(asked, [['stone_pickaxe', 1]])
+  assert.match(out.reason, /石のツルハシを作っています/)
+  assert.match(lines.join('\n'), /岩に使えるツルハシの残りが 0 回のため、持っている丸石と棒で石のツルハシをここで作ります/)
+  // With the pickaxe in the bag the hunt goes on.
+  await stepPearlHunt(ctx, n, { target: 14, now: () => 2000 })
+  const next = await stepPearlHunt(ctx, n, { target: 14, now: () => 3000 })
+  assert.equal(asked.length, 1)
+  assert.doesNotMatch(next.reason, /ツルハシ/)
+})
+
 test('forty-five minutes at the forest with no pearl ends the trip, not the hunt; four such trips close the forest for three hours', async () => {
   const { ctx, n, lines } = fixture()
   n.warped = { x: 2104, z: 1480, d: 174 }

@@ -9,19 +9,30 @@
 // not climb a wall.
 //
 // So where the Bot stands is judged by the endermen it sees: with every one of them GAP or more above or below the
-// feet for WAIT_MS, the Bot goes to the cell the nearest one stood on, by the route that digs, stacks and lays a
-// floor (place-approach.js, a hop at a time, which keeps off lava and rests by its own count), and the hole is
-// chosen again from there (pearl-post.js looks from the feet). MOVES such moves a stay; a way that place-approach
-// gives up rests the rule REST_MS and the hunt goes on from where the Bot is.
+// feet for the wait, the Bot goes to a cell one of them stood on, by the route that digs, stacks and lays a floor
+// (place-approach.js, a hop at a time, which keeps off lava and rests by its own count), and the hole is chosen
+// again from there (pearl-post.js looks from the feet). A way that place-approach gives up rests the rule REST_MS
+// and the hunt goes on from where the Bot is.
+//
+// Which level: the first rule took the nearest enderman of the moment, and the Bot followed single wanderers up
+// (live 10:16-10:21 JST: from Y73 to Y102, Y110 and on toward one at Y128, which is the top of the nether's roof,
+// where endermen land by their own jumps and nothing is to be had; the many below, 9 to 37 under the ledge, were
+// left). So every sighting is kept SEEN_MS (one an enderman each NOTE_MS, none from ROOF_Y up), and the place is
+// the newest sighting of the level seen most (sightings within GAP of it), with MIN_SEEN of them at least. The
+// wait grows with each move of the stay (WAIT_MS, twice, three times…), MOVES of them at most.
 const { approach } = require('./place-approach')
 
 const GAP = 4
 const WAIT_MS = 60000
-const SEEN_MS = 3 * 60000
-const RANGE = 48
+const SEEN_MS = 5 * 60000
+const NOTE_MS = 10000
+const MIN_SEEN = 3
+const ROOF_Y = 123 // the nether's roof is bedrock to Y127; an enderman over it stands on the roof
+const RANGE = 64
+const ON_M = 32 // one on the Bot's level this near is one the look can draw
 const AT_M = 4
 const LEVEL_M = 8 // on its level and this near on the flat counts as there
-const MOVES = 3
+const MOVES = 6
 const REST_MS = 5 * 60000
 
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
@@ -42,13 +53,21 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   const level = hunt.level ??= { since: now, swings: hunt.swings ?? 0 }
   const feet = ctx.getFeet()
   const mobs = endermen(ctx, feet)
-  const onLevel = mobs.find(m => Math.abs(m.position.y - feet.y) < GAP) ?? null
+  const onLevel = mobs.find(m => Math.abs(m.position.y - feet.y) < GAP && far(m.position, feet) <= ON_M) ?? null
+  // Every sighting counts, whatever the Bot does next.
+  const list = level.seen = (Array.isArray(level.seen) ? level.seen : []).filter(o => now - o.at <= SEEN_MS)
+  for (const m of mobs) {
+    if (m.position.y >= ROOF_Y || list.some(o => o.id === m.runtimeId && now - o.at < NOTE_MS)) continue
+    list.push({ ...cellOf(m.position), id: m.runtimeId, at: now })
+  }
+  if (list.length > 90) list.splice(0, list.length - 90)
+  // A place of the older rule on the roof is no place.
+  if (level.to?.y >= ROOF_Y) { delete level.to; level.since = now }
   if (level.to) {
     const to = level.to
     const there = far(at, to) <= AT_M || Math.abs(at.y - to.y) <= 2 && flat(at, to) <= LEVEL_M || onLevel && far(onLevel.position, feet) <= 12
     if (there) {
       delete level.to
-      delete level.seen
       level.since = now
       level.moves = (level.moves ?? 0) + 1
       delete n.pearlPost
@@ -58,7 +77,6 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     const hop = await approach(ctx, at, to, { name: 'エンダーマンのいる高さ', alive, now, build, upTo: AT_M })
     if (hop === null) {
       delete level.to
-      delete level.seen
       level.since = now
       level.restUntil = now + REST_MS
       ctx.log?.(`プレイヤーモード: エンダーマンのいる高さ（${text(to)}）へ行く道がないため、${Math.round(REST_MS / 60000)} 分は今いる所（足 ${text(at)}）で誘います`)
@@ -70,17 +88,27 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   if (onLevel || (hunt.swings ?? 0) > (level.swings ?? 0)) {
     level.since = now
     level.swings = hunt.swings ?? 0
-    delete level.seen
     return null
   }
-  if (mobs[0]) level.seen = { ...cellOf(mobs[0].position), at: now }
-  const seen = level.seen
-  if (!seen || now - seen.at > SEEN_MS || now - level.since < WAIT_MS) return null
-  if (level.restUntil > now || (level.moves ?? 0) >= MOVES) return null
+  const moves = level.moves ?? 0
+  if (now - level.since < WAIT_MS * (moves + 1) || level.restUntil > now || moves >= MOVES) return null
+  const seen = best(list, at)
+  if (!seen) return null
   level.to = { x: seen.x, y: seen.y, z: seen.z }
   delete n.pearlPost
-  ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、エンダーマンが ${Math.abs(seen.y - at.y)} 段${seen.y < at.y ? '下' : '上'}の高さにしかいません（足 ${text(at)}・見えた場所 ${text(level.to)}）。見つめても登ってこないため、同じ高さへ${seen.y < at.y ? '下り' : '上り'}ます`)
+  ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、同じ高さにエンダーマンが来ません（足 ${text(at)}）。この ${Math.round(SEEN_MS / 60000)} 分でいちばん多く見えた高さ（${text(level.to)}・${Math.abs(seen.y - at.y)} 段${seen.y < at.y ? '下' : '上'}・見えた回数 ${seen.count}/${list.length}）へ${seen.y < at.y ? '下り' : '上り'}ます（この場所で ${moves + 1}/${MOVES} 回目）`)
   return pending(`エンダーマンのいる高さ（${text(level.to)}）へ${seen.y < at.y ? '下り' : '上り'}ます`)
 }
 
-module.exports = { step, GAP, WAIT_MS, SEEN_MS, RANGE, AT_M, LEVEL_M, MOVES, REST_MS }
+// The newest sighting of the level seen most among those off the Bot's own level, or null with fewer than MIN_SEEN.
+function best (list, at) {
+  let out = null
+  for (const s of list) {
+    if (Math.abs(s.y - at.y) < GAP) continue
+    const count = list.filter(o => Math.abs(o.y - s.y) < GAP).length
+    if (count >= MIN_SEEN && (!out || count > out.count || count === out.count && s.at > out.at)) out = { ...s, count }
+  }
+  return out
+}
+
+module.exports = { step, best, GAP, WAIT_MS, SEEN_MS, NOTE_MS, MIN_SEEN, ROOF_Y, RANGE, AT_M, LEVEL_M, MOVES, REST_MS }

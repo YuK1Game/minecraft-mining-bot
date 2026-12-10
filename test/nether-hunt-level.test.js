@@ -3,7 +3,7 @@
 // in its hole on a ledge at (1929, 73, 1812), the endermen walked 9 and 21 blocks below, four looks brought none up.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { step, GAP, WAIT_MS, SEEN_MS, MOVES, REST_MS } = require('../src/modes/nether/hunt-level')
+const { step, best, GAP, WAIT_MS, SEEN_MS, NOTE_MS, MIN_SEEN, ROOF_Y, MOVES, REST_MS } = require('../src/modes/nether/hunt-level')
 
 const pending = reason => ({ done: false, reason })
 const enderman = (x, y, z) => ({ runtimeId: '7', entityType: 'minecraft:enderman', alive: true, dimension: 'nether', kind: 'mob', position: { x, y, z } })
@@ -29,15 +29,22 @@ function scene ({ feet = { x: 1929.5, y: 73, z: 1812.5 }, actors = [], hops = []
   return { ctx, n, hunt, run, said, asked, actors, cellNow }
 }
 
+// The wait, with a sighting noted every NOTE_MS as the hunt's steps do.
+async function wait (s, from, ms) {
+  let out = null
+  for (let t = from; t < from + ms && !out; t += NOTE_MS) out = await s.run(t)
+  return out
+}
+
 test('endermen seen only nine blocks below for a minute: the Bot goes to the cell one stood on, and the hole is chosen again there', async () => {
   const s = scene({ actors: [enderman(1935.5, 64, 1815.5)], hops: [{ x: 1932, y: 68, z: 1813 }, { x: 1934, y: 64, z: 1815 }] })
-  assert.equal(await s.run(1000), null)
+  assert.equal(await wait(s, 1000, WAIT_MS), null)
   assert.equal(await s.run(1000 + WAIT_MS - 1), null)
   assert.ok(s.n.pearlPost, 'the hole serves while the wait runs')
   const go = await s.run(1000 + WAIT_MS)
   assert.match(go.reason, /エンダーマンのいる高さ（1935, 64, 1815）へ下ります/)
   assert.equal(s.n.pearlPost, undefined)
-  assert.match(s.said.at(-1), /9 段下の高さにしかいません/)
+  assert.match(s.said.at(-1), /いちばん多く見えた高さ（1935, 64, 1815・9 段下・見えた回数 7\/7）へ下ります（この場所で 1\/6 回目）/)
   // A hop at a time; there when within reach of the place.
   assert.match((await s.run(1000 + WAIT_MS + 3000)).reason, /下ります/)
   assert.deepEqual(s.cellNow(), { x: 1932, y: 68, z: 1813 })
@@ -61,15 +68,42 @@ test('an enderman on the Bot\'s own level, or a swing made, and the place serves
   s.actors.shift()
   s.hunt.swings = 1
   assert.equal(await s.run(1000 + 6 * WAIT_MS), null)
-  assert.equal(await s.run(1000 + 6 * WAIT_MS + WAIT_MS - 1), null)
+  assert.equal(await wait(s, 1000 + 6 * WAIT_MS + NOTE_MS, WAIT_MS - 2 * NOTE_MS), null)
   assert.match((await s.run(1000 + 7 * WAIT_MS)).reason, /へ下ります/)
+})
+
+test('the level seen most is the place, not the nearest of the moment; one on the roof is no place', async () => {
+  // Live 10:16-10:21 JST: single wanderers above drew the Bot from Y73 to Y110 and toward Y128.
+  const low = enderman(1935.5, 64, 1815.5), high = { ...enderman(1925.5, 104, 1814.5), runtimeId: '8' }, roof = { ...enderman(1929.5, ROOF_Y + 5, 1812.5), runtimeId: '9' }
+  const s = scene({ actors: [low, roof] })
+  assert.equal(await wait(s, 1000, WAIT_MS - NOTE_MS), null)
+  // The high one is nearer and newer, and seen once.
+  s.actors.push(high)
+  const go = await s.run(1000 + WAIT_MS)
+  assert.match(go.reason, /（1935, 64, 1815）へ下ります/)
+  assert.equal(s.hunt.level.seen.some(o => o.y >= ROOF_Y), false)
+  // Fewer than MIN_SEEN sightings of any level: no move.
+  const few = [{ x: 0, y: 50, z: 0, at: 1 }, { x: 0, y: 90, z: 0, at: 2 }]
+  assert.equal(best(few, { x: 0, y: 73, z: 0 }), null)
+  assert.equal(MIN_SEEN, 3)
+  // Sightings on the Bot's own level are not a place to go to.
+  assert.equal(best([1, 2, 3].map(at => ({ x: 0, y: 74, z: 0, at })), { x: 0, y: 73, z: 0 }), null)
+})
+
+test('the wait grows with each move of the stay', async () => {
+  const s = scene({ actors: [enderman(1935.5, 64, 1815.5)] })
+  await s.run(1000)
+  s.hunt.level.moves = 2
+  assert.equal(await wait(s, 1000 + NOTE_MS, 3 * WAIT_MS - 2 * NOTE_MS), null)
+  assert.match((await s.run(1000 + 3 * WAIT_MS)).reason, /へ下ります/)
+  assert.match(s.said.at(-1), /この場所で 3\/6 回目/)
 })
 
 test('one seen long ago is no place to go to, and none seen at all keeps the Bot where it is', async () => {
   const s = scene({ actors: [enderman(1935.5, 64, 1815.5)] })
-  assert.equal(await s.run(1000), null)
+  assert.equal(await wait(s, 1000, WAIT_MS - NOTE_MS), null)
   s.actors.length = 0
-  assert.equal(await s.run(1000 + SEEN_MS + 1), null)
+  assert.equal(await s.run(1000 + WAIT_MS + SEEN_MS + 1), null)
   assert.equal(s.hunt.level.to, undefined)
   const none = scene()
   assert.equal(await none.run(1000), null)
@@ -78,7 +112,7 @@ test('one seen long ago is no place to go to, and none seen at all keeps the Bot
 
 test('a way the route walk gives up rests the rule five minutes and the hunt goes on from where the Bot is', async () => {
   const s = scene({ actors: [enderman(1935.5, 64, 1815.5)] })
-  await s.run(1000)
+  await wait(s, 1000, WAIT_MS - NOTE_MS)
   let now = 1000 + WAIT_MS
   assert.match((await s.run(now)).reason, /へ下ります/)
   // Hops that go nowhere: three, a rest of a minute, three times, then left (place-approach.js).
@@ -91,10 +125,10 @@ test('a way the route walk gives up rests the rule five minutes and the hunt goe
   assert.ok(s.hunt.level.restUntil > now)
 })
 
-test('three moves a stay', async () => {
+test('six moves a stay', async () => {
   const s = scene({ actors: [enderman(1935.5, 64, 1815.5)] })
-  await s.run(1000)
+  await wait(s, 1000, WAIT_MS)
   s.hunt.level.moves = MOVES
-  assert.equal(await s.run(1000 + 2 * WAIT_MS), null)
+  assert.equal(await s.run(1000 + 20 * WAIT_MS), null)
   assert.equal(s.hunt.level.to, undefined)
 })

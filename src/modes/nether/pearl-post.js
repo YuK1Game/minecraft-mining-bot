@@ -26,6 +26,7 @@ const { checkStep, isAir } = require('./tunnel-cells')
 const DEPTH = 2
 const SEARCH_M = 10
 const IN_M = 10
+const DRAW_MS = 6000 // a look draws for this long; then one still walking by is looked at again
 const RANGE = 40
 const REACH = 2.9
 const HEAD = 2.55
@@ -150,19 +151,27 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     if (!inside) return await walk(end) ? pending('エンダーマンを待つ横穴の奥へ入ります') : failed(String(ctx.hands.why?.() ?? '歩けません').slice(0, 60))
     return pending('横穴の奥で、エンダーマンが現れるのを待ちます')
   }
-  // One is drawn by the look: from the end when its head is seen from there, else from the mouth, and from the
-  // mouth only while it is farther than IN_M. (One that walks by within IN_M and was never looked at does not come:
-  // the end looks at it too.)
+  // One is drawn by the look: from the end when its head is seen from there, else from the mouth. One within IN_M
+  // that was looked at within DRAW_MS is on its way: the Bot is at the end. One within IN_M that was not is only
+  // walking by (live 2026-12-10 10:18-10:19 JST: two endermen 8-10 m from the hole for a minute, the Bot at the end
+  // without a look, none came): it is looked at as a far one is.
+  const near = off <= IN_M
+  const drawn = state.drawn?.id === mob.runtimeId && now - state.drawn.at < DRAW_MS
+  const wait = () => pending(near ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
+  if (near && drawn) {
+    if (!inside) return await walk(end) ? pending('エンダーマンを待つ横穴の奥へ入ります') : failed(String(ctx.hands.why?.() ?? '歩けません').slice(0, 60))
+    return wait()
+  }
   const head = { ...mob.position, y: mob.position.y + HEAD }
   const sees = p => clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, head, cell(head))
-  const stand = sees(end) ? end : off > IN_M && sees(post.mouth) ? post.mouth : null
+  const stand = sees(end) ? end : sees(post.mouth) ? post.mouth : null
   if (!stand) {
     if (!inside) await walk(end)
-    return pending(off <= IN_M ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
+    return wait()
   }
   if (!same(at, stand)) { await walk(stand); return pending('エンダーマンを見通せる所へ出ます') }
-  if (await look(ctx, head)) hunt.looks = (hunt.looks ?? 0) + 1
+  if (await look(ctx, head)) { hunt.looks = (hunt.looks ?? 0) + 1; state.drawn = { id: mob.runtimeId, at: now } }
   return pending('エンダーマンを見つめて誘います（来たら横穴の奥へ入ります）')
 }
 
-module.exports = { step, site, stands, DEPTH, SEARCH_M, IN_M, REACH, TRIES, REST_MS }
+module.exports = { step, site, stands, DEPTH, SEARCH_M, IN_M, DRAW_MS, REACH, TRIES, REST_MS }
