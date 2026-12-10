@@ -968,6 +968,8 @@ function createDragonSupplies (ctx) {
       // (nether/nether-food.js).
       if (kind === 'nether' && name === 'food' && equipped + carried < NETHER_FOOD_ENTER) { delete filled[kind]; return { ...await acquire(name, need - equipped), done: false } }
       if (filled[kind] && TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.75)) continue
+      // A trip back to a hunting place the dug tunnel leads to asks only the cobblestone its stay uses (nether/trip-cobble.js).
+      if (kind === 'nether' && name === 'cobblestone' && equipped + carried >= (require('./nether/trip-cobble').enough(ctx.memory?.nether) ?? Infinity)) continue
       // Half the nether's arrows, food and cobblestone is enough to go in, filled before or not: the last four arrows
       // sent the Bot walking the surface for one flint (live 2026-12-07 17:27-17:32 JST, arrow 28/32 ← flint 0/1), and
       // the food went 14 → 18 of 32 in twenty minutes of missed hunts (17:44-18:03 JST) with the gate waiting. The

@@ -64,12 +64,32 @@ function cellsLeft (nether) {
 function forestCells (nether, plan, goal, dug, flat) {
   const gate = nether.gate
   if (!gate || !dug.length) return gate ? 2 * flat(gate) + 3 * Math.max(0, TUNNEL_Y - FORTRESS_Y) : 0
+  const end = forestEnd(nether, plan, goal, dug)
+  return Math.max(0, 2 * flat(end) + 3 * Math.max(0, end.y - FORTRESS_Y))
+}
+
+// Where the dug way from the gate toward the hunt's place ends (`dug`: the plan's cells as cells).
+function forestEnd (nether, plan, goal, dug) {
+  const gate = nether.gate
   const { trunkSearch } = require('./tunnel-trunk')
   const start = [...dug].sort((a, b) => Math.hypot(a.x - gate.x, a.z - gate.z) + Math.abs(a.y - gate.y) - Math.hypot(b.x - gate.x, b.z - gate.z) - Math.abs(b.y - gate.y))[0]
   const left = require('./fortress-tunnel').leftTo(nether, { x: goal.x, z: goal.z })
   const way = trunkSearch(new Set(plan.dug), start, left).path
-  const end = way.length ? way[way.length - 1] : start
-  return Math.max(0, 2 * flat(end) + 3 * Math.max(0, end.y - FORTRESS_Y))
+  return way.length ? way[way.length - 1] : start
+}
+
+// Whether the dug way already leads down to the hunt's place: its end within `near` of it on the flat and DOWN_MIN
+// or more under the trunk (the stairs down are dug, or most of them: on the live record of 2026-12-10 the way to the
+// forest's edge ends at (1944, 93, 1810), six blocks from the place, and the rest to the ledge is open cells).
+const DOWN_MIN = 16
+function forestReached (nether, near = 16) {
+  const plan = nether?.fortressTunnel
+  const goal = nether?.pearlGoal ? require('./warped-forest').huntSite(nether) : null
+  if (!goal || !nether.gate || !Array.isArray(plan?.dug)) return false
+  const dug = plan.dug.map(cellOf).filter(Boolean)
+  if (!dug.length) return false
+  const end = forestEnd(nether, plan, goal, dug)
+  return Math.hypot(end.x - goal.x, end.z - goal.z) <= near && end.y <= TUNNEL_Y - DOWN_MIN
 }
 
 function usesOf (item) {
@@ -139,4 +159,4 @@ function topUpHere ({ feet = null, origin = null, uses = 0, floor = ONE_STONE } 
 // 15:33 JST six carried, 15:37 「いま要らない物を本拠点のチェストへ預けて」, 15:38 「stone_pickaxe 1/2」).
 const stoneKept = nether => cellsLeft(nether) > 0 ? MAX_STONE : 0
 
-module.exports = { cellsLeft, carriedUses, usesOf, banked, pickWanted, topUpHere, stoneKept, tripFloor, MAX_STONE, MARGIN, HOME_M, ONE_STONE, TRIP_STONE }
+module.exports = { cellsLeft, forestReached, carriedUses, usesOf, banked, pickWanted, topUpHere, stoneKept, tripFloor, MAX_STONE, MARGIN, HOME_M, ONE_STONE, TRIP_STONE }

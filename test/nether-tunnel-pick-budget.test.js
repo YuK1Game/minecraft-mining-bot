@@ -134,3 +134,25 @@ test('while pearls are the goal the cells counted are the ones to the warped for
   // Without the pearl goal the fortress is the place again.
   assert.ok(cellsLeft({ ...nether, pearlGoal: undefined }) > 0)
 })
+
+// A trip back to a hunting place the dug tunnel leads to asks only the cobblestone its stay uses (trip-cobble.js).
+// Live 2026-12-10 10:55:52 JST: 「cobblestone は採掘場の収納室…取りに下ります（持ち物 31、必要 128）」 with the food ready.
+test('the cobblestone of a trip back to a place the dug way reaches is the stay\'s, not the journey\'s', () => {
+  const { enough } = require('../src/modes/nether/trip-cobble')
+  const { forestReached } = require('../src/modes/nether/tunnel-pick-budget')
+  const dug = []
+  for (let z = 1480; z <= 1950; z++) dug.push(`1960,114,${z}`, `1960,115,${z}`)
+  const nether = { gate: { x: 1932, y: 73, z: 1456 }, fortressTunnel: { goal: { x: 1932, z: 1456 }, dug }, pearlGoal: 14, warped: { x: 1968, z: 1990, d: 540 } }
+  // The trunk ends forty blocks short at Y114: the stairs down are still to dig.
+  assert.equal(forestReached(nether), false)
+  assert.equal(enough(nether), null)
+  // Stairs down from its end, a step south and a level down each, to Y74 beside the place: reached.
+  const stairs = [...dug]
+  for (let i = 1; i <= 40; i++) stairs.push(`1960,${114 - i},${1950 + i}`, `1960,${115 - i},${1950 + i}`, `1960,${116 - i},${1950 + i}`)
+  const down = { ...nether, fortressTunnel: { goal: { x: 1932, z: 1456 }, dug: stairs } }
+  assert.equal(forestReached(down), true)
+  assert.equal(enough(down), 24 + 2 + 3)
+  // No pearl goal, no say.
+  assert.equal(enough({ ...down, pearlGoal: undefined }), null)
+  assert.equal(enough(null), null)
+})
