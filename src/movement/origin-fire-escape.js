@@ -52,4 +52,50 @@ function originFireEscape ({ roundedOrigin, geometryBlockAt, world, HALF_WIDTH, 
   return { stepFree }
 }
 
-module.exports = { originFireEscape }
+// The fire a body already stands in, and the fire touching it, for the route out. A fireball lights a patch, not one
+// cell: with the Bot's cell and the open cell beside it both burning, the only start node beside the origin was fire,
+// the start was refused 「The starting footprint has no known safe support」 for all three escape cells, and health
+// ran from 17 to 0 in the gate at (1937, 72, 1454) (live 2026-12-10 09:56:27-34 JST). The patch is the fire or
+// soul fire cells in the body's two rows that touch the origin's fire, at most 2 cells from the origin cell; the
+// cell under the target is never in it, so a route that ends must end out of the fire. Lava and other hazards stay.
+const PATCH_REACH = 2
+function originFirePatch ({ origin, target, blockAt, HALF_WIDTH, HEIGHT, EPSILON }) {
+  if (![origin?.x, origin?.y, origin?.z].every(Number.isFinite)) return null
+  const fire = (x, y, z) => { try { return FIRE_BODY.test(blockAt({ x: x + 0.5, y: y + 0.5, z: z + 0.5 })?.name ?? '') } catch { return false } }
+  const ox = Math.floor(origin.x), oz = Math.floor(origin.z), y0 = Math.floor(origin.y + EPSILON), y1 = Math.floor(origin.y + HEIGHT - EPSILON)
+  const tx = Number.isFinite(target?.x) ? Math.floor(target.x) : null, tz = Number.isFinite(target?.z) ? Math.floor(target.z) : null
+  const key = (x, y, z) => `${x},${y},${z}`
+  const patch = new Set(), queue = []
+  for (let x = Math.floor(origin.x - HALF_WIDTH + EPSILON); x <= Math.floor(origin.x + HALF_WIDTH - EPSILON); x++) {
+    for (let z = Math.floor(origin.z - HALF_WIDTH + EPSILON); z <= Math.floor(origin.z + HALF_WIDTH - EPSILON); z++) {
+      for (let y = y0; y <= y1; y++) if (fire(x, y, z)) { patch.add(key(x, y, z)); queue.push([x, y, z]) }
+    }
+  }
+  if (!patch.size) return null
+  while (queue.length) {
+    const [x, y, z] = queue.shift()
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) {
+      const nx = x + dx, ny = y + dy, nz = z + dz
+      if (ny < y0 || ny > y1 || Math.max(Math.abs(nx - ox), Math.abs(nz - oz)) > PATCH_REACH || (nx === tx && nz === tz)) continue
+      if (patch.has(key(nx, ny, nz)) || !fire(nx, ny, nz)) continue
+      patch.add(key(nx, ny, nz)); queue.push([nx, ny, nz])
+    }
+  }
+  if (tx !== null) for (const k of [...patch]) { const [x, , z] = k.split(',').map(Number); if (x === tx && z === tz) patch.delete(k) }
+  return patch.size ? patch : null
+}
+
+// Each slice of the plan, and only it, reads the patch as open: a plan run between two slices of an asynchronous plan
+// does not. `swap(value)` sets the navigator's patch and answers the one before.
+function * sliceWithPatch (inner, patch, swap) {
+  let input
+  for (;;) {
+    const previous = swap(patch)
+    let step
+    try { step = inner.next(input) } finally { swap(previous) }
+    if (step.done) return step.value
+    input = yield step.value
+  }
+}
+
+module.exports = { originFireEscape, originFirePatch, sliceWithPatch, FIRE_BODY }
