@@ -13,8 +13,12 @@
 // Three of the four slots are enough, and gold counts: the nether stage wears golden boots by rule, so the guard never
 // let the Bot walk on again from then; without its chestplate (lost to a death) it stood over three minutes for two
 // zombies 11 m off and 4 m below, unharmed (live 2026-12-09 02:36-02:39 JST, (15332, 81, 11501); also 00:59-01:03).
+// Leather and chainmail count too: the nether kit fills an empty slot with leather from the home chests
+// (nether/armor-at-hand.js), and with an iron helmet, an iron chestplate and leather leggings and boots every step
+// past a zombie and a drowned near the house was refused 「Movement frame guard rejected the proposed input [threat]」
+// while the fight let both go as NOT_A_CURRENT_THREAT (live 2026-12-10 09:04 JST, (15350, 75, 11531)).
 const KEEP_MS = 1000, PIECES = 3
-const ARMOUR = /^(?:minecraft:)?(?:iron|golden|diamond|netherite)_(?:helmet|chestplate|leggings|boots)$/, SWORD = /^(?:minecraft:)?(?:stone|iron|diamond|netherite)_sword$/
+const ARMOUR = /^(?:minecraft:)?(?:leather|chainmail|iron|golden|diamond|netherite)_(?:helmet|chestplate|leggings|boots)$/, SWORD = /^(?:minecraft:)?(?:stone|iron|diamond|netherite)_sword$/
 let kept = null, reading = false
 function battleReady (shared, now = Date.now) {
   const read = shared?.battleKit
