@@ -4,7 +4,7 @@
 // stairs three high, no kill, no pearl in sixty minutes.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { step, site, stands, DEPTH, IN_M, DRAW_MS, WALK_M, TRIES, REST_MS } = require('../src/modes/nether/pearl-post')
+const { step, site, stands, DEPTH, IN_M, DRAW_MS, WALK_M, BURST, TRIES, REST_MS } = require('../src/modes/nether/pearl-post')
 
 const rock = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
 const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
@@ -110,10 +110,25 @@ test('an enderman far off is looked at from where its head is seen; when it come
   assert.match(out.reason, /見つめて誘います/)
   // At the mouth it is in the sword's reach from the end.
   mob.position = { x: 4.5, y: 60, z: 0.5 }
-  out = await s.run()
-  assert.deepEqual(s.strikes, ['7'])
+  out = await s.run(T + 3 * DRAW_MS)
+  // While it stays in reach it is struck again at once, BURST times a step.
+  assert.deepEqual(s.strikes, Array(BURST).fill('7'))
   assert.match(out.reason, /横穴の奥から、入口に来たエンダーマンを剣で狙います/)
-  assert.equal(s.hunt.swings, 1)
+  assert.equal(s.hunt.swings, BURST)
+})
+
+test('one that jumps away after a hit is struck once, and is the first to be looked at again', async () => {
+  // Live 10:41:14, 10:42:46, 10:43:31 JST: the same enderman, four hits in three visits.
+  const hurt = enderman(4.5, 60, 0.5), other = { ...enderman(-15.5, 60, 0.5), runtimeId: '8' }
+  const actors = [hurt, other]
+  const s = scene({ actors })
+  s.ctx.runtime.expeditionStrike = async mob => { s.strikes.push(mob.runtimeId); hurt.position = { x: -25.5, y: 60, z: 0.5 } }
+  await s.run()
+  assert.deepEqual(s.strikes, ['7'])
+  for (let i = 0; i < 14 && !s.n.pearlPost?.ready; i++) await s.run()
+  for (let i = 0; i < 4 && !s.looks.length; i++) await s.run()
+  // Both stand on the line of the hole, the other nearer: the look is for the one already struck.
+  assert.ok(Math.abs(s.looks[0].x - -25.5) < 0.01, s.said.join('\n'))
 })
 
 test('the look is for one that can come: far off it jumps to the Bot, near it must be on the Bot\'s level', async () => {
@@ -155,7 +170,7 @@ test('with no wall near the hunt goes on in the open, asked again after a minute
 test('an enderman in the sword\'s reach is struck before anything is dug', async () => {
   const s = scene({ actors: [enderman(3.5, 60, 0.5)] })
   const out = await s.run()
-  assert.deepEqual(s.strikes, ['7'])
+  assert.deepEqual(s.strikes, Array(BURST).fill('7'))
   assert.equal(s.mined.length, 0)
   assert.match(out.reason, /近づいたエンダーマンを剣で狙います/)
 })

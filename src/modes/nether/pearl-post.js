@@ -31,6 +31,8 @@ const RANGE = 60 // the game looks for the player's look within 64
 const WALK_M = 16 // nearer than this an enderman walks to its target; from farther it jumps to it
 const LEVEL_GAP = 4
 const ANGRY_MS = 25000
+const BURST = 4
+const HURT_MS = 5 * 60000
 const REACH = 2.9
 const HEAD = 2.55
 const TRIES = 4
@@ -105,9 +107,17 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   state.inside = Boolean(n.pearlPost?.ready && same(at, n.pearlPost.cells.at(-1)))
   if (mob && off <= REACH) {
     // The swing is refused while the fight itself holds the sword, or at ten health and under: counted, with the reason.
-    try { await ctx.runtime.expeditionStrike(mob, 'melee', { signal: ctx.signal }); hunt.swings = (hunt.swings ?? 0) + 1 } catch (error) {
-      hunt.misses = (hunt.misses ?? 0) + 1
-      hunt.missWhy = String(error?.message ?? error).slice(0, 40)
+    // An enderman struck jumps away after a hit or two (live 10:41:14, 10:42:46, 10:43:31 JST: the same one, four
+    // hits in three visits), so while it stays in reach it is struck again at once, BURST times a step.
+    const hurt = state.hurt ??= {}
+    for (let i = 0; i < BURST && live(ctx); i++) {
+      const here = i === 0 ? mob : endermen(ctx, ctx.getFeet()).find(a => a.runtimeId === mob.runtimeId)
+      if (!here || far(here.position, ctx.getFeet()) > REACH) break
+      try { await ctx.runtime.expeditionStrike(here, 'melee', { signal: ctx.signal }); hunt.swings = (hunt.swings ?? 0) + 1; hurt[mob.runtimeId] = now } catch (error) {
+        hunt.misses = (hunt.misses ?? 0) + 1
+        hunt.missWhy = String(error?.message ?? error).slice(0, 40)
+        break
+      }
     }
     return pending(state.inside ? '横穴の奥から、入口に来たエンダーマンを剣で狙います' : '近づいたエンダーマンを剣で狙います')
   }
@@ -168,7 +178,12 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   const comes = m => far(m.position, feet) > WALK_M || Math.abs(m.position.y - feet.y) < LEVEL_GAP
   const headOf = m => ({ ...m.position, y: m.position.y + HEAD })
   const sees = (p, m) => { const head = headOf(m); return clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, head, cell(head)) }
-  const order = [...mobs.filter(comes), ...mobs.filter(m => !comes(m))].filter(m => now - (drawnAt[m.runtimeId] ?? -Infinity) >= DRAW_MS)
+  // One already struck is first among its kind: forty health is seven swings of a stone sword, and it is the same
+  // enderman's that count.
+  const hurt = state.hurt ??= {}
+  for (const id of Object.keys(hurt)) if (now - hurt[id] > HURT_MS) delete hurt[id]
+  const struck = list => [...list.filter(m => hurt[m.runtimeId]), ...list.filter(m => !hurt[m.runtimeId])]
+  const order = [...struck(mobs.filter(comes)), ...struck(mobs.filter(m => !comes(m)))].filter(m => now - (drawnAt[m.runtimeId] ?? -Infinity) >= DRAW_MS)
   const fromEnd = order.find(m => sees(end, m)) ?? null
   const resting = now - (state.lookedAt ?? -Infinity) < DRAW_MS
   const target = fromEnd ?? (resting ? null : order.find(m => sees(post.mouth, m)) ?? null)
@@ -184,4 +199,4 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   return pending('エンダーマンを見つめて誘います（来たら横穴の奥へ入ります）')
 }
 
-module.exports = { step, site, stands, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, TRIES, REST_MS }
+module.exports = { step, site, stands, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }
