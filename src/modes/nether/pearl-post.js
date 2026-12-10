@@ -145,18 +145,20 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴ができました（奥 ${text(end)}）。ここから誘って、入口に来た個体を剣で倒します`)
   }
   const inside = same(at, end)
-  // One near, or none to draw: at the end of the hole.
-  if (!mob || off <= IN_M) {
+  // None to draw: at the end of the hole.
+  if (!mob) {
     if (!inside) return await walk(end) ? pending('エンダーマンを待つ横穴の奥へ入ります') : failed(String(ctx.hands.why?.() ?? '歩けません').slice(0, 60))
-    return pending(mob ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、エンダーマンが現れるのを待ちます')
+    return pending('横穴の奥で、エンダーマンが現れるのを待ちます')
   }
-  // One farther off is drawn by the look: from the end when its head is seen from there, else from the mouth.
+  // One is drawn by the look: from the end when its head is seen from there, else from the mouth, and from the
+  // mouth only while it is farther than IN_M. (One that walks by within IN_M and was never looked at does not come:
+  // the end looks at it too.)
   const head = { ...mob.position, y: mob.position.y + HEAD }
   const sees = p => clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, head, cell(head))
-  const stand = sees(end) ? end : sees(post.mouth) ? post.mouth : null
+  const stand = sees(end) ? end : off > IN_M && sees(post.mouth) ? post.mouth : null
   if (!stand) {
     if (!inside) await walk(end)
-    return pending('横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
+    return pending(off <= IN_M ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
   }
   if (!same(at, stand)) { await walk(stand); return pending('エンダーマンを見通せる所へ出ます') }
   if (await look(ctx, head)) hunt.looks = (hunt.looks ?? 0) + 1

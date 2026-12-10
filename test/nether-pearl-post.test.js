@@ -88,6 +88,13 @@ test('an enderman far off is looked at from where its head is seen; when it come
   assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
   assert.match(out.reason, /入口へ来るのを待ちます/)
   assert.equal(s.strikes.length, 0)
+  // One that walks by on the line of the hole, nearer than IN_M and never looked at, is looked at from the end.
+  const before = s.looks.length
+  mob.position = { x: -1.5, y: 60, z: 0.5 }
+  out = await s.run()
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
+  assert.equal(s.looks.length, before + 1)
+  assert.match(out.reason, /見つめて誘います/)
   // At the mouth it is in the sword's reach from the end.
   mob.position = { x: 4.5, y: 60, z: 0.5 }
   out = await s.run()

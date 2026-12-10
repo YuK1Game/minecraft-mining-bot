@@ -219,12 +219,16 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     if (flat(at, site) > ARRIVED_M) return giveUp(ctx, n, `地下通路が森の ${Math.round(flat(at, site))}m 手前で進めません`, now())
     hunt.arrived = { at: now(), seen: now(), pearls: have, cell: at, site: { x: site.x, z: site.z } }
     delete n.pearlPost
+    delete hunt.level
     ctx.log?.(`プレイヤーモード: 歪んだ森に着きました（${at.x}, ${at.y}, ${at.z}・目当ての場所 ${site.x}, ${site.z} まで ${Math.round(flat(at, site))}m）。エンダーマンを誘って剣で倒し、パールを集めます（${have}/${target}）`)
   }
   if (have > hunt.arrived.pearls) { hunt.arrived.pearls = have; hunt.arrived.at = now(); hunt.sinceGain = 0; hunt.barren = 0 }
   hunt.arrived.seen = now()
   if ((hunt.sinceGain ?? 0) + now() - hunt.arrived.at > HUNT_MS) return giveUp(ctx, n, `${Math.round(HUNT_MS / 60000)} 分パールが増えません`, now())
   tally(ctx, n, hunt, at, have, target, now())
+  // Endermen seen only above or below the feet: to their level first (hunt-level.js).
+  const moved = await require('./hunt-level').step(ctx, n, at, hunt, { pending, now: now(), alive: () => live(ctx) })
+  if (moved) return moved
   // From a hole of its own, two cells deep and two high, where an enderman does not follow (pearl-post.js).
   const posted = await require('./pearl-post').step(ctx, n, at, { pending, hunt, now: now() })
   if (posted) return posted
