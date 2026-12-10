@@ -26,7 +26,9 @@ const usesOf = item => Number.isSafeInteger(item?.maxDurability) && Number.isSaf
 // (the hide of an armadillo, leather armour under iron, a pair of arrows with no bow, a handful of coarse dirt, wool
 // over the bed's three). With all 36 slots taken and none of it "junk", a stone pickaxe had no slot to be crafted
 // into, and the table was set down and taken up 135 times in twelve minutes (live 2026-12-01 04:51-05:03 JST).
-const LEFTOVER = /^minecraft:(?:armadillo_scute|leather(?:_helmet|_chestplate|_leggings|_boots)?|rabbit_hide|coarse_dirt|rotten_flesh|spider_eye|string|egg|bone)$/
+// Leather itself stays: it is the armour made at home when none is worn (four make boots). Leather went out two at a
+// time, twice, while the Bot wore nothing (live 2026-12-10 12:59:37 and 13:00:47 JST, the kit for the nether).
+const LEFTOVER = /^minecraft:(?:armadillo_scute|leather_(?:helmet|chestplate|leggings|boots)|rabbit_hide|coarse_dirt|rotten_flesh|spider_eye|string|egg|bone)$/
 function leftovers (inventory) {
   if (inventory?.known !== true || inventory.uncertain) return []
   const items = (inventory.items ?? []).filter(item => item?.count > 0 && Number.isInteger(item.slot) && item.slot >= 0 && item.slot < 36)

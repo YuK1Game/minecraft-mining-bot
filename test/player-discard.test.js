@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { throwable, discardJunk, discarded } = require('../src/modes/player-discard')
+const { throwable, leftovers, discardJunk, discarded } = require('../src/modes/player-discard')
 const { createDiscard } = require('../src/inventory/discard')
 
 const mc = name => `minecraft:${name}`
@@ -188,4 +188,10 @@ test('the last rock pickaxe stays while it has a use, even worn, beside a diamon
   // A broken one (no use left) is not kept by this rule.
   const broken = inv([[2, 'diamond_pickaxe', 1, { maxDurability: 1561, durabilityUsed: 0 }], [3, 'stone_pickaxe', 1, { maxDurability: 131, durabilityUsed: 131 }], [4, 'stone_pickaxe', 1, { maxDurability: 131, durabilityUsed: 10 }]])
   assert.equal(throwable(broken).some(stack => stack.slot === 4), false)
+})
+
+test('raw leather is never a leftover; leather armour still is', () => {
+  // Live 2026-12-10 12:59:37 / 13:00:47 JST: leather went out twice while the Bot wore no armour.
+  assert.deepEqual(leftovers(inv([[0, 'leather', 2], [1, 'netherrack', 64]])), [])
+  assert.deepEqual(leftovers(inv([[0, 'leather', 2], [1, 'leather_boots', 1]])).map(s => s.name), ['minecraft:leather_boots'])
 })
