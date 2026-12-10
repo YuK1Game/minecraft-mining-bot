@@ -180,7 +180,9 @@ async function finishTree (ctx, { now = Date.now, sleep = ms => new Promise(reso
   // The tree is over: what was dug to get under it goes back first (one try), then the record goes.
   const leave = async (text, down = false) => {
     // What fell beside the trunk and was not walked into (a trunk in shallow water) is picked up first (tree-drops.js).
-    if (down && !tree.dropsPicked) { tree.dropsPicked = true; await require('./tree-drops').pickTreeDrops(ctx, tree); if (ctx.cancelled()) return WORKING }
+    // Also when the tree is left with logs out of reach: what was felled of it lies there too (live 22:57-22:58 JST, two
+    // trees left at 「届かない原木が 4 個残りました」, 7 logs felled, none in the bag).
+    if (!tree.dropsPicked && (down || logsLeft(tree, p => ctx.getBlock(p.x, p.y, p.z)).length < tree.logs.length)) { tree.dropsPicked = true; await require('./tree-drops').pickTreeDrops(ctx, tree); if (ctx.cancelled()) return WORKING }
     if (tree.dug?.length) { await refill(ctx, tree); if (ctx.cancelled()) return WORKING }
     ctx.log?.(`プレイヤーモード: ${text}`)
     delete shared.playerTree

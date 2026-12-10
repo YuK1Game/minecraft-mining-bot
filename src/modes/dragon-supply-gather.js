@@ -319,6 +319,8 @@ async function collect (ctx, name) {
   const siftHouse = name === 'flint' && ctx.runtime.raw().dimension === 'overworld' && (ctx.runtime.inventory()?.items ?? []).some(i => i?.name === 'minecraft:gravel' && i.count > 0) ? enclosedHome(ctx) : null
   if (siftHouse && !await leaveHome(ctx, siftHouse) || ctx.cancelled()) return
   if (name === 'flint' && await require('./flint-sift').siftFlint(ctx, { inside: p => inside(ctx.shared.playerHouse?.origin, { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }) })) return
+  // Logs already lying on the ground near the Bot come first (tree-drops.js).
+  if (name === 'log' && ctx.runtime.raw().dimension === 'overworld' && await require('./tree-drops').pickLooseLogs(ctx)) return
   const re = SOURCES[name]
   const mob = MOBS[name]
   // A place where the count has not risen for minutes is left for another (gather-spent-place.js).
