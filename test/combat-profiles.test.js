@@ -17,8 +17,10 @@ test('only when_needed_and_safe engages automatically; never-types never; neutra
   for (const name of ['wolf', 'iron_golem', 'enderman', 'piglin', 'zombie_pigman']) {
     assert.equal(p.engagementAllowed(`minecraft:${name}`, { distance: 2 }), false, name)
     assert.equal(p.engagementAllowed(`minecraft:${name}`, { distance: 2, provoked: true }), true, name)
-    assert.equal(p.engagementAllowed(`minecraft:${name}`, { distance: 9, provoked: true }), false, name)
+    assert.equal(p.engagementAllowed(`minecraft:${name}`, { distance: 9, provoked: true }), name === 'piglin', name)
   }
+  // A provoking crossbow piglin is gone to within its shot (live 2026-12-10 11:37 JST death in the pearl hole).
+  assert.equal(p.engagementAllowed('minecraft:piglin', { distance: 25, provoked: true }), false)
   assert.equal(p.engagementAllowed('minecraft:some_unknown_mob'), false, 'unknown is never treated as safe')
 })
 

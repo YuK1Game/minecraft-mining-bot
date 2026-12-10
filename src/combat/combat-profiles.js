@@ -47,6 +47,7 @@ const TARGET_SWITCH_MARGIN = 1.5
 // "This individual attacked us": own damage within this window while it was this close.
 const PROVOKED_WINDOW_MS = 5000
 const PROVOKED_DISTANCE = 4
+const PROVOKED_SHOOTER_DISTANCE = 24
 
 const MELEE_REACH = 2.8
 // Melee hits per claim: a creeper gets one hit then the claim ends.
@@ -59,7 +60,8 @@ function engagementAllowed (entityType, { distance = Infinity, provoked = false 
   const profile = profileOf(entityType)
   if (!profile || NEVER.has(profile.engagement)) return false
   if (profile.engagement === WHEN_NEEDED) return true
-  if (PROVOKED.has(profile.engagement)) return provoked === true && distance <= PROVOKED_DISTANCE
+  // A provoking crossbow piglin shoots from afar: it is gone to within its shot (provocation.js SHOOTER_M).
+  if (PROVOKED.has(profile.engagement)) return provoked === true && distance <= (entityType === 'minecraft:piglin' ? PROVOKED_SHOOTER_DISTANCE : PROVOKED_DISTANCE)
   return false
 }
 

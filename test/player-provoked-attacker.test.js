@@ -137,3 +137,16 @@ test('a neutral mob the Bot struck is angry at it for 25 s, and only the kinds t
   f.clock += 1500
   assert.equal(f.by(enderman), false)
 })
+
+test('a hit with arrows about and no mob in reach is put on the nearest piglin within 24 m', () => {
+  // Live 2026-12-10 11:36:32-11:37:17 JST: a crossbow piglin 6-9 m off shot the Bot from 19.5 to 0, no fight began.
+  const piglin = mob('piglin', 7.5), far = mob('piglin', 20), arrow = { kind: 'projectile', entityType: 'minecraft:arrow', alive: true, positionKnown: true, runtimeId: '9001', uniqueId: '-9001', position: { x: 2, y: 66, z: 0.5 } }
+  const f = setup([piglin, far, arrow])
+  f.hit(); f.clock += 50
+  assert.equal(f.by(piglin), true)
+  assert.equal(f.by(far), false)
+  // No arrow received: the piglin is not blamed.
+  const g = setup([mob('piglin', 7.5)])
+  g.hit(); g.clock += 50
+  assert.equal(g.by(g.actors[0]), false)
+})

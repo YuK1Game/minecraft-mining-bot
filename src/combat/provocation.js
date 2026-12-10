@@ -24,6 +24,13 @@ const { PROVOKED_WINDOW_MS, PROVOKED_DISTANCE } = require('./combat-profiles')
 const ANGER_MS = 10000
 const SWING_MS = 1500
 const STRUCK_MS = 25000
+// A crossbow piglin shoots from afar: a hit with arrows about and no mob in reach is put on the nearest piglin within
+// SHOOTER_M. One in the Bot's hole was never blamed (it was 6-9 m off, past PROVOKED_DISTANCE), the arrows within
+// 48 m grew from 1 to 10, no fight began, and health ran 19.5 to 0 in 45 s (live 2026-12-10 11:36:32-11:37:17 JST,
+// nether (1880, 111, 1808)).
+const SHOOTER = /^minecraft:piglin$/
+const SHOOTER_M = 24
+const ARROW = /^minecraft:(?:arrow|crossbow_arrow)$/
 const STRUCK_ANGERS = /^minecraft:(?:enderman|zombified_piglin|piglin|wolf|bee|polar_bear|iron_golem)$/
 const SWINGS = new Set(['arm_swing', 4])
 const finite = p => p && [p.x, p.y, p.z].every(Number.isFinite)
@@ -51,12 +58,19 @@ function createProvocation ({ recentDamageAt = null, actors = () => [], now = Da
     try { near = actors().filter(actor => actor?.kind === 'mob' && actor.alive === true && actor.positionKnown !== false && key(actor) !== null && range(state, actor) <= PROVOKED_DISTANCE) } catch { return }
     const neutral = near.filter(actor => actor.hostile !== true)
     const known = neutral.filter(actor => attackers.has(key(actor)) || swung(actor, at))
-    const blamed = known.length ? known : near.some(actor => actor.hostile === true) ? [] : neutral.sort((a, b) => range(state, a) - range(state, b)).slice(0, 1)
+    let blamed = known.length ? known : near.some(actor => actor.hostile === true) ? [] : neutral.sort((a, b) => range(state, a) - range(state, b)).slice(0, 1)
+    if (!blamed.length && !near.length) {
+      let all
+      try { all = actors() } catch { all = [] }
+      const arrows = all.some(actor => ARROW.test(actor?.entityType ?? '') && range(state, actor) <= SHOOTER_M)
+      const shooters = arrows ? all.filter(actor => actor?.kind === 'mob' && actor.alive === true && actor.hostile !== true && SHOOTER.test(actor.entityType ?? '') && key(actor) !== null && range(state, actor) <= SHOOTER_M) : []
+      blamed = shooters.sort((a, b) => range(state, a) - range(state, b)).slice(0, 1)
+    }
     for (const actor of blamed) attackers.set(key(actor), at + ANGER_MS)
   }
   // True while this mob counts as the one that hit the Bot.
   function by (state, actor) {
-    if (!actor || range(state, actor) > PROVOKED_DISTANCE) return false
+    if (!actor || range(state, actor) > (SHOOTER.test(actor.entityType ?? '') ? SHOOTER_M : PROVOKED_DISTANCE)) return false
     if (actor.hostile === true) return struckAt() !== null
     note(state)
     return (attackers.get(key(actor)) ?? -Infinity) >= now()
