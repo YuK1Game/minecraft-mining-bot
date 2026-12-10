@@ -46,6 +46,9 @@ const SHOT_HOLD_MS = 8000
 const BLIND_MS = 60000
 const VIEW_M = 12
 const VIEW_RAYS = 2
+const GROUND_M = 24
+const GROUND_DY = 10
+const GROUND_RAYS = 4
 const OUT_M = 6
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
@@ -71,6 +74,22 @@ function openRays (getBlock, mouth) {
     if (run >= VIEW_M) n++
   }
   return n
+}
+
+// The nearest received cell within GROUND_M to stand on with GROUND_RAYS directions open (openRays).
+function openGround (getBlock, at, bad = []) {
+  const skip = new Set(bad)
+  let best = null
+  for (let dx = -GROUND_M; dx <= GROUND_M; dx++) for (let dz = -GROUND_M; dz <= GROUND_M; dz++) for (let dy = -GROUND_DY; dy <= GROUND_DY; dy++) {
+    const d = Math.hypot(dx, dy, dz)
+    if (d > GROUND_M || best && d >= best.d) continue
+    const p = { x: at.x + dx, y: at.y + dy, z: at.z + dz }
+    if (skip.has(`${p.x},${p.y},${p.z}`)) continue
+    if (!isAir(getBlock(p.x, p.y, p.z)) || !isAir(getBlock(p.x, p.y + 1, p.z)) || !solid(getBlock(p.x, p.y - 1, p.z))) continue
+    if (openRays(getBlock, p) < GROUND_RAYS) continue
+    best = { ...p, d }
+  }
+  return best ? { x: best.x, y: best.y, z: best.z } : null
 }
 
 function site (getBlock, feet, { skip = [] } = {}) {
@@ -204,9 +223,27 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // A hole dug before the view was asked of its mouth (or whose view was shut since) is chosen again.
   if (post?.ready && !post.sealed && openRays(getBlock, post.mouth) < VIEW_RAYS) { ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（入口 ${text(post.mouth)}）からは開けた所が見えないため、場所を選び直します`); state.skip = [...(state.skip ?? []), post.key].slice(-20); post = null; delete n.pearlPost }
   if (!post) {
+    // On the way to open ground (below): there the hole is looked for again.
+    if (state.ground) {
+      if (far(center(state.ground), feet) <= 2.5) { delete state.ground; delete state.restUntil }
+      else {
+        const hop = await require('./place-approach').approach(ctx, at, state.ground, { name: '開けた森の床', alive: () => live(ctx), now, upTo: 2 })
+        if (hop !== null) return pending(`横穴を掘れる、開けた所（${text(state.ground)}）へ移ります`)
+        state.groundBad = [...(state.groundBad ?? []), `${state.ground.x},${state.ground.y},${state.ground.z}`].slice(-20)
+        delete state.ground
+      }
+    }
     if (state.restUntil > now) return null
     const found = site(getBlock, feet, { skip: state.skip ?? [] })
     if (!found) {
+      // Shut in (the tunnel's mouth, live 2026-12-11 01:57-02:01 JST: no direction open 12 m from the exit), the Bot
+      // goes to the nearest received floor with a wide view before it waits in the open.
+      const ground = openRays(getBlock, at) < VIEW_RAYS ? openGround(getBlock, at, state.groundBad ?? []) : null
+      if (ground) {
+        state.ground = ground
+        ctx.log?.(`プレイヤーモード: ここ（${text(at)}）からは開けた所が見えないため、見通しのよい森の床（${text(ground)}・${Math.round(far(center(ground), feet))}m）へ移ります`)
+        return pending(`横穴を掘れる、開けた所（${text(ground)}）へ移ります`)
+      }
       state.restUntil = now + REST_MS
       ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴を掘れる壁が ${SEARCH_M}m 以内にないため、開けた所で誘います（足 ${text(at)}）`)
       return null
@@ -327,4 +364,4 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   return pending('エンダーマンを見つめて誘います（来たら横穴の奥へ入ります）')
 }
 
-module.exports = { step, site, stands, openRays, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }
+module.exports = { step, site, stands, openRays, openGround, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }

@@ -279,3 +279,16 @@ test('a ready hole whose mouth sees no open ground is chosen again', async () =>
   await s.run()
   assert.match(s.said.join('\n'), /開けた所が見えないため、場所を選び直します/)
 })
+
+test('shut in with no wall to dig a hole in, the Bot goes to the nearest floor with a wide view', async () => {
+  const { openGround } = require('../src/modes/nether/pearl-post')
+  const rockB = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
+  const airB = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  // A corridor along z = 0 from x -20 to 0, opening at x <= -10 onto a wide floor (y 60-75 air for x <= -10).
+  const getBlock = (x, y, z) => (x <= -10 && y >= 60 && y <= 75) || (z === 0 && x <= 0 && (y === 60 || y === 61)) ? airB : rockB
+  const g = openGround(getBlock, { x: 0, y: 60, z: 0 })
+  assert.ok(g, 'found')
+  assert.ok(g.x <= -10)
+  assert.equal(g.y, 60)
+  assert.equal(openGround(getBlock, { x: 0, y: 60, z: 0 }, [`${g.x},${g.y},${g.z}`]).x <= -10, true)
+})
