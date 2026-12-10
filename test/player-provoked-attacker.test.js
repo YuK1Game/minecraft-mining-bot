@@ -125,3 +125,15 @@ test('the behaviours give the melee controller the attacker as a permitted targe
   assert.equal(after.melee.lastResult.code, 'INPUT_UNCONFIRMED', JSON.stringify(after.melee.lastResult))
   facade.cancel('end'); await facade.drain()
 })
+
+test('a neutral mob the Bot struck is angry at it for 25 s, and only the kinds that anger', () => {
+  // Live 2026-12-10 10:43:31 JST: an enderman struck at the pearl hole jumped away and came back by its jump.
+  const enderman = mob('enderman', 2.3), cow = mob('cow', 2.0), f = setup([enderman, cow])
+  f.p.struck(enderman); f.p.struck(cow)
+  assert.equal(f.by(enderman), true)
+  assert.equal(f.by(cow), false)
+  f.clock += 24000
+  assert.equal(f.by(enderman), true)
+  f.clock += 1500
+  assert.equal(f.by(enderman), false)
+})

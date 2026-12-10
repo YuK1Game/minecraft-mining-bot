@@ -23,6 +23,8 @@ const { PROVOKED_WINDOW_MS, PROVOKED_DISTANCE } = require('./combat-profiles')
 
 const ANGER_MS = 10000
 const SWING_MS = 1500
+const STRUCK_MS = 25000
+const STRUCK_ANGERS = /^minecraft:(?:enderman|zombified_piglin|piglin|wolf|bee|polar_bear|iron_golem)$/
 const SWINGS = new Set(['arm_swing', 4])
 const finite = p => p && [p.x, p.y, p.z].every(Number.isFinite)
 
@@ -59,7 +61,15 @@ function createProvocation ({ recentDamageAt = null, actors = () => [], now = Da
     note(state)
     return (attackers.get(key(actor)) ?? -Infinity) >= now()
   }
-  return { by, snapshot: () => ({ read, attackers: [...attackers.entries()] }) }
+  // A neutral mob the Bot's own sword struck is angry at the Bot for a while, whether it hit back yet or not. An
+  // enderman struck at the pearl hunt's hole jumped away and came back by its jump, angry; the fight had ended
+  // TARGET_UNKNOWN, and the one come back was no fight until its blow landed (live 2026-12-10 10:43:31 JST, a 4.0
+  // blow at 1.3 m). The game keeps an enderman angry 25 s after a hit (hurt_by_target).
+  function struck (actor) {
+    if (!STRUCK_ANGERS.test(actor?.entityType ?? '') || actor.hostile === true || key(actor) === null) return
+    attackers.set(key(actor), Math.max(attackers.get(key(actor)) ?? -Infinity, now() + STRUCK_MS))
+  }
+  return { by, struck, snapshot: () => ({ read, attackers: [...attackers.entries()] }) }
 }
 
 // A mob the fight may take: one the server lists as hostile, or the neutral mob that hit the Bot (`by` is the `by` above).
