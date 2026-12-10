@@ -48,12 +48,29 @@ const huntForSnack = (shared, vitals) => !keeping(shared, vitals)
 
 // The eat operation asks this rule for every food it might choose (actions/food.js setKeep), so no meal path eats
 // the kept meat. A runtime built without the food module (a partial test harness) has nothing to wire.
-function wire (food, shared) {
+//
+// Nothing in the bag that burns (cook-fuel.js `cookFuel`) and hunger under NO_FUEL_HUNGER: the meat is eaten. Live
+// 2026-12-10 22:00-22:04 JST the Bot held raw cod 4 and salmon 1 at hunger 11 and health 15.9 with no log, coal or
+// charcoal (the mine's coal behind a refused way in, no tree near): the food step fished and walked 128 m for logs
+// while the fish it carried were kept, and with hunger under 18 health did not come back.
+const NO_FUEL_HUNGER = 16
+function fuelLess (items, vitals) {
+  if (!Array.isArray(items) || !(Number(vitals?.hunger) < NO_FUEL_HUNGER)) return false
+  return require('./cook-fuel').cookFuel(items, 1) === null
+}
+
+// `items`: the bag's items now, when the runtime can tell them (null: not known, the rule keeps as before).
+function wire (food, shared, items = () => null) {
   let module = null
   try { module = food() } catch { return false }
   if (typeof module?.setKeep !== 'function') return false
-  module.setKeep((item, vitals) => RAW.test(item?.name ?? '') && keeping(shared(), vitals))
+  module.setKeep((item, vitals) => {
+    if (!RAW.test(item?.name ?? '') || !keeping(shared(), vitals)) return false
+    let bag = null
+    try { bag = items() } catch { bag = null }
+    return !fuelLess(bag, vitals)
+  })
   return true
 }
 
-module.exports = { wire, snackItems, keeping, huntForSnack, homeCookBlocked, RAW, HUNGER, HEALTH }
+module.exports = { wire, snackItems, keeping, huntForSnack, homeCookBlocked, fuelLess, RAW, HUNGER, HEALTH, NO_FUEL_HUNGER }

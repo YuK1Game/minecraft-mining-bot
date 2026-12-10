@@ -55,3 +55,15 @@ test('when home cooking is blocked, raw meat is not kept so hunger and health ca
   assert.equal(keeping(blocked, { hunger: 11, health: 14 }, 2000), false)
   assert.equal(keeping(blocked, { hunger: 11, health: 14 }, 5000), true)
 })
+
+test('with nothing in the bag that burns, a hungry Bot eats the raw meat it carries', () => {
+  const { wire } = require('../src/modes/raw-meat-keep')
+  let rule = null, bag = [{ name: 'minecraft:cod', count: 4 }]
+  assert.equal(wire(() => ({ setKeep: fn => { rule = fn } }), () => play, () => bag), true)
+  assert.equal(rule({ name: 'minecraft:cod' }, { hunger: 11, health: 15.9 }), false)
+  assert.equal(rule({ name: 'minecraft:cod' }, { hunger: 17, health: 15.9 }), true)
+  bag = [{ name: 'minecraft:cod', count: 4 }, { name: 'minecraft:charcoal', count: 1 }]
+  assert.equal(rule({ name: 'minecraft:cod' }, { hunger: 11, health: 15.9 }), true)
+  bag = null
+  assert.equal(rule({ name: 'minecraft:cod' }, { hunger: 11, health: 15.9 }), true)
+})
