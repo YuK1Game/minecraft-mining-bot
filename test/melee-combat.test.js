@@ -460,3 +460,13 @@ test('a piglin behind the piglin being fought, or a neutral mob that is itself a
   const cow = fixture({ missionTarget: e => e.runtimeId === '70' }); pig(cow, { entityType: 'minecraft:cow' }); cow.actors[0].entityType = 'minecraft:piglin'; cow.actors[0].hostile = false
   assert.equal(cow.melee.preview('70').code, 'FRIENDLY_IN_PATH', 'an animal behind a piglin still holds the sword')
 })
+
+// Live 2026-12-11 00:44:29-00:44:34 JST: two endermen at 0.5 and 0.7 m; the one not being fought was read as friendly
+// (FRIENDLY_IN_PATH ×7) and the Bot died in five seconds.
+test('a second mob of the target\'s own type on the aim line does not hold the sword', () => {
+  const f = fixture({ missionTarget: e => e.runtimeId === '70' })
+  f.target.entityType = 'minecraft:enderman'; f.target.hostile = false
+  f.actors[0].entityType = 'minecraft:enderman'; f.actors[0].hostile = false
+  f.actors.push({ ...f.target, runtimeId: '71', uniqueId: '-701', position: { x: 1.3, y: 65, z: 0.5 } })
+  assert.equal(f.melee.preview('70').ready, true, f.melee.preview('70').code)
+})

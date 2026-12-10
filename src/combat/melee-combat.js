@@ -132,7 +132,10 @@ function createMeleeCombat ({ log = () => {}, client, getState, getRawState, wor
   // as friendly, the front one was never struck and the two killed the Bot in 3.3 s (live 2026-12-10 05:54:12-05:54:15 JST,
   // 「FRIENDLY_IN_PATH」 then NO_READY_ACTION ×3).
   const ANGRY_GROUP = { 'minecraft:piglin': 'piglin', 'minecraft:piglin_brute': 'piglin', 'minecraft:zombified_piglin': 'zombified_piglin' }
-  const sameAngryGroup = (target, e) => ANGRY_GROUP[target.entityType] != null && ANGRY_GROUP[target.entityType] === ANGRY_GROUP[e.entityType]
+  // …and any mob of the target's own type: two endermen side by side at 0.5 and 0.7 m, the second read as friendly,
+  // FRIENDLY_IN_PATH ×7 and four swings in five seconds, death (live 2026-12-11 00:44:29-00:44:34 JST, (1952,39,1878)).
+  const sameAngryGroup = (target, e) => !!target.entityType && target.entityType === e.entityType ||
+    ANGRY_GROUP[target.entityType] != null && ANGRY_GROUP[target.entityType] === ANGRY_GROUP[e.entityType]
   function actorGuards (s, target, aim, all) {
     for (const e of all) {
       if (id(e.runtimeId) === id(target.runtimeId) || id(e.runtimeId) === id(s.state.runtimeEntityId) || e.alive === false || e.kind === 'item' || THROWN.test(e.entityType ?? '') || e.dimension != null && e.dimension !== s.state.dimension) continue
