@@ -4,7 +4,7 @@
 // biomes of the received chunk columns, the hunt goes there while `nether.pearlGoal` is set, and every wait ends.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { noteWarped, huntOpen, huntSite, cores, stepPearlHunt, HUNT_MS, REST_MS, TRIPS, TALLY_MS, HUNT_V } = require('../src/modes/nether/warped-forest')
+const { noteWarped, huntOpen, huntSite, cores, stepPearlHunt, HUNT_MS, REST_MS, TRIPS, TALLY_MS, HUNT_V, resumeHunt, QUIET_MS } = require('../src/modes/nether/warped-forest')
 const { PLAN_V } = require('../src/modes/nether/fortress-tunnel')
 const { stepNether } = require('../src/modes/dragon-nether')
 
@@ -63,11 +63,11 @@ test('the hunt goes to the forest\'s middle: columns whose neighbours hold the f
   assert.match(lines.join('\n'), /歪んだ森の奥を記録します（.*まわりの森の列 18\/18/)
   // The edge first (the tunnel is known to come out there on a floor), then the middles in turn.
   assert.deepEqual(huntSite(n), n.warped)
-  n.pearlHunt = { trips: 1 }
+  n.pearlHunt = { turn: 1 }
   assert.deepEqual(huntSite(n), n.warpedCores[0])
-  n.pearlHunt = { trips: 3 }
+  n.pearlHunt = { turn: 3 }
   assert.deepEqual(huntSite(n), n.warpedCores[2])
-  n.pearlHunt = { trips: 4 }
+  n.pearlHunt = { turn: 4 }
   assert.deepEqual(huntSite(n), n.warped)
   // With no middle on record, the edge as before.
   assert.deepEqual(huntSite({ warped: { x: 1944, z: 1816 } }), { x: 1944, z: 1816 })
@@ -86,7 +86,7 @@ test('at the forest an enderman is drawn by the look and struck when it is close
   assert.equal(looks.length, 1, 'ten metres off: the look draws it')
   mob.position = { x: 2102.5, y: 60, z: 1500.5 }
   await step()
-  assert.deepEqual(strikes, [['7', 'melee']])
+  assert.deepEqual(strikes, Array(4).fill(['7', 'melee']), 'struck again while it stays in reach')
   items.push({ name: 'minecraft:ender_pearl', count: 14, slot: 9 })
   await step()
   assert.equal(n.returning, 'pearls')
@@ -127,9 +127,42 @@ test('forty-five minutes at the forest with no pearl ends the trip, not the hunt
     assert.equal(n.pearlHunt.arrived, undefined)
     assert.equal(huntOpen(n, clock), trip < TRIPS, `after trip ${trip}`)
   }
-  assert.match(lines.join('\n'), /この場所でのエンダーパール集めを切り上げます（45 分パールが増えません）。補給に戻り、次は森の別の場所/)
-  assert.match(lines.join('\n'), /歪んだ森でのエンダーパール集めをやめます（45 分パールが増えません）。3 時間はほかの方法で集めます/)
+  assert.match(lines.join('\n'), /この場所でのエンダーパール集めを切り上げます（45 分パールが増えず、この 15 分は剣も振れていません）。補給に戻り、次は森の（/)
+  assert.match(lines.join('\n'), /歪んだ森でのエンダーパール集めをやめます（45 分パールが増えず、この 15 分は剣も振れていません）。3 時間はほかの方法で集めます/)
+  assert.equal(n.pearlHunt.turn, TRIPS, 'a place that gave the sword nothing: the next one in turn')
   assert.equal(huntOpen(n, clock + REST_MS + 1), true)
+})
+
+test('a stay where the sword is at work does not end at forty-five minutes, the place is come back to, and a walk back begun is let go once', async () => {
+  // Live 2026-12-10 10:41-10:44 JST: the first four hits of the day in the 41st to 43rd minute of the stay.
+  const { ctx, n, lines } = fixture()
+  n.warped = { x: 2104, z: 1480, d: 174 }
+  n.warpedCores = [{ x: 2200, z: 1600, score: 9, d: 300 }]
+  n.pearlGoal = 14
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 2104, z: 1480 }, done: true, dug: [], refused: [], lastAt: { x: 2100, y: 60, z: 1500 } }
+  let clock = 1000
+  const step = () => stepPearlHunt(ctx, n, { target: 14, now: () => clock })
+  await step()
+  clock += HUNT_MS - 60000
+  n.pearlHunt.swings = 2
+  await step()
+  clock += 2 * 60000
+  await step()
+  assert.equal(n.returning ?? null, null, 'two minutes after a swing the stay goes on')
+  clock += QUIET_MS + 1000
+  await step()
+  assert.equal(n.returning, 'pearls_none')
+  assert.equal(n.pearlHunt.turn ?? 0, 0, 'the place gave swings: the same place next time')
+  assert.deepEqual(huntSite(n), n.warped)
+  // The walk back is let go once: swings were made since the last time.
+  assert.equal(resumeHunt(ctx, n), true)
+  assert.equal(n.returning, null)
+  assert.match(lines.at(-1), /剣がエンダーマンに当たり始めているため（2 回）、補給には戻らず歪んだ森での狩りを続けます/)
+  n.returning = 'pearls_none'
+  assert.equal(resumeHunt(ctx, n), false, 'no swing since: the Bot goes for supplies')
+  n.pearlHunt.swings = 3
+  n.returning = 'supplies'
+  assert.equal(resumeHunt(ctx, n), false, 'a walk back for food or health is not this rule\'s')
 })
 
 test('what the hunt sees is said every twenty seconds: endermen, how near, other enemies, swings, health lost', async () => {

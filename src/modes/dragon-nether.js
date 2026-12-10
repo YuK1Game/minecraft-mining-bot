@@ -16,7 +16,7 @@ const { staleLandmarks } = require('./goal/landmark-check')
 const { NETHER_FOOD_MIN } = require('./nether/nether-food')
 const { EYES_WANTED } = require('./stronghold/eye-plan')
 const { keepInventoryRule } = require('./keep-inventory')
-const { noteWarped, biomeReport, huntOpen, stepPearlHunt, pearlsHeld } = require('./nether/warped-forest')
+const { noteWarped, biomeReport, huntOpen, stepPearlHunt, resumeHunt, pearlsHeld } = require('./nether/warped-forest')
 const { bootsWaived, noteNether, noteOverworld } = require('./nether/boots-waiver')
 const blazePost = require('./nether/blaze-post')
 // The fire resistance brew is made when its nether wart is at hand or was seen; it is not searched for, and the plan
@@ -460,6 +460,8 @@ async function stepNether (ctx) {
     n.returning = null
     ctx.log?.(`プレイヤーモード: 体力が ${Math.round(raw.health * 10) / 10} まで戻ったため、ゲートへは戻らずネザーの作業を続けます`)
   }
+  // A hunt for pearls that had begun to strike is not left for supplies (nether/warped-forest.js `resumeHunt`).
+  resumeHunt(ctx, n)
   if (n.returning !== 'supplies') delete n.returningFor
   if (!n.returning && !n.roundTrip) n.returning = 'probe'
   if (n.returning) {

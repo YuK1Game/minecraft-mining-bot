@@ -36,6 +36,7 @@ const LOOK_MS = 30000
 const NEARER_M = 32
 const ARRIVED_M = 64
 const HUNT_MS = 45 * 60000
+const QUIET_MS = 15 * 60000 // no swing for this long, and the stay's time counts
 const REST_MS = 3 * 60 * 60000
 const TRIPS = 4 // trips in a row that ended with no pearl gained
 const CORES = 3
@@ -111,7 +112,7 @@ function noteCores (ctx, n, columns, from) {
 function huntSite (n) {
   const cores = Array.isArray(n?.warpedCores) ? n.warpedCores : []
   const list = [...(n?.warped ? [n.warped] : []), ...cores.filter(c => !n?.warped || c.x !== n.warped.x || c.z !== n.warped.z)]
-  return list.length ? list[(n.pearlHunt?.trips ?? 0) % list.length] : null
+  return list.length ? list[(n.pearlHunt?.turn ?? 0) % list.length] : null
 }
 
 // What the biome reader took in, said once an hour. The reader was written without a captured packet
@@ -150,6 +151,9 @@ function giveUp (ctx, n, why, now, { closes = false } = {}) {
   const hunt = n.pearlHunt ??= {}
   hunt.trips = (hunt.trips ?? 0) + 1
   hunt.barren = (hunt.barren ?? 0) + 1
+  // The next place in turn only when this one gave the sword nothing to strike: a place where endermen came to
+  // the sword is come back to (`turn` chooses the place, huntSite).
+  if (!(hunt.arrived && (hunt.swings ?? 0) > (hunt.arrived.swings ?? 0))) hunt.turn = (hunt.turn ?? 0) + 1
   hunt.sinceGain = 0
   delete hunt.arrived
   delete n.pearlPost
@@ -162,8 +166,23 @@ function giveUp (ctx, n, why, now, { closes = false } = {}) {
     return pending('歪んだ森での収集をやめて地上へ戻ります')
   }
   const next = huntSite(n)
-  ctx.log?.(`プレイヤーモード: 歪んだ森のこの場所でのエンダーパール集めを切り上げます（${why}）。補給に戻り、次は森の別の場所（${next ? `${next.x}, ${next.z}` : '未定'}）で集めます（パールなしの往復 ${hunt.barren}/${TRIPS} 回）`)
+  ctx.log?.(`プレイヤーモード: 歪んだ森のこの場所でのエンダーパール集めを切り上げます（${why}）。補給に戻り、次は森の（${next ? `${next.x}, ${next.z}` : '未定'}）で集めます（パールなしの往復 ${hunt.barren}/${TRIPS} 回）`)
   return pending('歪んだ森のこの場所を切り上げて補給に戻ります')
+}
+
+// A walk back for supplies begun with no pearl is let go once when swings were made since the last time it was let
+// go and the Bot can stay (health, food): the trip home and back is half an hour, and the place has begun to give.
+// → true when the hunt goes on.
+function resumeHunt (ctx, n) {
+  const hunt = n?.pearlHunt
+  if (n?.returning !== 'pearls_none' || !n.pearlGoal || !hunt || !huntOpen(n)) return false
+  if (!((hunt.swings ?? 0) > (hunt.resumed ?? 0))) return false
+  if (!(ctx.runtime.raw().health > 12) || food(ctx) < NETHER_FOOD_MIN) return false
+  hunt.resumed = hunt.swings
+  hunt.barren = Math.max(0, (hunt.barren ?? 0) - 1)
+  n.returning = null
+  ctx.log?.(`プレイヤーモード: 剣がエンダーマンに当たり始めているため（${hunt.swings} 回）、補給には戻らず歪んだ森での狩りを続けます`)
+  return true
 }
 
 // What the hunt sees, every TALLY_MS: the next change to it is made from these numbers.
@@ -218,14 +237,18 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     const dug = await tunnelStep(ctx, n, at, site, { pending, walk: p => live(ctx) && ctx.hands.walk(center(p)), recordStep, to: '歪んだ森' })
     if (dug) return dug
     if (flat(at, site) > ARRIVED_M) return giveUp(ctx, n, `地下通路が森の ${Math.round(flat(at, site))}m 手前で進めません`, now())
-    hunt.arrived = { at: now(), seen: now(), pearls: have, cell: at, site: { x: site.x, z: site.z } }
+    hunt.arrived = { at: now(), seen: now(), pearls: have, cell: at, site: { x: site.x, z: site.z }, swings: hunt.swings ?? 0 }
     delete n.pearlPost
     delete hunt.level
     ctx.log?.(`プレイヤーモード: 歪んだ森に着きました（${at.x}, ${at.y}, ${at.z}・目当ての場所 ${site.x}, ${site.z} まで ${Math.round(flat(at, site))}m）。エンダーマンを誘って剣で倒し、パールを集めます（${have}/${target}）`)
   }
   if (have > hunt.arrived.pearls) { hunt.arrived.pearls = have; hunt.arrived.at = now(); hunt.sinceGain = 0; hunt.barren = 0 }
   hunt.arrived.seen = now()
-  if ((hunt.sinceGain ?? 0) + now() - hunt.arrived.at > HUNT_MS) return giveUp(ctx, n, `${Math.round(HUNT_MS / 60000)} 分パールが増えません`, now())
+  // The stay ends after HUNT_MS with no pearl, but not while the sword is at work: an enderman takes seven swings
+  // and jumps away between them (live 2026-12-10 10:41-10:44 JST: the first four hits of the day came in the 41st
+  // to 43rd minute of the stay, and the older rule ended it at the 45th).
+  if ((hunt.swings ?? 0) > (hunt.swingsSeen ?? 0)) { hunt.swingsSeen = hunt.swings; hunt.struckAt = now() }
+  if ((hunt.sinceGain ?? 0) + now() - hunt.arrived.at > HUNT_MS && now() - (hunt.struckAt ?? 0) > QUIET_MS) return giveUp(ctx, n, `${Math.round(HUNT_MS / 60000)} 分パールが増えず、この ${Math.round(QUIET_MS / 60000)} 分は剣も振れていません`, now())
   tally(ctx, n, hunt, at, have, target, now())
   // The hole and the way to the endermen's level are dug: with the uses for rock nearly gone a stone pickaxe is made
   // here from the bag, as the tunnel does on its way (tunnel-picks.js). Live 2026-12-10 10:20:58 JST the bag's last
@@ -257,4 +280,4 @@ function count (hunt, ctx, mob) {
   else hunt.looks = (hunt.looks ?? 0) + 1
 }
 
-module.exports = { noteWarped, biomeReport, huntOpen, huntSite, cores, stepPearlHunt, pearlsHeld, WARPED_FOREST, HUNT_MS, REST_MS, REPORT_MS, TRIPS, TALLY_MS, HUNT_V }
+module.exports = { noteWarped, biomeReport, huntOpen, huntSite, cores, stepPearlHunt, resumeHunt, pearlsHeld, QUIET_MS, WARPED_FOREST, HUNT_MS, REST_MS, REPORT_MS, TRIPS, TALLY_MS, HUNT_V }
