@@ -239,3 +239,45 @@ test('what the biome reader took in is said once an hour, with the biomes it kno
   assert.equal(biomeReport({ shared: {}, runtime: { host: () => ({ world: { stats: () => ({}) } }) } }, 1), null)
   assert.equal(biomeReport({ shared: {}, runtime: { host: () => { throw new Error('no host') } } }, 1), null)
 })
+
+test('back from supplies with the stay\'s earlier minutes counted, the quiet is counted from the arrival; a stay let go on keeps its place', async () => {
+  // Live 2026-12-10 13:21:04-13:21:56 JST: 「着いてから 44 分」 at the tunnel's mouth and the stay ended 51 s later; let go
+  // on, it dug stairs toward the place from 10-15 m off for minutes (its arrival was gone).
+  const { ctx, n } = fixture()
+  n.warped = { x: 2104, z: 1480, d: 174 }
+  n.pearlGoal = 14
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 2104, z: 1480 }, done: true, dug: [], refused: [], lastAt: { x: 2100, y: 60, z: 1500 } }
+  n.pearlHunt = { v: HUNT_V, sinceGain: HUNT_MS - 60000, swings: 18, struckAt: 5 }
+  let clock = 10 * 60 * 60000
+  const step = () => stepPearlHunt(ctx, n, { target: 14, now: () => clock })
+  await step()
+  assert.ok(n.pearlHunt.arrived)
+  clock += 2 * 60000
+  await step()
+  assert.equal(n.returning ?? null, null, 'two minutes after coming out of the tunnel the stay goes on')
+  clock += QUIET_MS
+  await step()
+  assert.equal(n.returning, 'pearls_none')
+  const cell = n.pearlHunt.left.cell
+  n.pearlHunt.contactAt = clock
+  n.pearlHunt.swings = 19
+  assert.equal(resumeHunt(ctx, n, clock), true)
+  assert.deepEqual(n.pearlHunt.arrived.cell, cell, 'the stay goes on where it stood')
+  assert.equal(n.pearlHunt.left, undefined)
+})
+
+test('a place the tunnel does not bring the Bot nearer to for five minutes is left out, and the next one is gone to', async () => {
+  // Live 2026-12-10 13:22:50-13:26 JST: back and forth at a bastion's wall 6-16 m short of (1960, 1832).
+  const { ctx, n, lines } = fixture({ feet: { x: 1965.5, y: 77, z: 1839.5 } })
+  n.warped = { x: 1944, z: 1816, d: 360 }
+  n.warpedCores = [{ x: 1960, z: 1832, score: 9, d: 377 }]
+  n.pearlGoal = 14
+  n.pearlHunt = { v: HUNT_V, turn: 1 }
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 1960, z: 1832 }, done: false, dug: [], refused: [], lastAt: { x: 1965, y: 77, z: 1839 } }
+  assert.deepEqual(huntSite(n), n.warpedCores[0])
+  let clock = 1000
+  for (let i = 0; i <= 12; i++) { await stepPearlHunt(ctx, n, { target: 14, now: () => clock }); clock += 30000 }
+  assert.deepEqual(n.pearlHunt.shutSites, ['1960,1832'], lines.join('\n'))
+  assert.match(lines.join('\n'), /（1960, 1832）へは地下通路が 5 分近づかない/)
+  assert.deepEqual(huntSite(n), n.warped)
+})

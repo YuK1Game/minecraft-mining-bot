@@ -111,8 +111,32 @@ function noteCores (ctx, n, columns, from) {
 // pickaxe was gone 14 m short (live 2026-12-10 09:47-09:49 JST).
 function huntSite (n) {
   const cores = Array.isArray(n?.warpedCores) ? n.warpedCores : []
-  const list = [...(n?.warped ? [n.warped] : []), ...cores.filter(c => !n?.warped || c.x !== n.warped.x || c.z !== n.warped.z)]
-  return list.length ? list[(n.pearlHunt?.turn ?? 0) % list.length] : null
+  const shut = new Set(n?.pearlHunt?.shutSites ?? [])
+  const all = [...(n?.warped ? [n.warped] : []), ...cores.filter(c => !n?.warped || c.x !== n.warped.x || c.z !== n.warped.z)]
+  const list = all.filter(c => !shut.has(`${c.x},${c.z}`))
+  return list.length ? list[(n.pearlHunt?.turn ?? 0) % list.length] : all[0] ?? null
+}
+
+// A place the tunnel does not bring the Bot nearer to is shut for this hunt. Live 2026-12-10 13:22:50-13:26 JST the
+// way to (1960, 1832) went back and forth every 2.5 s between 6-9 m and 11-16 m short at a bastion's wall of polished
+// blackstone bricks (no pickaxe takes them), the same wall as at 09:49; moving all the while, it was no standstill.
+// No new nearest by APPROACH_NEARER_M within APPROACH_MS: the place is left out (`shutSites`) and the next one is gone to.
+const APPROACH_NEARER_M = 4
+const APPROACH_MS = 5 * 60000
+const APPROACH_GAP_MS = 2 * 60000
+function approachStalled (ctx, hunt, site, at, now) {
+  const key = `${site.x},${site.z}`, d = flat(at, site)
+  const a = hunt.approach
+  // A gap in the approach (a stay, a trip for supplies, a fight) begins it again.
+  if (!a || a.key !== key || now - (a.last ?? a.since) > APPROACH_GAP_MS) { hunt.approach = { key, best: d, low: at.y, since: now, last: now }; return false }
+  a.last = now
+  // Stairs down to the forest's floor are a way nearer too.
+  if (d <= a.best - APPROACH_NEARER_M || at.y <= (a.low ?? at.y) - APPROACH_NEARER_M) { a.best = Math.min(a.best, d); a.low = Math.min(a.low ?? at.y, at.y); a.since = now; return false }
+  if (now - a.since < APPROACH_MS) return false
+  hunt.shutSites = [...new Set([...(hunt.shutSites ?? []), key])]
+  delete hunt.approach
+  ctx.log?.(`プレイヤーモード: 歪んだ森の（${site.x}, ${site.z}）へは地下通路が ${APPROACH_MS / 60000} 分近づかない（いちばん近くて ${Math.round(a.best)}m）ため、この場所は使わず次の場所へ移ります`)
+  return true
 }
 
 // What the biome reader took in, said once an hour. The reader was written without a captured packet
@@ -154,8 +178,11 @@ function giveUp (ctx, n, why, now, { closes = false } = {}) {
   // The next place in turn only when this one gave the sword nothing to strike: a place where endermen came to
   // the sword is come back to (`turn` chooses the place, huntSite).
   const gave = hunt.arrived && ((hunt.swings ?? 0) > (hunt.arrived.swings ?? 0) || (hunt.worn ?? 0) > (hunt.arrived.worn ?? 0) || hunt.arrived.gained)
-  if (!gave) hunt.turn = (hunt.turn ?? 0) + 1
+  const turnBefore = hunt.turn ?? 0
+  if (!gave) hunt.turn = turnBefore + 1
   hunt.sinceGain = 0
+  // Kept for resumeHunt: a stay let go on goes on where it stood, not by the tunnel's way in again.
+  hunt.left = hunt.arrived ? { ...hunt.arrived, at: now, seen: now, turn: turnBefore } : null
   delete hunt.arrived
   delete n.pearlPost
   n.returning = 'pearls_none'
@@ -185,6 +212,11 @@ function resumeHunt (ctx, n, now = Date.now()) {
   if (!wornArmour(ctx)) return false
   if (!(ctx.runtime.raw().health > 12) || food(ctx) < NETHER_FOOD_MIN) return false
   hunt.resumed = hunt.swings
+  // Live 2026-12-10 13:21:56-13:25 JST the stay let go on had lost its arrival: the tunnel's step took the Bot back
+  // to dig stairs toward the place, 10 to 15 m off, for minutes.
+  // The place it stood on stays its place (13:21:56 the next place in turn, the bastion's, was kept).
+  if (hunt.left) { const { turn, ...left } = hunt.left; hunt.arrived = left; hunt.turn = turn }
+  delete hunt.left
   hunt.barren = Math.max(0, (hunt.barren ?? 0) - 1)
   n.returning = null
   ctx.log?.(`プレイヤーモード: 剣がエンダーマンに当たり始めているため（${hunt.swings} 回）、補給には戻らず歪んだ森での狩りを続けます`)
@@ -250,11 +282,13 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     delete n.pearlPost
     ctx.log?.(`プレイヤーモード: 歪んだ森のもっと奥（${site.x}, ${site.z}）を受信したため、そこへ移ります（足 ${at.x}, ${at.y}, ${at.z}・あと ${Math.round(flat(at, site))}m）`)
   }
+  if (!hunt.arrived && approachStalled(ctx, hunt, site, at, now())) return pending('地下通路が近づかない場所をやめ、次の場所へ移ります')
   if (!hunt.arrived) {
     const dug = await tunnelStep(ctx, n, at, site, { pending, walk: p => live(ctx) && ctx.hands.walk(center(p)), recordStep, to: '歪んだ森' })
     if (dug) return dug
     if (flat(at, site) > ARRIVED_M) return giveUp(ctx, n, `地下通路が森の ${Math.round(flat(at, site))}m 手前で進めません`, now())
-    hunt.arrived = { at: now(), seen: now(), pearls: have, cell: at, site: { x: site.x, z: site.z }, swings: hunt.swings ?? 0, worn: hunt.worn ?? 0 }
+    delete hunt.approach
+    hunt.arrived = { at: now(), seen: now(), entered: now(), pearls: have, cell: at, site: { x: site.x, z: site.z }, swings: hunt.swings ?? 0, worn: hunt.worn ?? 0 }
     delete n.pearlPost
     delete hunt.level
     ctx.log?.(`プレイヤーモード: 歪んだ森に着きました（${at.x}, ${at.y}, ${at.z}・目当ての場所 ${site.x}, ${site.z} まで ${Math.round(flat(at, site))}m）。エンダーマンを誘って剣で倒し、パールを集めます（${have}/${target}）`)
@@ -267,7 +301,9 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   if ((hunt.swings ?? 0) > (hunt.swingsSeen ?? 0)) { hunt.swingsSeen = hunt.swings; hunt.struckAt = now() }
   // The fight's own blows are read from the sword's wear (hunt-sword `wear`: `hunt.worn`, `contactAt`).
   require('./hunt-sword').wear(hunt, ctx.runtime?.inventory?.()?.items ?? [], now())
-  if ((hunt.sinceGain ?? 0) + now() - hunt.arrived.at > HUNT_MS && now() - Math.max(hunt.struckAt ?? 0, hunt.contactAt ?? 0) > QUIET_MS) return giveUp(ctx, n, `${Math.round(HUNT_MS / 60000)} 分パールが増えず、この ${Math.round(QUIET_MS / 60000)} 分は剣も振れていません`, now())
+  // The quiet is counted from the arrival too: back from supplies with the stay's earlier minutes counted, the stay
+  // ended 51 s after the Bot came out of the tunnel (live 2026-12-10 13:21:04-13:21:56 JST, 「着いてから 44 分」).
+  if ((hunt.sinceGain ?? 0) + now() - hunt.arrived.at > HUNT_MS && now() - Math.max(hunt.struckAt ?? 0, hunt.contactAt ?? 0, hunt.arrived.entered ?? 0) > QUIET_MS) return giveUp(ctx, n, `${Math.round(HUNT_MS / 60000)} 分パールが増えず、この ${Math.round(QUIET_MS / 60000)} 分は剣も振れていません`, now())
   tally(ctx, n, hunt, at, have, target, now())
   // The hole and the way to the endermen's level are dug: with the uses for rock nearly gone a stone pickaxe is made
   // here from the bag, as the tunnel does on its way (tunnel-picks.js). Live 2026-12-10 10:20:58 JST the bag's last
