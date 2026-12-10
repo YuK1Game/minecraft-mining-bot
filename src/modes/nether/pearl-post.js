@@ -44,6 +44,8 @@ const GHAST_M = 48
 const ARCHER_M = 24
 const SHOT_HOLD_MS = 8000
 const BLIND_MS = 60000
+const VIEW_M = 12
+const VIEW_RAYS = 2
 const OUT_M = 6
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
@@ -54,11 +56,29 @@ const solid = b => b?.known === true && b.boundingBox === 'block' && !/lava|fire
 const text = p => `${p.x}, ${p.y}, ${p.z}`
 
 // The nearest place for a hole, or null. `skip`: keys of places left out.
+// The directions, of eight on the flat at eye height, in which the view from a mouth runs VIEW_M through air. Live
+// 2026-12-11 01:44-01:49 JST the hole was dug in the wall of the Bot's own tunnel at (1928, 72, 1850), rock all
+// round, and from it no enderman could be seen or look back: a mouth that sees no open ground is no place.
+function openRays (getBlock, mouth) {
+  let n = 0
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    let run = 0
+    for (let i = 1; i <= VIEW_M; i++) {
+      const b = getBlock(mouth.x + dx * i, mouth.y + 1, mouth.z + dz * i)
+      if (!isAir(b)) break
+      run = i
+    }
+    if (run >= VIEW_M) n++
+  }
+  return n
+}
+
 function site (getBlock, feet, { skip = [] } = {}) {
   const mouths = [...walkableCells({ ...feet, y: feet.y + 1.62 }, getBlock).values()].filter(p => far(center(p), feet) <= SEARCH_M)
   let best = null
   for (const mouth of mouths) {
     if (!isAir(getBlock(mouth.x, mouth.y + 2, mouth.z))) continue
+    if (openRays(getBlock, mouth) < VIEW_RAYS) continue
     for (const [dx, dz] of DIRS) {
       const key = `${mouth.x},${mouth.y},${mouth.z},${dx},${dz}`
       if (skip.includes(key)) continue
@@ -82,7 +102,6 @@ function site (getBlock, feet, { skip = [] } = {}) {
   return best
 }
 
-// Whether the hole stands as it was dug: open, roofed, its end shut.
 // A cell within OUT_M of the hole's mouth to stand on that has a clear line to one of `order`, nearest the mouth
 // first; `bad` cells (a walk there failed) are left out.
 function lookout (getBlock, post, order, sees, bad = []) {
@@ -100,6 +119,7 @@ function lookout (getBlock, post, order, sees, bad = []) {
   return null
 }
 
+// Whether the hole stands as it was dug: open, roofed, its end shut.
 function stands (getBlock, post) {
   return post.cells.every(c => isAir(getBlock(c.x, c.y, c.z)) && isAir(getBlock(c.x, c.y + 1, c.z)) && solid(getBlock(c.x, c.y + 2, c.z)) && solid(getBlock(c.x, c.y - 1, c.z)))
 }
@@ -289,7 +309,9 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     }
   } else if (target || !order.length) delete state.blindSince
   if (!target) {
-    if (off <= IN_M || resting) return goIn(off <= IN_M ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、見つめたエンダーマンが来るのを待ちます')
+    // Measured from the mouth, as the shooters are: from the feet one 10 m off was in and out with each step.
+    const offMouth = mob ? far(mob.position, center(post.mouth)) : Infinity
+    if (offMouth <= IN_M || resting) return goIn(offMouth <= IN_M ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、見つめたエンダーマンが来るのを待ちます')
     return watch('横穴の入口で、見通せる所へエンダーマンが来るのを見張ります', '横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
   }
   const stand = !onWatch && fromEnd ? end : post.mouth
@@ -303,4 +325,4 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   return pending('エンダーマンを見つめて誘います（来たら横穴の奥へ入ります）')
 }
 
-module.exports = { step, site, stands, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }
+module.exports = { step, site, stands, openRays, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }

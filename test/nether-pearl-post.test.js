@@ -258,3 +258,14 @@ test('an enderman about but on no clear line from the hole for a minute is looke
   await s.run(1000 + 63000)
   assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
 })
+
+test('no hole is dug from a mouth that sees no open ground (the wall of the Bot\'s own tunnel)', () => {
+  const { openRays } = require('../src/modes/nether/pearl-post')
+  const corridor = (x, y, z) => z === 0 && x >= -5 && x <= 4 && (y === 60 || y === 61)
+  const rockB = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
+  const airB = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  const getBlock = (x, y, z) => corridor(x, y, z) ? airB : rockB
+  assert.equal(openRays(getBlock, { x: 4, y: 60, z: 0 }), 0)
+  assert.equal(site(getBlock, { x: 2.5, y: 60, z: 0.5 }), null)
+  assert.ok(openRays(scene().getBlock, { x: 4, y: 60, z: 0 }) >= 2)
+})

@@ -31,6 +31,7 @@ const PIGMEN_MIN = 6
 const ROUND_M = 32
 const SIGHT_M = 64
 const HOME_M = 12
+const BACK_AT_M = 3
 const JUDGE = 3
 const KEEP = 0.6
 const LOW_HEALTH = 12
@@ -99,10 +100,13 @@ async function step (ctx, n, at, hunt, site, { pending, now = Date.now(), walk, 
     if (now - f.since < WAIT_MS && !(Number.isFinite(health) && health <= LOW_HEALTH)) return pending(`狩り場から離れて、ブタゾンビが消えるのを待ちます（あと ${Math.ceil((WAIT_MS - (now - f.since)) / 1000)} 秒）`)
     return back('待ち終わり')
   }
-  // On the way back: the tunnel's step to the place, as a trip comes; done near the place or when it has no more.
-  if (flat(at, home) > HOME_M && now - f.since <= BACK_MS) {
+  // On the way back: the tunnel's step to the place, as a trip comes, then a walk to the place's own cell; done there
+  // or when neither goes on. Flat distance alone took a cell of the tunnel 12 m over the forest for the place
+  // (live 2026-12-11 01:4x JST: 「狩り場へ戻りました」 inside the tunnel, and the next hole was dug in its wall).
+  if (far(at, home) > BACK_AT_M && now - f.since <= BACK_MS) {
     const step = await tunnelStep(ctx, n, at, site, { pending, walk, recordStep, to: '歪んだ森' })
     if (step) return step
+    if (!f.walked && walk) { f.walked = true; if (await walk(home)) return pending(`狩り場（${home.x}, ${home.y}, ${home.z}）へ戻ります`) }
   }
   const seen = counts(ctx, home, feet)
   hunt.flushes = [...(hunt.flushes ?? []), { before: f.before, after: seen.pigmen, endermen: seen.endermen, at: now }].slice(-10)
