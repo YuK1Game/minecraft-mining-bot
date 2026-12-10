@@ -499,3 +499,15 @@ test('holding the post, a hostile beyond reach is not walked to; one in reach is
   assert.notEqual(hit?.code, 'POST_HELD', JSON.stringify(hit))
   assert.ok(near.meleeCalls.length > 0, JSON.stringify(hit))
 })
+
+// Live 2026-12-10 09:44:16.9-09:44:19.0 JST: magma cubes at 1.6 m hit the Bot for two seconds with no claim and no line.
+test('a hostile in sword reach that is passed over is named once a second with the reason', async () => {
+  const lines = []
+  const f = fixture({ bodyInFire: () => true, log: (message, options) => lines.push({ message, options }) })
+  await f.coordinator.tick()
+  await f.coordinator.tick()
+  const said = lines.filter(l => /^戦闘見送り/.test(l.message))
+  assert.equal(said.length, 1, JSON.stringify(lines))
+  assert.match(said[0].message, /zombie 1\.\dm:in_fire/)
+  assert.equal(said[0].options.level, 'DEBUG')
+})

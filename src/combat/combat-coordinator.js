@@ -227,11 +227,26 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     return profiles.engagementAllowed(e.entityType, { distance: d, provoked: provokedBy(s, e) })
   }
   let scanCursor = 0
+  // Why a hostile within sword reach was not taken, said at most once a second (DEBUG): two seconds of magma cube hits
+  // at 1.6 m with no claim at all left nothing in the log to read (live 2026-12-10 09:44:16.9-09:44:19.0 JST).
+  let passedSaidAt = -Infinity
+  function sayPassed (s, why) {
+    try {
+      if (clock() - passedSaidAt < 1000) return
+      const near = allActors().filter(e => e?.hostile === true && e.dimension === s.dimension && finite(e.position) && distance(s.position, bodyAim(e)) <= MELEE_SELECT_REACH)
+      if (!near.length) return
+      passedSaidAt = clock()
+      const reason = e => typeof why === 'function' ? why(e) ?? 'not_scanned' : why
+      log(`戦闘見送り: 剣の届く敵 ${near.length} 体（${near.slice(0, 3).map(e => `${String(e.entityType).replace('minecraft:', '')} ${distance(s.position, bodyAim(e)).toFixed(1)}m:${reason(e)}`).join('、')}）`, { level: 'DEBUG', category: 'combat' })
+    } catch { /* A diagnostic line cannot change the fight. */ }
+  }
   function selectCandidate () {
     const s = getState(); const scope = readScope(s)
     if (!live(s) || !scope || !enabled()) return null
     const retreating = updateHpRetreat(s), bow = hasBowAndArrows(s), burning_ = onFire(s)
-    if (crowdedLowHp(s) || inFire(s)) return null
+    if (crowdedLowHp(s)) { sayPassed(s, 'crowded_low_hp'); return null }
+    if (inFire(s)) { sayPassed(s, 'in_fire'); return null }
+    const passed = new Map()
     const gate = gateFirst(s)
     // Selection deliberately precedes controller.preview(): another resource
     // movement may own input until acquire() has suspended and drained it.
@@ -246,8 +261,9 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     // Rotate the cheap candidate scan so a global CPU budget cannot starve
     // the same later actors after every terrain revision. Final ranking is unchanged.
     for (const actor of [...actors.slice(start), ...actors.slice(0, start)]) {
-      if (!eligible(actor, s) || !profileEligible(actor, s)) continue
+      if (!eligible(actor, s) || !profileEligible(actor, s)) { if (actor?.hostile === true) passed.set(id(actor.runtimeId), !eligible(actor, s) ? 'not_eligible' : 'profile'); continue }
       const preferred = preferredMode(s, actor), key = targetKey(scope, actor)
+      const skip = why => { passed.set(id(actor.runtimeId), why) }
       // Reject distance and retry holds before route, work and bow surveys.
       const immediate = typeof canEngage === 'function' && (preferred.distance <= MELEE_SELECT_REACH || actor.entityType === 'minecraft:creeper' && (actor.primed === true || preferred.distance < creeperShotDistance(actor, s)))
       // In reach skips the retry hold, but not for a hostile that ended without a route IMMEDIATE_NO_ROUTE times in a row:
@@ -255,11 +271,11 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       // was claimed and released about 470 times in 17 minutes while the expedition waited for the fight to end
       // (live 2026-12-05 14:14-14:31 JST). Creepers keep the bypass.
       const held = immediate && actor.entityType !== 'minecraft:creeper' && (noRouteStreaks.get(key) ?? 0) >= IMMEDIATE_NO_ROUTE
-      if (burning_ && !immediate && preferred.distance > BURNING_FIGHT_M || gate && actor.entityType !== 'minecraft:creeper') continue
-      if (preferred.distance > engageRadius || retreating && preferred.distance > retreatDefenseRange() && !corneredStrike(actor, scope, preferred.distance) || (!immediate || held) && (backoffs.get(key) ?? -Infinity) > clock()) continue
+      if (burning_ && !immediate && preferred.distance > BURNING_FIGHT_M || gate && actor.entityType !== 'minecraft:creeper') { skip(gate ? 'gate' : 'burning'); continue }
+      if (preferred.distance > engageRadius || retreating && preferred.distance > retreatDefenseRange() && !corneredStrike(actor, scope, preferred.distance) || (!immediate || held) && (backoffs.get(key) ?? -Infinity) > clock()) { skip(held ? 'held_no_route' : immediate ? 'retreating' : 'backoff'); continue }
       const target = { ...copy(actor), runtimeId: id(actor.runtimeId), uniqueId: id(actor.uniqueId, true) }
-      if (workAllows('canSelectTarget', target, s, { distance: preferred.distance, provoked: provokedBy(s, target) }).allowed !== true) continue
-      if (!engageable(target, s)) continue
+      if (workAllows('canSelectTarget', target, s, { distance: preferred.distance, provoked: provokedBy(s, target) }).allowed !== true) { skip('work_guard'); continue }
+      if (!engageable(target, s)) { skip(`not_engageable${immediate ? '' : ':not_immediate'}`); continue }
       const modes = profiles.allowedModes(target.entityType, { hasBow: bow, distance: preferred.distance, elevated: elevatedFrom(target, s), cornered: cornered(target, scope) })
       if (modes.length === 1 && modes[0] === 'evade' && evadeRest.resting(key, preferred.distance, actor.primed === true)) continue
       let mode = retreat && modes.includes('evade') ? 'evade' : preferred.mode ?? (mayAcquireApproach(s, target, preferred.distance) ? 'approach' : null)
@@ -268,12 +284,13 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       const survey = () => { if (!surveys.has(key)) surveys.set(key, safeSurvey(ranged, target)); return surveys.get(key) }
       if (preferred.mode === 'ranged' && survey().ready !== true && survey().code === 'LOS_BLOCKED') continue
       if (mode === 'ranged' && approach && survey().ready !== true && modes.includes('approach')) mode = 'approach'
-      if (!mode || !modes.includes(mode)) continue
+      if (!mode || !modes.includes(mode)) { skip(`mode:${preferred.mode ?? 'none'}/${modes.join('+')}`); continue }
       if (mode === 'ranged' && survey().ready !== true) continue
       ranked.push({ target, scope, ...preferred, mode })
     }
     ranked.sort((a, b) => order.indexOf(a.mode) - order.indexOf(b.mode) || a.distance - b.distance || id(a.target.runtimeId).localeCompare(id(b.target.runtimeId)))
     const best = ranked[0] ?? null
+    if (!best) sayPassed(s, e => passed.get(id(e.runtimeId)))
     // Target hysteresis: keep the previous target unless another in the same
     // mode tier is clearly closer.
     const kept = best && lastTargetKey ? ranked.find(c => targetKey(scope, c.target) === lastTargetKey && order.indexOf(c.mode) === order.indexOf(best.mode) && c.distance <= best.distance + profiles.TARGET_SWITCH_MARGIN) : null
