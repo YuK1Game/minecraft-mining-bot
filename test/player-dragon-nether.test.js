@@ -327,7 +327,14 @@ test('a Bot that goes on from the arrival gate does not stand the gate rest out;
   ctx.log = line => lines.push(line)
   ctx.memory.nether.fortress = { x: 20, y: 60, z: 4 }
   ctx.memory.lastTransition = { position: gate, from: 'overworld', to: 'nether', connectionId: 'a', deathId: 0, sequence: 2, respawn: false }
+  // The fight stands down for the walk out and has its turn back after it (live 2026-12-10 09:42 JST: fought inside
+  // the gate, the Bot was sent back to the overworld after fourteen seconds).
+  const given = []
+  let turn
+  Object.defineProperty(ctx.shared, 'gateRetreat', { configurable: true, get: () => turn, set: value => { turn = value; given.push(value?.until > Date.now()) } })
   assert.equal((await stepNether(ctx)).reason, '到着ゲートから一度外へ出ます')
+  assert.deepEqual(given, [true], 'given once for the walk out')
+  assert.equal('gateRetreat' in ctx.shared, false, 'and taken back after it')
   assert.ok(Number.isFinite(ctx.memory.nether.arrival.leftAt))
   assert.ok(lines.some(line => /ネザーのゲートを出ました（足元 2, 60, 0・落ちる側 \d\/8/.test(line)), lines.join('\n'))
   // Going on: the next step is the hunt's own (two rods carried turn it back), not the wait.

@@ -67,7 +67,15 @@ async function afterEntry (ctx, n, gate, dim) {
   if (!n.arrival || n.arrival.key !== key) n.arrival = { key }
   const exit = require('./nether/gate-exit')
   if (!n.arrival.leftAt) {
-    if (await leaveGate(ctx, gate, { entrance: dim === 'nether' && n.sheltered ? n.shelter?.entrance ?? null : null })) {
+    // The fight stands down for the walk out of the gate and takes its turn back whether the walk went or not
+    // (nether/fight-yield.js). Fought inside the gate, each knock of a magma cube put the Bot out of the portal and
+    // back into it, and four seconds in it sent the Bot to the overworld again with the cubes behind it: 14 seconds in
+    // the nether, health 19.8 → 9.8 (live 2026-12-10 09:42:38-09:42:56 JST; the same bounce as 2026-12-09 23:49).
+    const turn = require('./nether/fight-yield')
+    if (dim === 'nether') turn.give(ctx.shared, 4000)
+    let left = false
+    try { left = await leaveGate(ctx, gate, { entrance: dim === 'nether' && n.sheltered ? n.shelter?.entrance ?? null : null }) } finally { if (dim === 'nether') turn.back(ctx.shared) }
+    if (left) {
       n.arrival.leftAt = Date.now()
       if (dim === 'nether') {
         const feet = cell(ctx.getFeet())
