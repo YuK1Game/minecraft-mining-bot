@@ -64,4 +64,29 @@ async function homeFurnace (ctx) {
   return { reason: home.reason ?? '本拠点のかまどへ向かいます。', result: home.result ?? null }
 }
 
-module.exports = { homeFurnaceFirst, homeFurnace, inHomeYard, YARD_M, TRIAL }
+// The crafting table too: within the yard the house's table is used before one is put down outside. Just outside the
+// house the placement found no cell and walked between (15342, 79, 11506) and (15342, 79, 11516) for arrows, 22 times in
+// half a minute, then 「移れなかったため、少し待ってから決め直します」 (live 2026-12-10 22:15-22:16 JST). Unlike the
+// furnace, three walks that bring the Bot no nearer give the house's table up (TABLE_TRIAL) and a table is placed.
+const TABLE_TRIAL = { stage: 'station-yard', target: 'home-table', code: 'HOME_TABLE_UNREACHED' }
+function tableYard (ctx) {
+  const origin = ctx.shared?.playerHouse?.origin, feet = ctx.getFeet?.()
+  if (!origin || !feet || dimensionOf(ctx) !== 'overworld' || ctx.goal?.spent?.(TABLE_TRIAL) === true) return false
+  if (flat(origin, feet) > YARD_M || Math.abs(feet.y - origin.y) > RISE_M) return false
+  try { return require('./dragon-home-use').homeTarget(ctx, 'table').state === 'standing' } catch { return false }
+}
+// { at } at the house's table, { reason, result } on the way, null when no house table is to be used.
+async function homeTable (ctx) {
+  if (!tableYard(ctx)) return null
+  const target = require('./dragon-home-use').homeTarget(ctx, 'table').at, before = ctx.getFeet?.()
+  const home = await require('./dragon-home-iron').homeStation(ctx, 'table')
+  if (home.at) return { at: home.at }
+  const after = ctx.getFeet?.()
+  if (!ctx.cancelled?.() && target && before && after && flat(target, before) - flat(target, after) < GAIN_M) {
+    const noted = ctx.goal?.fail?.(TABLE_TRIAL, { paceMs: 10000 })
+    if (noted?.exhausted) ctx.log?.('プレイヤーモード: 本拠点の作業台へ3回近づけなかったため、近くに作業台を置きます')
+  }
+  return { reason: home.reason ?? '本拠点の作業台へ向かいます。', result: home.result ?? null }
+}
+
+module.exports = { homeFurnaceFirst, homeFurnace, homeTable, inHomeYard, YARD_M, TRIAL, TABLE_TRIAL }

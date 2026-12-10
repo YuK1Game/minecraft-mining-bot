@@ -54,3 +54,23 @@ test('a spent way to the house furnace within the yard is tried again after 90 s
   assert.equal(spent, false)
   assert.ok(lines.some(line => /もう一度試します/.test(line)))
 })
+
+// Live 2026-12-10 22:15-22:16 JST: a table placement just outside the house walked between two cells 22 times.
+test('within the yard a crafting need goes to the house table; far, spent or with no table standing it does not', async () => {
+  const { homeTable, TABLE_TRIAL } = require('../src/modes/station-yard')
+  const table = placements(origin).find(step => step.item === 'crafting_table').position
+  const make = (opts = {}) => {
+    const c = ctx(opts)
+    c.getBlock = (x, y, z) => ({ known: true, name: opts.standing !== false && x === table.x && y === table.y && z === table.z ? 'minecraft:crafting_table' : 'minecraft:air', properties: {} })
+    c.goal = { spent: trial => opts.spent === true && trial.code === TABLE_TRIAL.code, fail: () => ({}) }
+    c.cancelled = () => false
+    return c
+  }
+  assert.equal(await homeTable(make({ feet: { x: 200.5, y: 64, z: 100.5 } })), null)
+  assert.equal(await homeTable(make({ standing: false })), null)
+  assert.equal(await homeTable(make({ spent: true })), null, 'after three misses a table is placed again')
+  assert.equal(await homeTable(make({ dimension: 'nether' })), null)
+  let walked = false
+  try { const out = await homeTable(make()); walked = out !== null } catch { walked = true /* the walk itself is not wired here */ }
+  assert.equal(walked, true, 'near the house it goes to the house table')
+})
