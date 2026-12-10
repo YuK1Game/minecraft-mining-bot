@@ -174,3 +174,24 @@ test('an enderman in the sword\'s reach is struck before anything is dug', async
   assert.equal(s.mined.length, 0)
   assert.match(out.reason, /近づいたエンダーマンを剣で狙います/)
 })
+
+test('an enderman that can come and is seen from where the Bot stands is looked at before the hole is dug; the digging goes on between the looks', async () => {
+  // Live 2026-12-10 11:16:44 JST: two endermen 7 m off on the Bot's level, four seconds of digging first, both gone.
+  const mob = enderman(-4.5, 60, 0.5)
+  const s = scene({ actors: [mob] })
+  const first = await s.run(1000)
+  assert.match(first.reason, /先に見つめて誘います/)
+  assert.equal(s.looks.length, 1)
+  assert.equal(s.mined.length, 0)
+  assert.equal(s.hunt.looks, 1)
+  assert.equal(s.hunt.draws, 1)
+  // Within DRAW_MS the same one is not looked at again: the hole is worked on.
+  await s.run(1000 + 500)
+  await s.run(1000 + 1000)
+  assert.equal(s.looks.length, 1)
+  assert.ok(s.mined.length + s.walks.length > 0)
+  // One near by but nine levels under the Bot cannot come: no look before the hole.
+  const low = scene({ feet: { x: 2.5, y: 69, z: 0.5 }, special: Object.fromEntries([[`2,68,0`, rock], [`3,68,0`, rock], [`4,68,0`, rock]]), actors: [enderman(-4.5, 60, 0.5)] })
+  await low.run(1000)
+  assert.equal(low.looks.length, 0)
+})

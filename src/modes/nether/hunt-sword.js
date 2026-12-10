@@ -29,6 +29,16 @@ function swings (items = []) {
   return left
 }
 
+// The sword's wear is the count of blows that landed, whoever swung: the fight (combat mode) kills the enderman
+// that walks in, and its swings are not the hunt's own count (live 2026-12-10 11:19:03 JST: eight hits and the first
+// pearl, the hunt's count stood at 2). A fall in the swings left is added to `hunt.worn` and noted as `contactAt`.
+function wear (hunt, items = [], now = Date.now()) {
+  const left = swings(items)
+  if (!Number.isFinite(left)) return
+  if (left < (hunt.swordLeft ?? -Infinity)) { hunt.worn = (hunt.worn ?? 0) + hunt.swordLeft - left; hunt.contactAt = now }
+  hunt.swordLeft = left
+}
+
 // The bag makes one stone sword: two cobblestone over the ones kept, a stick (two planks, half a log) and a table
 // (carried, standing by, or four planks more).
 function parts (items = [], { table = false } = {}) {
@@ -69,4 +79,4 @@ async function makeSword (ctx, nether, { pending, now = Date.now(), keepOut = nu
   return pending(`石の剣を作っています（${String(got?.reason ?? '').slice(0, 60)}）`)
 }
 
-module.exports = { makeSword, swings, parts, LOW_SWINGS, IDLE_LOOKS, REST_MS, SWORD_WAIT_MS }
+module.exports = { makeSword, swings, wear, parts, LOW_SWINGS, IDLE_LOOKS, REST_MS, SWORD_WAIT_MS }

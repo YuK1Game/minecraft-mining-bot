@@ -123,6 +123,30 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     }
     return pending(state.inside ? '横穴の奥から、入口に来たエンダーマンを剣で狙います' : '近づいたエンダーマンを剣で狙います')
   }
+  const drawnAt = state.drawnAt ??= {}
+  for (const id of Object.keys(drawnAt)) if (now - drawnAt[id] > ANGRY_MS) delete drawnAt[id]
+  const comes = m => far(m.position, feet) > WALK_M || Math.abs(m.position.y - feet.y) < LEVEL_GAP
+  const headOf = m => ({ ...m.position, y: m.position.y + HEAD })
+  const sees = (p, m) => { const head = headOf(m); return clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, head, cell(head)) }
+  // One already struck is first among its kind: forty health is seven swings of a stone sword, and it is the same
+  // enderman's that count.
+  const hurt = state.hurt ??= {}
+  for (const id of Object.keys(hurt)) if (now - hurt[id] > HURT_MS) delete hurt[id]
+  const struck = list => [...list.filter(m => hurt[m.runtimeId]), ...list.filter(m => !hurt[m.runtimeId])]
+  const order = [...struck(mobs.filter(comes)), ...struck(mobs.filter(m => !comes(m)))].filter(m => now - (drawnAt[m.runtimeId] ?? -Infinity) >= DRAW_MS)
+  // A comer seen from where the Bot stands is looked at before anything is dug. Live 2026-12-10 11:16:44 JST: two
+  // endermen stood 7 m off on the Bot's level, the four seconds of digging came first and both had jumped away;
+  // 11:18:59 the look came 4 s after arriving beside one, it walked in and the fight killed it in 3.5 s (the first
+  // pearl). The hole is dug between the looks.
+  if (!n.pearlPost?.ready) {
+    const first = order.find(m => comes(m) && sees(at, m)) ?? null
+    if (first && await look(ctx, headOf(first))) {
+      hunt.looks = (hunt.looks ?? 0) + 1
+      hunt.draws = (hunt.draws ?? 0) + 1
+      drawnAt[first.runtimeId] = now
+      return pending('見えているエンダーマンを先に見つめて誘います（横穴はそのあいまに掘ります）')
+    }
+  }
   let post = n.pearlPost
   if (post?.ready && !stands(getBlock, post)) { ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（${text(post.cells.at(-1))}）が崩れたため、場所を選び直します`); post = null; delete n.pearlPost }
   if (!post) {
@@ -175,17 +199,6 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // none came, while others stood 23 to 43 m off. Those that can come are first, nearest first; each is looked at
   // once in DRAW_MS. The look is given from the end when its head is seen from there, else from the mouth, and
   // after a look from the mouth the Bot is at the end for DRAW_MS (the one drawn may land beside the mouth).
-  const drawnAt = state.drawnAt ??= {}
-  for (const id of Object.keys(drawnAt)) if (now - drawnAt[id] > ANGRY_MS) delete drawnAt[id]
-  const comes = m => far(m.position, feet) > WALK_M || Math.abs(m.position.y - feet.y) < LEVEL_GAP
-  const headOf = m => ({ ...m.position, y: m.position.y + HEAD })
-  const sees = (p, m) => { const head = headOf(m); return clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, head, cell(head)) }
-  // One already struck is first among its kind: forty health is seven swings of a stone sword, and it is the same
-  // enderman's that count.
-  const hurt = state.hurt ??= {}
-  for (const id of Object.keys(hurt)) if (now - hurt[id] > HURT_MS) delete hurt[id]
-  const struck = list => [...list.filter(m => hurt[m.runtimeId]), ...list.filter(m => !hurt[m.runtimeId])]
-  const order = [...struck(mobs.filter(comes)), ...struck(mobs.filter(m => !comes(m)))].filter(m => now - (drawnAt[m.runtimeId] ?? -Infinity) >= DRAW_MS)
   const fromEnd = order.find(m => sees(end, m)) ?? null
   const resting = now - (state.lookedAt ?? -Infinity) < DRAW_MS
   const target = fromEnd ?? (resting ? null : order.find(m => sees(post.mouth, m)) ?? null)

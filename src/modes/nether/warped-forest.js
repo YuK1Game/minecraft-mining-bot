@@ -153,7 +153,8 @@ function giveUp (ctx, n, why, now, { closes = false } = {}) {
   hunt.barren = (hunt.barren ?? 0) + 1
   // The next place in turn only when this one gave the sword nothing to strike: a place where endermen came to
   // the sword is come back to (`turn` chooses the place, huntSite).
-  if (!(hunt.arrived && (hunt.swings ?? 0) > (hunt.arrived.swings ?? 0))) hunt.turn = (hunt.turn ?? 0) + 1
+  const gave = hunt.arrived && ((hunt.swings ?? 0) > (hunt.arrived.swings ?? 0) || (hunt.worn ?? 0) > (hunt.arrived.worn ?? 0) || hunt.arrived.gained)
+  if (!gave) hunt.turn = (hunt.turn ?? 0) + 1
   hunt.sinceGain = 0
   delete hunt.arrived
   delete n.pearlPost
@@ -200,7 +201,7 @@ function tally (ctx, n, hunt, at, have, target, t) {
   for (const a of actors) if (a.kind !== 'item' && a.entityType && a.entityType !== 'minecraft:enderman' && !/player|item|xp_orb|arrow|fireball/.test(a.entityType) && far(a) <= 48) others[a.entityType.replace(/^minecraft:/, '')] = (others[a.entityType.replace(/^minecraft:/, '')] ?? 0) + 1
   const near = endermen[0]
   const post = n.pearlPost?.ready ? `あり（${n.pearlPost.cells.at(-1).x}, ${n.pearlPost.cells.at(-1).y}, ${n.pearlPost.cells.at(-1).z}）` : 'なし'
-  ctx.log?.(`プレイヤーモード: 歪んだ森の様子（足 ${at.x}, ${at.y}, ${at.z}・着いてから ${Math.round(((hunt.sinceGain ?? 0) + t - hunt.arrived.at) / 60000)} 分）: エンダーマン ${endermen.length} 体${near ? `（いちばん近い個体 ${Math.round(far(near))}m・高さの差 ${Math.round(near.position.y - feet.y)}）` : ''}、ほかの敵 ${Object.entries(others).map(([name, count]) => `${name} ${count}`).join('・') || 'なし'}、剣を振った回数 ${hunt.swings ?? 0}${hunt.misses ? `（振れなかった ${hunt.misses} 回・${hunt.missWhy}）` : ''}、見つめた回数 ${hunt.looks ?? 0}（来られる相手へ ${hunt.draws ?? 0}）、減った体力 ${Math.round((hunt.hurt ?? 0) * 10) / 10}、待つ横穴 ${post}、パール ${have}/${target}`)
+  ctx.log?.(`プレイヤーモード: 歪んだ森の様子（足 ${at.x}, ${at.y}, ${at.z}・着いてから ${Math.round(((hunt.sinceGain ?? 0) + t - hunt.arrived.at) / 60000)} 分）: エンダーマン ${endermen.length} 体${near ? `（いちばん近い個体 ${Math.round(far(near))}m・高さの差 ${Math.round(near.position.y - feet.y)}）` : ''}、ほかの敵 ${Object.entries(others).map(([name, count]) => `${name} ${count}`).join('・') || 'なし'}、剣を振った回数 ${hunt.swings ?? 0}${hunt.misses ? `（振れなかった ${hunt.misses} 回・${hunt.missWhy}）` : ''}、剣の減り ${hunt.worn ?? 0}、見つめた回数 ${hunt.looks ?? 0}（来られる相手へ ${hunt.draws ?? 0}）、減った体力 ${Math.round((hunt.hurt ?? 0) * 10) / 10}、待つ横穴 ${post}、パール ${have}/${target}`)
 }
 
 async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
@@ -237,17 +238,19 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     const dug = await tunnelStep(ctx, n, at, site, { pending, walk: p => live(ctx) && ctx.hands.walk(center(p)), recordStep, to: '歪んだ森' })
     if (dug) return dug
     if (flat(at, site) > ARRIVED_M) return giveUp(ctx, n, `地下通路が森の ${Math.round(flat(at, site))}m 手前で進めません`, now())
-    hunt.arrived = { at: now(), seen: now(), pearls: have, cell: at, site: { x: site.x, z: site.z }, swings: hunt.swings ?? 0 }
+    hunt.arrived = { at: now(), seen: now(), pearls: have, cell: at, site: { x: site.x, z: site.z }, swings: hunt.swings ?? 0, worn: hunt.worn ?? 0 }
     delete n.pearlPost
     delete hunt.level
     ctx.log?.(`プレイヤーモード: 歪んだ森に着きました（${at.x}, ${at.y}, ${at.z}・目当ての場所 ${site.x}, ${site.z} まで ${Math.round(flat(at, site))}m）。エンダーマンを誘って剣で倒し、パールを集めます（${have}/${target}）`)
   }
-  if (have > hunt.arrived.pearls) { hunt.arrived.pearls = have; hunt.arrived.at = now(); hunt.sinceGain = 0; hunt.barren = 0 }
+  if (have > hunt.arrived.pearls) { hunt.arrived.pearls = have; hunt.arrived.at = now(); hunt.sinceGain = 0; hunt.barren = 0; hunt.arrived.gained = true }
   hunt.arrived.seen = now()
   // The stay ends after HUNT_MS with no pearl, but not while the sword is at work: an enderman takes seven swings
   // and jumps away between them (live 2026-12-10 10:41-10:44 JST: the first four hits of the day came in the 41st
   // to 43rd minute of the stay, and the older rule ended it at the 45th).
   if ((hunt.swings ?? 0) > (hunt.swingsSeen ?? 0)) { hunt.swingsSeen = hunt.swings; hunt.struckAt = now() }
+  // The fight's own blows are read from the sword's wear (hunt-sword `wear`: `hunt.worn`, `contactAt`).
+  require('./hunt-sword').wear(hunt, ctx.runtime?.inventory?.()?.items ?? [], now())
   if ((hunt.sinceGain ?? 0) + now() - hunt.arrived.at > HUNT_MS && now() - Math.max(hunt.struckAt ?? 0, hunt.contactAt ?? 0) > QUIET_MS) return giveUp(ctx, n, `${Math.round(HUNT_MS / 60000)} 分パールが増えず、この ${Math.round(QUIET_MS / 60000)} 分は剣も振れていません`, now())
   tally(ctx, n, hunt, at, have, target, now())
   // The hole and the way to the endermen's level are dug: with the uses for rock nearly gone a stone pickaxe is made

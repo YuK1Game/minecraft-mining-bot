@@ -61,3 +61,23 @@ test('a making that brings no sword ends after its looks and rests', async () =>
   assert.equal(await makeSword(ctx, nether, { pending, now: 5000 }), null)
   assert.notEqual(await makeSword(ctx, nether, { pending, now: 1000 + REST_MS + 10 }), null, 'asked again after the rest')
 })
+
+test('the sword\'s wear counts the blows that landed, whoever swung, and notes the contact', () => {
+  const { wear } = require('../src/modes/nether/hunt-sword')
+  const sword = left => [{ name: 'minecraft:stone_sword', count: 1, durabilityKnown: true, durabilityRemaining: left }]
+  const hunt = {}
+  wear(hunt, sword(98), 1000)
+  assert.equal(hunt.worn ?? 0, 0)
+  assert.equal(hunt.contactAt, undefined)
+  // Eight blows of the fight (live 2026-12-10 11:19:00-11:19:03 JST).
+  wear(hunt, sword(90), 5000)
+  assert.equal(hunt.worn, 8)
+  assert.equal(hunt.contactAt, 5000)
+  // A new sword made: more swings left is no blow. Wear not received: nothing is read.
+  wear(hunt, [...sword(90), ...sword(131)], 6000)
+  wear(hunt, [{ name: 'minecraft:stone_sword', count: 1 }], 7000)
+  assert.equal(hunt.worn, 8)
+  assert.equal(hunt.contactAt, 5000)
+  wear(hunt, [...sword(89), ...sword(131)], 8000)
+  assert.equal(hunt.worn, 9)
+})
