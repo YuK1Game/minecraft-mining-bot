@@ -183,3 +183,16 @@ test('a bareStance walk from a plant that does not move the Bot backs off instea
   assert.equal(await placeStation(args), null)
   assert.equal(walks, 1, 'bareStance is not retried immediately when the Bot did not move')
 })
+// Live 2026-12-10 09:31:29 JST: in a pit dug under a tree by the water, the open cells beside the Bot all refused the
+// table (sight) and the kit stood; ground two or more away is walked to and the table placed from there.
+test('when the open cells beside the feet all refuse the station, the Bot moves to ground two or more away and places there', async () => {
+  const { placeStation } = require('../src/modes/station-room')
+  const getBlock = (x, y, z) => y <= 63 ? { known: true, name: 'minecraft:grass_block', boundingBox: 'block' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  let feet = { x: 0.5, y: 64, z: 0.5 }, walks = []
+  // Nothing takes the table until the second walk (the first is the existing one-cell step to a placement stand).
+  const place = async () => walks.length >= 2
+  const out = await placeStation({ getBlock, feet, getFeet: () => feet, hands: { walk: async to => { walks.push({ from: feet, to }); feet = { ...to }; return true }, canMine: () => false }, place })
+  const last = walks.at(-1)
+  assert.ok(last && Math.hypot(last.to.x - last.from.x, last.to.z - last.from.z) >= 2, JSON.stringify(walks))
+  assert.ok(out, 'placed from the new ground')
+})
