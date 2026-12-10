@@ -129,6 +129,11 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   if (gold) return gold
   const dug = new Set(plan.dug)
   const flat = Math.hypot(goal.x - at.x, goal.z - at.z), near = flat <= NEAR_M
+  // By the gate, on the way out: the one mouth of the dug way first (gate-mouth.js). Not for the way back to the gate.
+  if (flat > NEAR_M) {
+    const mouth = await require('./gate-mouth').toMouth(ctx, nether, at, dug, leftTo(nether, goal), { walk, pending, now: t })
+    if (mouth) return mouth
+  }
   // Nearer than ever by 16 m is progress of the goal (goal/goal-ledger.js `mark`). The tunnel told its goal nothing:
   // 400 m dug in ten minutes counted as a stall, said twice (live 2026-12-09 23:16 and 23:24 JST, a block every 1.5 s).
   ctx.goal?.mark?.(`tunnel:${goal.x},${goal.z}`, flat)
