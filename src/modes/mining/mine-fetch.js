@@ -166,7 +166,7 @@ function markChecked (ctx, targetMine, isBranch, tripKey) {
 // A step of the trip, or null when no mine holds it (or it was read already, or the active mine is busy).
 // A room behind a shaft that asked for ladders the Bot does not carry is not walked to (mine-needs.js laddersPending):
 // the log for those ladders sat in that very room (live 2026-12-09 10:19 JST, log 6 in the upper room of dc8ed48e).
-const shaftWaits = (ctx, mine) => require('./mine-needs').laddersPending(mine, countOf(ctx, 'ladder'))
+const shaftWaits = (ctx, mine) => require('./mine-needs').laddersPending(mine, countOf(ctx, 'ladder')) || require('./mine-needs').entryShut(mine, (ctx.now ?? Date.now)())
 
 async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = false } = {}) {
   name = bare(name)
@@ -245,6 +245,11 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
         if (!received(prepared)) return pending(`${name} を取りに下りる前に、縦坑の資材を確かめます。`, prepared)
       }
       const entered = await enter(ctx, targetMine, layer)
+      if (!received(entered) && require('./mine-needs').noteEntry(targetMine, entered, (ctx.now ?? Date.now)())) {
+        delete ctx.shared.mineFetch
+        ctx.log?.(`プレイヤーモード: 採掘場へ入れないため（${entered.code}）、10 分は採掘場の収納室を使わずにほかのチェスト・手段へ切り替えます`)
+        return null
+      }
       if (!received(entered)) return pending('採掘場へ入ります。', entered)
       const shaft = await ensureShaft(ctx, targetMine, layer)
       if (!received(shaft)) return pending('縦坑のはしごを確かめます。', shaft)

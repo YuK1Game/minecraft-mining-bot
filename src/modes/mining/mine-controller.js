@@ -20,8 +20,7 @@ const {occupied,constructionKeep}=require('./mine-carry')
 const {ladderDetail}=require('./mine-ladder-result')
 const {mergeKeep}=require('../house/waterguard-carry')
 const {commissioningPlan}=require('./mine-commissioning')
-const {laddersPending}=require('./mine-needs')
-const ENTRY_SHUT=new Set(['MINE_ENTRY_UNREACHABLE','MINE_LADDER_SUPPLY'])
+const {laddersPending,noteEntry,entryShut}=require('./mine-needs')
 const APPROACH_MISSES=3
 const ENTRANCE_REFUSE_LIMIT=3
 const {layerOf,layerFor,DEEP_RESOURCES}=require('./mine-layers')
@@ -582,7 +581,7 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
   // bag goes to the home's chests. The Bot stood at the entrance with 35/36 slots, 「縦坑に必要なはしごを補給します（0/7）」
   // again and again, and went back to 「採掘物を計画済みのラージチェストへ収納します」 (live 2026-12-10 16:48-16:54 JST,
   // (15360.5,77,11502.4), LADDER_CONTINUITY_UNCONFIRMED, the base 25 m off).
-  const ladderShut=destination=>destination!=='home' && feetY>=(branch.plan.site?.surfaceY??Infinity)-3 && laddersPending(branch,count(ctx,'ladder'))
+  const ladderShut=destination=>destination!=='home' && (entryShut(branch,(ctx.now??Date.now)()) || feetY>=(branch.plan.site?.surfaceY??Infinity)-3 && laddersPending(branch,count(ctx,'ladder')))
   if(pending && ladderShut(pending)){
     branch.capacityDestination='home'
     if(!await save(ctx,branch)){branch.capacityDestination=pending;return outcome(blocked('MINE_CHECKPOINT','切り替える収納先を保存します。','owner_released'))}
@@ -657,10 +656,8 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
   // The way into the mine refused (its entrance floor dug away, the shaft short of ladders): the full bag goes to the
   // home's chests rather than waiting at the entrance. The Bot stood there 74 minutes, 「採掘場の入口の床と頭上を
   // 再確認します」 MINE_ENTRY_UNREACHABLE, the base 25 m off (live 2026-12-10 16:48-18:03 JST, (15358.5,72,11496.5)).
-  // Once is a look (the entrance's cells arriving); refused again within ten minutes, the bag goes home.
-  const shutAgain=()=>{const now=(ctx.now??Date.now)(),last=ctx.shared?.mineEntryShutAt;if(ctx.shared)ctx.shared.mineEntryShutAt=now;return Number.isFinite(last) && now-last<10*60000}
-  if(!received(entered) && ENTRY_SHUT.has(entered?.code) && live(ctx) && shutAgain()){
-    if(ctx.shared)delete ctx.shared.mineEntryShutAt
+  // Once is a look (the entrance's cells arriving); refused again within ten minutes, the bag goes home (mine-needs.js).
+  if(!received(entered) && noteEntry(branch,entered,(ctx.now??Date.now)()) && live(ctx)){
     branch.capacityDestination='home'
     if(!await save(ctx,branch)){branch.capacityDestination=destination;return outcome(blocked('MINE_CHECKPOINT','切り替える収納先を保存します。','owner_released'))}
     ctx.log?.(`採掘場: 採掘場へ入れないため（${entered.code}）、収納先を本拠点へ切り替えます`)

@@ -91,4 +91,22 @@ function constructionSupplies(plan, layer, options) {
   return { ...needs, cobblestone_slab: SLAB_REFILL, stick: 7 * ladderBatches(needs.ladder, held(options.inventory, 'ladder') ?? 0) }
 }
 
-module.exports={supplyNeeds,wantLadders,laddersPending,LADDER_WANT_MS,constructionSupplies,ladderBatches,builtWork}
+// A mine whose way in was refused (its entrance floor dug away, the shaft short of ladders) twice within ten minutes is
+// shut for ten: no trip goes to its rooms meanwhile (the stock fetch, the full bag). The Bot stood at the entrance for
+// 74 minutes with a full bag (live 2026-12-10 16:48-18:03 JST), and again 21:15-21:20 JST for the 8 logs in its upper
+// room, 「採掘場の入口の床と頭上を再確認します」 MINE_ENTRY_UNREACHABLE, with three deaths in the dug-out hole beside it.
+const ENTRY_SHUT=new Set(['MINE_ENTRY_UNREACHABLE','MINE_LADDER_SUPPLY'])
+const ENTRY_SHUT_MS=10*60000
+// Returns true when this refusal shuts the mine (the second within ten minutes).
+function noteEntry(mine,result,now=Date.now()){
+  if(!mine || !Object.isExtensible(mine))return false
+  if(!ENTRY_SHUT.has(result?.code)){if(result?.status==='completed' || result?.serverConfirmed===true)delete mine.entryShut;return false}
+  const last=mine.entryShut
+  if(last && Number.isFinite(last.until) && now<last.until)return true
+  if(last && Number.isFinite(last.at) && now-last.at<ENTRY_SHUT_MS){mine.entryShut={at:now,until:now+ENTRY_SHUT_MS,code:result.code};return true}
+  mine.entryShut={at:now,until:null,code:result.code}
+  return false
+}
+function entryShut(mine,now=Date.now()){const shut=mine?.entryShut;return !!shut && Number.isFinite(shut.until) && now<shut.until}
+
+module.exports={noteEntry,entryShut,ENTRY_SHUT,supplyNeeds,wantLadders,laddersPending,LADDER_WANT_MS,constructionSupplies,ladderBatches,builtWork}
