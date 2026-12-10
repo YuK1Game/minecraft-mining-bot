@@ -4,7 +4,7 @@
 // answered no_known_escape_origin and the Bot burned without a step. The escape now steps out of fire first.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { stepOutOfFire } = require('../src/runtime/idle-escape/escape-port-fire')
+const { stepOutOfFire, damageStopsEscape, bodyInFire } = require('../src/runtime/idle-escape/escape-port-fire')
 
 const B = (name, box = name === 'air' || name === 'fire' ? 'empty' : 'block') => ({ known: true, name: 'minecraft:' + name, boundingBox: box, extra: [] })
 function scene (fire) {
@@ -34,4 +34,13 @@ test('out of fire, nothing is done', async () => {
   const { rt, st, started } = scene(false)
   assert.equal(await stepOutOfFire(rt, st, { position: { x: 1935.5, y: 74 + 1.62, z: 1481.5 } }), null)
   assert.equal(started.length, 0)
+})
+
+// Live 2026-12-11 03:10:49-03:10:50 JST: the escape that began in fire was stopped by the burn itself.
+test('an escape begun in fire is not stopped by the burn; elsewhere a hit still stops it', () => {
+  assert.equal(damageStopsEscape(3.9, 2.9, true), false)
+  assert.equal(damageStopsEscape(13.8, 7.8, false), true)
+  assert.equal(damageStopsEscape(10, 10, false), false)
+  const { rt } = scene(true)
+  assert.equal(bodyInFire(rt, { position: { x: 1935.5, y: 74 + 1.62, z: 1481.5 } }), true)
 })

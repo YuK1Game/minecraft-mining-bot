@@ -6,6 +6,7 @@
 // It returns { value } where the caller returns that value.
 
 const { exposedView } = require('../../safety/exposed-actors')
+const { bodyInFire, damageStopsEscape } = require('./escape-port-fire')
 
 async function prepareEscapePort (rt, st) {
           const controller = new AbortController(); st.controller = controller
@@ -23,6 +24,7 @@ async function prepareEscapePort (rt, st) {
           }; st.surfaceRecord = surfaceRecord
           const surfaceTimed = (phase, fn) => { const mark = surfaceMark(); try { return fn() } finally { surfaceRecord(phase, mark) } }; st.surfaceTimed = surfaceTimed
           const initial = surfaceTimed('initialState', st.safetyState); st.initial = initial
+          const fireOrigin = bodyInFire(rt, initial)
           const learningShoreResult = await st.tryLearningShoreEscape(initial, { ...st.context, signal, movementBudget: Math.max(0, 5 - (inheritedFence?.starts ?? 0)), onMovementStart: () => { if (inheritedFence) inheritedFence.starts++ } }, deadline)
           if (learningShoreResult) return { value: learningShoreResult }
           const entityId = entity => String(entity.runtimeId ?? entity.runtimeEntityId ?? entity.entityId ?? entity.id); st.entityId = entityId
@@ -90,7 +92,7 @@ async function prepareEscapePort (rt, st) {
             try {
               st.requireSafety()
               if (state.dead || !(state.health > 0)) throw new Error('Idle escape stopped on death or unknown health')
-              if (state.health < initial.health - 1e-6) throw new Error('Idle escape stopped on observed damage')
+              if (damageStopsEscape(initial.health, state.health, fireOrigin)) throw new Error('Idle escape stopped on observed damage')
               if (Date.now() >= deadline) throw new Error('Idle escape four-second deadline exceeded')
               const current = assessEnemies(state)
               const changed = current.threats.filter(actor => {

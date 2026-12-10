@@ -51,4 +51,12 @@ function bodyInFire (rt, state) {
   return inFireHazard((x, y, z) => rt.host.world.getBlock(x, y, z), { x: p.x, y: p.y - 1.62, z: p.z })
 }
 
-module.exports = { stepOutOfFire, bodyInFire }
+// Damage taken while an escape runs stops it (a new hit means the plan is stale), except when the escape began in
+// fire: the fire itself hurts every second, so the step out of it was stopped by the burn it was leaving. Live
+// 2026-12-11 03:10:49.430-03:10:50.811 JST, nether (1952, 56, 1818), feet in fire after a ghast's fireball:
+// 「待機保護の退避終了: 1381ms error=Idle escape stopped on observed damage」, then burned from 3.9 to 0.
+function damageStopsEscape (initialHealth, health, fireOrigin) {
+  return !fireOrigin && Number.isFinite(initialHealth) && Number.isFinite(health) && health < initialHealth - 1e-6
+}
+
+module.exports = { stepOutOfFire, bodyInFire, damageStopsEscape }
