@@ -984,3 +984,19 @@ test('a full bag at the entrance of a shaft that asked for ladders goes to the h
   const kept = await minePackRoom(w.ctx)
   assert.notEqual(kept?.result?.code ?? kept?.code, 'MINE_CAPACITY_ROUTE_CHANGED', 'with ladders not asked for, the mine room stays the way')
 })
+
+// Live 2026-12-10 16:48-18:03 JST: 「採掘場の入口の床と頭上を再確認します」 for 74 minutes with a full bag.
+test('a full bag whose way into the mine is refused twice goes to the home chests', async t => {
+  const w = createMineWorld(t); await upper(w)
+  fillNonCargo(w)
+  w.branch.capacityDestination = 'upper'
+  // The approach's floor dug away down to a stone floor far below: no way in from where the Bot stands.
+  const a = w.plan.shaft.approach
+  w.setFeet({ x: a.x + 6, y: a.y, z: a.z + 6 })
+  for (let y = a.y - 6; y < a.y; y++) w.put({ x: Math.floor(a.x), y, z: Math.floor(a.z) }, 'air')
+  for (const p of [w.plan.shaft.topLanding].filter(Boolean)) w.put({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }, 'dirt')
+  const first = await minePackRoom(w.ctx)
+  const second = first?.result?.code === 'MINE_CAPACITY_ROUTE_CHANGED' ? first : await minePackRoom(w.ctx)
+  assert.equal(second?.result?.code, 'MINE_CAPACITY_ROUTE_CHANGED', JSON.stringify({ first: first?.result?.code, second: second?.result }))
+  assert.equal(w.branch.capacityDestination, 'home')
+})

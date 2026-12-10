@@ -21,6 +21,7 @@ const {ladderDetail}=require('./mine-ladder-result')
 const {mergeKeep}=require('../house/waterguard-carry')
 const {commissioningPlan}=require('./mine-commissioning')
 const {laddersPending}=require('./mine-needs')
+const ENTRY_SHUT=new Set(['MINE_ENTRY_UNREACHABLE','MINE_LADDER_SUPPLY'])
 const APPROACH_MISSES=3
 const ENTRANCE_REFUSE_LIMIT=3
 const {layerOf,layerFor,DEEP_RESOURCES}=require('./mine-layers')
@@ -653,6 +654,18 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
     return outcome(out??blocked('MINE_HOME_STORAGE_UNAVAILABLE','地上のラージチェストを確認します。'),'本拠点のラージチェストへ採掘物を収納します。')
   }
   const entered=await entry(ctx,branch)
+  // The way into the mine refused (its entrance floor dug away, the shaft short of ladders): the full bag goes to the
+  // home's chests rather than waiting at the entrance. The Bot stood there 74 minutes, 「採掘場の入口の床と頭上を
+  // 再確認します」 MINE_ENTRY_UNREACHABLE, the base 25 m off (live 2026-12-10 16:48-18:03 JST, (15358.5,72,11496.5)).
+  // Once is a look (the entrance's cells arriving); refused again within ten minutes, the bag goes home.
+  const shutAgain=()=>{const now=(ctx.now??Date.now)(),last=ctx.shared?.mineEntryShutAt;if(ctx.shared)ctx.shared.mineEntryShutAt=now;return Number.isFinite(last) && now-last<10*60000}
+  if(!received(entered) && ENTRY_SHUT.has(entered?.code) && live(ctx) && shutAgain()){
+    if(ctx.shared)delete ctx.shared.mineEntryShutAt
+    branch.capacityDestination='home'
+    if(!await save(ctx,branch)){branch.capacityDestination=destination;return outcome(blocked('MINE_CHECKPOINT','切り替える収納先を保存します。','owner_released'))}
+    ctx.log?.(`採掘場: 採掘場へ入れないため（${entered.code}）、収納先を本拠点へ切り替えます`)
+    return outcome(blocked('MINE_CAPACITY_ROUTE_CHANGED','採掘場へ入れないため、本拠点のラージチェストへ収納先を切り替えました。','now'))
+  }
   if(!received(entered))return outcome(entered)
   const out=await depositMine(ctx,branch,destination,keep,{freeSlots:6,drain:true})
   if(out?.code==='MINE_CAPACITY_RETAINED'){const released=await releaseRetained(ctx,branch,destination);if(released!==undefined)return released}
