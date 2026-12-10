@@ -12,9 +12,10 @@
 // `site`: a cell a walk reaches with room for an enderman (three high: the mouth), and from it DEPTH cells straight
 // into rock: rock to open at the feet and the head, rock over them, under them, on both sides and behind. One way
 // in. `step` digs it (the cell's head first, from the mouth, then from inside), and then, on every step of the hunt:
-// an enderman in the sword's reach is struck from wherever the Bot stands; with one nearer than IN_M, or none in
-// sight, the Bot is at the hole's end (out of a ghast's sight too); one farther off is looked at, from the end when
-// its head is seen from there, else from the mouth, and the Bot goes in when it comes.
+// an enderman in the sword's reach is struck from wherever the Bot stands; with one nearer than IN_M the Bot is at
+// the hole's end; one farther off is looked at, from the end when its head is seen from there, else from the mouth,
+// and the Bot goes in when it comes. With none to draw the Bot watches from the mouth (at the end with low health
+// or a ghast about: out of its sight).
 // The swings are the fight's (`runtime.expeditionStrike`); `shared.netherPearlPost.inside` says the Bot is at the end.
 // A site whose dig or walk fails TRIES times is left out, and with no site within SEARCH_M the hunt goes on in the
 // open as before (enderman-lure.js) and looks again after REST_MS.
@@ -37,6 +38,8 @@ const REACH = 2.9
 const HEAD = 2.55
 const TRIES = 4
 const REST_MS = 60000
+const LOW_HEALTH = 12
+const GHAST_M = 48
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -190,8 +193,18 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     if (!inside) return await walk(end) ? pending('エンダーマンを待つ横穴の奥へ入ります') : failed(String(ctx.hands.why?.() ?? '歩けません').slice(0, 60))
     return pending(why)
   }
-  // None to draw: at the end of the hole.
-  if (!mob) return goIn('横穴の奥で、エンダーマンが現れるのを待ちます')
+  // The watch is kept at the mouth, where the view is wide: from the hole's end only what stands straight before it
+  // is seen. Live 2026-12-10 11:13-11:22 JST endermen were about (21 sightings in five minutes) and from the end
+  // none was in sight for three minutes at a time; the one kill came from a look given outside. The end is for the
+  // moments after a look, for an enderman near by, for low health and for a ghast about.
+  const shooter = () => { try { return ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a.entityType === 'minecraft:ghast' && a.alive && a.position && far(a.position, feet) <= GHAST_M) } catch { return false } }
+  const watch = async (out, into) => {
+    const health = ctx.runtime.raw?.()?.health
+    if (Number.isFinite(health) && health <= LOW_HEALTH || shooter()) return goIn(into)
+    if (!same(at, post.mouth)) return await walk(post.mouth) ? pending('エンダーマンを見張るため横穴の入口へ出ます') : goIn(into)
+    return pending(out)
+  }
+  if (!mob) return watch('横穴の入口で、エンダーマンが現れるのを見張ります', '横穴の奥で、エンダーマンが現れるのを待ちます')
   // Which one the look is for. An enderman looked at takes the Bot for its target for 25 seconds: within WALK_M it
   // walks to it, and from farther it jumps to it (the game's own data: follow range 32, teleport to a target beyond
   // 16, look radius 64). So one far off comes whatever its level, and one near comes only if it is on the Bot's
@@ -201,9 +214,15 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // after a look from the mouth the Bot is at the end for DRAW_MS (the one drawn may land beside the mouth).
   const fromEnd = order.find(m => sees(end, m)) ?? null
   const resting = now - (state.lookedAt ?? -Infinity) < DRAW_MS
-  const target = fromEnd ?? (resting ? null : order.find(m => sees(post.mouth, m)) ?? null)
-  if (!target) return goIn(off <= IN_M ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
-  const stand = fromEnd ? end : post.mouth
+  // On watch at the mouth the look is given from there, to the first in order that is seen.
+  const fromMouth = resting ? null : order.find(m => sees(post.mouth, m)) ?? null
+  const onWatch = same(at, post.mouth) && fromMouth
+  const target = onWatch ? fromMouth : fromEnd ?? fromMouth
+  if (!target) {
+    if (off <= IN_M || resting) return goIn(off <= IN_M ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、見つめたエンダーマンが来るのを待ちます')
+    return watch('横穴の入口で、見通せる所へエンダーマンが来るのを見張ります', '横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
+  }
+  const stand = !onWatch && fromEnd ? end : post.mouth
   if (!same(at, stand)) { await walk(stand); return pending('エンダーマンを見通せる所へ出ます') }
   if (await look(ctx, headOf(target))) {
     hunt.looks = (hunt.looks ?? 0) + 1

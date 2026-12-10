@@ -53,17 +53,32 @@ test('the place for the hole: from a cell with room for an enderman, two cells i
   assert.notEqual(site(s.getBlock, { x: 2.5, y: 60, z: 0.5 }, { skip: [found.key] }).key, found.key)
 })
 
-test('the hole is dug head first from the mouth and from inside, and with no enderman in sight the Bot waits at its end', async () => {
-  const s = scene()
+test('the hole is dug head first from the mouth and from inside; with no enderman in sight the Bot watches at its mouth, and waits at its end with a ghast about or low health', async () => {
+  const actors = []
+  const s = scene({ actors })
   for (let i = 0; i < 12 && !s.n.pearlPost?.ready; i++) await s.run()
   assert.equal(s.n.pearlPost.ready, true, s.said.join('\n'))
   assert.deepEqual(s.mined, [{ x: 5, y: 61, z: 0 }, { x: 5, y: 60, z: 0 }, { x: 6, y: 61, z: 0 }, { x: 6, y: 60, z: 0 }])
   assert.equal(stands(s.getBlock, s.n.pearlPost), true)
-  await s.run()
+  // The watch is kept where the view is wide (live 11:13-11:22 JST: from the end none was in sight for minutes).
+  let out = null
+  for (let i = 0; i < 3; i++) out = await s.run()
+  assert.deepEqual(s.cellNow(), { x: 4, y: 60, z: 0 })
+  assert.equal(s.ctx.shared.netherPearlPost.inside, false)
+  assert.match(out.reason, /横穴の入口で、エンダーマンが現れるのを見張ります/)
+  // A ghast about: out of its sight.
+  actors.push({ runtimeId: '9', entityType: 'minecraft:ghast', alive: true, dimension: 'nether', kind: 'mob', position: { x: -20.5, y: 70, z: 0.5 } })
+  for (let i = 0; i < 3; i++) out = await s.run()
   assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
-  const out = await s.run()
   assert.equal(s.ctx.shared.netherPearlPost.inside, true)
   assert.match(out.reason, /横穴の奥で、エンダーマンが現れるのを待ちます/)
+  // Low health: at the end as well.
+  actors.length = 0
+  for (let i = 0; i < 3; i++) await s.run()
+  assert.deepEqual(s.cellNow(), { x: 4, y: 60, z: 0 })
+  s.ctx.runtime.raw = () => ({ health: 11 })
+  for (let i = 0; i < 3; i++) out = await s.run()
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
   assert.match(s.said.join('\n'), /エンダーマンを待つ横穴ができました（奥 6, 60, 0）/)
 })
 
