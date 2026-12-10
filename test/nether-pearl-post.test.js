@@ -325,3 +325,28 @@ test('hidden from a ghast, an enderman close to the mouth on the Bot\'s level is
   for (let i = 0; i < 3; i++) await s.run(t)
   assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
 })
+
+test('shut in with an enderman close by, the Bot steps to where it is seen and looks before the walk to open ground', async () => {
+  const rockB = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
+  const airB = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  // The corridor of the openGround test, and a side room at x -4..-2, z 1..5 where an enderman stands.
+  const open = (x, y, z) => (x <= -10 && y >= 60 && y <= 75) || (z === 0 && x <= 0 && (y === 60 || y === 61)) || (x >= -4 && x <= -2 && z >= 1 && z <= 5 && y >= 60 && y <= 63)
+  const getBlock = (x, y, z) => open(x, y, z) ? airB : rockB
+  let at = { x: 0.5, y: 60, z: 0.5 }
+  const looks = [], said = []
+  const input = { stats: () => ({ target: null, running: true }), lookAt: p => looks.push(p), start () {}, stop () {} }
+  const mob = enderman(-3.5, 60, 4.5)
+  const ctx = {
+    shared: {}, log: line => said.push(line), getFeet: () => at, getBlock, pause: async () => {},
+    hands: { walk: async to => { at = { x: Math.floor(to.x) + 0.5, y: Math.floor(to.y + 0.001), z: Math.floor(to.z) + 0.5 }; return true }, canMine: () => true, pick: async () => true, mine: async () => true },
+    runtime: { host: () => ({ entities: { snapshot: () => [mob] } }), dragonItems: { input: () => input }, expeditionStrike: async () => ({ hitsRequested: 1 }) }
+  }
+  const n = {}, hunt = {}
+  const cellNow = () => ({ x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) })
+  const run = (now = 1000) => step(ctx, n, cellNow(), { pending, hunt, now })
+  const out = await run()
+  assert.match(out.reason, /近くのエンダーマンが見える所（-2, 60, 0）へ出て見つめます/, said.join('\n'))
+  await run()
+  assert.equal(looks.length, 1)
+  assert.equal(hunt.draws, 1)
+})

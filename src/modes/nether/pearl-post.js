@@ -51,6 +51,7 @@ const GROUND_M = 40
 const GROUND_DY = 10
 const GROUND_RAYS = 3
 const OUT_M = 6
+const NEAR_HOLD_M = 16 // shut in, one this near is looked at before the walk to open ground
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -240,7 +241,19 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     if (!found) {
       // Shut in (the tunnel's mouth, live 2026-12-11 01:57-02:01 JST: no direction open 12 m from the exit), the Bot
       // goes to the nearest received floor with a wide view before it waits in the open.
-      const ground = openRays(getBlock, at) < VIEW_RAYS ? openGround(getBlock, at, state.groundBad ?? []) : null
+      const shut = openRays(getBlock, at) < VIEW_RAYS
+      // One that can come close by is looked at first, from a cell near the feet that sees it: live 2026-12-11
+      // 03:24:34 JST the Bot came out at (1918, 85, 1867) with three endermen about (the nearest 9 m off, 3 below), and
+      // walked 18 m off to open ground a second later; by 03:26 the nearest was 24-36 m off and none was drawn.
+      const close = shut ? order.filter(m => comes(m) && far(m.position, feet) <= NEAR_HOLD_M) : []
+      if (close.length) {
+        const spot = lookout(getBlock, { mouth: at, cells: [] }, close, sees, state.badSpots ?? [])
+        if (spot) {
+          if (await walk(spot)) return pending(`近くのエンダーマンが見える所（${text(spot)}）へ出て見つめます`)
+          state.badSpots = [...(state.badSpots ?? []), `${spot.x},${spot.y},${spot.z}`].slice(-30)
+        }
+      }
+      const ground = shut ? openGround(getBlock, at, state.groundBad ?? []) : null
       if (ground) {
         state.ground = ground
         ctx.log?.(`プレイヤーモード: ここ（${text(at)}）からは開けた所が見えないため、見通しのよい森の床（${text(ground)}・${Math.round(far(center(ground), feet))}m）へ移ります`)
