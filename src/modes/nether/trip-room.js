@@ -13,7 +13,7 @@
 //   the stash gave up its walk and rests, the room is made by the throw, as away from the house.
 // - Away from it, the stacks the stash would bank are thrown from where the Bot stands (player-discard.js walks 3-6 m
 //   off and back), least useful first, until FREE slots are free. Never food or what becomes food, never metal, ore,
-//   gems or coal, never the parts of arrows, bow and rod, never what the stage's kit or the active supply keeps
+//   gems or coal, never the parts of arrows, bow and rod, never swords, pickaxes, armour or leather, never what the stage's kit or the active supply keeps
 //   (stashableStacks leaves those out).
 // - One look a minute when nothing could be thrown (in water, no spot).
 const { stashableStacks, activeSupplyKeep } = require('../dragon-pack-stash')
@@ -28,6 +28,10 @@ const FOOD = /^(?:beef|porkchop|mutton|chicken|rabbit|cod|salmon|apple|bread|pot
 const WORTH = /(?:_ingot|_nugget|_ore|^raw_|^diamond|^emerald|^lapis|^redstone|^coal$|^charcoal$|^quartz|netherite|^gold|^iron|^copper|^amethyst|_bucket$|^bucket$|^saddle$|^name_tag$|^enchanted_book$|^book$)/
 // The parts of arrows, of a bow and of a fishing rod stay, as the pack room keeps flint and feathers (dragon-pack-room.js).
 const PARTS = /^(?:flint|feather|string|stick)$/
+// Swords and pickaxes are the hunt's and the tunnel's (a spare is the next one when the first breaks), and leather
+// and armour are what the empty armour slots are filled from. Live 2026-12-10 12:59:35 and 13:00:44 JST the Bot,
+// with no armour left, threw leather 2 and a stone sword twice to make room for the kit.
+const KEPT = /(?:_sword|_pickaxe|_helmet|_chestplate|_leggings|_boots)$|^leather$/
 const SCRAP = /^(?:rotten_flesh|pufferfish|tropical_fish|spider_eye|poisonous_potato|bone|leather|leather_\w+|rabbit_hide|armadillo_scute|\w+_seeds|\w+_wool|\w+_mushroom|gunpowder|dirt|coarse_dirt|netherrack|basalt|blackstone|gravel|sand|andesite|diorite|granite|tuff|cobbled_deepslate|leaf_litter|\w+_sapling|waterlily|lily_pad|ink_sac|glow_ink_sac|egg)$/
 
 // The stacks that may go, least useful first: [{ slot, name, count }].
@@ -36,7 +40,7 @@ function spare (ctx, inventory, goalKey = null) {
   // What the active supply asks for by its group's name (wool of any colour for a bed) stays too: the stash reads only
   // exact names and the food, planks and log groups.
   const asked = Object.keys(activeSupplyKeep(ctx))
-  return stacks.filter(stack => !FOOD.test(bare(stack.name)) && !WORTH.test(bare(stack.name)) && !PARTS.test(bare(stack.name)) && !asked.some(name => matches(name, stack) || name === 'wool' && /_wool$/.test(stack.name)))
+  return stacks.filter(stack => !FOOD.test(bare(stack.name)) && !WORTH.test(bare(stack.name)) && !PARTS.test(bare(stack.name)) && !KEPT.test(bare(stack.name)) && !asked.some(name => matches(name, stack) || name === 'wool' && /_wool$/.test(stack.name)))
     .sort((a, b) => Number(SCRAP.test(bare(b.name))) - Number(SCRAP.test(bare(a.name))) || a.count - b.count)
     .map(stack => ({ slot: stack.slot, name: stack.name, count: stack.count }))
 }

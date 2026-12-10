@@ -37,11 +37,11 @@ test('the live bag of 36 stacks: away from the house the odds and ends are throw
   const out = await makeRoom(s.ctx)
   assert.equal(out?.phase, 'waiting', s.lines.join('\n'))
   assert.ok(used(s) <= 36 - FREE + 1, `slots taken after the throw: ${used(s)} (${s.thrown.join(', ')})`)
-  for (const kept of ['stone_pickaxe', 'diamond_pickaxe', 'stone_sword', 'bow', 'cooked_cod', 'cooked_salmon', 'cobblestone', 'crafting_table', 'flint_and_steel', 'torch', 'oak_log', 'stick', 'fishing_rod', 'iron_ingot', 'beef', 'cod', 'mutton', 'apple', 'water_bucket', 'obsidian']) {
+  for (const kept of ['stone_pickaxe', 'diamond_pickaxe', 'stone_sword', 'leather', 'leather_boots', 'bow', 'cooked_cod', 'cooked_salmon', 'cobblestone', 'crafting_table', 'flint_and_steel', 'torch', 'oak_log', 'stick', 'fishing_rod', 'iron_ingot', 'beef', 'cod', 'mutton', 'apple', 'water_bucket', 'obsidian']) {
     assert.equal(s.thrown.includes(kept), false, `${kept} is not thrown`)
   }
   assert.equal(s.bag.items.filter(item => item.name === 'minecraft:stone_pickaxe').length, 4)
-  for (const gone of ['rotten_flesh', 'pufferfish', 'tropical_fish', 'leather', 'dirt', 'gunpowder', 'brown_mushroom', 'light_gray_wool']) assert.ok(s.thrown.includes(gone), `${gone} goes: ${s.thrown.join(', ')}`)
+  for (const gone of ['rotten_flesh', 'pufferfish', 'tropical_fish', 'dirt', 'gunpowder', 'brown_mushroom', 'light_gray_wool']) assert.ok(s.thrown.includes(gone), `${gone} goes: ${s.thrown.join(', ')}`)
   assert.equal(s.bag.items.some(item => item.name === 'minecraft:magma_cream' && item.count === 64), true, 'the stack the brew keeps stays')
   assert.ok(s.lines.some(line => /ネザーへ持って行く道具の枠を空けるため（36\/36 枠/.test(line)), s.lines.join('\n'))
   // With room in the bag nothing more goes.
@@ -104,4 +104,18 @@ test('afloat, nothing is thrown: the expedition asks neither the trip room nor t
   const pond = (x, y, z) => y <= 61 ? dirt : y === 62 ? water : air
   assert.equal(wet(pond, { x: 15370.5, y: 62.1, z: 11566.5 }), true)
   assert.equal(wet((x, y, z) => y <= 62 ? dirt : air, { x: 15371.5, y: 63, z: 11564.5 }), false)
+})
+
+test('a spare sword and leather stay in the bag (live 2026-12-10 12:59-13:00 JST: thrown twice with no armour worn)', () => {
+  const { spare } = require('../src/modes/nether/trip-room')
+  const s = scene()
+  const bag = { known: true, items: [
+    { slot: 0, name: 'minecraft:stone_sword', count: 1, durabilityKnown: true, durabilityRemaining: 77 },
+    { slot: 1, name: 'minecraft:stone_sword', count: 1, durabilityKnown: true, durabilityRemaining: 131 },
+    { slot: 2, name: 'minecraft:leather', count: 2 },
+    { slot: 3, name: 'minecraft:netherrack', count: 64 }
+  ] }
+  const names = spare(s.ctx, bag).map(stack => stack.name)
+  assert.equal(names.includes('minecraft:stone_sword'), false, names.join(', '))
+  assert.equal(names.includes('minecraft:leather'), false, names.join(', '))
 })
