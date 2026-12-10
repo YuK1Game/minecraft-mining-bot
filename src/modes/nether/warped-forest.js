@@ -189,6 +189,11 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   if (loot) return loot
   const site = huntSite(n)
   if (!site) return giveUp(ctx, n, '場所の記録がありません', now(), { closes: true })
+  // A sword about to break is made again where the Bot stands, from the bag (hunt-sword.js); the tunnel's own cells
+  // are kept free of the table.
+  const dugCells = new Set(Array.isArray(n.fortressTunnel?.dug) ? n.fortressTunnel.dug : [])
+  const sword = await require('./hunt-sword').makeSword(ctx, n, { pending, now: now(), keepOut: c => dugCells.has(`${c.x},${c.y},${c.z}`) })
+  if (sword) return sword
   // A new trip (after a death, or back with supplies) goes the way again: the place it stood is far behind.
   if (hunt.arrived && flat(at, hunt.arrived.cell) > ARRIVED_M) {
     hunt.sinceGain = (hunt.sinceGain ?? 0) + Math.max(0, hunt.arrived.seen - hunt.arrived.at)

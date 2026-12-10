@@ -10,9 +10,11 @@ const { commit, committed, release, COMMIT_MS } = require('../src/modes/nether/k
 const { NETHER_FOOD_MIN } = require('../src/modes/nether/nether-food')
 
 const full = name => 'minecraft:' + name
-function kit (shared, clock, { food = 16, arrows = 0, sword = true, leggings = true } = {}) {
+function kit (shared, clock, { food = 16, arrows = 0, sword = true, leggings = true, swordLeft = null, parts = false } = {}) {
   const items = [['golden_boots', 1], ['iron_pickaxe', 1], ...(sword ? [['iron_sword', 1]] : []), ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_cod', food], ['cobblestone', 128], ...(arrows ? [['arrow', arrows]] : [])]
     .map(([name, count], slot) => ({ slot, name: full(name), count }))
+  if (swordLeft != null) Object.assign(items.find(i => i.name === full('iron_sword')), { durabilityKnown: true, durabilityRemaining: swordLeft })
+  if (parts) for (const name of ['stick', 'crafting_table']) items.push({ slot: items.length, name: full(name), count: 1 })
   const lines = [], asked = []
   const worn = ['iron_helmet', 'iron_chestplate', ...(leggings ? ['iron_leggings'] : [])].map(n => ({ name: full(n), count: 1 }))
   const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn }) },
@@ -64,6 +66,24 @@ test('on the way to the gate armour that wore out is not remade, a sword that br
   assert.equal(committed(shared, clock.t), true, 'the commit holds while the sword is made (live 2026-12-10 09:19 JST)')
   clock.t += 1000
   assert.equal((await kit(shared, clock, { leggings: false }).prepare()).done, true, 'with the sword back the kit goes on as accepted')
+})
+
+// Live 2026-12-10 09:31-09:40 JST: a pit under a tree, no place for the table, the parts all in the bag.
+test('a worn sword with the parts for a new one in the bag holds the kit two minutes of its time, then the kit goes on', async () => {
+  const shared = { playerChestMemory: { seen: new Map() } }, clock = { t: 1e9 }
+  const worn = { swordLeft: 12, parts: true }
+  let last = null
+  for (let i = 0; i < 4; i++) { clock.t += 30000; last = kit(shared, clock, worn); last.out = await last.prepare() }
+  assert.notEqual(last.out.done, true, 'asked for while the two minutes run')
+  assert.ok(last.asked.includes('stone_sword'), last.asked.join())
+  clock.t += 30000
+  const go = kit(shared, clock, worn)
+  assert.equal((await go.prepare()).done, true, go.asked.join())
+  assert.equal(go.lines.filter(line => /新しい剣を 2 分ここで作れないため、今の剣（残り 12 回）で進み、材料を持ったままネザーの中で作ります/.test(line)).length, 1, go.lines.join('\n'))
+  // Without the parts (no stick, no table) the sword is waited for as before.
+  const shared2 = { playerChestMemory: { seen: new Map() } }
+  for (let i = 0; i < 8; i++) { clock.t += 30000; last = kit(shared2, clock, { swordLeft: 12 }); last.out = await last.prepare() }
+  assert.notEqual(last.out.done, true)
 })
 
 test('after COMMIT_MS without reaching the gate the kit is judged in full again', async () => {

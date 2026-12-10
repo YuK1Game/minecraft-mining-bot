@@ -921,7 +921,15 @@ function createDragonSupplies (ctx) {
     if (kind === 'nether' && (!hasWorkingPick(rockPicks, 'stone') || require('./dig-tool').noPickFor(rockPicks))) { const pick = kitTool('pickaxe', held('iron_ingot')); return { ...await acquire(pick, held(pick) + 1), done: false } }
     // The same for the sword: the one carried went with the pickaxe, and the fights by the gate were taken by hand.
     // Iron when the ingots lie in the bag, else stone (nether/kit-tools.js): the kit does not wait on iron for them.
-    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { const sword = kitTool('sword', held('iron_ingot')); return { ...await acquire(sword, held(sword) + 1), done: false } }
+    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) {
+      // Not waited on where it cannot be made: with a sword still carried and the parts for another in the bag, the
+      // kit goes on after two minutes of its own time and the hunt makes it in the nether (nether/hunt-sword.js).
+      const huntSword = require('./nether/hunt-sword')
+      const carrying = [...rows(), ...worn()]
+      const waited = huntSword.swings(carrying) > 0 && huntSword.parts(rows()) && toppingStalled('sword', huntSword.swings(carrying), { stallMs: huntSword.SWORD_WAIT_MS })
+      if (!waited) { const sword = kitTool('sword', held('iron_ingot')); return { ...await acquire(sword, held(sword) + 1), done: false } }
+      saidOnce(`新しい剣を ${Math.round(huntSword.SWORD_WAIT_MS / 60000)} 分ここで作れないため、今の剣（残り ${huntSword.swings(carrying)} 回）で進み、材料を持ったままネザーの中で作ります。`)
+    }
     // Pickaxe uses for the rest of the tunnel to the fortress go in with the kit (nether/tunnel-pick-budget.js); one
     // pickaxe a trip took a walk back through the gate every 120 m. Not waited on past TOPUP_STALL_MS.
     if (kind === 'nether') {

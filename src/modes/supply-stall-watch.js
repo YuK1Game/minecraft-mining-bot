@@ -20,7 +20,8 @@ const SKIP_MS = 30 * 60000
 const STEP_GAP_MS = 60000
 
 // `watch`: the saved map (shared.netherTopUp). Returns true while `name` is passed.
-function stalled (watch, name, have, now = Date.now(), { budget = false } = {}) {
+// `stallMs`: a shorter time for a line that has another place to be filled (the sword, nether/hunt-sword.js).
+function stalled (watch, name, have, now = Date.now(), { budget = false, stallMs = STALL_MS } = {}) {
   const w = watch[name]
   if (!w || w.skipUntil && now >= w.skipUntil || now < (w.seen ?? w.since ?? 0)) { watch[name] = { last: have, since: now, seen: now, spent: 0 }; return false }
   if (w.skipUntil) return true
@@ -28,7 +29,7 @@ function stalled (watch, name, have, now = Date.now(), { budget = false } = {}) 
   w.seen = now
   if (have > w.last && !budget) { w.spent = 0; w.since = now }
   w.last = have
-  if (w.spent < STALL_MS) return false
+  if (w.spent < stallMs) return false
   w.skipUntil = now + SKIP_MS
   return true
 }
