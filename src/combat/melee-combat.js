@@ -60,7 +60,7 @@ function descendingCriticalFrame (movement, criticalHopId, { wallNow = Date.now(
   return finite(workingPosition) && distance(eye, workingPosition) <= 0.02
 }
 
-function createMeleeCombat ({ log = () => {}, client, getState, getRawState, world, entities, crafting, equip, cancelEquip = null, getInput, previewHop = null, startHop = null, getMovement = null, stopHop = null, getItemComponents = null, getTargetWet = null, missionTarget = () => false, isBusy = () => false, version = '1.26.60', reach = 3.0, cooldownMs = 100, now = () => performance.now(), wallNow = Date.now, sleep = (ms, signal) => delay(ms, undefined, { signal }) }) {
+function createMeleeCombat ({ log = () => {}, client, getState, getRawState, world, entities, crafting, equip, cancelEquip = null, getInput, previewHop = null, startHop = null, getMovement = null, stopHop = null, getItemComponents = null, getTargetWet = null, missionTarget = () => false, onAttack = null, isBusy = () => false, version = '1.26.60', reach = 3.0, cooldownMs = 100, now = () => performance.now(), wallNow = Date.now, sleep = (ms, signal) => delay(ms, undefined, { signal }) }) {
   if (version !== '1.26.60') throw new Error('Melee combat supports Bedrock 1.26.60 only')
   if ([getState, getRawState, equip, getInput, isBusy, now, wallNow, sleep].some(f => typeof f !== 'function') || typeof client?.queue !== 'function' || typeof world?.getBlock !== 'function' || typeof entities?.snapshot !== 'function' || typeof crafting?.snapshot !== 'function' || typeof crafting?.rawItem !== 'function') throw new Error('Melee combat requires authoritative/working poses, terrain, actors, confirmed equipment and input')
   if ([cancelEquip, previewHop, startHop, getMovement, stopHop, getItemComponents, getTargetWet].some(f => f != null && typeof f !== 'function') || !(reach > 0 && reach <= 3.0) || !(cooldownMs >= 50 && cooldownMs <= 750)) throw new Error('Invalid melee callbacks, reach or Bedrock cooldown')
@@ -238,6 +238,7 @@ function createMeleeCombat ({ log = () => {}, client, getState, getRawState, wor
     client.queue('inventory_transaction', { transaction })
     const gap = Number.isFinite(lastAttack) ? Math.round(clock() - lastAttack) : null
     lastAttack = clock(); r.hitsRequested++
+    try { onAttack?.(p.target) } catch { /* the anger note only */ }
     try { log(`剣で攻撃: target=${String(p.target.entityType).replace('minecraft:', '')} gap=${gap ?? '-'}ms critical=${critical} hit=${r.hitsRequested} context=${JSON.stringify(logBinding(p.state, p.target))}`) } catch { /* logging only */ }
     const attempt = { targetRuntimeId: p.target.runtimeId, targetUniqueId: p.target.uniqueId, weapon: weapon.name, provenNormalDamage: weapon.damage, damageSource: weapon.source, damageKnown: weapon.damageKnown, weaponWarnings: copy(weapon.warnings), unknownWeaponCandidates: copy(weapon.unknownCandidates), selectionBasis: weapon.selectionBasis, enchantmentBonus: weapon.enchantmentBonus, criticalAttempt: critical, criticalHitConfirmed: false, queuedTick, criticalHopId: hopId, serverConfirmed: false, hitConfirmed: false }
     r.attempts.push(attempt); r.phase = 'cooldown'
