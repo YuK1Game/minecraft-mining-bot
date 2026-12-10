@@ -210,6 +210,9 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // A piglin's crossbow is the same: with no gold worn every piglin shoots, and at the mouth four bolts took the
   // health from 16.4 to 6.4 in ten seconds, piglins 4-6 m off (live 2026-12-10 23:59:13-23:59:23 JST).
   const shooter = () => { try { return ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a.alive && a.position && (a.entityType === 'minecraft:ghast' && far(a.position, feet) <= GHAST_M || ARCHERS.test(a.entityType ?? '') && far(a.position, feet) <= ARCHER_M)) } catch { return false } }
+  // A mouth laid shut for a heal (hole-heal.js) is opened again first.
+  const opening = post.sealed ? await require('./hole-heal').unseal(ctx, post, { shot: shooter(), now }) : null
+  if (opening) return pending(opening)
   const watch = async (out, into) => {
     const health = ctx.runtime.raw?.()?.health
     if (Number.isFinite(health) && health <= LOW_HEALTH || shooter()) return goIn(into)
