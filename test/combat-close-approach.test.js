@@ -115,4 +115,8 @@ test('an approach knocked back by a hit is planned again in the same claim, a bo
   // Any other refusal still ends the claim at once.
   const g = fixture({ approachHook: () => ({ ready: false, reason: 'No known bounded melee stance' }), canAcquireMeleeApproach: () => true }); setRange(g, 5.5)
   assert.equal((await g.coordinator.tick()).code, 'APPROACH_NOT_READY'); assert.equal(g.approaches.length, 1)
+  // A stance search that ran out of time is planned again too (live 2026-12-10 22:27 JST, a witch 7-10 m off).
+  const { BUDGET_REASON } = require('../src/combat/knockback-replan')
+  const h = fixture({ approachHook: () => ({ ready: false, reason: BUDGET_REASON }), canAcquireMeleeApproach: () => true }); setRange(h, 5.5)
+  assert.equal((await h.coordinator.tick()).code, 'APPROACH_NOT_READY'); assert.equal(h.approaches.length, REPLANS + 1)
 })

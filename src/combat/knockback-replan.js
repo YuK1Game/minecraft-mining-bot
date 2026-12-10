@@ -7,10 +7,15 @@
 // (live 2026-11-19 12:04:58-12:05:11 JST: two skeletons 6-8 m away, health 13 to 0, 22 failed idle escapes).
 const KNOCKBACK_REASON = 'サーバーから速度の変更を受信したため再計画します。'
 const REPLANS = 6
+// The stance search ran out of its time budget: that is the planner's clock, not the terrain's answer. A witch 7-10 m
+// off and four cells up ended every claim 「Combat route candidate time budget exhausted」 at once, the sword was never
+// swung, and her potions took the Bot from 19.2 to 0 in twelve seconds (live 2026-12-10 22:27:16-22:27:28 JST,
+// (15317, 72, 11492)). Planned again from fresh observations, the same bounded number of times.
+const BUDGET_REASON = 'Combat route candidate time budget exhausted'
 
 function knockedBack (result) {
   const text = String(result?.error?.message ?? result?.value?.reason ?? '')
-  return text.includes(KNOCKBACK_REASON)
+  return text.includes(KNOCKBACK_REASON) || text.includes(BUDGET_REASON) || result?.error?.code === 'COMBAT_ROUTE_BUDGET'
 }
 
 // True while this claim may plan the approach again from fresh observations.
@@ -20,4 +25,4 @@ function replanAfterKnockback (lease, result) {
   return lease.knockbackReplans <= REPLANS
 }
 
-module.exports = { KNOCKBACK_REASON, REPLANS, knockedBack, replanAfterKnockback }
+module.exports = { KNOCKBACK_REASON, BUDGET_REASON, REPLANS, knockedBack, replanAfterKnockback }
