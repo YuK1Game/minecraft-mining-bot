@@ -3,7 +3,7 @@
 // in its hole on a ledge at (1929, 73, 1812), the endermen walked 9 and 21 blocks below, four looks brought none up.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { step, best, GAP, WAIT_MS, SEEN_MS, NOTE_MS, MIN_SEEN, ROOF_Y, MOVES, REST_MS } = require('../src/modes/nether/hunt-level')
+const { step, best, NEAR_SEEN, GAP, WAIT_MS, SEEN_MS, NOTE_MS, MIN_SEEN, ROOF_Y, MOVES, REST_MS } = require('../src/modes/nether/hunt-level')
 
 const pending = reason => ({ done: false, reason })
 const enderman = (x, y, z) => ({ runtimeId: '7', entityType: 'minecraft:enderman', alive: true, dimension: 'nether', kind: 'mob', position: { x, y, z } })
@@ -44,7 +44,7 @@ test('endermen seen only nine blocks below for a minute: the Bot goes to the cel
   const go = await s.run(1000 + WAIT_MS)
   assert.match(go.reason, /エンダーマンのいる高さ（1935, 64, 1815）へ下ります/)
   assert.equal(s.n.pearlPost, undefined)
-  assert.match(s.said.at(-1), /いちばん多く見えた高さ（1935, 64, 1815・9 段下・見えた回数 7\/7）へ下ります（この場所で 1\/6 回目）/)
+  assert.match(s.said.at(-1), /すぐ近く（16m 以内）の 9 段下をエンダーマンが歩いています.*同じ高さ（1935, 64, 1815）へ下ります（この場所で 1\/6 回目）/)
   // A hop at a time; there when within reach of the place.
   assert.match((await s.run(1000 + WAIT_MS + 3000)).reason, /下ります/)
   assert.deepEqual(s.cellNow(), { x: 1932, y: 68, z: 1813 })
@@ -60,7 +60,7 @@ test('endermen seen only nine blocks below for a minute: the Bot goes to the cel
 })
 
 test('a look given to one that can come, or a swing made, and the place serves', async () => {
-  const s = scene({ actors: [enderman(1935.5, 52, 1815.5)] })
+  const s = scene({ actors: [enderman(1960.5, 52, 1830.5)] })
   assert.equal(await s.run(1000), null)
   // The hole's looks draw (pearl-post.js counts them): the wait begins again each time.
   for (let t = 1000 + NOTE_MS; t <= 1000 + 6 * WAIT_MS; t += NOTE_MS) { s.hunt.draws = t; assert.equal(await s.run(t), null) }
@@ -105,6 +105,22 @@ test('with nothing seen from where the Bot stands it goes back to where the tunn
   const at = scene({ feet: { x: 1932.5, y: 72, z: 1812.5 } })
   assert.equal(await step(at.ctx, at.n, at.cellNow(), at.hunt, { pending, now: 1000, home }), null)
   assert.equal(await step(at.ctx, at.n, at.cellNow(), at.hunt, { pending, now: 1000 + 10 * WAIT_MS, home }), null)
+})
+
+test('endermen walking close by on another level are gone down to even while far ones are being drawn', async () => {
+  // Live 10:41-10:46 JST: 「いちばん近い個体 10m・高さの差 -9」 on thirteen lines running, eight looks, none came.
+  const s = scene({ actors: [enderman(1935.5, 64, 1815.5)], hops: [{ x: 1934, y: 64, z: 1815 }] })
+  let out = null
+  for (let t = 1000; t < 1000 + WAIT_MS && !out; t += NOTE_MS) { s.hunt.draws = t; out = await s.run(t) }
+  assert.equal(out, null, 'a minute first')
+  s.hunt.draws = 1
+  out = await s.run(1000 + WAIT_MS)
+  assert.match(out.reason, /（1935, 64, 1815）へ下ります/)
+  assert.match(s.said.at(-1), /すぐ近く（16m 以内）の 9 段下をエンダーマンが歩いています（この 5 分で 7 回見えました/)
+  // One far off on another level is no reason to leave a place that draws.
+  const far = scene({ actors: [enderman(1960.5, 52, 1830.5)] })
+  for (let t = 1000; t <= 1000 + 5 * WAIT_MS; t += NOTE_MS) { far.hunt.draws = t; assert.equal(await far.run(t), null) }
+  assert.equal(NEAR_SEEN, 6)
 })
 
 test('the wait grows with each move of the stay', async () => {

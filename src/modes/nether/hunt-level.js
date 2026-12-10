@@ -28,6 +28,8 @@ const WAIT_MS = 60000
 const SEEN_MS = 5 * 60000
 const NOTE_MS = 10000
 const MIN_SEEN = 3
+const NEAR_SEEN = 6 // sightings of one level within WALK_M on the flat: a minute of an enderman walking there
+const WALK_M = 16 // nearer than this an enderman walks to its target (pearl-post.js)
 const ROOF_Y = 123 // the nether's roof is bedrock to Y127; an enderman over it stands on the roof
 const RANGE = 64
 const ON_M = 32 // one on the Bot's level this near is one the look can draw
@@ -52,7 +54,7 @@ function endermen (ctx, feet) {
 // `hunt`: nether.pearlHunt (its `level` is this rule's record, `swings` and `draws` the hunt's counts).
 // `home`: the cell the tunnel came out at.
 async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () => true, build = null, home = null } = {}) {
-  const level = hunt.level ??= { since: now, swings: hunt.swings ?? 0, draws: hunt.draws ?? 0 }
+  const level = hunt.level ??= { since: now, movedAt: now, swings: hunt.swings ?? 0, draws: hunt.draws ?? 0 }
   const feet = ctx.getFeet()
   const mobs = endermen(ctx, feet)
   const onLevel = mobs.find(m => Math.abs(m.position.y - feet.y) < GAP && far(m.position, feet) <= ON_M) ?? null
@@ -70,7 +72,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     const there = far(at, to) <= AT_M || Math.abs(at.y - to.y) <= 2 && flat(at, to) <= LEVEL_M || onLevel && far(onLevel.position, feet) <= 12
     if (there) {
       delete level.to
-      level.since = now
+      level.since = level.movedAt = now
       level.moves = (level.moves ?? 0) + 1
       delete n.pearlPost
       ctx.log?.(`プレイヤーモード: エンダーマンのいる高さに着きました（足 ${text(at)}）。ここで待つ横穴を選び直します`)
@@ -86,6 +88,23 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     }
     return pending(`エンダーマンのいる高さ（${text(to)}）へ${to.y < at.y ? '下り' : '上り'}ます`)
   }
+  const moves = level.moves ?? 0
+  const free = !(level.restUntil > now) && moves < MOVES
+  // Endermen that walk within WALK_M of the Bot on another level cannot come to it, however often they are looked
+  // at (they walk to their target from there, and do not climb): live 10:41-10:46 JST, 「いちばん近い個体 10m・
+  // 高さの差 -9」 on thirteen lines running, eight looks, none came. With NEAR_SEEN sightings of one such level the
+  // Bot goes to it, whatever else the place gives: there both kinds come, the near ones on foot and the far ones
+  // by their jump.
+  if (free && now - (level.movedAt ?? level.since) >= WAIT_MS * (moves + 1)) {
+    const floor = best(list.filter(o => flat(o, at) <= WALK_M), at, NEAR_SEEN)
+    if (floor) {
+      level.to = { x: floor.x, y: floor.y, z: floor.z }
+      level.movedAt = now
+      delete n.pearlPost
+      ctx.log?.(`プレイヤーモード: すぐ近く（${WALK_M}m 以内）の ${Math.abs(floor.y - at.y)} 段${floor.y < at.y ? '下' : '上'}をエンダーマンが歩いています（この ${Math.round(SEEN_MS / 60000)} 分で ${floor.count} 回見えました・足 ${text(at)}）。そこからは登って来られないため、同じ高さ（${text(level.to)}）へ${floor.y < at.y ? '下り' : '上り'}ます（この場所で ${moves + 1}/${MOVES} 回目）`)
+      return pending(`エンダーマンのいる高さ（${text(level.to)}）へ${floor.y < at.y ? '下り' : '上り'}ます`)
+    }
+  }
   // A swing made, or a look given to one that can come (pearl-post.js `draws`: one on the Bot's level, or one far
   // enough to jump to it): the place serves.
   if ((hunt.swings ?? 0) > (level.swings ?? 0) || (hunt.draws ?? 0) > (level.draws ?? 0)) {
@@ -94,8 +113,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     level.draws = hunt.draws ?? 0
     return null
   }
-  const moves = level.moves ?? 0
-  if (now - level.since < WAIT_MS * (moves + 1) || level.restUntil > now || moves >= MOVES) return null
+  if (now - level.since < WAIT_MS * (moves + 1) || !free) return null
   const seen = best(list, at)
   if (!seen) {
     // Nothing seen from here (live 10:30-10:33 JST: a hole in the caves at Y112, ten lines of 「エンダーマン 0 体」):
@@ -113,14 +131,14 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
 }
 
 // The newest sighting of the level seen most among those off the Bot's own level, or null with fewer than MIN_SEEN.
-function best (list, at) {
+function best (list, at, min = MIN_SEEN) {
   let out = null
   for (const s of list) {
     if (Math.abs(s.y - at.y) < GAP) continue
     const count = list.filter(o => Math.abs(o.y - s.y) < GAP).length
-    if (count >= MIN_SEEN && (!out || count > out.count || count === out.count && s.at > out.at)) out = { ...s, count }
+    if (count >= min && (!out || count > out.count || count === out.count && s.at > out.at)) out = { ...s, count }
   }
   return out
 }
 
-module.exports = { step, best, GAP, WAIT_MS, SEEN_MS, NOTE_MS, MIN_SEEN, ROOF_Y, RANGE, AT_M, LEVEL_M, MOVES, REST_MS }
+module.exports = { step, best, NEAR_SEEN, WALK_M, GAP, WAIT_MS, SEEN_MS, NOTE_MS, MIN_SEEN, ROOF_Y, RANGE, AT_M, LEVEL_M, MOVES, REST_MS }
