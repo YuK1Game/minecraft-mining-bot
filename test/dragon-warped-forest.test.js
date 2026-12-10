@@ -144,7 +144,7 @@ test('what the hunt sees is said every twenty seconds: endermen, how near, other
   await stepPearlHunt(ctx, n, { target: 14, now: () => clock })
   const said = lines.filter(line => /歪んだ森の様子/.test(line))
   assert.equal(said.length, 1, lines.join('\n'))
-  assert.match(said[0], /エンダーマン 1 体（いちばん近い個体 21m・高さの差 -6）、ほかの敵 ghast 1、剣を振った回数 0、見つめた回数 \d+、減った体力 0、待つ横穴 なし、パール 0\/14/)
+  assert.match(said[0], /エンダーマン 1 体（いちばん近い個体 21m・高さの差 -6）、ほかの敵 ghast 1、剣を振った回数 0、見つめた回数 \d+（来られる相手へ \d+）、減った体力 0、待つ横穴 なし、パール 0\/14/)
   clock += TALLY_MS
   await stepPearlHunt(ctx, n, { target: 14, now: () => clock })
   assert.equal(lines.filter(line => /歪んだ森の様子/.test(line)).length, 2)

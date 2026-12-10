@@ -27,7 +27,10 @@ const DEPTH = 2
 const SEARCH_M = 10
 const IN_M = 10
 const DRAW_MS = 6000 // a look draws for this long; then one still walking by is looked at again
-const RANGE = 40
+const RANGE = 60 // the game looks for the player's look within 64
+const WALK_M = 16 // nearer than this an enderman walks to its target; from farther it jumps to it
+const LEVEL_GAP = 4
+const ANGRY_MS = 25000
 const REACH = 2.9
 const HEAD = 2.55
 const TRIES = 4
@@ -96,7 +99,8 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   const state = ctx.shared ? ctx.shared.netherPearlPost ??= {} : {}
   const feet = ctx.getFeet(), getBlock = ctx.getBlock
   const walk = p => live(ctx) && ctx.hands.walk(center(p))
-  const mob = endermen(ctx, feet).find(a => far(a.position, feet) <= RANGE) ?? null
+  const mobs = endermen(ctx, feet).filter(a => far(a.position, feet) <= RANGE)
+  const mob = mobs[0] ?? null
   const off = mob ? far(mob.position, feet) : Infinity
   state.inside = Boolean(n.pearlPost?.ready && same(at, n.pearlPost.cells.at(-1)))
   if (mob && off <= REACH) {
@@ -146,32 +150,38 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴ができました（奥 ${text(end)}）。ここから誘って、入口に来た個体を剣で倒します`)
   }
   const inside = same(at, end)
+  const goIn = async why => {
+    if (!inside) return await walk(end) ? pending('エンダーマンを待つ横穴の奥へ入ります') : failed(String(ctx.hands.why?.() ?? '歩けません').slice(0, 60))
+    return pending(why)
+  }
   // None to draw: at the end of the hole.
-  if (!mob) {
-    if (!inside) return await walk(end) ? pending('エンダーマンを待つ横穴の奥へ入ります') : failed(String(ctx.hands.why?.() ?? '歩けません').slice(0, 60))
-    return pending('横穴の奥で、エンダーマンが現れるのを待ちます')
-  }
-  // One is drawn by the look: from the end when its head is seen from there, else from the mouth. One within IN_M
-  // that was looked at within DRAW_MS is on its way: the Bot is at the end. One within IN_M that was not is only
-  // walking by (live 2026-12-10 10:18-10:19 JST: two endermen 8-10 m from the hole for a minute, the Bot at the end
-  // without a look, none came): it is looked at as a far one is.
-  const near = off <= IN_M
-  const drawn = state.drawn?.id === mob.runtimeId && now - state.drawn.at < DRAW_MS
-  const wait = () => pending(near ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
-  if (near && drawn) {
-    if (!inside) return await walk(end) ? pending('エンダーマンを待つ横穴の奥へ入ります') : failed(String(ctx.hands.why?.() ?? '歩けません').slice(0, 60))
-    return wait()
-  }
-  const head = { ...mob.position, y: mob.position.y + HEAD }
-  const sees = p => clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, head, cell(head))
-  const stand = sees(end) ? end : sees(post.mouth) ? post.mouth : null
-  if (!stand) {
-    if (!inside) await walk(end)
-    return wait()
-  }
+  if (!mob) return goIn('横穴の奥で、エンダーマンが現れるのを待ちます')
+  // Which one the look is for. An enderman looked at takes the Bot for its target for 25 seconds: within WALK_M it
+  // walks to it, and from farther it jumps to it (the game's own data: follow range 32, teleport to a target beyond
+  // 16, look radius 64). So one far off comes whatever its level, and one near comes only if it is on the Bot's
+  // level: live 2026-12-10 10:01-10:03 JST all four looks went to the nearest, 11 m off and 9 below the ledge, and
+  // none came, while others stood 23 to 43 m off. Those that can come are first, nearest first; each is looked at
+  // once in DRAW_MS. The look is given from the end when its head is seen from there, else from the mouth, and
+  // after a look from the mouth the Bot is at the end for DRAW_MS (the one drawn may land beside the mouth).
+  const drawnAt = state.drawnAt ??= {}
+  for (const id of Object.keys(drawnAt)) if (now - drawnAt[id] > ANGRY_MS) delete drawnAt[id]
+  const comes = m => far(m.position, feet) > WALK_M || Math.abs(m.position.y - feet.y) < LEVEL_GAP
+  const headOf = m => ({ ...m.position, y: m.position.y + HEAD })
+  const sees = (p, m) => { const head = headOf(m); return clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, head, cell(head)) }
+  const order = [...mobs.filter(comes), ...mobs.filter(m => !comes(m))].filter(m => now - (drawnAt[m.runtimeId] ?? -Infinity) >= DRAW_MS)
+  const fromEnd = order.find(m => sees(end, m)) ?? null
+  const resting = now - (state.lookedAt ?? -Infinity) < DRAW_MS
+  const target = fromEnd ?? (resting ? null : order.find(m => sees(post.mouth, m)) ?? null)
+  if (!target) return goIn(off <= IN_M ? '横穴の奥で、エンダーマンが入口へ来るのを待ちます' : '横穴の奥で、見通せる所へエンダーマンが来るのを待ちます')
+  const stand = fromEnd ? end : post.mouth
   if (!same(at, stand)) { await walk(stand); return pending('エンダーマンを見通せる所へ出ます') }
-  if (await look(ctx, head)) { hunt.looks = (hunt.looks ?? 0) + 1; state.drawn = { id: mob.runtimeId, at: now } }
+  if (await look(ctx, headOf(target))) {
+    hunt.looks = (hunt.looks ?? 0) + 1
+    if (comes(target)) hunt.draws = (hunt.draws ?? 0) + 1
+    drawnAt[target.runtimeId] = now
+    if (stand !== end) state.lookedAt = now
+  }
   return pending('エンダーマンを見つめて誘います（来たら横穴の奥へ入ります）')
 }
 
-module.exports = { step, site, stands, DEPTH, SEARCH_M, IN_M, DRAW_MS, REACH, TRIES, REST_MS }
+module.exports = { step, site, stands, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, TRIES, REST_MS }

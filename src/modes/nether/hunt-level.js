@@ -8,8 +8,9 @@
 // (06:19-07:19) stood on the same ledge for sixty minutes. An enderman drawn by the look runs to the Bot; it does
 // not climb a wall.
 //
-// So where the Bot stands is judged by the endermen it sees: with every one of them GAP or more above or below the
-// feet for the wait, the Bot goes to a cell one of them stood on, by the route that digs, stacks and lays a floor
+// So where the Bot stands is judged by what the hunt does there: with no swing made and no look given to an
+// enderman that can come (one on the Bot's level, or one far enough to jump to it; pearl-post.js) for the wait,
+// the Bot goes to a cell one of them stood on, by the route that digs, stacks and lays a floor
 // (place-approach.js, a hop at a time, which keeps off lava and rests by its own count), and the hole is chosen
 // again from there (pearl-post.js looks from the feet). A way that place-approach gives up rests the rule REST_MS
 // and the hunt goes on from where the Bot is.
@@ -48,9 +49,10 @@ function endermen (ctx, feet) {
 }
 
 // → a pending result while the Bot is on its way to the endermen's level, null when the hunt goes on where it is.
-// `hunt`: nether.pearlHunt (its `level` is this rule's record, `swings` the hunt's count).
-async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () => true, build = null } = {}) {
-  const level = hunt.level ??= { since: now, swings: hunt.swings ?? 0 }
+// `hunt`: nether.pearlHunt (its `level` is this rule's record, `swings` and `draws` the hunt's counts).
+// `home`: the cell the tunnel came out at.
+async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () => true, build = null, home = null } = {}) {
+  const level = hunt.level ??= { since: now, swings: hunt.swings ?? 0, draws: hunt.draws ?? 0 }
   const feet = ctx.getFeet()
   const mobs = endermen(ctx, feet)
   const onLevel = mobs.find(m => Math.abs(m.position.y - feet.y) < GAP && far(m.position, feet) <= ON_M) ?? null
@@ -84,16 +86,26 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     }
     return pending(`エンダーマンのいる高さ（${text(to)}）へ${to.y < at.y ? '下り' : '上り'}ます`)
   }
-  // One on the Bot's level, or a swing made: the place serves.
-  if (onLevel || (hunt.swings ?? 0) > (level.swings ?? 0)) {
+  // A swing made, or a look given to one that can come (pearl-post.js `draws`: one on the Bot's level, or one far
+  // enough to jump to it): the place serves.
+  if ((hunt.swings ?? 0) > (level.swings ?? 0) || (hunt.draws ?? 0) > (level.draws ?? 0)) {
     level.since = now
     level.swings = hunt.swings ?? 0
+    level.draws = hunt.draws ?? 0
     return null
   }
   const moves = level.moves ?? 0
   if (now - level.since < WAIT_MS * (moves + 1) || level.restUntil > now || moves >= MOVES) return null
   const seen = best(list, at)
-  if (!seen) return null
+  if (!seen) {
+    // Nothing seen from here (live 10:30-10:33 JST: a hole in the caves at Y112, ten lines of 「エンダーマン 0 体」):
+    // back to where the tunnel came out, the open place the endermen were seen from.
+    if (!home || list.length || far(at, home) <= LEVEL_M) return null
+    level.to = { x: home.x, y: home.y, z: home.z }
+    delete n.pearlPost
+    ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、ここ（足 ${text(at)}）からはエンダーマンが 1 体も見えません。森を見渡せた地下通路の出口（${text(level.to)}）へ戻ります（この場所で ${moves + 1}/${MOVES} 回目）`)
+    return pending(`地下通路の出口（${text(level.to)}）へ戻ります`)
+  }
   level.to = { x: seen.x, y: seen.y, z: seen.z }
   delete n.pearlPost
   ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、同じ高さにエンダーマンが来ません（足 ${text(at)}）。この ${Math.round(SEEN_MS / 60000)} 分でいちばん多く見えた高さ（${text(level.to)}・${Math.abs(seen.y - at.y)} 段${seen.y < at.y ? '下' : '上'}・見えた回数 ${seen.count}/${list.length}）へ${seen.y < at.y ? '下り' : '上り'}ます（この場所で ${moves + 1}/${MOVES} 回目）`)

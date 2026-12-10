@@ -181,7 +181,7 @@ function tally (ctx, n, hunt, at, have, target, t) {
   for (const a of actors) if (a.kind !== 'item' && a.entityType && a.entityType !== 'minecraft:enderman' && !/player|item|xp_orb|arrow|fireball/.test(a.entityType) && far(a) <= 48) others[a.entityType.replace(/^minecraft:/, '')] = (others[a.entityType.replace(/^minecraft:/, '')] ?? 0) + 1
   const near = endermen[0]
   const post = n.pearlPost?.ready ? `あり（${n.pearlPost.cells.at(-1).x}, ${n.pearlPost.cells.at(-1).y}, ${n.pearlPost.cells.at(-1).z}）` : 'なし'
-  ctx.log?.(`プレイヤーモード: 歪んだ森の様子（足 ${at.x}, ${at.y}, ${at.z}・着いてから ${Math.round(((hunt.sinceGain ?? 0) + t - hunt.arrived.at) / 60000)} 分）: エンダーマン ${endermen.length} 体${near ? `（いちばん近い個体 ${Math.round(far(near))}m・高さの差 ${Math.round(near.position.y - feet.y)}）` : ''}、ほかの敵 ${Object.entries(others).map(([name, count]) => `${name} ${count}`).join('・') || 'なし'}、剣を振った回数 ${hunt.swings ?? 0}${hunt.misses ? `（振れなかった ${hunt.misses} 回・${hunt.missWhy}）` : ''}、見つめた回数 ${hunt.looks ?? 0}、減った体力 ${Math.round((hunt.hurt ?? 0) * 10) / 10}、待つ横穴 ${post}、パール ${have}/${target}`)
+  ctx.log?.(`プレイヤーモード: 歪んだ森の様子（足 ${at.x}, ${at.y}, ${at.z}・着いてから ${Math.round(((hunt.sinceGain ?? 0) + t - hunt.arrived.at) / 60000)} 分）: エンダーマン ${endermen.length} 体${near ? `（いちばん近い個体 ${Math.round(far(near))}m・高さの差 ${Math.round(near.position.y - feet.y)}）` : ''}、ほかの敵 ${Object.entries(others).map(([name, count]) => `${name} ${count}`).join('・') || 'なし'}、剣を振った回数 ${hunt.swings ?? 0}${hunt.misses ? `（振れなかった ${hunt.misses} 回・${hunt.missWhy}）` : ''}、見つめた回数 ${hunt.looks ?? 0}（来られる相手へ ${hunt.draws ?? 0}）、減った体力 ${Math.round((hunt.hurt ?? 0) * 10) / 10}、待つ横穴 ${post}、パール ${have}/${target}`)
 }
 
 async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
@@ -233,7 +233,7 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   const picks = await require('./tunnel-picks').makePicks(ctx, n.fortressTunnel, { toOpen: PICK_CELLS, pending, now: now() })
   if (picks) return picks
   // Endermen seen only above or below the feet: to their level first (hunt-level.js).
-  const moved = await require('./hunt-level').step(ctx, n, at, hunt, { pending, now: now(), alive: () => live(ctx) })
+  const moved = await require('./hunt-level').step(ctx, n, at, hunt, { pending, now: now(), alive: () => live(ctx), home: hunt.arrived.cell })
   if (moved) return moved
   // From a hole of its own, two cells deep and two high, where an enderman does not follow (pearl-post.js).
   const posted = await require('./pearl-post').step(ctx, n, at, { pending, hunt, now: now() })

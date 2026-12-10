@@ -59,13 +59,13 @@ test('endermen seen only nine blocks below for a minute: the Bot goes to the cel
   assert.equal(await s.run(1000 + 10 * WAIT_MS), null)
 })
 
-test('an enderman on the Bot\'s own level, or a swing made, and the place serves', async () => {
-  const s = scene({ actors: [enderman(1940.5, 73 - GAP + 1, 1812.5), enderman(1935.5, 52, 1815.5)] })
+test('a look given to one that can come, or a swing made, and the place serves', async () => {
+  const s = scene({ actors: [enderman(1935.5, 52, 1815.5)] })
   assert.equal(await s.run(1000), null)
-  assert.equal(await s.run(1000 + 5 * WAIT_MS), null)
+  // The hole's looks draw (pearl-post.js counts them): the wait begins again each time.
+  for (let t = 1000 + NOTE_MS; t <= 1000 + 6 * WAIT_MS; t += NOTE_MS) { s.hunt.draws = t; assert.equal(await s.run(t), null) }
   assert.equal(s.hunt.level.to, undefined)
-  // Only the low one left, and a swing made in the meantime: the wait begins again.
-  s.actors.shift()
+  // No more looks that draw, and a swing made in the meantime: the wait begins again.
   s.hunt.swings = 1
   assert.equal(await s.run(1000 + 6 * WAIT_MS), null)
   assert.equal(await wait(s, 1000 + 6 * WAIT_MS + NOTE_MS, WAIT_MS - 2 * NOTE_MS), null)
@@ -88,6 +88,23 @@ test('the level seen most is the place, not the nearest of the moment; one on th
   assert.equal(MIN_SEEN, 3)
   // Sightings on the Bot's own level are not a place to go to.
   assert.equal(best([1, 2, 3].map(at => ({ x: 0, y: 74, z: 0, at })), { x: 0, y: 73, z: 0 }), null)
+})
+
+test('with nothing seen from where the Bot stands it goes back to where the tunnel came out', async () => {
+  // Live 10:30-10:33 JST: a hole in the caves at (1901, 112, 1810), ten lines of 「エンダーマン 0 体」.
+  const home = { x: 1932, y: 72, z: 1812 }
+  const s = scene({ feet: { x: 1901.5, y: 112, z: 1810.5 } })
+  const run = now => step(s.ctx, s.n, s.cellNow(), s.hunt, { pending, now, build: () => async () => ({ ok: false }), home })
+  assert.equal(await run(1000), null)
+  assert.equal(await run(1000 + WAIT_MS - 1), null)
+  const go = await run(1000 + WAIT_MS)
+  assert.match(go.reason, /地下通路の出口（1932, 72, 1812）へ戻ります/)
+  assert.deepEqual(s.hunt.level.to, home)
+  assert.match(s.said.at(-1), /エンダーマンが 1 体も見えません。森を見渡せた地下通路の出口/)
+  // At the tunnel's mouth itself there is nowhere to go back to.
+  const at = scene({ feet: { x: 1932.5, y: 72, z: 1812.5 } })
+  assert.equal(await step(at.ctx, at.n, at.cellNow(), at.hunt, { pending, now: 1000, home }), null)
+  assert.equal(await step(at.ctx, at.n, at.cellNow(), at.hunt, { pending, now: 1000 + 10 * WAIT_MS, home }), null)
 })
 
 test('the wait grows with each move of the stay', async () => {

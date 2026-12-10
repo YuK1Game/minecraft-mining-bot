@@ -4,7 +4,7 @@
 // stairs three high, no kill, no pearl in sixty minutes.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { step, site, stands, DEPTH, IN_M, DRAW_MS, TRIES, REST_MS } = require('../src/modes/nether/pearl-post')
+const { step, site, stands, DEPTH, IN_M, DRAW_MS, WALK_M, TRIES, REST_MS } = require('../src/modes/nether/pearl-post')
 
 const rock = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
 const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
@@ -75,31 +75,36 @@ test('an enderman far off is looked at from where its head is seen; when it come
   for (let i = 0; i < 4 && !s.looks.length; i++) await s.run()
   assert.equal(s.looks.length, 1, s.said.join('\n'))
   assert.equal(s.hunt.looks, 1)
+  assert.equal(s.hunt.draws, 1, 'one that far jumps to the Bot: a look that draws')
+  // Looked at once in DRAW_MS.
+  await s.run()
+  assert.equal(s.looks.length, 1)
   // Off the line of the hole, the look is given from the mouth.
+  const T = 1000 + DRAW_MS
   mob.position = { x: -5.5, y: 60, z: 14.5 }
   let out = null
-  for (let i = 0; i < 4 && s.looks.length < 2; i++) out = await s.run()
+  for (let i = 0; i < 4 && s.looks.length < 2; i++) out = await s.run(T)
   assert.deepEqual(s.cellNow(), { x: 4, y: 60, z: 0 })
   assert.match(out.reason, /見つめて誘います/)
   // It comes: nearer than IN_M and just looked at, the Bot goes to the end of the hole and waits.
   mob.position = { x: -1.5, y: 60, z: 4.5 }
   assert.ok(Math.hypot(6, 4) < IN_M)
-  for (let i = 0; i < 3; i++) out = await s.run()
+  for (let i = 0; i < 3; i++) out = await s.run(T)
   assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
   assert.match(out.reason, /入口へ来るのを待ちます/)
   assert.equal(s.strikes.length, 0)
   // Still there DRAW_MS later: it is only walking by. Looked at again, from the mouth (the end does not see it),
   // and the Bot is back at the end.
   const before = s.looks.length
-  for (let i = 0; i < 3 && s.looks.length === before; i++) out = await s.run(1000 + DRAW_MS)
+  for (let i = 0; i < 3 && s.looks.length === before; i++) out = await s.run(T + DRAW_MS)
   assert.equal(s.looks.length, before + 1)
   assert.deepEqual(s.cellNow(), { x: 4, y: 60, z: 0 })
-  for (let i = 0; i < 3; i++) out = await s.run(1000 + DRAW_MS + 500)
+  for (let i = 0; i < 3; i++) out = await s.run(T + DRAW_MS + 500)
   assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
   assert.equal(s.looks.length, before + 1)
   // On the line of the hole the end itself looks.
   mob.position = { x: -1.5, y: 60, z: 0.5 }
-  out = await s.run(1000 + 2 * DRAW_MS + 500)
+  out = await s.run(T + 2 * DRAW_MS + 500)
   assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
   assert.equal(s.looks.length, before + 2)
   assert.match(out.reason, /見つめて誘います/)
@@ -109,6 +114,29 @@ test('an enderman far off is looked at from where its head is seen; when it come
   assert.deepEqual(s.strikes, ['7'])
   assert.match(out.reason, /横穴の奥から、入口に来たエンダーマンを剣で狙います/)
   assert.equal(s.hunt.swings, 1)
+})
+
+test('the look is for one that can come: far off it jumps to the Bot, near it must be on the Bot\'s level', async () => {
+  // Live 2026-12-10 10:01-10:03 JST: four looks at the nearest, 11 m off and 9 below the ledge; none came.
+  const below = enderman(-3.5, 51, 0.5), far = { ...enderman(-25.5, 51, 6.5), runtimeId: '8' }
+  const special = {}
+  // A pit west of the mouth: the floor falls away to y 50 from x 3 westward (the Bot starts on a ledge of it).
+  for (let x = -40; x <= 3; x++) for (let z = -12; z <= 12; z++) for (let y = 51; y <= 59; y++) special[`${x},${y},${z}`] = air
+  const actors = [below, far]
+  const s = scene({ actors, special, feet: { x: 4.5, y: 60, z: 0.5 } })
+  for (let i = 0; i < 14 && !s.n.pearlPost?.ready; i++) await s.run()
+  assert.ok(Math.hypot(9.5, 9) < WALK_M)
+  for (let i = 0; i < 4 && !s.looks.length; i++) await s.run()
+  assert.equal(s.looks.length, 1, s.said.join('\n'))
+  assert.ok(Math.abs(s.looks[0].x - -25.5) < 0.01, 'the far one first')
+  assert.equal(s.hunt.draws, 1)
+  // With no other in sight the near one below is looked at too (it may jump by itself).
+  actors.pop()
+  for (let i = 0; i < 4 && s.looks.length < 2; i++) await s.run(1000 + DRAW_MS)
+  assert.equal(s.looks.length, 2)
+  assert.ok(Math.abs(s.looks[1].x - -3.5) < 0.01)
+  assert.equal(s.hunt.draws, 1, 'not counted as a look that draws')
+  assert.equal(s.hunt.looks, 2)
 })
 
 test('with no wall near the hunt goes on in the open, asked again after a minute; a hole that cannot be dug is left for another', async () => {
