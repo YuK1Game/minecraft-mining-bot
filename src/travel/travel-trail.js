@@ -17,6 +17,20 @@ const GAP_M = 4, ON_M = 10, ON_DY = 4, REACH_M = 14, REACH_DY = 6, AHEAD = 6, EN
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const round = p => ({ x: Math.floor(p.x) + 0.5, y: Math.round(p.y * 100) / 100, z: Math.floor(p.z) + 0.5 })
 
+// A stretch that comes back beside a point walked earlier (within LOOP_M, same level) went round: it is cut out, so a
+// trip that wandered on the high ground leaves the short way. Live 2026-12-11 02:35-02:38 JST over
+// (15322-15341, 81-87, 11552-11583).
+const LOOP_M = 3, LOOP_DY = 1.5
+function unloop (points) {
+  const out = []
+  for (const p of points) {
+    const back = out.findIndex(q => flat(q, p) <= LOOP_M && Math.abs(q.y - p.y) <= LOOP_DY)
+    if (back >= 0) out.length = back + 1
+    else out.push(p)
+  }
+  return out
+}
+
 function createTravelTrail ({ load = () => [], store = () => {}, now = Date.now, log = () => {} } = {}) {
   let trails = null, trip = null
   const all = () => { if (!trails) { try { trails = (load() ?? []).filter(t => Array.isArray(t?.points) && t.points.length >= 2) } catch { trails = [] } } return trails }
@@ -37,7 +51,7 @@ function createTravelTrail ({ load = () => [], store = () => {}, now = Date.now,
     arrive (feet) {
       if (!trip) return null
       step(feet)
-      const points = trip.points, ms = now() - trip.startedAt
+      const points = unloop(trip.points), ms = now() - trip.startedAt
       const kept = trip
       trip = null
       if (points.length < 2 || flat(points[0], points[points.length - 1]) < MIN_SPAN_M) return null
@@ -61,8 +75,11 @@ function createTravelTrail ({ load = () => [], store = () => {}, now = Date.now,
         const backward = !forward && flat(t.points[0], destination) <= END_M
         if (!forward && !backward) continue
         const pts = forward ? t.points : [...t.points].reverse()
+        // The point farthest along the trail among those right beside the feet (where the trail passes here twice, the
+        // later pass), else the nearest within ON_M.
         let at = -1, best = Infinity
-        pts.forEach((p, i) => { const d = flat(p, feet); if (d <= ON_M && Math.abs(p.y - feet.y) <= ON_DY && d < best) { best = d; at = i } })
+        pts.forEach((p, i) => { const d = flat(p, feet); if (d <= GAP_M + 1 && Math.abs(p.y - feet.y) <= ON_DY) at = i })
+        if (at < 0) pts.forEach((p, i) => { const d = flat(p, feet); if (d <= ON_M && Math.abs(p.y - feet.y) <= ON_DY && d < best) { best = d; at = i } })
         if (at < 0) continue
         for (let j = Math.min(pts.length - 1, at + AHEAD); j > at; j--) {
           const p = pts[j], key = `${p.x},${p.y},${p.z}`
@@ -79,4 +96,4 @@ function createTravelTrail ({ load = () => [], store = () => {}, now = Date.now,
   }
 }
 
-module.exports = { createTravelTrail, GAP_M, ON_M, REACH_M, END_M, MIN_SPAN_M }
+module.exports = { createTravelTrail, unloop, GAP_M, ON_M, REACH_M, END_M, MIN_SPAN_M }

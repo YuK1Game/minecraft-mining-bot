@@ -60,3 +60,9 @@ test('long travel walks a trail point before searching for a relay point', async
   assert.ok(walked.length >= 4 && walked.slice(0, 4).every(p => p.trail), JSON.stringify(walked.slice(0, 4)))
   assert.ok(searched <= 1, `relay searches ${searched}`)
 })
+
+test('a stretch that went round is cut from the trail before it is kept', () => {
+  const { unloop } = require('../src/travel/travel-trail')
+  const pts = [{ x: 0, y: 70, z: 0 }, { x: 8, y: 70, z: 0 }, { x: 8, y: 70, z: 8 }, { x: 16, y: 70, z: 8 }, { x: 9, y: 70, z: 1 }, { x: 16, y: 70, z: 0 }]
+  assert.deepEqual(unloop(pts).map(p => p.x), [0, 8, 16])
+})
