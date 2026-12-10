@@ -201,6 +201,8 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   }
   let post = n.pearlPost
   if (post?.ready && !stands(getBlock, post)) { ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（${text(post.cells.at(-1))}）が崩れたため、場所を選び直します`); post = null; delete n.pearlPost }
+  // A hole dug before the view was asked of its mouth (or whose view was shut since) is chosen again.
+  if (post?.ready && !post.sealed && openRays(getBlock, post.mouth) < VIEW_RAYS) { ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（入口 ${text(post.mouth)}）からは開けた所が見えないため、場所を選び直します`); state.skip = [...(state.skip ?? []), post.key].slice(-20); post = null; delete n.pearlPost }
   if (!post) {
     if (state.restUntil > now) return null
     const found = site(getBlock, feet, { skip: state.skip ?? [] })

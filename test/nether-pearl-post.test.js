@@ -269,3 +269,13 @@ test('no hole is dug from a mouth that sees no open ground (the wall of the Bot\
   assert.equal(site(getBlock, { x: 2.5, y: 60, z: 0.5 }), null)
   assert.ok(openRays(scene().getBlock, { x: 4, y: 60, z: 0 }) >= 2)
 })
+
+test('a ready hole whose mouth sees no open ground is chosen again', async () => {
+  const s = scene()
+  for (let i = 0; i < 14 && !s.n.pearlPost?.ready; i++) await s.run()
+  assert.equal(s.n.pearlPost.ready, true)
+  // Rock laid all round the mouth's view (as a hole in a tunnel's wall).
+  for (let x = -10; x <= 4; x++) for (let z = -10; z <= 10; z++) if (x !== 4 || z !== 0) s.set.set(`${x},61,${z}`, { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] })
+  await s.run()
+  assert.match(s.said.join('\n'), /開けた所が見えないため、場所を選び直します/)
+})
