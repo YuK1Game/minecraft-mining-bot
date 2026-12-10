@@ -34,6 +34,20 @@ function underCover (getBlock, position) {
   return false
 }
 
+// How many cells of ground lie over the head: up to the last solid cell below SKY_KNOWN open cells (or what is
+// received; a lower bound then). 0 under the open sky.
+function coverDepth (getBlock, position) {
+  if (!position || ![position.x, position.y, position.z].every(Number.isFinite) || typeof getBlock !== 'function') return null
+  const x = Math.floor(position.x), z = Math.floor(position.z), top = Math.floor(position.y) + 1
+  let last = top - 1, open = 0
+  for (let y = top; y < top + SCAN_UP && open < SKY_KNOWN; y++) {
+    const block = getBlock(x, y, z)
+    if (block?.known !== true) break
+    if (block.boundingBox === 'block' && !TREE.test(block.name ?? '') && !BUILT.test(block.name ?? '')) { last = y; open = 0 } else open++
+  }
+  return last - top + 1
+}
+
 // Whether who stands at (x, y, z) has the open sky over the head: nothing but
 // received open cells or a tree's crown above (`roof`: built blocks too).
 // Terrain is received 16 to 31 cells over the Bot's own height (one section
@@ -61,4 +75,4 @@ function surfaceAhead (position, tree, heading) {
   return { x: Math.round(position.x + Math.cos(angle) * AHEAD_M), z: Math.round(position.z + Math.sin(angle) * AHEAD_M) }
 }
 
-module.exports = { underCover, surfaceAhead, openAbove, BUILT, SKY_KNOWN, COVER_GAP }
+module.exports = { underCover, coverDepth, surfaceAhead, openAbove, BUILT, SKY_KNOWN, COVER_GAP }

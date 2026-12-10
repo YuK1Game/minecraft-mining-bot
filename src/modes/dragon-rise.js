@@ -17,10 +17,11 @@
 //   (goal/goal-ledger.js, by the cell and the climb's own code). After three from one cell that way is spent
 //   until the Bot stands somewhere else; before, the rest of a minute was all, and the memory was lost with
 //   every reload of the behaviour code. Out of the cave is one confirmed step of the goal.
-const NEAR_M = 20, REST_MS = 60000, ABOVE_M = 4
+const NEAR_M = 20, REST_MS = 60000, ABOVE_M = 4, LEVEL_M = 6, HILL_M = 12
 
+// coverDepth: () => how many blocks of ground lie between the head and the open sky (null when unknown).
 // goal: () => the expedition's goal port ({ fail, spent, step }), or null.
-function createTripRise ({ covered, climb, getFeet, log = () => {}, now = Date.now, restMs = REST_MS, goal = () => null } = {}) {
+function createTripRise ({ covered, coverDepth = null, climb, getFeet, log = () => {}, now = Date.now, restMs = REST_MS, goal = () => null } = {}) {
   let failed = null, said = null
   const cell = () => { const f = getFeet(); return f ? `${Math.floor(f.x)},${Math.floor(f.y)},${Math.floor(f.z)}` : null }
   const failure = code => ({ stage: 'rise', code, state: { cell: cell() } })
@@ -33,6 +34,11 @@ function createTripRise ({ covered, climb, getFeet, log = () => {}, now = Date.n
     // (y 97-126) toward its approach (y 79) dug in, stopped, climbed 17-25 blocks back out and started again, four
     // times in 25 minutes (live 2026-12-09 14:02-14:24 JST). Above the destination the trip digs on from here.
     if (!force && Number.isFinite(destination?.y) && feet.y >= destination.y + ABOVE_M) return { rose: false, code: 'ABOVE_DESTINATION' }
+    // Under a hill at about the destination's own height the climb only puts a hill between them: by the house (y 74)
+    // the trip to the overworld gate (y 72) climbed 47 blocks up to the hilltop and came back down round it to where it
+    // set out, twelve minutes later (live 2026-12-10 09:06:53-09:12:40 JST, (15358, 74, 11544)). Within LEVEL_M of the
+    // destination's height, under more than HILL_M of ground, the trip starts from here (its own detour digs and stacks).
+    if (!force && Number.isFinite(destination?.y) && feet.y >= destination.y - LEVEL_M && Number(coverDepth?.()) > HILL_M) return { rose: false, code: 'UNDER_HILL_LEVEL' }
     const at = cell()
     if (goal()?.spent(failure('STILL_COVERED'))) {
       if (said !== at) { said = at; log(`遠征: この場所（${at}）からの地上への登りは3回とも出られなかったため、場所が変わるまで登りません`) }
@@ -57,4 +63,4 @@ function createTripRise ({ covered, climb, getFeet, log = () => {}, now = Date.n
   }
 }
 
-module.exports = { createTripRise, NEAR_M, REST_MS, ABOVE_M }
+module.exports = { createTripRise, NEAR_M, REST_MS, ABOVE_M, LEVEL_M, HILL_M }

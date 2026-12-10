@@ -97,3 +97,24 @@ test('inside a hill above the destination the trip digs on instead of climbing',
   state.covered = true; state.feet = { x: 15360, y: 98, z: 11470 }
   assert.equal((await rise({ x: 15344, y: 79, z: 11520 }, undefined, { force: true })).code !== 'ABOVE_DESTINATION', true, 'a forced climb still climbs')
 })
+
+// Live 2026-12-10 09:06:53-09:12:40 JST: under the hill by the house (y 74), the trip to the overworld gate (y 72)
+// climbed 47 blocks to the hilltop and came back down round it to where it set out.
+test('under a deep hill at about the destination height the trip starts from here; a thin roof is still climbed', async () => {
+  const { createTripRise } = require('../src/modes/dragon-rise')
+  let climbed = 0, depth = 47
+  const rise = createTripRise({ covered: () => true, coverDepth: () => depth, climb: async () => { climbed++; return { ok: true } }, getFeet: () => ({ x: 15358, y: 74, z: 11544 }) })
+  assert.equal((await rise({ x: 15462, y: 72, z: 11654 })).code, 'UNDER_HILL_LEVEL')
+  assert.equal(climbed, 0)
+  depth = 5
+  assert.notEqual((await rise({ x: 15462, y: 72, z: 11654 })).code, 'UNDER_HILL_LEVEL')
+  assert.equal(climbed, 1)
+  depth = 47
+  assert.notEqual((await rise({ x: 15462, y: 100, z: 11654 })).code, 'UNDER_HILL_LEVEL', 'far below the destination it climbs')
+})
+test('coverDepth counts the ground over the head up to the open sky', () => {
+  const { coverDepth } = require('../src/modes/player-surface')
+  const stone = { known: true, name: 'minecraft:stone', boundingBox: 'block' }, air = { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  assert.equal(coverDepth((x, y) => y >= 76 && y <= 120 ? stone : air, { x: 0.5, y: 74, z: 0.5 }), 46)
+  assert.equal(coverDepth(() => air, { x: 0.5, y: 74, z: 0.5 }), 0)
+})
