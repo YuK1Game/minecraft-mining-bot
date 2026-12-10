@@ -61,6 +61,13 @@ function throwable (inventory) {
       for (const item of same.slice(2)) out.set(item.slot, { slot: item.slot, name: item.name, count: item.count })
     }
   }
+  // The rock pickaxe (iron and below) with the most uses stays while it has one: a diamond pickaxe is kept from rock
+  // (dig-tool), and iron-and-below tools are used to their last use. The only stone pickaxe went out with the
+  // netherrack at (1898, 112, 1811), and every dig after it was refused 「適切なツルハシの装備を確認できません:
+  // netherrack」 with a diamond pickaxe in the bag (live 2026-12-10 10:20:58-10:21:10 JST, nether pearl hunt).
+  const rock = items.filter(item => /_pickaxe$/.test(item.name ?? '') && tierOf(item.name) <= TIER.iron && (usesOf(item) ?? 99) > 0)
+  const keptRock = rock.some(item => !out.has(item.slot)) ? null : rock.sort((a, b) => (usesOf(b) ?? 99) - (usesOf(a) ?? 99) || tierOf(b.name) - tierOf(a.name))[0]
+  if (keptRock) out.delete(keptRock.slot)
   // Flint and feathers make arrows, and one stack of gravel is flint to come (flint-sift.js): ten gravel and the
   // feathers went out with the rubble while the arrows asked for both (live 2026-12-05 10:49 JST).
   const gravel = items.filter(item => item.name === 'minecraft:gravel').sort((a, b) => b.count - a.count)[0]

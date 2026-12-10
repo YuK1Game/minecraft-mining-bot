@@ -176,3 +176,16 @@ test('a stone pickaxe whose wear was not received stays as the spare beside a di
   assert.ok(!thrown.includes('minecraft:stone_pickaxe'))
   assert.ok(thrown.includes('minecraft:wooden_pickaxe'))
 })
+
+test('the last rock pickaxe stays while it has a use, even worn, beside a diamond one kept from rock', () => {
+  // Live 2026-12-10 10:20:58 JST: the only stone pickaxe went out with the netherrack and every dig was refused after.
+  const worn = inv([[0, 'netherrack', 64], [1, 'netherrack', 64], [2, 'diamond_pickaxe', 1, { maxDurability: 1561, durabilityUsed: 1439 }], [3, 'stone_pickaxe', 1, { maxDurability: 131, durabilityUsed: 130 }]])
+  assert.equal(throwable(worn).some(stack => stack.slot === 3), false)
+  // Two worn stone picks: the one with more uses stays, the other goes.
+  const two = inv([[2, 'diamond_pickaxe', 1, { maxDurability: 1561, durabilityUsed: 0 }], [3, 'stone_pickaxe', 1, { maxDurability: 131, durabilityUsed: 130 }], [4, 'stone_pickaxe', 1, { maxDurability: 131, durabilityUsed: 129 }], [5, 'iron_pickaxe', 1, { maxDurability: 250, durabilityUsed: 50 }]])
+  const thrown = throwable(two).map(stack => stack.slot)
+  assert.equal(thrown.includes(5), false)
+  // A broken one (no use left) is not kept by this rule.
+  const broken = inv([[2, 'diamond_pickaxe', 1, { maxDurability: 1561, durabilityUsed: 0 }], [3, 'stone_pickaxe', 1, { maxDurability: 131, durabilityUsed: 131 }], [4, 'stone_pickaxe', 1, { maxDurability: 131, durabilityUsed: 10 }]])
+  assert.equal(throwable(broken).some(stack => stack.slot === 4), false)
+})
