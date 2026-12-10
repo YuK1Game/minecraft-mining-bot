@@ -101,4 +101,4 @@ async function makePicks (ctx, plan, { toOpen = 0, pending, now = Date.now() } =
   return pending(`地下通路の中で石のツルハシを作っています（${state.made} 本・${String(got?.reason ?? '').slice(0, 60)}）`)
 }
 
-module.exports = { makePicks, rockUses, canMake, LOW_USES, COBBLE_KEEP, MAKE_MAX, SPARE, IDLE_LOOKS, REST_MS }
+module.exports = { makePicks, rockUses, canMake, tableNear, stonePicks, LOW_USES, COBBLE_KEEP, MAKE_MAX, SPARE, IDLE_LOOKS, REST_MS }

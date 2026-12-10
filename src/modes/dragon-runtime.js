@@ -92,6 +92,9 @@ function createDragonRuntime (ports) {
     // In fire, out of it before any work (dragon-fire-guard.js).
     const fire = await fireGuard({ ctx, shared, raw: raw(), host: runtime.host?.() })
     if (fire) return fire
+    // In the nether with no pickaxe for rock and the parts carried, one is made first (nether/rock-pick-guard.js).
+    const pick = await require('./nether/rock-pick-guard').rockPickGuard(ctx, { dimension: dim })
+    if (pick) return pick
     const stronghold = createDragonStronghold(ctx)
     // The health wait's covered pit (dragon-rest-pit.js): left as soon as the wait is over, before anything else goes on.
     const rest = createRest({ ctx, health: () => raw().health, hostileDistance: () => runtime.nearestHostile?.(), dig: runtime.travel?.()?.travelNightPit, climb: ctx.rise, now })
