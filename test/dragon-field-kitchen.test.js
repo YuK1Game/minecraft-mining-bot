@@ -61,6 +61,29 @@ test('the batch is cooked in a furnace set down where the Bot stands, and the ne
   assert.equal(s.calls.station, asked + 1)
 })
 
+test('the furnace of the batch that uses up the raw food comes back into the bag; with raw food left it stays', async () => {
+  // Live 2026-12-10 10:49-10:55 JST: three furnaces in six minutes, eight cobblestone each, none taken back.
+  const s = scene()
+  const taken = []
+  s.ctx.operations = { playerWorkstations: { recoverAt: async at => { taken.push(at); s.furnaces.delete(`${at.x},${at.y},${at.z}`); return { phase: 'completed' } } } }
+  const more = () => cookHere(s.ctx, { raw: { name: 'minecraft:cod', count: 12 }, amount: 6, fuel: { name: 'minecraft:coal', count: 1 }, house: { smelt: async () => 6, why: () => '' } })
+  await more()
+  assert.equal((await more()).cooked, 6)
+  assert.equal(taken.length, 0, 'six more to cook: the furnace stays')
+  assert.ok(s.ctx.shared.fieldKitchen?.at)
+  const at = s.ctx.shared.fieldKitchen.at
+  assert.equal((await s.cook()).cooked, 6)
+  assert.deepEqual(taken, [at])
+  assert.equal(s.ctx.shared.fieldKitchen, undefined)
+  assert.match(s.lines.at(-1), /焼き終えたため、かまど .* を持ち物に戻しました/)
+  // Not taken (not empty, no pickaxe, not the Bot's own): it stays remembered for the next batch.
+  const kept = scene()
+  kept.ctx.operations = { playerWorkstations: { recoverAt: async () => ({ phase: 'deferred', code: 'STATION_FURNACE_NOT_EMPTY' }) } }
+  await kept.cook()
+  assert.equal((await kept.cook()).cooked, 6)
+  assert.ok(kept.ctx.shared.fieldKitchen?.at)
+})
+
 test('three cooks that gain nothing, or three minutes with no furnace: the way home again for ten minutes', async () => {
   const cold = scene({ stationAfter: 0, smelt: () => 0 })
   for (let i = 0; i < MISSES - 1; i++) { assert.equal((await cold.cook()).reason, '燃料がありません'); assert.equal(open(cold.ctx.shared, cold.clock.t), true) }

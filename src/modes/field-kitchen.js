@@ -8,7 +8,8 @@
 // - Farther than FAR_M from the house the batch is cooked in the furnace this module set down before, when it still
 //   stands within KEPT_M, else in a furnace within eight blocks, or in the one carried or made of eight cobblestone
 //   and set down by the supplies' own rule (dragon-supplies.js `station`, which leaves the house's yard to the
-//   house's furnace). The furnace stays standing for the next batch (shared.fieldKitchen, kept over restarts).
+//   house's furnace). While raw food is left in the bag the furnace stays for the next batch (shared.fieldKitchen,
+//   kept over restarts); after the batch that uses it up the furnace is taken back into the bag (`takeBack`).
 // - Every wait has an end: WAIT_MS of this step's own time without a furnace to open, or MISSES cooks that gained
 //   nothing within REST_MS, and the way home is the way again for REST_MS.
 const { createOpenStand } = require('./open-stand')
@@ -20,6 +21,20 @@ const away = (feet, origin) => !!feet && !!origin && Math.hypot(feet.x - origin.
 function open (shared, now = Date.now()) {
   const miss = shared?.fieldKitchenMiss
   return !(miss && miss.count >= MISSES && now - miss.at < REST_MS)
+}
+
+// The furnace of a finished batch is taken back (player-workstations: an empty furnace of the Bot's own comes off
+// with a pickaxe). Left standing "for the next batch" it was not come back to: the next fish was caught and the next
+// cow struck twenty metres on, a walk to the kept one was refused, and another was made of eight cobblestone. Live
+// 2026-12-10 10:49-10:55 JST three furnaces in six minutes, at (15464, 73, 11654), (15448, 66, 11657) and
+// (15432, 63, 11641), five standing in all; the cobblestone went 57 → 31 and the kit sent the Bot to the mine for more.
+async function takeBack (ctx, at) {
+  let out = null
+  try { out = await ctx.operations?.playerWorkstations?.recoverAt?.(at) } catch { out = null }
+  if (out?.phase !== 'completed') return false
+  delete ctx.shared.fieldKitchen
+  ctx.log?.(`プレイヤーモード: 焼き終えたため、かまど (${at.x}, ${at.y}, ${at.z}) を持ち物に戻しました（次は焼く場所で置き直します）`)
+  return true
 }
 
 // One look: { cooked, moving, reason }. `house`: house-ports.js (smelt, why).
@@ -54,7 +69,12 @@ async function cookHere (ctx, { raw, amount, fuel, house }) {
   }
   delete shared.fieldKitchenWait
   const cooked = await house.smelt(at, raw.name, amount, fuel?.name, fuel?.count, raw.name.replace('minecraft:', 'minecraft:cooked_'))
-  if (cooked > 0) { delete shared.fieldKitchenMiss; return { cooked, moving: false, reason: null } }
+  if (cooked > 0) {
+    delete shared.fieldKitchenMiss
+    // The batch that leaves no raw food in the bag is the last here: the furnace comes back into the bag.
+    if ((raw.count ?? Infinity) - cooked <= 0) await takeBack(ctx, at)
+    return { cooked, moving: false, reason: null }
+  }
   return ctx.cancelled() ? { cooked: 0, moving: true, reason: null } : missed(house.why?.() ?? '焼いた肉が増えません')
 }
 
