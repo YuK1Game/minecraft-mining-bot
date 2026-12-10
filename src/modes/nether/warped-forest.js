@@ -248,7 +248,7 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   // and jumps away between them (live 2026-12-10 10:41-10:44 JST: the first four hits of the day came in the 41st
   // to 43rd minute of the stay, and the older rule ended it at the 45th).
   if ((hunt.swings ?? 0) > (hunt.swingsSeen ?? 0)) { hunt.swingsSeen = hunt.swings; hunt.struckAt = now() }
-  if ((hunt.sinceGain ?? 0) + now() - hunt.arrived.at > HUNT_MS && now() - (hunt.struckAt ?? 0) > QUIET_MS) return giveUp(ctx, n, `${Math.round(HUNT_MS / 60000)} 分パールが増えず、この ${Math.round(QUIET_MS / 60000)} 分は剣も振れていません`, now())
+  if ((hunt.sinceGain ?? 0) + now() - hunt.arrived.at > HUNT_MS && now() - Math.max(hunt.struckAt ?? 0, hunt.contactAt ?? 0) > QUIET_MS) return giveUp(ctx, n, `${Math.round(HUNT_MS / 60000)} 分パールが増えず、この ${Math.round(QUIET_MS / 60000)} 分は剣も振れていません`, now())
   tally(ctx, n, hunt, at, have, target, now())
   // The hole and the way to the endermen's level are dug: with the uses for rock nearly gone a stone pickaxe is made
   // here from the bag, as the tunnel does on its way (tunnel-picks.js). Live 2026-12-10 10:20:58 JST the bag's last

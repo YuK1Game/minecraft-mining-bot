@@ -110,6 +110,8 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     // An enderman struck jumps away after a hit or two (live 10:41:14, 10:42:46, 10:43:31 JST: the same one, four
     // hits in three visits), so while it stays in reach it is struck again at once, BURST times a step.
     const hurt = state.hurt ??= {}
+    // In reach: the place gives, whoever swings (the fight's own swings are not counted here).
+    hunt.contactAt = now
     for (let i = 0; i < BURST && live(ctx); i++) {
       const here = i === 0 ? mob : endermen(ctx, ctx.getFeet()).find(a => a.runtimeId === mob.runtimeId)
       if (!here || far(here.position, ctx.getFeet()) > REACH) break
