@@ -577,7 +577,18 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
   if(branch.vein){branch.vein.closing=true;return outcome(await restoreVein(ctx,branch),'収納の前に鉱脈の穴を埋め戻します。')}
   const feetY=ctx.getFeet?.()?.y??branch.plan.site.surfaceY
   const readyLayer=branch.lobbyReady?.[layer]?layer:branch.plan.layers.filter(level=>branch.lobbyReady?.[level.id]).sort((a,b)=>Math.abs(a.y-feetY)-Math.abs(b.y-feetY))[0]?.id??null
-  const destination=pending??readyLayer??'home'
+  // A shaft that asked for ladders the Bot does not carry is not the way to the mine's rooms: from the surface the full
+  // bag goes to the home's chests. The Bot stood at the entrance with 35/36 slots, 「縦坑に必要なはしごを補給します（0/7）」
+  // again and again, and went back to 「採掘物を計画済みのラージチェストへ収納します」 (live 2026-12-10 16:48-16:54 JST,
+  // (15360.5,77,11502.4), LADDER_CONTINUITY_UNCONFIRMED, the base 25 m off).
+  const ladderShut=destination=>destination!=='home' && feetY>=(branch.plan.site?.surfaceY??Infinity)-3 && laddersPending(branch,count(ctx,'ladder'))
+  if(pending && ladderShut(pending)){
+    branch.capacityDestination='home'
+    if(!await save(ctx,branch)){branch.capacityDestination=pending;return outcome(blocked('MINE_CHECKPOINT','切り替える収納先を保存します。','owner_released'))}
+    ctx.log?.('採掘場: 縦坑のはしごが足りないため、収納先を本拠点へ切り替えます')
+    return outcome(blocked('MINE_CAPACITY_ROUTE_CHANGED','縦坑のはしごが足りないため、本拠点のラージチェストへ収納先を切り替えました。','now'))
+  }
+  const destination=pending??(readyLayer && !ladderShut(readyLayer)?readyLayer:'home')
   if(!pending){
     branch.capacityDestination=destination
     if(!await save(ctx,branch)){

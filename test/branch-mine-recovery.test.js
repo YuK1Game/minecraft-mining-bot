@@ -968,3 +968,19 @@ test('a lower request takes what the finished upper room holds first, once per r
   assert.deepEqual(asked,['upper'],JSON.stringify(out))
   assert.equal(out.done,true,JSON.stringify(out))
 })
+
+// Live 2026-12-10 16:48-16:54 JST: 35/36 slots at the entrance, 「縦坑に必要なはしごを補給します（0/7）」 again and again.
+test('a full bag at the entrance of a shaft that asked for ladders goes to the home chests, not down the shaft', async t => {
+  const w = createMineWorld(t); await upper(w)
+  w.setFeet(w.plan.shaft.approach)
+  fillNonCargo(w)
+  for (const row of w.items) if (row.name === 'minecraft:ladder') row.count = 0
+  w.branch.capacityDestination = 'upper'
+  w.branch.ladderWant = { at: Date.now(), count: 7 }
+  const out = await minePackRoom(w.ctx)
+  assert.equal(out?.result?.code ?? out?.code, 'MINE_CAPACITY_ROUTE_CHANGED', JSON.stringify(out))
+  assert.equal(w.branch.capacityDestination, 'home')
+  w.branch.ladderWant = null; w.branch.capacityDestination = 'upper'
+  const kept = await minePackRoom(w.ctx)
+  assert.notEqual(kept?.result?.code ?? kept?.code, 'MINE_CAPACITY_ROUTE_CHANGED', 'with ladders not asked for, the mine room stays the way')
+})
