@@ -53,3 +53,13 @@ test('a piece between the two lines is replaced only from ingots already in the 
   worn[2] = piece('iron_leggings', 200, 225); worn[3] = piece('golden_boots', 12, 91)
   assert.deepEqual(armorWanted(worn, []), ['golden_boots', 1])
 })
+
+test('an iron piece is made only from iron the bag and the home hold', () => {
+  const { ironShort } = require('../src/modes/dragon-nether-armor')
+  const bag = [{ name: 'minecraft:iron_ingot', count: 2 }, { name: 'minecraft:raw_iron', count: 1 }]
+  assert.deepEqual(ironShort('iron_chestplate', [], 3), { need: 8, have: 3 }, 'live 2026-12-10 09:19 JST: three ingots at home')
+  assert.deepEqual(ironShort('iron_chestplate', bag, 3), { need: 8, have: 6 })
+  assert.equal(ironShort('iron_chestplate', bag, 5), null)
+  assert.equal(ironShort('iron_helmet', bag, 2), null)
+  assert.equal(ironShort('golden_boots', [], 0), null, 'not an iron piece')
+})

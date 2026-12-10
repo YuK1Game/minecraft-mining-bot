@@ -61,4 +61,15 @@ function ironAtHand (items = []) {
   return sum
 }
 
-module.exports = { armorWanted, ironAtHand, IRON_PIECES, MIN_LEFT, HARD_LEFT }
+// Iron enough for a piece without a mine: ingots and raw iron in the bag and `home` (the same in the home's chests).
+// → null when it is enough, else { need, have }. The kit sent the Bot for a chestplate with three ingots at home and
+// five raw iron in an old mine it cannot enter: eight minutes of walking at 08:40 and the walk back from the gate at
+// 09:19 (live 2026-12-10 JST), no iron either time. Iron armour had cost 75 minutes of kit work the day before.
+function ironShort (name, carried = [], home = 0) {
+  const piece = IRON_PIECE.exec('minecraft:' + String(name).replace(/^minecraft:/, ''))?.[1]
+  if (!piece) return null
+  const have = ingots(carried, 'iron_ingot') + ingots(carried, 'raw_iron') + Math.max(0, home)
+  return have >= COST[piece] ? null : { need: COST[piece], have }
+}
+
+module.exports = { armorWanted, ironAtHand, ironShort, IRON_PIECES, MIN_LEFT, HARD_LEFT }

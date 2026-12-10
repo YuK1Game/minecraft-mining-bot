@@ -864,6 +864,16 @@ function createDragonSupplies (ctx) {
     const ironKit = require('./dragon-nether-armor')
     const passedArmor = new Set()
     let armor = kind === 'nether' ? ironKit.armorWanted(worn(), rows()) : null
+    // With every item kept through a death, an iron piece is made from iron the bag and the home's chests hold; the
+    // trip to a mine for it is not the kit's (dragon-nether-armor.js `ironShort`).
+    const ironHome = () => { const b = require('./nether/tunnel-pick-budget'); return b.banked(ctx.shared, 'iron_ingot', { home: true }) + b.banked(ctx.shared, 'raw_iron', { home: true }) }
+    const short = armor && armor[0] !== 'golden_boots' && require('./keep-inventory').keepInventoryRule(ctx) ? ironKit.ironShort(armor[0], rows(), ironHome()) : null
+    if (short) {
+      const said = ctx.shared.netherIronShort ??= {}
+      if (said.line !== `${armor[0]}:${short.have}`) { said.line = `${armor[0]}:${short.have}`; ctx.log?.(`プレイヤーモード: ネザー用の鉄の防具（${armor[0]}）は、鉄が手元と家のチェストに合わせて ${short.have} 個しかないため（必要 ${short.need}）、採掘場へは取りに行かず今ある防具で進みます`) }
+      for (const piece of ironKit.IRON_PIECES) passedArmor.add(piece)
+      armor = ironKit.armorWanted(worn(), rows(), passedArmor)
+    }
     if (armor && armor[0] !== 'golden_boots' && require('./keep-inventory').keepInventoryRule(ctx) &&
         toppingStalled('armor:iron', ironKit.ironAtHand([...worn(), ...rows()]), { budget: true })) {
       const watch = ctx.shared.netherTopUp['armor:iron']
@@ -904,10 +914,14 @@ function createDragonSupplies (ctx) {
     // counted, and the kit went in with nothing that digs netherrack (live 2026-12-09 20:24 JST).
     const rockPicks = [...rows(), ...worn()].filter(row => !(row?.durabilityRemaining < 20))
     // A tool replaced leaves the accepted kit accepted (`filled`): its arrows and food were not what wore out.
-    if (kind === 'nether' && (!hasWorkingPick(rockPicks, 'stone') || require('./dig-tool').noPickFor(rockPicks))) { if (!reentry) kitCommit.release(ctx.shared); const pick = kitTool('pickaxe', held('iron_ingot')); return { ...await acquire(pick, held(pick) + 1), done: false } }
+    // The commitment stays as well, for any kit accepted and not only a way back in: released for a sword that wore
+    // out on the walk, the kit at the gate was judged in full, the armour's half-hour skip had just run out, and the
+    // Bot walked the 173 m home again for iron it could not have (live 2026-12-10 09:19:10 at the gate, 09:19:18
+    // 「stone_sword 1/2 ← stick…」, 09:19:26 「iron_chestplate 0/1 ← iron_ingot 0/21」 and the walk home).
+    if (kind === 'nether' && (!hasWorkingPick(rockPicks, 'stone') || require('./dig-tool').noPickFor(rockPicks))) { const pick = kitTool('pickaxe', held('iron_ingot')); return { ...await acquire(pick, held(pick) + 1), done: false } }
     // The same for the sword: the one carried went with the pickaxe, and the fights by the gate were taken by hand.
     // Iron when the ingots lie in the bag, else stone (nether/kit-tools.js): the kit does not wait on iron for them.
-    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { if (!reentry) kitCommit.release(ctx.shared); const sword = kitTool('sword', held('iron_ingot')); return { ...await acquire(sword, held(sword) + 1), done: false } }
+    if (kind === 'nether' && ![...rows(), ...worn()].some(row => row?.count > 0 && !(row.durabilityRemaining < 20) && /^minecraft:(?:stone|iron|diamond|netherite)_sword$/.test(row.name))) { const sword = kitTool('sword', held('iron_ingot')); return { ...await acquire(sword, held(sword) + 1), done: false } }
     // Pickaxe uses for the rest of the tunnel to the fortress go in with the kit (nether/tunnel-pick-budget.js); one
     // pickaxe a trip took a walk back through the gate every 120 m. Not waited on past TOPUP_STALL_MS.
     if (kind === 'nether') {

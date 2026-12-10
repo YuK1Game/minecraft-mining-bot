@@ -61,9 +61,9 @@ test('on the way to the gate armour that wore out is not remade, a sword that br
   assert.equal((await kit(shared, clock, { leggings: false }).prepare()).done, true, 'leggings broke on the walk')
   const bare = kit(shared, clock, { sword: false })
   assert.notEqual((await bare.prepare()).done, true)
-  assert.equal(committed(shared, clock.t), false, 'the sword releases the commit')
+  assert.equal(committed(shared, clock.t), true, 'the commit holds while the sword is made (live 2026-12-10 09:19 JST)')
   clock.t += 1000
-  assert.notEqual((await kit(shared, clock, { leggings: false }).prepare()).done, true, 'judged in full again: leggings are asked for')
+  assert.equal((await kit(shared, clock, { leggings: false }).prepare()).done, true, 'with the sword back the kit goes on as accepted')
 })
 
 test('after COMMIT_MS without reaching the gate the kit is judged in full again', async () => {
@@ -75,7 +75,9 @@ test('after COMMIT_MS without reaching the gate the kit is judged in full again'
 
 // Live 2026-12-09 16:32 JST: skeletons by the house door broke the helmet with food 15 of the 16 the gate asks for,
 // and the kit stood on 「iron_helmet 0/1 ← iron_ingot 0/6」 with no iron in the bag or the chests.
-function wornKit (shared, clock, { keep = true, pieces = ['iron_chestplate'], iron = 0 } = {}) {
+// Five raw iron lie in the bag by default: enough for the helmet, so the piece is asked for (an iron piece with no
+// iron at hand is not, see the last test of this group).
+function wornKit (shared, clock, { keep = true, pieces = ['iron_chestplate'], iron = 5 } = {}) {
   const items = [['golden_boots', 1], ['iron_pickaxe', 1], ['iron_sword', 1], ['shield', 1], ['flint_and_steel', 1], ['bow', 1], ['cooked_cod', 20], ['cobblestone', 128], ...(iron ? [['raw_iron', iron]] : [])]
     .map(([name, count], slot) => ({ slot, name: full(name), count }))
   const lines = [], asked = []
@@ -102,16 +104,16 @@ test('under keepInventory the broken iron pieces are asked for ten minutes of th
   assert.ok(first.asked.includes('iron_helmet'), first.asked.join())
   await looks(shared, clock, 5)
   // Live 2026-12-09 17:55-18:07 JST: one raw iron every few minutes started the ten minutes again each time.
-  assert.notEqual((await looks(shared, clock, 4, { iron: 3 })).out.done, true, 'iron came in: nine minutes of the share used')
-  const late = await looks(shared, clock, 1.5, { iron: 4 })
+  assert.notEqual((await looks(shared, clock, 4, { iron: 6 })).out.done, true, 'iron came in: nine minutes of the share used')
+  const late = await looks(shared, clock, 1.5, { iron: 7 })
   assert.equal(late.out.done, true, 'one count for the pieces together: the kit is accepted with the chestplate alone')
   const said = late.lines.filter(line => /ネザー用の鉄の防具（iron_helmet）を 10 分用意できないため、今ある防具で進みます/.test(line))
-  const go = wornKit(shared, clock, { iron: 3 })
+  const go = wornKit(shared, clock, { iron: 6 })
   assert.equal((await go.prepare()).done, true)
   assert.ok(said.length + go.lines.filter(line => /鉄の防具/.test(line)).length <= 1, 'said once')
   release(shared)
   clock.t += 31 * 60000
-  const again = wornKit(shared, clock, { iron: 3 })
+  const again = wornKit(shared, clock, { iron: 6 })
   assert.notEqual((await again.prepare()).done, true, 'after the skip the pieces are asked for again')
   assert.ok(again.asked.includes('iron_helmet'))
 })
@@ -129,6 +131,19 @@ test('a watch that was not looked at for an hour does not give up at once, and o
   clock.t += 20 * 60000
   assert.notEqual((await looks(shared, clock, 0.5)).out.done, true)
   assert.equal((await looks(shared, clock, 1)).out.done, true)
+})
+
+// Live 2026-12-10 09:19:26 JST: at the gate, 「iron_chestplate 0/1 ← iron_ingot 0/21」 with three ingots at home, and
+// the Bot walked the 173 m back.
+test('under keepInventory an iron piece with no iron for it in the bag or at home is not asked for', async () => {
+  const shared = { playerChestMemory: { seen: new Map() } }, clock = { t: 1e9 }
+  const bare = wornKit(shared, clock, { iron: 0 })
+  assert.equal((await bare.prepare()).done, true, bare.asked.join())
+  assert.equal(bare.asked.some(name => /^iron_(helmet|chestplate|leggings)$/.test(name)), false)
+  assert.equal(bare.lines.filter(line => /鉄の防具（iron_helmet）は、鉄が手元と家のチェストに合わせて 0 個しかないため（必要 5）/.test(line)).length, 1)
+  const next = wornKit(shared, clock, { iron: 0 })
+  await next.prepare()
+  assert.equal(next.lines.filter(line => /鉄の防具/.test(line)).length, 0, 'said once')
 })
 
 test('without keepInventory a broken piece is waited for as before', async () => {
