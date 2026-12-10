@@ -91,3 +91,10 @@ test('with a pair of boots\' gold in the bag the boots are made where the Bot st
   assert.match(r.reason, /金のブーツを着けます/)
   assert.equal(equipped, 1)
 })
+
+test('armour not received yet (just through the gate) is taken as held: no gold work', async () => {
+  const s = setup({ ores: [{ x: 1, y: 64, z: 0 }] })
+  s.ctx.runtime.armor = () => ({ known: false, worn: [] })
+  assert.equal(await gold.step(s.ctx, at, {}, { pending, now: 1 }), null)
+  assert.equal(s.logs.length, 0)
+})

@@ -39,8 +39,12 @@ const key = p => `${p.x},${p.y},${p.z}`
 const mid = p => ({ x: p.x + 0.5, y: p.y + 0.5, z: p.z + 0.5 })
 const cellOf = p => ({ x: Math.floor(p.x), y: Math.floor(p.y + 0.05), z: Math.floor(p.z) })
 
+// Armour not received yet (just through the gate: live 2026-12-11 00:57:52 JST the line 「金のブーツがなく…」 came with the
+// boots on) counts as held: nothing is done for it.
 function bootsHeld (ctx) {
-  const worn = ctx.runtime?.armor?.()?.worn ?? []
+  const armour = ctx.runtime?.armor?.()
+  if (armour && armour.known !== true) return true
+  const worn = armour?.worn ?? []
   const items = ctx.runtime?.inventory?.()?.items ?? []
   return worn.some(p => p?.name === BOOTS) || items.some(i => i?.name === BOOTS && i.count > 0)
 }
@@ -79,7 +83,9 @@ const CRAFT_REST_MS = 10 * 60000
 // 2026-12-11 00:44 JST the bag held 3 ingots and 9 nuggets and a crafting table, and piglins shot at the hole.
 // → a pending result while boots are made or put on, null otherwise.
 async function boots (ctx, g, { pending, now, keepOut }) {
-  const worn = (ctx.runtime?.armor?.()?.worn ?? []).some(p => p?.name === BOOTS)
+  const armour = ctx.runtime?.armor?.()
+  if (armour && armour.known !== true) return null
+  const worn = (armour?.worn ?? []).some(p => p?.name === BOOTS)
   if (worn) { delete g.craft; return null }
   if (now < (g.craftRest ?? 0)) return null
   const items = ctx.runtime?.inventory?.()?.items ?? []

@@ -226,3 +226,14 @@ test('with a piglin about the Bot stays at the end of its hole and looks only at
   assert.equal(s.looks.length, before, 'no look from the mouth')
   assert.match(out.reason, /撃ってくる相手から隠れて/)
 })
+
+test('with golden boots worn a piglin is no shooter: the Bot keeps its watch at the mouth', async () => {
+  const piglin = { runtimeId: '8', entityType: 'minecraft:piglin', alive: true, dimension: 'nether', kind: 'mob', position: { x: -6.5, y: 60, z: 3.5 } }
+  const s = scene({ actors: [piglin] })
+  s.ctx.runtime.armor = () => ({ known: true, worn: [{ name: 'minecraft:golden_boots' }] })
+  for (let i = 0; i < 14 && !s.n.pearlPost?.ready; i++) await s.run()
+  let out = null
+  for (let i = 0; i < 3; i++) out = await s.run()
+  assert.deepEqual(s.cellNow(), { x: 4, y: 60, z: 0 })
+  assert.match(out.reason, /横穴の入口で/)
+})

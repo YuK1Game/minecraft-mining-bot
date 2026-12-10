@@ -41,7 +41,6 @@ const TRIES = 4
 const REST_MS = 60000
 const LOW_HEALTH = 12
 const GHAST_M = 48
-const ARCHERS = /^minecraft:(?:piglin|skeleton)$/
 const ARCHER_M = 24
 const SHOT_HOLD_MS = 8000
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
@@ -215,7 +214,12 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // once a second (live 2026-12-11 00:42 JST, 「入口へ出ます」 23 times in a minute).
   const shooter = () => {
     let near = false
-    try { near = ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a.alive && a.position && (a.entityType === 'minecraft:ghast' && far(a.position, post.mouth) <= GHAST_M || ARCHERS.test(a.entityType ?? '') && far(a.position, post.mouth) <= ARCHER_M)) } catch { near = false }
+    // A piglin leaves a gold-shod player alone (live 2026-12-11 01:01-01:05 JST, golden boots worn: half the hunt was
+    // spent hidden from piglins that did not shoot); while the armour is not received the piglins count.
+    const armour = ctx.runtime.armor?.()
+    const shod = armour?.known === true && (armour.worn ?? []).some(p => /^minecraft:golden_/.test(p?.name ?? ''))
+    const archer = a => a.entityType === 'minecraft:skeleton' || !shod && a.entityType === 'minecraft:piglin'
+    try { near = ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a.alive && a.position && (a.entityType === 'minecraft:ghast' && far(a.position, post.mouth) <= GHAST_M || archer(a) && far(a.position, post.mouth) <= ARCHER_M)) } catch { near = false }
     if (near) state.shotAt = now
     return now - (state.shotAt ?? -Infinity) < SHOT_HOLD_MS
   }
