@@ -12,6 +12,16 @@ test('a mine refused twice within ten minutes is shut for ten, and an entry that
   assert.equal(noteEntry(mine, { status: 'blocked', code: 'MINE_LADDER_SUPPLY' }, 60000), true)
   assert.equal(entryShut(mine, 60000 + 10 * 60000 - 1), true)
   assert.equal(entryShut(mine, 60000 + 10 * 60000), false, 'looked at again after ten minutes')
+  // Refused again after the rest: shut at once, for longer each time (live 2026-12-10 22:47 JST).
+  let t = 60000 + 10 * 60000
+  assert.equal(noteEntry(mine, refused, t), true)
+  assert.equal(entryShut(mine, t + 30 * 60000 - 1), true)
+  t += 30 * 60000
+  assert.equal(noteEntry(mine, refused, t), true)
+  assert.equal(entryShut(mine, t + 60 * 60000 - 1), true)
+  t += 60 * 60000
+  assert.equal(noteEntry(mine, refused, t), true)
+  assert.equal(entryShut(mine, t + 60 * 60000 - 1), true, 'an hour at most')
   noteEntry(mine, { status: 'completed', serverConfirmed: true }, 1e6)
   assert.equal(mine.entryShut, undefined)
   assert.equal(noteEntry(mine, refused, 2e6), false)

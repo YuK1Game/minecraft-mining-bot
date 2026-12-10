@@ -97,14 +97,23 @@ function constructionSupplies(plan, layer, options) {
 // room, 「採掘場の入口の床と頭上を再確認します」 MINE_ENTRY_UNREACHABLE, with three deaths in the dug-out hole beside it.
 const ENTRY_SHUT=new Set(['MINE_ENTRY_UNREACHABLE','MINE_LADDER_SUPPLY'])
 const ENTRY_SHUT_MS=10*60000
-// Returns true when this refusal shuts the mine (the second within ten minutes).
+// Shut again on the first refusal after a rest, each time longer: 10, 30, 60 minutes. The ten minutes ran out and the
+// Bot went straight back to the same dug-out entrance for the logs (live 2026-12-10 22:32 shut, 22:47 「log は採掘場の
+// 収納室…取りに下ります」 again). An entry that works opens the mine and starts the steps over.
+const ENTRY_SHUT_STEPS=[10*60000,30*60000,60*60000]
+// Returns true when this refusal shuts the mine (the second within ten minutes, or the first after a rest).
 function noteEntry(mine,result,now=Date.now()){
   if(!mine || !Object.isExtensible(mine))return false
   if(!ENTRY_SHUT.has(result?.code)){if(result?.status==='completed' || result?.serverConfirmed===true)delete mine.entryShut;return false}
   const last=mine.entryShut
   if(last && Number.isFinite(last.until) && now<last.until)return true
-  if(last && Number.isFinite(last.at) && now-last.at<ENTRY_SHUT_MS){mine.entryShut={at:now,until:now+ENTRY_SHUT_MS,code:result.code};return true}
-  mine.entryShut={at:now,until:null,code:result.code}
+  const shuts=last?.shuts??0
+  if(last && (shuts>0 || Number.isFinite(last.at) && now-last.at<ENTRY_SHUT_MS)){
+    const ms=ENTRY_SHUT_STEPS[Math.min(shuts,ENTRY_SHUT_STEPS.length-1)]
+    mine.entryShut={at:now,until:now+ms,code:result.code,shuts:shuts+1}
+    return true
+  }
+  mine.entryShut={at:now,until:null,code:result.code,shuts:0}
   return false
 }
 function entryShut(mine,now=Date.now()){const shut=mine?.entryShut;return !!shut && Number.isFinite(shut.until) && now<shut.until}
