@@ -46,6 +46,7 @@ function cellsLeft (nether) {
   const END_Y = seen ? seen.y : FORTRESS_Y
   const flat = p => Math.abs(goal.x - p.x) + Math.abs(goal.z - p.z)
   const dug = (plan?.dug ?? []).map(cellOf).filter(Boolean).sort((a, b) => flat(a) - flat(b))
+  if (forest) return forestCells(nether, plan, goal, dug, flat)
   const from = dug[0] ?? nether.gate
   if (!from || ![from.x, from.y, from.z].every(Number.isFinite)) return 0
   // Within NEAR_M the tunnel is on its stairs down already: only the height still left to the fortress's counts. Counted
@@ -53,6 +54,22 @@ function cellsLeft (nether) {
   if (flat(from) <= NEAR_M) return Math.max(0, 2 * flat(from) + Math.abs(from.y - END_Y))
   const up = Math.abs(TUNNEL_Y - from.y), down = Math.max(0, TUNNEL_Y - END_Y)
   return Math.max(0, 2 * flat(from) + up + down)
+}
+
+// For the forest: from the end of the dug way the Bot can walk from the gate (tunnel-trunk.js), not from the dug cell
+// nearest the forest, and three cells a level for the stairs down. The first count was 41 cells for the forest
+// (from an old stair's cells the trunk does not reach, one cell a level); the stairs from Y114 to Y77 took the one
+// stone pickaxe that was made for it, and the Bot turned back 14 m short with no stick for another (live 2026-12-10
+// 09:10 and 09:49:59 JST).
+function forestCells (nether, plan, goal, dug, flat) {
+  const gate = nether.gate
+  if (!gate || !dug.length) return gate ? 2 * flat(gate) + 3 * Math.max(0, TUNNEL_Y - FORTRESS_Y) : 0
+  const { trunkSearch } = require('./tunnel-trunk')
+  const start = [...dug].sort((a, b) => Math.hypot(a.x - gate.x, a.z - gate.z) + Math.abs(a.y - gate.y) - Math.hypot(b.x - gate.x, b.z - gate.z) - Math.abs(b.y - gate.y))[0]
+  const left = require('./fortress-tunnel').leftTo(nether, { x: goal.x, z: goal.z })
+  const way = trunkSearch(new Set(plan.dug), start, left).path
+  const end = way.length ? way[way.length - 1] : start
+  return Math.max(0, 2 * flat(end) + 3 * Math.max(0, end.y - FORTRESS_Y))
 }
 
 function usesOf (item) {

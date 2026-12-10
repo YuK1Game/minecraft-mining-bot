@@ -61,11 +61,14 @@ test('the hunt goes to the forest\'s middle: columns whose neighbours hold the f
   noteWarped(ctx, n, 100000)
   assert.equal(n.warpedCores.length, 3)
   assert.match(lines.join('\n'), /歪んだ森の奥を記録します（.*まわりの森の列 18\/18/)
-  assert.deepEqual(huntSite(n), n.warpedCores[0])
+  // The edge first (the tunnel is known to come out there on a floor), then the middles in turn.
+  assert.deepEqual(huntSite(n), n.warped)
   n.pearlHunt = { trips: 1 }
-  assert.deepEqual(huntSite(n), n.warpedCores[1])
-  n.pearlHunt = { trips: 3 }
   assert.deepEqual(huntSite(n), n.warpedCores[0])
+  n.pearlHunt = { trips: 3 }
+  assert.deepEqual(huntSite(n), n.warpedCores[2])
+  n.pearlHunt = { trips: 4 }
+  assert.deepEqual(huntSite(n), n.warped)
   // With no middle on record, the edge as before.
   assert.deepEqual(huntSite({ warped: { x: 1944, z: 1816 } }), { x: 1944, z: 1816 })
   assert.equal(huntSite({}), null)

@@ -103,8 +103,13 @@ function noteCores (ctx, n, columns, from) {
 }
 
 // The place of this trip: the middles in turn, the edge nearest the gate when no middle is on record.
+// The edge is first: the tunnel is known to come out there, on a floor (the ledge of the first hunt). A middle is a
+// place by its columns alone: the stairs to the best one, (1960, 1832), went down from Y114 to Y77 inside rock, met
+// the wall of a bastion at (1969, 78, 1840) and had a floorless cavern below (「床なし 4962・溶岩 709」), and the one
+// pickaxe was gone 14 m short (live 2026-12-10 09:47-09:49 JST).
 function huntSite (n) {
-  const list = Array.isArray(n?.warpedCores) && n.warpedCores.length ? n.warpedCores : n?.warped ? [n.warped] : []
+  const cores = Array.isArray(n?.warpedCores) ? n.warpedCores : []
+  const list = [...(n?.warped ? [n.warped] : []), ...cores.filter(c => !n?.warped || c.x !== n.warped.x || c.z !== n.warped.z)]
   return list.length ? list[(n.pearlHunt?.trips ?? 0) % list.length] : null
 }
 

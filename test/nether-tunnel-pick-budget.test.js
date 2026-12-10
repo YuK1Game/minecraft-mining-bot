@@ -123,8 +123,12 @@ test('while pearls are the goal the cells counted are the ones to the warped for
   for (let z = 1480; z <= 2040; z++) dug.push(`1960,114,${z}`, `1960,115,${z}`)
   const nether = { gate: { x: 1932, y: 73, z: 1456 }, fortress: { x: 1976, y: 69, z: 2105 }, fortressTunnel: { goal: { x: 1932, z: 1456 }, done: true, dug },
     pearlGoal: 14, warpedCores: [{ x: 1976, z: 1912, score: 18, d: 458 }] }
-  // From the trunk over the forest: sixteen blocks aside and 54 down.
-  assert.equal(cellsLeft(nether), 2 * 16 + 54)
+  // From the trunk over the forest: sixteen blocks aside and 54 levels of stairs, three cells a level.
+  assert.equal(cellsLeft(nether), 2 * 16 + 3 * 54)
+  // An old stair's cells by the forest that the trunk does not lead to are not where the count begins (live
+  // 2026-12-10 09:10 JST: 41 cells counted, the stairs took a whole pickaxe and more).
+  const stray = [...dug, '1976,74,1912', '1976,75,1912', '1975,75,1912', '1975,76,1912']
+  assert.equal(cellsLeft({ ...nether, fortressTunnel: { goal: { x: 1932, z: 1456 }, done: true, dug: stray } }), 2 * 16 + 3 * 54)
   // Arrived by its own tunnel: nothing left.
   assert.equal(cellsLeft({ ...nether, fortressTunnel: { goal: { x: 1976, z: 1912 }, done: true, dug } }), 0)
   // Without the pearl goal the fortress is the place again.
