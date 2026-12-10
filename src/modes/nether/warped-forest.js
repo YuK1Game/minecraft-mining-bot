@@ -268,6 +268,9 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   const dugCells = new Set(Array.isArray(n.fortressTunnel?.dug) ? n.fortressTunnel.dug : [])
   const sword = await require('./hunt-sword').makeSword(ctx, n, { pending, now: now(), keepOut: c => dugCells.has(`${c.x},${c.y},${c.z}`) })
   if (sword) return sword
+  // Gold for the boots from the ore near the feet while none is worn (hunt-gold.js): piglins leave a gold-shod Bot alone.
+  const gold = await require('./hunt-gold').step(ctx, at, hunt, { pending, now: now(), alive: () => live(ctx) })
+  if (gold) return gold
   // A new trip (after a death, or back with supplies) goes the way again: the place it stood is far behind.
   if (hunt.arrived && flat(at, hunt.arrived.cell) > ARRIVED_M) {
     hunt.sinceGain = (hunt.sinceGain ?? 0) + Math.max(0, hunt.arrived.seen - hunt.arrived.at)
