@@ -20,7 +20,7 @@ function scene ({ feet = { x: 2.5, y: 60, z: 0.5 }, actors = [], special = {}, w
   const stand = p => getBlock(p.x, p.y, p.z) === air && getBlock(p.x, p.y + 1, p.z) === air && getBlock(p.x, p.y - 1, p.z) === rock
   const input = { stats: () => ({ target: null, running: true }), lookAt: p => looks.push(p), start () {}, stop () {} }
   const ctx = {
-    shared: {}, log: line => said.push(line), getFeet: () => at, getBlock,
+    shared: {}, log: line => said.push(line), getFeet: () => at, getBlock, pause: async () => {},
     hands: {
       walk: async to => { const p = { x: Math.floor(to.x), y: Math.floor(to.y + 0.001), z: Math.floor(to.z) }; if (!stand(p)) return false; walks.push(p); at = { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }; return true },
       canMine: () => true, pick: async () => true, why: () => 'refused',

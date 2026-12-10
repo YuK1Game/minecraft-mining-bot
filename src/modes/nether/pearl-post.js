@@ -33,6 +33,7 @@ const WALK_M = 16 // nearer than this an enderman walks to its target; from fart
 const LEVEL_GAP = 4
 const ANGRY_MS = 25000
 const BURST = 4
+const HURT_TIME_MS = 550
 const HURT_MS = 5 * 60000
 const REACH = 2.9
 const HEAD = 2.55
@@ -115,9 +116,16 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     const hurt = state.hurt ??= {}
     // In reach: the place gives, whoever swings (the fight's own swings are not counted here).
     hunt.contactAt = now
+    // A mob struck is immune for half a second (the game's hurt time): a blow inside it does nothing and wears the
+    // sword. Live 2026-12-10 11:53:36-37 JST seven strikes 106-144 ms apart, the enderman gone after them.
+    let last = -Infinity
     for (let i = 0; i < BURST && live(ctx); i++) {
+      const wait = HURT_TIME_MS - (Date.now() - last)
+      if (wait > 0) await (ctx.pause ?? sleep)(wait)
+      if (!live(ctx)) break
       const here = i === 0 ? mob : endermen(ctx, ctx.getFeet()).find(a => a.runtimeId === mob.runtimeId)
       if (!here || far(here.position, ctx.getFeet()) > REACH) break
+      last = Date.now()
       try { await ctx.runtime.expeditionStrike(here, 'melee', { signal: ctx.signal }); hunt.swings = (hunt.swings ?? 0) + 1; hurt[mob.runtimeId] = now } catch (error) {
         hunt.misses = (hunt.misses ?? 0) + 1
         hunt.missWhy = String(error?.message ?? error).slice(0, 40)

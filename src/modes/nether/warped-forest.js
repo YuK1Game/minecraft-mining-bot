@@ -172,18 +172,31 @@ function giveUp (ctx, n, why, now, { closes = false } = {}) {
 }
 
 // A walk back for supplies begun with no pearl is let go once when swings were made since the last time it was let
-// go and the Bot can stay (health, food): the trip home and back is half an hour, and the place has begun to give.
+// go, the sword was at work within QUIET_MS, and the Bot can stay (health, food, some armour worn): the trip home and
+// back is half an hour, and the place has begun to give. Live 2026-12-10 12:08:38 JST the stay ended 「この 15 分は剣も
+// 振れていません」 and was let go 0.4 s later on the total of the stay's swings (16): the two rules read different
+// clocks, and the Bot stayed 45 more minutes for one kill, lost its last armour and came out at 11 health.
 // → true when the hunt goes on.
-function resumeHunt (ctx, n) {
+function resumeHunt (ctx, n, now = Date.now()) {
   const hunt = n?.pearlHunt
   if (n?.returning !== 'pearls_none' || !n.pearlGoal || !hunt || !huntOpen(n)) return false
   if (!((hunt.swings ?? 0) > (hunt.resumed ?? 0))) return false
+  if (!(now - Math.max(hunt.struckAt ?? 0, hunt.contactAt ?? 0) <= QUIET_MS)) return false
+  if (!wornArmour(ctx)) return false
   if (!(ctx.runtime.raw().health > 12) || food(ctx) < NETHER_FOOD_MIN) return false
   hunt.resumed = hunt.swings
   hunt.barren = Math.max(0, (hunt.barren ?? 0) - 1)
   n.returning = null
   ctx.log?.(`プレイヤーモード: 剣がエンダーマンに当たり始めているため（${hunt.swings} 回）、補給には戻らず歪んだ森での狩りを続けます`)
   return true
+}
+
+// Pieces of armour worn (the received armour slots), or true while they are not received.
+function wornArmour (ctx) {
+  let worn = null
+  try { worn = ctx.runtime.armor?.()?.worn ?? null } catch { worn = null }
+  if (!Array.isArray(worn)) return true
+  return worn.some(piece => /_(?:helmet|chestplate|leggings|boots)$/.test(piece?.name ?? ''))
 }
 
 // What the hunt sees, every TALLY_MS: the next change to it is made from these numbers.

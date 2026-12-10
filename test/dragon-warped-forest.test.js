@@ -17,7 +17,7 @@ function fixture ({ feet = { x: 2100.5, y: 60, z: 1500.5 }, cargo = {}, columns 
   const lines = [], strikes = [], looks = []
   const input = { stats: () => ({ target: null, running: true }), lookAt: p => looks.push(p), start () {}, stop () {} }
   const ctx = { memory: { nether: { gate, homeGate: { x: 15462, y: 72, z: 11654 }, sheltered: true, roundTrip: true }, lastLife: { connectionId: 'a', deathId: 0 } }, shared: {},
-    cancelled: () => false, getFeet: () => feet, where: () => ({ ...feet, y: feet.y + 1.62 }), log: line => lines.push(line),
+    pause: async () => {}, cancelled: () => false, getFeet: () => feet, where: () => ({ ...feet, y: feet.y + 1.62 }), log: line => lines.push(line),
     getBlock: (x, y, z) => x === 15462 && z === 11654 && [72, 73].includes(y) ? portal : y < Math.floor(feet.y) ? rock : air,
     runtime: { raw: () => ({ dimension, health, connectionId: 'a' }), inventory: () => ({ known: true, items }),
       armor: () => ({ known: true, worn: [{ name: 'minecraft:golden_boots' }] }),
@@ -154,15 +154,22 @@ test('a stay where the sword is at work does not end at forty-five minutes, the 
   assert.equal(n.returning, 'pearls_none')
   assert.equal(n.pearlHunt.turn ?? 0, 0, 'the place gave swings: the same place next time')
   assert.deepEqual(huntSite(n), n.warped)
-  // The walk back is let go once: swings were made since the last time.
-  assert.equal(resumeHunt(ctx, n), true)
+  // The stay ended for a quiet sword: the walk back is not let go on the stay's total of swings (live 12:08:38 JST).
+  assert.equal(resumeHunt(ctx, n, clock), false)
+  // With the sword at work lately it is let go once: swings were made since the last time.
+  n.pearlHunt.contactAt = clock - 1000
+  const armor = ctx.runtime.armor
+  ctx.runtime.armor = () => ({ worn: [] })
+  assert.equal(resumeHunt(ctx, n, clock), false, 'no armour left: the Bot goes home (live 12:52 JST the last helmet broke)')
+  ctx.runtime.armor = armor
+  assert.equal(resumeHunt(ctx, n, clock), true)
   assert.equal(n.returning, null)
   assert.match(lines.at(-1), /剣がエンダーマンに当たり始めているため（2 回）、補給には戻らず歪んだ森での狩りを続けます/)
   n.returning = 'pearls_none'
-  assert.equal(resumeHunt(ctx, n), false, 'no swing since: the Bot goes for supplies')
+  assert.equal(resumeHunt(ctx, n, clock), false, 'no swing since: the Bot goes for supplies')
   n.pearlHunt.swings = 3
   n.returning = 'supplies'
-  assert.equal(resumeHunt(ctx, n), false, 'a walk back for food or health is not this rule\'s')
+  assert.equal(resumeHunt(ctx, n, clock), false, 'a walk back for food or health is not this rule\'s')
 })
 
 test('what the hunt sees is said every twenty seconds: endermen, how near, other enemies, swings, health lost', async () => {
