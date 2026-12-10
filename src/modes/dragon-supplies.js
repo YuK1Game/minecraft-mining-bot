@@ -616,10 +616,15 @@ function createDragonSupplies (ctx) {
         }
       } else if (small.has(name)) await bench.craftSmall(full(name), 1)
       else {
-        // Within the house's yard the house's table is used too (station-yard.js homeTable).
-        const homeTable = atHome ? await homeIron.homeStation(ctx, 'table') : bench.tableNear() ? null : await require('./station-yard').homeTable(ctx)
-        if (homeTable && !homeTable.at) return { done: false, ...homeTable }
-        const table = homeTable?.at ?? await station('crafting_table')
+        const homeTable = atHome ? await homeIron.homeStation(ctx, 'table') : null
+        if (homeTable && !homeTable.at) return homeTable
+        let table = homeTable?.at ?? await station('crafting_table')
+        // No table could be put down here: within the house's yard the house's table is used (station-yard.js homeTable).
+        if (!table && !atHome && !cancelled()) {
+          const yard = await require('./station-yard').homeTable(ctx)
+          if (yard && !yard.at) return { done: false, ...yard }
+          table = yard?.at ?? null
+        }
         if (table && !cancelled()) {
           // Equipment is unstackable, so each copy needs its own received slot.
           for (let index = 0; index < times && !cancelled(); index++) {
