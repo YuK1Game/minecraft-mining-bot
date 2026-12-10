@@ -45,7 +45,7 @@ const reasons = {
   LONG_TRAVEL_NO_PROGRESS: '同じ場所から先へ進めていません'
 }
 
-function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findPoint = null, walkTo = null, detour = null, inventoryReady = null, beforeLeg = null, record = null, onSurface = null, save = async () => {}, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findPoint = null, walkTo = null, detour = null, inventoryReady = null, beforeLeg = null, record = null, trail = null, onSurface = null, save = async () => {}, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   legM = LEG_M, arriveM = 20, chunkTries = 3, stopWhenBlocked = false, blockedBackoffMs = 10000, maxLegs = 600, maxFailuresInRow = 6, damagePauseMs = 3000, legWaitMs = 25000, pollMs = 250 } = {}) {
   if (typeof getState !== 'function' || typeof chunkTravel?.start !== 'function' || typeof chunkTravel?.status !== 'function') throw new TypeError('Long travel needs getState and chunk travel')
   let run = null, task = null
@@ -92,7 +92,7 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findP
     let stuckAt = null, stuckCount = 0, lastLife = null
     let candidateScope = null
     const tried = new Set(), circle = createTripCircle()
-    let replans = 0
+    let replans = 0, begun = false
     function observeLife (state) {
       const life = state.lifecycle?.deathId ?? null
       if (lastLife !== null && life !== null && life !== lastLife) { run.deaths = (run.deaths ?? 0) + 1; say(`死亡しました（${run.deaths}回目）。リスポーンのあと続けます`); if (run.deaths > 5) throw fail('LONG_TRAVEL_DEATH_LIMIT', '死亡が5回を超えたため停止しました') }
@@ -105,6 +105,8 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findP
       // Deaths during one trip (decision 2026-11-14): five are continued after
       // the normal respawn; the sixth stops the trip with the reason.
       let life = observeLife(state)
+      // The trail of this trip (travel-trail.js) starts at its first living feet.
+      if (!begun) { begun = true; try { trail?.begin(feet, run.destination, state.dimension ?? null) } catch {} }
       // After a respawn the armour/offhand arrive a little later; the empty-hand
       // judgement (and its exceptions) waits for the complete received inventory.
       if (typeof inventoryReady === 'function' && inventoryReady() !== true) { run.phase = 'waiting'; await timedSleep('waiting', 500); continue }
@@ -125,7 +127,7 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findP
         if (typeof inventoryReady === 'function' && inventoryReady() !== true) { run.phase = 'waiting'; await timedSleep('waiting', 500); continue }
       }
       run.remaining = Math.round(horizontal(feet, run.destination))
-      if (run.remaining <= arriveM && level(feet, run.destination) && (typeof onSurface !== 'function' || onSurface(feet) === true)) { run.phase = 'arrived'; run.reason = 'LONG_TRAVEL_ARRIVED'; say(`${reasons.LONG_TRAVEL_ARRIVED}（残り ${run.remaining}m・${run.legs}区間）`); await persist(); return }
+      if (run.remaining <= arriveM && level(feet, run.destination) && (typeof onSurface !== 'function' || onSurface(feet) === true)) { run.phase = 'arrived'; run.reason = 'LONG_TRAVEL_ARRIVED'; try { trail?.arrive(feet) } catch {}; say(`${reasons.LONG_TRAVEL_ARRIVED}（残り ${run.remaining}m・${run.legs}区間）`); await persist(); return }
       if (run.legs >= maxLegs) throw fail('LONG_TRAVEL_LEG_LIMIT')
       run.phase = 'moving'
       const passStart = now(), remainingBefore = run.remaining, fromFeet = { x: Math.round(feet.x), y: Math.round(feet.y), z: Math.round(feet.z) }
@@ -155,7 +157,11 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findP
       if (typeof findPoint === 'function' && typeof walkTo === 'function') {
         let point = null, planningChanged = false
         const tp = now()
-        try { point = await findPoint(feet, run.destination, { signal }) } catch (error) {
+        // A trail an earlier trip walked between the same places is walked again first (travel-trail.js).
+        let trailPoint = null
+        try { trailPoint = trail?.next(feet, run.destination, state.dimension ?? null) ?? null } catch {}
+        if (trailPoint) point = trailPoint
+        else try { point = await findPoint(feet, run.destination, { signal }) } catch (error) {
           planningChanged = ['NAVIGATION_CONTEXT_CHANGED', 'NAVIGATION_TERRAIN_CHANGED', 'COARSE_ROUTE_STALE'].includes(error?.code)
         }
         add('plan', now() - tp)
@@ -177,6 +183,7 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findP
           // Moving up and down inside one column does not advance the trip.
           // Reuse the chunk and detour search from the newly received pose.
           moved = !!(changedColumn || arrivedInColumn) && !circle.round(times)
+          if (!moved && point.trail) try { trail?.failed(point) } catch {}
           add(moved ? 'walk' : 'walk_fail', now() - tw)
           if (circle.round(times)) {
             last = { ok: false, code: 'POINT_LOOP' }
@@ -245,6 +252,7 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findP
       if (soft) { run.reason = last.code; continue }
       if (moved) {
         run.legs++; run.failures = 0; run.lastLegAt = new Date(now()).toISOString()
+        if (after) try { trail?.step(after) } catch {}
         run.remaining = after ? Math.round(horizontal(after, run.destination)) : run.remaining
         run.lastPosition = after ? { x: Math.round(after.x), y: Math.round(after.y), z: Math.round(after.z) } : null
         if (run.legs % 5 === 1) say(`進行中: 残り ${run.remaining}m・${run.legs}区間目`)
@@ -282,6 +290,7 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findP
     say(`出発: 目的地 (${Math.round(destination.x)}, ${Math.round(destination.z)})${resume ? `（${run.legs}区間目から再開）` : ''}`)
     task = loop(controller.signal).catch(async error => {
       run.phase = error.code === 'LONG_TRAVEL_CANCELLED' ? 'cancelled' : 'stopped'
+      try { trail?.end() } catch {}
       run.reason = error.code ?? 'LONG_TRAVEL_FAILED'
       say(`停止: ${error.message && error.message !== run.reason ? String(error.message).slice(0, 160) : reasons[run.reason] ?? String(error.message ?? error).slice(0, 120)}（残り ${run.remaining ?? '?'}m・${run.legs}区間）`)
       await persist()

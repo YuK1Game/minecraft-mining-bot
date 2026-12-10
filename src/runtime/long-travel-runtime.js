@@ -17,6 +17,7 @@ function createLongTravelRuntime (rt) {
   let playerCrafting = null
   const playerTravelCrafting = () => playerCrafting ??= rt.require('./travel/player-travel-crafting').createPlayerTravelCrafting(rt)
   const longTravelFile = () => rt.require('node:path').resolve(rt.__dirname, '..', '.local', 'long-travel', 'current.json')
+  const trailFile = () => rt.require('node:path').resolve(rt.__dirname, '..', '.local', 'long-travel', 'trails.json')
   // Received overworld clock only (sync_world_clocks, else set_time).
   function travelClock () {
     const clock = Object.values(rt.host.shared.worldClocks ?? {}).find(c => c?.name === 'minecraft:overworld' && c.source === 'server_sync_world_clocks' && Number.isSafeInteger(c.time))
@@ -565,6 +566,12 @@ function createLongTravelRuntime (rt) {
     longTravel = rt.require('./travel/long-travel').createLongTravel({
       getState: rt.quarryState,
       // One line per pass (coordinator 2026-11-14: measure distance per hour and where the time goes).
+      // Trails of arrived trips, walked again by the next trip between the same places (travel/travel-trail.js).
+      trail: rt.require('./travel/travel-trail').createTravelTrail({
+        load: () => { if (process.env.NODE_TEST_CONTEXT) return []; try { const doc = JSON.parse(rt.require('node:fs').readFileSync(trailFile(), 'utf8')); return doc?.realmId === String(rt.raw().realm?.id ?? '') ? doc.trails : [] } catch { return [] } },
+        store: trails => { if (process.env.NODE_TEST_CONTEXT) return; const fsp = rt.require('node:fs/promises'), file = trailFile(); fsp.mkdir(rt.require('node:path').dirname(file), { recursive: true }).then(() => fsp.writeFile(file + '.tmp', JSON.stringify({ realmId: String(rt.raw().realm?.id ?? ''), trails }))).then(() => fsp.rename(file + '.tmp', file)).catch(() => {}) },
+        log: message => rt.host.log(`長距離移動: ${message}`)
+      }),
       record: async entry => { const f = rt.require('node:path').resolve(rt.__dirname, '..', '.local', 'long-travel', 'legs.jsonl'); await rt.require('node:fs/promises').mkdir(rt.require('node:path').dirname(f), { recursive: true }); await rt.require('node:fs/promises').appendFile(f, JSON.stringify(entry) + '\n') },
       chunkTravel: { start: input => { const a = input?.area; if (a && Number.isFinite(a.x1) && Number.isFinite(a.z1)) { const cx = a.x1 * 16 + 8, cz = a.z1 * 16 + 8, p = rt.quarryState().position; if (inDangerZone(cx, cz) && !(p && inDangerZone(p.x, p.z))) throw Object.assign(new Error('危険地帯の中のチャンクへは移動しません'), { code: 'CHUNK_TRAVEL_DANGER_ZONE' }) } return ensureChunkTravel().start(input) }, status: () => ensureChunkTravel().status(), cancel: reason => rt.cancelChunkMovement(reason ?? 'LONG_TRAVEL') },
       // Only a read request; the chunk travel itself uses received terrain only.
