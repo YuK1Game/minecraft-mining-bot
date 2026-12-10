@@ -305,6 +305,10 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   // ended 51 s after the Bot came out of the tunnel (live 2026-12-10 13:21:04-13:21:56 JST, 「着いてから 44 分」).
   if ((hunt.sinceGain ?? 0) + now() - hunt.arrived.at > HUNT_MS && now() - Math.max(hunt.struckAt ?? 0, hunt.contactAt ?? 0, hunt.arrived.entered ?? 0) > QUIET_MS) return giveUp(ctx, n, `${Math.round(HUNT_MS / 60000)} 分パールが増えず、この ${Math.round(QUIET_MS / 60000)} 分は剣も振れていません`, now())
   tally(ctx, n, hunt, at, have, target, now())
+  // With the pigmen holding the area's room and no enderman in sight: away along the tunnel for a minute, and back
+  // (pigman-flush.js, which judges itself after a few tries).
+  const flushed = await require('./pigman-flush').step(ctx, n, at, hunt, site, { pending, now: now(), walk: p => live(ctx) && ctx.hands.walk(center(p)), recordStep, alive: () => live(ctx) })
+  if (flushed) return flushed
   // The hole and the way to the endermen's level are dug: with the uses for rock nearly gone a stone pickaxe is made
   // here from the bag, as the tunnel does on its way (tunnel-picks.js). Live 2026-12-10 10:20:58 JST the bag's last
   // stone pickaxe was gone at the forest, the dig was refused six times, cobblestone 57 and sticks 2 were carried.
