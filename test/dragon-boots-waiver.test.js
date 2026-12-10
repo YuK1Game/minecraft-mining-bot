@@ -27,6 +27,13 @@ test('gold at hand counts ingots, raw gold and nuggets, carried and banked', () 
   assert.equal(goldAtHand(ctx), 4)
 })
 
+test('a large chest remembered under both halves is counted once (live 2026-12-11 00:13 JST: 37 read where 29 were)', () => {
+  const { ctx } = bot({ items: [item('gold_nugget', 6)] })
+  const half = [item('gold_nugget', 8)]
+  ctx.shared.playerChestMemory.seen = new Map([['15333,79,11513', half], ['15334,79,11513', [...half]], ['15334,80,11513', [item('gold_nugget', 15)]]])
+  assert.equal(goldAtHand(ctx), 3)
+})
+
 test('with no gold at hand the boots are waited for five minutes, then the kit goes on without them', () => {
   const { ctx, logs } = bot()
   let now = 1e9

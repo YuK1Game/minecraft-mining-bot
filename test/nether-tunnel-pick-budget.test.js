@@ -111,9 +111,10 @@ test('the diamonds for the tunnel\'s pickaxe are counted in the home\'s chests w
   const origin = { x: 15334, y: 79, z: 11505 }
   const d = count => [{ name: 'minecraft:diamond', count }]
   const shared = { playerHouse: { origin }, playerChestMemory: { seen: new Map([['15336,79,11513', d(1)], ['15335,79,11513', d(1)], ['15337,-15,11468', d(7)], ['15358,16,11503', d(1)], ['15320,-55,11384', d(1)]]) } }
-  assert.equal(banked(shared, 'diamond'), 11)
-  assert.equal(banked(shared, 'diamond', { home: true }), 2)
-  assert.equal(banked({ playerChestMemory: shared.playerChestMemory }, 'diamond', { home: true }), 11, 'no house known: as before')
+  // (15335/15336, 79, 11513) are the two halves of one large chest with the same slots: its diamond is one.
+  assert.equal(banked(shared, 'diamond'), 10)
+  assert.equal(banked(shared, 'diamond', { home: true }), 1)
+  assert.equal(banked({ playerChestMemory: shared.playerChestMemory }, 'diamond', { home: true }), 10, 'no house known: as before')
 })
 
 // The pearl hunt's tunnel (warped-forest.js): its cells are the ones counted while pearls are the goal, and a plan that
