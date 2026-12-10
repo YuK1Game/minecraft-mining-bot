@@ -288,7 +288,11 @@ test('shut in with no wall to dig a hole in, the Bot goes to the nearest floor w
   const getBlock = (x, y, z) => (x <= -10 && y >= 60 && y <= 75) || (z === 0 && x <= 0 && (y === 60 || y === 61)) ? airB : rockB
   const g = openGround(getBlock, { x: 0, y: 60, z: 0 })
   assert.ok(g, 'found')
-  assert.ok(g.x <= -10)
+  // The corridor's last cell (x -9) already sees the floor three ways (W, NW, SW).
+  assert.ok(g.x <= -9)
   assert.equal(g.y, 60)
-  assert.equal(openGround(getBlock, { x: 0, y: 60, z: 0 }, [`${g.x},${g.y},${g.z}`]).x <= -10, true)
+  assert.equal(openGround(getBlock, { x: 0, y: 60, z: 0 }, [`${g.x},${g.y},${g.z}`]).x <= -9, true)
+  // A corridor that sees the open only one way is no answer.
+  const narrow = (x, y, z) => z === 0 && x <= 0 && x >= -30 && (y === 60 || y === 61) ? airB : rockB
+  assert.equal(openGround(narrow, { x: 0, y: 60, z: 0 }), null)
 })

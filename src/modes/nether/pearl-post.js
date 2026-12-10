@@ -46,9 +46,9 @@ const SHOT_HOLD_MS = 8000
 const BLIND_MS = 60000
 const VIEW_M = 12
 const VIEW_RAYS = 2
-const GROUND_M = 24
+const GROUND_M = 40
 const GROUND_DY = 10
-const GROUND_RAYS = 4
+const GROUND_RAYS = 3
 const OUT_M = 6
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
@@ -76,7 +76,8 @@ function openRays (getBlock, mouth) {
   return n
 }
 
-// The nearest received cell within GROUND_M to stand on with GROUND_RAYS directions open (openRays).
+// The nearest received cell within GROUND_M to stand on with GROUND_RAYS directions open (openRays). Live 2026-12-11
+// 02:52 JST none with four within 24 m of the tunnel's exit; the floor the kill was made from lay 35 m off.
 function openGround (getBlock, at, bad = []) {
   const skip = new Set(bad)
   let best = null

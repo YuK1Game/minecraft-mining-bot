@@ -281,3 +281,27 @@ test('a place the tunnel does not bring the Bot nearer to for five minutes is le
   assert.match(lines.join('\n'), /（1960, 1832）へは地下通路が 5 分近づかない/)
   assert.deepEqual(huntSite(n), n.warped)
 })
+
+test('where a pearl came in is where the hunt goes back to when nothing is seen, not the tunnel\'s exit', async () => {
+  const feet = { x: 2100.5, y: 60, z: 1500.5 }
+  const { ctx, n, items } = fixture({ feet })
+  n.warped = { x: 2104, z: 1480, d: 174 }
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 2104, z: 1480 }, done: true, dug: [], refused: [], lastAt: { x: 2100, y: 60, z: 1500 } }
+  let clock = 1000
+  const step = () => stepPearlHunt(ctx, n, { target: 14, now: () => clock })
+  await step()
+  assert.ok(n.pearlHunt.arrived)
+  assert.equal(n.pearlHunt.homeIsKill, false, 'no pearl yet: home is the tunnel\'s exit')
+  // The Bot walked 20 m out, killed one there and picked its pearl up.
+  feet.x = 2120.5
+  items.push({ name: 'minecraft:ender_pearl', count: 1, slot: 9 })
+  clock += 1000
+  await step()
+  assert.deepEqual(n.pearlHunt.spots, [{ x: 2120, y: 60, z: 1500 }])
+  assert.equal(n.pearlHunt.homeIsKill, true)
+  // A kill place far from this stay's arrival (another stay's) is not this stay's home.
+  n.pearlHunt.spots = [{ x: 2300, y: 60, z: 1500 }]
+  clock += 1000
+  await step()
+  assert.equal(n.pearlHunt.homeIsKill, false)
+})

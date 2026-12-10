@@ -35,6 +35,8 @@ const WARPED_FOREST = 180
 const LOOK_MS = 30000
 const NEARER_M = 32
 const ARRIVED_M = 64
+const SPOTS = 6
+const SPOT_M = 48 // a kill place this near the stay's arrival is the stay's
 const HUNT_MS = 45 * 60000
 const QUIET_MS = 15 * 60000 // no swing for this long, and the stay's time counts
 const REST_MS = 3 * 60 * 60000
@@ -296,7 +298,13 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     delete hunt.level
     ctx.log?.(`プレイヤーモード: 歪んだ森に着きました（${at.x}, ${at.y}, ${at.z}・目当ての場所 ${site.x}, ${site.z} まで ${Math.round(flat(at, site))}m）。エンダーマンを誘って剣で倒し、パールを集めます（${have}/${target}）`)
   }
-  if (have > hunt.arrived.pearls) { hunt.arrived.pearls = have; hunt.arrived.at = now(); hunt.sinceGain = 0; hunt.barren = 0; hunt.arrived.gained = true }
+  if (have > hunt.arrived.pearls) {
+    hunt.arrived.pearls = have; hunt.arrived.at = now(); hunt.sinceGain = 0; hunt.barren = 0; hunt.arrived.gained = true
+    // Where a pearl came in is where hunt-level goes back to when nothing is seen, before the tunnel's exit: live
+    // 2026-12-11 02:52 JST it went back to the exit (1915, 60, 1850), shut in by rock, from which no hole and no open
+    // floor within 24 m was found, while the kill of 02:46:55 had been made from (1932, 64, 1820).
+    hunt.spots = [...(hunt.spots ?? []), { x: at.x, y: at.y, z: at.z }].slice(-SPOTS)
+  }
   hunt.arrived.seen = now()
   // The stay ends after HUNT_MS with no pearl, but not while the sword is at work: an enderman takes seven swings
   // and jumps away between them (live 2026-12-10 10:41-10:44 JST: the first four hits of the day came in the 41st
@@ -318,7 +326,9 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   const picks = await require('./tunnel-picks').makePicks(ctx, n.fortressTunnel, { toOpen: PICK_CELLS, pending, now: now() })
   if (picks) return picks
   // Endermen seen only above or below the feet: to their level first (hunt-level.js).
-  const moved = await require('./hunt-level').step(ctx, n, at, hunt, { pending, now: now(), alive: () => live(ctx), home: hunt.arrived.cell })
+  const spot = (hunt.spots ?? []).filter(p => flat(p, hunt.arrived.cell) <= SPOT_M).at(-1) ?? null
+  hunt.homeIsKill = !!spot
+  const moved = await require('./hunt-level').step(ctx, n, at, hunt, { pending, now: now(), alive: () => live(ctx), home: spot ?? hunt.arrived.cell })
   if (moved) return moved
   // From a hole of its own, two cells deep and two high, where an enderman does not follow (pearl-post.js).
   const posted = await require('./pearl-post').step(ctx, n, at, { pending, hunt, now: now() })

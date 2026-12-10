@@ -121,8 +121,9 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     if (!home || list.length || far(at, home) <= LEVEL_M) return null
     level.to = { x: home.x, y: home.y, z: home.z }
     delete n.pearlPost
-    ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、ここ（足 ${text(at)}）からはエンダーマンが 1 体も見えません。森を見渡せた地下通路の出口（${text(level.to)}）へ戻ります（この場所で ${moves + 1}/${MOVES} 回目）`)
-    return pending(`地下通路の出口（${text(level.to)}）へ戻ります`)
+    const where = hunt.homeIsKill ? 'エンダーマンを最後に倒した所' : '森を見渡せた地下通路の出口'
+    ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、ここ（足 ${text(at)}）からはエンダーマンが 1 体も見えません。${where}（${text(level.to)}）へ戻ります（この場所で ${moves + 1}/${MOVES} 回目）`)
+    return pending(`${where}（${text(level.to)}）へ戻ります`)
   }
   level.to = { x: seen.x, y: seen.y, z: seen.z }
   delete n.pearlPost
