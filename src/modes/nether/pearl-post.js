@@ -43,6 +43,7 @@ const LOW_HEALTH = 12
 const GHAST_M = 48
 const ARCHERS = /^minecraft:(?:piglin|skeleton)$/
 const ARCHER_M = 24
+const SHOT_HOLD_MS = 8000
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -209,7 +210,15 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // moments after a look, for an enderman near by, for low health and for a ghast about.
   // A piglin's crossbow is the same: with no gold worn every piglin shoots, and at the mouth four bolts took the
   // health from 16.4 to 6.4 in ten seconds, piglins 4-6 m off (live 2026-12-10 23:59:13-23:59:23 JST).
-  const shooter = () => { try { return ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a.alive && a.position && (a.entityType === 'minecraft:ghast' && far(a.position, feet) <= GHAST_M || ARCHERS.test(a.entityType ?? '') && far(a.position, feet) <= ARCHER_M)) } catch { return false } }
+  // Measured from the mouth, wherever the Bot stands, and held SHOT_HOLD_MS after the last one in range: measured from
+  // the feet, a piglin 24 m off was in range at the mouth and out of it at the end, and the Bot went in and out about
+  // once a second (live 2026-12-11 00:42 JST, 「入口へ出ます」 23 times in a minute).
+  const shooter = () => {
+    let near = false
+    try { near = ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a.alive && a.position && (a.entityType === 'minecraft:ghast' && far(a.position, post.mouth) <= GHAST_M || ARCHERS.test(a.entityType ?? '') && far(a.position, post.mouth) <= ARCHER_M)) } catch { near = false }
+    if (near) state.shotAt = now
+    return now - (state.shotAt ?? -Infinity) < SHOT_HOLD_MS
+  }
   // A mouth laid shut for a heal (hole-heal.js) is opened again first.
   const opening = post.sealed ? await require('./hole-heal').unseal(ctx, post, { shot: shooter(), now }) : null
   if (opening) return pending(opening)

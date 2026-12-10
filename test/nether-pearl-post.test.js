@@ -73,11 +73,14 @@ test('the hole is dug head first from the mouth and from inside; with no enderma
   assert.equal(s.ctx.shared.netherPearlPost.inside, true)
   assert.match(out.reason, /横穴の奥で、エンダーマンが現れるのを待ちます/)
   // Low health: at the end as well.
+  // Gone: out again once SHOT_HOLD_MS has passed since it was last in range.
   actors.length = 0
-  for (let i = 0; i < 3; i++) await s.run()
+  for (let i = 0; i < 3; i++) await s.run(1000 + 4000)
+  assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 }, 'held a while after the shooter')
+  for (let i = 0; i < 3; i++) await s.run(1000 + 9000)
   assert.deepEqual(s.cellNow(), { x: 4, y: 60, z: 0 })
   s.ctx.runtime.raw = () => ({ health: 11 })
-  for (let i = 0; i < 3; i++) out = await s.run()
+  for (let i = 0; i < 3; i++) out = await s.run(1000 + 20000)
   assert.deepEqual(s.cellNow(), { x: 6, y: 60, z: 0 })
   assert.match(s.said.join('\n'), /エンダーマンを待つ横穴ができました（奥 6, 60, 0）/)
 })

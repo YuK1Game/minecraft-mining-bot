@@ -67,10 +67,57 @@ function nearestOre (getBlock, at, skip) {
   return best
 }
 
+const carriedGold = ctx => {
+  const items = ctx.runtime?.inventory?.()?.items ?? []
+  const of = name => items.reduce((s, i) => s + (i?.name === 'minecraft:' + name ? i.count : 0), 0)
+  return of('gold_ingot') + Math.floor(of('gold_nugget') / 9)
+}
+const CRAFT_TRIES = 6
+const CRAFT_REST_MS = 10 * 60000
+
+// With a pair's gold in the bag the boots are made and put on where the Bot stands, not on the next supply trip: live
+// 2026-12-11 00:44 JST the bag held 3 ingots and 9 nuggets and a crafting table, and piglins shot at the hole.
+// → a pending result while boots are made or put on, null otherwise.
+async function boots (ctx, g, { pending, now, keepOut }) {
+  const worn = (ctx.runtime?.armor?.()?.worn ?? []).some(p => p?.name === BOOTS)
+  if (worn) { delete g.craft; return null }
+  if (now < (g.craftRest ?? 0)) return null
+  const items = ctx.runtime?.inventory?.()?.items ?? []
+  const rest = why => {
+    g.craftRest = now + CRAFT_REST_MS; delete g.craft
+    ctx.log?.(`プレイヤーモード: 金のブーツをここでは${why}ため、${CRAFT_REST_MS / 60000} 分はここでは作りません`)
+    return null
+  }
+  const craft = g.craft ??= { tries: 0 }
+  if (items.some(i => i?.name === BOOTS && i.count > 0)) {
+    if (typeof ctx.operations?.armor?.equipBest !== 'function') return null
+    if (++craft.tries > CRAFT_TRIES) return rest('着けられなかった')
+    ctx.shared.dragonGoldBoots = true
+    try { await ctx.operations.armor.equipBest() } catch {}
+    return pending('金のブーツを着けます（ピグリンに襲われなくなります）')
+  }
+  if (carriedGold(ctx) < INGOTS || typeof ctx.supplies?.acquire !== 'function') return null
+  if (!craft.said) { craft.said = true; ctx.log?.(`プレイヤーモード: 持っている金で金のブーツを作れるため、ここで作って着けます（金のインゴット ${carriedGold(ctx)} 個分）`) }
+  if (++craft.tries > CRAFT_TRIES) return rest('作れなかった')
+  if (keepOut) ctx.stationKeepOut = keepOut
+  let got = null
+  try { got = await ctx.supplies.acquire('golden_boots', 1) } catch { got = null } finally { if (keepOut) delete ctx.stationKeepOut }
+  const after = ctx.runtime?.inventory?.()?.items ?? []
+  if (after.some(i => i?.name === BOOTS && i.count > 0)) {
+    craft.tries = 0
+    try { await ctx.operations?.playerWorkstations?.recoverNearby?.({ tablesOnly: true }) } catch {}
+    ctx.log?.('プレイヤーモード: 金のブーツを作りました')
+  }
+  return pending(`金のブーツを作っています（${String(got?.reason ?? '').slice(0, 60)}）`)
+}
+
 // → a pending result while gold is being taken, null when the hunt goes on.
 // `hunt`: nether.pearlHunt (`gold` is this rule's record).
-async function step (ctx, at, hunt, { pending, now = Date.now(), alive = () => true, build = null } = {}) {
-  if (!at || bootsHeld(ctx)) return null
+async function step (ctx, at, hunt, { pending, now = Date.now(), alive = () => true, build = null, keepOut = null } = {}) {
+  if (!at) return null
+  const made = await boots(ctx, hunt.gold ??= { skip: [], spent: 0 }, { pending, now, keepOut })
+  if (made) return made
+  if (bootsHeld(ctx)) return null
   if (goldAtHand(ctx) >= INGOTS) return null
   const g = hunt.gold ??= { skip: [], spent: 0 }
   // A new stay (or a new trip: nothing asked for TRIP_GAP_MS) begins its own minutes.

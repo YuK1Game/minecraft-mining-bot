@@ -75,3 +75,19 @@ test('hunt gold finds the nearest ore and skips one beside lava', () => {
   const ore = gold.nearestOre(getBlock, at, new Set())
   assert.deepEqual([ore.x, ore.y, ore.z], [3, 64, 0])
 })
+
+test('with a pair of boots\' gold in the bag the boots are made where the Bot stands and put on', async () => {
+  const s = setup({ items: [{ name: 'minecraft:gold_ingot', count: 3 }, { name: 'minecraft:gold_nugget', count: 9 }] })
+  const asked = []
+  let equipped = 0
+  s.ctx.supplies = { acquire: async (name, n) => { asked.push([name, n]); s.state.items = [{ name: 'minecraft:golden_boots', count: 1 }]; return { reason: 'made' } } }
+  s.ctx.operations = { armor: { equipBest: async () => { equipped++ } }, playerWorkstations: { recoverNearby: async () => [] } }
+  const hunt = {}
+  let r = await gold.step(s.ctx, at, hunt, { pending, now: 1000 })
+  assert.deepEqual(asked, [['golden_boots', 1]])
+  assert.match(s.logs.join('\n'), /ここで作って着けます/)
+  assert.match(s.logs.join('\n'), /金のブーツを作りました/)
+  r = await gold.step(s.ctx, at, hunt, { pending, now: 2000 })
+  assert.match(r.reason, /金のブーツを着けます/)
+  assert.equal(equipped, 1)
+})
