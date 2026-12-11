@@ -32,6 +32,7 @@ const POINTS = {
   diamond: { helmet: 3, chestplate: 8, leggings: 6, boots: 3 }
 }
 const NEAR_HOME_M = 64, FAR_POINTS = 3
+const MINE_POINTS = 2 // a piece whose material is fetched from a mine's room is worth at least this
 // The gate stands 185 m from the house; farther than this the walk is the long trip's, not the kit's.
 const FAR_M = 400
 
@@ -76,8 +77,11 @@ function pieces (shared, feet, worn = [], carried = [], { mined = null } = {}) {
     if (ready) { out.push({ slot, take: `${ready}_${slot}`, count: 1, make: null, points: POINTS[ready][slot] }); continue }
     for (const [kind, material] of MADE) {
       if (stock(material) < COST[slot]) continue
-      pool[material] -= COST[slot]
       const fromMine = homeHas[material] < COST[slot]
+      // A trip down a mine for a piece of one point is not made: live 2026-12-11 12:19-12:31 JST the leather helmet
+      // was begun by the house, sent the Bot to rooms 124-147 m off, and was dropped there by the far rule, twice.
+      if (fromMine && POINTS[kind][slot] < MINE_POINTS) continue
+      pool[material] -= COST[slot]
       homeHas[material] = Math.max(0, homeHas[material] - COST[slot])
       out.push({ slot, take: material, count: COST[slot], make: `${kind}_${slot}`, points: POINTS[kind][slot], ...(fromMine ? { fromMine: true } : {}) })
       break

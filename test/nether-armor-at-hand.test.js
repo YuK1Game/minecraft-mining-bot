@@ -131,7 +131,8 @@ test('material in the mines\' rooms counts too, and a piece made with it is mark
   const inMines = { diamond: 9, leather: 51 }
   const boots = [{ name: 'minecraft:golden_boots', count: 1 }]
   const out = pieces(shared(seen), atHome, boots, [], { mined: m => inMines[m] ?? 0 })
-  assert.deepEqual(out.map(p => [p.slot, p.make, !!p.fromMine]), [['chestplate', 'diamond_chestplate', true], ['leggings', 'leather_leggings', true], ['helmet', 'leather_helmet', true]])
+  // The leather helmet (one point) is no trip down a mine.
+  assert.deepEqual(out.map(p => [p.slot, p.make, !!p.fromMine]), [['chestplate', 'diamond_chestplate', true], ['leggings', 'leather_leggings', true]])
   assert.deepEqual(next(shared(seen), atHome, boots, [], { mined: m => inMines[m] ?? 0 }), { slot: 'chestplate', take: 'diamond', count: 8, make: 'diamond_chestplate', fromMine: true })
   // Without the mines' count nothing is named.
   assert.equal(next(shared(seen), atHome, boots, []), null)
