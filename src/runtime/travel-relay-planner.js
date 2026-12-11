@@ -50,7 +50,7 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
   const opts = { allowWater: true, allowLowHealth: true, maxDistance: 16 }
   // Shooters (witches included) are avoided on every long trip (coordinator 2026-11-14).
   const fleeing = true
-  const shooters = fleeing ? rt.require('./combat/trident-throwers').mark(rt.allActors()).filter(a => a?.hostile === true && a.alive !== false && a.position && rt.require('./safety/learning-health').SHOOTING.test(String(a.entityType ?? a.name ?? '')) && (a.tridentThrower === true || !/drowned/.test(String(a.entityType ?? a.name ?? ''))) && Math.hypot(a.position.x - feet.x, a.position.z - feet.z) <= 48).map(a => a.position) : []
+  const shooters = fleeing ? rt.require('./combat/trident-throwers').mark(rt.allActors()).filter(a => a?.hostile === true && a.alive !== false && a.position && rt.require('./safety/learning-health').SHOOTING.test(String(a.entityType ?? a.name ?? '')) && (a.tridentThrower === true || !/drowned/.test(String(a.entityType ?? a.name ?? ''))) && Math.hypot(a.position.x - feet.x, a.position.z - feet.z) <= 48 && !rt.require('./travel/buried-shooters').buried(world.getBlock, a.position, feet)).map(a => a.position) : []
   // Unified wide-area cost & hazard policy (travel/travel-cost-policy.js):
   // combines remembered danger zones (with expiry & destination exemption),
   // live ranged hostiles (20 m single / 32 m group, never closer than feet),
