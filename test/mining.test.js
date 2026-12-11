@@ -66,7 +66,8 @@ test('tool requirement prevents ore loss until an appropriate selected pickaxe i
 // Live 2026-12-09 18:52-18:56 JST: the nether tunnel turned from 「自動採掘の対象外です: quartz_ore」 at (1932, 51, 1489)
 // and from 「…: brown_mushroom」 at (1950, 65, 1524).
 test('the nether\'s quartz ore is mined with any pickaxe, and what grows on its ground breaks by hand', () => {
-  for (const name of ['quartz_ore', 'glowstone', 'bone_block']) {
+  // Packed and blue ice too: live 2026-12-12 01:13 JST an iceberg at (16894, 71, 13020) refused 「…: packed_ice」.
+  for (const name of ['quartz_ore', 'glowstone', 'bone_block', 'packed_ice', 'blue_ice']) {
     const { mining, state, set, target } = fixture()
     set(target, name)
     assert.equal(mining.preview([target]).ready, false, name + ' without a pickaxe')

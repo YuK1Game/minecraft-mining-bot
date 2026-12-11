@@ -33,7 +33,10 @@ const PICK = new Map([
     // Bedrock's name for nether quartz ore is `quartz_ore`: the tunnel turned from every one it met (live 2026-12-09
     // 18:52 JST, (1932, 51, 1489) 「自動採掘の対象外です: quartz_ore」). Glowstone, bone and wart blocks lie in the same rock.
     'quartz_ore', 'glowstone', 'bone_block', 'nether_wart_block', 'warped_wart_block', 'shroomlight',
-    'crimson_nylium', 'warped_nylium', 'nether_bricks', 'nether_brick', 'red_nether_bricks', 'red_nether_brick', 'end_stone'].map(name => [name, 1]),
+    'crimson_nylium', 'warped_nylium', 'nether_bricks', 'nether_brick', 'red_nether_bricks', 'red_nether_brick', 'end_stone',
+    // Packed and blue ice do not melt; the travel plans dig through them. With neither here the Bot stood on an
+    // iceberg refusing 「自動採掘の対象外です: packed_ice」 about 69 times (live 2026-12-12 01:13 JST, (16894, 71, 13020)).
+    'packed_ice', 'blue_ice'].map(name => [name, 1]),
   ...['iron_ore', 'deepslate_iron_ore', 'copper_ore', 'deepslate_copper_ore', 'lapis_ore', 'deepslate_lapis_ore'].map(name => [name, 2]),
   // Redstone ore glows (lit_) for a while after it is touched or stepped near; it is the same ore (live 2026-12-05
   // 06:50 JST: a branch cell refused 「自動採掘の対象外です: lit_deepslate_redstone_ore」 four times).

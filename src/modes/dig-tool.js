@@ -49,7 +49,9 @@ const ROCK_SLAB = /^(?:minecraft:)?(?:cobblestone|cobbled_deepslate|stone|smooth
 // 「適切なツルハシの装備を確認できません: nether_brick」 at (1996, 66, 2116)); the long trip's pit asks the same rule
 // (travel/pit-tool.js).
 const ROCK_BRICK = /^(?:minecraft:)?(?:red_|cracked_|chiseled_)?nether_bricks?$/
-const ruleOf = name => ROCK_SLAB.test(name ?? '') || ROCK_BRICK.test(name ?? '') ? ROCK : blockRule(name)
+// Packed and blue ice: a pickaxe breaks them fastest; nothing drops without silk touch.
+const HARD_ICE = /^(?:minecraft:)?(?:packed|blue)_ice$/
+const ruleOf = name => ROCK_SLAB.test(name ?? '') || ROCK_BRICK.test(name ?? '') || HARD_ICE.test(name ?? '') ? ROCK : blockRule(name)
 
 // items: inventory rows with the received durability. name: the block's name, or nothing for plain rock.
 // hand: the row in the hand, when known. A working pickaxe of the chosen tier that is already there stays: of two

@@ -44,6 +44,7 @@ test('the pickaxe for a block is the working one of the lowest tier that mines i
   assert.equal(require('../src/modes/dig-tool').toolNeeded('minecraft:nether_brick'), true)
   assert.equal(require('../src/modes/dig-tool').toolNeeded('minecraft:nether_brick_fence'), false)
   assert.equal(require('../src/travel/pit-tool').unmined([sword(2)], ['minecraft:nether_brick']), 'nether_brick', 'the covered pit is not begun in brick with no pickaxe')
+  for (const ice of ['minecraft:packed_ice', 'minecraft:blue_ice']) assert.equal(of(ice), 'wooden_pickaxe', ice)
   assert.equal(of('minecraft:obsidian'), null, 'nothing here mines obsidian')
   assert.equal(of('minecraft:mob_spawner'), null, 'a block with no dig rule has no answer: the caller keeps its old choice')
   assert.equal(of(null), 'wooden_pickaxe')

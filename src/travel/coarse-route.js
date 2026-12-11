@@ -54,7 +54,8 @@ function createSurface (getBlock, { minY = -60, maxY = 300, leafFloor = false } 
 }
 
 // Blocks that ordinary bare-hand or tool mining may carve for a step.
-const NOT_DIGGABLE = /bedrock|obsidian|barrier|command|structure|reinforced|end_portal|spawner|chest|shulker|barrel|furnace|bed$|_bed$|door|log|leaves|wood|planks/
+// Plain and frosted ice turn to water when broken: never a dig step.
+const NOT_DIGGABLE = /(?:^|:)(?:ice|frosted_ice)$|bedrock|obsidian|barrier|command|structure|reinforced|end_portal|spawner|chest|shulker|barrel|furnace|bed$|_bed$|door|log|leaves|wood|planks/
 const SOFT = /dirt|grass_block|gravel|sand|clay|snow|mud|podzol|mycelium|farmland/
 function createHeap () {
   const a = []; let seq = 0
