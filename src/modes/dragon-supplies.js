@@ -823,7 +823,7 @@ function createDragonSupplies (ctx) {
   // JST, 「gravel は過去の採掘場 (15282, 11543)…に 2 個あるため、取りに下ります（持ち物 0、必要 16）」).
   const arrowStock = () => stored('feather') > 0 && (stored('flint') > 0 || held('gravel') > 0 || stored('gravel') >= SIFT_GRAVEL)
   const TOPUP_STALL_MS = 10 * 60 * 1000
-  const FOOD_FIRST = 4 // food carried before any walk for a kit (prepare)
+  const FOOD_FIRST = 4, FOOD_FIRST_HOME_M = 48 // food carried before any walk for a kit (prepare)
   // A count that has not risen for TOPUP_STALL_MS is skipped for TOPUP_SKIP_MS, then tried again from a fresh start.
   const TOPUP_SKIP_MS = 30 * 60 * 1000
   // Counted as the kit's own time on the line, a look at a time (supply-stall-watch.js).
@@ -842,7 +842,12 @@ function createDragonSupplies (ctx) {
     // Apples, carrots and the like carried count here (food-stock.js SNACKS): live 2026-12-11 19:29:36 JST, with the
     // home's apples taken, the rule went out for logs to cook with.
     const eats = held('food') + require('./food-stock').SNACKS.reduce((sum, name) => sum + held(name), 0)
-    if (runtime.raw()?.dimension === 'overworld' && eats < FOOD_FIRST && !toppingStalled('food_first', eats, { budget: true })) {
+    // At home only, or with nothing at all to eat: one fish eaten on the way is not a turn back. Live 2026-12-11
+    // 20:34 JST, 38 m short of the mine with three cooked fish and hunger 20, the rule turned the Bot 100 m back to the
+    // waterside through five skeletons.
+    const origin = ctx.shared.playerHouse?.origin, feet = ctx.getFeet?.()
+    const atHome = !!origin && !!feet && Math.hypot(feet.x - origin.x - 3, feet.z - origin.z - 3) <= FOOD_FIRST_HOME_M
+    if (runtime.raw()?.dimension === 'overworld' && eats < FOOD_FIRST && (atHome || eats === 0) && !toppingStalled('food_first', eats, { budget: true })) {
       saidOnce(`食べ物が ${eats} 個のため、装備を集めに出る前に ${FOOD_FIRST} 個まで用意します。`)
       return { ...await acquire('food', FOOD_FIRST), done: false }
     }

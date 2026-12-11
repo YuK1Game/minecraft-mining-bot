@@ -57,3 +57,18 @@ test('arrows of the End kit that do not rise for ten minutes are not waited for 
   for (let i = 0; i < 22; i++) { clock += 30000; await low(10).s.prepare('end').catch(() => null) }
   assert.notEqual((await low(10).s.prepare('end').catch(error => ({ error }))).done, true, 'ten arrows are not a fight')
 })
+
+// Live 2026-12-11 20:34 JST: 38 m short of the mine with three cooked fish and hunger 20, the food-first rule turned
+// the Bot 100 m back to the waterside. At home it asks four; away it asks only with nothing to eat.
+test('food first is asked at home, or away with nothing to eat; not away with some carried', async () => {
+  const kit = [...base, ['arrow', 64], ['cobblestone', 64]]
+  const said = async (bag, origin) => {
+    const shared = { playerChestMemory: { seen: new Map() }, ...(origin ? { playerHouse: { origin } } : {}) }
+    const { s, lines } = supplies(bag, { shared })
+    await s.prepare('end').catch(() => null)
+    return lines.some(line => /装備を集めに出る前に/.test(line))
+  }
+  assert.equal(await said([...kit, ['cooked_cod', 3]], { x: -3, y: 64, z: -3 }), true, 'at home')
+  assert.equal(await said([...kit, ['cooked_cod', 3]], { x: 200, y: 64, z: 200 }), false, 'away, three carried')
+  assert.equal(await said(kit, { x: 200, y: 64, z: 200 }), true, 'away, nothing to eat')
+})
