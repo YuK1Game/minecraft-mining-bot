@@ -513,7 +513,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(observedVein){
     const reached=await walkLayer(ctx,branch,layer,observedVein.stand)
     if(received(reached))return outcome(await workVein(ctx,branch,observedVein.cells),'完成済みの坑道から確認できる鉱脈を回収します。')
-    if(live(ctx) && /^MINE_ROUTE_(?:UNKNOWN|BLOCKED)$/.test(reached.code??''))cellRest(ctx.shared,raw(ctx).dimension,{now:ctx.now}).miss(observedVein.ore,0,0)
+    if(live(ctx) && /^MINE_ROUTE_(?:UNKNOWN|BLOCKED)$/.test(reached.code??''))cellRest(ctx.shared,raw(ctx).dimension,{now:ctx.now,getBlock:ctx.getBlock}).miss(observedVein.ore,0,0)
     return outcome(reached)
   }
   if(progress.cursor>=steps.length)return stackOrRetire(ctx,branch,layer,resource,targetHeld)

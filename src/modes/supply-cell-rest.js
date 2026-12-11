@@ -22,35 +22,35 @@
 // いるか、未取得です」, acacia beside water, the crowns on the hill) took their five-minute rests in turn, so one of them
 // was always "in view" and the search for wood elsewhere never started (live 2026-12-08 15:57-16:15 JST, log 0/10
 // for 18 minutes, each of them refused again after its rest).
-const REST_MS = 5 * 60000, MAX_REST_MS = 60 * 60000, KEEP_MS = 2 * 60 * 60000, TRIES = 3, LIMIT = 256, NEAR_M = 3.2, CLOSER_M = 1
+//
+// From 2026-12-11 the rests are the one rule of goal/target-memory.js: five minutes, thirty, then out until the blocks
+// round it change (two hours at most). Here only the tries of the present attempt are counted.
+const { targetMemory, RESTS } = require('./goal/target-memory')
+const REST_MS = RESTS[0], MAX_REST_MS = RESTS[RESTS.length - 1], TRIES = 3, LIMIT = 256, NEAR_M = 3.2, CLOSER_M = 1
 
-function cellRest (shared, dimension = 'overworld', { now = Date.now } = {}) {
-  const held = shared.dragonCellRest ??= {}
+function cellRest (shared, dimension = 'overworld', { now = Date.now, getBlock = null } = {}) {
+  const held = shared.dragonCellTries ??= {}
+  const memory = targetMemory(shared, 'cellFailures', { getBlock, now })
   const t = now()
-  for (const key of Object.keys(held)) {
-    const seen = held[key]
-    if (t - seen.at >= Math.max(KEEP_MS, seen.restMs ?? REST_MS)) { delete held[key]; continue }
-    // Its rest is over: tried afresh, its earlier rests remembered.
-    if (seen.rest && t - seen.at >= (seen.restMs ?? REST_MS)) { seen.rest = false; seen.tries = 0 }
-    // A block that never rested is forgotten after REST_MS, as before.
-    if (!seen.rest && !seen.strikes && t - seen.at >= REST_MS) delete held[key]
-  }
+  for (const key of Object.keys(held)) if (t - held[key].at >= REST_MS) delete held[key]
   const keyOf = cell => `${dimension}:${cell.x},${cell.y},${cell.z}`
-  const resting = cell => held[keyOf(cell)]?.rest === true
+  const resting = cell => memory.out(keyOf(cell))
   // One try that did not take the block. before, after: how far the feet were from it. Returns true when it rests now.
   function miss (cell, before, after) {
-    const key = keyOf(cell), seen = held[key] ??= { at: now(), tries: 0 }
+    const key = keyOf(cell)
+    if (memory.out(key)) return true
+    const seen = held[key] ??= { at: now(), tries: 0 }
     seen.tries++; seen.at = now()
-    if (!seen.rest && (!(after > NEAR_M && after <= before - CLOSER_M) || seen.tries >= TRIES)) {
-      seen.rest = true
-      seen.strikes = (seen.strikes ?? 0) + 1
-      seen.restMs = Math.min(MAX_REST_MS, REST_MS * 2 ** (seen.strikes - 1))
+    if (!(after > NEAR_M && after <= before - CLOSER_M) || seen.tries >= TRIES) {
+      delete held[key]
+      memory.fail(key, cell)
+      return true
     }
     const keys = Object.keys(held)
     if (keys.length > LIMIT) delete held[keys.find(other => other !== key)]
-    return seen.rest === true
+    return false
   }
-  const reconsider = cell => { delete held[keyOf(cell)] }
+  const reconsider = cell => { delete held[keyOf(cell)]; memory.clear(keyOf(cell)) }
   return { resting, miss, reconsider }
 }
 

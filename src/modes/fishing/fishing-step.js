@@ -120,7 +120,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
 
   // 2. Find a safe nearby water spot (preferring water near the base).
   const feet = ctx.getFeet?.()
-  const rested = cellRest(ctx.shared, 'overworld:fishing-spot', { now })
+  const rested = cellRest(ctx.shared, 'overworld:fishing-spot', { now, getBlock: ctx.getBlock })
   const tally = {}
   const spots = await findFishingSpotsAsync(ctx.getBlock, {
     origin, feet, entities: () => ctx.operations.perception.entities() ?? [], rested, tally,

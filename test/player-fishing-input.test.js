@@ -95,7 +95,7 @@ for (const change of ['water', 'enemy', 'cancel']) test(`the actual food step ca
   assert.equal(f.frames.filter(frame => frame.transaction).length, 0)
   if (change !== 'cancel') assert.equal(result.result.code, 'FISHING_SPOT_CHANGED')
   assert.equal(f.ctx.shared.playerFishing.failCount, undefined)
-  assert.equal(Object.values(f.ctx.shared.dragonCellRest ?? {}).some(entry => entry.rest), false)
+  assert.equal(Object.keys(f.ctx.shared.cellFailures ?? {}).length > 0, false)
 })
 
 test('real fishing input and a received bite without an inventory gain never become a catch', async t => {

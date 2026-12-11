@@ -40,7 +40,7 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
   const requestedRe=ORES[resource],matchRe=allOres?ANY_ORE:requestedRe
   const plan=branch.plan,layer=plan.layers.find(p=>p.id===branch.request.layer),radius=Math.min(3,plan.vein?.radius??3)
   if(!matchRe || !layer)return []
-  const resting=cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}),out=[]
+  const resting=cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now,getBlock:ctx.getBlock}),out=[]
   for(let dx=-radius;dx<=radius;dx++)for(let dz=-radius;dz<=radius;dz++)for(let dy=0;dy<=1;dy++){
     if(Math.abs(dx)+Math.abs(dz)>radius)continue
     const p={x:anchor.x+dx,y:layer.y+dy,z:anchor.z+dz},b=at(ctx,p)
@@ -153,7 +153,7 @@ function veinBrake (ctx) {
     }
   }
 }
-const veinMiss=(ctx,ore)=>{cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now}).miss(ore,ore.distance,ore.distance);veinBrake(ctx).miss()}
+const veinMiss=(ctx,ore)=>{cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now,getBlock:ctx.getBlock}).miss(ore,ore.distance,ore.distance);veinBrake(ctx).miss()}
 function sectionOre (ctx,branch,sections,request,{allOres}) {
   for(const cells of sections){
     const frontier=frontierOf(ctx,cells,Math.ceil(cells.stand.y))

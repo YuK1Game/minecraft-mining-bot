@@ -195,7 +195,7 @@ async function finishTree (ctx, { now = Date.now, sleep = ms => new Promise(reso
   const foot = tree.logs.reduce((low, p) => p.y < low.y ? p : low)
   if (Math.hypot(feet.x - foot.x, feet.z - foot.z) > FAR_M) { ctx.log?.(`プレイヤーモード: 伐っていた木から離れたため、残りの原木 ${left.length} 個はそのままにします`); delete shared.playerTree; return null }
   if (left.length < tree.left) Object.assign(tree, { left: left.length, misses: 0, progressAt: now() })
-  const rested = cellRest(shared, ctx.runtime?.raw?.().dimension, { now: ctx.now })
+  const rested = cellRest(shared, ctx.runtime?.raw?.().dimension, { now: ctx.now, getBlock: ctx.getBlock })
   const far = cell => { const at = ctx.getFeet(); return at ? Math.hypot(cell.x + 0.5 - at.x, cell.y - at.y, cell.z + 0.5 - at.z) : Infinity }
   const open = left.filter(cell => !rested.resting(cell)).sort((a, b) => a.y - b.y || far(a) - far(b))
   const can = cell => !ctx.cancelled() && ctx.hands.canMine(cell)

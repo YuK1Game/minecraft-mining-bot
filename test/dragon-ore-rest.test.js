@@ -182,12 +182,15 @@ test('a resting block is tried again when its rest is over', async () => {
 })
 
 // Live 2026-12-08 15:57-16:15 JST: twelve trees by the house refused in turn, each back after five minutes, so the
-// search for wood elsewhere never started. A block that fails again after its rest rests twice as long.
-test('a block refused again after its rest rests twice as long, up to an hour', () => {
+// search for wood elsewhere never started. Rests of 5 and 30 minutes, then out until the blocks round it change.
+test('a block refused again rests longer, then stays out until the blocks round it change', () => {
+  const { LONG_MS } = require('../src/modes/goal/target-memory')
   const { MAX_REST_MS } = require('../src/modes/supply-cell-rest')
   let t = 1000000
   const shared = {}
-  const rest = () => cellRest(shared, 'overworld', { now: () => t })
+  const blocks = new Map()
+  const getBlock = (x, y, z) => ({ known: true, name: blocks.get(`${x},${y},${z}`) ?? 'minecraft:stone' })
+  const rest = () => cellRest(shared, 'overworld', { now: () => t, getBlock })
   const log = { x: 15326, y: 84, z: 15492 }
   assert.equal(rest().miss(log, 2, 2), true)
   t += REST_MS - 1
@@ -197,10 +200,18 @@ test('a block refused again after its rest rests twice as long, up to an hour', 
   assert.equal(rest().miss(log, 2, 2), true)
   t += REST_MS
   assert.equal(rest().resting(log), true, 'second rest is longer than the first')
-  t += REST_MS
+  t += MAX_REST_MS
   assert.equal(rest().resting(log), false)
-  for (let i = 0; i < 6; i++) { rest().miss(log, 2, 2); t += shared.dragonCellRest['overworld:15326,84,15492'].restMs }
-  assert.equal(shared.dragonCellRest['overworld:15326,84,15492'].restMs, MAX_REST_MS)
+  assert.equal(rest().miss(log, 2, 2), true)
+  t += MAX_REST_MS * 2
+  assert.equal(rest().resting(log), true, 'the third failure keeps it out while nothing round it changed')
+  blocks.set('15326,83,15492', 'minecraft:air')
+  assert.equal(rest().resting(log), false, 'the ground under it changed: tried again')
+  assert.equal(rest().miss(log, 2, 2), true)
+  t += MAX_REST_MS * 2
+  assert.equal(rest().resting(log), true)
+  t += LONG_MS
+  assert.equal(rest().resting(log), false, 'tried once more after the long rest')
 })
 
 test('a block only tried and never rested is forgotten after REST_MS as before', () => {
@@ -210,5 +221,6 @@ test('a block only tried and never rested is forgotten after REST_MS as before',
   assert.equal(cellRest(shared, 'overworld', { now: () => t }).miss(log, 10, 8), false)
   t += REST_MS
   cellRest(shared, 'overworld', { now: () => t })
-  assert.deepEqual(shared.dragonCellRest, {})
+  assert.deepEqual(shared.dragonCellTries, {})
+  assert.equal(cellRest(shared, 'overworld', { now: () => t }).resting(log), false)
 })

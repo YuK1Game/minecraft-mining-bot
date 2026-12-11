@@ -27,7 +27,7 @@ async function pickUpStone (ctx) {
   }
   const before = held()
   if (!start || before === null || ctx.cancelled()) return false
-  const rested = cellRest(ctx.shared, dimension + ':stone_pickup', { now: ctx.now })
+  const rested = cellRest(ctx.shared, dimension + ':stone_pickup', { now: ctx.now, getBlock: ctx.getBlock })
   const itemCell = p => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) })
   const from = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
   const drops = (ctx.operations.perception?.entities?.() ?? []).filter(item => item.kind === 'item' &&

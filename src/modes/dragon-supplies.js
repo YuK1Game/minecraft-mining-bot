@@ -259,7 +259,7 @@ function createDragonSupplies (ctx) {
     }
     const wg = ctx.memory?.early?.waterguard
     const brokenPool = wg?.starter?.upgrade?.pool && !wg.starter.upgrade.pool.done ? new Set((wg.starter.upgrade.pool.cells ?? []).map(c => `${c.x},${c.y},${c.z}`)) : null
-    const rested = require('./supply-cell-rest').cellRest(ctx.shared ?? {}, `${runtime.raw?.().dimension ?? 'overworld'}:water-fill`, { now: ctx.now })
+    const rested = require('./supply-cell-rest').cellRest(ctx.shared ?? {}, `${runtime.raw?.().dimension ?? 'overworld'}:water-fill`, { now: ctx.now, getBlock: ctx.getBlock })
     const usableSource = (b, p) => isSource(b) && isOpenAbove(p) && !rested.resting(p) && (!brokenPool || !brokenPool.has(`${p.x},${p.y},${p.z}`))
     const renewable = p => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => isSource(getBlock(p.x + dx, p.y, p.z + dz))).length >= 2
     const nearSources = () => findCells(ctx, usableSource, 16, 8)

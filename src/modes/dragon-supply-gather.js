@@ -70,7 +70,7 @@ function findCells (ctx, test, radius = 12, height = 5) {
 function inView (ctx, name) {
   const re = SOURCES[name]
   if (!re) return []
-  const rested = cellRest(ctx.shared, ctx.runtime?.raw?.().dimension, { now: ctx.now })
+  const rested = cellRest(ctx.shared, ctx.runtime?.raw?.().dimension, { now: ctx.now, getBlock: ctx.getBlock })
   const taken = unavailable(ctx)
   return findCells(ctx, (b, p) => re.test(bare(b.name)) && !rested.resting(p) && !taken(b, p) &&
     (name === 'log' ? exposedLog(ctx, p) : name === 'obsidian' ? classifyObsidian(ctx.getBlock, p).eligible : !NEEDS_FACE.has(name) || exposedStone(ctx, p)))
@@ -86,7 +86,7 @@ async function approach (ctx, target, avoid = null) {
 
 async function receivedWoodDestination (ctx, feet) {
   const origin = { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) }
-  const approached = cellRest(ctx.shared, 'overworld:wood-approach', { now: ctx.now })
+  const approached = cellRest(ctx.shared, 'overworld:wood-approach', { now: ctx.now, getBlock: ctx.getBlock })
   let destination = null, at = null, best = ROAM_M ** 2
   const taken = unavailable(ctx)
   for (let dx = -ROAM_M; dx <= ROAM_M; dx++) {
@@ -164,8 +164,8 @@ async function receivedSourceDestination (ctx, resource, feet) {
   const re = SOURCES[resource]
   if (!re) return null
   const origin = { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) }
-  const approached = cellRest(ctx.shared, `overworld:${resource}-approach`, { now: ctx.now })
-  const rested = cellRest(ctx.shared, ctx.runtime?.raw?.().dimension ?? 'overworld', { now: ctx.now })
+  const approached = cellRest(ctx.shared, `overworld:${resource}-approach`, { now: ctx.now, getBlock: ctx.getBlock })
+  const rested = cellRest(ctx.shared, ctx.runtime?.raw?.().dimension ?? 'overworld', { now: ctx.now, getBlock: ctx.getBlock })
   const taken = unavailable(ctx)
   const minDy = resource === 'string' ? -32 : -12
   const maxDy = resource === 'string' ? 16 : 12
@@ -365,11 +365,11 @@ async function collect (ctx, name) {
   const oreSearch = Object.hasOwn(DEPTH, name) && ctx.runtime.raw().dimension === 'overworld'
   if (name === 'obsidian' && ctx.memory.early?.mine?.pond && await coolLava(ctx, [])) return
   if (name === 'obsidian' && ctx.runtime.raw().dimension === 'overworld') {
-    const rested = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now })
+    const rested = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now, getBlock: ctx.getBlock })
     if (await collectObsidian(ctx, { rested, skip: unavailable(ctx) })) return
   } else if (re) {
     // A block that was tried and not taken rests (supply-cell-rest.js): the next nearest ones get their turn.
-    const rested = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now })
+    const rested = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now, getBlock: ctx.getBlock })
     const far = cell => { const feet = ctx.getFeet(); return feet ? Math.hypot(cell.x + 0.5 - feet.x, cell.y - feet.y, cell.z + 0.5 - feet.z) : Infinity }
     const skip = unavailable(ctx)
     // Cobblestone is quarried sideways, not down a stair of its own making (stone-depth.js).
@@ -637,7 +637,7 @@ async function collectSafeNearbyDiamond (ctx) {
     .filter(item => workingPickTier(item) >= 3)
     .sort((a, b) => workingPickTier(b) - workingPickTier(a) || (b.durabilityRemaining ?? 0) - (a.durabilityRemaining ?? 0))[0]
   if (!pick) return false
-  const rested = cellRest(ctx.shared, 'overworld', { now: ctx.now })
+  const rested = cellRest(ctx.shared, 'overworld', { now: ctx.now, getBlock: ctx.getBlock })
   const taken = unavailable(ctx)
   const ores = findCells(ctx, (b, p) => SOURCES.diamond.test(bare(b.name)) && !rested.resting(p) && !taken(b, p) && safeDiamondOre(ctx.getBlock, p), 10, 4).slice(0, 4)
   if (!ores.length) return false

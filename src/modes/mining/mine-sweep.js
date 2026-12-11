@@ -75,7 +75,7 @@ function sweepTarget (ctx, branch) {
   if (!branch?.plan || branch.retiring || request && request.delivered !== true && !request.sweep) return null
   const active = request?.sweep === true && request.delivered !== true
   const seenBefore = new Set(branch.sweepRev === SWEEP_REV ? branch.sweepLeft ?? [] : []), skipped = new Set(active ? request.skipped ?? [] : [])
-  const resting = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now })
+  const resting = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now, getBlock: ctx.getBlock })
   const ores = exposedValuables(ctx, branch).filter(ore => !skipped.has(oreKey(ore)) && !resting.resting(ore))
   const wanted = active ? ores : ores.filter(ore => !seenBefore.has(oreKey(ore)))
   if (!wanted.length) return null

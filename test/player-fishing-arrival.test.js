@@ -43,7 +43,7 @@ test('fishing finishes a 20m coarse arrival with a local walk and confirms its c
   assert.equal(f.calls.casts, 1)
   assert.equal(out.result.code, 'FISHING_CAUGHT')
   assert.equal(out.result.progress.fish, 1)
-  assert.equal(Object.values(f.ctx.shared.dragonCellRest ?? {}).some(entry => entry.rest), false)
+  assert.equal(Object.keys(f.ctx.shared.cellFailures ?? {}).length > 0, false)
 })
 
 test('fishing does not continue or blacklist its stand when cancelled during the long trip', async () => {
@@ -52,7 +52,7 @@ test('fishing does not continue or blacklist its stand when cancelled during the
   f.ctx.travelTo = async args => { await trip(args); f.cancel() }
   await f.run()
   assert.equal(f.calls.walks + f.calls.approaches + f.calls.casts, 0)
-  assert.equal(Object.values(f.ctx.shared.dragonCellRest ?? {}).some(entry => entry.rest), false)
+  assert.equal(Object.keys(f.ctx.shared.cellFailures ?? {}).length > 0, false)
 })
 
 test('fishing still refuses a local movement success without actually reaching casting position', async () => {
@@ -78,5 +78,5 @@ test('a shore changed during the approach is rechecked before casting without bl
   const out = await f.run()
   assert.equal(out.result.code, 'FISHING_SPOT_CHANGED')
   assert.equal(f.calls.casts, 0)
-  assert.equal(Object.values(f.ctx.shared.dragonCellRest ?? {}).some(entry => entry.rest), false)
+  assert.equal(Object.keys(f.ctx.shared.cellFailures ?? {}).length > 0, false)
 })
