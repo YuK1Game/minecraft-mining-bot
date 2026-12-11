@@ -57,6 +57,17 @@ const GHAST_M = 48
 function ghastNear (ctx, feet) {
   try { return ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a?.entityType === 'minecraft:ghast' && a.alive !== false && a.position && far(a.position, feet) <= GHAST_M) } catch { return false }
 }
+// Hoglins hunt in herds and hit 3 a blow through a diamond chestplate: live 2026-12-11 12:58:10-12:58:18 and
+// 12:59:53-13:00:03 JST two moves to new levels each met a herd (3-4 hoglins), health 19.25 → 2.63 in 9.4 s, and no
+// enderman was seen there. HOGLINS or more within HOGLIN_M of the Bot or of the place hold the move.
+const HOGLIN_M = 16
+const HOGLINS = 2
+function herdNear (ctx, ...places) {
+  try {
+    const hoglins = ctx.runtime.host().entities.snapshot({ kind: 'all' }).filter(a => /^minecraft:(?:hoglin|zoglin)$/.test(a?.entityType ?? '') && a.alive !== false && a.position)
+    return places.some(p => p && hoglins.filter(a => far(a.position, p) <= HOGLIN_M).length >= HOGLINS)
+  } catch { return false }
+}
 
 async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () => true, build = null, home = null } = {}) {
   const level = hunt.level ??= { since: now, movedAt: now, swings: hunt.swings ?? 0, draws: hunt.draws ?? 0 }
@@ -102,7 +113,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   // No new place is gone to while a ghast is about: the hole there is yet to be dug, and the walk and the dig are in
   // its sight. Live 2026-12-11 03:10:19 JST the Bot went down to a new level with two ghasts about (one 18.5 m off),
   // began a hole at 03:10:33, and died to their fireballs and the fire at 03:10:51. The hole it has is its cover.
-  if (ghastNear(ctx, feet)) return null
+  if (ghastNear(ctx, feet) || herdNear(ctx, feet)) return null
   const moves = level.moves ?? 0
   const free = !(level.restUntil > now) && moves < MOVES
   // Endermen that walk within WALK_M of the Bot on another level cannot come to it, however often they are looked
@@ -114,7 +125,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   // 2026-12-11 11:29:14 JST, golden boots only, this rule took it down to Y40 where no wall was within 10 m.
   if (free && !hunt.bare && now - (level.movedAt ?? level.since) >= WAIT_MS * (moves + 1)) {
     const floor = best(list.filter(o => flat(o, at) <= WALK_M), at, NEAR_SEEN)
-    if (floor) {
+    if (floor && !herdNear(ctx, floor)) {
       level.to = { x: floor.x, y: floor.y, z: floor.z }
       level.movedAt = now
       delete n.pearlPost
@@ -142,7 +153,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、ここ（足 ${text(at)}）からはエンダーマンが 1 体も見えません。${where}（${text(level.to)}）へ戻ります（この場所で ${moves + 1}/${MOVES} 回目）`)
     return pending(`${where}（${text(level.to)}）へ戻ります`)
   }
-  if (hunt.bare) return null
+  if (hunt.bare || herdNear(ctx, seen)) return null
   level.to = { x: seen.x, y: seen.y, z: seen.z }
   delete n.pearlPost
   ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、同じ高さにエンダーマンが来ません（足 ${text(at)}）。この ${Math.round(SEEN_MS / 60000)} 分でいちばん多く見えた高さ（${text(level.to)}・${Math.abs(seen.y - at.y)} 段${seen.y < at.y ? '下' : '上'}・見えた回数 ${seen.count}/${list.length}）へ${seen.y < at.y ? '下り' : '上り'}ます（この場所で ${moves + 1}/${MOVES} 回目）`)

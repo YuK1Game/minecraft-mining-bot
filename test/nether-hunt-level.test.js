@@ -199,3 +199,14 @@ test('with no armour but gold no other level is gone to', async () => {
   assert.equal(await wait(s, 1000, 3 * WAIT_MS), null)
   assert.equal(s.hunt.level.to, undefined)
 })
+
+test('a herd of hoglins by the Bot or by the place holds the move', async () => {
+  const hog = (id, x, y, z) => ({ runtimeId: id, entityType: 'minecraft:hoglin', alive: true, dimension: 'nether', kind: 'mob', position: { x, y, z } })
+  // By the place (the enderman's level below).
+  const s = scene({ actors: [enderman(1935.5, 64, 1815.5), hog('h1', 1938.5, 64, 1818.5), hog('h2', 1940.5, 64, 1812.5)], hops: [{ x: 1934, y: 64, z: 1815 }] })
+  assert.equal(await wait(s, 1000, 3 * WAIT_MS), null)
+  assert.equal(s.hunt.level.to, undefined)
+  // One hoglin is no herd.
+  s.actors.pop()
+  assert.match((await s.run(1000 + 3 * WAIT_MS)).reason, /エンダーマンのいる高さ（1935, 64, 1815）へ下ります/)
+})
