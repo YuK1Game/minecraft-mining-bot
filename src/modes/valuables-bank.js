@@ -33,6 +33,11 @@ function stashed (ctx, name) {
   if (record && dimension !== 'overworld') {
     const seen = record.stashSeen?.[item]
     if (Number.isFinite(seen)) return seen
+    // Never read on the overworld since this rule came: the overworld's records are read from the file once.
+    if (dimension === 'nether') {
+      const filed = fromFile(ctx)
+      if (filed) { record.stashSeen = { ...filed, ...(record.stashSeen ?? {}) }; return record.stashSeen[item] ?? 0 }
+    }
   }
   let count = 0
   try { count = require('./nether/tunnel-pick-budget').banked(ctx.shared, item, { home: true }) } catch { count = 0 }
@@ -44,6 +49,27 @@ function carried (ctx, name) {
   const inventory = ctx.runtime?.inventory?.()
   if (inventory?.known !== true) return 0
   return (inventory.items ?? []).reduce((sum, row) => sum + (row?.name === full(name) && row.count > 0 ? row.count : 0), 0)
+}
+
+// The home chests of the overworld as the chest index keeps them (player-chest-index.js, `.local/chest-index`):
+// → { item: count } for VALUABLES, or null when the file or the home is not known. Live 2026-12-11 18:08 JST the Bot
+// held eight pearls in the nether with six at home and counted 8/14.
+function fromFile (ctx) {
+  try {
+    const realm = ctx.runtime?.raw?.()?.realm?.id
+    const origin = ctx.shared?.playerHouse?.origin
+    if (realm == null || !origin) return null
+    const path = require('path'), fs = require('fs')
+    const file = require('./player-chest-index').indexFile(path.join(__dirname, '..', '..'), String(realm))
+    const data = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+    const { homeChest } = require('./dragon-stored-items')
+    const out = Object.fromEntries(VALUABLES.map(name => [name, 0]))
+    for (const chest of Object.values(data?.chests ?? {})) {
+      if (chest?.dimension !== 'overworld' || !chest.position || !homeChest(origin, chest.position)) continue
+      for (const name of VALUABLES) out[name] += Number(chest.items?.[full(name)]) || 0
+    }
+    return out
+  } catch { return null }
 }
 
 // What the chest at `pos` holds of `name`, as last received (0 when never opened: the bank reads it when it opens).

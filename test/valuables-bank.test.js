@@ -133,3 +133,23 @@ test('in the nether the count read last on the overworld is given', () => {
   assert.equal(pearlsHeld(s.ctx), 7)
   assert.equal(bank.stashed(s.ctx, 'ender_pearl'), 6)
 })
+
+test('in the nether with no count kept yet, the overworld home chests are read from the chest index file once', () => {
+  const fs = require('fs'), path = require('path')
+  const realm = 'test-stash-' + process.pid
+  const file = require('../src/modes/player-chest-index').indexFile(path.join(__dirname, '..'), realm)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ version: 1, realmId: realm, chests: {
+    'overworld:103,64,103': { dimension: 'overworld', position: chest, items: { 'minecraft:ender_pearl': 6, 'minecraft:blaze_powder': 14 } },
+    'overworld:900,64,900': { dimension: 'overworld', position: { x: 900, y: 64, z: 900 }, items: { 'minecraft:ender_pearl': 9 } },
+    'nether:103,64,103': { dimension: 'nether', position: chest, items: { 'minecraft:ender_pearl': 5 } }
+  } }))
+  try {
+    const s = scene([['ender_pearl', 8]])
+    s.seen.clear()
+    s.ctx.runtime.raw = () => ({ dimension: 'nether', realm: { id: realm } })
+    s.ctx.memory = { nether: {} }
+    assert.equal(pearlsHeld(s.ctx), 14)
+    assert.equal(s.ctx.memory.nether.stashSeen.blaze_powder, 14)
+  } finally { fs.rmSync(file, { force: true }) }
+})
