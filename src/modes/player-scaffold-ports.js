@@ -10,6 +10,10 @@ const DIRT = 'minecraft:dirt'
 // the way is netherrack: the bridge toward the blaze spawner over the fortress's cavern had only the 78 cobblestone
 // carried (live 2026-12-10 03:48 JST, (1976, 69, 2098)).
 const FILL = [DIRT, 'minecraft:cobblestone', 'minecraft:cobbled_deepslate', 'minecraft:netherrack']
+// What is put down first: cobblestone last, it makes pickaxes and swords. Live 2026-12-11 15:24-15:38 JST the climbs
+// of the pearl hunt put down cobblestone 23 → 0 with 268 netherrack in the bag, and at 15:40 the tunnel home had no
+// pickaxe and nothing to make one of.
+const PUT_FIRST = [DIRT, 'minecraft:netherrack', 'minecraft:cobbled_deepslate', 'minecraft:cobblestone']
 const FACES = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]
 const OPENS = /chest|shulker|barrel|furnace|smoker|crafting_table|(?:^minecraft:|_)bed$|door|fence_gate|button|lever|anvil|enchanting_table|brewing_stand|hopper|dispenser|dropper|grindstone|loom|stonecutter|cartography_table|smithing_table|lectern|bell$|note_block|jukebox|beacon|cauldron|composter/
 const { low, offGrid } = require('./low-block')
@@ -145,7 +149,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     if (typeof operations.interactions?.previewPlaceAgainst !== 'function' || typeof operations.interactions?.placeAgainst !== 'function') return false
     const solid = () => { const found = block(under.x, under.y, under.z); return found?.known === true && found.boundingBox === 'block' }
     if (solid()) return true
-    const material = FILL.find(name => held(name) > 0)
+    const material = PUT_FIRST.find(name => held(name) > 0)
     if (!material) { why = 'NO_BLOCK'; return false }
     const have = () => (getInventory()?.items ?? []).filter(item => item?.name === material && item.count > 0)
     let item = have().find(stack => stack.slot <= 8)
@@ -386,7 +390,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   }
   async function pillar (column, feetY, { any = false } = {}) {
     try {
-      const material = any ? FILL.find(name => held(name) > 0) : DIRT
+      const material = any ? PUT_FIRST.find(name => held(name) > 0) : DIRT
       const result = await pillarStep({ jobId: 'player-tree', operationId: `player-tree:${now()}:${feetY}`, column: { x: column.x, z: column.z }, feetY, ...(material && material !== DIRT ? { material } : {}) }, {})
       if (result?.status === 'completed' && result.serverConfirmed === true) { noted({ x: column.x, y: feetY, z: column.z }); return { ok: true } }
       why = result?.checkpoint?.diagnostics?.placementResponse?.reason ?? why
@@ -398,7 +402,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     }
   }
   async function place (cell, { any = false } = {}) {
-    const material = any ? FILL.find(name => held(name) > 0) : DIRT
+    const material = any ? PUT_FIRST.find(name => held(name) > 0) : DIRT
     const have = () => (getInventory()?.items ?? []).filter(item => item?.name === material && item.count > 0)
     let item = have().find(stack => stack.slot <= 8)
     if (!item && have().length) { try { await operations.inventory.equip(have()[0].slot) } catch { return false } item = have().find(stack => stack.slot <= 8) }
@@ -412,7 +416,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   async function bridge (cell, from) {
     const solid = () => { const found = block(cell.x, cell.y, cell.z); return found?.known === true && found.boundingBox === 'block' }
     if (solid()) return true
-    const material = FILL.find(name => held(name) > 0)
+    const material = PUT_FIRST.find(name => held(name) > 0)
     const have = () => (getInventory()?.items ?? []).filter(item => item?.name === material && item.count > 0)
     let item = have().find(stack => stack.slot <= 8)
     if (!item && have().length) { try { await operations.inventory.equip(have()[0].slot) } catch (error) { return refused(error) } item = have().find(stack => stack.slot <= 8) }

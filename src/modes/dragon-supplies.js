@@ -966,6 +966,14 @@ function createDragonSupplies (ctx) {
       }
     }
     if (leaving) {
+      // The cobblestone of a stay (nether/trip-cobble.js, else the kept 24) goes in on a way back in too, not waited on
+      // past TOPUP_STALL_MS: live 2026-12-11 16:19:21 JST the Bot went back in for pickaxes only with cobblestone 0,
+      // where every climb of the hunt and every stone pickaxe of the tunnel needs it.
+      const cobbleWant = require('./nether/trip-cobble').enough(ctx.memory?.nether) ?? require('./nether/tunnel-picks').COBBLE_KEEP
+      if (kind === 'nether' && held('cobblestone') < cobbleWant && !toppingStalled('leave_cobble', held('cobblestone'))) {
+        saidOnce(`丸石が ${held('cobblestone')} 個のため、入り直す前に ${cobbleWant} 個まで用意します。`)
+        return { ...await acquire('cobblestone', cobbleWant), done: false }
+      }
       if (held('food') >= NETHER_FOOD_MIN) return done('出発を決めた装備のまま、ネザーゲートへ向かいます。')
       kitCommit.release(ctx.shared)
       ctx.log?.(`プレイヤーモード: ゲートへ向かう途中で食料が ${held('food')} 個（${NETHER_FOOD_MIN} 個未満）になったため、ネザー用の装備をそろえ直します`)

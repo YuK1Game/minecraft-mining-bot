@@ -295,3 +295,10 @@ test('no climb on the cobblestone kept for the way back', async () => {
   items[0].count = 30
   assert.match((await s.run(1000 + 3 * WAIT_MS + NOTE_MS)).reason, /上ります/)
 })
+
+test('a climb is made on netherrack when enough is carried', async () => {
+  const s = scene({ actors: [enderman(1935.5, 82, 1815.5)] })
+  s.ctx.runtime.inventory = () => ({ known: true, items: [{ name: 'minecraft:netherrack', count: 64, slot: 0 }] })
+  await wait(s, 1000, WAIT_MS)
+  assert.match((await s.run(1000 + 3 * WAIT_MS)).reason, /上ります/)
+})

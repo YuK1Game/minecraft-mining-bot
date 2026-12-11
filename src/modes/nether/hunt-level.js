@@ -38,6 +38,7 @@ const LEVEL_M = 8 // on its level and this near on the flat counts as there
 const MOVES = 6
 const REST_MS = 5 * 60000
 const CLIMB_FREE = 2 // levels up a move may go with the cobblestone kept for the way back
+const CLIMB_BLOCKS = 32 // netherrack (or dirt) enough for a climb without cobblestone
 
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -145,8 +146,11 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   // A climb is stacked on cobblestone: the cobblestone the way back needs (tunnel-picks.js COBBLE_KEEP) is not spent
   // on it. Live 2026-12-11 15:24-15:38 JST the climbs took cobblestone 23 → 0, and at 15:40 the tunnel home stood
   // with no pickaxe and nothing to make one of.
-  const cobble = (ctx.runtime?.inventory?.()?.items ?? []).reduce((sum, row) => sum + (row?.name === 'minecraft:cobblestone' && row.count > 0 ? row.count : 0), 0)
-  const climbs = to => to.y <= at.y + CLIMB_FREE || cobble >= require('./tunnel-picks').COBBLE_KEEP
+  // Netherrack is put down first (player-scaffold-ports.js PUT_FIRST): with enough of it the climb spends none.
+  const bag = ctx.runtime?.inventory?.()?.items ?? []
+  const carried = test => bag.reduce((sum, row) => sum + (test.test(row?.name ?? '') && row.count > 0 ? row.count : 0), 0)
+  const cobble = carried(/^minecraft:cobblestone$/), rack = carried(/^minecraft:(?:netherrack|dirt|cobbled_deepslate)$/)
+  const climbs = to => to.y <= at.y + CLIMB_FREE || rack >= CLIMB_BLOCKS || cobble >= require('./tunnel-picks').COBBLE_KEEP
   // Endermen that walk within WALK_M of the Bot on another level cannot come to it, however often they are looked
   // at (they walk to their target from there, and do not climb): live 10:41-10:46 JST, 「いちばん近い個体 10m・
   // 高さの差 -9」 on thirteen lines running, eight looks, none came. With NEAR_SEEN sightings of one such level the

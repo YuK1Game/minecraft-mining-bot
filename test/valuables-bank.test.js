@@ -54,11 +54,25 @@ test('before a nether trip each valuable carried goes into the home chest, and t
 test('a stash that does not come in time is let go for a while', async () => {
   const s = scene([['ender_pearl', 3]])
   const n = {}
-  const approach = async () => false
+  let there = false
+  const approach = async () => there
   assert.match((await bank.stash(s.ctx, n, chest, { pending, now: 1000, approach })).reason, /預けに戻ります/)
-  assert.equal(await bank.stash(s.ctx, n, chest, { pending, now: 1000 + bank.STASH_MS + 1, approach }), null)
-  assert.equal(await bank.stash(s.ctx, n, chest, { pending, now: 1000 + bank.STASH_MS + 60000, approach }), null)
-  assert.match(s.said.join('\n'), /持ったまま進みます/)
+  // The walk is no part of the stash's time.
+  assert.match((await bank.stash(s.ctx, n, chest, { pending, now: 1000 + bank.STASH_MS + 1, approach })).reason, /預けに戻ります/)
+  there = true
+  s.ctx.supplies.store = async () => ({ done: false, reason: 'the chest does not answer' })
+  const at = 1000 + bank.STASH_MS + 2
+  assert.match((await bank.stash(s.ctx, n, chest, { pending, now: at, approach })).reason, /does not answer/)
+  assert.match((await bank.stash(s.ctx, n, chest, { pending, now: at + bank.STASH_MS, approach })).reason, /does not answer/)
+  assert.equal(await bank.stash(s.ctx, n, chest, { pending, now: at + bank.STASH_MS + 1, approach }), null)
+  assert.equal(await bank.stash(s.ctx, n, chest, { pending, now: at + bank.STASH_MS + 60000, approach }), null)
+  assert.match(s.said.join('\n'), /4 分預けられなかったため、持ったまま進みます/)
+  // A walk that never gets there is let go too.
+  const m = {}
+  there = false
+  await bank.stash(s.ctx, m, chest, { pending, now: 1000, approach })
+  assert.equal(await bank.stash(s.ctx, m, chest, { pending, now: 1000 + bank.WALK_MS + 1, approach }), null)
+  assert.match(s.said.at(-1), /15 分歩いても預けられなかった/)
 })
 
 test('before the eyes are made what waits at home is taken back', async () => {

@@ -16,6 +16,7 @@ const VALUABLES = ['ender_pearl', 'ender_eye', 'blaze_powder', 'blaze_rod']
 const STASH_MS = 4 * 60000
 const SKIP_MS = 30 * 60000
 const FETCH_MS = 6 * 60000
+const WALK_MS = 15 * 60000
 
 const full = name => name.startsWith('minecraft:') ? name : 'minecraft:' + name
 const bare = name => String(name).replace(/^minecraft:/, '')
@@ -66,17 +67,21 @@ async function stash (ctx, n, near, { pending, now = Date.now(), approach = null
   const name = VALUABLES.find(item => carried(ctx, item) > 0)
   if (!name) { delete n.stash; return null }
   if ((n.stashSkipUntil ?? 0) > now || typeof ctx.supplies?.store !== 'function') return null
-  const state = n.stash ??= { since: now, said: [], chest: chestFor(ctx.shared, near) }
+  const state = n.stash ??= { walkSince: now, said: [], chest: chestFor(ctx.shared, near) }
   const chest = state.chest ?? near
   if (!chest) return null
-  if (now - state.since > STASH_MS) {
+  // The walk home has its own box; the stash's is counted from the chest. Live 2026-12-11 16:19:00 JST the pearls went
+  // in and the blaze powder was given up the same second: the four minutes had gone on the walk from the gate.
+  const over = state.since != null ? now - state.since > STASH_MS && `${STASH_MS / 60000} 分` : now - (state.walkSince ?? now) > WALK_MS && `${WALK_MS / 60000} 分歩いても`
+  if (over) {
     delete n.stash
     n.stashSkipUntil = now + SKIP_MS
-    ctx.log?.(`プレイヤーモード: ${name} などを本拠点のチェストへ ${STASH_MS / 60000} 分預けられなかったため、持ったまま進みます`)
+    ctx.log?.(`プレイヤーモード: ${name} などを本拠点のチェストへ ${over}預けられなかったため、持ったまま進みます`)
     return null
   }
   const reach = approach ?? require('./dragon-early-home').approachHome
   if (!await reach(ctx, chest)) return pending('ネザーで失わないよう、パールとブレイズの品を本拠点のチェストへ預けに戻ります')
+  state.since ??= now
   if (!state.said.includes(name)) {
     state.said.push(name)
     ctx.log?.(`プレイヤーモード: ネザーへ出る前に、${name} ${carried(ctx, name)} 個を本拠点のチェスト（${chest.x}, ${chest.y}, ${chest.z}）へ預けます`)
@@ -101,4 +106,4 @@ async function fetch (ctx, state, { acquire, now = Date.now() }) {
   return out?.done ? { done: false, phase: 'working', reason: `${name} を本拠点のチェストから取り出しました` } : out
 }
 
-module.exports = { VALUABLES, STASH_MS, SKIP_MS, FETCH_MS, stashed, stash, fetch, inChest, chestFor }
+module.exports = { VALUABLES, STASH_MS, SKIP_MS, FETCH_MS, WALK_MS, stashed, stash, fetch, inChest, chestFor }
