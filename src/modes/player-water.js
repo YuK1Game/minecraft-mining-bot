@@ -161,10 +161,17 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     const beside = urgent && !besideTried ? openColumnBeside(getBlock, feet) : null
     if (beside) {
       log(`プレイヤーモード: 真上がふさがれた水の中のため、上の開いた横の列 (${Math.floor(beside.x)}, ${beside.y}, ${Math.floor(beside.z)}) へ移ります`)
-      try { start(beside, { allowWater: true, allowLowHealth: true, maxDistance: 4 }) } catch { /* The exit below is tried all the same. */ }
-      await sleep(300)
-      for (let i = 0; i < 20 && moving() && !disposed(); i++) await sleep(200)
-      if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
+      // The swim (waterExit: the ordinary walk refuses a start with no footing, and its strict guard stops in water near a
+      // threat). Its arrival is 0.7 m short of the target, still half under the lid: again until within 0.3 m (an offline
+      // run on the 22:31 terrain stood free of the lid after the second swim, 25 ticks, and an exit was ready from there).
+      for (let swim = 0; swim < 3; swim++) {
+        const here = getPosition()
+        if (!finite(here) || Math.hypot(here.x - beside.x, here.z - beside.z) <= 0.3) break
+        try { start(beside, { allowWater: true, allowLowHealth: true, waterExit: true, maxDistance: 4 }) } catch { break }
+        await sleep(300)
+        for (let i = 0; i < 20 && moving() && !disposed(); i++) await sleep(200)
+        if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
+      }
       return exit(aborted, { urgent, besideTried: true })
     }
     if (!urgent && lastExitFail && now() - lastExitFail.at < EXIT_RETRY_MS &&

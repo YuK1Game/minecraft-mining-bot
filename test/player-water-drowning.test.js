@@ -68,11 +68,11 @@ test('under a lid the open column beside is swum to first', async () => {
   const water = createPlayerWater({
     getMode: () => 'player', shared: { playerWanted: true }, log: text => logs.push(text), getBlock: lidded, getPosition: () => feet,
     agent: { objective: {}, start: async () => {}, stop () {}, settled: () => true },
-    start: target => { starts.push(target) }, moving: () => false, getBreath: () => ({ current: 20, maximum: 300 }),
+    start: (target, options) => { starts.push(target); if (starts.length <= 3) assert.equal(options.waterExit, true) }, moving: () => false, getBreath: () => ({ current: 20, maximum: 300 }),
     now: () => time, sleep: async ms => { time += ms }
   })
   assert.equal(water.drowning(), true)
   await water.runStep()
-  assert.deepEqual(starts[0], { x: 1.5, y: 73, z: 0.5 })
+  assert.deepEqual(starts.slice(0, 3), [{ x: 1.5, y: 73, z: 0.5 }, { x: 1.5, y: 73, z: 0.5 }, { x: 1.5, y: 73, z: 0.5 }], 'swum again while short of the column (the feet here never move)')
   assert.match(logs.join('\n'), /真上がふさがれた水の中のため/)
 })
