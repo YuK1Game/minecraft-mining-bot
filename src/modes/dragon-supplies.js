@@ -823,7 +823,7 @@ function createDragonSupplies (ctx) {
   // JST, 「gravel は過去の採掘場 (15282, 11543)…に 2 個あるため、取りに下ります（持ち物 0、必要 16）」).
   const arrowStock = () => stored('feather') > 0 && (stored('flint') > 0 || held('gravel') > 0 || stored('gravel') >= SIFT_GRAVEL)
   const TOPUP_STALL_MS = 10 * 60 * 1000
-  const FOOD_FIRST = 6 // food carried before any walk for a kit (prepare)
+  const FOOD_FIRST = 4 // food carried before any walk for a kit (prepare)
   // A count that has not risen for TOPUP_STALL_MS is skipped for TOPUP_SKIP_MS, then tried again from a fresh start.
   const TOPUP_SKIP_MS = 30 * 60 * 1000
   // Counted as the kit's own time on the line, a look at a time (supply-stall-watch.js).
@@ -839,8 +839,11 @@ function createDragonSupplies (ctx) {
     // Something to eat before any walk for the kit: live 2026-12-11 19:05 JST the End kit went out for raw iron with
     // food 0 and the diamond chestplate alone, and two skeletons and a creeper took the Bot to 8.65 35 m from home;
     // 「food 0/1」 was asked only after the hits. Not waited on past TOPUP_STALL_MS of its own.
-    if (runtime.raw()?.dimension === 'overworld' && held('food') < FOOD_FIRST && !toppingStalled('food_first', held('food'), { budget: true })) {
-      saidOnce(`食べ物が ${held('food')} 個のため、装備を集めに出る前に ${FOOD_FIRST} 個まで用意します。`)
+    // Apples, carrots and the like carried count here (food-stock.js SNACKS): live 2026-12-11 19:29:36 JST, with the
+    // home's apples taken, the rule went out for logs to cook with.
+    const eats = held('food') + require('./food-stock').SNACKS.reduce((sum, name) => sum + held(name), 0)
+    if (runtime.raw()?.dimension === 'overworld' && eats < FOOD_FIRST && !toppingStalled('food_first', eats, { budget: true })) {
+      saidOnce(`食べ物が ${eats} 個のため、装備を集めに出る前に ${FOOD_FIRST} 個まで用意します。`)
       return { ...await acquire('food', FOOD_FIRST), done: false }
     }
     // Consumables of a kit that was once complete are topped up only below three quarters: arrows spent on a zombie
