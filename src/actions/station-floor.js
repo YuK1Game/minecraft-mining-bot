@@ -18,7 +18,13 @@ const FLOOR = new RegExp('^minecraft:(?:' + [
   '(?:[a-z_]+_)?leaves2?', 'azalea_leaves_flowered', '[a-z_]+_log', '[a-z_]+_wood', '(?:crimson|warped)_(?:stem|hyphae|nylium)',
   'netherrack', 'basalt', 'smooth_basalt', 'blackstone', 'nether_brick', 'nether_bricks', 'red_nether_brick', 'soul_soil',
   'obsidian', 'crying_obsidian', 'end_stone', 'sandstone', 'red_sandstone', 'mossy_cobblestone', 'stone_bricks', 'stonebrick',
-  'podzol', 'mycelium', 'mud', 'packed_mud', 'terracotta', 'hardened_clay'
+  'podzol', 'mycelium', 'mud', 'packed_mud', 'terracotta', 'hardened_clay',
+  // A bastion's walls and floors, and the nether's other full blocks: live 2026-12-11 10:58:38 and 10:59:10 JST at a
+  // bastion's polished blackstone bricks near (2005, 78, 1838), out of pickaxes with sticks, 35 cobblestone and two
+  // tables in the bag, 「作業台を置ける場所がありません（空いたマス 8・掘れる壁 0・設置先の下に安全な通常の地面ブロックが必要です。）」.
+  '(?:cracked_|chiseled_)?polished_blackstone(?:_bricks)?', 'gilded_blackstone', 'polished_basalt', '(?:nether|warped)_wart_block',
+  'quartz_block', 'smooth_quartz', 'glowstone', 'shroomlight', 'cracked_nether_bricks', 'chiseled_nether_bricks',
+  '(?:cobbled_|polished_|chiseled_)?deepslate', 'deepslate_(?:bricks|tiles)', 'cracked_deepslate_(?:bricks|tiles)', 'tuff', 'calcite'
 ].join('|') + ')$')
 const HAZARD = /(?:water|lava|sand$|gravel$|concrete_powder$|anvil$|scaffolding)/
 

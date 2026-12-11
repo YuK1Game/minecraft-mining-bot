@@ -31,7 +31,7 @@ function fixture () {
 test('a crafting table and a furnace go on leaves, logs, obsidian and the nether\'s rock; other blocks keep the ordinary ground', () => {
   const f = fixture()
   const ready = slot => f.interactions.previewPlace({ position: f.target, slot }).ready
-  for (const name of ['oak_leaves', 'azalea_leaves_flowered', 'oak_log', 'obsidian', 'netherrack', 'basalt', 'blackstone', 'nether_brick', 'warped_nylium']) {
+  for (const name of ['oak_leaves', 'azalea_leaves_flowered', 'oak_log', 'obsidian', 'netherrack', 'basalt', 'blackstone', 'nether_brick', 'warped_nylium', 'polished_blackstone_bricks', 'cracked_polished_blackstone_bricks', 'gilded_blackstone', 'deepslate_tiles']) {
     f.setBlock(f.floor, name)
     assert.equal(ready(0), true, 'table on ' + name)
     assert.equal(ready(1), true, 'furnace on ' + name)
