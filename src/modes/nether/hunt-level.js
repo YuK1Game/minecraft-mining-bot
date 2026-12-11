@@ -37,6 +37,7 @@ const AT_M = 4
 const LEVEL_M = 8 // on its level and this near on the flat counts as there
 const MOVES = 6
 const REST_MS = 5 * 60000
+const CLIMB_FREE = 2 // levels up a move may go with the cobblestone kept for the way back
 
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -141,6 +142,11 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   }
   const moves = level.moves ?? 0
   const free = !(level.restUntil > now) && moves < MOVES
+  // A climb is stacked on cobblestone: the cobblestone the way back needs (tunnel-picks.js COBBLE_KEEP) is not spent
+  // on it. Live 2026-12-11 15:24-15:38 JST the climbs took cobblestone 23 → 0, and at 15:40 the tunnel home stood
+  // with no pickaxe and nothing to make one of.
+  const cobble = (ctx.runtime?.inventory?.()?.items ?? []).reduce((sum, row) => sum + (row?.name === 'minecraft:cobblestone' && row.count > 0 ? row.count : 0), 0)
+  const climbs = to => to.y <= at.y + CLIMB_FREE || cobble >= require('./tunnel-picks').COBBLE_KEEP
   // Endermen that walk within WALK_M of the Bot on another level cannot come to it, however often they are looked
   // at (they walk to their target from there, and do not climb): live 10:41-10:46 JST, 「いちばん近い個体 10m・
   // 高さの差 -9」 on thirteen lines running, eight looks, none came. With NEAR_SEEN sightings of one such level the
@@ -150,7 +156,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   // 2026-12-11 11:29:14 JST, golden boots only, this rule took it down to Y40 where no wall was within 10 m.
   if (free && !hunt.bare && now - (level.movedAt ?? level.since) >= WAIT_MS * (moves + 1)) {
     const floor = best(list.filter(o => flat(o, at) <= WALK_M), at, NEAR_SEEN)
-    if (floor && !herdNear(ctx, floor)) {
+    if (floor && !herdNear(ctx, floor) && climbs(floor)) {
       level.to = { x: floor.x, y: floor.y, z: floor.z }
       level.movedAt = now
       require('./pearl-post').leave(n)
@@ -190,7 +196,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、ここ（足 ${text(at)}）からは${list.length ? `エンダーマンが ${list.length} 回しか見えません` : 'エンダーマンが 1 体も見えません'}。${where}（${text(level.to)}）へ戻ります（この場所で ${moves + 1} 回目）`)
     return pending(`${where}（${text(level.to)}）へ戻ります`)
   }
-  if (!free || hunt.bare || herdNear(ctx, seen)) return null
+  if (!free || hunt.bare || herdNear(ctx, seen) || !climbs(seen)) return null
   level.to = { x: seen.x, y: seen.y, z: seen.z }
   require('./pearl-post').leave(n)
   ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、同じ高さにエンダーマンが来ません（足 ${text(at)}）。この ${Math.round(SEEN_MS / 60000)} 分でいちばん多く見えた高さ（${text(level.to)}・${Math.abs(seen.y - at.y)} 段${seen.y < at.y ? '下' : '上'}・見えた回数 ${seen.count}/${list.length}）へ${seen.y < at.y ? '下り' : '上り'}ます（この場所で ${moves + 1}/${MOVES} 回目）`)

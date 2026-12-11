@@ -284,3 +284,14 @@ test('the hold for one near on the Bot\'s level has an end', async () => {
   await s.run(t0 + 170000 + WAIT_MS + 1000)
   assert.notEqual(s.hunt.level.to, undefined)
 })
+
+test('no climb on the cobblestone kept for the way back', async () => {
+  const s = scene({ actors: [enderman(1935.5, 82, 1815.5)] })
+  const items = [{ name: 'minecraft:cobblestone', count: 10, slot: 0 }]
+  s.ctx.runtime.inventory = () => ({ known: true, items })
+  assert.equal(await wait(s, 1000, WAIT_MS), null)
+  assert.equal(await s.run(1000 + 3 * WAIT_MS), null)
+  assert.equal(s.hunt.level.to, undefined)
+  items[0].count = 30
+  assert.match((await s.run(1000 + 3 * WAIT_MS + NOTE_MS)).reason, /上ります/)
+})

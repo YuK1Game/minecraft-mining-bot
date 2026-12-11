@@ -7,7 +7,7 @@
 const assert = require('node:assert/strict')
 
 const full = name => 'minecraft:' + name
-const TOOLS = { stone_pickaxe: { parts: [['cobblestone', 3], ['stick', 2]], uses: 131 }, stone_sword: { parts: [['cobblestone', 2], ['stick', 1]], uses: 131 } }
+const TOOLS = { stone_pickaxe: { parts: [['cobblestone', 3], ['stick', 2]], uses: 131 }, wooden_pickaxe: { parts: [[/_planks$/, 3], ['stick', 2]], uses: 59 }, stone_sword: { parts: [['cobblestone', 2], ['stick', 1]], uses: 131 } }
 
 function attachBench (w, items, { craftFails = false } = {}) {
   const take = (name, n) => { for (const row of items) { if (!(name instanceof RegExp ? name.test(row.name) : row.name === full(name)) || !row.count) continue; const part = Math.min(n, row.count); row.count -= part; n -= part } if (n) throw new Error('材料が不足しています: ' + name) }

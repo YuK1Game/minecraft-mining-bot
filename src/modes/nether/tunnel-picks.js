@@ -27,7 +27,7 @@ const IDLE_LOOKS = 8 // looks in a row with no pickaxe more: the sticks, the tab
 const REST_MS = 10 * 60000
 const PREMIUM = /^minecraft:(?:diamond|netherite)_pickaxe$/
 const count = (items, test) => items.reduce((n, item) => n + (item?.count > 0 && test(item.name ?? '') ? item.count : 0), 0)
-const stonePicks = items => count(items, name => name === 'minecraft:stone_pickaxe')
+const stonePicks = (items, kind = 'stone_pickaxe') => count(items, name => name === 'minecraft:' + kind)
 
 // The uses the hands have for rock (dig-tool.js): every pickaxe's, a diamond or netherite one's above its kept ones.
 // Infinity while a pickaxe's wear is not received: nothing is decided on it.
@@ -46,12 +46,30 @@ function rockUses (items) {
 // Logs count: back from the gate with eight oak logs of the tree felled there for one pickaxe, the Bot carried the
 // wood of sixty more and the tunnel counted the two sticks left over (live 2026-12-10 03:17 JST).
 function canMake (items, { table = false } = {}) {
-  let planks = count(items, name => /_planks$/.test(name)) + 4 * count(items, name => /_(?:log|stem)$/.test(name) && !/^minecraft:stripped_/.test(name))
-  if (!table && count(items, name => name === 'minecraft:crafting_table') < 1) planks -= 4
+  const planks = plankCount(items, table)
   if (planks < 0) return 0
   const sticks = count(items, name => name === 'minecraft:stick') + Math.floor(planks / 2) * 4
   const cobble = count(items, name => name === 'minecraft:cobblestone') - COBBLE_KEEP
   return Math.max(0, Math.min(Math.floor(cobble / 3), Math.floor(sticks / 2), MAKE_MAX))
+}
+function plankCount (items, table) {
+  let planks = count(items, name => /_planks$/.test(name)) + 4 * count(items, name => /_(?:log|stem)$/.test(name) && !/^minecraft:stripped_/.test(name))
+  if (!table && count(items, name => name === 'minecraft:crafting_table') < 1) planks -= 4
+  return planks
+}
+
+// With no cobblestone to spare, wooden pickaxes (59 uses; a pickaxe of any kind digs netherrack): three planks and
+// two sticks each. Live 2026-12-11 15:40:54 JST the last stone pickaxe broke in the tunnel home with cobblestone 0,
+// six logs, three planks and two tables in the bag, and every dig was refused.
+function canMakeWood (items, { table = false } = {}) {
+  let planks = plankCount(items, table)
+  let sticks = count(items, name => name === 'minecraft:stick'), made = 0
+  while (made < MAKE_MAX) {
+    if (sticks < 2) { if (planks < 2) break; planks -= 2; sticks += 4 }
+    if (planks < 3) break
+    planks -= 3; sticks -= 2; made++
+  }
+  return made
 }
 
 // A crafting table standing within three cells of the feet (the one this making put down).
@@ -64,13 +82,13 @@ function tableNear (ctx) {
 }
 
 async function finish (ctx, state, pending) {
-  const made = state.made ?? 0
-  delete state.making; delete state.idle
+  const made = state.made ?? 0, label = state.kind === 'wooden_pickaxe' ? '木' : '石'
+  delete state.making; delete state.idle; delete state.kind
   let back = null
   try { back = await ctx.operations?.playerWorkstations?.recoverNearby?.({ tablesOnly: true }) } catch { back = null }
   const kept = Array.isArray(back) && back.some(result => result?.phase === 'completed')
-  ctx.log?.(`プレイヤーモード: 地下通路の中で石のツルハシを ${made} 本作りました${kept ? '（作業台は持ち物に戻しました）' : ''}`)
-  return pending('石のツルハシを作り終えたため、地下通路へ戻ります')
+  ctx.log?.(`プレイヤーモード: 地下通路の中で${label}のツルハシを ${made} 本作りました${kept ? '（作業台は持ち物に戻しました）' : ''}`)
+  return pending(`${label}のツルハシを作り終えたため、地下通路へ戻ります`)
 }
 
 // plan: the tunnel's plan (its `pickMake` keeps the state). toOpen: the cells the tunnel still has to open.
@@ -80,25 +98,29 @@ async function makePicks (ctx, plan, { toOpen = 0, pending, now = Date.now() } =
   if (!plan || !Array.isArray(items) || typeof ctx.supplies?.acquire !== 'function') return null
   const state = plan.pickMake ??= {}
   if (now < (state.restUntil ?? 0)) return null
-  const uses = rockUses(items), can = canMake(items, { table: tableNear(ctx) }), carried = stonePicks(items)
+  const table = tableNear(ctx), stone = canMake(items, { table })
+  const kind = state.making ? state.kind ?? 'stone_pickaxe' : stone >= 1 ? 'stone_pickaxe' : 'wooden_pickaxe'
+  const uses = rockUses(items), can = kind === 'stone_pickaxe' ? stone : canMakeWood(items, { table }), carried = stonePicks(items, kind)
   if (!state.making) {
     if (uses > LOW_USES || can < 1) return null
-    Object.assign(state, { making: true, made: 0, idle: 0 })
-    ctx.log?.(`プレイヤーモード: 岩に使えるツルハシの残りが ${uses} 回のため、持っている丸石と棒で石のツルハシをここで作ります（${can} 本まで・地下通路の残り約 ${Math.round(toOpen)} マス）`)
+    Object.assign(state, { making: true, made: 0, idle: 0, kind })
+    ctx.log?.(kind === 'stone_pickaxe'
+      ? `プレイヤーモード: 岩に使えるツルハシの残りが ${uses} 回のため、持っている丸石と棒で石のツルハシをここで作ります（${can} 本まで・地下通路の残り約 ${Math.round(toOpen)} マス）`
+      : `プレイヤーモード: 岩に使えるツルハシの残りが ${uses} 回で丸石が足りないため、持っている木で木のツルハシをここで作ります（${can} 本まで・地下通路の残り約 ${Math.round(toOpen)} マス）`)
   }
   if (uses >= toOpen + SPARE || can < 1 || state.made >= MAKE_MAX) return finish(ctx, state, pending)
   const dug = new Set(Array.isArray(plan.dug) ? plan.dug : [])
   let got = null
   ctx.stationKeepOut = cell => dug.has(`${cell.x},${cell.y},${cell.z}`)
-  try { got = await ctx.supplies.acquire('stone_pickaxe', carried + 1) } finally { delete ctx.stationKeepOut }
+  try { got = await ctx.supplies.acquire(kind, carried + 1) } finally { delete ctx.stationKeepOut }
   const after = ctx.runtime.inventory()?.items
-  if (Array.isArray(after) && stonePicks(after) > carried) { state.made++; state.idle = 0 } else if (++state.idle >= IDLE_LOOKS) {
+  if (Array.isArray(after) && stonePicks(after, kind) > carried) { state.made++; state.idle = 0 } else if (++state.idle >= IDLE_LOOKS) {
     state.restUntil = now + REST_MS
-    ctx.log?.(`プレイヤーモード: 地下通路の中で石のツルハシを作れませんでした（${String(got?.reason ?? '理由不明').slice(0, 80)}）。${Math.round(REST_MS / 60000)} 分はここでは作りません`)
+    ctx.log?.(`プレイヤーモード: 地下通路の中で${kind === 'wooden_pickaxe' ? '木' : '石'}のツルハシを作れませんでした（${String(got?.reason ?? '理由不明').slice(0, 80)}）。${Math.round(REST_MS / 60000)} 分はここでは作りません`)
     await finish(ctx, state, pending)
     return null
   }
-  return pending(`地下通路の中で石のツルハシを作っています（${state.made} 本・${String(got?.reason ?? '').slice(0, 60)}）`)
+  return pending(`地下通路の中で${kind === 'wooden_pickaxe' ? '木' : '石'}のツルハシを作っています（${state.made} 本・${String(got?.reason ?? '').slice(0, 60)}）`)
 }
 
-module.exports = { makePicks, rockUses, canMake, tableNear, stonePicks, LOW_USES, COBBLE_KEEP, MAKE_MAX, SPARE, IDLE_LOOKS, REST_MS }
+module.exports = { makePicks, rockUses, canMake, canMakeWood, tableNear, stonePicks, LOW_USES, COBBLE_KEEP, MAKE_MAX, SPARE, IDLE_LOOKS, REST_MS }

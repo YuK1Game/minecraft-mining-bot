@@ -127,3 +127,21 @@ test('with pickaxes left, a part missing or no supplies nothing is begun; a craf
   assert.equal(await makePicks(w.ctx, plan, { toOpen: 72, pending, now: w.at + REST_MS - 60000 }), null)
   assert.notEqual(await makePicks(w.ctx, plan, { toOpen: 72, pending, now: w.at + REST_MS + 1 }), null)
 })
+
+test('with no cobblestone to spare wooden pickaxes are made from the wood carried', async () => {
+  const { canMakeWood } = require('../src/modes/nether/tunnel-picks')
+  // Live 2026-12-11 15:40:54 JST: the last stone pickaxe gone on the way home, cobblestone 0.
+  const bag = [pick(0, 'stone', 2), { name: full('stick'), count: 1 }, { name: full('oak_log'), count: 1 }, { name: full('oak_planks'), count: 3 },
+    { name: full('crafting_table'), count: 2 }, { name: full('netherrack'), count: 64 }]
+  assert.equal(canMake(bag), 0)
+  assert.equal(canMakeWood(bag), 1, 'seven planks and a stick: one pickaxe and the planks of the sticks')
+  assert.equal(canMakeWood([{ name: full('crafting_table'), count: 1 }, { name: full('acacia_log'), count: 6 }]), MAKE_MAX)
+  const w = tunnel(bag)
+  const plan = dugPlan()
+  const { looks } = await run(w, plan, 72)
+  const log = w.lines.join('\n')
+  assert.ok(looks < 40, log)
+  assert.deepEqual(w.crafted.filter(name => /pickaxe/.test(name)), [full('wooden_pickaxe')], log)
+  assert.match(log, /丸石が足りないため、持っている木で木のツルハシをここで作ります（1 本まで/)
+  assert.match(log, /地下通路の中で木のツルハシを 1 本作りました/)
+})
