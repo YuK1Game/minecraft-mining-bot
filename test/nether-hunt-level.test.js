@@ -247,3 +247,14 @@ test('at the end of the moves the way back to the stay\'s home is still made, wi
   await run(1000 + (MOVES + 1) * WAIT_MS)
   assert.deepEqual(s.hunt.level.to, home)
 })
+
+test('the moves spent and the wait at home over, the moves begin again', async () => {
+  const s = scene({ actors: [] })
+  const home = { x: 1929, y: 73, z: 1812 }
+  const run = now => step(s.ctx, s.n, s.cellNow(), s.hunt, { pending, now, home })
+  await run(1000)
+  s.hunt.level.moves = MOVES + 1
+  assert.equal(await run(1000 + (MOVES + 1) * WAIT_MS), null)
+  assert.equal(s.hunt.level.moves, 0)
+  assert.match(s.said.at(-1), /初めからやり直します/)
+})

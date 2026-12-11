@@ -157,6 +157,14 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   // 2026-12-11 13:43-13:52 JST the Bot stood at (1904, 69, 1813) with six moves made, one enderman seen in nine minutes,
   // no wall for a hole and the stay's end twenty minutes off.
   if (now - level.since < WAIT_MS * (Math.min(moves, MOVES) + 1) || level.restUntil > now) return null
+  // The moves spent and the wait at home over with nothing struck: a new round of moves. Live 2026-12-11 13:59-14:11
+  // JST the Bot stood at the home's hole with seven moves made and one enderman seen in thirty tallies.
+  if (moves >= MOVES && home && far(at, home) <= LEVEL_M) {
+    level.moves = 0
+    level.since = now
+    ctx.log?.(`プレイヤーモード: エンダーマンを待つ高さを ${moves} 回移り、戻った所（足 ${text(at)}）でも来ないため、高さを移るのを初めからやり直します`)
+    return null
+  }
   const seen = best(list, at)
   if (!seen) {
     // Nothing seen from here (live 10:30-10:33 JST: a hole in the caves at Y112, ten lines of 「エンダーマン 0 体」):
@@ -166,7 +174,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     level.to = { x: home.x, y: home.y, z: home.z }
     require('./pearl-post').leave(n)
     const where = hunt.homeIsKill ? 'エンダーマンを最後に倒した所' : '森を見渡せた地下通路の出口'
-    ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、ここ（足 ${text(at)}）からはエンダーマンが 1 体も見えません。${where}（${text(level.to)}）へ戻ります（この場所で ${moves + 1}/${MOVES} 回目）`)
+    ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、ここ（足 ${text(at)}）からは${list.length ? `エンダーマンが ${list.length} 回しか見えません` : 'エンダーマンが 1 体も見えません'}。${where}（${text(level.to)}）へ戻ります（この場所で ${moves + 1} 回目）`)
     return pending(`${where}（${text(level.to)}）へ戻ります`)
   }
   if (!free || hunt.bare || herdNear(ctx, seen)) return null
