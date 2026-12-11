@@ -970,7 +970,9 @@ function createDragonSupplies (ctx) {
       // past TOPUP_STALL_MS: live 2026-12-11 16:19:21 JST the Bot went back in for pickaxes only with cobblestone 0,
       // where every climb of the hunt and every stone pickaxe of the tunnel needs it.
       const cobbleWant = require('./nether/trip-cobble').enough(ctx.memory?.nether) ?? require('./nether/tunnel-picks').COBBLE_KEEP
-      if (kind === 'nether' && held('cobblestone') < cobbleWant && !toppingStalled('leave_cobble', held('cobblestone'))) {
+      // Half is enough to go, and the ten minutes are the whole time (`budget`): live 2026-12-11 16:33-16:47 JST it went
+      // to the old mine and home for four, 14 of 29 after a quarter of an hour.
+      if (kind === 'nether' && held('cobblestone') < Math.ceil(cobbleWant / 2) && !toppingStalled('leave_cobble', held('cobblestone'), { budget: true })) {
         saidOnce(`丸石が ${held('cobblestone')} 個のため、入り直す前に ${cobbleWant} 個まで用意します。`)
         return { ...await acquire('cobblestone', cobbleWant), done: false }
       }
