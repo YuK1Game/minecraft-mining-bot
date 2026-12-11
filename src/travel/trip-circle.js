@@ -29,6 +29,8 @@ function createTripCircle ({ again = AGAIN, keep = KEEP, rounds = ROUNDS, closer
       return times
     },
     round: times => times >= again,
+    // Whether walks have already gone round in this column (without counting one more arrival).
+    looped: feet => (ended.get(column(feet)) ?? 0) >= again,
     // One pass that went round, `remaining` metres from the destination. True when the trip has gone round
     // too often without coming nearer.
     spent (remaining) {

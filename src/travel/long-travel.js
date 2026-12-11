@@ -169,7 +169,14 @@ function createLongTravel ({ getState, chunkTravel, requestTerrain = null, findP
         // A yielded search may outlive its position, life or terrain. Re-enter
         // from fresh observations; old chunk candidates and digging must wait.
         if (planningChanged) { run.phase = 'waiting'; await timedSleep('waiting', pollMs); continue }
-        if (!point) say("歩ける中継点が見つかりません"); else {
+        // A relay point in a column where walks have already gone round is not walked to again: it leads straight back
+        // to the place the dig-and-stack way had just left, five times in 2.5 min (live 2026-12-11 14:26:36-14:29:03
+        // JST, (15366, 11529) ⇄ (15364, 80, 11523), 30 m from the old mine (15358, 11501)). The pass goes to the detour.
+        if (point && circle.looped(point)) {
+          last = { ok: false, code: 'POINT_LOOP' }
+          say(`中継点 (${Math.floor(point.x)}, ${Math.floor(point.z)}) は歩きが何度も戻った場所のため、歩かずにほかの道を試します`)
+          if (circle.spent(horizontal(feet, run.destination)) && stops()) throw fail('LONG_TRAVEL_NO_PROGRESS')
+        } else if (!point) say("歩ける中継点が見つかりません"); else {
           const tw = now()
           const result = await walkTo(point, { signal })
           via = 'point'

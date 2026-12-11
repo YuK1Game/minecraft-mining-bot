@@ -62,16 +62,20 @@ test('a detour that leaves no way on ends the trip with the reason after a few p
   const ended = await w.run()
   assert.equal(ended.phase, 'stopped')
   assert.equal(ended.reason, 'LONG_TRAVEL_NO_PROGRESS')
-  assert.equal(w.walks.length, 10, 'four walks to the first round, then six rounds')
+  // A relay point in a column already gone round is not walked to again (live 2026-12-11 14:26-14:29 JST): after the
+  // first round only the walk to the other column is made, then the rounds are passes without a walk.
+  assert.equal(w.walks.length, 6, 'five walks to the first round, one more to the column not yet round')
   assert.equal(w.detours.length, 5, 'asked after every round but the last')
 })
 
-test('walks that come back to the same column after every detour end the trip: six rounds no nearer', async () => {
+// Live 2026-12-11 14:26:36-14:29:03 JST, 30 m from the old mine (15358, 11501): after each dig-and-stack step to
+// (15364, 80, 11523) the relay walk led back to (15366, 11529), five times in 2.5 min. A relay point in a column where
+// walks have already gone round is not walked to; the detour goes on from where it ended, and the trip arrives.
+test('a relay point that leads back to a column gone round is not walked to: the detour goes on and the trip arrives', async () => {
   const w = plateau({ back: true })
   const ended = await w.run()
-  assert.equal(ended.phase, 'stopped')
-  assert.equal(ended.reason, 'LONG_TRAVEL_NO_PROGRESS')
-  assert.equal(w.detours.length, 5, 'the sixth round ends the trip before another detour')
+  assert.equal(ended.phase, 'arrived', w.logs.slice(-4).join(' / '))
+  assert.ok(w.logs.some(text => /中継点 \(\d+, \d+\) は歩きが何度も戻った場所のため、歩かずにほかの道を試します/.test(text)), w.logs.join('\n'))
 })
 
 test('without a detour (a trip outside play) the round is a failed pass like any other', async () => {
