@@ -11,23 +11,44 @@ const CLOSE_M = 4, SETTLE_TICKS = 15, STUCK_MS = 15000, AGAIN_MS = 30000, EXIT_R
 const finite = p => !!p && [p.x, p.y, p.z].every(Number.isFinite)
 const near = feet => ledge => Math.hypot(ledge.x - feet.x, ledge.z - feet.z) <= CLOSE_M
 const wet = (getBlock, feet) => finite(feet) && wetColumn(getBlock, feet) !== null
+// Out of breath with the head in water: the exit runs at once, past the 15 s stuck wait, the danger and the other
+// owners, and holds the input against the fight (control-owner.js; rule 2: combat takes only a hostile in contact).
+// A cobblestone lid over a water column in the base's dug ground drowned the Bot from 19.5 to none in 9 s while the
+// fight evaded a creeper 4.7 m off 50 times and the safety could not move in water (live 2026-12-11 22:31:44-22:31:53
+// JST, (15343, 73, 11521)). Below AIR_FRACTION of the breath bar.
+const AIR_FRACTION = 0.5, AIR_AGAIN_MS = 2000, AIR_HOLD_MS = 20000
+const WATER_NAME = /^minecraft:(?:flowing_)?water$/
 
-function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, start, moving, scope = () => null, why = () => null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
-  let busy = false, waitUntil = 0, since = null, anchor = null, said = -Infinity, lastExitFail = null
+function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, start, moving, getBreath = () => null, owner = null, stopWork = () => {}, scope = () => null, why = () => null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  let busy = false, airAt = -Infinity, waitUntil = 0, since = null, anchor = null, said = -Infinity, lastExitFail = null
   const tracker = createSupplyOutcomeTracker({ taskId: 'water', shared, scope, now })
   const R = tracker.result
   const live = () => !disposed() && normalizeMode(getMode()) === 'player' && shared.playerWanted === true
   const settle = async () => { for (let i = 0; i < 40 && agent.settled?.() === false && !disposed(); i++) await sleep(200) }
   const restart = async () => { for (let attempt = 0; attempt < 5 && live(); attempt++) { try { await agent.start({ ...agent.objective }); return } catch { await sleep(2000) } } }
 
+  // The head's cell is water and the breath bar, as received, is below AIR_FRACTION.
+  function drowning (feet = getPosition()) {
+    if (!finite(feet)) return false
+    let breath = null
+    try { breath = getBreath() } catch { return false }
+    if (!(Number.isFinite(breath?.current) && Number.isFinite(breath?.maximum) && breath.maximum > 0) || breath.current > breath.maximum * AIR_FRACTION) return false
+    const head = getBlock(Math.floor(feet.x), Math.floor(feet.y + 1.62), Math.floor(feet.z))
+    return head?.known !== false && WATER_NAME.test(String(head?.name ?? ''))
+  }
+
   async function runStep () {
     if (!live() || busy) return null
     const feet = getPosition()
     if (!wet(getBlock, feet)) { since = null; anchor = null; return null }
-    if (!anchor || Math.hypot(feet.x - anchor.x, feet.z - anchor.z) > MOVED_M) { anchor = { x: feet.x, z: feet.z }; since = now(); return null }
-    if (now() - since < STUCK_MS || now() < waitUntil || blocked()) return null
+    const urgent = drowning(feet)
+    if (!urgent) {
+      if (!anchor || Math.hypot(feet.x - anchor.x, feet.z - anchor.z) > MOVED_M) { anchor = { x: feet.x, z: feet.z }; since = now(); return null }
+      if (now() - since < STUCK_MS || now() < waitUntil || blocked()) return null
+    } else if (now() - airAt < AIR_AGAIN_MS) return null
+    if (urgent) airAt = now()
     const found = ledges(getBlock, feet)[0] ?? way(getBlock, feet)?.shore
-    waitUntil = now() + AGAIN_MS
+    if (!urgent) waitUntil = now() + AGAIN_MS
     const cellKey = `${Math.floor(feet.x / 4)},${Math.floor(feet.z / 4)}`
     if (!found) {
       none()
@@ -36,11 +57,13 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
       return outcome
     }
     busy = true
+    let lease = null, expeditionEnded = false
     try {
-      log(`プレイヤーモード: 水の中で止まっているため、岸 (${Math.floor(found.x)}, ${found.y}, ${Math.floor(found.z)}) へ上がります`)
+      if (urgent && owner) { const got = owner.acquire('air', { ms: AIR_HOLD_MS, armed: false }); lease = got.acquired ? got.lease : null }
+      log(urgent ? `プレイヤーモード: 頭が水の中で息が続かないため、戦いや作業より先に岸 (${Math.floor(found.x)}, ${found.y}, ${Math.floor(found.z)}) へ上がります` : `プレイヤーモード: 水の中で止まっているため、岸 (${Math.floor(found.x)}, ${found.y}, ${Math.floor(found.z)}) へ上がります`)
       agent.stop('水から上がります。')
-      await settle()
-      const out = await exit(() => !live())
+      if (urgent) { try { expeditionEnded = stopWork() === true } catch { /* The exit runs all the same. */ } } else await settle()
+      const out = await exit(() => !live(), { urgent })
       const outcome = out.ok
         ? R.completed('WATER_EXITED', { evidence: { shore: found } })
         : out.reason === 'INTERRUPTED'
@@ -49,8 +72,10 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
       tracker.record(outcome, { stage: 'exit', target: cellKey })
       return outcome
     } finally {
+      lease?.release()
       busy = false
-      await restart()
+      // The expedition starts its own step again; the autonomy is not started under it.
+      if (!expeditionEnded) await restart()
     }
   }
 
@@ -96,10 +121,10 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     return { ok: false, reason: 'SWIM_LIMIT' }
   }
 
-  async function exit (aborted = () => false) {
+  async function exit (aborted = () => false, { urgent = false } = {}) {
     const feet = getPosition()
     if (!wet(getBlock, feet)) { lastExitFail = null; return { ok: false, reason: 'NOT_IN_WATER' } }
-    if (lastExitFail && now() - lastExitFail.at < EXIT_RETRY_MS &&
+    if (!urgent && lastExitFail && now() - lastExitFail.at < EXIT_RETRY_MS &&
       Math.hypot(feet.x - lastExitFail.x, feet.z - lastExitFail.z) < MOVED_M &&
       Math.abs(feet.y - lastExitFail.y) < MOVED_M) {
       return { ok: false, reason: lastExitFail.reason }
@@ -149,6 +174,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     runStep,
     exit,
     needed: () => wet(getBlock, getPosition()),
+    drowning: () => drowning(),
     status: () => ({ active: busy, reason: busy ? '水から上がっています。' : null, lastOutcome: tracker.last() })
   }
 }

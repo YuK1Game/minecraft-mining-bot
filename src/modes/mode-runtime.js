@@ -327,6 +327,8 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   // Afloat and not moving: onto the nearest ledge with the water exit (player-water.js).
   const water = createPlayerWater({
     getMode: control.get, shared, log, disposed, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getPosition: () => hands.feet(),
+    // Out of breath the exit holds the input against the fight and ends the expedition's step (player-water.js AIR_FRACTION).
+    getBreath: () => runtime.raw()?.breath ?? null, owner, stopWork: () => { if (!expedition?.owns()) return false; cancelExpedition(); return true },
     agent: { objective: OBJECTIVE, start: options => agent.start(options), stop: reason => agent.stop(reason), settled: idle },
     start: (target, options) => operations.movement.start(target, options), moving: () => ['moving', 'settling'].includes(runtime.motion()?.phase),
     why: () => { const reason = runtime.motion()?.reason; return reason ? `${String(reason).slice(0, 80)}${/frame guard/.test(reason) && shared.waterGuardWhy ? ` [${shared.waterGuardWhy}${shared.waterGuardDetail ? ':' + shared.waterGuardDetail : ''}]` : ''}` : null },
@@ -509,6 +511,12 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   // The received world behind the server under the feet: the terrain there is asked for again
   // (live 2026-11-18 07:09-09:48 JST, movement/ground-refresh.js).
   const ground = createGroundRefresh({ getCorrection: () => shared.lastServerCorrection, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getDimension: () => runtime.raw().dimension, send: request => runtime.host().client.queue('subchunk_request', request), log })
+  // Out of breath with the head in water: the water exit is asked every half second, under the expedition too (the
+  // two-second tick below does not run while the expedition owns the play).
+  scheduler.every('player-air', 500, () => {
+    if (disposed() || shared.playerWanted !== true) return
+    try { if (water.drowning()) void water.runStep().catch(() => {}) } catch { /* The next tick looks again. */ }
+  }, { preventOverlap: false })
   // The shelter is checked every two seconds; a reloaded runtime's timer ends itself.
   scheduler.every('player-mode', 2000, () => {
     if (disposed()) { clearFastExpedition(); expedition.cancel(); scheduler.disposeAll(); return }
