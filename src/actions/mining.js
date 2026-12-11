@@ -310,7 +310,8 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       }
       return false
     })()
-    if (!slabFooting && !ladderStance && (Math.abs(feetY - Math.round(feetY)) > 0.05 || !support.known || AIR.has(blockName(support)) || HAZARDS.test(blockName(support)) && !fallingFooting)) {
+    const snowFooting = require('../movement/snow-stance').snowStance((x, y, z) => world.getBlock(x, y, z), feetY, state.position.x, state.position.z) != null
+    if (!slabFooting && !ladderStance && (Math.abs(feetY - Math.round(feetY)) > 0.05 && !snowFooting || !support.known || AIR.has(blockName(support)) || HAZARDS.test(blockName(support)) && !fallingFooting)) {
       throw new Error('通常の地面に静止していることを確認できません。')
     }
     const descent = target.accessPreparation === 'pillar_descent' || target.accessPreparation === 'shaft_descent'

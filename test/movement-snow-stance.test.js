@@ -1,0 +1,25 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { snowStance } = require('../src/movement/snow-stance')
+
+const world = cells => (x, y, z) => cells[`${x},${y},${z}`] ?? { name: 'air', known: true, boundingBox: 'empty' }
+const grass = { name: 'minecraft:grass_block', known: true, boundingBox: 'block' }
+const snow = { name: 'minecraft:snow_layer', known: true, boundingBox: 'empty' }
+
+// Live 2026-12-12 02:11:45 JST on: feet 65.125 on two snow layers over grass, every plan and dig refused.
+test('feet held 1/8 to 1/4 up by snow layers stand on the cell floor', () => {
+  const get = world({ '16771,64,12742': grass, '16771,65,12742': snow })
+  assert.equal(snowStance(get, 65.125, 16771.36, 12742.70), 65)
+  assert.equal(snowStance(get, 65.25, 16771.36, 12742.70), 65)
+})
+
+test('anything else is not a snow stance', () => {
+  const get = world({ '0,64,0': grass, '0,65,0': snow, '1,65,1': snow, '2,64,2': grass })
+  assert.equal(snowStance(get, 65, 0.5, 0.5), null, 'whole height')
+  assert.equal(snowStance(get, 65.5, 0.5, 0.5), null, 'a half height is a slab, not snow')
+  assert.equal(snowStance(get, 65.125, 1.5, 1.5), null, 'nothing solid under the snow')
+  assert.equal(snowStance(get, 65.125, 2.5, 2.5), null, 'no snow in the cell: airborne')
+  assert.equal(snowStance(world({ '0,64,0': grass, '0,65,0': { ...snow, known: false } }), 65.125, 0.5, 0.5), null, 'unreceived')
+})
