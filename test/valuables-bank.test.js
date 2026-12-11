@@ -153,3 +153,12 @@ test('in the nether with no count kept yet, the overworld home chests are read f
     assert.equal(s.ctx.memory.nether.stashSeen.blaze_powder, 14)
   } finally { fs.rmSync(file, { force: true }) }
 })
+
+test('no count is kept before the home chests are in the memory', () => {
+  const s = scene([])
+  s.seen.clear()
+  s.ctx.runtime.raw = () => ({ dimension: 'overworld' })
+  s.ctx.memory = { nether: {} }
+  assert.equal(bank.stashed(s.ctx, 'ender_pearl'), 0)
+  assert.equal(s.ctx.memory.nether.stashSeen, undefined)
+})

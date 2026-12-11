@@ -40,8 +40,10 @@ function stashed (ctx, name) {
     }
   }
   let count = 0
+  try { ctx.shared?.playerChestMemory?.ensure?.() } catch { /* read on the next look */ }
   try { count = require('./nether/tunnel-pick-budget').banked(ctx.shared, item, { home: true }) } catch { count = 0 }
-  if (record && dimension === 'overworld') (record.stashSeen ??= {})[item] = count
+  // Kept only once the home's chests are in the memory: live 2026-12-11 18:12:54 JST a 0 was kept before they loaded.
+  if (record && dimension === 'overworld' && homeKnown(ctx.shared)) (record.stashSeen ??= {})[item] = count
   return count
 }
 
@@ -49,6 +51,14 @@ function carried (ctx, name) {
   const inventory = ctx.runtime?.inventory?.()
   if (inventory?.known !== true) return 0
   return (inventory.items ?? []).reduce((sum, row) => sum + (row?.name === full(name) && row.count > 0 ? row.count : 0), 0)
+}
+
+function homeKnown (shared) {
+  const origin = shared?.playerHouse?.origin, seen = shared?.playerChestMemory?.seen
+  if (!origin || !seen) return false
+  const { homeChest } = require('./dragon-stored-items')
+  for (const key of seen.keys?.() ?? []) { const [x, y, z] = String(key).split(',').map(Number); if (homeChest(origin, { x, y, z })) return true }
+  return false
 }
 
 // The home chests of the overworld as the chest index keeps them (player-chest-index.js, `.local/chest-index`):
