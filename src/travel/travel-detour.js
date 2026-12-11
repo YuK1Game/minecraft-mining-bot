@@ -73,11 +73,15 @@ function standpoints (getBlock, feet, destination) {
       const dy = y - fy
       const towardY = wantY !== null && ((wantY > fy + 2 && dy > 0 && y <= wantY + 2) || (wantY < fy - 2 && dy < 0 && y >= wantY - 2))
       const heightCost = towardY ? Math.abs(dy) * 0.25 : Math.abs(dy)
-      found.push({ x, y, z, score: Math.abs(angle) / 15 + heightCost - far / 4 })
+      found.push({ x, y, z, dy, score: Math.abs(angle) / 15 + heightCost - far / 4 })
       break
     }
   }
-  return found.sort((a, b) => a.score - b.score)
+  // A destination well below takes no stand above the feet while one level or lower is there: from a mountain's
+  // overhang the Bot went down to y 152-157 (aloft) and the stand ahead brought it back up to y 161-163, ten times in
+  // nine minutes with the mine 55 m below (live 2026-12-11 20:09-20:18 JST, (15355, 11404)).
+  const down = wantY !== null && wantY < fy - 2 ? found.filter(spot => spot.dy <= 0) : found
+  return (down.length ? down : found).sort((a, b) => a.score - b.score).map(({ dy, ...spot }) => spot)
 }
 
 function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb = null, wet = () => false, dry = null, onWet = () => {}, build, log = () => {}, now = Date.now, restMs = REST_MS } = {}) {

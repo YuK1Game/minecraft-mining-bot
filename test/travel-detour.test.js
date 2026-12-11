@@ -176,3 +176,20 @@ test('a trip walk that led into water calls onWet before the water exit', async 
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/modes/mode-runtime.js'), 'utf8')
   assert.match(src, /onWet: \(\) => \{ shared\.waterTroubleAt = Date\.now\(\) \}/)
 })
+
+// Live 2026-12-11 20:09-20:18 JST, (15355, 11404): down from a mountain's overhang to y 152-157, the stand straight
+// ahead brought the Bot back up to y 161-163 ten times, the mine 55 m below.
+test('a destination well below takes no stand above the feet while a level or lower one is there', () => {
+  // Ahead (+z) a ridge up to y=160; to the side (+x, 60°) ground at the feet's height, 155.
+  const ridge = (x, y, z) => {
+    if (x <= 2 && z >= 6) return y <= 160 ? block('stone') : air
+    if (x > 2) return y <= 154 ? block('stone') : air
+    return y <= 154 ? block('stone') : air
+  }
+  const spots = standpoints(ridge, { x: 0.5, y: 155, z: 0.5 }, { x: 0, y: 101, z: 60 })
+  assert.ok(spots.length > 0)
+  assert.ok(spots.every(spot => spot.y <= 155), `no stand above the feet: ${JSON.stringify(spots.slice(0, 3))}`)
+  const only = standpoints((x, y, z) => z >= 6 && y <= 160 ? block('stone') : y <= 154 && z < 6 && x === 0 ? block('stone') : air, { x: 0.5, y: 155, z: 0.5 }, { x: 0, y: 101, z: 60 })
+  assert.ok(only.length > 0 && only[0].y > 155, 'with no other stand the higher one is still taken')
+  assert.ok(!('dy' in spots[0]), 'the stand carries only its cell and score')
+})
