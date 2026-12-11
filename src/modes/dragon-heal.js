@@ -133,7 +133,7 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
   // (live 2026-11-19 01:21-01:34 JST: thirteen minutes at health 7 with no food, then a creeper).
   // Armed, with an enemy within the sword's few steps: the fight finishes it, the retreat does not take the input
   // (melee-hold.js). A creeper is still backed away from.
-  if (threatened() && meleeHold({ inventory: runtime.inventory(), hostiles: runtime.hostiles?.(), feet })) return { phase: 'recovering', reason: FIGHT }
+  if (threatened() && meleeHold({ inventory: runtime.inventory(), hostiles: runtime.hostiles?.(), feet, shared, now: now() })) return { phase: 'recovering', reason: FIGHT }
   const hit = now() - Number(shared.travelLastDamageAt ?? 0) < 10000
   if (threatened() && threatWait(shared, 'recover', { fighting: hit || hazardNow, slot: 'dragonRecoverWait' })) {
     await runWithHazardEscape(shared, () => runtime.travel().retreatFromHostiles())

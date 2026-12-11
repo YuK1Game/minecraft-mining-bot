@@ -10,11 +10,23 @@
 const { unarmed } = require('./player-flee')
 
 const MELEE_HOLD_M = 6
+// An approach the fight gave up as having no stance (APPROACH_NOT_READY) is not held for for UNREACHED_MS: a skeleton
+// 4.3-5.7 m off and up to 4 below in a dug mountain tunnel was 「No known bounded melee stance」 five times, the cover
+// stood down for the fight that could not reach it, and its arrows took the Bot from 18 to 0 (live 2026-12-11
+// 20:20:44-20:21:39 JST, (15378, 146, 11425)). Kept in shared.combatUnreached by runtimeId (the fight's hook).
+const UNREACHED_MS = 15000
+function noteUnreached (shared, target, { holdMs = 0 } = {}, now = Date.now()) {
+  if (!shared || target?.runtimeId == null) return
+  const book = shared.combatUnreached && typeof shared.combatUnreached === 'object' ? shared.combatUnreached : (shared.combatUnreached = {})
+  for (const [id, until] of Object.entries(book)) if (!(until > now)) delete book[id]
+  book[String(target.runtimeId)] = now + Math.max(UNREACHED_MS, Number(holdMs) || 0)
+}
+const unreached = (shared, actor, now = Date.now()) => Number(shared?.combatUnreached?.[String(actor?.runtimeId)] ?? 0) > now
 
-function meleeHold ({ inventory, hostiles, feet }) {
+function meleeHold ({ inventory, hostiles, feet, shared = null, now = Date.now() }) {
   if (!inventory || unarmed(inventory) || !Array.isArray(hostiles) || !feet || ![feet.x, feet.y, feet.z].every(Number.isFinite)) return false
-  return hostiles.some(actor => actor?.position && actor.alive !== false && actor.entityType !== 'minecraft:creeper' &&
+  return hostiles.some(actor => actor?.position && actor.alive !== false && actor.entityType !== 'minecraft:creeper' && !unreached(shared, actor, now) &&
     Math.hypot(actor.position.x - feet.x, actor.position.y - feet.y, actor.position.z - feet.z) <= MELEE_HOLD_M)
 }
 
-module.exports = { meleeHold, MELEE_HOLD_M }
+module.exports = { meleeHold, noteUnreached, unreached, MELEE_HOLD_M, UNREACHED_MS }
