@@ -120,7 +120,7 @@ function createMovement ({ client, getState, world, startGame, startGameReceived
       if (state.dimension !== dimension) throw new Error('Movement stopped because the dimension changed')
       // Combat's own approach expects to be hit (poison, arrows); it re-checks
       // every poll, so damage alone does not stop that move. Low health still does.
-      if (state.health < previousHealth && state.combatMotion !== true) throw new Error('Movement stopped because the bot took damage')
+      if (state.health < previousHealth && state.combatMotion !== true && status.throughDamage !== true) throw new Error('Movement stopped because the bot took damage')
       if (signature(state) !== rawSignature) throw new Error('An authoritative position update requires replanning')
       previousHealth = state.health
     }
@@ -210,6 +210,9 @@ function createMovement ({ client, getState, world, startGame, startGameReceived
     if (typeof continueAfterReplay !== 'boolean' || options.beforeInput != null && typeof options.beforeInput !== 'function') throw new Error('Replay continuation requires a boolean option and a synchronous frame guard')
     if (options.allowLowHealth !== undefined && typeof options.allowLowHealth !== 'boolean') throw new Error('allowLowHealth must be an explicit boolean')
     const lowHealth = options.allowLowHealth === true
+    // throughDamage: a walk out of fire or lava is hurt every second by what it walks out of; a hit must not end it
+    // (live 2026-12-11 15:37:41-50 JST: 11 burns, each refusing the step out, 19.67 -> 11.67). Low health still does.
+    if (options.throughDamage !== undefined && typeof options.throughDamage !== 'boolean') throw new Error('throughDamage must be an explicit boolean')
     const state = currentState(false, emergency, onStateRead, lowHealth)
     const automatic = options.sprint === undefined && options.boundedJump == null && state.threatPolicy === 'online_learning' && receivedSprintHunger(state)
     const sprint = options.sprint ?? automatic
@@ -217,7 +220,7 @@ function createMovement ({ client, getState, world, startGame, startGameReceived
     const candidate = navigatorFor(enabled)
     const initial = candidate.physics.fromServer(state)
     const settings = { maxDistance: options.maxDistance ?? 12, maxExpanded: options.maxExpanded ?? 1500, avoidance: options.avoidance, directFlat: options.directFlat ?? false, directSurface: options.directSurface ?? false, exactGoal: options.exactGoal ?? false, partialDrop: options.partialDrop ?? false, partialRecenter: options.partialRecenter ?? false, controlledDrop: options.controlledDrop ?? false, dropLimit: options.dropLimit ?? 3, shoreRecenter: options.shoreRecenter ?? false, stablePartialOrigin: options.stablePartialOrigin ?? (options.boundedJump != null), boundedJump: options.boundedJump ?? null, waterExit: options.waterExit === true, lowStepDown: options.lowStepDown === true }
-    return { state, candidate, initial, settings, target, sprint, automatic, allowWater: enabled, emergency, allowLowHealth: lowHealth, requestedDirectSurface: options.directSurface === true, continueAfterReplay, beforeInput: options.beforeInput ?? null }
+    return { state, candidate, initial, settings, target, sprint, automatic, allowWater: enabled, emergency, allowLowHealth: lowHealth, throughDamage: options.throughDamage === true, requestedDirectSurface: options.directSurface === true, continueAfterReplay, beforeInput: options.beforeInput ?? null }
   }
 
   function finishPreparation (context, route) {
@@ -563,7 +566,7 @@ function createMovement ({ client, getState, world, startGame, startGameReceived
       serverConfirmed: false, requiresServerConfirmation: true, allowWater: prepared.allowWater,
       criticalHopId: prepared.criticalHopId ?? null,
       queuedTick: null, queuedAt: null, queuedReceiptConfirmed: false, criticalHopQueuedPair: null,
-      physicsState: structuredClone(prepared.initial), velocity: copy(prepared.initial.velocity), onGround: prepared.initial.onGround, settled: false, emergency: prepared.emergency === true, allowLowHealth: prepared.allowLowHealth === true, continueAfterReplay: prepared.continueAfterReplay === true && typeof beforeInput === 'function', sprintRouteDry: prepared.sprintRouteDry ?? null, sprintAutomatic: prepared.sprintAutomatic === true, ...routeSprintPolicy(prepared.state, prepared.sprintRequested === true, prepared.sprintRouteDry, prepared.sprintAutomatic)
+      physicsState: structuredClone(prepared.initial), velocity: copy(prepared.initial.velocity), onGround: prepared.initial.onGround, settled: false, emergency: prepared.emergency === true, allowLowHealth: prepared.allowLowHealth === true, throughDamage: prepared.throughDamage === true, continueAfterReplay: prepared.continueAfterReplay === true && typeof beforeInput === 'function', sprintRouteDry: prepared.sprintRouteDry ?? null, sprintAutomatic: prepared.sprintAutomatic === true, ...routeSprintPolicy(prepared.state, prepared.sprintRequested === true, prepared.sprintRouteDry, prepared.sprintAutomatic)
     }
     flush()
     if (active()) timer = setInterval(require('../common/work-spans').wrap('movement.flush', flush), INTERVAL)
@@ -650,7 +653,7 @@ function createMovement ({ client, getState, world, startGame, startGameReceived
     if (name === 'update_attributes') {
       if (String(packet.runtime_entity_id) !== state.runtimeEntityId) return
       const health = packet.attributes?.find(attribute => attribute.name === 'minecraft:health')?.current
-      if (Number.isFinite(health) && (health <= (status.emergency || status.allowLowHealth ? 0 : resourceMinHealth({ ...state, health })) || health < previousHealth && state.combatMotion !== true)) fail(new Error('Movement stopped because the bot took damage'))
+      if (Number.isFinite(health) && (health <= (status.emergency || status.allowLowHealth ? 0 : resourceMinHealth({ ...state, health })) || health < previousHealth && state.combatMotion !== true && status.throughDamage !== true)) fail(new Error('Movement stopped because the bot took damage'))
       return
     }
     if (name === 'move_player' && String(packet.runtime_id) !== state.runtimeEntityId) return

@@ -125,3 +125,19 @@ test('resuming a direct-water stepper preserves its existing tick budget', () =>
   assert.equal(stepper.next().phase, 'failed')
   assert.match(stepper.snapshot().reason, /tick limit/)
 })
+
+// Live 2026-12-11 15:37:41-50 JST: every burn ended the step out of the fire.
+test('a hit ends an ordinary move; a move asked throughDamage goes on, and low health still ends it', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const plain = fixture(t); plain.start()
+  plain.state.health = 19; plain.movement.applyPacket('update_attributes', { runtime_entity_id: '41', attributes: [{ name: 'minecraft:health', current: 19 }] })
+  assert.equal(plain.movement.snapshot().phase, 'failed')
+  assert.match(plain.movement.snapshot().reason, /took damage/)
+  plain.movement.stop()
+  const through = fixture(t); through.start({ throughDamage: true })
+  through.state.health = 19; through.movement.applyPacket('update_attributes', { runtime_entity_id: '41', attributes: [{ name: 'minecraft:health', current: 19 }] })
+  through.advance()
+  assert.equal(through.movement.snapshot().phase, 'moving', through.movement.snapshot().reason)
+  through.state.health = 0; through.advance()
+  assert.notEqual(through.movement.snapshot().phase, 'moving')
+})

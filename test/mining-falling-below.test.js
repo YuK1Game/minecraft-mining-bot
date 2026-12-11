@@ -47,6 +47,16 @@ test('plain rock may be dug by hand on request; ore and an ordinary request stil
   assert.equal(ore.mining.preview([{ ...ore.target, accessPreparation: 'hand_dig' }]).ready, false)
 })
 
+// Live 2026-12-11 15:40:54 JST on: no pickaxe and no cobblestone in the nether, every step home refused.
+test('the nether\'s netherrack may be dug by hand on request; a plain request still needs the pickaxe', () => {
+  const rack = fixture(); rack.state.dimension = 'nether'; rack.set(rack.target, 'netherrack')
+  assert.equal(rack.mining.preview([rack.target]).ready, false)
+  const hand = rack.mining.preview([{ ...rack.target, accessPreparation: 'hand_dig' }])
+  assert.equal(hand.ready, true, JSON.stringify(hand.errors))
+  const quartz = fixture(); quartz.state.dimension = 'nether'; quartz.set(quartz.target, 'nether_quartz_ore')
+  assert.equal(quartz.mining.preview([{ ...quartz.target, accessPreparation: 'hand_dig' }]).ready, false)
+})
+
 test('the starter house door may be taken down on request; an iron door, another block or a plain request may not', () => {
   const door = fixture(); door.set(door.target, 'oak_door')
   assert.equal(door.mining.preview([door.target]).ready, false)
