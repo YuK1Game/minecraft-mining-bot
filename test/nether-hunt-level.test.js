@@ -148,7 +148,7 @@ test('a way the route walk gives up rests the rule five minutes and the hunt goe
   await wait(s, 1000, WAIT_MS - NOTE_MS)
   let now = 1000 + WAIT_MS
   assert.match((await s.run(now)).reason, /へ下ります/)
-  // Hops that go nowhere: three, a rest of a minute, three times, then left (place-approach.js).
+  // Hops that go nowhere: three, and the move is let go at the first rest of the route walk (place-approach.js).
   let out = pending('')
   for (let i = 0; i < 200 && out; i++) { now += 20000; out = await s.run(now) }
   assert.equal(out, null)

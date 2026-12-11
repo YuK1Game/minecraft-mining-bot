@@ -106,7 +106,10 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
       return null
     }
     const hop = await approach(ctx, at, to, { name: 'エンダーマンのいる高さ', alive, now, build, upTo: AT_M })
-    if (hop === null) {
+    // Three hops that came no nearer are enough for a move that is only a try: live 2026-12-11 15:24-15:34 JST the
+    // climb to (1957, 106, 1836) failed six plans, rested 60 s and planned the same again, cobblestone 23 → 3.
+    const resting = hop === false && ctx.shared?.netherApproach?.restUntil > now
+    if (hop === null || resting) {
       delete level.to
       level.since = now
       level.restUntil = now + REST_MS
