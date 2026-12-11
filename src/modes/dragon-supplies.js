@@ -851,7 +851,7 @@ function createDragonSupplies (ctx) {
     // bag after TOPUP_STALL_MS of the kit's own time is passed for TOPUP_SKIP_MS (every wait has an end).
     if (kind === 'nether' && runtime.raw()?.dimension === 'overworld' && runtime.armor?.()?.known === true) {
       const atHand = require('./nether/armor-at-hand')
-      const piece = atHand.next(ctx.shared, ctx.getFeet?.(), worn(), rows())
+      const piece = atHand.next(ctx.shared, ctx.getFeet?.(), worn(), rows(), { mined: m => mining.storedInMines?.(ctx, m) ?? 0 })
       const state = ctx.shared.netherArmorAtHand ??= {}
       if (piece && toppingStalled('armor:athand', atHand.covered(worn(), rows()).size)) {
         if (state.passed !== piece.slot) { state.passed = piece.slot; ctx.log?.(`プレイヤーモード: 家のチェストの防具（${piece.make ?? piece.take}）を ${Math.round(TOPUP_STALL_MS / 60000)} 分用意できなかったため、今ある防具で進みます（${Math.round(TOPUP_SKIP_MS / 60000)} 分後にもう一度確かめます）`) }
@@ -865,6 +865,8 @@ function createDragonSupplies (ctx) {
         if (held(piece.take) < piece.count) {
           const taken = await require('./dragon-stored-items').takeStored(ctx, piece.take, piece.count, { held, bank, takeAny, pending, allowFarHome: true, allowSingle: true })
           if (taken) return { ...taken, done: false }
+          // The rest from a mine's room (mine-fetch.js, by the supplies' own way to it).
+          if (piece.fromMine) return { ...await acquire(piece.take, piece.count), done: false }
         } else if (piece.make) return { ...await acquire(piece.make, held(piece.make) + 1), done: false }
       } else if (state.said) delete state.said
     }

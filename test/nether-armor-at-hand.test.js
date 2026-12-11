@@ -124,3 +124,15 @@ test('with every slot covered the kit says nothing of the home\'s armour', async
   assert.ok(!bot.lines.some(line => /防具がないため/.test(line)), bot.lines.join('\n'))
   assert.equal(sharedState.netherTopUp?.['armor:athand'], undefined)
 })
+
+test('material in the mines\' rooms counts too, and a piece made with it is marked to be fetched from there', () => {
+  // Live 2026-12-11 11:17 JST: the home held no armour and no leather; the mines held leather 51 and diamonds 10.
+  const seen = new Map([['15335,79,11513', chest(item('diamond', 1))], ['15336,79,11513', chest(item('diamond', 1))]])
+  const inMines = { diamond: 9, leather: 51 }
+  const boots = [{ name: 'minecraft:golden_boots', count: 1 }]
+  const out = pieces(shared(seen), atHome, boots, [], { mined: m => inMines[m] ?? 0 })
+  assert.deepEqual(out.map(p => [p.slot, p.make, !!p.fromMine]), [['chestplate', 'diamond_chestplate', true], ['leggings', 'leather_leggings', true], ['helmet', 'leather_helmet', true]])
+  assert.deepEqual(next(shared(seen), atHome, boots, [], { mined: m => inMines[m] ?? 0 }), { slot: 'chestplate', take: 'diamond', count: 8, make: 'diamond_chestplate', fromMine: true })
+  // Without the mines' count nothing is named.
+  assert.equal(next(shared(seen), atHome, boots, []), null)
+})
