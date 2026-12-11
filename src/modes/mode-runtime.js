@@ -474,7 +474,14 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
           const at = feetNow()
           return !!at && (at.y < 32 || (Number.isFinite(dest?.y) && at.y < dest.y - 48))
         }
-        return expeditionTrip({ start: async () => { if (!await shaftFirst()) return null; const force = deepTrip(); await tripRise(dest, () => climbUp(cancelled, { force }), { force }); return travelTo(input, { aborted }) }, status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel(), cancelled: aborted, until: options.until, resting: () => !!shared.travelNight?.cover, log, goal: expedition?.goal ?? null, destination: dest, getFeet: () => feetNow() })
+        // The way out of the shaft goes before the trip and its spent check: on the top rung a trip spent from there
+        // (three ends short) was never started again, so the shaft's step off never ran (live 2026-12-11 21:34 JST).
+        // A step off still working is no failure of the trip.
+        return (async () => {
+          if (quarry.travelStatus()?.busy === true) { try { await quarry.cancelTravel() } catch { /* It ends by itself; the next step reads its state. */ } }
+          if (!await shaftFirst()) return { ...(quarry.travelStatus() ?? {}), ended: 'mine_exit' }
+          return expeditionTrip({ start: async () => { const force = deepTrip(); await tripRise(dest, () => climbUp(cancelled, { force }), { force }); return travelTo(input, { aborted }) }, status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel(), cancelled: aborted, until: options.until, resting: () => !!shared.travelNight?.cover, log, goal: expedition?.goal ?? null, destination: dest, getFeet: () => feetNow() })
+        })()
       }
       const actions = guardDragonOperations(operations, cancelled)
       const hands = buildHands(cancelled, actions)
