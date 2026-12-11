@@ -396,3 +396,18 @@ test('gilded blackstone is not dug: the step is turned as for a block no pickaxe
   assert.match(out.reason, /ピグリンを怒らせるブロックを避けて地下通路の向きを変えます（1, 7\d, 0 gilded_blackstone）/)
   assert.equal(mined.some(p => p.x === 1), false, 'no gilded cell is dug')
 })
+
+test('a block above the pickaxes carried is a wall while one for rock is carried, not a trip out', async () => {
+  // Live 2026-12-11 17:11-17:16 JST: the gate's frame, a stone pickaxe at 68/131, six trips out.
+  const w = world({ '0,73,0': air, '0,74,0': air })
+  const obsidian = { known: true, boundingBox: 'block', name: 'minecraft:obsidian', extra: [] }
+  const getBlock = (x, y, z) => { const b = w.getBlock(x, y, z); return b?.boundingBox === 'block' && x === 1 ? obsidian : b }
+  const mined = []
+  const items = [{ slot: 0, name: 'minecraft:stone_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 68 }]
+  const ctx = { getBlock, log () {}, runtime: { inventory: () => ({ known: true, items }) }, hands: { ...hands(w), mine: async p => { mined.push(p); return true } } }
+  const nether = {}, opts = { pending, walk: async () => true, recordStep: () => {} }
+  const out = await tunnelStep(ctx, nether, { x: 0, y: 73, z: 0 }, { x: 600, z: 0 }, opts)
+  assert.match(out.reason, /持っているツルハシでは掘れないブロックを避けて地下通路の向きを変えます（1, 7\d, 0 obsidian）/)
+  assert.equal(nether.returning, undefined)
+  assert.equal(mined.some(p => p.x === 1), false)
+})

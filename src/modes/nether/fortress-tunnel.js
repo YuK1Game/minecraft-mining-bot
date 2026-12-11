@@ -285,6 +285,13 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
     // With no pickaxe the hands take for this block, no cell of the tunnel opens: the Bot goes back for pickaxes now
     // (dig-tool.js `noPickFor`). The cell is not counted as one that could not be dug.
     const bag = ctx.runtime?.inventory?.()?.items
+    // A block above the pickaxes carried (obsidian, the gate's frame) is a wall while one for rock is carried: live
+    // 2026-12-11 17:11:34-17:16:31 JST a new dig by the gate met its frame and the Bot went out for pickaxes six times
+    // with a stone pickaxe at 68/131 in the bag.
+    if (noPickFor(bag, getBlock(p.x, p.y, p.z)?.name) && !noPickFor(bag, 'minecraft:netherrack')) {
+      block(plan, next, t)
+      return pending(`持っているツルハシでは掘れないブロックを避けて地下通路の向きを変えます（${p.x}, ${p.y}, ${p.z} ${String(getBlock(p.x, p.y, p.z)?.name).replace(/^minecraft:/, '')}）`)
+    }
     if (noPickFor(bag, getBlock(p.x, p.y, p.z)?.name)) {
       if (noPick) return noPick()
       nether.returning = 'supplies'
