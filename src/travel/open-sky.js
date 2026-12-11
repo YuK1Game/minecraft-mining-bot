@@ -40,4 +40,4 @@ function openSky (getBlock, feet) {
   return skyOver(getBlock, Math.floor(feet.x), Math.floor(feet.y + 0.2), Math.floor(feet.z), roofed, Infinity)
 }
 
-module.exports = { openSky, skyOver }
+module.exports = { openSky, skyOver, roofed }

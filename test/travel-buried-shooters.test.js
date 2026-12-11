@@ -20,4 +20,7 @@ test('a shooter level with the feet, above them, or under the open sky is still 
   const pit = (x, y, z) => x === 10 && z === 0 && y > 40 ? { name: 'air', known: true, boundingBox: 'empty' } : ground(x, y, z)
   assert.equal(buried(pit, { x: 10.5, y: 41, z: 0.5 }, { x: 0.5, y: 63, z: 0.5 }), false, 'at the bottom of an open pit it can shoot up')
   assert.equal(buried(ground, null, feet), false)
+  // Terrain is received only up to y 95: an open valley 10 m below is still the sky (RC check 2026-12-12 02:05 JST).
+  const partly = (x, y, z) => y > 95 ? { name: 'air', known: false } : x >= 10 && y > 52 ? { name: 'air', known: true, boundingBox: 'empty' } : ground(x, y, z)
+  assert.equal(buried(partly, { x: 12.5, y: 53, z: 0.5 }, feet), false, 'an open valley under unreceived sky')
 })
