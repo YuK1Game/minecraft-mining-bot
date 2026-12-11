@@ -110,6 +110,7 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
   // Underground start (live 12:13, cave at y-33): the nearest open-sky stand is
   // the first goal; the trip continues from there.
   const startCovered = surfaceOnly && !sky(sx, sy, sz)
+  const coverFloor = Number.isFinite(goal.y) ? Math.min(sy, Math.round(goal.y)) - 2 : Infinity
   const pop = () => open.pop()
   // Live 2026-11-14 14:42: an 18.6 s search stalled the event loop and the
   // server closed the connection. The search stops at its time budget and the
@@ -189,7 +190,12 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
         const covered = surfaceOnly && !sky(x, s.y, z)
         // Live 2026-11-17 12:13: on a furnace in the own house; one step down
         // within 4 blocks of a covered start is allowed (getting off a block).
-        if (covered && dy < 0 && !(startCovered && dy === -1 && Math.hypot(x - sx, z - sz) <= 4)) continue
+        // Under a rock roof a step down stays allowed while it keeps no lower than two below both the start's and the
+        // goal's level: the one pass through the hill east of the house runs under an overhang (y 78-80 below rock at
+        // y 82-98), and with every covered step down refused the trip home took the 124-node way round the south, then
+        // went back and forth 43-57 m from the house for four minutes (live 2026-12-11 23:46-23:50 JST; offline on the
+        // received terrain: 54 nodes through the pass). A cave below the surface (the 2026-11-14 y-33 case) stays shut.
+        if (covered && dy < 0 && !(startCovered && dy === -1 && Math.hypot(x - sx, z - sz) <= 4) && !(s.y >= coverFloor)) continue
         const g = n.g + (costPolicy ? costPolicy.stepCost({ diagonal: Boolean(dx && dz), water: s.water, covered, dy, x, z }) : (dx && dz ? 1.414 : 1) * (s.water ? 10 : 1) /* coordinator 2026-11-14: keep out of water where possible */ * (covered ? 5 : 1) + (dy > 0 ? 0.5 : 0))
         const k = key(x, s.y, z)
         if (g >= (best.get(k) ?? Infinity)) continue

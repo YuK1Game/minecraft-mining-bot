@@ -234,3 +234,21 @@ test('coarse route never carves house blueprint or yard-ring blocks overlaid by 
   const dug = r.path.flatMap(step => step.dig ?? [])
   assert.equal(dug.some(cell => cell.x === 9877 && cell.y === 63 && cell.z === 10146), false, `must not dig yard ring: ${JSON.stringify(dug)}`)
 })
+
+// Live 2026-12-11 23:46-23:50 JST east of the house: the one pass through the hill runs under a rock overhang and steps
+// down into it; every covered step down was refused and the trip went round and back for four minutes.
+test('surface-only, a step down under a roof is taken when it stays near the start and goal levels', () => {
+  const rows = flat(30, 20)
+  for (let z = 0; z < 20; z++) for (let x = 0; x < 30; x++) {
+    if (x < 10) rows[z][x] = 64 // the start's ground, the stand at y 65
+    if (x >= 10 && x <= 14) rows[z][x] = z === 10 ? 63 : 90 // the hill, with the pass at z 10 one below the start
+  }
+  const base = world(rows)
+  const getBlock = (x, y, z) => z === 10 && x >= 10 && x <= 14 && y === 70 ? { known: true, name: 'minecraft:stone', boundingBox: 'block' } : base(x, y, z)
+  const options = { getBlock, start: { x: 2.5, y: 65, z: 10.5 }, maxDrop: 1, surfaceOnly: true, maxNodes: 200000 }
+  const r = planCoarseRoute({ ...options, goal: { x: 27, y: 63, z: 10 } })
+  assert.equal(r.reached, true)
+  assert.ok(r.path.some(p => Math.floor(p.x) === 12 && Math.floor(p.z) === 10 && p.y === 64), 'through the roofed pass')
+  // With no goal level the old rule stands: no covered step down.
+  assert.equal(planCoarseRoute({ ...options, goal: { x: 27, z: 10 } }).reached, false)
+})
