@@ -34,3 +34,20 @@ test('in the open only an enderman whose head is in clear sight is looked at', a
   assert.equal(none.result, null)
   assert.equal(two.looks.length, 0)
 })
+
+// f5d71880 read `mob` before its declaration on the roofed path (two roofed stands, or one away from the feet):
+// 「Cannot access 'mob' before initialization」. Live the roofed walk runs (2026-12-11 14:44:14 JST,
+// 「エンダーマンから身を守れる高さ2の通路へ移動します。」).
+test('a roof two high nearby is walked to under the nearest enderman', async () => {
+  // A roof at y 62 over x = 2..3, z = 0; open sky elsewhere; the enderman 10 m off along x.
+  const getBlock = (x, y, z) => y < 60 ? rock : (y === 62 && x >= 2 && x <= 3 && z === 0) ? rock : air
+  const mob = enderman('a', 10.5, 0.5)
+  const one = scene([mob], getBlock)
+  const walks = []
+  one.ctx.hands.walk = async to => { walks.push(to); return true }
+  const out = await lureEnderman(one.ctx, { dimension: 'nether', working: t => ({ reason: t }), openField: true })
+  assert.equal(out.mob.runtimeId, 'a')
+  assert.equal(out.result?.reason, 'エンダーマンから身を守れる高さ2の通路へ移動します。')
+  assert.equal(walks.length, 1)
+  assert.equal(Math.floor(walks[0].x), 3, 'the roofed cell nearer the enderman')
+})

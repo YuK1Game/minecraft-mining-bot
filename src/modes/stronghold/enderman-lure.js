@@ -26,11 +26,11 @@ async function lureEnderman (ctx, { dimension = 'overworld', signal = null, work
   const head = { ...nearest.position, y: nearest.position.y + 2.5 }
   const cells = [...walkableCells({ ...feet, y: feet.y + 1.62 }, getBlock).values()]
   const roofs = cells.filter(p => floor(getBlock(p.x, p.y + 2, p.z)) && clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, head, cell(head)))
-  roofs.sort((a, b) => distance(center(a), mob.position) - distance(center(b), mob.position))
+  roofs.sort((a, b) => distance(center(a), nearest.position) - distance(center(b), nearest.position))
   const stand = roofs[0]
   if (stand && distance(center(stand), feet) > 0.45) {
     await hands.walk(center(stand))
-    return { mob, result: working('エンダーマンから身を守れる高さ2の通路へ移動します。') }
+    return { mob: nearest, result: working('エンダーマンから身を守れる高さ2の通路へ移動します。') }
   }
   // In the open only one whose head is in clear sight of the eyes is looked at (the nearest such): live 2026-12-11
   // 14:58:35-15:00:58 JST the Bot stared 142 times in 20 s at one 25 m off behind the rock, and none came.
