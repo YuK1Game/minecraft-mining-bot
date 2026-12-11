@@ -210,7 +210,8 @@ async function escapeHazard ({ ctx, shared, feet, inFire, onFire, losingHealth }
     for (const p of candidates.slice(0, 3)) {
       if (ctx.signal?.aborted || ctx.aborted?.()) return false
       try {
-        if (await walk({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 })) return true
+        // Through the burns: each one ended the step out of the fire (live 2026-12-11 15:37:41-50 JST, 11 burns).
+        if (await walk({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 }, { throughDamage: true })) return true
         whys.push(`${p.x},${p.y},${p.z}:${refusal(ctx)}`)
       } catch (error) {
         if (ctx.signal?.aborted) throw error
