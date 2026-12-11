@@ -40,7 +40,10 @@ function changed (before, now) {
 }
 
 // `slot`: the record's name in `shared` (kept over a restart by goal/durable-memory.js when listed there).
-function targetMemory (shared, slot, { getBlock = null, now = Date.now } = {}) {
+// `stuck: false`: a target that is the only one of its kind (the home's one fishing spot, its water) is never held
+// out until a change: its rests stay at the longest of RESTS, as a failure there may be a fight or a server
+// correction and not the place.
+function targetMemory (shared, slot, { getBlock = null, now = Date.now, stuck = true } = {}) {
   const held = shared[slot] ??= {}
   // A failure of `key` (any string; `pos` the block the target stands at). Returns the record.
   function fail (key, pos = null) {
@@ -49,7 +52,8 @@ function targetMemory (shared, slot, { getBlock = null, now = Date.now } = {}) {
     seen.fails++
     seen.at = t
     if (pos) { seen.pos = { x: pos.x, y: pos.y, z: pos.z }; seen.sign = signature(getBlock, pos) }
-    seen.until = seen.fails < STUCK ? t + RESTS[seen.fails - 1] : null
+    seen.stuck = stuck
+    seen.until = seen.fails < STUCK || !stuck ? t + RESTS[Math.min(seen.fails, RESTS.length) - 1] : null
     const keys = Object.keys(held)
     if (keys.length > LIMIT) {
       const oldest = keys.filter(other => other !== key).sort((a, b) => (held[a].at ?? 0) - (held[b].at ?? 0))[0]
@@ -62,7 +66,7 @@ function targetMemory (shared, slot, { getBlock = null, now = Date.now } = {}) {
     const seen = held[key]
     if (!seen) return false
     const t = now()
-    if (seen.fails < STUCK) return Number.isFinite(seen.until) && t < seen.until
+    if (seen.fails < STUCK || seen.stuck === false) return Number.isFinite(seen.until) && t < seen.until
     if (t - seen.at >= LONG_MS) return false
     if (seen.pos && changed(seen.sign, signature(getBlock, seen.pos))) {
       // The ground round it changed: one more try, as after a first failure.

@@ -28,9 +28,11 @@
 const { targetMemory, RESTS } = require('./goal/target-memory')
 const REST_MS = RESTS[0], MAX_REST_MS = RESTS[RESTS.length - 1], TRIES = 3, LIMIT = 256, NEAR_M = 3.2, CLOSER_M = 1
 
+// The home's one fishing spot and its water are never held out for good (goal/target-memory.js `stuck`).
+const ONLY_ONE = /:(?:fishing-spot|water-fill)$/
 function cellRest (shared, dimension = 'overworld', { now = Date.now, getBlock = null } = {}) {
   const held = shared.dragonCellTries ??= {}
-  const memory = targetMemory(shared, 'cellFailures', { getBlock, now })
+  const memory = targetMemory(shared, 'cellFailures', { getBlock, now, stuck: !ONLY_ONE.test(String(dimension)) })
   const t = now()
   for (const key of Object.keys(held)) if (t - held[key].at >= REST_MS) delete held[key]
   const keyOf = cell => `${dimension}:${cell.x},${cell.y},${cell.z}`

@@ -32,3 +32,13 @@ test('rests of 5 and 30 minutes, then out until a received block round it change
   t += LONG_MS
   assert.equal(memory().out('mine:b'), false, 'once more after the long rest')
 })
+
+test("the home's one fishing spot is never held out past the longest rest", () => {
+  let t = 0
+  const { cellRest } = require('../src/modes/supply-cell-rest')
+  const shared = {}
+  const spot = { x: 1, y: 62, z: 1 }
+  const rest = () => cellRest(shared, 'overworld:fishing-spot', { now: () => t, getBlock: () => ({ known: true, name: 'minecraft:water' }) })
+  for (let i = 0; i < 5; i++) { rest().miss(spot, 2, 2); assert.equal(rest().resting(spot), true); t += RESTS[RESTS.length - 1] }
+  assert.equal(rest().resting(spot), false)
+})
