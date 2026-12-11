@@ -54,6 +54,8 @@ const GROUND_TRIES = 3
 const GROUND_HOLD_MS = 3 * 60000 // after a move to the endermen's level, no walk to open ground
 const HOLES = 8
 const HOLE_BACK_M = 32
+const FRESH_BACK_M = 12 // just after a level move, a hole gone back to is this near the arrival
+const FRESH_BACK_DY = 3
 const OUT_M = 6
 const EARLY_HEALTH = 16 // a look before the hole is dug only at this health and over
 const NEAR_HOLD_M = 16 // shut in, one this near is looked at before the walk to open ground
@@ -272,7 +274,12 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
       // Back to a hole of an earlier wait within HOLE_BACK_M before open ground: live 2026-12-11 13:17-13:26 JST the
       // Bot waited at (1932, 64, 1838) with no wall within 10 m, 10 m from the hole that had given the fifth pearl.
       const level = require('./hunt-level')
-      const back = holes.filter(h => far(center(h.mouth), feet) <= HOLE_BACK_M && !(state.groundBad ?? []).includes(`${h.mouth.x},${h.mouth.y},${h.mouth.z}`) && usable(h) && !level.herdNear(ctx, h.mouth) && !level.ghastNear(ctx, h.mouth))
+      // Just after a move to the endermen's level only a hole by the arrival is gone back to: live 2026-12-11
+      // 15:01:37-15:01:38 JST the Bot came down 32 levels to one walking 16 m off, and went at once to a hole 31 m off
+      // and 8 higher.
+      const fresh = now - (hunt?.level?.arrivedAt ?? -Infinity) < GROUND_HOLD_MS
+      const nearBy = h => !fresh || (far(center(h.mouth), feet) <= FRESH_BACK_M && Math.abs(h.mouth.y - feet.y) <= FRESH_BACK_DY)
+      const back = holes.filter(h => far(center(h.mouth), feet) <= HOLE_BACK_M && nearBy(h) && !(state.groundBad ?? []).includes(`${h.mouth.x},${h.mouth.y},${h.mouth.z}`) && usable(h) && !level.herdNear(ctx, h.mouth) && !level.ghastNear(ctx, h.mouth))
         .sort((a, b) => far(center(a.mouth), feet) - far(center(b.mouth), feet))[0]
       if (back) {
         state.ground = { ...back.mouth }

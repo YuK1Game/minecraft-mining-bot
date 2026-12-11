@@ -419,7 +419,13 @@ test('a hole made before is gone back to when no wall is near, and used again fr
   // Elsewhere (a move of hunt-level), 22 m from the wall: no wall within reach.
   delete s.n.pearlPost
   await s.ctx.hands.walk({ x: -17.5, y: 60, z: 0.5 })
+  // Just after a move to the endermen's level, a hole 22 m off is not gone back to.
+  s.hunt.level = { arrivedAt: 900 }
   let out = await s.run()
+  assert.doesNotMatch(out?.reason ?? '', /前に掘った横穴/)
+  delete s.hunt.level
+  delete s.ctx.shared.netherPearlPost.restUntil
+  out = await s.run()
   assert.match(out.reason, /前に掘った横穴（4, 60, 0）へ戻ります/)
   assert.deepEqual(s.ctx.shared.netherPearlPost.ground, { x: 4, y: 60, z: 0 })
   // At its mouth: the hole is taken up again, not dug anew.

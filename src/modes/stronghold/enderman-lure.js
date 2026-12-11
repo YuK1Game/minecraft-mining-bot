@@ -18,11 +18,12 @@ async function lureEnderman (ctx, { dimension = 'overworld', signal = null, work
   const { runtime, getBlock, getFeet, hands } = ctx
   const cancelled = ctx.cancelled ?? (() => false)
   const feet = getFeet()
-  const mob = runtime.host().entities.snapshot({ kind: 'all' })
+  const all = runtime.host().entities.snapshot({ kind: 'all' })
     .filter(a => a.entityType === 'minecraft:enderman' && a.alive && a.position && a.dimension === dimension)
-    .sort((a, b) => distance(a.position, feet) - distance(b.position, feet))[0] ?? null
-  if (!mob || distance(mob.position, feet) >= range) return { mob, result: null }
-  const head = { ...mob.position, y: mob.position.y + 2.5 }
+    .sort((a, b) => distance(a.position, feet) - distance(b.position, feet))
+  const nearest = all[0] ?? null
+  if (!nearest || distance(nearest.position, feet) >= range) return { mob: nearest, result: null }
+  const head = { ...nearest.position, y: nearest.position.y + 2.5 }
   const cells = [...walkableCells({ ...feet, y: feet.y + 1.62 }, getBlock).values()]
   const roofs = cells.filter(p => floor(getBlock(p.x, p.y + 2, p.z)) && clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, head, cell(head)))
   roofs.sort((a, b) => distance(center(a), mob.position) - distance(center(b), mob.position))
@@ -31,6 +32,12 @@ async function lureEnderman (ctx, { dimension = 'overworld', signal = null, work
     await hands.walk(center(stand))
     return { mob, result: working('エンダーマンから身を守れる高さ2の通路へ移動します。') }
   }
+  // In the open only one whose head is in clear sight of the eyes is looked at (the nearest such): live 2026-12-11
+  // 14:58:35-15:00:58 JST the Bot stared 142 times in 20 s at one 25 m off behind the rock, and none came.
+  const eye = { x: feet.x, y: feet.y + 1.62, z: feet.z }
+  const inSight = m => { const h = { ...m.position, y: m.position.y + HEAD }; return clearLine(getBlock, eye, h, cell(h)) }
+  const mob = stand || distance(nearest.position, feet) <= 2.9 ? nearest : all.find(m => distance(m.position, feet) < range && inSight(m)) ?? null
+  if (!mob) return { mob: nearest, result: null }
   if ((stand || openField) && !cancelled()) {
     if (distance(feet, mob.position) <= 2.9) await runtime.expeditionStrike(mob, 'melee', { signal })
     else {
