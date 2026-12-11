@@ -394,7 +394,9 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   // No armour worn but gold, or low health: no change of level, and no lure in the open (below).
   const armour = ctx.runtime.armor?.()
   hunt.bare = armour?.known === true && !(armour.worn ?? []).some(p => /_(?:helmet|chestplate|leggings|boots)$/.test(p?.name ?? '') && !/golden_/.test(p?.name ?? ''))
-  const frail = hunt.bare || Number(ctx.runtime.raw?.()?.health) < OPEN_HEALTH
+  // A ghast about holds the lure in the open as well (hunt-level holds its moves for it).
+  const ghast = require('./hunt-level').ghastNear(ctx, ctx.getFeet())
+  const frail = hunt.bare || Number(ctx.runtime.raw?.()?.health) < OPEN_HEALTH || ghast
   const moved = await require('./hunt-level').step(ctx, n, at, hunt, { pending, now: now(), alive: () => live(ctx), home: spot ?? hunt.arrived.cell })
   if (moved) return moved
   // Bare, nothing struck for BARE_QUIET_MS and armour to be had at home or in the mines: back for it now, not at
@@ -414,7 +416,7 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   // 4.46 in 6.6 s, dead 25 s after arriving). Back to where a hole served, else wait for the fight to come to the Bot.
   if (frail) {
     const home = spot ?? hunt.arrived.cell
-    const why = hunt.bare ? '防具が少ないため' : `体力が ${Math.round(Number(ctx.runtime.raw?.()?.health) * 10) / 10} と少ないため`
+    const why = hunt.bare ? '防具が少ないため' : ghast ? 'ガストがいるため' : `体力が ${Math.round(Number(ctx.runtime.raw?.()?.health) * 10) / 10} と少ないため`
     if (Math.hypot(at.x - home.x, at.y - home.y, at.z - home.z) > HOME_M) {
       const hop = await require('./place-approach').approach(ctx, at, home, { name: '横穴を掘れる所', alive: () => live(ctx), now: now(), upTo: 2 })
       if (hop !== null) return pending(`${why}開けた所では誘わず、横穴を掘れる所（${home.x}, ${home.y}, ${home.z}）へ戻ります`)

@@ -210,3 +210,19 @@ test('a herd of hoglins by the Bot or by the place holds the move', async () => 
   s.actors.pop()
   assert.match((await s.run(1000 + 3 * WAIT_MS)).reason, /エンダーマンのいる高さ（1935, 64, 1815）へ下ります/)
 })
+
+test('a herd come to the place on the way lets the move go, and a held move is said', async () => {
+  const hog = (id, x, y, z) => ({ runtimeId: id, entityType: 'minecraft:hoglin', alive: true, dimension: 'nether', kind: 'mob', position: { x, y, z } })
+  const s = scene({ actors: [enderman(1935.5, 64, 1815.5)], hops: [{ x: 1932, y: 68, z: 1813 }, { x: 1934, y: 64, z: 1815 }] })
+  await wait(s, 1000, WAIT_MS)
+  assert.match((await s.run(1000 + WAIT_MS)).reason, /下ります/)
+  // On the way a herd comes to the place.
+  s.actors.push(hog('h1', 1936.5, 64, 1817.5), hog('h2', 1934.5, 64, 1819.5))
+  assert.equal(await s.run(1000 + WAIT_MS + 3000), null)
+  assert.equal(s.hunt.level.to, undefined)
+  assert.match(s.said.join('\n'), /ホグリンの群れがいるため、移るのをやめて/)
+  // Near the feet too now: held, and said.
+  s.actors.push(hog('h3', 1930.5, 73, 1814.5), hog('h4', 1928.5, 73, 1810.5))
+  assert.equal(await s.run(1000 + WAIT_MS + 6000), null)
+  assert.match(s.said.at(-1), /近くにホグリンの群れがいるため/)
+})

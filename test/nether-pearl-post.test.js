@@ -394,3 +394,20 @@ test('with no armour but gold, or low health, the hole is dug before any look', 
   u.ctx.runtime.armor = () => ({ known: true, worn: [{ name: 'minecraft:golden_boots' }, { name: 'minecraft:iron_chestplate' }] })
   assert.match((await u.run()).reason, /先に見つめて誘います/)
 })
+
+test('open ground with a herd of hoglins by it is not gone to', async () => {
+  const rockB = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
+  const airB = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  const getBlock = (x, y, z) => (x <= -10 && y >= 60 && y <= 75) || (z === 0 && x <= 0 && (y === 60 || y === 61)) ? airB : rockB
+  const at = { x: 0.5, y: 60, z: 0.5 }, said = []
+  const hog = (id, x) => ({ runtimeId: id, entityType: 'minecraft:hoglin', alive: true, dimension: 'nether', kind: 'mob', position: { x, y: 60, z: 2.5 } })
+  const input = { stats: () => ({ target: null, running: true }), lookAt: () => {}, start () {}, stop () {} }
+  const ctx = {
+    shared: {}, log: line => said.push(line), getFeet: () => at, getBlock, pause: async () => {},
+    hands: { walk: async () => true, canMine: () => true, pick: async () => true, mine: async () => true },
+    runtime: { host: () => ({ entities: { snapshot: () => [hog('h1', -14.5), hog('h2', -16.5)] } }), dragonItems: { input: () => input } }
+  }
+  await step(ctx, {}, { x: 0, y: 60, z: 0 }, { pending, hunt: {}, now: 1000 })
+  assert.match(said.join('\n'), /ホグリンの群れがいるため、そこへは移りません/)
+  assert.equal(ctx.shared.netherPearlPost.ground, undefined)
+})

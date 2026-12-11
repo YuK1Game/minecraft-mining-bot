@@ -270,7 +270,14 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
           state.badSpots = [...(state.badSpots ?? []), `${spot.x},${spot.y},${spot.z}`].slice(-30)
         }
       }
-      const ground = shut ? openGround(getBlock, at, state.groundBad ?? []) : null
+      let ground = shut ? openGround(getBlock, at, state.groundBad ?? []) : null
+      // Not into a herd of hoglins: live 2026-12-11 12:59:53-13:00:03 JST the walk to open ground (1887, 56, 1869) met
+      // three, health 19.25 → 2.63 in 9.4 s.
+      if (ground && require('./hunt-level').herdNear(ctx, ground)) {
+        state.groundBad = [...(state.groundBad ?? []), `${ground.x},${ground.y},${ground.z}`].slice(-20)
+        ctx.log?.(`プレイヤーモード: 見通しのよい森の床（${text(ground)}）の近くにホグリンの群れがいるため、そこへは移りません`)
+        ground = null
+      }
       if (ground) {
         state.ground = ground
         ctx.log?.(`プレイヤーモード: ここ（${text(at)}）からは開けた所が見えないため、見通しのよい森の床（${text(ground)}・${Math.round(far(center(ground), feet))}m）へ移ります`)

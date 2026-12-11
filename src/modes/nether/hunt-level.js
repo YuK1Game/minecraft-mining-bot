@@ -61,6 +61,7 @@ function ghastNear (ctx, feet) {
 // 12:59:53-13:00:03 JST two moves to new levels each met a herd (3-4 hoglins), health 19.25 → 2.63 in 9.4 s, and no
 // enderman was seen there. HOGLINS or more within HOGLIN_M of the Bot or of the place hold the move.
 const HOGLIN_M = 16
+const HELD_SAY_MS = 2 * 60000
 const HOGLINS = 2
 function herdNear (ctx, ...places) {
   try {
@@ -94,6 +95,13 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
       ctx.log?.(`プレイヤーモード: エンダーマンのいる高さに着きました（足 ${text(at)}）。ここで待つ横穴を選び直します`)
       return pending('エンダーマンのいる高さで待つ場所を選びます')
     }
+    // A herd come to the place on the way: the move is let go (it is chosen again when the herd is gone).
+    if (herdNear(ctx, to) && !(to.x === home?.x && to.y === home?.y && to.z === home?.z)) {
+      delete level.to
+      level.since = now
+      ctx.log?.(`プレイヤーモード: 向かっていた高さ（${text(to)}）にホグリンの群れがいるため、移るのをやめて今いる所（足 ${text(at)}）で誘います`)
+      return null
+    }
     const hop = await approach(ctx, at, to, { name: 'エンダーマンのいる高さ', alive, now, build, upTo: AT_M })
     if (hop === null) {
       delete level.to
@@ -113,7 +121,11 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   // No new place is gone to while a ghast is about: the hole there is yet to be dug, and the walk and the dig are in
   // its sight. Live 2026-12-11 03:10:19 JST the Bot went down to a new level with two ghasts about (one 18.5 m off),
   // began a hole at 03:10:33, and died to their fireballs and the fire at 03:10:51. The hole it has is its cover.
-  if (ghastNear(ctx, feet) || herdNear(ctx, feet)) return null
+  const held = ghastNear(ctx, feet) ? 'ガスト' : herdNear(ctx, feet) ? 'ホグリンの群れ' : null
+  if (held) {
+    if (now - (level.heldSaid ?? -Infinity) >= HELD_SAY_MS) { level.heldSaid = now; ctx.log?.(`プレイヤーモード: 近くに${held}がいるため、エンダーマンを待つ高さは移らずにここ（足 ${text(at)}）で待ちます`) }
+    return null
+  }
   const moves = level.moves ?? 0
   const free = !(level.restUntil > now) && moves < MOVES
   // Endermen that walk within WALK_M of the Bot on another level cannot come to it, however often they are looked
@@ -171,4 +183,4 @@ function best (list, at, min = MIN_SEEN) {
   return out
 }
 
-module.exports = { step, best, GHAST_M, NEAR_SEEN, WALK_M, GAP, WAIT_MS, SEEN_MS, NOTE_MS, MIN_SEEN, ROOF_Y, RANGE, AT_M, LEVEL_M, MOVES, REST_MS }
+module.exports = { step, best, herdNear, ghastNear, GHAST_M, NEAR_SEEN, WALK_M, GAP, WAIT_MS, SEEN_MS, NOTE_MS, MIN_SEEN, ROOF_Y, RANGE, AT_M, LEVEL_M, MOVES, REST_MS }
