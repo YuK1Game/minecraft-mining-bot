@@ -439,4 +439,12 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   return pending('エンダーマンを見つめて誘います（来たら横穴の奥へ入ります）')
 }
 
-module.exports = { step, site, stands, openRays, openGround, CLOSE_M, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }
+// The hole is let go (a move elsewhere): a ready one is kept among the holes first. Live 2026-12-11 13:39:38-13:40:03
+// JST hunt-level let the hole (1924, 78, 1838) go before the step that would have kept it ran.
+function leave (n) {
+  const post = n?.pearlPost
+  if (post?.ready && post.mouth && Array.isArray(post.cells) && !(n.pearlHoles ?? []).some(h => h.key === post.key)) n.pearlHoles = [...(Array.isArray(n.pearlHoles) ? n.pearlHoles : []), { mouth: post.mouth, cells: post.cells, key: post.key }].slice(-HOLES)
+  if (n) delete n.pearlPost
+}
+
+module.exports = { leave, step, site, stands, openRays, openGround, CLOSE_M, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }

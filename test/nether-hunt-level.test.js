@@ -226,3 +226,12 @@ test('a herd come to the place on the way lets the move go, and a held move is s
   assert.equal(await s.run(1000 + WAIT_MS + 6000), null)
   assert.match(s.said.at(-1), /近くにホグリンの群れがいるため/)
 })
+
+test('a ready hole let go by a move is kept among the pearl holes', async () => {
+  const s = scene({ actors: [enderman(1935.5, 64, 1815.5)], hops: [{ x: 1934, y: 64, z: 1815 }] })
+  s.n.pearlPost = { ready: true, mouth: { x: 1928, y: 73, z: 1812 }, cells: [{ x: 1929, y: 73, z: 1812 }, { x: 1930, y: 73, z: 1812 }], key: 'k1' }
+  await wait(s, 1000, WAIT_MS)
+  assert.match((await s.run(1000 + WAIT_MS)).reason, /下ります/)
+  assert.equal(s.n.pearlPost, undefined)
+  assert.deepEqual(s.n.pearlHoles.map(h => h.key), ['k1'])
+})

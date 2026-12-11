@@ -91,7 +91,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
       delete level.to
       level.since = level.movedAt = level.arrivedAt = now
       level.moves = (level.moves ?? 0) + 1
-      delete n.pearlPost
+      require('./pearl-post').leave(n)
       ctx.log?.(`プレイヤーモード: エンダーマンのいる高さに着きました（足 ${text(at)}）。ここで待つ横穴を選び直します`)
       return pending('エンダーマンのいる高さで待つ場所を選びます')
     }
@@ -140,7 +140,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     if (floor && !herdNear(ctx, floor)) {
       level.to = { x: floor.x, y: floor.y, z: floor.z }
       level.movedAt = now
-      delete n.pearlPost
+      require('./pearl-post').leave(n)
       ctx.log?.(`プレイヤーモード: すぐ近く（${WALK_M}m 以内）の ${Math.abs(floor.y - at.y)} 段${floor.y < at.y ? '下' : '上'}をエンダーマンが歩いています（この ${Math.round(SEEN_MS / 60000)} 分で ${floor.count} 回見えました・足 ${text(at)}）。そこからは登って来られないため、同じ高さ（${text(level.to)}）へ${floor.y < at.y ? '下り' : '上り'}ます（この場所で ${moves + 1}/${MOVES} 回目）`)
       return pending(`エンダーマンのいる高さ（${text(level.to)}）へ${floor.y < at.y ? '下り' : '上り'}ます`)
     }
@@ -160,14 +160,14 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     // back to where the tunnel came out, the open place the endermen were seen from.
     if (!home || list.length || far(at, home) <= LEVEL_M) return null
     level.to = { x: home.x, y: home.y, z: home.z }
-    delete n.pearlPost
+    require('./pearl-post').leave(n)
     const where = hunt.homeIsKill ? 'エンダーマンを最後に倒した所' : '森を見渡せた地下通路の出口'
     ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、ここ（足 ${text(at)}）からはエンダーマンが 1 体も見えません。${where}（${text(level.to)}）へ戻ります（この場所で ${moves + 1}/${MOVES} 回目）`)
     return pending(`${where}（${text(level.to)}）へ戻ります`)
   }
   if (hunt.bare || herdNear(ctx, seen)) return null
   level.to = { x: seen.x, y: seen.y, z: seen.z }
-  delete n.pearlPost
+  require('./pearl-post').leave(n)
   ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、同じ高さにエンダーマンが来ません（足 ${text(at)}）。この ${Math.round(SEEN_MS / 60000)} 分でいちばん多く見えた高さ（${text(level.to)}・${Math.abs(seen.y - at.y)} 段${seen.y < at.y ? '下' : '上'}・見えた回数 ${seen.count}/${list.length}）へ${seen.y < at.y ? '下り' : '上り'}ます（この場所で ${moves + 1}/${MOVES} 回目）`)
   return pending(`エンダーマンのいる高さ（${text(level.to)}）へ${seen.y < at.y ? '下り' : '上り'}ます`)
 }
