@@ -298,6 +298,7 @@ test('where a pearl came in is where the hunt goes back to when nothing is seen,
   clock += 1000
   await step()
   assert.deepEqual(n.pearlHunt.spots, [{ x: 2120, y: 60, z: 1500 }])
+  assert.equal(n.pearlHunt.goodSite, '2104,1480')
   assert.equal(n.pearlHunt.homeIsKill, true)
   // A kill place far from this stay's arrival (another stay's) is not this stay's home.
   n.pearlHunt.spots = [{ x: 2300, y: 60, z: 1500 }]
@@ -323,4 +324,38 @@ test('hours the Bot was not connected are not the stay\'s', async () => {
   assert.ok(n.pearlHunt.arrived, 'the stay goes on')
   assert.equal(n.returning, undefined)
   assert.equal(clock - n.pearlHunt.arrived.at, 30 * 60000)
+})
+
+test('a way that only turns at a wall no pickaxe takes leaves the place out', async () => {
+  const { ctx, n, lines } = fixture({ feet: { x: 2005.5, y: 78, z: 1838.5 } })
+  n.warped = { x: 1944, z: 1816, d: 360 }
+  n.warpedCores = [{ x: 2008, z: 1864, score: 6, d: 415 }]
+  n.pearlGoal = 14
+  n.pearlHunt = { v: HUNT_V, turn: 1 }
+  const clock = 600000
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 2008, z: 1864 }, dug: [], refused: [], turned: Array.from({ length: 45 }, (_, i) => clock - i * 5000) }
+  const out = await stepPearlHunt(ctx, n, { target: 14, now: () => clock })
+  assert.match(out.reason, /掘れない壁で向きを変えてばかり/)
+  assert.deepEqual(n.pearlHunt.shutSites, ['2008,1864'])
+  assert.match(lines.join('\n'), /（2008, 1864）へは地下通路が掘れない壁で 45 回向きを変えた/)
+  assert.deepEqual(huntSite(n), n.warped)
+})
+
+test('a tunnel ended at the place on an earlier stay is taken up again from far off, not given up', async () => {
+  const { ctx, n, lines } = fixture({ feet: { x: 1932.5, y: 73, z: 1456.5 } })
+  n.warped = { x: 1912, z: 1848, d: 393 }
+  n.pearlGoal = 14
+  n.pearlHunt = { v: HUNT_V, turn: 0 }
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 1912, z: 1848 }, done: true, dug: [], refused: [] }
+  await stepPearlHunt(ctx, n, { target: 14, now: () => 1000 })
+  assert.doesNotMatch(lines.join('\n'), /手前で進めません/)
+  assert.equal(n.pearlHunt.turn, 0)
+  assert.notEqual(n.fortressTunnel.done, true)
+})
+
+test('the place a pearl came in at is gone back to before the others in turn, until a stay there strikes nothing', () => {
+  const n = { warped: { x: 1944, z: 1816 }, warpedCores: [{ x: 1960, z: 1832 }, { x: 1912, z: 1848 }, { x: 2008, z: 1864 }], pearlHunt: { turn: 3, goodSite: '1912,1848' } }
+  assert.deepEqual(huntSite(n), { x: 1912, z: 1848 })
+  n.pearlHunt.shutSites = ['1912,1848']
+  assert.notDeepEqual(huntSite(n), { x: 1912, z: 1848 })
 })

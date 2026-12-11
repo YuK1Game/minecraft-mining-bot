@@ -16,6 +16,8 @@
 // opened from the top down, then walked into. Cells already open (the tunnel of an earlier trip) are walked HOP at a
 // time. A step whose blocks changed is searched again; a cell that cannot be dug or walked into is left out for
 // BLOCK_MS. The tunnel stays dug, so the next trip walks it.
+const TURNS_MS = 5 * 60000
+const TURNS_KEPT = 200
 const { key, cellIssue, checkStep, stepCells, isAir, floorOk, LAVA } = require('./tunnel-cells')
 const { findPath, REACH, BUDGET } = require('./tunnel-path')
 const { trunkSearch, rejoinCell } = require('./tunnel-trunk')
@@ -334,6 +336,8 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
       if (BODY_STATE.test(why) && stateTries(plan, p) < STATE_TRIES) return pending(`足元が落ち着いてから地下通路を掘ります（${p.x}, ${p.y}, ${p.z}・${why}）`)
       delete plan.stateFail
       block(plan, next, t)
+      // Each turn is kept with its time (TURNS_KEPT), for the caller to judge a way that only turns (warped-forest.js).
+      plan.turned = [...(plan.turned ?? []).filter(at => t - at < TURNS_MS), t].slice(-TURNS_KEPT)
       return pending(`掘れないブロックを避けて地下通路の向きを変えます（${p.x}, ${p.y}, ${p.z} ${String(getBlock(p.x, p.y, p.z)?.name ?? '?').replace(/^minecraft:/, '')}${why ? '・' + why : ''}）`)
     }
     if (!await ctx.hands.pick(p) || !await ctx.hands.mine(p)) {

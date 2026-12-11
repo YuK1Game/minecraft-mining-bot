@@ -117,6 +117,9 @@ function huntSite (n) {
   const shut = new Set(n?.pearlHunt?.shutSites ?? [])
   const all = [...(n?.warped ? [n.warped] : []), ...cores.filter(c => !n?.warped || c.x !== n.warped.x || c.z !== n.warped.z)]
   const list = all.filter(c => !shut.has(`${c.x},${c.z}`))
+  // The place a pearl last came in at, while it gives (`goodSite`, let go by a stay there with nothing struck).
+  const good = n?.pearlHunt?.goodSite && list.find(c => `${c.x},${c.z}` === n.pearlHunt.goodSite)
+  if (good) return good
   return list.length ? list[(n.pearlHunt?.turn ?? 0) % list.length] : all[0] ?? null
 }
 
@@ -139,6 +142,24 @@ function approachStalled (ctx, hunt, site, at, now) {
   hunt.shutSites = [...new Set([...(hunt.shutSites ?? []), key])]
   delete hunt.approach
   ctx.log?.(`プレイヤーモード: 歪んだ森の（${site.x}, ${site.z}）へは地下通路が ${APPROACH_MS / 60000} 分近づかない（いちばん近くて ${Math.round(a.best)}m）ため、この場所は使わず次の場所へ移ります`)
+  return true
+}
+
+// A place behind a wall no pickaxe takes is left out too: live 2026-12-11 10:53-10:59 JST the way to (2008, 1864)
+// turned 169 times at a bastion's polished blackstone bricks (x 2001-2010, z 1835-1842) until the pickaxes ran out,
+// coming 4 m nearer now and then, so approachStalled did not fire. TURNS_SHUT turns of the tunnel within its window
+// (fortress-tunnel.js `turned`) shut the place.
+const TURNS_SHUT = 40
+function turnsOnly (ctx, n, hunt, site, now) {
+  const plan = n.fortressTunnel
+  if (!plan || plan.goal?.x !== site.x || plan.goal?.z !== site.z) return false
+  const turned = (plan.turned ?? []).filter(t => now - t < 5 * 60000)
+  if (turned.length < TURNS_SHUT) return false
+  const key = `${site.x},${site.z}`
+  hunt.shutSites = [...new Set([...(hunt.shutSites ?? []), key])]
+  delete plan.turned
+  delete hunt.approach
+  ctx.log?.(`プレイヤーモード: 歪んだ森の（${site.x}, ${site.z}）へは地下通路が掘れない壁で ${turned.length} 回向きを変えたため、この場所は使わず次の場所へ移ります`)
   return true
 }
 
@@ -183,6 +204,7 @@ function giveUp (ctx, n, why, now, { closes = false } = {}) {
   const gave = hunt.arrived && ((hunt.swings ?? 0) > (hunt.arrived.swings ?? 0) || (hunt.worn ?? 0) > (hunt.arrived.worn ?? 0) || hunt.arrived.gained)
   const turnBefore = hunt.turn ?? 0
   if (!gave) hunt.turn = turnBefore + 1
+  if (!gave && hunt.arrived?.site && hunt.goodSite === `${hunt.arrived.site.x},${hunt.arrived.site.z}`) delete hunt.goodSite
   hunt.sinceGain = 0
   // Kept for resumeHunt: a stay let go on goes on where it stood, not by the tunnel's way in again.
   hunt.left = hunt.arrived ? { ...hunt.arrived, at: now, seen: now, turn: turnBefore } : null
@@ -289,6 +311,12 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     ctx.log?.(`プレイヤーモード: 歪んだ森のもっと奥（${site.x}, ${site.z}）を受信したため、そこへ移ります（足 ${at.x}, ${at.y}, ${at.z}・あと ${Math.round(flat(at, site))}m）`)
   }
   if (!hunt.arrived && approachStalled(ctx, hunt, site, at, now())) return pending('地下通路が近づかない場所をやめ、次の場所へ移ります')
+  if (!hunt.arrived && turnsOnly(ctx, n, hunt, site, now())) return pending('掘れない壁で向きを変えてばかりの場所をやめ、次の場所へ移ります')
+  // The tunnel's end of an earlier stay is no end now: far from the place with no stay begun, the way is taken up
+  // again. Live 2026-12-11 10:47:48 JST, four seconds into the nether, the plan for (1912, 1848) still said done from
+  // the stay before, the step answered nothing, and the place was given up 「地下通路が森の 391m 手前で進めません」.
+  const plan = n.fortressTunnel
+  if (!hunt.arrived && plan?.done && !plan.walled && plan.goal?.x === site.x && plan.goal?.z === site.z && flat(at, site) > ARRIVED_M) { delete plan.done; delete plan.path }
   if (!hunt.arrived) {
     const dug = await tunnelStep(ctx, n, at, site, { pending, walk: p => live(ctx) && ctx.hands.walk(center(p)), recordStep, to: '歪んだ森' })
     if (dug) return dug
@@ -305,6 +333,7 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     // 2026-12-11 02:52 JST it went back to the exit (1915, 60, 1850), shut in by rock, from which no hole and no open
     // floor within 24 m was found, while the kill of 02:46:55 had been made from (1932, 64, 1820).
     hunt.spots = [...(hunt.spots ?? []), { x: at.x, y: at.y, z: at.z }].slice(-SPOTS)
+    if (hunt.arrived.site) hunt.goodSite = `${hunt.arrived.site.x},${hunt.arrived.site.z}`
   }
   // Time the hunt's step did not run for long (the PC down, the Bot not connected) is not the stay's: live 2026-12-11
   // 10:34:25 JST, back after seven hours offline, the stay ended at once 「45 分パールが増えず…」.
