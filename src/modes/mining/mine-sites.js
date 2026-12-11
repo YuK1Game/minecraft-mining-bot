@@ -43,7 +43,7 @@ function compactSite(branch){
   const {evaluation,...geometry}=branch.plan
   return {version:1,plan:structuredClone(geometry),bounds:footprint(geometry),shaft:structuredClone(branch.shaft),storage:structuredClone(branch.storage??{pairs:{}}),
     progress:Object.fromEntries(Object.entries(branch.progress).map(([layer,p])=>[layer,{cursor:p.cursor,confirmedSteps:p.confirmedSteps,status:p.status,...(p.orderVersion?{orderVersion:p.orderVersion}:{}),...(p.blocked?.length?{blocked:structuredClone(p.blocked)}:{})}])),
-    exhausted:branch.request?.resource??null,...(typeof branch.retiring==='string'?{retireReason:branch.retiring}:{}),...(branch.stackTried?{stackTried:true}:{}),...(branch.deepTried?{deepTried:true}:{}),...(branch.extensionDeferredScope?{extensionDeferredScope:branch.extensionDeferredScope}:{})}
+    exhausted:branch.request?.resource??null,...(typeof branch.retiring==='string'?{retireReason:branch.retiring}:{}),...(branch.stackTried?{stackTried:true}:{}),...(branch.deepTried?{deepTried:true}:{}),...(branch.extensionDeferredScope?{extensionDeferredScope:branch.extensionDeferredScope}:{}),...(branch.entryShut?{entryShut:structuredClone(branch.entryShut)}:{})}
 }
 
 function protectedBySites(sites,world){
@@ -230,7 +230,7 @@ async function nextMine(ctx,resource,targetHeld){
   // A mine left with its shaft and stores standing (or with an unfinished layer for this resource, e.g. Y=-55 diamond)
   // is taken up again before a new site is looked for (mine-revive.js).
   if(!mine.branch){
-    const home=ctx.shared?.playerHouse?.origin??ctx.getFeet(),site=nearest(sites,worldScope,home,resource,scope(ctx))[0]
+    const home=ctx.shared?.playerHouse?.origin??ctx.getFeet(),site=nearest(sites,worldScope,home,resource,scope(ctx),(ctx.now??Date.now)())[0]
     if(site){
       const branch=reviveSite(site),search=mine.search
       mine.sites=sites.filter(other=>other!==site);mine.branch=branch;delete mine.search
@@ -409,7 +409,8 @@ async function retireMine(ctx,branch,reason=null){
     MINE_SHAFT_LANDING_UNSUPPORTED:'次の足場を設置できない空洞を確認したため',
     MINE_ENTRANCE_DIG_REFUSED:'入口の掘削に届く足場を確保できないため',
     MINE_ENTRANCE_DIG_ROUNDS:'入口の掘削が完了しないため',
-    MINE_ENTRANCE_STALLED:'縦坑の入口施工が進まないため'
+    MINE_ENTRANCE_STALLED:'縦坑の入口施工が進まないため',
+    MINE_ENTRY_UNREACHABLE:'入口の床がなく採掘場へ入れないため'
   }
   const detail=reasonText[archived.retireReason]??'採掘範囲を使い終えたため'
   ctx.log?.(`プレイヤーモード: ${detail}、確認済みの施工を残して次の採掘場を調べます（保存済み${next.length}か所）`)

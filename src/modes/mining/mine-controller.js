@@ -447,11 +447,17 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   const nextStep=!shaftOnly && current===layer ? steps[progress.cursor] : null
   const prepared=await prepare(ctx,branch,current,{shaftOnly,blockName:nextStep?remainingPickBlock(ctx,branch,nextStep):null})
   if (!live(ctx)) return outcome(stopped())
+  // The way in refused twice (its floor gone with air under it): the mine is retired, and kept off for the shut's time
+  // (mine-revive.js nearest), so another one is taken. 「採掘場の入口の床と頭上を再確認します」 held the Bot at a reused
+  // mine's entrance for the raw iron of a helmet (live 2026-12-11 18:33 JST, (15358, 11501)).
+  const shut=out=>!received(out) && out?.code==='MINE_ENTRY_UNREACHABLE' && !branch.segmentTask && !branch.vein && !branch.pendingAction && noteEntry(branch,out,(ctx.now??Date.now)()) && live(ctx)
+  if (shut(prepared)) return outcome(await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE'),'採掘場へ入れないため、別の採掘場へ移ります。')
   if (!received(prepared)) {
     const detail = prepared?.detail || prepared?.code
     return outcome(prepared, detail ? `採掘場の資材を準備しています（${detail}）。` : '採掘場のはしご・照明・床材・収納箱を準備します。')
   }
   const entered=await enterRepairing(ctx,branch,current)
+  if(shut(entered))return outcome(await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE'),'採掘場へ入れないため、別の採掘場へ移ります。')
   if(!received(entered))return outcome(entered)
   const shaft=await ensureShaft(ctx,branch,current)
   if(received(shaft) || branch.shaft?.entry){

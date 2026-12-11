@@ -20,6 +20,7 @@ const { STACKED } = require('./mine-extension')
 const { mineSteps, MAX_SHAFT_DEPTH } = require('./mine-geometry')
 const { supportsResource, DEEP_RESOURCES, MAX_LAYERS } = require('./mine-layers')
 const { DIAMOND_PREFERRED_Y } = require('./mine-plan')
+const { entryShut } = require('./mine-needs')
 
 const SWITCH_M = 64
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -54,7 +55,8 @@ function canExtendFor (site, resource, liveScope = null) {
 
 function revivable (site, world, resource = null, liveScope = null) {
   const plan = site?.plan
-  if (!plan || !state.sameWorld(plan.scope, world) || site.retireReason || !site.shaft || !plan.shaft?.approach) return false
+  // A mine retired for its way in only (MINE_ENTRY_UNREACHABLE) may be taken up again once its shut is over (nearest).
+  if (!plan || !state.sameWorld(plan.scope, world) || site.retireReason && site.retireReason !== 'MINE_ENTRY_UNREACHABLE' || !site.shaft || !plan.shaft?.approach) return false
   if (resource && unfinishedLayers(site, resource).length > 0) return true
   return canExtendFor(site, resource, liveScope)
 }
@@ -68,16 +70,19 @@ function reviveRank (site, resource) {
 }
 
 // The revivable mines, preferring an unfinished matching layer (e.g. an existing Y=-55 diamond layer) then nearest the home.
-function nearest (sites, world, home, resource = null, liveScope = null) {
+// A mine shut for a refused way in (its entrance floor gone: mine-needs.js noteEntry) is passed over while shut: the
+// retired upper mine at (15358, 11501) was taken up again for an iron helmet's raw iron, and 「採掘場の入口の床と頭上を
+// 再確認します」 held the Bot there (live 2026-12-11 18:33 JST).
+function nearest (sites, world, home, resource = null, liveScope = null, now = Date.now()) {
   if (!home || ![home.x, home.z].every(Number.isFinite)) return []
   return (sites ?? [])
-    .filter(site => revivable(site, world, resource, liveScope))
+    .filter(site => revivable(site, world, resource, liveScope) && !entryShut(site, now))
     .sort((a, b) => reviveRank(a, resource) - reviveRank(b, resource) || flat(a.plan.shaft.approach, home) - flat(b.plan.shaft.approach, home))
 }
 
 // The left mine a mine in hand (its plan) is put by for, or null.
-function nearerSite (sites, world, home, plan, resource = null, currentBranch = null, liveScope = null) {
-  const best = nearest(sites, world, home, resource, liveScope)[0]
+function nearerSite (sites, world, home, plan, resource = null, currentBranch = null, liveScope = null, now = Date.now()) {
+  const best = nearest(sites, world, home, resource, liveScope, now)[0]
   if (!best || !plan?.shaft?.approach) return null
   if (resource && currentBranch) {
     const bestOpen = unfinishedLayers(best, resource).length > 0
@@ -96,7 +101,7 @@ function reviveSite (site) {
     const cursor = Number.isInteger(saved.cursor) ? Math.max(0, Math.min(fresh.stepCount, saved.cursor)) : 0
     return [layer.id, { ...fresh, cursor, ...(saved.orderVersion ? { orderVersion: saved.orderVersion } : {}), blocked: structuredClone(saved.blocked ?? []), confirmedSteps: Number.isInteger(saved.confirmedSteps) ? saved.confirmedSteps : 0, status: cursor === fresh.stepCount ? 'partial' : cursor ? 'building' : 'planned' }]
   }))
-  return { version: 1, plan, progress, shaft: structuredClone(site.shaft), storage: structuredClone(site.storage ?? { pairs: {} }), request: null, failures: {}, revived: true, ...(site.stackTried ? { stackTried: true } : {}), ...(site.deepTried ? { deepTried: true } : {}) }
+  return { version: 1, plan, progress, shaft: structuredClone(site.shaft), storage: structuredClone(site.storage ?? { pairs: {} }), request: null, failures: {}, revived: true, ...(site.stackTried ? { stackTried: true } : {}), ...(site.deepTried ? { deepTried: true } : {}), ...(site.entryShut ? { entryShut: structuredClone(site.entryShut) } : {}) }
 }
 
 module.exports = { revivable, unfinishedLayers, nearest, nearerSite, reviveSite, SWITCH_M }
