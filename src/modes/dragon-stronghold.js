@@ -347,13 +347,18 @@ function createDragonStronghold (ctx) {
         if (made) return made
       }
       if (ctx.climbUp && underCover(getBlock, ctx.where())) { await ctx.climbUp(cancelled); return working('投げたアイと進行方向を確認できる地上へ出ます。') }
+      // A thrown eye that agrees with the seed's stronghold sends the walk there, not on to the next 96 m eye leg.
+      let seed = null
+      try { seed = runtime.host?.()?.meta?.startGame?.seed ?? null } catch { seed = null }
+      if (s.rays?.length && !s.triangulated) {
+        const agreed = require('./stronghold/stronghold-seed').seedLeg(s, getFeet(), seed)
+        if (agreed) { s.destination = null; await trip(agreed); return working(`投げたアイの向きがシード値の要塞と合うため、要塞（${agreed.x}, ${agreed.z}）の近くまで地上を移動します。`) }
+      }
       if (s.triangulated && s.destination && flat(getFeet(), s.destination) <= 24 && flat(getFeet(), s.destination) > 5) {
         if (await hands.approach(s.destination, 4)) return working('推定地点の近くでアイの高さを再測定します。')
       }
       if (s.destination && flat(getFeet(), s.destination) > 20) { await trip(s.destination); return working('アイの示した方向へ移動します。') }
       // Before the first eye, the walk goes to the stronghold the seed predicts (stronghold/stronghold-seed.js).
-      let seed = null
-      try { seed = runtime.host?.()?.meta?.startGame?.seed ?? null } catch { seed = null }
       const guess = require('./stronghold/stronghold-seed').seedLeg(s, getFeet(), seed)
       if (guess) { await trip(guess); return working(`シード値から計算した要塞（${guess.x}, ${guess.z}）の近くまで地上を移動します。`) }
       return throwEye(s)

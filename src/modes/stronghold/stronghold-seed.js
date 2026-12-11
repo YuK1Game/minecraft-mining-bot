@@ -35,22 +35,40 @@ function predictedStrongholds (seed, at, count = 3) {
   return found.sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z)).slice(0, count)
 }
 
-const REACHED_M = 48, TRIES = 6, GAIN_M = 16
+const REACHED_M = 48, TRIES = 6, GAIN_M = 16, AGREE_DEG = 5, MOVED_M = 4, STILL_TRIES = 18
 
-// The seed guess to walk to before any eye is thrown, or null once it is reached, given up or unknown. `s` is the
-// stronghold record: a walk that brought the Bot no GAIN_M nearer counts as a miss, and TRIES misses give the guess
-// up for the eyes. A ray already thrown wins over the guess.
+// Whether the last eye thrown flew toward the guess (within AGREE_DEG). A throw made on a stall said the same as the
+// seed (live 2026-12-12 02:17 JST, snow at (16771, 12743): the eye flew 33.85 deg east of south, the guess lay at
+// 33.89), yet the guess was dropped for 96 m eye legs, one eye each, 2,100 m short of it.
+function agrees (ray, guess) {
+  if (!ray || !guess) return false
+  const gx = guess.x - ray.x, gz = guess.z - ray.z, len = Math.hypot(gx, gz)
+  if (!(len > 0)) return false
+  const cos = (gx * ray.dx + gz * ray.dz) / len
+  return cos >= Math.cos(AGREE_DEG * Math.PI / 180)
+}
+
+// The seed guess to walk to, or null once it is reached, given up or unknown. `s` is the stronghold record: a walk
+// that brought the Bot no GAIN_M nearer counts as a miss (not when the Bot did not move at all: a stall is not the
+// guess's fault, though STILL_TRIES of them in a row also give it up), and TRIES misses give the guess up for the eyes. A ray thrown wins over the guess unless it agrees
+// with it; each newly agreeing ray takes the guess up again once.
 function seedLeg (s, feet, seed) {
-  if (!s || !feet || s.rays?.length || s.surface || s.portal) return null
+  if (!s || !feet || s.surface || s.portal) return null
   const guess = s.seedGuess ?? (s.seedGuess = predictedStrongholds(seed, feet, 1)[0] ?? null)
-  if (!guess || s.seedDone) return null
+  if (!guess) return null
   const left = Math.hypot(guess.x - feet.x, guess.z - feet.z)
+  if (s.rays?.length) {
+    if (s.triangulated || !agrees(s.rays.at(-1), guess)) return null
+    if ((s.seedAgreed ?? 0) < s.rays.length && s.seedDone !== 'reached') { s.seedAgreed = s.rays.length; s.seedDone = null; s.seedMisses = 0; s.seedStill = 0; s.seedLeft = null }
+  }
+  if (s.seedDone) return null
   if (left <= REACHED_M) { s.seedDone = 'reached'; return null }
-  if (s.seedLeft != null && left > s.seedLeft - GAIN_M) s.seedMisses = (s.seedMisses ?? 0) + 1
-  else s.seedMisses = 0
+  const moved = !s.seedFeet || Math.hypot(feet.x - s.seedFeet.x, feet.z - s.seedFeet.z) >= MOVED_M
+  if (s.seedLeft != null && left > s.seedLeft - GAIN_M) { if (moved) s.seedMisses = (s.seedMisses ?? 0) + 1; s.seedStill = moved ? 0 : (s.seedStill ?? 0) + 1 } else { s.seedMisses = 0; s.seedStill = 0 }
   s.seedLeft = left
-  if (s.seedMisses >= TRIES) { s.seedDone = 'given-up'; return null }
+  s.seedFeet = { x: feet.x, z: feet.z }
+  if (s.seedMisses >= TRIES || s.seedStill >= STILL_TRIES) { s.seedDone = 'given-up'; return null }
   return guess
 }
 
-module.exports = { predictedStrongholds, gridStronghold, seedLeg, REACHED_M, TRIES }
+module.exports = { predictedStrongholds, gridStronghold, seedLeg, agrees, REACHED_M, TRIES, STILL_TRIES }

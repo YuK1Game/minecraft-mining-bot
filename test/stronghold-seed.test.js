@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { predictedStrongholds, seedLeg, TRIES } = require('../src/modes/stronghold/stronghold-seed')
+const { predictedStrongholds, seedLeg, TRIES, STILL_TRIES } = require('../src/modes/stronghold/stronghold-seed')
 
 const base = { x: 15325, y: 78, z: 11505 }
 
@@ -27,12 +27,35 @@ test('the walk goes to the guess, then the eyes take over when near', () => {
 
 test('walks that bring the Bot no nearer give the guess up', () => {
   const s = {}
-  for (let i = 0; i < TRIES; i++) assert.ok(seedLeg(s, base, 12345))
+  const sway = i => ({ ...base, x: base.x + (i % 2) * 6 })
+  for (let i = 0; i < TRIES; i++) assert.ok(seedLeg(s, sway(i), 12345))
+  assert.equal(seedLeg(s, sway(TRIES), 12345), null)
+  assert.equal(s.seedDone, 'given-up')
+})
+
+// Live 2026-12-12 02:11-02:17 JST: six plans on a snow stall, no step made, gave the guess up for the eyes.
+test('a Bot that did not move is not a miss of the guess until a long stall', () => {
+  const s = {}
+  for (let i = 0; i < STILL_TRIES; i++) assert.ok(seedLeg(s, base, 12345), String(i))
   assert.equal(seedLeg(s, base, 12345), null)
   assert.equal(s.seedDone, 'given-up')
 })
 
-test('a thrown eye or a found portal wins over the guess', () => {
+// Live 2026-12-12 02:17 JST: the eye flew 33.85 deg east of south, the guess lay at 33.89 deg.
+test('an eye that flew toward the guess sends the walk back to it, once per agreeing eye', () => {
+  const guess = { x: 14856, z: 11336 }
+  const from = { x: base.x, y: 70, z: base.z }
+  const len = Math.hypot(guess.x - from.x, guess.z - from.z)
+  const ray = { x: from.x, z: from.z, dx: (guess.x - from.x) / len, dz: (guess.z - from.z) / len }
+  const s = { seedDone: 'given-up', rays: [ray] }
+  assert.deepEqual(seedLeg(s, from, 12345), guess)
+  assert.equal(s.seedDone, null)
+  const off = { ...ray, dx: Math.cos(Math.atan2(ray.dz, ray.dx) + 0.2), dz: Math.sin(Math.atan2(ray.dz, ray.dx) + 0.2) }
+  assert.equal(seedLeg({ rays: [off] }, from, 12345), null, '11 degrees off: the eyes lead')
+  assert.equal(seedLeg({ rays: [ray], triangulated: true }, from, 12345), null, 'a crossing of two eyes leads')
+})
+
+test('a thrown eye that disagrees or a found portal wins over the guess', () => {
   assert.equal(seedLeg({ rays: [{ x: 0, z: 0, dx: 1, dz: 0 }] }, base, 12345), null)
   assert.equal(seedLeg({ surface: { x: 1, y: 2, z: 3 } }, base, 12345), null)
 })
