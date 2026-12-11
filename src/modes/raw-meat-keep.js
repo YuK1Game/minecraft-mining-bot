@@ -29,8 +29,9 @@ const HUNGER = 10, HEALTH = 12
 const homeCookBlocked = (shared, now = Date.now()) => Number.isFinite(shared?.dragonHomeCookBlocked?.until) && now < shared.dragonHomeCookBlocked.until
 
 // Badly hurt, the meat is eaten whatever waits to cook it: live 2026-12-11 19:14-19:16 JST the Bot stood at 5.18 with
-// hunger 16 and one raw mutton, and walked out for a log to cook it while its health did not come back.
-const HURT = 8
+// hunger 16 and one raw mutton, and walked out for a log to cook it while its health did not come back; at 19:22 the
+// same at 8.18 with a raw salmon. Above it the kitchen's keep stands (early-kitchen.js, live 2026-11-30 at 11).
+const HURT = 9
 const keeping = (shared, { hunger, health }, now = Date.now()) => {
   if (Number.isFinite(health) && health <= HURT) return false
   if (!(shared?.playerWanted === true && shared.botMode === 'player' && shared.dragonOwnsWork?.() === true && Number.isFinite(hunger) && hunger >= HUNGER)) return false
