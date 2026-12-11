@@ -18,7 +18,9 @@ const ingredient = {
   furnace: { cobblestone: 8 }, stick: { planks: 2 }, stone_hoe: { stick: 2, cobblestone: 2 }, bed: { wool: 3, planks: 3 },
   fishing_rod: { stick: 3, string: 2 }
 }
-const smelted = { iron_ingot: 'raw_iron', gold_ingot: 'raw_gold', glass: 'sand' }
+// Charcoal of a log (any kind: the smelt takes the carried one), the fuel of every other smelt (the owner's rule,
+// 2026-11-26 17:07 JST: 「燃料は原木を木炭にしてから使ってください」).
+const smelted = { iron_ingot: 'raw_iron', gold_ingot: 'raw_gold', glass: 'sand', charcoal: 'log' }
 const small = new Set(['crafting_table', 'stick', 'flint_and_steel', 'blaze_powder', 'magma_cream', 'ender_eye'])
 const pickFor = { cobblestone: 'wooden', coal: 'wooden', raw_iron: 'stone', raw_gold: 'iron', redstone: 'iron', diamond: 'iron', obsidian: 'diamond' }
 

@@ -163,7 +163,8 @@ test('a received fuel shortage keeps gathering instead of reopening the empty fu
   assert.equal((await w.look()).done, false)
   assert.equal(crafted, 2, 'fuel gathering gets its next step')
   assert.deepEqual(w.opened, [[5, 64, 0]], 'the received shortage is not inspected again between the gathering steps')
-  w.items.push({ slot: 2, name: full('oak_planks'), count: 2 })
+  // Charcoal: planks are not the iron's fuel (the owner's rule, 2026-11-26 17:07 JST), they burn logs into charcoal.
+  w.items.push({ slot: 2, name: full('charcoal'), count: 1 })
   assert.equal((await w.look()).done, true, 'new fuel resumes the cook after a fresh furnace read')
   assert.equal(w.opened.length, 2)
 })

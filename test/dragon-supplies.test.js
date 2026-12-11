@@ -155,7 +155,7 @@ test('2026-11-28 19:00 JST: acquiring food inside branch mine with raw meat and 
   assert.doesNotMatch(out.reason, /採掘場の入口へ戻り/)
 })
 
-test('2026-12-11 21:52 JST: a log carried is the fuel (planks), not coal looked for', async () => {
+test('2026-12-11 21:52 JST: a log carried is made charcoal for the fuel, not coal looked for, and planks are never the iron fuel', async () => {
   const raw = { profile: 'p', realm: { id: 'current' }, dimension: 'overworld', phase: 'spawned', health: 20,
     connectionId: 'current-connection', startedAt: 'now', runtimeEntityId: '1', lifecycle: { deathId: 0 } }
   const ask = async bag => {
@@ -176,7 +176,10 @@ test('2026-12-11 21:52 JST: a log carried is the fuel (planks), not coal looked 
   assert.equal((await ask([])).includes('coal'), true, 'coal ore in view and nothing else to burn: the coal')
   const withLog = await ask([{ slot: 2, name: 'minecraft:acacia_log', count: 6 }])
   assert.equal(withLog.includes('coal'), false, JSON.stringify(withLog))
-  assert.equal(withLog.includes('planks'), true, JSON.stringify(withLog))
+  assert.equal(withLog.includes('charcoal'), true, JSON.stringify(withLog))
+  assert.equal(withLog.indexOf('charcoal') < withLog.indexOf('planks') || !withLog.includes('planks'), true, 'planks only for the charcoal')
+  const withPlanks = await ask([{ slot: 2, name: 'minecraft:oak_planks', count: 8 }])
+  assert.equal(withPlanks.includes('coal'), true, 'planks carried are not the iron fuel: ' + JSON.stringify(withPlanks))
 })
 
 test('2026-11-28 19:25 JST: smelt gather keeps furnace-measured inputGoal after 60s when away from any furnace', async () => {

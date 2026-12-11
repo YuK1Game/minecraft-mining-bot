@@ -547,7 +547,10 @@ function createDragonSupplies (ctx) {
       }
       const batch = mining.enabled(ctx) ? Math.max(1, Math.min(name === 'iron_ingot' ? 24 : 8, target - held(name))) : 1
       const plank = rows().find(i => matches('planks', i))
-      const fuel = held('coal') ? 'minecraft:coal' : held('charcoal') ? 'minecraft:charcoal' : plank?.name
+      // Coal or charcoal: planks burn only a log into charcoal (the owner's rule, 2026-11-26 17:07 JST; the iron, gold and
+      // glass took planks as their fuel here until 2026-12-11).
+      const fuel = held('coal') ? 'minecraft:coal' : held('charcoal') ? 'minecraft:charcoal' : name === 'charcoal' ? plank?.name : null
+      const input = material === 'log' ? rows().find(i => matches('log', i))?.name ?? null : full(material)
       if (fuel) delete ctx.shared.dragonSmeltCoalSince
       // Read a nearby furnace before gathering: it may already hold the result,
       // the raw item or burning fuel from the interrupted previous look.
@@ -558,11 +561,13 @@ function createDragonSupplies (ctx) {
       const inMine = mining.enabled(ctx) && insideMine(ctx, ctx.memory?.early?.mine?.branch)
       const sameGather = gather?.name === name && gather.dimension === dimension && at >= gather.at && (gather.need.input > 0 && held(material) < (gather.inputGoal ?? 1) || gather.need.fuel && !fuel)
       const fetching = sameGather && (inMine || at - gather.at < 60000)
-      const furnace = fetching ? null : await station('furnace', { existingOnly: !held(material) || !fuel })
+      // Charcoal with no planks to burn its log: the planks are a craft in hand, before any furnace is read (the read
+      // belongs to the smelt that asked for the charcoal).
+      const furnace = fetching || name === 'charcoal' && !fuel ? null : await station('furnace', { existingOnly: !held(material) || !fuel })
       let need = fetching ? gather.need : null
       if (furnace && !cancelled()) {
         house.reset()
-        const made = await house.smelt(furnace, full(material), batch, fuel, /coal$/.test(fuel ?? '') ? Math.ceil(batch / 8) : batch, full(name))
+        const made = await house.smelt(furnace, input ?? full(material), batch, fuel, /coal$/.test(fuel ?? '') ? Math.ceil(batch / 8) : batch, full(name))
         if (made > 0 || cancelled() || !getInventory()) { delete ctx.shared.dragonSmeltGather; return held(name) >= target ? done(name + ' の所持数を確認しました。') : pending(name + ' の精錬後の所持数を確認します。') }
         need = house.smeltNeed()
         if (house.why()) trouble = 'かまど: ' + house.why()
@@ -595,12 +600,14 @@ function createDragonSupplies (ctx) {
         const seen = inView(ctx, 'coal').length > 0, at = (ctx.now ?? Date.now)()
         if (!inMine && !seen) delete ctx.shared.dragonSmeltCoalSince
         else ctx.shared.dragonSmeltCoalSince ??= at
-        // A log carried is planks in hand (a craft, no walk): coal is not fetched past it. Live 2026-12-11 21:52 JST,
-        // with six acacia logs carried, 「coal 0/1」 sent the Bot down the old mine 35 m off for its chest's coal, past
-        // the dug ground where it had just died.
+        // A log carried is charcoal at hand (planks of it burn it in the furnace near): coal is not fetched past it. Live
+        // 2026-12-11 21:52 JST, with six acacia logs carried, 「coal 0/1」 sent the Bot down the old mine 35 m off for its
+        // chest's coal, past the dug ground where it had just died.
+        // Charcoal's own fuel is planks; every other smelt burns charcoal, made first (the owner's rule above).
         const logCarried = rows().some(i => matches('log', i))
-        const coalNear = !logCarried && (seen || inMine) && at - ctx.shared.dragonSmeltCoalSince < 10 * 60000
-        const fuelResult = await acquire(coalNear ? 'coal' : 'planks', coalNear ? 1 : 2)
+        const coalNear = name !== 'charcoal' && !logCarried && (seen || inMine) && at - ctx.shared.dragonSmeltCoalSince < 10 * 60000
+        const [fuelName, fuelCount] = coalNear ? ['coal', 1] : name === 'charcoal' ? ['planks', 2] : ['charcoal', Math.max(1, Math.ceil(batch / 8))]
+        const fuelResult = await acquire(fuelName, fuelCount)
         if (!fuelResult.done && fuelResult.result) return fuelResult
       }
     } else if (recipe) {
