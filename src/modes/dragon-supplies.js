@@ -595,7 +595,11 @@ function createDragonSupplies (ctx) {
         const seen = inView(ctx, 'coal').length > 0, at = (ctx.now ?? Date.now)()
         if (!inMine && !seen) delete ctx.shared.dragonSmeltCoalSince
         else ctx.shared.dragonSmeltCoalSince ??= at
-        const coalNear = (seen || inMine) && at - ctx.shared.dragonSmeltCoalSince < 10 * 60000
+        // A log carried is planks in hand (a craft, no walk): coal is not fetched past it. Live 2026-12-11 21:52 JST,
+        // with six acacia logs carried, 「coal 0/1」 sent the Bot down the old mine 35 m off for its chest's coal, past
+        // the dug ground where it had just died.
+        const logCarried = rows().some(i => matches('log', i))
+        const coalNear = !logCarried && (seen || inMine) && at - ctx.shared.dragonSmeltCoalSince < 10 * 60000
         const fuelResult = await acquire(coalNear ? 'coal' : 'planks', coalNear ? 1 : 2)
         if (!fuelResult.done && fuelResult.result) return fuelResult
       }

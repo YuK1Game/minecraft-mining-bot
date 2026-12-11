@@ -261,7 +261,7 @@ function createDragonRuntime (ports) {
     if (dim === 'overworld' && shared.waterguardAutoBuild === true && !buildHeld) {
       // On the walk to the gate with the nether kit accepted, and past the early stage on any walk away from home, the
       // build does not call the Bot back (house/build-away.js).
-      const building = await require('./house/waterguard-runtime').runWaterguard(ctx, require('./house/build-away').buildOptions(shared, { stage: record.stage, feet: ctx.getFeet?.() }))
+      const building = await require('./house/waterguard-runtime').runWaterguard(ctx, require('./house/build-away').buildOptions(shared, { stage: record.stage, feet: ctx.getFeet?.(), death: record.lastDeath }))
       if (building) return building
     }
     const currentGoal = ledger.goal()

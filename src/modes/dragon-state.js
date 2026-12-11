@@ -130,7 +130,7 @@ function createDragonState ({ root, shared, getState, getLife = () => null, getW
             ...(nextMine ? { mine: nextMine } : {})
           }
         }
-        value = { ...current, early, lootRecovery: null, lastDeath: { stage: current.stage, at }, recovery: { fromStage: current.stage, dimension, position, deathId: env.deathId, cause: from?.cause ?? null, at, repeated: !!recent, deathInventory: entry.lastInventory ?? null } }
+        value = { ...current, early, lootRecovery: null, lastDeath: { stage: current.stage, at, dimension, position: position ? { x: Math.floor(position.x), y: Math.floor(position.y), z: Math.floor(position.z) } : null }, recovery: { fromStage: current.stage, dimension, position, deathId: env.deathId, cause: from?.cause ?? null, at, repeated: !!recent, deathInventory: entry.lastInventory ?? null } }
       }
       const transition = shared.dragonDimensionTransition
       if (transition && transition.connectionId === env.connectionId && transition.to === env.dimension && (current.lastTransition?.connectionId !== transition.connectionId || current.lastTransition?.sequence !== transition.sequence)) value = { ...value, lastTransition: structuredClone(transition) }

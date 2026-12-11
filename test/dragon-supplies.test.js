@@ -155,6 +155,30 @@ test('2026-11-28 19:00 JST: acquiring food inside branch mine with raw meat and 
   assert.doesNotMatch(out.reason, /採掘場の入口へ戻り/)
 })
 
+test('2026-12-11 21:52 JST: a log carried is the fuel (planks), not coal looked for', async () => {
+  const raw = { profile: 'p', realm: { id: 'current' }, dimension: 'overworld', phase: 'spawned', health: 20,
+    connectionId: 'current-connection', startedAt: 'now', runtimeEntityId: '1', lifecycle: { deathId: 0 } }
+  const ask = async bag => {
+    const inventory = { known: true, items: [{ slot: 0, name: 'minecraft:raw_iron', count: 5 }, { slot: 1, name: 'minecraft:stone_pickaxe', count: 1, durabilityUsed: 0, maxDurability: 131 }, ...bag] }
+    const asked = []
+    const ctx = {
+      operations: {}, getFeet: () => ({ x: 100.5, y: 70, z: 100.5 }),
+      getBlock: (x, y, z) => x === 102 && y === 70 && z === 100 ? { known: true, name: 'minecraft:coal_ore', boundingBox: 'block' } : y < 70 ? { known: true, name: 'minecraft:stone', boundingBox: 'block' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' },
+      shared: { dragonSmeltGather: { name: 'iron_ingot', dimension: 'overworld', at: 79000, need: { input: 0, fuel: true }, inputGoal: 5 } },
+      cancelled: () => false, now: () => 80000,
+      runtime: { raw: () => raw, inventory: () => inventory }, minePorts: {},
+      judge: { need: name => { asked.push(name); return () => {} } },
+      memory: { early: { mine: { branch: { plan: { scope: { profile: 'p', realmId: 'different', dimension: 'overworld' } } } } } }
+    }
+    await createDragonSupplies(ctx).acquire('iron_ingot', 3).catch(() => null)
+    return asked
+  }
+  assert.equal((await ask([])).includes('coal'), true, 'coal ore in view and nothing else to burn: the coal')
+  const withLog = await ask([{ slot: 2, name: 'minecraft:acacia_log', count: 6 }])
+  assert.equal(withLog.includes('coal'), false, JSON.stringify(withLog))
+  assert.equal(withLog.includes('planks'), true, JSON.stringify(withLog))
+})
+
 test('2026-11-28 19:25 JST: smelt gather keeps furnace-measured inputGoal after 60s when away from any furnace', async () => {
   const raw = { profile: 'p', realm: { id: 'current' }, dimension: 'overworld', phase: 'spawned', health: 20,
     connectionId: 'current-connection', startedAt: 'now', runtimeEntityId: '1', lifecycle: { deathId: 0 } }
