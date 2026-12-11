@@ -150,11 +150,15 @@ function approachStalled (ctx, hunt, site, at, now) {
 // coming 4 m nearer now and then, so approachStalled did not fire. TURNS_SHUT turns of the tunnel within its window
 // (fortress-tunnel.js `turned`) shut the place.
 const TURNS_SHUT = 40
+const TURNS_NEARER_MS = 2 * 60000
 function turnsOnly (ctx, n, hunt, site, now) {
   const plan = n.fortressTunnel
   if (!plan || plan.goal?.x !== site.x || plan.goal?.z !== site.z) return false
   const turned = (plan.turned ?? []).filter(t => now - t < 5 * 60000)
   if (turned.length < TURNS_SHUT) return false
+  // Turns made while the way still comes nearer (out of a bastion's wall the Bot stood in, live 2026-12-11 11:14:30
+  // JST) are the way's, not the place's.
+  if (hunt.approach?.key === `${site.x},${site.z}` && now - hunt.approach.since < TURNS_NEARER_MS) return false
   const key = `${site.x},${site.z}`
   hunt.shutSites = [...new Set([...(hunt.shutSites ?? []), key])]
   delete plan.turned

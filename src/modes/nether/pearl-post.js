@@ -52,6 +52,7 @@ const GROUND_DY = 10
 const GROUND_RAYS = 3
 const GROUND_TRIES = 3
 const OUT_M = 6
+const EARLY_HEALTH = 16 // a look before the hole is dug only at this health and over
 const NEAR_HOLD_M = 16 // shut in, one this near is looked at before the walk to open ground
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
@@ -213,7 +214,13 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // endermen stood 7 m off on the Bot's level, the four seconds of digging came first and both had jumped away;
   // 11:18:59 the look came 4 s after arriving beside one, it walked in and the fight killed it in 3.5 s (the first
   // pearl). The hole is dug between the looks.
-  if (!n.pearlPost?.ready) {
+  // Not with no armour worn but gold, or with health under EARLY_HEALTH: then the hole comes first. Live 2026-12-11
+  // 11:16:04 JST, golden boots only, the look came before the hole, the enderman hit 4.46 five times in 6.6 s and
+  // teleported between the swings, and the Bot died 25 s after it arrived.
+  const armour = ctx.runtime.armor?.()
+  const bare = armour?.known === true && !(armour.worn ?? []).some(p => /_(?:helmet|chestplate|leggings|boots)$/.test(p?.name ?? '') && !/golden_/.test(p?.name ?? ''))
+  const early = !bare && !(Number(ctx.runtime.raw?.()?.health) < EARLY_HEALTH)
+  if (!n.pearlPost?.ready && early) {
     const first = order.find(m => comes(m) && sees(at, m)) ?? null
     if (first && await look(ctx, headOf(first))) {
       hunt.looks = (hunt.looks ?? 0) + 1
@@ -255,7 +262,7 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
       // One that can come close by is looked at first, from a cell near the feet that sees it: live 2026-12-11
       // 03:24:34 JST the Bot came out at (1918, 85, 1867) with three endermen about (the nearest 9 m off, 3 below), and
       // walked 18 m off to open ground a second later; by 03:26 the nearest was 24-36 m off and none was drawn.
-      const close = shut ? order.filter(m => comes(m) && far(m.position, feet) <= NEAR_HOLD_M) : []
+      const close = shut && early ? order.filter(m => comes(m) && far(m.position, feet) <= NEAR_HOLD_M) : []
       if (close.length) {
         const spot = lookout(getBlock, { mouth: at, cells: [] }, close, sees, state.badSpots ?? [])
         if (spot) {

@@ -334,6 +334,12 @@ test('a way that only turns at a wall no pickaxe takes leaves the place out', as
   n.pearlHunt = { v: HUNT_V, turn: 1 }
   const clock = 600000
   n.fortressTunnel = { v: PLAN_V, goal: { x: 2008, z: 1864 }, dug: [], refused: [], turned: Array.from({ length: 45 }, (_, i) => clock - i * 5000) }
+  // The way came nearer a minute ago: the turns are the way's.
+  n.pearlHunt.approach = { key: '2008,1864', best: 26, low: 78, since: clock - 60000, last: clock - 10000 }
+  assert.doesNotMatch((await stepPearlHunt(ctx, n, { target: 14, now: () => clock }))?.reason ?? '', /向きを変えてばかり/)
+  assert.equal(n.pearlHunt.shutSites, undefined)
+  // Nothing nearer for three minutes.
+  n.pearlHunt.approach = { key: '2008,1864', best: 26, low: 78, since: clock - 180000, last: clock - 10000 }
   const out = await stepPearlHunt(ctx, n, { target: 14, now: () => clock })
   assert.match(out.reason, /掘れない壁で向きを変えてばかり/)
   assert.deepEqual(n.pearlHunt.shutSites, ['2008,1864'])
