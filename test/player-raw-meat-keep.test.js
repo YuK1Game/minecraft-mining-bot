@@ -69,3 +69,10 @@ test('with nothing in the bag that burns, a hungry Bot eats the raw meat it carr
   bag = null
   assert.equal(rule({ name: 'minecraft:cod' }, { hunger: 11, health: 15.9 }), true)
 })
+
+test('badly hurt, the raw meat is eaten even while a kitchen waits for it', () => {
+  // Live 2026-12-11 19:14-19:16 JST: health 5.18, hunger 16, one raw mutton kept, the Bot out for a log.
+  const kitchen = { ...play, earlyKitchen: { keep: true } }
+  assert.equal(keeping(kitchen, { hunger: 16, health: 5.18 }), false)
+  assert.equal(snackItems(play, { hunger: 16, health: 8 }, bag).length, 3)
+})

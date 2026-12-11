@@ -28,7 +28,11 @@ const HUNGER = 10, HEALTH = 12
 // back, and nothing was ever cooked (live 2026-11-30 06:39-07:09 JST). Starving (hunger under HUNGER) still eats it.
 const homeCookBlocked = (shared, now = Date.now()) => Number.isFinite(shared?.dragonHomeCookBlocked?.until) && now < shared.dragonHomeCookBlocked.until
 
+// Badly hurt, the meat is eaten whatever waits to cook it: live 2026-12-11 19:14-19:16 JST the Bot stood at 5.18 with
+// hunger 16 and one raw mutton, and walked out for a log to cook it while its health did not come back.
+const HURT = 8
 const keeping = (shared, { hunger, health }, now = Date.now()) => {
+  if (Number.isFinite(health) && health <= HURT) return false
   if (!(shared?.playerWanted === true && shared.botMode === 'player' && shared.dragonOwnsWork?.() === true && Number.isFinite(hunger) && hunger >= HUNGER)) return false
   if (homeCookBlocked(shared, now)) return false
   if (require('./early-kitchen').kitchenKeeps(shared)) return true
@@ -75,4 +79,4 @@ function wire (food, shared, items = () => null) {
   return true
 }
 
-module.exports = { wire, snackItems, keeping, huntForSnack, homeCookBlocked, fuelLess, RAW, HUNGER, HEALTH, NO_FUEL_HUNGER }
+module.exports = { wire, snackItems, keeping, huntForSnack, homeCookBlocked, fuelLess, RAW, HUNGER, HEALTH, HURT, NO_FUEL_HUNGER }
