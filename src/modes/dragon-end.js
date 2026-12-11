@@ -38,6 +38,20 @@ async function dig (ctx, position, expectedName) {
   return true // the next step reads the block again
 }
 
+// How a cage is opened: from inside the spike (a stair cut in its obsidian) needs a diamond or netherite pickaxe; the
+// climb outside on a pillar of the Bot's own blocks is safe with Slow Falling. With neither potion nor such a pickaxe
+// (the End kit under keepInventory carries an iron pickaxe and no potion, dragon-supply-kit.js endLight) the climb
+// outside goes on without the potion: before, it asked for a drink it had not, and waited for good at the first cage,
+// with the dragon never fought (`crystals.length` keeps the step on the crystals). The way down is the pillar's own,
+// one block at a time.
+const DIAMOND_PICK = /^minecraft:(?:diamond|netherite)_pickaxe$/
+function cageWay (ctx) {
+  const slow = (ctx.supplies?.remainingEffect?.('slow_falling') ?? 0) > 20000 || (ctx.supplies?.countPotion?.('slow_falling') ?? 0) > 0
+  if (slow) return 'outside'
+  const pick = (ctx.runtime.inventory()?.items ?? []).some(i => DIAMOND_PICK.test(i.name ?? '') && i.count > 0 && !(i.durabilityKnown && i.durabilityRemaining <= 2))
+  return pick ? 'interior' : 'outside'
+}
+
 function cage (ctx, actor) {
   const p = cell(actor.position)
   // The cage occupies the edge of a 5x5 square centered on the cap.
@@ -56,7 +70,7 @@ async function openCage (ctx, record, actor) {
     candidates.sort((a, b) => distance(a, at) - distance(b, at))
     const side = candidates.find(s => ![0, 1].every(dy => air(ctx.getBlock(p.x + 2*s.dx, p.y + dy, p.z + 2*s.dz))))
     if (!side) return null
-    record.climb = { ...side, baseY: null, id: String(actor.uniqueId), life: lifeOf(ctx), top: p, descending: false, interior: !(ctx.supplies.remainingEffect('slow_falling') > 20000 || ctx.supplies.countPotion('slow_falling') > 0) }
+    record.climb = { ...side, baseY: null, id: String(actor.uniqueId), life: lifeOf(ctx), top: p, descending: false, interior: cageWay(ctx) === 'interior' }
     return working('鉄格子を開ける面と帰りの足場を記録します。')
   }
   if (column.interior) return interiorStairs(ctx, record, column, dig, walk)
@@ -68,7 +82,7 @@ async function openCage (ctx, record, actor) {
     if (column.descending) { delete record.climb; return working('登頂前に消えたクリスタルを再調査します。') }
     column.baseY = at.y
   }
-  if (!column.descending && (ctx.supplies.remainingEffect('slow_falling') ?? 0) < 20000) {
+  if (!column.descending && (ctx.supplies.remainingEffect('slow_falling') ?? 0) < 20000 && (ctx.supplies.countPotion?.('slow_falling') ?? 0) > 0) {
     await ctx.supplies.drink('slow_falling')
     return waiting('低速落下の効果を確認してから高所で作業します。')
   }
@@ -214,4 +228,4 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
   return working(perched ? 'ブレスを避け、剣が届く足場へ近づきます。' : '島の内側でドラゴンの射線を取り直します。')
 }
 
-module.exports = { runDragonEndStep }
+module.exports = { runDragonEndStep, openCage, cageWay }

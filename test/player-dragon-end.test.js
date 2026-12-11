@@ -129,3 +129,29 @@ test('steep trajectory for an elevated crystal is available without changing ord
   assert.equal(solveBowAim(normal), null)
   assert.ok(solveBowAim({...normal,elevatedTarget:true}).pitch < -45)
 })
+
+// The End kit under keepInventory carries an iron pickaxe and no Slow Falling (dragon-supply-kit.js endLight): the first
+// cage asked for a drink it had not and waited for good.
+test("with no Slow Falling and no diamond pickaxe a cage is climbed to outside on the Bot's own pillar", async () => {
+  const { openCage, cageWay } = require('../src/modes/dragon-end')
+  const f = fixture()
+  const calls = []
+  let items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1 }]
+  f.ctx.runtime.inventory = () => ({ known: true, items })
+  f.ctx.supplies = { remainingEffect: () => 0, countPotion: () => 0, drink: async () => { calls.push('drink') } }
+  assert.equal(cageWay(f.ctx), 'outside')
+  items = [{ slot: 0, name: 'minecraft:diamond_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 900 }]
+  assert.equal(cageWay(f.ctx), 'interior')
+  items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1 }]
+  const top = { x: 40, y: 80, z: 0 }
+  const record = {}
+  f.ctx.getFeet = () => ({ x: 44.5, y: 65, z: 0.5 })
+  f.ctx.getBlock = (x, y, z) => x === 42 && z === 0 && (y === 80 || y === 81) ? block('iron_bars') : block(y < 65 ? 'end_stone' : 'air')
+  f.ctx.hands.pillar = async () => { calls.push('pillar'); return { ok: true } }
+  const crystalAt = { uniqueId: 'c1', position: { x: 40.5, y: 80, z: 0.5 } }
+  await openCage(f.ctx, record, crystalAt)
+  assert.equal(record.climb.interior, false)
+  assert.deepEqual([record.climb.x, record.climb.z], [44, 0])
+  const out = await openCage(f.ctx, record, crystalAt)
+  assert.deepEqual(calls, ['pillar'], JSON.stringify(out))
+})
