@@ -169,6 +169,21 @@ function turnsOnly (ctx, n, hunt, site, now) {
   return true
 }
 
+// Armour points the home's chests and the mines' rooms would give the empty slots (armor-at-hand.js).
+const BARE_QUIET_MS = 10 * 60000
+const BARE_POINTS = 3
+function armourAtHome (ctx) {
+  try {
+    const origin = ctx.shared?.playerHouse?.origin
+    if (!origin) return 0
+    const worn = ctx.runtime.armor?.()?.worn ?? []
+    const carried = ctx.runtime.inventory?.()?.items ?? []
+    const mining = require('../mining/mine-controller')
+    const near = { x: origin.x + 3.5, y: origin.y + 1, z: origin.z + 3.5 }
+    return require('./armor-at-hand').pieces(ctx.shared, near, worn, carried, { mined: m => mining.storedInMines?.(ctx, m) ?? 0 }).reduce((sum, p) => sum + p.points, 0)
+  } catch { return 0 }
+}
+
 // What the biome reader took in, said once an hour. The reader was written without a captured packet
 // (host/chunk-biomes.js) and the pearl hunt stands on it: with this line its work is seen before the pearls are
 // wanted, in the overworld too (the pond by the house lies in a swamp).
@@ -382,6 +397,14 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   const frail = hunt.bare || Number(ctx.runtime.raw?.()?.health) < OPEN_HEALTH
   const moved = await require('./hunt-level').step(ctx, n, at, hunt, { pending, now: now(), alive: () => live(ctx), home: spot ?? hunt.arrived.cell })
   if (moved) return moved
+  // Bare, nothing struck for BARE_QUIET_MS and armour to be had at home or in the mines: back for it now, not at
+  // the stay's end (live 2026-12-11 11:30-11:39 JST, golden boots only, nine minutes in a hole with the one enderman
+  // in sight 33-38 m off and 13-23 below).
+  if (hunt.bare && now() - Math.max(hunt.struckAt ?? 0, hunt.contactAt ?? 0, hunt.arrived.entered ?? 0) > BARE_QUIET_MS && armourAtHome(ctx) >= BARE_POINTS) {
+    n.returning = 'supplies'
+    ctx.log?.(`プレイヤーモード: 防具が金のブーツだけで ${Math.round(BARE_QUIET_MS / 60000)} 分剣を振れていないため、家と採掘場の材料で防具を作りに戻ります（パール ${have}/${target}）`)
+    return pending('防具を作りに地上へ戻ります')
+  }
   // From a hole of its own, two cells deep and two high, where an enderman does not follow (pearl-post.js).
   const posted = await require('./pearl-post').step(ctx, n, at, { pending, hunt, now: now() })
   if (posted) return posted

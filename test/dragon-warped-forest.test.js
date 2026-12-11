@@ -378,3 +378,25 @@ test('with no armour but gold the Bot does not lure in the open: it goes back to
   assert.equal(looks.length, 0)
   assert.equal(strikes.length, 0)
 })
+
+test('bare and nothing struck for ten minutes with armour to be had, the Bot goes back for it', async () => {
+  const { ctx, n, lines } = fixture()
+  ctx.runtime.armor = () => ({ known: true, worn: [{ name: 'minecraft:golden_boots' }] })
+  n.warped = { x: 2104, z: 1480, d: 174 }
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 2104, z: 1480 }, done: true, dug: [], refused: [], lastAt: { x: 2100, y: 60, z: 1500 } }
+  let clock = 1000
+  const step = () => stepPearlHunt(ctx, n, { target: 14, now: () => clock })
+  await step()
+  clock += 11 * 60000
+  // No armour to be had: the Bot waits on.
+  assert.match((await step()).reason, /開けた所では誘わず/)
+  assert.equal(n.returning, undefined)
+  // Leather 51 at home.
+  const big = Array.from({ length: 54 }, (_, slot) => slot === 0 ? { slot, known: true, name: 'minecraft:leather', count: 51 } : { slot, known: true, name: null, count: 0 })
+  ctx.shared.playerHouse = { origin: { x: 15330, y: 78, z: 11508 } }
+  ctx.shared.playerChestMemory = { seen: new Map([['15335,79,11513', big]]) }
+  clock += 1000
+  assert.match((await step()).reason, /防具を作りに地上へ戻ります/)
+  assert.equal(n.returning, 'supplies')
+  assert.match(lines.join('\n'), /金のブーツだけで 10 分剣を振れていない/)
+})
