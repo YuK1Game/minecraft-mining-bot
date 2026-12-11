@@ -199,3 +199,22 @@ test('when the open cells beside the feet all refuse the station, the Bot moves 
   assert.ok(last && Math.hypot(last.to.x - last.from.x, last.to.z - last.from.z) >= 2, JSON.stringify(walks))
   assert.ok(out, 'placed from the new ground')
 })
+
+// Live 2026-12-11 11:03:00-11:04:47 JST on the furnace by the gate: every ground in reach was two cells up on the gate
+// frame, the walk did not move the Bot, and the kit waited for the standstill rule's stacked step.
+test('a nearby ground no walk reaches is reached by the dig-and-stack way, and the station is placed there', async () => {
+  const { placeStation } = require('../src/modes/station-room')
+  const getBlock = (x, y, z) => {
+    if (y <= 63) return { known: true, name: 'minecraft:grass_block', boundingBox: 'block' }
+    if (x === 90 && z === 90 && y === 68) return { known: true, name: 'minecraft:oak_leaves', boundingBox: 'block' }
+    return { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  }
+  let feet = { x: 90.5, y: 69, z: 90.5 }
+  const built = [], placed = []
+  const out = await placeStation({ getBlock, feet, getFeet: () => feet, hands: { walk: async () => false, canMine: () => false },
+    buildWalk: async to => { built.push(to); feet = { ...to }; return { ok: true } },
+    place: async cell => { placed.push(cell); return true } })
+  assert.equal(built.length, 1)
+  assert.ok(out)
+  assert.equal(placed.length, 1)
+})

@@ -121,7 +121,7 @@ function sayOnce (log, text, now = Date.now()) {
 
 // `why`: the placement's last refusal, for the line that says nothing could be placed.
 // `getFeet`: where the Bot stands after a step (received), for the step onto bare ground.
-async function placeStation ({ getBlock, feet, reserved = () => false, getFeet = null, place, retrySafe = () => true, hands = null, cancelled = () => false, log = () => {}, label = '設備', why = () => null, now = Date.now }) {
+async function placeStation ({ getBlock, feet, reserved = () => false, getFeet = null, place, retrySafe = () => true, hands = null, cancelled = () => false, log = () => {}, label = '設備', why = () => null, now = Date.now, buildWalk = null }) {
   if (!feet) return null
   const openCells = () => openSpots(getBlock, feet).filter(cell => !reserved(cell))
   const end = now() + TRY_MS
@@ -211,8 +211,17 @@ async function placeStation ({ getBlock, feet, reserved = () => false, getFeet =
       log(`プレイヤーモード: ${label}を置く場所が周りにないため、近くの地面 (${ground.x}, ${ground.y}, ${ground.z}) へ移ってから置きます`)
       const before = feet
       await hands.walk({ x: ground.x + 0.5, y: ground.y, z: ground.z + 0.5 })
-      const after = getFeet()
+      let after = getFeet()
       if (cancelled() || !after) return null
+      // No walk there: the dig-and-stack way is asked once before the ground is passed over. On the furnace by the gate
+      // every ground in reach was the gate frame's top two cells up, and the kit waited 1 min 46 s for the standstill
+      // rule's one stacked step (live 2026-12-11 11:03:00-11:04:47 JST, (15462, 76, 11654)).
+      if (Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z) < 1 && typeof buildWalk === 'function') {
+        log(`プレイヤーモード: ${label}を置く近くの地面 (${key}) へ歩けないため、掘る・積む道で移ります`)
+        try { await buildWalk({ x: ground.x + 0.5, y: ground.y, z: ground.z + 0.5 }, { done: at => at.x === ground.x && at.y === ground.y && at.z === ground.z, aborted: cancelled }) } catch {}
+        after = getFeet()
+        if (cancelled() || !after) return null
+      }
       if (Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z) < 1) stuckGround.set(key, now())
       feet = after
       put = await open()
