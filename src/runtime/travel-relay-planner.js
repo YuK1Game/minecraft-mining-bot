@@ -140,6 +140,9 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
         try { await rt.operations.quarry.requestTerrainAbove({ signal }); await wait(1500); route = await planRoute(); rt.host.log(`長距離移動: 頭上の地形を要求しました（経路 ${route.ready ? 'あり' : 'なし'}）`) } catch (error) { interrupted(error) }
       }
     }
+    // A short plan (one 48 m mark) can finish inside one time slice: yield once before the local checks so an update
+    // received meanwhile is seen (check) before any local candidate starts.
+    await timers.setImmediate(); slice = performance.now(); check()
     // A carved step ahead: walk to the cell before it first, then dig and step.
     const firstDig = route.ready ? route.path.findIndex(p => p.dig) : -1
     if (firstDig > 0 && firstDig <= 12) {
