@@ -106,3 +106,16 @@ test('the stash goes into a home chest with room, not the full base chest', () =
   s.seen.set(`${chest.x},${chest.y},${chest.z}`, [{ name: 'minecraft:ender_pearl', count: 6 }, ...Array(52).fill({ name: 'minecraft:dirt', count: 64 }), null])
   assert.deepEqual(bank.chestFor(s.ctx.shared, base), chest)
 })
+
+test('in the skip one more stash is tried when the Bot is at home anyway', async () => {
+  const s = scene([['blaze_powder', 14]])
+  let feet = { x: 300, y: 64, z: 300 }
+  s.ctx.getFeet = () => feet
+  const n = { stashSkipUntil: 10 * 60000 }
+  const approach = async () => true
+  assert.equal(await bank.stash(s.ctx, n, chest, { pending, now: 1000, approach }), null, 'far from home: the skip holds')
+  feet = { x: 103.5, y: 64, z: 103.5 }
+  assert.match((await bank.stash(s.ctx, n, chest, { pending, now: 2000, approach })).reason, /stored/)
+  assert.equal(await bank.stash(s.ctx, n, chest, { pending, now: 3000, approach }), null)
+  assert.equal(n.stashHomeTried, undefined)
+})

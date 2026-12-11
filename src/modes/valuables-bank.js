@@ -17,6 +17,7 @@ const STASH_MS = 4 * 60000
 const SKIP_MS = 30 * 60000
 const FETCH_MS = 6 * 60000
 const WALK_MS = 15 * 60000
+const HOME_TRY_M = 24
 
 const full = name => name.startsWith('minecraft:') ? name : 'minecraft:' + name
 const bare = name => String(name).replace(/^minecraft:/, '')
@@ -65,8 +66,17 @@ function chestFor (shared, near) {
 
 async function stash (ctx, n, near, { pending, now = Date.now(), approach = null } = {}) {
   const name = VALUABLES.find(item => carried(ctx, item) > 0)
-  if (!name) { delete n.stash; return null }
-  if ((n.stashSkipUntil ?? 0) > now || typeof ctx.supplies?.store !== 'function') return null
+  if (!name) { delete n.stash; delete n.stashHomeTried; return null }
+  if (typeof ctx.supplies?.store !== 'function') return null
+  // In the skip, one more try when the Bot is at home anyway (once until a stash empties the bag): live 2026-12-11 16:48 JST it left home
+  // with the powder in the skip and turned back from the gate for it when the skip ended at 16:49.
+  if ((n.stashSkipUntil ?? 0) > now) {
+    const feet = ctx.getFeet?.(), chest = n.stash?.chest ?? chestFor(ctx.shared, near)
+    const home = feet && chest && Math.hypot(feet.x - chest.x, feet.z - chest.z) <= HOME_TRY_M
+    if (!home || n.stashHomeTried) return null
+    n.stashHomeTried = true
+    delete n.stashSkipUntil
+  }
   const state = n.stash ??= { walkSince: now, said: [], chest: chestFor(ctx.shared, near) }
   const chest = state.chest ?? near
   if (!chest) return null
