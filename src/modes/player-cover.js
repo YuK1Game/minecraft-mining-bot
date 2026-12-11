@@ -34,7 +34,7 @@
 //   an unread position or enemy list is not cover.
 const { normalizeMode } = require('./bot-mode')
 const { unarmed } = require('./player-flee')
-const { MELEE_HOLD_M } = require('./melee-hold')
+const { MELEE_HOLD_M, unreached } = require('./melee-hold')
 const { createControlOwner, holdOf } = require('./control-owner')
 const { blocked: blockedResult, interrupted, completed, failed } = require('./return/return-result')
 
@@ -171,7 +171,7 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
     const armed = !unarmed(state.inventory)
     // An archer within the sword's few steps of an armed Bot is fought, not walked away from (melee-hold.js): a witch
     // 3.7 m off was 「近づけない」 for want of a fight that had just been cut short.
-    const near = armed ? first.far.filter(actor => first.range(actor) > MELEE_HOLD_M) : first.far
+    const near = armed ? first.far.filter(actor => first.range(actor) > MELEE_HOLD_M || unreached(shared, actor, now())) : first.far
     const seenNear = near.length ? exposedTo(feet, near, sight) : []
     // With a bow and arrows, combat answers ordinary shooters. A flying shooter
     // beyond bow range (> 32 m) cannot be answered with a bow, so still take cover.

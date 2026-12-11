@@ -245,3 +245,17 @@ test('a wall block refused after a hit moved the body is laid again from the new
   assert.deepEqual(placed, [{ x: -1, y: 64, z: 1 }, { x: -1, y: 65, z: 1 }])
   assert.match(logs.at(-1), /間にブロックを 2 個置きました（射線が切れました）/)
 })
+
+// Live 2026-12-11 20:20:44-20:21:39 JST, (15378, 146, 11425): a skeleton 4.3-5.7 m off in a dug mountain tunnel was
+// 「No known bounded melee stance」 again and again; the cover stood down for that fight, and the arrows took 18 → 0.
+test('armed, an archer the fight gave up as unreachable is covered from even within the sword\'s few steps', async () => {
+  const { noteUnreached, meleeHold, UNREACHED_MS } = require('../src/modes/melee-hold')
+  const archer = { ...skeleton(-4.5, 0.5), runtimeId: '9799' }
+  const run = setup({ hostiles: [archer] })
+  noteUnreached(run.shared, { runtimeId: 9799 }, { holdMs: 2000 }, run.now())
+  assert.equal(await run.cover.tick(), true, 'the unreached skeleton 5 m off is covered from')
+  assert.equal(meleeHold({ inventory: { items: [{ name: 'minecraft:stone_sword', count: 1 }] }, hostiles: [archer], feet: { x: 0.5, y: 64, z: 0.5 }, shared: run.shared, now: run.now() }), false)
+  const later = setup({ hostiles: [archer] })
+  noteUnreached(later.shared, { runtimeId: 9799 }, {}, later.now() - UNREACHED_MS)
+  assert.equal(await later.cover.tick(), false, 'once the note is old, the fight is held for again')
+})
