@@ -859,7 +859,7 @@ function createDragonSupplies (ctx) {
         if (state.said !== piece.slot) {
           state.said = piece.slot; delete state.passed
           ctx.log?.(piece.make
-            ? `プレイヤーモード: ${piece.slot} の防具がないため、家のチェストの ${piece.take} ${piece.count} 個で ${piece.make} を作って着けます`
+            ? `プレイヤーモード: ${piece.slot} の防具がないため、${piece.fromMine ? '家と採掘場' : '家'}のチェストの ${piece.take} ${piece.count} 個で ${piece.make} を作って着けます`
             : `プレイヤーモード: ${piece.slot} の防具がないため、家のチェストにある ${piece.take} を取りに戻って着けます`)
         }
         if (held(piece.take) < piece.count) {
