@@ -50,6 +50,7 @@ const VIEW_RAYS = 2
 const GROUND_M = 40
 const GROUND_DY = 10
 const GROUND_RAYS = 3
+const GROUND_TRIES = 3
 const OUT_M = 6
 const NEAR_HOLD_M = 16 // shut in, one this near is looked at before the walk to open ground
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
@@ -228,12 +229,21 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   if (!post) {
     // On the way to open ground (below): there the hole is looked for again.
     if (state.ground) {
-      if (far(center(state.ground), feet) <= 2.5) { delete state.ground; delete state.restUntil }
-      else {
+      // Reached only on the cell itself, whose view was what chose it: live 2026-12-11 03:29:02-03:29:19 JST the Bot
+      // stood 1 m from the floor it was sent to, still shut in, and the same floor was chosen again 47 times in 17 s.
+      if (same(at, state.ground)) { delete state.ground; delete state.groundTries; delete state.restUntil }
+      else if (far(center(state.ground), feet) <= 2.5) {
+        state.groundTries = (state.groundTries ?? 0) + 1
+        if (state.groundTries <= GROUND_TRIES && await walk(state.ground)) return pending(`横穴を掘れる、開けた所（${text(state.ground)}）へ移ります`)
+        state.groundBad = [...(state.groundBad ?? []), `${state.ground.x},${state.ground.y},${state.ground.z}`].slice(-20)
+        delete state.ground
+        delete state.groundTries
+      } else {
         const hop = await require('./place-approach').approach(ctx, at, state.ground, { name: '開けた森の床', alive: () => live(ctx), now, upTo: 2 })
         if (hop !== null) return pending(`横穴を掘れる、開けた所（${text(state.ground)}）へ移ります`)
         state.groundBad = [...(state.groundBad ?? []), `${state.ground.x},${state.ground.y},${state.ground.z}`].slice(-20)
         delete state.ground
+        delete state.groundTries
       }
     }
     if (state.restUntil > now) return null

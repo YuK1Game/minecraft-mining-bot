@@ -305,3 +305,22 @@ test('where a pearl came in is where the hunt goes back to when nothing is seen,
   await step()
   assert.equal(n.pearlHunt.homeIsKill, false)
 })
+
+test('hours the Bot was not connected are not the stay\'s', async () => {
+  const { ctx, n } = fixture()
+  n.warped = { x: 2104, z: 1480, d: 174 }
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 2104, z: 1480 }, done: true, dug: [], refused: [], lastAt: { x: 2100, y: 60, z: 1500 } }
+  let clock = 1000
+  const step = () => stepPearlHunt(ctx, n, { target: 14, now: () => clock })
+  await step()
+  clock += 30 * 60000
+  await step()
+  // The PC down seven hours; joined again on a new connection.
+  const raw = ctx.runtime.raw
+  ctx.runtime.raw = () => ({ ...raw(), connectionId: 'b' })
+  clock += 7 * 3600000
+  await step()
+  assert.ok(n.pearlHunt.arrived, 'the stay goes on')
+  assert.equal(n.returning, undefined)
+  assert.equal(clock - n.pearlHunt.arrived.at, 30 * 60000)
+})

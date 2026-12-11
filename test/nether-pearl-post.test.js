@@ -350,3 +350,31 @@ test('shut in with an enderman close by, the Bot steps to where it is seen and l
   assert.equal(looks.length, 1)
   assert.equal(hunt.draws, 1)
 })
+
+test('open ground is reached only on its cell; a floor next to it that is not stood on is left after a few walks', async () => {
+  const rockB = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
+  const airB = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  const getBlock = (x, y, z) => (x <= -10 && y >= 60 && y <= 75) || (z === 0 && x <= 0 && (y === 60 || y === 61)) ? airB : rockB
+  let at = { x: 0.5, y: 60, z: 0.5 }
+  let moves = true
+  const said = []
+  const input = { stats: () => ({ target: null, running: true }), lookAt: () => {}, start () {}, stop () {} }
+  const ctx = {
+    shared: {}, log: line => said.push(line), getFeet: () => at, getBlock, pause: async () => {},
+    hands: { walk: async to => { if (moves) at = { x: Math.floor(to.x) + 0.5, y: Math.floor(to.y + 0.001), z: Math.floor(to.z) + 0.5 }; return true }, canMine: () => true, pick: async () => true, mine: async () => true },
+    runtime: { host: () => ({ entities: { snapshot: () => [] } }), dragonItems: { input: () => input } }
+  }
+  const n = {}, hunt = {}
+  const cellNow = () => ({ x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) })
+  const run = (now = 1000) => step(ctx, n, cellNow(), { pending, hunt, now })
+  await run()
+  const g = ctx.shared.netherPearlPost.ground
+  assert.ok(g)
+  // Stood one cell short of it, and the walk does not move the Bot.
+  at = { x: g.x + 1.5, y: g.y, z: g.z + 0.5 }
+  moves = false
+  for (let i = 0; i < 3; i++) assert.match((await run()).reason, /開けた所/)
+  await run()
+  assert.ok(ctx.shared.netherPearlPost.groundBad.includes(`${g.x},${g.y},${g.z}`))
+  assert.notDeepEqual(ctx.shared.netherPearlPost.ground, g)
+})

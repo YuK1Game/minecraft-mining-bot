@@ -38,6 +38,7 @@ const ARRIVED_M = 64
 const SPOTS = 6
 const SPOT_M = 48 // a kill place this near the stay's arrival is the stay's
 const HUNT_MS = 45 * 60000
+const AWAY_MS = 60000 // joined again after this long away: the time is not the stay's
 const QUIET_MS = 15 * 60000 // no swing for this long, and the stay's time counts
 const REST_MS = 3 * 60 * 60000
 const TRIPS = 4 // trips in a row that ended with no pearl gained
@@ -304,6 +305,18 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     // 2026-12-11 02:52 JST it went back to the exit (1915, 60, 1850), shut in by rock, from which no hole and no open
     // floor within 24 m was found, while the kill of 02:46:55 had been made from (1932, 64, 1820).
     hunt.spots = [...(hunt.spots ?? []), { x: at.x, y: at.y, z: at.z }].slice(-SPOTS)
+  }
+  // Time the hunt's step did not run for long (the PC down, the Bot not connected) is not the stay's: live 2026-12-11
+  // 10:34:25 JST, back after seven hours offline, the stay ended at once 「45 分パールが増えず…」.
+  // Told by the connection: a new one since the last step (the Bot joined again) and a gap of over AWAY_MS.
+  const conn = ctx.runtime.raw?.()?.connectionId ?? null
+  const away = now() - (hunt.arrived.seen ?? now())
+  const rejoined = conn && hunt.arrived.conn && conn !== hunt.arrived.conn
+  if (conn) hunt.arrived.conn = conn
+  if (rejoined && away > AWAY_MS) {
+    hunt.arrived.at += away
+    hunt.arrived.entered = (hunt.arrived.entered ?? hunt.arrived.at) + away
+    ctx.log?.(`プレイヤーモード: 歪んだ森での狩りが ${Math.round(away / 60000)} 分止まっていたため、その時間は滞在の時間に数えません`)
   }
   hunt.arrived.seen = now()
   // The stay ends after HUNT_MS with no pearl, but not while the sword is at work: an enderman takes seven swings
