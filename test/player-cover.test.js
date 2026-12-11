@@ -288,3 +288,23 @@ test('hits that keep coming from an archer out of straight sight lay the wall an
   assert.deepEqual(placed, [{ x: 1, y: 64, z: 0 }, { x: 1, y: 65, z: 0 }, { x: 1, y: 66, z: 0 }])
   assert.match(logs.at(-1), /見通しの外の bogged（10\.\dm）から撃たれ続けているため/)
 })
+
+test('hits from out of sight with the archer side already walled lay the cell over the head', async () => {
+  const flat = terrain()
+  const laid = new Set(['1,64,0', '1,65,0', '1,66,0'])
+  const getBlock = (x, y, z) => laid.has(`${x},${y},${z}`) ? { known: true, name: 'minecraft:cobblestone', boundingBox: 'block' } : flat(x, y, z)
+  let time = 100000
+  const placed = []
+  const shared = { playerWanted: true, recentDamageNoPrimary: { at: time - 100 } }
+  const sleep = async ms => { time += ms }
+  const cover = createPlayerCover({
+    getMode: () => 'player', shared, now: () => time, sleep, owner: createControlOwner({ shared, now: () => time, fight: () => null, sleep }),
+    agent: { running: () => false, stop () {} },
+    getState: () => ({ health: 9, position: { ...eye }, inventory: { items: [{ name: 'minecraft:stone_sword', count: 1 }, { name: 'minecraft:cobblestone', count: 20 }] } }),
+    hostiles: () => [{ entityType: 'minecraft:bogged', hostile: true, position: { x: 10.5, y: 64, z: 0.5 } }], ...real(getBlock),
+    walk: async () => assert.fail('no walk'),
+    place: async cell => { const key = `${cell.x},${cell.y},${cell.z}`; if (laid.has(key)) return false; placed.push(cell); laid.add(key); return true }
+  })
+  for (let i = 0; i < 3; i++) { await cover.tick(); time += 1000; shared.recentDamageNoPrimary = { at: time - 100 } }
+  assert.deepEqual(placed, [{ x: 0, y: 66, z: 0 }])
+})

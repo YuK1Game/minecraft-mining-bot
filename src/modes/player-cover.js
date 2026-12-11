@@ -149,7 +149,11 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
   }
 
   async function layWall (name, feet, archer, lease, distance, unseen = false) {
-    const laid = await wallUp(feet, archer, lease, unseen)
+    let laid = await wallUp(feet, archer, lease, unseen)
+    // The side already stands (a hole's rim): an arrow that still comes falls from above, so the cell over the head is laid.
+    if (unseen && !laid && !disposed() && !lease.lost()) {
+      try { if (await place({ x: Math.floor(feet.x), y: Math.floor(feet.y + 0.001) + 2, z: Math.floor(feet.z) }, lease) === true) laid = 1 } catch {}
+    }
     const after = view()
     restUntil = now() + (unseen ? (laid ? 3000 : 10000) : laid && after && !after.seenBy.length ? 2000 : 5000)
     last = laid && after && !after.seenBy.length ? completed('WALLED', { evidence: { lease: lease.id, laid, unseen } }) : failed('NO_COVER', { evidence: { lease: lease.id, laid, unseen } })
