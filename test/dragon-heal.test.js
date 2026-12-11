@@ -251,7 +251,7 @@ test('a food trip at hunger 18+ ends when raw meat and snacks carried make FOOD_
   assert.equal(run(boxed, few), null)
   assert.equal(boxed.dragonFoodTrip, undefined)
   // Hungry again with nothing to eat: a new trip with its own start.
-  const again = { playerHouse: house }
+  const again = { playerHouse: house, dragonFoodTripSince: now - 2 * FOOD_TRIP_MS }
   const hungryPreview = hungry({
     ctx: { now: () => now, operations: { food: { preview: () => ({ ready: false, code: 'FOOD_NOT_IN_INVENTORY' }), snapshot: () => ({ hunger: 10 }) } } },
     record: { stage: 'stronghold', recovery: null }, dim: 'overworld', shared: again,

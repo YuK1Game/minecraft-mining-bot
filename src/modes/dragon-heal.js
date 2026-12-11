@@ -195,7 +195,7 @@ function hungry ({ ctx, record, dim, shared, runtime, threatened }) {
   // raw meat down at hunger 6 and fought seven enemies at health 6 with nothing to eat (live 2026-12-09 07:08-07:20 JST);
   // the food line was only the early stage's.
   if (dim !== 'overworld' || recoveryCheckingChest || !shared?.playerHouse?.origin) {
-    if (shared) delete shared.dragonFoodTrip
+    if (shared) endTrip(shared)
     return null
   }
   if (!Number.isFinite(hunger) || threatened()) return null
@@ -215,8 +215,8 @@ function hungry ({ ctx, record, dim, shared, runtime, threatened }) {
     if (meal?.ready === true) return mealResting ? null : 'eat'
     if (unfed({ meal, inventory, hunger })) {
       if (!cookBlocked) {
+        if (shared.dragonFoodTrip !== true || !Number.isFinite(shared.dragonFoodTripSince)) shared.dragonFoodTripSince = now
         shared.dragonFoodTrip = true
-        if (!Number.isFinite(shared.dragonFoodTripSince)) shared.dragonFoodTripSince = now
       }
       return 'food'
     }
