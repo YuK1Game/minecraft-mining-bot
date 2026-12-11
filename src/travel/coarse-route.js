@@ -109,8 +109,12 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
   let closest = { x: sx, y: sy, z: sz, d: h(sx, sz) }, expanded = 0, reached = false, surfaced = false
   // Underground start (live 12:13, cave at y-33): the nearest open-sky stand is
   // the first goal; the trip continues from there.
-  const startCovered = surfaceOnly && !sky(sx, sy, sz)
-  const coverFloor = Number.isFinite(goal.y) ? Math.min(sy, Math.round(goal.y)) - 2 : Infinity
+  // Within eight of the goal's level a roofed start is not underground (the pass's overhang): planned again from inside
+  // it, the first goal was the nearest open sky, nine nodes back out east, and the trip went back and forth (offline
+  // replans on the 2026-12-11 23:55 JST terrain). The floor of a roofed step down is the lower of the start's and six
+  // below the goal's level, less two, so a replan from inside the pass keeps its lower stretch (y 74-75).
+  const startCovered = surfaceOnly && !sky(sx, sy, sz) && !(Number.isFinite(goal.y) && sy >= Math.round(goal.y) - 8)
+  const coverFloor = Number.isFinite(goal.y) ? Math.min(sy, Math.round(goal.y) - 6) - 2 : Infinity
   const pop = () => open.pop()
   // Live 2026-11-14 14:42: an 18.6 s search stalled the event loop and the
   // server closed the connection. The search stops at its time budget and the

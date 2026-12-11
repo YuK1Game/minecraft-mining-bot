@@ -252,3 +252,16 @@ test('surface-only, a step down under a roof is taken when it stays near the sta
   // With no goal level the old rule stands: no covered step down.
   assert.equal(planCoarseRoute({ ...options, goal: { x: 27, z: 10 } }).reached, false)
 })
+
+test('replanned from inside the roofed pass, the route still goes on through it', () => {
+  const rows = flat(30, 20)
+  for (let z = 0; z < 20; z++) for (let x = 0; x < 30; x++) {
+    if (x < 10) rows[z][x] = 64
+    if (x >= 10 && x <= 16) rows[z][x] = z === 10 ? (x === 13 ? 62 : 63) : 90 // a dip in the middle of the pass
+  }
+  const base = world(rows)
+  const getBlock = (x, y, z) => z === 10 && x >= 10 && x <= 16 && y === 70 ? { known: true, name: 'minecraft:stone', boundingBox: 'block' } : base(x, y, z)
+  const r = planCoarseRoute({ getBlock, start: { x: 11.5, y: 64, z: 10.5 }, goal: { x: 27, y: 65, z: 10 }, maxDrop: 2, surfaceOnly: true, maxNodes: 200000 })
+  assert.equal(r.reached, true)
+  assert.equal(r.surfaced, false, 'not sent back out to the nearest sky first')
+})
