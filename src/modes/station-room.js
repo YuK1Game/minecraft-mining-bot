@@ -37,7 +37,7 @@ const AROUND = (() => {
   return out.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))
 })()
 const SAY_MS = 60000, TRY_MS = 20000
-const STUCK_MS = 60000, STUCK_REST_MS = 1000
+const STUCK_MS = 60000, STUCK_REST_MS = 1000, OTHER_GROUNDS = 3
 const stuckGround = new Map()
 const rest = (ms, cancelled) => new Promise(resolve => { const t = setTimeout(resolve, ms); t.unref?.(); if (cancelled?.()) { clearTimeout(t); resolve() } })
 
@@ -64,14 +64,14 @@ function bareStance (getBlock, feet) {
 }
 // The nearest standing cell (air for feet and head on a solid floor) within eight cells and from six below to two
 // above the feet, other than the feet's own, with a bare ground cell beside it; null when none is received.
-function nearGround (getBlock, feet, minDist = 0) {
+function nearGround (getBlock, feet, minDist = 0, skip = () => false) {
   const at = cellOf(feet), bare = cell => { const here = getBlock(cell.x, cell.y, cell.z); return here?.known === true && OPEN.test(here.name ?? '') && !here.extra?.length }
   const ground = cell => bare(cell) && solid(getBlock(cell.x, cell.y - 1, cell.z))
   let best = null, far = Infinity
   for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) for (let dy = -6; dy <= 2; dy++) {
     if (!dx && !dz || Math.hypot(dx, dz) < minDist) continue
     const cell = { x: at.x + dx, y: at.y + dy, z: at.z + dz }, d = Math.hypot(dx, dz) + Math.abs(dy) * 0.5
-    if (d >= far || !ground(cell) || !bare({ ...cell, y: cell.y + 1 })) continue
+    if (d >= far || !ground(cell) || !bare({ ...cell, y: cell.y + 1 }) || skip(cell)) continue
     if (!SIDES.some(([sx, sz]) => ground({ x: cell.x + sx, y: cell.y, z: cell.z + sz }))) continue
     best = cell; far = d
   }
@@ -191,11 +191,18 @@ async function placeStation ({ getBlock, feet, reserved = () => false, getFeet =
   // sword with everything at hand (live 2026-12-10 09:31:29 JST, (15354, 63, 11604)). Then ground two or more away.
   const tried = openCells().length > 0 || walls.length > 0
   if (hands?.walk && getFeet && !cancelled()) {
-    const ground = nearGround(getBlock, feet, tried ? 2 : 0)
     // A walk there that did not move the Bot is not asked again at once: the same ground was walked to 4932 times in nine
     // minutes, nine a second, with the Bot where it was (live 2026-12-03 03:04-03:13 JST, (15340, 79, 11522)).
+    // The next nearest ground is taken instead of resting on the stuck one: on the furnace by the gate the one ground
+    // chosen was the gate frame's top, and the kit rested on it for minutes (live 2026-12-11 10:48:29 JST,
+    // (15462, 76, 11654), 「作業台を置ける場所がありません（空いたマス 0・掘れる壁 0）」).
+    const stuck = cell => now() - (stuckGround.get(`${cell.x},${cell.y},${cell.z}`) ?? -Infinity) < STUCK_MS
+    const first = nearGround(getBlock, feet, tried ? 2 : 0)
+    // At most OTHER_GROUNDS grounds a minute, so a Bot that cannot walk at all does not walk to every cell in turn.
+    const recent = [...stuckGround.values()].filter(at => now() - at < STUCK_MS).length
+    const ground = first && stuck(first) && recent < OTHER_GROUNDS ? nearGround(getBlock, feet, tried ? 2 : 0, stuck) ?? first : first
     const key = ground && `${ground.x},${ground.y},${ground.z}`
-    if (ground && now() - (stuckGround.get(key) ?? -Infinity) < STUCK_MS) {
+    if (ground && stuck(ground)) {
       sayOnce(log, `${label}を置くために近くの地面 (${key}) へ移れなかったため、少し待ってから決め直します`)
       await rest(STUCK_REST_MS, cancelled)
       return null

@@ -136,15 +136,18 @@ test('a walk to nearby ground that did not move the Bot is not asked again withi
     return { known: true, name: 'minecraft:air', boundingBox: 'empty' }
   }
   const feet = { x: 50.5, y: 69, z: 50.5 }
-  let walks = 0, clock = 1_000_000
-  const args = { getBlock, feet, getFeet: () => feet, now: () => clock, hands: { walk: async () => { walks++; return false }, canMine: () => false }, place: async () => false }
+  let clock = 1_000_000
+  const targets = []
+  const args = { getBlock, feet, getFeet: () => feet, now: () => clock, hands: { walk: async to => { targets.push(`${Math.floor(to.x)},${to.y},${Math.floor(to.z)}`); return false }, canMine: () => false }, place: async () => false }
   assert.equal(await placeStation(args), null)
-  assert.equal(walks, 1)
-  assert.equal(await placeStation(args), null)
-  assert.equal(walks, 1, 'the same ground is not walked to again at once')
+  assert.equal(targets.length, 1)
+  // Live 2026-12-11 10:48:29 JST: the one ground chosen was the gate frame's top; the next nearest is taken instead.
+  for (let i = 0; i < 5; i++) assert.equal(await placeStation(args), null)
+  assert.equal(new Set(targets).size, targets.length, 'the same ground is not walked to again at once')
+  assert.equal(targets.length, 3, 'three grounds a minute, then a rest')
   clock += 61_000
   await placeStation(args)
-  assert.equal(walks, 2, 'after a minute it is tried again')
+  assert.equal(targets.length, 4, 'after a minute it is tried again')
 })
 
 // Live 2026-12-04 14:22-14:32 JST: standing in flooded porch water was matched by inPlant (empty hitbox, non-air),
