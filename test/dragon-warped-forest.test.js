@@ -395,6 +395,8 @@ test('bare and nothing struck for ten minutes with armour to be had, the Bot goe
   const big = Array.from({ length: 54 }, (_, slot) => slot === 0 ? { slot, known: true, name: 'minecraft:leather', count: 51 } : { slot, known: true, name: null, count: 0 })
   ctx.shared.playerHouse = { origin: { x: 15330, y: 78, z: 11508 } }
   ctx.shared.playerChestMemory = { seen: new Map([['15335,79,11513', big]]) }
+  // A hoglin fought a minute ago wore the sword: not an enderman's contact.
+  n.pearlHunt.contactAt = clock - 60000
   clock += 1000
   assert.match((await step()).reason, /防具を作りに地上へ戻ります/)
   assert.equal(n.returning, 'supplies')

@@ -400,7 +400,9 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   // Bare, nothing struck for BARE_QUIET_MS and armour to be had at home or in the mines: back for it now, not at
   // the stay's end (live 2026-12-11 11:30-11:39 JST, golden boots only, nine minutes in a hole with the one enderman
   // in sight 33-38 m off and 13-23 below).
-  if (hunt.bare && now() - Math.max(hunt.struckAt ?? 0, hunt.contactAt ?? 0, hunt.arrived.entered ?? 0) > BARE_QUIET_MS && armourAtHome(ctx) >= BARE_POINTS) {
+  // Counted from the hunt's own swings at endermen only: the sword's wear (`contactAt`) is any fight's, and hoglins
+  // fought at the hole held the clock back (live 11:42 and 11:44:59 JST).
+  if (hunt.bare && now() - Math.max(hunt.struckAt ?? 0, hunt.arrived.entered ?? 0) > BARE_QUIET_MS && armourAtHome(ctx) >= BARE_POINTS) {
     n.returning = 'supplies'
     ctx.log?.(`プレイヤーモード: 防具が金のブーツだけで ${Math.round(BARE_QUIET_MS / 60000)} 分剣を振れていないため、家と採掘場の材料で防具を作りに戻ります（パール ${have}/${target}）`)
     return pending('防具を作りに地上へ戻ります')
