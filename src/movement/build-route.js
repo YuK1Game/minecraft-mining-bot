@@ -79,6 +79,7 @@ const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 // here models. A route up the outside of the Waterguard went through its ladder shaft and ended clinging in the open
 // roof hatch, twice, where no walk or plan could start again (live 2026-12-02 17:18-18:23 and 18:39 JST, feet
 // (15339.5, 84, 11514.4)). The ladder ways (ladder-geometry.js) climb them.
+const { deepSnow } = require('./snow-stance')
 const CLIMB = /^minecraft:(?:ladder|scaffolding|(?:[a-z_]+_)?trapdoor)$/
 
 const keyOf = (x, y, z) => `${x},${y},${z}`
@@ -96,7 +97,10 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
       const found = getBlock(x, y, z), kind = classify(found), name = found?.name ?? ''
       const doorway = kind !== 'pass' && kind !== 'unknown' && openDoorCell(getBlock, x, y, z)
       const lava = found?.known === true && (LAVA_RE.test(name) || (Array.isArray(found.extra) && found.extra.some(layer => LAVA_RE.test(layer?.name ?? ''))))
-      cell = { kind, name, lava, open: kind === 'pass' && !CLIMB.test(name) || doorway, floor: kind === 'solid' && !low(found) && !doorway, leaf: kind === 'leaves' && found.boundingBox === 'block', rock: kind === 'solid' && !low(found) && found.natural !== false && !FIXED.test(name) && !found.extra?.length }
+      // Snow of height 1 or more lifts the feet 1/8 or more: a step onto it never lands where the plan stands, so it is
+      // dug like rock (live 2026-12-12 02:11 JST snow field by (16771, 65, 12742)); the start cell stays open.
+      const deep = deepSnow(found) && !(x === start.x && y === start.y && z === start.z)
+      cell = { kind, name, lava, open: kind === 'pass' && !deep && !CLIMB.test(name) || doorway, floor: kind === 'solid' && !low(found) && !doorway, leaf: kind === 'leaves' && found.boundingBox === 'block', rock: deep || kind === 'solid' && !low(found) && found.natural !== false && !FIXED.test(name) && !found.extra?.length }
       seen.set(k, cell)
     }
     return cell

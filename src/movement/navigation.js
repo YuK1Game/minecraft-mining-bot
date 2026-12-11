@@ -631,10 +631,6 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         if ((!waterAt({ ...origin, y: originWater.surfaceY }, skin) || !bodyFree({ ...origin, y: originWater.surfaceY + 0.25 }, skin)) && waterAt({ ...origin, y: originWater.waterY }, skin)) roundedY = originWater.waterY
       } catch { /* Unknown headroom stays on the surface height so noteUnknown handles it below. */ }
     }
-    if (!originWater && Math.abs(origin.y - roundedY) > CONTACT_EPSILON) {
-      const snowFloor = require('./snow-stance').snowStance((x, y, z) => world.getBlock(x, y, z), origin.y, origin.x, origin.z)
-      if (snowFloor != null) roundedY = snowFloor
-    }
     if (Math.abs(origin.y - roundedY) > CONTACT_EPSILON) {
       if (!originWater) return empty('Wait for a supported landing before planning', 'NAVIGATION_ORIGIN_UNSUPPORTED')
     }
