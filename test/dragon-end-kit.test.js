@@ -88,3 +88,18 @@ test('a walk that set out with four food is not turned back at three until nothi
   shared.playerHouse.origin = { x: -8, y: 64, z: -8 }
   assert.equal(await said([...kit, ['cooked_cod', 3]]), true, 'back in the house')
 })
+
+// Live 2026-12-11 23:19:43 JST: one meal took the End kit's food 16 → 15 and the arrows at 59/64 were dropped for
+// fishing again.
+test('a count of the kit once at its half stays passed down to three eighths', async () => {
+  const shared = { playerChestMemory: { seen: new Map() } }
+  const kit = [...base, ['arrow', 64], ['cobblestone', 64]]
+  const asks = async food => {
+    const { s, asked } = supplies([...kit, ['cooked_cod', food]], { shared })
+    await s.prepare('end').catch(() => null)
+    return asked.map(([name]) => name)
+  }
+  assert.equal((await asks(16)).includes('food'), false, 'at its half')
+  assert.equal((await asks(15)).includes('food'), false, 'one eaten: still passed')
+  assert.equal((await asks(11)).includes('food'), true, 'under three eighths it is asked again')
+})

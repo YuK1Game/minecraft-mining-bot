@@ -834,7 +834,7 @@ function createDragonSupplies (ctx) {
   // JST, 「gravel は過去の採掘場 (15282, 11543)…に 2 個あるため、取りに下ります（持ち物 0、必要 16）」).
   const arrowStock = () => stored('feather') > 0 && (stored('flint') > 0 || held('gravel') > 0 || stored('gravel') >= SIFT_GRAVEL)
   const TOPUP_STALL_MS = 10 * 60 * 1000
-  const FOOD_FIRST = 4, FOOD_FIRST_HOME_M = 48, FOOD_FIRST_HOUSE_M = 12 // food carried before any walk for a kit (prepare)
+  const FOOD_FIRST = 4, FOOD_FIRST_HOME_M = 48, FOOD_FIRST_HOUSE_M = 12, KIT_KEEP = 0.375 // food carried before any walk for a kit (prepare)
   // A count that has not risen for TOPUP_STALL_MS is skipped for TOPUP_SKIP_MS, then tried again from a fresh start.
   const TOPUP_SKIP_MS = 30 * 60 * 1000
   // Counted as the kit's own time on the line, a look at a time (supply-stall-watch.js).
@@ -1030,7 +1030,13 @@ function createDragonSupplies (ctx) {
       // nether hunt turns back on its own when the food runs low (dragon-nether.js `hunt`).
       // The same half is enough for every kit since 2026-12-09: the End's 128 arrows are thirty-two flint and thirty-two
       // feathers, and the rule that let the nether go in stood only in the nether's kit.
-      if (TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.5)) continue
+      // Once at its half, a count stays passed down to three eighths: a meal and a fight between two items of the kit
+      // took each one back under its line in turn (live 2026-12-11 23:19:43 JST, the End kit's food 16 → 15 by one meal
+      // dropped the arrows at 59/64 for fishing again).
+      const passKey = kind + ':' + name, passed = ctx.shared.dragonKitPassed ??= {}
+      if (TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.5)) { passed[passKey] = true; continue }
+      if (TOPPED.has(name) && passed[passKey] && equipped + carried >= Math.ceil(need * KIT_KEEP)) continue
+      delete passed[passKey]
       // A kit accepted once is not taken back for what the walk to its use spent: at a quarter it still goes in. The
       // nether kit was accepted with 17 arrows, zombies on the way to the gate took six, and at 9 m from the gate the
       // Bot turned back 191 m for feathers (live 2026-12-08 03:42 JST, arrow 11/32 ← feather 0/6); each walk spends
