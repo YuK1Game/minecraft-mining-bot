@@ -150,3 +150,18 @@ test('a hit with arrows about and no mob in reach is put on the nearest piglin w
   g.hit(); g.clock += 50
   assert.equal(g.by(g.actors[0]), false)
 })
+
+// Live 2026-12-11 18:09:40-18:10:49 JST: bootless in the pearl hunt's hole, a crossbow piglin 4.3-6.3 m off shot the
+// Bot from 19.8 to 0; the attack-access evaluation asked who hit only within 4 m, so no fight began.
+test('a crossbow piglin shooting from 6 m is judged a current threat by the attack-access evaluation', () => {
+  const piglin = mob('piglin', 6.5), arrow = { kind: 'projectile', entityType: 'minecraft:arrow', alive: true, positionKnown: true, runtimeId: '9101', uniqueId: '-9101', position: { x: 2, y: 66, z: 0.5 } }
+  const f = fight({ actors: [piglin, arrow] })
+  assert.equal(f.exposure.evaluate(piglin, f.s).intercept, false, 'not before the hit')
+  f.hit()
+  const out = f.exposure.evaluate(piglin, f.s)
+  assert.deepEqual([out.intercept, out.awareness], [true, 'observed_attack'], out.reason)
+  // An enderman 6 m off is still not blamed: its reach is the body's.
+  const enderman = mob('enderman', 6.5), g = fight({ actors: [enderman, arrow] })
+  g.hit()
+  assert.equal(g.exposure.evaluate(enderman, g.s).intercept, false)
+})

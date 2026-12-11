@@ -1,7 +1,7 @@
 'use strict'
 
 const { evaluateCombatThreat, CONTACT_M } = require('./combat-threat-policy')
-const { PROVOKED_WINDOW_MS, PROVOKED_DISTANCE } = require('./combat-profiles')
+const { PROVOKED_WINDOW_MS, PROVOKED_DISTANCE, PROVOKED_SHOOTER_DISTANCE } = require('./combat-profiles')
 const threatReachability = require('./threat-reachability')
 const { combatSearchBudgetFor } = require('./combat-search-budget')
 
@@ -88,7 +88,11 @@ function createCombatExposure ({ world, entities, scopeOf, solidCover = false, r
     try { motion = entities.motion?.(target.runtimeId) ?? null } catch {}
     let result = evaluateCombatThreat({ target, state, sight, motion })
     // Who hit the Bot is read in one place when there is one (provocation.js); without it, the rule of before.
-    const told = Number.isFinite(result.distance) && result.distance <= PROVOKED_DISTANCE && typeof provokedBy === 'function' ? provokedBy(state, target) : null
+    // A crossbow piglin is asked out to its shot, as provocation.js and the profile gate do (6c7a359): asked only within
+    // 4 m here, the one shooting the Bot from 4.3-6.3 m in its hole was never fought, 19.8 to 0 in 70 s (live 2026-12-11
+    // 18:09:40-18:10:49 JST, warped forest (1930, 63, 1825)).
+    const askOut = target?.entityType === 'minecraft:piglin' ? PROVOKED_SHOOTER_DISTANCE : PROVOKED_DISTANCE
+    const told = Number.isFinite(result.distance) && result.distance <= askOut && typeof provokedBy === 'function' ? provokedBy(state, target) : null
     const provoked = typeof told === 'boolean' ? told : Number.isFinite(result.distance) && result.distance <= PROVOKED_DISTANCE && struck()
     if (provoked) result = evaluateCombatThreat({ target, state, sight, motion, provoked })
     if (result.accessKind === 'enemy_walk_route' && Number.isFinite(result.distance) && result.distance <= result.recognitionRadius) {
