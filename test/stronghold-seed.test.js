@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { predictedStrongholds, seedLeg, TRIES, STILL_TRIES } = require('../src/modes/stronghold/stronghold-seed')
+const { predictedStrongholds, seedLeg, holdEye, TRIES, STILL_TRIES, KEEP_EYES, RETRY_MS } = require('../src/modes/stronghold/stronghold-seed')
 
 const base = { x: 15325, y: 78, z: 11505 }
 
@@ -58,4 +58,20 @@ test('an eye that flew toward the guess sends the walk back to it, once per agre
 test('a thrown eye that disagrees or a found portal wins over the guess', () => {
   assert.equal(seedLeg({ rays: [{ x: 0, z: 0, dx: 1, dz: 0 }] }, base, 12345), null)
   assert.equal(seedLeg({ surface: { x: 1, y: 2, z: 3 } }, base, 12345), null)
+})
+
+// Live 2026-12-12 02:17 JST: every stall that gave the agreeing guess up cost one more eye 3.7 km from home.
+test('with the eyes down to the portal need, an agreeing guess given up is held, not thrown for', () => {
+  const guess = { x: 14856, z: 11336 }
+  const from = { x: base.x, y: 70, z: base.z }
+  const len = Math.hypot(guess.x - from.x, guess.z - from.z)
+  const ray = { x: from.x, z: from.z, dx: (guess.x - from.x) / len, dz: (guess.z - from.z) / len }
+  const s = { rays: [ray], seedAgreed: 1, seedGuess: guess, seedDone: 'given-up', seedGaveUpAt: 1000 }
+  assert.equal(holdEye(s, KEEP_EYES + 1), false, 'eyes to spare: throw')
+  assert.equal(holdEye(s, KEEP_EYES), true)
+  assert.equal(seedLeg(s, from, 12345, { eyes: KEEP_EYES, now: 1000 + RETRY_MS - 1 }), null, 'resting')
+  assert.deepEqual(seedLeg(s, from, 12345, { eyes: KEEP_EYES, now: 1000 + RETRY_MS }), guess, 'taken up again')
+  assert.equal(s.seedDone, null)
+  assert.equal(seedLeg({ ...s, seedDone: 'given-up' }, from, 12345, { eyes: KEEP_EYES + 1, now: 1e9 }), null, 'eyes to spare: no retry')
+  assert.equal(holdEye({ ...s, triangulated: true }, 3), false, 'a crossing leads')
 })

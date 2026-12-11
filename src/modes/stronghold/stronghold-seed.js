@@ -36,6 +36,10 @@ function predictedStrongholds (seed, at, count = 3) {
 }
 
 const REACHED_M = 48, TRIES = 6, GAIN_M = 16, AGREE_DEG = 5, MOVED_M = 4, STILL_TRIES = 18
+// With the eyes down to what the portal may need (twelve frames), a guess the last eye agreed with is not given up for
+// another throw: it is taken up again after RETRY_MS. Each stall that gave the guess up cost an eye for the ray that
+// took it up again, and the eyes could fall under the portal's need 3.7 km from the blaze powder at home.
+const KEEP_EYES = 12, RETRY_MS = 2 * 60000
 
 // Whether the last eye thrown flew toward the guess (within AGREE_DEG). A throw made on a stall said the same as the
 // seed (live 2026-12-12 02:17 JST, snow at (16771, 12743): the eye flew 33.85 deg east of south, the guess lay at
@@ -52,7 +56,7 @@ function agrees (ray, guess) {
 // that brought the Bot no GAIN_M nearer counts as a miss (not when the Bot did not move at all: a stall is not the
 // guess's fault, though STILL_TRIES of them in a row also give it up), and TRIES misses give the guess up for the eyes. A ray thrown wins over the guess unless it agrees
 // with it; each newly agreeing ray takes the guess up again once.
-function seedLeg (s, feet, seed) {
+function seedLeg (s, feet, seed, { eyes = Infinity, now = Date.now() } = {}) {
   if (!s || !feet || s.surface || s.portal) return null
   const guess = s.seedGuess ?? (s.seedGuess = predictedStrongholds(seed, feet, 1)[0] ?? null)
   if (!guess) return null
@@ -61,14 +65,24 @@ function seedLeg (s, feet, seed) {
     if (s.triangulated || !agrees(s.rays.at(-1), guess)) return null
     if ((s.seedAgreed ?? 0) < s.rays.length && s.seedDone !== 'reached') { s.seedAgreed = s.rays.length; s.seedDone = null; s.seedMisses = 0; s.seedStill = 0; s.seedLeft = null }
   }
+  if (s.seedDone === 'given-up' && holding(s, guess, eyes) && now - (s.seedGaveUpAt ?? 0) >= RETRY_MS) { s.seedDone = null; s.seedMisses = 0; s.seedStill = 0; s.seedLeft = null }
   if (s.seedDone) return null
   if (left <= REACHED_M) { s.seedDone = 'reached'; return null }
   const moved = !s.seedFeet || Math.hypot(feet.x - s.seedFeet.x, feet.z - s.seedFeet.z) >= MOVED_M
   if (s.seedLeft != null && left > s.seedLeft - GAIN_M) { if (moved) s.seedMisses = (s.seedMisses ?? 0) + 1; s.seedStill = moved ? 0 : (s.seedStill ?? 0) + 1 } else { s.seedMisses = 0; s.seedStill = 0 }
   s.seedLeft = left
   s.seedFeet = { x: feet.x, z: feet.z }
-  if (s.seedMisses >= TRIES || s.seedStill >= STILL_TRIES) { s.seedDone = 'given-up'; return null }
+  if (s.seedMisses >= TRIES || s.seedStill >= STILL_TRIES) { s.seedDone = 'given-up'; s.seedGaveUpAt = now; return null }
   return guess
 }
 
-module.exports = { predictedStrongholds, gridStronghold, seedLeg, agrees, REACHED_M, TRIES, STILL_TRIES }
+// The eyes are few and the last one agreed with a guess given up on a stall: no eye is thrown, the guess comes back.
+function holding (s, guess, eyes) {
+  return eyes <= KEEP_EYES && !!guess && !!s?.rays?.length && !s.triangulated && agrees(s.rays.at(-1), guess)
+}
+// True while step() should wait for the guess to come back instead of throwing an eye.
+function holdEye (s, eyes) {
+  return s?.seedDone === 'given-up' && holding(s, s.seedGuess, eyes)
+}
+
+module.exports = { predictedStrongholds, gridStronghold, seedLeg, agrees, holdEye, KEEP_EYES, RETRY_MS, REACHED_M, TRIES, STILL_TRIES }
