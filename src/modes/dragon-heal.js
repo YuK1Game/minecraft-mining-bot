@@ -173,7 +173,20 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
 // immediately or start a food trip up to FOOD_TRIP cooked provisions.
 const HUNGRY = REGEN - 1
 const FOOD_TRIP = 6
+// A trip that runs on with hunger already back at REGEN ends after FOOD_TRIP_MS: live 2026-12-11 19:2x-19:41 JST the
+// Bot at hunger 20 carried raw salmon 3, raw cod 3, apples 2 and a carrot, and still walked for logs to cook toward 6
+// (「food 0/6 ← log 0/4」), with the End kit waiting. Raw meat and snacks carried count toward FOOD_TRIP there.
+const FOOD_TRIP_MS = 10 * 60000
+const RAW_FOOD = /^minecraft:(?:beef|porkchop|mutton|chicken|rabbit|cod|salmon)$/
 const MEAL_REST_MS = 3 * 60000, MEAL_URGENT = 12
+function eatsCarried (items) {
+  const snacks = new Set(require('./food-stock').SNACKS.map(name => `minecraft:${name}`))
+  return items.reduce((sum, item) => sum + (RAW_FOOD.test(item?.name ?? '') || snacks.has(item?.name) ? Math.max(0, item.count ?? 0) : 0), 0)
+}
+function endTrip (shared) {
+  delete shared.dragonFoodTrip
+  delete shared.dragonFoodTripSince
+}
 // What that asks for now: 'eat' (a meal can be taken), 'food' (the way to food), or null (not hungry, or not here).
 function hungry ({ ctx, record, dim, shared, runtime, threatened }) {
   const food = ctx.operations.food, hunger = food?.snapshot?.()?.hunger
@@ -190,23 +203,32 @@ function hungry ({ ctx, record, dim, shared, runtime, threatened }) {
   const cooked = inventory?.known === true && !inventory.uncertain && Array.isArray(inventory.items)
     ? kitCount('food', inventory.items)
     : null
-  if (shared.dragonFoodTrip && cooked !== null && cooked >= FOOD_TRIP) delete shared.dragonFoodTrip
+  if (shared.dragonFoodTrip && cooked !== null && cooked >= FOOD_TRIP) endTrip(shared)
   const meal = food.preview()
   // A meal that keeps failing (its swap to the hand unanswered) is not tried again every tick while hunger is not low:
   // the expedition did nothing else for six minutes at hunger 17 (live 2026-11-29 17:39-17:45 JST, 「持ち替え結果を確認できませんでした」).
   const failedMeals = shared.dragonMealFailures, now = (ctx.now ?? Date.now)()
   const cookBlocked = homeCookBlocked(shared, now)
-  if (cookBlocked) delete shared.dragonFoodTrip
+  if (cookBlocked) endTrip(shared)
   const mealResting = failedMeals && failedMeals.count >= 2 && now - failedMeals.at < MEAL_REST_MS && hunger > MEAL_URGENT
   if (hunger <= HUNGRY) {
     if (meal?.ready === true) return mealResting ? null : 'eat'
     if (unfed({ meal, inventory, hunger })) {
-      if (!cookBlocked) shared.dragonFoodTrip = true
+      if (!cookBlocked) {
+        shared.dragonFoodTrip = true
+        if (!Number.isFinite(shared.dragonFoodTripSince)) shared.dragonFoodTripSince = now
+      }
       return 'food'
     }
     return null
   }
-  if (shared.dragonFoodTrip && cooked !== null && cooked < FOOD_TRIP) return 'food'
+  if (!shared.dragonFoodTrip || cooked === null) return null
+  if (!Number.isFinite(shared.dragonFoodTripSince)) shared.dragonFoodTripSince = now
+  if (cooked + eatsCarried(inventory.items) >= FOOD_TRIP || now - shared.dragonFoodTripSince >= FOOD_TRIP_MS) {
+    endTrip(shared)
+    return null
+  }
+  if (cooked < FOOD_TRIP) return 'food'
   return null
 }
 async function feed (want, { ctx, supplies }) {
@@ -221,4 +243,4 @@ async function feed (want, { ctx, supplies }) {
   return { phase: 'recovering', reason: '満腹度が少ないため、先に食事を取ります。' }
 }
 
-module.exports = { FIGHT, heal, hungry, feed, unfed, REGEN, HUNGRY, FOOD_TRIP, WAIT }
+module.exports = { FIGHT, heal, hungry, feed, unfed, REGEN, HUNGRY, FOOD_TRIP, FOOD_TRIP_MS, WAIT }

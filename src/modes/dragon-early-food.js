@@ -230,7 +230,7 @@ async function provisionFood (ctx, wanted = 32) {
         state.homeCookFails = { count: countFails, at }
         if (countFails >= HOME_COOK_FAILS) {
           ctx.shared.dragonHomeCookBlocked = { until: at + HOME_COOK_BLOCK_MS, count: countFails, at }
-          delete ctx.shared.dragonFoodTrip
+          delete ctx.shared.dragonFoodTrip; delete ctx.shared.dragonFoodTripSince
           ctx.log?.('プレイヤーモード: 本拠点の調理場所へ続けて入れないため、5分間は生肉を温存せず食事と拠点建築を優先します')
         }
       }

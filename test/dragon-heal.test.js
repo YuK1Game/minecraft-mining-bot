@@ -4,7 +4,7 @@
 // food: 「安全な場所で食事を取り、体力18以上への回復を待ちます。」 for ten minutes, and again after the stall reset.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { heal, hungry, feed, unfed, FOOD_TRIP, WAIT } = require('../src/modes/dragon-heal')
+const { heal, hungry, feed, unfed, FOOD_TRIP, FOOD_TRIP_MS, WAIT } = require('../src/modes/dragon-heal')
 const { keeping, RAW } = require('../src/modes/raw-meat-keep')
 
 const FOOD = /^minecraft:(?:cooked_)?(?:beef|porkchop|mutton|chicken)$|^minecraft:bread$/
@@ -223,4 +223,40 @@ test('the nether stage on the overworld goes for food too', async () => {
   const f = hungryScene({ stage: 'nether' })
   assert.deepEqual(await f.run(), { done: false, reason: 'hunt' })
   assert.deepEqual(f.calls, [`acquire food ${FOOD_TRIP}`])
+})
+
+// Live 2026-12-11 19:2x-19:41 JST: hunger 20, raw salmon 3, raw cod 3, apples 2, a carrot, no cooked food: the trip walked
+// for logs to cook toward six with the End kit waiting.
+test('a food trip at hunger 18+ ends when raw meat and snacks carried make FOOD_TRIP, or after FOOD_TRIP_MS', () => {
+  let now = 5000000
+  const run = (shared, items, hunger = 20) => hungry({
+    ctx: { now: () => now, operations: { food: { preview: () => ({ ready: false, code: 'HUNGER_FULL' }), snapshot: () => ({ hunger }) } } },
+    record: { stage: 'stronghold', recovery: null }, dim: 'overworld', shared,
+    runtime: { inventory: () => ({ known: true, items }) }, threatened: () => false
+  })
+  const house = { origin: { x: 15325, y: 78, z: 11505 } }
+  const live = [
+    { slot: 1, name: 'minecraft:salmon', count: 3 }, { slot: 2, name: 'minecraft:cod', count: 3 },
+    { slot: 3, name: 'minecraft:apple', count: 2 }, { slot: 4, name: 'minecraft:carrot', count: 1 }
+  ]
+  const carried = { playerHouse: house, dragonFoodTrip: true, dragonFoodTripSince: now }
+  assert.equal(run(carried, live), null)
+  assert.equal(carried.dragonFoodTrip, undefined)
+  assert.equal(carried.dragonFoodTripSince, undefined)
+  // Two apples only: the trip goes on, then ends once it has run FOOD_TRIP_MS.
+  const few = [{ slot: 3, name: 'minecraft:apple', count: 2 }]
+  const boxed = { playerHouse: house, dragonFoodTrip: true, dragonFoodTripSince: now }
+  assert.equal(run(boxed, few), 'food')
+  now += FOOD_TRIP_MS
+  assert.equal(run(boxed, few), null)
+  assert.equal(boxed.dragonFoodTrip, undefined)
+  // Hungry again with nothing to eat: a new trip with its own start.
+  const again = { playerHouse: house }
+  const hungryPreview = hungry({
+    ctx: { now: () => now, operations: { food: { preview: () => ({ ready: false, code: 'FOOD_NOT_IN_INVENTORY' }), snapshot: () => ({ hunger: 10 }) } } },
+    record: { stage: 'stronghold', recovery: null }, dim: 'overworld', shared: again,
+    runtime: { inventory: () => ({ known: true, items: [] }) }, threatened: () => false
+  })
+  assert.equal(hungryPreview, 'food')
+  assert.equal(again.dragonFoodTripSince, now)
 })
