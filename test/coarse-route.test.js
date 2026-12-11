@@ -249,8 +249,11 @@ test('surface-only, a step down under a roof is taken when it stays near the sta
   const r = planCoarseRoute({ ...options, goal: { x: 27, y: 63, z: 10 } })
   assert.equal(r.reached, true)
   assert.ok(r.path.some(p => Math.floor(p.x) === 12 && Math.floor(p.z) === 10 && p.y === 64), 'through the roofed pass')
-  // With no goal level the old rule stands: no covered step down.
-  assert.equal(planCoarseRoute({ ...options, goal: { x: 27, z: 10 } }).reached, false)
+  // A far goal with no height: the surface level 70 stands in (the stronghold trip, 2026-12-11 00:18 JST).
+  assert.equal(planCoarseRoute({ ...options, goal: { x: 27, z: 10 } }).reached, true)
+  // A pass whose floor sinks far below the surface level stays shut: no route down a roofed shaft.
+  const deep = (x, y, z) => z === 10 && x >= 10 && x <= 14 ? (y <= 50 ? { known: true, name: 'minecraft:stone', boundingBox: 'block' } : y === 70 ? { known: true, name: 'minecraft:stone', boundingBox: 'block' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' }) : getBlock(x, y, z)
+  assert.equal(planCoarseRoute({ ...options, getBlock: deep, maxDrop: 20, goal: { x: 27, z: 10 } }).reached, false)
 })
 
 test('replanned from inside the roofed pass, the route still goes on through it', () => {

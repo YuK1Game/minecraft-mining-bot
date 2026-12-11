@@ -75,6 +75,7 @@ function checkCancelled ({ signal, cancelled, terrainObserver }) {
   if (terrainObserver && !terrainObserver.current()) throw Object.assign(new Error('探索中に参照した地形が更新されました。'), { code: 'COARSE_ROUTE_STALE' })
 }
 
+const SURFACE_LEVEL = 70
 function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 320, arriveM = 6, window = 12, allowDig = false, maxDrop = 3, blocked = null, costPolicy = null, surfaceOnly = false, maxMs = Infinity, now = Date.now, faceStairs = false, signal, cancelled }) {
   const ensure = () => checkCancelled({ signal, cancelled })
   ensure()
@@ -113,8 +114,12 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
   // it, the first goal was the nearest open sky, nine nodes back out east, and the trip went back and forth (offline
   // replans on the 2026-12-11 23:55 JST terrain). The floor of a roofed step down is the lower of the start's and six
   // below the goal's level, less two, so a replan from inside the pass keeps its lower stretch (y 74-75).
-  const startCovered = surfaceOnly && !sky(sx, sy, sz) && !(Number.isFinite(goal.y) && sy >= Math.round(goal.y) - 8)
-  const coverFloor = Number.isFinite(goal.y) ? Math.min(sy, Math.round(goal.y) - 6) - 2 : Infinity
+  // A far goal has no height (the stronghold trip, live 2026-12-11 00:17:53-00:18:28 JST went back and forth at the
+  // pass's mouth (15356, 74, 11518) ⇄ (15357, 77, 11523)): the overworld's surface level 70 stands in for it. A start
+  // below 62 under a roof is still underground and climbs out first.
+  const level = Number.isFinite(goal.y) ? Math.round(goal.y) : SURFACE_LEVEL
+  const startCovered = surfaceOnly && !sky(sx, sy, sz) && !(sy >= level - 8)
+  const coverFloor = Math.min(sy, level - 6) - 2
   const pop = () => open.pop()
   // Live 2026-11-14 14:42: an 18.6 s search stalled the event loop and the
   // server closed the connection. The search stops at its time budget and the
