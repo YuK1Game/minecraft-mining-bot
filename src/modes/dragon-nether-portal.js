@@ -175,26 +175,39 @@ async function useGate (ctx, gate, destination) {
     return pending('帰り道のポータルブロックの受信を確認しています')
   }
   const at = cell(ctx.getFeet())
+  const inPortal = () => { const p = cell(ctx.getFeet()); return portal(ctx.getBlock(p.x, p.y, p.z)) }
   // Dimension evidence arrives independently; never infer entry from footsteps.
-  if (!portal(ctx.getBlock(at.x, at.y, at.z)) && live(ctx)) {
+  if (!inPortal() && live(ctx)) {
     const walked = await ctx.hands.walk(center(gate))
-    const now = cell(ctx.getFeet())
-    if (!walked && !portal(ctx.getBlock(now.x, now.y, now.z)) && live(ctx)) await climbToGate(ctx, gate)
+    if (!walked && !inPortal() && live(ctx)) await climbToGate(ctx, gate)
+    // The other portal cells at the feet's level, when the recorded one is refused.
+    if (!inPortal() && live(ctx)) {
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const p = { x: gate.x + dx, y: gate.y, z: gate.z + dz }
+        if (!portal(ctx.getBlock(p.x, p.y, p.z)) || !live(ctx)) continue
+        if (await ctx.hands.walk(center(p)) && inPortal()) break
+      }
+    }
   }
-  // Standing in the gate with no change of dimension for GATE_WAIT_MS: a step out and back in (standstill-aside.js) is
-  // asked now, not at the standstill watch's 120 s. The Bot stood in the overworld gate 2 min 10 s, and the change came
-  // 4 s after the watch's step aside at 120 s (live 2026-12-11 14:35:45-14:37:55 JST, (15464, 72, 11654)).
-  const shared = ctx.shared
-  if (shared && portal(ctx.getBlock(cell(ctx.getFeet()).x, cell(ctx.getFeet()).y, cell(ctx.getFeet()).z))) {
+  // No change of dimension for GATE_WAIT_MS by the gate: a step out and back in (standstill-aside.js) is asked now, not
+  // at the standstill watch's 120 s. The Bot stood in the overworld gate 2 min 10 s, and the change came 4 s after the
+  // watch's step aside at 120 s (live 2026-12-11 14:35:45-14:37:55 JST, (15464, 72, 11654)).
+  // Counted outside the portal too: the Bot said 「ゲート内でネザーへの次元変更を待っています」 for 3 min 20 s at
+  // (15464.4, 72, 11653.5), two cells off the portal at x 15462, and the 30 s never began (live 2026-12-11 16:30:21-16:33:38 JST).
+  const shared = ctx.shared, inside = inPortal(), feet = cell(ctx.getFeet())
+  if (shared && (inside || distance(center(feet), center(gate)) <= 4)) {
     const now = (ctx.now ?? Date.now)(), key = `${destination}:${gate.x},${gate.y},${gate.z}`
     const wait = shared.gateWait?.key === key && now - shared.gateWait.seen < 10000 ? shared.gateWait : { key, since: now }
     shared.gateWait = { ...wait, seen: now }
     if (now - wait.since >= GATE_WAIT_MS) {
       delete shared.gateWait
       require('./standstill-aside').request(shared, { reason: 'gate', now: () => now })
-      ctx.log?.(`プレイヤーモード: ゲートの中で ${Math.round((now - wait.since) / 1000)} 秒たっても次元が変わらないため、一度外へ出て入り直します`)
+      ctx.log?.(inside
+        ? `プレイヤーモード: ゲートの中で ${Math.round((now - wait.since) / 1000)} 秒たっても次元が変わらないため、一度外へ出て入り直します`
+        : `プレイヤーモード: ゲートのポータルへ ${Math.round((now - wait.since) / 1000)} 秒入れないため、一度離れて入り直します（足 ${feet.x}, ${feet.y}, ${feet.z}・ゲート ${gate.x}, ${gate.y}, ${gate.z}・${String(ctx.hands?.why?.() ?? '理由不明').slice(0, 80)}）`)
     }
   } else if (shared) delete shared.gateWait
+  if (!inside) return pending(`ゲートのポータル（${gate.x}, ${gate.y}, ${gate.z}）へ入る場所へ歩いています`)
   return pending(destination === 'nether' ? 'ゲート内でネザーへの次元変更を待っています' : 'ゲート内で地上への次元変更を待っています')
 }
 

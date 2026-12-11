@@ -20,7 +20,8 @@ test('a gate on a ledge above the Bot is reached by the build walk to the stand 
     const out = await useGate(ctx, gate, 'nether')
     assert.equal(out.done, false)
     // After the climb: onto the stand, then into the gate (live 2026-12-08 03:54-03:58 JST, two cells off the portal).
-    assert.deepEqual(walks.slice(1), [{ x: 15330.5, y: 80, z: 11521.5 }, { x: 15330.5, y: 80, z: 11520.5 }])
+    // Still outside: the other portal cell at the feet's level (live 2026-12-11 16:30 JST).
+    assert.deepEqual(walks.slice(1), [{ x: 15330.5, y: 80, z: 11521.5 }, { x: 15330.5, y: 80, z: 11520.5 }, { x: 15331.5, y: 80, z: 11520.5 }])
     assert.deepEqual(targets.map(t => t.target), [{ x: 15330, y: 80, z: 11521 }])
     assert.equal(targets[0].reached, true)
     // A failed climb is not retried every tick.
@@ -51,4 +52,26 @@ test('standing in the gate 30 s with no change of dimension asks for a step out 
   await useGate(ctx, gate, 'nether')
   assert.ok(ctx.shared.standstillAside, 'the step aside is asked')
   assert.ok(logs.some(line => /ゲートの中で 31 秒たっても次元が変わらないため、一度外へ出て入り直します/.test(line)), logs.join('\n'))
+})
+
+// Live 2026-12-11 16:30:21-16:33:38 JST: 「ゲート内でネザーへの次元変更を待っています」 for 3 min 20 s at
+// (15464.4, 72, 11653.5), two cells off the portal at x 15462; the 30 s only counted inside the portal.
+test('two cells off the portal the Bot does not say it waits in the gate, tries the other portal cell, and steps aside at 30 s', async () => {
+  delete require.cache[require.resolve('../src/modes/dragon-nether-portal')]
+  const { useGate } = require('../src/modes/dragon-nether-portal')
+  const gate = { x: 15462, y: 72, z: 11654 }
+  const getBlock = (x, y, z) => x === 15462 && (z === 11654 || z === 11655) && y >= 72 && y <= 74
+    ? { known: true, name: 'minecraft:portal' } : { known: true, name: 'minecraft:air' }
+  let clock = 2_000_000
+  const logs = [], walks = []
+  const ctx = { getBlock, getFeet: () => ({ x: 15464.4, y: 72, z: 11653.5 }), shared: { gateClimbUntil: Infinity }, now: () => clock, log: line => logs.push(line), hands: { walk: async to => { walks.push(to); return false }, why: () => 'No safe route found' } }
+  const first = await useGate(ctx, gate, 'nether')
+  assert.doesNotMatch(first.reason, /ゲート内で/)
+  assert.deepEqual(walks, [{ x: 15462.5, y: 72, z: 11654.5 }, { x: 15462.5, y: 72, z: 11655.5 }], 'the recorded cell, then the other portal cell')
+  for (let t = 5; t < 29; t += 5) { clock = 2_000_000 + t * 1000; await useGate(ctx, gate, 'nether') }
+  assert.equal(ctx.shared.standstillAside, undefined, 'not before 30 s')
+  clock = 2_000_000 + 31_000
+  await useGate(ctx, gate, 'nether')
+  assert.ok(ctx.shared.standstillAside, 'the step aside is asked')
+  assert.ok(logs.some(line => /ゲートのポータルへ 31 秒入れないため、一度離れて入り直します（足 15464, 72, 11653・ゲート 15462, 72, 11654・No safe route found）/.test(line)), logs.join('\n'))
 })
