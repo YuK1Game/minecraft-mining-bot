@@ -48,6 +48,11 @@ const farOf = actor => String(actor?.entityType ?? '') === 'minecraft:ghast' ? 4
 const HIT_MS = 4000, NEAR_M = 4, FAR_M = 20, REACH_CELLS = 8, TRIES = 3
 // One walk: at most 12.3 s once it has started (player-scaffold-ports.js walk).
 const WALK_MS = 14000
+// Hits that keep coming while no archer is in a straight line of sight: arrows arc over a rim the straight line meets.
+// A bogged 10-11 m off and 3 m above shot the Bot in the base's dug ground from 16.6 to none in 49 s while every hit
+// note said 「射線 unseen_by_2」 and no cover was taken (live 2026-12-11 21:56:38-21:57:26 JST, (15339, 69, 11523)).
+// UNSEEN_HITS hits within UNSEEN_HITS_MS lay the wall, with the cell over the head, toward the nearest such archer.
+const UNSEEN_HITS = 3, UNSEEN_HITS_MS = 8000
 const hasBow = inventory => { const items = inventory?.items ?? []; return items.some(item => item?.name === 'minecraft:bow' && item.count > 0) && items.some(item => item?.name === 'minecraft:arrow' && item.count > 0) }
 const eyeOf = actor => ({ x: actor.position.x, y: actor.position.y + (String(actor?.entityType ?? '') === 'minecraft:ghast' ? 2.0 : 1.6), z: actor.position.z })
 
@@ -93,6 +98,8 @@ function retreatCells ({ feet, cells, archers, limit = TRIES }) {
 
 function createPlayerCover ({ getMode, shared, agent = null, hold = null, getState, hostiles, sight, cells, walk, place = null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), owner = createControlOwner({ shared, now, sleep }) }) {
   let busy = false, restUntil = 0, last = null, saidAt = -Infinity
+  // The times of the last hits read (shared.recentDamageNoPrimary.at), newest last.
+  const hits = []
   // Why the last tick did not run, for the hit note (damage-note.js).
   let skip = null
   const inPlay = () => !disposed() && normalizeMode(getMode()) === 'player' && shared.playerWanted === true
@@ -115,16 +122,16 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
   // A placement refused because a hit moved the body (「操作中にプレイヤー位置が30cmを超えて変わりました」) is tried again once
   // from where the body is now: the wall cells were the old feet's, and 「間にブロックを 0 個」 followed while a ghast's
   // fireballs took 13.8 → 3.9 (live 2026-12-11 03:10:44-03:10:49 JST, nether (1952, 56, 1818)).
-  const wallOf = (feet, archer) => {
+  const wallOf = (feet, archer, high = false) => {
     const dx = archer.position.x - feet.x, dz = archer.position.z - feet.z
     const [sx, sz] = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz) || 1]
     const base = { x: Math.floor(feet.x) + sx, y: Math.floor(feet.y + 0.001), z: Math.floor(feet.z) + sz }
     const wall = [base, { ...base, y: base.y + 1 }]
-    if (archer.position.y - feet.y > FLYER_HIGH) wall.push({ ...base, y: base.y + 2 })
+    if (high || archer.position.y - feet.y > FLYER_HIGH) wall.push({ ...base, y: base.y + 2 })
     return wall
   }
-  async function wallUp (feet, archer, lease) {
-    let wall = wallOf(feet, archer), laid = 0, again = true
+  async function wallUp (feet, archer, lease, high = false) {
+    let wall = wallOf(feet, archer, high), laid = 0, again = true
     for (let i = 0; i < wall.length; i++) {
       if (disposed() || lease.lost()) break
       let ok = false
@@ -136,17 +143,21 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
       if (!moved) continue
       again = false
       const shooter = now.within.find(actor => actor.runtimeId === archer.runtimeId) ?? archer
-      wall = wallOf(now.feet, shooter); feet = now.feet; i = -1; laid = 0
+      wall = wallOf(now.feet, shooter, high); feet = now.feet; i = -1; laid = 0
     }
     return laid
   }
 
-  async function layWall (name, feet, archer, lease, distance) {
-    const laid = await wallUp(feet, archer, lease)
+  async function layWall (name, feet, archer, lease, distance, unseen = false) {
+    let laid = await wallUp(feet, archer, lease, unseen)
+    // The side already stands (a hole's rim): an arrow that still comes falls from above, so the cell over the head is laid.
+    if (unseen && !laid && !disposed() && !lease.lost()) {
+      try { if (await place({ x: Math.floor(feet.x), y: Math.floor(feet.y + 0.001) + 2, z: Math.floor(feet.z) }, lease) === true) laid = 1 } catch {}
+    }
     const after = view()
-    restUntil = now() + (laid && after && !after.seenBy.length ? 2000 : 5000)
-    last = laid && after && !after.seenBy.length ? completed('WALLED', { evidence: { lease: lease.id, laid } }) : failed('NO_COVER', { evidence: { lease: lease.id, laid } })
-    log(`プレイヤーモード: ${name}（${distance.toFixed(1)}m）の射線から外れられる場所がないため、間にブロックを ${laid} 個置きました${last.code === 'WALLED' ? '（射線が切れました）' : ''}`)
+    restUntil = now() + (unseen ? (laid ? 3000 : 10000) : laid && after && !after.seenBy.length ? 2000 : 5000)
+    last = laid && after && !after.seenBy.length ? completed('WALLED', { evidence: { lease: lease.id, laid, unseen } }) : failed('NO_COVER', { evidence: { lease: lease.id, laid, unseen } })
+    log(unseen ? `プレイヤーモード: 見通しの外の ${name}（${distance.toFixed(1)}m）から撃たれ続けているため、その側と頭の上の横にブロックを ${laid} 個置きました` : `プレイヤーモード: ${name}（${distance.toFixed(1)}m）の射線から外れられる場所がないため、間にブロックを ${laid} 個置きました${last.code === 'WALLED' ? '（射線が切れました）' : ''}`)
     return last.code === 'WALLED'
   }
 
@@ -164,6 +175,7 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
     if (reason) { skip = reason; return false }
     const hitAt = Number(shared.recentDamageNoPrimary?.at ?? NaN)
     if (!(now() - hitAt >= 0 && now() - hitAt <= HIT_MS)) { skip = 'no_recent_hit'; return false }
+    if (!hits.includes(hitAt)) { hits.push(hitAt); if (hits.length > 8) hits.shift() }
     const first = view()
     if (!first) { skip = 'state_unknown'; return false }
     const { state, feet, range } = first
@@ -177,7 +189,22 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
     // beyond bow range (> 32 m) cannot be answered with a bow, so still take cover.
     const archers = bowHeld ? seenNear.filter(actor => FLYER.test(String(actor.entityType ?? '')) && range(actor) > 32) : seenNear
     if (bowHeld && !archers.length) { skip = 'bow'; return false }
-    if (!archers.length) { skip = !near.length ? 'no_archer_4_20m' : `unseen_by_${near.length}`; return false }
+    if (!archers.length) {
+      skip = !near.length ? 'no_archer_4_20m' : `unseen_by_${near.length}`
+      const repeated = hits.filter(at => now() - at >= 0 && now() - at <= UNSEEN_HITS_MS).length >= UNSEEN_HITS
+      if (bowHeld || !near.length || !repeated || typeof place !== 'function') return false
+      const shooter = [...near].sort((a, b) => range(a) - range(b))[0]
+      const got = owner.acquire('cover', { ms: WALK_MS, armed })
+      if (!got.acquired) { skip = got.code === 'FIGHT_ON' ? 'fighting' : got.code.toLowerCase(); return false }
+      const lease = got.lease
+      skip = null
+      busy = true
+      try {
+        const taken = await owner.handoff(lease, input, { reason: '見通しの外の弓の敵との間にブロックを置きます。' })
+        if (!taken.ok) { restUntil = now() + 1000; last = interrupted(taken.code, { evidence: { lease: lease.id } }); return false }
+        return await layWall(String(shooter.entityType ?? '').replace(/^minecraft:/, ''), feet, shooter, lease, range(shooter), true)
+      } finally { lease.release(); busy = false }
+    }
     const flyer = archers.some(actor => FLYER.test(String(actor.entityType ?? '')))
     // An armed fight that is on, or another walk, keeps the input (control-owner.js). Check and record are one step.
     const got = owner.acquire('cover', { ms: WALK_MS, armed })

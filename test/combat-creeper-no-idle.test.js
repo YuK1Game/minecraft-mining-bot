@@ -227,3 +227,12 @@ test('the evade rest doubles while the same creeper keeps failing, and starts ov
   rest.note('a', 6); now += 1000
   assert.equal(rest.resting('a', 6), false, 'a new streak after thirty quiet seconds')
 })
+
+// Live 2026-12-11 21:48-21:57 JST, the base's dug ground: 117 of 154 claims of creepers 6-8 m off ended so, each with
+// no backoff, while a bogged shot the Bot to death.
+test('an unprimed creeper 5 m or more off whose evade keeps finding no standpoint is held back after three tries', async () => {
+  const f = fixture({ range: 6.5 })
+  let claims = 0
+  for (let i = 0; i < 120; i++) { const r = await f.coordinator.tick(); if (r.code === 'CREEPER_EVADE_UNAVAILABLE') claims++; f.advance(250) }
+  assert.ok(claims <= 5, `${claims} claims in 30 s`)
+})
