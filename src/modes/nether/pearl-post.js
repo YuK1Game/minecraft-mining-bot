@@ -51,6 +51,9 @@ const GROUND_M = 40
 const GROUND_DY = 10
 const GROUND_RAYS = 3
 const GROUND_TRIES = 3
+const GROUND_HOLD_MS = 3 * 60000 // after a move to the endermen's level, no walk to open ground
+const HOLES = 8
+const HOLE_BACK_M = 32
 const OUT_M = 6
 const EARLY_HEALTH = 16 // a look before the hole is dug only at this health and over
 const NEAR_HOLD_M = 16 // shut in, one this near is looked at before the walk to open ground
@@ -254,8 +257,25 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
       }
     }
     if (state.restUntil > now) return null
-    const found = site(getBlock, feet, { skip: state.skip ?? [] })
-    if (!found) {
+    // A hole made before, standing and seeing out, is used again from its mouth (`nether.pearlHoles`).
+    const skipped = new Set(state.skip ?? [])
+    const holes = (Array.isArray(n.pearlHoles) ? n.pearlHoles : []).filter(h => h?.mouth && Array.isArray(h.cells) && !skipped.has(h.key))
+    const usable = h => stands(getBlock, h) && openRays(getBlock, h.mouth) >= VIEW_RAYS
+    const kept = holes.find(h => far(center(h.mouth), feet) <= 2.5 && usable(h))
+    const found = kept ? null : site(getBlock, feet, { skip: state.skip ?? [] })
+    if (kept) {
+      post = n.pearlPost = { mouth: kept.mouth, cells: kept.cells, key: kept.key, ready: true }
+      ctx.log?.(`プレイヤーモード: 前に掘った横穴（奥 ${text(kept.cells.at(-1))}）をもう一度使って、エンダーマンを待ちます`)
+    } else if (!found) {
+      // Back to a hole of an earlier wait within HOLE_BACK_M before open ground: live 2026-12-11 13:17-13:26 JST the
+      // Bot waited at (1932, 64, 1838) with no wall within 10 m, 10 m from the hole that had given the fifth pearl.
+      const back = holes.filter(h => far(center(h.mouth), feet) <= HOLE_BACK_M && !(state.groundBad ?? []).includes(`${h.mouth.x},${h.mouth.y},${h.mouth.z}`) && usable(h))
+        .sort((a, b) => far(center(a.mouth), feet) - far(center(b.mouth), feet))[0]
+      if (back) {
+        state.ground = { ...back.mouth }
+        ctx.log?.(`プレイヤーモード: 前に掘った横穴（入口 ${text(back.mouth)}・${Math.round(far(center(back.mouth), feet))}m）へ戻って待ちます`)
+        return pending(`前に掘った横穴（${text(back.mouth)}）へ戻ります`)
+      }
       // Shut in (the tunnel's mouth, live 2026-12-11 01:57-02:01 JST: no direction open 12 m from the exit), the Bot
       // goes to the nearest received floor with a wide view before it waits in the open.
       const shut = openRays(getBlock, at) < VIEW_RAYS
@@ -270,7 +290,11 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
           state.badSpots = [...(state.badSpots ?? []), `${spot.x},${spot.y},${spot.z}`].slice(-30)
         }
       }
-      let ground = shut ? openGround(getBlock, at, state.groundBad ?? []) : null
+      // Not just after hunt-level brought the Bot to the endermen's level: that walk is undone by this one (live
+      // 2026-12-11 13:21:43 JST, 0.5 s after the arrival at (1913, 95, 1867), back to the floor just waited on).
+      const justMoved = now - (hunt?.level?.arrivedAt ?? -Infinity) < GROUND_HOLD_MS
+      let ground = shut && !justMoved ? openGround(getBlock, at, state.groundBad ?? []) : null
+      if (ground && require('./hunt-level').ghastNear(ctx, ground)) ground = null
       // Not into a herd of hoglins: live 2026-12-11 12:59:53-13:00:03 JST the walk to open ground (1887, 56, 1869) met
       // three, health 19.25 → 2.63 in 9.4 s.
       if (ground && require('./hunt-level').herdNear(ctx, ground)) {
@@ -287,7 +311,7 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
       ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴を掘れる壁が ${SEARCH_M}m 以内にないため、開けた所で誘います（足 ${text(at)}）`)
       return null
     }
-    post = n.pearlPost = { mouth: found.mouth, cells: found.cells, key: found.key, ready: false }
+    if (!kept) post = n.pearlPost = { mouth: found.mouth, cells: found.cells, key: found.key, ready: false }
     ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴を掘ります（入口 ${text(post.mouth)}・奥 ${text(post.cells.at(-1))}・高さ 2・奥行き ${DEPTH}）`)
   }
   const end = post.cells.at(-1)
@@ -313,6 +337,7 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     }
     post.ready = true
     delete post.tries
+    n.pearlHoles = [...(Array.isArray(n.pearlHoles) ? n.pearlHoles : []).filter(h => h.key !== post.key), { mouth: post.mouth, cells: post.cells, key: post.key }].slice(-HOLES)
     ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴ができました（奥 ${text(end)}）。ここから誘って、入口に来た個体を剣で倒します`)
   }
   const inside = same(at, end)

@@ -89,7 +89,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     const there = far(at, to) <= AT_M || Math.abs(at.y - to.y) <= 2 && flat(at, to) <= LEVEL_M || onLevel && far(onLevel.position, feet) <= 12
     if (there) {
       delete level.to
-      level.since = level.movedAt = now
+      level.since = level.movedAt = level.arrivedAt = now
       level.moves = (level.moves ?? 0) + 1
       delete n.pearlPost
       ctx.log?.(`プレイヤーモード: エンダーマンのいる高さに着きました（足 ${text(at)}）。ここで待つ横穴を選び直します`)

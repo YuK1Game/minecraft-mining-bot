@@ -411,3 +411,24 @@ test('open ground with a herd of hoglins by it is not gone to', async () => {
   assert.match(said.join('\n'), /ホグリンの群れがいるため、そこへは移りません/)
   assert.equal(ctx.shared.netherPearlPost.ground, undefined)
 })
+
+test('a hole made before is gone back to when no wall is near, and used again from its mouth', async () => {
+  const s = scene()
+  for (let i = 0; i < 14 && !s.n.pearlPost?.ready; i++) await s.run()
+  assert.equal(s.n.pearlHoles.length, 1)
+  // Elsewhere (a move of hunt-level), 22 m from the wall: no wall within reach.
+  delete s.n.pearlPost
+  await s.ctx.hands.walk({ x: -17.5, y: 60, z: 0.5 })
+  let out = await s.run()
+  assert.match(out.reason, /前に掘った横穴（4, 60, 0）へ戻ります/)
+  assert.deepEqual(s.ctx.shared.netherPearlPost.ground, { x: 4, y: 60, z: 0 })
+  // At its mouth: the hole is taken up again, not dug anew.
+  await s.ctx.hands.walk({ x: 4.5, y: 60, z: 0.5 })
+  const mined = s.mined.length
+  out = await s.run()
+  out = await s.run()
+  assert.equal(s.n.pearlPost.ready, true)
+  assert.deepEqual(s.n.pearlPost.cells.at(-1), { x: 6, y: 60, z: 0 })
+  assert.equal(s.mined.length, mined)
+  assert.match(s.said.join('\n'), /前に掘った横穴（奥 6, 60, 0）をもう一度使って/)
+})
