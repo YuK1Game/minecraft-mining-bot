@@ -47,6 +47,11 @@ function createEntities ({ limit = 512, selfRuntimeId = null, clock = () => new 
   let dimension = null
   let ignoredUpdates = 0
   let sequence = 0
+  // What the server sent since the connection began, to tell a server that stopped sending actors from a cache that
+  // lost them: on long connections no enderman was seen for 20 minutes, and 21 came right after a reconnect (live
+  // 2026-12-11 17:31-17:51 JST). Per type only the last add time and count are kept, for at most TYPES_KEPT types.
+  const received = { adds: 0, removes: 0, lastAddAt: null, types: new Map() }
+  const TYPES_KEPT = 64
 
   function forget (id) {
     const entity = entities.get(id)
@@ -158,6 +163,12 @@ function createEntities ({ limit = 512, selfRuntimeId = null, clock = () => new 
     const runtimeId = normalizeId(runtimeValue)
     const uniqueId = normalizeId(uniqueValue, true)
     if (runtimeId === null) { ignoredUpdates++; return }
+    received.adds++
+    received.lastAddAt = clock()
+    const seen = received.types.get(type) ?? { count: 0, lastAt: null }
+    seen.count++; seen.lastAt = received.lastAddAt
+    received.types.delete(type); received.types.set(type, seen)
+    while (received.types.size > TYPES_KEPT) received.types.delete(received.types.keys().next().value)
     removed.delete(runtimeId)
     if (uniqueId !== null) for (const [id, entry] of removed) if (entry.uniqueId === uniqueId) removed.delete(id)
     if (runtimeId === ownRuntimeId || uniqueId !== null && uniqueId === ownUniqueId) return
@@ -199,6 +210,7 @@ function createEntities ({ limit = 512, selfRuntimeId = null, clock = () => new 
       ownUniqueId = normalizeId(packet.entity_id, true)
       dimension = dimensionName(packet.dimension)
       ignoredUpdates = 0
+      received.adds = 0; received.removes = 0; received.lastAddAt = null; received.types.clear()
     } else if (name === 'change_dimension') {
       clear()
       dimension = dimensionName(packet.dimension)
@@ -232,6 +244,7 @@ function createEntities ({ limit = 512, selfRuntimeId = null, clock = () => new 
       if (entity?.kind === 'player') movement(packet.runtime_id, packet.position, name)
       else ignoredUpdates++
     } else if (name === 'remove_entity') {
+      received.removes++
       const uniqueId = normalizeId(packet.entity_id_self, true)
       const id = uniqueId === null ? undefined : uniqueIds.get(uniqueId)
       if (id !== undefined) {
@@ -298,7 +311,7 @@ function createEntities ({ limit = 512, selfRuntimeId = null, clock = () => new 
     ownRuntimeId = id
     if (id !== null) forget(id)
   }
-  return { applyPacket, snapshot, get, version: () => version, motion, snapshotRemoved: () => structuredClone([...removed.values()]), nearby, setSelfRuntimeId, stats: () => ({ dimension, selfRuntimeId: ownRuntimeId, size: entities.size, limit, unknownPositions: [...entities.values()].filter(entity => !entity.position).length, liveHostiles: [...entities.values()].filter(entity => entity.hostile && entity.alive).length, ignoredUpdates }) }
+  return { applyPacket, snapshot, get, version: () => version, motion, snapshotRemoved: () => structuredClone([...removed.values()]), nearby, setSelfRuntimeId, stats: () => ({ dimension, selfRuntimeId: ownRuntimeId, size: entities.size, limit, unknownPositions: [...entities.values()].filter(entity => !entity.position).length, liveHostiles: [...entities.values()].filter(entity => entity.hostile && entity.alive).length, ignoredUpdates, received: { adds: received.adds, removes: received.removes, lastAddAt: received.lastAddAt, types: Object.fromEntries(received.types) } }) }
 }
 
 module.exports = { createEntities }

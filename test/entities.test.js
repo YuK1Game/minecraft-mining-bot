@@ -317,3 +317,21 @@ test('ProtoDef li64 decoded player unique_id is preserved so remove_entity clear
   tracker.applyPacket('add_player', { runtime_id: 11044n, unique_id: [1, 2], username: 'Invalid', position: { x: 1, y: 64, z: 1 } })
   assert.equal(tracker.get(11044n).uniqueId, null)
 })
+
+// Live 2026-12-11 17:31-17:51 JST: no enderman for 20 minutes on a long connection, 21 right after a reconnect. The
+// stats say what the server sent, per type, so the next such stretch tells a silent server from a lost cache.
+test('entity stats count the adds and removes the server sent, per type, since the connection began', () => {
+  let t = 0
+  const tracker = createEntities({ limit: 2, clock: () => `t${++t}` })
+  mob(tracker, 'minecraft:enderman', 1n, 11n)
+  mob(tracker, 'minecraft:zombie', 2n, 12n)
+  mob(tracker, 'minecraft:enderman', 3n, 13n)
+  tracker.applyPacket('remove_entity', { entity_id_self: 3n })
+  const received = tracker.stats().received
+  assert.equal(received.adds, 3)
+  assert.equal(received.removes, 1)
+  assert.equal(received.types['minecraft:enderman'].count, 2, 'counted even when the cache evicts')
+  assert.equal(received.lastAddAt, received.types['minecraft:enderman'].lastAt)
+  tracker.applyPacket('start_game', { runtime_entity_id: 50n, entity_id: 7n, dimension: 0 })
+  assert.deepEqual(tracker.stats().received, { adds: 0, removes: 0, lastAddAt: null, types: {} })
+})
