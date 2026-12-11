@@ -119,3 +119,41 @@ test('loss of all blaze material goes back to the Nether while retaining a disco
   assert.equal(record.stronghold.resumeSurface, true)
   assert.deepEqual(record.stronghold.surface, { x: 42, y: 63, z: 2 })
 })
+
+test('made, the eyes wait at home while the kit is got, and come out again before the Bot sets off', async () => {
+  const origin = { x: 100, y: 64, z: 100 }, chestAt = { x: 103, y: 64, z: 103 }
+  const items = [{ name: 'minecraft:ender_eye', count: 14, slot: 0 }, { name: 'minecraft:bed', count: 1, slot: 1 }]
+  const slots = Array(54).fill(null)
+  const seen = new Map([[`${chestAt.x},${chestAt.y},${chestAt.z}`, slots]])
+  const asked = []
+  let kitDone = false
+  const supplies = {
+    store: async (pos, name, amount) => { const row = items.find(r => r.name === 'minecraft:' + name); slots[0] = { name: row.name, count: row.count }; row.count = 0; asked.push(['store', name, amount]); return { done: true, reason: 'stored' } },
+    acquire: async (name, amount) => { asked.push(['acquire', name, amount]); const row = items.find(r => r.name === name); row.count = slots[0].count; slots[0] = null; return { done: true, reason: 'taken' } },
+    prepare: async kind => { asked.push(['prepare', kind]); return kitDone ? { done: true } : { done: false, reason: 'kit' } }
+  }
+  const shared = { playerHouse: { origin }, playerBase: chestAt, playerChestMemory: { seen }, dragonHomeWalk: null }
+  const job = createDragonStronghold({
+    shared, getFeet: () => ({ x: 103.5, y: 64, z: 104.5 }), hands: {}, getBlock: () => AIR, operations: {}, supplies,
+    cancelled: () => false,
+    runtime: { raw: () => ({ dimension: 'overworld', gameRules: { keepinventory: true } }), inventory: () => ({ known: true, items }) }
+  })
+  const record = { stage: 'stronghold', stronghold: {}, nether: {} }
+  // The walk home is taken as made (the stash's `approach`).
+  const bank = require('../src/modes/valuables-bank')
+  const real = bank.stash
+  bank.stash = (ctx, n, near, opts) => real(ctx, n, near, { ...opts, approach: async () => true })
+  try {
+    await job.step(record)
+    assert.deepEqual(asked[0], ['store', 'ender_eye', 14])
+    assert.equal(items[0].count, 0)
+    await job.step(record)
+    assert.deepEqual(asked.at(-1), ['prepare', 'end'])
+    kitDone = true
+    await job.step(record)
+    assert.deepEqual(asked.at(-1), ['acquire', 'minecraft:ender_eye', 14])
+    assert.equal(record.stronghold.departed, undefined)
+    await job.step(record)
+    assert.equal(record.stronghold.departed, true)
+  } finally { bank.stash = real }
+})

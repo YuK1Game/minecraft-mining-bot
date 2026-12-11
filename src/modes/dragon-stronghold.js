@@ -302,11 +302,22 @@ function createDragonStronghold (ctx) {
     const inv = inventory()
     if (runtime.raw().dimension !== 'overworld' || cancelled() || inv?.known !== true || inv.uncertain || !getFeet()) return waiting('現世の位置・持ち物の受信を待っています。')
     if (!s.departed) {
-      // What waited at home for the eyes is taken back first (valuables-bank.js).
-      const back = await require('./valuables-bank').fetch(ctx, s, { acquire: (name, n) => supplies.acquire(name, n), now: (ctx.now ?? Date.now)() })
-      if (back) return working(back.reason, back.result)
-      const made = await makeEyes(record, EYES_WANTED, signal)
-      if (made) return made
+      // What waited at home (valuables-bank.js) is taken back to make the eyes; made, they wait at home again while
+      // the kit is got (live 2026-12-11 18:35 JST: all fourteen eyes carried on the walks for raw iron, the Bot hit
+      // 20 → 10.7 by two creepers, a skeleton and a witch), and come out once more just before the Bot sets off.
+      const bank = require('./valuables-bank')
+      const nowMs = (ctx.now ?? Date.now)()
+      const fetchAll = async () => { const back = await bank.fetch(ctx, s, { acquire: (name, n) => supplies.acquire(name, n), now: nowMs }); return back && working(back.reason, back.result) }
+      if (count(EYE) + bank.stashed(ctx, EYE) < EYES_WANTED) {
+        const back = await fetchAll()
+        if (back) return back
+        const made = await makeEyes(record, EYES_WANTED, signal)
+        if (made) return made
+      } else if (!s.kitReady) {
+        const home = ctx.shared?.playerBase ?? null
+        const kept = await bank.stash(ctx, s, home, { pending: reason => working(reason), now: nowMs })
+        if (kept) return kept
+      }
       // The spare kit and its chest at the outpost are for a death that loses the kit: while the server keeps the
       // inventory (keep-inventory.js) neither is made, and the bed alone brings the Bot back to the portal.
       const keep = keepInventoryRule(ctx)
@@ -317,6 +328,10 @@ function createDragonStronghold (ctx) {
         const spare = await supplies.prepare('reserve-end-compact')
         if (!spare.done) return working(spare.reason, spare.result)
       }
+      s.kitReady = true
+      const back = await fetchAll()
+      if (back) return back
+      if (count(EYE) < EYES_WANTED) { delete s.kitReady; return working('アイが手元にそろっていないため、もう一度確かめます。') }
       s.departed = true
       return working(keep ? `アイ${EYES_WANTED}個・ベッド・戦闘装備をそろえました。` : `アイ${EYES_WANTED}個・ベッド・ラージチェストの材料・戦闘装備と前哨予備のクラフト資材をそろえました。`)
     }
