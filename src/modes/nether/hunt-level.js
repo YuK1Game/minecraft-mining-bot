@@ -64,6 +64,7 @@ const HOGLIN_M = 16
 const HELD_SAY_MS = 2 * 60000
 const LOOK_HOLD_MS = 20000
 const NEAR_HOLD_M = 18
+const HOLD_CAP_MS = 3 * 60000
 const HOGLINS = 2
 function herdNear (ctx, ...places) {
   try {
@@ -125,10 +126,11 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   // began a hole at 03:10:33, and died to their fireballs and the fire at 03:10:51. The hole it has is its cover.
   // A look given a moment ago, or one on the Bot's level near enough to come on foot: the place serves now. Live
   // 2026-12-11 14:47:32 JST a move up four levels came 0.12 s after a look, an enderman 16-18 m off on the Bot's level.
+  // The hold has an end (HOLD_CAP_MS): one that cannot come (across a gap, out of sight) would hold the level for good.
   if (now - (hunt.lookAt ?? -Infinity) < LOOK_HOLD_MS || mobs.some(m => Math.abs(m.position.y - feet.y) <= GAP && far(m.position, feet) <= NEAR_HOLD_M)) {
-    level.since = now
-    return null
-  }
+    level.heldSince ??= now
+    if (now - level.heldSince <= HOLD_CAP_MS) { level.since = now; return null }
+  } else delete level.heldSince
   const held = ghastNear(ctx, feet) ? 'ガスト' : herdNear(ctx, feet) ? 'ホグリンの群れ' : null
   if (held) {
     if (now - (level.heldSaid ?? -Infinity) >= HELD_SAY_MS) { level.heldSaid = now; ctx.log?.(`プレイヤーモード: 近くに${held}がいるため、エンダーマンを待つ高さは移らずにここ（足 ${text(at)}）で待ちます`) }

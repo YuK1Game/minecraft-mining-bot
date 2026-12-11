@@ -272,3 +272,15 @@ test('no move just after a look, nor with one on the Bot\'s level near enough to
   s.actors.pop()
   assert.match((await s.run(1000 + 5 * WAIT_MS)).reason, /下ります/)
 })
+
+test('the hold for one near on the Bot\'s level has an end', async () => {
+  const s = scene({ actors: [enderman(1935.5, 64, 1815.5)], hops: [{ x: 1934, y: 64, z: 1815 }] })
+  await wait(s, 1000, WAIT_MS)
+  s.actors.push({ ...enderman(1946.5, 74, 1812.5), runtimeId: '8' })
+  const t0 = 1000 + WAIT_MS
+  assert.equal(await s.run(t0), null)
+  assert.equal(await s.run(t0 + 170000), null)
+  assert.equal(s.hunt.level.to, undefined)
+  await s.run(t0 + 170000 + WAIT_MS + 1000)
+  assert.notEqual(s.hunt.level.to, undefined)
+})
