@@ -64,3 +64,18 @@ test('the shut mouth is opened again, after a shooter has gone or after its wait
   assert.equal(p.sealed, undefined)
   assert.deepEqual(s.mined.map(c => c.y), [61, 60])
 })
+
+test('a mouth that takes no block is shut at the hole\'s first cell, said once, and opened again from there', async () => {
+  const n = { pearlPost: post() }
+  const s = scene()
+  const place = s.ctx.hands.place
+  s.ctx.hands.place = async c => c.x === 4 ? false : place(c)
+  await heal(s.ctx, n, s.feet, { hostiles: [piglin] })
+  assert.deepEqual(s.placed.map(c => [c.x, c.y, c.z]), [[5, 60, 0], [5, 61, 0]])
+  assert.equal(n.pearlPost.sealed, true)
+  assert.match(s.logs.join('\n'), /横穴の入口（4, 60, 0）にブロックを置けませんでした/)
+  await heal(s.ctx, n, s.feet, { hostiles: [piglin] })
+  assert.equal(s.placed.length, 2, 'shut: nothing more is laid')
+  assert.match(await unseal(s.ctx, n.pearlPost, { now: 1000 }), /掘って開けます/)
+  assert.deepEqual(s.mined[0], { x: 5, y: 61, z: 0 })
+})
