@@ -70,3 +70,21 @@ test('chests are visited room first, unread next and recorded full last', () => 
   const order = roomFirst([at(1), at(2), at(3)], p => known[p.x] ?? null).map(p => p.x)
   assert.deepEqual(order, [3, 2, 1])
 })
+
+// Live 2026-12-11 22:42:50 and 23:00:10-23:02:40 JST: in the house's row of large chests the half taken from was kept
+// and its other half kept the feathers that had gone; the Bot walked 80 m back for them.
+test('in a row of large chests the received pair decides which half is dropped', async t => {
+  const root = tmp(t)
+  const row = [0, 1, 2, 3].map(x => ({ x, y: 64, z: 0 }))
+  const pairs = { 0: 1, 1: 0, 2: 3, 3: 2 }
+  const memory = { seen: new Map() }
+  const state = () => ({ realm: { id: 'r' }, dimension: 'overworld' })
+  const index = attachChestIndex({ memory, root, state, getBlock: chestAt(row), pairAt: at => ({ x: pairs[at.x], y: at.y, z: at.z }) })
+  await index.record({ x: 1, y: 64, z: 0 }, slots(54, { 0: { name: 'minecraft:feather', count: 9 } }), 1000)
+  await index.record({ x: 2, y: 64, z: 0 }, slots(54, { 0: { name: 'minecraft:feather', count: 1 } }), 1500)
+  await index.record({ x: 0, y: 64, z: 0 }, slots(54), 2000)
+  const kept = JSON.parse(fs.readFileSync(indexFile(root, 'r'), 'utf8')).chests
+  assert.deepEqual(Object.keys(kept).sort(), ['overworld:0,64,0', 'overworld:2,64,0'])
+  assert.deepEqual(kept['overworld:0,64,0'].items, {})
+  assert.equal(memory.seen.get('1,64,0').some(slot => slot.name === 'minecraft:feather'), false, 'the other half no longer shows the feathers taken')
+})

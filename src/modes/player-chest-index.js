@@ -68,7 +68,7 @@ function roomFirst (positions, contents) {
 
 // Connects the shared chest memory to the file of the current server. `state()` is the received state
 // (realm and dimension); `getBlock` and `pairedChest` let a large chest be kept once, under the half opened last.
-function attachChestIndex ({ memory, root, state, getBlock = null, log = () => {}, write = writeDurableJson, now = Date.now }) {
+function attachChestIndex ({ memory, root, state, getBlock = null, pairAt = null, log = () => {}, write = writeDurableJson, now = Date.now }) {
   if (!memory || !root) return null
   memory.seen ??= new Map()
   memory.at ??= new Map()
@@ -113,8 +113,12 @@ function attachChestIndex ({ memory, root, state, getBlock = null, log = () => {
     if (kept.length === 54 && getBlock) {
       try {
         const { pairedChest } = require('./chest-pair')
-        const mate = pairedChest(getBlock, position, p => p.x === position.x && p.y === position.y && p.z === position.z ? kept : memory.seen.get(cell(p)) ?? null)
-        if (mate) delete data.chests[`${scope.dimension}:${cell(mate)}`]
+        // In a row of chests the neighbour rule finds no pair: the received block entity's pair decides there. The house's
+        // feathers were taken from (15333, 79, 11513) and its half (15334, 79, 11513) kept the 9 that had gone, and the Bot
+        // walked 80 m back to it (live 2026-12-11 22:42:50 and 23:00:10-23:02:40 JST).
+        const mate = pairedChest(getBlock, position, p => p.x === position.x && p.y === position.y && p.z === position.z ? kept : memory.seen.get(cell(p)) ?? null, pairAt)
+        // The memory read by every chest lookup holds the same window under the half just opened.
+        if (mate) { delete data.chests[`${scope.dimension}:${cell(mate)}`]; memory.seen.set(cell(mate), kept); memory.at?.set(cell(mate), at) }
       } catch { /* No pair found: both halves stay as received. */ }
     }
     delete data.chests[key]
