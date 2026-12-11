@@ -76,7 +76,7 @@ function checkCancelled ({ signal, cancelled, terrainObserver }) {
 }
 
 const SURFACE_LEVEL = 70
-function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 320, arriveM = 6, window = 12, allowDig = false, maxDrop = 3, blocked = null, costPolicy = null, surfaceOnly = false, maxMs = Infinity, now = Date.now, faceStairs = false, signal, cancelled }) {
+function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 320, arriveM = 6, window = 12, allowDig = false, maxDrop = 3, blocked = null, costPolicy = null, surfaceOnly = false, maxMs = Infinity, now = Date.now, faceStairs = false, advanceM = Infinity, signal, cancelled }) {
   const ensure = () => checkCancelled({ signal, cancelled })
   ensure()
   // Live 2026-11-14 12:13: the route led down into a cave to y-33. With
@@ -107,7 +107,7 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
   const best = new Map([[key(sx, sy, sz), 0]])
   const parent = new Map(), digOf = new Map()
   const frontier = new Set()
-  let closest = { x: sx, y: sy, z: sz, d: h(sx, sz) }, expanded = 0, reached = false, surfaced = false
+  let closest = { x: sx, y: sy, z: sz, d: h(sx, sz) }, expanded = 0, reached = false, surfaced = false, advanced = false
   // Underground start (live 12:13, cave at y-33): the nearest open-sky stand is
   // the first goal; the trip continues from there.
   // Within eight of the goal's level a roofed start is not underground (the pass's overhang): planned again from inside
@@ -137,6 +137,11 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
     if (d < closest.d && (!surfaceOnly || !startCovered && sky(n.x, n.y, n.z) || startCovered)) closest = { x: n.x, y: n.y, z: n.z, d }
     if (startCovered && expanded > 1 && sky(n.x, n.y, n.z)) { closest = { x: n.x, y: n.y, z: n.z, d }; surfaced = true; break }
     if (d <= arriveM && (!surfaceOnly || sky(n.x, n.y, n.z))) { closest = { x: n.x, y: n.y, z: n.z, d }; reached = true; break }
+    // Far enough on: a trip walks only the first nodes of a route and plans again from there. Toward a goal 3.9 km off
+    // every plan searched the whole received terrain (2.0-2.5 s offline, the 6 s budget live, then a frontier request and
+    // a second plan): 14-84 s of planning per 6 s leg (live 2026-12-12 00:25-00:32 JST, 88 m in 6 min). A stand
+    // advanceM nearer than the start ends the search (offline 0.02-0.1 s, the same way through the pass).
+    if (h(sx, sz) - d >= advanceM && !startCovered && (!surfaceOnly || sky(n.x, n.y, n.z))) { closest = { x: n.x, y: n.y, z: n.z, d }; advanced = true; break }
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       const x = n.x + dx, z = n.z + dz
       if (Math.hypot(x - sx, z - sz) > maxRadius) continue
@@ -218,7 +223,7 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
   let k = key(closest.x, closest.y, closest.z)
   while (k) { const [x, y, z] = k.split(',').map(Number); const dig = digOf.get(k); path.push({ x: x + 0.5, y, z: z + 0.5, ...(dig ? { dig } : {}) }); k = parent.get(k) }
   path.reverse()
-  return { ready: path.length > 1, reached, surfaced, timedOut, path, remaining: Math.round(closest.d), expanded, staleDiscarded, frontier: [...frontier].slice(0, 64).map(s => { const [x, z] = s.split(',').map(Number); return { x, z } }) }
+  return { ready: path.length > 1, reached, surfaced, advanced, timedOut, path, remaining: Math.round(closest.d), expanded, staleDiscarded, frontier: [...frontier].slice(0, 64).map(s => { const [x, z] = s.split(',').map(Number); return { x, z } }) }
 }
 
 // Synchronous: runs the search to its end (the time budget still applies).

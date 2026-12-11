@@ -96,7 +96,7 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
       currentTerrain = () => terrainObserver ? terrainObserver.current() : revision == null || revision === world.revision?.()
       return rt.require('./travel/coarse-route').planCoarseRouteAsync({
         getBlock: (x, y, z) => houseOverlay(world.getBlock(x, y, z), x, y, z), start: feet, goal: destination,
-        maxNodes: 200000, maxMs: 6000, allowDig: true, maxDrop: 1, surfaceOnly: true,
+        maxNodes: 200000, maxMs: 6000, allowDig: true, maxDrop: 1, surfaceOnly: true, advanceM: 48,
         blocked: costPolicy, costPolicy, signal, terrainObserver, cancelled: () => { check(); return false }, ...extra
       })
     }
@@ -112,7 +112,7 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
     // the goal, request the received-terrain frontier closest to the
     // destination (up to three chunks, each at most every two minutes) and
     // plan again; the best reachable point toward the goal is used.
-    if (!route.reached && route.frontier.length) {
+    if (!route.reached && !route.advanced && route.frontier.length) {
       const asked = rt.host.shared.longTravelFrontierAsked ??= new Map()
       const chunks = [...new Map(route.frontier.map(f => [`${Math.floor(f.x / 16)},${Math.floor(f.z / 16)}`, f])).values()]
         .sort((a, b) => Math.hypot(destination.x - a.x, destination.z - a.z) - Math.hypot(destination.x - b.x, destination.z - b.z))

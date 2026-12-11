@@ -268,3 +268,15 @@ test('replanned from inside the roofed pass, the route still goes on through it'
   assert.equal(r.reached, true)
   assert.equal(r.surfaced, false, 'not sent back out to the nearest sky first')
 })
+
+test('toward a far goal the search ends once a stand advanceM nearer is found', () => {
+  const getBlock = world(flat(400, 20))
+  const options = { getBlock, start: { x: 2.5, y: 63, z: 10.5 }, goal: { x: 3000, z: 10 }, surfaceOnly: true, maxNodes: 200000 }
+  const full = planCoarseRoute(options)
+  const cut = planCoarseRoute({ ...options, advanceM: 48 })
+  assert.equal(cut.advanced, true)
+  assert.equal(cut.reached, false)
+  assert.ok(cut.expanded < full.expanded / 4, `${cut.expanded} vs ${full.expanded}`)
+  assert.ok(cut.path.at(-1).x >= 50, 'the route ends at least 48 m on')
+  assert.equal(full.advanced, false)
+})
