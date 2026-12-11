@@ -331,7 +331,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       // checks the fall onto received ground before asking.
       if (target.x !== feet.x || target.z !== feet.z || target.y !== feet.y - 1) throw new Error('Travel descent mines only the block directly under the feet')
       if (!(() => { try { return travelDownAllowance() === true } catch { return false } })()) throw new Error('Travel descent is allowed only during long travel')
-    } else if (target.x === feet.x && target.z === feet.z && target.y <= feet.y) throw new Error('自分の足元は掘れません。')
+    } else if (target.x === feet.x && target.z === feet.z && target.y <= feet.y && !(snowFooting && target.y === feet.y)) throw new Error('自分の足元は掘れません。')
     const block = world.getBlock(target.x, target.y, target.z)
     if (!block.known) throw new Error('対象ブロックをまだ読み取れていません。')
     const harvestRule = quarryRule(block.name)

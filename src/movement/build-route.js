@@ -100,7 +100,7 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
       // Snow of height 1 or more lifts the feet 1/8 or more: a step onto it never lands where the plan stands, so it is
       // dug like rock (live 2026-12-12 02:11 JST snow field by (16771, 65, 12742)); the start cell stays open.
       const deep = deepSnow(found) && !(x === start.x && y === start.y && z === start.z)
-      cell = { kind, name, lava, open: kind === 'pass' && !deep && !CLIMB.test(name) || doorway, floor: kind === 'solid' && !low(found) && !doorway, leaf: kind === 'leaves' && found.boundingBox === 'block', rock: deep || kind === 'solid' && !low(found) && found.natural !== false && !FIXED.test(name) && !found.extra?.length }
+      cell = { kind, name, lava, open: kind === 'pass' && !deep && !CLIMB.test(name) || doorway, floor: kind === 'solid' && !low(found) && !doorway, leaf: kind === 'leaves' && found.boundingBox === 'block', rock: deep && !found.extra?.length || kind === 'solid' && !low(found) && found.natural !== false && !FIXED.test(name) && !found.extra?.length }
       seen.set(k, cell)
     }
     return cell

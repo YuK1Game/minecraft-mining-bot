@@ -18,6 +18,7 @@
 const { planBuildRouteAsync, keyOf, SAFE_FALL, MAX_FALL } = require('../movement/build-route')
 const { createHouseProtection } = require('../safety/house-protection')
 const { centreOnColumn } = require('./pillar-centre')
+const { snowStance, deepSnow } = require('../movement/snow-stance')
 const { createMemo, failureRecord, sameFailure, transientFailure } = require('./build-walk-memo')
 
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
@@ -73,11 +74,12 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
   const cell = () => { const at = feet(); return at && [at.x, at.y, at.z].every(Number.isFinite) ? { x: Math.floor(at.x), y: Math.floor(at.y + 0.001), z: Math.floor(at.z) } : null }
   const centre = at => ({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 })
   const there = at => { const now = cell(); return !!now && now.x === at.x && now.y === at.y && now.z === at.z }
-  const isAir = at => { const found = block(at.x, at.y, at.z); return found?.known === true && (AIR.test(found.name ?? '') || found.boundingBox !== 'block') }
+  const isAir = at => { const found = block(at.x, at.y, at.z); return found?.known === true && !deepSnow(found) && (AIR.test(found.name ?? '') || found.boundingBox !== 'block') }
   // In the air: the feet off the half-block grid, or nothing solid under them.
   const airborne = () => {
     const at = feet()
     if (!at || ![at.x, at.y, at.z].every(Number.isFinite)) return false
+    if (snowStance(block, at.y, at.x, at.z) != null) return false
     if (Math.abs(at.y * 2 - Math.round(at.y * 2)) > 0.02) return true
     const under = block(Math.floor(at.x), Math.ceil(at.y - 0.01) - 1, Math.floor(at.z))
     return under?.known === true && under.boundingBox !== 'block'
@@ -121,6 +123,16 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
     // 2026-12-02 16:49-16:53 JST).
     if (!aborted() && airborne() && typeof ports.land === 'function') { try { await ports.land() } catch {} }
     await ports.freeBody?.()
+    // Held up by snow (height 1+): the snow under the body is dug first (the own cell last) and the feet come down to
+    // the floor; no plan starts from a stand off the half grid (live 2026-12-12 02:11 JST, (16771, 65.125, 12742)).
+    { const at = feet()
+      if (at && snowStance(block, at.y, at.x, at.z) != null) {
+        const y = Math.floor(at.y + 0.001), own = { x: Math.floor(at.x), y, z: Math.floor(at.z) }, under = []
+        for (let x = Math.floor(at.x - 0.3); x <= Math.floor(at.x + 0.3); x++) for (let z = Math.floor(at.z - 0.3); z <= Math.floor(at.z + 0.3); z++) if ((x !== own.x || z !== own.z) && deepSnow(block(x, y, z))) under.push({ x, y, z })
+        if (!await clear([...under, own])) return { ok: false, code: why ?? 'SNOW_UNDERFOOT', moved, mined, stacked }
+        for (let wait = 0; wait < AIRBORNE_WAITS && !aborted() && airborne(); wait++) await sleep(100)
+        if (!aborted() && airborne() && typeof ports.land === 'function') { try { await ports.land() } catch {} }
+      } }
     if (await ports.footing?.(target)) {
       say('ブロックの縁に立っていたため、先に床のあるマスへ移りました')
       refused.clear()
