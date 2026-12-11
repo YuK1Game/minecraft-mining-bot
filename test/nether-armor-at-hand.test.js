@@ -137,3 +137,10 @@ test('material in the mines\' rooms counts too, and a piece made with it is mark
   // Without the mines' count nothing is named.
   assert.equal(next(shared(seen), atHome, boots, []), null)
 })
+
+test('from afar a piece whose material is all in the bag is still named', () => {
+  const s = shared(new Map())
+  const worn = [{ name: 'minecraft:diamond_chestplate', count: 1 }, { name: 'minecraft:leather_leggings', count: 1 }, { name: 'minecraft:golden_boots', count: 1 }]
+  assert.deepEqual(next(s, gate, worn, [item('leather', 7)]), { slot: 'helmet', take: 'leather', count: 5, make: 'leather_helmet' })
+  assert.equal(next(s, gate, worn, [item('leather', 4)]), null)
+})

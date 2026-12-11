@@ -97,7 +97,14 @@ function next (shared, feet, worn = [], carried = [], options = {}) {
   if (!all.length) return null
   const origin = shared.playerHouse.origin
   const far = Math.hypot(feet.x - origin.x - 3, feet.z - origin.z - 3) > NEAR_HOME_M
-  if (far && all.reduce((sum, piece) => sum + piece.points, 0) < FAR_POINTS) return null
+  // From afar a piece whose material is all in the bag is still made (no walk): live 2026-12-11 14:20 JST, leather 7
+  // carried at the gate and no helmet.
+  const inBag = all.find(piece => piece.make && carriedOf(carried, piece.take) >= piece.count)
+  if (far && all.reduce((sum, piece) => sum + piece.points, 0) < FAR_POINTS) {
+    if (!inBag) return null
+    const { slot, take, count, make } = inBag
+    return { slot, take, count, make }
+  }
   const { slot, take, count, make, fromMine } = all[0]
   return { slot, take, count, make, ...(fromMine ? { fromMine } : {}) }
 }
