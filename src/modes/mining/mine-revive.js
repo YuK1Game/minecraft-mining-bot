@@ -55,8 +55,10 @@ function canExtendFor (site, resource, liveScope = null) {
 
 function revivable (site, world, resource = null, liveScope = null) {
   const plan = site?.plan
-  // A mine retired for its way in only (MINE_ENTRY_UNREACHABLE) may be taken up again once its shut is over (nearest).
-  if (!plan || !state.sameWorld(plan.scope, world) || site.retireReason && site.retireReason !== 'MINE_ENTRY_UNREACHABLE' || !site.shaft || !plan.shaft?.approach) return false
+  // A mine retired for its way in (MINE_ENTRY_UNREACHABLE) stays retired like any other reason: nothing mends a floor
+  // with air under it, and taken up again once its ten-minute shut was over it held the Bot at the same hole (live
+  // 2026-12-11 19:03 JST, (15358, 11501), twelve minutes after it was retired).
+  if (!plan || !state.sameWorld(plan.scope, world) || site.retireReason || !site.shaft || !plan.shaft?.approach) return false
   if (resource && unfinishedLayers(site, resource).length > 0) return true
   return canExtendFor(site, resource, liveScope)
 }
