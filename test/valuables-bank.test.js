@@ -162,3 +162,24 @@ test('no count is kept before the home chests are in the memory', () => {
   assert.equal(bank.stashed(s.ctx, 'ender_pearl'), 0)
   assert.equal(s.ctx.memory.nether.stashSeen, undefined)
 })
+
+// Live 2026-12-11 23:44-23:50 JST: the fetch's six minutes went on a walk home that turned back and forth 43-57 m off;
+// the skip that followed let the stronghold step go on without the eyes for half an hour.
+test('the fetch box counts from home, the walk has its own; a required fetch is never given up', async () => {
+  const s = scene([], [['ender_eye', 14]])
+  let feet = { x: 160, y: 64, z: 103 }
+  s.ctx.getFeet = () => feet
+  const acquire = async () => ({ done: false, phase: 'working', reason: 'walking' })
+  const state = {}
+  const minute = 60000
+  assert.equal((await bank.fetch(s.ctx, state, { acquire, now: 0 })).reason, 'walking')
+  assert.equal((await bank.fetch(s.ctx, state, { acquire, now: 10 * minute })).reason, 'walking', 'away from home the six minutes do not run')
+  feet = { x: 104, y: 64, z: 104 }
+  assert.equal((await bank.fetch(s.ctx, state, { acquire, now: 11 * minute })).reason, 'walking')
+  assert.equal(await bank.fetch(s.ctx, state, { acquire, now: 18 * minute }), null, 'six minutes at home: given up')
+  assert.ok(state.fetchSkipUntil > 18 * minute)
+  assert.equal((await bank.fetch(s.ctx, state, { acquire, now: 19 * minute, required: true })).reason, 'walking', 'required: the skip does not hold it')
+  assert.equal(state.fetchSkipUntil, undefined)
+  assert.equal((await bank.fetch(s.ctx, state, { acquire, now: 40 * minute, required: true })).reason, 'walking', 'required: never given up')
+  assert.match(s.said.at(-1), /これがないと進めないため、続けて取りに行きます/)
+})

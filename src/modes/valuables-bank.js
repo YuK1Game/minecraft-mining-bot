@@ -125,16 +125,28 @@ async function stash (ctx, n, near, { pending, now = Date.now(), approach = null
   return pending(out?.reason ?? `${name} を本拠点のチェストへ預けます`)
 }
 
-// `state`: a saved object for the time box (FETCH_MS, then SKIP_MS without a fetch).
-async function fetch (ctx, state, { acquire, now = Date.now() }) {
+// `state`: a saved object for the time box (FETCH_MS, then SKIP_MS without a fetch). The box is counted from the
+// home (within HOME_TRY_M of it); the walk there has its own WALK_MS. Live 2026-12-11 23:44-23:50 JST the six minutes
+// went on a walk home that turned back and forth 43-57 m off, and the skip that followed let the stronghold step go on
+// without the eyes: 「アイが手元にそろっていないため、もう一度確かめます。」 every look for half an hour.
+// `required`: the things cannot be done without (the eyes for the stronghold): never given up, the box only says so.
+async function fetch (ctx, state, { acquire, now = Date.now(), required = false }) {
   const name = VALUABLES.find(item => stashed(ctx, item) > 0)
   if (!name) { delete state.fetch; return null }
-  if ((state.fetchSkipUntil ?? 0) > now) return null
-  const box = state.fetch ??= { since: now }
-  if (now - box.since > FETCH_MS) {
+  if (!required && (state.fetchSkipUntil ?? 0) > now) return null
+  if (required) delete state.fetchSkipUntil
+  const box = state.fetch ??= {}
+  box.walkSince ??= now
+  const origin = ctx.shared?.playerHouse?.origin, feet = ctx.getFeet?.()
+  if (origin && feet && Math.hypot(feet.x - origin.x - 3, feet.z - origin.z - 3) <= HOME_TRY_M) box.since ??= now
+  const over = box.since != null ? now - box.since > FETCH_MS && `${FETCH_MS / 60000} 分` : now - box.walkSince > WALK_MS && `${WALK_MS / 60000} 分歩いても`
+  if (over && required) {
+    ctx.log?.(`プレイヤーモード: 本拠点のチェストに預けた ${name} などを ${over}取り出せていません。これがないと進めないため、続けて取りに行きます`)
+    state.fetch = {}
+  } else if (over) {
     delete state.fetch
     state.fetchSkipUntil = now + SKIP_MS
-    ctx.log?.(`プレイヤーモード: 本拠点のチェストに預けた ${name} などを ${FETCH_MS / 60000} 分取り出せなかったため、手持ちの分で進みます`)
+    ctx.log?.(`プレイヤーモード: 本拠点のチェストに預けた ${name} などを ${over}取り出せなかったため、手持ちの分で進みます`)
     return null
   }
   const out = await acquire(full(name), carried(ctx, name) + stashed(ctx, name))

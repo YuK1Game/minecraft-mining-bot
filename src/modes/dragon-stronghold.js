@@ -307,7 +307,8 @@ function createDragonStronghold (ctx) {
       // 20 → 10.7 by two creepers, a skeleton and a witch), and come out once more just before the Bot sets off.
       const bank = require('./valuables-bank')
       const nowMs = (ctx.now ?? Date.now)()
-      const fetchAll = async () => { const back = await bank.fetch(ctx, s, { acquire: (name, n) => supplies.acquire(name, n), now: nowMs }); return back && working(back.reason, back.result) }
+      // Just before setting off the eyes are required: the fetch is not given up (valuables-bank.js `required`).
+      const fetchAll = async (required = false) => { const back = await bank.fetch(ctx, s, { acquire: (name, n) => supplies.acquire(name, n), now: nowMs, required }); return back && working(back.reason, back.result) }
       if (count(EYE) + bank.stashed(ctx, EYE) < EYES_WANTED) {
         const back = await fetchAll()
         if (back) return back
@@ -329,7 +330,7 @@ function createDragonStronghold (ctx) {
         if (!spare.done) return working(spare.reason, spare.result)
       }
       s.kitReady = true
-      const back = await fetchAll()
+      const back = await fetchAll(bank.stashed(ctx, EYE) > 0)
       if (back) return back
       if (count(EYE) < EYES_WANTED) { delete s.kitReady; return working('アイが手元にそろっていないため、もう一度確かめます。') }
       s.departed = true
