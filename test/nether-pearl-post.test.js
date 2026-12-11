@@ -431,4 +431,8 @@ test('a hole made before is gone back to when no wall is near, and used again fr
   assert.deepEqual(s.n.pearlPost.cells.at(-1), { x: 6, y: 60, z: 0 })
   assert.equal(s.mined.length, mined)
   assert.match(s.said.join('\n'), /前に掘った横穴（奥 6, 60, 0）をもう一度使って/)
+  // A ready hole of before the list was kept is put on it when used.
+  s.n.pearlHoles = []
+  await s.run()
+  assert.equal(s.n.pearlHoles.length, 1)
 })

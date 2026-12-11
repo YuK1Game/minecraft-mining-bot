@@ -269,7 +269,8 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     } else if (!found) {
       // Back to a hole of an earlier wait within HOLE_BACK_M before open ground: live 2026-12-11 13:17-13:26 JST the
       // Bot waited at (1932, 64, 1838) with no wall within 10 m, 10 m from the hole that had given the fifth pearl.
-      const back = holes.filter(h => far(center(h.mouth), feet) <= HOLE_BACK_M && !(state.groundBad ?? []).includes(`${h.mouth.x},${h.mouth.y},${h.mouth.z}`) && usable(h))
+      const level = require('./hunt-level')
+      const back = holes.filter(h => far(center(h.mouth), feet) <= HOLE_BACK_M && !(state.groundBad ?? []).includes(`${h.mouth.x},${h.mouth.y},${h.mouth.z}`) && usable(h) && !level.herdNear(ctx, h.mouth) && !level.ghastNear(ctx, h.mouth))
         .sort((a, b) => far(center(a.mouth), feet) - far(center(b.mouth), feet))[0]
       if (back) {
         state.ground = { ...back.mouth }
@@ -314,6 +315,8 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     if (!kept) post = n.pearlPost = { mouth: found.mouth, cells: found.cells, key: found.key, ready: false }
     ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴を掘ります（入口 ${text(post.mouth)}・奥 ${text(post.cells.at(-1))}・高さ 2・奥行き ${DEPTH}）`)
   }
+  // A ready hole in use is kept among the holes too (one made before the list was kept is added here).
+  if (post.ready && !(n.pearlHoles ?? []).some(h => h.key === post.key)) n.pearlHoles = [...(Array.isArray(n.pearlHoles) ? n.pearlHoles : []), { mouth: post.mouth, cells: post.cells, key: post.key }].slice(-HOLES)
   const end = post.cells.at(-1)
   const failed = why => {
     post.tries = (post.tries ?? 0) + 1
