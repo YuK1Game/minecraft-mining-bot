@@ -18,6 +18,39 @@ const wet = (getBlock, feet) => finite(feet) && wetColumn(getBlock, feet) !== nu
 // JST, (15343, 73, 11521)). Below AIR_FRACTION of the breath bar.
 const AIR_FRACTION = 0.5, AIR_AGAIN_MS = 2000, AIR_HOLD_MS = 20000
 const WATER_NAME = /^minecraft:(?:flowing_)?water$/
+const AIR_NAME = /^minecraft:(?:cave_|void_)?air$/
+// Over the water column at (x, z) from the feet's height: the first cell that is not water, and whether it is air.
+function columnTop (getBlock, x, y, z) {
+  for (let top = y; top <= y + 8; top++) {
+    const block = getBlock(x, top, z)
+    if (!block || block.known === false) return null
+    if (WATER_NAME.test(String(block.name ?? ''))) continue
+    return { y: top, open: AIR_NAME.test(String(block.name ?? '')) && top > y }
+  }
+  return null
+}
+// A lid over the feet's own column (the 22:31 case: cobblestone over the water's top cell): the nearest column beside
+// it, within two cells, that is water at the feet's or head's height and open to the air at its top. The exit tape
+// jumps forward and stuck under the lid; the swim's way needs the cell over the surface open (live terrain read
+// 2026-12-11 22:36 JST: every ledge refused from under the lid, ready from the open column one cell over).
+function openColumnBeside (getBlock, feet) {
+  const fx = Math.floor(feet.x), fy = Math.floor(feet.y + 0.001), fz = Math.floor(feet.z)
+  const own = columnTop(getBlock, fx, fy, fz)
+  if (!own || own.open) return null
+  const found = []
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    if (!dx && !dz) continue
+    const x = fx + dx, z = fz + dz
+    const level = [fy, fy + 1].find(y => WATER_NAME.test(String(getBlock(x, y, z)?.name ?? '')))
+    if (level === undefined) continue
+    // The way there: the cells between (at most one, the diagonal's two sides) hold water at that height.
+    if (Math.max(Math.abs(dx), Math.abs(dz)) === 2 && !WATER_NAME.test(String(getBlock(fx + Math.sign(dx), level, fz + Math.sign(dz))?.name ?? ''))) continue
+    const top = columnTop(getBlock, x, level, z)
+    if (top?.open) found.push({ x: x + 0.5, y: fy, z: z + 0.5, d: Math.hypot(dx, dz) })
+  }
+  found.sort((a, b) => a.d - b.d)
+  return found[0] ? { x: found[0].x, y: found[0].y, z: found[0].z } : null
+}
 
 function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, start, moving, getBreath = () => null, owner = null, stopWork = () => {}, scope = () => null, why = () => null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   let busy = false, airAt = -Infinity, waitUntil = 0, since = null, anchor = null, said = -Infinity, lastExitFail = null
@@ -50,7 +83,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     const found = ledges(getBlock, feet)[0] ?? way(getBlock, feet)?.shore
     if (!urgent) waitUntil = now() + AGAIN_MS
     const cellKey = `${Math.floor(feet.x / 4)},${Math.floor(feet.z / 4)}`
-    if (!found) {
+    if (!found && !(urgent && openColumnBeside(getBlock, feet))) {
       none()
       const outcome = R.blocked('WATER_NO_SHORE', { kind: 'terrain_received' }, { detail: '上がれる岸が見つかりません' })
       tracker.record(outcome, { stage: 'scan', target: cellKey })
@@ -60,7 +93,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     let lease = null, expeditionEnded = false
     try {
       if (urgent && owner) { const got = owner.acquire('air', { ms: AIR_HOLD_MS, armed: false }); lease = got.acquired ? got.lease : null }
-      log(urgent ? `プレイヤーモード: 頭が水の中で息が続かないため、戦いや作業より先に岸 (${Math.floor(found.x)}, ${found.y}, ${Math.floor(found.z)}) へ上がります` : `プレイヤーモード: 水の中で止まっているため、岸 (${Math.floor(found.x)}, ${found.y}, ${Math.floor(found.z)}) へ上がります`)
+      log(urgent ? `プレイヤーモード: 頭が水の中で息が続かないため、戦いや作業より先に${found ? `岸 (${Math.floor(found.x)}, ${found.y}, ${Math.floor(found.z)})` : '上の開いた水面'} へ上がります` : `プレイヤーモード: 水の中で止まっているため、岸 (${Math.floor(found.x)}, ${found.y}, ${Math.floor(found.z)}) へ上がります`)
       agent.stop('水から上がります。')
       if (urgent) { try { expeditionEnded = stopWork() === true } catch { /* The exit runs all the same. */ } } else await settle()
       const out = await exit(() => !live(), { urgent })
@@ -121,9 +154,19 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     return { ok: false, reason: 'SWIM_LIMIT' }
   }
 
-  async function exit (aborted = () => false, { urgent = false } = {}) {
+  async function exit (aborted = () => false, { urgent = false, besideTried = false } = {}) {
     const feet = getPosition()
     if (!wet(getBlock, feet)) { lastExitFail = null; return { ok: false, reason: 'NOT_IN_WATER' } }
+    // Under a lid: first along under it to the open column beside, then the ordinary exit from there.
+    const beside = urgent && !besideTried ? openColumnBeside(getBlock, feet) : null
+    if (beside) {
+      log(`プレイヤーモード: 真上がふさがれた水の中のため、上の開いた横の列 (${Math.floor(beside.x)}, ${beside.y}, ${Math.floor(beside.z)}) へ移ります`)
+      try { start(beside, { allowWater: true, allowLowHealth: true, maxDistance: 4 }) } catch { /* The exit below is tried all the same. */ }
+      await sleep(300)
+      for (let i = 0; i < 20 && moving() && !disposed(); i++) await sleep(200)
+      if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
+      return exit(aborted, { urgent, besideTried: true })
+    }
     if (!urgent && lastExitFail && now() - lastExitFail.at < EXIT_RETRY_MS &&
       Math.hypot(feet.x - lastExitFail.x, feet.z - lastExitFail.z) < MOVED_M &&
       Math.abs(feet.y - lastExitFail.y) < MOVED_M) {
@@ -179,4 +222,4 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
   }
 }
 
-module.exports = { createPlayerWater, wet, ledges }
+module.exports = { createPlayerWater, wet, ledges, openColumnBeside }

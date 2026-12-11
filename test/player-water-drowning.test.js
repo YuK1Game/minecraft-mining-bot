@@ -46,3 +46,33 @@ test('with breath left, or with the head out of the water, it waits as before', 
   const unknown = setup({ breath: { current: null, maximum: null } })
   assert.equal(unknown.water.drowning(), false)
 })
+
+// The 22:31 terrain in small: a water column (0, 70-74, 0) under cobblestone at y 75, the column beside it at x 1 open
+// to the air over its top.
+function lidded (x, y, z) {
+  const position = { x, y, z }
+  const at = name => ({ known: true, position, name: `minecraft:${name}`, properties: name === 'water' ? { liquid_depth: 0 } : {}, boundingBox: name === 'water' || name === 'air' ? 'empty' : 'block', extra: [] })
+  if ((x === 0 || x === 1) && z === 0 && y >= 70 && y <= 74) return at('water')
+  if (x === 0 && z === 0 && (y === 75 || y === 76)) return at('cobblestone')
+  if (y >= 75) return at('air')
+  return at('stone')
+}
+
+test('under a lid the open column beside is swum to first', async () => {
+  const { openColumnBeside } = require('../src/modes/player-water')
+  const feet = { x: 0.3, y: 73.2, z: 0.33 }
+  assert.deepEqual(openColumnBeside(lidded, feet), { x: 1.5, y: 73, z: 0.5 })
+  assert.equal(openColumnBeside(lidded, { x: 1.5, y: 73.2, z: 0.5 }), null, 'an open column needs no move')
+  const starts = [], logs = []
+  let time = 0
+  const water = createPlayerWater({
+    getMode: () => 'player', shared: { playerWanted: true }, log: text => logs.push(text), getBlock: lidded, getPosition: () => feet,
+    agent: { objective: {}, start: async () => {}, stop () {}, settled: () => true },
+    start: target => { starts.push(target) }, moving: () => false, getBreath: () => ({ current: 20, maximum: 300 }),
+    now: () => time, sleep: async ms => { time += ms }
+  })
+  assert.equal(water.drowning(), true)
+  await water.runStep()
+  assert.deepEqual(starts[0], { x: 1.5, y: 73, z: 0.5 })
+  assert.match(logs.join('\n'), /真上がふさがれた水の中のため/)
+})
