@@ -172,6 +172,7 @@ function turnsOnly (ctx, n, hunt, site, now) {
 
 // Armour points the home's chests and the mines' rooms would give the empty slots (armor-at-hand.js).
 const BARE_QUIET_MS = 10 * 60000
+const BOOTS_LOW = 8 // golden boots' uses left at which the stay ends
 const BARE_POINTS = 3
 function armourAtHome (ctx) {
   try {
@@ -309,6 +310,14 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   if (hunt.v !== HUNT_V) { for (const k of Object.keys(hunt)) delete hunt[k]; hunt.v = HUNT_V; delete n.pearlPost }
   if (have >= target) { n.returning = 'pearls'; return pending('必要なエンダーパールを確認したため地上へ戻ります') }
   if (ctx.runtime.raw().health <= 12 || food(ctx) < NETHER_FOOD_MIN) { n.returning = 'supplies'; return pending('体力・食料から退路へ戻ります') }
+  // Golden boots about to break, with no other pair carried: piglins turn on the Bot, the tunnel home too. Live
+  // 2026-12-11 18:03 JST they stood at 4/91 (one use an enderman's blow), eleven pearls got.
+  const boots = (ctx.runtime.armor?.()?.worn ?? []).find(p => p?.name === 'minecraft:golden_boots')
+  if (boots?.durabilityKnown === true && boots.durabilityRemaining <= BOOTS_LOW && held(ctx, 'minecraft:golden_boots') < 1) {
+    n.returning = 'supplies'
+    ctx.log?.(`プレイヤーモード: 金のブーツの残りが ${boots.durabilityRemaining} 回で、壊れるとピグリンに襲われるため、地上へ戻ります（パール ${have}/${target}）`)
+    return pending('金のブーツが壊れる前に地上へ戻ります')
+  }
   const drops = nearby(ctx, 40).filter(a => a.kind === 'item' && a.name === PEARL)
   seenPearl(ctx, drops, now())
   const loot = await retrieve(ctx, n, drops)

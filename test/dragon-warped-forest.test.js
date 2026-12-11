@@ -421,3 +421,17 @@ test('the place a pearl came in is where the pearl lay when seen, and a new pear
   assert.deepEqual(n.pearlHunt.spots.at(-1), { x: 2110, y: 61, z: 1505 })
   assert.notEqual(n.pearlHunt.level?.moves, 6)
 })
+
+test('golden boots about to break end the stay, unless another pair is carried', async () => {
+  const { ctx, n, items, lines } = fixture()
+  ctx.runtime.armor = () => ({ known: true, worn: [{ name: 'minecraft:golden_boots', durabilityKnown: true, durabilityRemaining: 4 }, { name: 'minecraft:iron_chestplate' }] })
+  n.warped = { x: 2104, z: 1480, d: 174 }
+  const out = await stepPearlHunt(ctx, n, { target: 14, now: () => 1000 })
+  assert.match(out.reason, /金のブーツが壊れる前に地上へ戻ります/)
+  assert.equal(n.returning, 'supplies')
+  assert.match(lines.join('\n'), /金のブーツの残りが 4 回/)
+  delete n.returning
+  items.push({ name: 'minecraft:golden_boots', count: 1, slot: 30 })
+  const next = await stepPearlHunt(ctx, n, { target: 14, now: () => 2000 })
+  assert.doesNotMatch(next?.reason ?? '', /金のブーツ/)
+})
