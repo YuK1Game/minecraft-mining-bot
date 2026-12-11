@@ -166,3 +166,17 @@ test('a bottom cobbled deepslate slab is a mine floor, and either slab counts to
   assert.equal(slabName(inv), 'cobblestone_slab')
   assert.equal(slabName({ known: true, items: [inv.items[0]] }), 'cobbled_deepslate_slab')
 })
+
+// Live 2026-12-11 19:57-20:05 JST: 55/64 cobblestone and a long trip up a mountain for the nine left.
+test('three quarters of a cobblestone refill go into the mine; less keeps gathering', async () => {
+  const f = fixture([], { ladder: 64, cobblestone: 31 })
+  f.branch.shaft = { depth: f.plan.shaft.topY - 2, landings: {} }
+  const stack = f.inv.items.find(item => item.name === 'minecraft:cobblestone')
+  assert.equal((await f.supplies.ensure(f.plan)).code, 'MINE_SUPPLIES_IN_PROGRESS')
+  stack.count = 47
+  assert.equal((await f.supplies.ensure(f.plan)).code, 'MINE_SUPPLIES_IN_PROGRESS')
+  stack.count = 55
+  assert.equal((await f.supplies.ensure(f.plan)).code, 'MINE_SUPPLIES_READY')
+  assert.equal(f.branch.refillCobblestone, undefined)
+  assert.deepEqual(f.calls, [['acquire', 'cobblestone', 64], ['acquire', 'cobblestone', 64]])
+})

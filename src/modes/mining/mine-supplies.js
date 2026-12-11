@@ -8,6 +8,7 @@ const { insideMine, reservedShaftCell } = require('./mine-location')
 const { takeSupplies } = require('./mine-stock')
 const TRIP_LOGS = 10
 const { supplyNeeds, ladderBatches, builtWork, laddersPending } = require('./mine-needs')
+const COBBLE_ENOUGH = 0.75
 const { occupied } = require('./mine-carry')
 const { count } = require('../dragon-supply-kit')
 const { placementTopVisible, planPlacementAccess } = require('../../actions/action-access')
@@ -299,6 +300,10 @@ function createMineSupplies (ctx, actions, storage) {
       return torches(needs.torch)
     }
     delete branch.refillTorches
+    // Three quarters of a cobblestone refill is carried into the mine: the corridor gives stone as it goes. Short by nine
+    // of 64, the Bot left the house on a long trip up a mountain for surface stone (live 2026-12-11 19:57-20:05 JST,
+    // 「cobblestone を探して歩ける場所がまわりにないため、長距離移動で場所を変えます」 at 55/64, for an iron helmet).
+    if (have('cobblestone') < needs.cobblestone && have('cobblestone') >= Math.ceil(needs.cobblestone * COBBLE_ENOUGH)) needs.cobblestone = have('cobblestone')
     const missing = Object.entries(needs).find(([name, amount]) => have(name) < amount)
     if (!missing) {
       delete branch.refillCobblestone
