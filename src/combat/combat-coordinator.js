@@ -270,7 +270,12 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       // a zombie 1.3-1.8 m off and two blocks up behind the house's wall (LOS_BLOCKED, 「No known bounded melee stance」)
       // was claimed and released about 470 times in 17 minutes while the expedition waited for the fight to end
       // (live 2026-12-05 14:14-14:31 JST). Creepers keep the bypass.
-      const held = immediate && actor.entityType !== 'minecraft:creeper' && (noRouteStreaks.get(key) ?? 0) >= IMMEDIATE_NO_ROUTE
+      // A creeper too, while it is unprimed and no nearer than the drawing distance: one 7-8 m off in the base's dug
+      // ground was claimed 106 times in eight minutes, each claim ended at once (「The bound hostile is no longer an
+      // actual threat」, route budget, evade unavailable) and each cancelled the walk out (live 2026-12-11 21:48-21:56
+      // JST, (15346, 68, 11525)). A primed or nearer creeper keeps the bypass.
+      const creeperHeld = actor.entityType === 'minecraft:creeper' && actor.primed !== true && preferred.distance >= (profiles.CREEPER_DRAWING_MIN_DISTANCE ?? 5)
+      const held = immediate && (actor.entityType !== 'minecraft:creeper' || creeperHeld) && (noRouteStreaks.get(key) ?? 0) >= IMMEDIATE_NO_ROUTE
       if (burning_ && !immediate && preferred.distance > BURNING_FIGHT_M || gate && actor.entityType !== 'minecraft:creeper') { skip(gate ? 'gate' : 'burning'); continue }
       if (preferred.distance > engageRadius || retreating && preferred.distance > retreatDefenseRange() && !corneredStrike(actor, scope, preferred.distance) || (!immediate || held) && (backoffs.get(key) ?? -Infinity) > clock()) { skip(held ? 'held_no_route' : immediate ? 'retreating' : 'backoff'); continue }
       const target = { ...copy(actor), runtimeId: id(actor.runtimeId), uniqueId: id(actor.uniqueId, true) }

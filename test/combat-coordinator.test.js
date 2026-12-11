@@ -511,3 +511,13 @@ test('a hostile in sword reach that is passed over is named once a second with t
   assert.match(said[0].message, /zombie 1\.\dm:in_fire/)
   assert.equal(said[0].options.level, 'DEBUG')
 })
+
+// Live 2026-12-11 21:48-21:57 JST, the base's dug ground (15346, 68, 11525): an unprimed creeper 6-8 m off was claimed
+// and dropped over and over while a bogged shot the Bot down to HP 1.55.
+test('an unprimed creeper at the drawing distance or beyond that keeps ending without a route is held back after three tries', async () => {
+  const f = fixture({ targetX: 6.5, approachHook: () => ({ ready: false, reason: 'LOS_BLOCKED' }), canEngage: () => true }); f.setMeleeReady(false)
+  f.target.entityType = 'minecraft:creeper'
+  for (let i = 0; i < 3; i++) await f.coordinator.tick()
+  const tried = f.acquisitions.length
+  await f.coordinator.tick(); assert.equal(f.acquisitions.length, tried, 'held by the backoff')
+})
