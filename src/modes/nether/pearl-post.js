@@ -206,6 +206,8 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   for (const id of Object.keys(drawnAt)) if (now - drawnAt[id] > ANGRY_MS) delete drawnAt[id]
   const comes = m => far(m.position, feet) > WALK_M || Math.abs(m.position.y - feet.y) < LEVEL_GAP
   const headOf = m => ({ ...m.position, y: m.position.y + HEAD })
+  // Every look is noted for hunt-level (`hunt.lookAt`): a move right after one leaves the one drawn behind.
+  const looked = async p => { const ok = await look(ctx, p); if (ok) hunt.lookAt = now; return ok }
   const sees = (p, m) => { const head = headOf(m); return clearLine(getBlock, { x: p.x + 0.5, y: p.y + 1.62, z: p.z + 0.5 }, head, cell(head)) }
   // One already struck is first among its kind: forty health is seven swings of a stone sword, and it is the same
   // enderman's that count.
@@ -225,7 +227,7 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   const early = !bare && !(Number(ctx.runtime.raw?.()?.health) < EARLY_HEALTH)
   if (!n.pearlPost?.ready && early) {
     const first = order.find(m => comes(m) && sees(at, m)) ?? null
-    if (first && await look(ctx, headOf(first))) {
+    if (first && await looked(headOf(first))) {
       hunt.looks = (hunt.looks ?? 0) + 1
       hunt.draws = (hunt.draws ?? 0) + 1
       drawnAt[first.runtimeId] = now
@@ -409,7 +411,7 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     state.blindSince ??= now
     const here = order.find(m => sees(at, m))
     if (here && !same(at, end) && !same(at, post.mouth)) {
-      if (await look(ctx, headOf(here))) { hunt.looks = (hunt.looks ?? 0) + 1; if (comes(here)) hunt.draws = (hunt.draws ?? 0) + 1; drawnAt[here.runtimeId] = now; state.lookedAt = now }
+      if (await looked(headOf(here))) { hunt.looks = (hunt.looks ?? 0) + 1; if (comes(here)) hunt.draws = (hunt.draws ?? 0) + 1; drawnAt[here.runtimeId] = now; state.lookedAt = now }
       delete state.blindSince
       return pending('横穴の外から見えるエンダーマンを見つめて誘います（来たら横穴の奥へ入ります）')
     }
@@ -430,7 +432,7 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   }
   const stand = !onWatch && fromEnd ? end : post.mouth
   if (!same(at, stand)) { await walk(stand); return pending('エンダーマンを見通せる所へ出ます') }
-  if (await look(ctx, headOf(target))) {
+  if (await looked(headOf(target))) {
     hunt.looks = (hunt.looks ?? 0) + 1
     if (comes(target)) hunt.draws = (hunt.draws ?? 0) + 1
     drawnAt[target.runtimeId] = now

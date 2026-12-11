@@ -258,3 +258,17 @@ test('the moves spent and the wait at home over, the moves begin again', async (
   assert.equal(s.hunt.level.moves, 0)
   assert.match(s.said.at(-1), /初めからやり直します/)
 })
+
+test('no move just after a look, nor with one on the Bot\'s level near enough to come on foot', async () => {
+  const s = scene({ actors: [enderman(1935.5, 64, 1815.5)], hops: [{ x: 1934, y: 64, z: 1815 }] })
+  await wait(s, 1000, WAIT_MS)
+  s.hunt.lookAt = 1000 + WAIT_MS - 5000
+  assert.equal(await s.run(1000 + WAIT_MS), null)
+  assert.equal(s.hunt.level.to, undefined)
+  // One on the level 17 m off.
+  s.actors.push({ ...enderman(1946.5, 74, 1812.5), runtimeId: '8' })
+  assert.equal(await s.run(1000 + 3 * WAIT_MS), null)
+  assert.equal(s.hunt.level.to, undefined)
+  s.actors.pop()
+  assert.match((await s.run(1000 + 5 * WAIT_MS)).reason, /下ります/)
+})
