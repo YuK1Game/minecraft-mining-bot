@@ -823,7 +823,7 @@ function createDragonSupplies (ctx) {
   // JST, 「gravel は過去の採掘場 (15282, 11543)…に 2 個あるため、取りに下ります（持ち物 0、必要 16）」).
   const arrowStock = () => stored('feather') > 0 && (stored('flint') > 0 || held('gravel') > 0 || stored('gravel') >= SIFT_GRAVEL)
   const TOPUP_STALL_MS = 10 * 60 * 1000
-  const FOOD_FIRST = 4, FOOD_FIRST_HOME_M = 48 // food carried before any walk for a kit (prepare)
+  const FOOD_FIRST = 4, FOOD_FIRST_HOME_M = 48, FOOD_FIRST_HOUSE_M = 12 // food carried before any walk for a kit (prepare)
   // A count that has not risen for TOPUP_STALL_MS is skipped for TOPUP_SKIP_MS, then tried again from a fresh start.
   const TOPUP_SKIP_MS = 30 * 60 * 1000
   // Counted as the kit's own time on the line, a look at a time (supply-stall-watch.js).
@@ -847,7 +847,12 @@ function createDragonSupplies (ctx) {
     // waterside through five skeletons.
     const origin = ctx.shared.playerHouse?.origin, feet = ctx.getFeet?.()
     const atHome = !!origin && !!feet && Math.hypot(feet.x - origin.x - 3, feet.z - origin.z - 3) <= FOOD_FIRST_HOME_M
-    if (runtime.raw()?.dimension === 'overworld' && eats < FOOD_FIRST && (atHome || eats === 0) && !toppingStalled('food_first', eats, { budget: true })) {
+    // A walk that set out with the four asks again only at nothing, or back inside the house: live 20:54:55 JST, 49 m
+    // out with one fish eaten on the way (4 → 3), the rule turned the Bot back to fish once more.
+    const inHouse = !!origin && !!feet && Math.hypot(feet.x - origin.x - 8, feet.z - origin.z - 8) <= FOOD_FIRST_HOUSE_M
+    if (eats >= FOOD_FIRST) ctx.shared.dragonFoodFirstMet = true
+    else if (eats === 0 || inHouse) delete ctx.shared.dragonFoodFirstMet
+    if (runtime.raw()?.dimension === 'overworld' && eats < FOOD_FIRST && (atHome && !ctx.shared.dragonFoodFirstMet || eats === 0) && !toppingStalled('food_first', eats, { budget: true })) {
       saidOnce(`食べ物が ${eats} 個のため、装備を集めに出る前に ${FOOD_FIRST} 個まで用意します。`)
       return { ...await acquire('food', FOOD_FIRST), done: false }
     }

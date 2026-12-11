@@ -72,3 +72,19 @@ test('food first is asked at home, or away with nothing to eat; not away with so
   assert.equal(await said([...kit, ['cooked_cod', 3]], { x: 200, y: 64, z: 200 }), false, 'away, three carried')
   assert.equal(await said(kit, { x: 200, y: 64, z: 200 }), true, 'away, nothing to eat')
 })
+
+// Live 2026-12-11 20:54:55 JST: 49 m out with one fish eaten on the way (4 → 3), the rule turned the Bot back again.
+test('a walk that set out with four food is not turned back at three until nothing is left or it is in the house', async () => {
+  const kit = [...base, ['arrow', 64], ['cobblestone', 64]]
+  const shared = { playerChestMemory: { seen: new Map() }, playerHouse: { origin: { x: -30, y: 64, z: -30 } } }
+  const said = async bag => {
+    const { s, lines } = supplies(bag, { shared })
+    await s.prepare('end').catch(() => null)
+    return lines.some(line => /装備を集めに出る前に/.test(line))
+  }
+  assert.equal(await said([...kit, ['cooked_cod', 4]]), false)
+  assert.equal(await said([...kit, ['cooked_cod', 3]]), false, 'set out with four, one eaten')
+  assert.equal(await said(kit), true, 'nothing left')
+  shared.playerHouse.origin = { x: -8, y: 64, z: -8 }
+  assert.equal(await said([...kit, ['cooked_cod', 3]]), true, 'back in the house')
+})
