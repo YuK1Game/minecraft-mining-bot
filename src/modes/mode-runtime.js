@@ -445,6 +445,12 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
       const shaftFirst = async () => {
         const mine = require('./mining/mine-controller'), { insideAnyMine, mineLocation } = require('./mining/mine-location'), branch = ctx.memory?.early?.mine?.branch
         if (!insideAnyMine(ctx, ctx.memory)) {
+          // Clinging to a shaft's top rung counts as outside every mine: the trip's climb dug at the exit's own floor
+          // and wall, and the Bot hung on the ladder at (15318.7, 100.8, 11382.5) with 「PILLAR_NO_FLOOR」 for good (live
+          // 2026-12-11 21:30-21:36 JST, a return to the base's build). The shaft's own way off the top rung goes first
+          // (mine-controller.js beforeSurfaceSupply → leaveTopRung); while it is working the trip does not start.
+          const off = await mine.beforeSurfaceSupply(ctx)
+          if (off) return false
           const at = branch ? mineLocation(ctx, branch) : null
           if (at && at.feet.y < (branch.plan?.shaft?.topY ?? Infinity) - 2 && underCover(getBlock, where())) {
             const said = `${Math.floor(at.feet.x)},${Math.floor(at.feet.y)},${Math.floor(at.feet.z)}`
