@@ -54,7 +54,10 @@ const waterOnly = block => {
   return layers.length > 0 && layers.every(layer => WATER.test(layer)) && !HAZARDS.test(n)
 }
 // Plain rock a hand breaks within the block timeout (no ore, nothing that drops something worth a tool).
-const HAND_ROCK = new Set(['stone', 'andesite', 'diorite', 'granite', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'tuff'])
+// The nether's plain rock too: netherrack breaks by hand in two seconds (stone in seven and a half). With no pickaxe
+// and no cobblestone in the tunnel home every dig-and-stack step was refused 「適切なツルハシの装備を確認できません:
+// netherrack」 and the Bot stood 350 m from the gate (live 2026-12-11 15:40:54 JST on, (1932, 114, 1797)).
+const HAND_ROCK = new Set(['stone', 'andesite', 'diorite', 'granite', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'tuff', 'netherrack', 'blackstone', 'basalt', 'smooth_basalt'])
 const FALLING_BELOW = /(?:sand$|gravel$|concrete_powder$)/
 const { blockRule: quarryRule, toolOf: quarryTool, levellingRule } = require('../quarry/quarry-rules')
 const blockName = block => String(block?.name ?? '').replace(/^minecraft:/, '')
