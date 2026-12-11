@@ -626,7 +626,7 @@ function createLongTravelRuntime (rt) {
           if (signal?.aborted) { try { rt.movement?.stop?.('LONG_TRAVEL_CANCELLED') } catch {} return { ok: false, code: 'LONG_TRAVEL_CANCELLED' } }
           const st = rt.working(), m = rt.movement?.snapshot() ?? {}
           if (st.health < startHealth && st.emptyHandedPrep !== true) { try { rt.movement?.stop?.('damage') } catch {} return { ok: false, code: 'CHUNK_TRAVEL_DAMAGED' } }
-          if (['failed', 'stopped'].includes(m.phase) && !/replan|correction|stalled|ticks were missed/i.test(String(m.reason ?? ''))) { const bad = rt.host.shared.longTravelBadCells ??= new Set(); bad.add(`${Math.floor(target.x)},${Math.floor(target.z)}`); if (bad.size > 2000) bad.delete(bad.values().next().value) }
+          if (rt.require('./travel/bad-cell-reason').badCellReason(m.phase, m.reason)) { const bad = rt.host.shared.longTravelBadCells ??= new Set(); bad.add(`${Math.floor(target.x)},${Math.floor(target.z)}`); if (bad.size > 2000) bad.delete(bad.values().next().value) }
           // A step refused for a threat counts toward the same wait (live 2026-12-07 14:09-14:19 JST: drowned on the shore,
           // 「Movement frame guard rejected the proposed input [threat]」 and the trip went nowhere for ten minutes).
           if (['failed', 'stopped', 'replan_required'].includes(m.phase) && /frame guard/.test(String(m.reason ?? '')) && /threat/.test(String(rt.host.shared.waterGuardWhy ?? m.reason ?? ''))) rt.noteTravelThreatWait?.(true)
