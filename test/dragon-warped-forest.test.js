@@ -20,7 +20,7 @@ function fixture ({ feet = { x: 2100.5, y: 60, z: 1500.5 }, cargo = {}, columns 
     pause: async () => {}, cancelled: () => false, getFeet: () => feet, where: () => ({ ...feet, y: feet.y + 1.62 }), log: line => lines.push(line),
     getBlock: (x, y, z) => x === 15462 && z === 11654 && [72, 73].includes(y) ? portal : y < Math.floor(feet.y) ? rock : air,
     runtime: { raw: () => ({ dimension, health, connectionId: 'a' }), inventory: () => ({ known: true, items }),
-      armor: () => ({ known: true, worn: [{ name: 'minecraft:golden_boots' }] }),
+      armor: () => ({ known: true, worn: [{ name: 'minecraft:golden_boots' }, { name: 'minecraft:iron_chestplate' }] }),
       host: () => ({ world: { biomeColumns: id => id === 180 ? columns : [] }, entities: { snapshot: () => actors, nearby: () => actors } }),
       expeditionStrike: async (mob, weapon) => { strikes.push([mob.runtimeId, weapon]); return { hitsRequested: 1 } }, dragonItems: { input: () => input } },
     supplies: { countPotion: () => 0, prepare: async () => ({ done: true }), remainingEffect: () => 0 }, hands: { walk: async () => true } }
@@ -364,4 +364,17 @@ test('the place a pearl came in at is gone back to before the others in turn, un
   assert.deepEqual(huntSite(n), { x: 1912, z: 1848 })
   n.pearlHunt.shutSites = ['1912,1848']
   assert.notDeepEqual(huntSite(n), { x: 1912, z: 1848 })
+})
+
+test('with no armour but gold the Bot does not lure in the open: it goes back to where a hole served, or waits', async () => {
+  const mob = { runtimeId: '7', entityType: 'minecraft:enderman', alive: true, dimension: 'nether', kind: 'mob', position: { x: 2110.5, y: 60, z: 1500.5 } }
+  const { ctx, n, strikes, looks } = fixture({ actors: [mob] })
+  ctx.runtime.armor = () => ({ known: true, worn: [{ name: 'minecraft:golden_boots' }] })
+  n.warped = { x: 2104, z: 1480, d: 174 }
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 2104, z: 1480 }, done: true, dug: [], refused: [], lastAt: { x: 2100, y: 60, z: 1500 } }
+  const out = await stepPearlHunt(ctx, n, { target: 14, now: () => 1000 })
+  assert.equal(n.pearlHunt.bare, true)
+  assert.match(out.reason, /防具が少ないため開けた所では誘わず/)
+  assert.equal(looks.length, 0)
+  assert.equal(strikes.length, 0)
 })

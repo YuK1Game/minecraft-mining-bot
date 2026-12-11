@@ -36,6 +36,8 @@ const LOOK_MS = 30000
 const NEARER_M = 32
 const ARRIVED_M = 64
 const SPOTS = 6
+const OPEN_HEALTH = 16 // under this the lure in the open is not given
+const HOME_M = 4
 const SPOT_M = 48 // a kill place this near the stay's arrival is the stay's
 const HUNT_MS = 45 * 60000
 const AWAY_MS = 60000 // joined again after this long away: the time is not the stay's
@@ -374,11 +376,25 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   // Endermen seen only above or below the feet: to their level first (hunt-level.js).
   const spot = (hunt.spots ?? []).filter(p => flat(p, hunt.arrived.cell) <= SPOT_M).at(-1) ?? null
   hunt.homeIsKill = !!spot
+  // No armour worn but gold, or low health: no change of level, and no lure in the open (below).
+  const armour = ctx.runtime.armor?.()
+  hunt.bare = armour?.known === true && !(armour.worn ?? []).some(p => /_(?:helmet|chestplate|leggings|boots)$/.test(p?.name ?? '') && !/golden_/.test(p?.name ?? ''))
+  const frail = hunt.bare || Number(ctx.runtime.raw?.()?.health) < OPEN_HEALTH
   const moved = await require('./hunt-level').step(ctx, n, at, hunt, { pending, now: now(), alive: () => live(ctx), home: spot ?? hunt.arrived.cell })
   if (moved) return moved
   // From a hole of its own, two cells deep and two high, where an enderman does not follow (pearl-post.js).
   const posted = await require('./pearl-post').step(ctx, n, at, { pending, hunt, now: now() })
   if (posted) return posted
+  // No hole here and no armour but gold: not in the open (live 2026-12-11 11:16:14 JST, an enderman's five blows of
+  // 4.46 in 6.6 s, dead 25 s after arriving). Back to where a hole served, else wait for the fight to come to the Bot.
+  if (frail) {
+    const home = spot ?? hunt.arrived.cell
+    if (Math.hypot(at.x - home.x, at.y - home.y, at.z - home.z) > HOME_M) {
+      const hop = await require('./place-approach').approach(ctx, at, home, { name: '横穴を掘れる所', alive: () => live(ctx), now: now(), upTo: 2 })
+      if (hop !== null) return pending(`防具が少ないため開けた所では誘わず、横穴を掘れる所（${home.x}, ${home.y}, ${home.z}）へ戻ります`)
+    }
+    return pending('防具が少ないため開けた所では誘わず、エンダーマンが近くに来るのを待ちます')
+  }
   // In the open, as before. The swing is refused while the fight itself holds the sword, or at ten health and under.
   let lured = null
   try { lured = await lureEnderman({ ...ctx, cancelled: () => !live(ctx) }, { dimension: 'nether', signal: ctx.signal, working: pending, openField: true }) } catch (error) {

@@ -110,7 +110,9 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   // 高さの差 -9」 on thirteen lines running, eight looks, none came. With NEAR_SEEN sightings of one such level the
   // Bot goes to it, whatever else the place gives: there both kinds come, the near ones on foot and the far ones
   // by their jump.
-  if (free && now - (level.movedAt ?? level.since) >= WAIT_MS * (moves + 1)) {
+  // With no armour but gold (`hunt.bare`, warped-forest.js) the Bot stays where a hole is or can be dug: live
+  // 2026-12-11 11:29:14 JST, golden boots only, this rule took it down to Y40 where no wall was within 10 m.
+  if (free && !hunt.bare && now - (level.movedAt ?? level.since) >= WAIT_MS * (moves + 1)) {
     const floor = best(list.filter(o => flat(o, at) <= WALK_M), at, NEAR_SEEN)
     if (floor) {
       level.to = { x: floor.x, y: floor.y, z: floor.z }
@@ -140,6 +142,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、ここ（足 ${text(at)}）からはエンダーマンが 1 体も見えません。${where}（${text(level.to)}）へ戻ります（この場所で ${moves + 1}/${MOVES} 回目）`)
     return pending(`${where}（${text(level.to)}）へ戻ります`)
   }
+  if (hunt.bare) return null
   level.to = { x: seen.x, y: seen.y, z: seen.z }
   delete n.pearlPost
   ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、同じ高さにエンダーマンが来ません（足 ${text(at)}）。この ${Math.round(SEEN_MS / 60000)} 分でいちばん多く見えた高さ（${text(level.to)}・${Math.abs(seen.y - at.y)} 段${seen.y < at.y ? '下' : '上'}・見えた回数 ${seen.count}/${list.length}）へ${seen.y < at.y ? '下り' : '上り'}ます（この場所で ${moves + 1}/${MOVES} 回目）`)

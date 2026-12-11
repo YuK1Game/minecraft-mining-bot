@@ -56,3 +56,15 @@ test('a refused walk gives the fight its turn back, and three in a row rest the 
   assert.equal(await toMouth(ctx, nether, at, record(), left, { pending, now: 3000, walk: async () => true }), null, 'resting')
   assert.notEqual(await toMouth(ctx, nether, at, record(), left, { pending, now: 2000 + REST_MS + 1, walk: async () => true }), null)
 })
+
+test('brought back to the mouth again and again in a short time, the rule rests', async () => {
+  const { LOOP_WALKS } = require('../src/modes/nether/gate-mouth')
+  const nether = { gate }, shared = {}, said = []
+  const ctx = { shared, log: line => said.push(line) }
+  const walk = async () => true
+  for (let i = 0; i < LOOP_WALKS; i++) assert.match((await toMouth(ctx, nether, { x: 1933, y: 73, z: 1455 }, record(), left, { pending, now: 1000 + i * 1600, walk })).reason, /入ります/)
+  assert.equal(await toMouth(ctx, nether, { x: 1933, y: 73, z: 1455 }, record(), left, { pending, now: 1000 + LOOP_WALKS * 1600, walk }), null)
+  assert.match(said.join('\n'), /戻されたため/)
+  assert.equal(await toMouth(ctx, nether, { x: 1933, y: 73, z: 1455 }, record(), left, { pending, now: 1000 + LOOP_WALKS * 1600 + 1000, walk }), null)
+  assert.ok(await toMouth(ctx, nether, { x: 1933, y: 73, z: 1455 }, record(), left, { pending, now: 1000 + LOOP_WALKS * 1600 + REST_MS + 1, walk }))
+})

@@ -24,6 +24,8 @@ const YIELD_MS = 3000
 const TRIES = 3
 const REST_MS = 60000
 const CHOICES = 12
+const LOOP_MS = 30000
+const LOOP_WALKS = 4
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 
 function mouthOf (nether, dug, left) {
@@ -48,6 +50,16 @@ async function toMouth (ctx, nether, at, dug, left, { walk, pending, now = Date.
   const mouth = mouthOf(nether, dug, left)
   if (!mouth || key(mouth) === key(at)) return null
   if (dug.has(key(at)) && trunkWay(dug, at, left).length > 0) return null
+  // Brought back to the mouth again and again, the step after it taking the Bot off it each time: the older rules
+  // choose for REST_MS. Live 2026-12-11 11:17:54-11:20:07 JST the walk to the mouth and 「…岩の高い所へ上る階段を掘ります」
+  // alternated every 1.6 s, 81 rounds, until a magma cube fight moved the Bot.
+  state.walks = [...(state.walks ?? []).filter(t => now - t < LOOP_MS), now]
+  if (state.walks.length > LOOP_WALKS) {
+    delete state.walks
+    state.restUntil = now + REST_MS
+    ctx.log?.(`プレイヤーモード: ゲートから地下通路の入口（${mouth.x}, ${mouth.y}, ${mouth.z}）へ ${LOOP_WALKS} 回戻されたため、${Math.round(REST_MS / 1000)} 秒はこれまでの決まりで道を選びます`)
+    return null
+  }
   turn.give(ctx.shared, YIELD_MS, now)
   let went = false
   try { went = await walk(mouth) } finally { if (!went) turn.back(ctx.shared) }
@@ -61,4 +73,4 @@ async function toMouth (ctx, nether, at, dug, left, { walk, pending, now = Date.
   return null
 }
 
-module.exports = { toMouth, mouthOf, ZONE_M, YIELD_MS, TRIES, REST_MS }
+module.exports = { toMouth, mouthOf, ZONE_M, YIELD_MS, TRIES, REST_MS, LOOP_WALKS }

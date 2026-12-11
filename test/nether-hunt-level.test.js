@@ -192,3 +192,10 @@ test('no new place is gone to while a ghast is about', async () => {
   const go = await s.run(1000 + 3 * WAIT_MS)
   assert.match(go.reason, /エンダーマンのいる高さ（1935, 64, 1815）へ下ります/)
 })
+
+test('with no armour but gold no other level is gone to', async () => {
+  const s = scene({ actors: [enderman(1935.5, 64, 1815.5)], hops: [{ x: 1934, y: 64, z: 1815 }] })
+  s.hunt.bare = true
+  assert.equal(await wait(s, 1000, 3 * WAIT_MS), null)
+  assert.equal(s.hunt.level.to, undefined)
+})
