@@ -50,9 +50,14 @@ test('what the bag already holds, cooked or raw, is not asked of the chest again
 })
 
 test('no chest holds food: the food step hunts as before', async () => {
-  const f = fixture({ chests: [['104,65,104', large([['oak_log', 12], ['apple', 5]])]] })
+  const f = fixture({ chests: [['104,65,104', large([['oak_log', 12]])]] })
   assert.equal(await takeFoodStock(f.ctx, 6, f.ports), null)
   assert.deepEqual(f.calls, [])
+  // Apples and the like, with no meat stored, are taken to be eaten as they are (live 2026-12-11 19:14-19:18 JST,
+  // health 5.18 and nothing in the bag, five apples and a carrot at home).
+  const snacks = fixture({ chests: [['104,65,104', large([['oak_log', 12], ['apple', 5], ['carrot', 1]])]] })
+  assert.notEqual(await takeFoodStock(snacks.ctx, 6, snacks.ports), null)
+  assert.deepEqual(snacks.calls, [['bank', 104, 'apple', 5, true]])
   const nether = fixture({ chests: [['104,65,104', large([['beef', 12]])]] })
   nether.ctx.runtime.raw = () => ({ dimension: 'nether' })
   assert.equal(await takeFoodStock(nether.ctx, 6, nether.ports), null)

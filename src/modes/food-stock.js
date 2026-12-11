@@ -14,6 +14,7 @@
 // the bag holds once the Bot is at home, dragon-early-food.js). The chests, their rests and the walk home are the
 // stored items' own; a chest that gave nothing rests there and the hunt goes on as before.
 const { nextStored, takeStored } = require('./dragon-stored-items')
+const SNACKS = ['golden_carrot', 'pumpkin_pie', 'apple', 'carrot', 'melon_slice', 'sweet_berries', 'cookie', 'beetroot', 'potato', 'dried_kelp']
 
 // The chest that would be taken from now, for `name`, wherever the Bot stands in the overworld.
 function stocked (ctx, name, missing, have) {
@@ -31,6 +32,18 @@ async function takeFoodStock (ctx, target, { held, bank, takeAny = null, pending
   const lacking = target - cooked - raw
   if (!(lacking > 0)) return null
   const hasCooked = stocked(ctx, 'food', lacking, cooked), hasRaw = hasCooked ? null : stocked(ctx, 'raw_food', lacking, raw)
+  // Eaten as they are, with no cooked or raw meat stored: apples, carrots and the like (not counted as the kit's
+  // food). Live 2026-12-11 19:14-19:18 JST the Bot stood at health 5.18 with nothing in the bag and walked out for a
+  // log while the home's chests held five apples and a carrot.
+  const snack = !hasCooked && !hasRaw ? SNACKS.find(name => stocked(ctx, name, 1, held(name))) : null
+  if (snack) {
+    if (inMine && typeof leaveMine === 'function') {
+      const leaving = await leaveMine()
+      if (leaving || ctx.cancelled?.()) return leaving ?? null
+    }
+    const entry = stocked(ctx, snack, 1, held(snack))
+    return takeStored(ctx, snack, held(snack) + Math.max(1, Math.min(lacking, entry?.count ?? 1)), { held, bank, takeAny, pending, inMine: false, approachHome, allowFarHome: true, allowSingle: true })
+  }
   if (!hasCooked && !hasRaw) return null
   if (inMine && typeof leaveMine === 'function') {
     const leaving = await leaveMine()
@@ -54,4 +67,4 @@ function stockedFuel (ctx, { inMine = false } = {}) {
   return entry ? { name: 'coal', count: Math.max(1, Math.min(FUEL_TRIP, entry.count)) } : null
 }
 
-module.exports = { takeFoodStock, stockedFuel, FUEL_TRIP }
+module.exports = { takeFoodStock, stockedFuel, FUEL_TRIP, SNACKS }
