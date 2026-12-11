@@ -302,6 +302,9 @@ function createDragonStronghold (ctx) {
     const inv = inventory()
     if (runtime.raw().dimension !== 'overworld' || cancelled() || inv?.known !== true || inv.uncertain || !getFeet()) return waiting('現世の位置・持ち物の受信を待っています。')
     if (!s.departed) {
+      // What waited at home for the eyes is taken back first (valuables-bank.js).
+      const back = await require('./valuables-bank').fetch(ctx, s, { acquire: (name, n) => supplies.acquire(name, n), now: (ctx.now ?? Date.now)() })
+      if (back) return working(back.reason, back.result)
       const made = await makeEyes(record, EYES_WANTED, signal)
       if (made) return made
       // The spare kit and its chest at the outpost are for a death that loses the kit: while the server keeps the

@@ -1,0 +1,94 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const bank = require('../src/modes/valuables-bank')
+const { pearlsHeld } = require('../src/modes/nether/warped-forest')
+
+const pending = reason => ({ done: false, phase: 'working', reason })
+const origin = { x: 100, y: 64, z: 100 }
+const chest = { x: 103, y: 64, z: 103 }
+
+function scene (rows, chestSlots = []) {
+  const items = rows.map(([name, count], slot) => ({ name: 'minecraft:' + name, count, slot }))
+  const seen = new Map([[`${chest.x},${chest.y},${chest.z}`, [...chestSlots.map(([name, count]) => ({ name: 'minecraft:' + name, count })), ...Array(54 - chestSlots.length).fill(null)]]])
+  const stored = [], said = []
+  const ctx = {
+    shared: { playerHouse: { origin }, playerChestMemory: { seen } },
+    log: line => said.push(line),
+    runtime: { inventory: () => ({ known: true, items }) },
+    supplies: {
+      store: async (pos, name, amount) => {
+        stored.push([name, amount])
+        const row = items.find(r => r.name === 'minecraft:' + name)
+        const slots = seen.get(`${pos.x},${pos.y},${pos.z}`)
+        slots[slots.indexOf(null)] = { name: 'minecraft:' + name, count: row.count }
+        row.count = 0
+        return { done: true, reason: name + ' stored' }
+      }
+    }
+  }
+  return { ctx, items, stored, said, seen }
+}
+
+test('before a nether trip each valuable carried goes into the home chest, and the goals count it there', async () => {
+  const s = scene([['ender_pearl', 6], ['blaze_powder', 14], ['cobblestone', 30]], [['ender_pearl', 2]])
+  const n = {}
+  let walked = 0
+  const approach = async () => { walked++; return true }
+  assert.equal(pearlsHeld(s.ctx), 8)
+  let out = await bank.stash(s.ctx, n, chest, { pending, now: 1000, approach })
+  assert.match(out.reason, /stored/)
+  assert.deepEqual(s.stored[0], ['ender_pearl', 8])
+  out = await bank.stash(s.ctx, n, chest, { pending, now: 2000, approach })
+  assert.deepEqual(s.stored[1], ['blaze_powder', 14])
+  assert.equal(await bank.stash(s.ctx, n, chest, { pending, now: 3000, approach }), null)
+  assert.equal(n.stash, undefined)
+  assert.equal(walked, 2)
+  // Counted from the chest: nothing carried, 8 pearls and 14 powder at home.
+  assert.equal(pearlsHeld(s.ctx), 8)
+  assert.equal(bank.stashed(s.ctx, 'blaze_powder'), 14)
+  assert.match(s.said.join('\n'), /ender_pearl 6 個を本拠点のチェスト/)
+})
+
+test('a stash that does not come in time is let go for a while', async () => {
+  const s = scene([['ender_pearl', 3]])
+  const n = {}
+  const approach = async () => false
+  assert.match((await bank.stash(s.ctx, n, chest, { pending, now: 1000, approach })).reason, /預けに戻ります/)
+  assert.equal(await bank.stash(s.ctx, n, chest, { pending, now: 1000 + bank.STASH_MS + 1, approach }), null)
+  assert.equal(await bank.stash(s.ctx, n, chest, { pending, now: 1000 + bank.STASH_MS + 60000, approach }), null)
+  assert.match(s.said.join('\n'), /持ったまま進みます/)
+})
+
+test('before the eyes are made what waits at home is taken back', async () => {
+  const s = scene([], [['ender_pearl', 6], ['blaze_powder', 14]])
+  const asked = []
+  const acquire = async (name, count) => {
+    asked.push([name, count])
+    const slots = s.seen.get(`${chest.x},${chest.y},${chest.z}`)
+    const i = slots.findIndex(slot => slot?.name === name)
+    s.items.push({ name, count: slots[i].count, slot: s.items.length })
+    slots[i] = null
+    return { done: true, reason: 'taken' }
+  }
+  const state = {}
+  assert.match((await bank.fetch(s.ctx, state, { acquire, now: 1000 })).reason, /取り出しました/)
+  assert.match((await bank.fetch(s.ctx, state, { acquire, now: 2000 })).reason, /取り出しました/)
+  assert.equal(await bank.fetch(s.ctx, state, { acquire, now: 3000 }), null)
+  assert.deepEqual(asked, [['minecraft:ender_pearl', 6], ['minecraft:blaze_powder', 14]])
+  assert.equal(pearlsHeld(s.ctx), 6)
+})
+
+test('the stash goes into a home chest with room, not the full base chest', () => {
+  const s = scene([])
+  const base = { x: 105, y: 64, z: 105 }, far = { x: 400, y: 64, z: 400 }, roomy = { x: 101, y: 64, z: 101 }
+  s.seen.clear()
+  s.seen.set(`${base.x},${base.y},${base.z}`, Array(54).fill({ name: 'minecraft:dirt', count: 64 }))
+  s.seen.set(`${far.x},${far.y},${far.z}`, Array(54).fill(null))
+  s.seen.set(`${roomy.x},${roomy.y},${roomy.z}`, [...Array(50).fill({ name: 'minecraft:dirt', count: 64 }), ...Array(4).fill(null)])
+  assert.deepEqual(bank.chestFor(s.ctx.shared, base), roomy)
+  // One that already holds pearls, with a slot free, comes first.
+  s.seen.set(`${chest.x},${chest.y},${chest.z}`, [{ name: 'minecraft:ender_pearl', count: 6 }, ...Array(52).fill({ name: 'minecraft:dirt', count: 64 }), null])
+  assert.deepEqual(bank.chestFor(s.ctx.shared, base), chest)
+})

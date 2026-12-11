@@ -35,7 +35,7 @@ const BARTER_LOOT_RANK = new Map(BARTER_LOOT_PRIORITY.map((name, idx) => [name, 
 const DANGEROUS_NEARBY = /wither_skeleton|piglin_brute/
 
 const count = (ctx, name) => held(ctx, 'minecraft:' + name)
-const pearlProgress = ctx => count(ctx, 'ender_pearl') + count(ctx, 'ender_eye')
+const pearlProgress = ctx => { const { stashed } = require('./valuables-bank'); return count(ctx, 'ender_pearl') + count(ctx, 'ender_eye') + stashed(ctx, 'ender_pearl') + stashed(ctx, 'ender_eye') }
 const safetyFood = ctx => (ctx.runtime.inventory()?.items ?? []).reduce((sum, i) => sum + (isSupportedFood(i.name, ctx.runtime.raw()) ? i.count : 0), 0)
 const wearingGoldBoots = ctx => ctx.runtime.armor?.()?.worn?.some(piece => piece?.name === 'minecraft:golden_boots') === true
 

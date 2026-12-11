@@ -52,7 +52,8 @@ const HUNT_V = 2
 const PICK_CELLS = 64 // the rock a stay at the forest opens: holes, and the ways between levels
 const PEARL = 'minecraft:ender_pearl'
 
-const pearlsHeld = ctx => held(ctx, PEARL) + held(ctx, 'minecraft:ender_eye')
+// Carried and stashed at home (valuables-bank.js).
+const pearlsHeld = ctx => { const { stashed } = require('../valuables-bank'); return held(ctx, PEARL) + held(ctx, 'minecraft:ender_eye') + stashed(ctx, 'ender_pearl') + stashed(ctx, 'ender_eye') }
 const food = ctx => (ctx.runtime.inventory()?.items ?? []).reduce((sum, i) => sum + (isSupportedFood(i.name, ctx.runtime.raw()) ? i.count : 0), 0)
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 

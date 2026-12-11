@@ -251,6 +251,8 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
   const known = options.known ?? Array.isArray(rawItems)
   const items = normalizeItems(rawItems)
   const check = (label, done, value) => ({ label, status: done ? 'done' : 'pending', ...(value == null ? {} : { value }) })
+  // Stashed in the home's chests before a nether trip (valuables-bank.js): counted with the bag.
+  const kept = name => options.shared ? require('./valuables-bank').stashed({ shared: options.shared }, name) : 0
 
   switch (stage.id) {
     case 'wood': {
@@ -361,8 +363,8 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
       ]
     }
     case 'rods': {
-      const rods = held(items, 'blaze_rod')
-      const budget = held(items, 'ender_eye') + held(items, 'blaze_powder') + 2 * rods
+      const rods = held(items, 'blaze_rod') + kept('blaze_rod')
+      const budget = held(items, 'ender_eye') + kept('ender_eye') + held(items, 'blaze_powder') + kept('blaze_powder') + 2 * rods
       const wart = held(items, 'nether_wart')
       const cream = held(items, 'magma_cream') + held(items, 'slime_ball')
       const potions = fireResistancePotions(items)
@@ -378,7 +380,7 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
     }
     case 'stronghold': {
       const departed = Boolean(stronghold?.departed || stronghold?.portal || stage.reached)
-      const eyes = held(items, 'ender_eye'), pearls = held(items, 'ender_pearl'), gold = held(items, 'gold_ingot')
+      const eyes = held(items, 'ender_eye') + kept('ender_eye'), pearls = held(items, 'ender_pearl') + kept('ender_pearl'), gold = held(items, 'gold_ingot')
       const beds = held(items, 'bed'), chests = held(items, 'chest')
       const iron = held(items, 'iron_ingot'), planks = held(items, 'planks'), tables = held(items, 'crafting_table')
       const arrows = held(items, 'arrow'), food = held(items, 'food'), cobble = held(items, 'cobblestone'), water = held(items, 'water_bucket')

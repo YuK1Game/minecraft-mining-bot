@@ -26,7 +26,9 @@ const BREW_GIVE_UP_MS = 30 * 60000
 
 const count = (ctx, name) => held(ctx, 'minecraft:' + name)
 const DROPS_WANTED = { blaze_rod: Infinity, nether_wart: 16, soul_sand: 4, magma_cream: 4 }
-const eyeBudget = ctx => count(ctx, 'ender_eye') + count(ctx, 'blaze_powder') + 2 * count(ctx, 'blaze_rod')
+// Carried and stashed at home (valuables-bank.js): a death in the nether no longer takes what was banked.
+const atHand = (ctx, name) => count(ctx, name) + require('./valuables-bank').stashed(ctx, name)
+const eyeBudget = ctx => atHand(ctx, 'ender_eye') + atHand(ctx, 'blaze_powder') + 2 * atHand(ctx, 'blaze_rod')
 const potion = ctx => ctx.supplies.countPotion('fire_resistance')
 const effect = ctx => ctx.supplies.remainingEffect('fire_resistance')
 const safetyFood = ctx => (ctx.runtime.inventory()?.items ?? []).reduce((sum, i) => sum + (isSupportedFood(i.name, ctx.runtime.raw()) ? i.count : 0), 0)
@@ -392,6 +394,10 @@ async function overworld (ctx, n) {
     }
     if (potion(ctx)) { n.brewed = true; n.brewing = false; delete n.brewingSince }
   }
+  // What a death would lose and the nether does not use waits at home (valuables-bank.js).
+  const home = ctx.shared.playerBase ?? (ctx.shared.playerHouse?.origin && chestOf(ctx.shared.playerHouse.origin))
+  const kept = await require('./valuables-bank').stash(ctx, n, home, { pending, now: (ctx.now ?? Date.now)() })
+  if (kept) return kept
   const kit = await ctx.supplies.prepare('nether', { signal: ctx.signal })
   if (!kit.done) return pending(kit.reason, kit.result)
   ctx.shared.dragonGoldBoots = true
