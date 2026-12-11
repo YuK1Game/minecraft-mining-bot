@@ -273,7 +273,11 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   )
   if (!live(ctx, before)) return pending(`${name} を取り出します。`, out)
   if (!received(out)) return failRetired(`${name} を採掘場のチェストから取り出します。`, out)
-  markChecked(ctx, targetMine, isBranch, tripKey)
+  // A room read and left short is not asked again for the item. A room that gave all that was asked still holds the rest
+  // (the chest record says how much), and a later need takes it there: 6 of 11 leather went for the leggings from
+  // (15317, 11495), and the helmet's 4 were sought in rooms 124 and 147 m off while the 5 left sat in that one (live
+  // 2026-12-11 12:15:36-12:30:35 JST).
+  if (countOf(ctx, name) < target) markChecked(ctx, targetMine, isBranch, tripKey)
   if (ctx.shared) ctx.shared.mineFetch = { name, target, key: tripKey, mine: targetMine, isBranch, done: true }
   if (isBranch && !await save(ctx, targetMine, before)) return pending('取り出した記録を保存します。', blocked('MINE_CHECKPOINT', '取り出した記録を保存します。', 'owner_released'))
   ctx.log?.(`プレイヤーモード: 採掘場のチェストから ${name} を取り出しました（持ち物 ${countOf(ctx, name)}）`)

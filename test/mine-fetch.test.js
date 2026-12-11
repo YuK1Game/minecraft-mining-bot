@@ -36,7 +36,14 @@ test('gravel banked in the layer chest is fetched for flint, and the Bot climbs 
   assert.equal(out?.result?.code,'MINE_FETCH_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
   assert.equal(held(w,'gravel'),16)
   assert.equal(insideMine(w.ctx,w.branch),false,'back on the surface')
-  assert.equal(await fetchMine(w.ctx,{name:'gravel',target:32}),null,'read once per deposit revision')
+  // A room that gave all that was asked still holds the rest, and a later need goes back for it (live 2026-12-11
+  // 12:15-12:30 JST, the helmet's leather sought far off while 5 sat in the room the leggings' came from). Read short,
+  // it is not asked again for the item.
+  w.ctx.shared.playerChestMemory.seen.set(`${p.x},${p.y},${p.z}`,slots('gravel',2))
+  for(let i=0;i<60;i++){out=await fetchMine(w.ctx,{name:'gravel',target:32});if(out?.result?.code==='MINE_FETCH_DONE' || !out)break}
+  assert.equal(out?.result?.code,'MINE_FETCH_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
+  assert.equal(held(w,'gravel'),18)
+  assert.equal(await fetchMine(w.ctx,{name:'gravel',target:32}),null,'a room read short is read once per deposit revision')
 })
 
 test('no trip while the mine sweeps; gravel is kept from deposits while flint is wanted',t=>{
