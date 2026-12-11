@@ -184,6 +184,13 @@ function armourAtHome (ctx) {
   } catch { return 0 }
 }
 
+// The last pearl item seen on the ground, for the place a pearl came in (`shared.netherPearlSeen`).
+const DROP_MS = 3 * 60000
+function seenPearl (ctx, drops, now) {
+  const d = (drops ?? []).find(a => a?.position)
+  if (d && ctx.shared) ctx.shared.netherPearlSeen = { cell: { x: Math.floor(d.position.x), y: Math.floor(d.position.y + 0.05), z: Math.floor(d.position.z) }, at: now }
+}
+
 // What the biome reader took in, said once an hour. The reader was written without a captured packet
 // (host/chunk-biomes.js) and the pearl hunt stands on it: with this line its work is seen before the pearls are
 // wanted, in the overworld too (the pond by the house lies in a swamp).
@@ -302,6 +309,7 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   if (have >= target) { n.returning = 'pearls'; return pending('必要なエンダーパールを確認したため地上へ戻ります') }
   if (ctx.runtime.raw().health <= 12 || food(ctx) < NETHER_FOOD_MIN) { n.returning = 'supplies'; return pending('体力・食料から退路へ戻ります') }
   const drops = nearby(ctx, 40).filter(a => a.kind === 'item' && a.name === PEARL)
+  seenPearl(ctx, drops, now())
   const loot = await retrieve(ctx, n, drops)
   if (loot) return loot
   // One that no walk leads to (pearl-drop.js): said once, and gone to by the route that digs and stacks.
@@ -353,7 +361,13 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     // Where a pearl came in is where hunt-level goes back to when nothing is seen, before the tunnel's exit: live
     // 2026-12-11 02:52 JST it went back to the exit (1915, 60, 1850), shut in by rock, from which no hole and no open
     // floor within 24 m was found, while the kill of 02:46:55 had been made from (1932, 64, 1820).
-    hunt.spots = [...(hunt.spots ?? []), { x: at.x, y: at.y, z: at.z }].slice(-SPOTS)
+    // The place is where the pearl lay (seen within DROP_MS), else the feet: live 13:28:44 JST the kill was by (1936,
+    // 67, 1844) and the gain was first counted at 13:29:44 after the heal, in the tunnel at (1927, 77, 1839).
+    const drop = ctx.shared?.netherPearlSeen
+    const where = drop && now() - drop.at <= DROP_MS ? drop.cell : at
+    hunt.spots = [...(hunt.spots ?? []), { x: where.x, y: where.y, z: where.z }].slice(-SPOTS)
+    // A new pearl begins the level rule's count again (hunt-level.js MOVES).
+    delete hunt.level
     if (hunt.arrived.site) hunt.goodSite = `${hunt.arrived.site.x},${hunt.arrived.site.z}`
   }
   // Time the hunt's step did not run for long (the PC down, the Bot not connected) is not the stay's: live 2026-12-11
@@ -442,4 +456,4 @@ function count (hunt, ctx, mob) {
   else hunt.looks = (hunt.looks ?? 0) + 1
 }
 
-module.exports = { noteWarped, biomeReport, huntOpen, huntSite, cores, stepPearlHunt, resumeHunt, pearlsHeld, QUIET_MS, WARPED_FOREST, HUNT_MS, REST_MS, REPORT_MS, TRIPS, TALLY_MS, HUNT_V }
+module.exports = { seenPearl, noteWarped, biomeReport, huntOpen, huntSite, cores, stepPearlHunt, resumeHunt, pearlsHeld, QUIET_MS, WARPED_FOREST, HUNT_MS, REST_MS, REPORT_MS, TRIPS, TALLY_MS, HUNT_V }

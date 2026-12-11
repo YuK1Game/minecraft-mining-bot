@@ -235,3 +235,15 @@ test('a ready hole let go by a move is kept among the pearl holes', async () => 
   assert.equal(s.n.pearlPost, undefined)
   assert.deepEqual(s.n.pearlHoles.map(h => h.key), ['k1'])
 })
+
+test('at the end of the moves the way back to the stay\'s home is still made, with one or two sightings', async () => {
+  const s = scene({ feet: { x: 1904.5, y: 69, z: 1813.5 }, actors: [enderman(1940.5, 60, 1850.5)] })
+  const home = { x: 1932, y: 64, z: 1838 }
+  const run = now => step(s.ctx, s.n, s.cellNow(), s.hunt, { pending, now, build: () => async () => ({ ok: false }), home })
+  await run(1000)
+  s.actors.length = 0
+  s.hunt.level.moves = MOVES
+  assert.equal(await run(1000 + WAIT_MS), null)
+  await run(1000 + (MOVES + 1) * WAIT_MS)
+  assert.deepEqual(s.hunt.level.to, home)
+})

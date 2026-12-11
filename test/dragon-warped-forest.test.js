@@ -402,3 +402,22 @@ test('bare and nothing struck for ten minutes with armour to be had, the Bot goe
   assert.equal(n.returning, 'supplies')
   assert.match(lines.join('\n'), /金のブーツだけで 10 分剣を振れていない/)
 })
+
+test('the place a pearl came in is where the pearl lay when seen, and a new pearl starts the level moves again', async () => {
+  const feet = { x: 2100.5, y: 60, z: 1500.5 }
+  const { ctx, n, items } = fixture({ feet })
+  n.warped = { x: 2104, z: 1480, d: 174 }
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 2104, z: 1480 }, done: true, dug: [], refused: [], lastAt: { x: 2100, y: 60, z: 1500 } }
+  let clock = 1000
+  const step = () => stepPearlHunt(ctx, n, { target: 14, now: () => clock })
+  await step()
+  n.pearlHunt.level = { moves: 6, since: 0 }
+  // The pearl seen at (2110, 61, 1505) a minute before the gain is counted (after a heal, in the tunnel).
+  ctx.shared.netherPearlSeen = { cell: { x: 2110, y: 61, z: 1505 }, at: clock }
+  clock += 60000
+  feet.x = 2095.5
+  items.push({ name: 'minecraft:ender_pearl', count: 1, slot: 9 })
+  await step()
+  assert.deepEqual(n.pearlHunt.spots.at(-1), { x: 2110, y: 61, z: 1505 })
+  assert.notEqual(n.pearlHunt.level?.moves, 6)
+})

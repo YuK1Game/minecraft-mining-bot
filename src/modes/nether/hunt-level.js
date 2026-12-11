@@ -153,19 +153,23 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     level.draws = hunt.draws ?? 0
     return null
   }
-  if (now - level.since < WAIT_MS * (moves + 1) || !free) return null
+  // The way back to the stay's home is no move of the stay's count: at the count's end it is still made. Live
+  // 2026-12-11 13:43-13:52 JST the Bot stood at (1904, 69, 1813) with six moves made, one enderman seen in nine minutes,
+  // no wall for a hole and the stay's end twenty minutes off.
+  if (now - level.since < WAIT_MS * (Math.min(moves, MOVES) + 1) || level.restUntil > now) return null
   const seen = best(list, at)
   if (!seen) {
     // Nothing seen from here (live 10:30-10:33 JST: a hole in the caves at Y112, ten lines of 「エンダーマン 0 体」):
-    // back to where the tunnel came out, the open place the endermen were seen from.
-    if (!home || list.length || far(at, home) <= LEVEL_M) return null
+    // back to where the tunnel came out, the open place the endermen were seen from. A single sighting or two make
+    // no level to go to, and keep the Bot no more than none.
+    if (!home || far(at, home) <= LEVEL_M) return null
     level.to = { x: home.x, y: home.y, z: home.z }
     require('./pearl-post').leave(n)
     const where = hunt.homeIsKill ? 'エンダーマンを最後に倒した所' : '森を見渡せた地下通路の出口'
     ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、ここ（足 ${text(at)}）からはエンダーマンが 1 体も見えません。${where}（${text(level.to)}）へ戻ります（この場所で ${moves + 1}/${MOVES} 回目）`)
     return pending(`${where}（${text(level.to)}）へ戻ります`)
   }
-  if (hunt.bare || herdNear(ctx, seen)) return null
+  if (!free || hunt.bare || herdNear(ctx, seen)) return null
   level.to = { x: seen.x, y: seen.y, z: seen.z }
   require('./pearl-post').leave(n)
   ctx.log?.(`プレイヤーモード: ${Math.round((now - level.since) / 1000)} 秒のあいだ、同じ高さにエンダーマンが来ません（足 ${text(at)}）。この ${Math.round(SEEN_MS / 60000)} 分でいちばん多く見えた高さ（${text(level.to)}・${Math.abs(seen.y - at.y)} 段${seen.y < at.y ? '下' : '上'}・見えた回数 ${seen.count}/${list.length}）へ${seen.y < at.y ? '下り' : '上り'}ます（この場所で ${moves + 1}/${MOVES} 回目）`)

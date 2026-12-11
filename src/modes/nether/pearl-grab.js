@@ -32,6 +32,7 @@ async function grab (ctx, feet, { health, hitAt = 0, hostiles = [], now = Date.n
   const drop = drops
     .filter(d => !(state[key(d)]?.leftUntil > now))
     .sort((a, b) => far(a.position, feet) - far(b.position, feet))[0]
+  if (drop) require('./warped-forest').seenPearl(ctx, [drop], now)
   if (!drop) return null
   const k = key(drop)
   const keys = Object.keys(state)
