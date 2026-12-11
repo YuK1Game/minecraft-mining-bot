@@ -285,3 +285,14 @@ test('the dig-and-stack way lays floor blocks into water where the floor around 
   assert.equal(route.ok, true, route.code)
   assert.deepEqual(route.steps[0].place, { x: 1, y: 63, z: 0 })
 })
+
+test('a pillar step clears the cell four up from the feet, the pillar\'s headspace (live 2026-12-11 15:24-15:34 JST, 63 refusals at Y87)', () => {
+  const world = flatWorld()
+  // Shaft walls of obsidian round the start; a netherrack ceiling four cells up from the feet.
+  for (let y = 64; y < 72; y++) for (const [x, z] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) world.set(x, y, z, 'obsidian')
+  world.set(0, 67, 0, 'netherrack')
+  const start = { x: 0, y: 64, z: 0 }, target = { x: 0, y: 65, z: 0 }, done = cell => cell.y === 65
+  const route = planBuildRoute({ getBlock: world.getBlock, start, target, done, blocks: 8, pad: 4 })
+  assert.equal(route.ok, true)
+  assert.deepEqual(route.steps.map(step => [step.kind, step.dig.map(cell => [cell.x, cell.y, cell.z])]), [['stack', [[0, 67, 0]]]])
+})

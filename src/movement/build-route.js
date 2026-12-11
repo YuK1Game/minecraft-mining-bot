@@ -244,7 +244,10 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
     // ninety refused pillar steps in four minutes (live 2026-12-01 08:35-08:39 JST).
     // (On the pillar or bridge block the route has just put there itself, the support is that block.)
     if (node.used < blocks && (node.step?.kind === 'stack' || node.step?.kind === 'bridge' || placementSupportOk(getBlock(x, y - 1, z)))) {
-      const dig = through([[x, y + 2, z]])
+      // The pillar's own rule wants four open cells from the feet up (quarry-pillar.js ASCENT_HEADSPACE_BLOCKED): the
+      // jump's head reaches y + 3. With only y + 2 cleared, a netherrack ceiling four up refused every step, the plan
+      // shifted one column and was refused again: 63 refusals at Y87 in ten minutes (live 2026-12-11 15:24-15:34 JST).
+      const dig = through([[x, y + 2, z], [x, y + 3, z]])
       if (dig) offer(node, x, y + 1, z, COST.stack + digCost(dig), { kind: 'stack', dig }, node.used + 1)
     }
   }
