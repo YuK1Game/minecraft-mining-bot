@@ -68,7 +68,7 @@ function mineCandidates (ctx) {
   return out
 }
 
-function storedTargets (ctx, name) {
+function storedTargets (ctx, name, want = 0) {
   const seen = ctx.shared?.playerChestMemory?.seen
   if (!seen) return []
   try { ctx.shared.playerChestMemory.ensure?.() } catch { /* read back on the next look */ }
@@ -89,7 +89,11 @@ function storedTargets (ctx, name) {
       if (stored > 0) out.push({ mine, isBranch, layer: room.layer, stored, distance, inside })
     }
   }
-  return out.sort((a, b) => Number(b.inside) - Number(a.inside) || Number(b.isBranch) - Number(a.isBranch) || a.distance - b.distance || b.stored - a.stored)
+  // A room that alone holds what is missing goes before nearer ones that do not: for 7 diamonds the old mine's upper
+  // room with 1 was walked to first, its entrance refused after three minutes, and the room with 7 came after (live
+  // 2026-12-11 12:07:39-12:11:05 JST, (15358, 11501) MINE_ENTRY_UNREACHABLE, then (15337, 11466)).
+  const covers = entry => Number(want > 0 && entry.stored >= want)
+  return out.sort((a, b) => Number(b.inside) - Number(a.inside) || covers(b) - covers(a) || Number(b.isBranch) - Number(a.isBranch) || a.distance - b.distance || b.stored - a.stored)
 }
 
 const fetchKey = (ctx, targetMine, name, layer) =>
@@ -200,7 +204,7 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
     trip = null
     if (countOf(ctx, name) >= target) return null
   }
-  const candidates = storedTargets(ctx, name)
+  const candidates = storedTargets(ctx, name, target - countOf(ctx, name))
   const found = candidates.find(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer), entry.layer) && !shaftWaits(ctx, entry.mine))
   if (!found) return null
   const { mine: targetMine, isBranch, layer } = found
