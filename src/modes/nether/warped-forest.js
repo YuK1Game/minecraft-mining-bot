@@ -414,11 +414,12 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   // 4.46 in 6.6 s, dead 25 s after arriving). Back to where a hole served, else wait for the fight to come to the Bot.
   if (frail) {
     const home = spot ?? hunt.arrived.cell
+    const why = hunt.bare ? '防具が少ないため' : `体力が ${Math.round(Number(ctx.runtime.raw?.()?.health) * 10) / 10} と少ないため`
     if (Math.hypot(at.x - home.x, at.y - home.y, at.z - home.z) > HOME_M) {
       const hop = await require('./place-approach').approach(ctx, at, home, { name: '横穴を掘れる所', alive: () => live(ctx), now: now(), upTo: 2 })
-      if (hop !== null) return pending(`防具が少ないため開けた所では誘わず、横穴を掘れる所（${home.x}, ${home.y}, ${home.z}）へ戻ります`)
+      if (hop !== null) return pending(`${why}開けた所では誘わず、横穴を掘れる所（${home.x}, ${home.y}, ${home.z}）へ戻ります`)
     }
-    return pending('防具が少ないため開けた所では誘わず、エンダーマンが近くに来るのを待ちます')
+    return pending(`${why}開けた所では誘わず、エンダーマンが近くに来るのを待ちます`)
   }
   // In the open, as before. The swing is refused while the fight itself holds the sword, or at ten health and under.
   let lured = null
