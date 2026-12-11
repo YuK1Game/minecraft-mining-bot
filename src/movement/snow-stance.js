@@ -22,12 +22,14 @@ const deepSnow = block => block?.known === true && bare(block.name) === 'snow_la
 function snowStance (getBlock, feetY, x, z) {
   if (!Number.isFinite(feetY)) return null
   const floor = Math.floor(feetY + 1e-3), rise = feetY - floor
-  if (!(rise > 1e-3 && rise <= MAX_RISE)) return null
+  if (!(rise >= 0 && rise <= MAX_RISE)) return null
   const bx = Math.floor(x), bz = Math.floor(z)
   const cell = getBlock(bx, floor, bz), under = getBlock(bx, floor - 1, bz)
   if (cell?.known !== true || bare(cell.name) !== 'snow_layer') return null
   const h = snowHeight(cell)
-  if (h != null ? Math.abs(rise - h / 8) > TOP_EPS : rise > 0.25 + 1e-3) return null
+  // On the snow's top, or sunk into it (snow kept falling round a standing Bot: feet 64.0 in a height-4 cell, live
+  // 2026-12-12 02:38 JST by (16771, 64, 12741)): either way the snow is dug before a plan is made from there.
+  if (h != null ? !(h > 0 && rise <= h / 8 + TOP_EPS) : !(rise > 1e-3 && rise <= 0.25 + 1e-3)) return null
   if (under?.known !== true || under.boundingBox !== 'block') return null
   return floor
 }

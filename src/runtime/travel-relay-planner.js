@@ -26,10 +26,11 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
     if (rt.disposed || rt.disposing || readLife() !== life || rt.host.world !== world || world.getBlock !== reader || rt.movement !== movement || context(rt.working()) !== origin) {
       throw Object.assign(new Error('移動の開始状態が変わったため、中継点を計画し直します。'), { code: 'NAVIGATION_CONTEXT_CHANGED' })
     }
-    if (currentTerrain && !currentTerrain()) throw Object.assign(new Error('参照した地形が更新されたため、中継点を計画し直します。'), { code: 'COARSE_ROUTE_STALE' })
+    if (currentTerrain && !currentTerrain()) { rt.require('./travel/stale-lenience').noteStale(rt.host.shared); throw Object.assign(new Error('参照した地形が更新されたため、中継点を計画し直します。'), { code: 'COARSE_ROUTE_STALE', staleNoted: true }) }
     return true
   }
   const interrupted = error => {
+    if (error?.code === 'COARSE_ROUTE_STALE' && !error.staleNoted) { error.staleNoted = true; rt.require('./travel/stale-lenience').noteStale(rt.host.shared) }
     check()
     if (error?.name === 'AbortError' || ['NAVIGATION_CONTEXT_CHANGED', 'NAVIGATION_TERRAIN_CHANGED', 'COARSE_ROUTE_STALE', 'COARSE_ROUTE_CANCELLED'].includes(error?.code)) throw error
   }
@@ -92,8 +93,9 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
     const planRoute = (extra = {}) => {
       check()
       const bad = rt.host.shared.longTravelBadCells ??= new Set(), costPolicy = buildCostPolicy(bad)
-      const terrainObserver = world.observeTerrain?.(), revision = world.revision?.()
-      currentTerrain = () => terrainObserver ? terrainObserver.current() : revision == null || revision === world.revision?.()
+      const loose = rt.require('./travel/stale-lenience').lenient(rt.host.shared)
+      const terrainObserver = loose ? null : world.observeTerrain?.(), revision = loose ? null : world.revision?.()
+      currentTerrain = loose ? null : () => terrainObserver ? terrainObserver.current() : revision == null || revision === world.revision?.()
       return rt.require('./travel/coarse-route').planCoarseRouteAsync({
         getBlock: (x, y, z) => houseOverlay(world.getBlock(x, y, z), x, y, z), start: feet, goal: destination,
         maxNodes: 200000, maxMs: 6000, allowDig: true, maxDrop: 1, surfaceOnly: true, advanceM: rt.require('./travel/advance-mark').advanceFor(rt.host.shared, feet, destination),

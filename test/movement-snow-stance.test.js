@@ -26,8 +26,9 @@ test('snow of height 1 or more is deep; height 0 has no collision', () => {
 
 test('anything else is not a snow stance', () => {
   const get = world({ '0,64,0': grass, '0,65,0': snow, '1,65,1': snow, '2,64,2': grass })
-  assert.equal(snowStance(get, 65, 0.5, 0.5), null, 'whole height')
-  assert.equal(snowStance(get, 65.5, 0.5, 0.5), null, 'a half height is a slab, not snow')
+  assert.equal(snowStance(get, 65, 0.5, 0.5), 65, 'sunk into height-1 snow at the floor')
+  assert.equal(snowStance(world({ '0,64,0': grass, '0,65,0': snowOf(0) }), 65, 0.5, 0.5), null, 'height 0 snow has no body')
+  assert.equal(snowStance(get, 65.5, 0.5, 0.5), null, 'above the top of height-1 snow')
   assert.equal(snowStance(get, 65.125, 1.5, 1.5), null, 'nothing solid under the snow')
   assert.equal(snowStance(get, 65.125, 2.5, 2.5), null, 'no snow in the cell: airborne')
   assert.equal(snowStance(world({ '0,64,0': grass, '0,65,0': { ...snow, known: false } }), 65.125, 0.5, 0.5), null, 'unreceived')
