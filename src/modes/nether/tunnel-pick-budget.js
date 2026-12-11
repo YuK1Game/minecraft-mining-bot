@@ -104,25 +104,10 @@ function usesOf (item) {
 const carriedUses = items => (items ?? []).reduce((sum, item) => sum + usesOf(item), 0)
 
 // What the chests remembered by player-chest-index.js hold of `name`, all of them; with `home`, the home's chests
-// only (the ones the supplies take from at once, dragon-stored-items.js).
-function banked (shared, name, { home = false } = {}) {
-  const full = 'minecraft:' + name
-  const origin = home ? shared?.playerHouse?.origin ?? null : null
-  let total = 0
-  // A large chest is remembered under both its halves with the same slots: counted once. Live 2026-12-11 00:13 JST
-  // the gold for boots read 37 nuggets (6 carried, 15, and 8 twice) where 29 were, so the boots were no longer
-  // waived and the kit set out to mine raw gold for the fourth ingot (gold_ingot 3/4 ← raw_gold ← iron_pickaxe).
-  const counted = []
-  for (const [key, slots] of shared?.playerChestMemory?.seen ?? []) {
-    if (!Array.isArray(slots)) continue
-    const [x, y, z] = String(key).split(',').map(Number)
-    if (origin && !require('../dragon-stored-items').homeChest(origin, { x, y, z })) continue
-    const sign = JSON.stringify(slots.map(slot => slot ? [slot.name, slot.count] : null))
-    if (counted.some(c => c.y === y && Math.abs(c.x - x) + Math.abs(c.z - z) === 1 && c.sign === sign)) continue
-    counted.push({ x, y, z, sign })
-    for (const slot of slots) if (slot?.name === full && slot.count > 0) total += slot.count
-  }
-  return total
+// only (the ones the supplies take from at once, dragon-stored-items.js). One count for every step: stock-count.js
+// (a large chest once: live 2026-12-11 00:13 JST the gold for boots read 37 nuggets where 29 were).
+function banked (shared, name, options = {}) {
+  return require('../stock-count').stored(shared, name, options)
 }
 
 // [item, total wanted] to acquire before the nether, or null when the pickaxes carried cover the tunnel left (or

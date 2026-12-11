@@ -23,7 +23,6 @@
 const { walkableCells } = require('../player-drops')
 const { bedStands } = require('../house/house-spawn')
 const { keepInventoryRule } = require('../keep-inventory')
-const { homeChest } = require('../dragon-stored-items')
 
 const NEAR_M = 16, MIN_M = 5, MAX_M = 12, RISE_M = 8, HOME_M = 48
 const CARRY_MS = 5 * 60000, GAP_MS = 30000, REST_MS = 2 * 60 * 60000, TRIES = 6, TRY_GAP_MS = 10000, SAY_MS = 60000
@@ -57,10 +56,8 @@ function bestWool (ctx) {
     by.set(colour, entry)
   }
   for (const row of bag(ctx)) add(row, true)
-  for (const [id, slots] of ctx.shared?.playerChestMemory?.seen ?? []) {
-    const [x, y, z] = String(id).split(',').map(Number)
-    if (origin && homeChest(origin, { x, y, z })) for (const row of slots ?? []) add(row, false)
-  }
+  // A large chest once (stock-count.js): its two halves are remembered with the same slots.
+  if (origin) for (const chest of require('../stock-count').chests(ctx.shared, { home: true })) for (const row of chest.slots) add(row, false)
   return [...by.values()].sort((a, b) => b.carried - a.carried || b.total - a.total).find(entry => entry.total >= 3) ?? null
 }
 const woolAtHand = ctx => bestWool(ctx)?.total ?? Math.max(0, ...bag(ctx).map(row => WOOL.test(row?.name ?? '') ? row.count : 0))

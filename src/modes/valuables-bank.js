@@ -22,26 +22,22 @@ const HOME_TRY_M = 24
 const full = name => name.startsWith('minecraft:') ? name : 'minecraft:' + name
 const bare = name => String(name).replace(/^minecraft:/, '')
 
-// In the nether the chests of the overworld are not read (player-chest-index.js loads the dimension's own): the count
-// last read on the overworld is kept in the expedition's record (`nether.stashSeen`) and given there. Live 2026-12-11
-// 17:51 JST, after a restart in the nether, the hunt's count fell from 7/14 to 1/14.
+// In the nether the chests of the overworld are not read (player-chest-index.js loads the dimension's own): the home's
+// chests are read from the chest index file there (stock-count.js), and the count last read on the overworld
+// (`nether.stashSeen`) stands when the file cannot be read. Live 2026-12-11 17:51 JST, after a restart in the nether,
+// the hunt's count fell from 7/14 to 1/14; 18:08 JST eight carried and six at home read 8/14.
 function stashed (ctx, name) {
   const item = bare(name)
+  const stock = require('./stock-count')
   let dimension = null
   try { dimension = ctx.runtime?.raw?.()?.dimension ?? null } catch { dimension = null }
   const record = ctx.memory?.nether ?? null
-  if (record && dimension !== 'overworld') {
-    const seen = record.stashSeen?.[item]
-    if (Number.isFinite(seen)) return seen
-    // Never read on the overworld since this rule came: the overworld's records are read from the file once.
-    if (dimension === 'nether') {
-      const filed = fromFile(ctx)
-      if (filed) { record.stashSeen = { ...filed, ...(record.stashSeen ?? {}) }; return record.stashSeen[item] ?? 0 }
-    }
+  if (dimension && dimension !== 'overworld') {
+    if (stock.filedHome(ctx, { now: ctx.now ?? Date.now })) return stock.stored(ctx.shared, item, { home: true, ctx, now: ctx.now ?? Date.now })
+    const seen = record?.stashSeen?.[item]
+    return Number.isFinite(seen) ? seen : 0
   }
-  let count = 0
-  try { ctx.shared?.playerChestMemory?.ensure?.() } catch { /* read on the next look */ }
-  try { count = require('./nether/tunnel-pick-budget').banked(ctx.shared, item, { home: true }) } catch { count = 0 }
+  const count = stock.stored(ctx.shared, item, { home: true })
   // Kept only once the home's chests are in the memory: live 2026-12-11 18:12:54 JST a 0 was kept before they loaded.
   if (record && dimension === 'overworld' && homeKnown(ctx.shared)) (record.stashSeen ??= {})[item] = count
   return count
@@ -59,27 +55,6 @@ function homeKnown (shared) {
   const { homeChest } = require('./dragon-stored-items')
   for (const key of seen.keys?.() ?? []) { const [x, y, z] = String(key).split(',').map(Number); if (homeChest(origin, { x, y, z })) return true }
   return false
-}
-
-// The home chests of the overworld as the chest index keeps them (player-chest-index.js, `.local/chest-index`):
-// → { item: count } for VALUABLES, or null when the file or the home is not known. Live 2026-12-11 18:08 JST the Bot
-// held eight pearls in the nether with six at home and counted 8/14.
-function fromFile (ctx) {
-  try {
-    const realm = ctx.runtime?.raw?.()?.realm?.id
-    const origin = ctx.shared?.playerHouse?.origin
-    if (realm == null || !origin) return null
-    const path = require('path'), fs = require('fs')
-    const file = require('./player-chest-index').indexFile(path.join(__dirname, '..', '..'), String(realm))
-    const data = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
-    const { homeChest } = require('./dragon-stored-items')
-    const out = Object.fromEntries(VALUABLES.map(name => [name, 0]))
-    for (const chest of Object.values(data?.chests ?? {})) {
-      if (chest?.dimension !== 'overworld' || !chest.position || !homeChest(origin, chest.position)) continue
-      for (const name of VALUABLES) out[name] += Number(chest.items?.[full(name)]) || 0
-    }
-    return out
-  } catch { return null }
 }
 
 // What the chest at `pos` holds of `name`, as last received (0 when never opened: the bank reads it when it opens).

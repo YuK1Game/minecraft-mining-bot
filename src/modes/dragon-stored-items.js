@@ -28,7 +28,7 @@ const REST_MS = 10 * 60000, WALK_MS = 4 * 60000, LOOKS = 4
 const SKIPPED = new Set(['water_bucket'])
 
 // A chest of the home: the ones the supplies take from over the house's own way (HOME_M of its origin, on its floors).
-const homeChest = (origin, pos) => !!origin && !!pos && Math.hypot(pos.x - origin.x - 3, pos.z - origin.z - 3) <= HOME_M && Math.abs(pos.y - origin.y) <= 8
+const { homeChest } = require('./stock-count')
 
 function storedItems (shared, name, feet, missing = 1, { inMine = false, maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false } = {}) {
   const memory = shared?.playerChestMemory, item = bare(name)

@@ -25,8 +25,8 @@ const PLANKS = /^minecraft:[a-z_]+_planks$/
 // read with 52 logs a week before, at Y32 behind a shaft that was given up, and counted they kept the reserve full
 // while the Bot had no log to make a stick of (chest record of 2026-12-02 01:38 JST, (15279, 32, 11552)).
 function woodAtHand (items, chests, origin = null) {
-  const { homeChest } = require('./dragon-stored-items')
-  const counted = key => { if (!origin) return true; const [x, y, z] = String(key).split(',').map(Number); return homeChest(origin, { x, y, z }) }
+  // A large chest once (stock-count.js `chests`): its two halves are remembered with the same slots.
+  const { chests: listed } = require('./stock-count')
   let logs = 0, planks = 0
   const add = slot => {
     if (!(slot?.count > 0)) return
@@ -34,7 +34,7 @@ function woodAtHand (items, chests, origin = null) {
     else if (PLANKS.test(slot.name ?? '')) planks += slot.count
   }
   for (const item of items ?? []) add(item)
-  for (const [key, slots] of chests ?? []) if (Array.isArray(slots) && counted(key)) for (const slot of slots) add(slot)
+  for (const chest of listed({ playerHouse: origin ? { origin } : null, playerChestMemory: { seen: chests } }, { home: !!origin })) for (const slot of chest.slots) add(slot)
   return logs + Math.floor(planks / 4)
 }
 
