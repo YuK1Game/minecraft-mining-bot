@@ -96,7 +96,7 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
       currentTerrain = () => terrainObserver ? terrainObserver.current() : revision == null || revision === world.revision?.()
       return rt.require('./travel/coarse-route').planCoarseRouteAsync({
         getBlock: (x, y, z) => houseOverlay(world.getBlock(x, y, z), x, y, z), start: feet, goal: destination,
-        maxNodes: 200000, maxMs: 6000, allowDig: true, maxDrop: 1, surfaceOnly: true, advanceM: 48,
+        maxNodes: 200000, maxMs: 6000, allowDig: true, maxDrop: 1, surfaceOnly: true, advanceM: rt.require('./travel/advance-mark').advanceFor(rt.host.shared, feet, destination),
         blocked: costPolicy, costPolicy, signal, terrainObserver, cancelled: () => { check(); return false }, ...extra
       })
     }
