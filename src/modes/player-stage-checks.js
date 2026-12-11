@@ -252,7 +252,7 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
   const items = normalizeItems(rawItems)
   const check = (label, done, value) => ({ label, status: done ? 'done' : 'pending', ...(value == null ? {} : { value }) })
   // Stashed in the home's chests before a nether trip (valuables-bank.js): counted with the bag.
-  const kept = name => options.shared ? require('./valuables-bank').stashed({ shared: options.shared }, name) : 0
+  const kept = name => options.shared ? require('./valuables-bank').stashed({ shared: options.shared, memory: { nether } }, name) : 0
 
   switch (stage.id) {
     case 'wood': {

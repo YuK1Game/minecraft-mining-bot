@@ -119,3 +119,17 @@ test('in the skip one more stash is tried when the Bot is at home anyway', async
   assert.equal(await bank.stash(s.ctx, n, chest, { pending, now: 3000, approach }), null)
   assert.equal(n.stashHomeTried, undefined)
 })
+
+test('in the nether the count read last on the overworld is given', () => {
+  const s = scene([['ender_pearl', 1]], [['ender_pearl', 6]])
+  let dimension = 'overworld'
+  s.ctx.runtime.raw = () => ({ dimension })
+  s.ctx.memory = { nether: {} }
+  assert.equal(pearlsHeld(s.ctx), 7)
+  assert.deepEqual(s.ctx.memory.nether.stashSeen, { ender_pearl: 6, ender_eye: 0 })
+  // A restart in the nether: the overworld's chests are not read there.
+  dimension = 'nether'
+  s.seen.clear()
+  assert.equal(pearlsHeld(s.ctx), 7)
+  assert.equal(bank.stashed(s.ctx, 'ender_pearl'), 6)
+})

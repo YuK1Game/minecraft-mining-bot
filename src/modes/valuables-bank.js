@@ -22,8 +22,22 @@ const HOME_TRY_M = 24
 const full = name => name.startsWith('minecraft:') ? name : 'minecraft:' + name
 const bare = name => String(name).replace(/^minecraft:/, '')
 
+// In the nether the chests of the overworld are not read (player-chest-index.js loads the dimension's own): the count
+// last read on the overworld is kept in the expedition's record (`nether.stashSeen`) and given there. Live 2026-12-11
+// 17:51 JST, after a restart in the nether, the hunt's count fell from 7/14 to 1/14.
 function stashed (ctx, name) {
-  try { return require('./nether/tunnel-pick-budget').banked(ctx.shared, bare(name), { home: true }) } catch { return 0 }
+  const item = bare(name)
+  let dimension = null
+  try { dimension = ctx.runtime?.raw?.()?.dimension ?? null } catch { dimension = null }
+  const record = ctx.memory?.nether ?? null
+  if (record && dimension !== 'overworld') {
+    const seen = record.stashSeen?.[item]
+    if (Number.isFinite(seen)) return seen
+  }
+  let count = 0
+  try { count = require('./nether/tunnel-pick-budget').banked(ctx.shared, item, { home: true }) } catch { count = 0 }
+  if (record && dimension === 'overworld') (record.stashSeen ??= {})[item] = count
+  return count
 }
 
 function carried (ctx, name) {
