@@ -444,7 +444,9 @@ function createDragonSupplies (ctx) {
     const inMineNow = mining.enabled(ctx) && insideMine(ctx, branch)
     const takeStored = require('./dragon-stored-items').takeStored
     const nearOnly = require('./craft-at-hand').madeFromBag(name, target - held(name), held, { away: runtime.raw()?.dimension === 'overworld' && require('./field-kitchen').away(ctx.getFeet?.(), ctx.shared.playerHouse?.origin) })
-    const stocked = await takeStored(ctx, name, target, { held, bank, takeAny, pending, inMine: inMineNow, nearOnly })
+    // Wool is kept by colour: the colour one chest can give is asked for (wool-stock.js).
+    const stockName = name === 'wool' ? require('./wool-stock').woolColour(ctx.shared, ctx.getFeet?.(), target, rows()) ?? name : name
+    const stocked = await takeStored(ctx, stockName, target, { held, bank, takeAny, pending, inMine: inMineNow, nearOnly })
     if (stocked) return stocked
     // Gold ingots from nuggets, carried or banked, before any gold is mined (gold-nuggets.js).
     if (name === 'gold_ingot') {
