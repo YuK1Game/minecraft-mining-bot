@@ -11,6 +11,7 @@ const portal = block => block?.known === true && /^minecraft:(?:nether_)?portal$
 const air = block => block?.known === true && /^minecraft:(?:air|cave_air|void_air)$/.test(block.name) && !block.extra?.length
 const floor = block => block?.known === true && block.boundingBox === 'block' && !block.extra?.length && !/lava|fire|magma|cactus|leaves|fence|wall|slab|stairs|chest|bed$/.test(block.name)
 const cell = p => ({ x: Math.floor(p.x), y: Math.floor(p.y + 0.001), z: Math.floor(p.z) })
+const GATE_WAIT_MS = 30000
 const center = p => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 })
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const pending = (reason, result = null) => result ? { done: false, reason, result } : { done: false, reason }
@@ -180,6 +181,20 @@ async function useGate (ctx, gate, destination) {
     const now = cell(ctx.getFeet())
     if (!walked && !portal(ctx.getBlock(now.x, now.y, now.z)) && live(ctx)) await climbToGate(ctx, gate)
   }
+  // Standing in the gate with no change of dimension for GATE_WAIT_MS: a step out and back in (standstill-aside.js) is
+  // asked now, not at the standstill watch's 120 s. The Bot stood in the overworld gate 2 min 10 s, and the change came
+  // 4 s after the watch's step aside at 120 s (live 2026-12-11 14:35:45-14:37:55 JST, (15464, 72, 11654)).
+  const shared = ctx.shared
+  if (shared && portal(ctx.getBlock(cell(ctx.getFeet()).x, cell(ctx.getFeet()).y, cell(ctx.getFeet()).z))) {
+    const now = (ctx.now ?? Date.now)(), key = `${destination}:${gate.x},${gate.y},${gate.z}`
+    const wait = shared.gateWait?.key === key && now - shared.gateWait.seen < 10000 ? shared.gateWait : { key, since: now }
+    shared.gateWait = { ...wait, seen: now }
+    if (now - wait.since >= GATE_WAIT_MS) {
+      delete shared.gateWait
+      require('./standstill-aside').request(shared, { reason: 'gate', now: () => now })
+      ctx.log?.(`プレイヤーモード: ゲートの中で ${Math.round((now - wait.since) / 1000)} 秒たっても次元が変わらないため、一度外へ出て入り直します`)
+    }
+  } else if (shared) delete shared.gateWait
   return pending(destination === 'nether' ? 'ゲート内でネザーへの次元変更を待っています' : 'ゲート内で地上への次元変更を待っています')
 }
 
