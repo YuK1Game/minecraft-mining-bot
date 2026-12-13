@@ -24,6 +24,14 @@ test('snow of height 1 or more is deep; height 0 has no collision', () => {
   assert.equal(deepSnow(grass), false)
 })
 
+// Live 2026-12-12 02:55 JST: centre over air on dirt, the body's edge on height-1 snow, feet 71.125.
+test('the body edge on a snow cell beside an open one is a snow stance', () => {
+  const dirt = { name: 'minecraft:dirt', known: true, boundingBox: 'block' }
+  const get = world({ '16894,70,12924': dirt, '16894,70,12925': dirt, '16894,71,12925': snow })
+  assert.equal(snowStance(get, 71.125, 16894.49, 12924.97), 71)
+  assert.equal(snowStance(get, 71.125, 16894.49, 12924.5), null, 'the body clear of the snow cell')
+})
+
 test('anything else is not a snow stance', () => {
   const get = world({ '0,64,0': grass, '0,65,0': snow, '1,65,1': snow, '2,64,2': grass })
   assert.equal(snowStance(get, 65, 0.5, 0.5), 65, 'sunk into height-1 snow at the floor')
