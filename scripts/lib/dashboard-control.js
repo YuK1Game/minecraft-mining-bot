@@ -5,7 +5,7 @@ const net = require('node:net')
 const path = require('node:path')
 const { fork } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
-const { CHANNEL, realmId, publicRealms } = require('../../src/host/dashboard-session')
+const { CHANNEL, QUARRY_COMPLETE_EXIT, realmId, publicRealms } = require('../../src/host/dashboard-session')
 const failure = (code, message, status = 409) => Object.assign(new Error(message), { code, status })
 const profileName = value => {
   if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value)) throw failure('INVALID_PROFILE', 'プロフィールは半角英数字・ハイフン・アンダースコアで指定してください。', 400)
@@ -56,10 +56,8 @@ function createDashboardManager ({ workspaceRoot, apiPort, defaultProfile = 'mai
   if (!Number.isSafeInteger(apiPort) || apiPort < 1 || apiPort > 65535 || apiPort === 3001) throw new Error('Bot APIポートを管理画面と異なる1〜65535で指定してください。')
   let child = null, childId = null, profile = defaultProfile, phase = 'offline', auth = null, realms = [], message = null
   let launching = false, closing = null, stopped = false, observing = null
-  // Automatic reconnect (2026-11-13), like keep-alive: only after an unexpected
-  // exit (nonzero) of a bot that was connecting or connected to a world, with
-  // exponential backoff and at most reconnectLimit restarts in reconnectWindowMs.
-  // A disconnect or stop from the dashboard, or a clean exit, never reconnects.
+  // Even a zero exit can mean a lost connection. Owner stops and completed
+  // quarry logouts are terminal; unexpected exits have bounded backoff.
   let lastRealm = null, reconnectTimer = null, reconnectAt = null, reconnectTimes = [], reconnectStreak = 0, autoConnect = null, restoreNext = false, joinedAt = null
   const reconnectState = () => lastRealm && (reconnectTimer || autoConnect) ? { pending: true, attempt: reconnectTimes.length, max: reconnectLimit, nextAt: reconnectAt } : null
   function cancelReconnect (forget = false) { clearTimer(reconnectTimer); reconnectTimer = null; reconnectAt = null; autoConnect = null; restoreNext = false; if (forget) { lastRealm = null; reconnectStreak = 0 } }
@@ -79,14 +77,49 @@ function createDashboardManager ({ workspaceRoot, apiPort, defaultProfile = 'mai
     }, delay)
     reconnectTimer?.unref?.()
   }
-  const publicState = live => ({ processId: childId, managed: !!child, phase: live?.phase || phase, profile, auth: auth && auth.expiresAt > now() ? auth : null, realms,
+  let connecting = null
+  function clearAttempt () {
+    if (connecting) clearTimer(connecting.timer)
+    connecting = null
+  }
+  function refuseAttempt (attempt, reason) {
+    if (connecting !== attempt || child !== attempt.owner) return
+    clearAttempt()
+    cancelReconnect(true)
+    phase = 'selecting_realm'; message = reason
+  }
+  function join (target, automatic = false) {
+    const attempt = connecting = { owner: child, id: randomUUID(), target }
+    phase = 'connecting'; message = null; lastRealm = target; joinedAt = now()
+    attempt.timer = setTimer(() => {
+      if (connecting !== attempt || child !== attempt.owner) return
+      // No receipt is not a refusal. Never send a second join until a fresh
+      // selection list proves the child is still waiting for a choice.
+      phase = 'connect_unconfirmed'
+      message = '接続指示の受領を確認できません。一覧が戻らない場合は切断してからやり直してください。'
+      try { send({ type: 'refresh', requestId: attempt.id }) } catch {}
+    }, 10000)
+    attempt.timer?.unref?.()
+    const failed = () => refuseAttempt(attempt, '接続指示を送信できませんでした。ワールドを選び直してください。')
+    try {
+      if (!child.connected) return failed()
+      child.send({ channel: CHANNEL, type: 'connect', realmId: target, requestId: attempt.id, automatic }, err => { if (err) failed() })
+    } catch { failed() }
+  }
+  const publicState = live => ({ processId: childId, managed: !!child, phase: connecting && !live?.realm ? phase : live?.phase || phase, profile, auth: auth && auth.expiresAt > now() ? auth : null, realms,
     message, live: live ?? null, canLaunch: !child && !launching && !live, reconnect: reconnectState() })
   const LATE_MS = 15000
   let lastLive = null, lastLiveAt = 0
   function snapshot () {
     if (observing) return observing
     const shown = live => { const s = publicState(live); if (live.realm) { s.auth = null; s.realms = [] } return s }
-    const task = requestBot({ apiPort }).then(live => { lastLive = live; lastLiveAt = now(); return shown(live) }, err => {
+    const attempt = connecting
+    const task = requestBot({ apiPort }).then(live => {
+      if (attempt && connecting === attempt && live.realm?.id === attempt.target && live.profile === profile) {
+        clearAttempt(); phase = 'connecting'; message = null; realms = []
+      }
+      lastLive = live; lastLiveAt = now(); return shown(live)
+    }, err => {
       // One status answer that is late (the Bot's own work held its loop for a second, or it is restarting) is not an
       // old Bot: it was shown as 「Botの操作APIが利用できません。旧版のBotは更新・再起動してください。」 and the whole panel
       // went offline for that look (user 2026-11-30 23:35 JST: 「たびたび…エラー出るのなに？」). The last received state
@@ -101,7 +134,10 @@ function createDashboardManager ({ workspaceRoot, apiPort, defaultProfile = 'mai
   }
   function send (data) {
     if (!child?.connected) throw failure('NOT_CONNECTED', '管理プロセスが終了しています。')
-    child.send({ channel: CHANNEL, ...data }, err => { if (err) message = 'Botへの操作送信に失敗しました。状態を確認してください。' })
+    const owner = child
+    owner.send({ channel: CHANNEL, ...data }, err => {
+      if (err && child === owner && (!data.requestId || connecting?.id === data.requestId)) message = 'Botへの操作送信に失敗しました。状態を確認してください。'
+    })
   }
   async function list (input) {
     inputKeys(input, ['profile'])
@@ -109,9 +145,10 @@ function createDashboardManager ({ workspaceRoot, apiPort, defaultProfile = 'mai
     if (stopped || launching || closing) throw failure('CONTROL_BUSY', '起動・停止処理中です。')
     // A manual launch takes over from a pending automatic reconnect.
     const automatic = autoConnect != null && restoreNext
-    if (!automatic) cancelReconnect()
+    if (!automatic && !child) cancelReconnect(true)
     if (child) {
       if (selected !== profile) throw failure('PROFILE_BUSY', 'プロフィールを変更する前にBotを切断してください。')
+      if (phase === 'connect_unconfirmed' && connecting) { send({ type: 'refresh', requestId: connecting.id }); return publicState() }
       if (phase === 'selecting_realm') { send({ type: 'refresh' }); return publicState() }
       if (['starting', 'authenticating'].includes(phase)) return publicState()
       throw failure('ALREADY_RUNNING', '接続中です。ワールドを変更する前に切断してください。')
@@ -130,23 +167,41 @@ function createDashboardManager ({ workspaceRoot, apiPort, defaultProfile = 'mai
         if (value.type === 'auth' && value.auth && /^[A-Za-z0-9 -]{4,32}$/.test(value.auth.code) && Number.isFinite(value.auth.expiresAt)) {
           phase = 'authenticating'; auth = { code: value.auth.code, url: 'https://www.microsoft.com/link', expiresAt: Math.min(value.auth.expiresAt, now() + 900000) }
         } else if (value.type === 'realms') {
-          phase = 'selecting_realm'; realms = publicRealms(value.realms); auth = null; message = realms.length ? null : '参加可能なRealmがありません。招待とアカウントを確認してください。'
+          let notice = null
+          if (value.requestId && value.requestId !== connecting?.id) return
+          if (connecting) {
+            if (value.requestId !== connecting.id) return
+            refuseAttempt(connecting, '接続指示が届きませんでした。もう一度ワールドを選択してください。')
+            notice = message
+          }
+          phase = 'selecting_realm'; realms = publicRealms(value.realms); auth = null; message = realms.length ? notice : '参加可能なRealmがありません。招待とアカウントを確認してください。'
           // The automatic reconnect joins the same world again, only if it is still listed.
           if (autoConnect) {
             const target = autoConnect; autoConnect = null
-            if (realms.some(r => r.id === target && r.available)) { try { send({ type: 'connect', realmId: target }); phase = 'connecting'; message = null; joinedAt = now() } catch {} } else { message = '再接続先のワールドが一覧にありません。手動で接続してください。'; lastRealm = null }
+            if (realms.some(r => r.id === target && r.available)) join(target, true)
+            else { message = '再接続先のワールドが一覧にありません。手動で接続してください。'; lastRealm = null }
           }
-        } else if (value.type === 'connecting') { phase = 'connecting'; auth = null; realms = [] }
-        else if (value.type === 'error') message = String(value.message ?? 'Botの操作に失敗しました。').slice(0, 300)
+        } else if (value.type === 'connect_refused' && connecting && value.requestId === connecting.id) {
+          refuseAttempt(connecting, 'ワールド一覧の更新後、もう一度接続してください。')
+        } else if (value.type === 'connecting') {
+          if (!connecting || value.requestId !== connecting.id || value.realm?.id !== connecting.target) return
+          clearAttempt(); phase = 'connecting'; auth = null; realms = []; message = null
+        } else if (value.type === 'error') message = String(value.message ?? 'Botの操作に失敗しました。').slice(0, 300)
       })
       spawned.once('error', () => { if (child === spawned) message = 'Botを起動できませんでした。Node.jsと依存パッケージを確認してください。' })
       spawned.once('close', code => {
         if (child !== spawned) return
+        clearAttempt(); lastLive = null
         child = null; childId = null; phase = 'offline'; auth = null; realms = []
+        if (code === QUARRY_COMPLETE_EXIT) {
+          cancelReconnect(true)
+          message = '露天掘りが完了したため、ログアウトしました。'
+          return
+        }
         // Live 2026-11-15 08:29: the server closed the connection and the bot
         // process ended with code 0 (the host never saw the close), so nothing
         // reconnected. Any exit the dashboard did not ask for reconnects, within
-        // the same limits; only a disconnect or stop from the dashboard does not.
+        // the same limits, except an explicitly completed quarry or owner stop.
         if (!closing && !stopped && lastRealm) { autoConnect = null; scheduleReconnect(code ?? 0); return }
         if (code && !closing) message ??= 'Botが終了しました。ターミナルのエラーを確認してください。'
         if (!code) { lastRealm = null; reconnectStreak = 0 }
@@ -158,12 +213,11 @@ function createDashboardManager ({ workspaceRoot, apiPort, defaultProfile = 'mai
     inputKeys(input, ['processId', 'realmId'])
     if (!child || input.processId !== childId || phase !== 'selecting_realm' || closing) throw failure('STALE_PROCESS', 'ワールド一覧を再取得してください。')
     if (!realmId(input.realmId) || !realms.some(r => r.id === input.realmId && r.available)) throw failure('INVALID_REALM', '参加可能なワールドを選択してください。', 400)
-    send({ type: 'connect', realmId: input.realmId }); phase = 'connecting'; message = null
-    lastRealm = input.realmId; joinedAt = now()
+    join(input.realmId)
     return publicState()
   }
   function stopChild () {
-    cancelReconnect(true)
+    clearAttempt(); cancelReconnect(true)
     if (closing) return closing
     if (!child) return Promise.resolve({ disconnected: true })
     const owner = child

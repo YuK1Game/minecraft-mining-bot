@@ -63,3 +63,21 @@ test('dashboard-control-session: only classified Realm errors expose validated H
   }
   assert.ok(!JSON.stringify(f.sent).includes('secret'))
 })
+
+test('a manual selection after an automatic refusal disables restore and echoes the exact receipt', async t => {
+  const channel = new EventEmitter(), sent = []
+  channel.connected = true; channel.send = (m, cb) => { sent.push(m); cb?.() }
+  let manual = 0
+  const session = createDashboardSession({ channel, onManualJoin: () => manual++, getRealms: async () => realms })
+  t.after(() => session.dispose())
+  const selected = session.selectRealm(realms)
+  channel.emit('message', { channel: CHANNEL, type: 'refresh' })
+  channel.emit('message', { channel: CHANNEL, type: 'connect', requestId: 'auto', realmId: '1', automatic: true })
+  assert.deepEqual(sent.at(-1), { channel: CHANNEL, type: 'connect_refused', requestId: 'auto' })
+  await turn()
+  channel.emit('message', { channel: CHANNEL, type: 'connect', requestId: 'retry', realmId: '1', automatic: false })
+  assert.equal((await selected).id, 1)
+  assert.equal(manual, 1)
+  assert.equal(sent.at(-1).requestId, 'retry')
+  assert.equal(sent.at(-1).type, 'connecting')
+})
