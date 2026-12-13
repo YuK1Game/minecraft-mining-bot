@@ -99,3 +99,36 @@ test('review: an old dependency failure cannot hide a current regression behind 
   assert.equal(changed.counts.fail, 1)
   assert.deepEqual(compareReports(baseline, changed).introduced.map(item => item.name), ['keeps value'])
 })
+
+test('review: a missing TAP result is retried once, preserving both reports and requiring all original starts', async t => {
+  const directory = scratch(t)
+  const options = process.env.NODE_OPTIONS
+  t.after(() => { if (options === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = options })
+  // Emit an extra start only on the first runner invocation, like a file
+  // interrupted before its result. The actual test still passes both times.
+  put(directory, 'partial.cjs', `
+    if (process.execArgv.includes('--test')) {
+      const fs = require('node:fs')
+      if (!fs.existsSync('attempts')) process.stdout.write('# Subtest: same name\\n')
+      fs.appendFileSync('attempts', 'x')
+    }
+  `)
+  process.env.NODE_OPTIONS = [options, `--require="${path.join(directory, 'partial.cjs').replaceAll('\\', '/')}"`].filter(Boolean).join(' ')
+  const files = ['test/sample.test.js']
+  const tap = path.join(directory, 'current.tap')
+  put(directory, files[0], "require('node:test')('same name', () => {})")
+  await assert.rejects(runSuite(directory, tap, files), /incomplete.*1 missing result.*same name/)
+  assert.equal(fs.readFileSync(path.join(directory, 'attempts'), 'utf8'), 'xx')
+  assert.equal(fs.readFileSync(tap + '.incomplete', 'utf8').match(/# Subtest: same name/g).length, 2)
+  assert.equal(fs.readFileSync(tap, 'utf8').match(/# Subtest: same name/g).length, 1)
+  fs.unlinkSync(path.join(directory, 'attempts'))
+  put(directory, files[0], `
+    const test = require('node:test')
+    test('same name', () => {})
+    if (require('node:fs').readFileSync('attempts', 'utf8') === 'xx') test('same name', () => {})
+  `)
+  const recovered = await runSuite(directory, path.join(directory, 'recovered.tap'), files)
+  assert.equal(recovered.counts.pass, 2)
+  assert.deepEqual(recovered.unreported, [])
+  assert.equal(fs.readFileSync(path.join(directory, 'attempts'), 'utf8'), 'xx')
+})

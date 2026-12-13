@@ -1,7 +1,7 @@
 'use strict'
 
 // Compare the complete legacy suite at the same Node version/dependencies.
-// Known baseline failures remain visible; this gate rejects *new* failures.
+// Known baseline failures remain visible. Incomplete evidence cannot pass.
 const fs = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
@@ -29,13 +29,18 @@ const BLOCKING_OUTPUT = path.join(__dirname, 'lib', 'blocking-output.js')
 // NODE_OPTIONS reaches the runner and the test file processes it starts.
 const nodeOptions = () => [process.env.NODE_OPTIONS, `--require="${BLOCKING_OUTPUT.split(path.sep).join('/')}"`].filter(Boolean).join(' ')
 async function runSuite (directory, filename, files = []) {
+  // TAP starts carry no file name, so retry exactly this shard/file set.
+  // Keep the first TAP for the existing test-results artifact. No result
+  // from either side (including a confirmation run) may enter the cache or
+  // the comparison while any started test remains unresolved.
   try { return await runSuiteOnce(directory, filename, files) } catch (error) {
-    if (!/Test report is incomplete/.test(String(error?.message))) throw error
-    console.warn(`The report ${path.basename(filename)} has no totals; running that suite once more`)
-    return runSuiteOnce(directory, filename, files)
+    if (error?.code !== 'INCOMPLETE_TAP') throw error
+    console.warn(`${path.basename(filename)}: ${error.message}; running the same tests once more`)
+    await fs.rename(filename, filename + '.incomplete')
+    return runSuiteOnce(directory, filename, files, error.expected)
   }
 }
-async function runSuiteOnce (directory, filename, files = []) {
+async function runSuiteOnce (directory, filename, files = [], expected = []) {
   // Without files Node would look for tests by its own rules; the comparison always names them.
   if (!files.length) throw new Error(`No test files to run in ${directory}`)
   const output = createWriteStream(filename, { flags: 'w' })
@@ -50,8 +55,15 @@ async function runSuiteOnce (directory, filename, files = []) {
   // The suite outgrew the earlier 12-minute cap (2026-11-14): the kill left a
   // report without totals and every run failed as "incomplete". Say so plainly.
   if (expired) throw new Error(`Test suite did not finish within ${SUITE_LIMIT_MS / 60000} minutes (concurrency ${CONCURRENCY}); no comparison was made`)
-  const report = parseTap(await fs.readFile(filename, 'utf8'), { root: directory })
-  if (![0, 1].includes(code) || code !== 0 && report.failures.length === 0) throw new Error(`Test process failed without an attributable test failure (${code})`)
+  if (![0, 1].includes(code)) throw new Error(`Test process failed unexpectedly (${code})`)
+  const report = parseTap(await fs.readFile(filename, 'utf8'), { root: directory, expected })
+  if (report.unreported.length) {
+    const error = new Error(`Test report is incomplete (${path.basename(filename)}): ${report.unreported.length} missing result(s): ${report.unreported.slice(0, 10).join(' | ')}`)
+    error.code = 'INCOMPLETE_TAP'
+    error.expected = [...report.reported, ...report.unreported]
+    throw error
+  }
+  if (code !== 0 && report.failures.length === 0) throw new Error(`Test process failed without an attributable test failure (${code})`)
   return report
 }
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
@@ -64,7 +76,10 @@ async function main () {
   const reports = path.resolve(root, 'test-results')
   await fs.mkdir(reports, { recursive: true })
   // Reports of an earlier comparison are not left beside this one's.
-  for (const name of ['baseline.tap', 'current.tap', 'baseline-rerun.tap', 'current-rerun.tap', 'baseline-alone.tap', 'comparison.json']) await fs.rm(path.join(reports, name), { force: true })
+  for (const name of ['baseline.tap', 'current.tap', 'baseline-rerun.tap', 'current-rerun.tap', 'baseline-alone.tap', 'comparison.json']) {
+    await fs.rm(path.join(reports, name), { force: true })
+    if (name.endsWith('.tap')) await fs.rm(path.join(reports, name + '.incomplete'), { force: true })
+  }
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'minecraft-baseline-'))
   const worktree = path.join(temporary, 'repo')
   let attached = false
@@ -125,7 +140,6 @@ async function main () {
       comparison.introduced = settled.introduced; comparison.failsOnBaseAlone = settled.onBase
       if (settled.onBase.length) console.warn(`${settled.onBase.length} failure(s) are also on the base commit when the file runs alone; they are not counted as new: ${settled.onBase.map(item => `${item.file}: ${item.name}`).join(' | ')}`)
     }
-    if (current.unreported.length) console.warn(`Current run recorded no result for ${current.unreported.length} started test(s); a failure among them would not be seen: ${current.unreported.slice(0, 10).join(' | ')}`)
     await fs.writeFile(path.join(reports, 'comparison.json'), JSON.stringify(comparison, null, 2) + '\n')
     console.log(JSON.stringify(comparison, null, 2))
     if (baseline.failures.length) console.warn(`Known baseline failures: ${baseline.failures.length}. A green regression comparison is NOT a fully passing legacy suite.`)
