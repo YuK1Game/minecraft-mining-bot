@@ -543,7 +543,7 @@ async function main () {
     // The one life counter: every death seen on this connection (src/life-identity.js).
     getLife: () => { const life = lifecycle?.stats(); return life ? { connectionId: state.connectionId, deathId: life.deathId, dead: life.dead === true } : null },
     commitSelection, setPrediction, allocate, log, onEmergency: onlineEmergency,
-    disconnectOnCompletedQuarry: () => stop(0),
+    disconnectOnCompletedQuarry: () => stop(managed ? require('./dashboard-session').QUARRY_COMPLETE_EXIT : 0),
     registerPacketEvents: packetEvents.registerPacketEvents,
     setEquipmentPrediction: slot => { shared.equipment = { slot, requestedAt: new Date().toISOString() } },
     setCapabilities: values => { Object.assign(state.capabilities, values) }, noteProgress: progress => { shared.lastProgress = progress }
@@ -565,6 +565,9 @@ async function main () {
       }
     })
     if (managed) dashboardSession = require('./dashboard-session').createDashboardSession({
+      // A rejected automatic join may leave this child waiting for a manual
+      // choice. Its launch-time restore permission must not follow that choice.
+      onManualJoin: () => { shared.quarryRestoreDisabled = true; shared.quarryRestoreAfterReconnect = false },
       onStop: async () => { try { await current()?.operations.quarry?.pause() } finally { stop() } },
       getRealms: () => RealmAPI.from(authflow, 'bedrock', { minecraftVersion: version }).getRealms()
     })

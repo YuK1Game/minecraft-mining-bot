@@ -3,6 +3,10 @@
 // IPC only: stdout is never parsed for account information or commands.
 const { displayText } = require('./realms')
 const CHANNEL = 'minecraft-dashboard-v1'
+// Reserved for the dashboard-owned fork. A normal transport close can also
+// exit with 0; the close event itself reliably carries this terminal intent
+// even if an IPC message would be lost during shutdown.
+const QUARRY_COMPLETE_EXIT = 73
 const realmId = value => typeof value === 'string' && /^[1-9]\d{0,15}$/.test(value) && Number.isSafeInteger(Number(value))
 function publicRealms (realms) {
   if (!Array.isArray(realms)) throw new Error('Realm一覧を取得できませんでした。')
@@ -19,7 +23,7 @@ function connectionFailure (error) {
   if (error?.code === 'REALM_JOIN_FAILED' && Number.isInteger(error.statusCode) && error.statusCode >= 400 && error.statusCode <= 599) return `Realmsの参加先取得に失敗しました（HTTP ${error.statusCode}）。`
   return 'Botの接続処理に失敗しました。ターミナルのエラーを確認してください。'
 }
-function createDashboardSession ({ channel = process, onStop, getRealms, selectionTimeoutMs = 900000 }) {
+function createDashboardSession ({ channel = process, onStop, getRealms, onManualJoin = () => {}, selectionTimeoutMs = 900000 }) {
   let selection = null, stopped = false, refreshing = false
   const send = payload => { if (!stopped && channel.connected && typeof channel.send === 'function') { try { channel.send({ channel: CHANNEL, ...payload }, () => {}) } catch {} } }
   const stop = () => {
@@ -28,7 +32,7 @@ function createDashboardSession ({ channel = process, onStop, getRealms, selecti
     if (selection) { clearTimeout(selection.timer); selection.reject(Object.assign(new Error('ワールド選択を中止しました。'), { code: 'CANCELLED' })); selection = null }
     void Promise.resolve().then(onStop).catch(() => {})
   }
-  const publish = () => send({ type: 'realms', realms: publicRealms(selection.realms) })
+  const publish = requestId => send({ type: 'realms', realms: publicRealms(selection.realms), requestId })
   async function receive (message) {
     if (stopped || message?.channel !== CHANNEL) return
     if (message.type === 'stop') { stop(); return }
@@ -38,13 +42,16 @@ function createDashboardSession ({ channel = process, onStop, getRealms, selecti
       refreshing = true
       try {
         const realms = await getRealms()
-        if (selection === owner && !stopped) { owner.realms = realms; publish() }
-      } catch { if (selection === owner && !stopped) { publish(); send({ type: 'error', message: 'ワールド一覧を更新できませんでした。切断して認証からやり直してください。' }) } } finally { refreshing = false }
-    } else if (message.type === 'connect' && !refreshing) {
+        if (selection === owner && !stopped) { owner.realms = realms; publish(message.requestId) }
+      } catch { if (selection === owner && !stopped) { publish(message.requestId); send({ type: 'error', message: 'ワールド一覧を更新できませんでした。切断して認証からやり直してください。' }) } } finally { refreshing = false }
+    } else if (message.type === 'connect') {
+      const requestId = message.requestId
+      if (refreshing) { send({ type: 'connect_refused', requestId }); return }
       const realm = realmId(message.realmId) && selection.realms.find(r => String(r.id) === message.realmId)
-      if (!realm || realm.expired || realm.state !== 'OPEN') { publish(); send({ type: 'error', message: '参加可能なワールドを一覧から選択してください。' }); return }
+      if (!realm || realm.expired || realm.state !== 'OPEN') { publish(requestId); send({ type: 'error', message: '参加可能なワールドを一覧から選択してください。' }); return }
+      if (message.automatic !== true) onManualJoin()
       const owner = selection; selection = null; clearTimeout(owner.timer)
-      send({ type: 'connecting', realm: publicRealms([realm])[0] })
+      send({ type: 'connecting', requestId, realm: publicRealms([realm])[0] })
       owner.resolve(realm)
     }
   }
@@ -60,4 +67,4 @@ function createDashboardSession ({ channel = process, onStop, getRealms, selecti
   return { selectRealm, auth: data => send({ type: 'auth', auth: publicAuth(data) }), failed: error => send({ type: 'error', message: connectionFailure(error) }),
     dispose: () => { stopped = true; if (selection) { clearTimeout(selection.timer); selection.reject(Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' })); selection = null } channel.off('message', listener); channel.off('disconnect', stop) } }
 }
-module.exports = { CHANNEL, realmId, publicRealms, publicAuth, createDashboardSession }
+module.exports = { CHANNEL, QUARRY_COMPLETE_EXIT, realmId, publicRealms, publicAuth, createDashboardSession }
