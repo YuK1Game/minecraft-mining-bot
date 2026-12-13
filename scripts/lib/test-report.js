@@ -21,12 +21,31 @@ function normalize (text, root) {
   if (windows && /^(?:test|src|scripts)\//.test(value)) value = value.replace(/\/+/g, '/')
   return value
 }
-function parseTap (text, { root = '' } = {}) {
+function parseTap (text, { root = '', expected = [] } = {}) {
   const lines = text.split(/\r?\n/), failures = []
+  // A test file whose process ends early can leave starts with no results.
+  // Node's TAP reporter nests children by four spaces. Track the parent path
+  // so a sibling suite's identically named child cannot fill that gap.
+  const started = new Map(), reported = new Map(), parents = []
+  const bump = (map, name) => map.set(name, (map.get(name) ?? 0) + 1)
   for (let index = 0; index < lines.length; index++) {
-    const match = /^(\s*)not ok \d+ - (.*)$/.exec(lines[index])
-    if (!match || / # (?:SKIP|TODO)\b/.test(match[2])) continue
-    const indent = match[1].length
+    const line = lines[index]
+    const begin = /^((?:    )*)# Subtest: (.*)$/.exec(line)
+    const result = begin ? null : /^((?:    )*)(ok|not ok) \d+ - (.*?)( # (?:SKIP|TODO)\b.*)?$/.exec(line)
+    if (!begin && !result) continue
+    const indent = (begin ?? result)[1].length
+    const depth = indent / 4
+    if (depth > parents.length) continue // e.g. a TAP excerpt in YAML diagnostics
+    parents.length = depth
+    const label = normalize(begin ? begin[2] : result[3], root)
+    const name = depth ? JSON.stringify([...parents, label]) : label
+    if (begin) {
+      bump(started, name)
+      parents.push(label)
+      continue
+    }
+    bump(reported, name)
+    if (result[2] !== 'not ok' || result[4]) continue
     const detail = []
     for (let next = index + 1; next < lines.length; next++) {
       if (new RegExp(`^\\s{0,${indent}}(?:ok |not ok |# Subtest:|1\\.\\.)`).test(lines[next])) break
@@ -40,27 +59,30 @@ function parseTap (text, { root = '' } = {}) {
       if (value.startsWith('"') && value.endsWith('"')) { try { value = JSON.parse(value) } catch {} }
       return normalize(value, root)
     }
-    const name = normalize(match[2], root)
     const file = (field('location').replace(/:\d+(?::\d+)?$/, '') || (/^test\/.+\.[cm]?js$/.test(name) ? name : 'unknown'))
     const failureType = field('failureType'), code = field('code')
     failures.push({ name, file, failureType, code, key: JSON.stringify([file, name, failureType, code]) })
   }
-  // A test file whose process ends early leaves tests that started ("# Subtest")
-  // without any result line. They are neither passes nor failures of this run.
-  const started = new Map(), reported = new Map()
-  const bump = (map, name) => map.set(name, (map.get(name) ?? 0) + 1)
-  for (const line of lines) {
-    const begin = /^# Subtest: (.*)$/.exec(line), result = begin ? null : /^(?:not ok|ok) \d+ - (.*?)(?: # (?:SKIP|TODO)\b.*)?$/.exec(line)
-    if (begin) bump(started, normalize(begin[1], root)); else if (result) bump(reported, normalize(result[1], root))
+  // A retry cannot pass by omitting the original test altogether. Keep the
+  // multiplicity too: one result cannot settle two starts with the same name.
+  const required = new Map()
+  for (const name of expected) bump(required, name)
+  for (const [name, count] of started) required.set(name, Math.max(count, required.get(name) ?? 0))
+  const unreported = []
+  for (const [name, count] of required) {
+    for (let n = reported.get(name) ?? 0; n < count; n++) unreported.push(name)
   }
-  const unreported = [...started].filter(([name, count]) => count > (reported.get(name) ?? 0)).map(([name]) => name)
   const counts = {}
   for (const line of lines) {
     const match = /^# (tests|pass|fail|cancelled|skipped|todo) (\d+)\s*$/.exec(line)
     if (match) counts[match[1]] = Number(match[2])
   }
-  if (!Number.isSafeInteger(counts.tests) || !Number.isSafeInteger(counts.fail) || !Number.isSafeInteger(counts.pass) || !/^1\.\.\d+\s*$/m.test(text)) throw new Error('Test report is incomplete; baseline comparison is not valid')
-  return { counts, failures, unreported, reported: [...reported.keys()] }
+  if (!Number.isSafeInteger(counts.tests) || !Number.isSafeInteger(counts.fail) || !Number.isSafeInteger(counts.pass) || !/^1\.\.\d+\s*$/m.test(text)) {
+    throw Object.assign(new Error('Test report is incomplete; baseline comparison is not valid'), {
+      code: 'INCOMPLETE_TAP', expected: [...required].flatMap(([name, count]) => Array(count).fill(name))
+    })
+  }
+  return { counts, failures, unreported, reported: [...reported].flatMap(([name, count]) => Array(count).fill(name)) }
 }
 function compareReports (baseline, current) {
   const allowance = new Map()

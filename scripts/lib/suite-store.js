@@ -88,7 +88,7 @@ const settingsOf = ({ concurrency, shard, directory = path.resolve(__dirname, '.
 })
 const settingsKey = settings => digest(JSON.stringify(settings))
 const fileOf = (directory, sha, shard) => path.join(directory, `${sha}.${shard.index}of${shard.count}.json`)
-const sound = report => Number.isSafeInteger(report?.counts?.tests) && Number.isSafeInteger(report?.counts?.fail) && Array.isArray(report?.failures) && Array.isArray(report?.reported) && Array.isArray(report?.unreported)
+const sound = report => Number.isSafeInteger(report?.counts?.tests) && Number.isSafeInteger(report?.counts?.fail) && Array.isArray(report?.failures) && Array.isArray(report?.reported) && Array.isArray(report?.unreported) && report.unreported.length === 0
 
 // The kept report of that commit, or null (none, unreadable, another commit, other settings).
 function readStored (directory, sha, settings) {

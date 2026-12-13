@@ -91,3 +91,32 @@ test('review: a failure that the base also has when the file runs alone is not c
   // One failure on the base covers one failure of the current code, not two of the same key.
   assert.deepEqual(alsoOnBase([confirmed[0], confirmed[0]], alone).introduced.length, 1)
 })
+
+test('review: missing totals carry starts forward, but reported cancellation, skip and TODO are not missing results', () => {
+  const text = '# Subtest: same\n# Subtest: same\n# Subtest: future\n'
+  assert.throws(() => parseTap(text), error => {
+    assert.equal(error.code, 'INCOMPLETE_TAP')
+    assert.deepEqual(error.expected, ['same', 'same', 'future'])
+    const retry = parseTap('ok 1 - same # SKIP\nnot ok 2 - same\n  ---\n  failureType: cancelledByParent\n  ...\nnot ok 3 - future # TODO\n1..3\n# tests 3\n# pass 0\n# fail 0\n# cancelled 1\n# skipped 1\n# todo 1\n', { expected: error.expected })
+    assert.deepEqual(retry.unreported, [])
+    assert.deepEqual(retry.failures.map(failure => failure.failureType), ['cancelledByParent'])
+    return true
+  })
+})
+
+test('review: a missing child result is not covered by another parent or omitted on retry', () => {
+  const parent = (n, name, child) => '# Subtest: ' + name + '\n' + child + 'ok ' + n + ' - ' + name + '\n'
+  const start = '    # Subtest: same\n'
+  const end = '    ok 1 - same # SKIP\n    1..1\n'
+  const parse = (child, expected) => parseTap(parent(1, 'first', child) + parent(2, 'second', start + end) +
+    '1..2\n# tests 4\n# pass 2\n# fail 0\n# skipped 2\n', { expected })
+  const partial = parse(start)
+  assert.equal(partial.unreported.length, 1)
+  assert.match(partial.unreported[0], /first.*same/)
+  const expected = [...partial.reported, ...partial.unreported]
+  assert.deepEqual(parse('', expected).unreported, partial.unreported)
+  assert.deepEqual(parse(start + end, expected).unreported, [])
+  const failing = parse(start + '    not ok 1 - same\n    1..1\n')
+  assert.deepEqual(failing.unreported, [])
+  assert.ok(failing.reported.includes(failing.failures[0].name))
+})
