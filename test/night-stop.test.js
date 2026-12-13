@@ -76,7 +76,7 @@ test('the runtime wires the night stop and food between legs to the received clo
   const hook = source.slice(source.indexOf('  async function travelBeforeLeg (signal) {'), source.indexOf('  function ensureLongTravel () {'))
   assert.match(hook, /NS\.dayPhase\(travelClock\(\)\)/)
   assert.match(hook, /if \(!phase\.known\) return \{ hold: true/)
-  assert.match(hook, /prepGather\(\{ logs: 0, maxMs: 90000 \}\)/)
+  assert.match(hook, /prepGather\(\{ logs: 0, maxMs: 90000, signal \}\)/)
   const clock = source.slice(source.indexOf('  function travelClock () {'), source.indexOf('  async function travelNightPit'))
   assert.match(clock, /server_sync_world_clocks/)
   assert.doesNotMatch(clock, /Date\.now|command/, 'the clock is never guessed or set by command')

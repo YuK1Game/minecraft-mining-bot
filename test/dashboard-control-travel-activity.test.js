@@ -44,3 +44,18 @@ test('combat keeps the band during a trip, and a finished trip or an older Bot s
   const old = snapshotWith(undefined); delete old.travel
   assert.equal(band(old), null)
 })
+
+test('a failed checkpoint gives one error note, cleared on recovery', () => {
+  const live = snapshotWith(() => ({ busy: false, phase: 'arrived', saveFailed: true }))
+  const script = fs.readFileSync(path.resolve(__dirname, '../dashboard/control.js'), 'utf8')
+  const events = []
+  const note = vm.runInNewContext(script.slice(script.indexOf('  let travelSaveFailed'), script.indexOf('  async function request (route, body)')) + '\ntravelSaveNote',
+    { window: { dispatchEvent: event => events.push(event) }, CustomEvent: class { constructor (type, { detail }) { this.type = type; this.detail = detail } } })
+  note(live); note(live)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].type, 'dashboard-control-note')
+  assert.equal(events[0].detail.error, true)
+  assert.match(events[0].detail.text, /保存できません/)
+  note(snapshotWith(undefined))
+  assert.equal(events[1].detail.text, '')
+})

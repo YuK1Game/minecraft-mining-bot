@@ -3,7 +3,7 @@
 // Player mode: out of the water onto the nearest received ledge, reporting
 // structured `return-result` outcomes and bounded failure memory.
 const { normalizeMode } = require('./bot-mode')
-const { ledges, wetColumn } = require('../movement/water-ledges')
+const { ledges, wetColumn, observedDryStand } = require('../movement/water-ledges')
 const { way } = require('../movement/water-swim')
 const { createSupplyOutcomeTracker } = require('./supply-task-runner')
 
@@ -52,7 +52,7 @@ function openColumnBeside (getBlock, feet) {
   return found[0] ? { x: found[0].x, y: found[0].y, z: found[0].z } : null
 }
 
-function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, start, moving, getBreath = () => null, owner = null, stopWork = () => {}, scope = () => null, why = () => null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedPosition = null, getBlock, start, moving, getBreath = () => null, owner = null, stopWork = () => {}, scope = () => null, why = () => null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   let busy = false, airAt = -Infinity, waitUntil = 0, since = null, anchor = null, said = -Infinity, lastExitFail = null
   const tracker = createSupplyOutcomeTracker({ taskId: 'water', shared, scope, now })
   const R = tracker.result
@@ -137,11 +137,12 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
       try { start(far.leg, { allowWater: true, allowLowHealth: true, waterExit: true, maxDistance: 12 }) } catch (error) { refused = String(error?.message ?? error).slice(0, 80) }
       if (!refused) {
         await sleep(300)
-        for (let i = 0; i < 75 && moving() && !disposed(); i++) await sleep(200)
+        for (let i = 0; i < 75 && moving() && !disposed() && !aborted(); i++) await sleep(200)
         // The swim ends 'awaiting_server_confirmation' when the prediction reaches the cell, before the server's
         // position follows: measured at once, every leg read as no progress (live 2026-12-09 22:04-22:05 JST).
-        for (let i = 0; i < SETTLE_TICKS && !disposed() && Math.hypot(getPosition().x - feet.x, getPosition().z - feet.z) < 1; i++) await sleep(200)
+        for (let i = 0; i < SETTLE_TICKS && !disposed() && !aborted() && Math.hypot(getPosition().x - feet.x, getPosition().z - feet.z) < 1; i++) await sleep(200)
       }
+      if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
       const after = getPosition()
       if (Math.hypot(after.x - feet.x, after.z - feet.z) >= 1) { stalls = 0; continue }
       if (++stalls >= 2) {
@@ -154,9 +155,36 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     return { ok: false, reason: 'SWIM_LIMIT' }
   }
 
+  const confirmedDry = () => {
+    const working = getPosition()
+    if (typeof getConfirmedPosition !== 'function') return !wet(getBlock, working)
+    const received = getConfirmedPosition()
+    return finite(working) && finite(received) &&
+      Math.hypot(working.x - received.x, working.y - received.y, working.z - received.z) <= 0.6 &&
+      observedDryStand(getBlock, received)
+  }
+  async function finishExit (aborted) {
+    // Do not start another ledge or declare success while only the working pose is dry.
+    for (let n = 0; n <= 10; n++) {
+      if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
+      if (confirmedDry()) {
+        log('プレイヤーモード: 水から上がりました')
+        since = null; anchor = null; lastExitFail = null
+        return { ok: true }
+      }
+      if (wet(getBlock, getPosition())) break
+      if (n < 10) await sleep(200)
+    }
+    return { ok: false, reason: 'DRY_POSITION_UNCONFIRMED' }
+  }
   async function exit (aborted = () => false, { urgent = false, besideTried = false } = {}) {
     const feet = getPosition()
-    if (!wet(getBlock, feet)) { lastExitFail = null; return { ok: false, reason: 'NOT_IN_WATER' } }
+    if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
+    if (!wet(getBlock, feet)) {
+      if (!confirmedDry()) return finishExit(aborted)
+      lastExitFail = null
+      return { ok: false, reason: 'NOT_IN_WATER' }
+    }
     // Under a lid: first along under it to the open column beside, then the ordinary exit from there.
     const beside = urgent && !besideTried ? openColumnBeside(getBlock, feet) : null
     if (beside) {
@@ -167,9 +195,10 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
       for (let swim = 0; swim < 3; swim++) {
         const here = getPosition()
         if (!finite(here) || Math.hypot(here.x - beside.x, here.z - beside.z) <= 0.3) break
+        if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
         try { start(beside, { allowWater: true, allowLowHealth: true, waterExit: true, maxDistance: 4 }) } catch { break }
         await sleep(300)
-        for (let i = 0; i < 20 && moving() && !disposed(); i++) await sleep(200)
+        for (let i = 0; i < 20 && moving() && !disposed() && !aborted(); i++) await sleep(200)
         if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
       }
       return exit(aborted, { urgent, besideTried: true })
@@ -187,7 +216,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     if (found.length && !found.some(near(feet))) {
       const swum = await swim(aborted, { close: true })
       if (swum.reason === 'INTERRUPTED') return swum
-      if (swum.ok && !wet(getBlock, getPosition())) { log('プレイヤーモード: 水から上がりました'); since = null; anchor = null; lastExitFail = null; return { ok: true } }
+      if (swum.ok && !wet(getBlock, getPosition())) return finishExit(aborted)
       const after = ledges(getBlock, getPosition()).slice(0, TRIES)
       if (after.length) found = after
     }
@@ -197,7 +226,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
         if (swum.reason !== 'INTERRUPTED') { lastExitFail = { x: feet.x, y: feet.y, z: feet.z, at: now(), reason: swum.reason }; shared.waterTroubleAt = now() }
         return swum
       }
-      if (!wet(getBlock, getPosition())) { log('プレイヤーモード: 水から上がりました'); since = null; anchor = null; lastExitFail = null; return { ok: true } }
+      if (!wet(getBlock, getPosition())) return finishExit(aborted)
       found = ledges(getBlock, getPosition()).slice(0, TRIES)
       if (!found.length) { none(); lastExitFail = { x: feet.x, y: feet.y, z: feet.z, at: now(), reason: 'NO_LEDGE' }; return { ok: false, reason: 'NO_LEDGE' } }
     }
@@ -208,8 +237,8 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
       const ledge = found[index]
       try { await start(ledge, { allowWater: true, allowLowHealth: true, waterExit: true, maxDistance: 4 }) } catch (error) { reasons.push(String(error?.message ?? error).slice(0, 80)); continue }
       await sleep(300)
-      for (let i = 0; i < 50 && moving() && !disposed(); i++) await sleep(200)
-      if (!wet(getBlock, getPosition())) { log('プレイヤーモード: 水から上がりました'); since = null; anchor = null; lastExitFail = null; return { ok: true } }
+      for (let i = 0; i < 50 && moving() && !disposed() && !aborted(); i++) await sleep(200)
+      if (!wet(getBlock, getPosition())) return finishExit(aborted)
       reasons.push(why() ?? '上がれませんでした')
     }
     const reason = [...new Set(reasons)].slice(0, 2).join(' / ') || '不明'
@@ -223,7 +252,8 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getBlock, sta
     tick,
     runStep,
     exit,
-    needed: () => wet(getBlock, getPosition()),
+    needed: () => wet(getBlock, getPosition()) || (typeof getConfirmedPosition === 'function' && wet(getBlock, getConfirmedPosition())),
+    confirmedDry,
     drowning: () => drowning(),
     status: () => ({ active: busy, reason: busy ? '水から上がっています。' : null, lastOutcome: tracker.last() })
   }

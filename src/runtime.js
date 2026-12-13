@@ -3044,6 +3044,7 @@ function buildRuntime (host, initialization) {
     get planningWorld () { return planningWorld },
     get portableKeys () { return portableKeys },
     get portableMovementOptions () { return portableMovementOptions },
+    get portableMovementSerial () { return portableMovementSerial },
     get portablePolicyError () { return portablePolicyError },
     get profileCpu () { return profileCpu },
     get prospecting () { return prospecting },
@@ -3886,8 +3887,7 @@ function buildRuntime (host, initialization) {
       await shoreMemory?.flush().catch(error => { host.shared.shoreMemoryError = String(error.message).slice(0, 160) })
       // Live 2026-11-14 13:30: a reload stopped the trip and the bot stood idle
       // until a creeper killed it. A trip running at reload resumes in the new code.
-      try { const t = travelRuntime.longTravel?.status?.(); if (t?.busy && t.destination) host.shared.longTravelResume = { destination: { x: t.destination.x, z: t.destination.z }, at: Date.now() } } catch {}
-      try { travelRuntime.longTravel?.cancel('RELOAD') } catch {}
+      await travelRuntime.retireTravel()
       inputStream?.stop()
       disposed = true
     }

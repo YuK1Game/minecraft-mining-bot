@@ -468,3 +468,16 @@ test('the vertical bob of floating does not cancel a meal; a horizontal drift or
   h.state.position = { ...h.state.position, y: h.state.position.y - 2 }
   t.mock.timers.tick(50); await landed
 })
+
+test('the supplying trip can cancel its meal before delayed equipment selection starts', async () => {
+  let equipped = 0
+  const controller = new AbortController()
+  const f = fixture({ equip: async () => { equipped++; return { serverConfirmed: true } } })
+  f.observeHunger(8)
+  const pending = f.food.eat({ signal: controller.signal })
+  controller.abort()
+  await assert.rejects(pending)
+  assert.equal(equipped, 0)
+  assert.deepEqual(f.transactions, [])
+  assert.equal(f.food.snapshot().busy, false)
+})

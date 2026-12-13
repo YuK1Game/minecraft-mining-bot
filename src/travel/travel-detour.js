@@ -84,7 +84,7 @@ function standpoints (getBlock, feet, destination) {
   return (down.length ? down : found).sort((a, b) => a.score - b.score).map(({ dy, ...spot }) => spot)
 }
 
-function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb = null, wet = () => false, dry = null, onWet = () => {}, build, log = () => {}, now = Date.now, restMs = REST_MS } = {}) {
+function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb = null, wet = () => false, dryConfirmed = () => wet() === false, dry = null, onWet = () => {}, build, log = () => {}, now = Date.now, restMs = REST_MS } = {}) {
   let rested = null, dried = []
   const cellOf = feet => `${Math.floor(feet.x)},${Math.floor(feet.y + 0.001)},${Math.floor(feet.z)}`
   const movedFrom = start => { const feet = getFeet(); return !!feet && Math.hypot(feet.x - start.x, feet.y - start.y, feet.z - start.z) >= MOVED_M }
@@ -101,12 +101,16 @@ function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb =
       try { onWet() } catch {}
       let out = null
       try { out = await dry(aborted) } catch (error) { out = { ok: false, reason: String(error?.message ?? error).slice(0, 80) } }
-      if (wet() === true && !movedFrom(start)) return fail(`DETOUR_WET:${String(out?.reason ?? '').slice(0, 40)}`)
+      if (aborted()) return { ok: false, code: 'DETOUR_CANCELLED' }
+      if (!dryConfirmed()) {
+        if (movedFrom(start)) return { ok: false, code: 'DETOUR_WET_PROGRESS' }
+        return fail(`DETOUR_WET:${String(out?.reason ?? '').slice(0, 40)}`)
+      }
       const t = now(), near = c => Math.abs(c.x - start.x) <= DRY_NEAR && Math.abs(c.z - start.z) <= DRY_NEAR
       dried = dried.filter(c => t - c.at < DRY_MS)
       const again = dried.filter(near).length + 1
       dried.push({ x: start.x, z: start.z, at: t })
-      if (again < DRY_AGAIN || wet() === true) return { ok: true, code: 'DETOUR_DRIED' }
+      if (again < DRY_AGAIN) return { ok: true, code: 'DETOUR_DRIED' }
       log(`長距離移動: 同じ水から ${again} 回上がりました。歩く道はまた水へ戻るため、ここから掘る・積む道で進みます`)
       start = getFeet() ?? start
     }

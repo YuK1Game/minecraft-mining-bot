@@ -66,3 +66,29 @@ test('a stretch that went round is cut from the trail before it is kept', () => 
   const pts = [{ x: 0, y: 70, z: 0 }, { x: 8, y: 70, z: 0 }, { x: 8, y: 70, z: 8 }, { x: 16, y: 70, z: 8 }, { x: 9, y: 70, z: 1 }, { x: 16, y: 70, z: 0 }]
   assert.deepEqual(unloop(pts).map(p => p.x), [0, 8, 16])
 })
+
+test('a saved trail that leads into a rejected loop falls back to a new relay in the same pass', async () => {
+  const A = { x: 0.5, y: 70, z: 0.5 }, B = { x: 12.5, y: 70, z: 0.5 }, goal = { x: 80.5, z: 0.5 }
+  let feet = A, detourCount = 0, skipped = 0, found = 0
+  const travel = createLongTravel({
+    getState: () => ({ phase: 'spawned', health: 20, position: { ...feet, y: feet.y + 1.62 } }),
+    chunkTravel: { start: () => assert.fail('a new relay is available'), status: () => ({ busy: false }) },
+    trail: { next: p => {
+      if (detourCount && p.x < 20) return { ...B, trail: true }
+      return null
+    }, failed: () => skipped++ },
+    findPoint: async (p, d) => {
+      if (detourCount) { found++; return { x: Math.min(d.x, p.x + 30), y: 70, z: 0.5 } }
+      return p.x === A.x ? B : A
+    },
+    walkTo: async point => { feet = point; return { ok: true } },
+    detour: async () => { detourCount++; feet = { ...A, x: 1.5 }; return { ok: true, code: 'DETOUR_BUILT' } },
+    sleep: async () => {}, stopWhenBlocked: true
+  })
+  travel.start({ destination: goal })
+  for (let i = 0; i < 30 && travel.status().busy; i++) await new Promise(resolve => setImmediate(resolve))
+  assert.equal(travel.status().phase, 'arrived')
+  assert.equal(detourCount, 1)
+  assert.equal(skipped, 1)
+  assert.ok(found > 0)
+})

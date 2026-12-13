@@ -84,4 +84,21 @@ function ledges (getBlock, feet, { reach = REACH } = {}) {
   return out.sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z))
 }
 
-module.exports = { wetColumn, surface, ledges, REACH, DEPTH }
+// A missing cell is not evidence of a dry landing. All cells intersecting
+// the body must be received; at least the column under the feet must support it.
+function observedDryStand (getBlock, feet) {
+  if (!feet || ![feet.x, feet.y, feet.z].every(Number.isFinite) || wetColumn(getBlock, feet)) return false
+  const floor = getBlock(Math.floor(feet.x), Math.floor(feet.y - 0.01), Math.floor(feet.z))
+  if (floor?.known !== true || floor.boundingBox !== 'block' || /lava|fire|magma/.test(floor.name ?? '')) return false
+  for (let x = Math.floor(feet.x - HALF + 0.001); x <= Math.floor(feet.x + HALF - 0.001); x++) {
+    for (let z = Math.floor(feet.z - HALF + 0.001); z <= Math.floor(feet.z + HALF - 0.001); z++) {
+      for (let y = Math.floor(feet.y + 0.001); y <= Math.floor(feet.y + 1.8 - 0.001); y++) {
+        const cell = getBlock(x, y, z)
+        if (cell?.known !== true || wetAround(cell, y, feet) || /lava|fire/.test(cell.name ?? '')) return false
+      }
+    }
+  }
+  return true
+}
+
+module.exports = { observedDryStand, wetColumn, surface, ledges, REACH, DEPTH }

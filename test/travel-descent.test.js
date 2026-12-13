@@ -56,9 +56,9 @@ test('the runtime grants travel descent briefly, checks the fall on received gro
   assert.match(esc, /accessPreparation: 'travel_down'/)
   assert.doesNotMatch(esc, /pickup|command_request/)
   assert.match(src, /host\.shared\.longTravelResume = \{ destination:/)
-  assert.match(src, /operations\.quarry\.travelTo\(\{ destination: r\.destination \}\)/)
-  assert.match(src, /\['moving', 'cancelled'\]\.includes\(doc\?\.phase\) && doc\.realmId != null && doc\.realmId === String\(raw\(\)\.realm\?\.id \?\? ''\) && doc\.profile === \(raw\(\)\.profile \?\? null\) && doc\.destination && Date\.now\(\) - Date\.parse\(doc\.savedAt\) < 900000/, 'a reconnect resumes a recent trip that was moving or cancelled by a reload')
-  assert.match(src, /doc\.phase = 'stopped'; doc\.reason = 'MANUAL_STOP'/, 'a manual stop is never resumed')
+  assert.match(src, /operations\.quarry\.travelTo\(\{ destination: r\.destination \}, \{ handoff: r\.doc/)
+  assert.match(src, /resumable\(r\.doc, scope\(\), r\.destination\)/)
+  assert.match(src, /longTravel\?\.cancel\('MANUAL_STOP'\)/)
   const retreat = src.slice(src.indexOf('  async function travelShooterRetreat (signal) {'), src.indexOf('  async function travelMakeBoat (signal) {'))
   assert.match(retreat, /<= 20\)/)
   assert.match(retreat, /if \(!hurt && nearest > 16\) return false/)
@@ -73,7 +73,7 @@ test('the runtime grants travel descent briefly, checks the fall on received gro
   assert.equal(buildShooterCircles([{ x: 40, z: 0 }, { x: 40, z: 16 }, { x: 40, z: -16 }], feet)[0].hardRadius, 32, 'the group radius includes sixteen metres')
   assert.equal(buildShooterCircles([{ x: 40, z: 0 }, { x: 40, z: 16.01 }, { x: 40, z: -16.01 }], feet)[0].hardRadius, 20, 'shooters beyond sixteen metres do not form this group')
   assert.match(relay, /if \(!route\.ready\) \{ const stairs = await planRoute\(\{ faceStairs: true/)
-  assert.match(src, /process\.env\.NODE_TEST_CONTEXT\) travelFileChecked = true/, 'a test runner never resumes the live trip')
+  assert.match(src, /!process\.env\.NODE_TEST_CONTEXT && !shared\.quarryRestoreDisabled/, 'a test runner never resumes the live trip')
   assert.doesNotMatch(retreat, /command_request/)
 })
 
@@ -146,7 +146,7 @@ test('the live Runtime applies remembered zones to the extracted fallback relay 
   const snapshot = () => structuredClone(state)
   let ports, helperLoads = 0, coarseCalls = 0, chunkCreates = 0
   const previews = [], queued = []
-  const rt = { host: { shared: { travelDangerZones: zones }, world, log () {} }, working: snapshot, raw: snapshot, quarryState: snapshot, allActors: () => [],
+  const rt = { host: { shared: {}, world, log () {} }, working: snapshot, raw: snapshot, quarryState: snapshot, allActors: () => [],
     require: name => {
       if (name === './travel/long-travel') return { createLongTravel: options => { ports = options; return { status: () => ({ busy: false, destination }) } } }
       // A failed wide search must retain the same policy at its real fallback.
@@ -160,7 +160,9 @@ test('the live Runtime applies remembered zones to the extracted fallback relay 
   const preview = movement.previewAsync
   movement.previewAsync = (target, options) => { previews.push({ ...target }); return preview(target, options) }
   rt.movement = movement
-  createLongTravelRuntime(rt).ensureLongTravel()
+  const runtime = createLongTravelRuntime(rt)
+  runtime.storage.danger().push(...zones)
+  runtime.ensureLongTravel()
   assert.throws(() => ports.chunkTravel.start({ area: { x1: 1, z1: 0 } }), { code: 'CHUNK_TRAVEL_DANGER_ZONE' })
   assert.equal(chunkCreates, 0, 'danger is rejected before constructing or starting chunk movement')
   assert.equal(zones[2].r, 120, 'the live policy upgrades remembered pillager zones')

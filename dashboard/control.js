@@ -11,6 +11,14 @@
     const el = $(kind + '-message'); el.textContent = text; el.hidden = !text; el.classList.toggle('error', error)
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dashboard-control-note', { detail: { kind, text: String(text ?? ''), error: error === true } }))
   }
+  // Use the existing error note, without leaking filesystem errors or adding a panel.
+  let travelSaveFailed = false
+  function travelSaveNote (live) {
+    const failed = live?.travel?.saveFailed === true
+    if (failed === travelSaveFailed) return
+    travelSaveFailed = failed
+    window.dispatchEvent(new CustomEvent('dashboard-control-note', { detail: { kind: 'travel-save', text: failed ? '長距離移動の進捗を保存できません。再接続時の再開地点を確認してください。' : '', error: failed } }))
+  }
   async function request (route, body) {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), body === undefined ? 5000 : 35000)
     try {
@@ -168,6 +176,7 @@
     renderReset()
     renderStorage()
     renderChunkMove()
+    travelSaveNote(current?.live)
     window.dispatchEvent(new CustomEvent('dashboard-control-live', { detail: current?.live ?? null }))
   }
   async function poll () {

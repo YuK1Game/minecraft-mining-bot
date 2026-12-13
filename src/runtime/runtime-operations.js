@@ -21,17 +21,19 @@ function createRuntimeOperations (rt) {
       moveToChunk: input => rt.ensureChunkTravel().start({ area: rt.normalizeChunkArea(input?.area) }),
       // Long-distance travel (2026-11-14): repeated chunk-travel legs toward a far
       // destination; never while quarry work runs. Continues saved progress.
-      travelTo: async (input, { aborted = () => false } = {}) => {
-        const ensure = () => { if (aborted() || rt.disposed || rt.disposing) throw Object.assign(new Error('長距離移動を中断しました。'), { code: 'LONG_TRAVEL_CANCELLED' }) }
+      travelTo: async (input, { aborted = () => false, handoff = null } = {}) => {
+        const scope = rt.travelRuntime.storage.scope(), generation = rt.host.shared.travelStopSequence
+        const ensure = () => {
+          if (aborted() || rt.disposed || rt.disposing || scope !== rt.travelRuntime.storage.scope() || generation !== rt.host.shared.travelStopSequence) throw Object.assign(new Error('長距離移動を中断しました。'), { code: 'LONG_TRAVEL_CANCELLED' })
+          if (rt.quarryJob?.holdsWork()) throw new Error('露天掘りの作業中です。/quarry pause で一時停止してから操作してください。')
+        }
         ensure()
-        if (rt.quarryJob?.holdsWork()) throw new Error('露天掘りの作業中です。/quarry pause で一時停止してから操作してください。')
         const d = input?.destination
-        if (!d || ![d.x, d.z].every(Number.isFinite)) throw new Error('目的地 {x, z} を指定してください。')
-        let resume = null
-        try { const prior = JSON.parse(await rt.require('node:fs/promises').readFile(rt.travelRuntime.longTravelFile(), 'utf8')); if (prior?.destination && Math.hypot(prior.destination.x - d.x, prior.destination.z - d.z) < 1 && prior.phase !== 'arrived') resume = prior } catch {}
-        // Loading a saved route can finish after the requesting goal was stopped.
+        if (!d || ![d.x, d.z].every(Number.isFinite) || (d.y != null && !Number.isFinite(d.y))) throw new Error('目的地 {x, z} を指定してください。')
+        const resume = await rt.travelRuntime.storage.load(scope, d, handoff)
+        if (handoff && !resume) throw Object.assign(new Error('再開対象の移動記録が無効です。'), { code: 'LONG_TRAVEL_CANCELLED' })
         ensure()
-        return rt.ensureLongTravel().start({ destination: { x: d.x, y: d.y, z: d.z }, resume })
+        return rt.ensureLongTravel().start({ destination: { x: d.x, y: d.y, z: d.z }, resume, scope })
       },
       travelStatus: () => rt.travelRuntime.longTravel?.status() ?? { busy: false, phase: 'idle' },
       // Last resort out of a cave (2026-11-14, decision relay): a staircase dug
@@ -86,149 +88,25 @@ function createRuntimeOperations (rt) {
       // received trees by ordinary mining and pick the drops up. Every result is
       // the received inventory change. Logs only (never leaves); shooters are
       // still avoided by the combat rules for empty hands.
-      prepGather: async (input = {}) => {
-        if (rt.quarryJob?.holdsWork()) throw new Error('露天掘りの作業中です。')
-        const logTarget = Math.max(0, Math.min(10, input.logs ?? 10))
-        // logs: 0 is the food step alone (eat, or hunt within 24 m); no wood is taken.
-        if (logTarget > 0 && !rt.longTravelLogAllowance()) throw new Error('先に prepareLongTravel({gather:false}) で準備の許可を出してください。')
-        const started = Date.now(), maxMs = Math.min(40 * 60000, input.maxMs ?? 20 * 60000)
-        const say = m => rt.host.log(`長距離移動の準備: ${m}`)
-        const items = () => rt.working().inventory?.items ?? []
-        const count = re => items().filter(i => re.test(i.name ?? '')).reduce((n, i) => n + (i.count ?? 0), 0)
-        const LOGS = /^minecraft:[a-z_]+_(?:log|stem)$/, FOOD = /^minecraft:(?:cooked_)?(?:beef|porkchop|mutton|chicken|rabbit)$|^minecraft:(?:bread|apple|carrot|baked_potato)$/
-        const hunger = () => { const v = rt.host.shared.vitals?.hunger; return Number.isFinite(v) ? v : Number.isFinite(v?.value) ? v.value : null }
-        const feetOf = () => { const p = rt.working().position; return p ? { x: p.x, y: p.y - 1.62, z: p.z } : null }
-        const sleep = ms => new Promise(r => setTimeout(r, ms))
-        const wait = async (fn, ms) => { const until = Date.now() + ms; while (Date.now() < until) { if (fn()) return true; await sleep(200) } return fn() }
-        // Walk next to a point by the ordinary local movement (radius 1-2, heights -2..+2).
-        const walkNear = async (pos, radii = [1, 2]) => {
-          const opts = { allowWater: true, allowLowHealth: true, maxDistance: 16 }
-          const here = feetOf(); if (!here) return false
-          if (Math.hypot(pos.x - here.x, pos.z - here.z) <= 2.2 && Math.abs(pos.y - here.y) <= 2.5) return true
-          const cands = []
-          for (const r of radii) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) if (Math.max(Math.abs(dx), Math.abs(dz)) === r) for (const dy of [0, -1, 1, -2, 2]) cands.push({ x: Math.floor(pos.x) + dx + 0.5, y: Math.floor(pos.y) + dy, z: Math.floor(pos.z) + dz + 0.5 })
-          cands.sort((a, b) => Math.hypot(a.x - here.x, a.z - here.z) - Math.hypot(b.x - here.x, b.z - here.z))
-          // Live 15:14: forty back-to-back previews stalled the event loop for 24 s
-          // and the server closed the connection. Yield after each preview and
-          // stop planning after two seconds.
-          const planUntil = Date.now() + 2000
-          for (const t of cands.slice(0, 40)) {
-            if (Date.now() > planUntil) return false
-            let pv = null; try { rt.motionOrigin = rt.working(); pv = rt.movement?.preview(t, opts) } catch {}
-            await new Promise(resolve => setImmediate(resolve))
-            if (pv?.ready !== true) continue
-            try { rt.requireIdle({ inventoryRequired: false }); rt.startMotion('navigation', t, opts) } catch { return false }
-            await wait(() => { const m = rt.movement?.snapshot() ?? {}; return !['moving', 'settling'].includes(m.phase) }, 20000)
-            const f = feetOf(); return !!f && Math.hypot(t.x - f.x, t.z - f.z) <= 1.5
-          }
-          return false
-        }
-        const pickup = async center => {
-          const drops = rt.allActors().filter(a => a?.kind === 'item' && a.position && Math.hypot(a.position.x - center.x, a.position.z - center.z) <= 5)
-          for (const d of drops.slice(0, 4)) await walkNear(d.position, [0, 1])
-          await sleep(800)
-        }
-        let hunts = 0, logsTried = 0, eatRefused = false, rottenTried = false
-        const woolTarget = Math.max(0, Math.min(64, input.wool ?? 0)), WOOL = /^minecraft:[a-z_]*wool$/
-        const foodTarget = Math.max(0, Math.min(16, input.food ?? 0))
-        const skipLog = new Set() // logs that could not be reached or mined are not tried again
-        while (Date.now() - started < maxMs) {
-          const st = rt.working(); if (!st.position || st.dead) { await sleep(1000); continue }
-          // 1. food first while hunger is below 18
-          if ((hunger() ?? 20) < 18) {
-            // Live 15:04: a raw chicken matched FOOD but the eat check refused it
-            // and the step looped. One refusal ends eating here (emergency rotten
-            // flesh is tried once); the step goes on to hunting.
-            const rawKeep = rt.require('./modes/raw-meat-keep')
-            const vitals = { hunger: hunger(), health: st.health }
-            const snack = rawKeep.snackItems(rt.host.shared, vitals, items()).find(i => FOOD.test(i.name ?? '') && i.count > 0)
-            if (!eatRefused && snack) { try { await operations.food.eat(Number.isInteger(snack.slot) ? { slot: snack.slot } : {}); say(`食べました（満腹度 ${hunger()}）`); continue } catch (e) { eatRefused = true; say(`食事を見送り: ${String(e.message ?? e).slice(0, 60)}`) } }
-            if (!rottenTried && count(/^minecraft:rotten_flesh$/) > 0) { rottenTried = true; try { await operations.food.eat({ allowEmergencyRotten: true }); say(`非常食として腐った肉を食べました（満腹度 ${hunger()}）`); continue } catch {} }
-            if (rawKeep.huntForSnack(rt.host.shared, vitals)) {
-              const feet = feetOf()
-              const animal = rt.allActors().filter(a => a?.kind === 'mob' && a.hostile === false && /^minecraft:(?:cow|pig|sheep|chicken)$/.test(a.entityType ?? '') && a.alive !== false && a.position && a.baby !== true && a.isBaby !== true && Math.hypot(a.position.x - feet.x, a.position.z - feet.z) <= 24).sort((a, b) => Math.hypot(a.position.x - feet.x, a.position.z - feet.z) - Math.hypot(b.position.x - feet.x, b.position.z - feet.z))[0]
-              if (animal && hunts < 12) {
-                hunts++
-                const before = count(FOOD)
-                if (await walkNear(animal.position, [1])) {
-                  for (let hit = 0; hit < 6; hit++) { try { await rt.combat.animalAttack(animal.runtimeId, {}) } catch { break } await sleep(500); if (!rt.allActors().some(a => String(a.runtimeId) === String(animal.runtimeId) && a.alive !== false)) break }
-                  await pickup(animal.position)
-                }
-                if (count(FOOD) > before) say(`食料を得ました（${count(FOOD)}個）`)
-                continue
-              }
-            }
-          }
-          // 1a. a food stock before a long trip (coordinator 2026-11-14: 5-10)
-          if (foodTarget && count(FOOD) < foodTarget && hunts < 24) {
-            const feet = feetOf()
-            const animal = rt.allActors().filter(a => a?.kind === 'mob' && a.hostile === false && /^minecraft:(?:cow|pig|sheep|chicken|rabbit)$/.test(a.entityType ?? '') && a.alive !== false && a.position && a.baby !== true && a.isBaby !== true && Math.hypot(a.position.x - feet.x, a.position.z - feet.z) <= 32).sort((a, b) => Math.hypot(a.position.x - feet.x, a.position.z - feet.z) - Math.hypot(b.position.x - feet.x, b.position.z - feet.z))[0]
-            if (animal) {
-              hunts++
-              const before = count(FOOD)
-              if (await walkNear(animal.position, [1])) {
-                for (let hit = 0; hit < 6; hit++) { try { await rt.combat.animalAttack(animal.runtimeId, {}) } catch { break } await sleep(500); if (!rt.allActors().some(a => String(a.runtimeId) === String(animal.runtimeId) && a.alive !== false)) break }
-                await pickup(animal.position)
-              }
-              if (count(FOOD) > before) say(`食料を得ました（${count(FOOD)}個）`)
-              continue
-            }
-          }
-          // 1b. wool from sheep for a respawn bed (coordinator 2026-11-14)
-          if (woolTarget && count(WOOL) < woolTarget && hunts < 12) {
-            const feet = feetOf()
-            const sheep = rt.allActors().filter(a => a?.kind === 'mob' && a.hostile === false && a.entityType === 'minecraft:sheep' && a.alive !== false && a.position && a.baby !== true && a.isBaby !== true && Math.hypot(a.position.x - feet.x, a.position.z - feet.z) <= 24).sort((a, b) => Math.hypot(a.position.x - feet.x, a.position.z - feet.z) - Math.hypot(b.position.x - feet.x, b.position.z - feet.z))[0]
-            if (sheep) {
-              hunts++
-              const before = count(WOOL)
-              if (await walkNear(sheep.position, [1])) {
-                for (let hit = 0; hit < 6; hit++) { try { await rt.combat.animalAttack(sheep.runtimeId, {}) } catch { break } await sleep(500); if (!rt.allActors().some(a => String(a.runtimeId) === String(sheep.runtimeId) && a.alive !== false)) break }
-                await pickup(sheep.position)
-              }
-              if (count(WOOL) > before) say(`羊毛を得ました（${count(WOOL)}個）`)
-              continue
-            }
-          }
-          // 2. logs
-          const logs = count(LOGS)
-          if (logs >= logTarget) { if (logTarget > 0) say(`原木 ${logs} 本を持っています`); return { done: true, logs, food: count(FOOD), hunger: hunger() } }
-          if (logsTried > 40) break
-          const feet = feetOf(), known = []
-          for (let dx = -24; dx <= 24; dx++) for (let dz = -24; dz <= 24; dz++) for (let dy = -6; dy <= 12; dy++) {
-            const x = Math.floor(feet.x) + dx, y = Math.floor(feet.y) + dy, z = Math.floor(feet.z) + dz
-            const b = rt.host.world.getBlock(x, y, z)
-            if (b?.known === true && LOGS.test(b.name ?? '')) known.push({ x, y, z, d: Math.hypot(dx, dz) + Math.abs(dy) * 0.5 })
-          }
-          known.sort((a, b) => a.d - b.d)
-          const trunkLow = t => { for (let y = t.y - 1; y >= t.y - 3; y--) { const b = rt.host.world.getBlock(t.x, y, t.z); if (b?.known !== true) return false; if (LOGS.test(b.name ?? '')) continue; return b.boundingBox === 'block' && !/leaves/.test(b.name ?? '') } return false }
-          const target = known.find(t => trunkLow(t) && !skipLog.has(`${t.x},${t.y},${t.z}`))
-          if (!target) { say('近くに届く原木が見つかりません'); break }
-          logsTried++
-          if (!(await walkNear(target, [1, 2]))) { skipLog.add(`${target.x},${target.y},${target.z}`); say(`原木 (${target.x},${target.y},${target.z}) の隣へ歩けません（この原木は飛ばします）`); continue }
-          const before = count(LOGS)
-          try { operations.mining.start([{ x: target.x, y: target.y, z: target.z }]) } catch (e) { skipLog.add(`${target.x},${target.y},${target.z}`); say(`採掘を開始できません: ${String(e.message ?? e).slice(0, 60)}`); await sleep(1000); continue }
-          const broken = await wait(() => { const b = rt.host.world.getBlock(target.x, target.y, target.z); return b?.known === true && !LOGS.test(b.name ?? '') }, 35000)
-          if (!broken) { skipLog.add(`${target.x},${target.y},${target.z}`); say('原木を壊せませんでした'); continue }
-          await pickup(target)
-          if (count(LOGS) > before) say(`原木 ${count(LOGS)} 本`)
-        }
-        return { done: false, logs: count(LOGS), food: count(FOOD), hunger: hunger(), reason: Date.now() - started >= maxMs ? 'TIME_LIMIT' : 'NO_TARGET' }
-      },
+      prepGather: input => rt.require('./runtime/travel-supply').prepGather(rt, operations, input),
       // Read-only request: the terrain above the bot (its chunk and the eight
       // around it) up to y=120, to find the way back to open sky from a cave.
       // Pick up received item drops near a point by ordinary walking (2026-11-14:
       // the preparation items dropped at a death). Success is the received
       // inventory growing; the drop vanishing alone is not counted.
       pickupNear: async (input = {}) => {
+        const { signal } = input
+        signal?.throwIfAborted()
         if (rt.quarryJob?.holdsWork()) throw new Error('露天掘りの作業中です。')
         const center = input.center, radius = Math.min(32, input.radius ?? 16), maxMs = Math.min(600000, input.maxMs ?? 180000), started = Date.now()
         if (!center || ![center.x, center.z].every(Number.isFinite)) throw new Error('center {x, z} を指定してください。')
-        const sleep = ms => new Promise(r => setTimeout(r, ms))
+        const sleep = ms => require('node:timers/promises').setTimeout(ms, undefined, { signal })
         const feetOf = () => { const q = rt.working().position; return q ? { x: q.x, y: q.y - 1.62, z: q.z } : null }
         const total = () => (rt.working().inventory?.items ?? []).reduce((n, i) => n + (i.count ?? 0), 0)
         const before = total(), skip = new Set()
         const opts = { allowWater: true, allowLowHealth: true, maxDistance: 16 }
         while (Date.now() - started < maxMs) {
+          signal?.throwIfAborted()
           const here = feetOf(); if (!here) { await sleep(500); continue }
           const drop = rt.allActors().filter(a => a?.kind === 'item' && a.position && !skip.has(String(a.runtimeId)) && Math.hypot(a.position.x - center.x, a.position.z - center.z) <= radius).sort((a, b) => Math.hypot(a.position.x - here.x, a.position.z - here.z) - Math.hypot(b.position.x - here.x, b.position.z - here.z))[0]
           if (!drop) break
@@ -242,8 +120,14 @@ function createRuntimeOperations (rt) {
           }
           if (!moved) { skip.add(String(drop.runtimeId)); continue }
           const until = Date.now() + 20000
-          while (Date.now() < until) { const m = rt.movement?.snapshot() ?? {}; if (!['moving', 'settling'].includes(m.phase)) break; await sleep(200) }
-          await sleep(600)
+          const movement = rt.movement, serial = rt.portableMovementSerial
+          const owned = () => rt.movement === movement && rt.portableMovementSerial === serial
+          const stop = () => { try { if (owned()) operations.movement.stop('LONG_TRAVEL_CANCELLED') } catch {} }
+          signal?.addEventListener('abort', stop, { once: true })
+          try {
+            while (Date.now() < until && owned() && ['moving', 'settling'].includes(movement?.snapshot()?.phase)) await sleep(200)
+            await sleep(600)
+          } finally { signal?.removeEventListener('abort', stop) }
           if (rt.allActors().some(a => String(a.runtimeId) === String(drop.runtimeId))) skip.add(String(drop.runtimeId))
         }
         const gained = total() - before
@@ -364,14 +248,15 @@ function createRuntimeOperations (rt) {
         }
         return out
       },
-      requestTerrainAbove: async () => {
+      requestTerrainAbove: async ({ signal } = {}) => {
         const st = rt.working(); if (!st.position) throw new Error('位置が不明です。')
         const cx = Math.floor(st.position.x / 16), cz = Math.floor(st.position.z / 16), y = Math.floor(st.position.y - 1.62)
         const results = []
         // Live 13:58: a canopy over unreceived terrain (y48-63) looked like a deep hole; the request also covers 24 below.
         for (const [bottom, top] of [[Math.max(-60, y - 24), Math.min(110, y + 60)], [Math.min(110, y + 60), 120]]) {
+          signal?.throwIfAborted()
           if (bottom >= top) continue
-          results.push(await rt.requestQuarryTerrain({ config: { target: { chunks: [{ x: cx, z: cz }] } }, yTop: top, yBottom: bottom }, {}))
+          results.push(await rt.requestQuarryTerrain({ config: { target: { chunks: [{ x: cx, z: cz }] } }, yTop: top, yBottom: bottom }, { signal }))
         }
         return results.map(r => ({ requested: r.requested, packets: r.packets, reason: r.reason ?? null }))
       },
@@ -390,11 +275,12 @@ function createRuntimeOperations (rt) {
       },
       endLongTravelPrep: () => { rt.host.shared.woodHarvestAllowance = null; return rt.autonomy.stop('長距離移動の準備を終了しました。') },
       cancelTravel: async () => {
-        const result = await (rt.travelRuntime.longTravel?.cancel('MANUAL_STOP') ?? { busy: false, phase: 'idle' })
-        // A manual stop is saved, so a reconnect or restart does not resume it.
-        try { const f = rt.travelRuntime.longTravelFile(), fsp = rt.require('node:fs/promises'); const doc = JSON.parse(await fsp.readFile(f, 'utf8')); doc.phase = 'stopped'; doc.reason = 'MANUAL_STOP'; doc.savedAt = new Date().toISOString(); await fsp.writeFile(f, JSON.stringify(doc, null, 2)) } catch {}
-        rt.host.shared.longTravelResume = null
-        return result
+        const shared = rt.host.shared
+        shared.travelStopSequence = (shared.travelStopSequence ?? 0) + 1
+        shared.longTravelResume = null
+        if (rt.travelRuntime.longTravel?.status().busy) return rt.travelRuntime.longTravel?.cancel('MANUAL_STOP')
+        await rt.travelRuntime.storage.stopPending()
+        return rt.travelRuntime.longTravel?.status() ?? { busy: false, phase: 'idle' }
       },
       cancelChunkMove: operationId => {
         if (!operationId || rt.chunkTravel?.status().operationId !== operationId) throw Object.assign(new Error('移動操作が変わりました。状態を更新してください。'), { code: 'STALE_CHUNK_MOVE' })

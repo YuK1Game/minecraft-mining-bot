@@ -193,3 +193,15 @@ test('a destination well below takes no stand above the feet while a level or lo
   assert.ok(only.length > 0 && only[0].y > 155, 'with no other stand the higher one is still taken')
   assert.ok(!('dy' in spots[0]), 'the stand carries only its cell and score')
 })
+
+test('swimming four blocks without reaching confirmed dry ground does not complete an exit or dig', async () => {
+  let feet = { x: 1.5, y: 63, z: 0.5 }, dry = false
+  const detour = createTravelDetour({
+    getFeet: () => feet, getBlock: step, wet: () => true, dryConfirmed: () => dry,
+    dry: async () => { feet = { ...feet, x: feet.x + 4 }; return { ok: true } },
+    build: async () => assert.fail('no dry stand is confirmed')
+  })
+  assert.deepEqual(await detour({ x: 30, z: 0 }), { ok: false, code: 'DETOUR_WET_PROGRESS' })
+  dry = true
+  assert.deepEqual(await detour({ x: 30, z: 0 }), { ok: true, code: 'DETOUR_DRIED' })
+})

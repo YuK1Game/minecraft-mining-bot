@@ -179,7 +179,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   // The keeper of the house: observed damage starts the repair, a repair out of time is held (house/house-damage.js).
   const houseDamage = require('./house/house-damage').createHouseDamage({ shared, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getFeet: () => feetNow(), getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), dimension: () => runtime.raw().dimension, scope: () => lifeKey(), building: () => house.status().active === true, save: house => writeDurableJson(houseFile(root), houseDoc(house)), log })
   // The long trip's own way on when no walk leads on (travel/travel-detour.js): lent only while the play mode plays.
-  const tripDetour = require('../travel/travel-detour').createTravelDetour({ getFeet: () => feetNow(), getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), covered: () => underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), climb: aborted => climbUp(aborted), wet: () => water.needed(), dry: aborted => water.exit(aborted), onWet: () => { shared.waterTroubleAt = Date.now() }, build: (target, options) => createBuildWalk({ hands, getHouse: protectedHouse, log })(target, options), log })
+  const tripDetour = require('../travel/travel-detour').createTravelDetour({ getFeet: () => feetNow(), getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), covered: () => underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), climb: aborted => climbUp(aborted), wet: () => water.needed(), dryConfirmed: () => water.confirmedDry(), dry: aborted => water.exit(aborted), onWet: () => { shared.waterTroubleAt = Date.now() }, build: (target, options) => createBuildWalk({ hands, getHouse: protectedHouse, log })(target, options), log })
   shared.travelDetour = (destination, { signal } = {}) => disposed() || control.get() !== 'player' || shared.playerWanted !== true ? null : tripDetour(destination, { aborted: () => signal?.aborted === true || disposed() || shared.playerWanted !== true })
   // One memory of failed climbs for every expedition step (dragon-rise.js).
   const tripRise = require('./dragon-rise').createTripRise({ covered: () => underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), coverDepth: () => require('./player-surface').coverDepth((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), getFeet: () => feetNow(), log, goal: () => expedition?.goal ?? null })
@@ -328,6 +328,11 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   const water = createPlayerWater({
     getMode: control.get, shared, log, disposed, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getPosition: () => hands.feet(),
     // Out of breath the exit holds the input against the fight and ends the expedition's step (player-water.js AIR_FRACTION).
+    getConfirmedPosition: () => {
+      const seen = runtime.raw(), p = seen?.position
+      return seen?.phase === 'spawned' && !seen.dead && !seen.spawnPending && seen.positionSource !== 'client_prediction' && p
+        ? { x: p.x, y: p.y - 1.62, z: p.z } : null
+    },
     getBreath: () => runtime.raw()?.breath ?? null, owner, stopWork: () => { if (!expedition?.owns()) return false; cancelExpedition(); return true },
     agent: { objective: OBJECTIVE, start: options => agent.start(options), stop: reason => agent.stop(reason), settled: idle },
     start: (target, options) => operations.movement.start(target, options), moving: () => ['moving', 'settling'].includes(runtime.motion()?.phase),

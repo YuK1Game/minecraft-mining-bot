@@ -1,5 +1,6 @@
 'use strict'
 
+const strongholdRoom = require('./stronghold/trip-room')
 const { packRoom, crowded, packed } = require('./dragon-pack-room')
 const { stashPackRoom, activeSupplyKeep } = require('./dragon-pack-stash')
 const { createDragonExpedition } = require('./dragon-expedition')
@@ -125,17 +126,25 @@ function createDragonRuntime (ports) {
     // Nothing is thrown from the water: no cell to walk to is there, and each look tried four dig-walks to a side, 8 s a
     // minute of the time the way out of a pond needed (live 2026-12-09 22:28-22:32 JST, afloat at (15370, 62, 11566)).
     const afloat = dim === 'overworld' && require('./player-water').wet(getBlock, ctx.getFeet())
+    // After loading the expedition kit, keep two free slots without routing a nearly full bag back home.
+    // Pending mine/storage work keeps its owner. Water, healing and combat always take precedence.
+    const outbound = dim === 'overworld' && !inMine && !carryingMigration && !capacityPending && !stashPending &&
+      strongholdRoom.onSurfaceTrip(record, ctx.getFeet())
+    if (outbound && !recoverHealth && !rest.inside()) {
+      const room = await strongholdRoom.makeRoom(ctx, ports.threatened)
+      if (room) { judge('pack', '要塞遠征の空きを確保します', room.reason); return room }
+    }
     // At the nether stage the bag keeps room for the tunnel's kit, wherever the Bot stands (nether/trip-room.js).
     if (dim === 'overworld' && record.stage === 'nether' && ctx.drop && !afloat && !carryingMigration && !inMine && !recoverHealth && !ports.threatened()) {
       const room = await require('./nether/trip-room').makeRoom(ctx, { goalKey: ledger.goal()?.key, dig: require('./discard-dig').discardDigger(ctx), seal: require('./discard-dig').discardSealer(ctx) })
       if (room) { judge('pack', 'ネザーへ持って行く道具の枠を空けます', room.reason); return room }
     }
-    if ((dim === 'overworld' || dim === 'nether') && ctx.drop && !afloat && !carryingMigration && !ports.threatened() && packed(shared.inventoryUncertain ? null : runtime.inventory())) {
+    if (!outbound && (dim === 'overworld' || dim === 'nether') && ctx.drop && !afloat && !carryingMigration && !ports.threatened() && packed(shared.inventoryUncertain ? null : runtime.inventory())) {
       const sideDig = dim === 'overworld'
       const freed = await packRoom({ shared, getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), getFeet: ctx.getFeet, drop: ctx.drop, walk: ctx.walk, why: () => ctx.hands.why?.(), cells: ctx.cells, keep: keepForPack, log: ctx.log, dig: sideDig ? require('./discard-dig').discardDigger(ctx) : null, seal: sideDig ? require('./discard-dig').discardSealer(ctx) : null })
       if (freed) { judge(...says.pack(runtime.inventory())); return freed }
     }
-    if (dim === 'overworld' && !recoverHealth && ctx.drop && !carryingMigration &&
+    if (!outbound && dim === 'overworld' && !recoverHealth && ctx.drop && !carryingMigration &&
         (capacityPending || stashPending || crowded(shared.inventoryUncertain ? null : runtime.inventory()) && !ports.threatened())) {
       // A full home must be allowed to add its next verified chest pair
       // before the mine's repeated capacity return consumes the whole tick.

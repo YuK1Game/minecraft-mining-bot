@@ -115,7 +115,7 @@ function createDashboardControl ({ getState, getQuarry, getReset = () => null, g
     let value = null
     try { value = q?.travelStatus?.() ?? null } catch { /* Unavailable status is shown as no trip. */ }
     const whole = n => Number.isFinite(n) ? Math.round(n) : null, d = value?.destination
-    return { busy: value?.busy === true, phase: text(value?.phase || 'idle'), remaining: whole(value?.remaining), legs: whole(value?.legs),
+    return { ...(value?.saveFailed === true ? { saveFailed: true } : {}), busy: value?.busy === true, phase: text(value?.phase || 'idle'), remaining: whole(value?.remaining), legs: whole(value?.legs),
       destination: d && Number.isFinite(d.x) && Number.isFinite(d.z) ? { x: whole(d.x), z: whole(d.z) } : null, reason: value?.reason ? text(value.reason).slice(0, 60) : null }
   }
   const runtimeReasons = { BOT_MOVING: 'Botが移動中', NO_SERVER_POSITION: 'サーバーから現在位置を受信していない', BOT_STATE_UNAVAILABLE: 'Botの接続・体力・生存状態が未確定', BOT_POSITION_UNAVAILABLE: 'Botの現在位置が不明',
