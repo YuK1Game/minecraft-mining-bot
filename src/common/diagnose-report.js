@@ -63,12 +63,26 @@ function summarizeIncidents (files) {
   }
 }
 
+// Diagnostic history only: never use this cross-world summary to resume a trip.
+function latestTrip (root) {
+  const directory = path.join(root, '.local', 'long-travel')
+  let latest = readJsonSafe(path.join(directory, 'current.json'))
+  try {
+    for (const name of fs.readdirSync(directory)) {
+      if (!/^current-[a-f0-9]{64}\.json$/.test(name)) continue
+      const doc = readJsonSafe(path.join(directory, name))
+      if (doc && (!latest || !Number.isFinite(Date.parse(latest.savedAt)) || Date.parse(doc.savedAt) > Date.parse(latest.savedAt))) latest = doc
+    }
+  } catch { /* No travel records yet. */ }
+  return latest
+}
+
 function collectDiagnostics ({ root, incidentPath = null, liveStatus = null } = {}) {
   const baseRoot = path.resolve(root)
   const modeDoc = readJsonSafe(path.join(baseRoot, '.local', 'mode.json'))
   const playDoc = readJsonSafe(path.join(baseRoot, '.local', 'player-play.json'))
   const baseDoc = readJsonSafe(path.join(baseRoot, '.local', 'player-base.json'))
-  const travelDoc = readJsonSafe(path.join(baseRoot, '.local', 'long-travel', 'current.json'))
+  const travelDoc = latestTrip(baseRoot)
   const incidents = listIncidents(baseRoot)
   const incidentSummary = summarizeIncidents(incidents)
   const chosenIncidentFile = incidentPath ? path.resolve(baseRoot, incidentPath) : incidents.at(-1) ?? null

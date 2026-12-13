@@ -334,6 +334,8 @@ function createFood ({ client, getState, crafting, getInput, equip, allocateLega
     } catch (error) { cancel(error.message) }
   }
   async function eat (options = {}) {
+    const signal = options.signal
+    signal?.throwIfAborted()
     if (operation) throw failure('前の食事操作がまだ終了していません。', 'BUSY')
     const initial = plan(options)
     let rejectCancel
@@ -344,9 +346,12 @@ function createFood ({ client, getState, crafting, getInput, equip, allocateLega
     receiptEvent(attempt, 'operation_started', { direction: 'local_observation' })
     const timeout = setTimeout(() => cancel('食料の実消費をサーバーで確認できませんでした。'), timeoutMs)
     const polling = setInterval(() => poll(attempt), 50)
+    const abort = () => { if (operation === attempt) cancel('食事操作を停止しました。') }
+    signal?.addEventListener('abort', abort, { once: true })
     try {
+      signal?.throwIfAborted()
       if (equip) {
-        const equipped = await Promise.race([Promise.resolve().then(() => equip(initial.item.slot, { allowEmergencyRotten: initial.emergency })), cancelled])
+        const equipped = await Promise.race([Promise.resolve().then(() => { assertCurrent(attempt); return equip(initial.item.slot, { allowEmergencyRotten: initial.emergency }) }), cancelled])
         const current = assertCurrent(attempt)
         // Sending a hotbar selection only prepares use. Accept it for the
         // exact observed stack in the same connection/life; consumption still
@@ -378,6 +383,7 @@ function createFood ({ client, getState, crafting, getInput, equip, allocateLega
       lastResult = { receiptTrace: copy(attempt.receiptTrace), phase: 'failed', name: initial.item.name, requestId: attempt.id, reason: error.message, code: error.code ?? null }
       throw error
     } finally {
+      signal?.removeEventListener('abort', abort)
       clearTimeout(timeout); clearInterval(polling)
       if (!attempt.combatPreempted) { release(attempt); attempt.input?.stop() }
       if (operation === attempt) operation = null

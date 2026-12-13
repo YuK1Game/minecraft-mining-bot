@@ -127,3 +127,17 @@ test('exit yields between ledge attempts and backs off at the same wet cell afte
   assert.equal(third.ok, false)
   assert.ok(events.filter(e => e === 'start').length > startsFirst)
 })
+
+test('an exit waits for a received dry stand, not the predicted bank or unreceived headroom', async () => {
+  const known = world()
+  let feet = { x: 0.5, y: 63.9, z: 0.5 }, receipt = { ...feet }, ticks = 0, knownHead = true
+  const water = createPlayerWater({
+    getMode: () => 'player', shared: { playerWanted: true },
+    getBlock: (x, y, z) => x >= 3 && y === 65 && !knownHead ? { known: false } : known(x, y, z),
+    getPosition: () => feet, getConfirmedPosition: () => receipt, agent: {}, start: target => { feet = target; knownHead = false },
+    moving: () => false, sleep: async () => { if (++ticks === 3) receipt = { ...feet } }
+  })
+  assert.deepEqual(await water.exit(), { ok: false, reason: 'DRY_POSITION_UNCONFIRMED' })
+  knownHead = true
+  assert.equal(water.confirmedDry(), true)
+})

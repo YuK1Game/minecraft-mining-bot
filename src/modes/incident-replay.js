@@ -1,7 +1,7 @@
 'use strict'
 
 // Replays a schema-2 incident snapshot (saved by `incident-snapshot.js`) as a
-// deterministic test scene and generates minimal regression test scaffolding
+// deterministic scene. Optional travel timelines supply explicit observations
 // without fabricating unobserved blocks or inventory slots.
 const { replayTerrain } = require('./incident-terrain')
 
@@ -113,6 +113,7 @@ function loadIncidentScene (doc) {
 
 function normalizeIncidentFixture (doc) {
   if (!doc || typeof doc !== 'object') throw new Error('Incident document is required')
+  if (doc.travelReplays != null && (!Array.isArray(doc.travelReplays) || !doc.travelReplays.length)) throw new Error('Expected travel scenarios')
   return {
     version: doc.version ?? 2,
     capturedAt: doc.capturedAt ?? null,
@@ -124,7 +125,8 @@ function normalizeIncidentFixture (doc) {
     goal: doc.goal ? structuredClone(doc.goal) : null,
     journal: doc.journal ? structuredClone(doc.journal) : {},
     inventory: doc.inventory ? structuredClone(doc.inventory) : { known: false, items: [] },
-    terrain: doc.terrain ? structuredClone(doc.terrain) : null
+    terrain: doc.terrain ? structuredClone(doc.terrain) : null,
+    ...(doc.travelReplays == null ? {} : { travelReplays: structuredClone(doc.travelReplays) })
   }
 }
 
@@ -150,6 +152,19 @@ function buildIncidentTestSource ({ fixtureRelPath, slug, doc }) {
     '  const outside = scene.getBlock(Math.floor(feet.x) + 999, Math.floor(feet.y), Math.floor(feet.z))',
     '  assert.equal(outside.known, false)',
     '})',
+    ...(doc?.travelReplays == null ? [] : [
+      '',
+      "const { replayTravel } = require('./helpers/incident-travel')",
+      `test('incident replay: ${safeSlug} travel decisions', async t => {`,
+      `  const doc = JSON.parse(fs.readFileSync(path.resolve(__dirname, '${rel}'), 'utf8'))`,
+      "  assert.ok(Array.isArray(doc.travelReplays) && doc.travelReplays.length > 0, 'expected travel scenarios')",
+      '  for (const scenario of doc.travelReplays) {',
+      '    await t.test(scenario.name, async () => {',
+      '      assert.deepEqual(await replayTravel(loadIncidentScene(doc), scenario), scenario.expect)',
+      '    })',
+      '  }',
+      '})'
+    ]),
     ''
   ].join('\n')
 }

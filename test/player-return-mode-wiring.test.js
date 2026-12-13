@@ -94,10 +94,9 @@ test('a cancelled return cannot start long travel after its saved route finishes
       if (name === './modes/mode-runtime') return { attachModeOperations () {} }
       if (name === './modes/dragon-ports') return { createDragonRuntimePorts: () => ({}) }
       if (name === './modes/player-workstation-runtime') return { createPlayerWorkstationRuntime: () => ({}) }
-      assert.equal(name, 'node:fs/promises')
-      return { readFile: () => { entered(); return saved } }
+      assert.fail('Unexpected module ' + name)
     },
-    travelRuntime: { longTravelFile: () => 'unused-saved-route.json' },
+    travelRuntime: { storage: { scope: () => 'fixture', load: async () => { entered(); return JSON.parse(await saved) } } },
     ensureLongTravel: () => ({ start: input => { starts.push(input); return { busy: true } } })
   }
   const { operations } = createRuntimeOperations(runtime)
@@ -115,7 +114,7 @@ test('a cancelled return cannot start long travel after its saved route finishes
 })
 
 test('resuming the same saved route creates a new travel owner that an old return cannot cancel', async t => {
-  const destination = { x: 100, z: 0 }, saved = { destination, phase: 'stopped', legs: 7, startedAt: '2026-11-14T00:00:00.000Z' }
+  const destination = { x: 100, z: 0 }, saved = { destination, phase: 'moving', legs: 7, startedAt: '2026-11-14T00:00:00.000Z' }
   const persisted = [], receipts = [], cancellations = []
   let who = null
   const travel = createLongTravel({
@@ -132,10 +131,9 @@ test('resuming the same saved route creates a new travel owner that an old retur
       if (name === './modes/mode-runtime') return { attachModeOperations () {} }
       if (name === './modes/dragon-ports') return { createDragonRuntimePorts: () => ({}) }
       if (name === './modes/player-workstation-runtime') return { createPlayerWorkstationRuntime: () => ({}) }
-      assert.equal(name, 'node:fs/promises')
-      return { readFile: async () => JSON.stringify(saved) }
+      assert.fail('Unexpected module ' + name)
     },
-    travelRuntime: { longTravelFile: () => 'unused-saved-route.json' }, ensureLongTravel: () => travel
+    travelRuntime: { storage: { scope: () => 'fixture', load: async () => structuredClone(saved) } }, ensureLongTravel: () => travel
   }
   const { operations } = createRuntimeOperations(runtime)
   const start = async (input, options) => { const receipt = await operations.quarry.travelTo(input, options); receipts.push(receipt); return receipt }

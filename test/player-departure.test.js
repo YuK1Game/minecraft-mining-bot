@@ -17,7 +17,7 @@ function deferred () {
 function fixture (options = {}) {
   const shared = { botMode: 'player', playerWanted: true }, events = [], starts = []
   const input = { destination: { x: 96, y: 64, z: 0 } }
-  const saved = { destination: { ...input.destination }, phase: 'travelling', legs: 2 }
+  const saved = { destination: { ...input.destination }, phase: 'moving', legs: 2 }
   const aborted = () => shared.playerWanted !== true
   const runtime = {
     host: { shared },
@@ -26,10 +26,9 @@ function fixture (options = {}) {
       if (name === './modes/mode-runtime') return { attachModeOperations () {} }
       if (name === './modes/dragon-ports') return { createDragonRuntimePorts: () => ({}) }
       if (name === './modes/player-workstation-runtime') return { createPlayerWorkstationRuntime: () => ({}) }
-      assert.equal(name, 'node:fs/promises')
-      return { readFile: async () => { events.push('read-route'); return options.read ? options.read() : JSON.stringify(saved) } }
+      assert.fail('Unexpected module ' + name)
     },
-    travelRuntime: { longTravelFile: () => 'unused-player-departure-route.json' },
+    travelRuntime: { storage: { scope: () => 'fixture', load: async () => { events.push('read-route'); return options.read ? JSON.parse(await options.read()) : saved } } },
     ensureLongTravel: () => ({ start: request => { events.push('start-travel'); starts.push(request); return { busy: true } } })
   }
   const { operations } = createRuntimeOperations(runtime)
@@ -56,7 +55,7 @@ test('player departure packs, leaves and dries once before actual Runtime travel
   assert.deepEqual(await f.run(), { busy: true })
   assert.deepEqual(f.events, ['pack', 'leave', 'dry', 'request-travel', 'read-route', 'start-travel'])
   assert.equal(f.starts.length, 1)
-  assert.deepEqual(f.starts[0], { destination: f.ports.input.destination, resume: f.saved })
+  assert.deepEqual(f.starts[0], { destination: f.ports.input.destination, resume: f.saved, scope: 'fixture' })
 })
 
 test('manual stop during the final station recovery save prevents all departure operations', async () => {

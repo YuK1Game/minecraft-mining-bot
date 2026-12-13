@@ -84,7 +84,7 @@ function ground ({ feet = { x: 9905.5, y: 71, z: 10089.5 }, holes = [], bag = [.
   const items = () => bag.filter(item => item.count > 0)
   // The long trip's own runtime over this column: only its pit is called.
   g.trip = createLongTravelRuntime({
-    require: name => require(path.resolve(SRC, name)), host: { world: { getBlock }, shared: {}, log: () => {} }, operations: g.operations,
+    require: name => name.startsWith('node:') ? require(name) : require(path.resolve(SRC, name)), host: { world: { getBlock }, shared: {}, log: () => {} }, operations: g.operations,
     // The long trip looks every two seconds whether a saved trip is to be resumed, and reads rt.raw() for it. Without
     // it that look threw after a test had ended whenever the file ran past two seconds, and the file failed with no
     // test of its own failing (Windows CI, 2026-12-09: 「generated asynchronous activity after the test ended …

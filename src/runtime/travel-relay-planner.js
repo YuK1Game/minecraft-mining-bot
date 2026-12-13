@@ -3,7 +3,7 @@
 // One trip relay search shares the ordinary collision-aware movement planner.
 // Candidate order stays stable, while expensive and cheap failures both yield.
 // A changed origin or terrain abandons the pass before another candidate or dig.
-async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZone, travelLeafEscape }, feet, destination, { signal } = {}) {
+async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZone, travelLeafEscape }, feet, destination, { signal, budgetMs = 10000, rejectPoint = () => false } = {}) {
   const timers = rt.require('node:timers/promises')
   const readLife = () => typeof rt.actualLifeId === 'function' ? rt.actualLifeId() : rt.actualLifeId
   const world = rt.host.world, reader = world.getBlock, movement = rt.movement, life = readLife()
@@ -20,29 +20,47 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
       state?.lifecycle?.dead, state?.gameMode, state?.position, physical ?? state?.rotation])
   }
   const origin = context(rt.working())
-  let currentTerrain = null, slice = performance.now()
+  let currentTerrain = null, slice = performance.now(), staleRecorded = false
+  const deadline = slice + budgetMs
+  const budgetSignal = AbortSignal.timeout(budgetMs)
+  const planningSignal = signal ? AbortSignal.any([signal, budgetSignal]) : budgetSignal
+  const cursorKey = JSON.stringify([origin, destination.x, destination.y, destination.z])
+  const shared = rt.host.shared
+  const priorCursor = shared.longTravelRelayCursor
+  let fallbackIndex = priorCursor?.key === cursorKey ? priorCursor.index : null
+  delete shared.longTravelRelayCursor
+  const noteStale = () => {
+    if (staleRecorded) return
+    staleRecorded = true
+    rt.require('./travel/stale-lenience').noteStale(shared)
+  }
   const check = () => {
     if (signal?.aborted) throw Object.assign(new Error('中継点の探索を中断しました。'), { name: 'AbortError', code: 'LONG_TRAVEL_CANCELLED' })
     if (rt.disposed || rt.disposing || readLife() !== life || rt.host.world !== world || world.getBlock !== reader || rt.movement !== movement || context(rt.working()) !== origin) {
       throw Object.assign(new Error('移動の開始状態が変わったため、中継点を計画し直します。'), { code: 'NAVIGATION_CONTEXT_CHANGED' })
     }
-    if (currentTerrain && !currentTerrain()) { rt.require('./travel/stale-lenience').noteStale(rt.host.shared); throw Object.assign(new Error('参照した地形が更新されたため、中継点を計画し直します。'), { code: 'COARSE_ROUTE_STALE', staleNoted: true }) }
+    if (currentTerrain && !currentTerrain()) { noteStale(); throw Object.assign(new Error('参照した地形が更新されたため、中継点を計画し直します。'), { code: 'COARSE_ROUTE_STALE' }) }
+    if (budgetSignal.aborted || performance.now() >= deadline) {
+      shared.longTravelRelayCursor = { key: cursorKey, index: fallbackIndex ?? 0 }
+      throw Object.assign(new Error('中継点探索の時間上限に達したため、残りの候補は次の区間で調べます。'), { code: 'RELAY_PLAN_BUDGET' })
+    }
     return true
   }
   const interrupted = error => {
-    if (error?.code === 'COARSE_ROUTE_STALE' && !error.staleNoted) { error.staleNoted = true; rt.require('./travel/stale-lenience').noteStale(rt.host.shared) }
+    if (error?.code === 'COARSE_ROUTE_STALE') { noteStale(); throw error }
     check()
-    if (error?.name === 'AbortError' || ['NAVIGATION_CONTEXT_CHANGED', 'NAVIGATION_TERRAIN_CHANGED', 'COARSE_ROUTE_STALE', 'COARSE_ROUTE_CANCELLED'].includes(error?.code)) throw error
+    if (error?.name === 'AbortError' || ['NAVIGATION_CONTEXT_CHANGED', 'NAVIGATION_TERRAIN_CHANGED', 'COARSE_ROUTE_STALE', 'COARSE_ROUTE_CANCELLED', 'RELAY_PLAN_BUDGET'].includes(error?.code)) throw error
   }
-  const wait = async ms => { check(); await timers.setTimeout(ms, undefined, { signal }); check() }
+  const wait = async ms => { check(); try { await timers.setTimeout(ms, undefined, { signal: planningSignal }) } catch (error) { check(); throw error } check() }
   const attempted = new Map()
   async function preview (target, options) {
     check()
     if (performance.now() - slice >= 8) { await timers.setImmediate(); slice = performance.now(); check() }
     const key = JSON.stringify([target.x, target.y, target.z, options])
+    if (rejectPoint(target)) return null
     if (attempted.has(key)) return attempted.get(key)
     let result = null
-    try { rt.motionOrigin = rt.working(); result = await movement?.previewAsync(target, { ...options, signal, check }) } catch (error) { interrupted(error) }
+    try { rt.motionOrigin = rt.working(); result = await movement?.previewAsync(target, { ...options, signal: planningSignal, check }) } catch (error) { interrupted(error) }
     check()
     attempted.set(key, result)
     return result
@@ -72,7 +90,7 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
   const heading = Math.atan2(destination.z - feet.z, destination.x - feet.x)
   // Starting in water (live 2026-11-14: the respawn point is a pool), climb
   // onto an adjacent received ledge first with the water exit move.
-  {
+  if (fallbackIndex === null) {
     const cellAt = (x, y, z) => rt.host.world.getBlock(x, y, z)
     const fx = Math.floor(feet.x), fy = Math.floor(feet.y + 0.2), fz = Math.floor(feet.z)
     const holdsWater = rt.require('./movement/wet-cell').water
@@ -88,7 +106,7 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
   }
   // Follow the coarse wide-area route first (2026-11-14): a point some
   // nodes ahead on it that the ordinary local planner can walk to.
-  try {
+  if (fallbackIndex === null) try {
     const houseOverlay = rt.require('./safety/house-protection').createHouseProtection(() => rt.host.shared.playerHouse, { includeYardRing: true })
     const planRoute = (extra = {}) => {
       check()
@@ -98,8 +116,8 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
       currentTerrain = loose ? null : () => terrainObserver ? terrainObserver.current() : revision == null || revision === world.revision?.()
       return rt.require('./travel/coarse-route').planCoarseRouteAsync({
         getBlock: (x, y, z) => houseOverlay(world.getBlock(x, y, z), x, y, z), start: feet, goal: destination,
-        maxNodes: 200000, maxMs: 6000, allowDig: true, maxDrop: 1, surfaceOnly: true, advanceM: rt.require('./travel/advance-mark').advanceFor(rt.host.shared, feet, destination),
-        blocked: costPolicy, costPolicy, signal, terrainObserver, cancelled: () => { check(); return false }, ...extra
+        maxNodes: 200000, allowDig: true, maxDrop: 1, surfaceOnly: true, advanceM: rt.require('./travel/advance-mark').advanceFor(rt.host.shared, feet, destination),
+        blocked: costPolicy, costPolicy, signal: planningSignal, terrainObserver, cancelled: () => { check(); return false }, ...extra, maxMs: Math.min(extra.maxMs ?? 6000, Math.max(1, deadline - performance.now()))
       })
     }
     let route = await planRoute()
@@ -124,7 +142,7 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
         for (const f of chunks) asked.set(`${Math.floor(f.x / 16)},${Math.floor(f.z / 16)}`, Date.now())
         // New receipts are expected here; discard the old route witness.
         check(); currentTerrain = null
-        try { await rt.requestQuarryTerrain({ config: { target: { chunks: chunks.map(f => ({ x: Math.floor(f.x / 16), z: Math.floor(f.z / 16) })) } }, yTop: Math.min(150, y + 40), yBottom: Math.max(-60, y - 24) }, { signal }) } catch (error) { interrupted(error) }
+        try { await rt.requestQuarryTerrain({ config: { target: { chunks: chunks.map(f => ({ x: Math.floor(f.x / 16), z: Math.floor(f.z / 16) })) } }, yTop: Math.min(150, y + 40), yBottom: Math.max(-60, y - 24) }, { signal: planningSignal }) } catch (error) { interrupted(error) }
         await wait(800)
         route = await planRoute()
       }
@@ -139,7 +157,7 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
       if (Date.now() - (asked.get(key) ?? 0) > 120000) {
         asked.set(key, Date.now())
         check(); currentTerrain = null
-        try { await rt.operations.quarry.requestTerrainAbove({ signal }); await wait(1500); route = await planRoute(); rt.host.log(`長距離移動: 頭上の地形を要求しました（経路 ${route.ready ? 'あり' : 'なし'}）`) } catch (error) { interrupted(error) }
+        try { await rt.operations.quarry.requestTerrainAbove({ signal: planningSignal }); await wait(1500); route = await planRoute(); rt.host.log(`長距離移動: 頭上の地形を要求しました（経路 ${route.ready ? 'あり' : 'なし'}）`) } catch (error) { interrupted(error) }
       }
     }
     // A short plan (one 48 m mark) can finish inside one time slice: yield once before the local checks so an update
@@ -151,7 +169,7 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
       const before = route.path[firstDig - 1], step = route.path[firstDig]
       if (!rt.require('./travel/carved-step').standsBefore(feet, before, step)) {
         if ((await preview({ x: before.x, y: before.y, z: before.z }, opts))?.ready === true) return { x: before.x, y: before.y, z: before.z }
-      } else { check(); return { x: step.x, y: step.y, z: step.z, dig: step.dig } }
+      } else if (!rejectPoint(step)) { check(); return { x: step.x, y: step.y, z: step.z, dig: step.dig } }
     }
     if (route.ready) for (const ahead of [12, 9, 6, 4, 3, 2, 1].map(a => firstDig > 0 ? Math.min(a, firstDig - 1) : a)) {
       const p = route.path[Math.min(ahead, route.path.length - 1)]
@@ -160,6 +178,11 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
       if ((await preview({ x: p.x, y: p.y, z: p.z }, opts))?.ready === true) return { x: p.x, y: p.y, z: p.z }
     }
   } catch (error) { interrupted(error) }
+  // A wide search can consume this pass's budget. Resume the local candidates
+  // instead of repeatedly spending it on the same first branch.
+  let index = 0
+  const offset = fallbackIndex ?? 0
+  currentTerrain = null // local previews use their own observation witness
   for (const d of [14, 10, 6]) for (const deg of [0, 25, -25, 50, -50, 75, -75, 100, -100]) {
     check()
     const ang = heading + deg * Math.PI / 180
@@ -171,11 +194,14 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
     if (fleeing && shooters.some(q => Math.hypot(q.x - x, q.z - z) < Math.hypot(q.x - feet.x, q.z - feet.z))) continue
     for (const dy of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
       const target = { x, y: Math.floor(feet.y + 0.001) + dy, z }
+      if (index++ < offset) continue
+      fallbackIndex = index // a perpetually expensive preview cannot starve later candidates
       if ((await preview(target, opts))?.ready === true) return target
     }
   }
   // Stranded on a canopy (coordinator 2026-11-14, choice A): break only the
   // leaves under the feet at the best reachable spot, then plan again.
+  fallbackIndex = null
   check()
   try { const r = await travelLeafEscape(signal); if (r.attempted) rt.host.log(`長距離移動: 葉の上から降ります: ${r.ok ? '地面に降りました' : r.reason}`) } catch (error) { interrupted(error) }
   return null

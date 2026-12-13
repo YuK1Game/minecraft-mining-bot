@@ -80,3 +80,15 @@ test('schema-2 incident snapshot replays exact received terrain, hazards, and ge
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('travel scenarios survive normalization and generate the checked-in behavior test', () => {
+  const fixture = require('./fixtures/incident-shore-travel.json')
+  const doc = normalizeIncidentFixture(fixture)
+  assert.deepEqual(doc.travelReplays, fixture.travelReplays)
+  const code = buildIncidentTestSource({ fixtureRelPath: './fixtures/incident-shore-travel.json', slug: 'shore-travel', doc })
+  const checkedIn = fs.readFileSync(path.join(__dirname, 'player-incident-shore-travel.test.js'), 'utf8')
+  assert.equal(code, checkedIn.replaceAll('\r\n', '\n'))
+  assert.throws(() => normalizeIncidentFixture({ ...fixture, travelReplays: [] }), /Expected travel scenarios/)
+  const snapshotOnly = normalizeIncidentFixture({ ...fixture, travelReplays: undefined })
+  assert.doesNotMatch(buildIncidentTestSource({ slug: 'snapshot', doc: snapshotOnly }), /replayTravel/)
+})

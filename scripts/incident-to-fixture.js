@@ -3,7 +3,7 @@
 // Converts a captured `.local/incidents/*.json` snapshot into a normalized
 // fixture JSON and a ready-to-run `node:test` scaffold.
 // Usage:
-//   npm run incident:fixture -- [--incident=<path>] [--slug=<name>] [--write]
+//   npm run incident:fixture -- [--incident=<path>] [--travel-replays=<path>] [--slug=<name>] [--write]
 const fs = require('node:fs')
 const path = require('node:path')
 const { listIncidents } = require('../src/common/diagnose-report')
@@ -20,6 +20,10 @@ if (!chosen || !fs.existsSync(chosen)) {
 }
 
 const rawDoc = JSON.parse(fs.readFileSync(chosen, 'utf8'))
+// A snapshot contains no future observations. Attach scenario data explicitly
+// rather than guessing the next server positions from the saved terrain.
+const replayArg = argValue('travel-replays')
+if (replayArg) rawDoc.travelReplays = JSON.parse(fs.readFileSync(path.resolve(root, replayArg), 'utf8'))
 const fixture = normalizeIncidentFixture(rawDoc)
 const defaultSlug = path.basename(chosen, '.json').toLowerCase().replace(/[^a-z0-9_-]+/g, '-')
 const slug = (argValue('slug') ?? defaultSlug).replace(/[^A-Za-z0-9_-]+/g, '-')

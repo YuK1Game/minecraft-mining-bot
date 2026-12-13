@@ -1,0 +1,169 @@
+{
+  "version": 2,
+  "capturedAt": null,
+  "source": "synthetic",
+  "code": "SHORE_TRAVEL",
+  "stage": null,
+  "reason": null,
+  "world": {
+    "feet": {
+      "x": 0.5,
+      "y": 64,
+      "z": 0.5
+    },
+    "health": 20,
+    "dimension": "overworld"
+  },
+  "goal": null,
+  "journal": {},
+  "inventory": {
+    "known": false,
+    "items": []
+  },
+  "terrain": {
+    "version": 2,
+    "center": {
+      "x": 0,
+      "y": 64,
+      "z": 0
+    },
+    "radius": 1,
+    "dy": [
+      -2,
+      3
+    ],
+    "order": "y,x,z",
+    "encoding": "u16le-base64",
+    "palette": [
+      {
+        "known": false
+      },
+      {
+        "known": true,
+        "name": "minecraft:stone",
+        "boundingBox": "block"
+      },
+      {
+        "known": true,
+        "name": "minecraft:water",
+        "boundingBox": "empty"
+      },
+      {
+        "known": true,
+        "name": "minecraft:air",
+        "boundingBox": "empty"
+      }
+    ],
+    "cells": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAACAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "unknownCount": 51
+  },
+  "travelReplays": [
+    {
+      "name": "synthetic: returning to the same shore cannot add a second exit leg",
+      "destination": {
+        "x": 60,
+        "y": 64,
+        "z": 0.5
+      },
+      "events": [
+        {
+          "type": "exitWater",
+          "feet": {
+            "x": 1.5,
+            "y": 64,
+            "z": 0.5
+          }
+        },
+        {
+          "type": "walk",
+          "feet": {
+            "x": 0.5,
+            "y": 64,
+            "z": 0.5
+          }
+        },
+        {
+          "type": "exitWater",
+          "feet": {
+            "x": 1.5,
+            "y": 64,
+            "z": 0.5
+          }
+        }
+      ],
+      "expect": {
+        "phase": "stopped",
+        "reason": "LONG_TRAVEL_BLOCKED",
+        "legs": 2,
+        "inputs": [
+          "exitWater",
+          "walk",
+          "exitWater"
+        ]
+      }
+    },
+    {
+      "name": "synthetic: stop during a walk overrides a late arrival",
+      "destination": {
+        "x": 30,
+        "y": 64,
+        "z": 0.5
+      },
+      "events": [
+        {
+          "type": "cancel",
+          "feet": {
+            "x": 30,
+            "y": 64,
+            "z": 0.5
+          }
+        }
+      ],
+      "expect": {
+        "phase": "cancelled",
+        "reason": "LONG_TRAVEL_CANCELLED",
+        "legs": 0,
+        "inputs": [
+          "walk"
+        ]
+      }
+    },
+    {
+      "name": "synthetic: a new connection supplies fresh feet before the next walk",
+      "destination": {
+        "x": 30,
+        "y": 64,
+        "z": 0.5
+      },
+      "events": [
+        {
+          "type": "walk",
+          "feet": {
+            "x": 4.5,
+            "y": 64,
+            "z": 0.5
+          }
+        },
+        {
+          "type": "disconnect"
+        },
+        {
+          "type": "reconnect",
+          "feet": {
+            "x": 29.5,
+            "y": 64,
+            "z": 0.5
+          }
+        }
+      ],
+      "expect": {
+        "phase": "arrived",
+        "reason": "LONG_TRAVEL_ARRIVED",
+        "legs": 1,
+        "inputs": [
+          "walk"
+        ]
+      }
+    }
+  ]
+}

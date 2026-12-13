@@ -77,6 +77,10 @@ for (const change of ['unrelated', 'read_section', 'position', 'life', 'runtime_
       await assert.rejects(pending, error => change === 'cancel' ? error.name === 'AbortError' : error.code === (change === 'read_section' ? 'COARSE_ROUTE_STALE' : 'NAVIGATION_CONTEXT_CHANGED'))
       assert.deepEqual(f.calls, [], 'an invalid coarse route cannot start local candidates')
       assert.equal(f.reads(), readsAtChange)
+      if (change === 'read_section') {
+        assert.ok(Number.isFinite(f.rt.host.shared.longTravelStaleAt))
+        assert.equal(f.rt.host.shared.longTravelLenientUntil, undefined, 'one rejected plan counts only once')
+      }
     }
     assert.equal(changed, true, 'the search yielded to the received update')
     assert.deepEqual(f.queued, [])
@@ -230,4 +234,31 @@ test('the trip restarts invalidated planning from fresh feet without stale chunk
   assert.equal((await plannedAgain).x, 4.5)
   await travel.cancel()
   assert.deepEqual(starts, [])
+})
+
+test('the relay has one deadline and resumes local candidates rather than repeating wide search', async t => {
+  const { world } = receivedWorld()
+  const f = runtimeScene(world)
+  const requirePort = f.rt.require
+  let clock = 0, plans = 0
+  t.mock.method(performance, 'now', () => clock)
+  f.rt.require = name => name === './travel/coarse-route' ? { planCoarseRouteAsync: async options => {
+    plans++
+    assert.ok(options.maxMs <= 20)
+    clock += 21
+    options.cancelled()
+  } } : requirePort(name)
+  const goal = { x: 35, z: 0.5 }
+  await assert.rejects(f.ports.findPoint(f.feet(), goal, { budgetMs: 20 }), { code: 'RELAY_PLAN_BUDGET' })
+  assert.equal(f.calls.length, 0)
+  let first
+  f.rt.movement.previewAsync = async target => {
+    if (!first) { first = target; clock += 21 }
+    return { ready: true }
+  }
+  await assert.rejects(f.ports.findPoint(f.feet(), goal, { budgetMs: 20 }), { code: 'RELAY_PLAN_BUDGET' })
+  const next = await f.ports.findPoint(f.feet(), goal, { budgetMs: 20 })
+  assert.notDeepEqual(next, first, 'the timed-out candidate cannot starve later candidates')
+  assert.equal(plans, 1)
+  assert.equal(f.queued.length, 0)
 })

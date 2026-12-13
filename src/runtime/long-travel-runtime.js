@@ -16,7 +16,17 @@ function createLongTravelRuntime (rt) {
   let longTravel = null
   let playerCrafting = null
   const playerTravelCrafting = () => playerCrafting ??= rt.require('./travel/player-travel-crafting').createPlayerTravelCrafting(rt)
-  const longTravelFile = () => rt.require('node:path').resolve(rt.__dirname, '..', '.local', 'long-travel', 'current.json')
+  const { createTravelStorage, travelScope, resumable } = rt.require('./travel/travel-storage')
+  const scope = () => travelScope(rt.raw(), rt.host.meta?.startGame?.seed)
+  const storage = createTravelStorage({
+    root: rt.require('node:path').resolve(rt.__dirname ?? '.', '..'), scope,
+    // Without a verified seed, observations are valid only for this connection and dimension.
+    session: () => {
+      const s = rt.raw()
+      return JSON.stringify([s.connectionId, s.profile, String(s.realm?.id), s.dimension])
+    },
+    warn: message => rt.host.log('長距離移動: ' + message, { level: 'WARN', category: 'system' })
+  })
   const trailFile = () => rt.require('node:path').resolve(rt.__dirname, '..', '.local', 'long-travel', 'trails.json')
   // Received overworld clock only (sync_world_clocks, else set_time).
   function travelClock () {
@@ -32,8 +42,10 @@ function createLongTravelRuntime (rt) {
   // by its covered-start route (carved steps).
   async function travelNightPit (signal) {
     const NS = rt.require('./travel/night-stop')
+    const cancelled = () => signal?.aborted || rt.disposed || rt.disposing
+    if (cancelled()) return { ok: false, reason: 'LONG_TRAVEL_CANCELLED' }
     const sleep = ms => new Promise(r => setTimeout(r, ms))
-    const wait = async (fn, ms) => { const until = Date.now() + ms; while (Date.now() < until) { if (signal?.aborted) return false; if (fn()) return true; await sleep(200) } return fn() }
+    const wait = async (fn, ms) => { const until = Date.now() + ms; while (Date.now() < until) { if (cancelled()) return false; if (fn()) return true; await sleep(200) } return fn() }
     const feet = () => { const p = rt.working().position; return p ? { x: p.x, y: p.y - 1.62, z: p.z } : null }
     const plan = NS.planPit((x, y, z) => rt.host.world.getBlock(x, y, z), feet())
     if (!plan.ready) return { ok: false, reason: plan.reason + (plan.name ? `:${plan.name}` : '') }
@@ -44,8 +56,10 @@ function createLongTravelRuntime (rt) {
     const lacking = PT.unmined(items(), plan.dig.filter(c => !isAir(c)).map(nameAt))
     if (lacking) return { ok: false, reason: `NO_WORKING_PICKAXE:${lacking}` }
     for (const cell of plan.dig) {
+      if (cancelled()) return { ok: false, reason: 'LONG_TRAVEL_CANCELLED' }
       if (!isAir(cell)) {
         const hand = await PT.holdPitTool({ name: nameAt(cell), items: items(), hand: rt.working().heldItem, equip: slot => rt.operations.inventory.equip(slot), sleep })
+        if (cancelled()) return { ok: false, reason: 'LONG_TRAVEL_CANCELLED' }
         if (!hand.ok) return { ok: false, reason: hand.reason }
         rt.host.shared.travelDownUntil = Date.now() + 40000
         try { rt.operations.mining.start([{ ...cell, accessPreparation: 'travel_down' }]) } catch (error) { return { ok: false, reason: `DIG_REFUSED:${String(error.message ?? error).slice(0, 60)}` } }
@@ -58,6 +72,7 @@ function createLongTravelRuntime (rt) {
     if (!item) return { ok: false, reason: 'NO_COVER_BLOCK' }
     if (item.slot > 8) { try { await rt.operations.inventory.equip(item.slot) } catch {} item = items().find(i => PLACEABLE.test(i.name ?? '') && i.count > 0 && i.slot <= 8) }
     if (!item) return { ok: false, reason: 'COVER_NOT_IN_HOTBAR' }
+    if (cancelled()) return { ok: false, reason: 'LONG_TRAVEL_CANCELLED' }
     try { await rt.operations.interactions.placeBlock({ position: plan.cover, slot: item.slot }) } catch (error) { return { ok: false, reason: `COVER_REFUSED:${String(error.message ?? error).slice(0, 60)}` } }
     const covered = await wait(() => { const b = rt.host.world.getBlock(plan.cover.x, plan.cover.y, plan.cover.z); return b?.known === true && b.boundingBox === 'block' }, 5000)
     return covered ? { ok: true, cover: plan.cover } : { ok: false, reason: 'COVER_UNCONFIRMED' }
@@ -171,6 +186,7 @@ function createLongTravelRuntime (rt) {
   }
   let lastBeforeLegReconciled = null
   async function travelBeforeLeg (signal) {
+    signal?.throwIfAborted()
     if (typeof rt.reconcilePlanningOrigin === 'function') {
       const st = rt.quarryState?.()
       const key = st ? JSON.stringify([st.connectionId, st.dimension, st.position?.x?.toFixed?.(2), st.position?.y?.toFixed?.(2), st.position?.z?.toFixed?.(2), st.rawServerPosition?.x?.toFixed?.(2), st.rawServerPosition?.y?.toFixed?.(2), st.rawServerPosition?.z?.toFixed?.(2)]) : null
@@ -183,6 +199,7 @@ function createLongTravelRuntime (rt) {
       }
     }
     const NS = rt.require('./travel/night-stop')
+    signal?.throwIfAborted()
     const night = rt.host.shared.travelNight ??= { cover: null, pitTried: 0 }
     const phase = NS.dayPhase(travelClock())
     if (!phase.known) return { hold: true, phase: 'clock_wait', message: '時刻を受信していないため、受信を待ちます', waitMs: 2000 }
@@ -206,6 +223,7 @@ function createLongTravelRuntime (rt) {
       if (!air()) {
         // The lid may be cobblestone: its pickaxe into the hand (a hand that cannot be changed is left; the check decides).
         await rt.require('./travel/pit-tool').holdPitTool({ name: rt.host.world.getBlock(c.x, c.y, c.z)?.name, items: rt.working().inventory?.items ?? [], hand: rt.working().heldItem, equip: slot => rt.operations.inventory.equip(slot) })
+        signal?.throwIfAborted()
         try { rt.operations.mining.start([c]) } catch (error) { return { hold: true, phase: 'morning', message: `朝です。穴のふたを掘れません: ${String(error.message ?? error).slice(0, 60)}`, waitMs: 3000 } }
         const until = Date.now() + 35000
         while (Date.now() < until && !signal?.aborted && !air()) await new Promise(r => setTimeout(r, 200))
@@ -249,33 +267,30 @@ function createLongTravelRuntime (rt) {
         }
       }
     } catch {}
-    if (hunger !== null && hunger < 18) { try { await rt.operations.quarry.prepGather({ logs: 0, maxMs: 90000 }) } catch {} }
+    signal?.throwIfAborted()
+    if (hunger !== null && hunger < 18) { try { await rt.operations.quarry.prepGather({ logs: 0, maxMs: 90000, signal }) } catch { signal?.throwIfAborted() } }
+    signal?.throwIfAborted()
     // The boat was lost (coordinator 2026-11-14): within the preparation
     // allowance, with trees near, gather a few logs and craft a boat again.
     try { await travelRespawnBed(signal) } catch (error) { rt.host.log(`長距離移動: ベッドでのリスポーン地点の設定に失敗しました: ${String(error.message ?? error).slice(0, 100)}`) }
+    signal?.throwIfAborted()
     try { await travelMakeBoat(signal) } catch (error) { if (!signal?.aborted && error?.code !== 'PLAYER_TRAVEL_CRAFT_INTERRUPTED') rt.host.log(`長距離移動: ボートを作れませんでした: ${String(error.message ?? error).slice(0, 100)}`) }
     return { hold: false }
   }
   // Retreat from shooters during long travel: a shooter within 20 m and a hit
   // in the last 5 s (or the shooter within 10 m) moves the bot 5-12 m straight
   // away by the ordinary movement (sprinting when hunger allows).
-  const dangerFile = () => rt.require('node:path').resolve(rt.__dirname, '..', '.local', 'long-travel', 'danger.json')
   function travelDangerZones () {
-    if (!rt.host.shared.travelDangerZones) { try { rt.host.shared.travelDangerZones = JSON.parse(rt.require('node:fs').readFileSync(dangerFile(), 'utf8')) } catch { rt.host.shared.travelDangerZones = [] } }
-    // Live 22:24: the bot died a third time beside the pillager zone; an outpost
-    // and its patrols reach farther than 48 m. Pillager zones count 120 m.
-    for (const z of rt.host.shared.travelDangerZones) if (/pillager|vindicator|evoker/.test(z.kind ?? '') && z.r < 120) z.r = 120
-    return rt.host.shared.travelDangerZones
+    const zones = storage.danger()
+    for (const z of zones) if (/pillager|vindicator|evoker/.test(z.kind ?? '') && z.r < 120) z.r = 120
+    return zones
   }
   // Inside a remembered danger zone (live 22:24: the fallback chunk moves and
   // relay points ignored the zones and walked the bot into one).
   function inDangerZone (x, z) { let goal = null; try { goal = longTravel?.status?.().destination ?? null } catch {} return rt.require('./travel/danger-zones').inZone(travelDangerZones(), x, z, goal) }
   function travelAddDangerZone (p, kind) {
-    const zones = travelDangerZones()
-    if (zones.some(z => Math.hypot(z.x - p.x, z.z - p.z) < 24)) return
-    zones.push({ x: Math.round(p.x), z: Math.round(p.z), r: /pillager|vindicator|evoker/.test(kind) ? 120 : 48, kind, at: new Date().toISOString() })
-    rt.host.log(`長距離移動: 危険地帯を記録しました (${Math.round(p.x)}, ${Math.round(p.z)}) ${kind.replace('minecraft:', '')}・半径48m`)
-    try { rt.require('node:fs').mkdirSync(rt.require('node:path').dirname(dangerFile()), { recursive: true }); rt.require('node:fs').writeFileSync(dangerFile(), JSON.stringify(zones, null, 2)) } catch {}
+    const zone = { x: Math.round(p.x), z: Math.round(p.z), r: /pillager|vindicator|evoker/.test(kind) ? 120 : 48, kind, at: new Date().toISOString() }
+    if (storage.addDanger(zone)) rt.host.log(`長距離移動: 危険地帯を記録しました (${zone.x}, ${zone.z}) ${kind.replace('minecraft:', '')}・半径${zone.r}m`)
   }
   async function travelShooterRetreat (signal) {
     const SHOOT = rt.require('./safety/learning-health').SHOOTING
@@ -345,17 +360,21 @@ function createLongTravelRuntime (rt) {
     if (!rec || target?.ownershipKey !== rec.key || block?.name !== 'minecraft:bed' || rec.life !== rt.actualLifeId()) return false
     return [rec.foot, rec.head].some(p => p && p.x === target.x && p.y === target.y && p.z === target.z)
   }
-  async function mineTravelBed (foot, key) {
+  async function mineTravelBed (foot, key, signal) {
+    signal?.throwIfAborted()
     const isBed = p => rt.host.world.getBlock(p.x, p.y, p.z)?.name === 'minecraft:bed'
     rt.requireIdle({ inventoryRequired: false })
     rt.operations.mining.start([{ ...foot, accessPreparation: 'owned_bed', expectedName: 'minecraft:bed', ownershipKey: key }])
     const mineUntil = Date.now() + 15000
-    while (Date.now() < mineUntil && isBed(foot)) await new Promise(r => setTimeout(r, 200))
-    if (!isBed(foot)) await rt.operations.quarry.pickupNear({ center: foot, radius: 5, maxMs: 15000 })
+    while (!signal?.aborted && Date.now() < mineUntil && isBed(foot)) await new Promise(r => setTimeout(r, 200))
+    signal?.throwIfAborted()
+    if (!isBed(foot)) await rt.operations.quarry.pickupNear({ center: foot, radius: 5, maxMs: 15000, signal })
   }
   async function travelRespawnBed (signal) {
+    signal?.throwIfAborted()
     const leftover = rt.require('./travel/travel-bed-leftover')
-    try { await leftover.recoverLeftover({ shared: rt.host.shared, getBlock: (x, y, z) => rt.host.world.getBlock(x, y, z), mine: mineTravelBed, log: m => rt.host.log(m) }) } catch {}
+    try { await leftover.recoverLeftover({ shared: rt.host.shared, getBlock: (x, y, z) => rt.host.world.getBlock(x, y, z), mine: (foot, key) => mineTravelBed(foot, key, signal), log: m => rt.host.log(m) }) } catch {}
+    signal?.throwIfAborted()
     if (leftover.houseOwnsSpawn(rt.host.shared)) return { ok: false, reason: 'PLAYER_HOUSE' }
     const items = () => rt.working().inventory?.items ?? []
     const st = rt.working(); if (!st.position) return { ok: false }
@@ -370,7 +389,7 @@ function createLongTravelRuntime (rt) {
     const WOOL = /^minecraft:[a-z_]*wool$/
     const wool = () => items().filter(i => WOOL.test(i.name ?? '')).reduce((n, i) => n + i.count, 0)
     if (!bed()) {
-      if (wool() < 3) { await rt.operations.quarry.prepGather({ logs: 0, wool: 3, maxMs: 120000 }); if (wool() < 3) return { ok: false, reason: 'NO_WOOL' } }
+      if (wool() < 3) { await rt.operations.quarry.prepGather({ logs: 0, wool: 3, maxMs: 120000, signal }); if (wool() < 3) return { ok: false, reason: 'NO_WOOL' } }
       if (rt.host.shared.botMode === 'player') {
         const made = await playerTravelCrafting().makeBed(signal)
         if (!made.ok || !bed()) return { ok: false, reason: 'BED_NOT_CRAFTED' }
@@ -380,15 +399,17 @@ function createLongTravelRuntime (rt) {
         const log = items().filter(i => LOGS.test(i.name ?? '')).sort((a, b) => b.count - a.count)[0]
         if (planks() < 7 && !log) return { ok: false, reason: 'NO_WOOD' }
         rt.host.log('長距離移動: ベッドを作ります')
+        signal?.throwIfAborted()
         await rt.crafting.openInventory()
-        try { if (planks() < 7) await rt.crafting.craft(`minecraft:${LOGS.exec(log.name)[1]}_planks`, { times: Math.min(log.count, 2) }); await rt.crafting.craft('minecraft:crafting_table', { times: 1 }) } finally { try { rt.crafting.closeContainer() } catch {} }
-        const placed = await travelPlaceTable()
+        try { signal?.throwIfAborted(); if (planks() < 7) await rt.crafting.craft(`minecraft:${LOGS.exec(log.name)[1]}_planks`, { times: Math.min(log.count, 2) }); signal?.throwIfAborted(); await rt.crafting.craft('minecraft:crafting_table', { times: 1 }) } finally { try { rt.crafting.closeContainer() } catch {} }
+        const placed = await travelPlaceTable(signal)
         if (!placed) return { ok: false, reason: 'TABLE_NOT_PLACED' }
         await rt.interactions.openCraftingTable(placed)
-        try { await rt.crafting.craft('minecraft:bed', { times: 1 }) } finally { try { rt.crafting.closeContainer() } catch {} }
+        try { signal?.throwIfAborted(); await rt.crafting.craft('minecraft:bed', { times: 1 }) } finally { try { rt.crafting.closeContainer() } catch {} }
         if (!bed()) return { ok: false, reason: 'BED_NOT_CRAFTED' }
       }
     }
+    signal?.throwIfAborted()
     // Place: a foot cell beside the bot with its head cell, both received air on solid ground.
     let item = bed(); if (item.slot > 8) { await rt.operations.inventory.equip(item.slot); item = items().find(i => i.name === 'minecraft:bed' && i.slot <= 8) }
     if (!item) return { ok: false, reason: 'BED_NOT_IN_HOTBAR' }
@@ -396,6 +417,7 @@ function createLongTravelRuntime (rt) {
     let foot = null
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [0, 2], [-2, 0], [0, -2]]) {
       const pos = { x: fx + dx, y: fy, z: fz + dz }
+      signal?.throwIfAborted()
       try { rt.requireIdle({ inventoryRequired: false }); await rt.interactions.placeBed({ position: pos, slot: item.slot }); foot = pos; break } catch {}
     }
     if (!foot) return { ok: false, reason: 'BED_NOT_PLACED' }
@@ -403,10 +425,12 @@ function createLongTravelRuntime (rt) {
     const head = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: foot.x + dx, y: foot.y, z: foot.z + dz })).find(isBed) ?? null
     if (!isBed(foot)) return { ok: false, reason: 'BED_PLACEMENT_UNCONFIRMED' }
     rt.host.shared.travelBed = { key: `travel_bed:${Date.now()}`, foot, head, life: rt.actualLifeId() }
+    signal?.throwIfAborted()
     const t0 = Date.now()
     try { rt.requireIdle({ inventoryRequired: false }); await rt.interactions.useBed(foot) } catch {}
     const until = Date.now() + 6000
-    while (Date.now() < until && !(rt.host.shared.lastSpawnSet?.at > t0)) await new Promise(r => setTimeout(r, 200))
+    while (!signal?.aborted && Date.now() < until && !(rt.host.shared.lastSpawnSet?.at > t0)) await new Promise(r => setTimeout(r, 200))
+    signal?.throwIfAborted()
     const set = rt.host.shared.lastSpawnSet
     const confirmed = set?.at > t0 && set.position && Math.hypot(set.position.x - foot.x, set.position.z - foot.z) <= 3
     if (confirmed) { rt.host.shared.travelSpawn = { x: foot.x, z: foot.z, at: new Date().toISOString() }; rt.host.log(`長距離移動: リスポーン地点を (${foot.x}, ${foot.y}, ${foot.z}) に設定しました（サーバーの通知で確認）`) }
@@ -414,18 +438,20 @@ function createLongTravelRuntime (rt) {
     // Take the bed back under this trip's own placement record.
     try { if (rt.working().sleeping) await rt.interactions.wakeBed?.(foot) } catch {}
     try {
-      await mineTravelBed(foot, rt.host.shared.travelBed.key)
+      await mineTravelBed(foot, rt.host.shared.travelBed.key, signal)
       if (!isBed(foot)) rt.host.shared.travelBed = null
     } catch (error) { rt.host.log(`長距離移動: ベッドを回収できません: ${String(error.message ?? error).slice(0, 80)}`) }
     rt.host.log(`長距離移動: ベッド${bed() ? 'を回収しました（受信した持ち物で確認）' : 'の回収を確認できません'}`)
     return { ok: confirmed, recovered: !!bed() }
   }
   async function travelPlaceTable (signal) {
+    signal?.throwIfAborted()
     if (rt.host.shared.botMode === 'player') return playerTravelCrafting().placeTable(signal)
     const items = () => rt.working().inventory?.items ?? []
     let t = items().find(i => i.name === 'minecraft:crafting_table')
     if (!t) return null
     if (t.slot > 8) { await rt.operations.inventory.equip(t.slot); t = items().find(i => i.name === 'minecraft:crafting_table' && i.slot <= 8) }
+    signal?.throwIfAborted()
     if (!t) return null
     const p = rt.working().position, fx = Math.floor(p.x), fy = Math.round(p.y - 1.62), fz = Math.floor(p.z)
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
@@ -501,6 +527,7 @@ function createLongTravelRuntime (rt) {
     return { ok: true, got }
   }
   async function travelMakeBoat (signal) {
+    signal?.throwIfAborted()
     if (!rt.require('./travel/travel-boat-wood').makesBoat(rt.host.shared)) return { ok: false, reason: 'BOAT_UNUSED' }
     const items = () => rt.working().inventory?.items ?? []
     if (items().some(i => /_boat$/.test(i.name ?? '') && i.count > 0)) return { ok: true, have: true }
@@ -510,61 +537,80 @@ function createLongTravelRuntime (rt) {
     memo.lastTry = now
     const LOGS = /^minecraft:([a-z_]+)_log$/
     const logs = () => items().filter(i => LOGS.test(i.name ?? '')).reduce((n, i) => n + i.count, 0)
-    if (logs() < 3 && rt.require('./travel/travel-boat-wood').gatherBoatLogs(rt.host.shared)) { await rt.operations.quarry.prepGather({ logs: 3, maxMs: 120000 }) }
+    if (logs() < 3 && rt.require('./travel/travel-boat-wood').gatherBoatLogs(rt.host.shared)) { await rt.operations.quarry.prepGather({ logs: 3, maxMs: 120000, signal }) }
     if (signal?.aborted || logs() < 3) return { ok: false, reason: 'NO_LOGS' }
     const log = items().filter(i => LOGS.test(i.name ?? '')).sort((a, b) => b.count - a.count)[0]
     const wood = LOGS.exec(log.name)[1]
     rt.host.log(`長距離移動: ボートを作ります（${wood}）`)
     await rt.crafting.openInventory()
-    try { await rt.crafting.craft(`minecraft:${wood}_planks`, { times: 3 }); await rt.crafting.craft('minecraft:crafting_table', { times: 1 }) } finally { try { rt.crafting.closeContainer() } catch {} }
+    try { signal?.throwIfAborted(); await rt.crafting.craft(`minecraft:${wood}_planks`, { times: 3 }); signal?.throwIfAborted(); await rt.crafting.craft('minecraft:crafting_table', { times: 1 }) } finally { try { rt.crafting.closeContainer() } catch {} }
     const table = items().find(i => i.name === 'minecraft:crafting_table' && i.slot <= 8) ?? items().find(i => i.name === 'minecraft:crafting_table')
     if (!table) return { ok: false, reason: 'NO_TABLE' }
+    signal?.throwIfAborted()
     if (table.slot > 8) await rt.operations.inventory.equip(table.slot)
+    signal?.throwIfAborted()
     const t = items().find(i => i.name === 'minecraft:crafting_table' && i.slot <= 8)
     const p = rt.working().position, fx = Math.floor(p.x), fy = Math.round(p.y - 1.62), fz = Math.floor(p.z)
     let placed = null
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+      signal?.throwIfAborted()
       const pos = { x: fx + dx, y: fy, z: fz + dz }, at = rt.host.world.getBlock(pos.x, pos.y, pos.z), below = rt.host.world.getBlock(pos.x, pos.y - 1, pos.z)
       if (at?.known !== true || !/^minecraft:air$/.test(at.name ?? '') || below?.known !== true || below.boundingBox !== 'block') continue
       try { await rt.interactions.placeCraftingTable({ position: pos, slot: t.slot }); placed = pos; break } catch {}
     }
+    signal?.throwIfAborted()
     if (!placed) return { ok: false, reason: 'TABLE_NOT_PLACED' }
     await rt.interactions.openCraftingTable(placed)
-    try { await rt.crafting.craft(`minecraft:${wood}_boat`, { times: 1 }) } finally { try { rt.crafting.closeContainer() } catch {} }
+    try { signal?.throwIfAborted(); await rt.crafting.craft(`minecraft:${wood}_boat`, { times: 1 }) } finally { try { rt.crafting.closeContainer() } catch {} }
     const ok = items().some(i => /_boat$/.test(i.name ?? '') && i.count > 0)
     rt.host.log(`長距離移動: ボート${ok ? 'を作りました（受信した持ち物で確認）' : 'を確認できません'}`)
     return { ok }
   }
-  // Resume a trip that the previous code was running when it was reloaded
-  // (bounded: within ten minutes, once, after the bot is spawned and idle).
-  // Live 14:42: a reconnect also stopped the trip; the saved trip file (phase
-  // still moving, saved within 15 minutes, not stopped by hand) resumes it too.
+  // Reconnect may use only a fresh, scoped moving checkpoint. A hot reload
+  // hands over the full destination and progress without granting cancellation rights.
   let travelFileChecked = false
   const travelResumeTimer = setInterval(async () => {
     if (rt.disposed || rt.disposing) { clearInterval(travelResumeTimer); return }
     if (rt.raw().phase !== 'spawned' || rt.quarryJob?.holdsWork() || longTravel?.status?.().busy) return
-    // Never inside a node --test child (live 17:10: a test scene with the live Realm id resumed the real trip and hung the comparison).
-    if (!rt.host.shared.longTravelResume && !travelFileChecked && process.env.NODE_TEST_CONTEXT) travelFileChecked = true
-    if (!rt.host.shared.longTravelResume && !travelFileChecked) {
+    const shared = rt.host.shared, generation = shared.travelStopSequence
+    if (!shared.longTravelResume && !travelFileChecked) {
+      if (!process.env.NODE_TEST_CONTEXT && !shared.quarryRestoreDisabled && !scope()) return
       travelFileChecked = true
-      try { const doc = JSON.parse(await rt.require('node:fs/promises').readFile(longTravelFile(), 'utf8')); // Only the same Realm and profile the trip was saved for (live 16:13: a test
-      // runtime resumed the live trip from the shared file and never exited).
-      if (['moving', 'cancelled'].includes(doc?.phase) && doc.realmId != null && doc.realmId === String(rt.raw().realm?.id ?? '') && doc.profile === (rt.raw().profile ?? null) && doc.destination && Date.now() - Date.parse(doc.savedAt) < 900000) rt.host.shared.longTravelResume = { destination: { x: doc.destination.x, z: doc.destination.z }, at: Date.now() } } catch {}
+      if (!process.env.NODE_TEST_CONTEXT && !shared.quarryRestoreDisabled && scope()) {
+        const doc = await storage.load(scope())
+        if (rt.disposed || rt.disposing || generation !== shared.travelStopSequence || shared.longTravelResume || longTravel?.status?.().busy) return
+        if (doc) shared.longTravelResume = { destination: doc.destination, doc, at: Date.now() }
+      }
     }
     if (rt.host.shared.longTravelResume && !rt.require('./travel/travel-resume').resumeTrip(rt.host.shared)) rt.host.shared.longTravelResume = null
     const r = rt.host.shared.longTravelResume
     if (!r) { if (travelFileChecked) clearInterval(travelResumeTimer); return }
-    if (Date.now() - r.at > 600000) { rt.host.shared.longTravelResume = null; return }
+    if (Date.now() - r.at > 600000 || !resumable(r.doc, scope(), r.destination)) { shared.longTravelResume = null; clearInterval(travelResumeTimer); return }
     if (rt.raw().phase !== 'spawned' || rt.quarryJob?.holdsWork() || longTravel?.status?.().busy) return
-    rt.host.shared.longTravelResume = null
-    Promise.resolve().then(() => rt.operations.quarry.travelTo({ destination: r.destination })).then(() => rt.host.log(`長距離移動: 行動コードの反映後に移動を再開しました（目的地 ${r.destination.x}, ${r.destination.z}）`), error => rt.host.log(`長距離移動: 反映後の再開に失敗しました: ${String(error.message ?? error).slice(0, 100)}`))
+    shared.longTravelResume = null
+    clearInterval(travelResumeTimer)
+    try {
+      await rt.operations.quarry.travelTo({ destination: r.destination }, { handoff: r.doc, aborted: () => generation !== shared.travelStopSequence || shared.playerWanted === true })
+      rt.host.log(`長距離移動: 移動を再開しました（目的地 ${r.destination.x}, ${r.destination.z}）`)
+    } catch (error) { rt.host.log(`長距離移動: 再開に失敗しました: ${String(error.message ?? error).slice(0, 100)}`) }
   }, 2000)
+  async function retireTravel () {
+    clearInterval(travelResumeTimer)
+    const t = longTravel?.status()
+    if (t?.busy && t.destination && !t.cancelling && t.scope && t.scope === scope() && t.phase !== 'arrived' && t.phase !== 'stopped') {
+      const doc = { destination: t.destination, scope: t.scope, startedAt: t.startedAt, legs: t.legs, timing: t.timing, phase: 'moving', savedAt: new Date().toISOString() }
+      rt.host.shared.longTravelResume = { destination: t.destination, doc, at: Date.now() }
+    }
+    await longTravel?.cancel('RELOAD')
+    await storage.drain()
+  }
   travelResumeTimer.unref?.() // never keeps a process (or a test) alive
   rt.initialization?.onFailure(() => clearInterval(travelResumeTimer))
   function ensureLongTravel () {
     if (longTravel) return longTravel
     longTravel = rt.require('./travel/long-travel').createLongTravel({
       getState: rt.quarryState,
+      getConfirmedState: rt.raw,
       // One line per pass (coordinator 2026-11-14: measure distance per hour and where the time goes).
       // Trails of arrived trips, walked again by the next trip between the same places (travel/travel-trail.js).
       trail: rt.require('./travel/travel-trail').createTravelTrail({
@@ -614,16 +660,26 @@ function createLongTravelRuntime (rt) {
           try { rt.requireIdle({ inventoryRequired: false }) } catch (error) { return { ok: false, code: 'CHUNK_TRAVEL_BUSY', message: String(error.message ?? error).slice(0, 120) } }
         }
         const startHealth = rt.working().health
-        const startFeet = (p => ({ x: p?.x ?? 0, z: p?.z ?? 0 }))(rt.working().position)
+        const observed = rt.raw()
+        const initialStamp = observed.positionUpdatedAt
+        const startFeet = observed.position
+        const scopeOf = state => JSON.stringify([state.profile, state.realm?.id, state.dimension, state.connectionId, state.startedAt, state.runtimeEntityId, typeof rt.actualLifeId === 'function' ? rt.actualLifeId() : state.lifecycle?.deathId])
+        const scope = scopeOf(observed)
         // Empty-handed: sprint out of range while hunger allows it (> 6).
         const v = rt.host.shared.vitals?.hunger, hunger = Number.isFinite(v) ? v : v?.value
         const sprint = rt.working().emptyHandedPrep === true && Number.isFinite(hunger) && hunger > 6
         if (cancelled()) return cancelled()
         try { rt.startMotion('navigation', { x: target.x, y: target.y, z: target.z }, { allowWater: true, allowLowHealth: true, maxDistance: target.waterExit ? 4 : 16, ...(target.waterExit ? { waterExit: true } : sprint ? { sprint: true } : {}) }) } catch (error) { return { ok: false, code: 'POINT_START_FAILED', message: String(error.message ?? error).slice(0, 120) } }
+        const ownSerial = rt.portableMovementSerial
+        const ownedMovement = rt.movement
         const until = Date.now() + 60000
+        let awaitingUntil = null
         for (;;) {
           await new Promise(resolve => setTimeout(resolve, 200))
-          if (signal?.aborted) { try { rt.movement?.stop?.('LONG_TRAVEL_CANCELLED') } catch {} return { ok: false, code: 'LONG_TRAVEL_CANCELLED' } }
+          const raw = rt.raw()
+          const stillOwned = ownedMovement === rt.movement && ownSerial === rt.portableMovementSerial
+          if (signal?.aborted) { if (stillOwned) { try { ownedMovement?.stop?.('LONG_TRAVEL_CANCELLED') } catch {} } return { ok: false, code: 'LONG_TRAVEL_CANCELLED' } }
+          if (!stillOwned || scope !== scopeOf(raw) || raw.dead || raw.isDead || raw.spawnPending) return { ok: false, code: 'CHUNK_TRAVEL_CONTEXT_CHANGED' }
           const st = rt.working(), m = rt.movement?.snapshot() ?? {}
           if (st.health < startHealth && st.emptyHandedPrep !== true) { try { rt.movement?.stop?.('damage') } catch {} return { ok: false, code: 'CHUNK_TRAVEL_DAMAGED' } }
           if (rt.require('./travel/bad-cell-reason').badCellReason(m.phase, m.reason)) { const bad = rt.host.shared.longTravelBadCells ??= new Set(); bad.add(`${Math.floor(target.x)},${Math.floor(target.z)}`); if (bad.size > 2000) bad.delete(bad.values().next().value) }
@@ -632,16 +688,22 @@ function createLongTravelRuntime (rt) {
           if (['failed', 'stopped', 'replan_required'].includes(m.phase) && /frame guard/.test(String(m.reason ?? '')) && /threat/.test(String(rt.host.shared.waterGuardWhy ?? m.reason ?? ''))) rt.noteTravelThreatWait?.(true)
           if (['failed', 'stopped', 'replan_required'].includes(m.phase)) return { ok: false, code: m.phase === 'replan_required' || /replan|correction|stalled|ticks were missed/i.test(String(m.reason ?? '')) ? 'POINT_REPLAN' : 'POINT_WALK_FAILED', message: `${String(m.reason ?? m.phase).slice(0, 120)}${/frame guard/.test(String(m.reason)) && rt.host.shared.waterGuardWhy ? ` [${rt.host.shared.waterGuardWhy}]` : ''}` }
           if (['completed', 'idle', 'awaiting_server_confirmation'].includes(m.phase) && m.running !== true) {
-            const feet = { x: st.position.x, y: st.position.y - 1.62, z: st.position.z }
-            const arrived = Math.hypot(feet.x - target.x, feet.z - target.z) <= 1.2 && Math.abs(feet.y - target.y) <= 1.6
-            if (arrived && Math.hypot(feet.x - startFeet.x, feet.z - startFeet.z) >= 3) rt.noteTravelThreatWait?.(false)
-            return arrived ? { ok: true } : { ok: false, code: 'POINT_ENDED_SHORT' }
+            // A sent frame only predicts arrival. Wait briefly for a new raw
+            // pose instead of using the working snapshot for persistent progress.
+            awaitingUntil ??= Math.min(until, Date.now() + 2000)
+            const fresh = raw.positionUpdatedAt != null && raw.positionUpdatedAt !== initialStamp && raw.positionSource !== 'client_prediction'
+            if (fresh && raw.position && Math.hypot(raw.position.x - target.x, raw.position.z - target.z) <= 1.2 && Math.abs(raw.position.y - 1.62 - target.y) <= 1.6 &&
+                (!target.waterExit || rt.require('./movement/water-ledges').observedDryStand((...cell) => rt.host.world.getBlock(...cell), { ...raw.position, y: raw.position.y - 1.62 }))) {
+              if (startFeet && Math.hypot(raw.position.x - startFeet.x, raw.position.z - startFeet.z) >= 3) rt.noteTravelThreatWait?.(false)
+              return { ok: true }
+            }
+            if (Date.now() >= awaitingUntil) return { ok: false, code: 'POINT_REPLAN', message: '中継点への到着をサーバー位置で確認できません' }
           }
           if (Date.now() > until) { try { rt.movement?.stop?.('timeout') } catch {} return { ok: false, code: 'POINT_WALK_TIMEOUT' } }
         }
       },
-      save: async doc => { doc = { ...doc, realmId: rt.raw().realm?.id == null ? null : String(rt.raw().realm.id), profile: rt.raw().profile ?? null }; const fsp = rt.require('node:fs/promises'), file = longTravelFile(); await fsp.mkdir(rt.require('node:path').dirname(file), { recursive: true }); await fsp.writeFile(file + '.tmp', JSON.stringify(doc, null, 2)); await fsp.rename(file + '.tmp', file) },
-      log: message => rt.host.log(message)
+      save: storage.save,
+      log: (message, options) => rt.host.log(message, options)
     })
     return longTravel
   }
@@ -719,7 +781,7 @@ function createLongTravelRuntime (rt) {
     travelShulkerOwns,
     get longTravel () { return longTravel },
     ensureChunkTravel,
-    get longTravelFile () { return longTravelFile },
+    storage, retireTravel,
     ensureLongTravel,
     travelLeafEscape,
     travelNightPit,

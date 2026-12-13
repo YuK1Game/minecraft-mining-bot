@@ -33,7 +33,7 @@ module.exports = {
       lifecycle: 'actualLifeId disposed disposing initialization ownedCall replaying'.split(' '),
       observation: 'allActors chestStatus guardRouteSnapshot idlePhysicsState lightweightRawState manualRecoveryState planningWorld quarrySnapshot quarryState raw rawScope safetySnapshot userBehaviorSnapshot userScope working'.split(' '),
       inventory: 'armor armorAutoAllowed armorTask armorWorkFree chest crafting ensureManualChestStorage equipManualArmor food foodKnownLife furnace inventory inventoryInspection inventoryLifeBaseKey inventoryStore manualChestStorage receivedEquipmentView requestInventoryResyncWithReceipt'.split(' '),
-      motion: 'cancelChunkMovement clearMovementDestination clearNavigationDestination guardRoute guardRouteProgress inputHistory inputOwner motionOrigin movement movementDestination portableMovementOptions publishWalker startMotion walker yieldPortableMovement'.split(' '),
+      motion: 'cancelChunkMovement clearMovementDestination clearNavigationDestination guardRoute guardRouteProgress inputHistory inputOwner motionOrigin movement movementDestination portableMovementOptions portableMovementSerial publishWalker startMotion walker yieldPortableMovement'.split(' '),
       protection: 'combat combatExposure hut idleSafety requireIdle resumeSafety safetyDispatchEpoch shelter stopIdleStream threatReachability tickUserBehaviors travelLeafEscape userBehaviorOwns userBehaviorTickTask userBehaviorWakePending userBehaviors'.split(' '),
       environment: 'host require'.split(' '),
     },
