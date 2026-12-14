@@ -1114,7 +1114,7 @@ function createDragonSupplies (ctx) {
     const out = await box.withdraw(p, slots => select(slots, n, c, true), { aborted: cancelled })
     return out?.progress?.confirmedTransferred > 0 ? done(n + ' を取り出しました。') : pending(n + ' を取り出せませんでした（' + String(out?.code ?? out?.status ?? '?') + '）。')
   }
-  return { acquire, prepare, reserve, waterAt, fill, weapon, arm, station, prepareHomeIron: batch => homeIron.prepareHomeIron(ctx, batch, { held, house, acquire }),
+  return { acquire, prepare, reserve, waterAt, fill, weapon, arm, station, stationReserved: reserved, prepareHomeIron: batch => homeIron.prepareHomeIron(ctx, batch, { held, house, acquire }),
     store:(p,n,c) => bank(p,n,c,false), withdraw:(p,n,c) => bank(p,n,c,true),
     takeAny, ...brewing }
 }

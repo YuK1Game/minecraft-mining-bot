@@ -197,6 +197,8 @@ function createDragonRuntime (ports) {
       const leak = await require('./house/waterguard-runtime').runWaterguard(ctx, { urgentLeakOnly: true })
       if (leak) return leak
     }
+    // Prefer a self-contained nearby fishery only for this outbound food step.
+    if (want === 'food' && outbound && !afloat && !rest.inside()) ctx.fieldFishingSafe = () => !ctx.cancelled() && !ports.threatened()
     if (want) { judge(...says.hungry(ctx.operations.food?.snapshot?.()?.hunger, want)); return feed(want, { ctx, supplies }) }
     // Bare while the house reserve already holds iron gear (a death while it was being stocked): the recovery is opened
     // once to take it back from the partial reserve (dragon-rearm.js, dragon-recovery.js `partial`).
