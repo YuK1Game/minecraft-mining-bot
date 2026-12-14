@@ -162,14 +162,14 @@ function createRuntimeOperations (rt) {
         if (!rt.longTravelLogAllowance()) await operations.quarry.prepareLongTravel({ logCount: 10, gather: false })
         const has = re => count(re) > 0
         const foodWanted = Math.max(5, Math.min(10, input.food ?? 6))
-        const FOODS = /^minecraft:(?:cooked_)?(?:beef|porkchop|mutton|chicken|rabbit)$|^minecraft:(?:bread|apple|carrot|baked_potato)$/
+        const { countTravelFood } = rt.require('./runtime/travel-supply')
         const LOGS0 = /^minecraft:[a-z_]+_(?:log|stem)$/
         // Planks the remaining items need (live 19:25: the last logs went into the
         // sword and boat and the bed was never crafted): table 4, sticks 2,
         // sword 2, bed 3, boat 5.
         const planksNeeded = () => (has(/^minecraft:crafting_table$/) ? 0 : 4) + (has(/_sword$/) ? 0 : 2 + (has(/^minecraft:stick$/) ? 0 : 2)) + (has(/^minecraft:bed$/) ? 0 : 3) + (has(/_boat$/) ? 0 : 5)
         const woodHeld = () => count(/^minecraft:[a-z_]+_planks$/) + count(LOGS0) * 4
-        const missing = () => [!has(/^minecraft:bed$/) && count(/wool$/) < 3 ? 'wool' : null, count(FOODS) < foodWanted ? 'food' : null, woodHeld() < planksNeeded() ? 'logs' : null].filter(Boolean)
+        const missing = () => [!has(/^minecraft:bed$/) && count(/wool$/) < 3 ? 'wool' : null, countTravelFood(rt) < foodWanted ? 'food' : null, woodHeld() < planksNeeded() ? 'logs' : null].filter(Boolean)
         // Live 18:52: right after a reconnect nothing was in sight and the kit
         // ended at once. Gather, and while something is missing walk about 48 m
         // to another spot (six rounds, turning 60 degrees) and gather again.
@@ -224,7 +224,7 @@ function createRuntimeOperations (rt) {
           }
         }
         if (rt.travelRuntime.longTravel?.status?.().busy) { try { await rt.travelRuntime.longTravel.cancel('KIT_DONE') } catch {} }
-        const kit = { bed: count(/^minecraft:bed$/), sword: count(/_sword$/), food: items().filter(i => /^minecraft:(?:cooked_)?(?:beef|porkchop|mutton|chicken|rabbit)$|^minecraft:(?:bread|apple|carrot|baked_potato)$/.test(i.name ?? '')).reduce((n, i) => n + i.count, 0), boat: count(/_boat$/), wool: count(/wool$/) }
+        const kit = { bed: count(/^minecraft:bed$/), sword: count(/_sword$/), food: countTravelFood(rt), boat: count(/_boat$/), wool: count(/wool$/) }
         say(`${missing().length ? `足りないもの: ${missing().join('・')}。` : '揃いました。'}ベッド ${kit.bed}・剣 ${kit.sword}・食料 ${kit.food}・ボート ${kit.boat}（受信した持ち物で確認、作ったもの: ${made.join('・') || 'なし'}）`)
         return { made, kit }
       },

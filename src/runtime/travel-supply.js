@@ -2,6 +2,20 @@
 
 const timers = require('node:timers/promises')
 
+// Keep the original snack order. Only fall back to cooked fish from received
+// main-inventory slots; raw fish stays out of both meals and travel stock.
+const FOOD = /^minecraft:(?:cooked_)?(?:beef|porkchop|mutton|chicken|rabbit)$|^minecraft:(?:bread|apple|carrot|baked_potato)$/
+const COOKED_FISH = /^minecraft:cooked_(?:cod|salmon)$/
+function travelFood (rt) {
+  const inventory = rt.working().inventory
+  const items = inventory?.items ?? []
+  const usual = items.filter(i => FOOD.test(i.name ?? ''))
+  if (inventory?.known !== true || inventory.uncertain || rt.host.shared.inventoryUncertain) return usual
+  return usual.concat(items.filter(i => COOKED_FISH.test(i.name ?? '') && Number.isSafeInteger(i.count) && i.count > 0 &&
+    Number.isInteger(i.slot) && i.slot >= 0 && i.slot < 36))
+}
+const countTravelFood = rt => travelFood(rt).reduce((n, item) => n + (item.count ?? 0), 0)
+
 // Food and supplies requested by a long-distance trip or its explicit kit prep.
 // A stopped trip no longer owns the input: each yield is followed by a guard.
 async function prepGather (rt, operations, input = {}) {
@@ -21,7 +35,7 @@ async function prepGather (rt, operations, input = {}) {
   const say = m => rt.host.log(`長距離移動の準備: ${m}`)
   const items = () => rt.working().inventory?.items ?? []
   const count = re => items().filter(i => re.test(i.name ?? '')).reduce((n, i) => n + (i.count ?? 0), 0)
-  const LOGS = /^minecraft:[a-z_]+_(?:log|stem)$/, FOOD = /^minecraft:(?:cooked_)?(?:beef|porkchop|mutton|chicken|rabbit)$|^minecraft:(?:bread|apple|carrot|baked_potato)$/
+  const LOGS = /^minecraft:[a-z_]+_(?:log|stem)$/
   const hunger = () => { const v = rt.host.shared.vitals?.hunger; return Number.isFinite(v) ? v : Number.isFinite(v?.value) ? v.value : null }
   const feetOf = () => { const p = rt.working().position; return p ? { x: p.x, y: p.y - 1.62, z: p.z } : null }
   const sleep = async ms => { ensure(); await timers.setTimeout(ms, undefined, { signal }); ensure() }
@@ -79,7 +93,7 @@ async function prepGather (rt, operations, input = {}) {
       // flesh is tried once); the step goes on to hunting.
       const rawKeep = rt.require('./modes/raw-meat-keep')
       const vitals = { hunger: hunger(), health: st.health }
-      const snack = rawKeep.snackItems(rt.host.shared, vitals, items()).find(i => FOOD.test(i.name ?? '') && i.count > 0)
+      const snack = rawKeep.snackItems(rt.host.shared, vitals, travelFood(rt)).find(i => i.count > 0)
       if (!eatRefused && snack) { try { await operations.food.eat({ signal, ...(Number.isInteger(snack.slot) ? { slot: snack.slot } : {}) }); ensure(); say(`食べました（満腹度 ${hunger()}）`); continue } catch (e) { eatRefused = true; say(`食事を見送り: ${String(e.message ?? e).slice(0, 60)}`) } }
       if (!rottenTried && count(/^minecraft:rotten_flesh$/) > 0) { rottenTried = true; try { await operations.food.eat({ allowEmergencyRotten: true, signal }); ensure(); say(`非常食として腐った肉を食べました（満腹度 ${hunger()}）`); continue } catch {} }
       ensure()
@@ -88,28 +102,28 @@ async function prepGather (rt, operations, input = {}) {
         const animal = rt.allActors().filter(a => a?.kind === 'mob' && a.hostile === false && /^minecraft:(?:cow|pig|sheep|chicken)$/.test(a.entityType ?? '') && a.alive !== false && a.position && a.baby !== true && a.isBaby !== true && Math.hypot(a.position.x - feet.x, a.position.z - feet.z) <= 24).sort((a, b) => Math.hypot(a.position.x - feet.x, a.position.z - feet.z) - Math.hypot(b.position.x - feet.x, b.position.z - feet.z))[0]
         if (animal && hunts < 12) {
           hunts++
-          const before = count(FOOD)
+          const before = countTravelFood(rt)
           if (await walkNear(animal.position, [1])) {
             for (let hit = 0; hit < 6; hit++) { ensure(); try { await rt.combat.animalAttack(animal.runtimeId, { signal }) } catch { break } await sleep(500); if (!rt.allActors().some(a => String(a.runtimeId) === String(animal.runtimeId) && a.alive !== false)) break }
             await pickup(animal.position)
           }
-          if (count(FOOD) > before) say(`食料を得ました（${count(FOOD)}個）`)
+          if (countTravelFood(rt) > before) say(`食料を得ました（${countTravelFood(rt)}個）`)
           continue
         }
       }
     }
     // 1a. a food stock before a long trip (coordinator 2026-11-14: 5-10)
-    if (foodTarget && count(FOOD) < foodTarget && hunts < 24) {
+    if (foodTarget && countTravelFood(rt) < foodTarget && hunts < 24) {
       const feet = feetOf()
       const animal = rt.allActors().filter(a => a?.kind === 'mob' && a.hostile === false && /^minecraft:(?:cow|pig|sheep|chicken|rabbit)$/.test(a.entityType ?? '') && a.alive !== false && a.position && a.baby !== true && a.isBaby !== true && Math.hypot(a.position.x - feet.x, a.position.z - feet.z) <= 32).sort((a, b) => Math.hypot(a.position.x - feet.x, a.position.z - feet.z) - Math.hypot(b.position.x - feet.x, b.position.z - feet.z))[0]
       if (animal) {
         hunts++
-        const before = count(FOOD)
+        const before = countTravelFood(rt)
         if (await walkNear(animal.position, [1])) {
           for (let hit = 0; hit < 6; hit++) { ensure(); try { await rt.combat.animalAttack(animal.runtimeId, { signal }) } catch { break } await sleep(500); if (!rt.allActors().some(a => String(a.runtimeId) === String(animal.runtimeId) && a.alive !== false)) break }
           await pickup(animal.position)
         }
-        if (count(FOOD) > before) say(`食料を得ました（${count(FOOD)}個）`)
+        if (countTravelFood(rt) > before) say(`食料を得ました（${countTravelFood(rt)}個）`)
         continue
       }
     }
@@ -130,7 +144,7 @@ async function prepGather (rt, operations, input = {}) {
     }
     // 2. logs
     const logs = count(LOGS)
-    if (logs >= logTarget) { if (logTarget > 0) say(`原木 ${logs} 本を持っています`); return { done: true, logs, food: count(FOOD), hunger: hunger() } }
+    if (logs >= logTarget) { if (logTarget > 0) say(`原木 ${logs} 本を持っています`); return { done: true, logs, food: countTravelFood(rt), hunger: hunger() } }
     if (logsTried > 40) break
     const feet = feetOf(), known = []
     for (let dx = -24; dx <= 24; dx++) for (let dz = -24; dz <= 24; dz++) for (let dy = -6; dy <= 12; dy++) {
@@ -153,7 +167,7 @@ async function prepGather (rt, operations, input = {}) {
     if (count(LOGS) > before) say(`原木 ${count(LOGS)} 本`)
   }
   ensure()
-  return { done: false, logs: count(LOGS), food: count(FOOD), hunger: hunger(), reason: Date.now() - started >= maxMs ? 'TIME_LIMIT' : 'NO_TARGET' }
+  return { done: false, logs: count(LOGS), food: countTravelFood(rt), hunger: hunger(), reason: Date.now() - started >= maxMs ? 'TIME_LIMIT' : 'NO_TARGET' }
 }
 
-module.exports = { prepGather }
+module.exports = { prepGather, countTravelFood }
