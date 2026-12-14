@@ -57,6 +57,8 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
   if (receivedSource && Math.round(Math.hypot(receivedSource.x + 0.5 - feet.x, receivedSource.z + 0.5 - feet.z)) <= ARRIVED_M) {
     if (wood && typeof buildTo === 'function') {
       ctx.log?.(`プレイヤーモード: 近くの受信済みの原木 (${receivedSource.x}, ${receivedSource.z}) へ歩く道がないため、掘る・積む道で向かいます`)
+      // This attempt is independent of any later trip to the house or along a heading.
+      receivedSource.reserve?.(receivedSource)
       const went = await buildTo(receivedSource)
       if (ctx.cancelled()) return false
       if (went?.ok === true) return true
@@ -106,6 +108,7 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
       : why + '、長距離移動で場所を変えます'
     ctx.log?.(`プレイヤーモード: ${description}（目的地 (${destination.x}, ${destination.z})）`)
   }
+  const release = wood ? receivedSource?.reserve?.(destination) : null
   try {
     const result = await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until })
     // Long travel can finish up to 20 m away. Finish observing the selected
@@ -115,7 +118,7 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
   } catch (error) {
     const wet = refused(error)
     if (wet && !ctx.cancelled()) {
-      if (receivedSource) receivedSource.release?.()
+      if (receivedSource) release?.()
       else if (step[originKey] === origin && step[turnKey] === turn + 1) step[turnKey] = turn
     }
     return wet

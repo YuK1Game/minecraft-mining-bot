@@ -316,3 +316,48 @@ test('a real wood trip that finishes still hands its verified destination to the
   assert.deepEqual(h.starts, [tree])
   assert.deepEqual(ctx.memory.early.supplySearch['log:roamTarget'], tree)
 })
+
+for (const [scenario, home, changes, local] of [
+  ['an invalidated branch is skipped before going home', true, true, false],
+  ['a near tree without a local route planner is skipped before going home', true, false, false],
+  ['a near tree without a local route planner is skipped before a heading', false, false, false],
+  ['a local route was tried before going home', true, false, true]
+]) {
+  test('a wet refusal rests only a tree actually tried: ' + scenario, async () => {
+    const { cellRest } = require('../src/modes/supply-cell-rest')
+    const h = bankDeparture(), { ctx, here, feet } = h
+    const tree = { x: here.x + (changes ? 24 : 16), y: feet.y, z: here.z }
+    const origin = { x: here.x - 100, y: feet.y, z: here.z }
+    if (home) ctx.shared.playerHouse = { origin }
+    const base = ctx.getBlock
+    let branch = false, inspected = false
+    ctx.getBlock = (x, y, z) => {
+      if (x === tree.x && z === tree.z) {
+        if (y === tree.y) {
+          inspected = true
+          // The scan yields between columns; the trunk below can change before the final check.
+          if (changes) setImmediate(() => { branch = true })
+          return { known: true, name: 'minecraft:oak_log' }
+        }
+        if (branch && y < tree.y && y >= tree.y - 4) return { known: true, name: 'minecraft:air' }
+      }
+      return base(x, y, z)
+    }
+    let attempted = false
+    if (local) {
+      ctx.hands.feet = () => { attempted = true; return feet }
+      ctx.hands.block = (x, y, z) => {
+        const block = ctx.getBlock(x, y, z)
+        return block.name === 'minecraft:stone' ? { ...block, name: 'minecraft:bedrock' } : block
+      }
+    }
+    const rest = cellRest(ctx.shared, 'overworld:wood-approach', { now: ctx.now, getBlock: ctx.getBlock })
+    await h.look()
+    assert.equal(inspected, true)
+    assert.equal(branch, changes)
+    assert.deepEqual(h.requests, [home ? { x: origin.x + 3, z: origin.z + 3 } : { x: here.x + ROAM_M, z: here.z }])
+    assert.deepEqual(h.starts, [])
+    assert.equal(attempted, local)
+    assert.equal(rest.resting({ ...tree, y: 0 }), local)
+  })
+}
