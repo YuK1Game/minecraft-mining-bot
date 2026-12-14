@@ -112,6 +112,23 @@ test('missing or stale damage, changed life, unknown terrain, and known poison d
   }
 })
 
+test('no-primary retreats reject unsupported or missing physics versions and a changed landing model', async () => {
+  const f = fixture(), plan = await planRecentDamageRetreat(f)
+  assert.equal(plan.ready, true)
+  const previous = plan.trace.at(-2), frame = plan.trace.at(-1)
+  f.state.position = f.state.predicted.position = previous.packetPosition
+  f.state.predicted.physicsState = previous.predictedState
+  assert.equal(retreatFrameAllowed({ ...f, plan, frame }), true)
+  for (const version of [undefined, null, 'unknown']) {
+    const physics = { ...prepared, capabilities: { ...prepared.capabilities, version } }
+    assert.equal((await planRecentDamageRetreat({ ...f, physics })).ready, false)
+    assert.equal(retreatFrameAllowed({ ...f, plan, frame, physics }), false)
+  }
+  const other = createPhysics({ world, version: '1.26.70' })
+  assert.equal(retreatFrameAllowed({ ...f, plan, frame, physics: other }), false)
+  assert.equal(retreatFrameAllowed({ ...f, plan, frame, physics: { ...prepared, withWorld: () => other } }), false)
+})
+
 test('the fresh frame guard rejects changed actor identity, life, poison, and unknown body before queueing', async () => {
   const f = fixture(), plan = await planRecentDamageRetreat(f), frame = plan.trace[0]
   assert.equal(plan.ready, true)

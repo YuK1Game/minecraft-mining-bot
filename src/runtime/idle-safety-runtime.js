@@ -392,6 +392,7 @@ function createIdleSafetyRuntime (rt) {
     }
 
     async function tryRecentDamageNoPrimary (initial, context, parentDeadline) {
+      const { distance3 } = rt.require('./common/vec3')
       const damage = rt.host.shared.recentDamageNoPrimary, life = rt.actualLifeId(), scope = rt.continuationScope(initial), owner = owners.escape
       const used = rt.host.shared.recentDamageRetreatUsed
       if (!scope || !damage || context.operationId == null || !(context.movementBudget > 0) || used?.damageAt === damage.at && JSON.stringify(used.scope) === JSON.stringify(scope)) return null
@@ -406,7 +407,7 @@ function createIdleSafetyRuntime (rt) {
         if (Date.now() >= deadline || !started && Date.now() - startedAt > 500) throw Error('Recent damage retreat deadline')
         const s = state()
         if (rt.actualLifeId() !== life || JSON.stringify(rt.continuationScope(s)) !== JSON.stringify(scope) || s.health < initial.health || owners.escape !== owner || owner?.operationId !== context.operationId || !safetyIdle({ operationId: context.operationId, episodeActive: true, defenseEpisode: true }) || (rt.host.shared.lastServerMotion?.receivedAt ?? null) !== force || (rt.host.shared.lastServerCorrection?.receivedAt ?? null) !== correction) throw Error('Recent damage retreat scope, owner, health or motion changed')
-        if (!started && (rt.motionActive() || Math.hypot(s.position.x - initial.position.x, s.position.y - initial.position.y, s.position.z - initial.position.z) > 1e-4)) throw Error('Recent damage retreat seed changed')
+        if (!started && (rt.motionActive() || distance3(s.position, initial.position) > 1e-4)) throw Error('Recent damage retreat seed changed')
         return s
       }
       const cancel = () => { if (started && safetyCurrent() && owners.escape === owner && emergencyDropOp === context.operationId && rt.generationMovement.snapshot().timingDiagnostics?.start?.at === stamp) rt.routeMovement.stop('Recent damage retreat interrupted') }
@@ -433,7 +434,7 @@ function createIdleSafetyRuntime (rt) {
           if (m.phase === 'awaiting_server_confirmation') {
             const physical = rt.generationPhysics.fromServer(s), end = physical.position, h = rt.generationHistory.snapshot()
             const receipt = m.queuedReceiptConfirmed === true && diagnostic.actualSent >= plan.executionTicks && h.navigationQueued - historyBefore >= diagnostic.actualSent && Date.now() - m.queuedAt >= 0 && Date.now() - m.queuedAt <= 200
-            if (!receipt || !rt.createNavigator({ world: rt.host.world, physics }).verifyOrigin(physical) || Math.hypot(end.x - plan.target.x, end.y - plan.target.y, end.z - plan.target.z) > .4) throw Error('Recent damage retreat landing is unconfirmed')
+            if (!receipt || !rt.createNavigator({ world: rt.host.world, physics, version: plan.version }).verifyOrigin(physical) || distance3(end, plan.target) > .4) throw Error('Recent damage retreat landing is unconfirmed')
             diagnostic.phase = 'model_landing'
             return { supported: true, arrived: true, escaped: false, partialEscape: true, movementStarts: 1, code: 'RECENT_DAMAGE_RETREAT', recentDamageNoPrimary: true, safetyConfirmed: false, safe: false, serverConfirmed: false }
           }

@@ -14,10 +14,11 @@ const capture = require('./fixtures/recent-damage-retreat.json')
 const copy = value => structuredClone(value)
 const cells = new Map(capture.blocks.map(block => [Object.values(block.position).join(','), block]))
 const read = (x, y, z) => cells.get(`${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`) ?? { known: false }
-const prepared = createPhysics({ world: { getBlock: read }, version: '1.26.60', allowWater: true })
+const { BEDROCK_SUPPORTED } = require('../src/common/bedrock-version')
 
 const filename = path.join(__dirname, 'runtime-user-behaviors.test.js')
 let source = 'let testHooks;\n' + fs.readFileSync(filename, 'utf8').replace(/\r\n/g, '\n').split('\ntest(')[0]
+source = source.replaceAll("version: '1.26.60'", 'version: testHooks.version')
 source = source.replace('  const actors = []', '  Object.assign(raw, structuredClone(testHooks.initialRaw));\n  const actors = structuredClone(testHooks.actors)')
 source = source.replace('  const facadeState =', '  shared.deathRespawn = { deathId: 51 }; shared.prediction = structuredClone(testHooks.prediction);\n  const facadeState =')
 source = source.replace('  const overrides = {', "  const overrides = {\n    'node:timers/promises': { ...require('node:timers/promises'), setTimeout: (ms, value, options) => testHooks.wait(ms, options?.signal) },")
@@ -33,14 +34,15 @@ source += '\nmodule.exports = { scene, setHooks: value => { testHooks = value } 
 const loaded = { exports: {} }
 new vm.Script(Module.wrap(source), { filename }).runInThisContext()(loaded.exports, Module.createRequire(filename), loaded, filename, path.dirname(filename))
 
-async function fixture (t, { legacy = false } = {}) {
+async function fixture (t, { legacy = false, version = '1.26.60' } = {}) {
+  const prepared = createPhysics({ world: { getBlock: read }, version, allowWater: true })
   let elapsed = 0, actualMovement, actualInput
   const epoch = Date.parse(capture.provenance.capturedAt), frames = [], starts = []
   t.mock.method(Date, 'now', () => epoch + elapsed)
   t.mock.method(performance, 'now', () => elapsed)
   const initialRaw = { ...copy(capture.state), position: copy(capture.state.rawServerPosition), positionSource: 'server_post_move', positionUpdatedAt: new Date(epoch - 20000).toISOString(), selectedSlot: 2, rawSelectedSlot: 2, rawServerSelectedSlot: 2 }
   delete initialRaw.predicted
-  const hooks = { initialRaw, actors: copy(capture.state.entities), prediction: copy(capture.state.predicted), read,
+  const hooks = { version, initialRaw, actors: copy(capture.state.entities), prediction: copy(capture.state.predicted), read,
     history: createInputHistory,
     safety: { running: true, busy: false, active: null, phase: 'observing' },
     physics: options => prepared.withWorld(options.world, { allowWater: options.allowWater ?? false }),
@@ -81,11 +83,11 @@ async function fixture (t, { legacy = false } = {}) {
   assert.equal(f.frames?.length ?? frames.length, 0)
   t.after(() => { actualMovement?.stop('Test cleanup'); actualInput?.stop(false) })
   const controller = new AbortController()
-  return { ...f, hooks, frames, starts, movement: actualMovement, controller, escape: () => hooks.safetyOptions.escape({ operationId: 'controlled-recent-damage', signal: controller.signal, threats: [], retainedActors: [] }) }
+  return { ...f, hooks, prepared, frames, starts, movement: actualMovement, controller, escape: () => hooks.safetyOptions.escape({ operationId: 'controlled-recent-damage', signal: controller.signal, threats: [], retainedActors: [] }) }
 }
 
-test('real Runtime binds received damage and queues the proven no-primary retreat through owned Movement and InputHistory', async t => {
-  const f = await fixture(t), inventory = copy(f.facadeOptions.getState().inventory)
+for (const version of BEDROCK_SUPPORTED) test(`real Runtime binds received damage and queues the proven no-primary retreat through owned Movement and InputHistory (${version})`, async t => {
+  const f = await fixture(t, { version }), inventory = copy(f.facadeOptions.getState().inventory)
   const result = await f.escape()
   const snapshot = f.runtime.snapshot(), modeled = f.frames.filter(frame => frame.producer !== 'input' && frame.modeled)
   assert.equal(result.code, 'RECENT_DAMAGE_RETREAT', JSON.stringify({ result, diagnostic: snapshot.recentDamageRetreat }))
@@ -103,7 +105,7 @@ test('real Runtime binds received damage and queues the proven no-primary retrea
   assert.equal(snapshot.recentDamageRetreat.actualSent, 15)
   assert.equal(snapshot.recentDamageRetreat.riskAccepted, false)
   assert.equal(snapshot.recentDamageRetreat.attackerAttributed, false)
-  const last = modeled.at(-1), nav = createNavigator({ world: { getBlock: read }, physics: prepared })
+  const last = modeled.at(-1), nav = createNavigator({ world: { getBlock: read }, version, physics: f.prepared })
   assert.equal(nav.verifyOrigin(last.predictedState), true)
   assert.equal(last.predictedState.isInWater, false)
   assert.equal(last.predictedState.isInLava, false)

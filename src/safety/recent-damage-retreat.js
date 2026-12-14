@@ -5,6 +5,7 @@ const { setImmediate: turn } = require('node:timers/promises')
 const { continuationScope } = require('../survival/base-continuation')
 const { evaluateThreats } = require('../combat/threats')
 const { createNavigator } = require('../movement/navigation')
+const { supportsBedrock } = require('../common/bedrock-version')
 const copy = v => structuredClone(v)
 const { finitePoint: finite } = require('../common/vec3')
 const { distance3: distance } = require('../common/vec3')
@@ -84,7 +85,9 @@ function eligible (state, damage, status, now, moving = false) {
 
 async function planRecentDamageRetreat ({ state, world, physics, damage, status = null, check = () => {}, yieldControl = turn, now = Date.now }) {
   try {
-    const scope = eligible(state, damage, status, now()), nav = createNavigator({ world, physics, allowWater: false }), initial = physics.fromServer(state)
+    const scope = eligible(state, damage, status, now()), version = physics.capabilities.version
+    if (!supportsBedrock(version)) throw failure('DAMAGE_RETREAT_UNCONFIRMED')
+    const nav = createNavigator({ world, physics, version, allowWater: false }), initial = physics.fromServer(state)
     if (!nav.verifyOrigin(initial)) throw failure('DRY_FULL_ORIGIN_REQUIRED')
     const { circles: avoidance, bindings, outside } = geometry(state), origin = initial.position
     const ranged = outside.filter(a => ['ranged', 'ranged_possible'].includes(a.category))
@@ -108,7 +111,7 @@ async function planRecentDamageRetreat ({ state, world, physics, damage, status 
         if (tick % 4 === 3) { await yieldControl(); check() }
       }
       const last = trace.at(-1)
-      if (valid && last?.phase === 'awaiting_server_confirmation' && nav.verifyOrigin(last.predictedState) && apex - last.predictedState.position.y < 3) return { ready: true, kind: 'recent_damage_no_primary', scope, target, route, initial, trace, executionTicks: trace.length, avoidance, bindings, health: state.health, damageAt: damage.at, predictionOnly: true, safetyConfirmed: false, serverConfirmed: false }
+      if (valid && last?.phase === 'awaiting_server_confirmation' && nav.verifyOrigin(last.predictedState) && apex - last.predictedState.position.y < 3) return { ready: true, kind: 'recent_damage_no_primary', scope, version, target, route, initial, trace, executionTicks: trace.length, avoidance, bindings, health: state.health, damageAt: damage.at, predictionOnly: true, safetyConfirmed: false, serverConfirmed: false }
     }
     return { ready: false, code: 'NO_KNOWN_DAMAGE_RETREAT' }
   } catch (error) { return { ready: false, code: error.code ?? 'DAMAGE_RETREAT_UNCONFIRMED' } }
@@ -126,12 +129,12 @@ function dryBody (world, physics, feet) {
 
 function retreatFrameAllowed ({ state, plan, frame, world, physics, damage, status = null, now = Date.now }) {
   try {
-    if (!same(eligible(state, damage, status, now(), true), plan.scope) || state.health < plan.health || damage.at !== plan.damageAt) return false
+    if (physics.capabilities.version !== plan.version || !same(eligible(state, damage, status, now(), true), plan.scope) || state.health < plan.health || damage.at !== plan.damageAt) return false
     const physical = frame.predictedState, to = frame.packetPosition, from = state.position
     if (!finite(to) || !finite(physical?.position) || distance(eye(physical.position), to) > 1e-6 || physical.isInWater || physical.isInLava || Math.hypot(physical.position.x - plan.initial.position.x, physical.position.z - plan.initial.position.z) > 1.5 || Math.abs(physical.position.y - plan.initial.position.y) > 2) return false
     const currentPhysics = physics.withWorld(world, { allowWater: false }), start = { ...from, y: from.y - 1.62 }, steps = Math.max(1, Math.ceil(distance(start, physical.position) / .1))
     for (let i = 0; i <= steps; i++) { const r = i / steps, p = { x: start.x + (physical.position.x - start.x) * r, y: start.y + (physical.position.y - start.y) * r, z: start.z + (physical.position.z - start.z) * r }; if (!dryBody(world, currentPhysics, p)) return false }
-    if (frame.phase === 'awaiting_server_confirmation' && !createNavigator({ world, physics: currentPhysics }).verifyOrigin(physical)) return false
+    if (frame.phase === 'awaiting_server_confirmation' && !createNavigator({ world, physics: currentPhysics, version: plan.version }).verifyOrigin(physical)) return false
     const current = geometry(state)
     if (plan.bindings.some(old => { const a = current.bindings.find(a => a.id === old.id); return !a || a.uniqueId !== old.uniqueId || a.name !== old.name || a.radius > old.radius })) return false
     return current.circles.every(c => segmentDistance(c.position, from, to) >= c.minDistance - 1e-4)
