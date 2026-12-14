@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { explore, inView } = require('../src/modes/dragon-supply-gather')
-const { MISSES, ROAM_M } = require('../src/modes/supply-roam')
+const { roam, MISSES, ROAM_M } = require('../src/modes/supply-roam')
 
 // Solid rock everywhere except the Bot's own cell: no place to walk to in any heading.
 function tunnel ({ dimension = 'overworld' } = {}) {
@@ -140,3 +140,224 @@ test('a material already in view when the trip starts does not end that trip bef
   assert.equal(h.trips.length, 1)
   assert.equal(h.trips[0].until, false, 'the stone seen before the trip does not end it')
 })
+
+function bankDeparture ({ unconfirmed = false, phase = 'blocked' } = {}) {
+  const { expeditionTrip } = require('../src/modes/dragon-trip')
+  const { departPlayer } = require('../src/modes/player-departure')
+  const { dryStart } = require('../src/modes/travel-dry-start')
+  const h = tunnel(), { ctx } = h
+  const feet = ctx.getFeet(), here = { x: Math.floor(feet.x), z: Math.floor(feet.z) }
+  const requests = [], starts = []
+  let wet = true, time = 1e9
+  ctx.now = () => time
+  const landing = { scope: () => ctx, confirmedDry: () => !wet }
+  ctx.travelTo = async (input, { aborted, until }) => {
+    requests.push(input.destination)
+    return expeditionTrip({
+      destination: input.destination, cancelled: aborted, until, status: () => ({ busy: false, phase: starts.length ? phase : 'idle' }),
+      start: () => departPlayer({
+        input, aborted, landing, canPack: () => false, leave: async () => {},
+        dry: () => dryStart({ needed: () => wet, exit: async () => ({ ok: false, reason: unconfirmed ? 'DRY_POSITION_UNCONFIRMED' : 'NO_LEDGE' }) }),
+        waterNeeded: () => wet && !unconfirmed, travel: async () => { starts.push(input.destination) }
+      })
+    })
+  }
+  const look = async () => { for (let i = 0; i < MISSES; i++) await explore(ctx, 'log') }
+  return { ctx, feet, here, requests, starts, look, settle: () => { wet = false }, advance: ms => { time += ms } }
+}
+
+test('a tree not departed for is still considered on land without erasing older failures', async () => {
+  const { cellRest, REST_MS } = require('../src/modes/supply-cell-rest')
+  const h = bankDeparture(), { ctx, here } = h
+  const tree = { x: here.x + 24, z: here.z + 17 }, column = { ...tree, y: 0 }
+  const base = ctx.getBlock
+  ctx.getBlock = (x, y, z) => x === tree.x && z === tree.z && y === h.feet.y
+    ? { known: true, name: 'minecraft:oak_log' } : base(x, y, z)
+  const rest = cellRest(ctx.shared, 'overworld:wood-approach', { now: ctx.now, getBlock: ctx.getBlock })
+  rest.miss(column, 0, 0)
+  h.advance(REST_MS + 1)
+  assert.equal(rest.resting(column), false)
+  await h.look()
+  assert.deepEqual(h.requests, [tree])
+  assert.deepEqual(h.starts, [])
+  assert.equal(rest.resting(column), false)
+  h.settle()
+  await h.look()
+  assert.deepEqual(h.starts, [tree])
+  assert.equal(rest.resting(column), true, 'the route actually ran and was blocked')
+  h.advance(REST_MS + 1)
+  assert.equal(rest.resting(column), true, 'the earlier failure still counts')
+})
+
+test('eight refused bank exits do not expand the wood search or claim a reached point', async () => {
+  const h = bankDeparture(), step = {}
+  const search = () => roam(h.ctx, 'log', step, h.feet, () => false, { afterWalks: true, now: h.ctx.now })
+  for (let i = 0; i < 8; i++) await search()
+  assert.equal(h.requests.length, 8)
+  assert.deepEqual(h.starts, [])
+  assert.equal(step['log:roamTarget'], undefined)
+  h.settle()
+  await search()
+  await search()
+  assert.deepEqual(h.starts, [{ x: h.here.x + ROAM_M, z: h.here.z }, { x: h.here.x, z: h.here.z + ROAM_M }])
+})
+
+test('a bank refusal by the home tree search does not immediately try a second departure', async () => {
+  const h = bankDeparture(), { ctx, here } = h
+  ctx.shared.playerHouse = { origin: { x: here.x - 99, y: h.feet.y, z: here.z - 99 } }
+  await h.look()
+  assert.deepEqual(h.requests, [{ x: here.x - 96, z: here.z - 96 }])
+  assert.deepEqual(h.starts, [])
+  assert.equal(ctx.memory.early.supplySearch['log:roamTarget'], undefined)
+  h.settle()
+  await h.look()
+  assert.deepEqual(h.starts, [{ x: here.x + ROAM_M, z: here.z }], 'home cooldown still applies')
+})
+
+test('other failures still change heading, and other supplies keep their own search policy', async () => {
+  for (const [resource, code] of [['log', 'HOUSE_EXIT_FAILED'], ['flint', 'WATER_EXIT_FAILED']]) {
+    const h = bankDeparture(), step = {}
+    h.ctx.travelTo = async ({ destination }) => {
+      h.requests.push(destination)
+      throw Object.assign(new Error('unavailable'), { code })
+    }
+    for (let i = 0; i < 2; i++) await roam(h.ctx, resource, step, h.feet, () => false, { afterWalks: true })
+    assert.deepEqual(h.requests, [{ x: h.here.x + ROAM_M, z: h.here.z }, { x: h.here.x, z: h.here.z + ROAM_M }])
+  }
+})
+
+test('an unconfirmed bank does not turn a refused search into a short walk or goal progress', async () => {
+  const h = bankDeparture({ unconfirmed: true }), { ctx } = h
+  ctx.memory.early.supplySearch = { 'log:shortWalks': 7 }
+  ctx.getBlock = (x, y, z) => y < h.feet.y
+    ? { known: true, name: 'minecraft:stone', boundingBox: 'block' }
+    : { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  let steps = 0
+  ctx.hands.approach = async () => { steps++; return true }
+  ctx.goal = { reached: () => { steps++ } }
+  await explore(ctx, 'log')
+  assert.equal(h.requests.length, 1)
+  assert.deepEqual(h.starts, [])
+  assert.equal(steps, 0)
+})
+
+test('a failed exit cannot rewind a superseding search', async () => {
+  const h = bankDeparture(), step = {}, next = { x: 40, z: 12 }
+  h.ctx.travelTo = async () => {
+    step['log:roamOrigin'] = next
+    step['log:roam'] = 1
+    throw Object.assign(new Error('wet'), { code: 'WATER_EXIT_FAILED' })
+  }
+  await roam(h.ctx, 'log', step, h.feet, () => false, { afterWalks: true })
+  assert.equal(step['log:roamOrigin'], next)
+  assert.equal(step['log:roam'], 1)
+})
+
+test('landing rechecks a newly protected tree, and a real trip does not extend the next tree rest', async () => {
+  const { cellRest, REST_MS } = require('../src/modes/supply-cell-rest')
+  const h = bankDeparture(), { ctx, here } = h
+  const first = { x: here.x + 21, z: here.z + 9 }, next = { x: here.x + 28, z: first.z }
+  const base = ctx.getBlock, travel = ctx.travelTo
+  let protectedNow = false
+  ctx.getBlock = (x, y, z) => y === h.feet.y && z === first.z && (x === first.x || x === next.x)
+    ? { known: true, name: 'minecraft:oak_log', protected: x === first.x && protectedNow } : base(x, y, z)
+  await h.look()
+  assert.deepEqual(h.requests, [first])
+  protectedNow = true
+  h.settle()
+  ctx.travelTo = async (...args) => {
+    const result = await travel(...args)
+    h.advance(REST_MS - 1)
+    return result
+  }
+  await h.look()
+  assert.deepEqual(h.starts, [next])
+  const rest = cellRest(ctx.shared, 'overworld:wood-approach', { now: ctx.now, getBlock: ctx.getBlock })
+  assert.equal(rest.resting({ ...next, y: 0 }), true)
+  h.advance(1)
+  assert.equal(rest.resting({ ...next, y: 0 }), false, 'measured from selection, not return')
+})
+
+test('a tree selected before reconnect does not sample the next world or change its memory', async () => {
+  const { lifeKey } = require('../src/common/life-key')
+  const h = bankDeparture({ phase: 'arrived' }), { ctx, here } = h
+  const state = { connectionId: 'first', dimension: 'overworld' }
+  const scope = () => lifeKey({}, () => state)
+  const owner = scope(), base = ctx.getBlock, travel = ctx.travelTo
+  const reads = new Set()
+  ctx.cancelled = () => scope() !== owner
+  ctx.getBlock = (x, y, z) => {
+    if (Math.abs(y) <= 1) reads.add(state.connectionId)
+    return x === here.x + 24 && z === here.z + 17 && y === h.feet.y
+      ? { known: true, name: 'minecraft:oak_log' } : base(x, y, z)
+  }
+  h.settle()
+  const next = {}
+  ctx.travelTo = (input, options) => {
+    const pending = travel(input, options)
+    state.connectionId = 'second'
+    ctx.shared.cellFailures = next
+    return pending
+  }
+  await h.look()
+  assert.deepEqual(h.starts, [])
+  assert.deepEqual([...reads], ['first'])
+  assert.deepEqual(next, {})
+})
+
+test('a real wood trip that finishes still hands its verified destination to the short walk', async () => {
+  const h = bankDeparture({ phase: 'arrived' }), { ctx, here } = h
+  const tree = { x: here.x + 24, z: here.z + 17 }
+  const base = ctx.getBlock
+  ctx.getBlock = (x, y, z) => x === tree.x && z === tree.z && y === h.feet.y
+    ? { known: true, name: 'minecraft:oak_log' } : base(x, y, z)
+  h.settle()
+  await h.look()
+  assert.deepEqual(h.starts, [tree])
+  assert.deepEqual(ctx.memory.early.supplySearch['log:roamTarget'], tree)
+})
+
+for (const [scenario, home, changes, local] of [
+  ['an invalidated branch is skipped before going home', true, true, false],
+  ['a near tree without a local route planner is skipped before going home', true, false, false],
+  ['a near tree without a local route planner is skipped before a heading', false, false, false],
+  ['a local route was tried before going home', true, false, true]
+]) {
+  test('a wet refusal rests only a tree actually tried: ' + scenario, async () => {
+    const { cellRest } = require('../src/modes/supply-cell-rest')
+    const h = bankDeparture(), { ctx, here, feet } = h
+    const tree = { x: here.x + (changes ? 24 : 16), y: feet.y, z: here.z }
+    const origin = { x: here.x - 100, y: feet.y, z: here.z }
+    if (home) ctx.shared.playerHouse = { origin }
+    const base = ctx.getBlock
+    let branch = false, inspected = false
+    ctx.getBlock = (x, y, z) => {
+      if (x === tree.x && z === tree.z) {
+        if (y === tree.y) {
+          inspected = true
+          // The scan yields between columns; the trunk below can change before the final check.
+          if (changes) setImmediate(() => { branch = true })
+          return { known: true, name: 'minecraft:oak_log' }
+        }
+        if (branch && y < tree.y && y >= tree.y - 4) return { known: true, name: 'minecraft:air' }
+      }
+      return base(x, y, z)
+    }
+    let attempted = false
+    if (local) {
+      ctx.hands.feet = () => { attempted = true; return feet }
+      ctx.hands.block = (x, y, z) => {
+        const block = ctx.getBlock(x, y, z)
+        return block.name === 'minecraft:stone' ? { ...block, name: 'minecraft:bedrock' } : block
+      }
+    }
+    const rest = cellRest(ctx.shared, 'overworld:wood-approach', { now: ctx.now, getBlock: ctx.getBlock })
+    await h.look()
+    assert.equal(inspected, true)
+    assert.equal(branch, changes)
+    assert.deepEqual(h.requests, [home ? { x: origin.x + 3, z: origin.z + 3 } : { x: here.x + ROAM_M, z: here.z }])
+    assert.deepEqual(h.starts, [])
+    assert.equal(attempted, local)
+    assert.equal(rest.resting({ ...tree, y: 0 }), local)
+  })
+}

@@ -110,9 +110,11 @@ async function receivedWoodDestination (ctx, feet) {
     await new Promise(resolve => setImmediate(resolve))
   }
   if (!destination || ctx.cancelled()) return null
-  // Give other trees and the ordinary search a turn if this route fails.
-  approached.miss(destination, 0, 0)
-  return { x: destination.x, y: at, z: destination.z }
+  // The last branch check or a missing local planner may still redirect
+  // the search. Only reserve this column when its route is actually tried.
+  const reserve = target => target.x === destination.x && target.z === destination.z && !ctx.cancelled()
+    ? approached.reserveMiss(destination) : null
+  return { x: destination.x, y: at, z: destination.z, reserve }
 }
 
 // The dig-and-stack road to a received tree the long trip cannot bring nearer (supply-roam.js): to within sight of
