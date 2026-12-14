@@ -151,11 +151,12 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   const leaveIsland = createIslandStart({ getFeet: () => { const position = where(); return position ? { x: position.x, y: position.y - 1.62, z: position.z } : null }, walkable: feet => walkableCells({ x: feet.x, y: feet.y + 1.62, z: feet.z }, (x, y, z) => runtime.host().world.getBlock(x, y, z)), openSky: () => !underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), skyAt: cell => !insideHouse(routedHouse()?.origin, cell) && !underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), { x: cell.x + 0.5, y: cell.y + 1.62, z: cell.z + 0.5 }), build: (target, done) => houseWayOut(target, done), log })
   // A long trip from inside the starter house first walks out through its door (house/house-exit.js).
   // Still in the water after the exit: the land trip is not started (it only fails leg after leg from there).
+  const landing = { scope: () => lifeKey(), confirmedDry: () => water.confirmedDry() }
   const travelTo = (input, { aborted: cancelled = () => false } = {}) => {
     const aborted = () => cancelled() || disposed() || shared.botMode !== 'player' || shared.playerWanted !== true
     const check = () => { if (aborted()) throw Object.assign(new Error('長距離移動を中断しました。'), { code: 'LONG_TRAVEL_CANCELLED' }) }
     return departPlayer({
-      input, aborted, canPack: () => runtime.raw().health > 10 && !danger() && !hungryWithoutFood() && !flee.status().active && !shelter.status().active && !water.needed(),
+      input, aborted, landing, canPack: () => runtime.raw().health > 10 && !danger() && !hungryWithoutFood() && !flee.status().active && !shelter.status().active && !water.needed(),
       pack: () => operations.playerWorkstations?.recoverNearby(),
       leave: async () => {
         try { await require('./house/crossing-origin').reconcileCrossingOrigin(runtime, { log }) } catch {}
