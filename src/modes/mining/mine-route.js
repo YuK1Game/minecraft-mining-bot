@@ -801,7 +801,14 @@ async function reachLayer(ctx,branch,layer){
     if(!received(entered))return entered
     const stand=topStand(plan),low=lowLadderEntry(ctx,plan.shaft),f=ctx.getFeet()
     const atLow=low && f && Math.floor(f.x)===low.x && Math.floor(f.z)===low.z && Math.abs(f.y-low.y)<0.6
-    if(!atLow && !feetAt(ctx,stand)){const out=await walkCell(ctx,branch,stand,'mine_entry');if(!received(out))return out}
+    if (!atLow && !feetAt(ctx, stand)) {
+      const before = scope(ctx)
+      const floored = await repairTopFloor(ctx, branch, { fromEntry: true })
+      if (!live(ctx, before)) return stopped()
+      if (floored && !received(floored)) return floored
+      const out = await walkCell(ctx, branch, stand, 'mine_entry')
+      if (!received(out)) return out
+    }
     // From the top, a ladder broken in the middle (a rung received as air) refuses the climb with no end; the shaft
     // work re-places missing rungs (or asks for ladders), then the climb is tried again (live 2026-11-29 12:52-14:03 JST,
     // the rung at Y65 gone: every supply and stock visit stopped at the entrance with LADDER_CONTINUITY_UNCONFIRMED).
@@ -828,10 +835,27 @@ async function climbRepairing(ctx,branch,layer,to){
 // The top landing's floor dug away (the way out by steps from the rung took it): every climb out answered
 // LADDER_TARGET_UNSUPPORTED at the shaft's foot (live 2026-12-07 10:40-10:45 JST, (15319, 100, 11382) stone → air).
 // From the rung one below the top, beside that floor cell, the floor is put back first. Null when it is there.
-async function repairTopFloor(ctx,branch){
+async function repairTopFloor(ctx,branch,{fromEntry=false}={}){
   const shaft=branch.plan.shaft,top=topStand(branch.plan)
   const topFloor={x:Math.floor(top.x),y:Math.round(top.y)-1,z:Math.floor(top.z)}
-  if(!air(at(ctx,topFloor)) || !solid(at(ctx,{...topFloor,y:topFloor.y-1})) || at(ctx,{x:shaft.ladder.x,y:topFloor.y,z:shaft.ladder.z})?.name!=='minecraft:ladder')return null
+  if (!shaft.ladder || typeof ctx.getBlock !== 'function') return null
+  const floor = at(ctx, topFloor)
+  if (fromEntry && floor?.known !== true) return observe(ctx, [topFloor], '縦坑の乗り場の床を受信します。')
+  if (!air(floor)) return null
+  if (fromEntry) {
+    // The mount walk itself needs this landing. Repair from the confirmed approach
+    // instead of asking climb() to walk onto the missing floor first.
+    const entry = shaft.approach, feet = ctx.getFeet()
+    if (!entry || !feet || !feetAt(ctx, entry) ||
+        Math.hypot(feet.x - top.x, feet.y + 1.62 - topFloor.y, feet.z - top.z) > 4.5 ||
+        !solid(at(ctx, { x: Math.floor(entry.x), y: entry.y - 1, z: Math.floor(entry.z) })) ||
+        !shaft.ladder.support || !rungInstalled(ctx, shaft, topFloor.y) || !solid(at(ctx, { ...topFloor, y: topFloor.y - 1 })) ||
+        !open(at(ctx, { ...topFloor, y: topFloor.y + 1 })) || !open(at(ctx, { ...topFloor, y: topFloor.y + 2 }))) {
+      return blocked('MINE_ENTRY_UNREACHABLE', '縦坑の乗り場の床と頭上、はしごを再確認します。')
+    }
+    return fillCell(ctx, branch, topFloor, 'shaft_top_floor')
+  }
+  if (!solid(at(ctx, { ...topFloor, y: topFloor.y - 1 })) || at(ctx, { x: shaft.ladder.x, y: topFloor.y, z: shaft.ladder.z })?.name !== 'minecraft:ladder') return null
   // Placed from the top rung, where a climb up the ladder stops on its own: the floor is beside and under the body
   // there. A stop one rung lower was never held: the body slid on down the shaft to its foot, LADDER_NO_PROGRESS and
   // the climb again, the floor never placed (live 2026-12-07 11:28-11:31 JST, held at 100.83, asked for Y100).

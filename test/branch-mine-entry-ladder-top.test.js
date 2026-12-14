@@ -100,6 +100,85 @@ test('a block over the head on the top rung is dug before the ladder moves the b
   assert.deepEqual(order.slice(0, 2), [['mine', 103, true], ['ladder', 101]], JSON.stringify(order))
 })
 
+// The approach is sound, but the landing beside the top rung is a block too low.
+// Run the actual route planner and ladder geometry; simulate only movement and block receipts.
+async function enterAcrossLanding ({ missing = true, confirmed = true, unknown, obstacle = false, wrongFace = false } = {}) {
+  const { reachLayer } = require('../src/modes/mining/mine-route')
+  const { createNavigator } = require('../src/movement/navigation')
+  const { ladderPlan } = require('../src/movement/ladder-geometry')
+  const topLanding = { x: 15319.5, y: 101, z: 11382.5 }
+  const lower = { x: 15317.5, y: 97, z: 11382.5 }
+  const ladder = { x: 15318, z: 11382, face: 3, support: { x: 15318, z: 11381 } }
+  const branch = { plan: { id: 'entry', shaft: { ...shaft, bottomY: 97, topLanding, ladder, landings: [{ layer: 'upper', stand: lower }] } },
+    shaft: { landings: { upper: true } } }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  const air = b('air', {}, 'empty'), events = []
+  let feet = { x: 15318.566, y: 101, z: 11384.631 }, filled = !missing
+  const getBlock = (x, y, z) => {
+    if (unknown === [x, y, z].join(',')) return { known: false }
+    if (wrongFace && x === 15318 && z === 11382 && y === 100) return b('ladder', { facing_direction: 4 }, 'empty')
+    if (x === 15319 && z === 11382 && y === 100) return filled ? b('cobblestone') : air
+    if (x === 15319 && z === 11382 && y === 102 && obstacle) return b('stone')
+    if (x === 15317 && z === 11382 && (y === 97 || y === 98)) return air
+    if (y === 100 && (x === 15318 && z === 11383 || x === 15317 && z === 11384)) return air
+    if (x === 15319 && z === 11384 && y === 102) return b('cobblestone')
+    return world(x, y, z)
+  }
+  const nav = createNavigator({ world: { getBlock, revision: () => Number(filled) } })
+  const receipt = () => ({ status: 'completed', serverConfirmed: true })
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items: [{ slot: 0, name: 'minecraft:cobblestone', count: 2 }] }) },
+    getFeet: () => feet, getBlock, cancelled: () => false, saveMine: async () => true, shared: {},
+    hands: { feet: () => feet, block: getBlock },
+    minePorts: {
+      confirmPosition: receipt,
+      walk: async target => {
+        let pose = nav.physics.fromServer({ position: { ...feet, y: feet.y + 1.62 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' })
+        for (let i = 0; i < 20; i++) pose = nav.physics.step(pose, {})
+        const route = nav.plan(pose, target, { maxDistance: 16 })
+        events.push(['walk', target, route.ready])
+        if (!route.ready) return { status: 'blocked', code: 'MINE_WALK_REFUSED', detail: route.code }
+        feet = target
+        return receipt()
+      },
+      place: async request => {
+        events.push(['place', request.position, request.supportPurpose, request.holdSneak])
+        filled = confirmed
+        return receipt()
+      },
+      ladderMove: async request => {
+        ladderPlan(request, getBlock, nav.physics)
+        events.push(['ladder', request.to])
+        feet = request.to
+        return receipt()
+      }
+    }
+  }
+  const out = await reachLayer(ctx, branch, 'upper')
+  return { out, events, topLanding, lower }
+}
+
+test('surface entry repairs a missing top floor before walking to the ladder and descending', async () => {
+  const w = await enterAcrossLanding()
+  assert.equal(w.out.serverConfirmed, true, JSON.stringify(w.out))
+  assert.deepEqual(w.events, [['place', { x: 15319, y: 100, z: 11382 }, 'shaft_top_floor', true], ['walk', w.topLanding, true], ['ladder', w.lower]])
+  const normal = await enterAcrossLanding({ missing: false })
+  assert.deepEqual(normal.events, w.events.slice(1))
+})
+
+test('surface entry does not step onto an unconfirmed repair or fill with unknown terrain or obstructed headroom', async () => {
+  const w = await enterAcrossLanding({ confirmed: false })
+  assert.equal(w.out.code, 'MINE_RECEIPT_CHANGED')
+  assert.deepEqual(w.events.map(e => e[0]), ['place'])
+  const unknownCells = ['15319,100,11382', '15319,99,11382', '15318,100,11382', '15318,100,11381']
+  for (const options of [...unknownCells.map(unknown => ({ unknown })), { obstacle: true }, { wrongFace: true }]) {
+    const blocked = await enterAcrossLanding(options)
+    assert.notEqual(blocked.out.status, 'completed')
+    assert.deepEqual(blocked.events, [])
+  }
+})
+
 test('leaving the mine with the top landing floor dug away puts the floor back from the top rung first', async () => {
   const { leaveMine } = require('../src/modes/mining/mine-route')
   const plan = { id: 'top-floor', scope: { profile: 'test', realmId: 'one', dimension: 'overworld' }, site: { anchor: { x: 15316, z: 11380 }, direction: 'east', length: 8, width: 8 },
