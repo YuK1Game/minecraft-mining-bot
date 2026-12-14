@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { resourceMinHealth } = require('../safety/learning-health')
 
 const { isDeepStrictEqual } = require('node:util')
@@ -27,7 +29,7 @@ function identity (raw) { return raw && { network_id: raw.network_id, metadata: 
 function comparable (left, right) { return empty(left) || empty(right) || isDeepStrictEqual(identity(left), identity(right)) }
 
 function createFurnace ({ client, getState, crafting, allocateRequestId, onInventory = () => {}, onContainer = () => {}, onUncertain = () => {}, version = '1.26.60', timeoutMs = 10000 }) {
-  if (version !== '1.26.60') throw new Error('かまど操作は1.26.60専用です。')
+  if (!supportsBedrock(version)) throw new Error(`かまど操作の対応版: ${bedrockLabel}。`)
   if (typeof client?.queue !== 'function' || typeof getState !== 'function' || typeof crafting?.rawItem !== 'function' || typeof crafting?.snapshot !== 'function' || typeof allocateRequestId !== 'function' || typeof onInventory !== 'function' || typeof onContainer !== 'function' || typeof onUncertain !== 'function') throw new Error('かまど操作には接続、持ち物、接続が管理する要求IDと通知関数が必要です。')
   if (!Number.isFinite(timeoutMs) || timeoutMs < 50 || timeoutMs > 30000) throw new Error('かまど操作の待ち時間が不正です。')
   const names = new Map()

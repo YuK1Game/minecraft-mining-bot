@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { resourceMinHealth } = require('../safety/learning-health')
 
 const { performance } = require('node:perf_hooks')
@@ -41,7 +43,7 @@ function createMovement ({ client, getState, world, startGame, startGameReceived
   let planningEpoch = 0
   let criticalHopSequence = 0
   let criticalQueuedFrame = null
-  if (version !== '1.26.60') throw new Error('Movement prediction supports Bedrock 1.26.60 only')
+  if (!supportsBedrock(version)) throw new Error(`Movement prediction supports Bedrock ${bedrockLabel}`)
   if (typeof client?.queue !== 'function' || typeof getState !== 'function') throw new Error('Movement requires a connected client and state reader')
   if (onQueuedFrame !== null && typeof onQueuedFrame !== 'function') throw new Error('onQueuedFrame must be a synchronous callback')
   if (getQueuedCursor !== null && typeof getQueuedCursor !== 'function') throw new Error('getQueuedCursor must be a synchronous callback')

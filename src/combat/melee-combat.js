@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { performance } = require('node:perf_hooks')
 const { setTimeout: delay } = require('node:timers/promises')
 const { isDeepStrictEqual } = require('node:util')
@@ -61,7 +63,7 @@ function descendingCriticalFrame (movement, criticalHopId, { wallNow = Date.now(
 }
 
 function createMeleeCombat ({ log = () => {}, client, getState, getRawState, world, entities, crafting, equip, cancelEquip = null, getInput, previewHop = null, startHop = null, getMovement = null, stopHop = null, getItemComponents = null, getTargetWet = null, missionTarget = () => false, onAttack = null, isBusy = () => false, version = '1.26.60', reach = 3.0, cooldownMs = 100, now = () => performance.now(), wallNow = Date.now, sleep = (ms, signal) => delay(ms, undefined, { signal }) }) {
-  if (version !== '1.26.60') throw new Error('Melee combat supports Bedrock 1.26.60 only')
+  if (!supportsBedrock(version)) throw new Error(`Melee combat supports Bedrock ${bedrockLabel}`)
   if ([getState, getRawState, equip, getInput, isBusy, now, wallNow, sleep].some(f => typeof f !== 'function') || typeof client?.queue !== 'function' || typeof world?.getBlock !== 'function' || typeof entities?.snapshot !== 'function' || typeof crafting?.snapshot !== 'function' || typeof crafting?.rawItem !== 'function') throw new Error('Melee combat requires authoritative/working poses, terrain, actors, confirmed equipment and input')
   if ([cancelEquip, previewHop, startHop, getMovement, stopHop, getItemComponents, getTargetWet].some(f => f != null && typeof f !== 'function') || !(reach > 0 && reach <= 3.0) || !(cooldownMs >= 50 && cooldownMs <= 750)) throw new Error('Invalid melee callbacks, reach or Bedrock cooldown')
   if ([previewHop, startHop, getMovement].some(Boolean) && ![previewHop, startHop, getMovement, stopHop].every(f => typeof f === 'function')) throw new Error('Native hop requires preview/start/snapshot and ID-matched stop callbacks')

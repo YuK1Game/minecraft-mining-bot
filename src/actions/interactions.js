@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { isDeepStrictEqual } = require('node:util')
 const { serialize } = require('node:v8')
 const { resourceMinHealth } = require('../safety/learning-health')
@@ -69,7 +71,7 @@ function overlapsPlayer (block, position, conservative = false) {
 }
 
 function createInteractions ({ client, getState, world, crafting, getInput, version = '1.26.60', timeoutMs = 8000, onInventory = () => {}, allocateLegacyId, onUncertain = () => {}, onSelectionSent = null }) {
-  if (version !== '1.26.60') throw new Error('設置・使用操作は1.26.60専用です。')
+  if (!supportsBedrock(version)) throw new Error(`設置・使用操作の対応版: ${bedrockLabel}。`)
   if (typeof client?.queue !== 'function' || typeof getState !== 'function' || typeof crafting?.rawItem !== 'function' || typeof crafting?.snapshot !== 'function' || typeof crafting?.applyPacket !== 'function' || typeof getInput !== 'function') throw new Error('設置・使用操作には接続、持ち物、入力の取得機能が必要です。')
   if (allocateLegacyId !== undefined && typeof allocateLegacyId !== 'function') throw new Error('allocateLegacyIdは関数で指定してください。')
   if (typeof onUncertain !== 'function') throw new Error('onUncertainは関数で指定してください。')

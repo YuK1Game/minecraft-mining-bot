@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { Physics: PhysicsEngine, PlayerState } = require('prismarine-physics')
 const { Vec3 } = require('vec3')
 const { upperWaterSlab, wetSolid, sealedLowerSlab, slabShape, intersectsWetSlab, wetLowerSlab } = require('./waterlogged-slab')
@@ -76,7 +78,7 @@ function definitionsOf (registry) {
 }
 
 function createPhysics ({ world, version = '1.26.60', registry, allowWater = false } = {}, prepared = null) {
-  if (version !== '1.26.60') throw new Error('Experimental physics is restricted to Bedrock 1.26.60')
+  if (!supportsBedrock(version)) throw new Error(`Experimental physics is restricted to Bedrock ${bedrockLabel}`)
   if (typeof world?.getBlock !== 'function') throw new Error('Physics requires a known-block world reader')
   registry ??= registryOf(version)
   if (registry.type !== 'bedrock' || registry.version.minecraftVersion !== version) throw new Error('Physics registry version mismatch')

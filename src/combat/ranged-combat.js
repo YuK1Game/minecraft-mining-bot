@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { performance } = require('node:perf_hooks')
 const { setTimeout: delay } = require('node:timers/promises')
 const { isDeepStrictEqual } = require('node:util')
@@ -66,7 +68,7 @@ function bowBodyAim (eye, entity) {
 // primary Bedrock PMMP handler maps those to useHeldItem/releaseHeldItem, and
 // Bow.php reaches normal full draw at 20 ticks, with no synthetic consume action.
 function createRangedCombat ({ client, getState, world, entities, crafting, equip, cancelEquip = null, onSelectionSent = null, getInput, getSelfUniqueId, isBusy = () => false, onUncertain = () => {}, version = VERSION, missionTarget = () => false, minDistance = 4, maxDistance = 32, cooldownMs = 50, shotTimeoutMs = 2500, fullDrawTicks = 20, fullDrawMs = 1000, latencyTicks = BOW_DEFAULTS.latencyTicks, ballistic = true, now = () => performance.now(), sleep = (ms, signal) => delay(ms, undefined, { signal }), log = () => {} }) {
-  if (version !== VERSION) throw new Error('Ranged combat supports Bedrock 1.26.60 only')
+  if (!supportsBedrock(version)) throw new Error(`Ranged combat supports Bedrock ${bedrockLabel}`)
   if ([getState, equip, getInput, getSelfUniqueId, isBusy, onUncertain, now, sleep].some(f => typeof f !== 'function') || typeof client?.queue !== 'function' || typeof world?.getBlock !== 'function' || typeof entities?.snapshot !== 'function' || typeof crafting?.snapshot !== 'function' || typeof crafting?.rawItem !== 'function' || cancelEquip != null && typeof cancelEquip !== 'function') throw new Error('Ranged combat requires live state, terrain, actors, confirmed equipment and normal input')
   if (!(minDistance >= 3.2 && maxDistance > minDistance && maxDistance <= 40) || !(cooldownMs >= 50 && cooldownMs <= 5000) || !(shotTimeoutMs >= 500 && shotTimeoutMs <= 10000)) throw new Error('Invalid ranged combat limits')
   // Bedrock reaches full bow draw at 20 input ticks (the final aim tick adds one more before release). The owned BDS fixture shows such arrows carry the critical flag, which each shot now records.

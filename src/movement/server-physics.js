@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 // Mojang v1.26.60, commit 0879ab5c4c70be1bd520e32a8c49ea4a155616d6:
 // json/CorrectPlayerMovePredictionPacketPayload.json describes Pos Delta as
 // corrected velocity. It is not an offset to add to Pos. Player corrections do
@@ -18,7 +20,7 @@ function tickValue (value) {
 
 function normalizePlayerCorrection (packet, { version = '1.26.60', lastCorrectionTick, currentInputTick, historyAvailable } = {}) {
   const reject = (code, reason) => ({ accepted: false, source: SOURCE, code, reason })
-  if (version !== '1.26.60') return reject('UNSUPPORTED_VERSION', '補正の正規化は1.26.60の形式に限定しています。')
+  if (!supportsBedrock(version)) return reject('UNSUPPORTED_VERSION', `補正の正規化の対応版: ${bedrockLabel}。`)
   if (!packet || typeof packet !== 'object') return reject('INVALID_PACKET', '補正パケットがありません。')
   if (packet.prediction_type === 'vehicle' || packet.prediction_type === 1) return reject('VEHICLE_CORRECTION', '乗り物への補正をプレイヤーの物理状態として扱えません。')
   if (packet.prediction_type !== 'player' && packet.prediction_type !== 0) return reject('UNKNOWN_PREDICTION_TYPE', 'プレイヤーへの補正であることを確認できません。')

@@ -1,6 +1,7 @@
 'use strict'
 
-const VERSION = '1.26.60'
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const ACTIONS = new Set(['start_break', 'continue_break', 'abort_break', 'stop_break'])
 const INTERVAL_MS = 50
 const PAYLOAD_FLAGS = new Set(['block_action', 'item_interact', 'item_stack_request', 'client_predicted_vehicle'])
@@ -73,7 +74,7 @@ function buildStationaryInput ({ position, pitch, yaw, tick, actions = [] }) {
 }
 
 function createInput ({ client, getState, version, startGame, startGameReceivedAt, clock = () => performance.now(), frameProvider, onQueuedFrame = null, getQueuedCursor = null, onError = () => {} }) {
-  if (version !== VERSION) throw new Error(`入力操作は ${VERSION} 専用です。現在のバージョンでは送信しません。`)
+  if (!supportsBedrock(version)) throw new Error(`入力操作は ${bedrockLabel} 専用です。このバージョンでは送信しません。`)
   if (startGame?.server_authoritative_block_breaking !== true) {
     throw new Error('サーバー権威のブロック破壊が確認できないため入力を送信しません。')
   }

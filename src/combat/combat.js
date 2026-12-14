@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { performance } = require('node:perf_hooks')
 const { isDeepStrictEqual } = require('node:util')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -46,7 +48,7 @@ function sightPassable (block) {
 }
 
 function createCombat ({ client, getState, world, entities, crafting, getInput, verifyUnarmedBody = null, version = '1.26.60', cooldownMs = 750, engagementCooldownMs = 500, attackTimeoutMs = 800, isBusy = () => false, now = () => performance.now() }) {
-  if (version !== '1.26.60') throw new Error('自衛操作は1.26.60専用です。')
+  if (!supportsBedrock(version)) throw new Error(`自衛操作の対応版: ${bedrockLabel}。`)
   if (typeof client?.queue !== 'function' || typeof getState !== 'function' || typeof world?.getBlock !== 'function' || typeof entities?.snapshot !== 'function' || typeof entities?.nearby !== 'function' || typeof crafting?.rawItem !== 'function' || typeof getInput !== 'function') throw new Error('自衛操作には接続、地形、対象、持ち物、入力の観測が必要です。')
   if (!Number.isFinite(cooldownMs) || cooldownMs < 600 || cooldownMs > 5000 || !Number.isFinite(attackTimeoutMs) || attackTimeoutMs < 50 || attackTimeoutMs > 3000) throw new Error('自衛操作の待ち時間が不正です。')
   if (!Number.isSafeInteger(engagementCooldownMs) || engagementCooldownMs < 500 || engagementCooldownMs > 5000) throw new Error('剣の継続交戦間隔が不正です。')

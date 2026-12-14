@@ -173,3 +173,16 @@ test('a delayed acknowledgement from the previous child does not confirm the new
   assert.equal((await f.manager.snapshot()).realms.length, 0)
   assert.equal(await f.fire(), null)
 })
+
+test('an explicitly incompatible Bedrock version does not repeat the same Realm connection', async t => {
+  const { VERSION_MISMATCH_EXIT } = require('../src/host/connection-diagnostic')
+  const f = fixture(t)
+  await f.connected()
+  f.last().emit('close', VERSION_MISMATCH_EXIT)
+  const state = await f.manager.snapshot()
+  assert.equal(state.phase, 'offline')
+  assert.equal(state.reconnect, null)
+  assert.match(state.message, /バージョン/)
+  assert.equal(await f.fire(), null)
+  assert.equal(f.spawns.length, 1)
+})

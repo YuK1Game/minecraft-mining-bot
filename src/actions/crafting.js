@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { isDeepStrictEqual } = require('node:util')
 const { resourceMinHealth } = require('../safety/learning-health')
 const { stackLimit } = require('../inventory/stack-limit')
@@ -27,7 +29,7 @@ function action (type, data) {
 }
 
 function createCrafting ({ client, getState, version = VERSION, timeoutMs = 8000, onInventory = () => {}, allocateRequestId, onUncertain = () => {}, onContainerClose = () => {}, inventory: sharedInventory = null, screenMemory = null }) {
-  if (version !== VERSION) throw new Error(`クラフト入力は${VERSION}専用です。`)
+  if (!supportsBedrock(version)) throw new Error(`クラフト入力の対応版: ${bedrockLabel}。`)
   if (typeof client?.queue !== 'function' || typeof getState !== 'function') throw new Error('クラフトには接続と状態取得関数が必要です。')
   if (allocateRequestId !== undefined && typeof allocateRequestId !== 'function') throw new Error('allocateRequestIdは関数で指定してください。')
   if (typeof onUncertain !== 'function') throw new Error('onUncertainは関数で指定してください。')

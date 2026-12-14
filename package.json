@@ -28,7 +28,8 @@
     "test:loadout": "node --test --test-concurrency=2 test/loadout-*.test.js"
   },
   "dependencies": {
-    "bedrock-protocol": "3.61.0",
+    "bedrock-protocol": "3.62.0",
+    "minecraft-data": "3.120.0",
     "prismarine-auth": "3.1.1",
     "prismarine-item": "1.18.0",
     "prismarine-physics": "github:Pix3lPirat3/prismarine-physics#e6181bf79c19db3eafc8a589e984f7ba623556f6",

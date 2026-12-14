@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { resourceMinHealth } = require('../safety/learning-health')
 
 const { performance } = require('node:perf_hooks')
@@ -23,7 +25,7 @@ function finitePosition (value) {
 }
 
 function createWalker ({ client, getState, world, startGame, version, startGameReceivedAt = performance.now(), now = () => performance.now(), onError = () => {} }) {
-  if (version !== '1.26.60') throw new Error('平地歩行の検証は1.26.60専用です。')
+  if (!supportsBedrock(version)) throw new Error(`平地歩行の対応版: ${bedrockLabel}。`)
   let baseTick
   try { baseTick = BigInt(startGame.current_tick) } catch { throw new Error('歩行の開始tickが不明です。') }
   if (baseTick < 0n || !Number.isFinite(startGameReceivedAt)) throw new Error('歩行のtickアンカーが不正です。')

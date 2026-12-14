@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { isDeepStrictEqual } = require('node:util')
 const { serialize } = require('node:v8')
 const { resourceMinHealth } = require('../safety/learning-health')
@@ -47,7 +49,7 @@ function chestScope (state) {
 }
 
 function createChest ({ client, getState, world, crafting, interactions, allocateRequestId, onInventory = () => {}, onUncertain = () => {}, timeoutMs = 10000, version = '1.26.60' }) {
-  if (version !== '1.26.60') throw new Error('チェスト操作は1.26.60専用です。')
+  if (!supportsBedrock(version)) throw new Error(`チェスト操作の対応版: ${bedrockLabel}。`)
   if (typeof client?.queue !== 'function' || typeof getState !== 'function' || typeof world?.getBlock !== 'function' || typeof crafting?.status !== 'function' && typeof crafting?.snapshot !== 'function' || typeof crafting?.rawItem !== 'function' || typeof allocateRequestId !== 'function' || typeof onInventory !== 'function' || typeof onUncertain !== 'function') throw new Error('チェスト操作には接続・実際の持ち物・ワールド・要求IDが必要です。')
   if (!Number.isFinite(timeoutMs) || timeoutMs < 50 || timeoutMs > 30000) throw new Error('チェスト操作の待ち時間が不正です。')
   const names = new Map(), slots = new Map(), slotVersions = new Map(), playerVersions = new Map(), playerSlots = new Map()

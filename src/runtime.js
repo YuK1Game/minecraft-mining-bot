@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock } = require('./common/bedrock-version')
+
 const { diagnoseStrikeBody } = require('./combat/combat-body-diagnostic')
 
 const { createCombatExposure } = require('./combat/combat-exposure')
@@ -1103,7 +1105,7 @@ function buildRuntime (host, initialization) {
     const life = Number.isSafeInteger(host.shared.deathRespawn?.deathId) ? host.shared.deathRespawn.deathId : receiptCurrent ? receipt.deathId : null
     const profile = state.profile ?? host.meta.profile
     if (disposed || disposing || replaying || host.client !== inventoryResyncClient || typeof host.client?.queue !== 'function') throw Object.assign(new Error('現在の接続で再同期できる状態ではありません。'), { code: 'RESYNC_NOT_READY' })
-    if (host.meta.version !== '1.26.60' || !host.meta.startGame || String(host.meta.startGame.runtime_entity_id) !== String(state.runtimeEntityId) || state.phase !== 'spawned' || state.dead || state.isDead || state.lifecycle?.dead || state.spawnPending || host.shared.respawnTerrain?.pending || host.shared.loadingScreenEnded !== true || !Number.isFinite(state.health) || state.health <= 0 || !['survival', 0].includes(state.gameMode)) throw Object.assign(new Error('生存中の現在の参加状態を確認してから再同期します。'), { code: 'RESYNC_NOT_READY' })
+    if (!supportsBedrock(host.meta.version) || !host.meta.startGame || String(host.meta.startGame.runtime_entity_id) !== String(state.runtimeEntityId) || state.phase !== 'spawned' || state.dead || state.isDead || state.lifecycle?.dead || state.spawnPending || host.shared.respawnTerrain?.pending || host.shared.loadingScreenEnded !== true || !Number.isFinite(state.health) || state.health <= 0 || !['survival', 0].includes(state.gameMode)) throw Object.assign(new Error('生存中の現在の参加状態を確認してから再同期します。'), { code: 'RESYNC_NOT_READY' })
     if (typeof profile !== 'string' || !profile || state.realm?.id == null || !['overworld', 'nether', 'end'].includes(state.dimension) || typeof state.connectionId !== 'string' || !state.connectionId || typeof state.startedAt !== 'string' || !state.startedAt || !/^\d+$/.test(String(state.runtimeEntityId)) || !Number.isSafeInteger(life) || life < 0) throw Object.assign(new Error('再同期に必要な接続と生存回数の情報が未確認です。'), { code: 'RESYNC_SCOPE_UNKNOWN' })
     return { profile, realmId: String(state.realm.id), dimension: state.dimension, connectionId: state.connectionId, startedAt: state.startedAt, runtimeEntityId: String(state.runtimeEntityId), deathId: life }
   }

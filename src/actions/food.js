@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { isDeepStrictEqual } = require('node:util')
 const { createHash } = require('node:crypto')
 const { resourceMinHealth } = require('../safety/learning-health')
@@ -68,7 +70,7 @@ function failure (message, code, capability) { const error = new Error(message);
 // Player.UseItem start on the first air-use and consume on a later air-use.
 // ReleaseItem releases/cancels use. It is not a synthetic "consume" stack action.
 function createFood ({ client, getState, crafting, getInput, equip, allocateLegacyId, onInventory = () => {}, onUncertain = () => {}, isBusy = () => false, canEmergencyEat = () => false, version = '1.26.60', timeoutMs = 12000, now = Date.now }) {
-  if (version !== '1.26.60') throw new Error('食事操作は1.26.60専用です。')
+  if (!supportsBedrock(version)) throw new Error(`食事操作の対応版: ${bedrockLabel}。`)
   if (typeof client?.queue !== 'function' || typeof getState !== 'function' || typeof crafting?.rawItem !== 'function' || typeof crafting?.snapshot !== 'function' || typeof getInput !== 'function' || typeof allocateLegacyId !== 'function' || equip != null && typeof equip !== 'function' || [onInventory, onUncertain, isBusy, canEmergencyEat, now].some(value => typeof value !== 'function')) throw new Error('食事操作には接続、実持ち物、正規入力、共有要求IDと状態取得が必要です。')
   if (!Number.isFinite(timeoutMs) || timeoutMs < 2000 || timeoutMs > 30000) throw new Error('食事操作の待ち時間が不正です。')
   let operation = null

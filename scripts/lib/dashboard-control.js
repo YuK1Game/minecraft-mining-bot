@@ -6,6 +6,7 @@ const path = require('node:path')
 const { fork } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { CHANNEL, QUARRY_COMPLETE_EXIT, realmId, publicRealms } = require('../../src/host/dashboard-session')
+const { VERSION_MISMATCH_EXIT } = require('../../src/host/connection-diagnostic')
 const failure = (code, message, status = 409) => Object.assign(new Error(message), { code, status })
 const profileName = value => {
   if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value)) throw failure('INVALID_PROFILE', 'プロフィールは半角英数字・ハイフン・アンダースコアで指定してください。', 400)
@@ -193,6 +194,11 @@ function createDashboardManager ({ workspaceRoot, apiPort, defaultProfile = 'mai
         if (child !== spawned) return
         clearAttempt(); lastLive = null
         child = null; childId = null; phase = 'offline'; auth = null; realms = []
+        if (code === VERSION_MISMATCH_EXIT) {
+          cancelReconnect(true)
+          message = 'Bedrockの接続バージョンが一致しないため、自動再接続を停止しました。BotとRealmのバージョンを確認してください。'
+          return
+        }
         if (code === QUARRY_COMPLETE_EXIT) {
           cancelReconnect(true)
           message = '露天掘りが完了したため、ログアウトしました。'

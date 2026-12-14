@@ -1,5 +1,8 @@
 'use strict'
 
+const { supportsBedrock, resolveBedrockVersion } = require('../common/bedrock-version')
+const { describeDisconnect, VERSION_MISMATCH_EXIT } = require('./connection-diagnostic')
+
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const readline = require('node:readline/promises')
@@ -194,7 +197,7 @@ function createDeathRespawnReflex ({ getState, getShared, getLifecycle, getCurre
 // already-announced nearby sections, without ending the loading screen or
 // treating any terrain as received until the server actually replies.
 function requestStartupTerrain ({ state, shared, world, queue, version }) {
-  if (version !== '1.26.60' || state?.phase !== 'joined' || state.dead || state.spawnPending || shared?.safetyWanted !== true || shared.loadingScreenEnded === true || !finite(state.position)) return false
+  if (!supportsBedrock(version) || state?.phase !== 'joined' || state.dead || state.spawnPending || shared?.safetyWanted !== true || shared.loadingScreenEnded === true || !finite(state.position)) return false
   const dimension = dimensionName(state.dimension)
   const bounds = dimension === 'overworld' ? [-68, 324] : dimension === 'nether' ? [-4, 132] : dimension === 'end' ? [-4, 260] : null
   if (!bounds || state.position.y < bounds[0] || state.position.y > bounds[1] || Math.abs(state.position.x) > 30000000 || Math.abs(state.position.z) > 30000000) return false
@@ -341,7 +344,7 @@ function createHostPacketReceiver ({ state, shared, meta, cache, applyState, wor
     world.applyPacket(name, packet)
     const entityUpdate = entities.applyPacket(name, packet)
     getLifecycle()?.applyPacket(name, packet)
-    const handoff = meta.version === '1.26.60' ? getDimensionHandoff() : null
+    const handoff = supportsBedrock(meta.version) ? getDimensionHandoff() : null
     if (name === 'start_game') handoff?.reset()
     if (name === 'show_credits') handoff?.credits(packet)
     if (name === 'change_dimension' && handoff) {
@@ -371,9 +374,8 @@ async function main () {
   const bedrock = require('bedrock-protocol')
   const { Authflow, Titles } = require('prismarine-auth')
   const { RealmAPI } = require('prismarine-realms')
-  const options = require('bedrock-protocol/src/options')
-  const version = config.version ?? options.CURRENT_VERSION
-  if (!options.Versions[version]) throw new Error(`未対応の接続バージョンです: ${version}`)
+  const { Versions } = require('bedrock-protocol/src/options')
+  const version = resolveBedrockVersion(config.version, Versions)
   const { state, applyPacket: applyState, snapshot: rawSnapshot, snapshotFields: rawFields, invalidateInventory } = createState(config.profile)
   state.version = version
   state.connectionId = randomUUID()
@@ -661,7 +663,7 @@ async function main () {
     state.phase = 'authenticating'
     log(`Realms接続バージョン: ${version}`, { category: 'connection' })
     client = bedrock.createClient({ username: config.profile, profilesFolder: config.authDir, authflow, offline: false, onMsaCode,
-      raknetBackend: 'jsp-raknet', ...(config.version ? { version: config.version } : {}), conLog: message => log(message, { category: 'connection' }),
+      raknetBackend: 'jsp-raknet', version, conLog: message => log(message, { category: 'connection' }),
       realms: { pickRealm: async realms => {
         state.phase = 'selecting_realm'
         const realm = managed ? await dashboardSession.selectRealm(realms) : await chooseRealm(realms, { realmId: config.realmId, ask: terminal ? prompt => terminal.question(prompt) : undefined, log: message => log(message, { category: 'connection' }) })
@@ -689,7 +691,7 @@ async function main () {
       const readyFeet = life.spawnPending && life.readyPosition ? { x: Math.floor(life.readyPosition.x), y: Math.floor(life.readyPosition.y - 1.62), z: Math.floor(life.readyPosition.z) } : null
       const destinationKnown = !readyFeet || world.getBlock(readyFeet.x, readyFeet.y, readyFeet.z).known
       if (dimensionHandoff.pending()) { dimensionHandoff.observe('timer'); return }
-      if (!shared.loadingScreenEnded && world.stats().loadedSections > 0 && destinationKnown && meta.version === '1.26.60') {
+      if (!shared.loadingScreenEnded && world.stats().loadedSections > 0 && destinationKnown && supportsBedrock(meta.version)) {
         connection.queue('serverbound_loading_screen', { type: 2, loading_screen_id: null })
         shared.loadingScreenEnded = state.loadingScreenEnded = true; resumeRuntimeSafely(current(), { shared, source: 'loading_ready', onError: reportResumeError })
       }
@@ -708,7 +710,13 @@ async function main () {
       try { current().onSpawn() } catch (error) { state.lastError = errorText(error); log('操作を初期化できませんでした。', { level: 'ERROR', category: 'system', error }) }
       log('ワールドに参加しました。接続を保ったまま行動コードを更新できます。', { category: 'connection' }); requestChunks(); chunkTimer = setInterval(requestChunks, 2000)
     })
-    client.on('kick', packet => { if (!stopping) { log(`接続終了: ${packet.message}`, { level: 'WARN', category: 'connection' }); stop(1) } })
+    client.on('kick', packet => {
+      if (stopping) return
+      const diagnostic = describeDisconnect(packet, { version: meta.version, phase: state.phase })
+      const mismatch = diagnostic.code === 'REALM_PROTOCOL_MISMATCH'
+      log(mismatch ? 'Bedrockの接続バージョンが一致しません。' : 'Realmサーバーから切断されました。', { level: 'WARN', category: 'connection', context: diagnostic })
+      stop(managed && mismatch ? VERSION_MISMATCH_EXIT : 1)
+    })
     client.on('error', error => { if (!stopping) { dashboardSession?.failed(error); log(error.code === 'CANCELLED' ? '接続を取り消しました。' : 'サーバー接続でエラーが発生しました。', { level: error.code === 'CANCELLED' ? 'INFO' : 'ERROR', category: 'connection', error }); stop(error.code === 'CANCELLED' ? 0 : 1) } })
     client.on('close', () => { if (!stopping) { log('サーバーとの接続が閉じられました。', { level: 'WARN', category: 'connection' }); stop(1) } })
   } catch (error) { if (!stopping) { dashboardSession?.failed(error); log(error.code === 'CANCELLED' ? '接続を取り消しました。' : 'Botの起動準備に失敗しました。', { level: error.code === 'CANCELLED' ? 'INFO' : 'ERROR', category: error.code === 'CANCELLED' ? 'connection' : 'system', error }); stop(error.code === 'CANCELLED' ? 0 : 1) } }

@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 const { performance } = require('node:perf_hooks')
 
 // Vanilla reference sequence: ClientReady(2) requests respawn; the server's
@@ -7,7 +9,7 @@ const { performance } = require('node:perf_hooks')
 // References: Mojang RespawnPacket/PlayerRespawnState and the Bedrock adapter's
 // health.js. Unlike that adapter, no invented {0,0,0} position is ever sent.
 function createLifecycle ({ client, getState, version = '1.26.60', timeoutMs = 12000, actionFallbackMs = 5000, now = () => performance.now(), onRespawn = () => {}, onDeath = () => {}, onSpawnPending = () => {} }) {
-  if (version !== '1.26.60') throw new Error('リスポーン処理は1.26.60専用です。')
+  if (!supportsBedrock(version)) throw new Error(`リスポーン処理の対応版: ${bedrockLabel}。`)
   if (typeof client?.queue !== 'function' || typeof getState !== 'function') throw new Error('リスポーンには接続と状態取得関数が必要です。')
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || !Number.isFinite(actionFallbackMs) || actionFallbackMs <= 0) throw new Error('リスポーンの待ち時間が不正です。')
 

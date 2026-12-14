@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock, bedrockLabel } = require('../common/bedrock-version')
+
 // 1.26.60 wire names are verified by the real codec tests. In particular the
 // entity-ID field names differ, and motion_prediction_hints carries no tick.
 // Mojang v1.26.60 (0879ab5c4c70be1bd520e32a8c49ea4a155616d6):
@@ -15,7 +17,7 @@ function unsigned (value) {
 function normalizeServerMotion (name, packet, options = {}) {
   const { ownRuntimeId, version = '1.26.60' } = options
   const reject = (code, reason) => ({ accepted: false, source: name, code, reason })
-  if (version !== '1.26.60') return reject('UNSUPPORTED_VERSION', 'サーバー速度の正規化は1.26.60の形式に限定しています。')
+  if (!supportsBedrock(version)) return reject('UNSUPPORTED_VERSION', `サーバー速度の正規化の対応版: ${bedrockLabel}。`)
   if (!['set_entity_motion', 'motion_prediction_hints'].includes(name)) return reject('UNSUPPORTED_PACKET', 'この種類のパケットを速度指定として使えません。')
   if (!packet || typeof packet !== 'object' || Array.isArray(packet)) return reject('INVALID_PACKET', '受信した速度パケットがありません。')
   const own = unsigned(ownRuntimeId)

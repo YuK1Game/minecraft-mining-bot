@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock } = require('../common/bedrock-version')
+
 const { createPhysics } = require('../movement/physics')
 const { buildStationaryInput } = require('../movement/input')
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'])
@@ -28,7 +30,7 @@ function createRespawnSwim ({ world, client, getState, getLife, getActors, getSh
   }
   function prepare () {
     const state = getState(), life = getLife(), shared = getShared(), point = life.readyPosition
-    if (meta.version !== '1.26.60' || meta.startGame?.server_authoritative_block_breaking !== true || shared.safetyWanted !== true || !shared.loadingScreenEnded || !life.spawnPending || !life.pending || !life.actionSent || !finite(point) || !(state.health > 10) || state.gameMode !== 'survival' && state.gameMode !== 0 || !actorsClear(point)) return null
+    if (!supportsBedrock(meta.version) || meta.startGame?.server_authoritative_block_breaking !== true || shared.safetyWanted !== true || !shared.loadingScreenEnded || !life.spawnPending || !life.pending || !life.actionSent || !finite(point) || !(state.health > 10) || state.gameMode !== 'survival' && state.gameMode !== 0 || !actorsClear(point)) return null
     const feet = { x: point.x, y: point.y - 1.62, z: point.z }
     try {
       const medium = cell(Math.floor(feet.x), Math.floor(feet.y), Math.floor(feet.z))

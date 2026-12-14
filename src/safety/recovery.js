@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock } = require('../common/bedrock-version')
+
 const { setTimeout: sleep } = require('node:timers/promises')
 const { createPhysics } = require('../movement/physics')
 const { createNavigator } = require('../movement/navigation')
@@ -709,7 +711,7 @@ async function learningShore (input, selectedTarget = null) {
     state = input.state; living(state); originScope = shoreScope(state)
     physics = input.physics ?? input.navigator?.physics ?? createPhysics({ world, version: '1.26.60', allowWater: true })
     navigator = input.navigator ?? require('../movement/navigation').createNavigator({ world, version: '1.26.60', allowWater: true, physics })
-    if (navigator.physics !== physics || physics.capabilities?.version !== '1.26.60' || physics.capabilities.water === 'disabled') fail('The actual water-enabled native navigator is required', 'NATIVE_REQUIRED')
+    if (navigator.physics !== physics || !supportsBedrock(physics.capabilities?.version) || physics.capabilities.water === 'disabled') fail('The actual water-enabled native navigator is required', 'NATIVE_REQUIRED')
     seed = physics.fromServer(state); origin = copy(seed.position)
     surfaceY = physics.waterSurface(origin)?.surfaceY
     if (!Number.isInteger(surfaceY) || !body(origin)) fail('Known water surface with the actual head above it required', 'SURFACE_REQUIRED')

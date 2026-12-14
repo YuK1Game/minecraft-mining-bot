@@ -11,14 +11,14 @@ const item = (id, count, stackId, blockId = 0) => ({ network_id: id, count, meta
 const empty = () => ({ network_id: 0, count: 0, metadata: 0, has_stack_id: false, block_runtime_id: 0, extra: extra() })
 const recipe = networkId => ({ clear_recipes: true, shaped_recipes: [], shapeless_recipes: [{ recipe_id: 'minecraft:oak_planks', network_id: networkId, block: 'crafting_table', input: [{ type: 'valid', descriptor_type: 'name', name: 'minecraft:oak_log', metadata: 0, count: 1 }], output: [{ network_id: 29, count: 4, metadata: 0, block_runtime_id: 0, extra: extra() }] }] })
 
-function fakeHost (t, { phase = 'spawned', autoWanted = false } = {}) {
+function fakeHost (t, { phase = 'spawned', autoWanted = false, version = '1.26.60' } = {}) {
   const packets = []
   const lifecycleCalls = []
   const logs = []
   const publishedInventory = []
   const predictions = []
   const instances = []
-  const raw = { phase, runtimeEntityId: '41', playerName: 'TestBot', health: 20, gameMode: 'survival', dimension: 'overworld', version: '1.26.60', position: { x: 0.5, y: 66.62, z: 0.5 }, positionSource: 'start_game', positionUpdatedAt: '2026-10-30T00:00:00.000Z', rotation: { pitch: 0, yaw: 0 }, selectedSlot: 0, capabilities: {}, inventory: { known: true, items: [{ slot: 0, name: 'minecraft:oak_log', count: 3 }, { slot: 1, name: 'minecraft:crafting_table', count: 1 }] } }
+  const raw = { phase, runtimeEntityId: '41', playerName: 'TestBot', health: 20, gameMode: 'survival', dimension: 'overworld', version, position: { x: 0.5, y: 66.62, z: 0.5 }, positionSource: 'start_game', positionUpdatedAt: '2026-10-30T00:00:00.000Z', rotation: { pitch: 0, yaw: 0 }, selectedSlot: 0, capabilities: {}, inventory: { known: true, items: [{ slot: 0, name: 'minecraft:oak_log', count: 3 }, { slot: 1, name: 'minecraft:crafting_table', count: 1 }] } }
   const startGame = { runtime_entity_id: 41n, current_tick: 1000n, player_position: { ...raw.position }, rotation: { x: 0, z: 0 }, player_gamemode: 'survival', world_gamemode: 'survival', server_authoritative_inventory: true, server_authoritative_block_breaking: true, dimension: 'overworld', hardcore: false }
   const names = new Map([[17, 'minecraft:oak_log'], [29, 'minecraft:oak_planks'], [31, 'minecraft:crafting_table']])
   const slots = Array.from({ length: 36 }, empty)
@@ -46,11 +46,11 @@ function fakeHost (t, { phase = 'spawned', autoWanted = false } = {}) {
   }
   const world = {
     getBlock: (x, y, z) => structuredClone(blocks.get(`${x},${y},${z}`) ?? { known: true, position: { x, y, z }, name: y <= 64 ? 'minecraft:grass_block' : 'minecraft:air', runtimeId: y <= 64 ? 20 : 0, boundingBox: y <= 64 ? 'block' : 'empty', properties: {}, extra: [] }),
-    stats: () => ({ version: '1.26.60', initialized: true, loadedSections: 27 })
+    stats: () => ({ version, initialized: true, loadedSections: 27 })
   }
   const entities = { snapshot: () => [], nearby: () => [] }
   const host = {
-    client, world, entities, cache, shared, meta: { version: '1.26.60', startGame, startGameReceivedAt: performance.now() }, apiUrl: 'http://127.0.0.1:49999',
+    client, world, entities, cache, shared, meta: { version, startGame, startGameReceivedAt: performance.now() }, apiUrl: 'http://127.0.0.1:49999',
     getServerState: () => structuredClone(raw),
     getState: () => {
       const state = structuredClone(raw)
@@ -150,15 +150,17 @@ test('construction and cache replay are passive even when autonomy resume was re
   assert.deepEqual(f.lifecycleCalls, [])
 })
 
-test('a starting connection can load behavior and initialise on spawn without sending gameplay packets', t => {
-  const f = fakeHost(t, { phase: 'starting' })
-  const runtime = f.create()
-  assert.equal(runtime.snapshot().input, null)
-  f.raw.phase = 'spawned'
-  runtime.onSpawn()
-  assert.equal(runtime.snapshot().input.running, false)
-  assert.equal(f.packets.length, 0)
-  assert.deepEqual(f.lifecycleCalls, [])
+test('a starting connection can load behavior and initialise on spawn without sending gameplay packets', async t => {
+  for (const version of ['1.26.60', '1.26.70']) await t.test(version, t => {
+    const f = fakeHost(t, { phase: 'starting', version })
+    const runtime = f.create()
+    assert.equal(runtime.snapshot().input, null)
+    f.raw.phase = 'spawned'
+    runtime.onSpawn()
+    assert.equal(runtime.snapshot().input.running, false)
+    assert.equal(f.packets.length, 0)
+    assert.deepEqual(f.lifecycleCalls, [])
+  })
 })
 
 test('players with a missing unique ID replay safely and preserve their latest placement collision bounds', t => {

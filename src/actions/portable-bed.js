@@ -1,5 +1,7 @@
 'use strict'
 
+const { supportsBedrock } = require('../common/bedrock-version')
+
 const { equipmentReady } = require('../inventory/equipment-readiness')
 const { traceBlockFace } = require('../combat/aim')
 const { evaluateThreats } = require('../combat/threats')
@@ -74,7 +76,7 @@ function bedVisibleFace ({ eye, target, world, maxReach = 4.5, previousAim = nul
 }
 
 function createPortableBed ({ getState, getBlock, getClock, getMemory, setMemory, equip, place, use, wake, mine, collect = null, move = null, canAct = () => true, cancelActions = () => {}, onProgress = () => {}, now = Date.now, delay = ms => new Promise(resolve => setTimeout(resolve, ms)), version = '1.26.60', timeoutMs = 5000 } = {}) {
-  if (version !== '1.26.60' || [getState, getBlock, getClock, getMemory, setMemory, equip, place, use, wake, mine, canAct, cancelActions, onProgress, now, delay].some(fn => typeof fn !== 'function') || collect != null && typeof collect !== 'function' || move != null && typeof move !== 'function') throw new Error('Portable beds require the pinned version, received observations, owned memory and normal action callbacks')
+  if (!supportsBedrock(version) || [getState, getBlock, getClock, getMemory, setMemory, equip, place, use, wake, mine, canAct, cancelActions, onProgress, now, delay].some(fn => typeof fn !== 'function') || collect != null && typeof collect !== 'function' || move != null && typeof move !== 'function') throw new Error('Portable beds require the pinned version, received observations, owned memory and normal action callbacks')
   if (!Number.isInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 15000) throw new Error('Invalid portable-bed timeout')
   let memory = copy(getMemory() ?? { version: 1, sequence: 0, lifeSerial: 0, record: null, sleep: null, lastSleep: null })
   memory.sequence = Number.isSafeInteger(memory.sequence) ? memory.sequence : 0
