@@ -45,6 +45,10 @@ function createDragonStronghold (ctx) {
   // Do not report progress or call it again on every tick. Ask the normal,
   // safety-gated standstill handler once; a refusal keeps the trip spent.
   async function surfaceTrip (p, reason) {
+    const at = getFeet()
+    ctx.shared.strongholdLastSurfaceTrip = [at?.x, at?.z, p?.x, p?.z].every(Number.isFinite)
+      ? [at.x, at.z, Math.round(p.x), Math.round(p.z)].map(n => Math.floor(n / 16)).join(',')
+      : null
     const out = await trip(p)
     if (cancelled()) return waiting('要塞への移動を中断しました。')
     if (out?.ended !== 'spent') {

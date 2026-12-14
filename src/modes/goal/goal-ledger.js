@@ -197,7 +197,11 @@ function createGoalLedger ({ shared, slot = 'dragonGoal', now = Date.now, world 
   }
   function clearHold () { const g = goal(); if (!g?.hold) return false; g.hold = null; return true }
   function clearFailures () { failures.progress(); keep() }
-  function resetFailures () { failures.reset(); keep() }
+  function resetFailures (keepFailure = null) {
+    const keepKey = keepFailure && spent(keepFailure) ? failureKey(keepFailure) : null
+    failures.prune(goal()?.scope ?? null)
+    failures.reset({ keepKey }); keep()
+  }
   function forget (failure) { failures.forget?.(failure); keep() }
   const run = () => { const g = goal(); return g ? ++g.runs : 0 }
   function checkpoint () {

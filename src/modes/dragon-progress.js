@@ -30,7 +30,7 @@ const minutes = ms => Math.round(ms / 60000)
 const cell = (feet, size) => feet && Number.isFinite(feet.x) ? [feet.x, feet.y, feet.z].map(v => Math.floor(v / size)).join(',') : null
 const activity = ({ feet, health }) => [cell(feet, 8) ?? '?', Number.isFinite(health) ? Math.floor(health) : '?'].join(';')
 
-function createProgress ({ shared = {}, ledger, now = Date.now, log = () => {}, onReset = () => {}, onStall = () => {}, stallMs = STALL_MS, resetMs = RESET_MS } = {}) {
+function createProgress ({ shared = {}, ledger, now = Date.now, log = () => {}, onReset = () => {}, getFeet = () => null, onStall = () => {}, stallMs = STALL_MS, resetMs = RESET_MS } = {}) {
   // key: the goal (dragon-goal-measure.js goalKey). seen: { feet, health, value, extras, scope }.
   // run: { n, wait: { code } | null, reason }.
   function note (key, seen = {}, run = {}) {
@@ -80,6 +80,16 @@ function createProgress ({ shared = {}, ledger, now = Date.now, log = () => {}, 
   // The same decision ahead of its ten minutes, for a Bot that stands with nothing in hand (standstill-response.js):
   // what the step remembers is dropped now. It counts as one of the goal's decisions, so the goal's own next one
   // is RESET_MS of stall after this, and the failures of each way stay counted (they are what ends a way).
+  function spentStrongholdTrip () {
+    const coordinates = shared.strongholdLastSurfaceTrip?.split(',')
+    const feet = getFeet()
+    if (coordinates?.length !== 4 || !coordinates.every(part => /^-?\d+$/.test(part)) ||
+        !Number.isFinite(feet?.x) || !Number.isFinite(feet?.z)) return null
+    const [x, z, toX, toZ] = coordinates.map(Number)
+    if (![x, z, toX, toZ].every(Number.isSafeInteger) || Math.floor(feet.x / 16) !== x || Math.floor(feet.z / 16) !== z) return null
+    return { stage: 'trip', target: `${toX},${toZ}`, code: 'TRIP_FAILED', state: { from: `${x},${z}` } }
+  }
+
   function decideNow (why = '') {
     const g = ledger.goal()
     if (!g || g.hold) return false
@@ -87,7 +97,11 @@ function createProgress ({ shared = {}, ledger, now = Date.now, log = () => {}, 
     // Every third decision of a stall also forgets the spent ways: a way refused three times from the same cell
     // stays spent until the Bot moves, and a Bot that cannot move would otherwise never try it again
     // (live 2026-12-06 19:35-20:10 JST, MINE_ENTRY_UNREACHABLE at (15481, -51, 11283)).
-    if (used % ledger.limit === 0) (ledger.resetFailures ?? ledger.clearFailures)?.()
+    if (used % ledger.limit === 0) {
+      const keep = g.key === 'stronghold' ? spentStrongholdTrip() : null
+      if (ledger.resetFailures) ledger.resetFailures(keep)
+      else ledger.clearFailures?.()
+    }
     const dropped = onReset({ waiting: null })
     log(`遠征: 目的 ${g.id} の覚えていた選択を捨てて、受信した状態から決め直します（立ち止まり${why ? '・' + why : ''}・${dropped ? dropped + '・' : ''}決め直し ${used} 回目）。`)
     return true
