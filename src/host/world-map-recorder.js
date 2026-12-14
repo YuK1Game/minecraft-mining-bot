@@ -114,15 +114,33 @@ function createWorldMapRecorder ({ world, store, realmId, flushMs = 10000, log =
   }
 
   const unsubscribe = world.onTerrain(onTerrain)
-  const flushTimer = flushMs > 0 ? timers.setInterval(() => { try { store.flush() } catch (error) { log('[地図] 保存できませんでした。', { level: 'WARN', category: 'system', error }) } }, flushMs) : null
+  let saving = null
+  let closing = null
+  function save (final) {
+    const failed = error => log(final ? '[地図] 終了時に保存できませんでした。' : '[地図] 保存できませんでした。', { level: 'WARN', category: 'system', error })
+    try {
+      if (!store.flushAsync) { store.flush(); return }
+      return store.flushAsync().catch(failed)
+    } catch (error) { failed(error) }
+  }
+  function periodic () {
+    if (stopped || saving) return
+    saving = save(false)?.finally(() => { saving = null })
+  }
+  const flushTimer = flushMs > 0 ? timers.setInterval(periodic, flushMs) : null
   flushTimer?.unref?.()
 
-  return {
-    flush: () => store.flush(),
-    drain,
-    stop () { stopped = true; queue.length = 0; unsubscribe(); if (flushTimer) timers.clearInterval(flushTimer); try { store.flush() } catch (error) { log('[地図] 終了時に保存できませんでした。', { level: 'WARN', category: 'system', error }) } },
-    pending: () => queue.length
+  function stop () {
+    if (stopped) return closing
+    stopped = true
+    queue.length = 0
+    unsubscribe()
+    if (flushTimer) timers.clearInterval(flushTimer)
+    // No more edits can arrive. Capture any changes made during a periodic save.
+    closing = saving ? saving.then(() => save(true)) : Promise.resolve(save(true))
+    return closing
   }
+  return { flush: () => store.flush(), drain, stop, pending: () => queue.length }
 }
 
 module.exports = { createWorldMapRecorder }
