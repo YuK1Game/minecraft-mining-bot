@@ -2,7 +2,7 @@
 
 const { at, air, open, solid, standY, centre, key, live, inventory, received, count, observe, action, save, feetAt, blocked, stopped, results } = require('./mine-common')
 const { digCell, walkCell } = require('./mine-excavate')
-const { value, fillMaterial } = require('./mine-observed')
+const { value, fillMaterial, scopeOf } = require('./mine-observed')
 const { noteMineProgress } = require('./mine-progress')
 const { clearableSitePlant } = require('../../quarry/storage/storage-site-terrain')
 const { shaftEntryBackingUsable, shaftEntryBackingSupportable, shaftLandingHasAnchor } = require('./mine-shaft-boundary')
@@ -30,6 +30,28 @@ async function fillCell (ctx,branch,target,purpose = 'shaft') {
     // From a rung the body slides unless sneak is held: the top landing's floor placed from the ladder was cut off
     // 「操作中にプレイヤー位置が30cmを超えて変わりました。」 (live 2026-12-07 11:04 JST), as mine-lighting.js holds it.
     const request={position:target,name,supportPurpose:purpose,...(purpose==='shaft_top_floor'?{holdSneak:true}:{})}
+    // The entrance floor may be missing directly under the player's body.
+    // Being close enough to click it doesn't mean there is room to place it.
+    if (purpose === 'mine_entry_floor') {
+      const clear = feet => feet && (feet.y >= target.y + 1 || feet.y + 1.8 <= target.y ||
+        feet.x + 0.3 <= target.x || feet.x - 0.3 >= target.x + 1 || feet.z + 0.3 <= target.z || feet.z - 0.3 >= target.z + 1)
+      if (!clear(ctx.getFeet())) {
+        if (branch.pendingAction) return results.blocked('MINE_ACTION_UNCONFIRMED', { kind: 'time', ms: 5000 })
+        const before = scopeOf(ctx)
+        const beside = feet => {
+          if (!clear(feet) || Math.abs(feet.y - target.y) > 1) return false
+          const x = Math.floor(feet.x), z = Math.floor(feet.z)
+          return !branch.plan.shaft.columns?.some(c => c.x === x && c.z === z) &&
+            solid(at(ctx, { x, y: Math.floor(feet.y - 0.01), z }))
+        }
+        const access = await ctx.minePorts.lighting?.placementStand?.(request, beside)
+        if (!live(ctx, before)) return stopped()
+        if (!access?.plan || !received(access.reached) || !beside(ctx.getFeet())) {
+          return blocked('MINE_ENTRY_UNREACHABLE', '採掘場の入口の床を直すための足場を確認できません。', 'position_changed')
+        }
+        return ctx.minePorts.place(access.plan)
+      }
+    }
     // The cell is clicked from a stand that sees it: the shaft for a ladder's wall, the pocket for a vein (mine-ports.js).
     const approach={ladder_support:ctx.minePorts.approachLadderSupport,vein_restore:ctx.minePorts.approachVeinFill,hazard_close:ctx.minePorts.lighting?.placementStand?request=>ctx.minePorts.lighting.placementStand(request):null}[purpose]
     if(!approach || branch.pendingAction)return ctx.minePorts.place(request)

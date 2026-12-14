@@ -169,6 +169,90 @@ test('an entrance whose floor was dug away is filled back before the walk onto i
   assert.equal(out.serverConfirmed, true, JSON.stringify(out))
 })
 
+// The approach floor is gone but its support remains. Exercise the real walk proof,
+// stand search, click selection and placement receipt; only the game is simulated.
+function missingEntryFloor ({ x = 16.434, west = true, proof = true } = {}) {
+  const { createMineActions } = require('../src/modes/mining/mine-actions')
+  const { createMineLighting } = require('../src/modes/mining/mine-lighting')
+  const approach = { x: 16.5, y: 64, z: 0.5 }
+  const state = { profile: 'test', realm: { id: 'one' }, dimension: 'overworld', connectionId: 'a', startedAt: 'start',
+    runtimeEntityId: '1', lifecycle: { deathId: 0 }, phase: 'spawned', health: 20 }
+  const branch = { plan: { scope: { profile: 'test', realmId: 'one', dimension: 'overworld' },
+    shaft: { columns: [{ x: 16, z: -1 }], approach } } }
+  const stack = { name: 'minecraft:cobblestone', count: 4, slot: 0 }
+  let feet = { x, y: 63, z: 0.364 }
+  const walks = [], previews = [], places = []
+  const getBlock = (x, y, z) => {
+    // North is the shaft, east is occupied, south drops away. West is the only safe exit.
+    if (x === 15 && z === 0 && y === 62 && !west) return { known: false }
+    let name = y <= 62 && (x === 16 && [0, -1].includes(z) || x === 15 && z === 0) ? 'grass_block' : 'air'
+    if (x === 17 && z === 0 && y <= 65) name = y === 64 ? 'crafting_table' : 'stone'
+    if (x === 16 && y === 63 && z === 0 && places.length) name = 'cobblestone'
+    return { known: true, name: 'minecraft:' + name, boundingBox: name === 'air' ? 'empty' : 'block', extra: [] }
+  }
+  const ctx = {
+    runtime: { raw: () => state, inventory: () => ({ known: true, items: [stack] }), mineConfirmPosition: async () => ({ serverConfirmed: proof }) },
+    getBlock, getFeet: () => feet, shared: {}, memory: { early: { mine: { branch } } }, cancelled: () => false, saveMine: async () => true,
+    hands: { block: getBlock, feet: () => feet, walk: async target => {
+      if (target.y === 64 && !places.length) return false
+      walks.push(target); feet = { ...target }; return true
+    } },
+    operations: { interactions: {
+      previewHouseBlock: ({ position }) => {
+        previews.push(feet)
+        const overlap = feet.x + 0.3 > position.x && feet.x - 0.3 < position.x + 1 &&
+          feet.z + 0.3 > position.z && feet.z - 0.3 < position.z + 1 && feet.y < position.y + 1 && feet.y + 1.8 > position.y
+        return overlap ? { ready: false, errors: ['自分に重なる場所には設置できません。'] } : { ready: true }
+      },
+      placeHouseBlock: async ({ position }) => { places.push(position); stack.count-- }
+    } }
+  }
+  const actions = createMineActions(ctx)
+  ctx.minePorts = { ...actions, lighting: createMineLighting(ctx, actions) }
+  return { ctx, branch, walks, previews, places, approach }
+}
+
+test('entry floor repair steps clear of the hole and its rim before placing once and entering', async () => {
+  for (const x of [16.434, 15.91]) {
+    const w = missingEntryFloor({ x })
+    const out = await enterMine(w.ctx, w.branch)
+    assert.equal(out.serverConfirmed, true, JSON.stringify(out))
+    assert.deepEqual(w.previews, [{ x: 15.5, y: 63, z: 0.5 }])
+    assert.deepEqual(w.places, [{ x: 16, y: 63, z: 0 }])
+    assert.deepEqual(w.ctx.getFeet(), w.approach)
+    assert.equal(w.branch.pendingAction, undefined)
+  }
+})
+
+test('entry floor repair never clicks from a shaft, unknown ground or an unconfirmed sidestep', async () => {
+  for (const options of [{ west: false }, { proof: false }]) {
+    const w = missingEntryFloor(options)
+    const out = await enterMine(w.ctx, w.branch)
+    assert.notEqual(out.status, 'completed')
+    assert.deepEqual(w.walks, options.west === false ? [] : [{ x: 15.5, y: 63, z: 0.5 }])
+    assert.deepEqual(w.previews, [])
+    assert.deepEqual(w.places, [])
+  }
+})
+
+test('entry floor repair honours pending placement and interrupted walk receipts', async () => {
+  const w = missingEntryFloor()
+  const pending = { kind: 'place', key: 'place:16,63,0' }
+  w.branch.pendingAction = pending
+  assert.equal((await enterMine(w.ctx, w.branch)).code, 'MINE_ACTION_UNCONFIRMED')
+  assert.equal(w.branch.pendingAction, pending)
+  assert.deepEqual(w.walks, [])
+  assert.deepEqual(w.previews, [])
+
+  const moved = missingEntryFloor()
+  moved.ctx.runtime.mineConfirmPosition = async () => {
+    moved.ctx.runtime.raw().connectionId = 'new'
+    return { serverConfirmed: true }
+  }
+  assert.equal((await enterMine(moved.ctx, moved.branch)).status, 'interrupted')
+  assert.deepEqual(moved.previews, [])
+})
+
 test('a worn shaft top is entered from beside its highest rung (live 2026-12-07 13:26 JST)', async () => {
   const to = { x: 16.5, y: 64, z: 0.5 }
   const branch = { plan: { shaft: { columns: [{ x: 18, z: 0 }, { x: 18, z: 1 }], ladder: { x: 18, z: 0 }, topY: 64, bottomY: 0, approach: to } } }
