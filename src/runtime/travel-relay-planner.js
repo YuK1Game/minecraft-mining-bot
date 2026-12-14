@@ -3,7 +3,7 @@
 // One trip relay search shares the ordinary collision-aware movement planner.
 // Candidate order stays stable, while expensive and cheap failures both yield.
 // A changed origin or terrain abandons the pass before another candidate or dig.
-async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZone, travelLeafEscape }, feet, destination, { signal, budgetMs = 10000, rejectPoint = () => false } = {}) {
+async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZone, travelLeafEscape }, feet, destination, { signal, budgetMs = 10000, rejectPoint = () => false, repeated = null } = {}) {
   const timers = rt.require('node:timers/promises')
   const readLife = () => typeof rt.actualLifeId === 'function' ? rt.actualLifeId() : rt.actualLifeId
   const world = rt.host.world, reader = world.getBlock, movement = rt.movement, life = readLife()
@@ -67,6 +67,14 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
   }
   check()
   const opts = { allowWater: true, allowLowHealth: true, maxDistance: 16 }
+  // After A-B-A-B, prefer another already walkable relay. A necessary return
+  // remains available; water exits and carved steps retain their own priority.
+  let deferred = null
+  function preferred (point) {
+    if (!repeated || Math.hypot(point.x - repeated.x, point.y - repeated.y, point.z - repeated.z) >= 0.85) return true
+    deferred ??= point
+    return false
+  }
   // Shooters (witches included) are avoided on every long trip (coordinator 2026-11-14).
   const fleeing = true
   const shooters = fleeing ? rt.require('./combat/trident-throwers').mark(rt.allActors()).filter(a => a?.hostile === true && a.alive !== false && a.position && rt.require('./safety/learning-health').SHOOTING.test(String(a.entityType ?? a.name ?? '')) && (a.tridentThrower === true || !/drowned/.test(String(a.entityType ?? a.name ?? ''))) && Math.hypot(a.position.x - feet.x, a.position.z - feet.z) <= 48 && !rt.require('./travel/buried-shooters').buried(world.getBlock, a.position, feet)).map(a => a.position) : []
@@ -175,14 +183,16 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
       const p = route.path[Math.min(ahead, route.path.length - 1)]
       if (!p || Math.hypot(p.x - feet.x, p.z - feet.z) < 0.8) continue // a one-node step counts (live 16:06: only it was walkable)
       if (fleeing && shooters.some(q => Math.hypot(q.x - p.x, q.z - p.z) < Math.min(6, Math.hypot(q.x - feet.x, q.z - feet.z)))) continue
-      if ((await preview({ x: p.x, y: p.y, z: p.z }, opts))?.ready === true) return { x: p.x, y: p.y, z: p.z }
+      const point = { x: p.x, y: p.y, z: p.z }
+      if ((await preview(point, opts))?.ready === true && preferred(point)) return point
     }
   } catch (error) { interrupted(error) }
   // A wide search can consume this pass's budget. Resume the local candidates
   // instead of repeatedly spending it on the same first branch.
   let index = 0
   const offset = fallbackIndex ?? 0
-  currentTerrain = null // local previews use their own observation witness
+  // Keep the coarse terrain witness until its deferred option is no longer needed.
+  if (!deferred) currentTerrain = null
   for (const d of [14, 10, 6]) for (const deg of [0, 25, -25, 50, -50, 75, -75, 100, -100]) {
     check()
     const ang = heading + deg * Math.PI / 180
@@ -196,9 +206,10 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
       const target = { x, y: Math.floor(feet.y + 0.001) + dy, z }
       if (index++ < offset) continue
       fallbackIndex = index // a perpetually expensive preview cannot starve later candidates
-      if ((await preview(target, opts))?.ready === true) return target
+      if ((await preview(target, opts))?.ready === true && preferred(target)) return target
     }
   }
+  if (deferred) { check(); return deferred }
   // Stranded on a canopy (coordinator 2026-11-14, choice A): break only the
   // leaves under the feet at the best reachable spot, then plan again.
   fallbackIndex = null

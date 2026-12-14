@@ -108,7 +108,7 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
       return life
     }
     while (!signal.aborted) {
-      let state = getState(), feet = feetOf(state)
+      let state = getState(), feet = feetOf(state), repeated = null
       if (state?.phase !== 'spawned' || state.dead || !feet || !(state.health > 0)) { run.phase = 'waiting'; await timedSleep('waiting', 1000); continue }
       // Deaths during one trip (decision 2026-11-14): five are continued after
       // the normal respawn; the sixth stops the trip with the reason.
@@ -125,6 +125,7 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
         add(r?.hold ? `hold_${r.phase ?? 'waiting'}` : 'food', now() - t0)
         if (signal.aborted) continue
         if (r?.hold) { run.phase = r.phase ?? 'waiting'; if (r.message && r.message !== run.message) say(r.message); await timedSleep(`hold_${r.phase ?? 'waiting'}`, r.waitMs ?? 1000); continue }
+        repeated = r?.repeated
         // Preparation can retreat, gather food or survive a respawn. Runtime
         // states are snapshots; refresh every movement prerequisite after it.
         state = getState(); feet = feetOf(state)
@@ -176,7 +177,7 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
           trailPoint = null
         }
         if (trailPoint) point = trailPoint
-        else try { point = await findPoint(feet, run.destination, { signal, rejectPoint: candidate => circle.looped(candidate) }) } catch (error) {
+        else try { point = await findPoint(feet, run.destination, { signal, repeated, rejectPoint: candidate => circle.looped(candidate) }) } catch (error) {
           if (error?.code === 'RELAY_PLAN_BUDGET') last = { ok: false, code: error.code, message: error.message }
           planningChanged = ['NAVIGATION_CONTEXT_CHANGED', 'NAVIGATION_TERRAIN_CHANGED', 'COARSE_ROUTE_STALE'].includes(error?.code)
         }

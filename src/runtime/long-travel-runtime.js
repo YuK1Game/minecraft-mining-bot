@@ -184,7 +184,24 @@ function createLongTravelRuntime (rt) {
     }
     return { attempted: true, ok: false, reason: '降りる場所へ歩けません' }
   }
-  let lastBeforeLegReconciled = null
+  const RELAY_WINDOW_MS = 120000
+  let lastBeforeLegReconciled = null, relayVisits = null
+  // A new raw position or a different trip/life ends the short observation window.
+  // These are independently witnessed origins, never arrivals or saved progress.
+  const relayScope = st => JSON.stringify([st.profile, st.realm?.id, st.dimension, st.connectionId, st.startedAt,
+    st.runtimeEntityId, typeof rt.actualLifeId === 'function' ? rt.actualLifeId() : st.lifecycle?.deathId, st.rawServerPositionUpdatedAt])
+  // Allow for the 0.3 m witness volume and rounding within the 1.2 m relay tolerance.
+  const sameVisit = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 0.85
+  function repeatedRelay (signal) {
+    if (!relayVisits || relayVisits.signal !== signal || relayVisits.points.length !== 4) return null
+    const st = rt.quarryState()
+    if (relayScope(st) !== relayVisits.scope || !st.position) return null
+    const feet = { ...st.position, y: st.position.y - 1.62 }
+    const [a, b, c, d] = relayVisits.points
+    const now = Date.now()
+    if (now < d.at || now - a.at > RELAY_WINDOW_MS) return null
+    return sameVisit(a, c) && sameVisit(b, d) && sameVisit(d, feet) && Math.hypot(c.x - d.x, c.z - d.z) >= 3 ? c : null
+  }
   async function travelBeforeLeg (signal) {
     signal?.throwIfAborted()
     if (typeof rt.reconcilePlanningOrigin === 'function') {
@@ -193,9 +210,18 @@ function createLongTravelRuntime (rt) {
       const nowMs = Date.now()
       if (!key || !lastBeforeLegReconciled || lastBeforeLegReconciled.key !== key || nowMs - lastBeforeLegReconciled.at >= 10000) {
         try {
+          const scope = st && relayScope(st)
           const rec = await rt.reconcilePlanningOrigin()
+          if (signal && !signal.aborted && st?.rawServerPositionUpdatedAt != null && st.positionSource === 'client_prediction' &&
+              rec?.workingOk === true && rec.receivedOk === false && rec.stale === true && rec.working && scope === relayScope(rt.quarryState())) {
+            if (relayVisits?.signal !== signal || relayVisits.scope !== scope) relayVisits = { signal, scope, points: [] }
+            const points = relayVisits.points
+            while (points.length && (nowMs < points.at(-1).at || nowMs - points[0].at > RELAY_WINDOW_MS)) points.shift()
+            if (!points.length || !sameVisit(points.at(-1), rec.working)) points.push({ ...rec.working, at: nowMs })
+            if (points.length > 4) points.shift()
+          } else relayVisits = null
           lastBeforeLegReconciled = rec?.workingOk === true && key ? { key, at: Date.now() } : null
-        } catch {}
+        } catch { relayVisits = null }
       }
     }
     const NS = rt.require('./travel/night-stop')
@@ -275,7 +301,7 @@ function createLongTravelRuntime (rt) {
     try { await travelRespawnBed(signal) } catch (error) { rt.host.log(`長距離移動: ベッドでのリスポーン地点の設定に失敗しました: ${String(error.message ?? error).slice(0, 100)}`) }
     signal?.throwIfAborted()
     try { await travelMakeBoat(signal) } catch (error) { if (!signal?.aborted && error?.code !== 'PLAYER_TRAVEL_CRAFT_INTERRUPTED') rt.host.log(`長距離移動: ボートを作れませんでした: ${String(error.message ?? error).slice(0, 100)}`) }
-    return { hold: false }
+    return { hold: false, repeated: repeatedRelay(signal) }
   }
   // Retreat from shooters during long travel: a shooter within 20 m and a hit
   // in the last 5 s (or the shooter within 10 m) moves the bot 5-12 m straight
