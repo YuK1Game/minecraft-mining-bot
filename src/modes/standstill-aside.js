@@ -20,24 +20,30 @@ const REASON = '同じ場所で進まないため、立つ場所を変えて確�
 // The heading turns with every request ever made, not with the requests of one standstill: a Bot that walked aside,
 // came back and stood again would otherwise be sent the same way each time (live 2026-11-29 23:01 and 23:03 JST:
 // twice 「1 回目」 to (15337, 78, 11518)).
-function request (shared, { reason = null, now = Date.now } = {}) {
+function request (shared, { reason = null, now = Date.now, leaveChunk = false } = {}) {
   const turn = shared.standstillAsideTurns = (Number(shared.standstillAsideTurns) || 0) + 1
-  shared.standstillAside = { at: now(), turn, reason: reason == null ? null : String(reason).slice(0, 80) }
+  shared.standstillAside = { at: now(), turn, ...(leaveChunk ? { leaveChunk } : {}), reason: reason == null ? null : String(reason).slice(0, 80) }
   return true
 }
 
 // cells: the cells the Bot can walk to from where it stands (player-drops.js `walkableCells`). The one farthest
 // along this turn's heading among those NEAR_M to FAR_M away, in plain air; any heading where that one has none.
-function asideTarget ({ cells, feet, turn = 1, getBlock = null }) {
+function asideTarget ({ cells, feet, turn = 1, getBlock = null, leaveChunk = false }) {
   if (!cells || !feet || ![feet.x, feet.y, feet.z].every(Number.isFinite)) return null
   const dry = cell => typeof getBlock !== 'function' || [0, 1].every(up => { const b = getBlock(cell.x, cell.y + up, cell.z); return b?.known === true && AIR.test(b.name ?? '') })
-  const rows = []
+  let rows = []
   for (const cell of cells.values ? cells.values() : cells) {
     const dx = cell.x + 0.5 - feet.x, dz = cell.z + 0.5 - feet.z, far = Math.hypot(dx, dz)
     if (far < NEAR_M || far > FAR_M || Math.abs(cell.y - feet.y) > STEP_Y || !dry(cell)) continue
     rows.push({ cell, dx, dz, far })
   }
   if (!rows.length) return null
+  // Only rank existing safe candidates. A trip spent in the current chunk
+  // cannot restart if the ordinary side step stays within that same chunk.
+  if (leaveChunk) {
+    rows = rows.filter(({ cell }) => Math.floor(cell.x / 16) !== Math.floor(feet.x / 16) || Math.floor(cell.z / 16) !== Math.floor(feet.z / 16))
+    if (!rows.length) return null
+  }
   for (let i = 0; i < HEADINGS.length; i++) {
     const [hx, hz] = HEADINGS[(turn - 1 + i) % HEADINGS.length]
     let best = null
@@ -114,7 +120,10 @@ async function standAside (ctx, { allowed = true, now = Date.now } = {}) {
   if (!allowed || ctx.cancelled?.()) return null
   delete ctx.shared.standstillAside
   const feet = ctx.getFeet?.()
-  const target = asideTarget({ cells: ctx.cells?.(), feet, turn: asked.turn, getBlock: (x, y, z) => ctx.getBlock(x, y, z) })
+  const target = asideTarget({ cells: ctx.cells?.(), feet, turn: asked.turn, leaveChunk: asked.leaveChunk, getBlock: (x, y, z) => ctx.getBlock(x, y, z) })
+  // An early spent-trip request may only walk; the regular standstill
+  // milestones still own the fallback for a boxed-in player.
+  if (!target && asked.leaveChunk) return null
   if (!target) {
     if (typeof ctx.hands?.land === 'function') { try { await ctx.hands.land() } catch {} }
     if (typeof ctx.hands?.footing === 'function') { try { await ctx.hands.footing() } catch {} }
