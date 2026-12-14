@@ -213,3 +213,152 @@ test('the same kit avoids a new trip for a stored workstation in a mine, without
     }
   }
 })
+
+// The nearest workbench is hidden by a wall. Another is open on the opposite
+// side. No walk, storage dispatch or new table placement is necessary.
+const otherTable = { x: 1742, y: 80, z: 1226 }
+const otherKey = [otherTable.x, otherTable.y, otherTable.z].join(',')
+
+function twoTables (overrides = {}) {
+  const s = scene({ table: {}, held: { coal: 1, wooden_pickaxe: 1 }, ...overrides })
+  for (const y of [80, 81]) s.world.set('1746,' + y + ',1226', solid('stone'))
+  s.world.set(otherKey, solid('crafting_table'))
+  const live = { profile: 'test', realm: { id: 'field' }, dimension: 'overworld', phase: 'spawned', health: 17,
+    connectionId: 'start', startedAt: 'first', runtimeEntityId: '1', deathId: 0 }
+  const opened = [], placed = [], moved = []
+  const { ctx } = s
+  ctx.runtime.mineState = () => live
+  ctx.operations.interactions.openCraftingTable = async ({ x, y, z }) => { opened.push({ x, y, z }) }
+  const put = ctx.operations.interactions.placeBlock
+  ctx.operations.interactions.placeBlock = async args => { placed.push(s.items[args.slot].name); return put(args) }
+  ctx.hands.walk = async target => { moved.push(target); return false }
+  ctx.hands.approach = async target => { moved.push(target); return false }
+  ctx.supplies = createDragonSupplies(ctx)
+  return { ...s, live, opened, placed, moved }
+}
+
+test('a field furnace can use the next open bench when the closest one is behind a wall', async () => {
+  const s = twoTables()
+  await cooked(s)
+  assert.deepEqual(s.opened, [otherTable])
+  assert.deepEqual(s.moved, [])
+  assert.deepEqual(s.calls, ['minecraft:furnace'])
+  assert.deepEqual(s.placed, ['minecraft:furnace'])
+  assert.equal(s.items.find(i => i.name.endsWith('wooden_pickaxe')).count, 1)
+  assert.equal(s.items.find(i => i.name.endsWith('cobblestone')).count, 0)
+  assert.equal(s.ctx.shared.dragonStoredTried?.['232,95,249:furnace'], undefined)
+})
+
+test('a usable first bench, nearby stock and ordinary non-field requests retain priority', async () => {
+  const first = twoTables()
+  for (const y of [80, 81]) first.world.delete('1746,' + y + ',1226')
+  await cooked(first)
+  assert.deepEqual(first.opened, [{ x: 1747, y: 80, z: 1226 }])
+  const stock = twoTables({ chest: 'furnace' })
+  await cooked(stock)
+  assert.deepEqual(stock.calls, ['take:minecraft:furnace'])
+  assert.deepEqual(stock.opened, [])
+  const ordinary = twoTables()
+  await ordinary.ctx.supplies.acquire('furnace', 1)
+  assert.equal(ordinary.travel.length, 1)
+  assert.deepEqual(ordinary.opened, [])
+})
+
+test('only a usable unreserved and unspent alternative can defer the known furnace', async () => {
+  for (const change of [
+    s => { s.ctx.goal = { spent: key => key.target === otherKey } },
+    s => { s.ctx.stationKeepOut = p => p.x === otherTable.x },
+    s => { s.world.get(otherKey).protected = true },
+    s => { s.world.get(otherKey).protectionSource = 'base' },
+    s => { s.world.get(otherKey).known = false },
+    s => { s.world.get(otherKey).extra = [solid('water')] },
+    s => { s.world.set('1744,81,1226', solid('stone')); s.world.set('1744,80,1226', solid('stone')) },
+    s => { s.world.delete(otherKey); s.world.set('1738,80,1226', solid('crafting_table')) },
+    s => { s.items.find(i => i.name.endsWith('cobblestone')).count = 7 },
+    s => { s.ctx.runtime.mineState = () => null }
+  ]) {
+    const s = twoTables()
+    change(s)
+    await home(s)
+    assert.deepEqual(s.opened, [])
+    assert.deepEqual(s.placed, [])
+  }
+})
+
+test('losing the on-site bench witness between the stock check and the click never builds a replacement', async () => {
+  for (const change of [
+    s => { s.live.connectionId = 'reconnected' },
+    s => { s.live.deathId++ },
+    s => { s.ctx.shared.inventoryUncertain = true },
+    s => { s.world.delete(otherKey) },
+    s => { s.world.get(otherKey).protected = true },
+    s => { s.items.find(i => i.name.endsWith('cobblestone')).count = 7 },
+    s => { s.items.find(i => i.name.endsWith('coal')).count = 0 }
+  ]) {
+    const s = twoTables()
+    const preview = s.ctx.operations.crafting.preview
+    let queued = false
+    s.ctx.operations.crafting.preview = (...args) => {
+      if (!queued) { queued = true; queueMicrotask(() => change(s)) }
+      return preview(...args)
+    }
+    await s.run()
+    assert.equal(queued, true)
+    assert.deepEqual(s.opened, [])
+    assert.deepEqual(s.placed, [])
+    assert.deepEqual(s.travel, [])
+    assert.deepEqual(s.calls, [])
+  }
+})
+
+test('no furnace receipt on the alternate table still needs a new decision', async () => {
+  const s = twoTables({ refuse: true })
+  assert.equal((await s.run()).result?.code, 'COOK_STATION')
+  assert.deepEqual(s.opened, [otherTable])
+  assert.deepEqual(s.placed, [])
+  assert.equal(s.items.find(i => i.name.endsWith('cobblestone')).count, 8)
+  s.world.delete(otherKey)
+  await home(s)
+})
+
+test('field furnace rechecks inventory and its owner at each open and immediately before crafting', async () => {
+  const { guardDragonOperations } = require('../src/modes/dragon-ports')
+  for (const alternate of [false, true]) {
+    for (const change of ['uncertain', 'retry', 'unreceived', 'lostStone', 'reconnect', 'death']) {
+      const s = twoTables()
+      if (!alternate) for (const y of [80, 81]) s.world.delete('1746,' + y + ',1226')
+      const { ctx, live } = s
+      ctx.cancelled = () => live.connectionId !== 'start' || live.deathId !== 0
+      let opens = 0
+      ctx.operations.interactions.openCraftingTable = async () => {
+        opens++
+        if (change === 'death') live.deathId++
+        if (change === 'reconnect') live.connectionId = 'new'
+        if (change === 'uncertain') ctx.shared.inventoryUncertain = true
+        if (change === 'unreceived') ctx.runtime.inventory = () => ({ known: false })
+        if (change === 'lostStone') s.items.find(i => i.name.endsWith('cobblestone')).count = 7
+        if (change === 'retry' && opens === 1) { ctx.shared.inventoryUncertain = true; throw Error('使用中') }
+      }
+      ctx.operations = guardDragonOperations(ctx.operations, ctx.cancelled)
+      ctx.supplies = createDragonSupplies(ctx)
+      await s.run()
+      assert.equal(opens, 1, change)
+      assert.deepEqual(s.calls, [], change)
+      assert.deepEqual(s.placed, [])
+      assert.deepEqual(s.travel, [])
+    }
+  }
+})
+
+test('the borrowed workbench is not crafted at or recovered after it becomes protected', async () => {
+  const s = twoTables()
+  const take = [], { ctx } = s
+  ctx.operations.interactions.openCraftingTable = async () => { s.world.get(otherKey).protected = true }
+  ctx.operations.playerWorkstations = { recoverAt: async p => take.push(p) }
+  await s.run()
+  assert.equal(s.world.get(otherKey).protected, true)
+  assert.deepEqual(take, [])
+  assert.deepEqual(s.calls, [])
+  assert.deepEqual(s.placed, [])
+  assert.deepEqual(s.travel, [])
+})
