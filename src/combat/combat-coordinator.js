@@ -57,6 +57,7 @@ const { fought } = require('./provocation')
 function stop (code, reason, extra = {}) { return { phase: 'stopped', code, reason, targetDead: false, targetRemoved: false, serverConfirmed: false, botCausedDamage: null, botCausedDeath: null, attribution: 'unconfirmed', ...extra } }
 
 const { totemGuarded } = require('../safety/learning-health')
+const { SELF_DEFENSE } = require('./mob-catalog')
 function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, resume, approach = null, canAcquireMeleeApproach = null, canEngage = null, engageRadius = 32, getRecentDamageAt = null, provoked = null, retreat = null, log = () => {}, canAct = () => false, controlReady = () => true, now = () => performance.now(), sleep = ms => delay(ms), pollMs = 50, backoffMs = 400, durationMs = 120000, maxChaseDistance = 40, controllerSliceMs = 8000, workGuard = null, withDecision = fn => fn(), burning = null, yieldToGate = null, bodyInFire = null, holdPost = null, noteNoRoute = null }) {
   if ([getState, acquire, resume, canAct, controlReady, now, sleep, withDecision].some(f => typeof f !== 'function') || typeof entities?.snapshot !== 'function' || [melee, ranged].some(c => ['preview', 'engage', 'cancel', 'drain', 'snapshot'].some(k => typeof c?.[k] !== 'function')) || approach != null && typeof approach !== 'function' || canAcquireMeleeApproach != null && typeof canAcquireMeleeApproach !== 'function' || canEngage != null && typeof canEngage !== 'function' || retreat != null && typeof retreat !== 'function' || !(engageRadius > 0)) throw new Error('Combat coordinator requires observed state, controllers and protective lease callbacks')
   if (!(pollMs >= 10 && pollMs <= 250) || !(backoffMs >= 100 && backoffMs <= 30000) || !Number.isInteger(durationMs) || durationMs < 1000 || durationMs > 120000 || !(maxChaseDistance > 0 && maxChaseDistance <= 48) || !Number.isInteger(controllerSliceMs) || controllerSliceMs < 1200 || controllerSliceMs > 120000) throw new Error('Invalid combat coordination bounds')
@@ -460,7 +461,15 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     return copy(lastResult)
   }
   async function drainControllers (lease) { const results = await Promise.allSettled([...lease.controllersUsed].map(c => Promise.resolve().then(() => c.drain()))); let confirmed = true; lease.lastDrainError = null; for (const r of results) if (r.status === 'rejected') { confirmed = false; lease.lastDrainError = r.reason; lastError = String(r.reason?.message ?? r.reason) }; return confirmed }
+  let lost = null
   async function finish (lease, outcome, error = null) {
+    if (!lease.finalOutcome) {
+      if (outcome.code === 'TARGET_UNKNOWN' && lease.acquired && profiles.profileOf(lease.target.entityType)?.engagement === SELF_DEFENSE) {
+        const key = targetKey(lease.scope, lease.target), at = clock()
+        const repeated = lost?.key === key && at >= lost.at && at - lost.at <= profiles.PROVOKED_WINDOW_MS
+        lost = { key, at, repeated }
+      } else lost = null
+    }
     lease.finalOutcome = outcome; lease.phase = 'draining'
     const level = ['OBSERVATION_ERROR', 'CONTROLLER_ERROR', 'COORDINATOR_ERROR', 'ACQUIRE_FAILED', 'CONTROLLER_DRAIN_FAILED'].includes(outcome.code) ? 'ERROR' : outcome.code === 'UNCONFIRMED_CONTROLLER_TERMINAL' ? 'WARN' : 'INFO'
     if (!lease.finishLogged && (lease.finishLogged = true)) combatLog(lease, `戦闘終了: target=${String(lease.target.entityType).replace('minecraft:', '')} code=${outcome.code} ${Math.round(clock() - lease.startedAt)}ms calls=${lease.controllerCalls}/${lease.approachCalls} reason=${String(outcome.reason ?? '').slice(0, 120)}${outcome.previewCode ? ' preview=' + outcome.previewCode : ''}`, { level, error })
@@ -504,11 +513,32 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     }
     return stop('SIGHT_STALE', 'Sight observations kept changing; release the claim before another bounded attempt')
   }
+  // Close defence still takes precedence. Only when it is now blocked, and
+  // the same neutral repeatedly disappeared, avoid walking back into its group.
+  // Companions are a movement constraint, not permission to fight them.
+  function blockedInPack (lease, { state, actor, mode, distance: range }, preview) {
+    if (!retreat || !lost?.repeated || state.playerPlay !== true || mode !== 'melee' || range > MELEE_SELECT_REACH || preview?.ready !== false || preview.code !== 'LOS_BLOCKED') return false
+    const age = clock() - lost.at
+    if (age < 0 || age > PRESSURE_WINDOW_MS || lost.key !== targetKey(lease.scope, actor) || !underPressure() || totemGuarded(state)) return false
+    if (state.health >= profiles.HP_RETREAT * (Number.isFinite(state.maxHealth) && state.maxHealth > 0 ? state.maxHealth : 20)) return false
+    return allActors().some(e => e?.kind === 'mob' && e.entityType === actor.entityType && e.alive === true && e.positionKnown === true && finite(e.position) && e.dimension === state.dimension &&
+      id(e.runtimeId) !== null && id(e.runtimeId) !== id(actor.runtimeId) && id(e.uniqueId, true) !== null && id(e.uniqueId, true) !== id(actor.uniqueId, true) && distance(state.position, bodyAim(e)) <= 6)
+  }
   async function approachOnce (lease, observation, preview) {
     const creeper = lease.target.entityType === 'minecraft:creeper'
     const urgentCreeperStrike = lease.target.entityType === 'minecraft:creeper' && observation.actor?.entityType === 'minecraft:creeper' && id(observation.actor.runtimeId) === id(lease.target.runtimeId) && id(observation.actor.uniqueId, true) === id(lease.target.uniqueId, true) && observation.distance <= CLOSE_HOLD_RANGE && (cornered(lease.target, lease.scope) || observation.actor.primed === true)
     // In the post the target is waited for, not walked to: 40 polls (2 s), then the claim ends and the post waits on.
     if (postHeld(observation.state)) return (lease.postHolds = (lease.postHolds ?? 0) + 1) <= 40 ? null : stop('POST_HELD', 'The Bot holds its post; the target beyond reach is not walked to')
+    if (blockedInPack(lease, observation, preview)) {
+      lost = null // one attempt, with the same guard, lease and native terrain checks
+      const step = await watched(lease, 'pack_retreat', signal => retreat(copy(observation.actor), { signal, claimId: lease.id, scope: copy(lease.scope), avoidPack: true }))
+      const after = guard(lease)
+      if (after.outcome || step.outcome) return after.outcome ?? step.outcome
+      if (step.error) return stop('NO_READY_ACTION', String(step.error.message ?? step.error))
+      if (step.value?.accepted === true && step.value.ready !== false) return stop('HP_DISENGAGE', 'Repeated target loss and blocked defence: a short retreat was requested, arrival unconfirmed')
+      combatLog(lease, '退避経路なし: 視界と防御可否を再確認します。', { level: 'DEBUG' })
+      return null // a refused preview is neither movement nor a licence to reuse the stale approach
+    }
     if (preview?.code === 'LOS_BLOCKED' && (observation.mode === 'ranged' || lease.initialMode === 'ranged' && observation.distance >= RANGED_SELECT_MIN)) return stop('LOS_BLOCKED', 'No observed bow sight line; do not replace work with sight-search movement')
     // Aggressive: a bow target that is not shootable right now (range, sight
     // line) is closed in on instead of being left alone; ranged is retaken on

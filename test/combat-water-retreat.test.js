@@ -81,3 +81,43 @@ test('a real water retreat prepared at the 250ms candidate deadline is refused b
   assert.equal(f.starts.length, 0)
   assert.equal(f.packets.length, 0)
 })
+
+function dryPack (t, gap, otherX) {
+  const input = pond()
+  input.state.position.y = 64.62
+  Object.assign(input.state.physicsState, { onGround: true, isInWater: false })
+  input.world.getBlock = (x, y, z) => ({ known: true, name: y < 63 ? 'minecraft:stone' : 'minecraft:air', boundingBox: y < 63 ? 'block' : 'empty', position: { x, y, z }, properties: {}, extra: [] })
+  Object.assign(input.target, { entityType: 'minecraft:polar_bear', hostile: false })
+  input.target.position.x = 0.5 - gap
+  const f = combatRetreatRuntime(t, input)
+  const other = { ...f.actor, runtimeId: '61', uniqueId: '-601', position: { ...f.actor.position, x: otherX } }
+  f.rt.host.entities.snapshot = () => [f.actor, other]
+  f.rt.userBehaviors.provokedBy = (_, actor) => actor.uniqueId === f.actor.uniqueId
+  f.changeState({ health: 6.92, playerPlay: true })
+  return { f, other }
+}
+
+test('close blocked pack: dry retreat moves out of contact, not a false arrival at the normal approach cutoff', async t => {
+  const { f } = dryPack(t, 1.7, -3.5)
+  const result = await f.retreatPack(await f.acquire())
+  assert.equal(result.accepted, true)
+  assert.equal(result.serverConfirmed, false)
+  assert.ok(f.packets.length > 3)
+  assert.ok(f.state().position.x > 1.5)
+  assert.equal(f.errors.length, 0)
+})
+
+test('close blocked pack: another body behind the Bot rules out every retreat candidate', async t => {
+  const { f } = dryPack(t, 2.1, 4.5)
+  const result = await f.retreatPack(await f.acquire())
+  assert.equal(result.ready, false)
+  assert.equal(f.starts.length, 0)
+  assert.equal(f.packets.length, 0)
+})
+
+test('close blocked pack: a companion arriving from behind after preview stops input before the first frame', async t => {
+  const { f, other } = dryPack(t, 2.1, -3.5)
+  f.beforeStart(() => { other.position.x = 4.5 })
+  await assert.rejects(f.retreatPack(await f.acquire()))
+  assert.equal(f.packets.length, 0)
+})

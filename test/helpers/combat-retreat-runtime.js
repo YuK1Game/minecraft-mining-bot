@@ -65,7 +65,7 @@ function combatRetreatRuntime (t, { state: received, world, target }) {
     assert.equal(previews.length, 0, 'combat takes priority before planning')
     return context
   }
-  return { acquire, retreat: context => facade.retreat(actor, { ...context, radii: [9, 10, 8.5], maxStep: 6 }), rt, actor, movement, navigator, events, packets, previews, starts, errors, state: current,
+  return { acquire, retreatPack: context => facade.retreat(actor, { ...context, avoidPack: true }), retreat: context => facade.retreat(actor, { ...context, radii: [9, 10, 8.5], maxStep: 6 }), rt, actor, movement, navigator, events, packets, previews, starts, errors, state: current,
     beforeStart: hook => { beforeStart = hook }, afterPreview: hook => { afterPreview = hook }, advancePlanning: ms => { planningMs += ms }, changeState: change => { Object.assign(state, change); Object.assign(seed, change) } }
 }
 

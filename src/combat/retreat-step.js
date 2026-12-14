@@ -99,4 +99,19 @@ function createWaterRetreat ({ candidate, state, physics, navigator, maxStep }) 
   return { options: candidate.options, prove, beforeInput: (current, frame, actor, circles) => allowed(feet(current), frame.predictedState, actor, circles) }
 }
 
-module.exports = { retreatCandidates, createWaterRetreat, PLAN_MS }
+// Do not back into another member of the group, including a companion
+// that moved since planning. None of these observations authorise attacks.
+function clearOfPack (from, to, primary, actors) {
+  if (!finite(from) || !finite(to) || !primary || !Array.isArray(actors)) return false
+  let seen = false
+  for (const e of actors) {
+    if (e?.kind !== 'mob' || e.entityType !== primary.entityType || e.alive === false || e.dimension !== primary.dimension) continue
+    if (e.alive !== true || e.positionKnown !== true || !finite(e.position)) return false
+    const bound = String(e.runtimeId) === String(primary.runtimeId) && String(e.uniqueId) === String(primary.uniqueId)
+    if (bound) seen = true
+    if ((bound || distance(from, e.position) <= 6) && segmentDistance(e.position, from, to, true) < flat(from, e.position) - 1e-4) return false
+  }
+  return seen
+}
+
+module.exports = { retreatCandidates, createWaterRetreat, clearOfPack, PLAN_MS }

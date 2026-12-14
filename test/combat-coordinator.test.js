@@ -6,7 +6,7 @@ const { createCombatCoordinator } = require(process.env.COMBAT_COORDINATOR_TEST_
 const { createQuarryCombatBridge } = require('../src/quarry/quarry-combat-bridge')
 
 function deferred () { let resolve; let reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
-function fixture ({ bow = false, targetX = 2.2, acquireHook = null, resumeHook = null, approachHook = null, meleeHook = null, rangedHook = null, sleepHook = null, drainHook = null, ...options } = {}) {
+function fixture ({ bow = false, targetX = 2.2, meleePreviewCode = null, acquireHook = null, resumeHook = null, approachHook = null, meleeHook = null, rangedHook = null, sleepHook = null, drainHook = null, ...options } = {}) {
   let time = 1000; let enabled = true; let resourceMoving = true; let cleanup = false; let staleCleanupResult = false; let meleeReady = true; let rangedReady = true; let activeMelee = null; let activeRanged = null; let coordinator
   const events = []; const acquisitions = []; const resumes = []; const approaches = []; const meleeCalls = []; const rangedCalls = []; const cancels = []; const drains = []; const previewCalls = []; const surveyCalls = []
   const state = { phase: 'spawned', profile: 'bot', realm: { id: '21225335' }, connectionId: 'scope-A', startedAt: 'start-A', runtimeEntityId: '1', dimension: 'overworld', health: 20, position: { x: 0.5, y: 66.62, z: 0.5 }, lifecycle: { deathId: 0, phase: 'alive' }, inventory: { known: true, items: bow ? [{ name: 'minecraft:bow', count: 1, slot: 0 }, { name: 'minecraft:arrow', count: 8, slot: 10, metadata: 0 }] : [] }, safetyWanted: true, autoWanted: true }
@@ -17,7 +17,7 @@ function fixture ({ bow = false, targetX = 2.2, acquireHook = null, resumeHook =
   const context = () => ({ coordinator, state, target, actors, removed, events, terminal, stopped, setCleanup: value => { cleanup = value }, setEnabled: value => { enabled = value }, advance: ms => { time += ms }, setMeleeReady: value => { meleeReady = value }, setRangedReady: value => { rangedReady = value } })
   function controller (name) {
     return {
-      preview: (runtimeId, options) => { events.push(`preview_${name}`); previewCalls.push({ name, runtimeId, options }); return { ready: !resourceMoving && (name === 'melee' ? meleeReady : rangedReady), code: resourceMoving ? 'BUSY' : 'LOS_BLOCKED' } },
+      preview: (runtimeId, options) => { events.push(`preview_${name}`); previewCalls.push({ name, runtimeId, options }); return { ready: !resourceMoving && (name === 'melee' ? meleeReady : rangedReady), code: resourceMoving ? 'BUSY' : name === 'melee' && meleePreviewCode ? meleePreviewCode(target) : 'LOS_BLOCKED' } },
       survey: runtimeId => { surveyCalls.push({ name, runtimeId }); return { ready: !cleanup && (name === 'melee' ? meleeReady : rangedReady), code: cleanup ? 'CLEANUP_PENDING' : 'LOS_BLOCKED' } },
       engage: (runtimeId, args) => {
         events.push(`engage_${name}`); (name === 'melee' ? meleeCalls : rangedCalls).push({ runtimeId, args })
@@ -520,4 +520,124 @@ test('an unprimed creeper at the drawing distance or beyond that keeps ending wi
   for (let i = 0; i < 3; i++) await f.coordinator.tick()
   const tried = f.acquisitions.length
   await f.coordinator.tick(); assert.equal(f.acquisitions.length, tried, 'held by the backoff')
+})
+
+function blockedPack ({ retreatHook, approachHook, meleePreviewCode, log, damageAge = 0, count = 3, losses = 3 } = {}) {
+  const { createProvocation } = require('../src/combat/provocation')
+  const at = Date.now() - damageAge
+  const observed = createProvocation({ recentDamageAt: () => at, actors: () => f.actors })
+  const steps = []
+  const f = fixture({
+    targetX: 2.7, getRecentDamageAt: () => at, provoked: observed.by, meleePreviewCode, log,
+    meleeHook: ({ target, calls, terminal }) => {
+      if (calls.length > losses) return terminal()
+      // One possible TARGET_UNKNOWN cause: the same neutral temporarily leaves the 4m evidence range.
+      target.position.x = 4.8
+      return 'pending'
+    },
+    approachHook: approachHook ?? (() => ({ ready: false, reason: 'no approach' })),
+    retreat: async (actor, args) => {
+      steps.push({ actor, args })
+      return retreatHook ? retreatHook(f) : { accepted: true, serverConfirmed: false, phase: 'predicted' }
+    }
+  })
+  Object.assign(f.target, { hostile: false, entityType: 'minecraft:polar_bear' })
+  Object.assign(f.state, { playerPlay: true, health: 17.18 })
+  for (let i = 1; i < count; i++) f.actors.push({ ...f.target, uniqueId: String(-700 - i), runtimeId: String(70 + i), position: { ...f.target.position, x: i === 1 ? 4.5 : 6 } })
+  async function lose () {
+    for (let i = 0; i < losses; i++) {
+      if (i === losses - 1) f.state.health = 6.92
+      assert.equal((await f.coordinator.tick()).code, 'TARGET_UNKNOWN')
+      f.advance(401)
+      f.target.position.x = 2.7
+    }
+    f.setMeleeReady(false)
+    assert.equal(steps.length, 0, 'never move on a lost target')
+  }
+  return { ...f, lose, steps }
+}
+
+test('2026-12-14: a blocked defence after repeated target loss at 6.92 HP tries one guarded step away from the pack, not another approach', async () => {
+  const f = blockedPack()
+  await f.lose()
+  const r = await f.coordinator.tick()
+  assert.equal(f.steps.length, 1)
+  assert.equal(f.steps[0].actor.uniqueId, f.target.uniqueId)
+  assert.equal(f.steps[0].args.claimId, f.acquisitions.at(-1).claimId)
+  assert.equal(f.steps[0].args.avoidPack, true)
+  assert.equal(r.code, 'HP_DISENGAGE')
+  assert.equal(r.serverConfirmed, false)
+  assert.equal(f.approaches.length, 0)
+  assert.equal(f.meleeCalls.length, 3, 'no attack on companions')
+  assert.equal(f.resumes.length, 4)
+})
+
+test('a single neutral, available defence, another life, stale history, recovery and missing evidence retain the original policy', async () => {
+  for (const change of [
+    f => { f.actors.length = 1 },
+    f => { f.state.health = 8 },
+    f => { f.state.totemGuard = true },
+    f => { f.state.playerPlay = false },
+    f => { f.state.connectionId = 'new' },
+    f => { f.state.lifecycle.deathId++ },
+    f => { f.advance(6000) },
+    f => { f.setMeleeReady(true) },
+    f => { f.actors[1].alive = false; f.actors[2].positionKnown = false },
+    f => { f.actors[1].dimension = 'nether'; f.actors[2].position.x = 10 },
+    f => { f.actors[1].entityType = f.actors[2].entityType = 'minecraft:cow' }
+  ]) {
+    const f = blockedPack()
+    await f.lose()
+    change(f)
+    const r = await f.coordinator.tick()
+    assert.equal(f.steps.length, 0, String(change))
+    assert.ok(['TARGET_DEAD', 'APPROACH_NOT_READY'].includes(r.code), String(change) + ': ' + r.code)
+  }
+  for (const options of [{ damageAge: 3000 }, { losses: 1 }]) {
+    const f = blockedPack(options)
+    await f.lose()
+    assert.equal((await f.coordinator.tick()).code, 'APPROACH_NOT_READY')
+    assert.equal(f.steps.length, 0)
+  }
+})
+
+test('no known retreat is not success; recheck contact before any move, and honour a changed life', async () => {
+  const f = blockedPack({ retreatHook: f => { f.setMeleeReady(true); return { ready: false, reason: 'no route' } } })
+  await f.lose()
+  assert.equal((await f.coordinator.tick()).code, 'TARGET_DEAD')
+  assert.equal(f.steps.length, 1)
+  assert.equal(f.approaches.length, 0)
+  const changed = blockedPack({ retreatHook: f => { f.state.lifecycle.deathId++; return { accepted: true } } })
+  await changed.lose()
+  assert.equal((await changed.coordinator.tick()).code, 'SESSION_CHANGED')
+  assert.equal(changed.approaches.length, 0)
+})
+
+test('2026-12-14 19:52 JST: re-evaluate blocked defence inside one approach claim, before its close hold', async () => {
+  for (const accepted of [false, true]) {
+    const log = []
+    const f = blockedPack({
+      log: message => log.push(message),
+      meleePreviewCode: target => target.position.x > 4 ? 'OUT_OF_REACH' : 'LOS_BLOCKED',
+      approachHook: ({ state, target, advance }) => {
+        // The log proves one approach call, not whether a movement was accepted.
+        state.health = 4.104
+        target.position.x = 2.58
+        advance(567)
+        return accepted ? { accepted: true, phase: 'predicted', serverConfirmed: false } : { ready: false }
+      }
+    })
+    await f.lose()
+    f.target.position.x = 4.42 // body distance 3.986 m, displayed as 4.0 m
+    const result = await f.coordinator.tick()
+    assert.ok(log.some(line => line.includes('mode=approach')))
+    assert.ok(log.some(line => line.includes('distance=4.0m mode=- preview=OUT_OF_REACH')))
+    assert.ok(log.some(line => line.includes('distance=2.2m mode=melee preview=LOS_BLOCKED')))
+    assert.equal(f.steps.length, 1)
+    assert.equal(f.steps[0].args.claimId, f.approaches[0].args.claimId)
+    assert.equal(f.steps[0].actor.position.x, 2.58, 'move relative to the latest actor, not its old 4m position')
+    assert.equal(result.code, 'HP_DISENGAGE')
+    assert.equal(result.serverConfirmed, false)
+    assert.deepEqual([result.controllerCalls, result.approachCalls], [0, 1])
+  }
 })

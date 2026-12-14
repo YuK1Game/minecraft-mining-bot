@@ -5,7 +5,7 @@
 function createUserControlRuntime (rt) {
   rt = rt.require('./runtime/runtime-ports').bindRuntimePorts(rt, 'userControl')
     const { performance } = rt.require('node:perf_hooks')
-    const { retreatCandidates, createWaterRetreat, PLAN_MS } = rt.require('./combat/retreat-step')
+    const { retreatCandidates, createWaterRetreat, clearOfPack, PLAN_MS } = rt.require('./combat/retreat-step')
     const { fought } = rt.require('./combat/provocation')
     function requireUserLease (context) {
       rt.requireGeneration()
@@ -344,6 +344,7 @@ function createUserControlRuntime (rt) {
       const options = { allowWater: surface !== null, emergency: true, maxDistance: 6, maxExpanded: 300, ...(surface ? { directSurface: true, exactGoal: true, sprint: false, maxTicks: 80 } : {}), ...retreat?.options, avoidance: userAvoidance(initial, primary), signal: context.signal, beforeInput: frame => {
         const fresh = ensure(), eye = { ...frame.predictedState.position, y: frame.predictedState.position.y + 1.62 }
         checkDefenseRoute(fresh, frame.predictedState.position)
+        if (context.avoidPack && !clearOfPack({ ...fresh.position, y: fresh.position.y - 1.62 }, frame.predictedState.position, primary, rt.host.entities.snapshot({ kind: 'all' }))) return false
         if (retreat && (!frame.packetPosition || Math.hypot(eye.x - frame.packetPosition.x, eye.y - frame.packetPosition.y, eye.z - frame.packetPosition.z) > 1e-6 || !retreat.beforeInput(fresh, frame, currentPrimary(), userAvoidance(fresh, primary)))) return false
         if (surface) {
           if (!rt.knownSurfaceBody(rt.generationPhysics, frame.predictedState.position, surface.surfaceY) || !frame.packetPosition || Math.hypot(eye.x - frame.packetPosition.x, eye.y - frame.packetPosition.y, eye.z - frame.packetPosition.z) > 1e-6) return false
@@ -379,7 +380,7 @@ function createUserControlRuntime (rt) {
         const deadline = Date.now() + 6000
         while (Date.now() < deadline) {
           const fresh = ensure(), motion = controller.snapshot()
-          if (primary && !retreat) {
+          if (primary && !retreat && !context.avoidPack) {
             const e = rt.host.entities.snapshot({ kind: 'all' }).find(e => String(e.runtimeId) === String(primary.runtimeId)), p = e && (surface ? meleeApproachAim(e) : { ...e.position, y: e.position.y + 0.9 })
             if (p && Math.hypot(fresh.position.x - p.x, fresh.position.y - p.y, fresh.position.z - p.z) <= (surface ? 2.8 : 2.2) && (!surface || surfaceMeleeSight(fresh.position, p))) return { phase: 'predicted', accepted: true, serverConfirmed: false, ...(surface ? { meleeReady: true, surfaceApproach: true } : {}) }
           }
@@ -507,6 +508,7 @@ function createUserControlRuntime (rt) {
         const current = requireUserLease(context)
         if (performance.now() > until) { lastReason = 'Retreat planning time bound reached'; break }
         if (Math.hypot(current.position.x - state.position.x, current.position.y - state.position.y, current.position.z - state.position.z) > 0.1) return { ready: false, reason: 'Retreat origin changed; observe before replanning' }
+        if (context.avoidPack && !clearOfPack({ ...current.position, y: current.position.y - 1.62 }, candidate.target, target, rt.host.entities.snapshot({ kind: 'all' }))) continue
         rt.motionOrigin = rt.working()
         tried++
         if (candidate.options.allowWater) {
