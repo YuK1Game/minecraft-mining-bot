@@ -28,6 +28,19 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
       await patient(() => operations.interactions.openFurnace(at))
       if (!await until(ready, 4000) || !ready()) throw new Error(inventoryReady() ? 'かまどの3枠の受信を確認できません' : '持ち物の受信を確認できません')
       checked = true
+      // A recently used field furnace may still be hot. A lit block alone is not proof:
+      // re-read this exact window, never touch other contents, and reserve two seconds
+      // for the transfer before budgeting 200 server ticks per item.
+      if (request.heatOnly) {
+        await until(() => !ready() || snapshot()?.progress?.burnTicksRemaining != null, 1000)
+        const view = snapshot(), pos = view?.window?.coordinates ?? view?.window?.position
+        const ticks = view?.progress?.burnTicksRemaining
+        if (!ready() || view.needsOpen || view.busy || view.waitingOutput || view.inventoryUncertain || !Number.isSafeInteger(ticks) ||
+            !pos || pos.x !== at.x || pos.y !== at.y || pos.z !== at.z ||
+            ![0, 1, 2].every(index => view.slots?.some(slot => slot.slot === index && slot.known === true && slot.count === 0 && !slot.name))) return
+        request.amount = Math.min(request.amount, Math.floor((ticks - 40) / 200))
+        if (request.amount < 1) return
+      }
       const previous = held(0)
       const input = request.resume ? request.outputOf(previous?.name) && previous.name : request.input
       const output = request.resume ? request.outputOf(input) : request.output
@@ -97,8 +110,8 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
   }
 
   return {
-    smelt: async (at, input, amount, fuel, fuelCount, output, { wholeAmount, waitBatch, materialLimits } = {}) =>
-      (await run(at, { input, amount, fuel, fuelCount, output, wholeAmount, waitBatch, materialLimits })).produced,
+    smelt: async (at, input, amount, fuel, fuelCount, output, { wholeAmount, waitBatch, materialLimits, heatOnly = false } = {}) =>
+      (await run(at, { input, amount, fuel, fuelCount, output, wholeAmount, waitBatch, materialLimits, heatOnly })).produced,
     resumeSmelt: (at, { outputOf, accepts, fuel = null, fuelCount = 1 }) => run(at, { resume: true, outputOf, accepts, fuel, fuelCount }),
     smeltNeed: () => needed
   }

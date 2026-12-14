@@ -37,7 +37,53 @@ async function takeBack (ctx, at) {
   return true
 }
 
-// One look: { cooked, moving, reason }. `house`: house-ports.js (smelt, why).
+// A field cook should not leave for a distant mine while a smaller batch can be cooked here.
+// Keep the existing first-stack rule, including the mixed-log craft before asking for more wood.
+function planBatch (ctx, items, amount) {
+  const { cookFuel, fuelWanted } = require('./cook-fuel')
+  const fuel = cookFuel(items, amount)
+  if (fuel) return { amount, fuel }
+  const lack = fuelWanted(items, amount, ctx)
+  if (lack.name !== 'planks') {
+    for (let n = amount - 1; n > 0; n--) {
+      const some = cookFuel(items, n)
+      if (some) return { amount: n, fuel: some }
+    }
+  }
+  return { amount, lack }
+}
+
+// A normal, nearby chest still comes before a tree. Use the gathering's received, exposed,
+// unprotected and non-resting logs, not the presence of an ore somewhere under the ground.
+// 2026-12-14 22:31 JST: after one field cook, food 0/6 ← coal 0/3 meant a 2.7 km walk.
+function fieldSupply (ctx, lack) {
+  if (lack.name === 'planks') return lack
+  const feet = ctx.getFeet(), now = (ctx.now ?? Date.now)()
+  const { nextStored } = require('./dragon-stored-items')
+  const homeShut = require('./house/door-button-need').behindShutDoor(ctx)
+  const nearby = name => nextStored(ctx.shared, name, feet, 1, { now, homeShut })
+  if (nearby('coal')) return lack
+  for (const name of ['charcoal', 'planks', 'log']) {
+    if (nearby(name)) return { name, count: 1 }
+  }
+  if (lack.name === 'coal' && feet && ctx.getBlock && !require('./gather-spent-place').knownSpent(ctx.shared, 'log', feet, now)) {
+    const { isFluid } = require('../actions/obsidian-mining-safety')
+    const dry = ({ x, y, z }) => {
+      const log = ctx.getBlock(x, y, z)
+      if (log?.known !== true || log.extra?.length || !/_log$/.test(log.name) || y < Math.floor(feet.y) - 1) return false
+      return [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].every(([dx, dy, dz]) => {
+        const next = ctx.getBlock(x + dx, y + dy, z + dz)
+        return next?.known === true && !isFluid(next)
+      })
+    }
+    // The gathering itself attempts at most its six closest logs and still owns every action check.
+    if (require('./dragon-supply-gather').inView(ctx, 'log').slice(0, 6).some(dry)) return { name: 'log', count: 1 }
+  }
+  return lack
+}
+
+// One look: { cooked, moving, reason }. With no fuel, only check a lit furnace already in reach;
+// null means there was no confirmed heat to use, so the caller should get fuel as usual.
 async function cookHere (ctx, { raw, amount, fuel, house }) {
   const shared = ctx.shared, now = (ctx.now ?? Date.now)()
   const rest = why => { shared.fieldKitchenMiss = { count: MISSES, at: now }; delete shared.fieldKitchenWait; ctx.log?.(`プレイヤーモード: 今いる場所では焼けないため（${why}）、10 分は本拠点のかまどへ運びます`); return { cooked: 0, moving: false, reason: why } }
@@ -53,7 +99,12 @@ async function cookHere (ctx, { raw, amount, fuel, house }) {
   const isFurnace = at => { const b = at && ctx.getBlock(at.x, at.y, at.z); return b?.known === true && FURNACE.test(b.name ?? '') }
   let at = null
   const kept = shared.fieldKitchen?.at
-  if (kept && feet && Math.hypot(kept.x + 0.5 - feet.x, kept.z + 0.5 - feet.z) <= KEPT_M && isFurnace(kept)) {
+  if (!fuel) {
+    const block = kept && ctx.getBlock?.(kept.x, kept.y, kept.z)
+    if (block?.known !== true || block.name !== 'minecraft:lit_furnace' || block.extra?.length || !ctx.operations?.furnace?.snapshot ||
+        !createOpenStand({ getBlock: ctx.getBlock, getFeet: ctx.getFeet }).here(kept)) return null
+    at = kept
+  } else if (kept && feet && Math.hypot(kept.x + 0.5 - feet.x, kept.z + 0.5 - feet.z) <= KEPT_M && isFurnace(kept)) {
     const stand = createOpenStand({ getBlock: ctx.getBlock, getFeet: ctx.getFeet, walk: to => ctx.hands.walk(to) })
     if (stand.here(kept) || await stand.go(kept, ctx.cancelled)) at = kept
     if (ctx.cancelled()) return { cooked: 0, moving: true, reason: null }
@@ -67,8 +118,9 @@ async function cookHere (ctx, { raw, amount, fuel, house }) {
       ctx.log?.(`プレイヤーモード: 本拠点から離れているため、ここのかまど (${at.x}, ${at.y}, ${at.z}) で焼きます（焼くたびに家へ戻りません）`)
     }
   }
+  const cooked = await house.smelt(at, raw.name, amount, fuel?.name, fuel?.count, raw.name.replace('minecraft:', 'minecraft:cooked_'), { heatOnly: !fuel })
+  if (!fuel && !cooked && !house.smeltNeed()) return null
   delete shared.fieldKitchenWait
-  const cooked = await house.smelt(at, raw.name, amount, fuel?.name, fuel?.count, raw.name.replace('minecraft:', 'minecraft:cooked_'))
   if (cooked > 0) {
     delete shared.fieldKitchenMiss
     // The batch that leaves no raw food in the bag is the last here: the furnace comes back into the bag.
@@ -78,4 +130,4 @@ async function cookHere (ctx, { raw, amount, fuel, house }) {
   return ctx.cancelled() ? { cooked: 0, moving: true, reason: null } : missed(house.why?.() ?? '焼いた肉が増えません')
 }
 
-module.exports = { away, open, cookHere, FAR_M, KEPT_M, MISSES, REST_MS, WAIT_MS }
+module.exports = { away, open, planBatch, fieldSupply, cookHere, FAR_M, KEPT_M, MISSES, REST_MS, WAIT_MS }
