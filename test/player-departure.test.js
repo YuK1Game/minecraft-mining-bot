@@ -2,6 +2,8 @@
 
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const { createPlayerWater } = require('../src/modes/player-water')
+const { dryStart } = require('../src/modes/travel-dry-start')
 const { departPlayer } = require('../src/modes/player-departure')
 const { createRuntimeOperations } = require('../src/runtime/runtime-operations')
 
@@ -142,4 +144,117 @@ test('remaining inside the house after leave fails blocks the actual travel requ
   await assert.rejects(f.run(), { code: 'HOUSE_EXIT_FAILED' })
   assert.deepEqual(f.events, ['pack', 'leave'])
   assert.equal(f.starts.length, 0)
+})
+// A synthetic pool, one dry bank and independent movement and server poses.
+// Exercise water.exit -> dryStart -> departure -> the Runtime route loader.
+function shore (failure) {
+  const f = fixture()
+  let feet = { x: 0.5, y: 63.9, z: 0.5 }, received = feet, life = 1, elapsed = 0, swims = 0
+  let unknown = null
+  const getBlock = (x, y) => {
+    if (x >= 3 && y === unknown) return { known: false }
+    const name = y >= 64 ? 'air' : x >= 3 ? 'dirt' : 'water'
+    return { known: true, name: 'minecraft:' + name, boundingBox: name === 'dirt' ? 'block' : 'empty' }
+  }
+  const sleep = async ms => {
+    elapsed += ms
+    if (failure === 'late' && elapsed >= 1300) received = feet
+    if (failure === 'respawn' && elapsed >= 1000) life = 2
+  }
+  const water = createPlayerWater({
+    getMode: () => 'player', shared: f.shared, agent: {}, moving: () => false, sleep,
+    getBlock, getPosition: () => feet, getConfirmedPosition: () => received,
+    start (target) {
+      swims++
+      feet = target
+      if (failure === 'missing') received = null
+      if (failure === 'apart') received = { ...feet, x: feet.x + 1 }
+      if (failure === 'head' || failure === 'floor') {
+        received = feet
+        unknown = failure === 'head' ? 65 : 63
+      }
+    }
+  })
+  const landing = { scope: () => life, confirmedDry: water.confirmedDry }
+  f.ports.landing = landing
+  f.ports.canPack = () => !water.needed()
+  f.ports.waterNeeded = water.needed
+  f.ports.ground = () => f.events.push('leave-island')
+  f.ports.dry = () => dryStart({ needed: water.needed, exit: () => water.exit(), sleep })
+  return {
+    ...f, water, swims: () => swims,
+    reenter () { feet = received = { x: 0.5, y: 63.9, z: 0.5 }; failure = 'late'; elapsed = 0 },
+    settle () { received = feet; unknown = null }
+  }
+}
+
+for (const failure of ['missing', 'apart', 'head', 'floor']) {
+  test('unconfirmed shore (' + failure + ') holds island work and travel across a dry-looking retry', async () => {
+    const f = shore(failure)
+    await assert.rejects(f.run(), { code: 'WATER_EXIT_FAILED' })
+    assert.equal(f.water.needed(), false, 'neither pose shows water')
+    assert.equal(f.water.confirmedDry(), false, 'no confirmed dry stand')
+    await assert.rejects(f.run(), { code: 'WATER_EXIT_FAILED' })
+    assert.deepEqual(f.events, ['leave'], 'no repeated work or island dig/stack, no route read')
+    assert.equal(f.starts.length, 0)
+    f.settle()
+    assert.equal(f.water.confirmedDry(), true)
+    await f.run()
+    assert.equal(f.swims(), 1)
+    assert.deepEqual(f.events.slice(-4), ['leave-island', 'request-travel', 'read-route', 'start-travel'])
+    assert.equal(f.starts.length, 1)
+  })
+}
+
+test('a late bank receipt within the usual settling window starts travel exactly once', async () => {
+  const f = shore('late')
+  await f.run()
+  assert.equal(f.water.confirmedDry(), true)
+  assert.equal(f.swims(), 1)
+  assert.equal(f.starts.length, 1)
+})
+
+test('a wet receipt cannot start travel; a later dry one releases the hold without a second swim', async () => {
+  const f = shore('wet')
+  await assert.rejects(f.run(), { code: 'WATER_EXIT_FAILED' })
+  assert.equal(f.water.needed(), true)
+  f.settle()
+  await f.run()
+  assert.equal(f.swims(), 1)
+  assert.equal(f.starts.length, 1)
+})
+
+test('an exit for an old life cannot release a trip or block an unrelated departure in the next life', async () => {
+  const f = shore('respawn')
+  await assert.rejects(f.run(), { code: 'LONG_TRAVEL_CANCELLED' })
+  assert.equal(f.starts.length, 0)
+  f.settle()
+  await f.run()
+  assert.equal(f.starts.length, 1)
+})
+
+test('without a landing observer an explicit unconfirmed exit still fails closed', async () => {
+  const f = fixture({ dry: async () => ({ ok: false, reason: 'DRY_POSITION_UNCONFIRMED' }) })
+  await assert.rejects(f.run(), { code: 'WATER_EXIT_FAILED' })
+  assert.equal(f.starts.length, 0)
+})
+
+test('returning to the water during a hold still allows the usual swim onto a confirmed bank', async () => {
+  const f = shore('missing')
+  await assert.rejects(f.run(), { code: 'WATER_EXIT_FAILED' })
+  f.reenter()
+  await f.run()
+  assert.equal(f.swims(), 2)
+  assert.equal(f.starts.length, 1)
+  assert.equal(f.water.confirmedDry(), true)
+})
+
+test('a prior life cannot hold the new life on land', async () => {
+  const f = shore('missing')
+  await assert.rejects(f.run(), { code: 'WATER_EXIT_FAILED' })
+  f.settle()
+  f.ports.landing.scope = () => 2
+  f.ports.landing.confirmedDry = () => assert.fail('do not carry a hold between lives')
+  await f.run()
+  assert.equal(f.starts.length, 1)
 })

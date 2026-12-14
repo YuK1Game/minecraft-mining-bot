@@ -2,18 +2,31 @@
 
 // Packing and leaving are asynchronous preparations for the same trip. A
 // stop while either is saving/settling must still cancel the eventual start.
-async function departPlayer ({ input, aborted, canPack, pack, leave, stillInside = () => false, dry, waterNeeded, travel, ground = null }) {
+async function departPlayer ({ input, aborted, canPack, pack, leave, stillInside = () => false, dry, waterNeeded, travel, ground = null, landing = null }) {
+  const owner = landing?.scope()
   const check = () => {
-    if (aborted()) throw Object.assign(new Error('長距離移動を中断しました。'), { code: 'LONG_TRAVEL_CANCELLED' })
+    if (aborted() || (landing && landing.scope() !== owner)) throw Object.assign(new Error('長距離移動を中断しました。'), { code: 'LONG_TRAVEL_CANCELLED' })
+  }
+  // A bank can look dry before the received pose and terrain agree. Keep a
+  // failed landing across retries in this life, not across worlds or respawns.
+  const waiting = () => {
+    if (!landing || landing.pending == null) return false
+    if (landing.pending === owner && !landing.confirmedDry()) return true
+    delete landing.pending
+    return false
   }
   check()
-  if (canPack()) { await pack(); check() }
-  try { await leave() } catch { /* A normal failed house exit keeps the existing fallback. */ }
-  check()
+  if (!waiting()) {
+    if (canPack()) { await pack(); check() }
+    try { await leave() } catch { /* A normal failed house exit keeps the existing fallback. */ }
+    check()
+  }
   if (stillInside()) throw Object.assign(new Error('家の外へ出られないため、長距離移動を始めません。'), { code: 'HOUSE_EXIT_FAILED' })
-  await dry()
+  const out = await dry()
   check()
-  if (waterNeeded()) throw Object.assign(new Error('水から上がれないため、長距離移動を始めません。'), { code: 'WATER_EXIT_FAILED' })
+  const unconfirmed = out?.reason === 'DRY_POSITION_UNCONFIRMED'
+  if (unconfirmed && landing) landing.pending = owner
+  if ((unconfirmed && !landing) || waiting() || waterNeeded()) throw Object.assign(new Error('水から上がれないため、長距離移動を始めません。'), { code: 'WATER_EXIT_FAILED' })
   // A ledge no walk leads off is left first (modes/island-start.js).
   if (typeof ground === 'function') { try { await ground() } catch {} check() }
   const result = await travel(input, { aborted })
