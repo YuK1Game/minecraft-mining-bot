@@ -5,6 +5,27 @@
 // of st.<name> reads or writes the caller's own variable at that moment.
 // It returns { value } where the caller returns that value.
 
+// Re-observe after a rejected prepared start; this is neither a movement
+// receipt nor permission to clear a retained pursuer from a missing cache.
+async function clearedAfterRefusal (rt, st) {
+  const initial = st.before
+  const records = rt.captureWorkActors(initial.state, initial.threats, initial.threats.threats, rt.now())
+  if (!records.length || records.length !== initial.threats.threats.length || initial.unknown) return false
+  const clear = value => {
+    const state = value.state
+    if (value.risk || value.unknown || value.workClearancePending || value.threats.threats.length || st.run.damage || rt.status.cleanupUnconfirmed || !(state.health >= st.initialHealth)) return false
+    if (state.lifecycle?.deathId !== initial.state.lifecycle?.deathId || state.inventory?.known !== true || state.inventory.uncertain) return false
+    if (state.positionSource === 'client_prediction' || state.positionServerConfirmed === false || !rt.finite(state.position) || !rt.finite(state.rawServerPosition) || !(st.timestamp(state.rawServerPositionUpdatedAt) > st.timestamp(initial.state.rawServerPositionUpdatedAt))) return false
+    if (Math.hypot(...['x', 'y', 'z'].map(axis => state.position[axis] - state.rawServerPosition[axis])) > 0.05) return false
+    const { released } = rt.resolveWorkActors(state, value.threats, records)
+    return released.length === records.length && released.every(actor => actor.reason === 'clearance')
+  }
+  if (!clear(st.after) || !await rt.bodyReady(st.run, st.op, st.after.state)) return false
+  const prior = st.after.state.position
+  st.after = await rt.inspect(st.run, st.op)
+  return clear(st.after) && Math.hypot(...['x', 'y', 'z'].map(axis => prior[axis] - st.after.state.position[axis])) <= 0.05
+}
+
 async function runEscapeAction (rt, st) {
         const before = st.value; st.before = before
         let planningReplans = 0, planningDeadline = null
@@ -57,6 +78,10 @@ async function runEscapeAction (rt, st) {
         const releasedPursuers = rt.resolveWorkActors(st.after.state, st.after.threats, before.retainedActors)
         if (rt.supportsWorkClearance && before.retainedActors.length > 0 && releasedPursuers.released.length === before.retainedActors.length && releasedPursuers.released.every(actor => actor.reason !== 'clearance') && !st.after.unknown && !st.after.workClearancePending && !st.after.threats.threats.length && !st.run.damage && st.after.state.health >= st.initialHealth && await rt.bodyReady(st.run, st.op, st.after.state)) { rt.status.lastError = null; rt.report(st.after.recovering ? 'recovering' : 'observing'); return { value: undefined } }
         if (result?.supported === false && result.reason === 'no_known_away_route' && rt.workOnly(st.after, st.run) && await rt.holdWorkClearance(st.run, st.op)) return { value: undefined }
+        if (result?.code === 'NAVIGATION_CONTEXT_CHANGED' && result.preparedRefusals > 0 && await clearedAfterRefusal(rt, st)) {
+          rt.status.lastError = null; rt.report(st.after.recovering ? 'recovering' : 'observing')
+          return { value: undefined }
+        }
         // A failed old route may still have made real, received dry progress.
         // Observe its bounded landing before choosing another fresh route;
         // neither the failed waypoint nor the observation is an arrival.

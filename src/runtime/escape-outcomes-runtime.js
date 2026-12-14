@@ -39,9 +39,12 @@ function createEscapeOutcomesRuntime (rt) {
     const started = Date.now(), nearest = rt.nearestHostileText(), startedScope = escapeScope()
     rt.host.log(`待機保護の退避開始: op=${context?.operationId ?? '?'} ${nearest}`)
     return Promise.resolve(task).then(result => {
-      rt.host.log(`待機保護の退避終了: ${Date.now() - started}ms supported=${result?.supported} escaped=${result?.escaped ?? result?.ok ?? '?'} code=${result?.code ?? result?.reason ?? 'none'}`)
+      const detail = result?.preparedRefusals ? ' refused=' + result.preparedRefusals + ' serverConfirmed=' + result.serverConfirmed : ''
+      rt.host.log(`待機保護の退避終了: ${Date.now() - started}ms supported=${result?.supported} escaped=${result?.escaped ?? result?.ok ?? '?'} code=${result?.code ?? result?.reason ?? 'none'}${detail}`)
       try {
-        if (!isSafetyInterruption(result)) {
+        // A plan discarded before dispatch is neither no-route evidence nor progress.
+        const unstarted = ['NAVIGATION_CONTEXT_CHANGED', 'ESCAPE_START_REJECTED'].includes(result?.code) || result?.preparedRefusals > 0 && result.preparedRefusals === result.movementStarts
+        if (!isSafetyInterruption(result) && !unstarted) {
           if (result?.escaped === true || result?.arrived === true && result?.partialEscape === true) noteEscapeOutcome(false, startedScope)
           else if (result?.supported === false && /no_known/.test(String(result?.code ?? result?.reason ?? '')) || result?.supported === true && result?.escaped === false) noteEscapeOutcome(true, startedScope)
         }

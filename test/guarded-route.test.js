@@ -1063,3 +1063,126 @@ test('escape may pass a proven-covered outside actor while continuing to flee a 
   assert.equal(result.currentThreats.some(actor => actor.runtimeId === '10'), true, 'real current threats stay visible')
   assert.equal(result.routeRejection, null)
 })
+
+async function preparedEscapeScenario (mode) {
+  const { tryEscapeCandidates } = require('../src/runtime/idle-escape/escape-port-candidates')
+  const { createEscapeOutcomesRuntime } = require('../src/runtime/escape-outcomes-runtime')
+  const { evaluateThreats } = require('../src/combat/threats')
+  const logs = [], shared = {}, target = p(0.5), controller = new AbortController()
+  const f = fixture()
+  f.state.inventory.items.length = 1
+  f.arrive(p(3.5))
+  f.state.rawServerPosition = { ...f.state.position }
+  f.actors.push(f.enemy('creeper', 9.5))
+  const receive = (stamp, position = f.state.position) => {
+    f.state.positionSource = 'server_post_move'
+    f.state.rawServerPosition = { ...position }
+    f.state.rawServerPositionUpdatedAt = stamp
+  }
+  const preview = f.movement.preview
+  let requests = 0
+  f.movement.preview = (target, options) => {
+    if (requests && mode === 'departedAtPreview') f.actors[0].position.x = 21
+    if (requests && mode === 'replacedAtPreview') f.actors[0].uniqueId = 'changed'
+    if (requests && mode === 'damageAtPreview') f.state.health--
+    return preview(target, options)
+  }
+  f.movement.startPrepared = (target, options) => {
+    if (++requests === 1 || mode === 'always') {
+      if (mode === 'near' || mode === 'nearServer') f.arrive(target)
+      if (mode === 'nearServer') receive(20)
+      if (mode === 'departed') f.actors[0].position.x = 21
+      if (mode === 'cancel') controller.abort(Object.assign(new Error('Owner changed'), { code: 'SAFETY_OWNER_CHANGED' }))
+      if (mode === 'scope') f.state.connectionId = 'second'
+      if (mode === 'unsupported') f.state.predicted.physicsState.onGround = false
+      if (mode === 'death') f.state.lifecycle = { deathId: 1 }
+      if (mode === 'damage') f.state.health--
+      throw Object.assign(new Error('Prepared route context changed before movement start'), { code: 'NAVIGATION_CONTEXT_CHANGED' })
+    }
+    if (mode === 'rejected') {
+      f.arrive(target); receive(20)
+      return { phase: 'failed', sent: 0, queuedReceiptConfirmed: false }
+    }
+    const motion = f.movement.start(target, options)
+    if (mode !== 'predicted') receive(20)
+    if (mode === 'old') receive(0)
+    if (mode === 'elsewhere') receive(20, { ...f.state.position, x: 1.5 })
+    return { ...motion, target: mode === 'otherGoal' ? p(1.5) : target, queuedReceiptConfirmed: mode !== 'noQueue', queuedTick: '17', queuedAt: mode === 'previousTick' ? 0 : Date.now() }
+  }
+  const runtime = {
+    require: require('node:module').createRequire(require.resolve('../src/runtime.js')),
+    host: { shared, log: entry => logs.push(entry) }, raw: () => f.state,
+    nearestHostileDistance: () => 8, nearestHostileText: () => '8m', actualLifeId: () => 1,
+    generationHistory: { snapshot: () => ({ navigationQueued: 0 }), witness: () => null },
+    evaluateThreats, resolveWorkActors: () => ({ actors: [] }), historyScope: () => null
+  }
+  const outcomes = createEscapeOutcomesRuntime(runtime)
+  outcomes.escapePaused()
+  shared.escapeStuck.fails = 1
+  const st = {
+    escapeChoices: () => [{ target }], previewCandidate: async () => ({ waypoints: [{ position: target }] }),
+    ensure: () => {}, safetyState: f.getState, episodeMovementStarts: 0, fence: {}, generationGuardRoute: f.route,
+    deadline: Date.now() + 4000, signal: controller.signal, retainedActors: [], ids: new Map([['9', {}]]), context: { operationId: 9 }
+  }
+  const result = await outcomes.logEscapePhase(st.context, tryEscapeCandidates(runtime, st).then(r => r?.value))
+  const calls = kind => f.calls.filter(call => call.type === kind).length
+  assert.equal(calls('engage') + calls('push_back'), 0, mode)
+  return { result, requests, starts: calls('start'), previews: calls('preview'), log: logs.at(-1), fails: shared.escapeStuck.fails }
+}
+
+test('rejecting a prepared escape never credits an unrelated correction or a departed threat as an executed leg', async () => {
+  for (const mode of ['near', 'nearServer', 'always', 'departed', 'departedAtPreview', 'replacedAtPreview']) {
+    const { result, requests, starts, log, fails } = await preparedEscapeScenario(mode)
+    assert.equal(starts, 0, mode)
+    assert.equal(requests, mode === 'always' ? 2 : 1, mode)
+    assert.equal(result.arrived, false, mode)
+    assert.equal(result.escaped, false, mode)
+    assert.deepEqual(result.visitedPrefix.map(p => p.x), [3.5], mode)
+    assert.equal(fails, 1, 'neither clear nor advance the no-route streak: ' + mode)
+    assert.match(log, mode === 'replacedAtPreview' ? /escaped=false code=NEARBY_THREAT refused=1/ : /escaped=false code=NAVIGATION_CONTEXT_CHANGED refused=[12]/, mode)
+  }
+})
+
+test('only a newly previewed, started and freshly received landing can recover a refused escape', async () => {
+  for (const mode of ['recovered', 'predicted', 'old', 'elsewhere', 'noQueue', 'otherGoal', 'previousTick']) {
+    const { result, requests, starts, previews, log, fails } = await preparedEscapeScenario(mode)
+    assert.equal(starts, 1, mode)
+    assert.equal(requests, 2, mode)
+    assert.equal(previews, 2, mode)
+    assert.equal(result.movementStarts, 2, 'the refusal consumes one start credit')
+    assert.equal(result.routeInterruption.code, 'NAVIGATION_CONTEXT_CHANGED')
+    assert.equal(result.escaped, mode === 'recovered', mode)
+    assert.equal(result.arrived, mode === 'recovered', mode)
+    if (mode === 'recovered') {
+      assert.equal(fails, 0)
+      assert.deepEqual(result.visitedPrefix.map(p => p.x), [3.5, 0.5])
+      assert.match(log, /escaped=true code=none refused=1 serverConfirmed=true/)
+      assert.equal(result.reason, null)
+    } else {
+      assert.equal(result.code, 'ARRIVAL_UNCONFIRMED', mode)
+      assert.deepEqual(result.visitedPrefix.map(p => p.x), [3.5], mode)
+    }
+  }
+})
+
+test('a first-frame veto after revalidation sends no input and cannot claim an unrelated landing', async () => {
+  const { result, requests, starts, fails } = await preparedEscapeScenario('rejected')
+  assert.equal(requests, 2)
+  assert.equal(starts, 0)
+  assert.equal(result.escaped, false)
+  assert.equal(result.arrived, false)
+  assert.equal(result.code, 'ESCAPE_START_REJECTED')
+  assert.equal(fails, 1)
+  assert.deepEqual(result.visitedPrefix.map(p => p.x), [3.5])
+})
+
+test('cancellation, damage and changed life or session block stale escape replays before dispatch', async () => {
+  for (const [mode, code] of [['cancel', 'SAFETY_OWNER_CHANGED'], ['damage', 'TOOK_DAMAGE'], ['damageAtPreview', 'TOOK_DAMAGE'], ['scope', 'SESSION_CHANGED'], ['death', 'SESSION_CHANGED'], ['unsupported', 'SUPPORT_UNKNOWN']]) {
+    const { result, requests, starts } = await preparedEscapeScenario(mode)
+    assert.equal(result.code, code, mode)
+    assert.equal(requests, 1, mode)
+    assert.equal(starts, 0, mode)
+    assert.equal(result.escaped, false, mode)
+    assert.deepEqual(result.visitedPrefix.map(p => p.x), [3.5], mode)
+  }
+})

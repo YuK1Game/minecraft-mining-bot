@@ -8,6 +8,8 @@ const { terrainOcclusionApplies } = require('../combat/terrain-threats')
 const { resolveWorkActors, workEscapeEvaluation } = require('../safety/work-clearance')
 const { validBoundedJump } = require('./bounded-jump')
 
+const { retryPreparedEscape, checkRetryStart, acceptEscapeStart, noteQueued, verifyEscapeReceipt } = require('./guarded-escape-receipt')
+
 const EYE = 1.62
 const EPS = 1e-4
 const SWORDS = /^minecraft:(?:wooden|stone|iron|golden|diamond|netherite)_sword$/
@@ -516,6 +518,9 @@ function createGuardedRoute ({ getState, movement, getMovement, inventory, comba
     }
     throw new GuardedRouteError('Bounded landing did not establish received dry support', 'SUPPORT_UNKNOWN')
   }
+  function checkReceipt (run, state, target) {
+    if (run.escaping && status.preparedRefusals) verifyEscapeReceipt({ run, state, target, authoritativePose, near, newer, serverConfirmed, GuardedRouteError })
+  }
   async function leg (run, target) {
     let corrected = false
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -543,7 +548,7 @@ function createGuardedRoute ({ getState, movement, getMovement, inventory, comba
       const preview = await invoke(run, 'Live route preview', signal => (movement.previewAsync ?? movement.preview)(copy(target), { ...options, signal }), { policy })
       const latest = await read(run, policy)
       if (!safeRoute(preview, latest.state, target, latest.threats, evading)) throw new GuardedRouteError('No known route stays clear of the observed dangers', 'NO_SAFE_RETREAT')
-      if (evading) { policy.escapePath = routePoints(preview, latest.state, target); policy.preparing = false; if (run.escaping) run.lastEscapePolicy = policy }
+      if (evading) { policy.escapePath = routePoints(preview, latest.state, target); policy.preparing = false }
       if (run.boundedJump) {
         policy.boundedJump = true
         policy.escapeCoastPath = preview.neutralCoastTrace.map(position => ({ ...position, y: position.y + EYE }))
@@ -560,6 +565,7 @@ function createGuardedRoute ({ getState, movement, getMovement, inventory, comba
           return true
         }
       }
+      if (run.retryingEscape) checkRetryStart(run, latest.state, observe, near, GuardedRouteError)
       if (++status.movementStarts > run.maxMovementStarts) throw new GuardedRouteError('Movement-start budget reached', 'START_LIMIT')
       report(run, run.retreat ? 'retreating' : run.escaping ? 'escaping' : 'moving', { target, attempt, threats: latest.threats.threats })
       const start = latest.state
@@ -571,14 +577,15 @@ function createGuardedRoute ({ getState, movement, getMovement, inventory, comba
           return [actor.runtimeId, { name: actor.name, radius: actor.dangerRadius, uniqueId: entity?.uniqueId == null ? null : String(entity.uniqueId) }]
         }))
       }
-      // The live safety proof above applies to this exact preview. If its
-      // receipt became stale, abort the leg rather than silently planning a
-      // different route after safeRoute and escapePath were established.
-      await invoke(run, 'Route movement start', signal => (movement.startPrepared ?? movement.start)(copy(target), { ...options, signal }), { policy, mutation: true })
+      // A preview is not a movement receipt. Never substitute an unverified route.
+      if (run.escaping) run.startingEscape = policy
+      const activation = await invoke(run, 'Route movement start', signal => (movement.startPrepared ?? movement.start)(copy(target), { ...options, signal }), { policy, mutation: true })
+      if (run.escaping) acceptEscapeStart(run, activation, GuardedRouteError)
       const phaseDeadline = Math.min(run.deadline, clock() + operationTimeoutMs)
       let polls = 0
       while (clock() < phaseDeadline && polls++ <= Math.ceil(operationTimeoutMs / pollMs)) {
         const motion = await invoke(run, 'Movement observation', () => getMovement(), { policy })
+        if (run.escaping && status.preparedRefusals) noteQueued(policy, motion)
         policy.escapeTerminal = ['awaiting_server_confirmation', 'completed', 'idle', 'replan_required'].includes(motion?.phase)
         const current = await read(run, policy)
         if (['failed', 'stopped'].includes(motion?.phase)) throw new GuardedRouteError(motion.reason ?? 'Movement stopped', 'MOVEMENT_FAILED')
@@ -717,20 +724,14 @@ function createGuardedRoute ({ getState, movement, getMovement, inventory, comba
       while (index < queue.length) {
         try {
           const state = await leg(run, queue[index])
+          checkReceipt(run, state, queue[index])
           status.position = copy(state.position); status.positionSource = state.positionSource ?? 'unknown'; status.serverConfirmed = serverConfirmed(state)
           if (!run.retreat && distance(run.visited.at(-1), queue[index]) > EPS) { run.visited.push(copy(queue[index])); status.visitedPrefix = copy(run.visited) }
           index++
           report(run, run.retreat ? 'retreating' : run.escaping ? 'escaping' : 'moving', { reached: copy(queue[index - 1]), position: state.position, positionSource: status.positionSource })
         } catch (error) {
           await quiesce(error.message)
-          if (run.constrainedRequested) throw error
-          if (run.signal.aborted || ['DEAD', 'SESSION_CHANGED', 'SCOPE_UNKNOWN', 'INVENTORY_UNKNOWN', 'THREAT_OBSERVATION_UNKNOWN', 'TIMEOUT', 'CLEANUP_UNCONFIRMED', 'SWORD_REQUIRED', 'EQUIPMENT_UNCONFIRMED', 'START_LIMIT', 'ARRIVAL_UNCONFIRMED', 'SUPPORT_UNKNOWN', 'CONTAINER_OPEN', 'ESCAPE_PROGRESS_REPLAN'].includes(error.code)) throw error
-          status.interruptions++
-          status.routeInterruption ??= { code: error.code ?? 'ROUTE_INTERRUPTED', reason: String(error.message).slice(0, 500) }
-          status.reason = error.message
-          status.outwardCompleted = false
-          report(run, 'interrupted', { code: error.code, urgent: true, threats: error.threats ?? [] })
-          if (status.interruptions > 3) throw new GuardedRouteError('No safe bounded retreat remains', 'RETREAT_BLOCKED')
+          if (await retryPreparedEscape({ run, status, error, report, read, near, GuardedRouteError })) continue
           try { await defend(run) } catch (defenseError) {
             await quiesce(defenseError.message)
             if (run.signal.aborted || ['DEAD', 'SESSION_CHANGED', 'INVENTORY_UNKNOWN', 'TIMEOUT'].includes(defenseError.code)) throw defenseError
@@ -768,9 +769,11 @@ function createGuardedRoute ({ getState, movement, getMovement, inventory, comba
       const expectedFinal = run.retreat ? run.visited[0] : waypoints.at(-1) ?? feet(run.origin)
       if (!status.refugeConfirmed && !near(final.state, expectedFinal)) throw new GuardedRouteError('A final correction moved away from the required route endpoint', 'ARRIVAL_UNCONFIRMED')
       if (run.escaping && !run.lastEscapePolicy?.escapePath) throw new GuardedRouteError('Escape has no executed known away route', 'ARRIVAL_UNCONFIRMED')
+      checkReceipt(run, final.state, expectedFinal)
       const finalPolicy = run.escaping ? { ...run.lastEscapePolicy, escapeTerminal: true } : { armed: !status.refugeConfirmed, escapeThreats: status.refugeConfirmed ? new Map(final.threats.threats.map(actor => [actor.runtimeId, actor.distance])) : null }
       if (!status.refugeConfirmed) observe(final.state, run, finalPolicy)
       if (!await standing(run, final.state, feet(final.state), finalPolicy)) throw new GuardedRouteError('Final known support is unconfirmed', 'ARRIVAL_UNCONFIRMED')
+      if (run.escaping && status.preparedRefusals) status.reason = null
       status.escaped = run.escaping
       status.currentThreats = copy(final.threats.threats)
       status.riskRemains = final.threats.threats.length > 0

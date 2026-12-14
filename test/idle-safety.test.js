@@ -2185,3 +2185,38 @@ test('a body standing in fire still runs the escape, whose first step leads out 
     assert.equal(f.emergencies.length, inFire ? 0 : 1, String(inFire))
   }
 })
+
+test('a refused escape can stand down after observed clearance, not by inferring a completed movement', async t => {
+  for (const mode of ['clear', 'shifted', 'predicted', 'gone', 'swapped', 'stillClose', 'damage', 'unstable', 'stale', 'returns']) {
+    let returned = false
+    const f = fixture(t, {
+      verifyBody: () => {
+        if (mode === 'returns' && returned) f.actors[0].position.x = 5
+        return true
+      },
+      escape: (context, { state, actors }) => {
+        returned = true
+        if (mode === 'gone') actors.splice(0)
+        else if (mode !== 'stillClose') actors[0].position.x = 18
+        if (mode === 'swapped') actors[0].uniqueId = '100'
+        state.positionSource = mode === 'predicted' ? 'client_prediction' : 'move_player'
+        if (mode === 'shifted') state.position.x = -2.5
+        state.rawServerPosition = { ...state.position }
+        state.rawServerPositionUpdatedAt = mode === 'stale' ? 0 : 20
+        if (mode === 'damage') state.health = 15
+        if (mode === 'unstable') state.predicted.physicsState.onGround = false
+        return { supported: true, code: 'NAVIGATION_CONTEXT_CHANGED', escaped: false, arrived: false, preparedRefusals: 1, serverConfirmed: false }
+      }
+    })
+    f.state.positionSource = 'move_player'
+    f.state.rawServerPosition = { ...f.state.position }
+    f.state.rawServerPositionUpdatedAt = 0
+    f.actors.push(f.enemy('creeper', 5))
+    await f.start()
+    const state = f.safety.snapshot()
+    assert.equal(state.lastResult.escaped, false, mode)
+    assert.equal(state.lastResult.code, 'NAVIGATION_CONTEXT_CHANGED', mode)
+    assert.equal(state.phase, ['clear', 'shifted'].includes(mode) ? 'observing' : 'emergency_stopped', mode)
+    assert.deepEqual(f.calls.filter(c => ['escape', 'partial_escape', 'engage', 'strike', 'emergency_strike'].includes(c.type)).map(c => c.type), ['escape'], mode)
+  }
+})
