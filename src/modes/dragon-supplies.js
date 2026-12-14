@@ -77,7 +77,9 @@ function createDragonSupplies (ctx) {
   const stand = createOpenStand({ getBlock, getFeet: ctx.getFeet, walk: to => ctx.hands.walk(to) })
   const shut = cell => ({ stage: 'station', target: [cell.x, cell.y, cell.z].join(','), code: 'STATION_NOT_OPENED' })
 
-  async function station (name, { existingOnly = false } = {}) {
+  const nearStation = name => findCells(ctx, b => b.name === full(name) || name === 'furnace' && b.name === 'minecraft:lit_furnace', 8, 3).find(cell => ctx.goal?.spent?.(shut(cell)) !== true)
+
+  async function station (name, { existingOnly = false, fieldCook = false } = {}) {
     const returning = await mining.beforeSurfaceSupply(ctx)
     if (returning) { trouble = returning.reason; return null }
     const saved = ctx.memory?.early
@@ -101,11 +103,11 @@ function createDragonSupplies (ctx) {
     }
     // A furnace standing nearby is used from where its open click has a line (open-stand.js: the rule of the click
     // itself). One that gave no such place three times is left for another, or for the held one to be put down.
-    const near = findCells(ctx, b => b.name === full(name) || name === 'furnace' && b.name === 'minecraft:lit_furnace', 8, 3).find(cell => ctx.goal?.spent?.(shut(cell)) !== true)
+    const near = nearStation(name)
     // A crafting table too: the house's table seen through no line from where the walk ended gave 「作業台への既知の視線が
     // ありません」 ten times a second (live 2026-11-29 05:24 JST); the open stand puts the Bot where the click has a line.
     if (near && (name === 'furnace' || name === 'crafting_table')) {
-      await approach(ctx, near)
+      if (!(fieldCook && name === 'crafting_table' && stand.here(near))) await approach(ctx, near)
       if (cancelled()) return null
       if (await stand.go(near, cancelled)) return remember(near)
       if (cancelled()) return null
@@ -132,7 +134,7 @@ function createDragonSupplies (ctx) {
       if (home?.at) return remember(home.at)
       if (home) { trouble = home.reason; return null }
     }
-    if (!held(name)) { await acquire(name, 1); return null }
+    if (!held(name)) { await acquire(name, 1, { fieldCook }); return null }
     // Open cells first; in a one-wide tunnel a niche is mined for it (station-room.js).
     const pos = await placeStation({ getBlock, reserved, feet: ctx.getFeet(), getFeet: ctx.getFeet, place: cell => bench.place(cell, full(name)), retrySafe: () => bench.placementRetrySafe(), why: () => bench.refusal(), hands: ctx.hands, cancelled, log: ctx.log, label: name === 'crafting_table' ? '作業台' : name === 'furnace' ? 'かまど' : name,
       buildWalk: ctx.hands?.block ? require('./player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log }) : null })
@@ -394,7 +396,7 @@ function createDragonSupplies (ctx) {
       leave?.()
     }
   }
-  async function gain (requested, target = 1, { atHome = false } = {}) {
+  async function gain (requested, target = 1, { atHome = false, fieldCook = false } = {}) {
     const name = bare(requested)
     if (cancelled() || !getInventory() || !Number.isSafeInteger(target) || target < 1) return pending('資材を準備するため、現在の所持品を再確認します。')
     // Unarmed, the begun mine section waits: going back down to finish it is how the sword was never made (live
@@ -443,7 +445,12 @@ function createDragonSupplies (ctx) {
     // What a recorded chest holds is taken before it is made (owner 2026-12-02, dragon-stored-items.js).
     const inMineNow = mining.enabled(ctx) && insideMine(ctx, branch)
     const takeStored = require('./dragon-stored-items').takeStored
-    const nearOnly = require('./craft-at-hand').madeFromBag(name, target - held(name), held, { away: runtime.raw()?.dimension === 'overworld' && require('./field-kitchen').away(ctx.getFeet?.(), ctx.shared.playerHouse?.origin) })
+    // A field kitchen's choice covers its workbench too, not just the final furnace.
+    if (fieldCook && (cancelled() || !getInventory())) return pending('食料の所持数を確認します。')
+    const localKit = fieldCook && require('./field-kitchen').localFurnace(ctx, {
+      items: rows(), held, table: name === 'furnace' ? nearStation('crafting_table') : null, reserved, stand
+    })
+    const nearOnly = fieldCook ? localKit : require('./craft-at-hand').madeFromBag(name, target - held(name), held, { away: runtime.raw()?.dimension === 'overworld' && require('./field-kitchen').away(ctx.getFeet?.(), ctx.shared.playerHouse?.origin) })
     // Wool is kept by colour: the colour one chest can give is asked for (wool-stock.js).
     const stockName = name === 'wool' ? require('./wool-stock').woolColour(ctx.shared, ctx.getFeet?.(), target, rows()) ?? name : name
     const stocked = await takeStored(ctx, stockName, target, { held, bank, takeAny, pending, inMine: inMineNow, nearOnly })
@@ -479,7 +486,7 @@ function createDragonSupplies (ctx) {
         if (fetched) return fetched
       }
       if (plannedMining) require('./mining/mine-fetch-why').sayWhy(ctx, name, target, { held: held(name), stockFirst, canMineFetch, makingDigger, makingSword })
-      if (canMineFetch) {
+      if (canMineFetch && (!localKit || ctx.shared.mineFetch?.name === name)) {
         const fetched = await mining.fetchMine(ctx, { name, target })
         if (fetched) return fetched
       }
@@ -632,7 +639,7 @@ function createDragonSupplies (ctx) {
       else {
         const homeTable = atHome ? await homeIron.homeStation(ctx, 'table') : null
         if (homeTable && !homeTable.at) return homeTable
-        let table = homeTable?.at ?? await station('crafting_table')
+        let table = homeTable?.at ?? await station('crafting_table', { fieldCook: localKit })
         // No table could be put down here: within the house's yard the house's table is used (station-yard.js homeTable).
         if (!table && !atHome && !cancelled()) {
           const yard = await require('./station-yard').homeTable(ctx)

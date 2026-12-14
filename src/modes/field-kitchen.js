@@ -82,6 +82,61 @@ function fieldSupply (ctx, lack) {
   return lack
 }
 
+// A stored furnace can turn a field cook into an unnecessary trip home.
+// Only the field kitchen may defer that trip for a kit usable right here. This is a choice of
+// source, not a receipt: station, bank and craft still verify every click and inventory change.
+function localFurnace (ctx, { items, held, table, reserved, stand }) {
+  const feet = ctx.getFeet()
+  const { cookFuel } = require('./cook-fuel')
+  const { ingredient } = require('./dragon-supply-recipes')
+  if (!away(feet, ctx.shared.playerHouse?.origin) || ctx.runtime.raw()?.dimension !== 'overworld' ||
+      held('cobblestone') < ingredient.furnace.cobblestone || !cookFuel(items, 1)) return false
+  const { crafting, interactions } = ctx.operations
+  const furnace = crafting?.preview?.('minecraft:furnace', { times: 1 })
+  // A 3x3 recipe cannot be fully previewed before the workbench is open.
+  if (furnace && !furnace.ready && !furnace.needsCraftingTable) return false
+  const { stationVisibleFace, placementTopVisible } = require('../actions/action-access')
+  const eye = { ...feet, y: feet.y + 1.62 }
+  const getBlock = p => ctx.getBlock(p.x, p.y, p.z)
+  let spaces = table ? 1 : 2
+  for (const target of require('./station-room').openSpots(ctx.getBlock, feet)) {
+    if (reserved(target) || !placementTopVisible({ state: { position: eye }, target, getBlock })) continue
+    if (--spaces === 0) break
+  }
+  if (spaces) return false
+  if (table) return stand.here(table) && !!stationVisibleFace({ eye, target: table, world: ctx })
+  if (held('crafting_table')) return true
+
+  // Only a table in a received chest we can actually open now. takeStored still owns the
+  // retry budget and re-reads the chest: a stale memory is never put into the inventory.
+  const stock = require('./dragon-stored-items').nextStored(ctx.shared, 'crafting_table', feet, 1, {
+    now: (ctx.now ?? Date.now)(), homeShut: require('./house/door-button-need').behindShutDoor(ctx)
+  })
+  if (stock && stock.distance <= 2.8) {
+    const chest = getBlock(stock.pos)
+    if (chest?.known === true && chest.name === 'minecraft:chest' && !chest.extra?.length &&
+        stand.here(stock.pos) && interactions?.previewOpenChest?.(stock.pos)?.ready === true) return true
+  }
+
+  // A table takes four planks, or the whole output of one log. At least one meal must
+  // still burn after that craft. The next decision re-plans the batch from received stacks.
+  const { matches } = require('./dragon-supply-kit')
+  const planks = ingredient.crafting_table.planks
+  const part = held('planks') >= planks ? 'planks' : 'log'
+  const first = items.find(item => matches(part, item))
+  if (!first) return false
+  const output = part === 'log' ? first.name.replace(/_(?:log|stem)$/, '_planks') : 'minecraft:crafting_table'
+  if (crafting?.preview && !crafting.preview(output, { times: 1 })?.ready) return false
+  let cost = part === 'log' ? 1 : planks
+  const left = items.map(item => {
+    if (!cost || !matches(part, item)) return item
+    const used = Math.min(cost, item.count)
+    cost -= used
+    return { ...item, count: item.count - used }
+  })
+  return !cost && !!cookFuel(left, 1)
+}
+
 // One look: { cooked, moving, reason }. With no fuel, only check a lit furnace already in reach;
 // null means there was no confirmed heat to use, so the caller should get fuel as usual.
 async function cookHere (ctx, { raw, amount, fuel, house }) {
@@ -110,7 +165,7 @@ async function cookHere (ctx, { raw, amount, fuel, house }) {
     if (ctx.cancelled()) return { cooked: 0, moving: true, reason: null }
   }
   if (!at) {
-    at = await ctx.supplies.station('furnace')
+    at = await ctx.supplies.station('furnace', { fieldCook: true })
     if (ctx.cancelled()) return { cooked: 0, moving: true, reason: null }
     if (!at) return waited() > WAIT_MS ? rest('かまどを置いて開けるまでに 3 分かかりました') : { cooked: 0, moving: true, reason: null }
     if (!kept || kept.x !== at.x || kept.y !== at.y || kept.z !== at.z) {
@@ -130,4 +185,4 @@ async function cookHere (ctx, { raw, amount, fuel, house }) {
   return ctx.cancelled() ? { cooked: 0, moving: true, reason: null } : missed(house.why?.() ?? '焼いた肉が増えません')
 }
 
-module.exports = { away, open, planBatch, fieldSupply, cookHere, FAR_M, KEPT_M, MISSES, REST_MS, WAIT_MS }
+module.exports = { away, open, planBatch, fieldSupply, localFurnace, cookHere, FAR_M, KEPT_M, MISSES, REST_MS, WAIT_MS }
