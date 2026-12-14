@@ -38,4 +38,26 @@ function snowStance (getBlock, feetY, x, z) {
   return null
 }
 
-module.exports = { snowStance, deepSnow, MAX_RISE }
+// The centre is in clear air over a full block but an edge rests on adjacent snow.
+// At (16875.611, 63.375, 12811.701) the overlap is only 1 mm: on ice all four
+// neighbouring step-downs fail prediction, but an inward step can land on the ice.
+// This only nominates a candidate. As for a chest, navigation must predict the entire step.
+function snowEdgeCenter (getBlock, feet) {
+  if (![feet?.x, feet?.y, feet?.z].every(Number.isFinite)) return null
+  const cx = Math.floor(feet.x), y = Math.floor(feet.y), cz = Math.floor(feet.z)
+  const half = 0.3 - 1e-7
+  const clear = b => b?.known === true && (b.extra == null || Array.isArray(b.extra) && b.extra.length === 0)
+  const air = b => clear(b) && b.boundingBox === 'empty' && /^minecraft:(?:air|cave_air)$/.test(b.name)
+  let edge = false
+  for (let x = Math.floor(feet.x - half); x <= Math.floor(feet.x + half); x++) for (let z = Math.floor(feet.z - half); z <= Math.floor(feet.z + half); z++) {
+    const under = getBlock(x, y - 1, z), cell = getBlock(x, y, z)
+    if (!clear(under) || under.boundingBox !== 'block' || !/^minecraft:(?:ice|packed_ice|blue_ice|sand|grass_block|dirt|stone)$/.test(under.name)) return null
+    for (let h = y + 1; h < feet.y + 1.8; h++) if (!air(getBlock(x, h, z))) return null
+    if (air(cell)) continue
+    if ((x === cx && z === cz) || !clear(cell) || !deepSnow(cell) || !Number.isInteger(cell.properties.height) || Math.abs(feet.y - y - cell.properties.height / 8) > 1e-4) return null
+    edge = true
+  }
+  return edge ? { x: cx + 0.5, y, z: cz + 0.5 } : null
+}
+
+module.exports = { snowStance, deepSnow, snowEdgeCenter, MAX_RISE }

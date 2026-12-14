@@ -22,6 +22,7 @@ const { digTool, toolNeeded, premiumSpent } = require('./dig-tool')
 const { toolOf } = require('../quarry/quarry-rules')
 const { shutDoorOnWay } = require('./door-on-way')
 const { isOpen } = require('../movement/door-cell')
+const { snowEdgeCenter } = require('../movement/snow-stance')
 const { normalizeFootOrigin } = require('./foot-normalize')
 
 function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, getMotion, getHealth = () => null, getHeld = () => null, getScope = () => null, pillarStep, noteScaffold = () => {}, disposed = () => false, log = () => {}, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) {
@@ -132,7 +133,11 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
       if ((dx || dz) && below?.known === true && below.boundingBox === 'block' && !low(below) && air({ x, y, z }) && air({ x, y: y + 1, z })) out.push({ x: x + 0.5, y, z: z + 0.5 })
     }
     const cost = cell => toward ? Math.hypot(cell.x - toward.x, cell.z - toward.z) : Math.hypot(cell.x - at.x, cell.z - at.z)
-    for (const cell of out.sort((a, b) => cost(a) - cost(b)).slice(0, 4)) {
+    const choices = out.sort((a, b) => cost(a) - cost(b)).slice(0, 4)
+    const center = snowEdgeCenter(block, at)
+    if (center) choices.unshift(center)
+    for (const cell of choices) {
+      if (disposed()) return false
       if (!await begin(() => operations.movement.start(cell, { lowStepDown: true, maxDistance: 2, maxTicks: 40 }))) continue
       await waitMotion(5000)
       if (!offGrid(getFeet())) return true
