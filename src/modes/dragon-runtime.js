@@ -197,9 +197,14 @@ function createDragonRuntime (ports) {
       const leak = await require('./house/waterguard-runtime').runWaterguard(ctx, { urgentLeakOnly: true })
       if (leak) return leak
     }
-    // Prefer a self-contained nearby fishery only for this outbound food step.
-    if (want === 'food' && outbound && !afloat && !rest.inside()) ctx.fieldFishingSafe = () => !ctx.cancelled() && !ports.threatened()
-    if (want) { judge(...says.hungry(ctx.operations.food?.snapshot?.()?.hunger, want)); return feed(want, { ctx, supplies }) }
+    if (want) {
+      judge(...says.hungry(ctx.operations.food?.snapshot?.()?.hunger, want))
+      if (want !== 'food' || !outbound || afloat || rest.inside()) return feed(want, { ctx, supplies })
+      // Only this step owns the preference. Recheck the stage after walking.
+      ctx.fieldFishingSafe = () => !ctx.cancelled() && !rest.inside() &&
+        strongholdRoom.onSurfaceTrip(record, ctx.getFeet()) && !ports.threatened()
+      try { return await feed(want, { ctx, supplies }) } finally { delete ctx.fieldFishingSafe }
+    }
     // Bare while the house reserve already holds iron gear (a death while it was being stocked): the recovery is opened
     // once to take it back from the partial reserve (dragon-rearm.js, dragon-recovery.js `partial`).
     if (!record.recovery && dim === 'overworld' && record.stage === 'early' && !record.early?.reserveReady && require('./dragon-rearm').rearmWanted(ctx, record)) record.recovery = { at: Date.now(), cause: 'rearm', lootChecked: true, rearm: true }

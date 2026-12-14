@@ -14,7 +14,7 @@ const { leaveHome } = require('../house/leave-home')
 const { ROD, usableRod, hasFishingMaterials, ensureFishingRod } = require('./fishing-ready')
 const { isFishableWater, isSafeStand, hasCastSight, HOSTILE_KEEP_OUT_M } = require('./fishing-spot')
 const { findFishingSpotsAsync } = require('./fishing-search')
-const { fieldSpot, fieldWitness } = require('./fishing-field')
+const { fieldSpot } = require('./fishing-field')
 const { HOOK_TYPE, ALL_FISH, findOwnHook, createBiteTracker, inventoryCounts, diffCatch } = require('./fishing-hook')
 const { barrenRest, caught, createCastRecord, REST_MS } = require('./fishing-rest')
 
@@ -135,7 +135,8 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
     return null
   }
   const ranked = require('./fishing-batch').provenFirst(spots, state)
-  const spot = fieldSpot(ctx, ranked, state, feet, getInventory, now())
+  const { spot, ready } = fieldSpot(ctx, ranked, state, feet, getInventory, now())
+  if (!spot) return null
 
   // 3. Move to the selected shore stand.
   const arrived = await moveToSpot(ctx, spot)
@@ -172,7 +173,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
   // Movement/equipment waits can outlive the survey. Check the received shore,
   // water and enemies again immediately before the cast, without the cache.
   const safeToCast = () => !ctx.cancelled?.() &&
-    (spot === ranked[0] || !!fieldWitness(ctx, getInventory(), now(), spot.stand)) &&
+    (!ready || ready(now())) &&
     isFishableWater(ctx.getBlock, spot.water.x, spot.water.y, spot.water.z) &&
     isSafeStand(ctx.getBlock, spot.stand.x, spot.stand.y, spot.stand.z, ctx.operations.perception.entities() ?? []) &&
     hasCastSight(ctx.getBlock, spot.stand, spot.water)

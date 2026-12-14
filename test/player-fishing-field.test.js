@@ -26,7 +26,7 @@ function setup () {
     positionUpdatedAt: new Date(now).toISOString(), positionSource: 'move_player' }
   const bag = { known: true, items: ['fishing_rod', 'furnace', 'coal'].map((item, slot) => ({ slot, name: 'minecraft:' + item, count: 1 })) }
   bag.items.push({ slot: 3, name: 'minecraft:stone_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 131, maxDurability: 131, durabilityUsed: 0 })
-  const state = {}, shared = { dragonFoodTrip: true, playerHouse: { origin } }
+  const state = {}, shared = { dragonFoodTrip: true, dragonFoodTripSince: now - 1, playerFishing: state, playerHouse: { origin: { ...origin } } }
   let reads = 0
   const ctx = {
     shared, runtime: { raw: () => raw, hostiles: () => ctx.operations.perception.entities() }, getFeet: () => feet,
@@ -38,8 +38,9 @@ function setup () {
     },
     supplies: { station: assert.fail, stationReserved: () => false }
   }
-  const choose = (clock = () => 0, offered = spots) => fieldSpot(ctx, provenFirst(offered, state), state, feet, () => bag, now, clock)
-  return { raw, bag, state, shared, ctx, choose, reads: () => reads }
+  const select = (clock = () => 0, offered = spots) => fieldSpot(ctx, provenFirst(offered, state), state, ctx.getFeet(), () => bag, now, clock)
+  const choose = (...args) => select(...args).spot
+  return { raw, bag, state, shared, ctx, choose, select, reads: () => reads }
 }
 
 test('first expedition food request can prefer an equal known pond with a short safe approach and cooking kit', () => {
@@ -152,6 +153,7 @@ test('a longer level approach must not exceed the block budget even when the clo
   const s = setup(), original = s.ctx.getBlock, near = setup().choose()
   const shifted = { ...near, stand: { ...near.stand, x: near.stand.x + 3 }, water: { ...near.water, x: near.water.x + 3 }, feetDist: near.feetDist + 3 }
   s.ctx.getBlock = (x, y, z) => original(x - 3, y, z)
+  s.ctx.supplies.stationReserved = () => true
   assert.equal(s.choose(() => 0, [home, shifted]), home)
   assert.equal(s.reads(), 160)
 })
@@ -163,5 +165,99 @@ test('a nearby or unlocated threat keeps the original order before any extra sig
     s.ctx.fieldFishingSafe = assert.fail
     assert.equal(s.choose(), home)
     assert.equal(s.reads(), 0)
+  }
+})
+
+function arrive () {
+  const s = setup(), offered = []
+  let target = null
+  s.ctx.supplies.stationReserved = cell => {
+    target ??= cell
+    return cell.x !== target.x || cell.z !== target.z
+  }
+  const plan = s.select(), { stand } = plan.spot
+  const here = { x: stand.x + 0.5, y: stand.y, z: stand.z + 0.5 }
+  s.ctx.getFeet = () => here
+  s.raw.position = { ...here, y: here.y + 1.62 }
+  offered.push(...findFishingSpots(map, { origin, feet: here }))
+  assert.ok(offered[0].here && offered[0].feetDist === 0)
+  return { ...s, plan, here, target, offered, again: () => s.select(() => 0, offered) }
+}
+
+test('walking, equipping and the last use guard must not reuse an earlier stove placement', () => {
+  for (const last of [false, true]) {
+    for (const kind of ['reserved', 'blocked', 'unsupported', 'unknown', 'hidden', 'extra']) {
+      const s = arrive(), { plan, target, here } = s
+      if (last) assert.equal(plan.ready(now), true)
+      const read = s.ctx.getBlock
+      s.ctx.getBlock = (x, y, z) => {
+        if (kind === 'hidden' && x === Math.floor((here.x + target.x + 0.5) / 2) &&
+            z === Math.floor((here.z + target.z + 0.5) / 2) && y === target.y) return ground
+        if (x === target.x && z === target.z) {
+          if (kind === 'unsupported' && y === target.y - 1) return air
+          if (y === target.y && kind === 'blocked') return ground
+          if (y === target.y && kind === 'unknown') return { known: false }
+          if (y === target.y && kind === 'extra') return { ...air, extra: [water] }
+        }
+        return read(x, y, z)
+      }
+      if (kind === 'reserved') s.ctx.supplies.stationReserved = () => true
+      assert.equal(plan.ready(now), false, kind)
+      assert.ok(s.reads() <= 160)
+    }
+  }
+})
+
+test('a blocked stove cannot win as the current seat; opening it restores the ordinary first seat immediately', () => {
+  const s = arrive(), allowed = s.ctx.supplies.stationReserved
+  s.ctx.supplies.stationReserved = () => true
+  assert.equal(s.plan.ready(now), false)
+  for (let i = 0; i < 3; i++) assert.ok(s.again().spot.nearBase)
+  const localOnly = s.offered.filter(p => !p.nearBase)
+  assert.ok(localOnly.length > 1)
+  assert.equal(s.select(() => 0, localOnly).spot, undefined)
+  assert.deepEqual(s.state, {})
+  s.ctx.supplies.stationReserved = allowed
+  const restored = s.again()
+  assert.equal(restored.spot, s.offered[0])
+  assert.ok(restored.ready(now) && restored.ready(now))
+  assert.equal(s.again().ready, undefined)
+  assert.deepEqual(s.state, {})
+})
+
+test('a declined stove does not alter a proven seat, another trip, a return, or a new connection', () => {
+  for (const change of [
+    s => { noteCatch(s.state, now, s.offered[0]) },
+    s => { s.shared.dragonFoodTripSince++ },
+    s => { delete s.ctx.fieldFishingSafe },
+    s => { s.raw.connectionId = 'new' },
+    s => { s.shared.playerHouse.origin.x++ }
+  ]) {
+    const s = arrive()
+    s.ctx.supplies.stationReserved = () => true
+    assert.equal(s.plan.ready(now), false)
+    change(s)
+    const before = JSON.stringify(s.state), next = s.again()
+    assert.equal(next.spot, s.offered[0])
+    assert.equal(next.ready, undefined)
+    assert.equal(JSON.stringify(s.state), before)
+  }
+})
+
+test('cancellation, a replaced owner and a switched session leave no retry behind', () => {
+  for (const change of [
+    s => { s.ctx.cancelled = () => true },
+    s => { s.shared.playerFishing = {} },
+    s => { s.raw.connectionId = 'new' }
+  ]) {
+    const s = arrive()
+    change(s)
+    assert.equal(s.plan.ready(now), false)
+    s.ctx.cancelled = () => false
+    s.shared.playerFishing = s.state
+    delete s.raw.connectionId
+    s.ctx.supplies.stationReserved = () => true
+    assert.equal(s.again().spot, s.offered[0])
+    assert.deepEqual(s.state, {})
   }
 })
