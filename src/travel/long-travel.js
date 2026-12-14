@@ -18,10 +18,10 @@
 const { randomUUID } = require('node:crypto')
 const { setTimeout: delay } = require('node:timers/promises')
 const { createTripCircle } = require('./trip-circle')
+const { createTripProgress, feetOf } = require('./trip-progress')
 const REPLANS = 3
 const copy = value => structuredClone(value)
 const finite = p => p && ['x', 'z'].every(k => Number.isFinite(p[k]))
-const feetOf = s => s?.position && Number.isFinite(s.position.x) ? { x: s.position.x, y: s.position.y - 1.62, z: s.position.z } : null
 const horizontal = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const progressDistance = (a, b) => {
   const h = horizontal(a, b)
@@ -46,7 +46,7 @@ const reasons = {
   LONG_TRAVEL_NO_PROGRESS: '同じ場所から先へ進めていません'
 }
 
-function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel, requestTerrain = null, findPoint = null, walkTo = null, detour = null, inventoryReady = null, beforeLeg = null, record = null, trail = null, onSurface = null, save = async () => {}, log = () => {}, now = Date.now, sleep = (ms, { signal } = {}) => delay(ms, undefined, { signal }),
+function createLongTravel ({ getState, getConfirmedState = getState, generation, rawContradicted, chunkTravel, requestTerrain = null, findPoint = null, walkTo = null, detour = null, inventoryReady = null, beforeLeg = null, record = null, trail = null, onSurface = null, save = async () => {}, log = () => {}, now = Date.now, sleep = (ms, { signal } = {}) => delay(ms, undefined, { signal }),
   legM = LEG_M, arriveM = 20, chunkTries = 3, stopWhenBlocked = false, blockedBackoffMs = 10000, maxLegs = 600, maxFailuresInRow = 6, damagePauseMs = 3000, legWaitMs = 25000, pollMs = 250 } = {}) {
   if (typeof getState !== 'function' || typeof chunkTravel?.start !== 'function' || typeof chunkTravel?.status !== 'function') throw new TypeError('Long travel needs getState and chunk travel')
   let run = null, task = null
@@ -73,15 +73,19 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
       try { await sleep(pollMs, { signal }) } catch (error) { if (signal.aborted) throw fail('LONG_TRAVEL_CANCELLED'); throw error }
     }
   }
-  async function leg (area, signal) {
+  async function leg (area, signal, progress) {
     if (typeof requestTerrain === 'function') { try { await requestTerrain(area, { signal }) } catch {} }
     if (signal.aborted) throw fail('LONG_TRAVEL_CANCELLED')
     // The requested area's received footing and the planner's section witness
     // decide readiness. Unrelated world updates must not add a 0.9–6 s pause
     // before every fallback leg. Unknown terrain remains a planner refusal.
-    try { await chunkTravel.start({ area }) } catch (error) { return { ok: false, code: error.code ?? 'CHUNK_TRAVEL_START_FAILED', message: String(error.message ?? error).slice(0, 160) } }
+    const start = progress.begin()
+    let operation
+    try { operation = await chunkTravel.start({ area }) } catch (error) { return { ok: false, code: error.code ?? 'CHUNK_TRAVEL_START_FAILED', message: String(error.message ?? error).slice(0, 160) } }
     const s = await waitChunkTravel(signal)
-    if (s.phase === 'arrived' && s.serverConfirmed === true) return { ok: true }
+    if (s.phase === 'arrived' && s.serverConfirmed === true) {
+      return progress.accept(start, operation?.operationId, area, s)
+    }
     return { ok: false, code: s.error?.code ?? s.phase ?? 'CHUNK_TRAVEL_FAILED', message: s.error?.message ?? null }
   }
   // Where the time goes (coordinator 2026-11-14): every pass is split into
@@ -100,6 +104,7 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
     let stuckAt = null, stuckCount = 0, lastLife = null
     let candidateScope = null
     const tried = new Set(), circle = createTripCircle()
+    const progress = createTripProgress({ getState, getConfirmedState, generation, rawContradicted, now })
     let replans = 0, begun = false
     function observeLife (state) {
       const life = state.lifecycle?.deathId ?? null
@@ -135,14 +140,14 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
       }
       // Plan from the working pose, but the expedition's stall detector, trail
       // and leg records must never see predicted movement as progress.
-      const confirmed = feetOf(getConfirmedState())
-      if (!confirmed) { run.phase = 'waiting'; await timedSleep('waiting', pollMs); continue }
-      if (!begun) { begun = true; try { trail?.begin(confirmed, run.destination, state.dimension ?? null) } catch {} }
-      run.remaining = Math.round(horizontal(confirmed, run.destination))
-      if (run.remaining <= arriveM && level(confirmed, run.destination) && (typeof onSurface !== 'function' || onSurface(confirmed) === true)) { run.phase = 'arrived'; run.reason = 'LONG_TRAVEL_ARRIVED'; try { trail?.arrive(confirmed) } catch {}; say(`${reasons.LONG_TRAVEL_ARRIVED}（残り ${run.remaining}m・${run.legs}区間）`); await persist(); return }
+      const before = progress.read(state), confirmed = before?.exact
+      if (!before) { run.phase = 'waiting'; await timedSleep('waiting', pollMs); continue }
+      if (!begun && confirmed) { begun = true; try { trail?.begin(confirmed, run.destination, state.dimension ?? null) } catch {} }
+      run.remaining = before.remaining(run.destination)
+      if (confirmed && run.remaining <= arriveM && level(confirmed, run.destination) && (typeof onSurface !== 'function' || onSurface(confirmed) === true)) { run.phase = 'arrived'; run.reason = 'LONG_TRAVEL_ARRIVED'; try { trail?.arrive(confirmed) } catch {}; say(`${reasons.LONG_TRAVEL_ARRIVED}（残り ${run.remaining}m・${run.legs}区間）`); await persist(); return }
       if (run.legs >= maxLegs) throw fail('LONG_TRAVEL_LEG_LIMIT')
       run.phase = 'moving'
-      const passStart = now(), remainingBefore = run.remaining, fromFeet = { x: Math.round(confirmed.x), y: Math.round(confirmed.y), z: Math.round(confirmed.z) }
+      const passStart = now(), remainingBefore = run.remaining, fromFeet = before.rounded
       let via = null
       let moved = false, last = null
       // Rough terrain (live 2026-11-14 09:53: a ravine by the water) needs
@@ -192,14 +197,14 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
         if (point && circle.looped(point)) {
           last = { ok: false, code: 'POINT_LOOP' }
           say(`中継点 (${Math.floor(point.x)}, ${Math.floor(point.z)}) は歩きが何度も戻った場所のため、歩かずにほかの道を試します`)
-          if (circle.spent(horizontal(confirmed, run.destination)) && stops()) throw fail('LONG_TRAVEL_NO_PROGRESS')
+          if (circle.spent(before.point ? horizontal(before.point, run.destination) + before.radius : null) && stops()) throw fail('LONG_TRAVEL_NO_PROGRESS')
         } else if (!point && !last) say("歩ける中継点が見つかりません"); else if (point) {
           const tw = now()
           const result = await walkTo(point, { signal })
           via = 'point'
           if (signal.aborted) throw fail('LONG_TRAVEL_CANCELLED')
-          const reached = result?.ok ? feetOf(getConfirmedState()) : null
-          const changedColumn = reached && (Math.floor(reached.x) !== Math.floor(confirmed.x) || Math.floor(reached.z) !== Math.floor(confirmed.z))
+          const reached = result?.ok ? progress.read()?.exact : null
+          const changedColumn = reached && before.column && (Math.floor(reached.x) !== Math.floor(before.column.x) || Math.floor(reached.z) !== Math.floor(before.column.z))
           const arrivedInColumn = reached && Math.round(horizontal(reached, run.destination)) <= arriveM && level(reached, run.destination) &&
             (typeof onSurface !== 'function' || onSurface(reached) === true)
           // A walk that ends in a column for the third time has gone round (trip-circle.js): it did not advance the trip.
@@ -207,12 +212,16 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
           // Moving up and down inside one column does not advance the trip.
           // Reuse the chunk and detour search from the newly received pose.
           moved = !!(changedColumn || arrivedInColumn) && !circle.round(times)
-          if (!moved && point.trail) try { trail?.failed(point) } catch {}
+          if (!moved && point.trail && (!reached || before.column)) try { trail?.failed(point) } catch {}
           add(moved ? 'walk' : 'walk_fail', now() - tw)
           if (circle.round(times)) {
             last = { ok: false, code: 'POINT_LOOP' }
             say(`歩きが同じ場所 (${Math.floor(reached.x)}, ${Math.floor(reached.z)}) へ ${times} 回戻りました。歩く道では近づけないため、ほかの道を試します（残り ${Math.round(horizontal(reached, run.destination))}m）`)
             if (circle.spent(horizontal(reached, run.destination)) && stops()) throw fail('LONG_TRAVEL_NO_PROGRESS')
+          } else if (!moved && reached && !before.column) {
+            // The first exact packet after an uncertain start is a valid
+            // replanning origin, not proof that a column was crossed.
+            last = { ok: false, code: 'POINT_REPLAN', freshOrigin: true }
           } else if (!moved) {
             last = result?.ok ? { ok: false, code: 'POINT_SAME_COLUMN' } : result ?? { ok: false, code: 'POINT_WALK_FAILED' }
             say(`中継点 (${point.x},${point.y},${point.z}) へ歩けませんでした（${last.code}${last.message ? ': ' + last.message : ''}）`)
@@ -223,7 +232,7 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
       // chunkTries of them per pass, then back to the relay-point search.
       let chunkTried = 0
       // A correction on every walk is not a walk to plan again: after REPLANS in a row the pass goes on to the other ways.
-      if (!moved && last?.code === 'POINT_REPLAN') { if (++replans >= REPLANS) { replans = 0; last = { ok: false, code: 'POINT_REPLAN_REPEATED' } } } else if (via === 'point') replans = 0
+      if (!moved && last?.code === 'POINT_REPLAN' && !last.freshOrigin) { if (++replans >= REPLANS) { replans = 0; last = { ok: false, code: 'POINT_REPLAN_REPEATED' } } } else if (via === 'point') replans = 0
       // A walk that went round needs another kind of way, not one more walk: straight to the detour.
       if (!moved && last?.code !== 'POINT_REPLAN' && last?.code !== 'POINT_LOOP') for (const [key, area] of candidates) {
         if (chunkTried >= chunkTries) break
@@ -231,7 +240,7 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
         tried.add(key)
         chunkTried++
         const tl = now()
-        const result = await leg(area, signal)
+        const result = await leg(area, signal, progress)
         add(result.ok ? 'chunk' : 'chunk_fail', now() - tl)
         via = 'chunk'
         if (signal.aborted) throw fail('LONG_TRAVEL_CANCELLED')
@@ -240,16 +249,17 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
           // Live 2026-11-30 13:50-13:52 JST: in a pit at y 60 the relay walk went two blocks up and was corrected back
           // (POINT_REPLAN), the chunk leg walked 4.3 m back to (15311, 60, 11522), every five seconds; each leg counted
           // as moved and the trip's own way on was never asked.
-          const at = feetOf(getConfirmedState()), times = at ? circle.arrived(at) : 0
+          const endpoint = progress.read(), at = endpoint?.column, times = at ? circle.arrived(at) : 0
           if (circle.round(times)) {
             last = { ok: false, code: 'CHUNK_LOOP' }
-            say(`区間の移動が同じ場所 (${Math.floor(at.x)}, ${Math.floor(at.z)}) へ ${times} 回戻りました。歩く道では近づけないため、ほかの道を試します（残り ${Math.round(horizontal(at, run.destination))}m）`)
-            if (circle.spent(horizontal(at, run.destination)) && stops()) throw fail('LONG_TRAVEL_NO_PROGRESS')
+            say(`区間の移動が同じ場所 (${Math.floor(at.x)}, ${Math.floor(at.z)}) へ ${times} 回戻りました。歩く道では近づけないため、ほかの道を試します（残り ${endpoint.remaining(run.destination)}m）`)
+            if (circle.spent(horizontal(at, run.destination) + endpoint.radius) && stops()) throw fail('LONG_TRAVEL_NO_PROGRESS')
             break
           }
           moved = true; break
         }
         last = result
+        if (result.recheck) break
         // No route was tested while another owner held input or the planning
         // context was changing. Retain that candidate for the next attempt.
         if (['CHUNK_TRAVEL_DAMAGED', 'CHUNK_TRAVEL_BUSY', 'CHUNK_TRAVEL_CONTEXT_CHANGED'].includes(result.code)) tried.delete(key)
@@ -257,7 +267,7 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
         if (result.code === 'CHUNK_TRAVEL_BUSY' || result.code === 'CHUNK_TRAVEL_CONTEXT_CHANGED') { await timedSleep('backoff', 2000); break }
       }
       // No walk led on: the trip's own way on (dig, stack, bridge, or up from a cave; travel-detour.js) before the pass counts as failed.
-      if (!moved && typeof detour === 'function' && !['CHUNK_TRAVEL_DAMAGED', 'CHUNK_TRAVEL_BUSY', 'CHUNK_TRAVEL_CONTEXT_CHANGED', 'POINT_REPLAN'].includes(last?.code)) {
+      if (!moved && !last?.recheck && typeof detour === 'function' && !['CHUNK_TRAVEL_DAMAGED', 'CHUNK_TRAVEL_BUSY', 'CHUNK_TRAVEL_CONTEXT_CHANGED', 'POINT_REPLAN'].includes(last?.code)) {
         const td = now()
         let went = null
         const from = feetOf(getConfirmedState())
@@ -274,9 +284,9 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
           last ??= went
         }
       }
-      const after = feetOf(getConfirmedState())
+      const mark = progress.read(), after = mark?.exact, remainingAfter = mark?.remaining(run.destination) ?? null
       // One line per pass: times, received positions and the distance left.
-      try { await record?.({ start: new Date(passStart).toISOString(), end: new Date(now()).toISOString(), ms: now() - passStart, via, moved, code: moved ? null : last?.code ?? null, from: fromFeet, to: after ? { x: Math.round(after.x), y: Math.round(after.y), z: Math.round(after.z) } : null, remainingBefore, remainingAfter: after ? Math.round(horizontal(after, run.destination)) : null }) } catch {}
+      try { await record?.({ start: new Date(passStart).toISOString(), end: new Date(now()).toISOString(), ms: now() - passStart, via, moved, code: moved ? null : last?.code ?? null, from: fromFeet, to: mark?.rounded ?? null, remainingBefore, remainingAfter, ...(mark?.radius ? { remainingRadius: mark.radius } : {}) }) } catch {}
       // Damage, combat holding control or a changed connection is not a
       // blocked direction: wait and try again without counting it.
       // A server position correction mid-walk (water) only needs a new plan from
@@ -286,8 +296,8 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
       if (moved) {
         run.legs++; run.failures = 0; run.lastLegAt = new Date(now()).toISOString()
         if (after) try { trail?.step(after) } catch {}
-        run.remaining = after ? Math.round(horizontal(after, run.destination)) : run.remaining
-        run.lastPosition = after ? { x: Math.round(after.x), y: Math.round(after.y), z: Math.round(after.z) } : null
+        run.remaining = remainingAfter
+        run.lastPosition = mark?.rounded ?? null
         if (run.legs % 5 === 1) say(`進行中: 残り ${run.remaining}m・${run.legs}区間目`)
         await persist()
       } else {
@@ -306,7 +316,7 @@ function createLongTravel ({ getState, getConfirmedState = getState, chunkTravel
         await timedSleep('backoff', 1500)
       }
       // Progress guard: the received position must keep getting closer (including vertical climb toward destination.y).
-      const here = after ? Math.round(progressDistance(after, run.destination) / 8) : null
+      const here = mark?.point ? Math.round((progressDistance(mark.point, run.destination) + mark.radius) / 8) : null
       if (here != null && here === stuckAt) { if (++stuckCount >= 12) { if (stops()) throw fail('LONG_TRAVEL_NO_PROGRESS'); say(`${reasons.LONG_TRAVEL_NO_PROGRESS}。${blockedBackoffMs / 1000}秒後にもう一度試します`); stuckCount = 0; await timedSleep('backoff', blockedBackoffMs) } } else { stuckAt = here; stuckCount = 0 }
     }
     throw fail('LONG_TRAVEL_CANCELLED')

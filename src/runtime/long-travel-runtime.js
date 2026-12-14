@@ -185,7 +185,7 @@ function createLongTravelRuntime (rt) {
     return { attempted: true, ok: false, reason: '降りる場所へ歩けません' }
   }
   const RELAY_WINDOW_MS = 120000
-  let lastBeforeLegReconciled = null, relayVisits = null
+  let lastBeforeLegReconciled = null, relayVisits = null, contradicted = null
   // A new raw position or a different trip/life ends the short observation window.
   // These are independently witnessed origins, never arrivals or saved progress.
   const relayScope = st => JSON.stringify([st.profile, st.realm?.id, st.dimension, st.connectionId, st.startedAt,
@@ -212,6 +212,10 @@ function createLongTravelRuntime (rt) {
         try {
           const scope = st && relayScope(st)
           const rec = await rt.reconcilePlanningOrigin()
+          // A positive witness disjoint from the old packet vetoes that packet
+          // for arrival. It does not promote the working pose to a new packet.
+          if (!signal?.aborted && st?.rawServerPositionUpdatedAt != null && st.positionSource === 'client_prediction' &&
+              rec?.workingOk === true && rec.receivedOk === false && rec.apart > 0.61 && scope === relayScope(rt.quarryState())) contradicted = scope
           if (signal && !signal.aborted && st?.rawServerPositionUpdatedAt != null && st.positionSource === 'client_prediction' &&
               rec?.workingOk === true && rec.receivedOk === false && rec.stale === true && rec.working && scope === relayScope(rt.quarryState())) {
             if (relayVisits?.signal !== signal || relayVisits.scope !== scope) relayVisits = { signal, scope, points: [] }
@@ -637,6 +641,8 @@ function createLongTravelRuntime (rt) {
     longTravel = rt.require('./travel/long-travel').createLongTravel({
       getState: rt.quarryState,
       getConfirmedState: rt.raw,
+      generation: () => rt.host.shared.loadoutGeneration,
+      rawContradicted: (state, raw) => contradicted !== null && contradicted === relayScope({ ...state, rawServerPositionUpdatedAt: raw.positionUpdatedAt }),
       // One line per pass (coordinator 2026-11-14: measure distance per hour and where the time goes).
       // Trails of arrived trips, walked again by the next trip between the same places (travel/travel-trail.js).
       trail: rt.require('./travel/travel-trail').createTravelTrail({
