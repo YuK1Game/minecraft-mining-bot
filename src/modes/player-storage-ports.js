@@ -113,17 +113,22 @@ function createStoragePorts ({ operations, getBlock, getFeet, getInventory, rese
     return null
   }
 
-  async function craftAtTable (table, output, times) {
+  async function craftAtTable (table, output, times, check = null) {
+    let withdrawn = false
+    const verify = () => {
+      if (check && !check()) { withdrawn = true; throw new Error('作業台または所持品が変わりました。') }
+    }
     const before = count(output)
     try {
-      await patient(() => operations.interactions.openCraftingTable(table))
+      await patient(() => { verify(); return operations.interactions.openCraftingTable(table) })
+      verify()
       await operations.crafting.craft(output, { times })
       const made = await until(() => count(output) >= before + times, 4000)
       if (!made) refusal = `${output.replace('minecraft:', '')} の作成を持ち物で確認できません`
       return made
     } catch (error) { refusal = String(error?.message ?? error).slice(0, 120); return false } finally {
       close()
-      try { await operations.playerWorkstations?.recoverAt(table) } catch { /* Pending recovery survives interruption. */ }
+      if (!withdrawn) try { await operations.playerWorkstations?.recoverAt(table) } catch { /* Pending recovery survives interruption. */ }
     }
   }
 

@@ -77,11 +77,13 @@ function createDragonSupplies (ctx) {
   const stand = createOpenStand({ getBlock, getFeet: ctx.getFeet, walk: to => ctx.hands.walk(to) })
   const shut = cell => ({ stage: 'station', target: [cell.x, cell.y, cell.z].join(','), code: 'STATION_NOT_OPENED' })
 
-  const nearStation = name => findCells(ctx, b => b.name === full(name) || name === 'furnace' && b.name === 'minecraft:lit_furnace', 8, 3).find(cell => ctx.goal?.spent?.(shut(cell)) !== true)
+  const stations = name => findCells(ctx, b => b.name === full(name) || name === 'furnace' && b.name === 'minecraft:lit_furnace', 8, 3)
+  const available = cell => ctx.goal?.spent?.(shut(cell)) !== true
 
-  async function station (name, { existingOnly = false, fieldCook = false } = {}) {
+  async function station (name, { existingOnly = false, fieldCook = false, alreadyHere = null } = {}) {
     const returning = await mining.beforeSurfaceSupply(ctx)
     if (returning) { trouble = returning.reason; return null }
+    if (alreadyHere) return alreadyHere()
     const saved = ctx.memory?.early
     const previous = name === 'brewing_stand' && saved?.brewingStand
     if (previous && runtime.raw().dimension === 'overworld') {
@@ -103,7 +105,7 @@ function createDragonSupplies (ctx) {
     }
     // A furnace standing nearby is used from where its open click has a line (open-stand.js: the rule of the click
     // itself). One that gave no such place three times is left for another, or for the held one to be put down.
-    const near = nearStation(name)
+    const near = stations(name).find(available)
     // A crafting table too: the house's table seen through no line from where the walk ended gave 「作業台への既知の視線が
     // ありません」 ten times a second (live 2026-11-29 05:24 JST); the open stand puts the Bot where the click has a line.
     if (near && (name === 'furnace' || name === 'crafting_table')) {
@@ -447,9 +449,23 @@ function createDragonSupplies (ctx) {
     const takeStored = require('./dragon-stored-items').takeStored
     // A field kitchen's choice covers its workbench too, not just the final furnace.
     if (fieldCook && (cancelled() || !getInventory())) return pending('食料の所持数を確認します。')
-    const localKit = fieldCook && require('./field-kitchen').localFurnace(ctx, {
-      items: rows(), held, table: name === 'furnace' ? nearStation('crafting_table') : null, reserved, stand
-    })
+    const tables = fieldCook && name === 'furnace' ? stations('crafting_table') : []
+    const first = tables.find(available)
+    const kit = table => require('./field-kitchen').localFurnace(ctx, { items: rows(), held, table, reserved, stand })
+    let localKit = fieldCook && kit(first), alreadyHere = null
+    // A closer bench behind a wall can hide one open from here. Only reuse
+    // an existing one from the same survey; never walk or build on its behalf.
+    if (!localKit && first && tables.length > 1 && !atHome && !ctx.shared.mineFetch) {
+      const { scopeOf } = require('./mining/mine-observed')
+      const owner = scopeOf(ctx)
+      const ready = cell => {
+        if (!owner || cancelled() || owner !== scopeOf(ctx) || !getInventory() || held('furnace') || !available(cell) || reserved(cell)) return false
+        const b = getBlock(cell.x, cell.y, cell.z)
+        return b?.known === true && b.name === 'minecraft:crafting_table' && !b.protected && !b.protectionSource && !b.extra?.length && kit(cell)
+      }
+      const next = tables.slice(0, 4).find(cell => cell !== first && ready(cell))
+      if (next) { localKit = true; alreadyHere = () => ready(next) ? next : null }
+    }
     const nearOnly = fieldCook ? localKit : require('./craft-at-hand').madeFromBag(name, target - held(name), held, { away: runtime.raw()?.dimension === 'overworld' && require('./field-kitchen').away(ctx.getFeet?.(), ctx.shared.playerHouse?.origin) })
     // Wool is kept by colour: the colour one chest can give is asked for (wool-stock.js).
     const stockName = name === 'wool' ? require('./wool-stock').woolColour(ctx.shared, ctx.getFeet?.(), target, rows()) ?? name : name
@@ -618,6 +634,7 @@ function createDragonSupplies (ctx) {
         if (!fuelResult.done && fuelResult.result) return fuelResult
       }
     } else if (recipe) {
+      if (alreadyHere && !alreadyHere()) return pending('作業台と持ち物を再確認します。')
       const times = atHome ? target - held(name) : 1
       const missing = Object.entries(recipe).find(([part, need]) => held(part) < need * times)
       if (missing) {
@@ -639,7 +656,8 @@ function createDragonSupplies (ctx) {
       else {
         const homeTable = atHome ? await homeIron.homeStation(ctx, 'table') : null
         if (homeTable && !homeTable.at) return homeTable
-        let table = homeTable?.at ?? await station('crafting_table', { fieldCook: localKit })
+        let table = homeTable?.at ?? await station('crafting_table', { fieldCook: localKit, alreadyHere })
+        if (alreadyHere && !table) return pending('作業台と持ち物を再確認します。')
         // No table could be put down here: within the house's yard the house's table is used (station-yard.js homeTable).
         if (!table && !atHome && !cancelled()) {
           const yard = await require('./station-yard').homeTable(ctx)
@@ -647,11 +665,14 @@ function createDragonSupplies (ctx) {
           table = yard?.at ?? null
         }
         if (table && !cancelled()) {
+          const check = fieldCook && name === 'furnace'
+            ? () => !cancelled() && !!getInventory() && held('cobblestone') >= recipe.cobblestone && (!alreadyHere || !!alreadyHere())
+            : null
           // Equipment is unstackable, so each copy needs its own received slot.
           for (let index = 0; index < times && !cancelled(); index++) {
             // Why the table craft gave nothing goes into the step's text (it stood silent at the house's table for minutes:
             // live 2026-11-29 05:19-05:22 JST, 「iron_pickaxe を準備しています（0/1）」 with 3 ingots and 8 sticks).
-            if (!await bench.craftAtTable(table, full(name), 1)) { trouble = '作業台: ' + (bench.refusal?.() ?? '作成できません'); { const said = `${name}:${table.x},${table.y},${table.z}:${bench.refusal?.() ?? ''}`; if (ctx.shared.dragonTableSaid !== said) { ctx.shared.dragonTableSaid = said; ctx.log?.(`プレイヤーモード: ${name} を作業台 (${table.x}, ${table.y}, ${table.z}) で作れません（${bench.refusal?.() ?? '?'}）`) } }; await require('./craft-slot-relief').relieveFullBag(ctx, bench.refusal?.()); break }
+            if (!await bench.craftAtTable(table, full(name), 1, check)) { trouble = '作業台: ' + (bench.refusal?.() ?? '作成できません'); { const said = `${name}:${table.x},${table.y},${table.z}:${bench.refusal?.() ?? ''}`; if (ctx.shared.dragonTableSaid !== said) { ctx.shared.dragonTableSaid = said; ctx.log?.(`プレイヤーモード: ${name} を作業台 (${table.x}, ${table.y}, ${table.z}) で作れません（${bench.refusal?.() ?? '?'}）`) } }; await require('./craft-slot-relief').relieveFullBag(ctx, bench.refusal?.()); break }
           }
         }
       }
