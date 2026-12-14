@@ -18,6 +18,7 @@ const { upperSlab } = require('../modes/low-block')
 const WATER_NAME = /water/
 
 const REACH = 5.5
+const MAX_EXIT_REACH = 6
 const DEPTH = 8
 
 // The column whose water the body is in: its own (water at the feet or one
@@ -61,13 +62,22 @@ function surface (getBlock, feet, depth = DEPTH) {
   return null
 }
 
-// Standing cells beside the water, nearest first.
-function ledges (getBlock, feet, { reach = REACH } = {}) {
+// The exit tape aims at the centre of an integer cell. A bobbing swimmer
+// may already be too high to step down to a nearby bank.
+function withinExitRange (feet, top, cell) {
+  return Math.hypot(cell.x + 0.5 - feet.x, cell.z + 0.5 - feet.z) <= MAX_EXIT_REACH &&
+    cell.y - Math.max(feet.y, top) <= 1.6 && cell.y - feet.y >= -0.6
+}
+
+// Put geometrically plausible exits before other received banks so that
+// impossible ones cannot fill the bounded player and relay previews. Retain
+// the others in order: the tape still checks its own up-to-date origin.
+function ledges (getBlock, feet, { reach = REACH, toward = null } = {}) {
   const top = surface(getBlock, feet)
   if (top === null) return []
   const own = wetColumn(getBlock, feet).own
   const fx = Math.floor(feet.x), fy = Math.floor(feet.y + 0.2), fz = Math.floor(feet.z)
-  const span = Math.ceil(reach - 0.5), out = []
+  const span = Math.ceil(reach - 0.5), out = [], later = []
   for (let dx = -span; dx <= span; dx++) {
     for (let dz = -span; dz <= span; dz++) {
       // The own cell is a ledge only for a body that reaches into water from a dry cell.
@@ -77,11 +87,14 @@ function ledges (getBlock, feet, { reach = REACH } = {}) {
         const floor = getBlock(x, y - 1, z), body = getBlock(x, y, z), head = getBlock(x, y + 1, z)
         if (floor?.known !== true || floor.boundingBox !== 'block' || water(floor)) continue
         if ([body, head].some(cell => cell?.known !== true || cell.boundingBox !== 'empty' || water(cell) || /lava/.test(cell.name ?? ''))) continue
-        out.push({ x: x + 0.5, y, z: z + 0.5 })
+        const list = withinExitRange(feet, top, { x, y, z }) ? out : later
+        list.push({ x: x + 0.5, y, z: z + 0.5 })
       }
     }
   }
-  return out.sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z))
+  const order = (a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z) ||
+    (toward ? Math.hypot(toward.x - a.x, toward.z - a.z) - Math.hypot(toward.x - b.x, toward.z - b.z) : 0)
+  return out.sort(order).concat(later.sort(order))
 }
 
 // A missing cell is not evidence of a dry landing. All cells intersecting
@@ -101,4 +114,4 @@ function observedDryStand (getBlock, feet) {
   return true
 }
 
-module.exports = { observedDryStand, wetColumn, surface, ledges, REACH, DEPTH }
+module.exports = { observedDryStand, wetColumn, surface, ledges, withinExitRange, REACH, DEPTH }

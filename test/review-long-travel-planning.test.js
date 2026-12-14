@@ -262,3 +262,88 @@ test('the relay has one deadline and resumes local candidates rather than repeat
   assert.equal(plans, 1)
   assert.equal(f.queued.length, 0)
 })
+// Narrow water channel at y=63. While the body bobs 0.7 above that
+// surface, nearer low ground beyond the banks is too far down for an exit.
+// There is one open end four cells east. No network input is sent.
+const swimmer = { x: 0.5, y: 63.7, z: 0.5 }
+const landing = { x: 4.5, y: 64, z: 0.5 }
+function channel (x, y, z) {
+  const water = x >= 0 && x < 4 && z === 0
+  const wall = !water && x >= -1 && x < 4 && Math.abs(z) <= 1
+  const floor = wall ? 66 : x >= 4 ? 64 : 63
+  const name = water && y === 63 ? 'water' : y < floor ? 'stone' : 'air'
+  return { known: true, name: 'minecraft:' + name, boundingBox: name === 'stone' ? 'block' : 'empty', properties: name === 'water' ? { liquid_depth: 0 } : {}, extra: [] }
+}
+
+function swimmerExit (getBlock) {
+  const { createPlayerWater } = require('../src/modes/player-water')
+  const { planWaterExit } = require('../src/movement/water-exit')
+  const physics = createPhysics({ world: { getBlock }, allowWater: true })
+  const from = physics.fromServer({ position: { ...swimmer, y: swimmer.y + 1.62 }, gameMode: 'survival' })
+  Object.assign(from, { isInWater: true, onGround: false, velocity: { x: 0, y: 0, z: 0 } })
+  let feet = swimmer
+  const calls = []
+  const water = createPlayerWater({
+    getMode: () => 'player', shared: { playerWanted: true }, agent: {}, moving: () => false, sleep: async () => {},
+    getBlock, getPosition: () => feet, getConfirmedPosition: () => swimmer,
+    start (target) {
+      const route = planWaterExit({ physics, initial: from, target })
+      calls.push({ target, ready: route.ready })
+      if (!route.ready) throw new Error(route.reason)
+      feet = route.exitFrames.at(-1).state.position
+    }
+  })
+  return { calls, exit: () => water.exit() }
+}
+
+test('a viable bank reaches the eight player attempts without confirming a predicted landing', async () => {
+  const f = swimmerExit(channel)
+  const out = await f.exit()
+  assert.deepEqual(f.calls, [{ target: landing, ready: true }])
+  assert.deepEqual(out, { ok: false, reason: 'DRY_POSITION_UNCONFIRMED' })
+})
+
+test('a viable bank reaches the twelve relay previews before ordinary route fallback', async () => {
+  const f = runtimeScene({ revision: () => 1, getBlock: channel }, { position: { ...swimmer, y: swimmer.y + 1.62 } })
+  const point = await f.ports.findPoint(f.feet(), { x: 40, z: 0.5 })
+  assert.deepEqual(point, { ...landing, waterExit: true })
+  assert.deepEqual(f.calls, [{ target: landing, waterExit: true }])
+  assert.deepEqual(f.queued, [])
+})
+
+test('without a received bank neither budget expands, nor does a low candidate become passable', async () => {
+  const getBlock = (x, y, z) => x >= 4 ? { known: false } : channel(x, y, z)
+  const player = swimmerExit(getBlock)
+  const out = await player.exit()
+  assert.equal(out.ok, false)
+  assert.match(out.reason, /within six blocks/)
+  assert.equal(player.calls.length, 8)
+  assert.ok(player.calls.every(call => !call.ready && call.target.y === 63))
+  const f = runtimeScene({ revision: () => 1, getBlock }, { position: { ...swimmer, y: swimmer.y + 1.62 } })
+  const point = await f.ports.findPoint(f.feet(), { x: 40, z: 0.5 })
+  assert.notEqual(point?.waterExit, true)
+  assert.equal(f.calls.filter(call => call.waterExit).length, 12)
+  assert.deepEqual(f.queued, [])
+})
+test('shore ranking retains the exact horizontal, ascent and descent limits of the tape', () => {
+  const { withinExitRange } = require('../src/movement/water-ledges')
+  const origin = { x: 0.5, y: 0, z: 0.5 }
+  // The tape measures from the actual feet to the centre of an integer cell.
+  const target = { x: 6, y: 0, z: 0 }
+  assert.ok(withinExitRange(origin, 0, target))
+  assert.ok(!withinExitRange({ ...origin, x: 0.499 }, 0, target))
+  assert.ok(withinExitRange({ ...origin, y: 0.6 }, 0, target))
+  assert.ok(!withinExitRange({ ...origin, y: 0.601 }, 0, target))
+  assert.ok(withinExitRange({ ...origin, y: 0.4 }, 0, { ...target, y: 2 }))
+  assert.ok(!withinExitRange({ ...origin, y: 0.399 }, 0, { ...target, y: 2 }))
+  assert.ok(withinExitRange(origin, 5, { ...target, y: 6 }), 'sunken: ascent starts at the surface')
+})
+
+test('equal-distance banks retain the relay direction tie-break but the player keeps its stable order', () => {
+  const { ledges } = require('../src/movement/water-ledges')
+  const both = (x, y, z) => channel(Math.abs(x), y, z)
+  const west = { x: -3.5, y: 64, z: 0.5 }
+  assert.deepEqual(ledges(both, swimmer)[0], west)
+  assert.deepEqual(ledges(both, swimmer, { toward: { x: 40, z: 0.5 } })[0], landing)
+  assert.deepEqual(ledges(both, swimmer, { toward: { x: -40, z: 0.5 } })[0], west)
+})

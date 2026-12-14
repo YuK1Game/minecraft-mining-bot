@@ -13,6 +13,7 @@
 
 const swim = require('./water-swim')
 const corner = require('./water-corner')
+const { withinExitRange } = require('./water-ledges')
 
 const copy = value => structuredClone(value)
 const cloneState = state => ({ ...state, position: { ...state.position }, velocity: { ...state.velocity }, ...(state.controls ? { controls: { ...state.controls } } : {}) })
@@ -21,7 +22,6 @@ const point = value => ({ x: value.x, y: value.y, z: value.z })
 // adjacent ledge existed; the tape may swim up to six blocks toward a ledge.
 const MAX_TICKS = 120
 const VIA_TICKS = 200
-const MAX_REACH = 6
 const MAX_DEPTH = 8
 const HAZARD = /lava|fire|magma|cactus|campfire|powder_snow|cobweb|wither_rose|dripstone/
 
@@ -55,8 +55,7 @@ function * planWaterExitSteps ({ physics, initial, target, control = null }) {
   let top = Math.floor(feet.y + 1e-6)
   if (!column(top)) top -= 1
   for (let i = 0; i < MAX_DEPTH && column(top + 1); i++) top += 1
-  const from = Math.max(feet.y, top)
-  if (Math.hypot(cell.x + 0.5 - feet.x, cell.z + 0.5 - feet.z) > MAX_REACH || cell.y - from > 1.6 || cell.y - feet.y < -0.6) return empty('Water exit reaches only a ledge within six blocks, at most one block up')
+  if (!withinExitRange(feet, top, cell)) return empty('Water exit reaches only a ledge within six blocks, at most one block up')
   if (!ledgeCellsKnown(physics, cell)) return empty('Water exit ledge, its floor and head room must be received and passable')
   const centre = { x: cell.x + 0.5, z: cell.z + 0.5 }
   const straight = Math.atan2(-(centre.x - feet.x), centre.z - feet.z) * 180 / Math.PI

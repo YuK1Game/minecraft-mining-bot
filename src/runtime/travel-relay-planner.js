@@ -105,9 +105,8 @@ async function findTravelPoint (rt, { travelDangerZones, travelClock, inDangerZo
     if (holdsWater(cellAt(fx, fy, fz)) || holdsWater(cellAt(fx, fy - 1, fz))) {
       // Within five blocks (live 20:00: open water, shore three blocks away),
       // from the water surface above a sunken body (movement/water-ledges.js);
-      // nearest first, then toward the destination.
-      const ledges = rt.require('./movement/water-ledges').ledges(cellAt, feet)
-      ledges.sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z) || Math.hypot(destination.x - a.x, destination.z - a.z) - Math.hypot(destination.x - b.x, destination.z - b.z))
+      // in range first, then nearest and toward the destination.
+      const ledges = rt.require('./movement/water-ledges').ledges(cellAt, feet, { toward: destination })
       ledges.splice(12)
       for (const l of ledges) if ((await preview(l, { ...opts, maxDistance: 8, waterExit: true }))?.ready === true) return { ...l, waterExit: true }
     }
