@@ -52,8 +52,20 @@ function cellRest (shared, dimension = 'overworld', { now = Date.now, getBlock =
     if (keys.length > LIMIT) delete held[keys.find(other => other !== key)]
     return false
   }
+  // A provisional miss(cell, 0, 0) for a trip that can be refused at the bank.
+  function reserveMiss (cell) {
+    const key = keyOf(cell)
+    if (memory.out(key)) return null
+    const partial = held[key]
+    delete held[key]
+    const release = memory.reserve(key, cell)
+    return () => {
+      if (shared.dragonCellTries !== held || held[key] || !release()) return
+      if (partial && now() - partial.at < REST_MS && Object.keys(held).length < LIMIT) held[key] = partial
+    }
+  }
   const reconsider = cell => { delete held[keyOf(cell)]; memory.clear(keyOf(cell)) }
-  return { resting, miss, reconsider }
+  return { resting, miss, reserveMiss, reconsider }
 }
 
 module.exports = { cellRest, REST_MS, MAX_REST_MS, TRIES }

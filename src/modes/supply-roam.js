@@ -42,6 +42,11 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
   // clearing. Keep a fixed centre for the next trips and expand after a turn.
   const here = { x: Math.floor(feet.x), z: Math.floor(feet.z) }
   const wood = resource === 'log'
+  const refused = error => {
+    ctx.log?.(`プレイヤーモード: ${resource} を探す長距離移動を始められません（${String(error?.message ?? error).slice(0, 80)}）`)
+    // Handled for this turn, not a reached point: don't follow a wet refusal with a short walk.
+    return wood && error?.code === 'WATER_EXIT_FAILED'
+  }
   let receivedSource = findWood ? await findWood() : null
   if (ctx.cancelled()) return false
   // A log that hangs on a branch (air or leaves under it, no trunk down to the ground) is not walked or stacked to
@@ -66,7 +71,10 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
     step['log:houseTriedAt'] = now()
     const home = { x: origin0.x + 3, z: origin0.z + 3 }
     ctx.log?.(`プレイヤーモード: 家のまわりに植えた木を伐りに戻ります（目的地 (${home.x}, ${home.z})）`)
-    try { await ctx.travelTo({ destination: home }, { aborted: ctx.cancelled, until: inView }); return true } catch { /* the ordinary legs below */ }
+    try { await ctx.travelTo({ destination: home }, { aborted: ctx.cancelled, until: inView }); return true } catch (error) {
+      if (error?.code === 'WATER_EXIT_FAILED') return refused(error)
+      // Other failures can still use the ordinary legs below.
+    }
   }
   // A material already in view when the trip starts is one the gathering here could not take (protected, out of reach):
   // that view does not end the trip, or it ends before its first leg, every time. Live 2026-12-07 10:33-10:35 JST at the
@@ -105,8 +113,12 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
     if (!ctx.cancelled() && result?.phase === 'arrived' && result.ended === 'finished') step[targetKey] = destination
     return true
   } catch (error) {
-    ctx.log?.(`プレイヤーモード: ${resource} を探す長距離移動を始められません（${String(error?.message ?? error).slice(0, 80)}）`)
-    return false
+    const wet = refused(error)
+    if (wet && !ctx.cancelled()) {
+      if (receivedSource) receivedSource.release?.()
+      else if (step[originKey] === origin && step[turnKey] === turn + 1) step[turnKey] = turn
+    }
+    return wet
   }
 }
 

@@ -111,8 +111,8 @@ async function receivedWoodDestination (ctx, feet) {
   }
   if (!destination || ctx.cancelled()) return null
   // Give other trees and the ordinary search a turn if this route fails.
-  approached.miss(destination, 0, 0)
-  return { x: destination.x, y: at, z: destination.z }
+  const release = approached.reserveMiss(destination)
+  return { x: destination.x, y: at, z: destination.z, release }
 }
 
 // The dig-and-stack road to a received tree the long trip cannot bring nearer (supply-roam.js): to within sight of

@@ -46,7 +46,8 @@ function changed (before, now) {
 function targetMemory (shared, slot, { getBlock = null, now = Date.now, stuck = true } = {}) {
   const held = shared[slot] ??= {}
   // A failure of `key` (any string; `pos` the block the target stands at). Returns the record.
-  function fail (key, pos = null) {
+  const fail = (key, pos = null) => record(key, pos)
+  function record (key, pos, onEvict) {
     const t = now()
     const seen = held[key] ??= { fails: 0 }
     seen.fails++
@@ -57,9 +58,25 @@ function targetMemory (shared, slot, { getBlock = null, now = Date.now, stuck = 
     const keys = Object.keys(held)
     if (keys.length > LIMIT) {
       const oldest = keys.filter(other => other !== key).sort((a, b) => (held[a].at ?? 0) - (held[b].at ?? 0))[0]
+      onEvict?.(oldest, held[oldest])
       delete held[oldest]
     }
     return seen
+  }
+  // Record at selection, while the original terrain is still available. A
+  // rejected start can release this exact attempt, never a later write.
+  function reserve (key, pos) {
+    const before = held[key] && { ...held[key] }
+    let displaced
+    const note = record(key, pos, (id, entry) => { displaced = { id, entry } })
+    const { fails, at, pos: where } = note
+    return () => {
+      if (shared[slot] !== held || held[key] !== note || note.fails !== fails || note.at !== at || note.pos !== where) return false
+      if (before) held[key] = before
+      else delete held[key]
+      if (displaced && !held[displaced.id] && Object.keys(held).length < LIMIT) held[displaced.id] = displaced.entry
+      return true
+    }
   }
   // True while `key` is not to be tried.
   function out (key) {
@@ -78,7 +95,7 @@ function targetMemory (shared, slot, { getBlock = null, now = Date.now, stuck = 
   }
   const clear = key => { delete held[key] }
   const fails = key => held[key]?.fails ?? 0
-  return { fail, out, clear, fails }
+  return { fail, reserve, out, clear, fails }
 }
 
 module.exports = { targetMemory, signature, changed, keyOf, RESTS, STUCK, LONG_MS, RADIUS }
