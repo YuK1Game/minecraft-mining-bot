@@ -18,6 +18,7 @@
 const { randomUUID } = require('node:crypto')
 const { setTimeout: delay } = require('node:timers/promises')
 const { createTripCircle } = require('./trip-circle')
+const { chunkErrorCode } = require('./chunk-travel-errors')
 const { createTripProgress, feetOf } = require('./trip-progress')
 const REPLANS = 3
 const copy = value => structuredClone(value)
@@ -86,7 +87,14 @@ function createLongTravel ({ getState, getConfirmedState = getState, generation,
     if (s.phase === 'arrived' && s.serverConfirmed === true) {
       return progress.accept(start, operation?.operationId, area, s)
     }
-    return { ok: false, code: s.error?.code ?? s.phase ?? 'CHUNK_TRAVEL_FAILED', message: s.error?.message ?? null }
+    // Record the mapped wait reason only for this completed operation. Never
+    // copy free-form detail or a newer operation's result into a previous leg.
+    const causeCode = s.error?.causeCode
+    const ownWait = s.phase === 'failed' && s.error?.code === 'CHUNK_TRAVEL_BUSY' &&
+      typeof operation?.operationId === 'string' && operation.operationId && operation.operationId === s.operationId &&
+      typeof causeCode === 'string' && causeCode !== 'CHUNK_TRAVEL_BUSY' && chunkErrorCode({ code: causeCode }) === 'CHUNK_TRAVEL_BUSY'
+    return { ok: false, code: s.error?.code ?? s.phase ?? 'CHUNK_TRAVEL_FAILED', message: s.error?.message ?? null,
+      ...(ownWait ? { causeCode } : {}) }
   }
   // Where the time goes (coordinator 2026-11-14): every pass is split into
   // waiting / hold (night, food) / plan / walk / walk_fail / chunk / chunk_fail /
@@ -286,7 +294,7 @@ function createLongTravel ({ getState, getConfirmedState = getState, generation,
       }
       const mark = progress.read(), after = mark?.exact, remainingAfter = mark?.remaining(run.destination) ?? null
       // One line per pass: times, received positions and the distance left.
-      try { await record?.({ start: new Date(passStart).toISOString(), end: new Date(now()).toISOString(), ms: now() - passStart, via, moved, code: moved ? null : last?.code ?? null, from: fromFeet, to: mark?.rounded ?? null, remainingBefore, remainingAfter, ...(mark?.radius ? { remainingRadius: mark.radius } : {}) }) } catch {}
+      try { await record?.({ start: new Date(passStart).toISOString(), end: new Date(now()).toISOString(), ms: now() - passStart, via, moved, code: moved ? null : last?.code ?? null, ...(via === 'chunk' && !moved && last?.causeCode ? { causeCode: last.causeCode } : {}), from: fromFeet, to: mark?.rounded ?? null, remainingBefore, remainingAfter, ...(mark?.radius ? { remainingRadius: mark.radius } : {}) }) } catch {}
       // Damage, combat holding control or a changed connection is not a
       // blocked direction: wait and try again without counting it.
       // A server position correction mid-walk (water) only needs a new plan from
