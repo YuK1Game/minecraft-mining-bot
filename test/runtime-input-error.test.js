@@ -82,3 +82,33 @@ test('idle secondary-layer diagnostics preserve the original error and consume i
   f.handler(error)
   assert.equal(f.context.host.shared.lastInputFailure.idlePreparationStage, undefined)
 })
+
+test('real input provider wrapping retains the idle diagnostic cause without queueing', () => {
+  const { createInput } = require('../src/movement/input')
+  for (const [message, stage] of [
+    ['Waterlogged/secondary collision layers are unsupported', 'seed'],
+    ['Unknown terrain: secondary collision layer not received', undefined],
+    ['Unrelated fixture error', undefined]
+  ]) {
+    const f = fixture('idle', 'idle', null)
+    const error = new Error(message)
+    const queued = [], observed = []
+    const raw = { phase: 'spawned', health: 20, position: { x: 0.5, y: 66.62, z: 0.5 }, rotation: { yaw: 0, pitch: 0 } }
+    const stream = createInput({
+      client: { queue: (...args) => queued.push(args) },
+      getState: () => raw, version: '1.26.60', clock: () => 0, startGameReceivedAt: 0,
+      startGame: { current_tick: 1000n, player_gamemode: 'survival', server_authoritative_block_breaking: true },
+      frameProvider: () => f.idlePreparation('seed', () => { throw error }),
+      onError: wrapped => { observed.push(wrapped); f.handler(wrapped) }
+    })
+    assert.throws(() => stream.start(), wrapped => wrapped !== error && wrapped.cause === error && wrapped.message === message && wrapped.frameProviderFailure === true)
+    assert.equal(observed.length, 1)
+    assert.equal(Object.prototype.propertyIsEnumerable.call(observed[0], 'cause'), false)
+    assert.deepEqual(queued, [])
+    assert.equal(stream.stats().sent, 0)
+    const detail = f.context.host.shared.lastInputFailure
+    assert.equal(detail.idlePreparationStage, stage)
+    assert.equal(detail.error, message)
+    assert.equal(Object.hasOwn(detail, 'cause'), false)
+  }
+})
