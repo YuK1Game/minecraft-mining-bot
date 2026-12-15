@@ -191,7 +191,7 @@ function createInput ({ client, getState, version, startGame, startGameReceivedA
         if (physical?.onGround === true || physical?.isCollidedVertically === true) flags.add('vertical_collision')
         if (physical?.isCollidedHorizontally === true) flags.add('horizontal_collision')
       } catch (error) {
-        const failure = new Error(error?.message ?? String(error))
+        const failure = new Error(error?.message ?? String(error), { cause: error })
         failure.frameProviderFailure = true
         throw failure
       }
