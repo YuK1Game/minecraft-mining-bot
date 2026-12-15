@@ -934,11 +934,18 @@ function buildRuntime (host, initialization) {
     inputStream?.stop()
     inputOwner = 'none'
   }
+  const idlePreparationErrors = new WeakMap()
+  function idlePreparation (stage, read) {
+    try { return read() } catch (error) {
+      if (inputOwner === 'idle' && error && typeof error === 'object' && error.message === 'Waterlogged/secondary collision layers are unsupported') idlePreparationErrors.set(error, stage)
+      throw error
+    }
+  }
   function neutralFrame ({ state, rotation }) {
     const previous = idlePhysicsState && idlePhysics.toServerPosition(idlePhysicsState)
     const drift = previous ? Math.hypot(previous.x - state.position.x, previous.y - state.position.y, previous.z - state.position.z) : Infinity
     const serverStamp = state.rawServerPositionUpdatedAt ?? state.positionUpdatedAt
-    if (!idlePhysicsState || drift > 0.025 || idleStamp !== serverStamp) idlePhysicsState = idlePhysics.fromServer(state)
+    if (!idlePhysicsState || drift > 0.025 || idleStamp !== serverStamp) idlePhysicsState = idlePreparation('seed', () => idlePhysics.fromServer(state))
     idleStamp = serverStamp
     // An idle model may retain a tiny wall penetration from replaying an
     // input at float32 contact. Repair only the wall normal witnessed by the
@@ -964,7 +971,7 @@ function buildRuntime (host, initialization) {
         }
       } catch { /* A failed model proof cannot alter a received observation. */ }
     }
-    const surface = idlePhysics.waterSurface(idlePhysicsState.position)
+    const surface = idlePreparation('surface', () => idlePhysics.waterSurface(idlePhysicsState.position))
     // A player standing on the edge of a bank can have water below part of
     // the footprint. A nearby surface alone is not water contact: jumping
     // from that dry edge repeatedly destabilizes recovery and safety checks.
@@ -972,7 +979,7 @@ function buildRuntime (host, initialization) {
     // Native water contact remains valid when the submerged feet touch bottom;
     // waterSurface intentionally rejects a head that is still underwater.
     const floating = idlePhysicsState.isInWater || !!feetInSurfaceWater
-    const { controls, inputFlags } = require('./movement/idle-ladder-hold').idleFrameControls(idlePhysicsState, host.world, floating)
+    const { controls, inputFlags } = idlePreparation('controls', () => require('./movement/idle-ladder-hold').idleFrameControls(idlePhysicsState, host.world, floating))
     try { idlePhysicsState = idlePhysics.step({ ...idlePhysicsState, yaw: rotation.yaw, pitch: rotation.pitch }, controls) } catch (error) {
       idlePhysicsState = null
       return require('./runtime/idle-frame-fallback').stationaryFrame({ state, error, shared: host.shared, log: line => host.log(line, { level: 'WARN', category: 'movement' }) })
@@ -1963,7 +1970,11 @@ function buildRuntime (host, initialization) {
       if (!currentGeneration()) return
       const at = Date.now(), owner = inputOwner, cursor = generationHistory.snapshot().cursor
       const observed = raw(), mine = mining.snapshot()
+      const original = error?.frameProviderFailure === true ? error.cause : error
+      const idlePreparationStage = owner === 'idle' ? idlePreparationErrors.get(original) : undefined
+      if (idlePreparationStage) idlePreparationErrors.delete(original)
       host.shared.lastInputFailure = {
+        ...(idlePreparationStage ? { idlePreparationStage } : {}),
         at: new Date(at).toISOString(), error: String(error.message ?? error).slice(0, 240), owner,
         cursorTick: cursor?.tick == null ? null : String(cursor.tick).slice(0, 24), cursorAgeMs: Number.isFinite(cursor?.queuedAt) ? at - cursor.queuedAt : null,
         rawPhase: observed.phase ?? null, dead: observed.dead === true, spawnPending: observed.spawnPending === true,

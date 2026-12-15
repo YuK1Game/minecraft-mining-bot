@@ -3,6 +3,8 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
+const { createRequire } = require('node:module')
+const runtimeRequire = createRequire(path.resolve(__dirname, '../src/runtime.js'))
 const { createPhysics } = require('../src/movement/physics')
 const { createInput } = require('../src/movement/input')
 const { createSerializer, createDeserializer } = require('bedrock-protocol/src/transforms/serializer')
@@ -26,11 +28,14 @@ function harness ({ legacy = false, dry = false, mutate } = {}) {
   const host = { setPrediction: prediction => { commits++; state.position = copy(prediction.position); state.predicted = copy(prediction); state.positionSource = 'client_prediction'; state.positionUpdatedAt = 'hypothetical-prediction-' + commits } }
   let code = source()
   if (legacy) code = code.replace(NEW, OLD)
-  const start = code.indexOf('  function neutralFrame ('), end = code.indexOf('  function maintainIdle ()', start)
-  assert.ok(start >= 0 && end > start)
+  const frameStart = code.indexOf('  function neutralFrame (')
+  const diagnosticStart = code.indexOf('  const idlePreparationErrors = new WeakMap()')
+  const start = diagnosticStart >= 0 ? diagnosticStart : frameStart
+  const end = code.indexOf('  function maintainIdle ()', frameStart)
+  assert.ok(frameStart >= start && start >= 0 && end > frameStart)
   // This executes the real Runtime neutralFrame and real Physics. The idle
   // contact-repair branch is unrelated; no task/input owner is acquired here.
-  const frame = Function('idlePhysics', 'host', 'publishControlPrediction', `let idlePhysicsState = null, idleStamp = null; const inputOwner = 'none'; ${code.slice(start, end)}; return neutralFrame`)(physics, host, (prediction, source) => host.setPrediction(prediction, source))
+  const frame = Function('require', 'idlePhysics', 'host', 'publishControlPrediction', `let idlePhysicsState = null, idleStamp = null; const inputOwner = 'none'; ${code.slice(start, end)}; return neutralFrame`)(runtimeRequire, physics, host, (prediction, source) => host.setPrediction(prediction, source))
   function next () { const value = frame({ state, rotation: state.rotation }); value.commitPrediction(); return value }
   return { physics, world, rows, state, frame, next, commits: () => commits }
 }
