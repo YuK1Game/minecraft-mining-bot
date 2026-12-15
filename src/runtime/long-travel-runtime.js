@@ -743,6 +743,14 @@ function createLongTravelRuntime (rt) {
     if (rt.chunkTravel) return rt.chunkTravel
     let planner = null
     let lastReconciled = null
+    const secondaryLayerPhases = new Set()
+    function noteSecondaryLayer (phase, error) {
+      try {
+        if (error?.message !== 'Waterlogged/secondary collision layers are unsupported' || secondaryLayerPhases.has(phase)) return
+        secondaryLayerPhases.add(phase)
+        rt.host.log(`チャンク経路の副衝突層診断: ${phase}`, { level: 'DEBUG', category: 'movement' })
+      } catch { /* Diagnostics must not alter planning or its error. */ }
+    }
     rt.chunkTravel = rt.createChunkTravel({ getState: rt.quarryState, getBlock: (x, y, z) => rt.host.world.getBlock(x, y, z),
       getMovement: () => rt.require('./travel/chunk-travel-errors').movementStatus(rt.movement?.snapshot(), rt.chunkMoveLease?.guardFailure),
       generation: () => rt.host.shared.loadoutGeneration, jobIdentity: rt.chunkMoveJobIdentity, log: message => rt.host.log(message),
@@ -764,8 +772,17 @@ function createLongTravelRuntime (rt) {
           const rec = await rt.reconcilePlanningOrigin()
           lastReconciled = rec?.workingOk === true && key ? { key, at: Date.now() } : null
         }
-        const origin = rt.require('./movement/move-origin').planningOrigin({ fromServer: state => planner.physics.fromServer(state), getState: rt.quarryState, discardPrediction: rt.discardWorkingPrediction })
-        return planner.planAsync(origin, target, { ...options, maxDistance: 48, maxExpanded: 5000 })
+        let phase = 'origin'
+        try {
+          const origin = rt.require('./movement/move-origin').planningOrigin({ fromServer: state => planner.physics.fromServer(state), getState: rt.quarryState, discardPrediction: rt.discardWorkingPrediction })
+          phase = 'search'
+          const result = planner.planAsync(origin, target, { ...options, maxDistance: 48, maxExpanded: 5000 })
+          void result.then(undefined, error => noteSecondaryLayer('search', error))
+          return result
+        } catch (error) {
+          noteSecondaryLayer(phase, error)
+          throw error
+        }
       },
       previewMove: (target, options) => {
         rt.verifyChunkMoveLease(rt.chunkMoveLease?.id)
