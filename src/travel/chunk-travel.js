@@ -6,6 +6,7 @@ const { observedScope } = require('../movement/server-position-verifier')
 const { normalizeChunkArea, areaContainsFeet } = require('../common/chunk-area')
 const { plainAir, passableSiteBody, supportIssue } = require('../quarry/storage/storage-site-terrain')
 const { chunkErrorCode, planningFailure } = require('./chunk-travel-errors')
+const { createChunkFailureLogFilter } = require('./chunk-failure-log-filter')
 const copy = value => structuredClone(value)
 const finite = p => p && ['x', 'y', 'z'].every(axis => Number.isFinite(p[axis]) && Math.abs(p[axis]) < 30000000)
 const feetOf = state => finite(state?.position) ? { x: state.position.x, y: state.position.y - 1.62, z: state.position.z } : null
@@ -49,6 +50,7 @@ function createChunkTravel ({ getState, getBlock, getMovement, planRoute, previe
   if (routePointAllowed !== null && typeof routePointAllowed !== 'function' || typeof planningOptions !== 'function') throw TypeError('Chunk travel needs synchronous terrain and planning policies')
   if (!Number.isFinite(maxDistance) || maxDistance <= 0 || maxDistance > 48 || !Number.isFinite(maxTravelDistance) || maxTravelDistance <= 0 || maxTravelDistance > 128 || !Number.isInteger(maxLegs) || maxLegs < 1 || maxLegs > 32 || !Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 180000 || !Number.isFinite(legTimeoutMs) || legTimeoutMs < 1 || legTimeoutMs > timeoutMs || !Number.isFinite(pollMs) || pollMs < 1 || pollMs > 1000) throw TypeError('Chunk travel bounds must be finite')
   let task = null, owner = null, active = null
+  const keepFailureLog = createChunkFailureLogFilter()
   const read = p => getBlock(p.x, p.y, p.z)
   const pathBody = block => passableSiteBody(block) || block?.known === true && block.name === 'minecraft:wildflowers' && block.boundingBox === 'empty' && !block.extra?.length
   function dryStand (p, bodyAllowed = plainAir) {
@@ -326,13 +328,14 @@ function createChunkTravel ({ getState, getBlock, getMovement, planRoute, previe
   // The reason goes to the Bot log so a failed move can be diagnosed afterwards.
   function report (run, cause) {
     try {
-      const a = active, feet = feetOf(getState()), failure = a.movementFailure, short = a.shortRouteFailure, plan = a.planningFailure
+      const a = active, state = getState(), feet = feetOf(state), failure = a.movementFailure, short = a.shortRouteFailure, plan = a.planningFailure
       const detail = typeof cause?.message === 'string' && cause.message !== cause.code ? cause.message.replace(/\s+/g, ' ').slice(0, 160) : ''
       const original = cause?.code && cause.code !== a.error.code ? ` cause=${String(cause.code).slice(0, 60)}${detail ? ':' + detail : ''}` : detail ? ` cause=${detail}` : ''
-      log(`チャンク移動${a.phase === 'cancelled' ? 'を中断' : 'に失敗'}: ${a.error.code} ${a.error.message}${original} area=${a.area.x1},${a.area.z1}..${a.area.x2},${a.area.z2} feet=${round(feet)} target=${round(a.target)} legs=${a.legs} walked=${run.usedDistance.toFixed(1)}m` +
+      const line = `チャンク移動${a.phase === 'cancelled' ? 'を中断' : 'に失敗'}: ${a.error.code} ${a.error.message}${original} area=${a.area.x1},${a.area.z1}..${a.area.x2},${a.area.z2} feet=${round(feet)} target=${round(a.target)} legs=${a.legs} walked=${run.usedDistance.toFixed(1)}m` +
         (failure ? ` movement=${failure.phase}:${failure.reason ?? 'none'} waypoint=${failure.waypointIndex ?? 'unknown'}` : '') +
         (short ? ` shortRoute=ready:${short.ready} reason=${short.reason ?? 'none'} to=${round(short.target)}` : '') +
-        (plan ? ` plan=${plan.code} candidate=${round(plan.target)} expanded=${plan.expanded ?? 'unknown'} unknown=${plan.unknownFrontier.length}` : ''))
+        (plan ? ` plan=${plan.code} candidate=${round(plan.target)} expanded=${plan.expanded ?? 'unknown'} unknown=${plan.unknownFrontier.length}` : '')
+      if (keepFailureLog({ state, phase: a.phase, code: a.error.code, cause: cause?.message, line, at: now() })) log(line)
     } catch {}
   }
   function start ({ area } = {}) {
