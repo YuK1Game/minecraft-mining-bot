@@ -1970,8 +1970,9 @@ function buildRuntime (host, initialization) {
       if (!currentGeneration()) return
       const at = Date.now(), owner = inputOwner, cursor = generationHistory.snapshot().cursor
       const observed = raw(), mine = mining.snapshot()
-      const idlePreparationStage = owner === 'idle' ? idlePreparationErrors.get(error) : undefined
-      if (idlePreparationStage) idlePreparationErrors.delete(error)
+      const original = error?.frameProviderFailure === true ? error.cause : error
+      const idlePreparationStage = owner === 'idle' ? idlePreparationErrors.get(original) : undefined
+      if (idlePreparationStage) idlePreparationErrors.delete(original)
       host.shared.lastInputFailure = {
         ...(idlePreparationStage ? { idlePreparationStage } : {}),
         at: new Date(at).toISOString(), error: String(error.message ?? error).slice(0, 240), owner,
