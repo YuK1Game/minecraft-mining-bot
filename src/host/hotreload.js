@@ -52,8 +52,31 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
   const status = { generation: 0, phase: 'idle', pending: false, watching: false, lastReload: null, lastError: null, lastErrorAt: null, recoveryFailed: false }
 
   function snapshot () { return { ...status, lastReload: status.lastReload ? { ...status.lastReload } : null, entry, watchFiles: [...files], loaded: current !== null } }
-  function sourceSnapshot () {
-    return new Map(files.map(file => [keyOf(validateFile(file)), crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')]))
+  function sourcePair (file) {
+    return [keyOf(validateFile(file)), crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')]
+  }
+  function sourceSnapshot () { return new Map(files.map(sourcePair)) }
+  // Directory events also arrive for unchanged files. Give the connection a
+  // turn between small groups of reads, but never yield between validating a
+  // path and reading its bytes. Swap-time snapshots below stay synchronous.
+  async function watchSourcesUnchanged (signal) {
+    if (!current) return false
+    const seen = new Map()
+    let count = 0, start = performance.now()
+    for (const file of files) {
+      if (count && (count >= 16 || performance.now() - start >= 8)) {
+        await new Promise(resolve => setImmediate(resolve))
+        if (signal.aborted) throw cancelled()
+        count = 0
+        start = performance.now()
+      }
+      try {
+        const [key, digest] = sourcePair(file)
+        seen.set(key, digest)
+      } catch { return false }
+      count++
+    }
+    return sameSources(loadedSources, seen)
   }
   function sameSources (a,b) { return !!a && !!b && a.size===b.size && [...a].every(([file,digest])=>b.get(file)===digest) }
   function sourcesUnchanged () { try { return current!==null && sameSources(loadedSources,sourceSnapshot()) } catch { return false } }
@@ -232,6 +255,13 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
     const maySkip=()=>request.fromWatch && !request.force
     const discardChanged=async()=>{await discard(next,'source_changed_during_reload');next=null;if(backup)restoreCache(backup)}
     try {
+      // A notice during the scan already owns a debounced follow-up. Never
+      // label its new revision unchanged, or swallow a concurrent manual call.
+      const checkedRevision = revision
+      if (maySkip() && await watchSourcesUnchanged(signal)) {
+        if (signal.aborted) throw cancelled()
+        if (maySkip()) return revision === checkedRevision ? skipWatchReload(reason) : snapshot()
+      }
       // Source changes during passive construction are retried before the
       // active instance is touched. Continued churn retains it after4 tries.
       for(let attempt=0;attempt<4;attempt++) {
@@ -332,7 +362,6 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
     if (inFlight) { if(!fromWatch && activeRequest)activeRequest.force=true;return inFlight }
     if (stopped) return Promise.reject(cancelled())
     adoptLazyFiles()
-    if(fromWatch && sourcesUnchanged())return Promise.resolve(skipWatchReload(reason))
     const request={fromWatch,force:!fromWatch};activeRequest=request
     controller = new AbortController()
     status.pending = true
