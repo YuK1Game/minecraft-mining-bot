@@ -333,7 +333,7 @@ function createDragonRuntime (ports) {
   }
   const expedition = createDragonExpedition({ ...ports, now, state, raw, run, legacyNeeded, retryState })
   // What a goal decided again forgets (dragon-progress.js): the pinned kit item, the home-approach rests, and the step itself.
-  const progress = createProgress({ shared, ledger, now, log: ports.log, onReset: ({ waiting = null } = {}) => {
+  const progress = createProgress({ shared, ledger, now, log: ports.log, getFeet: ports.getFeet, onReset: ({ waiting = null } = {}) => {
     expedition.reconsider()
     // Only a step that has not returned for LET_GO_MS is let go: one that answers every two seconds is asked again anyway.
     const letGo = expedition.stepMs() >= LET_GO_MS && expedition.abandon('進まない遠征の1歩をやめて、状態を再確認します。') && 'step'

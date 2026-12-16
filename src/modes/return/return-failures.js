@@ -55,7 +55,7 @@ function createFailureMemory ({ now = Date.now, saved = null, ttlMs = TTL_MS } =
   // One way forgiven: its count starts again (a furnace that is tried again after its wait, dragon-home-iron.js).
   const forget = failure => { const key = failureKey(failure); entries = entries.filter(entry => entry.key !== key); trail = trail.filter(k => k !== key) }
   // Every way forgiven: the counts start again (the stall response deciding again, dragon-progress.js).
-  const reset = () => { entries = []; trail = [] }
+  const reset = ({ keepKey = null } = {}) => { entries = keepKey === null ? [] : entries.filter(entry => entry.key === keepKey); trail = [] }
   const serialize = () => ({ entries: entries.map(entry => ({ ...entry })), trail: [...trail] })
   return { note, count, cycle, progress, forget, reset, prune, serialize, size: () => entries.length }
 }
