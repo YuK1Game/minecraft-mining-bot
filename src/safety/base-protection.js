@@ -103,7 +103,7 @@ function createBaseProtection ({ world, getState, shared = null, getHutMemo = ()
     return area.map(block => overlay(block, block?.position))
   }
   // The received terrain version, for callers that reuse answers until it changes.
-  return { getBlock, getArea, revision: () => world.revision?.() ?? null, getRawBlock: (x, y, z) => world.getBlock(x, y, z), stats: () => { refresh(); return { protectedBlocks: protectedCells.size, rebuilds } } }
+  return { getBlock, getArea, isDecodedSnowDecoration: (...args) => world.isDecodedSnowDecoration?.(...args) === true, revision: () => world.revision?.() ?? null, getRawBlock: (x, y, z) => world.getBlock(x, y, z), stats: () => { refresh(); return { protectedBlocks: protectedCells.size, rebuilds } } }
 }
 
 module.exports = { createBaseProtection }

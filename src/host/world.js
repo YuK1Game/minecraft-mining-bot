@@ -68,6 +68,15 @@ function dimensionName (dimension) {
 const DEFAULT_MAX_SECTIONS = 4096
 function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX_SECTIONS } = {}) {
   if (!registry) registry = require('prismarine-registry')(`bedrock_${version}`)
+  // Only exact, current secondary records produced by the terrain decoder qualify.
+  const decodedDecoration = new WeakMap()
+  function isDecodedSnowDecoration (raw, layer, point, version) {
+    const witness = decodedDecoration.get(layer)
+    return witness?.version === version && witness.current() &&
+      raw?.name === 'minecraft:snow_layer' && raw.runtimeId === witness.primaryId &&
+      raw.properties === witness.primaryProperties &&
+      point.x === witness.x && point.y === witness.y && point.z === witness.z
+  }
   let revision = 0
   let terrainEpoch = 0
   // Only packets that change received terrain bump it; derived caches (terrain
@@ -334,7 +343,16 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
       const block = resolve(runtimeId)
       if (!block) return unknown('unknown_runtime_id', runtimeId >>> 0)
       if (layer === 0) first = block
-      else if (block.name !== 'minecraft:air') (extra ??= []).push({ ...block })
+      else if (block.name !== 'minecraft:air') {
+        let layer = { ...block }
+        if (version === '1.26.70' && first?.name === 'minecraft:snow_layer' && block.name === 'minecraft:short_grass') {
+          layer = Object.freeze(layer)
+          const atRevision = revision
+          decodedDecoration.set(layer, { version, x, y, z, primaryId: first.runtimeId, primaryProperties: first.properties,
+            current: () => revision === atRevision })
+        }
+        ;(extra ??= []).push(layer)
+      }
     }
     return { known: true, position, name: first.name, runtimeId: first.runtimeId, properties: first.properties, boundingBox: first.boundingBox, hardness: first.hardness, diggable: first.diggable, extra: extra ?? [] }
   }
@@ -427,7 +445,7 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
     return requests.length ? [{ dimension: dimensionId, origin, requests }] : []
   }
   return {
-    applyPacket, getBlock, getArea, buildSubchunkRequest, buildSurfaceSurveyRequests, setRetention, revision: () => revision, observeTerrain: terrainObservers.observe,
+    applyPacket, getBlock, getArea, isDecodedSnowDecoration, buildSubchunkRequest, buildSurfaceSurveyRequests, setRetention, revision: () => revision, observeTerrain: terrainObservers.observe,
     dimension: () => dimension, biomeColumns: id => biomes.columnsWith(id), onTerrain: listener => { terrainListeners.add(listener); return () => terrainListeners.delete(listener) },
     stats: () => ({ version, dimension, initialized, mappingIssue, loadedSections: [...sections.values()].filter(section => section.complete).length, cachedSections: sections.size, maxSections, retainedColumns: retain.pinned.size, announcedColumns: columns.size, ...biomes.stats(), ...counters, lastError })
   }
