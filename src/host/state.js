@@ -159,7 +159,16 @@ function createState (profile, clock = () => new Date().toISOString()) {
   // fields now rather than caching by packet sequence, and never expose them.
   function snapshotFields (fields) {
     if (!Array.isArray(fields) || fields.some(field => typeof field !== 'string')) throw new TypeError('State fields must be an array of names')
-    return structuredClone(Object.fromEntries(fields.filter(field => Object.hasOwn(state, field)).map(field => [field, state[field]])))
+    // A fresh object already isolates primitive observations. Preserve deep
+    // copying, internal aliases and DataCloneError for every other selection.
+    let clone = false
+    const selected = Object.fromEntries(fields.filter(field => Object.hasOwn(state, field)).map(field => {
+      const value = state[field]
+      const type = typeof value
+      if (value !== null && (type === 'object' || type === 'function' || type === 'symbol')) clone = true
+      return [field, value]
+    }))
+    return clone ? structuredClone(selected) : selected
   }
   return { state, applyPacket, snapshot: () => structuredClone(state), snapshotFields, invalidateInventory }
 }

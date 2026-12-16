@@ -78,3 +78,44 @@ test('selected inventory stack IDs follow only current main-inventory receipts a
   assert.deepEqual(store.snapshot().inventory, { known: true, items: [] })
   assert.equal(store.snapshot().heldItem, null)
 })
+
+test('an immutable selection already has a fresh container and does not require a second copy', t => {
+  const store = createState('test')
+  Object.assign(store.state, { connectionId: 'received', count: 3n, dead: false, missing: undefined, observed: -0 })
+  const clone = t.mock.method(globalThis, 'structuredClone')
+  const keys = ['connectionId', 'count', 'dead', 'missing', 'observed', 'health', 'absent', 'connectionId']
+  const a = store.snapshotFields(keys)
+  assert.deepEqual(a, { connectionId: 'received', count: 3n, dead: false, missing: undefined, observed: -0, health: null })
+  a.connectionId = 'external'
+  store.state.dead = true
+  const b = store.snapshotFields(keys)
+  assert.equal(b.connectionId, 'received')
+  assert.equal(b.dead, true)
+  assert.equal(a.dead, false)
+  assert.equal(clone.mock.callCount(), 0)
+})
+
+test('mixed snapshots retain aliasing inside the copy, never back into the observations', () => {
+  const store = createState('test')
+  const shared = { value: 123 }
+  shared.self = shared
+  Object.assign(store.state, { a: shared, b: shared, stamp: new Date(12), bytes: Uint8Array.of(7) })
+  Object.defineProperty(store.state, '__proto__', { value: 'ordinary own value', enumerable: true })
+  const view = store.snapshotFields(['phase', 'a', 'b', 'stamp', 'bytes', 'toString', '__proto__'])
+  assert.equal(view.a, view.b)
+  assert.equal(view.a.self, view.a)
+  assert.equal(view.phase, 'starting')
+  assert.equal(Object.hasOwn(view, 'toString'), false)
+  assert.equal(view.__proto__, 'ordinary own value')
+  assert.equal(Object.getPrototypeOf(view), Object.prototype)
+  view.a.value++
+  view.stamp.setTime(20)
+  view.bytes[0] = 1
+  assert.equal(store.state.a.value, 123)
+  assert.equal(store.state.stamp.getTime(), 12)
+  assert.equal(store.state.bytes[0], 7)
+  for (const value of [Symbol('marker'), () => {}]) {
+    store.state.unsupported = value
+    assert.throws(() => store.snapshotFields(['unsupported']), { name: 'DataCloneError' })
+  }
+})
