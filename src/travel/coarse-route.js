@@ -39,12 +39,17 @@ function createSurface (getBlock, { minY = -60, maxY = 300, leafFloor = false } 
     if (cache.has(key)) return cache.get(key)
     const out = []
     let unknown = false
-    let above2 = classify(getBlock(x, hi + 2, z)), above1 = classify(getBlock(x, hi + 1, z))
+    // Keep the upper margin in the terrain witness, but it is not a stand
+    // condition. Roll the three-cell window down synchronously; no cached
+    // block is carried across a yield, receipt or a different column.
+    getBlock(x, hi + 2, z)
+    let above = classify(getBlock(x, hi + 1, z))
+    let here = hi >= lo ? classify(getBlock(x, hi, z)) : null
     for (let y = hi; y >= lo; y--) {
-      const here = classify(getBlock(x, y, z)), below = classify(getBlock(x, y - 1, z))
-      if ([above1, here, below].includes('unknown')) unknown = true
-      if (here === 'pass' && above1 === 'pass' && (below === 'solid' || below === 'water' || leafFloor && below === 'leaves')) out.push({ y, water: below === 'water', leaves: below === 'leaves' })
-      above2 = above1; above1 = here
+      const below = classify(getBlock(x, y - 1, z))
+      if (above === 'unknown' || here === 'unknown' || below === 'unknown') unknown = true
+      if (here === 'pass' && above === 'pass' && (below === 'solid' || below === 'water' || leafFloor && below === 'leaves')) out.push({ y, water: below === 'water', leaves: below === 'leaves' })
+      above = here; here = below
     }
     const value = { stands: out, unknown }
     cache.set(key, value)
@@ -76,6 +81,7 @@ function checkCancelled ({ signal, cancelled, terrainObserver }) {
   if (terrainObserver && !terrainObserver.current()) throw Object.assign(new Error('探索中に参照した地形が更新されました。'), { code: 'COARSE_ROUTE_STALE' })
 }
 
+const DIRECTIONS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
 const SURFACE_LEVEL = 70
 function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 320, arriveM = 6, window = 12, allowDig = false, maxDrop = 3, blocked = null, costPolicy = null, surfaceOnly = false, maxMs = Infinity, now = Date.now, faceStairs = false, advanceM = Infinity, signal, cancelled }) {
   const ensure = () => checkCancelled({ signal, cancelled })
@@ -143,12 +149,16 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
     // a second plan): 14-84 s of planning per 6 s leg (live 2026-12-12 00:25-00:32 JST, 88 m in 6 min). A stand
     // advanceM nearer than the start ends the search (offline 0.02-0.1 s, the same way through the pass).
     if (h(sx, sz) - d >= advanceM && !startCovered && (!surfaceOnly || sky(n.x, n.y, n.z))) { closest = { x: n.x, y: n.y, z: n.z, d }; advanced = true; break }
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    // The generator never yields within one expansion. Read the support
+    // only for the first eligible neighbour, not for every edge and stand.
+    let fromLeaves
+    for (const [dx, dz] of DIRECTIONS) {
       const x = n.x + dx, z = n.z + dz
       if (Math.hypot(x - sx, z - sz) > maxRadius) continue
       // Columns the local walk already failed to reach (2026-11-14) are avoided.
       if (blocked?.has?.(`${x},${z}`)) continue
-      const col = (onLeaves(n) ? leafSurface : surface).stands(x, z, n.y - (onLeaves(n) ? Math.max(maxDrop, 4) : 3), n.y + 1)
+      fromLeaves ??= onLeaves(n)
+      const col = (fromLeaves ? leafSurface : surface).stands(x, z, n.y - (fromLeaves ? Math.max(maxDrop, 4) : 3), n.y + 1)
       if (col.unknown && !col.stands.length) { frontier.add(`${x},${z}`); continue }
       // A step carved up a wall (2026-11-14): straight moves only, one block up,
       // the two cells of the new step solid and diggable, its floor received
@@ -174,7 +184,7 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
       // everything above the step open to the sky: a trench, never a tunnel.
       // Coordinator 2026-11-14: long travel goes around ravines instead; the
       // carved descent stays available behind faceStairs.
-      if (faceStairs && allowDig && !(dx && dz) && !onLeaves(n)) {
+      if (faceStairs && allowDig && !(dx && dz) && !fromLeaves) {
         const b = yy => getBlock(x, yy, z)
         const floor = b(n.y - 2), cells = [n.y + 1, n.y, n.y - 1].map(yy => ({ y: yy, v: b(yy) }))
         const diggable = v => v?.known === true && v.boundingBox === 'block' && !NOT_DIGGABLE.test(v.name ?? '') && !hazardous(v) && !WATER.test(v.name ?? '') && v.natural !== false && v.protected !== true
@@ -191,7 +201,7 @@ function * coarseSearch ({ getBlock, start, goal, maxNodes = 60000, maxRadius = 
       }
       for (const s of col.stands) {
         const dy = s.y - n.y
-        if (dy > 1 || dy < -(onLeaves(n) ? Math.max(maxDrop, 4) : maxDrop)) continue
+        if (dy > 1 || dy < -(fromLeaves ? Math.max(maxDrop, 4) : maxDrop)) continue
         if (dx && dz) {
           // Diagonal: both side columns must be walkable at the same height.
           const a = surface.stands(n.x + dx, n.z, Math.min(n.y, s.y) - 1, Math.max(n.y, s.y) + 1).stands, b = surface.stands(n.x, n.z + dz, Math.min(n.y, s.y) - 1, Math.max(n.y, s.y) + 1).stands

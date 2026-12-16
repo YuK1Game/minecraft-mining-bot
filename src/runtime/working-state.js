@@ -8,7 +8,7 @@ const COOKED_OR_SAFE_FOOD = /^minecraft:(?:cooked_[a-z_]+|bread|apple|carrot|pot
 const TOOL_RE = /_(?:pickaxe|sword|shovel|axe|hoe)$/
 const USEFUL_SWORD_RE = /^minecraft:(?:wooden|golden|stone|iron|diamond|netherite)_sword$/
 const USEFUL_PICKAXE_RE = /^minecraft:(?:wooden|golden|stone|iron|diamond|netherite)_pickaxe$/
-const FINGERPRINT_FIELDS = ['connectionId', 'phase', 'dead', 'spawnPending', 'health', 'positionUpdatedAt', 'selectedSlot']
+const FINGERPRINT_FIELDS = ['connectionId', 'dimension', 'phase', 'dead', 'spawnPending', 'health', 'positionUpdatedAt', 'selectedSlot']
 
 function cloneWorkingState (base) {
   return {
@@ -26,9 +26,20 @@ function readFingerprint (host, depotMission) {
   const fields = host.getServerFields(FINGERPRINT_FIELDS)
   const hv = host.shared.vitals?.hunger
   const hunger = Number.isFinite(hv) ? hv : Number.isFinite(hv?.value) ? hv.value : null
-  const entityTotal = typeof host.entities?.stats === 'function' ? host.entities.stats().total : null
+  // The real entity store already publishes a monotonic receipt revision.
+  // stats() walks the entire store and has no "total" field. A count alone
+  // would also miss a move or a replacement between synchronous reads.
+  const entities = host.entities
+  let entityRevision = typeof entities?.version === 'function' ? entities.version() : null
+  if (entityRevision == null && typeof entities?.stats === 'function') {
+    const counts = entities.stats()
+    entityRevision = counts.total ?? counts.size ?? null
+  }
   return [
     fields.connectionId ?? null,
+    fields.dimension ?? null,
+    host.world,
+    entities,
     fields.phase ?? null,
     fields.dead === true,
     fields.spawnPending === true,
@@ -41,7 +52,7 @@ function readFingerprint (host, depotMission) {
     host.shared.inventoryStore.revision ?? null,
     host.shared.totemConsumedAt ?? null,
     hunger,
-    entityTotal,
+    entityRevision,
     depotMission?.isEnabled?.() === true
   ]
 }
