@@ -36,32 +36,43 @@ function createWorldMapRecorder ({ world, store, realmId, flushMs = 10000, log =
 
   const solid = (x, y, z) => { const b = world.getBlock(x, y, z); return b.known ? b.name !== 'minecraft:air' : null }
 
+  // v の段が空気なら「最上段+1」、空気以外なら「最上段」だけが候補。
+  // 未受信はどちらでもない。返値は一致した候補のビット (1: v-1, 2: v)。
+  function matchTop (x, y, z) {
+    const at = solid(x, y, z)
+    if (at === false) return solid(x, y - 1, z) === true ? 1 : 0
+    if (at === true) return solid(x, y + 1, z) === false ? 2 : 0
+    return 0
+  }
+
   function recordSection ({ x: sx, y: sy, z: sz, heightmap, realm, dimension }) {
     if (!Array.isArray(heightmap) || heightmap.length !== 16) return 0
-    const value = (order, lx, lz) => order ? heightmap[lx]?.[lz] : heightmap[lz]?.[lx]
-    // 4通りの読み方のうち、受信ブロック（最上段が空気でない・その上が空気）と最もよく合うものを使う。
-    let best = null
-    for (const order of [0, 1]) {
-      for (const offset of [1, 0]) {
-        let hits = 0
-        for (let lz = 0; lz < 16; lz++) {
-          for (let lx = 0; lx < 16; lx++) {
-            const v = value(order, lx, lz)
-            if (!Number.isInteger(v) || v < 0 || v > 16) continue
-            const x = sx * 16 + lx, z = sz * 16 + lz, top = sy * 16 + v - offset
-            if (solid(x, top, z) === true && solid(x, top + 1, z) === false) hits++
-          }
-        }
-        if (!best || hits > best.hits) best = { order, offset, hits }
+    const valid = v => Number.isInteger(v) && v >= 0 && v <= 16
+    // 先に [z][x] の v-1, v、次に [x][z] の v-1, v。同数なら従来どおり先を採用。
+    const hits = [0, 0, 0, 0]
+    const matches = new Uint8Array(256)
+    for (let lz = 0; lz < 16; lz++) {
+      for (let lx = 0; lx < 16; lx++) {
+        const x = sx * 16 + lx, z = sz * 16 + lz
+        const a = heightmap[lz]?.[lx], b = heightmap[lx]?.[lz]
+        const first = valid(a) ? matchTop(x, sy * 16 + a, z) : 0
+        const second = a === b ? first : valid(b) ? matchTop(x, sy * 16 + b, z) : 0
+        if (first) hits[first - 1]++
+        if (second) hits[second + 1]++
+        matches[lz * 16 + lx] = first | (second << 2)
       }
     }
+    let best = 0
+    for (let i = 1; i < hits.length; i++) if (hits[i] > hits[best]) best = i
+    const transpose = best >= 2, offset = best % 2 === 0 ? 1 : 0
     let changed = 0
     for (let lz = 0; lz < 16; lz++) {
       for (let lx = 0; lx < 16; lx++) {
-        const v = value(best.order, lx, lz)
-        if (!Number.isInteger(v) || v < 0 || v > 16) continue
-        const x = sx * 16 + lx, z = sz * 16 + lz
-        const top = surface(x, sy * 16 + v - best.offset, z)
+        const v = transpose ? heightmap[lx]?.[lz] : heightmap[lz]?.[lx]
+        if (!valid(v)) continue
+        const x = sx * 16 + lx, z = sz * 16 + lz, y = sy * 16 + v - offset
+        // この受信の照合で直上の空気まで確かめた列だけ再探索を省く。
+        const top = (matches[lz * 16 + lx] & (1 << best)) ? y : surface(x, y, z)
         const cell = top === null ? null : scanColumn(x, top, z)
         if (cell && store.set(realm, dimension, x, z, cell)) changed++
       }
