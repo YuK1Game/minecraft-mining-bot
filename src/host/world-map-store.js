@@ -13,7 +13,7 @@ const FILE_BYTES = MAGIC.length + CELLS * 4
 const safe = value => String(value).replace(/[^A-Za-z0-9_-]/g, '_')
 const regionName = (rx, rz) => `r.${rx}.${rz}.bin`
 
-function emptyRegion () { return { color: new Uint8Array(CELLS), height: new Int16Array(CELLS), depth: new Uint8Array(CELLS), dirty: false } }
+function emptyRegion () { return { color: new Uint8Array(CELLS), height: new Int16Array(CELLS), depth: new Uint8Array(CELLS), dirty: false, revision: 0 } }
 
 function decodeRegion (buffer) {
   if (buffer.length !== FILE_BYTES || !buffer.subarray(0, 4).equals(MAGIC)) return null
@@ -65,14 +65,23 @@ function createWorldMapStore ({ root, maxRegions = 64, fsImpl = fs } = {}) {
   function set (realm, dimension, x, z, { color, height, depth = 0 }) {
     const r = regionOf(realm, dimension, x, z), i = index(x, z)
     if (r.color[i] === color && r.height[i] === height && r.depth[i] === depth) return false
-    r.color[i] = color; r.height[i] = height; r.depth[i] = Math.min(255, depth); r.dirty = true
+    r.color[i] = color; r.height[i] = height; r.depth[i] = Math.min(255, depth); r.dirty = true; r.revision++
     return true
   }
+  function target (r) {
+    const dir = dirOf(r.realm, r.dimension)
+    const file = path.join(dir, regionName(r.rx, r.rz))
+    return { dir, file, temp: `${file}.tmp` }
+  }
+
+  let writing = null
   function flush () {
+    // A manual synchronous save must never overwrite the active writer's temp file.
+    if (writing) return 0
     let written = 0
     for (const r of regions.values()) {
       if (!r.dirty) continue
-      const dir = dirOf(r.realm, r.dimension), file = path.join(dir, regionName(r.rx, r.rz)), temp = `${file}.tmp`
+      const { dir, file, temp } = target(r)
       fsImpl.mkdirSync(dir, { recursive: true })
       fsImpl.writeFileSync(temp, encodeRegion(r))
       fsImpl.renameSync(temp, file)
@@ -81,7 +90,25 @@ function createWorldMapStore ({ root, maxRegions = 64, fsImpl = fs } = {}) {
     }
     return written
   }
-  return { get, set, flush }
+  async function writeDirty () {
+    // One finite pass, one immutable region buffer in flight. A newer edit
+    // (including a change during rename) remains dirty for the next pass.
+    const dirty = [...regions.values()].filter(r => r.dirty)
+    for (const r of dirty) {
+      const { dir, file, temp } = target(r)
+      await fsImpl.promises.mkdir(dir, { recursive: true })
+      const revision = r.revision
+      await fsImpl.promises.writeFile(temp, encodeRegion(r))
+      await fsImpl.promises.rename(temp, file)
+      if (r.revision === revision) r.dirty = false
+    }
+    return dirty.length
+  }
+  function flushAsync () {
+    writing ??= writeDirty().finally(() => { writing = null })
+    return writing
+  }
+  return { get, set, flush, flushAsync: fsImpl.promises ? flushAsync : undefined }
 }
 
 module.exports = { createWorldMapStore, decodeRegion, encodeRegion, REGION, FILE_BYTES }

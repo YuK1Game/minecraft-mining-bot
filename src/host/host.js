@@ -524,18 +524,23 @@ async function main () {
     restoreRealmJoin?.()
     dashboardSession?.dispose()
     loginSwim?.stop(); packetEvents.dispose(); gcObserver?.disconnect()
-    worldMap.stop()
+    const mapCleanup = worldMap.stop()
     clearInterval(chunkTimer); reloader?.stop(); lifecycle?.stop('接続を終了します。')
-    try { processLock?.release() } catch {}
     state.phase = 'disconnected'; terminal?.close(); client?.close(); api?.close(); api?.closeIdleConnections()
     process.exitCode = code
     const deadline = setTimeout(() => process.exit(code), 5000).unref()
     const finish = () => { clearTimeout(deadline); process.exit(code) }
     // Cleanup may still emit diagnostics. Keep the single writer open until
     // those operations settle, then flush before the existing exit deadline.
-    void Promise.resolve(cleanup).finally(() => shared.flushDragonCheckpoints?.())
-      .catch(error => log('終了時の記録確認に失敗しました。', { level: 'ERROR', category: 'system', error }))
-      .then(() => liveLog.close())
+    const checkpoints = Promise.resolve(cleanup).finally(() => shared.flushDragonCheckpoints?.())
+    void Promise.allSettled([checkpoints, mapCleanup])
+      .then(results => {
+        try { processLock?.release() } catch {}
+        for (const result of results) {
+          if (result.status === 'rejected') log('終了時の記録確認に失敗しました。', { level: 'ERROR', category: 'system', error: result.reason })
+        }
+        return liveLog.close()
+      })
       .then(finish, error => { console.error(formatLogLine('ログファイルを閉じられませんでした。', { level: 'ERROR', category: 'system', error })); finish() })
   }
   process.once('SIGINT', () => stop()); process.once('SIGTERM', () => stop())
