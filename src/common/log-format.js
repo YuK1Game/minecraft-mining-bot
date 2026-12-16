@@ -105,6 +105,55 @@
     return sanitizeText(raw.text) + (raw.truncated ? TRUNCATED : '')
   }
 
+  // This module also runs in the dashboard: avoid Buffer and allocating a
+  // second copy of every long context just to measure its UTF-8 size.
+  function byteWidth (character) {
+    const cp = character.codePointAt(0)
+    return cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4
+  }
+
+  function byteLength (text) {
+    let bytes = 0
+    for (const character of text) bytes += byteWidth(character)
+    return bytes
+  }
+
+  // The traversal budget counts input characters, not the encoded bytes of
+  // escaped JSON. On overflow keep whole fields instead of slicing a token,
+  // a surrogate pair or the closing braces off the end of the record.
+  function boundedRecord (prefix, fields) {
+    const line = prefix + ' context=' + JSON.stringify(fields)
+    if (line.length * 3 <= MAX_LINE_BYTES || (line.length <= MAX_LINE_BYTES && byteLength(line) <= MAX_LINE_BYTES)) return line
+    const start = ' context={', end = '"truncated":true}'
+    let remaining = MAX_LINE_BYTES - start.length - end.length
+    const parts = []
+    function append (key, value, reserve = 0) {
+      const part = JSON.stringify(key) + ':' + JSON.stringify(value) + ','
+      if (part.length > remaining - reserve) return false
+      const bytes = byteLength(part)
+      if (bytes > remaining - reserve) return false
+      parts.push(part)
+      remaining -= bytes
+      return true
+    }
+    // Keep room for the timestamp, level, category and start of the message.
+    if (Object.hasOwn(fields, 'error') && !append('error', fields.error, 512)) {
+      const summary = { truncated: true }
+      for (const key of ['name', 'code', 'message', 'stack']) {
+        const field = fields.error?.[key]
+        if (typeof field === 'string') summary[key] = boundedText(field, 1024)
+        else if (typeof field === 'number') summary[key] = field
+      }
+      append('error', typeof fields.error === 'string' ? boundedText(fields.error, 1024) : summary)
+    }
+    const message = boundedText(prefix, remaining)
+    remaining -= byteLength(message)
+    for (const [key, value] of Object.entries(fields)) {
+      if (key !== 'error' && key !== 'truncated') append(key, value)
+    }
+    return message + start + parts.join('') + end
+  }
+
   function boundedText (text, maximum = MAX_LINE_BYTES) {
     if (text.length * 3 <= maximum) return text
     let bytes = 0, index = 0, cut = 0
@@ -112,8 +161,7 @@
     // logs regularly contain multibyte text and emoji).
     const markerBytes = 16 // UTF-8 bytes in TRUNCATED.
     for (const character of text) {
-      const cp = character.codePointAt(0)
-      bytes += cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4
+      bytes += byteWidth(character)
       index += character.length
       if (bytes <= maximum - markerBytes) cut = index
       if (bytes > maximum) return text.slice(0, cut) + TRUNCATED
@@ -210,7 +258,7 @@
     const at = options.now instanceof Date ? options.now.getTime() : options.now
     const millis = Number.isFinite(at) && Math.abs(at) < 8.64e15 - 32400000 ? at : Date.now()
     const stamp = new Date(millis + 32400000).toISOString().slice(0, 23).replace('T', ' ') + ' JST'
-    let detail = ''
+    const prefix = `[${stamp}] [${level}] [${CATEGORIES[category]}] ${text}`
     if (options.context != null || error != null) {
       // Keep the primary failure before optional, potentially large context,
       // both in the traversal budget and in the final UTF-8 output order.
@@ -220,9 +268,9 @@
         : options.context == null ? {} : { value: detailsValue(options.context, budget) }
       const fields = context && typeof context === 'object' ? context : { value: context }
       for (const [key, value] of Object.entries(fields)) if (key !== 'error' || error == null) safe[key] = value
-      detail = ' context=' + JSON.stringify(safe)
+      return boundedRecord(prefix, safe)
     }
-    return boundedText(`[${stamp}] [${level}] [${CATEGORIES[category]}] ${text}${detail}`)
+    return boundedText(prefix)
   }
 
   function parseLogLine (line) {
