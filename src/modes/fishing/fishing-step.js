@@ -14,6 +14,7 @@ const { leaveHome } = require('../house/leave-home')
 const { ROD, usableRod, hasFishingMaterials, ensureFishingRod } = require('./fishing-ready')
 const { isFishableWater, isSafeStand, hasCastSight, HOSTILE_KEEP_OUT_M } = require('./fishing-spot')
 const { findFishingSpotsAsync } = require('./fishing-search')
+const { fieldSpot } = require('./fishing-field')
 const { HOOK_TYPE, ALL_FISH, findOwnHook, createBiteTracker, inventoryCounts, diffCatch } = require('./fishing-hook')
 const { barrenRest, caught, createCastRecord, REST_MS } = require('./fishing-rest')
 
@@ -133,7 +134,9 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
     ctx.log?.(`プレイヤーモード: 近くに安全な水辺が見つからないため、別の食料調達へ切り替えます（地形で使える立ち位置 ${tally.stands ?? 0}・うち休ませ中 ${tally.resting ?? 0}・敵のそば ${tally.enemies ?? 0}）`)
     return null
   }
-  const spot = require('./fishing-batch').provenFirst(spots, state)[0]
+  const ranked = require('./fishing-batch').provenFirst(spots, state)
+  const { spot, ready } = fieldSpot(ctx, ranked, state, feet, getInventory, now())
+  if (!spot) return null
 
   // 3. Move to the selected shore stand.
   const arrived = await moveToSpot(ctx, spot)
@@ -170,6 +173,7 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
   // Movement/equipment waits can outlive the survey. Check the received shore,
   // water and enemies again immediately before the cast, without the cache.
   const safeToCast = () => !ctx.cancelled?.() &&
+    (!ready || ready(now())) &&
     isFishableWater(ctx.getBlock, spot.water.x, spot.water.y, spot.water.z) &&
     isSafeStand(ctx.getBlock, spot.stand.x, spot.stand.y, spot.stand.z, ctx.operations.perception.entities() ?? []) &&
     hasCastSight(ctx.getBlock, spot.stand, spot.water)

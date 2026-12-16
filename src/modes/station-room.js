@@ -44,13 +44,21 @@ const rest = (ms, cancelled) => new Promise(resolve => { const t = setTimeout(re
 const cellOf = feet => ({ x: Math.floor(feet.x), y: Math.floor(feet.y + 0.05), z: Math.floor(feet.z) })
 const solid = block => block?.known === true && block.boundingBox === 'block' && !block.extra?.length
 
-function openSpots (getBlock, feet) {
-  const at = cellOf(feet), out = []
+function fitsStation (getBlock, cell) {
+  const here = getBlock(cell.x, cell.y, cell.z)
+  return here?.known === true && OPEN.test(here.name ?? '') && !here.extra?.length && solid(getBlock(cell.x, cell.y - 1, cell.z))
+}
+
+function * stationSites (getBlock, feet) {
+  const at = cellOf(feet)
   for (const [dx, dz] of [...FIXED, ...BESIDE, ...AROUND]) {
-    const cell = { x: at.x + dx, y: at.y, z: at.z + dz }, here = getBlock(cell.x, cell.y, cell.z)
-    if (here?.known === true && OPEN.test(here.name ?? '') && !here.extra?.length && solid(getBlock(cell.x, cell.y - 1, cell.z))) out.push(cell)
+    const cell = { x: at.x + dx, y: at.y, z: at.z + dz }
+    if (fitsStation(getBlock, cell)) yield cell
   }
-  return out
+}
+
+function openSpots (getBlock, feet) {
+  return [...stationSites(getBlock, feet)]
 }
 
 // A cell of air to stand on (solid floor, air for the head) with a cell of air right beside it, nearest first:
@@ -233,4 +241,4 @@ async function placeStation ({ getBlock, feet, reserved = () => false, getFeet =
   return null
 }
 
-module.exports = { placeStation, openSpots, wallSpots, bareStance, nearGround }
+module.exports = { placeStation, openSpots, wallSpots, bareStance, nearGround, stationSites, fitsStation }
