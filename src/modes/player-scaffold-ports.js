@@ -13,7 +13,7 @@ const FILL = [DIRT, 'minecraft:cobblestone', 'minecraft:cobbled_deepslate', 'min
 // What is put down first: cobblestone last, it makes pickaxes and swords. Live 2026-12-11 15:24-15:38 JST the climbs
 // of the pearl hunt put down cobblestone 23 → 0 with 268 netherrack in the bag, and at 15:40 the tunnel home had no
 // pickaxe and nothing to make one of.
-const PUT_FIRST = [DIRT, 'minecraft:netherrack', 'minecraft:cobbled_deepslate', 'minecraft:cobblestone']
+const PUT_FIRST = Object.freeze([DIRT, 'minecraft:netherrack', 'minecraft:cobbled_deepslate', 'minecraft:cobblestone'])
 const FACES = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]
 const OPENS = /chest|shulker|barrel|furnace|smoker|crafting_table|(?:^minecraft:|_)bed$|door|fence_gate|button|lever|anvil|enchanting_table|brewing_stand|hopper|dispenser|dropper|grindstone|loom|stonecutter|cartography_table|smithing_table|lectern|bell$|note_block|jukebox|beacon|cauldron|composter/
 const { low, offGrid } = require('./low-block')
@@ -507,4 +507,4 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     buildConditions: () => ({ scope: getScope(), inventory: getInventory() }) }
 }
 
-module.exports = { createScaffoldPorts }
+module.exports = { createScaffoldPorts, PUT_FIRST }

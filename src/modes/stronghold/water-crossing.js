@@ -5,11 +5,11 @@ const { observedScope } = require('../../movement/server-position-verifier')
 const { terrainHazard } = require('../../common/terrain-hazards')
 const { supportIssue } = require('../../quarry/storage/storage-site-terrain')
 const { waterguardKeep } = require('../house/waterguard-carry')
+const { PUT_FIRST } = require('../player-scaffold-ports')
 const { receipt } = require('./stand-receipt')
 
 const RESERVE = 64, LIMIT = 64
 const WATER = /^minecraft:(?:flowing_)?water$/
-const FILL = /^minecraft:(?:dirt|cobblestone|cobbled_deepslate|netherrack)$/
 const safe = b => b?.known === true && !b.protected && !b.protectionSource &&
   !terrainHazard(b, { dripstone: true, cobweb: true }) && !b.extra?.length
 const headroom = (get, { x, y, z }) => [0, 1].every(dy => {
@@ -43,19 +43,28 @@ function stock (ctx) {
   const fill = new Map()
   let total = 0
   for (const row of bag.items ?? []) {
-    if (row.known === false || !FILL.test(row.name) || !(row.count > 0 && row.slot >= 0 && row.slot < 36)) continue
+    if (row?.known === false) return null
+    if (!PUT_FIRST.includes(row?.name) || !(row.count > 0 && row.slot >= 0 && row.slot < 36)) continue
     fill.set(row.name, (fill.get(row.name) ?? 0) + row.count)
     total += row.count
   }
   const keep = waterguardKeep(ctx.memory?.early?.waterguard)
-  if ([...fill.keys()].some(name => keep[name.slice(10)])) return null
-  return { fill, total }
+  // The scaffold uses the first carried material, so it can spend dirt
+  // before a reserved cobblestone stack but cannot skip over a reservation.
+  let available = 0, first = null
+  for (const name of PUT_FIRST) {
+    if (!fill.has(name)) continue
+    if (keep[name.slice(10)]) break
+    first ??= name
+    available += fill.get(name)
+  }
+  return { fill, total, first, available }
 }
 
 function crossing (ctx, goal) {
   const get = ctx.getBlock, feet = ctx.getFeet(), carried = stock(ctx)
   if (!feet || !carried || !ctx.cells || !ctx.hands?.fill) return null
-  const budget = Math.min(LIMIT, carried.total - RESERVE, ctx.hands.fill() - RESERVE)
+  const budget = Math.min(LIMIT, carried.available, carried.total - RESERVE, ctx.hands.fill() - RESERVE)
   if (!(budget >= 1)) return null
   const left = flat(feet, goal)
   const directions = dir.filter(([dx, dz]) => ((goal.x - feet.x) * dx + (goal.z - feet.z) * dz) > 0.3 * left)
@@ -120,14 +129,14 @@ async function crossWater (ctx, goal, scope) {
     const from = step(i), to = step(i + 1), position = { ...to, y: to.y - 1 }
     if (!await stand(from) || !bank(ctx.getBlock, end) || !gap(ctx.getBlock, to)) break
     const before = stock(ctx)
-    if (!before || before.total < RESERVE + count - i) break
+    if (!before || before.available < count - i || before.total < RESERVE + count - i) break
     try { await ctx.hands.bridge(position, from) } catch { break }
     // A block packet can precede the slot debit. Both are mandatory,
     // and a changed session cannot confirm the previous session's action.
     let received = false
     for (let wait = 0; wait < 15 && clear(ctx, scope); wait++) {
       const placed = ctx.getBlock(position.x, position.y, position.z), after = stock(ctx)
-      if (after && FILL.test(placed?.name) && bank(ctx.getBlock, to) &&
+      if (after && placed?.name === before.first && bank(ctx.getBlock, to) &&
           before.total === after.total + 1 && before.fill.get(placed.name) === (after.fill.get(placed.name) ?? 0) + 1) {
         received = true
         break

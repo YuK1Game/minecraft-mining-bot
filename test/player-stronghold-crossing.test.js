@@ -121,6 +121,18 @@ test('a later slot receipt allows walking only after the new block and exact deb
   assert.equal(receipts, 12)
 })
 
+test('a cobblestone reservation leaves an earlier dirt stack available for the crossing but is never breached', async () => {
+  const w = lake(18)
+  w.rows[1].count = 112
+  w.ctx.memory.early = { waterguard: { carry: { keep: { cobblestone: 95 } } } }
+  w.rows[0].count = 17
+  assert.equal(crossing(w.ctx, goal), null)
+  w.rows[0].count = 55
+  assert.equal(await crossWater(w.ctx, goal, w.scope), true)
+  assert.equal(w.rows[0].count, 37)
+  assert.equal(w.rows[1].count, 112)
+})
+
 test('a one-cell inlet near the walk does not divert the approach from the actual crossing', () => {
   const w = lake(1)
   w.ctx.getFeet = () => ({ x: 0.5, y: 63, z: -12.5 })
