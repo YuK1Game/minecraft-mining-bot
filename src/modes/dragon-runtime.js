@@ -131,7 +131,13 @@ function createDragonRuntime (ports) {
     const outbound = dim === 'overworld' && !inMine && !carryingMigration && !capacityPending && !stashPending &&
       strongholdRoom.onSurfaceTrip(record, ctx.getFeet())
     shared.dragonSurfaceTrip = outbound
-    if (outbound && !recoverHealth && !rest.inside()) {
+    // Regeneration can stop below 18 with no edible food and a full bag.
+    // On safe ground let a recovering player make space for the catch.
+    const needsFoodSlot = outbound && recoverHealth && !afloat && !shared.inventoryUncertain &&
+      raw().health > 12 && now() - (shared.travelLastDamageAt ?? 0) >= 10000 &&
+      packed(runtime.inventory()) && Number.isFinite(ctx.operations.food?.snapshot?.()?.hunger) &&
+      ctx.operations.food.snapshot().hunger < 18 && ctx.operations.food.preview?.()?.code === 'FOOD_NOT_IN_INVENTORY'
+    if (outbound && (!recoverHealth || needsFoodSlot) && !rest.inside()) {
       const room = await strongholdRoom.makeRoom(ctx, ports.threatened)
       if (room) { judge('pack', '要塞遠征の空きを確保します', room.reason); return room }
     }
@@ -199,7 +205,9 @@ function createDragonRuntime (ports) {
       const leak = await require('./house/waterguard-runtime').runWaterguard(ctx, { urgentLeakOnly: true })
       if (leak) return leak
     }
-    if (want) {
+    const delivering = want === 'food' && outbound && !afloat && !rest.inside() &&
+      require('./stronghold/refit-iron').nearDelivery(ctx)
+    if (want && !delivering) {
       judge(...says.hungry(ctx.operations.food?.snapshot?.()?.hunger, want))
       if (want !== 'food' || !outbound || afloat || rest.inside()) return feed(want, { ctx, supplies })
       // Only this step owns the preference. Recheck the stage after walking.

@@ -38,6 +38,15 @@ function fixture () {
   return { ctx, record, raw, inventory, calls, move: x => { feet = { ...feet, x } } }
 }
 
+test('home refit can bank mining byproducts while retaining combat gear, fuel and the active order', () => {
+  const { ctx, record } = fixture()
+  ctx.memory = { ...record, early: { mine: { branch: { request: { resource: 'raw_copper', targetHeld: 24 } } } } }
+  const bag = { known: true, items: ['raw_copper', 'lapis_lazuli', 'coal', 'charcoal', 'bed', 'ender_eye', 'feather',
+    'flint', 'stone_sword', 'iron_pickaxe', 'potion', 'arrow', 'granite', 'spider_eye'].map((name, slot) => ({ slot, name: 'minecraft:' + name, count: 1 })) }
+  const offered = require('../src/modes/stronghold/refit').surplus(ctx, bag)
+  assert.deepEqual(offered.map(i => i.name).sort(), ['minecraft:granite', 'minecraft:lapis_lazuli', 'minecraft:spider_eye'])
+})
+
 test('stronghold departure checks the received pick and refits once per death without spending another eye', async () => {
   const { ctx, record, inventory, calls, move } = fixture()
   const trip = createDragonStronghold(ctx)
@@ -73,6 +82,33 @@ test('only a known, retained kit back near home can start a refit', () => {
   delete record.recovery
   record.stronghold.surface = { x: 1000, z: 2000 }
   assert.equal(needed(), false)
+})
+
+test('the first usable ingots protect an empty slot before upgrading a leather helmet', async () => {
+  const { ctx, record, inventory, calls } = fixture()
+  inventory.items[1].count = 9
+  inventory.items.push({ name: 'minecraft:iron_pickaxe', count: 1, slot: 3 })
+  ctx.runtime.raw = () => ({ dimension: 'overworld', health: 19, gameRules: { keepinventory: true } })
+  ctx.runtime.armor = () => ({ known: true, worn: [{ name: 'minecraft:leather_helmet' }, { name: 'minecraft:leather_chestplate' }] })
+  ctx.operations.food = { snapshot: () => ({ hunger: 19 }) }
+  await createDragonStronghold(ctx).step(record)
+  assert.deepEqual(calls, ['iron_leggings'])
+  assert.equal(record.stronghold.refitDeath, undefined)
+})
+
+test('a second death away from home resumes a started refit after recovery, preserving furnace contents', async () => {
+  const { ctx, record, inventory, move } = fixture()
+  await createDragonStronghold(ctx).step(record)
+  record.stronghold.ironOven = { x: 44, y: 62, z: 1, count: 19 }
+  move(185)
+  record.lastDeath.at++
+  record.recovery = {}
+  assert.equal(needsRefit(ctx, record, inventory), false)
+  delete record.recovery
+  assert.equal(needsRefit(ctx, record, inventory), true)
+  await createDragonStronghold(ctx).step(record)
+  assert.equal(record.stronghold.refitting, record.lastDeath.at)
+  assert.equal(record.stronghold.ironOven.count, 19)
 })
 
 test('field meal uses edible fish, ends stock-up at regeneration and keeps the home kitchen policy elsewhere', () => {

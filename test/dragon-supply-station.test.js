@@ -89,6 +89,112 @@ function world ({ walled = true, heldFurnace = true } = {}) {
 }
 
 // Real timers inside the ports (short waits for a received count) are short here: the counts are there at once.
+test('a stronghold refit back on the surface smelts the carried iron before seeking the last ore', async () => {
+  const w = world({ walled: false })
+  w.items[0].count = 23
+  w.items[1].count = 3
+  const shared = { dragonSmeltGather: { name: 'iron_ingot', dimension: 'overworld', at: w.at - 3000, need: { input: 24, fuel: false }, inputGoal: 24 } }
+  const memory = { stage: 'stronghold', lastDeath: { at: 42 }, stronghold: { refitting: 42 }, early: {} }
+  const out = await w.look('iron_ingot', 24, { memory, shared, minePorts: {} })
+  assert.equal(w.held('iron_ingot'), 23)
+  assert.equal(w.held('raw_iron'), 0)
+  assert.equal(out.done, false, 'the 24th ingot was never received')
+  assert.equal(shared.dragonSmeltGather, undefined)
+})
+
+test('a cold refit furnace returns its unburned ore before the charcoal cook, without treating ore as ingots', async () => {
+  const w = world({ walled: false })
+  w.items[0].count = 0
+  w.items[1].count = 0
+  Object.assign(w.furnace[0], { name: full('raw_iron'), count: 19 })
+  Object.assign(w.furnace[2], { name: full('iron_ingot'), count: 4 })
+  const view = w.operations.furnace.snapshot
+  w.operations.furnace.snapshot = () => ({ ...view(), progress: { burnTicksRemaining: 0, cookTicks: 0 },
+    window: { coordinates: w.old }, slots: w.furnace.map(row => ({ ...row, known: true })) })
+  w.operations.furnace.takeInput = async ({ count, expectedName }) => {
+    assert.equal(expectedName, full('raw_iron'))
+    w.items[0].count += count
+    Object.assign(w.furnace[0], { name: null, count: 0 })
+    return { phase: 'completed', serverConfirmed: true }
+  }
+  const memory = { stage: 'stronghold', lastDeath: { at: 42 }, stronghold: { refitting: 42 }, early: {} }
+  const out = await w.look('iron_ingot', 24, { memory, minePorts: {} })
+  assert.equal(w.held('iron_ingot'), 4)
+  assert.equal(w.held('raw_iron'), 19)
+  assert.equal(w.furnace[0].count, 0)
+  assert.equal(out.done, false)
+})
+
+test('a reopened furnace with unknown heat holds the ore in place and gets the next fuel delivery', async () => {
+  const w = world({ walled: false })
+  w.items[0].count = 0
+  w.items[1].count = 0
+  Object.assign(w.furnace[0], { name: full('raw_iron'), count: 19 })
+  const view = w.operations.furnace.snapshot
+  w.operations.furnace.snapshot = () => ({ ...view(), progress: { burnTicksRemaining: null },
+    window: { coordinates: w.old }, slots: w.furnace.map(row => ({ ...row, known: true })) })
+  let takes = 0
+  w.operations.furnace.takeInput = async () => { takes++ }
+  const memory = { stage: 'stronghold', lastDeath: { at: 42 }, stronghold: { refitting: 42 }, early: {} }
+  const ctx = { memory, minePorts: {} }
+  await w.look('iron_ingot', 24, ctx)
+  assert.deepEqual(memory.stronghold.ironOven, { ...w.old, count: 19 })
+  assert.equal(takes, 0)
+  assert.equal(w.held('iron_ingot'), 0)
+  w.items[1].count = 3
+  const result = await w.look('iron_ingot', 24, ctx)
+  assert.equal(w.held('iron_ingot'), 19)
+  assert.equal(w.held('raw_iron'), 0)
+  assert.equal(result.done, false)
+  assert.equal(memory.stronghold.ironOven, undefined)
+})
+
+test('a fuel trip preserves the ore location, avoids that furnace for charcoal, and hands off locally instead of looping', async () => {
+  const { bringFuel, furnaceFor } = require('../src/modes/stronghold/refit-iron')
+  const oven = { x: 100, y: 64, z: 0, count: 19 }, nearby = { x: 95, y: 64, z: 0 }
+  let feet = { x: 0, y: 64, z: 0 }, travel = 0
+  const ctx = { memory: { stage: 'stronghold', stronghold: { ironOven: oven } },
+    getFeet: () => feet, cancelled: () => false, getBlock: () => ({ known: true, name: full('furnace') }),
+    hands: {}, travelTo: async ({ destination }, { until }) => {
+      assert.deepEqual(destination, { x: 100, z: 0 })
+      assert.equal(until(), false)
+      feet = { x: 89, y: 64, z: 0 }
+      assert.equal(until(), true)
+      travel++
+    } }
+  const candidates = [{ ...oven }, nearby]
+  assert.equal(furnaceFor(ctx, candidates, () => true, false), nearby)
+  const acquired = []
+  await bringFuel(ctx, { acquire: async (...a) => { acquired.push(a); return { done: false } } })
+  assert.deepEqual(acquired, [['charcoal', 3]])
+  const supply = { fuel: full('charcoal'), stand: { here: () => false } }
+  await bringFuel(ctx, supply)
+  feet.x = 81
+  assert.equal(await bringFuel(ctx, supply), null)
+  assert.equal(travel, 1)
+  assert.equal(furnaceFor(ctx, candidates, () => true, true), oven)
+  ctx.getBlock = () => ({ known: true, name: full('air') })
+  await bringFuel(ctx, supply)
+  assert.equal(ctx.memory.stronghold.ironOven, undefined)
+})
+
+test('an unfinished iron order can inspect one uniquely received worksite but never promote a location to output', async () => {
+  const { worksiteOven } = require('../src/modes/stronghold/refit-iron')
+  const branch = { plan: { id: 'mine', shaft: { approach: { x: 20, y: 66, z: 30 } } },
+    request: { resource: 'raw_iron', targetHeld: 24, requester: 'stronghold' } }
+  for (const outcome of ['known', 'unknown', 'ambiguous', 'cancelled']) {
+    const ctx = { runtime: { raw: () => ({ connectionId: 'c' }) }, getFeet: () => ({ x: 65, y: 80, z: 45 }),
+      shared: {}, cancelled: () => outcome === 'cancelled', getBlock: (x, y, z) => {
+        if (y !== 63 || z !== 50) return { known: false }
+        if (x === 22) return { known: true, name: full('crafting_table') }
+        if (x === 23 || outcome === 'ambiguous' && x === 21) return { known: outcome !== 'unknown', name: full('furnace') }
+        return { known: false }
+      } }
+    assert.deepEqual(await worksiteOven(ctx, branch), outcome === 'known' ? { x: 23, y: 63, z: 50, inspect: true } : null)
+    assert.equal(await worksiteOven(ctx, branch), null)
+  }
+})
+
 test('a furnace that cannot be opened is left after three tries: the held furnace is put down and the iron is smelted', async () => {
   const w = world()
   let out = null, looks = 0

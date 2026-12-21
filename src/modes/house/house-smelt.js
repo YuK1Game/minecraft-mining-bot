@@ -42,6 +42,11 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
         if (request.amount < 1) return
       }
       const previous = held(0)
+      if (request.recoverColdIron && (previous?.count > 0 && previous.name !== request.input ||
+          held(2)?.count > 0 && held(2).name !== request.output)) {
+        needed = { input: request.amount, fuel: !burning(), occupied: true }
+        return
+      }
       const input = request.resume ? request.outputOf(previous?.name) && previous.name : request.input
       const output = request.resume ? request.outputOf(input) : request.output
       const amount = request.resume ? Math.min(3, previous?.count ?? 0) : request.amount
@@ -75,6 +80,30 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
       }
       const wanted = Math.max(0, left - already)
       const carried = request.resume ? null : stack(input)
+      // The field furnace is also needed to make charcoal. Do not leave
+      // a cold load in it and ask the mine for the same ore a second time.
+      if (request.recoverColdIron && input === 'minecraft:raw_iron' && already > 0 && !stack(request.fuel) &&
+          typeof furnace.takeInput === 'function' && !burning()) {
+        await until(() => !ready() || snapshot()?.progress?.burnTicksRemaining != null, 1000)
+        const current = snapshot(), pos = current?.window?.coordinates
+        if (!ready() || !pos || pos.x !== at.x || pos.y !== at.y || pos.z !== at.z || current.needsOpen ||
+            current.inventoryUncertain || current.busy || current.waitingOutput ||
+            ![0, 1, 2].every(i => held(i)?.known === true) || held(0).name !== input || held(0).count !== already ||
+            held(1).count !== 0 || held(2).count !== 0) return
+        // A reopened window can omit its burn property. Protect its
+        // contents and get fuel elsewhere instead of assuming it is cold.
+        if (current.progress?.burnTicksRemaining !== 0) {
+          needed = { input: 0, fuel: true, reservedIron: already }
+          return
+        }
+        const was = count(name => name === input)
+        const receipt = await furnace.takeInput({ count: already, expectedName: input })
+        if (receipt?.phase !== 'completed' || receipt.serverConfirmed !== true ||
+            !await until(() => !ready() || count(name => name === input) >= was + already, 3000) ||
+            !ready() || held(0)?.count !== 0 || count(name => name === input) < was + already) return
+        needed = { input: 0, fuel: true, recovered: already }
+        return
+      }
       const limit = name => {
         const limits = typeof request.materialLimits === 'function' ? request.materialLimits() : request.materialLimits
         return limits ? limits[name] ?? 0 : Infinity
@@ -103,6 +132,10 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
       }
       await take()
       if (ready()) needed = { input: Math.max(0, amount - (count(accepts) - before) - (held(0)?.name === input ? held(0).count : 0)), fuel: held(0)?.count > 0 && !burning() }
+      if (ready() && request.recoverColdIron && held(0)?.name === input && held(0).count > 0) {
+        if (burning()) needed.cookingIron = held(0).count
+        else needed.reservedIron = held(0).count
+      }
     }
     try { await work() } catch (error) { if (!disposed()) refused(error) } finally { close() }
     if (taken) await until(() => disposed() || inventoryReady() && count(accepts) > before, 3000)
@@ -110,8 +143,8 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
   }
 
   return {
-    smelt: async (at, input, amount, fuel, fuelCount, output, { wholeAmount, waitBatch, materialLimits, heatOnly = false } = {}) =>
-      (await run(at, { input, amount, fuel, fuelCount, output, wholeAmount, waitBatch, materialLimits, heatOnly })).produced,
+    smelt: async (at, input, amount, fuel, fuelCount, output, { wholeAmount, waitBatch, materialLimits, heatOnly = false, recoverColdIron = false } = {}) =>
+      (await run(at, { input, amount, fuel, fuelCount, output, wholeAmount, waitBatch, materialLimits, heatOnly, recoverColdIron })).produced,
     resumeSmelt: (at, { outputOf, accepts, fuel = null, fuelCount = 1 }) => run(at, { resume: true, outputOf, accepts, fuel, fuelCount }),
     smeltNeed: () => needed
   }

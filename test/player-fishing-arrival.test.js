@@ -46,6 +46,33 @@ test('fishing finishes a 20m coarse arrival with a local walk and confirms its c
   assert.equal(Object.keys(f.ctx.shared.cellFailures ?? {}).length > 0, false)
 })
 
+test('the stronghold food trip tries a nearby shore without another wide trip out of the doorway', async () => {
+  const f = fixture()
+  await f.ctx.travelTo({ destination: { x: -7, z: 0 } })
+  f.calls.trips = 0
+  f.ctx.shared.dragonSurfaceTrip = true
+  f.ctx.hands.block = f.ctx.getBlock
+  const result = await f.run()
+  assert.equal(f.calls.trips, 0)
+  assert.equal(f.calls.walks, 1)
+  assert.equal(result.result.code, 'FISHING_CAUGHT')
+})
+
+test('a shore under cover hands off within ten blocks and verifies the catch after the final walk', async () => {
+  const f = fixture()
+  const trip = f.ctx.travelTo
+  f.ctx.travelTo = async (args, options) => {
+    assert.equal(options.until(), false)
+    await trip({ destination: { ...args.destination, x: args.destination.x + 12 } })
+    assert.equal(options.until(), true)
+    assert.equal(f.calls.casts, 0)
+    return { phase: 'cancelled', ended: 'found' }
+  }
+  const result = await f.run()
+  assert.equal(f.calls.walks, 1)
+  assert.equal(result.result.code, 'FISHING_CAUGHT')
+})
+
 test('fishing does not continue or blacklist its stand when cancelled during the long trip', async () => {
   const f = fixture()
   const trip = f.ctx.travelTo

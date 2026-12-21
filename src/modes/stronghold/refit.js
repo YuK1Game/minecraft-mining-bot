@@ -4,6 +4,8 @@ const { count, countOrBetter, hasWorkingPick } = require('../dragon-supply-kit')
 const { keepInventoryRule } = require('../keep-inventory')
 const { onSurfaceTrip } = require('./trip-room')
 const { occupied } = require('../mining/mine-carry')
+const { stashableStacks } = require('../dragon-pack-stash')
+const BYPRODUCT = /^minecraft:(?:granite|diorite|andesite|raw_copper|lapis_lazuli|spider_eye|rotten_flesh|wooden_sword|cobblestone_slab|ladder|[a-z_]+_(?:wool|sapling))$/
 
 // A full rod and one spare stay with the expedition. Re-evaluate whole
 // stacks at the chest on every transfer, including after a slot swap.
@@ -16,25 +18,48 @@ function spareCatch (inventory) {
     .map(({ slot, name, count }) => ({ slot, name, count }))
 }
 
+function surplus (ctx, inventory) {
+  const gear = spareCatch(inventory)
+  if (!gear) return null
+  const extra = (stashableStacks(ctx, inventory) ?? []).filter(item => BYPRODUCT.test(item.name))
+  return [...gear, ...extra]
+}
+
 async function storeSurplus (ctx, inventory) {
   const home = ctx.shared.playerHouse?.origin, feet = ctx.getFeet()
   const stash = ctx.minePorts?.storage
-  const spare = spareCatch(inventory)
-  if (!stash?.depositHome || !spare?.length || occupied(inventory) < 28 ||
-      Math.hypot(feet.x - home.x - 8, feet.z - home.z - 8) > 40 || Math.abs(feet.y - home.y) > 12 ||
+  const full = occupied(inventory) >= 35
+  if (!stash?.depositHome || occupied(inventory) < 28 ||
+      Math.hypot(feet.x - home.x - 8, feet.z - home.z - 8) > (full ? 64 : 40) || Math.abs(feet.y - home.y) > (full ? 48 : 12) ||
       ctx.shared.inventoryUncertain || ctx.cancelled() || ctx.runtime.combatOwns?.()) return null
-  const key = { stage: 'refit', target: 'rods', code: 'HOME_STORAGE', state: { count: spare.length } }
+  const select = bag => surplus(ctx, bag)
+  const spare = select(inventory)
+  if (!spare?.length) return null
+  const key = { stage: 'refit', target: 'surplus', code: 'HOME_STORAGE', state: { count: spare.length } }
   if (ctx.goal?.spent(key)) return null
-  const out = await stash.depositHome({ select: spareCatch, drain: true })
+  const out = await stash.depositHome({ select, drain: true })
   if (ctx.cancelled()) return { phase: 'waiting', reason: '要塞用の装備を再確認します。' }
-  const left = !ctx.shared.inventoryUncertain && spareCatch(ctx.runtime.inventory())
+  const left = !ctx.shared.inventoryUncertain && select(ctx.runtime.inventory())
   if (left && left.length < spare.length) {
-    const reason = '予備の釣り竿やフグを本拠点のチェストに預け、' + (spare.length - left.length) + ' 枠空けました。'
+    const reason = '要塞遠征で使わない物を本拠点のチェストに預け、' + (spare.length - left.length) + ' 枠空けました。'
     ctx.log?.('要塞遠征: ' + reason)
     return { phase: 'working', reason }
   }
   ctx.goal?.fail(key, { paceMs: 20000 })
   return { phase: 'working', reason: '本拠点で装備補充のための空きを作ります。' + (out?.code ?? '') }
+}
+
+// Use the first ingots on an empty slot before looking for more iron
+// for an upgrade. A ready pickaxe craft still takes precedence.
+function firstPiece (ctx, items) {
+  const equipment = ctx.runtime.armor?.()
+  if (!equipment?.known || !(ctx.runtime.raw()?.health > 12) || !(ctx.operations.food?.snapshot?.()?.hunger >= 18)) return null
+  const available = count('iron_ingot', items)
+  const carried = [...items, ...(equipment.worn ?? [])]
+  for (const [part, cost] of [['chestplate', 8], ['leggings', 7], ['helmet', 5], ['boots', 4]]) {
+    if (available >= cost && !carried.some(i => i?.name?.endsWith('_' + part) && i.count !== 0)) return 'iron_' + part
+  }
+  return null
 }
 
 // Equipment breaks even with keepInventory. Refit on a respawn near home,
@@ -46,7 +71,9 @@ function needsRefit (ctx, record, inventory) {
       !home || !feet || death?.stage !== 'stronghold' || !Number.isFinite(death.at) ||
       s.refitDeath === death.at || !keepInventoryRule(ctx) || ctx.runtime.raw()?.dimension !== 'overworld' ||
       inventory?.known !== true || inventory.uncertain || ctx.shared.inventoryUncertain) return false
-  if (s.refitting === death.at) return true
+  // A death while fetching charcoal can respawn the Bot well outside
+  // the home radius. Keep the existing job until the kit has been read.
+  if (Number.isFinite(s.refitting) && s.refitting <= death.at) return true
   if (!(Math.hypot(feet.x - home.x - 8, feet.z - home.z - 8) <= 96)) return false
   const equipment = ctx.runtime.armor?.()
   if (!equipment?.known) return false
@@ -65,8 +92,9 @@ async function refit (ctx, record, inventory) {
   const items = inventory.items
   // With the parts in hand, make the pick before looking for furnace fuel or iron.
   const pick = !hasWorkingPick(items, 'iron') && count('iron_ingot', items) >= 3 && count('stick', items) >= 2
-  const result = pick ? await ctx.supplies.acquire('iron_pickaxe', 1) : await ctx.supplies.prepare('end')
-  if (!pick && result.done && !ctx.cancelled()) {
+  const tool = pick ? 'iron_pickaxe' : firstPiece(ctx, items)
+  const result = tool ? await ctx.supplies.acquire(tool, 1) : await ctx.supplies.prepare('end')
+  if (!tool && result.done && !ctx.cancelled()) {
     s.refitDeath = death
     delete s.refitting
     return { phase: 'working', reason: '戦闘装備の補充を確認しました。記録した要塞へ再出発します。' }
@@ -74,4 +102,4 @@ async function refit (ctx, record, inventory) {
   return { phase: 'working', reason: result.reason, ...(result.result ? { result: result.result } : {}) }
 }
 
-module.exports = { needsRefit, refit, spareCatch }
+module.exports = { needsRefit, refit, spareCatch, surplus }

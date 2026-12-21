@@ -135,6 +135,29 @@ test('a predicted walk cannot authorize discarding without safe matching receive
   }
 })
 
+test('a new narrow position receipt at each dry centre can bound the walk while the movement packet is stale', async () => {
+  const { observedScope } = require('../src/movement/server-position-verifier')
+  for (const scenario of ['confirmed', 'unknown', 'changed', 'cancelled', 'edge', 'wrong-scope']) {
+    const s = scene(36)
+    const raw = { ...s.ctx.runtime.raw(), phase: 'spawned', profile: 'p', realm: { id: 'r' }, connectionId: 'c',
+      startedAt: 's', runtimeEntityId: '1', health: 20, lifecycle: { deathId: 0 }, positionUpdatedAt: 'old' }
+    raw.position.x = -4.5
+    s.ctx.runtime.raw = s.ctx.runtime.mineState = () => raw
+    const walk = s.ctx.walk
+    if (scenario === 'edge') s.ctx.walk = p => walk({ ...p, x: p.x - 0.35 })
+    s.ctx.runtime.mineConfirmPosition = async (feet, { radius }) => {
+      assert.equal(radius, 0.12)
+      const scope = observedScope(raw)
+      if (feet.x > 3 && scenario === 'changed') raw.positionUpdatedAt = 'new'
+      if (feet.x > 3 && scenario === 'cancelled') s.ctx.cancelled = () => true
+      return { kind: 'server_position_volume', serverConfirmed: scenario !== 'unknown', radius, feet, receivedAt: Date.now(),
+        requestId: 'stand', scope: scenario === 'wrong-scope' ? 'other' : scope }
+    }
+    await makeRoom(s.ctx, () => false)
+    assert.equal(s.dropped.length, scenario === 'confirmed' ? 2 : 0, scenario)
+  }
+})
+
 test('no second discard or walk after cancellation; a busy slot must not be retried blindly', async () => {
   const s = scene(36)
   s.ctx.cancelled = () => s.dropped.length > 0

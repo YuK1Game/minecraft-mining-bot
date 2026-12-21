@@ -1,13 +1,15 @@
 'use strict'
 
 // A surface trip to the stronghold must not become a trip back to the mine for one occupied slot.
-// Only common rubble allowed by BOTH the normal discard policy and the stage/supply reserves can go.
+// Only common rubble and junk drops allowed by BOTH discard policies can go.
 const { occupied } = require('../mining/mine-carry')
 const { spare } = require('../nether/trip-room')
 const { throwable, discardJunk } = require('../player-discard')
 const { air, floor, cell } = require('../dragon-stronghold-navigation')
 const { wet } = require('../player-water')
 const { terrainHazard } = require('../../common/terrain-hazards')
+const { observedScope } = require('../../movement/server-position-verifier')
+const { receipt, dryVolume } = require('./stand-receipt')
 const RUBBLE = /^minecraft:(?:leaf_litter|andesite|diorite|granite|tuff|calcite|cobbled_deepslate|deepslate|stone|cobblestone|dirt|netherrack|basalt|smooth_basalt|blackstone)$/
 
 function onSurfaceTrip (record, feet) {
@@ -21,7 +23,7 @@ function candidates (ctx, inventory) {
   const need = (occupied(inventory) ?? 0) - 34
   if (need <= 0) return []
   const slots = new Set(throwable(inventory).map(stack => stack.slot))
-  return spare(ctx, inventory).filter(row => RUBBLE.test(row.name) && slots.has(row.slot)).slice(0, need)
+  return spare(ctx, inventory).filter(row => (RUBBLE.test(row.name) || /^minecraft:(?:rotten_flesh|spider_eye)$/.test(row.name)) && slots.has(row.slot)).slice(0, need)
 }
 
 async function makeRoom (ctx, threatened) {
@@ -41,8 +43,12 @@ async function makeRoom (ctx, threatened) {
   }
   // getFeet() is the working pose and may only be a predicted walk. Require
   // safe terrain at the received feet and agreement about the standing cell.
+  let proof = null
+  const owner = observedScope(ctx.runtime.mineState?.())
   const safeFeet = () => {
     if (ctx.cancelled() || threatened()) return null
+    if (owner && observedScope(ctx.runtime.mineState()) !== owner) return null
+    if (proof?.valid() && dryVolume(proof.feet, secure, ctx.getBlock)) return proof.feet
     const raw = ctx.runtime.raw()
     if (raw?.dimension !== 'overworld' || !raw.position || !raw.positionSource || raw.positionSource === 'client_prediction' ||
         raw.dead || raw.isDead || raw.spawnPending) return null
@@ -52,15 +58,27 @@ async function makeRoom (ctx, threatened) {
     const a = cell(received), b = cell(working)
     return a.x === b.x && a.y === b.y && a.z === b.z ? received : null
   }
-  const start = safeFeet()
+  const checkStand = async () => {
+    proof = null
+    const here = safeFeet()
+    if (here || ctx.cancelled() || threatened() || !owner || ctx.runtime.raw()?.dimension !== 'overworld' ||
+        !dryVolume(ctx.getFeet(), secure, ctx.getBlock)) return here
+    proof = await receipt(ctx, owner, { radius: 0.12, operationId: 'stronghold_pack' })
+    return safeFeet()
+  }
+  const start = await checkStand()
+  const startMargin = proof ? 0.12 : 0
   if (!ctx.walk || !ctx.cells || !ctx.operations?.inventory?.discard || !start) return skip('安全な陸上での整理を見送りました')
   if (!candidates(ctx, inventory()).length) return skip('予約品と装備を除くと捨てられる不要品がありません')
   const count = await discardJunk({
     shared: ctx.shared, now, getFeet: safeFeet, getInventory: inventory, pick: bag => safeFeet() ? candidates(ctx, bag) : [],
-    walk: target => !!safeFeet() && secure(target) && ctx.walk(target), cells: ctx.cells,
+    walk: async target => {
+      if (!safeFeet() || !secure(target) || !await ctx.walk(target)) return false
+      return !!await checkStand()
+    }, cells: ctx.cells,
     drop: async (slot, amount) => {
       const at = safeFeet()
-      if (!at || Math.hypot(at.x - start.x, at.z - start.z) < 3) return null
+      if (!at || Math.hypot(at.x - start.x, at.z - start.z) < 3 + startMargin + (proof ? 0.12 : 0)) return null
       // Use the owner-guarded operation once: storage retries could throw a
       // replacement stack after cancellation or an inventory change.
       const result = await ctx.operations.inventory.discard(slot, amount)

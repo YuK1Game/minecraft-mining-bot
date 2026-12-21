@@ -6,6 +6,7 @@ const { createHousePorts } = require('./house/house-ports')
 const { createContainerPorts } = require('./return/container-ports')
 const { approach, findCells, inView, collect, collectSafeNearbyDiamond, SOURCES, MOBS } = require('./dragon-supply-gather')
 const { createDragonBrewing } = require('./dragon-brew')
+const refitIron = require('./stronghold/refit-iron')
 const TOPPED = new Set(['arrow', 'food', 'cobblestone'])
 const OTHER_KIT_FLOOR = { arrow: 32, food: 8, cobblestone: 32 }
 const NETHER_OPTIONAL = new Set(['bow', 'shield', 'flint_and_steel'])
@@ -80,7 +81,7 @@ function createDragonSupplies (ctx) {
   const stations = name => findCells(ctx, b => b.name === full(name) || name === 'furnace' && b.name === 'minecraft:lit_furnace', 8, 3)
   const available = cell => ctx.goal?.spent?.(shut(cell)) !== true
 
-  async function station (name, { existingOnly = false, fieldCook = false, alreadyHere = null } = {}) {
+  async function station (name, { existingOnly = false, fieldCook = false, alreadyHere = null, resumeIron = false } = {}) {
     const returning = await mining.beforeSurfaceSupply(ctx)
     if (returning) { trouble = returning.reason; return null }
     if (alreadyHere) return alreadyHere()
@@ -105,7 +106,7 @@ function createDragonSupplies (ctx) {
     }
     // A furnace standing nearby is used from where its open click has a line (open-stand.js: the rule of the click
     // itself). One that gave no such place three times is left for another, or for the held one to be put down.
-    const near = stations(name).find(available)
+    const near = name === 'furnace' ? refitIron.furnaceFor(ctx, stations(name), available, resumeIron) : stations(name).find(available)
     // A crafting table too: the house's table seen through no line from where the walk ended gave 「作業台への既知の視線が
     // ありません」 ten times a second (live 2026-11-29 05:24 JST); the open stand puts the Bot where the click has a line.
     if (near && (name === 'furnace' || name === 'crafting_table')) {
@@ -568,7 +569,7 @@ function createDragonSupplies (ctx) {
         const taken = await bank(stored.pos, item, held(item) + wanted, true)
         return taken.done ? pending(item + ' をチェストから取り出しました。') : taken
       }
-      const batch = mining.enabled(ctx) ? Math.max(1, Math.min(name === 'iron_ingot' ? 24 : 8, target - held(name))) : 1
+      const plannedBatch = mining.enabled(ctx) ? Math.max(1, Math.min(name === 'iron_ingot' ? 24 : 8, target - held(name))) : 1
       const plank = rows().find(i => matches('planks', i))
       // Coal or charcoal: planks burn only a log into charcoal (the owner's rule, 2026-11-26 17:07 JST; the iron, gold and
       // glass took planks as their fuel here until 2026-12-11).
@@ -582,15 +583,42 @@ function createDragonSupplies (ctx) {
       // This is a next-step hint only; using the furnace always reads it anew.
       const gather = ctx.shared.dragonSmeltGather, at = (ctx.now ?? Date.now)(), dimension = runtime.raw()?.dimension
       const inMine = mining.enabled(ctx) && insideMine(ctx, ctx.memory?.early?.mine?.branch)
-      const sameGather = gather?.name === name && gather.dimension === dimension && at >= gather.at && (gather.need.input > 0 && held(material) < (gather.inputGoal ?? 1) || gather.need.fuel && !fuel)
+      // A refit can reach the surface with enough ore for several pieces
+      // but a shortfall against the full kit. Smelt that load first. The
+      // target stays unchanged; only received ingots cover the next craft.
+      const fieldIron = name === 'iron_ingot' && dimension === 'overworld' && !inMine && !ctx.mineSupplyWork &&
+        refitIron.refitting(ctx.memory) && !branch?.vein && !branch?.segmentTask
+      const refitting = ctx.memory?.stronghold
+      if (fieldIron && !refitting.ironOven && !held(material)) {
+        const at = await refitIron.worksiteOven(ctx, branch)
+        if (at) refitting.ironOven = at
+      }
+      if (fieldIron && refitting.ironOven) {
+        const delivery = await refitIron.bringFuel(ctx, { fuel, acquire, stand })
+        if (delivery) return delivery
+      }
+      const resumeIron = fieldIron && !!refitting.ironOven
+      const refitBatch = fieldIron && held(material) >= 8 && held(material) < plannedBatch
+      const batch = refitBatch ? held(material) : plannedBatch
+      const sameGather = !resumeIron && !refitBatch && gather?.name === name && gather.dimension === dimension && at >= gather.at && (gather.need.input > 0 && held(material) < (gather.inputGoal ?? 1) || gather.need.fuel && !fuel)
       const fetching = sameGather && (inMine || at - gather.at < 60000)
       // Charcoal with no planks to burn its log: the planks are a craft in hand, before any furnace is read (the read
       // belongs to the smelt that asked for the charcoal).
-      const furnace = fetching || name === 'charcoal' && !fuel ? null : await station('furnace', { existingOnly: !held(material) || !fuel })
+      const furnace = fetching || name === 'charcoal' && !fuel ? null : await station('furnace', { existingOnly: !held(material) || !fuel, resumeIron })
+      if (resumeIron && !furnace) return pending(trouble ?? '原鉄を入れたかまどの位置と射線を確認します。')
       let need = fetching ? gather.need : null
       if (furnace && !cancelled()) {
         house.reset()
-        const made = await house.smelt(furnace, input ?? full(material), batch, fuel, /coal$/.test(fuel ?? '') ? Math.ceil(batch / 8) : batch, full(name))
+        const options = fieldIron ? { recoverColdIron: true, waitBatch: fuel ? 8 : 1 } : {}
+        const made = await house.smelt(furnace, input ?? full(material), batch, fuel, /coal$/.test(fuel ?? '') ? Math.ceil(batch / 8) : batch, full(name), options)
+        if (fieldIron && !cancelled() && house.smeltNeed()?.reservedIron > 0) {
+          refitting.ironOven = { x: furnace.x, y: furnace.y, z: furnace.z, count: house.smeltNeed().reservedIron }
+          return pending(`かまど内の原鉄 ${refitting.ironOven.count} 個を残して木炭を用意します。`)
+        }
+        if (fieldIron && !cancelled() && house.smeltNeed()?.cookingIron > 0) {
+          refitting.ironOven = { x: furnace.x, y: furnace.y, z: furnace.z, count: house.smeltNeed().cookingIron, inspect: true }
+        } else if (resumeIron && !cancelled() && (made > 0 || house.smeltNeed())) delete refitting.ironOven
+        if (house.smeltNeed()?.recovered) ctx.log?.(`要塞遠征: 燃料が切れたかまどから原鉄を ${house.smeltNeed().recovered} 個回収しました。燃料を補充します。`)
         if (made > 0 || cancelled() || !getInventory()) { delete ctx.shared.dragonSmeltGather; return held(name) >= target ? done(name + ' の所持数を確認しました。') : pending(name + ' の精錬後の所持数を確認します。') }
         need = house.smeltNeed()
         if (house.why()) trouble = 'かまど: ' + house.why()
@@ -891,7 +919,9 @@ function createDragonSupplies (ctx) {
     const inHouse = !!origin && !!feet && Math.hypot(feet.x - origin.x - 8, feet.z - origin.z - 8) <= FOOD_FIRST_HOUSE_M
     if (eats >= FOOD_FIRST) ctx.shared.dragonFoodFirstMet = true
     else if (eats === 0 || inHouse) delete ctx.shared.dragonFoodFirstMet
-    if (runtime.raw()?.dimension === 'overworld' && eats < FOOD_FIRST && (atHome && !ctx.shared.dragonFoodFirstMet || eats === 0) && !toppingStalled('food_first', eats, { budget: true })) {
+    const deliveringFuel = kind === 'end' && refitIron.refitting(ctx.memory) && ctx.memory.stronghold.ironOven &&
+      (refitIron.nearDelivery(ctx) || ctx.operations.food?.snapshot?.()?.hunger >= 18 && runtime.raw()?.health >= 18)
+    if (!deliveringFuel && runtime.raw()?.dimension === 'overworld' && eats < FOOD_FIRST && (atHome && !ctx.shared.dragonFoodFirstMet || eats === 0) && !toppingStalled('food_first', eats, { budget: true })) {
       saidOnce(`食べ物が ${eats} 個のため、装備を集めに出る前に ${FOOD_FIRST} 個まで用意します。`)
       return { ...await acquire('food', FOOD_FIRST), done: false }
     }
@@ -914,8 +944,7 @@ function createDragonSupplies (ctx) {
     // Worn-out equipment after repeated stronghold deaths: put on the
     // armour already available in the house before walking to the iron mine.
     // This never invites a trip back from the field or relaxes the End kit.
-    const refitHere = kind === 'end' && atHome && ctx.memory?.stage === 'stronghold' &&
-      ctx.memory.stronghold?.refitting != null && ctx.memory.stronghold.refitting === ctx.memory.lastDeath?.at
+    const refitHere = kind === 'end' && atHome && refitIron.refitting(ctx.memory)
     if ((kind === 'nether' || refitHere) && runtime.raw()?.dimension === 'overworld' && runtime.armor?.()?.known === true) {
       const atHand = require('./nether/armor-at-hand')
       const piece = atHand.next(ctx.shared, ctx.getFeet?.(), worn(), rows(), refitHere ? {} : { mined: m => mining.storedInMines?.(ctx, m) ?? 0 })

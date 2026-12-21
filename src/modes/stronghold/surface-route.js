@@ -5,29 +5,12 @@
 // obstacle, then aim past it. These are requests to the regular pathfinder,
 // never waypoints to replay as inputs and never evidence of arrival.
 const { observedScope } = require('../../movement/server-position-verifier')
-const { flat, distance } = require('../dragon-stronghold-navigation')
+const { flat } = require('../dragon-stronghold-navigation')
+const { receipt } = require('./stand-receipt')
 const blocked = new Set(['LONG_TRAVEL_BLOCKED', 'LONG_TRAVEL_NO_PROGRESS', 'LONG_TRAVEL_LEG_LIMIT'])
 const radius = 0.2
 const finite = p => p && [p.x, p.y, p.z].every(Number.isFinite)
 const routes = new WeakMap()
-
-async function witness (ctx, scope) {
-  const at = ctx.getFeet()
-  if (!finite(at) || !scope || ctx.cancelled() || !ctx.runtime.mineConfirmPosition) return null
-  const point = { ...at }, start = Date.now()
-  let proof
-  try {
-    proof = await ctx.runtime.mineConfirmPosition(point, { radius, signal: ctx.signal, operationId: 'stronghold_route' })
-  } catch { return null }
-  const now = Date.now(), feet = ctx.getFeet()
-  if (ctx.cancelled() || observedScope(ctx.runtime.mineState()) !== scope || proof?.scope !== scope ||
-      proof.serverConfirmed !== true || proof.kind !== 'server_position_volume' || proof.radius !== radius ||
-      typeof proof.requestId !== 'string' || !proof.requestId ||
-      !Number.isFinite(proof.receivedAt) || proof.receivedAt < start || proof.receivedAt > now ||
-      now - proof.receivedAt > 1500 || !finite(feet) || !finite(proof.feet) ||
-      distance(point, proof.feet) > 0.015 || distance(feet, point) > 0.045) return null
-  return proof.feet
-}
 
 function dogleg (origin, goal, side) {
   const left = flat(origin, goal)
@@ -68,7 +51,7 @@ function surfaceRoute (ctx, goal) {
       if (!state.points.length) state.origin = null
       return
     }
-    const p = await witness(ctx, scope)
+    const p = (await receipt(ctx, scope, { radius, operationId: 'stronghold_route' }))?.feet
     if (!p || routes.get(ctx.shared) !== state) return
     if (via && flat(p, via) + radius <= 21) {
       state.points.shift()

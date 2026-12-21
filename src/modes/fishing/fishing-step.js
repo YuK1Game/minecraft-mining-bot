@@ -63,8 +63,16 @@ async function moveToSpot (ctx, spot) {
   if (dist() <= STAND_ARRIVE_M) return true
   try { await leaveHome(ctx) } catch { /* continue if outside or no house */ }
   if (ctx.cancelled?.()) return false
-  if (dist() > 22 && typeof ctx.travelTo === 'function' && !ctx.operations?.quarry?.travelStatus?.()?.busy) {
-    await ctx.travelTo({ destination: { x: spot.stand.x, z: spot.stand.z } }, { aborted: ctx.cancelled })
+  // Near the house the long trip can retreat back into the doorway
+  // after each hop. Let the ordinary local approach handle a shore
+  // within its build budget; keep the wide route for distant water.
+  const local = ctx.shared?.dragonSurfaceTrip && typeof ctx.hands?.block === 'function' ? 36 : 22
+  if (dist() > local && typeof ctx.travelTo === 'function' && !ctx.operations?.quarry?.travelStatus?.()?.busy) {
+    // A shore under a ledge is reachable by the short approach even
+    // when it cannot satisfy long travel's open-sky arrival check.
+    await ctx.travelTo({ destination: { x: spot.stand.x, z: spot.stand.z } }, {
+      aborted: ctx.cancelled, until: () => dist() <= 10
+    })
     if (ctx.cancelled?.()) return false
     // Long travel arrives within 20m. The final, confirmed local approach is
     // still needed before this shore stand can be used or called unreachable.
