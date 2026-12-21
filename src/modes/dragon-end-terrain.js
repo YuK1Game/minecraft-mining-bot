@@ -9,16 +9,25 @@ const center = p => ({ x: p.x + 0.5, z: p.z + 0.5, y: p.y })
 
 // The central return fountain has a bedrock rim three blocks from its pillar.
 // Read both together: air on some other floor cannot attest a closed portal.
-function fountain (get) {
-  const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+function fountain (get, feet = null) {
   for (let y = 35; y <= 110; y++) {
-    if (get(0, y, 0)?.name !== 'minecraft:bedrock') continue
-    for (const [x, z] of directions) {
-      if (get(3 * x, y, 3 * z)?.name !== 'minecraft:bedrock') continue
+    const pillar = get(0, y, 0), choices = []
+    if (!pillar?.known || pillar.name !== 'minecraft:bedrock') continue
+    for (const [x, z] of SIDES) {
+      const edge = get(3 * x, y, 3 * z)
+      if (!edge?.known || edge.name !== 'minecraft:bedrock') continue
       const portal = { x: 2 * x, z: 2 * z, y }, inside = get(portal.x, y, portal.z)
       if (inside?.known !== true || !(air(inside) || inside.name === 'minecraft:end_portal')) continue
-      return { open: inside.name === 'minecraft:end_portal', portal, rim: { x: 3 * x, z: 3 * z, y: y + 1 } }
+      const rim = { x: 3 * x, z: 3 * z, y: y + 1 }
+      // On a sloping island the closest side can be a three-block
+      // cliff. Prefer a rim with a full approach at most one step down.
+      const outside = [y, y + 1].some(h => stand(get, 4 * x, h, 4 * z) && air(get(4 * x, y + 2, 4 * z)))
+      const near = feet ? distance(feet, center(rim)) : 0
+      const clear = stand(get, rim.x, rim.y, rim.z) && air(get(portal.x, y + 1, portal.z))
+      const cost = near + (!clear || !outside && near > 0.72 ? 50 : 0)
+      choices.push({ cost, bowl: { open: inside.name === 'minecraft:end_portal', portal, rim } })
     }
+    if (choices.length) return choices.sort((a, b) => Number(b.bowl.open) - Number(a.bowl.open) || a.cost - b.cost)[0].bowl
   }
   return null
 }

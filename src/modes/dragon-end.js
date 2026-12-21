@@ -15,10 +15,24 @@ const shootable = r => r?.shotsRequested > 0 || r?.targetDead
 const isCloud = a => /^minecraft:(?:area_effect_cloud|dragon_fireball)$/.test(a.entityType)
 const same = (a, b) => a.x === b.x && a.z === b.z
 const lifeOf = ctx => ctx.runtime.host().getLife?.()?.deathId ?? ctx.runtime.raw().lifecycle?.deathId ?? null
+const recent = new WeakMap()
+function combatReport (ctx, record, crystals, reasons, dragon, clouds) {
+  if (!ctx.log) return
+  const now = Date.now()
+  if (now - (recent.get(ctx.shared ?? record) ?? 0) < 15000) return
+  recent.set(ctx.shared ?? record, now)
+  const pos = p => p && [p.x, p.y, p.z].map(n => Math.round(n * 10) / 10).join(',')
+  const targets = crystals.slice(0, 10).map((c, i) => {
+    const q = cell(c.position)
+    const cap = [0, -1, -2].map(d => ctx.getBlock(q.x, q.y + d, q.z)?.name?.slice(10) ?? '?')
+    return pos(c.position) + '/' + cap.join('/') + '/' + (reasons[i] ?? '?')
+  })
+  ctx.log(`エンド戦闘: 足元 ${pos(ctx.getFeet())}、ドラゴン ${pos(dragon?.position) ?? '未受信'}、雲 ${clouds.map(c => pos(c.position)).slice(0, 4).join(' ')}、クリスタル ${targets.length} 個 ${targets.join(' ')}`)
+}
 
-async function walk (ctx, target, avoid) {
+async function walk (ctx, target, avoid, options) {
   const next = nextGround(ctx.getBlock, ctx.getFeet(), target, avoid)
-  return next ? ctx.hands.walk(next) : false
+  return next ? ctx.hands.walk(next, options) : false
 }
 
 async function dig (ctx, position, expectedName) {
@@ -32,7 +46,7 @@ async function dig (ctx, position, expectedName) {
     await ctx.operations.inventory.equip(pick.slot)
   } else if (!await ctx.hands.pick(position)) return false
   if (ctx.cancelled?.()) return false
-  const target = { ...position, expectedName, accessPreparation: 'end_expedition' }
+  const target = { ...position, expectedName, accessPreparation: 'end_expedition', travelStep: true }
   if (!ctx.operations.mining.preview([target]).ready) return false
   await ctx.operations.mining.start([target])
   return true // the next step reads the block again
@@ -62,6 +76,35 @@ function cage (ctx, actor) {
   return false
 }
 
+// A previous sortie can have removed the lower bar before the player was
+// knocked off. A one-cell opening backed by the actual cap is enough for
+// a checked arrow trajectory. Do not climb onto an old pillar again.
+function cageWindow (get, actor) {
+  if (!actor?.position) return null
+  const p = cell(actor.position)
+  const is = (b, what) => b?.known === true && b.name === 'minecraft:' + what
+  if (!is(get(p.x, p.y - 1, p.z), 'bedrock')) return null
+  for (const [dx, dz] of SIDES) {
+    const x = p.x + dx * 2, z = p.z + dz * 2
+    if (air(get(x, p.y, z)) && is(get(x + dz, p.y, z + dx), 'iron_bars') &&
+        is(get(x - dz, p.y, z - dx), 'iron_bars')) return { x: p.x, z: p.z, dx, dz }
+  }
+  return null
+}
+
+// A steep line into a wide obsidian cap stays hidden behind its edge.
+// Back up on the island until the arrow comes in above the lip, keeping
+// the shooter away from the dragon's central landing site.
+function firingSite (at, pos, turns) {
+  const angle = Math.atan2(-pos.z, -pos.x)
+  const dz = at.z - pos.z, dx = at.x - pos.x
+  const nearSide = Math.sin(Math.atan2(dz, dx) - angle) >= 0 ? 1 : -1
+  const offset = [0.48, 0.66, 0.31, -0.54, -0.35, -0.65][turns % 6] * nearSide
+  const height = Math.max(0, pos.y - at.y)
+  const range = Math.min(68, Math.sqrt(Math.max(400, 81 ** 2 - height ** 2)), Math.max(52, height + 25))
+  return { x: pos.x + Math.cos(angle + offset) * range, z: pos.z + Math.sin(angle + offset) * range }
+}
+
 async function openCage (ctx, record, actor) {
   const p = cell(actor.position), at = cell(ctx.getFeet())
   const column = record.climb
@@ -88,7 +131,7 @@ async function openCage (ctx, record, actor) {
   }
   if (!column.descending && at.y < p.y) {
     const result = await ctx.hands.pillar(at, at.y, { any: true })
-    return result?.ok ? working('低速落下中に、受信した柱を一段ずつ登ります。') : waiting('柱の設置と足場を確認しています。')
+    return result?.ok ? working('受信した柱を一段ずつ登ります。') : waiting('柱の設置と足場を確認しています。')
   }
   if (!column.descending) {
     for (const dy of [0, 1]) {
@@ -109,6 +152,30 @@ async function openCage (ctx, record, actor) {
   return working('地上で開けた格子側に射撃位置を取ります。')
 }
 
+// Bedrock can transfer a living player from the active exit to their
+// outpost spawn with change_dimension.respawn set. A bare flag is never
+// enough. Require the exact next handoff from this live connection, a
+// continuous host life, and the server destination next to the saved bed.
+function livingBedReturn (ctx, record, attempt, transit) {
+  const s = ctx.memory?.stronghold, observed = ctx.shared?.dragonDimensionTransition
+  const life = ctx.runtime.host?.()?.getLife?.(), saved = ctx.memory?.lastLife, raw = ctx.runtime.raw()
+  const sameLife = v => v?.dead === false && v.deathId === attempt.life && v.connectionId === attempt.connectionId
+  const point = p => !!p && [p.x, p.y, p.z].every(Number.isFinite)
+  if (transit.respawn !== true || record.closed !== true || record.victory?.participated !== true || record.preexisting ||
+      record.victory.by !== 'active_exit_after_observed_fight' ||
+      !record.dragon || record.victory.dragon !== record.dragon || record.engagedDragon !== record.dragon ||
+      !s?.prepared || !Number.isFinite(s.spawnAt) || s.spawnAt <= 0 || !point(s.bed) || !point(transit.position) ||
+      !Number.isFinite(transit.at) || s.spawnAt >= transit.at || ctx.memory.recovery ||
+      ctx.memory.lastDeath?.at >= transit.at || raw.connectionId !== attempt.connectionId ||
+      !sameLife(life) || !sameLife(saved) || raw.phase !== 'spawned' || raw.isDead || !(raw.health > 0) ||
+      !Number.isSafeInteger(attempt.sequence) || transit.sequence !== attempt.sequence + 1 ||
+      !point(observed?.position) || !['sequence', 'at', 'connectionId', 'from', 'to', 'deathId', 'respawn'].every(k => observed[k] === transit[k]) ||
+      !['x', 'y', 'z'].every(k => observed.position[k] === transit.position[k])) return false
+  const bed = ctx.getBlock?.(s.bed.x, s.bed.y, s.bed.z)
+  return bed?.known === true && bed.name === 'minecraft:bed' &&
+    distance(transit.position, s.bed) <= 3 && Math.abs(transit.position.y - s.bed.y) <= 1
+}
+
 async function runDragonEndStep (ctx, record, { signal } = {}) {
   const { runtime, getBlock } = ctx, state = runtime.raw(), life = lifeOf(ctx)
   if (signal?.aborted || state.dead || !(state.health > 0) || state.spawnPending) return waiting('生存状態と次元の受信を待っています。')
@@ -116,7 +183,13 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     const attempt = record.returnAttempt
     const transit = ctx.memory?.lastTransition
     if ((record.victory || record.preexisting) && attempt && Number.isSafeInteger(attempt.life) &&
-        transit?.connectionId === attempt.connectionId && transit.sequence > attempt.sequence && transit.deathId === attempt.life && transit.respawn === false && transit.from === 'end' && transit.to === 'overworld') {
+        transit?.connectionId === attempt.connectionId && transit.sequence > attempt.sequence && transit.deathId === attempt.life &&
+        transit.from === 'end' && transit.to === 'overworld' &&
+        (transit.respawn === false || livingBedReturn(ctx, record, attempt, transit))) {
+      if (transit.respawn === true) {
+        record.returnEvidence = { by: 'live_exit_to_confirmed_bed', at: transit.at, sequence: transit.sequence, deathId: transit.deathId }
+        ctx.log?.('帰還先のベッドと生存記録を照合し、同じライフでのエンドからの転送を確認しました。')
+      }
       record.returned = true
       return complete(record.preexisting ? '既に開通していたエンドから現世へ帰還しました。今回の討伐記録はありません。' : 'ドラゴン討伐後、出口を通って現世に帰還しました。')
     }
@@ -125,10 +198,25 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
   if (state.dimension !== 'end' || !ctx.getFeet()) return waiting('エンドの地形と現在位置の受信を待っています。')
   const at = ctx.getFeet(), here = cell(at), actors = runtime.host().entities.snapshot({ kind: 'all' })
   const active = actors.filter(alive)
+  const towers = active.filter(a => crystal(a.entityType)).map(a => a.position)
+  require('./dragon-end-survey').observeArena(ctx, at, towers)
   const dragons = actors.filter(a => a.dimension === 'end' && a.entityType === 'minecraft:ender_dragon')
   const dragon = active.find(a => a.entityType === 'minecraft:ender_dragon')
-  const bowl = fountain(getBlock)
-  if (dragon) record.dragon = String(dragon.uniqueId)
+  const bowl = fountain(getBlock, at)
+  if (dragon) {
+    record.dragon = String(dragon.uniqueId)
+    const bar = runtime.dragonHealth?.(dragon)
+    if (bar && bar.observedAt !== record.bar?.observedAt) {
+      const changed = bar.progress !== record.bar?.progress
+      record.bar = { ...bar, dragon: record.dragon }
+      if (changed) ctx.log?.(`エンダードラゴンの体力バーを受信しました（残り${(100 * bar.progress).toFixed(1)}%）。`)
+    }
+    if (Number.isFinite(dragon.hurtAt) && dragon.hurtAt !== record.lastHurtAt) {
+      record.lastHurtAt = dragon.hurtAt
+      record.hurtEvents = (record.hurtEvents ?? 0) + 1
+      ctx.log?.(`エンダードラゴンの被弾通知を受信しました（${record.hurtEvents}回目）。`)
+    }
+  }
   if (bowl && !bowl.open) record.closed = true
   if (dragons.some(d => String(d.uniqueId) === record.dragon && d.alive === false && ['death_animation', 3].includes(d.lastEvent?.event))) record.deathSeen = true
   if (bowl?.open && !dragon) {
@@ -138,7 +226,11 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
       return working(record.victory ? 'ドラゴン戦のあと中央の出口が開いたことを確認しました。' : '既に開いている出口を確認しました。討伐の帰属は未確認です。')
     }
     if (!same(here, bowl.rim) && !same(here, bowl.portal)) {
-      await walk(ctx, center(bowl.rim))
+      const stand = center(bowl.rim)
+      if (distance(at, stand) > 12 || !await ctx.hands.walk(stand)) {
+        const approach = center({ x: bowl.rim.x * 4 / 3, z: bowl.rim.z * 4 / 3, y: bowl.rim.y - 1 })
+        if (!ctx.cancelled?.()) await walk(ctx, approach)
+      }
       return working('確認済みの出口の岩盤の縁へ戻ります。')
     }
     if (life == null || !state.connectionId) return waiting('帰還前の接続と生存状態を確認します。')
@@ -150,21 +242,69 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     return working('出口に歩いて入り、現世への転送を待ちます。')
   }
   const clouds = active.filter(isCloud)
-  const danger = p => clouds.some(a => distance(a.position, p) < 6 && Math.abs(p.y - a.position.y) < 5)
+  const cloudsNear = p => clouds.filter(a => distance(a.position, p) < 7 && Math.abs(p.y - a.position.y) < 5)
+  const danger = p => cloudsNear(p).length > 0
   if (danger(at)) {
-    const threat = clouds.find(a => distance(at, a.position) < 7)
-    const targets = SIDES.map(([x,z]) => ({ x: at.x + x * 9, z: at.z + z * 9 })).sort((a,b) => distance(b, threat.position) - distance(a, threat.position))
-    for (const t of targets) if (distance(t, ARENA) < Math.max(48, distance(at, ARENA) + 1) && await walk(ctx, t, p => distance(p, threat.position) < distance(at, threat.position))) break
+    const threat = cloudsNear(at).sort((a, b) => distance(at, a.position) - distance(at, b.position))[0]
+    // A fresh breath tick must not cancel the escape from the same
+    // patch of ground. Keep normal damage interruption for all attacks,
+    // approach walks and the trip to the portal.
+    const margin = p => Math.min(...clouds.filter(a => Math.abs(at.y - a.position.y) < 5).map(a => distance(p, a.position)))
+    const targets = SIDES.map(([x,z]) => ({ x: at.x + x * 9, z: at.z + z * 9 })).sort((a,b) => margin(b) - margin(a))
+    const avoid = p => distance(center(p), threat.position) < distance(at, threat.position) ||
+      margin(center(p)) < margin(at) || distance(p, ARENA) > Math.max(51, distance(at, ARENA) + 1)
+    const options = { throughDamage: true, sprint: ctx.operations?.food?.snapshot?.()?.hunger > 6 }
+    for (const t of targets) {
+      const now = ctx.getFeet()
+      if (ctx.cancelled?.() || !now || !danger(now)) break
+      if (distance(t, ARENA) < Math.max(49, distance(at, ARENA) + 1) && await walk(ctx, t, avoid, options)) break
+    }
     return working('ブレスの雲を避け、足場の続く方向へ移動します。')
   }
-  if (state.health <= 12 || record.healing && state.health < 18) {
+  const crystals = active.filter(a => crystal(a.entityType)).sort((a, b) => distance(a.position, at) - distance(b.position, at))
+  const ledger = observeSpikes(ctx, record, crystals)
+  const recovering = state.health <= 12 || record.healing && state.health < 18
+  if (recovering) {
+    const hunger = ctx.operations.food.snapshot?.()?.hunger, meal = ctx.operations.food.preview()
+    const cannotHeal = Number.isFinite(hunger) && hunger < 18 && meal?.code === 'FOOD_NOT_IN_INVENTORY' &&
+      runtime.inventory?.()?.known === true && !ctx.shared?.inventoryUncertain
     record.healing = true
+    if (meal.ready) {
+      await ctx.operations.food.eat()
+      return working('島内で食事を取り、体力の回復を確認します。')
+    }
     const shelter = findShelter(getBlock, at, danger)
     if (shelter && distance(at, shelter) > 1 && await walk(ctx, shelter, danger)) return working('体力が減ったため、エンドストーンの天井がある退避場所へ移動します。')
-    if (ctx.operations.food.preview().ready) await ctx.operations.food.eat()
-    return waiting('島内で攻撃を中断し、体力18まで回復します。')
+    // Leave the fountain while recovering. An empty food slot cannot
+    // regenerate health, but observation of a distant, empty cap can
+    // continue without starting combat or climbing a pillar.
+    if (!shelter && distance(at, ARENA) < (cannotHeal && record.fishingWater ? 20 : 25)) {
+      const theta = Math.atan2(at.z - ARENA.z, at.x - ARENA.x)
+      for (const side of [0, 0.65, -0.65]) {
+        const safe = { x: Math.cos(theta + side) * 30, z: Math.sin(theta + side) * 30 }
+        if (await walk(ctx, safe, q => danger(q) || distance(q, ARENA) < distance(at, ARENA) - 1)) return working('回復のため中央の着地点から離れます。')
+      }
+    }
+    if (cannotHeal && state.health <= 12 && !shelter && distance(at, ARENA) <= 51) {
+      const gap = ledger.pending.find(({ spike }) => spike && air(getBlock(spike.cap.x, spike.cap.y + 1, spike.cap.z)) &&
+        !crystals.some(c => distance(c.position, spike.cap) < 2) && distance(at, spike.cap) > 20)
+      if (gap) {
+        const theta = Math.atan2(at.z, at.x), towards = Math.atan2(gap.aim.z, gap.aim.x)
+        const angle = theta + Math.sign(Math.sin(towards - theta)) * 0.32
+        const safe = { x: Math.cos(angle) * 30, z: Math.sin(angle) * 30 }
+        if (await walk(ctx, safe, q => danger(q) || distance(q, ARENA) < 19)) return working(`食料切れのため交戦を避け、島の外周から柱を照合します（${ledger.cleared}/10）。`)
+      }
+    }
+    if (cannotHeal && state.health <= 12) {
+      const food = await require('./dragon-end-food').islandMeal(ctx, record, dig, danger)
+      if (food) return food
+    }
+    if (!cannotHeal || state.health <= 12) return waiting(cannotHeal ? '食料がないため攻撃を控え、退避先を確認します。' : '島内で攻撃を中断し、体力18まで回復します。')
   }
   delete record.healing
+  const replacement = await require('./dragon-end-sword').spareSword(ctx)
+  if (replacement) return replacement
+  if (ctx.cancelled?.()) return waiting('エンドの作業を中断しました。')
   if (distance(at, ARENA) > 53) {
     if (await walk(ctx, ARENA)) return working('受信済みの地面を通り、島の内側へ進みます。')
     if (here.x >= 45 && Math.abs(here.z) <= 4) {
@@ -176,31 +316,53 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     }
     return waiting('本島へ続く足場・設置材料・周囲の地形を確認しています。')
   }
-  const crystals = active.filter(a => crystal(a.entityType)).sort((a, b) => distance(a.position, at) - distance(b.position, at))
-  const ledger = observeSpikes(ctx, record, crystals)
   if (record.climb && record.climb.life !== life) delete record.climb
   const current = record.climb && crystals.find(a => String(a.uniqueId) === record.climb.id)
+  if (current && record.climb.baseY == null && cageWindow(getBlock, current)) {
+    record.openFace = cageWindow(getBlock, current)
+    delete record.climb
+  }
   if (record.climb && !current) record.climb.descending = true
   if (record.climb) return await openCage(ctx, record, current ?? { position: record.climb.top })
+  const refused = []
   for (const target of crystals) {
     try {
       const result = await runtime.expeditionStrike(target, 'bow', { signal })
       if (shootable(result)) return working('クリスタルを射撃し、次の受信で残りを確認します。')
+      refused.push(result?.code)
     } catch (error) {
+      const q = error.obstructed
+      refused.push(q ? error.code + '@' + [q.x, q.y, q.z, getBlock(q.x, q.y, q.z)?.name?.slice(10) ?? '?'].join() : error.code)
       if (!FLIGHT_BLOCKED.has(error.code)) throw error
     }
   }
+  combatReport(ctx, record, crystals, refused, dragon, clouds)
   if (crystals.length) {
+    const window = crystals.map(a => cageWindow(getBlock, a)).find(Boolean)
+    if (window) record.openFace = window
     const open = record.openFace, chosen = crystals.find(a => open && same(cell(a.position), open)) ?? crystals[0]
+    if (window && same(cell(chosen.position), window)) {
+      const p = chosen.position, { dx, dz } = window, n = record.windowAim ?? 0
+      const along = [44, 50, 56, 40, 60][Math.floor(n / 2) % 5], side = Math.round(along * 0.164) * (n % 2 ? -1 : 1)
+      const aim = { x: p.x + along * dx + side * dz, z: p.z + along * dz - side * dx }
+      if (distance(aim, ARENA) > 53 || distance(at, aim) < 0.8 || !await walk(ctx, aim, danger)) record.windowAim = (n + 1) % 10
+      return working('鉄格子の開口部と手前の柱が重ならない射撃位置へ回り込みます。')
+    }
     if (!(open && same(cell(chosen.position), open)) && cage(ctx, chosen)) {
       const result = await openCage(ctx, record, chosen)
       if (result) return result
     }
-    const turns = record.vantage ?? 0, pos = cell(chosen.position)
-    const direction = open && same(pos, open) ? Math.atan2(open.dz, open.dx) + [0, .25, -.25][turns % 3] : Math.atan2(-pos.z, -pos.x) + (turns % 8) * Math.PI / 4
-    const range = Math.max(22, Math.min(58, pos.y - at.y + 12))
-    const target = { x: pos.x + Math.cos(direction)*range, z: pos.z + Math.sin(direction)*range }
-    if (distance(target, ARENA) > 52 || distance(target, at) < 4 || !await walk(ctx, target, danger)) record.vantage = (turns + 1) % 24
+    const turns = record.vantage ?? 0
+    // Keep the same side of the fountain across successive eight-block
+    // legs. Recomputing the side on crossing a radius reverses the walk.
+    if (record.shotRoute?.id !== String(chosen.uniqueId) || record.shotRoute.turns !== turns ||
+        record.shotRoute.life !== life) {
+      record.shotRoute = { id: String(chosen.uniqueId), turns, life, target: firingSite(at, chosen.position, turns) }
+    }
+    const target = record.shotRoute.target
+    const radius = Math.min(11, distance(at, ARENA) - 0.8)
+    const avoid = q => danger(q) || distance(q, ARENA) < radius
+    if (distance(target, ARENA) > 52 || distance(target, at) < 2 || !await walk(ctx, target, avoid)) record.vantage = (turns + 1) % 24
     return working('塔の高さと開けた面に合わせ、見通しのある射撃位置を探します。')
   }
   if (!ledger.complete) {
@@ -212,7 +374,11 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     return waiting(`エンドクリスタル確認済み ${ledger.cleared}/10。未確認の柱の頂上と周囲を受信します。`)
   }
   if (!dragon) {
-    await walk(ctx, ARENA, danger)
+    // The exit can open under the player between two steps. Wait on
+    // bedrock so the changed fountain is observed before walking in.
+    if (bowl && record.engagedDragon && record.engagedDragon === record.dragon) {
+      if (!same(here, bowl.rim)) await walk(ctx, center(bowl.rim), danger)
+    } else await walk(ctx, ARENA, danger)
     return waiting('島の中央でドラゴン・クリスタル・出口の受信を確認しています。')
   }
   const perched = bowl && distance(dragon.position, ARENA) <= 5 && Math.abs(dragon.position.y - bowl.portal.y) <= 7
@@ -223,9 +389,13 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     if (result?.targetDead && result.serverConfirmed) record.deathSeen = true
     if (result?.hitsRequested || result?.shotsRequested || record.deathSeen) return working(perched ? '中央に降りたドラゴンを剣で攻撃しています。' : '飛行中のドラゴンを弓で攻撃しています。')
   } catch (error) { if (!FLIGHT_BLOCKED.has(error.code)) throw error }
-  const toward = perched ? dragon.position : { x: Math.cos((record.survey ?? 0) * Math.PI/4) * 24, z: Math.sin((record.survey ?? 0) * Math.PI/4) * 24 }
-  if (!await walk(ctx, toward, danger)) record.survey = ((record.survey ?? 0) + 1) % 8
+  // Every pass ends with another landing. Staying near the fountain
+  // between shots avoids crossing the belt of breath clouds again.
+  const theta = (record.survey ?? 0) * Math.PI / 4
+  const toward = perched ? dragon.position : { x: Math.cos(theta) * 5, z: Math.sin(theta) * 5 }
+  const dash = perched && distance(at, toward) > 6 && ctx.operations?.food?.snapshot?.()?.hunger > 8
+  if (!await walk(ctx, toward, danger, dash ? { sprint: true } : undefined)) record.survey = ((record.survey ?? 0) + 1) % 8
   return working(perched ? 'ブレスを避け、剣が届く足場へ近づきます。' : '島の内側でドラゴンの射線を取り直します。')
 }
 
-module.exports = { runDragonEndStep, openCage, cageWay }
+module.exports = { runDragonEndStep, openCage, cageWay, cageWindow, firingSite }

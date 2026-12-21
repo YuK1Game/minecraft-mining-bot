@@ -486,6 +486,9 @@ function createDragonStronghold (ctx) {
     if (!s?.prepared || !s.portal || runtime.raw().dimension !== 'overworld' || cancelled() || !getFeet()) return waiting('エンド入場の準備・次元を確認しています。')
     if (!await approachPortal(s)) return working('要塞のポータルへ戻ります。')
     if (!active(getBlock, s.portal)) return waiting('起動済みポータルの9マスを再確認しています。')
+    const replacement = await require('./dragon-end-sword').spareSword(ctx)
+    if (replacement) return replacement
+    if (cancelled()) return waiting('エンドへの再出撃を中断しました。')
     const at = getFeet()
     // The server can respawn us just behind the bed, outside the
     // eight-block radius. A received, raised outer landing is still in

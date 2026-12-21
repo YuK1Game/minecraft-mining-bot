@@ -26,6 +26,69 @@ function fixture () {
   return { ctx, raw, memory, setActors: list => { actors = list }, opened: () => { opened = true }, entries: () => entries, strikes: () => strikes }
 }
 
+test('arena survey requests only announced missing sections of the active End without inferring any blocks', () => {
+  const { observeArena } = require('../src/modes/dragon-end-survey')
+  for (const issue of ['ok', 'overworld', 'abort', 'wrong_packet', 'large_offset', 'inflight']) {
+    const f = fixture(), queued = [], host = f.ctx.runtime.host()
+    f.ctx.runtime.host = () => host
+    f.raw.phase = 'spawned'
+    if (issue === 'overworld') f.raw.dimension = 'overworld'
+    f.ctx.cancelled = () => issue === 'abort'
+    host.client = { queue: (...args) => queued.push(args) }
+    host.world = { dimension: () => 'end', buildSubchunkRequest: (at, options) => {
+      assert.deepEqual(options, { horizontalRadius: 1, verticalRadius: 0 })
+      if (issue === 'inflight') return null
+      const origin = Object.fromEntries(Object.entries(at).map(([k, n]) => [k, Math.floor(n / 16)]))
+      return { dimension: issue === 'wrong_packet' ? 0 : 2, origin, requests: [{ x: issue === 'large_offset' ? 2 : 0, y: 0, z: 1 }] }
+    } }
+    observeArena(f.ctx, f.ctx.getFeet())
+    observeArena(f.ctx, f.ctx.getFeet())
+    assert.equal(queued.length, issue === 'ok' ? 1 : 0, issue)
+    if (queued.length) assert.equal(queued[0][0], 'subchunk_request')
+    assert.equal(f.strikes(), 0)
+  }
+})
+
+test('a single previously mined iron bar gives a firing position beyond the old tower, with the normal strike check still required', async () => {
+  const { cageWindow } = require('../src/modes/dragon-end')
+  const f = fixture(), target = { ...mob('ender_crystal'), position: { x: 12.5, y: 83, z: 39.5 } }
+  f.setActors([target])
+  f.raw.position = { x: 12.5, y: 65.62, z: 18.5 }
+  const record = { climb: { x: 12, z: 35, baseY: null, id: target.uniqueId, life: 0, top: { x: 12, y: 83, z: 39 } } }
+  let window = { known: false }, walked = null
+  f.ctx.getBlock = (x, y, z) => {
+    if (y === 82 && z === 39 && x === 12) return block('bedrock')
+    if (y === 83 && z === 37 && x === 12) return window
+    if (y >= 82 && y <= 85 && z === 37 && Math.abs(x - 12) <= 2) return block('iron_bars')
+    return block(y < 65 ? 'end_stone' : 'air')
+  }
+  assert.equal(cageWindow(f.ctx.getBlock, target), null)
+  window = block('air')
+  f.ctx.hands.walk = at => { walked = at; return true }
+  f.ctx.runtime.expeditionStrike = () => { throw Object.assign(new Error('protected'), { code: 'LOS_BLOCKED' }) }
+  await runDragonEndStep(f.ctx, record)
+  assert.deepEqual(record.openFace, { x: 12, z: 39, dx: 0, dz: -1 })
+  assert.equal(record.climb, undefined)
+  assert.ok(walked.z < f.ctx.getFeet().z && walked.x !== f.ctx.getFeet().x)
+  assert.equal(record.victory, undefined)
+})
+
+test('the approach to an elevated spike allows the trajectory to clear its lip and stays away from the centre', () => {
+  const { firingSite } = require('../src/modes/dragon-end')
+  const { solveBowAim, trajectoryPoints } = require('../src/combat/bow-ballistics')
+  const crystal = { x: 33.5, y: 104, z: 24.5 }
+  for (let i = 0; i < 6; i++) {
+    const p = firingSite({ x: 1.6, y: 64, z: 14 }, crystal, i)
+    assert.ok(Math.hypot(p.x, p.z) > 12 && Math.hypot(p.x, p.z) < 53)
+    const horizontal = Math.hypot(crystal.x - p.x, crystal.z - p.z)
+    const aim = solveBowAim({ eye: { ...p, y: 65.62 }, point: { ...crystal, y: 104.9 }, elevatedTarget: true })
+    assert.ok(aim && Math.hypot(horizontal, 104.9 - 65.62) < 84)
+    for (const q of trajectoryPoints({ ...aim, horizontal })) {
+      if (Math.hypot(q.x - crystal.x, q.z - crystal.z) < 5.5) assert.ok(q.y > 103)
+    }
+  }
+})
+
 test('newly received open exit commits fight before a separate return attempt and requires a newer live dimension receipt', async () => {
   const f = fixture(), record = {}
   f.setActors([mob('ender_dragon')]); await runDragonEndStep(f.ctx, record)
@@ -43,6 +106,59 @@ test('newly received open exit commits fight before a separate return attempt an
   assert.notEqual((await runDragonEndStep(f.ctx,record)).phase, 'complete')
   f.memory.lastTransition.respawn = false
   assert.equal((await runDragonEndStep(f.ctx,record)).phase, 'complete')
+})
+
+test('breath escape uses the damage-tolerant walk only to leave the observed cloud on supported ground', async () => {
+  const f = fixture(), walks = []
+  f.raw.position = { x: 26.5, y: 65.62, z: 0.5 }
+  f.ctx.getFeet = () => ({ x: f.raw.position.x, y: 64, z: f.raw.position.z })
+  f.ctx.operations = { food: { snapshot: () => ({ hunger: 18 }) } }
+  f.ctx.hands.walk = (target, opts) => { walks.push({ target, opts }); return true }
+  f.setActors([{ ...mob('area_effect_cloud'), position: { x: 25.5, y: 64, z: 0.5 } }])
+  await runDragonEndStep(f.ctx, {})
+  assert.equal(walks.length, 1)
+  assert.ok(walks[0].target.x > 27 && walks[0].target.y === 64)
+  assert.deepEqual(walks[0].opts, { throughDamage: true, sprint: true })
+  f.setActors([])
+  f.raw.position.x = 58.5
+  await runDragonEndStep(f.ctx, {})
+  assert.equal(walks.at(-1).opts?.throughDamage, undefined)
+})
+
+test('an actual engagement and a newly open fountain precede the living return, never a low health bar alone', async () => {
+  const f = fixture(), record = {}, terrain = f.ctx.getBlock
+  f.ctx.getBlock = (x, y, z) => neighborhoods.some(p => p.x === x && p.z === z) && [70, 79, 80].includes(y)
+    ? block(y === 80 ? 'bedrock' : 'obsidian') : terrain(x, y, z)
+  for (const [n, p] of neighborhoods.entries()) {
+    f.raw.position = { x: p.x + 2, y: 65, z: p.z }
+    observeSpikes(f.ctx, record, [], n * 2000)
+    observeSpikes(f.ctx, record, [], n * 2000 + 1800)
+  }
+  assert.equal(observeSpikes(f.ctx, record, [], 22000).cleared, 10)
+  f.raw.position = { x: 3.5, y: 66.62, z: .5 }
+  const dragon = mob('ender_dragon')
+  f.setActors([dragon])
+  f.ctx.runtime.dragonHealth = () => ({ progress: 0, observedAt: 88 })
+  await runDragonEndStep(f.ctx, record)
+  assert.equal(f.strikes(), 1)
+  assert.equal(record.engagedDragon, dragon.uniqueId)
+  assert.equal(record.victory, undefined)
+  dragon.alive = false
+  dragon.lastEvent = { event: 'death_animation' }
+  await runDragonEndStep(f.ctx, record)
+  assert.equal(record.deathSeen, true)
+  assert.equal(record.victory, undefined)
+  f.opened()
+  await runDragonEndStep(f.ctx, record)
+  assert.equal(record.victory.participated, true)
+  assert.equal(record.victory.finalBlow, 'unknown')
+  await runDragonEndStep(f.ctx, record)
+  await runDragonEndStep(f.ctx, record)
+  assert.equal(f.entries(), 1)
+  f.raw.dimension = 'overworld'
+  f.memory.lastTransition = { from: 'end', to: 'overworld', connectionId: 'one', deathId: 0, respawn: false, sequence: 2 }
+  assert.equal((await runDragonEndStep(f.ctx, record)).phase, 'complete')
+  assert.equal(record.returned, true)
 })
 
 test('already open world never claims a boss kill', async () => {
@@ -71,6 +187,32 @@ test('ten actual spike caps and nearby air required; distant missing entities an
   assert.equal(observeSpikes(f.ctx,record,[],1800).cleared,1)
   const a = { ...mob('ender_crystal'), position: { x:p.x+.5,y:81,z:p.z+.5 } }
   assert.equal(observeSpikes(f.ctx,record,[a],2000).cleared,0)
+})
+
+test('a sealed, empty cage counts only at close range after observing the entire interior and the obsidian below', () => {
+  for (const issue of ['none', 'partial', 'unknown', 'air_below', 'fire', 'actor', 'distant']) {
+    const f = fixture(), record = {}, p = { x: -33, y: 79, z: -24 }
+    f.raw.position = { x: p.x + (issue === 'distant' ? 20 : 8), y: 65, z: p.z }
+    f.ctx.getBlock = (x, y, z) => {
+      const outer = Math.max(Math.abs(x - p.x), Math.abs(z - p.z))
+      if (issue === 'unknown' && x === p.x && z === p.z + 1 && y === 81) return { known: false }
+      if (issue === 'air_below' && !outer && y === 78) return block('air')
+      if (issue === 'fire' && !outer && y === 80) return block('fire')
+      if (issue === 'partial' && x === p.x + 2 && z === p.z && y === 81) return block('air')
+      if (outer <= 2 && y >= 79 && y <= 82 && (y === 82 || outer === 2)) return block('iron_bars')
+      return block(outer < 2 && y < 79 ? 'obsidian' : 'air')
+    }
+    const actors = issue === 'actor' ? [{ ...mob('ender_crystal'), position: { ...p, y: 80 } }] : []
+    assert.equal(observeSpikes(f.ctx, record, actors, 1).cleared, 0)
+    const seen = observeSpikes(f.ctx, record, actors, 2000)
+    assert.equal(seen.cleared, issue === 'none' ? 1 : 0, issue)
+    if (issue === 'none') {
+      assert.equal(record.spikes[6].cleared, 'nearby_received_empty_cage')
+      assert.equal(record.spikes[6].actor, undefined)
+      const crystal = { ...mob('ender_crystal'), position: { ...p, y: 80 } }
+      assert.equal(observeSpikes(f.ctx, record, [crystal], 3000).cleared, 0)
+    }
+  }
 })
 
 test('daylight route advances on a supported interior floor only', async () => {

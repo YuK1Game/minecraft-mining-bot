@@ -2,20 +2,37 @@
 
 const { air, distance } = require('./dragon-end-terrain')
 
-// Nominal neighborhoods guide the survey only. A tower exists in the ledger
-// only after receipt of the actual bedrock cap on an obsidian column.
+// Nominal neighborhoods guide the survey only. Confirm actual obsidian
+// and the bedrock cap, or a complete empty iron cage above the column.
 const neighborhoods = Array.from({ length: 10 }, (_, i) => ({
   x: Math.floor(Math.cos(i * Math.PI / 5) * 42), z: Math.floor(Math.sin(i * Math.PI / 5) * 42)
 }))
 const is = (block, name) => block?.known === true && block.name === `minecraft:${name}`
 const at = (get, p, dy) => get(p.x, p.y + dy, p.z)
 const nearCap = (a, p) => Math.abs(a.position.x - (p.x + .5)) < 2 && Math.abs(a.position.z - (p.z + .5)) < 2 && Math.abs(a.position.y - p.y - 1) <= 3
+
+// A received cage may have no central bedrock or crystal at all. Require
+// every cell of the enclosing shell and empty interior, plus solid obsidian
+// immediately underneath. A missing block or a broken bar is not proof.
+function emptyCage (get, { x, y, z }) {
+  if (!air(get(x, y, z)) || !is(get(x, y - 1, z), 'obsidian') || !is(get(x, y + 3, z), 'iron_bars')) return false
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    const inner = Math.max(Math.abs(dx), Math.abs(dz)) < 2
+    if (inner && !is(get(x + dx, y - 1, z + dz), 'obsidian')) return false
+    for (let dy = 0; dy <= 3; dy++) {
+      const b = get(x + dx, y + dy, z + dz)
+      if (b?.extra?.length || !(inner && dy < 3 ? air(b) : is(b, 'iron_bars'))) return false
+    }
+  }
+  return true
+}
 function findCap (get, hint) {
   for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
     const x = hint.x + dx, z = hint.z + dz
     if (!is(get(x, 70, z), 'obsidian')) continue
     for (let y = 74; y <= 118; y++) {
       if (is(get(x, y, z), 'bedrock') && is(get(x, y - 1, z), 'obsidian')) return { x, y, z }
+      if (emptyCage(get, { x, y, z })) return { x, y, z, cage: true }
     }
   }
   return null
@@ -38,23 +55,30 @@ function observeSpikes (ctx, record, crystals, now = Date.now()) {
       spike = ledger[i] = { cap }
     }
     const p = spike.cap
-    if (!is(at(get, p, 0), 'bedrock') || !is(at(get, p, -1), 'obsidian')) continue
     const actor = crystals.find(a => nearCap(a, p))
     if (actor) {
       spike.actor = { runtimeId: actor.runtimeId, uniqueId: actor.uniqueId, scope }
       delete spike.cleared; delete spike.empty
       continue
     }
+    if (p.cage) {
+      if (!emptyCage(get, p)) {
+        delete spike.empty
+        if (is(at(get, p, 0), 'bedrock')) delete ledger[i]
+        continue
+      }
+    } else if (!is(at(get, p, 0), 'bedrock') || !is(at(get, p, -1), 'obsidian')) continue
     if (spike.cleared) continue
     const capSpace = at(get, p, 1), above = at(get, p, 2)
     // In the End a live crystal continuously lights the block above its cap.
     // Confirm a previously cleared cap only in a nearby, received simulation
     // neighborhood. A missing entity in a distant or unloaded chunk is unknown.
-    if (!(feet && distance(feet, p) <= 28 || visible(p)) || !air(above)) { delete spike.empty; continue }
+    if (!(feet && distance(feet, p) <= 28 || visible(p)) || !air(above) ||
+        (p.cage && distance(ctx.getFeet(), p) > 16)) { delete spike.empty; continue }
     const removal = spike.actor?.scope === scope && removed.some(a => a.runtimeId === spike.actor.runtimeId && a.uniqueId === spike.actor.uniqueId && a.position && nearCap(a, p))
     if (removal && air(capSpace)) { spike.cleared = 'bound_removal_and_empty_cap'; delete spike.empty; continue }
     if (!air(capSpace)) { delete spike.empty; continue }
-    if (spike.empty?.scope === scope && now - spike.empty.at >= 1600) { spike.cleared = 'nearby_received_empty_cap'; delete spike.empty }
+    if (spike.empty?.scope === scope && now - spike.empty.at >= 1600) { spike.cleared = p.cage ? 'nearby_received_empty_cage' : 'nearby_received_empty_cap'; delete spike.empty }
     else if (spike.empty?.scope !== scope) spike.empty = { scope, at: now }
   }
   const pending = neighborhoods.map((hint, i) => ({ aim: ledger[i]?.cap ?? hint, spike: ledger[i] })).filter(v => !v.spike?.cleared)
