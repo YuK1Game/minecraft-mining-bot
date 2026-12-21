@@ -49,13 +49,14 @@ function createDragonStronghold (ctx) {
   // safety-gated standstill handler once; a refusal keeps the trip spent.
   async function surfaceTrip (goal, reason) {
     const route = surfaceRoute(ctx, goal)
+    if (await route?.swim()) return working('要塞方向の水面で前進を確認しました。次の岸を探します。')
     const p = route?.target ?? goal
     const at = getFeet()
     ctx.shared.strongholdLastSurfaceTrip = [at?.x, at?.z, p?.x, p?.z].every(Number.isFinite)
       ? [at.x, at.z, Math.round(p.x), Math.round(p.z)].map(n => Math.floor(n / 16)).join(',')
       : null
     const out = await require('./stronghold/swim-shore').withHeading(ctx, p, () => trip(p, route?.until))
-    await route?.note(out)
+    if (await route?.note(out)) return working('水辺を越えて前進した位置を確認しました。要塞への経路を調べ直します。')
     if (cancelled()) return waiting('要塞への移動を中断しました。')
     if (out?.ended !== 'spent') {
       delete ctx.shared.strongholdSpentTrip

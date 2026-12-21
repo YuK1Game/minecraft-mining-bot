@@ -56,7 +56,8 @@ function surfaceRoute (ctx, goal) {
     if (left < 90 || now - since < 70000 || now < probeAt) return false
     probeAt = now + 8000
     if (Math.abs(feet.y - Math.round(feet.y)) > 0.05 || ctx.runtime.combatOwns?.()) return false
-    found = !!require('./water-crossing').crossing(ctx, goal)
+    found = !!require('./water-crossing').crossing(ctx, goal) ||
+      !!(ctx.operations.movement?.preview && require('./open-water').launch(ctx, goal))
     return found
   } : null
   const note = async out => {
@@ -83,9 +84,10 @@ function surfaceRoute (ctx, goal) {
     // A stalled trip can be a walk back and forth on the same shore.
     // Only the already departed, surveyed journey can use a crossing.
     if (surveyed && (bank || out.ended === 'stalled' || out.ended === 'spent' || state.origin && flat(p, state.origin) <= 40)) {
-      if (await require('./water-crossing').crossWater(ctx, goal, scope)) {
+      if (await require('./water-crossing').crossWater(ctx, goal, scope) ||
+          await require('./open-water').enterWater(ctx, goal, scope)) {
         state.origin = null
-        return
+        return true
       }
       if (ctx.cancelled() || routes.get(ctx.shared) !== state || observedScope(ctx.runtime.mineState()) !== scope) return
     }
@@ -105,7 +107,8 @@ function surfaceRoute (ctx, goal) {
     const first = state.points[0]
     ctx.log?.(`要塞遠征: 同じ地帯で進めないため、(${first.x}, ${first.z}) 側から迂回します。要塞の推定地点は維持します。`)
   }
-  return { target, via: !!via, note, until }
+  return { target, via: !!via, note, until,
+    swim: () => surveyed && require('./open-water').resumeWater(ctx, goal, scope) }
 }
 
 module.exports = { surfaceRoute }

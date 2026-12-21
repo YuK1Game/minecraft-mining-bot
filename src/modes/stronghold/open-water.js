@@ -1,0 +1,207 @@
+'use strict'
+
+// The dry traveller can end on an isolated ice floe. Enter the water
+// from a received level bank, then swim only as far as the next checked
+// patch of open surface. The normal exit takes over near a forward bank.
+const { air, cell, center, dir, distance, flat } = require('../dragon-stronghold-navigation')
+const { observedScope } = require('../../movement/server-position-verifier')
+const { surface, ledges } = require('../../movement/water-ledges')
+const { shoreStand } = require('../shore-stand')
+const { receipt } = require('./stand-receipt')
+const { createBuildWalk } = require('../player-build-walk')
+
+const ICE = /^minecraft:(?:ice|packed_ice|blue_ice)$/
+const LEG = 7
+const notices = new WeakMap()
+function skipped (ctx, reason) {
+  const last = notices.get(ctx.shared), now = Date.now()
+  if (!ctx.cancelled() && (last?.reason !== reason || now - last.at > 30000)) {
+    notices.set(ctx.shared, { reason, at: now })
+    ctx.log?.('要塞遠征: 水面の前進を見送ります（' + reason + '）。')
+  }
+  return false
+}
+const point = (p, dx, dz, n) => ({ x: p.x + dx * n, y: p.y, z: p.z + dz * n })
+const delay = (ctx, ms) => ctx.sleep ? ctx.sleep(ms) : new Promise(resolve => setTimeout(resolve, ms))
+
+function eligible (ctx, goal, scope, to) {
+  const s = ctx.memory?.stronghold
+  if (!s?.departed || !s.kitReady || !s.triangulated || s.surface || s.portal || !goal || !to ||
+      !scope || !ctx.shared?.dragonSurfaceTrip || ctx.cancelled() || ctx.runtime.combatOwns?.() ||
+      s.destination?.x !== goal.x || s.destination?.z !== goal.z || ctx.operations.quarry.travelStatus().busy ||
+      !ctx.operations.movement?.preview || !ctx.operations.movement.start || !ctx.runtime.motion ||
+      observedScope(ctx.runtime.mineState?.()) !== scope) return false
+  const raw = ctx.runtime.raw(), at = ctx.getFeet(), enemies = ctx.runtime.hostiles?.()
+  const breath = raw?.breath
+  return raw?.dimension === 'overworld' && raw.health >= 16 && breath?.maximum > 0 && breath.current >= breath.maximum * 0.9 &&
+    ctx.operations.food?.snapshot?.()?.hunger >= 14 && at && Array.isArray(enemies) &&
+    enemies.every(e => e.alive === false || e.position && e.positionKnown !== false &&
+      distance(at, e.position) > 12 && distance(to, e.position) > 12)
+}
+
+function clearWater (get, x, top, z) {
+  const w = get(x, top, z), depth = w?.properties?.liquid_depth
+  return w?.known === true && w.name === 'minecraft:water' && !w.extra?.length && !w.protected && !w.protectionSource &&
+    (depth?.value ?? depth) === 0 && [1, 2, 3].every(h => air(get(x, top + h, z)))
+}
+
+function body (get, p, top, bank) {
+  if (!p || ![p.x, p.y, p.z].every(Number.isFinite) || p.y < top - 0.48 || p.y > top + 1.75) return false
+  for (const dx of [-0.2999, 0.2999]) for (const dz of [-0.2999, 0.2999]) {
+    const x = Math.floor(p.x + dx), z = Math.floor(p.z + dz)
+    if (bank && x === bank.x && z === bank.z && p.y >= top + 0.98 && shoreStand(get, center(bank))) continue
+    if (!clearWater(get, x, top, z)) return false
+  }
+  return true
+}
+
+function line (get, a, b, top, bank = null) {
+  const steps = Math.ceil(flat(a, b) * 4)
+  for (let i = 0; i <= steps; i++) {
+    if (!body(get, { x: a.x + (b.x - a.x) * i / steps, y: top + 1, z: a.z + (b.z - a.z) * i / steps }, top, bank)) return false
+  }
+  return true
+}
+
+// First try reachable stands. A solid ice ridge may need the ordinary
+// dig-and-walk approach to a low shelf. Never use an unreceived landing.
+function launch (ctx, goal) {
+  const feet = ctx.getFeet(), get = ctx.getBlock
+  const here = cell(feet), left = flat(goal, feet)
+  if (left < 64) return null
+  const directions = dir.filter(([dx, dz]) => (goal.x - feet.x) * dx + (goal.z - feet.z) * dz >= 0.35 * left)
+  let best = null
+  function offer (start) {
+    const at = center(start), cost = distance(at, feet)
+    if (cost > 16 || !ICE.test(get(start.x, start.y - 1, start.z)?.name) || !shoreStand(get, at)) return
+    for (const [dx, dz] of directions) {
+      const target = point(at, dx, dz, LEG)
+      const score = cost + flat(goal, target) - left
+      if (best && score >= best.score) continue
+      if (line(get, at, target, start.y - 1, start)) best = { start, target, score }
+    }
+  }
+  for (const p of ctx.cells?.()?.values() ?? []) offer(p)
+  if (best) return best
+  for (let x = here.x - 12; x <= here.x + 12; x++) for (let z = here.z - 12; z <= here.z + 12; z++) {
+    for (let y = here.y - 8; y <= here.y + 2; y++) offer({ x, y, z })
+  }
+  return best
+}
+
+async function leg (ctx, goal, scope, target, top, bank = null) {
+  const get = ctx.getBlock, at = ctx.getFeet()
+  if (!eligible(ctx, goal, scope, target) || !line(get, at, target, top, bank)) return false
+  const active = () => eligible(ctx, goal, scope, target)
+  const opts = { allowWater: true, waterExit: !bank, exactGoal: true, maxDistance: 10, maxTicks: 180, sprint: false,
+    verifyWaterFrame: frame => !!active() && !frame.predictedState?.isInLava && body(get, frame.predictedState?.position, top, bank) }
+  const movement = ctx.operations.movement
+  try {
+    const preview = movement.preview(target, opts)
+    if (!preview?.ready || !preview.waypoints?.length || !preview.waypoints.every(w =>
+      w.medium === 'water' && w.action === 'swim' && body(get, w.position, top, bank))) return skipped(ctx, String(preview?.reason ?? '水面までの経路を確認できません').slice(0, 100))
+    if (!active() || !line(get, ctx.getFeet(), target, top, bank)) return false
+    await movement.start(target, opts)
+    await delay(ctx, 180)
+    for (let n = 0; n < 100 && !ctx.cancelled() && ['moving', 'settling'].includes(ctx.runtime.motion()?.phase); n++) await delay(ctx, 100)
+  } catch (error) {
+    if (!ctx.cancelled()) ctx.log?.('要塞遠征: 水面の移動を中断しました（' + String(error?.message ?? error).slice(0, 72) + '）')
+    return false
+  }
+  if (!active() || ['moving', 'settling'].includes(ctx.runtime.motion()?.phase)) return false
+  const after = await swimReceipt(ctx, scope, 'stronghold_swim')
+  if (!after) return skipped(ctx, '遊泳後の位置未確認')
+  if (after.valid() && active() && flat(after.feet, goal) + 1.6 < flat(at, goal) && surface(get, after.feet) === top) return true
+  return skipped(ctx, '遊泳後の進みが不足しています。' + String(ctx.runtime.motion()?.reason ?? '').slice(0, 88))
+}
+
+async function swimReceipt (ctx, scope, operationId) {
+  // A correction can invalidate a probe while the body is bobbing.
+  // Request a new observation from the new pose in the same life.
+  for (let n = 0; n < 3 && !ctx.cancelled() && observedScope(ctx.runtime.mineState()) === scope; n++) {
+    const bound = await receipt(ctx, scope, { radius: 0.75, operationId })
+    if (bound?.valid()) return bound
+    if (n < 2) await delay(ctx, 100)
+  }
+  return null
+}
+
+async function enterWater (ctx, goal, scope, { beside = false } = {}) {
+  if (!eligible(ctx, goal, scope, ctx.getFeet()) || !ctx.hands?.walk) return false
+  const path = launch(ctx, goal)
+  if (!path || !eligible(ctx, goal, scope, path.target)) return false
+  const { start, target } = path, stand = center(start)
+  if (beside && (distance(ctx.getFeet(), stand) > 2 ||
+      [...(ctx.cells?.()?.values() ?? [])].some(p => flat(center(p), goal) < flat(stand, goal) - 5))) return false
+  const there = () => ctx.getFeet() && distance(ctx.getFeet(), stand) < 0.23
+  // Against a wall the grid's short centring pulse can fail on ice.
+  // Approach along the departure line from one dry cell farther back.
+  if (there() && flat(ctx.getFeet(), stand) > 0.18) {
+    const behind = point(stand, Math.sign(stand.x - target.x), Math.sign(stand.z - target.z), 1)
+    if (shoreStand(ctx.getBlock, behind) && (await receipt(ctx, scope, { radius: 0.14, operationId: 'stronghold_bank' }))?.valid() &&
+        eligible(ctx, goal, scope, target)) {
+      try { await ctx.hands.walk(behind) } catch { return false }
+      if (!eligible(ctx, goal, scope, target)) return false
+    }
+  }
+  if (!there()) {
+    try { await ctx.hands.walk(stand) } catch { return false }
+    if (!there() && ctx.hands.block && eligible(ctx, goal, scope, target)) {
+      const build = createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared.playerHouse, log: ctx.log })
+      await build(start, { done: p => p.x === start.x && p.y === start.y && p.z === start.z, aborted: () => !eligible(ctx, goal, scope, target),
+        limits: { blocks: 0, allowShaft: false, pad: 5, rise: 4, maxNodes: 5000 } })
+    }
+  }
+  if (!there() || !shoreStand(ctx.getBlock, stand) || !eligible(ctx, goal, scope, target)) return skipped(ctx, `岸の出発地点 ${start.x},${start.y},${start.z} に立てません`)
+  const confirmed = await receipt(ctx, scope, { radius: 0.14, operationId: 'stronghold_water_entry' })
+  if (!confirmed || !confirmed.valid() || !there()) return skipped(ctx, '岸での現在位置未確認')
+  ctx.log?.(`要塞遠征: 氷の岸 (${start.x}, ${start.y}, ${start.z}) から受信済みの水面を泳ぎます。`)
+  const moved = await leg(ctx, goal, scope, target, start.y - 1, start)
+  if (!moved && !ctx.cancelled()) skipped(ctx, String(ctx.runtime.motion()?.reason ?? '水面への進入を確認できません').slice(0, 100))
+  return moved
+}
+
+async function swimStep (ctx, goal, scope) {
+  const feet = ctx.getFeet()
+  if (!feet || !goal || !ctx.getBlock || !(flat(feet, goal) > 28)) return false
+  const top = surface(ctx.getBlock, feet)
+  if (top == null) return false
+  if (!eligible(ctx, goal, scope, feet)) return skipped(ctx, '体力、空気、周囲の敵か操作の状態を確認します')
+  if (!body(ctx.getBlock, feet, top)) return skipped(ctx, `水面の足元か頭上を確認できません（足元${feet.y.toFixed(2)}、水面${top + 1}）`)
+  const left = flat(goal, feet)
+  if (ledges(ctx.getBlock, feet).some(p => flat(p, goal) < left - 1 && shoreStand(ctx.getBlock, p))) return false
+  const azimuth = Math.atan2(goal.z - feet.z, goal.x - feet.x)
+  for (const turn of [0, 30, -30, 55, -55]) {
+    const a = azimuth + turn * Math.PI / 180
+    const target = { x: Math.floor(feet.x + LEG * Math.cos(a)) + 0.5, y: top, z: Math.floor(feet.z + LEG * Math.sin(a)) + 0.5 }
+    if (!line(ctx.getBlock, feet, target, top)) continue
+    const proof = await swimReceipt(ctx, scope, 'stronghold_swim_start')
+    if (!proof?.valid()) return skipped(ctx, '遊泳前の位置未確認')
+    return leg(ctx, goal, scope, target, top)
+  }
+  return skipped(ctx, '先の水面に連続した空きがありません')
+}
+
+// Never turn an unconfirmed input into progress. Before handing back to
+// the usual nearest-bank exit, give a bobbing body or a server correction
+// two more fresh surveys of this same stretch.
+async function resumeWater (ctx, goal, scope) {
+  const at = ctx.getFeet()
+  if (!at || !ctx.getBlock || !eligible(ctx, goal, scope, at) || flat(at, goal) <= 28) return false
+  if (surface(ctx.getBlock, at) == null) {
+    const base = cell(at)
+    if (!ICE.test(ctx.getBlock(base.x, base.y - 1, base.z)?.name)) return false
+    if (await enterWater(ctx, goal, scope, { beside: true })) return true
+    if (ctx.cancelled() || surface(ctx.getBlock, ctx.getFeet()) == null) return false
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    const p = ctx.getFeet()
+    if (!p || !eligible(ctx, goal, scope, p) || surface(ctx.getBlock, p) == null ||
+        ledges(ctx.getBlock, p).some(q => flat(q, goal) < flat(p, goal) - 1 && shoreStand(ctx.getBlock, q))) return false
+    if (await swimStep(ctx, goal, scope)) return true
+    if (pass < 2) await delay(ctx, 300)
+  }
+  return false
+}
+
+module.exports = { launch, enterWater, swimStep, resumeWater }
