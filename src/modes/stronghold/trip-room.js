@@ -20,6 +20,29 @@ function onSurfaceTrip (record, feet) {
   return true
 }
 
+// Receiving the frames switches the objective to a local descent. The
+// home store is still thousands of blocks away. Keep pending returns and
+// recovery separate, and use the same field pack limits near the portal.
+function atSite (record, feet, home) {
+  const s = record?.stronghold, p = s?.portal
+  const visit = record?.stage === 'stronghold' && !s?.prepared || record?.stage === 'end' && s?.prepared && s.spawnAt && !record.end?.returnAttempt
+  return !!visit && !!s?.departed && !!s.kitReady && !record.recovery &&
+    !record.lootRecovery && !!feet && !!home && !!p && [p.x, p.y, p.z].every(Number.isSafeInteger) &&
+    Math.hypot(feet.x - p.x, feet.z - p.z) <= 128 && Math.hypot(feet.x - home.x, feet.z - home.z) > 160
+}
+
+// The already packed expedition spent meals crossing the ocean. Check
+// the field minimum at the activated gate, with the outpost actually set.
+// No surface supply run belongs to this check inside the portal room.
+function outpost (ctx) {
+  const s = ctx.memory?.stronghold, feet = ctx.getFeet?.()
+  if (!s?.spawnAt || !s.bed || !s.portal || !atSite(ctx.memory, feet, ctx.shared.playerHouse?.origin) ||
+      ctx.runtime.raw()?.dimension !== 'overworld' || Math.hypot(feet.x - s.portal.x, feet.y - s.portal.y, feet.z - s.portal.z) > 10 ||
+      !ctx.getBlock || !(ctx.operations.food?.snapshot?.()?.hunger >= 18)) return false
+  const bed = ctx.getBlock(s.bed.x, s.bed.y, s.bed.z)
+  return bed?.known === true && bed.name === 'minecraft:bed' && require('../dragon-stronghold-navigation').active(ctx.getBlock, s.portal)
+}
+
 function candidates (ctx, inventory) {
   const need = (occupied(inventory) ?? 0) - 34
   if (need <= 0) return []
@@ -80,12 +103,14 @@ async function makeRoom (ctx, threatened) {
   const startMargin = proof ? 0.12 : 0
   if (!ctx.walk || !ctx.cells || !ctx.operations?.inventory?.discard || !start) return skip('安全な陸上での整理を見送りました')
   if (!candidates(ctx, inventory()).length) return skip('予約品と装備を除くと捨てられる不要品がありません')
+  const site = require('./stair-room')
   const count = await discardJunk({
     shared: ctx.shared, now, getFeet: safeFeet, getInventory: inventory, pick: bag => safeFeet() ? candidates(ctx, bag) : [],
     walk: async target => {
       if (!safeFeet() || !secure(target) || !await ctx.walk(target)) return false
       return !!await checkStand()
-    }, cells: ctx.cells,
+    }, cells: () => site.localCells(ctx, start),
+    dig: site.sideDig(ctx, start, owner, threatened, safeFeet, checkStand),
     drop: async (slot, amount) => {
       const at = safeFeet()
       if (!at || Math.hypot(at.x - start.x, at.z - start.z) < 3 + startMargin + (proof ? 0.12 : 0)) return null
@@ -99,4 +124,4 @@ async function makeRoom (ctx, threatened) {
   return { phase: 'waiting', reason: '要塞への出発前に、不要品を ' + count + ' 枠整理しました。' }
 }
 
-module.exports = { onSurfaceTrip, makeRoom }
+module.exports = { onSurfaceTrip, atSite, outpost, makeRoom }

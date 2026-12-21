@@ -129,7 +129,7 @@ function createDragonRuntime (ports) {
     // After loading the expedition kit, keep two free slots without routing a nearly full bag back home.
     // Pending mine/storage work keeps its owner. Water, healing and combat always take precedence.
     const outbound = dim === 'overworld' && !inMine && !carryingMigration && !capacityPending && !stashPending &&
-      strongholdRoom.onSurfaceTrip(record, ctx.getFeet())
+      (strongholdRoom.onSurfaceTrip(record, ctx.getFeet()) || strongholdRoom.atSite(record, ctx.getFeet(), shared.playerHouse?.origin))
     shared.dragonSurfaceTrip = outbound
     // Regeneration can stop below 18 with no edible food and a full bag.
     // On safe ground let a recovering player make space for the catch.

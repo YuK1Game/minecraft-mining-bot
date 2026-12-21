@@ -215,6 +215,9 @@ function createDragonStronghold (ctx) {
   }
   async function approachPortal (s) {
     const at = getFeet(), p = s.portal
+    if (s.stair?.entered && at.y > p.y + 2 && await require('./stronghold/portal-stairs').descendAgain(ctx, s)) return false
+    if (s.stair?.entered && distance(center(p), at) <= 8 && Math.abs(at.y - p.y) <= 2.1 &&
+        frames(p).every(f => read(getBlock, f)?.name === 'minecraft:end_portal_frame' && read(getBlock, f)?.known === true)) return true
     if (distance(center(p), at) <= 8 && (s.bed && bedAlive(s.bed) || visibleFrame(p, at))) return true
     if (s.bed && bedAlive(s.bed) && distance(center(s.bed), at) <= 4 && distance(center(p), at) <= 18) return true
     if (distance(center(p), at) <= 18) {
@@ -226,14 +229,14 @@ function createDragonStronghold (ctx) {
       }
     }
     const approach = s.surface ?? s.portal
-    if (flat(at, approach) > 64) { await trip(approach); return false }
+    if (flat(at, approach) > 64) { await trip(approach, () => !!getFeet() && flat(getFeet(), approach) <= 24); return false }
     if (s.route?.length) {
       const cells = walkableCells({ ...at, y: at.y + 1.62 }, getBlock)
       const target = s.route.findLast(pt => [...cells.values()].some(q => comparable(q, pt)) && distance(center(pt), at) > 1.5 && distance(center(pt), at) < 13 && distance(center(pt), p) < distance(at, p))
       if (target && await hands.walk(center(target))) return false
     }
     const goal = dir.map(([dx, dz]) => ({ x: p.x + 4 * dx, y: p.y, z: p.z + 4 * dz })).sort((a, b) => distance(a, at) - distance(b, at))[0]
-    if (!await navigate(ctx, s, goal)) await digStep(ctx, s, goal, false)
+    if (!await navigate(ctx, s, goal) && !s.stair?.roof) await digStep(ctx, s, goal, false)
     return false
   }
 
@@ -308,28 +311,43 @@ function createDragonStronghold (ctx) {
 
   async function activate (s) {
     if (active(getBlock, s.portal)) return null
-    for (const f of frames(s.portal)) {
+    const seenFrom = (f, eye) => {
+      const top = { x: f.x + 0.5, y: f.y + 13 / 16, z: f.z + 0.5 }
+      return eye && eye.y > top.y && distance(eye, top) < 4.4 && clearLine(getBlock, eye, { ...top, y: top.y + 0.02 }, f)
+    }
+    const current = ctx.where()
+    const empty = frames(s.portal).filter(f => {
+      const b = read(getBlock, f)
+      return b?.known && b.name === 'minecraft:end_portal_frame' && [0, false].includes(b.properties?.end_portal_eye_bit)
+    }).sort((a, b) => Number(seenFrom(b, current)) - Number(seenFrom(a, current)))
+    const tried = new Set()
+    for (const f of empty) {
       const block = read(getBlock, f)
       if (block?.known !== true || block.name !== 'minecraft:end_portal_frame' || ![0, false].includes(block.properties?.end_portal_eye_bit)) continue
       const slot = await slotFor(EYE)
       if (slot == null || cancelled()) return waiting('空の枠に入れるアイの到着を待っています。')
-      const target = { ...f, y: f.y + 13 / 16 }
-      const visible = () => {
-        const p = ctx.where()
-        return p && p.y > target.y && distance(p, { ...target, x: f.x + 0.5, z: f.z + 0.5 }) < 4.4 && clearLine(getBlock, p, { x: f.x + 0.5, y: target.y + 0.02, z: f.z + 0.5 }, f)
-      }
+      const visible = () => seenFrom(f, ctx.where())
       if (!visible()) {
         const click = { clicked: f, face: 1 }
-        for (const stand of stands(getBlock, { position: f }, click, getFeet()).filter(p => flat(p, center(s.portal)) >= 2.6).slice(0, 4)) {
+        const usable = p => flat(p, center(s.portal)) >= 2.6 && seenFrom(f, { ...p, y: p.y + 1.62 }) &&
+          floor(getBlock(Math.floor(p.x), p.y - 1, Math.floor(p.z)))
+        for (const stand of stands(getBlock, { position: f }, click, getFeet()).filter(usable)) {
           if (cancelled()) return waiting('ポータル枠への移動を中断しました。')
+          const id = [stand.x, stand.y, stand.z].join()
+          if (tried.has(id) || tried.size >= 4) continue
+          tried.add(id)
           if (await hands.walk(stand) && visible()) break
         }
       }
       if (!visible() || cancelled()) continue
       await operations.interactions.useDragonItem({ item: EYE, slot, position: f })
       for (let n = 0; n < 12 && !cancelled() && [0, false].includes(read(getBlock, f)?.properties?.end_portal_eye_bit); n++) await sleep(150)
-      return working('1枠にアイを入れ、枠とポータル面の受信を照合します。')
+      return working([1, true].includes(read(getBlock, f)?.properties?.end_portal_eye_bit)
+        ? `アイが入ったポータル枠を確認しました（${frames(s.portal).filter(q => [1, true].includes(read(getBlock, q)?.properties?.end_portal_eye_bit)).length}/12）。`
+        : 'ポータル枠にアイを使った結果を再確認します。')
     }
+    const platform = await require('./stronghold/frame-steps').frameSteps(ctx, s, ports, empty, seenFrom)
+    if (platform) return working(platform)
     return waiting('ポータル枠と起動した9マスの受信を待っています。')
   }
 
@@ -420,15 +438,21 @@ function createDragonStronghold (ctx) {
       return throwEye(s)
     }
     if (!s.portal) return findRoom(s)
+    if (s.stair?.entered && getFeet().y > s.portal.y + 2) {
+      const down = await require('./stronghold/portal-stairs').descendAgain(ctx, s)
+      if (down) return working(down)
+    }
+    const stair = await require('./stronghold/portal-stairs').excavate(ctx, s)
+    if (stair) return working(stair)
     if (!await approachPortal(s)) return working('記録した道を使ってポータルの部屋へ近づきます。')
     const spawner = dir.flatMap(([dx, dz]) => [3, 4, 5, 6, 7].flatMap(d => [0, 1, -1].map(dy => ({ x: s.portal.x + dx * d, y: s.portal.y + dy, z: s.portal.z + dz * d })))).find(p => read(getBlock, p)?.name === 'minecraft:mob_spawner')
     if (spawner) {
       if (!await hands.pick(spawner) || cancelled()) return waiting('スポナーを撤去するツルハシを確認しています。')
-      const target = miningTarget(spawner, read(getBlock, spawner))
+      const target = { ...miningTarget(spawner, read(getBlock, spawner)), travelStep: true }
       if (!hands.canMine(target)) {
         const near = standsAround(ctx, center(spawner), 1, 3).find(p => distance(center(p), getFeet()) > 0.45)
         if (near) await hands.walk(center(near))
-      } else await hands.mine(target)
+      } else if (await hands.mine(target) && air(read(getBlock, spawner))) return working('スポナーの跡が空気になったことを確認しました。')
       return working('ポータル部屋のシルバーフィッシュスポナーを撤去します。')
     }
     const bed = await prepareBed(s)
@@ -463,7 +487,10 @@ function createDragonStronghold (ctx) {
     if (!await approachPortal(s)) return working('要塞のポータルへ戻ります。')
     if (!active(getBlock, s.portal)) return waiting('起動済みポータルの9マスを再確認しています。')
     const at = getFeet()
-    if (flat(at, center(s.portal)) > 8) {
+    // The server can respawn us just behind the bed, outside the
+    // eight-block radius. A received, raised outer landing is still in
+    // normal walking range there and avoids targeting the middle in lava.
+    if (flat(at, center(s.portal)) > (s.spawnAt && bedAlive(s.bed) ? 12 : 8)) {
       await navigate(ctx, s, center(s.portal))
       return working('前哨からポータルの縁へ近づきます。')
     }
@@ -471,7 +498,10 @@ function createDragonStronghold (ctx) {
       outer: { x: s.portal.x + 3 * dx, y: s.portal.y, z: s.portal.z + 3 * dz },
       rim: { x: s.portal.x + 2 * dx, y: s.portal.y, z: s.portal.z + 2 * dz },
       hole: { x: s.portal.x + dx, y: s.portal.y, z: s.portal.z + dz }
-    })).sort((a, b) => distance(center(a.outer), at) - distance(center(b.outer), at))
+    })).sort((a, b) => {
+      const cost = edge => distance(center(edge.outer), at) - (read(getBlock, { ...edge.outer, y: edge.outer.y - 1 })?.name === 'minecraft:cobblestone' ? 10 : 0)
+      return cost(a) - cost(b)
+    })
     for (const { outer, rim, hole } of edges) {
       if (cancelled()) break
       const feet = getFeet(), onRim = flat(feet, center(rim)) <= 0.5
@@ -484,6 +514,8 @@ function createDragonStronghold (ctx) {
       if (!cancelled() && active(getBlock, s.portal)) await runtime.enterEndPortal(hole, { signal })
       return working('要塞のポータルに進み、エンドへの次元変更を待っています。')
     }
+    const platform = await require('./stronghold/frame-steps').frameSteps(ctx, s, ports, [], null, true)
+    if (platform) return working(platform)
     return waiting('起動した面に隣接する安全な足場へ移動します。')
   }
 

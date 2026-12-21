@@ -18,8 +18,10 @@ const STICK = 'minecraft:stick'
 
 async function descentPick (ctx, s, inventory) {
   const here = ctx.getFeet?.()
-  if (!s?.departed || !s.kitReady || !s.triangulated || !s.destination || s.portal || s.surface ||
-      !here || !Number.isFinite(flat(here, s.destination)) || ctx.shared?.dragonSurfaceTrip !== true ||
+  const deep = s?.portal && here && here.y - s.portal.y > 80 && flat(here, s.portal) <= 32
+  const anchor = deep ? s.portal : s?.destination
+  if (!s?.departed || !s.kitReady || !deep && (!s.triangulated || s.portal || s.surface) || !anchor ||
+      !here || !Number.isFinite(flat(here, anchor)) || ctx.shared?.dragonSurfaceTrip !== true ||
       ctx.shared.mineFetch || !ctx.supplies?.station || !ctx.operations?.crafting?.craft) return null
   const scope = observedScope(ctx.runtime.mineState?.())
   const safe = () => {
@@ -34,11 +36,13 @@ async function descentPick (ctx, s, inventory) {
   if (!safe() || !slots) return null
   const rows = inventory.items
   const picks = rows.filter(i => i?.count > 0 && /:(stone|iron|diamond|netherite)_pickaxe$/.test(i.name))
-  if (picks.length !== 1 || picks[0].name !== 'minecraft:iron_pickaxe' ||
-      picks[0].durabilityRemaining > 144 || !count('crafting_table', rows)) return null
+  const stoneBefore = count('stone_pickaxe', rows)
+  const iron = picks.find(i => i.name === 'minecraft:iron_pickaxe')
+  if (!iron || picks.length !== 1 + stoneBefore || stoneBefore >= (deep ? 2 : 1) ||
+      iron.durabilityRemaining > 144 || !count('crafting_table', rows)) return null
   // Packed ice on the way can consume the only pick well before the
   // stair cut. Only use a stop with a workbench site already beside us.
-  const enRoute = flat(here, s.destination) > 80
+  const enRoute = flat(here, anchor) > 80
   if (enRoute) {
     if (picks[0].durabilityKnown !== true || !(picks[0].durabilityRemaining <= 80)) return null
     const { x, y, z } = cell(here)
@@ -51,7 +55,7 @@ async function descentPick (ctx, s, inventory) {
   if (count('cobblestone', rows) < stone + 3) return null
   if (needSticks && (count('planks', rows) < 2 || keep.planks || rows.some(i => /_planks$/.test(i.name) && keep[i.name.slice(10)]))) return null
   if (slots >= 36 && !(needSticks && count('stick', rows) && count('planks', rows) === 2)) return null
-  const key = [scope, s.destination.x, s.destination.z, enRoute, needSticks].join(':')
+  const key = [scope, anchor.x, anchor.z, enRoute, needSticks, stoneBefore].join(':')
   const last = attempts.get(ctx.shared)
   const tried = last?.key === key ? last.tried : 0
   if (tried >= 2) return null
@@ -74,13 +78,13 @@ async function descentPick (ctx, s, inventory) {
   if (changed()) return recheck
   const ready = () => {
     const bag = getInventory()
-    return !!bag && safe() && !count('stone_pickaxe', bag.items) && count('cobblestone', bag.items) >= stone + 3 &&
+    return !!bag && safe() && count('stone_pickaxe', bag.items) === stoneBefore && count('cobblestone', bag.items) >= stone + 3 &&
       count('stick', bag.items) >= 2 + (keep.stick ?? 0)
   }
   if (!table || !ready()) return null
   const made = await bench.craftAtTable(table, PICK, 1, ready)
   if (changed()) return recheck
-  if (made && count('stone_pickaxe', getInventory()?.items ?? [])) {
+  if (made && count('stone_pickaxe', getInventory()?.items ?? []) > stoneBefore) {
     return '要塞の階段用に石のツルハシを1本作り、持ち物で確認しました。'
   }
   return null

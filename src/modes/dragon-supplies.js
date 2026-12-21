@@ -1130,6 +1130,10 @@ function createDragonSupplies (ctx) {
       const passKey = kind + ':' + name, passed = ctx.shared.dragonKitPassed ??= {}
       if (TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.5)) { passed[passKey] = true; continue }
       if (TOPPED.has(name) && passed[passKey] && equipped + carried >= Math.ceil(need * KIT_KEEP)) continue
+      if (tiered && kind === 'end' && name === 'food' && carried >= OTHER_KIT_FLOOR.food && require('./stronghold/trip-room').outpost(ctx)) {
+        saidOnce(`要塞の復帰地点と起動したポータルを確認しました。移動後に残った食料${carried}個で本戦へ進みます。`)
+        continue
+      }
       delete passed[passKey]
       // A kit accepted once is not taken back for what the walk to its use spent: at a quarter it still goes in. The
       // nether kit was accepted with 17 arrows, zombies on the way to the gate took six, and at 9 m from the gate the

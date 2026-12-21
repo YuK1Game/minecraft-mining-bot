@@ -82,6 +82,20 @@ test('a failed local craft cannot hold the journey in place or mark a spare as o
   assert.equal(f.items.some(i => i.name === 'minecraft:stone_pickaxe'), false)
 })
 
+test('a deep confirmed portal can use the last pair of surplus sticks for one more pick, with no home trip', async () => {
+  const f = fixture(), s = f.ctx.memory.stronghold
+  s.portal = { x: 989, y: -37, z: 580 }
+  f.items[2].count = 3
+  f.items.push({ slot: 12, name: 'minecraft:stone_pickaxe', count: 1, durabilityRemaining: 81 })
+  assert.ok(require('../src/modes/stronghold/trip-room').atSite(f.ctx.memory, f.feet, f.ctx.shared.playerHouse.origin))
+  await f.step()
+  assert.deepEqual(f.calls, ['open', 'minecraft:stone_pickaxe'])
+  assert.equal(f.items.filter(i => i.name === 'minecraft:stone_pickaxe').length, 2)
+  assert.equal(f.items[2].count, 1)
+  assert.equal(f.items[0].count, 13)
+  assert.equal(await require('../src/modes/stronghold/descent-pick').descentPick(f.ctx, s, f.bag), null)
+})
+
 test('a long ice detour can exhaust the iron pick early: prepare the spare on a dry work site en route', async () => {
   for (const issue of ['ok', 'ice', 'unknown', 'healthy']) {
     const f = fixture()
