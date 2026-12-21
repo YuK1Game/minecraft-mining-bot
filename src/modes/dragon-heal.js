@@ -199,6 +199,12 @@ function hungry ({ ctx, record, dim, shared, runtime, threatened }) {
     return null
   }
   if (!Number.isFinite(hunger) || threatened()) return null
+  // Reaching regeneration on the outward march ends the emergency meal.
+  // A kitchen stock-up here can send the traveller kilometres back home.
+  if (shared.dragonSurfaceTrip && record.stage === 'stronghold' && hunger >= REGEN) {
+    endTrip(shared)
+    return null
+  }
   const inventory = runtime.inventory()
   const cooked = inventory?.known === true && !inventory.uncertain && Array.isArray(inventory.items)
     ? kitCount('food', inventory.items)

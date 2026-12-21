@@ -237,7 +237,7 @@ function createDragonSupplies (ctx) {
     // in this look while each changes what is carried.
     for (let step = 0; step < 4 && !cancelled(); step++) {
       const before = [held(item), held('stick'), held('planks'), held('log'), held('crafting_table')].join()
-      if (await own(item, way, SWORD_WOOD, SWORD_SAYS)) break
+      if (await own(item, way, SWORD_WOOD, item === 'wooden_sword' ? { ...SWORD_SAYS, made: '武器がないため、木の剣を作りました' } : SWORD_SAYS)) break
       if ([held(item), held('stick'), held('planks'), held('log'), held('crafting_table')].join() === before) break
     }
     return { phase: 'working', reason: item === 'wooden_sword' ? '武器がないため、木の剣を用意しています。' : '武器がないため、石の剣を用意しています。' }
@@ -911,9 +911,14 @@ function createDragonSupplies (ctx) {
     // Armour the home's chests give at once goes on first, also for a kit committed for a way back in and after
     // the iron's ten minutes are spent (nether/armor-at-hand.js): a walk and a craft, no mining. A piece not in the
     // bag after TOPUP_STALL_MS of the kit's own time is passed for TOPUP_SKIP_MS (every wait has an end).
-    if (kind === 'nether' && runtime.raw()?.dimension === 'overworld' && runtime.armor?.()?.known === true) {
+    // Worn-out equipment after repeated stronghold deaths: put on the
+    // armour already available in the house before walking to the iron mine.
+    // This never invites a trip back from the field or relaxes the End kit.
+    const refitHere = kind === 'end' && atHome && ctx.memory?.stage === 'stronghold' &&
+      ctx.memory.stronghold?.refitting != null && ctx.memory.stronghold.refitting === ctx.memory.lastDeath?.at
+    if ((kind === 'nether' || refitHere) && runtime.raw()?.dimension === 'overworld' && runtime.armor?.()?.known === true) {
       const atHand = require('./nether/armor-at-hand')
-      const piece = atHand.next(ctx.shared, ctx.getFeet?.(), worn(), rows(), { mined: m => mining.storedInMines?.(ctx, m) ?? 0 })
+      const piece = atHand.next(ctx.shared, ctx.getFeet?.(), worn(), rows(), refitHere ? {} : { mined: m => mining.storedInMines?.(ctx, m) ?? 0 })
       const state = ctx.shared.netherArmorAtHand ??= {}
       if (piece && toppingStalled('armor:athand', atHand.covered(worn(), rows()).size)) {
         if (state.passed !== piece.slot) { state.passed = piece.slot; ctx.log?.(`プレイヤーモード: 家のチェストの防具（${piece.make ?? piece.take}）を ${Math.round(TOPUP_STALL_MS / 60000)} 分用意できなかったため、今ある防具で進みます（${Math.round(TOPUP_SKIP_MS / 60000)} 分後にもう一度確かめます）`) }
@@ -931,6 +936,10 @@ function createDragonSupplies (ctx) {
           if (piece.fromMine) return { ...await acquire(piece.take, piece.count), done: false }
         } else if (piece.make) return { ...await acquire(piece.make, held(piece.make) + 1), done: false }
       } else if (state.said) delete state.said
+      if (refitHere && !held('shield') && !count('shield', worn()) && !toppingStalled('refit:shield', 0)) {
+        const stored = await require('./dragon-stored-items').takeStored(ctx, 'shield', 1, { held, bank, takeAny, pending, allowSingle: true })
+        if (stored) return { ...stored, done: false }
+      }
     }
     const ironKit = require('./dragon-nether-armor')
     const passedArmor = new Set()

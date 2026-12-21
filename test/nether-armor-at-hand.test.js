@@ -93,8 +93,19 @@ function kitBot ({ clock, sharedState, worn = ['iron_helmet'], extra = [] }) {
   const ctx = { operations: {},
     runtime: { raw: () => ({ dimension: 'overworld' }), host: () => ({ meta: { startGame: { gamerules: [{ name: 'keepinventory', value: true }] } } }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: worn.map(n => ({ name: 'minecraft:' + n, count: 1 })) }) },
     getBlock: () => null, cancelled: () => false, getFeet: () => ({ ...gate }), shared: sharedState, now: () => clock(), memory: { early: {} }, log: line => lines.push(line), judge: { need: () => {} } }
-  return { s: createDragonSupplies(ctx), lines }
+  return { s: createDragonSupplies(ctx), lines, ctx }
 }
+
+test('a stronghold refit at home checks stored protection before mining, without recalling a distant traveller', async () => {
+  for (const position of [atHome, gate]) {
+    const bot = kitBot({ clock: () => 1e9, sharedState: shared() })
+    bot.ctx.getFeet = () => position
+    Object.assign(bot.ctx.memory, { stage: 'stronghold', lastDeath: { at: 17 }, stronghold: { refitting: 17 } })
+    const out = await bot.s.prepare('end').catch(error => ({ error }))
+    assert.notEqual(out.done, true)
+    assert.equal(bot.lines.some(line => line.includes('chestplate の防具がないため')), position === atHome)
+  }
+})
 
 test('the kit walks for the chestplate in the home\'s chest even while committed for a way back in, and lets it go after ten minutes of its own time', async () => {
   let now = 1e9

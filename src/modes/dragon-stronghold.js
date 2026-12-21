@@ -10,6 +10,9 @@ const { EYES_WANTED, EYES_TO_THROW } = require('./stronghold/eye-plan')
 const { keepInventoryRule } = require('./keep-inventory')
 const { lureEnderman } = require('./stronghold/enderman-lure')
 const { chase } = require('./stronghold/enderman-chase')
+const { refit } = require('./stronghold/refit')
+const { survey } = require('./stronghold/portal-survey')
+const { surfaceRoute } = require('./stronghold/surface-route')
 const { active, air, cell, center, digStep, dir, distance, flat, floor, frames, intersection, localSurvey, miningTarget, navigate, read, standsAround } = require('./dragon-stronghold-navigation')
 
 const EYE = 'minecraft:ender_eye', PEARL = 'minecraft:ender_pearl', ROD = 'minecraft:blaze_rod', POWDER = 'minecraft:blaze_powder'
@@ -44,16 +47,19 @@ function createDragonStronghold (ctx) {
   // A thrice-refused trip will not start from this 16m cell (dragon-trip.js).
   // Do not report progress or call it again on every tick. Ask the normal,
   // safety-gated standstill handler once; a refusal keeps the trip spent.
-  async function surfaceTrip (p, reason) {
+  async function surfaceTrip (goal, reason) {
+    const route = surfaceRoute(ctx, goal)
+    const p = route?.target ?? goal
     const at = getFeet()
     ctx.shared.strongholdLastSurfaceTrip = [at?.x, at?.z, p?.x, p?.z].every(Number.isFinite)
       ? [at.x, at.z, Math.round(p.x), Math.round(p.z)].map(n => Math.floor(n / 16)).join(',')
       : null
     const out = await trip(p)
+    await route?.note(out)
     if (cancelled()) return waiting('要塞への移動を中断しました。')
     if (out?.ended !== 'spent') {
       delete ctx.shared.strongholdSpentTrip
-      return working(reason)
+      return working(route?.via ? '行き止まりを迂回して要塞へ向かいます。' : reason)
     }
     const feet = getFeet()
     const key = feet && [feet.x, feet.z, Math.round(p.x), Math.round(p.z)].map(n => Math.floor(n / 16)).join(',')
@@ -218,7 +224,8 @@ function createDragonStronghold (ctx) {
         if (await hands.walk(center(q))) return true
       }
     }
-    if (s.surface && flat(at, s.surface) > 64) { await trip(s.surface); return false }
+    const approach = s.surface ?? s.portal
+    if (flat(at, approach) > 64) { await trip(approach); return false }
     if (s.route?.length) {
       const cells = walkableCells({ ...at, y: at.y + 1.62 }, getBlock)
       const target = s.route.findLast(pt => [...cells.values()].some(q => comparable(q, pt)) && distance(center(pt), at) > 1.5 && distance(center(pt), at) < 13 && distance(center(pt), p) < distance(at, p))
@@ -365,9 +372,21 @@ function createDragonStronghold (ctx) {
       return working(keep ? `アイ${EYES_WANTED}個・ベッド・戦闘装備をそろえました。` : `アイ${EYES_WANTED}個・ベッド・ラージチェストの材料・戦闘装備と前哨予備のクラフト資材をそろえました。`)
     }
     if (operations.quarry.travelStatus().busy) return working('記録した目的地まで地上を移動しています。')
+    const replacement = await refit(ctx, record, inv)
+    if (replacement) return replacement
     if (s.resumeSurface && s.surface) {
       if (flat(getFeet(), s.surface) > 24) return surfaceTrip(s.surface, '補給を終え、記録した要塞入口へ戻っています。')
       s.resumeSurface = false
+    }
+    if (!s.portal && (s.surface || s.triangulated && s.destination)) {
+      const observed = await survey(ctx, s.surface ?? s.destination)
+      if (cancelled()) return waiting('要塞周辺の観測を中断しました。')
+      if (observed?.portal) {
+        s.portal = observed.portal
+        const { x, y, z } = s.portal
+        return working(`地下の12個のポータル枠を受信しました。中心は (${x}, ${y}, ${z}) です。`)
+      }
+      if (observed?.pending) return working('アイの示す地点の地下で、ポータル枠の配置を確認しています。')
     }
     if (!s.portal && !s.surface) {
       if (count(EYE) < EYES_TO_THROW) {

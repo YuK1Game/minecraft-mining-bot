@@ -36,6 +36,9 @@ const keeping = (shared, { hunger, health }, now = Date.now()) => {
   if (Number.isFinite(health) && health <= HURT) return false
   if (!(shared?.playerWanted === true && shared.botMode === 'player' && shared.dragonOwnsWork?.() === true && Number.isFinite(hunger) && hunger >= HUNGER)) return false
   if (homeCookBlocked(shared, now)) return false
+  // The stronghold march has no trip back to the house furnace. Use the
+  // normal food selector, preserving its safety rules.
+  if (shared.dragonSurfaceTrip === true && shared.dragonGoal?.key === 'stronghold' && hunger < 18) return false
   if (require('./early-kitchen').kitchenKeeps(shared)) return true
   return !!shared.playerHouse?.origin && Number.isFinite(health) && health > HEALTH
 }

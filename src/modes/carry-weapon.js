@@ -35,7 +35,11 @@ function weaponWanted (items, held, { table = () => false, wooden = false } = {}
   if (!Array.isArray(items)) return false
   const wood = held('planks') + 4 * held('log')
   const stick = held('stick') >= 1 ? 0 : STICK_PLANKS, bench = () => table() ? 0 : TABLE_PLANKS
-  if (!unarmed({ items })) return weakBlade(items) && held('cobblestone') >= COBBLE && wood >= stick + bench() ? 'make' : false
+  // An empty bow cannot replace the last broken sword. Keep it, but
+  // make a blade from carried materials before walking into another fight.
+  const bowOnly = items.some(i => i?.count > 0 && i.name === 'minecraft:bow') &&
+    !items.some(i => i?.count > 0 && /(?:_sword|_axe|:trident|:mace|:crossbow|:arrow|_arrow)$/.test(i.name))
+  if (!unarmed({ items }) && !bowOnly) return weakBlade(items) && held('cobblestone') >= COBBLE && wood >= stick + bench() ? 'make' : false
   if (held('cobblestone') >= COBBLE) return wood >= stick + bench() ? 'make' : 'wood'
   if (!wooden) return false
   // No cobblestone (a fresh start, or a death that took it): a wooden sword of the wood carried, rather than none. Unarmed

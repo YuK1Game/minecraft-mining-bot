@@ -130,6 +130,7 @@ function createDragonRuntime (ports) {
     // Pending mine/storage work keeps its owner. Water, healing and combat always take precedence.
     const outbound = dim === 'overworld' && !inMine && !carryingMigration && !capacityPending && !stashPending &&
       strongholdRoom.onSurfaceTrip(record, ctx.getFeet())
+    shared.dragonSurfaceTrip = outbound
     if (outbound && !recoverHealth && !rest.inside()) {
       const room = await strongholdRoom.makeRoom(ctx, ports.threatened)
       if (room) { judge('pack', '要塞遠征の空きを確保します', room.reason); return room }
@@ -170,10 +171,11 @@ function createDragonRuntime (ports) {
     if (dim === 'overworld') {
       const mineGoal = ['early.home_reserve', 'early.diamond', 'early.diamond_kit'].includes(ledger.goal()?.key)
       if (mineGoal || record.recovery || record.lootRecovery || mine?.pendingAction) {
+        const digging = mine?.pendingAction?.kind === 'dig'
         const reconciled = await ctx.minePorts?.reconcilePlacement?.()
         if (reconciled) {
           judge(...says.mineMend(false))
-          return { phase: 'waiting', reason: '設置先の受信結果を確認しました。縦坑・坑道の作業を続けます。' }
+          return { phase: 'waiting', reason: digging ? '採掘先が空気になったことを受信しました。坑道の作業を続けます。' : '設置先の受信結果を確認しました。縦坑・坑道の作業を続けます。' }
         }
       }
     }

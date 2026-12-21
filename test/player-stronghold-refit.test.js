@@ -1,0 +1,95 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { createDragonStronghold } = require('../src/modes/dragon-stronghold')
+const { needsRefit } = require('../src/modes/stronghold/refit')
+const { hungry } = require('../src/modes/dragon-heal')
+const { wire } = require('../src/modes/raw-meat-keep')
+
+test('only surplus fishing gear and pufferfish go to the chest, even after a slot change', () => {
+  const { spareCatch } = require('../src/modes/stronghold/refit')
+  const bag = { known: true, items: [3, 61, 25, 14].map((durabilityRemaining, slot) =>
+    ({ slot, name: 'minecraft:fishing_rod', count: 1, durabilityRemaining })) }
+  bag.items.push({ slot: 4, name: 'minecraft:ender_eye', count: 13 }, { slot: 5, name: 'minecraft:pufferfish', count: 2 })
+  assert.deepEqual(spareCatch(bag).map(i => i.slot), [3, 0, 5])
+  bag.items[3].name = 'minecraft:bow'
+  assert.deepEqual(spareCatch(bag).map(i => i.slot), [0, 5])
+  assert.equal(spareCatch({ ...bag, uncertain: true }), null)
+})
+
+function fixture () {
+  let feet = { x: 65, y: 83, z: 8 }
+  const record = { stage: 'stronghold', lastDeath: { stage: 'stronghold', at: 71 },
+    stronghold: { departed: true, kitReady: true, triangulated: true, destination: { x: 2800, z: 700 } } }
+  const inventory = { known: true, items: [{ name: 'minecraft:ender_eye', slot: 0, count: 13 },
+    { name: 'minecraft:iron_ingot', slot: 1, count: 3 }, { name: 'minecraft:stick', slot: 2, count: 5 }] }
+  const calls = []
+  const raw = { dimension: 'overworld', gameRules: { keepinventory: true } }
+  const ctx = { shared: { playerHouse: { origin: { x: 0, y: 77, z: 0 } } },
+    runtime: { raw: () => raw, inventory: () => inventory, armor: () => ({ known: true, worn: [] }) },
+    cancelled: () => false, getFeet: () => feet, getBlock: () => ({ name: 'minecraft:air', known: true, boundingBox: 'empty' }),
+    hands: {}, operations: { quarry: { travelStatus: () => ({ busy: false }) } },
+    travelTo: ({ destination }) => { calls.push(destination) },
+    supplies: {
+      acquire: async name => { calls.push(name); return { done: true, reason: 'sent' } },
+      prepare: async kind => { calls.push(kind); return { done: true } }
+    } }
+  return { ctx, record, raw, inventory, calls, move: x => { feet = { ...feet, x } } }
+}
+
+test('stronghold departure checks the received pick and refits once per death without spending another eye', async () => {
+  const { ctx, record, inventory, calls, move } = fixture()
+  const trip = createDragonStronghold(ctx)
+  await trip.step(record)
+  await trip.step(record)
+  assert.deepEqual(calls, ['iron_pickaxe', 'iron_pickaxe'])
+  assert.equal(record.stronghold.refitDeath, undefined)
+  inventory.items[1] = { name: 'minecraft:iron_pickaxe', slot: 1, count: 1, durabilityRemaining: 250 }
+  move(120)
+  await trip.step(record)
+  assert.equal(record.stronghold.refitDeath, 71)
+  move(65)
+  await trip.step(record)
+  assert.deepEqual(calls.slice(2), ['end', { x: 2800, z: 700 }])
+  assert.equal(inventory.items[0].count, 13)
+})
+
+test('only a known, retained kit back near home can start a refit', () => {
+  const { ctx, record, raw, inventory, move } = fixture()
+  const needed = () => needsRefit(ctx, record, inventory)
+  assert.equal(needed(), true)
+  move(500)
+  assert.equal(needed(), false)
+  move(40)
+  inventory.uncertain = true
+  assert.equal(needed(), false)
+  inventory.uncertain = false
+  raw.gameRules.keepinventory = false
+  assert.equal(needed(), false)
+  raw.gameRules.keepinventory = true
+  record.recovery = {}
+  assert.equal(needed(), false)
+  delete record.recovery
+  record.stronghold.surface = { x: 1000, z: 2000 }
+  assert.equal(needed(), false)
+})
+
+test('field meal uses edible fish, ends stock-up at regeneration and keeps the home kitchen policy elsewhere', () => {
+  const { ctx, record } = fixture()
+  const shared = Object.assign(ctx.shared, { dragonGoal: { key: 'stronghold' }, dragonSurfaceTrip: true, dragonFoodTrip: true,
+    dragonOwnsWork: () => true, playerWanted: true, botMode: 'player' })
+  let keep, hunger = 17
+  const fish = { name: 'minecraft:cod', count: 2 }
+  const food = ctx.operations.food = { setKeep: rule => { keep = rule }, snapshot: () => ({ hunger }),
+    preview: () => keep(fish, { hunger, health: 20 }) ? { code: 'FOOD_KEPT' } : { ready: true } }
+  wire(() => food, () => shared, () => [fish])
+  const want = () => hungry({ ctx, record, dim: 'overworld', shared, runtime: ctx.runtime, threatened: () => false })
+  assert.equal(want(), 'eat')
+  hunger = 19
+  assert.equal(want(), null)
+  assert.equal(shared.dragonFoodTrip, undefined)
+  shared.dragonSurfaceTrip = false
+  hunger = 17
+  assert.equal(food.preview().code, 'FOOD_KEPT')
+})

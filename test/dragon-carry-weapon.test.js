@@ -70,6 +70,16 @@ test('a stone sword is wanted with no weapon in the bag and the cobblestone for 
   assert.equal(weaponWanted([stack(0, 'stone_sword', 1), cobble], held([cobble]), { table: () => assert.fail('asked') }), false)
 })
 
+test('a bow with no ammunition can still need a wooden sword on the way to the mine', () => {
+  const items = [stack(0, 'bow', 1), stack(1, 'acacia_log', 2), stack(2, 'stick', 3), stack(3, 'cobblestone', 1)]
+  const want = () => weaponWanted(items, name => count(name, items), { table: () => true, wooden: true })
+  assert.equal(want(), 'make_wooden')
+  items.push(stack(4, 'arrow', 2))
+  assert.equal(want(), false)
+  items[4] = stack(4, 'wooden_sword', 1)
+  assert.equal(want(), false)
+})
+
 test('the live bag without its sword: a stone sword is made before the next work begins', async t => {
   const w = await expedition(t)
   assert.equal(w.swords(), 0)
