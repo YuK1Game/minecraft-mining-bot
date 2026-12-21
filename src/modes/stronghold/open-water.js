@@ -13,6 +13,7 @@ const { createBuildWalk } = require('../player-build-walk')
 const ICE = /^minecraft:(?:ice|packed_ice|blue_ice)$/
 const LEG = 7
 const notices = new WeakMap()
+const blockedEntries = new WeakMap()
 function skipped (ctx, reason) {
   const last = notices.get(ctx.shared), now = Date.now()
   if (!ctx.cancelled() && (last?.reason !== reason || now - last.at > 30000)) {
@@ -70,15 +71,30 @@ function launch (ctx, goal) {
   const here = cell(feet), left = flat(goal, feet)
   if (left < 64) return null
   const directions = dir.filter(([dx, dz]) => (goal.x - feet.x) * dx + (goal.z - feet.z) * dz >= 0.35 * left)
+  const blocked = blockedEntries.get(ctx.shared)
   let best = null
   function offer (start) {
     const at = center(start), cost = distance(at, feet)
-    if (cost > 16 || !ICE.test(get(start.x, start.y - 1, start.z)?.name) || !shoreStand(get, at)) return
+    if (cost > 16) return
+    const base = get(start.x, start.y - 1, start.z)
+    if (base?.known !== true || !ICE.test(base.name) || base.boundingBox !== 'block' || base.extra?.length ||
+        base.protected || base.protectionSource) return
+    const key = [start.x, start.y, start.z].join(',')
+    if (blocked?.get(key) > (ctx.now ?? Date.now)()) return
+    const cut = !shoreStand(get, at)
+    if (cut && (cost > 10 || ![0, 1].every(dy => {
+      const b = get(start.x, start.y + dy, start.z)
+      return air(b) || b?.known === true && !b.extra?.length && !b.protected && !b.protectionSource &&
+        b.natural !== false && Number.isSafeInteger(b.runtimeId) && /^minecraft:(?:snow|packed_ice)$/.test(b.name)
+    }))) return
     for (const [dx, dz] of directions) {
       const target = point(at, dx, dz, LEG)
-      const score = cost + flat(goal, target) - left
+      const score = cost + (cut ? 2 : 0) + 0.5 * (flat(goal, target) - left)
       if (best && score >= best.score) continue
-      if (line(get, at, target, start.y - 1, start)) best = { start, target, score }
+      // A covered launch cell is only a walk proposal. Its clearance,
+      // support and the complete line are checked again after the walk.
+      const first = cut ? point(at, dx, dz, 1) : at
+      if (line(get, first, target, start.y - 1, cut ? null : start)) best = { start, target, score, cut, key }
     }
   }
   for (const p of ctx.cells?.()?.values() ?? []) offer(p)
@@ -182,14 +198,22 @@ async function enterWater (ctx, goal, scope, { beside = false } = {}) {
     } else return false
   }
   if (!there()) {
-    try { await ctx.hands.walk(stand) } catch { return false }
+    if (!path.cut) { try { await ctx.hands.walk(stand) } catch { return false } }
     if (!there() && ctx.hands.block && eligible(ctx, goal, scope, target)) {
       const build = createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared.playerHouse, log: ctx.log })
       await build(start, { done: p => p.x === start.x && p.y === start.y && p.z === start.z, aborted: () => !eligible(ctx, goal, scope, target),
         limits: { blocks: 0, allowShaft: false, pad: 5, rise: 4, maxNodes: 5000 } })
     }
   }
-  if (!there() || !shoreStand(ctx.getBlock, stand) || !eligible(ctx, goal, scope, target)) return skipped(ctx, `岸の出発地点 ${start.x},${start.y},${start.z} に立てません`)
+  if (!there() || !shoreStand(ctx.getBlock, stand) || !eligible(ctx, goal, scope, target)) {
+    if (!there() && eligible(ctx, goal, scope, target)) {
+      const failed = blockedEntries.get(ctx.shared) ?? new Map()
+      failed.set(path.key, (ctx.now ?? Date.now)() + 60000)
+      if (failed.size > 24) failed.delete(failed.keys().next().value)
+      blockedEntries.set(ctx.shared, failed)
+    }
+    return skipped(ctx, `岸の出発地点 ${start.x},${start.y},${start.z} に立てません`)
+  }
   const confirmed = await receipt(ctx, scope, { radius: 0.14, operationId: 'stronghold_water_entry' })
   if (!confirmed || !confirmed.valid() || !there()) return skipped(ctx, '岸での現在位置未確認')
   const moved = await leg(ctx, goal, scope, target, start.y - 1, start)

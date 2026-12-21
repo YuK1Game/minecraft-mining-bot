@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 const { createNavigator } = require('../src/movement/navigation')
 const { observedScope } = require('../src/movement/server-position-verifier')
 const { createDragonStronghold } = require('../src/modes/dragon-stronghold')
-const { enterWater, swimStep } = require('../src/modes/stronghold/open-water')
+const { launch, enterWater, swimStep } = require('../src/modes/stronghold/open-water')
 
 const goal = { x: 605, z: 300 }
 const id = (x, y, z) => [x, y, z].join(',')
@@ -116,6 +116,30 @@ test('a player at the ice wall can realign from behind the entry cell before sta
   assert.equal(await enterWater(f.ctx, goal, f.scope), true, f.logs.join('\n'))
   assert.deepEqual(walks, [{ x: -0.5, y: 63, z: 0.5 }, { x: 0.5, y: 63, z: 0.5 }])
   assert.equal(f.moves.length, 1)
+})
+
+test('a tiny floe can approach local water through received packed ice and snow before considering an unreachable islet', () => {
+  const f = scene(), { ctx } = f
+  ctx.cells = () => new Map([['bank', { x: -3, y: 63, z: 0 }]])
+  f.set({ x: -2.5, y: 63, z: 0.5 })
+  const base = ctx.getBlock
+  ctx.getBlock = (x, y, z) => {
+    if (x === 0 && y > 62 && y <= 64) return { ...f.block(y === 64 ? 'snow' : 'packed_ice'), runtimeId: 1 }
+    if (x === 8 && z === 6 && y === 62) return f.block('packed_ice')
+    return base(x, y, z)
+  }
+  const selected = launch(ctx, goal)
+  assert.equal(selected.start.x, 0)
+  assert.equal(selected.start.y, 63)
+  assert.ok(Math.abs(selected.start.z) <= 1)
+  assert.equal(selected.cut, true)
+  assert.equal(selected.target.x, 7.5)
+  const allowed = ctx.getBlock
+  for (const issue of ['ice', 'unknown', 'protected']) {
+    ctx.getBlock = (x, y, z) => x === 0 && y === 63 ? { ...f.block(issue === 'ice' ? 'ice' : 'packed_ice'),
+      runtimeId: 1, protected: issue === 'protected', known: issue !== 'unknown' } : allowed(x, y, z)
+    assert.notEqual(launch(ctx, goal)?.start.x, 0, issue)
+  }
 })
 
 test('an ice corner can open a two-cell recess behind the entry, without breaking the floor, melting ice or protected blocks', async () => {
