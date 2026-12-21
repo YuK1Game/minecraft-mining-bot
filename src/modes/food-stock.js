@@ -26,7 +26,7 @@ function stocked (ctx, name, missing, have) {
 // held(name): the bag's count of `food` / `raw_food`. leaveMine(): the mine's own way out for a supply of the surface
 // (a result while it goes on, null once outside). Answers a result of the supplies while a chest is walked to or
 // taken from, null when no chest has food (the food step then hunts as before).
-async function takeFoodStock (ctx, target, { held, bank, takeAny = null, pending, inMine = false, leaveMine = null, approachHome = null } = {}) {
+async function takeFoodStock (ctx, target, { held, bank, takeAny = null, pending, inMine = false, leaveMine = null, approachHome = null, nearOnly = false } = {}) {
   if (ctx.runtime?.raw?.()?.dimension !== 'overworld' || ctx.cancelled?.()) return null
   const cooked = held('food'), raw = held('raw_food')
   const lacking = target - cooked - raw
@@ -42,14 +42,14 @@ async function takeFoodStock (ctx, target, { held, bank, takeAny = null, pending
       if (leaving || ctx.cancelled?.()) return leaving ?? null
     }
     const entry = stocked(ctx, snack, 1, held(snack))
-    return takeStored(ctx, snack, held(snack) + Math.max(1, Math.min(lacking, entry?.count ?? 1)), { held, bank, takeAny, pending, inMine: false, approachHome, allowFarHome: true, allowSingle: true })
+    return takeStored(ctx, snack, held(snack) + Math.max(1, Math.min(lacking, entry?.count ?? 1)), { held, bank, takeAny, pending, inMine: false, approachHome, allowFarHome: true, allowSingle: true, nearOnly })
   }
   if (!hasCooked && !hasRaw) return null
   if (inMine && typeof leaveMine === 'function') {
     const leaving = await leaveMine()
     if (leaving || ctx.cancelled?.()) return leaving ?? null
   }
-  const options = { held, bank, takeAny, pending, inMine: false, approachHome, allowFarHome: true, allowSingle: true }
+  const options = { held, bank, takeAny, pending, inMine: false, approachHome, allowFarHome: true, allowSingle: true, nearOnly }
   if (hasCooked) return takeStored(ctx, 'food', cooked + lacking, options)
   return takeStored(ctx, 'raw_food', raw + lacking, options)
 }

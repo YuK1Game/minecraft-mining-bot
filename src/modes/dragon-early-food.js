@@ -136,6 +136,8 @@ async function provisionFood (ctx, wanted = 32) {
   const origin = ctx.shared.playerHouse?.origin ?? (feet ? (state.foodAnchor ??= { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) }) : null)
   if (!feet || !origin) return pending('食料を用意する本拠点を確認します。')
   const here = distance(feet, origin) < 25
+  const road = require('./stronghold/road-meal').onRoad(ctx, wanted)
+  const fishingOrigin = road ? null : origin
   const raw = items.find(item => MEAT.test(item.name) && item.count > 0)
   const wheat = items.filter(item => item.name === 'minecraft:wheat').reduce((n, item) => n + item.count, 0)
   const bread = wheat >= 3
@@ -192,7 +194,7 @@ async function provisionFood (ctx, wanted = 32) {
   }
   // While the water by the house gives fish, the next cast comes before the furnace (fishing/fishing-batch.js).
   if (!homeless && !bread && require('./fishing/fishing-batch').fishOn({ state: ctx.shared.playerFishing, feet, raw: rawCount, wanted, cooked: count, at: now(), hurt, hungry: count === 0 && Number(ctx.operations.food?.snapshot?.()?.hunger) <= require('./fishing/fishing-batch').STARVING })) {
-    const fished = await tryFishing(ctx, { origin, items, wanted, cookedCount: count })
+    const fished = await tryFishing(ctx, { origin: fishingOrigin, items, wanted, cookedCount: count })
     if (fished) return fished
   }
   // Far from the house the batch is cooked where the Bot stands, not carried home (field-kitchen.js).
@@ -301,7 +303,7 @@ async function provisionFood (ctx, wanted = 32) {
   }
   // Prefer fishing over hunting whenever a rod or >= 2 string and >= 3 sticks
   // can be assembled (from inventory, chests, or held wood).
-  const fished = await tryFishing(ctx, { origin, items, wanted, cookedCount: count })
+  const fished = await tryFishing(ctx, { origin: fishingOrigin, items, wanted, cookedCount: count })
   if (fished) return fished
   const forage = ctx.operations.foraging
   let plan = forage.preview({ stockpile: true })
@@ -352,7 +354,7 @@ async function provisionFood (ctx, wanted = 32) {
     }
   }
   if (!plan.ready && plan.code === 'INVENTORY_FULL') {
-    if (ctx.minePorts?.storage?.depositHome) {
+    if (!road && ctx.minePorts?.storage?.depositHome) {
       const stored = await ctx.minePorts.storage.depositHome({ freeSlots: 2, drain: false })
       if (stored?.status === 'completed') return pending('本拠点のチェストへ荷物を預け、食料を回収する空き枠を確保しました。')
     }
@@ -375,7 +377,8 @@ async function provisionFood (ctx, wanted = 32) {
     // Return to the plots regularly so they are loaded and can grow.
     // Home visits do not consume a search direction. The six directions on
     // each ring are all visited before expanding to the next ring (up to 480m).
-    const destination = index % 3 === 2 ? { x: origin.x + 3, z: origin.z + 9 } : spiralPoint(origin, index - Math.floor(index / 3))
+    const destination = road ? require('./stronghold/road-meal').nextSearch(ctx, feet, state.roadFoodSearch ?? 0)
+      : index % 3 === 2 ? { x: origin.x + 3, z: origin.z + 9 } : spiralPoint(origin, index - Math.floor(index / 3))
     // The search trip ends as soon as a fresh food source comes into view (dragon-trip.js).
     let found = null
     await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until: () => {
@@ -386,7 +389,10 @@ async function provisionFood (ctx, wanted = 32) {
       return true
     } })
     if (found) ctx.log?.(`プレイヤーモード: 食料源 ${name(found.target)}#${found.target?.runtimeId} が見えたため探す移動をやめました（${Math.round(found.distance ?? 0)}m）`)
-    if (!ctx.cancelled()) state.foodSearch = index + 1
+    if (!ctx.cancelled()) {
+      if (road) state.roadFoodSearch = ((state.roadFoodSearch ?? 0) + 1) % 6
+      else state.foodSearch = index + 1
+    }
   }
   return pending('畑の成長を待ちながら、周囲の食料源を探します。')
 }

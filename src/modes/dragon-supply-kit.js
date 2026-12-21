@@ -58,6 +58,16 @@ function homeCarryNeed (name, amount, main, worn) {
   return Math.max(0, amount - count(name, worn) - better)
 }
 
+// A stronghold refit needs a single working set. The number to keep
+// while banking a reserve includes the pieces in the bag; those are
+// already paid for when budgeting the materials for replacements.
+function refitIronCost (main, worn) {
+  return home.reduce((sum, [name, amount]) => {
+    const missing = Math.max(0, homeCarryNeed(name, amount, main, worn) - count(name, main))
+    return sum + (ingredient[name]?.iron_ingot ?? 0) * missing
+  }, 0)
+}
+
 function workingPickTier (item) {
   if (!item?.count || !toolUsable(item)) return 0
   const tool = toolOf(item)
@@ -104,4 +114,4 @@ function compactReserveKit (items = [], worn = []) {
   return combined(end, extraParts)
 }
 
-module.exports = { home, spare, spareCompact, end, endLight, countOrBetter, nether, combined, compactReserveKit, matches, count, full, bare, workingPickTier, hasWorkingPick, homeCarryNeed }
+module.exports = { home, spare, spareCompact, end, endLight, countOrBetter, nether, combined, compactReserveKit, matches, count, full, bare, workingPickTier, hasWorkingPick, homeCarryNeed, refitIronCost }

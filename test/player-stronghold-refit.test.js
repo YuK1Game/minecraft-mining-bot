@@ -96,6 +96,17 @@ test('the first usable ingots protect an empty slot before upgrading a leather h
   assert.equal(record.stronghold.refitDeath, undefined)
 })
 
+test('only missing iron gear consumes the refit budget; banking still keeps the carried pick', () => {
+  const { refitIronCost, homeCarryNeed } = require('../src/modes/dragon-supply-kit')
+  const item = name => ({ name: 'minecraft:' + name, count: 1 })
+  const worn = ['iron_helmet', 'leather_chestplate', 'iron_leggings', 'iron_boots', 'shield'].map(item)
+  const main = ['stone_sword', 'iron_pickaxe', 'water_bucket'].map(item)
+  assert.equal(refitIronCost(main, worn), 10)
+  assert.equal(homeCarryNeed('iron_pickaxe', 1, main, worn), 1)
+  main.push(item('iron_chestplate'), item('diamond_sword'))
+  assert.equal(refitIronCost(main, worn), 0)
+})
+
 test('a second death away from home resumes a started refit after recovery, preserving furnace contents', async () => {
   const { ctx, record, inventory, move } = fixture()
   await createDragonStronghold(ctx).step(record)

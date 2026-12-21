@@ -85,6 +85,19 @@ function search () {
   return { ctx, state, destinations, options }
 }
 
+test('a meal on the stronghold road searches by the traveller, leaving the farm rotation untouched', async () => {
+  const { ctx, destinations } = search()
+  ctx.getFeet = () => ({ x: 1880, y: 70, z: 1120 })
+  ctx.shared.dragonSurfaceTrip = true
+  ctx.memory = { stage: 'stronghold', early: { foodSearch: 2 }, stronghold: { departed: true, destination: { x: 2400, z: 1120 } } }
+  for (let i = 0; i < 6; i++) await provisionFood(ctx, 6)
+  assert.deepEqual(destinations[0], { x: 1928, z: 1120 })
+  assert.ok(destinations.every(p => Math.hypot(p.x - 1880, p.z - 1120) <= 49))
+  assert.equal(ctx.memory.early.foodSearch, 2)
+  await provisionFood(ctx, 32)
+  assert.deepEqual(destinations.at(-1), { x: 3, z: 9 })
+})
+
 test('sixty food-search decisions cover six directions on five rings and keep every third visit home', async () => {
   const { ctx, destinations } = search()
   for (let i = 0; i < 60; i++) await provisionFood(ctx, 8)

@@ -467,7 +467,8 @@ function createDragonSupplies (ctx) {
       const next = tables.slice(0, 4).find(cell => cell !== first && ready(cell))
       if (next) { localKit = true; alreadyHere = () => ready(next) ? next : null }
     }
-    const nearOnly = fieldCook ? localKit : require('./craft-at-hand').madeFromBag(name, target - held(name), held, { away: runtime.raw()?.dimension === 'overworld' && require('./field-kitchen').away(ctx.getFeet?.(), ctx.shared.playerHouse?.origin) })
+    const roadMeal = name === 'food' && require('./stronghold/road-meal').onRoad(ctx, target)
+    const nearOnly = fieldCook ? localKit : roadMeal || require('./craft-at-hand').madeFromBag(name, target - held(name), held, { away: runtime.raw()?.dimension === 'overworld' && require('./field-kitchen').away(ctx.getFeet?.(), ctx.shared.playerHouse?.origin) })
     // Wool is kept by colour: the colour one chest can give is asked for (wool-stock.js).
     const stockName = name === 'wool' ? require('./wool-stock').woolColour(ctx.shared, ctx.getFeet?.(), target, rows()) ?? name : name
     const stocked = await takeStored(ctx, stockName, target, { held, bank, takeAny, pending, inMine: inMineNow, nearOnly })
@@ -524,7 +525,7 @@ function createDragonSupplies (ctx) {
     }
     if (name === 'food') {
       // Cooked food, then raw meat for the furnace, from a recorded chest before the hunt (food-stock.js).
-      const fromStock = await require('./food-stock').takeFoodStock(ctx, target, { held, bank, takeAny, pending, inMine: inMineNow, leaveMine: () => mining.beforeSurfaceSupply(ctx) })
+      const fromStock = await require('./food-stock').takeFoodStock(ctx, target, { held, bank, takeAny, pending, inMine: inMineNow, nearOnly: roadMeal, leaveMine: () => mining.beforeSurfaceSupply(ctx) })
       if (fromStock) return fromStock
       // Cooking raw meat with coal mines coal inside the planned branch mine.
       // Do not force leaving the mine via beforeSurfaceSupply while coal is
@@ -630,7 +631,8 @@ function createDragonSupplies (ctx) {
         // bounced between wood search and the shaft every 60s: live 2026-11-28 19:21-19:25 JST).
         need = gather.need
       }
-      const inputGoal = (fetching || (!furnace && sameGather)) ? gather.inputGoal ?? 1 : need ? held(material) + need.input : batch
+      const requestedInput = (fetching || (!furnace && sameGather)) ? gather.inputGoal ?? 1 : need ? held(material) + need.input : batch
+      const inputGoal = fieldIron ? Math.min(requestedInput, batch) : requestedInput
       if ((!need || need.input > 0) && held(material) < inputGoal) {
         // With no reusable furnace nearby, the batch is still a demand for
         // raw material. Keep that demand while the mine is underground;
@@ -672,8 +674,12 @@ function createDragonSupplies (ctx) {
           // Iron for the whole carried iron kit is asked for at once, not three or four ingots per piece: each piece
           // was its own trip down, a smelt and a craft (live 2026-11-28, the diamond stage asked iron_pickaxe ← 3,
           // then iron_leggings ← 4, iron_helmet ← 5, iron_boots ← 2, shield ← 1, and never reached the lower layer).
-          const kitIron = missing[0] === 'iron_ingot' && mining.enabled(ctx) && name !== 'iron_pickaxe' && home.some(([item]) => item === name)
-            ? home.reduce((sum, [item, amount]) => sum + (ingredient[item]?.iron_ingot ?? 0) * homeCarryNeed(item, amount, rows(), worn()), 0) : 0
+          let kitIron = 0
+          if (missing[0] === 'iron_ingot' && mining.enabled(ctx) && name !== 'iron_pickaxe' && home.some(([item]) => item === name)) {
+            kitIron = refitIron.refitting(ctx.memory)
+              ? require('./dragon-supply-kit').refitIronCost(rows(), worn())
+              : home.reduce((sum, [item, amount]) => sum + (ingredient[item]?.iron_ingot ?? 0) * homeCarryNeed(item, amount, rows(), worn()), 0)
+          }
           // Arrow parts for every arrow still wanted, four arrows a craft: one feather a trip sent the Bot down a mine
           // for each four arrows (live 2026-12-07 15:54-16:04 JST, 36 feathers banked, arrow 4 → 8 of 32).
           const arrowParts = name === 'arrow' ? Math.ceil(Math.max(1, target - held(name)) / 4) * missing[1] : 0
@@ -791,6 +797,9 @@ function createDragonSupplies (ctx) {
   }
   async function moveStock (pos, name, amount, take) {
     if (cancelled()) return
+    if (take && name === 'bow' && refitIron.refitting(ctx.memory) && held('bow') === 1) {
+      return box.withdraw(pos, slots => select(require('./stronghold/bow-reserve').bestFirst(ctx, slots), name, amount, true), { aborted: cancelled })
+    }
     if (take) return await box.withdraw(pos, slots => select(slots, name, amount, true), { aborted: cancelled })
     return await box.deposit(pos, select(rows(), name, amount, false), { aborted: cancelled })
   }
@@ -908,7 +917,8 @@ function createDragonSupplies (ctx) {
     // 「food 0/1」 was asked only after the hits. Not waited on past TOPUP_STALL_MS of its own.
     // Apples, carrots and the like carried count here (food-stock.js SNACKS): live 2026-12-11 19:29:36 JST, with the
     // home's apples taken, the rule went out for logs to cook with.
-    const eats = held('food') + require('./food-stock').SNACKS.reduce((sum, name) => sum + held(name), 0)
+    const roadFish = kind === 'end' && require('./stronghold/road-meal').onRoad(ctx, FOOD_FIRST) ? held('cod') + held('salmon') : 0
+    const eats = roadFish + held('food') + require('./food-stock').SNACKS.reduce((sum, name) => sum + held(name), 0)
     // At home only, or with nothing at all to eat: one fish eaten on the way is not a turn back. Live 2026-12-11
     // 20:34 JST, 38 m short of the mine with three cooked fish and hunger 20, the rule turned the Bot 100 m back to the
     // waterside through five skeletons.
@@ -945,6 +955,10 @@ function createDragonSupplies (ctx) {
     // armour already available in the house before walking to the iron mine.
     // This never invites a trip back from the field or relaxes the End kit.
     const refitHere = kind === 'end' && atHome && refitIron.refitting(ctx.memory)
+    if (refitHere && inHouse && require('./stronghold/bow-reserve').needsSpare(ctx, rows()) && !toppingStalled('refit:bow', 1)) {
+      const spareBow = await require('./dragon-stored-items').takeStored(ctx, 'bow', 2, { held, bank, pending, nearOnly: true })
+      if (spareBow) return { ...spareBow, done: false }
+    }
     if ((kind === 'nether' || refitHere) && runtime.raw()?.dimension === 'overworld' && runtime.armor?.()?.known === true) {
       const atHand = require('./nether/armor-at-hand')
       const piece = atHand.next(ctx.shared, ctx.getFeet?.(), worn(), rows(), refitHere ? {} : { mined: m => mining.storedInMines?.(ctx, m) ?? 0 })

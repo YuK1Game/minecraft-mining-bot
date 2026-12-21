@@ -23,11 +23,29 @@ function furnaceFor (ctx, candidates, available, resume) {
 async function worksiteOven (ctx, branch) {
   const site = branch?.plan?.shaft?.approach, order = branch?.request
   if (!site || order?.resource !== 'raw_iron' || order.delivered || order.requester !== 'stronghold' ||
-      !ctx.shared || ctx.cancelled() || !ctx.getFeet() || flat(site, ctx.getFeet()) > 200) return null
+      !ctx.shared || ctx.cancelled() || !ctx.getFeet() || flat(site, ctx.getFeet()) > 96) return null
   const key = [ctx.runtime.raw()?.connectionId, branch.plan.id, order.targetHeld, flat(site, ctx.getFeet()) <= 48].join(':')
   if (surveyed.get(ctx.shared) === key) return null
   const read = ctx.getBlock, candidates = []
   const sx = Math.floor(site.x), sy = Math.floor(site.y), sz = Math.floor(site.z)
+  // The furnace and its workbench can be a single block below the
+  // received surface section. Ask for missing sections once, then use
+  // only what the world actually received. Do not visit an unknown block.
+  if (typeof ctx.runtime.mineObserve === 'function') {
+    const cells = []
+    for (let x = Math.floor((sx - 24) / 16); x <= Math.floor((sx + 24) / 16); x++) {
+      for (let z = Math.floor((sz - 24) / 16); z <= Math.floor((sz + 24) / 16); z++) {
+        for (let y = Math.floor((sy - 8) / 16); y <= Math.floor((sy + 8) / 16); y++) {
+          const p = { x: x * 16, y: y * 16, z: z * 16 }
+          if (read(p.x, p.y, p.z)?.known !== true) cells.push(p)
+        }
+      }
+    }
+    while (cells.length && !ctx.cancelled()) {
+      try { await ctx.runtime.mineObserve({ cells: cells.splice(0, 24), reason: 'refit_worksite' }, { signal: ctx.signal }) } catch { break }
+    }
+    if (ctx.cancelled()) return null
+  }
   for (let x = sx - 24; x <= sx + 24; x++) {
     await new Promise(resolve => setImmediate(resolve))
     if (ctx.cancelled()) return null
