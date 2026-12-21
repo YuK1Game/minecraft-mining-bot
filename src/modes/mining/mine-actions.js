@@ -63,6 +63,12 @@ function createMineActions (ctx) {
   const worldMatches = () => sameWorld(branch()?.plan?.scope, mineWorldScope(ctx.runtime.mineState?.() ?? ctx.runtime.raw()))
   const save = async () => typeof ctx.saveMine === 'function' && await ctx.saveMine() === true
   const same = scope => scope != null && scopeOf(ctx) === scope && !stopped()
+  const receivedBreak = pending => pending?.kind === 'dig' && cell(pending.position) &&
+    pending.key === 'dig:' + key(pending.position) && air(block(pending.position))
+  async function clearBreak (pending) {
+    forgetDig(pending.position)
+    return clear(pending.key)
+  }
   async function begin (intent) {
     if (stopped()) return interrupted('MINE_INTERRUPTED')
     if (!inventory()) return wait('MINE_INVENTORY_UNKNOWN', 'inventory_update')
@@ -72,9 +78,8 @@ function createMineActions (ctx) {
     // break must not leave a transfer-like pending intent blocking every
     // following cell, even when the executor has already skipped its AIR.
     const previous = state.pendingAction
-    if (previous?.kind === 'dig' && cell(previous.position) && air(block(previous.position))) {
-      forgetDig(previous.position)
-      if (!await clear(previous.key)) return wait('MINE_CHECKPOINT_FAILED', 'owner_released')
+    if (receivedBreak(previous)) {
+      if (!await clearBreak(previous)) return wait('MINE_CHECKPOINT_FAILED', 'owner_released')
       if (!same(scope)) return interrupted('MINE_SCOPE_CHANGED')
     }
     // A table or furnace put down for the mine's supplies in an earlier life or connection is no part of the mine's
@@ -125,6 +130,12 @@ function createMineActions (ctx) {
   }
   async function reconcilePlacement () {
     const state = branch(), pending = state?.pendingAction, scope = scopeOf(ctx)
+    // After a reload, a received break can precede the next action by
+    // an entire shaft inspection. Reconcile it before selecting that work.
+    if (pending?.kind === 'dig') {
+      if (!same(scope) || !worldMatches() || !inventory() || !receivedBreak(pending)) return false
+      return await clearBreak(pending) && same(scope)
+    }
     if (pending?.kind !== 'place' || pending.supportFill || !RETRYABLE_MATERIALS.has(pending.name) ||
       !cell(pending.position) || pending.key !== 'place:' + key(pending.position) ||
       !scope || !same(scope) || !worldMatches()) return false

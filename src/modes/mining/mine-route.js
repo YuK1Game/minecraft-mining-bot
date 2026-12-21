@@ -6,6 +6,7 @@ const { wantLadders }=require('./mine-needs')
 const { walkCell,digCell }=require('./mine-excavate')
 const { climb,topStand,installRungsUpward,rungInstalled,fillCell }=require('./mine-shaft')
 const { insideMine }=require('./mine-location')
+const { lowLadderEntry } = require('./mine-ladder-entry')
 const { createBuildWalk } = require('../player-build-walk')
 const { underCover } = require('../player-surface')
 const { standpoints } = require('../../travel/travel-detour')
@@ -297,7 +298,17 @@ async function enterMine(ctx,branch){
   if (feet && distance(feet) > 24 && typeof ctx.travelTo === 'function') {
     const beforeDist = distance(feet), beforeDy = Math.abs(feet.y - to.y)
     try {
-      await ctx.travelTo({ destination: { x: Math.floor(to.x), y: Math.floor(to.y), z: Math.floor(to.z) } }, { aborted: () => !live(ctx, before) })
+      // A relay can already be in the entrance chunk, but 20 blocks
+      // below the ladder. Hand the slope to the local builder on dry
+      // ground. This interrupts travel only; walkCell still needs its receipt.
+      const nearSlope = () => {
+        const p = ctx.getFeet()
+        if (!live(ctx, before) || !(distance(p) <= 14) || typeof ctx.getBlock !== 'function' ||
+            Math.abs(p.y - to.y) > MAX_SURFACE_DY || Math.abs(p.y - Math.round(p.y)) > 0.03 || covered(p)) return false
+        const x = Math.floor(p.x), y = Math.round(p.y), z = Math.floor(p.z)
+        return solid(ctx.getBlock(x, y - 1, z)) && open(ctx.getBlock(x, y, z)) && open(ctx.getBlock(x, y + 1, z))
+      }
+      await ctx.travelTo({ destination: { x: Math.floor(to.x), y: Math.floor(to.y), z: Math.floor(to.z) } }, { aborted: () => !live(ctx, before), until: nearSlope })
     } catch (error) {
       return live(ctx, before) ? noRoute(`採掘場への地上移動を開始できません（${error.code ?? error.message}）。`) : stopped()
     }
@@ -465,28 +476,6 @@ function entryStand (ctx, plan) {
   if (approachFloor?.known !== true || solid(approachFloor)) return shaft.approach
   const landing = shaft.topLanding ?? (shaft.columns?.length >= 3 && Number.isFinite(shaft.topY) ? topStand(plan) : null)
   return landing && stands(landing) ? landing : shaft.approach
-}
-
-// The highest received rung when the ladder stops 2+ below the shaft's top, and a stand beside it: { x, y, z } or null.
-function lowLadderEntry (ctx, shaft) {
-  if (!shaft?.ladder || !Number.isFinite(shaft.topY)) return null
-  const rung = y => at(ctx, { x: shaft.ladder.x, y, z: shaft.ladder.z })
-  if (rung(shaft.topY - 1)?.name === 'minecraft:ladder' || rung(shaft.topY)?.name === 'minecraft:ladder') return null
-  let top = null
-  for (let y = shaft.topY - 2; y >= shaft.topY - 12 && y > shaft.bottomY; y--) {
-    const b = rung(y)
-    if (b?.known !== true) return null
-    if (b.name === 'minecraft:ladder') { top = y; break }
-    if (!open(b)) return null
-  }
-  if (top === null || !open(rung(top + 1))) return null
-  const sides = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([dx, dz]) => ({ x: shaft.ladder.x + dx, y: top, z: shaft.ladder.z + dz }))
-    .filter(c => solid(at(ctx, { ...c, y: top - 1 })) && open(at(ctx, c)))
-  const clear = sides.find(c => open(at(ctx, { ...c, y: top + 1 })))
-  if (clear) return clear
-  // A block over the stand's head (cobblestone at (15360, 75, 11502), live 2026-12-07 14:54 JST) is dug from the rung.
-  const head = sides.find(c => { const b = at(ctx, { ...c, y: top + 1 }); return solid(b) && !/bedrock|chest|furnace|crafting_table|ladder|_door|barrel|shulker/.test(b.name ?? '') })
-  return head ? { ...head, dig: [{ x: head.x, y: top + 1, z: head.z }] } : null
 }
 
 function layerStands(ctx,plan,layer){

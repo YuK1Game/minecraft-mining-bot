@@ -104,6 +104,21 @@ test('a pillar block the mining refuses: the way is planned again from there, an
   assert.equal(log.filter(line => /掘る・積む道もありません/.test(line)).length, 1)
 })
 
+test('pillar routes avoid exposed water and unknown neighbours at each level before the jump', () => {
+  for (const name of ['water', null, 'scaffolding', 'gravel']) {
+    const world = flatWorld()
+    world.set(1, 65, 0, name)
+    const start = { x: 0, y: 64, z: 0 }, target = { x: 0, y: 66, z: 0 }
+    const route = planBuildRoute({ getBlock: world.getBlock, start, target, done: p => p.y === 66, blocks: 2, pad: 0 })
+    assert.equal(route.ok, name === 'gravel', String(name))
+    if (!route.ok) {
+      const alternate = planBuildRoute({ getBlock: world.getBlock, start, target, done: p => p.y === 66, blocks: 2, pad: 3 })
+      assert.equal(alternate.ok, true)
+      assert.equal(alternate.steps[0].kind, 'walk')
+    }
+  }
+})
+
 test('stacking: up a face that cannot be mined, from the blocks carried; with none carried there is no way', async () => {
   const world = flatWorld()
   // A ledge four blocks high (obsidian), three cells east of the start.

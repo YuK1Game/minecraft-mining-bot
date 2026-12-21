@@ -9,7 +9,8 @@ const { SHULKER_BLOCKS } = require('../inventory/container-types')
 const { interactionSightError, interactionSightFailure, sightPassable } = require('./interaction-sight')
 const { containerFace } = require('./open-face')
 const { dragonItemPlan } = require('./dragon-item-use')
-const { createHousePlan, houseStateMatches, waterloggedSupport } = require('./house-placement')
+const { createHousePlan, houseStateMatches } = require('./house-placement')
+const { placementNeighbourOk } = require('./placement-neighbour')
 const { waterguardUsePlan, waterguardUseReceived, observeWaterguardUse } = require('./waterguard-use')
 const { createWaterguardChestEvidence } = require('../modes/house/waterguard-chest-evidence')
 const { bottomCobblestoneSlab } = require('../common/cobblestone-slab')
@@ -18,8 +19,6 @@ const { stationVisibleFace } = require('./action-access')
 const { bedVisibleFace, bedFingerprint, BED_HEIGHT } = require('./portable-bed')
 
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'])
-const HAZARD = /(?:water|lava|sand$|gravel$|concrete_powder$|anvil$|scaffolding)/
-const RESTING = /(?:sand$|gravel$|concrete_powder$)/
 // One floor rule for the placement preview and storage site selection.
 const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
 const PLANKS = new Set(['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'poplar', 'bamboo', 'crimson', 'warped'].map(wood => `minecraft:${wood}_planks`))
@@ -181,7 +180,7 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
       // solid blocks (e.g. Waterguard outer stairs/slabs/walls) likewise hold
       // their source in place when a pillar block is placed beside them
       // (live 2026-12-04 06:12 JST, pillar at (15324, 79, 11509..11511)).
-      if (!neighbour.known || HAZARD.test(neighbour.name) && !RESTING.test(neighbour.name) || neighbour.extra?.length && !waterloggedSupport(neighbour)) throw new Error('設置先の周囲に未取得領域・液体・落下ブロックがあります。')
+      if (!placementNeighbourOk(neighbour)) throw new Error('設置先の周囲に未取得領域・液体・落下ブロックがあります。')
     }
     const point = { x: target.x + 0.5, y: target.y, z: target.z + 0.5 }
     lineOfSight(point, supportPosition, explicitBed)

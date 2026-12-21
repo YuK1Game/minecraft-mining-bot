@@ -702,7 +702,12 @@ async function ensureShaft (ctx,branch,layer) {
   // from the far corridor the column above is not received, and the look walked the Bot back to the shaft and down
   // again every minute (live 2026-11-29 11:54-12:02 JST, 「縦坑を施工します（地形を受信します）」 and 「坑道を施工しています」
   // four times over). The column is looked at again on the way up or down.
-  if(branch.shaft.landings?.[layer] && !branch.pendingAction){
+  // A suspended corridor dig is the segment's work. Rechecking a worn
+  // top rung from the far end of the corridor cannot resolve that dig.
+  const dig = branch.pendingAction?.kind === 'dig' && branch.segmentTask?.layer === layer && branch.pendingAction.position
+  const inCorridor = dig && Number.isInteger(dig.x) && Number.isInteger(dig.z) &&
+    Math.abs(dig.y - target.y) <= 2 && !shaft.columns.some(p => p.x === dig.x && p.z === dig.z)
+  if(branch.shaft.landings?.[layer] && (!branch.pendingAction || inCorridor)){
     const feet=ctx.getFeet?.()
     const onLayer=feet && Math.abs(feet.y-target.y)<1.2 && require('./mine-location').insideMine(ctx,branch)
     if(onLayer)return {...results.completed('MINE_SHAFT_READY'),serverConfirmed:true}

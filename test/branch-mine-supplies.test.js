@@ -21,7 +21,7 @@ function fixture (plankCounts, extra = {}, storage = {}) {
     walk: async () => { calls.push(['walk to workbench']); return { status: 'blocked' } },
     house: { craft: async (name, times) => { calls.push(['craft', name, times]); inv.items.push({ name, count: times * 4, slot: inv.items.length }) }, why: () => null }
   }
-  return { plan, calls, inv, ctx, branch: ctx.memory.early.mine.branch, supplies: createMineSupplies(ctx, actions, storage) }
+  return { plan, calls, inv, ctx, actions, branch: ctx.memory.early.mine.branch, supplies: createMineSupplies(ctx, actions, storage) }
 }
 
 test('multi-batch ladder sticks reserve two planks per craft before crafting', async () => {
@@ -153,6 +153,14 @@ test('slab crafting uses the batches the carried cobblestone makes before gather
   const slabs = fixture([], { ladder: 64, cobblestone: 22, cobbled_deepslate: 64, cobblestone_slab: 0 })
   await slabs.supplies.ensure(slabs.plan)
   assert.equal(slabs.calls.some(call => call[0] === 'acquire' && call[1] === 'cobblestone'), false, JSON.stringify(slabs.calls))
+})
+
+test('a full stack retrieved at the mine is enough for both floor slabs and the three-quarter carry reserve', async () => {
+  const f = fixture([], { ladder: 64, cobblestone: 64, cobblestone_slab: 0 })
+  f.branch.refillCobblestone = true
+  f.ctx.getFeet = () => ({ x: 2.5, y: 64, z: 0.5 })
+  await createMineSupplies(f.ctx, f.actions, {}).ensure(f.plan)
+  assert.deepEqual(f.calls, [['craft', 'minecraft:cobblestone_slab', 5]])
 })
 
 test('a bottom cobbled deepslate slab is a mine floor, and either slab counts toward the floor supply', () => {

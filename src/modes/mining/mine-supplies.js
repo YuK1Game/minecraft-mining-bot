@@ -330,12 +330,17 @@ function createMineSupplies (ctx, actions, storage) {
       // The slabs the cobblestone in hand makes are made first: two short of the eighth batch, the Bot walked the house
       // for surface stone with no way to it, eleven times in three minutes, 「cobblestone 22/24」 (live 2026-12-05
       // 01:24-01:27 JST). Seven batches are 42 slabs, over the 12 that end the refill (mine-needs.js).
-      const wanted = Math.min(8, Math.ceil((amount - have(name)) / 6)), spare = Math.floor((have('cobblestone') - needs.cobblestone) / 3)
+      // A full stack brought up from the supply room already meets the
+      // refill. Use the same three-quarter carry limit as above when this
+      // also supplies the missing floor, instead of walking home for 24 more.
+      const reserve = branch.refillCobblestone && needs.cobblestone === 64 && have('cobblestone') >= 64
+        ? Math.ceil(needs.cobblestone * COBBLE_ENOUGH) : needs.cobblestone
+      const wanted = Math.min(8, Math.ceil((amount - have(name)) / 6)), spare = Math.floor((have('cobblestone') - reserve) / 3)
       // Below y 0 the slabs are made of the cobbled deepslate the corridor gives (mine-observed.js SLABS).
       const deep = Math.floor((have('cobbled_deepslate') - (needs.cobbled_deepslate ?? 0)) / 3)
       if (spare < 1 && deep >= 1) return craftAtTable('cobbled_deepslate_slab', Math.min(wanted, deep))
       const batches = spare >= 1 ? Math.min(wanted, spare) : wanted
-      if (have('cobblestone') < batches * 3 + needs.cobblestone) return acquire('cobblestone', batches * 3 + needs.cobblestone)
+      if (have('cobblestone') < batches * 3 + reserve) return acquire('cobblestone', batches * 3 + reserve)
       return craftAtTable(name, batches)
     }
     if (name === 'chest') {

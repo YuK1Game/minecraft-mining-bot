@@ -62,6 +62,7 @@ const { classify } = require('../travel/coarse-route')
 const { low } = require('../modes/low-block')
 const { openDoorCell } = require('./door-cell')
 const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
+const { placementNeighbourOk } = require('../actions/placement-neighbour')
 
 // Plain and frosted ice turn to water when broken (packed and blue ice do not).
 const FIXED = /(?:^|:)(?:ice|frosted_ice)$|bedrock|obsidian|barrier|command|structure|reinforced|portal|spawner|chest|shulker|barrel|furnace|crafting_table|bed$|_bed$|door|log$|_log|_stem|leaves|wood$|planks|torch|glass|wool|slab|stairs|fence|sign|ladder/
@@ -101,6 +102,7 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
       // dug like rock (live 2026-12-12 02:11 JST snow field by (16771, 65, 12742)); the start cell stays open.
       const deep = deepSnow(found) && !(x === start.x && y === start.y && z === start.z)
       cell = { kind, name, lava, open: kind === 'pass' && !deep && !CLIMB.test(name) || doorway, floor: kind === 'solid' && !low(found) && !doorway, leaf: kind === 'leaves' && found.boundingBox === 'block', rock: deep && !found.extra?.length || kind === 'solid' && !low(found) && found.natural !== false && !FIXED.test(name) && !found.extra?.length }
+      cell.besidePlacement = placementNeighbourOk(found)
       seen.set(k, cell)
     }
     return cell
@@ -253,7 +255,11 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
       // jump's head reaches y + 3. With only y + 2 cleared, a netherrack ceiling four up refused every step, the plan
       // shifted one column and was refused again: 63 refusals at Y87 in ten minutes (live 2026-12-11 15:24-15:34 JST).
       const dig = through([[x, y + 2, z], [x, y + 3, z]])
-      if (dig) offer(node, x, y + 1, z, COST.stack + digCost(dig), { kind: 'stack', dig }, node.used + 1)
+      // A safe floor alone is insufficient beside a pond. Check each
+      // layer of the proposed pillar before walking to its base and jumping.
+      if (dig && SIDES.every(([dx, dz]) => at(x + dx, y, z + dz).besidePlacement)) {
+        offer(node, x, y + 1, z, COST.stack + digCost(dig), { kind: 'stack', dig }, node.used + 1)
+      }
     }
   }
   if (!end) return { ok: false, code, expanded, steps: [] }

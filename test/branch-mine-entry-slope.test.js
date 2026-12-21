@@ -61,6 +61,24 @@ test('on an open-sky mountain slope 22 blocks below the entrance, enterMine skip
   assert.ok(Math.abs(feet.x - TO.x) < 0.3 && Math.abs(feet.z - TO.z) < 0.3 && Math.abs(feet.y - TO.y) < 0.12, JSON.stringify(feet))
 })
 
+test('a distant trip can hand a dry open slope to local climbing, never as an entrance receipt', async () => {
+  const w = slopeScene()
+  const getFeet = w.ctx.getFeet
+  let far = true, checked = false
+  w.ctx.getFeet = () => far ? { ...FEET, x: FEET.x - 70 } : getFeet()
+  w.ctx.travelTo = async (input, { until }) => {
+    assert.equal(until(), false)
+    far = false
+    assert.equal(until(), true)
+    checked = true
+    return { phase: 'cancelled', ended: 'found' }
+  }
+  const out = await enterMine(w.ctx, w.branch)
+  assert.equal(checked, true)
+  assert.equal(out.serverConfirmed, true)
+  assert.equal(Math.round(getFeet().y), TO.y)
+})
+
 test('when an open-sky cliff cannot be climbed directly, enterMine flanks around boundedly instead of looping forever', async () => {
   const flanks = []
   let w

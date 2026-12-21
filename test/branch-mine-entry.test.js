@@ -304,6 +304,19 @@ test('out of a worn shaft over the stand beside its highest rung (live 2026-12-0
   const out = await leaveMine(ctx, branch)
   assert.equal(out.code, 'MINE_OUTSIDE', JSON.stringify({ out, moves }))
   assert.deepEqual({ x: Math.floor(feet.x), y: feet.y, z: Math.floor(feet.z) }, { x: 18, y: 61, z: 1 })
+  // At the lower dismount inside the original shaft, the next surface
+  // supply must not repeatedly claim another exit from the same place.
+  const { insideMine } = require('../src/modes/mining/mine-location')
+  const { beforeSurfaceSupply } = require('../src/modes/mining/mine-controller')
+  Object.assign(branch.plan, { scope: { profile: 'test', realmId: 'one', dimension: 'overworld' },
+    site: { direction: 'east', anchor: { x: 16, z: 0 }, width: 32, length: 32 } })
+  branch.shaft = { entry: true }
+  ctx.memory = { early: { mine: { branch } } }
+  assert.equal(insideMine(ctx, branch), false)
+  assert.equal(await beforeSurfaceSupply(ctx), null)
+  assert.equal(insideMine({ ...ctx, getBlock: () => ({ known: false }) }, branch), true)
+  assert.equal(insideMine({ ...ctx, getFeet: () => ({ ...feet, y: 61.4 }) }, branch), true)
+  assert.equal(insideMine({ ...ctx, getFeet: () => ({ ...feet, z: 0.5 }) }, branch), true)
 })
 
 test('a block over the stand beside the highest rung is dug from the rung on the way out (live 2026-12-07 14:54 JST)', async () => {

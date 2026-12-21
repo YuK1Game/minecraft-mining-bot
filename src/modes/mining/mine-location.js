@@ -2,6 +2,7 @@
 
 const { DIRECTIONS, mineSteps, stepCells } = require('./mine-geometry')
 const {mineWorldScope,sameWorld}=require('./mine-state')
+const { atLowLanding } = require('./mine-ladder-entry')
 
 function undergroundCell (branch, feet, block = null) {
   const { plan } = branch
@@ -61,7 +62,8 @@ function mineLocation(ctx,branch){
   const dx=feet.x-plan.site.anchor.x,dz=feet.z-plan.site.anchor.z,u=dx*direction.x+dz*direction.z,v=-dx*direction.z+dz*direction.x
   const margin=Math.min(3,plan.vein?.radius??3)+1
   if(u < -margin || u > plan.site.length+margin || v < -margin || v > plan.site.width+margin || feet.y < plan.shaft.bottomY-0.6 || feet.y > plan.shaft.topY+1.1)return null
-  return { feet, inside: feet.y < plan.shaft.topY - 0.2 && undergroundCell(branch, feet, typeof ctx.getBlock === 'function' ? (x, y, z) => ctx.getBlock(x, y, z) : null) }
+  return { feet, inside: feet.y < plan.shaft.topY - 0.2 && undergroundCell(branch, feet, typeof ctx.getBlock === 'function' ? (x, y, z) => ctx.getBlock(x, y, z) : null) &&
+    !atLowLanding(ctx, plan.shaft, feet) }
 }
 const insideMine=(ctx,branch)=>mineLocation(ctx,branch)?.inside===true
 function insideAnyMine (ctx, record = ctx.memory) {

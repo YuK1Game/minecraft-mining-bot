@@ -138,6 +138,24 @@ test('a replaced Realm cannot apply an old mine placement', async () => {
   assert.equal(f.sends(), 0)
 })
 
+test('before the next shaft inspection only received air releases a suspended corridor break', async () => {
+  const f = fixture(), branch = f.ctx.memory.early.mine.branch
+  const intent = branch.pendingAction = { key: 'dig:1,1,1', kind: 'dig', position: { x: 1, y: 1, z: 1 }, stage: 'attempting' }
+  for (const cell of [solid, { ...air, known: false }]) {
+    f.setPlaced(cell)
+    assert.equal(await f.ports.reconcilePlacement(), false)
+    assert.equal(branch.pendingAction, intent)
+  }
+  f.setPlaced(air)
+  f.ctx.saveMine = async () => false
+  assert.equal(await f.ports.reconcilePlacement(), false)
+  assert.equal(branch.pendingAction, intent)
+  f.ctx.saveMine = async () => true
+  assert.equal(await f.ports.reconcilePlacement(), true)
+  assert.equal(branch.pendingAction, undefined)
+  assert.equal(f.sends(), 0)
+})
+
 test('a received unchanged block can resume an interrupted break after a new connection', async () => {
   const f = fixture(), position = { x: 1, y: 1, z: 1 }
   f.setReceive(true)
