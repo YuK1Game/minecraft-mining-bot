@@ -588,6 +588,20 @@ function createMovement ({ client, getState, world, startGame, startGameReceived
         return begin({ ...entry.prepared, beforeInput: options.beforeInput }, entry.stepper, 'moving')
       }
       const prepared = prepare(target, options, null, required || options.requirePrepared === true)
+      // Let a surface segment narrow the normal water policy. Supplying a
+      // controller guard directly would replace the runtime's life, threat,
+      // collision and replay checks.
+      if (options.verifyWaterFrame != null) {
+        const ordinary = prepared.beforeInput, verify = options.verifyWaterFrame
+        if (!prepared.allowWater || typeof ordinary !== 'function' || typeof verify !== 'function') {
+          throw new Error('Water segment verification requires the ordinary controller guard')
+        }
+        prepared.beforeInput = frame => {
+          const checked = ordinary(frame)
+          if (checked === false || checked?.then || !active()) return checked
+          return verify(frame)
+        }
+      }
       preparedRoutes.clear()
       planningEpoch++
       timing.prepareMs = performance.now() - mark

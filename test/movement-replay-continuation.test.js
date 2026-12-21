@@ -69,6 +69,26 @@ test('a guard-triggered synchronous stop emits neither the rejected frame nor a 
   assert.equal(f.movement.snapshot().running, false)
 })
 
+test('a local swim frame check must run alongside the existing controller guard before and after a correction', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  for (const reason of ['local', 'ordinary']) {
+    let stopped = false
+    const calls = []
+    const f = fixture(t, () => { calls.push('ordinary'); return !stopped || reason !== 'ordinary' })
+    f.start({ verifyWaterFrame: () => { calls.push('local'); return !stopped || reason !== 'local' } })
+    assert.deepEqual(calls.slice(0, 2), ['ordinary', 'local'])
+    assert.equal(f.correct().continued, true)
+    const sent = f.sent.length
+    stopped = true
+    f.advance()
+    assert.equal(f.sent.length, sent)
+    assert.equal(f.movement.snapshot().phase, 'failed')
+  }
+  const f = fixture(t)
+  assert.throws(() => f.movement.start(target, { ...options, continueAfterReplay: false, verifyWaterFrame: () => true }), /controller guard/)
+  assert.equal(f.sent.length, 0)
+})
+
 test('continuation falls back for excess drift, changed water geometry, land, and unknown terrain', t => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   for (const kind of ['corridor', 'vertical', 'unknown', 'land', 'different_surface']) {
