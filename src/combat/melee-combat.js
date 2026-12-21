@@ -45,7 +45,14 @@ const { KNOCKBACK_MS, KNOCKBACK_M } = require('./knockback-reach')
 // is now; another item, count, enchantment or slot is still a change.
 const besidesWear = raw => { const tags = { ...(raw?.extra?.nbt?.nbt?.value ?? {}) }; delete tags.Damage; return { id: raw?.network_id, count: raw?.count, metadata: raw?.metadata, tags } }
 const sameWeapon = (a, b) => a.selected === b.selected && a.weapon.name === b.weapon.name && isDeepStrictEqual(besidesWear(a.weapon.raw), besidesWear(b.weapon.raw))
-function bodyAim (target) { return { ...target.position, y: target.position.y + (['minecraft:spider', 'minecraft:cave_spider', 'minecraft:silverfish', 'minecraft:endermite', 'minecraft:slime', 'minecraft:magma_cube', 'minecraft:vex', 'minecraft:phantom'].includes(target.entityType) ? 0.2 : 0.9) } }
+function bodyAim (target) {
+  // A perched dragon's received anchor is already suspended above
+  // the central pillar. Aim at that point with the normal reach and
+  // sight checks instead of adding a standing humanoid torso offset.
+  if (target.dimension === 'end' && target.entityType === 'minecraft:ender_dragon') return { ...target.position }
+  const low = ['minecraft:spider', 'minecraft:cave_spider', 'minecraft:silverfish', 'minecraft:endermite', 'minecraft:slime', 'minecraft:magma_cube', 'minecraft:vex', 'minecraft:phantom'].includes(target.entityType)
+  return { ...target.position, y: target.position.y + (low ? 0.2 : 0.9) }
+}
 function descendingCriticalFrame (movement, criticalHopId, { wallNow = Date.now(), workingPosition } = {}) {
   const m = movement; const p = m?.physicsState
   if (!m || m.criticalHopId == null || String(m.criticalHopId) !== String(criticalHopId) || m.route?.operation !== 'critical_hop' || m.phase !== 'moving' || m.running !== true || m.queuedReceiptConfirmed !== true || id(m.queuedTick ?? m.actualQueuedTick) === null || !Number.isFinite(m.queuedAt) || !Number.isFinite(wallNow) || wallNow - m.queuedAt < 0 || wallNow - m.queuedAt > 200) return false

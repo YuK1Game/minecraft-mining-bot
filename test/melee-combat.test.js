@@ -51,6 +51,20 @@ function fixture ({ health = 20, weaponSlot = 0, noWeapon = false, equipConfirme
   return { melee, state, rawState, target, actors, bag, blocks, packets, attacks, equips, input, movement, observe, modelPose, crafting, getInputCalls: () => getInputCalls }
 }
 
+test('a perched End dragon is reachable at its observed anchor only within the normal three metres and clear sight', () => {
+  const f = fixture({ missionTarget: t => t.entityType === 'minecraft:ender_dragon' })
+  f.state.dimension = f.rawState.dimension = 'end'
+  Object.assign(f.target, { entityType: 'minecraft:ender_dragon', dimension: 'end', position: { x: 0.2, y: 69.1, z: -0.3 } })
+  const preview = () => f.melee.preview('70', { critical: false })
+  assert.equal(preview().ready, true, JSON.stringify(preview()))
+  f.target.position.y = 69.8
+  assert.equal(preview().code, 'OUT_OF_REACH')
+  f.target.position.y = 69.1
+  f.blocks.set('0,67,0', { known: false })
+  assert.equal(preview().code, 'LOS_BLOCKED')
+  assert.equal(f.attacks.length, 0)
+})
+
 test('melee uses lightweight inventory and individual death observations while retaining full actor sight guards', async () => {
   let snapshots = 0, gets = 0, inventoryReads = 0, statusReads = 0
   const f = fixture({

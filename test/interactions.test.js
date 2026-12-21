@@ -56,6 +56,23 @@ test('chunk and unrelated mob bursts do not read full interaction state, even du
   }
 })
 
+test('a pillar may start on full End stone only for an ordinary fill in the End', () => {
+  for (const name of ['cobblestone', 'dirt', 'cobbled_deepslate', 'oak_planks']) {
+    const f = fixture()
+    f.names.set(777, 'minecraft:' + name)
+    f.setBlock({ x: 1, y: 64, z: 0 }, 'end_stone')
+    const preview = () => f.interactions.previewPlace({ position: f.target, slot: 0 })
+    assert.equal(preview().ready, false)
+    f.state.dimension = 'end'
+    assert.equal(preview().ready, name !== 'oak_planks', name)
+    const b = f.blocks.get('1,64,0')
+    for (const changes of [{ known: false }, { extra: [{}] }, { protected: true }, { boundingBox: 'empty' }]) {
+      f.blocks.set('1,64,0', { ...b, ...changes })
+      assert.equal(preview().ready, false)
+    }
+  }
+})
+
 test('other-player occupancy tracking stays active without full snapshots on moves and removal', () => {
   const f = fixture()
   f.interactions.applyPacket('start_game', { runtime_entity_id: 41n })

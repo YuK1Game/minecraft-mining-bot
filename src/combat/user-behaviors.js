@@ -222,7 +222,24 @@ function createUserBehaviors ({ client, getState, getRawState, world, entities, 
       return Promise.resolve(snapshot())
     } catch (error) { lastError = message(error); cancel(lastError, 'OBSERVATION_ERROR'); return Promise.resolve(snapshot()) }
   }
+  let dragonBar = null
+  function dragonHealth (actor) {
+    return dragonBar && actor?.entityType === 'minecraft:ender_dragon' && actor.dimension === 'end' &&
+      String(actor.uniqueId) === dragonBar.id && scopeKey(getState()) === dragonBar.scope
+      ? { progress: dragonBar.progress, observedAt: dragonBar.at } : null
+  }
   function applyPacket (name, packet = {}) {
+    if (name === 'boss_event') {
+      if (packet.target_entity_id == null) return
+      const id = String(packet.target_entity_id)
+      if (['hide_bar', 2].includes(packet.type) && dragonBar?.id === id) dragonBar = null
+      if (!['show_bar', 'set_bar_progress', 0, 4].includes(packet.type) ||
+          !Number.isFinite(packet.progress) || packet.progress < 0 || packet.progress > 1) return
+      const s = getState()
+      if (s.dimension === 'end') dragonBar = { id, progress: packet.progress, scope: scopeKey(s), at: wallNow() }
+      return
+    }
+    if (['start_game', 'change_dimension', 'respawn', 'disconnect', 'close'].includes(name)) dragonBar = null
     if (!BEHAVIOR_PACKETS.has(name)) return
     let bedChanged = false
     for (const [label, controller] of [['melee', melee], ['ranged', ranged], ['bed', bed]]) {
@@ -253,7 +270,7 @@ function createUserBehaviors ({ client, getState, getRawState, world, entities, 
     const pending = !control && c.claim ? { kind: 'combat', claimId: `combat:${c.claim.claimId}`, phase: c.phase, acquired: false, blocked: c.blocked === true, hasToken: false, token: null, scope: c.claim.scope } : null
     return { busy: !!(control || c.busy || bedWorker || sleeping || cleanupUnconfirmed), claim: publicClaim(control) ?? pending, activeKind: sleeping ? 'sleeping' : control?.kind ?? (c.busy || cleanupUnconfirmed ? 'combat' : null), sleeping, blocked: control?.blocked === true || c.blocked === true || cleanupUnconfirmed, cleanupUnconfirmed, combat: c, melee: m, ranged: r, bed: { ...bedStatus }, lastError }
   }
-  return { tick, expeditionStrike, applyPacket, cancel, drain, snapshot, provokedBy: provocation.by, explainCombat: () => combat?.explain?.() ?? null, ownsBedTarget: (state, target, block) => control?.kind === 'bed' && control.acquired && !control.cancelled && !control.blocked && bed.ownsTarget(state, target, block) === true }
+  return { tick, expeditionStrike, dragonHealth, applyPacket, cancel, drain, snapshot, provokedBy: provocation.by, explainCombat: () => combat?.explain?.() ?? null, ownsBedTarget: (state, target, block) => control?.kind === 'bed' && control.acquired && !control.cancelled && !control.blocked && bed.ownsTarget(state, target, block) === true }
 }
 
 module.exports = { createUserBehaviors }

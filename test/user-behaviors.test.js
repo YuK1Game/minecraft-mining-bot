@@ -40,6 +40,26 @@ function fixture ({ real = false } = {}) {
   return { facade, state, actors, events, packets, rootCalls, controllerPackets, hostile, advance: ms => { time += ms }, held: () => rootHeld, setEnabled: value => { enabled = value }, setBed: value => { bedEnabled = value }, setCleanup: value => { cleanupKnown = value }, setSleeping: value => { sleeping = value }, setDay: value => { sleepDay = value }, setBowCleanup: value => { cleanupRanged = value }, finishBed: () => bedPending?.resolve(), bed }
 }
 
+test('the dragon health bar binds to a received boss id and cannot cross a life or a dimension', () => {
+  const f = fixture()
+  const dragon = { uniqueId: '-41', entityType: 'minecraft:ender_dragon', dimension: 'end' }
+  const receive = progress => f.facade.applyPacket('boss_event', { target_entity_id: -41n, type: 'set_bar_progress', progress })
+  receive(1)
+  assert.equal(f.facade.dragonHealth(dragon), null)
+  f.state.dimension = 'end'
+  receive(0.725)
+  assert.equal(f.facade.dragonHealth(dragon).progress, 0.725)
+  assert.equal(f.facade.dragonHealth({ ...dragon, uniqueId: '99' }), null)
+  receive(NaN)
+  assert.equal(f.facade.dragonHealth(dragon).progress, 0.725)
+  f.state.lifecycle.deathId++
+  assert.equal(f.facade.dragonHealth(dragon), null)
+  receive(0.3)
+  f.facade.applyPacket('boss_event', { target_entity_id: -41n, type: 'hide_bar' })
+  assert.equal(f.facade.dragonHealth(dragon), null)
+  assert.equal(f.rootCalls.length, 0)
+})
+
 test('the real thin composition instantiates existing controllers at HP1 with no invented items or acquisition', async () => {
   const f = fixture({ real: true })
   const snapshot = await f.facade.tick(); await turns()

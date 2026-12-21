@@ -22,7 +22,15 @@ function dragonItemPlan ({ item, position, slot }, { state, raw, inventory, worl
   if (['minecraft:bucket', 'minecraft:water_bucket', 'minecraft:glass_bottle'].includes(item)) return dragonWaterPlan({ item, position, slot }, { state, raw, inventory, world, lineOfSight })
   const stack = inventory.inventory?.find(row => row.slot === slot)
   if (!Object.hasOwn(surfaces, item) || inventory.inventoryKnown !== true || state.inventory?.known !== true || state.inventory.uncertain || !stack || stack.name !== item || stack.count !== raw.count || stack.stackId !== raw.stack_id) throw Error('使用するアイテムの受信を確認できません。')
-  if (state.dimension !== 'overworld' && !(item === 'minecraft:flint_and_steel' && state.dimension === 'nether')) throw Error('この次元では使用できません。')
+  const endRod = state.dimension === 'end' && item === FISHING_ROD
+  if (state.dimension !== 'overworld' && !endRod && !(item === 'minecraft:flint_and_steel' && state.dimension === 'nether')) throw Error('この次元では使用できません。')
+  if (endRod && position != null) {
+    if (!['x', 'y', 'z'].every(k => Number.isSafeInteger(position[k]))) throw Error('島の水源の座標を確認します。')
+    const b = world.getBlock(position.x, position.y, position.z)
+    if (b?.known !== true || b.extra?.length || !/^minecraft:(?:flowing_)?water$/.test(b.name) ||
+        (b.properties?.liquid_depth?.value ?? b.properties?.liquid_depth) !== 0 ||
+        !(Math.hypot(position.x + 0.5 - state.position.x, position.y + 0.9 - state.position.y, position.z + 0.5 - state.position.z) <= 4.5)) throw Error('島の水源が届く場所にありません。')
+  }
   if (position == null && item === EYE) {
     const zero = { x: 0, y: 0, z: 0 }
     return { airUse: true, target: zero, clicked: zero, clickPos: zero, face: 0, point: { ...state.position, z: state.position.z + 1 }, blockRuntimeId: 0, slot, raw }

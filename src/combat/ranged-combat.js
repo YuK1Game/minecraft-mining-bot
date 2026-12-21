@@ -117,7 +117,11 @@ function createRangedCombat ({ client, getState, world, entities, crafting, equi
   }
   function lineClear (from, to) {
     const axes = ['x', 'y', 'z']; const cell = {}; const step = {}; const next = {}; const delta = {}
-    const check = p => { if (!passable(p)) throw failure('Bow sight line includes blocked, wet or unknown terrain', 'LOS_BLOCKED') }
+    const check = p => {
+      if (!passable(p)) throw Object.assign(failure('Bow sight line includes blocked, wet or unknown terrain', 'LOS_BLOCKED'), {
+        obstructed: { x: p.x, y: p.y, z: p.z }
+      })
+    }
     for (const k of axes) { cell[k] = Math.floor(from[k]); const d = to[k] - from[k]; step[k] = Math.sign(d); delta[k] = d ? 1 / Math.abs(d) : Infinity; next[k] = d ? (cell[k] + Number(d > 0) - from[k]) / d : Infinity }
     check(cell)
     for (let count = 0; count < 128; count++) {
@@ -172,7 +176,8 @@ function createRangedCombat ({ client, getState, world, entities, crafting, equi
     // half the lead (smallest error whether they keep going or turn back).
     const leadScale = STRAFING_ARCHERS.has(target.entityType) ? 0.5 : 1
     if (velocity && leadScale !== 1) velocity = { x: velocity.x * leadScale, y: velocity.y * leadScale, z: velocity.z * leadScale }
-    const solution = solveBowAim({ eye, point: body.point, velocity, elevatedTarget: crystal(target.entityType) && missionTarget(target), speed: observedArrowSpeed ?? BOW_DEFAULTS.speed, latencyTicks })
+    const elevatedTarget = (crystal(target.entityType) || target.entityType === 'minecraft:ender_dragon') && missionTarget(target)
+    const solution = solveBowAim({ eye, point: body.point, velocity, elevatedTarget, speed: observedArrowSpeed ?? BOW_DEFAULTS.speed, latencyTicks })
     if (!solution) throw failure('No full-draw arrow trajectory reaches the target', 'RANGE')
     return { point: solution.intercept, bodyPoint: copy(body.point), lookPoint: solution.lookPoint, yaw: solution.yaw, pitch: solution.pitch, distance: body.distance, interceptDistance: distance(eye, solution.intercept), flightTicks: solution.flightTicks, leadTicks: solution.leadTicks, lead: solution.lead, origin: solution.origin, speed: solution.speed, mode: 'ballistic_lead', ballisticHitConfirmed: false }
   }

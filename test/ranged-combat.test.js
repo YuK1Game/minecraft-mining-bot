@@ -114,6 +114,20 @@ test('ranged preview needs a real bow, ordinary arrows, hostile unique target an
   assert.equal(fixture().ranged.preview('bad').ready, false)
 })
 
+test('a high flying dragon can be targeted only on a mission with a clear ballistic path and normal range limits', () => {
+  const f = fixture({ missionTarget: t => t.entityType === 'minecraft:ender_dragon' && t.dimension === 'end' })
+  f.state.dimension = 'end'
+  Object.assign(f.target, { dimension: 'end', entityType: 'minecraft:ender_dragon', position: { x: 20.5, y: 102, z: 0.5 } })
+  const shot = f.ranged.preview('70')
+  assert.equal(shot.ready, true, JSON.stringify(shot))
+  f.blocks.set('20,102,0', { known: false })
+  assert.equal(f.ranged.preview('70').code, 'LOS_BLOCKED')
+  f.blocks.clear()
+  f.target.position.x = 90
+  assert.equal(f.ranged.preview('70').code, 'RANGE')
+  assert.equal(f.uses.length, 0)
+})
+
 test('known body LOS and friendly/player corridor are checked, including actors behind target', () => {
   const f = fixture(); f.blocks.set('5,66,0', { known: false }); assert.equal(f.ranged.preview('70').code, 'LOS_BLOCKED')
   f.blocks.set('5,66,0', { known: true, name: 'minecraft:water', extra: [] }); assert.equal(f.ranged.preview('70').code, 'LOS_BLOCKED')

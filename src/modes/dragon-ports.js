@@ -21,7 +21,9 @@ function guardDragonOperations (operations, cancelled, refuse = () => Object.ass
 }
 
 function createDragonRuntimePorts (rt) {
+  rt.host?.registerPacketEvents?.(['boss_event'])
   return {
+    dragonHealth: actor => rt.userBehaviors?.dragonHealth?.(actor),
     onFailure: rt.initialization?.onFailure,
     mineState: () => rt.quarryState(),
     minePlacementAudit: createMinePlacementAudit(rt),
