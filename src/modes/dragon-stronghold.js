@@ -381,6 +381,9 @@ function createDragonStronghold (ctx) {
     const pick = await require('./stronghold/descent-pick').descentPick(ctx, s, inv)
     if (pick) return working(pick)
     if (cancelled()) return waiting('要塞の探索を中断しました。')
+    const meal = await require('./stronghold/provisions').provisions(ctx, s, inv)
+    if (meal) return working(meal.reason, meal.result)
+    if (cancelled()) return waiting('要塞の探索を中断しました。')
     if (!s.portal && (s.surface || s.triangulated && s.destination)) {
       const observed = await survey(ctx, s.surface ?? s.destination)
       if (cancelled()) return waiting('要塞周辺の観測を中断しました。')

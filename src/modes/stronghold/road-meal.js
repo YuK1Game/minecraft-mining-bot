@@ -8,7 +8,7 @@ const { fieldRefit } = require('./road-supply')
 // provisioning and mine orders still use the house.
 function onRoad (ctx, wanted) {
   const feet = ctx.getFeet?.()
-  return wanted > 0 && (wanted <= 6 || wanted <= 32 && fieldRefit(ctx)) && ctx.shared?.dragonSurfaceTrip === true &&
+  return wanted > 0 && (wanted <= 6 || wanted <= 32 && fieldRefit(ctx) || require('./provisions').campOrder(ctx, wanted)) && ctx.shared?.dragonSurfaceTrip === true &&
     ctx.runtime.raw()?.dimension === 'overworld' && onSurfaceTrip(ctx.memory, feet) &&
     away(feet, ctx.shared.playerHouse?.origin)
 }

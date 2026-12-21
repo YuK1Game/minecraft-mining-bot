@@ -300,7 +300,7 @@ function shaftBox (shaft) {
 }
 const inBox = (box, p) => !!box && p.x >= box.x0 && p.x <= box.x1 && p.z >= box.z0 && p.z <= box.z1 && p.y >= box.y0 && p.y <= box.y1
 
-async function collect (ctx, name, { siftBatch = 1 } = {}) {
+async function collect (ctx, name, { siftBatch = 1, localOnly = false } = {}) {
   const mining = require('./mining/mine-controller')
   // Bounded construction-stone requests are owned by dragon-supplies.
   // Its fallback here supplies tools/shaft/vein repairs from the surface;
@@ -337,7 +337,7 @@ async function collect (ctx, name, { siftBatch = 1 } = {}) {
   const re = SOURCES[name]
   const mob = MOBS[name]
   // A place where the count has not risen for minutes is left for another (gather-spent-place.js).
-  if (re && !mob && name !== 'obsidian' && ctx.runtime.raw().dimension === 'overworld' && typeof ctx.travelTo === 'function') {
+  if (!localOnly && re && !mob && name !== 'obsidian' && ctx.runtime.raw().dimension === 'overworld' && typeof ctx.travelTo === 'function') {
     const trip = require('./gather-spent-place').spentPlace(ctx.shared, name, ctx.runtime.inventory()?.items, ctx.getFeet(), (ctx.now ?? Date.now)())
     if (trip) {
       if (name === 'flint' && await require('./stronghold/road-supply').searchAhead(ctx, name, () => inView(ctx, name).length > 0)) return
@@ -616,7 +616,7 @@ async function collect (ctx, name, { siftBatch = 1 } = {}) {
       }
     }
   }
-  await explore(ctx, name)
+  if (!localOnly) await explore(ctx, name)
 }
 // The places from which a log, or a dry vine/leaf against it, shows a face (the stone stands of dragon-stone-cover.js,
 // asked for each of them): at most three walks, the first one after which something is minable ends the search.
