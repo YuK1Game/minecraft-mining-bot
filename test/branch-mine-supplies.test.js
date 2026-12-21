@@ -30,6 +30,29 @@ test('multi-batch ladder sticks reserve two planks per craft before crafting', a
   assert.deepEqual(f.calls, [['acquire', 'planks', 16]])
 })
 
+test('an empty torch supply is not read again for every short section while the corridor still has light', async t => {
+  const { createMineWorld } = require('./helpers/branch-mine-world')
+  const { requestMine } = require('../src/modes/mining/mine-controller')
+  const w = createMineWorld(t)
+  for (let n = 0; n < 30 && !w.branch.lobbyReady?.upper; n++) {
+    await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 4 })
+  }
+  assert.ok(w.branch.lobbyReady.upper)
+  const torch = w.items.find(i => i.name === 'minecraft:torch')
+  torch.count = 6
+  const ensure = () => w.ctx.minePorts.ensureSupplies(w.branch.plan, { layer: 'upper', request: w.branch.request })
+  const before = w.opened.length
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
+  const after = w.opened.length
+  assert.ok(after > before)
+  torch.count = 5
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
+  assert.equal(w.opened.length, after)
+  w.branch.storage.lastDeposit = { revision: 99 }
+  await ensure()
+  assert.ok(w.opened.length > after)
+})
+
 test('a full inventory makes the largest confirmed partial stick batch before seeking more planks', async () => {
   const f = fixture([4, 4, 1], { ladder: 1, stick: 18 })
   for (let slot = f.inv.items.length; slot < 36; slot++) f.inv.items.push({ slot, name: 'minecraft:torch', count: 1 })

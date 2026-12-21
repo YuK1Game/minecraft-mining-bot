@@ -61,6 +61,18 @@ test('on an open-sky mountain slope 22 blocks below the entrance, enterMine skip
   assert.ok(Math.abs(feet.x - TO.x) < 0.3 && Math.abs(feet.z - TO.z) < 0.3 && Math.abs(feet.y - TO.y) < 0.12, JSON.stringify(feet))
 })
 
+test('a valley below a distant entrance first tries a nearer uphill ledge and still needs an entrance receipt', async () => {
+  let wide = 0
+  const w = slopeScene({ travel: async () => { wide++ } })
+  w.branch.plan.shaft.approach = { ...TO, x: TO.x + 40 }
+  const out = await enterMine(w.ctx, w.branch)
+  assert.equal(wide, 0)
+  assert.ok(w.ctx.getFeet().x > FEET.x && w.ctx.getFeet().y > FEET.y)
+  assert.equal(out.status, 'partial')
+  assert.equal(out.code, 'MINE_ENTRY_APPROACHING')
+  assert.notEqual(out.serverConfirmed, true)
+})
+
 test('a distant trip can hand a dry open slope to local climbing, never as an entrance receipt', async () => {
   const w = slopeScene()
   const getFeet = w.ctx.getFeet

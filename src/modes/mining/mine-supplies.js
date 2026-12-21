@@ -252,6 +252,7 @@ function createMineSupplies (ctx, actions, storage) {
     })
     if (!needs) return wait('MINE_SUPPLY_LAYER_INVALID')
     if (shaftOnly) needs.chest = 0
+    const requested = { ...needs }
     // A refill is an outstanding request until its full target is observed.
     // Crossing the normal carry reserve must not make the Bot leave early.
     const shaftUnderway = Number.isInteger(branch.shaft?.depth) && branch.shaft.depth < plan.shaft.topY
@@ -307,7 +308,10 @@ function createMineSupplies (ctx, actions, storage) {
     const missing = Object.entries(needs).find(([name, amount]) => have(name) < amount)
     if (!missing) {
       delete branch.refillCobblestone
-      if (branch.supplyChecked) {
+      // Being able to continue with fewer torches or blocks does not
+      // refill the supply room. Keep its read for the same outstanding
+      // items until replenished, a deposit, a new need or a new life.
+      if (branch.supplyChecked && Object.entries(requested).every(([name, amount]) => have(name) >= amount)) {
         delete branch.supplyChecked
         if (!await actions.save()) return wait('MINE_CHECKPOINT_FAILED')
       }

@@ -155,9 +155,11 @@ function shaftHiddenBlock (block, shaft) {
   }
 }
 
-async function advanceEntryLeg (ctx, branch, before, to, from) {
+async function advanceEntryLeg (ctx, branch, before, to, from, { uphill = false } = {}) {
   if (!from || typeof ctx.getBlock !== 'function' || typeof ctx.hands?.block !== 'function') return null
-  const spots = standpoints(ctx.getBlock, from, to).slice(0, ENTRY_LEG_TRIES)
+  const remaining = p => Math.hypot(p.x - to.x, p.z - to.z)
+  const spots = standpoints(ctx.getBlock, from, to).filter(p => !uphill ||
+    (p.y > from.y && p.y <= to.y && remaining(p) <= remaining(from) - 3)).slice(0, ENTRY_LEG_TRIES)
   if (!spots.length) return null
   const hands = { ...ctx.hands, block: shaftHiddenBlock(ctx.hands.block, branch.plan?.shaft) }
   const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
@@ -294,7 +296,22 @@ async function enterMine(ctx,branch){
   }
   // Supply work can end well beyond the local approach and build budgets.
   // Travel only to the saved surface entrance, then check its exact arrival.
-  const feet = ctx.getFeet()
+  let feet = ctx.getFeet()
+  // A distant entrance on a cliff can be above the entire walkable
+  // valley. Try a received uphill stand before returning to the same
+  // pond on the wide route. The entrance itself still needs walkCell.
+  if (feet && distance(feet) > 24 && distance(feet) <= 96 &&
+      to.y - feet.y > MAX_COVERED_DY && to.y - feet.y <= MAX_SURFACE_DY &&
+      typeof ctx.getBlock === 'function' && typeof ctx.hands?.block === 'function' &&
+      Math.abs(feet.y - Math.round(feet.y)) < 0.05 &&
+      solid(ctx.getBlock(Math.floor(feet.x), Math.round(feet.y) - 1, Math.floor(feet.z))) &&
+      open(ctx.getBlock(Math.floor(feet.x), Math.round(feet.y), Math.floor(feet.z)))) {
+    const leg = await advanceEntryLeg(ctx, branch, before, to, feet, { uphill: true })
+    if (leg && leg !== 'reached') return leg
+    if (!live(ctx, before)) return stopped()
+    feet = ctx.getFeet()
+    if (!feet) return blocked('MINE_POSITION_UNKNOWN', '現在位置を確認します。')
+  }
   if (feet && distance(feet) > 24 && typeof ctx.travelTo === 'function') {
     const beforeDist = distance(feet), beforeDy = Math.abs(feet.y - to.y)
     try {

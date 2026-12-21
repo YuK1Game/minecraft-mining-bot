@@ -78,7 +78,8 @@ async function depositMine(ctx,branch,layer,keep,options={}){
 // the surface must not re-enter the mine on every partial inventory update.
 // A new life, requirement or confirmed deposit invalidates that observation.
 async function takeSupplies(ctx,branch,layer,needs,storage){
-  const before=scope(ctx),key=JSON.stringify([layer,before,branch.storage?.lastDeposit?.revision??0,Object.entries(needs).sort()])
+  const missing=Object.keys(needs).filter(name=>count(ctx,name)<needs[name]).sort()
+  const before=scope(ctx),key=JSON.stringify([layer,before,branch.storage?.lastDeposit?.revision??0,Object.entries(needs).sort(),missing])
   if(branch.supplyChecked===key)return {...results.completed('MINE_SUPPLIES_PREVIOUSLY_CHECKED'),serverConfirmed:true}
   const reached=await reachStorage(ctx,branch,layer)
   if(!received(reached))return reached
