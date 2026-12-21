@@ -100,6 +100,20 @@ test('all bed, table and furnace interaction targets remain inside the new house
   }
 })
 
+test('inside the room a short approach can still walk to a known furnace face, but a stale walk cannot claim arrival', async () => {
+  for (const moved of [true, false]) {
+    const f = fixture(), furnace = f.world.steps.find(step => step.item === 'furnace'), goals = []
+    f.setFeet({ x: f.world.origin.x + 13.5, y: f.world.origin.y + 1, z: f.world.origin.z + 7.5 })
+    const ctx = { ...f.args, shared: { playerHouse: { origin: f.world.origin } }, cancelled: () => false,
+      operations: { quarry: { travelStatus: () => ({ busy: false }) } }, runtime: {}, goal: { step: value => goals.push(value) },
+      hands: { walk: moved ? f.args.walk : async () => true, block: f.world.getBlock, feet: f.getFeet,
+        useBlock: f.args.useBlock, approach: async () => false } }
+    assert.equal(await approachHome(ctx, furnace.position, { open: true }), moved)
+    assert.equal(f.clicks.length, 0)
+    assert.equal(goals.length, moved ? 1 : 0)
+  }
+})
+
 test('the expedition home entry dispatches through both iron doors before approaching the actual furnace', async () => {
   const f = fixture(), furnace = f.world.steps.find(step => step.item === 'furnace'), goals = []
   const ctx = { ...f.args, shared: { playerHouse: { origin: f.world.origin } }, cancelled: () => false, operations: { quarry: { travelStatus: () => ({ busy: false }) } }, runtime: {}, goal: { step: value => goals.push(value) },

@@ -33,9 +33,12 @@ function surplus (ctx, inventory) {
 async function storeSurplus (ctx, inventory) {
   const home = ctx.shared.playerHouse?.origin, feet = ctx.getFeet()
   const stash = ctx.minePorts?.storage
-  const full = occupied(inventory) >= 35
-  if (!stash?.depositHome || occupied(inventory) < 28 ||
-      Math.hypot(feet.x - home.x - 8, feet.z - home.z - 8) > (full ? 64 : 40) || Math.abs(feet.y - home.y) > (full ? 48 : 12) ||
+  const slots = occupied(inventory)
+  // Deliver small byproducts on a visit to the house. At 34 slots make
+  // room even if this takes a trip from the fishing spot or gravel bed.
+  const radius = slots >= 35 ? 64 : slots >= 34 ? 40 : 12
+  if (!stash?.depositHome || slots < 28 ||
+      Math.hypot(feet.x - home.x - 8, feet.z - home.z - 8) > radius || Math.abs(feet.y - home.y) > (slots >= 35 ? 48 : slots >= 34 ? 12 : 4) ||
       ctx.shared.inventoryUncertain || ctx.cancelled() || ctx.runtime.combatOwns?.()) return null
   const select = bag => surplus(ctx, bag)
   const spare = select(inventory)

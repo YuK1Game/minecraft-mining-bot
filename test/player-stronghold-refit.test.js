@@ -47,6 +47,25 @@ test('home refit can bank mining byproducts while retaining combat gear, fuel an
   assert.deepEqual(offered.map(i => i.name).sort(), ['minecraft:granite', 'minecraft:lapis_lazuli', 'minecraft:spider_eye'])
 })
 
+test('refitting does not interrupt a fishing batch with room to spare for a single chest delivery', async () => {
+  for (const [slots, atHouse, deposits] of [[32, false, 0], [34, false, 1], [32, true, 1]]) {
+    const { ctx, record, inventory } = fixture()
+    ctx.memory = record
+    ctx.getFeet = () => atHouse ? { x: 8, y: 78, z: 7 } : { x: -9, y: 72, z: 11 }
+    inventory.items.push({ name: 'minecraft:cod', slot: 3, count: 2 }, { name: 'minecraft:spider_eye', slot: 4, count: 1 })
+    while (inventory.items.length < slots) inventory.items.push({ name: 'minecraft:potion', slot: inventory.items.length, count: 1 })
+    let delivered = 0
+    ctx.minePorts = { storage: { depositHome: async ({ select }) => {
+      const stacks = select(inventory)
+      delivered += stacks.length
+      inventory.items = inventory.items.filter(i => !stacks.some(s => s.slot === i.slot))
+    } } }
+    await createDragonStronghold(ctx).step(record)
+    assert.equal(delivered, deposits)
+    assert.equal(inventory.items.some(i => i.name === 'minecraft:cod'), true)
+  }
+})
+
 test('stronghold departure checks the received pick and refits once per death without spending another eye', async () => {
   const { ctx, record, inventory, calls, move } = fixture()
   const trip = createDragonStronghold(ctx)

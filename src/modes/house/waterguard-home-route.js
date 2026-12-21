@@ -52,6 +52,18 @@ async function approachWaterguardHome (ctx, destination, { open = false } = {}) 
   const stands = createOpenStand({ getBlock, getFeet, walk: at => hands.walk(at) })
   const there = () => near({ ...destination, x: destination.x + 0.5, z: destination.z + 0.5 }, 4) && (roofDestination || waterguardRoom(origin, getFeet()))
   if (!there()) await hands.approach(destination, 3)
+  // A partial approach in a storage aisle need not send the cook back out.
+  // Use the same received face test as the open click at both ends of the walk.
+  if (open && !roofDestination && !cancelled() && !there() && waterguardRoom(origin, getFeet())) {
+    const block = getBlock(destination.x, destination.y, destination.z)
+    if (block?.known !== true || block.boundingBox !== 'block') return false
+    for (const at of stands.stands(destination)) {
+      if (cancelled() || !waterguardRoom(origin, getFeet())) return false
+      if (!waterguardRoom(origin, at)) continue
+      try { await hands.walk(at) } catch {}
+      if (there() && stands.here(destination)) break
+    }
+  }
   if (cancelled() || !there()) return false
   return !open || await stands.go(destination, cancelled) && !cancelled() && there()
 }
