@@ -239,6 +239,30 @@ test('without a landing observer an explicit unconfirmed exit still fails closed
   assert.equal(f.starts.length, 0)
 })
 
+test('only a current scoped dry volume releases a pending landing with two dry but separated poses', async () => {
+  const { confirmDeparture } = require('../src/modes/player-departure')
+  const { observedScope } = require('../src/movement/server-position-verifier')
+  for (const variant of ['safe', 'wet', 'missing', 'rejected', 'moved', 'old-life', 'changed-packet']) {
+    const f = fixture()
+    const state = { profile: 'p', realm: { id: 'r' }, startedAt: 'a', runtimeEntityId: '2', dimension: 'overworld',
+      health: 18, phase: 'spawned', connectionId: 'a', lifecycle: { deathId: 0 }, positionUpdatedAt: 1 }
+    const feet = { x: 6.48, y: 73, z: 3.46 }
+    const ctx = { getFeet: () => feet, cancelled: f.ports.aborted,
+      getBlock: (x, y, z) => ({ known: variant !== 'missing', name: y < 73 ? 'minecraft:stone' : variant === 'wet' ? 'minecraft:water' : 'minecraft:air', boundingBox: y < 73 ? 'block' : 'empty' }),
+      runtime: { mineState: () => state, raw: () => state, mineConfirmPosition: async (point, { radius }) => {
+        const scope = observedScope(state)
+        if (variant === 'old-life') state.lifecycle.deathId++
+        if (variant === 'changed-packet') state.positionUpdatedAt++
+        if (variant === 'moved') feet.x++
+        return { serverConfirmed: variant !== 'rejected', feet: point, scope, radius, kind: 'server_position_volume', receivedAt: Date.now(), requestId: 'pos' }
+      } } }
+    f.ports.landing = { scope: () => 1, pending: 1, confirmedDry: () => false, confirmStand: () => confirmDeparture(ctx) }
+    if (variant === 'safe') await f.run()
+    else await assert.rejects(f.run(), { code: 'WATER_EXIT_FAILED' })
+    assert.equal(f.starts.length, variant === 'safe' ? 1 : 0, variant)
+  }
+})
+
 test('returning to the water during a hold still allows the usual swim onto a confirmed bank', async () => {
   const f = shore('missing')
   await assert.rejects(f.run(), { code: 'WATER_EXIT_FAILED' })
