@@ -82,6 +82,19 @@ test('a failed local craft cannot hold the journey in place or mark a spare as o
   assert.equal(f.items.some(i => i.name === 'minecraft:stone_pickaxe'), false)
 })
 
+test('a long ice detour can exhaust the iron pick early: prepare the spare on a dry work site en route', async () => {
+  for (const issue of ['ok', 'ice', 'unknown', 'healthy']) {
+    const f = fixture()
+    f.feet.x -= 500
+    f.items[3].durabilityKnown = issue !== 'unknown'
+    f.items[3].durabilityRemaining = issue === 'healthy' ? 130 : 78
+    if (issue === 'ice') f.ctx.getBlock = (x, y, z) => ({ known: true, name: y < 65 ? 'minecraft:ice' : 'minecraft:air',
+      boundingBox: y < 65 ? 'block' : 'empty' })
+    await f.step()
+    assert.deepEqual(f.calls, issue === 'ok' ? ['inventory', 'minecraft:stick'] : ['trip'], issue)
+  }
+})
+
 test('a new life or uncertain inventory during the table approach prevents the craft', async () => {
   for (const issue of ['life', 'inventory']) {
     const f = fixture()

@@ -3,7 +3,8 @@
 const { createStoragePorts } = require('../player-storage-ports')
 const { waterguardKeep } = require('../house/waterguard-carry')
 const { occupied } = require('../mining/mine-carry')
-const { flat, distance } = require('../dragon-stronghold-navigation')
+const { air, cell, dir, flat, distance } = require('../dragon-stronghold-navigation')
+const { placementSupportOk } = require('../../quarry/storage/storage-site-terrain')
 const { count } = require('../dragon-supply-kit')
 const { observedScope } = require('../../movement/server-position-verifier')
 const { observedDryStand } = require('../../movement/water-ledges')
@@ -18,7 +19,7 @@ const STICK = 'minecraft:stick'
 async function descentPick (ctx, s, inventory) {
   const here = ctx.getFeet?.()
   if (!s?.departed || !s.kitReady || !s.triangulated || !s.destination || s.portal || s.surface ||
-      !here || !(flat(here, s.destination) <= 80) || ctx.shared?.dragonSurfaceTrip !== true ||
+      !here || !Number.isFinite(flat(here, s.destination)) || ctx.shared?.dragonSurfaceTrip !== true ||
       ctx.shared.mineFetch || !ctx.supplies?.station || !ctx.operations?.crafting?.craft) return null
   const scope = observedScope(ctx.runtime.mineState?.())
   const safe = () => {
@@ -35,13 +36,22 @@ async function descentPick (ctx, s, inventory) {
   const picks = rows.filter(i => i?.count > 0 && /:(stone|iron|diamond|netherite)_pickaxe$/.test(i.name))
   if (picks.length !== 1 || picks[0].name !== 'minecraft:iron_pickaxe' ||
       picks[0].durabilityRemaining > 144 || !count('crafting_table', rows)) return null
+  // Packed ice on the way can consume the only pick well before the
+  // stair cut. Only use a stop with a workbench site already beside us.
+  const enRoute = flat(here, s.destination) > 80
+  if (enRoute) {
+    if (picks[0].durabilityKnown !== true || !(picks[0].durabilityRemaining <= 80)) return null
+    const { x, y, z } = cell(here)
+    if (!dir.some(([dx, dz]) => placementSupportOk(ctx.getBlock(x + dx, y - 1, z + dz)) &&
+        air(ctx.getBlock(x + dx, y, z + dz)) && air(ctx.getBlock(x + dx, y + 1, z + dz)))) return null
+  }
   const keep = waterguardKeep(ctx.memory?.early?.waterguard)
   const stone = Math.max(64, keep.cobblestone ?? 0)
   const needSticks = count('stick', rows) < 2 + (keep.stick ?? 0)
   if (count('cobblestone', rows) < stone + 3) return null
   if (needSticks && (count('planks', rows) < 2 || keep.planks || rows.some(i => /_planks$/.test(i.name) && keep[i.name.slice(10)]))) return null
   if (slots >= 36 && !(needSticks && count('stick', rows) && count('planks', rows) === 2)) return null
-  const key = [scope, s.destination.x, s.destination.z, needSticks].join(':')
+  const key = [scope, s.destination.x, s.destination.z, enRoute, needSticks].join(':')
   const last = attempts.get(ctx.shared)
   const tried = last?.key === key ? last.tried : 0
   if (tried >= 2) return null
