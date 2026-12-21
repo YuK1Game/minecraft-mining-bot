@@ -24,4 +24,11 @@ const smelted = { iron_ingot: 'raw_iron', gold_ingot: 'raw_gold', glass: 'sand',
 const small = new Set(['crafting_table', 'stick', 'flint_and_steel', 'blaze_powder', 'magma_cream', 'ender_eye'])
 const pickFor = { cobblestone: 'wooden', coal: 'wooden', raw_iron: 'stone', raw_gold: 'iron', redstone: 'iron', diamond: 'iron', obsidian: 'diamond' }
 
-module.exports = { ingredient, smelted, small, pickFor }
+function arrowBatch (held, target) {
+  const arrows = held('arrow')
+  // Each server recipe makes four arrows, and each request has a single destination.
+  const room = Math.max(1, Math.floor((64 - arrows % 64) / 4))
+  return Math.max(0, Math.min(room, Math.ceil((target - arrows) / 4), held('stick'), held('feather'), held('flint')))
+}
+
+module.exports = { ingredient, smelted, small, pickFor, arrowBatch }

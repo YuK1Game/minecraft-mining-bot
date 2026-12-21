@@ -71,8 +71,11 @@ async function until (ctx, test, ms) {
 const said = (ctx, line) => { if (ctx.shared && ctx.shared.flintSiftSaid !== line) { ctx.shared.flintSiftSaid = line; ctx.log?.('プレイヤーモード: ' + line) } }
 
 // true means this call handled a placement, not that it obtained flint.
-async function siftFlint (ctx, { inside = () => false } = {}) {
-  if (stopped(ctx) || ctx.runtime.raw()?.dimension !== 'overworld' || !stock(ctx)?.gravel) return false
+async function siftFlint (ctx, { inside = () => false, batch = 1 } = {}) {
+  if (stopped(ctx) || ctx.runtime.raw()?.dimension !== 'overworld') return false
+  const initial = stock(ctx)
+  if (!initial?.gravel) return false
+  const goal = initial.flint + Math.max(1, Math.min(initial.gravel, batch))
   if (!spot(ctx, inside)) await nearby(ctx, inside)
   let ran = false
   for (let round = 0; round < ROUNDS && !stopped(ctx); round++) {
@@ -103,7 +106,7 @@ async function siftFlint (ctx, { inside = () => false } = {}) {
       try { await ctx.walk(centre(p)) } catch { break }
       if (!await until(ctx, received, 1000)) break
     }
-    if (stock(ctx)?.flint > placed.flint) break
+    if (stock(ctx)?.flint >= goal) break
   }
   return ran
 }

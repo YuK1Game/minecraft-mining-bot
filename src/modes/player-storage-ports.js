@@ -122,8 +122,10 @@ function createStoragePorts ({ operations, getBlock, getFeet, getInventory, rese
     try {
       await patient(() => { verify(); return operations.interactions.openCraftingTable(table) })
       verify()
-      await operations.crafting.craft(output, { times })
-      const made = await until(() => count(output) >= before + times, 4000)
+      const result = await operations.crafting.craft(output, { times })
+      const received = result?.output
+      const amount = received?.name === output && Number.isSafeInteger(received.count) ? Math.max(times, received.count) : times
+      const made = await until(() => count(output) >= before + amount, 4000)
       if (!made) refusal = `${output.replace('minecraft:', '')} の作成を持ち物で確認できません`
       return made
     } catch (error) { refusal = String(error?.message ?? error).slice(0, 120); return false } finally {

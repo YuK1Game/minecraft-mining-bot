@@ -20,7 +20,7 @@ const { homeFurnace } = require('./station-yard')
 const { reserveRoom } = require('./dragon-reserve-room')
 const { createOpenStand } = require('./open-stand')
 
-const { ingredient, smelted, small, pickFor } = require('./dragon-supply-recipes')
+const { ingredient, smelted, small, pickFor, arrowBatch } = require('./dragon-supply-recipes')
 const { diggerWanted } = require('./dig-tool')
 const { openAbove } = require('./player-surface')
 const { weaponWanted } = require('./carry-weapon')
@@ -704,6 +704,8 @@ function createDragonSupplies (ctx) {
           table = yard?.at ?? null
         }
         if (table && !cancelled()) {
+          const batch = name === 'arrow' && !atHome ? arrowBatch(held, target) : 1
+          if (!batch) return pending('矢の材料と持ち物を再確認します。')
           const check = fieldCook && name === 'furnace'
             ? () => !cancelled() && !!getInventory() && held('cobblestone') >= recipe.cobblestone && (!alreadyHere || !!alreadyHere())
             : null
@@ -711,7 +713,7 @@ function createDragonSupplies (ctx) {
           for (let index = 0; index < times && !cancelled(); index++) {
             // Why the table craft gave nothing goes into the step's text (it stood silent at the house's table for minutes:
             // live 2026-11-29 05:19-05:22 JST, 「iron_pickaxe を準備しています（0/1）」 with 3 ingots and 8 sticks).
-            if (!await bench.craftAtTable(table, full(name), 1, check)) { trouble = '作業台: ' + (bench.refusal?.() ?? '作成できません'); { const said = `${name}:${table.x},${table.y},${table.z}:${bench.refusal?.() ?? ''}`; if (ctx.shared.dragonTableSaid !== said) { ctx.shared.dragonTableSaid = said; ctx.log?.(`プレイヤーモード: ${name} を作業台 (${table.x}, ${table.y}, ${table.z}) で作れません（${bench.refusal?.() ?? '?'}）`) } }; await require('./craft-slot-relief').relieveFullBag(ctx, bench.refusal?.()); break }
+            if (!await bench.craftAtTable(table, full(name), batch, check)) { trouble = '作業台: ' + (bench.refusal?.() ?? '作成できません'); { const said = `${name}:${table.x},${table.y},${table.z}:${bench.refusal?.() ?? ''}`; if (ctx.shared.dragonTableSaid !== said) { ctx.shared.dragonTableSaid = said; ctx.log?.(`プレイヤーモード: ${name} を作業台 (${table.x}, ${table.y}, ${table.z}) で作れません（${bench.refusal?.() ?? '?'}）`) } }; await require('./craft-slot-relief').relieveFullBag(ctx, bench.refusal?.()); break }
           }
         }
       }
@@ -773,7 +775,11 @@ function createDragonSupplies (ctx) {
       // Obsidian is looked for from the mine's deepest layer (mine-descend.js): the Bot is not taken out of the mine for it.
       const returning = name === 'obsidian' && mining.enabled(ctx) && insideMine(ctx, branch) ? null : await mining.beforeSurfaceSupply(ctx)
       if (returning) return returning
-      await collect(ctx, name)
+      // Make the first arrows promptly. With arrows available, keep a
+      // successful sifting spot for the rest of its bounded round.
+      const siftBatch = name === 'flint' && activeAcquire.has('arrow') && held('arrow') >= 4
+        ? Math.min(target, 4, held('stick'), held('feather')) : 1
+      await collect(ctx, name, { siftBatch })
     }
     // Nothing here makes or finds this item: said so (`noSource`), so the one who asked can ask for something else.
     else return { ...pending(full(name) + ' の回収を待っています。'), missing: { name, count: target }, noSource: true }

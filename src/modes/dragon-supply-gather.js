@@ -300,7 +300,7 @@ function shaftBox (shaft) {
 }
 const inBox = (box, p) => !!box && p.x >= box.x0 && p.x <= box.x1 && p.z >= box.z0 && p.z <= box.z1 && p.y >= box.y0 && p.y <= box.y1
 
-async function collect (ctx, name) {
+async function collect (ctx, name, { siftBatch = 1 } = {}) {
   const mining = require('./mining/mine-controller')
   // Bounded construction-stone requests are owned by dragon-supplies.
   // Its fallback here supplies tools/shaft/vein repairs from the surface;
@@ -324,7 +324,7 @@ async function collect (ctx, name) {
   if (name === 'flint') {
     const { pickUpSupply, seekFlintDrops } = require('./supply-drops')
     if (ctx.runtime.raw().dimension === 'overworld' && await pickUpSupply(ctx, 'flint')) return
-    if (await require('./flint-sift').siftFlint(ctx, { inside: p => inside(ctx.shared.playerHouse?.origin, { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }) })) return
+    if (await require('./flint-sift').siftFlint(ctx, { batch: siftBatch, inside: p => inside(ctx.shared.playerHouse?.origin, { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }) })) return
     const bag = ctx.runtime.inventory()
     if (ctx.cancelled() || ctx.shared.inventoryUncertain || bag?.known !== true || bag.uncertain || ctx.runtime.combatOwns?.()) return
     if (ctx.runtime.raw().dimension === 'overworld' && await pickUpSupply(ctx, 'gravel')) return

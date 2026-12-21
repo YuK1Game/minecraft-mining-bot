@@ -39,6 +39,23 @@ test('the gravel carried is set down beside the feet and dug again until a flint
   assert.equal(w.count('minecraft:gravel'), 2)
 })
 
+test('a batch keeps sifting only up to the requested received gain and the same six-dig limit', async () => {
+  const w = world({ gravel: 8, flintOn: 1 })
+  const mine = w.ctx.hands.mine
+  w.ctx.hands.mine = async p => {
+    await mine(p)
+    if (w.stats().digs > 1) { w.take('minecraft:gravel'); w.give('minecraft:flint') }
+    return true
+  }
+  await siftFlint(w.ctx, { batch: 3 })
+  assert.deepEqual(w.stats(), { digs: 3, placed: 3 })
+  assert.equal(w.count('minecraft:flint'), 3)
+  const unlucky = world({ gravel: 4, flintOn: 1 })
+  await siftFlint(unlucky.ctx, { batch: 4 })
+  assert.deepEqual(unlucky.stats(), { digs: 6, placed: 6 })
+  assert.equal(unlucky.count('minecraft:flint'), 1)
+})
+
 test('no gravel, or no solid ground beside the feet: nothing is done here', async () => {
   assert.equal(await siftFlint(world({ gravel: 0 }).ctx), false)
   const sand = world({ around: 'sand' })
