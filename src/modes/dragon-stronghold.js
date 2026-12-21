@@ -40,8 +40,8 @@ function createDragonStronghold (ctx) {
     return find()?.slot ?? null
   }
 
-  async function trip (p) {
-    if (!cancelled() && !operations.quarry.travelStatus().busy) return ctx.travelTo({ destination: { x: Math.round(p.x), z: Math.round(p.z) } }, { aborted: cancelled })
+  async function trip (p, until = null) {
+    if (!cancelled() && !operations.quarry.travelStatus().busy) return ctx.travelTo({ destination: { x: Math.round(p.x), z: Math.round(p.z) } }, { aborted: cancelled, ...(until ? { until } : {}) })
   }
 
   // A thrice-refused trip will not start from this 16m cell (dragon-trip.js).
@@ -54,7 +54,7 @@ function createDragonStronghold (ctx) {
     ctx.shared.strongholdLastSurfaceTrip = [at?.x, at?.z, p?.x, p?.z].every(Number.isFinite)
       ? [at.x, at.z, Math.round(p.x), Math.round(p.z)].map(n => Math.floor(n / 16)).join(',')
       : null
-    const out = await trip(p)
+    const out = await trip(p, route?.until)
     await route?.note(out)
     if (cancelled()) return waiting('要塞への移動を中断しました。')
     if (out?.ended !== 'spent') {

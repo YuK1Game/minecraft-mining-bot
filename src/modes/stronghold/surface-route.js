@@ -39,11 +39,30 @@ function surfaceRoute (ctx, goal) {
   }
   const via = state.points[0]
   const target = via ?? goal
+  const s = ctx.memory?.stronghold
+  const surveyed = !via && s?.departed && s.triangulated && !s.surface && !s.portal &&
+    goal.x === s.destination?.x && goal.z === s.destination?.z && !!ctx.hands?.bridge
+  // Check for an actual crossing only after the walk has ceased to
+  // make headway. The working pose can stop a search, not place a block.
+  const clock = ctx.now ?? Date.now
+  let best = Infinity, since = clock(), probeAt = 0, found = false
+  const until = surveyed ? () => {
+    const feet = ctx.getFeet(), now = clock()
+    if (ctx.cancelled() || !finite(feet) || !ctx.shared.dragonSurfaceTrip) return false
+    const left = flat(feet, goal)
+    if (left < best - 8) { best = left; since = now }
+    if (left < 90 || now - since < 70000 || now < probeAt) return false
+    probeAt = now + 8000
+    if (Math.abs(feet.y - Math.round(feet.y)) > 0.05 || ctx.runtime.combatOwns?.()) return false
+    found = !!require('./water-crossing').crossing(ctx, goal)
+    return found
+  } : null
   const note = async out => {
     if (!out || ctx.cancelled() || routes.get(ctx.shared) !== state || observedScope(ctx.runtime.mineState()) !== scope) return
     if (out.ended === 'mine_exit') return
     const failed = out.ended === 'stalled' || out.ended === 'spent' || out.phase === 'stopped' && blocked.has(out.reason)
-    if (!failed && !via) return
+    const bank = found && out.ended === 'found'
+    if (!failed && !via && !bank) return
     if (out.ended === 'cancelled' || out.busy) return
     if (via && out.phase === 'arrived' && out.ended === 'finished' && out.reason === 'LONG_TRAVEL_ARRIVED' &&
         out.destination?.x === target.x && out.destination?.z === target.z) {
@@ -58,7 +77,16 @@ function surfaceRoute (ctx, goal) {
       if (!state.points.length) state.origin = null
       return
     }
-    if (!failed || flat(p, goal) < 90) return
+    if (!(failed || bank) || flat(p, goal) < 90) return
+    // A stalled trip can be a walk back and forth on the same shore.
+    // Only the already departed, surveyed journey can use a crossing.
+    if (surveyed && (bank || out.ended === 'stalled' || out.ended === 'spent' || state.origin && flat(p, state.origin) <= 40)) {
+      if (await require('./water-crossing').crossWater(ctx, goal, scope)) {
+        state.origin = null
+        return
+      }
+      if (ctx.cancelled() || routes.get(ctx.shared) !== state || observedScope(ctx.runtime.mineState()) !== scope) return
+    }
     if (via) {
       // If this side too is impassable, return control to the direct
       // planner. A later verified stall uses the opposite side.
@@ -75,7 +103,7 @@ function surfaceRoute (ctx, goal) {
     const first = state.points[0]
     ctx.log?.(`要塞遠征: 同じ地帯で進めないため、(${first.x}, ${first.z}) 側から迂回します。要塞の推定地点は維持します。`)
   }
-  return { target, via: !!via, note }
+  return { target, via: !!via, note, until }
 }
 
 module.exports = { surfaceRoute }

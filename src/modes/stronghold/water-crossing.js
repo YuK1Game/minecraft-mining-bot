@@ -1,0 +1,148 @@
+'use strict'
+
+const { air, center, dir, distance, flat } = require('../dragon-stronghold-navigation')
+const { observedScope } = require('../../movement/server-position-verifier')
+const { terrainHazard } = require('../../common/terrain-hazards')
+const { supportIssue } = require('../../quarry/storage/storage-site-terrain')
+const { waterguardKeep } = require('../house/waterguard-carry')
+const { receipt } = require('./stand-receipt')
+
+const RESERVE = 64, LIMIT = 64
+const WATER = /^minecraft:(?:flowing_)?water$/
+const FILL = /^minecraft:(?:dirt|cobblestone|cobbled_deepslate|netherrack)$/
+const safe = b => b?.known === true && !b.protected && !b.protectionSource &&
+  !terrainHazard(b, { dripstone: true, cobweb: true }) && !b.extra?.length
+const headroom = (get, { x, y, z }) => [0, 1].every(dy => {
+  const b = get(x, y + dy, z)
+  return safe(b) && air(b)
+})
+function bank (get, p) {
+  const b = get(p.x, p.y - 1, p.z)
+  return safe(b) && headroom(get, p) &&
+    !supportIssue(at => get(at.x, at.y, at.z), p)
+}
+
+// Cross at water level or one block above it. Never cut a bank, bridge
+// through an unobserved column, or assume an opposite shore will appear.
+function gap (get, p) {
+  if (!headroom(get, p)) return false
+  const y = p.y - 1, b = get(p.x, y, p.z)
+  if (!safe(b)) return false
+  const below = get(p.x, y - 1, p.z)
+  if (!safe(below) || !(WATER.test(b.name) || air(b) && WATER.test(below.name))) return false
+  return dir.every(([dx, dz]) => [y, y + 1, y + 2].every(level => {
+    const near = get(p.x + dx, level, p.z + dz)
+    return near?.known === true && !terrainHazard(near, { dripstone: true, cobweb: true }) &&
+      !(near.extra ?? []).some(layer => terrainHazard(layer))
+  }))
+}
+
+function stock (ctx) {
+  const bag = ctx.runtime.inventory()
+  if (ctx.shared.inventoryUncertain || bag?.known !== true || bag.uncertain) return null
+  const fill = new Map()
+  let total = 0
+  for (const row of bag.items ?? []) {
+    if (row.known === false || !FILL.test(row.name) || !(row.count > 0 && row.slot >= 0 && row.slot < 36)) continue
+    fill.set(row.name, (fill.get(row.name) ?? 0) + row.count)
+    total += row.count
+  }
+  const keep = waterguardKeep(ctx.memory?.early?.waterguard)
+  if ([...fill.keys()].some(name => keep[name.slice(10)])) return null
+  return { fill, total }
+}
+
+function crossing (ctx, goal) {
+  const get = ctx.getBlock, feet = ctx.getFeet(), carried = stock(ctx)
+  if (!feet || !carried || !ctx.cells || !ctx.hands?.fill) return null
+  const budget = Math.min(LIMIT, carried.total - RESERVE, ctx.hands.fill() - RESERVE)
+  if (!(budget >= 1)) return null
+  const left = flat(feet, goal)
+  const directions = dir.filter(([dx, dz]) => ((goal.x - feet.x) * dx + (goal.z - feet.z) * dz) > 0.3 * left)
+  let best = null
+  for (const start of ctx.cells()?.values() ?? []) {
+    const approach = distance(feet, center(start))
+    if (approach > 22 || Math.abs(start.y - feet.y) > 5) continue
+    for (const [dx, dz] of directions) {
+      const step = i => ({ x: start.x + i * dx, y: start.y, z: start.z + i * dz })
+      const front = step(1)
+      const surface = get(front.x, front.y - 1, front.z)
+      if (!(WATER.test(surface?.name) || air(surface) && WATER.test(get(front.x, front.y - 2, front.z)?.name)) ||
+          !bank(get, start)) continue
+      let n = 0
+      while (n < budget && gap(get, step(n + 1))) n++
+      if (!n) continue
+      const edge = step(n + 1)
+      const end = [0, 1, -1].map(dy => ({ ...edge, y: edge.y + dy })).find(p => bank(get, p))
+      if (!end) continue
+      const gain = left - flat(center(end), goal)
+      // The walk up to the water is not a reason to fill a one-cell
+      // inlet on the same bank. The crossing itself must gain ground.
+      if (gain < 6 || flat(center(start), goal) - flat(center(end), goal) < 6) continue
+      const cost = approach + n + 1 - gain * 0.75
+      if (!best || cost < best.cost) best = { start, end, count: n, cost, step }
+    }
+  }
+  return best
+}
+
+function clear (ctx, scope) {
+  if (ctx.cancelled() || ctx.shared.dragonSurfaceTrip !== true || ctx.shared.inventoryUncertain ||
+      ctx.runtime.combatOwns?.() || ctx.operations.quarry.travelStatus().busy) return false
+  const raw = ctx.runtime.raw(), feet = ctx.getFeet(), enemies = ctx.runtime.hostiles?.()
+  return raw?.phase === 'spawned' && raw.dimension === 'overworld' && raw.health >= 14 &&
+    !raw.dead && !raw.spawnPending && !!scope && observedScope(ctx.runtime.mineState()) === scope &&
+    ctx.operations.food?.snapshot?.()?.hunger >= 14 && !!feet && Array.isArray(enemies) &&
+    enemies.every(e => e.alive === false || e.positionKnown !== false && e.position && distance(feet, e.position) > 12)
+}
+
+async function crossWater (ctx, goal, scope) {
+  if (!ctx.hands?.bridge || !ctx.hands.walk || !clear(ctx, scope)) return false
+  const path = crossing(ctx, goal)
+  if (!path) return false
+  const { start, count, step, end } = path
+  const aligned = p => ctx.getFeet() && distance(ctx.getFeet(), center(p)) <= 0.26 && bank(ctx.getBlock, p)
+  async function stand (p) {
+    if (!clear(ctx, scope) || !bank(ctx.getBlock, p)) return false
+    if (distance(ctx.getFeet(), center(p)) > 15 && ctx.hands.approach) {
+      try { await ctx.hands.approach(center(p), 9) } catch { return false }
+      if (!clear(ctx, scope) || !bank(ctx.getBlock, p)) return false
+    }
+    if (!aligned(p)) { try { await ctx.hands.walk(center(p)) } catch { return false } }
+    if (!aligned(p) || !clear(ctx, scope)) return false
+    const proof = await receipt(ctx, scope, { radius: 0.16, operationId: 'stronghold_crossing' })
+    return !!proof && proof.valid() && aligned(p) && clear(ctx, scope)
+  }
+
+  ctx.log?.(`要塞遠征: 両岸と水面を確認しました。(${start.x}, ${start.y}, ${start.z}) から (${end.x}, ${end.y}, ${end.z}) へ足場を最大${count}個使って渡ります。`)
+  let built = 0
+  for (let i = 0; i < count; i++) {
+    const from = step(i), to = step(i + 1), position = { ...to, y: to.y - 1 }
+    if (!await stand(from) || !bank(ctx.getBlock, end) || !gap(ctx.getBlock, to)) break
+    const before = stock(ctx)
+    if (!before || before.total < RESERVE + count - i) break
+    try { await ctx.hands.bridge(position, from) } catch { break }
+    // A block packet can precede the slot debit. Both are mandatory,
+    // and a changed session cannot confirm the previous session's action.
+    let received = false
+    for (let wait = 0; wait < 15 && clear(ctx, scope); wait++) {
+      const placed = ctx.getBlock(position.x, position.y, position.z), after = stock(ctx)
+      if (after && FILL.test(placed?.name) && bank(ctx.getBlock, to) &&
+          before.total === after.total + 1 && before.fill.get(placed.name) === (after.fill.get(placed.name) ?? 0) + 1) {
+        received = true
+        break
+      }
+      await (ctx.sleep ? ctx.sleep(100) : new Promise(resolve => setTimeout(resolve, 100)))
+    }
+    if (!received) break
+    built++
+  }
+  if (built === count && await stand(step(count)) && await stand(end)) {
+    ctx.log?.(`要塞遠征: 足場${built}個の設置と消費、対岸での位置を確認しました。`)
+    return true
+  }
+  ctx.log?.(`要塞遠征: 水辺の足場は${built}/${count}個を確認。対岸への到着は未確認です（${String(ctx.hands.why?.() ?? '位置・足場・周囲を再確認').slice(0, 72)}）。`)
+  return false
+}
+
+module.exports = { crossing, crossWater }
