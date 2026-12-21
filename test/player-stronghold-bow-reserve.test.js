@@ -28,3 +28,21 @@ test('only a stronger received bow with the same current item and stack is selec
   const ctx = { runtime, operations: { chest: { rawItem: index => slots[index] } } }
   assert.deepEqual(bestFirst(ctx, stacks).map(i => i.slot), [2, 1])
 })
+
+test('bank duplicate bows only after two verified weapons and the full End shooting budget are retained', () => {
+  const { surplus } = require('../src/modes/stronghold/refit')
+  const inventory = { known: true, items: [0, 1, 2, 3].map(bow) }
+  const remaining = [25, 90, 47, 41]
+  const ctx = { shared: {}, runtime: { ...runtime, dragonItems: { ...runtime.dragonItems, rawItem: slot => raw(slot, 384 - remaining[slot]) } } }
+  const spare = () => surplus(ctx, inventory).map(item => item.slot).sort()
+  assert.deepEqual(spare(), [0, 3])
+  remaining[1] = 70
+  assert.deepEqual(spare(), [0])
+  remaining[1] = 40
+  assert.deepEqual(spare(), [])
+  remaining[1] = 90
+  inventory.items[2].stackId++
+  assert.deepEqual(spare(), [0])
+  ctx.shared.inventoryUncertain = true
+  assert.deepEqual(spare(), [])
+})

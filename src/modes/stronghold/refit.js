@@ -5,7 +5,7 @@ const { keepInventoryRule } = require('../keep-inventory')
 const { onSurfaceTrip } = require('./trip-room')
 const { occupied } = require('../mining/mine-carry')
 const { stashableStacks } = require('../dragon-pack-stash')
-const BYPRODUCT = /^minecraft:(?:granite|diorite|andesite|raw_copper|lapis_lazuli|spider_eye|rotten_flesh|wooden_sword|cobblestone_slab|ladder|[a-z_]+_(?:wool|sapling))$/
+const BYPRODUCT = /^minecraft:(?:granite|diorite|andesite|raw_copper|lapis_lazuli|spider_eye|rotten_flesh|wooden_sword|cobblestone_slab|ladder|[a-z_]+_(?:wool|sapling)|name_tag|enchanted_book|leather_(?:helmet|chestplate|leggings|boots))$/
 
 // A full rod and one spare stay with the expedition. Re-evaluate whole
 // stacks at the chest on every transfer, including after a slot swap.
@@ -21,8 +21,13 @@ function spareCatch (inventory) {
 function surplus (ctx, inventory) {
   const gear = spareCatch(inventory)
   if (!gear) return null
-  const extra = (stashableStacks(ctx, inventory) ?? []).filter(item => BYPRODUCT.test(item.name))
-  return [...gear, ...extra]
+  // Take fishing loot and replaced armour home, not into the End.
+  // Always retain the largest dirt stack for terrain work.
+  const dirt = inventory.items.filter(item => item.name === 'minecraft:dirt' && item.count > 0)
+    .sort((a, b) => b.count - a.count || a.slot - b.slot)[0]
+  const extra = (stashableStacks(ctx, inventory) ?? []).filter(item => BYPRODUCT.test(item.name) ||
+    (item.name === 'minecraft:dirt' && dirt && dirt.slot !== item.slot))
+  return [...gear, ...extra, ...require('./bow-reserve').extraBows(ctx, inventory.items)]
 }
 
 async function storeSurplus (ctx, inventory) {

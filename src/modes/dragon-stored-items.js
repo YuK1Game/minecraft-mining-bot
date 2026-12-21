@@ -57,7 +57,7 @@ const keyOf = entry => `${entry.pos.x},${entry.pos.y},${entry.pos.z}:${entry.nam
 
 // The chest to take from now, or null. `have` counts the bag.
 // `homeShut(pos)`: the house's door cannot be opened now and this chest stands behind it (house/door-button-need.js).
-function nextStored (shared, name, feet, missing, { inMine = false, have = 0, now = Date.now(), maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false, homeShut = null } = {}) {
+function nextStored (shared, name, feet, missing, { inMine = false, have = 0, now = Date.now(), maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false, homeShut = null, hasRoom = false } = {}) {
   const tried = shared.dragonStoredTried ??= {}
   // The home's chests share one way home: when the walk to one of them did not get there, the others rest as long.
   // Live 2026-12-09 08:43-08:51 JST: after (15336, 79, 11513) was not reached, (15335, 79, 11513) beside it was walked to
@@ -67,6 +67,9 @@ function nextStored (shared, name, feet, missing, { inMine = false, have = 0, no
     if (homeShut?.(entry.pos)) continue
     if (entry.home && away != null && now - away < REST_MS) continue
     const last = tried[keyOf(entry)]
+    // A full bag says nothing about the chest. Grant a fresh look once
+    // a free main slot is received, not on an unconfirmed deposit.
+    if (last?.full && hasRoom) return entry
     if (last?.at != null && now - last.at < REST_MS && have <= last.held && (last.looks == null || last.looks >= LOOKS)) continue
     return entry
   }
@@ -74,10 +77,11 @@ function nextStored (shared, name, feet, missing, { inMine = false, have = 0, no
 }
 
 // A look beside the chest: the count held now, to see whether the next look gained anything.
-function markStored (shared, entry, have, now = Date.now()) {
+function markStored (shared, entry, have, now = Date.now(), full = false) {
   const tried = shared.dragonStoredTried ??= {}, last = tried[keyOf(entry)]
-  if (last?.at == null || now - last.at >= REST_MS || have > last.held || last.looks == null) tried[keyOf(entry)] = { at: now, held: have, looks: 1 }
+  if (last?.at == null || now - last.at >= REST_MS || have > last.held || last.looks == null || last.full === true && !full) tried[keyOf(entry)] = { at: now, held: have, looks: 1, full }
   else last.looks++
+  if (full) tried[keyOf(entry)].full = true
 }
 
 // The walk to a chest that is not beside: true while it may go on, false once it took WALK_MS (the chest then rests).
@@ -104,10 +108,12 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
   const feet = ctx.getFeet?.(), have = held(name), now = (ctx.now ?? Date.now)()
   if (!feet || !(have < target)) return null
   const homeShut = require('./house/door-button-need').behindShutDoor(ctx)
-  let entry = nextStored(ctx.shared, name, feet, target - have, { inMine, have, now, homeShut })
+  const used = ctx.shared.inventoryUncertain ? null : require('./mining/mine-carry').occupied(ctx.runtime.inventory?.())
+  const hasRoom = used != null && used < 36
+  let entry = nextStored(ctx.shared, name, feet, target - have, { inMine, have, now, homeShut, hasRoom })
   if (!entry && (allowFarHome || allowSingle)) {
     entry = nextStored(ctx.shared, name, feet, target - have, {
-      inMine, have, now, homeShut,
+      inMine, have, now, homeShut, hasRoom,
       maxHomeDistance: allowFarHome ? Infinity : HOME_REACH_M,
       minCount: allowFarHome ? 1 : null,
       allowSingle
@@ -147,7 +153,7 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
     await (approachHome ?? require('./dragon-early-home').approachHome)(ctx, entry.pos)
     return pending(`${entry.name} を記録済みのチェスト (${x}, ${y}, ${z}) へ取りに向かっています。`)
   }
-  markStored(ctx.shared, entry, have, now)
+  markStored(ctx.shared, entry, have, now, used === 36)
   const takeCount = Math.min(entry.count, target - have)
   const taken = entry.single && typeof takeAny === 'function'
     ? await takeAny(entry.pos, entry.name, takeCount)

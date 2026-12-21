@@ -62,6 +62,23 @@ function fixture ({ feet, bag = 0, gives = 0 }) {
   return { ctx, ports, calls, logs, state, tick: ms => { clock += ms } }
 }
 
+test('a full-bag refusal can be retried when storage actually frees a main slot', async () => {
+  const f = fixture({ feet: { x: 103.5, y: 64, z: 103.5 } })
+  const inventory = { known: true, items: Array.from({ length: 36 }, (_, slot) => ({ slot, name: 'minecraft:dirt', count: 1 })) }
+  f.ctx.runtime.inventory = () => inventory
+  const take = () => takeStored(f.ctx, 'log', 13, f.ports)
+  for (let i = 0; i < LOOKS; i++) await take()
+  assert.equal(await take(), null)
+  inventory.items.pop()
+  inventory.uncertain = true
+  assert.equal(await take(), null)
+  inventory.uncertain = false
+  assert.ok(await take())
+  assert.equal(f.calls.length, LOOKS + 1)
+  for (let i = 1; i < LOOKS; i++) await take()
+  assert.equal(await take(), null)
+})
+
 test('beside the home\'s chest the missing count is taken from it, once, and said once', async () => {
   const f = fixture({ feet: { x: 103.5, y: 64, z: 103.5 }, bag: 3, gives: 10 })
   const out = await takeStored(f.ctx, 'log', 13, f.ports)

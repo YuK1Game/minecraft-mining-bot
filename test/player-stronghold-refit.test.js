@@ -96,6 +96,16 @@ test('the first usable ingots protect an empty slot before upgrading a leather h
   assert.equal(record.stronghold.refitDeath, undefined)
 })
 
+test('a full refit bag can bank fishing loot and replaced armour while keeping the only usable gear and ground stack', () => {
+  const { ctx, record } = fixture()
+  ctx.memory = record
+  ctx.runtime.armor = () => ({ known: true, worn: [{ name: 'minecraft:iron_helmet' }] })
+  const bag = { known: true, items: ['leather_helmet', 'leather_chestplate', 'dirt', 'dirt', 'name_tag', 'enchanted_book',
+    'feather', 'flint', 'bow', 'bow', 'ender_eye'].map((name, slot) => ({ name: 'minecraft:' + name, slot, count: slot === 3 ? 64 : 1 })) }
+  const slots = require('../src/modes/stronghold/refit').surplus(ctx, bag).map(i => i.slot)
+  assert.deepEqual(slots.sort((a, b) => a - b), [0, 2, 4, 5])
+})
+
 test('only missing iron gear consumes the refit budget; banking still keeps the carried pick', () => {
   const { refitIronCost, homeCarryNeed } = require('../src/modes/dragon-supply-kit')
   const item = name => ({ name: 'minecraft:' + name, count: 1 })

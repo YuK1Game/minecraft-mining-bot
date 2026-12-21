@@ -35,4 +35,21 @@ function bestFirst (ctx, stacks) {
   })).filter(entry => entry.remaining >= 32).sort((a, b) => b.remaining - a.remaining).map(entry => entry.item)
 }
 
-module.exports = { uses, needsSpare, bestFirst }
+// Re-evaluate after every transfer. Keep a spare as well as enough total
+// durability for the complete End quota; unverified bows stay in the bag.
+function extraBows (ctx, rows) {
+  const bows = rows.filter(item => item.name === 'minecraft:bow' && item.slot >= 0 && item.slot < 36)
+  if (bows.length < 3 || ctx.shared?.inventoryUncertain || !ctx.runtime?.dragonItems?.rawItem) return []
+  const sorted = bows.map(item => ({ item, remaining: uses(item, ctx.runtime.dragonItems.rawItem(item.slot), ctx.runtime) }))
+    .filter(entry => entry.remaining != null).sort((a, b) => b.remaining - a.remaining || a.item.slot - b.item.slot)
+  let keep = 0, shots = 0
+  const quota = require('../dragon-supply-kit').end.find(([name]) => name === 'arrow')[1]
+  for (const { remaining } of sorted) {
+    if (keep >= 2 && shots >= quota && sorted[1].remaining > 1) break
+    shots += Math.max(0, remaining - 1)
+    keep++
+  }
+  return sorted.slice(keep).map(({ item: { slot, name, count } }) => ({ slot, name, count }))
+}
+
+module.exports = { uses, needsSpare, bestFirst, extraBows }
