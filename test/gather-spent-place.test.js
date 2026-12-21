@@ -7,6 +7,25 @@ const { spentPlace, SPENT_MS, SPENT_TRIP_M } = require('../src/modes/gather-spen
 const feet = { x: 15323.6, y: 88, z: 11483.5 }
 const planks = [{ name: 'minecraft:acacia_planks', count: 2 }]
 
+test('a search can yield to local collection without a false arrival or an assumed pickup', async () => {
+  const { collect } = require('../src/modes/dragon-supply-gather')
+  const shared = {}, bag = []
+  const ctx = { shared, getFeet: () => feet, now: () => SPENT_MS + 1000,
+    getBlock: () => ({ known: false }), cancelled: () => false,
+    runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: bag }) } }
+  spentPlace(shared, 'flint', bag, feet, 1000)
+  let visited = false
+  ctx.travelTo = async ({ destination }, { until }) => {
+    assert.equal(until(), false)
+    ctx.getFeet = () => ({ ...destination, z: destination.z - 12, y: 70 })
+    assert.equal(until(), true)
+    visited = true
+  }
+  await collect(ctx, 'flint')
+  assert.equal(visited, true)
+  assert.deepEqual(bag, [])
+})
+
 test('a count that stands for SPENT_MS at one place sends the Bot elsewhere, a quarter turn each time', () => {
   const shared = {}
   let t = 1000

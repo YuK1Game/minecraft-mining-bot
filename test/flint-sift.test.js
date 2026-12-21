@@ -15,7 +15,7 @@ function world ({ gravel = 3, flintOn = 2, around = 'stone' } = {}) {
   const ctx = {
     now: () => 0, sleep: async () => {}, cancelled: () => false,
     getFeet: () => ({ x: 0.5, y: 65, z: 0.5 }), getBlock: get,
-    runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ items: items.map(i => ({ ...i })) }) },
+    runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }) },
     operations: { inventory: { equip: async () => {} }, interactions: { placeBlock: async ({ position, slot }) => {
       assert.equal(items.find(i => i.slot === slot)?.name, 'minecraft:gravel')
       take('minecraft:gravel'); placed++
@@ -28,7 +28,7 @@ function world ({ gravel = 3, flintOn = 2, around = 'stone' } = {}) {
       return true
     } }
   }
-  return { ctx, count, stats: () => ({ digs, placed }) }
+  return { ctx, count, take, give, blocks, stats: () => ({ digs, placed }) }
 }
 
 test('the gravel carried is set down beside the feet and dug again until a flint drops', async () => {
@@ -44,4 +44,69 @@ test('no gravel, or no solid ground beside the feet: nothing is done here', asyn
   const sand = world({ around: 'sand' })
   assert.equal(await siftFlint(sand.ctx), false)
   assert.deepEqual(sand.stats(), { digs: 0, placed: 0 })
+})
+
+test('received air with two gravel still in the bag is not a pickup of the third', async () => {
+  const w = world(), mine = w.ctx.hands.mine, place = w.ctx.operations.interactions.placeBlock
+  let delayed = false, waits = 0
+  w.ctx.hands.mine = async p => {
+    await mine(p)
+    if (w.stats().digs === 1) { w.take('minecraft:gravel'); delayed = true }
+    return true
+  }
+  w.ctx.sleep = async () => {
+    if (delayed && ++waits === 4) { w.give('minecraft:gravel'); delayed = false }
+  }
+  w.ctx.operations.interactions.placeBlock = async opts => {
+    assert.equal(delayed, false)
+    await place(opts)
+  }
+  assert.equal(await siftFlint(w.ctx), true)
+  assert.deepEqual(w.stats(), { digs: 2, placed: 2 })
+  assert.equal(waits, 4)
+  assert.equal(w.count('minecraft:flint'), 1)
+})
+
+test('without a drop receipt no more gravel is spent, even when mining says it succeeded', async () => {
+  const w = world(), mine = w.ctx.hands.mine
+  w.ctx.hands.mine = async p => { await mine(p); w.take('minecraft:gravel'); return true }
+  await siftFlint(w.ctx)
+  assert.deepEqual(w.stats(), { digs: 1, placed: 1 })
+  assert.equal(w.count('minecraft:flint'), 0)
+})
+
+test('no dig on unconfirmed consumption or uncertain bag, no placement from an unknown inventory', async () => {
+  for (const issue of ['unchanged', 'uncertain', 'unknown', 'abort']) {
+    const w = world(), place = w.ctx.operations.interactions.placeBlock
+    if (issue === 'unknown') w.ctx.runtime.inventory = () => ({ known: false, items: [{ name: 'minecraft:gravel', count: 1, slot: 1 }] })
+    w.ctx.operations.interactions.placeBlock = async opts => {
+      await place(opts)
+      if (issue === 'unchanged') w.give('minecraft:gravel')
+      if (issue === 'uncertain') w.ctx.shared = { inventoryUncertain: true }
+      if (issue === 'abort') w.ctx.cancelled = () => true
+    }
+    await siftFlint(w.ctx)
+    assert.deepEqual(w.stats(), { digs: 0, placed: issue === 'unknown' ? 0 : 1 })
+  }
+})
+
+test('skip the house, wet and unreceived sides before a dry neighbouring cell', async () => {
+  const w = world({ flintOn: 1 })
+  w.blocks.set('-2,65,0', { known: false })
+  w.blocks.set('0,65,2', { known: true, name: 'minecraft:water' })
+  let used
+  const place = w.ctx.operations.interactions.placeBlock
+  w.ctx.operations.interactions.placeBlock = async opts => { used = opts.position; await place(opts) }
+  await siftFlint(w.ctx, { inside: p => p.x > 0 })
+  assert.deepEqual(used, { x: 0, y: 65, z: -1 })
+})
+
+test('a nearby walkable stand can use carried gravel before looking for another deposit', async () => {
+  const w = world({ flintOn: 1, around: 'sand' })
+  for (const x of [2, 3]) w.blocks.set(x + ',64,0', { known: true, name: 'minecraft:stone', boundingBox: 'block' })
+  w.ctx.cells = () => new Map([['2,65,0', { x: 2, y: 65, z: 0 }]])
+  w.ctx.walk = async at => { w.ctx.getFeet = () => at; return true }
+  assert.equal(await siftFlint(w.ctx), true)
+  assert.deepEqual(w.ctx.getFeet(), { x: 2.5, y: 65, z: 0.5 })
+  assert.equal(w.count('minecraft:flint'), 1)
 })

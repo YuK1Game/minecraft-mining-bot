@@ -320,7 +320,11 @@ async function collect (ctx, name) {
   // (live 2026-12-05 11:00-11:20 JST, gravel 24, 「arrow 16/32 ← flint 0/1」).
   const siftHouse = name === 'flint' && ctx.runtime.raw().dimension === 'overworld' && (ctx.runtime.inventory()?.items ?? []).some(i => i?.name === 'minecraft:gravel' && i.count > 0) ? enclosedHome(ctx) : null
   if (siftHouse && !await leaveHome(ctx, siftHouse) || ctx.cancelled()) return
-  if (name === 'flint' && await require('./flint-sift').siftFlint(ctx, { inside: p => inside(ctx.shared.playerHouse?.origin, { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }) })) return
+  if (name === 'flint') {
+    if (await require('./flint-sift').siftFlint(ctx, { inside: p => inside(ctx.shared.playerHouse?.origin, { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }) })) return
+    const bag = ctx.runtime.inventory()
+    if (ctx.cancelled() || ctx.shared.inventoryUncertain || bag?.known !== true || bag.uncertain || ctx.runtime.combatOwns?.()) return
+  }
   // Logs already lying on the ground near the Bot come first (tree-drops.js).
   if (name === 'log' && ctx.runtime.raw().dimension === 'overworld' && await require('./tree-drops').pickLooseLogs(ctx)) return
   const re = SOURCES[name]
@@ -330,7 +334,17 @@ async function collect (ctx, name) {
     const trip = require('./gather-spent-place').spentPlace(ctx.shared, name, ctx.runtime.inventory()?.items, ctx.getFeet(), (ctx.now ?? Date.now)())
     if (trip) {
       ctx.log?.(`プレイヤーモード: ここでは ${name} が ${trip.minutes} 分増えないため（${trip.have} 個）、${Math.round(require('./gather-spent-place').SPENT_TRIP_M)}m 離れた (${trip.destination.x}, ${trip.destination.z}) へ移って探します`)
-      try { await ctx.travelTo({ destination: trip.destination }, { aborted: ctx.cancelled }) } catch {}
+      // This is a search area, not an exact workstation. A source in the
+      // new area or a nearby search origin hands control back to collect;
+      // neither condition counts as obtaining the material.
+      const rescan = () => {
+        const at = ctx.getFeet()
+        if (!at || ctx.cancelled()) return false
+        if (Math.hypot(at.x - trip.destination.x, at.z - trip.destination.z) <= 15) return true
+        return !require('./gather-spent-place').knownSpent(ctx.shared, name, at, (ctx.now ?? Date.now)()) &&
+          inView(ctx, name).length > 0
+      }
+      try { await ctx.travelTo({ destination: trip.destination }, { aborted: ctx.cancelled, until: rescan }) } catch {}
       return
     }
   }
