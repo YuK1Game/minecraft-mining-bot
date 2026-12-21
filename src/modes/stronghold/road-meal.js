@@ -2,12 +2,13 @@
 
 const { away } = require('../field-kitchen')
 const { onSurfaceTrip } = require('./trip-room')
+const { fieldRefit } = require('./road-supply')
 
-// Only meals on a departed surface expedition. Home provisioning for
-// the End kit and underground supply orders keep their usual stock rules.
+// A surface meal or a top-up during a post-departure search. Initial
+// provisioning and mine orders still use the house.
 function onRoad (ctx, wanted) {
   const feet = ctx.getFeet?.()
-  return wanted > 0 && wanted <= 6 && ctx.shared?.dragonSurfaceTrip === true &&
+  return wanted > 0 && (wanted <= 6 || wanted <= 32 && fieldRefit(ctx)) && ctx.shared?.dragonSurfaceTrip === true &&
     ctx.runtime.raw()?.dimension === 'overworld' && onSurfaceTrip(ctx.memory, feet) &&
     away(feet, ctx.shared.playerHouse?.origin)
 }
@@ -16,7 +17,7 @@ function onRoad (ctx, wanted) {
 // route first, then fan out. No result is inferred from travel itself.
 function nextSearch (ctx, feet, index) {
   const memory = ctx.memory, s = memory.stronghold
-  const goal = s.refitting ? s.ironOven ?? memory.early?.mine?.branch?.plan?.shaft?.approach : s.surface ?? s.destination
+  const goal = s.refitting && !fieldRefit(ctx) ? s.ironOven ?? memory.early?.mine?.branch?.plan?.shaft?.approach : s.surface ?? s.destination
   const heading = Number.isFinite(goal?.x) && Number.isFinite(goal?.z)
     ? Math.atan2(goal.z - feet.z, goal.x - feet.x) : 0
   const angles = [0, 60, -60, 105, -105, 180]

@@ -206,6 +206,7 @@ async function explore (ctx, resource) {
   const overworld = ctx.runtime.raw().dimension === 'overworld'
   const wood = resource === 'log' && overworld
   const visible = () => inView(ctx, resource).length > 0 || mobInView(ctx, resource)
+  if (resource === 'flint' && await require('./stronghold/road-supply').searchAhead(ctx, resource, visible)) return
   const findSource = wood
     ? () => receivedWoodDestination(ctx, feet)
     : (overworld && SOURCES[resource] && !Object.hasOwn(DEPTH, resource) && resource !== 'cobblestone'
@@ -339,6 +340,7 @@ async function collect (ctx, name) {
   if (re && !mob && name !== 'obsidian' && ctx.runtime.raw().dimension === 'overworld' && typeof ctx.travelTo === 'function') {
     const trip = require('./gather-spent-place').spentPlace(ctx.shared, name, ctx.runtime.inventory()?.items, ctx.getFeet(), (ctx.now ?? Date.now)())
     if (trip) {
+      if (name === 'flint' && await require('./stronghold/road-supply').searchAhead(ctx, name, () => inView(ctx, name).length > 0)) return
       ctx.log?.(`プレイヤーモード: ここでは ${name} が ${trip.minutes} 分増えないため（${trip.have} 個）、${Math.round(require('./gather-spent-place').SPENT_TRIP_M)}m 離れた (${trip.destination.x}, ${trip.destination.z}) へ移って探します`)
       // This is a search area, not an exact workstation. A source in the
       // new area or a nearby search origin hands control back to collect;
