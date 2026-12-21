@@ -133,6 +133,30 @@ test('a cobblestone reservation leaves an earlier dirt stack available for the c
   assert.equal(w.rows[1].count, 112)
 })
 
+test('received packed ice shelves two blocks above the water can be connected without breaking the ice', async () => {
+  const w = lake(27, 2)
+  for (const z of [0, 28]) w.edits.set(key(0, 64, z), w.block('packed_ice'))
+  w.ctx.memory.early = { waterguard: { carry: { keep: { cobblestone: 95 } } } }
+  w.rows[0].count = 34
+  w.rows[1].count = 114
+  const destination = { x: 660, z: 280 }
+  assert.equal(await crossWater(w.ctx, destination, w.scope), true, w.logs.join('\n'))
+  assert.equal(w.placed.length, 27)
+  assert.equal(w.rows[0].count, 7)
+  assert.equal(w.rows[1].count, 114)
+  for (const z of [0, 28]) assert.equal(w.ctx.getBlock(0, 64, z).name, 'minecraft:packed_ice')
+})
+
+test('no ice shelf route over unknown, lava, a dry drop, an unstable bank or an excessive fall', () => {
+  for (const reason of ['unknown', 'lava', 'air', 'frosted', 'height']) {
+    const w = lake(15, reason === 'height' ? 3 : 2)
+    if (reason === 'unknown') w.edits.set('0,62,8', { known: false })
+    if (reason === 'lava' || reason === 'air') w.edits.set('0,62,8', w.block(reason))
+    if (reason === 'frosted') w.edits.set('0,64,16', w.block('frosted_ice'))
+    assert.equal(crossing(w.ctx, goal), null, reason)
+  }
+})
+
 test('a one-cell inlet near the walk does not divert the approach from the actual crossing', () => {
   const w = lake(1)
   w.ctx.getFeet = () => ({ x: 0.5, y: 63, z: -12.5 })

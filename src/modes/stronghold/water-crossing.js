@@ -10,6 +10,7 @@ const { receipt } = require('./stand-receipt')
 
 const RESERVE = 64, LIMIT = 64
 const WATER = /^minecraft:(?:flowing_)?water$/
+const ICE = /^minecraft:(?:packed_ice|blue_ice|ice)$/
 const safe = b => b?.known === true && !b.protected && !b.protectionSource &&
   !terrainHazard(b, { dripstone: true, cobweb: true }) && !b.extra?.length
 const headroom = (get, { x, y, z }) => [0, 1].every(dy => {
@@ -18,18 +19,27 @@ const headroom = (get, { x, y, z }) => [0, 1].every(dy => {
 })
 function bank (get, p) {
   const b = get(p.x, p.y - 1, p.z)
-  return safe(b) && headroom(get, p) &&
-    !supportIssue(at => get(at.x, at.y, at.z), p)
+  return safe(b) && headroom(get, p) && b.boundingBox === 'block' &&
+    (ICE.test(b.name) || !supportIssue(at => get(at.x, at.y, at.z), p))
 }
 
-// Cross at water level or one block above it. Never cut a bank, bridge
-// through an unobserved column, or assume an opposite shore will appear.
+// Ice shelves can rise two blocks above the water. Only walk across
+// received air over water, retaining the same height between the banks.
+function overWater (get, { x, y, z }) {
+  for (let depth = 1; depth <= 3; depth++) {
+    const b = get(x, y - depth, z)
+    if (!safe(b)) return false
+    if (WATER.test(b.name)) return true
+    if (!air(b)) return false
+  }
+  return false
+}
+
 function gap (get, p) {
-  if (!headroom(get, p)) return false
-  const y = p.y - 1, b = get(p.x, y, p.z)
-  if (!safe(b)) return false
+  if (!headroom(get, p) || !overWater(get, p)) return false
+  const y = p.y - 1
   const below = get(p.x, y - 1, p.z)
-  if (!safe(below) || !(WATER.test(b.name) || air(b) && WATER.test(below.name))) return false
+  if (!safe(below)) return false
   return dir.every(([dx, dz]) => [y, y + 1, y + 2].every(level => {
     const near = get(p.x + dx, level, p.z + dz)
     return near?.known === true && !terrainHazard(near, { dripstone: true, cobweb: true }) &&
@@ -74,10 +84,7 @@ function crossing (ctx, goal) {
     if (approach > 22 || Math.abs(start.y - feet.y) > 5) continue
     for (const [dx, dz] of directions) {
       const step = i => ({ x: start.x + i * dx, y: start.y, z: start.z + i * dz })
-      const front = step(1)
-      const surface = get(front.x, front.y - 1, front.z)
-      if (!(WATER.test(surface?.name) || air(surface) && WATER.test(get(front.x, front.y - 2, front.z)?.name)) ||
-          !bank(get, start)) continue
+      if (!overWater(get, step(1)) || !bank(get, start)) continue
       let n = 0
       while (n < budget && gap(get, step(n + 1))) n++
       if (!n) continue
@@ -95,20 +102,34 @@ function crossing (ctx, goal) {
   return best
 }
 
-function clear (ctx, scope) {
-  if (ctx.cancelled() || ctx.shared.dragonSurfaceTrip !== true || ctx.shared.inventoryUncertain ||
-      ctx.runtime.combatOwns?.() || ctx.operations.quarry.travelStatus().busy) return false
+function refusal (ctx, scope) {
+  if (ctx.cancelled() || ctx.shared.dragonSurfaceTrip !== true) return '移動の担当が変わりました'
+  if (ctx.shared.inventoryUncertain) return '持ち物を再確認します'
+  if (ctx.runtime.combatOwns?.() || ctx.operations.quarry.travelStatus().busy) return '戦闘または移動が継続中です'
   const raw = ctx.runtime.raw(), feet = ctx.getFeet(), enemies = ctx.runtime.hostiles?.()
-  return raw?.phase === 'spawned' && raw.dimension === 'overworld' && raw.health >= 14 &&
-    !raw.dead && !raw.spawnPending && !!scope && observedScope(ctx.runtime.mineState()) === scope &&
-    ctx.operations.food?.snapshot?.()?.hunger >= 14 && !!feet && Array.isArray(enemies) &&
-    enemies.every(e => e.alive === false || e.positionKnown !== false && e.position && distance(feet, e.position) > 12)
+  if (raw?.phase !== 'spawned' || raw.dimension !== 'overworld' || raw.dead || raw.spawnPending ||
+      !scope || observedScope(ctx.runtime.mineState()) !== scope || !feet) return '現在の位置と接続を確認できません'
+  if (!(raw.health >= 14 && ctx.operations.food?.snapshot?.()?.hunger >= 14)) return '体力か満腹度が不足しています'
+  if (!Array.isArray(enemies) || !enemies.every(e => e.alive === false || e.positionKnown !== false && e.position && distance(feet, e.position) > 12)) return '近くの敵を警戒しています'
+  return null
 }
 
+const clear = (ctx, scope) => refusal(ctx, scope) === null
+
 async function crossWater (ctx, goal, scope) {
-  if (!ctx.hands?.bridge || !ctx.hands.walk || !clear(ctx, scope)) return false
+  if (!ctx.hands?.bridge || !ctx.hands.walk) return false
+  const skip = reason => {
+    if (ctx.shared.lastShoreReason !== reason && !ctx.cancelled()) {
+      ctx.shared.lastShoreReason = reason
+      ctx.log?.('要塞遠征: 水辺の足場を見送ります。' + reason)
+    }
+    return false
+  }
+  const reason = refusal(ctx, scope)
+  if (reason) return skip(reason)
   const path = crossing(ctx, goal)
-  if (!path) return false
+  if (!path) return skip(`現在地から対岸まで連続して置ける経路がありません（使用可能な資材${stock(ctx)?.available ?? '?'}個）。`)
+  delete ctx.shared.lastShoreReason
   const { start, count, step, end } = path
   const aligned = p => ctx.getFeet() && distance(ctx.getFeet(), center(p)) <= 0.26 && bank(ctx.getBlock, p)
   async function stand (p) {
