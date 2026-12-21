@@ -321,9 +321,15 @@ async function collect (ctx, name) {
   const siftHouse = name === 'flint' && ctx.runtime.raw().dimension === 'overworld' && (ctx.runtime.inventory()?.items ?? []).some(i => i?.name === 'minecraft:gravel' && i.count > 0) ? enclosedHome(ctx) : null
   if (siftHouse && !await leaveHome(ctx, siftHouse) || ctx.cancelled()) return
   if (name === 'flint') {
+    const { pickUpSupply, seekFlintDrops } = require('./supply-drops')
+    if (ctx.runtime.raw().dimension === 'overworld' && await pickUpSupply(ctx, 'flint')) return
     if (await require('./flint-sift').siftFlint(ctx, { inside: p => inside(ctx.shared.playerHouse?.origin, { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }) })) return
     const bag = ctx.runtime.inventory()
     if (ctx.cancelled() || ctx.shared.inventoryUncertain || bag?.known !== true || bag.uncertain || ctx.runtime.combatOwns?.()) return
+    if (ctx.runtime.raw().dimension === 'overworld' && await pickUpSupply(ctx, 'gravel')) return
+    if (ctx.cancelled() || ctx.shared.inventoryUncertain || ctx.runtime.combatOwns?.()) return
+    if (!bag.items?.some(i => i?.name === 'minecraft:gravel' && i.count > 0) &&
+        await seekFlintDrops(ctx, () => inView(ctx, name).length > 0)) return
   }
   // Logs already lying on the ground near the Bot come first (tree-drops.js).
   if (name === 'log' && ctx.runtime.raw().dimension === 'overworld' && await require('./tree-drops').pickLooseLogs(ctx)) return
@@ -403,10 +409,11 @@ async function collect (ctx, name) {
     // JST). Only blocks with a stand whose eye sees a face are taken, and the walk goes to that stand.
     const faced = NEEDS_FACE.has(name) && name !== 'cobblestone'
     if (name === 'cobblestone' || faced) { const feet = ctx.getFeet(), cells = feet ? walkableCells({ ...feet, y: feet.y + 1.62 }, ctx.getBlock, ctx.runtime.host?.()?.world?.revision?.()) : null; reach = cells?.size > 1 ? cells : null }
-    const takeable = p => canCollectBrokenStone(ctx.getBlock, p, ctx.getFeet()) && ctx.hands.canMine(p) || hasStoneStand(ctx, p, STONE_HEIGHTS, { forPickup: true, reach })
+    const pickup = { forPickup: true, reach, gravel: name === 'flint' }
+    const takeable = p => canCollectBrokenStone(ctx.getBlock, p, ctx.getFeet(), pickup.gravel) && ctx.hands.canMine(p) || hasStoneStand(ctx, p, STONE_HEIGHTS, pickup)
     const seeable = p => ctx.hands.canMine(p) || hasStoneStand(ctx, p, STONE_HEIGHTS, { reach })
     const six = []
-    if (name === 'cobblestone' || faced) { for (const p of cells.slice(0, STONE_LOOK)) { if ((faced ? seeable : takeable)(p)) six.push(p); if (six.length >= 6) break } } else six.push(...cells.slice(0, 6))
+    if (name === 'cobblestone' || faced) { for (const p of cells.slice(0, STONE_LOOK)) { if ((faced && !pickup.gravel ? seeable : takeable)(p)) six.push(p); if (six.length >= 6) break } } else six.push(...cells.slice(0, 6))
     for (const seen of six) {
       // A log is taken as the first of its tree (dragon-tree.js): the lowest one standing, walked to at the trunk's
       // foot (the nearest stand at the height of a log in the crown is on the leaves).
@@ -439,9 +446,9 @@ async function collect (ctx, name) {
         if (ctx.cancelled() || !rested.miss(cell, before, far(cell))) return
         ctx.log?.(`プレイヤーモード: ${bare(block.name)} (${cell.x}, ${cell.y}, ${cell.z}) を掘れなかったため、しばらくほかを先に試します${ctx.hands.reason?.(target) ? `（${String(ctx.hands.reason(target)).slice(0, 60)}）` : ''}`)
       }
-      if (name === 'cobblestone') {
-        const ready = () => canCollectBrokenStone(ctx.getBlock, target, ctx.getFeet()) && ctx.hands.canMine(target)
-        if (!ready()) await walkStoneStand(ctx, target, ready, STONE_HEIGHTS, { forPickup: true, reach })
+      if (name === 'cobblestone' || pickup.gravel) {
+        const ready = () => canCollectBrokenStone(ctx.getBlock, target, ctx.getFeet(), pickup.gravel) && ctx.hands.canMine(target)
+        if (!ready()) await walkStoneStand(ctx, target, ready, STONE_HEIGHTS, pickup)
         if (!ready()) { left(); continue }
       } else {
         const reached = await approach(ctx, trunk ? { x: target.x, y: trunk[0].y, z: target.z } : target, house ? indoors(ctx) : null)
@@ -499,8 +506,8 @@ async function collect (ctx, name) {
       }
       left()
     }
-    if (name === 'cobblestone' && ctx.runtime.raw().dimension === 'overworld' &&
-        await uncoverStone(ctx, { findCells, rested, skip })) return
+    if ((name === 'cobblestone' || name === 'flint') && ctx.runtime.raw().dimension === 'overworld' &&
+        await uncoverStone(ctx, { findCells, rested, skip, gravel: name === 'flint' })) return
     // Stone in view and no walk to any of it: the dig-and-build way to the nearest place a stone is taken from,
     // before a trip elsewhere. A stone it does not lead to rests like one that was not taken.
     if (name === 'cobblestone' && !six.length && typeof ctx.hands?.block === 'function') {

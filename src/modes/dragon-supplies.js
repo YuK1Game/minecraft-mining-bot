@@ -445,6 +445,11 @@ function createDragonSupplies (ctx) {
       if (plannedMining && ctx.memory?.early?.mine?.branch?.request?.resource === name) return mining.requestMine(ctx, { resource: name, targetHeld: target })
       return done(name + ' を持ち物で確認しました。')
     }
+    if ((name === 'arrow' || name === 'feather') && runtime.raw()?.dimension === 'overworld') {
+      const gained = await require('./supply-drops').pickUpSupply(ctx, name)
+      if (cancelled() || !getInventory() || runtime.combatOwns?.()) return pending('矢の材料と持ち物を再確認します。')
+      if (gained) return held(name) >= target ? done(name + ' を持ち物で確認しました。') : pending(name + ' を拾いました（' + held(name) + '/' + target + '）。')
+    }
     // What a recorded chest holds is taken before it is made (owner 2026-12-02, dragon-stored-items.js).
     const inMineNow = mining.enabled(ctx) && insideMine(ctx, branch)
     const takeStored = require('./dragon-stored-items').takeStored

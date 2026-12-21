@@ -3,10 +3,8 @@
 const { standable } = require('./house/house-steps')
 const { selectVisibleBlockFace } = require('../combat/aim')
 const { sightPassable } = require('../actions/interaction-sight')
-const { walkableCells, collectable } = require('./player-drops')
 const { cellKey } = require('../movement/plan-cache')
-const { cellRest } = require('./supply-cell-rest')
-const { count } = require('./dragon-supply-kit')
+const { pickUpSupply } = require('./supply-drops')
 
 const SOIL = /^minecraft:(?:grass_block|dirt|coarse_dirt|rooted_dirt)$/
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
@@ -19,43 +17,17 @@ const dryFloor = block => block?.known === true && block.boundingBox === 'block'
   !/^minecraft:(?:sand|red_sand|gravel)$/.test(block.name)
 const distance = (p, feet) => feet ? Math.hypot(feet.x - p.x - 0.5, feet.y - p.y, feet.z - p.z - 0.5) : Infinity
 
-async function pickUpStone (ctx) {
-  const start = ctx.getFeet(), dimension = ctx.runtime.raw().dimension
-  const held = () => {
-    const inventory = ctx.runtime.inventory()
-    return inventory?.known === true && inventory.uncertain !== true ? count('cobblestone', inventory.items ?? []) : null
-  }
-  const before = held()
-  if (!start || before === null || ctx.cancelled()) return false
-  const rested = cellRest(ctx.shared, dimension + ':stone_pickup', { now: ctx.now, getBlock: ctx.getBlock })
-  const itemCell = p => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) })
-  const from = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
-  const drops = (ctx.operations.perception?.entities?.() ?? []).filter(item => item.kind === 'item' &&
-    item.dimension === dimension && item.name === 'minecraft:cobblestone' && item.alive === true &&
-    item.positionKnown === true && item.position && from(item.position, start) <= 8 && !rested.resting(itemCell(item.position)))
-  if (!drops.length) return false
-  const cells = walkableCells({ ...start, y: start.y + 1.62 }, ctx.getBlock)
-  for (const drop of drops.sort((a, b) => from(a.position, start) - from(b.position, start))) {
-    if (!collectable(drop, cells)) continue
-    const stands = [...cells.values()].filter(p => {
-      if (distance(p, drop.position) > 1.5) return false
-      return collectable(drop, new Map([[cellKey(p.x, p.y, p.z), p]]))
-    })
-    const stand = stands.sort((a, b) => distance(a, drop.position) - distance(b, drop.position) ||
-      distance(a, start) - distance(b, start))[0]
-    if (!stand || ctx.cancelled()) continue
-    const arrived = await ctx.hands.walk({ x: stand.x + 0.5, y: stand.y, z: stand.z + 0.5 })
-    if (arrived && !ctx.cancelled() && held() === before) await (ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms))))(400)
-    if (!ctx.cancelled() && held() > before) return true
-    const cell = itemCell(drop.position)
-    rested.miss(cell, 0, 0)
-    return false
-  }
-  return false
+const pickUpStone = ctx => pickUpSupply(ctx, 'cobblestone', 8)
+
+function pickupFloor (getBlock, target, gravel) {
+  const below = getBlock(target.x, target.y - 1, target.z)
+  if (dryFloor(below)) return true
+  if (!gravel || below?.name !== 'minecraft:gravel') return false
+  return !require('../quarry/storage/storage-site-terrain').supportIssue(p => getBlock(p.x, p.y, p.z), target)
 }
 
-function canCollectBrokenStone (getBlock, target, feet) {
-  if (!feet || !dryFloor(getBlock(target.x, target.y - 1, target.z))) return false
+function canCollectBrokenStone (getBlock, target, feet, gravel = false) {
+  if (!feet || !pickupFloor(getBlock, target, gravel)) return false
   const dx = Math.abs(feet.x - target.x - 0.5), dz = Math.abs(feet.z - target.z - 0.5), dy = target.y - feet.y
   if (dx <= 1.05 && dz <= 1.05 && dy >= -0.05 && dy <= 2) return true
   // From a neighbouring ledge, one ordinary step down into the broken cell
@@ -75,7 +47,7 @@ function canCollectBrokenStone (getBlock, target, feet) {
 // `reach` (the cells walked to from the feet, player-drops.js `walkableCells`) keeps only the places a walk leads to:
 // from a ledge or a pit the six stones had places, no walk led to any (six refusals in 90 ms, live 14:33 JST), and
 // the trip began as before. With no walk to any, the gathering takes the dig-and-build way to the nearest place.
-function * stoneStands (ctx, target, heights, { forPickup = false, reach = null } = {}) {
+function * stoneStands (ctx, target, heights, { forPickup = false, reach = null, gravel = false } = {}) {
   const start = ctx.getFeet(), world = { getBlock: ctx.getBlock }
   const faceCenter = { x: target.x + 0.5, y: target.y, z: target.z + 0.5 }
   const stands = OFFSETS.flatMap(([dx, dz]) => heights.map(dy => ({ x: target.x + dx, y: target.y + dy, z: target.z + dz })))
@@ -84,7 +56,7 @@ function * stoneStands (ctx, target, heights, { forPickup = false, reach = null 
     if (reach && !reach.has(cellKey(stand.x, stand.y, stand.z))) continue
     if (!standable(ctx.getBlock, stand.x, stand.y, stand.z)) continue
     const feet = { x: stand.x + 0.5, y: stand.y, z: stand.z + 0.5 }
-    if (forPickup && !canCollectBrokenStone(ctx.getBlock, target, feet)) continue
+    if (forPickup && !canCollectBrokenStone(ctx.getBlock, target, feet, gravel)) continue
     const eye = { ...feet, y: feet.y + 1.62 }
     if (!selectVisibleBlockFace({ eye, target, world, maxReach: 4.5 })) continue
     yield feet
@@ -92,9 +64,9 @@ function * stoneStands (ctx, target, heights, { forPickup = false, reach = null 
 }
 const hasStoneStand = (ctx, target, heights, options) => !stoneStands(ctx, target, heights, options).next().done
 
-async function walkStoneStand (ctx, target, usableHere, heights, { forPickup = false, reach = null } = {}) {
+async function walkStoneStand (ctx, target, usableHere, heights, options = {}) {
   let attempts = 0
-  for (const feet of stoneStands(ctx, target, heights, { forPickup, reach })) {
+  for (const feet of stoneStands(ctx, target, heights, options)) {
     if (ctx.cancelled() || attempts >= 3) return false
     attempts++
     if (await ctx.hands.walk(feet) && usableHere()) return true
@@ -102,7 +74,7 @@ async function walkStoneStand (ctx, target, usableHere, heights, { forPickup = f
   return false
 }
 
-async function uncoverStone (ctx, { findCells, rested, skip }) {
+async function uncoverStone (ctx, { findCells, rested, skip, gravel = false }) {
   const { getBlock, getFeet, hands, cancelled } = ctx
   const start = getFeet()
   if (!start || cancelled() || typeof hands.canMine !== 'function' || typeof hands.mine !== 'function') return false
@@ -113,8 +85,8 @@ async function uncoverStone (ctx, { findCells, rested, skip }) {
   function adjacentStone (p) {
     return CARDINAL.map(([dx, dz]) => ({ x: p.x + dx, y: p.y - 1, z: p.z + dz })).filter(face => {
       const stone = getBlock(face.x, face.y, face.z)
-      return stone?.name === 'minecraft:stone' && mayCut(stone, face) &&
-        dryFloor(getBlock(face.x, face.y - 1, face.z)) &&
+      return stone?.name === (gravel ? 'minecraft:gravel' : 'minecraft:stone') && mayCut(stone, face) &&
+        pickupFloor(getBlock, face, gravel) &&
         [1, 2].every(up => sightPassable(getBlock(face.x, face.y + up, face.z)))
     })
   }
@@ -126,7 +98,13 @@ async function uncoverStone (ctx, { findCells, rested, skip }) {
     for (let depth = 1; depth <= 2; depth++) {
       const below = { ...p, y: p.y - depth }, found = getBlock(below.x, below.y, below.z)
       if (!mayCut(found, below)) return false
-      if (found.name === 'minecraft:stone') return true
+      if (gravel && found.name === 'minecraft:gravel') {
+        return pickupFloor(getBlock, below, true) && CARDINAL.every(([dx, dz]) => {
+          const side = getBlock(below.x + dx, below.y, below.z + dz)
+          return side?.known === true && !side.extra?.length && !/water|lava/.test(side.name)
+        })
+      }
+      if (!gravel && found.name === 'minecraft:stone') return true
       if (!soil(found)) return false
     }
     return false
@@ -144,7 +122,7 @@ async function uncoverStone (ctx, { findCells, rested, skip }) {
       if (after?.known === true && !after.extra?.length && AIR.test(after.name)) {
         for (const face of adjacentStone(target)) rested.reconsider(face)
         rested.reconsider({ ...target, y: target.y - 1 })
-        ctx.log?.(`プレイヤーモード: 石を採るため、地表の土を除きました（${target.x}, ${target.y}, ${target.z}）`)
+        ctx.log?.(`プレイヤーモード: ${gravel ? '砂利' : '石'}を採るため、地表の土を除きました（${target.x}, ${target.y}, ${target.z}）`)
         return true
       }
     }
