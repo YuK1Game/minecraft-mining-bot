@@ -67,6 +67,23 @@ test('wet, missing, unsafe and newly threatened ground prevent dropping even aft
   assert.equal(s.dropped.length, 0)
 })
 
+test('when gravel cannot be mined with 36 slots in the field, use only an allowed leftover with no chest option', async () => {
+  for (const reason of ['full', 'oneFree', 'reserved', 'storage', 'chest', 'changed']) {
+    const s = scene(reason === 'oneFree' ? 35 : 36)
+    s.items.splice(1, 6, ...['leather', 'bone', 'arrow', 'feather', 'gravel', 'brown_mushroom']
+      .map((name, n) => ({ slot: n + 1, name: 'minecraft:' + name, count: n === 1 ? 4 : 1 })))
+    if (reason === 'reserved') s.ctx.shared.mineFetch = { name: 'bone', target: 1 }
+    if (reason === 'storage') s.ctx.storage = { canMakeChest: () => true }
+    if (reason === 'chest') s.ctx.getBlock = (x, y, z) => x === 1 && y === 70 && z === 0 ? { known: true, name: 'minecraft:chest', boundingBox: 'block' } : land(x, y, z)
+    if (reason === 'changed') {
+      const walk = s.ctx.walk
+      s.ctx.walk = async p => { s.items[2].name = 'minecraft:ender_pearl'; return walk(p) }
+    }
+    await makeRoom(s.ctx, () => false)
+    assert.deepEqual(s.dropped, reason === 'full' ? ['minecraft:bone'] : [], reason)
+  }
+})
+
 test('no disposable stacks: preserve all tools, valuables and food without repeating the reason', async () => {
   const s = scene()
   s.items.splice(1, 3, ...[1, 2, 3].map(slot => ({ slot, name: 'minecraft:iron_sword', count: 1 })))

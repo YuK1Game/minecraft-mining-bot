@@ -20,7 +20,7 @@ const { homeFurnace } = require('./station-yard')
 const { reserveRoom } = require('./dragon-reserve-room')
 const { createOpenStand } = require('./open-stand')
 
-const { ingredient, smelted, small, pickFor, arrowBatch } = require('./dragon-supply-recipes')
+const { ingredient, smelted, small, pickFor, arrowBatch, stickBatch } = require('./dragon-supply-recipes')
 const { diggerWanted } = require('./dig-tool')
 const { openAbove } = require('./player-surface')
 const { weaponWanted } = require('./carry-weapon')
@@ -670,6 +670,9 @@ function createDragonSupplies (ctx) {
       }
     } else if (recipe) {
       if (alreadyHere && !alreadyHere()) return pending('作業台と持ち物を再確認します。')
+      const sticks = name === 'arrow' && !atHome ? stickBatch(ctx, getInventory(), target) : 0
+      if (sticks && await bench.craftSmall(full('stick'), sticks)) return pending('矢に使う棒をまとめて作りました。')
+      if (sticks && (cancelled() || !getInventory())) return pending('矢の材料を再確認します。')
       const times = atHome ? target - held(name) : 1
       const missing = Object.entries(recipe).find(([part, need]) => held(part) < need * times)
       if (missing) {

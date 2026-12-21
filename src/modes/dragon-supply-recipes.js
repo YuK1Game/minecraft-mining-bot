@@ -31,4 +31,29 @@ function arrowBatch (held, target) {
   return Math.max(0, Math.min(room, Math.ceil((target - arrows) / 4), held('stick'), held('feather'), held('flint')))
 }
 
-module.exports = { ingredient, smelted, small, pickFor, arrowBatch }
+// A full bag cannot receive gravel. Finish a whole plank stack only
+// when its sticks will stack with the ones already reserved for arrows.
+function stickBatch (ctx, bag, target) {
+  if (!(require('./mining/mine-carry').occupied(bag) >= 35) || ctx.shared.inventoryUncertain || ctx.shared.mineFetch ||
+      ctx.cancelled() || ctx.runtime.combatOwns?.() || !ctx.operations.crafting?.preview) return 0
+  const { count } = require('./dragon-supply-kit')
+  const rows = bag.items
+  if (count('flint', rows) || !count('stick', rows) || !count('crafting_table', rows)) return 0
+  const needed = Math.min(count('feather', rows), Math.ceil((target - count('arrow', rows)) / 4)) - count('stick', rows)
+  if (needed <= 0) return 0
+  const keep = require('./house/waterguard-carry').waterguardKeep(ctx.memory?.early?.waterguard)
+  if (keep.planks || !count('log', rows)) return 0
+  for (const row of rows) {
+    const times = row.count / 2
+    if (!/_planks$/.test(row.name) || !Number.isInteger(times) || times < 1 || times > Math.min(16, Math.ceil(needed / 4)) ||
+        keep[row.name.slice(10)]) continue
+    const plan = ctx.operations.crafting.preview('minecraft:stick', { times })
+    if (plan?.ready && plan.output?.name === 'minecraft:stick' && plan.output.count === 4 * times &&
+        rows.some(i => i.slot === plan.destination && i.name === 'minecraft:stick' && i.count + 4 * times <= 64) &&
+        plan.materials?.length === 1 && plan.materials[0].slot === row.slot && plan.materials[0].name === row.name &&
+        plan.materials[0].count === row.count) return times
+  }
+  return 0
+}
+
+module.exports = { ingredient, smelted, small, pickFor, arrowBatch, stickBatch }

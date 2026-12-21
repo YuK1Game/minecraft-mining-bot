@@ -4,7 +4,8 @@
 // Only common rubble and junk drops allowed by BOTH discard policies can go.
 const { occupied } = require('../mining/mine-carry')
 const { spare } = require('../nether/trip-room')
-const { throwable, discardJunk } = require('../player-discard')
+const { throwable, leftovers, discardJunk } = require('../player-discard')
+const { count } = require('../dragon-supply-kit')
 const { air, floor, cell } = require('../dragon-stronghold-navigation')
 const { wet } = require('../player-water')
 const { terrainHazard } = require('../../common/terrain-hazards')
@@ -23,7 +24,16 @@ function candidates (ctx, inventory) {
   const need = (occupied(inventory) ?? 0) - 34
   if (need <= 0) return []
   const slots = new Set(throwable(inventory).map(stack => stack.slot))
-  return spare(ctx, inventory).filter(row => (RUBBLE.test(row.name) || /^minecraft:(?:rotten_flesh|spider_eye)$/.test(row.name)) && slots.has(row.slot)).slice(0, need)
+  const permitted = spare(ctx, inventory)
+  const normal = permitted.filter(row => (RUBBLE.test(row.name) || /^minecraft:(?:rotten_flesh|spider_eye)$/.test(row.name)) && slots.has(row.slot)).slice(0, need)
+  if (normal.length || need !== 2) return normal
+  // At 36 slots even mining a single gravel is refused. Use the normal
+  // full-bag fallback on the expedition's surplus, once, away from storage.
+  const feet = ctx.getFeet()
+  if (!feet || ctx.storage?.canMakeChest?.() || count('chest', inventory.items) ||
+      count('planks', inventory.items) + 4 * count('log', inventory.items) >= 16 ||
+      require('../player-storage').chestsNear(ctx.getBlock, feet, 5).length) return []
+  return leftovers({ ...inventory, items: permitted.filter(row => !/_wool$|:arrow$/.test(row.name)) })
 }
 
 async function makeRoom (ctx, threatened) {
