@@ -124,12 +124,13 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedP
     log('プレイヤーモード: 水の中で止まっていますが、受信した水面の先に上がれる岸が見つかりません')
   }
 
-  async function swim (aborted, { close = false } = {}) {
+  async function swim (aborted, { close = false, urgent = false } = {}) {
     let stalls = 0
     for (let leg = 0; leg < LEGS; leg++) {
       const feet = getPosition()
       if (!wet(getBlock, feet) || (close ? ledges(getBlock, feet).some(near(feet)) : ledges(getBlock, feet).length)) return { ok: true }
-      const far = way(getBlock, feet)
+      const ahead = !urgent && !drowning(feet) && require('./stronghold/swim-shore').forwardSwim(shared, getBlock, feet)
+      const far = ahead || way(getBlock, feet)
       if (!far) { none(); return { ok: false, reason: 'NO_LEDGE' } }
       if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
       if (leg === 0) log(`プレイヤーモード: 岸 (${Math.floor(far.shore.x)}, ${far.shore.y}, ${Math.floor(far.shore.z)}) まで水面を約 ${far.cells} マス泳ぎます`)
@@ -214,14 +215,14 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedP
     // under the edge of an oak's leaves): swim up beside a ledge first, and fall back on the far ledges only when no swim
     // leads nearer.
     if (found.length && !found.some(near(feet))) {
-      const swum = await swim(aborted, { close: true })
+      const swum = await swim(aborted, { close: true, urgent })
       if (swum.reason === 'INTERRUPTED') return swum
       if (swum.ok && !wet(getBlock, getPosition())) return finishExit(aborted)
       const after = ledges(getBlock, getPosition()).slice(0, TRIES)
       if (after.length) found = after
     }
     if (!found.length) {
-      const swum = await swim(aborted)
+      const swum = await swim(aborted, { urgent })
       if (!swum.ok) {
         if (swum.reason !== 'INTERRUPTED') { lastExitFail = { x: feet.x, y: feet.y, z: feet.z, at: now(), reason: swum.reason }; shared.waterTroubleAt = now() }
         return swum

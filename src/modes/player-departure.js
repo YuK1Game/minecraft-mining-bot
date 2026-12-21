@@ -1,7 +1,8 @@
 'use strict'
 
 const { observedScope } = require('../movement/server-position-verifier')
-const { receipt, dryVolume } = require('./stronghold/stand-receipt')
+const { receipt } = require('./stronghold/stand-receipt')
+const { shoreStand } = require('./shore-stand')
 const { observedDryStand } = require('../movement/water-ledges')
 
 // A previous landing may remain unresolved even after the player has
@@ -12,11 +13,7 @@ async function confirmDeparture (ctx) {
   const scope = observedScope(runtime.mineState?.())
   const secure = feet => observedDryStand(getBlock, feet)
   const safe = feet => !cancelled() && runtime.raw()?.dimension === 'overworld' &&
-    !['moving', 'settling'].includes(runtime.motion?.()?.phase) && dryVolume(feet, secure, getBlock) &&
-    [0, 1].every(offset => {
-      const b = getBlock(Math.floor(feet.x), Math.round(feet.y) + offset, Math.floor(feet.z))
-      return b?.known === true && !b.extra?.length && /^minecraft:(?:air|cave_air|void_air)$/.test(b.name)
-    })
+    !['moving', 'settling'].includes(runtime.motion?.()?.phase) && secure(feet) && shoreStand(getBlock, feet)
   if (!scope || !safe(getFeet())) return false
   const bound = await receipt(ctx, scope, { radius: 0.12, operationId: 'player_departure' })
   return !!bound && bound.valid() && safe(bound.feet)

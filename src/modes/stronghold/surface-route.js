@@ -45,10 +45,12 @@ function surfaceRoute (ctx, goal) {
   // Check for an actual crossing only after the walk has ceased to
   // make headway. The working pose can stop a search, not place a block.
   const clock = ctx.now ?? Date.now
+  const afloat = require('./swim-shore').stalledSwim(ctx, clock)
   let best = Infinity, since = clock(), probeAt = 0, found = false
   const until = surveyed ? () => {
     const feet = ctx.getFeet(), now = clock()
     if (ctx.cancelled() || !finite(feet) || !ctx.shared.dragonSurfaceTrip) return false
+    if (afloat(now, feet)) return true
     const left = flat(feet, goal)
     if (left < best - 8) { best = left; since = now }
     if (left < 90 || now - since < 70000 || now < probeAt) return false

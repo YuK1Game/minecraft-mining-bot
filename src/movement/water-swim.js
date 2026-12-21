@@ -43,7 +43,7 @@ function clear (getBlock, top, a, b) {
   return true
 }
 
-function way (getBlock, feet, { range = RANGE, leg = LEG } = {}) {
+function way (getBlock, feet, { range = RANGE, leg = LEG, acceptShore = null } = {}) {
   const top = surface(getBlock, feet)
   if (top === null) return null
   const sx = Math.floor(feet.x), sz = Math.floor(feet.z)
@@ -55,6 +55,8 @@ function way (getBlock, feet, { range = RANGE, leg = LEG } = {}) {
     for (const [dx, dz] of SIDES) {
       for (const y of [top, top + 1]) {
         if (!stand(getBlock, cell.x + dx, y, cell.z + dz)) continue
+        const shore = { x: cell.x + dx + 0.5, y, z: cell.z + dz + 0.5 }
+        if (acceptShore && !acceptShore(shore)) continue
         const path = []
         for (let at = cell; at; at = parent.get(key(at.x, at.z))) path.unshift(at)
         let pick = path[Math.min(1, path.length - 1)]
@@ -62,7 +64,7 @@ function way (getBlock, feet, { range = RANGE, leg = LEG } = {}) {
           const centre = { x: step.x + 0.5, z: step.z + 0.5 }
           if (Math.hypot(centre.x - feet.x, centre.z - feet.z) <= leg && clear(getBlock, top, feet, centre)) pick = step
         }
-        return { shore: { x: cell.x + dx + 0.5, y, z: cell.z + dz + 0.5 }, cells: path.length, top, leg: { x: pick.x + 0.5, y: top, z: pick.z + 0.5 } }
+        return { shore, cells: path.length, top, leg: { x: pick.x + 0.5, y: top, z: pick.z + 0.5 } }
       }
     }
     for (const [dx, dz] of SIDES) {

@@ -54,7 +54,7 @@ function createDragonStronghold (ctx) {
     ctx.shared.strongholdLastSurfaceTrip = [at?.x, at?.z, p?.x, p?.z].every(Number.isFinite)
       ? [at.x, at.z, Math.round(p.x), Math.round(p.z)].map(n => Math.floor(n / 16)).join(',')
       : null
-    const out = await trip(p, route?.until)
+    const out = await require('./stronghold/swim-shore').withHeading(ctx, p, () => trip(p, route?.until))
     await route?.note(out)
     if (cancelled()) return waiting('要塞への移動を中断しました。')
     if (out?.ended !== 'spent') {
