@@ -185,6 +185,16 @@ test('a swim rechecks danger and scope for every input and returns the controls 
   assert.equal(b.moves.length, 0)
 })
 
+test('the last water leg can reach the frame survey distance without throwing an eye or passing the destination', async () => {
+  const f = scene()
+  f.set({ x: 8.5, y: 62.55, z: 0.5 })
+  const near = f.ctx.memory.stronghold.destination = { x: 34, z: 0 }
+  assert.equal(await swimStep(f.ctx, near, f.scope), true, f.logs.join('\n'))
+  assert.ok(Math.hypot(f.ctx.getFeet().x - near.x, f.ctx.getFeet().z - near.z) <= 20)
+  assert.equal(await swimStep(f.ctx, near, f.scope), false)
+  assert.equal(f.moves.length, 1)
+})
+
 test('the single dry step alongside an ice wall requires a fresh position receipt and rechecks the destination', async () => {
   const { alongBank } = require('../src/modes/shore-stand')
   for (const issue of ['none', 'expired', 'changed', 'threat', 'wet']) {

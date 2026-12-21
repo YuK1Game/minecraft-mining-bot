@@ -69,7 +69,7 @@ function line (get, a, b, top, bank = null) {
 function launch (ctx, goal) {
   const feet = ctx.getFeet(), get = ctx.getBlock
   const here = cell(feet), left = flat(goal, feet)
-  if (left < 64) return null
+  if (left <= 20) return null
   const directions = dir.filter(([dx, dz]) => (goal.x - feet.x) * dx + (goal.z - feet.z) * dz >= 0.35 * left)
   const blocked = blockedEntries.get(ctx.shared)
   let best = null
@@ -223,7 +223,7 @@ async function enterWater (ctx, goal, scope, { beside = false } = {}) {
 
 async function swimStep (ctx, goal, scope) {
   const feet = ctx.getFeet()
-  if (!feet || !goal || !ctx.getBlock || !(flat(feet, goal) > 28)) return false
+  if (!feet || !goal || !ctx.getBlock || !(flat(feet, goal) > 20)) return false
   const top = surface(ctx.getBlock, feet)
   if (top == null) return false
   if (!eligible(ctx, goal, scope, feet)) return skipped(ctx, '体力、空気、周囲の敵か操作の状態を確認します')
@@ -247,7 +247,7 @@ async function swimStep (ctx, goal, scope) {
 // two more fresh surveys of this same stretch.
 async function resumeWater (ctx, goal, scope) {
   const at = ctx.getFeet()
-  if (!at || !ctx.getBlock || !eligible(ctx, goal, scope, at) || flat(at, goal) <= 28) return false
+  if (!at || !ctx.getBlock || !eligible(ctx, goal, scope, at) || flat(at, goal) <= 20) return false
   if (surface(ctx.getBlock, at) == null) {
     const base = cell(at)
     if (!ICE.test(ctx.getBlock(base.x, base.y - 1, base.z)?.name)) return false
