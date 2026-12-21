@@ -126,23 +126,60 @@ async function swimReceipt (ctx, scope, operationId) {
   return null
 }
 
+// A tiny isolated ledge can have a wall directly behind it. If required
+// for alignment, clear only packed ice over a received, retained ice floor.
+async function prepareBackstep (ctx, goal, scope, behind) {
+  const get = ctx.getBlock, p = cell(behind)
+  if (shoreStand(get, behind)) return true
+  const below = get(p.x, p.y - 1, p.z)
+  const cuttable = b => b?.known === true && b.name === 'minecraft:packed_ice' && b.natural !== false &&
+    !b.extra?.length && !b.protected && !b.protectionSource && Number.isInteger(b.runtimeId)
+  if (!ctx.hands.canMine || !ctx.hands.mine || below?.known !== true || !ICE.test(below.name) ||
+      below.boundingBox !== 'block' || below.extra?.length || below.protected || below.protectionSource) return false
+  const cuts = [1, 0].map(h => ({ ...p, y: p.y + h }))
+  const read = q => get(q.x, q.y, q.z)
+  if (!cuts.every(q => air(read(q)) || cuttable(read(q)))) return skipped(ctx, '岸の背後に掘れる氷以外のブロックがあります')
+  for (const q of cuts) {
+    const b = read(q)
+    if (air(b)) continue
+    if (!cuttable(b) || !eligible(ctx, goal, scope, behind)) return false
+    // Ordinary player mining takes a cell. An expectedName without a
+    // dedicated preparation kind would be parsed as a plant clearance.
+    const target = { x: q.x, y: q.y, z: q.z }
+    if (!ctx.hands.canMine(target)) await ctx.hands.pick?.(q)
+    if (!eligible(ctx, goal, scope, behind) || !cuttable(read(q)) || read(q).runtimeId !== b.runtimeId) return false
+    if (!ctx.hands.canMine(target) || !await ctx.hands.mine(target) || !air(read(q))) {
+      return skipped(ctx, '岸の背後を開けられません。' + String(ctx.hands.reason?.(target) ?? ctx.hands.why?.() ?? '').slice(0, 74))
+    }
+  }
+  return shoreStand(get, behind)
+}
+
 async function enterWater (ctx, goal, scope, { beside = false } = {}) {
   if (!eligible(ctx, goal, scope, ctx.getFeet()) || !ctx.hands?.walk) return false
   const path = launch(ctx, goal)
   if (!path || !eligible(ctx, goal, scope, path.target)) return false
   const { start, target } = path, stand = center(start)
-  if (beside && (distance(ctx.getFeet(), stand) > 2 ||
-      [...(ctx.cells?.()?.values() ?? [])].some(p => flat(center(p), goal) < flat(stand, goal) - 5))) return false
+  if (beside) {
+    const cells = ctx.cells?.()
+    if (!cells?.size || distance(ctx.getFeet(), stand) > (cells.size <= 24 ? 12 : 2) ||
+        [...cells.values()].some(p => flat(center(p), goal) < flat(stand, goal) - 5)) return false
+    // A small floe can have an impassable wall behind the only landing.
+    // Recheck the real origin before walking to a different launch cell.
+    if (distance(ctx.getFeet(), stand) > 2 &&
+        !(await receipt(ctx, scope, { radius: 0.14, operationId: 'stronghold_floe' }))?.valid()) return false
+  }
   const there = () => ctx.getFeet() && distance(ctx.getFeet(), stand) < 0.23
   // Against a wall the grid's short centring pulse can fail on ice.
   // Approach along the departure line from one dry cell farther back.
   if (there() && flat(ctx.getFeet(), stand) > 0.18) {
     const behind = point(stand, Math.sign(stand.x - target.x), Math.sign(stand.z - target.z), 1)
-    if (shoreStand(ctx.getBlock, behind) && (await receipt(ctx, scope, { radius: 0.14, operationId: 'stronghold_bank' }))?.valid() &&
-        eligible(ctx, goal, scope, target)) {
+    if (!(await receipt(ctx, scope, { radius: 0.14, operationId: 'stronghold_bank' }))?.valid()) return skipped(ctx, '岸の縁の位置が未確認です')
+    if (eligible(ctx, goal, scope, target) && await prepareBackstep(ctx, goal, scope, behind) &&
+        eligible(ctx, goal, scope, target) && there()) {
       try { await ctx.hands.walk(behind) } catch { return false }
       if (!eligible(ctx, goal, scope, target)) return false
-    }
+    } else return false
   }
   if (!there()) {
     try { await ctx.hands.walk(stand) } catch { return false }
@@ -155,9 +192,8 @@ async function enterWater (ctx, goal, scope, { beside = false } = {}) {
   if (!there() || !shoreStand(ctx.getBlock, stand) || !eligible(ctx, goal, scope, target)) return skipped(ctx, `岸の出発地点 ${start.x},${start.y},${start.z} に立てません`)
   const confirmed = await receipt(ctx, scope, { radius: 0.14, operationId: 'stronghold_water_entry' })
   if (!confirmed || !confirmed.valid() || !there()) return skipped(ctx, '岸での現在位置未確認')
-  ctx.log?.(`要塞遠征: 氷の岸 (${start.x}, ${start.y}, ${start.z}) から受信済みの水面を泳ぎます。`)
   const moved = await leg(ctx, goal, scope, target, start.y - 1, start)
-  if (!moved && !ctx.cancelled()) skipped(ctx, String(ctx.runtime.motion()?.reason ?? '水面への進入を確認できません').slice(0, 100))
+  if (moved) ctx.log?.(`要塞遠征: 氷の岸 (${start.x}, ${start.y}, ${start.z}) から水面に出たことを確認しました。`)
   return moved
 }
 

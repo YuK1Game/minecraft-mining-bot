@@ -48,4 +48,46 @@ function shortGap (check, at, seen) {
   return apart > 0.3 && apart < 1
 }
 
-module.exports = { shoreStand, shortGap, shoreProbe }
+// At an ice wall the measured player can be flush against the solid
+// face. The position bound overlaps the wall and cannot attest arrival.
+// Only a dry adjacent step is offered, never an exit based on that bound.
+function bankStep (get, feet) {
+  if (!feet || ![feet.x, feet.y, feet.z].every(Number.isFinite) || Math.abs(feet.y - Math.round(feet.y)) > 0.015) return null
+  const y = Math.round(feet.y), cx = Math.floor(feet.x), cz = Math.floor(feet.z)
+  if (!shoreStand(get, { x: cx + 0.5, y, z: cz + 0.5 })) return null
+  let wall = false
+  for (let x = Math.floor(feet.x - 0.43); x <= Math.floor(feet.x + 0.43); x++) {
+    for (let z = Math.floor(feet.z - 0.43); z <= Math.floor(feet.z + 0.43); z++) {
+      if (shoreStand(get, { x: x + 0.5, y, z: z + 0.5 })) continue
+      const column = [-1, 0, 1].map(dy => get(x, y + dy, z))
+      if (!column.every((b, i) => b?.known === true && !b.extra?.length &&
+          (b.boundingBox === 'block' && FIRM.test(b.name) || i === 2 && b.boundingBox === 'empty' && BODY.test(b.name)))) return null
+      wall = true
+    }
+  }
+  if (!wall) return null
+  const distance = p => Math.hypot(feet.x - p.x, feet.z - p.z)
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: cx + dx + 0.5, y, z: cz + dz + 0.5 }))
+    .filter(p => distance(p) <= 1.2 && shoreStand(get, p)).sort((a, b) => distance(a) - distance(b))[0] ?? null
+}
+
+async function alongBank ({ getBlock, at, getPosition, prove, start, current, sameLife, moving, blocked, now, sleep }) {
+  const target = bankStep(getBlock, at)
+  if (!target || blocked() || !current()) return false
+  const begin = now()
+  const proof = await prove(at, { radius: 0.12, current })
+  const here = getPosition()
+  if (!current() || blocked() || !here || !proof?.feet || proof.serverConfirmed !== true ||
+      proof.kind !== 'server_position_volume' || proof.radius !== 0.12 || !Number.isFinite(proof.receivedAt) ||
+      proof.receivedAt < begin || proof.receivedAt > now() || now() - proof.receivedAt > 1500 ||
+      !(Math.hypot(at.x - proof.feet.x, at.y - proof.feet.y, at.z - proof.feet.z) <= 0.01) ||
+      !(Math.hypot(at.x - here.x, at.y - here.y, at.z - here.z) <= 0.015) ||
+      !bankStep(getBlock, here) || !shoreStand(getBlock, target)) return false
+  await start(target, { allowWater: false, exactGoal: true, sprint: false, maxDistance: 2, maxTicks: 40,
+    beforeInput: frame => sameLife() && !blocked() && frame.predictedState?.onGround === true &&
+      !frame.predictedState.isInWater && !frame.predictedState.isInLava && shoreStand(getBlock, target) })
+  for (let n = 0; n < 30 && sameLife() && moving(); n++) await sleep(100)
+  return sameLife() && !moving()
+}
+
+module.exports = { shoreStand, shortGap, shoreProbe, alongBank }

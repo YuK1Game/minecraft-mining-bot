@@ -62,6 +62,8 @@ function scene () {
 
 test('a stalled island trip takes a physics-checked step from ice onto known surface water and continues beyond the starting bank', async () => {
   const f = scene()
+  f.set({ x: -2.5, y: 63, z: 0.5 })
+  f.ctx.hands.walk = async p => { f.set(p); return true }
   const dragon = createDragonStronghold(f.ctx)
   await dragon.step(f.ctx.memory)
   assert.equal(f.moves.length, 1, f.logs.join('\n'))
@@ -72,6 +74,19 @@ test('a stalled island trip takes a physics-checked step from ice onto known sur
   assert.equal(f.ctx.memory.stronghold.surface, undefined)
   assert.equal(f.ctx.memory.stronghold.portal, undefined)
   assert.deepEqual(f.ctx.memory.stronghold.destination, goal)
+})
+
+test('the shore shortcut leaves a viable forward land route and an unverified small floe to ordinary travel', async () => {
+  for (const issue of ['land', 'stale']) {
+    const f = scene()
+    f.set({ x: -2.5, y: 63, z: 0.5 })
+    if (issue === 'stale') f.ctx.runtime.mineConfirmPosition = async () => null
+    if (issue === 'land') f.ctx.cells = () => new Map([['start', { x: 0, y: 63, z: 0 }], ['land', { x: 11, y: 64, z: 1 }]])
+    let calls = 0
+    f.ctx.hands.walk = async () => { calls++; return true }
+    assert.equal(await enterWater(f.ctx, goal, f.scope, { beside: true }), false)
+    assert.equal(calls, 0)
+  }
 })
 
 test('do not enter unobserved water or take a shortcut past a missing movement or position confirmation', async () => {
@@ -103,6 +118,32 @@ test('a player at the ice wall can realign from behind the entry cell before sta
   assert.equal(f.moves.length, 1)
 })
 
+test('an ice corner can open a two-cell recess behind the entry, without breaking the floor, melting ice or protected blocks', async () => {
+  for (const issue of ['ok', 'melts', 'protected', 'unknown', 'noReceipt']) {
+    const f = scene(), removed = []
+    f.set({ x: 0.7, y: 63, z: 0.45 })
+    for (const y of [63, 64]) f.edits.set(id(-1, y, 0), { ...f.block(issue === 'melts' ? 'ice' : 'packed_ice'),
+      runtimeId: 3, protected: issue === 'protected', known: issue !== 'unknown' })
+    f.ctx.hands.walk = async p => { f.set(p); return true }
+    const { createMining } = require('../src/actions/mining')
+    const mining = createMining({
+      getState: () => ({ ...f.raw, gameMode: 'survival', position: f.ctx.where(), inventory: { known: true, items: [] },
+        selectedSlot: 1, heldItem: { name: 'minecraft:stone_pickaxe' } }),
+      world: { getBlock: f.ctx.getBlock },
+      getInput: () => ({ stats: () => ({ running: false }), lookAt () {}, start () {}, stop () {}, sendAction () {} })
+    })
+    f.ctx.hands.canMine = p => mining.preview([p]).ready
+    f.ctx.hands.mine = async p => {
+      removed.push(id(p.x, p.y, p.z))
+      if (issue !== 'noReceipt') f.edits.set(id(p.x, p.y, p.z), f.block('air'))
+      return true
+    }
+    assert.equal(await enterWater(f.ctx, goal, f.scope), issue === 'ok', issue)
+    assert.equal(f.moves.length, issue === 'ok' ? 1 : 0)
+    assert.deepEqual(removed, issue === 'ok' ? ['-1,64,0', '-1,63,0'] : issue === 'noReceipt' ? ['-1,64,0'] : [])
+  }
+})
+
 test('a swim rechecks danger and scope for every input and returns the controls to the normal exit near a forward landing', async () => {
   const f = scene()
   f.set({ x: 7.5, y: 62.55, z: 0.5 })
@@ -118,4 +159,31 @@ test('a swim rechecks danger and scope for every input and returns the controls 
   b.edits.set(id(10, 62, 0), b.block('ice'))
   assert.equal(await swimStep(b.ctx, goal, b.scope), false)
   assert.equal(b.moves.length, 0)
+})
+
+test('the single dry step alongside an ice wall requires a fresh position receipt and rechecks the destination', async () => {
+  const { alongBank } = require('../src/modes/shore-stand')
+  for (const issue of ['none', 'expired', 'changed', 'threat', 'wet']) {
+    let x = 0.70, starts = 0, drowned = false
+    const position = () => ({ x, y: 63, z: 0.20 })
+    const block = name => ({ name: 'minecraft:' + name, known: true, boundingBox: name === 'air' ? 'empty' : 'block' })
+    const getBlock = (a, y, b) => a > 0 || y < 63 ? block('packed_ice') : drowned && b < 0 ? block('water') : block('air')
+    const out = await alongBank({
+      at: position(), getPosition: position, getBlock, current: () => true, sameLife: () => true,
+      moving: () => false, now: () => 10000, blocked: () => issue === 'threat',
+      prove: async (feet, { radius }) => {
+        if (issue === 'changed') x -= 0.2
+        if (issue === 'wet') drowned = true
+        return { feet, radius, serverConfirmed: true, kind: 'server_position_volume', receivedAt: issue === 'expired' ? 2000 : 10000 }
+      },
+      start: async (at, options) => {
+        starts++
+        assert.equal(options.allowWater, false)
+        assert.equal(options.beforeInput({ predictedState: { onGround: true, isInWater: true } }), false)
+        assert.deepEqual(at, { x: 0.5, y: 63, z: -0.5 })
+      }
+    })
+    assert.equal(starts, issue === 'none' ? 1 : 0)
+    assert.equal(out, issue === 'none')
+  }
 })
