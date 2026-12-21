@@ -381,15 +381,17 @@ async function provisionFood (ctx, wanted = 32) {
       : index % 3 === 2 ? { x: origin.x + 3, z: origin.z + 9 } : spiralPoint(origin, index - Math.floor(index / 3))
     // The search trip ends as soon as a fresh food source comes into view (dragon-trip.js).
     let found = null
-    await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until: () => {
+    const until = () => {
       const seen = forage.preview({ stockpile: true, excludeRuntimeIds: reach.missedIds() })
       if (seen.ready !== true || reach.missed(seen.target?.runtimeId)) return false
       if (Number.isFinite(seen.distance) && seen.distance > SEARCH_STOP_M) return false
       found = seen
       return true
-    } })
+    }
+    const ahead = wanted === 32 && !raw && !bread && await require('./stronghold/road-supply').searchAhead(ctx, 'food', until)
+    if (!ahead && !ctx.cancelled()) await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until })
     if (found) ctx.log?.(`プレイヤーモード: 食料源 ${name(found.target)}#${found.target?.runtimeId} が見えたため探す移動をやめました（${Math.round(found.distance ?? 0)}m）`)
-    if (!ctx.cancelled()) {
+    if (!ahead && !ctx.cancelled()) {
       if (road) state.roadFoodSearch = ((state.roadFoodSearch ?? 0) + 1) % 6
       else state.foodSearch = index + 1
     }

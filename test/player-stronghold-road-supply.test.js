@@ -84,3 +84,23 @@ test('after a blocked search the next heading changes sides while still drawing 
   assert.ok(next[1].z > 0 && next[2].z < 0 && next[3].z > 0 && next[4].z < 0)
   assert.ok(next.every(p => Math.hypot(s.destination.x - p.x, s.destination.z - p.z) < 2000))
 })
+
+test('with a meal supply, a fruitless food search also leads away from home on the stronghold heading', async () => {
+  const w = road()
+  w.move(38)
+  const { ctx, bag, trips } = w
+  bag.items.find(i => i.name === 'minecraft:cooked_cod').count = 12
+  ctx.shared.playerFishing = { restUntil: 250000 }
+  ctx.now = () => 100000
+  ctx.operations.perception = { entities: () => [] }
+  ctx.operations.foraging = { preview: () => ({ ready: false, code: 'NO_KNOWN_FOOD_SOURCE' }) }
+  const out = await require('../src/modes/dragon-early-food').provisionFood(ctx, 32)
+  assert.equal(out.done, false)
+  assert.equal(trips.length, 1)
+  assert.ok(trips[0].destination.x > 145 && Math.abs(trips[0].destination.z) <= 1)
+  assert.equal(trips[0].options.until(), false)
+  ctx.operations.foraging.preview = () => ({ ready: true, target: { runtimeId: 123 }, distance: 3 })
+  assert.equal(trips[0].options.until(), true)
+  bag.items.find(i => i.name === 'minecraft:cooked_cod').count = 7
+  assert.equal(searchLeg(ctx, 'food'), null)
+})
