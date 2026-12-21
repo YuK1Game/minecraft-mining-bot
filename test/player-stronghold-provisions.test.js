@@ -65,6 +65,22 @@ test('a failed optional top-up is bounded and never spends the last eye, sets a 
   assert.equal(f.ctx.memory.stronghold.prepared, undefined)
 })
 
+test('a mushroom island has no tree, wooden planks or furnace fuel in its giant mushroom stems', async () => {
+  const f = camp()
+  const get = f.ctx.getBlock
+  f.items[4].count = 0
+  f.ctx.getBlock = (x, y, z) => x === 1202 && z === 500 && y >= 64 && y < 71
+    ? { known: true, name: 'minecraft:mushroom_stem', boundingBox: 'block' } : get(x, y, z)
+  const { inView } = require('../src/modes/dragon-supply-gather')
+  const { matches } = require('../src/modes/dragon-supply-kit')
+  assert.deepEqual(inView(f.ctx, 'log'), [])
+  for (const n of ['oak_log', 'crimson_stem', 'warped_stem', 'mushroom_stem', 'pumpkin_stem']) {
+    assert.equal(matches('log', { name: 'minecraft:' + n, count: 1 }), !['mushroom_stem', 'pumpkin_stem'].includes(n))
+  }
+  await f.step()
+  assert.deepEqual(f.calls, [f.ctx.memory.stronghold.destination])
+})
+
 test('on the actual supply path the local furnace must return five cooked fish to raise eleven to sixteen', async () => {
   for (const credit of [true, false]) {
     const f = camp()

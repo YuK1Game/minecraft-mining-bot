@@ -36,7 +36,7 @@ const SOURCES = {
   coal: /^(?:deepslate_)?coal_ore$/, redstone: /^(?:lit_)?(?:deepslate_)?(?:lit_)?redstone_ore$/,
   diamond: /^(?:deepslate_)?diamond_ore$/, cobblestone: /^stone$/, sand: /^(?:red_)?sand$/,
   flint: /^gravel$/, obsidian: /^obsidian$/, soul_sand: /^soul_sand$/, nether_wart: /^nether_wart$/,
-  log: /^(?!stripped_)[a-z_]+_(?:log|stem)$/, string: /^web$/
+  log: require('./wood-names').TRUNK, string: /^web$/
 }
 // A block buried on every side is not a candidate: the dig needs a face in sight. Only stone had this check; a layer
 // of gravel under the dirt north of the house (47 blocks, none with a face in sight) was tried 80 times in twelve

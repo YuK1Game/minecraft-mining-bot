@@ -23,8 +23,7 @@ function cookFuel (items = [], amount = 1) {
 // Asked before the walk to the furnace. Live 2026-11-19 09:46-10:10 JST: raw meat 6, no coal, no wood. The food
 // step walked into the house, found no fuel at the furnace and asked for coal; the coal step left the house; the
 // next decision was the cook again, which walked back in. 13 rounds in 25 minutes, nothing cooked, no coal mined.
-const LOG = /^minecraft:(?!stripped_)[a-z_]+_(?:log|stem)$/
-const HELD_LOG = /_(?:log|stem)$/
+const { TRUNK: LOG, LOG: HELD_LOG } = require('./wood-names')
 const HELD_PLANKS = /_planks$/
 function fuelWanted (items, amount, ctx) {
   if (cookFuel(items, amount)) return null

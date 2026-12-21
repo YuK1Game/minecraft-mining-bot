@@ -13,7 +13,7 @@ const NEAR_M = 1.2
 
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const logsHeld = ctx => {
-  try { return (ctx.runtime.inventory()?.items ?? []).filter(i => /_(?:log|stem|wood|hyphae)$/.test(i?.name ?? '') && i.count > 0).reduce((n, i) => n + i.count, 0) } catch { return 0 }
+  try { return (ctx.runtime.inventory()?.items ?? []).filter(i => LOG_ITEM.test(i?.name ?? '') && i.count > 0).reduce((n, i) => n + i.count, 0) } catch { return 0 }
 }
 // Measured flat (logs fall off the crown and roll: 3-8 m from the foot, a few cells lower, live 22:57-22:59 JST).
 function dropsNear (ctx, foot, range = RANGE, rise = 8) {
@@ -53,7 +53,7 @@ async function pickTreeDrops (ctx, tree) {
 // 3-8 m off while the Bot asked 「log 0/1」 and went to the next tree (live 2026-12-10 22:57-22:59 JST). A drop whose item
 // is not named (its kind not received) counts too. Each drop is gone to once (shared.looseDropsTried).
 const LOOSE_M = 16, LOOSE_MAX = 4
-const LOG_ITEM = /_(?:log|stem|wood|hyphae)$/
+const { WOOD: LOG_ITEM } = require('./wood-names')
 async function pickLooseLogs (ctx) {
   const feet = ctx.getFeet?.()
   if (!feet || ctx.cancelled?.() || typeof ctx.hands?.walk !== 'function') return false

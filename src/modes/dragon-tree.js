@@ -40,7 +40,7 @@ const MAX = 128, TALL = 24, WIDE = 12, FAR_M = 48, REACH_UP = 6, TRIES_A_STEP = 
 // 2-2.5 s each, two a log (live 2026-12-05 05:37-05:39 JST: 「掘る・積む道もありません（NO_BUILD_ROUTE・調べたマス
 // 23745）」 8 times while one tree was cut).
 const BURROW_LIMITS = Object.freeze({ pad: 3, rise: 4, maxNodes: 1500, maxMs: 300 })
-const LOG = /^(?:minecraft:)?(?!stripped_)[a-z_]+_(?:log|stem)$/
+const { TRUNK: LOG } = require('./wood-names')
 const WORKING = { phase: 'working', reason: '伐り始めた木を最後まで伐っています。' }
 const key = p => `${p.x},${p.y},${p.z}`
 const ACCESS_SIDES = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0, 1, 0]]

@@ -41,7 +41,7 @@ function matches (name, item) {
   if (name === 'raw_food') return RAW_FOOD.test(item.name)
   if (name === 'bed') return /^(?:minecraft:)(?:bed|[a-z_]+_bed)$/.test(item.name)
   if (name === 'planks') return /_planks$/.test(item.name)
-  if (name === 'log') return /_(?:log|stem)$/.test(item.name)
+  if (name === 'log') return require('./wood-names').LOG.test(item.name)
   return item.name === full(name)
 }
 const count = (name, items) => items.filter(row => matches(name, row)).reduce((sum, row) => sum + row.count, 0)
