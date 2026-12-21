@@ -99,6 +99,9 @@ function targetList (targets) {
     } else if (position.accessPreparation === 'house_door') {
       if (typeof position.expectedName !== 'string' || !/^minecraft:[a-z_]+_door$/.test(position.expectedName) || /iron/.test(position.expectedName)) throw new Error('House door mining needs the expected wooden door')
       Object.assign(target, { accessPreparation: 'house_door', expectedName: position.expectedName })
+    } else if (position.accessPreparation === 'travel_snow') {
+      if (position.expectedName !== 'minecraft:snow' || !Number.isSafeInteger(position.expectedRuntimeId)) throw Error('通路をふさぐ雪ブロックの受信が必要です。')
+      Object.assign(target, { accessPreparation: 'travel_snow', expectedName: position.expectedName, expectedRuntimeId: position.expectedRuntimeId })
     } else if (position.accessPreparation === 'stronghold_access') {
       if (!STRONGHOLD.has(position.expectedName) || !Number.isSafeInteger(position.expectedRuntimeId)) throw Error('受信した要塞の石レンガまたはスポナーが必要です。')
       Object.assign(target, { accessPreparation: 'stronghold_access', expectedName: position.expectedName, expectedRuntimeId: position.expectedRuntimeId })
@@ -423,7 +426,13 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     const levelling = (levelRule?.kind === 'dig' || levelRule && (plotTree || name === 'torch' || ownTable)) && block.name === target.expectedName && block.protected !== true && !block.protectionSource && !isProtected(target, state, block)
     if (target.accessPreparation === 'site_levelling' && !levelling) throw new Error(`整地では掘らないブロックです: ${name}（${levelRule?.kind === 'dig' || plotTree || name === 'torch' || ownTable ? '保護されているか、受信した種類が変わりました' : levelRule?.reason ?? '不明'}）`)
     if (levelling && levelRule.needs === 'pickaxe' && pickTier(state) < levelRule.tier) throw new Error(`適切なツルハシの装備を確認できません: ${name}`)
-    if (!farmHarvest && !endTarget && !quarry && !obsidianMine && !levelling && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel && !mineFloor) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
+    // A path can clear snow without collecting snowballs. The quarry
+    // harvest rule still requires the shovel and its ordinary drop proof.
+    const snowCut = target.accessPreparation === 'travel_snow'
+    if (snowCut && (state.dimension !== 'overworld' || block.name !== target.expectedName || block.runtimeId !== target.expectedRuntimeId ||
+        block.boundingBox !== 'block' || block.extra?.length || block.natural === false || block.protected || block.protectionSource ||
+        isProtected(target, state, block))) throw Error('通路の雪ブロックが変わったか、保護されています。')
+    if (!snowCut && !farmHarvest && !endTarget && !quarry && !obsidianMine && !levelling && !ingredient && !stronghold && !HAND.has(name) && !PICK.has(name) && !ownedBed && !ownedShulker && !ownedStation && !ownedTemporary && !logAllowed && !leafDown && !leafTree && !houseDoor && !houseSand && !mineGravel && !mineFloor) throw new Error(`このブロックは自動採掘の対象外です: ${name}`)
     if (clearance && (block.name !== 'minecraft:stone' || block.runtimeId !== target.expectedRuntimeId || block.protected === true || block.protectionSource || block.natural === false || isProtected(target, state, block))) throw new Error('Stone clearance target changed or is protected')
     const handDig = target.accessPreparation === 'hand_dig'
     if (handDig && !HAND_ROCK.has(name)) throw new Error(`素手で掘るのは普通の石だけです: ${name}`)

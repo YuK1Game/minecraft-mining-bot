@@ -101,10 +101,13 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
     for (const at of cells) {
       if (aborted()) return false
       if (isAir(at)) continue
-      const tool = ports.canMine(at) || (await ports.pick?.(at) && ports.canMine(at))
+      const seen = block(at.x, at.y, at.z)
+      const cut = seen?.known && seen.name === 'minecraft:snow' && Number.isSafeInteger(seen.runtimeId)
+        ? { ...at, accessPreparation: 'travel_snow', expectedName: seen.name, expectedRuntimeId: seen.runtimeId } : at
+      const tool = ports.canMine(cut) || (cut === at && await ports.pick?.(at) && ports.canMine(at))
       if (aborted()) return false
-      if (!tool && !ports.canDig?.(at)) { why = ports.reason?.(at) ?? 'CANNOT_MINE'; refuse(at, why); return false }
-      if (!await (tool ? ports.mine(at) : ports.dig(at))) { why = ports.why?.() ?? 'MINE_FAILED'; refuse(at, why); return false }
+      if (!tool && (cut !== at || !ports.canDig?.(at))) { why = ports.reason?.(cut) ?? 'CANNOT_MINE'; refuse(at, why); return false }
+      if (!await (tool ? ports.mine(cut) : ports.dig(at))) { why = ports.why?.() ?? 'MINE_FAILED'; refuse(at, why); return false }
       mined++
     }
     return true
