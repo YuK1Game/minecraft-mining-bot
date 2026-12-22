@@ -37,6 +37,52 @@ function bank (issue) {
   return { water, ctx, ground, wet, stats: () => ({ checks, starts }), age: () => { time += 2000 } }
 }
 
+test('the narrow shore receipt can resolve a sub-metre gap over dry supported sand with received leaf litter', async () => {
+  const f = bank('safe')
+  assert.equal(f.water.needed(), true)
+  assert.equal((await f.water.exit()).ok, true)
+  assert.deepEqual(f.stats(), { checks: 1, starts: 0 })
+  assert.equal(f.water.needed(), false)
+  f.age()
+  assert.equal(f.water.needed(), true)
+})
+
+test('a wet edge, missing support or a conflicting response cannot authorize the bank', async () => {
+  for (const issue of ['gap', 'floating', 'solid', 'waterlogged', 'rejected', 'changed', 'conflict', 'edge', 'wide']) {
+    const f = bank(issue)
+    if (issue === 'edge') f.ground.z += 0.29
+    if (issue === 'wide') f.wet.z += 1
+    assert.notEqual((await f.water.exit()).ok, true, issue)
+    assert.equal(f.water.needed(), true, issue)
+  }
+})
+
+test('the complete confirmed footprint may be centred slightly inland only if it still contains the unchanged working position', async () => {
+  const f = bank('safe')
+  f.ground.z = 12584.63
+  f.wet.z = 12585.1
+  const { shoreStand, shoreProbe } = require('../src/modes/shore-stand')
+  assert.equal(shoreStand(f.ctx.getBlock, f.ground), false)
+  const at = shoreProbe(f.ctx.getBlock, f.ground)
+  assert.ok(at.z < f.ground.z && f.ground.z - at.z < 0.12)
+  assert.equal(shoreStand(f.ctx.getBlock, at), true)
+  assert.equal((await f.water.exit()).ok, true)
+  assert.deepEqual(f.stats(), { checks: 1, starts: 0 })
+  f.ground.x += 0.1
+  assert.equal(f.water.needed(), true)
+})
+
+test('three inconclusive checks at one bank do not consume the checks for a newly reached bank', async () => {
+  const f = bank('safe')
+  f.ground.x -= 3
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await f.water.exit()).ok, false)
+    for (let tick = 0; tick < 6; tick++) f.age()
+  }
+  f.ground.x += 3
+  assert.equal((await f.water.exit()).ok, true)
+})
+
 test('the same support is required when a pending departure rechecks two dry positions', async () => {
   for (const issue of ['safe', 'gap', 'floating', 'solid', 'waterlogged', 'rejected', 'changed']) {
     assert.equal(await confirmDeparture(bank(issue).ctx), issue === 'safe', issue)
@@ -56,4 +102,68 @@ test('a short gap selects only a new query, whose whole footprint must remain ov
   assert.ok(query && Math.abs(query.z - close.z) <= 0.1)
   assert.equal(shoreStand(ctx.getBlock, query), true)
   assert.equal(shoreProbe(ctx.getBlock, { ...ground, z: ground.z + 0.29 }), null)
+})
+
+test('a narrow confirmed footprint against an ice wall can step along the dry bank and must prove the new stand', async () => {
+  for (const issue of ['none', 'rejected', 'unsafe', 'unknown', 'noMove', 'threat']) {
+    let now = 1000, proofCount = 0, moves = 0
+    const feet = { x: 14.70, y: 63, z: 82.20 }, last = { x: 14.42, y: 63.09, z: 83.29 }
+    const getBlock = (x, y, z) => {
+      if (issue === 'unknown' && x === 15) return { known: false }
+      const wall = x >= 15 && (z !== 81 || y < 64)
+      const wet = z >= 83 || x < 14 || (issue === 'unsafe' && z < 82)
+      const kind = wall ? 'packed_ice' : y >= 63 ? 'air' : wet ? 'water' : 'packed_ice'
+      return { known: true, name: 'minecraft:' + kind, boundingBox: kind === 'packed_ice' ? 'block' : 'empty' }
+    }
+    const water = createPlayerWater({
+      getMode: () => 'player', shared: { playerWanted: true }, agent: {}, scope: () => 'life',
+      getBlock, getPosition: () => ({ ...feet }), getConfirmedPosition: () => last, getConfirmedStamp: () => 'stamp',
+      moving: () => false, blocked: () => issue === 'threat', now: () => now, sleep: async ms => { now += ms },
+      reconcileExitOrigin: async () => ({ checked: true, workingOk: true, receivedOk: false }),
+      proveDryExit: async (p, { radius }) => {
+        proofCount++
+        return { serverConfirmed: issue !== 'rejected', feet: p, radius, kind: 'server_position_volume', receivedAt: now }
+      },
+      start: async (p, options) => {
+        moves++
+        assert.equal(options.allowWater, false)
+        assert.equal(p.x, 14.5)
+        assert.equal(p.y, 63)
+        assert.ok(p.z <= 82.5)
+        if (issue !== 'noMove') Object.assign(feet, p)
+      }
+    })
+    const out = await water.exit()
+    assert.equal(out.ok, issue === 'none', issue)
+    assert.equal(moves, ['none', 'noMove'].includes(issue) ? 1 : 0, issue)
+    if (out.ok) assert.ok(proofCount >= 2)
+  }
+})
+
+test('at the mushroom island rim a received dry step inland is separate from the later landing proof', async () => {
+  const { ctx, ground, wet } = bank('safe')
+  const { shoreStand } = require('../src/modes/shore-stand')
+  Object.assign(ground, { x: 17877.3, y: 63, z: 14454.49 })
+  Object.assign(wet, { x: 17877.47, y: 63.11, z: 14453.72 })
+  const probes = [], steps = []
+  const read = (x, y, z) => {
+    const name = y >= 63 ? 'air' : x >= 17877 && z >= 14454 ? 'mycelium' : 'water'
+    return { known: true, name: 'minecraft:' + name, boundingBox: name === 'mycelium' ? 'block' : 'empty', extra: [] }
+  }
+  const water = createPlayerWater({
+    getMode: () => 'player', shared: { playerWanted: true }, agent: {}, scope: () => 'life',
+    getBlock: read, getPosition: ctx.getFeet, getConfirmedPosition: () => wet, getConfirmedStamp: () => 'p',
+    now: () => 1000, moving: () => false, sleep: async () => {}, reconcileExitOrigin: async () => ({ checked: false }),
+    proveDryExit: async (p, { radius }) => {
+      probes.push({ ...p })
+      return { serverConfirmed: true, feet: { ...p }, receivedAt: 1000, radius, kind: 'server_position_volume' }
+    },
+    start: async p => { steps.push({ ...p }); Object.assign(ground, p) }
+  })
+  assert.equal(shoreStand(read, ground), false, 'the original footprint includes water')
+  assert.equal((await water.exit()).ok, true)
+  assert.equal(steps.length, 1)
+  assert.equal(probes.length, 2)
+  assert.equal(shoreStand(read, probes[1]), true)
+  assert.equal(water.needed(), false)
 })

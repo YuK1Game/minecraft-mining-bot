@@ -335,6 +335,20 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
       return seen?.phase === 'spawned' && !seen.dead && !seen.spawnPending && seen.positionSource !== 'client_prediction' && p
         ? { x: p.x, y: p.y - 1.62, z: p.z } : null
     },
+    scope: () => lifeKey(),
+    getConfirmedStamp: () => runtime.mineState?.()?.rawServerPositionUpdatedAt ?? null,
+    proveDryExit: async (at, { radius, current }) => {
+      if (!current()) return null
+      const { observedScope } = require('../movement/server-position-verifier')
+      const value = observedScope(runtime.mineState())
+      if (!value) return null
+      const proof = await runtime.mineConfirmPosition(at, { radius, operationId: 'player_water_dry_shore' })
+      return current() && observedScope(runtime.mineState()) === value && proof?.scope === value ? proof : null
+    },
+    reconcileExitOrigin: current => require('./house/crossing-origin').reconcileCrossingOrigin({
+      mineState: runtime.mineState, mineConfirmPosition: (at, options) => current() ? runtime.mineConfirmPosition(at, options) : null,
+      discardPrediction: reason => current() ? runtime.discardPrediction(reason) : false
+    }, { log }),
     getBreath: () => runtime.raw()?.breath ?? null, owner, stopWork: () => { if (!expedition?.owns()) return false; cancelExpedition(); return true },
     agent: { objective: OBJECTIVE, start: options => agent.start(options), stop: reason => agent.stop(reason), settled: idle },
     start: (target, options) => operations.movement.start(target, options), moving: () => ['moving', 'settling'].includes(runtime.motion()?.phase),

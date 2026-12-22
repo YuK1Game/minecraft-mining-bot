@@ -52,7 +52,8 @@ function openColumnBeside (getBlock, feet) {
   return found[0] ? { x: found[0].x, y: found[0].y, z: found[0].z } : null
 }
 
-function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedPosition = null, getBlock, start, moving, getBreath = () => null, owner = null, stopWork = () => {}, scope = () => null, why = () => null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedPosition = null, getConfirmedStamp = () => null, reconcileExitOrigin = null, proveDryExit = null, getBlock, start, moving, getBreath = () => null, owner = null, stopWork = () => {}, scope = () => null, why = () => null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  let shoreRetryAt = -Infinity, shoreChecks = null, unconfirmedLedge = null, shoreCheckRunning = false, shoreProof = null
   let busy = false, airAt = -Infinity, waitUntil = 0, since = null, anchor = null, said = -Infinity, lastExitFail = null
   const tracker = createSupplyOutcomeTracker({ taskId: 'water', shared, scope, now })
   const R = tracker.result
@@ -156,7 +157,19 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedP
     return { ok: false, reason: 'SWIM_LIMIT' }
   }
 
+  const proofRadius = 0.12, proofLifeMs = 1500
+  const { shoreStand, shortGap, shoreProbe } = require('./shore-stand')
+  const dryProofVolume = p => shoreStand(getBlock, p)
+  const validShoreProof = () => {
+    const work = getPosition()
+    return shoreProof !== null && shoreProof.life === scope() && shoreProof.rawStamp === getConfirmedStamp() &&
+      now() >= shoreProof.at && now() - shoreProof.at <= proofLifeMs && finite(work) &&
+      Math.hypot(work.x - shoreProof.working.x, work.y - shoreProof.working.y, work.z - shoreProof.working.z) <= 0.025 &&
+      Math.hypot(work.x - shoreProof.feet.x, work.y - shoreProof.feet.y, work.z - shoreProof.feet.z) <= proofRadius &&
+      dryProofVolume(shoreProof.feet)
+  }
   const confirmedDry = () => {
+    if (validShoreProof()) return true
     const working = getPosition()
     if (typeof getConfirmedPosition !== 'function') return !wet(getBlock, working)
     const received = getConfirmedPosition()
@@ -170,7 +183,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedP
       if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
       if (confirmedDry()) {
         log('プレイヤーモード: 水から上がりました')
-        since = null; anchor = null; lastExitFail = null
+        since = null; anchor = null; lastExitFail = null; unconfirmedLedge = null; shoreChecks = null
         return { ok: true }
       }
       if (wet(getBlock, getPosition())) break
@@ -179,12 +192,65 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedP
     return { ok: false, reason: 'DRY_POSITION_UNCONFIRMED' }
   }
   async function exit (aborted = () => false, { urgent = false, besideTried = false } = {}) {
-    const feet = getPosition()
+    let feet = getPosition()
     if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
     if (!wet(getBlock, feet)) {
-      if (!confirmedDry()) return finishExit(aborted)
-      lastExitFail = null
-      return { ok: false, reason: 'NOT_IN_WATER' }
+      if (confirmedDry()) {
+        lastExitFail = null; unconfirmedLedge = null; shoreChecks = null
+        return { ok: false, reason: 'NOT_IN_WATER' }
+      }
+      const hold = await finishExit(aborted)
+      if (hold.reason !== 'DRY_POSITION_UNCONFIRMED' || typeof reconcileExitOrigin !== 'function') return hold
+      const before = scope()
+      const current = () => before != null && before === scope() && !aborted() && live() && !moving() &&
+        !wet(getBlock, getPosition()) && wet(getBlock, getConfirmedPosition?.())
+      // A predicted bank does not release the trip. Ask only once per retry window,
+      // and only while the received position still indicates a wet cell.
+      if (shoreCheckRunning || !current() || now() - shoreRetryAt < EXIT_RETRY_MS) return hold
+      const seen = getConfirmedPosition()
+      const bank = getPosition()
+      if (!finite(bank)) return hold
+      const cell = [before, Math.floor(seen.x), Math.floor(seen.y), Math.floor(seen.z),
+        Math.floor(bank.x), Math.floor(bank.y), Math.floor(bank.z)].join(':')
+      if (shoreChecks?.cell !== cell) shoreChecks = { cell, count: 0 }
+      if (shoreChecks.count >= 3) return hold
+      shoreChecks.count++
+      shoreCheckRunning = true; shoreRetryAt = now()
+      try {
+        const checked = await reconcileExitOrigin(current)
+        let at = getPosition()
+        const stamp = getConfirmedStamp()
+        const mayProbe = checked?.workingOk === true && checked?.receivedOk === false || shortGap(checked, at, seen)
+        const eligible = mayProbe && typeof proveDryExit === 'function' && stamp != null && current()
+        let query = eligible ? shoreProbe(getBlock, at) : null
+        if (!query && eligible && !urgent) {
+          const sameLife = () => before === scope() && !aborted() && live()
+          const moved = await require('./shore-stand').alongBank({ getBlock, getPosition, at: { ...at }, start, moving, blocked,
+            prove: proveDryExit, sameLife, current: () => current() && stamp === getConfirmedStamp(), now, sleep })
+          if (moved && current() && stamp === getConfirmedStamp()) {
+            at = getPosition()
+            query = shoreProbe(getBlock, at)
+          }
+        }
+        if (query) {
+          const started = now()
+          const proof = await proveDryExit(query, { radius: proofRadius, current })
+          const latest = getPosition()
+          if (current() && stamp === getConfirmedStamp() && finite(latest) && proof?.serverConfirmed === true &&
+            proof.kind === 'server_position_volume' && proof.radius === proofRadius && finite(proof.feet) &&
+            Number.isFinite(proof.receivedAt) && proof.receivedAt >= started && proof.receivedAt <= now() && now() - proof.receivedAt <= proofLifeMs &&
+            Math.hypot(proof.feet.x - query.x, proof.feet.y - query.y, proof.feet.z - query.z) <= 0.01 &&
+            Math.hypot(proof.feet.x - latest.x, proof.feet.y - latest.y, proof.feet.z - latest.z) <= proofRadius &&
+            Math.hypot(latest.x - at.x, latest.y - at.y, latest.z - at.z) <= 0.015 && dryProofVolume(proof.feet)) {
+            shoreProof = { life: before, rawStamp: stamp, at: proof.receivedAt, feet: { ...proof.feet }, working: { ...latest } }
+            log('プレイヤーモード: 岸の安全な足場と現在位置をサーバーの応答で確認しました')
+          }
+        }
+      } catch { /* No proof: hold the trip without sending movement. */ } finally { shoreCheckRunning = false }
+      if (aborted() || disposed() || scope() !== before) return { ok: false, reason: 'INTERRUPTED' }
+      if (confirmedDry()) return finishExit(aborted)
+      feet = getPosition()
+      if (!wet(getBlock, feet)) return hold
     }
     // Under a lid: first along under it to the open column beside, then the ordinary exit from there.
     const beside = urgent && !besideTried ? openColumnBeside(getBlock, feet) : null
@@ -232,6 +298,10 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedP
       if (!found.length) { none(); lastExitFail = { x: feet.x, y: feet.y, z: feet.z, at: now(), reason: 'NO_LEDGE' }; return { ok: false, reason: 'NO_LEDGE' } }
     }
     const reasons = []
+    if (unconfirmedLedge?.scope === scope() && now() - unconfirmedLedge.at < AGAIN_MS && found.length > 1) {
+      const i = found.findIndex(p => p.x === unconfirmedLedge.atFeet.x && p.y === unconfirmedLedge.atFeet.y && p.z === unconfirmedLedge.atFeet.z)
+      if (i >= 0) found.push(found.splice(i, 1)[0])
+    }
     for (let index = 0; index < found.length; index++) {
       if (index > 0) await sleep(0)
       if (aborted() || disposed()) return { ok: false, reason: 'INTERRUPTED' }
@@ -239,7 +309,11 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedP
       try { await start(ledge, { allowWater: true, allowLowHealth: true, waterExit: true, maxDistance: 4 }) } catch (error) { reasons.push(String(error?.message ?? error).slice(0, 80)); continue }
       await sleep(300)
       for (let i = 0; i < 50 && moving() && !disposed() && !aborted(); i++) await sleep(200)
-      if (!wet(getBlock, getPosition())) return finishExit(aborted)
+      if (!wet(getBlock, getPosition())) {
+        const out = await finishExit(aborted)
+        if (out.reason === 'DRY_POSITION_UNCONFIRMED') unconfirmedLedge = { atFeet: ledge, at: now(), scope: scope() }
+        return out
+      }
       reasons.push(why() ?? '上がれませんでした')
     }
     const reason = [...new Set(reasons)].slice(0, 2).join(' / ') || '不明'
@@ -253,7 +327,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedP
     tick,
     runStep,
     exit,
-    needed: () => wet(getBlock, getPosition()) || (typeof getConfirmedPosition === 'function' && wet(getBlock, getConfirmedPosition())),
+    needed: () => !validShoreProof() && (wet(getBlock, getPosition()) || (typeof getConfirmedPosition === 'function' && wet(getBlock, getConfirmedPosition()))),
     confirmedDry,
     drowning: () => drowning(),
     status: () => ({ active: busy, reason: busy ? '水から上がっています。' : null, lastOutcome: tracker.last() })
