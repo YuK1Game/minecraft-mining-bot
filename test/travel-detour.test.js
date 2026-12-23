@@ -7,6 +7,21 @@ const { createLongTravel } = require('../src/travel/long-travel')
 
 const air = { known: true, name: 'minecraft:air', boundingBox: 'empty' }
 const block = name => ({ known: true, name: 'minecraft:' + name, boundingBox: 'block' })
+
+test('a deep open night pit can route up to a higher bank without a pillar position command', async () => {
+  let feet = { x: 0.5, y: 85, z: 0.5 }
+  const getBlock = (x, y, z) => y < (x || z ? 94 : 85) ? block('stone') : air
+  let route
+  const detour = createTravelDetour({ getFeet: () => feet, getBlock, build: async (target, { done, limits }) => {
+    route = require('../src/movement/build-route').planBuildRoute({ getBlock, start: { x: 0, y: 85, z: 0 }, target, done, ...limits, blocks: 100 })
+    if (route.ok) feet = route.steps.at(-1).to
+    return route
+  } })
+  const r = await detour({ x: -39, z: -73 })
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.ok(feet.y >= 93)
+  assert.equal(route.steps.some(s => ['stack', 'shaft'].includes(s.kind)), false)
+})
 // The door step of 2026-11-19 07:05 JST: two cobblestones at y=76, four blocks of air to the south,
 // ground at the same height from six cells south, lower ground under the gap.
 const step = (x, y, z) => y === 76 && z === 0 && (x === 0 || x === 1) ? block('cobblestone') : y === 76 && z >= 6 ? block('grass_block') : y <= 71 ? block('stone') : air

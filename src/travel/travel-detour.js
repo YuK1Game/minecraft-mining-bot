@@ -133,6 +133,10 @@ function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb =
       if (now && now.y <= start.y - 3) return { ok: true, code: 'DETOUR_DESCENDED' }
       log(`長距離移動: 浮いた足場から降りる道が見つかりません（${low?.code ?? '不明'}）`)
     }
+    const fx = Math.floor(start.x), fy = Math.floor(start.y + 0.001), fz = Math.floor(start.z)
+    // A vertical pit has sky overhead but no walk out. Prioritize a
+    // stair to higher ground over shafts and repeated pillar jumps.
+    const pit = !below && SIDES.every(([dx, dz]) => [0, 1].every(dy => solid(getBlock(fx + dx, fy + dy, fz + dz))))
     const spots = standpoints(getBlock, start, destination).slice(0, TRIES)
     if (!spots.length) { log('長距離移動: 歩く道がなく、掘る・積む道の行き先（受信した立てるマス）も見つかりません'); return fail('DETOUR_NO_STANDPOINT') }
     let last = null
@@ -140,7 +144,8 @@ function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb =
       if (aborted()) return { ok: false, code: 'DETOUR_CANCELLED' }
       log(`長距離移動: 歩く道がないため、掘る・積む道で (${spot.x}, ${spot.y}, ${spot.z}) へ進みます`)
       const done = cell => Math.abs(cell.x - spot.x) <= 1 && Math.abs(cell.z - spot.z) <= 1 && Math.abs(cell.y - spot.y) <= 1
-      try { last = await build(spot, { done, aborted }) } catch (error) { last = { ok: false, code: String(error?.code ?? error?.message ?? 'BUILD_FAILED').slice(0, 60) } }
+      const limits = pit && spot.y > fy ? { sideSteps: true, allowShaft: false, greed: 12, pad: 4, rise: 3 } : null
+      try { last = await build(spot, { done, aborted, ...(limits ? { limits } : {}) }) } catch (error) { last = { ok: false, code: String(error?.code ?? error?.message ?? 'BUILD_FAILED').slice(0, 60) } }
       if (movedFrom(start)) return { ok: true, code: 'DETOUR_BUILT' }
     }
     log(`長距離移動: 掘る・積む道でも進めませんでした（${last?.code ?? '不明'}）`)
