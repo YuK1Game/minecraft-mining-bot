@@ -30,7 +30,7 @@
 
 ## 主要機能と設計の要点
 
-- **接続・認証・二重起動ガード**: Microsoft 認証（`.auth/`）、Realm 一覧・選択、異常終了時の自動再接続（`scripts/keep-alive.js`）、同一プロフィールでの二重接続を防ぐロック（`src/host/process-lock.js`）。
+- **接続・認証・二重起動ガード**: Microsoft 認証（`.auth/`）、Realm 一覧・選択、異常終了時の自動再接続（`scripts/keep-alive.js`）、同一プロフィールでの二重接続を防ぐロック（`src/host/process-lock.js`）。ワールドの入れ替え検知（`src/host/world-identity.js`）: 参加時のシードが `.local/world-identity.json` と違えば、拠点・チェスト・地図・遠征などワールドに結びついた記録を `.local/archive/world-<旧シード>-<時刻>/` へ移して再起動し、新しいワールドを記録なしで始める（削除はしない）。
 - **ホットリロード**: 行動コード保存で自動反映（`src/host/hotreload.js`）。構文・初期化エラー時は旧コードを維持。クラフト・設置中は安全な切替点を待つ。保存のないファイル通知では再反映しない。
 - **観測と持ち物一元管理**: 未受信ブロック（`known:false`）を空気扱いしない。メイン36・防具4・オフハンド・カーソルは `host.shared.inventoryStore` で一元管理し、未受信枠は空ではなく「?」。
 - **共有状態スコープとスケジューラ**: ライフサイクル別の共有状態（`src/common/shared-scopes.js`：`persistent`/`session`/`life`/`mode`）と共通タイマー管理（`src/common/runtime-scheduler.js`）。
