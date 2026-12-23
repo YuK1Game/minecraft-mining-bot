@@ -2,6 +2,7 @@
 
 const { supportsBedrock, resolveBedrockVersion } = require('../common/bedrock-version')
 const { describeDisconnect, VERSION_MISMATCH_EXIT } = require('./connection-diagnostic')
+const { createWorldIdentityGuard, WORLD_CHANGED_EXIT } = require('./world-identity')
 
 const fs = require('node:fs/promises')
 const path = require('node:path')
@@ -421,6 +422,8 @@ async function main () {
   const onlineEmergency = createOnlineEmergencyHandler({ getState: () => state, getShared: () => shared, getCurrent: current, getLife: () => lifecycle?.stats().deathId, now: Date.now, report: receipt => log(formatOnlineEmergency(receipt), { level: receipt.resumeError ? 'ERROR' : 'WARN', category: 'safety' }) })
   const deathRespawn = createDeathRespawnReflex({ getState: () => state, getShared: () => shared, getLifecycle: () => lifecycle, getCurrent: current, isStopping: () => stopping, report: result => log(`死亡後の通常リスポーン: ${result.phase}${result.reason ? ` (${result.reason})` : ''}`, { level: ['failed', 'unconfirmed'].includes(result.phase) ? 'WARN' : 'INFO', category: 'safety' }) })
   const startupCreeperEvents = []
+  // A new world in the same Realm: the old world's records move to .local/archive before anything reads them (world-identity.js).
+  const worldIdentity = createWorldIdentityGuard({ root: path.resolve(__dirname, '..', '..'), log })
   const receiver = createHostPacketReceiver({ state, shared, meta, cache, applyState, world, entities, getLifecycle: () => lifecycle, getCurrent: current, getDimensionHandoff: () => dimensionHandoff, log })
   const startupFuseGuard = createStartupFuseGuard({ getState: () => state, getShared: () => shared, getActors: () => entities.snapshot({ kind: 'all' }), isStopping: () => stopping, report: danger => {
     log('読み込み中に近くのクリーパーの点火を受信しました。接続を保持し、保護と観測を続けます。', { level: 'WARN', category: 'safety' })
@@ -444,6 +447,8 @@ async function main () {
         controlInfo[name] = JSON.parse(JSON.stringify(packet, (_, value) => typeof value === 'bigint' ? String(value) : value))
         if (name === 'packet_violation_warning') log(`サーバーの通信警告: ${packet.severity} ${packet.reason ?? ''}`, { level: 'WARN', category: 'connection' })
       }
+      if (name === 'start_game' && worldIdentity.observe(packet)) { stop(WORLD_CHANGED_EXIT); return }
+      if (worldIdentity.pending()) return
       receiver.receive(name, packet)
       deathRespawn.observe()
       respawnTerrainHandoff.observe(name)
@@ -528,8 +533,15 @@ async function main () {
     clearInterval(chunkTimer); reloader?.stop(); lifecycle?.stop('接続を終了します。')
     state.phase = 'disconnected'; terminal?.close(); client?.close(); api?.close(); api?.closeIdleConnections()
     process.exitCode = code
-    const deadline = setTimeout(() => process.exit(code), 5000).unref()
-    const finish = () => { clearTimeout(deadline); process.exit(code) }
+    const archiveWorld = () => {
+      try {
+        const result = worldIdentity.finish()
+        if (result?.moved.length) console.log(formatLogLine(`前のワールドの記録 ${result.moved.length} 件を ${result.target} へ移しました。`, { category: 'system' }))
+        if (result?.failed.length) console.error(formatLogLine('前のワールドの記録を移せませんでした。次の起動で再試行します。', { level: 'ERROR', category: 'system', context: result }))
+      } catch (error) { console.error(formatLogLine('前のワールドの記録を移せませんでした。', { level: 'ERROR', category: 'system', error })) }
+    }
+    const deadline = setTimeout(() => { archiveWorld(); process.exit(code) }, 5000).unref()
+    const finish = () => { clearTimeout(deadline); archiveWorld(); process.exit(code) }
     // Cleanup may still emit diagnostics. Keep the single writer open until
     // those operations settle, then flush before the existing exit deadline.
     const checkpoints = Promise.resolve(cleanup).finally(() => shared.flushDragonCheckpoints?.())
