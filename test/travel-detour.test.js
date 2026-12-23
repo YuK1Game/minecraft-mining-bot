@@ -8,6 +8,24 @@ const { createLongTravel } = require('../src/travel/long-travel')
 const air = { known: true, name: 'minecraft:air', boundingBox: 'empty' }
 const block = name => ({ known: true, name: 'minecraft:' + name, boundingBox: 'block' })
 
+test('a side tunnel ending at the sky-lit bottom of the pit must not send the player back down it', async () => {
+  const feet = { x: 3.5, y: 85, z: 0.5 }
+  const getBlock = (x, y, z) => z === 0 && x >= 0 && x <= 3 && y >= 85 && (x === 0 || y < 88) ? air
+    : y < 94 ? block('stone') : air
+  let attempts = 0
+  const detour = createTravelDetour({ getFeet: () => ({ ...feet }), getBlock, covered: () => true,
+    climb: () => assert.fail('the shortcut leads back to the bottom'),
+    build: async (target, { limits }) => {
+      attempts++
+      assert.equal(target.y, 94)
+      assert.equal(limits.sideSteps, true)
+      assert.equal(limits.allowShaft, false)
+      Object.assign(feet, target)
+    } })
+  assert.equal((await detour({ x: 100, z: 0 })).ok, true)
+  assert.equal(attempts, 1)
+})
+
 test('a deep open night pit can route up to a higher bank without a pillar position command', async () => {
   let feet = { x: 0.5, y: 85, z: 0.5 }
   const getBlock = (x, y, z) => y < (x || z ? 94 : 85) ? block('stone') : air

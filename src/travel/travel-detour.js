@@ -116,7 +116,16 @@ function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb =
     }
     const below = Number.isFinite(destination.y) && start.y >= destination.y + CLIMB_ABOVE_M
     if (typeof climb === 'function' && covered() === true && below) log(`長距離移動: 地下（y=${Math.floor(start.y)}）ですが、目的地（y=${Math.floor(destination.y)}）の方が低いため、上へは出ずに掘る・積む道で進みます`)
-    if (typeof climb === 'function' && covered() === true && !below) {
+    // A way back to the bottom of our open shaft is not a way out.
+    // Look above head height: a tunnel can already connect at feet level.
+    const fx = Math.floor(start.x), fy = Math.floor(start.y + 0.001), fz = Math.floor(start.z)
+    const under = covered() === true
+    const opening = under && !below && typeof climb === 'function'
+      ? require('../modes/player-sky-walk').skyWay({ block: getBlock, feet: start }).path?.at(-1)
+      : { x: fx, y: fy, z: fz }
+    const pit = !below && opening && SIDES.every(([dx, dz]) => [3, 4].every(dy =>
+      solid(getBlock(opening.x + dx, opening.y + dy, opening.z + dz))))
+    if (typeof climb === 'function' && under && !below && !pit) {
       log(`長距離移動: 歩く道がなく地下（y=${Math.floor(start.y)}）にいるため、地上へ出ます`)
       try { await climb(aborted) } catch (error) { log(`長距離移動: 地上へ出られませんでした（${String(error?.message ?? error).slice(0, 100)}）`) }
       if (covered() !== true || movedFrom(start)) return { ok: true, code: 'DETOUR_CLIMBED' }
@@ -133,17 +142,16 @@ function createTravelDetour ({ getFeet, getBlock, covered = () => false, climb =
       if (now && now.y <= start.y - 3) return { ok: true, code: 'DETOUR_DESCENDED' }
       log(`長距離移動: 浮いた足場から降りる道が見つかりません（${low?.code ?? '不明'}）`)
     }
-    const fx = Math.floor(start.x), fy = Math.floor(start.y + 0.001), fz = Math.floor(start.z)
-    // A vertical pit has sky overhead but no walk out. Prioritize a
-    // stair to higher ground over shafts and repeated pillar jumps.
-    const pit = !below && SIDES.every(([dx, dz]) => [0, 1].every(dy => solid(getBlock(fx + dx, fy + dy, fz + dz))))
-    const spots = standpoints(getBlock, start, destination).slice(0, TRIES)
+    const candidates = standpoints(getBlock, start, destination)
+    const banks = pit ? candidates.filter(p => p.y > fy && require('../modes/player-surface').openAbove(getBlock, p.x, p.y, p.z)) : []
+    const spots = (banks.length ? banks : candidates).slice(0, TRIES)
     if (!spots.length) { log('長距離移動: 歩く道がなく、掘る・積む道の行き先（受信した立てるマス）も見つかりません'); return fail('DETOUR_NO_STANDPOINT') }
     let last = null
     for (const spot of spots) {
       if (aborted()) return { ok: false, code: 'DETOUR_CANCELLED' }
       log(`長距離移動: 歩く道がないため、掘る・積む道で (${spot.x}, ${spot.y}, ${spot.z}) へ進みます`)
-      const done = cell => Math.abs(cell.x - spot.x) <= 1 && Math.abs(cell.z - spot.z) <= 1 && Math.abs(cell.y - spot.y) <= 1
+      const done = cell => Math.abs(cell.x - spot.x) <= 1 && Math.abs(cell.z - spot.z) <= 1 && Math.abs(cell.y - spot.y) <= 1 &&
+        (!banks.length || require('../modes/player-surface').openAbove(getBlock, cell.x, cell.y, cell.z))
       const limits = pit && spot.y > fy ? { sideSteps: true, allowShaft: false, greed: 12, pad: 4, rise: 3 } : null
       try { last = await build(spot, { done, aborted, ...(limits ? { limits } : {}) }) } catch (error) { last = { ok: false, code: String(error?.code ?? error?.message ?? 'BUILD_FAILED').slice(0, 60) } }
       if (movedFrom(start)) return { ok: true, code: 'DETOUR_BUILT' }
