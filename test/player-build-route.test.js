@@ -60,6 +60,18 @@ function hands (world, feet, { fill = 0, refuse = () => false } = {}) {
   return { ports, body, did, cell: () => ({ x: Math.floor(body.x), y: body.y, z: Math.floor(body.z) }) }
 }
 
+test('a rejected pillar witness changes the plan to a supported step and an ordinary walk', async () => {
+  const world = flatWorld(), start = { x: 0, y: 64, z: 0 }, target = { x: 1, y: 65, z: 0 }
+  const h = hands(world, start, { fill: 3 })
+  let attempts = 0
+  h.ports.pillar = async () => { attempts++; return { ok: false, reason: 'ASCENT_POSITION_UNCONFIRMED' } }
+  h.ports.placeStep = async p => { world.set(p.x, p.y, p.z, 'dirt'); return true }
+  const out = await buildWalk({ ports: h.ports, target, done: p => p.x === 1 && p.y === 65 && p.z === 0, sleep: async () => {} })
+  assert.equal(out.ok, true, JSON.stringify(out))
+  assert.equal(attempts, 2)
+  assert.deepEqual(h.cell(), target)
+})
+
 test('the real overhang: from where the Bot stood, down the pillar it stacked and on to the base chest (live 2026-11-18 12:40 and 15:30 JST)', () => {
   const world = createOverhangWorld()
   for (const start of [{ x: -4906, y: 89, z: -4992 }, { x: -4911, y: 89, z: -4992 }]) {

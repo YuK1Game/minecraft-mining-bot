@@ -76,6 +76,29 @@ function fixture () {
 const slabStep = (kind = 'place') => ({ id: 'fixture-slab', kind, item: kind === 'place' ? 'cobblestone_slab' : 'water_bucket', nativeItem: kind === 'place' ? 'minecraft:cobblestone_slab' : 'minecraft:water_bucket', origin,
   position: { x: 0, y: 64, z: 0 }, dependencies: [], expectedCells: [{ id: 'fixture-slab', position: { x: 0, y: 64, z: 0 }, item: 'cobblestone_slab', nativeItem: 'minecraft:cobblestone_slab', shape: 'slab', state: { half: 'upper', waterlogged: true } }] })
 
+test('foundation fills a narrow shaft from its rim, clearing upper vegetation before a lower target', async () => {
+  for (const [depth, plant] of [[2, 'tall_grass'], [2, 'birch_log'], [2, 'birch_leaves'], [3, 'leaf_litter'], [3, 'air']]) {
+    const f = fixture(), position = { x: 2, y: 64 - depth, z: 3 }
+    const step = { id: 'ground:' + key(position), kind: 'place', component: 'site.ground', item: 'cobblestone', nativeItem: 'minecraft:cobblestone',
+      origin, position, intoFlow: true, dependencies: [], expectedCells: [{ position, shape: 'full_block', state: {}, nativeItem: 'minecraft:cobblestone', item: 'cobblestone' }] }
+    f.give(0, step.nativeItem, 4)
+    for (let y = position.y; y < 64; y++) f.set({ ...position, y }, block(depth === 2 || y === position.y ? plant : 'air'))
+    const mined = []
+    f.ctx.house.mine = async p => {
+      if (plant !== 'birch_log') assert.equal(p.expectedName, 'minecraft:' + plant)
+      mined.push(p.y)
+      f.set(p, block('air'))
+      return true
+    }
+    const result = await executeWaterguardStep(f.ctx, step, f.options)
+    assert.equal(result.status, 'completed', JSON.stringify(result))
+    assert.deepEqual(mined, depth === 2 ? [63, 62] : plant === 'air' ? [] : [61])
+    assert.equal(f.wires.length, 1)
+    assert.equal(f.inventory().items[0].count, 3)
+    assert.equal(f.getBlock(2, position.y, 3).name, step.nativeItem)
+  }
+})
+
 test('executor walks, writes the actual intent, then places an upper slab through real interaction receipts', async () => {
   const f = fixture(), step = slabStep()
   f.give(0, 'minecraft:cobblestone_slab', 8); f.set({ x: -1, y: 64, z: 0 }, block('cobblestone'))

@@ -7,6 +7,30 @@ const assert = require('node:assert/strict')
 const { dayPhase, planPit } = require('../src/travel/night-stop')
 const { createLongTravel } = require('../src/travel/long-travel')
 
+test('the lid goes against a received wall exactly once and needs both the block and consumption', async () => {
+  for (const issue of ['ok', 'missing', 'noConsumption', 'noBlock', 'cancelled']) {
+    const item = { slot: 2, name: 'minecraft:dirt', count: 5 }, cover = { x: 4, y: 60, z: 5 }
+    let sent = 0, closed = false
+    const getBlock = (x, y, z) => {
+      if (x === 4 && z === 5) return closed && y === 60
+        ? { known: true, name: item.name, boundingBox: 'block' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+      return { known: issue !== 'missing' && x === 3, name: 'minecraft:stone', boundingBox: 'block' }
+    }
+    const result = await require('../src/travel/night-stop').closePit({
+      plan: { cover }, item, getBlock, inventory: () => ({ known: true, items: [item] }), cancelled: () => issue === 'cancelled',
+      interactions: { previewPlaceAgainst: () => ({ ready: true }), placeAgainst: async req => {
+        sent++
+        assert.deepEqual(req.clicked, { x: 3, y: 60, z: 5 })
+        assert.equal(req.face, 5)
+        closed = issue !== 'noBlock'
+        if (issue !== 'noConsumption') item.count--
+      } }
+    })
+    assert.equal(sent, ['cancelled', 'missing'].includes(issue) ? 0 : 1)
+    assert.equal(result.ok, issue === 'ok', issue)
+  }
+})
+
 test('day phase comes only from a received server clock; unknown is not day', () => {
   assert.deepEqual(dayPhase({ time: null, source: 'unknown' }), { known: false, dayTime: null, shelter: false, resume: false })
   assert.equal(dayPhase({ time: 6000, source: 'guess' }).known, false, 'a clock not received from the server does not count')

@@ -85,7 +85,7 @@ const CLIMB = /^minecraft:(?:ladder|scaffolding|(?:[a-z_]+_)?trapdoor)$/
 
 const keyOf = (x, y, z) => `${x},${y},${z}`
 
-function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = true, allowBridge = false, allowDrop = false, maxFall = SAFE_FALL, refused = null, barred = null, pad = 12, rise = 8, maxNodes = 12000, maxMs = 1500, greed = 1, now = Date.now }) {
+function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = true, allowBridge = false, allowDrop = false, sideSteps = false, maxFall = SAFE_FALL, refused = null, barred = null, pad = 12, rise = 8, maxNodes = 12000, maxMs = 1500, greed = 1, now = Date.now }) {
   const lo = { x: Math.min(start.x, target.x) - pad, y: Math.min(start.y, target.y) - rise, z: Math.min(start.z, target.z) - pad }
   const hi = { x: Math.max(start.x, target.x) + pad, y: Math.max(start.y, target.y) + rise, z: Math.max(start.z, target.z) + pad }
   const inside = (x, y, z) => x >= lo.x && x <= hi.x && y >= lo.y && y <= hi.y && z >= lo.z && z <= hi.z
@@ -228,6 +228,10 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
       if (floorFrom(x, y, z, nx, y, nz)) {
         const dig = through([[x, y + 2, z], [nx, y + 2, nz], [nx, y + 1, nz]])
         if (dig) offer(node, nx, y + 1, nz, COST.step + digCost(dig), { kind: 'walk', dig })
+      } else if (sideSteps && node.used < blocks && at(nx, y, nz).open && AIR.test(at(nx, y, nz).name) && gap(nx, y, nz) &&
+                 !getBlock(nx, y, nz)?.protected && !getBlock(nx, y, nz)?.protectionSource && placementSupportOk(getBlock(nx, y - 1, nz))) {
+        const dig = through([[x, y + 2, z], [nx, y + 2, nz], [nx, y + 1, nz]])
+        if (dig) offer(node, nx, y + 1, nz, COST.stack + digCost(dig), { kind: 'sideStep', dig, place: { x: nx, y, z: nz } }, node.used + 1)
       }
       // One down: a floor one lower; the three cells the body passes.
       if (floorFrom(x, y, z, nx, y - 2, nz)) {
@@ -250,7 +254,7 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
     // floor of upper slabs every plan began with such a step: 「設置先の下に安全な通常の地面ブロックが必要です。」, about
     // ninety refused pillar steps in four minutes (live 2026-12-01 08:35-08:39 JST).
     // (On the pillar or bridge block the route has just put there itself, the support is that block.)
-    if (node.used < blocks && (node.step?.kind === 'stack' || node.step?.kind === 'bridge' || placementSupportOk(getBlock(x, y - 1, z)))) {
+    if (!sideSteps && node.used < blocks && (node.step?.kind === 'stack' || node.step?.kind === 'bridge' || placementSupportOk(getBlock(x, y - 1, z)))) {
       // The pillar's own rule wants four open cells from the feet up (quarry-pillar.js ASCENT_HEADSPACE_BLOCKED): the
       // jump's head reaches y + 3. With only y + 2 cleared, a netherrack ceiling four up refused every step, the plan
       // shifted one column and was refused again: 63 refusals at Y87 in ten minutes (live 2026-12-11 15:24-15:34 JST).
@@ -267,7 +271,7 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
   for (let node = end; node.prev; node = node.prev) steps.push(node.step)
   steps.reverse()
   const count = kind => steps.filter(step => step.kind === kind).length
-  return { ok: true, code: 'BUILD_ROUTE', expanded, steps, cost: end.g, dig: steps.reduce((sum, step) => sum + step.dig.length, 0), shaft: count('shaft'), stack: count('stack'), bridge: count('bridge'), drop: count('drop'), hurt: steps.reduce((sum, step) => sum + (step.kind === 'drop' ? Math.max(0, step.fall - SAFE_FALL) : 0), 0) }
+  return { ok: true, code: 'BUILD_ROUTE', expanded, steps, cost: end.g, dig: steps.reduce((sum, step) => sum + step.dig.length, 0), shaft: count('shaft'), stack: count('stack') + count('sideStep'), bridge: count('bridge'), drop: count('drop'), hurt: steps.reduce((sum, step) => sum + (step.kind === 'drop' ? Math.max(0, step.fall - SAFE_FALL) : 0), 0) }
 }
 
 function planBuildRoute (options) {

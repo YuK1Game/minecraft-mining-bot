@@ -35,6 +35,7 @@ async function riseToSky ({ ports, floors = [], log = () => {}, aborted = () => 
   const climb = extra => climbOut({ ports, log, aborted, force, ...(sleep ? { sleep } : {}), ...extra })
   let out = await climb({ wayOut })
   for (let i = 0; i < 3 && !out.ok && SIDESTEP_REASONS.test(out.reason ?? '') && !aborted(); i++) {
+    if (out.reason === 'PILLAR_ASCENT_POSITION_UNCONFIRMED' && build && ports.placeStep) break
     if (!(await sidestep({ ports, log, aborted })).ok) break
     out = await climb({ wayOut })
   }
@@ -42,7 +43,8 @@ async function riseToSky ({ ports, floors = [], log = () => {}, aborted = () => 
   const feetY = ports.feet?.()?.y
   const deep = force === true || (Number.isFinite(feetY) && feetY < 32)
   if (!out.ok && build && !aborted() && (!sky() || deep) && !/INTERRUPTED|NOT_UNDER_COVER/.test(out.reason ?? '')) {
-    const stair = await stairOut({ ports, build, log, aborted, allowClimb: deep })
+    const stair = await stairOut({ ports, build, log, aborted, allowClimb: deep,
+      sideSteps: out.reason === 'PILLAR_ASCENT_POSITION_UNCONFIRMED' && typeof ports.placeStep === 'function' })
     if (stair.ok) return { ...stair, steps: out.steps ?? 0, walked: stair.steps }
   }
   return out

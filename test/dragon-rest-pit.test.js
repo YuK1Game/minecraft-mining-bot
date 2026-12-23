@@ -61,7 +61,11 @@ function ground ({ feet = { x: 9905.5, y: 71, z: 10089.5 }, holes = [], bag = [.
       // The body falls into the cell mined under it.
       if (cell.x === Math.floor(g.feet.x) && cell.z === Math.floor(g.feet.z) && cell.y === Math.round(g.feet.y) - 1) g.feet.y = cell.y
     } },
-    interactions: { placeBlock: async ({ position, slot }) => {
+    interactions: { previewPlaceAgainst: ({ clicked }) => ({ ready: getBlock(clicked.x, clicked.y, clicked.z).boundingBox === 'block' }),
+      placeAgainst: async ({ position, clicked, slot }) => {
+      assert.equal(clicked.y, position.y)
+      assert.equal(Math.abs(clicked.x - position.x) + Math.abs(clicked.z - position.z), 1)
+      assert.equal(getBlock(position.x, position.y - 1, position.z).boundingBox, 'empty')
       const row = bag.find(item => item.slot === slot && item.count > 0)
       if (!row || getBlock(position.x, position.y, position.z).boundingBox !== 'empty') throw new Error('設置できません。')
       row.count--; changed.set(key(position.x, position.y, position.z), row.name.replace('minecraft:', '')); g.placed.push({ ...position })
@@ -90,7 +94,7 @@ function ground ({ feet = { x: 9905.5, y: 71, z: 10089.5 }, holes = [], bag = [.
     // test of its own failing (Windows CI, 2026-12-09: 「generated asynchronous activity after the test ended …
     // TypeError: rt.raw is not a function」).
     raw: () => ({ phase: 'test' }),
-    working: () => ({ position: { x: g.feet.x, y: g.feet.y + 1.62, z: g.feet.z }, inventory: { items: items() }, heldItem: items().find(item => item.slot === 0) ?? null, health: g.health })
+    working: () => ({ position: { x: g.feet.x, y: g.feet.y + 1.62, z: g.feet.z }, inventory: { known: true, items: items() }, heldItem: items().find(item => item.slot === 0) ?? null, health: g.health })
   })
   g.items = items
   // The shared climb: through the lid, up on its own pillar to the ground it dug through.

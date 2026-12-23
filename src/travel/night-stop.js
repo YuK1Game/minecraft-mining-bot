@@ -42,4 +42,31 @@ function planPit (getBlock, feet) {
   return { ready: true, dig, stand: { x: x + 0.5, y: g - 3, z: z + 0.5 }, cover: { x, y: g - 1, z } }
 }
 
-module.exports = { dayPhase, planPit, SHELTER_AT, RESUME_BEFORE }
+// The two cells under the lid are the player's breathing space. The
+// support is a wall of the pit, never the empty cell under the lid.
+async function closePit ({ plan, item, getBlock, inventory, interactions, cancelled }) {
+  const { x, y, z } = plan.cover
+  const amount = () => {
+    const bag = inventory()
+    if (bag?.known !== true || bag.uncertain || !Array.isArray(bag.items)) return null
+    return bag.items.reduce((n, i) => n + (i.name === item.name ? i.count : 0), 0)
+  }
+  const before = amount(), target = getBlock(x, y, z)
+  if (!(before > 0) || !target?.known || target.extra?.length || !AIRY.test(target.name)) return { ok: false, reason: 'COVER_UNCONFIRMED' }
+  for (const [dx, dz, face] of [[1, 0, 4], [-1, 0, 5], [0, 1, 2], [0, -1, 3]]) {
+    const wall = getBlock(x + dx, y, z + dz)
+    if (!solid(wall) || wall.extra?.length || wall.protected || wall.protectionSource) continue
+    const request = { position: plan.cover, clicked: { x: x + dx, y, z: z + dz }, face, slot: item.slot }
+    if (cancelled()) return { ok: false, reason: 'LONG_TRAVEL_CANCELLED' }
+    if (!interactions.previewPlaceAgainst(request)?.ready) continue
+    try {
+      await interactions.placeAgainst(request)
+    } catch (error) { return { ok: false, reason: 'COVER_REFUSED:' + String(error.message ?? error).slice(0, 60) } }
+    const b = getBlock(x, y, z)
+    if (!cancelled() && solid(b) && b.name === item.name && !b.extra?.length && amount() === before - 1) return { ok: true, cover: plan.cover }
+    return { ok: false, reason: 'COVER_UNCONFIRMED' }
+  }
+  return { ok: false, reason: 'NO_COVER_FACE' }
+}
+
+module.exports = { dayPhase, planPit, closePit, SHELTER_AT, RESUME_BEFORE }

@@ -56,6 +56,9 @@ function placementClicks (step, getBlock) {
     const support = read(getBlock, position)
     if (support?.known !== true || support.boundingBox === 'empty' || HAZARD.test(support.name ?? '') || !Array.isArray(support.extra) || support.extra.length && !waterloggedSupport(support)) return
     const click = { clicked: { ...position }, face, clickY: ['slab', 'stairs', 'trapdoor'].includes(cell.shape) ? upper ? 0.75 : 0.25 : 0.5 }
+    // A deep one-cell foundation hole hides the bottom and the
+    // centre of the far side. Aim higher on that same solid face.
+    if (step.component === 'site.ground' && face >= 2 && cell.shape === 'full_block') click.clickY = 0.9
     if (cell.shape === 'door' && face === 1) {
       const hinge = cell.state.hinge_side
       if (hinge === 'west' || hinge === 'east') click.clickX = hinge === 'west' ? 0.15 : 0.85
@@ -101,7 +104,7 @@ function canPlaceFrom (step, click, feet, getBlock) {
 
 function nearbyStands (getBlock, target, from, { radius = 4, filter = () => true, allowShallowWater = false } = {}) {
   const out = []
-  for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) for (let dy = -5; dy <= 2; dy += 0.5) {
+  for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) for (let dy = -5; dy <= 3; dy += 0.5) {
     const feet = { x: target.x + dx + 0.5, y: target.y + dy, z: target.z + dz + 0.5 }
     if (Math.hypot(feet.x - target.x - 0.5, feet.y + 1.62 - target.y - 0.5, feet.z - target.z - 0.5) > 5 || !standable(getBlock, feet, { allowShallowWater }) || !filter(feet)) continue
     out.push(feet)

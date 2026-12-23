@@ -131,6 +131,22 @@ test('protected logs at home do not cancel travel as though wood had been found'
   assert.equal(h.trips[0].until, false)
 })
 
+test('a stone cliff at departure does not hide a new collectible surface on a long trip', async () => {
+  const h = tunnel()
+  let check
+  h.ctx.travelTo = async (input, options) => { check = options.until }
+  for (let i = 0; i < MISSES; i++) await explore(h.ctx, 'cobblestone')
+  assert.equal(check(), false)
+  h.ctx.getFeet = () => ({ x: 20.5, y: 65, z: 0.5 })
+  let protectedRock = true
+  h.ctx.getBlock = (x, y, z) => y < 65 ? { known: true, name: 'minecraft:dirt', boundingBox: 'block' }
+    : x === 21 && y === 65 && z === 0 ? { known: true, name: 'minecraft:stone', boundingBox: 'block', protected: protectedRock }
+      : { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  assert.equal(check(), false)
+  protectedRock = false
+  assert.equal(check(), true)
+})
+
 test('a material already in view when the trip starts does not end that trip before it goes', async () => {
   const h = tunnel()
   // Rock round the Bot's own cell: its faces are open stone in view, yet nowhere to walk (the mine entrance's cliff,

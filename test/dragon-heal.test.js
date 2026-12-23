@@ -33,6 +33,19 @@ function scene ({ items = RAW_MEAT, hunger = 16, health = 17.03, dim = 'overworl
   return { run, calls, record, shared }
 }
 
+test('before the first shelter only the ordinary emergency preview can permit a carried emergency meal', async () => {
+  for (const safe of [true, false]) {
+    const calls = []
+    const food = { snapshot: () => ({ hunger: 17 }), preview: opts => safe && opts?.allowEmergencyRotten
+      ? { ready: true, name: 'minecraft:rotten_flesh' } : { ready: false, code: 'FOOD_NOT_IN_INVENTORY' },
+    eat: async opts => calls.push(opts) }
+    await heal({ ctx: { operations: { food } }, record: { stage: 'early' }, shared: {}, dim: 'overworld',
+      runtime: { inventory: () => ({ known: true, items: [{ name: 'minecraft:rotten_flesh', count: 2 }] }) },
+      threatened: () => false, supplies: { acquire: async () => calls.push('hunt') } })
+    assert.deepEqual(calls, safe ? [{ allowEmergencyRotten: true }] : ['hunt'])
+  }
+})
+
 test('as at 19:26 JST: only kept raw meat and hunger 16: the wait goes for food (hunt, cook at home) and does not stand', async () => {
   const f = scene()
   const out = await f.run()

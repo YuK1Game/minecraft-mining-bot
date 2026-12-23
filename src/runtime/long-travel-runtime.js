@@ -67,15 +67,14 @@ function createLongTravelRuntime (rt) {
       }
       if (!(await wait(() => { const f = feet(); return !!f && f.y <= cell.y + 0.05 }, 5000))) return { ok: false, reason: 'FALL_UNCONFIRMED' }
     }
-    const PLACEABLE = /^minecraft:(?:dirt|coarse_dirt|cobblestone|cobbled_deepslate|stone|andesite|diorite|granite|deepslate|netherrack)$/
+    const PLACEABLE = /^minecraft:(?:dirt|cobblestone|cobbled_deepslate|stone|andesite|diorite|granite|deepslate|netherrack)$/
     let item = items().find(i => PLACEABLE.test(i.name ?? '') && i.count > 0 && i.slot <= 8) ?? items().find(i => PLACEABLE.test(i.name ?? '') && i.count > 0)
     if (!item) return { ok: false, reason: 'NO_COVER_BLOCK' }
     if (item.slot > 8) { try { await rt.operations.inventory.equip(item.slot) } catch {} item = items().find(i => PLACEABLE.test(i.name ?? '') && i.count > 0 && i.slot <= 8) }
     if (!item) return { ok: false, reason: 'COVER_NOT_IN_HOTBAR' }
     if (cancelled()) return { ok: false, reason: 'LONG_TRAVEL_CANCELLED' }
-    try { await rt.operations.interactions.placeBlock({ position: plan.cover, slot: item.slot }) } catch (error) { return { ok: false, reason: `COVER_REFUSED:${String(error.message ?? error).slice(0, 60)}` } }
-    const covered = await wait(() => { const b = rt.host.world.getBlock(plan.cover.x, plan.cover.y, plan.cover.z); return b?.known === true && b.boundingBox === 'block' }, 5000)
-    return covered ? { ok: true, cover: plan.cover } : { ok: false, reason: 'COVER_UNCONFIRMED' }
+    return NS.closePit({ plan, item, getBlock: (x, y, z) => rt.host.world.getBlock(x, y, z),
+      inventory: () => rt.working().inventory, interactions: rt.operations.interactions, cancelled })
   }
   // Getting down from a canopy during long travel (coordinator 2026-11-14,
   // choice A): only the leaves directly under the feet are broken by the
@@ -265,7 +264,10 @@ function createLongTravelRuntime (rt) {
     if (phase.shelter) {
       if (!night.cover && night.pitTried < 3) {
         night.pitTried++
+        const beforeDig = rt.working().position?.y
         const r = await travelNightPit(signal)
+        // Do not dig another three blocks under a partially finished pit.
+        if (!r.ok && rt.working().position?.y < beforeDig - 0.5) night.pitTried = 3
         if (r.ok) { night.cover = r.cover; night.reason = 'night' }
         else return { hold: true, phase: 'night', message: `夕方です（時刻 ${phase.dayTime}）。ここに夜の穴を作れません: ${r.reason}`, waitMs: 3000 }
       }

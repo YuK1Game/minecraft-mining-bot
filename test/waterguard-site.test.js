@@ -12,6 +12,20 @@ function flat ({ level = 64 } = {}) {
   return { getBlock, blocks, set: (at, block) => blocks.set(key(at), block), center: { x: 0, y: level, z: 0 } }
 }
 
+test('a covered recess behind the outer retaining edge is filled first in every orientation', () => {
+  for (const rotation of [0, 90, 180, 270]) {
+    const f = flat({ level: 60 }), origin = { x: 0, y: 64, z: 0, rotation, blueprint: model.ID }
+    const step = dx => ({ position: model.transform([dx, -3, 7], origin) })
+    const inner = step(0), rim = step(-1)
+    f.set({ ...inner.position, y: 63 }, received('cobblestone'))
+    f.set({ ...rim.position, y: 64 }, received('cobblestone'))
+    const rank = site.coveredFillDepth(origin, f.getBlock)
+    assert.ok(rank(inner) > rank(rim))
+    f.set({ ...inner.position, y: 62 }, { known: false })
+    assert.equal(site.coveredFillDepth(origin, f.getBlock)(inner), 0)
+  }
+})
+
 test('site selection requires dry, received full terrain and known backing before persisting a plot', async () => {
   const f = flat()
   const origin = await site.findWaterguardSite(f.getBlock, f.center, { radius: 0, requireWater: false })

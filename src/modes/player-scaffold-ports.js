@@ -406,6 +406,19 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
       return { ok: false, reason: String(error?.code ?? error?.message ?? error) }
     }
   }
+  async function placeStep (cell) {
+    const target = block(cell.x, cell.y, cell.z)
+    if (!target?.known || !AIR.test(target.name) || target.protected || target.protectionSource || target.extra?.length) return false
+    const material = PUT_FIRST.find(name => held(name) > 0)
+    const before = material && held(material)
+    if (!before || disposed() || getInventory()?.uncertain || !await place(cell, { any: true })) return false
+    const found = block(cell.x, cell.y, cell.z)
+    const after = getInventory()
+    if (disposed() || !found?.known || found.name !== material || found.extra?.length ||
+        !after?.known || after.uncertain || held(material) !== before - 1) return false
+    noted(cell)
+    return true
+  }
   async function place (cell, { any = false } = {}) {
     const material = any ? PUT_FIRST.find(name => held(name) > 0) : DIRT
     const have = () => (getInventory()?.items ?? []).filter(item => item?.name === material && item.count > 0)
@@ -504,7 +517,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     return !!at && Math.floor(at.x) === Math.floor(target.x) && Math.floor(at.z) === Math.floor(target.z) && Math.abs(at.y - target.y) < 0.3
   }
   return { freeBody, feet: getFeet, block, dirt, fill, walk, stepOff, footing, plugUnderfoot, land, approach, canMine, mine, canDig, dig, descend, pillar, bridge, drop, health: () => { const value = getHealth(); return Number.isFinite(value) ? value : null }, place, pick, reason, why: () => why,
-    buildConditions: () => ({ scope: getScope(), inventory: getInventory() }) }
+    placeStep, buildConditions: () => ({ scope: getScope(), inventory: getInventory() }) }
 }
 
 module.exports = { createScaffoldPorts, PUT_FIRST }

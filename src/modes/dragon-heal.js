@@ -148,6 +148,22 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
   const meal = food.preview()
   if (meal.ready) await food.eat()
   else if (unfed({ meal, inventory: runtime.inventory(), hunger: food.snapshot?.()?.hunger })) {
+    // Before the first shelter a food search may lead hundreds of
+    // metres away. Keep the ordinary food controller's threat, inventory
+    // and terrain checks for emergency meals, including at send time.
+    if (dim === 'overworld' && !record.recovery && record.stage === 'early' && !shared.playerHouse?.origin &&
+        meal.code === 'FOOD_NOT_IN_INVENTORY' && !hazardNow && !hit && !threatened()) {
+      const level = hunger(), bag = runtime.inventory()
+      if (bag?.known && !bag.uncertain && Number.isFinite(level) && bag.items?.some(i => i.name === 'minecraft:rotten_flesh' && i.count > 0)) {
+        if (level >= REGEN) return { phase: 'recovering', reason: WAIT }
+        const options = { allowEmergencyRotten: true }
+        const emergency = food.preview(options)
+        if (emergency.ready && emergency.name === 'minecraft:rotten_flesh') {
+          await food.eat(options)
+          return { phase: 'recovering', reason: WAIT }
+        }
+      }
+    }
     if (dim === 'nether' && record.nether.gate) {
       record.nether.returning = 'supplies'
       delete record.nether.returningFor

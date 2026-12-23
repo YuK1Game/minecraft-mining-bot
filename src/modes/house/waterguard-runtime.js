@@ -598,7 +598,8 @@ async function runWaterguard (ctx, options = {}) {
   // a pocket at y 76 under the y 77 fill).
   // With every supported cell tried three times, the nearest supported one again (its placement has the dig-and-build way),
   // not the first in row order, which may have nothing under it yet (live 2026-11-30 03:32 JST, a 2×2 pit at y75).
-  const fillNearest = tried => effectivePrepSteps.filter(s => s.kind === 'ground' && tried(state.failures[s.id]?.tries ?? 0) && fillSupported(s)).sort((a, b) => a.position.y - b.position.y || fillFar(a) - fillFar(b))[0]
+  const depth = site.coveredFillDepth(state.origin, ctx.getBlock)
+  const fillNearest = tried => effectivePrepSteps.filter(s => s.kind === 'ground' && tried(state.failures[s.id]?.tries ?? 0) && fillSupported(s)).sort((a, b) => depth(b) - depth(a) || a.position.y - b.position.y || fillFar(a) - fillFar(b))[0]
   // Once all have failed three times, the one tried longest ago, so each gets its turn again (the nearest alone was tried
   // without end, live 2026-11-30 05:22-05:52 JST, ground:15337,75,11506 and ground:15331,76,11506 PLACEMENT_UNREACHED).
   const stalest = steps => steps.sort((a, b) => (state.failures[a.id]?.at ?? 0) - (state.failures[b.id]?.at ?? 0))[0]

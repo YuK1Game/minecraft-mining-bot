@@ -85,7 +85,7 @@ function climbTarget ({ block, feet, range = RANGE, minRise = DEEP_MIN_RISE, max
 }
 
 // build: the way that digs and stacks (player-build-walk.js createBuildWalk).
-async function stairOut ({ ports, build, log = () => {}, aborted = () => false, allowClimb = false }) {
+async function stairOut ({ ports, build, log = () => {}, aborted = () => false, allowClimb = false, sideSteps = false }) {
   if (typeof build !== 'function') return { ok: false, reason: 'NO_BUILD_WALK', steps: 0 }
   const plan = skyTarget({ block: ports.block, feet: ports.feet() }) ?? (allowClimb ? climbTarget({ block: ports.block, feet: ports.feet() }) : null)
   if (!plan) { log('プレイヤーモード: 段を掘って出る先の、空の見える地面が受信した範囲にありません'); return { ok: false, reason: 'NO_SKY_TARGET', steps: 0 } }
@@ -94,7 +94,7 @@ async function stairOut ({ ports, build, log = () => {}, aborted = () => false, 
     ? `プレイヤーモード: 深い地下から上へ抜けるため、安全な高い足場 (${target.x}, ${target.y}, ${target.z}) へ段を掘って登ります`
     : `プレイヤーモード: 真上へ積めないため、地上 (${target.x}, ${target.y}, ${target.z}) へ段を掘って出ます`)
   // The box of the search: a little round the stair, so the plan is found within its limit in solid rock.
-  const out = await build(target, { done: plan.done, aborted, limits: { pad: 4, rise: plan.deep ? 6 : 3 } })
+  const out = await build(target, { done: plan.done, aborted, limits: { pad: 4, rise: plan.deep ? 6 : 3, ...(sideSteps ? { sideSteps } : {}) } })
   return { ok: out.ok === true, reason: out.ok ? null : out.code, steps: out.moved ?? 0, stair: true, deep: plan.deep === true }
 }
 

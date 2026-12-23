@@ -165,6 +165,29 @@ function sealedPocket (getBlock, start) {
   return true
 }
 
+// Under an existing platform, a low outside fill can close the only
+// line of sight to a taller recess. Work from the inside out, keeping
+// the usual bottom-up order within each column.
+function coveredFillDepth (origin, getBlock) {
+  const { minX, maxX, minZ, maxZ } = siteBounds(origin)
+  const cache = new Map()
+  return step => {
+    if (cache.has(step)) return cache.get(step)
+    const { x, y, z } = step.position
+    const depth = Math.min(x - minX, maxX - x, z - minZ, maxZ - z)
+    let priority = 0
+    if (depth > 0 && !step.curb) {
+      for (let h = y + 1; h <= origin.y; h++) {
+        const b = getBlock(x, h, z)
+        if (ground(b)) { priority = depth; break }
+        if (!open(b)) break
+      }
+    }
+    cache.set(step, priority)
+    return priority
+  }
+}
+
 function preparationSteps (origin, getBlock) {
   const result = []
   const plotPlan = model.plan(origin), floor = new Set(plotPlan.floor.map(step => key(step.position))), planned = new Set()
@@ -269,4 +292,4 @@ function preparationSteps (origin, getBlock) {
   return { steps: result, blocked: null }
 }
 
-module.exports = { treePart, cuttable, ID, tagged, open, flowing, ground, protectedAreas, findWaterguardSite, preparationSteps, reservedCell, siteBounds }
+module.exports = { treePart, cuttable, ID, tagged, open, flowing, ground, protectedAreas, findWaterguardSite, preparationSteps, reservedCell, siteBounds, coveredFillDepth }

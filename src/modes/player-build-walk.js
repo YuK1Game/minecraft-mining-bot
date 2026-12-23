@@ -95,6 +95,7 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
   const bar = (a, b, reason) => { const key = `${keyOf(a.x, a.y, a.z)}>${keyOf(b.x, b.y, b.z)}`; barred.add(key); remember('barred', key, [a, b], reason) }
   const say = text => log(`プレイヤーモード: ${text}`)
   let moved = 0, mined = 0, stacked = 0, bridged = 0, why = null
+  let sideSteps = limits.sideSteps === true && typeof ports.placeStep === 'function'
 
   // The blocks in the way of one step: mined by the ordinary mining, by hand where no pickaxe may be used.
   async function clear (cells) {
@@ -148,13 +149,13 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
     if (!start) return { ok: false, code: 'NO_POSITION', moved, mined, stacked }
     if (done(start)) return { ok: true, code: 'BUILD_ROUTE_DONE', moved, mined, stacked }
     const carried = ports.fill?.() ?? 0
-    let route = await plan({ getBlock: block, start, target, done, blocks: carried, refused, barred, ...limits, cancelled: aborted })
+    let route = await plan({ getBlock: block, start, target, done, blocks: carried, refused, barred, ...limits, sideSteps, cancelled: aborted })
     if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }
     // No way by walking, digging and stacking: once more with floor blocks placed over gaps.
     // Also off an edge two or three down (nothing carried is needed for that).
     const mayBridge = carried > 0 && typeof ports.bridge === 'function', mayDrop = typeof ports.drop === 'function'
     if (!route.ok && (mayBridge || mayDrop) && !aborted()) {
-      const wider = await plan({ getBlock: block, start, target, done, blocks: carried, refused, barred, ...limits, allowBridge: mayBridge, allowDrop: mayDrop, maxFall: fallFor(ports.health?.()), cancelled: aborted })
+      const wider = await plan({ getBlock: block, start, target, done, blocks: carried, refused, barred, ...limits, sideSteps, allowBridge: mayBridge, allowDrop: mayDrop, maxFall: fallFor(ports.health?.()), cancelled: aborted })
       if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }
       if (wider.ok) route = wider; else route = { ...route, expanded: route.expanded + wider.expanded }
     }
@@ -208,6 +209,13 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
       if (step.kind === 'walk') {
         if (await walk(centre(step.to)) && there(step.to)) { moved++; at = step.to; continue }
         why = ports.why?.() ?? 'WALK_FAILED'; bar(at, step.to, why); failed = true
+      } else if (step.kind === 'sideStep') {
+        const p = step.place, b = block(p.x, p.y, p.z)
+        const placed = there(at) && b?.known && !b.protected && !b.protectionSource && AIR.test(b.name) &&
+          !b.extra?.length && await ports.placeStep(p)
+        if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }
+        if (placed && await walk(centre(step.to)) && there(step.to)) { moved++; stacked++; at = step.to; continue }
+        why = placed ? 'WALK_FAILED' : 'STEP_PLACEMENT_FAILED'; bar(at, step.to, why); failed = true
       } else if (step.kind === 'bridge') {
         // A floor block over the gap first (received), then the step onto it.
         const floor = () => { const found = block(step.place.x, step.place.y, step.place.z); return found?.known === true && found.boundingBox === 'block' }
@@ -239,6 +247,7 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
         if (!up?.ok && !aborted() && !there(step.to)) { await sleep(1500); if (aborted()) return { ok: false, code: 'INTERRUPTED', moved, mined, stacked }; up = there(step.to) ? { ok: true } : await ports.pillar({ x: at.x, z: at.z }, at.y, { any: true }); for (let wait = 0; wait < AIRBORNE_WAITS && !aborted() && airborne(); wait++) await sleep(100) }
         if ((up?.ok || there(step.to)) && there(step.to)) { moved++; stacked++; at = step.to; continue }
         why = up?.reason ?? ports.why?.() ?? 'PILLAR_FAILED'; bar(at, step.to, why); failed = true
+        if (why === 'ASCENT_POSITION_UNCONFIRMED' && typeof ports.placeStep === 'function') sideSteps = true
       }
     }
     const now = cell()

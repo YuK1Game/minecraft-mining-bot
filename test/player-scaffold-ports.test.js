@@ -16,6 +16,24 @@ function scene ({ busy = 0, error = '前の操作の終了処理を待ってく�
   return { ports, feet, starts }
 }
 
+test('a side step requires both the received block and material consumption and never replaces a protected cell', async () => {
+  for (const issue of ['ok', 'protected', 'unknown', 'notConsumed', 'noBlock', 'otherBlock']) {
+    let time = 0, uses = 0, notes = 0
+    const item = { name: 'minecraft:dirt', count: 3, slot: 0 }
+    let block = { known: issue !== 'unknown', protected: issue === 'protected', name: 'minecraft:air', boundingBox: 'empty' }
+    const operations = { interactions: { placeBlock: async () => {
+      uses++
+      if (issue !== 'notConsumed') item.count--
+      if (issue !== 'noBlock') block = { known: true, name: issue === 'otherBlock' ? 'minecraft:stone' : item.name, boundingBox: 'block' }
+    } } }
+    const ports = createScaffoldPorts({ operations, getBlock: () => block, getInventory: () => ({ known: true, items: [item] }),
+      noteScaffold: () => notes++, sleep: async ms => { time += ms }, now: () => time })
+    assert.equal(await ports.placeStep({ x: 1, y: 64, z: 0 }), issue === 'ok', issue)
+    assert.equal(notes, issue === 'ok' ? 1 : 0)
+    assert.equal(uses, ['unknown', 'protected'].includes(issue) ? 0 : 1)
+  }
+})
+
 test('a start refused because the previous operation is still ending is tried again', async () => {
   const f = scene({ busy: 3 })
   assert.equal(await f.ports.walk({ x: 3.5, y: 64, z: 0.5 }), true)

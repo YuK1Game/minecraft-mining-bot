@@ -496,7 +496,9 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     const position = step.position, block = read(getBlock, position), site = require('./waterguard-site')
     const clearedBlock = b => plainAir(b) || step.waterguardOpener === true && plainWater(b)
     if (clearedBlock(block)) return answer('completed', 'WATERGUARD_CUT_RECEIVED', { serverConfirmed: true, alreadyDone: true })
-    if (!site.cuttable(block) && !site.ground(block) && !site.treePart(block) && !sitePlant(block) && !(step.waterguardOpener === true && STATION.test(block?.name ?? ''))) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position })
+    if (!site.cuttable(block) && !site.ground(block) && !site.treePart(block) && !sitePlant(block) &&
+        !(step.clearUpperPlant && site.open(block) && /^minecraft:(?:tall_grass|large_fern|tall_dry_grass)$/.test(block.name)) &&
+        !(step.waterguardOpener === true && STATION.test(block?.name ?? ''))) return answer('blocked', 'WATERGUARD_TARGET_OCCUPIED', { position })
     if (typeof house.mine !== 'function') return answer('blocked', 'WATERGUARD_PORTS_REQUIRED')
     const point = { x: position.x + 0.5, y: position.y + 0.5, z: position.z + 0.5 }
     const clearView = feet => !!feet && (!interactionSightError(p => read(getBlock, p), eyeAt(feet), point, position) || !!visibleWaterguardFace({ eye: eyeAt(feet), target: position, block: read(getBlock, position), getBlock }))
@@ -597,10 +599,27 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     const stray = block => block?.known === true && !block.extra?.length && (/^minecraft:(?:cobblestone|dirt|coarse_dirt|cobbled_deepslate|torch|crafting_table)$/.test(block.name ?? '') || site.cuttable(block) || site.ground(block)) && !step.expectedCells.some(c => model.matchesCell(c, block))
     const clearable = block => clearableSitePlant(block) || stray(block)
     for (const cell of step.expectedCells) {
+      // A tree or double plant in a fill column hides its lower cell.
+      // Clear only the received continuation inside the planned fill.
+      const lower = read(getBlock, cell.position)
+      if (step.component === 'site.ground' && site.open(lower) && (site.treePart(lower) || /^minecraft:(?:tall_grass|large_fern|tall_dry_grass)$/.test(lower.name))) {
+        const position = { ...cell.position, y: cell.position.y + 1 }
+        const upper = read(getBlock, position)
+        if (position.y <= origin.y && site.open(upper) && upper.name === lower.name) {
+          const cut = await executeWaterguardStep(ctx, { id: 'clear:' + key(position), kind: 'cut', position, origin,
+            cells: [position], dependencies: [], expectedCells: [], clearUpperPlant: true }, { ...options, origin })
+          if (cancelled() || !plainAir(read(getBlock, position))) return answer('blocked', 'WATERGUARD_PLANT_UNCLEARED', { reason: cut.reason })
+        }
+      }
       const block = read(getBlock, cell.position)
       if (clearable(block) && typeof house.mine === 'function') {
         const point = { x: cell.position.x + 0.5, y: cell.position.y + 0.5, z: cell.position.z + 0.5 }
-        const clearView = feet => !interactionSightError(p => read(getBlock, p), eyeAt(feet), point, cell.position)
+        // The centre of a deep hole can be hidden while a point on the
+        // exposed face is reachable. Use the mining controller's ray.
+        const clearView = feet => !interactionSightError(p => read(getBlock, p), eyeAt(feet), point, cell.position) ||
+          step.component === 'site.ground' && !!require('../../combat/aim').selectVisibleBlockFace({
+            eye: eyeAt(feet), target: cell.position, world: { getBlock }, maxReach: 4.5
+          })
         const underFeet = feet => !!feet && Math.floor(feet.x) === cell.position.x && Math.floor(feet.z) === cell.position.z && cell.position.y <= Math.floor(feet.y)
         const usableClear = feet => standable(getBlock, feet) && clearView(feet) && !underFeet(feet)
         const candidates = [getFeet(), ...nearbyStands(getBlock, cell.position, getFeet(), { filter: usableClear })]
@@ -611,6 +630,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         for (const feet of candidates) {
           if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
           if (!await approach.go(feet) || !clearable(read(getBlock, cell.position)) || underFeet(getFeet())) continue
+          if (!await recenterStand(feet, () => clearView(getFeet()) && !underFeet(getFeet()))) continue
           const named = read(getBlock, cell.position)?.name ?? ''
           cleared = await house.mine(mineTarget(cell.position, named)) && plainAir(read(getBlock, cell.position))
           // The next stand when this one's mining was refused: from the floor two below, the scaffold dirt in the top

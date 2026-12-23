@@ -205,7 +205,19 @@ async function explore (ctx, resource) {
   const step = state.supplySearch ??= {}
   const overworld = ctx.runtime.raw().dimension === 'overworld'
   const wood = resource === 'log' && overworld
-  const visible = () => inView(ctx, resource).length > 0 || mobInView(ctx, resource)
+  // A cliff at departure used to disable the stop check for the whole
+  // trip, even hundreds of blocks away. Look again outside that view,
+  // but only at fresh stone with a dry collection stance.
+  const visible = () => {
+    if (resource !== 'cobblestone' || !overworld) return inView(ctx, resource).length > 0 || mobInView(ctx, resource)
+    const here = ctx.getFeet()
+    if (!here || Math.hypot(here.x - feet.x, here.z - feet.z) < 12) return false
+    const skip = unavailable(ctx)
+    const rested = cellRest(ctx.shared, 'overworld', { now: ctx.now, getBlock: ctx.getBlock })
+    const stone = findCells(ctx, (b, p) => b.name === 'minecraft:stone' && b.natural !== false &&
+      !b.extra?.length && !skip(b, p) && !rested.resting(p) && exposedStone(ctx, p), 5, 2)
+    return stone.slice(0, 6).some(p => hasStoneStand(ctx, p, STONE_HEIGHTS, { forPickup: true }))
+  }
   if (resource === 'flint' && await require('./stronghold/road-supply').searchAhead(ctx, resource, visible)) return
   const findSource = wood
     ? () => receivedWoodDestination(ctx, feet)
