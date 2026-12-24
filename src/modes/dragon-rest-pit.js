@@ -23,6 +23,7 @@
 // again it keeps and leaves it by its own rules.
 const { REST_BELOW } = require('./player-shelter')
 const { planPit } = require('../travel/night-stop')
+const { openLid } = require('../travel/pit-tool')
 const { inside: inHouse } = require('./house/house-exit')
 const { createHouseProtection } = require('../safety/house-protection')
 
@@ -147,9 +148,9 @@ function createRest ({ ctx, health, hostileDistance = () => null, dig = null, cl
     try { await climb?.() } catch (error) { log(`遠征: 穴から上がれませんでした（${text(error?.message ?? error)}）`) }
     const under = () => { const found = ctx.getBlock(lid.x, lid.y, lid.z); return here() && !(found?.known === true && found.boundingBox !== 'block') }
     if (under() && !ctx.cancelled()) {
-      let started = false
-      try { ctx.operations.mining.start([lid]); started = true } catch (error) { log(`遠征: 穴のふたを掘れません（${text(error?.message ?? error)}）`) }
-      for (let i = 0; started && i < LID_POLLS && under() && !ctx.cancelled(); i++) await sleep(200)
+      // With its pickaxe in the hand, or by hand when there is none (travel/pit-tool.js `openLid`).
+      const opened = await openLid(lid, { getBlock: ctx.getBlock, items: () => ctx.getInventory?.()?.items ?? [], hand: () => ctx.runtime?.raw?.()?.heldItem ?? null, equip: slot => ctx.operations.inventory.equip(slot), start: cells => ctx.operations.mining.start(cells), cancelled: ctx.cancelled, opened: () => !under(), polls: LID_POLLS, sleep })
+      if (opened.refused) log(`遠征: 穴のふたを掘れません（${text(opened.refused)}）`)
       if (!under()) log('遠征: 穴のふたを開けました')
     }
     return { phase: 'recovering', reason: why === 'morning' ? '夜の穴を出ます。' : '回復の穴を出ます。', ...way }

@@ -42,4 +42,38 @@ async function holdPitTool ({ name, items, hand = null, equip, sleep = ms => new
   return { ok: true }
 }
 
-module.exports = { holdPitTool, unmined }
+const AIR = /^minecraft:(?:air|cave_air)$/
+const LID_POLLS = 175, POLL_MS = 200
+const NO_PICK = /適切なツルハシの装備を確認できません/
+
+// The lid of a covered pit, opened by whoever leaves the pit: the long trip in the morning
+// (runtime/long-travel-runtime.js), the ordinary shelter (player-shelter.js `uncover`, wired in mode-runtime.js) and the
+// expedition's rest or night pit when its climb left the Bot under the lid (dragon-rest-pit.js `leave`). The lid is the
+// pit's own cover block, often cobblestone: its pickaxe goes into the hand first (`holdPitTool`), then the ordinary
+// mining, counted once the received block there is air (or `opened()` says so).
+// With no working pickaxe for it, or a hand the mining check still refuses, plain rock is dug by hand (actions/mining.js
+// 'hand_dig': slow, nothing drops), so a pit is never a cell the Bot cannot leave.
+// Live 2026-12-24 16:01:28-16:10:39 JST: the ordinary shelter mined the long trip's cobblestone lid at (226, 116, 125)
+// with no pickaxe in the hand and a stone pickaxe in the bag: 「避難の処理に失敗 226,116,125: 適切なツルハシの装備を
+// 確認できません: cobblestone」 276 times, the whole morning under the lid, and nothing else ran.
+// → { ok: true } or { ok: false, reason, refused } (refused: the mining's own words).
+async function openLid (lid, { getBlock, items = () => [], hand = () => null, equip, start, cancelled = () => false, opened = null, polls = LID_POLLS, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  const open = typeof opened === 'function' ? opened : () => { const found = getBlock(lid.x, lid.y, lid.z); return found?.known === true && AIR.test(found.name ?? '') }
+  if (open()) return { ok: true }
+  const at = { x: lid.x, y: lid.y, z: lid.z }
+  await holdPitTool({ name: getBlock(lid.x, lid.y, lid.z)?.name, items: items() ?? [], hand: hand() ?? null, equip, sleep })
+  if (cancelled()) return { ok: false, reason: 'CANCELLED' }
+  let refused = null
+  for (const cell of [at, { ...at, accessPreparation: 'hand_dig' }]) {
+    try { start([cell]); refused = null; break } catch (error) {
+      refused = String(error?.message ?? error).slice(0, 80)
+      // Only the tool's refusal is tried by hand; any other refusal is the same whichever hand digs.
+      if (!NO_PICK.test(refused)) break
+    }
+  }
+  if (refused) return { ok: false, reason: 'LID_REFUSED', refused }
+  for (let i = 0; i < polls && !open() && !cancelled(); i++) await sleep(POLL_MS)
+  return open() ? { ok: true } : { ok: false, reason: 'LID_UNCONFIRMED' }
+}
+
+module.exports = { holdPitTool, unmined, openLid, LID_POLLS }

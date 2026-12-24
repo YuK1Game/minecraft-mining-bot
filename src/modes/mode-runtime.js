@@ -10,6 +10,7 @@ const { createModeControl } = require('./mode-control')
 const { createPlayerMode, OBJECTIVE } = require('./player-mode')
 const { createPlayerRecovery } = require('./player-recovery')
 const { createPlayerShelter } = require('./player-shelter')
+const { openLid } = require('../travel/pit-tool')
 const { createDefenseWalks } = require('./defense-walks')
 const { knownUnreachable } = require('../combat/threat-reachability')
 const { walkableCells } = require('./player-drops')
@@ -222,7 +223,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     if (Number.isSafeInteger(next) && next !== options.diamondCount) options.diamondCount = next
   }
   shared.onAutonomyProgress = snapshot => { if (expedition?.owns()) return; keepAim(); return recovery.onProgress(snapshot) }
-  const air = cell => { const block = runtime.host().world.getBlock(cell.x, cell.y, cell.z); return block?.known === true && /^minecraft:(?:air|cave_air)$/.test(block.name ?? '') }
+  let lidSaid = null
   const hunger = () => { const value = shared.vitals?.hunger; return Number.isFinite(value) ? value : Number.isFinite(value?.value) ? value.value : null }
   const shelter = createPlayerShelter({
     getMode: control.get, shared, log, disposed, recovery,
@@ -230,12 +231,14 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     getClock: () => runtime.travel().travelClock(), getVitals: () => ({ health: runtime.raw().health, hunger: hunger() }),
     hostileDistance: () => runtime.nearestHostile(), travelBusy: () => quarry.travelStatus().busy === true,
     dig: () => runtime.travel().travelNightPit(),
-    // The cover is mined by the ordinary mining and counts once the received block is air.
+    // The cover is mined with its pickaxe in the hand (by hand when there is none) and counts once the received block
+    // is air (travel/pit-tool.js `openLid`). A refusal is said once for each lid and reason.
     uncover: async cover => {
-      if (air(cover)) return true
-      operations.mining.start([cover])
-      for (let i = 0; i < 175 && !air(cover) && !disposed(); i++) await new Promise(resolve => setTimeout(resolve, 200))
-      return air(cover)
+      const opened = await openLid(cover, { getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), items: () => shared.inventoryUncertain ? [] : runtime.inventory()?.items ?? [], hand: () => runtime.raw().heldItem ?? null, equip: slot => operations.inventory.equip(slot), start: cells => operations.mining.start(cells), cancelled: disposed })
+      const said = opened.ok ? null : `${cover.x},${cover.y},${cover.z} ${opened.refused ?? opened.reason}`
+      if (said && said !== lidSaid) log(`プレイヤーモード: 穴のふたを開けられません（${said}）`)
+      lidSaid = said
+      return opened.ok === true
     }
   })
   // The flee and the cover, and who holds the input near enemies (defense-walks.js, control-owner.js).
