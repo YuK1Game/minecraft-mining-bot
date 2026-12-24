@@ -15,6 +15,9 @@
 // morning. The night counts as slept only by the received clock; when the bed
 // cannot be used (monsters near, not yet dark enough) the Bot stays in the
 // house and tries again after TRY_MS. An unknown clock is not a night.
+// What the server answered is read and logged (house/bed-answer.js): a refusal ends the wait for the morning at once, and
+// a Bot the server holds asleep while the night goes on (another player awake) waits for the morning in the bed, not
+// out of it and back every TRY_MS. In the bed at morning it leaves the bed if the server has not woken it.
 // Before a bed can take the night (no house yet, or a house its build still owns), the night is spent under a lid
 // where the Bot stands (dragon-rest-pit.js `enterNight`), and the received morning lets it out.
 const { dayPhase } = require('../travel/night-stop')
@@ -24,6 +27,7 @@ const { houseDuty } = require('./house/house-repair')
 const { homeUse } = require('./dragon-home-use')
 const { NIGHT } = require('./dragon-rest-pit')
 const { inside: inHouse } = require('./house/house-exit')
+const bedAnswer = require('./house/bed-answer')
 
 const TRY_MS = 30000, SLEEP_MS = 12000, POLL_MS = 500
 // The walk home after dusk. Farther than NIGHT_WALK_M from the bed it is not begun, and HOME_WALK_MS after this night's
@@ -47,7 +51,23 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   // keeps the Bot under it, as the long trip's night pit does. Out of the pit's column (a death, a fall, the fight)
   // the record is only cleared, and the night is looked at again from where the Bot stands.
   if (rest?.sleeping?.()) { const phase = dayPhase(clock()); return phase.known && phase.resume || rest.under?.() === false ? rest.leave('morning') : { ...dawn(NIGHT), way: 'pit' } }
-  if (!night()) { delete ctx.shared.dragonNight?.homeWalk; return null }
+  const inBed = ctx.shared.dragonNight?.inBed
+  if (!night()) {
+    delete ctx.shared.dragonNight?.homeWalk
+    if (inBed) {
+      delete ctx.shared.dragonNight.inBed
+      ctx.log?.('プレイヤーモード: 本拠点のベッドの中で朝になりました（受信した時計で確認）')
+      if (bedAnswer.answerSince(ctx.shared, inBed.at).asleep) { try { await ctx.operations.interactions.wakeBed(inBed.bed) } catch { /* Woken already. */ } }
+    }
+    return null
+  }
+  // Asleep by the server's word: the night is waited in the bed. Woken (a hit, a reconnect), the night goes on below.
+  if (inBed) {
+    const answer = bedAnswer.answerSince(ctx.shared, inBed.at)
+    if (answer.asleep) return { ...dawn('夜のため、本拠点のベッドの中で朝を待ちます。'), way: 'bed' }
+    delete ctx.shared.dragonNight.inBed
+    ctx.log?.(`プレイヤーモード: 本拠点のベッドから起きました（${bedAnswer.describe(answer)}）。家の中で朝を待ちます`)
+  }
   // Already under a lid (the long trip's pit, dug before this step came to the night): the night is waited out in it, and
   // the morning opens it (player-shelter.js, travel/pit-tool.js `openLid`).
   if (ctx.shared.travelNight?.cover && rest?.under?.() === true) return { ...dawn(NIGHT), way: house?.origin ? 'under' : 'pit' }
@@ -91,18 +111,29 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
     }
   }
   if (ctx.cancelled()) return waiting('夜のため、本拠点の中で朝を待ちます。')
+  const asked = now()
   try { await use.useBed(bed) } catch (error) {
     ctx.log?.(`プレイヤーモード: 本拠点のベッドを使えません（${String(error?.message ?? error).slice(0, 80)}）。家の中で朝を待ちます`)
     return dawn('夜のため、本拠点の中で朝を待ちます。')
   }
   ctx.goal?.wait?.('DAWN')
   const until = now() + SLEEP_MS
-  while (now() < until && night() && !ctx.cancelled()) await sleep(POLL_MS)
-  const slept = !night()
-  // Still night (others awake, monsters near): out of the bed, so that combat can act; the house is the shelter.
-  if (!slept) { try { await use.wakeBed(bed) } catch { /* Not in the bed. */ } }
-  ctx.log?.(slept ? 'プレイヤーモード: 本拠点のベッドで眠り、朝になりました（受信した時計で確認）' : 'プレイヤーモード: 本拠点のベッドを使いましたが、朝になりません。家の中で朝を待ちます')
-  return slept ? waiting('朝になりました。作業に戻ります。') : dawn('夜のため、本拠点の中で朝を待ちます。')
+  while (now() < until && night() && !ctx.cancelled() && !bedAnswer.answerSince(ctx.shared, asked).refused) await sleep(POLL_MS)
+  const answer = bedAnswer.answerSince(ctx.shared, asked)
+  if (!night()) {
+    ctx.log?.('プレイヤーモード: 本拠点のベッドで眠り、朝になりました（受信した時計で確認）')
+    return waiting('朝になりました。作業に戻ります。')
+  }
+  if (answer.asleep && !ctx.cancelled()) {
+    state.inBed = { at: asked, bed }
+    ctx.log?.(`プレイヤーモード: 本拠点のベッドで眠りましたが、朝になりません（${bedAnswer.describe(answer)}）。ベッドの中で朝を待ちます`)
+    return { ...dawn('夜のため、本拠点のベッドの中で朝を待ちます。'), way: 'bed' }
+  }
+  // Not asleep (monsters near, not yet dark enough, no answer): out of the bed, so that combat can act; the house is the
+  // shelter.
+  try { await use.wakeBed(bed) } catch { /* Not in the bed. */ }
+  ctx.log?.(`プレイヤーモード: 本拠点のベッドを使いましたが、朝になりません（${bedAnswer.describe(answer)}）。家の中で朝を待ちます`)
+  return dawn('夜のため、本拠点の中で朝を待ちます。')
 }
 
 module.exports = { nightHome, TRY_MS }
