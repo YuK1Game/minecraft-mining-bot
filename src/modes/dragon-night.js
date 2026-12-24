@@ -15,27 +15,35 @@
 // morning. The night counts as slept only by the received clock; when the bed
 // cannot be used (monsters near, not yet dark enough) the Bot stays in the
 // house and tries again after TRY_MS. An unknown clock is not a night.
+// Before a bed can take the night (no house yet, or a house its build still owns), the night is spent under a lid
+// where the Bot stands (dragon-rest-pit.js `enterNight`), and the received morning lets it out.
 const { dayPhase } = require('../travel/night-stop')
 const { bedOf, bedStands } = require('./house/house-spawn')
 const { approachHome } = require('./dragon-early-home')
 const { houseDuty } = require('./house/house-repair')
 const { homeUse } = require('./dragon-home-use')
+const { NIGHT } = require('./dragon-rest-pit')
 
 const TRY_MS = 30000, SLEEP_MS = 12000, POLL_MS = 500
 const waiting = reason => ({ phase: 'waiting', reason })
 // In the house until morning: a wait on purpose, with a name and the ledger's limit (goal/goal-ledger.js WAITS.DAWN).
 const dawn = reason => ({ phase: 'waiting', reason, wait: { code: 'DAWN' } })
 
-async function nightHome (ctx, { clock, approach = approachHome, now = ctx.now ?? Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+async function nightHome (ctx, { clock, rest = null, approach = approachHome, now = ctx.now ?? Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   const house = ctx.shared.playerHouse
   const night = () => { const phase = dayPhase(clock()); return phase.known && phase.shelter }
+  // Under the night's lid (dragon-rest-pit.js): until the received clock says morning, then out. An unknown clock
+  // keeps the Bot under it, as the long trip's night pit does. Out of the pit's column (a death, a fall, the fight)
+  // the record is only cleared, and the night is looked at again from where the Bot stands.
+  if (rest?.sleeping?.()) { const phase = dayPhase(clock()); return phase.known && phase.resume || rest.under?.() === false ? rest.leave('morning') : { ...dawn(NIGHT), way: 'pit' } }
+  if (!night()) return null
   // A house being repaired still has its bed: the night is slept there, not spent outside on the repair (live
   // 2026-11-28: the repair ran on most nights, the night was never slept, and phantoms with the night's skeletons and
-  // zombies killed the Bot by the house twelve times, 03:39-03:47 and 12:45-12:48 JST among them). Only a house never
-  // built yet has no night here; the bed's own block is checked below.
-  if (!night() || !house?.origin || houseDuty(house) === 'build') return null
-  const bed = bedOf(house.origin)
-  if (!bed) return null
+  // zombies killed the Bot by the house twelve times, 03:39-03:47 and 12:45-12:48 JST among them). A house never
+  // built yet, or one whose build still owns it, has no bed to sleep in: the night is spent under a lid where the Bot
+  // stands (dragon-rest-pit.js `enterNight`); the bed's own block is checked below.
+  const bed = house?.origin && houseDuty(house) !== 'build' ? bedOf(house.origin) : null
+  if (!bed) return rest ? rest.enterNight() : null
   const returning = await require('./mining/mine-controller').beforeSurfaceSupply(ctx)
   if (returning) return waiting('夜のため、確認済みのはしごで採掘場の入口へ戻ります。' + (returning.result?.detail ?? ''))
   if (!await approach(ctx, bed)) return waiting('夜のため、本拠点へ戻ります。')

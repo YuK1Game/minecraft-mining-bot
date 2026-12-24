@@ -27,7 +27,7 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const { createWorld } = require('./helpers/dragon-goal-world')
 const { createLongTravelRuntime } = require('../src/runtime/long-travel-runtime')
-const { pitSite, resting, REST, RETRY_MS } = require('../src/modes/dragon-rest-pit')
+const { pitSite, resting, nightPit, owned, REST, NIGHT, RETRY_MS } = require('../src/modes/dragon-rest-pit')
 const { WAIT } = require('../src/modes/dragon-heal')
 const { createPlayerShelter } = require('../src/modes/player-shelter')
 const { crewBusy } = require('../src/modes/crew-busy')
@@ -103,18 +103,18 @@ function ground ({ feet = { x: 9905.5, y: 71, z: 10089.5 }, holes = [], bag = [.
   return g
 }
 
-async function expedition (t, g, { house = { done: true, origin: HOUSE }, cells = () => new Map(), climbs = true } = {}) {
+async function expedition (t, g, { house = { done: true, origin: HOUSE }, cells = () => new Map(), climbs = true, shared = {} } = {}) {
   const w = await createWorld(t, {
     items: g.bag, getBlock: g.getBlock,
     live: () => ({ health: g.health, position: { x: g.feet.x, y: g.feet.y + 1.62, z: g.feet.z }, inventory: { known: true, items: g.items() } }),
-    more: { travel: () => ({ travelNightPit: g.trip.travelNightPit, retreatFromHostiles: async () => { g.retreats++ } }), nearestHostile: () => g.hostile },
+    more: { travel: () => ({ travelNightPit: g.trip.travelNightPit, retreatFromHostiles: async () => { g.retreats++ }, travelClock: () => g.clock }), nearestHostile: () => g.hostile },
     ports: (signal, shared) => ({
       shared, signal, cancelled: () => signal.aborted, log: line => w.lines.push(line), operations: g.operations, getBlock: g.getBlock, getFeet: () => ({ ...g.feet }),
       cells, walk: async target => { g.walks.push({ ...target }); Object.assign(g.feet, target); return true }, rise: climbs ? g.climb(shared) : async () => {}
     }),
     step: async () => { w.next = (w.next ?? 0) + 1; return { done: false, reason: '次の作業をしています。' } }
   })
-  w.boot({ playerHouse: house, travelLastDamageAt: 0 })
+  w.boot({ playerHouse: house, travelLastDamageAt: 0, ...shared })
   w.look = async () => { w.rt.tick(); await w.rt.settled(); w.at += 2000 }
   return w
 }
@@ -320,4 +320,96 @@ test('dirt and grass leave the hand as it is: the sword stays, as before', async
   assert.deepEqual(g.mined, [70, 69, 68].map(y => ({ x: 9905, y, z: 10089 })))
   assert.equal(g.equips.includes('stone_pickaxe'), false)
   assert.equal(resting(w.shared), true)
+})
+
+// The night before the first bed (src/modes/dragon-night.js, dragon-rest-pit.js `enterNight`).
+// Live 2026-12-24 04:25-13:50 JST, the new world without a fixed day: from dusk to dawn the expedition went on in the
+// open (no house yet, then a starter still being built, had no bed): 15 deaths in nine hours, 12 of them to skeletons'
+// arrows, and the cobblestone for the first home fell with the Bot each time.
+const DUSK = { time: 12000, source: 'server_set_time' }, DEEP = { time: 18000, source: 'server_sync_world_clocks' }, MORNING = { time: 24100, source: 'server_sync_world_clocks' }
+
+// Player mode builds the first home itself (mode-runtime.js `waterguardAutoBuild`): the expedition owns the work while
+// no house stands yet.
+const BUILDS = { waterguardAutoBuild: true }
+
+test('at dusk with no house yet: the night pit is dug where the Bot stands, nothing else runs under the lid, and the morning climbs out', async t => {
+  const g = ground(), w = await expedition(t, g, { house: null, shared: BUILDS })
+  g.health = 20; g.hostile = 14; g.clock = DUSK
+  await w.look()
+  assert.deepEqual(g.mined, [70, 69, 68].map(y => ({ x: 9905, y, z: 10089 })), 'three cells straight down')
+  assert.deepEqual(g.placed, [{ x: 9905, y: 70, z: 10089 }], 'the lid')
+  assert.equal(nightPit(w.shared), true)
+  assert.equal(resting(w.shared), false, 'not the health wait: it is not left at full health')
+  assert.equal(w.said(/^遠征: 夜のため、ふたをした穴の中で朝を待ちます$/).length, 1)
+  assert.equal(w.said(/判断: 遠征.*夜なので、ふたをした穴の中で朝を待ちます.*寝られるベッドがまだない/).length, 1)
+  assert.equal(w.rt.status().reason, NIGHT)
+  g.clock = DEEP
+  for (let i = 0; i < 3; i++) await w.look()
+  assert.equal(g.mined.length, 3, 'nothing more is dug')
+  assert.equal(g.feet.y, 68)
+  assert.equal(nightPit(w.shared), true)
+  assert.equal(w.said(/水守の倉庫/).length, 0, 'the build does not run from the pit')
+  assert.equal(w.rt.status().reason, NIGHT)
+  g.clock = MORNING
+  await w.look()
+  assert.equal(g.climbedWith, null, 'the record is cleared before the climb')
+  assert.equal(g.feet.y, 71)
+  assert.equal(owned(w.shared), false)
+  assert.equal(w.said(/朝になったので、穴を出ます/).length, 1)
+  assert.equal(w.said(/判断: 遠征.*朝になったので、夜の穴を出ます/).length, 1)
+  await w.look()
+  assert.notEqual(w.rt.status().reason, NIGHT)
+  assert.ok(w.said(/水守の倉庫: 判定/).length >= 1, "the day's work (the first home's build) goes on")
+  assert.equal(g.mined.length, 3)
+})
+
+test('a house whose build still owns it has no bed to sleep in: from inside its plot the night pit is dug just outside it', async t => {
+  // On the plot of the house being built (its origin is the north-west corner of the floor); a cell south of it can be walked to.
+  const outside = { x: HOUSE.x + 3, y: 71, z: HOUSE.z + 8 }
+  const g = ground({ feet: { x: HOUSE.x + 3.5, y: 71, z: HOUSE.z + 3.5 } })
+  const w = await expedition(t, g, { house: { done: false, origin: { ...HOUSE, y: 70 } }, cells: () => new Map([[1, outside]]), shared: BUILDS })
+  g.health = 20; g.hostile = 14; g.clock = DEEP
+  await w.look()
+  assert.deepEqual(g.walks, [{ x: outside.x + 0.5, y: 71, z: outside.z + 0.5 }], 'out of the plot first')
+  assert.deepEqual(g.mined, [70, 69, 68].map(y => ({ x: outside.x, y, z: outside.z })))
+  assert.equal(nightPit(w.shared), true)
+})
+
+test('by day, or with an unknown clock, no night pit is dug', async t => {
+  for (const clock of [{ time: 6000, source: 'server_set_time' }, { time: 18000, source: 'guess' }, undefined]) {
+    const g = ground(), w = await expedition(t, g, { house: null, shared: BUILDS })
+    g.health = 20; g.hostile = 14; g.clock = clock
+    await w.look()
+    assert.equal(g.mined.length, 0, JSON.stringify(clock))
+    assert.equal(nightPit(w.shared), false)
+    assert.notEqual(w.rt.status()?.reason, NIGHT)
+    assert.equal(w.said(/夜/).length, 0, JSON.stringify(clock))
+  }
+})
+
+test("out of the night pit's column (a death, a fall, the fight) its record is cleared and a new pit is dug where the Bot stands", async t => {
+  const g = ground(), w = await expedition(t, g, { house: null, shared: BUILDS })
+  g.health = 20; g.hostile = 14; g.clock = DUSK
+  await w.look()
+  assert.equal(nightPit(w.shared), true)
+  // Respawned 15 m east at full health, the night still on.
+  Object.assign(g.feet, { x: 9920.5, y: 71, z: 10089.5 })
+  g.clock = DEEP
+  await w.look()
+  assert.equal(owned(w.shared), false)
+  assert.equal(g.climbedWith, undefined, 'no climb from a pit the Bot is not in')
+  assert.equal(w.said(/判断: 遠征.*夜の穴の外にいるため、穴の記録を片付けます/).length, 1)
+  await w.look()
+  assert.deepEqual(g.mined.slice(3), [70, 69, 68].map(y => ({ x: 9920, y, z: 10089 })), 'the new pit at once, with no wait for a retry')
+  assert.equal(nightPit(w.shared), true)
+  assert.equal(w.rt.status().reason, NIGHT)
+})
+
+test("the ordinary shelter leaves the expedition's night pit alone", () => {
+  const shared = { playerWanted: true, travelNight: { cover: { x: 9905, y: 70, z: 10089 }, reason: 'night', owner: 'dragon', pitTried: 0 } }
+  assert.equal(owned(shared), true)
+  assert.equal(nightPit(shared), true)
+  const shelter = createPlayerShelter({ getMode: () => 'player', shared, agent: {}, getClock: () => DEEP, getVitals: () => ({ health: 20, hunger: 20 }), dig: async () => ({ ok: false }), uncover: async () => true })
+  assert.equal(shelter.status().active, false)
+  assert.equal(owned({ travelNight: { ...shared.travelNight, owner: undefined } }), false, "the long trip's own pit is not the expedition's")
 })

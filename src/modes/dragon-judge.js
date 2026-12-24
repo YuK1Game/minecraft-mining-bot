@@ -30,7 +30,15 @@ module.exports = {
   taken,
   early,
   restLeave: health => ['rest.leave', '回復の穴から出ます', `体力 ${one(health)} で回復待ちが終わった`],
-  night: clock => ['night', '夜なので本拠点へ戻り、朝を待ちます', `受信した時計 ${Number.isSafeInteger(clock?.time) ? ((clock.time % 24000) + 24000) % 24000 : '?'}（夕方は 11500 から）`],
+  // how: 'home' (to the bed of the house), 'pit' (no bed yet: under a lid where it stands), 'morning' (out of that pit)
+  // or 'gone' (the Bot is no longer in it: its record is cleared).
+  night: (clock, how = 'home') => {
+    const time = `受信した時計 ${Number.isSafeInteger(clock?.time) ? ((clock.time % 24000) + 24000) % 24000 : '?'}`
+    if (how === 'morning') return ['night.morning', '朝になったので、夜の穴を出ます', `${time}（朝は 0 から 11000 まで）`]
+    if (how === 'gone') return ['night.gone', '夜の穴の外にいるため、穴の記録を片付けます', time]
+    return how === 'pit' ? ['night.pit', '夜なので、ふたをした穴の中で朝を待ちます', `${time}（夕方は 11500 から）・寝られるベッドがまだない`]
+      : ['night', '夜なので本拠点へ戻り、朝を待ちます', `${time}（夕方は 11500 から）`]
+  },
   mineCargo: (inventory, pending) => ['mine.cargo', '採掘場の荷を収納します', pending ? '収納の続きが残っている' : slots(inventory)],
   stash: (inventory, where) => ['stash', where === 'mine' ? 'いま要らない物を採掘場のチェストへ預けて持ち物を空けます' : 'いま要らない物を本拠点のチェストへ預けて持ち物を空けます', `${slots(inventory)}（35 枠から）`],
   pack: inventory => ['pack', 'いらない物を捨てて持ち物を空けます', `${slots(inventory)}（35 枠から）`],
