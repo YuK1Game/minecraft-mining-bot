@@ -9,7 +9,7 @@ const { planMineExtension } = require('../src/modes/mining/mine-extension')
 const { createMineGeometry, mineSteps, stepCells, point } = require('../src/modes/mining/mine-geometry')
 const { mineWorldScope, createMineState } = require('../src/modes/mining/mine-state')
 const { layerOf, IRON_BAND } = require('../src/modes/mining/mine-layers')
-const { addIronBand, bandWanted, RETRY_MS } = require('../src/modes/mining/mine-iron-band')
+const { addIronBand, bandWanted, bandCells, RETRY_MS, OBSERVE_RETRY_MS } = require('../src/modes/mining/mine-iron-band')
 
 // A constructed single level at Y48 under a surface at Y64 (the test world's stone ends at Y63).
 function upper48 (f) {
@@ -32,14 +32,14 @@ function upper48 (f) {
 }
 const ores = (f, plan, y) => { for (let u = 8; u <= 12; u++) for (let v = 6; v <= 9; v++) f.put(point(plan, u, y, v), 'iron_ore') }
 
-function mineCtx (f, plan, { items = [], feet = plan.shaft.approach, now = () => 0, saveMine = async () => true } = {}) {
+function mineCtx (f, plan, { items = [], feet = plan.shaft.approach, now = () => 0, saveMine = async () => true, observe = null } = {}) {
   const upper = createMineState(plan, { layer: 'upper' })
   upper.cursor = 3; upper.confirmedSteps = 3; upper.status = 'building'
   const branch = { plan, progress: { upper }, shaft: { depth: 48, landings: { upper: true }, entry: true }, storage: { pairs: {} }, request: { resource: 'raw_iron', targetHeld: 3, layer: 'upper' } }
   const lines = [], saved = []
   const ctx = { shared: {}, memory: { early: { mine: { branch, sites: [] } } }, cancelled: () => false, getFeet: () => feet, getBlock: f.world.getBlock, now, log: line => lines.push(line),
     runtime: { mineState: f.getState, inventory: () => ({ known: true, items }), host: () => ({ world: f.world }) },
-    saveMine: async () => { saved.push(structuredClone(branch)); return saveMine() } }
+    saveMine: async () => { saved.push(structuredClone(branch)); return saveMine() }, sleep: async () => {}, ...(observe ? { minePorts: { observe } } : {}) }
   return { ctx, branch, lines, saved }
 }
 const IRON = { resource: 'raw_iron', targetHeld: 24 }
@@ -172,4 +172,64 @@ test('the pickaxe\'s three with the diamond kit\'s iron to come add the band lev
   carried.ctx.shared.playerDiamondFirst = true
   carried.ctx.runtime.armor = () => ({ known: true, worn: [], offhand: null })
   assert.equal(bandWanted(carried.ctx, carried.branch, pickaxe), false)
+})
+
+// Live 2026-12-25 07:20 JST, the Bot at the shaft's bottom at Y48: 「採掘場: 鉄の多い高さ（Y8〜24）に採掘層を計画できませんでした
+// （MINE_LOWER_ORE_OBSERVATION_NEEDED）。Y48 の層で続け、60 分後に見直します」. The host asks only for the Bot's own section and
+// the ones over and under it, so the band's Y0-31 were never received; the try now asks for them and plans again.
+test('the band\'s unreceived sections are asked for, and the level is planned once they come', async () => {
+  const f = plannerWorld({ minSection: 2 }), plan = upper48(f)
+  const asked = []
+  const { ctx, branch, lines } = mineCtx(f, plan, { observe: async request => {
+    asked.push(request)
+    f.receive(-4, 1); ores(f, plan, 17)
+    return { status: 'blocked', code: 'MINE_TERRAIN_REQUESTED' }
+  } })
+  assert.equal(f.world.getBlock(plan.shaft.approach.x, 17, plan.shaft.approach.z).known, false)
+  assert.equal(await addIronBand(ctx, branch, IRON), null)
+  assert.equal(asked.length, 1)
+  assert.equal(asked[0].reason, 'MINE_LOWER_ORE_OBSERVATION_NEEDED')
+  assert.ok(asked[0].cells.length > 0 && asked[0].cells.length <= 48)
+  // The band's sections, nearest the shaft first.
+  assert.ok(asked[0].cells.every(p => p.y >= 0 && p.y < 48), JSON.stringify(asked[0].cells))
+  const ring = p => Math.floor(Math.hypot(p.x - plan.shaft.approach.x, p.z - plan.shaft.approach.z) / 16)
+  assert.deepEqual(asked[0].cells.map(ring), asked[0].cells.map(ring).sort((a, b) => a - b))
+  assert.equal(branch.plan.layers.length, 2)
+  const added = branch.plan.layers[1]
+  assert.ok(added.y >= IRON_BAND.low && added.y <= IRON_BAND.high, `level ${added.y}`)
+  assert.equal(layerOf(branch, 'raw_iron'), added.id)
+  assert.equal(lines.filter(line => line.includes(`採掘層 ${added.id} を足しました`) && line.includes('地形の問い合わせ 1 回')).length, 1, lines.join('\n'))
+})
+
+test('asked-for band terrain that does not come ends the try, and it is tried again ten minutes later', async () => {
+  const f = plannerWorld({ minSection: 2 }), plan = upper48(f)
+  let at = 0, calls = 0
+  const { ctx, branch, lines } = mineCtx(f, plan, { now: () => at, observe: async () => { calls++; return { status: 'blocked', code: 'MINE_TERRAIN_UNREQUESTABLE' } } })
+  const before = structuredClone(branch)
+  assert.equal(await addIronBand(ctx, branch, IRON), null)
+  // One round that brought nothing is not asked again.
+  assert.equal(calls, 1)
+  assert.deepEqual(branch.plan, before.plan); assert.deepEqual(branch.progress, before.progress)
+  assert.equal(branch.retiring, undefined)
+  assert.deepEqual(branch.ironBand, { at: 0, until: OBSERVE_RETRY_MS, code: 'MINE_LOWER_ORE_OBSERVATION_NEEDED', rounds: 1 })
+  assert.equal(lines.filter(line => /計画できませんでした（MINE_LOWER_ORE_OBSERVATION_NEEDED、地形の問い合わせ 1 回）。Y48 の層で続け、10 分後に見直します/.test(line)).length, 1, lines.join('\n'))
+  at = OBSERVE_RETRY_MS - 1
+  assert.equal(bandWanted(ctx, branch, IRON), false)
+  at = OBSERVE_RETRY_MS
+  assert.equal(bandWanted(ctx, branch, IRON), true)
+  // Without the observe port the try plans from what is received, as before.
+  const plain = mineCtx(f, plan)
+  assert.equal(await addIronBand(plain.ctx, plain.branch, IRON), null)
+  assert.equal(plain.branch.ironBand.code, 'MINE_LOWER_ORE_OBSERVATION_NEEDED')
+  assert.equal(plain.branch.ironBand.until, OBSERVE_RETRY_MS)
+  assert.equal(plain.branch.ironBand.rounds, undefined)
+})
+
+test('the cells asked for put the plan\'s own cells first, then the sections nearest the shaft and the band\'s middle', () => {
+  const approach = { x: 8.5, y: 49, z: 8.5 }
+  const cells = bandCells({ needsObservation: [{ x: 3, y: 0, z: 0, unknown: 5 }, { x: 0, y: 2, z: 0, unknown: 5 }, { x: 0, y: 1, z: 0, unknown: 5 }, '9,30,9', '9,30,9', { x: 'a', y: 0, z: 0 }] }, approach)
+  assert.deepEqual(cells, [{ x: 9, y: 30, z: 9 }, { x: 8, y: 24, z: 8 }, { x: 8, y: 40, z: 8 }, { x: 56, y: 8, z: 8 }])
+  assert.deepEqual(bandCells({}, approach), [])
+  const many = bandCells({ needsObservation: Array.from({ length: 80 }, (_, i) => ({ x: i, y: 1, z: 0, unknown: 1 })) }, approach)
+  assert.equal(many.length, 48)
 })
