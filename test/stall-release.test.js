@@ -76,3 +76,21 @@ test('a stalled goal lets go of a mine action unconfirmed for over ten minutes, 
   assert.deepEqual(releaseStalledTargets(stale, { now: () => 1000 + PENDING_STALE_MS + 1 }), ['mine pending place:15310,-16,11431'])
   assert.equal(stale.early.mine.branch.pendingAction, undefined)
 })
+
+// Live 2026-12-24 18:24-18:40 JST: the house's chest answered CONTAINER_LIFE_UNCONFIRMED for fifteen minutes and the
+// death's recovery stood at it through three decisions.
+test("a stalled goal lets go of a death's walk back to the reserve chest, not of the drops' pickup", () => {
+  const record = { stage: 'early', recovery: { at: 1, cause: 'skeleton', lootChecked: true }, early: { reserveReady: true, outfitted: true, gather: { name: 'log', count: 1 } } }
+  assert.deepEqual(releaseStalledTargets(record, { now: () => 1000 }), ['recovery'])
+  assert.equal(record.recovery, null)
+  assert.equal(record.early.reserveReady, false, 'as a finished recovery leaves it: the reserve is stocked again later')
+  assert.equal(record.early.outfitted, false)
+  assert.equal(record.early.gather, undefined)
+  const gathering = { stage: 'early', recovery: { at: 1, lootChecked: true, gather: { name: 'iron_ingot', count: 3 } }, early: {} }
+  assert.deepEqual(releaseStalledTargets(gathering), ['recovery gather iron_ingot'])
+  for (const kept of [{ recovery: { at: 1 } }, { recovery: { at: 1, lootChecked: true }, lootRecovery: { position: { x: 1, y: 2, z: 3 } } }]) {
+    const before = structuredClone(kept)
+    assert.deepEqual(releaseStalledTargets(kept), [])
+    assert.deepEqual(kept, before)
+  }
+})

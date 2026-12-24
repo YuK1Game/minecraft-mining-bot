@@ -11,7 +11,7 @@ const { createDragonStronghold } = require('./dragon-stronghold')
 const { runDragonEndStep } = require('./dragon-end')
 const { recoverDragon } = require('./dragon-recovery')
 const { createDragonSupplies } = require('./dragon-supplies')
-const { nightHome } = require('./dragon-night')
+const { nightHome, recoveryHoldsNight } = require('./dragon-night')
 const { heal, hungry, feed } = require('./dragon-heal')
 const { fireGuard } = require('./dragon-fire-guard')
 const { createRest } = require('./dragon-rest-pit')
@@ -107,8 +107,7 @@ function createDragonRuntime (ports) {
     // From dusk the overworld part before the Nether goes home to its bed when
     // on the surface (not safely working underground in the branch mine) (dragon-night.js).
     const inMine = dim === 'overworld' && require('./mining/mine-location').insideAnyMine(ctx, record)
-    const recoveryBlocksNight = !!record.recovery && !record.recovery.gather
-    if (dim === 'overworld' && record.stage === 'early' && !inMine && !recoveryBlocksNight && !record.lootRecovery && !rest.inside() && !(recoverHealth && ports.threatened())) {
+    if (dim === 'overworld' && record.stage === 'early' && !inMine && !recoveryHoldsNight(record) && !rest.inside() && !(recoverHealth && ports.threatened())) {
       const night = await nightHome(ctx, { clock: () => runtime.travel?.()?.travelClock?.(), rest })
       if (night) { judge(...says.night(runtime.travel?.()?.travelClock?.(), nightWay(night))); return night }
     }

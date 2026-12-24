@@ -844,7 +844,7 @@ function buildRuntime (host, initialization) {
   const interactions = createInteractions({ client: host.client, getState: () => ({ ...working(), lifecycle: { deathId: actualLifeId() } }), world: host.world, crafting, getInput: () => input, version: host.meta.version, onInventory, onUncertain, onSelectionSent: typeof host.commitSelection === 'function' ? slot => host.commitSelection(slot) : null, allocateLegacyId: () => host.allocate('interaction') })
 
   function commitChestMainDelta (...args) { return inventoryResponse.commitChestMainDelta(...args) }
-  const chest = createChest({ client: host.client, getState: () => { const state = working(); return { ...state, profile: state.profile ?? host.meta.profile, lifecycle: { ...(state.lifecycle ?? {}), deathId: foodKnownLife() } } }, world: host.world, crafting, interactions, version: host.meta.version, allocateRequestId: () => host.allocate('craft'), onUncertain, onInventory: commitChestMainDelta })
+  const chest = createChest({ client: host.client, getState: () => { const state = working(); return { ...state, profile: state.profile ?? host.meta.profile, lifecycle: { ...(state.lifecycle ?? {}), deathId: actualLifeId() } } }, world: host.world, crafting, interactions, version: host.meta.version, allocateRequestId: () => host.allocate('craft'), onUncertain, onInventory: commitChestMainDelta })
   const quarryV22Equipment = createQuarryV22Equipment({
     client: host.client,
     crafting,
