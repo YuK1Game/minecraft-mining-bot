@@ -362,7 +362,7 @@ function createDragonRuntime (ports) {
     if (stale.length && stepRecord && !expedition.busy()) { try { Promise.resolve(state.save(stepRecord)).catch(() => {}) } catch { /* saved by the next step */ } }
     // A wait past its limit (another owner, the night) is only looked at again; the step's choices are for work that stood.
     if (waiting) return [...stale, letGo].filter(Boolean).join('・')
-    const targets = require('./goal/stall-release').releaseAndSave(stepRecord, { now, save: value => state.save(value), running: () => expedition.busy() })
+    const targets = require('./goal/stall-release').releaseAndSave(stepRecord, { now, save: value => state.save(value), running: () => expedition.busy(), shared })
     const dropped = [stepRecord?.early?.gather && 'gather ' + stepRecord.early.gather.name, shared.dragonHomeWalk && 'homeWalk', shared.dragonHomeInner && 'homeInner', ...stale, ...targets, letGo].filter(Boolean)
     unpin = true
     delete shared.dragonHomeWalk; delete shared.dragonHomeInner; delete shared.activeSupply

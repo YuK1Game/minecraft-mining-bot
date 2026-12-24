@@ -303,3 +303,21 @@ test('excavateSegment returns MINE_TOOL_SUPPLY immediately when no usable pickax
   assert.equal(result.code,'MINE_TOOL_SUPPLY',JSON.stringify(result))
   assert.equal(w.walks.length,walksBefore)
 })
+
+// goal/stall-release.js mineShaftEntry charges the entrance only with a stall at this work (live 2026-12-24/25: sites
+// retired for stalls spent elsewhere).
+test('the controller notes the shaft\'s own work for the stall release, until the shaft has its first landing',async t=>{
+  const w=createMineWorld(t)
+  assert.equal(w.ctx.shared.mineShaftStage,undefined)
+  let out
+  for(let i=0;i<10 && !w.ctx.shared.mineShaftStage;i++){
+    out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:1})
+    assert.ok(['partial','completed'].includes(out.result?.status),JSON.stringify({out,feet:w.feet()}))
+  }
+  assert.equal(w.ctx.shared.mineShaftStage?.plan,w.plan.id,JSON.stringify(out))
+  assert.equal(typeof w.ctx.shared.mineShaftStage.at,'number')
+  while(!w.branch.shaft?.landings?.upper)await ensureShaft(w.ctx,w.branch,'upper')
+  delete w.ctx.shared.mineShaftStage
+  out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:1})
+  assert.equal(w.ctx.shared.mineShaftStage,undefined,'a shaft with a landing is no entrance any more')
+})
