@@ -259,13 +259,52 @@ test("the bed's answer is read from the wire: the server's words and the Bot's o
   f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 2 }] })
   assert.deepEqual(require('../src/modes/house/bed-answer').answerSince(f.shared, 0), { said: ['tile.bed.notSafe'], refused: true, asleep: true, woke: false, sleepers: { sleeping: 1, players: 1 } })
 })
-test('actual sleep stops idle input and invalidates once; wake waits for a fresh raw pose', async t => {
-  const f = scene(t); f.runtime.resumeRequested(); const before = f.counters.invalidates.length
+// The Bedrock server ticks a sleeping player only on its input (src/runtime/user-sleep-runtime.js): with all input
+// stopped while asleep, the house bed never ended a night (live 2026-12-24 17:51-18:02 JST).
+test('actual sleep stops the idle frames for stationary ones at the received position and invalidates once; the wake resumes that pose', async t => {
+  const f = scene(t); f.runtime.resumeRequested()
   f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 2 }] }); const after = f.counters.invalidates.filter(v => v === 'user_behavior_sleep').length
   f.advance(250); assert.equal(after, 1); assert.equal(f.counters.invalidates.filter(v => v === 'user_behavior_sleep').length, 1); assert.equal(f.runtime.canReload(), false)
+  assert.equal(f.runtime.snapshot().idle.owner, 'sleep')
+  assert.equal(f.runtime.snapshot().input.streamRunning, true, 'the frames go on while asleep')
+  // The mock stream counts one frame at its start: this is that frame, which input.js asks of the provider.
+  const state = { ...structuredClone(f.raw), rawServerPosition: { x: 0.5, y: 65.18, z: 0.5 } }
+  const frame = f.wireInputOptions.at(-1).frameProvider({ state, rotation: { pitch: 0, yaw: 0 }, tick: 2000n })
+  assert.deepEqual(frame.position, { x: 0.5, y: 65.18, z: 0.5 }, 'the position the server holds')
+  assert.deepEqual(frame.delta, { x: 0, y: 0, z: 0 }); assert.deepEqual(frame.inputFlags, []); assert.equal(Object.values(frame.controls).some(Boolean), false)
+  assert.equal(frame.physicsState, undefined); assert.equal(frame.commitPrediction, undefined, 'no prediction is published')
+  f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 0 }] })
+  assert.equal(f.runtime.snapshot().userBehaviors.wakePending, false, 'the sleep frames held the pose: the unchanged wake is proven')
+  assert.notEqual(f.runtime.snapshot().idle.owner, 'sleep')
+})
+test('a frame of the stream that is no sleep frame denies the unchanged wake; a fresh raw pose ends the wait', async t => {
+  const f = scene(t); f.runtime.resumeRequested()
+  f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 2 }] })
+  f.advance(250); assert.equal(f.runtime.snapshot().idle.owner, 'sleep')
+  f.wireInputOptions.at(-1).frameProvider({ state: structuredClone(f.raw), rotation: { pitch: 0, yaw: 0 }, tick: 2000n })
   f.unexpectedQueuedInput()
   f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 0 }] }); assert.equal(f.runtime.snapshot().userBehaviors.wakePending, true)
   f.raw.positionUpdatedAt = 2; f.runtime.applyPacket('server_post_move', { position: f.raw.position }); await turn(); assert.equal(f.runtime.snapshot().userBehaviors.wakePending, false)
+})
+test("a walk's or a move's own frame during sleep denies the unchanged wake; a fresh raw pose ends the wait", async t => {
+  const f = scene(t); f.runtime.resumeRequested()
+  f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 2 }] })
+  f.advance(250); assert.equal(f.runtime.snapshot().idle.owner, 'sleep')
+  f.wireInputOptions.at(-1).frameProvider({ state: structuredClone(f.raw), rotation: { pitch: 0, yaw: 0 }, tick: 2000n })
+  f.setMovement({ phase: 'idle', running: false, sent: 1 })
+  f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 0 }] }); assert.equal(f.runtime.snapshot().userBehaviors.wakePending, true)
+  f.raw.positionUpdatedAt = 2; f.runtime.applyPacket('server_post_move', { position: f.raw.position }); await turn(); assert.equal(f.runtime.snapshot().userBehaviors.wakePending, false)
+})
+test('asleep while a fight holds the player: no sleep frames from the stream', t => {
+  const f = scene(t); f.runtime.resumeRequested()
+  f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 2 }] })
+  f.facadeState.busy = true
+  f.advance(250)
+  assert.notEqual(f.runtime.snapshot().idle.owner, 'sleep')
+  assert.equal(f.runtime.snapshot().input.streamRunning, false)
+  f.facadeState.busy = false
+  f.advance(100)
+  assert.equal(f.runtime.snapshot().idle.owner, 'sleep', 'the fight over and still asleep: the frames go on')
 })
 test('living exact-damage callback preserves a claimed fight; manual stop cancels it', async t => {
   const f = scene(t), ctx = { kind: 'combat', claimId: 'combat:1', scope: f.scope() }; const token = await f.facadeOptions.acquireControl(ctx)
