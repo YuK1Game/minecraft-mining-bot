@@ -186,3 +186,108 @@ test('a wider check accepts an off-centre pose with a bounded radius and still n
   for (const radius of [0.05, 2, Number.NaN]) assert.equal((await f.verifier.confirm({ x: 1, y: 2, z: 3 }, { radius })).reason, 'POSITION_INVALID_REQUEST')
   assert.equal((await f.verifier.confirm({ x: 1.3, y: 2, z: 3 })).reason, 'POSITION_INVALID_REQUEST', 'the exact check still needs a block centre')
 })
+
+// Commands off (a world with cheats off answers every command with commands.generic.disabled, live from 2026-12-24
+// 00:40 JST): the settle witness answers instead.
+function silentFixture (options = {}) {
+  const lines = []
+  let f = null, motion = null
+  f = fixture({ timeoutMs: 1500, log: line => lines.push(line), sleep: ms => { f.advance(ms); motion?.(f.state); return new Promise(resolve => setImmediate(resolve)) }, ...options })
+  // Standing still on the asked cell, predicted; the last received position lies elsewhere and is older.
+  Object.assign(f.state, { position: { x: feet.x, y: feet.y + 1.62, z: feet.z }, positionSource: 'client_prediction', rawServerPosition: { x: 0.5, y: 66.62, z: 0.5 }, rawServerPositionUpdatedAt: 900 })
+  const disabled = () => f.output({ output: [{ message_id: 'commands.generic.disabled', success: false, parameters: [] }] })
+  return { ...f, lines, disabled, move: fn => { motion = fn } }
+}
+
+test('commands off: the refused request is answered by a still working pose inside the volume, and later ones send no command', async () => {
+  const f = silentFixture()
+  const pending = f.verifier.confirm(feet, { operationId: 'pillar:step:1' })
+  assert.equal(f.sent.length, 1)
+  f.advance(20)
+  assert.equal(f.verifier.applyPacket('command_output', f.disabled()), true)
+  const receipt = await pending
+  assert.equal(receipt.serverConfirmed, true)
+  assert.equal(receipt.kind, 'server_position_volume')
+  assert.equal(receipt.witness, 'uncorrected_input')
+  assert.deepEqual(receipt.feet, feet)
+  assert.equal(receipt.radius, 0.12)
+  assert.ok(receipt.receivedAt >= 1020 + 600, 'only after the pose stood still for the settle time')
+  assert.deepEqual(JSON.parse(receipt.scope), ['position-test', '1', 'c1', 't1', 'overworld', '41', 2])
+  assert.equal(f.lines.length, 1)
+  assert.match(f.lines[0], /コマンドが無効/)
+  const wide = await f.verifier.confirm({ x: feet.x + 0.2, y: feet.y, z: feet.z }, { radius: 0.3 })
+  assert.equal(wide.serverConfirmed, true)
+  assert.equal(wide.radius, 0.3)
+  assert.equal(wide.receivedAt, receipt.receivedAt, 'right after a settle the pose still stands: no second wait')
+  assert.equal(f.sent.length, 1, 'no command is sent while commands are off')
+  assert.equal(f.lines.length, 1, 'said once for the connection')
+  assert.equal(f.verifier.snapshot().commandsOff.connection, 'c1')
+})
+
+test('commands off: a pose outside the volume is not found and a moving pose is never confirmed', async () => {
+  const f = silentFixture()
+  let pending = f.verifier.confirm(feet)
+  f.verifier.applyPacket('command_output', f.disabled())
+  assert.equal((await pending).serverConfirmed, true)
+  // Three blocks off the asked cell.
+  assert.equal((await f.verifier.confirm({ x: feet.x + 3, y: feet.y, z: feet.z })).reason, 'POSITION_NOT_FOUND')
+  // Walking on: the pose never stands still for the settle time within the request's bound.
+  f.advance(1000)
+  f.move(state => { state.position = { ...state.position, x: state.position.x + 0.1 } })
+  pending = f.verifier.confirm(feet)
+  const moving = await pending
+  assert.equal(moving.serverConfirmed, false)
+  assert.equal(moving.reason, 'POSITION_TIMEOUT')
+  assert.equal(f.sent.length, 1)
+})
+
+test('commands off: a position received during the wait starts it again, and the received position is what is judged', async () => {
+  const f = silentFixture()
+  let pending = f.verifier.confirm(feet)
+  f.verifier.applyPacket('command_output', f.disabled())
+  await pending
+  // A correction arrives after the first look: the working pose becomes the received one, two blocks east.
+  let looks = 0
+  f.advance(1000)
+  f.move(state => { if (++looks === 3) Object.assign(state, { position: { x: feet.x + 2, y: feet.y + 1.62, z: feet.z }, positionSource: 'correct_player_move_prediction', rawServerPosition: { x: feet.x + 2, y: feet.y + 1.62, z: feet.z }, rawServerPositionUpdatedAt: 5000 }) })
+  pending = f.verifier.confirm(feet)
+  assert.equal((await pending).reason, 'POSITION_NOT_FOUND')
+  f.move(null)
+  const there = await f.verifier.confirm({ x: feet.x + 2, y: feet.y, z: feet.z })
+  assert.equal(there.serverConfirmed, true)
+  assert.equal(there.witness, 'received_position')
+})
+
+test('commands off ask the server again after the reprobe time and on another connection, and a working command clears it', async () => {
+  const f = silentFixture()
+  let pending = f.verifier.confirm(feet)
+  f.verifier.applyPacket('command_output', f.disabled())
+  await pending
+  f.advance(10 * 60000)
+  pending = f.verifier.confirm(feet)
+  assert.equal(f.sent.length, 2, 'the command is tried again after ten minutes')
+  f.advance(20)
+  f.verifier.applyPacket('command_output', f.output())
+  const receipt = await pending
+  assert.equal(receipt.serverConfirmed, true)
+  assert.equal(receipt.witness, 'inverted_no_target')
+  assert.equal(f.verifier.snapshot().commandsOff, null)
+  // Off again, then a new connection asks by command first.
+  pending = f.verifier.confirm(feet)
+  f.verifier.applyPacket('command_output', f.disabled())
+  await pending
+  f.state.connectionId = 'c2'
+  pending = f.verifier.confirm(feet)
+  assert.equal(f.sent.length, 4)
+  f.verifier.cancel('fixture cleanup')
+  await pending
+})
+
+test('a refusal other than commands off stays a refusal (no settle witness)', async () => {
+  const f = silentFixture()
+  const pending = f.verifier.confirm(feet)
+  f.verifier.applyPacket('command_output', f.output({ output: [{ message_id: 'commands.generic.permission', success: false, parameters: [] }] }))
+  assert.equal((await pending).reason, 'POSITION_COMMAND_REJECTED')
+  assert.equal(f.verifier.snapshot().commandsOff, null)
+  assert.equal(f.lines.length, 0)
+})
