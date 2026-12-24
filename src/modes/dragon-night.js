@@ -168,4 +168,12 @@ function duskEndsTrip ({ ctx, runtime, shared, feet, log = () => {}, now = Date.
   return !!ends
 }
 
-module.exports = { nightHome, tripYields, duskEndsTrip, TRY_MS }
+// What of a death's recovery goes before the night (dragon-runtime.js, dragon-recovery.js). The drops lie five minutes
+// where the Bot fell: until they are looked at (`lootChecked`) and while they are picked up (`lootRecovery`), the
+// recovery goes first. Its walk back to the reserve chest does not: the bed stands by that chest, and the walk goes on
+// in the morning. It held the night once: the house's chest answered 「予備のラージチェストの54枠を受信できません
+// （CONTAINER_LIFE_UNCONFIRMED）」 from 18:24 to 18:39 JST, and the night of 18:31-18:41 JST was spent by that chest, the
+// bed beside it unused (live 2026-12-24).
+const recoveryHoldsNight = record => !!record?.lootRecovery || !!record?.recovery && !record.recovery.gather && !record.recovery.lootChecked
+
+module.exports = { nightHome, tripYields, duskEndsTrip, recoveryHoldsNight, TRY_MS }
