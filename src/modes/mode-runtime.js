@@ -495,6 +495,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
         if (cancelled() || runtime.raw().dimension !== 'overworld') throw Error('地上の長距離移動は現世でのみ開始できます。')
         // The step keeps its trip until it ends (dragon-trip.js); nothing else of the expedition starts between two legs.
         // At dusk near the house bed the trip ends, and the night step walks home (dragon-night.js `duskEndsTrip`).
+        // The step's own goal (`ctx.goal`, with its run's `wait`) hears the trip's night in its pit as the night's wait.
         const aborted = () => cancelled() || options.aborted?.() === true || require('./dragon-night').duskEndsTrip({ ctx, runtime, shared, feet: feetNow(), log })
         const dest = input?.destination ?? input ?? null
         const deepTrip = () => {
@@ -507,7 +508,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
         return (async () => {
           if (quarry.travelStatus()?.busy === true) { try { await quarry.cancelTravel() } catch { /* It ends by itself; the next step reads its state. */ } }
           if (!await shaftFirst()) return { ...(quarry.travelStatus() ?? {}), ended: 'mine_exit' }
-          return expeditionTrip({ start: async () => { const force = deepTrip(); await tripRise(dest, () => climbUp(cancelled, { force }), { force }); return travelTo(input, { aborted }) }, status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel(), cancelled: aborted, until: options.until, resting: () => !!shared.travelNight?.cover, log, goal: expedition?.goal ?? null, destination: dest, getFeet: () => feetNow() })
+          return expeditionTrip({ start: async () => { const force = deepTrip(); await tripRise(dest, () => climbUp(cancelled, { force }), { force }); return travelTo(input, { aborted }) }, status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel(), cancelled: aborted, until: options.until, resting: () => !!shared.travelNight?.cover, log, goal: ctx.goal ?? expedition?.goal ?? null, destination: dest, getFeet: () => feetNow() })
         })()
       }
       const actions = guardDragonOperations(operations, cancelled)

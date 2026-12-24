@@ -23,7 +23,10 @@
 //
 // A wait on purpose is named (`wait.code`) and has its own limit; past the limit it counts as a stall like
 // any other time. The time a code may wait is counted from the last progress, so a wait that comes back does
-// not start a new allowance.
+// not start a new allowance. A wait that comes back by itself, once a round, has its allowance in each round
+// (`wait.round`: the night, by the received day it belongs to, dragon-runtime.js): a goal of many days without a
+// result (the first raw iron of the new world, 2026-12-24) spent the night's allowance on its first night, and
+// every night after that was counted as its stall.
 //
 // Failures of one way (same step, target, code and state) are counted with the return's failure memory
 // (return-failures.js): SAME times, or a loop through two or three of them, and that way is spent until
@@ -120,8 +123,10 @@ function createGoalLedger ({ shared, slot = 'dragonGoal', now = Date.now, world 
       for (const name of Object.keys(extras)) if (extras[name] > (g.base[name] ?? 0) && step('more:' + name)) stepped = true
     }
     if (!result && !stepped && counting) {
-      const code = wait?.code
-      if (code && (g.waited[code] ?? 0) < (waits[code] ?? 0)) g.waited[code] = (g.waited[code] ?? 0) + gap
+      const code = wait?.code, slot = code && wait.round != null ? code + '@' + wait.round : code
+      // A new round: the rounds before it are let go.
+      if (slot !== code && g.waited[slot] === undefined) for (const name of Object.keys(g.waited)) if (name.startsWith(code + '@')) delete g.waited[name]
+      if (code && (g.waited[slot] ?? 0) < (waits[code] ?? 0)) g.waited[slot] = (g.waited[slot] ?? 0) + gap
       else g.stalledMs += gap
     }
     return { progressed: result || stepped, result }
