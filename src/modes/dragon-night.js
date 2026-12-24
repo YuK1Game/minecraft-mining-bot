@@ -20,7 +20,7 @@
 // out of it and back every TRY_MS. In the bed at morning it leaves the bed if the server has not woken it.
 // Before a bed can take the night (no house yet, or a house its build still owns), the night is spent under a lid
 // where the Bot stands (dragon-rest-pit.js `enterNight`), and the received morning lets it out.
-const { dayPhase } = require('../travel/night-stop')
+const { dayPhase, homeward } = require('../travel/night-stop')
 const { bedOf, bedStands } = require('./house/house-spawn')
 const { approachHome } = require('./dragon-early-home')
 const { houseDuty } = require('./house/house-repair')
@@ -136,4 +136,36 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   return dawn('夜のため、本拠点の中で朝を待ちます。')
 }
 
-module.exports = { nightHome, TRY_MS }
+// Another step's long trip at dusk (mode-runtime.js `travel`, which cancels it): given up, so that this night step walks
+// home to the bed. Only within NIGHT_WALK_M of a bed this step would sleep in, not under a lid already, not the walk
+// home itself (`homeward`), and once a night (`dragonNight.tripYield`, replaced as `homeWalk` is): a trip of the same
+// night after it digs its night pit as before. Returns the distance to the bed when the trip is to end.
+// Live 2026-12-24 18:11:10 JST: a trip 49 m from the bed (229, 118, 130) dug its own night pit at the received time
+// 11616 (「夜の穴: 足元に掘れないため … (277, 115, 107) へ移って掘ります」) before this step ran, and the night passed
+// in it (18:11-18:21 JST), the bed unused.
+function tripYields (shared, { feet, clock, now = Date.now() } = {}) {
+  const phase = dayPhase(clock)
+  if (!phase.known || !phase.shelter || !feet || homeward(shared, now) || shared.travelNight?.cover) return null
+  const house = shared.playerHouse
+  const bed = house?.origin && houseDuty(house) !== 'build' ? bedOf(house.origin) : null
+  if (!bed) return null
+  const away = Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5)
+  if (away > NIGHT_WALK_M) return null
+  const state = shared.dragonNight ??= {}, last = state.tripYield
+  if (last && phase.dayTime >= last.dayTime && now - last.at <= NIGHT_GAP_MS) return null
+  state.tripYield = { at: now, dayTime: phase.dayTime }
+  return { away }
+}
+
+// The expedition's trips ask this while they run (mode-runtime.js `travel`): true ends the trip. Only where the night
+// step would take the night (the overworld part before the Nether, out of the mine), by the received clock.
+function duskEndsTrip ({ ctx, runtime, shared, feet, log = () => {}, now = Date.now() } = {}) {
+  if (runtime?.raw?.()?.dimension !== 'overworld' || ctx?.memory?.stage !== 'early') return false
+  const clock = runtime.travel?.()?.travelClock?.()
+  if (dayPhase(clock).shelter !== true || require('./mining/mine-location').insideAnyMine(ctx, ctx.memory)) return false
+  const ends = tripYields(shared, { feet, clock, now })
+  if (ends) log(`遠征: 夕方になったため、長距離移動をやめて本拠点のベッドへ戻ります（ベッドまで ${Math.round(ends.away)}m）`)
+  return !!ends
+}
+
+module.exports = { nightHome, tripYields, duskEndsTrip, TRY_MS }

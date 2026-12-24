@@ -240,6 +240,17 @@ test('wire packets arrive after crafting updates, replay never leaks, and actual
   f.runtime.applyPacket('sync_world_clocks', { payload_type: 'sync_state', sync_states: [{ clock_id: 1n, time: 1000, paused: false }] }); assert.equal(f.facadeOptions.getClock().time, 1000)
   assert.ok(f.events[0].registered.includes('animate'))
 })
+test('a wake from the bed is sent only while the server holds the Bot asleep (it was never sent: the state has no sleeping field)', t => {
+  const f = scene(t), bed = { x: 4, y: 64, z: 4 }
+  const world = f.host.world, getBlock = world.getBlock
+  world.getBlock = (x, y, z) => x === bed.x && y === bed.y && z === bed.z ? { known: true, name: 'minecraft:bed', position: { ...bed }, runtimeId: 77, properties: { direction: 0, head_piece_bit: false, occupied_bit: true }, extra: [] } : getBlock(x, y, z)
+  const stops = () => f.wire.filter(packet => packet.name === 'player_action' && packet.p.action === 'stop_sleeping').length
+  assert.equal(f.runtime.operations.interactions.wakeBed(bed), null, 'awake: nothing is sent')
+  assert.equal(stops(), 0)
+  f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 2 }] })
+  assert.equal(f.runtime.operations.interactions.wakeBed(bed).operation, 'wake_bed')
+  assert.equal(stops(), 1)
+})
 test("the bed's answer is read from the wire: the server's words and the Bot's own sleep (modes/house/bed-answer.js)", t => {
   const f = scene(t)
   assert.ok(['text', 'level_event'].every(name => f.events[0].registered.includes(name)))
