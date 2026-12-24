@@ -494,7 +494,8 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
       const travel = (input, options = {}) => {
         if (cancelled() || runtime.raw().dimension !== 'overworld') throw Error('地上の長距離移動は現世でのみ開始できます。')
         // The step keeps its trip until it ends (dragon-trip.js); nothing else of the expedition starts between two legs.
-        const aborted = () => cancelled() || options.aborted?.() === true
+        // At dusk near the house bed the trip ends, and the night step walks home (dragon-night.js `duskEndsTrip`).
+        const aborted = () => cancelled() || options.aborted?.() === true || require('./dragon-night').duskEndsTrip({ ctx, runtime, shared, feet: feetNow(), log })
         const dest = input?.destination ?? input ?? null
         const deepTrip = () => {
           const at = feetNow()
