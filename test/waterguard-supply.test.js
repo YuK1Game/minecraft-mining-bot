@@ -323,6 +323,33 @@ test('while the build is open nothing is held back for the mine; before it begin
   assert.notEqual(plan(closed.ctx, step('torch'), { minimum: 1, amount: 1 }).ready, true)
 })
 
+// Live 2026-12-24 15:24-16:00 JST, a new world: the starter's slab steps had "none" with 60 slabs carried (128 held back
+// for a mine not yet begun), the cobblestone went into slabs that were still the mine's, and cobblestone was asked for
+// to 94 (64 of it the mine's); 40 of the starter's 233 cells stood after eleven hours.
+test('before the starter home first stands nothing is held back for the mine; once it stands the reserve does again', () => {
+  const starter = ready => ({ starter: { version: 1, ready, owned: [], upgrade: { started: false, completed: false } } })
+  const building = fixture({ cobblestone_slab: 60, cobblestone: 30, torch: 3, coal: 4 })
+  building.ctx.memory.early.waterguard = starter(false)
+  assert.equal(plan(building.ctx, step('cobblestone_slab'), { minimum: 1, amount: 60 }).ready, true)
+  assert.equal(plan(building.ctx, step('cobblestone'), { minimum: 1, amount: 30 }).ready, true)
+  assert.equal(plan(building.ctx, step('torch'), { minimum: 1, amount: 3 }).ready, true)
+  // What is asked for is the starter's own need, with no mine share on top.
+  const bare = fixture({})
+  bare.ctx.memory.early.waterguard = starter(false)
+  assert.deepEqual(plan(bare.ctx, step('cobblestone_slab'), { minimum: 1, amount: 60 }).request, { name: 'cobblestone', target: 30 })
+  const kept = fixture({})
+  kept.ctx.memory.early.waterguard = starter(true)
+  assert.deepEqual(plan(kept.ctx, step('cobblestone_slab'), { minimum: 1, amount: 60 }).request, { name: 'cobblestone', target: RETAIN.cobblestone + 30 })
+  // Once the starter stands (the mine's turn), the same bag keeps the reserve as before.
+  const stands = fixture({ cobblestone_slab: 60, torch: 3 })
+  stands.ctx.memory.early.waterguard = starter(true)
+  assert.notEqual(plan(stands.ctx, step('cobblestone_slab'), { minimum: 1, amount: 1 }).ready, true)
+  assert.notEqual(plan(stands.ctx, step('torch'), { minimum: 1, amount: 1 }).ready, true)
+  // With no Waterguard record yet (the old house's builder), the reserve stands as before.
+  const none = fixture({ cobblestone_slab: 60 })
+  assert.notEqual(plan(none.ctx, step('cobblestone_slab'), { minimum: 1, amount: 1 }).ready, true)
+})
+
 // Live 2026-12-04 05:49-06:03 JST: slab/wall steps requested only 30-43 cobblestone above the 64 reserve (target 94/107),
 // causing repeated 2-minute round trips to a mine chest holding 2112 cobblestone.
 test('bulkCobblestone expands cobblestone acquisition to several stacks bounded by remaining stone need and free bag space', () => {

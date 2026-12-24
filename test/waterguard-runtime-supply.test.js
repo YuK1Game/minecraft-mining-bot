@@ -59,12 +59,16 @@ function fixture ({ built = false, ordinary = false } = {}) {
   return { ctx, state, w, p, calls, saves, inventory, set, have, execute, advance: ms => { now += ms } }
 }
 
-test('bootstrap ground supply records one bounded mining request and consumes only actual returned surplus', async () => {
+// Before the starter first stands no mine is dug, so nothing is held back for one: the request is the starter's own
+// batch (64), not that over the mine's 64 (live 2026-12-24 new world: 「cobblestone を準備しています（66/94）」 for half
+// of each day, 40 of 233 starter cells after eleven hours).
+test('bootstrap ground supply records one bounded request for the starter\'s own batch and places from what returned', async () => {
   const f = fixture()
+  f.set('cobblestone', 0)
   let out = await runWaterguard(f.ctx, { execute: f.execute })
   assert.equal(out.code, 'WATERGUARD_MATERIAL')
-  assert.deepEqual(f.state.materialRequest, { name: 'cobblestone', target: 128, active: true })
-  assert.deepEqual(f.calls.filter(call => call[0] === 'acquire'), [['acquire', 'cobblestone', 128]])
+  assert.deepEqual(f.state.materialRequest, { name: 'cobblestone', target: 64, active: true })
+  assert.deepEqual(f.calls.filter(call => call[0] === 'acquire'), [['acquire', 'cobblestone', 64]])
   assert.equal(f.ctx.waterguardGather, false, 'the first home uses surface stone before it can commission a branch mine')
   assert.equal(f.calls.some(call => call[0] === 'place'), false)
   f.ctx.supplies.acquire = async (name, target) => { f.set(name, target); return { done: true } }
@@ -73,7 +77,7 @@ test('bootstrap ground supply records one bounded mining request and consumes on
   assert.equal(f.state.materialRequest, undefined)
   out = await runWaterguard(f.ctx, { execute: f.execute })
   assert.equal(out.code, 'WATERGUARD_PROGRESS')
-  assert.equal(f.have('cobblestone'), 127)
+  assert.equal(f.have('cobblestone'), 63)
   assert.equal(f.state.pending, undefined)
   assert.equal(f.state.confirmedActions, 1)
   assert.equal(f.saves.some(save => save.pending?.stepId.startsWith('ground:')), true)
@@ -81,6 +85,7 @@ test('bootstrap ground supply records one bounded mining request and consumes on
 
 test('a saved bucket ingredient request cannot bypass the iron-free starter from the production builder entry', async () => {
   const f = fixture()
+  f.set('cobblestone', 0)
   f.state.materialRequest = { name: 'iron_ingot', target: 9, active: true }
   const out = await runWaterguard(f.ctx, { execute: f.execute })
   assert.equal(out.code, 'WATERGUARD_MATERIAL')

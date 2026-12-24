@@ -76,7 +76,16 @@ function reservation (ctx, inventory, options = {}) {
   // one step whose turn it was, torch-12, had "none"; the open build cannot go out for more, and stood on 「外壁を閉じる
   // 建材の所持状態を再確認しています」 (live 2026-12-02 07:45-07:50 JST). The ladders (6 carried, 32 the mine's) were next.
   const upgrade = ctx.memory?.early?.waterguard?.starter?.upgrade
-  if (upgrade?.started === true && upgrade.completed !== true) for (const name of Object.keys(keep)) keep[name] = 0
+  // Nor before the starter home first stands: no mine is dug until it does (dragon-early.js: the build owns the work,
+  // and the mine's turn needs no build duty), and starter.ready is set once and never taken back. Held back for a mine
+  // not yet begun, the reserve (cobblestone 64, slabs 128, torches 32, coal 16...) came before every starter step: in a
+  // new world the slab steps had "none" with 60 slabs carried, the cobblestone was crafted into slabs that were still the
+  // mine's, and 「cobblestone を準備しています（66/94）」 (64 of it the mine's) sent the Bot to surface stone and on
+  // stone searches 700 blocks off for half of each day; 40 of the starter's 233 cells stood after eleven hours (live
+  // 2026-12-24 04:25-16:00 JST). The mine's own needs are asked for by the mine when its turn comes (dragon-runtime.js,
+  // mining/mine-needs.js).
+  const starter = ctx.memory?.early?.waterguard?.starter
+  if (upgrade?.started === true && upgrade.completed !== true || starter && starter.ready !== true) for (const name of Object.keys(keep)) keep[name] = 0
   for (const [name, n] of Object.entries(options.keep ?? {})) {
     if (!Number.isSafeInteger(n) || n < 0) throw new Error('Waterguard material reservation must be a non-negative integer')
     keep[bare(name)] = Math.max(keep[bare(name)] ?? 0, n)
