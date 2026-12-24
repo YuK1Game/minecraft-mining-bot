@@ -43,7 +43,7 @@ function compactSite(branch){
   const {evaluation,...geometry}=branch.plan
   return {version:1,plan:structuredClone(geometry),bounds:footprint(geometry),shaft:structuredClone(branch.shaft),storage:structuredClone(branch.storage??{pairs:{}}),
     progress:Object.fromEntries(Object.entries(branch.progress).map(([layer,p])=>[layer,{cursor:p.cursor,confirmedSteps:p.confirmedSteps,status:p.status,...(p.orderVersion?{orderVersion:p.orderVersion}:{}),...(p.blocked?.length?{blocked:structuredClone(p.blocked)}:{})}])),
-    exhausted:branch.request?.resource??null,...(typeof branch.retiring==='string'?{retireReason:branch.retiring}:{}),...(branch.stackTried?{stackTried:true}:{}),...(branch.deepTried?{deepTried:true}:{}),...(branch.extensionDeferredScope?{extensionDeferredScope:branch.extensionDeferredScope}:{}),...(branch.entryShut?{entryShut:structuredClone(branch.entryShut)}:{})}
+    exhausted:branch.request?.resource??null,...(typeof branch.retiring==='string'?{retireReason:branch.retiring}:{}),...(branch.stackTried?{stackTried:true}:{}),...(branch.deepTried?{deepTried:true}:{}),...(branch.extensionDeferredScope?{extensionDeferredScope:branch.extensionDeferredScope}:{}),...(branch.entryShut?{entryShut:structuredClone(branch.entryShut)}:{}),...(branch.entryRetried?{entryRetried:true}:{})}
 }
 
 function protectedBySites(sites,world){
