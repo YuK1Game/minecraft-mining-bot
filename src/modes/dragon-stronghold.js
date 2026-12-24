@@ -5,7 +5,7 @@ const { underCover } = require('./player-surface')
 const { walkableCells } = require('./player-drops')
 const { stands, clearLine } = require('./house/house-steps')
 const { createHousePorts } = require('./house/house-ports')
-const { bedStands } = require('./house/house-spawn')
+const { bedStands, standByBed } = require('./house/house-spawn')
 const { EYES_WANTED, EYES_TO_THROW } = require('./stronghold/eye-plan')
 const { keepInventoryRule } = require('./keep-inventory')
 const { lureEnderman } = require('./stronghold/enderman-lure')
@@ -294,12 +294,8 @@ function createDragonStronghold (ctx) {
       return waiting('ポータルと溶岩から離れた、ベッドを置ける通路を探しています。')
     }
     if (s.spawnAt && (![0, 'player'].includes(ctx.shared.lastSpawnSet?.type) || spawnMatches(s.bed))) return null
-    if (operations.interactions.previewUseBed(s.bed)?.ready !== true) {
-      for (const stand of bedStands(getBlock, s.bed).slice(0, 8)) {
-        if (cancelled()) return waiting('前哨ベッドへの移動を中断しました。')
-        if (await hands.walk(stand) && operations.interactions.previewUseBed(s.bed)?.ready === true) break
-      }
-    }
+    // From beside the bed (house/house-spawn.js `standByBed`): the server answers a use from a click's reach 「ベッドが遠い」.
+    await standByBed({ getBlock, foot: s.bed, getFeet, walk: stand => hands.walk(stand), previewUse: at => operations.interactions.previewUseBed(at), aborted: cancelled, limit: 8 })
     if (cancelled()) return waiting('リスポーン設定を中断しました。')
     const before = Date.now()
     await operations.interactions.useBed(s.bed)

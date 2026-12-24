@@ -561,54 +561,39 @@ function buildRuntime (host, initialization) {
     return {cleared:true,version:current.version,token:current.token,scope:current.scope,position:current.position,serverConfirmed:false}
   }
   function stopOrdinaryUserStream () { inputStream?.stop(false); inputOwner = 'none'; idlePhysicsState = null; idleStamp = null }
-  function sleepProducerCounts () {
-    const stream = inputStream?.stats(), motion = movement?.snapshot(), walk = walker?.snapshot(), history = inputHistory?.snapshot()
-    if (![stream?.sent, motion?.sent, walk?.sent].every(v => Number.isSafeInteger(v) && v >= 0)) return null
-    return { stream: stream.sent, movement: motion.sent, walker: walk.sent, cursor: history?.cursor?.tick == null ? null : String(history.cursor.tick), latestTick: history?.latestTick == null ? null : String(history.latestTick) }
-  }
-  function sameProducerCounts (a, b) { return a && b && ['stream', 'movement', 'walker', 'cursor', 'latestTick'].every(k => a[k] === b[k]) }
-  function resumeUnchangedAuthoritativeWake (snapshot) {
-    const witness = userBehaviorSleepWitness, receipt = snapshot.bed?.sleepReceipt
-    if (!userBehaviorWakePending || !witness || witness.inputDuringStop || !receipt || receipt.sleeping !== false || !['own_server_metadata', 'own_server_wake_animation'].includes(receipt.source) || receipt.scope !== witness.receiptScope || !Number.isSafeInteger(receipt.sequence) || receipt.sequence <= witness.sequence) return false
-    if (witness.stream !== inputStream || witness.movement !== movement || witness.walker !== walker || witness.history !== inputHistory || witness.forceRevision !== userBehaviorForceRevision || !sameProducerCounts(witness.counts, sleepProducerCounts())) return false
-    const state = raw()
-    if (userScope(state) !== witness.scope || state.phase !== 'spawned' || state.dead || state.isDead || state.spawnPending || !(Number.isFinite(state.health) && state.health > 0) || state.positionUpdatedAt !== witness.stamp || !state.position || ['x', 'y', 'z'].some(k => state.position[k] !== witness.position[k])) return false
-    if (state.positionSource === 'client_prediction' || state.positionServerConfirmed !== true && !['start_game', 'move_player', 'correct_player_move_prediction', 'server_post_move', 'respawn'].includes(state.positionSource)) return false
-    try {
-      const physical = idlePhysics.fromServer({ ...state, predicted: null, workingPrediction: null })
-      if (physical.onGround !== true || physical.isInWater || physical.isInLava || physical.isInWeb || physical.flying || physical.riding) return false
-      const p = physical.position
-      for (let x = Math.floor(p.x - 0.299); x <= Math.floor(p.x + 0.299); x++) for (let z = Math.floor(p.z - 0.299); z <= Math.floor(p.z + 0.299); z++) for (let y = Math.floor(p.y - 0.05); y <= Math.floor(p.y + 1.799); y++) {
-        const block = host.world.getBlock(x, y, z)
-        if (block?.known !== true || (block.extra ?? []).some(layer => layer.known === false)) return false
-      }
-      idleOriginNavigator ??= createNavigator({ world: planningWorld, version: host.meta.version, allowWater: true, physics: idlePhysics })
-      if (idleOriginNavigator.verifyOrigin(physical) !== true) return false
-    } catch { return false }
-    // This proves continued use of the SAME received standing pose. It neither
-    // writes a position nor creates a new server movement/arrival receipt.
-    userBehaviorWakePending = false; userBehaviorSleepWitness = null
-    idlePhysicsState = null; idleStamp = null; motionOrigin = null; stationaryRawPending = null
-    inputHistory?.invalidate('unchanged_authoritative_wake')
-    return true
-  }
-  function synchronizeUserSleep () {
-    const snapshot = userBehaviorSnapshot(), sleeping = snapshot.sleeping === true
-    if (sleeping && !userBehaviorSleeping) {
-      const state = raw(), counts = sleepProducerCounts(), receipt = snapshot.bed?.sleepReceipt
-      userBehaviorSleeping = true; userBehaviorWakePending = false; userBehaviorSleepStamp = state.positionUpdatedAt
-      stopOrdinaryUserStream(); mining.stop('実際の睡眠中は通常入力を休止します。'); walker?.stop('server_sleep'); movement?.resetLifecycle?.('server_sleep')
-      autonomyRuntime.autonomy.stop('user_behavior_sleep'); inputHistory?.invalidate('user_behavior_sleep'); stationaryRawPending = null; motionOrigin = null; host.shared.prediction = null; host.shared.motionSource = null
-      const after = sleepProducerCounts()
-      userBehaviorSleepWitness = receipt?.sleeping === true && ['own_server_metadata', 'own_server_wake_animation'].includes(receipt.source) && typeof receipt.scope === 'string' && Number.isSafeInteger(receipt.sequence) && state.position && state.positionUpdatedAt != null ? { scope: userScope(state), position: { ...state.position }, stamp: state.positionUpdatedAt, receiptScope: receipt.scope, sequence: receipt.sequence, counts: after, inputDuringStop: !counts || !after || ['stream', 'movement', 'walker'].some(k => counts[k] !== after[k]), forceRevision: userBehaviorForceRevision, stream: inputStream, movement, walker, history: inputHistory } : null
-      const cleanup = Promise.resolve(idleSafety?.stop('server_sleep')).then(() => idleSafety?.drain()).catch(error => userBehaviorError(error, 'sleep_cleanup'))
-      pendingStops.add(cleanup); void cleanup.finally(() => pendingStops.delete(cleanup))
-    } else if (!sleeping && userBehaviorSleeping) {
-      userBehaviorSleeping = false; userBehaviorWakePending = raw().positionUpdatedAt === userBehaviorSleepStamp
-      stopOrdinaryUserStream(); motionOrigin = null; host.shared.prediction = null; host.shared.motionSource = null; inputHistory?.invalidate('user_behavior_wake')
-    }
-    if (!sleeping && userBehaviorWakePending) resumeUnchangedAuthoritativeWake(snapshot)
-  }
+  // The server's own sleep (runtime/user-sleep-runtime.js), through accessors of this closure's bindings.
+  const userSleepRuntime = require('./runtime/user-sleep-runtime').createUserSleepRuntime({
+    get autonomyRuntime () { return autonomyRuntime },
+    get createNavigator () { return createNavigator },
+    get host () { return host },
+    get idleOriginNavigator () { return idleOriginNavigator }, set idleOriginNavigator ($value) { idleOriginNavigator = $value },
+    get idlePhysics () { return idlePhysics },
+    get idlePhysicsState () { return idlePhysicsState }, set idlePhysicsState ($value) { idlePhysicsState = $value },
+    get idleSafety () { return idleSafety },
+    get idleStamp () { return idleStamp }, set idleStamp ($value) { idleStamp = $value },
+    get inputHistory () { return inputHistory },
+    get inputStream () { return inputStream },
+    get inputOwner () { return inputOwner }, set inputOwner ($value) { inputOwner = $value },
+    get userBehaviorLease () { return userBehaviorLease },
+    get mining () { return mining },
+    get motionOrigin () { return motionOrigin }, set motionOrigin ($value) { motionOrigin = $value },
+    get movement () { return movement },
+    get pendingStops () { return pendingStops },
+    get planningWorld () { return planningWorld },
+    get raw () { return raw },
+    get stationaryRawPending () { return stationaryRawPending }, set stationaryRawPending ($value) { stationaryRawPending = $value },
+    get stopOrdinaryUserStream () { return stopOrdinaryUserStream },
+    get userBehaviorError () { return userBehaviorError },
+    get userBehaviorForceRevision () { return userBehaviorForceRevision },
+    get userBehaviorSleeping () { return userBehaviorSleeping }, set userBehaviorSleeping ($value) { userBehaviorSleeping = $value },
+    get userBehaviorSleepStamp () { return userBehaviorSleepStamp }, set userBehaviorSleepStamp ($value) { userBehaviorSleepStamp = $value },
+    get userBehaviorSleepWitness () { return userBehaviorSleepWitness }, set userBehaviorSleepWitness ($value) { userBehaviorSleepWitness = $value },
+    get userBehaviorSnapshot () { return userBehaviorSnapshot },
+    get userBehaviorWakePending () { return userBehaviorWakePending }, set userBehaviorWakePending ($value) { userBehaviorWakePending = $value },
+    get userScope () { return userScope },
+    get walker () { return walker }
+  })
+  function synchronizeUserSleep (...args) { return userSleepRuntime.synchronizeUserSleep(...args) }
   function maybeAutoStartUserBehaviors () {
     if (host.shared.userBehaviorsEnabled == null && host.shared.autoWanted === true && typeof host.meta.profile === 'string' && host.meta.startGame?.entity_id != null && raw().phase === 'spawned' && host.shared.loadingScreenEnded === true) host.shared.userBehaviorsEnabled = true
   }
@@ -942,6 +927,7 @@ function buildRuntime (host, initialization) {
     }
   }
   function neutralFrame ({ state, rotation }) {
+    if (inputOwner === 'sleep') return userSleepRuntime.sleepFrame(state)
     const previous = idlePhysicsState && idlePhysics.toServerPosition(idlePhysicsState)
     const drift = previous ? Math.hypot(previous.x - state.position.x, previous.y - state.position.y, previous.z - state.position.z) : Infinity
     const serverStamp = state.rawServerPositionUpdatedAt ?? state.positionUpdatedAt
@@ -991,7 +977,7 @@ function buildRuntime (host, initialization) {
   function maintainIdle () {
     if (disposed || disposing || !inputStream || !host.shared.loadingScreenEnded || host.shared.respawnTerrain?.pending) return
     try { serverSilence.tick() } catch { /* The watch never holds the idle tick. */ }
-    if (userBehaviorSleeping || userBehaviorWakePending || userBehaviorSnapshot().sleeping) { stopOrdinaryUserStream(); return }
+    if (userBehaviorSleeping || userBehaviorWakePending || userBehaviorSnapshot().sleeping) { userSleepRuntime.sleepInput(); return }
     publishWalker()
     const state = working()
     resumeSafety()

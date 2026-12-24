@@ -177,7 +177,10 @@ test('combat acquisition starts the missing idle timer and maintains real queued
   await f.facadeOptions.resumeControl({ ...r.ctx, token: r.token })
 })
 
-test('the combat-only timer start does not start an early bed lease, and actual sleep stops a running stream', async t => {
+// Actual sleep: the running stream gives way to a sleeping player's frames (runtime/user-sleep-runtime.js): the Bedrock
+// server ticks the player, its sleep timer too, only on the client's input. Before: the stream stopped, and the house
+// bed never ended a night (live 2026-12-24).
+test('the combat-only timer start does not start an early bed lease, and actual sleep sends stationary frames at the received position', async t => {
   const f = fixture(t)
   f.seedQueuedModel()
   const ctx = f.context('bed'), token = await f.facadeOptions.acquireControl(ctx)
@@ -192,8 +195,13 @@ test('the combat-only timer start does not start an early bed lease, and actual 
   await f.advance(100)
   assert.equal(f.runtime.snapshot().input.streamRunning, true)
   f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 2 }] })
-  const sleepingFrames = f.frames.length
+  const sleepingFrames = f.frames.length, sleepingPackets = f.wire.filter(p => p.name === 'player_auth_input').length
   await f.advance(350)
-  assert.equal(f.runtime.snapshot().input.streamRunning, false)
-  assert.equal(f.frames.length, sleepingFrames)
+  assert.equal(f.runtime.snapshot().idle.owner, 'sleep')
+  assert.equal(f.runtime.snapshot().input.streamRunning, true)
+  const asleep = f.frames.slice(sleepingFrames), packets = f.wire.filter(p => p.name === 'player_auth_input').slice(sleepingPackets)
+  assert.ok(asleep.length >= 5, 'a frame each tick')
+  assert.ok(asleep.every(frame => frame.modeled === false && Object.values(frame.controls).every(value => value === false)), 'no movement, no model')
+  assert.ok(asleep.every(frame => ['x', 'y', 'z'].every(k => frame.packetPosition[k] === f.raw.position[k])), 'at the received position')
+  assert.ok(packets.length >= 5 && packets.every(p => p.p.input_data.every(flag => !/jump|sneak|sprint|up|down|left|right/.test(flag))))
 })

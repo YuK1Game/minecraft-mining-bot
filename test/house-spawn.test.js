@@ -1,7 +1,7 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { chestOf, bedOf, setSpawn } = require('../src/modes/house/house-spawn')
+const { chestOf, bedOf, setSpawn, nearBed, standByBed } = require('../src/modes/house/house-spawn')
 const { loadHouseSync } = require('../src/modes/house/house-build')
 
 test('chest A and the bed of the blueprint', () => {
@@ -52,4 +52,39 @@ test('the bed is used from a stand around it when it cannot be used from here', 
   const ok = await setSpawn({ origin, shared, getBlock, previewUse: () => ({ ready: near() }), now: () => t, sleep: async ms => { t += ms }, getFeet: () => feet, walk: async target => { walks.push(target); if (getBlock(Math.floor(target.x), target.y, Math.floor(target.z)).boundingBox === 'block') return false; feet = target; return true }, wakeBed: async () => {}, useBed: async () => { if (!near()) throw new Error('no visible face'); shared.lastSpawnSet = { at: t + 1, position: { x: bed.x, y: bed.y, z: bed.z } } } })
   assert.equal(ok, true)
   assert.equal(walks.length, 1)
+})
+
+// The server answered a use from 4 m, inside a click's reach, 「ベッドが遠い（tile.bed.tooFar）」 (live 2026-12-24 20:01:25 JST).
+test('beside the bed means the cells around it on its level, not the click reach', () => {
+  const foot = { x: 10, y: 70, z: 20 }
+  assert.equal(nearBed({ x: 11.5, y: 70, z: 20.5 }, foot), true, 'the cell beside it')
+  assert.equal(nearBed({ x: 11.6, y: 70, z: 21.6 }, foot), true, 'diagonal, a little off the cell centre')
+  assert.equal(nearBed({ x: 12.5, y: 70, z: 20.5 }, foot), false, 'two cells off')
+  assert.equal(nearBed({ x: 14.5, y: 70, z: 20.5 }, foot), false, '4 m off: the click reaches, the server says too far')
+  assert.equal(nearBed({ x: 11.5, y: 72, z: 20.5 }, foot), false, 'two above')
+  assert.equal(nearBed(null, foot), false)
+})
+
+test('to the bed: no walk when beside it; else the nearest stands until beside it and aimed', async () => {
+  const foot = { x: 0, y: 70, z: 0 }
+  const getBlock = (x, y, z) => x === foot.x && y === foot.y && z === foot.z ? { known: true, name: 'minecraft:bed', boundingBox: 'block' }
+    : y === foot.y - 1 ? { known: true, name: 'minecraft:stone', boundingBox: 'block' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  let feet = { x: 1.5, y: 70, z: 0.5 }
+  const walks = [], walk = async stand => { walks.push(stand); feet = { ...stand }; return true }
+  assert.equal(await standByBed({ getBlock, foot, getFeet: () => feet, walk, previewUse: () => ({ ready: true }) }), true)
+  assert.deepEqual(walks, [])
+  feet = { x: 4.5, y: 70, z: 0.5 }
+  assert.equal(await standByBed({ getBlock, foot, getFeet: () => feet, walk, previewUse: () => ({ ready: true }) }), true)
+  assert.equal(walks.length, 1)
+  assert.ok(nearBed(walks[0], foot))
+  // A stand the walk cannot reach: the next one.
+  walks.length = 0; feet = { x: 4.5, y: 70, z: 0.5 }
+  const stuck = async stand => { walks.push(stand); if (walks.length === 1) return false; feet = { ...stand }; return true }
+  assert.equal(await standByBed({ getBlock, foot, getFeet: () => feet, walk: stuck, previewUse: () => ({ ready: true }) }), true)
+  assert.equal(walks.length, 2)
+  // Never beside it: false after the stands, the Bot where the last walk ended.
+  walks.length = 0; feet = { x: 4.5, y: 70, z: 0.5 }
+  assert.equal(await standByBed({ getBlock, foot, getFeet: () => feet, walk: async stand => { walks.push(stand); return false }, previewUse: () => ({ ready: true }) }), false)
+  assert.equal(walks.length, 6)
+  assert.equal(await standByBed({ getBlock, foot, getFeet: () => feet, walk, previewUse: () => ({ ready: true }), aborted: () => true }), false)
 })
