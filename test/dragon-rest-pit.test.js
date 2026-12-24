@@ -103,14 +103,15 @@ function ground ({ feet = { x: 9905.5, y: 71, z: 10089.5 }, holes = [], bag = [.
   return g
 }
 
-async function expedition (t, g, { house = { done: true, origin: HOUSE }, cells = () => new Map(), climbs = true, shared = {} } = {}) {
+async function expedition (t, g, { house = { done: true, origin: HOUSE }, cells = () => new Map(), climbs = true, shared = {}, inventory = false } = {}) {
   const w = await createWorld(t, {
     items: g.bag, getBlock: g.getBlock,
     live: () => ({ health: g.health, position: { x: g.feet.x, y: g.feet.y + 1.62, z: g.feet.z }, inventory: { known: true, items: g.items() } }),
     more: { travel: () => ({ travelNightPit: g.trip.travelNightPit, retreatFromHostiles: async () => { g.retreats++ }, travelClock: () => g.clock }), nearestHostile: () => g.hostile },
     ports: (signal, shared) => ({
       shared, signal, cancelled: () => signal.aborted, log: line => w.lines.push(line), operations: g.operations, getBlock: g.getBlock, getFeet: () => ({ ...g.feet }),
-      cells, walk: async target => { g.walks.push({ ...target }); Object.assign(g.feet, target); return true }, rise: climbs ? g.climb(shared) : async () => {}
+      cells, walk: async target => { g.walks.push({ ...target }); Object.assign(g.feet, target); return true }, rise: climbs ? g.climb(shared) : async () => {},
+      ...(inventory ? { getInventory: () => ({ known: true, items: g.items() }) } : {})
     }),
     step: async () => { w.next = (w.next ?? 0) + 1; return { done: false, reason: '次の作業をしています。' } }
   })
@@ -162,6 +163,26 @@ test('a climb that leaves it under the lid: the lid is mined, and the record sta
   await w.look()
   assert.deepEqual(g.mined.at(-1), { x: 9905, y: 70, z: 10089 })
   assert.equal(g.getBlock(9905, 70, 10089).boundingBox, 'empty')
+  assert.equal(w.said(/穴のふたを開けました/).length, 1)
+  assert.equal(resting(w.shared), false)
+})
+
+// Live 2026-12-24 16:01:28-16:10:39 JST: a cobblestone lid mined with no pickaxe in the hand was refused
+// 「適切なツルハシの装備を確認できません: cobblestone」 276 times (the ordinary shelter's; travel/pit-tool.js `openLid` now
+// opens every lid). Before (main 1ae4535) this scene ends with 「穴のふたを掘れません」 and the lid standing.
+test('a climb that leaves it under a cobblestone lid with the sword in the hand: the stone pickaxe is held and the lid is mined', async t => {
+  const g = ground({ ...ROCK, bag: WORN() }), w = await expedition(t, g, { climbs: false, inventory: true })
+  await w.look()
+  assert.equal(resting(w.shared), true)
+  const lid = { ...w.shared.travelNight.cover }
+  assert.equal(g.getBlock(lid.x, lid.y, lid.z).name, full('cobblestone'))
+  // A fight from the pit took the sword into the hand.
+  await g.operations.inventory.equip(g.bag.find(item => item.name === full('stone_sword')).slot)
+  g.health = 18.2; g.hostile = Infinity
+  await w.look()
+  assert.deepEqual(g.mined.at(-1), lid)
+  assert.equal(g.equips.at(-1), 'stone_pickaxe')
+  assert.deepEqual(w.said(/穴のふたを掘れません/), [])
   assert.equal(w.said(/穴のふたを開けました/).length, 1)
   assert.equal(resting(w.shared), false)
 })

@@ -264,13 +264,11 @@ function createLongTravelRuntime (rt) {
       const c = night.cover
       const air = () => { const v = rt.host.world.getBlock(c.x, c.y, c.z); return v?.known === true && /^minecraft:(?:air|cave_air)$/.test(v.name ?? '') }
       if (!air()) {
-        // The lid may be cobblestone: its pickaxe into the hand (a hand that cannot be changed is left; the check decides).
-        await rt.require('./travel/pit-tool').holdPitTool({ name: rt.host.world.getBlock(c.x, c.y, c.z)?.name, items: rt.working().inventory?.items ?? [], hand: rt.working().heldItem, equip: slot => rt.operations.inventory.equip(slot) })
+        // The lid may be cobblestone: its pickaxe into the hand, or by hand when there is none (travel/pit-tool.js `openLid`).
+        const opened = await rt.require('./travel/pit-tool').openLid(c, { getBlock: (x, y, z) => rt.host.world.getBlock(x, y, z), items: () => rt.working().inventory?.items ?? [], hand: () => rt.working().heldItem, equip: slot => rt.operations.inventory.equip(slot), start: cells => rt.operations.mining.start(cells), cancelled: () => !!signal?.aborted })
         signal?.throwIfAborted()
-        try { rt.operations.mining.start([c]) } catch (error) { return { hold: true, phase: 'morning', message: `朝です。穴のふたを掘れません: ${String(error.message ?? error).slice(0, 60)}`, waitMs: 3000 } }
-        const until = Date.now() + 35000
-        while (Date.now() < until && !signal?.aborted && !air()) await new Promise(r => setTimeout(r, 200))
-        if (!air()) return { hold: true, phase: 'morning', message: '朝です。ふたの採掘を確認できません', waitMs: 3000 }
+        if (opened.refused) return { hold: true, phase: 'morning', message: `朝です。穴のふたを掘れません: ${opened.refused.slice(0, 60)}`, waitMs: 3000 }
+        if (!opened.ok) return { hold: true, phase: 'morning', message: '朝です。ふたの採掘を確認できません', waitMs: 3000 }
       }
       rt.host.log(resting ? `長距離移動: 回復しました（HP ${Math.round(hpNow)}）。穴を出て移動を続けます` : `長距離移動: 朝になりました（時刻 ${phase.dayTime}）。穴を出て移動を続けます`)
       night.cover = null; night.pitTried = 0; night.reason = null
