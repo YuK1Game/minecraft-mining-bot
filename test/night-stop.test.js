@@ -4,8 +4,10 @@
 // morning in a covered pit. Judged only from the received clock.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { dayPhase, planPit } = require('../src/travel/night-stop')
+const path = require('node:path')
+const { dayPhase, planPit, homeward, inPit } = require('../src/travel/night-stop')
 const { createLongTravel } = require('../src/travel/long-travel')
+const { createLongTravelRuntime } = require('../src/runtime/long-travel-runtime')
 
 test('day phase comes only from a received server clock; unknown is not day', () => {
   assert.deepEqual(dayPhase({ time: null, source: 'unknown' }), { known: false, dayTime: null, shelter: false, resume: false })
@@ -81,4 +83,77 @@ test('the runtime wires the night stop and food between legs to the received clo
   assert.match(clock, /server_sync_world_clocks/)
   assert.doesNotMatch(clock, /Date\.now|command/, 'the clock is never guessed or set by command')
   assert.doesNotMatch(source.slice(source.indexOf('  async function travelNightPit'), source.indexOf('  function ensureLongTravel () {')), /command_request|\/time|\/tp/)
+})
+
+// The long trip's look between two legs over a flat dirt field (grass at y 70, the feet in y 71). Mining reaches 6 m, as
+// the server's does; `time` is the received overworld clock.
+function between ({ feet = { x: 0.5, y: 71, z: 0.5 }, time = 13000, shared = {} } = {}) {
+  const changed = new Map()
+  const getBlock = (x, y, z) => { const name = changed.get(`${x},${y},${z}`) ?? (y > 70 ? 'air' : y === 70 ? 'grass_block' : 'dirt'); return { known: true, name: 'minecraft:' + name, boundingBox: name === 'air' ? 'empty' : 'block' } }
+  const f = { feet: { ...feet }, mined: [], placed: [], lines: [], bag: [{ slot: 1, name: 'minecraft:dirt', count: 8 }] }
+  const items = () => f.bag.filter(item => item.count > 0)
+  f.shared = { worldClocks: { 0: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time } }, ...shared }
+  f.trip = createLongTravelRuntime({
+    require: name => name.startsWith('node:') ? require(name) : require(path.resolve(__dirname, '..', 'src', name)),
+    __dirname: path.resolve(__dirname, '..', 'src'),
+    host: { world: { getBlock }, shared: f.shared, log: line => f.lines.push(line) },
+    raw: () => ({ phase: 'test', dimension: 'overworld' }),
+    armor: { snapshot: () => ({ worn: [] }), preview: () => null },
+    working: () => ({ position: { x: f.feet.x, y: f.feet.y + 1.62, z: f.feet.z }, inventory: { items: items() }, heldItem: null, health: 20 }),
+    operations: {
+      mining: { start ([cell]) {
+        if (Math.hypot(cell.x + 0.5 - f.feet.x, cell.y + 0.5 - f.feet.y, cell.z + 0.5 - f.feet.z) > 6) throw new Error('ブロックが遠すぎます。')
+        changed.set(`${cell.x},${cell.y},${cell.z}`, 'air'); f.mined.push({ x: cell.x, y: cell.y, z: cell.z })
+        if (cell.x === Math.floor(f.feet.x) && cell.z === Math.floor(f.feet.z) && cell.y === Math.round(f.feet.y) - 1) f.feet.y = cell.y
+      } },
+      interactions: { placeBlock: async ({ position, slot }) => { f.bag.find(item => item.slot === slot).count--; changed.set(`${position.x},${position.y},${position.z}`, 'dirt'); f.placed.push({ ...position }) } },
+      inventory: { equip: async () => ({ phase: 'completed', slot: 0 }) }
+    }
+  })
+  f.look = () => f.trip.travelBeforeLeg(new AbortController().signal)
+  return f
+}
+
+// Live 2026-12-24 17:15:20 JST: the trip home to the starter's bed, 35 m off, stopped for its own night pit.
+test('after dusk the trip home to the bed digs no night pit while its mark lasts; without it, the pit is dug', async () => {
+  const f = between({ shared: { travelNightHome: { until: Date.now() + 60000 } } })
+  const out = await f.look()
+  assert.notEqual(out.phase, 'night', JSON.stringify(out))
+  assert.deepEqual(f.mined, [])
+  assert.equal(f.shared.travelNight.cover, null)
+  f.shared.travelNightHome.until = Date.now() - 1
+  const pit = await f.look()
+  assert.equal(pit.phase, 'night')
+  assert.deepEqual(f.mined, [70, 69, 68].map(y => ({ x: 0, y, z: 0 })))
+  assert.deepEqual(f.shared.travelNight.cover, { x: 0, y: 70, z: 0 })
+  assert.equal(homeward({ travelNightHome: { until: 2000 } }, 1000), true)
+  assert.equal(homeward({ travelNightHome: { until: 500 } }, 1000), false)
+  assert.equal(homeward(null, 1000), false)
+})
+
+test('a pit the Bot is no longer in is forgotten: no lid out of reach is mined in the morning, no hold in the open at night', async () => {
+  const lid = { x: 40, y: 70, z: 40 }
+  const morning = between({ time: 24100, shared: { travelNight: { cover: { ...lid }, reason: 'night', pitTried: 0 } } })
+  const out = await morning.look()
+  assert.notEqual(out.phase, 'morning', JSON.stringify(out))
+  assert.deepEqual(morning.mined, [])
+  assert.equal(morning.shared.travelNight.cover, null)
+  assert.ok(morning.lines.includes('長距離移動: 夜の穴 (40, 70, 40) の外にいるため、その穴の記録を片付けます'), morning.lines.join('\n'))
+  const night = between({ shared: { travelNight: { cover: { ...lid }, reason: 'night', pitTried: 0 } } })
+  assert.equal((await night.look()).phase, 'night')
+  assert.deepEqual(night.shared.travelNight.cover, { x: 0, y: 70, z: 0 }, 'a new pit where the Bot stands')
+  assert.equal(inPit(lid, { x: 40.5, y: 68, z: 40.5 }), true)
+  assert.equal(inPit(lid, { x: 40.5, y: 71, z: 40.5 }), false, 'on top of the lid')
+  assert.equal(inPit(lid, { x: 41.5, y: 68, z: 40.5 }), false)
+  assert.equal(inPit(lid, null), false)
+})
+
+test('in its own pit the trip waits for the morning, then opens the lid within reach', async () => {
+  const f = between({ feet: { x: 0.5, y: 68, z: 0.5 }, time: 18000, shared: { travelNight: { cover: { x: 0, y: 70, z: 0 }, reason: 'night', pitTried: 0 } } })
+  assert.equal((await f.look()).phase, 'night')
+  f.shared.worldClocks[0].time = 24100
+  const out = await f.look()
+  assert.notEqual(out.phase, 'morning', JSON.stringify(out))
+  assert.deepEqual(f.mined, [{ x: 0, y: 70, z: 0 }])
+  assert.equal(f.shared.travelNight.cover, null)
 })

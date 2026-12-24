@@ -246,6 +246,13 @@ function createLongTravelRuntime (rt) {
     const night = rt.host.shared.travelNight ??= { cover: null, pitTried: 0 }
     const phase = NS.dayPhase(travelClock())
     if (!phase.known) return { hold: true, phase: 'clock_wait', message: '時刻を受信していないため、受信を待ちます', waitMs: 2000 }
+    // A pit the Bot is no longer in (a death, a fall: the feet out of its lid's column, travel/night-stop.js `inPit`) is
+    // only forgotten. Kept, its hold stood in the open for the night, and the morning mined a lid out of reach.
+    const eye = rt.working().position, feetNow = eye ? { x: eye.x, y: eye.y - 1.62, z: eye.z } : null
+    if (night.cover && feetNow && !NS.inPit(night.cover, feetNow)) {
+      rt.host.log(`長距離移動: 夜の穴 (${night.cover.x}, ${night.cover.y}, ${night.cover.z}) の外にいるため、その穴の記録を片付けます`)
+      Object.assign(night, { cover: null, reason: null, owner: null, pitTried: 0 })
+    }
     // Resting (live 18:24: skeleton hits piled up to 1 HP and a creeper finished
     // it): below half health with hunger 18 or more the bot heals in the covered
     // pit and leaves it at 18 health (or by night's end when the pit is a night pit).
@@ -273,7 +280,9 @@ function createLongTravelRuntime (rt) {
       rt.host.log(resting ? `長距離移動: 回復しました（HP ${Math.round(hpNow)}）。穴を出て移動を続けます` : `長距離移動: 朝になりました（時刻 ${phase.dayTime}）。穴を出て移動を続けます`)
       night.cover = null; night.pitTried = 0; night.reason = null
     }
-    if (phase.shelter) {
+    // The way home to the bed after dusk (travel/night-stop.js `homeward`): no night pit on the way.
+    const homeward = NS.homeward(rt.host.shared)
+    if (phase.shelter && !homeward) {
       // Three tries in a row, then one a minute: the Bot is moved by fights and falls, and another place may take a pit
       // (after the third failure the whole night stood in the open, live 2026-12-24 07:11-09:15 JST).
       if (!night.cover && (night.pitTried < 3 || Date.now() - (night.pitTriedAt ?? 0) >= 60000)) {
@@ -311,7 +320,7 @@ function createLongTravelRuntime (rt) {
       }
     } catch {}
     signal?.throwIfAborted()
-    if (hunger !== null && hunger < 18) { try { await rt.operations.quarry.prepGather({ logs: 0, maxMs: 90000, signal }) } catch { signal?.throwIfAborted() } }
+    if (hunger !== null && hunger < 18 && !homeward) { try { await rt.operations.quarry.prepGather({ logs: 0, maxMs: 90000, signal }) } catch { signal?.throwIfAborted() } }
     signal?.throwIfAborted()
     // The boat was lost (coordinator 2026-11-14): within the preparation
     // allowance, with trees near, gather a few logs and craft a boat again.
@@ -847,6 +856,7 @@ function createLongTravelRuntime (rt) {
     ensureLongTravel,
     travelLeafEscape,
     travelNightPit,
+    travelBeforeLeg,
     retreatFromHostiles,
     travelClock,
     travelPlaceTable,

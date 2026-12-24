@@ -23,8 +23,19 @@ const { approachHome } = require('./dragon-early-home')
 const { houseDuty } = require('./house/house-repair')
 const { homeUse } = require('./dragon-home-use')
 const { NIGHT } = require('./dragon-rest-pit')
+const { inside: inHouse } = require('./house/house-exit')
 
 const TRY_MS = 30000, SLEEP_MS = 12000, POLL_MS = 500
+// The walk home after dusk. Farther than NIGHT_WALK_M from the bed it is not begun, and HOME_WALK_MS after this night's
+// first look (`dragonNight.homeWalk`) it ends outside the house: the night is spent under a lid where the Bot stands, as
+// before the first bed. Until then the long trip that carries it digs no night pit on the way (`shared.travelNightHome`,
+// travel/night-stop.js `homeward`): the bed is the night's place. A record of an earlier night is replaced: the
+// received day time has gone back since, or more than NIGHT_GAP_MS have passed (a night is about 10 minutes, the next
+// one begins 20 minutes after this one).
+// Live 2026-12-24 17:15:03-17:21:31 JST, the first night with the starter's bed (229, 118, 130): 「夜のため、本拠点へ
+// 戻ります。」, then the trip home dug its own night pit 35 m from the bed (「夜の穴: … (226, 114, 94) へ移って掘ります」)
+// and the night passed in it, unslept.
+const NIGHT_WALK_M = 64, HOME_WALK_MS = 120000, NIGHT_GAP_MS = 15 * 60000
 const waiting = reason => ({ phase: 'waiting', reason })
 // In the house until morning: a wait on purpose, with a name and the ledger's limit (goal/goal-ledger.js WAITS.DAWN).
 const dawn = reason => ({ phase: 'waiting', reason, wait: { code: 'DAWN' } })
@@ -36,7 +47,10 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   // keeps the Bot under it, as the long trip's night pit does. Out of the pit's column (a death, a fall, the fight)
   // the record is only cleared, and the night is looked at again from where the Bot stands.
   if (rest?.sleeping?.()) { const phase = dayPhase(clock()); return phase.known && phase.resume || rest.under?.() === false ? rest.leave('morning') : { ...dawn(NIGHT), way: 'pit' } }
-  if (!night()) return null
+  if (!night()) { delete ctx.shared.dragonNight?.homeWalk; return null }
+  // Already under a lid (the long trip's pit, dug before this step came to the night): the night is waited out in it, and
+  // the morning opens it (player-shelter.js, travel/pit-tool.js `openLid`).
+  if (ctx.shared.travelNight?.cover && rest?.under?.() === true) return { ...dawn(NIGHT), way: 'pit' }
   // A house being repaired still has its bed: the night is slept there, not spent outside on the repair (live
   // 2026-11-28: the repair ran on most nights, the night was never slept, and phantoms with the night's skeletons and
   // zombies killed the Bot by the house twelve times, 03:39-03:47 and 12:45-12:48 JST among them). A house never
@@ -44,15 +58,27 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   // stands (dragon-rest-pit.js `enterNight`); the bed's own block is checked below.
   const bed = house?.origin && houseDuty(house) !== 'build' ? bedOf(house.origin) : null
   if (!bed) return rest ? rest.enterNight() : null
+  const state = ctx.shared.dragonNight ??= {}
+  const { dayTime } = dayPhase(clock()), walk = state.homeWalk
+  if (!walk || dayTime < walk.dayTime || now() - walk.at > NIGHT_GAP_MS) state.homeWalk = { at: now(), dayTime }
+  const walkEnds = state.homeWalk.at + HOME_WALK_MS, feet = ctx.getFeet?.()
+  const away = feet ? Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) : null
+  if (rest && away !== null && (away > NIGHT_WALK_M || now() >= walkEnds && !inHouse(house.origin, feet))) {
+    const pit = await rest.enterNight()
+    // Far, the night is the pit's or the work's, as before the first bed; late, with no pit here, the walk home goes on.
+    if (pit || away > NIGHT_WALK_M) return pit
+  }
   const returning = await require('./mining/mine-controller').beforeSurfaceSupply(ctx)
   if (returning) return waiting('夜のため、確認済みのはしごで採掘場の入口へ戻ります。' + (returning.result?.detail ?? ''))
-  if (!await approach(ctx, bed)) return waiting('夜のため、本拠点へ戻ります。')
+  if (now() < walkEnds) ctx.shared.travelNightHome = { until: walkEnds }
+  let home = false
+  try { home = await approach(ctx, bed) } finally { delete ctx.shared.travelNightHome }
+  if (!home) return waiting('夜のため、本拠点へ戻ります。')
   const block = ctx.getBlock(bed.x, bed.y, bed.z)
   if (ctx.shared.waterguardAutoBuild === true && block?.known === true && !/bed$/.test(block.name)) {
     homeUse(ctx, 'bed')
     return null // The same expedition owns the bed's repair before sleeping.
   }
-  const state = ctx.shared.dragonNight ??= {}
   // Received as something else: the bed's repair is asked for; this night is waited out in the house.
   if (block?.known === true && !/bed$/.test(block.name)) homeUse(ctx, 'bed')
   if (block?.known !== true || !/bed$/.test(block.name) || now() - (state.triedAt ?? -Infinity) < TRY_MS) return dawn('夜のため、本拠点の中で朝を待ちます。')
