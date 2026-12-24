@@ -26,7 +26,7 @@ test('learning chicken foraging keeps unknown age explicit and only actual raw-c
   assert.equal(empty.collected, false); assert.equal(empty.foodGained, 0); assert.equal(empty.serverConfirmed, false)
 })
 
-function fixture ({ initialActors = [animal('pig', 50.5)], worldOverride, onMove, onHunt, onDelay, onMovementRead, onPreview } = {}) {
+function fixture ({ initialActors = [animal('pig', 50.5)], worldOverride, onMove, onHunt, onDelay, onMovementRead, onPreview, onSettle } = {}) {
   let time = 1000
   const state = { phase: 'spawned', runtimeEntityId: '1', dimension: 'overworld', connectionId: 'fixture', startedAt: 'start', gameMode: 'survival', health: 3.43, position: { x: 0.5, y: 66.62, z: 0.5 }, rawSelectedSlot: 0, inventory: { known: true, items: [] } }
   state.rawServerPosition = { ...state.position }
@@ -34,7 +34,7 @@ function fixture ({ initialActors = [animal('pig', 50.5)], worldOverride, onMove
   const list = structuredClone(initialActors)
   const world = { getBlock: (x, y, z) => worldOverride?.(x, y, z) ?? { known: true, name: y < 65 ? 'minecraft:stone' : 'minecraft:air', boundingBox: y < 65 ? 'block' : 'empty', extra: [] } }
   let movementState = { phase: 'idle' }
-  const moves = []; const previews = []; const hunts = []; const progress = []
+  const moves = []; const previews = []; const hunts = []; const progress = []; const settles = []
   let movementStops = 0; let combatStops = 0
   const addFood = count => { state.inventory.items = [{ slot: 2, name: 'minecraft:porkchop', count }] }
   const movement = {
@@ -54,8 +54,8 @@ function fixture ({ initialActors = [animal('pig', 50.5)], worldOverride, onMove
     hunt: async id => { hunts.push(id); return await onHunt?.({ state, list, id, addFood }) ?? { phase: 'observed', targetRuntimeId: id, reaction: 'hurt_animation' } },
     cancel: () => { combatStops++ }
   }
-  const foraging = createForaging({ getState: () => ({ ...state, entities: structuredClone(list) }), world, entities: { snapshot: () => structuredClone(list) }, movement, getMovement: () => { onMovementRead?.({ state, setMovement: value => { movementState = value } }); return structuredClone(movementState) }, combat, onProgress: value => progress.push(value), clock: () => time, delay: async ms => { time += ms; await onDelay?.({ state, list, addFood, time }) } })
-  return { state, list, foraging, moves, previews, hunts, progress, addFood, advance: ms => { time += ms }, time: () => time, stops: () => ({ movementStops, combatStops }) }
+  const foraging = createForaging({ getState: () => ({ ...state, entities: structuredClone(list) }), world, entities: { snapshot: () => structuredClone(list) }, movement, getMovement: () => { onMovementRead?.({ state, setMovement: value => { movementState = value } }); return structuredClone(movementState) }, combat, settle: onSettle ? options => { settles.push({ ...options }); return onSettle({ state, options, setMovement: value => { movementState = value } }) } : undefined, onProgress: value => progress.push(value), clock: () => time, delay: async ms => { time += ms; await onDelay?.({ state, list, addFood, time }) } })
+  return { state, list, foraging, moves, previews, hunts, progress, settles, addFood, advance: ms => { time += ms }, time: () => time, stops: () => ({ movementStops, combatStops }) }
 }
 
 test('known food drops take priority and only an actual inventory increase completes recovery', async () => {
@@ -512,4 +512,60 @@ test('stocking provisions can pick up food while already carrying a meal, and cr
   assert.equal(f.foraging.preview({ stockpile: true }).ready, true)
   const out = await f.foraging.execute({ stockpile: true })
   assert.equal(out.foodGained, 1)
+})
+
+// The planner refuses every stand from a body in the air (navigation.js 「Wait for a supported landing before planning」).
+// Live 2026-12-24 15:05:19 JST: a pig 2.1 m off, the feet 0.5 above a grass floor beside a one-high step; all stands were
+// refused and the pig was rested as out of reach.
+const offGrid = state => { const feet = state.position.y - 1.62; return Math.abs(feet - Math.round(feet * 2) / 2) > 0.01 }
+const airborneRefusal = shape => ({ state }) => !offGrid(state) ? { ready: true } : shape === 'errors'
+  ? { ready: false, code: 'NAVIGATION_ORIGIN_UNSUPPORTED', errors: ['Wait for a supported landing before planning'] }
+  : { ready: false, code: 'NAVIGATION_ORIGIN_UNSUPPORTED', reason: 'Wait for a supported landing before planning' }
+
+test('a body left in the air is landed by the neutral settle and the stand is planned again, then the prey is struck', async () => {
+  for (const shape of ['reason', 'errors']) {
+    const f = fixture({
+      initialActors: [animal('pig', 4.5)],
+      onPreview: airborneRefusal(shape),
+      onSettle: ({ state }) => { state.position = { ...state.position, y: 66.62 }; return { phase: 'settling' } },
+      onHunt: ({ addFood, id }) => { addFood(1); return { phase: 'observed', targetRuntimeId: id, reaction: 'death_animation' } }
+    })
+    f.state.position = { x: 0.5, y: 67.22, z: 0.5 }
+    const result = await f.foraging.execute()
+    assert.equal(f.settles.length, 1, shape)
+    assert.deepEqual(f.settles[0], { emergency: true, maxTicks: 40, maxDrop: 3, maxHorizontal: 1 })
+    assert.equal(f.moves.length >= 1, true, shape)
+    assert.equal(f.previews.length >= 2, true)
+    assert.deepEqual(f.hunts, ['2'])
+    assert.equal(result.collected, true)
+  }
+})
+
+test('a settle that cannot start, or a body that stays in the air, is tried at most twice a batch and leaves the stands refused', async () => {
+  const refused = fixture({ initialActors: [animal('pig', 4.5)], onPreview: airborneRefusal('reason'), onSettle: () => { throw new Error('Movement is already running') } })
+  refused.state.position = { x: 0.5, y: 67.22, z: 0.5 }
+  const first = await refused.foraging.execute()
+  assert.equal(refused.settles.length, 2)
+  assert.equal(first.landing, 'refused')
+  assert.equal(refused.moves.length, 0)
+  assert.equal(first.rejectedPreviews[0].code, 'NAVIGATION_ORIGIN_UNSUPPORTED')
+  assert.match(first.reason, /陸上中継を作れない/)
+  const hanging = fixture({ initialActors: [animal('pig', 4.5)], onPreview: airborneRefusal('reason'), onSettle: () => ({ phase: 'settling' }) })
+  hanging.state.position = { x: 0.5, y: 67.22, z: 0.5 }
+  const second = await hanging.foraging.execute()
+  assert.equal(hanging.settles.length, 2)
+  assert.equal(second.landing, 'settled')
+  assert.equal(hanging.moves.length, 0)
+})
+
+test('only the landing refusal settles: a stand with no route, or no settle given, keeps the old refusal', async () => {
+  const noRoute = fixture({ initialActors: [animal('pig', 4.5)], onPreview: () => ({ ready: false, code: 'NAVIGATION_NO_ROUTE', reason: 'No safe route found' }), onSettle: () => ({ phase: 'settling' }) })
+  const result = await noRoute.foraging.execute()
+  assert.equal(noRoute.settles.length, 0)
+  assert.equal(result.landing, undefined)
+  const without = fixture({ initialActors: [animal('pig', 4.5)], onPreview: airborneRefusal('reason') })
+  without.state.position = { x: 0.5, y: 67.22, z: 0.5 }
+  const old = await without.foraging.execute()
+  assert.equal(without.moves.length, 0)
+  assert.equal(old.rejectedPreviews[0].code, 'NAVIGATION_ORIGIN_UNSUPPORTED')
 })

@@ -6,6 +6,7 @@ const { isSupportedFood } = require('../actions/food')
 const { evaluateThreats } = require('../combat/threats')
 const { resourceMinHealth } = require('../safety/learning-health')
 const { velocityOf, leadPoint, offTrack, knockFrom, knocked, runOff, swingAt, strikeHolds } = require('./prey-lead')
+const { settleNow } = require('../combat/approach-landing')
 
 const PREY = new Set(['minecraft:cow', 'minecraft:pig', 'minecraft:sheep'])
 const AIR = new Set(['air', 'cave_air', 'void_air'])
@@ -61,9 +62,11 @@ class ForagingError extends Error {
 // animal to the end (player mode; live 2026-11-17 03:00 JST: 1.4-1.7 s between
 // batches of 3, the sheep ran off each time).
 const BATCH = 3, MAX_BATCH = 8
+// Landings a batch may settle before planning (moveTo), and the planner's word for a body off the ground.
+const LANDINGS = 2, AIRBORNE = /Wait for a supported landing/
 
-function createForaging ({ getState, world, entities, movement, getMovement, combat, verifyQueuedLanding = null, onProgress = () => {}, clock = Date.now, delay = (ms, signal) => sleep(ms, undefined, { signal }) }) {
-  if (verifyQueuedLanding !== null && typeof verifyQueuedLanding !== 'function' || typeof getState !== 'function' || typeof world?.getBlock !== 'function' || typeof entities?.snapshot !== 'function' || typeof getMovement !== 'function' || ['preview', 'start', 'stop'].some(method => typeof movement?.[method] !== 'function') || ['previewHunt', 'hunt', 'cancel'].some(method => typeof combat?.[method] !== 'function') || [onProgress, clock, delay].some(value => typeof value !== 'function')) throw new Error('食料探しには実観測、既知地形、陸上移動と狩りの実行器が必要です。')
+function createForaging ({ getState, world, entities, movement, getMovement, combat, verifyQueuedLanding = null, settle = null, onProgress = () => {}, clock = Date.now, delay = (ms, signal) => sleep(ms, undefined, { signal }) }) {
+  if (verifyQueuedLanding !== null && typeof verifyQueuedLanding !== 'function' || settle !== null && typeof settle !== 'function' || typeof getState !== 'function' || typeof world?.getBlock !== 'function' || typeof entities?.snapshot !== 'function' || typeof getMovement !== 'function' || ['preview', 'start', 'stop'].some(method => typeof movement?.[method] !== 'function') || ['previewHunt', 'hunt', 'cancel'].some(method => typeof combat?.[method] !== 'function') || [onProgress, clock, delay].some(value => typeof value !== 'function')) throw new Error('食料探しには実観測、既知地形、陸上移動と狩りの実行器が必要です。')
   const history = new Map()
   let active = null
   let continuation = null
@@ -322,6 +325,22 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
     }
     return null
   }
+  // A walk stopped in the air (a chase that came into reach mid-hop, a hop up a one-high bank) leaves the feet off the
+  // ground, and the planner refuses every stand from there 「Wait for a supported landing before planning」: all 24
+  // stands were refused in a few milliseconds and the animal was rested as out of reach. Live 2026-12-24 04:25-15:17
+  // JST on the new world's mountain: 9 of 97 hunts that gained nothing ended so, the feet 0.5-1.2 above a grass floor
+  // beside a one-high step, a pig 2.1 m off (15:05:19) and a cow 5.5 m off (15:09:54); not one animal was struck.
+  // The body is landed once by the ordinary neutral settle and the stand is planned again (combat/approach-landing.js,
+  // as the combat approach does). At most LANDINGS settles a batch: a body that still hangs is refused as before.
+  async function landed (run, preview) {
+    if (!settle || preview?.ready === true || run.landings >= LANDINGS) return false
+    const words = [preview?.reason, ...(Array.isArray(preview?.errors) ? preview.errors : [])]
+    if (!words.some(text => AIRBORNE.test(String(text ?? '')))) return false
+    run.landings++
+    const how = await settleNow({ running: () => getMovement()?.running === true, settle: () => settle({ emergency: true, maxTicks: 40, maxDrop: 3, maxHorizontal: 1 }), delay: ms => pause(run, ms) })
+    status.landing = how
+    return how === 'settled'
+  }
   async function moveTo (run, candidate, interrupt = null, { sprint } = {}) {
     // A chase asks for a sprint (prey-lead.js); the movement still grants it only with server hunger above six on a
     // known dry route.
@@ -330,7 +349,9 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
     while (true) {
       check(run)
       if (status.steps >= run.maxSteps) { run.correctionBudgetExhausted = true; return true }
-      const preview = await call(run, () => movement.preview(candidate, options), 'movement_preview')
+      const plan = () => call(run, () => movement.preview(candidate, options), 'movement_preview')
+      let preview = await plan()
+      if (await landed(run, preview)) preview = await plan()
       if (!preview?.ready) {
         if (status.rejectedPreviews.length < 6) {
           const errors = Array.isArray(preview?.errors) ? preview.errors : preview?.reason ? [preview.reason] : []
@@ -423,7 +444,7 @@ function createForaging ({ getState, world, entities, movement, getMovement, com
     if (requestedId !== null && !initialTarget) throw new ForagingError('指定された食料源は未観測・不適格・除外中です。', 'FORAGING_TARGET_UNAVAILABLE')
     if (!stockpile && foodCount(initial.state)) return { ok: true, phase: 'observed', foodAvailable: true, foodGained: 0, collected: false, serverConfirmed: true, reason: '対応食料を既に持っています。食事を優先してください。' }
     const controller = new AbortController()
-    const run = { controller, signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal, baseline: initial.state, initialFood: foodCount(initial.state), deadline: clock() + timeoutMs, maxSteps, correctionBudgetExhausted: false, attempted: new Set(), moved: false, predicted: false, cleanup: null, excluded }
+    const run = { controller, signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal, baseline: initial.state, initialFood: foodCount(initial.state), deadline: clock() + timeoutMs, maxSteps, correctionBudgetExhausted: false, attempted: new Set(), moved: false, predicted: false, cleanup: null, excluded, landings: 0 }
     run.automatic = requestedId === null; run.continuationScope = preyScope(initial.state)
     run.pin = initialTarget && (requestedId !== null || initialTarget.kind === 'prey') ? targetPin(initialTarget) : null
     active = run
