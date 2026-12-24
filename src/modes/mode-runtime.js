@@ -520,6 +520,9 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   })
   // Direct resumes inside the runtime also consult the selected player's owner.
   shared.dragonOwnsWork = () => !disposed() && expedition.owns()
+  // Every long trip at dusk, before its own night pit (long-travel-runtime.js travelBeforeLeg): the line it ends with
+  // where the expedition takes the night in the house bed (dragon-night.js `nightYield`), else null.
+  shared.travelNightYield = () => !disposed() && active() ? expedition.tripNight?.() ?? null : null
   // What the defenses were doing at a hit (live 2026-11-17 23:13-23:16 JST: three
   // minutes of arrows with no flee, cover or combat line in the log).
   const defenseNote = () => { const safe = (() => { try { return operations.safety.snapshot() } catch { return null } })(); return `離れる ${flee.status().skip ?? (flee.status().active ? '実行中' : '-')}・射線 ${cover.status().skip ?? (cover.status().active ? '実行中' : '-')}・待機保護 ${safe?.phase ?? '?'}${safe?.active ? `/${safe.active}` : ''}・プレイ ${shared.playerWanted === true ? '中' : '外'}` }

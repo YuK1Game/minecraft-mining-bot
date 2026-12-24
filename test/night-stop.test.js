@@ -174,3 +174,50 @@ test('a plant or leaf litter at the feet is taken first; with one in the head ce
   assert.deepEqual(f.mined, [])
 })
 
+
+// Live 2026-12-24 18:51:08 JST: a trip of the starter jobs dug its own night pit 7 m from the house bed, and the night
+// passed in it. The player mode answers through `shared.travelNightYield` (modes/dragon-night.js `nightYield`).
+test('at dusk the trip asks first whether the night is taken in the house bed: then it ends with no pit', async () => {
+  const line = '夕方になったため、移動をやめて本拠点のベッドへ戻ります（ベッドまで 7m）'
+  let asked = 0
+  const f = between({ shared: { travelNightYield: () => { asked++; return line } } })
+  assert.deepEqual(await f.look(), { stop: true, code: 'LONG_TRAVEL_NIGHT_HOME', message: line })
+  assert.equal(asked, 1)
+  assert.deepEqual(f.mined, [])
+  assert.equal(f.shared.travelNight.cover, null)
+  f.shared.travelNightYield = () => null
+  assert.equal((await f.look()).phase, 'night', 'no answer: the pit is dug, as before')
+  assert.deepEqual(f.mined, [70, 69, 68].map(y => ({ x: 0, y, z: 0 })))
+  f.shared.travelNightYield = () => { asked++; return line }
+  assert.equal((await f.look()).phase, 'night', 'under its lid the trip waits for the morning')
+  assert.equal(asked, 1, 'and does not ask again')
+  const home = between({ shared: { travelNightHome: { until: Date.now() + 60000 }, travelNightYield: () => { asked++; return line } } })
+  assert.notEqual((await home.look()).stop, true, 'the walk home itself goes on')
+  assert.equal(asked, 1)
+  const broken = between({ shared: { travelNightYield: () => { throw Error('gone') } } })
+  assert.equal((await broken.look()).phase, 'night', 'a failing answer digs the pit, as before')
+  const day = between({ time: 6000, shared: { travelNightYield: () => { asked++; return line } } })
+  assert.notEqual((await day.look()).stop, true)
+  assert.equal(asked, 1, 'by day nothing is asked')
+})
+
+test('a stop from the between-legs hook ends the trip where it stands: stopped with its code, no leg and no failure', async () => {
+  let legs = 0
+  const lines = [], state = { phase: 'spawned', health: 20, position: { x: 0, y: 65.62, z: 0 } }
+  const lt = createLongTravel({
+    getState: () => state,
+    chunkTravel: { start: async () => { legs++ }, status: () => ({ busy: false, phase: 'arrived', serverConfirmed: true }) },
+    beforeLeg: async () => ({ stop: true, code: 'LONG_TRAVEL_NIGHT_HOME', message: '夕方になったため、移動をやめて本拠点のベッドへ戻ります（ベッドまで 7m）' }),
+    log: line => lines.push(line), save: async () => {}, pollMs: 5, damagePauseMs: 5
+  })
+  lt.start({ destination: { x: 500, z: 0 } })
+  const until = Date.now() + 2000
+  while (Date.now() < until && lt.status().busy) await new Promise(r => setTimeout(r, 5))
+  const s = lt.status()
+  assert.equal(s.busy, false)
+  assert.equal(s.phase, 'stopped')
+  assert.equal(s.reason, 'LONG_TRAVEL_NIGHT_HOME')
+  assert.equal(legs, 0)
+  assert.equal(s.failures, 0)
+  assert.ok(lines.some(line => line.startsWith('長距離移動: 停止: 夕方になったため、移動をやめて本拠点のベッドへ戻ります（ベッドまで 7m）')), lines.join('\n'))
+})
