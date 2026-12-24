@@ -19,7 +19,7 @@ async function surveyMineRegions (options = {}, control = {}) {
   let requests = 0, known = 0, unknown = 0, total = 0
   const ores = []
   for (let y = bounds.min.y; y <= bounds.max.y; y += height) {
-    if (receipts.some(receipt => !receipt.current())) return { status: 'observing', code: 'MINE_TERRAIN_CHANGED', requests }
+    if (regions.some(region => !region.current())) return { status: 'observing', code: 'MINE_TERRAIN_CHANGED', requests }
     const regionBounds = { min: { ...bounds.min, y }, max: { ...bounds.max, y: Math.min(bounds.max.y, y + height - 1) } }
     const part = await surveyMine({ ...options, bounds: regionBounds, maxRequests: Math.max(0, maxRequests - requests) }, control)
     if (!['ready', 'partial'].includes(part.status)) return { ...part, requests: requests + (part.requests ?? 0) }

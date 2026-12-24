@@ -20,10 +20,15 @@ async function surveyMine ({ world, getState, bounds, requestSections = null, ma
   const state = getState(), scope = mineWorldScope(state), liveScope = mineLiveScope(state)
   if (!scope || !liveScope) return { status: 'blocked', code: 'MINE_SCOPE_UNKNOWN' }
   let witness = null, capturedRevision = null, requests = 0
+  // Sections that come while the survey reads were read as unknown and stay unknown in it, so their coming does not void
+  // it (terrain-observer.js settled): the received ones it read must not change. Live 2026-12-25 08:22 JST, twenty
+  // seconds after a join, the band survey under the mine (105 x 105 x 46 cells) ended MINE_TERRAIN_CHANGED while the
+  // sections around the Bot were still arriving. The receipt kept for a waiting plan (terrainReceipt) still ends at
+  // any arrival, so that a plan waiting on terrain is made again once it comes.
   const check = () => {
     if (signal?.aborted) fail('MINE_CANCELLED')
     if (mineLiveScope(getState()) !== liveScope) fail('MINE_SCOPE_CHANGED')
-    if (witness ? !witness.current() : capturedRevision != null && world.revision?.() !== capturedRevision) fail('MINE_TERRAIN_CHANGED')
+    if (witness ? !(typeof witness.settled === 'function' ? witness.settled() : witness.current()) : capturedRevision != null && world.revision?.() !== capturedRevision) fail('MINE_TERRAIN_CHANGED')
   }
   try {
     // Reuse the Host's announced-column and in-flight suppression. Sending a

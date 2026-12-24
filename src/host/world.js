@@ -83,7 +83,7 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
   // evidence, reachability cells) would otherwise reset on every entity move.
   const WORLD_PACKETS = new Set(['start_game', 'change_dimension', 'respawn', 'level_chunk', 'subchunk', 'update_block', 'update_subchunk_blocks', 'update_block_synced', 'block_entity_data'])
   const sections = new Map()
-  const terrainObservers = require('./terrain-observer').createTerrainObservers({ epoch: () => terrainEpoch, version: id => sections.get(id)?.terrainRevision ?? null })
+  const terrainObservers = require('./terrain-observer').createTerrainObservers({ epoch: () => terrainEpoch, version: id => sections.get(id)?.terrainRevision ?? null, received: id => sections.get(id)?.complete === true })
   const columns = new Set()
   const biomes = require('./chunk-biomes').createBiomeColumns()
   // Listeners for received surface sections and block changes (the world map). They run after the change is applied.
