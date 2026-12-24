@@ -124,6 +124,22 @@ const RELEASES = [
     if (!pending || !(at - (Number.isFinite(pending.at) ? pending.at : 0) > PENDING_STALE_MS)) return null
     delete branch.pendingAction
     return `mine pending ${pending.key ?? pending.kind}`
+  },
+  // A death's walk back to the reserve chest (dragon-recovery.js), once the drops were looked at: the house's chest
+  // answered 「予備のラージチェストの54枠を受信できません（CONTAINER_LIFE_UNCONFIRMED）」 for fifteen minutes, the recovery
+  // stood at it through three decisions and kept the night from the bed (live 2026-12-24 18:24-18:40 JST). It is let go
+  // as a finished recovery leaves the record: what the reserve holds stays there, and the supplies take it from the
+  // chests when the goal asks for it (stock-count.js). The drops' own pickup ends by itself within five minutes.
+  function recoveryTrip (record) {
+    const recovery = record?.recovery
+    if (!recovery || record.lootRecovery || !recovery.lootChecked) return null
+    record.recovery = null
+    if (record.stage === 'early' && record.early) {
+      record.early.reserveReady = false
+      record.early.outfitted = false
+      delete record.early.gather
+    }
+    return recovery.gather ? `recovery gather ${recovery.gather.name}` : 'recovery'
   }
 ]
 

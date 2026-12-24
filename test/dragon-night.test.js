@@ -280,3 +280,16 @@ test('the trip asks at each look: at dusk near the bed it is cancelled with a li
   shared.dragonNight = {}
   assert.equal(ends(), false, 'past the overworld part the night step does not run: the trip goes on')
 })
+
+// Live 2026-12-24 18:24-18:41 JST: the death's walk back to the house's reserve chest (refused for fifteen minutes,
+// CONTAINER_LIFE_UNCONFIRMED) went before the night, and the night was spent beside that chest, the bed unused.
+test("only the death's drops go before the night: the walk back to the reserve chest waits for the morning", () => {
+  const { recoveryHoldsNight } = require('../src/modes/dragon-night')
+  assert.equal(recoveryHoldsNight({}), false)
+  assert.equal(recoveryHoldsNight({ recovery: { at: 1, cause: 'zombie' } }), true, 'the drops are not looked at yet')
+  assert.equal(recoveryHoldsNight({ recovery: { at: 1, lootChecked: true }, lootRecovery: { position: { x: 300, y: 117, z: 173 } } }), true, 'the drops are picked up')
+  assert.equal(recoveryHoldsNight({ lootRecovery: { position: { x: 300, y: 117, z: 173 } } }), true)
+  assert.equal(recoveryHoldsNight({ recovery: { at: 1, lootChecked: true } }), false, 'the reserve chest waits')
+  assert.equal(recoveryHoldsNight({ recovery: { at: 1, cause: 'rearm', lootChecked: true } }), false)
+  assert.equal(recoveryHoldsNight({ recovery: { at: 1, gather: { name: 'iron_ingot', count: 3 } } }), false)
+})
