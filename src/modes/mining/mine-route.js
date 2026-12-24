@@ -920,6 +920,8 @@ async function leaveTopRung(ctx,branch){
 }
 
 async function leaveMine(ctx,branch){
+  // Not up into the dark: from inside a mine at night the way out waits for the morning (mine-night.js).
+  if(insideMine(ctx,branch)){const night=require('./mine-night').hold(ctx);if(night)return night}
   const feet=ctx.getFeet(),plan=branch.plan
   // A worn shaft top (ladder up to Y74 of topY 77): out over the stand beside its highest rung, which is the way in too
   // (lowLadderEntry). The climb to the saved top found no rungs and the Bot hung on the top rung (live 2026-12-07
