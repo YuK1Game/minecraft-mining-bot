@@ -176,4 +176,37 @@ function duskEndsTrip ({ ctx, runtime, shared, feet, log = () => {}, now = Date.
 // bed beside it unused (live 2026-12-24).
 const recoveryHoldsNight = record => !!record?.lootRecovery || !!record?.recovery && !record.recovery.gather && !record.recovery.lootChecked
 
-module.exports = { nightHome, tripYields, duskEndsTrip, recoveryHoldsNight, TRY_MS }
+// Whose the night is (dragon-runtime.js `legacyNeeded`). From dusk by the received clock, in the overworld part before
+// the Nether, out of its mines and within NIGHT_WALK_M of a bed this step sleeps in, the night is the expedition's own,
+// also while the starter jobs (the autonomy's first tools and walks to trees) have the player: their long trip dug its
+// own pit 7 m from the bed (「夜の穴: 足元に掘れないため … (236, 117, 130) へ移って掘ります」 at the received time
+// 11639), and the expedition waited for that trip until the morning (「待ち OWNER は期限切れ」, live 2026-12-24
+// 18:51:08-19:01:34 JST). In the bed or under its own lid the night stays the expedition's until the morning lets the
+// Bot out. Farther from the bed, the starter jobs keep their own night under a lid, as before.
+function nightTakes ({ record, runtime, shared, feet, getBlock = null }) {
+  if (runtime?.raw?.()?.dimension !== 'overworld' || record?.stage !== 'early') return false
+  const pit = shared?.travelNight
+  if (shared?.dragonNight?.inBed || pit?.cover && pit.owner === 'dragon' && pit.reason === 'night') return true
+  if (dayPhase(runtime.travel?.()?.travelClock?.()).shelter !== true || !feet) return false
+  const house = shared?.playerHouse
+  const bed = house?.origin && houseDuty(house) !== 'build' ? bedOf(house.origin) : null
+  if (!bed || Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) > NIGHT_WALK_M) return false
+  return !require('./mining/mine-location').insideAnyMine({ runtime, shared, getFeet: () => feet, getBlock }, record)
+}
+
+// Every long trip at dusk asks this before it digs its own night pit (long-travel-runtime.js travelBeforeLeg, through
+// `shared.travelNightYield`): where the night is the expedition's (`nightTakes`), the trip ends instead, whoever's it
+// is, and the night step walks home to the bed. As `tripYields` says, once a night, not the walk home itself, not under a
+// lid already; not while the death's drops hold the night (`recoveryHoldsNight`), and not once the night step has begun
+// this night's walk (`homeWalk`): late, its walk home goes on unmarked and its trip may take a pit of its own, as before.
+// Returns the line the trip ends with, or null.
+function nightYield ({ record, runtime, shared, feet, getBlock = null, now = Date.now() }) {
+  if (!feet || recoveryHoldsNight(record)) return null
+  const clock = runtime?.travel?.()?.travelClock?.(), phase = dayPhase(clock), walk = shared?.dragonNight?.homeWalk
+  if (walk && phase.dayTime >= walk.dayTime && now - walk.at <= NIGHT_GAP_MS) return null
+  if (!nightTakes({ record, runtime, shared, feet, getBlock })) return null
+  const ends = tripYields(shared, { feet, clock, now })
+  return ends ? `夕方になったため、移動をやめて本拠点のベッドへ戻ります（ベッドまで ${Math.round(ends.away)}m）` : null
+}
+
+module.exports = { nightHome, tripYields, duskEndsTrip, recoveryHoldsNight, nightTakes, nightYield, TRY_MS }

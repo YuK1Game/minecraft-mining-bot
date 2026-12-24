@@ -11,7 +11,7 @@ const { createDragonStronghold } = require('./dragon-stronghold')
 const { runDragonEndStep } = require('./dragon-end')
 const { recoverDragon } = require('./dragon-recovery')
 const { createDragonSupplies } = require('./dragon-supplies')
-const { nightHome, recoveryHoldsNight } = require('./dragon-night')
+const { nightHome, recoveryHoldsNight, nightTakes, nightYield } = require('./dragon-night')
 const { heal, hungry, feed } = require('./dragon-heal')
 const { fireGuard } = require('./dragon-fire-guard')
 const { createRest } = require('./dragon-rest-pit')
@@ -43,9 +43,11 @@ function createDragonRuntime (ports) {
   const raw = runtime.raw
   const state = createDragonState({ root, shared, getState: raw, getBlock,
     getLife: () => runtime.host().getLife?.(), getWorldId: () => runtime.host().meta?.startGame?.seed })
-  // The starter jobs get the player at the mine's entrance, not inside the mine (dragon-mine-exit.js).
+  // The starter jobs get the player at the mine's entrance, not inside the mine (dragon-mine-exit.js). Their night near
+  // the house bed is the expedition's (dragon-night.js `nightTakes`).
   const legacyNeeded = memory => objectiveNow({ runtime, shared, memory, getFeet: ports.getFeet }).legacy === true &&
-    !inOwnMine({ runtime, getFeet: ports.getFeet ?? (() => raw()?.position), record: memory })
+    !inOwnMine({ runtime, getFeet: ports.getFeet ?? (() => raw()?.position), record: memory }) &&
+    !nightTakes({ record: memory, runtime, shared, feet: ports.getFeet?.() ?? null, getBlock })
   let stepRecord = null, unpin = false, triedFinishHold = null
   // The parent goal of the work (goal/goal-ledger.js): its clock, its budget and its hold are in `shared`, and
   // its checkpoint is saved with the record, so neither a reload nor a restart starts them again.
@@ -443,6 +445,13 @@ function createDragonRuntime (ports) {
     // A wait on purpose where the Bot stands (the night under cover, the covered pit while health comes back).
     deliberate: () => expedition.runState().wait?.code === 'DAWN' || require('./dragon-rest-pit').owned(shared)
   }
-  return { ...expedition, tick, record: state.record, goal, mineKeep, objective, inMine, standstill }
+  // A long trip at dusk asks whether it ends where it stands instead of digging its own night pit (dragon-night.js
+  // `nightYield`, through mode-runtime.js `shared.travelNightYield`).
+  const tripNight = () => {
+    let record = stepRecord
+    if (!record) { try { record = state.peek ? state.peek() : state.snapshot() } catch { return null } }
+    return nightYield({ record, runtime, shared, feet: ports.getFeet?.() ?? null, getBlock, now: now() })
+  }
+  return { ...expedition, tick, record: state.record, goal, mineKeep, objective, inMine, standstill, tripNight }
 }
 module.exports = { createDragonRuntime }

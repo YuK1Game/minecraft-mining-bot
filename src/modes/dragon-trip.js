@@ -61,7 +61,9 @@ async function expeditionTrip ({ start, status, cancel, cancelled = () => false,
     await stop()
   }
   const final = status() ?? {}
-  if (goal && place && why !== 'cancelled' && why !== 'found') {
+  // Ended at dusk for the house bed (long-travel-runtime.js `travelNightYield`): no failure of this way from here.
+  if (!why && final.reason === 'LONG_TRAVEL_NIGHT_HOME') why = 'night'
+  if (goal && place && why !== 'cancelled' && why !== 'found' && why !== 'night') {
     if (final.phase === 'arrived') goal.step('arrived:' + place)
     else {
       const noted = goal.fail(failure(), { paceMs: PACE_MS })
