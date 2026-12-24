@@ -98,6 +98,12 @@ function diggerWanted (items, held) {
   return held('stick') >= 2 || held('planks') >= 2 || held('log') >= 1 ? 'make' : 'wood'
 }
 
+// Sticks the parts carried make for stone pickaxes: the sticks, two a plank, and the eight of one log (the other logs
+// stay for what else they are carried for). `held(name)` counts what is carried. A stone pickaxe lasts minutes of
+// corridor: the two carried at 04:36 JST (48 and 131 uses left) and the iron one (154) were all worn out by 04:51
+// (live 2026-12-25, plan 3ca68b347d83f0d158a9 at Y48), so each one the carried wood makes is a climb out saved.
+const stickParts = held => held('stick') + 2 * held('planks') + 8 * Math.min(1, held('log'))
+
 // True when no pickaxe carried is one the hands take for this block (`name`; nothing for plain rock), and the answer
 // is certain: the block is one only a pickaxe mines, and the wear of every pickaxe carried has been received.
 // A diamond pickaxe down to its kept uses is carried, shown in the hand and counted as working by the kits, and the
@@ -115,4 +121,4 @@ function isSpentPickaxe (item) {
   return tool?.kind === 'pickaxe' && tool.reason === 'DURABILITY_RESERVE'
 }
 
-module.exports = { digTool, toolNeeded, diggerWanted, isSpentPickaxe, premiumSpent, premiumRock, noPickFor, finishWith, onLeave, DISPOSABLE_MAX_TIER, PREMIUM_KEEP, LAST_KEEP, LEAVE_MS }
+module.exports = { digTool, toolNeeded, diggerWanted, stickParts, isSpentPickaxe, premiumSpent, premiumRock, noPickFor, finishWith, onLeave, DISPOSABLE_MAX_TIER, PREMIUM_KEEP, LAST_KEEP, LEAVE_MS }
