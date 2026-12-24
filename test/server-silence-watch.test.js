@@ -87,3 +87,24 @@ test('the Host watch leaves once the goal and the server position have both stoo
   assert.ok(Number.isFinite(shared.serverSilenceLeftAt))
   return new Promise(resolve => setTimeout(() => { assert.deepEqual(left, [EXIT_CODE]); resolve() }, 700))
 })
+
+// Live 2026-12-24 17:31:17-17:36:51 JST: in the long trip's night pit nothing came from the server for five minutes, the
+// server's last position lay above the pit, and the watch left the connection; the pit's record went with the process and
+// the Bot was walked out into the night (dead to arrows at 17:41:11). Before (main 15961f3): left, as here out of the pit.
+test('the Host watch stays while the Bot waits under the lid of a recorded pit, and leaves as before out of it', () => {
+  const { watchHost } = require('../src/runtime/server-silence-watch')
+  let sent = 0, clock = 1e9
+  const left = [], logs = []
+  const shared = { playerWanted: true, vitals: {}, lastServerCorrection: null, travelNight: { cover: { x: 226, y: 116, z: 125 }, reason: 'night' } }
+  const server = { x: 226.5, y: 118.62, z: 125.5 }
+  let own = { x: 226.5, y: 115.62, z: 125.5 }
+  const host = { world: { stats: () => ({ blockUpdates: 7, levelChunks: 1, subchunks: 1 }) }, shared, getState: () => ({ position: own }), log: line => logs.push(line) }
+  const watch = watchHost({ host, raw: () => ({ position: server, positionUpdatedAt: 'p', health: 20 }), input: () => ({ stats: () => ({ sent: sent += 100 }) }), now: () => clock, exit: code => left.push(code), file: null })
+  for (let t = 0; t < SILENT_MS * 2 + 20000; t += 5000) { clock += 5000; watch.tick() }
+  assert.equal(shared.serverSilenceLeftAt, undefined, 'ten silent minutes under the lid keep the connection')
+  assert.ok(logs.some(line => /再接続の条件を満たしていません（pit）/.test(line)), logs.join('\n'))
+  own = { x: 230.5, y: 118.62, z: 125.5 }
+  for (let t = 0; t < SILENT_MS + 20000; t += 5000) { clock += 5000; watch.tick() }
+  assert.ok(Number.isFinite(shared.serverSilenceLeftAt), 'out of the pit the silent server is left')
+  return new Promise(resolve => setTimeout(() => { assert.deepEqual(left, [EXIT_CODE]); resolve() }, 700))
+})

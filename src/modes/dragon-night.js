@@ -50,7 +50,7 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   if (!night()) { delete ctx.shared.dragonNight?.homeWalk; return null }
   // Already under a lid (the long trip's pit, dug before this step came to the night): the night is waited out in it, and
   // the morning opens it (player-shelter.js, travel/pit-tool.js `openLid`).
-  if (ctx.shared.travelNight?.cover && rest?.under?.() === true) return { ...dawn(NIGHT), way: 'pit' }
+  if (ctx.shared.travelNight?.cover && rest?.under?.() === true) return { ...dawn(NIGHT), way: house?.origin ? 'under' : 'pit' }
   // A house being repaired still has its bed: the night is slept there, not spent outside on the repair (live
   // 2026-11-28: the repair ran on most nights, the night was never slept, and phantoms with the night's skeletons and
   // zombies killed the Bot by the house twelve times, 03:39-03:47 and 12:45-12:48 JST among them). A house never
@@ -66,7 +66,7 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   if (rest && away !== null && (away > NIGHT_WALK_M || now() >= walkEnds && !inHouse(house.origin, feet))) {
     const pit = await rest.enterNight()
     // Far, the night is the pit's or the work's, as before the first bed; late, with no pit here, the walk home goes on.
-    if (pit || away > NIGHT_WALK_M) return pit
+    if (pit || away > NIGHT_WALK_M) return pit && { ...pit, way: 'under' }
   }
   const returning = await require('./mining/mine-controller').beforeSurfaceSupply(ctx)
   if (returning) return waiting('夜のため、確認済みのはしごで採掘場の入口へ戻ります。' + (returning.result?.detail ?? ''))

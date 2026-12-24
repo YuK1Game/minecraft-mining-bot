@@ -434,3 +434,28 @@ test("the ordinary shelter leaves the expedition's night pit alone", () => {
   assert.equal(shelter.status().active, false)
   assert.equal(owned({ travelNight: { ...shared.travelNight, owner: undefined } }), false, "the long trip's own pit is not the expedition's")
 })
+
+// Live 2026-12-24 17:37:48-17:41:11 JST: the wait's pit was left at health 18.2 with the clock near 20000, the Bot was
+// hit outside down to 6.4 and died to skeletons' arrows. Before (main 15961f3): out at once, as by day.
+test("at night the wait's pit is kept until the morning, healed or with nothing left to eat; by day it is left as before", async t => {
+  const g = ground(), w = await expedition(t, g)
+  await w.look()
+  assert.equal(resting(w.shared), true)
+  g.health = 18.2; g.hostile = Infinity; g.clock = DEEP
+  for (let i = 0; i < 3; i++) await w.look()
+  assert.equal(g.feet.y, 68, 'still under the lid')
+  assert.equal(resting(w.shared), true)
+  assert.equal(w.said(OUT).length, 0)
+  assert.equal(w.rt.status().reason, NIGHT)
+  assert.equal(w.said(/判断: 遠征.*夜なので、回復の穴をそのまま夜の穴にして朝を待ちます/).length, 1)
+  assert.equal(w.next ?? 0, 0, 'no other work begins from the pit')
+  g.health = 12; g.hunger = 17; g.bag.splice(0, g.bag.length, ...TOOLS())
+  await w.look()
+  assert.equal(g.feet.y, 68, 'nothing left to eat: still under the lid at night')
+  assert.equal(w.said(/食べられる物がなくなったため、穴を出ます/).length, 0)
+  g.clock = MORNING
+  await w.look()
+  assert.equal(w.said(/食べられる物がなくなったため、穴を出ます/).length, 1, 'the morning lets it out for food')
+  assert.equal(g.feet.y, 71)
+  assert.equal(resting(w.shared), false)
+})
