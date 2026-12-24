@@ -32,13 +32,14 @@ module.exports = {
   restLeave: health => ['rest.leave', '回復の穴から出ます', `体力 ${one(health)} で回復待ちが終わった`],
   // how: 'home' (to the bed of the house), 'pit' (no bed yet: under a lid where it stands), 'under' (under a lid with a
   // bed: too far from it, its walk ran out, or already in a pit), 'kept' (the health wait's pit kept for the night),
-  // 'bed' (asleep in the house bed while the night goes on), 'morning' (out of that pit) or 'gone' (the Bot is no longer
-  // in it: its record is cleared).
+  // 'bed' (asleep in the house bed while the night goes on), 'morning' (out of that pit), 'gone' (the Bot is no longer
+  // in it: its record is cleared) or 'mine' (in the mine, its way out to the surface kept for the morning).
   night: (clock, how = 'home') => {
     const time = `受信した時計 ${Number.isSafeInteger(clock?.time) ? ((clock.time % 24000) + 24000) % 24000 : '?'}`
     if (how === 'morning') return ['night.morning', '朝になったので、夜の穴を出ます', `${time}（朝は 0 から 11000 まで）`]
     if (how === 'gone') return ['night.gone', '夜の穴の外にいるため、穴の記録を片付けます', time]
     if (how === 'kept') return ['night.kept', '夜なので、回復の穴をそのまま夜の穴にして朝を待ちます', `${time}（夕方は 11500 から）`]
+    if (how === 'mine') return ['night.mine', '夜なので、採掘場から地上へ出ずに中で朝を待ちます', `${time}（夕方は 11500 から）・地上へ出る作業を朝に回した`]
     if (how === 'bed') return ['night.bed', '夜なので、本拠点のベッドの中で朝を待ちます', `${time}（夕方は 11500 から）・眠ったが、ほかのプレイヤーが起きていると朝にならない`]
     if (how === 'under') return ['night.under', '夜なので、ふたをした穴の中で朝を待ちます', `${time}（夕方は 11500 から）・ベッドまで遠いか、帰る時間が過ぎたか、もう穴の中にいる`]
     return how === 'pit' ? ['night.pit', '夜なので、ふたをした穴の中で朝を待ちます', `${time}（夕方は 11500 から）・寝られるベッドがまだない`]
