@@ -52,7 +52,7 @@ test("the long trip's question at dusk: the line it ends with, once a night", t 
   const f = scene(t)
   assert.equal(f.rt.tripNight(), null, 'by day')
   f.clock.time = 11639
-  assert.equal(f.rt.tripNight(), '夕方になったため、移動をやめて本拠点のベッドへ戻ります（ベッドまで 7m）')
+  assert.equal(f.rt.tripNight(), '暗くなるため、移動をやめて本拠点のベッドへ戻ります（ベッドまで 7m）')
   assert.equal(f.rt.tripNight(), null)
 })
 
