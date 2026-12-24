@@ -22,7 +22,7 @@
 // owns the work the ordinary shelter leaves such a pit alone (mode-runtime.js); when the ordinary play works
 // again it keeps and leaves it by its own rules.
 const { REST_BELOW } = require('./player-shelter')
-const { planPit } = require('../travel/night-stop')
+const { planPit, inPit } = require('../travel/night-stop')
 const { openLid } = require('../travel/pit-tool')
 const { inside: inHouse } = require('./house/house-exit')
 const { createHouseProtection } = require('../safety/house-protection')
@@ -98,8 +98,8 @@ function createRest ({ ctx, health, hostileDistance = () => null, dig = null, cl
     return null
   }
 
-  // In the column of the recorded lid, below its top.
-  const inColumn = lid => { const feet = ctx.getFeet(); return !!lid && !!feet && Math.floor(feet.x) === lid.x && Math.floor(feet.z) === lid.z && feet.y < lid.y + 0.99 && feet.y > lid.y - 4 }
+  // In the column of the recorded lid, below its top (travel/night-stop.js `inPit`).
+  const inColumn = lid => inPit(lid, ctx.getFeet())
 
   // The night where it stands, whatever its health, while no bed of its own can take the night (dragon-night.js).
   // Before the first bed the expedition stayed in the open from dusk to dawn: on the new world without a fixed day
