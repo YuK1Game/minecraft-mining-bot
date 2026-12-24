@@ -977,7 +977,7 @@ function buildRuntime (host, initialization) {
   function maintainIdle () {
     if (disposed || disposing || !inputStream || !host.shared.loadingScreenEnded || host.shared.respawnTerrain?.pending) return
     try { serverSilence.tick() } catch { /* The watch never holds the idle tick. */ }
-    if (userBehaviorSleeping || userBehaviorWakePending || userBehaviorSnapshot().sleeping) { userSleepRuntime.sleepInput(); return }
+    if (userSleepRuntime.sleepInput()) return
     publishWalker()
     const state = working()
     resumeSafety()

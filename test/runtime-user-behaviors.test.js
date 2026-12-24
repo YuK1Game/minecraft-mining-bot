@@ -306,6 +306,67 @@ test('asleep while a fight holds the player: no sleep frames from the stream', t
   f.advance(100)
   assert.equal(f.runtime.snapshot().idle.owner, 'sleep', 'the fight over and still asleep: the frames go on')
 })
+// The server sends no position when it wakes the player (src/runtime/user-sleep-runtime.js): with all input stopped
+// after the wake, the Bot stood frozen at the bed with wakePending true for 22 minutes (live 2026-12-24 22:13:29 JST).
+function wokenScene (t) {
+  const f = scene(t), getBlock = f.host.world.getBlock; f.runtime.resumeRequested()
+  let clock = Date.now(); t.mock.method(Date, 'now', () => clock)
+  f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 2 }] })
+  f.advance(250); assert.equal(f.runtime.snapshot().idle.owner, 'sleep')
+  // The received pose is the sleeping one, no standing pose: the unchanged wake cannot be proven.
+  f.host.world.getBlock = (x, y, z) => x === 0 && z === 0 && y === 64 ? { known: false } : getBlock(x, y, z)
+  f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 0 }] })
+  assert.equal(f.runtime.snapshot().userBehaviors.wakePending, true)
+  return { ...f, later: ms => { clock += ms } }
+}
+test('woken with no position received: the sleep frames go on at once, and the server answer with its own pose ends the wait', async t => {
+  const f = wokenScene(t)
+  f.advance(50)
+  assert.equal(f.runtime.snapshot().idle.owner, 'sleep', 'the frames go on after the wake')
+  assert.equal(f.runtime.snapshot().input.streamRunning, true)
+  assert.equal(f.runtime.canReload(), false)
+  f.raw.positionUpdatedAt = 2; f.raw.position = { x: 1.5, y: 66.62, z: 0.5 }
+  f.runtime.applyPacket('correct_player_move_prediction', { position: f.raw.position }); await turn()
+  assert.equal(f.runtime.snapshot().userBehaviors.wakePending, false, "the server's own pose ends the wait")
+  f.later(1100); f.advance(100)
+  assert.equal(f.runtime.snapshot().idle.owner, 'idle', 'the idle frames take over from the received pose')
+  assert.equal(f.shared.sleepWake, undefined, 'answered, not settled')
+})
+test('woken with no answer to the frames: after WAKE_MS and WAKE_FRAMES the pose the server holds is settled', async t => {
+  const f = wokenScene(t)
+  f.advance(50); assert.equal(f.runtime.snapshot().idle.owner, 'sleep')
+  for (let i = 0; i < 18; i++) f.unexpectedQueuedInput()
+  f.later(1600); f.advance(50)
+  assert.equal(f.runtime.snapshot().userBehaviors.wakePending, true, '19 frames are not yet enough')
+  f.unexpectedQueuedInput(); f.advance(50)
+  assert.equal(f.runtime.snapshot().userBehaviors.wakePending, false, '20 frames over 1.5 s and no position: the server holds the pose')
+  assert.equal(f.shared.sleepWake.way, 'settled'); assert.equal(f.shared.sleepWake.frames, 20)
+  assert.equal(f.counters.invalidates.filter(reason => reason === 'settled_wake').length, 1)
+  f.later(1100); f.advance(100)
+  assert.equal(f.runtime.snapshot().idle.owner, 'idle')
+  await turn(); await turn()
+  assert.equal(f.runtime.canReload(), true, 'a reload can land again')
+})
+test('woken: the frames alone, before WAKE_MS, or without the server own awake receipt settle nothing', async t => {
+  const f = wokenScene(t)
+  f.advance(50)
+  for (let i = 0; i < 40; i++) f.unexpectedQueuedInput()
+  f.later(1000); f.advance(50)
+  assert.equal(f.runtime.snapshot().userBehaviors.wakePending, true, 'before WAKE_MS')
+  f.facadeState.bed.sleepReceipt = { ...f.facadeState.bed.sleepReceipt, source: 'cached' }
+  f.later(1000); f.advance(50)
+  assert.equal(f.runtime.snapshot().userBehaviors.wakePending, true, 'no own awake receipt')
+  assert.equal(f.runtime.snapshot().idle.owner, 'sleep', 'the frames go on')
+})
+test('woken while a fight holds the player: no frames from the stream until it ends', t => {
+  const f = wokenScene(t)
+  f.facadeState.busy = true
+  f.advance(100)
+  assert.notEqual(f.runtime.snapshot().idle.owner, 'sleep'); assert.equal(f.runtime.snapshot().input.streamRunning, false)
+  f.facadeState.busy = false
+  f.advance(50)
+  assert.equal(f.runtime.snapshot().idle.owner, 'sleep')
+})
 test('living exact-damage callback preserves a claimed fight; manual stop cancels it', async t => {
   const f = scene(t), ctx = { kind: 'combat', claimId: 'combat:1', scope: f.scope() }; const token = await f.facadeOptions.acquireControl(ctx)
   f.raw.health = 1; const before = f.counters.facadeCancels; await f.runtime.stopActions('ダメージを検知しました。'); assert.equal(f.counters.facadeCancels, before)

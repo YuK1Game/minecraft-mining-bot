@@ -14,10 +14,20 @@
 // it asleep, and nothing else moves it, the stream sends what a sleeping player's client sends: a frame at the received
 // position with no movement and no flags (inputOwner 'sleep'). Those frames do not change the pose, so the proof of an
 // unchanged wake counts them as no input, when they are all the stream sent.
-const RESTART_MS = 1000
+//
+// The wake. The server sends no position when it wakes the player: a player's own client stands it up beside the bed
+// and goes on sending its input. Woken with no position received since the sleep began, and that pose not provable
+// as a standing one, the Bot waited for a position with all input stopped, so none came: it stood frozen at the bed
+// from the first skipped night's morning on (wakePending true, live 2026-12-24 22:13:29-22:35:44 JST, bed
+// (229, 118, 130), its received pose the sleeping one (228.5, 118.9, 130.5)), and every hot reload was refused. So
+// the sleep frames go on after the server's own wake: the server answers a pose it does not hold with its own
+// (correct_player_move_prediction, which ends the wait in runtime.js), and one it holds with nothing. With the
+// server's awake receipt, WAKE_FRAMES frames over WAKE_MS and no answer, the pose is the server's and the wait ends.
+const RESTART_MS = 1000, WAKE_MS = 1500, WAKE_FRAMES = 20
+const OWN_RECEIPTS = ['own_server_metadata', 'own_server_wake_animation']
 
 function createUserSleepRuntime (rt) {
-  let sleepFrames = 0, startedAt = -Infinity
+  let sleepFrames = 0, startedAt = -Infinity, wake = null
   function sleepProducerCounts () {
     const stream = rt.inputStream?.stats(), motion = rt.movement?.snapshot(), walk = rt.walker?.snapshot(), history = rt.inputHistory?.snapshot()
     if (![stream?.sent, motion?.sent, walk?.sent].every(v => Number.isSafeInteger(v) && v >= 0)) return null
@@ -53,7 +63,7 @@ function createUserSleepRuntime (rt) {
     const snapshot = rt.userBehaviorSnapshot(), sleeping = snapshot.sleeping === true
     if (sleeping && !rt.userBehaviorSleeping) {
       const state = rt.raw(), counts = sleepProducerCounts(), receipt = snapshot.bed?.sleepReceipt
-      rt.userBehaviorSleeping = true; rt.userBehaviorWakePending = false; rt.userBehaviorSleepStamp = state.positionUpdatedAt; sleepFrames = 0
+      rt.userBehaviorSleeping = true; rt.userBehaviorWakePending = false; rt.userBehaviorSleepStamp = state.positionUpdatedAt; sleepFrames = 0; wake = null
       rt.stopOrdinaryUserStream(); rt.mining.stop('実際の睡眠中は通常入力を休止します。'); rt.walker?.stop('server_sleep'); rt.movement?.resetLifecycle?.('server_sleep')
       rt.autonomyRuntime.autonomy.stop('user_behavior_sleep'); rt.inputHistory?.invalidate('user_behavior_sleep'); rt.stationaryRawPending = null; rt.motionOrigin = null; rt.host.shared.prediction = null; rt.host.shared.motionSource = null
       const after = sleepProducerCounts()
@@ -62,25 +72,60 @@ function createUserSleepRuntime (rt) {
       rt.pendingStops.add(cleanup); void cleanup.finally(() => rt.pendingStops.delete(cleanup))
     } else if (!sleeping && rt.userBehaviorSleeping) {
       rt.userBehaviorSleeping = false; rt.userBehaviorWakePending = rt.raw().positionUpdatedAt === rt.userBehaviorSleepStamp
+      // The frames go on at once: this stop is the wake's own, not a stream that failed.
+      wake = { at: Date.now(), sent: null, framesAt: null }; startedAt = -Infinity
       rt.stopOrdinaryUserStream(); rt.motionOrigin = null; rt.host.shared.prediction = null; rt.host.shared.motionSource = null; rt.inputHistory?.invalidate('user_behavior_wake')
       countSleepFrames()
     }
     if (!sleeping && rt.userBehaviorWakePending) resumeUnchangedAuthoritativeWake(snapshot)
   }
-  // While the server holds the Bot asleep: the sleep stream runs, unless another owner moves the Bot (a fight's lease,
-  // its walk). Otherwise, and once awake, every stream stays stopped, as before. A stream that stopped on its own is
-  // started again RESTART_MS after the last start.
+  // While the server holds the Bot asleep, and after its wake until a position is received or the pose settles, the sleep
+  // stream runs, unless another owner moves the Bot (a fight's lease, its walk). A stream that stopped on its own is
+  // started again RESTART_MS after the last start. True while the sleep owns the idle tick; awake with nothing pending,
+  // a stream still sending sleep frames is stopped for the idle frames.
   function sleepInput () {
     const snapshot = rt.userBehaviorSnapshot()
-    const asleep = rt.userBehaviorSleeping && !rt.userBehaviorWakePending && snapshot.sleeping === true && !rt.userBehaviorLease && snapshot.busy !== true
-    if (asleep && rt.inputOwner === 'sleep' && rt.inputStream?.stats().running) return
+    if (!rt.userBehaviorSleeping && !rt.userBehaviorWakePending && snapshot.sleeping !== true) {
+      if (rt.inputOwner === 'sleep') rt.stopOrdinaryUserStream()
+      wake = null
+      return false
+    }
+    const free = !rt.userBehaviorLease && snapshot.busy !== true
+    const asleep = rt.userBehaviorSleeping && !rt.userBehaviorWakePending && snapshot.sleeping === true && free
+    const woken = !rt.userBehaviorSleeping && rt.userBehaviorWakePending && snapshot.sleeping !== true && free
+    if ((asleep || woken) && rt.inputOwner === 'sleep' && rt.inputStream?.stats().running) {
+      if (woken) settleWake(snapshot)
+      return true
+    }
     rt.stopOrdinaryUserStream()
-    if (!asleep || Date.now() - startedAt < RESTART_MS) return
+    if (!(asleep || woken) || Date.now() - startedAt < RESTART_MS) return true
     startedAt = Date.now()
-    try { rt.inputOwner = 'sleep'; rt.inputStream.start() } catch (error) {
+    try {
+      const before = rt.inputStream.stats().sent
+      rt.inputOwner = 'sleep'; rt.inputStream.start()
+      if (woken) { wake ??= { at: Date.now(), sent: null, framesAt: null }; wake.sent ??= before; wake.framesAt ??= Date.now() }
+    } catch (error) {
       rt.stopOrdinaryUserStream()
       rt.host.shared.sleepInputError = { at: Date.now(), error: String(error?.message ?? error).slice(0, 160) }
     }
+    return true
+  }
+  // Woken by the server, the sleep frames sent for WAKE_MS and no position answered them: the server holds the pose they
+  // carry. Only with its own awake receipt (newer than the sleep's), in a live, spawned body.
+  function settleWake (snapshot) {
+    if (!wake || !Number.isSafeInteger(wake.sent) || !Number.isFinite(wake.framesAt)) return false
+    const receipt = snapshot.bed?.sleepReceipt, witness = rt.userBehaviorSleepWitness
+    if (receipt?.sleeping !== false || !OWN_RECEIPTS.includes(receipt.source) || witness && (receipt.scope !== witness.receiptScope || !(receipt.sequence > witness.sequence))) return false
+    if (rt.inputStream.stats().sent - wake.sent < WAKE_FRAMES || Date.now() - wake.framesAt < WAKE_MS) return false
+    const state = rt.raw()
+    if (state.phase !== 'spawned' || state.dead || state.isDead || state.spawnPending || !(Number.isFinite(state.health) && state.health > 0)) return false
+    const frames = rt.inputStream.stats().sent - wake.sent
+    rt.userBehaviorWakePending = false; rt.userBehaviorSleepWitness = null; wake = null
+    rt.stopOrdinaryUserStream(); rt.motionOrigin = null; rt.stationaryRawPending = null
+    rt.inputHistory?.invalidate('settled_wake')
+    rt.host.shared.sleepWake = { at: Date.now(), way: 'settled', frames }
+    try { rt.host.log(`起きた後の位置: 位置の返事がないため、眠っていた位置をサーバーの位置として作業に戻ります（入力 ${frames} 回）`, { category: 'movement' }) } catch { /* The log never holds the wake. */ }
+    return true
   }
   // A sleeping player's frame: the received position, no movement, no flags, no prediction published.
   function sleepFrame (state) {
