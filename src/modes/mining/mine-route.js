@@ -7,6 +7,7 @@ const { walkCell,digCell }=require('./mine-excavate')
 const { climb,topStand,installRungsUpward,rungInstalled,fillCell }=require('./mine-shaft')
 const { insideMine }=require('./mine-location')
 const { lowLadderEntry } = require('./mine-ladder-entry')
+const { clearTopHeadroom } = require('./mine-top-headroom')
 const { createBuildWalk } = require('../player-build-walk')
 const { underCover } = require('../player-surface')
 const { standpoints } = require('../../travel/travel-detour')
@@ -220,6 +221,10 @@ async function enterMine(ctx,branch){
       if (!live(ctx, before)) return stopped()
       if (!received(dug)) return dug
     }
+    // The third cell over the way out as well, over the landing too (mine-top-headroom.js).
+    const roomed = await clearTopHeadroom(ctx, branch, topStand(branch.plan))
+    if (!live(ctx, before)) return stopped()
+    if (roomed) return roomed
     const off = await climb(ctx, branch, topStand(branch.plan))
     if (!live(ctx, before)) return stopped()
     if (!received(off)) return off
@@ -815,6 +820,9 @@ async function reachLayer(ctx,branch,layer){
       const out = await walkCell(ctx, branch, stand, 'mine_entry')
       if (!received(out)) return out
     }
+    // At the top, before the way down: the third cell over the way out (mine-top-headroom.js).
+    const roomed=await clearTopHeadroom(ctx,branch,stand)
+    if(roomed)return roomed
     // From the top, a ladder broken in the middle (a rung received as air) refuses the climb with no end; the shaft
     // work re-places missing rungs (or asks for ladders), then the climb is tried again (live 2026-11-29 12:52-14:03 JST,
     // the rung at Y65 gone: every supply and stock visit stopped at the entrance with LADDER_CONTINUITY_UNCONFIRMED).
@@ -886,6 +894,10 @@ function onTopRung(ctx,branch){
 
 async function leaveTopRung(ctx,branch){
   if(!onTopRung(ctx,branch))return null
+  // Held on the top rung under a block over the way out (the server's sneaking body went up to it): the third cell is
+  // dug from the rung before the climb is asked again (mine-top-headroom.js).
+  const roomed=await clearTopHeadroom(ctx,branch,topStand(branch.plan))
+  if(roomed)return roomed
   // The top rung itself gone with its wall (ladder up to Y100 of topY 101): no rung can be put back without a stand
   // for the wall (MINE_FINISH_STAND_UNAVAILABLE), and the climb onto the landing is refused LADDER_CONTINUITY_UNCONFIRMED
   // (live 2026-12-07 16:08-17:02 JST, site afb64709, (15318.7, 100.8, 11382.5)). Off sideways onto a stand level with
@@ -966,6 +978,9 @@ async function leaveMine(ctx,branch){
   if(floored && !received(floored))return floored
   const out=await climbRepairing(ctx,branch,null,top)
   if(!received(out))return out
+  // Out on the landing: the third cell over the way out, for the next climb (mine-top-headroom.js).
+  const roomed=await clearTopHeadroom(ctx,branch,top)
+  if(roomed)return roomed
   return walkCell(ctx,branch,plan.shaft.approach,'mine_exit')
 }
 
