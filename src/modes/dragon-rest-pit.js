@@ -28,10 +28,15 @@ const { createHouseProtection } = require('../safety/house-protection')
 
 const CALM_M = 10, NEAR = 5, RETRY_MS = 30000, SAY_MS = 60000, LID_POLLS = 175
 const REST = '体力回復のため、ふたをした穴の中で待ちます。'
+const NIGHT = '夜のため、ふたをした穴の中で朝を待ちます。'
 const text = value => String(value ?? '').replace(/[\p{C}§]/gu, ' ').slice(0, 120)
 
+// A pit the expedition dug, for whatever wait: the ordinary shelter leaves it alone (mode-runtime.js).
+const owned = shared => { const pit = shared?.travelNight; return !!pit?.cover && pit.owner === 'dragon' }
 // The expedition's own rest pit, and nothing else's.
-const resting = shared => { const pit = shared?.travelNight; return !!pit?.cover && pit.reason === 'rest' && pit.owner === 'dragon' }
+const resting = shared => owned(shared) && shared.travelNight.reason === 'rest'
+// The expedition's night under a lid, before it has a bed to sleep in (dragon-night.js).
+const nightPit = shared => owned(shared) && shared.travelNight.reason === 'night'
 
 // Where the pit can be dug: here, else the nearest cell of `cells` (what it can walk to). null: nowhere near.
 function pitSite ({ getBlock, feet, cells = null, house = null }) {
@@ -92,15 +97,53 @@ function createRest ({ ctx, health, hostileDistance = () => null, dig = null, cl
     return null
   }
 
-  // why: 'healed' or 'unfed'.
+  // In the column of the recorded lid, below its top.
+  const inColumn = lid => { const feet = ctx.getFeet(); return !!lid && !!feet && Math.floor(feet.x) === lid.x && Math.floor(feet.z) === lid.z && feet.y < lid.y + 0.99 && feet.y > lid.y - 4 }
+
+  // The night where it stands, whatever its health, while no bed of its own can take the night (dragon-night.js).
+  // Before the first bed the expedition stayed in the open from dusk to dawn: on the new world without a fixed day
+  // the Bot died 15 times in nine hours, 12 of them to skeletons' arrows, and the cobblestone for its first home
+  // fell with it each time (live 2026-12-24 04:25-13:50 JST). Nothing near is asked to be calm: going under is the
+  // way out of the night's enemies, and the fight still takes the Bot whenever one is in reach.
+  // A house whose build owns it is no shelter yet (it may have no wall or roof): from inside its plot the pit is dug
+  // at the nearest cell outside it that the Bot can walk to (`pitSite`).
+  async function enterNight () {
+    const pit = shared.travelNight ??= { cover: null, pitTried: 0 }
+    if (typeof dig !== 'function' || pit.cover) return null
+    if (now() - (pit.dragonNightTriedAt ?? -Infinity) < RETRY_MS) return null
+    pit.dragonNightTriedAt = now()
+    const site = pitSite({ getBlock: ctx.getBlock, feet: ctx.getFeet(), cells: ctx.cells?.(), house: shared.playerHouse })
+    if (!site) {
+      if (now() - (pit.dragonNightSaidAt ?? -Infinity) >= SAY_MS) { pit.dragonNightSaidAt = now(); log('遠征: 夜ですが、近くに夜の穴を作れる場所がありません。場所を変えてまた試します') }
+      return null
+    }
+    if (site.walk) {
+      let walked = false
+      try { walked = await ctx.walk({ x: site.x, y: site.y, z: site.z }) !== false } catch { walked = false }
+      if (!walked || ctx.cancelled()) return null
+    }
+    let result = null
+    try { result = await dig(ctx.signal) } catch (error) { result = { ok: false, reason: error?.message ?? error } }
+    if (result?.ok && result.cover) {
+      // A pit dug is no failed try: when the Bot is out of it again (a death, a fall), the next is dug at once.
+      Object.assign(pit, { cover: result.cover, reason: 'night', owner: 'dragon', dragonNightTriedAt: null })
+      log('遠征: 夜のため、ふたをした穴の中で朝を待ちます')
+      return { phase: 'waiting', reason: NIGHT, wait: { code: 'DAWN' }, way: 'pit' }
+    }
+    log(`遠征: 夜の穴を作れませんでした（${text(result?.reason)}）`)
+    return null
+  }
+
+  // why: 'healed', 'unfed' or 'morning' (the night pit's end; its result says `way` 'morning', or 'gone' when the Bot
+  // was no longer in the pit).
   async function leave (why = 'healed') {
-    const pit = shared.travelNight, lid = pit?.cover
-    if (!lid) return { phase: 'recovering', reason: REST }
+    const pit = shared.travelNight, lid = pit?.cover, way = why === 'morning' ? { way: inColumn(lid) ? 'morning' : 'gone' } : {}
+    if (!lid) return { phase: 'recovering', reason: REST, ...way }
     Object.assign(pit, { cover: null, reason: null, owner: null, pitTried: 0 })
     // In the pit's column, below the lid's top. A pit left behind by a death is only forgotten.
-    const here = () => { const feet = ctx.getFeet(); return !!feet && Math.floor(feet.x) === lid.x && Math.floor(feet.z) === lid.z && feet.y < lid.y + 0.99 && feet.y > lid.y - 4 }
-    if (!here()) return { phase: 'recovering', reason: '回復の穴の記録を片付けました。' }
-    log(why === 'unfed' ? '遠征: 穴の中で食べられる物がなくなったため、穴を出ます' : '遠征: 体力が戻ったので、穴を出ます')
+    const here = () => inColumn(lid)
+    if (!here()) return { phase: 'recovering', reason: why === 'morning' ? '夜の穴の記録を片付けました。' : '回復の穴の記録を片付けました。', ...way }
+    log(why === 'unfed' ? '遠征: 穴の中で食べられる物がなくなったため、穴を出ます' : why === 'morning' ? '遠征: 朝になったので、穴を出ます' : '遠征: 体力が戻ったので、穴を出ます')
     try { await climb?.() } catch (error) { log(`遠征: 穴から上がれませんでした（${text(error?.message ?? error)}）`) }
     const under = () => { const found = ctx.getBlock(lid.x, lid.y, lid.z); return here() && !(found?.known === true && found.boundingBox !== 'block') }
     if (under() && !ctx.cancelled()) {
@@ -109,10 +152,11 @@ function createRest ({ ctx, health, hostileDistance = () => null, dig = null, cl
       for (let i = 0; started && i < LID_POLLS && under() && !ctx.cancelled(); i++) await sleep(200)
       if (!under()) log('遠征: 穴のふたを開けました')
     }
-    return { phase: 'recovering', reason: '回復の穴を出ます。' }
+    return { phase: 'recovering', reason: why === 'morning' ? '夜の穴を出ます。' : '回復の穴を出ます。', ...way }
   }
 
-  return { inside, enter, leave }
+  // under(): the Bot is still in the recorded pit's column (not out of it by a death, a fall or a push).
+  return { inside, sleeping: () => nightPit(shared), under: () => inColumn(shared.travelNight?.cover), enter, enterNight, leave }
 }
 
-module.exports = { createRest, pitSite, resting, REST, CALM_M, RETRY_MS }
+module.exports = { createRest, pitSite, owned, resting, nightPit, REST, NIGHT, CALM_M, RETRY_MS }

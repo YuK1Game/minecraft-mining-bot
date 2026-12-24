@@ -15,6 +15,8 @@ const { nightHome } = require('./dragon-night')
 const { heal, hungry, feed } = require('./dragon-heal')
 const { fireGuard } = require('./dragon-fire-guard')
 const { createRest } = require('./dragon-rest-pit')
+// Which night the result was: home to the bed, under the lid of the night pit, or out of it in the morning.
+const nightWay = result => result?.way ?? 'home'
 const { finishTree } = require('./dragon-tree')
 // Loaded with this file, so a change to it is hot-reloaded with the runtime (a lazy require kept the old module).
 const { plotTreeStep } = require('./house/waterguard-canopy')
@@ -105,8 +107,8 @@ function createDragonRuntime (ports) {
     const inMine = dim === 'overworld' && require('./mining/mine-location').insideAnyMine(ctx, record)
     const recoveryBlocksNight = !!record.recovery && !record.recovery.gather
     if (dim === 'overworld' && record.stage === 'early' && !inMine && !recoveryBlocksNight && !record.lootRecovery && !rest.inside() && !(recoverHealth && ports.threatened())) {
-      const night = await nightHome(ctx, { clock: () => runtime.travel?.()?.travelClock?.() })
-      if (night) { judge(...says.night(runtime.travel?.()?.travelClock?.())); return night }
+      const night = await nightHome(ctx, { clock: () => runtime.travel?.()?.travelClock?.(), rest })
+      if (night) { judge(...says.night(runtime.travel?.()?.travelClock?.(), nightWay(night))); return night }
     }
     // Planned mining stores its cargo in confirmed chests. Other expedition work retains its pack-room policy.
     const mine = record.early?.mine?.branch
@@ -245,8 +247,8 @@ function createDragonRuntime (ports) {
       if (!recovery.done) return { phase: 'recovering', reason: recovery.reason }
       // When recovery cleared immediately (e.g. no reserve kit stocked yet) at night, re-check nightHome before leaving the house.
       if (hadRecovery && !record.recovery && dim === 'overworld' && record.stage === 'early' && !rest.inside() && !(recoverHealth && ports.threatened())) {
-        const night = await nightHome(ctx, { clock: () => runtime.travel?.()?.travelClock?.() })
-        if (night) { judge(...says.night(runtime.travel?.()?.travelClock?.())); return night }
+        const night = await nightHome(ctx, { clock: () => runtime.travel?.()?.travelClock?.(), rest })
+        if (night) { judge(...says.night(runtime.travel?.()?.travelClock?.(), nightWay(night))); return night }
       }
     }
     // Work of the starter jobs is due and the Bot is inside the mine: out by the ladder first (dragon-mine-exit.js).
@@ -438,7 +440,7 @@ function createDragonRuntime (ports) {
     capture: report => { void incidents.capture({ source: 'standstill', code: 'STANDSTILL', reason: String(report?.reason ?? ''), stage: stepRecord?.stage ?? null, extra: { cause: report?.cause ?? null, ops: report?.ops ?? null, seconds: report?.elapsedSec ?? null, run: expedition.runState() } }); return true },
     aside: (report, turn) => expedition.owns() && raw()?.dimension === 'overworld' && require('./standstill-aside').request(shared, { turn, reason: report?.reason, now }),
     // A wait on purpose where the Bot stands (the night under cover, the covered pit while health comes back).
-    deliberate: () => expedition.runState().wait?.code === 'DAWN' || require('./dragon-rest-pit').resting(shared)
+    deliberate: () => expedition.runState().wait?.code === 'DAWN' || require('./dragon-rest-pit').owned(shared)
   }
   return { ...expedition, tick, record: state.record, goal, mineKeep, objective, inMine, standstill }
 }
