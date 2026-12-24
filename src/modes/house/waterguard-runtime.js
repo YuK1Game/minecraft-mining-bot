@@ -259,13 +259,14 @@ function canopyOverRoof (steps, getBlock, feet, minY) {
   return best ? { x: best.x, y: best.y, z: best.z } : null
 }
 
-async function verifyPairs (ctx, state, limit, origin = state.origin) {
+// `out.unreached` says the check never began: the Bot could not get inside to open the chests.
+async function verifyPairs (ctx, state, limit, origin = state.origin, out = {}) {
   // Already confirmed and still standing: skip descending from the roof just to re-check 0 chests
   // (live 2026-12-04 19:05-19:20 JST: 113x WATERGUARD_VERIFY_STORAGE while all 30 pairs were verified).
   const already = await verifyHouseChests({ origin, getBlock: ctx.getBlock, getFeet: ctx.getFeet, hands: ctx.hands, ports: ctx.house,
     aborted: ctx.cancelled, confirmed: state.verifiedPairs, maxPairs: limit, maxInspections: 0 })
   if (already.length >= limit && !ctx.cancelled()) return true
-  if (!await reachWaterguard(ctx, { ...state, origin })) return false
+  if (!await reachWaterguard(ctx, { ...state, origin })) { out.unreached = !ctx.cancelled(); return false }
   const pairs = await verifyHouseChests({ origin, getBlock: ctx.getBlock, getFeet: ctx.getFeet, hands: ctx.hands, ports: ctx.house,
     aborted: ctx.cancelled, confirmed: state.verifiedPairs, maxPairs: limit, maxInspections: 1,
     // Why a pair did not prove, once per distinct reason (house-large-chests.js report).
@@ -458,8 +459,15 @@ async function runWaterguard (ctx, options = {}) {
   const firstUnverified = prepared.chestPairs.findIndex(pair => !verified(pair))
   const pairToVerify = prepared.chestPairs[firstUnverified]
   if (!options.urgentLeakOnly && !repairCore && (!phase.upgrading || lifecycle.coreClosed(phase, ctx.getBlock)) && pairToVerify?.every(step => model.standing(step, ctx.getBlock))) {
-    if (await verifyPairs(ctx, state, firstUnverified + 1, phase.upgrading ? phase.full.origin : state.origin)) delete state.pendingUnit
-    return result(working('隣の箱を置く前に、ラージチェストの相方と54枠を確認しています。', 'WATERGUARD_VERIFY_STORAGE'))
+    const check = {}, proved = await verifyPairs(ctx, state, firstUnverified + 1, phase.upgrading ? phase.full.origin : state.origin, check)
+    if (proved) delete state.pendingUnit
+    if (proved || !check.unreached) return result(working('隣の箱を置く前に、ラージチェストの相方と54枠を確認しています。', 'WATERGUARD_VERIFY_STORAGE'))
+    // The way in can itself be work still to build, and then the check waited on the build: the starter's first two
+    // chests stood before the floor of its doorway (their material was in hand, the slabs' was not), both door stands were
+    // air, and the check held the build for 40 minutes without opening a chest (live 2026-12-24 13:09-13:50 JST,
+    // (231..233,117,129) air, 「隣の箱を置く前に…」 ×76). With no way in, the build goes on; the next pair still waits
+    // for this one (`firstUnverified` in the candidates' accept below).
+    if (ctx.shared && ctx.shared.waterguardVerifyDeferredSaid !== firstUnverified) { ctx.shared.waterguardVerifyDeferredSaid = firstUnverified; ctx.log?.('水守の倉庫: 中へ入れないため、ラージチェストの確認を後にして施工を続けます') }
   }
   const prep = options.urgentLeakOnly ? { blocked: false, steps: [] } : site.preparationSteps(state.origin, ctx.getBlock)
   if (prep.blocked) {
