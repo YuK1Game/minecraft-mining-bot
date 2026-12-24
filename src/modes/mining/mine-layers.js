@@ -5,6 +5,10 @@
 const SURFACE_RESOURCES = ['raw_iron', 'coal', 'cobblestone', 'raw_copper']
 const DEEP_RESOURCES = ['diamond', 'raw_gold', 'redstone']
 const MAX_LAYERS = 12
+// The heights where iron is found most. Bedrock (since 1.18, as Java) puts a chunk's iron under the mountains in a
+// middle band from Y-24 to Y56, densest at Y16, and a small even share from Y-64 to Y72: a level at Y48 holds about a
+// third of what one at Y16 holds (mine-iron-band.js).
+const IRON_BAND = Object.freeze({ low: 8, high: 24 })
 const layerFor = resource => SURFACE_RESOURCES.includes(resource) ? 'upper' : 'lower'
 function supportsResource (layer, resource) {
   if (!layer) return false
@@ -21,7 +25,9 @@ function selectedLayer (branch, resource) {
   // Keep a delivered/paused demand on its own suitable unfinished layer.
   const previous = branch?.request?.resource === resource && layers.find(layer => layer.id === branch.request.layer && !finishedLayer(branch, layer))
   const preferred = resource === 'diamond' && layers.find(layer => layer.y === -55 && !finishedLayer(branch, layer))
-  return previous || preferred || layers.find(layer => !finishedLayer(branch, layer)) || layers.at(-1) || null
+  // Iron is taken from an unfinished level in its band before the request's own level above it (mine-iron-band.js).
+  const band = resource === 'raw_iron' && layers.find(layer => layer.y >= IRON_BAND.low && layer.y <= IRON_BAND.high && !finishedLayer(branch, layer))
+  return band || previous || preferred || layers.find(layer => !finishedLayer(branch, layer)) || layers.at(-1) || null
 }
 function nextLayerId (plan) {
   if (!plan.layers.some(layer => layer.id === 'lower')) return 'lower'
@@ -31,4 +37,4 @@ function nextLayerId (plan) {
 }
 const layerOf = (branch, resource) => selectedLayer(branch, resource)?.id ?? nextLayerId(branch?.plan ?? { layers: [] })
 
-module.exports = { SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, layerFor, layerOf, selectedLayer, supportsResource, finishedLayer, nextLayerId }
+module.exports = { SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, IRON_BAND, layerFor, layerOf, selectedLayer, supportsResource, finishedLayer, nextLayerId }
