@@ -319,7 +319,7 @@ function prepareRuntime (host) {
 }
 
 function buildRuntime (host, initialization) {
-  host.registerPacketEvents?.(['set_spawn_position', 'set_time', 'sync_world_clocks', 'completed_using_item', 'set_entity_motion', 'motion_prediction_hints', 'inventory_transaction', 'update_abilities', 'update_adventure_settings', 'animate', 'set_health', 'mob_effect', 'container_set_data'])
+  host.registerPacketEvents?.(['set_spawn_position', 'set_time', 'sync_world_clocks', 'completed_using_item', 'set_entity_motion', 'motion_prediction_hints', 'inventory_transaction', 'update_abilities', 'update_adventure_settings', 'animate', 'set_health', 'mob_effect', 'container_set_data', ...require('./runtime/packet-observers').NAMES])
   let inventoryLifeReceiptTask = null
   let foodBaselineRefreshTask = null
   const inventoryResyncClient = host.client
@@ -2688,8 +2688,7 @@ function buildRuntime (host, initialization) {
     inventoryStore.apply(name, packet, { replaying })
     crafting.applyPacket(name, packet)
     inventoryInspection.applyPacket(name, packet, { replaying })
-    if (!replaying) require('./modes/dragon-brew-window').observeBrewing(host, name, packet)
-    if (!replaying && name === 'set_entity_data') require('./modes/dragon-heal-escape').observeOwnFire(host, packet)
+    if (!replaying) require('./runtime/packet-observers').observe(host, name, packet)
     furnace.applyPacket(name, packet)
     chest.applyPacket(name, packet, { replaying })
     inventory.applyPacket(name, packet, { replaying })

@@ -7,19 +7,20 @@ const { nightHome, TRY_MS } = require('../src/modes/dragon-night')
 const { bedOf } = require('../src/modes/house/house-spawn')
 const { NIGHT } = require('../src/modes/dragon-rest-pit')
 const { homeward } = require('../src/travel/night-stop')
+const bedAnswer = require('../src/modes/house/bed-answer')
 
 const origin = { x: 0, y: 64, z: 0 }
-function scene ({ time = 13000, source = 'server_set_time', home = true, bedReady = true, skips = true, refuse = null, rest = null } = {}) {
+function scene ({ time = 13000, source = 'server_set_time', home = true, bedReady = true, skips = true, refuse = null, rest = null, answer = null } = {}) {
   let clock = 1000000
   const bed = bedOf(origin)
-  const f = { used: 0, woken: 0, logs: [], time, source, approached: 0, homeward: [] }
+  const f = { used: 0, woken: 0, logs: [], time, source, approached: 0, homeward: [], now: () => clock }
   f.ctx = {
     shared: { playerHouse: { origin, done: true } }, now: () => clock, log: line => f.logs.push(line), cancelled: () => false,
     getBlock: (x, y, z) => x === bed.x && y === bed.y && z === bed.z ? { known: true, name: 'minecraft:bed' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' },
     hands: { walk: async () => true },
     operations: { interactions: {
       previewUseBed: () => ({ ready: bedReady }),
-      useBed: async () => { if (refuse) throw new Error(refuse); f.used++; if (skips) f.time = 24000 + 10 },
+      useBed: async () => { if (refuse) throw new Error(refuse); f.used++; answer?.(f); if (skips) f.time = 24000 + 10 },
       wakeBed: async () => { f.woken++ } } }
   }
   f.step = () => nightHome(f.ctx, { clock: () => ({ time: f.time, source: f.source }), rest, approach: async () => { f.approached++; f.homeward.push(homeward(f.ctx.shared, clock)); return home }, sleep: async ms => { clock += ms } })
@@ -162,3 +163,81 @@ test('each night has its own two minutes: the record goes by day, and one of an 
   assert.equal(f.approached, 4)
 })
 
+
+// Live 2026-12-24 17:51:21-18:01:21 JST, the first night in the starter house: the bed was used every 30 s and the night
+// never passed, and nothing said why (「本拠点のベッドを使いましたが、朝になりません。家の中で朝を待ちます」 each time).
+// Before: no packet that could tell was read, and an asleep Bot was taken out of the bed after 12 s.
+const BOT = '7'
+const say = (f, name, packet) => bedAnswer.observe({ shared: f.ctx.shared, getServerFields: () => ({ runtimeEntityId: BOT }) }, name, packet, f.now)
+const asleep = f => {
+  say(f, 'set_entity_data', { runtime_entity_id: BOT, metadata: [{ key: 'player_flags', value: 2 }] })
+  say(f, 'level_event', { event: 'sleeping_players', data: (2 << 16) | 1 })
+  say(f, 'text', { type: 'translation', needs_translation: true, message: '%chat.type.sleeping', parameters: ['HouchiChan'] })
+}
+
+test("a refusal (monsters near) ends the wait for the morning at once, and the log says the server's words", async () => {
+  const f = scene({ skips: false, answer: f => say(f, 'text', { type: 'translation', needs_translation: true, message: '§f%tile.bed.notSafe', parameters: [] }) })
+  const start = f.now()
+  assert.equal((await f.step()).reason, '夜のため、本拠点の中で朝を待ちます。')
+  assert.ok(f.now() - start < 1000, 'no 12 s wait after a refusal')
+  assert.equal(f.woken, 1)
+  assert.deepEqual(f.logs, ['プレイヤーモード: 本拠点のベッドを使いましたが、朝になりません（サーバーの返事: 近くに敵がいる（tile.bed.notSafe））。家の中で朝を待ちます'])
+})
+
+test('with no answer at all the log says so', async () => {
+  const f = scene({ skips: false })
+  await f.step()
+  assert.deepEqual(f.logs, ['プレイヤーモード: 本拠点のベッドを使いましたが、朝になりません（サーバーの返事なし）。家の中で朝を待ちます'])
+})
+
+test('asleep by the server while another player is awake: the night is waited in the bed, and morning takes it out', async () => {
+  const f = scene({ skips: false, answer: asleep })
+  const out = await f.step()
+  assert.deepEqual(out, { phase: 'waiting', reason: '夜のため、本拠点のベッドの中で朝を待ちます。', wait: { code: 'DAWN' }, way: 'bed' })
+  assert.equal(f.woken, 0, 'left in the bed')
+  assert.deepEqual(f.logs, ['プレイヤーモード: 本拠点のベッドで眠りましたが、朝になりません（サーバーの返事: ほかのプレイヤーも眠らないと朝にならない（chat.type.sleeping）・眠っている人 1/2・眠った）。ベッドの中で朝を待ちます'])
+  f.tick(3 * TRY_MS)
+  assert.equal((await f.step()).way, 'bed')
+  assert.equal(f.used, 1, 'no new use of the bed while asleep')
+  f.time = 24000 + 100
+  assert.equal(await f.step(), null)
+  assert.equal(f.woken, 1, 'out of the bed: the server still held the Bot in it')
+  assert.equal(f.logs.at(-1), 'プレイヤーモード: 本拠点のベッドの中で朝になりました（受信した時計で確認）')
+  assert.equal(f.ctx.shared.dragonNight.inBed, undefined)
+})
+
+test('woken in the night (a hit): out of the wait in the bed, and the bed is tried again after the rest', async () => {
+  const f = scene({ skips: false, answer: asleep })
+  await f.step()
+  f.tick(1000)
+  say(f, 'animate', { action_id: 'wake_up', runtime_entity_id: BOT })
+  assert.equal((await f.step()).reason, '夜のため、本拠点の中で朝を待ちます。')
+  assert.match(f.logs.at(-1), /^プレイヤーモード: 本拠点のベッドから起きました（サーバーの返事: .*起こされた）。家の中で朝を待ちます$/)
+  assert.equal(f.used, 1)
+  f.tick(TRY_MS)
+  assert.equal((await f.step()).way, 'bed')
+  assert.equal(f.used, 2)
+})
+
+test("the server's answer: only its own words and the Bot's own flags count", () => {
+  const shared = {}, host = { shared, getServerFields: () => ({ runtimeEntityId: BOT }) }
+  let clock = 100
+  const now = () => clock
+  assert.equal(bedAnswer.observe(host, 'text', { type: 'chat', source_name: 'someone', message: 'tile.bed.notSafe' }, now), false, 'player chat is never read')
+  assert.equal(bedAnswer.observe(host, 'text', { type: 'translation', message: '%commands.generic.disabled' }, now), false)
+  assert.equal(bedAnswer.observe(host, 'set_entity_data', { runtime_entity_id: '8', metadata: [{ key: 'player_flags', value: 2 }] }, now), false, 'another player')
+  assert.equal(bedAnswer.observe(host, 'set_entity_data', { runtime_entity_id: BOT, metadata: [{ key: 'player_flags', value: 0 }] }, now), false, 'awake flags are no waking')
+  assert.equal(bedAnswer.observe(host, 'level_event', { event: 'particle_destroy', data: 5 }, now), false)
+  clock = 200
+  assert.equal(bedAnswer.observe(host, 'text', { type: 'json', message: '{"rawtext":[{"translate":"tile.bed.noSleep"}]}' }, now), true)
+  assert.equal(bedAnswer.observe(host, 'level_event', { event: 'sleeping_players', data: (3 << 16) | 2 }, now), true)
+  assert.equal(bedAnswer.observe(host, 'set_entity_data', { runtime_entity_id: BOT, metadata: [{ key: 'player_flags', value: 2 }] }, now), true)
+  assert.deepEqual(bedAnswer.answerSince(shared, 150), { said: ['tile.bed.noSleep'], refused: true, asleep: true, woke: false, sleepers: { sleeping: 2, players: 3 } })
+  assert.deepEqual(bedAnswer.answerSince(shared, 250), { said: [], refused: false, asleep: false, woke: false, sleepers: null }, 'nothing since a later use')
+  clock = 300
+  assert.equal(bedAnswer.observe(host, 'respawn', { state: 1 }, now), true, 'a respawn ends the sleep')
+  assert.deepEqual(bedAnswer.answerSince(shared, 150).woke, true)
+  assert.equal(bedAnswer.describe(bedAnswer.answerSince(shared, 150)), 'サーバーの返事: まだ眠れる時刻ではない（tile.bed.noSleep）・眠っている人 2/3・起こされた')
+  assert.equal(bedAnswer.observe(host, 'text', { type: 'raw', message: 'tile.bed.respawnSet' }, now), true)
+  assert.equal(bedAnswer.answerSince(shared, 250).refused, false, 'setting the spawn point is no refusal')
+})
