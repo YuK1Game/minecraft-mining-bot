@@ -87,9 +87,9 @@ test('the runtime wires the night stop and food between legs to the received clo
 
 // The long trip's look between two legs over a flat dirt field (grass at y 70, the feet in y 71). Mining reaches 6 m, as
 // the server's does; `time` is the received overworld clock.
-function between ({ feet = { x: 0.5, y: 71, z: 0.5 }, time = 13000, shared = {} } = {}) {
-  const changed = new Map()
-  const getBlock = (x, y, z) => { const name = changed.get(`${x},${y},${z}`) ?? (y > 70 ? 'air' : y === 70 ? 'grass_block' : 'dirt'); return { known: true, name: 'minecraft:' + name, boundingBox: name === 'air' ? 'empty' : 'block' } }
+function between ({ feet = { x: 0.5, y: 71, z: 0.5 }, time = 13000, shared = {}, patch = {} } = {}) {
+  const changed = new Map(Object.entries(patch))
+  const getBlock = (x, y, z) => { const name = changed.get(`${x},${y},${z}`) ?? (y > 70 ? 'air' : y === 70 ? 'grass_block' : 'dirt'); return { known: true, name: 'minecraft:' + name, boundingBox: /^(?:air|short_grass|tall_grass|leaf_litter)$/.test(name) ? 'empty' : 'block' } }
   const f = { feet: { ...feet }, mined: [], placed: [], lines: [], bag: [{ slot: 1, name: 'minecraft:dirt', count: 8 }] }
   const items = () => f.bag.filter(item => item.count > 0)
   f.shared = { worldClocks: { 0: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time } }, ...shared }
@@ -157,3 +157,20 @@ test('in its own pit the trip waits for the morning, then opens the lid within r
   assert.deepEqual(f.mined, [{ x: 0, y: 70, z: 0 }])
   assert.equal(f.shared.travelNight.cover, null)
 })
+
+// Live 2026-12-24 17:15 (231, 116, 94) under leaf litter and 17:39:58 (243, 108, 147): every dig of the pit's first cell
+// was refused for sight, and the night was spent standing in the open. Before (main 15961f3): the first dig ran into it.
+test('a plant or leaf litter at the feet is taken first; with one in the head cell the own column takes no pit', async () => {
+  for (const plant of ['short_grass', 'leaf_litter']) {
+    const f = between({ patch: { '0,71,0': plant } })
+    const out = await f.trip.travelNightPit(new AbortController().signal)
+    assert.equal(out.ok, true, JSON.stringify(out))
+    assert.deepEqual(f.mined, [71, 70, 69, 68].map(y => ({ x: 0, y, z: 0 })), plant)
+    assert.deepEqual(f.placed, [{ x: 0, y: 70, z: 0 }])
+  }
+  const f = between({ patch: { '0,71,0': 'tall_grass', '0,72,0': 'tall_grass' } })
+  const out = await f.trip.travelNightPit(new AbortController().signal)
+  assert.deepEqual(out, { ok: false, reason: 'HEAD_BLOCKED' })
+  assert.deepEqual(f.mined, [])
+})
+

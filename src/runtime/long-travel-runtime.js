@@ -48,7 +48,10 @@ function createLongTravelRuntime (rt) {
     const wait = async (fn, ms) => { const until = Date.now() + ms; while (Date.now() < until) { if (cancelled()) return false; if (fn()) return true; await sleep(200) } return fn() }
     const feet = () => { const p = rt.working().position; return p ? { x: p.x, y: p.y - 1.62, z: p.z } : null }
     const getBlock = (x, y, z) => rt.host.world.getBlock(x, y, z)
+    const PT = rt.require('./travel/pit-tool')
     let plan = NS.planPit(getBlock, feet())
+    // A head cell that is not air takes no pit (travel/pit-tool.js `headClear`): a site a few steps off is looked for.
+    if (plan.ready && !PT.headClear(getBlock, plan.cover)) plan = { ready: false, reason: 'HEAD_BLOCKED' }
     // Not under the feet: the nearest cell a few steps off where it plans, walked to first (travel/night-site.js).
     if (!plan.ready) {
       const NSite = rt.require('./travel/night-site'), here = feet(), opts = { allowWater: false, allowLowHealth: true, maxDistance: 8 }
@@ -65,9 +68,12 @@ function createLongTravelRuntime (rt) {
     const isAir = c => { const b = rt.host.world.getBlock(c.x, c.y, c.z); return b?.known === true && /^minecraft:(?:air|cave_air)$/.test(b.name ?? '') }
     const items = () => rt.working().inventory?.items ?? []
     // The pickaxe for each rock cell goes into the hand first (travel/pit-tool.js); with none, nothing is dug.
-    const PT = rt.require('./travel/pit-tool'), nameAt = c => rt.host.world.getBlock(c.x, c.y, c.z)?.name
+    const nameAt = c => rt.host.world.getBlock(c.x, c.y, c.z)?.name
     const lacking = PT.unmined(items(), plan.dig.filter(c => !isAir(c)).map(nameAt))
     if (lacking) return { ok: false, reason: `NO_WORKING_PICKAXE:${lacking}` }
+    // A plant, leaf litter or a snow layer at the feet goes first, by hand (travel/pit-tool.js `clearStand`).
+    const stand = await PT.clearStand(plan.cover, { getBlock, start: cells => rt.operations.mining.start(cells), sleep })
+    if (!stand.ok) return { ok: false, reason: stand.reason }
     for (const cell of plan.dig) {
       if (cancelled()) return { ok: false, reason: 'LONG_TRAVEL_CANCELLED' }
       if (!isAir(cell)) {

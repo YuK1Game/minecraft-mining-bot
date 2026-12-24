@@ -527,3 +527,20 @@ test('Nether escape tunnel mines received netherrack with a real pickaxe, refusi
   f.set({ ...f.target, z: 1 }, 'lava')
   assert.equal(f.mining.preview([f.target]).ready, false)
 })
+
+// Live 2026-12-24 17:15 and 17:39:58 JST: the night pit's first dig, the block under the feet, was refused for sight
+// (「射程内の採掘面への視線が遮られているか、未取得です」) with a plant or leaf litter over it in the feet cell; the plant
+// itself was refused 「自分の足元は掘れません」. Before (main 15961f3): refused.
+test("a plant or leaf litter in the feet cell itself is taken by a trip's step; the block under the feet is still refused", () => {
+  for (const name of ['short_grass', 'leaf_litter', 'dandelion']) {
+    const { mining, set, blocks, id } = fixture()
+    const cell = { x: 0, y: 65, z: 0 }, step = { ...cell, travelStep: true }
+    set(cell, name); Object.assign(blocks.get(id(cell)), { boundingBox: 'empty' })
+    assert.equal(mining.preview([step]).ready, true, name + ' ' + JSON.stringify(mining.preview([step]).errors))
+    assert.equal(mining.preview([cell]).ready, false, name + ': only as a step of the trip')
+    assert.equal(mining.preview([{ x: 0, y: 64, z: 0, travelStep: true }]).ready, false, 'the block under the feet')
+  }
+  const { mining, set, blocks, id } = fixture()
+  set({ x: 0, y: 65, z: 0 }, 'oak_planks'); Object.assign(blocks.get(id({ x: 0, y: 65, z: 0 })), { boundingBox: 'empty' })
+  assert.equal(mining.preview([{ x: 0, y: 65, z: 0, travelStep: true }]).ready, false, 'only a plant')
+})

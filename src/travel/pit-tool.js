@@ -76,4 +76,28 @@ async function openLid (lid, { getBlock, items = () => [], hand = () => null, eq
   return open() ? { ok: true } : { ok: false, reason: 'LID_UNCONFIRMED' }
 }
 
-module.exports = { holdPitTool, unmined, openLid, LID_POLLS }
+// The pit's own column above the ground: the head cell must be air and the feet cell air or a plant, leaf litter or a
+// snow layer, taken by hand before the first dig. A ray from the eye passes only through air (combat/aim.js), and with
+// the walls solid the top face under the feet is the first dig's only face: a plant there hid it, and every dig was
+// refused 「射程内の採掘面への視線が遮られているか、未取得です」. Live 2026-12-24 JST, the new world's two nights with the
+// starter home: 17:15 (231, 116, 94) under leaf litter, and 17:39:58 (243, 108, 147); each time the night was spent
+// standing in the open, and at 17:41:11 the Bot died to skeletons' arrows.
+const LIQUID = /water|lava/
+const clearAir = block => block?.known === true && AIR.test(block.name ?? '') && !block.extra?.length
+// cover: the pit's lid cell (night-stop.js planPit). The head cell is two above it.
+const headClear = (getBlock, cover) => clearAir(getBlock(cover.x, cover.y + 2, cover.z))
+
+// → { ok: true } once the feet cell is received air, or { ok: false, reason }. start(cells): the ordinary mining.
+async function clearStand (cover, { getBlock, start, polls = 15, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  const head = getBlock(cover.x, cover.y + 2, cover.z), feet = { x: cover.x, y: cover.y + 1, z: cover.z }
+  if (!clearAir(head)) return { ok: false, reason: `HEAD_BLOCKED:${bare(head?.name)}` }
+  const block = getBlock(feet.x, feet.y, feet.z)
+  if (clearAir(block)) return { ok: true }
+  if (block?.known !== true || block.boundingBox === 'block' || LIQUID.test(block.name ?? '') || block.extra?.length) return { ok: false, reason: `FEET_BLOCKED:${bare(block?.name)}` }
+  // A step of the trip (actions/mining.js `travelStep`): a full bag does not refuse it.
+  try { start([{ ...feet, travelStep: true }]) } catch (error) { return { ok: false, reason: `FEET_REFUSED:${bare(block.name)}:${String(error?.message ?? error).slice(0, 50)}` } }
+  for (let i = 0; i < polls && !clearAir(getBlock(feet.x, feet.y, feet.z)); i++) await sleep(POLL_MS)
+  return clearAir(getBlock(feet.x, feet.y, feet.z)) ? { ok: true } : { ok: false, reason: `FEET_UNCONFIRMED:${bare(block.name)}` }
+}
+
+module.exports = { holdPitTool, unmined, openLid, headClear, clearStand, LID_POLLS }

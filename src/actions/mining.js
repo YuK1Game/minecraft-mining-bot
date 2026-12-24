@@ -317,6 +317,9 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     if (!slabFooting && !ladderStance && (Math.abs(feetY - Math.round(feetY)) > 0.05 && !snowFooting || !support.known || AIR.has(blockName(support)) || HAZARDS.test(blockName(support)) && !fallingFooting)) {
       throw new Error('通常の地面に静止していることを確認できません。')
     }
+    // A plant or leaf litter in the feet cell itself holds nothing up: the night pit takes it first by a trip's step, as
+    // it hides the top face of the first cell to dig (travel/pit-tool.js `clearStand`).
+    const ownPlant = target.travelStep === true && target.x === feet.x && target.z === feet.z && target.y === feet.y && GROUND_PLANTS.includes(blockName(world.getBlock(target.x, target.y, target.z)))
     const descent = target.accessPreparation === 'pillar_descent' || target.accessPreparation === 'shaft_descent'
     if (descent) {
       const below = world.getBlock(target.x, target.y - 1, target.z), here = world.getBlock(target.x, target.y, target.z)
@@ -334,7 +337,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       // checks the fall onto received ground before asking.
       if (target.x !== feet.x || target.z !== feet.z || target.y !== feet.y - 1) throw new Error('Travel descent mines only the block directly under the feet')
       if (!(() => { try { return travelDownAllowance() === true } catch { return false } })()) throw new Error('Travel descent is allowed only during long travel')
-    } else if (target.x === feet.x && target.z === feet.z && target.y <= feet.y && !(snowFooting && target.y === feet.y)) throw new Error('自分の足元は掘れません。')
+    } else if (target.x === feet.x && target.z === feet.z && target.y <= feet.y && !(snowFooting && target.y === feet.y) && !ownPlant) throw new Error('自分の足元は掘れません。')
     const block = world.getBlock(target.x, target.y, target.z)
     if (!block.known) throw new Error('対象ブロックをまだ読み取れていません。')
     const harvestRule = quarryRule(block.name)
@@ -348,7 +351,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     // Levelling a plot clears its trees too (`plotTree` below): the rule against harvesting wood and leaves is about
     // what a quarry takes, not about what stands where a house is built (leaf litter on the plot stood
     // 「LEAF_HARVEST_DISABLED」, live 2026-11-30 00:54-00:59 JST at (15338, 77, 11504)).
-    if (['WOOD_HARVEST_DISABLED', 'LEAF_HARVEST_DISABLED'].includes(harvestRule.reason) && !logAllowed && !leafDown && !leafTree && target.accessPreparation !== 'site_levelling') throw Object.assign(new Error(harvestRule.reason), { code: harvestRule.reason })
+    if (['WOOD_HARVEST_DISABLED', 'LEAF_HARVEST_DISABLED'].includes(harvestRule.reason) && !logAllowed && !leafDown && !leafTree && !ownPlant && target.accessPreparation !== 'site_levelling') throw Object.assign(new Error(harvestRule.reason), { code: harvestRule.reason })
     const name = blockName(block)
     if (target.accessPreparation === 'tree_access' && (!(isDryAccessPlant(block) || leafTree) || block.name !== target.expectedName)) throw new Error('準備採掘の植物が変更されたか、乾いた未保護の植物ではありません。')
     const ownedBed = target.accessPreparation === 'owned_bed' && name === 'bed' && block.name === target.expectedName && typeof verifyOwnedBed === 'function' && verifyOwnedBed(state, target, block) === true
