@@ -53,12 +53,20 @@ function canExtendFor (site, resource, liveScope = null) {
   return false
 }
 
+// A site retired as stalled at its entrance (MINE_ENTRANCE_STALLED) is taken up once more (`entryRetried`). Until
+// 2026-12-25 the night counted as that stall (goal/stall-release.js mineShaftEntry, dragon-trip.js): every site of the new
+// world was retired so at nightfall, three of them 18-23 m from the bed with nothing dug and one with its shaft dug from
+// Y115 to Y98 (live 2026-12-24 17:20 to 12-25 02:48 JST). Retired, a site was never taken up again and its planned
+// workings stayed kept from the next plan. Taken up again, its entrance's stall counts begin anew; a second such
+// retirement is final.
+const entryRetry = site => site?.retireReason === 'MINE_ENTRANCE_STALLED' && site.entryRetried !== true
+
 function revivable (site, world, resource = null, liveScope = null) {
   const plan = site?.plan
   // A mine retired for its way in (MINE_ENTRY_UNREACHABLE) stays retired like any other reason: nothing mends a floor
   // with air under it, and taken up again once its ten-minute shut was over it held the Bot at the same hole (live
   // 2026-12-11 19:03 JST, (15358, 11501), twelve minutes after it was retired).
-  if (!plan || !state.sameWorld(plan.scope, world) || site.retireReason || !site.shaft || !plan.shaft?.approach) return false
+  if (!plan || !state.sameWorld(plan.scope, world) || (site.retireReason && !entryRetry(site)) || !site.shaft || !plan.shaft?.approach) return false
   if (resource && unfinishedLayers(site, resource).length > 0) return true
   return canExtendFor(site, resource, liveScope)
 }
@@ -103,7 +111,9 @@ function reviveSite (site) {
     const cursor = Number.isInteger(saved.cursor) ? Math.max(0, Math.min(fresh.stepCount, saved.cursor)) : 0
     return [layer.id, { ...fresh, cursor, ...(saved.orderVersion ? { orderVersion: saved.orderVersion } : {}), blocked: structuredClone(saved.blocked ?? []), confirmedSteps: Number.isInteger(saved.confirmedSteps) ? saved.confirmedSteps : 0, status: cursor === fresh.stepCount ? 'partial' : cursor ? 'building' : 'planned' }]
   }))
-  return { version: 1, plan, progress, shaft: structuredClone(site.shaft), storage: structuredClone(site.storage ?? { pairs: {} }), request: null, failures: {}, revived: true, ...(site.stackTried ? { stackTried: true } : {}), ...(site.deepTried ? { deepTried: true } : {}), ...(site.entryShut ? { entryShut: structuredClone(site.entryShut) } : {}) }
+  const retried = entryRetry(site) || site.entryRetried === true, shaft = structuredClone(site.shaft)
+  if (entryRetry(site) && shaft) { delete shaft.entryStalled; delete shaft.entryFailures }
+  return { version: 1, plan, progress, shaft, storage: structuredClone(site.storage ?? { pairs: {} }), request: null, failures: {}, revived: true, ...(site.stackTried ? { stackTried: true } : {}), ...(site.deepTried ? { deepTried: true } : {}), ...(site.entryShut ? { entryShut: structuredClone(site.entryShut) } : {}), ...(retried ? { entryRetried: true } : {}) }
 }
 
 module.exports = { revivable, unfinishedLayers, nearest, nearerSite, reviveSite, SWITCH_M }

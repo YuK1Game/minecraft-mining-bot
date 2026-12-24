@@ -62,4 +62,12 @@ function noteMinePreparation (ctx, branch, layer) {
   return ctx.goal?.mark?.('mine:preparation', -(ladders * 8 + wood * 3 + other), 1) ?? false
 }
 
-module.exports = { constructionCount, noteMineProgress, noteMinePreparation }
+// When the shaft's own work was last looked at, before its first landing: the walk to its entrance, the entrance and the
+// shaft (mine-controller.js). The stall release charges the entrance only with a stall at this work (goal/stall-release.js
+// mineShaftEntry). Kept in `shared` for this process, never in the record: it changes on every run.
+function noteShaftStage (ctx, branch) {
+  if (!ctx?.shared || !branch?.plan?.id || Object.keys(branch.shaft?.landings ?? {}).length) return
+  ctx.shared.mineShaftStage = { plan: branch.plan.id, at: (ctx.now ?? Date.now)() }
+}
+
+module.exports = { constructionCount, noteMineProgress, noteMinePreparation, noteShaftStage }

@@ -246,3 +246,21 @@ test('stall-release leaves a shaft dug down a block or more: it is begun, whatev
   assert.deepEqual(releaseStalledTargets(noneRecord), ['mine shaft entry retry'])
   assert.deepEqual(releaseStalledTargets(noneRecord), ['mine shaft entry retire'])
 })
+
+// Live 2026-12-24 17:20 to 12-25 02:48 JST: six sites retired with MINE_ENTRANCE_STALLED, four never reached; the stalls
+// were spent on the materials, the trips and the nights.
+test('stall-release charges the entrance only with a stall at the shaft\'s own work (shared.mineShaftStage)', () => {
+  const { SHAFT_STAGE_MS } = require('../src/modes/goal/stall-release')
+  const make = () => ({ early: { mine: { branch: { plan: { id: 'site-5', shaft: { topY: 101 } }, shaft: { depth: 101, landings: {} } } } } })
+  const at = 60 * 60000, now = () => at
+  const away = make()
+  for (const shared of [{}, { mineShaftStage: { plan: 'site-5', at: at - SHAFT_STAGE_MS - 1 } }, { mineShaftStage: { plan: 'another-site', at } }]) {
+    assert.deepEqual(releaseStalledTargets(away, { now, shared }), [], JSON.stringify(shared))
+  }
+  assert.equal(away.early.mine.branch.shaft.entryStalled, undefined, 'nothing charged')
+  assert.equal(away.early.mine.branch.retiring, undefined)
+  const stuck = make(), shared = { mineShaftStage: { plan: 'site-5', at: at - 60000 } }
+  assert.deepEqual(releaseStalledTargets(stuck, { now, shared }), ['mine shaft entry retry'])
+  assert.deepEqual(releaseStalledTargets(stuck, { now, shared }), ['mine shaft entry retire'])
+  assert.equal(stuck.early.mine.branch.retiring, 'MINE_ENTRANCE_STALLED')
+})

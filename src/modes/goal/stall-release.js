@@ -12,6 +12,8 @@
 const AVOID_MS = 20 * 60000
 // A mine action unconfirmed this long is not waited for again (minePending).
 const PENDING_STALE_MS = 10 * 60000
+// The shaft's own work looked at this recently: the stall is the entrance's (mineShaftEntry).
+const SHAFT_STAGE_MS = 5 * 60000
 
 // Each release reads the expedition record and returns a short name of what it dropped, or null.
 const RELEASES = [
@@ -99,7 +101,12 @@ const RELEASES = [
   // to the next candidate instead of stalling indefinitely (live 2026-12-06 14:59 JST).
   // A shaft dug down by a block or more (`dugDepth`, mine-shaft.js) is begun: the shaft of 308,46 dug from Y115 to Y98 was
   // retired as an entrance never begun (live 2026-12-25 01:13 JST).
-  function mineShaftEntry (record) {
+  // Only a stall at the shaft's own work charges the entrance: the walk to it, the entrance or the shaft looked at within
+  // SHAFT_STAGE_MS (`shared.mineShaftStage`, mining/mine-progress.js noteShaftStage). A stall spent on the materials, a
+  // supply trip or the food says nothing of the entrance; until 2026-12-25 such stalls retired six sites of the new world,
+  // four of them never reached (live 2026-12-24 17:20 to 12-25 02:48 JST). A caller that passes no `shared` is charged
+  // as before.
+  function mineShaftEntry (record, at, { shared } = {}) {
     const branch = record?.early?.mine?.branch
     const topY = branch?.plan?.shaft?.topY
     if (!branch || branch.retiring || branch.pendingAction || branch.segmentTask || branch.vein || !Number.isInteger(topY)) return null
@@ -107,6 +114,10 @@ const RELEASES = [
     const dug = Number.isSafeInteger(shaft.dugDepth) && shaft.dugDepth < topY
     const unstarted = !dug && (!shaft.entry || (shaft.depth ?? topY) === topY && !Object.keys(shaft.landings ?? {}).length)
     if (!unstarted) return null
+    if (shared) {
+      const stage = shared.mineShaftStage
+      if (!stage || stage.plan !== branch.plan.id || !(at - stage.at <= SHAFT_STAGE_MS)) return null
+    }
     branch.shaft = shaft
     shaft.entryStalled = (shaft.entryStalled ?? 0) + 1
     if (shaft.entryStalled >= 2 || (shaft.entryFailures ?? 0) >= 1) {
@@ -146,11 +157,12 @@ const RELEASES = [
   }
 ]
 
-function releaseStalledTargets (record, { now = Date.now } = {}) {
+// shared: what the work of this process noted for the releases (`mineShaftStage`).
+function releaseStalledTargets (record, { now = Date.now, shared } = {}) {
   const at = now()
   const dropped = []
   for (const release of RELEASES) {
-    try { const name = release(record, at); if (name) dropped.push(name) } catch { /* one target's record is left as it was */ }
+    try { const name = release(record, at, { shared }); if (name) dropped.push(name) } catch { /* one target's record is left as it was */ }
   }
   return dropped
 }
@@ -159,12 +171,12 @@ function releaseStalledTargets (record, { now = Date.now } = {}) {
 // handed a new copy of the saved one: what was let go came back at once. The finish of upper:branch-26-left:3 was let
 // go at decisions 75 and 76 and was chosen again each time (live 2026-12-06 06:42-06:51 JST). So the changed copy is
 // saved here, unless a step still runs: that step saves the same copy when it returns.
-function releaseAndSave (record, { save, running = () => false, now = Date.now } = {}) {
-  const dropped = releaseStalledTargets(record, { now })
+function releaseAndSave (record, { save, running = () => false, now = Date.now, shared } = {}) {
+  const dropped = releaseStalledTargets(record, { now, shared })
   if (dropped.length && record && typeof save === 'function' && !running()) {
     try { Promise.resolve(save(record)).catch(() => {}) } catch { /* the next release tries again */ }
   }
   return dropped
 }
 
-module.exports = { releaseStalledTargets, releaseAndSave, AVOID_MS, PENDING_STALE_MS }
+module.exports = { releaseStalledTargets, releaseAndSave, AVOID_MS, PENDING_STALE_MS, SHAFT_STAGE_MS }

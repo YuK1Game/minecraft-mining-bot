@@ -13,7 +13,7 @@ const {workVein,restoreVein,observedVeinStep}=require('./mine-veins')
 const {cellRest}=require('../supply-cell-rest')
 const {nextMine,retireMine,ensureMineLayer,parkMine}=require('./mine-sites')
 const {nearerSite}=require('./mine-revive')
-const {noteMineProgress,noteMinePreparation}=require('./mine-progress')
+const {noteMineProgress,noteMinePreparation,noteShaftStage}=require('./mine-progress')
 const {checkStock,stockIsChecked,depositMine}=require('./mine-stock')
 const {mineLocation,insideMine}=require('./mine-location')
 const {occupied,constructionKeep}=require('./mine-carry')
@@ -456,10 +456,14 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     const detail = prepared?.detail || prepared?.code
     return outcome(prepared, detail ? `採掘場の資材を準備しています（${detail}）。` : '採掘場のはしご・照明・床材・収納箱を準備します。')
   }
+  // Only a stall at this work (the walk to the entrance, the entrance, the shaft) is the entrance's (mine-progress.js).
+  noteShaftStage(ctx,branch)
   const entered=await enterRepairing(ctx,branch,current)
+  noteShaftStage(ctx,branch)
   if(shut(entered))return outcome(await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE'),'採掘場へ入れないため、別の採掘場へ移ります。')
   if(!received(entered))return outcome(entered)
   const shaft=await ensureShaft(ctx,branch,current)
+  noteShaftStage(ctx,branch)
   if(received(shaft) || branch.shaft?.entry){
     if(branch.shaft){delete branch.shaft.entryFailures;delete branch.shaft.entryStalled}
   }

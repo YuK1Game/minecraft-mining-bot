@@ -33,3 +33,26 @@ test('a mine retired for a refused way in stays retired; a parked one shut is pa
   const revived = reviveSite(JSON.parse(JSON.stringify(parked)))
   assert.equal(revived.entryShut.shuts, 1, 'the next refusal shuts it for longer')
 })
+
+// Live 2026-12-24 17:20 to 12-25 02:48 JST: the night counted as the entrance's stall, and every site of the new world was
+// retired at nightfall with MINE_ENTRANCE_STALLED, three of them 18-23 m from the bed with nothing dug.
+test('a site retired as stalled at its entrance is taken up once more, nearest the home first; a second such retirement is final', () => {
+  const home = { x: -64, z: 32 }
+  const near = branch(-64), far = branch(400)
+  for (const one of [near, far]) Object.assign(one, { shaft: { depth: 70, landings: {}, entryStalled: 2 }, storage: { pairs: {} }, retiring: 'MINE_ENTRANCE_STALLED' })
+  const sites = [compactSite(far), compactSite(near)]
+  assert.deepEqual(nearest(sites, scope, home, 'raw_iron', null, 0), [sites[1], sites[0]])
+  const revived = reviveSite(JSON.parse(JSON.stringify(sites[1])))
+  assert.equal(revived.entryRetried, true)
+  assert.equal(revived.shaft.entryStalled, undefined, 'its stall counts begin anew')
+  assert.equal(revived.retiring, undefined)
+  revived.retiring = 'MINE_ENTRANCE_STALLED'
+  const again = compactSite(revived)
+  assert.equal(again.entryRetried, true, 'the retry is kept with the site')
+  assert.deepEqual(nearest([again], scope, home, 'raw_iron', null, 0), [], 'retired at its entrance again, it stays retired')
+  assert.equal(reviveSite(JSON.parse(JSON.stringify({ ...again, retireReason: undefined }))).entryRetried, true, 'taken up for another reason, the retry stays spent')
+  // Other reasons stay final, as before.
+  const other = branch(-64)
+  other.retiring = 'MINE_SHAFT_LANDING_UNSUPPORTED'
+  assert.deepEqual(nearest([compactSite(other)], scope, home, 'raw_iron', null, 0), [])
+})
