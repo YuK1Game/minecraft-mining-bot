@@ -293,3 +293,77 @@ test("only the death's drops go before the night: the walk back to the reserve c
   assert.equal(recoveryHoldsNight({ recovery: { at: 1, cause: 'rearm', lootChecked: true } }), false)
   assert.equal(recoveryHoldsNight({ recovery: { at: 1, gather: { name: 'iron_ingot', count: 3 } } }), false)
 })
+
+// Live 2026-12-24 18:51:08-19:01:34 JST: a long trip of the starter jobs (the first tools, a walk to the trees) dug its
+// own night pit at (236, 117, 130), 7 m from the bed (229, 118, 130), at the received time 11639, and the expedition
+// waited for that trip until the morning (「待ち OWNER は期限切れ」); the bed was not used.
+test("from dusk near the bed the night is the expedition's, also while the starter jobs have the player", () => {
+  const { nightTakes } = require('../src/modes/dragon-night')
+  const bed = bedOf(origin), shared = { playerHouse: { origin, done: true } }
+  let time = 6000, dimension = 'overworld'
+  const runtime = { raw: () => ({ dimension }), travel: () => ({ travelClock: () => ({ time, source: 'server_set_time' }) }) }
+  const record = { stage: 'early', early: {} }, feet = { x: bed.x + 7.5, y: bed.y - 1, z: bed.z + 0.5 }
+  const takes = (extra = {}) => nightTakes({ record, runtime, shared, feet, ...extra })
+  assert.equal(takes(), false, 'by day the starter jobs keep the player')
+  time = 11639
+  assert.equal(takes(), true)
+  assert.equal(takes({ feet: { ...feet, x: bed.x + 80.5 } }), false, 'farther than 64 m: the starter jobs keep their own night, as before')
+  assert.equal(takes({ feet: null }), false)
+  assert.equal(takes({ record: { stage: 'nether', nether: {} } }), false, 'past the overworld part the expedition owns the player anyway')
+  assert.equal(nightTakes({ record, runtime, shared: { playerHouse: { origin, done: false } }, feet }), false, 'a house its build owns has no bed')
+  assert.equal(nightTakes({ record, runtime: { raw: () => ({ dimension }), travel: () => ({ travelClock: () => ({ time, source: 'guess' }) }) }, shared, feet }), false, 'an unknown clock is no dusk')
+  dimension = 'nether'
+  assert.equal(takes(), false)
+  dimension = 'overworld'
+  time = 24000 + 100
+  assert.equal(takes(), false, 'the morning gives the player back')
+  shared.dragonNight = { inBed: { at: 1, bed } }
+  assert.equal(takes(), true, 'in the bed until the night step lets the Bot out in the morning')
+  delete shared.dragonNight.inBed
+  shared.travelNight = { cover: { x: 1, y: 2, z: 3 }, owner: 'dragon', reason: 'night' }
+  assert.equal(takes({ feet: { ...feet, x: bed.x + 80.5 } }), true, "under the night step's own lid, also far from the bed")
+  shared.travelNight.reason = 'rest'
+  assert.equal(takes(), false, 'a pit for health by day is not the night')
+})
+
+test('a long trip at dusk near the bed ends where it stands, once a night, and not once the night step walks home', () => {
+  const { nightYield } = require('../src/modes/dragon-night')
+  const bed = bedOf(origin)
+  let time = 11639, now = 1e6
+  const runtime = { raw: () => ({ dimension: 'overworld' }), travel: () => ({ travelClock: () => ({ time, source: 'server_set_time' }) }) }
+  const record = { stage: 'early', early: {} }, feet = { x: bed.x + 7.5, y: bed.y - 1, z: bed.z + 0.5 }
+  const shared = { playerHouse: { origin, done: true } }
+  const ask = (extra = {}) => nightYield({ record, runtime, shared, feet, now, ...extra })
+  assert.equal(ask({ record: { stage: 'early', early: {}, recovery: { at: 1, cause: 'zombie' } } }), null, "the death's drops go first")
+  assert.equal(ask({ shared: { ...shared, travelNightHome: { until: now + 60000 } } }), null, 'the walk home itself')
+  assert.equal(ask({ shared: { ...shared, travelNight: { cover: { x: 1, y: 2, z: 3 } } } }), null, 'already under a lid')
+  assert.equal(ask({ feet: { ...feet, x: bed.x + 80.5 } }), null, 'farther than 64 m')
+  assert.equal(ask(), '夕方になったため、移動をやめて本拠点のベッドへ戻ります（ベッドまで 7m）')
+  now += 30000
+  assert.equal(ask(), null, 'once a night: a later trip of this night takes its pit')
+  now += 20 * 60000
+  time += 24000
+  assert.ok(ask(), 'the next night again')
+  // The night step has begun this night's walk: its trip (late, unmarked) may take a pit of its own, as before.
+  const walking = { playerHouse: { origin, done: true }, dragonNight: { homeWalk: { at: now, dayTime: 11639 } } }
+  assert.equal(ask({ shared: walking }), null)
+  assert.ok(ask({ shared: walking, now: now + 20 * 60000 }), "an earlier night's walk is not this night's")
+})
+
+test("a trip ended at dusk for the bed is no failure of its way", async () => {
+  const run = async reason => {
+    let busy = false, fails = 0, time = 0
+    const goal = { spent: () => false, mark: () => {}, step: () => {}, fail: () => { fails++; return { count: 1 } } }
+    const out = await expeditionTrip({ start: async () => { busy = true; return { operationId: 1 } },
+      status: () => ({ busy, operationId: 1, phase: busy ? 'travelling' : 'stopped', reason: busy ? null : reason, remaining: 60 }),
+      cancel: async () => { busy = false }, goal, destination: { x: 100, y: 70, z: 0 }, getFeet: () => ({ x: 0, y: 70, z: 0 }),
+      now: () => time, sleep: async ms => { time += ms; busy = false } })
+    return { out, fails }
+  }
+  const night = await run('LONG_TRAVEL_NIGHT_HOME')
+  assert.equal(night.out.ended, 'night')
+  assert.equal(night.fails, 0)
+  const short = await run('LONG_TRAVEL_NO_PROGRESS')
+  assert.equal(short.out.ended, 'finished')
+  assert.equal(short.fails, 1, 'any other stop is one failure of this way, as before')
+})
