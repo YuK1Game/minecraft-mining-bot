@@ -41,6 +41,11 @@ const TRY_MS = 30000
 // the server's view and asking for them brings nothing.
 const NEAR = 32
 const raw = ctx => ctx.runtime.mineState?.() ?? ctx.runtime.raw()
+// Why the planner refused each height of the band (mine-extension.js refusalOf), as the log says it. Live 2026-12-25
+// 08:44:27 JST the second try planned with the band's terrain received and refused it (MINE_NO_SAFE_RESOURCE_PLAN) with
+// nothing to tell which part of the level refused it.
+const WHY = { shaft_void: '縦坑の通り道に空洞', storage: '収納室の床', construction: '掘る所かその脇に避けるブロック', no_ore: '受信した範囲に鉄がない', unknown: '未受信の地形', MINE_STORAGE_BUDGET: '収納の見積もり', MINE_STORAGE_CAPACITY_EXCEEDED: '収納の容量', MINE_STORAGE_ROOM_TOO_LARGE: '収納室の大きさ' }
+const refusalSaid = refusal => `Y${refusal.y} は${WHY[refusal.why] ?? refusal.why}${refusal.at ? `（${String(refusal.at).split(',').join(', ')} の ${refusal.name ?? '?'}）` : ''}`
 const inBand = y => y >= IRON_BAND.low && y <= IRON_BAND.high
 
 // The iron still to come: the request's, or what the diamond kit still lacks when that is more (house/kit-iron.js). The
@@ -138,9 +143,11 @@ async function addIronBand (ctx, branch, request) {
   }
   if (!progress) {
     const retry = planned.status === 'observing' ? OBSERVE_RETRY_MS : RETRY_MS
-    branch.ironBand = { at: now, until: now + retry, code, ...(tries > 1 ? { tries } : {}), ...(asked ? { asked } : {}) }
+    const why = (planned.diagnostics?.refusals ?? []).slice(0, 4)
+    branch.ironBand = { at: now, until: now + retry, code, ...(tries > 1 ? { tries } : {}), ...(asked ? { asked } : {}), ...(why.length ? { why } : {}) }
     if (!await save(ctx, branch, before)) return blocked('MINE_CHECKPOINT', '鉄の多い高さの採掘層を見送った記録を保存します。', 'owner_released')
-    ctx.log?.(`採掘場: 鉄の多い高さ（Y${IRON_BAND.low}〜${IRON_BAND.high}）に採掘層を計画できませんでした（${branch.ironBand.code}${tally}）。Y${current.y} の層で続け、${retry / 60000} 分後に見直します`)
+    const reasons = why.length ? `理由: ${why.map(refusalSaid).join('、')}。` : ''
+    ctx.log?.(`採掘場: 鉄の多い高さ（Y${IRON_BAND.low}〜${IRON_BAND.high}）に採掘層を計画できませんでした（${branch.ironBand.code}${tally}）。${reasons}Y${current.y} の層で続け、${retry / 60000} 分後に見直します`)
     return null
   }
   const added = planned.plan.layers.find(layer => !previous.layers.some(old => old.id === layer.id))
