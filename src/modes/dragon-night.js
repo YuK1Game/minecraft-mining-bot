@@ -21,7 +21,7 @@
 // Before a bed can take the night (no house yet, or a house its build still owns), the night is spent under a lid
 // where the Bot stands (dragon-rest-pit.js `enterNight`), and the received morning lets it out.
 const { dayPhase, homeward } = require('../travel/night-stop')
-const { bedOf, bedStands } = require('./house/house-spawn')
+const { bedOf, standByBed } = require('./house/house-spawn')
 const { approachHome } = require('./dragon-early-home')
 const { houseDuty } = require('./house/house-repair')
 const { homeUse } = require('./dragon-home-use')
@@ -34,7 +34,10 @@ const TRY_MS = 30000, SLEEP_MS = 12000, POLL_MS = 500
 // The walk home after dusk. Farther than NIGHT_WALK_M from the bed it is not begun, and HOME_WALK_MS after this night's
 // first look (`dragonNight.homeWalk`) it ends outside the house: the night is spent under a lid where the Bot stands, as
 // before the first bed. Until then the long trip that carries it digs no night pit on the way (`shared.travelNightHome`,
-// travel/night-stop.js `homeward`): the bed is the night's place. A record of an earlier night is replaced: the
+// travel/night-stop.js `homeward`): the bed is the night's place. Where no lid can be made then, the walk home goes on,
+// marked the same way: unmarked, its trip held for a pit of its own that could not be made there either (live
+// 2026-12-24 19:53:34-19:59:52 JST, 39 m from the bed at (219, 93, 99) below the house: 「ここに夜の穴を作れません:
+// OPEN_WALL:minecraft:air」 eight times, the Bot standing in the open for six minutes). A record of an earlier night is replaced: the
 // received day time has gone back since, or more than NIGHT_GAP_MS have passed (a night is about 10 minutes, the next
 // one begins 20 minutes after this one).
 // Live 2026-12-24 17:15:03-17:21:31 JST, the first night with the starter's bed (229, 118, 130): 「夜のため、本拠点へ
@@ -84,14 +87,17 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   if (!walk || dayTime < walk.dayTime || now() - walk.at > NIGHT_GAP_MS) state.homeWalk = { at: now(), dayTime }
   const walkEnds = state.homeWalk.at + HOME_WALK_MS, feet = ctx.getFeet?.()
   const away = feet ? Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) : null
+  let late = false
   if (rest && away !== null && (away > NIGHT_WALK_M || now() >= walkEnds && !inHouse(house.origin, feet))) {
     const pit = await rest.enterNight()
     // Far, the night is the pit's or the work's, as before the first bed; late, with no pit here, the walk home goes on.
     if (pit || away > NIGHT_WALK_M) return pit && { ...pit, way: 'under' }
+    late = true
   }
   const returning = await require('./mining/mine-controller').beforeSurfaceSupply(ctx)
   if (returning) return waiting('夜のため、確認済みのはしごで採掘場の入口へ戻ります。' + (returning.result?.detail ?? ''))
-  if (now() < walkEnds) ctx.shared.travelNightHome = { until: walkEnds }
+  // Late, the whole of this walk is the walk home; the next look tries a lid again where the Bot then stands.
+  if (now() < walkEnds || late) ctx.shared.travelNightHome = { until: late ? Infinity : walkEnds }
   let home = false
   try { home = await approach(ctx, bed) } finally { delete ctx.shared.travelNightHome }
   if (!home) return waiting('夜のため、本拠点へ戻ります。')
@@ -105,12 +111,9 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   if (block?.known !== true || !/bed$/.test(block.name) || now() - (state.triedAt ?? -Infinity) < TRY_MS) return dawn('夜のため、本拠点の中で朝を待ちます。')
   state.triedAt = now()
   const use = ctx.operations.interactions
-  if (use.previewUseBed(bed)?.ready !== true) {
-    for (const stand of bedStands(ctx.getBlock, bed).slice(0, 6)) {
-      if (ctx.cancelled()) return waiting('夜のため、本拠点の中で朝を待ちます。')
-      try { if (await ctx.hands.walk(stand) !== false && use.previewUseBed(bed)?.ready === true) break } catch { /* The next stand. */ }
-    }
-  }
+  // From beside the bed (house/house-spawn.js `standByBed`): arrived home means within 4 m of it, a click's reach, and the
+  // server's own reach for sleeping is shorter (「ベッドが遠い（tile.bed.tooFar）」, live 2026-12-24 20:01:25 JST).
+  await standByBed({ getBlock: ctx.getBlock, foot: bed, getFeet: () => ctx.getFeet?.(), walk: stand => ctx.hands.walk(stand), previewUse: at => use.previewUseBed(at), aborted: () => ctx.cancelled() })
   if (ctx.cancelled()) return waiting('夜のため、本拠点の中で朝を待ちます。')
   const asked = now()
   try { await use.useBed(bed) } catch (error) {

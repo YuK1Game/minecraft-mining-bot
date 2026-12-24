@@ -124,13 +124,50 @@ test("the walk home has two minutes a night; then, outside the house, the night 
   assert.equal(f.approached, 2)
 })
 
-test('late, with no pit to be dug where it stands, the walk home goes on unmarked: its trip may stop for a pit of its own', async () => {
-  const rest = { ...lid(), enterNight: async () => null }, f = scene({ home: false, rest }), bed = bedOf(origin)
+// Live 2026-12-24 19:53:34-19:59:52 JST, 39 m from the bed at (219, 93, 99) below the house: the walk's two minutes
+// over, no lid could be made where the Bot stood, and the trip home, unmarked, held for a pit of its own that could not be
+// made there either (「ここに夜の穴を作れません: OPEN_WALL:minecraft:air」 eight times): six minutes standing in the open.
+// Before: the late walk went on unmarked (homeward false).
+test('late, with no lid to be made where it stands, the walk home goes on marked: its trip holds for no pit of its own', async () => {
+  const rest = { ...lid(), enterNight: async () => { rest.calls.push('enterNight'); return null } }, f = scene({ home: false, rest }), bed = bedOf(origin)
   f.ctx.getFeet = () => ({ x: bed.x + 20.5, y: 64, z: bed.z + 0.5 })
   await f.step()
   f.tick(120000)
   assert.equal((await f.step()).reason, '夜のため、本拠点へ戻ります。')
-  assert.deepEqual(f.homeward, [true, false])
+  assert.deepEqual(f.homeward, [true, true])
+  assert.equal(f.ctx.shared.travelNightHome, undefined, 'not after the walk')
+  f.tick(600000)
+  await f.step()
+  assert.deepEqual(f.homeward, [true, true, true], 'however long the night has gone on')
+  assert.deepEqual(rest.calls, ['enterNight', 'enterNight'], 'a lid is looked for again on each later look')
+})
+
+// Live 2026-12-24 20:01:25 JST, the first answer read: the bed was used from where the walk home ended, 4 m from it and
+// inside a click's reach, and the server answered 「ベッドが遠い（tile.bed.tooFar）」.
+// Before: no walk at all while the click could be aimed from where the Bot stood.
+const floored = bed => (x, y, z) => x === bed.x && y === bed.y && z === bed.z ? { known: true, name: 'minecraft:bed', boundingBox: 'block' }
+  : y === bed.y - 1 ? { known: true, name: 'minecraft:stone', boundingBox: 'block' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+test('home 4 m from the bed with the click in reach, the Bot walks beside the bed before it uses it', async () => {
+  const f = scene(), bed = bedOf(origin)
+  let feet = { x: bed.x + 4.5, y: bed.y, z: bed.z + 0.5 }
+  const walks = [], usedFrom = []
+  f.ctx.getBlock = floored(bed); f.ctx.getFeet = () => feet
+  f.ctx.hands.walk = async stand => { walks.push(stand); feet = { ...stand }; return true }
+  const useBed = f.ctx.operations.interactions.useBed
+  f.ctx.operations.interactions.useBed = async at => { usedFrom.push(feet); return useBed(at) }
+  await f.step()
+  assert.equal(walks.length, 1)
+  assert.equal(usedFrom.length, 1)
+  assert.ok(Math.hypot(usedFrom[0].x - bed.x - 0.5, usedFrom[0].z - bed.z - 0.5) <= 1.5, 'used from the cell beside the bed')
+})
+
+test('already beside the bed the Bot uses it from where it stands', async () => {
+  const f = scene(), bed = bedOf(origin), walks = []
+  f.ctx.getBlock = floored(bed); f.ctx.getFeet = () => ({ x: bed.x + 1.5, y: bed.y, z: bed.z + 0.5 })
+  f.ctx.hands.walk = async stand => { walks.push(stand); return true }
+  await f.step()
+  assert.deepEqual(walks, [])
+  assert.equal(f.used, 1)
 })
 
 test("in the house the bed stays the night's place after the walk's two minutes", async () => {
