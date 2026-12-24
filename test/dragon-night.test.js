@@ -299,9 +299,11 @@ test("another step's trip at dusk within 64 m of the bed is given up once a nigh
   assert.ok(tripYields(shared, { feet, clock: { time: 24000 + 11600, source: 'server_set_time' }, now }), 'the next night again')
 })
 
-test('the trip asks at each look: at dusk near the bed it is cancelled with a line, and the night step takes the night', async () => {
+// The walk home begins before dusk by the way to the bed (dragon-night.js `leaveAt`): 49 m across and 1 down is 400 + 40 x
+// (49 + 2) = 2440 received ticks before the bed can be used (12542), at 10102.
+test('the trip asks at each look: before dark near the bed, by the way home, it is cancelled with a line, and the night step takes the night', async () => {
   const bed = bedOf(origin), shared = { playerHouse: { origin, done: true } }, lines = []
-  let time = 11400, now = 1e6, busy = false, cancels = 0
+  let time = 9900, now = 1e6, busy = false, cancels = 0
   const runtime = { raw: () => ({ dimension: 'overworld' }), travel: () => ({ travelClock: () => ({ time, source: 'server_set_time' }) }) }
   const ctx = { shared, memory: { stage: 'early', early: {} }, getFeet: () => ({ x: bed.x + 49.5, y: 64, z: bed.z + 0.5 }) }
   const ends = () => duskEndsTrip({ ctx, runtime, shared, feet: ctx.getFeet(), log: line => lines.push(line), now })
@@ -311,8 +313,8 @@ test('the trip asks at each look: at dusk near the bed it is cancelled with a li
   const out = await trip
   assert.equal(out.ended, 'cancelled')
   assert.equal(cancels, 1)
-  assert.ok(time >= 11500, 'not before dusk')
-  assert.deepEqual(lines, ['遠征: 夕方になったため、長距離移動をやめて本拠点のベッドへ戻ります（ベッドまで 49m）'])
+  assert.ok(time >= 10102 && time < 10120, `at the way home's own time, not at dusk: ${time}`)
+  assert.deepEqual(lines, ['遠征: 暗くなるため、長距離移動をやめて本拠点のベッドへ戻ります（ベッドまで 49m）'])
   ctx.memory.stage = 'nether'
   shared.dragonNight = {}
   assert.equal(ends(), false, 'past the overworld part the night step does not run: the trip goes on')
@@ -380,7 +382,7 @@ test('a long trip at dusk near the bed ends where it stands, once a night, and n
   assert.equal(ask({ shared: { ...shared, travelNightHome: { until: now + 60000 } } }), null, 'the walk home itself')
   assert.equal(ask({ shared: { ...shared, travelNight: { cover: { x: 1, y: 2, z: 3 } } } }), null, 'already under a lid')
   assert.equal(ask({ feet: { ...feet, x: bed.x + 80.5 } }), null, 'farther than 64 m')
-  assert.equal(ask(), '夕方になったため、移動をやめて本拠点のベッドへ戻ります（ベッドまで 7m）')
+  assert.equal(ask(), '暗くなるため、移動をやめて本拠点のベッドへ戻ります（ベッドまで 7m）')
   now += 30000
   assert.equal(ask(), null, 'once a night: a later trip of this night takes its pit')
   now += 20 * 60000
@@ -408,4 +410,58 @@ test("a trip ended at dusk for the bed is no failure of its way", async () => {
   const short = await run('LONG_TRAVEL_NO_PROGRESS')
   assert.equal(short.out.ended, 'finished')
   assert.equal(short.fails, 1, 'any other stop is one failure of this way, as before')
+})
+
+// Live 2026-12-24 22:11-22:13 JST: the walk home began at dusk (11500) 25 m from the bed and 11 m below it; a skeleton
+// shot the Bot beside the house at the received time 13617 and killed it at 22:12:59. Respawned at the bed, it slept at
+// once and the night passed. Before: the walk home began at dusk whatever the way home.
+test('the walk home begins by the way to the bed, early enough to be in the house before the bed can be used', () => {
+  const { leaveAt, SLEEP_AT } = require('../src/modes/dragon-night')
+  const { SHELTER_AT } = require('../src/travel/night-stop')
+  const bed = bedOf(origin), at = (across, down = 0) => leaveAt({ x: bed.x + across + 0.5, y: bed.y - down, z: bed.z + 0.5 }, bed)
+  assert.equal(at(25, 11), SLEEP_AT - 400 - 40 * (25 + 22), "the night of 22:11: 25 m across, 11 m below")
+  assert.equal(at(25, 11), 10262)
+  assert.equal(at(5), SHELTER_AT, 'near the house: at dusk, as before')
+  assert.equal(at(60, 10), 10000, 'never before 10000')
+  assert.equal(at(80), SHELTER_AT, 'farther than 64 m: no walk home, the dusk of the night pit')
+  assert.equal(leaveAt(null, bed), SHELTER_AT)
+  assert.equal(leaveAt({ x: 0, y: 64, z: 0 }, null), SHELTER_AT, 'no bed')
+})
+
+test('before dusk at its own time the walk home begins; once begun it holds as the way gets shorter; home early, the bed waits for its time', async () => {
+  const f = scene({ home: false, time: 10200, skips: true }), bed = bedOf(origin)
+  let feet = { x: bed.x + 25.5, y: bed.y - 11, z: bed.z + 0.5 }
+  f.ctx.getFeet = () => feet
+  assert.equal(await f.step(), null, 'before 10262: still day for this way')
+  f.time = 10300
+  assert.equal((await f.step()).reason, '夜のため、本拠点へ戻ります。')
+  assert.equal(f.approached, 1)
+  // Nearer, the way's own time is dusk again: the walk that has begun goes on.
+  feet = { x: bed.x + 5.5, y: bed.y, z: bed.z + 0.5 }; f.time = 10600; f.tick(20000)
+  assert.equal((await f.step()).reason, '夜のため、本拠点へ戻ります。')
+  assert.equal(f.approached, 2)
+  // Home before the bed can be used: no use, the wait is in the house.
+  const home = scene({ time: 11800 }), walks = []
+  home.ctx.getFeet = () => ({ x: bed.x + 1.5, y: bed.y, z: bed.z + 0.5 })
+  home.ctx.hands.walk = async stand => { walks.push(stand); return true }
+  const waitOut = await home.step()
+  assert.deepEqual(waitOut, { phase: 'waiting', reason: '暗くなる前に本拠点へ戻りました。眠れる時刻まで家の中で待ちます。', wait: { code: 'DAWN' } })
+  assert.equal(home.used, 0)
+  home.time = 12600
+  assert.equal((await home.step()).reason, '朝になりました。作業に戻ります。')
+  assert.equal(home.used, 1)
+})
+
+test("from the way home's own time near the bed the night is the expedition's", () => {
+  const { nightTakes } = require('../src/modes/dragon-night')
+  const bed = bedOf(origin), clock = { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 10200 }
+  const shared = { playerHouse: { origin, done: true }, worldClocks: { 0: clock } }
+  const runtime = { raw: () => ({ dimension: 'overworld' }) }, record = { stage: 'early', early: {} }
+  const feet = { x: bed.x + 25.5, y: bed.y - 11, z: bed.z + 0.5 }
+  assert.equal(nightTakes({ record, runtime, shared, feet }), false)
+  clock.time = 10300
+  assert.equal(nightTakes({ record, runtime, shared, feet }), true)
+  assert.equal(nightTakes({ record, runtime, shared, feet: { x: bed.x + 5.5, y: bed.y, z: bed.z + 0.5 } }), false, 'near the house the work goes on until dusk')
+  shared.dragonNight = { homeWalk: { at: Date.now(), dayTime: 10300 } }
+  assert.equal(nightTakes({ record, runtime, shared, feet: { x: bed.x + 5.5, y: bed.y, z: bed.z + 0.5 } }), true, 'once the walk home has begun')
 })
