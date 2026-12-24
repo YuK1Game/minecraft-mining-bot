@@ -30,9 +30,10 @@ const ABOVE = 8
 const RETRY_MS = 60 * 60000
 // A try left waiting on terrain that did not come is made again sooner than one the received terrain refused.
 const OBSERVE_RETRY_MS = 10 * 60000
-// Asked-for terrain within a try: rounds of asking (each one more plan), the wait for each answer, and its cells (the
-// observer asks for at most 24 sections a call, each with the columns and the sections around it).
-const OBSERVE_ROUNDS = 4, RECEIPT_MS = 3000, RECEIPT_POLL_MS = 250, OBSERVE_CELLS = 48
+// Within a try: the plans made at most (the first and one after each round of asking or settling), the wait for an
+// answer, the pause for terrain that changed under a plan, and the cells asked for (the observer asks for at most 24
+// sections a call, each with the columns and the sections around it).
+const MAX_PLANS = 5, RECEIPT_MS = 3000, RECEIPT_POLL_MS = 250, SETTLE_MS = 1000, OBSERVE_CELLS = 48
 // No round is begun this long after the try began: the Bot stands while it plans, and a standstill of a minute lets the
 // goal's choices go (goal/stall-release.js).
 const TRY_MS = 30000
@@ -84,33 +85,41 @@ function bandCells (planned, approach) {
   return [...exact.sort(order), ...sections.sort(order)].slice(0, OBSERVE_CELLS)
 }
 
-// The plan of the band level, with the band's unreceived terrain asked for between tries while each round brings some
-// of it. gone: the mine, the life or the plan changed under it.
+// The plan of the band level, with the band's unreceived terrain asked for between plans while each round brings some
+// of it. tries: the plans made; asked: the rounds of asking. gone: the mine, the life or the plan changed under it.
 async function planBand (ctx, branch, request, before) {
   const previous = branch.plan, mine = ctx.memory.early.mine, need = ironToCome(ctx, request)
   const world = ctx.runtime.host?.()?.world ?? { getBlock: ctx.getBlock }
   const sleep = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
   const gone = () => !live(ctx, before) || mine.branch !== branch || branch.plan !== previous
   const clock = ctx.now ?? Date.now, started = clock()
-  let rounds = 0
+  let tries = 0, asked = 0
   for (;;) {
+    tries++
     const planned = await planMineExtension({ world, getState: () => raw(ctx), plan: previous, origin: ctx.getFeet(), resource: request.resource, targetCount: need, band: IRON_BAND,
       ownedFills: [...(branch.supportFills ?? []), ...(branch.temporarySeals ?? [])], isProtected: protectedBySites(mine.sites ?? [], previous.scope) }, { signal: ctx.signal })
     if (gone()) return { gone: true }
-    if (planned.status !== 'observing' || rounds >= OBSERVE_ROUNDS || clock() - started >= TRY_MS || typeof ctx.minePorts?.observe !== 'function') return { planned, rounds }
+    if (planned.status !== 'observing' || tries >= MAX_PLANS || clock() - started >= TRY_MS) return { planned, tries, asked }
     const cells = bandCells(planned, previous.shaft?.approach)
-    const received = () => cells.filter(p => at(ctx, p)?.known === true).length
-    const had = received()
-    if (had === cells.length) return { planned, rounds }
-    rounds++
+    const missing = () => cells.reduce((n, p) => n + (at(ctx, p)?.known === true ? 0 : 1), 0)
+    const had = missing()
+    if (!had) {
+      // The terrain changed under the plan (MINE_TERRAIN_CHANGED: a block it read), or what it lacked has come since it
+      // was read: planned again once the arrivals settle.
+      await sleep(SETTLE_MS)
+      if (gone()) return { gone: true }
+      continue
+    }
+    if (typeof ctx.minePorts?.observe !== 'function') return { planned, tries, asked }
+    asked++
     try { await ctx.minePorts.observe({ cells, reason: planned.code }) } catch {}
-    for (let waited = 0; received() < cells.length && waited < RECEIPT_MS; waited += RECEIPT_POLL_MS) {
+    for (let waited = 0; missing() > 0 && waited < RECEIPT_MS; waited += RECEIPT_POLL_MS) {
       if (gone()) return { gone: true }
       await sleep(RECEIPT_POLL_MS)
     }
     if (gone()) return { gone: true }
     // A round that brought nothing (columns the server has not announced, a request refused) is not asked again.
-    if (received() === had) return { planned, rounds }
+    if (missing() === had) return { planned, tries, asked }
   }
 }
 
@@ -119,19 +128,19 @@ async function addIronBand (ctx, branch, request) {
   if (!bandWanted(ctx, branch, request)) return null
   const before = scope(ctx), previous = branch.plan, now = (ctx.now ?? Date.now)()
   const current = selectedLayer(branch, request.resource)
-  const { planned, rounds, gone } = await planBand(ctx, branch, request, before)
+  const { planned, tries, asked, gone } = await planBand(ctx, branch, request, before)
   if (!live(ctx, before)) return stopped()
   if (gone) return null
-  const asked = rounds ? `、地形の問い合わせ ${rounds} 回` : ''
+  const tally = [tries > 1 ? `計画 ${tries} 回` : '', asked ? `地形の問い合わせ ${asked} 回` : ''].filter(Boolean).map(part => `、${part}`).join('')
   let progress = null, code = planned.code ?? planned.status ?? 'MINE_PLAN_FAILED'
   if (planned.status === 'planned') {
     try { progress = state.extendMineProgress(branch.progress, { previous, plan: planned.plan }) } catch { code = 'MINE_EXTENSION_STATE_INVALID' }
   }
   if (!progress) {
     const retry = planned.status === 'observing' ? OBSERVE_RETRY_MS : RETRY_MS
-    branch.ironBand = { at: now, until: now + retry, code, ...(rounds ? { rounds } : {}) }
+    branch.ironBand = { at: now, until: now + retry, code, ...(tries > 1 ? { tries } : {}), ...(asked ? { asked } : {}) }
     if (!await save(ctx, branch, before)) return blocked('MINE_CHECKPOINT', '鉄の多い高さの採掘層を見送った記録を保存します。', 'owner_released')
-    ctx.log?.(`採掘場: 鉄の多い高さ（Y${IRON_BAND.low}〜${IRON_BAND.high}）に採掘層を計画できませんでした（${branch.ironBand.code}${asked}）。Y${current.y} の層で続け、${retry / 60000} 分後に見直します`)
+    ctx.log?.(`採掘場: 鉄の多い高さ（Y${IRON_BAND.low}〜${IRON_BAND.high}）に採掘層を計画できませんでした（${branch.ironBand.code}${tally}）。Y${current.y} の層で続け、${retry / 60000} 分後に見直します`)
     return null
   }
   const added = planned.plan.layers.find(layer => !previous.layers.some(old => old.id === layer.id))
@@ -143,8 +152,8 @@ async function addIronBand (ctx, branch, request) {
     else delete branch.ironBand
     return blocked('MINE_CHECKPOINT', '鉄の多い高さに足す採掘層の計画を保存します。', 'owner_released')
   }
-  ctx.log?.(`採掘場: Y${current.y} の層は鉄が少ないため、同じ縦坑を延ばして鉄の多い Y${added.y} に採掘層 ${added.id} を足しました（raw_iron ${count(ctx, request.resource)}/${request.targetHeld}${asked}）`)
+  ctx.log?.(`採掘場: Y${current.y} の層は鉄が少ないため、同じ縦坑を延ばして鉄の多い Y${added.y} に採掘層 ${added.id} を足しました（raw_iron ${count(ctx, request.resource)}/${request.targetHeld}${tally}）`)
   return null
 }
 
-module.exports = { addIronBand, bandWanted, bandCells, BAND_NEED, RETRY_MS, OBSERVE_RETRY_MS, OBSERVE_ROUNDS }
+module.exports = { addIronBand, bandWanted, bandCells, BAND_NEED, RETRY_MS, OBSERVE_RETRY_MS, MAX_PLANS }

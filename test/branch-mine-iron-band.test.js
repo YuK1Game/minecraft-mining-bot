@@ -198,7 +198,47 @@ test('the band\'s unreceived sections are asked for, and the level is planned on
   const added = branch.plan.layers[1]
   assert.ok(added.y >= IRON_BAND.low && added.y <= IRON_BAND.high, `level ${added.y}`)
   assert.equal(layerOf(branch, 'raw_iron'), added.id)
-  assert.equal(lines.filter(line => line.includes(`採掘層 ${added.id} を足しました`) && line.includes('地形の問い合わせ 1 回')).length, 1, lines.join('\n'))
+  assert.equal(lines.filter(line => line.includes(`採掘層 ${added.id} を足しました（raw_iron 0/24、計画 2 回、地形の問い合わせ 1 回）`)).length, 1, lines.join('\n'))
+})
+
+// Live 2026-12-25 08:22 JST, twenty seconds after a join at the shaft's bottom: 「採掘場: 鉄の多い高さ（Y8〜24）に採掘層を計画
+// できませんでした（MINE_TERRAIN_CHANGED）」, with nothing asked. A plan the terrain changed under is made again.
+test('a band plan the terrain changed under is made again once it settles', async () => {
+  const f = plannerWorld(), plan = upper48(f)
+  ores(f, plan, 17)
+  const getBlock = f.world.getBlock
+  let reads = 0, changed = false
+  f.world.getBlock = (...args) => {
+    // A block the survey read whole changes while it reads (a received block, not an arrival).
+    if (!changed && ++reads === 20000) { changed = true; f.put({ x: Math.floor(plan.shaft.approach.x) + 2, y: 40, z: Math.floor(plan.shaft.approach.z) + 2 }, 'stone') }
+    return getBlock(...args)
+  }
+  const sleeps = []
+  const { ctx, branch, lines } = mineCtx(f, plan)
+  ctx.sleep = async ms => { sleeps.push(ms) }
+  assert.equal(await addIronBand(ctx, branch, IRON), null)
+  assert.equal(changed, true)
+  assert.deepEqual(sleeps, [1000])
+  assert.equal(branch.plan.layers.length, 2, JSON.stringify(branch.ironBand))
+  assert.equal(lines.filter(line => line.includes('を足しました（raw_iron 0/24、計画 2 回）')).length, 1, lines.join('\n'))
+})
+
+test('a try plans at most five times and stops beginning plans after thirty seconds', async () => {
+  const f = plannerWorld(), plan = upper48(f)
+  ores(f, plan, 17)
+  const getBlock = f.world.getBlock
+  let reads = 0
+  // Every plan sees a read block change under it.
+  f.world.getBlock = (...args) => { if (++reads % 20000 === 0) f.put({ x: Math.floor(plan.shaft.approach.x) + 2, y: 40, z: Math.floor(plan.shaft.approach.z) + 2 }, 'stone'); return getBlock(...args) }
+  const { ctx, branch, lines } = mineCtx(f, plan)
+  assert.equal(await addIronBand(ctx, branch, IRON), null)
+  assert.equal(branch.plan.layers.length, 1)
+  assert.deepEqual(branch.ironBand, { at: 0, until: OBSERVE_RETRY_MS, code: 'MINE_TERRAIN_CHANGED', tries: 5 })
+  assert.equal(lines.filter(line => line.includes('（MINE_TERRAIN_CHANGED、計画 5 回）。Y48 の層で続け、10 分後に見直します')).length, 1, lines.join('\n'))
+  let at = 0
+  const timed = mineCtx(f, plan, { now: () => { at += 20000; return at } })
+  assert.equal(await addIronBand(timed.ctx, timed.branch, IRON), null)
+  assert.equal(timed.branch.ironBand.tries, 2)
 })
 
 test('asked-for band terrain that does not come ends the try, and it is tried again ten minutes later', async () => {
@@ -211,7 +251,7 @@ test('asked-for band terrain that does not come ends the try, and it is tried ag
   assert.equal(calls, 1)
   assert.deepEqual(branch.plan, before.plan); assert.deepEqual(branch.progress, before.progress)
   assert.equal(branch.retiring, undefined)
-  assert.deepEqual(branch.ironBand, { at: 0, until: OBSERVE_RETRY_MS, code: 'MINE_LOWER_ORE_OBSERVATION_NEEDED', rounds: 1 })
+  assert.deepEqual(branch.ironBand, { at: 0, until: OBSERVE_RETRY_MS, code: 'MINE_LOWER_ORE_OBSERVATION_NEEDED', asked: 1 })
   assert.equal(lines.filter(line => /計画できませんでした（MINE_LOWER_ORE_OBSERVATION_NEEDED、地形の問い合わせ 1 回）。Y48 の層で続け、10 分後に見直します/.test(line)).length, 1, lines.join('\n'))
   at = OBSERVE_RETRY_MS - 1
   assert.equal(bandWanted(ctx, branch, IRON), false)
@@ -222,7 +262,8 @@ test('asked-for band terrain that does not come ends the try, and it is tried ag
   assert.equal(await addIronBand(plain.ctx, plain.branch, IRON), null)
   assert.equal(plain.branch.ironBand.code, 'MINE_LOWER_ORE_OBSERVATION_NEEDED')
   assert.equal(plain.branch.ironBand.until, OBSERVE_RETRY_MS)
-  assert.equal(plain.branch.ironBand.rounds, undefined)
+  assert.equal(plain.branch.ironBand.asked, undefined)
+  assert.equal(plain.branch.ironBand.tries, undefined)
 })
 
 test('the cells asked for put the plan\'s own cells first, then the sections nearest the shaft and the band\'s middle', () => {
