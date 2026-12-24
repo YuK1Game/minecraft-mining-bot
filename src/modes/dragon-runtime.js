@@ -100,8 +100,10 @@ function createDragonRuntime (ports) {
     if (pick) return pick
     const stronghold = createDragonStronghold(ctx)
     // The health wait's covered pit (dragon-rest-pit.js): left as soon as the wait is over, before anything else goes on.
-    const rest = createRest({ ctx, health: () => raw().health, hostileDistance: () => runtime.nearestHostile?.(), dig: runtime.travel?.()?.travelNightPit, climb: ctx.rise, now })
-    if (rest.inside() && !recoverHealth) { judge(...says.restLeave(raw().health)); return rest.leave() }
+    const rest = createRest({ ctx, health: () => raw().health, hostileDistance: () => runtime.nearestHostile?.(), dig: runtime.travel?.()?.travelNightPit, climb: ctx.rise, now,
+      night: () => dim === 'overworld' && require('../travel/night-stop').dayPhase(runtime.travel?.()?.travelClock?.()).shelter === true })
+    // At night the wait's pit is kept until the morning (dragon-rest-pit.js `keeps`).
+    if (rest.inside() && !recoverHealth) { judge(...(rest.keeps() ? says.night(runtime.travel?.()?.travelClock?.(), 'kept') : says.restLeave(raw().health))); return rest.leave() }
     // From dusk the overworld part before the Nether goes home to its bed when
     // on the surface (not safely working underground in the branch mine) (dragon-night.js).
     const inMine = dim === 'overworld' && require('./mining/mine-location').insideAnyMine(ctx, record)

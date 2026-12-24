@@ -90,7 +90,7 @@ test('farther than 64 m from the bed after dusk the night is spent under a lid w
   f.ctx.getFeet = () => ({ x: bed.x + 80.5, y: 64, z: bed.z + 0.5 })
   const out = await f.step()
   assert.equal(out.reason, NIGHT)
-  assert.equal(out.way, 'pit')
+  assert.equal(out.way, 'under')
   assert.deepEqual(rest.calls, ['enterNight'])
   assert.equal(f.approached, 0)
   assert.equal(f.used, 0)
@@ -101,7 +101,7 @@ test("already under the long trip's lid the night is waited out in it; out of it
   f.ctx.getFeet = () => ({ x: bed.x + 35.5, y: 61, z: bed.z + 0.5 })
   f.ctx.shared.travelNight = { cover: { x: bed.x + 35, y: 63, z: bed.z }, reason: 'night', pitTried: 0 }
   const out = await f.step()
-  assert.deepEqual(out, { phase: 'waiting', reason: NIGHT, wait: { code: 'DAWN' }, way: 'pit' })
+  assert.deepEqual(out, { phase: 'waiting', reason: NIGHT, wait: { code: 'DAWN' }, way: 'under' })
   assert.equal(f.approached, 0)
   rest.under = () => false
   await f.step()
@@ -117,7 +117,7 @@ test("the walk home has two minutes a night; then, outside the house, the night 
   assert.deepEqual(f.homeward, [true, true])
   assert.deepEqual(rest.calls, [])
   f.tick(1000)
-  assert.equal((await f.step()).way, 'pit')
+  assert.equal((await f.step()).way, 'under')
   assert.deepEqual(rest.calls, ['enterNight'])
   assert.equal(f.approached, 2)
 })
@@ -146,7 +146,7 @@ test('each night has its own two minutes: the record goes by day, and one of an 
   f.ctx.getFeet = () => ({ x: bed.x + 20.5, y: 64, z: bed.z + 0.5 })
   await f.step()
   f.tick(120000)
-  assert.equal((await f.step()).way, 'pit')
+  assert.equal((await f.step()).way, 'under')
   f.time = 24000 + 100
   assert.equal(await f.step(), null)
   assert.equal(f.ctx.shared.dragonNight.homeWalk, undefined)

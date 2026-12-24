@@ -11,6 +11,7 @@
 // no liquid) and whose pit plans, nearest first; then the ordinary movement walks to the first it previews, one at a
 // time, at most TRIES of them. The pit is then planned again where the Bot arrived.
 const { planPit } = require('./night-stop')
+const { headClear } = require('./pit-tool')
 
 const NEAR = 4, RISE = 2, TRIES = 6, WAIT_MS = 8000
 const LIQUID = /water|lava/
@@ -27,7 +28,9 @@ function pitSites (getBlock, feet, { near = NEAR, rise = RISE, skip = null } = {
     if (!dx && !dz && !dy) continue
     const x = fx + dx, y = fy + dy, z = fz + dz, at = { x: x + 0.5, y, z: z + 0.5 }
     if (!open(getBlock(x, y, z)) || !open(getBlock(x, y + 1, z)) || skip?.(at) === true) continue
-    if (planPit(getBlock, at).ready !== true) continue
+    // The head cell air (pit-tool.js `headClear`): a plant in the feet cell is taken first, one in the head cell is not.
+    const plan = planPit(getBlock, at)
+    if (plan.ready !== true || !headClear(getBlock, plan.cover)) continue
     out.push({ at, far: Math.hypot(dx, dz) + Math.abs(dy) * 0.5 })
   }
   return out.sort((a, b) => a.far - b.far).map(site => site.at)

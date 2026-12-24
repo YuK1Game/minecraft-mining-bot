@@ -32,7 +32,11 @@ const SILENT_MS = 5 * 60000, COOLDOWN_MS = 30 * 60000, CHECK_MS = 5000, EXIT_COD
 // packets kept arriving, and the Bot stood at the gate for over half an hour (live 2026-12-08 11:40-12:15 JST).
 const STUCK_MS = 20 * 60000
 
-function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, apart = () => true, stuck = () => false, log = () => {}, now = Date.now, shared = {} } = {}) {
+// …but never while the Bot waits under the lid of a recorded pit (`resting`: a night, a wait for health; travel/night-
+// stop.js `inPit`): nothing is to come from the server there, and its last position is the one above the pit, 2-3 m off.
+// The leave lost the pit's record with the process, and the Bot was walked out into the night (live 2026-12-24
+// 17:31:17-17:36:51 JST in the long trip's night pit; at 17:41:11 it died to arrows outside).
+function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, apart = () => true, stuck = () => false, resting = () => false, log = () => {}, now = Date.now, shared = {} } = {}) {
   if ([fingerprint, sending, wanted, leave].some(fn => typeof fn !== 'function')) throw new Error('The silence watch needs its server fingerprint, input, wanted and leave ports')
   let last = null, since = now(), checkedAt = -Infinity, left = false, quietSince = now(), saidAt = -Infinity
   function tick () {
@@ -45,9 +49,11 @@ function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, apart 
     // Which gate held the leave is said once per SILENT_MS while the server has been quiet that long: the Bot stood at
     // the gate for 20 minutes with nothing said (live 2026-12-08 11:40-12:02 JST, (15462, 72, 11654), every meal's swap
     // unanswered).
-    const gates = print == null ? ['print'] : [!wanted() && 'wanted', !sending() && 'sending', !apart() && 'apart'].filter(Boolean)
+    let pit = false
+    try { pit = resting() === true } catch { pit = false }
+    const gates = print == null ? ['print'] : [!wanted() && 'wanted', !sending() && 'sending', !apart() && 'apart', pit && 'pit'].filter(Boolean)
     if (gates.length && at - quietSince >= SILENT_MS && at - saidAt >= SILENT_MS) { saidAt = at; log(`接続: サーバーからの更新が ${Math.round((at - quietSince) / 60000)} 分ありませんが、再接続の条件を満たしていません（${gates.join('・')}）`) }
-    if (wanted() && at - (shared.serverSilenceLeftAt ?? -Infinity) >= COOLDOWN_MS) {
+    if (wanted() && !pit && at - (shared.serverSilenceLeftAt ?? -Infinity) >= COOLDOWN_MS) {
       let still = false
       try { still = stuck() === true } catch { still = false }
       if (still) {
@@ -76,6 +82,10 @@ function watchHost ({ host, raw, input, now = Date.now, exit = code => process.e
   const shared = host.shared
   if (file && !Number.isFinite(shared.serverSilenceLeftAt)) { try { shared.serverSilenceLeftAt = Number(JSON.parse(fs.readFileSync(file, 'utf8')).leftAt) } catch { /* none yet */ } }
   return createServerSilenceWatch({
+    resting: () => {
+      const lid = shared.travelNight?.cover, eye = host.getState?.()?.position
+      return !!lid && !!eye && require('../travel/night-stop').inPit(lid, { x: eye.x, y: eye.y - 1.62, z: eye.z })
+    },
     stuck: () => {
       const stall = host.shared.dragonStall, at = raw()?.positionUpdatedAt, stamp = typeof at === 'number' ? at : Date.parse(at ?? '')
       return Number.isFinite(stall?.since) && now() - stall.since >= STUCK_MS && Number.isFinite(stamp) && now() - stamp >= STUCK_MS

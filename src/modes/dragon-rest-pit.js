@@ -60,8 +60,9 @@ function pitSite ({ getBlock, feet, cells = null, house = null }) {
 }
 
 // ctx: the step's ports. health / hostileDistance: () => the received values. dig(signal): the long trip's pit.
-// climb(): the shared way up to the open sky.
-function createRest ({ ctx, health, hostileDistance = () => null, dig = null, climb = null, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+// climb(): the shared way up to the open sky. night(): the received clock says night where a night is spent under a lid
+// (dragon-runtime.js: the overworld).
+function createRest ({ ctx, health, hostileDistance = () => null, dig = null, climb = null, night = () => false, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const shared = ctx.shared
   const log = line => ctx.log?.(line)
   const inside = () => resting(shared)
@@ -135,9 +136,16 @@ function createRest ({ ctx, health, hostileDistance = () => null, dig = null, cl
     return null
   }
 
+  // At night the wait's own pit is not left into the dark, healed or with nothing left to eat: the wait goes on under
+  // the lid until the received morning, as the night pit's does. Only a hurt inside it ('hurt') leaves at once, and a
+  // Bot no longer in the pit's column only clears its record. Live 2026-12-24 17:38:19 JST: left at health 18.2 with the
+  // clock near 20000, hit outside down to 6.4 by 17:40:39, and dead to skeletons' arrows at 17:41:11.
+  const keeps = (why = 'healed') => (why === 'healed' || why === 'unfed') && resting(shared) && inColumn(shared.travelNight.cover) && night() === true
+
   // why: 'healed', 'unfed' or 'morning' (the night pit's end; its result says `way` 'morning', or 'gone' when the Bot
   // was no longer in the pit).
   async function leave (why = 'healed') {
+    if (keeps(why)) return { phase: 'waiting', reason: NIGHT, wait: { code: 'DAWN' }, way: 'kept' }
     const pit = shared.travelNight, lid = pit?.cover, way = why === 'morning' ? { way: inColumn(lid) ? 'morning' : 'gone' } : {}
     if (!lid) return { phase: 'recovering', reason: REST, ...way }
     Object.assign(pit, { cover: null, reason: null, owner: null, pitTried: 0 })
@@ -157,7 +165,7 @@ function createRest ({ ctx, health, hostileDistance = () => null, dig = null, cl
   }
 
   // under(): the Bot is still in the recorded pit's column (not out of it by a death, a fall or a push).
-  return { inside, sleeping: () => nightPit(shared), under: () => inColumn(shared.travelNight?.cover), enter, enterNight, leave }
+  return { inside, sleeping: () => nightPit(shared), under: () => inColumn(shared.travelNight?.cover), keeps, enter, enterNight, leave }
 }
 
 module.exports = { createRest, pitSite, owned, resting, nightPit, REST, NIGHT, CALM_M, RETRY_MS }
