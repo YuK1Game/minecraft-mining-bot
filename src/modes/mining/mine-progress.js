@@ -9,12 +9,16 @@ const { count } = require('../dragon-supply-kit')
 // certificate of present terrain, light, footing, or resource ownership.
 // One monotonic mark covers all bounded sites, so a long shaft cannot exhaust
 // the goal ledger's sixteen distinct auxiliary-step keys.
+// The shaft counts each block dug down and laddered (`dugDepth`, mine-shaft.js), not only the depth confirmed at its
+// end: the shaft of 308,46 was dug from Y115 to Y98 and none of it counted, and the goal's decisions took that site
+// for one whose entrance had never been begun (live 2026-12-25 01:03-01:13 JST).
 function constructionCount (mine, world) {
   const counts = new Map()
   for (const site of [...(mine?.sites ?? []), mine?.branch]) {
     if (!site?.plan?.id || !sameWorld(site.plan.scope, world)) continue
-    const { topY, bottomY } = site.plan.shaft ?? {}, depth = site.shaft?.depth
-    let count = Number.isSafeInteger(topY) && Number.isSafeInteger(bottomY) && Number.isSafeInteger(depth) && depth <= topY && depth >= bottomY ? topY - depth : 0
+    const { topY, bottomY } = site.plan.shaft ?? {}
+    const reached = [site.shaft?.depth, site.shaft?.dugDepth].filter(y => Number.isSafeInteger(y) && y <= topY && y >= bottomY)
+    let count = Number.isSafeInteger(topY) && Number.isSafeInteger(bottomY) && reached.length ? topY - Math.min(...reached) : 0
     for (const progress of Object.values(site.progress ?? {})) {
       const confirmed = progress?.confirmedSteps
       if (Number.isSafeInteger(confirmed) && confirmed >= 0 && Number.isSafeInteger(progress.cursor) && confirmed <= progress.cursor) count += confirmed

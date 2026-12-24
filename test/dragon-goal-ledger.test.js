@@ -112,6 +112,29 @@ test('a named wait is not counted until its own limit, counted from the last pro
   assert.equal(c.ledger.goal().stalledMs, 60000)
 })
 
+// Live 2026-12-24/25: the goal of the first raw iron of the new world went many nights without a result; the night's
+// allowance went on its first night, and each night after that counted as its stall.
+test('a wait that comes back once a round (the night, by the received day) has its allowance in each round', () => {
+  const b = bench()
+  b.ledger.open('g')
+  // Three nights of ten minutes, with a moment of work and no result between them.
+  let stalled = 0
+  for (const round of [100, 101, 102]) {
+    looks(b, 10 * 60000, { value: 1, wait: { code: 'DAWN', round } })
+    assert.equal(b.ledger.goal().stalledMs, stalled, 'night ' + round)
+    looks(b, 4000, { value: 1 })
+    stalled += 4000
+  }
+  assert.deepEqual(Object.keys(b.ledger.goal().waited), ['DAWN@102'], 'the rounds before are let go')
+  // One night past its own allowance counts the rest as a stall, like any wait.
+  looks(b, 20 * 60000, { value: 1, wait: { code: 'DAWN', round: 103 } })
+  assert.equal(b.ledger.goal().stalledMs, stalled + 20 * 60000 - WAITS.DAWN)
+  // The same round coming back after a moment of work: no new allowance.
+  looks(b, 4000, { value: 1 })
+  looks(b, 60000, { value: 1, wait: { code: 'DAWN', round: 103 } })
+  assert.equal(b.ledger.goal().stalledMs, stalled + 20 * 60000 - WAITS.DAWN + 4000 + 60000)
+})
+
 test('the same failure three times, or a loop through two, spends that way; another state is another way (B5, B6)', () => {
   const b = bench()
   b.ledger.open('g')
