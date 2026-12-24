@@ -60,6 +60,10 @@ function reservation (ctx, inventory, options = {}) {
   const keep = { ...RETAIN, ...Object.fromEntries(GROUPS) }
   const ironTarget = ctx.memory?.early?.reserveIron?.target
   if (Number.isSafeInteger(ironTarget) && ironTarget > 0) keep.iron_ingot = ironTarget
+  // The iron the expedition's diamond kit still lacks: the iron pickaxe, the shield and the iron armour (kit-iron.js). The
+  // open build and the starter not yet standing below still hold nothing back: closing the walls comes first.
+  const kit = require('./kit-iron').kitIron(inventory, { worn: ctx.runtime?.armor?.() ?? null, diamondFirst: ctx.shared?.playerDiamondFirst === true })
+  for (const [name, n] of Object.entries(kit)) keep[name] = Math.max(keep[name] ?? 0, n)
   // …and when the build itself is the work in hand and gathers for its step (`allowGather`): the mend of the starter's
   // own door asked for logs over a reserve of 8 logs and 32 planks, crafted them into planks and asked again, while 8
   // logs and 33 planks were carried (live 2026-12-01 04:21-04:24 JST, 「log 15/17」 then 「log 8/14」).
