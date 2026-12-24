@@ -138,3 +138,110 @@ test('a stone pick asked for in the mine brings up to three spares made from the
   assert.deepEqual(await ask(64, 5), ['stone_pickaxe', 2], 'as many as the sticks carried make')
   assert.deepEqual(await ask(3, 2), ['stone_pickaxe', 1])
 })
+
+// Live 2026-12-25 04:36-04:56 JST, plan 3ca68b347d83f0d158a9 at Y48: with the stone pickaxes worn out the iron one
+// was the only pickaxe for the rock, and it went from 154 uses to none in the corridor; the shield's iron (0/24) went
+// back to the pickaxe's (0/3). The iron came at about 2.5 an hour.
+const pick = (slot, tier, left) => ({ slot, name: `minecraft:${tier}_pickaxe`, count: 1, durabilityKnown: true, durabilityRemaining: left })
+const stack = (slot, name, count) => ({ slot, name: `minecraft:${name}`, count })
+function rockMine (items, { now = () => 0, shared = {} } = {}) {
+  const calls = [], lines = []
+  const ctx = { cancelled: () => false, memory: { stage: 'early', early: {} }, runtime: { raw: () => null }, shared, now, log: line => lines.push(line),
+    supplies: { acquire: async (...args) => { calls.push(args); return { done: false } } } }
+  const tools = createMineTools(ctx, { inventory: () => ({ known: true, items }), done: (code, evidence) => ({ code, evidence, status: 'completed', serverConfirmed: true }) })
+  return { tools, calls, lines, ctx }
+}
+const IRON = { resource: 'raw_iron', targetHeld: 24, requester: 'early' }
+
+test('the rock waits for a stone pickaxe made of the parts carried: the iron one is kept for the ore only it mines', async () => {
+  const items = [pick(0, 'iron', 154), stack(2, 'cobblestone', 64), stack(3, 'stick', 4)]
+  const mine = rockMine(items)
+  const asked = await mine.tools({ request: IRON })
+  assert.equal(asked.code, 'MINE_TOOL_SUPPLY')
+  assert.equal(asked.detail, '岩を掘る石のツルハシを作ってから施工します。')
+  assert.deepEqual(mine.calls, [['stone_pickaxe', 2]], 'one, and the spare the four sticks make')
+  assert.equal(mine.lines.filter(line => /岩に使える石のツルハシがないため/.test(line)).length, 1)
+  // Made: the stone one is the hands' pickaxe for the rock and for the iron ore, and nothing more is asked.
+  items.push(pick(4, 'stone', 131))
+  const ready = await mine.tools({ request: IRON })
+  assert.equal(ready.serverConfirmed, true)
+  assert.equal(ready.evidence.tool.name, 'minecraft:stone_pickaxe')
+  assert.equal(mine.calls.length, 1)
+  assert.equal(mine.ctx.shared.mineRockPick, undefined)
+  // A face only the iron pickaxe mines is still mined with it.
+  const gold = await mine.tools({ request: IRON, blockName: 'minecraft:gold_ore' })
+  assert.equal(gold.evidence.tool.name, 'minecraft:iron_pickaxe')
+})
+
+test('the iron pickaxe digs the rock as before with a diamond pickaxe carried, or with no wood for the sticks', async () => {
+  for (const items of [
+    [pick(0, 'diamond', 800), pick(1, 'iron', 154), stack(2, 'cobblestone', 64), stack(3, 'stick', 4)],
+    [pick(1, 'iron', 154), stack(2, 'cobblestone', 64)],
+    [pick(1, 'iron', 154), stack(2, 'cobblestone', 2), stack(3, 'stick', 4)]
+  ]) {
+    const mine = rockMine(items)
+    const ready = await mine.tools({ request: IRON })
+    assert.equal(ready.serverConfirmed, true, JSON.stringify(items))
+    assert.equal(ready.evidence.tool.name, 'minecraft:iron_pickaxe')
+    assert.deepEqual(mine.calls, [])
+  }
+})
+
+test('the wait for the stone pickaxe is bounded: after ten minutes the rock is dug with what is carried for thirty', async () => {
+  let at = 0
+  const items = [pick(0, 'iron', 154), stack(2, 'cobblestone', 64), stack(3, 'stick', 4)]
+  const mine = rockMine(items, { now: () => at })
+  const code = async minutes => { at = minutes * 60000; return (await mine.tools({ request: IRON })).code }
+  assert.equal(await code(0), 'MINE_TOOL_SUPPLY')
+  assert.equal(await code(9), 'MINE_TOOL_SUPPLY')
+  assert.equal(await code(10), 'MINE_TOOL_READY')
+  assert.equal(mine.lines.filter(line => /10 分で作れなかったため、30 分は持っているツルハシで掘ります/.test(line)).length, 1, mine.lines.join('\n'))
+  assert.equal(await code(39), 'MINE_TOOL_READY')
+  assert.equal(mine.calls.length, 2)
+  assert.equal(await code(40), 'MINE_TOOL_SUPPLY', 'asked again after the rest')
+  assert.equal(mine.calls.length, 3)
+})
+
+test('the spare stone pickaxes count the sticks the planks and one log carried make', async () => {
+  const ask = async parts => { const mine = rockMine([pick(0, 'iron', 154), stack(2, 'cobblestone', 64), ...parts]); await mine.tools({ request: IRON }); return mine.calls[0] }
+  assert.deepEqual(await ask([stack(3, 'oak_planks', 1), stack(4, 'birch_log', 7)]), ['stone_pickaxe', 4], 'two sticks of the plank and eight of one log')
+  assert.deepEqual(await ask([stack(3, 'stick', 1), stack(4, 'oak_planks', 2)]), ['stone_pickaxe', 2])
+  assert.deepEqual(await ask([stack(4, 'birch_log', 1)]), ['stone_pickaxe', 4])
+})
+
+test('the making of a stone pickaxe is not asked again from inside itself', async () => {
+  const items = [pick(0, 'iron', 154), stack(2, 'cobblestone', 64), stack(3, 'stick', 4)]
+  const mine = rockMine(items)
+  let inner = null
+  mine.ctx.supplies.acquire = async (...args) => { mine.calls.push(args); inner ??= await mine.tools({ request: { resource: 'cobblestone' } }); return { done: false } }
+  await mine.tools({ request: IRON })
+  assert.deepEqual(mine.calls, [['stone_pickaxe', 2]])
+  assert.equal(inner.code, 'MINE_TOOL_READY')
+})
+
+// Away from the house each call of the supplies makes one thing; the next look found the first stone pickaxe and went
+// back down without the spares.
+test('the spare stone pickaxes are made on the one visit to the table, a step a call while each changes the bag', async () => {
+  const items = [pick(0, 'iron', 154), stack(2, 'cobblestone', 64), stack(3, 'stick', 1), stack(4, 'oak_planks', 2)]
+  const mine = rockMine(items)
+  const bag = name => items.filter(item => item.name === `minecraft:${name}`).reduce((sum, item) => sum + item.count, 0)
+  let climbing = true
+  mine.ctx.supplies.acquire = async (name, target) => {
+    mine.calls.push([name, target])
+    if (climbing) return { done: false }
+    if (bag('stick') < 2) { items.splice(items.findIndex(item => item.name === 'minecraft:oak_planks'), 1); items.find(item => item.name === 'minecraft:stick').count += 4; return { done: false } }
+    items.find(item => item.name === 'minecraft:stick').count -= 2
+    items.push(pick(10 + items.length, 'stone', 131))
+    return { done: bag('stone_pickaxe') >= target }
+  }
+  // The first look climbs: nothing in the bag changes, one call.
+  assert.equal((await mine.tools({ request: IRON })).code, 'MINE_TOOL_SUPPLY')
+  assert.deepEqual(mine.calls, [['stone_pickaxe', 2]])
+  // At the table: one plank pair into sticks, then the pickaxe and its spare, in the one look.
+  climbing = false
+  items.find(item => item.name === 'minecraft:stick').count = 1
+  await mine.tools({ request: IRON })
+  assert.equal(bag('stone_pickaxe'), 2)
+  assert.equal(mine.calls.length, 4, JSON.stringify(mine.calls))
+  assert.equal((await mine.tools({ request: IRON })).code, 'MINE_TOOL_READY')
+})
