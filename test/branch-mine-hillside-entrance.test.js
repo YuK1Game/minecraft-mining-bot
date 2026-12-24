@@ -227,3 +227,22 @@ test('stall-release retires an unstarted shaft entry after repeated stalls or pr
   assert.deepEqual(immediate, ['mine shaft entry retire'])
   assert.equal(withFailure.early.mine.branch.retiring, 'MINE_ENTRANCE_STALLED')
 })
+
+// Live 2026-12-25 01:03-01:13 JST: the shaft at 308,46 (top Y115, the layer Y48) was dug down to Y98 with its ladder
+// before dusk; the night's stalls then retired the site as an entrance never begun (MINE_ENTRANCE_STALLED).
+test('stall-release leaves a shaft dug down a block or more: it is begun, whatever its confirmed depth', () => {
+  const branch = { plan: { shaft: { topY: 115 } }, shaft: { depth: 115, landings: {}, entry: true, dugDepth: 98 } }
+  const record = { early: { mine: { branch } } }
+  assert.deepEqual(releaseStalledTargets(record), [])
+  assert.deepEqual(releaseStalledTargets(record), [])
+  assert.equal(branch.retiring, undefined)
+  assert.equal(branch.shaft.entryStalled, undefined)
+  // Its entry torch not yet placed, still begun once a block is dug.
+  const early = { plan: { shaft: { topY: 115 } }, shaft: { depth: 115, landings: {}, dugDepth: 114 } }
+  assert.deepEqual(releaseStalledTargets({ early: { mine: { branch: early } } }), [])
+  // A depth that is not below the top (nothing dug) is no beginning.
+  const none = { plan: { shaft: { topY: 115 } }, shaft: { depth: 115, landings: {}, entry: true, dugDepth: 115 } }
+  const noneRecord = { early: { mine: { branch: none } } }
+  assert.deepEqual(releaseStalledTargets(noneRecord), ['mine shaft entry retry'])
+  assert.deepEqual(releaseStalledTargets(noneRecord), ['mine shaft entry retire'])
+})

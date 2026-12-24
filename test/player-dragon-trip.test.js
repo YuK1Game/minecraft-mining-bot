@@ -256,3 +256,64 @@ test('a trip the step cancelled, or one that found what it looked for, is no fai
   }
   assert.equal(l.ledger.spent({ stage: 'trip', target: '18,2', code: 'TRIP_FAILED', state: { from: '6,2' } }), false)
 })
+
+// Live 2026-12-24 17:20-12-25 01:52 JST: far from the bed, the trip to a mine site held for the night in its own pit while
+// the step that asked for it waited on the trip, and nothing named the wait; every mine site was retired at nightfall.
+test('the trip holding for the night names the step\'s wait for the morning, once, and the morning ends it', async () => {
+  const f = fakeTrip({ remaining: 200 })
+  const waits = []
+  const goal = { wait: code => waits.push(code) }
+  const waiting = expeditionTrip({ ...f, goal, sleep: tickOf })
+  const turns = async () => { for (let i = 0; i < 5; i++) await tickOf() }
+  try {
+    await turns()
+    assert.deepEqual(waits, [], 'walking is no wait')
+    f.trip.phase = 'night'
+    await turns()
+    assert.deepEqual(waits, ['DAWN'], 'named once, not on every look')
+    f.trip.phase = 'moving'
+    await turns()
+    assert.deepEqual(waits, ['DAWN', null])
+    f.trip.phase = 'night'
+    await turns()
+  } finally {
+    // The trip ends whatever was asserted, so a failure does not leave it polling.
+    f.trip.busy = false
+    await waiting
+  }
+  assert.deepEqual(waits, ['DAWN', null, 'DAWN', null], 'a trip that ends in the night leaves no wait behind')
+})
+
+test('the night in the trip\'s pit is no stall of the goal, and the mine\'s entrance is not retired for it', async () => {
+  const { createGoalLedger } = require('../src/modes/goal/goal-ledger')
+  const { createProgress } = require('../src/modes/dragon-progress')
+  const { releaseStalledTargets } = require('../src/modes/goal/stall-release')
+  // dragon-runtime.js in small: the run's named wait, the goal's watcher and what its decisions let go.
+  let clock = 1000000
+  const now = () => clock
+  const shared = {}
+  const ledger = createGoalLedger({ shared, now, world: () => 'w' })
+  const branch = { plan: { id: 'site-4', shaft: { topY: 104 } }, shaft: { depth: 104, landings: {} } }
+  const record = { early: { mine: { branch } } }
+  const dropped = []
+  const progress = createProgress({ shared, ledger, now, onReset: ({ waiting } = {}) => { if (!waiting) dropped.push(...releaseStalledTargets(record, { now })); return '' } })
+  const run = { wait: null }
+  const goal = { step: ledger.step, mark: ledger.mark, fail: ledger.fail, spent: ledger.spent, wait: code => { run.wait = code ? { code } : null } }
+  const look = () => progress.note('early.diamond_kit', { value: 0, scope: 'life' }, { n: 1, wait: run.wait, reason: '採掘場の入口へ向かって地上を進んでいます' })
+  const f = fakeTrip({ remaining: 118 })
+  const done = expeditionTrip({ ...f, goal, now, stallMs: 3600000, sleep: async () => { clock += 2000; look(); await tickOf() } })
+  const until = async ms => { const end = clock + ms; while (clock < end) await tickOf() }
+  try {
+    await until(6 * 60000) // walking and coming no closer before dusk
+    f.trip.phase = 'night'
+    await until(10 * 60000) // the night in the trip's own pit
+    f.trip.phase = 'moving'
+    await until(10 * 60000) // the morning's walk, still no closer
+  } finally {
+    f.trip.busy = false
+    await done
+  }
+  assert.equal(Math.round(ledger.goal().stalledMs / 60000), 16, `stalled ${ledger.goal().stalledMs} ms: the day's sixteen minutes, not the night's ten`)
+  assert.deepEqual(dropped, ['mine shaft entry retry'], 'one decision of the day\'s stall')
+  assert.equal(branch.retiring, undefined, 'the site is kept')
+})

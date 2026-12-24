@@ -35,6 +35,9 @@ const { mergeKeep, waterguardKeep } = require('./house/waterguard-carry')
 
 const HELD = '進まない目的を保留しています。場所・持ち物・接続が変わった時か、時間をおいて見直します。'
 const LET_GO_MS = 60000
+// The received day a night belongs to: the overworld clock counts on from the world's first tick (2608209 on the old
+// world), and a night slept through moves it to the next day's 0. null while the clock is not received.
+const dayRound = clock => Number.isSafeInteger(clock?.time) && /^server_/.test(String(clock?.source ?? '')) ? Math.floor(clock.time / 24000) : null
 const ACTIVE_SUPPLY_TTL_MS = 15000
 const cell16 = feet => feet && Number.isFinite(feet.x) ? [feet.x, feet.y, feet.z].map(v => Math.floor(v / 16)).join(',') : '?'
 
@@ -396,8 +399,10 @@ function createDragonRuntime (ports) {
     // Measured only from a received inventory and received armour; while either is open, nothing is counted as a result.
     const items = shared.inventoryUncertain || seen?.inventory?.known !== true || seen.inventory.uncertain ? null : seen.inventory.items
     const sized = armor && armor.known !== true ? null : measure({ key: at.key, items, worn: armor?.worn ?? [], reserve: reserveCounts(shared), record: at.record })
+    // The night's wait comes back once a day, and has its allowance in each (goal/goal-ledger.js `round`).
+    const wait = live.wait?.code === 'DAWN' ? { ...live.wait, round: dayRound(runtime.travel?.()?.travelClock?.()) } : live.wait
     progress.note(at.key, { feet: seen?.position, health: seen?.health, value: sized?.value ?? null, extras: sized?.extras ?? null, scope: ports.lifeKey?.() ?? null },
-      { n: live.n, wait: live.wait, reason: String(shown?.reason ?? '').replace(/。$/, '') + (live.outcome ? '・結果 ' + live.outcome.status + '/' + live.outcome.code : '') + (stepMs >= 60000 ? '・同じ1歩が ' + Math.round(stepMs / 1000) + ' 秒' : '') })
+      { n: live.n, wait, reason: String(shown?.reason ?? '').replace(/。$/, '') + (live.outcome ? '・結果 ' + live.outcome.status + '/' + live.outcome.code : '') + (stepMs >= 60000 ? '・同じ1歩が ' + Math.round(stepMs / 1000) + ' 秒' : '') })
     return owned
   }
   function mineKeep (inventory) {

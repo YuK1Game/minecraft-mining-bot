@@ -123,3 +123,34 @@ test('reloading a goal establishes a baseline and does not recount old work or a
   assert.equal(noteMineProgress(w.ctx), false, 'an interrupted owner cannot advance the goal')
   assert.equal(ledger.goal().marks['mine:construction'], before)
 })
+
+// Live 2026-12-25 01:03 JST: the shaft at 308,46 was dug from Y115 to Y98 and none of it counted: the depth is confirmed
+// only when the shaft reaches its layer.
+test('each block of the shaft dug down and laddered counts before the shaft reaches its layer', t => {
+  const world = { profile: 'p', realmId: 'r', dimension: 'overworld' }
+  const branch = { plan: { id: 'site-3', scope: world, shaft: { topY: 115, bottomY: 48 } }, shaft: { depth: 115, landings: {} }, progress: {} }
+  const mine = { branch }
+  assert.equal(constructionCount(mine, world), 0)
+  branch.shaft.dugDepth = 114
+  assert.equal(constructionCount(mine, world), 1)
+  branch.shaft.dugDepth = 98
+  assert.equal(constructionCount(mine, world), 17)
+  Object.assign(branch.shaft, { depth: 48, dugDepth: 48, landings: { upper: true } })
+  assert.equal(constructionCount(mine, world), 67)
+  for (const wrong of [200, 10, 98.5, '98']) {
+    Object.assign(branch.shaft, { depth: 115, dugDepth: wrong })
+    assert.equal(constructionCount(mine, world), 0, `dugDepth ${wrong} is outside the shaft`)
+  }
+  // Through the goal's mark in a received mine: each block is a step of progress.
+  const w = createMineWorld(t), topY = w.plan.shaft.topY
+  w.branch.shaft = { depth: topY, landings: {} }
+  const ledger = createGoalLedger({ shared: {}, world: () => 'world' })
+  ledger.open('early.diamond_kit')
+  w.ctx.goal = { mark: ledger.mark }
+  assert.equal(noteMineProgress(w.ctx), false, 'the first look is the baseline')
+  const progressed = []
+  for (const y of [topY - 1, topY - 2, topY - 3]) { w.branch.shaft.dugDepth = y; progressed.push(noteMineProgress(w.ctx)) }
+  assert.deepEqual(progressed, [true, true, true])
+  assert.equal(ledger.goal().marks['mine:construction'], -3)
+  assert.equal(noteMineProgress(w.ctx), false, 'the same depth again is no step')
+})

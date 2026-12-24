@@ -25,6 +25,12 @@
 //   started from here again (`ended: 'spent'`): the step decides without it until the Bot stands somewhere else.
 //   A trip that is refused at once (another operation is ending) is asked again two seconds later: one failure
 //   per PACE_MS at most, so three refusals in six seconds do not spend the way.
+// - while the trip holds for the night (its phase 'night': in its own pit, or where no pit could be made) the step waits on
+//   purpose for the morning: `goal.wait('DAWN')`, the expedition's night wait (goal/goal-ledger.js WAITS). Unnamed, the
+//   night in the trip's pit counted as a stall of the goal, and the goal's decisions let go of what the step held: every
+//   mine site of the new world was retired at nightfall with MINE_ENTRANCE_STALLED, each on the way to it or from it far
+//   from the bed, the stall lines naming the day's step and 「同じ1歩が 524 秒」 (live 2026-12-24 17:20, 18:15, 21:38 JST,
+//   12-25 01:13 and 01:52 JST).
 const STALL_MS = 240000, STALL_M = 8, POLL_MS = 500, PACE_MS = 60000
 const cell = (at, size) => at && Number.isFinite(at.x) && Number.isFinite(at.z) ? `${Math.floor(at.x / size)},${Math.floor(at.z / size)}` : null
 
@@ -38,8 +44,10 @@ async function expeditionTrip ({ start, status, cancel, cancelled = () => false,
   const begun = await start()
   const id = begun?.operationId ?? status()?.operationId ?? null
   const mine = () => { const trip = status(); return trip?.busy === true && (trip.operationId ?? null) === id }
-  let best = Infinity, bestAt = now(), why = null
+  let best = Infinity, bestAt = now(), why = null, dark = false
+  const night = on => { if (on === dark) return; dark = on; try { goal?.wait?.(on ? 'DAWN' : null) } catch { /* The goal reads the next look. */ } }
   while (mine()) {
+    night(status()?.phase === 'night')
     if (cancelled()) { why = 'cancelled'; break }
     let found = false
     try { found = typeof until === 'function' && until() === true } catch { /* Not in view. */ }
@@ -54,6 +62,7 @@ async function expeditionTrip ({ start, status, cancel, cancelled = () => false,
     if (now() - bestAt >= stallMs) { why = 'stalled'; break }
     await sleep(pollMs)
   }
+  night(false)
   if (why && mine()) {
     const left = status()?.remaining
     if (why === 'stalled') log(`遠征: 長距離移動が ${Math.round(stallMs / 60000)} 分進まないため、取り消して次の判断へ進みます（残り ${Number.isFinite(left) ? Math.round(left) : '?'}m）`)
