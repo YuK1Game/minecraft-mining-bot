@@ -3,7 +3,8 @@
 // Live 2026-11-18 22:03-22:07 JST: hunting beside the house after dark, health 19.1 -> 3.6 in nine hits.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { nightHome, TRY_MS } = require('../src/modes/dragon-night')
+const { nightHome, tripYields, duskEndsTrip, TRY_MS } = require('../src/modes/dragon-night')
+const { expeditionTrip } = require('../src/modes/dragon-trip')
 const { bedOf } = require('../src/modes/house/house-spawn')
 const { NIGHT } = require('../src/modes/dragon-rest-pit')
 const { homeward } = require('../src/travel/night-stop')
@@ -240,4 +241,42 @@ test("the server's answer: only its own words and the Bot's own flags count", ()
   assert.equal(bedAnswer.describe(bedAnswer.answerSince(shared, 150)), 'サーバーの返事: まだ眠れる時刻ではない（tile.bed.noSleep）・眠っている人 2/3・起こされた')
   assert.equal(bedAnswer.observe(host, 'text', { type: 'raw', message: 'tile.bed.respawnSet' }, now), true)
   assert.equal(bedAnswer.answerSince(shared, 250).refused, false, 'setting the spawn point is no refusal')
+})
+
+// Live 2026-12-24 18:11:10 JST: a trip 49 m from the bed dug its own night pit at the received time 11616 before the
+// night step ran, and the night passed in it (18:11-18:21 JST), the bed unused.
+test("another step's trip at dusk within 64 m of the bed is given up once a night, so that the night step walks home", () => {
+  const bed = bedOf(origin), shared = { playerHouse: { origin, done: true } }
+  const feet = { x: bed.x + 49.5, y: 64, z: bed.z + 0.5 }, dusk = { time: 11616, source: 'server_set_time' }
+  let now = 1e6
+  assert.equal(tripYields(shared, { feet, clock: { time: 6000, source: 'server_set_time' }, now }), null, 'by day the trip goes on')
+  assert.equal(tripYields(shared, { feet, clock: { time: 11616, source: 'guess' }, now }), null, 'an unknown clock is no dusk')
+  assert.equal(tripYields(shared, { feet: { ...feet, x: bed.x + 80.5 }, clock: dusk, now }), null, 'farther than 64 m: its own pit, as before')
+  assert.equal(tripYields({ ...shared, travelNightHome: { until: now + 60000 } }, { feet, clock: dusk, now }), null, 'the walk home itself')
+  assert.equal(tripYields({ ...shared, travelNight: { cover: { x: 1, y: 2, z: 3 } } }, { feet, clock: dusk, now }), null, 'already under a lid')
+  assert.equal(tripYields({ playerHouse: { origin, done: false } }, { feet, clock: dusk, now }), null, 'a house its build owns has no bed to go to')
+  assert.equal(Math.round(tripYields(shared, { feet, clock: dusk, now }).away), 49)
+  now += 60000
+  assert.equal(tripYields(shared, { feet, clock: { time: 12816, source: 'server_set_time' }, now }), null, 'once a night: a later trip of this night digs its pit')
+  now += 20 * 60000
+  assert.ok(tripYields(shared, { feet, clock: { time: 24000 + 11600, source: 'server_set_time' }, now }), 'the next night again')
+})
+
+test('the trip asks at each look: at dusk near the bed it is cancelled with a line, and the night step takes the night', async () => {
+  const bed = bedOf(origin), shared = { playerHouse: { origin, done: true } }, lines = []
+  let time = 11400, now = 1e6, busy = false, cancels = 0
+  const runtime = { raw: () => ({ dimension: 'overworld' }), travel: () => ({ travelClock: () => ({ time, source: 'server_set_time' }) }) }
+  const ctx = { shared, memory: { stage: 'early', early: {} }, getFeet: () => ({ x: bed.x + 49.5, y: 64, z: bed.z + 0.5 }) }
+  const ends = () => duskEndsTrip({ ctx, runtime, shared, feet: ctx.getFeet(), log: line => lines.push(line), now })
+  // The real waiting loop of a step's trip (dragon-trip.js), with this as its `cancelled`.
+  const trip = expeditionTrip({ start: async () => { busy = true; return { operationId: 1 } }, status: () => ({ busy, operationId: 1, remaining: 60 }), cancel: async () => { cancels++; busy = false },
+    cancelled: ends, now: () => now, sleep: async ms => { now += ms; time += 10 } })
+  const out = await trip
+  assert.equal(out.ended, 'cancelled')
+  assert.equal(cancels, 1)
+  assert.ok(time >= 11500, 'not before dusk')
+  assert.deepEqual(lines, ['遠征: 夕方になったため、長距離移動をやめて本拠点のベッドへ戻ります（ベッドまで 49m）'])
+  ctx.memory.stage = 'nether'
+  shared.dragonNight = {}
+  assert.equal(ends(), false, 'past the overworld part the night step does not run: the trip goes on')
 })

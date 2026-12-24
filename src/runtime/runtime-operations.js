@@ -708,7 +708,9 @@ function createRuntimeOperations (rt) {
       previewHouseBlock: data => rt.interactions.previewHouseBlock(data),
       // The starter house's bed: lie down to set the respawn point, then get up (modes/house/house-spawn.js).
       useBed: position => { rt.requireIdle({ inventoryRequired: false }); return rt.interactions.useBed(position) },
-      wakeBed: position => rt.working().sleeping ? rt.interactions.wakeBed?.(position) : null,
+      // Only while the server holds the Bot asleep (its own flags: combat/user-behaviors.js and modes/house/bed-answer.js).
+      // The state has no `sleeping` field: read from it, no wake was ever sent.
+      wakeBed: position => rt.working().sleeping === true || rt.userBehaviorSnapshot?.()?.sleeping === true || rt.host.shared.bedAnswer?.own?.sleeping === true ? rt.interactions.wakeBed?.(position) : null,
       previewUseBed: position => rt.interactions.previewUseBed(position),
       // The house door: an ordinary click opens or closes it (modes/house/house-door.js).
       useDoor: position => { rt.requireIdle({ inventoryRequired: false }); return rt.interactions.useDoor(position) },
