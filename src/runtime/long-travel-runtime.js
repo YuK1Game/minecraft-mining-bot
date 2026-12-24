@@ -289,6 +289,12 @@ function createLongTravelRuntime (rt) {
     // The way home to the bed after dusk (travel/night-stop.js `homeward`): no night pit on the way.
     const homeward = NS.homeward(rt.host.shared)
     if (phase.shelter && !homeward) {
+      // Near the house bed the trip ends here instead, whoever's it is, and the expedition's night step walks home to the
+      // bed (shared.travelNightYield, modes/dragon-night.js `nightYield`): a trip of the starter jobs dug its own pit 7 m
+      // from the bed and the night passed in it (live 2026-12-24 18:51:08-19:01:34 JST, (236, 117, 130)).
+      let home = null
+      try { home = night.cover ? null : rt.host.shared.travelNightYield?.() ?? null } catch { home = null }
+      if (typeof home === 'string' && home) return { stop: true, code: 'LONG_TRAVEL_NIGHT_HOME', message: home }
       // Three tries in a row, then one a minute: the Bot is moved by fights and falls, and another place may take a pit
       // (after the third failure the whole night stood in the open, live 2026-12-24 07:11-09:15 JST).
       if (!night.cover && (night.pitTried < 3 || Date.now() - (night.pitTriedAt ?? 0) >= 60000)) {

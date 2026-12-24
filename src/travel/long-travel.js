@@ -44,7 +44,9 @@ const reasons = {
   LONG_TRAVEL_NOT_ALIVE: '生存中の位置を確認できません',
   LONG_TRAVEL_CANCELLED: '移動を中断しました',
   LONG_TRAVEL_BUSY: 'ほかの移動の途中です',
-  LONG_TRAVEL_NO_PROGRESS: '同じ場所から先へ進めていません'
+  LONG_TRAVEL_NO_PROGRESS: '同じ場所から先へ進めていません',
+  LONG_TRAVEL_STOPPED: '区間の前の処理で移動を終えました',
+  LONG_TRAVEL_NIGHT_HOME: '夜のため、本拠点のベッドへ戻ります'
 }
 
 function createLongTravel ({ getState, getConfirmedState = getState, generation, rawContradicted, chunkTravel, requestTerrain = null, findPoint = null, walkTo = null, detour = null, inventoryReady = null, beforeLeg = null, record = null, trail = null, onSurface = null, save = async () => {}, log = () => {}, now = Date.now, sleep = (ms, { signal } = {}) => delay(ms, undefined, { signal }),
@@ -137,6 +139,8 @@ function createLongTravel ({ getState, getConfirmedState = getState, generation,
         try { r = await beforeLeg({ signal }) } catch (error) { r = { hold: true, phase: 'waiting', message: `区間の前の処理に失敗しました: ${String(error.message ?? error).slice(0, 100)}`, waitMs: 5000 } }
         add(r?.hold ? `hold_${r.phase ?? 'waiting'}` : 'food', now() - t0)
         if (signal.aborted) continue
+        // The preparation may end the trip where it stands (the night near the house bed): stopped, not failed.
+        if (r?.stop) throw fail(r.code ?? 'LONG_TRAVEL_STOPPED', r.message)
         if (r?.hold) { run.phase = r.phase ?? 'waiting'; if (r.message && r.message !== run.message) say(r.message); await timedSleep(`hold_${r.phase ?? 'waiting'}`, r.waitMs ?? 1000); continue }
         repeated = r?.repeated
         // Preparation can retreat, gather food or survive a respawn. Runtime
