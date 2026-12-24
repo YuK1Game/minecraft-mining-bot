@@ -116,6 +116,11 @@ function createDragonRuntime (ports) {
       const night = await nightHome(ctx, { clock: () => runtime.travel?.()?.travelClock?.(), rest })
       if (night) { judge(...says.night(runtime.travel?.()?.travelClock?.(), nightWay(night))); return night }
     }
+    // In a mine at night with a way out refused this night (mining/mine-night.js): the morning is waited for there.
+    if (inMine) {
+      const held = require('./mining/mine-night').held(ctx)
+      if (held) { judge(...says.night(runtime.travel?.()?.travelClock?.(), 'mine')); return held }
+    }
     // Planned mining stores its cargo in confirmed chests. Other expedition work retains its pack-room policy.
     const mine = record.early?.mine?.branch
     const capacityPending = mine?.capacityDestination || mine?.homeCapacityPending === true
