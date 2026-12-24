@@ -318,12 +318,16 @@ async function provisionFood (ctx, wanted = 32) {
     if (alt?.ready && !reach.given(alt.target?.runtimeId)) { plan = alt; excludeRuntimeIds = ids }
   }
   const name = target => String(target?.name ?? '').replace(/^minecraft:/, '')
-  // A source beyond the hunt's own walk is walked up to first (dragon-food-reach.js).
+  // A source beyond the hunt's own walk (farther than it plans, or above or below the Bot) is walked up to first, and
+  // when a cliff or a hole is still between them, by the road that digs and stacks (dragon-food-reach.js, hunt-approach.js).
   if (plan.ready && !reach.given(plan.target?.runtimeId) && reach.far(plan.target, feet) && typeof ctx.hands?.approach === 'function' && !ctx.cancelled()) {
     const at = plan.target.position, before = ctx.getFeet?.() ?? feet
-    ctx.log?.(`プレイヤーモード: 食料源 ${name(plan.target)}#${plan.target.runtimeId} へ歩いて近づきます（${Math.round(plan.distance ?? 0)}m）`)
+    const height = Number.isFinite(at?.y) && Number.isFinite(before?.y) ? `・高低${(at.y - before.y).toFixed(1)}` : ''
+    ctx.log?.(`プレイヤーモード: 食料源 ${name(plan.target)}#${plan.target.runtimeId} へ歩いて近づきます（${Math.round(plan.distance ?? 0)}m${height}）`)
     // Out of the home by its door first: the hops do not pass its walls (house/leave-home.js).
-    try { if (await require('./house/leave-home').leaveHome(ctx)) await ctx.hands.approach({ x: at.x, y: at.y, z: at.z }, APPROACH_STOP_M) } catch { /* judged by where the Bot stands now */ }
+    let way = null
+    try { if (await require('./house/leave-home').leaveHome(ctx)) way = await require('./hunt-approach').approachSource(ctx, at, { stop: APPROACH_STOP_M, climb: here => reach.climb(plan.target, here) }) } catch { /* judged by where the Bot stands now */ }
+    if (way?.built && !ctx.cancelled()) ctx.log?.(`プレイヤーモード: 食料源 ${name(plan.target)} と高さが違うため、掘る・積む道で同じ高さへ${way.ok ? '移りました' : `移れませんでした（${way.code ?? '理由不明'}）`}`)
     const gave = reach.approached(plan.target, before, ctx.getFeet?.() ?? before)
     if (gave) ctx.log?.(`プレイヤーモード: 食料源 ${name(plan.target)} へ歩いて近づけません（${String(ctx.hands.why?.() ?? '理由不明').slice(0, 60)}）。5分あけて別の食料源を探します`)
     return pending('食料源へ近づいてから狩ります。', gave ? failed('HUNT_NOT_REACHED', { remaining: left('gather') }) : partial('FOOD_HUNT', { remaining: left('gather') }))
