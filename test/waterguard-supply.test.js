@@ -31,7 +31,8 @@ test('all multi-output recipes budget whole crafts and preserve shared mining re
     ['cobblestone_slab', { cobblestone: 70, cobblestone_slab: RETAIN.cobblestone_slab }, 7, 'minecraft:cobblestone_slab', 2, 6],
     ['cobblestone_stairs', { cobblestone: 76 }, 5, 'minecraft:stone_stairs', 2, 4],
     ['cobblestone_wall', { cobblestone: 76 }, 7, 'minecraft:cobblestone_wall', 2, 6],
-    ['iron_door', { iron_ingot: 6 }, 2, 'minecraft:iron_door', 1, 3],
+    // An iron pickaxe is carried: without one, three iron are the pickaxe's (pickaxe-iron.js).
+    ['iron_door', { iron_ingot: 6, iron_pickaxe: 1 }, 2, 'minecraft:iron_door', 1, 3],
     ['wooden_trapdoor', { oak_planks: 44 }, 3, 'minecraft:trapdoor', 2, 2],
     ['wooden_door', { birch_planks: 38 }, 1, 'minecraft:birch_door', 1, 3],
     ['ladder', { ladder: RETAIN.ladder, stick: RETAIN.stick + 14 }, 4, 'minecraft:ladder', 2, 3],
@@ -128,7 +129,7 @@ test('one empty or filled bucket is reused across all water operations', () => {
   assert.deepEqual([plan(f.ctx, water).ready, plan(f.ctx, water).item, plan(f.ctx, water).needsRefill], [true, 'minecraft:bucket', true])
   f.set('bucket', 0); f.set('water_bucket', 1)
   assert.deepEqual([plan(f.ctx, water).ready, plan(f.ctx, water).item, plan(f.ctx, water).needsRefill], [true, 'minecraft:water_bucket', false])
-  f.set('water_bucket', 0); f.set('iron_ingot', 3)
+  f.set('water_bucket', 0); f.set('iron_ingot', 3); f.set('iron_pickaxe', 1)
   assert.deepEqual(plan(f.ctx, water).operation, { kind: 'craft', output: 'minecraft:bucket', times: 1, yield: 1, table: true })
 })
 

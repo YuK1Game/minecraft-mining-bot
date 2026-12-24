@@ -146,3 +146,30 @@ test('an added band level that cannot be saved is taken back', async () => {
   assert.equal(out.code, 'MINE_CHECKPOINT')
   assert.deepEqual(branch, before)
 })
+
+// Live 2026-12-25 06:40 JST: 「iron_pickaxe 0/1 ← iron_ingot 0/3 ← raw_iron 0/3」 with no armour and no shield, the
+// shield's and the armour's 25 to come right after the pickaxe's three: the band level is added for all of them now.
+test('the pickaxe\'s three with the diamond kit\'s iron to come add the band level now', async () => {
+  const f = plannerWorld(), plan = upper48(f)
+  ores(f, plan, 17)
+  const pickaxe = { resource: 'raw_iron', targetHeld: 3 }
+  const bare = mineCtx(f, plan)
+  bare.ctx.shared.playerDiamondFirst = true
+  bare.ctx.runtime.armor = () => ({ known: true, worn: [], offhand: null })
+  assert.equal(bandWanted(bare.ctx, bare.branch, pickaxe), true)
+  assert.equal(await addIronBand(bare.ctx, bare.branch, pickaxe), null)
+  assert.equal(bare.branch.plan.layers.length, 2)
+  assert.equal(layerOf(bare.branch, 'raw_iron'), bare.branch.plan.layers[1].id)
+  // With the armour and the shield on, the pickaxe's three alone are not by the dozen.
+  const armoured = mineCtx(f, plan)
+  armoured.ctx.shared.playerDiamondFirst = true
+  armoured.ctx.runtime.armor = () => ({ known: true, worn: ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots'].map(name => ({ name: `minecraft:${name}`, count: 1 })), offhand: { name: 'minecraft:shield', count: 1 } })
+  assert.equal(bandWanted(armoured.ctx, armoured.branch, pickaxe), false)
+  // Nor without the diamond-first order (only the pickaxe is then the kit's), nor with the kit's iron carried.
+  const plain = mineCtx(f, plan)
+  assert.equal(bandWanted(plain.ctx, plain.branch, pickaxe), false)
+  const carried = mineCtx(f, plan, { items: [{ slot: 0, name: 'minecraft:iron_ingot', count: 20 }, { slot: 1, name: 'minecraft:raw_iron', count: 5 }] })
+  carried.ctx.shared.playerDiamondFirst = true
+  carried.ctx.runtime.armor = () => ({ known: true, worn: [], offhand: null })
+  assert.equal(bandWanted(carried.ctx, carried.branch, pickaxe), false)
+})

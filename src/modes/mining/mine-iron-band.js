@@ -16,6 +16,7 @@ const { selectedLayer, supportsResource, MAX_LAYERS, IRON_BAND } = require('./mi
 const { protectedBySites } = require('./mine-sites')
 const state = require('./mine-state')
 const { count, scope, live, save, blocked, stopped } = require('./mine-common')
+const { kitNeed } = require('../house/kit-iron')
 
 // Iron still wanted from the mine before a level is added for it: the 24 of the armour, not the last one of a pickaxe.
 const BAND_NEED = 6
@@ -27,9 +28,21 @@ const NEAR = 32
 const raw = ctx => ctx.runtime.mineState?.() ?? ctx.runtime.raw()
 const inBand = y => y >= IRON_BAND.low && y <= IRON_BAND.high
 
+// The iron still to come: the request's, or what the diamond kit still lacks when that is more (house/kit-iron.js). The
+// pickaxe asks for its three first, and the shield's and the armour's 25 come right after it: asked for alone, the three
+// were mined at Y48 at 2.5 an hour (live 2026-12-25 06:40 JST, 「iron_pickaxe 0/1 ← iron_ingot 0/3 ← raw_iron 0/3」,
+// no armour and no shield) before the band was looked at.
+function ironToCome (ctx, { resource, targetHeld }) {
+  const request = targetHeld - count(ctx, resource)
+  const inventory = ctx.runtime?.inventory?.()
+  if (resource !== 'raw_iron' || !Array.isArray(inventory?.items)) return request
+  const kit = kitNeed(inventory, { worn: ctx.runtime?.armor?.() ?? null, diamondFirst: ctx.shared?.playerDiamondFirst === true })
+  return Math.max(request, kit - count(ctx, 'raw_iron') - count(ctx, 'iron_ingot'))
+}
+
 function bandWanted (ctx, branch, { resource, targetHeld }) {
   if (resource !== 'raw_iron' || !branch?.plan || branch.retiring || branch.segmentTask || branch.vein || branch.pendingAction) return false
-  if (targetHeld - count(ctx, resource) < BAND_NEED) return false
+  if (ironToCome(ctx, { resource, targetHeld }) < BAND_NEED) return false
   const layers = branch.plan.layers ?? []
   // One band level a mine (worked out, the iron goes on by the ordinary stacking: mine-controller.js stackOrRetire), and
   // only under the shaft's bottom (a shaft already below the band, as for the diamonds at Y-55, takes no level over it).
@@ -46,7 +59,7 @@ function bandWanted (ctx, branch, { resource, targetHeld }) {
 async function addIronBand (ctx, branch, request) {
   if (!bandWanted(ctx, branch, request)) return null
   const before = scope(ctx), previous = branch.plan, mine = ctx.memory.early.mine, now = (ctx.now ?? Date.now)()
-  const current = selectedLayer(branch, request.resource), need = request.targetHeld - count(ctx, request.resource)
+  const current = selectedLayer(branch, request.resource), need = ironToCome(ctx, request)
   const world = ctx.runtime.host?.()?.world ?? { getBlock: ctx.getBlock }
   const planned = await planMineExtension({ world, getState: () => raw(ctx), plan: previous, origin: ctx.getFeet(), resource: request.resource, targetCount: need, band: IRON_BAND,
     ownedFills: [...(branch.supportFills ?? []), ...(branch.temporarySeals ?? [])], isProtected: protectedBySites(mine.sites ?? [], previous.scope) }, { signal: ctx.signal })
