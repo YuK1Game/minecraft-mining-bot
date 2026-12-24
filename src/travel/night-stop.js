@@ -69,4 +69,12 @@ async function closePit ({ plan, item, getBlock, inventory, interactions, cancel
   return { ok: false, reason: 'NO_COVER_FACE' }
 }
 
-module.exports = { dayPhase, planPit, closePit, SHELTER_AT, RESUME_BEFORE }
+// The way home to the bed after dusk: modes/dragon-night.js marks the trip it starts in `shared.travelNightHome`
+// ({ until }), and that trip stops for no night pit and no food on the way (runtime/long-travel-runtime.js), as the bed
+// is the night's place.
+const homeward = (shared, now = Date.now()) => now < Number(shared?.travelNightHome?.until ?? 0)
+
+// In the pit under `lid` (its cover cell): the feet in the lid's column, below its top and above the pit's floor.
+const inPit = (lid, feet) => !!lid && !!feet && Math.floor(feet.x) === lid.x && Math.floor(feet.z) === lid.z && feet.y < lid.y + 0.99 && feet.y > lid.y - 4
+
+module.exports = { dayPhase, planPit, closePit, homeward, inPit, SHELTER_AT, RESUME_BEFORE }
