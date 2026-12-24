@@ -83,10 +83,18 @@ function plan (given = { x: 0, y: 0, z: 0 }, rotation = given.rotation ?? 0) {
     if (!changed) break
   }
   if (roofWaiting.size) throw new Error('Starter roof is disconnected from its construction stair landing')
+  // A chest is opened from the floor in front of it, and the Bot gets there through the door: those floor cells are laid
+  // before the chest. With only the cells below as dependencies, the first pair stood while the doorway's floor was
+  // still air (the chests were in hand, the slabs were not), and the pair could not be opened to be proved (live
+  // 2026-12-24 13:09-13:50 JST, chest-2-4-0 at (230..231,118,128), floor (231..233,117,129) air).
+  const floorAt = new Map(placements.filter(s => s.component === 'floor').map(s => [key(s.position), s]))
+  const entry = [BLUEPRINT.access.main_entry.interior_landing, BLUEPRINT.access.main_entry.approach].map(p => at({ x: p[0], y: p[1] - 1, z: p[2] }))
   const chestPairs = final.plan(origin).chestPairs.slice(0, 2).map((original, index) => {
     const pair = original.map(s => byId.get(s.id))
     depend(pair[1], pair[0])
-    pair.forEach(s => { s.storageIndex = index; s.priority = 16 + index / 100 })
+    const ways = [...original.frontAccess.map(p => floorAt.get(key({ ...p, y: p.y - 1 }))), ...entry]
+    if (ways.some(step => !step)) throw new Error('Starter chest access floor is missing from the plan')
+    pair.forEach(s => { s.storageIndex = index; s.priority = 16 + index / 100; for (const way of ways) depend(s, way) })
     return Object.assign(pair, { id: original.id, frontAccess: original.frontAccess, slotCount: 54 })
   })
   const pending = new Set(placements), ordered = [], done = new Set()
