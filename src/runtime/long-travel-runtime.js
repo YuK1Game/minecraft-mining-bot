@@ -47,7 +47,20 @@ function createLongTravelRuntime (rt) {
     const sleep = ms => new Promise(r => setTimeout(r, ms))
     const wait = async (fn, ms) => { const until = Date.now() + ms; while (Date.now() < until) { if (cancelled()) return false; if (fn()) return true; await sleep(200) } return fn() }
     const feet = () => { const p = rt.working().position; return p ? { x: p.x, y: p.y - 1.62, z: p.z } : null }
-    const plan = NS.planPit((x, y, z) => rt.host.world.getBlock(x, y, z), feet())
+    const getBlock = (x, y, z) => rt.host.world.getBlock(x, y, z)
+    let plan = NS.planPit(getBlock, feet())
+    // Not under the feet: the nearest cell a few steps off where it plans, walked to first (travel/night-site.js).
+    if (!plan.ready) {
+      const NSite = rt.require('./travel/night-site'), here = feet(), opts = { allowWater: false, allowLowHealth: true, maxDistance: 8 }
+      const site = await NSite.walkToSite({ sites: NSite.pitSites(getBlock, here), feet, cancelled, sleep,
+        preview: t => { rt.motionOrigin = rt.working(); return rt.movement?.preview(t, opts) },
+        start: t => { rt.requireIdle({ inventoryRequired: false }); rt.startMotion('navigation', t, opts) },
+        moving: () => ['moving', 'settling'].includes(rt.movement?.snapshot?.()?.phase) })
+      if (site) {
+        rt.host.log(`夜の穴: 足元に掘れないため（${plan.reason}${plan.name ? `:${plan.name}` : ''}）、${Math.round(Math.hypot(site.x - here.x, site.z - here.z))} マス先の (${Math.floor(site.x)}, ${site.y}, ${Math.floor(site.z)}) へ移って掘ります`)
+        plan = NS.planPit(getBlock, feet())
+      }
+    }
     if (!plan.ready) return { ok: false, reason: plan.reason + (plan.name ? `:${plan.name}` : '') }
     const isAir = c => { const b = rt.host.world.getBlock(c.x, c.y, c.z); return b?.known === true && /^minecraft:(?:air|cave_air)$/.test(b.name ?? '') }
     const items = () => rt.working().inventory?.items ?? []
@@ -263,8 +276,10 @@ function createLongTravelRuntime (rt) {
       night.cover = null; night.pitTried = 0; night.reason = null
     }
     if (phase.shelter) {
-      if (!night.cover && night.pitTried < 3) {
-        night.pitTried++
+      // Three tries in a row, then one a minute: the Bot is moved by fights and falls, and another place may take a pit
+      // (after the third failure the whole night stood in the open, live 2026-12-24 07:11-09:15 JST).
+      if (!night.cover && (night.pitTried < 3 || Date.now() - (night.pitTriedAt ?? 0) >= 60000)) {
+        night.pitTried++; night.pitTriedAt = Date.now()
         const r = await travelNightPit(signal)
         if (r.ok) { night.cover = r.cover; night.reason = 'night' }
         else return { hold: true, phase: 'night', message: `夕方です（時刻 ${phase.dayTime}）。ここに夜の穴を作れません: ${r.reason}`, waitMs: 3000 }

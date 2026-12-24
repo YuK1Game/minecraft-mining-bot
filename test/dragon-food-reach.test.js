@@ -196,3 +196,86 @@ test('when the nearest source is already given up with no trip left, another liv
   assert.equal(executed[3].maxSteps, 8)
   assert.equal(executed[3].maxHits, 8)
 })
+
+// Live 2026-12-24 04:25-14:13 JST, the new world's base on a mountain at (220,117,120): 76 hunts gained nothing and not
+// one animal was struck. 70 of them were at animals 2 to 30 blocks above or below the Bot, 41 ended without a step
+// (「既知の安全な陸上中継を作れない」 59 times), e.g. 11:26:49 chicken#8702 0.1 m off and fifteen blocks above the Bot,
+// which stood in a hole (足元 214.5,82.0,113.5). The source within the hunt's own 10 m was never walked up to.
+test('a source above or below the Bot is walked up to first however near; one at its height within the hunt\'s walk is not', () => {
+  const { CLIMB_M, APPROACH_MS } = require('../src/modes/dragon-food-reach')
+  let at = 1e6
+  const shared = {}, reach = () => foodReach(shared, { now: () => at })
+  const feet = { x: 214.5, y: 82, z: 113.5 }
+  const chicken = { runtimeId: '8702', name: 'minecraft:chicken', position: { x: 214.6, y: 97, z: 113.5 } }
+  assert.equal(reach().far(chicken, feet), true, 'fifteen blocks above, 0.1 m across')
+  assert.equal(reach().climb(chicken, feet), true)
+  assert.equal(reach().far({ ...chicken, position: { x: 218.5, y: 83, z: 113.5 } }, feet), false, 'one block up: the hunt\'s own walk')
+  assert.equal(reach().far({ ...chicken, position: { x: 218.5, y: 82 - CLIMB_M, z: 113.5 } }, feet), true, `${CLIMB_M} blocks down`)
+  assert.equal(reach().far({ ...chicken, position: { x: 218.5, y: undefined, z: 113.5 } }, feet), false, 'no height received: as before')
+  // The height counts in the walk's progress: up the hole and two blocks aside is nearer, though no nearer across.
+  assert.equal(reach().approached(chicken, feet, { x: 216.5, y: 96, z: 113.5 }), null)
+  assert.equal(reach().given(chicken.runtimeId), false)
+  at += APPROACH_MS
+  assert.equal(reach().approached(chicken, feet, feet), null, 'one walk that got nowhere')
+  at += APPROACH_MS
+  assert.ok(reach().approached(chicken, feet, { x: 214.5, y: 83, z: 113.5 }), `one block up is no progress: given up at ${MISSES}`)
+})
+
+test('in a shaft five blocks under a chicken: the hops cannot climb out, the dig-and-stack road brings the Bot up beside it, and the hunt goes on from there', async () => {
+  const { createDigWorld } = require('./helpers/dig-world')
+  // Grass at y 70 (feet in y 71), dirt to 67, stone under it. A shaft at (5, 66..70, 5) with the Bot at its bottom.
+  const legend = { a: 'air', g: 'grass_block', d: 'dirt', s: 'stone' }
+  const rows = {}
+  for (let y = 60; y <= 76; y++) {
+    rows[y] = []
+    for (let z = 0; z < 16; z++) {
+      let row = ''
+      for (let x = 0; x < 16; x++) row += x === 5 && z === 5 && y >= 66 && y <= 70 ? 'a' : y > 70 ? 'a' : y === 70 ? 'g' : y >= 67 ? 'd' : 's'
+      rows[y].push(row)
+    }
+  }
+  const w = createDigWorld({ x0: 0, z0: 0, feet: { x: 5.5, y: 66, z: 5.5 }, legend, rows }, {
+    outside: () => null,
+    items: [{ slot: 0, name: 'minecraft:stone_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 120 }, { slot: 1, name: 'minecraft:dirt', count: 16 }, { slot: 2, name: 'minecraft:stone_sword', count: 1 }]
+  })
+  const CHICKEN = { runtimeId: '8702', name: 'minecraft:chicken', kind: 'prey', position: { x: 9.5, y: 71, z: 5.5 } }
+  let clock = 1e6
+  const hunts = []
+  const ctx = {
+    ...w.ctx, now: () => clock, signal: new AbortController().signal, memory: { early: {} },
+    shared: { playerHouse: null },
+    runtime: { ...w.ctx.runtime, combatOwns: () => false },
+    operations: { ...w.ctx.operations,
+      foraging: { preview: () => ({ ready: true, kind: 'prey', target: CHICKEN, distance: 6 }), stop () {}, execute: async () => { hunts.push(w.cell()); return { ok: true, target: CHICKEN, steps: 2, hits: 1, foodGained: 1 } } },
+      quarry: { travelStatus: () => ({ busy: false }) } },
+    travelTo: async () => { throw new Error('no long trip here') }
+  }
+  const first = await provisionFood(ctx, 32)
+  assert.equal(first.reason, '食料源へ近づいてから狩ります。', JSON.stringify(first))
+  const at = w.cell()
+  assert.ok(Math.abs(at.y - 71) <= 1 && Math.max(Math.abs(at.x - 9), Math.abs(at.z - 5)) <= 2, `beside the chicken on its level: ${JSON.stringify(at)} ${w.lines.slice(-6).join(' / ')}`)
+  assert.ok(w.lines.some(line => /食料源 chicken#8702 へ歩いて近づきます（6m・高低5\.0）/.test(line)), w.lines.join('\n'))
+  assert.ok(w.lines.some(line => /食料源 chicken と高さが違うため、掘る・積む道で同じ高さへ移りました/.test(line)), w.lines.join('\n'))
+  assert.deepEqual(hunts, [], 'the walk is this look\'s work')
+  clock += 2000
+  await provisionFood(ctx, 32)
+  assert.equal(hunts.length, 1, 'the hunt from beside it')
+})
+
+test('the dig-and-stack road is tried only for a source near enough across and up or down, and not when the hops already brought the Bot to its level', async () => {
+  const { approachSource, BUILD_M } = require('../src/modes/hunt-approach')
+  const scene = feet => {
+    const built = []
+    const ctx = { cancelled: () => false, getFeet: () => ({ ...feet }), shared: {}, hands: { approach: async () => false } }
+    return { ctx, built, build: async (cell, { done }) => { built.push({ cell, beside: done({ x: cell.x + 2, y: cell.y, z: cell.z }), inside: done({ x: cell.x + 3, y: cell.y, z: cell.z }) }); return { ok: true } } }
+  }
+  const climb = feet => Math.abs(97 - feet.y) >= 2
+  const near = scene({ x: 214.5, y: 82, z: 113.5 })
+  assert.deepEqual(await approachSource(near.ctx, { x: 214.6, y: 97, z: 113.5 }, { climb, build: near.build }), { built: true, ok: true, code: null })
+  assert.deepEqual(near.built, [{ cell: { x: 214, y: 97, z: 113 }, beside: true, inside: false }], 'to a cell within two of it, on its level')
+  const wide = scene({ x: 214.5, y: 82, z: 113.5 })
+  assert.deepEqual(await approachSource(wide.ctx, { x: 214.5 + BUILD_M + 2, y: 97, z: 113.5 }, { climb, build: wide.build }), { built: false })
+  assert.deepEqual(wide.built, [], 'farther across: left to the hops and the next look')
+  const level = scene({ x: 214.5, y: 96, z: 113.5 })
+  assert.deepEqual(await approachSource(level.ctx, { x: 214.6, y: 97, z: 113.5 }, { climb, build: level.build }), { built: false })
+})

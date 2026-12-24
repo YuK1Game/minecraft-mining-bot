@@ -27,9 +27,14 @@
 // (hands.approach). Live 2026-12-01 18:51-20:06 JST: 154 hunts gained nothing in 45 minutes of food gathering; 102
 // of them were at animals 16 m and more away, up to 18 m above or below, each refused where the Bot stood
 // (「既知の安全な陸上中継を作れない」, NAVIGATION_NO_ROUTE) and tried again from the same place.
-// The walk is made once in APPROACH_MS for a source; one that did not bring the Bot nearer counts as a miss.
+// So is a source CLIMB_M or more above or below the Bot, however near: the hunt's walk only plans stands within
+// three blocks of the Bot's own height. Live 2026-12-24 04:25-14:13 JST, the new world's base on a mountain: 76
+// hunts gained nothing and not one animal was struck; 70 of them were at animals 2 to 30 blocks above or below
+// (median 5.4 m off), 41 ended without one step (「既知の安全な陸上中継を作れない」 59 times).
+// The walk is made once in APPROACH_MS for a source; one that did not bring the Bot nearer (by the distance that
+// counts the height too) counts as a miss.
 const MISSES = 2, CHASES = 3, REST_MS = 5 * 60000, NEAR_M = 6
-const HUNT_M = 10, APPROACH_MS = 60000
+const HUNT_M = 10, CLIMB_M = 2, APPROACH_MS = 60000
 
 function foodReach (shared, { now = Date.now } = {}) {
   const held = shared.dragonFoodMiss ??= {}
@@ -73,10 +78,16 @@ function foodReach (shared, { now = Date.now } = {}) {
   // The trip is over: the hunt gets its tries again from the new place.
   function walked (id) { const seen = entry(id); if (seen) { seen.tripped = true; seen.count = 0; seen.at = now() } }
   const flat = (at, feet) => at && feet && [at.x, at.z, feet.x, feet.z].every(Number.isFinite) ? Math.hypot(at.x - feet.x, at.z - feet.z) : null
-  // Whether the source is walked up to before it is hunted: beyond HUNT_M, and not walked to in the last APPROACH_MS.
+  // The height between the source and the Bot's feet; null when either is not known.
+  const rise = (at, feet) => Number.isFinite(at?.y) && Number.isFinite(feet?.y) ? Math.abs(at.y - feet.y) : null
+  const span = (at, feet) => { const gap = flat(at, feet); return gap === null ? null : Math.hypot(gap, rise(at, feet) ?? 0) }
+  // Whether the source is out of the hunt's own walk: beyond HUNT_M, or CLIMB_M or more above or below.
+  const climb = (target, feet) => (rise(target?.position, feet) ?? 0) >= CLIMB_M
+  // Whether the source is walked up to before it is hunted: out of the hunt's own walk, and not walked to in the last
+  // APPROACH_MS.
   function far (target, feet) {
     const gap = flat(target?.position, feet)
-    if (target?.runtimeId == null || gap === null || gap <= HUNT_M) return false
+    if (target?.runtimeId == null || gap === null || gap <= HUNT_M && !climb(target, feet)) return false
     const seen = entry(target.runtimeId)
     return !(seen && now() - (seen.approachedAt ?? -Infinity) < APPROACH_MS)
   }
@@ -84,12 +95,12 @@ function foodReach (shared, { now = Date.now } = {}) {
   function approached (target, before, after) {
     const id = String(target.runtimeId), seen = held[id] ??= { count: 0, chases: 0, at: now(), tripped: false }
     seen.approachedAt = now(); seen.at = now()
-    const was = flat(target.position, before), is = flat(target.position, after)
+    const was = span(target.position, before), is = span(target.position, after)
     if (was !== null && is !== null && is < was - 2) { seen.count = 0; return null }
     seen.count++
     return seen.count === MISSES ? seen : null
   }
-  return { given, missed, givenIds, missedIds, note, trip, walked, far, approached }
+  return { given, missed, givenIds, missedIds, note, trip, walked, far, climb, approached }
 }
 
-module.exports = { foodReach, MISSES, CHASES, REST_MS, NEAR_M, HUNT_M, APPROACH_MS }
+module.exports = { foodReach, MISSES, CHASES, REST_MS, NEAR_M, HUNT_M, CLIMB_M, APPROACH_MS }
