@@ -240,6 +240,14 @@ test('wire packets arrive after crafting updates, replay never leaks, and actual
   f.runtime.applyPacket('sync_world_clocks', { payload_type: 'sync_state', sync_states: [{ clock_id: 1n, time: 1000, paused: false }] }); assert.equal(f.facadeOptions.getClock().time, 1000)
   assert.ok(f.events[0].registered.includes('animate'))
 })
+test("the bed's answer is read from the wire: the server's words and the Bot's own sleep (modes/house/bed-answer.js)", t => {
+  const f = scene(t)
+  assert.ok(['text', 'level_event'].every(name => f.events[0].registered.includes(name)))
+  f.runtime.applyPacket('text', { type: 'translation', needs_translation: true, message: '%tile.bed.notSafe', parameters: [] })
+  f.runtime.applyPacket('level_event', { event: 'sleeping_players', position: { x: 0, y: 0, z: 0 }, data: (1 << 16) | 1 })
+  f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 2 }] })
+  assert.deepEqual(require('../src/modes/house/bed-answer').answerSince(f.shared, 0), { said: ['tile.bed.notSafe'], refused: true, asleep: true, woke: false, sleepers: { sleeping: 1, players: 1 } })
+})
 test('actual sleep stops idle input and invalidates once; wake waits for a fresh raw pose', async t => {
   const f = scene(t); f.runtime.resumeRequested(); const before = f.counters.invalidates.length
   f.runtime.applyPacket('set_entity_data', { runtime_entity_id: 1n, metadata: [{ key: 'player_flags', value: 2 }] }); const after = f.counters.invalidates.filter(v => v === 'user_behavior_sleep').length
