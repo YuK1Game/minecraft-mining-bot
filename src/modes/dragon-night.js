@@ -28,6 +28,7 @@ const { homeUse } = require('./dragon-home-use')
 const { NIGHT } = require('./dragon-rest-pit')
 const { inside: inHouse } = require('./house/house-exit')
 const bedAnswer = require('./house/bed-answer')
+const { overworldClock } = require('../runtime/world-clock')
 
 const TRY_MS = 30000, SLEEP_MS = 12000, POLL_MS = 500
 // The walk home after dusk. Farther than NIGHT_WALK_M from the bed it is not begun, and HOME_WALK_MS after this night's
@@ -183,15 +184,22 @@ const recoveryHoldsNight = record => !!record?.lootRecovery || !!record?.recover
 // 11639), and the expedition waited for that trip until the morning (「待ち OWNER は期限切れ」, live 2026-12-24
 // 18:51:08-19:01:34 JST). In the bed or under its own lid the night stays the expedition's until the morning lets the
 // Bot out. Farther from the bed, the starter jobs keep their own night under a lid, as before.
+// Asked by every `owns()`, also while the runtime is still being built (mode-runtime.js reads the owner when it is
+// attached mid-recovery): it reads the received clock from `shared` (runtime/world-clock.js), never the travel runtime,
+// and anything it cannot read is no night of the expedition's. Reading `runtime.travel()` there threw 「Cannot access
+// 'travelRuntime' before initialization」, and the hot reload kept the old code (live 2026-12-24 19:27:33 JST).
 function nightTakes ({ record, runtime, shared, feet, getBlock = null }) {
-  if (runtime?.raw?.()?.dimension !== 'overworld' || record?.stage !== 'early') return false
-  const pit = shared?.travelNight
-  if (shared?.dragonNight?.inBed || pit?.cover && pit.owner === 'dragon' && pit.reason === 'night') return true
-  if (dayPhase(runtime.travel?.()?.travelClock?.()).shelter !== true || !feet) return false
-  const house = shared?.playerHouse
-  const bed = house?.origin && houseDuty(house) !== 'build' ? bedOf(house.origin) : null
-  if (!bed || Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) > NIGHT_WALK_M) return false
-  return !require('./mining/mine-location').insideAnyMine({ runtime, shared, getFeet: () => feet, getBlock }, record)
+  try {
+    const dimension = runtime?.raw?.()?.dimension
+    if (dimension !== 'overworld' || record?.stage !== 'early') return false
+    const pit = shared?.travelNight
+    if (shared?.dragonNight?.inBed || pit?.cover && pit.owner === 'dragon' && pit.reason === 'night') return true
+    if (dayPhase(overworldClock(shared, dimension)).shelter !== true || !feet) return false
+    const house = shared?.playerHouse
+    const bed = house?.origin && houseDuty(house) !== 'build' ? bedOf(house.origin) : null
+    if (!bed || Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) > NIGHT_WALK_M) return false
+    return !require('./mining/mine-location').insideAnyMine({ runtime, shared, getFeet: () => feet, getBlock }, record)
+  } catch { return false }
 }
 
 // Every long trip at dusk asks this before it digs its own night pit (long-travel-runtime.js travelBeforeLeg, through
@@ -202,7 +210,7 @@ function nightTakes ({ record, runtime, shared, feet, getBlock = null }) {
 // Returns the line the trip ends with, or null.
 function nightYield ({ record, runtime, shared, feet, getBlock = null, now = Date.now() }) {
   if (!feet || recoveryHoldsNight(record)) return null
-  const clock = runtime?.travel?.()?.travelClock?.(), phase = dayPhase(clock), walk = shared?.dragonNight?.homeWalk
+  const clock = overworldClock(shared, runtime?.raw?.()?.dimension), phase = dayPhase(clock), walk = shared?.dragonNight?.homeWalk
   if (walk && phase.dayTime >= walk.dayTime && now - walk.at <= NIGHT_GAP_MS) return null
   if (!nightTakes({ record, runtime, shared, feet, getBlock })) return null
   const ends = tripYields(shared, { feet, clock, now })

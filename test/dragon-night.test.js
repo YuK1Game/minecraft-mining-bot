@@ -299,23 +299,28 @@ test("only the death's drops go before the night: the walk back to the reserve c
 // waited for that trip until the morning (「待ち OWNER は期限切れ」); the bed was not used.
 test("from dusk near the bed the night is the expedition's, also while the starter jobs have the player", () => {
   const { nightTakes } = require('../src/modes/dragon-night')
-  const bed = bedOf(origin), shared = { playerHouse: { origin, done: true } }
-  let time = 6000, dimension = 'overworld'
-  const runtime = { raw: () => ({ dimension }), travel: () => ({ travelClock: () => ({ time, source: 'server_set_time' }) }) }
+  const bed = bedOf(origin), clock = { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 6000 }
+  const shared = { playerHouse: { origin, done: true }, worldClocks: { 0: clock } }
+  let dimension = 'overworld'
+  // The received clock is read from `shared`, never from the travel runtime (not there while the runtime is built).
+  const runtime = { raw: () => ({ dimension }), travel: () => { throw new ReferenceError("Cannot access 'travelRuntime' before initialization") } }
   const record = { stage: 'early', early: {} }, feet = { x: bed.x + 7.5, y: bed.y - 1, z: bed.z + 0.5 }
   const takes = (extra = {}) => nightTakes({ record, runtime, shared, feet, ...extra })
   assert.equal(takes(), false, 'by day the starter jobs keep the player')
-  time = 11639
+  clock.time = 11639
   assert.equal(takes(), true)
   assert.equal(takes({ feet: { ...feet, x: bed.x + 80.5 } }), false, 'farther than 64 m: the starter jobs keep their own night, as before')
   assert.equal(takes({ feet: null }), false)
   assert.equal(takes({ record: { stage: 'nether', nether: {} } }), false, 'past the overworld part the expedition owns the player anyway')
-  assert.equal(nightTakes({ record, runtime, shared: { playerHouse: { origin, done: false } }, feet }), false, 'a house its build owns has no bed')
-  assert.equal(nightTakes({ record, runtime: { raw: () => ({ dimension }), travel: () => ({ travelClock: () => ({ time, source: 'guess' }) }) }, shared, feet }), false, 'an unknown clock is no dusk')
+  assert.equal(nightTakes({ record, runtime, shared: { ...shared, playerHouse: { origin, done: false } }, feet }), false, 'a house its build owns has no bed')
+  assert.equal(nightTakes({ record, runtime, shared: { ...shared, worldClocks: { 0: { ...clock, source: 'guess' } } }, feet }), false, 'an unknown clock is no dusk')
+  assert.equal(nightTakes({ record, runtime, shared: { playerHouse: shared.playerHouse, worldTime: { source: 'server_set_time', ticks: 11639 } }, feet }), true, "the set_time clock in the overworld")
   dimension = 'nether'
   assert.equal(takes(), false)
   dimension = 'overworld'
-  time = 24000 + 100
+  const unready = { raw: () => ({ dimension }), mineState: () => { throw new ReferenceError("Cannot access 'quarryRuntime' before initialization") } }
+  assert.equal(nightTakes({ record: { stage: 'early', early: { mine: { branch: { shaft: {}, plan: {} } } } }, runtime: unready, shared, feet }), false, 'what cannot be read is no night of the expedition')
+  clock.time = 24000 + 100
   assert.equal(takes(), false, 'the morning gives the player back')
   shared.dragonNight = { inBed: { at: 1, bed } }
   assert.equal(takes(), true, 'in the bed until the night step lets the Bot out in the morning')
@@ -328,11 +333,11 @@ test("from dusk near the bed the night is the expedition's, also while the start
 
 test('a long trip at dusk near the bed ends where it stands, once a night, and not once the night step walks home', () => {
   const { nightYield } = require('../src/modes/dragon-night')
-  const bed = bedOf(origin)
-  let time = 11639, now = 1e6
-  const runtime = { raw: () => ({ dimension: 'overworld' }), travel: () => ({ travelClock: () => ({ time, source: 'server_set_time' }) }) }
+  const bed = bedOf(origin), clock = { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 11639 }
+  let now = 1e6
+  const runtime = { raw: () => ({ dimension: 'overworld' }) }
   const record = { stage: 'early', early: {} }, feet = { x: bed.x + 7.5, y: bed.y - 1, z: bed.z + 0.5 }
-  const shared = { playerHouse: { origin, done: true } }
+  const worldClocks = { 0: clock }, shared = { playerHouse: { origin, done: true }, worldClocks }
   const ask = (extra = {}) => nightYield({ record, runtime, shared, feet, now, ...extra })
   assert.equal(ask({ record: { stage: 'early', early: {}, recovery: { at: 1, cause: 'zombie' } } }), null, "the death's drops go first")
   assert.equal(ask({ shared: { ...shared, travelNightHome: { until: now + 60000 } } }), null, 'the walk home itself')
@@ -342,10 +347,10 @@ test('a long trip at dusk near the bed ends where it stands, once a night, and n
   now += 30000
   assert.equal(ask(), null, 'once a night: a later trip of this night takes its pit')
   now += 20 * 60000
-  time += 24000
+  clock.time += 24000
   assert.ok(ask(), 'the next night again')
   // The night step has begun this night's walk: its trip (late, unmarked) may take a pit of its own, as before.
-  const walking = { playerHouse: { origin, done: true }, dragonNight: { homeWalk: { at: now, dayTime: 11639 } } }
+  const walking = { playerHouse: { origin, done: true }, worldClocks, dragonNight: { homeWalk: { at: now, dayTime: 11639 } } }
   assert.equal(ask({ shared: walking }), null)
   assert.ok(ask({ shared: walking, now: now + 20 * 60000 }), "an earlier night's walk is not this night's")
 })
