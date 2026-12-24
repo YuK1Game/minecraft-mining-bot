@@ -54,6 +54,12 @@ function openColumnBeside (getBlock, feet) {
 
 function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedPosition = null, getConfirmedStamp = () => null, reconcileExitOrigin = null, proveDryExit = null, getBlock, start, moving, getBreath = () => null, owner = null, stopWork = () => {}, scope = () => null, why = () => null, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   let shoreRetryAt = -Infinity, shoreChecks = null, unconfirmedLedge = null, shoreCheckRunning = false, shoreProof = null
+  // The last received position, disproved by the server's witness (the Bot confirmed elsewhere since it was received): it
+  // no longer says "in the water" until another position is received. A long trip stood 53 minutes on a dry bank, every
+  // try refused 「水から上がれないため、長距離移動を始めません」, because the last position the server sent lay in the
+  // lake 3 m off and nothing newer came while the Bot stood still (live 2026-12-24 08:36-09:29 JST, (206.6, 65, 161.5)).
+  let disproved = null
+  const receivedDisproved = () => disproved !== null && disproved.life === scope() && disproved.stamp != null && disproved.stamp === getConfirmedStamp()
   let busy = false, airAt = -Infinity, waitUntil = 0, since = null, anchor = null, said = -Infinity, lastExitFail = null
   const tracker = createSupplyOutcomeTracker({ taskId: 'water', shared, scope, now })
   const R = tracker.result
@@ -218,6 +224,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedP
       shoreCheckRunning = true; shoreRetryAt = now()
       try {
         const checked = await reconcileExitOrigin(current)
+        if (checked?.workingOk === true && checked?.receivedOk === false && scope() === before) disproved = { life: before, stamp: getConfirmedStamp() }
         let at = getPosition()
         const stamp = getConfirmedStamp()
         const mayProbe = checked?.workingOk === true && checked?.receivedOk === false || shortGap(checked, at, seen)
@@ -243,6 +250,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedP
             Math.hypot(proof.feet.x - latest.x, proof.feet.y - latest.y, proof.feet.z - latest.z) <= proofRadius &&
             Math.hypot(latest.x - at.x, latest.y - at.y, latest.z - at.z) <= 0.015 && dryProofVolume(proof.feet)) {
             shoreProof = { life: before, rawStamp: stamp, at: proof.receivedAt, feet: { ...proof.feet }, working: { ...latest } }
+            disproved = { life: before, stamp }
             log('プレイヤーモード: 岸の安全な足場と現在位置をサーバーの応答で確認しました')
           }
         }
@@ -327,7 +335,7 @@ function createPlayerWater ({ getMode, shared, agent, getPosition, getConfirmedP
     tick,
     runStep,
     exit,
-    needed: () => !validShoreProof() && (wet(getBlock, getPosition()) || (typeof getConfirmedPosition === 'function' && wet(getBlock, getConfirmedPosition()))),
+    needed: () => !validShoreProof() && (wet(getBlock, getPosition()) || (typeof getConfirmedPosition === 'function' && !receivedDisproved() && wet(getBlock, getConfirmedPosition()))),
     confirmedDry,
     drowning: () => drowning(),
     status: () => ({ active: busy, reason: busy ? '水から上がっています。' : null, lastOutcome: tracker.last() })

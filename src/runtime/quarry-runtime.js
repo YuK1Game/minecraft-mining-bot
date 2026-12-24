@@ -104,7 +104,7 @@ function createQuarryRuntime (rt) {
     return { ...state, food: Number.isFinite(hunger) ? hunger : Number.isFinite(hunger?.value) ? hunger.value : state.food ?? null, deathCause: rt.host.shared.deathRespawn?.cause ?? null, inventory: rt.host.shared.inventoryUncertain ? { ...state.inventory, uncertain: true } : state.inventory }
   }
   function confirmQuarryPosition (feet, settings) {
-    rt.quarryPositionVerifier ??= rt.createServerPositionVerifier({ client: rt.host.client, getState: quarryState })
+    rt.quarryPositionVerifier ??= rt.createServerPositionVerifier({ client: rt.host.client, getState: quarryState, log: text => rt.host.log(text, { level: 'WARN', category: 'movement' }) })
     return rt.quarryPositionVerifier.confirm(feet, settings)
   }
   function requestQuarryTerrain (request, settings) {

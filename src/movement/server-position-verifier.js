@@ -14,6 +14,18 @@ const { randomUUID: cryptoRandomUUID } = require('node:crypto')
 // https://learn.microsoft.com/en-us/minecraft/creator/commands/commands/testfor
 // https://learn.microsoft.com/en-us/minecraft/creator/documents/targetselectors
 const RADIUS = 0.12
+// Without game commands (a world with cheats off answers every command with commands.generic.disabled: live from
+// 2026-12-24 00:40 JST, the new world), the witness is the server's silence about the Bot's own movement. The Bot sends
+// its input every tick, and the server answers an input it does not accept with a correction (correct_player_move_prediction,
+// move_player), which also replaces the working pose. A working pose that has stood still for SETTLE_MS with no position
+// received meanwhile is the one the server holds: inside the asked volume it is confirmed as the inverted selector would
+// have confirmed it, outside it is not found. A moving Bot is not confirmed (the request times out as before).
+// Live before this, all day on the new world: 「移動の起点を照合」 working=false received=false 5040 times, pillar steps
+// ASCENT_POSITION_UNCONFIRMED 134 times, escapes ARRIVAL_UNCONFIRMED 132 times, and a long trip held 53 minutes on a dry
+// bank because the last received position lay in the lake 3 m off (08:36-09:29 JST, (206.6, 65, 161.5)).
+// A connection that refused commands asks again after REPROBE_MS (the owner may turn them back on).
+const DISABLED = new Set(['commands.generic.disabled'])
+const SETTLE_MS = 600, STILL_M = 0.05, POLL_MS = 50, REPROBE_MS = 10 * 60000, EYE = 1.62
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const BOUNDARY = new Set(['start_game', 'change_dimension', 'respawn', 'disconnect', 'close'])
 const copy = value => structuredClone(value)
@@ -31,12 +43,51 @@ function observedScope (s) {
   return JSON.stringify([s.profile, String(s.realm.id), s.connectionId, s.startedAt, s.dimension, String(s.runtimeEntityId), s.lifecycle.deathId])
 }
 
-function createServerPositionVerifier ({ client, getState, now = Date.now, timeoutMs = 1500, randomUUID = cryptoRandomUUID } = {}) {
-  if (typeof client?.queue !== 'function' || [getState, now, randomUUID].some(fn => typeof fn !== 'function') || !Number.isFinite(timeoutMs) || timeoutMs < 20 || timeoutMs > 10000) throw new Error('Position verifier needs received state, command packets and a bounded timeout')
+function createServerPositionVerifier ({ client, getState, now = Date.now, timeoutMs = 1500, randomUUID = cryptoRandomUUID, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), log = () => {} } = {}) {
+  if (typeof client?.queue !== 'function' || [getState, now, randomUUID, sleep, log].some(fn => typeof fn !== 'function') || !Number.isFinite(timeoutMs) || timeoutMs < 20 || timeoutMs > 10000) throw new Error('Position verifier needs received state, command packets and a bounded timeout')
   let pending = null; let lastResult = null
+  // The connection whose server refused commands, and when (the settle witness answers for it until REPROBE_MS).
+  let commandsOff = null, saidOff = null
+  // The still pose the last settle saw, and when it last saw it: a request right after another (the origin check asks
+  // about the working and the received position in turn) goes on from it instead of waiting the settle time again.
+  let still = null
   const used = new Set()
   const read = () => { try { return getState() } catch { return null } }
   const stamp = () => { const value = now(); return Number.isFinite(value) && value >= 0 ? value : null }
+  const connectionOf = s => typeof s?.connectionId === 'string' && s.connectionId ? s.connectionId : null
+  const workingFeet = s => s?.position && ['x', 'y', 'z'].every(k => Number.isFinite(s.position[k])) ? { x: s.position.x, y: s.position.y - EYE, z: s.position.z } : null
+  const silent = state => !!commandsOff && commandsOff.connection === connectionOf(state) && stamp() - commandsOff.at < REPROBE_MS
+  function refused (state) {
+    const connection = connectionOf(state)
+    commandsOff = { connection, at: stamp() }
+    if (saidOff === connection) return
+    saidOff = connection
+    try { log('位置の確認: サーバーでコマンドが無効なため、立ち止まった位置に補正が返らないことで確かめます') } catch { /* A log line cannot change the witness. */ }
+  }
+  // The settle witness: the working pose still for SETTLE_MS, with the received pose unchanged meanwhile.
+  async function settle (request) {
+    let anchor = null, first = true
+    while (pending === request) {
+      const state = read(), at = stamp()
+      if (observedScope(state) !== request.scope) { fail(request, 'POSITION_SCOPE_CHANGED'); return }
+      const feet = workingFeet(state)
+      if (!feet || at == null) { fail(request, 'POSITION_STATE_UNAVAILABLE'); return }
+      if (at > request.deadline) { fail(request, 'POSITION_TIMEOUT'); return }
+      const received = state.rawServerPositionUpdatedAt ?? null
+      const same = a => !!a && a.scope === request.scope && a.received === received && Math.hypot(feet.x - a.x, feet.y - a.y, feet.z - a.z) <= STILL_M
+      if (first && same(still) && at - still.seenAt >= 0 && at - still.seenAt <= 4 * POLL_MS) anchor = still
+      first = false
+      if (!same(anchor)) anchor = { ...feet, received, since: at, scope: request.scope }
+      still = { ...anchor, seenAt: at }
+      if (at - anchor.since >= SETTLE_MS) {
+        const radius = request.radius ?? RADIUS
+        if (Math.hypot(feet.x - request.feet.x, feet.y - request.feet.y, feet.z - request.feet.z) > radius + 1e-6) { fail(request, 'POSITION_NOT_FOUND'); return }
+        finish(request, { serverConfirmed: true, kind: 'server_position_volume', feet: copy(request.feet), radius, requestId: request.id, receivedAt: at, scope: request.scope, witness: state.positionSource === 'client_prediction' ? 'uncorrected_input' : 'received_position' })
+        return
+      }
+      try { await sleep(POLL_MS) } catch { /* The next look decides. */ }
+    }
+  }
   function finish (request, result) {
     if (pending !== request) return
     pending = null
@@ -69,6 +120,8 @@ function createServerPositionVerifier ({ client, getState, now = Date.now, timeo
       request.timer = setTimeout(() => fail(request, 'POSITION_TIMEOUT'), timeoutMs)
       signal?.addEventListener('abort', request.abort, { once: true })
       if (signal?.aborted) { request.abort(); return }
+      // Commands refused on this connection: no command is sent, the settle witness answers.
+      if (silent(state)) { request.witness = 'settle'; settle(request); return }
       try {
         client.queue('command_request', {
           command: `/testfor @s[x=${target.x},y=${target.y},z=${target.z},rm=${request.radius ?? RADIUS}]`,
@@ -97,12 +150,20 @@ function createServerPositionVerifier ({ client, getState, now = Date.now, timeo
     const inside = schema && packet.success_count === 0 && packet.output.length === 1 && output?.success === false && ['commands.generic.noTargetMatch', 'commands.testfor.failure'].includes(messageKey(output.message_id)) && Array.isArray(output.parameters) && output.parameters.every(p => typeof p === 'string')
     // Outside the volume: our own player matched the inverted selector.
     const outside = schema && packet.success_count === 1 && output?.success === true && messageKey(output.message_id) === 'commands.testfor.success' && parameters && (!request.playerName || output.parameters[0] === request.playerName)
+    // Commands are off on this server: the same request is answered by the settle witness, and so are the next ones.
+    if (schema && packet.success_count === 0 && output?.success === false && DISABLED.has(messageKey(output.message_id))) {
+      refused(read())
+      request.witness = 'settle'
+      settle(request)
+      return true
+    }
+    if (inside || outside) commandsOff = null
     if (inside) finish(request, { serverConfirmed: true, kind: 'server_position_volume', feet: copy(request.feet), radius: request.radius ?? RADIUS, requestId: request.id, receivedAt, scope: request.scope, witness: 'inverted_no_target' })
     else fail(request, outside ? 'POSITION_NOT_FOUND' : packet.success_count === 0 ? 'POSITION_COMMAND_REJECTED' : 'POSITION_OUTPUT_UNCONFIRMED', output?.message_id)
     return true
   }
 
-  function snapshot () { return { pending: !!pending, requestId: pending?.id ?? null, operationId: pending?.operationId ?? null, feet: pending ? copy(pending.feet) : null, radius: RADIUS, startedAt: pending?.startedAt ?? null, deadline: pending?.deadline ?? null, lastResult: copy(lastResult) } }
+  function snapshot () { return { pending: !!pending, requestId: pending?.id ?? null, operationId: pending?.operationId ?? null, feet: pending ? copy(pending.feet) : null, radius: RADIUS, startedAt: pending?.startedAt ?? null, deadline: pending?.deadline ?? null, lastResult: copy(lastResult), commandsOff: commandsOff ? { ...commandsOff } : null } }
   function cancel (reason = 'Position verification cancelled') { if (pending) fail(pending, 'POSITION_CANCELLED', reason); return snapshot() }
   return { confirm, applyPacket, cancel, snapshot }
 }

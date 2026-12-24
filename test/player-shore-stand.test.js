@@ -34,7 +34,7 @@ function bank (issue) {
   })
   const ctx = { getFeet: () => ground, getBlock, cancelled: () => false,
     runtime: { raw: () => raw, mineState: () => raw, mineConfirmPosition: async (...args) => ({ ...proof(...args), receivedAt: Date.now() }) } }
-  return { water, ctx, ground, wet, stats: () => ({ checks, starts }), age: () => { time += 2000 } }
+  return { water, ctx, ground, wet, stats: () => ({ checks, starts }), age: () => { time += 2000 }, receive: () => { stamp = 'packet3' } }
 }
 
 test('the narrow shore receipt can resolve a sub-metre gap over dry supported sand with received leaf litter', async () => {
@@ -44,6 +44,11 @@ test('the narrow shore receipt can resolve a sub-metre gap over dry supported sa
   assert.deepEqual(f.stats(), { checks: 1, starts: 0 })
   assert.equal(f.water.needed(), false)
   f.age()
+  // The proof has aged, but the received position it disproved does not say "in the water" again (player-water.js
+  // `disproved`): only a newly received one does.
+  assert.equal(f.water.confirmedDry(), false)
+  assert.equal(f.water.needed(), false)
+  f.receive()
   assert.equal(f.water.needed(), true)
 })
 
@@ -69,6 +74,10 @@ test('the complete confirmed footprint may be centred slightly inland only if it
   assert.equal((await f.water.exit()).ok, true)
   assert.deepEqual(f.stats(), { checks: 1, starts: 0 })
   f.ground.x += 0.1
+  // The proof holds only for the unchanged working position; the received position it disproved stays disproved.
+  assert.equal(f.water.confirmedDry(), false)
+  assert.equal(f.water.needed(), false)
+  f.receive()
   assert.equal(f.water.needed(), true)
 })
 
