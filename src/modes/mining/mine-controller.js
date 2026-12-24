@@ -12,6 +12,7 @@ const {walkLayer,reachLayer,leaveMine,enterMine:entry}=require('./mine-route')
 const {workVein,restoreVein,observedVeinStep}=require('./mine-veins')
 const {cellRest}=require('../supply-cell-rest')
 const {nextMine,retireMine,ensureMineLayer,parkMine}=require('./mine-sites')
+const {addIronBand}=require('./mine-iron-band')
 const {nearerSite}=require('./mine-revive')
 const {noteMineProgress,noteMinePreparation,noteShaftStage}=require('./mine-progress')
 const {checkStock,stockIsChecked,depositMine}=require('./mine-stock')
@@ -334,6 +335,8 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     if(stored)return stored
   }
   if(branch.vein && branch.request?.resource!==resource){branch.vein.closing=true;return outcome(await restoreVein(ctx,branch),'先の鉱脈を埋め戻してから資源を切り替えます。')}
+  // Iron by the dozen from a level above its band: a level in the band is added to the same shaft first.
+  {const band=await addIronBand(ctx,branch,{resource,targetHeld});if(band)return outcome(band)}
   const layer=layerOf(branch,resource)
   branch.request={resource,targetHeld,requester:requester??ctx.memory.stage,layer}
   if(branch.segmentTask){
