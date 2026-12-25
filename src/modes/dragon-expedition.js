@@ -24,7 +24,7 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
   let currentController = null, fence = null, acting = false, stepSince = 0
   let runs = 0, live = null, last = null
   const retry = createExpeditionRetry({ raw, lifeKey, legacyBusy, legacyIdle, loading, now, retryState, getBlock })
-  const status = () => displayed
+  const status = () => acting && !currentController?.signal.aborted && live?.activity ? live.activity : displayed
   // The run under way, or the last one: its number, its named wait and its outcome.
   function runState () {
     const at = now()
@@ -102,7 +102,15 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
     recoveringStep = recoveringHealth
     acting = true
     mine.acted = true
-    const result = await run(record, controller.signal, recoveringHealth, { n: mine.n, wait: code => { if (live === mine) mine.wait = code ? { code } : null } })
+    const result = await run(record, controller.signal, recoveringHealth, {
+      n: mine.n,
+      wait: code => { if (live === mine) mine.wait = code ? { code } : null },
+      // A long action can outlast the last displayed result by minutes.
+      // Its text belongs to this run only, never to the checkpoint or ledger.
+      activity: reason => {
+        if (live === mine && !controller.signal.aborted && typeof reason === 'string') mine.activity = { phase: 'working', reason }
+      }
+    })
     // Given up while it ran (abandon): another step owns the flags now.
     if (controller !== currentController) return
     // The worker can finish between timer ticks. Recheck the same receipts at

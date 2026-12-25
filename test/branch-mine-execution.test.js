@@ -14,6 +14,8 @@ const {createDragonSupplies}=require('../src/modes/dragon-supplies')
 
 test('direct-down shaft digs to target Y, places a ladder at each dug cell, and lights the landing',async t=>{
   const w=createMineWorld(t)
+  const activities = []
+  w.ctx.activity = line => activities.push(line)
   const out=await ensureShaft(w.ctx,w.branch,'upper')
   assert.equal(out.code,'MINE_SHAFT_READY',JSON.stringify({out,feet:w.feet(),last:w.lines.slice(-3)}))
   assert.equal(w.branch.shaft.depth,66)
@@ -24,6 +26,7 @@ test('direct-down shaft digs to target Y, places a ladder at each dug cell, and 
   assert.ok(shaftDigs.every(d=>d.target.accessPreparation==='shaft_descent'))
   const ladders=w.places.filter(p=>p.name==='minecraft:ladder').map(p=>p.position.y)
   assert.deepEqual(ladders,[70,69,68,67,66])
+  assert.ok(activities.some(line => /Y68.*目標Y66/.test(line)), JSON.stringify(activities))
   assert.ok(w.lines.some(line=>line.includes('縦坑のはしご設置') && line.includes('Y70→Y66') && line.includes('5段')),JSON.stringify(w.lines))
   assert.ok(w.saved.some(record=>record.branch.pendingAction?.kind==='place'),'the actual placement intent is durable before its peer receipt')
 })

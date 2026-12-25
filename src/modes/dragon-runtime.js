@@ -80,6 +80,7 @@ function createDragonRuntime (ports) {
   }
   async function step (record, signal, recoverHealth, live) {
     const ctx = ports.stepPorts(signal)
+    ctx.activity = live.activity
     ctx.goal = { ...goal, wait: code => live.wait?.(code) }
     const judge = ctx.judge = expeditionJudge({ journal, goal: () => ledger.goal(), clock: needClock, now })
     const dim = raw().dimension

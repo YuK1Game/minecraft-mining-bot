@@ -227,6 +227,8 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
   if(closingHazard && ['branch','main'].includes(step.kind) && typeof state.skipMineSegment==='function'){
     return closeHazardBranch(hazardCode??'MINE_HAZARD',Math.max(3,branch.failures[step.segmentId]??4))
   }
+  const place = step.kind === 'storage' ? '収納室' : step.kind === 'branch' ? '支線' : '幹線'
+  ctx.activity?.(`Y${branch.plan.layers.find(p => p.id === layer)?.y ?? cells.approach.y}の${place}で通路と床を整えています（第${progress.cursor + 1}区間）。`)
   const out=await excavateSegment(ctx,branch,step,cells)
   if(!live(ctx,before))return stopped()
   if(!received(out)){
@@ -462,6 +464,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   }
   // Only a stall at this work (the walk to the entrance, the entrance, the shaft) is the entrance's (mine-progress.js).
   noteShaftStage(ctx,branch)
+  ctx.activity?.(`採掘場の入口とはしごを確認しています（目標Y${branch.plan.layers.find(p => p.id === current)?.y}）。`)
   const entered=await enterRepairing(ctx,branch,current)
   noteShaftStage(ctx,branch)
   if(shut(entered))return outcome(await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE'),'採掘場へ入れないため、別の採掘場へ移ります。')
@@ -496,6 +499,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(branch.lobbyReady?.[current]!==scope(ctx) || storagePlan.pairIds.some(id=>!branch.storage?.pairs?.[id])){
     // Diamonds below take two chest pairs, not the room's eight: sixteen chests were 128 planks, 32 logs before the first
     // lower corridor (live 2026-11-29 05:27 JST, 「planks 0/32」 with the trees around cut out). The rest come later.
+    ctx.activity?.('採掘場でラージチェストの設置と54枠の受信を確認しています。')
     const storage=await ctx.minePorts.storage.ensure(branch.plan,current,{commission:storagePlan})
     if(!received(storage) || !live(ctx))return outcome(live(ctx)?storage:stopped(),'採掘層のラージチェストの結合と54枠を確認します。')
     branch.lobbyReady??={};branch.lobbyReady[current]=scope(ctx)

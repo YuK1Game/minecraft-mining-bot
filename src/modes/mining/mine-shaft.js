@@ -288,6 +288,7 @@ function landingFinish (branch, landing) {
 async function finishLanding (ctx,branch,layer) {
   const landing=branch.plan.shaft.landings.find(p=>p.layer===layer)
   if(!landing)return blocked('MINE_LANDING_MISSING','採掘層の踊り場を確認します。')
+  ctx.activity?.(`Y${landing.y}の踊り場の床と照明を確認しています。`)
   for(const p of landing.clear){const out=await digCell(ctx,branch,p,'landing');if(!received(out))return out}
   const finish=await action(ctx,branch,{kind:'shaft_landing',layer},()=>ctx.minePorts.ensureSegment(branch.plan,landingFinish(branch,landing)),()=>landing.clear.every(p=>open(at(ctx,p))))
   if(!received(finish))return finish
@@ -327,6 +328,7 @@ function createLadderProgressLog (ctx, shaft, goalY = null) {
   }
   return {
     record (y) {
+      if (Number.isSafeInteger(goalY)) ctx.activity?.(`縦坑のはしごを設置中です。Y${y}の設置を確認しました（目標Y${goalY}）。`)
       if (firstY == null) firstY = y
       lastY = y
       placed++

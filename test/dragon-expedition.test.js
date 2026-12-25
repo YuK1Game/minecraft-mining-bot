@@ -37,6 +37,33 @@ test('the ordinary crew drains before the expedition acts and only confirmed ste
   assert.equal(f.job.status().reason, 'ネザー偵察')
 })
 
+test('in-flight work replaces the last dashboard message only while owned, without committing a result', async t => {
+  let begin, release, late
+  const started = new Promise(resolve => { begin = resolve })
+  const hold = new Promise(resolve => { release = resolve })
+  const f = fixture(t, async (record, signal, health, live) => {
+    if (live.n === 1) return { reason: '資材を準備しています。' }
+    late = live.activity
+    begin()
+    live.activity('縦坑のはしごを設置しています。')
+    await hold
+    return { reason: '踊り場の確認中です。' }
+  })
+  await f.tick()
+  f.job.tick()
+  await started
+  try {
+    assert.equal(f.job.status().reason, '縦坑のはしごを設置しています。')
+    assert.equal(f.job.runState().outcome, null)
+    assert.equal(f.state.record().stage, 'early')
+  } finally {
+    release()
+    await f.job.settled()
+  }
+  late('中断済みの作業')
+  assert.equal(f.job.status().reason, '踊り場の確認中です。')
+})
+
 test('network or user cancellation cannot commit a delayed successful step', async t => {
   let begin, release
   const started = new Promise(resolve => { begin = resolve })
