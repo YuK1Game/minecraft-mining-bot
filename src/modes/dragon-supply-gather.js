@@ -424,6 +424,11 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false } = {}) {
     const faced = NEEDS_FACE.has(name) && name !== 'cobblestone'
     if (name === 'cobblestone' || faced) { const feet = ctx.getFeet(), cells = feet ? walkableCells({ ...feet, y: feet.y + 1.62 }, ctx.getBlock, ctx.runtime.host?.()?.world?.revision?.()) : null; reach = cells?.size > 1 ? cells : null }
     const pickup = { forPickup: true, reach, gravel: name === 'flint' }
+    const shallow = name === 'cobblestone' && Number.isFinite(floor)
+    const batch = ctx.memory?.early?.waterguard?.materialRequest
+    const preferSteps = shallow && (ctx.shared.stoneSteps || (batch?.name === 'cobblestone' && batch.target - (batch.held ?? 0) >= 16))
+    if (preferSteps && await require('./stone-steps').stoneSteps(ctx, { skip, reach, floor })) return
+    if (ctx.cancelled()) return
     const takeable = p => canCollectBrokenStone(ctx.getBlock, p, ctx.getFeet(), pickup.gravel) && ctx.hands.canMine(p) || hasStoneStand(ctx, p, STONE_HEIGHTS, pickup)
     const seeable = p => ctx.hands.canMine(p) || hasStoneStand(ctx, p, STONE_HEIGHTS, { reach })
     const six = []
@@ -522,6 +527,7 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false } = {}) {
     }
     if ((name === 'cobblestone' || name === 'flint') && ctx.runtime.raw().dimension === 'overworld' &&
         await uncoverStone(ctx, { findCells, rested, skip, gravel: name === 'flint' })) return
+    if (shallow && !preferSteps && !six.length && await require('./stone-steps').stoneSteps(ctx, { skip, reach, floor })) return
     // Stone in view and no walk to any of it: the dig-and-build way to the nearest place a stone is taken from,
     // before a trip elsewhere. A stone it does not lead to rests like one that was not taken.
     if (name === 'cobblestone' && !six.length && typeof ctx.hands?.block === 'function') {
