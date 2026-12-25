@@ -3,6 +3,7 @@
 const {at,solid,standY,count,scope,live,received,save,blocked,stopped,results}=require('./mine-common')
 const {walkLayer,reachLayer}=require('./mine-route')
 const {commissioningPlan}=require('./mine-commissioning')
+const {depositRevision}=require('./mine-deposits')
 
 async function reachStorage(ctx,branch,layer){
   const reached=await reachLayer(ctx,branch,layer)
@@ -22,7 +23,7 @@ async function reachStorage(ctx,branch,layer){
 }
 
 function stockKey(ctx,branch,layer){
-  const request=branch.request,revision=branch.storage?.lastDeposit?.revision??0
+  const request=branch.request,revision=depositRevision(branch.storage,layer)
   return JSON.stringify([request.resource,request.targetHeld,layer,scope(ctx),revision])
 }
 // The request's own layer keeps its key in stockChecked; another layer's room read for the same request keeps its own
@@ -79,7 +80,7 @@ async function depositMine(ctx,branch,layer,keep,options={}){
 // A new life, requirement or confirmed deposit invalidates that observation.
 async function takeSupplies(ctx,branch,layer,needs,storage){
   const missing=Object.keys(needs).filter(name=>count(ctx,name)<needs[name]).sort()
-  const before=scope(ctx),key=JSON.stringify([layer,before,branch.storage?.lastDeposit?.revision??0,Object.entries(needs).sort(),missing])
+  const before=scope(ctx),key=JSON.stringify([layer,before,depositRevision(branch.storage,layer),Object.entries(needs).sort(),missing])
   if(branch.supplyChecked===key)return {...results.completed('MINE_SUPPLIES_PREVIOUSLY_CHECKED'),serverConfirmed:true}
   const reached=await reachStorage(ctx,branch,layer)
   if(!received(reached))return reached

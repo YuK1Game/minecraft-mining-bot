@@ -97,7 +97,7 @@ function storedTargets (ctx, name, want = 0) {
 }
 
 const fetchKey = (ctx, targetMine, name, layer) =>
-  JSON.stringify([name, targetMine.plan?.id ?? 'mine', layer, scope(ctx), targetMine.storage?.lastDeposit?.revision ?? 0])
+  JSON.stringify([name, targetMine.plan?.id ?? 'mine', layer, scope(ctx), require('./mine-deposits').depositRevision(targetMine.storage, layer)])
 
 // A site given up as unreachable is tried again after FAILED_RETRY_MS: the trip to the old mine's raw_gold was given
 // up from a floating island (live 2026-12-07 12:28 JST), and an hour later the Bot walked past that mine's entrance

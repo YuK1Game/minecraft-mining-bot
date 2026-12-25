@@ -8,7 +8,8 @@ const { stationWorldScope } = require('../../common/world-scope')
 const { completed, blocked, failed, interrupted } = require('../return/return-result')
 const { key, air, solid, bottomSlab, confirmed, bare, held } = require('./mine-observed')
 const { cargo, capacityCargo, occupied, isCargo, RETAIN } = require('./mine-carry')
-const { commissioningPlan } = require('./mine-commissioning')
+const { commissioningPlan, firstDiamondTrip } = require('./mine-commissioning')
+const { recordDeposit } = require('./mine-deposits')
 
 const ROUNDS = 3, SETTLE_MS = 400
 
@@ -114,7 +115,7 @@ function createMineStorage (ctx, actions) {
     let transferred = 0
     const finish = async result => {
       if (transferred > 0) {
-        registry().lastDeposit = { layer: room.layer, confirmedTransferred: transferred, revision: (registry().lastDeposit?.revision ?? 0) + 1 }
+        recordDeposit(registry(), room.layer, transferred)
         if (!await actions.save()) return wait('MINE_CHECKPOINT_FAILED', 'owner_released')
       }
       return result
@@ -135,6 +136,13 @@ function createMineStorage (ctx, actions) {
     // Only received full boxes (or no commissioned box for this item kind)
     // can request more capacity. Unknown/access/transfer failures returned above.
     const remaining = stacks() ?? []
+    // Cargo has been banked. A loose slime ball or leaf litter is not a
+    // reason to climb 145 rungs for planks if the bag has its free slots.
+    if (capacity && drain && enough() && firstDiamondTrip(plan, room.layer, ctx.memory.early.mine.branch.request) &&
+        !remaining.some(isCargo) && !room.pairs.some(p => p.purpose === 'supply' && installed(p))) {
+      return finish(actions.done(transferred ? 'MINE_CAPACITY_FREED' : 'MINE_CAPACITY_READY',
+        { confirmedTransferred: transferred, freeSlots: 36 - occupied(actions.inventory()) }))
+    }
     const next = room.pairs.findIndex(pair => !installed(pair) && remaining.some(item => capacity ? (pair.purpose === 'cargo') === isCargo(item) : pair.purpose === 'cargo'))
     if (next >= 0) {
       const state = registry(), targets = state.targets ??= {}, previous = targets[room.layer]

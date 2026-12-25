@@ -72,7 +72,7 @@ async function prepareVeinReturn(ctx,branch){
     vein.closing=true
     const out=await pocketExit(ctx,branch,layer)
     if(!received(out))return out
-    const key=JSON.stringify([before,layer,needed,branch.storage?.lastDeposit?.revision??0])
+    const key=JSON.stringify([before,layer,needed,require('./mine-deposits').depositRevision(branch.storage,layer)])
     if(branch.lobbyReady?.[layer] && vein.supplyChecked!==key){
       const reached=await reachStorage(ctx,branch,layer)
       if(!received(reached))return reached

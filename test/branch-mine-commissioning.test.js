@@ -37,6 +37,21 @@ test('a progressive expedition diamond floor can start with one cargo pair and s
   assert.deepEqual(order().pairIds, ['lower:cargo-0', 'lower:cargo-1', 'lower:supply'])
 })
 
+test('a few incidental surface items do not commission an extra supply box when there is already room underground', async t => {
+  const w = fullSize(t)
+  w.plan.schedule = { lower: 'progressive_v1' }
+  w.branch.request.requester = 'early'
+  w.give('slime_ball', 2)
+  const deposit = freeSlots => w.ctx.minePorts.storage.deposit(w.plan, {
+    layer: 'lower', freeSlots, drain: true, select: inv => inv.items.filter(i => i.name === 'minecraft:slime_ball')
+  })
+  const ready = await deposit(6)
+  assert.equal(ready.code, 'MINE_CAPACITY_READY')
+  assert.ok(!w.branch.storage?.supplyTargets?.lower)
+  assert.equal((await deposit(32)).code, 'MINE_STORAGE_EXPANSION_REQUIRED')
+  assert.equal(w.branch.storage.supplyTargets.lower, true)
+})
+
 test('the supply pair at the far end of a large room is built without five unused cargo pairs', async t => {
   const w = fullSize(t)
   for (let n = 0; n < 24 && !w.branch.lobbyReady?.lower; n++) await requestMine(w.ctx, { resource: 'diamond', targetHeld: 1 })

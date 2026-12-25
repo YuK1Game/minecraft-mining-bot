@@ -3,9 +3,22 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const {createMineWorld}=require('./helpers/branch-mine-world')
 const {requestMine,stepLayer}=require('../src/modes/mining/mine-controller')
 const {mineSteps,stepCells}=require('../src/modes/mining/mine-geometry')
-const {depositMine}=require('../src/modes/mining/mine-stock')
+const {depositMine,stockIsChecked}=require('../src/modes/mining/mine-stock')
 const {protectedBySites,MAX_BYTES,MAX_SITES}=require('../src/modes/mining/mine-sites')
 const {workVein}=require('../src/modes/mining/mine-veins')
+
+test('the pre-existing stock revision survives per-floor invalidation and a saved restart', () => {
+  const { recordDeposit, depositRevision } = require('../src/modes/mining/mine-deposits')
+  const storage = { lastDeposit: { revision: 3, layer: 'lower' } }
+  recordDeposit(storage, 'layer-3', 498)
+  recordDeposit(storage, 'layer-2', 12)
+  const saved = JSON.parse(JSON.stringify(storage))
+  assert.equal(depositRevision(saved, 'layer-2'), 5)
+  assert.equal(depositRevision(saved, 'layer-3'), 4)
+  assert.equal(depositRevision(saved, 'lower'), 3)
+  assert.equal(depositRevision(saved, 'upper'), 3)
+  assert.equal(depositRevision({ lastDeposit: { revision: 9 } }, 'upper'), 9)
+})
 
 async function upper(t){
   const w=createMineWorld(t),step=mineSteps(w.plan,{layer:'upper'}).filter(p=>p.kind==='main')[1],cells=stepCells(w.plan,step)
@@ -24,9 +37,14 @@ test('stored ore is read once per request and again after an actual deposit, the
   out=await requestMine(w.ctx,{resource:'coal',targetHeld:3})
   assert.equal(w.opened.length,checked,'the same request does not open every chest on every mining tick')
   w.give('coal',5)
+  const elsewhere = 'lower'
+  w.branch.stockCheckedOther = { [elsewhere]: JSON.stringify(['coal',3,elsewhere,require('../src/modes/mining/mine-common').scope(w.ctx),0]) }
+  assert.equal(stockIsChecked(w.ctx,w.branch,elsewhere),true)
   const deposited=await depositMine(w.ctx,w.branch,'upper',{coal:0})
   assert.equal(deposited.code,'MINE_CARGO_STORED',JSON.stringify(deposited))
   assert.equal(w.branch.storage.lastDeposit.revision,1)
+  assert.equal(stockIsChecked(w.ctx,w.branch,'upper'),false)
+  assert.equal(stockIsChecked(w.ctx,w.branch,elsewhere),true,'a deposit does not invalidate unchanged rooms on other floors')
   assert.equal(w.items.filter(i=>i.name==='minecraft:coal').reduce((n,i)=>n+i.count,0),0)
   const digs=w.digs.length
   out=await requestMine(w.ctx,{resource:'coal',targetHeld:3})

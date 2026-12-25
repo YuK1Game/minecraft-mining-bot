@@ -2,6 +2,8 @@
 
 const { supportsResource } = require('./mine-layers')
 const INITIAL_PAIRS = 2
+const firstDiamondTrip = (plan, layer, request) => plan.schedule?.[layer] === 'progressive_v1' &&
+  request?.resource === 'diamond' && request.requester === 'early'
 
 // One contract drives preparation, carried reservations, progress and placement.
 // The room's final capacity/coordinates stay fixed; only its commissioning is phased.
@@ -12,7 +14,7 @@ function commissioningPlan (plan, layer, { branch = null, request = branch?.requ
   const progressive = plan.schedule?.[layer] === 'progressive_v1'
   // A deep expedition landing can start storing stone with four logs.
   // The first full cargo pair still asks for the next pair below.
-  const firstDiamond = progressive && request?.resource === 'diamond' && request.requester === 'early'
+  const firstDiamond = firstDiamondTrip(plan, layer, request)
   const initial = firstDiamond ? 1 : direct || progressive ? INITIAL_PAIRS : room.pairs.length
   const recorded = Number(branch?.storage?.targets?.[layer]) || 0
   // The supply pair is last in the blueprint. Its index in an older
@@ -29,4 +31,4 @@ function commissioningPlan (plan, layer, { branch = null, request = branch?.requ
   return { rooms, pairs: rooms.flatMap(room => room.pairs), pairIds: required.map(pair => pair.id), limit: required.length }
 }
 
-module.exports = { commissioningPlan, INITIAL_PAIRS }
+module.exports = { commissioningPlan, firstDiamondTrip, INITIAL_PAIRS }
