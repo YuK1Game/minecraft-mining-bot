@@ -12,7 +12,7 @@ const SIZES = Object.freeze([128])
 const MAX_CANDIDATES = 12
 const { mineWorldScope, mineLiveScope } = require('./mine-state')
 const { pocketOf, isMineNaturalBlock } = require('./mine-vein-geometry')
-const { shaftBoundary, shaftEntryBackingUsable, shaftEntryBackingSupportable, shaftVoids } = require('./mine-shaft-boundary')
+const { shaftBoundary, shaftEntryBackingUsable, shaftEntryBackingSupportable, shaftVoids, wallClosed } = require('./mine-shaft-boundary')
 const { commissioningPlan } = require('./mine-commissioning')
 const { mainCut } = require('./mine-cut')
 const FULL_GROUND = new Set(require('../../common/standing-ground').STANDING_GROUND.map(name => `minecraft:${name}`))
@@ -233,8 +233,11 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
         if (!(existingPlan && offset[1] === -1 && floor.has(id) && get(q).name === 'minecraft:gravel' &&
               supportedGravel(get, q))) unsafe(q)
         if (working && deferredSteps.has(working)) break
-        if (owners.has(id) && excavate.has(id) && offset[1] >= 0 && AIR.has(get(q).name) && !caveSeals.has(key(q))) {
-          caveSeals.set(key(q), q); stepCosts.get(owners.get(id).stepId).cost++
+        if (owners.has(id) && excavate.has(id) && offset[1] >= 0) {
+          const edge = get(q)
+          if (AIR.has(edge.name)) {
+            if (!caveSeals.has(key(q))) { caveSeals.set(key(q), q); stepCosts.get(owners.get(id).stepId).cost++ }
+          } else if (edge.known && !priorFixture(q, edge) && !wallClosed(get, q, edge, offset[1] === 1)) refuse(key(q))
         }
       }
     }

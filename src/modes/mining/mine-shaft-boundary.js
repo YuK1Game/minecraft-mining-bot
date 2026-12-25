@@ -1,7 +1,15 @@
 'use strict'
 
 const { air, solid } = require('./mine-common')
-const { clearableSitePlant } = require('../../quarry/storage/storage-site-terrain')
+const { clearableSitePlant, placementSupportOk, supportIssue } = require('../../quarry/storage/storage-site-terrain')
+
+// A solid-looking neighbour need not be a usable tunnel boundary. Apply
+// the same rule during the survey and when sealing the actual corridor.
+function wallClosed (read, p, block, overOpening) {
+  return placementSupportOk(block) || (!overOpening && block?.known === true && !block.extra?.length &&
+    /^minecraft:(?:gravel|sand|red_sand)$/.test(block.name ?? '') &&
+    supportIssue(read, { x: p.x, y: p.y + 1, z: p.z }) === null)
+}
 
 const shaftEntryBackingUsable = block => solid(block) || air(block) || clearableSitePlant(block)
 
@@ -72,4 +80,4 @@ function shaftVoids (plan, read, { maxY = plan?.shaft?.topY - 2, stopOnFirst = f
   return voids
 }
 
-module.exports = { shaftBoundary, shaftEntryBackingUsable, shaftEntryBackingSupportable, shaftLandingHasAnchor, shaftVoids }
+module.exports = { shaftBoundary, shaftEntryBackingUsable, shaftEntryBackingSupportable, shaftLandingHasAnchor, shaftVoids, wallClosed }

@@ -280,4 +280,21 @@ function createMineTable (ctx, actions = null) {
   return { set, back, carry, reclaim, ready, near, spots, wallStands, rest, resting, kit, kitAsked }
 }
 
-module.exports = { createMineTable, levelOf, woodOf, REST_MS, KIT_WOOD, KIT_MS, KIT_REST_MS }
+// A diamond recipe with every ingredient in hand uses no planks, so a
+// missing workbench can be made from spare wood. The wake-up and the
+// craft must agree that a received stand and a usable wall are available.
+function diamondTable (ctx) {
+  if (!ctx.shared?.expeditionStarterOnly || ctx.memory?.goal?.key !== 'early.diamond' ||
+      !ctx.minePorts || ctx.shared.inventoryUncertain || !ctx.getBlock) return null
+  const branch = ctx.memory.early?.mine?.branch
+  if (!branch?.plan || branch.segmentTask || branch.vein || branch.pendingAction || branch.retiring) return null
+  const bag = ctx.runtime.inventory?.()
+  if (!bag?.known || bag.uncertain || !Array.isArray(bag.items)) return null
+  const piece = require('../player-diamond-gear').nextGearNeed({ items: bag.items, worn: ctx.runtime.armor?.() })
+  if (!piece || count(bag.items, 'diamond') < piece.diamonds || count(bag.items, 'stick') < piece.sticks) return null
+  const table = createMineTable(ctx, ctx.minePorts)
+  if (!table.ready(branch) || !(table.near() || table.spots(branch.plan).length || table.wallStands(branch).length)) return null
+  return { table, output: piece.output }
+}
+
+module.exports = { createMineTable, diamondTable, levelOf, woodOf, REST_MS, KIT_WOOD, KIT_MS, KIT_REST_MS }

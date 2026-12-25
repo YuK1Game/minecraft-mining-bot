@@ -21,6 +21,7 @@ const REQUEST = { resource: 'raw_iron', targetHeld: 8 }
 const RECIPES = {
   'minecraft:stone_pickaxe': [{ cobblestone: 3, stick: 2 }, 1, true],
   'minecraft:stone_sword': [{ cobblestone: 2, stick: 1 }, 1, true],
+  'minecraft:diamond_sword': [{ diamond: 2, stick: 1 }, 1, true],
   'minecraft:cobblestone_slab': [{ cobblestone: 3 }, 6, true],
   'minecraft:ladder': [{ stick: 7 }, 3, true],
   'minecraft:chest': [{ oak_planks: 8 }, 1, true],
@@ -86,6 +87,26 @@ async function inMain (t) {
   w.ctx.shared.worldClocks = NIGHT
   return { w, count, set, placed, crafted, recovered }
 }
+
+test('a finished diamond order can use spare wood at night after its carried workbench was lost', async t => {
+  const { w, count, set, placed } = await inMain(t)
+  const night = require('../src/modes/mining/mine-night')
+  w.ctx.shared.expeditionStarterOnly = true
+  w.ctx.memory.goal = { key: 'early.diamond' }
+  w.branch.request = { layer: 'upper', requester: 'early', resource: 'diamond', targetHeld: 2 }
+  set('crafting_table', 0); set('oak_log', 5); set('diamond_pickaxe', 1); set('stick', 1); set('diamond', 1)
+  const climbs = w.climbs.length
+  night.hold(w.ctx)
+  assert.equal(night.held(w.ctx).wait.code, 'DAWN', 'an incomplete recipe cannot consume the spare log')
+  set('diamond', 3)
+  assert.equal(night.held(w.ctx), null)
+  for (let n = 0; n < 4 && !count('diamond_sword'); n++) await w.ctx.supplies.acquire('diamond_sword', 1)
+  assert.equal(count('diamond_sword'), 1, JSON.stringify(w.lines.slice(-4)))
+  assert.equal(count('diamond'), 1)
+  assert.equal(placed.length, 1)
+  assert.equal(w.climbs.length, climbs)
+  assert.equal(w.ctx.shared.mineNightHold, undefined)
+})
 
 test('a pick made at night keeps the ore trip working while the table pickup is still in flight', async t => {
   const { w, count, set, crafted } = await inMain(t)

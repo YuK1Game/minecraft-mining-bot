@@ -4,8 +4,8 @@ const { completed, partial, blocked, interrupted } = require('../return/return-r
 const { classifyMineCell, isMineTorchTarget, mineSteps, stepCells } = require('./mine-geometry')
 const { key, air, solid, bottomSlab, confirmed, held, FILL_BLOCKS, fillMaterial, slabHeld, slabName } = require('./mine-observed')
 const { low } = require('../low-block')
-const { placementSupportOk, supportIssue } = require('../../quarry/storage/storage-site-terrain')
-const { shaftBoundary } = require('./mine-shaft-boundary')
+const { placementSupportOk } = require('../../quarry/storage/storage-site-terrain')
+const { shaftBoundary, wallClosed: safeWall } = require('./mine-shaft-boundary')
 const { canSeePlacementFloor } = require('../../actions/interaction-sight')
 const { visibleMinePlacement } = require('./mine-actions')
 const { selectVisibleBlockFace } = require('../../combat/aim')
@@ -158,11 +158,7 @@ function createMineLighting (ctx, actions) {
     const open = []
     const pause = () => partial('MINE_FINISH_IN_PROGRESS', { progress: { confirmedBlocks: changed } })
     const clearSet = new Set((cells.clear ?? []).map(key))
-    const wallClosed = (p, b) => placementSupportOk(b) || (
-      !clearSet.has(key({ ...p, y: p.y - 1 })) &&
-      b?.known === true && !b.extra?.length && /^minecraft:(?:gravel|sand|red_sand)$/.test(b.name ?? '') &&
-      supportIssue(block, { x: p.x, y: p.y + 1, z: p.z }) === null
-    )
+    const wallClosed = (p, b) => safeWall(block, p, b, clearSet.has(key({ ...p, y: p.y - 1 })))
     // The opening ends here. An adjoining cave is closed, never treated as
     // part of the mine simply because its first cell was received as air.
     for (const p of walls) {

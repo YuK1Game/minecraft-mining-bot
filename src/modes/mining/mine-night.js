@@ -57,6 +57,15 @@ function held (ctx) {
   // Having a workbench, stone and a usable wall now can end an indoor
   // supply wait. Any actual climb out still has to pass hold() above.
   if (localFloorRefill(ctx, note)) { delete ctx.shared.mineNightHold; return null }
+  const gear = require('./mine-table').diamondTable(ctx)
+  if (gear) {
+    const key = [note.round, ctx.memory.early.mine.branch.plan.id, gear.output].join('/')
+    if (ctx.shared.mineGearTried !== key) {
+      ctx.shared.mineGearTried = key
+      delete ctx.shared.mineNightHold
+      return null
+    }
+  }
   return { phase: 'waiting', reason: '夜のため、採掘場の中で朝を待ちます。', wait: { code: 'DAWN' } }
 }
 

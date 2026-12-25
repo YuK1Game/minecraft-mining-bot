@@ -35,8 +35,13 @@ test('a main is ended at a step past its first blocks, with the branches that le
   assert.equal(mainCut({ ...plan, segments: plan.segments.filter(segment => segment.kind !== 'main') }, steps, step('upper:main:6'), new Set()), null)
 })
 
-async function evaluate (walls, options = {}) {
+async function evaluate (walls, options = {}, side = null) {
   const f = plannerWorld(), plan = geometry()
+  if (side) {
+    const read = f.world.getBlock
+    f.world.getBlock = (x, y, z) => x === side.x && y === side.y && z === side.z
+      ? { ...read(x, y, z), name: 'minecraft:sculk', runtimeId: 1000 } : read(x, y, z)
+  }
   for (const p of walls) f.put(p, 'tuff_bricks')
   // Iron in the first step of the main, and in the main beyond the wall.
   for (const p of [{ x: 7, y: 32, z: 7 }, { x: 14, y: 32, z: 8 }]) f.put(p, 'iron_ore')
@@ -59,6 +64,12 @@ test('a wall across the main refuses a new site, and ends the main of a level ad
   assert.equal(result.hazards, 0)
   assert.equal(result.availableTargetOre, 1, 'the iron beyond the wall stays in the rock')
   assert.deepEqual([...withClosed(plan, result).closed].sort(), [...BEYOND].sort())
+})
+
+test('a solid side block that the finishing pass cannot seal rules out the main before cutting through it', async () => {
+  const { result } = await evaluate([], { cutMain: true }, { x: 11, y: 34, z: 6 })
+  assert.equal(result.eligible, false)
+  assert.ok(result.unsafe?.blocks?.some(p => p.name === 'minecraft:sculk'))
 })
 
 test('a wall across the first blocks of the main, or beside the lobby, still refuses the level', async () => {

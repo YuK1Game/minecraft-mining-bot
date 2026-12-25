@@ -83,11 +83,15 @@ function createDragonSupplies (ctx) {
 
   // A table carried into the mine (mine-supplies.js takes one down), for any craft at a table there: it goes into the
   // corridor's wall beside the Bot (mining/mine-table.js), so that the craft climbs out of the mine only where no cell
-  // for it is beside the Bot, and is not held until the morning at night (mine-night.js). None is made of wood here: the
-  // craft's own parts may need it.
+  // for it is beside the Bot, and is not held until the morning at night (mine-night.js). Only a ready diamond
+  // recipe may also use a table made from the spare wood here.
   function carriedWallTable () {
     const branch = ctx.memory?.early?.mine?.branch
-    if (!ctx.minePorts || !branch?.plan || runtime.raw?.()?.dimension !== 'overworld' || !held('crafting_table') || !insideMine(ctx, branch)) return null
+    if (!ctx.minePorts || !branch?.plan || runtime.raw?.()?.dimension !== 'overworld' || !insideMine(ctx, branch)) return null
+    if (!held('crafting_table')) {
+      const gear = require('./mining/mine-table').diamondTable(ctx)
+      return gear && activeAcquire.has(gear.output) ? gear.table : null
+    }
     const table = require('./mining/mine-table').createMineTable(ctx, ctx.minePorts)
     return table.resting() ? null : table
   }
