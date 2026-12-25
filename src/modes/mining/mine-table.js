@@ -1,0 +1,213 @@
+'use strict'
+
+// A crafting table set into the wall of the mine beside the Bot, for what is made at a table of what the bag holds
+// (stone pickaxes for the rock, the corridor's floor slabs, ladders, chests), instead of the climb to a table on the
+// surface.
+//
+// Each such craft climbed out of the mine to a table above (mine-supplies.js `station`, dragon-supplies.js `station`
+// through mine-controller.js `beforeSurfaceSupply`), and from dusk on the climb is held until morning
+// (mine-night.js). Live 2026-12-25 08:40-11:05 JST (plan 3ca68b347d83f0d158a9, Y48): in five of the eight nights the
+// Bot stood in its mine for 5 to 9 of the night's 10 minutes, four of them on 「← stone_pickaxe 0/1」 and 「採掘場の入口へ
+// 戻り、必要な資材を補給します」, with a crafting table, the cobblestone and the wood in the bag.
+//
+// Where the table goes: a cell beside the Bot's corridor cell at the corridor's own height. Over the mine's slab floor
+// the feet stand half a block up (mine-geometry.js stepCells: the floor is a bottom slab at the layer's y - 1), so the
+// cell the feet are counted in is the slab's; a niche there would open half a block into the corridor
+// (station-room.js `wallSpots` counts that cell). The cell belongs to no part of the plan (classifyMineCell
+// 'vein_candidate': no corridor, floor, chest, shaft, torch or torch support), and it is either a pocket the mine opened
+// already (a vein cell, an earlier niche) on a solid floor, or plain rock whose other five sides are received, solid,
+// dry and no falling block, so the niche opens nothing else into the corridor. The table is put down through the
+// storage ports (operations.interactions.placeBlock), so the workstation record knows it, and taken back after the
+// craft (player-workstation-runtime.js recoverAt after each craft at it, recoverNearby here). The table is the one
+// carried, or one made in the bag's own grid of the wood carried beyond what the craft's own parts take (`wood`, in
+// planks); it stays in the bag after (mine-carry.js banks no table). Nothing is fetched for it: without a table or
+// the wood for one, without the parts, or with no such cell beside the Bot, the craft goes to the surface as before;
+// a cell that refused, or a craft that made nothing there, rests this REST_MS.
+const { classifyMineCell } = require('./mine-geometry')
+const { insideMine } = require('./mine-location')
+const { solid } = require('./mine-common')
+const { confirmed } = require('./mine-observed')
+const { count: kitCount, matches } = require('../dragon-supply-kit')
+const { createOpenStand } = require('../open-stand')
+
+const TABLE = 'minecraft:crafting_table'
+const OPEN = /^minecraft:(?:air|cave_air)$/
+const ROCK = /^minecraft:(?:stone|deepslate|andesite|diorite|granite|tuff|cobblestone|cobbled_deepslate|dirt|calcite)$/
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+const AROUND = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+const LIQUID = /water|lava/
+const TORCH = /torch/
+const NEAR = 4
+const REST_MS = 10 * 60000
+
+const count = (items, name) => kitCount(name, Array.isArray(items) ? items : [])
+// Planks a bag's wood makes: its planks and four for each log.
+const woodOf = items => count(items, 'planks') + 4 * count(items, 'log')
+// The corridor's air over the feet: the cell above a bottom slab the feet stand on, the feet's own cell on a full floor.
+const levelOf = feet => Math.floor(feet.y + 0.55)
+
+function createMineTable (ctx, actions = null) {
+  const block = (x, y, z) => (typeof ctx.getBlock === 'function' ? ctx.getBlock(x, y, z) : actions?.block?.({ x, y, z })) ?? null
+  // The expedition's shared state; a context without one keeps its notes here (nothing is added to the context).
+  const local = {}
+  const store = () => ctx.shared ?? local
+  const now = () => (ctx.now ?? Date.now)()
+  const openStand = createOpenStand({ getBlock: block, getFeet: () => ctx.getFeet?.(), walk: async () => false })
+  const say = line => {
+    if (store().mineTableSaid === line) return
+    store().mineTableSaid = line
+    ctx.log?.('採掘場: ' + line)
+  }
+  const items = () => {
+    const inventory = typeof actions?.inventory === 'function' ? actions.inventory() : ctx.runtime?.inventory?.()
+    return !store().inventoryUncertain && inventory?.known === true && inventory.uncertain !== true && Array.isArray(inventory.items) ? inventory.items : null
+  }
+  const branchOf = () => ctx.memory?.early?.mine?.branch ?? null
+  const resting = () => now() < (store().mineTableRest?.until ?? 0)
+  function rest (why) {
+    const note = store().mineTableRest = { until: now() + REST_MS, why: String(why ?? '').slice(0, 120) }
+    say(`坑道の中で作業台を使えなかったため（${note.why || '理由不明'}）、${REST_MS / 60000} 分は地上の作業台を使います`)
+  }
+
+  // A crafting table within NEAR cells that opens from where the Bot stands.
+  function near () {
+    const feet = ctx.getFeet?.()
+    if (!feet) return null
+    const at = { x: Math.floor(feet.x), y: levelOf(feet), z: Math.floor(feet.z) }
+    let best = null, far = Infinity
+    for (let dx = -NEAR; dx <= NEAR; dx++) for (let dz = -NEAR; dz <= NEAR; dz++) for (let dy = -2; dy <= 2; dy++) {
+      const cell = { x: at.x + dx, y: at.y + dy, z: at.z + dz }
+      if (block(cell.x, cell.y, cell.z)?.name !== TABLE) continue
+      const d = Math.hypot(cell.x + 0.5 - feet.x, cell.y + 0.5 - feet.y, cell.z + 0.5 - feet.z)
+      if (d < far && openStand.here(cell)) { best = cell; far = d }
+    }
+    return best
+  }
+
+  // The cells beside the feet the table may go into: pockets first, then rock to be dug. Only from a floor: not from a
+  // rung of the shaft's ladder or in the air.
+  function spots (plan) {
+    const feet = ctx.getFeet?.()
+    if (!feet || !plan) return []
+    const at = { x: Math.floor(feet.x), y: levelOf(feet), z: Math.floor(feet.z) }
+    const under = block(at.x, Math.floor(feet.y - 0.05), at.z)
+    if (under?.known !== true || /^minecraft:(?:air|cave_air|void_air|ladder|water|lava|flowing_water|flowing_lava|scaffolding)$/.test(under.name ?? '')) return []
+    const known = cell => block(cell.x, cell.y, cell.z)?.known === true
+    const out = []
+    for (const [dx, dz] of SIDES) {
+      const cell = { x: at.x + dx, y: at.y, z: at.z + dz }, here = block(cell.x, cell.y, cell.z)
+      if (here?.known !== true || here.extra?.length || classifyMineCell(plan, cell).role !== 'vein_candidate') continue
+      const others = AROUND.filter(([ox, , oz]) => !(ox === -dx && oz === -dz)).map(([ox, oy, oz]) => ({ x: cell.x + ox, y: cell.y + oy, z: cell.z + oz }))
+      if (others.some(p => !known(p))) continue
+      const wet = others.some(p => { const b = block(p.x, p.y, p.z); return LIQUID.test(b.name ?? '') || b.extra?.some(layer => LIQUID.test(layer?.name ?? '')) })
+      // No torch on any side of it, the corridor's own included: one hung on its face falls with the dig.
+      const lit = [...others, at].some(p => TORCH.test(block(p.x, p.y, p.z)?.name ?? ''))
+      if (wet || lit) continue
+      const floor = block(cell.x, cell.y - 1, cell.z)
+      // A new niche opens nothing of the shaft's and no chest's side. Beside a corridor still to be dug it is a cave
+      // cell that corridor's finish closes as any other (mine-lighting.js `boundary`); the table never stays in it
+      // (`back`).
+      const apart = others.every(p => classifyMineCell(plan, p).role !== 'shaft' && !/chest|shulker|barrel/.test(block(p.x, p.y, p.z)?.name ?? ''))
+      if (OPEN.test(here.name ?? '') && solid(floor)) out.push({ ...cell, dig: false })
+      else if (ROCK.test(here.name ?? '') && !here.protected && !here.protectionSource && apart && others.every(p => solid(block(p.x, p.y, p.z)))) out.push({ ...cell, dig: true })
+    }
+    return out.sort((a, b) => Number(a.dig) - Number(b.dig))
+  }
+
+  const stopped = () => ctx.cancelled?.() === true || ctx.signal?.aborted === true
+  const ports = () => require('../player-storage-ports').createStoragePorts({ operations: ctx.operations, getBlock: block, getFeet: ctx.getFeet,
+    getInventory: () => { const bag = items(); return bag ? { known: true, items: bag } : null }, disposed: stopped, ...(ctx.sleep ? { sleep: ctx.sleep, now } : {}) })
+
+  // Whether a craft whose parts take `wood` planks would be made here: inside the mine, not resting, and a table carried,
+  // standing near, or made of the wood beyond those planks.
+  function ready (branch = branchOf(), { wood = 0 } = {}) {
+    if (resting() || !branch?.plan || !insideMine(ctx, branch)) return false
+    const bag = items()
+    return !!bag && (count(bag, TABLE) > 0 || !!near() || woodOf(bag) - wood >= 4)
+  }
+
+  // A table this mine left standing (its craft cut off, by a fight or the end of the step) is taken back when the Bot
+  // is by it again, before another is made: left in the wall it would hold the finish of a corridor beside it.
+  async function reclaim () {
+    const left = store().mineTablePlaced, feet = ctx.getFeet?.()
+    if (!left || stopped()) return
+    const there = block(left.x, left.y, left.z)
+    if (there?.known === true && there.name !== TABLE) { delete store().mineTablePlaced; return }
+    if (!feet || Math.hypot(left.x + 0.5 - feet.x, left.z + 0.5 - feet.z) > NEAR || Math.abs(left.y - levelOf(feet)) > 1) return
+    await back()
+  }
+
+  // A table in the bag (or standing near) for the craft, made of the wood beyond `wood` planks when none is carried.
+  async function carry (branch = branchOf(), { wood = 0 } = {}) {
+    await reclaim()
+    if (!ready(branch, { wood }) || stopped()) return false
+    if (count(items(), TABLE) > 0 || near()) return true
+    const hands = ports()
+    // The table of the planks beyond the parts' own, after planks of one log at a time where they are short (or of
+    // another kind than the table takes).
+    for (let tries = 0; tries < 4 && !stopped() && count(items(), TABLE) < 1; tries++) {
+      const bag = items()
+      if (!bag) return false
+      if (count(bag, 'planks') - wood >= 4 && await hands.craftSmall(TABLE, 1)) break
+      const log = bag.find(item => matches('log', item))
+      if (!log || !await hands.craftPlanks(log.name, 1)) return false
+    }
+    const made = count(items(), TABLE) > 0
+    if (made) say('坑道の中で使う作業台を、持っている木で作りました')
+    return made
+  }
+
+  // → { cell, placed } with a table standing within reach for this craft, or null (the craft goes to the surface).
+  async function set (branch = branchOf(), { wood = 0 } = {}) {
+    if (!await carry(branch, { wood }) || stopped()) return null
+    const standing = near()
+    if (standing) return { cell: standing, placed: false }
+    const hands = ports(), cells = spots(branch.plan).slice(0, 3)
+    // Nothing beside the Bot here (in the shaft's bay, the storage room): the craft goes the old way, and is looked at
+    // again from the next place.
+    if (!cells.length) { say('ここでは坑道の横に作業台を置けるマスがないため、地上の作業台を使います'); return null }
+    let why = null
+    for (const cell of cells) {
+      if (stopped()) return null
+      if (cell.dig) {
+        const dug = typeof actions?.mine === 'function' ? await actions.mine({ x: cell.x, y: cell.y, z: cell.z }) : null
+        if (stopped()) return null
+        if (!confirmed(dug)) { why = dug?.detail ?? dug?.reason ?? dug?.code ?? '横の壁を掘れません'; continue }
+      }
+      const at = { x: cell.x, y: cell.y, z: cell.z }
+      if (await hands.place(at, TABLE)) {
+        store().mineTablePlaced = { ...at }
+        say(`作業台を坑道の横 (${at.x}, ${at.y}, ${at.z}) に置き、地上へ上がらずにここで作ります`)
+        return { cell: at, placed: true }
+      }
+      if (stopped()) return null
+      why = hands.refusal() ?? '作業台を置けません'
+      if (!hands.placementRetrySafe()) break
+    }
+    if (!stopped()) rest(why ?? '作業台を置けません')
+    return null
+  }
+
+  // The table this mine put down is taken back for the next craft; true when one came back.
+  async function back () {
+    if (stopped()) return false
+    let results = null
+    try { results = await ctx.operations?.playerWorkstations?.recoverNearby?.({ tablesOnly: true }) } catch { results = null }
+    const came = Array.isArray(results) && results.some(result => result?.phase === 'completed')
+    const left = store().mineTablePlaced
+    if (!left) return came
+    const standing = block(left.x, left.y, left.z)
+    if (standing?.known === true && standing.name !== TABLE) { delete store().mineTablePlaced; return came }
+    if (stopped() || standing?.known !== true || typeof actions?.mine !== 'function') return came
+    // Not taken back through the workstation record (the pickup refused or not offered): dug as the mine digs its rock,
+    // it drops beside the Bot. A table left in the wall would hold the corridor's finish (mine-lighting.js).
+    const dug = await actions.mine({ x: left.x, y: left.y, z: left.z })
+    if (!confirmed(dug)) return came
+    delete store().mineTablePlaced
+    return true
+  }
+
+  return { set, back, carry, reclaim, ready, near, spots, rest, resting }
+}
+
+module.exports = { createMineTable, levelOf, woodOf, REST_MS }
