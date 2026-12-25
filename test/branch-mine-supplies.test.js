@@ -238,6 +238,20 @@ test('three quarters of a cobblestone refill go into the mine; less keeps gather
 // Live 2026-12-25 12:34-12:44 and 12:54-13:04 JST (Y24, the first nights with the wall table, mine-table.js): the Bot had
 // gone down with no table and no wood (the torch refill burnt the last logs to charcoal at 12:24), so the corridor's
 // slabs, then a stone pickaxe (「planks 0/2 ← log 0/1」), waited for the morning in the mine.
+test('the diamond kit leaves actual planks for another chest pair even when the bag already has sticks', () => {
+  const f = fixture([], { oak_log: 3, stick: 20, crafting_table: 1 })
+  f.ctx.shared = { expeditionStarterOnly: true }
+  f.branch.request = { resource: 'diamond', requester: 'early', layer: 'lower' }
+  const table = require('../src/modes/mining/mine-table').createMineTable(f.ctx, f.actions)
+  assert.deepEqual(table.kit(), { name: 'log', amount: 4 })
+  f.inv.items.find(i => i.name === 'minecraft:oak_log').count = 4
+  assert.equal(table.kit(), null)
+  f.inv.items.find(i => i.name === 'minecraft:stick').count = 0
+  assert.deepEqual(table.kit(), { name: 'log', amount: 6 })
+  f.branch.request.resource = 'raw_iron'
+  assert.equal(table.kit(), null)
+})
+
 test('on the way down the mine takes its crafting table and two logs of wood, asked for four minutes at most', async () => {
   const { KIT_MS, KIT_REST_MS } = require('../src/modes/mining/mine-table')
   const f = fixture([], { ladder: 64, crafting_table: 0 })
