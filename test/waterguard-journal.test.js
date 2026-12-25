@@ -44,6 +44,21 @@ test('same-connection unknown outcome blocks resend until both actual block and 
   assert.equal(f.state.lastReceipt.reconciled, true)
 })
 
+test('a timeout can release an observed footprint but cannot claim ownership without item consumption', async () => {
+  const f = fixture()
+  let clock = 10000
+  f.ctx.now = () => clock
+  assert.equal(await f.log.beforeAction(f.info), true)
+  const cell = f.step.expectedCells[0]
+  f.world.set(cell.position, received(cell.nativeItem, model.propertiesFor(cell)))
+  clock += 21000
+  assert.equal(await f.log.reconcile(), true)
+  assert.equal(f.state.lastReceipt.revalidated, true)
+  assert.equal(f.state.lastReceipt.placed, undefined)
+  assert.equal(f.state.lastReceipt.serverConfirmed, undefined)
+  assert.equal(f.inv.items[0].count, 6)
+})
+
 test('reconnect reobserves an unsent empty footprint without fabricating a placement receipt', async () => {
   const f = fixture()
   f.ctx.saveMine = async () => false

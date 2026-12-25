@@ -56,7 +56,9 @@ async function reconcile (ctx, state, prepared) {
   const age = (ctx.now ?? Date.now)() - Number(pending.at ?? 0)
   if (pending.scope === liveScope(ctx) && age > 20000 && pending.position && ctx.getBlock(pending.position.x, pending.position.y, pending.position.z)?.known === true) {
     delete state.pending
-    state.lastReceipt = { stepId: pending.stepId, action: pending.action, revalidated: true, completed: complete, ...(complete ? { placed: pending.action === 'place' } : {}) }
+    // A matching cell can be left alone on the next survey, but without
+    // the item delta it cannot authorize removing it as our own work.
+    state.lastReceipt = { stepId: pending.stepId, action: pending.action, revalidated: true, completed: false, standing: complete }
     return save(ctx)
   }
   // A new connection/life cannot carry an old queued packet. Re-observe the
