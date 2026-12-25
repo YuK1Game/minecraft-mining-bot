@@ -1,10 +1,26 @@
 'use strict'
 
-const { inHomeYard } = require('../station-yard')
+const { inHomeYard, homeFurnaceFirst } = require('../station-yard')
 const { inside } = require('../house/house-exit')
 const { serviceHomeFurnaces } = require('../house/house-furnace-work')
 const { held } = require('./mine-observed')
 const { blocked, interrupted } = require('../return/return-result')
+
+// A previous partial furnace load may have left only a few torches.
+// A full load is worthwhile for the next deep trip while beside home,
+// provided the sticks, fuel, and four logs for the next room all fit.
+function shouldRefillAtHome (ctx, branch, bag) {
+  const request = branch?.request
+  if (!ctx.shared?.expeditionStarterOnly || request?.resource !== 'diamond' || request.requester !== 'early' ||
+      ctx.shared.inventoryUncertain || branch.refillTorches || branch.segmentTask || branch.vein || branch.pendingAction) return false
+  const y = branch.plan.layers.find(l => l.id === request.layer)?.y
+  const torches = held(bag, 'torch')
+  if (!(branch.plan.shaft.topY - y >= 64) || !(torches >= 8 && torches < 16)) return false
+  const batches = Math.ceil((32 - torches) / 4)
+  if (held(bag, 'stick') < batches || held(bag, 'charcoal') || held(bag, 'coal')) return false
+  const logs = batches + Math.ceil(batches / 4) + 4
+  return bag.items.some(row => /^minecraft:(?!stripped_).+_log$/.test(row.name) && row.count >= logs) && homeFurnaceFirst(ctx)
+}
 
 // A round trip from a deep mine takes longer than one furnace load.
 // While already inside with wood for two ovens, make a second batch in
@@ -40,7 +56,8 @@ async function mineCharcoal (ctx, actions, batches) {
       if (!log || !plank) return null
     }
     // Burn six planks in the first oven and only the remainder in the second.
-    const target = Math.min(16, log.count - 3, 8 + Math.floor((plank.count - 6) * 1.5))
+    const reserve = branch.request?.resource === 'diamond' && branch.request.requester === 'early' ? 4 : 3
+    const target = Math.min(16, log.count - reserve, 8 + Math.floor((plank.count - 6) * 1.5))
     order = shared.mineCharcoal = { plan: branch.plan.id, input: log.name, fuel: plank.name, target, started: now }
   }
   const say = n => `本拠点のかまどで坑道の松明用に木炭を焼いています（受取 ${n}/${order.target}）。`
@@ -57,4 +74,4 @@ async function mineCharcoal (ctx, actions, batches) {
   return blocked('MINE_CHARCOAL_COOKING', { kind: 'time', ms: 2500 }, { detail: result.checked ? say(got) : result.reason })
 }
 
-module.exports = { mineCharcoal }
+module.exports = { mineCharcoal, shouldRefillAtHome }

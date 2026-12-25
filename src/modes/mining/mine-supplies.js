@@ -318,6 +318,10 @@ function createMineSupplies (ctx, actions, storage) {
     // coal for the cook waited on 4 planks, the planks on a tree, and the trees around were cut out (live 2026-11-29
     // 00:10-00:22 JST: 12 torches held, 「planks 0/4」 and three 48 m trips). The refill is asked again with wood in hand.
     const woodHeld = have('log') > 0 || have('planks') >= 2
+    if (!shaftOnly && require('./mine-charcoal').shouldRefillAtHome(ctx, branch, actions.inventory()) && !insideMine(ctx, branch)) {
+      branch.refillTorches = true
+      needs.torch = 32
+    }
     // Sixteen torches are two hours of corridor: the rest of the refill is not a climb out for logs to burn into
     // charcoal (live 2026-11-29 01:52 JST: torch 23 of 32, raw iron 10/26 in the bag, up the shaft for 「log 0/3」).
     const coalHeld = have('coal') > 0 || have('charcoal') > 0

@@ -14,6 +14,34 @@ const { received } = require('./helpers/waterguard-world')
 const iron = targetHeld => ({ input: 'minecraft:raw_iron', output: 'minecraft:iron_ingot', targetHeld, fuel: 'minecraft:coal' })
 const visit = (f, request = iron(24)) => serviceHomeFurnaces(f.ctx, request, { approach: async () => true })
 
+test('a deep diamond return tops up a short torch reserve only near a usable home furnace with all parts and spare logs', () => {
+  const { shouldRefillAtHome } = require('../src/modes/mining/mine-charcoal')
+  const f = furnaceWorkServer({ oak_log: 12, torch: 11 })
+  f.ctx.shared.expeditionStarterOnly = true
+  const branch = { request: { resource: 'diamond', requester: 'early', layer: 'lower' },
+    plan: { shaft: { topY: 90 }, layers: [{ id: 'lower', y: -19 }] } }
+  const bag = () => ({ ...f.ctx.getInventory(), items: [...f.ctx.getInventory().items, { slot: 35, name: 'minecraft:stick', count: 8 }] })
+  assert.equal(shouldRefillAtHome(f.ctx, branch, bag()), true)
+  assert.equal(shouldRefillAtHome(f.ctx, branch, f.ctx.getInventory()), false)
+  const short = bag()
+  short.items.find(i => i.name.endsWith('_log')).count = 10
+  assert.equal(shouldRefillAtHome(f.ctx, branch, short), false)
+  const far = { ...f.ctx, getFeet: () => ({ x: 50, y: -19, z: 20 }) }
+  assert.equal(shouldRefillAtHome(far, branch, bag()), false)
+})
+
+test('parallel charcoal for a deep diamond trip keeps four logs for the next cargo pair', async () => {
+  const { mineCharcoal } = require('../src/modes/mining/mine-charcoal')
+  const f = furnaceWorkServer({ oak_log: 14, oak_planks: 8 })
+  f.ctx.shared.expeditionStarterOnly = true
+  const branch = { plan: { id: 'deep' }, request: { resource: 'diamond', requester: 'early' }, refillTorches: true }
+  f.ctx.memory.early.mine = { branch }
+  const out = await mineCharcoal(f.ctx, { inventory: f.ctx.getInventory, house: f.ctx.house }, 6)
+  assert.equal(out.code, 'MINE_CHARCOAL_COOKING')
+  assert.equal(f.held('oak_log'), 4)
+  assert.deepEqual([...f.ovens.values()].map(oven => oven.slots[0].count), [8, 2, 0])
+})
+
 test('a torch refill at the house makes reserve charcoal in parallel only with spare carried wood', async () => {
   const { mineCharcoal } = require('../src/modes/mining/mine-charcoal')
   const f = furnaceWorkServer({ oak_log: 19, oak_planks: 8 })
