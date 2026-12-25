@@ -247,6 +247,13 @@ function createDragonRuntime (ports) {
       const planting = await require('./dragon-saplings').plantSaplings(ctx)
       if (planting) return planting
     }
+    // A closed pocket of air in the house bed's reach is lit by day through a window, one torch each (bed-pocket-light.js):
+    // a monster kept in one refused the bed every night (live 2026-12-25 12:14-14:44 JST). At every stage, before the
+    // supplies' own work: it is one window and one torch.
+    if (dim === 'overworld' && !inMine && !rest.inside() && !record.recovery && !record.lootRecovery && !ports.threatened()) {
+      const pocket = await require('./bed-pocket-light').lightBedPockets(ctx, record)
+      if (pocket) { judge('bed_pocket', 'ベッドの近くの閉じた空洞を松明で照らします', pocket.reason); return pocket }
+    }
     // The surface round the house and the mine's entrance is lit until nothing there is dark (dragon-surface-light.js).
     if (dim === 'overworld' && record.stage === 'early' && !inMine && !supplyActive && !rest.inside() && !ports.threatened()) {
       const lighting = await require('./dragon-surface-light').lightSurface(ctx, record)
