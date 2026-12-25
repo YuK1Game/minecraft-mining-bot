@@ -68,3 +68,15 @@ test('a changed cell after approaching a stair prevents the cut', async () => {
   assert.deepEqual(w.minedNames, [])
   assert.equal(w.getBlock(1, 94, 1).name, 'minecraft:water')
 })
+
+test('an exhausted face releases a usable half-batch before the gathering walks away', async () => {
+  const w = woods(8)
+  w.ctx.shared.expeditionStarterOnly = true
+  const batch = w.ctx.memory.early.waterguard.materialRequest = { name: 'cobblestone', target: 64, active: true, held: 34 }
+  const inventory = w.ctx.runtime.inventory
+  w.ctx.runtime.inventory = () => ({ known: true, items: [...inventory().items, { name: 'minecraft:cobblestone', count: 34, slot: 1 }] })
+  await collect(w.ctx, 'cobblestone')
+  assert.equal(batch.localExhaustedAtCount, 34)
+  assert.deepEqual(w.trips, [])
+  assert.deepEqual(w.cell(), { x: 0, y: 95, z: 0 })
+})

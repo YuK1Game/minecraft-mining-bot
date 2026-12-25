@@ -395,7 +395,7 @@ async function runWaterguard (ctx, options = {}) {
       // The batch is a carrying target. The next placement or craft will
       // check its own minimum again. Do not travel for the last block.
       else if (starterOnly && !state.starter.ready && ask.name === 'cobblestone' && heldNow >= Math.max(8, ask.target / 2) &&
-        heldNow < ask.target && clock - ask.heldAt >= 25000 && !ctx.cancelled()) {
+        heldNow < ask.target && (ask.localExhaustedAtCount === heldNow || clock - ask.heldAt >= 25000) && !ctx.cancelled()) {
         require('./waterguard-carry').rememberRequest(ctx, state, { ...ask, target: heldNow })
         delete state.materialRequest
         return result(working(`手持ちの丸石${heldNow}個で施工を進めます。`, 'WATERGUARD_PARTIAL_BATCH'))

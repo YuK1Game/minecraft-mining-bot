@@ -635,6 +635,18 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
       }
     }
   }
+  // A remote search is expensive, especially on the first unarmoured
+  // days. Give a usable load back to the builder at the exhausted face.
+  const wg = ctx.memory?.early?.waterguard, order = wg?.materialRequest
+  if (name === 'cobblestone' && ctx.shared.expeditionStarterOnly && wg?.starter && !wg.starter.ready &&
+    order?.name === name && order.active && !ctx.shared.inventoryUncertain && !ctx.cancelled()) {
+    const bag = ctx.runtime.inventory()
+    const held = bag?.known === true && !bag.uncertain && require('./dragon-supply-kit').count(name, bag.items)
+    if (held >= Math.max(8, order.target / 2)) {
+      order.localExhaustedAtCount = held
+      return
+    }
+  }
   if (!localOnly) await explore(ctx, name)
 }
 // The places from which a log, or a dry vine/leaf against it, shows a face (the stone stands of dragon-stone-cover.js,
