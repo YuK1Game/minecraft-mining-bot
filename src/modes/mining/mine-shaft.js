@@ -717,6 +717,20 @@ async function ensureShaft (ctx,branch,layer) {
     const onLayer=feet && Math.abs(feet.y-target.y)<1.2 && require('./mine-location').insideMine(ctx,branch)
     if(onLayer)return {...results.completed('MINE_SHAFT_READY'),serverConfirmed:true}
   }
+  // A new doorway can be ordered at the end of a different corridor.
+  // Return via that corridor's floor, including half-height slabs, before
+  // attempting to mount the ladder or asking for the whole shaft column.
+  if (!branch.shaft.landings?.[layer] && !branch.pendingAction && !branch.segmentTask && !branch.vein) {
+    const here = ctx.getFeet?.()
+    const landing = here && shaft.landings.find(l => branch.shaft.landings?.[l.layer] &&
+      (Math.abs(here.y - l.y) < 0.15 || Math.abs(here.y - l.stand.y) < 0.15))
+    if (landing && Math.abs(Math.floor(here.x) - shaft.ladder.x) + Math.abs(Math.floor(here.z) - shaft.ladder.z) > 1 &&
+        require('./mine-location').insideMine(ctx, branch)) {
+      ctx.activity?.(`Y${landing.y}の坑道から縦坑の踊り場に戻っています。`)
+      const moved = await require('./mine-route').walkLayer(ctx, branch, landing.layer, landing.stand)
+      if (!received(moved)) return moved
+    }
+  }
   // Check missing terrain along the 1x1 column down to target.y - 1.
   const unknownColumn=[]
   for(let y=shaft.topY;y>=target.y-1;y--){

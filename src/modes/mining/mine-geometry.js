@@ -101,8 +101,10 @@ function createMineGeometry ({ scope, anchor, direction = 'east', width = 24, le
 // An extension owns only the newly surveyed lower construction. The original
 // mine identity and every upper line, chest, doorway and shaft column survive;
 // received progress remains history and is not recertified by this change.
-function extendMineGeometry (plan, { lowerY, expectedDrops = {}, resources = null, stacked = false, progressive = true } = {}) {
-  if (!plan?.id || !plan.layers?.length || plan.layers.length >= MAX_LAYERS || plan.layers[0].id !== 'upper' || plan.shaft.bottomY !== Math.min(...plan.layers.map(layer => layer.y)) || !Number.isInteger(lowerY) || lowerY > plan.shaft.bottomY - 6) throw Error('MINE_EXTENSION_INVALID')
+function extendMineGeometry (plan, { lowerY, expectedDrops = {}, resources = null, stacked = false, progressive = true, between = false } = {}) {
+  if (!plan?.id || !plan.layers?.length || plan.layers.length >= MAX_LAYERS || plan.layers[0].id !== 'upper' || plan.shaft.bottomY !== Math.min(...plan.layers.map(layer => layer.y)) || !Number.isInteger(lowerY)) throw Error('MINE_EXTENSION_INVALID')
+  if (between ? lowerY <= plan.shaft.bottomY || lowerY >= plan.layers[0].y || plan.layers.some(l => Math.abs(l.y - lowerY) < 6)
+    : lowerY > plan.shaft.bottomY - 6) throw Error('MINE_EXTENSION_INVALID')
   const id = nextLayerId(plan)
   const candidate = createMineGeometry({ scope: plan.scope, ...plan.site, upperY: plan.layers[0].y, lowerY,
     expectedDrops: { upper: plan.storage.find(room => room.layer === 'upper')?.estimatedDrops, lower: expectedDrops[id] ?? expectedDrops.lower } })
@@ -117,7 +119,7 @@ function extendMineGeometry (plan, { lowerY, expectedDrops = {}, resources = nul
     layers: [...copy(plan.layers), layer],
     segments: [...copy(plan.segments), ...candidate.segments.filter(segment => segment.layer === 'lower').map(rename)],
     storage: [...copy(plan.storage), room],
-    shaft: { ...copy(plan.shaft), bottomY: lowerY, landings: [...copy(plan.shaft.landings), rename(candidate.shaft.landings.find(landing => landing.layer === 'lower'))] } }
+    shaft: { ...copy(plan.shaft), bottomY: Math.min(plan.shaft.bottomY, lowerY), landings: [...copy(plan.shaft.landings), rename(candidate.shaft.landings.find(landing => landing.layer === 'lower'))] } }
 }
 
 function mineSteps (plan, { layer = null } = {}) {

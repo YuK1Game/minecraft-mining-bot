@@ -344,7 +344,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
     const first = steps.find(step => step.layer === storage.layer && step.kind === 'storage')
     if (first) stepCosts.get(first.id).cost += commissioningPlan(plan, storage.layer, { request: { resource } }).limit * 16
   }
-  const targetDepth = Math.min(plan.shaft.topY, shaftTop) - targetY + 1
+  const targetDepth = Math.max(0, Math.min(plan.shaft.topY, shaftTop) - targetY + 1)
   let prefixCost = shaftHardness + targetDepth * 1.9 + access + supports + shaftSealCost + Number(!existingPlan && !!plan.shaft.entryTorch), prefixDrops = shaftDrops, prefixSteps = 0
   const commission = commissioningPlan(plan, targetLayer, { request: { resource } })
   for (const step of steps.filter(step => step.layer !== targetLayer && commission.rooms.some(room => room.layer === step.layer) && step.kind === 'storage' && !closed.has(step.id))) { prefixCost += stepCosts.get(step.id).cost; prefixDrops += stepCosts.get(step.id).drops }
@@ -362,6 +362,9 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   const oreRoute = branchPriority.length ? { start: 0, resource, ends } : null
   const ordered = oreApproaches(prioritizeBranches(steps, branchPriority), oreRoute)
   const targetSteps = ordered.filter(step => step.layer === targetLayer && !closed.has(step.id) && !deferredSteps.has(step.id)), lastLobby = targetSteps.findLastIndex(step => step.kind === 'storage')
+  const diamondAccess = resource === 'diamond' && existingPlan
+    ? new Set(oreUnion.filter(ore => ore.resource === resource).map(ore => ore.access?.stepId)) : null
+  const lastDiamond = diamondAccess && targetSteps.findLast(step => diamondAccess.has(step.id))
   for (const [i, step] of targetSteps.entries()) {
     const cost = stepCosts.get(step.id); prefixCost += cost.cost; prefixDrops += cost.drops; prefixSteps++
     available += oreUnion.filter(ore => ore.resource === resource && ore.access?.stepId === step.id).length
@@ -377,6 +380,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   return { eligible: available > 0 || openDeferredDiamond || openLevel, unknown: 0, hazards: blocked.size, requestedOre: requested.size, availableTargetOre: available, targetCount, targetLayer, meetsTarget, shortfall: Math.max(0, targetCount - available),
     oreCounts: counts, oreUnion: oreUnion.map(({ access, ...ore }) => ore), estimatedDrops, value, costs, totalCost, targetCost, requiredPrefix: { layer: targetLayer, steps: prefixSteps, haulTrips: prefixTrips, haulDistance: prefixHaul }, costModel: 'weighted_work_units_v1', score: 1 / Math.max(1, targetCost),
     ...(branchPriority.length ? { branchPriority, oreRoute } : {}),
+    ...(lastDiamond ? { lastDiamondStep: lastDiamond.id } : {}),
     ...(closed.size ? { closedSteps: steps.filter(step => closed.has(step.id)).map(step => step.id) } : {}) }
 }
 

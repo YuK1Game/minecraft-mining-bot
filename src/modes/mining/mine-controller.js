@@ -410,6 +410,10 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(reordered)return outcome(reordered)
   const progress=branch.progress[layer],steps=mineSteps(branch.plan,{layer})
   const observedVein=observedVeinStep(ctx,branch,steps,progress,{allOres:progress.cursor<steps.length})
+  if(!observedVein && resource==='diamond' && stockIsChecked(ctx,branch,layer)){
+    const added=await require('./mine-between').addBetween(ctx,branch,steps,progress)
+    if(added)return outcome(added)
+  }
   if(!observedVein && progress.cursor===steps.length && stockIsChecked(ctx,branch,layer))return stackOrRetire(ctx,branch,layer,resource,targetHeld)
   // The stored ore is read once per stock key (mine-stock.js). With it read, nothing here needs the mine: the
   // supplies come first, from wherever the Bot stands, and the entry follows them. Entering here on every tick
@@ -499,8 +503,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(!received(lobby))return outcome(lobby,'採掘層の収納室と照明を整えます。')
   const storagePlan=commissioningPlan(branch.plan,current,{branch})
   if(branch.lobbyReady?.[current]!==scope(ctx) || storagePlan.pairIds.some(id=>!branch.storage?.pairs?.[id])){
-    // Diamonds below take two chest pairs, not the room's eight: sixteen chests were 128 planks, 32 logs before the first
-    // lower corridor (live 2026-11-29 05:27 JST, 「planks 0/32」 with the trees around cut out). The rest come later.
+    // Commission the initial cargo pairs only. Additional pairs follow actual storage demand.
     ctx.activity?.('採掘場でラージチェストの設置と54枠の受信を確認しています。')
     const storage=await ctx.minePorts.storage.ensure(branch.plan,current,{commission:storagePlan})
     if(!received(storage) || !live(ctx))return outcome(live(ctx)?storage:stopped(),'採掘層のラージチェストの結合と54枠を確認します。')

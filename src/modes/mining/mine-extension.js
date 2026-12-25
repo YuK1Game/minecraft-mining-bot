@@ -66,15 +66,20 @@ function extensionBounds (plan, resource = 'diamond', band = null) {
 // does not confirm the existing upper route; the movement owner checks it from
 // current receipts before either descent or return.
 async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?.approach, resource = 'diamond', targetCount = 1,
-  ownedFills = [], isProtected = () => false, maxLowerLevels = 4, maxWork = 6000000, maxCells = 2500000, yieldNow = immediate, band = null } = {}, { signal } = {}) {
+  ownedFills = [], isProtected = () => false, maxLowerLevels = 4, maxWork = 6000000, maxCells = 2500000, yieldNow = immediate, band = null, between = false } = {}, { signal } = {}) {
   const current = getState?.(), liveScope = mineLiveScope(current), scope = mineWorldScope(current)
   if (!liveScope || !sameWorld(plan?.scope, scope)) return { status: 'blocked', code: 'MINE_SCOPE_UNKNOWN' }
   resource = resourceName(resource)
   if (!plan.layers?.length || plan.layers[0].id !== 'upper' || !['diamond', 'raw_gold', 'redstone', ...STACKED].includes(resource) || !Number.isSafeInteger(targetCount) || targetCount < 1 || targetCount > 4096 || !Number.isInteger(maxLowerLevels) || maxLowerLevels < 1 || maxLowerLevels > 8 || !Number.isInteger(maxWork) || maxWork < 1 || maxWork > 20000000 || !origin || !['x', 'y', 'z'].every(axis => Number.isFinite(origin[axis]))) return { status: 'blocked', code: 'MINE_EXTENSION_INVALID' }
   if (band && (!STACKED.includes(resource) || !validBand(band, plan))) return { status: 'blocked', code: 'MINE_EXTENSION_INVALID' }
   if (plan.layers.length >= MAX_LAYERS) return { status: 'blocked', code: 'MINE_LAYER_LIMIT', diagnostics: { unknown: 0, maximumLayers: MAX_LAYERS } }
-  if (plan.shaft.bottomY - 6 < Math.max(-58, plan.site.surfaceY - MAX_SHAFT_DEPTH)) return { status: 'blocked', code: 'MINE_SHAFT_DEPTH_EXCEEDED', diagnostics: { unknown: 0, maximumShaftDepth: MAX_SHAFT_DEPTH } }
+  if (between && (resource !== 'diamond' || band || plan.shaft.bottomY + 6 > Math.min(-4, plan.layers[0].y - 6))) return { status: 'blocked', code: 'MINE_EXTENSION_INVALID' }
+  if (!between && plan.shaft.bottomY - 6 < Math.max(-58, plan.site.surfaceY - MAX_SHAFT_DEPTH)) return { status: 'blocked', code: 'MINE_SHAFT_DEPTH_EXCEEDED', diagnostics: { unknown: 0, maximumShaftDepth: MAX_SHAFT_DEPTH } }
   const bounds = extensionBounds(plan, resource, band)
+  if (between) {
+    bounds.min.y = plan.shaft.bottomY + 2
+    bounds.max.y = Math.min(0, plan.layers[0].y - 2)
+  }
   const survey = await surveyMineRegions({ world, getState, bounds, maxCells, yieldNow, isProtected }, { signal })
   if (!['ready', 'partial'].includes(survey.status)) return survey
   const observed = result => ({ ...result, terrainReceipt: survey.terrainReceipt })
@@ -99,13 +104,15 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
     const near = band ? band.low : stacked ? upperY - STACK_REACH : -Infinity, top = band ? band.high + 6 : upperY
     const deferFarDiamond = resource === 'diamond' && Math.max(plan.site.width, plan.site.length) > 64
     const preferredDiamondYOk = DIAMOND_PREFERRED_Y >= bounds.min.y + 2 && DIAMOND_PREFERRED_Y >= plan.site.surfaceY - MAX_SHAFT_DEPTH && DIAMOND_PREFERRED_Y <= upperY - 6
-    const observedLowers = lowerLevels(survey, top, maxLowerLevels, near, resource)
+    const intermediate = between ? require('./mine-between').betweenLevels(plan, survey, maxLowerLevels) : null
+    if (between && !intermediate.length) return observed({ status: 'blocked', code: 'MINE_NO_RECEIVED_INTERMEDIATE_SEAM' })
+    const observedLowers = intermediate ?? lowerLevels(survey, top, maxLowerLevels, near, resource)
     if (!observedLowers.length && !(deferFarDiamond && preferredDiamondYOk)) return observed({ status: survey.unknown ? 'observing' : 'blocked', code: survey.unknown ? 'MINE_LOWER_ORE_OBSERVATION_NEEDED' : 'MINE_NO_OBSERVED_LOWER_ORE', needsObservation: survey.needsObservation, diagnostics: { known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length } })
-    const lowers = lowerLevels(survey, top, maxLowerLevels, Math.max(near, plan.site.surfaceY - MAX_SHAFT_DEPTH), resource)
-    if (resource === 'diamond' && !lowers.includes(DIAMOND_PREFERRED_Y) && preferredDiamondYOk && (lowers.length > 0 || deferFarDiamond)) lowers.unshift(DIAMOND_PREFERRED_Y)
+    const lowers = intermediate ?? lowerLevels(survey, top, maxLowerLevels, Math.max(near, plan.site.surfaceY - MAX_SHAFT_DEPTH), resource)
+    if (!between && resource === 'diamond' && !lowers.includes(DIAMOND_PREFERRED_Y) && preferredDiamondYOk && (lowers.length > 0 || deferFarDiamond)) lowers.unshift(DIAMOND_PREFERRED_Y)
     if (band && lowers.length) lowers.push(...bandHeights(band, lowers, Math.max(near, plan.site.surfaceY - MAX_SHAFT_DEPTH, bounds.min.y + 2), upperY - 6))
     if (!lowers.length) return observed({ status: 'blocked', code: 'MINE_SHAFT_DEPTH_EXCEEDED', diagnostics: { maximumShaftDepth: MAX_SHAFT_DEPTH, observedLowerYs: observedLowers, known: survey.known, unknown: survey.unknown } })
-    const extension = { resources: stacked ? SURFACE_RESOURCES : DEEP_RESOURCES, stacked }
+    const extension = { resources: stacked ? SURFACE_RESOURCES : DEEP_RESOURCES, stacked, between }
     // The site, its shaft and its rooms are kept: a main that meets something ends early rather than refusing the level.
     const evaluationOptions = { origin, resource, targetCount, checkpoint, read, account, existingPlan: plan, ownedFills, workLayer: addedLayer, openLevel: !!band, cutMain: true }
     let best = null
@@ -146,6 +153,7 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
     const diagnostics = { candidates: lowers.length, evaluated, work, known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length, rejectedUnknown, rejectedHazard, unsafeSamples, refusals, upperYs: [upperY], lowerYs: lowers, extension: true, addedLayer, surveyBounds: bounds, ...(band ? { band: { low: band.low, high: band.high } } : {}) }
     if (!best) return observed({ status: rejectedUnknown ? 'observing' : 'blocked', code: rejectedUnknown ? 'MINE_TERRAIN_UNKNOWN' : 'MINE_NO_SAFE_RESOURCE_PLAN', needsObservation: rejectedUnknown ? (missingCells.size ? [...missingCells, ...survey.needsObservation] : survey.needsObservation) : [], diagnostics })
     withClosed(best.plan, best.evaluation)
+    if (best.evaluation.lastDiamondStep) best.plan.layers.find(l => l.id === addedLayer).lastDiamondStep = best.evaluation.lastDiamondStep
     if (best.evaluation.branchPriority?.length) {
       const layer = best.plan.layers.find(layer => layer.id === addedLayer)
       layer.branchPriority = [...best.evaluation.branchPriority]
