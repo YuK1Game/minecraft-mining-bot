@@ -138,6 +138,22 @@ test('corridor excavation equips a pickaxe after the previous finish left a torc
   assert.deepEqual(w.digs.map(d=>d.target),[target])
 })
 
+test('the floor worker rechecks the untouched gravel under the cut before placing the received slab', async t => {
+  const w = createMineWorld(t), floor = { x: 2, y: 69, z: 0 }
+  w.setFeet({ x: 0.5, y: 70, z: 0.5 })
+  const base = { ...floor, y: 67 }
+  w.put({ x: 2, y: 70, z: 1 }, 'torch')
+  w.put({ ...floor, y: 68 }, 'gravel')
+  w.put(base, 'air')
+  const cells = { clear: [], floor: [floor], torch: [] }
+  assert.equal((await w.ctx.minePorts.lighting.finish(w.plan, cells)).code, 'MINE_FLOOR_SUPPORT_UNKNOWN')
+  assert.equal(w.digs.length, 0)
+  w.put(base, 'stone')
+  assert.equal((await w.ctx.minePorts.lighting.finish(w.plan, cells)).code, 'MINE_FINISH_RECEIVED')
+  assert.equal(w.getBlock(2, 68, 0).name, 'minecraft:gravel')
+  assert.equal(w.getBlock(2, 69, 0).name, 'minecraft:cobblestone_slab')
+})
+
 test('floor finishing walks to a stand with sight of the lower support before placing',async t=>{
   const w=createMineWorld(t),floor={x:2,y:69,z:0}
   w.setFeet({x:.5,y:70,z:.5})

@@ -228,7 +228,10 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
       if (working && deferredSteps.has(working)) break
       const q = neighbour(p, offset)
       if (!construction.has(key(q))) {
-        unsafe(q)
+        // The full block below a planned slab stays untouched. A supported
+        // gravel stack there cannot fall into an excavation above it.
+        if (!(existingPlan && offset[1] === -1 && floor.has(id) && get(q).name === 'minecraft:gravel' &&
+              supportedGravel(get, q))) unsafe(q)
         if (working && deferredSteps.has(working)) break
         if (owners.has(id) && excavate.has(id) && offset[1] >= 0 && AIR.has(get(q).name) && !caveSeals.has(key(q))) {
           caveSeals.set(key(q), q); stepCosts.get(owners.get(id).stepId).cost++
@@ -346,7 +349,16 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   const commission = commissioningPlan(plan, targetLayer, { request: { resource } })
   for (const step of steps.filter(step => step.layer !== targetLayer && commission.rooms.some(room => room.layer === step.layer) && step.kind === 'storage' && !closed.has(step.id))) { prefixCost += stepCosts.get(step.id).cost; prefixDrops += stepCosts.get(step.id).drops }
   let available = oreUnion.filter(ore => ore.resource === resource && ore.access?.shaftY >= targetY).length
-  const targetSteps = steps.filter(step => step.layer === targetLayer && !closed.has(step.id) && !deferredSteps.has(step.id)), lastLobby = targetSteps.findLastIndex(step => step.kind === 'storage')
+  const scores = new Map()
+  if (existingPlan && plan.schedule?.[targetLayer] === 'progressive_v1') for (const ore of oreUnion) {
+    const hit = stepById.get(ore.access?.stepId)
+    if (ore.resource !== resource || hit?.kind !== 'branch' || hit.layer !== targetLayer || closed.has(hit.id) || deferredSteps.has(hit.id)) continue
+    // Count only ore reachable in the evaluated cuts and bounded veins.
+    scores.set(hit.segmentId, (scores.get(hit.segmentId) ?? 0) + 1 / (hit.offset + 3))
+  }
+  const branchPriority = [...scores.keys()].sort((a, b) => scores.get(b) - scores.get(a))
+  const ordered = require('./mine-schedule').prioritizeBranches(steps, branchPriority)
+  const targetSteps = ordered.filter(step => step.layer === targetLayer && !closed.has(step.id) && !deferredSteps.has(step.id)), lastLobby = targetSteps.findLastIndex(step => step.kind === 'storage')
   for (const [i, step] of targetSteps.entries()) {
     const cost = stepCosts.get(step.id); prefixCost += cost.cost; prefixDrops += cost.drops; prefixSteps++
     available += oreUnion.filter(ore => ore.resource === resource && ore.access?.stepId === step.id).length
@@ -361,6 +373,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   // openLevel: a level in a band of heights asked for (mine-extension.js bandHeights) is dug for the ore of the band itself.
   return { eligible: available > 0 || openDeferredDiamond || openLevel, unknown: 0, hazards: blocked.size, requestedOre: requested.size, availableTargetOre: available, targetCount, targetLayer, meetsTarget, shortfall: Math.max(0, targetCount - available),
     oreCounts: counts, oreUnion: oreUnion.map(({ access, ...ore }) => ore), estimatedDrops, value, costs, totalCost, targetCost, requiredPrefix: { layer: targetLayer, steps: prefixSteps, haulTrips: prefixTrips, haulDistance: prefixHaul }, costModel: 'weighted_work_units_v1', score: 1 / Math.max(1, targetCost),
+    ...(branchPriority.length ? { branchPriority } : {}),
     ...(closed.size ? { closedSteps: steps.filter(step => closed.has(step.id)).map(step => step.id) } : {}) }
 }
 

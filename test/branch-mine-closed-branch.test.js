@@ -98,6 +98,23 @@ test('only a step the plan closed, or three failures, lets the cursor pass a bra
   assert.equal(passed.confirmedSteps, 0, 'passing by is not construction')
 })
 
+test('one decision records successive planned closures only up to the next open segment, with no construction credit', () => {
+  const plan = geometry(), liveScope = mineLiveScope(state()), layer = 'upper'
+  const steps = mineSteps(plan, { layer })
+  const start = steps.findIndex(step => step.kind === 'branch')
+  const groups = [...new Set(steps.slice(start).map(step => step.segmentId))]
+  const stop = steps.findIndex(step => step.segmentId === groups[3])
+  plan.closed = steps.slice(start, stop).map(step => step.id)
+  const progress = { ...createMineState(plan, { layer }), cursor: start, confirmedSteps: start }
+  const after = skipMineSegment(progress, { segmentId: groups[0], code: 'MINE_PLANNED_HAZARD', plan, liveScope })
+  assert.equal(after.cursor, stop)
+  assert.deepEqual(after.blocked.map(s => s.segmentId), groups.slice(0, 3))
+  assert.equal(after.confirmedSteps, start)
+  assert.deepEqual(after.receipts, progress.receipts)
+  assert.equal(progress.cursor, start)
+  assert.ok(after.blocked.every(s => s.planned && steps.slice(s.fromCursor, s.toCursor).every(row => plan.closed.includes(row.id))))
+})
+
 test('the builder digs the open part of a branch, leaves the closed part as rock and goes on to the next branch', async t => {
   const w = createMineWorld(t), steps = mineSteps(w.plan, { layer: 'upper' })
   const branches = [...new Set(steps.filter(step => step.kind === 'branch').map(step => step.segmentId))]

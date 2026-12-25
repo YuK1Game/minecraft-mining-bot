@@ -14,6 +14,22 @@ const geometry = direction => createMineGeometry({ scope: { profile: 'test', rea
   anchor: { x: -64, z: 32 }, direction, surfaceY: 70, upperY: 16, lowerY: -55, width: 128, length: 128 })
 const floorCell = p => key({ x: Math.floor(p.x), y: Math.ceil(p.y), z: Math.floor(p.z) })
 
+test('observed ore can lead a new batch without reordering a saved layer or crossing unopened main steps', () => {
+  const plan = geometry('south'), layer = 'lower'
+  plan.schedule = { upper: 'progressive_v1', lower: 'progressive_v1' }
+  const base = mineSteps(plan, { layer }), upper = mineSteps(plan, { layer: 'upper' })
+  const previous = createMineState(plan, { layer })
+  const branches = [...new Set(base.filter(s => s.kind === 'branch').map(s => s.segmentId))]
+  plan.layers[1].branchPriority = [branches[9], branches[5]]
+  const sorted = mineSteps(plan, { layer })
+  assert.equal(sorted.find(s => s.kind === 'branch').segmentId, branches[5])
+  assert.deepEqual(sorted.filter(s => s.segmentId === branches[5]), base.filter(s => s.segmentId === branches[5]))
+  assert.equal(sorted.findIndex(s => s.segmentId === branches[9]), base.findIndex(s => s.segmentId === branches[8]))
+  assert.deepEqual(mineSteps(plan, { layer: 'upper' }), upper)
+  assert.deepEqual(new Set(sorted.map(s => s.id)), new Set(base.map(s => s.id)))
+  assert.throws(() => resumeMineState(previous, { plan, scope: plan.scope }), /ORDER_CHANGED/)
+})
+
 test('new schedules reach branches sooner while every approach is in an already completed corridor', () => {
   for (const direction of ['east', 'south', 'west', 'north']) {
     const plan = geometry(direction), legacy = mineSteps(plan, { layer: 'upper' })

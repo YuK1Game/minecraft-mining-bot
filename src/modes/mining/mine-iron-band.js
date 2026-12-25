@@ -17,7 +17,7 @@
 // at Y48 the try found nothing received in the band (MINE_LOWER_ORE_OBSERVATION_NEEDED), and the mine went on at Y48
 // for the hour.
 const { planMineExtension } = require('./mine-extension')
-const { selectedLayer, supportsResource, MAX_LAYERS, IRON_BAND } = require('./mine-layers')
+const { selectedLayer, supportsResource, finishedLayer, MAX_LAYERS, IRON_BAND } = require('./mine-layers')
 const { protectedByWorkings } = require('./mine-kept')
 const state = require('./mine-state')
 const { count, scope, live, save, blocked, stopped, at } = require('./mine-common')
@@ -60,13 +60,23 @@ function ironToCome (ctx, { resource, targetHeld }) {
   return Math.max(request, kit - count(ctx, 'raw_iron') - count(ctx, 'iron_ingot'))
 }
 
+// A main cut short by hazards can exhaust the accessible part of a level
+// while the only other current choice is Y48. Survey the remaining band
+// below the same shaft, preserving every completed section and landing.
+function availableBand (ctx, branch) {
+  const high = branch.plan.shaft?.bottomY - 6
+  const previous = branch.plan.layers.filter(layer => supportsResource(layer, 'raw_iron') && inBand(layer.y))
+  if (!previous.length) return high >= IRON_BAND.high ? IRON_BAND : null
+  if (!ctx.shared?.expeditionStarterOnly || !(high >= IRON_BAND.low) ||
+      !previous.every(layer => finishedLayer(branch, layer) && branch.shaft?.landings?.[layer.id] && branch.lobbyReady?.[layer.id])) return null
+  return { low: IRON_BAND.low, high: Math.min(high, IRON_BAND.high) }
+}
+
 function bandWanted (ctx, branch, { resource, targetHeld }) {
   if (resource !== 'raw_iron' || !branch?.plan || branch.retiring || branch.segmentTask || branch.vein || branch.pendingAction) return false
   if (ironToCome(ctx, { resource, targetHeld }) < BAND_NEED) return false
   const layers = branch.plan.layers ?? []
-  // One band level a mine (worked out, the iron goes on by the ordinary stacking: mine-controller.js stackOrRetire), and
-  // only under the shaft's bottom (a shaft already below the band, as for the diamonds at Y-55, takes no level over it).
-  if (layers.length >= MAX_LAYERS || layers.some(layer => supportsResource(layer, resource) && inBand(layer.y)) || !(branch.plan.shaft?.bottomY - 6 >= IRON_BAND.high)) return false
+  if (!layers.length || layers.length >= MAX_LAYERS || !availableBand(ctx, branch)) return false
   const current = selectedLayer(branch, resource)
   if (!current || current.y <= IRON_BAND.high + ABOVE) return false
   const until = branch.ironBand?.until
@@ -96,7 +106,7 @@ function bandCells (planned, approach) {
 
 // The plan of the band level, with the band's unreceived terrain asked for between plans while each round brings some
 // of it. tries: the plans made; asked: the rounds of asking. gone: the mine, the life or the plan changed under it.
-async function planBand (ctx, branch, request, before) {
+async function planBand (ctx, branch, request, before, band) {
   const previous = branch.plan, mine = ctx.memory.early.mine, need = ironToCome(ctx, request)
   const world = ctx.runtime.host?.()?.world ?? { getBlock: ctx.getBlock }
   const sleep = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
@@ -105,7 +115,7 @@ async function planBand (ctx, branch, request, before) {
   let tries = 0, asked = 0
   for (;;) {
     tries++
-    const planned = await planMineExtension({ world, getState: () => raw(ctx), plan: previous, origin: ctx.getFeet(), resource: request.resource, targetCount: need, band: IRON_BAND,
+    const planned = await planMineExtension({ world, getState: () => raw(ctx), plan: previous, origin: ctx.getFeet(), resource: request.resource, targetCount: need, band,
       ownedFills: [...(branch.supportFills ?? []), ...(branch.temporarySeals ?? [])], isProtected: protectedByWorkings(mine.sites ?? [], previous.scope) }, { signal: ctx.signal })
     if (gone()) return { gone: true }
     if (planned.status !== 'observing' || tries >= MAX_PLANS || clock() - started >= TRY_MS) return { planned, tries, asked }
@@ -137,7 +147,8 @@ async function addIronBand (ctx, branch, request) {
   if (!bandWanted(ctx, branch, request)) return null
   const before = scope(ctx), previous = branch.plan, now = (ctx.now ?? Date.now)()
   const current = selectedLayer(branch, request.resource)
-  const { planned, tries, asked, gone } = await planBand(ctx, branch, request, before)
+  const band = availableBand(ctx, branch)
+  const { planned, tries, asked, gone } = await planBand(ctx, branch, request, before, band)
   if (!live(ctx, before)) return stopped()
   if (gone) return null
   const tally = [tries > 1 ? `計画 ${tries} 回` : '', asked ? `地形の問い合わせ ${asked} 回` : ''].filter(Boolean).map(part => `、${part}`).join('')
@@ -152,7 +163,7 @@ async function addIronBand (ctx, branch, request) {
     if (why.some(entry => entry.name === 'gravel')) branch.ironBand.checkedGravel = true
     if (!await save(ctx, branch, before)) return blocked('MINE_CHECKPOINT', '鉄の多い高さの採掘層を見送った記録を保存します。', 'owner_released')
     const reasons = why.length ? `理由: ${why.map(refusalSaid).join('、')}。` : ''
-    ctx.log?.(`採掘場: 鉄の多い高さ（Y${IRON_BAND.low}〜${IRON_BAND.high}）に採掘層を計画できませんでした（${branch.ironBand.code}${tally}）。${reasons}Y${current.y} の層で続け、${retry / 60000} 分後に見直します`)
+    ctx.log?.(`採掘場: 鉄の多い高さ（Y${band.low}〜${band.high}）に採掘層を計画できませんでした（${branch.ironBand.code}${tally}）。${reasons}Y${current.y} の層で続け、${retry / 60000} 分後に見直します`)
     return null
   }
   const added = planned.plan.layers.find(layer => !previous.layers.some(old => old.id === layer.id))

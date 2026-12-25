@@ -206,8 +206,9 @@ function createMineLighting (ctx, actions) {
       if (stopped()) return interrupted('MINE_INTERRUPTED')
       if (bottomSlab(block(p))) continue
       if (!(slabHeld(actions.inventory()) > 0)) return blocked('MINE_FLOOR_MATERIAL_MISSING', { kind: 'supplies_changed' })
-      const below = block({ ...p, y: p.y - 1 })
+      const base = { ...p, y: p.y - 1 }, below = block(base)
       if (below?.known !== true || /water|lava/.test(below.name ?? '') || below.extra?.length) return wait('MINE_FLOOR_SUPPORT_UNKNOWN')
+      if (below.name === 'minecraft:gravel' && !require('../../common/supported-gravel').supportedGravel(block, base)) return wait('MINE_FLOOR_SUPPORT_UNKNOWN')
       const stand = await approach(p, feet => floorVisible(p, feet))
       if (!confirmed(stand)) return stand
       if (!air(block(p))) {

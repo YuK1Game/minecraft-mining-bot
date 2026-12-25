@@ -6,7 +6,7 @@
 const test = require('node:test'), assert = require('node:assert/strict')
 const { plannerWorld } = require('./helpers/branch-mine-planner-world')
 const { planMineExtension } = require('../src/modes/mining/mine-extension')
-const { createMineGeometry, mineSteps, stepCells, point } = require('../src/modes/mining/mine-geometry')
+const { createMineGeometry, extendMineGeometry, mineSteps, stepCells, point } = require('../src/modes/mining/mine-geometry')
 const { mineWorldScope, createMineState } = require('../src/modes/mining/mine-state')
 const { layerOf, IRON_BAND } = require('../src/modes/mining/mine-layers')
 const { addIronBand, bandWanted, bandCells, RETRY_MS, OBSERVE_RETRY_MS } = require('../src/modes/mining/mine-iron-band')
@@ -25,6 +25,64 @@ function mineCtx (f, plan, { items = [], feet = plan.shaft.approach, now = () =>
   return { ctx, branch, lines, saved }
 }
 const IRON = { resource: 'raw_iron', targetHeld: 24 }
+
+test('the new iron level starts from the connected branch with reachable observed iron', async () => {
+  const f = plannerWorld(), plan = upper48(f)
+  const next = extendMineGeometry(plan, { lowerY: 12, stacked: true })
+  const steps = mineSteps(next, { layer: 'lower' })
+  const wanted = steps.filter(s => s.kind === 'branch').at(-1)
+  const ore = stepCells(next, wanted).clear[0]
+  f.put(ore, 'iron_ore')
+  const r = await planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 1, band: { low: 12, high: 12 } })
+  assert.equal(r.status, 'planned')
+  const order = mineSteps(r.plan, { layer: 'lower' })
+  assert.equal(order.find(s => s.kind === 'branch').segmentId, wanted.segmentId)
+  assert.equal(r.plan.evaluation.requiredPrefix.steps, order.findIndex(s => s.id === wanted.id) + 1)
+})
+
+test('after finishing a short iron level the expedition can survey the remaining band before returning to Y48', async () => {
+  const f = plannerWorld(), upper = upper48(f)
+  const plan = extendMineGeometry(upper, { lowerY: 18, stacked: true })
+  const { ctx, branch } = mineCtx(f, plan)
+  ctx.shared.expeditionStarterOnly = true
+  const prior = branch.progress.lower = createMineState(plan, { layer: 'lower' })
+  assert.equal(bandWanted(ctx, branch, IRON), false, 'first finish the existing level')
+  Object.assign(prior, { cursor: prior.stepCount, confirmedSteps: 6, status: 'partial' })
+  branch.shaft.depth = 18
+  branch.shaft.landings.lower = true
+  branch.lobbyReady = { lower: 'seen' }
+  ores(f, plan, 12)
+  assert.equal(bandWanted(ctx, branch, IRON), true)
+  assert.equal(await addIronBand(ctx, branch, IRON), null)
+  const next = branch.plan.layers.at(-1)
+  assert.equal(next.id, 'layer-2', JSON.stringify(branch.ironBand))
+  assert.ok(next.y >= IRON_BAND.low && next.y <= 12)
+  assert.equal(layerOf(branch, 'raw_iron'), next.id)
+  assert.deepEqual(branch.progress.lower, prior)
+  assert.equal(branch.progress[next.id].confirmedSteps, 0)
+  assert.equal(bandWanted(ctx, branch, IRON), false)
+})
+
+test('a slab floor may be installed over uncut dry gravel on a received foundation, never a floating stack', async () => {
+  const f = plannerWorld(), plan = upper48(f)
+  ores(f, plan, 12)
+  const next = extendMineGeometry(plan, { lowerY: 12, stacked: true })
+  const room = mineSteps(next, { layer: 'lower' })[0]
+  const floor = stepCells(next, room).floor[0].position
+  const run = () => planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 8, band: { low: 12, high: 12 } })
+  for (let i = 1; i <= 3; i++) f.put({ ...floor, y: floor.y - i }, 'gravel')
+  assert.equal((await run()).status, 'observing', 'the base would be below the narrow survey')
+  f.put({ ...floor, y: floor.y - 3 }, 'stone')
+  const dry = await run()
+  assert.equal(dry.status, 'planned', JSON.stringify(dry.diagnostics?.refusals))
+  for (const name of ['air', 'water']) {
+    f.put({ ...floor, y: floor.y - 3 }, name)
+    assert.notEqual((await run()).status, 'planned', name)
+  }
+  f.put({ ...floor, y: floor.y - 3 }, 'stone')
+  f.put(floor, 'gravel')
+  assert.notEqual((await run()).status, 'planned', 'the floor being dug is still protected')
+})
 
 test('an extension through a dry gravel cap on solid rock is re-evaluated once, preserving the received upper landing', async () => {
   const f = plannerWorld(), plan = upper48(f)

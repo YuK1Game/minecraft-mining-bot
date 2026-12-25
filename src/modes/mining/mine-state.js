@@ -3,7 +3,11 @@
 const { mineSteps } = require('./mine-geometry')
 const copy = value => structuredClone(value)
 const fail = code => { throw Object.assign(new Error(code), { code }) }
-const orderVersion = (plan, layer) => layer == null ? JSON.stringify(plan.schedule ?? {}) : plan.schedule?.[layer] ?? 'legacy'
+function orderVersion (plan, layer) {
+  const base = layer == null ? JSON.stringify(plan.schedule ?? {}) : plan.schedule?.[layer] ?? 'legacy'
+  const orders = (plan.layers ?? []).filter(l => (layer == null || l.id === layer) && l.branchPriority?.length)
+  return orders.length ? JSON.stringify([base, ...orders.map(l => [l.id, l.branchPriority])]) : base
+}
 function nextOpenCursor (cursor, blocked) {
   for (;;) {
     const span = blocked?.find(entry => entry.fromCursor <= cursor && entry.toCursor > cursor)
@@ -82,7 +86,20 @@ function skipMineSegment (state, { segmentId, code, plan, liveScope, attempts = 
     while (steps[index + 1]?.segmentId === segmentId) index++
     spans.push({ segmentId, code, attempts, ...(planned ? { planned: true } : {}), fromCursor, toCursor: index + 1, liveScope })
   }
-  const blocked = [...(state.blocked ?? []), ...spans], cursor = nextOpenCursor(state.cursor, blocked)
+  const blocked = [...(state.blocked ?? []), ...spans]
+  let cursor = nextOpenCursor(state.cursor, blocked)
+  // A shortened main can leave dozens of inaccessible branches. Keep one
+  // span per segment but settle the contiguous, explicitly closed work in
+  // the same checkpoint. Never infer a closure from a nearby hazard.
+  if (planned && code === 'MINE_PLANNED_HAZARD') {
+    const closed = new Set(plan.closed)
+    while (cursor < steps.length && closed.has(steps[cursor].id) && ['branch', 'main'].includes(steps[cursor].kind)) {
+      const fromCursor = cursor, id = steps[cursor].segmentId
+      do { cursor++ } while (cursor < steps.length && steps[cursor].segmentId === id && closed.has(steps[cursor].id))
+      blocked.push({ segmentId: id, code, attempts: 0, planned: true, fromCursor, toCursor: cursor, liveScope })
+      cursor = nextOpenCursor(cursor, blocked)
+    }
+  }
   return { ...state, cursor, status: cursor === state.stepCount ? 'partial' : 'building', needsRevalidation: true, liveScope,
     blocked }
 }

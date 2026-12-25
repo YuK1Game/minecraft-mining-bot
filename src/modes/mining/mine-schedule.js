@@ -6,6 +6,23 @@
 // then extend again. Geometry, stable step IDs and each segment's order stay put.
 const MAIN_BATCH_STEPS = 4
 
+// Within each group already served by the same stretch of main, start
+// the branches with observed ore first. Keep every segment in outward
+// order, including the parts still to be inspected at the face.
+function prioritizeBranches (steps, priority) {
+  if (!priority?.length) return steps
+  const ranks = new Map(priority.map((id, rank) => [id, rank]))
+  const rank = step => ranks.get(step.segmentId) ?? ranks.size
+  const result = []
+  for (let at = 0; at < steps.length;) {
+    if (steps[at].kind !== 'branch') { result.push(steps[at++]); continue }
+    const start = at
+    while (at < steps.length && steps[at].kind === 'branch' && steps[at].layer === steps[start].layer) at++
+    result.push(...steps.slice(start, at).sort((a, b) => rank(a) - rank(b)))
+  }
+  return result
+}
+
 function progressiveLayer (plan, layer, steps) {
   if (plan.schedule?.[layer] !== 'progressive_v1') return steps
   const segments = plan.segments.filter(segment => segment.layer === layer)
@@ -39,7 +56,7 @@ function progressiveLayer (plan, layer, steps) {
     while (nextBranch < branches.length && branches[nextBranch].column <= reached) ordered.push(...branches[nextBranch++].steps)
   }
   // An incomplete input must never silently drop work or reinterpret a cursor.
-  return ordered.length === steps.length ? ordered : steps
+  return ordered.length === steps.length ? prioritizeBranches(ordered, plan.layers?.find(row => row.id === layer)?.branchPriority) : steps
 }
 
 function scheduleSteps (plan, layer, steps) {
@@ -54,4 +71,4 @@ function scheduleSteps (plan, layer, steps) {
   return [...byLayer].flatMap(([id, list]) => progressiveLayer(plan, id, list))
 }
 
-module.exports = { scheduleSteps, MAIN_BATCH_STEPS }
+module.exports = { scheduleSteps, prioritizeBranches, MAIN_BATCH_STEPS }
