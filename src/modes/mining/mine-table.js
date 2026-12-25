@@ -39,6 +39,14 @@ const LIQUID = /water|lava/
 const TORCH = /torch/
 const NEAR = 4
 const REST_MS = 10 * 60000
+// What the mine takes down for this table (`kit`, asked by mine-supplies.js `ensure` on the surface once the mine's own
+// supplies are ready): a crafting table and KIT_WOOD planks' worth of wood beyond it (planks; a log is four; a stick half
+// a plank): eight stone pickaxes' sticks, or a chest. It is asked for KIT_MS at most on the way down; what was not got
+// by then is let go for KIT_REST_MS, and inside the mine its lack is no climb out. A gap of KIT_GAP_MS from the end of one
+// ask (`kitAsked`) to the next begins another way down. Live 2026-12-25 12:34-12:44 and 12:54-13:04 JST (Y24, the first nights with the wall table):
+// the Bot had gone down with no table and no wood (the torch refill burnt the last logs to charcoal at 12:24), so the
+// corridor's slabs (cobblestone 392 carried) and then a stone pickaxe (「planks 0/2 ← log 0/1」) waited for the morning.
+const KIT_WOOD = 8, KIT_MS = 4 * 60000, KIT_REST_MS = 30 * 60000, KIT_GAP_MS = 60000
 
 const count = (items, name) => kitCount(name, Array.isArray(items) ? items : [])
 // Planks a bag's wood makes: its planks and four for each log.
@@ -188,6 +196,31 @@ function createMineTable (ctx, actions = null) {
     return null
   }
 
+  // The next thing of the kit to ask for, { name, amount } (amount: the count to hold), or null: carried, let go for now,
+  // or the bag unknown.
+  function kit () {
+    const bag = items()
+    if (!bag) return null
+    const state = store(), at = now()
+    if (at < (state.mineKitRest ?? 0)) return null
+    const table = count(bag, TABLE) > 0, wood = woodOf(bag) + Math.floor(count(bag, 'stick') / 2)
+    if (table && wood >= KIT_WOOD) { delete state.mineKit; return null }
+    const last = state.mineKit, since = last && at - last.at <= KIT_GAP_MS ? last.since : at
+    if (at - since >= KIT_MS) {
+      delete state.mineKit
+      state.mineKitRest = at + KIT_REST_MS
+      say(`坑道で使う作業台と木材を ${KIT_MS / 60000} 分で用意できなかったため、${KIT_REST_MS / 60000} 分は持たずに採掘場へ下ります`)
+      return null
+    }
+    state.mineKit = { since, at }
+    // The wood first, the table's four planks with it; then the table, made of it.
+    const want = KIT_WOOD + (table ? 0 : 4)
+    if (wood < want) return { name: 'log', amount: count(bag, 'log') + Math.ceil((want - wood) / 4) }
+    return { name: 'crafting_table', amount: 1 }
+  }
+  // The end of an ask for the kit: a gather can walk to a tree within one ask.
+  function kitAsked () { const k = store().mineKit; if (k) k.at = now() }
+
   // The table this mine put down is taken back for the next craft; true when one came back.
   async function back () {
     if (stopped()) return false
@@ -207,7 +240,7 @@ function createMineTable (ctx, actions = null) {
     return true
   }
 
-  return { set, back, carry, reclaim, ready, near, spots, rest, resting }
+  return { set, back, carry, reclaim, ready, near, spots, rest, resting, kit, kitAsked }
 }
 
-module.exports = { createMineTable, levelOf, woodOf, REST_MS }
+module.exports = { createMineTable, levelOf, woodOf, REST_MS, KIT_WOOD, KIT_MS, KIT_REST_MS }

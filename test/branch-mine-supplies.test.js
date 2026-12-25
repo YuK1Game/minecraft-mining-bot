@@ -7,7 +7,8 @@ const { createMineSupplies } = require('../src/modes/mining/mine-supplies')
 
 function fixture (plankCounts, extra = {}, storage = {}) {
   const plan = createMineGeometry({ scope: { profile: 'p', realmId: 'r', dimension: 'overworld' }, anchor: { x: 0, z: 0 }, surfaceY: 64, upperY: 16, lowerY: -54 })
-  const stock = { torch: 32, cobblestone_slab: 64, cobblestone: 64, ladder: 0, stick: 0, ...extra }
+  // The mine's own crafting table is carried (mine-table.js `kit`); its wood is given where a test needs the whole kit.
+  const stock = { torch: 32, cobblestone_slab: 64, cobblestone: 64, ladder: 0, stick: 0, crafting_table: 1, ...extra }
   const inv = { known: true, items: Object.entries(stock).map(([name, count], slot) => ({ name: 'minecraft:' + name, count, slot })) }
   for (const count of plankCounts) inv.items.push({ name: 'minecraft:oak_planks', count, slot: inv.items.length })
   const calls = [], ctx = { getFeet: () => ({ x: 0.5, y: 64, z: 0.5 }), cancelled: () => false, memory: { early: { mine: { branch: { plan } } } }, supplies: { acquire: async (name, count) => { calls.push(['acquire', name, count]) } } }
@@ -74,13 +75,13 @@ test('split plank stacks satisfy the recipe without an endless acquire-already-h
 })
 
 test('supply reserves do not cause a surface round trip after every completed short corridor', async () => {
-  const f = fixture([], { ladder: 64, torch: 12, cobblestone_slab: 30, cobblestone: 32 })
+  const f = fixture([], { ladder: 64, torch: 12, cobblestone_slab: 30, cobblestone: 32, stick: 16 })
   assert.equal((await f.supplies.ensure(f.plan, { layer: 'upper' })).serverConfirmed, true)
   assert.deepEqual(f.calls, [])
 })
 
 test('a started cobblestone refill keeps its target until confirmed inventory reaches it', async () => {
-  const f = fixture([], { ladder: 64, cobblestone: 31 })
+  const f = fixture([], { ladder: 64, cobblestone: 31, stick: 16 })
   f.branch.shaft = { depth: f.plan.shaft.topY - 2, landings: {} }
   const stack = f.inv.items.find(item => item.name === 'minecraft:cobblestone')
   assert.equal((await f.supplies.ensure(f.plan)).code, 'MINE_SUPPLIES_IN_PROGRESS')
@@ -116,7 +117,7 @@ test('confirmed partial fuel is used for torches before another gathering trip',
 })
 
 test('initial preparation can proceed once the construction reserve is met', async () => {
-  const f = fixture([], { ladder: 64, cobblestone: 31 })
+  const f = fixture([], { ladder: 64, cobblestone: 31, stick: 16 })
   const stack = f.inv.items.find(item => item.name === 'minecraft:cobblestone')
   assert.equal((await f.supplies.ensure(f.plan)).code, 'MINE_SUPPLIES_IN_PROGRESS')
   stack.count = 32
@@ -200,7 +201,7 @@ test('a bottom cobbled deepslate slab is a mine floor, and either slab counts to
 
 // Live 2026-12-11 19:57-20:05 JST: 55/64 cobblestone and a long trip up a mountain for the nine left.
 test('three quarters of a cobblestone refill go into the mine; less keeps gathering', async () => {
-  const f = fixture([], { ladder: 64, cobblestone: 31 })
+  const f = fixture([], { ladder: 64, cobblestone: 31, stick: 16 })
   f.branch.shaft = { depth: f.plan.shaft.topY - 2, landings: {} }
   const stack = f.inv.items.find(item => item.name === 'minecraft:cobblestone')
   assert.equal((await f.supplies.ensure(f.plan)).code, 'MINE_SUPPLIES_IN_PROGRESS')
@@ -210,4 +211,65 @@ test('three quarters of a cobblestone refill go into the mine; less keeps gather
   assert.equal((await f.supplies.ensure(f.plan)).code, 'MINE_SUPPLIES_READY')
   assert.equal(f.branch.refillCobblestone, undefined)
   assert.deepEqual(f.calls, [['acquire', 'cobblestone', 64], ['acquire', 'cobblestone', 64]])
+})
+
+// Live 2026-12-25 12:34-12:44 and 12:54-13:04 JST (Y24, the first nights with the wall table, mine-table.js): the Bot had
+// gone down with no table and no wood (the torch refill burnt the last logs to charcoal at 12:24), so the corridor's
+// slabs, then a stone pickaxe (「planks 0/2 ← log 0/1」), waited for the morning in the mine.
+test('on the way down the mine takes its crafting table and two logs of wood, asked for four minutes at most', async () => {
+  const { KIT_MS, KIT_REST_MS } = require('../src/modes/mining/mine-table')
+  const f = fixture([], { ladder: 64, crafting_table: 0 })
+  let clock = 1e6
+  const lines = []
+  Object.assign(f.ctx, { now: () => clock, log: line => lines.push(line) })
+  const give = (name, n) => f.inv.items.push({ name: 'minecraft:' + name, count: n, slot: f.inv.items.length })
+  // Everything else is carried: the wood first, for the table and the eight planks beyond it.
+  assert.equal((await f.supplies.ensure(f.plan)).code, 'MINE_SUPPLIES_IN_PROGRESS')
+  assert.deepEqual(f.calls, [['acquire', 'log', 3]])
+  give('oak_log', 3)
+  clock += 60000
+  assert.equal((await f.supplies.ensure(f.plan)).code, 'MINE_SUPPLIES_IN_PROGRESS')
+  assert.deepEqual(f.calls.at(-1), ['acquire', 'crafting_table', 1])
+  // The table made of one log: the two left are the kit's wood, and the way down is ready.
+  f.inv.items.find(item => item.name === 'minecraft:oak_log').count = 2
+  give('crafting_table', 1)
+  clock += 60000
+  assert.equal((await f.supplies.ensure(f.plan)).code, 'MINE_SUPPLIES_READY')
+  assert.equal(f.calls.length, 2)
+  // Sticks count as wood too (two a plank).
+  const s = fixture([], { ladder: 64, stick: 16 })
+  assert.equal((await s.supplies.ensure(s.plan)).code, 'MINE_SUPPLIES_READY')
+  assert.deepEqual(s.calls, [])
+
+  // Not got within KIT_MS of asking: let go for KIT_REST_MS, said once, and the way down goes on without it.
+  const g = fixture([], { ladder: 64, crafting_table: 0 })
+  const said = []
+  Object.assign(g.ctx, { now: () => clock, log: line => said.push(line) })
+  for (let waited = 0; waited < KIT_MS; waited += 30000) {
+    assert.equal((await g.supplies.ensure(g.plan)).code, 'MINE_SUPPLIES_IN_PROGRESS')
+    clock += 30000
+  }
+  assert.equal((await g.supplies.ensure(g.plan)).code, 'MINE_SUPPLIES_READY')
+  assert.deepEqual(said, ['採掘場: 坑道で使う作業台と木材を 4 分で用意できなかったため、30 分は持たずに採掘場へ下ります'])
+  clock += KIT_REST_MS - 1000
+  assert.equal((await g.supplies.ensure(g.plan)).code, 'MINE_SUPPLIES_READY')
+  clock += 2000
+  assert.equal((await g.supplies.ensure(g.plan)).code, 'MINE_SUPPLIES_IN_PROGRESS', 'asked again after the rest')
+  // The four minutes count from the first ask, also when one ask (a walk to a tree) took longer than a minute; a way down
+  // begun after a gap of more than a minute from the end of the last ask has its own four minutes.
+  const h = fixture([], { ladder: 64, crafting_table: 0 })
+  Object.assign(h.ctx, { now: () => clock })
+  h.ctx.supplies.acquire = async (name, count) => { h.calls.push(['acquire', name, count]); clock += 100000 }
+  await h.supplies.ensure(h.plan)
+  await h.supplies.ensure(h.plan)
+  await h.supplies.ensure(h.plan)
+  assert.equal(h.calls.length, 3)
+  assert.equal((await h.supplies.ensure(h.plan)).code, 'MINE_SUPPLIES_READY', 'five minutes of long asks end the look')
+  const k = fixture([], { ladder: 64, crafting_table: 0 })
+  Object.assign(k.ctx, { now: () => clock })
+  await k.supplies.ensure(k.plan)
+  clock += 3 * 60000
+  await k.supplies.ensure(k.plan)
+  clock += 2 * 60000
+  assert.equal((await k.supplies.ensure(k.plan)).code, 'MINE_SUPPLIES_IN_PROGRESS', 'a new look after the gap')
 })
