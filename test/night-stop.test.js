@@ -123,14 +123,14 @@ function between ({ feet = { x: 0.5, y: 71, z: 0.5 }, time = 13000, shared = {},
     host: { world: { getBlock }, shared: f.shared, log: line => f.lines.push(line) },
     raw: () => ({ phase: 'test', dimension: 'overworld' }),
     armor: { snapshot: () => ({ worn: [] }), preview: () => null },
-    working: () => ({ position: { x: f.feet.x, y: f.feet.y + 1.62, z: f.feet.z }, inventory: { items: items() }, heldItem: null, health: 20 }),
+    working: () => ({ position: { x: f.feet.x, y: f.feet.y + 1.62, z: f.feet.z }, inventory: { known: true, items: items() }, heldItem: null, health: 20 }),
     operations: {
       mining: { start ([cell]) {
         if (Math.hypot(cell.x + 0.5 - f.feet.x, cell.y + 0.5 - f.feet.y, cell.z + 0.5 - f.feet.z) > 6) throw new Error('ブロックが遠すぎます。')
         changed.set(`${cell.x},${cell.y},${cell.z}`, 'air'); f.mined.push({ x: cell.x, y: cell.y, z: cell.z })
         if (cell.x === Math.floor(f.feet.x) && cell.z === Math.floor(f.feet.z) && cell.y === Math.round(f.feet.y) - 1) f.feet.y = cell.y
       } },
-      interactions: { placeBlock: async ({ position, slot }) => { f.bag.find(item => item.slot === slot).count--; changed.set(`${position.x},${position.y},${position.z}`, 'dirt'); f.placed.push({ ...position }) } },
+      interactions: require('./helpers/pit-interactions')(getBlock, f.bag, changed, f.placed),
       inventory: { equip: async () => ({ phase: 'completed', slot: 0 }) }
     }
   })

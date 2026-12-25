@@ -61,15 +61,7 @@ function ground ({ feet = { x: 9905.5, y: 71, z: 10089.5 }, holes = [], bag = [.
       // The body falls into the cell mined under it.
       if (cell.x === Math.floor(g.feet.x) && cell.z === Math.floor(g.feet.z) && cell.y === Math.round(g.feet.y) - 1) g.feet.y = cell.y
     } },
-    interactions: { previewPlaceAgainst: ({ clicked }) => ({ ready: getBlock(clicked.x, clicked.y, clicked.z).boundingBox === 'block' }),
-      placeAgainst: async ({ position, clicked, slot }) => {
-      assert.equal(clicked.y, position.y)
-      assert.equal(Math.abs(clicked.x - position.x) + Math.abs(clicked.z - position.z), 1)
-      assert.equal(getBlock(position.x, position.y - 1, position.z).boundingBox, 'empty')
-      const row = bag.find(item => item.slot === slot && item.count > 0)
-      if (!row || getBlock(position.x, position.y, position.z).boundingBox !== 'empty') throw new Error('設置できません。')
-      row.count--; changed.set(key(position.x, position.y, position.z), row.name.replace('minecraft:', '')); g.placed.push({ ...position })
-    } },
+    interactions: require('./helpers/pit-interactions')(getBlock, bag, changed, g.placed),
     // Through the inventory into the selected slot: the two rows change places.
     inventory: { equip: async slot => {
       const row = bag.find(item => item.slot === slot && item.count > 0), was = bag.find(item => item.slot === 0 && item.count > 0)

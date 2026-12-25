@@ -62,7 +62,7 @@ test("at a lake's edge the long trip's pit walks to the dry shore, digs there an
     require: name => name.startsWith('node:') ? require(name) : require(path.resolve(SRC, name)),
     host: { world: { getBlock }, shared: {}, log: line => lines.push(line) },
     raw: () => ({ phase: 'test' }),
-    working: () => ({ position: { x: feet.x, y: feet.y + 1.62, z: feet.z }, inventory: { items: bag.filter(item => item.count > 0) }, heldItem: bag.find(item => item.slot === 0) ?? null, health: 20 }),
+    working: () => ({ position: { x: feet.x, y: feet.y + 1.62, z: feet.z }, inventory: { known: true, items: bag.filter(item => item.count > 0) }, heldItem: bag.find(item => item.slot === 0) ?? null, health: 20 }),
     movement: { preview: target => ({ ready: getBlock(Math.floor(target.x), target.y, Math.floor(target.z)).name === 'minecraft:air' }), snapshot: () => ({ phase: 'completed' }) },
     requireIdle: () => {},
     startMotion: (type, target) => { walks.push({ ...target }); Object.assign(feet, { x: target.x, y: target.y, z: target.z }) },
@@ -72,10 +72,7 @@ test("at a lake's edge the long trip's pit walks to the dry shore, digs there an
         g.changed.set(`${cell.x},${cell.y},${cell.z}`, 'air'); mined.push({ x: cell.x, y: cell.y, z: cell.z })
         if (cell.x === Math.floor(feet.x) && cell.z === Math.floor(feet.z) && cell.y === Math.round(feet.y) - 1) feet.y = cell.y
       } },
-      interactions: { placeBlock: async ({ position, slot }) => {
-        const row = bag.find(item => item.slot === slot && item.count > 0)
-        row.count--; g.changed.set(`${position.x},${position.y},${position.z}`, 'dirt'); placed.push({ ...position })
-      } },
+      interactions: require('./helpers/pit-interactions')(getBlock, bag, g.changed, placed),
       inventory: { equip: async () => ({ phase: 'completed', slot: 0 }) }
     }
   })
