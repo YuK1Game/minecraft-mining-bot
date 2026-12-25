@@ -45,12 +45,32 @@ test('on open ground, a food source the forage cannot step to: long travel to it
     getMode: () => 'player', shared: { playerWanted: true }, log: text => lines.push(text), sleep: async () => { busy = false },
     getHunger: () => 12, getState: () => ({ position: { x: 0.5, y: 65.6, z: 0.5 }, inventory: inv([['stone', 3]]) }), getBlock: () => ({ known: true, name: 'minecraft:air', boundingBox: 'empty' }),
     climb: async () => { calls.push('climb'); return { ok: true } }, prey: () => ({ x: -26.5, y: 71, z: 18.4 }),
-    travel: { to: async input => { calls.push(input); busy = true }, status: () => ({ busy }), cancel: async () => {} },
+    travel: { to: async input => { calls.push(input); busy = true }, status: () => ({ busy, phase: busy ? 'moving' : 'arrived' }), cancel: async () => {} },
     agent: { objective: {}, start: async () => { calls.push('start') }, stop: () => calls.push('stop') }
   })
   assert.equal(await food.tick(), true)
   assert.deepEqual(calls, ['stop', { destination: { x: -27, z: 18 } }, 'start'])
   assert.match(lines.join('\n'), /食料源 \(-27, 18\) へ長距離移動/)
+})
+
+test('the food trip hands a nearby received animal to foraging and never reports a timeout as arrival', async () => {
+  for (const handoff of [true, false]) {
+    let clock = 0, cancelled = 0, restarted = 0, started = false
+    const food = createPlayerFood({
+      getMode: () => 'player', shared: { playerWanted: true }, now: () => clock, sleep: async ms => { clock += ms },
+      getHunger: () => 15, getState: () => ({ position: { x: 0.5, y: 65.62, z: 0.5 }, inventory: inv([]) }),
+      getBlock: () => ({ known: true, name: 'minecraft:air', boundingBox: 'empty' }),
+      prey: () => ({ x: 32, z: 1 }), localSource: () => handoff && clock > 2000,
+      travel: { to: async () => { started = true }, status: () => ({ busy: started && !cancelled, phase: 'moving' }), cancel: async () => { cancelled++ } },
+      agent: { start: async () => { restarted++ }, stop () {} }
+    })
+    const out = await food.runStep()
+    assert.equal(out.code, handoff ? 'FOOD_LOCAL_SOURCE' : 'FOOD_TRAVEL_FAILED')
+    assert.equal(out.status, handoff ? 'interrupted' : 'failed')
+    assert.equal(cancelled, 1)
+    assert.equal(restarted, 1)
+    if (handoff) assert.ok(clock < 10000)
+  }
 })
 
 test('hunger under 18 and no food goes up for food so natural healing stays active', async () => {

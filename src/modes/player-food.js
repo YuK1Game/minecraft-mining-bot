@@ -11,7 +11,7 @@ const HUNGRY = 17, REGEN = 18, HURT = 10, AGAIN_MS = 300000, NEAR_M = 6, TRIP_MS
 const FOOD = /^minecraft:(?:cooked_)?(?:beef|porkchop|mutton|chicken|rabbit|cod|salmon)$|^minecraft:(?:bread|apple|golden_apple|carrot|baked_potato|potato|beetroot|melon_slice|sweet_berries|glow_berries|cookie|pumpkin_pie|dried_kelp|mushroom_stew|rabbit_stew|beetroot_soup)$/
 const hasFood = inventory => (inventory?.items ?? []).some(item => item?.count > 0 && FOOD.test(item.name ?? ''))
 
-function createPlayerFood ({ getMode, shared, agent, climb, travel = null, prey = () => null, scope = () => null, inBranchMine = () => false, getState, getHunger, getBlock, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+function createPlayerFood ({ getMode, shared, agent, climb, travel = null, prey = () => null, localSource = () => false, scope = () => null, inBranchMine = () => false, getState, getHunger, getBlock, blocked = () => false, disposed = () => false, log = () => {}, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   let busy = false, waitUntil = 0
   const tracker = createSupplyOutcomeTracker({ taskId: 'food', shared, scope, now })
   const R = tracker.result
@@ -75,9 +75,20 @@ function createPlayerFood ({ getMode, shared, agent, climb, travel = null, prey 
         return outcome
       }
       const until = now() + TRIP_MS
-      while (live() && now() < until && travel.status()?.busy) await sleep(1000)
-      if (travel.status()?.busy) { try { await travel.cancel() } catch {} }
-      const outcome = R.completed('FOOD_APPROACHED', { evidence: { destination } })
+      let nearby = false
+      while (live() && now() < until && travel.status()?.busy) {
+        // A moving animal is not a fixed waypoint. The foraging preview
+        // can take over locally, even without an exact arrival packet.
+        if (travel.status().phase === 'moving' && localSource()) { nearby = true; break }
+        await sleep(1000)
+      }
+      const last = travel.status()
+      if (last?.busy) { try { await travel.cancel() } catch {} }
+      const evidence = { destination, phase: last?.phase }
+      const outcome = !live() ? R.cancelled('FOOD_TRAVEL_CANCELLED', { evidence })
+        : nearby ? R.interrupted('FOOD_LOCAL_SOURCE', { evidence })
+          : last?.phase === 'arrived' && !last.busy ? R.completed('FOOD_APPROACHED', { evidence })
+            : R.failed('FOOD_TRAVEL_FAILED', { evidence })
       tracker.record(outcome, { stage: 'travel', target: targetKey })
       return outcome
     } finally {
