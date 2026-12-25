@@ -193,6 +193,14 @@ test('the table goes only into a dry, unlit wall cell of no part of the plan, a 
   assert.deepEqual(table.spots(w.plan), [])
   w.put({ x: 11, y: 66, z: 3 }, 'stone'); w.put({ x: 11, y: 67, z: 4 }, 'torch')
   assert.deepEqual(table.spots(w.plan), [])
+  // Not from a rung: with a ladder where the floor would be, nothing beside the Bot is offered.
+  w.put({ x: 11, y: 66, z: 3 }, 'stone'); w.put({ x: 11, y: 67, z: 4 }, 'stone')
+  assert.equal(table.spots(w.plan).length, 1)
+  const floor = { x: 11, y: 65, z: 5 }, slab = w.getBlock(floor.x, floor.y, floor.z)
+  w.put(floor, 'ladder')
+  assert.deepEqual(table.spots(w.plan), [])
+  w.put(floor, slab.name.replace('minecraft:', ''), slab.properties)
+  w.put({ x: 11, y: 67, z: 4 }, 'torch')
   // No cell here: the old way, and the next place is looked at again (no rest).
   assert.equal(await table.set(), null)
   assert.equal(table.ready(), true)

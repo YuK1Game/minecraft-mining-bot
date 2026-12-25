@@ -84,11 +84,14 @@ function createMineTable (ctx, actions = null) {
     return best
   }
 
-  // The cells beside the feet the table may go into: pockets first, then rock to be dug.
+  // The cells beside the feet the table may go into: pockets first, then rock to be dug. Only from a floor: not from a
+  // rung of the shaft's ladder or in the air.
   function spots (plan) {
     const feet = ctx.getFeet?.()
     if (!feet || !plan) return []
     const at = { x: Math.floor(feet.x), y: levelOf(feet), z: Math.floor(feet.z) }
+    const under = block(at.x, Math.floor(feet.y - 0.05), at.z)
+    if (under?.known !== true || /^minecraft:(?:air|cave_air|void_air|ladder|water|lava|flowing_water|flowing_lava|scaffolding)$/.test(under.name ?? '')) return []
     const known = cell => block(cell.x, cell.y, cell.z)?.known === true
     const out = []
     for (const [dx, dz] of SIDES) {
