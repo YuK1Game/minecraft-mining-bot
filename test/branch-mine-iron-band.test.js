@@ -54,7 +54,7 @@ test('a band asked for takes the iron level from the ore received in the band, n
   const band = await planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 8, band: IRON_BAND })
   assert.equal(band.status, 'planned', JSON.stringify(band))
   const added = band.plan.layers.at(-1)
-  assert.ok(added.y >= 16 && added.y <= 17, `level ${added.y}`)
+  assert.ok(added.y >= 16 && added.y <= 18, `level ${added.y}: by the ore at Y17 (in its floor at Y18)`)
   assert.equal(added.stacked, true)
   assert.deepEqual(band.diagnostics.band, { low: IRON_BAND.low, high: IRON_BAND.high })
   assert.equal(band.diagnostics.surveyBounds.min.y, IRON_BAND.low - 4)
@@ -146,15 +146,33 @@ test('a band level the received terrain refuses says for each height why, and ke
   f.put(cave, 'air')
   const refused = await planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 8, band: IRON_BAND })
   assert.equal(refused.code, 'MINE_NO_SAFE_RESOURCE_PLAN', JSON.stringify(refused))
-  const at = `${cave.x},30,${cave.z}`
-  assert.deepEqual(refused.diagnostics.refusals, [{ y: 16, why: 'shaft_void', at, name: 'air' }, { y: 17, why: 'shaft_void', at, name: 'air' }])
+  const at = `${cave.x},30,${cave.z}`, void30 = y => ({ y, why: 'shaft_void', at, name: 'air' })
+  // The heights of the received ore first, then every other height of the band from its middle out.
+  assert.deepEqual(refused.diagnostics.refusals, [16, 17, 15, 14, 18, 13, 19, 12, 20, 11, 21, 10, 22, 9, 23, 8, 24].map(void30))
   assert.equal(refused.diagnostics.unsafeSamples.shaft_void[0].at, at)
   const { ctx, branch, lines } = mineCtx(f, plan)
   assert.equal(await addIronBand(ctx, branch, IRON), null)
   assert.equal(branch.plan.layers.length, 1)
-  assert.deepEqual(branch.ironBand, { at: 0, until: RETRY_MS, code: 'MINE_NO_SAFE_RESOURCE_PLAN', why: refused.diagnostics.refusals })
-  const said = `理由: Y16 は縦坑の通り道に空洞（${cave.x}, 30, ${cave.z} の air）、Y17 は縦坑の通り道に空洞（${cave.x}, 30, ${cave.z} の air）。Y48 の層で続け、60 分後に見直します`
+  assert.deepEqual(branch.ironBand, { at: 0, until: RETRY_MS, code: 'MINE_NO_SAFE_RESOURCE_PLAN', why: [16, 17, 15, 14].map(void30) })
+  const cell = `${cave.x}, 30, ${cave.z} の air`
+  const said = `理由: Y16 は縦坑の通り道に空洞（${cell}）、Y17 は縦坑の通り道に空洞（${cell}）、Y15 は縦坑の通り道に空洞（${cell}）、Y14 は縦坑の通り道に空洞（${cell}）。Y48 の層で続け、60 分後に見直します`
   assert.equal(lines.filter(line => line.includes('（MINE_NO_SAFE_RESOURCE_PLAN）。' + said)).length, 1, lines.join('\n'))
+})
+
+// Live 2026-12-25 08:44 JST under the mine at (212, 123): caves ran through the upper rooms' footprint at Y13-25, none at
+// Y11-12; every height of the received ore was refused.
+test('a cave under the band level\'s storage room at the heights of the received ore: another height of the band is planned, without ore along it', async () => {
+  const f = plannerWorld(), plan = upper48(f)
+  ores(f, plan, 17)
+  // A cave through the storage room's floor from Y13 to Y20, three cells in every four.
+  const mid = Math.floor((plan.site.width - 2) / 2)
+  for (let u = 2; u <= 7; u++) for (let v = mid - 3; v <= mid + 4; v++) for (let y = 13; y <= 20; y++) if ((u + v + y) % 4) f.put(point(plan, u, y, v), 'air')
+  const out = await planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 8, band: IRON_BAND })
+  assert.equal(out.status, 'planned', JSON.stringify(out.diagnostics))
+  const added = out.plan.layers.at(-1)
+  assert.ok(added.y < 14 || added.y > 21, `level ${added.y}: its storage room stands on rock`)
+  assert.ok(added.y >= IRON_BAND.low && added.y <= IRON_BAND.high)
+  assert.deepEqual(out.diagnostics.refusals.slice(0, 2).map(r => [r.y, r.why]), [[16, 'storage'], [17, 'storage']])
 })
 
 test('an added band level that cannot be saved is taken back', async () => {

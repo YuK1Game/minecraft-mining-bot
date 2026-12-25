@@ -25,6 +25,20 @@ function refusalOf (y, evaluation) {
   return { y, why, ...(sample?.at ? { at: sample.at } : {}), ...(sample?.name ? { name: String(sample.name).replace(/^minecraft:/, '') } : {}) }
 }
 
+// A band asked for (mine-iron-band.js) is tried at the heights of the ore received in it first, then at every other height
+// of it, nearest its middle (where the iron is densest) first: the iron lies all through the band, while a cave under the
+// new level's storage room refuses a height whatever ore it holds. Live 2026-12-25 08:44 JST, mine 3ca68b347d83f0d158a9
+// at (212, 123): every height of the received ore was refused (MINE_NO_SAFE_RESOURCE_PLAN), with caves through the upper
+// rooms' footprint at Y13-25 (19-58 air of its 318 cells a height) and none at Y11-12. A refused height costs little (it
+// stops at the stage that refuses it: the 17 heights of a 128-block level under such caves took about 120 thousand of the
+// plan's 6 million work). A band height is a level worth digging without received ore along it (`openLevel`, as the deep
+// diamond level is); the ranking still puts the heights with received ore first.
+function bandHeights (band, taken, low, high) {
+  const middle = (band.low + band.high) / 2, out = []
+  for (let y = Math.max(band.low, low); y <= Math.min(band.high, high); y++) if (!taken.includes(y)) out.push(y)
+  return out.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b)
+}
+
 const EXTENSION_HORIZON = 52
 function extensionBounds (plan, resource = 'diamond', band = null) {
   const corners = []
@@ -86,9 +100,10 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
     if (!observedLowers.length && !(deferFarDiamond && preferredDiamondYOk)) return observed({ status: survey.unknown ? 'observing' : 'blocked', code: survey.unknown ? 'MINE_LOWER_ORE_OBSERVATION_NEEDED' : 'MINE_NO_OBSERVED_LOWER_ORE', needsObservation: survey.needsObservation, diagnostics: { known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length } })
     const lowers = lowerLevels(survey, top, maxLowerLevels, Math.max(near, plan.site.surfaceY - MAX_SHAFT_DEPTH), resource)
     if (resource === 'diamond' && !lowers.includes(DIAMOND_PREFERRED_Y) && preferredDiamondYOk && (lowers.length > 0 || deferFarDiamond)) lowers.unshift(DIAMOND_PREFERRED_Y)
+    if (band && lowers.length) lowers.push(...bandHeights(band, lowers, Math.max(near, plan.site.surfaceY - MAX_SHAFT_DEPTH, bounds.min.y + 2), upperY - 6))
     if (!lowers.length) return observed({ status: 'blocked', code: 'MINE_SHAFT_DEPTH_EXCEEDED', diagnostics: { maximumShaftDepth: MAX_SHAFT_DEPTH, observedLowerYs: observedLowers, known: survey.known, unknown: survey.unknown } })
     const extension = { resources: stacked ? SURFACE_RESOURCES : DEEP_RESOURCES, stacked }
-    const evaluationOptions = { origin, resource, targetCount, checkpoint, read, account, existingPlan: plan, ownedFills, workLayer: addedLayer }
+    const evaluationOptions = { origin, resource, targetCount, checkpoint, read, account, existingPlan: plan, ownedFills, workLayer: addedLayer, openLevel: !!band }
     let best = null
     const missingCells = new Set()
     for (const lowerY of lowers) {

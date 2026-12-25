@@ -83,7 +83,7 @@ async function evaluateMineGeometry (plan, survey, options = {}) {
   }
 }
 
-async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount = 1, checkpoint, read, account = () => {}, existingPlan = null, ownedFills = [], workLayer = null, targetLayerOnly = false } = {}, closed, cache) {
+async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount = 1, checkpoint, read, account = () => {}, existingPlan = null, ownedFills = [], workLayer = null, targetLayerOnly = false, openLevel = false } = {}, closed, cache) {
   const excavate = new Map(), floor = new Map(), torches = new Map(), owners = new Map(), stepCosts = new Map(), geometry = new Map(), torchStep = new Map()
   // workLayer: the layer the resource is worked on when it is not its usual one (a level stacked under a worked-out
   // upper level for iron or coal: mine-extension.js).
@@ -349,7 +349,8 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   // Once entrance, shaft, storage room and opening main are fully received and safe, do not reject Y=-55 merely because
   // sparse diamonds did not appear in the few received opening cells; candidates with observed diamonds still rank first.
   const openDeferredDiamond = resource === 'diamond' && deferFarUnknown && deferredSteps.size > 0 && targetY === DIAMOND_PREFERRED_Y
-  return { eligible: available > 0 || openDeferredDiamond, unknown: 0, hazards: blocked.size, requestedOre: requested.size, availableTargetOre: available, targetCount, targetLayer, meetsTarget, shortfall: Math.max(0, targetCount - available),
+  // openLevel: a level in a band of heights asked for (mine-extension.js bandHeights) is dug for the ore of the band itself.
+  return { eligible: available > 0 || openDeferredDiamond || openLevel, unknown: 0, hazards: blocked.size, requestedOre: requested.size, availableTargetOre: available, targetCount, targetLayer, meetsTarget, shortfall: Math.max(0, targetCount - available),
     oreCounts: counts, oreUnion: oreUnion.map(({ access, ...ore }) => ore), estimatedDrops, value, costs, totalCost, targetCost, requiredPrefix: { layer: targetLayer, steps: prefixSteps, haulTrips: prefixTrips, haulDistance: prefixHaul }, costModel: 'weighted_work_units_v1', score: 1 / Math.max(1, targetCost),
     ...(closed.size ? { closedSteps: steps.filter(step => closed.has(step.id)).map(step => step.id) } : {}) }
 }
