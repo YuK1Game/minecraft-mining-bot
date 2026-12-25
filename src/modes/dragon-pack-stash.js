@@ -69,6 +69,7 @@ function addMaterialChain (out, name, seen = new Set()) {
   if (raw) {
     out[raw] = Math.max(out[raw] ?? 0, 64)
     out.coal = Math.max(out.coal ?? 0, 16)
+    out.charcoal = Math.max(out.charcoal ?? 0, 16)
     // The furnace that smelts it too, as the crafting table for a recipe: banked with the bag's room made, the furnace
     // for golden_boots ← gold_ingot ← raw_gold was asked for again ten minutes later, and eight logs and sixty-four
     // cobblestone were gathered for a new one (live 2026-12-09 05:32-05:53 JST).
@@ -155,6 +156,14 @@ function stageKeep (ctx, goalKey) {
     out.diamond = 64
     out.ladder = 32
     out.coal = 16
+    out.charcoal = 16
+    // The shaft can yield the first iron before the storage room is
+    // finished. The same trip home cooks it and equips the next descent.
+    const mine = record.early?.mine?.branch, layer = mine?.request?.layer
+    if (layer && mine.shaft?.landings?.[layer]) {
+      out.cobblestone_slab = 12
+      if (!mine.lobbyReady?.[layer]) out.chest = 2 * require('./mining/mine-commissioning').INITIAL_PAIRS
+    }
     if (ctx?.shared?.waterguardAutoBuild === true) out.bucket = Math.max(out.bucket ?? 0, 2)
   } else if (goalKey === 'early.nether_kit' || stage === 'nether') {
     addKit(nether, 1)

@@ -152,6 +152,17 @@ test('activeSupplyKeep keeps the furnace for a supply smelted on the way', () =>
   assert.ok(!names.includes('minecraft:furnace'), names.join(','))
 })
 
+test('the home visit for a pick keeps its charcoal, plus one stack of floors and the chests for the unfinished landing', () => {
+  const inv = makeInventory([['raw_iron', 3], ['charcoal', 1], ['chest', 4], ['cobblestone_slab', 34], ['dirt', 64]])
+  const branch = { request: { resource: 'raw_iron', layer: 'lower', targetHeld: 3 }, shaft: { landings: { lower: true } } }
+  const ctx = { shared: { activeSupply: { name: 'iron_pickaxe', target: 1, at: 1000 } }, now: () => 2000, memory: { stage: 'early', early: { mine: { branch } } } }
+  const bank = () => stashableStacks(ctx, inv, { goalKey: 'early.diamond_kit' }).map(s => s.name)
+  assert.deepEqual(bank(), ['minecraft:dirt'])
+  branch.lobbyReady = { lower: 'received' }
+  assert.ok(bank().includes('minecraft:chest'))
+  assert.ok(activeSupplyKeep(ctx).charcoal >= 1)
+})
+
 test('the fishing rod is never stashed: it was walked back for before every fishing session', () => {
   const inv = makeInventory([['fishing_rod', 1], ['dirt', 64], ['andesite', 64]])
   const names = stashableStacks({ shared: {}, now: () => 2000, memory: { stage: 'nether' } }, inv).map(s => s.name)
