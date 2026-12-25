@@ -359,6 +359,10 @@ async function runWaterguard (ctx, options = {}) {
     }
     if (upgradeActive) return result(waiting('拡張中の外壁を閉じる材料を再確認しています。未完の開口を残して採掘へ出ません。', 'WATERGUARD_UPGRADE_MATERIAL_UNCONFIRMED'))
     const ask = state.materialRequest
+    if (starterOnly && ask.name === 'cobblestone' && !inMine && !branch?.request && require('./starter-sleep').bedStock(ctx, state)) {
+      delete state.materialRequest
+      return result(working('同色の羊毛と支持台の材料がそろったため、壁用の採石より先にベッドを設置します。', 'WATERGUARD_BED_FIRST'))
+    }
     if (starterOnly && state.stage === 'B0' && ask.name === 'cobblestone' && !ask.stoneRequired && spareDirt(ctx)) {
       delete state.materialRequest
       return result(working('手持ちの土で遠征拠点の地盤を補修します。', 'WATERGUARD_MATERIAL'))

@@ -7,6 +7,20 @@ const { answerSince, blockers } = require('./bed-answer')
 const model = require('./waterguard-blueprint')
 const starter = require('./waterguard-starter-blueprint')
 
+function bedStock (ctx, wg) {
+  if (!wg.origin || wg.stage !== 'B1' || wg.starter?.ready || wg.pending || wg.pendingUnit || ctx.shared.inventoryUncertain) return false
+  const inv = ctx.getInventory?.() ?? ctx.runtime.inventory()
+  if (!inv?.known || inv.uncertain || !Array.isArray(inv.items)) return false
+  const { count } = require('../dragon-supply-kit')
+  const kit = count('bed', inv.items) || (require('./house-needs').bestWool(inv.items) >= 3 &&
+    count('planks', inv.items) + 4 * count('log', inv.items) >= 3)
+  if (!kit) return false
+  const plan = starter.plan(wg.origin), bed = plan.steps.find(s => s.item === 'bed')
+  if (model.standing(bed, ctx.getBlock) || wg.failures?.[bed.id]?.tries >= 2) return false
+  const missing = bed.dependencies.filter(id => !model.standing(plan.byId.get(id), ctx.getBlock))
+  return missing.every(id => !(wg.failures?.[id]?.tries >= 2)) && count('cobblestone', inv.items) >= missing.length
+}
+
 // When the bed can be made, put its two plinths and the bed first.
 // Keep the builder's supply checks and rotate away from a failed attempt.
 function bedtimeWork (ctx, prepared, sight, failures) {
@@ -86,4 +100,4 @@ async function starterSleep (ctx, { clock, sleepAt, now, sleep }) {
   return null
 }
 
-module.exports = { starterSleep, starterSpawn, bedtimeWork }
+module.exports = { starterSleep, starterSpawn, bedtimeWork, bedStock }

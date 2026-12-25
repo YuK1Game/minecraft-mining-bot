@@ -52,7 +52,10 @@ test('the survival build lays the ready bed before spending the next day on the 
   w.ctx.shared.expeditionStarterOnly = true
   await runWaterguard(w.ctx, { findSite: async () => ({ ...w.origin }) })
   const bed = w.dry.steps.find(s => s.item === 'bed')
+  state.stage = 'B1'
+  state.materialRequest = { name: 'cobblestone', target: 64, active: true }
   for (let i = 0; i < 6 && !model.standing(bed, w.getBlock); i++) await runWaterguard(w.ctx)
+  assert.equal(w.asked.length, 0)
   assert.ok(model.standing(bed, w.getBlock))
   assert.ok(bed.dependencies.every(id => model.standing(w.dry.byId.get(id), w.getBlock)))
   assert.equal(state.starter.ready, false)
