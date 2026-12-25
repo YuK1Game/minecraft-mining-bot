@@ -104,7 +104,11 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   // built yet, or one whose build still owns it, has no bed to sleep in: the night is spent under a lid where the Bot
   // stands (dragon-rest-pit.js `enterNight`); the bed's own block is checked below.
   const bed = bedFor(house)
-  if (!bed) return rest ? rest.enterNight() : null
+  if (!bed) {
+    const sleeping = await require('./house/starter-sleep').starterSleep(ctx, { clock, sleepAt: SLEEP_AT, now, sleep })
+    if (sleeping || ctx.cancelled()) return sleeping
+    return rest ? rest.enterNight() : null
+  }
   const state = ctx.shared.dragonNight ??= {}
   const { dayTime } = dayPhase(clock()), walk = state.homeWalk
   if (!walk || dayTime < walk.dayTime || now() - walk.at > NIGHT_GAP_MS) state.homeWalk = { at: now(), dayTime }

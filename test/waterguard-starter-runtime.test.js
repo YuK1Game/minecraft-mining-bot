@@ -47,6 +47,18 @@ function adopted (w) {
   return state
 }
 
+test('the survival build lays the ready bed before spending the next day on the rest of the house', async t => {
+  const w = builderWorld(t), state = progressOf(w.ctx)
+  w.ctx.shared.expeditionStarterOnly = true
+  await runWaterguard(w.ctx, { findSite: async () => ({ ...w.origin }) })
+  const bed = w.dry.steps.find(s => s.item === 'bed')
+  for (let i = 0; i < 6 && !model.standing(bed, w.getBlock); i++) await runWaterguard(w.ctx)
+  assert.ok(model.standing(bed, w.getBlock))
+  assert.ok(bed.dependencies.every(id => model.standing(w.dry.byId.get(id), w.getBlock)))
+  assert.equal(state.starter.ready, false)
+  assert.equal(state.adopted, false)
+})
+
 test('the survival home releases mining after registration, keeps repair and never reports the large design complete', async t => {
   const w = builderWorld(t, { built: true }), state = adopted(w)
   const { shared, memory, runtime } = w.ctx

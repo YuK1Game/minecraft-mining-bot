@@ -57,6 +57,8 @@ function keptSpawn (ctx, state) {
 async function confirmSpawn (ctx, state) {
   if (keptSpawn(ctx, state)) return true
   if (!await reachWaterguard(ctx, state) || ctx.cancelled()) return false
+  const early = require('./starter-sleep').starterSpawn(ctx, state)
+  if (early) { state.spawnReceipt = early; return true }
   const use = ctx.operations.interactions, scope = liveScope(ctx), aborted = () => ctx.cancelled() || liveScope(ctx) !== scope
   const confirmed = await setSpawn({ origin: state.origin, shared: ctx.shared, getBlock: ctx.getBlock, getFeet: ctx.getFeet, strict: true, aborted,
     walk: ctx.hands.walk, useBed: p => use.useBed(p), wakeBed: p => use.wakeBed(p), previewUse: p => use.previewUseBed(p),

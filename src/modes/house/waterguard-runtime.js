@@ -655,6 +655,14 @@ async function runWaterguard (ctx, options = {}) {
     !site.flowing(ctx.getBlock(fillNext.position.x, fillNext.position.y, fillNext.position.z)) && spareDirt(ctx)
   const candidates = urgentLeaks.length ? urgentLeaks : effectivePrepSteps.length ? [prepStep(fillNext, state.origin, dirt)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures, now: now(),
     accept: step => !heldWalls.has(step.id) && (!onRoofWithWater || step.kind === 'waterlog' && step.position.y >= state.origin.y + 4) && (!phase.expanding || step.component === 'floor' && step.kind === 'place') && (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
+  if (starterOnly && phase.initial && !closingUnit && !effectivePrepSteps.length && !urgentLeaks.length) {
+    const earlyBed = require('./starter-sleep').bedtimeWork(ctx, prepared, sight, state.failures)
+    if (earlyBed) {
+      const index = candidates.indexOf(earlyBed)
+      if (index !== -1) candidates.splice(index, 1)
+      candidates.unshift(earlyBed)
+    }
+  }
   if (candidates.length) {
     let chosen = null, supply = null, cooking = null
     const cookingItems = new Set()

@@ -50,6 +50,45 @@ function fixture (t, w = waterguardWorld()) {
   return { ctx, progress, shared, bed, raw, writes, transactions, packets, receive, use: fn => { onUse = fn }, wait: fn => { onWait = fn }, cancel: () => { cancelled = true } }
 }
 
+test('the real starter bed can sleep through a night before registration, preserving only a fresh spawn receipt', async t => {
+  const f = fixture(t, starterWorld())
+  const { nightHome } = require('../src/modes/dragon-night')
+  f.ctx.runtime.hostiles = () => []
+  f.shared.expeditionStarterOnly = true
+  f.progress.starter = { ready: false }
+  f.ctx.memory.early.waterguard = f.progress
+  let day = 11530
+  const step = () => nightHome(f.ctx, { clock: () => ({ time: day, source: 'server_sync_world_clocks' }),
+    sleep: f.ctx.sleep, rest: { enterNight: async () => ({ way: 'pit' }) } })
+  f.use(() => { f.receive(); day = 24010 })
+  assert.equal((await step()).wait?.code, 'DAWN')
+  assert.equal(f.transactions.length, 0)
+  day = 12600
+  assert.match((await step()).reason, /朝になりました/)
+  assert.equal(f.transactions.length, 1)
+  assert.equal(f.ctx.memory.early.spawnReady, undefined)
+  assert.equal(f.writes.length, 0)
+  assert.equal(await adoptWaterguard(f.ctx, f.progress), true)
+  assert.equal(f.transactions.length, 1, 'the server need not announce the same spawn twice')
+  assert.equal(f.progress.spawnReceipt.scope, liveScope(f.ctx))
+  assert.equal(f.writes.length, 2)
+})
+
+test('a threat at an unfinished house or an unknown bed half sends the Bot to shelter instead', async t => {
+  const f = fixture(t, starterWorld()), read = f.ctx.getBlock
+  f.shared.expeditionStarterOnly = true
+  f.progress.starter = { ready: false }
+  f.ctx.memory.early.waterguard = f.progress
+  const step = () => require('../src/modes/dragon-night').nightHome(f.ctx, { clock: () => ({ time: 12600, source: 'server_sync_world_clocks' }),
+    sleep: f.ctx.sleep, rest: { enterNight: async () => ({ way: 'pit' }) } })
+  f.ctx.runtime.hostiles = () => [{ entityType: 'minecraft:creeper', alive: true, position: f.bed }]
+  assert.equal((await step()).way, 'pit')
+  f.ctx.runtime.hostiles = () => []
+  f.ctx.getBlock = (x, y, z) => x === f.bed.x - 1 && z === f.bed.z && y === f.bed.y ? { known: false } : read(x, y, z)
+  assert.equal((await step()).way, 'pit')
+  assert.equal(f.transactions.length, 0)
+})
+
 test('new-home adoption requires a fresh decoded player spawn notice from the bed-use scope', async t => {
   const f = fixture(t)
   f.use(() => f.receive())
