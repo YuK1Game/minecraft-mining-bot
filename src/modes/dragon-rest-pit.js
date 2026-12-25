@@ -148,6 +148,14 @@ function createRest ({ ctx, health, hostileDistance = () => null, dig = null, cl
     if (keeps(why)) return { phase: 'waiting', reason: NIGHT, wait: { code: 'DAWN' }, way: 'kept' }
     const pit = shared.travelNight, lid = pit?.cover, way = why === 'morning' ? { way: inColumn(lid) ? 'morning' : 'gone' } : {}
     if (!lid) return { phase: 'recovering', reason: REST, ...way }
+    // A creeper survives sunrise. Opening the only cover immediately
+    // under it starts the fuse before there is room for a retreat.
+    if (why === 'morning' && inColumn(lid) && (ctx.runtime?.hostiles?.() ?? []).some(a =>
+      a?.entityType === 'minecraft:creeper' && a.alive !== false && a.position &&
+      Math.abs(a.position.y - lid.y - 1) <= 2 && Math.hypot(a.position.x - lid.x - 0.5, a.position.z - lid.z - 0.5) <= 5)) {
+      const top = ctx.getBlock(lid.x, lid.y, lid.z)
+      if (top?.known && top.boundingBox === 'block') return { phase: 'waiting', reason: '穴の上にクリーパーがいるため、ふたを保って離れるのを待ちます。', wait: { code: 'CREEPER_AT_LID' }, way: 'pit' }
+    }
     Object.assign(pit, { cover: null, reason: null, owner: null, pitTried: 0 })
     // In the pit's column, below the lid's top. A pit left behind by a death is only forgotten.
     const here = () => inColumn(lid)

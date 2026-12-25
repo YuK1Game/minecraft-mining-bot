@@ -349,6 +349,22 @@ const DUSK = { time: 12000, source: 'server_set_time' }, DEEP = { time: 18000, s
 // no house stands yet.
 const BUILDS = { waterguardAutoBuild: true }
 
+test('a creeper pacing over the intact night lid at dawn delays opening it only while in range', async () => {
+  const cover = { x: 27, y: 94, z: -18 }
+  const shared = { travelNight: { owner: 'dragon', reason: 'night', cover } }
+  const actor = { entityType: 'minecraft:creeper', position: { x: 29, y: 95, z: -17.5 } }
+  let climbs = 0
+  const ctx = { shared, getFeet: () => ({ x: 27.5, y: climbs ? 95 : 92, z: -17.5 }), cancelled: () => false,
+    getBlock: () => ({ known: true, boundingBox: 'block', name: 'minecraft:dirt' }), runtime: { hostiles: () => [actor] } }
+  const rest = require('../src/modes/dragon-rest-pit').createRest({ ctx, climb: async () => { climbs++ } })
+  assert.equal((await rest.leave('morning')).way, 'pit')
+  assert.ok(rest.sleeping())
+  assert.equal(climbs, 0)
+  actor.position.x += 10
+  assert.equal((await rest.leave('morning')).way, 'morning')
+  assert.equal(climbs, 1)
+})
+
 test('at dusk with no house yet: the night pit is dug where the Bot stands, nothing else runs under the lid, and the morning climbs out', async t => {
   const g = ground(), w = await expedition(t, g, { house: null, shared: BUILDS })
   g.health = 20; g.hostile = 14; g.clock = DUSK
