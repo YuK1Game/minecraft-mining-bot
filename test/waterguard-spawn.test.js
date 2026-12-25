@@ -61,7 +61,9 @@ test('the real starter bed can sleep through a night before registration, preser
   const step = () => nightHome(f.ctx, { clock: () => ({ time: day, source: 'server_sync_world_clocks' }),
     sleep: f.ctx.sleep, rest: { enterNight: async () => ({ way: 'pit' }) } })
   f.use(() => { f.receive(); day = 24010 })
-  assert.equal((await step()).wait?.code, 'DAWN')
+  const beforeDusk = await step()
+  assert.equal(beforeDusk.wait?.code, 'DAWN')
+  assert.equal(beforeDusk.way, 'bedside')
   day = 11530
   assert.equal((await step()).wait?.code, 'DAWN')
   assert.equal(f.transactions.length, 0)

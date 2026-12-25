@@ -92,7 +92,7 @@ async function starterSleep (ctx, { clock, sleepAt, now, sleep }) {
   const ready = await standByBed({ getBlock: ctx.getBlock, foot: bed, getFeet: ctx.getFeet, walk: to => ctx.hands.walk(to),
     previewUse: at => use.previewUseBed(at), aborted: unsafe })
   if (!ready || unsafe() || !evening()) return null
-  if (phase().dayTime < sleepAt) return { phase: 'waiting', reason: '施工中の拠点でベッドを使える時刻を待ちます。', wait: { code: 'DAWN' }, way: 'bed' }
+  if (phase().dayTime < sleepAt) return { phase: 'waiting', reason: '施工中の拠点でベッドを使える時刻を待ちます。', wait: { code: 'DAWN' }, way: 'bedside' }
   const asked = now(), prior = ctx.shared.lastSpawnSet
   night.starterTriedAt = asked
   try { await use.useBed(bed) } catch { return null }
@@ -102,7 +102,7 @@ async function starterSleep (ctx, { clock, sleepAt, now, sleep }) {
   if (notice !== prior && validNotice(notice, bed) && notice.at >= asked && notice.at <= now()) ctx.shared.starterSpawn = { notice, scope, bed }
   if (phase().resume) {
     ctx.log?.('遠征: 施工中の拠点でベッドを使い、朝になったことを受信しました。')
-    return { phase: 'waiting', reason: '朝になりました。拠点の施工を再開します。' }
+    return { phase: 'waiting', reason: '朝になりました。拠点の施工を再開します。', way: 'awake' }
   }
   if (answerSince(ctx.shared, asked).asleep && !unsafe()) {
     night.inBed = { at: asked, bed }

@@ -36,6 +36,8 @@ module.exports = {
   // in it: its record is cleared) or 'mine' (in the mine, its way out to the surface kept for the morning).
   night: (clock, how = 'home') => {
     const time = `受信した時計 ${Number.isSafeInteger(clock?.time) ? ((clock.time % 24000) + 24000) % 24000 : '?'}`
+    if (how === 'bedside') return ['night.bedside', 'ベッドのそばで眠れる時刻を待ちます', time]
+    if (how === 'awake') return ['night.awake', '朝になったので作業に戻ります', time]
     if (how === 'morning') return ['night.morning', '朝になったので、夜の穴を出ます', `${time}（朝は 0 から 11000 まで）`]
     if (how === 'gone') return ['night.gone', '夜の穴の外にいるため、穴の記録を片付けます', time]
     if (how === 'kept') return ['night.kept', '夜なので、回復の穴をそのまま夜の穴にして朝を待ちます', `${time}（夕方は 11500 から）`]
