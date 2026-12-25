@@ -279,7 +279,9 @@ function starterKit (shared, record, runtime, feet) {
   if (s.dimension !== 'overworld' || !(s.health >= 12) || !s.inventory?.known || s.inventory.uncertain) return null
   const missing = ['stone_sword', 'stone_pickaxe'].filter(n => !s.inventory.items.some(i => i.count > 0 && i.name?.endsWith(n.slice(5))))
   if (!missing.length) return null
-  const actors = runtime.host().entities.snapshot({ kind: 'all' }).filter(a => a.dimension === 'overworld' && a.alive !== false)
+  const observed = runtime.host?.()?.entities?.snapshot?.({ kind: 'all' })
+  if (!Array.isArray(observed)) return null
+  const actors = observed.filter(a => a.dimension === 'overworld' && a.alive !== false)
   if (actors.some(a => a.kind === 'player')) return null
   const drops = actors.filter(a => a.kind === 'item' && a.alive && a.positionKnown && a.count > 0 && near(a.position, feet, 22))
   for (const name of missing) {

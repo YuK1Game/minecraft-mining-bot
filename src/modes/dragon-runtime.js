@@ -49,7 +49,7 @@ function createDragonRuntime (ports) {
   // The starter jobs get the player at the mine's entrance, not inside the mine (dragon-mine-exit.js). Their night near
   // the house bed is the expedition's (dragon-night.js `nightTakes`).
   const legacyNeeded = memory => objectiveNow({ runtime, shared, memory, getFeet: ports.getFeet }).legacy === true &&
-    (ports.threatened() || !starterKit(shared, memory, runtime, ports.getFeet?.())) &&
+    (!starterKit(shared, memory, runtime, ports.getFeet?.()) || typeof runtime.hostiles !== 'function' || ports.threatened()) &&
     !inOwnMine({ runtime, getFeet: ports.getFeet ?? (() => raw()?.position), record: memory }) &&
     !nightTakes({ record: memory, runtime, shared, feet: ports.getFeet?.() ?? null, getBlock })
   let stepRecord = null, unpin = false, triedFinishHold = null
