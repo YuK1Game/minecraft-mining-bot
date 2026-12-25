@@ -165,4 +165,13 @@ function standsFor (getBlock, choice, view, feet = null) {
   return out.sort((a, b) => away(a) - away(b))
 }
 
-module.exports = { findPockets, windowsFor, standsFor, bedBox, createView, BED_ACROSS, BED_DOWN, BED_UP, POCKET_MAX }
+// True when a mob standing at `position` is shut in a closed pocket of air (as above: at most POCKET_MAX cells joined on
+// their six sides, every cell round them received): it reaches nobody. Not received, or not standing in air: false.
+function sealedIn (getBlock, position, { max = POCKET_MAX } = {}) {
+  if (typeof getBlock !== 'function' || ![position?.x, position?.y, position?.z].every(Number.isFinite)) return false
+  const cell = { x: Math.floor(position.x), y: Math.floor(position.y + 0.001), z: Math.floor(position.z) }
+  const view = createView(getBlock, cell, { max })
+  return view.kind(cell) === AIR && view.region(cell).state === 'closed'
+}
+
+module.exports = { findPockets, windowsFor, standsFor, sealedIn, bedBox, createView, BED_ACROSS, BED_DOWN, BED_UP, POCKET_MAX }

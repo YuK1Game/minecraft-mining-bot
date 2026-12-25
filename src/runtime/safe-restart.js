@@ -13,9 +13,10 @@ const path = require('node:path')
 //
 // Now the deploy leaves a request (`.local/restart-request.json`, any content; `{"reason": "..."}` is said in the log)
 // and the Bot restarts when it is inside its house or one of its mines (or under the lid of its own night pit), no
-// hostile mob is within HOSTILE_M, it is not in bed, and no work is in flight (the hot reload's own safe point: no
-// craft, transfer, dig, fight or walk). The request is taken away first, then the host closes the connection (the
-// server takes the player out at once) and exits for keep-alive to start the new code (host.js `restart`).
+// hostile mob is within HOSTILE_M (one shut in a closed pocket of air does not count), it is not in bed, and no work is
+// in flight (the hot reload's own safe point: no craft, transfer, dig, fight or walk). The request is taken away first,
+// then the host closes the connection (the server takes the player out at once) and exits for keep-alive to start the
+// new code (host.js `restart`).
 // Nothing is forced: while it is not safe the request waits, and the line says why every SAY_MS.
 const CHECK_MS = 2000, SAY_MS = 10 * 60000, HOSTILE_M = 16
 const PLACES = { house: '家', mine: '採掘場', pit: '夜の穴' }
@@ -82,7 +83,18 @@ function watchHost ({ host, raw = () => host.getState?.(), file = defaultFile(),
       if (at && lid && require('../travel/night-stop').inPit(lid, at)) return 'pit'
       return typeof shared.restartShelter === 'function' ? shared.restartShelter() : null
     },
-    hostiles: () => { const at = feet(); return at ? host.entities.nearby(at, { radius: HOSTILE_M, kind: 'hostile' }) : null },
+    // A monster shut in a closed pocket of air reaches nobody (modes/light/bed-pocket.js `sealedIn`). Zombies in the
+    // pocket under the house's south edge, six below the bed, held every restart in the house (live 2026-12-25
+    // 14:49-15:25 JST, 「再起動の依頼を待っています（… 敵 3 体が 16m 以内）」 at night in the house).
+    hostiles: () => {
+      const at = feet()
+      if (!at) return null
+      const near = host.entities.nearby(at, { radius: HOSTILE_M, kind: 'hostile' })
+      const getBlock = typeof host.world?.getBlock === 'function' ? (x, y, z) => host.world.getBlock(x, y, z) : null
+      if (!getBlock || !Array.isArray(near)) return near
+      const { sealedIn } = require('../modes/light/bed-pocket')
+      return near.filter(actor => !sealedIn(getBlock, actor?.position))
+    },
     busy: () => {
       const state = raw()
       if (!state || state.phase !== 'spawned' || state.dead || state.spawnPending || !(state.health > 0)) return true
