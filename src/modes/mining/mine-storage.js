@@ -283,12 +283,18 @@ function createMineStorage (ctx, actions) {
     }
     if (held() == null) return wait('MINE_INVENTORY_UNKNOWN', 'inventory_update')
     const activePairs = pairs ?? registry().pairs
+    let scanned = 0, absent = true
     for (const pair of room.pairs) {
       if (held() >= targetHeld) break
       if (!activePairs?.[pair.id]) continue
       const receipt = await inspect(pair)
       if (!confirmed(receipt)) return receipt
+      let inspected = false
       const pick = slots => {
+        inspected = true
+        if (slots.length !== 54 || new Set(slots.map(s => s.slot)).size !== 54 ||
+            slots.some(s => s.known !== true || !Number.isInteger(s.slot) || s.slot < 0 || s.slot >= 54 ||
+              !Number.isInteger(s.count) || s.count < 0 || s.count > 0 && (!s.name || matches(item, s)))) absent = false
         let need = Math.max(0, targetHeld - (held() ?? targetHeld))
         return slots.flatMap(slot => {
           if (slot.known !== true || !matches(item, slot) || !need) return []
@@ -300,8 +306,12 @@ function createMineStorage (ctx, actions) {
       if (stopped()) return stoppedResult()
       if (!actions.inventory()) return wait('MINE_INVENTORY_UNKNOWN', 'inventory_update')
       if (!['completed', 'partial'].includes(out.status)) return out
+      if (!inspected || out.status !== 'completed') absent = false
+      scanned++
     }
-    return actions.done(held() >= targetHeld ? 'MINE_STOCK_RECEIVED' : 'MINE_STOCK_CHECKED', { resource: item, held: held(), missing: Math.max(0, targetHeld - held()) })
+    const missing = Math.max(0, targetHeld - held())
+    return actions.done(!missing ? 'MINE_STOCK_RECEIVED' : 'MINE_STOCK_CHECKED',
+      { resource: item, held: held(), missing, ...(missing && scanned && absent ? { absent: true } : {}) })
   }
   const needsRoom = () => { const inv = actions.inventory(); return !inv || inv.items.filter(i => i.count > 0).length >= 28 }
   return { ensure, deposit, depositHome, takeHome, take, withdraw, inspect, needsRoom, contents: box.contents, room: box.room }

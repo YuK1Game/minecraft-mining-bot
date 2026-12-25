@@ -22,24 +22,34 @@ async function reachStorage(ctx,branch,layer){
   return walkLayer(ctx,branch,layer,{x:p.x+0.5,y:standY(floor,p.y),z:p.z+0.5})
 }
 
-function stockKey(ctx,branch,layer){
+function stockKey(ctx,branch,layer,absent=false){
   const request=branch.request,revision=depositRevision(branch.storage,layer)
+  // A room with no diamonds in any of its received slots is still empty
+  // when the next recipe asks for a different quantity on the same trip.
+  if(absent && request.resource==='diamond' && request.requester==='early' && ctx.shared?.expeditionStarterOnly){
+    const pairs=branch.plan.storage.find(room=>room.layer===layer)?.pairs.filter(pair=>branch.storage?.pairs?.[pair.id]).map(pair=>pair.id)
+    if(pairs?.length)return JSON.stringify([request.resource,'absent',layer,scope(ctx),revision,pairs])
+  }
   return JSON.stringify([request.resource,request.targetHeld,layer,scope(ctx),revision])
 }
 // The request's own layer keeps its key in stockChecked; another layer's room read for the same request keeps its own
 // in stockCheckedOther (requestMine: two diamonds in the upper room were never taken for the lower request).
 const checkedKey=(branch,layer)=>layer===branch.request?.layer||branch.request?.layer==null?branch.stockChecked:branch.stockCheckedOther?.[layer]
-const stockIsChecked=(ctx,branch,layer)=>checkedKey(branch,layer)===stockKey(ctx,branch,layer)
+const stockIsChecked=(ctx,branch,layer)=>{
+  const prior=checkedKey(branch,layer)
+  return prior===stockKey(ctx,branch,layer) || prior===stockKey(ctx,branch,layer,true)
+}
 
 async function checkStock(ctx,branch,layer){
-  const request=branch.request,before=scope(ctx),key=stockKey(ctx,branch,layer)
-  if(checkedKey(branch,layer)===key)return {...results.completed('MINE_STOCK_PREVIOUSLY_CHECKED'),serverConfirmed:true}
+  const request=branch.request,before=scope(ctx)
+  if(stockIsChecked(ctx,branch,layer))return {...results.completed('MINE_STOCK_PREVIOUSLY_CHECKED'),serverConfirmed:true}
   const reached=await reachStorage(ctx,branch,layer)
   if(!received(reached))return reached
   if(typeof ctx.minePorts.storage.withdraw!=='function')return blocked('MINE_STOCK_UNAVAILABLE','収納箱の鉱石を確認する操作窓口を待ちます。','owner_released')
   const out=await ctx.minePorts.storage.withdraw(branch.plan,{layer,resource:request.resource,targetHeld:request.targetHeld})
   if(!live(ctx,before))return stopped()
   if(!received(out))return out
+  const key=stockKey(ctx,branch,layer,out.evidence?.absent===true)
   if(layer===request.layer||request.layer==null)branch.stockChecked=key
   else (branch.stockCheckedOther??={})[layer]=key
   if(!await save(ctx,branch,before))return blocked('MINE_CHECKPOINT','収納済み鉱石を確認した記録を保存します。','owner_released')

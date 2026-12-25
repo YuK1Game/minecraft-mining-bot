@@ -55,6 +55,37 @@ test('stored ore is read once per request and again after an actual deposit, the
   assert.equal(w.feet().y,70)
 })
 
+test('consecutive diamond recipes share a fully observed empty room, never a partial read or a changed deposit or life', async t => {
+  const w = await upper(t)
+  const { checkStock } = require('../src/modes/mining/mine-stock')
+  w.ctx.shared.expeditionStarterOnly = true
+  w.branch.request = { requester: 'early', resource: 'diamond', targetHeld: 3, layer: 'lower' }
+  const first = await checkStock(w.ctx, w.branch, 'upper')
+  assert.equal(first.code, 'MINE_STOCK_CHECKED')
+  assert.equal(first.evidence.absent, true)
+  const before = w.opened.length
+  w.branch.request.targetHeld = 2
+  assert.equal(stockIsChecked(w.ctx, w.branch, 'upper'), true)
+  assert.equal((await checkStock(w.ctx, w.branch, 'upper')).code, 'MINE_STOCK_PREVIOUSLY_CHECKED')
+  assert.equal(w.opened.length, before)
+  w.raw.lifecycle.deathId++
+  assert.equal(stockIsChecked(w.ctx, w.branch, 'upper'), false)
+  w.raw.lifecycle.deathId--
+  const slot = [...w.boxes.values()][0][0]
+  slot.known = false
+  const partial = await w.ctx.minePorts.storage.withdraw(w.plan, { layer: 'upper', resource: 'diamond', targetHeld: 3 })
+  assert.notEqual(partial.evidence?.absent, true)
+  slot.known = true
+  w.give('diamond', 5)
+  const stored = await depositMine(w.ctx, w.branch, 'upper', { diamond: 0 })
+  assert.equal(stored.code, 'MINE_CARGO_STORED')
+  assert.equal(stockIsChecked(w.ctx, w.branch, 'upper'), false)
+  const got = await checkStock(w.ctx, w.branch, 'upper')
+  assert.equal(got.code, 'MINE_STOCK_RECEIVED')
+  w.branch.request.targetHeld = 8
+  assert.equal(stockIsChecked(w.ctx, w.branch, 'upper'), false)
+})
+
 test('exhausted requests archive protected geometry and storage, then wait on new observation instead of the old area',async t=>{
   const w=await upper(t),progress=w.branch.progress.upper
   progress.cursor=progress.stepCount;progress.status='completed'
