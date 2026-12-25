@@ -31,4 +31,17 @@ function woolColour (shared, feet, target, items) {
   return best?.name ?? null
 }
 
-module.exports = { woolColour, COLOURS }
+// A hunt can end within sword reach but outside pickup reach. Walk to
+// matching drops first. The existing pickup check needs a per-colour gain.
+async function pickUpWool (ctx, actors) {
+  const items = ctx.runtime.inventory()?.items
+  const names = new Set(actors.filter(a => a.kind === 'item' && a.alive === true && a.positionKnown === true).map(a => a.name))
+  const candidates = COLOURS.map(c => c + '_wool').filter(name => names.has('minecraft:' + name))
+  for (const name of candidates.sort((a, b) => carried(items, b) - carried(items, a))) {
+    if (await require('./supply-drops').pickUpSupply(ctx, name)) return true
+    if (ctx.cancelled() || ctx.shared.inventoryUncertain || ctx.runtime.combatOwns?.()) return true
+  }
+  return false
+}
+
+module.exports = { woolColour, pickUpWool, COLOURS }

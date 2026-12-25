@@ -370,6 +370,7 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false } = {}) {
   }
   if (mob) {
     const actors = ctx.operations.perception.entities() ?? []
+    if (name === 'wool' && await require('./wool-stock').pickUpWool(ctx, actors)) return
     const feet = ctx.getFeet()
     // An animal the walk could not get to three times rests for five minutes: the others, or the search for another
     // place, get their turn (supply-mob-rest.js).
