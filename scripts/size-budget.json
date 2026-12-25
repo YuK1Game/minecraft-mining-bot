@@ -4,7 +4,7 @@
     "src/runtime.js": 340392,
     "src/quarry/quarry-job.js": 248300,
     "src/runtime/runtime-operations.js": 81300,
-    "src/movement/navigation.js": 80900,
+    "src/movement/navigation.js": 80679,
     "src/movement/guarded-route.js": 78200,
     "src/runtime/idle-safety-runtime.js": 76200,
     "dashboard/index.html": 71457,

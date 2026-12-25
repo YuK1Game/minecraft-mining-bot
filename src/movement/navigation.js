@@ -9,6 +9,7 @@ const { planBoundedJumpSteps, createBoundedJumpStepper } = require('./bounded-ju
 const { planWaterExitSteps, createWaterExitStepper } = require('./water-exit')
 const { planLowStepDown } = require('./low-step-down')
 const { settledInWater } = require('./water-settle')
+const { dryWaypointPulse } = require('./dry-waypoint')
 const { originDoorEscape } = require('./origin-door-escape')
 const { originFireEscape, originFirePatch, sliceWithPatch } = require('./origin-fire-escape')
 
@@ -990,7 +991,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
         const waterRise = waypoint.action === 'swim' && predicted.position.y < waypoint.position.y + (lowCeilingWater ? -0.15 : 0.15) && (!predicted.onGround || immersedOnSupport)
         let sprintCandidate = false
         try { sprintCandidate = canSprint(waypoint) } catch { /* An unproven footprint keeps normal speed. */ }
-        const nearDryPulse = !route.partialRecenter && !route.partialDrop && !route.controlledDrop && !(route.doorEscape && index === 0) && waypoint.medium === 'land' && waypoint.action === 'walk' && predicted.onGround === true && !predicted.isInWater && !predicted.isInLava && Math.abs(predicted.position.y - waypoint.position.y) <= CONTACT_EPSILON && waypointDistance <= 0.6 && fullFootprintSupport(predicted.position)
+        const nearDryPulse = dryWaypointPulse(route, index, predicted, waypoint, waypointDistance, fullFootprintSupport, world, CONTACT_EPSILON)
         const releaseForecast = route.partialRecenter || nearDryPulse
         // Flowing water can push a swimmer laterally into an alcove corner where pure forward input stalls against the current.
         // Only once a swimmer pressed against a side has made no progress for 8 ticks (live 2026-12-04 15:04: the porch
