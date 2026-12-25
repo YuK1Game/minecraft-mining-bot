@@ -73,6 +73,18 @@ function fixture () {
     options: { origin, beforeAction: async info => { intents.push(info); return true } } }
 }
 
+test('a dry ground repair uses one received dirt through the house interaction, leaving stone for the structure', async () => {
+  const f = fixture(), position = { x: 2, y: 63, z: 3 }
+  const step = require('../src/modes/house/waterguard-runtime').prepStep({ id: 'ground:' + key(position), position, component: 'site.ground' }, origin, true)
+  f.set(position, block('air'))
+  f.give(0, 'minecraft:dirt', 33)
+  const out = await executeWaterguardStep(f.ctx, step, f.options)
+  assert.equal(out.status, 'completed', JSON.stringify(out))
+  assert.equal(f.getBlock(2, 63, 3).name, 'minecraft:dirt')
+  assert.equal(f.inventory().items[0].count, 32)
+  assert.equal(f.wires.length, 1)
+})
+
 const slabStep = (kind = 'place') => ({ id: 'fixture-slab', kind, item: kind === 'place' ? 'cobblestone_slab' : 'water_bucket', nativeItem: kind === 'place' ? 'minecraft:cobblestone_slab' : 'minecraft:water_bucket', origin,
   position: { x: 0, y: 64, z: 0 }, dependencies: [], expectedCells: [{ id: 'fixture-slab', position: { x: 0, y: 64, z: 0 }, item: 'cobblestone_slab', nativeItem: 'minecraft:cobblestone_slab', shape: 'slab', state: { half: 'upper', waterlogged: true } }] })
 

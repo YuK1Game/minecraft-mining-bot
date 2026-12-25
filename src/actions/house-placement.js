@@ -63,7 +63,8 @@ function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, 
     const description = observed.inventory.find(item => item.slot === slot)
     const receivedItem = description?.name
     const expectedBlock = /^minecraft:[a-z_]+_bed$/.test(receivedItem ?? '') ? 'minecraft:bed' : receivedItem
-    if (!HOUSE.test(expectedBlock ?? '') || raw.count < 1 || description.count !== raw.count || description.stackId != null && description.stackId !== raw.stack_id) throw new Error('指定スロットに拠点の家の建材がありません。')
+    const dryFill = expectedBlock === 'minecraft:dirt' && expectedProperties !== null && !intoWater && !intoFlow && !extraCells.length
+    if ((!dryFill && !HOUSE.test(expectedBlock ?? '')) || raw.count < 1 || description.count !== raw.count || description.stackId != null && description.stackId !== raw.stack_id) throw new Error('指定スロットに拠点の家の建材がありません。')
     const strictHouse = expectedProperties !== null || allowWaterloggedSupport === true || extraCells?.length > 0
     if (expectedProperties !== null && !possibleProperties(expectedBlock, expectedProperties)) throw new Error('建材のBedrock状態が設計と対応していません。')
     if (!Array.isArray(extraCells) || extraCells.length > 1 || extraCells.some(cell => !valid(cell.position) || cell.expectedBlock !== expectedBlock || !possibleProperties(cell.expectedBlock, cell.properties ?? {}))) throw new Error('複数マスの組立状態が不正です。')

@@ -98,11 +98,16 @@ function progressOf (ctx) {
   return early.waterguard
 }
 
-function prepStep (step, origin) {
-  return { ...step, kind: 'place', intoFlow: true, origin, local: { x: step.position.x - origin.x, y: step.position.y - origin.y, z: step.position.z - origin.z },
+function prepStep (step, origin, dirt = false) {
+  const item = dirt ? 'dirt' : 'cobblestone', nativeItem = 'minecraft:' + item
+  return { ...step, kind: 'place', item, nativeItem, intoFlow: !dirt, origin, local: { x: step.position.x - origin.x, y: step.position.y - origin.y, z: step.position.z - origin.z },
     dependencies: [], look: null, half: null, support: null,
-    expectedCells: [{ id: step.id, position: step.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {}, component: 'site.ground' }] }
+    expectedCells: [{ id: step.id, position: step.position, item, nativeItem, shape: 'full_block', state: {}, component: 'site.ground' }] }
 }
+
+// Dirt from the same crater can restore the terrain below a dry floor.
+// Keep a stack margin for escaping. Never replace a blueprint or water curb.
+const spareDirt = ctx => (require('./waterguard-supply').supplyView(ctx)?.free('dirt') ?? 0) > 16
 
 async function chooseSite (ctx, state, findSite) {
   // Water near the plot first; with none, a dry plot: the floor, walls, roof and the first chests need no water, and the
@@ -354,6 +359,10 @@ async function runWaterguard (ctx, options = {}) {
     }
     if (upgradeActive) return result(waiting('拡張中の外壁を閉じる材料を再確認しています。未完の開口を残して採掘へ出ません。', 'WATERGUARD_UPGRADE_MATERIAL_UNCONFIRMED'))
     const ask = state.materialRequest
+    if (starterOnly && state.stage === 'B0' && ask.name === 'cobblestone' && !ask.stoneRequired && spareDirt(ctx)) {
+      delete state.materialRequest
+      return result(working('手持ちの土で遠征拠点の地盤を補修します。', 'WATERGUARD_MATERIAL'))
+    }
     // The base has one bed: a request saved before the amount was mended (wool 48, live 2026-11-30 04:34 JST) is cut to it.
     if (ask.name === 'wool' && ask.target > 3) ask.target = 3
     if (ask.name === 'water_bucket') {
@@ -642,7 +651,9 @@ async function runWaterguard (ctx, options = {}) {
   // without end, live 2026-11-30 05:22-05:52 JST, ground:15337,75,11506 and ground:15331,76,11506 PLACEMENT_UNREACHED).
   const stalest = steps => steps.sort((a, b) => (state.failures[a.id]?.at ?? 0) - (state.failures[b.id]?.at ?? 0))[0]
   const fillNext = effectivePrepSteps.length ? fillNearest(n => n < 3) ?? stalest(effectivePrepSteps.filter(s => s.kind === 'ground' && fillSupported(s))) ?? effectivePrepSteps[0] : null
-  const candidates = urgentLeaks.length ? urgentLeaks : effectivePrepSteps.length ? [prepStep(fillNext, state.origin)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures, now: now(),
+  const dirt = starterOnly && fillNext && !fillNext.curb && fillNext.position.y < state.origin.y &&
+    !site.flowing(ctx.getBlock(fillNext.position.x, fillNext.position.y, fillNext.position.z)) && spareDirt(ctx)
+  const candidates = urgentLeaks.length ? urgentLeaks : effectivePrepSteps.length ? [prepStep(fillNext, state.origin, dirt)] : schedule.readyWork(ctx.getBlock, prepared, sight, { coreOnly, failures: state.failures, now: now(),
     accept: step => !heldWalls.has(step.id) && (!onRoofWithWater || step.kind === 'waterlog' && step.position.y >= state.origin.y + 4) && (!phase.expanding || step.component === 'floor' && step.kind === 'place') && (!options.capacityOnly || step.component === 'storage') && (step.storageIndex == null || step.storageIndex < storage.target && (firstUnverified < 0 || step.storageIndex <= firstUnverified)) })
   if (candidates.length) {
     let chosen = null, supply = null, cooking = null
@@ -678,7 +689,8 @@ async function runWaterguard (ctx, options = {}) {
     }
     require('./waterguard-carry').rememberMaterial(ctx, state, chosen, supply)
     if (!supply.ready) {
-      if (supply.request) state.materialRequest = { ...supply.request, active: true, ...(chosen.component === 'storage' ? { storage: true } : {}) }
+      if (supply.request) state.materialRequest = { ...supply.request, active: true, ...(chosen.component === 'storage' ? { storage: true } : {}),
+        ...(starterOnly && chosen.component === 'site.ground' && !dirt && spareDirt(ctx) ? { stoneRequired: true } : {}) }
       return result(working(supply.reason ?? '次の区画の建材を準備しています。', 'WATERGUARD_MATERIAL'))
     }
     if (supply.item && chosen.kind === 'place') chosen = { ...chosen, nativeItem: supply.item }
