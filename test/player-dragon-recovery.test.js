@@ -33,6 +33,27 @@ test('withdraw at respawn outpost, never walk to same XYZ in the wrong world; sk
   assert.equal(calls.at(-1)[1].keepReserve, true)
 })
 
+test('a received drop in walking reach ends long travel even when the last correction is still far behind', async () => {
+  const { ctx, record, actors, calls } = setup()
+  record.recovery = null
+  record.lootRecovery = { dimension: 'overworld', at: Date.now(), position: { x: 31.5, y: 66.62, z: 0.5 } }
+  const sword = { dimension: 'overworld', kind: 'item', alive: true, positionKnown: true, name: 'minecraft:wooden_sword', uniqueId: 1, count: 1, position: { x: 31.5, y: 65.125, z: 0.5 } }
+  const terrain = ctx.getBlock
+  ctx.getBlock = (x, y, z) => terrain(x - 30, y, z)
+  ctx.travelTo = async (input, { until }) => {
+    calls.push(['trip'])
+    ctx.getFeet = () => ({ x: 29.5, y: 65, z: 0.5 })
+    assert.equal(until(), false)
+    actors.push(sword)
+    assert.equal(until(), true)
+  }
+  assert.equal((await recoverDragon(ctx, record)).done, false)
+  await recoverDragon(ctx, record)
+  assert.deepEqual(calls.map(c => c[0]), ['trip', 'walk'])
+  assert.equal(record.lootRecovery.pending.name, sword.name)
+  assert.equal(record.lootRecovery.pending.before, 0)
+})
+
 test('a bare recovery walks onto the sword before nearby litter, then the pickaxe and bed wool', async () => {
   const { ctx, record, raw, actors, calls } = setup('overworld')
   record.stage = 'early'

@@ -99,11 +99,22 @@ async function recoverLoot (ctx, record) {
   if (!loot || !loot.position || loot.repeated || !Number.isFinite(loot.at) || keepInventoryEnabled(ctx, s, record.recovery) || isLavaDeath(ctx, loot)) return abandon()
   const age = lootAge(loot, s.position)
   if (age > 5 * 60000) return abandon()
+  // A correction packet can be several chunks behind a successful walk.
+  // A live drop next to the current route lets the pickup planner take
+  // over, but only an inventory increase will establish a recovery.
+  const inReach = () => {
+    const at = ctx.getFeet?.()
+    if (!at || !near(at, loot.position, 14) || ctx.cancelled() || ctx.runtime.raw().dimension !== loot.dimension) return false
+    return (ctx.runtime.host?.()?.entities?.snapshot?.({ kind: 'all' }) ?? []).some(a => a.kind === 'item' &&
+      a.dimension === loot.dimension && a.alive === true && a.positionKnown === true && a.count > 0 &&
+      a.uniqueId != null && near(a.position, loot.position, 5) && near(a.position, at, 14))
+  }
+  const local = inReach()
   // Dropped items last five minutes. A death site in the same dimension within WALK_BACK_M is walked back to while the
   // drops still lie there: from the house's bed the pickup never started, and a diamond pickaxe, a diamond sword and a
   // diamond were left to vanish 100 m away (live 2026-11-29 08:35 JST, an enderman in the forest). The threat check below
   // still gives the site up when the killer stands by it.
-  if (s.dimension === loot.dimension && !near(s.position, loot.position, 16) && near(s.position, loot.position, WALK_BACK_M) &&
+  if (!local && s.dimension === loot.dimension && !near(s.position, loot.position, 16) && near(s.position, loot.position, WALK_BACK_M) &&
       age < 4 * 60000 && typeof ctx.travelTo === 'function' && !ctx.cancelled() && fit) {
     // The long trip "arrives" within 20 m of its destination, and the pickup below starts within 16 m (in three
     // dimensions): between the two the trip arrived where the Bot stood, 30 times a minute for four minutes, 17.7 m from
@@ -114,7 +125,7 @@ async function recoverLoot (ctx, record) {
     const verticalGap = Math.abs(s.position.y - loot.position.y)
     const before = ctx.getFeet?.()
     if (flat > TRIP_ARRIVES_M) {
-      try { await ctx.travelTo({ destination: { x: Math.floor(loot.position.x), z: Math.floor(loot.position.z) } }, { aborted: ctx.cancelled }) } catch { return abandon() }
+      try { await ctx.travelTo({ destination: { x: Math.floor(loot.position.x), z: Math.floor(loot.position.z) } }, { aborted: ctx.cancelled, until: inReach }) } catch { return abandon() }
       const after = ctx.getFeet?.()
       if (ctx.cancelled() || !before || !after || Math.hypot(after.x - before.x, after.z - before.z) >= 3) return working('死亡地点の落とし物を拾いに戻っています。')
     }
@@ -126,7 +137,7 @@ async function recoverLoot (ctx, record) {
     }
     return working('死亡地点の落とし物を拾いに戻っています。')
   }
-  if (s.dimension !== loot.dimension || !near(s.position, loot.position, 16)) return { done: true }
+  if (s.dimension !== loot.dimension || !local && !near(s.position, loot.position, 16)) return { done: true }
   if (!fit || ctx.cancelled()) return { done: true }
   const actors = ctx.runtime.host().entities.snapshot({ kind: 'all' })
   const relevant = actors.filter(a => a.dimension === s.dimension && a.alive !== false)
