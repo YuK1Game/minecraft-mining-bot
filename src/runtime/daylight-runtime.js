@@ -12,6 +12,7 @@ function createDaylightRuntime (rt) {
   const daylightTimer = setInterval(() => {
     if (rt.disposed || rt.disposing) { clearInterval(daylightTimer); return }
     try {
+      if (!require('./automatic-commands').automaticCommands(rt.host)) return
       const clock = Object.values(rt.host.shared.worldClocks ?? {}).find(c => /overworld/.test(c?.name ?? ''))
       if (!clock || !Number.isFinite(Number(clock.time)) || rt.raw().phase !== 'spawned') return
       const t = Number(clock.time); const day = ((t % 24000) + 24000) % 24000

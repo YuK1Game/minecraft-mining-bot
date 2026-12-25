@@ -199,6 +199,17 @@ function silentFixture (options = {}) {
   return { ...f, lines, disabled, move: fn => { motion = fn } }
 }
 
+test('command-free travel checks the received pose without a probe even after the reprobe interval', async () => {
+  const f = silentFixture()
+  Object.assign(f.state, { positionSource: 'server', commandsEnabled: false, rawServerPosition: f.state.position })
+  for (let i = 0; i < 2; i++) {
+    const result = await f.verifier.confirm(feet)
+    assert.equal(result.witness, 'received_position')
+    assert.equal(f.sent.length, 0)
+    f.advance(660000)
+  }
+})
+
 test('commands off: the refused request is answered by a still working pose inside the volume, and later ones send no command', async () => {
   const f = silentFixture()
   const pending = f.verifier.confirm(feet, { operationId: 'pillar:step:1' })

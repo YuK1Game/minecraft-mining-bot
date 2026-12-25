@@ -4,6 +4,18 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { createDaylightRuntime } = require('../src/runtime/daylight-runtime')
 
+test('survival player and commands-off worlds never send time or game rule requests', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const sent = []
+  for (const [botMode, enable] of [['player', true], ['quarry', false]]) {
+    const shared = { botMode, worldClocks: { day: { name: 'minecraft:overworld', time: 15000 } } }
+    const host = { shared, meta: { startGame: { enable_commands: enable } }, log () {}, client: { queue: (_, p) => sent.push(p) } }
+    createDaylightRuntime({ host, require, raw: () => ({ phase: 'spawned' }), initialization: { onFailure: fn => t.after(fn) } })
+    t.mock.timers.tick(660000)
+  }
+  assert.deepEqual(sent, [])
+})
+
 test('daylight monitoring reports a request and binds disabled commands to the matching reply only', t => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const sent = [], logs = []

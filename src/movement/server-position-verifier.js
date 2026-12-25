@@ -121,7 +121,7 @@ function createServerPositionVerifier ({ client, getState, now = Date.now, timeo
       signal?.addEventListener('abort', request.abort, { once: true })
       if (signal?.aborted) { request.abort(); return }
       // Commands refused on this connection: no command is sent, the settle witness answers.
-      if (silent(state)) { request.witness = 'settle'; settle(request); return }
+      if (state.commandsEnabled === false || silent(state)) { request.witness = 'settle'; settle(request); return }
       try {
         client.queue('command_request', {
           command: `/testfor @s[x=${target.x},y=${target.y},z=${target.z},rm=${request.radius ?? RADIUS}]`,
