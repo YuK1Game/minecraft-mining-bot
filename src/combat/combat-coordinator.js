@@ -498,7 +498,19 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     // An evade that found no standpoint while the unprimed creeper stood at the drawing distance or beyond counts as no
     // route: 117 of 154 claims of 21:48-21:57 JST (2026-12-11, the base's dug ground) ended so, each with no backoff.
     const farEvadeFail = lease.target.entityType === 'minecraft:creeper' && outcome.code === 'CREEPER_EVADE_UNAVAILABLE' && lease.target.primed !== true && Number(outcome.creeperDistance) >= (profiles.CREEPER_DRAWING_MIN_DISTANCE ?? 5)
-    if (farEvadeFail || !(lease.target.entityType === 'minecraft:creeper' && ['CREEPER_CLOSING', 'CREEPER_EVADED', 'CREEPER_EVADE_UNAVAILABLE', 'PROFILE_MODE_BLOCKED', 'PROFILE_HIT_LIMIT'].includes(outcome.code))) { const key = targetKey(lease.scope, lease.target), noRoute = farEvadeFail || NO_ROUTE_CODES.includes(outcome.code); const streak = noRoute ? (noRouteStreaks.get(key) ?? 0) + 1 : 0; if (noRoute) noRouteStreaks.set(key, streak); else noRouteStreaks.delete(key); if (noRouteStreaks.size > 64) noRouteStreaks.delete(noRouteStreaks.keys().next().value); const holdMs = noRoute ? Math.max(backoffMs, Math.min(NO_ROUTE_BACKOFF_MAX_MS, (outcome.code === 'CREEPER_NO_SIGHT' ? 1000 : NO_ROUTE_BACKOFF_MS) * 2 ** (streak - 1))) : backoffMs; backoffs.set(key, clock() + holdMs); if (noRoute && outcome.code === 'APPROACH_NOT_READY') { try { noteNoRoute?.(copy(lease.target), { code: outcome.code, streak, holdMs }) } catch {} } } // no route right now: retrying every tick only churns the lease
+    if (farEvadeFail || !(lease.target.entityType === 'minecraft:creeper' && ['CREEPER_CLOSING', 'CREEPER_EVADED', 'CREEPER_EVADE_UNAVAILABLE', 'PROFILE_MODE_BLOCKED', 'PROFILE_HIT_LIMIT'].includes(outcome.code))) {
+      const key = targetKey(lease.scope, lease.target), noRoute = farEvadeFail || NO_ROUTE_CODES.includes(outcome.code)
+      const streak = noRoute ? (noRouteStreaks.get(key) ?? 0) + 1 : 0
+      if (noRoute) noRouteStreaks.set(key, streak); else noRouteStreaks.delete(key)
+      if (noRouteStreaks.size > 64) noRouteStreaks.delete(noRouteStreaks.keys().next().value)
+      const holdMs = noRoute ? Math.max(backoffMs, Math.min(NO_ROUTE_BACKOFF_MAX_MS, (outcome.code === 'CREEPER_NO_SIGHT' ? 1000 : NO_ROUTE_BACKOFF_MS) * 2 ** (streak - 1))) : backoffMs
+      backoffs.set(key, clock() + holdMs)
+      // A controller may accept an approach but leave the player unable
+      // to strike. Cover needs the same signal as a refused approach.
+      if (outcome.code === 'APPROACH_NOT_READY' || outcome.approachStalled === true) {
+        try { noteNoRoute?.(copy(lease.target), { code: outcome.code, streak, holdMs }) } catch {}
+      }
+    }
     while (backoffs.size > 128) backoffs.delete(backoffs.keys().next().value)
     if (claim === lease) claim = null
     lastResult = { ...outcome, claimId: lease.id, targetRuntimeId: lease.target.runtimeId, targetUniqueId: lease.target.uniqueId, targetName: lease.target.entityType, controllerCalls: lease.controllerCalls, approachCalls: lease.approachCalls, elapsedMs: Math.max(0, clock() - lease.startedAt), blocked: false }
@@ -597,7 +609,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     }
     const controller = g.mode === 'melee' ? melee : g.mode === 'ranged' ? ranged : null
     const nowReady = controller && safePreview(controller, lease.target).ready === true
-    if (distance(g.state.position, before) < 0.1 && beforeDistance - g.distance < 0.1 && !nowReady) return stop('NO_PROGRESS', 'Approach did not yield observed movement or a ready attack')
+    if (distance(g.state.position, before) < 0.1 && beforeDistance - g.distance < 0.1 && !nowReady) return stop('NO_PROGRESS', 'Approach did not yield observed movement or a ready attack', { approachStalled: true })
     return null
   }
   // A creeper that is closing or already inside the shot distance ends the

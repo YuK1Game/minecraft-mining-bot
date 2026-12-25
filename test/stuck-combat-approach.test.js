@@ -7,6 +7,21 @@ loaded.filename = file; loaded.paths = Module._nodeModulePaths(path.dirname(file
 loaded._compile(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\ntest(')[0] + '\nmodule.exports = { fixture };', file)
 const { fixture } = loaded.exports
 
+test('a stalled approach to an archer yields the cover walk instead of claiming a reachable sword hit', async () => {
+  const { noteUnreached, meleeHold } = require('../src/modes/melee-hold')
+  const shared = {}
+  const f = fixture({ targetX: 5.5, canAcquireMeleeApproach: () => true, approachHook: () => ({ accepted: true }),
+    noteNoRoute: (target, info) => noteUnreached(shared, target, info, 1000) })
+  f.target.entityType = 'minecraft:skeleton'
+  f.setMeleeReady(false)
+  const hold = () => meleeHold({ inventory: { items: [{ name: 'minecraft:stone_sword', count: 1 }] },
+    hostiles: f.actors, feet: { x: 0.5, y: 65, z: 0.5 }, shared, now: 1100 })
+  assert.equal(hold(), true)
+  assert.equal((await f.coordinator.tick()).code, 'NO_PROGRESS')
+  assert.equal(hold(), false)
+  assert.equal(f.meleeCalls.length, 0)
+})
+
 test('explicit stuck approach can close on an 8m hostile before any melee request and waits for real death evidence', async () => {
   let admitted = 0
   const f = fixture({ targetX: 8.5, canAcquireMeleeApproach: () => { admitted++; return true }, approachHook: ({ state, actor, args }) => {
