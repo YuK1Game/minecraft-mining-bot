@@ -23,7 +23,7 @@ function createMineWorld(t,{extraChestPairs=[]}={}){
   const world={getBlock,revision:()=>revision},navigator=createNavigator({world})
   let pose=navigator.physics.fromServer({position:{...plan.shaft.approach,y:plan.shaft.topY+1.62},rotation:{yaw:0,pitch:0},gameMode:'survival'})
   for(let i=0;i<20;i++)pose=navigator.physics.step(pose,{})
-  const items=[['iron_pickaxe',1],['stone_pickaxe',1],['ladder',64],['torch',64],['cobblestone_slab',64],['cobblestone',64],['chest',8],['stick',64],['cobblestone_slab',64],['cobblestone_slab',64],['cobblestone_slab',64]].map(([name,count],slot)=>({slot,name:'minecraft:'+name,count,...(/pickaxe$/.test(name)?{durabilityKnown:true,durabilityRemaining:500,durabilityUsed:0}:{})}))
+  const items=[['iron_pickaxe',1],['stone_pickaxe',1],['ladder',64],['torch',64],['cobblestone_slab',64],['cobblestone',64],['chest',8],['stick',64],['cobblestone_slab',64],['cobblestone_slab',64],['cobblestone_slab',64],['crafting_table',1]].map(([name,count],slot)=>({slot,name:'minecraft:'+name,count,...(/pickaxe$/.test(name)?{durabilityKnown:true,durabilityRemaining:500,durabilityUsed:0}:{})}))
   const inv={known:true,items},raw={profile:'test',realm:{id:'r'},dimension:'overworld',connectionId:'a',startedAt:'start',runtimeEntityId:'1',lifecycle:{deathId:0},phase:'spawned',health:20,inventory:inv}
   const feet=()=>({...pose.position}),setFeet=p=>{pose=navigator.physics.fromServer({position:{...p,y:p.y+1.62},rotation:{yaw:0,pitch:0},gameMode:'survival'});for(let i=0;i<20;i++)pose=navigator.physics.step(pose,{})}
   // A received door always names its hinge, the server's choice (live 2026-11-30: 0); the starter's door asks for none.

@@ -29,6 +29,8 @@ async function scene (t, house) {
   // The mine is dug until a branch step is under way, the Bot standing in it.
   for (let i = 0; i < 200 && !((w.branch.progress.upper.cursor ?? 0) >= 3 && insideMine(w.ctx, w.branch)); i++) await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 8 })
   assert.ok(insideMine(w.ctx, w.branch), 'the Bot stands inside the mine')
+  // Armed, as the Bot is at work: with the table the mine carries, an unarmed Bot would first make a sword.
+  w.give('stone_sword')
   const raw = () => ({ ...w.raw, position: w.feet() }), host = () => ({ getLife: () => w.raw.lifecycle, meta: { startGame: { seed: 1 } }, world: { getBlock: w.getBlock } })
   const seed = createDragonState({ root: w.ctx.root, shared: {}, getState: raw, getLife: () => w.raw.lifecycle, getWorldId: () => 1 })
   const record = seed.record()

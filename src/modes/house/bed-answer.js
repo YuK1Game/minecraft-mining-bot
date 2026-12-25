@@ -99,4 +99,25 @@ function describe (answer) {
   return parts.length ? `サーバーの返事: ${parts.join('・')}` : 'サーバーの返事なし'
 }
 
-module.exports = { observe, answerSince, describe, NAMES, SAYS }
+// The received monsters that keep the bed from the night. The game counts a monster within 8 blocks across (x and z) and
+// 5 up or down of the bed, walls or not (minecraft.wiki Bed); one block more here, for a position a tick old. Nearest
+// first. Live 2026-12-25 08:55-09:05, 10:14 and 11:53-12:04 JST: the bed at (229, 118, 130) was refused
+// 「近くに敵がいる（tile.bed.notSafe）」 up to 19 times a night and the Bot waited in the house, and nothing said where the
+// monsters were.
+const NEAR_ACROSS = 9, NEAR_UP = 6
+function blockers (hostiles, bed) {
+  if (!bed || !Array.isArray(hostiles)) return []
+  const across = b => Math.hypot(b.x - bed.x, b.z - bed.z)
+  return hostiles.filter(actor => actor?.alive !== false && ['x', 'y', 'z'].every(k => Number.isFinite(actor?.position?.[k])))
+    .map(actor => ({ type: String(actor.entityType ?? actor.name ?? '?').replace(/^minecraft:/, ''), x: Math.floor(actor.position.x), y: Math.floor(actor.position.y), z: Math.floor(actor.position.z) }))
+    .filter(b => Math.abs(b.x - bed.x) <= NEAR_ACROSS && Math.abs(b.z - bed.z) <= NEAR_ACROSS && Math.abs(b.y - bed.y) <= NEAR_UP)
+    .sort((a, b) => across(a) - across(b))
+}
+// 「ベッドの近くの敵: zombie (233, 117, 126)・skeleton (225, 113, 131)」, or that none was received there.
+function describeBlockers (list) {
+  if (!list?.length) return 'ベッドの近くに受信した敵はいない'
+  const shown = list.slice(0, 4).map(b => `${b.type} (${b.x}, ${b.y}, ${b.z})`).join('・')
+  return `ベッドの近くの敵: ${shown}${list.length > 4 ? ` ほか ${list.length - 4}` : ''}`
+}
+
+module.exports = { observe, answerSince, describe, blockers, describeBlockers, NAMES, SAYS }

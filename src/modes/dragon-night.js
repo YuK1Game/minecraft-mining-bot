@@ -162,7 +162,9 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   // Not asleep (monsters near, not yet dark enough, no answer): out of the bed, so that combat can act; the house is the
   // shelter.
   try { await use.wakeBed(bed) } catch { /* Not in the bed. */ }
-  ctx.log?.(`プレイヤーモード: 本拠点のベッドを使いましたが、朝になりません（${bedAnswer.describe(answer)}）。家の中で朝を待ちます`)
+  let near = ''
+  if (answer.said.includes('tile.bed.notSafe')) { try { near = '・' + bedAnswer.describeBlockers(bedAnswer.blockers(ctx.runtime?.hostiles?.(), bed)) } catch { /* Only words. */ } }
+  ctx.log?.(`プレイヤーモード: 本拠点のベッドを使いましたが、朝になりません（${bedAnswer.describe(answer)}${near}）。家の中で朝を待ちます`)
   return dawn('夜のため、本拠点の中で朝を待ちます。')
 }
 
