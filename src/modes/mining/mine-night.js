@@ -42,4 +42,16 @@ function held (ctx) {
   return { phase: 'waiting', reason: '夜のため、採掘場の中で朝を待ちます。', wait: { code: 'DAWN' } }
 }
 
-module.exports = { hold, held, night }
+// Whether the Bot waits in its mine for the morning this night (`hold` noted it), by the Host's shared state: the
+// connection watch leaves such a wait alone (runtime/server-silence-watch.js). Nothing comes from the server to a Bot
+// standing in a quiet lit mine; after five minutes of it the watch left the connection, the expedition's process went
+// with it and the keep-alive joined again (live 2026-12-25 09:23:09 and 11:03:12 JST, each after 「夜のため、採掘場の中で
+// 朝を待ちます。」 and a 300 s standstill at (281.5, 47.5, 123.5)).
+function holding (shared, dimension) {
+  const note = shared?.mineNightHold
+  if (!note || dimension !== 'overworld') return false
+  const clock = overworldClock(shared, dimension), phase = dayPhase(clock)
+  return phase.known && phase.shelter && note.round === round(clock)
+}
+
+module.exports = { hold, held, night, holding }
