@@ -1,6 +1,7 @@
 'use strict'
 
 const { bottomCobblestoneSlab } = require('../common/cobblestone-slab')
+const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
 
 // At the edge of a chest foundation, holding forward for three simulated
 // ticks can overshoot a centre that is just outside walking tolerance.
@@ -14,17 +15,25 @@ function dryWaypointPulse (route, index, state, point, distance, fullSupport, wo
   const p = state.position
   if (fullSupport(p)) return true
   const x = Math.floor(p.x), z = Math.floor(p.z), top = Math.round(p.y)
-  if (Math.abs(p.y - top) > epsilon || distance > 0.3 ||
+  const slabY = Math.round(p.y - 0.5)
+  const onSlab = Math.abs(p.y - slabY - 0.5) <= epsilon && bottomCobblestoneSlab(world.getBlock(x, slabY, z))
+  if ((!onSlab && Math.abs(p.y - top) > epsilon) || distance > 0.3 ||
       point.position.x !== x + 0.5 || point.position.z !== z + 0.5 || !fullSupport(point.position)) return false
-  let overlapsSlab = false
+  let overhang = false
   for (let i = Math.floor(p.x - 0.3 + 1e-9); i <= Math.floor(p.x + 0.3 - 1e-9); i++) {
     for (let j = Math.floor(p.z - 0.3 + 1e-9); j <= Math.floor(p.z + 0.3 - 1e-9); j++) {
       if (i === x && j === z) continue
-      if (!bottomCobblestoneSlab(world.getBlock(i, top - 1, j))) return false
-      overlapsSlab = true
+      // Coming back from a floor ore reverses the same half-step: slab
+      // under the centre, air over the dry full block in the pocket.
+      if (onSlab) {
+        const edge = world.getBlock(i, slabY, j)
+        if (edge?.known !== true || edge.extra?.length || !/^minecraft:(?:air|cave_air)$/.test(edge.name) ||
+            !placementSupportOk(world.getBlock(i, slabY - 1, j))) return false
+      } else if (!bottomCobblestoneSlab(world.getBlock(i, top - 1, j))) return false
+      overhang = true
     }
   }
-  return overlapsSlab
+  return overhang
 }
 
 module.exports = { dryWaypointPulse }

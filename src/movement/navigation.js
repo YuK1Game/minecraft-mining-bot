@@ -76,10 +76,8 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     let deadline = null
     planGeometry = keptGeometry
     keptGeometry.begin()
-    // Existing synchronous callers also select fixed, short physics tapes
-    // (shore footing, recenter, water exit). Their explicit frame limits stay
-    // authoritative: a cold physics/JIT pause must not select another stance.
-    // A* gets the wall-clock bound; the async API slices both search and tapes.
+    // Sync A* has a wall-clock bound. Short physics tapes use their frame
+    // limits, including a recenter after A*. Async slices both kinds of work.
     const iterator = planCore(initialState, target, options, { beginSearch: () => { deadline ??= performance.now() + 120 }, shouldYield: () => deadline !== null && performance.now() >= deadline })
     try {
       const next = iterator.next()
@@ -101,8 +99,7 @@ function createNavigator ({ world, version = '1.26.60', allowWater = false, phys
     let partial = false
     try { partial = route.ready && !allowWater && !route.partialRecenter && !route.partialDrop && !route.controlledDrop && !route.boundedJump && first?.medium === 'land' && first.action === 'walk' && Math.abs(first.position.y - initialState.position.y) <= CONTACT_EPSILON && horizontalDistance(initialState.position, first.position) >= 0.2 && horizontalDistance(initialState.position, first.position) <= 1.2 && !fullFootprintSupport(initialState.position) && verifyOrigin(initialState, { stablePartialOrigin: true }) } catch { /* Unknown origins cannot borrow a connector proof. */ }
     if (!partial) return route
-    const connector = yield * planWithoutCache(initialState, first.position, { partialRecenter: true, maxDistance: 2, maxExpanded: 64, avoidance: route.avoidance }, control)
-    // Keep the same validated primitive for synchronous and trusted async plans.
+    const connector = yield * planWithoutCache(initialState, first.position, { partialRecenter: true, maxDistance: 2, maxExpanded: 64, avoidance: route.avoidance }, control?.beginSearch ? null : control)
     return connector.ready ? { ...route, originRecenter: connector } : { ...connector, origin: route.origin, target: route.target }
   }
   async function planAsync (initialState, target, options = {}) {

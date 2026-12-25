@@ -47,3 +47,44 @@ test('the edge correction is not admitted after a missing, wet or unconfirmed lo
     assert.equal(frame.serverConfirmed, false)
   }
 })
+
+function pocket (version) {
+  const rock = block('deepslate', { pillar_axis: 'y' })
+  const world = { getBlock: (x, y, z) => {
+    if (y <= -21 || y >= -16) return rock
+    if (x === 21 && z === 5) return block('air')
+    if (x === 19 || x === 20) return y === -20 ? slab : block('air')
+    return rock
+  } }
+  const nav = createNavigator({ version, world })
+  const position = { x: 20.709797827408057, y: -17.88, z: 5.451503529276852 }
+  let state = nav.physics.fromServer({ position, rotation: { yaw: -90, pitch: 30 }, gameMode: 'survival' })
+  for (let tick = 0; tick < 5; tick++) state = nav.physics.step(state, {})
+  const target = { x: 20.5, y: -19.5, z: 5.5 }
+  const route = nav.plan(state, target, { maxDistance: 6 })
+  assert.equal(route.ready, true)
+  return { world, target, stepper: nav.createStepper(route, state, { maxTicks: 100, sprint: false }) }
+}
+
+for (const version of ['1.26.60', '1.26.70']) test(`return over a half-slab beside a dry pocket before refilling it (${version})`, () => {
+  const { stepper, target } = pocket(version)
+  let frame = stepper.next()
+  assert.equal(frame.controls.forward, true)
+  for (let n = 0; n < 40 && frame.phase === 'moving'; n++) {
+    assert.equal(frame.predictedState.position.y, target.y)
+    frame = stepper.next()
+  }
+  assert.equal(frame.phase, 'awaiting_server_confirmation', frame.reason)
+  assert.equal(frame.serverConfirmed, false)
+  assert.ok(Math.hypot(frame.predictedState.position.x - target.x, frame.predictedState.position.z - target.z) <= 0.2)
+})
+
+test('no centring allowance for a wet, deep or unobserved vein floor', () => {
+  for (const bad of [{ known: false }, block('water'), block('air'), { ...block('stone'), extra: [block('water')] }]) {
+    const { stepper, world } = pocket('1.26.70'), read = world.getBlock
+    world.getBlock = (x, y, z) => x === 21 && y === -21 && z === 5 ? bad : read(x, y, z)
+    const frame = stepper.next()
+    assert.notEqual(frame.controls.forward, true)
+    assert.equal(frame.serverConfirmed, false)
+  }
+})
