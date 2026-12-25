@@ -148,6 +148,12 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
   const meal = food.preview()
   if (meal.ready) await food.eat()
   else if (unfed({ meal, inventory: runtime.inventory(), hunger: food.snapshot?.()?.hunger })) {
+    // Immediately after consuming the last serving the bag is empty,
+    // but the server can still regenerate health without more food.
+    if (shared.expeditionStarterOnly && dim === 'overworld' && record.stage === 'early' && !record.recovery &&
+      !shared.playerHouse?.origin && !hazardNow && !threatened() && Number.isFinite(hunger()) && hunger() >= REGEN) {
+      return { phase: 'recovering', reason: WAIT }
+    }
     // Before the first shelter a food search may lead hundreds of
     // metres away. Keep the ordinary food controller's threat, inventory
     // and terrain checks for emergency meals, including at send time.

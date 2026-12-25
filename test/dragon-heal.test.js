@@ -60,6 +60,16 @@ test('a hurt player with no house retrieves an accessible emergency meal before 
   assert.equal(bag.items.length, 1)
 })
 
+test('after eating the last meal in a starter, regeneration finishes before another hunting trip', async () => {
+  const food = { snapshot: () => ({ hunger: 20 }), preview: () => ({ ready: false, code: 'FOOD_NOT_IN_INVENTORY' }) }
+  const calls = []
+  const out = await heal({ ctx: { operations: { food } }, runtime: { raw: () => ({ health: 13 }), inventory: () => ({ known: true, items: [] }) },
+    record: { stage: 'early' }, dim: 'overworld', shared: { expeditionStarterOnly: true }, threatened: () => false,
+    supplies: { acquire: () => calls.push('hunt') } })
+  assert.deepEqual(calls, [])
+  assert.equal(out.reason, WAIT)
+})
+
 test('as at 19:26 JST: only kept raw meat and hunger 16: the wait goes for food (hunt, cook at home) and does not stand', async () => {
   const f = scene()
   const out = await f.run()

@@ -61,8 +61,9 @@ async function starterWool (ctx) {
   const actors = ctx.operations.perception?.entities?.() ?? []
   if (await pickUpWool(ctx, actors)) return { phase: 'working', reason: 'ベッド用の羊毛の回収を確認します。' }
   const tired = require('./supply-mob-rest').mobRest(ctx.shared, { now: ctx.now })
+  const range = require('./house/house-needs').bestWool(inv.items) === 2 ? 32 : 24
   const sheep = actors.find(a => a.entityType === 'minecraft:sheep' && a.alive === true && !a.baby && !a.isBaby &&
-    a.position && !tired.resting(a.runtimeId) && Math.hypot(a.position.x - feet.x, a.position.z - feet.z) <= 24 &&
+    a.position && !tired.resting(a.runtimeId) && Math.hypot(a.position.x - feet.x, a.position.z - feet.z) <= range &&
     Math.abs(a.position.y - feet.y) <= 5 && Math.hypot(a.position.x - wg.origin.x - 8, a.position.z - wg.origin.z - 9) <= 40)
   if (!sheep || ctx.cancelled()) return null
   await require('./dragon-supply-gather').collect(ctx, 'wool', { localOnly: true, actorId: sheep.runtimeId })
