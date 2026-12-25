@@ -44,6 +44,41 @@ async function pickUpWool (ctx, actors) {
   return false
 }
 
+// One white fleece short. Re-read the recipe at each step: Bedrock
+// can offer bone meal directly or a separate white dye craft.
+async function lastWhite (ctx, items, actors) {
+  const now = ctx.now ?? Date.now
+  if (carried(items, 'white_wool') !== 2 || !ctx.operations.crafting?.preview || !ctx.house?.craft ||
+      now() < (ctx.shared.woolCraftRetry ?? 0)) return null
+  const mixed = items.some(i => i.count > 0 && /_wool$/.test(i.name) && i.name !== 'minecraft:white_wool')
+  if (mixed && !['white_dye', 'bone_meal', 'bone'].some(n => carried(items, n)) && carried(items, 'string') < 4) {
+    for (const name of ['bone', 'string']) {
+      if (name === 'string' && carried(items, name) < 3) continue
+      if (actors.some(a => a.name === 'minecraft:' + name) && await require('./supply-drops').pickUpSupply(ctx, name, 10)) {
+        return { phase: 'working', reason: '白い羊毛に使える材料を回収しました。' }
+      }
+    }
+  }
+  for (const name of ['white_wool', 'white_dye', 'bone_meal']) {
+    if (ctx.cancelled() || ctx.shared.inventoryUncertain) return null
+    if (name !== 'white_wool' && (!mixed || carried(items, 'white_dye'))) continue
+    if (name === 'bone_meal' && carried(items, 'bone_meal')) continue
+    const output = 'minecraft:' + name, plan = ctx.operations.crafting.preview(output, { times: 1 })
+    if (!plan?.ready || plan.needsCraftingTable || plan.output?.name !== output || !(plan.output.count > 0) ||
+        !plan.materials?.length || plan.materials.some(m => !/^minecraft:(?:string|bone|bone_meal|white_dye|lily_of_the_valley|[a-z_]+_wool)$/.test(m.name) || m.name === output)) continue
+    const before = carried(items, name)
+    const made = await ctx.house.craft(output, 1)
+    const after = ctx.runtime.inventory()
+    if (!made || ctx.cancelled() || !after?.known || after.uncertain || ctx.shared.inventoryUncertain ||
+      carried(after.items, name) < before + plan.output.count) {
+      ctx.shared.woolCraftRetry = now() + 30000
+      return null
+    }
+    return { phase: 'working', reason: `ベッド用に ${name} を作り、持ち物で確認しました。` }
+  }
+  return null
+}
+
 // Before a bed exists, an adult sheep passed while building is a source
 // of both wool and food. Never turn this detour into a search expedition.
 async function starterWool (ctx) {
@@ -59,6 +94,8 @@ async function starterWool (ctx) {
     if (!bed || /bed$/.test(ctx.getBlock(bed.x, bed.y, bed.z)?.name)) return null
   }
   const actors = ctx.operations.perception?.entities?.() ?? []
+  const craft = await lastWhite(ctx, inv.items, actors)
+  if (craft || ctx.cancelled() || ctx.shared.inventoryUncertain) return craft
   if (await pickUpWool(ctx, actors)) return { phase: 'working', reason: 'ベッド用の羊毛の回収を確認します。' }
   const tired = require('./supply-mob-rest').mobRest(ctx.shared, { now: ctx.now })
   const range = require('./house/house-needs').bestWool(inv.items) === 2 ? 32 : 24
