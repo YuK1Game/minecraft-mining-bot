@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { findPockets, windowsFor, standsFor } = require('../src/modes/light/bed-pocket')
+const { findPockets, windowsFor, standsFor, sealedIn } = require('../src/modes/light/bed-pocket')
 const { lightBedPockets, cutRule } = require('../src/modes/bed-pocket-light')
 
 // The house of 2026-12-25 (origin (220, 117, 120), the bed (229, 118, 130)) and the ground south of it as received at
@@ -192,4 +192,20 @@ test('the real rule never opens the house, its plot’s fill or rim, and opens n
   const pockets = findPockets(world.getBlock, BED)
   const ways = windowsFor(world.getBlock, pockets[0], pockets.view, { mayCut: may })
   assert.equal(`${ways[0].window.x},${ways[0].window.y},${ways[0].window.z}`, '228,112,137')
+})
+
+test('a monster in the closed pocket is shut in; one on the hillside or in an opened pocket is not', () => {
+  const world = liveWorld()
+  assert.equal(sealedIn(world.getBlock, { x: 228.5, y: 112, z: 136.5 }), true)
+  assert.equal(sealedIn(world.getBlock, { x: 227.3, y: 112.0001, z: 135.7 }), true)
+  assert.equal(sealedIn(world.getBlock, { x: 228.5, y: 112, z: 139.5 }), false, 'the hillside')
+  assert.equal(sealedIn(world.getBlock, { x: 228.5, y: 111, z: 136.5 }), false, 'inside the ground: not standing in air')
+  assert.equal(sealedIn(world.getBlock, null), false)
+  const opened = liveWorld({ '228,112,137': 'minecraft:air' })
+  assert.equal(sealedIn(opened.getBlock, { x: 228.5, y: 112, z: 136.5 }), false, 'the window joins it to the hillside')
+  const unknown = (x, y, z) => x === 229 && y === 112 && z === 135 ? { known: false } : world.getBlock(x, y, z)
+  assert.equal(sealedIn(unknown, { x: 228.5, y: 112, z: 136.5 }), false, 'not received round it')
+  // With its window's torch in place the pocket is closed again: a monster left inside still reaches nobody.
+  const lit = liveWorld({ '228,112,137': 'minecraft:torch' })
+  assert.equal(sealedIn(lit.getBlock, { x: 228.5, y: 112, z: 136.5 }), true)
 })

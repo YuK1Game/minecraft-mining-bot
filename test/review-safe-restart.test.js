@@ -83,7 +83,7 @@ test('an unknown position or a throwing port is not safe', () => {
   assert.equal(calls.restart.length, 1, 'busy undefined is not busy')
 })
 
-function hostRig ({ shelter = 'house', hostiles = [], canReload = true, restartPort = true, phase = 'spawned' } = {}) {
+function hostRig ({ shelter = 'house', hostiles = [], canReload = true, restartPort = true, phase = 'spawned', getBlock = null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'safe-restart-'))
   const file = path.join(dir, 'restart-request.json')
   let clock = 1e6
@@ -93,6 +93,7 @@ function hostRig ({ shelter = 'house', hostiles = [], canReload = true, restartP
     getState: () => ({ position: { x: 223.5, y: 49.12, z: 125.4 } }),
     entities: { nearby: (at, options) => { assert.equal(options.radius, HOSTILE_M); assert.equal(options.kind, 'hostile'); assert.ok(Math.abs(at.y - 47.5) < 1e-9, 'from the feet'); return hostiles } },
     log: line => logs.push(line),
+    ...(getBlock ? { world: { getBlock } } : {}),
     ...(restartPort ? { restart: reason => { restarts.push(reason); return true }, canReload: () => canReload } : {})
   }
   const watch = watchHost({ host, raw: () => ({ phase, health: 20 }), file, now: () => clock })
@@ -163,4 +164,24 @@ test('the silence watch leaves through the host restart where the host has one',
   assert.deepEqual(closed.exits, [])
   assert.deepEqual(closed.restarts, ['サーバーからの更新が止まったため'])
   assert.deepEqual(old.exits, [75])
+})
+
+test('a monster shut in a closed pocket of air does not hold the restart; one that can get out does', () => {
+  // Stone everywhere but a pocket two high at (230, 47..48, 130), and the open air of the house round the Bot.
+  const block = name => ({ known: true, name, boundingBox: name === 'minecraft:air' ? 'empty' : 'block', extra: [], properties: {} })
+  const world = (open = false) => (x, y, z) => {
+    if (x === 230 && z === 130 && (y === 47 || y === 48)) return block('minecraft:air')
+    if (open && x >= 231 && y >= 47) return block('minecraft:air')
+    return block('minecraft:stone')
+  }
+  const zombie = { name: 'zombie', position: { x: 230.5, y: 47, z: 130.5 } }
+  const shut = hostRig({ hostiles: [zombie], getBlock: world(false) })
+  fs.writeFileSync(shut.file, JSON.stringify({ reason: 'PR 542' }))
+  shut.run(2)
+  assert.deepEqual(shut.restarts, ['再起動の依頼: PR 542'])
+  const free = hostRig({ hostiles: [zombie], getBlock: world(true) })
+  fs.writeFileSync(free.file, '{}')
+  free.run(5)
+  assert.deepEqual(free.restarts, [])
+  assert.equal(fs.existsSync(free.file), true)
 })
