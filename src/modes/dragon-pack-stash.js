@@ -162,6 +162,7 @@ function stageKeep (ctx, goalKey) {
     const mine = record.early?.mine?.branch, layer = mine?.request?.layer
     if (layer && mine.shaft?.landings?.[layer]) {
       out.cobblestone_slab = 12
+      out.stone_pickaxe = 4
       if (!mine.lobbyReady?.[layer]) out.chest = 2 * require('./mining/mine-commissioning').INITIAL_PAIRS
     }
     if (ctx?.shared?.waterguardAutoBuild === true) out.bucket = Math.max(out.bucket ?? 0, 2)

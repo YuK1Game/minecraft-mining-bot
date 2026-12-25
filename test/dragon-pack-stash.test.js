@@ -153,7 +153,8 @@ test('activeSupplyKeep keeps the furnace for a supply smelted on the way', () =>
 })
 
 test('the home visit for a pick keeps its charcoal, plus one stack of floors and the chests for the unfinished landing', () => {
-  const inv = makeInventory([['raw_iron', 3], ['charcoal', 1], ['chest', 4], ['cobblestone_slab', 34], ['dirt', 64]])
+  const inv = makeInventory([['raw_iron', 3], ['charcoal', 1], ['chest', 4], ['cobblestone_slab', 34], ['dirt', 64],
+    ['stone_pickaxe', 1], ['stone_pickaxe', 1], ['stone_pickaxe', 1], ['stone_pickaxe', 1]])
   const branch = { request: { resource: 'raw_iron', layer: 'lower', targetHeld: 3 }, shaft: { landings: { lower: true } } }
   const ctx = { shared: { activeSupply: { name: 'iron_pickaxe', target: 1, at: 1000 } }, now: () => 2000, memory: { stage: 'early', early: { mine: { branch } } } }
   const bank = () => stashableStacks(ctx, inv, { goalKey: 'early.diamond_kit' }).map(s => s.name)

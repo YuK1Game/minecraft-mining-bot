@@ -87,6 +87,24 @@ async function inMain (t) {
   return { w, count, set, placed, crafted, recovered }
 }
 
+test('the last worn stone pick opens the wall for its own spare before it breaks, without a climb', async t => {
+  const { w, count, set, placed, recovered } = await inMain(t)
+  set('iron_pickaxe', 0)
+  set('crafting_table', 1)
+  const old = w.items.find(i => i.name === 'minecraft:stone_pickaxe')
+  old.durabilityRemaining = 11
+  old.durabilityUsed = old.maxDurability - 11
+  const climbs = w.climbs.length
+  await w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
+  assert.equal(count('stone_pickaxe'), 2)
+  assert.equal(old.count, 1, 'the worn pick is kept')
+  assert.ok(placed.length > 0)
+  assert.equal(recovered.length, placed.length)
+  assert.equal(w.climbs.length, climbs)
+  await w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
+  assert.equal(count('stone_pickaxe'), 2)
+})
+
 test('at night in the main, the stone pickaxes for the rock are made at the table set into the wall, and the table comes back', async t => {
   const { w, count, set, placed, crafted, recovered } = await inMain(t)
   set('stone_pickaxe', 0); set('crafting_table', 1)

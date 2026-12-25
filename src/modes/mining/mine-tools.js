@@ -37,19 +37,24 @@ function rockPickWanted (ctx, items) {
   return false
 }
 
-// The first shaft has no corridor wall for a table until the landing. On
-// the home visit for slabs, make one spare from surplus parts if the lone
-// stone pick won't last even the descent. Never recall a traveller for it.
-function firstShaftSpare (ctx, items, tool) {
+// Make one spare from surplus parts while there is still a pick to open
+// a wall pocket, or at home before the first descent. Never leave for it.
+function spareStation (ctx, items, tool, shaftOnly, table) {
   const branch = ctx.memory?.early?.mine?.branch, plan = branch?.plan, shaft = plan?.shaft
-  if (!ctx.shared || !plan?.id || !shaft || branch.shaft?.entry || branch.shaft?.depth < shaft.topY ||
-      ctx.shared.mineSpareAsked === plan.id || tool?.name !== 'minecraft:stone_pickaxe' ||
-      !(tool.remaining < shaft.topY - shaft.bottomY) || items.length > 32) return false
+  if (!ctx.shared || !plan?.id || !shaft || tool?.name !== 'minecraft:stone_pickaxe' || items.length > 32) return false
   if (items.filter(row => row.count > 0 && /_pickaxe$/.test(row.name)).length !== 1 ||
       count('cobblestone', items) < 35 || (count('stick', items) < 2 && count('planks', items) < 2 && !count('log', items))) return false
+  if (!shaftOnly) {
+    // One 3 m main section takes 18 body blocks and six floors.
+    if (!(tool.remaining > 0 && tool.remaining <= 24) || branch.pendingAction || branch.vein ||
+        !ctx.getBlock || !ctx.getFeet?.() || !table.ready(branch, { wood: count('stick', items) >= 2 ? 0 : 2 })) return false
+    return table.near() || table.spots(plan).length ? 'wall' : false
+  }
+  if (branch.shaft?.entry || branch.shaft?.depth < shaft.topY || ctx.shared.mineSpareAsked === plan.id ||
+      !(tool.remaining < shaft.topY - shaft.bottomY)) return false
   if (!require('../house/house-exit').inside(ctx.shared.playerHouse?.origin, ctx.getFeet?.())) return false
   ctx.shared.mineSpareAsked = plan.id
-  return true
+  return 'home'
 }
 
 // Admission and the actual mining hand use the same received durability
@@ -75,7 +80,7 @@ function createMineTools (ctx, actions) {
     const tool = digTool(inventory.items, block)
     const asking = ctx.shared ? (ctx.shared.mineToolAsking ??= new Set()) : new Set()
     // Not from inside the making of a stone pickaxe itself.
-    const extra = shaftOnly && !!tool && !asking.has('stone_pickaxe') && firstShaftSpare(ctx, inventory.items, tool)
+    const extra = !!tool && !asking.has('stone_pickaxe') && spareStation(ctx, inventory.items, tool, shaftOnly, table)
     const rock = extra || (!!tool && !asking.has('stone_pickaxe') && rockPickWanted(ctx, inventory.items))
     if (tool && !rock) return actions.done('MINE_TOOL_READY', { tool })
     const material = rock ? 'stone' : requiresUpgrade ? PICKS[remainingTier] : pickFor[resource]
@@ -127,7 +132,12 @@ function createMineTools (ctx, actions) {
     const wood = () => count('stick', bag()) >= 2 ? 0 : 2
     const parts = () => count('cobblestone', bag()) >= 3 && (count('stick', bag()) >= 2 || count('planks', bag()) >= 2 || count('log', bag()) >= 1)
     try {
-      if (!extra && name === 'stone_pickaxe' && parts()) here = await table.set(undefined, { wood: wood() })
+      if (extra !== 'home' && name === 'stone_pickaxe' && parts()) here = await table.set(undefined, { wood: wood() })
+      if (extra === 'wall' && !here) {
+        if (ctx.cancelled() || ctx.signal?.aborted || scopeOf(ctx) !== scope) return interrupted('MINE_INTERRUPTED')
+        const stillHeld = digTool(bag(), block)
+        return stillHeld ? actions.done('MINE_TOOL_READY', { tool: stillHeld }) : blocked('MINE_TOOL_SUPPLY', { kind: 'inventory_update' })
+      }
       // Each craft at it takes the table back (bench.craftAtTable): the next is set beside the Bot again.
       if (here) ctx.mineCraftHere = { set: () => table.set(undefined, { wood: wood() }) }
       for (let step = 0; step < (name === 'stone_pickaxe' ? 8 : 1); step++) {
