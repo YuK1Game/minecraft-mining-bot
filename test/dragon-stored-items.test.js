@@ -62,6 +62,32 @@ function fixture ({ feet, bag = 0, gives = 0 }) {
   return { ctx, ports, calls, logs, state, tick: ms => { clock += ms } }
 }
 
+test('a fuel lookup from across the starter aisle reaches an open face and reads it before returning to the furnace', async () => {
+  const f = fixture({ feet: { x: 99.5, y: 65, z: 105.5 }, gives: 1 })
+  f.ctx.shared.playerChestMemory.seen.set('104,65,104', large([['charcoal', 1]]))
+  f.ports.approachHome = async (_, pos, options) => {
+    assert.equal(options?.open, true)
+    f.state.feet = { x: pos.x - 1.5, y: pos.y, z: pos.z + 1.5 }
+    return true
+  }
+  await takeStored(f.ctx, 'charcoal', 1, f.ports)
+  assert.deepEqual(f.calls, [['bank', 104, 'charcoal', 1, true]])
+  assert.equal(f.state.bag, 1)
+})
+
+test('a cancelled or incomplete approach cannot open a distant chest', async () => {
+  const f = fixture({ feet: { x: 99.5, y: 65, z: 105.5 } })
+  f.ports.approachHome = async () => true
+  await takeStored(f.ctx, 'log', 12, f.ports)
+  f.ports.approachHome = async () => {
+    f.state.feet = { x: 103, y: 65, z: 105 }
+    f.ctx.cancelled = () => true
+    return true
+  }
+  await takeStored(f.ctx, 'log', 12, f.ports)
+  assert.deepEqual(f.calls, [])
+})
+
 test('a full-bag refusal can be retried when storage actually frees a main slot', async () => {
   const f = fixture({ feet: { x: 103.5, y: 64, z: 103.5 } })
   const inventory = { known: true, items: Array.from({ length: 36 }, (_, slot) => ({ slot, name: 'minecraft:dirt', count: 1 })) }

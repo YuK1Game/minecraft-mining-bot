@@ -144,14 +144,19 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
     ctx.shared.dragonStoredSaid = keyOf(entry)
     ctx.log?.(`プレイヤーモード: ${entry.name} は記録済みのチェスト (${x}, ${y}, ${z}) に ${entry.count} 個あるため、作る前にそこから取り出します（不足 ${target - have}）`)
   }
-  if (entry.home && Math.hypot(feet.x - x - 0.5, feet.y - y, feet.z - z - 0.5) > BESIDE_M) {
+  const beside = at => !!at && Math.hypot(at.x - x - 0.5, at.y - y, at.z - z - 0.5) <= BESIDE_M
+  if (entry.home && !beside(feet)) {
     if (!walking(ctx.shared, entry, have, now)) {
       ;(ctx.shared.dragonStoredHomeAway ??= {})[entry.name] = now
       ctx.log?.(`プレイヤーモード: チェスト (${x}, ${y}, ${z}) へ着けないため、${entry.name} はほかの方法で用意します`)
       return null
     }
-    await (approachHome ?? require('./dragon-early-home').approachHome)(ctx, entry.pos)
-    return pending(`${entry.name} を記録済みのチェスト (${x}, ${y}, ${z}) へ取りに向かっています。`)
+    // The parent smelt may walk back to the furnace on its next look.
+    // Use the reached chest in this look, still requiring its fresh contents.
+    const reached = await (approachHome ?? require('./dragon-early-home').approachHome)(ctx, entry.pos, { open: true })
+    if (!reached || ctx.cancelled?.() || ctx.shared.inventoryUncertain || !beside(ctx.getFeet()) || held(name) !== have) {
+      return pending(`${entry.name} を記録済みのチェスト (${x}, ${y}, ${z}) へ取りに向かっています。`)
+    }
   }
   markStored(ctx.shared, entry, have, now, used === 36)
   const takeCount = Math.min(entry.count, target - have)
