@@ -35,7 +35,8 @@ const STUCK_MS = 20 * 60000
 // …but never while the Bot waits under the lid of a recorded pit (`resting`: a night, a wait for health; travel/night-
 // stop.js `inPit`): nothing is to come from the server there, and its last position is the one above the pit, 2-3 m off.
 // The leave lost the pit's record with the process, and the Bot was walked out into the night (live 2026-12-24
-// 17:31:17-17:36:51 JST in the long trip's night pit; at 17:41:11 it died to arrows outside).
+// 17:31:17-17:36:51 JST in the long trip's night pit; at 17:41:11 it died to arrows outside). Nor while it waits in its
+// mine for the morning (modes/mining/mine-night.js `holding`): `resting` names the wait, for the line that says so.
 function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, apart = () => true, stuck = () => false, resting = () => false, log = () => {}, now = Date.now, shared = {} } = {}) {
   if ([fingerprint, sending, wanted, leave].some(fn => typeof fn !== 'function')) throw new Error('The silence watch needs its server fingerprint, input, wanted and leave ports')
   let last = null, since = now(), checkedAt = -Infinity, left = false, quietSince = now(), saidAt = -Infinity
@@ -49,9 +50,10 @@ function createServerSilenceWatch ({ fingerprint, sending, wanted, leave, apart 
     // Which gate held the leave is said once per SILENT_MS while the server has been quiet that long: the Bot stood at
     // the gate for 20 minutes with nothing said (live 2026-12-08 11:40-12:02 JST, (15462, 72, 11654), every meal's swap
     // unanswered).
-    let pit = false
-    try { pit = resting() === true } catch { pit = false }
-    const gates = print == null ? ['print'] : [!wanted() && 'wanted', !sending() && 'sending', !apart() && 'apart', pit && 'pit'].filter(Boolean)
+    let rest = false
+    try { rest = resting() } catch { rest = false }
+    const pit = rest === true || typeof rest === 'string' && rest.length > 0
+    const gates = print == null ? ['print'] : [!wanted() && 'wanted', !sending() && 'sending', !apart() && 'apart', pit && (typeof rest === 'string' ? rest : 'pit')].filter(Boolean)
     if (gates.length && at - quietSince >= SILENT_MS && at - saidAt >= SILENT_MS) { saidAt = at; log(`接続: サーバーからの更新が ${Math.round((at - quietSince) / 60000)} 分ありませんが、再接続の条件を満たしていません（${gates.join('・')}）`) }
     if (wanted() && !pit && at - (shared.serverSilenceLeftAt ?? -Infinity) >= COOLDOWN_MS) {
       let still = false
@@ -84,7 +86,8 @@ function watchHost ({ host, raw, input, now = Date.now, exit = code => process.e
   return createServerSilenceWatch({
     resting: () => {
       const lid = shared.travelNight?.cover, eye = host.getState?.()?.position
-      return !!lid && !!eye && require('../travel/night-stop').inPit(lid, { x: eye.x, y: eye.y - 1.62, z: eye.z })
+      if (!!lid && !!eye && require('../travel/night-stop').inPit(lid, { x: eye.x, y: eye.y - 1.62, z: eye.z })) return 'pit'
+      return require('../modes/mining/mine-night').holding(shared, raw()?.dimension) ? 'mine-night' : false
     },
     stuck: () => {
       const stall = host.shared.dragonStall, at = raw()?.positionUpdatedAt, stamp = typeof at === 'number' ? at : Date.parse(at ?? '')
