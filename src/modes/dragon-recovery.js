@@ -146,14 +146,29 @@ async function recoverLoot (ctx, record) {
     const block = ctx.getBlock(x, y, z)
     return block?.extra?.length || hazards.test(block?.name ?? '') ? null : block
   }
-  const cells = walkableCells(s.position, dryBlock)
-  for (const drop of candidates.sort((a, b) => dist(a.position, s.position) - dist(b.position, s.position))) {
+  // Only three walks are available. A sword changes the next fight, a
+  // pickaxe saves rebuilding the tools. Loose dirt and leaves can wait.
+  const rank = a => {
+    if (/_sword$|_axe$|:trident$/.test(a.name)) return 0
+    if (VALUED.test(a.name)) return 1
+    if (/_pickaxe$/.test(a.name)) return 2
+    if (/_wool$|:bed$/.test(a.name)) return 3
+    if (/:dirt$|:leaf_litter$|_sapling$|:wheat_seeds$/.test(a.name)) return 5
+    return 4
+  }
+  const feet = ctx.getFeet?.()
+  const origin = feet ? { ...feet, y: feet.y + 1.62 } : s.position
+  const cells = walkableCells(origin, dryBlock)
+  for (const drop of candidates.sort((a, b) => rank(a) - rank(b) || dist(a.position, origin) - dist(b.position, origin))) {
     const { x, y, z } = drop.position
     const cell = ctx.getBlock(Math.floor(x), Math.floor(y), Math.floor(z))
     if (!cell?.known || hazards.test(cell.name) || cell.extra?.length || !collectable(drop, cells)) continue
     const stands = [...cells.values()].filter(p => near({ x: p.x + 0.5, y: p.y + 0.5, z: p.z + 0.5 }, drop.position, 1.5) && collectable(drop, new Map([[cellKey(p.x, p.y, p.z), p]])))
     if (!stands.length) continue
-    stands.sort((a, b) => dist(a, s.position) - dist(b, s.position))
+    // Walk onto the stack when possible, rather than merely reaching
+    // the outer edge of the pickup radius.
+    const gap = p => Math.hypot(p.x + 0.5 - x, p.y - y, p.z + 0.5 - z)
+    stands.sort((a, b) => gap(a) - gap(b) || dist(a, origin) - dist(b, origin))
     const stand = stands[0]
     loot.tried ??= []
     loot.tried.push(String(drop.uniqueId))

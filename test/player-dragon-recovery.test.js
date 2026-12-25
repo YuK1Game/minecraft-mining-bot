@@ -33,6 +33,25 @@ test('withdraw at respawn outpost, never walk to same XYZ in the wrong world; sk
   assert.equal(calls.at(-1)[1].keepReserve, true)
 })
 
+test('a bare recovery walks onto the sword before nearby litter, then the pickaxe and bed wool', async () => {
+  const { ctx, record, raw, actors, calls } = setup('overworld')
+  record.stage = 'early'
+  record.recovery = null
+  record.lootRecovery = { dimension: 'overworld', position: { ...raw.position }, at: Date.now() }
+  for (const [i, name] of ['leaf_litter', 'dirt', 'white_wool', 'stone_pickaxe', 'stone_sword'].entries()) {
+    actors.push({ dimension: 'overworld', kind: 'item', alive: true, positionKnown: true, name: 'minecraft:' + name, uniqueId: i, count: 1,
+      position: { x: i + 0.5, y: 65.125, z: 0.5 } })
+  }
+  for (const name of ['stone_sword', 'stone_pickaxe', 'white_wool']) {
+    await recoverDragon(ctx, record)
+    assert.equal(record.lootRecovery.pending.name, 'minecraft:' + name)
+    const drop = actors.find(a => a.name === record.lootRecovery.pending.name)
+    assert.equal(calls.at(-1)[1].x, drop.position.x)
+    raw.inventory.items.push({ name: drop.name, count: 1 })
+    assert.match((await recoverDragon(ctx, record)).reason, /確認しました/)
+  }
+})
+
 test('near a safe death drop, normal pickup requires an actual inventory increase; skip hazardous ground and nearby enemies', async () => {
   const { ctx, record, calls, raw, actors } = setup('end')
   const drop = { kind: 'item', dimension: 'end', name: 'minecraft:diamond_sword', count: 1, uniqueId: '12', alive: true, positionKnown: true, position: { x: 2.2, y: 65, z: 0.5 } }
