@@ -159,6 +159,7 @@ test('the home visit for a pick keeps its charcoal, plus one stack of floors and
   const ctx = { shared: { activeSupply: { name: 'iron_pickaxe', target: 1, at: 1000 } }, now: () => 2000, memory: { stage: 'early', early: { mine: { branch } } } }
   const bank = () => stashableStacks(ctx, inv, { goalKey: 'early.diamond_kit' }).map(s => s.name)
   assert.deepEqual(bank(), ['minecraft:dirt'])
+  assert.equal(activeSupplyKeep(ctx).stone_pickaxe, 4, 'the full pack fallback protects the same mine picks')
   branch.lobbyReady = { lower: 'received' }
   assert.ok(bank().includes('minecraft:chest'))
   assert.ok(activeSupplyKeep(ctx).charcoal >= 1)

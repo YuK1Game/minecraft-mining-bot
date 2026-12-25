@@ -104,6 +104,12 @@ function activeSupplyKeep (ctx) {
   // いらない物を 9 枠捨てました（… stone_pickaxe、stone_pickaxe …）」), as the discard keeps two of one tier.
   const tunnelPicks = require('./nether/tunnel-pick-budget').stoneKept(ctx?.memory?.nether)
   if (tunnelPicks > 0) out.stone_pickaxe = Math.max(out.stone_pickaxe ?? 0, tunnelPicks)
+  // A full pack can go straight to the discard fallback while finishing a
+  // room. Its stone picks are just as necessary as on a normal deposit.
+  const mine = ctx?.memory?.early?.mine?.branch
+  if (ctx?.memory?.stage === 'early' && mine?.request && !mine.request.delivered && mine.shaft?.landings?.[mine.request.layer]) {
+    out.stone_pickaxe = Math.max(4, out.stone_pickaxe ?? 0)
+  }
   const gather = ctx?.memory?.early?.gather
   if (gather?.name) {
     const item = bare(gather.name)
@@ -162,7 +168,7 @@ function stageKeep (ctx, goalKey) {
     const mine = record.early?.mine?.branch, layer = mine?.request?.layer
     if (layer && mine.shaft?.landings?.[layer]) {
       out.cobblestone_slab = 12
-      out.stone_pickaxe = 4
+      out.stone_pickaxe = Math.max(out.stone_pickaxe ?? 0, 4)
       if (!mine.lobbyReady?.[layer]) out.chest = 2 * require('./mining/mine-commissioning').INITIAL_PAIRS
     }
     if (ctx?.shared?.waterguardAutoBuild === true) out.bucket = Math.max(out.bucket ?? 0, 2)
