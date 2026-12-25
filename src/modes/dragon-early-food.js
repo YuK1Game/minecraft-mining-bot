@@ -4,7 +4,7 @@ const { createHousePorts } = require('./house/house-ports')
 const { spiralPoint } = require('./house/house-sand')
 const { approachHome } = require('./dragon-early-home')
 const { threatWait, WAIT_MS } = require('./dragon-threat-wait')
-const { foodReach } = require('./dragon-food-reach')
+const { foodReach, NEAR_M } = require('./dragon-food-reach')
 // Same cap as foraging.execute's MAX_BATCH (player modes do not require legacy survival directly).
 const MAX_BATCH = 8
 const { partial, failed, blocked } = require('./return/return-result')
@@ -355,7 +355,15 @@ async function provisionFood (ctx, wanted = 32) {
     const near = reach.trip(plan.target, feet)
     if (near && !ctx.operations.quarry.travelStatus().busy && !ctx.cancelled()) {
       ctx.log?.(`プレイヤーモード: 食料源 ${name(plan.target)} のそばへ長距離移動で行きます（${Math.round(plan.distance ?? 0)}m）`)
-      await ctx.travelTo({ destination: near }, { aborted: ctx.cancelled })
+      // A prey's last cell is a search area. Once nearby, end the trip and
+      // re-observe, even if no new correction confirms that exact cell.
+      const until = () => {
+        const here = ctx.getFeet()
+        return !!here && !ctx.cancelled() && ctx.operations.quarry.travelStatus()?.phase !== 'night' &&
+          Math.hypot(near.x + 0.5 - here.x, near.z + 0.5 - here.z) <= NEAR_M
+      }
+      await ctx.travelTo({ destination: near }, { aborted: ctx.cancelled, until })
+      if (ctx.cancelled()) return pending('食料源の位置を確認します。')
       reach.walked(plan.target?.runtimeId)
       return pending('食料源のそばから狩りをやり直します。')
     }

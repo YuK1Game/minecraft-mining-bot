@@ -76,7 +76,28 @@ test('a source the hunt cannot walk to: two hunts, one trip beside it, two more 
   assert.equal(f.hunts, 4, 'no more hunts at this source')
   assert.equal(f.trips.length, 4, 'three search trips, none to the source again')
   assert.ok(f.trips.slice(1).every(at => at.x !== 12 || at.z !== -21), JSON.stringify(f.trips))
-  assert.deepEqual(f.untils, [false, false, false], 'the given-up source does not end the search trip')
+  assert.deepEqual(f.untils, [false, false, false, false], 'a distant missed source ends neither its own approach nor a new search')
+})
+
+test('retrying prey hands off to the local hunt at the search area without an exact waypoint receipt', async () => {
+  const f = scene()
+  await f.steps(2)
+  f.ctx.travelTo = async ({ destination }, { until }) => {
+    assert.equal(until(), false)
+    f.ctx.getFeet = () => null
+    assert.equal(until(), false)
+    f.ctx.getFeet = () => ({ x: destination.x - 3, y: 64, z: destination.z + 1 })
+    f.ctx.operations.quarry.travelStatus = () => ({ busy: true, phase: 'night' })
+    assert.equal(until(), false)
+    f.ctx.operations.quarry.travelStatus = () => ({ busy: true, phase: 'moving' })
+    assert.equal(until(), true)
+    return { phase: 'cancelled', ended: 'found' }
+  }
+  const out = await f.steps(1)
+  assert.equal(out.done, false)
+  assert.equal(f.hunts, 2, 'the trip itself makes no hit or pickup')
+  await f.steps(1)
+  assert.equal(f.hunts, 3)
 })
 
 test('a hunt that gains food or lands a hit keeps hunting, with no trip', async () => {
