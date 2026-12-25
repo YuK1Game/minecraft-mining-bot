@@ -14,6 +14,7 @@ const { mineWorldScope, mineLiveScope } = require('./mine-state')
 const { pocketOf, isMineNaturalBlock } = require('./mine-vein-geometry')
 const { shaftBoundary, shaftEntryBackingUsable, shaftEntryBackingSupportable, shaftVoids } = require('./mine-shaft-boundary')
 const { commissioningPlan } = require('./mine-commissioning')
+const { mainCut } = require('./mine-cut')
 const FULL_GROUND = new Set(require('../../common/standing-ground').STANDING_GROUND.map(name => `minecraft:${name}`))
 
 const NEIGHBOURS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
@@ -70,7 +71,8 @@ async function potentialIndex (survey, resource, levels, account, checkpoint) {
 // A hazard beside a branch closes that branch from the step it touches: the step and the rest of its line
 // are left as rock, and the geometry is judged again without them (so a hazard that then stands beside the
 // main, the lobby or the shaft still rejects it). Everything that is dug keeps the same margin as before.
-// The entrance, the shaft and its boundary, the ladder backing, the storage rooms and the main are never closed.
+// The entrance, the shaft and its boundary, the ladder backing, the storage rooms and the main are never closed; a
+// level added under the mine in hand may end its main early instead (`cutMain`, mine-cut.js).
 // Live 2026-11-22 17:50-21:40 JST: five candidate centres were rejected with MINE_NO_SAFE_RESOURCE_PLAN, all
 // 96 geometries each (construction samples: water at (9860,16,10130), gravel at y17-19). One such block beside
 // any of a geometry's cells rejected the whole geometry.
@@ -83,7 +85,7 @@ async function evaluateMineGeometry (plan, survey, options = {}) {
   }
 }
 
-async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount = 1, checkpoint, read, account = () => {}, existingPlan = null, ownedFills = [], workLayer = null, targetLayerOnly = false, openLevel = false } = {}, closed, cache) {
+async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount = 1, checkpoint, read, account = () => {}, existingPlan = null, ownedFills = [], workLayer = null, targetLayerOnly = false, openLevel = false, cutMain = false } = {}, closed, cache) {
   const excavate = new Map(), floor = new Map(), torches = new Map(), owners = new Map(), stepCosts = new Map(), geometry = new Map(), torchStep = new Map()
   // workLayer: the layer the resource is worked on when it is not its usual one (a level stacked under a worked-out
   // upper level for iron or coal: mine-extension.js).
@@ -252,7 +254,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   const supports = supportCells.size
   await checkpoint()
   if (!missing.size && blocked.size) {
-    const close = closable(steps, culprits, closed)
+    const close = closable(steps, culprits, closed, { plan, cutMain })
     if (close) return { close }
   }
   if (missing.size || blocked.size) return failure('construction', { needsObservation: [...missing].slice(0, 16) })
@@ -356,11 +358,19 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
 }
 
 // The steps to close for these refusals, or null when one of them is not a branch's own: only a branch
-// step can be left out, together with the rest of its line beyond it.
-function closable (steps, culprits, closed) {
+// step can be left out, together with the rest of its line beyond it. With `cutMain` (a level added under the mine in
+// hand: mine-extension.js), a main step past its first blocks can be too, with the rest of the main and the branches
+// that leave it from there on (mine-cut.js).
+function closable (steps, culprits, closed, { plan = null, cutMain = false } = {}) {
   const close = new Set()
   for (const id of culprits) {
     const step = id == null ? null : steps.find(item => item.id === id)
+    if (cutMain && step?.kind === 'main') {
+      const cut = mainCut(plan, steps, step, closed)
+      if (!cut?.size) return null
+      for (const later of cut) close.add(later)
+      continue
+    }
     if (step?.kind !== 'branch') return null
     for (const later of steps) if (later.segmentId === step.segmentId && later.offset >= step.offset && !closed.has(later.id)) close.add(later.id)
   }
