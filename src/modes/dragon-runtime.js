@@ -112,7 +112,7 @@ function createDragonRuntime (ports) {
     // From dusk the overworld part before the Nether goes home to its bed when
     // on the surface (not safely working underground in the branch mine) (dragon-night.js).
     const inMine = dim === 'overworld' && require('./mining/mine-location').insideAnyMine(ctx, record)
-    if (dim === 'overworld' && record.stage === 'early' && !inMine && !recoveryHoldsNight(record) && !rest.inside() && !(recoverHealth && ports.threatened())) {
+    if (dim === 'overworld' && record.stage === 'early' && !inMine && !recoveryHoldsNight(record, { shared, feet: ctx.getFeet?.(), clock: runtime.travel?.()?.travelClock?.(), now: now() }) && !rest.inside() && !(recoverHealth && ports.threatened())) {
       const night = await nightHome(ctx, { clock: () => runtime.travel?.()?.travelClock?.(), rest })
       if (night) { judge(...says.night(runtime.travel?.()?.travelClock?.(), nightWay(night))); return night }
     }

@@ -203,7 +203,24 @@ function duskEndsTrip ({ ctx, runtime, shared, feet, log = () => {}, now = Date.
 // in the morning. It held the night once: the house's chest answered 「予備のラージチェストの54枠を受信できません
 // （CONTAINER_LIFE_UNCONFIRMED）」 from 18:24 to 18:39 JST, and the night of 18:31-18:41 JST was spent by that chest, the
 // bed beside it unused (live 2026-12-24).
-const recoveryHoldsNight = record => !!record?.lootRecovery || !!record?.recovery && !record.recovery.gather && !record.recovery.lootChecked
+// With `at` ({ shared, feet, clock, now }), after a death at night with the Bot by the bed (where it respawned), one try
+// of the bed goes before the drops (`sleepsFirst`): a night slept passes at once, the drops lie on (they age by the
+// server's ticks only, and the morning the clock jumps to costs them none), and the walk back is made by day. Unslept (a
+// refusal, no answer, another player awake), the drops go first as before, at the latest SLEEP_FIRST_MS after the death.
+// Live 2026-12-25 08:32:36 JST: killed by zombies by the shaft's top 17 m from the bed at the received time 16232, the
+// Bot respawned by the bed, went back for its drops at once with nothing in its hands, and a skeleton shot it dead on the
+// way (08:33:12, 「武器がなく戦えない skeleton」); respawned again it slept at once (08:33:40) and the night passed, and the
+// drops (stone pickaxes, two iron ingots, a bucket) were not found again.
+const SLEEP_FIRST_MS = 60000, SLEEP_FIRST_M = 8
+function sleepsFirst (record, { shared, feet, clock, now = Date.now() } = {}) {
+  const death = record?.recovery?.at ?? record?.lootRecovery?.at, loot = record?.lootRecovery
+  if (!Number.isFinite(death) || !(now - death >= 0 && now - death <= SLEEP_FIRST_MS) || loot?.tried?.length || loot?.pending) return false
+  const phase = dayPhase(clock), bed = bedFor(shared?.playerHouse)
+  if (!phase.known || !phase.shelter || phase.dayTime < SLEEP_AT || !bed || !feet) return false
+  if (!(Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) <= SLEEP_FIRST_M && Math.abs(feet.y - bed.y) <= 3)) return false
+  return !(shared.dragonNight?.triedAt >= death)
+}
+const recoveryHoldsNight = (record, at = null) => (!!record?.lootRecovery || !!record?.recovery && !record.recovery.gather && !record.recovery.lootChecked) && !(at && sleepsFirst(record, at))
 
 // Whose the night is (dragon-runtime.js `legacyNeeded`). From dusk by the received clock, in the overworld part before
 // the Nether, out of its mines and within NIGHT_WALK_M of a bed this step sleeps in, the night is the expedition's own,
@@ -244,4 +261,4 @@ function nightYield ({ record, runtime, shared, feet, getBlock = null, now = Dat
   return ends ? `暗くなるため、移動をやめて本拠点のベッドへ戻ります（ベッドまで ${Math.round(ends.away)}m）` : null
 }
 
-module.exports = { nightHome, tripYields, duskEndsTrip, recoveryHoldsNight, nightTakes, nightYield, leaveAt, homeTime, TRY_MS, SLEEP_AT }
+module.exports = { nightHome, tripYields, duskEndsTrip, recoveryHoldsNight, nightTakes, nightYield, leaveAt, homeTime, TRY_MS, SLEEP_AT, SLEEP_FIRST_MS }
