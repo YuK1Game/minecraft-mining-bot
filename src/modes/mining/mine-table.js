@@ -123,8 +123,20 @@ function createMineTable (ctx, actions = null) {
     return !!bag && (count(bag, TABLE) > 0 || !!near() || woodOf(bag) - wood >= 4)
   }
 
+  // A table this mine left standing (its craft cut off, by a fight or the end of the step) is taken back when the Bot
+  // is by it again, before another is made: left in the wall it would hold the finish of a corridor beside it.
+  async function reclaim () {
+    const left = store().mineTablePlaced, feet = ctx.getFeet?.()
+    if (!left || stopped()) return
+    const there = block(left.x, left.y, left.z)
+    if (there?.known === true && there.name !== TABLE) { delete store().mineTablePlaced; return }
+    if (!feet || Math.hypot(left.x + 0.5 - feet.x, left.z + 0.5 - feet.z) > NEAR || Math.abs(left.y - levelOf(feet)) > 1) return
+    await back()
+  }
+
   // A table in the bag (or standing near) for the craft, made of the wood beyond `wood` planks when none is carried.
   async function carry (branch = branchOf(), { wood = 0 } = {}) {
+    await reclaim()
     if (!ready(branch, { wood }) || stopped()) return false
     if (count(items(), TABLE) > 0 || near()) return true
     const hands = ports()
@@ -192,7 +204,7 @@ function createMineTable (ctx, actions = null) {
     return true
   }
 
-  return { set, back, carry, ready, near, spots, rest, resting }
+  return { set, back, carry, reclaim, ready, near, spots, rest, resting }
 }
 
 module.exports = { createMineTable, levelOf, woodOf, REST_MS }

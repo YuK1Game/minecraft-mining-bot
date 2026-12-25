@@ -220,4 +220,11 @@ test('a table the workstation record does not take back is dug out of the wall a
   assert.equal(w.getBlock(11, 66, 4).name, 'minecraft:air')
   assert.equal(count('crafting_table'), 1)
   assert.equal(w.ctx.shared.mineTablePlaced, undefined)
+  // A craft cut off after the table went into the wall: the next step's look for its tools takes it back first.
+  await table.set()
+  assert.equal(w.getBlock(11, 66, 4).name, 'minecraft:crafting_table')
+  await w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
+  assert.equal(w.getBlock(11, 66, 4).name, 'minecraft:air')
+  assert.equal(count('crafting_table'), 1)
+  assert.equal(w.ctx.shared.mineTablePlaced, undefined)
 })

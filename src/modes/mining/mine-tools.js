@@ -43,6 +43,9 @@ function createMineTools (ctx, actions) {
   const table = createMineTable(ctx, actions)
   return async ({ request = null, blockName = null } = {}) => {
     if (ctx.cancelled() || ctx.signal?.aborted) return interrupted('MINE_INTERRUPTED')
+    // Before every step: a table the wall kept from a craft cut off comes back to the bag while the Bot is by it.
+    if (ctx.shared?.mineTablePlaced) await table.reclaim()
+    if (ctx.cancelled() || ctx.signal?.aborted) return interrupted('MINE_INTERRUPTED')
     const inventory = actions.inventory()
     if (!inventory) return blocked('MINE_INVENTORY_UNKNOWN', { kind: 'inventory_update' })
     const resource = request?.resource ?? 'raw_iron'
