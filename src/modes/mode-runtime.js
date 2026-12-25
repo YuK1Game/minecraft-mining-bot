@@ -232,6 +232,15 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     hostileDistance: () => runtime.nearestHostile(), travelBusy: () => quarry.travelStatus().busy === true,
     dig: () => runtime.travel().travelNightPit(),
     atExit: (lid, time) => require('../travel/night-stop').exitThreat(lid, runtime.hostiles?.(), (x, y, z) => runtime.host().world.getBlock(x, y, z), time),
+    prepare: pit => {
+      if (shared.playerHouse?.origin || !shared.expeditionStarterOnly || runtime.raw().dimension !== 'overworld') return
+      const cancelled = () => disposed() || !shared.playerWanted || shared.inventoryUncertain || runtime.combatOwns?.() ||
+        !require('../travel/night-stop').dayPhase(runtime.travel().travelClock()).shelter
+      return require('./pit-tools').prepareTools(pit, {
+        getBlock: (x, y, z) => houseBuilt(getBlock(x, y, z), x, y, z), inventory: chestPack, feet: feetNow, cancelled,
+        mine: hands.mine, craft: hands.house.craft, place: storagePorts.place, recover: at => operations.playerWorkstations?.recoverAt(at), log
+      })
+    },
     // The cover is mined with its pickaxe in the hand (by hand when there is none) and counts once the received block
     // is air (travel/pit-tool.js `openLid`). A refusal is said once for each lid and reason.
     uncover: async cover => {
