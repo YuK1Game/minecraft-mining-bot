@@ -1,11 +1,13 @@
 'use strict'
 
-const {at,solid,count,fillCount,scope,live,received,save,blocked,stopped,results,prerequisiteResult}=require('./mine-common')
+const {at,open,solid,count,fillCount,scope,live,received,save,blocked,stopped,results,prerequisiteResult}=require('./mine-common')
 const {walkCell}=require('./mine-excavate')
 const {reachLayer,walkLayer,leaveMine}=require('./mine-route')
 const {reachStorage}=require('./mine-stock')
 const {insideMine}=require('./mine-location')
 const {veinCellClosed}=require('./mine-vein-fill')
+const {bottomSlab}=require('./mine-observed')
+const {floorStepOf}=require('./mine-geometry')
 
 function veinLayer(branch){
   const vein=branch.vein,layer=branch.plan.layers.find(p=>p.id===(vein.layer??branch.request?.layer))
@@ -19,6 +21,25 @@ function veinLayer(branch){
 // of that point, 0.204 from it, and the position check (0.2) refused it on every look: 「鉱脈の回収と埋戻しを進めます」
 // MINE_POSITION_UNCONFIRMED for ten minutes with the pocket open (live 2026-11-30 18:49-18:59 JST).
 const returnCell=vein=>({x:Math.floor(vein.returnTo.x)+0.5,y:vein.returnTo.y,z:Math.floor(vein.returnTo.z)+0.5})
+
+// The vein can start on the slab that is lifted for the ore below it.
+// Walking back to that slab before replacing it would leave the corridor
+// broken. Choose a received neighbour in the finished corridor, never a
+// pocket that is about to be filled. The normal walk verifies the stand.
+function returnBesideOpening (ctx, branch) {
+  const vein = branch.vein, original = returnCell(vein)
+  const lifted = vein.collect?.find(p => p.x === Math.floor(original.x) && p.z === Math.floor(original.z) && !bottomSlab(at(ctx, p)))
+  if (!lifted) return
+  const feet = ctx.getFeet(), choices = []
+  for (const p of vein.frontier ?? []) {
+    if (p.y !== lifted.y + 1 || Math.abs(p.x - lifted.x) + Math.abs(p.z - lifted.z) !== 1) continue
+    const floor = { ...p, y: lifted.y }
+    if (!bottomSlab(at(ctx, floor)) || !floorStepOf(branch.plan, floor) || !open(at(ctx, p)) || !open(at(ctx, { ...p, y: p.y + 1 }))) continue
+    const to = { x: p.x + 0.5, y: lifted.y + 0.5, z: p.z + 0.5 }
+    choices.push({ to, distance: feet ? Math.hypot(to.x - feet.x, to.z - feet.z) : 0 })
+  }
+  if (choices.length) vein.returnTo = choices.sort((a, b) => a.distance - b.distance)[0].to
+}
 
 // Pockets are bounded additions to a corridor, not general route nodes. First
 // walk out through that received opening; then use the fixed mine route.
@@ -45,6 +66,7 @@ async function prepareVeinReturn(ctx,branch){
   if(!live(ctx,before))return stopped()
   const vein=branch.vein,layer=veinLayer(branch)
   if(!layer)return blocked('MINE_VEIN_LAYER_INVALID','未完の鉱脈と採掘層の記録を照合します。','owner_released')
+  returnBesideOpening(ctx, branch)
   const needed=vein.opened.filter(p=>!veinCellClosed(at(ctx,p))).length
   if(fillCount(ctx)<needed){
     vein.closing=true
