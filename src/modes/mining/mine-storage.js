@@ -12,6 +12,8 @@ const { commissioningPlan, firstDiamondTrip } = require('./mine-commissioning')
 const { recordDeposit } = require('./mine-deposits')
 
 const ROUNDS = 3, SETTLE_MS = 400
+const bulk = /^(?:cobblestone|cobbled_deepslate)$/
+const fillShort = (bag, total) => Math.max(0, total - (held(bag, 'cobblestone') ?? 0) - (held(bag, 'cobbled_deepslate') ?? 0))
 
 function createMineStorage (ctx, actions) {
   const stopped = () => ctx.cancelled() || ctx.signal?.aborted
@@ -160,32 +162,35 @@ function createMineStorage (ctx, actions) {
     }
     return finish(wait('MINE_STORAGE_FULL', 'container_update', { progress: { confirmedTransferred: transferred }, remaining: { items: remaining.reduce((sum, s) => sum + s.count, 0) } }))
   }
-  function pickDeficits (target, stock, slots) {
+  function pickDeficits (target, stock, slots, fillTarget = 0) {
     if (!stock) return []
     const remaining = Object.fromEntries(Object.entries(target).map(([name, count]) => [name, Math.max(0, count - (held(stock, name) ?? 0))]))
+    let needFill = fillShort(stock, fillTarget)
     return slots.flatMap(slot => {
-      const name = bare(slot.name), count = Math.min(slot.count ?? 0, remaining[name] ?? 0)
+      const name = bare(slot.name), fill = fillTarget > 0 && bulk.test(name)
+      const count = Math.min(slot.count ?? 0, fill ? needFill : remaining[name] ?? 0)
       if (slot.known !== true || count <= 0) return []
-      remaining[name] -= count
+      if (fill) needFill -= count
+      else remaining[name] -= count
       return [{ chestSlot: slot.slot, name: slot.name, count }]
     })
   }
-  async function take (plan, { layer, needs = {} } = {}) {
+  async function take (plan, { layer, needs = {}, fillTarget = 0 } = {}) {
     const room = roomOf(plan, layer)
     if (!room) return failed('MINE_STORAGE_LAYER_INVALID')
     const target = Object.fromEntries(Object.entries(needs).map(([name, n]) => [bare(name), n + (actions.inventory()?.items ?? []).filter(i => bare(i.name) === bare(name)).reduce((sum, i) => sum + i.count, 0)]))
     // Cobblestone is banked with the cargo: when the supply chest is short of it, the cargo chests are read too, so
     // the floor and fill stone is taken from the mine's own stock (live 2026-11-26 08:27 JST: 「cobblestone 21/64」
     // dug out of the surface beside the entrance while the cargo chests held 2,758 cobblestone).
-    const bulk = /^(?:cobblestone|cobbled_deepslate)$/
-    const short = () => Object.entries(target).some(([name, count]) => bulk.test(name) && (held(actions.inventory(), name) ?? 0) < count)
+    const short = () => fillTarget > 0 ? fillShort(actions.inventory(), fillTarget) > 0
+      : Object.entries(target).some(([name, count]) => bulk.test(name) && (held(actions.inventory(), name) ?? 0) < count)
     const order = [...room.pairs.filter(pair => pair.purpose === 'supply'), ...room.pairs.filter(pair => pair.purpose === 'cargo')]
     for (const pair of order.filter(pair => registry().pairs[pair.id])) {
       if (pair.purpose === 'cargo' && !short()) break
       if (pair.purpose === 'cargo' && memory.seen.get(key(pair.positions[0])) && !(memory.seen.get(key(pair.positions[0])) ?? []).some(slot => bulk.test(bare(slot.name)) && slot.count > 0)) continue
       const received = await inspect(pair)
       if (!confirmed(received)) return received
-      const out = await box.withdraw(pair.positions[0], slots => pickDeficits(target, actions.inventory(), slots), { aborted: stopped })
+      const out = await box.withdraw(pair.positions[0], slots => pickDeficits(target, actions.inventory(), slots, fillTarget), { aborted: stopped })
       if (out.status !== 'completed') return out
     }
     return actions.done('MINE_SUPPLY_CHESTS_READ')

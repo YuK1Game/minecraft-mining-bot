@@ -31,6 +31,28 @@ test('multi-batch ladder sticks reserve two planks per craft before crafting', a
   assert.deepEqual(f.calls, [['acquire', 'planks', 16]])
 })
 
+test('one cobblestone and thirty cobbled deepslate take the remaining fill from the mine instead of a surface trip', async t => {
+  const { createMineWorld } = require('./helpers/branch-mine-world')
+  const { requestMine } = require('../src/modes/mining/mine-controller')
+  const w = createMineWorld(t)
+  for (let i = 0; i < 30 && !w.branch.lobbyReady?.upper; i++) await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 5 })
+  assert.ok(w.branch.lobbyReady.upper)
+  for (const item of w.items.filter(row => row.name === 'minecraft:cobblestone')) item.count = 0
+  w.give('cobblestone', 1)
+  w.give('cobbled_deepslate', 30)
+  const room = w.boxes.get('upper:cargo-0')
+  room[0] = { slot: 0, name: 'minecraft:cobbled_deepslate', known: true, count: 50 }
+  w.ctx.shared.playerChestMemory.seen.clear()
+  const trips = [], before = w.climbs.length
+  w.ctx.supplies.acquire = async (...request) => { trips.push(request); return { done: false } }
+  const out = await w.ctx.minePorts.ensureSupplies(w.branch.plan, { layer: 'upper', request: w.branch.request })
+  assert.equal(out.code, 'MINE_SUPPLIES_READY', JSON.stringify({ out, trips }))
+  assert.deepEqual(trips, [])
+  assert.equal(w.climbs.length, before)
+  assert.equal(room[0].count, 17)
+  assert.equal(w.items.filter(i => i.name === 'minecraft:cobbled_deepslate').reduce((n, i) => n + i.count, 0), 63)
+})
+
 test('an empty torch supply is not read again for every short section while the corridor still has light', async t => {
   const { createMineWorld } = require('./helpers/branch-mine-world')
   const { requestMine } = require('../src/modes/mining/mine-controller')

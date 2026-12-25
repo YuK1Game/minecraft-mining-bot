@@ -308,6 +308,11 @@ function createMineSupplies (ctx, actions, storage) {
       const out = await takeSupplies(ctx, branch, id, needs, storage)
       // The supply room behind a broken ladder: the ladders are made up here first (the shaft asks for them).
       if (!confirmed(out) && out?.code !== 'MINE_LADDER_SUPPLY') return out
+      if (confirmed(out) && !first && actions.inventory()) {
+        const target = needs.cobblestone + needs.cobbled_deepslate
+        needs.cobbled_deepslate = Math.min(target, have('cobbled_deepslate'))
+        needs.cobblestone = target - needs.cobbled_deepslate
+      }
     }
     // Chests too: sixteen made for the lower room were stored at home by the return, and the room asked 32 planks
     // again, a wood search with the trees around cut out (live 2026-11-29 07:43-07:52 JST, 「planks 3/32 ← log 0/1」).

@@ -95,7 +95,10 @@ async function takeSupplies(ctx,branch,layer,needs,storage){
   const reached=await reachStorage(ctx,branch,layer)
   if(!received(reached))return reached
   const deficits=Object.fromEntries(Object.entries(needs).map(([name,n])=>[name,Math.max(0,n-count(ctx,name))]).filter(([,n])=>n>0))
-  const out=await storage.take(branch.plan,{layer,needs:deficits})
+  // Construction fill accepts either kind of stone. Exact ingredient
+  // requests from the recipe and home storage paths remain unchanged.
+  const fillTarget=needs.cobblestone+needs.cobbled_deepslate
+  const out=await storage.take(branch.plan,{layer,needs:deficits,...(fillTarget>0 && (deficits.cobblestone || deficits.cobbled_deepslate)?{fillTarget}:{})})
   if(!live(ctx,before))return stopped()
   if(!received(out))return out
   branch.supplyChecked=key
