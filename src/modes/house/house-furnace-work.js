@@ -35,6 +35,19 @@ function furnaceWorkPending (ctx, output) {
   return work.ovens.some(record => reserve(record, output) > 0 || record.intent?.output === output)
 }
 
+// A procurement reservation, never equipment or completed ingots. Match
+// both the world and the current kitchen before using the saved quantities.
+function reservedOutput (ctx, output) {
+  const work = ctx.memory?.early?.furnaceWork
+  if (work?.version !== 1 || !Array.isArray(work.ovens) || !sameWorld(work.scope, mineWorldScope(raw(ctx)))) return 0
+  const stations = homeFurnaces(ctx)
+  if (!stations.length || stations.map(key).sort().join(';') !== work.stationKey ||
+      work.ovens.length !== stations.length || !work.ovens.every(oven => oven.at) ||
+      work.ovens.map(oven => key(oven.at)).sort().join(';') !== work.stationKey) return 0
+  const amount = work.ovens.reduce((sum, oven) => sum + reserve(oven, output), 0)
+  return Number.isSafeInteger(amount) && amount > 0 ? amount : 0
+}
+
 function homeFurnaces (ctx, origin = ctx.shared?.playerHouse?.origin ?? ctx.memory?.early?.waterguard?.origin) {
   if (!origin) return []
   return placements(origin).filter(step => step.item === 'furnace').slice(0, 3).map(step => copy(step.position))
@@ -192,4 +205,4 @@ async function serviceHomeFurnaces (ctx, request, { house = ctx.house, stations 
     cooking: reserved > 0, reason: reserved > 0 ? '本拠点のかまどで精錬を続けながら、手持ちでできる拠点作業を進めます。' : 'かまどの受信済み材料・燃料・出力を確認しました。' }
 }
 
-module.exports = { serviceHomeFurnaces, furnaceWorkPending, homeFurnaces, outputOf }
+module.exports = { serviceHomeFurnaces, furnaceWorkPending, reservedOutput, homeFurnaces, outputOf }

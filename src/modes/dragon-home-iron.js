@@ -5,7 +5,7 @@ const { ingredient } = require('./dragon-supply-recipes')
 const { approachHome } = require('./dragon-early-home')
 const { homeTarget, homeUse, same } = require('./dragon-home-use')
 const { requestMine, beforeSurfaceSupply } = require('./mining/mine-controller')
-const { serviceHomeFurnaces, furnaceWorkPending } = require('./house/house-furnace-work')
+const { serviceHomeFurnaces, furnaceWorkPending, reservedOutput } = require('./house/house-furnace-work')
 
 const usesIron = name => (ingredient[name]?.iron_ingot ?? 0) > 0
 const enabled = ctx => !!ctx.minePorts && ctx.runtime.raw()?.dimension === 'overworld'
@@ -100,7 +100,7 @@ async function prepareTripIron (ctx, target, ports) {
   // Finish the ongoing fuel visit here first, without starting a new one.
   if (ctx.shared.mineCharcoal) {
     const fuel = await require('./mining/mine-charcoal').mineCharcoal(ctx, { house, inventory: () => ctx.runtime.inventory() }, 0)
-    if (fuel || ctx.cancelled()) return waiting(fuel?.detail ?? '松明用の木炭の受信を確認します。')
+    if (fuel || ctx.cancelled()) return { ...waiting(fuel?.detail ?? '松明用の木炭の受信を確認します。'), result: fuel }
   }
   if (mine?.refillTorches && furnaceWorkPending(ctx, 'minecraft:charcoal')) {
     // A reconnect can leave the order in the ovens but remove the
@@ -111,9 +111,13 @@ async function prepareTripIron (ctx, target, ports) {
     if (!sweep.checked || ctx.cancelled()) return waiting(sweep.reason)
   }
   const carried = held('iron_ingot')
+  const reserved = reservedOutput(ctx, 'minecraft:iron_ingot')
+  // An armor piece can be crafted between two furnace rounds. Stop
+  // asking for the iron it consumed, but finish collecting the remainder.
+  if (state.tripIron) state.tripIron.target = Math.min(state.tripIron.target, target, carried + reserved + held('raw_iron'))
   if (state.tripIron?.target <= carried || state.tripIron?.rawTarget) delete state.tripIron
   if (!state.tripIron) {
-    const amount = Math.min(target - carried, held('raw_iron'), (held('coal') + held('charcoal')) * 8)
+    const amount = Math.min(target - carried, reserved + Math.min(held('raw_iron'), (held('coal') + held('charcoal')) * 8))
     if (amount < 1) return null
     state.tripIron = { target: carried + amount }
   }
@@ -126,7 +130,11 @@ async function prepareTripIron (ctx, target, ports) {
     delete state.tripIron
     return waiting(`盾と防具に使う鉄インゴットを${held('iron_ingot')}個確認しました。`)
   }
-  return out.cooking ? waiting(`拠点のかまどで盾と防具用の鉄を精錬しています（${held('iron_ingot')}/${batch.target}）。`) : out
+  if (!out.cooking) return out
+  // Keep the retry contract through the outer craft. Otherwise every
+  // continuation would reopen all three ovens before one recipe ticks.
+  const reason = `拠点のかまどで盾と防具用の鉄を精錬しています（${held('iron_ingot')}/${batch.target}）。`
+  return { ...waiting(reason), result: require('./return/return-result').blocked('KIT_IRON_COOKING', { kind: 'time', ms: 3000 }, { detail: reason }) }
 }
 
 async function prepareHomeIron (ctx, batch, { held, house, acquire }) {

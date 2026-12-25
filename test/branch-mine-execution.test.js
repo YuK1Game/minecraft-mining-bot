@@ -306,6 +306,22 @@ test('the first shield and armor share one ore request with no extra trip for th
   assert.equal(w.ctx.shared.dragonSmeltGather.inputGoal, 25)
 })
 
+test('a chestplate already crafted and five queued ingots leave six ore to mine for the last two pieces', async t => {
+  const w = createMineWorld(t)
+  w.ctx.memory.stage = 'early'
+  w.ctx.memory.goal = { key: 'early.diamond_kit' }
+  w.ctx.shared.expeditionStarterOnly = true
+  w.ctx.shared.playerHouse = { origin: { x: 100, y: 64, z: 100 } }
+  w.ctx.runtime.armor = () => ({ known: true, offhand: { name: 'minecraft:shield' }, worn: [{ name: 'minecraft:iron_helmet' }, { name: 'minecraft:iron_chestplate' }] })
+  const stations = require('../src/modes/house/house-furnace-work').homeFurnaces(w.ctx)
+  w.ctx.memory.early.furnaceWork = { version: 1, scope: w.plan.scope, stationKey: stations.map(p => [p.x, p.y, p.z].join()).sort().join(';'),
+    ovens: stations.map((at, i) => ({ at, observed: { slots: [{ name: 'minecraft:raw_iron', count: i === 0 ? 5 : 0 }, {}, {}] } })) }
+  const supplies = w.ctx.supplies = createDragonSupplies(w.ctx)
+  await supplies.acquire('iron_leggings', 1)
+  assert.equal(w.branch.request.targetHeld, 6)
+  assert.equal(w.items.some(i => i.name === 'minecraft:iron_ingot' && i.count > 0), false)
+})
+
 test('the real ingot supplier keeps its raw batch underground after the first partial ore receipt',async t=>{
   const w=createMineWorld(t),supplies=createDragonSupplies(w.ctx)
   w.ctx.supplies=supplies

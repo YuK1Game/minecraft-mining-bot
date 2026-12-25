@@ -31,6 +31,7 @@ test('a torch refill at the house makes reserve charcoal in parallel only with s
   const sent = f.requests.length
   const during = await require('../src/modes/dragon-home-iron').prepareTripIron(f.ctx, 19, { held: f.held, house: f.ctx.house, acquire: f.ctx.supplies.acquire })
   assert.match(during?.reason ?? '', /木炭/, 'the changed iron order cannot send the bot down before fetching fuel')
+  assert.equal(during.result?.retry?.kind, 'time')
   assert.equal((await run()).code, 'MINE_CHARCOAL_COOKING')
   assert.equal(f.requests.length, sent)
   f.cooked('charcoal')
@@ -99,7 +100,9 @@ test('the first armor load is smelted on a home visit, with an unfinished mine a
   f.ctx.shared.inventoryUncertain = true
   assert.equal(await run(), null)
   f.ctx.shared.inventoryUncertain = false
-  assert.equal((await run()).done, false)
+  const started = await run()
+  assert.equal(started.done, false)
+  assert.equal(started.result?.retry?.kind, 'time')
   assert.equal(f.held('raw_iron'), 0)
   assert.equal(f.held('iron_ingot'), 0)
   assert.deepEqual(f.requests.map(q => q.kind), ['input', 'fuel'])
@@ -108,6 +111,37 @@ test('the first armor load is smelted on a home visit, with an unfinished mine a
   assert.equal(f.held('iron_ingot'), 8)
   assert.equal(await run(), null)
   assert.equal(f.acquired.length, 0)
+})
+
+test('the ore reservation is valid only for the same world and kitchen', async () => {
+  const { reservedOutput } = require('../src/modes/house/house-furnace-work')
+  const f = furnaceWorkServer({ raw_iron: 5, coal: 1 })
+  await visit(f, iron(5))
+  const work = f.ctx.memory.early.furnaceWork, amount = () => reservedOutput(f.ctx, 'minecraft:iron_ingot')
+  assert.equal(amount(), 5)
+  const old = work.scope
+  work.scope = { ...old, realmId: 'changed' }
+  assert.equal(amount(), 0)
+  work.scope = old
+  work.ovens[0].at.x += 1
+  assert.equal(amount(), 0)
+  assert.equal(f.held('iron_ingot'), 0)
+})
+
+test('a restarted equipment visit reads the reserved ore after another piece used the carried ingots', async () => {
+  const f = furnaceWorkServer({ raw_iron: 5, coal: 1, iron_ingot: 3 })
+  const prepare = target => require('../src/modes/dragon-home-iron').prepareTripIron(f.ctx, target, { held: f.held, house: f.ctx.house, acquire: f.ctx.supplies.acquire })
+  await prepare(19)
+  assert.equal(f.held('raw_iron'), 0)
+  delete f.ctx.memory.early.tripIron
+  f.set('iron_ingot', 0)
+  f.receiveInventory()
+  f.cooked()
+  const out = await prepare(11)
+  assert.equal(f.held('iron_ingot'), 5, 'the five actual furnace slots become inventory only on collection')
+  assert.equal(out.done, false)
+  assert.equal(f.ctx.memory.early.tripIron, undefined)
+  assert.deepEqual(f.acquired, [])
 })
 
 test('native furnace receipts distribute 24 inputs over three ovens and reentry never procures or inserts them twice', async () => {

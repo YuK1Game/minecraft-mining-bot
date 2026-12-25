@@ -601,6 +601,18 @@ function createDragonSupplies (ctx) {
       if (kit) {
         const cooking = await homeIron.prepareTripIron(ctx, target, { held, house, acquire })
         if (cooking) return cooking
+        const reserved = require('./house/house-furnace-work').reservedOutput(ctx, 'minecraft:iron_ingot')
+        if (reserved > 0 && ctx.shared.playerHouse?.origin) {
+          const left = Math.max(0, target - held(name) - reserved)
+          if (held(material) < left) {
+            const more = await acquire(material, left)
+            return more.done ? pending('かまどの分と合わせて、鉄の原石の所持数を確認します。') : more
+          }
+          const trip = await mining.beforeSurfaceSupply(ctx)
+          if (trip || cancelled()) return trip ?? pending('鉄の精錬を中断しました。')
+          const oven = await homeIron.homeStation(ctx, 'furnace')
+          return oven.at ? pending('拠点のかまどに残した鉄を確認します。') : oven
+        }
       }
       const plannedBatch = mining.enabled(ctx) ? Math.max(1, Math.min(kit ? 25 : name === 'iron_ingot' ? 24 : 8, target - held(name))) : 1
       const plank = rows().find(i => matches('planks', i))
