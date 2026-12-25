@@ -40,12 +40,17 @@ const resting = shared => owned(shared) && shared.travelNight.reason === 'rest'
 const nightPit = shared => owned(shared) && shared.travelNight.reason === 'night'
 
 // Where the pit can be dug: here, else the nearest cell of `cells` (what it can walk to). null: nowhere near.
-function pitSite ({ getBlock, feet, cells = null, house = null }) {
+function pitSite ({ getBlock, feet, cells = null, house = null, plot = null }) {
   if (!feet || ![feet.x, feet.y, feet.z].every(Number.isFinite)) return null
   const overlay = createHouseProtection(() => house)
   const built = cell => overlay(getBlock(cell.x, cell.y, cell.z), cell.x, cell.y, cell.z)?.houseBlock === true
+  // The first dry floor is already valuable before the bed and storage
+  // receipts register playerHouse. Keep its supports intact too.
+  const floor = plot?.constructionStage === 'starter' && plot.blueprint === 'waterguard-storage-rooftop'
+    ? require('./house/waterguard-starter-blueprint').plan(plot).floor : []
   const fits = at => {
     if (inHouse(house?.origin, at)) return false
+    if (floor.some(s => s.position.x === Math.floor(at.x) && s.position.z === Math.floor(at.z))) return false
     const plan = planPit(getBlock, at)
     return plan.ready === true && ![...plan.dig, plan.cover].some(built)
   }
@@ -76,7 +81,7 @@ function createRest ({ ctx, health, hostileDistance = () => null, dig = null, cl
     if (now() - (pit.dragonTriedAt ?? -Infinity) < RETRY_MS) return null
     // Under its own roof the house is the shelter: no pit, and no walk out of the door for one.
     if (inHouse(shared.playerHouse?.origin, ctx.getFeet())) return null
-    const site = pitSite({ getBlock: ctx.getBlock, feet: ctx.getFeet(), cells: ctx.cells?.(), house: shared.playerHouse })
+    const site = pitSite({ getBlock: ctx.getBlock, feet: ctx.getFeet(), cells: ctx.cells?.(), house: shared.playerHouse, plot: shared.playerWaterguard?.origin })
     if (!site) {
       if (now() - (pit.dragonSaidAt ?? -Infinity) >= SAY_MS) { pit.dragonSaidAt = now(); log(`遠征: 体力 ${hp.toFixed(1)} ですが、近くに回復の穴を作れる場所がありません。このまま回復を待ちます`) }
       return null
@@ -114,7 +119,7 @@ function createRest ({ ctx, health, hostileDistance = () => null, dig = null, cl
     if (typeof dig !== 'function' || pit.cover) return null
     if (now() - (pit.dragonNightTriedAt ?? -Infinity) < RETRY_MS) return null
     pit.dragonNightTriedAt = now()
-    const site = pitSite({ getBlock: ctx.getBlock, feet: ctx.getFeet(), cells: ctx.cells?.(), house: shared.playerHouse })
+    const site = pitSite({ getBlock: ctx.getBlock, feet: ctx.getFeet(), cells: ctx.cells?.(), house: shared.playerHouse, plot: shared.playerWaterguard?.origin })
     if (!site) {
       if (now() - (pit.dragonNightSaidAt ?? -Infinity) >= SAY_MS) { pit.dragonNightSaidAt = now(); log('遠征: 夜ですが、近くに夜の穴を作れる場所がありません。場所を変えてまた試します') }
       return null

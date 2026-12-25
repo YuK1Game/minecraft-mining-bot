@@ -349,6 +349,14 @@ const DUSK = { time: 12000, source: 'server_set_time' }, DEEP = { time: 18000, s
 // no house stands yet.
 const BUILDS = { waterguardAutoBuild: true }
 
+test('a night pit walks off the new floor even before the house is registered', () => {
+  const plot = { x: 0, y: 70, z: 0, blueprint: 'waterguard-storage-rooftop', rotation: 0, constructionStage: 'starter' }
+  const getBlock = (x, y, z) => ({ known: true, name: y === 70 && z >= 7 && z <= 11 ? 'minecraft:cobblestone' : y < 70 ? 'minecraft:dirt' : 'minecraft:air', boundingBox: y < 70 || y === 70 && z >= 7 && z <= 11 ? 'block' : 'empty' })
+  const feet = { x: 6.5, y: 71, z: 9.5 }
+  assert.equal(pitSite({ getBlock, feet, plot }), null)
+  assert.deepEqual(pitSite({ getBlock, feet, plot, cells: [{ x: 6, y: 70, z: 6 }] }), { x: 6.5, y: 70, z: 6.5, walk: true })
+})
+
 test('a creeper pacing over the intact night lid at dawn delays opening it only while in range', async () => {
   const cover = { x: 27, y: 94, z: -18 }
   const shared = { travelNight: { owner: 'dragon', reason: 'night', cover } }
