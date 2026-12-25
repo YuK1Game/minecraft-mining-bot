@@ -453,6 +453,10 @@ test('an idle ladder hold lets go after its time over a short drop, not over a l
   // A long drop below the ladder: held on.
   const long = world(-60)
   for (let t = 0; t <= HOLD_MS + 1000; t += 50) { clock += 50; assert.equal(idleFrameControls(body(-51.5), long, false, { now }).controls.sneak, true) }
+  // A landing being opened 36 rungs above a supported shaft bottom
+  // must not release just because the bottom rung has no gap below.
+  const deep = { getBlock: (_x, y) => y >= -55 && y < 90 ? ladder : rock }
+  for (let t = 0; t <= HOLD_MS + 1000; t += 50) { clock += 50; assert.equal(idleFrameControls(body(-18.63), deep, false, { now }).controls.sneak, true) }
   // Holds broken by an operation's frames do not add up.
   for (let n = 0; n < 4; n++) {
     clock += 5000

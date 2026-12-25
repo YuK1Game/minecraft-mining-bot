@@ -722,7 +722,7 @@ async function ensureShaft (ctx,branch,layer) {
   // attempting to mount the ladder or asking for the whole shaft column.
   if (!branch.shaft.landings?.[layer] && !branch.pendingAction && !branch.segmentTask && !branch.vein) {
     const here = ctx.getFeet?.()
-    const landing = here && shaft.landings.find(l => branch.shaft.landings?.[l.layer] &&
+    const landing = here && shaft.landings?.find(l => branch.shaft.landings?.[l.layer] &&
       (Math.abs(here.y - l.y) < 0.15 || Math.abs(here.y - l.stand.y) < 0.15))
     if (landing && Math.abs(Math.floor(here.x) - shaft.ladder.x) + Math.abs(Math.floor(here.z) - shaft.ladder.z) > 1 &&
         require('./mine-location').insideMine(ctx, branch)) {
@@ -891,7 +891,15 @@ async function ensureShaft (ctx,branch,layer) {
   const atBottom=midStop
     ? (!!feetNow && Math.floor(feetNow.x)===shaft.ladder.x && Math.floor(feetNow.z)===shaft.ladder.z && Math.abs(feetNow.y-target.y)<=0.28)
     : feetAt(ctx,bottomFeet)
-  if(!atBottom){
+  // After an upward correction the player can already be holding this
+  // very rung (e.g. Y-18.63 on rung -19). Verify the actual pose before
+  // digging from it, instead of requesting a fractional ladder descent.
+  const onTargetRung = midStop && !atBottom && feetNow && feetNow.y > target.y && feetNow.y <= target.y + 0.45 &&
+    Math.hypot(feetNow.x - bottomFeet.x, feetNow.z - bottomFeet.z) <= 0.16 && rungInstalled(ctx, shaft, target.y)
+  if (onTargetRung && ctx.minePorts?.confirmPosition) {
+    const stand = await walkCell(ctx, branch, feetNow, 'landing_rung')
+    if (!received(stand)) return stand
+  } else if(!atBottom){
     const down=await climb(ctx,branch,bottomFeet,{midLadderStop:midStop})
     if(!received(down))return down
   }

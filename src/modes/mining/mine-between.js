@@ -64,7 +64,9 @@ async function addBetween (ctx, branch, steps, progress) {
   if (!level || !feet || Math.abs(feet.y - level.y) > 2 || !throughSeam(level, steps, progress.cursor)) return null
   const before = scope(ctx), mine = ctx.memory.early.mine
   const key = JSON.stringify([before, plan.id, plan.revision, level.id, progress.cursor === steps.length])
-  if (ctx.shared.mineBetweenChecked === key || !live(ctx, before) || count(ctx, 'diamond') >= request.targetHeld) return null
+  const checked = ctx.shared.mineBetweenChecked
+  if (checked?.key === key && (checked.attempts >= 3 || progress.confirmedSteps - checked.confirmed < 5)) return null
+  if (!live(ctx, before) || count(ctx, 'diamond') >= request.targetHeld) return null
   const world = ctx.runtime.host?.()?.world
   if (!world || mine.branch !== branch) return null
   ctx.activity?.('既設のはしごから届く高さでダイヤの鉱脈と足場を調べています。')
@@ -79,7 +81,8 @@ async function addBetween (ctx, branch, steps, progress) {
   const next = out.plan, extra = next?.layers.at(-1)
   if (out.status !== 'planned' || !extra?.lastDiamondStep || !(next.evaluation?.availableTargetOre > 0)) {
     // A missing optional route leaves the existing schedule intact.
-    ctx.shared.mineBetweenChecked = key
+    ctx.shared.mineBetweenChecked = { key, confirmed: progress.confirmedSteps, attempts: checked?.key === key ? checked.attempts + 1 : 1 }
+    ctx.log?.(`採掘場: 中間層を見送りました（${out.code ?? out.status}・候補Y ${out.diagnostics?.lowerYs?.join('/') || 'なし'}・${out.reason ?? out.diagnostics?.refusals?.[0]?.why ?? '通路未確認'}）。今の坑道を続けます。`)
     return null
   }
   const oldProgress = branch.progress

@@ -117,6 +117,24 @@ test('a mine checkpoint and the next diamond order change together, after measur
   assert.equal(saved.shaft.landings['layer-2'], undefined)
 })
 
+test('a corrected stop on the requested rung confirms the actual offset before opening a landing', async t => {
+  const w = require('./helpers/branch-mine-world').createMineWorld(t)
+  const { ensureShaft } = require('../src/modes/mining/mine-shaft')
+  const shaft = w.plan.shaft
+  for (let y = 60; y <= 70; y++) w.put({ ...shaft.ladder, y }, 'ladder', { facing_direction: shaft.ladder.face })
+  w.put({ ...shaft.ladder.support, y: 70 }, 'cobblestone')
+  w.branch.shaft = { depth: 60, dugDepth: 60, entry: true, landings: { lower: true } }
+  const current = { x: shaft.ladder.x + 0.5, y: 66.37, z: shaft.ladder.z + 0.49 }
+  w.ctx.getFeet = () => ({ ...current })
+  let checked = null
+  w.ctx.minePorts.confirmPosition = async feet => { checked = feet; return { status: 'blocked', code: 'NO_PROOF' } }
+  const out = await ensureShaft(w.ctx, w.branch, 'upper')
+  assert.deepEqual(checked, current)
+  assert.equal(out.code, 'NO_PROOF')
+  assert.equal(w.digs.length, 0)
+  assert.equal(w.climbs.length, 0)
+})
+
 test('real mine controller opens an intermediate door from the old ladder, takes the ore, and keeps the deeper exit', async t => {
   const w = require('./helpers/branch-mine-world').createMineWorld(t)
   const { addBetween } = require('../src/modes/mining/mine-between')

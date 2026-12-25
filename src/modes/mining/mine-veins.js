@@ -40,6 +40,9 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
   const requestedRe=ORES[resource],matchRe=allOres?ANY_ORE:requestedRe
   const plan=branch.plan,layer=plan.layers.find(p=>p.id===branch.request.layer),radius=Math.min(3,plan.vein?.radius??3)
   if(!matchRe || !layer)return []
+  // Taking floor ore can leave a former frontier stand open underneath.
+  // Keep it out of every subsequent approach until its support is back.
+  frontier=frontier.filter(p=>solid(at(ctx,{...p,y:p.y-1})))
   const resting=cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now,getBlock:ctx.getBlock}),out=[]
   for(let dx=-radius;dx<=radius;dx++)for(let dz=-radius;dz<=radius;dz++)for(let dy=0;dy<=1;dy++){
     if(Math.abs(dx)+Math.abs(dz)>radius)continue

@@ -14,21 +14,16 @@ const GAP_MS = 1000
 const hold = { key: null, since: 0, last: 0, free: null }
 
 const LIQUID = /^minecraft:(?:flowing_)?(?:lava|water)$/
-// The fall from the lowest rung of this ladder down to received ground: blocks of air under the ladder, or null when
-// the ground is not received, is liquid, or is further than SAFE_DROP.
+// Only release close to the bottom. A long shaft may have a perfect
+// last rung yet carry the player away from a doorway being constructed.
 function dropBelow (world, x, y, z) {
-  let cell = y
-  for (let n = 0; n < 128; n++, cell--) {
+  for (let distance = 1; distance <= SAFE_DROP + 1; distance++) {
+    const cell = y - distance
     const b = world.getBlock(x, cell, z)
-    if (b?.name !== 'minecraft:ladder') break
-  }
-  let air = 0
-  for (; air <= SAFE_DROP; air++, cell--) {
-    const b = world.getBlock(x, cell, z)
-    if (b?.known === false || !b?.name) return null
-    if (LIQUID.test(b.name)) return null
+    if (b?.known !== true || !b?.name || b.extra?.length || LIQUID.test(b.name)) return null
+    if (b.name === 'minecraft:ladder') continue
     if (b.name === 'minecraft:air' || b.name === 'minecraft:cave_air') continue
-    return b.boundingBox === 'empty' ? null : air
+    return b.boundingBox === 'block' ? distance - 1 : null
   }
   return null
 }

@@ -10,6 +10,18 @@
 // the interactions' house plan and its sight rule. Stand-ins: the server's answer to a click, the walk.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+
+test('a pocket whose floor was mined is no longer a stand for the next pocket until it has been refilled', t => {
+  const w = require('./helpers/branch-mine-world').createMineWorld(t)
+  const { candidates } = require('../src/modes/mining/mine-veins')
+  const stand = { x: 9, y: 66, z: 7 }, target = { ...stand, z: 8 }
+  for (const y of [65, 66, 67]) w.put({ ...stand, y }, 'air')
+  w.put(target, 'diamond_ore')
+  const fresh = () => candidates(w.ctx, w.branch, 'diamond', { ...stand, z: 6 }, [stand], { x: 9.5, y: 65.5, z: 6.5 })
+  assert.equal(fresh().length, 0)
+  w.put({ ...stand, y: 65 }, 'cobblestone')
+  assert.equal(fresh().length, 1)
+})
 const { createInteractions } = require('../src/actions/interactions')
 const { createMineActions } = require('../src/modes/mining/mine-actions')
 const { createMineLighting } = require('../src/modes/mining/mine-lighting')
