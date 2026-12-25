@@ -85,6 +85,9 @@ test('lower extension surveys only new construction and preserves upper chests, 
   assert.equal(out.status, 'planned', JSON.stringify(out))
   const extended = out.plan
   assert.equal(extended.id, plan.id); assert.equal(extended.revision, 2); assert.equal(extended.lowerPending, false)
+  assert.equal(extended.layers[1].oreRoute.resource, 'diamond')
+  assert.deepEqual(extended.layers[1].oreRoute, extended.evaluation.oreRoute)
+  assert.ok(Object.keys(extended.layers[1].oreRoute.ends).length)
   assert.deepEqual(extended.site, plan.site)
   assert.deepEqual(extended.segments.filter(s => s.layer === 'upper'), plan.segments)
   assert.deepEqual(extended.storage.filter(s => s.layer === 'upper'), plan.storage)

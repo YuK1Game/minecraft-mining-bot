@@ -1,0 +1,92 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { createMineGeometry, mineSteps, stepCells, key } = require('../src/modes/mining/mine-geometry')
+const { createMineState, resumeMineState, advanceMineState, skipMineSegment } = require('../src/modes/mining/mine-state')
+const { expediteMine, saveOreOrder } = require('../src/modes/mining/mine-expedite')
+const { createMineWorld } = require('./helpers/branch-mine-world')
+
+const layer = 'lower'
+function fixture (direction) {
+  const plan = createMineGeometry({ scope: { profile: 'test', realmId: 'r', dimension: 'overworld' },
+    anchor: { x: -60, z: 0 }, direction, surfaceY: 70, upperY: 18, lowerY: 12, width: 64, length: 64, progressive: true })
+  const basic = mineSteps(plan, { layer })
+  const ids = [...new Set(basic.filter(s => s.kind === 'branch').map(s => s.segmentId))]
+  const first = ids[9], second = ids[16]
+  plan.layers[1].branchPriority = [second, first]
+  const original = mineSteps(plan, { layer })
+  const targets = [first, second].map(segmentId => original.find(s => s.segmentId === segmentId && s.offset === 3))
+  plan.evaluation = { source: 'current_received_world', targetLayer: layer, oreUnion: targets.map(step => ({
+    position: stepCells(plan, step).clear[0], resource: 'raw_iron'
+  })) }
+  const cursor = original.findIndex(s => s.kind === 'branch') + 2
+  const saved = { ...createMineState(plan, { layer }), cursor, confirmedSteps: cursor, status: 'building' }
+  const branch = { plan: Object.freeze(plan), progress: { lower: saved }, request: { resource: 'raw_iron', layer } }
+  return { branch, original, saved, first, second, plan }
+}
+
+test('focus the remaining mine on received ore while retaining the exact current step, history and every unworked tail', () => {
+  for (const direction of ['east', 'west', 'north', 'south']) {
+    const { branch, original, saved, first, second, plan } = fixture(direction)
+    const next = expediteMine(branch, layer, 'raw_iron')
+    const steps = mineSteps(next.plan, { layer })
+    assert.deepEqual(steps.slice(0, saved.cursor + 1), original.slice(0, saved.cursor + 1))
+    assert.deepEqual(mineSteps(next.plan, { layer: 'upper' }), mineSteps(plan, { layer: 'upper' }))
+    assert.equal(next.progress.cursor, saved.cursor)
+    assert.equal(next.progress.confirmedSteps, saved.confirmedSteps)
+    assert.equal(steps.length, original.length)
+    assert.deepEqual(new Set(steps.map(s => s.id)), new Set(original.map(s => s.id)))
+    assert.equal(steps.slice(saved.cursor + 1).find(s => s.kind === 'branch').segmentId, first)
+    assert.ok(steps.findIndex(s => s.segmentId === second) < steps.findIndex(s => s.segmentId === first && s.offset === 6))
+    const open = new Set(plan.shaft.landings.find(l => l.layer === layer).clear.map(key))
+    const offsets = new Map()
+    for (const step of steps) {
+      assert.equal(step.offset, offsets.get(step.segmentId) ?? 0)
+      offsets.set(step.segmentId, step.offset + step.count)
+      const cells = stepCells(next.plan, step), a = cells.approach
+      assert.ok(open.has(key({ x: Math.floor(a.x), y: Math.ceil(a.y), z: Math.floor(a.z) })), step.id)
+      for (const p of cells.clear) open.add(key(p))
+    }
+    assert.throws(() => resumeMineState(saved, { plan: next.plan, scope: plan.scope }), /ORDER_CHANGED/)
+    const resumed = resumeMineState(next.progress, { plan: next.plan, scope: plan.scope })
+    const step = steps[saved.cursor], liveScope = 'connection'
+    const receipt = { liveScope, planId: next.plan.id, stepId: step.id, serverConfirmed: true, receivedAir: true, walkConfirmed: true, finishConfirmed: true, cursor: saved.cursor }
+    const advanced = advanceMineState(resumed, receipt, { step, liveScope, plan: next.plan })
+    assert.equal(advanced.cursor, saved.cursor + 1)
+    const atFirst = { ...advanced, cursor: steps.findIndex(s => s.segmentId === first) }
+    const closed = skipMineSegment(atFirst, { plan: next.plan, segmentId: first, code: 'MINE_HAZARD', attempts: 3, liveScope })
+    assert.equal(closed.blocked.length, 2, 'both a hazardous approach and its later tail stay sealed')
+    assert.equal(expediteMine({ ...branch, plan: next.plan, progress: { lower: next.progress } }, layer, 'raw_iron'), null)
+  }
+})
+
+test('no ore schedule changes while work is pending, a closure extends ahead, or the observation belongs elsewhere', () => {
+  const { branch, saved } = fixture('north')
+  for (const field of ['segmentTask', 'intent', 'vein', 'pendingAction']) {
+    assert.equal(expediteMine({ ...branch, [field]: {} }, layer, 'raw_iron'), null)
+  }
+  assert.equal(expediteMine(branch, layer, 'diamond'), null)
+  saved.blocked = [{ fromCursor: saved.cursor + 3, toCursor: saved.cursor + 5 }]
+  assert.equal(expediteMine(branch, layer, 'raw_iron'), null)
+})
+
+test('only a durable checkpoint can change the future order and it carries no excavation receipt', async t => {
+  const { ctx } = createMineWorld(t)
+  const { branch, saved, plan } = fixture('west')
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.early.mine.branch = branch
+  let written
+  ctx.saveMine = async () => false
+  const fail = await saveOreOrder(ctx, branch, layer, 'raw_iron')
+  assert.equal(fail.code, 'MINE_CHECKPOINT')
+  assert.equal(branch.plan, plan)
+  assert.equal(branch.progress[layer], saved)
+  ctx.saveMine = async () => { written = structuredClone(branch); return true }
+  const out = await saveOreOrder(ctx, branch, layer, 'raw_iron')
+  assert.equal(out.code, 'MINE_ORE_ORDER_SAVED')
+  assert.notEqual(out.serverConfirmed, true)
+  assert.deepEqual(written.progress[layer].receipts, saved.receipts)
+  assert.equal(written.progress[layer].confirmedSteps, saved.confirmedSteps)
+  assert.equal(resumeMineState(written.progress[layer], { plan: written.plan, scope: plan.scope }).cursor, saved.cursor)
+})

@@ -406,6 +406,8 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   }
   // A checked, exhausted layer needs only its exit. An interrupted climb
   // must not take the Bot back to the chest on its next tick.
+  const reordered=await require('./mine-expedite').saveOreOrder(ctx,branch,layer,resource)
+  if(reordered)return outcome(reordered)
   const progress=branch.progress[layer],steps=mineSteps(branch.plan,{layer})
   const observedVein=observedVeinStep(ctx,branch,steps,progress,{allOres:progress.cursor<steps.length})
   if(!observedVein && progress.cursor===steps.length && stockIsChecked(ctx,branch,layer))return stackOrRetire(ctx,branch,layer,resource,targetHeld)

@@ -5,8 +5,8 @@ const copy = value => structuredClone(value)
 const fail = code => { throw Object.assign(new Error(code), { code }) }
 function orderVersion (plan, layer) {
   const base = layer == null ? JSON.stringify(plan.schedule ?? {}) : plan.schedule?.[layer] ?? 'legacy'
-  const orders = (plan.layers ?? []).filter(l => (layer == null || l.id === layer) && l.branchPriority?.length)
-  return orders.length ? JSON.stringify([base, ...orders.map(l => [l.id, l.branchPriority])]) : base
+  const orders = (plan.layers ?? []).filter(l => (layer == null || l.id === layer) && (l.branchPriority?.length || l.oreRoute))
+  return orders.length ? JSON.stringify([base, ...orders.map(l => l.oreRoute ? [l.id, l.branchPriority, l.oreRoute] : [l.id, l.branchPriority])]) : base
 }
 function nextOpenCursor (cursor, blocked) {
   for (;;) {

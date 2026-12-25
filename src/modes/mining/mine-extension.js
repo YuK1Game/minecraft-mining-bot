@@ -146,7 +146,11 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
     const diagnostics = { candidates: lowers.length, evaluated, work, known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length, rejectedUnknown, rejectedHazard, unsafeSamples, refusals, upperYs: [upperY], lowerYs: lowers, extension: true, addedLayer, surveyBounds: bounds, ...(band ? { band: { low: band.low, high: band.high } } : {}) }
     if (!best) return observed({ status: rejectedUnknown ? 'observing' : 'blocked', code: rejectedUnknown ? 'MINE_TERRAIN_UNKNOWN' : 'MINE_NO_SAFE_RESOURCE_PLAN', needsObservation: rejectedUnknown ? (missingCells.size ? [...missingCells, ...survey.needsObservation] : survey.needsObservation) : [], diagnostics })
     withClosed(best.plan, best.evaluation)
-    if (best.evaluation.branchPriority?.length) best.plan.layers.find(layer => layer.id === addedLayer).branchPriority = [...best.evaluation.branchPriority]
+    if (best.evaluation.branchPriority?.length) {
+      const layer = best.plan.layers.find(layer => layer.id === addedLayer)
+      layer.branchPriority = [...best.evaluation.branchPriority]
+      layer.oreRoute = structuredClone(best.evaluation.oreRoute)
+    }
     best.plan.evaluation = { ...best.evaluation, observationOnly: true, source: 'current_received_world', terrainRevision: survey.revision, scope: 'lower_extension_only', existingUpperRequiresLiveValidation: true, optimality: 'best_complete_candidate_in_bounded_search', ...diagnostics }
     return observed({ status: 'planned', code: best.evaluation.meetsTarget ? 'MINE_TARGET_REACHABLE' : 'MINE_RESOURCE_SHORTFALL', plan: best.plan, diagnostics })
   } catch (error) { return observed({ status: error.code === 'MINE_CANCELLED' ? 'cancelled' : error.code === 'MINE_PLAN_BUDGET' ? 'blocked' : 'observing', code: error.code ?? 'MINE_PLAN_FAILED', reason: error.message, diagnostics: { evaluated, work } }) }

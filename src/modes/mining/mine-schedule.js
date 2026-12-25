@@ -23,6 +23,23 @@ function prioritizeBranches (steps, priority) {
   return result
 }
 
+// A saved ore approach includes only the outward prefix of each branch.
+// Keep all intervening main steps in order. Resume the other tails after
+// the last approach, in their original order, without dropping any work.
+function oreApproaches (steps, route) {
+  if (!route || !Number.isInteger(route.start) || route.start < 0 || !route.ends) return steps
+  const wanted = step => step.kind === 'branch' && step.offset <= route.ends[step.segmentId]
+  const last = steps.findLastIndex(wanted)
+  if (last < route.start) return steps
+  const first = steps.slice(0, route.start), later = []
+  for (let i = route.start; i <= last; i++) {
+    const step = steps[i]
+    if (step.kind !== 'branch' || wanted(step)) first.push(step)
+    else later.push(step)
+  }
+  return first.concat(later, steps.slice(last + 1))
+}
+
 function progressiveLayer (plan, layer, steps) {
   if (plan.schedule?.[layer] !== 'progressive_v1') return steps
   const segments = plan.segments.filter(segment => segment.layer === layer)
@@ -56,7 +73,8 @@ function progressiveLayer (plan, layer, steps) {
     while (nextBranch < branches.length && branches[nextBranch].column <= reached) ordered.push(...branches[nextBranch++].steps)
   }
   // An incomplete input must never silently drop work or reinterpret a cursor.
-  return ordered.length === steps.length ? prioritizeBranches(ordered, plan.layers?.find(row => row.id === layer)?.branchPriority) : steps
+  const spec = plan.layers?.find(row => row.id === layer)
+  return ordered.length === steps.length ? oreApproaches(prioritizeBranches(ordered, spec?.branchPriority), spec?.oreRoute) : steps
 }
 
 function scheduleSteps (plan, layer, steps) {
@@ -71,4 +89,4 @@ function scheduleSteps (plan, layer, steps) {
   return [...byLayer].flatMap(([id, list]) => progressiveLayer(plan, id, list))
 }
 
-module.exports = { scheduleSteps, prioritizeBranches, MAIN_BATCH_STEPS }
+module.exports = { scheduleSteps, prioritizeBranches, oreApproaches, MAIN_BATCH_STEPS }

@@ -349,15 +349,18 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   const commission = commissioningPlan(plan, targetLayer, { request: { resource } })
   for (const step of steps.filter(step => step.layer !== targetLayer && commission.rooms.some(room => room.layer === step.layer) && step.kind === 'storage' && !closed.has(step.id))) { prefixCost += stepCosts.get(step.id).cost; prefixDrops += stepCosts.get(step.id).drops }
   let available = oreUnion.filter(ore => ore.resource === resource && ore.access?.shaftY >= targetY).length
-  const scores = new Map()
+  const scores = new Map(), ends = {}
   if (existingPlan && plan.schedule?.[targetLayer] === 'progressive_v1') for (const ore of oreUnion) {
     const hit = stepById.get(ore.access?.stepId)
     if (ore.resource !== resource || hit?.kind !== 'branch' || hit.layer !== targetLayer || closed.has(hit.id) || deferredSteps.has(hit.id)) continue
     // Count only ore reachable in the evaluated cuts and bounded veins.
     scores.set(hit.segmentId, (scores.get(hit.segmentId) ?? 0) + 1 / (hit.offset + 3))
+    ends[hit.segmentId] = Math.max(ends[hit.segmentId] ?? 0, hit.offset)
   }
   const branchPriority = [...scores.keys()].sort((a, b) => scores.get(b) - scores.get(a))
-  const ordered = require('./mine-schedule').prioritizeBranches(steps, branchPriority)
+  const { prioritizeBranches, oreApproaches } = require('./mine-schedule')
+  const oreRoute = branchPriority.length ? { start: 0, resource, ends } : null
+  const ordered = oreApproaches(prioritizeBranches(steps, branchPriority), oreRoute)
   const targetSteps = ordered.filter(step => step.layer === targetLayer && !closed.has(step.id) && !deferredSteps.has(step.id)), lastLobby = targetSteps.findLastIndex(step => step.kind === 'storage')
   for (const [i, step] of targetSteps.entries()) {
     const cost = stepCosts.get(step.id); prefixCost += cost.cost; prefixDrops += cost.drops; prefixSteps++
@@ -373,7 +376,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   // openLevel: a level in a band of heights asked for (mine-extension.js bandHeights) is dug for the ore of the band itself.
   return { eligible: available > 0 || openDeferredDiamond || openLevel, unknown: 0, hazards: blocked.size, requestedOre: requested.size, availableTargetOre: available, targetCount, targetLayer, meetsTarget, shortfall: Math.max(0, targetCount - available),
     oreCounts: counts, oreUnion: oreUnion.map(({ access, ...ore }) => ore), estimatedDrops, value, costs, totalCost, targetCost, requiredPrefix: { layer: targetLayer, steps: prefixSteps, haulTrips: prefixTrips, haulDistance: prefixHaul }, costModel: 'weighted_work_units_v1', score: 1 / Math.max(1, targetCost),
-    ...(branchPriority.length ? { branchPriority } : {}),
+    ...(branchPriority.length ? { branchPriority, oreRoute } : {}),
     ...(closed.size ? { closedSteps: steps.filter(step => closed.has(step.id)).map(step => step.id) } : {}) }
 }
 
