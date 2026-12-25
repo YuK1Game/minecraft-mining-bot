@@ -144,6 +144,21 @@ test('the surface round the house is lit one torch a step until no cell within r
   assert.match(ctx.logs[0], /地上の湧き潰しの松明を置きました/)
 })
 
+test('an open starter mine order lights the passing route without spending its refill or leaving to patrol', async () => {
+  const request = { early: { mine: { branch: { request: { resource: 'raw_iron', targetHeld: 25 } } } } }
+  const ctx = bot({ torches: 16 })
+  ctx.shared.expeditionStarterOnly = true
+  ctx.hands.approach = async () => assert.fail('a supply trip should not leave the route')
+  assert.equal(await lightSurface(ctx, request, { now: () => 1e6 }), null)
+  ctx.inventory.items[0].count = 17
+  assert.match((await lightSurface(ctx, request, { now: () => 2e6 })).reason, /湧き潰ししています/)
+  const [spot] = Object.keys(ctx.placed)
+  const [x, y, z] = spot.split(',').map(Number), f = ctx.getFeet()
+  assert.ok(Math.hypot(x + 0.5 - f.x, y - f.y, z + 0.5 - f.z) <= 3.5)
+  ctx.inventory.items[0].count = 32
+  assert.equal(await lightSurface(ctx, request, { now: () => 3e6 }), null)
+})
+
 test('torches are kept for the mine, made from carried charcoal and a stick, and nothing happens far from the house', async () => {
   const kept = bot({ torches: KEEP_TORCHES })
   assert.equal(await lightSurface(kept, kept.memory, { now: () => 1e6 }), null)

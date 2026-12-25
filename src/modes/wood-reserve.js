@@ -65,7 +65,10 @@ function another (ctx, { now = Date.now, gather = require('./dragon-supply-gathe
     // A tree: its lowest log on the ground, near enough to walk to from here.
     const ground = ctx.getBlock(foot.x, foot.y - 1, foot.z)
     if (ground?.known !== true || ground.boundingBox !== 'block' || LOG.test(ground.name ?? '')) continue
-    if (Math.hypot(foot.x + 0.5 - feet.x, foot.z + 0.5 - feet.z) > NEXT_M) continue
+    // A nearby crown can be rooted at the bottom of a ravine. Extra
+    // stock should not start an excavation down to another hillside.
+    if (!Number.isFinite(feet.y) || Math.abs(foot.y - feet.y) > 4 ||
+        Math.hypot(foot.x + 0.5 - feet.x, foot.z + 0.5 - feet.z) > NEXT_M) continue
     shared.woodReserve = { trees: run.trees + 1, at: t }
     shared.playerTree = { logs, left: logs.length, misses: 0, progressAt: t, by: 'expedition' }
     ctx.log?.(`プレイヤーモード: 木材の蓄えが原木 ${have} 個分（目安 ${RESERVE} 個）のため、近くの木をもう 1 本伐ります（原木 ${logs.length} 個・${foot.x}, ${foot.y}, ${foot.z}）`)

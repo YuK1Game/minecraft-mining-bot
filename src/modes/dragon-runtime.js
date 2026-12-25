@@ -242,7 +242,7 @@ function createDragonRuntime (ports) {
     if (dim === 'overworld' && ctx.shared.mineArmedEntry === true && !ports.threatened()) await require('./dragon-wear').wearCarried(ctx)
     // While actively fetching or gathering a supply item (or past the early base-building stage),
     // do not let surface side chores (saplings, base lighting, plot-tree starts) preempt the work.
-    const supplyActive = Boolean(shared.mineFetch) ||
+    const supplyActive = Boolean(shared.mineFetch || shared.playerTree || shared.playerScaffoldDebt) ||
       (shared.activeSupply != null && now() - Number(shared.activeSupply.at ?? 0) < ACTIVE_SUPPLY_TTL_MS)
     // Saplings and bone meal by the house, so its wood grows back; before the recovery, which ran for hours while the saplings stayed in the bag (dragon-saplings.js).
     if (dim === 'overworld' && record.stage === 'early' && !inMine && !supplyActive && ctx.shared.mineArmedEntry === true && !ports.threatened()) {

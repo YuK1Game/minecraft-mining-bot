@@ -27,6 +27,7 @@ const TORCH = 'minecraft:torch'
 const ANCHOR_M = 32, NEAR_M = ANCHOR_M + 8, LEVEL_M = 14, HALF = 20, WALK_M = 16, FAR_WALK_M = 30, REACH = 3.5
 const ROUND_M = 20, ROUND_NEAR_M = 8, ROUND_AGAIN_MS = 2 * 60 * 60000
 const KEEP_TORCHES = 4, KEEP_STICKS = 2
+const MINE_RESERVE = 16
 // While the base's expansion is still to come its closing bundle needs BUNDLE_TORCHES: lighting the surface down to
 // four, the bundle asked for logs to make them again and the two took turns for an hour (live 2026-12-02 00:00-00:58
 // JST, torches 35 -> 18, 「log 0/2」).
@@ -83,6 +84,12 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now } = {}) 
 
   // Torches to spare, or one batch made of what is carried.
   const dry = require('./house/expedition-home').starterRoute(shared.expeditionStarterOnly, record?.early?.waterguard)
+  // In transit for an active mine order, light only what can be reached
+  // from the route. A patrol here led from Y95 to Y71 during tree felling
+  // and used up the torches the next descent was waiting for.
+  const order = record?.early?.mine?.branch?.request
+  const passing = dry && order?.resource && order.delivered !== true
+  if (passing && count(inventory, TORCH) <= MINE_RESERVE) return null
   const kept = KEEP_TORCHES + (!dry && bundlePending(record) ? BUNDLE_TORCHES : 0)
   if (count(inventory, TORCH) <= kept) {
     const plan = planTorchRestock(inventory, { target: kept + 4, keepCoal: 0, keepSticks: KEEP_STICKS })
@@ -108,10 +115,12 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now } = {}) 
   const walkable = reach?.size > 0 ? cell => reach.has(cellKey(cell.x, cell.y, cell.z)) : () => true
   const at = ctx.getFeet() ?? feet
   const usable = cell => (state.rested.get(key(cell)) ?? 0) > now() || !walkable(cell) || cell.x === Math.floor(at.x) && cell.z === Math.floor(at.z)
-  const spot = chooseTorchCell(survey.dark, at, { walk: WALK_M, rested: usable }) ?? chooseTorchCell(survey.dark, at, { walk: FAR_WALK_M, rested: cell => (state.rested.get(key(cell)) ?? 0) > now() })
-  if (!spot) return patrol(ctx, state, near, at, now, rest)
+  const spot = passing ? chooseTorchCell(survey.dark, at, { walk: REACH, rested: usable })
+    : chooseTorchCell(survey.dark, at, { walk: WALK_M, rested: usable }) ?? chooseTorchCell(survey.dark, at, { walk: FAR_WALK_M, rested: cell => (state.rested.get(key(cell)) ?? 0) > now() })
+  if (!spot) return passing ? rest(5000) : patrol(ctx, state, near, at, now, rest)
 
   const dist = () => { const f = ctx.getFeet() ?? at; return Math.hypot(spot.x + 0.5 - f.x, spot.y - f.y, spot.z + 0.5 - f.z) }
+  if (passing && dist() > REACH) return null
   const miss = (why, ms = RETRY_MS) => {
     state.rested.set(key(spot), now() + ms)
     if (++state.misses >= MISS_LIMIT) { state.misses = 0; state.nextAt = now() + MISS_MS }

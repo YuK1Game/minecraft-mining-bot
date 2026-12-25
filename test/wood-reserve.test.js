@@ -54,6 +54,12 @@ test('with little wood the next tree in view is begun, nearest first, up to thre
   assert.equal(s.lines.length, MORE_TREES)
 })
 
+test('an optional reserve tree stays on the current hillside instead of following a trunk into a ravine', () => {
+  const s = scene({ trunks: [{ x: 2, z: 1, hang: -11 }, { x: 8, z: 0 }] })
+  assert.equal(another(s.ctx, { gather: s.gather }), true)
+  assert.deepEqual(s.ctx.shared.playerTree.logs[0], { x: 8, y: 65, z: 0 })
+})
+
 test('enough wood carried or banked, the nether, a far trunk, a hanging branch: no other tree', () => {
   const trunks = [{ x: 4, z: -3 }]
   assert.equal(another(scene({ trunks, bag: [{ name: full('oak_log'), count: RESERVE }] }).ctx, { gather: scene({ trunks }).gather }), false)
