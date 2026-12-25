@@ -3,7 +3,7 @@
 const { setImmediate: immediate } = require('node:timers/promises')
 const { surveyMineRegions } = require('./mine-survey-regions')
 const { evaluateMineGeometry, lowerLevels, resourceName, withClosed, DIAMOND_PREFERRED_Y } = require('./mine-plan')
-const { extendMineGeometry, defaultDropEstimate, point, MAX_SHAFT_DEPTH } = require('./mine-geometry')
+const { extendMineGeometry, defaultDropEstimate, point, MAX_SHAFT_DEPTH, EXTENSION_HORIZON } = require('./mine-geometry')
 const { nextLayerId, SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, IRON_BAND } = require('./mine-layers')
 const { mineWorldScope, mineLiveScope, sameWorld } = require('./mine-state')
 const fail = code => { throw Object.assign(new Error(code), { code }) }
@@ -42,7 +42,6 @@ function bandHeights (band, taken, low, high) {
   return out.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b)
 }
 
-const EXTENSION_HORIZON = 52
 function extensionBounds (plan, resource = 'diamond', band = null) {
   const corners = []
   for (const u of [0, plan.site.length - 1]) for (const v of [0, plan.site.width - 1]) corners.push(point(plan, u, 0, v))
@@ -120,7 +119,7 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
     for (const lowerY of lowers) {
       let candidate = extendMineGeometry(plan, { lowerY, ...extension })
       let evaluation = await evaluateMineGeometry(candidate, survey, evaluationOptions)
-      let expected = defaultDropEstimate(plan.site.width, plan.site.length)
+      let expected = defaultDropEstimate(plan.site.width, candidate.layers.at(-1).length ?? plan.site.length)
       for (let adjustment = 0; evaluation.eligible && adjustment < 8; adjustment++) {
         expected = Math.max(expected, evaluation.estimatedDrops[addedLayer])
         let resized

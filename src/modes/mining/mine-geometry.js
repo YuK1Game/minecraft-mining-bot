@@ -11,6 +11,7 @@ const MAX_SHAFT_DEPTH = 191
 // outer corridors are verified live cell-by-cell as the Bot approaches them.
 const MAX_SIDE = 128
 const MAX_STORAGE_PAIRS = 16
+const EXTENSION_HORIZON = 52
 // Main (width 2 x (height 3 + 1 floor)) + branches (width/3 rows x (height 2 + 1 floor) = width) + lobby/veins.
 const defaultDropEstimate = (width, length) => Math.ceil(length * (8 + width) + 320)
 const DIRECTIONS = Object.freeze({ east: { x: 1, z: 0 }, south: { x: 0, z: 1 }, west: { x: -1, z: 0 }, north: { x: 0, z: -1 } })
@@ -106,11 +107,15 @@ function extendMineGeometry (plan, { lowerY, expectedDrops = {}, resources = nul
   if (between ? lowerY <= plan.shaft.bottomY || lowerY >= plan.layers[0].y || plan.layers.some(l => Math.abs(l.y - lowerY) < 6)
     : lowerY > plan.shaft.bottomY - 6) throw Error('MINE_EXTENSION_INVALID')
   const id = nextLayerId(plan)
-  const candidate = createMineGeometry({ scope: plan.scope, ...plan.site, upperY: plan.layers[0].y, lowerY,
+  // Intermediate floors serve observed seams. Keep the site's width and
+  // shaft, and size their new rooms and lines to the forward survey.
+  const length = between ? Math.min(plan.site.length, EXTENSION_HORIZON) : plan.site.length
+  const candidate = createMineGeometry({ scope: plan.scope, ...plan.site, length, upperY: plan.layers[0].y, lowerY,
     expectedDrops: { upper: plan.storage.find(room => room.layer === 'upper')?.estimatedDrops, lower: expectedDrops[id] ?? expectedDrops.lower } })
   if (candidate.layers.length !== 2) throw Error('MINE_EXTENSION_INVALID')
   const rename = value => ({ ...value, ...(value.id ? { id: value.id.replace(/^lower(?=:|$)/, id) } : {}), ...(value.layer ? { layer: id } : {}) })
   const layer = { ...rename(candidate.layers.find(layer => layer.id === 'lower')), ...(resources ? { resources: [...resources] } : {}), ...(stacked ? { stacked: true } : {}) }
+  if (between) layer.length = length
   const room = rename(candidate.storage.find(room => room.layer === 'lower'))
   room.pairs = room.pairs.map(rename)
   const { evaluation, ...previous } = copy(plan)
@@ -239,4 +244,4 @@ function upgradeMineGeometry (plan, { width = MAX_SIDE, length = MAX_SIDE } = {}
   return upgraded
 }
 
-module.exports = { createMineGeometry, extendMineGeometry, upgradeMineGeometry, mineSteps, stepCells, classifyMineCell, isMineTorchTarget, torchSupportOf, floorStepOf, shaftSurfaceLayout, point, local, lineLength, segmentPoint, defaultDropEstimate, DIRECTIONS, MAX_SHAFT_DEPTH, MAX_SIDE, MAX_STORAGE_PAIRS, key }
+module.exports = { createMineGeometry, extendMineGeometry, upgradeMineGeometry, mineSteps, stepCells, classifyMineCell, isMineTorchTarget, torchSupportOf, floorStepOf, shaftSurfaceLayout, point, local, lineLength, segmentPoint, defaultDropEstimate, DIRECTIONS, MAX_SHAFT_DEPTH, MAX_SIDE, EXTENSION_HORIZON, MAX_STORAGE_PAIRS, key }

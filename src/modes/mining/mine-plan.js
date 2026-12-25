@@ -335,7 +335,8 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   const estimatedDrops = Object.fromEntries(layers.map(layer => [layer.id, layerBlocks[layer.id] + layerOres[layer.id] * 4]))
   const depth = Math.min(plan.shaft.topY, shaftTop) - plan.shaft.bottomY + 1, chestBlocks = rooms.reduce((n, storage) => n + storage.pairs.length * 2, 0)
   const source = plan.shaft.approach, access = Math.abs(origin.x - source.x) + Math.abs(origin.z - source.z)
-  const haulTrips = Math.ceil((blocks + veinBlocks * 4) / (64 * 27)), haulDistance = haulTrips * 2 * (depth + access + plan.site.length / 2)
+  const length = plan.layers.find(layer => layer.id === targetLayer).length ?? plan.site.length
+  const haulTrips = Math.ceil((blocks + veinBlocks * 4) / (64 * 27)), haulDistance = haulTrips * 2 * (depth + access + length / 2)
   const costs = { excavationBlocks: blocks, excavationHardness: hardness, floorExcavation: floorCuts, floorPlacements: floor.size,
     ladderPlacements: depth, shaftBackfill: Math.max(0, 3 * depth - layers.length * 2), veinExcavation: veinBlocks, veinHardness, veinBackfill: veinBlocks,
     torchPlacements: torches.size, supportPlacements: supports, caveSealPlacements: caveSeals.size, chestPlacements: chestBlocks, chestPlanks: chestBlocks * 8, haulTrips, haulDistance, surfaceAccessDistance: access }
@@ -370,7 +371,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
     available += oreUnion.filter(ore => ore.resource === resource && ore.access?.stepId === step.id).length
     if (available >= targetCount && i >= lastLobby) break
   }
-  const prefixTrips = Math.max(1, Math.ceil(prefixDrops / (64 * 27))), prefixHaul = prefixTrips * 2 * (plan.shaft.topY - targetY + 1 + access + plan.site.length / 2)
+  const prefixTrips = Math.max(1, Math.ceil(prefixDrops / (64 * 27))), prefixHaul = prefixTrips * 2 * (plan.shaft.topY - targetY + 1 + access + length / 2)
   const targetCost = prefixCost + prefixHaul * 0.05, meetsTarget = available >= targetCount
   // On 128x128 sites, outer Y=-55 diamond branches beyond the 4-chunk view horizon are inspected live during digging.
   // Once entrance, shaft, storage room and opening main are fully received and safe, do not reject Y=-55 merely because

@@ -17,6 +17,22 @@ function fixture () {
   return { ...f, plan, options }
 }
 
+test('an added diamond floor can stop at the surveyed horizon and size its room for that exact corridor', () => {
+  const { plan: seed } = fixture()
+  const plan = createMineGeometry({ scope: seed.scope, anchor: seed.site.anchor, direction: 'south',
+    surfaceY: 64, upperY: 16, lowerY: -55, width: 128, length: 128, progressive: true })
+  const next = extendMineGeometry(plan, { lowerY: -26, between: true })
+  const id = next.layers.at(-1).id
+  const main = next.segments.find(s => s.layer === id && s.kind === 'main')
+  assert.equal(main.to.z - plan.site.anchor.z, 51)
+  assert.equal(next.storage.at(-1).pairs.length, 4)
+  assert.equal(next.storage[1].pairs.length, 8)
+  assert.deepEqual(next.site, plan.site)
+  assert.deepEqual(next.shaft.ladder, plan.shaft.ladder)
+  assert.deepEqual(next.segments.filter(s => s.layer !== id), plan.segments)
+  assert.equal(mineSteps(next, { layer: id }).filter(s => s.kind === 'storage').length, 2)
+})
+
 test('the observed seam keeps priority through its last step, including approaches from earlier plans', () => {
   const { throughSeam } = require('../src/modes/mining/mine-between')
   const steps = [0, 3, 6, 9].map(offset => ({ segmentId: 'left', offset, id: 'left:' + offset }))
