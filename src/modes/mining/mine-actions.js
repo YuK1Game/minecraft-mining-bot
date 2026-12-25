@@ -168,7 +168,7 @@ function createMineActions (ctx) {
       const invBefore = inventory()
       if (pending.retryAfterAudit || !Number.isSafeInteger(before) || before <= 0 ||
         (!old && invBefore && (held(invBefore, name) ?? 0) < before) || !air(block(position))) return false
-      const audit = await ctx.runtime.minePlacementAudit?.(position, { signal: ctx.signal })
+      const audit = await ctx.runtime.minePlacementAudit?.(position, { signal: ctx.signal, after: pending.at })
       const invAfter = inventory()
       if (audit?.target?.serverConfirmed !== true || !same(scope) || state.pendingAction !== pending || !air(block(position)) ||
         (!old && (!invAfter || (held(invAfter, name) ?? 0) < before))) return false
