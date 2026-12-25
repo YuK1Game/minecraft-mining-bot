@@ -526,7 +526,7 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false } = {}) {
       left()
     }
     if ((name === 'cobblestone' || name === 'flint') && ctx.runtime.raw().dimension === 'overworld' &&
-        await uncoverStone(ctx, { findCells, rested, skip, gravel: name === 'flint' })) return
+        await uncoverStone(ctx, { findCells, rested, skip, floor, gravel: name === 'flint' })) return
     if (shallow && !preferSteps && !six.length && await require('./stone-steps').stoneSteps(ctx, { skip, reach, floor })) return
     // Stone in view and no walk to any of it: the dig-and-build way to the nearest place a stone is taken from,
     // before a trip elsewhere. A stone it does not lead to rests like one that was not taken.

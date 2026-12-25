@@ -83,6 +83,20 @@ test('bootstrap ground supply records one bounded request for the starter\'s own
   assert.equal(f.saves.some(save => save.pending?.stepId.startsWith('ground:')), true)
 })
 
+test('a stalled starter stone batch returns with its received stock without pretending the missing stone arrived', async () => {
+  const f = fixture()
+  f.ctx.shared.expeditionStarterOnly = true
+  f.set('cobblestone', 63)
+  f.ctx.now = () => 60000
+  f.state.materialRequest = { name: 'cobblestone', target: 64, active: true, held: 63, heldAt: 1000 }
+  const out = await runWaterguard(f.ctx, { execute: f.execute })
+  assert.equal(out.code, 'WATERGUARD_PARTIAL_BATCH')
+  assert.equal(f.state.materialRequest, undefined)
+  assert.equal(f.have('cobblestone'), 63)
+  assert.equal(f.state.confirmedActions, 0)
+  assert.equal(f.calls.some(c => c[0] === 'acquire'), false)
+})
+
 test('a saved bucket ingredient request cannot bypass the iron-free starter from the production builder entry', async () => {
   const f = fixture()
   f.set('cobblestone', 0)

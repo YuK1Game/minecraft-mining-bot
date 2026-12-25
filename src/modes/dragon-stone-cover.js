@@ -74,14 +74,14 @@ async function walkStoneStand (ctx, target, usableHere, heights, options = {}) {
   return false
 }
 
-async function uncoverStone (ctx, { findCells, rested, skip, gravel = false }) {
+async function uncoverStone (ctx, { findCells, rested, skip, floor = -Infinity, gravel = false }) {
   const { getBlock, getFeet, hands, cancelled } = ctx
   const start = getFeet()
   if (!start || cancelled() || typeof hands.canMine !== 'function' || typeof hands.mine !== 'function') return false
   const shaft = ctx.memory?.early?.mine?.branch?.plan?.shaft
   const reserved = new Set([...(shaft?.columns ?? []), shaft?.ladder?.support, shaft?.approach, shaft?.topLanding]
     .filter(Boolean).map(column => `${Math.floor(column.x)},${Math.floor(column.z)}`))
-  const mayCut = (b, p) => usable(b) && !skip(b, p) && !reserved.has(`${p.x},${p.z}`)
+  const mayCut = (b, p) => p.y >= floor && usable(b) && !skip(b, p) && !reserved.has(`${p.x},${p.z}`)
   function adjacentStone (p) {
     return CARDINAL.map(([dx, dz]) => ({ x: p.x + dx, y: p.y - 1, z: p.z + dz })).filter(face => {
       const stone = getBlock(face.x, face.y, face.z)

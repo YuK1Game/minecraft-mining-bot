@@ -383,6 +383,14 @@ async function runWaterguard (ctx, options = {}) {
     {
       const clock = (ctx.now ?? Date.now)(), heldNow = require('./waterguard-supply').supplyView(ctx)?.have(ask.name) ?? null
       if (heldNow !== null && ask.held !== heldNow) { ask.held = heldNow; ask.heldAt = clock }
+      // The batch is a carrying target. The next placement or craft will
+      // check its own minimum again. Do not travel for the last block.
+      else if (starterOnly && !state.starter.ready && ask.name === 'cobblestone' && heldNow >= Math.max(8, ask.target / 2) &&
+        heldNow < ask.target && clock - ask.heldAt >= 25000 && !ctx.cancelled()) {
+        require('./waterguard-carry').rememberRequest(ctx, state, { ...ask, target: heldNow })
+        delete state.materialRequest
+        return result(working(`手持ちの丸石${heldNow}個で施工を進めます。`, 'WATERGUARD_PARTIAL_BATCH'))
+      }
       else if (heldNow !== null && clock - Number(ask.heldAt ?? clock) >= STALE_REQUEST_MS && !ctx.cancelled()) {
         ctx.log?.(`水守の倉庫: ${ask.name} の依頼（${heldNow}/${ask.target}）は ${Math.round(STALE_REQUEST_MS / 60000)} 分増えていないため取り下げ、手持ちから材料を計画し直します。`)
         delete state.materialRequest
