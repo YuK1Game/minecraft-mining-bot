@@ -17,22 +17,25 @@ const STACKED = ['raw_iron', 'coal'], STACK_REACH = 12
 // in the band, not from the reach under the upper level.
 const validBand = (band, plan) => band == null || Number.isInteger(band.low) && Number.isInteger(band.high) && band.low <= band.high && band.high <= plan.shaft.bottomY - 6
 
-// One refused height: { y, why, at?, name? }. why: the evaluation's stage (shaft_void, storage, construction), the code of a
-// geometry that could not be made (MINE_STORAGE_BUDGET...), 'unknown' or 'no_ore'.
+// One refused height: { y, why, at?, name?, kept? }. why: the evaluation's stage (shaft_void, storage, construction), the
+// code of a geometry that could not be made (MINE_STORAGE_BUDGET...), 'unknown' or 'no_ore'. kept: the block was refused
+// as kept for a left site or the house (isProtected), not for what it is: the solid floors refused at 09:45 JST were
+// told only as 「収納室の床（214, 18, 121 の andesite）」 (live 2026-12-25, mine-kept.js).
 function refusalOf (y, evaluation) {
   const sample = evaluation.unsafe?.blocks?.[0]
   const why = evaluation.unsafe?.stage ?? evaluation.code ?? (evaluation.unknown ? 'unknown' : 'no_ore')
-  return { y, why, ...(sample?.at ? { at: sample.at } : {}), ...(sample?.name ? { name: String(sample.name).replace(/^minecraft:/, '') } : {}) }
+  return { y, why, ...(sample?.at ? { at: sample.at } : {}), ...(sample?.name ? { name: String(sample.name).replace(/^minecraft:/, '') } : {}), ...(sample?.protected ? { kept: true } : {}) }
 }
 
 // A band asked for (mine-iron-band.js) is tried at the heights of the ore received in it first, then at every other height
 // of it, nearest its middle (where the iron is densest) first: the iron lies all through the band, while a cave under the
 // new level's storage room refuses a height whatever ore it holds. Live 2026-12-25 08:44 JST, mine 3ca68b347d83f0d158a9
-// at (212, 123): every height of the received ore was refused (MINE_NO_SAFE_RESOURCE_PLAN), with caves through the upper
-// rooms' footprint at Y13-25 (19-58 air of its 318 cells a height) and none at Y11-12. A refused height costs little (it
-// stops at the stage that refuses it: the 17 heights of a 128-block level under such caves took about 120 thousand of the
-// plan's 6 million work). A band height is a level worth digging without received ore along it (`openLevel`, as the deep
-// diamond level is); the ranking still puts the heights with received ore first.
+// at (212, 123): every height of the received ore was refused (MINE_NO_SAFE_RESOURCE_PLAN); caves ran through the upper
+// rooms' footprint at Y13-25 (19-58 air of its 318 cells a height), and the refusals themselves were the kept box of a
+// left site (mine-kept.js). A refused height costs little (it stops at the stage that refuses it: the 17 heights of a
+// 128-block level took about 120 thousand of the plan's 6 million work). A band height is a level worth digging without
+// received ore along it (`openLevel`, as the deep diamond level is); the ranking still puts the heights with received ore
+// first.
 function bandHeights (band, taken, low, high) {
   const middle = (band.low + band.high) / 2, out = []
   for (let y = Math.max(band.low, low); y <= Math.min(band.high, high); y++) if (!taken.includes(y)) out.push(y)

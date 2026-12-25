@@ -5,7 +5,7 @@
 const { planMine,PLAN_RULES,DIAMOND_PREFERRED_Y }=require('./mine-plan')
 const { planMineExtension,STACKED }=require('./mine-extension')
 const { nearest,reviveSite }=require('./mine-revive')
-const { DIRECTIONS,segmentPoint,lineLength }=require('./mine-geometry')
+const { footprint,protectedByWorkings }=require('./mine-kept')
 const {selectedLayer,DEEP_RESOURCES}=require('./mine-layers')
 const state=require('./mine-state')
 const { at,air,solid,count,scope,live,received,save,blocked,stopped,results }=require('./mine-common')
@@ -31,14 +31,6 @@ const raw=ctx=>ctx.runtime.mineState?.()??ctx.runtime.raw()
 const memory=ctx=>{ctx.memory.early??={};return ctx.memory.early.mine??={}}
 const revisionOf=ctx=>{const world=ctx.runtime.host?.()?.world;return typeof world?.revision==='function'?world.revision():world?.revision??null}
 
-function footprint(plan){
-  const f=DIRECTIONS[plan.site.direction],r={x:-f.z,z:f.x},corners=[]
-  for(const u of[0,plan.site.length-1])for(const v of[0,plan.site.width-1])corners.push({x:plan.site.anchor.x+f.x*u+r.x*v,z:plan.site.anchor.z+f.z*u+r.z*v})
-  corners.push(...plan.shaft.columns,plan.shaft.ladder.support)
-  const margin=Math.min(3,plan.vein?.radius??3)+1
-  return {min:{x:Math.min(...corners.map(p=>p.x))-margin,y:plan.shaft.bottomY-3,z:Math.min(...corners.map(p=>p.z))-margin},max:{x:Math.max(...corners.map(p=>p.x))+margin,y:plan.shaft.topY+2,z:Math.max(...corners.map(p=>p.z))+margin}}
-}
-
 function compactSite(branch){
   const {evaluation,...geometry}=branch.plan
   return {version:1,plan:structuredClone(geometry),bounds:footprint(geometry),shaft:structuredClone(branch.shaft),storage:structuredClone(branch.storage??{pairs:{}}),
@@ -46,35 +38,11 @@ function compactSite(branch){
     exhausted:branch.request?.resource??null,...(typeof branch.retiring==='string'?{retireReason:branch.retiring}:{}),...(branch.stackTried?{stackTried:true}:{}),...(branch.deepTried?{deepTried:true}:{}),...(branch.extensionDeferredScope?{extensionDeferredScope:branch.extensionDeferredScope}:{}),...(branch.entryShut?{entryShut:structuredClone(branch.entryShut)}:{}),...(branch.entryRetried?{entryRetried:true}:{})}
 }
 
+// The whole box of every left site, from its planned bottom to over its surface. No plan keeps off it since 2026-12-25
+// (what a left site keeps is what it dug: mine-kept.js protectedByWorkings).
 function protectedBySites(sites,world){
   const bounds=sites.filter(site=>state.sameWorld(site.plan?.scope,world)).map(site=>site.bounds??footprint(site.plan))
   return p=>bounds.some(b=>p.x>=b.min.x && p.x<=b.max.x && p.y>=b.min.y && p.y<=b.max.y && p.z>=b.min.z && p.z<=b.max.z)
-}
-
-// A new site is kept off what a retired one dug: each corridor and room with the cells round it, and its shaft with its
-// entrance from the bottom to the surface. Rock between the corridors and the surface above them are free (user
-// 2026-12-02 22:57 JST, 「両方ゆるめる」): the whole 128-block box up to the surface was kept, and every centre near the
-// home answered MINE_NO_SAFE_RESOURCE_PLAN at its entrance (live 2026-12-02 22:16-22:33 JST, five centres, samples
-// protected:true at (15349,80,11546), (15349,83,11602), (15222,76,11577)). Air a retired corridor left is still refused
-// where it is received (the shaft and the construction stand in rock only).
-const WORKING_MARGIN=1,SHAFT_MARGIN=3
-function workingBoxes(site){
-  const plan=site.plan
-  if(!Array.isArray(plan?.segments) || !plan.segments.length || !plan.shaft?.columns?.length)return [site.bounds??footprint(plan)]
-  const boxes=[]
-  for(const segment of plan.segments){
-    const corners=[0,lineLength(segment)-1].flatMap(i=>[0,segment.width-1].map(w=>segmentPoint(segment,i,w,0)))
-    boxes.push({min:{x:Math.min(...corners.map(p=>p.x))-WORKING_MARGIN,y:segment.from.y-1-WORKING_MARGIN,z:Math.min(...corners.map(p=>p.z))-WORKING_MARGIN},
-      max:{x:Math.max(...corners.map(p=>p.x))+WORKING_MARGIN,y:segment.from.y+segment.height+WORKING_MARGIN,z:Math.max(...corners.map(p=>p.z))+WORKING_MARGIN}})
-  }
-  const shaft=plan.shaft,columns=[...shaft.columns,shaft.ladder?.support,shaft.approach,shaft.topLanding,shaft.entryTorch?.position??shaft.entryTorch].filter(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.z)).map(p=>({x:Math.floor(p.x),z:Math.floor(p.z)}))
-  boxes.push({min:{x:Math.min(...columns.map(p=>p.x))-SHAFT_MARGIN,y:shaft.bottomY-3,z:Math.min(...columns.map(p=>p.z))-SHAFT_MARGIN},
-    max:{x:Math.max(...columns.map(p=>p.x))+SHAFT_MARGIN,y:shaft.topY+2,z:Math.max(...columns.map(p=>p.z))+SHAFT_MARGIN}})
-  return boxes
-}
-function protectedByWorkings(sites,world){
-  const boxes=sites.filter(site=>state.sameWorld(site.plan?.scope,world)).flatMap(workingBoxes)
-  return p=>boxes.some(b=>p.x>=b.min.x && p.x<=b.max.x && p.y>=b.min.y && p.y<=b.max.y && p.z>=b.min.z && p.z<=b.max.z)
 }
 
 function originAt(ctx,index,sites,origin=null){
@@ -344,7 +312,8 @@ async function ensureMineLayer(ctx,branch,{resource,targetHeld=1,stack=false}={}
     if(search.status==='observing' || search.cells?.length)return observeExtension(ctx,branch,search)
     return blocked(search.code,'現在の縦坑と上層を保持し、下層の安全な延伸範囲の受信を待ちます。')
   }
-  const mine=memory(ctx),isProtected=protectedBySites(mine.sites??[],previous.scope)
+  // A lower level keeps off what the left sites dug, as a new site does (mine-kept.js).
+  const mine=memory(ctx),isProtected=protectedByWorkings(mine.sites??[],previous.scope)
   const planned=await planMineExtension({world,getState:()=>raw(ctx),plan:previous,origin:ctx.getFeet(),resource,targetCount:Math.max(1,targetHeld-count(ctx,resource)),
     ownedFills:[...(branch.supportFills??[]),...(branch.temporarySeals??[])],isProtected},{signal:ctx.signal})
   if(!live(ctx,before))return stopped()

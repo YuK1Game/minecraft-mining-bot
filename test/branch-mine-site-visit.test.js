@@ -182,7 +182,8 @@ test('a retired site keeps its corridors and shaft, not the surface over its box
   const { protectedByWorkings, protectedBySites } = require('../src/modes/mining/mine-sites')
   const scope = { profile: 'p', realmId: 'r', dimension: 'overworld' }
   const plan = createMineGeometry({ scope, anchor: { x: 0, z: 0 }, direction: 'south', surfaceY: 80, upperY: 32, width: 64, length: 64 })
-  const sites = [{ plan, bounds: require('../src/modes/mining/mine-sites').footprint(plan) }]
+  // A site that reached its level and dug three steps of it (what it dug: mine-kept.js).
+  const sites = [{ plan, bounds: require('../src/modes/mining/mine-sites').footprint(plan), shaft: { depth: plan.shaft.bottomY, landings: { upper: true }, entry: true }, progress: { upper: { cursor: 3, confirmedSteps: 3 } } }]
   const kept = protectedByWorkings(sites, scope), box = protectedBySites(sites, scope)
   const middle = { x: -20, y: 80, z: 40 }
   assert.equal(box(middle), true, 'the old rule kept the surface')
