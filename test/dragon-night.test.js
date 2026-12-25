@@ -219,7 +219,28 @@ test("a refusal (monsters near) ends the wait for the morning at once, and the l
   assert.equal((await f.step()).reason, '夜のため、本拠点の中で朝を待ちます。')
   assert.ok(f.now() - start < 1000, 'no 12 s wait after a refusal')
   assert.equal(f.woken, 1)
-  assert.deepEqual(f.logs, ['プレイヤーモード: 本拠点のベッドを使いましたが、朝になりません（サーバーの返事: 近くに敵がいる（tile.bed.notSafe））。家の中で朝を待ちます'])
+  assert.deepEqual(f.logs, ['プレイヤーモード: 本拠点のベッドを使いましたが、朝になりません（サーバーの返事: 近くに敵がいる（tile.bed.notSafe）・ベッドの近くに受信した敵はいない）。家の中で朝を待ちます'])
+})
+
+// Live 2026-12-25 08:55-09:05, 10:14 and 11:53-12:04 JST: the bed was refused for monsters up to 19 times a night, and
+// nothing said where they were.
+test('a refusal for monsters names the received monsters within the game’s reach of the bed, nearest first', async () => {
+  const f = scene({ skips: false, answer: f => say(f, 'text', { type: 'translation', needs_translation: true, message: '§f%tile.bed.notSafe', parameters: [] }) })
+  const bed = bedOf(origin), at = (dx, dy, dz) => ({ x: bed.x + dx + 0.5, y: bed.y + dy, z: bed.z + dz + 0.5 })
+  f.ctx.runtime = { hostiles: () => [
+    { entityType: 'minecraft:skeleton', alive: true, position: at(-7, -5, 2) },
+    { entityType: 'minecraft:zombie', alive: true, position: at(3, 0, -2) },
+    { entityType: 'minecraft:creeper', alive: true, position: at(12, 0, 0) },
+    { entityType: 'minecraft:spider', alive: true, position: at(0, 9, 0) },
+    { entityType: 'minecraft:zombie', alive: false, position: at(1, 0, 1) }
+  ] }
+  await f.step()
+  assert.equal(f.logs.at(-1), `プレイヤーモード: 本拠点のベッドを使いましたが、朝になりません（サーバーの返事: 近くに敵がいる（tile.bed.notSafe）・ベッドの近くの敵: zombie (${bed.x + 3}, ${bed.y}, ${bed.z - 2})・skeleton (${bed.x - 7}, ${bed.y - 5}, ${bed.z + 2})）。家の中で朝を待ちます`)
+  // Another refusal says nothing of the monsters.
+  const g = scene({ skips: false, answer: g => say(g, 'text', { type: 'translation', needs_translation: true, message: '%tile.bed.noSleep', parameters: [] }) })
+  g.ctx.runtime = f.ctx.runtime
+  await g.step()
+  assert.equal(g.logs.at(-1), 'プレイヤーモード: 本拠点のベッドを使いましたが、朝になりません（サーバーの返事: まだ眠れる時刻ではない（tile.bed.noSleep））。家の中で朝を待ちます')
 })
 
 test('with no answer at all the log says so', async () => {
