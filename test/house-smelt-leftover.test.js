@@ -130,6 +130,27 @@ test('matching input already in the furnace is not deposited twice or required i
   }
 })
 
+test('three raw chops use one remaining plank and one matching refill, never the entire offered fuel stack', async () => {
+  const items = [{ name: 'minecraft:porkchop', count: 3, slot: 0 }, { name: 'minecraft:oak_planks', count: 4, slot: 1 }]
+  const furnace = [none(), { name: 'minecraft:oak_planks', count: 1 }, none()]
+  const { ports, transfers } = bench({ items, furnace })
+  assert.equal(await ports.smelt(at, 'minecraft:porkchop', 3, 'minecraft:oak_planks', 2, 'minecraft:cooked_porkchop'), 3)
+  assert.deepEqual(transfers, [{ index: 0, count: 3 }, { index: 1, count: 1 }])
+  assert.equal(count(items, 'minecraft:oak_planks'), 3)
+})
+
+test('a burning furnace with less than one recipe left gets fresh fuel only within its material limit', async () => {
+  for (const spare of [0, 1]) {
+    const items = [{ name: 'minecraft:mutton', count: 1, slot: 0 }, { name: 'minecraft:oak_planks', count: 4, slot: 1 }]
+    const furnace = [none(), none(), none()]
+    furnace.lit = true
+    const { ports, transfers } = bench({ items, furnace, burnTicks: 28 })
+    await ports.smelt(at, 'minecraft:mutton', 1, 'minecraft:oak_planks', 1, 'minecraft:cooked_mutton',
+      { materialLimits: { 'minecraft:mutton': 1, 'minecraft:oak_planks': spare } })
+    assert.equal(transfers.filter(t => t.index === 1).length, spare)
+  }
+})
+
 test('a received burning-fuel duration is used even when the fuel slot is empty', async () => {
   const items = [{ name: 'minecraft:beef', count: 1, slot: 0 }, { name: 'minecraft:coal', count: 1, slot: 1 }]
   const furnace = [none(), none(), none()]; furnace.lit = true

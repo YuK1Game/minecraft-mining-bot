@@ -1,5 +1,21 @@
 'use strict'
 
+const { fuelYield } = require('./house-furnace-visit')
+
+// The last plank may run out after one chop in a three-chop load. Budget
+// only the additional fuel for the received input, never replace a different
+// fuel or treat heat as output. A recipe takes 200 server ticks.
+function fuelShortfall (view, fuel, maximum) {
+  const at = index => view?.slots?.find(row => row.slot === index)
+  const input = at(0), queued = at(1), ticks = view?.progress?.burnTicksRemaining
+  if (!input?.count || !queued || queued.count > 0 && queued.name !== fuel) return 0
+  const unit = fuelYield(fuel) * 200
+  if (!unit || !Number.isSafeInteger(ticks) || ticks < 0) return queued.count || ticks > 0 ? 0 : maximum
+  const cooked = view.progress.cookTicks
+  const partial = Number.isInteger(cooked) && cooked > 0 && cooked < 200 ? cooked : 0
+  return Math.max(0, Math.min(maximum, Math.ceil((input.count * 200 - partial - ticks) / unit) - queued.count))
+}
+
 // Reconcile the received furnace before asking for more supplies. An interrupted
 // cook can leave any of its three slots occupied, or fuel already burning. The
 // inventory increase is the result; putting an item in is not a finished cook.
@@ -117,9 +133,9 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
       if (!burning() && !fuel) return
       if (insert > 0 && !other && ready()) await furnace.putInput(carried.slot, insert)
       if (!ready()) return
-      if (!burning()) {
+      if (!request.heatOnly && request.fuel) {
         const supply = stack(request.fuel)
-        const fuelCount = Math.min(request.fuelCount, supply?.count ?? 0, limit(request.fuel))
+        const fuelCount = fuelShortfall(snapshot(), request.fuel, Math.min(request.fuelCount, supply?.count ?? 0, limit(request.fuel)))
         if (supply && fuelCount > 0) await furnace.putFuel(supply.slot, fuelCount)
       }
       if (!ready()) return
