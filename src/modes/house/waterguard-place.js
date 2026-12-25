@@ -59,7 +59,10 @@ function useVisible (action, at, feet, getBlock) {
 function renewableWaterSource (getBlock, at) {
   if (!source(read(getBlock, at)) || !plainAir(read(getBlock, { ...at, y: at.y + 1 }))) return false
   const below = read(getBlock, { ...at, y: at.y - 1 })
-  if (below?.known !== true || below.boundingBox !== 'block' || !Array.isArray(below.extra) || below.extra.length || /water|lava|slab|stairs|wall|fence/.test(below.name ?? '')) return false
+  // A source refills on a solid block or on another source (the game's rule). Without the second, the surface of the
+  // sea and of a river 15 deep, the only water near the hill base, was never a source (live 2026-12-25 JST).
+  const floor = below?.known === true && below.boundingBox === 'block' && Array.isArray(below.extra) && !below.extra.length && !/water|lava|slab|stairs|wall|fence/.test(below.name ?? '')
+  if (!floor && !source(below)) return false
   return [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => source(read(getBlock, { x: at.x + dx, y: at.y, z: at.z + dz }))).length >= 2
 }
 
@@ -147,13 +150,12 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     // Water farther off than the terrain round the Bot is received is travelled to first; the stands are looked for there.
     // A nearby received pool (e.g. 24-25 m west of the outer door) is approached directly so long-travel (arriveM 20 m)
     // does not leave the Bot on a ledge 16 m short and stack scaffold dirt on the plot (live 2026-12-03 18:45-19:05 JST).
-    if (visibility === 'refill' && typeof ctx.travelTo === 'function') {
-      const here = getFeet(), knownSource = read(getBlock, position)?.known === true
-      if (here && (!knownSource || Math.hypot(position.x + 0.5 - here.x, position.z + 0.5 - here.z) > WATER_TRIP_M)) {
-        ctx.log?.(`水守の倉庫: 補水する水場 (${position.x}, ${position.y}, ${position.z}) へ向かいます`)
-        try { await ctx.travelTo({ destination: { x: position.x, z: position.z } }, { aborted: cancelled }) } catch (error) { lastWhy = String(error?.message ?? error).slice(0, 120) }
-        if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
-      }
+    // Water far under a hill, and the way back up from it, are travelled to that height (waterguard-water-trip.js).
+    const trip = typeof ctx.travelTo === 'function' ? require('./waterguard-water-trip').bucketTrip({ action: visibility, here: getFeet(), position, known: read(getBlock, position)?.known === true, origin }) : null
+    if (trip) {
+      ctx.log?.(trip.line)
+      try { await ctx.travelTo({ destination: trip.destination }, { aborted: cancelled }) } catch (error) { lastWhy = String(error?.message ?? error).slice(0, 120) }
+      if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
     }
     // Waterlogging a non-upper-slab block (such as a roof lower_slab) directly under the Bot's own feet turns the
     // supporting floor waterlogged at once, stranding the Bot with 「The starting footprint has no known safe support」
