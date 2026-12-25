@@ -24,6 +24,38 @@ function fullSize (t) {
 
 const needs = w => supplyNeeds(w.plan, 'lower', { inventory: w.inv, getBlock: p => w.getBlock(p.x, p.y, p.z), built: builtWork(w.branch), branch: w.branch })
 
+test('the supply pair at the far end of a large room is built without five unused cargo pairs', async t => {
+  const w = fullSize(t)
+  for (let n = 0; n < 24 && !w.branch.lobbyReady?.lower; n++) await requestMine(w.ctx, { resource: 'diamond', targetHeld: 1 })
+  const room = w.plan.storage.find(r => r.layer === 'lower')
+  const order = () => commissioningPlan(w.plan, 'lower', { branch: w.branch })
+  assert.equal(order().limit, 2)
+  w.give('rotten_flesh', 3)
+  const deposit = () => depositMine(w.ctx, w.branch, 'lower', constructionKeep(w.ctx, w.branch, 'lower', { waterguard: false }),
+    { freeSlots: 2, drain: true, select: inv => inv.items.filter(i => i.name === 'minecraft:rotten_flesh' && i.count > 0) })
+  const out = await deposit()
+  assert.equal(out.code, 'MINE_STORAGE_EXPANSION_REQUIRED', JSON.stringify(out))
+  assert.equal(out.remaining.pairs, 3)
+  w.branch.storage = JSON.parse(JSON.stringify(w.branch.storage))
+  assert.deepEqual(order().pairIds, ['lower:cargo-0', 'lower:cargo-1', 'lower:supply'])
+  assert.equal(needs(w).chest, 2)
+  // Older requests addressed the last pair by its 1-based position.
+  delete w.branch.storage.supplyTargets
+  w.branch.storage.targets = { lower: room.pairs.length }
+  assert.equal(needs(w).chest, 2)
+  w.give('chest', 2)
+  assert.equal((await deposit()).code, 'MINE_CAPACITY_FREED')
+  assert.equal(w.places.filter(p => p.name === 'minecraft:chest').length, 6)
+  assert.equal(needs(w).chest, 0)
+  assert.ok(w.boxes.get('lower:supply').some(s => s.name === 'minecraft:rotten_flesh' && s.count === 3))
+  for (const pair of room.pairs.slice(0, 2)) for (const slot of w.boxes.get(pair.id)) Object.assign(slot, { known: true, name: 'minecraft:cobblestone', count: 64 })
+  w.give('raw_iron', 3)
+  const full = await depositMine(w.ctx, w.branch, 'lower', constructionKeep(w.ctx, w.branch, 'lower', { waterguard: false }))
+  assert.equal(full.code, 'MINE_STORAGE_EXPANSION_REQUIRED')
+  assert.deepEqual(order().pairIds, ['lower:cargo-0', 'lower:cargo-1', 'lower:cargo-2', 'lower:supply'])
+  assert.equal(needs(w).chest, 2)
+})
+
 test('a 128x128 diamond request prepares and reserves four chests, builds only its two received pairs, then expands full cargo by one pair', async t => {
   const w = fullSize(t), gathers = []
   w.ctx.supplies.acquire = async (...args) => { gathers.push(args); return { done: false } }

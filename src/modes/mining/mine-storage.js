@@ -137,13 +137,18 @@ function createMineStorage (ctx, actions) {
     const remaining = stacks() ?? []
     const next = room.pairs.findIndex(pair => !installed(pair) && remaining.some(item => capacity ? (pair.purpose === 'cargo') === isCargo(item) : pair.purpose === 'cargo'))
     if (next >= 0) {
-      const targets = registry().targets ??= {}, previous = targets[room.layer]
-      targets[room.layer] = Math.max(Number(previous) || 0, next + 1)
+      const state = registry(), targets = state.targets ??= {}, previous = targets[room.layer]
+      const supply = state.supplyTargets ??= {}, previousSupply = supply[room.layer]
+      const oldSupply = room.pairs[Number(previous) - 1]?.purpose === 'supply'
+      if (oldSupply || room.pairs[next].purpose === 'supply') supply[room.layer] = true
+      if (room.pairs[next].purpose !== 'supply') targets[room.layer] = Math.max(oldSupply ? 0 : Number(previous) || 0, next + 1)
       if (!await actions.save()) {
         if (previous === undefined) delete targets[room.layer]; else targets[room.layer] = previous
+        if (previousSupply === undefined) delete supply[room.layer]; else supply[room.layer] = previousSupply
         return finish(wait('MINE_CHECKPOINT_FAILED', 'owner_released'))
       }
-      return finish(wait('MINE_STORAGE_EXPANSION_REQUIRED', 'now', { progress: { confirmedTransferred: transferred }, remaining: { layer: room.layer, pairs: targets[room.layer] } }))
+      const { limit } = commissioningPlan(plan, room.layer, { branch: ctx.memory.early.mine.branch })
+      return finish(wait('MINE_STORAGE_EXPANSION_REQUIRED', 'now', { progress: { confirmedTransferred: transferred }, remaining: { layer: room.layer, pairs: limit } }))
     }
     return finish(wait('MINE_STORAGE_FULL', 'container_update', { progress: { confirmedTransferred: transferred }, remaining: { items: remaining.reduce((sum, s) => sum + s.count, 0) } }))
   }
