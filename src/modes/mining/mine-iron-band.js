@@ -18,7 +18,7 @@
 // for the hour.
 const { planMineExtension } = require('./mine-extension')
 const { selectedLayer, supportsResource, MAX_LAYERS, IRON_BAND } = require('./mine-layers')
-const { protectedBySites } = require('./mine-sites')
+const { protectedByWorkings } = require('./mine-kept')
 const state = require('./mine-state')
 const { count, scope, live, save, blocked, stopped, at } = require('./mine-common')
 const { kitNeed } = require('../house/kit-iron')
@@ -45,7 +45,7 @@ const raw = ctx => ctx.runtime.mineState?.() ?? ctx.runtime.raw()
 // 08:44:27 JST the second try planned with the band's terrain received and refused it (MINE_NO_SAFE_RESOURCE_PLAN) with
 // nothing to tell which part of the level refused it.
 const WHY = { shaft_void: '縦坑の通り道に空洞', storage: '収納室の床', construction: '掘る所かその脇に避けるブロック', no_ore: '受信した範囲に鉄がない', unknown: '未受信の地形', MINE_STORAGE_BUDGET: '収納の見積もり', MINE_STORAGE_CAPACITY_EXCEEDED: '収納の容量', MINE_STORAGE_ROOM_TOO_LARGE: '収納室の大きさ' }
-const refusalSaid = refusal => `Y${refusal.y} は${WHY[refusal.why] ?? refusal.why}${refusal.at ? `（${String(refusal.at).split(',').join(', ')} の ${refusal.name ?? '?'}）` : ''}`
+const refusalSaid = refusal => `Y${refusal.y} は${WHY[refusal.why] ?? refusal.why}${refusal.kept ? 'が保護範囲' : ''}${refusal.at ? `（${String(refusal.at).split(',').join(', ')} の ${refusal.name ?? '?'}）` : ''}`
 const inBand = y => y >= IRON_BAND.low && y <= IRON_BAND.high
 
 // The iron still to come: the request's, or what the diamond kit still lacks when that is more (house/kit-iron.js). The
@@ -102,7 +102,7 @@ async function planBand (ctx, branch, request, before) {
   for (;;) {
     tries++
     const planned = await planMineExtension({ world, getState: () => raw(ctx), plan: previous, origin: ctx.getFeet(), resource: request.resource, targetCount: need, band: IRON_BAND,
-      ownedFills: [...(branch.supportFills ?? []), ...(branch.temporarySeals ?? [])], isProtected: protectedBySites(mine.sites ?? [], previous.scope) }, { signal: ctx.signal })
+      ownedFills: [...(branch.supportFills ?? []), ...(branch.temporarySeals ?? [])], isProtected: protectedByWorkings(mine.sites ?? [], previous.scope) }, { signal: ctx.signal })
     if (gone()) return { gone: true }
     if (planned.status !== 'observing' || tries >= MAX_PLANS || clock() - started >= TRY_MS) return { planned, tries, asked }
     const cells = bandCells(planned, previous.shaft?.approach)

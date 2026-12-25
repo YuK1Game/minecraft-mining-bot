@@ -10,6 +10,8 @@ const { createMineGeometry, mineSteps, stepCells, point } = require('../src/mode
 const { mineWorldScope, createMineState } = require('../src/modes/mining/mine-state')
 const { layerOf, IRON_BAND } = require('../src/modes/mining/mine-layers')
 const { addIronBand, bandWanted, bandCells, RETRY_MS, OBSERVE_RETRY_MS } = require('../src/modes/mining/mine-iron-band')
+const { footprint, protectedByWorkings } = require('../src/modes/mining/mine-kept')
+const { protectedBySites } = require('../src/modes/mining/mine-sites')
 
 // A constructed single level at Y48 under a surface at Y64 (the test world's stone ends at Y63).
 function upper48 (f) {
@@ -159,8 +161,8 @@ test('a band level the received terrain refuses says for each height why, and ke
   assert.equal(lines.filter(line => line.includes('（MINE_NO_SAFE_RESOURCE_PLAN）。' + said)).length, 1, lines.join('\n'))
 })
 
-// Live 2026-12-25 08:44 JST under the mine at (212, 123): caves ran through the upper rooms' footprint at Y13-25, none at
-// Y11-12; every height of the received ore was refused.
+// Under the mine at (212, 123) caves ran through the upper rooms' footprint at Y13-25, none at Y11-12 (read 2026-12-25
+// 09:03 JST); a cave under the storage room refuses a height whatever ore it holds.
 test('a cave under the band level\'s storage room at the heights of the received ore: another height of the band is planned, without ore along it', async () => {
   const f = plannerWorld(), plan = upper48(f)
   ores(f, plan, 17)
@@ -173,6 +175,37 @@ test('a cave under the band level\'s storage room at the heights of the received
   assert.ok(added.y < 14 || added.y > 21, `level ${added.y}: its storage room stands on rock`)
   assert.ok(added.y >= IRON_BAND.low && added.y <= IRON_BAND.high)
   assert.deepEqual(out.diagnostics.refusals.slice(0, 2).map(r => [r.y, r.why]), [[16, 'storage'], [17, 'storage']])
+})
+
+// Live 2026-12-25 08:44 and 09:45 JST under the mine at (212, 123): every height of the band refused, the storage rooms'
+// solid floors (「Y19 は収納室の床（214, 18, 121 の andesite）」) inside the box of a site left at nightfall with nothing
+// dug, 8356c3a2c69617e610dd (planned bottom Y16).
+test('a site left with nothing dug over the band does not keep the band level off; a level it opened does', async () => {
+  const f = plannerWorld(), plan = upper48(f)
+  ores(f, plan, 17)
+  const scope = mineWorldScope(f.current)
+  // Its 128-block box over the whole band under the mine in hand, its own shaft 40 blocks off.
+  const other = createMineGeometry({ scope, anchor: { x: -40, z: -4 }, direction: 'east', width: 24, length: 60, surfaceY: 64, upperY: 16 })
+  const left = { version: 1, plan: other, bounds: footprint(other), shaft: { depth: other.shaft.topY, landings: {} }, storage: { pairs: {} },
+    progress: { upper: { cursor: 0, confirmedSteps: 0, status: 'planned' } }, retireReason: 'MINE_ENTRANCE_STALLED' }
+  const old = await planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 8, band: IRON_BAND, isProtected: protectedBySites([left], scope) })
+  assert.equal(old.code, 'MINE_NO_SAFE_RESOURCE_PLAN', 'the whole box refused it until 2026-12-25')
+  assert.equal(old.diagnostics.refusals[0].why, 'storage')
+  assert.equal(old.diagnostics.refusals[0].kept, true, 'refused as kept, not for what it is')
+  const { ctx, branch, lines } = mineCtx(f, plan)
+  ctx.memory.early.mine.sites = [left]
+  assert.equal(await addIronBand(ctx, branch, IRON), null)
+  assert.equal(branch.plan.layers.length, 2, lines.join('\n'))
+  const added = branch.plan.layers[1]
+  assert.ok(added.y >= 16 && added.y <= 18, `level ${added.y}: by the ore at Y17`)
+  // The same site with its level reached keeps its corridors: the band level is planned clear of them, or not at all.
+  const opened = { ...left, shaft: { depth: 16, dugDepth: 16, entry: true, landings: { upper: true } }, progress: { upper: { cursor: 4, confirmedSteps: 4, status: 'building' } } }
+  const kept = protectedByWorkings([opened], scope)
+  const clear = await planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 8, band: IRON_BAND, isProtected: kept })
+  if (clear.status === 'planned') {
+    const level = clear.plan.layers.at(-1)
+    for (const step of mineSteps(clear.plan, { layer: level.id }).slice(0, 12)) for (const p of stepCells(clear.plan, step).clear) assert.equal(kept(p), false, JSON.stringify(p))
+  } else assert.ok(clear.diagnostics.refusals.length > 0, JSON.stringify(clear))
 })
 
 test('an added band level that cannot be saved is taken back', async () => {
