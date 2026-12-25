@@ -12,27 +12,7 @@ const { layerOf, IRON_BAND } = require('../src/modes/mining/mine-layers')
 const { addIronBand, bandWanted, bandCells, RETRY_MS, OBSERVE_RETRY_MS } = require('../src/modes/mining/mine-iron-band')
 const { footprint, protectedByWorkings } = require('../src/modes/mining/mine-kept')
 const { protectedBySites } = require('../src/modes/mining/mine-sites')
-
-// A constructed single level at Y48 under a surface at Y64 (the test world's stone ends at Y63).
-function upper48 (f) {
-  const plan = createMineGeometry({ scope: mineWorldScope(f.current), anchor: { x: 0, z: 0 }, width: 16, length: 16, surfaceY: 64, upperY: 48 })
-  for (const step of mineSteps(plan)) {
-    const cells = stepCells(plan, step)
-    for (const p of cells.clear) f.put(p, 'air')
-    for (const { position } of cells.floor) f.put(position, 'cobblestone_slab')
-    for (const { position } of cells.torch) f.put(position, 'torch')
-  }
-  for (const room of plan.storage) for (const pair of room.pairs) for (const p of pair.positions) f.put(p, 'chest')
-  for (let y = 48; y <= 64; y++) for (const [i, column] of plan.shaft.columns.entries()) f.put({ ...column, y }, i === 0 ? 'ladder' : 'cobblestone')
-  for (const landing of plan.shaft.landings) {
-    for (const p of landing.clear) f.put(p, 'air')
-    for (const { position } of landing.floor) f.put(position, 'cobblestone_slab')
-  }
-  f.put({ ...plan.shaft.columns[3], y: 48 }, 'torch')
-  f.put(plan.shaft.entryTorch.position, 'torch')
-  return plan
-}
-const ores = (f, plan, y) => { for (let u = 8; u <= 12; u++) for (let v = 6; v <= 9; v++) f.put(point(plan, u, y, v), 'iron_ore') }
+const { upper48, ores } = require('./helpers/branch-mine-upper-level')
 
 function mineCtx (f, plan, { items = [], feet = plan.shaft.approach, now = () => 0, saveMine = async () => true, observe = null } = {}) {
   const upper = createMineState(plan, { layer: 'upper' })
@@ -344,4 +324,31 @@ test('the cells asked for put the plan\'s own cells first, then the sections nea
   assert.deepEqual(bandCells({}, approach), [])
   const many = bandCells({ needsObservation: Array.from({ length: 80 }, (_, i) => ({ x: i, y: 1, z: 0, unknown: 1 })) }, approach)
   assert.equal(many.length, 48)
+})
+
+// Live 2026-12-25 10:46 JST: every band height was refused for one column of the main, 23 blocks east of the shaft,
+// 「Y19 は掘る所かその脇に避けるブロック（236, 19, 123 の tuff_bricks）」: the west wall of a trial chamber (a vault, copper
+// bulbs and tuff bricks behind it, read on the PC at 10:53). The band level's main ends before such a wall (mine-cut.js).
+test('a structure wall across the main at every band height ends the band level\'s main before it; in its first blocks it refuses the band', async () => {
+  const across = (f, x) => { for (let y = IRON_BAND.low - 4; y <= IRON_BAND.high + 6; y++) for (const z of [7, 8]) f.put({ x, y, z }, 'tuff_bricks') }
+  const f = plannerWorld(), plan = upper48(f)
+  ores(f, plan, 17)
+  // The band level's main runs x 6-15 at z 7-8 as the level above (steps at x 6, 9, 12, 15): x 13 is in its third step.
+  across(f, 13)
+  const { ctx, branch, lines } = mineCtx(f, plan)
+  assert.equal(await addIronBand(ctx, branch, IRON), null)
+  assert.equal(branch.plan.layers.length, 2, lines.join('\n'))
+  const added = branch.plan.layers[1], id = added.id
+  const beyond = [`${id}:main:6`, `${id}:main:9`, ...['left', 'right'].flatMap(side => [0, 3, 6].map(offset => `${id}:branch-13-${side}:${offset}`))]
+  assert.deepEqual([...branch.plan.closed].sort(), beyond.sort())
+  assert.equal(lines.filter(line => line.includes(`同じ縦坑を延ばして鉄の多い Y${added.y} に採掘層 ${id} を足しました`)).length, 1, lines.join('\n'))
+  // x 10 is in the main's second step: what is left would be no main.
+  const g = plannerWorld(), near = upper48(g)
+  ores(g, near, 17)
+  across(g, 10)
+  const refused = mineCtx(g, near)
+  assert.equal(await addIronBand(refused.ctx, refused.branch, IRON), null)
+  assert.equal(refused.branch.plan.layers.length, 1)
+  assert.equal(refused.branch.ironBand.code, 'MINE_NO_SAFE_RESOURCE_PLAN')
+  assert.ok(refused.lines.some(line => /掘る所かその脇に避けるブロック（10, \d+, [78] の tuff_bricks）/.test(line)), refused.lines.join('\n'))
 })

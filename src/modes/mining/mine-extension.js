@@ -106,7 +106,8 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
     if (band && lowers.length) lowers.push(...bandHeights(band, lowers, Math.max(near, plan.site.surfaceY - MAX_SHAFT_DEPTH, bounds.min.y + 2), upperY - 6))
     if (!lowers.length) return observed({ status: 'blocked', code: 'MINE_SHAFT_DEPTH_EXCEEDED', diagnostics: { maximumShaftDepth: MAX_SHAFT_DEPTH, observedLowerYs: observedLowers, known: survey.known, unknown: survey.unknown } })
     const extension = { resources: stacked ? SURFACE_RESOURCES : DEEP_RESOURCES, stacked }
-    const evaluationOptions = { origin, resource, targetCount, checkpoint, read, account, existingPlan: plan, ownedFills, workLayer: addedLayer, openLevel: !!band }
+    // The site, its shaft and its rooms are kept: a main that meets something ends early rather than refusing the level.
+    const evaluationOptions = { origin, resource, targetCount, checkpoint, read, account, existingPlan: plan, ownedFills, workLayer: addedLayer, openLevel: !!band, cutMain: true }
     let best = null
     const missingCells = new Set()
     for (const lowerY of lowers) {
