@@ -335,6 +335,9 @@ function createMineSupplies (ctx, actions, storage) {
     if (have('cobblestone') < needs.cobblestone && have('cobblestone') >= Math.ceil(needs.cobblestone * COBBLE_ENOUGH)) needs.cobblestone = have('cobblestone')
     const missing = Object.entries(needs).find(([name, amount]) => have(name) < amount)
     if (!missing) {
+      // Last, and on the way down only: the wall table's own table and wood (mine-table.js `kit`), for a few minutes.
+      const kit = insideMine(ctx, branch) ? null : mineTable.kit()
+      if (kit) { try { return await acquire(kit.name, kit.amount) } finally { mineTable.kitAsked() } }
       delete branch.refillCobblestone
       // Being able to continue with fewer torches or blocks does not
       // refill the supply room. Keep its read for the same outstanding

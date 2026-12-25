@@ -44,7 +44,7 @@ test('the finished shaft of 14:29 JST is not asked for again from the home or fr
   const out = await f.supplies.ensure(p, { layer: 'upper' })
   assert.deepEqual(f.calls, [['acquire', 'planks', 32]], 'the planks are for the four chests of the storage room')
   assert.equal(out.detail, 'planks 18/32')
-  const ready = away({ ...stock, oak_planks: 0, chest: 4 }, branch)
+  const ready = away({ ...stock, oak_planks: 0, chest: 4, crafting_table: 1, stick: 16 }, branch)
   assert.equal((await ready.supplies.ensure(p, { layer: 'upper' })).code, 'MINE_SUPPLIES_READY')
   assert.deepEqual(ready.calls, [])
   const carried = constructionSupplies(p, 'upper', { inventory: inventory(stock), getBlock: f.block, built: builtWork(branch) })

@@ -81,6 +81,8 @@ async function expedition (t, w, shared) {
 
 test('in the mine at night the expedition works on, and once a way out was refused it waits there for the morning', async t => {
   const w = await inside(t)
+  // Armed, as the Bot is at work: with the table the mine carries, an unarmed Bot would first make a sword.
+  w.give('stone_sword')
   const house = { origin: { x: 40, y: 70, z: 40 }, done: true, built: true }
   const working = await expedition(t, w, { playerHouse: house, worldClocks: clock(15500) })
   assert.equal(await working.run(() => working.calls.early >= 2), true, 'the night in the mine is worked\n' + working.lines.join('\n'))

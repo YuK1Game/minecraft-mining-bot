@@ -81,10 +81,26 @@ function createDragonSupplies (ctx) {
   const stations = name => findCells(ctx, b => b.name === full(name) || name === 'furnace' && b.name === 'minecraft:lit_furnace', 8, 3)
   const available = cell => ctx.goal?.spent?.(shut(cell)) !== true
 
+  // A table carried into the mine (mine-supplies.js takes one down), for any craft at a table there: it goes into the
+  // corridor's wall beside the Bot (mining/mine-table.js), so that the craft climbs out of the mine only where no cell
+  // for it is beside the Bot, and is not held until the morning at night (mine-night.js). None is made of wood here: the
+  // craft's own parts may need it.
+  function carriedWallTable () {
+    const branch = ctx.memory?.early?.mine?.branch
+    if (!ctx.minePorts || !branch?.plan || runtime.raw?.()?.dimension !== 'overworld' || !held('crafting_table') || !insideMine(ctx, branch)) return null
+    const table = require('./mining/mine-table').createMineTable(ctx, ctx.minePorts)
+    return table.resting() ? null : table
+  }
+
   async function station (name, { existingOnly = false, fieldCook = false, alreadyHere = null, resumeIron = false } = {}) {
     // The table the mine sets into its corridor's wall for this craft (mining/mine-table.js): no climb out of the mine,
     // and no other table is put down, made or walked to; after a craft took it back it is set beside the Bot again.
     const mineTable = name === 'crafting_table' && typeof ctx.mineCraftHere?.set === 'function'
+    if (name === 'crafting_table' && !mineTable && !existingOnly && !alreadyHere) {
+      const wall = carriedWallTable()
+      const cell = wall && !cancelled() ? (await wall.set())?.cell ?? null : null
+      if (cell || cancelled()) return cell
+    }
     const returning = mineTable ? null : await mining.beforeSurfaceSupply(ctx)
     if (returning) { trouble = returning.reason; return null }
     if (alreadyHere) return alreadyHere()

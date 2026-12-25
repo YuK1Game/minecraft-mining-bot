@@ -20,6 +20,7 @@ const NIGHT = { overworld: { name: 'minecraft:overworld', source: 'server_sync_w
 const REQUEST = { resource: 'raw_iron', targetHeld: 8 }
 const RECIPES = {
   'minecraft:stone_pickaxe': [{ cobblestone: 3, stick: 2 }, 1, true],
+  'minecraft:stone_sword': [{ cobblestone: 2, stick: 1 }, 1, true],
   'minecraft:cobblestone_slab': [{ cobblestone: 3 }, 6, true],
   'minecraft:ladder': [{ stick: 7 }, 3, true],
   'minecraft:chest': [{ oak_planks: 8 }, 1, true],
@@ -52,7 +53,7 @@ async function inMain (t) {
     for (let i = 0; i < times; i++) {
       for (const [name, n] of Object.entries(parts)) take(name, n)
       // A tool is its own slot, with its received wear.
-      if (/_pickaxe$/.test(output)) {
+      if (/_(?:pickaxe|sword)$/.test(output)) {
         const slot = Array.from({ length: 36 }, (_, k) => k).find(k => !w.items.some(item => item.slot === k && item.count > 0))
         w.items.push({ slot, name: output, count: 1, durabilityKnown: true, durabilityRemaining: 131, durabilityUsed: 0 })
       } else w.give(output.replace('minecraft:', ''), per)
@@ -113,7 +114,7 @@ test('at night in the main, the stone pickaxes for the rock are made at the tabl
 test('with no table carried, one is made of the wood beyond the sticks; with too little wood the old way to the surface is kept', async t => {
   {
     const { w, count, set, placed } = await inMain(t)
-    set('stone_pickaxe', 0); set('stick', 0); set('oak_log', 2)
+    set('stone_pickaxe', 0); set('stick', 0); set('oak_log', 2); set('crafting_table', 0)
     const climbs = w.climbs.length
     await w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
     assert.ok(w.lines.some(line => /坑道の中で使う作業台を、持っている木で作りました/.test(line)), w.lines.join('\n'))
@@ -126,7 +127,7 @@ test('with no table carried, one is made of the wood beyond the sticks; with too
   {
     // One log: four planks, the table's, and none left for the sticks. No table is made; the night holds the climb.
     const { w, count, set, placed } = await inMain(t)
-    set('stone_pickaxe', 0); set('stick', 0); set('oak_log', 1)
+    set('stone_pickaxe', 0); set('stick', 0); set('oak_log', 1); set('crafting_table', 0)
     const climbs = w.climbs.length
     await w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
     assert.equal(count('crafting_table'), 0)
@@ -161,7 +162,7 @@ test('the corridor slabs are made at the wall table at night instead of waiting 
 
 test('the ladders and chests of the level below are made of the logs carried at the wall table, until the wood runs out', async t => {
   const { w, count, set, crafted } = await inMain(t)
-  set('ladder', 0); set('chest', 0); set('stick', 0); set('oak_log', 8)
+  set('ladder', 0); set('chest', 0); set('stick', 0); set('oak_log', 8); set('crafting_table', 0)
   const climbs = w.climbs.length, results = []
   for (let i = 0; i < 40; i++) {
     const out = await w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'lower', request: REQUEST })
@@ -235,4 +236,28 @@ test('a table the workstation record does not take back is dug out of the wall a
   assert.equal(w.getBlock(11, 66, 4).name, 'minecraft:air')
   assert.equal(count('crafting_table'), 1)
   assert.equal(w.ctx.shared.mineTablePlaced, undefined)
+})
+
+// Any other craft at a table in the mine (dragon-supplies.js `station`): a table carried into the mine goes into the wall
+// too, so that a sword lost in the mine at night is not made only in the morning on the surface.
+test('a sword made in the mine at night is made at the carried table set into the wall, with no climb', async t => {
+  const { w, count, set, crafted, placed, recovered } = await inMain(t)
+  set('crafting_table', 1)
+  const climbs = w.climbs.length
+  for (let i = 0; i < 4 && !count('stone_sword'); i++) await w.ctx.supplies.acquire('stone_sword', 1)
+  assert.equal(count('stone_sword'), 1, JSON.stringify({ crafted, lines: w.lines }))
+  const at = crafted.find(c => c.output === 'minecraft:stone_sword')?.at
+  assert.ok(at && placed.some(p => p.x === at.x && p.y === at.y && p.z === at.z), JSON.stringify({ crafted, placed }))
+  assert.equal(classifyMineCell(w.plan, at).role, 'vein_candidate')
+  assert.equal(recovered.length, placed.length)
+  assert.equal(count('crafting_table'), 1)
+  assert.equal(w.climbs.length, climbs)
+  assert.equal(w.ctx.shared.mineNightHold, undefined)
+  // With no table carried, none is made of wood for it: the old way, held at night.
+  const other = await inMain(t)
+  other.set('crafting_table', 0); other.set('oak_log', 4)
+  await other.w.ctx.supplies.acquire('stone_sword', 1)
+  assert.equal(other.count('stone_sword'), 0)
+  assert.equal(other.placed.length, 0)
+  assert.deepEqual(other.w.ctx.shared.mineNightHold, { round: 3, dayTime: 15500 })
 })
