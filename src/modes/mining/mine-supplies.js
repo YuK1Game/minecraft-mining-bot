@@ -14,6 +14,7 @@ const { count } = require('../dragon-supply-kit')
 const { placementTopVisible, planPlacementAccess } = require('../../actions/action-access')
 const { bareStance, nearGround, wallSpots } = require('../station-room')
 const { prerequisiteResult } = require('./mine-common')
+const { createMineTable } = require('./mine-table')
 
 // Infrastructure is prepared in bounded batches. Torches can bootstrap from
 // charcoal, so preparing a coal mine never recursively starts another mine.
@@ -25,6 +26,7 @@ function createMineSupplies (ctx, actions, storage) {
     : name === 'cobblestone_slab' ? slabHeld(actions.inventory()) ?? 0 : held(actions.inventory(), name) ?? 0
   const item = test => actions.inventory()?.items.find(i => i.count > 0 && test(bare(i.name)))
   const openStand = createOpenStand({ getBlock: (x, y, z) => actions.block({ x, y, z }), getFeet: ctx.getFeet, walk: to => actions.walk(to) })
+  const mineTable = createMineTable(ctx, actions)
   async function acquire (name, amount) {
     if (stopped()) return interrupted('MINE_INTERRUPTED')
     const supplied = await ctx.supplies.acquire(name, amount)
@@ -129,14 +131,21 @@ function createMineSupplies (ctx, actions, storage) {
     const home = await require('../dragon-home-iron').homeStation(ctx, facility)
     return home.at ? { position: home.at } : { result: home.result ?? wait('MINE_HOME_STATION_APPROACH', home.reason) }
   }
-  async function station (name, { accessibleOnly = false } = {}) {
+  async function surface (branch) {
+    const out = await require('./mine-route').leaveMine(ctx, branch)
+    if (!confirmed(out)) return { result: out }
+    // Out of the mine nothing in the bag changes: the station is looked for on the next tick, not after a change of
+    // supplies (live 2026-11-26 07:49-07:59 JST: ten minutes standing at the entrance until the goal's reset).
+    return { result: blocked('MINE_SURFACE_SUPPLY_STATION', { kind: 'time', ms: 1000 }, { detail: '採掘場の坑道を保護し、地上で作業台・かまどを使います。' }) }
+  }
+  async function station (name, { accessibleOnly = false, wood = 0 } = {}) {
     const branch = ctx.memory?.early?.mine?.branch
     if (insideMine(ctx, branch)) {
-      const out = await require('./mine-route').leaveMine(ctx, branch)
-      if (!confirmed(out)) return { result: out }
-      // Out of the mine nothing in the bag changes: the station is looked for on the next tick, not after a change of
-      // supplies (live 2026-11-26 07:49-07:59 JST: ten minutes standing at the entrance until the goal's reset).
-      return { result: blocked('MINE_SURFACE_SUPPLY_STATION', { kind: 'time', ms: 1000 }, { detail: '採掘場の坑道を保護し、地上で作業台・かまどを使います。' }) }
+      // A table is set into the corridor's wall here (mine-table.js); the furnace is still the surface's.
+      const here = name === 'crafting_table' ? await mineTable.set(branch, { wood }) : null
+      if (here) return { position: here.cell, mine: true }
+      if (stopped()) return { result: interrupted('MINE_INTERRUPTED') }
+      return surface(branch)
     }
     // A nearby block may face into a sealed room. Use the same received face
     // and stand calculation as the ordinary station owner, with a finite
@@ -210,8 +219,27 @@ function createMineSupplies (ctx, actions, storage) {
     return missing ?? craft('stick', times)
   }
   async function craftAtTable (name, times) {
-    const table = await station('crafting_table')
-    return table.result ?? craft(name, times, table.position)
+    // The planks the craft itself takes are not made into the mine's table.
+    const table = await station('crafting_table', { wood: name === 'chest' ? 8 * times : 0 })
+    if (table.result) return table.result
+    const before = have(name)
+    const out = await craft(name, times, table.position)
+    // The table set into the mine's wall is taken back after its craft; one that made nothing is not set again at once.
+    if (table.mine && !stopped()) {
+      if (have(name) <= before) mineTable.rest(actions.house.why?.() ?? `${name} を作れませんでした`)
+      await mineTable.back()
+    }
+    return out
+  }
+  // The planks one batch of `name` takes of the wood carried, or null where its parts are not all in the bag: in the mine
+  // the craft is made at a table set into the wall only of what the bag holds (sticks of planks and logs for a ladder,
+  // planks for a chest, the cobblestone beyond the corridor's own for slabs).
+  function partsWood (name, needs) {
+    const wood = have('planks') + 4 * have('log')
+    if (name === 'ladder') { const planks = Math.ceil(Math.max(0, 7 - have('stick')) / 4) * 2; return wood >= planks ? planks : null }
+    if (name === 'chest') return wood >= 8 ? 8 : null
+    if (name === 'cobblestone_slab') return have('cobblestone') - (needs.cobblestone ?? 0) >= 3 || have('cobbled_deepslate') - (needs.cobbled_deepslate ?? 0) >= 3 ? 0 : null
+    return null
   }
   async function torches (amount) {
     const batches = Math.min(8, Math.ceil((amount - have('torch')) / 4))
@@ -319,14 +347,24 @@ function createMineSupplies (ctx, actions, storage) {
     }
     const [name, amount] = missing
     if (name === 'cobblestone') return acquire(name, amount)
-    if (insideMine(ctx, branch)) {
-      const surface = await station('crafting_table')
-      if (surface.result) return surface.result
+    // Inside the mine, with the parts carried, a table carried (or made of the wood beyond the parts) goes into the
+    // corridor's wall when it is wanted (mine-table.js): the slabs, ladders and chests are made there, also at night,
+    // when the way out is held until the morning (mine-night.js). Without them the way to the surface comes first.
+    const inside = insideMine(ctx, branch)
+    if (inside) {
+      const wood = partsWood(name, needs)
+      if (wood === null || !await mineTable.carry(branch, { wood })) {
+        if (stopped()) return interrupted('MINE_INTERRUPTED')
+        const out = await surface(branch)
+        if (out.result) return out.result
+      }
     }
     // Collect the missing ingredients before going to the workbench. A
     // gather tick for wood can end outside and continue from there.
     if (name === 'ladder') {
-      const batches = ladderBatches(amount, have(name)), sticks = batches * 7
+      // In the mine only the batches of the wood carried: no tree is looked for from there.
+      const own = Math.floor((have('stick') + 2 * have('planks') + 8 * have('log')) / 7)
+      const batches = inside ? Math.max(1, Math.min(ladderBatches(amount, have(name)), own)) : ladderBatches(amount, have(name)), sticks = batches * 7
       if (have('stick') < sticks) return makeSticks(sticks)
       return craftAtTable(name, batches)
     }
@@ -348,7 +386,8 @@ function createMineSupplies (ctx, actions, storage) {
       return craftAtTable(name, batches)
     }
     if (name === 'chest') {
-      const batches = Math.min(4, amount - have(name)), missing = await planks(batches * 8)
+      const own = inside ? Math.max(1, Math.floor((have('planks') + 4 * have('log')) / 8)) : 4
+      const batches = Math.min(4, amount - have(name), own), missing = await planks(batches * 8)
       return missing ?? craftAtTable(name, batches)
     }
     return wait('MINE_SUPPLIES_MISSING')

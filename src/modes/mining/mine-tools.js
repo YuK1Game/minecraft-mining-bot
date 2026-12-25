@@ -8,6 +8,7 @@ const { count } = require('../dragon-supply-kit')
 const { blocked, interrupted } = require('../return/return-result')
 const { scopeOf } = require('./mine-observed')
 const { prerequisiteResult } = require('./mine-common')
+const { createMineTable } = require('./mine-table')
 const PICKS = ['wooden', 'wooden', 'stone', 'iron', 'diamond']
 // The rock of the mine (corridors, shaft, the stone round the ore) is dug with a stone pickaxe made of the parts
 // carried, and a better one is kept for the ore only it mines (dig-tool.js diggerWanted, the rule the expedition keeps on
@@ -39,6 +40,7 @@ function rockPickWanted (ctx, items) {
 // Admission and the actual mining hand use the same received durability
 // rule. A two-use or unknown pick cannot keep a shaft stuck on one block.
 function createMineTools (ctx, actions) {
+  const table = createMineTable(ctx, actions)
   return async ({ request = null, blockName = null } = {}) => {
     if (ctx.cancelled() || ctx.signal?.aborted) return interrupted('MINE_INTERRUPTED')
     const inventory = actions.inventory()
@@ -94,15 +96,42 @@ function createMineTools (ctx, actions) {
     // first stone pickaxe and went back down without the spares. The steps go on in this call while each changes what is
     // carried (the sticks, then a pickaxe each), as the expedition makes its sword (dragon-supplies.js arm).
     const carried = () => { const items = actions.inventory()?.items ?? []; return [name, 'stick', 'planks', 'log'].map(part => count(part, items)).join() }
+    // In the mine the stone pickaxes are made where the Bot stands, at the table it carries set into the corridor's wall
+    // (mine-table.js), when the parts are carried: no climb to the surface table, which is held from dusk to morning
+    // (mine-night.js; live 2026-12-25 09:15-11:04 JST, four nights stood through on 「← stone_pickaxe 0/1」).
+    let here = null
+    const bag = () => actions.inventory()?.items ?? []
+    const made = () => count(name, bag())
+    const first = made()
+    // The planks the pickaxe's own sticks take (none with two sticks carried), and the parts of one more pickaxe in the
+    // bag: in the mine only what they make is made, as no wood is looked for from there (its way out is the surface's).
+    const wood = () => count('stick', bag()) >= 2 ? 0 : 2
+    const parts = () => count('cobblestone', bag()) >= 3 && (count('stick', bag()) >= 2 || count('planks', bag()) >= 2 || count('log', bag()) >= 1)
     try {
+      if (name === 'stone_pickaxe' && parts()) here = await table.set(undefined, { wood: wood() })
+      // Each craft at it takes the table back (bench.craftAtTable): the next is set beside the Bot again.
+      if (here) ctx.mineCraftHere = { set: () => table.set(undefined, { wood: wood() }) }
       for (let step = 0; step < (name === 'stone_pickaxe' ? 8 : 1); step++) {
+        if (here && step > 0 && !parts()) break
         const before = carried()
         supplied = await ctx.supplies.acquire(name, target)
         if (supplied?.done === true || ctx.cancelled() || ctx.signal?.aborted || scopeOf(ctx) !== scope || carried() === before) break
       }
-    } finally { asking.delete(name) }
+    } finally {
+      asking.delete(name)
+      if (here) {
+        delete ctx.mineCraftHere
+        const interrupted = ctx.cancelled() || ctx.signal?.aborted || scopeOf(ctx) !== scope
+        // A table that made nothing is not set down again at once: the craft goes to the surface for a while.
+        if (!interrupted && made() <= first) table.rest(supplied?.result?.detail ?? supplied?.reason ?? 'ツルハシを作れませんでした')
+        if (!interrupted) await table.back()
+      }
+    }
     if (ctx.cancelled() || ctx.signal?.aborted || scopeOf(ctx) !== scope) return interrupted('MINE_INTERRUPTED')
-    return prerequisiteResult(supplied, blocked('MINE_TOOL_SUPPLY', { kind: 'inventory_update' }, { detail: rock ? '岩を掘る石のツルハシを作ってから施工します。' : `${name} の稼働可能な耐久度を受信してから施工します。` }))
+    const fallback = blocked('MINE_TOOL_SUPPLY', { kind: 'inventory_update' }, { detail: rock ? '岩を掘る石のツルハシを作ってから施工します。' : `${name} の稼働可能な耐久度を受信してから施工します。` })
+    // Pickaxes made at the mine's table go to work: the last step's answer (the parts run out) holds nothing.
+    if (here && made() > first) return fallback
+    return prerequisiteResult(supplied, fallback)
   }
 }
 

@@ -60,7 +60,7 @@ function createMineWorld(t,{extraChestPairs=[]}={}){
       if(!visible(p) && !/torch$/.test(getBlock(p.x,p.y,p.z).name??''))throw Error('unreachable face')
       const was=getBlock(p.x,p.y,p.z);digs.push({target:{...p},feet:f,name:was.name});put(p,'air')
       if(isDescent && Math.floor(f.x)===p.x && Math.floor(f.z)===p.z && p.y===Math.floor(f.y)-1)setFeet({x:p.x+0.5,y:p.y,z:p.z+0.5})
-      const resource=/diamond_ore$/.test(was.name)?'diamond':/iron_ore$/.test(was.name)?'raw_iron':/copper_ore$/.test(was.name)?'raw_copper':/coal_ore$/.test(was.name)?'coal':/gold_ore$/.test(was.name)?'raw_gold':was.name==='minecraft:stone'?'cobblestone':null
+      const resource=/diamond_ore$/.test(was.name)?'diamond':/iron_ore$/.test(was.name)?'raw_iron':/copper_ore$/.test(was.name)?'raw_copper':/coal_ore$/.test(was.name)?'coal':/gold_ore$/.test(was.name)?'raw_gold':was.name==='minecraft:stone'?'cobblestone':was.name==='minecraft:crafting_table'?'crafting_table':null
       if(resource)give(resource)
       const above={...p,y:p.y+1};if(getBlock(above.x,above.y,above.z).name==='minecraft:torch'){put(above,'air');give('torch')}
       onMine?.(p)

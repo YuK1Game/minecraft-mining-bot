@@ -82,7 +82,10 @@ function createDragonSupplies (ctx) {
   const available = cell => ctx.goal?.spent?.(shut(cell)) !== true
 
   async function station (name, { existingOnly = false, fieldCook = false, alreadyHere = null, resumeIron = false } = {}) {
-    const returning = await mining.beforeSurfaceSupply(ctx)
+    // The table the mine sets into its corridor's wall for this craft (mining/mine-table.js): no climb out of the mine,
+    // and no other table is put down, made or walked to; after a craft took it back it is set beside the Bot again.
+    const mineTable = name === 'crafting_table' && typeof ctx.mineCraftHere?.set === 'function'
+    const returning = mineTable ? null : await mining.beforeSurfaceSupply(ctx)
     if (returning) { trouble = returning.reason; return null }
     if (alreadyHere) return alreadyHere()
     const saved = ctx.memory?.early
@@ -120,6 +123,7 @@ function createDragonSupplies (ctx) {
       return null
     }
     if (near) { await approach(ctx, near); return remember(near) }
+    if (mineTable) return cancelled() ? null : (await ctx.mineCraftHere.set())?.cell ?? null
     if (existingOnly) return null
     // Near the house the house's furnace is used; no portable one is put down beside it (station-yard.js).
     if (name === 'furnace') {
@@ -701,7 +705,7 @@ function createDragonSupplies (ctx) {
         let table = homeTable?.at ?? await station('crafting_table', { fieldCook: localKit, alreadyHere })
         if (alreadyHere && !table) return pending('作業台と持ち物を再確認します。')
         // No table could be put down here: within the house's yard the house's table is used (station-yard.js homeTable).
-        if (!table && !atHome && !cancelled()) {
+        if (!table && !atHome && !cancelled() && !ctx.mineCraftHere) {
           const yard = await require('./station-yard').homeTable(ctx)
           if (yard && !yard.at) return { done: false, ...yard }
           table = yard?.at ?? null
