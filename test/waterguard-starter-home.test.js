@@ -52,7 +52,9 @@ for (const rotation of [0, 90, 180, 270]) test(`starter ${rotation}° routes thr
   assert.equal(await openDoor(f.args), true)
   assert.equal(waterguardRoom(f.world.origin, f.getFeet()), true)
   assert.deepEqual(f.clicks, [true, false])
-  assert.equal(await leaveHouse({ house: { origin: f.world.origin }, ...f.args, door: options => openDoor({ ...f.args, ...options }) }), true)
+  const lines = []
+  assert.equal(await leaveHouse({ house: { origin: f.world.origin }, ...f.args, log: line => lines.push(line), door: options => openDoor({ ...f.args, ...options }) }), true)
+  assert.match(lines.at(-1), /家のドアから外へ出ました/)
   assert.equal(waterguardInside(f.world.origin, f.getFeet()), false)
   assert.deepEqual(f.clicks, [true, false, true, false])
   assert.equal(f.world.getBlock(f.layout.outer.step.position.x, f.layout.outer.step.position.y, f.layout.outer.step.position.z).properties.open_bit, 0)

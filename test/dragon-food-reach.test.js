@@ -28,6 +28,17 @@ function scene ({ target = COW, hunt = () => miss(target) } = {}) {
   return f
 }
 
+test('the dashboard reports no food after a miss or a hit until an item is received', async () => {
+  const f = scene()
+  assert.match((await f.steps(1)).reason, /食料源/)
+  const struck = scene({ hunt: () => ({ ...miss(), hits: 1 }) })
+  assert.match((await struck.steps(1)).reason, /回収/)
+  const unknown = scene({ hunt: () => ({ ...miss(), foodGained: 2 }) })
+  assert.doesNotMatch((await unknown.steps(1)).reason, /受け取/)
+  const picked = scene({ hunt: () => ({ ...miss(), foodGained: 2, serverConfirmed: true }) })
+  assert.match((await picked.steps(1)).reason, /受け取/)
+})
+
 test('misses are counted per source; a hunt that walked or hit is not a miss; the rest ends', () => {
   let clock = 0
   const shared = {}, now = () => clock

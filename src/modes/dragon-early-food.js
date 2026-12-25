@@ -346,7 +346,10 @@ async function provisionFood (ctx, wanted = 32) {
       ctx.log?.(`プレイヤーモード: 狩りは空振り ${name(hunt.target)}#${hunt.target.runtimeId} 歩数=${hunt.steps ?? 0} ${facts}（${String(hunt.reason ?? '理由不明').slice(0, 40)}）`)
     }
     if (gave) ctx.log?.(gave.chased ? `プレイヤーモード: 食料源 ${name(hunt.target)} は歩いても当てられないため、5分あけて別の食料源を探します（${hunt.reason ?? '理由不明'}）` : `プレイヤーモード: 食料源 ${name(hunt.target)} へ歩いて近づけません（${hunt.reason ?? '理由不明'}）`)
-    return pending('狩りで得た肉を確認して調理します。', gave ? failed(gave.chased ? 'HUNT_NO_HIT' : 'HUNT_NOT_REACHED', { remaining: left('gather') }) : partial('FOOD_HUNT', { remaining: left('gather') }))
+    const reason = hunt?.serverConfirmed === true && hunt.foodGained > 0 ? '狩りで食料を受け取りました。調理できる分を確認します。'
+      : hunt?.hits > 0 ? '狩りのあと、食料を回収できたか確認します。'
+        : gave ? '別の食料源を探します。' : '食料源までの距離と経路を確認します。'
+    return pending(reason, gave ? failed(gave.chased ? 'HUNT_NO_HIT' : 'HUNT_NOT_REACHED', { remaining: left('gather') }) : partial('FOOD_HUNT', { remaining: left('gather') }))
   }
   if (plan.ready) {
     const near = reach.trip(plan.target, feet)

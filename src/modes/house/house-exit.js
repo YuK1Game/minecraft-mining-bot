@@ -57,7 +57,8 @@ async function leaveHouse ({ house, getFeet, getBlock, walk, door = async () => 
     let passed = false
     try { passed = await door({ direction: 'leave' }) } catch {}
     const out = passed && !!getFeet() && !inside(origin, getFeet())
-    log(out ? 'プレイヤーモード: 水守の倉庫の二重扉を通って外へ出ました' : 'プレイヤーモード: 水守の倉庫の出口の通行を確認できません')
+    if (origin.constructionStage === 'starter') log(out ? 'プレイヤーモード: 家のドアから外へ出ました' : 'プレイヤーモード: 家のドアからの退出と閉鎖を確認できません')
+    else log(out ? 'プレイヤーモード: 水守の倉庫の二重扉を通って外へ出ました' : 'プレイヤーモード: 水守の倉庫の出口の通行を確認できません')
     return out
   }
   const at = doorOf(origin)
