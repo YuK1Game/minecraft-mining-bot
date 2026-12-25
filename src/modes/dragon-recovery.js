@@ -198,6 +198,11 @@ async function recoverDragon (ctx, record) {
   if (!recovery.lootChecked) {
     if (!recovery.repeated && recovery.position && !keepInventoryEnabled(ctx, state, recovery) && !isLavaDeath(ctx, recovery)) {
       record.lootRecovery = { position: recovery.position, dimension: recovery.dimension, at: recovery.at, cause: recovery.cause }
+      // A vertical gap can end ordinary ground recovery. Keep the same
+      // eligibility checks for a later armed descent on our own ladder.
+      if (record.stage === 'early' && recovery.dimension === 'overworld' && record.lastDeath && record.lastDeath.at === recovery.at) {
+        record.lastDeath.mineDrops = { misses: [] }
+      }
     }
     recovery.lootChecked = true
   }

@@ -169,6 +169,22 @@ test('repeated ordinary melee retains its own real neutral producer through650ms
   assert.equal(f.input.stats().running, false)
   assert.equal(result.serverConfirmed, false)
 })
+test('a sword can clear a backed ladder toward a slime but cannot swing through the plate or an unknown wall', () => {
+  const f = fixture()
+  f.target.entityType = 'minecraft:slime'
+  const rung = facing_direction => ({ known: true, name: 'minecraft:ladder', boundingBox: 'empty', extra: [], properties: { facing_direction } })
+  const stone = { known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [] }
+  const preview = () => f.melee.preview('70', { critical: false })
+  f.blocks.set('0,66,0', rung(3))
+  f.blocks.set('0,66,-1', stone)
+  assert.equal(preview().ready, true, JSON.stringify(preview()))
+  f.blocks.set('0,66,-1', { known: false })
+  assert.equal(preview().code, 'LOS_BLOCKED')
+  f.blocks.set('0,66,0', rung(4))
+  f.blocks.set('1,66,0', stone)
+  assert.equal(preview().code, 'LOS_BLOCKED')
+})
+
 test('known blocked/unknown LOS and actual player/friendly aim interceptors prevent melee', () => {
   const f = fixture(); f.blocks.set('1,66,0', { known: false }); assert.equal(f.melee.preview('70').code, 'LOS_BLOCKED')
   const p = fixture(); p.actors.push({ ...p.target, runtimeId: '71', uniqueId: '-701', kind: 'player', entityType: 'minecraft:player', position: { x: 1.3, y: 65, z: 0.5 } }); assert.equal(p.melee.preview('70').code, 'FRIENDLY_IN_PATH')

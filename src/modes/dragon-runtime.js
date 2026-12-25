@@ -49,6 +49,7 @@ function createDragonRuntime (ports) {
   // The starter jobs get the player at the mine's entrance, not inside the mine (dragon-mine-exit.js). Their night near
   // the house bed is the expedition's (dragon-night.js `nightTakes`).
   const legacyNeeded = memory => objectiveNow({ runtime, shared, memory, getFeet: ports.getFeet }).legacy === true &&
+    (!memory.lastDeath?.mineDrops || ports.threatened() || !require('./mining/mine-loot').mineLoot(memory, runtime)) &&
     (!starterKit(shared, memory, runtime, ports.getFeet?.()) || typeof runtime.hostiles !== 'function' || ports.threatened()) &&
     !inOwnMine({ runtime, getFeet: ports.getFeet ?? (() => raw()?.position), record: memory }) &&
     !nightTakes({ record: memory, runtime, shared, feet: ports.getFeet?.() ?? null, getBlock })
@@ -122,6 +123,10 @@ function createDragonRuntime (ports) {
     if (inMine) {
       const held = require('./mining/mine-night').held(ctx)
       if (held) { judge(...says.night(runtime.travel?.()?.travelClock?.(), 'mine')); return held }
+    }
+    if (dim === 'overworld' && record.lastDeath?.mineDrops && !recoverHealth && !shared.inventoryUncertain && !ports.threatened()) {
+      const recovery = await require('./mining/mine-loot').recoverMineLoot(ctx, record)
+      if (recovery) return recovery
     }
     // Planned mining stores its cargo in confirmed chests. Other expedition work retains its pack-room policy.
     const mine = record.early?.mine?.branch

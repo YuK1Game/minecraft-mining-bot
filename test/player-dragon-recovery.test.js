@@ -19,6 +19,16 @@ function setup (dimension = 'overworld') {
   return { ctx, record, raw, calls, actors }
 }
 
+test('only an eligible death keeps a ladder pickup option after surface recovery gives up the vertical gap', async () => {
+  for (const [repeated, cause, allowed] of [[false, 'slime', true], [false, 'lava', false], [true, 'slime', false]]) {
+    const { ctx, record } = setup()
+    const site = { dimension: 'overworld', at: Date.now(), position: { x: 0, y: 18, z: 0 } }
+    Object.assign(record, { stage: 'early', lastDeath: { ...site }, recovery: { ...site, repeated, cause } })
+    await recoverDragon(ctx, record)
+    assert.equal(!!record.lastDeath.mineDrops, allowed)
+  }
+})
+
 test('a bare starter prefers a nearby dropped kit to a distant wooden tool and never claims another player’s drops', () => {
   const { ctx, record, actors, raw } = setup()
   record.stage = 'early'
