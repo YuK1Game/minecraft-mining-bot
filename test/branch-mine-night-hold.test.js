@@ -42,8 +42,11 @@ test('inside the mine at night the way out waits for the morning, and by day it 
   w.ctx.shared.worldClocks = clock(4 * 24000 + 100)
   assert.equal(held(w.ctx), null)
   assert.equal(w.ctx.shared.mineNightHold, undefined)
+  const activities = []
+  w.ctx.activity = reason => activities.push(reason)
   const day = await leaveMine(w.ctx, w.branch)
   assert.equal(day.status, 'completed', JSON.stringify(day))
+  assert.ok(activities.some(a => /はしご.*Y70.*上/.test(a)), JSON.stringify(activities))
   assert.equal(insideMine(w.ctx, w.branch), false)
 })
 

@@ -207,6 +207,7 @@ async function climb (ctx,branch,to,{midLadderStop=false,gap=null,gapRungs=null}
   }
   const column={x:shaft.ladder.x,z:shaft.ladder.z}
   const gaps=Array.isArray(gapRungs) && gapRungs.length ? gapRungs : (gap!=null ? [gap] : null)
+  if (Math.abs(from.y - to.y) >= 3) ctx.activity?.(`縦坑のはしごでY${Math.ceil(from.y)}からY${Math.ceil(to.y)}へ${from.y < to.y ? '上がっています' : '下りています'}。`)
   return action(ctx,branch,{kind:'ladder_move',from,to},()=>ctx.minePorts.ladderMove({column,from,to,...(midLadderStop?{midLadderStop:true}:{}),...(gaps?{gapRungs:gaps}:{}),operationId:`${branch.plan.id}:${from.y}:${to.y}`},{signal:ctx.signal}),()=>midLadderStop ? (Math.floor(ctx.getFeet().x)===column.x && Math.floor(ctx.getFeet().z)===column.z && ctx.getFeet().y-to.y>=-0.28 && ctx.getFeet().y-to.y<=(to.y>from.y?1.1:0.28)) : feetAt(ctx,to))
 }
 
