@@ -333,6 +333,43 @@ test("only the death's drops go before the night: the walk back to the reserve c
   assert.equal(recoveryHoldsNight({ recovery: { at: 1, gather: { name: 'iron_ingot', count: 3 } } }), false)
 })
 
+// Live 2026-12-25 08:32:36 JST: killed by zombies by the shaft's top 17 m from the bed at the received time 16232, the Bot
+// respawned by the bed, went back for its drops at once with nothing in its hands, and a skeleton shot it dead on the way
+// (08:33:12); respawned again it slept at once and the night passed, and the drops were not found again.
+test('after a death at night the respawn by the bed tries the bed once before the drops, which go first when it is not slept', async () => {
+  const { recoveryHoldsNight, SLEEP_FIRST_MS } = require('../src/modes/dragon-night')
+  const f = scene({ time: 16232, skips: false })
+  const bed = bedOf(origin), death = f.now()
+  const record = { stage: 'early', early: {}, recovery: { at: death, cause: 'zombie', dimension: 'overworld', position: { x: bed.x + 14, y: bed.y - 5, z: bed.z - 10 } } }
+  const byBed = { x: bed.x + 1.5, y: bed.y, z: bed.z + 0.5 }
+  const at = (extra = {}) => ({ shared: f.ctx.shared, feet: byBed, clock: { time: f.time, source: f.source }, now: f.now(), ...extra })
+  // The runtime's order (dragon-runtime.js): the night step unless the drops hold the night, then the recovery.
+  const look = async () => recoveryHoldsNight(record, at()) ? 'drops' : (await f.step())?.reason
+  f.tick(3000)
+  assert.equal(recoveryHoldsNight(record), true, 'asked without where and when: the drops first, as before')
+  assert.equal(await look(), '夜のため、本拠点の中で朝を待ちます。', 'the bed is tried first')
+  assert.equal(f.used, 1)
+  assert.equal(await look(), 'drops', 'not slept: the drops go first')
+  // Slept: the morning comes at once and the drops are walked to by day.
+  const g = scene({ time: 16232 }), slept = { ...record, recovery: { ...record.recovery, at: g.now() } }
+  g.tick(3000)
+  assert.equal(recoveryHoldsNight(slept, { shared: g.ctx.shared, feet: byBed, clock: { time: g.time, source: g.source }, now: g.now() }), false)
+  assert.equal((await g.step()).reason, '朝になりました。作業に戻ります。')
+  assert.equal(g.used, 1)
+  assert.equal(await g.step(), null, 'morning: the night step lets the recovery go on')
+  // The drops go first: away from the bed, before the bed can be used, late after the death, once a pickup began, with
+  // no received clock or no bed.
+  const fresh = { ...record, recovery: { ...record.recovery, at: f.now() } }
+  delete f.ctx.shared.dragonNight
+  assert.equal(recoveryHoldsNight(fresh, at()), false)
+  assert.equal(recoveryHoldsNight(fresh, at({ feet: { ...byBed, x: bed.x + 20.5 } })), true)
+  assert.equal(recoveryHoldsNight(fresh, at({ clock: { time: 12000, source: f.source } })), true)
+  assert.equal(recoveryHoldsNight(fresh, at({ now: f.now() + SLEEP_FIRST_MS + 1 })), true)
+  assert.equal(recoveryHoldsNight({ ...fresh, lootRecovery: { at: fresh.recovery.at, position: fresh.recovery.position, tried: ['7'] } }, at()), true)
+  assert.equal(recoveryHoldsNight(fresh, at({ clock: { time: 16232, source: 'guess' } })), true)
+  assert.equal(recoveryHoldsNight(fresh, at({ shared: { playerHouse: { origin, done: false } } })), true)
+})
+
 // Live 2026-12-24 18:51:08-19:01:34 JST: a long trip of the starter jobs (the first tools, a walk to the trees) dug its
 // own night pit at (236, 117, 130), 7 m from the bed (229, 118, 130), at the received time 11639, and the expedition
 // waited for that trip until the morning (「待ち OWNER は期限切れ」); the bed was not used.
