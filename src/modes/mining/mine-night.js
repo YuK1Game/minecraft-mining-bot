@@ -72,4 +72,31 @@ function holding (shared, dimension) {
   return phase.known && phase.shelter && note.round === round(clock)
 }
 
-module.exports = { hold, held, night, holding }
+// While waiting underground with the iron kit in progress, ask once for the
+// missing sections under this shaft. The extension planner still re-reads
+// every single block. No input or request result changes the mine record.
+async function observeBelow (ctx) {
+  const note = ctx.shared?.mineNightHold
+  if (!note || note.checkedBelow || ctx.shared.expeditionStarterOnly !== true ||
+      ctx.memory?.goal?.key !== 'early.diamond_kit' || !ctx.minePorts?.observe || ctx.cancelled()) return
+  const plan = ctx.memory.early?.mine?.branch?.plan, shaft = plan?.shaft
+  const { sameWorld, mineWorldScope } = require('./mine-state')
+  if (!shaft?.columns?.length || !sameWorld(plan.scope, mineWorldScope(ctx.runtime.mineState?.() ?? ctx.runtime.raw())) ||
+      !holding(ctx.shared, 'overworld') || shaft.bottomY <= -55) return
+  const missing = new Map()
+  for (const { x, z } of shaft.columns) {
+    for (let y = -60; y < shaft.bottomY; y += 16) {
+      if (ctx.getBlock(x, y, z)?.known !== true) missing.set([x, y, z].map(n => Math.floor(n / 16)).join(','), { x, y, z })
+    }
+  }
+  note.checkedBelow = true
+  if (!missing.size) return
+  const cells = [...missing.values()].slice(0, 24)
+  try {
+    await ctx.minePorts.observe({ cells, reason: '縦坑の下の地形を確認します。' })
+  } catch (error) {
+    if (!ctx.cancelled()) ctx.log?.(`採掘場: 縦坑の下の地形は次の計画時に再確認します（${error.code ?? 'MINE_OBSERVATION_UNAVAILABLE'}）`)
+  }
+}
+
+module.exports = { hold, held, night, holding, observeBelow }

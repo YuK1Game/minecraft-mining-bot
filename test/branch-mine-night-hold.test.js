@@ -47,6 +47,30 @@ test('inside the mine at night the way out waits for the morning, and by day it 
   assert.equal(insideMine(w.ctx, w.branch), false)
 })
 
+test('one overnight shaft observation may ask for missing deep sections but cannot claim terrain, move, or extend the plan', async t => {
+  const w = await inside(t), { ctx } = w
+  const { observeBelow } = require('../src/modes/mining/mine-night')
+  const pos = w.feet(), before = structuredClone(w.branch), seen = []
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.goal = { key: 'early.diamond_kit' }
+  ctx.shared.worldClocks = clock(3 * 24000 + 15500)
+  ctx.getBlock = (x, y, z) => y < -16 ? { known: false } : w.getBlock(x, y, z)
+  ctx.minePorts.observe = async ({ cells }) => { seen.push(...cells); return { status: 'blocked', code: 'MINE_TERRAIN_REQUESTED' } }
+  await observeBelow(ctx)
+  assert.equal(seen.length, 0)
+  hold(ctx)
+  await observeBelow(ctx)
+  assert.ok(seen.some(p => p.y <= -49))
+  assert.ok(seen.every(p => p.y < -16 && p.y >= -64))
+  assert.ok(seen.length <= 24)
+  const requested = seen.length
+  await observeBelow(ctx)
+  assert.equal(seen.length, requested)
+  assert.equal(held(ctx).wait.code, 'DAWN')
+  assert.deepEqual(w.feet(), pos)
+  assert.deepEqual(w.branch, before)
+})
+
 test('nothing is held before dusk, with no received clock, out of the overworld, or for a note of an earlier night', async t => {
   const w = await inside(t)
   w.ctx.shared.worldClocks = clock(11499)

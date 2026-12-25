@@ -122,7 +122,11 @@ function createDragonRuntime (ports) {
     // In a mine at night with a way out refused this night (mining/mine-night.js): the morning is waited for there.
     if (inMine) {
       const held = require('./mining/mine-night').held(ctx)
-      if (held) { judge(...says.night(runtime.travel?.()?.travelClock?.(), 'mine')); return held }
+      if (held) {
+        judge(...says.night(runtime.travel?.()?.travelClock?.(), 'mine'))
+        if (!recoverHealth && !ports.threatened()) await require('./mining/mine-night').observeBelow(ctx)
+        return held
+      }
     }
     if (dim === 'overworld' && record.lastDeath?.mineDrops && !recoverHealth && !shared.inventoryUncertain && !ports.threatened()) {
       const recovery = await require('./mining/mine-loot').recoverMineLoot(ctx, record)
