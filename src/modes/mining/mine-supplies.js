@@ -1,7 +1,7 @@
 'use strict'
 
 const { blocked, interrupted } = require('../return/return-result')
-const { held, bare, solid, air, confirmed, slabHeld } = require('./mine-observed')
+const { held, bare, solid, air, confirmed, slabHeld, FILL_BLOCKS } = require('./mine-observed')
 const { createOpenStand } = require('../open-stand')
 const { homeFurnace } = require('../station-yard')
 const { insideMine, reservedShaftCell } = require('./mine-location')
@@ -304,7 +304,12 @@ function createMineSupplies (ctx, actions, storage) {
     const deficits = Object.fromEntries(Object.entries(needs).map(([name, n]) => [name, Math.max(0, n - have(name))]).filter(([, n]) => n > 0))
     // Not through a shaft that waits on ladders the Bot does not carry: the walk to its room went back to the broken rung
     // from every wood trip (live 2026-12-09 11:15-11:17 JST, 「はしごと乗り降りする足場の地形を受信します」 at the entrance).
-    if (Object.keys(deficits).length && !laddersPending(branch, have('ladder')) && plan.storage.find(room=>room.layer===id)?.pairs.some(pair=>branch.storage?.pairs?.[pair.id])) {
+    // Cargo is consulted only for bulk stone. A newly opened room may
+    // have no supply pair, so avoid a round trip that reads no slots.
+    const bulk = FILL_BLOCKS.some(name => deficits[bare(name)] > 0)
+    const usableRoom = plan.storage.find(room => room.layer === id)?.pairs.some(pair =>
+      branch.storage?.pairs?.[pair.id] && (pair.purpose === 'supply' || bulk))
+    if (Object.keys(deficits).length && !laddersPending(branch, have('ladder')) && usableRoom) {
       const out = await takeSupplies(ctx, branch, id, needs, storage)
       // The supply room behind a broken ladder: the ladders are made up here first (the shaft asks for them).
       if (!confirmed(out) && out?.code !== 'MINE_LADDER_SUPPLY') return out

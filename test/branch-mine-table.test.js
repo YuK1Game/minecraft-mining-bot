@@ -271,6 +271,19 @@ test('the unfinished room can reach a wall from its middle over received slabs f
   assert.equal(placed.length, 1)
 })
 
+test('with only cargo installed, slab supplies stay at the working face when the stone and table are carried', async t => {
+  const { w, count, set, crafted } = await inMain(t)
+  set('cobblestone_slab', 0); set('crafting_table', 1); w.give('cobblestone', 64)
+  const room = w.plan.storage.find(r => r.layer === 'upper')
+  for (const pair of room.pairs) if (pair.purpose === 'supply') delete w.branch.storage.pairs[pair.id]
+  assert.ok(room.pairs.some(pair => pair.purpose === 'cargo' && w.branch.storage.pairs[pair.id]))
+  const started = w.feet(), opened = w.opened.length
+  const result = await w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
+  assert.ok(count('cobblestone_slab') > 0, JSON.stringify({ result, crafted }))
+  assert.equal(w.opened.length, opened)
+  assert.ok(Math.hypot(started.x - w.feet().x, started.z - w.feet().z) < 1)
+})
+
 test('the corridor slabs are made at the wall table at night instead of waiting for the morning', async t => {
   const { w, count, set, crafted, placed, recovered } = await inMain(t)
   set('cobblestone_slab', 0); set('crafting_table', 1); w.give('cobblestone', 64)

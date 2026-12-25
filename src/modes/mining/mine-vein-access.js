@@ -22,13 +22,12 @@ function veinLayer(branch){
 // MINE_POSITION_UNCONFIRMED for ten minutes with the pocket open (live 2026-11-30 18:49-18:59 JST).
 const returnCell=vein=>({x:Math.floor(vein.returnTo.x)+0.5,y:vein.returnTo.y,z:Math.floor(vein.returnTo.z)+0.5})
 
-// The vein can start on the slab that is lifted for the ore below it.
-// Walking back to that slab before replacing it would leave the corridor
-// broken. Choose a received neighbour in the finished corridor, never a
-// pocket that is about to be filled. The normal walk verifies the stand.
+// The lifted slab may be the old stand or cut it off in a one-wide
+// corridor. Finish from the closest received neighbour before crossing
+// the opening. The normal walk still verifies that stand.
 function returnBesideOpening (ctx, branch) {
-  const vein = branch.vein, original = returnCell(vein)
-  const lifted = vein.collect?.find(p => p.x === Math.floor(original.x) && p.z === Math.floor(original.z) && !bottomSlab(at(ctx, p)))
+  const vein = branch.vein
+  const lifted = vein.collect?.find(p => !bottomSlab(at(ctx, p)))
   if (!lifted) return
   const feet = ctx.getFeet(), choices = []
   for (const p of vein.frontier ?? []) {
