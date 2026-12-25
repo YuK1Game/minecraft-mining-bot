@@ -26,7 +26,7 @@
 const { classifyMineCell } = require('./mine-geometry')
 const { insideMine } = require('./mine-location')
 const { solid } = require('./mine-common')
-const { confirmed } = require('./mine-observed')
+const { confirmed, bottomSlab } = require('./mine-observed')
 const { count: kitCount, matches } = require('../dragon-supply-kit')
 const { createOpenStand } = require('../open-stand')
 
@@ -71,7 +71,14 @@ function createMineTable (ctx, actions = null) {
     return !store().inventoryUncertain && inventory?.known === true && inventory.uncertain !== true && Array.isArray(inventory.items) ? inventory.items : null
   }
   const branchOf = () => ctx.memory?.early?.mine?.branch ?? null
-  const resting = () => now() < (store().mineTableRest?.until ?? 0)
+  const resting = () => {
+    const note = store().mineTableRest
+    if (note?.why === 'MINE_TOOL_SUPPLY' && require('../dig-tool').digTool(items(), 'minecraft:stone')) {
+      delete store().mineTableRest
+      return false
+    }
+    return now() < (note?.until ?? 0)
+  }
   function rest (why) {
     const note = store().mineTableRest = { until: now() + REST_MS, why: String(why ?? '').slice(0, 120) }
     say(`坑道の中で作業台を使えなかったため（${note.why || '理由不明'}）、${REST_MS / 60000} 分は地上の作業台を使います`)
@@ -94,8 +101,7 @@ function createMineTable (ctx, actions = null) {
 
   // The cells beside the feet the table may go into: pockets first, then rock to be dug. Only from a floor: not from a
   // rung of the shaft's ladder or in the air.
-  function spots (plan) {
-    const feet = ctx.getFeet?.()
+  function spots (plan, feet = ctx.getFeet?.()) {
     if (!feet || !plan) return []
     const at = { x: Math.floor(feet.x), y: levelOf(feet), z: Math.floor(feet.z) }
     const under = block(at.x, Math.floor(feet.y - 0.05), at.z)
@@ -120,6 +126,27 @@ function createMineTable (ctx, actions = null) {
       else if (ROCK.test(here.name ?? '') && !here.protected && !here.protectionSource && apart && others.every(p => solid(block(p.x, p.y, p.z)))) out.push({ ...cell, dig: true })
     }
     return out.sort((a, b) => Number(a.dig) - Number(b.dig))
+  }
+
+  // In the middle of a storage room the walls are several blocks away.
+  // Walk only to an open aisle on an already received bottom slab of this
+  // level. The placement cell is re-evaluated from the actual new stand.
+  function wallStands (branch) {
+    const feet = ctx.getFeet?.(), plan = branch?.plan
+    if (!feet || !plan || branch.pendingAction || branch.vein || typeof actions?.walk !== 'function') return []
+    const y = levelOf(feet), stands = []
+    if (!plan.layers?.some(layer => layer.y === y)) return []
+    for (let x = Math.floor(feet.x) - NEAR; x <= Math.floor(feet.x) + NEAR; x++) {
+      for (let z = Math.floor(feet.z) - NEAR; z <= Math.floor(feet.z) + NEAR; z++) {
+        const gap = Math.hypot(x + 0.5 - feet.x, z + 0.5 - feet.z)
+        if (gap < 0.7 || gap > NEAR + 0.3 || !bottomSlab(block(x, y - 1, z))) continue
+        if (![y, y + 1].every(h => { const b = block(x, h, z); return b?.known === true && !b.extra?.length && OPEN.test(b.name) })) continue
+        if (!['storage', 'main', 'branch'].includes(classifyMineCell(plan, { x, y, z }).role)) continue
+        const to = { x: x + 0.5, y: y - 0.5, z: z + 0.5 }
+        if (spots(plan, to).length) stands.push({ gap, to })
+      }
+    }
+    return stands.sort((a, b) => a.gap - b.gap).slice(0, 3).map(entry => entry.to)
   }
 
   const stopped = () => ctx.cancelled?.() === true || ctx.signal?.aborted === true
@@ -170,7 +197,15 @@ function createMineTable (ctx, actions = null) {
     if (!await carry(branch, { wood }) || stopped()) return null
     const standing = near()
     if (standing) return { cell: standing, placed: false }
-    const hands = ports(), cells = spots(branch.plan).slice(0, 3)
+    const hands = ports()
+    let cells = spots(branch.plan).slice(0, 3)
+    if (!cells.length) for (const to of wallStands(branch)) {
+      const moved = await actions.walk(to)
+      if (stopped() || moved?.status === 'interrupted') return null
+      if (!confirmed(moved)) continue
+      cells = spots(branch.plan).slice(0, 3)
+      if (cells.length) break
+    }
     // Nothing beside the Bot here (in the shaft's bay, the storage room): the craft goes the old way, and is looked at
     // again from the next place.
     if (!cells.length) { say('ここでは坑道の横に作業台を置けるマスがないため、地上の作業台を使います'); return null }
@@ -240,7 +275,7 @@ function createMineTable (ctx, actions = null) {
     return true
   }
 
-  return { set, back, carry, reclaim, ready, near, spots, rest, resting, kit, kitAsked }
+  return { set, back, carry, reclaim, ready, near, spots, wallStands, rest, resting, kit, kitAsked }
 }
 
 module.exports = { createMineTable, levelOf, woodOf, REST_MS, KIT_WOOD, KIT_MS, KIT_REST_MS }

@@ -155,6 +155,34 @@ test('with no table carried, one is made of the wood beyond the sticks; with too
   }
 })
 
+test('the unfinished room can reach a wall from its middle over received slabs for a night refill', async t => {
+  const { w, count, set, crafted, placed, recovered } = await inMain(t)
+  const middle = { x: 4.5, y: 65.5, z: 5.5 }
+  w.setFeet(middle)
+  assert.equal(createMineTable(w.ctx).spots(w.plan).length, 0)
+  set('cobblestone_slab', 0)
+  set('crafting_table', 1)
+  w.give('cobblestone', 64)
+  // No commissioned supply pair yet.
+  w.branch.storage.pairs = {}
+  w.branch.segmentTask = { layer: 'upper', stepId: 'upper:lobby:3' }
+  const night = require('../src/modes/mining/mine-night')
+  w.ctx.shared.mineTableRest = { until: Date.now() + 600000, why: 'MINE_TOOL_SUPPLY' }
+  assert.equal(night.hold(w.ctx).code, 'MINE_NIGHT_HOLD')
+  assert.equal(night.held(w.ctx), null, 'after getting picks, a local slab refill can proceed')
+  assert.equal(night.hold(w.ctx).code, 'MINE_NIGHT_HOLD', 'an outdoor trip stays forbidden')
+  assert.equal(night.held(w.ctx).wait.code, 'DAWN', 'no loop if the same local try fails')
+  delete w.ctx.shared.mineNightHold
+  const climbs = w.climbs.length
+  await w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
+  assert.ok(count('cobblestone_slab') > 0, JSON.stringify({ crafted, placed, lines: w.lines.slice(-3) }))
+  assert.equal(classifyMineCell(w.plan, placed[0]).role, 'vein_candidate')
+  assert.equal(recovered.length, placed.length)
+  assert.equal(w.climbs.length, climbs)
+  assert.equal(w.ctx.shared.mineNightHold, undefined)
+  assert.equal(count('crafting_table'), 1)
+})
+
 test('the corridor slabs are made at the wall table at night instead of waiting for the morning', async t => {
   const { w, count, set, crafted, placed, recovered } = await inMain(t)
   set('cobblestone_slab', 0); set('crafting_table', 1); w.give('cobblestone', 64)

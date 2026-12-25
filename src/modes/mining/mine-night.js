@@ -34,11 +34,29 @@ function hold (ctx) {
 
 // The expedition's night in a mine whose way out was refused this night: a DAWN wait until the morning, or null (and
 // the note is let go once it is day).
+function localFloorRefill (ctx, note) {
+  const branch = ctx.memory?.early?.mine?.branch
+  if (!branch?.segmentTask || branch.vein || branch.pendingAction || ctx.shared.inventoryUncertain || !ctx.getBlock) return false
+  const { held, slabHeld } = require('./mine-observed')
+  const bag = ctx.runtime?.inventory?.(), slabs = slabHeld(bag)
+  if (slabs == null || slabs >= 12 || held(bag, 'cobblestone') < 35 || held(bag, 'crafting_table') < 1 ||
+      !require('../dig-tool').digTool(bag.items, 'minecraft:stone')) return false
+  const key = [note.round, branch.plan?.id, branch.segmentTask.stepId, slabs].join('/')
+  if (ctx.shared.mineFloorTried === key) return false
+  const table = require('./mine-table').createMineTable(ctx, ctx.minePorts)
+  if (!table.ready(branch) || !(table.near() || table.spots(branch.plan).length || table.wallStands(branch).length)) return false
+  ctx.shared.mineFloorTried = key
+  return true
+}
+
 function held (ctx) {
   const note = ctx.shared?.mineNightHold
   if (!note) return null
   const dark = night(ctx)
   if (!dark || note.round !== round(dark.clock)) { delete ctx.shared.mineNightHold; return null }
+  // Having a workbench, stone and a usable wall now can end an indoor
+  // supply wait. Any actual climb out still has to pass hold() above.
+  if (localFloorRefill(ctx, note)) { delete ctx.shared.mineNightHold; return null }
   return { phase: 'waiting', reason: '夜のため、採掘場の中で朝を待ちます。', wait: { code: 'DAWN' } }
 }
 
