@@ -48,7 +48,9 @@ async function inMain (t) {
   }
   ops.crafting.openInventory = async () => { open = { table: false } }
   ops.crafting.craft = async (output, { times = 1 } = {}) => {
-    const [parts, per, table] = RECIPES[output] ?? []
+    const [base, per, table] = RECIPES[output] ?? []
+    const parts = output === 'minecraft:stone_pickaxe' && w.ctx.runtime.deepPickRecipe?.() && count('cobblestone') < 3
+      ? { cobbled_deepslate: 3, stick: 2 } : base
     if (!parts) throw Error('no recipe ' + output)
     if (table && open?.table !== true) throw Error('作業台を開いていません')
     for (let i = 0; i < times; i++) {
@@ -155,6 +157,26 @@ test('the last worn stone pick opens the wall for its own spare before it breaks
   assert.equal(w.climbs.length, climbs)
   await w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
   assert.equal(count('stone_pickaxe'), 2)
+})
+
+test('a received deepslate pick recipe keeps the stone tool supply underground without counting mixed or unreceived ingredients', async t => {
+  const { w, count, set, crafted } = await inMain(t)
+  set('stone_pickaxe', 0); set('crafting_table', 1); set('cobblestone', 1); set('cobbled_deepslate', 2)
+  let available = true
+  w.ctx.runtime.deepPickRecipe = () => available
+  const climbs = w.climbs.length
+  const ensure = () => w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
+  assert.notEqual((await ensure()).code, 'MINE_TOOL_SUPPLY')
+  set('cobbled_deepslate', 64)
+  available = false
+  assert.notEqual((await ensure()).code, 'MINE_TOOL_SUPPLY')
+  assert.equal(count('stone_pickaxe'), 0)
+  available = true
+  const result = await ensure()
+  assert.equal(result.code, 'MINE_TOOL_SUPPLY', JSON.stringify({ result, crafted, lines: w.lines.slice(-4) }))
+  assert.equal(count('stone_pickaxe'), 4)
+  assert.equal(count('cobbled_deepslate'), 52)
+  assert.equal(w.climbs.length, climbs)
 })
 
 test('at night in the main, the stone pickaxes for the rock are made at the table set into the wall, and the table comes back', async t => {

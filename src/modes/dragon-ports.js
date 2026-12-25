@@ -26,6 +26,9 @@ function createDragonRuntimePorts (rt) {
     dragonHealth: actor => rt.userBehaviors?.dragonHealth?.(actor),
     onFailure: rt.initialization?.onFailure,
     mineState: () => rt.quarryState(),
+    deepPickRecipe: () => rt.crafting.describeRecipes?.('minecraft:stone_pickaxe')?.some(r =>
+      r.id === 'minecraft:stone_pickaxe_from_cobbled_deepslate' && r.block === 'crafting_table' &&
+      r.output?.length === 1 && r.output[0].name === 'minecraft:stone_pickaxe' && r.output[0].count === 1) === true,
     minePlacementAudit: createMinePlacementAudit(rt),
     mineConfirmPosition: (feet, options) => rt.confirmQuarryPosition(feet, options),
     // Drops a prediction the server disproved (house/crossing-origin.js).

@@ -20,9 +20,17 @@ const PICKS = ['wooden', 'wooden', 'stone', 'iron', 'diamond']
 // The wait for it is bounded: no stone pickaxe made of the parts in ROCK_ASK_MS, the rock is dug with what is carried
 // for ROCK_REST_MS (the old way), and then asked again.
 const ROCK_ASK_MS = 10 * 60000, ROCK_REST_MS = 30 * 60000
+// These are separate server recipes. A mixture of two kinds of rock
+// must never be used as a count of three for the tool recipe.
+function pickRock (ctx, items) {
+  const stone = count('cobblestone', items), deep = count('cobbled_deepslate', items)
+  return stone < 3 && deep >= 3 && ctx.runtime?.deepPickRecipe?.() === true
+    ? { material: 'cobbled_deepslate', count: deep } : { material: 'cobblestone', count: stone }
+}
+
 function rockPickWanted (ctx, items) {
   const shared = ctx.shared
-  if (diggerWanted(items, name => count(name, items)) !== 'make') { if (shared) delete shared.mineRockPick; return false }
+  if (diggerWanted(items, name => name === 'cobblestone' ? pickRock(ctx, items).count : count(name, items)) !== 'make') { if (shared) delete shared.mineRockPick; return false }
   if (!shared) return true
   const now = (ctx.now ?? Date.now)(), ask = shared.mineRockPick
   if (!ask || Number.isFinite(ask.restUntil) && now >= ask.restUntil) {
@@ -43,7 +51,7 @@ function spareStation (ctx, items, tool, shaftOnly, table) {
   const branch = ctx.memory?.early?.mine?.branch, plan = branch?.plan, shaft = plan?.shaft
   if (!ctx.shared || !plan?.id || !shaft || tool?.name !== 'minecraft:stone_pickaxe' || items.length > 32) return false
   if (items.filter(row => row.count > 0 && /_pickaxe$/.test(row.name)).length !== 1 ||
-      count('cobblestone', items) < 35 || (count('stick', items) < 2 && count('planks', items) < 2 && !count('log', items))) return false
+      pickRock(ctx, items).count < 35 || (count('stick', items) < 2 && count('planks', items) < 2 && !count('log', items))) return false
   if (!shaftOnly) {
     // One 3 m main section takes 18 body blocks and six floors.
     if (!(tool.remaining > 0 && tool.remaining <= 24) || branch.pendingAction || branch.vein ||
@@ -87,7 +95,7 @@ function createMineTools (ctx, actions) {
     // Coal asks only for a wooden pick, but a wooden pick needs planks, and planks a log; with cobblestone and sticks
     // carried a stone pick is made instead (live 2026-11-29 03:46 JST: cobblestone 48, stick 10, 「wooden_pickaxe 0/1 ←
     // planks 1/3 ← log 0/1」, three 48 m wood trips while hunger fell to 10).
-    const stoneParts = count('cobblestone', inventory.items) >= 3 && count('stick', inventory.items) >= 2
+    const stoneParts = pickRock(ctx, inventory.items).count >= 3 && count('stick', inventory.items) >= 2
     let name = ((material === 'wooden' || !material) && stoneParts ? 'stone' : material ?? 'stone') + '_pickaxe'
     const diamondWork = resource === 'diamond' || /^minecraft:(?:deepslate_)?diamond_ore$/.test(blockName ?? '')
     if (!rock && diamondWork && request?.requester === 'early' &&
@@ -114,7 +122,7 @@ function createMineTools (ctx, actions) {
     // Up to three spares from the parts carried: one spare still meant a climb out every hour and a half, 18 stone picks
     // and 37 surface table visits in a day (live 2026-12-05 08:31 - 2026-12-06 08:31 JST).
     // The sticks are counted with those the planks and one log carried make (dig-tool.js stickParts).
-    const spare = name === 'stone_pickaxe' ? Math.max(0, Math.min(3, Math.floor(count('cobblestone', inventory.items) / 3) - 1, Math.floor(stickParts(item => count(item, inventory.items)) / 2) - 1)) : 0
+    const spare = name === 'stone_pickaxe' ? Math.max(0, Math.min(3, Math.floor(pickRock(ctx, inventory.items).count / 3) - 1, Math.floor(stickParts(item => count(item, inventory.items)) / 2) - 1)) : 0
     const target = count(name, inventory.items) + 1 + (extra ? 0 : spare)
     // Away from the house a call makes one thing (dragon-supplies.js gain: one craft a call), and the next look found the
     // first stone pickaxe and went back down without the spares. The steps go on in this call while each changes what is
@@ -130,7 +138,7 @@ function createMineTools (ctx, actions) {
     // The planks the pickaxe's own sticks take (none with two sticks carried), and the parts of one more pickaxe in the
     // bag: in the mine only what they make is made, as no wood is looked for from there (its way out is the surface's).
     const wood = () => count('stick', bag()) >= 2 ? 0 : 2
-    const parts = () => count('cobblestone', bag()) >= 3 && (count('stick', bag()) >= 2 || count('planks', bag()) >= 2 || count('log', bag()) >= 1)
+    const parts = () => pickRock(ctx, bag()).count >= 3 && (count('stick', bag()) >= 2 || count('planks', bag()) >= 2 || count('log', bag()) >= 1)
     try {
       if (extra !== 'home' && name === 'stone_pickaxe' && parts()) here = await table.set(undefined, { wood: wood() })
       if (extra === 'wall' && !here) {
@@ -164,4 +172,4 @@ function createMineTools (ctx, actions) {
   }
 }
 
-module.exports = { createMineTools }
+module.exports = { createMineTools, pickRock }

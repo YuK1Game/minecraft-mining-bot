@@ -25,7 +25,8 @@ function fixture (t) {
 
 test('actual Runtime exposes the mine ports and forwards its shared Input frame and receipt', t => {
   const f = fixture(t)
-  for (const name of ['mineState', 'mineObserve', 'mineLadderMove', 'mineLadderDiagnostics', 'mineConfirmPosition']) assert.equal(typeof f.ports[name], 'function', name)
+  for (const name of ['mineState', 'mineObserve', 'mineLadderMove', 'mineLadderDiagnostics', 'mineConfirmPosition', 'deepPickRecipe']) assert.equal(typeof f.ports[name], 'function', name)
+  assert.equal(f.ports.deepPickRecipe(), false, 'the offline peer supplied no such recipe')
   assert.equal(f.ports.mineLadderDiagnostics().ladderOwnsInput, false)
   assert.equal(f.ports.mineState().lifecycle.deathId, 0)
   const input = f.wireInputOptions.at(-1)

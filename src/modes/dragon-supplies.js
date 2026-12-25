@@ -578,7 +578,9 @@ function createDragonSupplies (ctx) {
       }
       return await mining.beforeSurfaceSupply(ctx) ?? provisionFood(ctx, target)
     }
-    const recipe = ingredient[name], material = smelted[name]
+    const deepPick = name === 'stone_pickaxe' && (ctx.mineSupplyWork || ctx.mineCraftHere) &&
+      require('./mining/mine-tools').pickRock(ctx, rows()).material === 'cobbled_deepslate'
+    const recipe = deepPick ? { cobbled_deepslate: 3, stick: 2 } : ingredient[name], material = smelted[name]
     if (name === 'water_bucket') await fill(name)
     else if (name === 'planks') {
       const log = rows().find(i => matches('log', i))
