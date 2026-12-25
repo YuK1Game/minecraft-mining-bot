@@ -131,7 +131,14 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
         try { await furnace.waitOutput(output, expected, { timeoutMs: Math.min(180000, expected * 11000 + 5000) }) } catch (error) { if (!disposed()) refused(error) }
       }
       await take()
-      if (ready()) needed = { input: Math.max(0, amount - (count(accepts) - before) - (held(0)?.name === input ? held(0).count : 0)), fuel: held(0)?.count > 0 && !burning() }
+      if (ready()) {
+        // The caller adds the missing amount to its actual inventory.
+        // Clearing a different load leaves the entire requested input in
+        // the bag. An interrupted transfer may also leave part of it there.
+        const inBag = Math.min(count(name => name === input), limit(input))
+        const inOven = held(0)?.name === input ? held(0).count : 0
+        needed = { input: Math.max(0, amount - (count(accepts) - before) - inOven - inBag), fuel: held(0)?.count > 0 && !burning() }
+      }
       if (ready() && request.recoverColdIron && held(0)?.name === input && held(0).count > 0) {
         if (burning()) needed.cookingIron = held(0).count
         else needed.reservedIron = held(0).count

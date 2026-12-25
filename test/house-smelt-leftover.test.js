@@ -9,7 +9,8 @@ const { createHousePorts } = require('../src/modes/house/house-ports')
 function bench ({ furnace, items, known = true, burnTicks = 0, receive = true, cancelAfterTake = false, uncertainAfterTake = false }) {
   const calls = [], transfers = []
   let cancelled = false, uncertain = false
-  const cooked = name => name.replace('minecraft:', 'minecraft:cooked_')
+  const cooked = name => name === 'minecraft:oak_log' ? 'minecraft:charcoal'
+    : name === 'minecraft:raw_iron' ? 'minecraft:iron_ingot' : name.replace('minecraft:', 'minecraft:cooked_')
   const give = (name, count) => { const stack = items.find(item => item.name === name); if (stack) stack.count += count; else items.push({ name, count, slot: items.length }) }
   const put = (index, slot, count) => {
     const source = items.find(item => item.slot === slot)
@@ -69,6 +70,24 @@ test('another kind of input left in the furnace is cooked and taken, not refused
   // The furnace is clear now: the next cook is the ordinary one.
   items.push({ name: 'minecraft:coal', count: 1, slot: 9 })
   assert.equal(await ports.smelt({ x: 0, y: 0, z: 0 }, 'minecraft:beef', 1, 'minecraft:coal', 1, 'minecraft:cooked_beef'), 1)
+})
+
+test('an earlier furnace load does not send the pickaxe order out for the same three raw iron again', async () => {
+  for (const carried of [1, 3]) {
+    const furnace = [{ name: 'minecraft:oak_log', count: 2 }, none(), none()]
+    const items = [{ name: 'minecraft:raw_iron', count: carried, slot: 0 }, { name: 'minecraft:charcoal', count: 1, slot: 1 }]
+    const { ports } = bench({ furnace, items })
+    const made = await ports.smelt({ x: 0, y: 0, z: 0 }, 'minecraft:raw_iron', 3, 'minecraft:charcoal', 1, 'minecraft:iron_ingot')
+    assert.equal(made, 0)
+    assert.equal(count(items, 'minecraft:raw_iron'), carried)
+    assert.equal(ports.smeltNeed().input, 3 - carried)
+    assert.equal(count(items, 'minecraft:charcoal'), 2)
+    if (carried === 3) {
+      assert.equal(await ports.smelt({ x: 0, y: 0, z: 0 }, 'minecraft:raw_iron', 3, 'minecraft:charcoal', 1, 'minecraft:iron_ingot'), 3)
+      assert.equal(count(items, 'minecraft:iron_ingot'), 3)
+      assert.equal(count(items, 'minecraft:raw_iron'), 0)
+    }
+  }
 })
 
 test('another fuel already in the furnace is used instead of ours', async () => {

@@ -626,7 +626,10 @@ function createDragonSupplies (ctx) {
       const resumeIron = fieldIron && !!refitting.ironOven
       const refitBatch = fieldIron && held(material) >= 8 && held(material) < plannedBatch
       const batch = refitBatch ? held(material) : plannedBatch
-      const sameGather = !resumeIron && !refitBatch && gather?.name === name && gather.dimension === dimension && at >= gather.at && (gather.need.input > 0 && held(material) < (gather.inputGoal ?? 1) || gather.need.fuel && !fuel)
+      // A previous furnace visit can reduce the input order, never raise
+      // it above the batch still requested by the current recipe.
+      const savedGoal = Math.min(batch, gather?.inputGoal ?? 1)
+      const sameGather = !resumeIron && !refitBatch && gather?.name === name && gather.dimension === dimension && at >= gather.at && (gather.need.input > 0 && held(material) < savedGoal || gather.need.fuel && !fuel)
       const fetching = sameGather && (inMine || at - gather.at < 60000)
       // Charcoal with no planks to burn its log: the planks are a craft in hand, before any furnace is read (the read
       // belongs to the smelt that asked for the charcoal).
@@ -649,15 +652,14 @@ function createDragonSupplies (ctx) {
         need = house.smeltNeed()
         if (house.why()) trouble = 'かまど: ' + house.why()
         if (!need) return pending(trouble ?? 'かまどの受信を確認します。')
-        ctx.shared.dragonSmeltGather = { name, dimension, at: (ctx.now ?? Date.now)(), need, inputGoal: held(material) + need.input }
+        ctx.shared.dragonSmeltGather = { name, dimension, at: (ctx.now ?? Date.now)(), need, inputGoal: Math.min(batch, held(material) + need.input) }
       } else if (!fetching && sameGather) {
         // Away from any furnace when the 60s re-check expires: keep the furnace-measured
         // inputGoal instead of resetting to `batch` (which invalidated mine stockKey and
         // bounced between wood search and the shaft every 60s: live 2026-11-28 19:21-19:25 JST).
         need = gather.need
       }
-      const requestedInput = (fetching || (!furnace && sameGather)) ? gather.inputGoal ?? 1 : need ? held(material) + need.input : batch
-      const inputGoal = fieldIron ? Math.min(requestedInput, batch) : requestedInput
+      const inputGoal = (fetching || (!furnace && sameGather)) ? savedGoal : need ? Math.min(batch, held(material) + need.input) : batch
       if ((!need || need.input > 0) && held(material) < inputGoal) {
         // With no reusable furnace nearby, the batch is still a demand for
         // raw material. Keep that demand while the mine is underground;
