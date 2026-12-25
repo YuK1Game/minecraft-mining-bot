@@ -85,6 +85,36 @@ async function prepareIronWork (ctx, batch, { held, house, acquire }) {
   return waiting('木炭を焼ける空きかまどと、残っている精錬材料を確認します。')
 }
 
+// An equipment trip can be back at the house for another supply before
+// the entire kit's iron is mined. Use that load and the fuel on hand now.
+// Keep the smaller batch across furnace visits. Its completion only lets the
+// parent re-read the ingots and craft, it never certifies a piece of gear.
+async function prepareTripIron (ctx, target, ports) {
+  const state = ctx.memory?.early, mine = state?.mine?.branch
+  const bag = ctx.runtime.inventory?.(), { held, house } = ports
+  if (!state || mine?.segmentTask || mine?.vein || mine?.pendingAction || ctx.cancelled() ||
+      !bag?.known || bag.uncertain || ctx.shared.inventoryUncertain || !ctx.saveMine ||
+      typeof house?.visitFurnace !== 'function' || ctx.runtime.raw()?.dimension !== 'overworld' ||
+      !require('./house/house-exit').inside(ctx.shared.playerHouse?.origin, ctx.getFeet?.())) return null
+  const carried = held('iron_ingot')
+  if (state.tripIron?.target <= carried || state.tripIron?.rawTarget) delete state.tripIron
+  if (!state.tripIron) {
+    const amount = Math.min(target - carried, held('raw_iron'), (held('coal') + held('charcoal')) * 8)
+    if (amount < 1) return null
+    state.tripIron = { target: carried + amount }
+  }
+  const batch = state.tripIron
+  ctx.activity?.(`拠点のかまどで盾と防具用の鉄を精錬しています（${carried}/${batch.target}）。`)
+  const out = await prepareIronWork(ctx, batch, ports)
+  if (ctx.cancelled()) return waiting('かまどの材料と鉄の所持数を確認します。')
+  if (batch.rawTarget) { delete state.tripIron; return null }
+  if (out.done) {
+    delete state.tripIron
+    return waiting(`盾と防具に使う鉄インゴットを${held('iron_ingot')}個確認しました。`)
+  }
+  return out.cooking ? waiting(`拠点のかまどで盾と防具用の鉄を精錬しています（${held('iron_ingot')}/${batch.target}）。`) : out
+}
+
 async function prepareHomeIron (ctx, batch, { held, house, acquire }) {
   if (!Number.isSafeInteger(batch.target) || batch.target < 1 || batch.target > maxIron) {
     return { done: true, reason: '今の所持品と備蓄から鉄の必要数を計算し直します。' }
@@ -151,4 +181,4 @@ async function prepareHomeIron (ctx, batch, { held, house, acquire }) {
   return waiting(`本拠点で鉄を精錬しています（${held('iron_ingot')} / ${batch.target}個）。` + (house.why() ? ' ' + house.why() : ''))
 }
 
-module.exports = { enabled, usesIron, homeIronTarget, prepareHomeIron, homeStation }
+module.exports = { enabled, usesIron, homeIronTarget, prepareHomeIron, prepareTripIron, homeStation }

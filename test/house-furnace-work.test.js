@@ -14,6 +14,27 @@ const { received } = require('./helpers/waterguard-world')
 const iron = targetHeld => ({ input: 'minecraft:raw_iron', output: 'minecraft:iron_ingot', targetHeld, fuel: 'minecraft:coal' })
 const visit = (f, request = iron(24)) => serviceHomeFurnaces(f.ctx, request, { approach: async () => true })
 
+test('the first armor load is smelted on a home visit, with an unfinished mine and incomplete inventory left alone', async () => {
+  const { prepareTripIron } = require('../src/modes/dragon-home-iron')
+  const f = furnaceWorkServer({ raw_iron: 8, charcoal: 1 })
+  const run = () => prepareTripIron(f.ctx, 25, { held: f.held, house: f.ctx.house, acquire: f.ctx.supplies.acquire })
+  const mine = f.ctx.memory.early.mine = { branch: { segmentTask: { stepId: 'busy' } } }
+  assert.equal(await run(), null)
+  delete mine.branch.segmentTask
+  f.ctx.shared.inventoryUncertain = true
+  assert.equal(await run(), null)
+  f.ctx.shared.inventoryUncertain = false
+  assert.equal((await run()).done, false)
+  assert.equal(f.held('raw_iron'), 0)
+  assert.equal(f.held('iron_ingot'), 0)
+  assert.deepEqual(f.requests.map(q => q.kind), ['input', 'fuel'])
+  f.cooked()
+  assert.equal((await run()).done, false, 'the parent equipment order is still open')
+  assert.equal(f.held('iron_ingot'), 8)
+  assert.equal(await run(), null)
+  assert.equal(f.acquired.length, 0)
+})
+
 test('native furnace receipts distribute 24 inputs over three ovens and reentry never procures or inserts them twice', async () => {
   const f = furnaceWorkServer({ raw_iron: 24, coal: 3 })
   const prepared = await visit(f)

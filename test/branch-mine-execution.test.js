@@ -275,6 +275,21 @@ test('a partly finished segment replenishes materials and resumes the same curso
   assert.equal(w.branch.segmentTask,undefined)
 })
 
+test('the first shield and armor share one ore request with no extra trip for the last ingot', async t => {
+  const w = createMineWorld(t)
+  w.ctx.memory.stage = 'early'
+  w.ctx.memory.goal = { key: 'early.diamond_kit' }
+  w.ctx.shared.expeditionStarterOnly = true
+  w.give('oak_planks', 6)
+  const supplies = w.ctx.supplies = createDragonSupplies(w.ctx)
+  await supplies.acquire('shield', 1)
+  assert.equal(w.branch.request.resource, 'raw_iron')
+  assert.equal(w.branch.request.targetHeld, 25)
+  w.give('raw_iron', 8)
+  await supplies.acquire('shield', 1)
+  assert.equal(w.ctx.shared.dragonSmeltGather.inputGoal, 25)
+})
+
 test('the real ingot supplier keeps its raw batch underground after the first partial ore receipt',async t=>{
   const w=createMineWorld(t),supplies=createDragonSupplies(w.ctx)
   w.ctx.supplies=supplies

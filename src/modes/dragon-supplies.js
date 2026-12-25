@@ -400,6 +400,8 @@ function createDragonSupplies (ctx) {
   // Each thing asked for is said to the decision journal with what is held of it (decision-journal.js `need`):
   // things asked for inside one another are one line there.
   const activeAcquire = new Map()
+  const firstArmor = () => ctx.shared.expeditionStarterOnly === true && ctx.memory?.stage === 'early' &&
+    ctx.memory.goal?.key === 'early.diamond_kit' && ['shield', 'iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots'].some(name => activeAcquire.has(name))
   async function acquire (requested, target = 1, options = {}) {
     const key = bare(requested)
     const topLevel = activeAcquire.size === 0
@@ -595,7 +597,12 @@ function createDragonSupplies (ctx) {
         const taken = await bank(stored.pos, item, held(item) + wanted, true)
         return taken.done ? pending(item + ' をチェストから取り出しました。') : taken
       }
-      const plannedBatch = mining.enabled(ctx) ? Math.max(1, Math.min(name === 'iron_ingot' ? 24 : 8, target - held(name))) : 1
+      const kit = name === 'iron_ingot' && firstArmor() && mining.enabled(ctx)
+      if (kit) {
+        const cooking = await homeIron.prepareTripIron(ctx, target, { held, house, acquire })
+        if (cooking) return cooking
+      }
+      const plannedBatch = mining.enabled(ctx) ? Math.max(1, Math.min(kit ? 25 : name === 'iron_ingot' ? 24 : 8, target - held(name))) : 1
       const plank = rows().find(i => matches('planks', i))
       // Coal or charcoal: planks burn only a log into charcoal (the owner's rule, 2026-11-26 17:07 JST; the iron, gold and
       // glass took planks as their fuel here until 2026-12-11).
@@ -713,7 +720,9 @@ function createDragonSupplies (ctx) {
           // Arrow parts for every arrow still wanted, four arrows a craft: one feather a trip sent the Bot down a mine
           // for each four arrows (live 2026-12-07 15:54-16:04 JST, 36 feathers banked, arrow 4 → 8 of 32).
           const arrowParts = name === 'arrow' ? Math.ceil(Math.max(1, target - held(name)) / 4) * missing[1] : 0
-          const input = await acquire(missing[0], Math.max(missing[1] * times, arrowParts, Math.min(24, kitIron)))
+          const outfit = missing[0] === 'iron_ingot' && firstArmor() && mining.enabled(ctx)
+          const iron = outfit ? require('./house/kit-iron').kitNeed(getInventory(), { worn: runtime.armor?.(), diamondFirst: true }) : Math.min(24, kitIron)
+          const input = await acquire(missing[0], Math.max(missing[1] * times, arrowParts, iron))
           if (!input.done && input.result) return input
         }
       } else if (small.has(name)) await bench.craftSmall(full(name), 1)
