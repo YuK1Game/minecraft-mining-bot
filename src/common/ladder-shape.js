@@ -1,6 +1,6 @@
 'use strict'
 
-const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
+const { ladderSupportOk } = require('../quarry/storage/storage-site-terrain')
 const { bottomCobblestoneSlab } = require('./cobblestone-slab')
 // Collision/selection plates from the pinned Bedrock 1.26.60 block states.
 // A rung is never transparent by name alone: facing and a full backing block
@@ -33,7 +33,9 @@ function ladderRayClear (block, position, eye, point, read) {
   if (block?.known !== true || block.name !== 'minecraft:ladder' || block.extra?.length || !finite(position) || typeof read !== 'function') return false
   const face = block.properties?.facing_direction
   const shape = Number.isInteger(face) ? SHAPES[face] : null
-  if (!shape || !placementSupportOk(read({ x: position.x + shape.wall[0], y: position.y, z: position.z + shape.wall[1] }))) return false
+  if (!shape) return false
+  const wall = { x: position.x + shape.wall[0], y: position.y, z: position.z + shape.wall[1] }
+  if (!ladderSupportOk(read(wall), wall, read)) return false
   return rayMissesBox(shape.box, position, eye, point)
 }
 

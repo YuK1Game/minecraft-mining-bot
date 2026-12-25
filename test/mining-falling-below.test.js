@@ -49,6 +49,18 @@ test('shaft descent removes only the very top gravel with a continuous dry colum
   assert.equal(preview().ready, false)
 })
 
+test('the second gravel step sees the next face past the received ladder plate, only while the wall is supported', () => {
+  const f = fixture()
+  const p = { x: 0, y: 64, z: 0, expectedName: 'minecraft:gravel', expectedRuntimeId: 1, accessPreparation: 'shaft_descent' }
+  for (const z of [-1, 0]) for (let y = 62; y <= 65; y++) f.set({ x: 0, y, z }, y === 62 ? 'stone' : 'gravel')
+  f.set({ x: 0, y: 66, z: -1 }, 'stone')
+  for (const y of [65, 66]) f.setRaw({ x: 0, y, z: 0 }, { known: true, name: 'minecraft:ladder', boundingBox: 'empty', properties: { facing_direction: 3 }, extra: [] })
+  const preview = () => f.mining.preview([p])
+  assert.equal(preview().ready, true, JSON.stringify(preview().errors))
+  f.setRaw({ x: 0, y: 62, z: -1 }, { known: false })
+  assert.equal(preview().ready, false)
+})
+
 test('gravel directly below the target does not refuse it; gravel beside or above still does', () => {
   const below = fixture(); below.set({ x: 1, y: 64, z: 0 }, 'gravel')
   assert.equal(below.mining.preview([below.target]).ready, true, JSON.stringify(below.mining.preview([below.target]).errors))
