@@ -53,4 +53,39 @@ function localApproach (ctx, target) {
   return require('./waterguard-placement-plan').standable(ctx.getBlock, feet)
 }
 
-module.exports = { routingOrigin, routingHouse, localApproach }
+// A lower-slab roof is 3.5 blocks above the bench, outside the local
+// station scan. Come down the same steps that gave access to the roof.
+async function downStarter (ctx, origin) {
+  const start = ctx.getFeet?.()
+  if (!start || start.y < origin.y + 3.8 || start.y > origin.y + 5) return false
+  const { standable } = require('./waterguard-placement-plan')
+  const path = [...starter.BLUEPRINT.access.construction_stairs.path].reverse()
+  for (const [x, y, z] of path) {
+    const at = model.transform([Math.floor(x), 0, Math.floor(z)], origin)
+    const stand = { x: at.x + 0.5, y: origin.y + y, z: at.z + 0.5 }
+    if (ctx.cancelled() || !standable(ctx.getBlock, stand)) return false
+    try { if (!await ctx.hands.walk(stand)) return false } catch { return false }
+    const feet = ctx.getFeet()
+    if (!feet || Math.hypot(feet.x - stand.x, feet.y - stand.y, feet.z - stand.z) > 0.5) return false
+  }
+  return true
+}
+
+async function starterStation (ctx, name) {
+  const state = ctx.memory?.early?.waterguard, origin = state?.origin
+  if (!ctx.shared?.expeditionStarterOnly || !starter.isStarter(origin) || state.starter?.upgrade?.started ||
+    !ctx.hands?.walk || !ctx.getFeet?.() || !ctx.getBlock || !['crafting_table', 'furnace'].includes(name)) return null
+  const feet = ctx.getFeet()
+  if (Math.hypot(feet.x - origin.x - 8, feet.z - origin.z - 9) > 16 || Math.abs(feet.y - origin.y) > 5) return null
+  const step = starter.plan(origin).steps.find(s => s.item === name && model.standing(s, ctx.getBlock))
+  if (!step) return null
+  const stand = require('../open-stand').createOpenStand({ getBlock: ctx.getBlock, getFeet: ctx.getFeet, walk: target => ctx.hands.walk(target) })
+  if (stand.here(step.position)) return step.position
+  if (feet.y >= origin.y + 3.8) await downStarter(ctx, origin)
+  if (ctx.cancelled()) return null
+  const access = require('./waterguard-home')
+  if (!await access.reachWaterguard(ctx, state) || ctx.cancelled()) return null
+  return await stand.go(step.position, ctx.cancelled) && !ctx.cancelled() ? step.position : null
+}
+
+module.exports = { routingOrigin, routingHouse, localApproach, downStarter, starterStation }

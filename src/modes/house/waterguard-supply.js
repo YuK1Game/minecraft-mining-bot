@@ -297,6 +297,9 @@ async function ensureWaterguardMaterial (ctx, step, options = {}) {
     return { ...current, result, progressed: !!previous && JSON.stringify(inventoryOf(ctx)?.items) !== previous, ...extra, reason: current.ready ? current.reason : reason }
   }
   async function station (name, depth) {
+    const indoor = await require('./waterguard-home-access').starterStation(ctx, name)
+    if (indoor && !stopped(ctx)) return { position: indoor }
+    if (stopped(ctx)) return { outcome: { ready: false, deferred: true, reason: '設備への移動を中断しました。' } }
     const existing = await supply.station(name, { existingOnly: true })
     if (stopped(ctx)) return { outcome: { ready: false, deferred: true, reason: '設備への移動を中断しました。' } }
     if (existing) return { position: existing }

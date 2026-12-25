@@ -62,6 +62,20 @@ test('the survival build lays the ready bed before spending the next day on the 
   assert.equal(state.adopted, false)
 })
 
+test('a builder short of roof slabs descends the real exterior stairs to craft at the indoor bench', async t => {
+  const w = builderWorld(t, { built: true }), state = adopted(w)
+  state.starter.ready = state.adopted = state.operational = false
+  delete w.ctx.shared.playerHouse
+  w.ctx.shared.expeditionStarterOnly = true
+  w.setFeet({ x: w.origin.x + 1.5, y: w.origin.y + 4.5, z: w.origin.z + 10.5 })
+  const door = w.dry.steps.find(s => s.component === 'starter.door')
+  for (const p of door.cells) w.put(p, 'air')
+  const at = await require('../src/modes/house/waterguard-home-access').starterStation(w.ctx, 'crafting_table')
+  assert.deepEqual(at, w.dry.steps.find(s => s.item === 'crafting_table').position)
+  assert.equal(Math.round(w.feet().y), w.origin.y + 1)
+  assert.equal(w.places.length, 0)
+})
+
 test('a door waiting on crafting does not starve the support needed for the roof steps', async t => {
   const w = builderWorld(t, { built: true }), state = adopted(w)
   w.ctx.shared.expeditionStarterOnly = true
