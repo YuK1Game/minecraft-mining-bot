@@ -16,6 +16,20 @@ const model = require('../src/modes/house/waterguard-blueprint')
 const { routingOrigin, routingHouse } = require('../src/modes/house/waterguard-home-access')
 const { enclosedHome } = require('../src/modes/house/house-outdoors')
 
+test('a home trip may hand off to local walking without asserting arrival from predicted feet', () => {
+  const { localApproach } = require('../src/modes/house/waterguard-home-access')
+  const target = { x: 27.5, y: 96, z: -10.5 }, feet = { x: 26.5, y: 95, z: -13.5 }
+  const raw = { dimension: 'overworld', position: { x: 12.6, y: 96.6, z: -13.5 }, chunkPublisher: { dimension: 'overworld', center: { x: 26, y: 96, z: -14 } } }
+  const ctx = { runtime: { raw: () => raw }, getFeet: () => feet, getBlock: (x, y) => received(y < 95 ? 'stone' : 'air') }
+  assert.ok(localApproach(ctx, target))
+  assert.equal(raw.position.x, 12.6)
+  raw.chunkPublisher.center.x = -38
+  assert.equal(localApproach(ctx, target), false)
+  raw.chunkPublisher.center.x = 26
+  ctx.getBlock = () => ({ known: false })
+  assert.equal(localApproach(ctx, target), false)
+})
+
 function fixture (rotation = 0, { receive = true, move = true, close = true } = {}) {
   const world = starterWorld({ rotation }), layout = accessLayout(world.origin), clicks = [], walks = []
   let feet = layout.approach, clock = 1000

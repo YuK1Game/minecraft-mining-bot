@@ -475,7 +475,8 @@ async function runWaterguard (ctx, options = {}) {
       return result(went ? working('施工場所の高さへ移っています。', 'WATERGUARD_RETURN') : waiting('施工場所の高さへ下りる（上がる）道を確認しています。', 'WATERGUARD_RETURN_UNREACHED'))
     }
     const gap = () => Math.abs(ctx.getFeet().y - point.y), before = gap(), far = before > RETURN_CLIMB
-    try { await ctx.travelTo({ destination: { x: point.x, ...(far ? { y: point.y } : {}), z: point.z } }, { aborted: ctx.cancelled }) } catch (error) {
+    try { await ctx.travelTo({ destination: { x: point.x, ...(far ? { y: point.y } : {}), z: point.z } },
+      { aborted: ctx.cancelled, until: () => require('./waterguard-home-access').localApproach(ctx, point) }) } catch (error) {
       if (!far || ctx.cancelled()) throw error
     }
     // The trip up or down that did not bring the Bot 4 nearer the plot's height: the walk that digs and stacks, a part
