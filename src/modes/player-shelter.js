@@ -38,7 +38,7 @@ function shelterDecision ({ pit, clock, vitals, hostileDistance, now, wanted }) 
 
 const MESSAGES = { night: '夜のため、ふたをした穴の中で朝まで待ちます。', rest: '体力回復のため、ふたをした穴の中で待ちます。' }
 
-function createPlayerShelter ({ getMode, shared, agent, recovery = null, getClock, getVitals, hostileDistance = () => null, travelBusy = () => false, dig, uncover, atExit = () => null, disposed = () => false, log = () => {}, now = Date.now }) {
+function createPlayerShelter ({ getMode, shared, agent, recovery = null, getClock, getVitals, hostileDistance = () => null, travelBusy = () => false, dig, uncover, atExit = () => null, prepare = null, disposed = () => false, log = () => {}, now = Date.now }) {
   let busy = false, reason = null
   const record = () => (shared.travelNight ??= { cover: null, pitTried: 0 })
   const active = () => busy || !!shared.travelNight?.cover && shared.travelNight.owner !== 'dragon' && shared.playerWanted === true
@@ -62,6 +62,7 @@ function createPlayerShelter ({ getMode, shared, agent, recovery = null, getCloc
         pit.reason = decision.reason; reason = MESSAGES[decision.reason]
         // Whoever dug the pit, nothing else plays while the Bot is inside it.
         if (agent.running()) agent.stop(reason)
+        else if (pit.reason === 'night' && agent.settled?.() !== false && prepare) await prepare(pit)
         return decision
       }
       if (decision.action === 'dig') {
@@ -72,6 +73,12 @@ function createPlayerShelter ({ getMode, shared, agent, recovery = null, getCloc
         for (let i = 0; i < 40 && agent.settled?.() === false && !disposed(); i++) await new Promise(resolve => setTimeout(resolve, 200))
         const result = await dig()
         if (result?.ok) { pit.cover = result.cover; pit.reason = decision.reason; log(`プレイヤーモード: ${reason}`); return decision }
+        // No pit block has been mined if the operating hand was busy
+        // clearing litter, or if the candidate failed the terrain check.
+        const handoff = (result?.beforeDig || /^FEET_REFUSED:/.test(result?.reason)) &&
+          /終了処理|未確定|前の操作|使用中|BUSY/.test(result.reason)
+        const site = /^(NO_FLOOR|OPEN_WALL|NO_WORKING_PICKAXE|NOT_DIGGABLE|HEAD_BLOCKED)\b/.test(result?.reason)
+        if (decision.reason === 'night' && (handoff || site)) pit.playerTriedAt = now() - RETRY_MS + (handoff ? 3000 : 12000)
         log(`プレイヤーモード: ここに避難の穴を作れません（${text(result?.reason)}）。プレイを続けます`)
         reason = null
         await restart()

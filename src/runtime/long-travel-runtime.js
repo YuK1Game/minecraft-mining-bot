@@ -81,7 +81,9 @@ function createLongTravelRuntime (rt) {
         if (cancelled()) return { ok: false, reason: 'LONG_TRAVEL_CANCELLED' }
         if (!hand.ok) return { ok: false, reason: hand.reason }
         rt.host.shared.travelDownUntil = Date.now() + 40000
-        try { rt.operations.mining.start([{ ...cell, accessPreparation: 'travel_down' }]) } catch (error) { return { ok: false, reason: `DIG_REFUSED:${String(error.message ?? error).slice(0, 60)}` } }
+        try { rt.operations.mining.start([{ ...cell, accessPreparation: 'travel_down' }]) } catch (error) {
+          return { ok: false, beforeDig: cell === plan.dig[0], reason: `DIG_REFUSED:${String(error.message ?? error).slice(0, 60)}` }
+        }
         if (!(await wait(() => isAir(cell), 35000))) return { ok: false, reason: 'DIG_UNCONFIRMED' }
       }
       if (!(await wait(() => { const f = feet(); return !!f && f.y <= cell.y + 0.05 }, 5000))) return { ok: false, reason: 'FALL_UNCONFIRMED' }

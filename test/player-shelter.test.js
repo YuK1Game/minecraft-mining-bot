@@ -45,6 +45,21 @@ function fixture () {
   return { shelter, shared, calls, logs, world }
 }
 
+test('a night pit refused before digging because combat was ending retries after the handoff', async () => {
+  let clock = 1000000, tries = 0
+  const shared = { playerWanted: true }
+  const shelter = createPlayerShelter({
+    shared, getMode: () => 'player', now: () => clock, getClock: () => ({ time: 12800, source: 'server_set_time' }),
+    getVitals: () => fine, agent: { start () {}, stop () {}, running: () => false },
+    dig: async () => ++tries === 1 ? { ok: false, beforeDig: true, reason: 'DIG_REFUSED:前の操作の終了処理を待ってください。' } : { ok: true, cover: { x: 0, y: 62, z: 0 } }
+  })
+  await shelter.tick()
+  clock += 4000
+  await shelter.tick()
+  assert.equal(tries, 2)
+  assert.ok(shared.travelNight.cover)
+})
+
 test('a night: stop playing, dig and cover, wait, open in the morning and play on', async () => {
   const f = fixture()
   assert.equal((await f.shelter.tick()).action, 'none')
