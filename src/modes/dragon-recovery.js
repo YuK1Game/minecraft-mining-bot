@@ -266,4 +266,28 @@ async function recoverDragon (ctx, record) {
   return working('復帰装備を持ち物で確認しました。保存した遠征を再開します。')
 }
 
-module.exports = { lootAge, recoverDragon }
+// Earlier drops can reappear when the home chunks load again. Take
+// nearby tools from a cluster on the way back, never travel to a stale
+// marker or give up a valuable death site for disposable equipment.
+function starterKit (shared, record, runtime, feet) {
+  const home = record?.early?.waterguard
+  if (!shared.expeditionStarterOnly || !feet || record.stage !== 'early' || !home?.origin || home.starter?.ready ||
+    !record.lastDeath || record.lastDeath.dimension !== 'overworld' || record.recovery?.deathInventory?.valuedCount > 0 ||
+    shared.inventoryUncertain || Date.now() < (shared.starterKitRetry ?? 0) ||
+    Math.hypot(feet.x - home.origin.x - 8, feet.z - home.origin.z - 9) > 32) return null
+  const s = runtime.raw()
+  if (s.dimension !== 'overworld' || !(s.health >= 12) || !s.inventory?.known || s.inventory.uncertain) return null
+  const missing = ['stone_sword', 'stone_pickaxe'].filter(n => !s.inventory.items.some(i => i.count > 0 && i.name?.endsWith(n.slice(5))))
+  if (!missing.length) return null
+  const actors = runtime.host().entities.snapshot({ kind: 'all' }).filter(a => a.dimension === 'overworld' && a.alive !== false)
+  if (actors.some(a => a.kind === 'player')) return null
+  const drops = actors.filter(a => a.kind === 'item' && a.alive && a.positionKnown && a.count > 0 && near(a.position, feet, 22))
+  for (const name of missing) {
+    const tool = drops.find(a => a.name === 'minecraft:' + name)
+    if (tool && drops.some(a => /_wool$|_log$|:cobblestone$/.test(a.name) && near(a.position, tool.position, 6)) &&
+      !actors.some(a => a.hostile && (!a.positionKnown || near(a.position, tool.position, 10)))) return name
+  }
+  return null
+}
+
+module.exports = { lootAge, recoverDragon, starterKit }

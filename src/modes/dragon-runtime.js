@@ -9,7 +9,7 @@ const { objectiveNow, runDragonEarly } = require('./dragon-early')
 const { stepNether } = require('./dragon-nether')
 const { createDragonStronghold } = require('./dragon-stronghold')
 const { runDragonEndStep } = require('./dragon-end')
-const { recoverDragon } = require('./dragon-recovery')
+const { recoverDragon, starterKit } = require('./dragon-recovery')
 const { createDragonSupplies } = require('./dragon-supplies')
 const { nightHome, recoveryHoldsNight, nightTakes, nightYield } = require('./dragon-night')
 const { heal, hungry, feed } = require('./dragon-heal')
@@ -49,6 +49,7 @@ function createDragonRuntime (ports) {
   // The starter jobs get the player at the mine's entrance, not inside the mine (dragon-mine-exit.js). Their night near
   // the house bed is the expedition's (dragon-night.js `nightTakes`).
   const legacyNeeded = memory => objectiveNow({ runtime, shared, memory, getFeet: ports.getFeet }).legacy === true &&
+    (ports.threatened() || !starterKit(shared, memory, runtime, ports.getFeet?.())) &&
     !inOwnMine({ runtime, getFeet: ports.getFeet ?? (() => raw()?.position), record: memory }) &&
     !nightTakes({ record: memory, runtime, shared, feet: ports.getFeet?.() ?? null, getBlock })
   let stepRecord = null, unpin = false, triedFinishHold = null
@@ -258,6 +259,12 @@ function createDragonRuntime (ports) {
     if (dim === 'overworld' && record.stage === 'early' && !inMine && !supplyActive && !rest.inside() && !ports.threatened()) {
       const lighting = await require('./dragon-surface-light').lightSurface(ctx, record)
       if (lighting) { judge('surface_light', '地上を松明で湧き潰しします', lighting.reason); return lighting }
+    }
+    const kit = !inMine && !ports.threatened() && starterKit(shared, record, runtime, ctx.getFeet?.())
+    if (kit) {
+      const gained = await require('./supply-drops').pickUpSupply(ctx, kit, 22)
+      if (gained) return { phase: 'recovering', reason: `拠点近くで ${kit} を回収しました。` }
+      shared.starterKitRetry = Date.now() + 30000
     }
     if (record.recovery || record.lootRecovery) {
       judge(...says.recover(record))

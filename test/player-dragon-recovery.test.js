@@ -19,6 +19,21 @@ function setup (dimension = 'overworld') {
   return { ctx, record, raw, calls, actors }
 }
 
+test('a bare starter prefers a nearby dropped kit to a distant wooden tool and never claims another player’s drops', () => {
+  const { ctx, record, actors, raw } = setup()
+  record.stage = 'early'
+  record.early.waterguard = { origin: { x: -8, y: 65, z: -8 }, starter: { ready: false } }
+  record.lastDeath = { at: Date.now(), dimension: 'overworld' }
+  ctx.shared.expeditionStarterOnly = true
+  for (const name of ['stone_pickaxe', 'stone_sword', 'white_wool']) actors.push({ kind: 'item', alive: true, dimension: 'overworld', name: 'minecraft:' + name, count: 1, positionKnown: true, position: { x: 3, y: 65, z: 0 } })
+  const kit = () => require('../src/modes/dragon-recovery').starterKit(ctx.shared, record, ctx.runtime, ctx.getFeet())
+  assert.equal(kit(), 'stone_sword')
+  raw.inventory.items.push({ name: 'minecraft:stone_sword', count: 1 })
+  assert.equal(kit(), 'stone_pickaxe')
+  actors.push({ kind: 'player', alive: true, position: raw.position, dimension: 'overworld' })
+  assert.equal(kit(), null)
+})
+
 test('withdraw at respawn outpost, never walk to same XYZ in the wrong world; skip last reserve on repeated death', async () => {
   const { ctx, record, calls } = setup()
   await recoverDragon(ctx, record)
