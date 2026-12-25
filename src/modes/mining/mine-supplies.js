@@ -7,7 +7,7 @@ const { homeFurnace } = require('../station-yard')
 const { insideMine, reservedShaftCell } = require('./mine-location')
 const { takeSupplies } = require('./mine-stock')
 const TRIP_LOGS = 10
-const { supplyNeeds, ladderBatches, builtWork, laddersPending } = require('./mine-needs')
+const { supplyNeeds, firstShaftNeeds, ladderBatches, builtWork, laddersPending } = require('./mine-needs')
 const COBBLE_ENOUGH = 0.75
 const { occupied } = require('./mine-carry')
 const { count } = require('../dragon-supply-kit')
@@ -280,6 +280,9 @@ function createMineSupplies (ctx, actions, storage) {
     })
     if (!needs) return wait('MINE_SUPPLY_LAYER_INVALID')
     if (shaftOnly) needs.chest = 0
+    const first = shaftOnly && ctx.shared?.expeditionStarterOnly === true && ctx.memory.stage === 'early' &&
+      firstShaftNeeds(branch, id, actions.block)
+    if (first) Object.assign(needs, first)
     const requested = { ...needs }
     // A refill is an outstanding request until its full target is observed.
     // Crossing the normal carry reserve must not make the Bot leave early.
@@ -332,7 +335,7 @@ function createMineSupplies (ctx, actions, storage) {
     // Three quarters of a cobblestone refill is carried into the mine: the corridor gives stone as it goes. Short by nine
     // of 64, the Bot left the house on a long trip up a mountain for surface stone (live 2026-12-11 19:57-20:05 JST,
     // 「cobblestone を探して歩ける場所がまわりにないため、長距離移動で場所を変えます」 at 55/64, for an iron helmet).
-    if (have('cobblestone') < needs.cobblestone && have('cobblestone') >= Math.ceil(needs.cobblestone * COBBLE_ENOUGH)) needs.cobblestone = have('cobblestone')
+    if (!first && have('cobblestone') < needs.cobblestone && have('cobblestone') >= Math.ceil(needs.cobblestone * COBBLE_ENOUGH)) needs.cobblestone = have('cobblestone')
     const missing = Object.entries(needs).find(([name, amount]) => have(name) < amount)
     if (!missing) {
       // Last, and on the way down only: the wall table's own table and wood (mine-table.js `kit`), for a few minutes.

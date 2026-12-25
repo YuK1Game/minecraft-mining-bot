@@ -1,6 +1,6 @@
 'use strict'
 
-const {held,slabHeld}=require('./mine-observed')
+const {held,slabHeld,solid,air}=require('./mine-observed')
 const {commissioningPlan}=require('./mine-commissioning')
 // Two stacks: one lasted about one lower branch, and each refill was a climb from Y-45 to a table on the surface (live
 // 2026-11-29 07:47, 08:02, 08:09 JST, 「cobblestone_slab 57」 each after a climb).
@@ -83,6 +83,31 @@ function supplyNeeds(plan,layer,{inventory,getBlock,refillCobblestone=false,refi
     cobblestone:fillReserve-keptDeepslate,cobbled_deepslate:keptDeepslate,chest:chests}
 }
 
+// Only the initial dry, single-column descent has no corridor to fill or
+// pave yet. Recheck every wall and the foot of the shaft on each look.
+// Missing terrain, caves and requested refills use the usual full stock.
+function firstShaftNeeds (branch, layer, getBlock) {
+  const plan = branch?.plan, shaft = plan?.shaft, column = shaft?.ladder
+  const landing = shaft?.landings?.find(l => l.layer === layer)
+  if (!column || !landing?.floor?.length || plan.layers.length !== 1 || plan.schedule?.[layer] !== 'progressive_v1' ||
+      layer !== 'upper' || branch.refillCobblestone || branch.shaft?.landings?.[layer] || branch.segmentTask || branch.vein ||
+      ![column.x, column.z, shaft.topY, landing.y].every(Number.isInteger) || landing.y >= shaft.topY) return null
+  const block = (dx, y, dz) => getBlock({ x: column.x + dx, y, z: column.z + dz })
+  const firm = b => solid(b) && !/gravel|sand$|magma|powder_snow/.test(b.name)
+  if (!firm(block(0, landing.y - 1, 0))) return null
+  for (let y = shaft.topY; y >= landing.y; y--) {
+    const centre = block(0, y, 0)
+    if (!firm(centre) && !air(centre) && !(centre?.known && centre.name === 'minecraft:ladder' && !centre.extra?.length)) return null
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const wall = block(dx, y, dz)
+      if (firm(wall)) continue
+      if (air(wall) && (y === shaft.topY || landing.clear?.some(p => p.y === y && p.x === column.x + dx && p.z === column.z + dz))) continue
+      return null
+    }
+  }
+  return { cobblestone: 16, cobblestone_slab: landing.floor.length + 1 }
+}
+
 const ladderBatches = (target, current) => Math.min(8, Math.max(0, Math.ceil((target - current) / 3)))
 
 function constructionSupplies(plan, layer, options) {
@@ -118,4 +143,4 @@ function noteEntry(mine,result,now=Date.now()){
 }
 function entryShut(mine,now=Date.now()){const shut=mine?.entryShut;return !!shut && Number.isFinite(shut.until) && now<shut.until}
 
-module.exports={noteEntry,entryShut,ENTRY_SHUT,supplyNeeds,wantLadders,laddersPending,LADDER_WANT_MS,constructionSupplies,ladderBatches,builtWork}
+module.exports={noteEntry,entryShut,ENTRY_SHUT,supplyNeeds,firstShaftNeeds,wantLadders,laddersPending,LADDER_WANT_MS,constructionSupplies,ladderBatches,builtWork}
