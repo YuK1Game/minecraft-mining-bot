@@ -10,7 +10,14 @@ function fixture (t, { mode = 'normal', watchHook = null, observationHook = null
   const file = path.resolve(__dirname, 'runtime-idle-safety.test.js')
   let source = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\ntest(')[0]
   source = source.replace('  const calls = [];', '  const guardCalls = [];\n  const calls = [];')
-  source = source.replace('  const overrides = {', `  const overrides = {
+  // Keep both the 500 ms player tick and the stall watch real, but give
+  // this offline peer its own save files and diagnostic switches. The
+  // operator's CPU profiler alone can stop the loop for 100+ ms on start.
+  source = source.replace('  const overrides = {', `  const mode = nativeRequire('./modes/mode-runtime')
+  const stall = nativeRequire('./runtime/event-loop-stall')
+  const overrides = {
+    './modes/mode-runtime': { ...mode, attachModeOperations: (operations, runtime, options) => mode.attachModeOperations(operations, runtime, { ...options, root: fixtureRoot }) },
+    './runtime/event-loop-stall': { ...stall, createLoggedStallWatch: options => stall.createLoggedStallWatch({ ...options, root: fixtureRoot }) },
     './combat/terrain-threats': { ...nativeRequire('./combat/terrain-threats'), annotateTerrainThreats: (...args) => { if (observationHook?.active) { observationHook.reads++; const end = performance.now() + observationHook.ms; while (performance.now() < end) {} }; return nativeRequire('./combat/terrain-threats').annotateTerrainThreats(...args) } },
     './combat/threats': { ...nativeRequire('./combat/threats'), evaluateThreats: (...args) => { if (watchHook?.active) watchHook.assessments++; return nativeRequire('./combat/threats').evaluateThreats(...args) } },
     './movement/guarded-route': { createGuardedRoute: options => ({ snapshot: () => ({ busy: false }), stop: async () => {}, escape: async (nodes, bounds) => { guardCalls.push({ nodes, bounds }); return { ok: false, arrived: false, escaped: false, movementStarts: 0, code: 'SUPPORT_UNKNOWN', serverConfirmed: false } } }) },`)
@@ -21,8 +28,14 @@ function fixture (t, { mode = 'normal', watchHook = null, observationHook = null
   target._compile(fs.readFileSync(filename, 'utf8'), filename)`)
   source = source.replace('return { runtime, create, host, raw, shared,', 'return { guardCalls, runtime, create, host, raw, shared,')
   const loaded = { exports: {} }
-  new vm.Script('(function(require,module,__filename,__dirname,watchHook,observationHook){' + source + '\nmodule.exports={fixture};})', { filename: file }).runInThisContext()(Module.createRequire(file), loaded, file, path.dirname(file), watchHook, observationHook)
-  const f = loaded.exports.fixture(t)
+  const fixtureRoot = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'runtime-fairness-'))
+  let f
+  try {
+    new vm.Script('(function(require,module,__filename,__dirname,watchHook,observationHook,fixtureRoot){' + source + '\nmodule.exports={fixture};})', { filename: file }).runInThisContext()(Module.createRequire(file), loaded, file, path.dirname(file), watchHook, observationHook, fixtureRoot)
+    f = loaded.exports.fixture(t)
+  } finally {
+    t.after(() => fs.rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 5 }))
+  }
   t.mock.method(globalThis, 'fetch', () => assert.fail('Runtime fairness fixtures remain entirely offline'))
   f.shared.loadingScreenEnded = true
   f.actors.push({ kind: 'mob', runtimeId: '9', uniqueId: '-9', entityType: 'minecraft:creeper', dimension: 'overworld', alive: true, hostile: true, positionKnown: true, charged: false, primed: false, position: { x: -3.5, y: 65, z: 0.5 } })
