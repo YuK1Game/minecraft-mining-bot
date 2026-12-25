@@ -19,6 +19,7 @@ const OPENS = /chest|shulker|barrel|furnace|smoker|crafting_table|(?:^minecraft:
 const { low, offGrid } = require('./low-block')
 const { adrift, footings } = require('./ledge-footing')
 const { digTool, toolNeeded, premiumSpent } = require('./dig-tool')
+const { miningStatus } = require('./mining/mine-observed')
 const { toolOf } = require('../quarry/quarry-rules')
 const { shutDoorOnWay } = require('./door-on-way')
 const { isOpen } = require('../movement/door-cell')
@@ -348,9 +349,10 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   const byHand = cell => ({ x: cell.x, y: cell.y, z: cell.z, accessPreparation: 'hand_dig', ...(cell.climbShaft === true ? { climbShaft: true } : {}) })
   const canDig = cell => { try { return operations.mining.preview([byHand(cell)])?.ready === true } catch { return false } }
   async function waitMined (cell) {
-    let sawActive = operations.mining?.status?.()?.phase === 'mining'
+    const read = () => !disposed() && miningStatus(operations)
+    let sawActive = read()?.phase === 'mining'
     const ended = () => {
-      const m = operations.mining?.status?.()
+      const m = read()
       if (!m) return false
       if (m.phase === 'mining') { sawActive = true; return false }
       if (m.phase === 'failed' || m.phase === 'stopped' || (sawActive && m.phase === 'idle')) {
@@ -360,6 +362,9 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
       return false
     }
     await until(() => air(cell) || ended(), 35000)
+    // A block update may precede the release of the break input. Give the
+    // owner time to finish before the next click. Only air proves the cut.
+    if (air(cell) && read()?.phase === 'mining') await until(() => read()?.phase !== 'mining', 800)
     return air(cell)
   }
   async function dig (cell) {

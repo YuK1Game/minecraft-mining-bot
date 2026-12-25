@@ -624,7 +624,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     getFeet: () => { const p = where(); return p ? { x: p.x, y: p.y - 1.62, z: p.z } : null },
     inspect: () => {
       const ps = player.status()
-      const mining = (() => { try { return operations.mining?.status?.() } catch { return null } })()
+      const mining = (() => { try { return require('./mining/mine-observed').miningStatus(operations) } catch { return null } })()
       const motion = (() => { try { return runtime.motion?.() } catch { return null } })()
       const travel = (() => { try { return quarry.travelStatus?.() } catch { return null } })()
       const combat = (() => { try { return operations.combat?.status?.() } catch { return null } })()

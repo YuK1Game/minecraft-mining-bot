@@ -31,4 +31,6 @@ function scopeOf (ctx) {
   return require('./mine-state').mineLiveScope(ctx.runtime.mineState?.() ?? ctx.runtime.raw())
 }
 
-module.exports = { key, point, cell, value, air, solid, bottomSlab, receivedInventory, bare, full, held, FILL_BLOCKS, SLABS, slabHeld, slabName, fillMaterial, confirmed, scopeOf }
+const miningStatus = operations => operations?.mining?.snapshot?.() ?? operations?.mining?.status?.() ?? null
+
+module.exports = { key, point, cell, value, air, solid, bottomSlab, receivedInventory, bare, full, held, FILL_BLOCKS, SLABS, slabHeld, slabName, fillMaterial, confirmed, scopeOf, miningStatus }

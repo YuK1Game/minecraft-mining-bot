@@ -157,7 +157,7 @@ test('frozen in the air after a failed jump, a walk refused as a low step-down l
   assert.deepEqual(starts.at(-1), { x: 3.5, y: 64, z: 0.5 })
 })
 
-test('mine returns promptly when mining fails or stops instead of waiting 35s', async () => {
+for (const read of ['status', 'snapshot']) test(`mine reads ${read} and returns promptly when mining fails instead of waiting 35s`, async () => {
   let clock = 0
   let miningStatus = { phase: 'idle', reason: null }
   const operations = {
@@ -165,7 +165,7 @@ test('mine returns promptly when mining fails or stops instead of waiting 35s', 
     mining: {
       preview: () => ({ ready: true }),
       start: () => { miningStatus = { phase: 'mining', reason: null } },
-      status: () => miningStatus
+      [read]: () => miningStatus
     }
   }
   const ports = createScaffoldPorts({
@@ -186,6 +186,19 @@ test('mine returns promptly when mining fails or stops instead of waiting 35s', 
   assert.equal(await ports.mine({ x: 1, y: 65, z: 0 }), false)
   assert.ok(clock < 1000, `expected early return on failed mining, elapsed=${clock}ms`)
   assert.equal(ports.why(), 'MINE_FAILED:採掘対象への視線が遮られました。')
+})
+
+test('an air update releases the next placement after the preceding mining input has cleared', async () => {
+  let clock = 0
+  const ports = createScaffoldPorts({
+    operations: { mining: { start: () => {}, snapshot: () => ({ phase: clock < 250 ? 'mining' : 'completed' }) } },
+    getBlock: () => clock < 100 ? { known: true, name: 'minecraft:oak_log', boundingBox: 'block' }
+      : { known: true, name: 'minecraft:air', boundingBox: 'empty' },
+    getFeet: () => ({ x: 0.5, y: 64, z: 0.5 }), getInventory: () => ({ known: true, items: [] }),
+    sleep: async ms => { clock += ms }, now: () => clock
+  })
+  assert.equal(await ports.mine({ x: 1, y: 65, z: 0 }), true)
+  assert.ok(clock >= 250 && clock < 1000, String(clock))
 })
 
 test('allowWater walk from water skips dry-only settle and keeps its real refusal (live 2026-12-04 10:12 JST)', async () => {

@@ -16,8 +16,9 @@ function createStoragePorts ({ operations, getBlock, getFeet, getInventory, rese
     const end = now() + 10000
     for (;;) {
       try { return await run() } catch (error) {
-        if (!canRetry() || !/待って|待機|使用中|確認しています/.test(String(error?.message ?? '')) || now() >= end || disposed()) throw error
+        if (!canRetry() || !/待って|待機|使用中|確認しています|採掘を停止してから操作/.test(String(error?.message ?? '')) || now() >= end || disposed()) throw error
         await sleep(300)
+        if (disposed()) throw error
       }
     }
   }
@@ -78,6 +79,7 @@ function createStoragePorts ({ operations, getBlock, getFeet, getInventory, rese
       if (!item && stacks().length) { await patient(() => operations.inventory.equip(stacks()[0].slot)); item = stacks().find(stack => stack.slot <= 8) }
       if (!item) return false
       await patient(() => {
+        if (disposed() || reservedPlacement(cell) || !stacks().some(stack => stack.slot === item.slot)) throw new Error('設置前の持ち物と設置場所を確認します。')
         retrySafe = false
         let result
         try {

@@ -166,10 +166,22 @@ test('the unfinished room can reach a wall from its middle over received slabs f
   // No commissioned supply pair yet.
   w.branch.storage.pairs = {}
   w.branch.segmentTask = { layer: 'upper', stepId: 'upper:lobby:3' }
+  const interactions = w.ctx.operations.interactions, place = interactions.placeBlock
+  let preflight = 0
+  interactions.placeBlock = options => {
+    if (!preflight++) throw new Error('採掘を停止してから操作してください。')
+    return place(options)
+  }
   const night = require('../src/modes/mining/mine-night')
   w.ctx.shared.mineTableRest = { until: Date.now() + 600000, why: 'MINE_TOOL_SUPPLY' }
   assert.equal(night.hold(w.ctx).code, 'MINE_NIGHT_HOLD')
   assert.equal(night.held(w.ctx), null, 'after getting picks, a local slab refill can proceed')
+  const table = createMineTable(w.ctx, w.ctx.minePorts)
+  w.ctx.shared.mineTableRest = { until: Date.now() + 600000, why: '採掘を停止してから操作してください。' }
+  w.ctx.operations.mining.snapshot = () => ({ phase: 'mining', activeTarget: {} })
+  assert.equal(table.resting(), true)
+  w.ctx.operations.mining.snapshot = () => ({ phase: 'idle', activeTarget: null })
+  assert.equal(table.resting(), false)
   assert.equal(night.hold(w.ctx).code, 'MINE_NIGHT_HOLD', 'an outdoor trip stays forbidden')
   assert.equal(night.held(w.ctx).wait.code, 'DAWN', 'no loop if the same local try fails')
   delete w.ctx.shared.mineNightHold
@@ -181,6 +193,8 @@ test('the unfinished room can reach a wall from its middle over received slabs f
   assert.equal(w.climbs.length, climbs)
   assert.equal(w.ctx.shared.mineNightHold, undefined)
   assert.equal(count('crafting_table'), 1)
+  assert.equal(preflight, 2)
+  assert.equal(placed.length, 1)
 })
 
 test('the corridor slabs are made at the wall table at night instead of waiting for the morning', async t => {

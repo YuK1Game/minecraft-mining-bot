@@ -26,7 +26,7 @@
 const { classifyMineCell } = require('./mine-geometry')
 const { insideMine } = require('./mine-location')
 const { solid } = require('./mine-common')
-const { confirmed, bottomSlab } = require('./mine-observed')
+const { confirmed, bottomSlab, miningStatus } = require('./mine-observed')
 const { count: kitCount, matches } = require('../dragon-supply-kit')
 const { createOpenStand } = require('../open-stand')
 
@@ -73,7 +73,9 @@ function createMineTable (ctx, actions = null) {
   const branchOf = () => ctx.memory?.early?.mine?.branch ?? null
   const resting = () => {
     const note = store().mineTableRest
-    if (note?.why === 'MINE_TOOL_SUPPLY' && require('../dig-tool').digTool(items(), 'minecraft:stone')) {
+    const lastMine = note?.why === '採掘を停止してから操作してください。' && !stopped() && miningStatus(ctx.operations)
+    if (lastMine && !lastMine.activeTarget && ['completed', 'idle', 'stopped', 'failed'].includes(lastMine.phase) ||
+        note?.why === 'MINE_TOOL_SUPPLY' && require('../dig-tool').digTool(items(), 'minecraft:stone')) {
       delete store().mineTableRest
       return false
     }
