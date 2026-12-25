@@ -73,13 +73,25 @@ async function starterSleep (ctx, { clock, sleepAt, now, sleep }) {
       blockers(actors, bed).length > 0 || !model.standing(step, ctx.getBlock)
   }
   const phase = () => dayPhase(clock())
-  if (!phase().shelter || phase().dayTime > sleepAt + 650 || unsafe() ||
-    Math.hypot(feet.x - bed.x, feet.z - bed.z) > 16 || Math.abs(feet.y - bed.y) > 4) return null
+  const evening = () => phase().known && phase().dayTime >= 10500 && phase().dayTime <= sleepAt + 650
+  if (!evening() || unsafe()) return null
   const night = ctx.shared.dragonNight ??= {}
   if (now() - (night.starterTriedAt ?? -Infinity) < 60000) return null
+  const dist = Math.hypot(feet.x - bed.x, feet.z - bed.z)
+  if (dist > 48 || Math.abs(feet.y - bed.y) > 12) return null
+  if (dist > 10 || Math.abs(feet.y - bed.y) > 3) {
+    if (phase().dayTime >= sleepAt) return null
+    const home = ctx.memory.early.waterguard
+    const point = require('./waterguard-access').accessLayout(home.origin).approach
+    if (dist > 16 && typeof ctx.hands.approach === 'function') {
+      try { await ctx.hands.approach(point, 6) } catch {}
+    }
+    if (unsafe() || !evening()) return null
+    try { await ctx.hands.walk(point) } catch {}
+  }
   const ready = await standByBed({ getBlock: ctx.getBlock, foot: bed, getFeet: ctx.getFeet, walk: to => ctx.hands.walk(to),
     previewUse: at => use.previewUseBed(at), aborted: unsafe })
-  if (!ready || unsafe() || !phase().shelter) return null
+  if (!ready || unsafe() || !evening()) return null
   if (phase().dayTime < sleepAt) return { phase: 'waiting', reason: '施工中の拠点でベッドを使える時刻を待ちます。', wait: { code: 'DAWN' }, way: 'bed' }
   const asked = now(), prior = ctx.shared.lastSpawnSet
   night.starterTriedAt = asked

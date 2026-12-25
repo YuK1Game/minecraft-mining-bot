@@ -57,10 +57,12 @@ test('the real starter bed can sleep through a night before registration, preser
   f.shared.expeditionStarterOnly = true
   f.progress.starter = { ready: false }
   f.ctx.memory.early.waterguard = f.progress
-  let day = 11530
+  let day = 10500
   const step = () => nightHome(f.ctx, { clock: () => ({ time: day, source: 'server_sync_world_clocks' }),
     sleep: f.ctx.sleep, rest: { enterNight: async () => ({ way: 'pit' }) } })
   f.use(() => { f.receive(); day = 24010 })
+  assert.equal((await step()).wait?.code, 'DAWN')
+  day = 11530
   assert.equal((await step()).wait?.code, 'DAWN')
   assert.equal(f.transactions.length, 0)
   day = 12600

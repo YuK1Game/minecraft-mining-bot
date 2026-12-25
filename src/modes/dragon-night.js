@@ -80,6 +80,11 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   if (rest?.sleeping?.()) { const phase = dayPhase(clock()); return phase.known && phase.resume || rest.under?.() === false ? rest.leave('morning') : { ...dawn(NIGHT), way: 'pit' } }
   const inBed = ctx.shared.dragonNight?.inBed
   if (!night()) {
+    const time = dayPhase(clock()).dayTime
+    if (!inBed && !bedFor(house) && time >= 10500 && time < SHELTER_AT && !ctx.shared.travelNight?.cover) {
+      const preparing = await require('./house/starter-sleep').starterSleep(ctx, { clock, sleepAt: SLEEP_AT, now, sleep })
+      if (preparing) return preparing
+    }
     delete ctx.shared.dragonNight?.homeWalk
     if (inBed) {
       delete ctx.shared.dragonNight.inBed
