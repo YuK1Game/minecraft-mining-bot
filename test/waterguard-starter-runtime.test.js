@@ -116,6 +116,36 @@ test('the survival home releases mining after registration, keeps repair and nev
   assert.ok(stages().some(s => s.id === 'base_upgrade'))
 })
 
+test('a spare torch restores the starter entrance during a supply visit without gathering logs again', async t => {
+  const w = builderWorld(t, { built: true }), state = adopted(w)
+  w.ctx.shared.expeditionStarterOnly = true
+  const missing = w.dry.steps.find(s => s.item === 'torch' && s.local.x === 13)
+  w.put(missing.position, 'air')
+  w.items.splice(1)
+  w.give('torch', 11)
+  w.give('oak_log', 21)
+  w.ctx.memory.early.mine = { branch: w.branch }
+  w.branch.request = { layer: 'upper', resource: 'raw_iron', targetHeld: 16 }
+  state.materialRequest = { name: 'log', target: 5, active: true }
+  const request = structuredClone(w.branch.request)
+  const torches = w.items.find(i => i.name === 'minecraft:torch')
+  torches.count = 8
+  assert.equal(await runWaterguard(w.ctx), null)
+  assert.equal(state.materialRequest.name, 'log')
+  torches.count = 11
+  w.branch.segmentTask = { layer: 'upper' }
+  assert.equal(await runWaterguard(w.ctx), null)
+  assert.equal(state.materialRequest.name, 'log')
+  delete w.branch.segmentTask
+  const out = await runWaterguard(w.ctx)
+  assert.equal(out?.code, 'WATERGUARD_PROGRESS', JSON.stringify(out))
+  assert.ok(model.standing(missing, w.getBlock))
+  assert.equal(w.items.find(i => i.name === 'minecraft:torch').count, 10)
+  assert.equal(state.materialRequest, undefined)
+  assert.deepEqual(w.branch.request, request)
+  assert.deepEqual(w.asked, [])
+})
+
 test('starter damage repairs only the dry plan after the return budget and before a queued iron upgrade request', async t => {
   const w = builderWorld(t, { built: true }), state = adopted(w)
   const wall = w.dry.temporarySteps.find(step => step.component === 'starter.wall' && step.local.x === 12 && step.local.y === 1 && step.local.z === 10)

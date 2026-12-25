@@ -89,6 +89,11 @@ function reservation (ctx, inventory, options = {}) {
   // 2026-12-24 04:25-16:00 JST). The mine's own needs are asked for by the mine when its turn comes (dragon-runtime.js,
   // mining/mine-needs.js).
   const starter = ctx.memory?.early?.waterguard?.starter
+  if (starter?.ready && require('./expedition-home').starterRoute(ctx.shared?.expeditionStarterOnly, ctx.memory.early.waterguard)) {
+    // The sealed dry house only needs replacement lights. Keep the
+    // ordinary carried minimum, not a full unopened mine refill.
+    keep.torch = Math.min(keep.torch ?? 0, 8)
+  }
   if (upgrade?.started === true && upgrade.completed !== true || starter && starter.ready !== true) for (const name of Object.keys(keep)) keep[name] = 0
   for (const [name, n] of Object.entries(options.keep ?? {})) {
     if (!Number.isSafeInteger(n) || n < 0) throw new Error('Waterguard material reservation must be a non-negative integer')

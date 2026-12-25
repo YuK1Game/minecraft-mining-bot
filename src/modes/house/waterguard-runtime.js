@@ -312,7 +312,19 @@ async function runWaterguard (ctx, options = {}) {
     // damage at home, never turn a distant unknown into a repair order.
     if (!state.origin || !near(ctx.getFeet(), state.origin) || options.urgentLeakOnly) return null
     const dry = require('./waterguard-starter-blueprint').plan(state.origin)
-    if (!dry.steps.some(s => s.cells.every(p => ctx.getBlock(p.x, p.y, p.z)?.known === true) && !model.standing(s, ctx.getBlock))) return null
+    const missing = dry.steps.filter(s => !model.standing(s, ctx.getBlock))
+    if (!missing.some(s => s.cells.every(p => ctx.getBlock(p.x, p.y, p.z)?.known === true))) return null
+    // A blast can leave a single outside light missing. On an equipment
+    // trip use spare torches already carried, without chasing an old wood
+    // order for charcoal or interrupting an open excavation.
+    const mine = ctx.memory.early?.mine?.branch, ask = state.materialRequest
+    if (mine?.request && !mine.request.delivered && missing.every(s => s.item === 'torch')) {
+      const inv = typeof ctx.getInventory === 'function' ? ctx.getInventory() : ctx.runtime.inventory?.()
+      if (mine.segmentTask || mine.vein || mine.pendingAction || insideMine(ctx, mine) || ctx.shared.inventoryUncertain ||
+          (require('../mining/mine-observed').held(inv, 'torch') ?? 0) < 8 + missing.length) return null
+      if (ask?.active && !ask.upgrade && !ask.storage && ['log', 'planks', 'stick', 'charcoal', 'torch'].includes(ask.name) &&
+          missing.every(s => s.cells.every(p => ctx.getBlock(p.x, p.y, p.z)?.known === true))) delete state.materialRequest
+    }
   }
   const starterCapacity = options.capacityOnly && state.starter?.ready && !state.starter.upgrade.completed
   if (upgradeActive || starterCapacity) options = { ...options, capacityOnly: false }
