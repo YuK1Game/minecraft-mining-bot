@@ -154,6 +154,11 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
     if (dim === 'overworld' && !record.recovery && record.stage === 'early' && !shared.playerHouse?.origin &&
         meal.code === 'FOOD_NOT_IN_INVENTORY' && !hazardNow && !hit && !threatened()) {
       const level = hunger(), bag = runtime.inventory()
+      if (raw?.health <= 10 && level < REGEN && bag?.known && !bag.uncertain &&
+        !bag.items?.some(i => i.name === 'minecraft:rotten_flesh' && i.count > 0) &&
+        await require('./supply-drops').pickUpSupply(ctx, 'rotten_flesh', 10)) {
+        return { phase: 'recovering', reason: '近くで非常用の食料を回収しました。食べられる状況か確認します。' }
+      }
       if (bag?.known && !bag.uncertain && Number.isFinite(level) && bag.items?.some(i => i.name === 'minecraft:rotten_flesh' && i.count > 0)) {
         if (level >= REGEN) return { phase: 'recovering', reason: WAIT }
         const options = { allowEmergencyRotten: true }

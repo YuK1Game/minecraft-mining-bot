@@ -46,6 +46,20 @@ test('before the first shelter only the ordinary emergency preview can permit a 
   }
 })
 
+test('a hurt player with no house retrieves an accessible emergency meal before trying to hunt', async () => {
+  const { createDigWorld } = require('./helpers/dig-world')
+  const { ctx } = createDigWorld({ x0: 0, z0: 0, feet: { x: 0.5, y: 64, z: 0.5 }, rows: {}, legend: {} },
+    { outside: (x, y, z) => y < 64 ? 'stone' : 'air' })
+  const bag = { known: true, items: [] }
+  ctx.runtime.inventory = () => bag
+  ctx.runtime.raw = () => ({ health: 3, dimension: 'overworld' })
+  ctx.operations.food = { snapshot: () => ({ hunger: 16 }), preview: () => ({ ready: false, code: 'FOOD_NOT_IN_INVENTORY' }) }
+  ctx.operations.perception.entities = () => [{ kind: 'item', name: 'minecraft:rotten_flesh', position: { x: 2.5, y: 64, z: 0.5 }, dimension: 'overworld', alive: true, positionKnown: true }]
+  ctx.hands.walk = async () => { bag.items.push({ name: 'minecraft:rotten_flesh', count: 1 }); return true }
+  await heal({ ctx, runtime: ctx.runtime, shared: ctx.shared, dim: 'overworld', record: { stage: 'early' }, threatened: () => false, supplies: { acquire: () => assert.fail('unnecessary food trip') } })
+  assert.equal(bag.items.length, 1)
+})
+
 test('as at 19:26 JST: only kept raw meat and hunger 16: the wait goes for food (hunt, cook at home) and does not stand', async () => {
   const f = scene()
   const out = await f.run()

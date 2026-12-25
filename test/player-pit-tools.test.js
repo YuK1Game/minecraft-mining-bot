@@ -61,3 +61,24 @@ test('the shelter never digs an unknown wall or uses a table without consumption
   assert.equal(stale.bag.wooden_sword, undefined)
   assert.equal(stale.bag.wooden_pickaxe, undefined)
 })
+
+test('the morning climbs only through received air inside the original hole and stops on a refused pillar', async () => {
+  const { refillPit } = require('../src/modes/pit-tools')
+  for (const stop of ['clear', 'closed', 'refused', 'outside']) {
+    const cover = { x: 13, y: 94, z: -28 }
+    let y = 92, tries = 0
+    await refillPit(cover, {
+      feet: () => ({ x: stop === 'outside' ? 15.5 : 13.5, y, z: -27.5 }),
+      block: (x, height) => ({ known: stop !== 'closed' || height !== 94, name: 'minecraft:air' }),
+      pillar: async (at, height) => {
+        tries++
+        assert.equal(height, y)
+        if (stop === 'refused') return { ok: false }
+        y++
+        return { ok: true }
+      }
+    }, () => false)
+    assert.equal(tries, stop === 'clear' ? 3 : stop === 'refused' ? 1 : 0)
+    assert.equal(y, stop === 'clear' ? 95 : 92)
+  }
+})

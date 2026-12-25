@@ -243,6 +243,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     },
     // The cover is mined with its pickaxe in the hand (by hand when there is none) and counts once the received block
     // is air (travel/pit-tool.js `openLid`). A refusal is said once for each lid and reason.
+    climb: cover => require('./pit-tools').refillPit(cover, hands, () => disposed() || !shared.playerWanted || runtime.combatOwns?.() || runtime.raw()?.dimension !== 'overworld'),
     uncover: async cover => {
       const opened = await openLid(cover, { getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), items: () => shared.inventoryUncertain ? [] : runtime.inventory()?.items ?? [], hand: () => runtime.raw().heldItem ?? null, equip: slot => operations.inventory.equip(slot), start: cells => operations.mining.start(cells), cancelled: disposed })
       const said = opened.ok ? null : `${cover.x},${cover.y},${cover.z} ${opened.refused ?? opened.reason}`

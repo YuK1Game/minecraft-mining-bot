@@ -76,4 +76,21 @@ async function prepareTools (pit, { getBlock, inventory, feet, cancelled, mine, 
   }
 }
 
-module.exports = { prepareTools }
+// Refill the same vertical column on the way out. A clear lid alone
+// does not put the player at ground level. Each step checks placement,
+// inventory and landing in the regular pillar controller.
+async function refillPit (cover, hands, cancelled) {
+  for (let step = 0; step < 3 && !cancelled(); step++) {
+    const feet = hands.feet()
+    if (!inPit(cover, feet) || Math.abs(feet.y - Math.round(feet.y)) > 0.05) return
+    const y = Math.round(feet.y)
+    if (y < cover.y - 2 || y > cover.y) return
+    for (let h = y; h <= y + 2; h++) {
+      const b = hands.block(cover.x, h, cover.z)
+      if (!b?.known || b.extra?.length || !/^minecraft:(?:air|cave_air)$/.test(b.name)) return
+    }
+    if (!(await hands.pillar(cover, y, { any: true }))?.ok) return
+  }
+}
+
+module.exports = { prepareTools, refillPit }
