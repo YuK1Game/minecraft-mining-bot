@@ -62,6 +62,24 @@ test('the survival build lays the ready bed before spending the next day on the 
   assert.equal(state.adopted, false)
 })
 
+test('a door waiting on crafting does not starve the support needed for the roof steps', async t => {
+  const w = builderWorld(t, { built: true }), state = adopted(w)
+  w.ctx.shared.expeditionStarterOnly = true
+  state.starter.ready = state.adopted = state.operational = false
+  delete w.ctx.shared.playerHouse
+  const base = w.dry.byId.get('upper_slab-12-0-6')
+  state.failures[base.id] = { tries: 1, code: 'WATERGUARD_PLACEMENT_UNREACHED' }
+  for (const s of w.dry.steps) {
+    if (s === base || s.component === 'starter.door' || s.component === 'starter.scaffold' && s.local.x === 12) {
+      for (const p of s.cells) w.put(p, 'air')
+    }
+  }
+  w.setFeet({ x: w.origin.x + 13.5, y: w.origin.y + 1, z: w.origin.z + 7.5 })
+  const out = await runWaterguard(w.ctx, { ensureMaterial: async (ctx, step) => ({ ready: step.item === 'cobblestone' }) })
+  assert.equal(out.code, 'WATERGUARD_PROGRESS', JSON.stringify(out))
+  assert.ok(model.standing(base, w.getBlock))
+})
+
 test('the survival home releases mining after registration, keeps repair and never reports the large design complete', async t => {
   const w = builderWorld(t, { built: true }), state = adopted(w)
   const { shared, memory, runtime } = w.ctx

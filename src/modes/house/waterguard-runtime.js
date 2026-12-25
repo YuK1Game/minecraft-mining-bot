@@ -678,7 +678,11 @@ async function runWaterguard (ctx, options = {}) {
     const minTries = state.failures[candidates[0].id]?.tries ?? 0
     const skipMoreFailed = !options.urgentLeakOnly && (force || closingUnit) && !phase.upgrading
     for (const step of candidates) {
-      if (skipMoreFailed && (state.failures[step.id]?.tries ?? 0) > minTries) continue
+      const tries = state.failures[step.id]?.tries ?? 0
+      // The starter's roof depends on the complete stair, including
+      // its floor. A missing table for a door must not starve a ready
+      // repair after a single failed approach to that floor.
+      if (skipMoreFailed && tries > minTries && !(starterOnly && phase.initial && step.component === 'floor' && tries < 3)) continue
       if (cookingItems.has(step.nativeItem ?? step.item)) continue
       const out = await material(ctx, step, { allowGather: false, minimum: minimum(step), stockPositions, amount: Math.min(64, (coreOnly ? schedule.coreSteps(prepared) : prepared.steps).filter(s => s.nativeItem === step.nativeItem && !sight.current.has(s.id)).length || 1) })
       if (ctx.cancelled()) return waiting('施工を中断しました。', 'WATERGUARD_INTERRUPTED')
