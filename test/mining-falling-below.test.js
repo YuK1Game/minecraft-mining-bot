@@ -17,6 +17,38 @@ function fixture ({ logAllowance = () => false } = {}) {
   return { mining: createMining({ getState: () => state, world, getInput: () => input, blockTimeoutMs: 120, logAllowance }), set, setRaw, target, state, sneak }
 }
 
+test('shaft descent removes only the very top gravel with a continuous dry column and known solid foundation', () => {
+  const f = fixture(), at = y => ({ x: 0, y, z: 0 })
+  for (let y = 61; y <= 64; y++) f.set(at(y), 'gravel')
+  f.set(at(60), 'stone')
+  const p = { ...at(64), expectedName: 'minecraft:gravel', expectedRuntimeId: 1, accessPreparation: 'shaft_descent' }
+  const preview = () => f.mining.preview([p])
+  assert.equal(preview().ready, true, JSON.stringify(preview().errors))
+  f.set(at(64), 'dirt')
+  assert.equal(f.mining.preview([{ ...p, expectedName: 'minecraft:dirt' }]).ready, true, 'the first cut leading onto gravel')
+  f.set(at(64), 'gravel')
+  assert.equal(f.mining.preview([at(64)]).ready, false, 'no change to ordinary mining')
+  f.set(at(65), 'gravel')
+  assert.equal(preview().ready, false, 'never undermine overhead gravel')
+  f.setRaw(at(65), { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] })
+  for (const name of ['air', 'water', 'lava', 'suspicious_gravel', 'sand', 'stone_slab']) {
+    f.set(at(60), name)
+    assert.equal(preview().ready, false, name)
+  }
+  f.setRaw(at(60), { known: false })
+  assert.equal(preview().ready, false)
+  for (const flag of [{ extra: [{ name: 'minecraft:water' }] }, { protected: true }, { natural: false }]) {
+    f.setRaw(at(60), { known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [], ...flag })
+    assert.equal(preview().ready, false)
+  }
+  for (let y = 57; y <= 60; y++) f.set(at(y), 'gravel')
+  f.set(at(56), 'stone')
+  assert.equal(preview().ready, false, 'no unbounded descent on a tall gravel stack')
+  f.set(at(60), 'stone')
+  f.set({ ...at(64), z: 1 }, 'water')
+  assert.equal(preview().ready, false)
+})
+
 test('gravel directly below the target does not refuse it; gravel beside or above still does', () => {
   const below = fixture(); below.set({ x: 1, y: 64, z: 0 }, 'gravel')
   assert.equal(below.mining.preview([below.target]).ready, true, JSON.stringify(below.mining.preview([below.target]).errors))

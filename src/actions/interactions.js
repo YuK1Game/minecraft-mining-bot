@@ -20,7 +20,7 @@ const { bedVisibleFace, bedFingerprint, BED_HEIGHT } = require('./portable-bed')
 
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'])
 // One floor rule for the placement preview and storage site selection.
-const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
+const { placementSupportOk, ladderSupportOk } = require('../quarry/storage/storage-site-terrain')
 const PLANKS = new Set(['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'poplar', 'bamboo', 'crimson', 'warped'].map(wood => `minecraft:${wood}_planks`))
 // Plain stone blocks are placed as themselves (the player's storage sets a
 // small stack down to free a slot; real Realm 2026-11-16 21:04-21:16 JST:
@@ -482,7 +482,9 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
           consumed &&= !!pending.houseSourceReceipt && isDeepStrictEqual(pending.houseSourceReceipt.raw, raw)
         }
         const support = pending.plan.ladderFacing == null ? null : world.getBlock(pending.plan.clicked.x, pending.plan.clicked.y, pending.plan.clicked.z)
-        const constructionMatches = (!pending.plan.bottomSlab || bottomCobblestoneSlab(block)) && (pending.plan.ladderFacing == null || block?.properties?.facing_direction === pending.plan.ladderFacing && !block.extra?.length && placementSupportOk(support) && support.runtimeId === pending.plan.blockRuntimeId)
+        const constructionMatches = (!pending.plan.bottomSlab || bottomCobblestoneSlab(block)) && (pending.plan.ladderFacing == null ||
+          block?.properties?.facing_direction === pending.plan.ladderFacing && !block.extra?.length &&
+          ladderSupportOk(support, pending.plan.clicked, p => world.getBlock(p.x, p.y, p.z)) && support.runtimeId === pending.plan.blockRuntimeId)
         const blockMatches = block?.known === true && constructionMatches && houseStateMatches(pending.plan, world) && placedBlockMatches(block, pending.plan.expectedBlock, pending.plan.wall === true)
         if (singleBox) {
           if (inventory.inventoryKnown !== true || state.inventory?.known !== true || state.inventory.uncertain) throw new Error('設置結果の持ち物が不明になりました。')

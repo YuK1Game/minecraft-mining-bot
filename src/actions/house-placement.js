@@ -15,7 +15,7 @@
 //   door and the bed face from the turn); the plan can be checked again.
 const WOODS = '(?:oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)'
 const HOUSE = new RegExp(`^minecraft:(?:cobblestone|cobbled_deepslate|cobblestone_slab|cobbled_deepslate_slab|stone_stairs|cobblestone_wall|stone_button|wooden_button|iron_door|trapdoor|ladder|glass|torch|chest|furnace|crafting_table|bed|wooden_door|${WOODS}_(?:log|stem|planks|slab|door|trapdoor|button))$`)
-const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
+const { ladderSupportOk } = require('../quarry/storage/storage-site-terrain')
 const { propertiesMatch, possibleProperties, receivedFaceContains } = require('./waterguard-geometry')
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'])
 const LIQUID = /water|lava/
@@ -92,7 +92,7 @@ function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, 
     const bottomSlab = slab && slabHalf === 'bottom'
     if (ladder || slab) {
       if (observed.inventoryKnown !== true || state.inventory?.known !== true || state.inventory.uncertain || description.stackId !== raw.stack_id) throw new Error('坑道の建材は受信済みの持ち物・個数・スタックIDが必要です。')
-      if (ladder && (!side || !placementSupportOk(support))) throw new Error('はしごには受信済みの固い横の支持壁が必要です。')
+      if (ladder && (!side || !ladderSupportOk(support, click, p => world.getBlock(p.x, p.y, p.z)))) throw new Error('はしごには受信済みの固い横の支持壁が必要です。')
       if (bottomSlab && (face === 0 || side && clickPos.y >= 0.5)) throw new Error('丸石ハーフブロックは下付きになる面を指定してください。')
       if (slabHalf === 'top' && (face === 1 || side && clickPos.y <= 0.5)) throw new Error('上付き丸石ハーフブロックは上半分または下面をクリックしてください。')
     }

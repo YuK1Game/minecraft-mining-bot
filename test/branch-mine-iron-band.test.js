@@ -26,6 +26,26 @@ function mineCtx (f, plan, { items = [], feet = plan.shaft.approach, now = () =>
 }
 const IRON = { resource: 'raw_iron', targetHeld: 24 }
 
+test('an extension through a dry gravel cap on solid rock is re-evaluated once, preserving the received upper landing', async () => {
+  const f = plannerWorld(), plan = upper48(f)
+  ores(f, plan, 17)
+  const { x, z } = plan.shaft.ladder
+  for (let y = 22; y <= 25; y++) for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) f.put({ x: x + dx, y, z: z + dz }, 'gravel')
+  const { branch, ctx } = mineCtx(f, plan)
+  branch.ironBand = { at: 0, until: RETRY_MS, code: 'MINE_NO_SAFE_RESOURCE_PLAN', why: [{ why: 'construction', name: 'gravel' }] }
+  await addIronBand(ctx, branch, IRON)
+  assert.equal(branch.plan.layers.length, 2, JSON.stringify(branch.ironBand))
+  assert.equal(branch.plan.id, plan.id)
+  assert.equal(branch.shaft.depth, 48)
+  assert.equal(branch.progress.upper.cursor, 3)
+  assert.ok(branch.plan.layers[1].y <= 18)
+  f.put({ x, y: 21, z }, 'air')
+  const unsafe = mineCtx(f, plan)
+  await addIronBand(unsafe.ctx, unsafe.branch, IRON)
+  assert.equal(unsafe.branch.plan.layers.length, 1)
+  assert.equal(bandWanted(unsafe.ctx, unsafe.branch, IRON), false)
+})
+
 test('a band asked for takes the iron level from the ore received in the band, not from the reach under the upper level', async () => {
   const f = plannerWorld(), plan = upper48(f)
   ores(f, plan, 17); ores(f, plan, 40)

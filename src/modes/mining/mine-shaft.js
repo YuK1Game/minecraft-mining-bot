@@ -9,6 +9,8 @@ const { shaftEntryBackingUsable, shaftEntryBackingSupportable, shaftLandingHasAn
 const { selectVisibleBlockFace } = require('../../combat/aim')
 const { digTool, toolNeeded } = require('../dig-tool')
 const { wantLadders } = require('./mine-needs')
+const { supportedGravel } = require('../../common/supported-gravel')
+const backingAt = (ctx, p) => solid(at(ctx, p)) || supportedGravel(q => at(ctx, q), p)
 
 const here = (column,y) => ({ x:column.x,y,z:column.z })
 const ladder = b => b?.known === true && b.name === 'minecraft:ladder' && !b.extra?.length
@@ -104,7 +106,7 @@ async function rung (ctx,branch,y,{holdSneak=false}={}) {
       }
     }
   }
-  if(!solid(at(ctx,support))){
+  if(!backingAt(ctx,support)){
     let made=await fillCell(ctx,branch,support,'ladder_support')
     // A wall cell over air whose only face is the ceiling above it is not placed from the shaft foot: the cell under it
     // is filled from the floor first, then this one on top of it (live 2026-12-06 09:46-10:01 JST, (15361,-54,11501) over
@@ -117,7 +119,7 @@ async function rung (ctx,branch,y,{holdSneak=false}={}) {
     }
     if(!received(made))return made
   }
-  const installed = () => ladder(at(ctx, target)) && Number(value(at(ctx, target).properties?.facing_direction)) === shaft.ladder.face && solid(at(ctx, support))
+  const installed = () => ladder(at(ctx, target)) && Number(value(at(ctx, target).properties?.facing_direction)) === shaft.ladder.face && backingAt(ctx, support)
   const pending = branch.pendingAction
   if (installed()) {
     // A delayed block receipt can arrive after the original interaction
@@ -307,8 +309,8 @@ async function finishLanding (ctx,branch,layer) {
 }
 
 function rungInstalled (ctx, shaft, y) {
-  const b = at(ctx, here(shaft.ladder, y)), sup = at(ctx, here(shaft.ladder.support, y))
-  return ladder(b) && Number(value(b.properties?.facing_direction)) === shaft.ladder.face && solid(sup)
+  const b = at(ctx, here(shaft.ladder, y))
+  return ladder(b) && Number(value(b.properties?.facing_direction)) === shaft.ladder.face && backingAt(ctx, here(shaft.ladder.support, y))
 }
 
 const LADDER_LOG_BATCH = 16

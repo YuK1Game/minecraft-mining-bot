@@ -70,7 +70,11 @@ function bandWanted (ctx, branch, { resource, targetHeld }) {
   const current = selectedLayer(branch, resource)
   if (!current || current.y <= IRON_BAND.high + ABOVE) return false
   const until = branch.ironBand?.until
-  if (Number.isFinite(until) && (ctx.now ?? Date.now)() < until) return false
+  // Only an old gravel refusal predates the support check. Keep the
+  // ordinary retry limit after that check has actually run.
+  const reconsider = branch.ironBand?.code === 'MINE_NO_SAFE_RESOURCE_PLAN' &&
+    !branch.ironBand.checkedGravel && branch.ironBand.why?.some(entry => entry.name === 'gravel')
+  if (!reconsider && Number.isFinite(until) && (ctx.now ?? Date.now)() < until) return false
   const feet = ctx.getFeet?.(), approach = branch.plan.shaft?.approach
   return !!feet && !!approach && Math.hypot(feet.x - approach.x, feet.z - approach.z) <= NEAR
 }
@@ -145,6 +149,7 @@ async function addIronBand (ctx, branch, request) {
     const retry = planned.status === 'observing' ? OBSERVE_RETRY_MS : RETRY_MS
     const why = (planned.diagnostics?.refusals ?? []).slice(0, 4)
     branch.ironBand = { at: now, until: now + retry, code, ...(tries > 1 ? { tries } : {}), ...(asked ? { asked } : {}), ...(why.length ? { why } : {}) }
+    if (why.some(entry => entry.name === 'gravel')) branch.ironBand.checkedGravel = true
     if (!await save(ctx, branch, before)) return blocked('MINE_CHECKPOINT', '鉄の多い高さの採掘層を見送った記録を保存します。', 'owner_released')
     const reasons = why.length ? `理由: ${why.map(refusalSaid).join('、')}。` : ''
     ctx.log?.(`採掘場: 鉄の多い高さ（Y${IRON_BAND.low}〜${IRON_BAND.high}）に採掘層を計画できませんでした（${branch.ironBand.code}${tally}）。${reasons}Y${current.y} の層で続け、${retry / 60000} 分後に見直します`)

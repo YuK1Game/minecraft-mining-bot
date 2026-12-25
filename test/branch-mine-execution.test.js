@@ -28,6 +28,20 @@ test('direct-down shaft digs to target Y, places a ladder at each dug cell, and 
   assert.ok(w.saved.some(record=>record.branch.pendingAction?.kind==='place'),'the actual placement intent is durable before its peer receipt')
 })
 
+test('a dry gravel column and its ladder wall keep solid backing through descent and the return climb', async t => {
+  const w = createMineWorld(t)
+  const { x, z, support } = w.plan.shaft.ladder
+  for (const y of [65, 64]) {
+    w.put({ x, y, z }, 'gravel')
+    w.put({ ...support, y }, 'gravel')
+  }
+  const out = await ensureShaft(w.ctx, w.branch, 'lower')
+  assert.equal(out.code, 'MINE_SHAFT_READY', JSON.stringify(out))
+  assert.deepEqual(w.digs.filter(d => d.target.expectedName === 'minecraft:gravel').map(d => d.target.y), [65, 64])
+  assert.ok(w.digs.filter(d => d.target.expectedName === 'minecraft:gravel').every(d => d.target.accessPreparation === 'shaft_descent'))
+  assert.equal((await leaveMine(w.ctx, w.branch)).status, 'completed')
+})
+
 test('a missing server position witness does not advance the shaft or mine the next layer',async t=>{
   const w=createMineWorld(t);w.proof(false)
   const out=await ensureShaft(w.ctx,w.branch,'upper')

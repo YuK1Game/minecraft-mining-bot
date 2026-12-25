@@ -16,6 +16,7 @@ const { shaftBoundary, shaftEntryBackingUsable, shaftEntryBackingSupportable, sh
 const { commissioningPlan } = require('./mine-commissioning')
 const { mainCut } = require('./mine-cut')
 const FULL_GROUND = new Set(require('../../common/standing-ground').STANDING_GROUND.map(name => `minecraft:${name}`))
+const { supportedGravel } = require('../../common/supported-gravel')
 
 const NEIGHBOURS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'])
@@ -159,10 +160,16 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   }
   const failure = (stage, extra = {}) => ({ eligible: false, unknown: missing.size, hazards: blocked.size,
     unsafe: { stage, blocks: [...blocked].slice(0, 3).map(id => ({ at: id, name: observed.get(id)?.name, protected: observed.get(id)?.protected === true })) }, ...extra })
+  // An extension cuts the ladder column strictly from above. The other
+  // columns and their boundary stay in place. Require rock above the new
+  // room's roof beneath every gravel stack. No change to horizontal cuts.
+  const shaftGravel = (p, b) => existingPlan && !working && b.name === 'minecraft:gravel' &&
+    p.y < shaftTop && plan.shaft.columns.some(c => Math.abs(c.x - p.x) + Math.abs(c.z - p.z) <= 1) &&
+    supportedGravel(get, p, plan.shaft.bottomY + 3)
   const unsafe = p => {
     const b = get(p)
     if (!b.known) return true
-    if (hazardous(b) || b.protected || INFRASTRUCTURE.test(b.name) && !priorFixture(p, b)) { refuse(key(p)); return true }
+    if (hazardous(b) && !shaftGravel(p, b) || b.protected || INFRASTRUCTURE.test(b.name) && !priorFixture(p, b)) { refuse(key(p)); return true }
     return false
   }
   // Existing upper construction is deliberately absent from an extension's
@@ -206,7 +213,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
     if (working && deferredSteps.has(working)) continue
     const b = get(p)
     if (unsafe(p)) continue
-    if (solid(b) && (b.diggable === false || !isMineNaturalBlock(b) && owned.get(id) !== b.name)) { refuse(id); continue }
+    if (solid(b) && (b.diggable === false || !isMineNaturalBlock(b) && owned.get(id) !== b.name && !shaftGravel(p, b))) { refuse(id); continue }
     if (solid(b)) {
       const effort = Math.max(1, Number(b.hardness) || 1)
       blocks++; hardness += effort
@@ -238,7 +245,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
     if (existingFloors.has(key(p)) && bottomSlab(b)) continue
     if (AIR.has(b.name)) {
       if (!caveSeals.has(key(p))) { caveSeals.set(key(p), p); if (p.y >= targetY) shaftSealCost++ }
-    } else if (b.boundingBox !== 'block' || !FULL_GROUND.has(b.name)) refuse(key(p))
+    } else if (b.boundingBox !== 'block' || !FULL_GROUND.has(b.name) && !shaftGravel(p, b)) refuse(key(p))
     await checkpoint()
   }
   const supportCells = new Set()

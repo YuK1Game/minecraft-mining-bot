@@ -291,6 +291,9 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     const feet = { x: Math.floor(state.position.x), y: Math.floor(state.position.y - 1.62 + 0.001), z: Math.floor(state.position.z) }
     const feetY = state.position.y - 1.62
     const support = world.getBlock(feet.x, feet.y - 1, feet.z)
+    const shaft = target.accessPreparation === 'shaft_descent'
+    const gravelFoot = p => shaft && require('../common/supported-gravel').supportedGravel(q => world.getBlock(q.x, q.y, q.z), p)
+    const gravelStep = support?.name === 'minecraft:gravel' && gravelFoot(target)
     const slabFooting = !['pillar_descent', 'shaft_descent', 'travel_down'].includes(target.accessPreparation) && require('../common/cobblestone-slab').bottomSlabFooting(world, state)
     // Hanging on a received ladder:
     // - site_levelling clears a block in the same column right over the head (Waterguard roof hatch, live 2026-12-04 00:13 JST).
@@ -314,7 +317,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       return false
     })()
     const snowFooting = require('../movement/snow-stance').snowStance((x, y, z) => world.getBlock(x, y, z), feetY, state.position.x, state.position.z) != null
-    if (!slabFooting && !ladderStance && (Math.abs(feetY - Math.round(feetY)) > 0.05 && !snowFooting || !support.known || AIR.has(blockName(support)) || HAZARDS.test(blockName(support)) && !fallingFooting)) {
+    if (!slabFooting && !ladderStance && (Math.abs(feetY - Math.round(feetY)) > 0.05 && !snowFooting || !support.known || AIR.has(blockName(support)) || HAZARDS.test(blockName(support)) && !fallingFooting && !gravelStep)) {
       throw new Error('通常の地面に静止していることを確認できません。')
     }
     // A plant or leaf litter in the feet cell itself holds nothing up: the night pit takes it first by a trip's step, as
@@ -329,7 +332,8 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       }
       if (target.x !== feet.x || target.z !== feet.z || target.y !== feet.y - 1) throw new Error('Pillar descent mines only the block directly under the feet')
       if (here?.known !== true || here.name !== target.expectedName || target.expectedRuntimeId != null && here.runtimeId !== target.expectedRuntimeId) throw new Error('Pillar descent needs received dirt under the feet')
-      if (below?.known !== true || below.boundingBox !== 'block' || AIR.has(blockName(below)) || HAZARDS.test(blockName(below))) throw new Error('Pillar descent needs a received solid block right below the dirt')
+      if (below?.known !== true || below.boundingBox !== 'block' || AIR.has(blockName(below)) ||
+        HAZARDS.test(blockName(below)) && !gravelFoot({ ...target, y: target.y - 1 })) throw new Error('Pillar descent needs a received solid block right below the dirt')
       if (![{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }].every(d => dryBeside({ x: target.x + d.x, y: target.y, z: target.z + d.z }, { x: d.x, y: 0, z: d.z }) && dryBeside({ x: target.x + d.x, y: feet.y, z: target.z + d.z }, { x: d.x, y: 0, z: d.z }))) throw new Error('Pillar descent needs received dry surroundings')
     } else if (target.accessPreparation === 'travel_down') {
       // Long travel only (2026-11-14, coordinator): the block right under the
@@ -403,7 +407,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     // was refused 「このブロックは自動採掘の対象外です: sand」).
     const houseSand = target.accessPreparation === 'house_sand' && /^(?:red_)?sand$/.test(name)
     if (target.accessPreparation === 'house_sand' && !houseSand) throw new Error(`砂だけを掘ります: ${name}`)
-    const mineGravel = target.accessPreparation === 'mine_gravel' && name === 'gravel' && !block.protected && !block.protectionSource && !isProtected(target, state, block)
+    const mineGravel = (target.accessPreparation === 'mine_gravel' || gravelStep) && name === 'gravel' && !block.protected && !block.protectionSource && !isProtected(target, state, block)
     if (target.accessPreparation === 'mine_gravel' && !mineGravel) throw new Error(`採掘場の砂利だけを掘ります: ${name}`)
     const mineFloor = target.accessPreparation === 'mine_floor' && /_slab$/.test(name) && block.name === target.expectedName && (target.expectedRuntimeId == null || block.runtimeId === target.expectedRuntimeId) && !block.protected && !block.protectionSource && !isProtected(target, state, block)
     if (target.accessPreparation === 'mine_floor' && !mineFloor) throw new Error(`採掘場の床の半ブロックだけを外します: ${name}`)

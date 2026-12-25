@@ -1,6 +1,6 @@
 'use strict'
 
-const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
+const { placementSupportOk, ladderSupportOk } = require('../quarry/storage/storage-site-terrain')
 const { bottomCobblestoneSlab } = require('../common/cobblestone-slab')
 const { climbableHatch } = require('./climbable-hatch')
 const { upperSlab } = require('../modes/low-block')
@@ -14,7 +14,7 @@ function ladderAt (getBlock, point) {
   if (b?.known !== true || b.name !== 'minecraft:ladder' || b.extra?.length || !Number.isInteger(face) || face < 2 || face > 5) return climbableHatch(getBlock, point)
   const offset = FACE[face], supportPosition = { x: point.x - offset.x, y: point.y, z: point.z - offset.z }
   const support = getBlock(supportPosition.x, supportPosition.y, supportPosition.z)
-  if (!placementSupportOk(support)) return null
+  if (!ladderSupportOk(support, supportPosition, p => getBlock(p.x, p.y, p.z))) return null
   return { position: { ...point }, face, supportPosition, block: b, support }
 }
 

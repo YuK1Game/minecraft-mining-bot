@@ -42,4 +42,8 @@ const PLACEMENT_HAZARD = /(?:water|lava|sand$|gravel$|concrete_powder$|anvil$|sc
 const PLACEMENT_GROUND = new Set([...require('../../common/standing-ground').STANDING_GROUND, 'bedrock'].map(name => `minecraft:${name}`))
 const PLACEMENT_PLANKS = new Set(['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'poplar', 'bamboo', 'crimson', 'warped'].map(wood => `minecraft:${wood}_planks`))
 const placementSupportOk = b => b?.known === true && b.boundingBox === 'block' && typeof b.name === 'string' && !PLACEMENT_HAZARD.test(b.name) && !b.extra?.length && (PLACEMENT_GROUND.has(b.name) || PLACEMENT_PLANKS.has(b.name))
-module.exports = { plainAir, clearableSitePlant, passableSiteBody, describeBlock, supportIssue, placementSupportOk }
+// Only a side-attached ladder may use a verified stack of resting gravel.
+// A floor for general construction still needs the original full block.
+const ladderSupportOk = (block, at, read) => placementSupportOk(block) ||
+  block?.name === 'minecraft:gravel' && require('../../common/supported-gravel').supportedGravel(read, at)
+module.exports = { plainAir, clearableSitePlant, passableSiteBody, describeBlock, supportIssue, placementSupportOk, ladderSupportOk }

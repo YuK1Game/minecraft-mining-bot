@@ -5,6 +5,7 @@ const { mineSteps, stepCells, classifyMineCell } = require('./mine-geometry')
 const { FILL_BLOCKS, bottomSlab } = require('./mine-observed')
 const SIDES = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
 const {isMineNaturalBlock}=require('./mine-vein-geometry')
+const { supportedGravel } = require('../../common/supported-gravel')
 const { selectVisibleBlockFace } = require('../../combat/aim')
 const { digTool, toolNeeded } = require('../dig-tool')
 const { clearableSitePlant } = require('../../quarry/storage/storage-site-terrain')
@@ -24,6 +25,7 @@ function inspectDig (ctx, target, branch = null, kind = null) {
     [shaft.ladder, shaft.ladder.support].some(p => p.x === target.x && p.z === target.z)
   const clearMineGravel = kind === 'corridor' && block.name === 'minecraft:gravel' && block.natural !== false && !block.protected && !block.protectionSource && !block.extra?.length
   const shaftDescent = kind === 'shaft_descent' && shaft?.ladder && target.x === shaft.ladder.x && target.z === shaft.ladder.z
+  const gravelStep = p => shaftDescent && supportedGravel(q => at(ctx, q), p)
   // A vein may lift the Bot's own block off an ore (owner 2026-12-05 08:06 JST: the exposed diamonds under a refilled
   // pocket and under a corridor's floor slab are taken too): a fill block, or the floor slab of a finished corridor,
   // that holds nothing back. Every neighbour is received, nothing wet, and any open neighbour is the mine's own
@@ -35,12 +37,17 @@ function inspectDig (ctx, target, branch = null, kind = null) {
   const headFill = kind === 'shaft_head' && FILL_BLOCKS.includes(block.name)
   // A fill or soil block over the mine entrance's own stand (mine-route.js enterMine), never a protected one.
   const entryFill = kind === 'mine_entry_clear' && block.boundingBox === 'block' && (FILL_BLOCKS.includes(block.name) || /(?:^|:)(?:dirt|coarse_dirt|grass_block|podzol|rooted_dirt|mud|cobblestone|stone|andesite|diorite|granite|gravel|sand)$/.test(block.name ?? ''))
-  if (block.protected || block.protectionSource || !owned && !lift && !headFill && !entryFill && !isMineNaturalBlock(block) && !clearEntryPlant && !clearMineGravel || wet(block)) return { code: 'MINE_PROTECTED_OR_UNSAFE', target }
+  if (block.protected || block.protectionSource || !owned && !lift && !headFill && !entryFill && !isMineNaturalBlock(block) && !clearEntryPlant && !clearMineGravel && !gravelStep(target) || wet(block)) return { code: 'MINE_PROTECTED_OR_UNSAFE', target }
   const neighbours = SIDES.map(([x,y,z]) => cell(target,x,y,z))
   const unknown = neighbours.filter(p => at(ctx, p)?.known !== true)
   if (unknown.length) return { unknown }
   if (neighbours.some(p => wet(at(ctx,p))) || /gravel|sand$/.test(at(ctx,cell(target,0,1,0))?.name ?? '')) return { code: 'MINE_HAZARD', target }
-  if (shaftDescent && !solid(at(ctx, cell(target, 0, -1, 0)))) return { code: 'MINE_SHAFT_LANDING_UNSUPPORTED', target }
+  const below = cell(target, 0, -1, 0)
+  if (shaftDescent && !solid(at(ctx, below)) && !gravelStep(below)) return { code: 'MINE_SHAFT_LANDING_UNSUPPORTED', target }
+  if (shaftDescent && shaft.ladder.support) {
+    const backing = { ...shaft.ladder.support, y: target.y }
+    if (at(ctx, backing)?.name === 'minecraft:gravel' && !gravelStep(backing)) return { code: 'MINE_SHAFT_LANDING_UNSUPPORTED', target }
+  }
   const feet = ctx.getFeet()
   if (!shaftDescent && feet && Math.floor(feet.x) === target.x && Math.floor(feet.z) === target.z && target.y < feet.y && feet.y - target.y <= 1.05) return { code: 'MINE_OWN_FLOOR', target }
   // 'shaft_head': the block over the head of a Bot clinging to the shaft's top rung (mine-route.js enterMine). From the

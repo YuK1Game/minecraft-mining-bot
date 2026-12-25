@@ -67,6 +67,24 @@ test('ladder cannot be placed on a top face, a slab, an unknown wall or from unc
   assert.equal(f.interactions.previewHouseBlock(f.options).ready, false)
 })
 
+test('a ladder on resting gravel checks the complete foundation at both placement and receipt', async () => {
+  const f = fixture()
+  for (const y of [65, 64]) f.blocks.set(`0,${y},1`, f.block('minecraft:gravel'))
+  const ready = () => f.interactions.previewHouseBlock(f.options).ready
+  assert.equal(ready(), false, 'suspended gravel')
+  f.blocks.set('0,63,1', f.block('minecraft:stone'))
+  assert.equal(ready(), true)
+  const pending = f.interactions.placeHouseBlock(f.options)
+  f.sent()
+  f.blocks.set('0,63,1', { known: false })
+  f.receipt({ facing_direction: 2 })
+  assert.equal(f.interactions.snapshot().pendingOperation, 'place')
+  f.blocks.set('0,63,1', f.block('minecraft:stone'))
+  f.receipt({ facing_direction: 2 })
+  if (f.interactions.snapshot().pendingOperation) f.interactions.cancel('no confirmed ladder')
+  assert.equal((await pending).confirmedBy, 'server_block_and_inventory')
+})
+
 test('a removed support wall prevents confirmation after the block and inventory arrive', async () => {
   const f = fixture()
   const pending = f.interactions.placeHouseBlock(f.options)
