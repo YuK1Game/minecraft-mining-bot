@@ -524,6 +524,16 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   // Every long trip at dusk, before its own night pit (long-travel-runtime.js travelBeforeLeg): the line it ends with
   // where the expedition takes the night in the house bed (dragon-night.js `nightYield`), else null.
   shared.travelNightYield = () => !disposed() && active() ? expedition.tripNight?.() ?? null : null
+  // Where a deploy's restart may be taken (runtime/safe-restart.js): 'house' inside the house, 'mine' inside one of the
+  // expedition's mines, else null.
+  shared.restartShelter = () => {
+    if (disposed()) return null
+    try {
+      if (runtime.raw()?.dimension !== 'overworld') return null
+      if (insideHouse(routedHouse()?.origin, feetNow())) return 'house'
+      return expedition?.inMine?.() === true ? 'mine' : null
+    } catch { return null }
+  }
   // What the defenses were doing at a hit (live 2026-11-17 23:13-23:16 JST: three
   // minutes of arrows with no flee, cover or combat line in the log).
   const defenseNote = () => { const safe = (() => { try { return operations.safety.snapshot() } catch { return null } })(); return `離れる ${flee.status().skip ?? (flee.status().active ? '実行中' : '-')}・射線 ${cover.status().skip ?? (cover.status().active ? '実行中' : '-')}・待機保護 ${safe?.phase ?? '?'}${safe?.active ? `/${safe.active}` : ''}・プレイ ${shared.playerWanted === true ? '中' : '外'}` }
