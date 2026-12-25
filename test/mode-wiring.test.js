@@ -140,6 +140,12 @@ test('player start resumes a witnessed End exit through the real mode dispatcher
   assert.equal(checkpoint.record().stage, 'complete')
   assert.equal(initial.calls.includes('agent.start:diamond'), false)
   assert.equal(mode.set('quarry').changed, true)
+  // The mode store serialises its writes. Let the final rename complete
+  // before the fixture directory is removed, including on Windows.
+  const saved = path.join(initial.root, '.local', 'mode.json')
+  const switched = () => fs.existsSync(saved) && JSON.parse(fs.readFileSync(saved, 'utf8')).mode === 'quarry'
+  for (let i = 0; i < 200 && !switched(); i++) await new Promise(resolve => setTimeout(resolve, 25))
+  assert.ok(switched(), 'the final mode selection was persisted')
 })
 
 test('autonomy schedules actionIntervalMs after a completed action and keeps intervalMs on wait', async t => {
