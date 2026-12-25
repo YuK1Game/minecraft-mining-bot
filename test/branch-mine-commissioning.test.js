@@ -24,6 +24,19 @@ function fullSize (t) {
 
 const needs = w => supplyNeeds(w.plan, 'lower', { inventory: w.inv, getBlock: p => w.getBlock(p.x, p.y, p.z), built: builtWork(w.branch), branch: w.branch })
 
+test('a progressive expedition diamond floor can start with one cargo pair and still expand on demand', t => {
+  const w = fullSize(t)
+  w.plan.schedule = { lower: 'progressive_v1' }
+  w.branch.request.requester = 'early'
+  const order = () => commissioningPlan(w.plan, 'lower', { branch: w.branch })
+  assert.deepEqual(order().pairIds, ['lower:cargo-0'])
+  assert.equal(needs(w).chest, 2)
+  w.branch.storage = { targets: { lower: 2 } }
+  assert.deepEqual(order().pairIds, ['lower:cargo-0', 'lower:cargo-1'])
+  w.branch.storage = { pairs: { 'lower:cargo-1': {} }, supplyTargets: { lower: true } }
+  assert.deepEqual(order().pairIds, ['lower:cargo-0', 'lower:cargo-1', 'lower:supply'])
+})
+
 test('the supply pair at the far end of a large room is built without five unused cargo pairs', async t => {
   const w = fullSize(t)
   for (let n = 0; n < 24 && !w.branch.lobbyReady?.lower; n++) await requestMine(w.ctx, { resource: 'diamond', targetHeld: 1 })

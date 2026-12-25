@@ -10,7 +10,10 @@ function commissioningPlan (plan, layer, { branch = null, request = branch?.requ
   if (!room) return { rooms: [], pairs: [], pairIds: [], limit: 0 }
   const direct = singleLayer || request?.resource === 'diamond'
   const progressive = plan.schedule?.[layer] === 'progressive_v1'
-  const initial = direct || progressive ? INITIAL_PAIRS : room.pairs.length
+  // A deep expedition landing can start storing stone with four logs.
+  // The first full cargo pair still asks for the next pair below.
+  const firstDiamond = progressive && request?.resource === 'diamond' && request.requester === 'early'
+  const initial = firstDiamond ? 1 : direct || progressive ? INITIAL_PAIRS : room.pairs.length
   const recorded = Number(branch?.storage?.targets?.[layer]) || 0
   // The supply pair is last in the blueprint. Its index in an older
   // request is not evidence that every intervening cargo pair filled up.
