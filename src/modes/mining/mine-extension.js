@@ -17,6 +17,14 @@ const STACKED = ['raw_iron', 'coal'], STACK_REACH = 12
 // in the band, not from the reach under the upper level.
 const validBand = (band, plan) => band == null || Number.isInteger(band.low) && Number.isInteger(band.high) && band.low <= band.high && band.high <= plan.shaft.bottomY - 6
 
+// One refused height: { y, why, at?, name? }. why: the evaluation's stage (shaft_void, storage, construction), the code of a
+// geometry that could not be made (MINE_STORAGE_BUDGET...), 'unknown' or 'no_ore'.
+function refusalOf (y, evaluation) {
+  const sample = evaluation.unsafe?.blocks?.[0]
+  const why = evaluation.unsafe?.stage ?? evaluation.code ?? (evaluation.unknown ? 'unknown' : 'no_ore')
+  return { y, why, ...(sample?.at ? { at: sample.at } : {}), ...(sample?.name ? { name: String(sample.name).replace(/^minecraft:/, '') } : {}) }
+}
+
 const EXTENSION_HORIZON = 52
 function extensionBounds (plan, resource = 'diamond', band = null) {
   const corners = []
@@ -54,6 +62,9 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
   if (!['ready', 'partial'].includes(survey.status)) return survey
   const observed = result => ({ ...result, terrainReceipt: survey.terrainReceipt })
   let work = 0, nextYield = 512, evaluated = 0, rejectedUnknown = 0, rejectedHazard = 0
+  // Why each height was refused, for the log of the caller (mine-iron-band.js): the stage that refused it with its first
+  // block, the code of a geometry that could not be made, or no ore of the resource in its received part.
+  const unsafeSamples = {}, refusals = []
   const guard = () => {
     if (signal?.aborted) fail('MINE_CANCELLED')
     if (mineLiveScope(getState()) !== liveScope || survey.liveScope !== liveScope) fail('MINE_SCOPE_CHANGED')
@@ -102,14 +113,18 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
         rejectedUnknown++
         for (const id of evaluation.needsObservation ?? []) { if (missingCells.size < 48) missingCells.add(id) }
       }
-      if (evaluation.hazards) rejectedHazard++
+      if (evaluation.hazards) {
+        rejectedHazard++
+        if (evaluation.unsafe) unsafeSamples[evaluation.unsafe.stage] ??= evaluation.unsafe.blocks
+      }
+      if (!evaluation.eligible) refusals.push(refusalOf(lowerY, evaluation))
       const hasOre = evaluation.availableTargetOre > 0, bestHasOre = (best?.evaluation.availableTargetOre ?? 0) > 0
       const preferred = resource === 'diamond' && lowerY === DIAMOND_PREFERRED_Y
       const bestPreferred = resource === 'diamond' && best?.plan.layers.find(layer => layer.id === addedLayer)?.y === DIAMOND_PREFERRED_Y
       if (evaluation.eligible && (!best || Number(hasOre) > Number(bestHasOre) || hasOre === bestHasOre && (Number(preferred) > Number(bestPreferred) || preferred === bestPreferred && (Number(evaluation.meetsTarget) > Number(best.evaluation.meetsTarget) || evaluation.meetsTarget === best.evaluation.meetsTarget && (evaluation.meetsTarget ? evaluation.targetCost < best.evaluation.targetCost : evaluation.shortfall < best.evaluation.shortfall || evaluation.shortfall === best.evaluation.shortfall && evaluation.targetCost < best.evaluation.targetCost))))) best = { plan: candidate, evaluation }
       await yieldNow(); guard()
     }
-    const diagnostics = { candidates: lowers.length, evaluated, work, known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length, rejectedUnknown, rejectedHazard, upperYs: [upperY], lowerYs: lowers, extension: true, addedLayer, surveyBounds: bounds, ...(band ? { band: { low: band.low, high: band.high } } : {}) }
+    const diagnostics = { candidates: lowers.length, evaluated, work, known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length, rejectedUnknown, rejectedHazard, unsafeSamples, refusals, upperYs: [upperY], lowerYs: lowers, extension: true, addedLayer, surveyBounds: bounds, ...(band ? { band: { low: band.low, high: band.high } } : {}) }
     if (!best) return observed({ status: rejectedUnknown ? 'observing' : 'blocked', code: rejectedUnknown ? 'MINE_TERRAIN_UNKNOWN' : 'MINE_NO_SAFE_RESOURCE_PLAN', needsObservation: rejectedUnknown ? (missingCells.size ? [...missingCells, ...survey.needsObservation] : survey.needsObservation) : [], diagnostics })
     withClosed(best.plan, best.evaluation)
     best.plan.evaluation = { ...best.evaluation, observationOnly: true, source: 'current_received_world', terrainRevision: survey.revision, scope: 'lower_extension_only', existingUpperRequiresLiveValidation: true, optimality: 'best_complete_candidate_in_bounded_search', ...diagnostics }

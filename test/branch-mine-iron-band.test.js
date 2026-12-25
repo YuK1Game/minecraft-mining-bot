@@ -137,6 +137,26 @@ test('a band the received terrain does not plan leaves the mine as it was, retir
   assert.equal(branch.plan.layers.length, 2)
 })
 
+// Live 2026-12-25 08:44:27 JST the band's terrain was received and the level refused (MINE_NO_SAFE_RESOURCE_PLAN), and
+// nothing said which part of it refused it.
+test('a band level the received terrain refuses says for each height why, and keeps it with the try', async () => {
+  const f = plannerWorld(), plan = upper48(f)
+  ores(f, plan, 17)
+  const cave = { ...plan.shaft.columns[1], y: 30 }
+  f.put(cave, 'air')
+  const refused = await planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 8, band: IRON_BAND })
+  assert.equal(refused.code, 'MINE_NO_SAFE_RESOURCE_PLAN', JSON.stringify(refused))
+  const at = `${cave.x},30,${cave.z}`
+  assert.deepEqual(refused.diagnostics.refusals, [{ y: 16, why: 'shaft_void', at, name: 'air' }, { y: 17, why: 'shaft_void', at, name: 'air' }])
+  assert.equal(refused.diagnostics.unsafeSamples.shaft_void[0].at, at)
+  const { ctx, branch, lines } = mineCtx(f, plan)
+  assert.equal(await addIronBand(ctx, branch, IRON), null)
+  assert.equal(branch.plan.layers.length, 1)
+  assert.deepEqual(branch.ironBand, { at: 0, until: RETRY_MS, code: 'MINE_NO_SAFE_RESOURCE_PLAN', why: refused.diagnostics.refusals })
+  const said = `理由: Y16 は縦坑の通り道に空洞（${cave.x}, 30, ${cave.z} の air）、Y17 は縦坑の通り道に空洞（${cave.x}, 30, ${cave.z} の air）。Y48 の層で続け、60 分後に見直します`
+  assert.equal(lines.filter(line => line.includes('（MINE_NO_SAFE_RESOURCE_PLAN）。' + said)).length, 1, lines.join('\n'))
+})
+
 test('an added band level that cannot be saved is taken back', async () => {
   const f = plannerWorld(), plan = upper48(f)
   ores(f, plan, 17)
