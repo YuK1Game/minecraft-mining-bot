@@ -138,6 +138,16 @@ function retainBundle (state, bundle, view) {
   state.starter.upgrade.keep = keep
 }
 
+// A received source at the last place of water the map sent the search to (waterguard-water-search.js), for a trip
+// that ended above the water, out of the survey's sight of it (9 blocks under the feet).
+function mappedSource (ctx, state) {
+  const upgrade = state.starter.upgrade, at = upgrade.waterSearch?.mapTried?.at(-1)
+  if (!at) return null
+  const { renewableWaterSource } = require('./waterguard-place')
+  const excluded = upgrade.unreachedWater?.scope === require('./waterguard-journal').liveScope(ctx) ? upgrade.unreachedWater.cells : []
+  return require('./waterguard-water-map').sourceNear(ctx.getBlock, at, cell => !excluded.includes(key(cell)) && renewableWaterSource(ctx.getBlock, cell))
+}
+
 function sourceCandidates (ctx, state) {
   const upgrade = state.starter.upgrade, remembered = upgrade.waterSource
   const { waterSources, renewableWaterSource } = require('./waterguard-place')
@@ -252,7 +262,7 @@ async function surveyWater (ctx, state) {
       return working('前に記録した水場を、補水の場所としてもう一度使います。', 'WATERGUARD_UPGRADE_WATER_FOUND')
     }
   }
-  const found = sourceCandidates(ctx, state)[0]
+  const found = sourceCandidates(ctx, state)[0] ?? mappedSource(ctx, state)
   if (found) {
     upgrade.waterSource = { ...found }; delete upgrade.surveying
     state.wasAway = true
@@ -260,8 +270,9 @@ async function surveyWater (ctx, state) {
   }
   const { waterguardRoom, crossWaterguard } = require('./waterguard-access')
   if (waterguardRoom(state.origin, ctx.getFeet()) && !await crossWaterguard({ ...require('./waterguard-home').access(ctx, state.origin), direction: 'leave' })) return waiting('水源探索へ出る前に仮拠点の木製扉を確認しています。', 'WATERGUARD_STARTER_EXIT')
-  // Out from the base in rings (waterguard-water-search.js); where no trip can be made, the gathering's short search as before.
-  if (!await require('./waterguard-water-search').searchWater(ctx, state, { found: () => sourceCandidates(ctx, state).length > 0 }) && !ctx.cancelled()) await require('../dragon-supply-gather').explore(ctx, 'water')
+  // To the water on the recorded map, then out from the base in rings (waterguard-water-search.js); where no trip can be made,
+  // the gathering's short search as before.
+  if (!await require('./waterguard-water-search').searchWater(ctx, state, { found: () => sourceCandidates(ctx, state).length > 0 || !!mappedSource(ctx, state) }) && !ctx.cancelled()) await require('../dragon-supply-gather').explore(ctx, 'water')
   return working('仮拠点を閉じたまま、受信済みの地形に沿って補水する場所を探しています。', 'WATERGUARD_UPGRADE_WATER')
 }
 

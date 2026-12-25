@@ -30,3 +30,35 @@ test('farther than the trip\'s arrival distance the long trip is still the way b
   assert.equal(returnOnFoot({ x: 100, y: 64, z: 0 }, { x: 0, y: 64, z: 0 }), false)
   assert.equal(returnOnFoot(null, { x: 0, y: 64, z: 0 }), false)
 })
+
+// Live 2026-12-25 JST: the sea 55 blocks under a hill base, 23-41 m from the plot; the walk back climbs 6 a call.
+test('far under the plot the way back is the trip to the plot\'s height; a trip that did not climb gives way to the walk', async t => {
+  const w = builderWorld(t)
+  progressOf(w.ctx)
+  await runWaterguard(w.ctx, { findSite: async () => ({ ...w.origin }) })
+  const point = accessLayout(w.origin).approach
+  // An air pocket on stone 40 under the approach and 10 m beside it.
+  const pocket = { x: Math.floor(point.x) + 10, y: Math.floor(point.y) - 40, z: Math.floor(point.z) }
+  for (const dy of [0, 1]) w.put({ ...pocket, y: pocket.y + dy }, 'air')
+  w.put({ ...pocket, y: pocket.y - 1 }, 'stone')
+  const down = { x: pocket.x + 0.5, y: pocket.y, z: pocket.z + 0.5 }
+  w.setFeet(down)
+  assert.equal(returnOnFoot(w.feet(), point), false, 'within the trip\'s arrival distance, but 40 under')
+  assert.equal(returnOnFoot({ x: point.x + 19, y: point.y + 19, z: point.z }, point), true, 'the hilltop 19 over is still walked')
+  const trips = []
+  w.ctx.travelTo = async request => { trips.push(request.destination); w.setFeet({ x: point.x, y: point.y, z: point.z }) }
+  const back = await runWaterguard(w.ctx)
+  assert.deepEqual(trips, [{ x: point.x, y: point.y, z: point.z }], 'the trip goes to the plot\'s height')
+  assert.equal(back?.code, 'WATERGUARD_RETURN')
+  // The trip that ends where it began: the walk is asked in the same look, not the trip again and again.
+  w.setFeet(down)
+  trips.splice(0)
+  w.ctx.travelTo = async request => { trips.push(request.destination) }
+  const walks = [], approach = w.ctx.hands.approach
+  w.ctx.hands.approach = async (target, within) => { walks.push(target); w.setFeet({ x: point.x, y: point.y, z: point.z }); return true }
+  t.after(() => { w.ctx.hands.approach = approach })
+  const walked = await runWaterguard(w.ctx)
+  assert.equal(trips.length, 1)
+  assert.equal(walks.length, 1, 'the walk up after the trip that did not climb')
+  assert.equal(walked?.code, 'WATERGUARD_RETURN')
+})

@@ -159,8 +159,10 @@ async function chooseSite (ctx, state, findSite) {
 
 // Whether the way back to the plot is a walk and not a trip: inside the distance at which the long trip (travel/
 // long-travel.js `arriveM`, 20 m, with what it may stop short by) answers "arrived" without moving.
-const TRIP_ARRIVES_M = 24
-const returnOnFoot = (feet, point) => !!feet && Math.hypot(feet.x - point.x, feet.z - point.z) <= TRIP_ARRIVES_M
+// Far under or over the plot the way is the trip to the plot's height (long travel arrives within 10 of a destination's
+// height): from the sea 55 blocks under a hill base the walk would climb 6 a call (live 2026-12-25 JST, base at y 117).
+const TRIP_ARRIVES_M = 24, RETURN_CLIMB = 24
+const returnOnFoot = (feet, point) => !!feet && Math.hypot(feet.x - point.x, feet.z - point.z) <= TRIP_ARRIVES_M && !(Math.abs(feet.y - point.y) > RETURN_CLIMB)
 async function walkToSite (ctx, point) {
   const target = { x: Math.floor(point.x) + 0.5, y: point.y, z: Math.floor(point.z) + 0.5 }, before = ctx.getFeet()
   const moved = () => { const at = ctx.getFeet(); return !!at && !!before && Math.hypot(at.x - before.x, at.y - before.y, at.z - before.z) >= 2 }
@@ -444,7 +446,16 @@ async function runWaterguard (ctx, options = {}) {
       const went = await walkToSite(ctx, point)
       return result(went ? working('施工場所の高さへ移っています。', 'WATERGUARD_RETURN') : waiting('施工場所の高さへ下りる（上がる）道を確認しています。', 'WATERGUARD_RETURN_UNREACHED'))
     }
-    await ctx.travelTo({ destination: { x: point.x, z: point.z } }, { aborted: ctx.cancelled })
+    const gap = () => Math.abs(ctx.getFeet().y - point.y), before = gap(), far = before > RETURN_CLIMB
+    try { await ctx.travelTo({ destination: { x: point.x, ...(far ? { y: point.y } : {}), z: point.z } }, { aborted: ctx.cancelled }) } catch (error) {
+      if (!far || ctx.cancelled()) throw error
+    }
+    // The trip up or down that did not bring the Bot 4 nearer the plot's height: the walk that digs and stacks, a part
+    // of the way at a time, as from the hilltop.
+    if (far && !ctx.cancelled() && gap() > before - 4) {
+      const went = await walkToSite(ctx, point)
+      return result(went ? working('施工場所の高さへ移っています。', 'WATERGUARD_RETURN') : waiting('施工場所の高さへ下りる（上がる）道を確認しています。', 'WATERGUARD_RETURN_UNREACHED'))
+    }
     return result(working('施工の続きへ戻っています。', 'WATERGUARD_RETURN'))
   }
   if (state.verificationScope !== liveScope(ctx)) {
