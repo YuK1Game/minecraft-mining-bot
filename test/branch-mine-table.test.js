@@ -105,6 +105,19 @@ test('a pick made at night keeps the ore trip working while the table pickup is 
   assert.equal(w.climbs.length, climbs)
 })
 
+test('at night seven carried torches keep the corridor working even with logs that would need the surface furnace', async t => {
+  const { w, count, set } = await inMain(t)
+  set('torch', 7)
+  set('oak_log', 18)
+  set('oak_planks', 2)
+  w.branch.storage.pairs = {}
+  const out = await w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
+  assert.equal(out.code, 'MINE_SUPPLIES_READY')
+  assert.equal(count('torch'), 7)
+  assert.equal(w.ctx.shared.mineNightHold, undefined)
+  assert.equal(w.branch.refillTorches, undefined)
+})
+
 test('the last worn stone pick opens the wall for its own spare before it breaks, without a climb', async t => {
   const { w, count, set, placed, recovered } = await inMain(t)
   set('iron_pickaxe', 0)

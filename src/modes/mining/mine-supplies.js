@@ -243,6 +243,10 @@ function createMineSupplies (ctx, actions, storage) {
   }
   async function torches (amount) {
     const batches = Math.min(8, Math.ceil((amount - have('torch')) / 4))
+    const resuming = !!ctx.shared?.mineCharcoal
+    const heating = resuming && await require('./mine-charcoal').mineCharcoal(ctx, actions, batches)
+    if (heating) return heating
+    if (stopped() || !actions.inventory()) return interrupted('MINE_INTERRUPTED')
     const sticks = have('stick')
     const fuel = Math.max(have('coal'), have('charcoal'))
     const ready = Math.min(batches, sticks, fuel)
@@ -262,6 +266,13 @@ function createMineSupplies (ctx, actions, storage) {
     const furnace = await station('furnace', { accessibleOnly: missing !== null })
     if (furnace.result) return furnace.result
     if (!furnace.position) return gather()
+    if (!resuming) {
+      const together = await require('./mine-charcoal').mineCharcoal(ctx, actions, batches)
+      if (together) return together
+      if (stopped() || !actions.inventory()) return interrupted('MINE_INTERRUPTED')
+      if (have('charcoal') > 0) return wait('MINE_CHARCOAL_RECEIVED')
+    }
+    ctx.activity?.(`かまどで坑道の松明に使う木炭を焼いています（目標${amountToSmelt}個）。`)
     const made = await actions.house.smelt(furnace.position, log?.name ?? 'minecraft:oak_log', amountToSmelt, plank?.name, batches, 'minecraft:charcoal')
     if (made > 0) return wait('MINE_CHARCOAL_RECEIVED')
     const need = actions.house.smeltNeed()
@@ -323,7 +334,12 @@ function createMineSupplies (ctx, actions, storage) {
     // trips again (live 2026-11-29 02:26-02:32 JST: torch 7, stick 10, 「log 0/7」, three 48 m trips).
     // Four torches carry on without sticks too: sticks with no coal make no torch, and the climb out for two planks
     // was a 130 m walk home and back (live 2026-11-29 16:07-16:13 JST, 「raw_iron 2/21 ← planks 0/2 ← log 0/1」).
-    if ((have('torch') >= 4 || have('torch') >= 2 && have('stick') >= 4) && have('torch') < needs.torch && !coalHeld && !woodHeld) {
+    // Logs are not charcoal at night underground. Keep working with the
+    // same four-torch reserve as a miner without wood, without starting
+    // a climb. All placements and the light check still have to succeed.
+    const furnaceClosed = have('torch') >= 4 && have('torch') < needs.torch && !coalHeld &&
+      insideMine(ctx, branch) && !!require('./mine-night').night(ctx)
+    if ((have('torch') >= 4 || have('torch') >= 2 && have('stick') >= 4) && have('torch') < needs.torch && !coalHeld && (!woodHeld || furnaceClosed)) {
       delete branch.refillTorches
       needs.torch = have('torch')
     }

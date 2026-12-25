@@ -14,6 +14,64 @@ const { received } = require('./helpers/waterguard-world')
 const iron = targetHeld => ({ input: 'minecraft:raw_iron', output: 'minecraft:iron_ingot', targetHeld, fuel: 'minecraft:coal' })
 const visit = (f, request = iron(24)) => serviceHomeFurnaces(f.ctx, request, { approach: async () => true })
 
+test('a torch refill at the house makes reserve charcoal in parallel only with spare carried wood', async () => {
+  const { mineCharcoal } = require('../src/modes/mining/mine-charcoal')
+  const f = furnaceWorkServer({ oak_log: 19, oak_planks: 8 })
+  f.ctx.shared.expeditionStarterOnly = true
+  const branch = { plan: { id: 'new' }, refillTorches: true }
+  f.ctx.memory.early.mine = { branch }
+  const actions = { inventory: f.ctx.getInventory, house: f.ctx.house }
+  const run = () => mineCharcoal(f.ctx, actions, 7)
+  const start = await run()
+  assert.equal(start.code, 'MINE_CHARCOAL_COOKING')
+  assert.deepEqual([...f.ovens.values()].map(oven => oven.slots[0].count), [8, 3, 0])
+  assert.equal(f.held('charcoal'), 0)
+  assert.equal(f.held('oak_log'), 8)
+  assert.equal(f.held('oak_planks'), 0)
+  const sent = f.requests.length
+  assert.equal((await run()).code, 'MINE_CHARCOAL_COOKING')
+  assert.equal(f.requests.length, sent)
+  f.cooked('charcoal')
+  assert.equal(await run(), null)
+  assert.equal(f.held('charcoal'), 11)
+  assert.equal(f.acquired.length, 0)
+  assert.equal(branch.refillTorches, true, 'only torch receipts complete the refill')
+})
+
+test('two leftover planks are topped up at home from carried logs before a paired charcoal load', async () => {
+  const { mineCharcoal } = require('../src/modes/mining/mine-charcoal')
+  const f = furnaceWorkServer({ oak_log: 18, oak_planks: 2 })
+  f.ctx.shared.expeditionStarterOnly = true
+  f.ctx.memory.early.mine = { branch: { plan: { id: 'new' }, refillTorches: true } }
+  const house = { ...f.ctx.house, craft: async (name, times) => {
+    assert.equal(name, 'minecraft:oak_planks')
+    assert.equal(times, 2)
+    f.set('oak_log', 16)
+    f.set('oak_planks', 10)
+    f.receiveInventory()
+    return true
+  } }
+  const run = () => mineCharcoal(f.ctx, { inventory: f.ctx.getInventory, house }, 7)
+  assert.equal((await run()).code, 'MINE_CHARCOAL_COOKING')
+  assert.deepEqual([...f.ovens.values()].map(oven => oven.slots[0].count), [8, 5, 0])
+  assert.equal(f.held('oak_log'), 3)
+  assert.equal(f.held('charcoal'), 0)
+  assert.equal(f.acquired.length, 0)
+})
+
+test('reserve charcoal never starts a wood trip or takes the deep mine away from its work', async () => {
+  const { mineCharcoal } = require('../src/modes/mining/mine-charcoal')
+  for (const deep of [false, true]) {
+    const f = furnaceWorkServer({ oak_log: deep ? 32 : 9, oak_planks: 16 })
+    f.ctx.shared.expeditionStarterOnly = true
+    f.ctx.memory.early.mine = { branch: { plan: { id: 'new' }, refillTorches: true } }
+    if (deep) f.ctx.getFeet = () => ({ x: 103, y: 12, z: 109 })
+    assert.equal(await mineCharcoal(f.ctx, { inventory: f.ctx.getInventory, house: f.ctx.house }, 7), null)
+    assert.equal(f.requests.length, 0)
+    assert.equal(f.acquired.length, 0)
+  }
+})
+
 test('the first armor load is smelted on a home visit, with an unfinished mine and incomplete inventory left alone', async () => {
   const { prepareTripIron } = require('../src/modes/dragon-home-iron')
   const f = furnaceWorkServer({ raw_iron: 8, charcoal: 1 })
