@@ -80,3 +80,15 @@ test('an exhausted face releases a usable half-batch before the gathering walks 
   assert.deepEqual(w.trips, [])
   assert.deepEqual(w.cell(), { x: 0, y: 95, z: 0 })
 })
+
+test('preparing the first shaft can reuse the shallow quarry but cannot cut its planned ladder or supports', async () => {
+  const w = woods(), { ctx } = w
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.early.waterguard.starter.ready = true
+  const shaft = { columns: [{ x: 3, z: 0 }], ladder: { x: 3, z: 0, support: { x: 3, z: 1 } }, topY: 95, bottomY: 48 }
+  ctx.memory.early.mine = { branch: { request: { resource: 'raw_iron' }, plan: { shaft } } }
+  ctx.mineSupplyWork = true
+  await collect(ctx, 'cobblestone')
+  assert.ok(ctx.shared.stoneSteps)
+  for (const p of ctx.shared.stoneSteps.steps) assert.ok(!unavailable(ctx)(w.getBlock(p.x, p.y, p.z), p))
+})

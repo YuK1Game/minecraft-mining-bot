@@ -105,14 +105,17 @@ async function stoneSteps (ctx, { skip, reach, floor }) {
   const { shared, hands, cancelled, getBlock: get } = ctx
   const base = ctx.memory?.early?.waterguard
   const feet = ctx.getFeet()
-  if (!feet || !reach || !base?.origin || base.starter?.ready || !Number.isFinite(floor) ||
+  const branch = ctx.memory?.early?.mine?.branch
+  const preparing = shared.expeditionStarterOnly && ctx.mineSupplyWork && branch?.plan?.shaft &&
+    !branch.shaft?.entry && !branch.shaft?.landings?.upper && !branch.pendingAction && !branch.segmentTask && !branch.vein
+  if (!feet || !reach || !base?.origin || (base.starter?.ready && !preparing) || !Number.isFinite(floor) ||
     cancelled() || !ctx.runtime.inventory()?.items?.some(i => workingPickTier(i) >= 1)) return false
   let plan = shared.stoneSteps
   if (!plan && Math.abs(feet.y - base.origin.y) <= 3) {
     plan = findSteps(get, skip, reach, floor, feet)
     if (plan) {
       shared.stoneSteps = plan
-      ctx.log?.(`プレイヤーモード: 初期拠点の丸石を近くで採るため、地表から高さ ${plan.steps.at(-1).y} まで階段を掘ります`)
+      ctx.log?.(`プレイヤーモード: ${preparing ? '縦坑用' : '初期拠点用'}の丸石を近くで採るため、地表から高さ ${plan.steps.at(-1).y} まで階段を掘ります`)
     }
   }
   if (!plan) return false

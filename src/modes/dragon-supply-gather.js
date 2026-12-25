@@ -427,7 +427,7 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
     const pickup = { forPickup: true, reach, gravel: name === 'flint' }
     const shallow = name === 'cobblestone' && Number.isFinite(floor)
     const batch = ctx.memory?.early?.waterguard?.materialRequest
-    const preferSteps = shallow && (ctx.shared.stoneSteps || (batch?.name === 'cobblestone' && batch.target - (batch.held ?? 0) >= 16))
+    const preferSteps = shallow && (ctx.shared.stoneSteps || ctx.mineSupplyWork || (batch?.name === 'cobblestone' && batch.target - (batch.held ?? 0) >= 16))
     if (preferSteps && await require('./stone-steps').stoneSteps(ctx, { skip, reach, floor })) return
     if (ctx.cancelled()) return
     const takeable = p => canCollectBrokenStone(ctx.getBlock, p, ctx.getFeet(), pickup.gravel) && ctx.hands.canMine(p) || hasStoneStand(ctx, p, STONE_HEIGHTS, pickup)
