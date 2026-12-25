@@ -153,6 +153,28 @@ function rockMine (items, { now = () => 0, shared = {} } = {}) {
 }
 const IRON = { resource: 'raw_iron', targetHeld: 24, requester: 'early' }
 
+test('a worn stone pick gets one spare for the first shaft on the home visit, without waiting for a second success', async () => {
+  const items = [pick(0, 'stone', 7), stack(1, 'cobblestone', 36), stack(2, 'oak_log', 7)]
+  const mine = rockMine(items)
+  mine.ctx.shared.playerHouse = { origin: { x: 10, y: 90, z: 10 } }
+  mine.ctx.memory.early.mine = { branch: { plan: { id: 'new', shaft: { topY: 90, bottomY: 48 } } } }
+  const ask = () => mine.tools({ request: IRON, shaftOnly: true })
+  mine.ctx.getFeet = () => ({ x: 41.5, y: 89, z: 11.5 })
+  assert.equal((await ask()).code, 'MINE_TOOL_READY', 'no trip back only for a spare')
+  mine.ctx.getFeet = () => ({ x: 13.5, y: 91, z: 11.5 })
+  items[0].durabilityRemaining = 80
+  assert.equal((await ask()).code, 'MINE_TOOL_READY')
+  items[0].durabilityRemaining = 7
+  assert.equal((await mine.tools({ request: IRON })).code, 'MINE_TOOL_READY')
+  assert.equal((await ask()).serverConfirmed === true, false, 'a craft request is not a receipt')
+  assert.deepEqual(mine.calls, [['stone_pickaxe', 2]])
+  assert.equal((await ask()).code, 'MINE_TOOL_READY', 'a missed optional spare cannot hold up an otherwise usable tool')
+  assert.equal(mine.calls.length, 1)
+  items.push(pick(4, 'stone', 131))
+  assert.equal((await ask()).code, 'MINE_TOOL_READY')
+  assert.equal(mine.calls.length, 1)
+})
+
 test('the rock waits for a stone pickaxe made of the parts carried: the iron one is kept for the ore only it mines', async () => {
   const items = [pick(0, 'iron', 154), stack(2, 'cobblestone', 64), stack(3, 'stick', 4)]
   const mine = rockMine(items)

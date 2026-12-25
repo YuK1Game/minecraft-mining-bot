@@ -37,11 +37,26 @@ function rockPickWanted (ctx, items) {
   return false
 }
 
+// The first shaft has no corridor wall for a table until the landing. On
+// the home visit for slabs, make one spare from surplus parts if the lone
+// stone pick won't last even the descent. Never recall a traveller for it.
+function firstShaftSpare (ctx, items, tool) {
+  const branch = ctx.memory?.early?.mine?.branch, plan = branch?.plan, shaft = plan?.shaft
+  if (!ctx.shared || !plan?.id || !shaft || branch.shaft?.entry || branch.shaft?.depth < shaft.topY ||
+      ctx.shared.mineSpareAsked === plan.id || tool?.name !== 'minecraft:stone_pickaxe' ||
+      !(tool.remaining < shaft.topY - shaft.bottomY) || items.length > 32) return false
+  if (items.filter(row => row.count > 0 && /_pickaxe$/.test(row.name)).length !== 1 ||
+      count('cobblestone', items) < 35 || (count('stick', items) < 2 && count('planks', items) < 2 && !count('log', items))) return false
+  if (!require('../house/house-exit').inside(ctx.shared.playerHouse?.origin, ctx.getFeet?.())) return false
+  ctx.shared.mineSpareAsked = plan.id
+  return true
+}
+
 // Admission and the actual mining hand use the same received durability
 // rule. A two-use or unknown pick cannot keep a shaft stuck on one block.
 function createMineTools (ctx, actions) {
   const table = createMineTable(ctx, actions)
-  return async ({ request = null, blockName = null } = {}) => {
+  return async ({ request = null, blockName = null, shaftOnly = false } = {}) => {
     if (ctx.cancelled() || ctx.signal?.aborted) return interrupted('MINE_INTERRUPTED')
     // Before every step: a table the wall kept from a craft cut off comes back to the bag while the Bot is by it.
     if (ctx.shared?.mineTablePlaced) await table.reclaim()
@@ -60,7 +75,8 @@ function createMineTools (ctx, actions) {
     const tool = digTool(inventory.items, block)
     const asking = ctx.shared ? (ctx.shared.mineToolAsking ??= new Set()) : new Set()
     // Not from inside the making of a stone pickaxe itself.
-    const rock = !!tool && !asking.has('stone_pickaxe') && rockPickWanted(ctx, inventory.items)
+    const extra = shaftOnly && !!tool && !asking.has('stone_pickaxe') && firstShaftSpare(ctx, inventory.items, tool)
+    const rock = extra || (!!tool && !asking.has('stone_pickaxe') && rockPickWanted(ctx, inventory.items))
     if (tool && !rock) return actions.done('MINE_TOOL_READY', { tool })
     const material = rock ? 'stone' : requiresUpgrade ? PICKS[remainingTier] : pickFor[resource]
     // Coal asks only for a wooden pick, but a wooden pick needs planks, and planks a log; with cobblestone and sticks
@@ -94,7 +110,7 @@ function createMineTools (ctx, actions) {
     // and 37 surface table visits in a day (live 2026-12-05 08:31 - 2026-12-06 08:31 JST).
     // The sticks are counted with those the planks and one log carried make (dig-tool.js stickParts).
     const spare = name === 'stone_pickaxe' ? Math.max(0, Math.min(3, Math.floor(count('cobblestone', inventory.items) / 3) - 1, Math.floor(stickParts(item => count(item, inventory.items)) / 2) - 1)) : 0
-    const target = count(name, inventory.items) + 1 + spare
+    const target = count(name, inventory.items) + 1 + (extra ? 0 : spare)
     // Away from the house a call makes one thing (dragon-supplies.js gain: one craft a call), and the next look found the
     // first stone pickaxe and went back down without the spares. The steps go on in this call while each changes what is
     // carried (the sticks, then a pickaxe each), as the expedition makes its sword (dragon-supplies.js arm).
@@ -111,7 +127,7 @@ function createMineTools (ctx, actions) {
     const wood = () => count('stick', bag()) >= 2 ? 0 : 2
     const parts = () => count('cobblestone', bag()) >= 3 && (count('stick', bag()) >= 2 || count('planks', bag()) >= 2 || count('log', bag()) >= 1)
     try {
-      if (name === 'stone_pickaxe' && parts()) here = await table.set(undefined, { wood: wood() })
+      if (!extra && name === 'stone_pickaxe' && parts()) here = await table.set(undefined, { wood: wood() })
       // Each craft at it takes the table back (bench.craftAtTable): the next is set beside the Bot again.
       if (here) ctx.mineCraftHere = { set: () => table.set(undefined, { wood: wood() }) }
       for (let step = 0; step < (name === 'stone_pickaxe' ? 8 : 1); step++) {
