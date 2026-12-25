@@ -312,7 +312,7 @@ function shaftBox (shaft) {
 }
 const inBox = (box, p) => !!box && p.x >= box.x0 && p.x <= box.x1 && p.z >= box.z0 && p.z <= box.z1 && p.y >= box.y0 && p.y <= box.y1
 
-async function collect (ctx, name, { siftBatch = 1, localOnly = false } = {}) {
+async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId = null } = {}) {
   const mining = require('./mining/mine-controller')
   // Bounded construction-stone requests are owned by dragon-supplies.
   // Its fallback here supplies tools/shaft/vein repairs from the surface;
@@ -375,7 +375,7 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false } = {}) {
     // An animal the walk could not get to three times rests for five minutes: the others, or the search for another
     // place, get their turn (supply-mob-rest.js).
     const tired = mobRest(ctx.shared, { now: ctx.now })
-    const found = actors.filter(a => a.entityType === full(mob) && a.alive !== false && a.position && !a.baby && !a.isBaby && !tired.resting(a.runtimeId))
+    const found = actors.filter(a => (actorId == null || a.runtimeId === actorId) && a.entityType === full(mob) && a.alive !== false && a.position && !a.baby && !a.isBaby && !tired.resting(a.runtimeId))
       .sort((a, b) => Math.hypot(a.position.x - feet.x, a.position.z - feet.z) - Math.hypot(b.position.x - feet.x, b.position.z - feet.z))[0]
     if (found) {
       // The hunt strikes only from close by and refuses from farther (「対象が安全な近接範囲2.8ブロックの外にいます」): asked

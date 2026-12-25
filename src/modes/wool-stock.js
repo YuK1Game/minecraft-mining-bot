@@ -44,4 +44,29 @@ async function pickUpWool (ctx, actors) {
   return false
 }
 
-module.exports = { woolColour, pickUpWool, COLOURS }
+// Before a bed exists, an adult sheep passed while building is a source
+// of both wool and food. Never turn this detour into a search expedition.
+async function starterWool (ctx) {
+  const wg = ctx.memory?.early?.waterguard
+  if (!ctx.shared.expeditionStarterOnly || !wg?.origin || wg.stage !== 'B1' || !wg.starter || wg.starter.ready ||
+    wg.pending || wg.pendingUnit || ctx.shared.inventoryUncertain || ctx.cancelled()) return null
+  const period = require('../travel/night-stop').dayPhase(ctx.runtime.travel?.()?.travelClock?.())
+  const inv = ctx.runtime.inventory(), feet = ctx.getFeet()
+  if (!period.known || period.dayTime > 9500 || !feet || !inv?.known || inv.uncertain ||
+    require('./house/house-needs').bestWool(inv.items) >= 3 || inv.items.some(i => /(?:_|:)bed$/.test(i.name) && i.count > 0)) return null
+  if (wg.origin.constructionStage === 'starter') {
+    const bed = require('./house/house-spawn').bedOf(wg.origin)
+    if (!bed || /bed$/.test(ctx.getBlock(bed.x, bed.y, bed.z)?.name)) return null
+  }
+  const actors = ctx.operations.perception?.entities?.() ?? []
+  if (await pickUpWool(ctx, actors)) return { phase: 'working', reason: 'ベッド用の羊毛の回収を確認します。' }
+  const tired = require('./supply-mob-rest').mobRest(ctx.shared, { now: ctx.now })
+  const sheep = actors.find(a => a.entityType === 'minecraft:sheep' && a.alive === true && !a.baby && !a.isBaby &&
+    a.position && !tired.resting(a.runtimeId) && Math.hypot(a.position.x - feet.x, a.position.z - feet.z) <= 24 &&
+    Math.abs(a.position.y - feet.y) <= 5 && Math.hypot(a.position.x - wg.origin.x - 8, a.position.z - wg.origin.z - 9) <= 40)
+  if (!sheep || ctx.cancelled()) return null
+  await require('./dragon-supply-gather').collect(ctx, 'wool', { localOnly: true, actorId: sheep.runtimeId })
+  return { phase: 'working', reason: '近くの羊からベッド用の羊毛と食料を集めます。' }
+}
+
+module.exports = { woolColour, pickUpWool, starterWool, COLOURS }

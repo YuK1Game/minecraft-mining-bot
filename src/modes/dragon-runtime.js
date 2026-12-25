@@ -305,6 +305,10 @@ function createDragonRuntime (ports) {
     }
     const buildHeld = ports.threatened() && require('./dragon-threat-wait').threatWait(shared, 'waterguard', { fighting: runtime.combatOwns?.() === true || Date.now() - Number(shared.travelLastDamageAt ?? 0) < 10000, slot: 'dragonBuildWait' })
     if (dim === 'overworld' && shared.waterguardAutoBuild === true && !buildHeld) {
+      if (record.stage === 'early' && !inMine && !ports.threatened() && !record.recovery) {
+        const wool = await require('./wool-stock').starterWool(ctx)
+        if (wool) return wool
+      }
       // On the walk to the gate with the nether kit accepted, and past the early stage on any walk away from home, the
       // build does not call the Bot back (house/build-away.js).
       const building = await require('./house/waterguard-runtime').runWaterguard(ctx, require('./house/build-away').buildOptions(shared, { stage: record.stage, feet: ctx.getFeet?.(), death: record.lastDeath }))

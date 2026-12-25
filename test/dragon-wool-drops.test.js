@@ -41,3 +41,24 @@ test('disappeared wool is no pickup and colours are never added together', async
   assert.equal(picked, false)
   assert.equal(bestWool([...w.ctx.runtime.inventory().items, { name: 'minecraft:black_wool', count: 1 }]), 2)
 })
+
+test('the unbuilt bed takes nearby sheep only in daylight and only up to one matching set', async () => {
+  const { w, actors, hunted } = scene()
+  const { ctx } = w
+  const gather = require('../src/modes/wool-stock').starterWool
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.early.waterguard = { stage: 'B1', origin: { x: 0, y: 64, z: 0 }, starter: { ready: false } }
+  actors.splice(0, 2)
+  let time = 11000
+  ctx.runtime.travel = () => ({ travelClock: () => ({ time, source: 'server_sync_world_clocks' }) })
+  assert.equal(await gather(ctx), null)
+  time = 4000
+  actors[0].position.x = 100
+  assert.equal(await gather(ctx), null)
+  actors[0].position.x = 1
+  assert.equal(hunted(), false)
+  assert.equal((await gather(ctx)).phase, 'working')
+  assert.equal(hunted(), true)
+  ctx.runtime.inventory = () => ({ known: true, items: [{ name: 'minecraft:white_wool', count: 3 }] })
+  assert.equal(await gather(ctx), null)
+})
