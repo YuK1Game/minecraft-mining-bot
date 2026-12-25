@@ -756,7 +756,7 @@ function createDragonSupplies (ctx) {
       // and each was a climb to a table on the surface (live 2026-11-28 21:24-21:37 JST, a trip every five minutes).
       const pick = pickFor[name] + '_pickaxe', extra = pickFor[name] === 'stone' ? 3 : 1
       for (let made = 0; made < extra && !cancelled(); made++) {
-        if (made > 0 && (held('cobblestone') < 3 || held('stick') < 2 && held('planks') < 2)) break
+        if (made > 0 && (held('cobblestone') < 3 || held('stick') < 2 && held('planks') < 2 || inMineNow && !held('crafting_table'))) break
         const before = held(pick)
         const got = await acquire(pick, before + 1)
         // The first pickaxe not made yet: what holds it (the mine's answer for its diamonds) is the step's answer. Dropped
@@ -772,6 +772,9 @@ function createDragonSupplies (ctx) {
       // a walk back to the mine's entrance and its table (live 2026-12-01 11:50, 12:01, 12:10 JST, one every ten minutes).
       if (await own('stone_pickaxe', digger(), WOOD, DIGGER_SAYS)) {
         for (let made = 1; made < 3 && !cancelled() && held('cobblestone') >= 3 && held('stick') >= 2; made++) {
+          // The first pick is usable even if the workstation pickup takes
+          // another packet. Do not start a surface trip for a spare.
+          if (inMineNow && !held('crafting_table')) break
           const before = held('stone_pickaxe')
           await acquire('stone_pickaxe', before + 1)
           if (held('stone_pickaxe') <= before) break

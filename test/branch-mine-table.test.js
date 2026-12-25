@@ -87,6 +87,24 @@ async function inMain (t) {
   return { w, count, set, placed, crafted, recovered }
 }
 
+test('a pick made at night keeps the ore trip working while the table pickup is still in flight', async t => {
+  const { w, count, set, crafted } = await inMain(t)
+  set('stone_pickaxe', 0)
+  set('crafting_table', 1)
+  const climbs = w.climbs.length
+  const recover = async p => {
+    w.put(p, 'air')
+    return { phase: 'deferred', code: 'STATION_PICKUP_UNREACHABLE' }
+  }
+  w.ctx.operations.playerWorkstations.recoverAt = recover
+  w.ctx.operations.playerWorkstations.recoverNearby = async () => []
+  await w.ctx.supplies.acquire('raw_iron', 8)
+  assert.equal(count('stone_pickaxe'), 1, JSON.stringify(crafted))
+  assert.equal(count('crafting_table'), 0)
+  assert.equal(w.ctx.shared.mineNightHold, undefined, 'no exit for an optional second pick')
+  assert.equal(w.climbs.length, climbs)
+})
+
 test('the last worn stone pick opens the wall for its own spare before it breaks, without a climb', async t => {
   const { w, count, set, placed, recovered } = await inMain(t)
   set('iron_pickaxe', 0)
