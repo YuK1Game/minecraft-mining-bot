@@ -333,7 +333,7 @@ function buildRuntime (host, initialization) {
   }
   const portableActionOwners = createActionOwnerTracker({ isCurrent: owner => !disposed && !disposing && owner.context?.generation === quarryPorts && owner.context?.revision === quarryCancellationRevision && owner.context?.scope === portableCancellationScope() })
   let idleTimer = null
-  const serverSilence = require('./runtime/server-silence-watch').watchHost({ host, raw: () => raw(), input: () => inputStream })
+  const serverSilence = require('./runtime/connection-watches').watchHost({ host, raw: () => raw(), input: () => inputStream })
   let idlePhysics = null
   let idlePhysicsState = null
   let idleOriginNavigator = null
