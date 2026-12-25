@@ -108,3 +108,38 @@ test('the Host watch stays while the Bot waits under the lid of a recorded pit, 
   assert.ok(Number.isFinite(shared.serverSilenceLeftAt), 'out of the pit the silent server is left')
   return new Promise(resolve => setTimeout(() => { assert.deepEqual(left, [EXIT_CODE]); resolve() }, 700))
 })
+
+// Live 2026-12-25 09:23:09 and 11:03:12 JST: the Bot waited in its mine for the morning (「夜のため、採掘場の中で朝を待ちます。」,
+// a 300 s standstill at (281.5, 47.5, 123.5)), nothing came from the server for five minutes, and the watch left the
+// connection; the keep-alive joined again. Before: left, as here once it is day.
+test('the Host watch stays while the Bot waits in its mine for the morning, and leaves as before once it is day', () => {
+  const { watchHost } = require('../src/runtime/server-silence-watch')
+  let sent = 0, clock = 1e9
+  const left = [], logs = []
+  const clocks = dayTime => ({ 1: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 24000 * 100 + dayTime } })
+  const shared = { playerWanted: true, vitals: {}, lastServerCorrection: null, worldClocks: clocks(12100), mineNightHold: { round: 100, dayTime: 11526 } }
+  const position = { x: 281.5, y: 49.12, z: 123.5 }
+  const host = { world: { stats: () => ({ blockUpdates: 7, levelChunks: 1, subchunks: 1 }) }, shared, getState: () => ({ position }), log: line => logs.push(line) }
+  const watch = watchHost({ host, raw: () => ({ position, positionUpdatedAt: 'p', health: 20, dimension: 'overworld' }), input: () => ({ stats: () => ({ sent: sent += 100 }) }), now: () => clock, exit: code => left.push(code), file: null })
+  // The goal has stood over ten minutes, so the same position does not keep the connection by itself.
+  shared.dragonStall = { since: clock - 11 * 60000 }
+  for (let t = 0; t < SILENT_MS * 2 + 20000; t += 5000) { clock += 5000; watch.tick() }
+  assert.equal(shared.serverSilenceLeftAt, undefined, 'ten silent minutes of the night in the mine keep the connection')
+  assert.ok(logs.some(line => /再接続の条件を満たしていません（mine-night）/.test(line)), logs.join('\n'))
+  // A note of an earlier night holds nothing.
+  shared.worldClocks = { 1: { ...clocks(12100)[1], time: 24000 * 101 + 12100 } }
+  for (let t = 0; t < SILENT_MS + 20000; t += 5000) { clock += 5000; watch.tick() }
+  assert.ok(Number.isFinite(shared.serverSilenceLeftAt), 'with the note of an earlier night, the silent server is left')
+  return new Promise(resolve => setTimeout(() => { assert.deepEqual(left, [EXIT_CODE]); resolve() }, 700))
+})
+
+test('the mine\'s night wait is told by its note of this night and the received clock', () => {
+  const { holding } = require('../src/modes/mining/mine-night')
+  const shared = dayTime => ({ worldClocks: { 1: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 24000 * 7 + dayTime } }, mineNightHold: { round: 7, dayTime: 11600 } })
+  assert.equal(holding(shared(13000), 'overworld'), true)
+  assert.equal(holding(shared(300), 'overworld'), false, 'the morning')
+  assert.equal(holding(shared(13000), 'nether'), false)
+  assert.equal(holding({ ...shared(13000), mineNightHold: undefined }, 'overworld'), false)
+  assert.equal(holding({ ...shared(13000), mineNightHold: { round: 6, dayTime: 12000 } }, 'overworld'), false, 'a note of another night')
+  assert.equal(holding({ mineNightHold: { round: 7 } }, 'overworld'), false, 'an unknown clock holds nothing')
+})
