@@ -50,7 +50,7 @@ async function mineCharcoal (ctx, actions, batches) {
   if (ctx.cancelled()) return interrupted('MINE_INTERRUPTED')
   const bag = actions.inventory(), got = held(bag, 'charcoal')
   if (got == null) return blocked('MINE_INVENTORY_UNKNOWN', { kind: 'inventory_update' })
-  if (got >= order.target || result.checked && (!result.cooking || result.needsFuel || result.missingInput > 0)) {
+  if (got >= order.target || result.checked && (!result.cooking || result.missingInput > 0)) {
     delete shared.mineCharcoal
     return null
   }

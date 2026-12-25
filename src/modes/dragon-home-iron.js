@@ -5,7 +5,7 @@ const { ingredient } = require('./dragon-supply-recipes')
 const { approachHome } = require('./dragon-early-home')
 const { homeTarget, homeUse, same } = require('./dragon-home-use')
 const { requestMine, beforeSurfaceSupply } = require('./mining/mine-controller')
-const { serviceHomeFurnaces } = require('./house/house-furnace-work')
+const { serviceHomeFurnaces, furnaceWorkPending } = require('./house/house-furnace-work')
 
 const usesIron = name => (ingredient[name]?.iron_ingot ?? 0) > 0
 const enabled = ctx => !!ctx.minePorts && ctx.runtime.raw()?.dimension === 'overworld'
@@ -96,6 +96,20 @@ async function prepareTripIron (ctx, target, ports) {
       !bag?.known || bag.uncertain || ctx.shared.inventoryUncertain || !ctx.saveMine ||
       typeof house?.visitFurnace !== 'function' || ctx.runtime.raw()?.dimension !== 'overworld' ||
       !require('./house/house-exit').inside(ctx.shared.playerHouse?.origin, ctx.getFeet?.())) return null
+  // Reserving an oven for a new iron load changes the ore stock key.
+  // Finish the ongoing fuel visit here first, without starting a new one.
+  if (ctx.shared.mineCharcoal) {
+    const fuel = await require('./mining/mine-charcoal').mineCharcoal(ctx, { house, inventory: () => ctx.runtime.inventory() }, 0)
+    if (fuel || ctx.cancelled()) return waiting(fuel?.detail ?? '松明用の木炭の受信を確認します。')
+  }
+  if (mine?.refillTorches && furnaceWorkPending(ctx, 'minecraft:charcoal')) {
+    // A reconnect can leave the order in the ovens but remove the
+    // short-lived batch. Inspect and take output only, never add input.
+    ctx.activity?.('坑道の補給に使う木炭を各かまどで確認します。')
+    const sweep = await serviceHomeFurnaces(ctx, { input: 'minecraft:oak_log', output: 'minecraft:charcoal',
+      targetHeld: 1, fuel: null, materialLimits: {} }, { house })
+    if (!sweep.checked || ctx.cancelled()) return waiting(sweep.reason)
+  }
   const carried = held('iron_ingot')
   if (state.tripIron?.target <= carried || state.tripIron?.rawTarget) delete state.tripIron
   if (!state.tripIron) {

@@ -29,6 +29,8 @@ test('a torch refill at the house makes reserve charcoal in parallel only with s
   assert.equal(f.held('oak_log'), 8)
   assert.equal(f.held('oak_planks'), 0)
   const sent = f.requests.length
+  const during = await require('../src/modes/dragon-home-iron').prepareTripIron(f.ctx, 19, { held: f.held, house: f.ctx.house, acquire: f.ctx.supplies.acquire })
+  assert.match(during?.reason ?? '', /木炭/, 'the changed iron order cannot send the bot down before fetching fuel')
   assert.equal((await run()).code, 'MINE_CHARCOAL_COOKING')
   assert.equal(f.requests.length, sent)
   f.cooked('charcoal')
@@ -56,6 +58,21 @@ test('two leftover planks are topped up at home from carried logs before a paire
   assert.deepEqual([...f.ovens.values()].map(oven => oven.slots[0].count), [8, 5, 0])
   assert.equal(f.held('oak_log'), 3)
   assert.equal(f.held('charcoal'), 0)
+  assert.equal(f.acquired.length, 0)
+})
+
+test('a resumed iron order collects the other ovens’ charcoal before buying more logs or revisiting mine stock', async () => {
+  const { mineCharcoal } = require('../src/modes/mining/mine-charcoal')
+  const f = furnaceWorkServer({ oak_log: 19, oak_planks: 8 })
+  f.ctx.shared.expeditionStarterOnly = true
+  f.ctx.memory.early.mine = { branch: { plan: { id: 'new' }, refillTorches: true } }
+  await mineCharcoal(f.ctx, { inventory: f.ctx.getInventory, house: f.ctx.house }, 7)
+  delete f.ctx.shared.mineCharcoal
+  f.cooked('charcoal')
+  const qty = f.requests.length
+  await require('../src/modes/dragon-home-iron').prepareTripIron(f.ctx, 19, { held: f.held, house: f.ctx.house, acquire: f.ctx.supplies.acquire })
+  assert.equal(f.held('charcoal'), 11)
+  assert.deepEqual(f.requests.slice(qty).map(q => q.kind), ['take', 'take'])
   assert.equal(f.acquired.length, 0)
 })
 
