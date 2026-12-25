@@ -159,6 +159,13 @@ runtimeFixtureModule._compile(fs.readFileSync(runtimeFixtureFile,'utf8').split('
 
 test('runtime asks whether the ground attacker can reach the bot in the real terrain and distinguishes a blocked arrow ray',t=>{
   const f=runtimeFixtureModule.exports(t)
+  // The terrain is asked, not the runner's speed: the enemy's route search runs on a wall-clock allowance
+  // (combat-search-budget.js 5 ms, threat-reachability.js drainTimed), and an unfinished search is no answer. A cold
+  // first search on a slow runner ran out of it and the creeper above the cliff came out unreachable (CI 2026-12-24
+  // ubuntu, 2026-12-25 windows). The clock stands still while this test asks.
+  const clock=performance.now, at=clock.call(performance)
+  performance.now=()=>at
+  t.after(()=>{performance.now=clock})
   let revision=0, terrain
   f.host.world.revision=()=>revision
   f.host.world.getBlock=(x,y,z)=>{
