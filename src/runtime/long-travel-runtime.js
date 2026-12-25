@@ -274,6 +274,11 @@ function createLongTravelRuntime (rt) {
     }
     if (phase.resume && night.cover) {
       const c = night.cover
+      if (night.reason === 'night') {
+        const danger = NS.exitThreat(c, rt.host.entities?.snapshot?.({ kind: 'all' })?.filter(a => a.hostile && a.dimension === 'overworld'),
+          (x, y, z) => rt.host.world.getBlock(x, y, z), phase.dayTime)
+        if (danger) return { hold: true, phase: 'night', message: danger, waitMs: 2000 }
+      }
       const air = () => { const v = rt.host.world.getBlock(c.x, c.y, c.z); return v?.known === true && /^minecraft:(?:air|cave_air)$/.test(v.name ?? '') }
       if (!air()) {
         // The lid may be cobblestone: its pickaxe into the hand, or by hand when there is none (travel/pit-tool.js `openLid`).

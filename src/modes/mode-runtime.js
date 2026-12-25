@@ -231,6 +231,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     getClock: () => runtime.travel().travelClock(), getVitals: () => ({ health: runtime.raw().health, hunger: hunger() }),
     hostileDistance: () => runtime.nearestHostile(), travelBusy: () => quarry.travelStatus().busy === true,
     dig: () => runtime.travel().travelNightPit(),
+    atExit: (lid, time) => require('../travel/night-stop').exitThreat(lid, runtime.hostiles?.(), (x, y, z) => runtime.host().world.getBlock(x, y, z), time),
     // The cover is mined with its pickaxe in the hand (by hand when there is none) and counts once the received block
     // is air (travel/pit-tool.js `openLid`). A refusal is said once for each lid and reason.
     uncover: async cover => {

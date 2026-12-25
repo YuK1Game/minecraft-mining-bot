@@ -38,7 +38,7 @@ function shelterDecision ({ pit, clock, vitals, hostileDistance, now, wanted }) 
 
 const MESSAGES = { night: '夜のため、ふたをした穴の中で朝まで待ちます。', rest: '体力回復のため、ふたをした穴の中で待ちます。' }
 
-function createPlayerShelter ({ getMode, shared, agent, recovery = null, getClock, getVitals, hostileDistance = () => null, travelBusy = () => false, dig, uncover, disposed = () => false, log = () => {}, now = Date.now }) {
+function createPlayerShelter ({ getMode, shared, agent, recovery = null, getClock, getVitals, hostileDistance = () => null, travelBusy = () => false, dig, uncover, atExit = () => null, disposed = () => false, log = () => {}, now = Date.now }) {
   let busy = false, reason = null
   const record = () => (shared.travelNight ??= { cover: null, pitTried: 0 })
   const active = () => busy || !!shared.travelNight?.cover && shared.travelNight.owner !== 'dragon' && shared.playerWanted === true
@@ -78,6 +78,12 @@ function createPlayerShelter ({ getMode, shared, agent, recovery = null, getCloc
         return { ...decision, failed: true }
       }
       // leave
+      const danger = pit.reason === 'night' && atExit(pit.cover, dayPhase(getClock()).dayTime)
+      if (danger) {
+        reason = danger
+        if (agent.running()) agent.stop(reason)
+        return { action: 'stay', reason: 'night' }
+      }
       const opened = await uncover(pit.cover)
       if (!opened) { reason = '穴のふたを開けられません。やり直します。'; return { action: 'stay', reason: pit.reason } }
       log(pit.reason === 'rest' ? 'プレイヤーモード: 回復したので穴を出て続けます' : 'プレイヤーモード: 朝になったので穴を出て続けます')

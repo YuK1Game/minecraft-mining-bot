@@ -77,4 +77,22 @@ const homeward = (shared, now = Date.now()) => now < Number(shared?.travelNightH
 // In the pit under `lid` (its cover cell): the feet in the lid's column, below its top and above the pit's floor.
 const inPit = (lid, feet) => !!lid && !!feet && Math.floor(feet.x) === lid.x && Math.floor(feet.z) === lid.z && feet.y < lid.y + 0.99 && feet.y > lid.y - 4
 
-module.exports = { dayPhase, planPit, closePit, homeward, inPit, SHELTER_AT, RESUME_BEFORE }
+// A sunrise packet alone is not a safe exit. Allow the night wave to
+// disperse while still covered. A creeper on the lid remains a direct
+// threat at any time, so its movement, not the clock, ends that hold.
+function exitThreat (lid, hostiles, getBlock, dayTime) {
+  if (!lid || !Array.isArray(hostiles)) return null
+  for (const a of hostiles) {
+    if (!a?.position || a.alive === false || a.positionKnown === false || Math.abs(a.position.y - lid.y - 1) > 5) continue
+    const d = Math.hypot(a.position.x - lid.x - 0.5, a.position.z - lid.z - 0.5)
+    const onLid = a.entityType === 'minecraft:creeper' && d <= 5 && Math.abs(a.position.y - lid.y - 1) <= 2
+    if (!onLid && !(Number.isFinite(dayTime) && dayTime < 1200 && d <= 16)) continue
+    const top = getBlock(lid.x, lid.y, lid.z)
+    if (!top?.known || top.boundingBox !== 'block') return null
+    return onLid ? '穴の上にクリーパーがいるため、ふたを保って離れるのを待ちます。'
+      : '夜明けの敵が近いため、ふたを閉じたまま周囲を確認しています。'
+  }
+  return null
+}
+
+module.exports = { dayPhase, planPit, closePit, homeward, inPit, exitThreat, SHELTER_AT, RESUME_BEFORE }

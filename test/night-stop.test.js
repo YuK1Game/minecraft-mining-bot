@@ -9,6 +9,23 @@ const { dayPhase, planPit, homeward, inPit } = require('../src/travel/night-stop
 const { createLongTravel } = require('../src/travel/long-travel')
 const { createLongTravelRuntime } = require('../src/runtime/long-travel-runtime')
 
+test('an intact lid stays shut for nearby dawn mobs, not the ones in deep caves', () => {
+  const { exitThreat } = require('../src/travel/night-stop')
+  const lid = { x: 0, y: 70, z: 0 }
+  const actor = { entityType: 'minecraft:skeleton', position: { x: 13, y: 71, z: 0.5 } }
+  const look = (dayTime, solid = true) => exitThreat(lid, [actor], () => ({ known: true, boundingBox: solid ? 'block' : 'empty' }), dayTime)
+  assert.ok(look(200))
+  assert.equal(look(200, false), null)
+  assert.equal(look(1800), null)
+  actor.position.y = 53
+  assert.equal(look(200), null)
+  actor.position = { x: 4, y: 71, z: 0.5 }
+  actor.entityType = 'minecraft:creeper'
+  assert.ok(look(1800))
+  actor.alive = false
+  assert.equal(look(200), null)
+})
+
 test('the lid goes against a received wall exactly once and needs both the block and consumption', async () => {
   for (const issue of ['ok', 'missing', 'noConsumption', 'noBlock', 'cancelled']) {
     const item = { slot: 2, name: 'minecraft:dirt', count: 5 }, cover = { x: 4, y: 60, z: 5 }
