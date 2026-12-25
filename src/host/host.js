@@ -39,6 +39,8 @@ function errorText (error) {
   return displayText(error?.message ?? error).replace(/Bearer\s+[^\s]+/gi, 'Bearer [redacted]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[redacted token]')
 }
 const finite = point => point && ['x', 'y', 'z'].every(axis => Number.isFinite(point[axis]))
+// keep-alive starts any non-zero exit again (scripts/keep-alive.js); 0 ends it.
+const RESTART_EXIT = 75
 const dimensionName = value => ['overworld', 'nether', 'end'][value] ?? value
 
 // While the loading screen is active, idle safety intentionally cannot move.
@@ -563,6 +565,14 @@ async function main () {
     getLife: () => { const life = lifecycle?.stats(); return life ? { connectionId: state.connectionId, deathId: life.deathId, dead: life.dead === true } : null },
     commitSelection, setPrediction, allocate, log, onEmergency: onlineEmergency,
     disconnectOnCompletedQuarry: () => stop(managed ? require('./dashboard-session').QUARRY_COMPLETE_EXIT : 0),
+    // A restart the runtime takes at a safe place and moment (runtime/safe-restart.js, runtime/connection-watches.js):
+    // stop() closes the connection first, so the server takes the player out at once, and the non-zero code has
+    // keep-alive start the new process. A process ended from outside sends nothing: the player stood in the world until
+    // the new login replaced it (live 2026-12-25 11:24:43-11:24:58 JST at the house door at dawn; hit by zombies, it
+    // came back with health 10 and died at 11:26:06).
+    restart: reason => { if (stopping) return false; log(`接続を切って入り直します（${String(reason ?? '').slice(0, 80)}）`, { level: 'WARN', category: 'connection' }); stop(RESTART_EXIT); return true },
+    // The hot reload's own safe point (no craft, transfer, fight or other work in flight), for the restart above.
+    canReload: () => !lifecycle?.stats().pending && (current()?.canReload() ?? true),
     registerPacketEvents: packetEvents.registerPacketEvents,
     setEquipmentPrediction: slot => { shared.equipment = { slot, requestedAt: new Date().toISOString() } },
     setCapabilities: values => { Object.assign(state.capabilities, values) }, noteProgress: progress => { shared.lastProgress = progress }
