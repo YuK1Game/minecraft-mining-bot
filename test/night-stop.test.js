@@ -20,6 +20,7 @@ test('an intact lid stays shut for nearby dawn mobs, not the ones in deep caves'
   actor.position.y = 53
   assert.equal(look(200), null)
   actor.position = { x: 4, y: 71, z: 0.5 }
+  assert.ok(look(1800), 'a surface archer still in melee reach is directly above the exit')
   actor.entityType = 'minecraft:creeper'
   assert.ok(look(1800))
   actor.alive = false

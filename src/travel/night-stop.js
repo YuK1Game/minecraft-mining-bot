@@ -86,7 +86,8 @@ function exitThreat (lid, hostiles, getBlock, dayTime) {
     if (!a?.position || a.alive === false || a.positionKnown === false || Math.abs(a.position.y - lid.y - 1) > 5) continue
     const d = Math.hypot(a.position.x - lid.x - 0.5, a.position.z - lid.z - 0.5)
     const onLid = a.entityType === 'minecraft:creeper' && d <= 5 && Math.abs(a.position.y - lid.y - 1) <= 2
-    if (!onLid && !(Number.isFinite(dayTime) && dayTime < 1200 && d <= 16)) continue
+    const inReach = d <= 4 && Math.abs(a.position.y - lid.y - 1) <= 2
+    if (!onLid && !inReach && !(Number.isFinite(dayTime) && dayTime < 1200 && d <= 16)) continue
     const top = getBlock(lid.x, lid.y, lid.z)
     if (!top?.known || top.boundingBox !== 'block') return null
     return onLid ? '穴の上にクリーパーがいるため、ふたを保って離れるのを待ちます。'
