@@ -47,6 +47,28 @@ function adopted (w) {
   return state
 }
 
+test('the survival home releases mining after registration, keeps repair and never reports the large design complete', async t => {
+  const w = builderWorld(t, { built: true }), state = adopted(w)
+  const { shared, memory, runtime } = w.ctx
+  shared.expeditionStarterOnly = true
+  const stages = () => require('../src/modes/player-stages').playerStages(runtime.inventory(), null, shared.playerHouse, memory, shared).stages
+  assert.equal(await runWaterguard(w.ctx), null)
+  assert.equal(await runWaterguard(w.ctx, { capacityOnly: true }), null)
+  assert.ok(!stages().some(s => s.id === 'base_upgrade'))
+  assert.ok(stages().find(s => s.id === 'base').reached)
+  assert.equal(state.done, false)
+  const wall = w.dry.temporarySteps.find(s => s.component === 'starter.wall' && s.local.x === 12 && s.local.y === 1 && s.local.z === 10)
+  w.put(wall.position, 'air')
+  assert.equal((await runWaterguard(w.ctx)).code, 'WATERGUARD_PROGRESS')
+  assert.equal(model.standing(wall, w.getBlock), true)
+  assert.equal(await runWaterguard(w.ctx), null)
+  assert.deepEqual(w.asked, [])
+  shared.playerHouse.spawn = false
+  assert.equal(stages().find(s => s.id === 'base').reached, false)
+  state.starter.upgrade.started = true
+  assert.ok(stages().some(s => s.id === 'base_upgrade'))
+})
+
 test('starter damage repairs only the dry plan after the return budget and before a queued iron upgrade request', async t => {
   const w = builderWorld(t, { built: true }), state = adopted(w)
   const wall = w.dry.temporarySteps.find(step => step.component === 'starter.wall' && step.local.x === 12 && step.local.y === 1 && step.local.z === 10)

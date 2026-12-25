@@ -26,6 +26,19 @@ const armouredKit = {
   }
 }
 
+test('the survival route mines from an adopted dry starter, but never leaves an open upgrade', () => {
+  const wg = { operational: true, adopted: true, starter: { ready: true, upgrade: { started: false } } }
+  const memory = { early: { spawnReady: true, waterguard: wg } }
+  const house = { origin: { x: 0, y: 64, z: 0, blueprint: 'waterguard-storage-rooftop' }, operational: true, spawn: true }
+  const next = () => earlyObjective({ ...armouredKit, house, memory, diamondFirst: true, waterguardAutoBuild: true, starterOnly: true }).id
+  assert.equal(next(), 'diamond')
+  memory.early.spawnReady = false
+  assert.equal(next(), 'home_spawn')
+  memory.early.spawnReady = true
+  wg.starter.upgrade.started = true
+  assert.equal(next(), 'base_finish')
+})
+
 // User 2026-12-03 01:20 JST: the base before the diamond mine; a stall is mended, not handed to the next goal.
 test('a stalled base_finish stays the goal: its failures are cleared and an old deferral is lifted, with the shell closed too', () => {
   const memory = {

@@ -50,8 +50,15 @@ function playerStages (inventory, worn = null, house = null, record = null, shar
   if (worn?.known === true && worn.offhand?.name) wearing.push({ name: worn.offhand.name, count: 1 })
   const items = known ? [...inventory.items, ...wearing] : []
   // The live Bot goes for the diamonds before stocking the reserve (dragon-early.js `diamondFirst`, user 2026-11-29).
-  const order = shared?.playerDiamondFirst === true ? diamondFirst : STAGES
+  const { starterRoute, starterHome } = require('./house/expedition-home')
+  const wg = record?.early?.waterguard ?? shared?.playerWaterguard
+  const dry = starterRoute(shared?.expeditionStarterOnly, wg)
+  const route = shared?.playerDiamondFirst === true ? diamondFirst : STAGES
+  const order = dry ? route.filter(s => s.id !== 'base_upgrade') : route
   const stages = order.map(stage => {
+    if (dry && stage.id === 'base' && wg?.starter) {
+      return { id: stage.id, label: '遠征拠点の作成', implemented: true, reached: starterHome(wg) && house?.spawn === true }
+    }
     if (stage.checks) {
       const checks = stage.checks(record)
       return { id: stage.id, label: stage.label, implemented: true, reached: checks.every(check => check.status === 'done'), checks }

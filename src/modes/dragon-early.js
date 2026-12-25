@@ -53,7 +53,8 @@ const atOwnMine = ({ runtime, getFeet, record }) => {
 // The house is the starter jobs' while it is being built or repaired (house/house-repair.js `houseDuty`); a
 // damaged house whose repair is held is not: each step then asks for the one thing it needs, from that thing's
 // received blocks (dragon-home-use.js), and goes on when it stands.
-function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, housePaused = false, diamondFirst = false, waterguardAutoBuild = false }) {
+const { starterRoute, starterHome } = require('./house/expedition-home')
+function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, housePaused = false, diamondFirst = false, waterguardAutoBuild = false, starterOnly = false }) {
   const step = (id, label, legacy = false, ready = false) => ({ id, label, next: label, legacy, ready })
   if (inventory?.known !== true || inventory.uncertain || !Array.isArray(inventory.items)) return step('observe', '持ち物の受信を待ちます。')
   const held = inventory.items.filter(item => item?.count > 0)
@@ -69,7 +70,8 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   // a stone pickaxe that wore out left the Bot with 72 cobblestone and 17 sticks under 「原木から最初の道具を作ります」
   // and the stage 「木の道具」 (live 2026-11-30 07:44 JST; user: 「次は石じゃね？」).
   if (!activeMine && !hasWorkingPick(held, 'wooden')) return cobbleHeld >= 3 ? step('stone', '手持ちの丸石で石のツルハシを作ります。', true) : step('wood', '原木から最初の道具を作ります。', true)
-  if (duty) return step('base', duty === 'repair' ? '壊れた本拠点を直します。' : '採掘の材料で水守の倉庫を段階建築します。', !waterguardAutoBuild)
+  const dry = starterRoute(starterOnly, memory.early?.waterguard)
+  if (duty) return step('base', duty === 'repair' ? '壊れた本拠点を直します。' : dry ? 'ベッド・収納・作業台・かまどのある遠征拠点を建てます。' : '採掘の材料で水守の倉庫を段階建築します。', !waterguardAutoBuild)
   if (!activeMine && !hasWorkingPick(held, 'stone')) return step('stone', '鉄鉱石を採れる石以上のツルハシを用意します。', true)
   if (!memory.early?.spawnReady) return step('home_spawn', '本拠点へ戻り、復帰ベッドを確認します。')
   // Diamonds before the house reserve (user 2026-11-29 05:09 JST: 「それでいいいよ」 to going down to Y-45 as soon as an
@@ -81,6 +83,9 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
   // iron a bucket is made, and water held in the walls stops a creeper's blast): the starter home grows into the
   // Waterguard storage on the same plot before the diamond trip (house/waterguard-stages.js upgrade).
   const wg = memory.early?.waterguard
+  // An adopted, closed starter is the expedition's home. A conversion
+  // already underway still owns its closure and water checks.
+  if (dry && starterHome(wg)) waterguardAutoBuild = false
   // …and with the iron armour and a shield on (the kit of the diamond trip, which comes next in any case): the expansion
   // is hours of work in the open. Without them the Bot died eight times in eighty minutes round the plot (live
   // 2026-11-30 16:01-17:20 JST), each death took the iron pickaxe and the materials carried (cobblestone 308), and the
@@ -122,6 +127,7 @@ function earlyObjective ({ inventory, worn, house, memory = {}, inMine = false, 
 // Live 2026-11-20 02:21-02:32 JST: the stone pickaxe reached 0 of 131 while digging a way down; for eleven minutes
 // the Bot stood at y 54 under 「原木から最初の道具を作ります。」 with no move, no dig and the starter jobs not started.
 const objectiveNow = ({ runtime, shared, memory, getFeet = null }) => earlyObjective({ inventory: shared.inventoryUncertain ? null : runtime.inventory(),
+  starterOnly: shared.expeditionStarterOnly === true,
   worn: runtime.armor?.(), house: shared.playerHouse, housePaused: Number(shared.playerHousePausedUntil) > Date.now(), memory, diamondFirst: shared.playerDiamondFirst === true, waterguardAutoBuild: shared.waterguardAutoBuild === true,
   inMine: atOwnMine({ runtime, getFeet: getFeet ?? (() => runtime.raw?.()?.position), record: memory }) })
 

@@ -54,6 +54,7 @@ function plotLogs (origin, getBlock) {
 // The tree taken last time is over (felled, given up or left): what of it still stands rests. null: nothing to do here.
 function settle (ctx, now) {
   const shared = ctx?.shared, origin = shared?.playerHouse?.origin
+  if (origin?.constructionStage === 'starter' && require('./expedition-home').starterRoute(shared.expeditionStarterOnly, ctx.memory?.early?.waterguard)) return null
   if (!shared || shared.playerTree || !tagged(origin) || typeof ctx.getBlock !== 'function') return null
   const memo = memoOf(ctx)
   if (memo.adopted) {

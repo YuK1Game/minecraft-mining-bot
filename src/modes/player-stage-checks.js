@@ -182,6 +182,19 @@ function waterguardChecks (stage, wg, check) {
 }
 
 function baseChecks (stage, house, check, shared = null) {
+  const wg = shared?.playerWaterguard
+  if (wg?.starter && require('./house/expedition-home').starterRoute(shared.expeditionStarterOnly, wg)) {
+    const seen = wg.observed, pairs = wg.verifiedPairs?.length ?? 0
+    const ask = wg.materialRequest
+    return [
+      check('遠征拠点の整地', !!wg.origin && wg.stage !== 'B0', wg.origin ? (wg.stage === 'B0' ? '整地中' : '完了') : '場所を探索中'),
+      check('床・壁・屋根・扉・生活設備', wg.starter.ready || seen?.total > 0 && seen.placements === seen.total,
+        seen?.total ? `設置 ${seen.placements} / ${seen.total}` : '施工待ち'),
+      ...(ask ? [check('次の建材', false, `${ask.name} ${ask.held ?? '?'} / ${ask.target}`)] : []),
+      check('ラージチェストの結合と54枠の確認', pairs >= 2, `${pairs} / 2 組`),
+      check('ベッドを復帰地点に登録', stage.reached, stage.reached ? '登録済み' : '確認待ち')
+    ]
+  }
   if (shared?.waterguardAutoBuild === true && shared.playerWaterguard) return waterguardChecks(stage, shared.playerWaterguard, check)
   const done = Boolean(house?.built || house?.done || stage.reached)
   const leftEntries = house?.left && typeof house.left === 'object'

@@ -108,8 +108,9 @@ async function chooseSite (ctx, state, findSite) {
   // Water near the plot first; with none, a dry plot: the floor, walls, roof and the first chests need no water, and the
   // buckets are filled where water is found when the wet layer comes (B3). In the hilly forest no plot had a source within
   // reach and the first base waited an hour and a half (live 2026-11-29 19:38-21:10 JST).
-  const findArgs = { avoid: site.protectedAreas(ctx, state), cancelled: ctx.cancelled }
-  const origin = await findSite(ctx.getBlock, ctx.getFeet(), findArgs) ?? (ctx.cancelled() ? null : await findSite(ctx.getBlock, ctx.getFeet(), { ...findArgs, requireWater: false }))
+  const starterOnly = require('./expedition-home').starterRoute(ctx.shared.expeditionStarterOnly, state)
+  const findArgs = { avoid: site.protectedAreas(ctx, state), cancelled: ctx.cancelled, ...(starterOnly ? { starterOnly, requireWater: false } : {}) }
+  const origin = await findSite(ctx.getBlock, ctx.getFeet(), findArgs) ?? (ctx.cancelled() || starterOnly ? null : await findSite(ctx.getBlock, ctx.getFeet(), { ...findArgs, requireWater: false }))
   if (ctx.cancelled()) return waiting('拠点候補の確認を中断しました。', 'WATERGUARD_INTERRUPTED')
   if (origin) {
     state.origin = origin; state.stage = 'B0'
@@ -299,6 +300,15 @@ async function runWaterguard (ctx, options = {}) {
     if (!await save(ctx)) return waiting('仮拠点の施工段階を保存しています。', 'WATERGUARD_CHECKPOINT')
   }
   const upgradeActive = state.starter?.upgrade?.started && !state.starter.upgrade.completed
+  const { starterRoute, starterHome } = require('./expedition-home')
+  const starterOnly = starterRoute(ctx.shared.expeditionStarterOnly, state)
+  if (starterOnly && starterHome(state) && !state.pending && !state.pendingUnit) {
+    // Keep the dry house intact during ordinary visits. Repair received
+    // damage at home, never turn a distant unknown into a repair order.
+    if (!state.origin || !near(ctx.getFeet(), state.origin) || options.urgentLeakOnly) return null
+    const dry = require('./waterguard-starter-blueprint').plan(state.origin)
+    if (!dry.steps.some(s => s.cells.every(p => ctx.getBlock(p.x, p.y, p.z)?.known === true) && !model.standing(s, ctx.getBlock))) return null
+  }
   const starterCapacity = options.capacityOnly && state.starter?.ready && !state.starter.upgrade.completed
   if (upgradeActive || starterCapacity) options = { ...options, capacityOnly: false }
   const branch = ctx.memory.early?.mine?.branch, inMine = insideMine(ctx, branch)
@@ -427,7 +437,8 @@ async function runWaterguard (ctx, options = {}) {
     // back to the new origin before reconciling would alternate forever.
     return result(await migrateWaterguard(ctx, state))
   }
-  const surveying = options.urgentLeakOnly ? null : await lifecycle.surveyWater(ctx, state)
+  if (starterOnly && phase.expanding) return null
+  const surveying = options.urgentLeakOnly || starterOnly ? null : await lifecycle.surveyWater(ctx, state)
   if (surveying) return result(surveying)
   const atHome = near(ctx.getFeet(), state.origin)
   const repairCore = phase.repair || !phase.starter && state.operational && schedule.coreSteps(prepared).some(step => step.cells.every(p => ctx.getBlock(p.x, p.y, p.z)?.known === true) && !model.standing(step, ctx.getBlock))
@@ -480,7 +491,7 @@ async function runWaterguard (ctx, options = {}) {
     // for this one (`firstUnverified` in the candidates' accept below).
     if (ctx.shared && ctx.shared.waterguardVerifyDeferredSaid !== firstUnverified) { ctx.shared.waterguardVerifyDeferredSaid = firstUnverified; ctx.log?.('水守の倉庫: 中へ入れないため、ラージチェストの確認を後にして施工を続けます') }
   }
-  const prep = options.urgentLeakOnly ? { blocked: false, steps: [] } : site.preparationSteps(state.origin, ctx.getBlock)
+  const prep = options.urgentLeakOnly ? { blocked: false, steps: [] } : site.preparationSteps(state.origin, ctx.getBlock, { starterOnly })
   if (prep.blocked) {
     // Unreceived plot cells come only by standing near them: from a pit ten below the plot the cells two chunks off and
     // above were never sent, and the wait had no end (live 2026-11-30 01:20-01:22 JST, (15324,82,11520) unknown). Go to
@@ -767,9 +778,10 @@ async function runWaterguard (ctx, options = {}) {
     state.operational = true
     if (!await adoptWaterguard(ctx, state)) return result(waiting('仮拠点のベッドと帰還先を保存しています。', 'WATERGUARD_ADOPT'))
     state.starter.ready = true; state.starter.readyAt = now()
-    if (state.starter.deferredRequest) { state.materialRequest = state.starter.deferredRequest; delete state.starter.deferredRequest }
+    if (starterOnly) delete state.carry
+    else if (state.starter.deferredRequest) { state.materialRequest = state.starter.deferredRequest; delete state.starter.deferredRequest }
     if (state.visit) state.visit.exhausted = true
-    return result(working('鉄を使わない仮拠点を登録しました。ここへ帰還しながら鉄を採掘し、同じ設備を残して拡張します。', 'WATERGUARD_STARTER_READY'))
+    return result(working(starterOnly ? 'ベッドとラージチェスト2組を確認しました。この拠点から採掘・装備準備へ進みます。' : '鉄を使わない仮拠点を登録しました。ここへ帰還しながら鉄を採掘し、同じ設備を残して拡張します。', 'WATERGUARD_STARTER_READY'))
   }
   if (!state.operational) {
     if (!await verifyPairs(ctx, state, 2)) return result(working('最初のラージチェスト2組の結合と54枠を確認しています。', 'WATERGUARD_VERIFY_STORAGE'))

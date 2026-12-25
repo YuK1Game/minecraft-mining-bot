@@ -82,7 +82,8 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now } = {}) 
   if (near.some(a => a.skip(here))) return rest(5000)
 
   // Torches to spare, or one batch made of what is carried.
-  const kept = KEEP_TORCHES + (bundlePending(record) ? BUNDLE_TORCHES : 0)
+  const dry = require('./house/expedition-home').starterRoute(shared.expeditionStarterOnly, record?.early?.waterguard)
+  const kept = KEEP_TORCHES + (!dry && bundlePending(record) ? BUNDLE_TORCHES : 0)
   if (count(inventory, TORCH) <= kept) {
     const plan = planTorchRestock(inventory, { target: kept + 4, keepCoal: 0, keepSticks: KEEP_STICKS })
     const output = plan.action === 'craft_torch' ? TORCH : plan.action === 'craft_sticks' ? 'minecraft:stick' : null

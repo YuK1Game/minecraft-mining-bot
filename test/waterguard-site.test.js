@@ -12,6 +12,32 @@ function flat ({ level = 64 } = {}) {
   return { getBlock, blocks, set: (at, block) => blocks.set(key(at), block), center: { x: 0, y: level, z: 0 } }
 }
 
+test('an expedition can select a dry plot with the unneeded outer rim unobserved', async () => {
+  const f = flat()
+  const get = (x, y, z) => x >= 0 && x <= 15 && z >= 5 && z <= 12 ? f.getBlock(x, y, z) : { known: false }
+  const find = () => site.findWaterguardSite(get, f.center, { radius: 0, starterOnly: true })
+  assert.equal((await find())?.y, 64)
+  f.set({ x: 5, y: 65, z: 8 }, { known: false })
+  assert.equal(await find(), null)
+})
+
+test('the expedition clears the dry house, steps and entrance without filling the future water rim', () => {
+  for (const rotation of [0, 90, 180, 270]) {
+    const f = flat(), origin = { x: 3, y: 64, z: -8, rotation, blueprint: model.ID, constructionStage: 'starter' }
+    const outside = model.transform([17, 2, 15], origin)
+    const door = model.transform([13, 1, 9], origin)
+    const hole = model.transform([6, -1, 9], origin)
+    f.set(outside, received('oak_log'))
+    f.set(door, received('birch_log'))
+    f.set(hole, received('air'))
+    const plan = () => site.preparationSteps(origin, f.getBlock, { starterOnly: true })
+    assert.deepEqual(plan().steps.map(s => s.id), ['cut:' + key(door)])
+    f.set(door, received('air'))
+    assert.deepEqual(plan().steps.map(s => s.id), ['ground:' + key(hole)])
+    assert.ok(site.preparationSteps(origin, f.getBlock).steps.some(s => s.id === 'cut:' + key(outside)))
+  }
+})
+
 test('a covered recess behind the outer retaining edge is filled first in every orientation', () => {
   for (const rotation of [0, 90, 180, 270]) {
     const f = flat({ level: 60 }), origin = { x: 0, y: 64, z: 0, rotation, blueprint: model.ID }

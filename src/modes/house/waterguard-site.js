@@ -62,8 +62,11 @@ function protectedAreas (ctx, progress = null) {
   return areas
 }
 
-async function findWaterguardSite (getBlock, center, { radius = 24, avoid = [], cancelled = () => false, requireWater = true } = {}) {
+const STARTER = { west: 0, east: 15, north: 5, south: 12 }
+const FULL = { west: -1, east: 18, north: -1, south: 17 }
+async function findWaterguardSite (getBlock, center, { radius = 24, avoid = [], cancelled = () => false, starterOnly = false, requireWater = !starterOnly } = {}) {
   if (!center || ![center.x, center.y, center.z].every(Number.isFinite)) return null
+  const { west, east, north, south } = starterOnly ? STARTER : FULL
   const cx = Math.floor(center.x), cy = Math.floor(center.y), cz = Math.floor(center.z), columns = new Map(), sources = []
   const read = (x, z) => columns.get(`${x},${z}`)
   for (let x = cx - radius - 1; x <= cx + radius + 18; x++) {
@@ -93,10 +96,10 @@ async function findWaterguardSite (getBlock, center, { radius = 24, avoid = [], 
     if (x !== lastRow) { lastRow = x; await new Promise(resolve => setImmediate(resolve)) }
     if (cancelled()) return null
     if (avoid.some(box => overlaps({ x, z }, box))) continue
-    const heights = [], anchor = read(x, z)
+    const heights = [], anchor = read(x, z + (starterOnly ? north : 0))
     if (anchor == null) continue
     let fits = true
-    for (let dx = -1; dx <= 18 && fits; dx++) for (let dz = -1; dz <= 17; dz++) {
+    for (let dx = west; dx <= east && fits; dx++) for (let dz = north; dz <= south; dz++) {
       const h = read(x + dx, z + dz)
       if (h == null || Math.abs(h - anchor) > MAX_CUT + MAX_FILL) { fits = false; break }
       heights.push(h)
@@ -114,7 +117,7 @@ async function findWaterguardSite (getBlock, center, { radius = 24, avoid = [], 
     // A lower column needs additional roof clearance at the chosen common
     // floor height. Check the backing now too, before saving an unbuildable
     // plot whose first preparation step would stop on unknown underground.
-    for (let dx = -1; dx <= 18 && fits; dx++) for (let dz = -1; dz <= 17; dz++) {
+    for (let dx = west; dx <= east && fits; dx++) for (let dz = north; dz <= south; dz++) {
       const cx = x + dx, cz = z + dz, h = read(cx, cz)
       for (let up = h + 10; up < y + 10 && fits; up++) fits = open(getBlock(cx, up, cz))
       // A higher column is cut down to the floor: only natural ground may stand there.
@@ -131,7 +134,7 @@ async function findWaterguardSite (getBlock, center, { radius = 24, avoid = [], 
     const nearWater = sources.filter(p => Math.abs(p.y + 1 - y) <= 2)
     const waterDistance = nearWater.length ? Math.min(...nearWater.map(p => Math.hypot(Math.max(x - p.x, 0, p.x - x - 17), Math.max(z - p.z, 0, p.z - z - 16)))) : requireWater ? Infinity : 0
     if (requireWater && waterDistance > WATER_REACH) continue
-    const cost = Math.hypot(x + 8.5 - center.x, z + 8 - center.z) + moved * 0.5 + waterDistance * 2
+    const cost = Math.hypot(x + 8.5 - center.x, z + 8 - center.z) + moved * 0.5 + (starterOnly ? 0 : waterDistance * 2)
     if (!best || cost < best.cost) best = { cost, origin: { x, y, z, blueprint: ID, rotation: 0 } }
   }
   return best?.origin ?? null
@@ -188,9 +191,13 @@ function coveredFillDepth (origin, getBlock) {
   }
 }
 
-function preparationSteps (origin, getBlock) {
+function preparationSteps (origin, getBlock, { starterOnly = false } = {}) {
   const result = []
-  const plotPlan = model.plan(origin), floor = new Set(plotPlan.floor.map(step => key(step.position))), planned = new Set()
+  const plotPlan = starterOnly ? require('./waterguard-starter-blueprint').plan(origin) : model.plan(origin)
+  const floor = new Set(plotPlan.floor.map(step => key(step.position))), planned = new Set()
+  // The dry starter spans X1..14 and Z6..11 including its approach and
+  // construction steps. Leave one walking cell around it in local axes.
+  const outside = (x, z) => starterOnly && (x < STARTER.west || x > STARTER.east || z < STARTER.north || z > STARTER.south)
   // The cells a corner wall's water would run into (its curbs, below): a block standing there holds that water in and is
   // never levelled away. The Bot's own scaffold dirt stood in a curb cell, was cut as "high ground", and the curb was
   // placed into the air again and again (live 2026-12-02 22:33-22:43 JST: cut:15335,81,11522 then ground:15335,81,11522
@@ -200,9 +207,10 @@ function preparationSteps (origin, getBlock) {
   // Levelling first (user 2026-11-29 20:44 JST: 「事前に整地する仕様にしてほしい」): natural ground and trees above the
   // floor, up to the roof's height, are cut from the top down before any cell is filled or built.
   for (let dx = -1; dx <= 18; dx++) for (let dz = -1; dz <= 17; dz++) {
+    if (outside(dx, dz)) continue
     const rim = dx === -1 || dx === 18 || dz === -1 || dz === 17
     const at = model.transform([dx, 0, dz], origin)
-    const top = origin.y + (rim || !floor.has(key(at)) ? 0 : -1)
+    const top = origin.y + (!starterOnly && (rim || !floor.has(key(at))) ? 0 : -1)
     // Up to the roof's walking height (Y6), which is reached from the ground: higher leaves on a blueprint cell are cut
     // as that cell is built (waterguard-place.js), and the plot's ground never rises more than MAX_CUT above the floor.
     // Up to +4: the leaves at +5 and +6 hang where only the roof's own blocks go, and those cells clear their leaves as they
@@ -225,9 +233,10 @@ function preparationSteps (origin, getBlock) {
   }
   if (result.length) return { steps: result, blocked: null }
   for (let dx = -1; dx <= 18; dx++) for (let dz = -1; dz <= 17; dz++) {
+    if (outside(dx, dz)) continue
     const rim = dx === -1 || dx === 18 || dz === -1 || dz === 17
     const at = model.transform([dx, 0, dz], origin)
-    const top = origin.y + (rim || !floor.has(key(at)) ? 0 : -1)
+    const top = origin.y + (!starterOnly && (rim || !floor.has(key(at))) ? 0 : -1)
     for (let y = origin.y - 3; y <= top; y++) {
       const position = { ...at, y }, block = getBlock(position.x, y, position.z)
       if (ground(block)) continue
@@ -272,6 +281,7 @@ function preparationSteps (origin, getBlock) {
       }
     }
   }
+  if (starterOnly) return { steps: result, blocked: null }
   // Curbs: where the water of a watered wall of the build is seen running out of the plot (blueprint `spillCells`), the
   // cell it runs into is filled with cobblestone, into the running water. Each needs a block under it.
   const prepared = model.plan(origin)

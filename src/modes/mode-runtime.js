@@ -282,6 +282,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   // Production player mode always builds the semantic JSON. The legacy jobs
   // still make the first tools; construction belongs to the expedition owner.
   shared.waterguardAutoBuild = true
+  shared.expeditionStarterOnly = true
   // The received chest contents are kept per server in .local/chest-index/ and read back after a restart.
   require('./player-chest-index').attachChestIndex({ memory: shared.playerChestMemory ??= { seen: new Map() }, root, state: () => runtime.raw(), getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), pairAt: typeof operations.interactions?.chestPair === 'function' ? at => operations.interactions.chestPair(at) : null, log })
   // Every temporary block the Bot stacks on its way, per server in .local/scaffold-ledger/; the finished build takes them back.
