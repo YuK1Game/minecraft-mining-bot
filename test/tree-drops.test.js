@@ -16,7 +16,7 @@ test('the drops round a felled trunk are walked to once and the gain in logs is 
     cancelled: () => false,
     getFeet: () => feet,
     log: line => lines.push(line),
-    runtime: { inventory: () => ({ items: logs ? [{ name: 'minecraft:oak_log', count: logs }] : [] }), host: () => ({ entities: { snapshot: () => drops.slice() } }) },
+    runtime: { inventory: () => ({ known: true, items: logs ? [{ name: 'minecraft:oak_log', count: logs }] : [] }), host: () => ({ entities: { snapshot: () => drops.slice() } }) },
     hands: { walk: async at => { walks.push(at); feet = { ...at }; const i = drops.findIndex(d => Math.hypot(d.position.x - at.x, d.position.z - at.z) < 1); if (i >= 0) { drops.splice(i, 1); logs++ } return true } }
   }
   const tree = { logs: [{ x: 15322, y: 62, z: 11637 }, { x: 15322, y: 63, z: 11637 }] }
@@ -44,4 +44,19 @@ test('logs lying near the Bot are gone to before another tree, each once', async
   assert.equal(await pickLooseLogs(ctx), true)
   assert.equal(walks.length, 2, 'the two logs within 16 m, not the apple nor the far log')
   assert.equal(await pickLooseLogs(ctx), false, 'each drop once')
+})
+
+test('a walk to a disappearing log does not announce a pickup without a received gain', async () => {
+  for (const attempt of ['loose', 'tree']) for (const uncertain of [false, true]) {
+    const lines = [], feet = { x: 0.5, y: 71, z: 0.5 }
+    let drops = [{ runtimeId: 2, name: 'minecraft:oak_log', position: { ...feet } }]
+    const ctx = { shared: {}, getFeet: () => feet, log: line => lines.push(line),
+      runtime: { inventory: () => ({ known: !uncertain || !!drops.length, items: uncertain && !drops.length ? [{ name: 'minecraft:oak_log', count: 1 }] : [] }),
+        host: () => ({ entities: { snapshot: () => drops } }) },
+      hands: { walk: async () => { drops = []; return true } } }
+    if (attempt === 'loose') await require('../src/modes/tree-drops').pickLooseLogs(ctx)
+    else await pickTreeDrops(ctx, { logs: [{ x: 0, y: 71, z: 0 }] })
+    assert.deepEqual(drops, [])
+    assert.equal(lines.some(line => /拾いました|原木 \+/.test(line)), false, lines.join('\n'))
+  }
 })

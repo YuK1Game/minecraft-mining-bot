@@ -13,7 +13,16 @@ const NEAR_M = 1.2
 
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 const logsHeld = ctx => {
-  try { return (ctx.runtime.inventory()?.items ?? []).filter(i => LOG_ITEM.test(i?.name ?? '') && i.count > 0).reduce((n, i) => n + i.count, 0) } catch { return 0 }
+  try {
+    const bag = ctx.runtime.inventory()
+    if (!bag?.known || bag.uncertain || ctx.shared?.inventoryUncertain || !Array.isArray(bag.items)) return null
+    return bag.items.filter(i => LOG_ITEM.test(i?.name ?? '') && i.count > 0).reduce((n, i) => n + i.count, 0)
+  } catch { return null }
+}
+function reportLogs (ctx, before, went) {
+  const after = logsHeld(ctx)
+  if (before == null || after == null || after <= before || ctx.cancelled?.()) return
+  ctx.log?.(`プレイヤーモード: 落ちていた原木を拾いました（原木 +${after - before}・${went} 個へ寄りました）`)
 }
 // Measured flat (logs fall off the crown and roll: 3-8 m from the foot, a few cells lower, live 22:57-22:59 JST).
 function dropsNear (ctx, foot, range = RANGE, rise = 8) {
@@ -44,8 +53,7 @@ async function pickTreeDrops (ctx, tree) {
     }
     went++
   }
-  const gained = logsHeld(ctx) - before
-  ctx.log?.(`プレイヤーモード: 伐った木の落とし物を拾いました（原木 +${Math.max(0, gained)}・${went} 個へ寄りました）`)
+  reportLogs(ctx, before, went)
   return went
 }
 
@@ -65,7 +73,7 @@ async function pickLooseLogs (ctx) {
   if (!loose.length) return false
   const keys = Object.keys(tried); if (keys.length > 64) for (const k of keys.slice(0, keys.length - 64)) delete tried[k]
   const before = logsHeld(ctx)
-  ctx.log?.(`プレイヤーモード: 近くに原木が ${loose.length} 個落ちているため、新しい木を探す前に拾います`)
+  ctx.log?.(`プレイヤーモード: 新しい木を探す前に、近くの落とし物 ${loose.length} 個を確認します`)
   for (const drop of loose) {
     if (ctx.cancelled?.()) break
     tried[id(drop)] = true
@@ -74,7 +82,7 @@ async function pickLooseLogs (ctx) {
     const now = ctx.getFeet?.()
     if ((!now || far(now, drop.position) > NEAR_M) && !ctx.cancelled?.() && typeof ctx.hands.approach === 'function') { try { await ctx.hands.approach(drop.position, NEAR_M) } catch { /* left */ } }
   }
-  ctx.log?.(`プレイヤーモード: 落ちていた原木を拾いました（原木 +${Math.max(0, logsHeld(ctx) - before)}）`)
+  reportLogs(ctx, before, loose.length)
   return true
 }
 
