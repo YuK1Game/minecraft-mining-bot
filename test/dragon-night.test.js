@@ -394,6 +394,24 @@ test('after a death at night the respawn by the bed tries the bed once before th
 // Live 2026-12-24 18:51:08-19:01:34 JST: a long trip of the starter jobs (the first tools, a walk to the trees) dug its
 // own night pit at (236, 117, 130), 7 m from the bed (229, 118, 130), at the received time 11639, and the expedition
 // waited for that trip until the morning (「待ち OWNER は期限切れ」); the bed was not used.
+test('after a Nether loss the new life can sleep while gathering supplies, and leaves its drops for the next crossing', () => {
+  const { nightYield, recoveryHoldsNight } = require('../src/modes/dragon-night')
+  const bed = bedOf(origin)
+  const shared = { expeditionStarterOnly: true, playerHouse: { origin, done: true }, worldTime: { ticks: 10800, source: 'server_set_time' } }
+  const record = { stage: 'nether', early: { outfitted: true }, lastLife: { deathId: 1 },
+    lastDeath: { dimension: 'nether' }, lootRecovery: { dimension: 'nether', position: { x: 12, y: 60, z: 100 } },
+    nether: { site: bed, homeGate: { ...bed, x: bed.x + 11 }, gate: { x: 8, y: 96, z: 5 }, roundTrip: true, departure: { from: 'overworld', deathId: 0 } } }
+  const args = { shared, record, feet: { ...bed, z: bed.z + 73 }, runtime: { raw: () => ({ dimension: 'overworld' }) } }
+  assert.equal(recoveryHoldsNight(record), false)
+  assert.match(nightYield(args), /ベッド/)
+  assert.ok(record.lootRecovery)
+  delete shared.dragonNight
+  record.nether.departure.deathId = 1
+  assert.equal(nightYield(args), null)
+  record.lootRecovery.dimension = 'overworld'
+  assert.equal(recoveryHoldsNight(record), true)
+})
+
 test('a first scout on the way back from hunting goes to the bed before dusk, even just outside 64 m', async () => {
   const { nightTakes, nightYield } = require('../src/modes/dragon-night')
   const rest = lid(), f = scene({ home: false, rest, time: 10993 }), bed = bedOf(origin)

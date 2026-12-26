@@ -62,7 +62,15 @@ function firstScout (record) {
   return record?.stage === 'nether' && record.early?.reserveReady && n?.homeGate &&
     n.departure?.from === 'overworld' && !n.roundTrip && !n.gate && !n.returning
 }
-const walkLimit = record => firstScout(record) ? 96 : NIGHT_WALK_M
+// A previous life's departure does not make the current supply search
+// a gate crossing. The Nether loot is still a goal after re-entry.
+function refitting (record) {
+  const n = record?.nether, life = record?.lastLife
+  return record?.stage === 'nether' && record.lastDeath?.dimension === 'nether' &&
+    !!n?.homeGate && n.roundTrip === true && !n.returning && life?.deathId != null &&
+    (!n.departure || n.departure.deathId !== life.deathId || n.departure.connectionId !== life.connectionId)
+}
+const walkLimit = record => firstScout(record) || refitting(record) ? 96 : NIGHT_WALK_M
 
 // On the surface at home the first frame is still a construction job.
 // Leave the portal crossing and underground obsidian search untouched.
@@ -70,9 +78,9 @@ function homeNightStage (record, shared, feet) {
   if (record?.stage === 'early') return true
   const n = record?.nether
   if (record?.stage !== 'nether' || !shared?.expeditionStarterOnly || !record.early?.outfitted ||
-      !n?.site || n.gate || n.returning || n.roundTrip || !feet) return false
+      !n?.site || n.returning || !feet || (n.gate || n.roundTrip) && !refitting(record)) return false
   if (n.homeGate || n.departure) {
-    if (!firstScout(record) || Math.hypot(n.homeGate.x + 0.5 - feet.x, n.homeGate.z + 0.5 - feet.z) <= 4) return false
+    if (!(firstScout(record) || refitting(record)) || Math.hypot(n.homeGate.x + 0.5 - feet.x, n.homeGate.z + 0.5 - feet.z) <= 4) return false
   }
   const bed = bedFor(shared.playerHouse)
   return !!bed && Math.abs(feet.y - bed.y) <= 12 &&
@@ -256,7 +264,10 @@ function sleepsFirst (record, { shared, feet, clock, now = Date.now() } = {}) {
   if (!(Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) <= SLEEP_FIRST_M && Math.abs(feet.y - bed.y) <= 3)) return false
   return !(shared.dragonNight?.triedAt >= death)
 }
-const recoveryHoldsNight = (record, at = null) => (!!record?.lootRecovery || !!record?.recovery && !record.recovery.gather && !record.recovery.lootChecked) && !(at && sleepsFirst(record, at))
+const recoveryHoldsNight = (record, at = null) => (
+  !!record?.lootRecovery && !(refitting(record) && record.lootRecovery.dimension === 'nether') ||
+  !!record?.recovery && !record.recovery.gather && !record.recovery.lootChecked
+) && !(at && sleepsFirst(record, at))
 
 // Whose the night is (dragon-runtime.js `legacyNeeded`). From dusk by the received clock, in the overworld part before
 // the Nether, out of its mines and within NIGHT_WALK_M of a bed this step sleeps in, the night is the expedition's own,
