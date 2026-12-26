@@ -232,13 +232,19 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     hostileDistance: () => runtime.nearestHostile(), travelBusy: () => quarry.travelStatus().busy === true,
     dig: () => runtime.travel().travelNightPit(),
     atExit: (lid, time) => require('../travel/night-stop').exitThreat(lid, runtime.hostiles?.(), (x, y, z) => runtime.host().world.getBlock(x, y, z), time),
-    prepare: pit => {
-      if (shared.playerHouse?.origin || !shared.expeditionStarterOnly || runtime.raw().dimension !== 'overworld') return
-      const cancelled = () => disposed() || !shared.playerWanted || shared.inventoryUncertain || runtime.combatOwns?.() ||
+    prepare: (pit, activity) => {
+      if (!shared.expeditionStarterOnly || runtime.raw().dimension !== 'overworld') return
+      const cancelled = () => disposed() || !shared.playerWanted || shared.inventoryUncertain || runtime.combatOwns?.() || runtime.raw().dimension !== 'overworld' ||
         !require('../travel/night-stop').dayPhase(runtime.travel().travelClock()).shelter
-      return require('./pit-tools').prepareTools(pit, {
+      const tools = {
         getBlock: (x, y, z) => houseBuilt(getBlock(x, y, z), x, y, z), inventory: chestPack, feet: feetNow, cancelled,
         mine: hands.mine, craft: hands.house.craft, place: storagePorts.place, recover: at => operations.playerWorkstations?.recoverAt(at), log
+      }
+      if (!shared.playerHouse?.origin) return require('./pit-tools').prepareTools(pit, tools)
+      if (!(runtime.raw().health >= 14) || !Number.isFinite(hunger()) || hunger() < 14) return
+      return require('./pit-meals').prepareMeals(pit, {
+        ...tools, activity, origin: shared.playerHouse.origin, smelt: hands.house.smelt,
+        time: require('../travel/night-stop').dayPhase(runtime.travel().travelClock()).dayTime
       })
     },
     // The cover is mined with its pickaxe in the hand (by hand when there is none) and counts once the received block
@@ -512,7 +518,15 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
         // The step keeps its trip until it ends (dragon-trip.js); nothing else of the expedition starts between two legs.
         // At dusk near the house bed the trip ends, and the night step walks home (dragon-night.js `duskEndsTrip`).
         // The step's own goal (`ctx.goal`, with its run's `wait`) hears the trip's night in its pit as the night's wait.
-        const aborted = () => cancelled() || options.aborted?.() === true || require('./dragon-night').duskEndsTrip({ ctx, runtime, shared, feet: feetNow(), log })
+        const kitchen = () => !!shared.travelNight?.cover && shared.expeditionStarterOnly && runtime.raw().dimension === 'overworld' &&
+          runtime.raw().health >= 14 && hunger() >= 14 && !runtime.combatOwns?.() &&
+          require('./pit-meals').mealStop(quarry.travelStatus(), shared.travelNight, {
+            origin: shared.playerHouse?.origin, inventory: chestPack, feet: feetNow,
+            getBlock: (x, y, z) => houseBuilt(getBlock(x, y, z), x, y, z),
+            time: require('../travel/night-stop').dayPhase(runtime.travel().travelClock()).dayTime
+          })
+        const aborted = () => cancelled() || options.aborted?.() === true || kitchen() ||
+          require('./dragon-night').duskEndsTrip({ ctx, runtime, shared, feet: feetNow(), log })
         const dest = input?.destination ?? input ?? null
         const deepTrip = () => {
           const at = feetNow()

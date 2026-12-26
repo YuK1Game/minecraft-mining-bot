@@ -394,6 +394,29 @@ test('after a death at night the respawn by the bed tries the bed once before th
 // Live 2026-12-24 18:51:08-19:01:34 JST: a long trip of the starter jobs (the first tools, a walk to the trees) dug its
 // own night pit at (236, 117, 130), 7 m from the bed (229, 118, 130), at the received time 11639, and the expedition
 // waited for that trip until the morning (「待ち OWNER は期限切れ」); the bed was not used.
+test('a first scout on the way back from hunting goes to the bed before dusk, even just outside 64 m', async () => {
+  const { nightTakes, nightYield } = require('../src/modes/dragon-night')
+  const rest = lid(), f = scene({ home: false, rest, time: 10993 }), bed = bedOf(origin)
+  const { ctx } = f, shared = ctx.shared
+  const feet = { x: bed.x - 1.5, y: bed.y - 6, z: bed.z + 65 }
+  const gate = { x: bed.x + 11, y: bed.y, z: bed.z - 6 }
+  ctx.getFeet = () => feet
+  shared.expeditionStarterOnly = true
+  shared.worldClocks = { 0: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: f.time } }
+  const record = ctx.memory = { stage: 'nether', early: { outfitted: true, reserveReady: true },
+    nether: { site: gate, homeGate: gate, departure: { from: 'overworld' } } }
+  const args = { record, shared, runtime: { raw: () => ({ dimension: 'overworld' }) }, feet }
+  assert.equal(nightTakes(args), true)
+  assert.ok(nightYield(args))
+  assert.equal((await f.step()).reason, '夜のため、本拠点へ戻ります。')
+  assert.deepEqual(rest.calls, [])
+  assert.deepEqual(f.homeward, [true])
+  assert.equal(nightTakes({ ...args, feet: gate }), false, 'do not interrupt the actual crossing')
+  assert.equal(nightTakes({ ...args, feet: { ...feet, z: bed.z + 110 } }), false)
+  record.nether.roundTrip = true
+  assert.equal(nightTakes(args), false, 'the hunting trip keeps its own plans')
+})
+
 test("from dusk near the bed the night is the expedition's, also while the starter jobs have the player", () => {
   const { nightTakes } = require('../src/modes/dragon-night')
   const bed = bedOf(origin), clock = { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 6000 }

@@ -52,10 +52,10 @@ function createPlayerMode ({ getMode, agent, safety, expedition = null, recovery
     const decision = latestDecision(shared)
     const quest = expedition?.status()
     if (record?.stage === 'complete') return { wanted, running: false, phase: 'completed', reason: record.end.preexisting ? '開通済みのエンドから帰還しました。今回の討伐は未確認です。' : 'ドラゴン討伐後の現世への帰還を確認しました。', ...(decision ? { decision } : {}), ...stages }
-    if (wanted && expedition?.owns()) return { wanted, running: true, phase: quest?.phase ?? 'working', reason: text(quest?.reason ?? '次の遠征に向けて状態を確認しています。'), ...(decision ? { decision } : {}), ...stages }
+    const sheltering = shelter?.status() ?? { active: false }
+    if (wanted && expedition?.owns() && !sheltering.active) return { wanted, running: true, phase: quest?.phase ?? 'working', reason: text(quest?.reason ?? '次の遠征に向けて状態を確認しています。'), ...(decision ? { decision } : {}), ...stages }
     const fleeing = flee?.status() ?? { active: false }
     if (fleeing.active) return { wanted, running: true, phase: 'fleeing', reason: text(fleeing.reason), ...(decision ? { decision } : {}), ...stages }
-    const sheltering = shelter?.status() ?? { active: false }
     if (sheltering.active) return { wanted, running: true, phase: 'sheltering', reason: text(sheltering.reason), ...(decision ? { decision } : {}), ...stages }
     const scaffolding = scaffold?.status() ?? { active: false }
     if (scaffolding.active) return { wanted, running: true, phase: 'working', reason: text(scaffolding.reason), ...(decision ? { decision } : {}), ...stages }

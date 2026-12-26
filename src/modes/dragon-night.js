@@ -54,31 +54,43 @@ const NIGHT_WALK_M = 64, HOME_WALK_MS = 120000, NIGHT_GAP_MS = 15 * 60000
 // minute); respawned at the bed, it slept at once and the night passed (22:13:29).
 const SLEEP_AT = 12542, LEAVE_PER_M = 40, LEAVE_MARGIN = 400, LEAVE_EARLIEST = 10000
 const bedFor = house => house?.origin && houseDuty(house) !== 'build' ? bedOf(house.origin) : null
-// The kit hands off to the Nether stage before the first frame exists.
-// On the surface at home it is still a construction job. Actual portal
-// trips and the underground obsidian search must keep their own controls.
+// Once the first scout has left for the gate its path back from the
+// field kitchen already leads home. Allow the dusk walk to start a
+// little earlier on this trip; the two-minute walk limit stays the same.
+function firstScout (record) {
+  const n = record?.nether
+  return record?.stage === 'nether' && record.early?.reserveReady && n?.homeGate &&
+    n.departure?.from === 'overworld' && !n.roundTrip && !n.gate && !n.returning
+}
+const walkLimit = record => firstScout(record) ? 96 : NIGHT_WALK_M
+
+// On the surface at home the first frame is still a construction job.
+// Leave the portal crossing and underground obsidian search untouched.
 function homeNightStage (record, shared, feet) {
   if (record?.stage === 'early') return true
   const n = record?.nether
   if (record?.stage !== 'nether' || !shared?.expeditionStarterOnly || !record.early?.outfitted ||
-      !n?.site || n.homeGate || n.gate || n.departure || n.returning || !feet) return false
+      !n?.site || n.gate || n.returning || n.roundTrip || !feet) return false
+  if (n.homeGate || n.departure) {
+    if (!firstScout(record) || Math.hypot(n.homeGate.x + 0.5 - feet.x, n.homeGate.z + 0.5 - feet.z) <= 4) return false
+  }
   const bed = bedFor(shared.playerHouse)
   return !!bed && Math.abs(feet.y - bed.y) <= 12 &&
     Math.hypot(n.site.x - bed.x, n.site.z - bed.z) <= NIGHT_WALK_M &&
-    Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) <= NIGHT_WALK_M
+    Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) <= walkLimit(record)
 }
-function leaveAt (feet, bed) {
+function leaveAt (feet, bed, limit = NIGHT_WALK_M) {
   const across = feet && bed ? Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) : Infinity
-  if (!(across <= NIGHT_WALK_M) || !Number.isFinite(feet.y)) return SHELTER_AT
+  if (!(across <= limit) || !Number.isFinite(feet.y)) return SHELTER_AT
   const ticks = LEAVE_MARGIN + LEAVE_PER_M * (across + 2 * Math.abs(feet.y - bed.y))
   return Math.min(SHELTER_AT, Math.max(LEAVE_EARLIEST, Math.round(SLEEP_AT - ticks)))
 }
 // This night's walk home has begun (`dragonNight.homeWalk`, replaced as described above).
 const walkBegun = (shared, phase, now) => { const walk = shared?.dragonNight?.homeWalk; return !!walk && phase.dayTime >= walk.dayTime && now - walk.at <= NIGHT_GAP_MS }
 // Whether the received clock says the Bot is to be home now.
-function homeTime ({ phase, feet, bed, shared, now = Date.now() }) {
+function homeTime ({ phase, feet, bed, shared, record, now = Date.now() }) {
   if (phase?.known !== true) return false
-  return phase.shelter === true || phase.dayTime >= leaveAt(feet, bed) || walkBegun(shared, phase, now)
+  return phase.shelter === true || phase.dayTime >= leaveAt(feet, bed, walkLimit(record)) || walkBegun(shared, phase, now)
 }
 const waiting = reason => ({ phase: 'waiting', reason })
 // In the house until morning: a wait on purpose, with a name and the ledger's limit (goal/goal-ledger.js WAITS.DAWN).
@@ -86,7 +98,7 @@ const dawn = reason => ({ phase: 'waiting', reason, wait: { code: 'DAWN' } })
 
 async function nightHome (ctx, { clock, rest = null, approach = approachHome, now = ctx.now ?? Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   const house = ctx.shared.playerHouse
-  const night = () => homeTime({ phase: dayPhase(clock()), feet: ctx.getFeet?.(), bed: bedFor(house), shared: ctx.shared, now: now() })
+  const night = () => homeTime({ phase: dayPhase(clock()), feet: ctx.getFeet?.(), bed: bedFor(house), shared: ctx.shared, record: ctx.memory, now: now() })
   // Under the night's lid (dragon-rest-pit.js): until the received clock says morning, then out. An unknown clock
   // keeps the Bot under it, as the long trip's night pit does. Out of the pit's column (a death, a fall, the fight)
   // the record is only cleared, and the night is looked at again from where the Bot stands.
@@ -133,10 +145,10 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   const walkEnds = state.homeWalk.at + HOME_WALK_MS, feet = ctx.getFeet?.()
   const away = feet ? Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) : null
   let late = false
-  if (rest && away !== null && (away > NIGHT_WALK_M || now() >= walkEnds && !inHouse(house.origin, feet))) {
+  if (rest && away !== null && (away > walkLimit(ctx.memory) || now() >= walkEnds && !inHouse(house.origin, feet))) {
     const pit = await rest.enterNight()
     // Far, the night is the pit's or the work's, as before the first bed; late, with no pit here, the walk home goes on.
-    if (pit || away > NIGHT_WALK_M) return pit && { ...pit, way: 'under' }
+    if (pit || away > walkLimit(ctx.memory)) return pit && { ...pit, way: 'under' }
     late = true
   }
   const returning = await require('./mining/mine-controller').beforeSurfaceSupply(ctx)
@@ -197,13 +209,13 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
 // Live 2026-12-24 18:11:10 JST: a trip 49 m from the bed (229, 118, 130) dug its own night pit at the received time
 // 11616 (「夜の穴: 足元に掘れないため … (277, 115, 107) へ移って掘ります」) before this step ran, and the night passed
 // in it (18:11-18:21 JST), the bed unused.
-function tripYields (shared, { feet, clock, now = Date.now() } = {}) {
+function tripYields (shared, { feet, clock, record, now = Date.now() } = {}) {
   const phase = dayPhase(clock)
   if (!phase.known || !feet || homeward(shared, now) || shared.travelNight?.cover) return null
   const bed = bedFor(shared.playerHouse)
-  if (!bed || !homeTime({ phase, feet, bed, shared, now })) return null
+  if (!bed || !homeTime({ phase, feet, bed, shared, record, now })) return null
   const away = Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5)
-  if (away > NIGHT_WALK_M) return null
+  if (away > walkLimit(record)) return null
   const state = shared.dragonNight ??= {}, last = state.tripYield
   if (last && phase.dayTime >= last.dayTime && now - last.at <= NIGHT_GAP_MS) return null
   state.tripYield = { at: now, dayTime: phase.dayTime }
@@ -215,8 +227,8 @@ function tripYields (shared, { feet, clock, now = Date.now() } = {}) {
 function duskEndsTrip ({ ctx, runtime, shared, feet, log = () => {}, now = Date.now() } = {}) {
   if (runtime?.raw?.()?.dimension !== 'overworld' || !homeNightStage(ctx?.memory, shared, feet)) return false
   const clock = runtime.travel?.()?.travelClock?.(), phase = dayPhase(clock)
-  if (!homeTime({ phase, feet, bed: bedFor(shared?.playerHouse), shared, now }) || require('./mining/mine-location').insideAnyMine(ctx, ctx.memory)) return false
-  const ends = tripYields(shared, { feet, clock, now })
+  if (!homeTime({ phase, feet, bed: bedFor(shared?.playerHouse), shared, record: ctx.memory, now }) || require('./mining/mine-location').insideAnyMine(ctx, ctx.memory)) return false
+  const ends = tripYields(shared, { feet, clock, record: ctx.memory, now })
   if (ends) log(`遠征: 暗くなるため、長距離移動をやめて本拠点のベッドへ戻ります（ベッドまで ${Math.round(ends.away)}m）`)
   return !!ends
 }
@@ -264,8 +276,8 @@ function nightTakes ({ record, runtime, shared, feet, getBlock = null }) {
     const pit = shared?.travelNight
     if (shared?.dragonNight?.inBed || pit?.cover && pit.owner === 'dragon' && pit.reason === 'night') return true
     const bed = bedFor(shared?.playerHouse)
-    if (!feet || !bed || !homeTime({ phase: dayPhase(overworldClock(shared, dimension)), feet, bed, shared })) return false
-    if (Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) > NIGHT_WALK_M) return false
+    if (!feet || !bed || !homeTime({ phase: dayPhase(overworldClock(shared, dimension)), feet, bed, shared, record })) return false
+    if (Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) > walkLimit(record)) return false
     return !require('./mining/mine-location').insideAnyMine({ runtime, shared, getFeet: () => feet, getBlock }, record)
   } catch { return false }
 }
@@ -281,7 +293,7 @@ function nightYield ({ record, runtime, shared, feet, getBlock = null, now = Dat
   const clock = overworldClock(shared, runtime?.raw?.()?.dimension), phase = dayPhase(clock), walk = shared?.dragonNight?.homeWalk
   if (walk && phase.dayTime >= walk.dayTime && now - walk.at <= NIGHT_GAP_MS) return null
   if (!nightTakes({ record, runtime, shared, feet, getBlock })) return null
-  const ends = tripYields(shared, { feet, clock, now })
+  const ends = tripYields(shared, { feet, clock, record, now })
   return ends ? `暗くなるため、移動をやめて本拠点のベッドへ戻ります（ベッドまで ${Math.round(ends.away)}m）` : null
 }
 

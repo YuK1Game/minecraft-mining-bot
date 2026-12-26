@@ -506,7 +506,9 @@ function createDragonRuntime (ports) {
     capture: report => { void incidents.capture({ source: 'standstill', code: 'STANDSTILL', reason: String(report?.reason ?? ''), stage: stepRecord?.stage ?? null, extra: { cause: report?.cause ?? null, ops: report?.ops ?? null, seconds: report?.elapsedSec ?? null, run: expedition.runState() } }); return true },
     aside: (report, turn) => expedition.owns() && raw()?.dimension === 'overworld' && require('./standstill-aside').request(shared, { turn, reason: report?.reason, now }),
     // A wait on purpose where the Bot stands (the night under cover, the covered pit while health comes back).
-    deliberate: () => expedition.runState().wait?.code === 'DAWN' || require('./dragon-rest-pit').owned(shared)
+    deliberate: () => expedition.runState().wait?.code === 'DAWN' || require('./dragon-rest-pit').owned(shared) ||
+      !!shared.travelNight?.cover && shared.travelNight.reason === 'night' &&
+      require('../travel/night-stop').inPit(shared.travelNight.cover, ports.getFeet?.())
   }
   // A long trip at dusk asks whether it ends where it stands instead of digging its own night pit (dragon-night.js
   // `nightYield`, through mode-runtime.js `shared.travelNightYield`).

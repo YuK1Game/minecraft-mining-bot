@@ -93,4 +93,4 @@ async function refillPit (cover, hands, cancelled) {
   }
 }
 
-module.exports = { prepareTools, refillPit }
+module.exports = { prepareTools, refillPit, pocket, solid }

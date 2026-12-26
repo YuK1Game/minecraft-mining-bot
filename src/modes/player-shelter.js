@@ -62,7 +62,9 @@ function createPlayerShelter ({ getMode, shared, agent, recovery = null, getCloc
         pit.reason = decision.reason; reason = MESSAGES[decision.reason]
         // Whoever dug the pit, nothing else plays while the Bot is inside it.
         if (agent.running()) agent.stop(reason)
-        else if (pit.reason === 'night' && agent.settled?.() !== false && prepare) await prepare(pit)
+        else if (pit.reason === 'night' && agent.settled?.() !== false && prepare) {
+          try { await prepare(pit, line => { reason = line }) } finally { reason = MESSAGES.night }
+        }
         return decision
       }
       if (decision.action === 'dig') {
