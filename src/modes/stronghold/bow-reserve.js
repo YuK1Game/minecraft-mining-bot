@@ -38,7 +38,7 @@ function bestFirst (ctx, stacks) {
 // Re-evaluate after every transfer. Keep a spare as well as enough total
 // durability for the complete End quota; unverified bows stay in the bag.
 function extraBows (ctx, rows) {
-  const bows = rows.filter(item => item.name === 'minecraft:bow' && item.slot >= 0 && item.slot < 36)
+  const bows = rows.filter(item => item?.name === 'minecraft:bow' && item.count === 1 && Number.isInteger(item.slot) && item.slot >= 0 && item.slot < 36)
   if (bows.length < 3 || ctx.shared?.inventoryUncertain || !ctx.runtime?.dragonItems?.rawItem) return []
   const sorted = bows.map(item => ({ item, remaining: uses(item, ctx.runtime.dragonItems.rawItem(item.slot), ctx.runtime) }))
     .filter(entry => entry.remaining != null).sort((a, b) => b.remaining - a.remaining || a.item.slot - b.item.slot)

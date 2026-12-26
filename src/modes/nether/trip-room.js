@@ -40,7 +40,9 @@ function spare (ctx, inventory, goalKey = null) {
   // What the active supply asks for by its group's name (wool of any colour for a bed) stays too: the stash reads only
   // exact names and the food, planks and log groups.
   const asked = Object.keys(activeSupplyKeep(ctx))
-  return stacks.filter(stack => !FOOD.test(bare(stack.name)) && !WORTH.test(bare(stack.name)) && !PARTS.test(bare(stack.name)) && !KEPT.test(bare(stack.name)) && !asked.some(name => matches(name, stack) || name === 'wool' && /_wool$/.test(stack.name)))
+  const extra = new Set(require('../stronghold/bow-reserve').extraBows(ctx, inventory?.items ?? []).map(item => item.slot))
+  return stacks.filter(stack => stack.name !== 'minecraft:bow' || extra.has(stack.slot))
+    .filter(stack => !FOOD.test(bare(stack.name)) && !WORTH.test(bare(stack.name)) && !PARTS.test(bare(stack.name)) && !KEPT.test(bare(stack.name)) && !asked.some(name => matches(name, stack) || name === 'wool' && /_wool$/.test(stack.name)))
     .sort((a, b) => Number(SCRAP.test(bare(b.name))) - Number(SCRAP.test(bare(a.name))) || a.count - b.count)
     .map(stack => ({ slot: stack.slot, name: stack.name, count: stack.count }))
 }

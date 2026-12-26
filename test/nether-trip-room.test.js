@@ -84,6 +84,28 @@ test('the parts of arrows, of a bow and of a rod are not spare', () => {
   assert.ok(names.includes('rotten_flesh'))
 })
 
+test('a second bow from skeletons can be stored but is not thrown away while making room away from the base', () => {
+  const items = [36, 163].map((durabilityRemaining, slot) => ({
+    slot, name: 'minecraft:bow', count: 1, durabilityKnown: true, durabilityRemaining
+  }))
+  const { ctx, bag } = scene({ items })
+  const { stashableStacks } = require('../src/modes/dragon-pack-stash')
+  assert.deepEqual(spare(ctx, bag), [], 'the spare bow must survive a field cleanup')
+  assert.deepEqual(stashableStacks(ctx, bag).map(item => item.slot), [0], 'bank the shorter-lived bow')
+  items.push({ slot: 2, name: 'minecraft:bow', count: 1 })
+  assert.deepEqual(spare(ctx, bag), [], 'a bow of unknown wear cannot authorize a discard')
+  const version = '1.26.70', max = require('minecraft-data')('bedrock_' + version).itemsByName.bow.maxDurability
+  Object.assign(items[2], { durabilityKnown: true, durabilityRemaining: 5 })
+  for (const item of items) Object.assign(item, { networkId: 100, stackId: item.slot + 2 })
+  ctx.runtime.raw = () => ({ dimension: 'overworld', version })
+  ctx.runtime.dragonItems = { rawItem: slot => ({
+    network_id: 100, has_stack_id: true, stack_id: slot + 2, count: 1,
+    extra: { has_nbt: true, nbt: { type: 'compound', value: { Damage: { type: 'int', value: max - items[slot].durabilityRemaining } } } }
+  }) }
+  items.push(null)
+  assert.deepEqual(spare(ctx, bag).map(item => item.slot), [2], 'only the verified excess can go')
+})
+
 test('what the active supply asks for is not spare: wool while a bed is being made', () => {
   const s = scene()
   assert.ok(spare(s.ctx, s.bag).some(stack => stack.name === 'minecraft:light_gray_wool'))

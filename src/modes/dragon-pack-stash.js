@@ -258,6 +258,13 @@ function stashableStacks (ctx, inventory, { goalKey = null } = {}) {
     const name = bare(wornItem.name)
     if (remaining[name] > 0) remaining[name] = Math.max(0, remaining[name] - 1)
   }
+  // A nearly broken bow in the first slot must not send the longer-lived
+  // one to storage. Unknown wear is never treated as a fresh bow.
+  const bowLife = item => item.durabilityKnown === true && Number.isSafeInteger(item.durabilityRemaining) ? item.durabilityRemaining : -1
+  const bows = rows.filter(item => item.name === 'minecraft:bow')
+    .sort((a, b) => bowLife(b) - bowLife(a) || a.slot - b.slot)
+  for (const bow of bows.slice(0, remaining.bow)) protectedSlots.add(bow.slot)
+  remaining.bow = 0
   if (planksTotal < 16) remaining.log = Math.max(remaining.log ?? 0, 8)
   const rawMeatNeed = cookedTotal < 16 ? Math.max(0, 16 - cookedTotal) : 0
   let rawMeatLeft = rawMeatNeed
