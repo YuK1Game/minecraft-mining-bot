@@ -164,6 +164,35 @@ test('a night return works the current commissioned level without changing the o
   assert.equal(w.branch.progress.upper.cursor, cursor + 1)
 })
 
+test('nether rearming can work a closed section on the iron level after loot recovery, without spending its delivery', async t => {
+  const w = await inside(t)
+  for (let i = 0; i < 24 && !w.branch.lobbyReady?.upper; i++) await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 8 })
+  w.ctx.memory.stage = 'nether'
+  w.ctx.memory.recovery = { rearm: true, lootChecked: true, gather: { name: 'iron_helmet', count: 1 } }
+  Object.assign(w.branch.request, { layer: 'upper', requester: 'nether', delivered: true })
+  w.ctx.shared.worldClocks = clock(15900)
+  w.give('stone_sword')
+  w.give('raw_iron', 8)
+  const requested = { ...w.branch.request }, recover = structuredClone(w.ctx.memory.recovery)
+  const before = w.digs.length, climbs = w.climbs.length, cursor = w.branch.progress.upper.cursor
+  assert.equal((await leaveMine(w.ctx, w.branch)).code, 'MINE_NIGHT_HOLD')
+  const run = () => require('../src/modes/mining/mine-night-work').workAtNight(w.ctx)
+  w.ctx.memory.lootRecovery = { dimension: 'overworld' }
+  assert.equal(await run(), null)
+  delete w.ctx.memory.lootRecovery
+  w.ctx.memory.recovery.lootChecked = false
+  assert.equal(await run(), null)
+  w.ctx.memory.recovery.lootChecked = true
+  assert.equal(w.digs.length, before)
+  assert.equal((await run())?.result?.code, 'MINE_SEGMENT_ADVANCED')
+  assert.ok(w.digs.length > before)
+  assert.equal(w.branch.progress.upper.cursor, cursor + 1)
+  assert.equal(w.climbs.length, climbs)
+  assert.deepEqual(w.branch.request, requested)
+  assert.deepEqual(w.ctx.memory.recovery, recover)
+  assert.equal((await leaveMine(w.ctx, w.branch)).code, 'MINE_NIGHT_HOLD')
+})
+
 test('an optional overnight section never cuts a passage into an open cave while bringing iron home', async t => {
   const w = await inside(t)
   const { mineSteps, stepCells } = require('../src/modes/mining/mine-geometry')

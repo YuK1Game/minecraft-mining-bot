@@ -71,14 +71,20 @@ function enclosedSection (ctx, branch, cells) {
 async function workAtNight (ctx, { danger = false } = {}) {
   const note = ctx.shared?.mineNightHold, dark = note && night(ctx)
   const branch = ctx.memory?.early?.mine?.branch
-  if (!dark || note.round !== Math.floor(dark.clock.time / 24000) || ctx.memory?.stage !== 'early' ||
+  const { stage, recovery, lootRecovery } = ctx.memory ?? {}
+  // A reserve being replenished after a Nether loss uses the same
+  // commissioned iron level. Leave an unfinished recovery untouched.
+  const refit = stage === 'nether' && recovery?.rearm && recovery.lootChecked && recovery.gather?.name &&
+    branch?.request?.resource === 'raw_iron' && branch.request.requester === stage
+  if (!dark || note.round !== Math.floor(dark.clock.time / 24000) || !(refit || (stage === 'early' && !recovery)) ||
       !branch?.plan || branch.retiring || branch.vein || branch.capacityDestination || branch.homeCapacityPending ||
-      ctx.memory.recovery || ctx.memory.lootRecovery || !ctx.minePorts || !live(ctx) ||
+      lootRecovery || !ctx.minePorts || !live(ctx) ||
       !(ctx.runtime.raw()?.health >= 14) || !insideMine(ctx, branch)) return null
   const feet = ctx.getFeet(), bag = inventory(ctx), plan = branch.plan
   const layer = plan.layers.find(row => Math.min(Math.abs(row.y - feet.y), Math.abs(row.y - 0.5 - feet.y)) < 0.12)
   if (!layer || !branch.shaft.landings?.[layer.id] || !branch.lobbyReady?.[layer.id] ||
       Math.floor(feet.x) === plan.shaft.ladder.x && Math.floor(feet.z) === plan.shaft.ladder.z) return null
+  if (refit && (layer.id !== branch.request.layer || !bag?.items.some(i => i.count > 0 && /_sword$/.test(i.name)))) return null
   if (danger) {
     if (ctx.runtime.combatOwns?.() || !ctx.runtime.hostiles || branch.segmentTask) return null
     const stands = require('./mine-route').layerStands(ctx, plan, layer.id)
