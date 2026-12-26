@@ -260,9 +260,17 @@ function stashableStacks (ctx, inventory, { goalKey = null } = {}) {
   }
   // A nearly broken bow in the first slot must not send the longer-lived
   // one to storage. Unknown wear is never treated as a fresh bow.
-  const bowLife = item => item.durabilityKnown === true && Number.isSafeInteger(item.durabilityRemaining) ? item.durabilityRemaining : -1
   const bows = rows.filter(item => item.name === 'minecraft:bow')
-    .sort((a, b) => bowLife(b) - bowLife(a) || a.slot - b.slot)
+  if (bows.length > remaining.bow) {
+    const life = new Map()
+    for (const item of bows) {
+      const wear = item.durabilityKnown === true && Number.isSafeInteger(item.durabilityRemaining)
+        ? item.durabilityRemaining
+        : require('./stronghold/bow-reserve').uses(item, ctx.runtime?.dragonItems?.rawItem?.(item.slot), ctx.runtime)
+      life.set(item.slot, wear ?? -1)
+    }
+    bows.sort((a, b) => life.get(b.slot) - life.get(a.slot) || a.slot - b.slot)
+  }
   for (const bow of bows.slice(0, remaining.bow)) protectedSlots.add(bow.slot)
   remaining.bow = 0
   if (planksTotal < 16) remaining.log = Math.max(remaining.log ?? 0, 8)

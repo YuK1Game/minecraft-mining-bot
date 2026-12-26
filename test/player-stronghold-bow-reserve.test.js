@@ -12,6 +12,19 @@ const runtime = { raw: () => ({ version: '1.26.70' }), dragonItems: {
   name: id => id === 123 ? 'minecraft:bow' : null, rawItem: slot => raw(slot, 359)
 } }
 
+test('Nether supply storage ranks the actual received bow stacks when the item list omits wear', () => {
+  const { stashableStacks } = require('../src/modes/dragon-pack-stash')
+  const durability = [20, 163, 100]
+  const inventory = { known: true, items: durability.map((_, i) => bow(i)) }
+  const ctx = { memory: { stage: 'nether' }, shared: {}, runtime: {
+    ...runtime, dragonItems: { ...runtime.dragonItems, rawItem: slot => raw(slot, 384 - durability[slot]) }
+  } }
+  const stored = () => stashableStacks(ctx, inventory).map(item => item.slot).sort()
+  assert.deepEqual(stored(), [0, 2])
+  inventory.items[1].stackId += 40
+  assert.deepEqual(stored(), [0, 1], 'the previous stack in slot 1 no longer proves its durability')
+})
+
 test('a single bow with 25 uses left asks for a spare, with room and an exact stack match', () => {
   const ctx = { runtime, shared: {} }
   assert.equal(uses(bow(5), raw(5, 359), runtime), 25)
