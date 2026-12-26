@@ -202,6 +202,32 @@ test('a lit bend can illuminate the dark path without walking there or crediting
   }
 })
 
+test('a passing miner checks support and line of sight after equipping, before spending a torch', async () => {
+  const origin = { x: 14, y: 64, z: -20, blueprint: 'waterguard-storage-rooftop', rotation: 0, constructionStage: 'starter' }
+  for (const open of [true, false]) {
+    const ctx = bot({ house: origin, feet: { x: 24.5, y: 65, z: -19.5 }, items: [{ name: 'minecraft:torch', slot: 18, count: 18 }] })
+    ctx.shared.expeditionStarterOnly = true
+    ctx.memory = { early: { waterguard: { origin, adopted: true, operational: true, starter: { ready: true } },
+      mine: { branch: { request: { resource: 'diamond' }, plan: { shaft: {
+        approach: { x: 20.5, y: 65, z: -29.5 }, topLanding: { x: 21.5, y: 65, z: -31.5 }, columns: [], bottomY: -55, topY: 65
+      } } } } } }
+    const checked = [], attempts = []
+    const place = ctx.operations.interactions.placeBlock
+    ctx.operations.inventory.equip = async () => { ctx.inventory.items[0].slot = 3 }
+    ctx.operations.interactions.previewPlace = ({ position, slot, face }) => {
+      checked.push([position.x, position.y, position.z].join(','))
+      return { ready: open && checked.length === 2 && slot === 3 && face === 1, expectedBlock: 'minecraft:torch' }
+    }
+    ctx.operations.interactions.placeBlock = async p => { attempts.push(p.position); return place(p) }
+    ctx.hands.approach = async () => assert.fail('stay on the current path')
+    await lightSurface(ctx, ctx.memory, { now: () => 100000, onRoute: true })
+    assert.ok(new Set(checked).size >= 2)
+    assert.equal(attempts.length, open ? 1 : 0)
+    assert.equal(ctx.inventory.items[0].count, open ? 17 : 18)
+    if (open) assert.deepEqual(Object.keys(ctx.placed), [checked[1]])
+  }
+})
+
 test('surface lighting requires the received torch and a known inventory decrease', async () => {
   const { createTorchPorts } = require('../src/modes/player-torch-ports')
   for (const receipt of ['blockOnly', 'inventoryOnly', 'uncertain', 'both']) {

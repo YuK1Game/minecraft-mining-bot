@@ -147,14 +147,31 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now, onRoute
   const usable = cell => (state.rested.get(key(cell)) ?? 0) > now() || !walkable(cell) || cell.x === Math.floor(at.x) && cell.z === Math.floor(at.z)
   const along = plot && passing && pathToMine(shared, record, plot)
   const route = along ? survey.dark.filter(along) : survey.dark
-  let spot = passing ? chooseTorchCell(route, at, { walk: REACH, rested: usable })
-    : chooseTorchCell(survey.dark, at, { walk: WALK_M, rested: usable }) ?? chooseTorchCell(survey.dark, at, { walk: FAR_WALK_M, rested: cell => (state.rested.get(key(cell)) ?? 0) > now() })
   // A lit bend in the path can still reach dark ground around the
   // entrance. Project a single nearby source through received terrain
   // before spending it. Only a placement receipt updates the survey.
-  if (!spot && along && route.length) {
-    const edge = chooseTorchCell(route, at, { walk: REACH, rested: usable, range: 13, spots: survey.cells.filter(along) })
-    if (edge && survey.box.wouldLight(edge, route, 14)) spot = edge
+  const rejected = new Set()
+  const nearby = () => {
+    const rested = cell => rejected.has(cell) || usable(cell)
+    const direct = chooseTorchCell(route, at, { walk: REACH, rested })
+    if (direct || !along || !route.length) return direct
+    const edge = chooseTorchCell(route, at, { walk: REACH, rested, range: 13, spots: survey.cells.filter(along) })
+    return edge && survey.box.wouldLight(edge, route, 14) ? edge : null
+  }
+  let spot = passing ? nearby()
+    : chooseTorchCell(survey.dark, at, { walk: WALK_M, rested: usable }) ?? chooseTorchCell(survey.dark, at, { walk: FAR_WALK_M, rested: cell => (state.rested.get(key(cell)) ?? 0) > now() })
+  const torches = createTorchPorts({ operations: ctx.operations, getBlock: ctx.getBlock, getInventory: () => ctx.runtime.inventory(), disposed: ctx.cancelled })
+  if (passing && spot && ctx.operations.interactions?.previewPlace) {
+    const slot = await torches.torchSlot()
+    if (slot == null || ctx.cancelled() || shared.inventoryUncertain) return null
+    // A path can bend past a lower step whose top face is hidden. Use
+    // the actual placement preview, not just the distance to its centre.
+    while (spot) {
+      const plan = ctx.operations.interactions.previewPlace({ position: spot, slot, face: 1 })
+      if (plan?.ready && plan.expectedBlock === TORCH) break
+      rejected.add(spot)
+      spot = rejected.size < 8 ? nearby() : null
+    }
   }
   if (!spot) return passing ? rest(5000) : patrol(ctx, state, near, at, now, rest)
 
@@ -169,7 +186,7 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now, onRoute
   // The Bot's own cell cannot take a block.
   const f = ctx.getFeet() ?? at
   if (Math.floor(f.x) === spot.x && Math.floor(f.z) === spot.z && Math.abs(f.y - spot.y) < 1.8) return miss('湧き潰しの松明を置く場所に立っています。', 30000)
-  const placed = await createTorchPorts({ operations: ctx.operations, getBlock: ctx.getBlock, getInventory: () => ctx.runtime.inventory(), disposed: ctx.cancelled }).place(spot)
+  const placed = await torches.place(spot)
   if (!placed) return miss(`(${spot.x}, ${spot.y}, ${spot.z}) に湧き潰しの松明を置けませんでした。`)
   state.misses = 0
   state.placed++
