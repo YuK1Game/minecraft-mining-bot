@@ -1192,6 +1192,13 @@ function createDragonSupplies (ctx) {
       kitCommit.release(ctx.shared)
       ctx.log?.(`プレイヤーモード: ゲートへ向かう途中で食料が ${held('food')} 個（${NETHER_FOOD_MIN} 個未満）になったため、ネザー用の装備をそろえ直します`)
     }
+    const probe = kind === 'nether' && require('./nether/probe-kit').probeKit(ctx)
+    if (probe) {
+      if (!probe.ready) return { ...await acquire('food', probe.meals, { forageHere: true }), done: false }
+      const reason = '初回の偵察装備を確認しました。ネザー側の足場と退路を確保して一度戻ります。'
+      saidOnce(reason)
+      return done(reason)
+    }
     for (const [name, need] of kit) {
       const equipped = tiered ? countOrBetter(name, worn()) : count(name, worn()), carried = tiered ? countOrBetter(name, rows()) : held(name)
       if (equipped + carried >= need || noBoots && name === 'golden_boots') continue
