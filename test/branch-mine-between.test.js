@@ -165,6 +165,68 @@ test('a second diamond kit resumes a surveyed branch in an existing room before 
   assert.deepEqual(saved, { ...before, request: { ...before.request, layer: earlier.id } })
 })
 
+test('a newly received seam can bring an old tail forward without altering history or opening a floor', async () => {
+  const { addBetween } = require('../src/modes/mining/mine-between')
+  const { stepCells, key } = require('../src/modes/mining/mine-geometry')
+  const f = fixture(), plan = (await planMineExtension(f.options)).plan
+  const layer = plan.layers.at(-1), id = layer.id
+  const steps = mineSteps(plan, { layer: id })
+  const cursor = steps.findIndex(s => s.id === layer.lastDiamondStep) + 1
+  const target = steps.find((s, i) => i > cursor + 6 && s.kind === 'branch' && s.offset === 3 && !plan.closed?.includes(s.id))
+  const p = stepCells(plan, target).floor[0].position
+  const progress = { ...createMineState(plan, { layer: id }), cursor, confirmedSteps: cursor, status: 'building' }
+  const branch = { plan, request: { layer: id, resource: 'diamond', targetHeld: 4, requester: 'early' }, progress: { [id]: progress },
+    shaft: { depth: -55, landings: { [id]: true } }, lobbyReady: { [id]: true } }
+  let known = false, saved = null, durable = false
+  const ctx = { shared: { expeditionStarterOnly: true }, memory: { stage: 'early', early: { mine: { branch } } },
+    getFeet: () => plan.shaft.landings.find(l => l.layer === id).stand,
+    getBlock: (x, y, z) => key({ x, y, z }) === key(p) ? { known, name: 'minecraft:deepslate_diamond_ore', boundingBox: 'block' } : f.world.getBlock(x, y, z),
+    runtime: { raw: f.getState, inventory: () => ({ known: true, items: [] }) },
+    cancelled: () => false, saveMine: async () => { if (durable) saved = structuredClone(branch); return durable } }
+  const run = () => addBetween(ctx, branch, steps, progress)
+  assert.equal(await run(), null, 'unknown block cannot schedule a route')
+  known = true
+  progress.blocked.push({ fromCursor: cursor + 3, toCursor: cursor + 5 })
+  assert.equal(await run(), null, 'do not move any future closure')
+  progress.blocked.pop()
+  assert.equal((await run())?.code, 'MINE_CHECKPOINT')
+  assert.equal(branch.plan, plan)
+  assert.equal(branch.progress[id], progress)
+  durable = true
+  const out = await run()
+  assert.equal(out?.code, 'MINE_DIAMOND_APPROACH_SAVED')
+  assert.notEqual(out.serverConfirmed, true)
+  const updated = mineSteps(saved.plan, { layer: id })
+  assert.deepEqual(updated.slice(0, cursor + 1), steps.slice(0, cursor + 1))
+  assert.deepEqual(updated.map(s => s.id).sort(), steps.map(s => s.id).sort())
+  assert.ok(updated.findIndex(s => s.id === target.id) < steps.indexOf(target))
+  assert.equal(saved.plan.layers.at(-1).lastDiamondStep, target.id)
+  assert.equal(saved.plan.layers.length, plan.layers.length)
+  assert.deepEqual(saved.progress[id].receipts, progress.receipts)
+  assert.equal(saved.progress[id].confirmedSteps, cursor)
+  require('../src/modes/mining/mine-state').resumeMineState(saved.progress[id], { plan: saved.plan, scope: plan.scope })
+
+  // The ore can also be received under another completed landing, with
+  // no unworked approach left on the floor of the active order.
+  branch.plan = plan
+  branch.progress[id] = progress
+  branch.progress.lower = createMineState(plan, { layer: 'lower' })
+  branch.progress.lower.cursor = branch.progress.lower.stepCount
+  branch.shaft.landings.lower = branch.lobbyReady.lower = true
+  branch.request.layer = 'lower'
+  ctx.getFeet = () => plan.shaft.landings.find(s => s.layer === 'lower').stand
+  const more = () => addBetween(ctx, branch, mineSteps(plan, { layer: 'lower' }), branch.progress.lower)
+  durable = false
+  assert.equal((await more())?.code, 'MINE_CHECKPOINT')
+  assert.equal(branch.request.layer, 'lower')
+  assert.equal(branch.plan, plan)
+  durable = true
+  assert.equal((await more())?.code, 'MINE_DIAMOND_APPROACH_SAVED')
+  assert.equal(saved.request.layer, id)
+  assert.deepEqual(saved.progress.lower, branch.progress.lower)
+  assert.deepEqual(saved.progress[id].receipts, progress.receipts)
+})
+
 test('a corrected stop on the requested rung confirms the actual offset before opening a landing', async t => {
   const w = require('./helpers/branch-mine-world').createMineWorld(t)
   const { ensureShaft } = require('../src/modes/mining/mine-shaft')

@@ -92,7 +92,7 @@ async function addBetween (ctx, branch, steps, progress) {
   const before = scope(ctx), mine = ctx.memory.early.mine
   const key = JSON.stringify([before, plan.id, plan.revision, level.id, progress.cursor === steps.length])
   const checked = ctx.shared.mineBetweenChecked
-  if (checked?.key === key && (checked.attempts >= 3 || progress.confirmedSteps - checked.confirmed < 5)) return null
+  if (checked?.key === key && progress.confirmedSteps - checked.confirmed < 5) return null
   if (!live(ctx, before) || count(ctx, 'diamond') >= request.targetHeld || mine.branch !== branch) return null
   const resume = unfinishedSeam(branch)
   if (resume) {
@@ -105,7 +105,24 @@ async function addBetween (ctx, branch, steps, progress) {
     ctx.log?.('採掘場: ' + detail)
     return results.partial('MINE_DIAMOND_LEVEL_RESUMED', { detail })
   }
-  if (plan.layers.length >= MAX_LAYERS) return null
+  // Newly received cuts can be just under another room on the same
+  // shaft. Start here, then check the nearest established levels.
+  const rooms = plan.layers.filter(l => branch.lobbyReady[l.id] && shaft.landings[l.id] && supportsResource(l, 'diamond'))
+    .sort((a, b) => Math.abs(a.y - level.y) - Math.abs(b.y - level.y))
+  for (const room of rooms) {
+    const state = branch.progress[room.id]
+    if (!state || state.cursor >= state.stepCount) continue
+    const route = room === level ? steps : mineSteps(plan, { layer: room.id })
+    const visible = await require('./mine-visible-seam').followVisibleSeam(ctx, branch, room, route, state)
+    if (visible) return visible
+    if (!live(ctx, before) || mine.branch !== branch || branch.plan !== plan || branch.request !== request) return stopped()
+  }
+  // Bound new landing surveys independently of the much cheaper look
+  // at received ore on existing levels as the view moves.
+  if (plan.layers.length >= MAX_LAYERS || (checked?.key === key && checked.attempts >= 3)) {
+    ctx.shared.mineBetweenChecked = { key, confirmed: progress.confirmedSteps, attempts: 3 }
+    return null
+  }
   const world = ctx.runtime.host?.()?.world
   if (!world) return null
   ctx.activity?.('既設のはしごから届く高さでダイヤの鉱脈と足場を調べています。')

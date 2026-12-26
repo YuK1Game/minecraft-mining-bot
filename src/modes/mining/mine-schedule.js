@@ -74,7 +74,12 @@ function progressiveLayer (plan, layer, steps) {
   }
   // An incomplete input must never silently drop work or reinterpret a cursor.
   const spec = plan.layers?.find(row => row.id === layer)
-  return ordered.length === steps.length ? oreApproaches(prioritizeBranches(ordered, spec?.branchPriority), spec?.oreRoute) : steps
+  if (ordered.length !== steps.length) return steps
+  let schedule = oreApproaches(prioritizeBranches(ordered, spec?.branchPriority), spec?.oreRoute)
+  // Apply later observations in order. Each pass preserves the exact
+  // prefix committed by the previous one, including the active step.
+  for (const route of spec?.oreRoute?.followUps ?? []) schedule = oreApproaches(schedule, route)
+  return schedule
 }
 
 function scheduleSteps (plan, layer, steps) {
