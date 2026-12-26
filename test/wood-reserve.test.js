@@ -54,6 +54,20 @@ test('with little wood the next tree in view is begun, nearest first, up to thre
   assert.equal(s.lines.length, MORE_TREES)
 })
 
+test('an optional top-up picks a small trunk instead of starting a whole connected grove', () => {
+  const trunks = [{ x: 2, z: 1, height: 19 }, { x: 3, z: 1, height: 18 }]
+  const bag = [{ name: full('oak_log'), count: 3 }]
+  const s = scene({ trunks: [...trunks, { x: 8, z: 0, height: 5 }], bag })
+  s.ctx.shared.expeditionStarterOnly = true
+  assert.equal(another(s.ctx, { gather: s.gather }), true)
+  assert.equal(s.ctx.shared.playerTree.logs.length, 5)
+  assert.deepEqual(s.ctx.shared.playerTree.logs[0], { x: 8, y: 65, z: 0 })
+  const large = scene({ trunks, bag })
+  large.ctx.shared.expeditionStarterOnly = true
+  assert.equal(another(large.ctx, { gather: large.gather }), false)
+  assert.equal(large.ctx.shared.playerTree, undefined)
+})
+
 test('an optional reserve tree stays on the current hillside instead of following a trunk into a ravine', () => {
   const s = scene({ trunks: [{ x: 2, z: 1, hang: -11 }, { x: 8, z: 0 }] })
   assert.equal(another(s.ctx, { gather: s.gather }), true)

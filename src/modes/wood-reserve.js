@@ -57,11 +57,16 @@ function another (ctx, { now = Date.now, gather = require('./dragon-supply-gathe
   const skip = gather.unavailable(ctx)
   const seen = new Set()
   for (const cell of gather.inView(ctx, 'log')) {
+    if (seen.has(`${cell.x},${cell.y},${cell.z}`)) continue
     const logs = trees.treeAt(ctx.getBlock, cell, skip)
     if (!logs || logs.length < 2) continue
     const foot = logs[0], id = `${foot.x},${foot.y},${foot.z}`
     if (seen.has(id)) continue
-    seen.add(id)
+    for (const p of logs) seen.add(`${p.x},${p.y},${p.z}`)
+    // This is optional stock, not the tree required by the recipe. A
+    // connected crown can mean finishing several dozen logs on a high
+    // scaffold just to top up a handful of planks. Leave it unstarted.
+    if (shared.expeditionStarterOnly && have > 0 && logs.length > Math.max(RESERVE, 2 * (RESERVE - have))) continue
     // A tree: its lowest log on the ground, near enough to walk to from here.
     const ground = ctx.getBlock(foot.x, foot.y - 1, foot.z)
     if (ground?.known !== true || ground.boundingBox !== 'block' || LOG.test(ground.name ?? '')) continue
