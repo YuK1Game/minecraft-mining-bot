@@ -119,14 +119,17 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
   // remaining module still requires it, loading fails and the current runtime
   // stays; if the name comes back, its directory event starts a reload and
   // dependency discovery watches it again.
+  function forgetMissingFile (file) {
+    watched.delete(keyOf(file)); forgotten.add(keyOf(file))
+    delete require.cache[file]
+    for (const parent of Object.values(require.cache)) parent.children = parent.children.filter(child => keyOf(child.filename) !== keyOf(file))
+  }
   function forgetMissingFiles () {
     for (let index = files.length - 1; index >= 0; index--) {
       const file = files[index]
       if (file === entry || fs.existsSync(file)) continue
       files.splice(index, 1)
-      watched.delete(keyOf(file)); forgotten.add(keyOf(file))
-      delete require.cache[file]
-      for (const parent of Object.values(require.cache)) parent.children = parent.children.filter(child => keyOf(child.filename) !== keyOf(file))
+      forgetMissingFile(file)
     }
   }
   // A behaviour module first required after the last reload (inside a function
@@ -211,8 +214,9 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
       const relative = path.relative(sourceRoot, filename)
       if (relative.startsWith(`..${path.sep}`) || relative === '..' || path.isAbsolute(relative)) return
       if (filename.split(/[\\/]+/).some(part => FORBIDDEN_DIRECTORIES.has(part.toLowerCase()))) return
-      if (/\.(?:js|cjs)$/i.test(filename) && !STABLE_FILES.test(path.basename(filename))) {
-        if (registerFile(filename, backup)) added++
+      if (!watched.has(keyOf(filename)) && /\.(?:js|cjs)$/i.test(filename) && !STABLE_FILES.test(path.basename(filename))) {
+        if (!backup && !fs.existsSync(filename)) forgetMissingFile(filename)
+        else if (registerFile(filename, backup)) added++
       }
       // Stable modules keep their own exports/cache, but may reference behavior
       // helpers under src that need to be discovered independently.
@@ -269,6 +273,11 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
         forgetMissingFiles()
         adoptLazyFiles()
         if(maySkip() && sourcesUnchanged())return skipWatchReload(reason)
+        // Late requires can join the live graph without a directory event.
+        // Include them in the rollback snapshot and eviction before detaching
+        // the entry. Otherwise the next runtime can reuse stale exports and
+        // the first read notification after the swap forces another reload.
+        if (previous && !backup) discoverDependencies(null)
         validateSyntax()
         status.phase = 'loading'
         backup ??= captureCache()

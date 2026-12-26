@@ -138,6 +138,47 @@ test('an event without a save on a lazily required module does not load the beha
   assert.equal(manager.current.late(), 2)
 })
 
+test('a lazy dependency used before the next swap cannot trigger a second swap just from a read', async t => {
+  const { setTimeout: delay } = require('node:timers/promises')
+  const { manager, write, touch } = lazyWorld(t, 'minecraftbot-hotreload-between-')
+  await manager.loadInitial()
+  assert.equal(manager.current.late(), 1)
+  // No notice of the initial read. A separate, intentional reload happens first.
+  await manager.reload({ reason: 'deploy' })
+  manager.watch()
+  const running = manager.current
+  assert.equal(running.late(), 1)
+  touch()
+  for (let i = 0; i < 100 && !manager.snapshot().lastIgnored && manager.current === running; i++) await delay(20)
+  assert.equal(manager.snapshot().generation, 2)
+  assert.equal(manager.current, running)
+  assert.equal(manager.snapshot().lastIgnored?.reason, 'source_unchanged')
+  write('late.js', 'exports.value = 3\n')
+  for (let i = 0; i < 100 && manager.snapshot().generation < 3; i++) await delay(20)
+  assert.equal(manager.current.late(), 3)
+})
+
+test('a module first used between swaps never returns a stale value when it was edited before the next swap', async t => {
+  const { manager, write } = lazyWorld(t, 'minecraftbot-hotreload-between-save-')
+  await manager.loadInitial()
+  assert.equal(manager.current.late(), 1)
+  write('late.js', 'exports.value = 4\n')
+  await manager.reload({ reason: 'deploy' })
+  assert.equal(manager.current.late(), 4)
+})
+
+test('a late dependency removed between swaps cannot survive in cache or prevent its replacement', async t => {
+  const { manager, late, write, names } = lazyWorld(t, 'minecraftbot-hotreload-between-missing-')
+  await manager.loadInitial()
+  assert.equal(manager.current.late(), 1)
+  fs.unlinkSync(late)
+  write('runtime.js', 'exports.createRuntime = () => ({ value: 5, dispose () {} })\n')
+  await manager.reload({ reason: 'replacement' })
+  assert.equal(manager.current.value, 5)
+  assert.deepEqual(names(), ['runtime.js'])
+  assert.equal(require.cache[late], undefined)
+})
+
 test('a lazily required module written after the last load is not taken as the running source', async t => {
   const { setTimeout: delay } = require('node:timers/promises')
   const { manager, write, names, touch } = lazyWorld(t, 'minecraftbot-hotreload-touch-late-')
