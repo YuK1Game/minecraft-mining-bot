@@ -23,7 +23,7 @@ const { uncoverStone, walkStoneStand, hasStoneStand, stoneStands, canCollectBrok
 const { stoneFloor } = require('./stone-depth')
 const STONE_HEIGHTS = [0, 1, 2, -1], STONE_LOOK = 48
 const { mobRest } = require('./supply-mob-rest')
-const { collectObsidian, belowLavaSuppressed } = require('./dragon-obsidian')
+const { collectObsidian, coolingSurvey, belowLavaSuppressed } = require('./dragon-obsidian')
 const { classifyObsidian, isFluid, isLava, standClearOfLava } = require('../actions/obsidian-mining-safety')
 
 // No received lava on, under or around a stand (unknown cells allowed): ordinary gathering walks over ground that is
@@ -147,7 +147,8 @@ function rememberLava (ctx, found) {
   for (let i = list.length - 1; i >= 0; i--) {
     if (nearDeath(list[i])) { list.splice(i, 1); continue }
     const b = ctx.getBlock(list[i].x, list[i].y, list[i].z)
-    if (b?.known === true && !lake(b)) list.splice(i, 1)
+    const above = ctx.getBlock(list[i].x, list[i].y + 1, list[i].z)
+    if ((b?.known === true && !lake(b)) || (above?.known === true && above.boundingBox === 'block')) list.splice(i, 1)
   }
   return list
 }
@@ -418,9 +419,10 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
   }
   const oreSearch = Object.hasOwn(DEPTH, name) && ctx.runtime.raw().dimension === 'overworld'
   if (name === 'obsidian' && ctx.memory.early?.mine?.pond && await coolLava(ctx, [])) return
+  const cooling = name === 'obsidian' && oreSearch ? coolingSurvey(ctx) : null
   if (name === 'obsidian' && ctx.runtime.raw().dimension === 'overworld') {
     const rested = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now, getBlock: ctx.getBlock })
-    if (await collectObsidian(ctx, { rested, skip: unavailable(ctx) })) return
+    if (await collectObsidian(ctx, { rested, skip: unavailable(ctx), cooling })) return
   } else if (re) {
     // A block that was tried and not taken rests (supply-cell-rest.js): the next nearest ones get their turn.
     const rested = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now, getBlock: ctx.getBlock })
@@ -567,10 +569,9 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
     // Lava received beyond the near look is cooled before more of the mine is dug: down at its level the branches were
     // dug past a recorded lava pool 26 blocks off (live 2026-12-05 18:13-18:19 JST, lava (15372,-55,11632)).
     if (name === 'obsidian') {
-      const near = findCells(ctx, lake)
-      const found = near.length ? near : findCells(ctx, lake, 32, 6)
+      const found = cooling.sources()
       const seen = rememberLava(ctx, found)
-      if (await coolLava(ctx, found)) return
+      if (await coolLava(ctx, found, cooling.safe)) return
       // The bucket is filled before the trip down to lava, not after a basin is chosen there: the Bot went down with an
       // empty bucket and the climbs and trips between the lava and the surface took the time (live 2026-12-06
       // 02:12-02:34 JST). Five tries in ten minutes, then the trip goes on without it.
@@ -604,7 +605,7 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
         deathSites.some(d => Math.hypot(d.x - p.x, d.z - p.z) <= 32 && Math.abs(d.y - p.y) <= 16) ||
         belowLavaSuppressed(ctx, p)
       const far = !found.length && feet && seen
-        .filter(p => Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) > 24 && !underWater(p) && !lavaAvoided(p))
+        .filter(p => Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) > 24 && !underWater(p) && !lavaAvoided(p) && cooling.safe(p))
         .sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z))[0]
       if (far && feet.y < 0 && far.y < 0 && await searchMine(ctx, name, { toward: far })) return
       if (far && typeof ctx.travelTo === 'function') {

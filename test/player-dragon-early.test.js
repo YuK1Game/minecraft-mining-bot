@@ -491,6 +491,9 @@ test('lava seen while obsidian is wanted is remembered, once per place, and forg
   assert.deepEqual(rememberLava(ctx, [{ x: 10, y: -55, z: 4 }, { x: 11, y: -55, z: 4 }, { x: 40, y: -40, z: 4 }]), [{ x: 10, y: -55, z: 4 }, { x: 40, y: -40, z: 4 }])
   blocks.set('10,-55,4', { known: true, name: 'minecraft:obsidian' })
   assert.deepEqual(rememberLava(ctx, []), [{ x: 40, y: -40, z: 4 }])
+  blocks.set('40,-40,4', { known: true, name: 'minecraft:lava', properties: { liquid_depth: 0 } })
+  blocks.set('40,-39,4', { known: true, name: 'minecraft:deepslate', boundingBox: 'block' })
+  assert.deepEqual(rememberLava(ctx, []), [], 'a source covered by rock no longer attracts a cooling trip')
 })
 
 test('a place the obsidian search gave up on twice is left by a 64 m trip', async () => {

@@ -177,7 +177,7 @@ async function searchMine (ctx, name, { toward = null } = {}) {
 // Prefer mining existing obsidian. A lava source in a natural basin can also
 // be cooled from the upper face of a stone bank, without stepping into fluid.
 // Remember our placed source so it can be picked back up before mining.
-async function coolLava (ctx, sources) {
+async function coolLava (ctx, sources, safe = () => true) {
   const checkpoint = ctx.memory.early.mine ??= {}
   let pond = checkpoint.pond
   // A pour at the feet chosen before that shape was taken out is dropped (see the search below).
@@ -189,7 +189,7 @@ async function coolLava (ctx, sources) {
   // it and the mine's branches were dug east and west past it, out of the 12-block look for lava (live 2026-12-05
   // 18:13-18:19 JST, feet y -50 by z 11606, lava (15372,-55,11632)).
   const hint = checkpoint.lavaHint, feetNow = ctx.getFeet?.()
-  if (!pond && hint && feetNow && Math.abs(Math.floor(feetNow.y) - hint.stand.y) <= 8 && Math.hypot(feetNow.x - hint.stand.x, feetNow.z - hint.stand.z) <= 64) {
+  if (!pond && hint && feetNow && safe(hint.lava) && safe(hint.stand) && Math.abs(Math.floor(feetNow.y) - hint.stand.y) <= 8 && Math.hypot(feetNow.x - hint.stand.x, feetNow.z - hint.stand.z) <= 64) {
     delete checkpoint.lavaHint
     if (lake(get(hint.lava)) && air(get(hint.water))) {
       pond = checkpoint.pond = { ...hint, waits: 0 }
@@ -217,6 +217,7 @@ async function coolLava (ctx, sources) {
     // dead in five seconds (live 2026-12-06 03:23:54-03:24:04 JST, stand (15421,-54,11499), lava (15420,-55,11499)).
     let best = null, bestTier = Infinity, bestScore = Infinity
     for (const lava of allSources) {
+      if (!safe(lava)) continue
       if (!lake(get(lava)) || origin && distance(origin, lava) < 20 || !air(get({ ...lava, y: lava.y + 1 }))) continue
       if (deathSites.some(d => Math.hypot(d.x - lava.x, d.z - lava.z) <= 24 && Math.abs(d.y - lava.y) <= 12)) continue
       const belowLava = get({ x: lava.x, y: lava.y - 1, z: lava.z })
@@ -233,6 +234,7 @@ async function coolLava (ctx, sources) {
         const stand = { x: lava.x + 2 * dx, y: lava.y + 2, z: lava.z + 2 * dz }
         const water = { ...bank, y: bank.y + 1 }
         const win = { ...bank, y: bank.y + 2 }
+        if (!safe(stand) || !safe(bank)) continue
         if (bad.some(p => p.stand ? same(p.stand, stand) : distance(p, lava) <= 4)) continue
         if (!safeBank(get(bank)) || !air(get(water))) continue
         if (!safeBank(get({ ...stand, y: stand.y - 1 })) || !standClearOfLava(ctx.getBlock, stand)) continue

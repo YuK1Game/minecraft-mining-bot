@@ -4,7 +4,7 @@ const { standable } = require('./house/house-steps')
 const { workingPickTier } = require('./dragon-supply-kit')
 const { digTool } = require('./dig-tool')
 const { createBuildWalk } = require('./player-build-walk')
-const { stepTowardWall } = require('./dragon-early-quarry')
+const { stepTowardWall, lake } = require('./dragon-early-quarry')
 const { classifyObsidian, standClearOfLava, findObsidianStands, isFluid } = require('../actions/obsidian-mining-safety')
 
 const NEAR_RADIUS = 12, NEAR_HEIGHT = 5
@@ -83,7 +83,37 @@ function makeTarget (cell, block) {
   }
 }
 
-async function scanObsidianRing (ctx, { rested, skip }, radius, height, yieldEvery = false) {
+// Use the same received blocks for both parts of the search. A buried
+// lava pocket cannot be cooled from above and must not mask a farther
+// open shore. Avoid planning a fresh worksite near a shrieker or Warden.
+function coolingSurvey (ctx) {
+  const exposed = new Map(), danger = new Map(), origin = ctx.getFeet?.()
+  const hostiles = ctx.runtime?.hostiles?.() ?? []
+  for (const a of hostiles) {
+    if (a.alive !== false && a.entityType === 'minecraft:warden' && a.position && a.positionKnown !== false) {
+      danger.set('warden:' + a.runtimeId, { ...a.position, radius: 32 })
+    }
+  }
+  const safe = p => {
+    for (const site of danger.values()) if (Math.hypot(site.x - p.x, site.y - p.y, site.z - p.z) < site.radius) return false
+    return true
+  }
+  const visit = (b, x, y, z) => {
+    if (b.name === 'minecraft:sculk_shrieker') {
+      danger.set([x, y, z].join(), { x, y, z, radius: 16 })
+      return
+    }
+    if (!origin || !lake(b) || Math.abs(y + 2 - origin.y) > 8) return
+    const top = ctx.getBlock(x, y + 1, z)
+    if (top?.known === true && !top.extra?.length && /^minecraft:(?:air|cave_air|void_air)$/.test(top.name)) {
+      exposed.set([x, y, z].join(), { x, y, z })
+    }
+  }
+  const dist = p => Math.hypot(p.x - origin.x, p.z - origin.z, p.y - origin.y)
+  return { visit, safe, sources: () => [...exposed.values()].filter(safe).sort((a, b) => dist(a) - dist(b)) }
+}
+
+async function scanObsidianRing (ctx, { rested, skip, cooling }, radius, height, yieldEvery = false) {
   const feet = ctx.getFeet?.()
   if (!feet) return []
   const x0 = Math.floor(feet.x), y0 = Math.floor(feet.y), z0 = Math.floor(feet.z)
@@ -94,7 +124,11 @@ async function scanObsidianRing (ctx, { rested, skip }, radius, height, yieldEve
       for (let dy = -height; dy <= height; dy++) {
         const x = x0 + dx, y = y0 + dy, z = z0 + dz
         const block = ctx.getBlock(x, y, z)
-        if (block?.known !== true || block.name !== 'minecraft:obsidian') continue
+        if (block?.known !== true) continue
+        if (block.name !== 'minecraft:obsidian') {
+          if (cooling && (block.name === 'minecraft:lava' || block.name === 'minecraft:flowing_lava' || block.name === 'minecraft:sculk_shrieker')) cooling.visit(block, x, y, z)
+          continue
+        }
         const pos = { x, y, z }
         if (skip(block, pos) || rested.resting(pos)) continue
         const info = classifyObsidian(ctx.getBlock, pos)
@@ -107,7 +141,7 @@ async function scanObsidianRing (ctx, { rested, skip }, radius, height, yieldEve
     }
     if (yieldEvery) await new Promise(resolve => setImmediate(resolve))
   }
-  return out.sort((a, b) => a.info.tier - b.info.tier || a.distance - b.distance)
+  return out.filter(p => !cooling || cooling.safe(p)).sort((a, b) => a.info.tier - b.info.tier || a.distance - b.distance)
 }
 
 async function scanObsidian (ctx, opts) {
@@ -256,7 +290,7 @@ async function moveToSafeStand (ctx, target, stands, beforeDist) {
   return 'failed'
 }
 
-async function collectObsidian (ctx, { rested, skip }) {
+async function collectObsidian (ctx, { rested, skip, cooling }) {
   if (!await equipObsidianPick(ctx)) return false
   if (ctx.cancelled?.()) return true
   const sleep = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
@@ -270,7 +304,7 @@ async function collectObsidian (ctx, { rested, skip }) {
   for (const [radius, height, yieldEvery] of rings) {
     if (ctx.cancelled?.()) return true
     if (tried >= MAX_CANDIDATES) break
-    const candidates = await scanObsidianRing(ctx, { rested, skip }, radius, height, yieldEvery)
+    const candidates = await scanObsidianRing(ctx, { rested, skip, cooling }, radius, height, yieldEvery)
     for (const candidate of candidates) {
       if (ctx.cancelled?.()) return true
       const k = `${candidate.x},${candidate.y},${candidate.z}`
@@ -352,4 +386,4 @@ async function collectObsidian (ctx, { rested, skip }) {
   return false
 }
 
-module.exports = { collectObsidian, scanObsidian, belowLavaSuppressed, noteBelowLavaLoss, makeTarget }
+module.exports = { collectObsidian, scanObsidian, coolingSurvey, belowLavaSuppressed, noteBelowLavaLoss, makeTarget }

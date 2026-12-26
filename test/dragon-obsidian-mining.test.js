@@ -113,6 +113,24 @@ test('classifyObsidian rejects hazards above and portal frames, and orders solid
   assert.ok(sideLavaOnly.tier < belowLava.tier)
 })
 
+test('the obsidian scan finds exposed sources past a buried pocket, rejecting a nearby shrieker', async () => {
+  const lava = block('lava', 'empty', { liquid_depth: 0 })
+  const cells = new Map([
+    ['3,-55,3', lava], ['3,-54,3', block('stone')],
+    ['-6,-55,2', lava], ['-6,-55,5', block('sculk_shrieker')],
+    ['38,-55,3', lava], ['39,-55,3', block('flowing_lava', 'empty', { liquid_depth: 4 })]
+  ])
+  const { getBlock } = makeWorld(cells)
+  const { scanObsidian, coolingSurvey } = require('../src/modes/dragon-obsidian')
+  const ctx = { getBlock, getFeet: () => ({ x: 0.5, y: -54, z: 0.5 }) }
+  const cooling = coolingSurvey(ctx)
+  assert.deepEqual(await scanObsidian(ctx, { cooling, rested: { resting: () => false }, skip: () => false }), [])
+  assert.deepEqual(cooling.sources(), [{ x: 38, y: -55, z: 3 }])
+  const nearby = coolingSurvey({ ...ctx, runtime: { hostiles: () => [{ entityType: 'minecraft:warden', position: { x: 24, y: -37, z: 5 } }] } })
+  nearby.visit(lava, 38, -55, 3)
+  assert.deepEqual(nearby.sources(), [], 'the observed Warden also excludes work on the floor below it')
+})
+
 test('collectObsidian prioritizes solid-below obsidian, walks to safe elevated stand, and never steps into fluid-adjacent hole', async () => {
   const cells = new Map([
     // Closer obsidian (10,-55,10) has lava directly below (Tier 3).
