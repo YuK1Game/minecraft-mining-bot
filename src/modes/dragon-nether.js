@@ -64,6 +64,7 @@ async function cross (ctx, gate, to) {
 
 async function afterEntry (ctx, n, gate, dim) {
   const proof = ctx.memory.lastTransition
+  if (proof?.respawn === true) return null
   const key = proof && proof.to === dim && proof.connectionId === ctx.runtime.raw().connectionId ? [proof.connectionId, proof.sequence].join(':') : null
   if (!key || n.arrival?.key === key && n.arrival.cleared) return null
   if (!n.arrival || n.arrival.key !== key) n.arrival = { key }

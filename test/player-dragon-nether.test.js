@@ -25,6 +25,17 @@ function fixture (dimension = 'nether', cargo = {}) {
     supplies: { countPotion: () => 0, prepare: async () => ({ done: true }), remainingEffect: () => 0 }, hands: { walk: async () => true } }
 }
 
+test('respawning at a bed after a Nether death starts resupply without a portal exit or cooldown', async () => {
+  const ctx = fixture('overworld')
+  ctx.memory.lastTransition = { position: { x: 23.5, y: 97, z: -10.5 }, from: 'nether', to: 'overworld', connectionId: 'a', deathId: 1, sequence: 4, respawn: true }
+  ctx.memory.lastLife.deathId = 1
+  ctx.memory.nether.departure = { from: 'overworld', connectionId: 'a', deathId: 0, sequence: 2 }
+  ctx.getFeet = () => ({ x: 23.5, y: 96, z: -10.5 })
+  ctx.supplies.prepare = async () => ({ done: false, reason: 'supply' })
+  assert.equal((await stepNether(ctx)).reason, 'supply')
+  assert.equal(ctx.memory.nether.arrival, undefined)
+})
+
 test('portal plan builds ten obsidian with grounded access steps and an empty 2 by 3 opening', () => {
   const plan = framePlan(gate), occupied = new Set(plan.map(s => JSON.stringify(s.position)))
   const obs = plan.filter(p => p.item === 'minecraft:obsidian')

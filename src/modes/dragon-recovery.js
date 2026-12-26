@@ -19,10 +19,11 @@ const WALK_BACK_M = 160, TRIP_ARRIVES_M = 24, CLOSE_IN_MAX_DY = 24, MISS_MS = 20
 // tick); away from it they lie unaged, up to KEEP_MS. The kit of a death 130 m from the bed was given up at five
 // minutes while it still lay there (live 2026-12-05 22:00 JST: a diamond pickaxe, sword and armour by lava at y -55).
 const LOADED_M = 96, FIRST_MS = 30000, KEEP_MS = 60 * 60000
-function lootAge (loot, position, now = Date.now()) {
+function lootAge (loot, position, now = Date.now(), dimension = loot.dimension) {
   const last = loot.agedAt ?? loot.at
   const step = Math.max(0, now - last)
-  const loaded = now - loot.at <= FIRST_MS || !position || Math.hypot(position.x - loot.position.x, position.z - loot.position.z) <= LOADED_M
+  const loaded = now - loot.at <= FIRST_MS || dimension === loot.dimension &&
+    (!position || Math.hypot(position.x - loot.position.x, position.z - loot.position.z) <= LOADED_M)
   loot.aged = (loot.aged ?? Math.min(step, FIRST_MS)) + (loot.agedAt != null && loaded ? step : 0)
   loot.agedAt = now
   return now - loot.at > KEEP_MS ? Infinity : loot.aged
@@ -76,9 +77,10 @@ function keepInventoryEnabled (ctx, state, recovery = null) {
   return false
 }
 
-function isLavaDeath (ctx, info) {
+function isLavaDeath (ctx, info, dimension) {
   if (!info) return false
   if (HAZARD_CAUSE.test(info.cause ?? '')) return true
+  if (info.dimension && info.dimension !== dimension) return false
   const pos = info.position
   if (!pos || ![pos.x, pos.y, pos.z].every(Number.isFinite) || typeof ctx.getBlock !== 'function') return false
   const fx = Math.floor(pos.x), fy = Math.floor(pos.y - 1.62 + 0.001), fz = Math.floor(pos.z)
@@ -97,8 +99,8 @@ async function recoverLoot (ctx, record) {
   const s = ctx.runtime.raw()
   const abandon = () => { record.lootRecovery = null; return { done: true } }
   const bare = emptyHanded(ctx, s), fit = bare ? s.health > 0 : s.health >= 16
-  if (!loot || !loot.position || loot.repeated || !Number.isFinite(loot.at) || keepInventoryEnabled(ctx, s, record.recovery) || isLavaDeath(ctx, loot)) return abandon()
-  const age = lootAge(loot, s.position)
+  if (!loot || !loot.position || loot.repeated || !Number.isFinite(loot.at) || keepInventoryEnabled(ctx, s, record.recovery) || isLavaDeath(ctx, loot, s.dimension)) return abandon()
+  const age = lootAge(loot, s.position, Date.now(), s.dimension)
   if (age > 5 * 60000) return abandon()
   // A correction packet can be several chunks behind a successful walk.
   // A live drop next to the current route lets the pickup planner take
@@ -115,7 +117,7 @@ async function recoverLoot (ctx, record) {
   // drops still lie there: from the house's bed the pickup never started, and a diamond pickaxe, a diamond sword and a
   // diamond were left to vanish 100 m away (live 2026-11-29 08:35 JST, an enderman in the forest). The threat check below
   // still gives the site up when the killer stands by it.
-  if (!local && s.dimension === loot.dimension && !near(s.position, loot.position, 16) && near(s.position, loot.position, WALK_BACK_M) &&
+  if (!local && s.dimension === 'overworld' && s.dimension === loot.dimension && !near(s.position, loot.position, 16) && near(s.position, loot.position, WALK_BACK_M) &&
       age < 4 * 60000 && typeof ctx.travelTo === 'function' && !ctx.cancelled() && fit) {
     // The long trip "arrives" within 20 m of its destination, and the pickup below starts within 16 m (in three
     // dimensions): between the two the trip arrived where the Bot stood, 30 times a minute for four minutes, 17.7 m from
@@ -146,8 +148,14 @@ async function recoverLoot (ctx, record) {
   if (!fit || ctx.cancelled()) return { done: true }
   const actors = ctx.runtime.host().entities.snapshot({ kind: 'all' })
   const relevant = actors.filter(a => a.dimension === s.dimension && a.alive !== false)
-  if (relevant.some(a => (a.hostile && !bare || ['minecraft:area_effect_cloud', 'minecraft:dragon_fireball', 'minecraft:warden'].includes(a.entityType)) && (!a.positionKnown || near(a.position, s.position, 12) || near(a.position, loot.position, 12))) ||
-      relevant.some(a => a.kind === 'player' && near(a.position, loot.position, 8))) return abandon()
+  if (relevant.some(a => a.kind === 'player' && near(a.position, loot.position, 8))) return abandon()
+  // Let the existing tunnel and combat lead the way. Keep the location
+  // while the last few metres are under fire, without asking to walk out.
+  const fortress = s.dimension === 'nether' && record.nether?.roundTrip && record.nether?.fortress
+  if (relevant.some(a => (a.hostile && !bare || ['minecraft:area_effect_cloud', 'minecraft:dragon_fireball', 'minecraft:warden'].includes(a.entityType)) && (!a.positionKnown || near(a.position, s.position, 12) || near(a.position, loot.position, 12)))) {
+    return fortress ? { done: true } : abandon()
+  }
+  if (fortress && !local && !loot.pending && !near(s.position, loot.position, 6)) return { done: true }
   if (loot.pending) {
     const confirmed = itemCount(s, loot.pending.name) > loot.pending.before
     if (!confirmed && Date.now() - loot.pending.at < 1600) return working('拾った品が持ち物に反映されるのを待っています。')
@@ -204,7 +212,7 @@ async function recoverDragon (ctx, record) {
     // Record the first fully received empty respawn before a pickup or a
     // withdrawal. A later iron pick can come from the reserve itself.
     if (emptyHanded(ctx, state)) recovery.observedEmpty = true
-    if (!recovery.repeated && recovery.position && !keepInventoryEnabled(ctx, state, recovery) && !isLavaDeath(ctx, recovery)) {
+    if (!recovery.repeated && recovery.position && !keepInventoryEnabled(ctx, state, recovery) && !isLavaDeath(ctx, recovery, state.dimension)) {
       record.lootRecovery = { position: recovery.position, dimension: recovery.dimension, at: recovery.at, cause: recovery.cause }
       // A vertical gap can end ordinary ground recovery. Keep the same
       // eligibility checks for a later armed descent on our own ladder.

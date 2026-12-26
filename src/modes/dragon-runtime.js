@@ -302,8 +302,9 @@ function createDragonRuntime (ports) {
       shared.starterKitRetry = Date.now() + 30000
     }
     if (record.recovery || record.lootRecovery) {
-      judge(...says.recover(record))
+      if (hadRecovery) judge(...says.recover(record))
       const recovery = await recoverDragon(ctx, record)
+      if (!hadRecovery && !recovery.done) judge(...says.recover(record))
       if (!recovery.done) return { phase: 'recovering', reason: recovery.reason }
       // When recovery cleared immediately (e.g. no reserve kit stocked yet) at night, re-check nightHome before leaving the house.
       if (hadRecovery && !record.recovery && dim === 'overworld' && record.stage === 'early' && !rest.inside() && !(recoverHealth && ports.threatened())) {

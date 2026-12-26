@@ -19,6 +19,45 @@ function setup (dimension = 'overworld') {
   return { ctx, record, raw, calls, actors }
 }
 
+test('a Nether drop remains eligible along the existing tunnel without dispatching an overworld trip', async () => {
+  const { ctx, record, raw, actors, calls } = setup('nether')
+  const site = { ...raw.position }
+  record.recovery = null
+  record.stage = 'nether'
+  record.nether = { roundTrip: true, fortress: { x: 5, y: 64, z: 1 } }
+  record.lootRecovery = { dimension: 'nether', at: Date.now() - 60000, position: site }
+  raw.inventory.items = [{ name: 'minecraft:iron_sword', count: 1 }]
+  ctx.travelTo = async () => { calls.push(['trip']); throw Error('overworld only') }
+  raw.position.z = site.z + 130
+  assert.equal((await recoverDragon(ctx, record)).done, true)
+  assert.deepEqual(calls, [])
+  assert.ok(record.lootRecovery)
+  raw.position.z = site.z
+  actors.push({ dimension: 'nether', hostile: true, positionKnown: true, alive: true, entityType: 'minecraft:blaze', position: { ...site, z: 5 } })
+  actors.push({ dimension: 'nether', kind: 'item', alive: true, positionKnown: true, name: 'minecraft:diamond_sword', uniqueId: 9, count: 1, position: { x: 1.5, y: 65, z: 0.5 } })
+  assert.equal((await recoverDragon(ctx, record)).done, true)
+  assert.equal(calls.length, 0, 'the fight must finish first')
+  assert.ok(record.lootRecovery)
+  actors.shift()
+  const collect = await recoverDragon(ctx, record)
+  assert.match(collect.reason, /回収/)
+  assert.equal(calls[0][0], 'walk')
+  assert.match((await recoverDragon(ctx, record)).reason, /反映/)
+  raw.inventory.items.push({ name: 'minecraft:diamond_sword', count: 1 })
+  assert.match((await recoverDragon(ctx, record)).reason, /持ち物に戻った/)
+})
+
+test('coordinates in another dimension neither age nor invalidate a Nether drop', async () => {
+  const { ctx, record, raw } = setup('overworld')
+  const now = Date.now()
+  record.recovery = null
+  record.stage = 'nether'
+  record.lootRecovery = { dimension: 'nether', position: { ...raw.position }, at: now - 480000, aged: 30000, agedAt: now - 410000 }
+  ctx.getBlock = () => ({ known: true, name: 'minecraft:lava' })
+  assert.equal((await recoverDragon(ctx, record)).done, true)
+  assert.equal(record.lootRecovery?.aged, 30000)
+})
+
 test('only an eligible death keeps a ladder pickup option after surface recovery gives up the vertical gap', async () => {
   for (const [repeated, cause, allowed] of [[false, 'slime', true], [false, 'lava', false], [true, 'slime', false]]) {
     const { ctx, record } = setup()
