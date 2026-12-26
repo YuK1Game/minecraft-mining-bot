@@ -4,6 +4,7 @@ const { blocked, interrupted } = require('../return/return-result')
 const { held, bare, solid, air, confirmed, slabHeld, FILL_BLOCKS } = require('./mine-observed')
 const { createOpenStand } = require('../open-stand')
 const { homeFurnace } = require('../station-yard')
+const { fuelYield } = require('../house/house-furnace-visit')
 const { insideMine, reservedShaftCell } = require('./mine-location')
 const { takeSupplies } = require('./mine-stock')
 const TRIP_LOGS = 10
@@ -276,8 +277,19 @@ function createMineSupplies (ctx, actions, storage) {
       if (stopped() || !actions.inventory()) return interrupted('MINE_INTERRUPTED')
       if (have('charcoal') > 0) return wait('MINE_CHARCOAL_RECEIVED')
     }
-    ctx.activity?.(`かまどで坑道の松明に使う木炭を焼いています（目標${amountToSmelt}個）。`)
-    const made = await actions.house.smelt(furnace.position, log?.name ?? 'minecraft:oak_log', amountToSmelt, plank?.name, batches, 'minecraft:charcoal')
+    // Four planks cook six logs. A request for eight left two cold in
+    // the oven and waited out the timer. Only enlarge the fuel stack
+    // from spare wood, never take a trip for this optional top-up.
+    let load = amountToSmelt
+    if (log && plank) {
+      const perPlank = fuelYield(plank.name)
+      const need = Math.ceil(load / perPlank), extra = Math.ceil((need - plank.count) / 4)
+      if (extra > 0 && log.count >= load + extra && plank.name === log.name.replace(/_log$/, '_planks') &&
+          have(plank.name) < need) return craft(bare(plank.name), extra)
+      load = Math.min(load, Math.floor(plank.count * perPlank))
+    }
+    ctx.activity?.(`かまどで坑道の松明に使う木炭を焼いています（目標${load}個）。`)
+    const made = await actions.house.smelt(furnace.position, log?.name ?? 'minecraft:oak_log', load, plank?.name, batches, 'minecraft:charcoal')
     if (made > 0) return wait('MINE_CHARCOAL_RECEIVED')
     const need = actions.house.smeltNeed()
     if (missing && actions.inventory() && (!need || need.input > 0 && !log || need.fuel && !plank)) return gather()

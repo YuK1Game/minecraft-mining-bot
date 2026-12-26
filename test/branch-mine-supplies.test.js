@@ -138,6 +138,40 @@ test('confirmed partial fuel is used for torches before another gathering trip',
   assert.deepEqual(marks, [['mine:torch-refill', -7, 1], ['mine:torch-refill', -19, 1]])
 })
 
+test('the mine torch cook tops up the plank stack before loading eight logs, or limits a short load', async () => {
+  const kitchen = (logs, planks) => {
+    const f = fixture([planks], { torch: 1, stick: 11, oak_log: logs })
+    const block = f.actions.block
+    f.actions.block = p => p.x === 0 && p.y === 64 && p.z === 1
+      ? { known: true, name: 'minecraft:furnace', boundingBox: 'block' } : block(p)
+    const stack = name => f.inv.items.find(row => row.name === name)
+    f.actions.house.craft = async (name, n) => {
+      f.calls.push(['craft', name, n])
+      stack('minecraft:oak_log').count -= n
+      stack(name).count += 4 * n
+    }
+    f.actions.house.smelt = async (at, input, n, fuel, max, output) => {
+      f.calls.push(['smelt', input, n, fuel, output])
+      assert.ok(stack(input).count >= n)
+      assert.ok(Math.min(stack(fuel).count, max) * 1.5 >= n)
+      stack(input).count -= n
+      stack(fuel).count -= Math.ceil(n / 1.5)
+      f.inv.items.push({ slot: f.inv.items.length, name: output, count: n })
+      return n
+    }
+    return f
+  }
+  const full = kitchen(13, 4)
+  await full.supplies.ensure(full.plan, { layer: 'lower' })
+  assert.deepEqual(full.calls, [['craft', 'minecraft:oak_planks', 1]])
+  await full.supplies.ensure(full.plan, { layer: 'lower' })
+  assert.deepEqual(full.calls[1], ['smelt', 'minecraft:oak_log', 8, 'minecraft:oak_planks', 'minecraft:charcoal'])
+  assert.equal(full.inv.items.find(row => row.name === 'minecraft:oak_log').count, 4)
+  const short = kitchen(4, 2)
+  await short.supplies.ensure(short.plan, { layer: 'lower' })
+  assert.deepEqual(short.calls, [['smelt', 'minecraft:oak_log', 3, 'minecraft:oak_planks', 'minecraft:charcoal']])
+})
+
 test('initial preparation can proceed once the construction reserve is met', async () => {
   const f = fixture([], { ladder: 64, cobblestone: 31, stick: 16 })
   const stack = f.inv.items.find(item => item.name === 'minecraft:cobblestone')
