@@ -61,3 +61,42 @@ test('the hunting trip after the probe still seeks string and keeps the ordinary
   assert.match(hunt.reason, /bow/)
   assert.ok(ctx.shared.netherTopUp['optional:bow'])
 })
+
+function searched () {
+  const f = fixture()
+  const { ctx, items } = f
+  Object.assign(ctx.memory.nether, { gate: { x: 8, y: 96, z: 5 }, roundTrip: true, sheltered: true })
+  ctx.memory.early.supplySearch = { 'string:roam': 4 }
+  ctx.shared.worldTime = { source: 'server_set_time', ticks: 5600 }
+  items[3].count = 17
+  return f
+}
+
+test('after scouting, a well protected daylight expedition stops widening an empty string search', async () => {
+  const { ctx } = searched(), lines = []
+  ctx.log = line => lines.push(line)
+  const result = await createDragonSupplies(ctx).prepare('nether')
+  assert.equal(result.done, true, result.reason)
+  assert.ok(lines.some(line => line.includes('糸')))
+  assert.ok(ctx.shared.netherKitCommit)
+})
+
+test('the daylight limit never turns away a source, unprotected player or End loadout', () => {
+  const { stopWidening } = require('../src/modes/nether/gate-supply')
+  const none = () => 0
+  for (const change of [
+    f => { f.ctx.shared.worldTime.ticks = 14200 }, f => { delete f.ctx.shared.worldTime },
+    f => { f.armor.offhand = null }, f => { f.armor.worn.pop() },
+    f => { f.ctx.memory.early.supplySearch['string:roam'] = 3 },
+    f => { f.ctx.memory.stage = 'end' },
+    f => { f.ctx.operations.perception.entities = () => [{ entityType: 'minecraft:spider', position: { x: 3, y: 96, z: 5 }, runtimeId: '5' }] },
+    f => { f.ctx.operations.perception.entities = () => [{ kind: 'item', name: 'minecraft:string', position: { x: 3, y: 96, z: 5 } }] },
+    f => { f.ctx.getBlock = () => ({ known: true, name: 'minecraft:web' }) }
+  ]) {
+    const f = searched()
+    assert.equal(stopWidening(f.ctx, none, none), true)
+    change(f)
+    assert.equal(stopWidening(f.ctx, none, none), false, change.toString())
+  }
+  assert.equal(stopWidening(searched().ctx, none, name => name === 'string' ? 3 : 0), false)
+})

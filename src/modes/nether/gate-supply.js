@@ -31,4 +31,21 @@ function gateSupply (ctx, held, stored) {
   return slots?.length === 54 && count('bucket', slots) > 1 ? ['bucket', 1] : null
 }
 
-module.exports = { gateSupply }
+// Once the return route is verified, avoid another, wider daytime
+// sweep just for an optional bow. A real source still wins. This rule
+// never applies to the End, where the bow is required.
+function stopWidening (ctx, held, stored) {
+  const n = ctx.memory?.nether
+  if (ctx.memory?.stage !== 'nether' || !n?.roundTrip || !n.sheltered || !n.homeGate ||
+      !ctx.shared?.expeditionStarterOnly || !require('../supply-roam').triedHeadings(ctx.memory.early?.supplySearch, 'string')) return false
+  const raw = ctx.runtime.raw()
+  if (raw?.dimension !== 'overworld' || !require('./probe-kit').defended(ctx.runtime.armor?.())) return false
+  const clock = require('../../runtime/world-clock').overworldClock(ctx.shared, raw.dimension)
+  if (!require('../../travel/night-stop').dayPhase(clock).resume || held('string') > 0 || stored('string') >= 3 || stored('bow') > 0) return false
+  const feet = ctx.getFeet?.(), actors = ctx.operations.perception?.entities?.()
+  if (!feet || !Array.isArray(actors) || actors.some(a => a.kind === 'item' && /^(?:minecraft:)?(?:bow|string)$/.test(a.name ?? a.item?.name))) return false
+  return !mobInView(ctx, 'string') && !inView(ctx, 'string').length &&
+    !nextStored(ctx.shared, 'bow', feet, 1) && !nextStored(ctx.shared, 'string', feet, 3)
+}
+
+module.exports = { gateSupply, stopWidening }

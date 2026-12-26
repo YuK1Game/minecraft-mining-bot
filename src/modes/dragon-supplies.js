@@ -1211,6 +1211,10 @@ function createDragonSupplies (ctx) {
         if (require('./nether/nether-food').foodOnBowSearch(ctx, held, meals)) {
           return { ...await acquire('food', meals, { forageHere: true }), done: false }
         }
+        if (require('./nether/gate-supply').stopWidening(ctx, held, stored)) {
+          saidOnce('昼間の探索で弓や糸の入手先が見つからないため、探索範囲を広げずに盾と剣でネザー要塞に向かいます。')
+          continue
+        }
         if (gate && !toppingStalled('optional:bow', equipped + carried)) {
           return { ...await acquire(gate[0], gate[1], { spareBucket: gate[0] === 'bucket' }), done: false }
         }

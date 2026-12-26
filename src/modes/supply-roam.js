@@ -125,4 +125,5 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
   }
 }
 
-module.exports = { roam, branchOnly, MISSES, ROAM_M }
+const triedHeadings = (step, resource) => Number(step?.[resource + ':roam']) >= HEADINGS.length
+module.exports = { roam, branchOnly, triedHeadings, MISSES, ROAM_M }
