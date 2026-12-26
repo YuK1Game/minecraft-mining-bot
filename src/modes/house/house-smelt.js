@@ -134,6 +134,15 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
       if (insert > 0 && !other && ready()) await furnace.putInput(carried.slot, insert)
       if (!ready()) return
       if (!request.heatOnly && request.fuel) {
+        // The last plank can still occupy the slot when the input transfer
+        // arrives. Let it ignite before calculating a different refill; an
+        // occupied slot must never be overwritten or credited as output.
+        const queued = held(1), heat = snapshot()?.progress?.burnTicksRemaining
+        if (fuel && queued?.count === 1 && queued.name !== request.fuel && fuelYield(queued.name) > 0 &&
+            !(heat > 0) && held(0)?.count > fuelYield(queued.name)) {
+          await until(() => !ready() || held(1)?.count === 0, 1000)
+          if (!ready()) return
+        }
         const supply = stack(request.fuel)
         const fuelCount = fuelShortfall(snapshot(), request.fuel, Math.min(request.fuelCount, supply?.count ?? 0, limit(request.fuel)))
         if (supply && fuelCount > 0) await furnace.putFuel(supply.slot, fuelCount)

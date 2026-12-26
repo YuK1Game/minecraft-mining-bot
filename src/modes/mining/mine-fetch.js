@@ -220,7 +220,7 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   if (ctx.shared && trip?.key !== tripKey) {
     ctx.shared.mineFetch = { name, target, key: tripKey, mine: targetMine, isBranch, startedAt: now, fails: 0 }
     const where = isBranch ? '採掘場' : `過去の採掘場 (${Math.floor(targetMine.plan.shaft.approach.x)}, ${Math.floor(targetMine.plan.shaft.approach.z)})`
-    ctx.log?.(`プレイヤーモード: ${where}の収納室（${level}）に ${name} が ${found.stored} 個ある記録を確認しました。取りに行きます（持ち物 ${countOf(ctx, name)}、必要 ${target}）`)
+    ctx.log?.(`プレイヤーモード: ${name} は${where}の収納室（${level}）に ${found.stored} 個ある記録です。取りに行きます（持ち物 ${countOf(ctx, name)}、必要 ${target}）`)
   }
   const inside = insideMine(ctx, targetMine)
   const failRetired = async (reason, result) => {

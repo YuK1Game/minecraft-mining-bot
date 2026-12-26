@@ -99,6 +99,38 @@ test('another fuel already in the furnace is used instead of ours', async () => 
   assert.equal(count(items, 'minecraft:coal'), 1)
 })
 
+test('an insufficient last plank lights before charcoal is added for four gold ingots', async () => {
+  const slots = [none(), { name: 'minecraft:oak_planks', count: 1 }, none()]
+  const items = [{ name: 'minecraft:raw_gold', count: 4, slot: 0 }, { name: 'minecraft:charcoal', count: 1, slot: 1 }]
+  const calls = []
+  let t = 0
+  const operations = {
+    interactions: { openFurnace: async () => {} },
+    crafting: { closeContainer () {} },
+    furnace: {
+      snapshot: () => ({ contentsKnown: true, slots: slots.map((row, slot) => ({ slot, known: true, ...row })), progress: { burnTicksRemaining: t ? 298 : 0 } }),
+      putInput: async (slot, count) => { slots[0] = { name: items[slot].name, count }; items[slot].count -= count },
+      putFuel: async (slot, count) => {
+        calls.push(['fuel', slots[1].count, count])
+        slots[1] = { name: items[slot].name, count }; items[slot].count -= count
+      },
+      waitOutput: async (name, count) => {
+        calls.push(['wait', count])
+        if (slots[1].name !== 'minecraft:charcoal') throw new Error('stalled after one ingot')
+        slots[0] = none(); slots[2] = { name, count }
+      },
+      takeOutput: async ({ count, expectedName }) => { items.push({ slot: 2, name: expectedName, count }); slots[2] = none() }
+    }
+  }
+  const ports = createHousePorts({ operations, getInventory: () => ({ known: true, items }), now: () => t,
+    sleep: async ms => { t += ms; if (slots[0].count && slots[1].name === 'minecraft:oak_planks') slots[1] = none() } })
+  const got = await ports.smelt(at, 'minecraft:raw_gold', 4, 'minecraft:charcoal', 1, 'minecraft:gold_ingot')
+  assert.deepEqual(calls, [['fuel', 0, 1], ['wait', 4]])
+  assert.equal(got, 4)
+  assert.equal(count(items, 'minecraft:gold_ingot'), 4)
+  assert.ok(t <= 1000)
+})
+
 const at = { x: 0, y: 0, z: 0 }
 const smelt = (ports, amount = 1) => ports.smelt(at, 'minecraft:beef', amount, 'minecraft:coal', 1, 'minecraft:cooked_beef')
 
