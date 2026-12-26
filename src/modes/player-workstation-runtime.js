@@ -151,7 +151,13 @@ function createPlayerWorkstationRuntime ({ shared, getState, getBlock, getMotion
     collect: async (target, { signal } = {}) => {
       const record = find(target.ownershipKey), scope = supplyScope(getState())
       const check = () => { if (signal?.aborted) throw failure('ABORTED', '設備回収を中断しました。'); return safeState(scope) }
-      if (!await approach(record, check, true)) throw failure('STATION_PICKUP_UNREACHABLE', '設備の落とし物へ歩いて届きません。回収待ちとして残します。')
+      if (await approach(record, check, true)) return
+      // Drops in a wall niche can be picked up from the adjacent slab.
+      // The slot packet may follow the block update and the refused walk.
+      // The owner still checks the scoped AIR and inventory receipts.
+      const before = record.pending?.inventoryBefore
+      if (Number.isSafeInteger(before) && await waitFor(() => stations.count(check(), record.item) > before, 750, check)) return
+      throw failure('STATION_PICKUP_UNREACHABLE', '設備の落とし物へ歩いて届きません。回収待ちとして残します。')
     }
   })
 

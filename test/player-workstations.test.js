@@ -79,6 +79,24 @@ function fixture (t) {
     block: value => { blocked = value }, collect: value => { collect = value }, breaking: value => { breakBlock = value }, onSleep: hook => { sleepHook = hook } }
 }
 
+test('a wall workbench pickup can arrive after a refused step but still needs the item slot packet', async t => {
+  for (const arrives of [true, false]) {
+    const f = fixture(t)
+    await f.place()
+    const record = f.shared.playerWorkstations.records[0]
+    f.operations.movement.preview = () => ({ ready: false })
+    let ticks = 0
+    f.onSleep(() => {
+      if (record.pending?.blockCleared && ++ticks === 5 && arrives) f.receive(777)
+    })
+    const result = await f.operations.playerWorkstations.recover(record.id)
+    assert.equal(result.collected, arrives, JSON.stringify(result))
+    assert.equal(record.phase, arrives ? 'collected' : 'retrieving')
+    assert.equal(f.moves.length, 0)
+    if (!arrives) assert.equal(result.code, 'STATION_PICKUP_UNREACHABLE')
+  }
+})
+
 test('real placement receipts flow through Runtime into owned recovery and received pickup; one table is reused at two sites', async t => {
   const f = fixture(t)
   const first = await f.place()
