@@ -134,7 +134,11 @@ async function prepareTripIron (ctx, target, ports) {
   // Keep the retry contract through the outer craft. Otherwise every
   // continuation would reopen all three ovens before one recipe ticks.
   const reason = `拠点のかまどで盾と防具用の鉄を精錬しています（${held('iron_ingot')}/${batch.target}）。`
-  return { ...waiting(reason), result: require('./return/return-result').blocked('KIT_IRON_COOKING', { kind: 'time', ms: 3000 }, { detail: reason }) }
+  return cookingWait(reason)
+}
+
+function cookingWait (reason) {
+  return { ...waiting(reason), cooking: true, result: require('./return/return-result').blocked('KIT_IRON_COOKING', { kind: 'time', ms: 3000 }, { detail: reason }) }
 }
 
 async function prepareHomeIron (ctx, batch, { held, house, acquire }) {
@@ -150,7 +154,11 @@ async function prepareHomeIron (ctx, batch, { held, house, acquire }) {
   const returning = await beforeSurfaceSupply(ctx)
   if (returning) return returning
   if (held('iron_ingot') >= batch.target) return { done: true, reason: '携行用と予備用に必要な鉄インゴットを確認しました。' }
-  if (typeof house.visitFurnace === 'function') return prepareIronWork(ctx, batch, { held, house, acquire })
+  if (typeof house.visitFurnace === 'function') {
+    const out = await prepareIronWork(ctx, batch, { held, house, acquire })
+    if (!out.cooking || out.done || out.result || ctx.cancelled()) return out
+    return cookingWait(`拠点のかまどで木炭と予備装備用の鉄を準備しています（鉄インゴット ${held('iron_ingot')}/${batch.target}）。`)
+  }
   const leftNow = batch.target - held('iron_ingot')
   // Once the furnace reported no burning fuel and none was held, keep gathering
   // wood outside instead of walking back inside to the same empty furnace after

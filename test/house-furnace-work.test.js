@@ -383,6 +383,8 @@ test('three cold occupied ovens recover one real input stack to bootstrap charco
   const fuel = await prepare()
   assert.equal(fuel.done, false)
   assert.equal(fuel.cooking, true, fuel.reason)
+  assert.equal(fuel.result?.retry?.kind, 'time')
+  assert.equal(fuel.result?.retry?.ms, 3000)
   assert.equal(f.requests.filter(row => row.kind === 'take_input').length, 1)
   assert.equal(f.held('raw_iron'), 8, 'recovered ore is credited by its native transfer into the bag')
   assert.equal(f.held('iron_ingot'), 0)
@@ -404,6 +406,7 @@ test('switching from cold stone batches to equipment recovers actual inputs and 
   const batch = { target: 24 }
   const out = await prepareHomeIron(f.ctx, batch, { held: f.held, house: f.ctx.house, acquire: f.ctx.supplies.acquire })
   assert.equal(out.cooking, true, out.reason)
+  assert.equal(out.result?.retry?.ms, 3000)
   assert.equal(f.requests.filter(row => row.kind === 'take_input').length, 3)
   assert.equal(f.held('cobblestone'), 24)
   assert.equal(f.held('raw_iron'), 0)
