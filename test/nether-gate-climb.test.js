@@ -3,6 +3,38 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
+test('a surface trip hands off at a received nearby portal without claiming a crossing or a trip arrival', async () => {
+  const { useGate } = require('../src/modes/dragon-nether-portal')
+  const { expeditionTrip } = require('../src/modes/dragon-trip')
+  const gate = { x: 34, y: 96, z: -17 }
+  let feet = { x: 47.5, y: 92, z: 82.7 }, block = { known: false }
+  let checks = 0, active = false, stopped = 0, ended
+  const ctx = {
+    getFeet: () => feet,
+    getBlock: (x, y, z) => x === 34 && y === 96 && z === -17 ? block : { known: false },
+    travelTo: async ({ destination }, { until }) => {
+      assert.equal(typeof until, 'function')
+      const trip = await expeditionTrip({
+        destination, until, getFeet: ctx.getFeet,
+        start: () => { active = true }, status: () => ({ busy: active, remaining: 3 }),
+        cancel: () => { stopped++; active = false },
+        goal: { spent: () => false, mark () {}, step: () => assert.fail('no confirmed arrival'), fail: () => assert.fail('no route failure') },
+        sleep: async () => {
+          assert.ok(++checks <= 4)
+          feet = { x: 34.5, y: checks === 1 ? 58 : 95, z: -18.6 }
+          block = checks === 2 ? { known: false, name: 'minecraft:portal' }
+            : { known: true, name: checks === 3 ? 'minecraft:air' : 'minecraft:portal' }
+        }
+      })
+      ended = trip.ended
+    }
+  }
+  assert.equal((await useGate(ctx, gate, 'nether')).done, false)
+  assert.equal(checks, 4)
+  assert.equal(stopped, 1)
+  assert.equal(ended, 'found')
+})
+
 test('a gate on a ledge above the Bot is reached by the build walk to the stand in front of it', async () => {
   const buildPath = require.resolve('../src/modes/player-build-walk')
   const real = require(buildPath)

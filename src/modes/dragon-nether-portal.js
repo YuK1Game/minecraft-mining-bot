@@ -163,7 +163,14 @@ async function buildGate (ctx, nether) {
 async function useGate (ctx, gate, destination) {
   if (distance(ctx.getFeet(), gate) > 12) {
     if (destination === 'nether' && distance(ctx.getFeet(), gate) > 48 && typeof ctx.travelTo === 'function') {
-      await ctx.travelTo({ destination: { x: gate.x, ...(Number.isFinite(gate.y) ? { y: gate.y } : {}), z: gate.z } }, { aborted: ctx.aborted })
+      // The long trip can lack an exact position update even next to
+      // the portal. Hand off to the walk through it; only a received
+      // dimension change can confirm that the Bot actually crossed.
+      const until = () => {
+        const feet = ctx.getFeet()
+        return !!feet && distance(feet, center(gate)) <= 6 && portal(ctx.getBlock(gate.x, gate.y, gate.z))
+      }
+      await ctx.travelTo({ destination: { x: gate.x, ...(Number.isFinite(gate.y) ? { y: gate.y } : {}), z: gate.z } }, { aborted: ctx.aborted, until })
     } else {
       await ctx.hands.approach(center(gate), 5)
     }
