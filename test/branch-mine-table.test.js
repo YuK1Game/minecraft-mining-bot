@@ -159,6 +159,26 @@ test('at night seven carried torches keep the corridor working even with logs th
   assert.equal(w.branch.refillTorches, undefined)
 })
 
+test('the two-torch margin with sticks also applies when wood cannot be smelted overnight', async t => {
+  const { w, count, set } = await inMain(t)
+  set('oak_log', 4)
+  set('oak_planks', 2)
+  set('stick', 11)
+  w.branch.storage.pairs = {}
+  const ensure = () => w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
+  for (const lights of [3, 2]) {
+    set('torch', lights)
+    w.branch.refillTorches = true
+    assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
+    assert.equal(count('torch'), lights)
+    assert.equal(w.ctx.shared.mineNightHold, undefined)
+    assert.equal(w.branch.refillTorches, undefined)
+  }
+  set('torch', 1)
+  assert.equal((await ensure()).code, 'MINE_NIGHT_HOLD')
+  assert.equal(count('torch'), 1)
+})
+
 test('the last worn stone pick opens the wall for its own spare before it breaks, without a climb', async t => {
   const { w, count, set, placed, recovered } = await inMain(t)
   set('iron_pickaxe', 0)

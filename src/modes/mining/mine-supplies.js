@@ -361,12 +361,12 @@ function createMineSupplies (ctx, actions, storage) {
     // trips again (live 2026-11-29 02:26-02:32 JST: torch 7, stick 10, 「log 0/7」, three 48 m trips).
     // Four torches carry on without sticks too: sticks with no coal make no torch, and the climb out for two planks
     // was a 130 m walk home and back (live 2026-11-29 16:07-16:13 JST, 「raw_iron 2/21 ← planks 0/2 ← log 0/1」).
-    // Logs are not charcoal at night underground. Keep working with the
-    // same four-torch reserve as a miner without wood, without starting
-    // a climb. All placements and the light check still have to succeed.
-    const furnaceClosed = have('torch') >= 4 && have('torch') < needs.torch && !coalHeld &&
-      insideMine(ctx, branch) && !!require('./mine-night').night(ctx)
-    if ((have('torch') >= 4 || have('torch') >= 2 && have('stick') >= 4) && have('torch') < needs.torch && !coalHeld && (!woodHeld || furnaceClosed)) {
+    // Overnight the surface furnace cannot be used. Apply the same
+    // reserve as without wood so the mine can also collect exposed ore.
+    // The work still requires every light and floor receipt.
+    const enoughLight = have('torch') >= 4 || have('torch') >= 2 && have('stick') >= 4
+    if (enoughLight && have('torch') < needs.torch && !coalHeld &&
+        (!woodHeld || insideMine(ctx, branch) && require('./mine-night').night(ctx))) {
       delete branch.refillTorches
       needs.torch = have('torch')
     }
