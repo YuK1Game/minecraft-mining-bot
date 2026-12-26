@@ -20,6 +20,27 @@ async function upper(w){
   assert.equal(out.done,true,JSON.stringify(out))
 }
 
+test('the gold trip also picks up the one iron for ignition and stone in the same registered chest', async t => {
+  const w = createMineWorld(t)
+  await upper(w)
+  w.ctx.memory.stage = 'early'
+  w.ctx.memory.early.reserveReady = true
+  for (const row of w.items) if (['minecraft:raw_iron', 'minecraft:cobblestone'].includes(row.name)) row.count = 0
+  w.give('cobblestone', 60)
+  const pair = w.plan.storage[0].pairs.find(p => w.branch.storage.pairs[p.id])
+  const box = slots('raw_gold', 4), p = pair.positions[0]
+  box[1] = { ...slots('raw_iron', 7)[0], slot: 1 }
+  box[2] = { ...slots('cobblestone', 60)[0], slot: 2 }
+  w.boxes.set(pair.id, box)
+  w.ctx.shared.playerChestMemory = { seen: new Map([[[p.x, p.y, p.z].join(), box]]) }
+  const stone = held(w, 'cobblestone')
+  for (let i = 0; i < 10 && held(w, 'raw_gold') < 4; i++) await fetchMine(w.ctx, { name: 'raw_gold', target: 4 })
+  assert.equal(held(w, 'raw_gold'), 4)
+  assert.equal(held(w, 'raw_iron'), 1)
+  assert.equal(box[1].count, 6)
+  assert.equal(held(w, 'cobblestone'), Math.min(128, stone + 60))
+})
+
 test('gravel banked in the layer chest is fetched for flint, and the Bot climbs out with it',async t=>{
   const w=createMineWorld(t);await upper(w)
   assert.equal(insideMine(w.ctx,w.branch),false)

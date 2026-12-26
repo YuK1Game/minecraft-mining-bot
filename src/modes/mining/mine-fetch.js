@@ -288,6 +288,10 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   if (ctx.shared) ctx.shared.mineFetch = { name, target, key: tripKey, mine: targetMine, isBranch, done: true }
   if (isBranch && !await save(ctx, targetMine, before)) return pending('取り出した記録を保存します。', blocked('MINE_CHECKPOINT', '取り出した記録を保存します。', 'owner_released'))
   ctx.log?.(`プレイヤーモード: 採掘場のチェストから ${name} を取り出しました（${level}・持ち物 ${countOf(ctx, name)}）`)
+  if (isBranch && received(out)) {
+    await require('./mine-trip-stock').tripStock(ctx, targetMine, layer)
+    if (!live(ctx, before)) return pending('持ち物の受信を再確認します。', out)
+  }
   // Still short and the same mine's other room holds more: on to that room before the climb out (live 2026-12-07
   // 14:37 JST: raw_gold 1 of 2 from the upper room, 4 left in the lower room of the same shaft, and the Bot climbed out).
   if (countOf(ctx, name) < target) {

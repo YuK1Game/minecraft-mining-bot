@@ -106,13 +106,67 @@ async function expedition (t, w, shared) {
   return { rt, run, lines, calls }
 }
 
-test('in the mine at night the expedition works on, and once a way out was refused it waits there for the morning', async t => {
+test('night mining retreats along the received corridor when a creeper approaches the face', () => {
+  const { retreatTarget } = require('../src/modes/mining/mine-night-work')
+  const feet = { x: 41.5, y: -19.5, z: -23.5 }, ladder = { x: 20, z: -32 }
+  const stands = new Map(Array.from({ length: 8 }, (_, i) => [`${41 - i},-24`, { ...feet, x: feet.x - i }]))
+  const enemy = { entityType: 'minecraft:creeper', position: { x: 49, y: -20, z: -19.4 } }
+  const target = () => retreatTarget(feet, ladder, stands, [enemy])
+  assert.ok(target().x < feet.x - 4)
+  stands.delete('40,-24')
+  assert.equal(target(), null, 'no jump across a missing stand')
+  assert.equal(retreatTarget(feet, ladder, stands, []), null)
+})
+
+test('a night return works the current commissioned level without changing the original delivery', async t => {
+  const w = await inside(t)
+  for (let i = 0; i < 24 && !w.branch.lobbyReady?.upper; i++) await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 8 })
+  assert.ok(w.branch.lobbyReady?.upper)
+  w.give('stone_sword')
+  w.ctx.memory.stage = 'early'
+  w.branch.request.delivered = true
+  const requested = { ...w.branch.request }
+  const digs = w.digs.length, climbs = w.climbs.length, cursor = w.branch.progress.upper.cursor
+  w.ctx.shared.worldClocks = clock(15500)
+  assert.equal((await leaveMine(w.ctx, w.branch)).code, 'MINE_NIGHT_HOLD')
+  const { workAtNight } = require('../src/modes/mining/mine-night-work')
+  const run = () => workAtNight(w.ctx)
+  w.inv.uncertain = true
+  assert.equal(await run(), null)
+  w.inv.uncertain = false
+  const out = await run()
+  assert.equal(out?.result?.code, 'MINE_SEGMENT_ADVANCED', JSON.stringify({ out, feet: w.feet(), lines: w.lines.slice(-3) }))
+  assert.match(out.reason, /夜.*採掘/)
+  assert.ok(w.digs.length > digs)
+  assert.equal(w.branch.progress.upper.cursor, cursor + 1)
+  assert.deepEqual(w.branch.request, requested)
+  assert.equal(w.climbs.length, climbs)
+  assert.equal((await leaveMine(w.ctx, w.branch)).code, 'MINE_NIGHT_HOLD')
+  w.ctx.shared.worldClocks = clock(24000 + 50)
+  assert.equal(await run(), null)
+  assert.equal(w.branch.progress.upper.cursor, cursor + 1)
+})
+
+test('the expedition keeps digging at night, but will not leave for missing supplies', async t => {
   const w = await inside(t)
   // Armed, as the Bot is at work: with the table the mine carries, an unarmed Bot would first make a sword.
   w.give('stone_sword')
   const house = { origin: { x: 40, y: 70, z: 40 }, done: true, built: true }
   const working = await expedition(t, w, { playerHouse: house, worldClocks: clock(15500) })
   assert.equal(await working.run(() => working.calls.early >= 2), true, 'the night in the mine is worked\n' + working.lines.join('\n'))
+  const climbs = w.climbs.length, digs = w.digs.length
+  const night = await expedition(t, w, { playerHouse: house, worldClocks: clock(15500), mineNightHold: { round: 0, dayTime: 15400 } })
+  assert.equal(await night.run(() => night.lines.some(line => /夜間採掘でY/.test(line))), true, night.lines.join('\n'))
+  assert.ok(w.digs.length > digs)
+  assert.equal(w.climbs.length, climbs)
+  assert.equal(night.calls.early, 0)
+})
+
+test('the expedition waits in a commissioned room when it has no safe pick', async t => {
+  const w = await inside(t)
+  w.give('stone_sword')
+  const house = { origin: { x: 40, y: 70, z: 40 }, done: true, built: true }
+  for (const item of w.items) if (/_pickaxe$/.test(item.name)) item.count = 0
   const before = w.feet()
   const waiting = await expedition(t, w, { playerHouse: house, worldClocks: clock(15500), mineNightHold: { round: 0, dayTime: 15400 } })
   await waiting.run(() => waiting.lines.some(line => /採掘場から地上へ出ずに中で朝を待ちます/.test(line)))

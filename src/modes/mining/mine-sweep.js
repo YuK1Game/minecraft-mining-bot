@@ -185,6 +185,8 @@ async function finish (ctx, branch) {
     const stored = await depositMine(ctx, branch, request.layer, constructionKeep(ctx, branch, request.layer), { drain: true })
     if (!received(stored) && stored?.code !== 'MINE_CARGO_EMPTY') return pending('回収した鉱石を採掘場のチェストへ預けます。', stored)
     if (!live(ctx, before)) return pending('回収した鉱石を採掘場のチェストへ預けます。', stored)
+    await require('./mine-trip-stock').tripStock(ctx, branch, request.layer)
+    if (!live(ctx, before)) return pending('チェストと持ち物の受信を確認します。', stored)
     const left = await leaveMine(ctx, branch)
     if (!received(left)) return pending('採掘場から地上へ戻ります。', left)
   }

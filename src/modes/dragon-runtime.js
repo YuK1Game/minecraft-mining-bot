@@ -119,7 +119,7 @@ function createDragonRuntime (ports) {
       const night = await nightHome(ctx, { clock: () => runtime.travel?.()?.travelClock?.(), rest })
       if (night) { judge(...says.night(runtime.travel?.()?.travelClock?.(), nightWay(night))); return night }
     }
-    // In a mine at night with a way out refused this night (mining/mine-night.js): the morning is waited for there.
+    // Night closes the exit, not the current mine level.
     if (inMine) {
       if (record.early?.reserveIron?.rawTarget && !recoverHealth && !shared.inventoryUncertain && !ports.threatened()) {
         const fuel = await require('./mining/mine-return-fuel').returnFuel(ctx)
@@ -127,6 +127,12 @@ function createDragonRuntime (ports) {
       }
       const held = require('./mining/mine-night').held(ctx)
       if (held) {
+        const danger = ports.threatened()
+        if (!recoverHealth && !shared.inventoryUncertain) {
+          const dig = await require('./mining/mine-night-work').workAtNight(ctx, { danger })
+          if (dig) { judge('night_mining', '夜間は採掘場に残り、計画済みの坑道を掘ります', dig.reason); return dig }
+        }
+        if (danger) return { ...held, reason: '夜間採掘を中断し、坑道付近の敵を警戒しています。' }
         judge(...says.night(runtime.travel?.()?.travelClock?.(), 'mine'))
         if (!recoverHealth && !ports.threatened()) await require('./mining/mine-night').observeBelow(ctx)
         return held
