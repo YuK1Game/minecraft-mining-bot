@@ -16,6 +16,8 @@ function foodOnBowSearch (ctx, held, wanted) {
   if (ctx.runtime.raw()?.dimension !== 'overworld' || held('food') >= wanted || held('string') >= 3 ||
       !ctx.operations.foraging?.preview || ctx.shared.mineFetch || ctx.memory?.early?.mine?.branch?.segmentTask) return false
   const raw = held('raw_food')
+  const finishing = ctx.shared.activeSupply?.name === 'food' && ctx.shared.activeSupply.target === wanted && raw > 0
+  if (finishing) return true
   const prey = ctx.operations.foraging.preview({ stockpile: true })
   if (!(raw >= Math.min(require('../cook-trip').BATCH, wanted - held('food')) || prey?.ready && prey.distance <= 32)) return false
   const gather = require('../dragon-supply-gather')

@@ -152,6 +152,16 @@ function rememberLava (ctx, found) {
   return list
 }
 
+const groundHostile = mob => mob === 'spider' || mob === 'slime'
+function mobCandidate (actor, mob, feet, tired) {
+  const p = actor?.position
+  if (!feet || !p || actor.positionKnown === false || actor.entityType !== full(mob) || actor.alive === false ||
+      actor.baby || actor.isBaby || tired.resting(actor.runtimeId)) return false
+  // A packet from a cave several floors below the player is not a reason
+  // to end a surface search, or to attempt melee through solid ground.
+  return !groundHostile(mob) || Math.abs(p.y - feet.y) <= 5
+}
+
 function mobInView (ctx, name) {
   const mob = MOBS[name]
   if (!mob) return false
@@ -159,7 +169,7 @@ function mobInView (ctx, name) {
   const actors = ctx.operations?.perception?.entities?.() ?? []
   if (!feet || !actors.length) return false
   const tired = mobRest(ctx.shared ?? {}, { now: ctx.now })
-  return actors.some(a => a?.entityType === full(mob) && a.alive !== false && a.position && !a.baby && !a.isBaby && !tired.resting(a.runtimeId))
+  return actors.some(a => mobCandidate(a, mob, feet, tired))
 }
 
 async function receivedSourceDestination (ctx, resource, feet) {
@@ -375,22 +385,29 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
     // An animal the walk could not get to three times rests for five minutes: the others, or the search for another
     // place, get their turn (supply-mob-rest.js).
     const tired = mobRest(ctx.shared, { now: ctx.now })
-    const found = actors.filter(a => (actorId == null || a.runtimeId === actorId) && a.entityType === full(mob) && a.alive !== false && a.position && !a.baby && !a.isBaby && !tired.resting(a.runtimeId))
+    const found = actors.filter(a => (actorId == null || a.runtimeId === actorId) && mobCandidate(a, mob, feet, tired))
       .sort((a, b) => Math.hypot(a.position.x - feet.x, a.position.z - feet.z) - Math.hypot(b.position.x - feet.x, b.position.z - feet.z))[0]
     if (found) {
       // The hunt strikes only from close by and refuses from farther (「対象が安全な近接範囲2.8ブロックの外にいます」): asked
       // from where the animal was first seen it threw on every look and the step never came to the walk below (live
       // 2026-11-30 04:35-04:39 JST, a sheep, STEP_THREW for four minutes). The walk first, and a refusal is one miss.
-      if ((mob === 'chicken' || mob === 'sheep') && Math.hypot(found.position.x - feet.x, found.position.y - 1.62 - feet.y, found.position.z - feet.z) > 2.8) {
+      if ((mob === 'chicken' || mob === 'sheep' || groundHostile(mob)) && Math.hypot(found.position.x - feet.x, found.position.y - 1.62 - feet.y, found.position.z - feet.z) > 2.8) {
         const far = () => { const at = ctx.getFeet(); return at ? Math.hypot(found.position.x - at.x, found.position.z - at.z) : Infinity }
         const before = far()
         let went = false
-        try { went = await ctx.hands.approach(found.position, 2.2) } catch { went = false }
+        try {
+          if (!groundHostile(mob) || await leaveHome(ctx)) went = await ctx.hands.approach(found.position, 2.2)
+        } catch { went = false }
         if (!ctx.cancelled() && !went && far() > before - 1 && tired.miss(found.runtimeId)) ctx.log?.(`プレイヤーモード: ${mob} (${Math.floor(found.position.x)}, ${Math.floor(found.position.y)}, ${Math.floor(found.position.z)}) へ歩いて近づけないため、しばらくほかを探します`)
         return
       }
       if (mob === 'chicken' || mob === 'sheep') { try { await ctx.operations.combat.hunt(found.runtimeId) } catch (error) { ctx.log?.(`プレイヤーモード: ${mob} を狩れませんでした（${String(error?.message ?? error).slice(0, 80)}）`) } }
-      else if (['spider', 'slime'].includes(mob)) await ctx.operations.combat.engage(found.runtimeId)
+      else if (groundHostile(mob)) {
+        try { await ctx.operations.combat.engage(found.runtimeId, { signal: ctx.signal }) } catch (error) {
+          if (!ctx.cancelled() && tired.miss(found.runtimeId)) ctx.log?.(`プレイヤーモード: ${mob} に攻撃が届かないため別の対象を探します（${String(error?.message ?? error).slice(0, 80)}）`)
+          return
+        }
+      }
       else await ctx.runtime.expeditionStrike(found, 'bow', { signal: ctx.signal })
       if (!ctx.cancelled()) {
         const dropCell = { x: Math.floor(found.position.x), y: Math.floor(found.position.y), z: Math.floor(found.position.z) }

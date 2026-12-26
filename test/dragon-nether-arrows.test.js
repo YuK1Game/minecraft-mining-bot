@@ -44,6 +44,8 @@ test('collect nearby meals on the nether bow search without starting a second tr
   ctx.operations.foraging.preview = () => ({ ready: true, distance: 90 })
   assert.equal(foodOnBowSearch(ctx, held, 16), false)
   assert.equal(foodOnBowSearch(ctx, name => name === 'raw_food' ? 6 : held(name), 16), true)
+  ctx.shared.activeSupply = { name: 'food', target: 16 }
+  assert.equal(foodOnBowSearch(ctx, name => name === 'raw_food' ? 4 : held(name), 16), true, 'finish the other stacks at the furnace')
 })
 
 test('with a feather but no flint or gravel anywhere, the nether kit does not wait for arrows', async () => {
