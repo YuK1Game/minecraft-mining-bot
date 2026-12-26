@@ -204,6 +204,34 @@ test('a chased source that missed with steps > 0 does not cancel a search trip, 
   assert.deepEqual(f.untils, [false, false, true])
 })
 
+test('a provision trip does not climb for an apple when cooked food is carried, and still allows emergency food', async () => {
+  for (const [health, meals, skip] of [[20, 9, true], [9, 9, false], [20, 0, false]]) {
+    const f = scene()
+    f.ctx.shared.expeditionStarterOnly = true
+    const apple = { runtimeId: '7401', kind: 'item', name: 'minecraft:apple', position: { x: 40, y: 70, z: 0 } }
+    const meat = { runtimeId: '7402', kind: 'item', name: 'minecraft:mutton', position: { x: 41, y: 64, z: 1 } }
+    f.ctx.operations.perception.entities = () => [apple, meat]
+    f.ctx.runtime.raw = () => ({ dimension: 'overworld', health })
+    f.ctx.runtime.inventory = () => ({ known: true, items: [{ slot: 0, name: 'minecraft:bread', count: meals }] })
+    const excluded = []
+    f.ctx.operations.foraging.preview = opts => {
+      const ids = opts.excludeRuntimeIds ?? []
+      excluded.push(ids)
+      return { ready: true, kind: 'drop', target: ids.includes(apple.runtimeId) ? meat : apple, distance: 2 }
+    }
+    f.ctx.operations.foraging.execute = async opts => {
+      excluded.push(opts.excludeRuntimeIds ?? [])
+      return { ok: true, serverConfirmed: true, foodGained: 1 }
+    }
+    await f.steps(1)
+    assert.ok(excluded.length >= 2)
+    for (const ids of excluded) {
+      assert.equal(ids.includes(apple.runtimeId), skip)
+      assert.equal(ids.includes(meat.runtimeId), false)
+    }
+  }
+})
+
 test('when the nearest source is already given up with no trip left, another live neighbour is hunted instead of departing', async () => {
   const PIG = { runtimeId: '2001', name: 'minecraft:pig', kind: 'prey', position: { x: 42.5, y: 64, z: 0.5 } }
   const SHEEP = { runtimeId: '2002', name: 'minecraft:sheep', kind: 'prey', position: { x: 44.5, y: 64, z: 0.5 } }

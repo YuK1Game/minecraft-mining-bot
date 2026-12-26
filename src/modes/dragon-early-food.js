@@ -133,6 +133,21 @@ async function provisionFood (ctx, wanted = 32) {
   // and raw meat is eaten as it is (raw-meat-keep.js keeps it only for a house's furnace). Waiting for a house held a
   // Bot at health 4, hunger 16 and no food (live 2026-11-29 20:03-20:09 JST, 「食料を用意する本拠点を確認します」).
   const homeless = !ctx.shared.playerHouse?.origin
+  // Stocking the home chest should not start a climb for a snack that
+  // cannot fill it. Keep the emergency and first-meal choices intact,
+  // and let the hunter keep its ordinary prey and fresh meat drops.
+  const huntOptions = omitted => {
+    const ids = new Set(omitted ?? [])
+    if (ctx.shared.expeditionStarterOnly && !homeless && count > 0 && ctx.runtime.raw()?.health > 12) {
+      for (const actor of ctx.operations.perception?.entities?.() ?? []) {
+        if (actor.kind !== 'item') continue
+        const name = actor.name ?? actor.item?.name
+        const id = actor.runtimeId ?? actor.runtimeEntityId ?? actor.entityId ?? actor.id
+        if (id != null && name && !PROVISIONS.test(name) && !MEAT.test(name)) ids.add(String(id))
+      }
+    }
+    return ids.size ? { stockpile: true, excludeRuntimeIds: [...ids] } : { stockpile: true }
+  }
   const origin = ctx.shared.playerHouse?.origin ?? (feet ? (state.foodAnchor ??= { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) }) : null)
   if (!feet || !origin) return pending('食料を用意する本拠点を確認します。')
   const here = distance(feet, origin) < 25
@@ -148,7 +163,7 @@ async function provisionFood (ctx, wanted = 32) {
   const inHouse = !homeless && here && require('./house/house-exit').inside(origin, feet)
   const gatherMore = raw && !inHouse && rawCount < Math.min(require('./cook-trip').BATCH, wanted - count) &&
     !(Number(ctx.runtime.raw()?.health) <= 12 || (count === 0 && Number(ctx.operations.food?.snapshot?.()?.hunger) < 18))
-  const seen = gatherMore ? ctx.operations.foraging?.preview?.({ stockpile: true }) : null
+  const seen = gatherMore ? ctx.operations.foraging?.preview?.(huntOptions()) : null
   const huntReady = seen?.ready === true && !foodReach(ctx.shared, { now: ctx.now }).given(seen.target?.runtimeId)
   // The steps of this goal and what is left of it, for the parent goal: gather, back to the kitchen, cook, receive.
   const left = step => ({ step, cooked: wanted - count, raw: rawCount })
@@ -317,7 +332,7 @@ async function provisionFood (ctx, wanted = 32) {
   const fished = await tryFishing(ctx, { origin: fishingOrigin, items, wanted, cookedCount: count })
   if (fished) return fished
   const forage = ctx.operations.foraging
-  let plan = forage.preview({ stockpile: true })
+  let plan = forage.preview(huntOptions())
   // Sources the hunt could not walk to are walked to once, then left alone (dragon-food-reach.js).
   const reach = foodReach(ctx.shared, { now: ctx.now })
   // When the nearest source is already given up with no trip left, look past it for another live source
@@ -325,7 +340,7 @@ async function provisionFood (ctx, wanted = 32) {
   let excludeRuntimeIds = null
   if (plan.ready && reach.given(plan.target?.runtimeId) && !reach.trip(plan.target, feet)) {
     const ids = reach.givenIds()
-    const alt = ids.length ? forage.preview({ stockpile: true, excludeRuntimeIds: ids }) : null
+    const alt = ids.length ? forage.preview(huntOptions(ids)) : null
     if (alt?.ready && !reach.given(alt.target?.runtimeId)) { plan = alt; excludeRuntimeIds = ids }
   }
   const name = target => String(target?.name ?? '').replace(/^minecraft:/, '')
@@ -347,7 +362,7 @@ async function provisionFood (ctx, wanted = 32) {
     const stop = () => forage.stop('食料集めを中断しました。')
     ctx.signal.addEventListener('abort', stop, { once: true })
     let hunt
-    try { hunt = await forage.execute({ stockpile: true, maxSteps: MAX_BATCH, maxHits: MAX_BATCH, timeoutMs: 25000, ...(excludeRuntimeIds ? { excludeRuntimeIds } : {}) }) } finally { ctx.signal.removeEventListener('abort', stop) }
+    try { hunt = await forage.execute({ ...huntOptions(excludeRuntimeIds), maxSteps: MAX_BATCH, maxHits: MAX_BATCH, timeoutMs: 25000 }) } finally { ctx.signal.removeEventListener('abort', stop) }
     const gave = reach.note(hunt, ctx.getFeet?.())
     // A hunt that got nothing says which source it was and why, each time (it was silent until the source was given up).
     if (!gave && hunt?.target && !(hunt.foodGained > 0) && !(hunt.hits > 0)) {
@@ -408,7 +423,7 @@ async function provisionFood (ctx, wanted = 32) {
     // The search trip ends as soon as a fresh food source comes into view (dragon-trip.js).
     let found = null
     const until = () => {
-      const seen = forage.preview({ stockpile: true, excludeRuntimeIds: reach.missedIds() })
+      const seen = forage.preview(huntOptions(reach.missedIds()))
       if (seen.ready !== true || reach.missed(seen.target?.runtimeId)) return false
       if (Number.isFinite(seen.distance) && seen.distance > SEARCH_STOP_M) return false
       found = seen
