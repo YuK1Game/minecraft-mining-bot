@@ -377,8 +377,9 @@ function createMineSupplies (ctx, actions, storage) {
     // reserve as without wood so the mine can also collect exposed ore.
     // The work still requires every light and floor receipt.
     const enoughLight = have('torch') >= 4 || have('torch') >= 2 && have('stick') >= 4
-    if (enoughLight && have('torch') < needs.torch && !coalHeld &&
-        (!woodHeld || insideMine(ctx, branch) && require('./mine-night').night(ctx))) {
+    if (have('torch') < needs.torch && !coalHeld &&
+        (enoughLight && (!woodHeld || insideMine(ctx, branch) && require('./mine-night').night(ctx)) ||
+          !shaftOnly && insideMine(ctx, branch) && require('./mine-charcoal').lightsToSeam(ctx, branch, id, have('torch')))) {
       delete branch.refillTorches
       needs.torch = have('torch')
     }

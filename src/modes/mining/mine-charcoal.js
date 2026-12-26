@@ -6,6 +6,26 @@ const { serviceHomeFurnaces } = require('../house/house-furnace-work')
 const { held } = require('./mine-observed')
 const { blocked, interrupted } = require('../return/return-result')
 
+// Avoid a full ascent for charcoal if even the upper bound on lights
+// through this seam fits. Do not discount a planned placement based on
+// a stale observation, and keep two torches for repairs on the way.
+function lightsToSeam (ctx, branch, layer, torches) {
+  if (!ctx.shared?.expeditionStarterOnly || ctx.memory?.stage !== 'early' || !(torches >= 2 && torches < 8) ||
+      branch.request?.resource !== 'diamond' || branch.request.layer !== layer || !branch.lobbyReady?.[layer]) return false
+  const end = branch.plan.layers.find(l => l.id === layer)?.lastDiamondStep
+  const cursor = branch.progress?.[layer]?.cursor
+  if (!end || !Number.isSafeInteger(cursor) || cursor < 0) return false
+  const { mineSteps, stepCells } = require('./mine-geometry')
+  const steps = mineSteps(branch.plan, { layer })
+  let left = torches - 2
+  for (let i = cursor; i < steps.length; i++) {
+    left -= stepCells(branch.plan, steps[i]).torch.length
+    if (left < 0) return false
+    if (steps[i].id === end) return true
+  }
+  return false
+}
+
 // A previous partial furnace load may have left only a few torches.
 // A full load is worthwhile for the next deep trip while beside home,
 // provided the sticks, fuel, and four logs for the next room all fit.
@@ -74,4 +94,4 @@ async function mineCharcoal (ctx, actions, batches) {
   return blocked('MINE_CHARCOAL_COOKING', { kind: 'time', ms: 2500 }, { detail: result.checked ? say(got) : result.reason })
 }
 
-module.exports = { mineCharcoal, shouldRefillAtHome }
+module.exports = { mineCharcoal, shouldRefillAtHome, lightsToSeam }
