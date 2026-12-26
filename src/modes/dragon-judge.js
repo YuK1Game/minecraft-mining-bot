@@ -57,7 +57,7 @@ module.exports = {
   mineCargo: (inventory, pending) => ['mine.cargo', '採掘場の荷を収納します', pending ? '収納の続きが残っている' : slots(inventory)],
   stash: (inventory, where) => ['stash', where === 'mine' ? 'いま要らない物を採掘場のチェストへ預けて持ち物を空けます' : 'いま要らない物を本拠点のチェストへ預けて持ち物を空けます', `${slots(inventory)}（35 枠から）`],
   pack: inventory => ['pack', 'いらない物を捨てて持ち物を空けます', `${slots(inventory)}（35 枠から）`],
-  heal: (health, hunger) => ['heal', '体力の回復を先にします', `体力 ${one(health)}（12 以下で始め、18 で終わり）・満腹度 ${one(hunger)}`],
+  heal: (health, hunger, threshold = 12) => ['heal', '体力の回復を先にします', `体力 ${one(health)}（${threshold} 以下で始め、18 で終わり）・満腹度 ${one(hunger)}`],
   hungry: (hunger, want) => ['hungry', want === 'eat' ? '食事を先に取ります' : '食料を先に用意します', Number.isFinite(hunger) && hunger >= 18 && want !== 'eat' ? `満腹度 ${one(hunger)}（遠征用の食料を補充中）` : `満腹度 ${one(hunger)}（18 未満）${want === 'eat' ? '' : 'で、食べられる物がない'}`],
   recover: record => ['recover', '死亡後の復帰・回収を先にします', record.recovery ? '復帰の記録が残っている' : '落とした物の回収の記録が残っている'],
   weapon: () => ['weapon', '石の剣を作ります', '持ち物に武器がない'],

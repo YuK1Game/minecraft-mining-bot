@@ -237,11 +237,26 @@ async function hunt (ctx, n) {
     n.returning = bootstrap ? 'first_rods' : brewTrip ? 'ingredients' : 'rods'
     return pending('採取した素材を持って地上へ戻ります')
   }
+  const cover = require('./nether/blaze-cover').blazeCover(ctx, n, enemies)
+  // The first pair is already at home. In a loss-on-death world an
+  // unprotected fight for all the remaining rods can undo a whole trip.
+  // This return is not evidence of a complete eye budget.
+  const rods = count(ctx, 'blaze_rod')
+  if (rods && n.firstReturned && n.banked && !brewTrip && sourceFound && !keepInventoryRule(ctx) &&
+      !(ctx.supplies.remainingEffect?.('fire_resistance') > 20000) &&
+      (rods >= 2 || cover && !hasBow && cover.exposure(at) >= 2)) {
+    n.returning = 'secure_rods'
+    return pending(`ブレイズロッド${rods}本を確保したので、いったん拠点へ預けに戻ります。`)
+  }
+  if (cover && !blazePost.inside(ctx, n, at)) {
+    const retreat = await cover.retreat()
+    if (retreat || !live(ctx)) return retreat ?? pending('ブレイズの射線を確認します。')
+  }
   const sword = await require('./nether/hunt-sword').fortressSword(ctx, n, at, enemies, pending)
   if (sword) return sword
   // By the blazes' spawner the hunt is held from a pit next to it (nether/blaze-post.js), not on the open platform.
   if (!brewTrip) {
-    const posted = await blazePost.step(ctx, n, at, { blazes: enemies.filter(a => a.entityType === 'minecraft:blaze'), rods: drops.filter(a => a.name === 'minecraft:blaze_rod') })
+    const posted = await blazePost.step(ctx, n, at, { blazes: enemies.filter(a => a.entityType === 'minecraft:blaze'), rods: drops.filter(a => a.name === 'minecraft:blaze_rod' && (!cover || cover.allow(cell(a.position)))) })
     if (posted) return posted
   }
   const missed = n.missedShot
@@ -264,7 +279,7 @@ async function hunt (ctx, n) {
       n.missedShot = { id: target.runtimeId, position: target.position, until: Date.now() + 8000 }
     }
   }
-  const loot = await retrieve(ctx, n, drops)
+  const loot = await retrieve(ctx, n, drops, cover)
   if (loot) return loot
   if (!n.brewed) {
     const gathered = await ingredients(ctx, n, at)

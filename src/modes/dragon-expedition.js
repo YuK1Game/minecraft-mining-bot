@@ -67,7 +67,14 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
   }
   const holdBlazePost = (current = raw()) => active() && current?.dimension === 'nether' &&
     require('./nether/blaze-spawner').nearPost(state.peek?.(), getFeet?.(), getBlock)
-  const shouldRecover = current => current.health <= 12 || current.health <= 16 && holdBlazePost(current)
+  let recoveryAt = 12
+  const shouldRecover = current => {
+    if (current.health > 16) return false
+    const threshold = holdBlazePost(current) ? 16 : 12
+    if (current.health > threshold) return false
+    if (!recoveringHealth) recoveryAt = threshold
+    return true
+  }
   function guard () {
     if (!acting || !currentController || currentController.signal.aborted) return
     const current = raw()
@@ -107,6 +114,7 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
     mine.acted = true
     const result = await run(record, controller.signal, recoveringHealth, {
       n: mine.n,
+      recoveryAt,
       wait: code => { if (live === mine) mine.wait = code ? { code } : null },
       // A long action can outlast the last displayed result by minutes.
       // Its text belongs to this run only, never to the checkpoint or ledger.

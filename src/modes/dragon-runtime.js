@@ -232,7 +232,7 @@ function createDragonRuntime (ports) {
     if (recoverHealth && dim !== 'end') {
       // Healing is the work now: more health than at any time since the last result is a mark, a hit and a heal in turn is none.
       ledger.mark('health', 20 - Number(raw().health), 2)
-      judge(...says.heal(raw().health, ctx.operations.food?.snapshot?.()?.hunger))
+      judge(...says.heal(raw().health, ctx.operations.food?.snapshot?.()?.hunger, live.recoveryAt))
       return heal({ ctx, record, dim, shared, runtime, threatened: ports.threatened, supplies, nether: stepNether, recover: recoverDragon, rest })
     }
     // The house's door lost its button and nothing to make one is carried: the plank first (house/door-button-need.js).

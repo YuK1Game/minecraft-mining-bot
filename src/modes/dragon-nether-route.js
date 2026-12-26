@@ -92,10 +92,12 @@ function refused (nether, p, now = Date.now()) {
 }
 const shut = (nether, p, now = Date.now()) => nether.backFail?.cell === cellKey(p) && nether.backFail.tries >= BACK_TRIES && now - nether.backFail.since >= BACK_MS
 
-async function retrieve (ctx, nether, drops) {
+async function retrieve (ctx, nether, drops, cover = null) {
+  if (!drops.length) return null
   const candidates = reachable(ctx)
   for (const drop of drops) {
-    const stand = candidates.find(p => Math.abs(p.x + 0.5 - drop.position.x) < 1.2 && Math.abs(p.z + 0.5 - drop.position.z) < 1.2 && Math.abs(p.y - drop.position.y) <= 0.8)
+    const stand = candidates.find(p => Math.abs(p.x + 0.5 - drop.position.x) < 1.2 && Math.abs(p.z + 0.5 - drop.position.z) < 1.2 && Math.abs(p.y - drop.position.y) <= 0.8 &&
+      (!cover || cover.allow(p)))
     if (!stand || !dropWanted(ctx, drop)) continue
     if (await walkTo(ctx, stand)) recordStep(nether, cell(ctx.getFeet()))
     return pending('足場のあるドロップに近づき、持ち物の受信で回収を確認します')
