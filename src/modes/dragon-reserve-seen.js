@@ -19,11 +19,35 @@
 // one memory of received chest contents (return/container-ports.js, `shared.playerChestMemory`), which every opener of
 // a chest writes: the expedition, the return, the storage. A large chest is remembered under the half that was
 // opened, so the later record of the house's pair is the one read.
-const { count } = require('./dragon-supply-kit')
+const { count, home } = require('./dragon-supply-kit')
 const { chestPairs } = require('./house/house-large-chests')
 
 const key = at => `${at.x},${at.y},${at.z}`
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
+const meals = home.find(([name]) => name === 'food')[1]
+function halvesOf (shared, at) {
+  try { return (shared.playerHouse?.origin ? chestPairs(shared.playerHouse.origin) : [])
+    .map(pair => pair.map(step => step.position)).find(pair => pair.some(p => same(p, at))) ?? [at] } catch { return [at] }
+}
+
+// Only surplus cooked food is normal stock. An actual recovery or a
+// player without a meal can still use the emergency ration.
+function foodFloor (ctx, name, held) {
+  const at = ctx.memory?.early?.reserveAt
+  if (name !== 'food' || !(held > 0) || !ctx.shared?.expeditionStarterOnly || !at ||
+      ctx.memory.recovery || ctx.memory.lootRecovery || ctx.runtime?.raw?.()?.health <= 8) return null
+  const halves = halvesOf(ctx.shared, at)
+  return pos => halves.some(p => same(p, pos)) ? meals : 0
+}
+
+function reserveMealsMissing (ctx) {
+  const at = ctx.memory?.early?.reserveAt, memory = ctx.shared?.playerChestMemory
+  if (!at || !ctx.shared?.expeditionStarterOnly || !memory?.seen) return false
+  memory.ensure?.()
+  const slots = halvesOf(ctx.shared, at).sort((a, b) => (memory.at?.get(key(b)) ?? 0) - (memory.at?.get(key(a)) ?? 0))
+    .map(p => memory.seen.get(key(p))).find(Array.isArray)
+  return slots?.length === 54 && slots.every(s => s?.known === true) && count('food', slots) < meals
+}
 
 // The expedition has just received the chest at `at`: `slots`, counted for `names`.
 function noteReserve (shared, at, names, slots) {
@@ -37,8 +61,7 @@ function reserveCounts (shared) {
   if (!seen) return null
   const memory = shared.playerChestMemory
   if (!seen.at || !Array.isArray(seen.names) || !memory?.seen) return seen.counts ?? null
-  let halves = [seen.at]
-  try { halves = (shared.playerHouse?.origin ? chestPairs(shared.playerHouse.origin) : []).map(pair => pair.map(step => step.position)).find(pair => pair.some(at => same(at, seen.at))) ?? halves } catch { /* No blueprint pair: the chest's own cell. */ }
+  const halves = halvesOf(shared, seen.at)
   let slots = null, newest = -Infinity
   for (const at of halves) {
     const found = memory.seen.get(key(at)), when = memory.at?.get(key(at)) ?? 0
@@ -47,4 +70,4 @@ function reserveCounts (shared) {
   return slots ? Object.fromEntries(seen.names.map(name => [name, count(name, slots)])) : seen.counts ?? null
 }
 
-module.exports = { noteReserve, reserveCounts }
+module.exports = { noteReserve, reserveCounts, foodFloor, reserveMealsMissing }

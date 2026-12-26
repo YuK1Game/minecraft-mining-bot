@@ -73,6 +73,22 @@ test('Nether handover waits for the worn gold slot and supplies; the reserve sta
   assert.equal(state.outfitted, true)
 })
 
+test('a fully read reserve that has lost its meals is replenished before departure', async () => {
+  const at = chestOf(house.origin)
+  const state = { spawnReady: true, reserveReady: true, reserveAt: at }
+  const ctx = context(state, { prepare: async () => ({ done: true }) })
+  ctx.runtime.armor = () => worn(['minecraft:diamond_chestplate', 'minecraft:diamond_leggings', 'minecraft:diamond_helmet', 'minecraft:golden_boots'])
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'early'
+  const slots = Array.from({ length: 54 }, (_, slot) => ({ slot, known: true, name: null, count: 0 }))
+  ctx.shared.playerChestMemory = { seen: new Map([[[at.x, at.y, at.z].join(), slots]]) }
+  const out = await runDragonEarly(ctx)
+  assert.equal(out.done, false)
+  assert.equal(state.reserveReady, false)
+  assert.notEqual(state.outfitted, true)
+  assert.match(out.reason, /予備.*食料/)
+})
+
 test('a half-withdrawn reserve resumes at home before another trip for diamonds', async () => {
   const state = { spawnReady: true, reserveReady: true, reserveAt: chestOf(house.origin) }
   const ctx = context(state, {})

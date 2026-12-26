@@ -41,6 +41,16 @@ test('cooked food in a chest is taken first, raw meat when there is none', async
   assert.match(raw.logs[0], /raw_food は記録済みのチェスト \(104, 65, 104\) に 7 個あるため、作る前にそこから取り出します（不足 6）/)
 })
 
+test('ordinary food restocking takes only the surplus over the eight reserved meals', async () => {
+  for (const [stock, have, take] of [[8, 15, 0], [11, 15, 3], [8, 0, 8]]) {
+    const f = fixture({ chests: [['104,65,104', large([['cooked_beef', stock]])]], bag: [['bread', have]] })
+    f.ctx.shared.expeditionStarterOnly = true
+    f.ctx.memory = { stage: 'early', early: { reserveReady: true, reserveAt: { x: 104, y: 65, z: 104 } } }
+    await takeFoodStock(f.ctx, 32, f.ports)
+    assert.deepEqual(f.calls, take ? [['bank', 104, 'food', have + take, true]] : [])
+  }
+})
+
 test('what the bag already holds, cooked or raw, is not asked of the chest again', async () => {
   const f = fixture({ chests: [['104,65,104', large([['beef', 30]])]], bag: [['cooked_beef', 2], ['mutton', 3]] })
   assert.notEqual(await takeFoodStock(f.ctx, 8, f.ports), null)

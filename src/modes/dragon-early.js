@@ -146,6 +146,11 @@ async function runDragonEarly (ctx) {
   const result = reason => ({ done: false, reason })
   const next = objectiveNow({ runtime, shared, memory, getFeet: ctx.getFeet })
   if (cancelled() || next.legacy || next.id === 'observe') return result(next.label)
+  if (next.id === 'nether_kit' && state.reserveReady && !memory.recovery && !memory.lootRecovery &&
+      require('./dragon-reserve-seen').reserveMealsMissing(ctx)) {
+    state.reserveReady = false
+    return result('予備チェストの食料が減ったため、出発前に補充します。')
+  }
   if (next.ready) return { done: true, reason: next.label }
   if (next.id === 'base' || next.id === 'base_finish') {
     // The build is the Waterguard's step, which ran before this one and gave way: it does not start while the mine has

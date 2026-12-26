@@ -30,7 +30,7 @@ const SKIPPED = new Set(['water_bucket'])
 // A chest of the home: the ones the supplies take from over the house's own way (HOME_M of its origin, on its floors).
 const { homeChest } = require('./stock-count')
 
-function storedItems (shared, name, feet, missing = 1, { inMine = false, maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false } = {}) {
+function storedItems (shared, name, feet, missing = 1, { inMine = false, maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false, reserved = null } = {}) {
   const memory = shared?.playerChestMemory, item = bare(name)
   if (!memory || !feet || SKIPPED.has(item) || !(missing > 0)) return []
   try { memory.ensure?.() } catch { /* read back on the next look */ }
@@ -41,7 +41,7 @@ function storedItems (shared, name, feet, missing = 1, { inMine = false, maxHome
     // By default the supplies read a chest as a large one (54 slots received); single chests (27) are opt-in.
     const validSlots = Array.isArray(slots) && (slots.length === 54 || (allowSingle && slots.length === 27))
     if (![x, y, z].every(Number.isFinite) || !validSlots) continue
-    const count = slots.filter(slot => matches(item, slot)).reduce((sum, slot) => sum + slot.count, 0)
+    const count = slots.filter(slot => matches(item, slot)).reduce((sum, slot) => sum + slot.count, 0) - (reserved?.({ x, y, z }) ?? 0)
     if (count < minNeeded) continue
     const distance = Math.hypot(x + 0.5 - feet.x, z + 0.5 - feet.z)
     const home = homeChest(origin, { x, y, z })
@@ -57,13 +57,13 @@ const keyOf = entry => `${entry.pos.x},${entry.pos.y},${entry.pos.z}:${entry.nam
 
 // The chest to take from now, or null. `have` counts the bag.
 // `homeShut(pos)`: the house's door cannot be opened now and this chest stands behind it (house/door-button-need.js).
-function nextStored (shared, name, feet, missing, { inMine = false, have = 0, now = Date.now(), maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false, homeShut = null, hasRoom = false } = {}) {
+function nextStored (shared, name, feet, missing, { inMine = false, have = 0, now = Date.now(), maxHomeDistance = HOME_REACH_M, minCount = null, allowSingle = false, homeShut = null, hasRoom = false, reserved = null } = {}) {
   const tried = shared.dragonStoredTried ??= {}
   // The home's chests share one way home: when the walk to one of them did not get there, the others rest as long.
   // Live 2026-12-09 08:43-08:51 JST: after (15336, 79, 11513) was not reached, (15335, 79, 11513) beside it was walked to
   // for another four minutes from the same pond, and the furnace was never made from what the Bot carried.
   const away = shared.dragonStoredHomeAway?.[bare(name)]
-  for (const entry of storedItems(shared, name, feet, missing, { inMine, maxHomeDistance, minCount, allowSingle })) {
+  for (const entry of storedItems(shared, name, feet, missing, { inMine, maxHomeDistance, minCount, allowSingle, reserved })) {
     if (homeShut?.(entry.pos)) continue
     if (entry.home && away != null && now - away < REST_MS) continue
     const last = tried[keyOf(entry)]
@@ -110,10 +110,11 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
   const homeShut = require('./house/door-button-need').behindShutDoor(ctx)
   const used = ctx.shared.inventoryUncertain ? null : require('./mining/mine-carry').occupied(ctx.runtime.inventory?.())
   const hasRoom = used != null && used < 36
-  let entry = nextStored(ctx.shared, name, feet, target - have, { inMine, have, now, homeShut, hasRoom })
+  const reserved = require('./dragon-reserve-seen').foodFloor(ctx, name, have)
+  let entry = nextStored(ctx.shared, name, feet, target - have, { inMine, have, now, homeShut, hasRoom, reserved })
   if (!entry && (allowFarHome || allowSingle)) {
     entry = nextStored(ctx.shared, name, feet, target - have, {
-      inMine, have, now, homeShut, hasRoom,
+      inMine, have, now, homeShut, hasRoom, reserved,
       maxHomeDistance: allowFarHome ? Infinity : HOME_REACH_M,
       minCount: allowFarHome ? 1 : null,
       allowSingle
@@ -126,7 +127,7 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
     // Why a recorded chest that holds it was passed over, once a minute: with 58 cobblestone in the house chest the Bot
     // walked the house for surface stone, and the log said nothing of the chest (live 2026-12-05 01:24-01:32 JST).
     const resting = storedItems(ctx.shared, name, feet, target - have, {
-      inMine,
+      inMine, reserved,
       maxHomeDistance: allowFarHome ? Infinity : HOME_REACH_M,
       minCount: allowFarHome ? 1 : null,
       allowSingle

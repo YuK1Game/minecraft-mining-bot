@@ -20,7 +20,8 @@ const SNACKS = ['golden_carrot', 'pumpkin_pie', 'apple', 'carrot', 'melon_slice'
 function stocked (ctx, name, missing, have) {
   const feet = ctx.getFeet?.()
   if (!feet || !(missing > 0)) return null
-  return nextStored(ctx.shared, name, feet, missing, { inMine: false, have, now: (ctx.now ?? Date.now)(), maxHomeDistance: Infinity, minCount: 1, allowSingle: true })
+  const reserved = require('./dragon-reserve-seen').foodFloor(ctx, name, have)
+  return nextStored(ctx.shared, name, feet, missing, { inMine: false, have, now: (ctx.now ?? Date.now)(), maxHomeDistance: Infinity, minCount: 1, allowSingle: true, reserved })
 }
 
 // held(name): the bag's count of `food` / `raw_food`. leaveMine(): the mine's own way out for a supply of the surface

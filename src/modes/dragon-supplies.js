@@ -885,12 +885,13 @@ function createDragonSupplies (ctx) {
     }
     return result
   }
-  async function moveStock (pos, name, amount, take) {
+  async function moveStock (pos, name, amount, take, keep = 0) {
     if (cancelled()) return
     if (take && name === 'bow' && refitIron.refitting(ctx.memory) && held('bow') === 1) {
       return box.withdraw(pos, slots => select(require('./stronghold/bow-reserve').bestFirst(ctx, slots), name, amount, true), { aborted: cancelled })
     }
-    if (take) return await box.withdraw(pos, slots => select(slots, name, amount, true), { aborted: cancelled })
+    if (take) return await box.withdraw(pos, slots => select(slots, name,
+      keep ? Math.min(amount, Math.max(0, count(name, slots) - keep)) : amount, true), { aborted: cancelled })
     return await box.deposit(pos, select(rows(), name, amount, false), { aborted: cancelled })
   }
   async function bank (pos, item, amount, take) {
@@ -898,7 +899,8 @@ function createDragonSupplies (ctx) {
     if (!slots) return pending('補給用のラージチェストを開き、54枠を確認します。')
     const observed = take ? held(name) : count(name, slots)
     if (observed >= amount) return done(name + ' の保管数・所持数を確認しました。')
-    await moveStock(pos, name, amount - observed, take)
+    const keep = take && require('./dragon-reserve-seen').foodFloor(ctx, name, observed)?.(pos)
+    await moveStock(pos, name, amount - observed, take, keep)
     return pending(name + ' の移動後の数量を確認します。')
   }
   async function reserve (pos, { mode, kit, keepReserve = false, partial = false } = {}) {
