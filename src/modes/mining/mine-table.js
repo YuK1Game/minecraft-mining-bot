@@ -245,9 +245,14 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
     // An extra diamond landing can be commissioned on the same trip.
     // Sticks help with tools, but only planks or logs can make its pair.
     const room = ctx.shared?.expeditionStarterOnly && request?.resource === 'diamond' && request.requester === 'early' ? 16 : 0
-    const forTools = Math.min(KIT_WOOD, Math.floor(count(bag, 'stick') / 2))
-    const wood = woodOf(bag) + forTools
-    if (table && wood >= KIT_WOOD + room) { delete state.mineKit; return null }
+    // A long iron order starting with eight torches spent six of the
+    // pick handles as soon as it found coal. Reserve one stick for each
+    // batch of four torches, at most one more log on this surface trip.
+    const longIron = ctx.shared?.expeditionStarterOnly && request?.resource === 'raw_iron' &&
+      request.targetHeld - count(bag, 'raw_iron') >= 8
+    const handles = KIT_WOOD + (longIron ? Math.ceil(Math.max(0, 32 - count(bag, 'torch')) / 8) : 0)
+    const wood = woodOf(bag) + Math.min(handles, Math.floor(count(bag, 'stick') / 2))
+    if (table && wood >= handles + room) { delete state.mineKit; return null }
     const last = state.mineKit, since = last && at - last.at <= KIT_GAP_MS ? last.since : at
     if (at - since >= KIT_MS) {
       delete state.mineKit
@@ -257,7 +262,7 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
     }
     state.mineKit = { since, at }
     // The wood first, the table's four planks with it; then the table, made of it.
-    const want = KIT_WOOD + room + (table ? 0 : 4)
+    const want = handles + room + (table ? 0 : 4)
     if (wood < want) return { name: 'log', amount: count(bag, 'log') + Math.ceil((want - wood) / 4) }
     return { name: 'crafting_table', amount: 1 }
   }

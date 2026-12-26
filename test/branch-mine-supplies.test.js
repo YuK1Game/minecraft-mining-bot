@@ -272,6 +272,31 @@ test('three quarters of a cobblestone refill go into the mine; less keeps gather
 // Live 2026-12-25 12:34-12:44 and 12:54-13:04 JST (Y24, the first nights with the wall table, mine-table.js): the Bot had
 // gone down with no table and no wood (the torch refill burnt the last logs to charcoal at 12:24), so the corridor's
 // slabs, then a stone pickaxe (「planks 0/2 ← log 0/1」), waited for the morning in the mine.
+test('a long iron order budgets the next torch refill separately from stone pick handles, on the way down only', async () => {
+  const f = fixture([], { ladder: 64, oak_log: 1, stick: 9, torch: 8, raw_iron: 3 })
+  f.ctx.shared = { expeditionStarterOnly: true }
+  f.branch.request = { resource: 'raw_iron', requester: 'nether', targetHeld: 24, layer: 'upper' }
+  const ensure = () => f.supplies.ensure(f.plan, { layer: 'upper' })
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_IN_PROGRESS')
+  assert.deepEqual(f.calls, [['acquire', 'log', 2]])
+  const item = name => f.inv.items.find(i => i.name === 'minecraft:' + name)
+  item('oak_log').count = 2
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
+  item('oak_log').count = 1
+  item('torch').count = 32
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
+  item('torch').count = 8
+  item('raw_iron').count = 22
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
+  item('raw_iron').count = 3
+  f.ctx.runtime = { raw: () => ({ profile: 'p', realm: { id: 'r' }, dimension: 'overworld' }) }
+  f.branch.shaft = { depth: f.plan.layers[0].y }
+  f.ctx.getFeet = () => ({ ...f.plan.shaft.ladder, y: f.plan.layers[0].y + 3 })
+  assert.ok(require('../src/modes/mining/mine-location').insideMine(f.ctx, f.branch))
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
+  assert.equal(f.calls.length, 1)
+})
+
 test('the diamond kit leaves actual planks for another chest pair even when the bag already has sticks', () => {
   const f = fixture([], { oak_log: 3, stick: 20, crafting_table: 1 })
   f.ctx.shared = { expeditionStarterOnly: true }
