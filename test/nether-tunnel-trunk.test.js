@@ -230,6 +230,19 @@ test('refused for fifteen seconds it says why once, and the search leads back on
 })
 
 // Live 2026-12-10 03:22-03:30 JST: eight cells north along the dug way, eight cells south by the search, 130 times.
+test('a detour well past the reversing stretch can rejoin a forward tunnel before five minutes', async () => {
+  const s = scene([[0, 0, 0, 400]], { feet: { x: 0, y: Y, z: 132 } })
+  await s.step()
+  const plan = s.nether.fortressTunnel
+  plan.trunkCame = '0,' + Y + ',100'
+  plan.trunkTurn = { n: 3, at: Date.now(), said: true }
+  const here = s.at().z
+  await s.step()
+  assert.equal(plan.trunkTurn, undefined)
+  assert.ok(s.at().z > here + 3)
+  assert.equal(s.mined.length, 0)
+})
+
 test('a dug way that leads to and fro is left after three turns, and the tunnel is dug on from there', async () => {
   // Whatever the cause, the walk here always ends eight cells back the way it came.
   const s = scene([[0, 0, 0, 400]], { feet: { x: 0, y: Y, z: 100 } })

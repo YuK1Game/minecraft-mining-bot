@@ -175,6 +175,18 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   // (two ways of about the same worth, or a reading of the record that differs from cell to cell), and to and fro
   // is no way. For TURN_REST_MS the tunnel is dug on from here by the search. Live 2026-12-10 03:22-03:30 JST the
   // Bot walked eight cells south and eight north in its second tunnel 130 times.
+  // The reversal guard belongs to the stretch that was oscillating.
+  // After a real advance of two hops, use a forward connection again
+  // instead of cutting a parallel tunnel until the timeout.
+  if (plan.trunkTurn && typeof plan.trunkCame === 'string' && way.length) {
+    const [x, y, z] = plan.trunkCame.split(',').map(Number)
+    const from = leftFrom({ x, y, z }), here = leftFrom(at)
+    const link = way.slice(0, HOP)
+    if (from - here >= 2 * HOP && link.every(p => leftFrom(p) <= here) && leftFrom(link.at(-1)) < here) {
+      delete plan.trunkTurn
+      delete plan.trunkCame
+    }
+  }
   const turning = (plan.trunkTurn?.n ?? 0) >= TURNS && t - plan.trunkTurn.at < TURN_REST_MS
   if (turning && !plan.trunkTurn.said) {
     plan.trunkTurn.said = true
