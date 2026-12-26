@@ -3,7 +3,8 @@
 const { isMineNaturalBlock } = require('./mine-vein-geometry')
 const { solid, count, scope, live, save, stopped, blocked, results } = require('./mine-common')
 const { extendMineProgress } = require('./mine-state')
-const { MAX_LAYERS } = require('./mine-layers')
+const { MAX_LAYERS, supportsResource } = require('./mine-layers')
+const { mineSteps } = require('./mine-geometry')
 const { protectedByWorkings } = require('./mine-kept')
 
 // A landing cut into the side of a completed shaft needs a backed ladder,
@@ -44,20 +45,46 @@ function betweenLevels (plan, survey, max) {
 
 // The vein caller has first refusal. Until then leave the current seam,
 // unfinished work and all placements with their original owners.
-function throughSeam (level, steps, cursor) {
-  if (cursor >= steps.length) return true
+function lastSeam (level, steps) {
   const ends = level.oreRoute?.resource === 'diamond' && level.oreRoute.ends
-  const last = level.lastDiamondStep
+  return level.lastDiamondStep
     ? steps.findIndex(s => s.id === level.lastDiamondStep)
     : ends ? steps.findLastIndex(s => ends[s.segmentId] === s.offset) : -1
+}
+
+function throughSeam (level, steps, cursor) {
+  if (cursor >= steps.length) return true
+  const last = lastSeam(level, steps)
   return last >= 0 && cursor > last
+}
+
+// An equipment loss can start another order on a different level.
+// Keep the remaining surveyed cuts ahead of a new room. The recorded
+// access is only a destination: the miner rechecks each block and drop.
+function unfinishedSeam (branch) {
+  const { plan, request, progress, shaft } = branch
+  let best = null, distance = Infinity
+  for (const level of plan.layers) {
+    const id = level.id, state = progress[id]
+    if (id === request.layer || !supportsResource(level, 'diamond') || !shaft.landings?.[id] ||
+        !branch.lobbyReady?.[id] || !Number.isSafeInteger(state?.cursor) || state.cursor >= state.stepCount ||
+        (!level.lastDiamondStep && level.oreRoute?.resource !== 'diamond')) continue
+    const steps = mineSteps(plan, { layer: id })
+    const last = lastSeam(level, steps)
+    if (last < state.cursor || plan.closed?.includes(steps[last].id)) continue
+    if (last - state.cursor < distance) {
+      best = level
+      distance = last - state.cursor
+    }
+  }
+  return best
 }
 
 async function addBetween (ctx, branch, steps, progress) {
   const { plan, request, shaft } = branch
   if (!ctx.shared?.expeditionStarterOnly || ctx.memory?.stage !== 'early' || request?.resource !== 'diamond' ||
       branch.segmentTask || branch.vein || branch.pendingAction || branch.intent || branch.retiring ||
-      plan.layers.length >= MAX_LAYERS || plan.shaft.bottomY > -10 || shaft?.depth !== plan.shaft.bottomY ||
+      plan.shaft.bottomY > -10 || shaft?.depth !== plan.shaft.bottomY ||
       !branch.lobbyReady?.[request.layer] || !shaft.landings?.[request.layer] || progress.layer !== request.layer) return null
   const level = plan.layers.find(l => l.id === request.layer)
   const feet = ctx.getFeet()
@@ -66,9 +93,21 @@ async function addBetween (ctx, branch, steps, progress) {
   const key = JSON.stringify([before, plan.id, plan.revision, level.id, progress.cursor === steps.length])
   const checked = ctx.shared.mineBetweenChecked
   if (checked?.key === key && (checked.attempts >= 3 || progress.confirmedSteps - checked.confirmed < 5)) return null
-  if (!live(ctx, before) || count(ctx, 'diamond') >= request.targetHeld) return null
+  if (!live(ctx, before) || count(ctx, 'diamond') >= request.targetHeld || mine.branch !== branch) return null
+  const resume = unfinishedSeam(branch)
+  if (resume) {
+    branch.request = { ...request, layer: resume.id }
+    if (!await save(ctx, branch, before)) {
+      branch.request = request
+      return blocked('MINE_CHECKPOINT', '再開するダイヤ坑道を保存します。', 'owner_released')
+    }
+    const detail = `確認済みのダイヤ鉱脈へ続くY${resume.y}の坑道を第${branch.progress[resume.id].cursor + 1}区間から再開します。`
+    ctx.log?.('採掘場: ' + detail)
+    return results.partial('MINE_DIAMOND_LEVEL_RESUMED', { detail })
+  }
+  if (plan.layers.length >= MAX_LAYERS) return null
   const world = ctx.runtime.host?.()?.world
-  if (!world || mine.branch !== branch) return null
+  if (!world) return null
   ctx.activity?.('既設のはしごから届く高さでダイヤの鉱脈と足場を調べています。')
   const out = await require('./mine-extension').planMineExtension({
     world, getState: () => ctx.runtime.mineState?.() ?? ctx.runtime.raw(), plan,

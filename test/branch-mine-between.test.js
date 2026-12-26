@@ -117,6 +117,54 @@ test('a mine checkpoint and the next diamond order change together, after measur
   assert.equal(saved.shaft.landings['layer-2'], undefined)
 })
 
+test('a second diamond kit resumes a surveyed branch in an existing room before building a new landing', async () => {
+  const { addBetween } = require('../src/modes/mining/mine-between')
+  const f = fixture(), plan = (await planMineExtension(f.options)).plan
+  const earlier = plan.layers.at(-1)
+  const oldSteps = mineSteps(plan, { layer: earlier.id })
+  const access = oldSteps.findIndex(s => s.id === earlier.lastDiamondStep)
+  assert.ok(access > 0)
+  const branch = { plan, request: { layer: 'lower', resource: 'diamond', targetHeld: 5, requester: 'early' },
+    progress: Object.fromEntries(plan.layers.map(({ id }) => [id, createMineState(plan, { layer: id })])),
+    shaft: { depth: -55, landings: { lower: true, [earlier.id]: true } }, lobbyReady: { lower: true } }
+  const steps = mineSteps(plan, { layer: 'lower' })
+  const current = branch.progress.lower
+  current.cursor = steps.length
+  const other = branch.progress[earlier.id]
+  other.cursor = access
+  let durable = false, saved
+  const ctx = { shared: { expeditionStarterOnly: true }, memory: { stage: 'early', early: { mine: { branch } } },
+    getFeet: () => plan.shaft.landings[1].stand, runtime: { raw: f.getState,
+      inventory: () => ({ known: true, items: [] }) }, cancelled: () => false, saveMine: async () => {
+      if (durable) saved = structuredClone(branch)
+      return durable
+    } }
+  const run = () => addBetween(ctx, branch, steps, current)
+  assert.equal(await run(), null, 'unbuilt room')
+  branch.lobbyReady[earlier.id] = true
+  other.cursor++
+  assert.equal(await run(), null, 'past the final known seam')
+  other.cursor--
+  const closed = plan.closed
+  plan.closed = [...(closed ?? []), oldSteps[access].id]
+  assert.equal(await run(), null, 'closed branch')
+  plan.closed = closed
+  ctx.shared.inventoryUncertain = true
+  assert.equal(await run(), null, 'unconfirmed inventory')
+  ctx.shared.inventoryUncertain = false
+  branch.vein = {}
+  assert.equal(await run(), null, 'unfinished vein')
+  delete branch.vein
+  const before = structuredClone(branch)
+  assert.equal((await run())?.code, 'MINE_CHECKPOINT')
+  assert.deepEqual(branch, before)
+  durable = true
+  const result = await run()
+  assert.equal(result?.code, 'MINE_DIAMOND_LEVEL_RESUMED')
+  assert.equal(result.status, 'partial')
+  assert.deepEqual(saved, { ...before, request: { ...before.request, layer: earlier.id } })
+})
+
 test('a corrected stop on the requested rung confirms the actual offset before opening a landing', async t => {
   const w = require('./helpers/branch-mine-world').createMineWorld(t)
   const { ensureShaft } = require('../src/modes/mining/mine-shaft')
