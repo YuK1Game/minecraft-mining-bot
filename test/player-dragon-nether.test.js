@@ -36,6 +36,29 @@ test('respawning at a bed after a Nether death starts resupply without a portal 
   assert.equal(ctx.memory.nether.arrival, undefined)
 })
 
+test('a second fortress trip makes a spare stone sword under cover before the iron sword breaks', async () => {
+  const ctx = fixture('nether', { iron_sword: 1, stick: 2, crafting_table: 1, iron_pickaxe: 1 })
+  const bag = ctx.runtime.inventory().items
+  Object.assign(bag.find(i => i.name === 'minecraft:iron_sword'), { durabilityKnown: true, durabilityRemaining: 62 })
+  ctx.shared.expeditionStarterOnly = true
+  const n = ctx.memory.nether
+  n.fortress = { x: 240, y: 61, z: 80 }
+  n.firstReturned = true
+  n.fortressTunnel = { v: 4, goal: { x: 240, z: 80 }, dug: ['2,60,0', '2,61,0'] }
+  const before = ctx.getBlock
+  ctx.getBlock = (x, y, z) => y === 62 ? { ...obsidian, name: 'minecraft:netherrack' } : before(x, y, z)
+  const asks = []
+  ctx.supplies.acquire = async (name, amount) => {
+    asks.push([name, amount, ctx.stationKeepOut({ x: 2, y: 60, z: 0 })])
+    bag.push({ slot: bag.length, name: 'minecraft:stone_sword', count: 1, durabilityKnown: true, durabilityRemaining: 131 })
+    return { done: true }
+  }
+  const out = await stepNether(ctx)
+  assert.deepEqual(asks, [['stone_sword', 1, true]])
+  assert.match(out.reason, /石の剣/)
+  assert.equal(ctx.stationKeepOut, undefined)
+})
+
 test('portal plan builds ten obsidian with grounded access steps and an empty 2 by 3 opening', () => {
   const plan = framePlan(gate), occupied = new Set(plan.map(s => JSON.stringify(s.position)))
   const obs = plan.filter(p => p.item === 'minecraft:obsidian')

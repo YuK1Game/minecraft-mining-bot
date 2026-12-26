@@ -50,12 +50,12 @@ function parts (items = [], { table = false } = {}) {
 }
 
 // → a pending result while a sword is being made, or null. `state` is kept by the caller (nether.swordMake).
-async function makeSword (ctx, nether, { pending, now = Date.now(), keepOut = null } = {}) {
+async function makeSword (ctx, nether, { pending, now = Date.now(), keepOut = null, minimum = LOW_SWINGS } = {}) {
   const items = ctx.runtime?.inventory?.()?.items
   if (!nether || !Array.isArray(items) || typeof ctx.supplies?.acquire !== 'function') return null
   const state = nether.swordMake ??= {}
   if (now < (state.restUntil ?? 0)) return null
-  if (swings(items) >= LOW_SWINGS || !parts(items)) { delete state.idle; return null }
+  if (swings(items) >= minimum || !parts(items)) { delete state.idle; return null }
   const carried = count(items, name => name === 'minecraft:stone_sword')
   if (!state.idle) ctx.log?.(`プレイヤーモード: 剣の残りが ${swings(items)} 回のため、持っている丸石と棒で石の剣をここで作ります`)
   let got = null
@@ -79,4 +79,18 @@ async function makeSword (ctx, nether, { pending, now = Date.now(), keepOut = nu
   return pending(`石の剣を作っています（${String(got?.reason ?? '').slice(0, 60)}）`)
 }
 
-module.exports = { makeSword, swings, wear, parts, LOW_SWINGS, IDLE_LOOKS, REST_MS, SWORD_WAIT_MS }
+// A return trip through hoglins, cubes and the spawner wore out more
+// than half an iron sword. Prepare a spare while still under cover.
+async function fortressSword (ctx, nether, at, enemies, pending) {
+  if (!ctx.shared?.expeditionStarterOnly || !nether.fortress || !nether.roundTrip || nether.returning ||
+      ctx.shared.inventoryUncertain || !(ctx.runtime.raw()?.health >= 18) ||
+      enemies.some(a => !(a.distance > 8))) return null
+  const inv = ctx.runtime.inventory()
+  if (!inv?.known || inv.uncertain || !Array.isArray(inv.items) || swings(inv.items) >= 80 ||
+      !require('./fortress-tunnel').inTunnel(nether, at, ctx.getBlock)) return null
+  const dug = new Set(nether.fortressTunnel.dug)
+  return makeSword(ctx, nether, { pending, minimum: 80, now: (ctx.now ?? Date.now)(),
+    keepOut: cell => dug.has([cell.x, cell.y, cell.z].join()) })
+}
+
+module.exports = { makeSword, fortressSword, swings, wear, parts, LOW_SWINGS, IDLE_LOOKS, REST_MS, SWORD_WAIT_MS }

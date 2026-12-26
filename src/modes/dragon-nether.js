@@ -237,6 +237,8 @@ async function hunt (ctx, n) {
     n.returning = bootstrap ? 'first_rods' : brewTrip ? 'ingredients' : 'rods'
     return pending('採取した素材を持って地上へ戻ります')
   }
+  const sword = await require('./nether/hunt-sword').fortressSword(ctx, n, at, enemies, pending)
+  if (sword) return sword
   // By the blazes' spawner the hunt is held from a pit next to it (nether/blaze-post.js), not on the open platform.
   if (!brewTrip) {
     const posted = await blazePost.step(ctx, n, at, { blazes: enemies.filter(a => a.entityType === 'minecraft:blaze'), rods: drops.filter(a => a.name === 'minecraft:blaze_rod') })
