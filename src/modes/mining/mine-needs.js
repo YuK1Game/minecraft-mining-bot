@@ -6,6 +6,27 @@ const {commissioningPlan}=require('./mine-commissioning')
 // 2026-11-29 07:47, 08:02, 08:09 JST, 「cobblestone_slab 57」 each after a climb).
 const SLAB_REFILL = 128
 
+// Use the same upper bound for every planned placement right up to a
+// surveyed seam. Count the whole active section and two spare items
+// for repairs, even if parts of its floor or lighting already exist.
+function seamNeeds (branch, layer) {
+  if (branch.request?.resource !== 'diamond' || branch.request.layer !== layer || !branch.lobbyReady?.[layer]) return null
+  const end = branch.plan.layers.find(l => l.id === layer)?.lastDiamondStep
+  const cursor = branch.progress?.[layer]?.cursor
+  if (!end || !Number.isSafeInteger(cursor) || cursor < 0) return null
+  const { mineSteps, stepCells } = require('./mine-geometry')
+  const steps = mineSteps(branch.plan, { layer })
+  const need = { torch: 2, cobblestone_slab: 2 }
+  for (let i = cursor; i < steps.length; i++) {
+    const cells = stepCells(branch.plan, steps[i])
+    need.torch += cells.torch.length
+    need.cobblestone_slab += cells.floor.length
+    if (need.torch >= 8 && need.cobblestone_slab >= 12) return null
+    if (steps[i].id === end) return need
+  }
+  return null
+}
+
 // What the saved record of a mine confirms about work whose cells are not received now. The shaft's depth
 // is saved only after the rung at that depth was received (mine-shaft.js, ensureShaft), and a chest pair is
 // registered only after its 54 slots were received (mine-storage.js, ensure). A shaft still at its top has
@@ -143,4 +164,4 @@ function noteEntry(mine,result,now=Date.now()){
 }
 function entryShut(mine,now=Date.now()){const shut=mine?.entryShut;return !!shut && Number.isFinite(shut.until) && now<shut.until}
 
-module.exports={noteEntry,entryShut,ENTRY_SHUT,supplyNeeds,firstShaftNeeds,wantLadders,laddersPending,LADDER_WANT_MS,constructionSupplies,ladderBatches,builtWork}
+module.exports={noteEntry,entryShut,ENTRY_SHUT,supplyNeeds,seamNeeds,firstShaftNeeds,wantLadders,laddersPending,LADDER_WANT_MS,constructionSupplies,ladderBatches,builtWork}

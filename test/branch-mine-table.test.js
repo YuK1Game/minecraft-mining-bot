@@ -124,6 +124,29 @@ test('daylight does not force a furnace trip when the known diamond approach and
   assert.ok(w.opened.length > opened, 'one torch short does check the supply room')
 })
 
+test('a short diamond approach budgets its floor before leaving the face for a slab refill', async t => {
+  const { w, set } = await inMain(t)
+  const { mineSteps, stepCells } = require('../src/modes/mining/mine-geometry')
+  w.ctx.shared.expeditionStarterOnly = true
+  w.ctx.memory.stage = 'early'
+  w.branch.request = { requester: 'early', resource: 'diamond', layer: 'upper', targetHeld: 4 }
+  const next = mineSteps(w.plan, { layer: 'upper' })[w.branch.progress.upper.cursor]
+  const count = stepCells(w.plan, next).floor.length
+  assert.ok(count > 0 && count + 2 < 12)
+  w.plan.layers.find(l => l.id === 'upper').lastDiamondStep = next.id
+  set('cobblestone_slab', 0)
+  set('cobbled_deepslate_slab', count + 2)
+  set('torch', 4)
+  const opened = w.opened.length, walked = w.walks.length
+  const ensure = () => w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: w.branch.request })
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
+  assert.equal(w.opened.length, opened)
+  assert.equal(w.walks.length, walked)
+  set('cobbled_deepslate_slab', count - 1)
+  await ensure()
+  assert.ok(w.opened.length > opened)
+})
+
 test('the last worn stone pick opens the wall for its own spare before it breaks, without a climb', async t => {
   const { w, count, set, placed, recovered } = await inMain(t)
   set('iron_pickaxe', 0)

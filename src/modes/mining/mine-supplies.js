@@ -8,7 +8,7 @@ const { fuelYield } = require('../house/house-furnace-visit')
 const { insideMine, reservedShaftCell } = require('./mine-location')
 const { takeSupplies } = require('./mine-stock')
 const TRIP_LOGS = 10
-const { supplyNeeds, firstShaftNeeds, ladderBatches, builtWork, laddersPending } = require('./mine-needs')
+const { supplyNeeds, seamNeeds, firstShaftNeeds, ladderBatches, builtWork, laddersPending } = require('./mine-needs')
 const COBBLE_ENOUGH = 0.75
 const { occupied } = require('./mine-carry')
 const { count } = require('../dragon-supply-kit')
@@ -321,10 +321,18 @@ function createMineSupplies (ctx, actions, storage) {
     if (first) Object.assign(needs, first)
     // Apply the route budget before the room lookup as well as the
     // surface furnace. A supply chest can be 80 m behind the face.
-    if (!shaftOnly && have('torch') < 8 && insideMine(ctx, branch) &&
-        require('./mine-charcoal').lightsToSeam(ctx, branch, id, have('torch'))) {
-      needs.torch = have('torch')
-      delete branch.refillTorches
+    if (!shaftOnly && ctx.shared?.expeditionStarterOnly && ctx.memory.stage === 'early' &&
+        (have('torch') < 8 || have('cobblestone_slab') < 12) && insideMine(ctx, branch)) {
+      const through = seamNeeds(branch, id)
+      if (through) {
+        if (have('torch') < 8 && have('torch') >= through.torch) {
+          needs.torch = have('torch')
+          delete branch.refillTorches
+        }
+        if (have('cobblestone_slab') < 12 && have('cobblestone_slab') >= through.cobblestone_slab) {
+          needs.cobblestone_slab = have('cobblestone_slab')
+        }
+      }
     }
     const requested = { ...needs }
     // A refill is an outstanding request until its full target is observed.
