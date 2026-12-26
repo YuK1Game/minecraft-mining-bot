@@ -158,6 +158,15 @@ function missingLadderTerrain (ctx, shaft, from, to) {
   return [...missing.values()]
 }
 
+// A ladder has no floor of its own, but a 0.6-wide player can already
+// overlap the landing. Check the received top face under that footprint.
+function touchesLanding (ctx, feet, to) {
+  const x = Math.floor(to.x), z = Math.floor(to.z), y = Math.ceil(to.y - 1e-5) - 1
+  if (Math.abs(feet.x - x - 0.5) >= 0.8 - 1e-7 || Math.abs(feet.z - z - 0.5) >= 0.8 - 1e-7) return false
+  const floor = at(ctx, { x, y, z })
+  return solid(floor) && !ladder(floor) && Math.abs(standY(floor, y + 1) - feet.y) < 0.02
+}
+
 async function climb (ctx,branch,to,{midLadderStop=false,gap=null,gapRungs=null}={}) {
   let from={...ctx.getFeet()}
   const shaft=branch.plan.shaft
@@ -167,7 +176,7 @@ async function climb (ctx,branch,to,{midLadderStop=false,gap=null,gapRungs=null}
     ladder(at(ctx,here(shaft.ladder,Math.floor(from.y+1e-7))))
   // A correction can settle on a landing's slab while the body centre
   // remains in the ladder column. Use a short supported walk on that level.
-  const hanging=onLadder && !solid(at(ctx,here(shaft.ladder,Math.floor(from.y-0.01))))
+  const hanging=onLadder && !touchesLanding(ctx,from,to)
   if(!midLadderStop && (feetAt(ctx,to) || sameLevel && !hanging))return walkCell(ctx,branch,to,'ladder_landing')
   if(midLadderStop && sameColumn && Math.abs(from.y-to.y)<=0.28)return {...results.completed('MINE_POSITION_RECEIVED'),serverConfirmed:true}
   const missing=missingLadderTerrain(ctx,shaft,from,to)
