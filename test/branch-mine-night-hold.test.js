@@ -106,6 +106,23 @@ async function expedition (t, w, shared) {
   return { rt, run, lines, calls }
 }
 
+test('a collected vein foot one below the deepest floor stays in the mine at dusk', t => {
+  const w = createMineWorld(t)
+  const floor = { x: 9, y: w.plan.shaft.bottomY - 1, z: 7 }
+  w.branch.shaft = { landings: { lower: true } }
+  w.ctx.getFeet = () => ({ ...floor, x: 9.5, z: 7.5 })
+  w.put(floor, 'air')
+  assert.equal(insideMine(w.ctx, w.branch), false)
+  w.branch.vein = { layer: 'lower', opened: [floor] }
+  assert.equal(insideMine(w.ctx, w.branch), true)
+  w.ctx.getFeet = () => ({ x: 9.5, y: floor.y + 5, z: 7.5 })
+  assert.equal(insideMine(w.ctx, w.branch), false, 'the other levels of a matching column are outside the pocket')
+  for (let i = 0; i < 5; i++) w.put({ ...floor, y: floor.y + i }, 'cobbled_deepslate')
+  assert.equal(insideMine(w.ctx, w.branch), true, 'the supported return pillar reaches the opening')
+  w.put({ ...floor, y: floor.y + 3 }, 'lava')
+  assert.equal(insideMine(w.ctx, w.branch), false, 'the return column must be continuous')
+})
+
 test('night mining retreats along the received corridor when a creeper approaches the face', () => {
   const { retreatTarget } = require('../src/modes/mining/mine-night-work')
   const feet = { x: 41.5, y: -19.5, z: -23.5 }, ladder = { x: 20, z: -32 }

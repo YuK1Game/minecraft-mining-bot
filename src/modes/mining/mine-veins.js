@@ -187,6 +187,17 @@ const RESTORE_TRIES=3,RESTORE_MISS_MS=20000,UNREACHED=new Set(['MINE_WALK_REFUSE
 async function restoreVein (ctx,branch) {
   const vein=branch.vein
   if(!vein)return {...results.completed('MINE_VEIN_CLOSED'),serverConfirmed:true}
+  if (ctx.hands?.descend && live(ctx) && insideMine(ctx, branch) &&
+      require('./mine-location').veinColumn(ctx, branch, ctx.getFeet()) === 'pillar') {
+    const before = scope(ctx)
+    ctx.activity?.('自分で積んだ柱を下り、鉱脈の通路へ戻ります。')
+    const down = await require('../player-climb-down').climbDown({ ports: ctx.hands, aborted: () => !live(ctx, before), max: 1 })
+    if (!live(ctx, before)) return stopped()
+    if (down.steps) {
+      delete vein.unreached; delete vein.missAt
+      return results.partial('MINE_VEIN_DESCENT')
+    }
+  }
   const unclosed=()=>vein.opened.filter(p=>!veinCellClosed(at(ctx,p))).length,before=unclosed()
   const out=await restoreVeinOnce(ctx,branch)
   if(received(out) || !live(ctx) || branch.vein!==vein)return out

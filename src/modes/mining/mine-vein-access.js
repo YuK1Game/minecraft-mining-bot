@@ -44,7 +44,7 @@ function returnBesideOpening (ctx, branch) {
 // walk out through that received opening; then use the fixed mine route.
 async function pocketExit(ctx,branch,layer){
   const vein=branch.vein,feet=ctx.getFeet(),y=branch.plan.layers.find(p=>p.id===layer).y
-  const near=insideMine(ctx,branch) && Math.abs(feet.y-y)<=0.6 && [...vein.opened,...vein.frontier].some(p=>p.x===Math.floor(feet.x) && p.z===Math.floor(feet.z))
+  const near=insideMine(ctx,branch) && (Math.abs(feet.y-y)<=0.6 || require('./mine-location').veinColumn(ctx,branch,feet)==='pocket') && [...vein.opened,...vein.frontier].some(p=>p.x===Math.floor(feet.x) && p.z===Math.floor(feet.z))
   return near ? walkCell(ctx,branch,returnCell(vein),'vein_return') : {...results.completed('MINE_OUTSIDE_POCKET'),serverConfirmed:true}
 }
 

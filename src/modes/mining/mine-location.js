@@ -52,6 +52,23 @@ function columnSteps (plan, layerId, steps) {
   return columns
 }
 
+function veinColumn (ctx, branch, feet) {
+  const vein = branch.vein, layer = vein && branch.plan.layers.find(row => row.id === vein.layer)
+  if (!feet || !layer) return null
+  const x = Math.floor(feet.x), z = Math.floor(feet.z)
+  const base = Math.min(...(vein.opened ?? []).filter(p => p.x === x && p.z === z).map(p => p.y))
+  if (!Number.isInteger(base) || feet.y < base - 0.15) return null
+  if (feet.y <= layer.y + 0.15) return 'pocket'
+  // An unrelated cave or corridor higher in the same column must not
+  // be mistaken for a way back down to this opening.
+  if (Math.abs(feet.y - Math.round(feet.y)) > 0.05 || feet.y - base > 96) return null
+  for (let y = base; y < Math.round(feet.y); y++) {
+    const block = ctx.getBlock?.(x, y, z)
+    if (!block?.known || block.extra?.length || !/^minecraft:(?:cobbled_deepslate|cobblestone|dirt|grass_block)$/.test(block.name)) return null
+  }
+  return 'pillar'
+}
+
 // A durable mine belongs to one world and one bounded footprint. A low Y in
 // an outdoor depression is not a reason to dispatch a ladder move either.
 function mineLocation(ctx,branch){
@@ -61,7 +78,12 @@ function mineLocation(ctx,branch){
   if(!direction)return null
   const dx=feet.x-plan.site.anchor.x,dz=feet.z-plan.site.anchor.z,u=dx*direction.x+dz*direction.z,v=-dx*direction.z+dz*direction.x
   const margin=Math.min(3,plan.vein?.radius??3)+1
-  if(u < -margin || u > plan.site.length+margin || v < -margin || v > plan.site.width+margin || feet.y < plan.shaft.bottomY-0.6 || feet.y > plan.shaft.topY+1.1)return null
+  if(u < -margin || u > plan.site.length+margin || v < -margin || v > plan.site.width+margin || feet.y > plan.shaft.topY+1.1)return null
+  // The bottom of a vein may be below the last slab. Its exact opened
+  // column still belongs to the mine during collection or an interrupted
+  // pillar climb. This selects an owner, never a safe floor or a dig.
+  if (feet.y < plan.shaft.topY - 1 && veinColumn(ctx, branch, feet)) return { feet, inside: true }
+  if(feet.y < plan.shaft.bottomY-0.6)return null
   return { feet, inside: feet.y < plan.shaft.topY - 0.2 && undergroundCell(branch, feet, typeof ctx.getBlock === 'function' ? (x, y, z) => ctx.getBlock(x, y, z) : null) &&
     !atLowLanding(ctx, plan.shaft, feet) }
 }
@@ -84,4 +106,4 @@ function reservedShaftCell (plan, cell) {
     position && sameColumn(position) && Math.abs(cell.y - position.y) <= 1)
 }
 
-module.exports={mineLocation,insideMine,insideAnyMine,reservedShaftCell}
+module.exports={mineLocation,insideMine,insideAnyMine,reservedShaftCell,veinColumn}
