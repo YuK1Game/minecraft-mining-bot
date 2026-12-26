@@ -9,7 +9,7 @@ const { save, scope, live, stopped, blocked, results } = require('./mine-common'
 // New chunks received while mining can expose a seam just beyond a
 // prioritized cut. This is a scheduling hint only. Ordinary mining still
 // owns the approach, hazards, pocket, light, floor and pickup receipts.
-function visibleDiamonds (ctx, branch, level, segment, step) {
+function visibleOres (ctx, branch, level, segment, step, ore) {
   let count = 0
   for (let i = step.offset; i < step.offset + step.count; i++) {
     for (const side of [0, -1, 1]) {
@@ -17,7 +17,7 @@ function visibleDiamonds (ctx, branch, level, segment, step) {
         const p = segmentPoint(segment, i, side, dy)
         const b = ctx.getBlock(p.x, p.y, p.z)
         if (b?.known !== true || b.extra?.length || b.protected || b.protectionSource || b.diggable === false ||
-            !/^minecraft:(?:deepslate_)?diamond_ore$/.test(b.name)) continue
+            !ore.test(b.name)) continue
         if (side && dy === 2) {
           const stand = segmentPoint(segment, i)
           if (ceilingPocket(ctx, branch, level, stand, [stand], p)) count++
@@ -43,11 +43,13 @@ function canOpen (ctx, branch, steps, start, end) {
   return true
 }
 
-async function followVisibleSeam (ctx, branch, level, steps, progress) {
+async function followVisibleSeam (ctx, branch, level, steps, progress, resource = 'diamond') {
   const { plan, request } = branch, id = level.id, start = progress.cursor + 1
-  const route = level.oreRoute ?? { start: 0, resource: 'diamond', ends: {} }
+  const iron = resource === 'raw_iron'
+  const ore = iron ? /^minecraft:(?:deepslate_)?iron_ore$/ : /^minecraft:(?:deepslate_)?diamond_ore$/
+  const route = level.oreRoute ?? { start: 0, resource, ends: {} }
   if (typeof ctx.getBlock !== 'function' || plan.schedule?.[id] !== 'progressive_v1' ||
-      route.resource !== 'diamond' || route.followUps?.length >= 12 || start >= steps.length ||
+      request?.resource !== resource || route.resource !== resource || route.followUps?.length >= 12 || start >= steps.length ||
       progress.blocked?.some(span => span.toCursor > progress.cursor)) return null
   const before = scope(ctx)
   const segments = new Map(plan.segments.filter(s => s.layer === id && s.kind === 'branch' && s.width === 1).map(s => [s.id, s]))
@@ -69,7 +71,7 @@ async function followVisibleSeam (ctx, branch, level, steps, progress) {
     else {
       const length = (lengths.get(segment.id) ?? 0) + 1
       lengths.set(segment.id, length)
-      const hits = visibleDiamonds(ctx, branch, level, segment, step)
+      const hits = visibleOres(ctx, branch, level, segment, step, ore)
       const score = hits / (main + length)
       if (score > (best?.score ?? 0) && canOpen(ctx, branch, steps, start, i)) best = { step, score }
     }
@@ -79,7 +81,7 @@ async function followVisibleSeam (ctx, branch, level, steps, progress) {
   const follow = { start, ends: { [step.segmentId]: step.offset } }
   const oreRoute = { ...route, followUps: [...(route.followUps ?? []), follow] }
   const next = { ...plan, revision: (plan.revision ?? 1) + 1,
-    layers: plan.layers.map(l => l.id === id ? { ...l, lastDiamondStep: step.id, oreRoute } : l) }
+    layers: plan.layers.map(l => l.id === id ? { ...l, ...(!iron && { lastDiamondStep: step.id }), oreRoute } : l) }
   const ordered = mineSteps(next, { layer: id })
   if (ordered.length !== steps.length || steps.slice(0, start).some((s, i) => ordered[i].id !== s.id)) return null
   try { resumeMineState(progress, { plan, scope: plan.scope }) } catch { return null }
@@ -90,12 +92,34 @@ async function followVisibleSeam (ctx, branch, level, steps, progress) {
     branch.plan = plan
     branch.request = request
     branch.progress[id] = progress
-    return blocked('MINE_CHECKPOINT', '受信したダイヤ鉱石までの採掘順を保存します。', 'owner_released')
+    return blocked('MINE_CHECKPOINT', iron ? '受信した鉄鉱石までの採掘順を保存します。' : '受信したダイヤ鉱石までの採掘順を保存します。', 'owner_released')
   }
   const distance = ordered.findIndex(s => s.id === step.id) - progress.cursor + 1
-  const detail = `Y${level.y}で新たに確認したダイヤ鉱石へ、残り${distance}区間の通路を優先します。`
+  const detail = `Y${level.y}で新たに確認した${iron ? '鉄' : 'ダイヤ'}鉱石へ、残り${distance}区間の通路を優先します。`
   ctx.log?.('採掘場: ' + detail)
-  return results.partial('MINE_DIAMOND_APPROACH_SAVED', { detail })
+  return results.partial(iron ? 'MINE_ORE_ORDER_SAVED' : 'MINE_DIAMOND_APPROACH_SAVED', { detail })
 }
 
-module.exports = { followVisibleSeam }
+// The initial upper floor can predate the iron demand and have no ore
+// order. Once a previous approach ends, survey only from the requested
+// level, and only after some more corridor has actually been opened.
+async function ironApproach (ctx, branch, id) {
+  const { plan, request } = branch, progress = branch.progress?.[id]
+  if (request?.resource !== 'raw_iron' || request.layer !== id || !branch.lobbyReady?.[id] ||
+      !branch.shaft?.landings?.[id] || !progress || progress.cursor >= progress.stepCount ||
+      branch.retiring || branch.intent || branch.segmentTask || branch.vein || branch.pendingAction ||
+      ctx.memory?.early?.mine?.branch !== branch || plan.schedule?.[id] !== 'progressive_v1') return null
+  const level = plan.layers.find(l => l.id === id), feet = ctx.getFeet?.()
+  if (!level || !feet || Math.abs(feet.y - level.y) > 2 || !require('./mine-layers').supportsResource(level, 'raw_iron')) return null
+  const key = JSON.stringify([scope(ctx), plan.id, plan.revision, id])
+  const last = ctx.shared.mineIronLook
+  if (last?.key === key && progress.confirmedSteps - last.confirmed < 4) return null
+  const steps = mineSteps(plan, { layer: id })
+  const ends = level.oreRoute?.followUps?.at(-1)?.ends ?? level.oreRoute?.ends
+  if (ends && steps.findLastIndex(step => step.offset === ends[step.segmentId]) >= progress.cursor) return null
+  const out = await followVisibleSeam(ctx, branch, level, steps, progress, 'raw_iron')
+  if (!out) ctx.shared.mineIronLook = { key, confirmed: progress.confirmedSteps }
+  return out
+}
+
+module.exports = { followVisibleSeam, ironApproach }

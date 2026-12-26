@@ -71,6 +71,75 @@ test('no ore schedule changes while work is pending, a closure extends ahead, or
   assert.equal(expediteMine(branch, layer, 'raw_iron'), null)
 })
 
+test('after losing equipment, a received vein on the old upper floor takes priority without skipping the active cut', async t => {
+  const w = createMineWorld(t)
+  const { ctx } = w, { plan } = fixture('south')
+  const id = 'upper', original = mineSteps(plan, { layer: id })
+  const cursor = original.findIndex(step => step.kind === 'main')
+  const target = original.find((step, i) => i > cursor + 30 && step.kind === 'branch' && step.offset === 3)
+  const ore = stepCells(plan, target).clear[0]
+  const progress = { ...createMineState(plan, { layer: id }), cursor, confirmedSteps: cursor, status: 'building' }
+  const branch = { plan, progress: { [id]: progress }, request: { requester: 'nether', resource: 'raw_iron', targetHeld: 24, layer: id },
+    lobbyReady: { [id]: true }, shaft: { landings: { [id]: true } } }
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'nether'
+  ctx.memory.early.mine.branch = branch
+  ctx.getFeet = () => plan.shaft.landings.find(l => l.layer === id).stand
+  ctx.saveMine = async () => false
+  w.put(ore, 'iron_ore')
+  const run = () => saveOreOrder(ctx, branch, id, 'raw_iron')
+  branch.vein = {}
+  assert.equal(await run(), null)
+  delete branch.vein
+  assert.equal((await run())?.code, 'MINE_CHECKPOINT')
+  assert.equal(branch.plan, plan)
+  assert.equal(branch.progress[id], progress)
+  let written
+  ctx.saveMine = async () => { written = structuredClone(branch); return true }
+  const out = await run()
+  assert.equal(out?.code, 'MINE_ORE_ORDER_SAVED')
+  assert.match(out.detail, /鉄鉱石/)
+  assert.notEqual(out.serverConfirmed, true)
+  const steps = mineSteps(written.plan, { layer: id })
+  assert.ok(steps.findIndex(s => s.id === target.id) < original.indexOf(target))
+  assert.equal(written.plan.layers[0].oreRoute.resource, 'raw_iron')
+  assert.equal(written.plan.layers[0].lastDiamondStep, undefined)
+  assert.deepEqual(steps.slice(0, cursor + 1), original.slice(0, cursor + 1))
+  assert.deepEqual(steps.map(s => s.id).sort(), original.map(s => s.id).sort())
+  assert.equal(resumeMineState(written.progress[id], { plan: written.plan, scope: plan.scope }).cursor, cursor)
+  assert.equal(await run(), null)
+  assert.equal(w.digs.length, 0)
+})
+
+test('a refit order follows an observed branch through mining, inventory increase and the return climb', async t => {
+  const w = createMineWorld(t)
+  w.plan.schedule = { upper: 'progressive_v1' }
+  w.branch.progress.upper = createMineState(w.plan, { layer: 'upper' })
+  w.ctx.shared.expeditionStarterOnly = true
+  w.ctx.memory.stage = 'nether'
+  const steps = mineSteps(w.plan, { layer: 'upper' })
+  const wanted = steps.find(s => s.id === 'upper:branch-10-right:3')
+  const offRoute = steps.find(s => s.kind === 'branch')
+  const ore = stepCells(w.plan, wanted).clear.find(p => p.y === 66)
+  w.put(ore, 'iron_ore')
+  const { requestMine } = require('../src/modes/mining/mine-controller')
+  let seen = false, out
+  for (let i = 0; i < 120 && !out?.done; i++) {
+    out = await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 1, requester: 'nether' })
+    if (out.result?.code === 'MINE_ORE_ORDER_SAVED') {
+      assert.equal(out.done, false)
+      assert.equal(w.items.some(row => row.name === 'minecraft:raw_iron' && row.count > 0), false)
+      seen = true
+    }
+  }
+  assert.equal(out?.done, true, JSON.stringify({ out, last: w.lines.slice(-3) }))
+  assert.ok(seen)
+  assert.ok(w.digs.some(d => key(d.target) === key(ore)))
+  assert.equal(w.digs.some(d => stepCells(w.plan, offRoute).clear.some(p => key(p) === key(d.target))), false)
+  assert.equal(w.items.find(row => row.name === 'minecraft:raw_iron')?.count, 1)
+  assert.ok(w.feet().y >= w.plan.shaft.topY)
+})
+
 test('only a durable checkpoint can change the future order and it carries no excavation receipt', async t => {
   const { ctx } = createMineWorld(t)
   const { branch, saved, plan } = fixture('west')
