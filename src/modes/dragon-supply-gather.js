@@ -607,7 +607,7 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
       const far = !found.length && feet && seen
         .filter(p => Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) > 24 && !underWater(p) && !lavaAvoided(p) && cooling.safe(p))
         .sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z))[0]
-      if (far && feet.y < 0 && far.y < 0 && await searchMine(ctx, name, { toward: far })) return
+      if (far && feet.y < 0 && far.y < 0 && await searchMine(ctx, name, { toward: far, cooling })) return
       if (far && typeof ctx.travelTo === 'function') {
         const key = `${far.x},${far.y},${far.z}`
         const tries = ctx.memory.early.lavaTrips ??= {}
@@ -623,7 +623,7 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
         }
       }
     }
-    if (await searchMine(ctx, name)) return
+    if (await searchMine(ctx, name, { cooling })) return
     // A place the mine's search has given up on twice within ten minutes is left by a long trip, not by the short
     // walks of the search for another place: those ended five steps off, the search gave up again there and the walk
     // came back, every few seconds (live 2026-12-05 20:00-20:03 JST, (15329,10,11444) by a pool, 29 times).

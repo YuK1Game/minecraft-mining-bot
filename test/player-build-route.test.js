@@ -128,6 +128,15 @@ test('a build route never schedules a cut through sculk that the mining action r
   assert.equal(plan().ok, true)
 })
 
+test('a route respects a forbidden intermediate stance even if both endpoints are safe', () => {
+  const world = flatWorld()
+  const start = { x: 0, y: 64, z: 0 }, target = { x: 2, y: 64, z: 0 }
+  const plan = canStep => planBuildRoute({ getBlock: world.getBlock, start, target, done: p => p.x === 2 && p.y === 64 && p.z === 0,
+    blocks: 0, pad: 0, canStep })
+  assert.equal(plan().ok, true)
+  assert.equal(plan((from, to) => to.x !== 1).ok, false)
+})
+
 test('pillar routes avoid exposed water and unknown neighbours at each level before the jump', () => {
   for (const name of ['water', null, 'scaffolding', 'gravel']) {
     const world = flatWorld()

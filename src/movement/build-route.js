@@ -85,7 +85,7 @@ const CLIMB = /^minecraft:(?:ladder|scaffolding|(?:[a-z_]+_)?trapdoor)$/
 
 const keyOf = (x, y, z) => `${x},${y},${z}`
 
-function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = true, allowBridge = false, allowDrop = false, sideSteps = false, maxFall = SAFE_FALL, refused = null, barred = null, pad = 12, rise = 8, maxNodes = 12000, maxMs = 1500, greed = 1, now = Date.now }) {
+function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = true, allowBridge = false, allowDrop = false, sideSteps = false, maxFall = SAFE_FALL, refused = null, barred = null, canStep = null, pad = 12, rise = 8, maxNodes = 12000, maxMs = 1500, greed = 1, now = Date.now }) {
   const lo = { x: Math.min(start.x, target.x) - pad, y: Math.min(start.y, target.y) - rise, z: Math.min(start.z, target.z) - pad }
   const hi = { x: Math.max(start.x, target.x) + pad, y: Math.max(start.y, target.y) + rise, z: Math.max(start.z, target.z) + pad }
   const inside = (x, y, z) => x >= lo.x && x <= hi.x && y >= lo.y && y <= hi.y && z >= lo.z && z <= hi.z
@@ -183,6 +183,7 @@ function * search ({ getBlock, start, done, target, blocks = 0, allowShaft = tru
     return top
   }
   const offer = (node, x, y, z, cost, step, used = node.used) => {
+    if (canStep && !canStep(node, { x, y, z })) return
     if (!inside(x, y, z) || lavaBodyOrFloor(x, y, z) || barred?.has(`${keyOf(node.x, node.y, node.z)}>${keyOf(x, y, z)}`)) return
     const safe = lavaSafe(x, y, z)
     if (!safe && node.safe) return

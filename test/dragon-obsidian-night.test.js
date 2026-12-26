@@ -16,6 +16,29 @@ test('a player already underground digs a short stair toward a known deep pool w
   assert.ok(w.cell().z < 0 && w.cell().y < -30, JSON.stringify([w.cell(), w.lines.slice(-3)]))
 })
 
+test('a long refit does not lead the obsidian search straight back under the last fatal cave', async () => {
+  const { createDigWorld } = require('./helpers/dig-world')
+  const w = createDigWorld({ rows: {}, feet: { x: 22.5, y: -55, z: -71.5 } }, {
+    outside: (x, y, z) => x === 22 && z === -72 && (y === -55 || y === -54) ? 'air' : 'stone'
+  })
+  const { searchMine } = require('../src/modes/dragon-early-quarry')
+  const { coolingSurvey } = require('../src/modes/dragon-obsidian')
+  w.ctx.shared.expeditionStarterOnly = true
+  w.ctx.memory.stage = 'early'
+  const death = w.ctx.memory.lastDeath = { stage: 'early', dimension: 'overworld', at: Date.now() - 90 * 60000,
+    position: { x: 22, y: -36, z: -98 } }
+  const cooling = coolingSurvey(w.ctx)
+  assert.equal(cooling.safe({ x: 14, y: -55, z: -98 }), false, 'the pool under the cave is still too close')
+  assert.equal(cooling.safe({ x: 28, y: -60, z: -46 }), true)
+  assert.equal(await searchMine(w.ctx, 'obsidian', { toward: { x: 22, y: -55, z: -140 }, cooling }), true)
+  assert.equal(w.trips.length, 0)
+  assert.ok(w.cell().x !== 22 || w.cell().z !== -72)
+  assert.equal(cooling.safe(w.cell()), true, 'choose a different heading before digging toward the death site')
+  assert.equal(cooling.canApproach({ x: 22, y: -55, z: -81 }, { x: 22, y: -55, z: -78 }), true, 'a way out stays open')
+  death.dimension = 'nether'
+  assert.equal(coolingSurvey(w.ctx).safe({ x: 14, y: -55, z: -98 }), true)
+})
+
 function tunnel () {
   const lid = { x: 24, y: -56, z: -16 }
   let feet = { x: 24.5, y: -58, z: -15.5 }, closed = true

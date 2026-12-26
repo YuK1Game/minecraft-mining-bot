@@ -56,7 +56,7 @@ function safeToClear (get, p, { checkBelow = true } = {}) {
 // Walk along dry walkable cells (including branch-mine bottom slabs) to the nearest
 // cell toward `target` that borders a full-block wall, so buildWalk does not start
 // trapped in the middle of a slab floor with NO_BUILD_ROUTE.
-async function stepTowardWall (ctx, target) {
+async function stepTowardWall (ctx, target, cooling = null) {
   const feet = ctx.getFeet?.()
   if (!feet || typeof ctx.hands?.walk !== 'function') return false
   const frac = feet.y - Math.floor(feet.y)
@@ -86,7 +86,7 @@ async function stepTowardWall (ctx, target) {
       const nx = cur.x + dx, nz = cur.z + dz
       if (Math.abs(nx - fx) > 16 || Math.abs(nz - fz) > 16) continue
       const id = key(nx, cur.y, nz)
-      if (visited.has(id) || !canStand(nx, cur.y, nz)) continue
+      if (visited.has(id) || !canStand(nx, cur.y, nz) || cooling && !cooling.canApproach(cur, { x: nx, y: cur.y, z: nz })) continue
       visited.add(id); queue.push({ x: nx, y: cur.y, z: nz })
     }
   }
@@ -118,7 +118,7 @@ async function approachOre (ctx, ore) {
   return false
 }
 
-async function searchMine (ctx, name, { toward = null } = {}) {
+async function searchMine (ctx, name, { toward = null, cooling = null } = {}) {
   const targetY = DEPTH[name]
   if (targetY == null || ctx.runtime.raw().dimension !== 'overworld') return false
   const state = ctx.memory.early.mine ??= {}
@@ -128,6 +128,7 @@ async function searchMine (ctx, name, { toward = null } = {}) {
       p.y >= targetY && standable(ctx.getBlock, p.x, p.y, p.z)).sort((a, b) => a.y - b.y)
   for (const at of old.slice(0, 2)) {
     if (ctx.cancelled()) return true
+    if (cooling && !cooling.canApproach(from, at)) continue
     if (await ctx.hands.walk({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 })) return true
   }
   // At depth an overland leg first digs all the way back to the sky.
@@ -140,7 +141,6 @@ async function searchMine (ctx, name, { toward = null } = {}) {
     const heading = Math.abs(dx) > Math.abs(dz) ? (dx >= 0 ? 0 : 2) : (dz >= 0 ? 1 : 3)
     index = (heading + (state.stuck?.key?.startsWith(`${from.x},${from.y},${from.z},`) ? state.stuck.count : 0)) % 4
   }
-  const [dx, dz] = DIRECTIONS[index % 4]
   const house = ctx.shared.playerHouse?.origin
   // Leave the blueprint and its foundations before cutting a branch or stairs.
   if (house && from.x >= house.x - 2 && from.x <= house.x + 8 && from.z >= house.z - 2 && from.z <= house.z + 11 && from.y >= house.y - 3) {
@@ -155,10 +155,19 @@ async function searchMine (ctx, name, { toward = null } = {}) {
   // （NO_BUILD_ROUTE・調べたマス 2）」 about 290 times, one every two seconds, and no other step for ten minutes.
   const key = `${from.x},${from.y},${from.z},${dy}`
   if (state.stuck?.key === key && state.stuck.count >= HEADINGS) return false
-  const to = { x: from.x + dx * 3, y: from.y + dy * 2, z: from.z + dz * 3 }
-  if (name === 'obsidian') await stepTowardWall(ctx, to)
+  let to
+  for (let i = 0; i < HEADINGS; i++, index++) {
+    const [dx, dz] = DIRECTIONS[index % HEADINGS]
+    const next = { x: from.x + dx * 3, y: from.y + dy * 2, z: from.z + dz * 3 }
+    if (!cooling || cooling.canApproach(from, next)) { to = next; break }
+  }
+  if (!to) return false
+  if (name === 'obsidian') await stepTowardWall(ctx, to, cooling)
+  // Restrict the feet of each proposed step, without hiding the
+  // surrounding floor or headroom needed to plan a way out.
+  const bounds = cooling ? { ...limits, canStep: cooling.canApproach } : limits
   const walk = createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared.playerHouse, log: ctx.log })
-  const out = await walk(to, { done: cell => same(cell, to), limits, aborted: ctx.cancelled })
+  const out = await walk(to, { done: cell => same(cell, to), limits: bounds, aborted: ctx.cancelled })
   // For the goal (goal/goal-ledger.js): deeper toward the ore's level than ever is a mark, a part of the mine not yet walked one step.
   if (out.ok) { delete state.stuck; ctx.goal?.mark?.('mine:' + name, Math.abs(point(ctx.getFeet()).y - targetY), 4); ctx.goal?.reached?.('mine') }
   if (!out.ok && !ctx.cancelled()) {

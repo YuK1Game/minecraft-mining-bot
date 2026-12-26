@@ -88,16 +88,29 @@ function makeTarget (cell, block) {
 // open shore. Avoid planning a fresh worksite near a shrieker or Warden.
 function coolingSurvey (ctx) {
   const exposed = new Map(), danger = new Map(), origin = ctx.getFeet?.()
+  // Replacing a lost kit can outlast every short lava cooldown. A
+  // remembered source one cave below the last death is a poor bearing
+  // even when the actor that killed us has left the received view.
+  const death = ctx.memory?.lastDeath
+  if (ctx.shared?.expeditionStarterOnly && ctx.memory?.stage === 'early' && death?.stage === 'early' &&
+      death.dimension === 'overworld' && death.position?.y <= 0) {
+    danger.set('lastLoss', { ...death.position, radius: 32 })
+  }
   const hostiles = ctx.runtime?.hostiles?.() ?? []
   for (const a of hostiles) {
     if (a.alive !== false && a.entityType === 'minecraft:warden' && a.position && a.positionKnown !== false) {
       danger.set('warden:' + a.runtimeId, { ...a.position, radius: 32 })
     }
   }
-  const safe = p => {
-    for (const site of danger.values()) if (Math.hypot(site.x - p.x, site.y - p.y, site.z - p.z) < site.radius) return false
+  const range = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+  const canApproach = (from, to) => {
+    for (const site of danger.values()) {
+      const next = range(site, to)
+      if (next < site.radius && (!from || next < range(site, from))) return false
+    }
     return true
   }
+  const safe = p => canApproach(null, p)
   const visit = (b, x, y, z) => {
     if (b.name === 'minecraft:sculk_shrieker') {
       danger.set([x, y, z].join(), { x, y, z, radius: 16 })
@@ -110,7 +123,7 @@ function coolingSurvey (ctx) {
     }
   }
   const dist = p => Math.hypot(p.x - origin.x, p.z - origin.z, p.y - origin.y)
-  return { visit, safe, sources: () => [...exposed.values()].filter(safe).sort((a, b) => dist(a) - dist(b)) }
+  return { visit, safe, canApproach, sources: () => [...exposed.values()].filter(safe).sort((a, b) => dist(a) - dist(b)) }
 }
 
 async function scanObsidianRing (ctx, { rested, skip, cooling }, radius, height, yieldEvery = false) {
