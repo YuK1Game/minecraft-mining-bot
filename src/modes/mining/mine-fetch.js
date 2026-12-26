@@ -20,6 +20,10 @@ const { matches, count: countMatching } = require('../dragon-supply-kit')
 
 const bare = name => String(name ?? '').replace(/^minecraft:/, '')
 const countOf = (ctx, name) => countMatching(name, ctx.runtime?.inventory?.()?.items ?? [])
+const roomLevel = ({ mine, layer }) => {
+  const y = mine.plan.layers?.find(row => row.id === layer)?.y
+  return Number.isFinite(y) ? `Y${y}` : layer === 'upper' ? '上層' : layer === 'lower' ? '下層' : layer
+}
 const SITE_FAIL_LIMIT = 12
 const SITE_TIMEOUT_MS = 5 * 60000
 
@@ -209,12 +213,14 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   const found = candidates.find(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer), entry.layer) && !shaftWaits(ctx, entry.mine))
   if (!found) return null
   const { mine: targetMine, isBranch, layer } = found
+  const level = roomLevel(found)
+  ctx.activity?.(`${level}の収納室へ ${name} を取りに行きます（所持 ${countOf(ctx, name)}/${target}）。`)
   const tripKey = fetchKey(ctx, targetMine, name, layer)
   const now = (ctx.now ?? Date.now)()
   if (ctx.shared && trip?.key !== tripKey) {
     ctx.shared.mineFetch = { name, target, key: tripKey, mine: targetMine, isBranch, startedAt: now, fails: 0 }
     const where = isBranch ? '採掘場' : `過去の採掘場 (${Math.floor(targetMine.plan.shaft.approach.x)}, ${Math.floor(targetMine.plan.shaft.approach.z)})`
-    ctx.log?.(`プレイヤーモード: ${name} は${where}の収納室（${layer === 'lower' ? '下層' : '上層'}）のチェストに ${found.stored} 個あるため、取りに下ります（持ち物 ${countOf(ctx, name)}、必要 ${target}）`)
+    ctx.log?.(`プレイヤーモード: ${where}の収納室（${level}）に ${name} が ${found.stored} 個ある記録を確認しました。取りに行きます（持ち物 ${countOf(ctx, name)}、必要 ${target}）`)
   }
   const inside = insideMine(ctx, targetMine)
   const failRetired = async (reason, result) => {
@@ -281,7 +287,7 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   if (countOf(ctx, name) < target) markChecked(ctx, targetMine, isBranch, tripKey)
   if (ctx.shared) ctx.shared.mineFetch = { name, target, key: tripKey, mine: targetMine, isBranch, done: true }
   if (isBranch && !await save(ctx, targetMine, before)) return pending('取り出した記録を保存します。', blocked('MINE_CHECKPOINT', '取り出した記録を保存します。', 'owner_released'))
-  ctx.log?.(`プレイヤーモード: 採掘場のチェストから ${name} を取り出しました（持ち物 ${countOf(ctx, name)}）`)
+  ctx.log?.(`プレイヤーモード: 採掘場のチェストから ${name} を取り出しました（${level}・持ち物 ${countOf(ctx, name)}）`)
   // Still short and the same mine's other room holds more: on to that room before the climb out (live 2026-12-07
   // 14:37 JST: raw_gold 1 of 2 from the upper room, 4 left in the lower room of the same shaft, and the Bot climbed out).
   if (countOf(ctx, name) < target) {
@@ -289,7 +295,7 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
       !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer), entry.layer))
     if (next) {
       delete ctx.shared?.mineFetch
-      return pending(`${name} がまだ足りないため、同じ採掘場の${next.layer === 'lower' ? '下層' : '上層'}の収納室へ向かいます。`, { status: 'partial', code: 'MINE_FETCH_NEXT_ROOM' })
+      return pending(`${name} がまだ足りないため、同じ採掘場の${roomLevel(next)}の収納室へ向かいます。`, { status: 'partial', code: 'MINE_FETCH_NEXT_ROOM' })
     }
   }
   const left = await leaveMine(ctx, targetMine)

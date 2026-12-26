@@ -31,10 +31,15 @@ test('gravel banked in the layer chest is fetched for flint, and the Bot climbs 
   assert.deepEqual(storedLayer(w.ctx,w.branch,'gravel'),{layer:'upper',stored:18})
   // An order met but left open (live 13:36-13:43 JST: coal 1/1, no delivered) does not hold the trip.
   w.branch.request={resource:'coal',targetHeld:1,layer:'upper',requester:'early'}
+  const activity=[]
+  w.ctx.activity = text => activity.push(text)
   let out=null
   for(let i=0;i<60;i++){out=await fetchMine(w.ctx,{name:'gravel',target:16});if(out?.result?.code==='MINE_FETCH_DONE' || !out)break}
   assert.equal(out?.result?.code,'MINE_FETCH_DONE',JSON.stringify({out,lines:w.lines.slice(-6)}))
   assert.equal(held(w,'gravel'),16)
+  const level='Y'+w.plan.layers.find(row=>row.id==='upper').y
+  assert.ok(w.lines.some(line=>line.includes('gravel') && line.includes(level)),w.lines.slice(-6).join('\n'))
+  assert.ok(activity.some(line=>line.includes('gravel') && line.includes(level)))
   assert.equal(insideMine(w.ctx,w.branch),false,'back on the surface')
   // A room that gave all that was asked still holds the rest, and a later need goes back for it (live 2026-12-11
   // 12:15-12:30 JST, the helmet's leather sought far off while 5 sat in the room the leggings' came from). Read short,
