@@ -2,7 +2,7 @@
 
 const { mineSteps, segmentPoint, stepCells } = require('./mine-geometry')
 const { inspectDig } = require('./mine-excavate')
-const { ceilingPocket } = require('./mine-ceiling-pocket')
+const { ceilingPocket, ceilingOrder } = require('./mine-ceiling-pocket')
 const { createMineState, resumeMineState } = require('./mine-state')
 const { save, scope, live, stopped, blocked, results } = require('./mine-common')
 
@@ -20,7 +20,7 @@ function visibleOres (ctx, branch, level, segment, step, ore) {
             !ore.test(b.name)) continue
         if (side && dy === 2) {
           const stand = segmentPoint(segment, i)
-          if (ceilingPocket(ctx, branch, level, stand, [stand], p)) count++
+          if (ceilingOrder(ctx, branch.request.resource) && ceilingPocket(ctx, branch, level, stand, [stand], p)) count++
         } else if (inspectDig(ctx, p, branch, 'vein').clear === false) count++
       }
     }

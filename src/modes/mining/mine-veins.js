@@ -7,7 +7,7 @@ const { fillCell } = require('./mine-shaft')
 const { cellRest } = require('../supply-cell-rest')
 const { pocketOf,isMineNaturalBlock,closedCells,veinCell } = require('./mine-vein-geometry')
 const {prepareVeinReturn}=require('./mine-vein-access')
-const { ceilingPocket } = require('./mine-ceiling-pocket')
+const { ceilingPocket, ceilingOrder } = require('./mine-ceiling-pocket')
 const {insideMine}=require('./mine-location')
 const {veinFillOrder,veinCellClosed}=require('./mine-vein-fill')
 const { digTool } = require('../dig-tool')
@@ -63,9 +63,9 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
   // received terrain; owner: 「それはもちろん修正してほしい」).
   const columns=new Set(frontier.filter(f=>f.y===layer.y).map(f=>f.x+','+f.z))
   // The two-high pocket used for a floor ore can also give a stand
-  // directly below a diamond. Only a column adjoining the open face,
+  // directly below the requested ore. Only a column adjoining the open face,
   // with a natural floor, a clear roof check and room to backfill it.
-  if (resource === 'diamond' && ctx.shared?.expeditionStarterOnly) {
+  if (ceilingOrder(ctx, resource)) {
     for (const f of frontier) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const base = { x: f.x + dx, y: layer.y, z: f.z + dz }
       if (columns.has(base.x + ',' + base.z)) continue

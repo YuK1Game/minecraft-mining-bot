@@ -140,6 +140,27 @@ test('a refit order follows an observed branch through mining, inventory increas
   assert.ok(w.feet().y >= w.plan.shaft.topY)
 })
 
+test('the miner can collect scheduled iron over a one-column wall pocket and close both openings', async t => {
+  const w = createMineWorld(t)
+  const { upper, held } = require('./helpers/branch-mine-recovery')
+  const { workVein } = require('../src/modes/mining/mine-veins')
+  await upper(w)
+  w.ctx.shared.expeditionStarterOnly = true
+  w.setFeet({ x: 9.5, y: 65.5, z: 6.5 })
+  w.branch.request = { resource: 'raw_iron', targetHeld: 12, layer: 'upper', requester: 'nether' }
+  const cells = stepCells(w.plan, mineSteps(w.plan, { layer: 'upper' }).filter(s => s.kind === 'main')[1])
+  const before = held(w, 'raw_iron')
+  w.put({ x: 9, y: 68, z: 7 }, 'iron_ore')
+  let out
+  for (let i = 0; i < 10; i++) {
+    out = await workVein(w.ctx, w.branch, i ? null : cells)
+    if (out.code !== 'MINE_VEIN_ADVANCED') break
+  }
+  assert.equal(out.code, 'MINE_VEIN_CLOSED')
+  assert.equal(held(w, 'raw_iron'), before + 1)
+  for (const y of [66, 67, 68]) assert.equal(w.getBlock(9, y, 7).name, 'minecraft:cobblestone')
+})
+
 test('only a durable checkpoint can change the future order and it carries no excavation receipt', async t => {
   const { ctx } = createMineWorld(t)
   const { branch, saved, plan } = fixture('west')
