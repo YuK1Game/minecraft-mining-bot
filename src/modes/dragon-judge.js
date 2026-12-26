@@ -12,7 +12,14 @@ function taken (inventory) {
 }
 const slots = inventory => { const n = taken(inventory); return n == null ? '持ち物は未受信' : `持ち物 ${n}/36 枠` }
 const minutes = ms => Math.max(0, Math.ceil(ms / 60000))
-const asked = record => { const ask = record?.early?.mine?.branch?.request; return ask ? `採掘場へ頼んでいる物: ${ask.resource} を ${ask.targetHeld} 個まで（${ask.layer ?? 'upper'}）` : null }
+function asked (record) {
+  const branch = record?.early?.mine?.branch, ask = branch?.request
+  if (!ask || ask.delivered === true) return null
+  const y = branch.plan?.layers?.find(row => row.id === ask.layer)?.y
+  const level = Number.isFinite(y) ? `Y${y}` : ask.layer ?? 'upper'
+  if (ask.sweep) return `露出した鉱石の回収（${level}）`
+  return `採掘場へ頼んでいる物: ${ask.resource} を ${ask.targetHeld} 個まで（${level}）`
+}
 
 // The early objective (dragon-early.js `earlyObjective`) and what its step is after now.
 function early (objective, record) {

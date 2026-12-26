@@ -87,6 +87,12 @@ test('the words of each step carry the received numbers that chose it', () => {
   assert.deepEqual(says.early(objective, { early: {} }), ['early.home_reserve:', objective.label, '予備チェストを開けて、足りない装備を調べる'])
   const pinned = says.early(objective, { early: { gather: { name: 'iron_helmet', count: 2 }, mine: { branch: { request: { resource: 'raw_iron', targetHeld: 5, layer: 'upper' } } } } })
   assert.deepEqual(pinned, ['early.home_reserve:iron_helmet', objective.label, '予備チェストを調べた結果、iron_helmet が 2 個要る・採掘場へ頼んでいる物: raw_iron を 5 個まで（upper）'])
+  const sweep = { resource: 'diamond', targetHeld: Number.MAX_SAFE_INTEGER, sweep: true, layer: 'layer-4' }
+  const report = () => says.early(objective, { early: { mine: { branch: { request: sweep } } } })[2]
+  assert.doesNotMatch(report(), /9007199254740991/)
+  assert.match(report(), /露出/)
+  sweep.delivered = true
+  assert.equal(report(), '予備チェストを開けて、足りない装備を調べる')
   assert.equal(says.early({ id: 'wood', label: '原木から最初の道具を作ります。', legacy: true }, {})[2], '通常の作業の担当')
 })
 
