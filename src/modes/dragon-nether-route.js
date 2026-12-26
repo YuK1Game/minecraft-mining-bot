@@ -4,7 +4,7 @@ const { walkableCells } = require('./player-drops')
 const { cell, center, distance, floor, air, live, pending } = require('./dragon-nether-portal')
 const { wrap } = require('../common/work-spans')
 const { predictedFortresses } = require('./nether/fortress-seed')
-const { tunnelStep, reopen } = require('./nether/fortress-tunnel')
+const { tunnelStep, reopen, FORTRESS_Y } = require('./nether/fortress-tunnel')
 const { site: blazePlace, inSight: blazeInSight } = require('./nether/blaze-site')
 const blazeSpawner = require('./nether/blaze-spawner')
 const { approach } = require('./nether/place-approach')
@@ -216,9 +216,11 @@ function fortressGuess (ctx, nether, at) {
     // Nearest to where the Bot stands when the guess is made; kept until reached.
     const next = predictedFortresses(seed, at, 6).find(p => !tried.some(t => t.x === p.x && t.z === p.z))
     if (!next) return null
-    nether.fortressGuess = { x: next.x, y: at.y, z: next.z }
+    nether.fortressGuess = { x: next.x, y: FORTRESS_Y, z: next.z }
   }
-  return nether.fortressGuess
+  // Only X/Z come from the prediction. A saved guess may still carry
+  // the height of the gateway where it was computed.
+  return { ...nether.fortressGuess, y: FORTRESS_Y }
 }
 
 async function survey (ctx, nether, objective = 'blaze') {
@@ -266,7 +268,7 @@ async function survey (ctx, nether, objective = 'blaze') {
   // on the way: a blaze seen through the rock ended it thirty metres short, and with a blaze's place known every
   // later trip would have walked the open ground from the gate (nether/blaze-site.js).
   const under = objective === 'blaze' || objective === 'wart' ? nether.fortress ?? guess : null
-  if (under && distance(at, under) > 7) {
+  if (under && (under === guess || distance(at, under) > 7)) {
     // Back by the gate, a tunnel that ended is taken up again (a new trip); one that found no way from here is not
     // asked again within the minute (nether/fortress-tunnel.js `reopen`).
     if (nether.fortressTunnel?.done && nether.gate && distance(at, nether.gate) < 16) reopen(nether.fortressTunnel)

@@ -19,6 +19,26 @@ const hands = w => ({ canMine: () => true, pick: async () => true, mine: async p
 const pending = reason => ({ done: false, reason })
 const SIDES = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
 
+test('a survey above the predicted fortress keeps descending through the height where the gate was recorded', async () => {
+  const { survey } = require('../src/modes/dragon-nether-route')
+  const w = world(), at = { x: -136, y: 96, z: -386 }
+  const dug = []
+  for (let i = 0; i < 7; i++) for (const dy of [0, 1, 2]) {
+    const key = [at.x, at.y + i + dy, at.z + i].join()
+    w.set.set(key, air); dug.push(key)
+  }
+  const n = { gate: { x: 8, y: 96, z: 5 }, fortressGuess: { x: -136, y: 96, z: -392 },
+    fortressTunnel: { v: PLAN_V, goal: { x: -136, z: -392 }, dug } }
+  let feet = { ...at, x: at.x + 0.5, z: at.z + 0.5 }
+  const ctx = { getBlock: w.getBlock, getFeet: () => feet, where: () => ({ ...feet, y: feet.y + 1.62 }), shared: {},
+    runtime: { host: () => ({ world: {}, entities: { nearby: () => [] } }) },
+    hands: { ...hands(w), walk: async p => { feet = { ...p }; return true } } }
+  for (let i = 0; i < 5; i++) await survey(ctx, n)
+  assert.ok(feet.y < 96, JSON.stringify(feet))
+  assert.equal(n.fortress ?? null, null)
+  assert.deepEqual(n.fortressGuessesTried, [])
+})
+
 test('a high tunnel keeps rock between its head and a gallery open beside it, including a previously cut approach', async () => {
   const y = TUNNEL_Y
   const w = world({}, (x, h, z) => x >= 3 && x < 16 && z < 0 && h >= y + 1 && h < y + 6 ? air : rock)
