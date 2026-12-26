@@ -191,6 +191,11 @@ test('a newly received seam can bring an old tail forward without altering histo
     ctx.getBlock = (x, y, z) => x === p.x && z === p.z && y === p.y + 3 ? hazard : get(x, y, z)
     assert.equal(await run(), null, 'do not prioritize a cut with an unsafe or unknown roof')
   }
+  const segment = plan.segments.find(s => s.id === target.segmentId)
+  const wall = require('../src/modes/mining/mine-geometry').segmentPoint(segment, target.offset, 1, 2)
+  ctx.getBlock = (x, y, z) => key({ x, y, z }) === key(wall)
+    ? { known: true, name: 'minecraft:diamond_ore', boundingBox: 'block' } : f.world.getBlock(x, y, z)
+  assert.equal((await run())?.code, 'MINE_CHECKPOINT', 'the adjoining ceiling is also reachable from a wall pocket')
   ctx.getBlock = get
   progress.blocked.push({ fromCursor: cursor + 3, toCursor: cursor + 5 })
   assert.equal(await run(), null, 'do not move any future closure')

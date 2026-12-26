@@ -153,6 +153,29 @@ test('an interrupted exit from an exhausted site resumes retirement without desc
   assert.equal(w.ctx.memory.early.mine.sites[0].plan.id,w.plan.id)
 })
 
+test('diamonds over an adjoining wall pocket are mined from below, then the pocket is sealed', async t => {
+  const w = await upper(t)
+  const cells = stepCells(w.plan, mineSteps(w.plan, { layer: 'upper' }).filter(s => s.kind === 'main')[1])
+  w.branch.request = { resource: 'diamond', requester: 'early', layer: 'upper', targetHeld: 4 }
+  w.ctx.shared.expeditionStarterOnly = true
+  w.setFeet({ x: 9.5, y: 65.5, z: 6.5 })
+  const get = y => w.getBlock(9, y, 7).name
+  const put = (y, name) => w.put({ x: 9, y, z: 7 }, name)
+  put(68, 'diamond_ore')
+  put(69, 'gravel')
+  const before = w.digs.length
+  assert.equal((await workVein(w.ctx, w.branch, cells)).code, 'MINE_NO_VEIN')
+  assert.equal(w.digs.length, before, 'no wall opened below a falling block')
+  put(69, 'diamond_ore')
+  let out = await workVein(w.ctx, w.branch, cells)
+  for (let i = 0; i < 12 && w.branch.vein; i++) out = await workVein(w.ctx, w.branch)
+  assert.equal(out.code, 'MINE_VEIN_CLOSED', JSON.stringify(out))
+  assert.equal(w.branch.vein, undefined)
+  assert.equal(w.items.filter(i => i.name === 'minecraft:diamond').reduce((n, i) => n + i.count, 0), 2)
+  for (const y of [66, 67, 68, 69]) assert.equal(get(y), 'minecraft:cobblestone')
+  assert.equal(get(65), 'minecraft:stone')
+})
+
 test('a received ore pocket beside a completed section is worked before further corridors',async t=>{
   const w=await upper(t),cursor=w.branch.progress.upper.cursor
   const leftover={x:9,y:66,z:7}

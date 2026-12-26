@@ -7,6 +7,7 @@ const { fillCell } = require('./mine-shaft')
 const { cellRest } = require('../supply-cell-rest')
 const { pocketOf,isMineNaturalBlock,closedCells,veinCell } = require('./mine-vein-geometry')
 const {prepareVeinReturn}=require('./mine-vein-access')
+const { ceilingPocket } = require('./mine-ceiling-pocket')
 const {insideMine}=require('./mine-location')
 const {veinFillOrder,veinCellClosed}=require('./mine-vein-fill')
 const { digTool } = require('../dig-tool')
@@ -61,6 +62,21 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
   // them and 8 in the walls, and four hours of corridors brought some five iron an hour (live 2026-12-01 18:08 JST,
   // received terrain; owner: 「それはもちろん修正してほしい」).
   const columns=new Set(frontier.filter(f=>f.y===layer.y).map(f=>f.x+','+f.z))
+  // The two-high pocket used for a floor ore can also give a stand
+  // directly below a diamond. Only a column adjoining the open face,
+  // with a natural floor, a clear roof check and room to backfill it.
+  if (resource === 'diamond' && ctx.shared?.expeditionStarterOnly) {
+    for (const f of frontier) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const base = { x: f.x + dx, y: layer.y, z: f.z + dz }
+      if (columns.has(base.x + ',' + base.z)) continue
+      const p = { ...base, y: base.y + 2 }, b = at(ctx, p)
+      if (b?.known !== true || !requestedRe.test(bare(b.name)) || !canHarvest(ctx, b) || resting.resting(p)) continue
+      const pocket = ceilingPocket(ctx, branch, layer, anchor, frontier, p)
+      if (!pocket || !pocket.cells.every(q => canHarvest(ctx, at(ctx, q)))) continue
+      const distance = Math.hypot(p.x + 0.5 - feet.x, p.y - feet.y, p.z + 0.5 - feet.z)
+      if (distance <= 7) out.push({ ...p, distance, pocket, belowCeiling: true, requested: true })
+    }
+  }
   for(let dx=-radius;dx<=radius;dx++)for(let dz=-radius;dz<=radius;dz++){
     const x=anchor.x+dx,z=anchor.z+dz
     if(Math.abs(dx)+Math.abs(dz)>radius || !columns.has(x+','+z))continue
@@ -322,10 +338,11 @@ async function workVein (ctx,branch,cells=null) {
   // Every opened cell must be closable with material already received in the
   // pack. Do not spend the last fill blocks on a new pocket and then strand
   // the refill ahead of the ordinary supply/return path.
-  if(fillCount(ctx)<vein.opened.length+adding){vein.closing=true;return restoreVein(ctx,branch)}
+  const budget = vein.opened.length + adding + (ore.belowCeiling ? 1 : 0)
+  if(fillCount(ctx)<budget || budget>max){vein.closing=true;return restoreVein(ctx,branch)}
   // A two-high pocket gives the drops a reachable stand. Its floor is mined only as the ore the pocket was opened for
   // (floorOre), from the stand beside it.
-  if(!solid(at(ctx,floor)) || !isMineNaturalBlock(at(ctx,floor)) || [base,head].some(p=>!open(at(ctx,p)) && !veinCell(branch.plan,p,at(ctx,p),{overOre:!!ore.floorOre}) && classifyMineCell(branch.plan,p).protected)){
+  if(!solid(at(ctx,floor)) || !isMineNaturalBlock(at(ctx,floor)) || [base,head].some(p=>!open(at(ctx,p)) && !veinCell(branch.plan,p,at(ctx,p),{overOre:!!(ore.floorOre||ore.belowCeiling)}) && classifyMineCell(branch.plan,p).protected)){
     veinMiss(ctx,ore)
     vein.closing=true
     return restoreVein(ctx,branch)

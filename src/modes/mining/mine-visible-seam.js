@@ -2,21 +2,26 @@
 
 const { mineSteps, segmentPoint, stepCells } = require('./mine-geometry')
 const { inspectDig } = require('./mine-excavate')
+const { ceilingPocket } = require('./mine-ceiling-pocket')
 const { createMineState, resumeMineState } = require('./mine-state')
 const { save, scope, live, stopped, blocked, results } = require('./mine-common')
 
 // New chunks received while mining can expose a seam just beyond a
 // prioritized cut. This is a scheduling hint only. Ordinary mining still
 // owns the approach, hazards, pocket, light, floor and pickup receipts.
-function visibleDiamonds (ctx, branch, segment, step) {
+function visibleDiamonds (ctx, branch, level, segment, step) {
   let count = 0
   for (let i = step.offset; i < step.offset + step.count; i++) {
     for (const side of [0, -1, 1]) {
-      for (let dy = side ? -1 : -2; dy <= (side ? 1 : 2); dy++) {
+      for (let dy = side ? -1 : -2; dy <= 2; dy++) {
         const p = segmentPoint(segment, i, side, dy)
         const b = ctx.getBlock(p.x, p.y, p.z)
-        if (b?.known === true && !b.extra?.length && !b.protected && !b.protectionSource && b.diggable !== false &&
-            /^minecraft:(?:deepslate_)?diamond_ore$/.test(b.name) && inspectDig(ctx, p, branch, 'vein').clear === false) count++
+        if (b?.known !== true || b.extra?.length || b.protected || b.protectionSource || b.diggable === false ||
+            !/^minecraft:(?:deepslate_)?diamond_ore$/.test(b.name)) continue
+        if (side && dy === 2) {
+          const stand = segmentPoint(segment, i)
+          if (ceilingPocket(ctx, branch, level, stand, [stand], p)) count++
+        } else if (inspectDig(ctx, p, branch, 'vein').clear === false) count++
       }
     }
   }
@@ -64,7 +69,7 @@ async function followVisibleSeam (ctx, branch, level, steps, progress) {
     else {
       const length = (lengths.get(segment.id) ?? 0) + 1
       lengths.set(segment.id, length)
-      const hits = visibleDiamonds(ctx, branch, segment, step)
+      const hits = visibleDiamonds(ctx, branch, level, segment, step)
       const score = hits / (main + length)
       if (score > (best?.score ?? 0) && canOpen(ctx, branch, steps, start, i)) best = { step, score }
     }
