@@ -102,6 +102,15 @@ async function recoverLoot (ctx, record) {
   if (!loot || !loot.position || loot.repeated || !Number.isFinite(loot.at) || keepInventoryEnabled(ctx, s, record.recovery) || isLavaDeath(ctx, loot, s.dimension)) return abandon()
   const age = lootAge(loot, s.position, Date.now(), s.dimension)
   if (age > 5 * 60000) return abandon()
+  // An overworld refit still owns its commissioned shaft even when the
+  // expedition's stage is the Nether. Never walk across the surface to
+  // the horizontal projection of a drop deep inside that shaft.
+  if (loot.dimension === 'overworld' && s.dimension === 'overworld' &&
+      record.lastDeath?.at === loot.at && ctx.getFeet?.()?.y - loot.position.y > CLOSE_IN_MAX_DY &&
+      require('./mining/mine-loot').deathLevel(record)) {
+    record.lastDeath.mineDrops ??= { misses: [] }
+    return abandon()
+  }
   // A correction packet can be several chunks behind a successful walk.
   // A live drop next to the current route lets the pickup planner take
   // over, but only an inventory increase will establish a recovery.
@@ -216,7 +225,8 @@ async function recoverDragon (ctx, record) {
       record.lootRecovery = { position: recovery.position, dimension: recovery.dimension, at: recovery.at, cause: recovery.cause }
       // A vertical gap can end ordinary ground recovery. Keep the same
       // eligibility checks for a later armed descent on our own ladder.
-      if (record.stage === 'early' && recovery.dimension === 'overworld' && record.lastDeath && record.lastDeath.at === recovery.at) {
+      if (recovery.dimension === 'overworld' && record.lastDeath && record.lastDeath.at === recovery.at &&
+          (record.stage === 'early' || require('./mining/mine-loot').deathLevel(record))) {
         record.lastDeath.mineDrops = { misses: [] }
       }
     }

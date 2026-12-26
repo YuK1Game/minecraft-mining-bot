@@ -27,6 +27,25 @@ test('only fresh visible equipment near a death at an installed mine landing sta
   assert.equal(mineLoot(r, runtime), null)
 })
 
+test('a Nether refit that died on a finished overworld branch can use the ladder beyond the lobby', async t => {
+  const { ctx, drop, w } = await landed(t)
+  const { createMineGeometry, mineSteps, stepCells } = require('../src/modes/mining/mine-geometry')
+  const plan = createMineGeometry({ scope: w.plan.scope, anchor: w.plan.site.anchor, direction: 'east', surfaceY: 70, upperY: 66, width: 64, length: 64 })
+  const steps = mineSteps(plan, { layer: 'upper' })
+  const cursor = steps.findIndex(s => s.kind === 'branch' && s.offset === 18)
+  w.branch.plan = plan
+  w.branch.progress.upper.cursor = cursor + 1
+  ctx.memory.stage = 'nether'
+  ctx.memory.lastDeath.position = drop.position = stepCells(plan, steps[cursor]).clear[0]
+  ctx.memory.lastDeath.stage = 'nether'
+  assert.equal(mineLoot(ctx.memory, ctx.runtime)?.layer, 'upper')
+  w.branch.progress.upper.cursor = cursor
+  assert.equal(mineLoot(ctx.memory, ctx.runtime), null)
+  w.branch.progress.upper.cursor++
+  ctx.memory.lastDeath.dimension = 'nether'
+  assert.equal(mineLoot(ctx.memory, ctx.runtime), null)
+})
+
 async function landed (t) {
   const w = createMineWorld(t)
   const { ctx, branch } = w
@@ -64,6 +83,15 @@ test('a disappearing actor and a pickup without receipts cannot claim recovered 
   const step = await recoverMineLoot(ctx, ctx.memory)
   assert.doesNotMatch(step?.reason ?? '', /個回収/)
   assert.equal(await recoverMineLoot(ctx, ctx.memory), null)
+})
+
+test('an armed player on the same floor can retrieve the lost workbench, but avoids a guarded drop', async t => {
+  const { ctx, actors, drop } = await landed(t)
+  drop.name = 'minecraft:crafting_table'
+  ctx.memory.stage = 'nether'
+  assert.equal(mineLoot(ctx.memory, ctx.runtime)?.drops[0].name, drop.name)
+  actors.push({ ...drop, kind: 'mob', hostile: true, entityType: 'minecraft:skeleton' })
+  assert.equal(mineLoot(ctx.memory, ctx.runtime), null)
 })
 
 test('a stalled drop yields to mining, while a new item is considered separately', async t => {

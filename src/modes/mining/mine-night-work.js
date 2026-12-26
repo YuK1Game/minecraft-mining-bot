@@ -74,7 +74,8 @@ async function workAtNight (ctx, { danger = false } = {}) {
   const { stage, recovery, lootRecovery } = ctx.memory ?? {}
   // A reserve being replenished after a Nether loss uses the same
   // commissioned iron level. Leave an unfinished recovery untouched.
-  const refit = stage === 'nether' && recovery?.rearm && recovery.lootChecked && recovery.gather?.name &&
+  const recovered = recovery?.at && recovery.at === ctx.memory?.lastDeath?.at && ctx.memory.lastDeath.mineDrops
+  const refit = stage === 'nether' && recovery?.rearm && recovery.lootChecked && (recovery.gather?.name || recovered) &&
     branch?.request?.resource === 'raw_iron' && branch.request.requester === stage
   if (!dark || note.round !== Math.floor(dark.clock.time / 24000) || !(refit || (stage === 'early' && !recovery)) ||
       !branch?.plan || branch.retiring || branch.vein || branch.capacityDestination || branch.homeCapacityPending ||
@@ -93,6 +94,13 @@ async function workAtNight (ctx, { danger = false } = {}) {
     const reason = '夜間採掘を中断し、敵から離れるため坑道を戻っています。'
     ctx.activity?.(reason)
     return { phase: 'working', reason, result: await ctx.minePorts.walk(target) }
+  }
+  if (recovered) {
+    const loot = require('./mine-loot')
+    if (loot.mineLoot(ctx.memory, ctx.runtime)?.layer === layer.id) {
+      const pickup = await loot.recoverMineLoot(ctx, ctx.memory)
+      if (pickup) return pickup
+    }
   }
   if (!branch.segmentTask && occupied(bag) > 32) return storeCargo(ctx, branch, layer.id, note, bag)
   const progress = branch.progress?.[layer.id], cursor = progress?.cursor

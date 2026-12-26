@@ -19,6 +19,21 @@ function setup (dimension = 'overworld') {
   return { ctx, record, raw, calls, actors }
 }
 
+test('a surface leg never targets an installed iron level in an overworld refit for the Nether', async () => {
+  const { ctx, record, calls } = setup()
+  const site = { dimension: 'overworld', at: Date.now(), position: { x: 36, y: 22, z: 0 } }
+  Object.assign(record, { stage: 'nether', lastDeath: { ...site }, recovery: { ...site, repeated: false } })
+  record.early.reserveAt = { x: 1, y: 65, z: 0 }
+  ctx.shared.playerHouse = { origin: { x: 0, y: 64, z: 0 } }
+  record.early.mine = { branch: { plan: { layers: [{ id: 'upper', y: 21 }], shaft: { ladder: { x: 36, z: 0 } } },
+    shaft: { landings: { upper: true } } } }
+  ctx.travelTo = async () => calls.push(['surface'])
+  await recoverDragon(ctx, record)
+  assert.deepEqual(calls.map(c => c[0]), ['reserve'])
+  assert.equal(record.lootRecovery, null)
+  assert.deepEqual(record.lastDeath.mineDrops, { misses: [] })
+})
+
 test('a Nether drop remains eligible along the existing tunnel without dispatching an overworld trip', async () => {
   const { ctx, record, raw, actors, calls } = setup('nether')
   const site = { ...raw.position }
