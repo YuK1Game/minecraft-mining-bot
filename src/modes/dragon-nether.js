@@ -227,7 +227,6 @@ async function hunt (ctx, n) {
   const cube = needsCream && enemies.find(a => a.entityType === 'minecraft:magma_cube')
   // The trip for the brew's ingredients is made only for wart that is carried or was seen (BREW_GIVE_UP_MS above).
   const brewTrip = Boolean(n.firstReturned && !n.brewed && !n.brewGivenUp && (count(ctx, 'nether_wart') || n.wartBed))
-  const target = brewTrip ? cube || (blaze?.distance < 8 && blaze) : blaze || cube
   const resourcesReady = !needsWart && !needsCream
   // The first two rods are carried home at once only where a death would lose them.
   const bootstrap = !n.firstReturned && !keepInventoryRule(ctx)
@@ -238,6 +237,7 @@ async function hunt (ctx, n) {
     return pending('採取した素材を持って地上へ戻ります')
   }
   const cover = require('./nether/blaze-cover').blazeCover(ctx, n, enemies)
+  const target = brewTrip ? cube || (blaze?.distance < 8 && blaze) : cover?.target || blaze || cube
   // The first pair is already at home. In a loss-on-death world an
   // unprotected fight for all the remaining rods can undo a whole trip.
   // This return is not evidence of a complete eye budget.
@@ -281,6 +281,10 @@ async function hunt (ctx, n) {
   }
   const loot = await retrieve(ctx, n, drops, cover)
   if (loot) return loot
+  if (cover && !brewTrip && !blazePost.inside(ctx, n, at) && live(ctx)) {
+    const corner = await cover.approach(hasBow, recordStep)
+    if (corner) return corner
+  }
   if (!n.brewed) {
     const gathered = await ingredients(ctx, n, at)
     if (gathered) return gathered

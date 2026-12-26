@@ -4,7 +4,7 @@ const { walkableCells } = require('../player-drops')
 const { cellsNear } = require('./tunnel-refuge')
 const { give, back } = require('./fight-yield')
 const { nearPost } = require('./blaze-spawner')
-const { key } = require('./tunnel-cells')
+const { key, isAir } = require('./tunnel-cells')
 
 const wall = /^minecraft:(?:nether_bricks?|red_nether_bricks?|netherrack|basalt|blackstone|cobblestone|stone|dirt|obsidian|soul_soil)$/
 const mid = p => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 })
@@ -30,18 +30,26 @@ function blazeCover (ctx, nether, actors) {
   const shooters = actors.filter(a => a.entityType === 'minecraft:blaze' && a.alive !== false &&
     a.positionKnown !== false && a.position && gap(a.position, feet) <= 24)
   if (shooters.length < 2) return null
-  const exposure = p => {
+  const lines = new Map()
+  const exposed = p => {
+    const id = key(p)
+    if (lines.has(id)) return lines.get(id)
     const stand = mid(p)
-    return shooters.filter(a => gap(a.position, stand) <= 16 &&
-      ![0.6, 1.2, 1.62].every(y => screened(ctx.getBlock, a.position, stand, y))).length
+    const open = shooters.filter(a => gap(a.position, stand) <= 16 &&
+      ![0.6, 1.2, 1.62].every(y => screened(ctx.getBlock, a.position, stand, y)))
+    lines.set(id, open)
+    return open
   }
+  const exposure = p => exposed(p).length
   const allow = p => exposure(p) < 2
+  let standsByCell
+  const reached = () => standsByCell ??= new Map([...walkableCells(ctx.where(), ctx.getBlock,
+    ctx.runtime.host?.()?.world?.revision?.()).values()].map(p => [key(p), p]))
   async function retreat () {
     const at = cell(feet), open = exposure(at), dug = nether.fortressTunnel?.dug
     if (open < 2 || !dug?.length || ctx.cancelled?.() || !ctx.hands?.walk) return null
-    const reached = new Set([...walkableCells(ctx.where(), ctx.getBlock).values()].map(key))
     const stands = cellsNear(new Set(dug), at, ctx.getBlock)
-      .filter(p => reached.has(key(p)) && gap(p, at) >= 2 && shooters.every(a => gap(a.position, mid(p)) > 3))
+      .filter(p => reached().has(key(p)) && gap(p, at) >= 2 && shooters.every(a => gap(a.position, mid(p)) > 3))
       .map(p => ({ p, risk: exposure(p) })).filter(row => row.risk < 2)
       .sort((a, b) => a.risk - b.risk || gap(a.p, at) - gap(b.p, at))
     if (!stands.length || ctx.cancelled?.()) return null
@@ -52,7 +60,72 @@ function blazeCover (ctx, nether, actors) {
     try { moved = await ctx.hands.walk(mid(stands[0].p), { sprint: true }) } finally { back(ctx.shared) }
     return moved ? { done: false, reason } : null
   }
-  return { exposure, allow, retreat }
+  // A safe endpoint on the other side of an exposed crossing does not
+  // make a safe walk. Track the first step and re-evaluate after it.
+  let local
+  function routes () {
+    if (local) return local
+    const at = cell(feet), goal = nether.blazeSpawner
+    const queue = [{ p: at, depth: 0 }], seen = new Set([key(at)])
+    let blocked = !allow(at) || !allow(goal)
+    for (let i = 0; i < queue.length; i++) {
+      const { p, first, depth } = queue[i]
+      if (depth >= 4) continue
+      for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+        for (const dy of [0, 1, -1]) {
+          const q = reached().get(key({ x: p.x + dx, y: p.y + dy, z: p.z + dz }))
+          if (!q || seen.has(key(q))) continue
+          const low = dy > 0 ? p : q
+          if (dy && !isAir(ctx.getBlock(low.x, low.y + 2, low.z))) continue
+          seen.add(key(q))
+          if (!allow(q)) { blocked = true; continue }
+          if (actors.some(a => a.hostile && a.entityType !== 'minecraft:blaze' && a.position && gap(a.position, mid(q)) <= 3)) continue
+          queue.push({ p: q, first: first ?? q, depth: depth + 1 })
+          break
+        }
+      }
+    }
+    return (local = { queue, blocked })
+  }
+  function pickupStep (p) {
+    if (!allow(p)) return null
+    const row = routes().queue.find(row => key(row.p) === key(p))
+    return row?.first ?? row?.p ?? null
+  }
+  // After stepping back, ordinary survey could walk eight cells straight
+  // back through the same opening. Only take a single checked step toward
+  // a corner from which one blaze can be fought. Never suppress the sword.
+  async function approach (bow, recordStep) {
+    const goal = nether.blazeSpawner
+    if (!goal || !ctx.hands?.walk || ctx.cancelled?.() || ctx.signal?.aborted ||
+        shooters.filter(a => gap(a.position, feet) <= 16).length < 2) return null
+    const { queue, blocked } = routes()
+    if (!blocked) return null
+    const score = p => {
+      const line = exposed(p)
+      if (line.length >= 2) return Infinity
+      if (!line.length) return gap(p, goal)
+      const range = gap(mid(p), line[0].position)
+      return -16 + (bow ? Math.abs(range - 7) : Math.max(0, range - 2.5))
+    }
+    queue.sort((a, b) => score(a.p) - score(b.p) || a.depth - b.depth)
+    const step = queue[0].first
+    const now = (ctx.now ?? Date.now)(), id = key(goal)
+    const last = ctx.shared.blazeCorner
+    const state = ctx.shared.blazeCorner = { id, seen: now,
+      since: last?.id === id && now - last.seen < 10000 ? last.since : now }
+    if (now - state.since >= 45000) {
+      delete ctx.shared.blazeCorner
+      nether.returning = 'supplies'
+      return { done: false, reason: 'ブレイズの射線が重なり続けるため、通路を戻って再出撃します。' }
+    }
+    if (!step) return { done: false, reason: '複数のブレイズの射線を横切らず、今の足場から迎撃します。' }
+    const reason = '複数のブレイズの射線を避けて、1体ずつ迎撃できる足場へ進みます。'
+    ctx.activity?.(reason)
+    if (await ctx.hands.walk(mid(step)) && !ctx.cancelled?.() && ctx.getFeet()) recordStep?.(nether, cell(ctx.getFeet()))
+    return { done: false, reason }
+  }
+  return { exposure, allow, retreat, approach, pickupStep, target: exposed(cell(feet))[0] }
 }
 
 module.exports = { blazeCover }

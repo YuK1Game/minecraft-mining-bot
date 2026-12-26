@@ -45,6 +45,51 @@ test('two blazes covering a dropped rod send the hunt behind a received tunnel w
   assert.equal(f.ctx.shared.gateRetreat, undefined)
 })
 
+test('the next hunt step cannot use the ordinary fortress approach to walk back into the same crossfire', async () => {
+  const f = scene()
+  f.feet.x = -2.5
+  f.ctx.runtime.expeditionStrike = async () => ({ hitsRequested: 0 })
+  const { blazeCover } = require('../src/modes/nether/blaze-cover')
+  const guard = blazeCover(f.ctx, f.nether, f.actors)
+  assert.equal(guard.exposure({ x: -3, y: 60, z: 0 }), 0)
+  const out = await stepNether(f.ctx)
+  assert.equal(out.done, false)
+  assert.deepEqual(f.calls, [{ x: -1.5, y: 60, z: 0.5 }])
+  for (const p of f.calls) assert.ok(guard.allow({ x: Math.floor(p.x), y: p.y, z: Math.floor(p.z) }), JSON.stringify({ out, p }))
+  assert.match(out.reason, /射線/)
+})
+
+test('a shot from cover is aimed at the exposed blaze, even with a closer one behind the wall', async () => {
+  const f = scene()
+  f.feet.x = -2.5
+  f.actors[0].position = { x: -2.5, y: 60, z: -4 }
+  f.actors[1].position = { x: 3.5, y: 60, z: 0.5 }
+  const shots = []
+  f.ctx.runtime.expeditionStrike = async (a, weapon) => { shots.push([a.runtimeId, weapon]); return { shotsRequested: 1 } }
+  f.items.push({ name: 'minecraft:bow', count: 1 }, { name: 'minecraft:arrow', count: 12 })
+  const out = await stepNether(f.ctx)
+  assert.equal(out.done, false)
+  assert.deepEqual(shots, [['2', 'bow']])
+  assert.deepEqual(f.calls, [])
+  assert.equal(f.items.some(i => i.name === 'minecraft:blaze_rod'), false)
+})
+
+test('unbroken crossfire eventually sends the hunter back through the tunnel without claiming a drop', async () => {
+  const f = scene()
+  f.feet.x = -2.5
+  let now = 5000
+  f.ctx.now = () => now
+  f.ctx.hands.walk = async () => false
+  for (let i = 0; i < 10; i++) {
+    await stepNether(f.ctx)
+    now += 5000
+  }
+  assert.equal(f.nether.returning, 'supplies')
+  assert.equal(f.ctx.shared.blazeCorner, undefined)
+  assert.equal(f.ctx.shared.gateRetreat, undefined)
+  assert.equal(f.items.some(i => i.name === 'minecraft:blaze_rod'), false)
+})
+
 test('a stand between two shooters is skipped until the field clears, without counting the rod', async () => {
   const f = scene()
   const guard = require('../src/modes/nether/blaze-cover').blazeCover(f.ctx, f.nether, f.actors)
@@ -55,6 +100,24 @@ test('a stand between two shooters is skipped until the field clears, without co
   const got = await retrieve(f.ctx, f.nether, [f.rod], quiet)
   assert.equal(got.done, false)
   assert.equal(f.calls.length, 1)
+})
+
+test('a rod screened at the far side of an open crossing is not approached through the gunfire', async () => {
+  const f = scene()
+  f.feet.x = -2.5
+  f.rod.position = { x: 5.5, y: 60, z: 0.5 }
+  for (const z of [-1, 1]) for (let x = 4; x <= 7; x++) for (const y of [60, 61]) {
+    f.cells.set([x, y, z].join(), 'nether_brick')
+  }
+  const guard = require('../src/modes/nether/blaze-cover').blazeCover(f.ctx, f.nether, f.actors)
+  assert.equal(guard.exposure({ x: 5, y: 60, z: 0 }), 0)
+  assert.equal(await retrieve(f.ctx, f.nether, [f.rod], guard), null)
+  assert.deepEqual(f.calls, [])
+  assert.equal(f.ctx.shared.netherDropWait, undefined)
+  f.rod.position.x = -0.5
+  const nearby = await retrieve(f.ctx, f.nether, [f.rod], guard)
+  assert.equal(nearby?.done, false)
+  assert.deepEqual(f.calls, [{ x: -1.5, y: 60, z: 0.5 }])
 })
 
 test('an unprotected expedition with a rod already in the bag returns rather than chase another through crossfire', async () => {
