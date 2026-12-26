@@ -1,0 +1,54 @@
+'use strict'
+
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { createMineWorld } = require('./helpers/branch-mine-world')
+const { ensureShaft } = require('../src/modes/mining/mine-shaft')
+const { reachLayer, walkLayer } = require('../src/modes/mining/mine-route')
+const { requestMine } = require('../src/modes/mining/mine-controller')
+
+test('a home reserve order goes down for recorded iron and accepts only the amount received from the actual chest', async t => {
+  const w = createMineWorld(t)
+  for (let i = 0; i < 30 && !w.branch.lobbyReady?.lower; i++) await requestMine(w.ctx, { resource: 'diamond', targetHeld: 3 })
+  assert.ok(w.branch.lobbyReady.lower)
+  const pair = w.plan.storage.find(room => room.layer === 'lower').pairs[0]
+  const p = pair.positions[0]
+  const slot = { slot: 0, known: true, name: 'minecraft:raw_iron', count: 16 }
+  w.ctx.shared.playerChestMemory.seen.set([p.x, p.y, p.z].join(), [slot])
+  w.boxes.get(pair.id)[0] = { ...slot, count: 12 }
+  const digs = w.digs.length
+  const out = await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 12, requester: 'home_reserve' })
+  assert.equal(out.done, true, JSON.stringify(out))
+  assert.equal(w.items.find(row => row.name === slot.name)?.count, 12)
+  assert.equal(w.boxes.get(pair.id)[0].count, 0)
+  assert.equal(w.digs.length, digs)
+})
+
+test('a room that repeatedly cannot be reached is skipped without marking its contents checked', t => {
+  const w = createMineWorld(t)
+  const { accessibleStock, noteStockRoute, stockIsChecked } = require('../src/modes/mining/mine-stock')
+  w.branch.shaft = { landings: { lower: true } }
+  w.branch.lobbyReady = { lower: true }
+  const misses = []
+  w.ctx.goal = { fail: task => misses.push(task), spent: task => misses.filter(m => m.target === task.target).length >= 3 }
+  const available = () => accessibleStock(w.ctx, w.branch, 'lower')
+  assert.ok(available())
+  for (let n = 0; n < 3; n++) noteStockRoute(w.ctx, w.branch, 'lower', { code: 'MINE_CHEST_ACCESS_UNCONFIRMED' })
+  assert.equal(available(), false)
+  assert.equal(stockIsChecked(w.ctx, w.branch, 'lower'), false)
+  w.branch.storage = { lastDeposit: { layer: 'lower', revision: 1 } }
+  assert.ok(available())
+})
+
+for (const layer of ['upper', 'lower', 'direct']) test(`a rejoined player hanging beside a slab takes the ladder to ${layer} before walking`, async t => {
+  const w = createMineWorld(t)
+  for (const name of ['upper', 'lower']) assert.equal((await ensureShaft(w.ctx, w.branch, name)).code, 'MINE_SHAFT_READY')
+  const shaft = w.plan.shaft, target = shaft.landings.find(l => l.layer === (layer === 'direct' ? 'upper' : layer))
+  const hanging = { x: shaft.ladder.x + 0.6824817657, y: 65.371127, z: shaft.ladder.z + 0.4875 }
+  const initial = w.climbs.length
+  w.ctx.getFeet = () => w.climbs.length === initial ? { ...hanging } : w.feet()
+  const out = layer === 'direct' ? await walkLayer(w.ctx, w.branch, 'upper', target.stand) : await reachLayer(w.ctx, w.branch, layer)
+  assert.equal(out.serverConfirmed, true, JSON.stringify({ out, lines: w.lines.slice(-2) }))
+  assert.ok(w.climbs.length > initial, 'a rung at the same Y is not a corridor cell')
+  assert.deepEqual(w.climbs.at(-1).to, target.stand)
+})

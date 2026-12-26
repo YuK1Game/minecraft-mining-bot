@@ -167,7 +167,8 @@ async function climb (ctx,branch,to,{midLadderStop=false,gap=null,gapRungs=null}
     ladder(at(ctx,here(shaft.ladder,Math.floor(from.y+1e-7))))
   // A correction can settle on a landing's slab while the body centre
   // remains in the ladder column. Use a short supported walk on that level.
-  if(!midLadderStop && (feetAt(ctx,to) || sameLevel))return walkCell(ctx,branch,to,'ladder_landing')
+  const hanging=onLadder && !solid(at(ctx,here(shaft.ladder,Math.floor(from.y-0.01))))
+  if(!midLadderStop && (feetAt(ctx,to) || sameLevel && !hanging))return walkCell(ctx,branch,to,'ladder_landing')
   if(midLadderStop && sameColumn && Math.abs(from.y-to.y)<=0.28)return {...results.completed('MINE_POSITION_RECEIVED'),serverConfirmed:true}
   const missing=missingLadderTerrain(ctx,shaft,from,to)
   if(missing.length)return observe(ctx,missing,'はしごと乗り降りする足場の地形を受信します。')

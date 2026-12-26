@@ -40,6 +40,24 @@ const stockIsChecked=(ctx,branch,layer)=>{
   return prior===stockKey(ctx,branch,layer) || prior===stockKey(ctx,branch,layer,true)
 }
 
+const roomTrial = (branch, layer) => ({
+  stage: 'mine-stock', target: [branch.plan.id, layer, depositRevision(branch.storage, layer)].join('/'),
+  code: 'MINE_STOCK_ROUTE_UNAVAILABLE'
+})
+
+function accessibleStock (ctx, branch, layer) {
+  if (!branch.lobbyReady?.[layer] || !branch.shaft?.landings?.[layer] || stockIsChecked(ctx, branch, layer)) return false
+  return layer === branch.request.layer || !ctx.goal?.spent?.(roomTrial(branch, layer))
+}
+
+// A blocked path to an optional room must not consume the whole request.
+// Leave the actual stock unchanged so a later goal can read it afresh.
+function noteStockRoute (ctx, branch, layer, result) {
+  if (layer === branch.request.layer || !['MINE_ROUTE_UNKNOWN', 'MINE_ROUTE_BLOCKED', 'MINE_WALK_REFUSED', 'MINE_CHEST_ACCESS_UNCONFIRMED', 'MINE_STORAGE_ACCESS_UNKNOWN'].includes(result?.code)) return
+  const noted = ctx.goal?.fail?.(roomTrial(branch, layer), { paceMs: 5000 })
+  if (noted?.exhausted) ctx.log?.(`採掘場: ${layer}の収納室までの経路を確認できないため、ほかの在庫か採掘に切り替えます。`)
+}
+
 async function checkStock(ctx,branch,layer){
   const request=branch.request,before=scope(ctx)
   if(stockIsChecked(ctx,branch,layer))return {...results.completed('MINE_STOCK_PREVIOUSLY_CHECKED'),serverConfirmed:true}
@@ -106,4 +124,4 @@ async function takeSupplies(ctx,branch,layer,needs,storage){
   return out
 }
 
-module.exports={reachStorage,checkStock,stockIsChecked,depositMine,takeSupplies}
+module.exports={reachStorage,checkStock,stockIsChecked,depositMine,takeSupplies,accessibleStock,noteStockRoute}

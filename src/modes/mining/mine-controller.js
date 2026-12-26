@@ -15,7 +15,7 @@ const {nextMine,retireMine,ensureMineLayer,parkMine}=require('./mine-sites')
 const {addIronBand}=require('./mine-iron-band')
 const {nearerSite}=require('./mine-revive')
 const {noteMineProgress,noteMinePreparation,noteShaftStage}=require('./mine-progress')
-const {checkStock,stockIsChecked,depositMine}=require('./mine-stock')
+const {checkStock,stockIsChecked,depositMine,accessibleStock,noteStockRoute}=require('./mine-stock')
 const {mineLocation,insideMine}=require('./mine-location')
 const {occupied,constructionKeep}=require('./mine-carry')
 const {ladderDetail}=require('./mine-ladder-result')
@@ -400,6 +400,22 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(count(ctx,resource)>=targetHeld){
     return deliverRequest(ctx,branch,`${resource} ${count(ctx,resource)}個を受信し、採掘場から戻りました。`)
   }
+  // Direct orders (including home reserve iron) also need the ore banked
+  // in deeper rooms. The index only selects a door: actually open it and
+  // check the inventory before retiring a layer or digging another one.
+  if(!laddersPending(branch,count(ctx,'ladder')) && !branch.pendingAction){
+    const stored=require('./mine-fetch').storedLayer(ctx,branch,resource,id=>accessibleStock(ctx,branch,id))
+    if(stored){
+      const y=branch.plan.layers.find(l=>l.id===stored.layer)?.y
+      ctx.activity?.(`Y${y}のチェストで${resource}の在庫を確認します。`)
+      const entered=await enterRepairing(ctx,branch,stored.layer)
+      if(!received(entered)){noteStockRoute(ctx,branch,stored.layer,entered);return outcome(entered)}
+      const stocked=await checkStock(ctx,branch,stored.layer)
+      if(!received(stocked)){noteStockRoute(ctx,branch,stored.layer,stocked);return outcome(stocked)}
+      if(count(ctx,resource)>=targetHeld)return deliverRequest(ctx,branch,`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`)
+      return outcome(results.partial('MINE_OTHER_STOCK_CHECKED'),`Y${y}の在庫を確認しました（${resource} ${count(ctx,resource)}/${targetHeld}）。`)
+    }
+  }
   if(!branch.plan.layers.some(p=>p.id===layer)){
     const planned=await ensureMineLayer(ctx,branch,{resource,targetHeld})
     if(!received(planned) || mineOf(ctx)!==branch || !branch.progress[layer])return outcome(planned,planned?.detail??'受信した地形から次の採掘層を計画します。')
@@ -431,15 +447,14 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   // Only a room above, passed on the way down the shaft; once for each request and confirmed deposit (mine-stock.js).
   const ownY=branch.plan.layers.find(p=>p.id===layer)?.y
   const shaftWaits=laddersPending(branch,count(ctx,'ladder'))
-  for(const other of branch.plan.layers.filter(p=>p.id!==layer && p.y>ownY && branch.lobbyReady?.[p.id] && branch.shaft?.landings?.[p.id]).map(p=>p.id)){
+  for(const other of branch.plan.layers.filter(p=>p.id!==layer && p.y>ownY && accessibleStock(ctx,branch,p.id)).map(p=>p.id)){
     if(shaftWaits)break
-    if(stockIsChecked(ctx,branch,other))continue
     const entered=await enterRepairing(ctx,branch,other)
     if(needsLadders(entered))break
-    if(!received(entered))return outcome(entered)
+    if(!received(entered)){noteStockRoute(ctx,branch,other,entered);return outcome(entered)}
     const stocked=await checkStock(ctx,branch,other)
     if(needsLadders(stocked))break
-    if(!received(stocked))return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')
+    if(!received(stocked)){noteStockRoute(ctx,branch,other,stocked);return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')}
     if(count(ctx,resource)>=targetHeld)return deliverRequest(ctx,branch,`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`)
   }
   stock: if(!shaftWaits && branch.lobbyReady?.[layer] && !stockIsChecked(ctx,branch,layer)){

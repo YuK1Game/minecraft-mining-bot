@@ -24,13 +24,14 @@ const SITE_FAIL_LIMIT = 12
 const SITE_TIMEOUT_MS = 5 * 60000
 
 // The layer whose recorded chests hold the most of `name`: { layer, stored } or null.
-function storedLayer (ctx, branch, name) {
+function storedLayer (ctx, branch, name, eligible = () => true) {
   const seen = ctx.shared?.playerChestMemory?.seen
   if (!seen || !Array.isArray(branch?.plan?.storage)) return null
   try { ctx.shared.playerChestMemory.ensure?.() } catch { /* read back on the next look */ }
   const item = bare(name)
   let best = null
   for (const room of branch.plan.storage) {
+    if (!eligible(room.layer)) continue
     let stored = 0
     for (const pair of room.pairs ?? []) {
       if (!branch.storage?.pairs?.[pair.id]) continue

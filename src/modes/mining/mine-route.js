@@ -12,6 +12,7 @@ const { createBuildWalk } = require('../player-build-walk')
 const { underCover } = require('../player-surface')
 const { standpoints } = require('../../travel/travel-detour')
 const same=(a,b)=>a.x===b.x && a.z===b.z
+const onShaft=(plan,feet)=>!!feet && !!plan.shaft?.ladder && Math.floor(feet.x)===plan.shaft.ladder.x && Math.floor(feet.z)===plan.shaft.ladder.z
 const MAX_COVERED_DY = 12, MAX_SURFACE_DY = 48
 const FLANK_DIST = 32, FLANK_REACHED_M = 24, FLANK_TRIES = 3, FLANK_WINDOW_MS = 5 * 60000
 const UNDERGROUND_REENTRY_MIN_DEPTH = 16, UNDERGROUND_REENTRY_RADIUS = 48, UNDERGROUND_REENTRY_DY = 12, UNDERGROUND_REENTRY_LEG = 10
@@ -640,6 +641,17 @@ async function walkLayer (ctx, branch, layer, target) {
   for (let hop = 0; hop < 8; hop++) {
     if (!live(ctx)) return stopped()
     if (feetAt(ctx, target)) return walkCell(ctx, branch, target, 'mine_route')
+    // A correction may return the body to the rungs after reachLayer.
+    // Dismount before looking for a route. Never count a missing origin
+    // in the ladder column as a failure of the branch being approached.
+    if (onShaft(branch.plan, ctx.getFeet()) && branch.shaft?.landings?.[layer]) {
+      const landing = branch.plan.shaft.landings.find(row => row.layer === layer)
+      if (!landing) return blocked('MINE_LANDING_UNKNOWN', '採掘層の踊り場を照合します。')
+      const moved = await climbRepairing(ctx, branch, layer, landing.stand)
+      if (!received(moved)) return moved
+      if (onShaft(branch.plan, ctx.getFeet())) return blocked('MINE_POSITION_UNCONFIRMED', 'はしごから踊り場への移動を確認します。', 'position_changed')
+      if (feetAt(ctx, target)) return moved
+    }
     const nodes = layerStands(ctx, branch.plan, layer)
     const feet = ctx.getFeet()
     if (!feet) return unknown('no feet')
@@ -798,7 +810,10 @@ async function repairLadderRoute (ctx, branch, to, layer = null) {
 async function reachLayer(ctx,branch,layer){
   const plan=branch.plan,target=plan.shaft.landings.find(p=>p.layer===layer)
   if(!target || !branch.shaft?.landings?.[layer])return blocked('MINE_LANDING_UNKNOWN','採掘層の踊り場を先に施工します。')
-  const feet=ctx.getFeet(),current=insideMine(ctx,branch) && plan.layers.find(p=>branch.shaft?.landings?.[p.id] && (Math.abs(feet.y-(p.y-0.5))<0.15 || Math.abs(feet.y-p.y)<0.15))
+  const feet=ctx.getFeet()
+  // A reconnect can put the player on the rung within a few centimetres
+  // of a landing's Y. Only a corridor stand can begin a corridor walk.
+  const current=!onShaft(plan,feet) && insideMine(ctx,branch) && plan.layers.find(p=>branch.shaft?.landings?.[p.id] && (Math.abs(feet.y-(p.y-0.5))<0.15 || Math.abs(feet.y-p.y)<0.15))
   if(current?.id===layer)return walkCell(ctx,branch,feet,'mine_layer_position')
   if(current){const landing=plan.shaft.landings.find(p=>p.layer===current.id),walked=await walkLayer(ctx,branch,current.id,landing.stand);if(!received(walked))return walked}
   else if(insideMine(ctx,branch)){
@@ -968,7 +983,7 @@ async function leaveMine(ctx,branch){
     // still in the opening. Verify the supported exit waypoint in that case.
     return atShaftTop ? walkCell(ctx,branch,plan.shaft.approach,'mine_exit') : {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
   }
-  const inLadderColumn=Math.floor(feet.x)===plan.shaft.ladder.x && Math.floor(feet.z)===plan.shaft.ladder.z
+  const inLadderColumn=onShaft(plan,feet)
   const current=!inLadderColumn && plan.layers.find(p=>branch.shaft?.landings?.[p.id] && (Math.abs(feet.y-(p.y-0.5))<0.15 || Math.abs(feet.y-p.y)<0.15))
   if(current){const landing=plan.shaft.landings.find(p=>p.layer===current.id),out=await walkLayer(ctx,branch,current.id,landing.stand);if(!received(out))return out}
   else if(feet.y>=plan.shaft.topY-0.2)return {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
