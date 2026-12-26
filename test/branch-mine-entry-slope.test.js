@@ -91,6 +91,26 @@ test('a distant trip can hand a dry open slope to local climbing, never as an en
   assert.equal(Math.round(getFeet().y), TO.y)
 })
 
+test('surface lighting can use the dry travel handoff before the next hop leaves the dark area', async () => {
+  const w = slopeScene()
+  let feet = { ...TO, x: TO.x + 45 }
+  const lit = []
+  w.ctx.getFeet = () => feet
+  w.ctx.cancelled = () => lit.length > 0
+  w.ctx.travelTo = async (input, { until }) => {
+    feet = { ...TO, x: TO.x + 13 }
+    assert.equal(until(), true)
+    assert.deepEqual(lit, [], 'no placement from inside the travel callback')
+    return { phase: 'cancelled', ended: 'found' }
+  }
+  w.ctx.lightOnWay = async () => { lit.push(feet) }
+  w.ctx.hands.approach = async () => { feet = TO }
+  const out = await enterMine(w.ctx, w.branch)
+  assert.deepEqual(lit, [{ ...TO, x: TO.x + 13 }])
+  assert.equal(out.status, 'interrupted', 'recheck the life after the placement')
+  assert.notEqual(out.serverConfirmed, true)
+})
+
 test('when an open-sky cliff cannot be climbed directly, enterMine flanks around boundedly instead of looping forever', async () => {
   const flanks = []
   let w

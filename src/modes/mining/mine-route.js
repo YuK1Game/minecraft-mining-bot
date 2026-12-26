@@ -320,6 +320,7 @@ async function enterMine(ctx,branch){
   }
   if (feet && distance(feet) > 24 && typeof ctx.travelTo === 'function') {
     const beforeDist = distance(feet), beforeDy = Math.abs(feet.y - to.y)
+    let onSlope = false
     try {
       // A relay can already be in the entrance chunk, but 20 blocks
       // below the ladder. Hand the slope to the local builder on dry
@@ -332,10 +333,17 @@ async function enterMine(ctx,branch){
         return solid(ctx.getBlock(x, y - 1, z)) && open(ctx.getBlock(x, y, z)) && open(ctx.getBlock(x, y + 1, z))
       }
       await ctx.travelTo({ destination: { x: Math.floor(to.x), y: Math.floor(to.y), z: Math.floor(to.z) } }, { aborted: () => !live(ctx, before), until: nearSlope })
+      onSlope = !!ctx.lightOnWay && nearSlope()
     } catch (error) {
       return live(ctx, before) ? noRoute(`採掘場への地上移動を開始できません（${error.code ?? error.message}）。`) : stopped()
     }
     if (!live(ctx, before)) return stopped()
+    // The last long-distance waypoint can be the only stop within reach
+    // of the unlit path. Wait for travel to release movement first.
+    if (onSlope && ctx.getFeet()?.y >= shaft.topY) {
+      await ctx.lightOnWay()
+      if (!live(ctx, before)) return stopped()
+    }
     const afterTravel = ctx.getFeet()
     if (!afterTravel || distance(afterTravel) > 24) {
       const afterDist = afterTravel ? distance(afterTravel) : Infinity
