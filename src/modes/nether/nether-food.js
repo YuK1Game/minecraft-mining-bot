@@ -10,4 +10,19 @@ const NETHER_FOOD_MIN = 8
 // 2026-12-09 01:49 JST, cooked food 8 of 32) and ate one on the way, so the trip would turn back on its first look.
 const NETHER_FOOD_ENTER = NETHER_FOOD_MIN + 4
 
-module.exports = { NETHER_FOOD_MIN, NETHER_FOOD_ENTER }
+// Keep the bow the objective when string can actually be gathered here.
+// A blind search otherwise walks right past food needed for this same kit.
+function foodOnBowSearch (ctx, held, wanted) {
+  if (ctx.runtime.raw()?.dimension !== 'overworld' || held('food') >= wanted || held('string') >= 3 ||
+      !ctx.operations.foraging?.preview || ctx.shared.mineFetch || ctx.memory?.early?.mine?.branch?.segmentTask) return false
+  const raw = held('raw_food')
+  const prey = ctx.operations.foraging.preview({ stockpile: true })
+  if (!(raw >= Math.min(require('../cook-trip').BATCH, wanted - held('food')) || prey?.ready && prey.distance <= 32)) return false
+  const gather = require('../dragon-supply-gather')
+  if (gather.mobInView(ctx, 'string') || gather.inView(ctx, 'string').length) return false
+  const stock = require('../dragon-stored-items').nextStored
+  const feet = ctx.getFeet?.()
+  return !stock(ctx.shared, 'bow', feet, 1) && !stock(ctx.shared, 'string', feet, 3 - held('string'))
+}
+
+module.exports = { NETHER_FOOD_MIN, NETHER_FOOD_ENTER, foodOnBowSearch }

@@ -15,8 +15,36 @@ function supplies (extra = [], { feather = 1, food = 32, shared: given = null, n
   const lines = [], needs = [], shared = given ?? { playerChestMemory: { seen: new Map() } }
   const ctx = { operations: {}, runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: items.map(i => ({ ...i })) }), armor: () => ({ known: true, worn: ['iron_helmet', 'iron_chestplate', 'iron_leggings'].map(n => ({ name: 'minecraft:' + n, count: 1 })) }) },
     getBlock: () => null, cancelled: () => false, getFeet: () => ({ x: 0, y: 64, z: 0 }), shared, ...(now ? { now } : {}), memory: { early: {} }, log: line => lines.push(line), judge: { need: (name, have, target) => { needs.push([name, target]) } } }
-  return { s: createDragonSupplies(ctx), lines, needs }
+  return { ctx, items, s: createDragonSupplies(ctx), lines, needs }
 }
+
+test('collect nearby meals on the nether bow search without starting a second trip or declaring a bow', async () => {
+  const { ctx, items, s, needs } = supplies([], { food: 7 })
+  items.find(i => i.name === full('bow')).count = 0
+  let hunts = 0
+  ctx.signal = new AbortController().signal
+  ctx.operations.perception = { entities: () => [] }
+  ctx.operations.foraging = {
+    preview: () => ({ ready: true, target: { runtimeId: 7, name: full('cow') }, distance: 2 }),
+    execute: async () => { hunts++; return { target: { runtimeId: 7, name: full('cow') }, serverConfirmed: true, hits: 1, foodGained: 2 } },
+    stop () {}
+  }
+  const out = await s.prepare('nether')
+  assert.equal(hunts, 1)
+  assert.equal(needs[0][0], 'food')
+  assert.equal(out.done, false)
+  assert.equal(ctx.shared.netherKitCommit, undefined)
+  const { foodOnBowSearch } = require('../src/modes/nether/nether-food')
+  const held = name => name === 'food' ? 7 : 0
+  ctx.operations.perception.entities = () => [{ runtimeId: 8, entityType: full('spider'), position: { x: 1, y: 64, z: 2 } }]
+  assert.equal(foodOnBowSearch(ctx, held, 16), false)
+  ctx.operations.perception.entities = () => []
+  assert.equal(foodOnBowSearch(ctx, name => name === 'string' ? 3 : held(name), 16), false)
+  assert.equal(foodOnBowSearch(ctx, name => name === 'food' ? 16 : 0, 16), false)
+  ctx.operations.foraging.preview = () => ({ ready: true, distance: 90 })
+  assert.equal(foodOnBowSearch(ctx, held, 16), false)
+  assert.equal(foodOnBowSearch(ctx, name => name === 'raw_food' ? 6 : held(name), 16), true)
+})
 
 test('with a feather but no flint or gravel anywhere, the nether kit does not wait for arrows', async () => {
   const { s, lines } = supplies()

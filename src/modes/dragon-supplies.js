@@ -425,7 +425,7 @@ function createDragonSupplies (ctx) {
       leave?.()
     }
   }
-  async function gain (requested, target = 1, { atHome = false, fieldCook = false } = {}) {
+  async function gain (requested, target = 1, { atHome = false, fieldCook = false, forageHere = false } = {}) {
     const name = bare(requested)
     if (cancelled() || !getInventory() || !Number.isSafeInteger(target) || target < 1) return pending('資材を準備するため、現在の所持品を再確認します。')
     // Unarmed, the begun mine section waits: going back down to finish it is how the sword was never made (live
@@ -498,6 +498,7 @@ function createDragonSupplies (ctx) {
       const next = tables.slice(0, 4).find(cell => cell !== first && ready(cell))
       if (next) { localKit = true; alreadyHere = () => ready(next) ? next : null }
     }
+    if (forageHere && name === 'food' && !inMineNow) return provisionFood(ctx, target)
     const roadMeal = name === 'food' && require('./stronghold/road-meal').onRoad(ctx, target)
     const nearOnly = fieldCook ? localKit : roadMeal || require('./craft-at-hand').madeFromBag(name, target - held(name), held, { away: runtime.raw()?.dimension === 'overworld' && require('./field-kitchen').away(ctx.getFeet?.(), ctx.shared.playerHouse?.origin) })
     // Wool is kept by colour: the colour one chest can give is asked for (wool-stock.js).
@@ -1163,6 +1164,12 @@ function createDragonSupplies (ctx) {
     for (const [name, need] of kit) {
       const equipped = tiered ? countOrBetter(name, worn()) : count(name, worn()), carried = tiered ? countOrBetter(name, rows()) : held(name)
       if (equipped + carried >= need || noBoots && name === 'golden_boots') continue
+      if (kind === 'nether' && name === 'bow') {
+        const meals = Math.ceil(nether.find(([key]) => key === 'food')[1] / 2)
+        if (require('./nether/nether-food').foodOnBowSearch(ctx, held, meals)) {
+          return { ...await acquire('food', meals, { forageHere: true }), done: false }
+        }
+      }
       // Below the line the kit sends the Bot in at (a margin over the hunt's turn-back line), no rule below lets the food go
       // (nether/nether-food.js).
       if (kind === 'nether' && name === 'food' && equipped + carried < NETHER_FOOD_ENTER) { delete filled[kind]; return { ...await acquire(name, need - equipped), done: false } }
