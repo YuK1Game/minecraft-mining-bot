@@ -164,6 +164,55 @@ test('a night return works the current commissioned level without changing the o
   assert.equal(w.branch.progress.upper.cursor, cursor + 1)
 })
 
+test('an optional overnight section never cuts a passage into an open cave while bringing iron home', async t => {
+  const w = await inside(t)
+  const { mineSteps, stepCells } = require('../src/modes/mining/mine-geometry')
+  const { workAtNight } = require('../src/modes/mining/mine-night-work')
+  for (let i = 0; i < 24 && !w.branch.lobbyReady?.upper; i++) await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 8 })
+  w.ctx.memory.stage = 'early'
+  w.ctx.shared.worldClocks = clock(16500)
+  w.give('stone_sword')
+  w.give('raw_iron', 7)
+  assert.equal((await leaveMine(w.ctx, w.branch)).code, 'MINE_NIGHT_HOLD')
+  const cursor = w.branch.progress.upper.cursor, digs = w.digs.length
+  const cells = stepCells(w.plan, mineSteps(w.plan, { layer: 'upper' })[cursor])
+  const wall = w.ctx.minePorts.lighting.boundary(w.plan, cells).find(p => p.y === 66)
+  assert.ok(wall)
+  w.put(wall, 'air')
+  w.put({ ...wall, y: wall.y + 1 }, 'air')
+  await workAtNight(w.ctx)
+  assert.equal(w.digs.length, digs)
+  assert.equal(w.branch.progress.upper.cursor, cursor)
+  assert.equal(w.branch.segmentTask, undefined)
+  assert.equal(w.branch.pendingAction, undefined)
+})
+
+test('a packed night shift stores spare stone on the current level then resumes cutting without going outside', async t => {
+  const w = await inside(t)
+  for (let i = 0; i < 24 && !w.branch.lobbyReady?.upper; i++) await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 8 })
+  w.ctx.memory.stage = 'early'
+  w.give('stone_sword')
+  w.give('raw_iron', 3)
+  const { occupied } = require('../src/modes/mining/mine-carry')
+  w.give('cobbled_deepslate', (33 - occupied(w.inv)) * 64)
+  const held = item => w.items.filter(i => i.name === 'minecraft:' + item).reduce((n, i) => n + i.count, 0)
+  const before = held('cobbled_deepslate'), iron = held('raw_iron'), climbs = w.climbs.length
+  const order = { ...w.branch.request }, cursor = w.branch.progress.upper.cursor
+  assert.equal(occupied(w.inv), 33)
+  w.ctx.shared.worldClocks = clock(16500)
+  assert.equal((await leaveMine(w.ctx, w.branch)).code, 'MINE_NIGHT_HOLD')
+  const run = () => require('../src/modes/mining/mine-night-work').workAtNight(w.ctx)
+  const out = await run()
+  assert.match(out?.reason ?? '', /収納.*空き\d+枠/)
+  assert.ok(held('cobbled_deepslate') < before)
+  assert.ok(w.branch.storage.lastDeposit.confirmedTransferred > 0)
+  assert.equal(held('raw_iron'), iron)
+  assert.deepEqual(w.branch.request, order)
+  assert.equal(w.branch.progress.upper.cursor, cursor)
+  assert.equal((await run())?.result.code, 'MINE_SEGMENT_ADVANCED')
+  assert.equal(w.climbs.length, climbs)
+})
+
 test('the expedition keeps digging at night, but will not leave for missing supplies', async t => {
   const w = await inside(t)
   // Armed, as the Bot is at work: with the table the mine carries, an unarmed Bot would first make a sword.

@@ -1,10 +1,11 @@
 'use strict'
 
-const { inventory, count, live, scope, received } = require('./mine-common')
+const { inventory, count, live, scope, received, at, key: cellKey, solid } = require('./mine-common')
+const { wallClosed } = require('./mine-shaft-boundary')
 const { mineSteps, stepCells } = require('./mine-geometry')
 const { insideMine } = require('./mine-location')
 const { night } = require('./mine-night')
-const { occupied } = require('./mine-carry')
+const { occupied, cargo, constructionKeep } = require('./mine-carry')
 const { digTool } = require('../dig-tool')
 
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
@@ -25,6 +26,44 @@ function retreatTarget (feet, ladder, stands, enemies) {
     }
   }
   return best
+}
+
+// A full pack need not end a shift. Use only a commissioned room at
+// this height, keeping both the delivery and construction materials.
+async function storeCargo (ctx, branch, layer, note, bag) {
+  if (branch.pendingAction || !ctx.minePorts.storage?.deposit || note.storageMisses >= 3) return null
+  const room = require('./mine-commissioning').commissioningPlan(branch.plan, layer, { branch })
+  if (!room.pairIds.length || room.pairIds.some(id => !branch.storage?.pairs?.[id])) return null
+  const keep = constructionKeep(ctx, branch, layer), request = branch.request
+  if (request?.resource) keep[request.resource] = Math.max(keep[request.resource] ?? 0, request.targetHeld ?? 0)
+  if (ctx.memory.goal?.key === 'early.home_reserve') {
+    for (const item of ['raw_iron', 'raw_gold']) keep[item] = count(ctx, item)
+  }
+  if (!cargo(bag, keep)?.length) return null
+  const before = scope(ctx), used = occupied(bag)
+  const reason = '夜間採掘の空きを作るため、同じ階の収納室へ余分な鉱石と石材を運びます。'
+  ctx.activity?.(reason)
+  const out = await require('./mine-stock').depositMine(ctx, branch, layer, keep)
+  if (!live(ctx, before)) return null
+  const after = occupied(inventory(ctx))
+  const freed = received(out) && after != null && after < used
+  note.storageMisses = freed ? 0 : (note.storageMisses ?? 0) + 1
+  const line = freed ? `夜間採掘の資材を同じ階に収納し、空き${36 - after}枠を確認しました。` : out.detail || reason
+  if (freed) ctx.log?.('採掘場: ' + line)
+  return { phase: 'working', reason: line, result: out }
+}
+
+// A daytime order can seal a cave during construction. An optional
+// night cut must stay enclosed from the first dig. Check the actual
+// floor and all boundaries except already finished, lit connections.
+function enclosedSection (ctx, branch, cells) {
+  const read = p => at(ctx, p)
+  const { inspectDig } = require('./mine-excavate')
+  const cuts = [...cells.clear, ...cells.floor.map(f => f.position)]
+  if (!cuts.every(p => solid(read(p)) && inspectDig(ctx, p, branch, 'corridor').clear === false)) return false
+  const inside = new Set(cells.clear.map(cellKey))
+  const walls = ctx.minePorts.lighting?.boundary?.(branch.plan, cells)
+  return !!walls?.length && walls.every(p => wallClosed(read, p, read(p), inside.has(cellKey({ ...p, y: p.y - 1 }))))
 }
 
 // The daylight delivery stays intact. Work one planned section on this
@@ -49,6 +88,7 @@ async function workAtNight (ctx, { danger = false } = {}) {
     ctx.activity?.(reason)
     return { phase: 'working', reason, result: await ctx.minePorts.walk(target) }
   }
+  if (!branch.segmentTask && occupied(bag) > 32) return storeCargo(ctx, branch, layer.id, note, bag)
   const progress = branch.progress?.[layer.id], cursor = progress?.cursor
   const step = Number.isInteger(cursor) && mineSteps(plan, { layer: layer.id })[cursor]
   if (!step || !['main', 'branch'].includes(step.kind) || branch.segmentTask && branch.segmentTask.stepId !== step.id) return null
@@ -59,17 +99,19 @@ async function workAtNight (ctx, { danger = false } = {}) {
   const cells = stepCells(plan, step)
   const guarded = ctx.runtime.hostiles?.()?.some(e => /creeper/.test(e.entityType) &&
       e.position && gap(e.position, cells.approach) < 12)
-  if (!branch.segmentTask && (guarded || dark.phase.dayTime >= 23000)) {
+  const cave = !branch.segmentTask && !guarded && dark.phase.dayTime < 23000 && !enclosedSection(ctx, branch, cells)
+  if (!branch.segmentTask && (guarded || cave || dark.phase.dayTime >= 23000)) {
     const room = plan.storage.find(r => r.layer === layer.id)?.access?.from
     if (!room || !prior || note.returned === key || gap(feet, room) < 3) return null
     note.returned = key
-    const reason = guarded ? '支線の先にクリーパーがいるため、坑道を戻り収納室へ退避します。' : '夜間採掘を終え、地上へ戻る準備のため収納室へ向かいます。'
+    const reason = guarded ? '支線の先にクリーパーがいるため、坑道を戻り収納室へ退避します。'
+      : cave ? '次の区間の床や壁が閉じていることを確認できないため、収納室へ戻ります。'
+        : '夜間採掘を終え、地上へ戻る準備のため収納室へ向かいます。'
     ctx.activity?.(reason)
     const result = await require('./mine-stock').reachStorage(ctx, branch, layer.id)
     return { phase: 'working', reason, result }
   }
-  if (!branch.segmentTask && (occupied(bag) > 32 ||
-      count(ctx, 'cobblestone_slab') < cells.floor.length || count(ctx, 'torch') < cells.torch.length ||
+  if (!branch.segmentTask && (count(ctx, 'cobblestone_slab') < cells.floor.length || count(ctx, 'torch') < cells.torch.length ||
       count(ctx, 'cobblestone') + count(ctx, 'cobbled_deepslate') < cells.clear.length ||
       !digTool(bag.items, remainingPickBlock(ctx, branch, step) ?? 'minecraft:stone'))) return null
   const before = scope(ctx)

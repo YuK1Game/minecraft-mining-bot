@@ -126,6 +126,10 @@ function createDragonRuntime (ports) {
     }
     // Night closes the exit, not the current mine level.
     if (inMine) {
+      if (record.goal?.key === 'early.home_reserve' && !recoverHealth && !shared.inventoryUncertain && !ports.threatened()) {
+        const iron = await require('./mining/mine-return-fuel').returnReserve(ctx)
+        if (iron) return iron
+      }
       if (record.early?.reserveIron?.rawTarget && !recoverHealth && !shared.inventoryUncertain && !ports.threatened()) {
         const fuel = await require('./mining/mine-return-fuel').returnFuel(ctx)
         if (fuel) return fuel
