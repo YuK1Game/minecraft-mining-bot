@@ -26,4 +26,14 @@ function reserveRoom (slots, stacks) {
   return { fits: false, evict: evict ? { slot: evict.slot, name: evict.name, count: evict.count } : null }
 }
 
-module.exports = { reserveRoom, RUBBLE }
+// After a previous loss the chest may be partly spent. Take any
+// immediately available kit before leaving for the missing materials.
+function recoveryOrder (desired, slots, items) {
+  const { count } = require('./dragon-supply-kit')
+  const ordered = [...desired].sort(([a], [b]) => Number(count(b, slots) > 0) - Number(count(a, slots) > 0))
+  const armed = items.some(row => row?.count > 0 && /_(?:sword|axe)$/.test(row.name) && count(row.name, [row]) > 0)
+  if (!armed && !count('iron_sword', slots) && count('stone_sword', slots)) ordered.unshift(['stone_sword', 1])
+  return ordered
+}
+
+module.exports = { reserveRoom, recoveryOrder, RUBBLE }

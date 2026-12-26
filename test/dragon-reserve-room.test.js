@@ -62,6 +62,27 @@ const GEAR = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots', '
 const stocked = () => Object.fromEntries(GEAR.map((name, i) => [i + 1, slot(i + 1, 'minecraft:' + name, 1)]))
 const carried = () => GEAR.map((name, i) => ({ slot: i + 2, name: 'minecraft:' + name, count: 1 }))
 
+test('after a second loss, use the weapons and armour still in the home chest before gathering the missing iron', async () => {
+  const chest = Array.from({ length: 54 }, (_, i) => slot(i))
+  chest[2] = slot(2, 'minecraft:stone_sword', 1)
+  chest[5] = slot(5, 'minecraft:iron_boots', 1)
+  chest[9] = slot(9, 'minecraft:bucket', 1)
+  const f = fixture(chest, [])
+  const step = () => f.api.reserve(position, { mode: 'recover', kit: 'home' })
+  for (let i = 0; i < 3; i++) assert.equal((await step()).done, false)
+  assert.deepEqual(f.calls, ['withdraw minecraft:stone_sword 1', 'withdraw minecraft:iron_boots 1', 'withdraw minecraft:bucket 1'])
+  assert.deepEqual((await step()).missing, { name: 'iron_pickaxe', count: 1 })
+})
+
+test('an iron sword in the chest takes precedence over an emergency stone sword', async () => {
+  const chest = Array.from({ length: 54 }, (_, i) => slot(i))
+  chest[2] = slot(2, 'minecraft:stone_sword', 1)
+  chest[3] = slot(3, 'minecraft:iron_sword', 1)
+  const f = fixture(chest, [])
+  await f.api.reserve(position, { mode: 'recover', kit: 'home' })
+  assert.deepEqual(f.calls, ['withdraw minecraft:iron_sword 1'])
+})
+
 test('a full reserve chest: rubble comes out, then the kit goes in', async () => {
   const chest = fullOf('minecraft:cobblestone', { 0: slot(0, 'minecraft:iron_pickaxe', 1), ...stocked(), 20: slot(20, 'minecraft:andesite', 9) })
   const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1 }, { slot: 1, name: 'minecraft:cooked_beef', count: 64 }, ...carried()]

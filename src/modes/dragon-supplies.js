@@ -17,7 +17,7 @@ const { home, end, endLight, countOrBetter, nether, spare, combined, compactRese
 const { provisionFood } = require('./dragon-early-food')
 const { placeStation } = require('./station-room')
 const { homeFurnace } = require('./station-yard')
-const { reserveRoom } = require('./dragon-reserve-room')
+const { reserveRoom, recoveryOrder } = require('./dragon-reserve-room')
 const { createOpenStand } = require('./open-stand')
 
 const { ingredient, smelted, small, pickFor, arrowBatch, stickBatch } = require('./dragon-supply-recipes')
@@ -921,7 +921,8 @@ function createDragonSupplies (ctx) {
       const ironTarget = homeIron.homeIronTarget(slots, rows(), worn())
       if (held('iron_ingot') < ironTarget) return { ...pending('携行用と予備用の鉄をまとめて準備します。'), ironTarget }
     }
-    for (const [name, amount] of desired) {
+    const order = recovering && kit === 'home' && !keepReserve ? recoveryOrder(desired, slots, rows()) : desired
+    for (const [name, amount] of order) {
       const inChest = count(name, slots), carried = held(name), equipped = count(name, worn())
       if (recovering && carried + equipped >= amount) continue
       const wanted = recovering ? amount - carried - equipped : amount - inChest
