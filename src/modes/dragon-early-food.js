@@ -143,7 +143,12 @@ async function provisionFood (ctx, wanted = 32) {
   const bread = wheat >= 3
   // One piece of raw meat is not a reason to walk home while another animal is in view (cook-trip.js).
   const rawCount = items.reduce((n, item) => n + (MEAT.test(item.name) ? item.count : 0), 0)
-  const seen = raw && !here ? ctx.operations.foraging.preview({ stockpile: true }) : null
+  // A hunt within the farm radius can still be outside the door. Finish a
+  // small batch before going back in, unless the meal is needed now.
+  const inHouse = !homeless && here && require('./house/house-exit').inside(origin, feet)
+  const gatherMore = raw && !inHouse && rawCount < Math.min(require('./cook-trip').BATCH, wanted - count) &&
+    !(Number(ctx.runtime.raw()?.health) <= 12 || (count === 0 && Number(ctx.operations.food?.snapshot?.()?.hunger) < 18))
+  const seen = gatherMore ? ctx.operations.foraging?.preview?.({ stockpile: true }) : null
   const huntReady = seen?.ready === true && !foodReach(ctx.shared, { now: ctx.now }).given(seen.target?.runtimeId)
   // The steps of this goal and what is left of it, for the parent goal: gather, back to the kitchen, cook, receive.
   const left = step => ({ step, cooked: wanted - count, raw: rawCount })
@@ -212,7 +217,7 @@ async function provisionFood (ctx, wanted = 32) {
     if (out.moving) return pending('今いる場所で焼くためのかまどを用意しています。', partial('COOK_STATION', { remaining: left('cook') }))
     return pending(`今いる場所のかまどで調理をやり直します。（かまど: ${out.reason}）`, failed('COOK_NOTHING', { remaining: left('cook'), detail: out.reason }))
   }
-  if (!homeless && (bread || hurt && keptForKitchen && rawCount > 0 || require('./cook-trip').cookNow({ raw: rawCount, here, huntReady })) && !spent && !cookBlocked) {
+  if (!homeless && (bread || hurt && keptForKitchen && rawCount > 0 || require('./cook-trip').cookNow({ raw: rawCount, here: inHouse, huntReady })) && !spent && !cookBlocked) {
     // The thing the cook needs, from its received blocks now (dragon-home-use.js): never from the house's record.
     const thing = bread ? 'table' : 'furnace'
     const amount = bread ? 0 : Math.min(3, raw.count, wanted - count)

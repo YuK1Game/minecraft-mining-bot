@@ -38,6 +38,21 @@ test('away from home with one raw piece and an animal in view, the food step hun
   const hunting = await provisionFood(ctx)
   assert.deepEqual(calls, ['hunt'])
   assert.match(hunting.reason, /狩り/)
+  // In the hunting grounds just outside the starter door, another animal is
+  // near. The 25-block farm radius is not the kitchen.
+  calls.length = 0
+  ctx.getFeet = () => ({ x: 11.5, y: 64, z: 6.5 })
+  const fuel = items.pop()
+  ctx.supplies = { acquire: async name => { calls.push('fuel:' + name); return { done: false, reason: 'cooking fuel' } } }
+  const outside = await provisionFood(ctx, 16)
+  assert.deepEqual(calls, ['hunt'])
+  assert.match(outside.reason, /狩り/)
+  calls.length = 0
+  const enough = await provisionFood(ctx, 1)
+  assert.ok(!calls.includes('hunt'))
+  assert.equal(enough.reason, 'cooking fuel')
+  items.push(fuel)
+  ctx.getFeet = () => ({ x: 80.5, y: 64, z: 80.5 })
   ready = false
   calls.length = 0
   // No animal in view, 102 m from the house: the piece is cooked where the Bot stands (field-kitchen.js), the
