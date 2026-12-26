@@ -256,6 +256,56 @@ test('an air opening in a future torch position keeps its temporary seal record'
   assert.equal(out.code, 'AFTER_SEAL_CHECKPOINT')
 })
 
+test('opening checks match expanded body cells in every direction, including partial and reordered branches', () => {
+  const { prefixContains, key } = require('../src/modes/mining/mine-geometry')
+  for (const direction of ['north', 'south', 'east', 'west']) {
+    const plan = createMineGeometry({ scope: { profile: 'test', realmId: 'r', dimension: 'overworld' },
+      anchor: { x: -22, z: -9 }, direction, surfaceY: 64, upperY: 18, lowerY: -55, width: 24, length: 24, progressive: true })
+    const layer = 'upper'
+    const selected = mineSteps(plan, { layer }).findLast(s => s.kind === 'branch')
+    plan.layers[0].oreRoute = { start: 0, ends: { [selected.segmentId]: 3 }, resource: 'raw_iron' }
+    const steps = mineSteps(plan, { layer })
+    const cells = steps.map(step => stepCells(plan, step).clear)
+    for (const n of [1, steps.findIndex(s => s.kind === 'branch') + 1, steps.length - 1, steps.length]) {
+      const ids = new Set(steps.slice(0, n).map(s => s.id)), expected = new Set(cells.slice(0, n).flat().map(key))
+      for (const p of cells.flat()) {
+        assert.equal(prefixContains(plan, layer, ids, p), expected.has(key(p)))
+        assert.equal(prefixContains(plan, layer, ids, { ...p, y: 17 }), false)
+      }
+    }
+  }
+})
+
+test('checking a lit opening uses its floor only and always rechecks progress, blocks and light', () => {
+  const plan = createMineGeometry({ scope: { profile: 'test', realmId: 'realm', dimension: 'overworld' },
+    anchor: { x: 0, z: 0 }, direction: 'west', surfaceY: 64, upperY: 16, lowerY: -54, width: 64, length: 64, progressive: true })
+  const steps = mineSteps(plan, { layer: 'upper' })
+  const i = steps.findIndex(s => s.kind === 'branch' && s.offset === 3)
+  const current = stepCells(plan, steps[i]), prev = stepCells(plan, steps[i - 1])
+  const edge = prev.clear.find(p => p.y === 16 && current.clear.some(q => q.y === p.y && Math.hypot(q.x - p.x, q.z - p.z) === 1))
+  assert.ok(edge)
+  const lower = plan.segments.find(s => s.layer === 'lower')
+  const end = lower.to
+  let expansions = 0, lit = true, supported = true
+  Object.defineProperty(lower, 'to', { get () { expansions++; return end } })
+  const slab = { ...solid, name: 'minecraft:cobblestone_slab', properties: { 'minecraft:vertical_half': 'bottom' } }
+  const torch = { ...air, name: 'minecraft:torch' }
+  const getBlock = (x, y, z) => y === 15 ? supported ? slab : { known: false } : y === 17 && lit ? torch : air
+  const branch = { plan, progress: { upper: { cursor: i }, lower: { cursor: 300 } } }
+  const light = createMineLighting({ getBlock, memory: { early: { mine: { branch } } } }, { block: p => getBlock(p.x, p.y, p.z) })
+  const sealed = () => light.boundary(plan, current).some(p => p.x === edge.x && p.y === edge.y && p.z === edge.z)
+  assert.equal(sealed(), false)
+  branch.progress.upper.cursor--
+  assert.equal(sealed(), true)
+  branch.progress.upper.cursor++
+  lit = false
+  assert.equal(sealed(), true)
+  lit = true
+  supported = false
+  assert.equal(sealed(), true)
+  assert.equal(expansions, 0, 'an upper light check must not expand a finished lower floor')
+})
+
 test('a future planned corridor is sealed when it opens into an unfinished cave', () => {
   const plan = createMineGeometry({ scope: { profile: 'test', realmId: 'realm', dimension: 'overworld' }, anchor: { x: 0, z: 0 }, surfaceY: 64, upperY: 16, lowerY: -54 })
   const steps = mineSteps(plan, { layer: 'upper' }), index = steps.findIndex(step => step.kind === 'main'), current = stepCells(plan, steps[index]), next = stepCells(plan, steps[index + 1])

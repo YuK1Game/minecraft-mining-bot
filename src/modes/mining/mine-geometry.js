@@ -136,6 +136,17 @@ function mineSteps (plan, { layer = null } = {}) {
   return scheduleSteps(plan, layer, result)
 }
 
+// Reverse the three-block step layout for a body cell. A side opening
+// may touch more than one segment, so any matching prefix suffices.
+function prefixContains (plan, layer, prefix, p) {
+  for (const s of plan.segments) {
+    if (s.layer !== layer || p.y < s.from.y || p.y >= s.from.y + s.height || !inSegment(s, p)) continue
+    const offset = (p.x - s.from.x) * s.forward.x + (p.z - s.from.z) * s.forward.z
+    if (prefix.has(`${s.id}:${offset - offset % 3}`)) return true
+  }
+  return false
+}
+
 function belowChest (plan, p) {
   for (const room of plan.storage) for (const pair of room.pairs) {
     for (const chest of pair.positions) if (chest.y === p.y + 1 && chest.x === p.x && chest.z === p.z) return true
@@ -240,4 +251,4 @@ function upgradeMineGeometry (plan, { width = MAX_SIDE, length = MAX_SIDE } = {}
   return upgraded
 }
 
-module.exports = { createMineGeometry, extendMineGeometry, upgradeMineGeometry, mineSteps, stepCells, classifyMineCell, isMineTorchTarget, torchSupportOf, floorStepOf, shaftSurfaceLayout, point, local, lineLength, segmentPoint, defaultDropEstimate, DIRECTIONS, MAX_SHAFT_DEPTH, MAX_SIDE, EXTENSION_HORIZON, MAX_STORAGE_PAIRS, key }
+module.exports = { createMineGeometry, extendMineGeometry, upgradeMineGeometry, mineSteps, stepCells, prefixContains, classifyMineCell, isMineTorchTarget, torchSupportOf, floorStepOf, shaftSurfaceLayout, point, local, lineLength, segmentPoint, defaultDropEstimate, DIRECTIONS, MAX_SHAFT_DEPTH, MAX_SIDE, EXTENSION_HORIZON, MAX_STORAGE_PAIRS, key }

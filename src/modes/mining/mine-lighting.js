@@ -1,7 +1,7 @@
 'use strict'
 
 const { completed, partial, blocked, interrupted } = require('../return/return-result')
-const { classifyMineCell, isMineTorchTarget, mineSteps, stepCells } = require('./mine-geometry')
+const { classifyMineCell, isMineTorchTarget, mineSteps, prefixContains } = require('./mine-geometry')
 const { key, air, solid, bottomSlab, confirmed, held, FILL_BLOCKS, fillMaterial, slabHeld, slabName } = require('./mine-observed')
 const { low } = require('../low-block')
 const { placementSupportOk } = require('../../quarry/storage/storage-site-terrain')
@@ -104,10 +104,14 @@ function createMineLighting (ctx, actions) {
     return confirmed(out) && out.code === 'MINE_POSITION_RECEIVED'
   }
   function boundary (plan, cells) {
-    const result = new Map(), current = new Set((cells.clear ?? []).map(key)), complete = new Set(), branch = ctx.memory?.early?.mine?.branch
-    for (const layer of plan.layers ?? []) {
-      const steps = mineSteps(plan, { layer: layer.id }), cursor = branch?.progress?.[layer.id]?.cursor ?? 0
-      for (const step of steps.slice(0, cursor)) for (const p of stepCells(plan, step).clear) complete.add(key(p))
+    const result = new Map(), current = new Set((cells.clear ?? []).map(key)), prefixes = new Map(), branch = ctx.memory?.early?.mine?.branch
+    // Avoid expanding the lighting and floor of every earlier cut on
+    // every level. Only look up a prefix when an actual opening needs it.
+    const complete = (layer, p) => {
+      const cursor = branch?.progress?.[layer]?.cursor
+      if (!(cursor > 0)) return false
+      if (!prefixes.has(layer)) prefixes.set(layer, new Set(mineSteps(plan, { layer }).slice(0, cursor).map(step => step.id)))
+      return prefixContains(plan, layer, prefixes.get(layer), p)
     }
     const openFinished = (at, role) => {
       const layer = plan.layers.find(layer => layer.id === role.layer) ?? plan.layers.find(layer => at.y >= layer.y && at.y < layer.y + 3)
@@ -115,7 +119,7 @@ function createMineLighting (ctx, actions) {
       const foot = { x: at.x, y: layer.y, z: at.z }
       const floorOpening = at.y === layer.y - 1 && bottomSlab(block(at))
       if (!floorOpening && !passable(block(at))) return false
-      if (!(complete.has(key(floorOpening ? foot : at)) || role.role === 'shaft' && branch?.shaft?.landings?.[layer.id])) return false
+      if (!(role.role === 'shaft' && branch?.shaft?.landings?.[layer.id]) && !complete(layer.id, floorOpening ? foot : at)) return false
       // The shaft's working bay keeps full supports while the next level is
       // built. Its received clear body and torch light are still required;
       // a saved landing flag alone never makes this opening safe.
