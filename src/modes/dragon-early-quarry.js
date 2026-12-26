@@ -21,8 +21,8 @@ const limits = { pad: 4, rise: 3, maxNodes: 550, maxMs: 200, greed: 8, allowShaf
 const HEADINGS = 4
 // A lava basin whose stand was not reached is not chosen again for BAD_LAVA_MS; a stand further than LEG_M is dug to a leg at a time.
 const BAD_LAVA_MS = 20 * 60000, LEG_M = 10
-// A basin whose water is not poured within POND_MS of choosing it, or after POUR_TRIES pours, is left (and not chosen
-// again for BAD_LAVA_MS): the wait has no other end.
+// Leave after POND_MS without a new approach cut or after POUR_TRIES
+// pours. Repeated walks and retries alone never extend the timeout.
 const POND_MS = 3 * 60000, POUR_TRIES = 3
 const point = p => ({ x: Math.floor(p.x), y: Math.floor(p.y + 0.05), z: Math.floor(p.z) })
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
@@ -270,7 +270,15 @@ async function coolLava (ctx, sources, safe = () => true) {
   // (live 2026-12-05 21:35-22:00 JST).
   const now = (ctx.now ?? Date.now)()
   pond.since ??= now
-  if (!pond.placed && (now - pond.since > POND_MS || (pond.tries ?? 0) >= POUR_TRIES)) {
+  // The final stand was received as solid when this route was chosen.
+  // A cut that just opened both body cells at that stand is progress
+  // even when it was the short final leg, or resumed after a reload.
+  if (pond.carve && pond.closestCut !== 0 && !pond.attempt && feetNow && same(point(feetNow), pond.stand) &&
+      air(get(pond.stand)) && air(get({ ...pond.stand, y: pond.stand.y + 1 }))) {
+    pond.closestCut = 0
+    pond.lastCutAt = now
+  }
+  if (!pond.placed && (now - (pond.lastCutAt ?? pond.since) > POND_MS || (pond.tries ?? 0) >= POUR_TRIES)) {
     ctx.log?.(`プレイヤーモード: 溶岩 (${pond.lava.x}, ${pond.lava.y}, ${pond.lava.z}) に水を注げないまま${(pond.tries ?? 0) >= POUR_TRIES ? ` ${pond.tries} 回試した` : '3 分たった'}ため、別の溶岩を探します`)
     checkpoint.badLava = [...(checkpoint.badLava ?? []).filter(p => p.until > now), { ...pond.lava, stand: pond.stand, until: now + BAD_LAVA_MS }].slice(-16)
     delete checkpoint.pond
@@ -343,7 +351,20 @@ async function coolLava (ctx, sources, safe = () => true) {
             const leg = { x: Math.round(here.x + (pond.stand.x - here.x) * k), y: Math.abs(here.y - pond.stand.y) <= 3 ? pond.stand.y : here.y, z: Math.round(here.z + (pond.stand.z - here.z) * k) }
             const out = await walk(leg, { done: cell => Math.hypot(cell.x - leg.x, cell.z - leg.z) <= 1.5 && Math.abs(cell.y - leg.y) <= 2, aborted: ctx.cancelled })
             went = out?.ok === true
-            if (went) { pond.missed = 0; return true }
+            if (went) {
+              const end = point(ctx.getFeet())
+              const left = Math.hypot(pond.stand.x - end.x, pond.stand.z - end.z)
+              // Long, productive tunnels can outlast the pour timeout.
+              // Require new excavation and a shorter remaining distance.
+              // Walking the same corridor again never renews the clock.
+              if (out.mined > 0 && left + 2 <= Math.min(span, pond.closestCut ?? Infinity) &&
+                  air(get(end)) && air(get({ ...end, y: end.y + 1 }))) {
+                pond.closestCut = left
+                pond.lastCutAt = (ctx.now ?? Date.now)()
+              }
+              pond.missed = 0
+              return true
+            }
           } else {
             went = (await walk(pond.stand, { done: cell => same(cell, pond.stand), aborted: ctx.cancelled }))?.ok === true
           }

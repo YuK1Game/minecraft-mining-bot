@@ -608,6 +608,16 @@ test('a basin whose water is never poured is left after three pours or three min
   assert.ok(said.some(line => line.includes('別の溶岩を探します')), said.join('\n'))
   assert.equal(await coolLava(ctx, lava), false, 'the same lava is not taken up again at once')
 
+  // The last cut of a long approach has just opened a solid stand.
+  // It can pour, but an idle retry at the same place must still expire.
+  clock += 30 * 60000
+  ctx.memory.early.mine = { pond: { bank: { x: 4, y: -55, z: 0 }, stand: { x: 3, y: -53, z: 0 }, water: { x: 4, y: -54, z: 0 }, lava: { x: 5, y: -55, z: 0 }, waits: 0, carve: true, since: clock - 181000 } }
+  assert.equal(await coolLava(ctx, []), true)
+  assert.equal(poured.length, 4)
+  assert.equal(ctx.memory.early.mine.pond.placed, undefined)
+  clock += 181000
+  assert.equal(await coolLava(ctx, []), false)
+
   // A pond that waits without pouring (its water cell not air) ends after three minutes.
   clock += 30 * 60000
   ctx.memory.early.mine = { pond: { bank: { x: 4, y: -55, z: 0 }, stand: { x: 3, y: -53, z: 0 }, water: { x: 4, y: -54, z: 0 }, lava: { x: 5, y: -55, z: 0 }, waits: 0, attempt: { empty: 0, filled: 1 } } }

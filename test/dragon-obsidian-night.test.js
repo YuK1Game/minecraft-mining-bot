@@ -42,6 +42,26 @@ test('a long refit does not lead the obsidian search straight back under the las
   assert.equal(coolingSurvey(w.ctx).safe({ x: 14, y: -55, z: -98 }), true)
 })
 
+test('advancing a real dry cut toward the shore renews the idle clock without crediting obsidian', async () => {
+  const { createDigWorld } = require('./helpers/dig-world')
+  const { coolLava } = require('../src/modes/dragon-early-quarry')
+  const w = createDigWorld({ rows: {}, feet: { x: 0.5, y: -53, z: 0.5 } }, {
+    outside: (x, y, z) => x === 0 && z === 0 && (y === -53 || y === -52) ? 'air' : 'stone'
+  })
+  const ctx = w.ctx, stand = { x: 28, y: -53, z: 0 }
+  const inventory = ctx.runtime.inventory
+  ctx.runtime.inventory = () => ({ known: true, items: [...(inventory?.()?.items ?? []), { name: 'minecraft:water_bucket', count: 1 }] })
+  ctx.memory.early.mine = { pond: { stand, lava: { x: 30, y: -55, z: 0 }, water: { x: 29, y: -54, z: 0 }, carve: true, since: 1 } }
+  let now = 160000
+  ctx.now = () => now
+  assert.equal(await coolLava(ctx, []), true)
+  assert.ok(w.cell().x > 4)
+  now += 30000
+  assert.equal(await coolLava(ctx, []), true, 'a working tunnel has not stalled for three minutes')
+  assert.ok(w.cell().x > 12)
+  assert.equal(ctx.memory.early.mine.pond.placed, undefined)
+})
+
 function tunnel () {
   const lid = { x: 24, y: -56, z: -16 }
   let feet = { x: 24.5, y: -58, z: -15.5 }, closed = true
