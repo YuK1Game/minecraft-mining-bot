@@ -10,11 +10,14 @@ const isMineNaturalBlock=block=>block?.known===true && block.natural!==false && 
 // the line lay two cells further, at x 15250-15251). The vein's own dig check still refuses a cell beside a hazard.
 const closedCache=new WeakMap(),cellKey=p=>p.x+','+p.y+','+p.z
 function closedCells (plan) {
-  const ids=plan?.closed??[],sig=ids.join('|'),hit=closedCache.get(plan)
-  if(hit?.sig===sig)return hit.cells
+  const ids=plan?.closed??[],hit=closedCache.get(plan)
+  // Saved plans have a frozen closure list. Comparing the actual entries
+  // also keeps mutable planner candidates correct without allocating a
+  // string of thousands of step IDs on every ore-face check.
+  if(hit && (hit.ids===ids || hit.ids.length===ids.length && ids.every((id,i)=>id===hit.ids[i])))return hit.cells
   const wanted=new Set(ids),cells=new Set()
   if(wanted.size)for(const step of mineSteps(plan))if(wanted.has(step.id))for(const p of stepCells(plan,step).clear??[])cells.add(cellKey(p))
-  closedCache.set(plan,{sig,cells})
+  closedCache.set(plan,{ids:Object.isFrozen(ids)?ids:ids.slice(),cells})
   return cells
 }
 

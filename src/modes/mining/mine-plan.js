@@ -3,7 +3,7 @@
 const { setImmediate: immediate } = require('node:timers/promises')
 const { oreResource } = require('./mine-survey')
 const { surveyMineRegions } = require('./mine-survey-regions')
-const { createMineGeometry, mineSteps, stepCells, defaultDropEstimate, DIRECTIONS, MAX_SHAFT_DEPTH, MAX_SIDE, shaftSurfaceLayout, key } = require('./mine-geometry')
+const { createMineGeometry, mineSteps, stepCells, floorStepOf, defaultDropEstimate, DIRECTIONS, MAX_SHAFT_DEPTH, MAX_SIDE, shaftSurfaceLayout, key } = require('./mine-geometry')
 // The sizes a site is planned at. User 2026-11-24 requested 128x128 sites with
 // the full required count of large chests per layer (typically 7 cargo + 1 supply
 // = 8 large chests = 16 chests per layer, scaling up automatically with drops).
@@ -96,10 +96,10 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
     : targetLayerOnly
       ? plan.layers.filter(layer => layer.id === targetLayer)
       : plan.layers
-  const steps = mineSteps(plan).filter(step => layers.some(layer => layer.id === step.layer)), rooms = plan.storage.filter(room => layers.some(layer => layer.id === room.layer))
+  const steps = layers.length === 1 ? mineSteps(plan, { layer: layers[0].id }) : mineSteps(plan).filter(step => layers.some(layer => layer.id === step.layer))
+  const rooms = plan.storage.filter(room => layers.some(layer => layer.id === room.layer))
   const shaftTop = existingPlan ? existingPlan.shaft.bottomY - 1 : plan.shaft.topY + 1
   const retainedFloors = new Set((existingPlan?.shaft.landings ?? []).flatMap(landing => (landing.floor ?? []).map(entry => key(entry.position))))
-  const existingFloors = new Set([...retainedFloors, ...(existingPlan ? mineSteps(existingPlan).flatMap(step => stepCells(existingPlan, step).floor.map(entry => key(entry.position))) : [])])
   const owned = new Map(ownedFills.map(p => [key(p), p.name ?? 'minecraft:cobblestone']))
   const priorFixture = (p, b) => existingPlan && (p.x === existingPlan.shaft.ladder.x && p.z === existingPlan.shaft.ladder.z && p.y >= existingPlan.shaft.bottomY && p.y <= existingPlan.shaft.topY && b.name === 'minecraft:ladder' || p.x === existingPlan.shaft.columns[3].x && p.z === existingPlan.shaft.columns[3].z && p.y === existingPlan.shaft.bottomY && b.name === 'minecraft:torch')
   // Large sites (>=64 blocks per side) extend beyond the 4-chunk view horizon.
@@ -248,7 +248,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   for (const p of shaftBoundary(plan, { maxY: Math.min(plan.shaft.topY - 1, shaftTop) })) {
     const b = get(p)
     if (unsafe(p)) continue
-    if (existingFloors.has(key(p)) && bottomSlab(b)) continue
+    if (bottomSlab(b) && (retainedFloors.has(key(p)) || existingPlan && floorStepOf(existingPlan, p))) continue
     if (AIR.has(b.name)) {
       if (!caveSeals.has(key(p))) { caveSeals.set(key(p), p); if (p.y >= targetY) shaftSealCost++ }
     } else if (b.boundingBox !== 'block' || !FULL_GROUND.has(b.name) && !shaftGravel(p, b)) refuse(key(p))

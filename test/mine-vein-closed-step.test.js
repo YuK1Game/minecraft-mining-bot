@@ -22,4 +22,9 @@ test('a cell of a closed branch step is a vein pocket beside the dug face, and n
   assert.equal(closedCells(plan).has(`${face.x},${face.y},${face.z}`), true)
   const pocket = ask()
   assert.deepEqual(pocket?.base, { ...face, y: 48 })
+  plan.closed[0] = dug.id
+  assert.equal(ask(), null, 'a changed list of the same length cannot reuse the previous pocket')
+  plan.closed = Object.freeze([closed.id])
+  assert.deepEqual(ask()?.base, { ...face, y: 48 })
+  assert.equal(closedCells(plan), closedCells(plan))
 })

@@ -19,7 +19,7 @@ const key = p => `${p.x},${p.y},${p.z}`
 const faceOf = p => p.x === 1 ? 5 : p.x === -1 ? 4 : p.z === 1 ? 3 : 2
 const integer = p => p && ['x', 'y', 'z'].every(k => Number.isSafeInteger(p[k]))
 const copy = value => structuredClone(value)
-const lightingByPlan = new WeakMap()
+const indicesByPlan = new WeakMap()
 
 function point (plan, u, y, v) {
   const f = DIRECTIONS[plan.site.direction], r = { x: -f.z, z: f.x }
@@ -136,15 +136,21 @@ function mineSteps (plan, { layer = null } = {}) {
   return scheduleSteps(plan, layer, result)
 }
 
+function belowChest (plan, p) {
+  for (const room of plan.storage) for (const pair of room.pairs) {
+    for (const chest of pair.positions) if (chest.y === p.y + 1 && chest.x === p.x && chest.z === p.z) return true
+  }
+  return false
+}
+
 function stepCells (plan, step) {
   const segment = plan.segments.find(item => item.id === step?.segmentId)
   if (!segment || !Number.isInteger(step.offset) || step.offset < 0 || step.offset % 3 || step.id !== `${segment.id}:${step.offset}` || step.layer !== segment.layer || step.count !== Math.min(3, lineLength(segment) - step.offset) || step.count < 1) throw Error('MINE_STEP_INVALID')
   const clear = [], floor = [], torch = [], protectedCells = []
-  const chestCells = new Set(plan.storage.flatMap(storage => storage.pairs.flatMap(pair => pair.positions)).map(key))
   for (let i = step.offset; i < step.offset + step.count; i++) for (let w = 0; w < segment.width; w++) {
     for (let y = 0; y < segment.height; y++) clear.push(segmentPoint(segment, i, w, y))
     const p = segmentPoint(segment, i, w, -1)
-    if (!chestCells.has(key({ ...p, y: p.y + 1 }))) floor.push({ position: p, half: 'bottom' })
+    if (!belowChest(plan, p)) floor.push({ position: p, half: 'bottom' })
     protectedCells.push(p)
   }
   const torchSpacing = segment.kind === 'storage' ? plan.finish.storageTorchSpacing : plan.finish.torchSpacing
@@ -156,7 +162,7 @@ function stepCells (plan, step) {
     for (const w of [0, segment.width - 1]) {
       const p = segmentPoint(segment, i, w, 1), sign = w === 0 ? -1 : 1
       const support = { x: p.x + segment.right.x * sign, y: p.y, z: p.z + segment.right.z * sign }
-      if (plan.segments.some(other => inSegment(other, support) && support.y >= other.from.y && support.y < other.from.y + other.height)) continue
+      if (plan.segments.some(other => support.y >= other.from.y && support.y < other.from.y + other.height && inSegment(other, support))) continue
       torch.push({ position: p, support, face: faceOf({ x: -segment.right.x * sign, z: -segment.right.z * sign }), name: 'minecraft:torch' })
       protectedCells.push(p, support)
       if (segment.kind !== 'storage') break
@@ -167,56 +173,46 @@ function stepCells (plan, step) {
   return { clear, floor, torch, ladder: [], fill: [], stand: feet(end), approach: feet(before), protected: protectedCells }
 }
 
-// Build the reservation index once for this fixed plan. Only a torch's
-// placement cell belongs to future excavation. Its support stays protected.
-function lightingReservations (plan) {
-  if (!lightingByPlan.has(plan)) {
-    const byPosition = new Map(), undergroundTargets = new Set()
-    for (const step of mineSteps(plan)) for (const torch of stepCells(plan, step).torch) {
-      const placement = key(torch.position)
-      byPosition.set(placement, step.layer)
-      byPosition.set(key(torch.support), step.layer)
-      undergroundTargets.add(placement)
+// Every floor is one block below its layer; every wall torch and its
+// support are one above. Build these three lookups together on first
+// use of the level. No received terrain or construction status is cached.
+function levelIndex (plan, y) {
+  const layer = plan.layers.find(row => row.y === y)
+  if (!layer) return null
+  let indices = indicesByPlan.get(plan)
+  if (!indices) indicesByPlan.set(plan, indices = new Map())
+  let index = indices.get(y)
+  if (index && index.segments === plan.segments && index.storage === plan.storage) return index
+  index = { id: layer.id, segments: plan.segments, storage: plan.storage, targets: new Set(), supports: new Map(), floors: new Map() }
+  for (const step of mineSteps(plan, { layer: layer.id })) {
+    const cells = stepCells(plan, step)
+    for (const torch of cells.torch) {
+      index.targets.add(key(torch.position))
+      const wall = key(torch.support)
+      if (!index.supports.has(wall)) index.supports.set(wall, { torch, stepId: step.id })
     }
-    if (plan.shaft.entryTorch) for (const position of [plan.shaft.entryTorch.position, plan.shaft.entryTorch.support]) {
-      byPosition.set(key(position), 'surface')
+    for (const floor of cells.floor) {
+      const cell = key(floor.position)
+      if (!index.floors.has(cell)) index.floors.set(cell, step.id)
     }
-    lightingByPlan.set(plan, { byPosition, undergroundTargets })
   }
-  return lightingByPlan.get(plan)
+  indices.set(y, index)
+  return index
 }
 
-const isMineTorchTarget = (plan, p) => lightingReservations(plan).undergroundTargets.has(key(p))
-
-// The step whose finish lays this floor slab, or null.
-const floorsByPlan = new WeakMap()
-function floorStepOf (plan, p) {
-  if (!floorsByPlan.has(plan)) {
-    const map = new Map()
-    for (const step of mineSteps(plan)) for (const f of stepCells(plan, step).floor) { const q = f.position ?? f; if (!map.has(key(q))) map.set(key(q), step.id) }
-    floorsByPlan.set(plan, map)
-  }
-  return integer(p) ? floorsByPlan.get(plan).get(key(p)) ?? null : null
-}
-
-// The torch a wall cell holds up, with the step whose finish places it: { torch, stepId } or null.
-const supportsByPlan = new WeakMap()
-function torchSupportOf (plan, p) {
-  if (!supportsByPlan.has(plan)) {
-    const map = new Map()
-    for (const step of mineSteps(plan)) for (const torch of stepCells(plan, step).torch) if (!map.has(key(torch.support))) map.set(key(torch.support), { torch, stepId: step.id })
-    supportsByPlan.set(plan, map)
-  }
-  return integer(p) ? supportsByPlan.get(plan).get(key(p)) ?? null : null
-}
+const isMineTorchTarget = (plan, p) => levelIndex(plan, p.y - 1)?.targets.has(key(p)) ?? false
+const floorStepOf = (plan, p) => integer(p) ? levelIndex(plan, p.y + 1)?.floors.get(key(p)) ?? null : null
+const torchSupportOf = (plan, p) => integer(p) ? levelIndex(plan, p.y - 1)?.supports.get(key(p)) ?? null : null
 
 function classifyMineCell (plan, p) {
   if (!integer(p)) return { allowedDig: false, protected: true, role: 'invalid' }
   if (plan.shaft.columns.some(c => c.x === p.x && c.z === p.z) && p.y >= plan.shaft.bottomY - 1 && p.y <= plan.shaft.topY + 2) return { allowedDig: false, protected: true, role: 'shaft' }
   for (const storage of plan.storage) for (const pair of storage.pairs) if (pair.positions.some(c => c.x === p.x && c.z === p.z && Math.abs(c.y - p.y) <= 1)) return { allowedDig: false, protected: true, role: 'storage', layer: storage.layer }
-  const lightingLayer = lightingReservations(plan).byPosition.get(key(p))
-  if (lightingLayer) return { allowedDig: false, protected: true, role: 'lighting', layer: lightingLayer }
-  for (const segment of plan.segments) if (inSegment(segment, p)) {
+  const entry = plan.shaft.entryTorch, cell = key(p)
+  if (entry && (key(entry.position) === cell || key(entry.support) === cell)) return { allowedDig: false, protected: true, role: 'lighting', layer: 'surface' }
+  const light = levelIndex(plan, p.y - 1)
+  if (light && (light.targets.has(cell) || light.supports.has(cell))) return { allowedDig: false, protected: true, role: 'lighting', layer: light.id }
+  for (const segment of plan.segments) if (p.y >= segment.from.y - 1 && p.y < segment.from.y + segment.height && inSegment(segment, p)) {
     if (p.y === segment.from.y - 1) return { allowedDig: false, protected: true, role: 'floor', layer: segment.layer }
     if (p.y >= segment.from.y && p.y < segment.from.y + segment.height) return { allowedDig: true, protected: false, role: segment.kind, layer: segment.layer }
   }
