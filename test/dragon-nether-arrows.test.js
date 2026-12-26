@@ -88,6 +88,20 @@ test('with a feather but no flint or gravel anywhere, the nether kit does not wa
   assert.ok(lines.some(line => /ネザー用の矢は材料/.test(line)), lines.join('\n'))
 })
 
+test('alternating kit omissions are reported once on repeated checks within a minute', async () => {
+  let now = 1000
+  const { s, items, ctx, lines } = supplies([], { now: () => now })
+  const state = ctx.shared
+  state.netherTopUp = { 'optional:bow': { skipUntil: 500000 }, 'optional:flint_and_steel': { skipUntil: 500000 } }
+  for (const item of items) if (['bow', 'flint_and_steel'].includes(item.name.slice(10))) item.count = 0
+  for (let i = 0; i < 4; i++) {
+    delete state.netherKitCommit
+    assert.equal((await s.prepare('nether')).done, true)
+    now += 1000
+  }
+  assert.equal(lines.filter(line => /ネザー用の (bow|flint_and_steel) を/.test(line)).length, 2)
+})
+
 test('with a feather and gravel in the bag, arrows are still made', async () => {
   const { s } = supplies([['gravel', 4]])
   const out = await s.prepare('nether').catch(error => ({ error }))

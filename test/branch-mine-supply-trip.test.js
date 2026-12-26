@@ -50,7 +50,7 @@ async function mineWithLobby (t, treeOffset) {
   return { w, z, treeX, fromEntrance }
 }
 
-test('stone seen in a shaft does not turn an active stock retrieval around before the chest is read', async t => {
+for (const entrance of [false, true]) test(`stone seen ${entrance ? 'at the shaft entrance' : 'in a shaft'} does not turn an active stock retrieval around before the chest is read`, async t => {
   const w = createMineWorld(t)
   for (let i = 0; i < 60 && !w.branch.lobbyReady?.lower; i++) await requestMine(w.ctx, { resource: 'diamond', targetHeld: 4 })
   assert.ok(w.branch.lobbyReady?.lower)
@@ -62,14 +62,16 @@ test('stone seen in a shaft does not turn an active stock retrieval around befor
   w.ctx.shared.mineFetch = { name: 'cobblestone', target: 60, mine: w.branch, isBranch: true, startedAt: Date.now() }
   const climbs = w.climbs.length
   const rung = { x: w.plan.shaft.ladder.x + 0.5, y: 68, z: w.plan.shaft.ladder.z + 0.5 }
-  w.ctx.getFeet = () => w.climbs.length === climbs ? rung : w.feet()
-  assert.ok(require('../src/modes/mining/mine-location').insideMine(w.ctx, w.branch))
+  if (entrance) w.setFeet(w.plan.shaft.approach)
+  else w.ctx.getFeet = () => w.climbs.length === climbs ? rung : w.feet()
+  assert.equal(require('../src/modes/mining/mine-location').insideMine(w.ctx, w.branch), !entrance)
   assert.ok(w.ctx.getFeet().y - pos.y > 6)
   w.ctx.supplies = createDragonSupplies(w.ctx)
   w.ctx.walk = to => w.ctx.hands.walk(to)
   assert.ok(require('../src/modes/dragon-supply-gather').inView(w.ctx, 'cobblestone').length > 0)
   const digs = w.digs.length
-  const out = await w.ctx.supplies.acquire('cobblestone', 60)
+  let out = await w.ctx.supplies.acquire('cobblestone', 60)
+  if (entrance) for (let i = 0; i < 4 && held(w, 'cobblestone') === 0; i++) out = await w.ctx.supplies.acquire('cobblestone', 60)
   assert.equal(held(w, 'cobblestone'), 60, JSON.stringify(out))
   assert.equal(box[0].count, 0)
   assert.equal(w.digs.length, digs)

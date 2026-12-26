@@ -845,7 +845,9 @@ function createDragonSupplies (ctx) {
       // surface supply. Finish the selected chest trip before considering
       // a climb to gather from a different source.
       const trip = ctx.shared.mineFetch
-      const descending = canMineFetch && inMineNow && trip?.name === name && trip.isBranch &&
+      const approach = branch?.plan?.shaft?.approach, here = ctx.getFeet?.()
+      const atEntrance = here && approach && Math.hypot(here.x - approach.x, here.y - approach.y, here.z - approach.z) <= 8
+      const descending = canMineFetch && (inMineNow || atEntrance) && trip?.name === name && trip.isBranch &&
         !trip.done && trip.mine?.plan?.id === branch?.plan?.id
       if (COMMON_SURFACE.has(name) && (descending || inView(ctx, name).length === 0 || require('./gather-spent-place').knownSpent(ctx.shared, name, ctx.getFeet?.(), (ctx.now ?? Date.now)()))) {
         if (canMineFetch) {
@@ -1002,7 +1004,15 @@ function createDragonSupplies (ctx) {
   const TOPUP_SKIP_MS = 30 * 60 * 1000
   // Counted as the kit's own time on the line, a look at a time (supply-stall-watch.js).
   const toppingStalled = (name, have, options) => require('./supply-stall-watch').stalled(ctx.shared.netherTopUp ??= {}, name, have, typeof ctx.now === 'function' ? ctx.now() : Date.now(), options)
-  const saidOnce = line => { if (ctx.shared.netherArrowSaid !== line) { ctx.shared.netherArrowSaid = line; ctx.log?.('プレイヤーモード: ' + line) } }
+  const saidOnce = line => {
+    const notes = ctx.shared.netherSupplyNotes ??= new Map()
+    const at = (ctx.now ?? Date.now)(), ago = at - notes.get(line)
+    if (ago >= 0 && ago < 60000) return
+    notes.delete(line)
+    notes.set(line, at)
+    if (notes.size > 32) notes.delete(notes.keys().next().value)
+    ctx.log?.('プレイヤーモード: ' + line)
+  }
   async function prepare (kind) {
     if (!getInventory() || cancelled()) return pending('遠征用の持ち物の受信を待ちます。')
     const kit = kind === 'nether' ? nether
