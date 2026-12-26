@@ -116,6 +116,18 @@ test('a pillar block the mining refuses: the way is planned again from there, an
   assert.equal(log.filter(line => /掘る・積む道もありません/.test(line)).length, 1)
 })
 
+test('a build route never schedules a cut through sculk that the mining action refuses', () => {
+  const world = flatWorld()
+  const start = { x: 0, y: 64, z: 0 }, target = { x: 1, y: 64, z: 0 }
+  const plan = () => planBuildRoute({ getBlock: world.getBlock, start, target, done: p => p.x === 1 && p.y === 64 && p.z === 0, blocks: 0, pad: 0 })
+  for (const name of ['sculk', 'sculk_catalyst', 'sculk_sensor', 'sculk_shrieker']) {
+    world.set(1, 64, 0, name)
+    assert.equal(plan().ok, false, name)
+  }
+  world.set(1, 64, 0, 'deepslate')
+  assert.equal(plan().ok, true)
+})
+
 test('pillar routes avoid exposed water and unknown neighbours at each level before the jump', () => {
   for (const name of ['water', null, 'scaffolding', 'gravel']) {
     const world = flatWorld()

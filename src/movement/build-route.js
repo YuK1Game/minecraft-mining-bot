@@ -65,7 +65,7 @@ const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
 const { placementNeighbourOk } = require('../actions/placement-neighbour')
 
 // Plain and frosted ice turn to water when broken (packed and blue ice do not).
-const FIXED = /(?:^|:)(?:ice|frosted_ice)$|bedrock|obsidian|barrier|command|structure|reinforced|portal|spawner|chest|shulker|barrel|furnace|crafting_table|bed$|_bed$|door|log$|_log|_stem|leaves|wood$|planks|torch|glass|wool|slab|stairs|fence|sign|ladder/
+const FIXED = /(?:^|:)(?:ice|frosted_ice)$|bedrock|obsidian|barrier|command|structure|reinforced|portal|spawner|sculk|chest|shulker|barrel|furnace|crafting_table|bed$|_bed$|door|log$|_log|_stem|leaves|wood$|planks|torch|glass|wool|slab|stairs|fence|sign|ladder/
 const SOFT = /dirt|grass_block|gravel|sand|clay|snow|mud|podzol|mycelium|farmland/
 const FALLING = /gravel|(?:^|:|_)sand$|concrete_powder|anvil/
 const OWN = /^minecraft:(?:dirt|grass_block|cobblestone|cobbled_deepslate)$/
