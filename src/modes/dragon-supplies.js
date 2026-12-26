@@ -440,7 +440,13 @@ function createDragonSupplies (ctx) {
     // in hand so deepslate does not wear out the iron pickaxe in minutes and bounce back to early.diamond_kit
     // (live 2026-12-04 21:20-21:26 JST).
     const activeBranch = ctx.memory?.early?.mine?.branch
-    if (name !== 'food' && !mining.MINERALS.has(name) && !makingSword && !makingDigger && !ctx.mineSupplyWork &&
+    // After a forced exit the next trip into the mine still owns the
+    // unfinished cut. A plank for a loaded home furnace or a reserve
+    // recipe must not start a new descent just to finish that cut.
+    const homeReserve = ctx.shared?.expeditionStarterOnly && ctx.memory.goal?.key === 'early.home_reserve' &&
+      (ctx.memory.early?.reserveIron || atHome) && activeBranch?.segmentTask &&
+      !activeBranch.vein && !activeBranch.pendingAction && !insideMine(ctx, activeBranch)
+    if (!homeReserve && name !== 'food' && !mining.MINERALS.has(name) && !makingSword && !makingDigger && !ctx.mineSupplyWork &&
         activeBranch?.segmentTask && !activeBranch.vein && !insideMine(ctx, activeBranch) && digger() === DIGGER) {
       if (await own('stone_pickaxe', DIGGER, WOOD, DIGGER_SAYS)) {
         for (let made = 1; made < 3 && !cancelled() && held('cobblestone') >= 3 && held('stick') >= 2; made++) {
@@ -450,7 +456,7 @@ function createDragonSupplies (ctx) {
         }
       }
     }
-    if(name!=='food' && !mining.MINERALS.has(name) && !makingDigger && (ctx.memory?.early?.mine?.branch?.vein || (!makingSword && !/^(?:wooden_sword|stone_sword|cobblestone|wooden_pickaxe|stone_pickaxe|crafting_table|planks|stick|log)$/.test(name)) || !require('./player-flee').unarmed(getInventory()))){
+    if(!homeReserve && name!=='food' && !mining.MINERALS.has(name) && !makingDigger && (ctx.memory?.early?.mine?.branch?.vein || (!makingSword && !/^(?:wooden_sword|stone_sword|cobblestone|wooden_pickaxe|stone_pickaxe|crafting_table|planks|stick|log)$/.test(name)) || !require('./player-flee').unarmed(getInventory()))){
       const finishing=await mining.finishMineWork(ctx)
       if(finishing?.result?.code==='MINE_UNARMED' && !cancelled() && !makingSword)return acquire('stone_sword',1)
       if(finishing)return finishing

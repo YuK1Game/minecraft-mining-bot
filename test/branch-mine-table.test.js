@@ -7,6 +7,32 @@ const { classifyMineCell } = require('../src/modes/mining/mine-geometry')
 const { createMineTable } = require('../src/modes/mining/mine-table')
 const { inMain, REQUEST, NIGHT } = require('./helpers/branch-mine-table')
 
+test('fuel for a home reserve furnace can be crafted from carried logs despite a suspended night section', async t => {
+  const { w, set, count } = await inMain(t)
+  const { mineSteps } = require('../src/modes/mining/mine-geometry')
+  const cursor = w.branch.progress.upper.cursor
+  const step = mineSteps(w.plan, { layer: 'upper' })[cursor]
+  w.branch.request = { requester: 'early', layer: 'lower', resource: 'diamond', targetHeld: 4 }
+  const task = { layer: 'upper', stepId: step.id, cursor, startedAt: Date.now() }
+  w.branch.segmentTask = { ...task }
+  w.ctx.memory.stage = 'early'
+  w.ctx.memory.goal = { key: 'early.home_reserve' }
+  w.ctx.memory.early.reserveIron = { target: 7 }
+  w.ctx.shared.expeditionStarterOnly = true
+  w.ctx.shared.worldClocks = { overworld: { ...NIGHT.overworld, time: 5000 } }
+  w.setFeet(w.plan.shaft.approach)
+  assert.equal(insideMine(w.ctx, w.branch), false)
+  set('oak_log', 6)
+  set('oak_planks', 0)
+  set('stone_sword', 1)
+  const climbs = w.climbs.length
+  const out = await w.ctx.supplies.acquire('planks', 1)
+  assert.equal(count('oak_planks'), 4, JSON.stringify(out))
+  assert.equal(w.climbs.length, climbs)
+  assert.deepEqual(w.branch.segmentTask, task)
+  assert.equal(w.branch.progress.upper.cursor, cursor)
+})
+
 test('a lava search beside the planned mine can use the carried table without a climb to storage', async t => {
   const { w, set, count } = await inMain(t)
   const at = { x: 6.5, y: 53, z: 2.5 }
