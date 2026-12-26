@@ -62,6 +62,25 @@ test('advancing a real dry cut toward the shore renews the idle clock without cr
   assert.equal(ctx.memory.early.mine.pond.placed, undefined)
 })
 
+test('one extra dry bank cell allows a pour from the next raised ledge, never across a gap or an obstruction', async () => {
+  const { coolLava } = require('../src/modes/dragon-early-quarry')
+  for (const middle of ['air', 'stone', 'water', '?']) {
+    const lava = { x: 5, y: -55, z: 0 }, pours = []
+    const getBlock = (x, y, z) => {
+      const name = x === 5 && y === -55 && z === 0 ? 'lava' : y < -55 || z === 0 && ((x === 4 || x === 3 || x === 2) && y === -55 || x === 2 && y === -54)
+        ? 'deepslate' : x === 3 && z === 0 && y === -53 ? middle : 'air'
+      return { known: name !== '?', name: 'minecraft:' + name,
+        boundingBox: ['air', 'water', 'lava'].includes(name) ? 'empty' : 'block', properties: { liquid_depth: 0 }, extra: [] }
+    }
+    const ctx = { memory: { early: { mine: {} } }, shared: {}, getBlock, getFeet: () => ({ x: 2.5, y: -53, z: 0.5 }),
+      cancelled: () => false, runtime: { inventory: () => ({ known: true, items: [{ name: 'minecraft:water_bucket', count: 1 }] }) },
+      supplies: { waterAt: async p => pours.push(p) } }
+    await coolLava(ctx, [lava])
+    assert.deepEqual(pours, middle === 'air' ? [{ x: 4, y: -55, z: 0 }] : [])
+    assert.ok(!ctx.memory.early.mine.pond?.placed)
+  }
+})
+
 function tunnel () {
   const lid = { x: 24, y: -56, z: -16 }
   let feet = { x: 24.5, y: -58, z: -15.5 }, closed = true

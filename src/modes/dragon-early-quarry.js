@@ -221,7 +221,8 @@ async function coolLava (ctx, sources, safe = () => true) {
         }
       }
     }
-    // Only a stand one block up and two out, the water poured on the bank between: the water stays below the feet.
+    // Stand one block up and two or three out, with a dry bank
+    // in between. The water stays below the feet.
     // Standing on the bank itself with the water poured at the feet, the flow pushed the Bot into the lava beside it,
     // dead in five seconds (live 2026-12-06 03:23:54-03:24:04 JST, stand (15421,-54,11499), lava (15420,-55,11499)).
     let best = null, bestTier = Infinity, bestScore = Infinity
@@ -240,9 +241,17 @@ async function coolLava (ctx, sources, safe = () => true) {
       const coolPriority = (solidBelow || bordersDryObsidian) ? 0 : 1
       for (const [dx, dz] of DIRECTIONS) {
         const bank = { x: lava.x + dx, y: lava.y, z: lava.z + dz }
-        const stand = { x: lava.x + 2 * dx, y: lava.y + 2, z: lava.z + 2 * dz }
+        let stand = { x: lava.x + 2 * dx, y: lava.y + 2, z: lava.z + 2 * dz }
         const water = { ...bank, y: bank.y + 1 }
         const win = { ...bank, y: bank.y + 2 }
+        // A shallow shelf sometimes runs one cell farther before the
+        // bank rises. Require a dry floor and clear line to the bank,
+        // including headroom. The normal use action checks sight again.
+        if (air(get({ ...stand, y: stand.y - 1 }))) {
+          if (!safeBank(get({ ...stand, y: lava.y })) || !air(get(stand)) ||
+              !air(get({ ...stand, y: stand.y + 1 })) || !safe(stand)) continue
+          stand = { ...stand, x: stand.x + dx, z: stand.z + dz }
+        }
         if (!safe(stand) || !safe(bank)) continue
         if (bad.some(p => p.stand ? same(p.stand, stand) : distance(p, lava) <= 4)) continue
         if (!safeBank(get(bank)) || !air(get(water))) continue
