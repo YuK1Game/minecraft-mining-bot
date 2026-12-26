@@ -186,6 +186,12 @@ test('a newly received seam can bring an old tail forward without altering histo
   const run = () => addBetween(ctx, branch, steps, progress)
   assert.equal(await run(), null, 'unknown block cannot schedule a route')
   known = true
+  const get = ctx.getBlock
+  for (const hazard of [{ known: true, name: 'minecraft:gravel' }, { known: true, name: 'minecraft:lava' }, { known: false }]) {
+    ctx.getBlock = (x, y, z) => x === p.x && z === p.z && y === p.y + 3 ? hazard : get(x, y, z)
+    assert.equal(await run(), null, 'do not prioritize a cut with an unsafe or unknown roof')
+  }
+  ctx.getBlock = get
   progress.blocked.push({ fromCursor: cursor + 3, toCursor: cursor + 5 })
   assert.equal(await run(), null, 'do not move any future closure')
   progress.blocked.pop()

@@ -1,13 +1,14 @@
 'use strict'
 
-const { mineSteps, segmentPoint } = require('./mine-geometry')
+const { mineSteps, segmentPoint, stepCells } = require('./mine-geometry')
+const { inspectDig } = require('./mine-excavate')
 const { createMineState, resumeMineState } = require('./mine-state')
 const { save, scope, live, stopped, blocked, results } = require('./mine-common')
 
 // New chunks received while mining can expose a seam just beyond a
 // prioritized cut. This is a scheduling hint only. Ordinary mining still
 // owns the approach, hazards, pocket, light, floor and pickup receipts.
-function visibleDiamonds (ctx, segment, step) {
+function visibleDiamonds (ctx, branch, segment, step) {
   let count = 0
   for (let i = step.offset; i < step.offset + step.count; i++) {
     for (const side of [0, -1, 1]) {
@@ -15,11 +16,26 @@ function visibleDiamonds (ctx, segment, step) {
         const p = segmentPoint(segment, i, side, dy)
         const b = ctx.getBlock(p.x, p.y, p.z)
         if (b?.known === true && !b.extra?.length && !b.protected && !b.protectionSource && b.diggable !== false &&
-            /^minecraft:(?:deepslate_)?diamond_ore$/.test(b.name)) count++
+            /^minecraft:(?:deepslate_)?diamond_ore$/.test(b.name) && inspectDig(ctx, p, branch, 'vein').clear === false) count++
       }
     }
   }
   return count
+}
+
+// A seam sixty metres from the main is not a shortcut if the final cut
+// would release gravel or fluid. Use the excavator's own terrain checks
+// on all new cuts to the target, independent of where the Bot stands.
+function canOpen (ctx, branch, steps, start, end) {
+  for (let i = start; i <= end; i++) {
+    const step = steps[i]
+    if (step.kind !== 'main' && step.segmentId !== steps[end].segmentId) continue
+    const cells = stepCells(branch.plan, step)
+    for (const p of [...cells.clear, ...cells.floor.map(f => f.position)]) {
+      if (typeof inspectDig(ctx, p, branch, 'corridor').clear !== 'boolean') return false
+    }
+  }
+  return true
 }
 
 async function followVisibleSeam (ctx, branch, level, steps, progress) {
@@ -48,9 +64,9 @@ async function followVisibleSeam (ctx, branch, level, steps, progress) {
     else {
       const length = (lengths.get(segment.id) ?? 0) + 1
       lengths.set(segment.id, length)
-      const hits = visibleDiamonds(ctx, segment, step)
+      const hits = visibleDiamonds(ctx, branch, segment, step)
       const score = hits / (main + length)
-      if (score > (best?.score ?? 0)) best = { step, score }
+      if (score > (best?.score ?? 0) && canOpen(ctx, branch, steps, start, i)) best = { step, score }
     }
   }
   if (!best || branch.intent || branch.vein || branch.pendingAction || branch.segmentTask || branch.retiring) return null
