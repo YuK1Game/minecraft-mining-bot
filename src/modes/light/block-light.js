@@ -58,24 +58,30 @@ function createLightBox (getBlock, { minX, minY, minZ, maxX, maxY, maxZ }) {
   }
   const level = (x, y, z) => inside(x, y, z) ? levels[index(x, y, z)] : 0
   // The light of one source at (x, y, z), spread through the cells that let light through.
-  function spread (x, y, z, emitted) {
-    if (!inside(x, y, z) || !(emitted > levels[index(x, y, z)])) return
-    levels[index(x, y, z)] = emitted
+  function propagate (field, x, y, z, emitted) {
+    if (!inside(x, y, z) || !(emitted > field[index(x, y, z)])) return
+    field[index(x, y, z)] = emitted
     const queue = [x, y, z, emitted]
     for (let at = 0; at < queue.length; at += 4) {
       const cx = queue[at], cy = queue[at + 1], cz = queue[at + 2], here = queue[at + 3]
-      if (here <= 1 || levels[index(cx, cy, cz)] > here) continue
+      if (here <= 1 || field[index(cx, cy, cz)] > here) continue
       for (let side = 0; side < 6; side++) {
         const nx = cx + (side === 0) - (side === 1), ny = cy + (side === 2) - (side === 3), nz = cz + (side === 4) - (side === 5)
         if (!inside(nx, ny, nz)) continue
         const cost = COST[kind(nx, ny, nz)]
         if (!cost) continue
         const next = here - cost, i = index(nx, ny, nz)
-        if (next > levels[i]) { levels[i] = next; queue.push(nx, ny, nz, next) }
+        if (next > field[i]) { field[i] = next; queue.push(nx, ny, nz, next) }
       }
     }
   }
-  return { minX, minY, minZ, maxX, maxY, maxZ, inside, read, kind, level, spread }
+  const spread = (x, y, z, emitted) => propagate(levels, x, y, z, emitted)
+  function wouldLight (source, cells, emitted) {
+    const trial = levels.slice()
+    propagate(trial, source.x, source.y, source.z, emitted)
+    return cells.some(({ x, y, z }) => inside(x, y, z) && !level(x, y, z) && trial[index(x, y, z)] > 0)
+  }
+  return { minX, minY, minZ, maxX, maxY, maxZ, inside, read, kind, level, spread, wouldLight }
 }
 
 module.exports = { AIR, LEAF, WATER, FULL, UNKNOWN, BARRIER, PLANT, emission, kindOf, createLightBox }

@@ -145,9 +145,17 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now, onRoute
   const walkable = reach?.size > 0 ? cell => reach.has(cellKey(cell.x, cell.y, cell.z)) : () => true
   const at = ctx.getFeet() ?? feet
   const usable = cell => (state.rested.get(key(cell)) ?? 0) > now() || !walkable(cell) || cell.x === Math.floor(at.x) && cell.z === Math.floor(at.z)
-  const route = plot && passing ? survey.dark.filter(pathToMine(shared, record, plot)) : survey.dark
-  const spot = passing ? chooseTorchCell(route, at, { walk: REACH, rested: usable })
+  const along = plot && passing && pathToMine(shared, record, plot)
+  const route = along ? survey.dark.filter(along) : survey.dark
+  let spot = passing ? chooseTorchCell(route, at, { walk: REACH, rested: usable })
     : chooseTorchCell(survey.dark, at, { walk: WALK_M, rested: usable }) ?? chooseTorchCell(survey.dark, at, { walk: FAR_WALK_M, rested: cell => (state.rested.get(key(cell)) ?? 0) > now() })
+  // A lit bend in the path can still reach dark ground around the
+  // entrance. Project a single nearby source through received terrain
+  // before spending it. Only a placement receipt updates the survey.
+  if (!spot && along && route.length) {
+    const edge = chooseTorchCell(route, at, { walk: REACH, rested: usable, range: 13, spots: survey.cells.filter(along) })
+    if (edge && survey.box.wouldLight(edge, route, 14)) spot = edge
+  }
   if (!spot) return passing ? rest(5000) : patrol(ctx, state, near, at, now, rest)
 
   const dist = () => { const f = ctx.getFeet() ?? at; return Math.hypot(spot.x + 0.5 - f.x, spot.y - f.y, spot.z + 0.5 - f.z) }

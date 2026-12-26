@@ -19,6 +19,8 @@ test('a torch lights thirteen cells along the ground and not through a wall', ()
   const box = createLightBox(world({ '0,65,0': 'minecraft:torch' }, wall), { minX: -20, maxX: 20, minY: 60, maxY: 80, minZ: -20, maxZ: 20 })
   box.spread(0, 65, 0, 14)
   assert.equal(box.level(0, 65, 0), 14)
+  assert.equal(box.wouldLight({ x: 1, y: 65, z: 0 }, [{ x: 4, y: 65, z: 0 }], 14), false)
+  assert.equal(box.wouldLight({ x: -3, y: 65, z: 0 }, [{ x: -14, y: 65, z: 0 }], 14), true)
   assert.equal(box.level(-13, 65, 0), 1)
   assert.equal(box.level(-14, 65, 0), 0)
   assert.equal(box.level(-6, 65, 7), 1)
@@ -165,6 +167,39 @@ test('the finished starter lights the gap between the wooden door and the mine d
   assert.equal(ctx.inventory.items[0].count, 4)
   guard.starter.upgrade = { started: true }
   assert.equal(house().skip({ x: 24, z: -20 }), true, 'the expansion keeps its whole site')
+})
+
+test('a lit bend can illuminate the dark path without walking there or crediting light through a wall', async () => {
+  const origin = { x: 14, y: 64, z: -20, blueprint: 'waterguard-storage-rooftop', rotation: 0, constructionStage: 'starter' }
+  const feet = { x: 30.5, y: 65, z: -19.5 }
+  for (const blocked of [false, true]) {
+    // The porch and mine already light the east side. Only the west
+    // side needs the extra light, and it can be cut off by the wall.
+    const shape = (x, y, z) => blocked && x === 26 && y >= 65 ? 'minecraft:stone'
+      : x === 30 && y === 65 && z === -10 ? 'minecraft:torch' : null
+    const ctx = bot({ house: origin, feet, torches: 19, own: { '31,65,-26': 'minecraft:torch' }, shape })
+    ctx.shared.expeditionStarterOnly = true
+    const guard = { origin, adopted: true, operational: true, starter: { ready: true } }
+    ctx.memory = { early: { waterguard: guard, mine: { branch: { request: { resource: 'diamond' }, plan: { shaft: {
+      approach: { x: 20.5, y: 65, z: -29.5 }, topLanding: { x: 21.5, y: 65, z: -31.5 }, columns: [], bottomY: -55, topY: 65
+    } } } } } }
+    ctx.hands.approach = async () => assert.fail('no detour')
+    const before = surveyDark({ getBlock: ctx.getBlock, centre: feet })
+    assert.ok(before.box.level(30, 65, -20) > 0)
+    assert.equal(before.box.level(23, 65, -20), 0)
+    const result = await lightSurface(ctx, ctx.memory, { now: () => 100000, onRoute: true })
+    if (blocked) {
+      assert.equal(result, null)
+      assert.equal(ctx.inventory.items[0].count, 19)
+    } else {
+      assert.match(result?.reason ?? '', /湧き潰し/)
+      assert.equal(ctx.inventory.items[0].count, 18)
+      const point = Object.keys(ctx.placed).find(p => p !== '31,65,-26').split(',').map(Number)
+      assert.ok(before.box.level(...point) > 0)
+      assert.ok(Math.hypot(point[0] + 0.5 - feet.x, point[2] + 0.5 - feet.z) <= 3.5)
+      assert.ok(ctx.shared.playerSurfaceLight.survey.box.level(23, 65, -20) > 0)
+    }
+  }
 })
 
 test('surface lighting requires the received torch and a known inventory decrease', async () => {

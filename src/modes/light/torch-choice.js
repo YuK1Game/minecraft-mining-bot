@@ -5,10 +5,10 @@
 // A dark cell under a roof counts three times: it is where mobs spawn by day.
 const RANGE = 11, COVERED = 3, MAX_CANDIDATES = 160
 
-function chooseTorchCell (dark, feet, { walk = 16, rested = null, range = RANGE } = {}) {
+function chooseTorchCell (dark, feet, { walk = 16, rested = null, range = RANGE, spots = dark } = {}) {
   if (!feet || !dark?.length) return null
   const away = cell => Math.hypot(cell.x + 0.5 - feet.x, cell.y - feet.y, cell.z + 0.5 - feet.z)
-  let candidates = dark.filter(cell => cell.torch && away(cell) <= walk && !rested?.(cell))
+  let candidates = spots.filter(cell => cell.torch && away(cell) <= walk && !rested?.(cell))
   if (!candidates.length) return null
   if (candidates.length > MAX_CANDIDATES) { const every = Math.ceil(candidates.length / MAX_CANDIDATES); candidates = candidates.filter((_, i) => i % every === 0) }
   let best = null
