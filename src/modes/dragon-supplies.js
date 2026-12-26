@@ -1232,6 +1232,12 @@ function createDragonSupplies (ctx) {
       }
       // Below the line the kit sends the Bot in at (a margin over the hunt's turn-back line), no rule below lets the food go
       // (nether/nether-food.js).
+      if (kind === 'nether' && name === 'arrow') {
+        const order = require('./nether/fortress-arrows').ammoOrder(ctx, held)
+        if (order && !toppingStalled('fortress:arrows', carried, { stallMs: 3 * 60000, budget: true })) {
+          return { ...await acquire(...order), done: false }
+        }
+      }
       if (kind === 'nether' && name === 'food' && equipped + carried < NETHER_FOOD_ENTER) { delete filled[kind]; return { ...await acquire(name, need - equipped), done: false } }
       if (filled[kind] && TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.75)) continue
       // A trip back to a hunting place the dug tunnel leads to asks only the cobblestone its stay uses (nether/trip-cobble.js).

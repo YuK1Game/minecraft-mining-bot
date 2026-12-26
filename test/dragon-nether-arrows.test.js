@@ -108,6 +108,56 @@ test('with a feather and gravel in the bag, arrows are still made', async () => 
   assert.notEqual(out.done, true, 'the kit is not done while arrows can be made')
 })
 
+test('at a scouted fortress base the kit uses feathers in a received home chest before leaving with one arrow', async () => {
+  const { ctx, needs, items } = supplies([['arrow', 1], ['stick', 8], ['flint', 4]], { feather: 0 })
+  Object.assign(ctx.memory, { stage: 'nether', nether: { homeGate: { x: 4, y: 64, z: 8 }, roundTrip: true, blazeSpawner: { x: 50, y: 62, z: 1 } } })
+  ctx.shared.playerHouse = { origin: { x: 0, y: 63, z: 0 } }
+  ctx.shared.dragonKitFilled = { nether: true }
+  ctx.shared.playerChestMemory.seen.set('3,64,3', Array.from({ length: 54 }, (_, slot) => ({
+    slot, known: true, name: slot ? null : 'minecraft:feather', count: slot ? 0 : 10
+  })))
+  const chest = ctx.shared.playerChestMemory.seen.get('3,64,3')
+  const position = { x: 3, y: 64, z: 3 }
+  ctx.getFeet = () => ({ x: 3.5, y: 64, z: 4.5 })
+  ctx.operations.crafting = { closeContainer () {} }
+  ctx.operations.chest = {
+    snapshot: () => ({ window: { id: 5, epoch: 1, scope: 'T', position, slotCount: 54 }, slots: chest, contentsKnown: true }),
+    open: async () => ({ windowId: 5 }),
+    withdrawItem: async ({ chestSlot, count, expectedName }) => {
+      chest[chestSlot].count -= count
+      items.push({ slot: items.length, name: expectedName, count })
+      return { serverConfirmed: true, inventoryConfirmed: true, containerConfirmed: true, count }
+    }
+  }
+  const kit = await createDragonSupplies(ctx).prepare('nether')
+  assert.equal(kit.done, false)
+  assert.deepEqual(needs.find(([name]) => name === 'arrow'), ['arrow', 16])
+  assert.deepEqual(needs.find(([name]) => name === 'feather'), ['feather', 4])
+  assert.equal(chest[0].count, 6)
+  assert.equal(items.find(i => i.name === full('feather')).count, 4)
+})
+
+test('fortress ammunition uses local stock or nearby exposed gravel only with a bow, and respects an accepted departure', () => {
+  const { ammoOrder } = require('../src/modes/nether/fortress-arrows')
+  const { ctx } = supplies()
+  Object.assign(ctx.memory, { stage: 'nether', nether: { homeGate: { x: 4, y: 64, z: 8 }, roundTrip: true, blazeSpawner: { x: 50, y: 62, z: 1 } } })
+  ctx.shared.playerHouse = { origin: { x: 0, y: 63, z: 0 } }
+  const bag = { food: 18, feather: 4, bow: 1, arrow: 1 }, order = () => ammoOrder(ctx, name => bag[name] ?? 0)
+  assert.equal(order(), null)
+  ctx.getBlock = (x, y, z) => x === -11 && y === 64 && z === 3 ? { known: true, name: 'minecraft:gravel', boundingBox: 'block' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  assert.deepEqual(order(), ['flint', 4])
+  bag.flint = 2
+  assert.deepEqual(order(), ['arrow', 9])
+  bag.bow = 0
+  assert.equal(order(), null)
+  bag.bow = 1
+  ctx.shared.netherKitCommit = { at: Date.now() }
+  assert.equal(order(), null)
+  delete ctx.shared.netherKitCommit
+  ctx.getFeet = () => ({ x: 140, y: 64, z: 0 })
+  assert.equal(order(), null)
+})
+
 test('the parts for all arrows still wanted are asked for at once', async () => {
   const { s, needs } = supplies([['flint', 8], ['stick', 8]], { feather: 0 })
   await s.acquire('arrow', 32).catch(() => null)
