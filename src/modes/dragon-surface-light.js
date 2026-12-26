@@ -118,7 +118,14 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now, onRoute
   const plot = starterPlot(shared, record)
   if (onRoute && !plot) return null
   const passing = onRoute || supply || !!plot && record.early?.reserveReady === true
-  if (supply && count(inventory, TORCH) <= MINE_RESERVE) return null
+  if (supply && count(inventory, TORCH) <= MINE_RESERVE) {
+    // The final diamonds can be consumed underground. Their order still
+    // belongs to the mine until the unfinished section is reconciled.
+    // On the home refit, protect an ordinary descent's eight lights.
+    if (!plot || order.resource !== 'diamond' || order.requester !== 'early' || order.sweep ||
+        record.goal?.key !== 'early.home_reserve' || count(inventory, TORCH) <= 8 ||
+        !require('./dragon-diamond').diamondNeed(inventory, ctx.runtime.armor?.()).done) return null
+  }
   if (onRoute && count(inventory, TORCH) <= KEEP_TORCHES) return null
   const kept = KEEP_TORCHES + (!dry && bundlePending(record) ? BUNDLE_TORCHES : 0)
   if (count(inventory, TORCH) <= kept) {

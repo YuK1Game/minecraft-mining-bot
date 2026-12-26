@@ -259,6 +259,30 @@ test('an open starter mine order lights the passing route without spending its r
   assert.equal(await lightSurface(ctx, request, { now: () => 3e6 }), null)
 })
 
+test('a consumed diamond order no longer reserves the whole torch refill after a confirmed refit', async () => {
+  const origin = { x: 14, y: 64, z: -20, blueprint: 'waterguard-storage-rooftop', rotation: 0, constructionStage: 'starter' }
+  const ctx = bot({ house: origin, feet: { x: 24.5, y: 65, z: -19.5 }, torches: 12 })
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory = { stage: 'early', goal: { key: 'early.home_reserve' }, early: {
+    waterguard: { origin, adopted: true, operational: true, starter: { ready: true } },
+    mine: { branch: { request: { resource: 'diamond', requester: 'early', targetHeld: 4 },
+      plan: { shaft: { approach: { x: 20.5, y: 65, z: -29.5 }, columns: [], bottomY: -55, topY: 65 } } } }
+  } }
+  ctx.hands.approach = async () => assert.fail('no patrol during the refit')
+  ctx.inventory.items.push({ slot: 1, name: 'minecraft:diamond_pickaxe', count: 1 }, { slot: 2, name: 'minecraft:diamond_sword', count: 1 })
+  const worn = ['helmet', 'chestplate', 'leggings', 'boots'].map(part => ({ name: 'minecraft:diamond_' + part }))
+  const run = t => lightSurface(ctx, ctx.memory, { now: () => t, onRoute: true })
+  ctx.runtime.armor = () => ({ known: false, worn })
+  assert.equal(await run(100000), null)
+  ctx.runtime.armor = () => ({ known: true, worn })
+  ctx.inventory.items[0].count = 8
+  assert.equal(await run(110000), null)
+  ctx.inventory.items[0].count = 12
+  assert.match((await run(120000))?.reason ?? '', /湧き潰し/)
+  assert.equal(ctx.inventory.items[0].count, 11)
+  assert.equal(ctx.memory.early.mine.branch.request.delivered, undefined)
+})
+
 test('torches are kept for the mine, made from carried charcoal and a stick, and nothing happens far from the house', async () => {
   const kept = bot({ torches: KEEP_TORCHES })
   assert.equal(await lightSurface(kept, kept.memory, { now: () => 1e6 }), null)
