@@ -19,7 +19,7 @@ const CARRY_MS = 5000
 // - A wait on purpose is named by a code (`wait: { code }` in the step's answer, or `ports.wait(code)` while
 //   it runs); the limit of each code is the ledger's (goal/goal-ledger.js WAITS).
 // - An exception is an outcome (`failed`, STEP_THREW), shown as 「recovering」, and is not a wait.
-function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy, legacyIdle, stopLegacy, run, lifeKey = () => null, loading = () => false, finish = () => {}, onStepDone = null, log = () => {}, now = Date.now, retryState, getBlock }) {
+function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy, legacyIdle, stopLegacy, run, lifeKey = () => null, loading = () => false, finish = () => {}, onStepDone = null, log = () => {}, now = Date.now, retryState, getBlock, getFeet }) {
   let job = null, displayed = null, recoveringHealth = false, recoveringStep = false, previousHealth = null
   let currentController = null, fence = null, acting = false, stepSince = 0
   let runs = 0, live = null, last = null
@@ -65,10 +65,13 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
     return !loading() && current?.phase === 'spawned' && !current.dead && !current.isDead && !current.lifecycle?.dead && !current.spawnPending &&
       Number.isFinite(current.health) && current.health > 0 && current.inventory?.known === true && !current.inventory.uncertain
   }
+  const holdBlazePost = (current = raw()) => active() && current?.dimension === 'nether' &&
+    require('./nether/blaze-spawner').nearPost(state.peek?.(), getFeet?.(), getBlock)
+  const shouldRecover = current => current.health <= 12 || current.health <= 16 && holdBlazePost(current)
   function guard () {
     if (!acting || !currentController || currentController.signal.aborted) return
     const current = raw()
-    const hurt = Number.isFinite(previousHealth) && current?.health < previousHealth && current.health <= 12
+    const hurt = Number.isFinite(previousHealth) && current?.health < previousHealth && shouldRecover(current)
     if (hurt) recoveringHealth = true
     const changed = fence !== lifeKey() || !active() || !ready(current)
     // Do not abort a step that is already running health recovery/hazard escape on
@@ -95,7 +98,7 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
       return
     }
     previousHealth = seen.health
-    if (seen.health <= 12) recoveringHealth = true
+    if (shouldRecover(seen)) recoveringHealth = true
     if (seen.health >= 18) recoveringHealth = false
     const before = state.signature?.(record) ?? JSON.stringify(record)
     const preconditions = retry.snapshot()
@@ -185,7 +188,7 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
   // Whether a step can still send: it runs, and was not aborted. A step that only observes, saves or
   // cleans up sends nothing, so nobody who takes the input waits for it (control-owner.js handoff).
   const sending = () => Boolean(job) && acting && !!currentController && !currentController.signal.aborted
-  return { owns, tick, guard, cancel, abandon, reconsider: retry.clear, status, runState, sending, busy: () => Boolean(job), stepMs: () => job ? now() - stepSince : 0, settled: () => job ?? Promise.resolve() }
+  return { owns, tick, guard, holdBlazePost, cancel, abandon, reconsider: retry.clear, status, runState, sending, busy: () => Boolean(job), stepMs: () => job ? now() - stepSince : 0, settled: () => job ?? Promise.resolve() }
 }
 
 module.exports = { createDragonExpedition }

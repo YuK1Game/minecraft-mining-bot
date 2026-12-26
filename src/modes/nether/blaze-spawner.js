@@ -75,4 +75,15 @@ function waiting (ctx, nether, at, now = Date.now()) {
   return false
 }
 
-module.exports = { look, place, waiting, WAIT_AT_M, WAIT_MS, REST_MS }
+// A spawner remembered across trips must still be present in this world.
+// This only keeps combat from chasing. Ordinary melee and bow shots from
+// the current stand, the post's own steps and the escape route remain live.
+function nearPost (record, feet, getBlock) {
+  const p = record?.nether?.blazeSpawner
+  if (record?.stage !== 'nether' || !p || !feet ||
+      !(Math.hypot(feet.x - p.x - 0.5, feet.y - p.y, feet.z - p.z - 0.5) <= 16)) return false
+  const b = getBlock?.(p.x, p.y, p.z)
+  return b?.known === true && b.name === SPAWNER
+}
+
+module.exports = { look, place, waiting, nearPost, WAIT_AT_M, WAIT_MS, REST_MS }

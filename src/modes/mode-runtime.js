@@ -551,6 +551,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   })
   // Direct resumes inside the runtime also consult the selected player's owner.
   shared.dragonOwnsWork = () => !disposed() && expedition.owns()
+  shared.holdBlazePost = state => !disposed() && expedition.holdBlazePost(state)
   // Every long trip at dusk, before its own night pit (long-travel-runtime.js travelBeforeLeg): the line it ends with
   // where the expedition takes the night in the house bed (dragon-night.js `nightYield`), else null.
   shared.travelNightYield = () => !disposed() && active() ? expedition.tripNight?.() ?? null : null
