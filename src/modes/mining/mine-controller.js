@@ -604,7 +604,12 @@ async function minePackRoom(ctx,{returningToMine=false}={}){
   const pending=branch.capacityDestination??(branch.homeCapacityPending ? 'home' : null)
   const outsideWithDemand=returningToMine && branch.request && branch.request.delivered!==true && !branch.vein &&
     count(ctx,branch.request.resource)<branch.request.targetHeld
-  if(!pending && !outsideWithDemand && !mineLocation(ctx,branch))return null
+  if(!pending && !outsideWithDemand){
+    const place=mineLocation(ctx,branch)
+    // The footprint also spans unrelated caves above an opened layer.
+    // The trip for the first gate keeps its local pack handler there.
+    if(!place || !place.inside && require('../nether/gate-excavation').firstFrameOrder(ctx.memory))return null
+  }
   if(!live(ctx))return outcome(stopped())
   const carried=occupied(inventory(ctx))
   if(pending && carried<=30){

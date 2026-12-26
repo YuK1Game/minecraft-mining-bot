@@ -409,6 +409,13 @@ test("from dusk near the bed the night is the expedition's, also while the start
   assert.equal(takes({ feet: { ...feet, x: bed.x + 80.5 } }), false, 'farther than 64 m: the starter jobs keep their own night, as before')
   assert.equal(takes({ feet: null }), false)
   assert.equal(takes({ record: { stage: 'nether', nether: {} } }), false, 'past the overworld part the expedition owns the player anyway')
+  const frame = { stage: 'nether', early: { outfitted: true, reserveReady: true }, nether: { site: { ...bed, x: bed.x + 12 } } }
+  const building = (options = {}) => takes({ record: frame, shared: { ...shared, expeditionStarterOnly: true }, ...options })
+  assert.equal(building(), true, 'still building the first portal outside the house')
+  assert.equal(building({ feet: { ...feet, y: -53 } }), false, 'do not stop work at lava depth')
+  assert.equal(building({ runtime: { raw: () => ({ dimension: 'nether' }) } }), false)
+  frame.nether.homeGate = frame.nether.site
+  assert.equal(building(), false, 'gate crossings have their own protection')
   assert.equal(nightTakes({ record, runtime, shared: { ...shared, playerHouse: { origin, done: false } }, feet }), false, 'a house its build owns has no bed')
   assert.equal(nightTakes({ record, runtime, shared: { ...shared, worldClocks: { 0: { ...clock, source: 'guess' } } }, feet }), false, 'an unknown clock is no dusk')
   assert.equal(nightTakes({ record, runtime, shared: { playerHouse: shared.playerHouse, worldTime: { source: 'server_set_time', ticks: 11639 } }, feet }), true, "the set_time clock in the overworld")

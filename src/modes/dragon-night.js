@@ -54,6 +54,19 @@ const NIGHT_WALK_M = 64, HOME_WALK_MS = 120000, NIGHT_GAP_MS = 15 * 60000
 // minute); respawned at the bed, it slept at once and the night passed (22:13:29).
 const SLEEP_AT = 12542, LEAVE_PER_M = 40, LEAVE_MARGIN = 400, LEAVE_EARLIEST = 10000
 const bedFor = house => house?.origin && houseDuty(house) !== 'build' ? bedOf(house.origin) : null
+// The kit hands off to the Nether stage before the first frame exists.
+// On the surface at home it is still a construction job. Actual portal
+// trips and the underground obsidian search must keep their own controls.
+function homeNightStage (record, shared, feet) {
+  if (record?.stage === 'early') return true
+  const n = record?.nether
+  if (record?.stage !== 'nether' || !shared?.expeditionStarterOnly || !record.early?.outfitted ||
+      !n?.site || n.homeGate || n.gate || n.departure || n.returning || !feet) return false
+  const bed = bedFor(shared.playerHouse)
+  return !!bed && Math.abs(feet.y - bed.y) <= 12 &&
+    Math.hypot(n.site.x - bed.x, n.site.z - bed.z) <= NIGHT_WALK_M &&
+    Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) <= NIGHT_WALK_M
+}
 function leaveAt (feet, bed) {
   const across = feet && bed ? Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) : Infinity
   if (!(across <= NIGHT_WALK_M) || !Number.isFinite(feet.y)) return SHELTER_AT
@@ -200,7 +213,7 @@ function tripYields (shared, { feet, clock, now = Date.now() } = {}) {
 // The expedition's trips ask this while they run (mode-runtime.js `travel`): true ends the trip. Only where the night
 // step would take the night (the overworld part before the Nether, out of the mine), by the received clock.
 function duskEndsTrip ({ ctx, runtime, shared, feet, log = () => {}, now = Date.now() } = {}) {
-  if (runtime?.raw?.()?.dimension !== 'overworld' || ctx?.memory?.stage !== 'early') return false
+  if (runtime?.raw?.()?.dimension !== 'overworld' || !homeNightStage(ctx?.memory, shared, feet)) return false
   const clock = runtime.travel?.()?.travelClock?.(), phase = dayPhase(clock)
   if (!homeTime({ phase, feet, bed: bedFor(shared?.playerHouse), shared, now }) || require('./mining/mine-location').insideAnyMine(ctx, ctx.memory)) return false
   const ends = tripYields(shared, { feet, clock, now })
@@ -247,7 +260,7 @@ const recoveryHoldsNight = (record, at = null) => (!!record?.lootRecovery || !!r
 function nightTakes ({ record, runtime, shared, feet, getBlock = null }) {
   try {
     const dimension = runtime?.raw?.()?.dimension
-    if (dimension !== 'overworld' || record?.stage !== 'early') return false
+    if (dimension !== 'overworld' || !homeNightStage(record, shared, feet)) return false
     const pit = shared?.travelNight
     if (shared?.dragonNight?.inBed || pit?.cover && pit.owner === 'dragon' && pit.reason === 'night') return true
     const bed = bedFor(shared?.playerHouse)
@@ -272,4 +285,4 @@ function nightYield ({ record, runtime, shared, feet, getBlock = null, now = Dat
   return ends ? `暗くなるため、移動をやめて本拠点のベッドへ戻ります（ベッドまで ${Math.round(ends.away)}m）` : null
 }
 
-module.exports = { nightHome, tripYields, duskEndsTrip, recoveryHoldsNight, nightTakes, nightYield, leaveAt, homeTime, TRY_MS, SLEEP_AT, SLEEP_FIRST_MS }
+module.exports = { nightHome, tripYields, duskEndsTrip, recoveryHoldsNight, nightTakes, nightYield, homeNightStage, leaveAt, homeTime, TRY_MS, SLEEP_AT, SLEEP_FIRST_MS }

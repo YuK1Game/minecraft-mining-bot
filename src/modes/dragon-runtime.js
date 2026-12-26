@@ -11,7 +11,7 @@ const { createDragonStronghold } = require('./dragon-stronghold')
 const { runDragonEndStep } = require('./dragon-end')
 const { recoverDragon, starterKit } = require('./dragon-recovery')
 const { createDragonSupplies } = require('./dragon-supplies')
-const { nightHome, recoveryHoldsNight, nightTakes, nightYield } = require('./dragon-night')
+const { nightHome, recoveryHoldsNight, nightTakes, nightYield, homeNightStage } = require('./dragon-night')
 const { heal, hungry, feed } = require('./dragon-heal')
 const { fireGuard } = require('./dragon-fire-guard')
 const { createRest } = require('./dragon-rest-pit')
@@ -120,7 +120,7 @@ function createDragonRuntime (ports) {
       const back = await require('./nether/gate-excavation').leaveTunnelPit(ctx)
       if (back) return back
     }
-    if (dim === 'overworld' && record.stage === 'early' && !inMine && !gateDig && !recoveryHoldsNight(record, { shared, feet: ctx.getFeet?.(), clock: runtime.travel?.()?.travelClock?.(), now: now() }) && !rest.inside() && !(recoverHealth && ports.threatened())) {
+    if (dim === 'overworld' && homeNightStage(record, shared, ctx.getFeet?.()) && !inMine && !gateDig && !recoveryHoldsNight(record, { shared, feet: ctx.getFeet?.(), clock: runtime.travel?.()?.travelClock?.(), now: now() }) && !rest.inside() && !(recoverHealth && ports.threatened())) {
       const night = await nightHome(ctx, { clock: () => runtime.travel?.()?.travelClock?.(), rest })
       if (night) { judge(...says.night(runtime.travel?.()?.travelClock?.(), nightWay(night))); return night }
     }

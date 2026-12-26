@@ -121,10 +121,16 @@ async function buildGate (ctx, nether) {
   const origin = nether.site
   if (nether.missing && held(ctx, nether.missing.name) < nether.missing.count) { const got = await ctx.supplies.acquire(nether.missing.name, nether.missing.count); return pending(got.reason, got.result) }
   if (distance(ctx.getFeet(), origin) > 12) {
+    if (nether.missing?.name === obsidian) {
+      const back = await require('./nether/gate-return').returnGateLoad(ctx)
+      if (back) return back
+      if (!live(ctx) || ctx.cancelled?.()) return pending('ゲートへの帰路を確認し直します。')
+      ctx.activity?.('黒曜石を持ってゲート建築地点へ戻っています。')
+    }
     if (distance(ctx.getFeet(), origin) > 64) {
       const trip = await ctx.travelTo({ destination: { x: origin.x, ...(Number.isFinite(origin.y) ? { y: origin.y } : {}), z: origin.z } }, { aborted: ctx.aborted })
       if (trip?.ended === 'spent' && ctx.getFeet().y < 32 && typeof ctx.rise === 'function' && live(ctx)) await ctx.rise({ force: true })
-    } else await ctx.hands.approach(center(origin), 5)
+    } else await require('./nether/gate-return').reachFrame(ctx, origin)
     return pending('記録済みのゲート建築地点へ戻ります')
   }
   const plan = framePlan(origin)
