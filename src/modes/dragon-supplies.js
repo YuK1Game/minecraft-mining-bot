@@ -841,7 +841,13 @@ function createDragonSupplies (ctx) {
       // the house showed logs that no dig reached, so the five logs in the mine's room and the sticks in the old
       // mine's chest were never asked for, and the tunnel's pickaxes stood on 「stick 0/2 ← planks 0/2 ← log 0/1」
       // (live 2026-12-09 19:34-20:03 JST).
-      if (COMMON_SURFACE.has(name) && (inView(ctx, name).length === 0 || require('./gather-spent-place').knownSpent(ctx.shared, name, ctx.getFeet?.(), (ctx.now ?? Date.now)()))) {
+      // After an interrupted descent the exposed shaft wall is not a
+      // surface supply. Finish the selected chest trip before considering
+      // a climb to gather from a different source.
+      const trip = ctx.shared.mineFetch
+      const descending = canMineFetch && inMineNow && trip?.name === name && trip.isBranch &&
+        !trip.done && trip.mine?.plan?.id === branch?.plan?.id
+      if (COMMON_SURFACE.has(name) && (descending || inView(ctx, name).length === 0 || require('./gather-spent-place').knownSpent(ctx.shared, name, ctx.getFeet?.(), (ctx.now ?? Date.now)()))) {
         if (canMineFetch) {
           // Logs are brought up for the reserve in the one trip (wood-reserve.js `fetchTarget`).
           const wanted = name === 'log' ? require('./wood-reserve').fetchTarget(rows(), target, ctx.shared.playerHouse?.origin ?? null, ctx.shared.playerChestMemory?.seen) : target
