@@ -318,7 +318,7 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   // it, the hops kept to the highest ground and the trip ended there).
   // `avoid(cell)`: cells no hop ends in (the caller's own ground rule, e.g. the inside of the house for work that is
   // done outside it: house/house-outdoors.js). The target itself is the caller's choice.
-  async function approach (target, within = 12, { avoid = null } = {}) {
+  async function approach (target, within = 12, { avoid = null, onHop = null } = {}) {
     const away = at => Math.hypot(target.x - at.x, target.z - at.z, Number.isFinite(target.y) ? target.y - at.y : 0)
     for (let hop = 0; hop < 10 && !disposed(); hop++) {
       const at = getFeet()
@@ -335,7 +335,11 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
           if (y === null || avoid?.({ x, y, z }) === true) continue
           await walk({ x: x + 0.5, y, z: z + 0.5 })
           const after = getFeet()
-          if (after && away(after) < far - 2) { moved = true; break }
+          if (after && away(after) < far - 2) {
+            if (onHop && !disposed() && away(after) > within) await onHop()
+            moved = true
+            break
+          }
         }
         if (moved) break
       }

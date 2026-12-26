@@ -40,7 +40,7 @@ async function approachWaterguardHome (ctx, destination, { open = false } = {}) 
   }
   const access = accessOf(origin)
   if (!waterguardInside(origin, getFeet())) {
-    if (!near(layout.outer.outside, 6)) await hands.approach(layout.outer.outside, 2)
+    if (!near(layout.outer.outside, 6)) await hands.approach(layout.outer.outside, 2, ctx.lightOnWay ? { onHop: ctx.lightOnWay } : undefined)
     const reached = await toEntrance({ origin, getBlock, getFeet, hands, build, aborted: cancelled })
     if (!reached.ok || cancelled()) return false
   }

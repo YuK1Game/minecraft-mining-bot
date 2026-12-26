@@ -50,11 +50,38 @@ async function mineWithLobby (t, treeOffset) {
   return { w, z, treeX, fromEntrance }
 }
 
+test('the first descent to a new landing picks up its chest pair while already at home', async t => {
+  const w = createMineWorld(t)
+  const { createMineSupplies } = require('../src/modes/mining/mine-supplies')
+  const request = { resource: 'diamond', layer: 'lower', requester: 'early', targetHeld: 3 }
+  const plan = { ...w.plan, schedule: { lower: 'progressive_v1' } }
+  w.branch.plan = plan
+  w.branch.request = request
+  w.branch.shaft = { depth: plan.shaft.bottomY, landings: { upper: true } }
+  w.ctx.shared.playerHouse = { origin: { x: 2, y: 69, z: 5 } }
+  w.ctx.shared.expeditionStarterOnly = true
+  w.items.find(i => i.name === 'minecraft:chest').count = 0
+  const calls = []
+  const supplies = createMineSupplies(w.ctx, {
+    inventory: () => w.inv,
+    block: p => w.getBlock(p.x, p.y, p.z)
+  }, { takeHome: async target => { calls.push(target.chest); return { status: 'blocked', code: 'TEST_STOP' } } })
+  const run = () => supplies.ensure(plan, { layer: 'lower', request, shaftOnly: true })
+  await run()
+  assert.deepEqual(calls, [2])
+  w.ctx.getFeet = () => ({ x: 2.5, y: 60, z: 5.5 })
+  await run()
+  assert.deepEqual(calls, [2, 0], 'the optional pickup cannot pull the player out of the mine')
+})
+
 test('21:48 JST: beside the tree its supply trip reached, the next tick takes the log and does not walk to the entrance', async t => {
   const { w, z, treeX, fromEntrance } = await mineWithLobby(t, -24)
   w.setFeet({ x: treeX + 2.5, y: 70, z: z + 0.5 })
   const far = fromEntrance(), opened = w.opened.length
+  const activities = []
+  w.ctx.activity = text => activities.push(text)
   const out = await requestMine(w.ctx, REQUEST)
+  assert.ok(activities.some(a => /松明.*原木/.test(a)), activities.join('\n'))
   assert.equal(held(w, 'oak_log'), 1, JSON.stringify({ out, feet: w.feet() }))
   assert.match(out.reason, /log 1\/\d+/)
   assert.ok(fromEntrance() >= far - 3, `the Bot stays at the tree (${JSON.stringify(w.feet())})`)

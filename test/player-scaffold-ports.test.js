@@ -16,6 +16,17 @@ function scene ({ busy = 0, error = '前の操作の終了処理を待ってく�
   return { ports, feet, starts }
 }
 
+test('the lighting pass uses the intermediate stop of a long approach without adding a walk', async () => {
+  const baseline = scene(), lit = scene(), visits = []
+  const target = { x: 20.5, y: 64, z: 0.5 }
+  assert.equal(await baseline.ports.approach(target, 1), true)
+  assert.equal(await lit.ports.approach(target, 1, { onHop: () => visits.push(lit.feet.x) }), true)
+  assert.deepEqual(lit.starts, baseline.starts)
+  assert.deepEqual(visits, [10.5])
+  const blocked = scene({ busy: 20, error: 'No safe route found' })
+  await blocked.ports.approach(target, 1, { onHop: () => assert.fail('no progress') })
+})
+
 test('a side step requires both the received block and material consumption and never replaces a protected cell', async () => {
   for (const issue of ['ok', 'protected', 'unknown', 'notConsumed', 'noBlock', 'otherBlock']) {
     let time = 0, uses = 0, notes = 0

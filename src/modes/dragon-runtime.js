@@ -281,11 +281,15 @@ function createDragonRuntime (ports) {
       if (pocket) { judge('bed_pocket', 'ベッドの近くの閉じた空洞を松明で照らします', pocket.reason); return pocket }
     }
     // The surface round the house and the mine's entrance is lit until nothing there is dark (dragon-surface-light.js).
-    const passingHome = shared.expeditionStarterOnly && record.early?.reserveReady && !shared.playerTree && !shared.playerScaffoldDebt &&
+    const passingHome = shared.expeditionStarterOnly && record.early?.waterguard?.operational && !shared.playerTree && !shared.playerScaffoldDebt &&
       !record.recovery && !record.lootRecovery && (record.stage === 'early' || record.stage === 'nether')
     if (dim === 'overworld' && (record.stage === 'early' && !supplyActive || passingHome) && !inMine && !gateDig && !rest.inside() && !ports.threatened()) {
       const lighting = await require('./dragon-surface-light').lightSurface(ctx, record, { onRoute: !!(supplyActive || record.stage !== 'early') })
       if (lighting) { judge('surface_light', '地上を松明で湧き潰しします', lighting.reason); return lighting }
+      if (passingHome && !recoverHealth) ctx.lightOnWay = async () => {
+        if (ctx.cancelled() || ports.threatened() || shared.inventoryUncertain) return
+        await require('./dragon-surface-light').lightSurface(ctx, record, { onRoute: true })
+      }
     }
     const kit = !inMine && !ports.threatened() && starterKit(shared, record, runtime, ctx.getFeet?.())
     if (kit) {

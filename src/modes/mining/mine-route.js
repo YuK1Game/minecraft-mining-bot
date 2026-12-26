@@ -356,7 +356,10 @@ async function enterMine(ctx,branch){
     }
   }
   if (distance(ctx.getFeet()) > 12 && typeof ctx.hands?.approach === 'function') {
-    await ctx.hands.approach(to, 1)
+    const onHop = async () => {
+      if (live(ctx, before) && ctx.getFeet()?.y >= shaft.topY && !covered(ctx.getFeet())) await ctx.lightOnWay()
+    }
+    await ctx.hands.approach(to, 1, ctx.lightOnWay ? { onHop } : undefined)
     if (!live(ctx, before)) return stopped()
   }
   if (distance(ctx.getFeet()) <= 12) {

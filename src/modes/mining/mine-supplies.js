@@ -259,7 +259,11 @@ function createMineSupplies (ctx, actions, storage) {
     // Logs are fetched from the surface, so one trip brings a full refill's worth (eight charcoal and the planks to burn
     // them), not the torches short at this moment: each trip for a tree's 6 logs was 130 m home and back about every
     // 30 minutes while the corridor moved two steps in ten minutes (live 2026-11-29 16:41-17:12 JST).
-    const gather = () => acquire(missing, missing === 'log' ? Math.max(amountToSmelt, TRIP_LOGS) : Math.max(2, batches))
+    const gather = () => {
+      const target = missing === 'log' ? Math.max(amountToSmelt, TRIP_LOGS) : Math.max(2, batches)
+      ctx.activity?.(`坑道の松明用に${missing === 'log' ? '原木' : '板材'}を集めています（${have(missing)}/${target}）。`)
+      return acquire(missing, target)
+    }
     // Retrieve fuel already burning or output already ready from an accessible
     // furnace. Leave for ingredients before creating another one or walking
     // back to the same empty furnace from the gathering route.
@@ -290,6 +294,15 @@ function createMineSupplies (ctx, actions, storage) {
       refillCobblestone: branch.refillCobblestone === true, refillTorches: branch.refillTorches === true, built: builtWork(branch)
     })
     if (!needs) return wait('MINE_SUPPLY_LAYER_INVALID')
+    // A new landing along a completed shaft will need the first chest
+    // pair as soon as it opens. Check the home stock on this visit only.
+    // No extra craft or trip is required for shaft work.
+    const home = ctx.shared?.playerHouse?.origin, feet = ctx.getFeet?.()
+    const firstPair = shaftOnly && ctx.shared?.expeditionStarterOnly && home && feet &&
+      require('./mine-commissioning').firstDiamondTrip(plan, id, request) &&
+      branch.shaft?.depth <= plan.layers.find(row => row.id === id)?.y && !branch.shaft?.landings?.[id] &&
+      Math.abs(feet.y - home.y) <= 8 && Math.hypot(feet.x - home.x, feet.z - home.z) <= 24 && !insideMine(ctx, branch)
+      ? Math.min(2, needs.chest) : 0
     if (shaftOnly) needs.chest = 0
     const first = shaftOnly && ctx.shared?.expeditionStarterOnly === true && ctx.memory.stage === 'early' &&
       firstShaftNeeds(branch, id, actions.block)
@@ -321,7 +334,7 @@ function createMineSupplies (ctx, actions, storage) {
     }
     // Chests too: sixteen made for the lower room were stored at home by the return, and the room asked 32 planks
     // again, a wood search with the trees around cut out (live 2026-11-29 07:43-07:52 JST, 「planks 3/32 ← log 0/1」).
-    const fromHome = await storage.takeHome?.({ ladder: needs.ladder, cobblestone_slab: needs.cobblestone_slab, stick: 7 * ladderBatches(needs.ladder, have('ladder')), chest: needs.chest })
+    const fromHome = await storage.takeHome?.({ ladder: needs.ladder, cobblestone_slab: needs.cobblestone_slab, stick: 7 * ladderBatches(needs.ladder, have('ladder')), chest: Math.max(needs.chest, firstPair) })
     if (fromHome) return (fromHome.progress?.confirmedTransferred ?? 0) > 0 && fromHome.status === 'completed'
       ? wait('MINE_HOME_SUPPLIES_RECEIVED') : fromHome
     // A refill up to 32 is not a reason to leave for wood while eight or more torches are carried and no wood is: the
