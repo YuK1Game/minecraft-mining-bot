@@ -40,6 +40,26 @@ test('a room that repeatedly cannot be reached is skipped without marking its co
   assert.ok(available())
 })
 
+test('a reserve iron trip brings recorded fuel wood up the existing ladder after collecting all the ore', async t => {
+  const w = createMineWorld(t)
+  const { returnFuel } = require('../src/modes/mining/mine-return-fuel')
+  for (let i = 0; i < 32 && !w.branch.lobbyReady?.upper; i++) await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 12 })
+  assert.ok(w.branch.lobbyReady.upper)
+  const pair = w.plan.storage[0].pairs[0], p = pair.positions[0]
+  const slot = { slot: 0, name: 'minecraft:oak_log', count: 6, known: true }
+  w.boxes.get(pair.id)[0] = { ...slot }
+  w.ctx.shared.playerChestMemory.seen.set([p.x, p.y, p.z].join(), [slot])
+  w.branch.request.requester = 'home_reserve'
+  w.ctx.memory.early.reserveIron = { target: 12, rawTarget: 12 }
+  assert.equal(await returnFuel(w.ctx), null)
+  w.give('raw_iron', 12)
+  const out = await returnFuel(w.ctx)
+  assert.match(out?.reason ?? '', /原木.*6個/)
+  assert.equal(w.boxes.get(pair.id)[0].count, 0)
+  assert.equal(w.items.find(row => row.name === 'minecraft:oak_log')?.count, 6)
+  assert.equal(await returnFuel(w.ctx), null)
+})
+
 for (const layer of ['upper', 'lower', 'direct']) test(`a rejoined player hanging beside a slab takes the ladder to ${layer} before walking`, async t => {
   const w = createMineWorld(t)
   for (const name of ['upper', 'lower']) assert.equal((await ensureShaft(w.ctx, w.branch, name)).code, 'MINE_SHAFT_READY')
