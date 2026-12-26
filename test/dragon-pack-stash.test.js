@@ -34,6 +34,13 @@ test('activeSupplyKeep protects arrow ingredients, gravel for flint, and active 
   assert.ok(keep.crafting_table >= 1)
 })
 
+test('the empty bucket for cooling lava stays with the first gate kit until it carries water', () => {
+  const ctx = { shared: {}, memory: { stage: 'early', early: { reserveReady: true } }, runtime: { armor: () => ({ known: true, worn: [] }) } }
+  const banked = (...extra) => stashableStacks(ctx, makeInventory([['bucket', 1], ...extra]), { goalKey: 'early.nether_kit' }).some(i => i.name === 'minecraft:bucket')
+  assert.equal(banked(), false)
+  assert.equal(banked(['water_bucket', 1]), true)
+})
+
 test('stashableStacks keeps nether kit and arrow materials while banking unneeded useful stacks', () => {
   const now = 100000
   const inv = makeInventory([
@@ -100,6 +107,20 @@ test('stashableStacks keeps nether kit and arrow materials while banking unneede
     assert.equal(names.has(banked), true, `${banked} should be stashed into chest`)
   }
   assert.ok(stashed.length >= 14, `expected at least 14 whole stacks to free, got ${stashed.length}`)
+})
+
+test('a crowded underground obsidian trip defers the home sort to the local pack handler', async () => {
+  const inventory = makeInventory(Array.from({ length: 35 }, () => ['cobbled_deepslate', 64]))
+  const ctx = {
+    getFeet: () => ({ x: 21.5, y: -55, z: -100.5 }),
+    getBlock: () => ({ known: true, name: 'minecraft:deepslate', boundingBox: 'block' }),
+    runtime: { inventory: () => inventory, raw: () => ({ dimension: 'overworld' }) },
+    memory: { stage: 'early', early: { reserveReady: true } },
+    shared: { playerHouse: { origin: { x: 14, y: 95, z: -20 } }, dragonStashPending: true, activeSupply: { name: 'obsidian', target: 10 } },
+    minePorts: { storage: { depositHome: async () => assert.fail('do not climb to the surface for rubble') } }
+  }
+  assert.equal(await stashPackRoom(ctx, { goalKey: 'early.nether_kit' }), null)
+  assert.equal(ctx.shared.dragonStashPending, undefined)
 })
 
 test('stashPackRoom banks unneeded items into home chests at 35/36 slots', async () => {

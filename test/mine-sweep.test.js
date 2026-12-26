@@ -35,6 +35,24 @@ test('an exposed gold ore by a finished corridor is taken, stored, and the Bot c
   assert.equal(await sweepMine(w.ctx),null,'done until a new ore is seen')
 })
 
+test('an exposed ore on the obsidian trip is stored without climbing out of the mine', async t => {
+  const w = createMineWorld(t)
+  await upper(w)
+  w.ctx.memory.stage = 'early'
+  w.ctx.memory.early.reserveReady = true
+  w.ctx.shared.activeSupply = { name: 'obsidian', target: 10, at: w.ctx.now() }
+  w.give('water_bucket')
+  w.put({ x: 9, y: 66, z: 7 }, 'gold_ore')
+  let out
+  for (let i = 0; i < 24; i++) {
+    out = await sweepMine(w.ctx)
+    if (out?.result?.code === 'MINE_SWEEP_DONE' || !out) break
+  }
+  assert.equal(out?.result?.code, 'MINE_SWEEP_DONE')
+  assert.equal(held(w, 'raw_gold'), 0)
+  assert.equal(require('../src/modes/mining/mine-location').insideMine(w.ctx, w.branch), true)
+})
+
 test('an ore seen at the last sweep does not pull the Bot down again, nor while another order is open',t=>{
   const w=createMineWorld(t)
   w.branch.request={resource:'raw_iron',targetHeld:1,layer:'upper',delivered:true}

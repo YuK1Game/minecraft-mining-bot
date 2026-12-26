@@ -37,12 +37,38 @@ const AGAIN_MS = 1500, IDLE_MS = 60000, NO_TORCH_MS = 60000, RETRY_MS = 30 * 600
 const key = at => `${at.x},${at.y},${at.z}`
 const count = (inventory, name) => (inventory?.items ?? []).filter(item => item?.name === name && item.count > 0).reduce((sum, item) => sum + item.count, 0)
 
+// On the expedition-only route the rest of the future warehouse is open
+// ground. Protect the rotated starter and its exterior step, not an empty
+// expansion site. An upgrade in progress retains its full reservation.
+function starterPlot (shared, record) {
+  const origin = shared?.playerHouse?.origin, state = record?.early?.waterguard
+  const { starterRoute, starterHome } = require('./house/expedition-home')
+  if (!starterRoute(shared?.expeditionStarterOnly, state) || !starterHome(state)) return null
+  const starter = require('./house/waterguard-starter-blueprint')
+  if (!starter.isStarter(origin)) return null
+  const points = starter.plan(origin).cells.map(c => c.position)
+  const xs = points.map(p => p.x), zs = points.map(p => p.z)
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) }
+}
+
+function pathToMine (shared, record, plot) {
+  const door = require('./house/waterguard-starter-access').layout(shared.playerHouse.origin).outer.outside
+  const end = record?.early?.mine?.branch?.plan?.shaft?.approach ?? door
+  const dx = end.x - door.x, dz = end.z - door.z, lengthSq = dx * dx + dz * dz
+  return p => {
+    const x = p.x + 0.5 - door.x, z = p.z + 0.5 - door.z
+    const t = lengthSq ? Math.max(0, Math.min(1, (x * dx + z * dz) / lengthSq)) : 0
+    return Math.hypot(x - dx * t, z - dz * t) <= 5 ||
+      (p.x >= plot.minX - 4 && p.x <= plot.maxX + 4 && p.z >= plot.minZ - 4 && p.z <= plot.maxZ + 4)
+  }
+}
+
 // The places kept lit, each with the cells left alone round it.
 function anchors (shared, record) {
   const out = [], origin = shared?.playerHouse?.origin
   if (origin && [origin.x, origin.y, origin.z].every(Number.isFinite)) {
     const site = require('./house/waterguard-site')
-    const b = site.tagged(origin) ? site.siteBounds(origin) : { minX: origin.x - 2, maxX: origin.x + 8, minZ: origin.z - 2, maxZ: origin.z + 11 }
+    const b = starterPlot(shared, record) ?? (site.tagged(origin) ? site.siteBounds(origin) : { minX: origin.x - 2, maxX: origin.x + 8, minZ: origin.z - 2, maxZ: origin.z + 11 })
     out.push({ id: 'house', x: (b.minX + b.maxX) / 2, y: origin.y, z: (b.minZ + b.maxZ) / 2, skip: cell => cell.x >= b.minX - 1 && cell.x <= b.maxX + 1 && cell.z >= b.minZ - 1 && cell.z <= b.maxZ + 1 })
   }
   const plan = record?.early?.mine?.branch?.plan, top = plan?.shaft?.topLanding ?? plan?.shaft?.approach
@@ -68,7 +94,7 @@ async function patrol (ctx, state, near, feet, now, rest) {
   return ctx.cancelled() ? null : { phase: 'working', reason: '湧き潰しの残りを確かめるため、拠点のまわりを見て回ります。' }
 }
 
-async function lightSurface (ctx, record = ctx.memory, { now = Date.now } = {}) {
+async function lightSurface (ctx, record = ctx.memory, { now = Date.now, onRoute = false } = {}) {
   const shared = ctx.shared, state = shared.playerSurfaceLight ??= { nextAt: 0, rested: new Map(), placed: 0, misses: 0, survey: null }
   if (now() < state.nextAt || ctx.runtime.raw?.()?.dimension !== 'overworld') return null
   state.nextAt = now() + AGAIN_MS
@@ -88,8 +114,12 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now } = {}) 
   // from the route. A patrol here led from Y95 to Y71 during tree felling
   // and used up the torches the next descent was waiting for.
   const order = record?.early?.mine?.branch?.request
-  const passing = dry && order?.resource && order.delivered !== true
-  if (passing && count(inventory, TORCH) <= MINE_RESERVE) return null
+  const supply = dry && order?.resource && order.delivered !== true
+  const plot = starterPlot(shared, record)
+  if (onRoute && !plot) return null
+  const passing = onRoute || supply || !!plot && record.early?.reserveReady === true
+  if (supply && count(inventory, TORCH) <= MINE_RESERVE) return null
+  if (onRoute && count(inventory, TORCH) <= KEEP_TORCHES) return null
   const kept = KEEP_TORCHES + (!dry && bundlePending(record) ? BUNDLE_TORCHES : 0)
   if (count(inventory, TORCH) <= kept) {
     const plan = planTorchRestock(inventory, { target: kept + 4, keepCoal: 0, keepSticks: KEEP_STICKS })
@@ -115,7 +145,8 @@ async function lightSurface (ctx, record = ctx.memory, { now = Date.now } = {}) 
   const walkable = reach?.size > 0 ? cell => reach.has(cellKey(cell.x, cell.y, cell.z)) : () => true
   const at = ctx.getFeet() ?? feet
   const usable = cell => (state.rested.get(key(cell)) ?? 0) > now() || !walkable(cell) || cell.x === Math.floor(at.x) && cell.z === Math.floor(at.z)
-  const spot = passing ? chooseTorchCell(survey.dark, at, { walk: REACH, rested: usable })
+  const route = plot && passing ? survey.dark.filter(pathToMine(shared, record, plot)) : survey.dark
+  const spot = passing ? chooseTorchCell(route, at, { walk: REACH, rested: usable })
     : chooseTorchCell(survey.dark, at, { walk: WALK_M, rested: usable }) ?? chooseTorchCell(survey.dark, at, { walk: FAR_WALK_M, rested: cell => (state.rested.get(key(cell)) ?? 0) > now() })
   if (!spot) return passing ? rest(5000) : patrol(ctx, state, near, at, now, rest)
 

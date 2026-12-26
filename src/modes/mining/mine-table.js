@@ -54,7 +54,7 @@ const woodOf = items => count(items, 'planks') + 4 * count(items, 'log')
 // The corridor's air over the feet: the cell above a bottom slab the feet stand on, the feet's own cell on a full floor.
 const levelOf = feet => Math.floor(feet.y + 0.55)
 
-function createMineTable (ctx, actions = null) {
+function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
   const block = (x, y, z) => (typeof ctx.getBlock === 'function' ? ctx.getBlock(x, y, z) : actions?.block?.({ x, y, z })) ?? null
   // The expedition's shared state; a context without one keeps its notes here (nothing is added to the context).
   const local = {}
@@ -158,8 +158,9 @@ function createMineTable (ctx, actions = null) {
   // Whether a craft whose parts take `wood` planks would be made here: inside the mine, not resting, and a table carried,
   // standing near, or made of the wood beyond those planks.
   function ready (branch = branchOf(), { wood = 0 } = {}) {
-    if (resting() || !branch?.plan || !insideMine(ctx, branch)) return false
+    if (resting() || !branch?.plan || !localOnly && !insideMine(ctx, branch)) return false
     const bag = items()
+    if (localOnly) return !!bag && (count(bag, TABLE) > 0 || !!near())
     return !!bag && (count(bag, TABLE) > 0 || !!near() || woodOf(bag) - wood >= 4)
   }
 
@@ -201,7 +202,7 @@ function createMineTable (ctx, actions = null) {
     if (standing) return { cell: standing, placed: false }
     const hands = ports()
     let cells = spots(branch.plan).slice(0, 3)
-    if (!cells.length) for (const to of wallStands(branch)) {
+    if (!cells.length && !localOnly) for (const to of wallStands(branch)) {
       const moved = await actions.walk(to)
       if (stopped() || moved?.status === 'interrupted') return null
       if (!confirmed(moved)) continue

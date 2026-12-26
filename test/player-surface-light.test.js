@@ -144,6 +144,45 @@ test('the surface round the house is lit one torch a step until no cell within r
   assert.match(ctx.logs[0], /地上の湧き潰しの松明を置きました/)
 })
 
+test('the finished starter lights the gap between the wooden door and the mine during a supply trip', async () => {
+  const origin = { x: 14, y: 64, z: -20, blueprint: 'waterguard-storage-rooftop', rotation: 0, constructionStage: 'starter' }
+  const ctx = bot({ house: origin, feet: { x: 24.5, y: 65, z: -19.5 }, torches: 5 })
+  ctx.shared.expeditionStarterOnly = true
+  ctx.shared.activeSupply = { name: 'obsidian', target: 10 }
+  const guard = { origin, adopted: true, operational: true, starter: { ready: true } }
+  ctx.memory = { early: { waterguard: guard, mine: { branch: { plan: { shaft: {
+    approach: { x: 20.5, y: 65, z: -29.5 }, topLanding: { x: 21.5, y: 65, z: -31.5 }, columns: [], bottomY: -55, topY: 65
+  } } } } } }
+  const house = () => require('../src/modes/dragon-surface-light').anchors(ctx.shared, ctx.memory)[0]
+  assert.equal(house().skip({ x: 26, z: -11 }), true, 'keep the door clear')
+  assert.equal(house().skip({ x: 24, z: -20 }), false, 'the old expansion boundary is open ground')
+  ctx.hands.approach = async () => assert.fail('no detour on a supply trip')
+  await lightSurface(ctx, ctx.memory, { now: () => 100000, onRoute: true })
+  assert.equal(ctx.inventory.items[0].count, 4)
+  const [x, , z] = Object.keys(ctx.placed)[0].split(',').map(Number)
+  assert.ok(Math.hypot(x - 24, z + 20) <= 3.5)
+  assert.equal(await lightSurface(ctx, ctx.memory, { now: () => 106000, onRoute: true }), null)
+  assert.equal(ctx.inventory.items[0].count, 4)
+  guard.starter.upgrade = { started: true }
+  assert.equal(house().skip({ x: 24, z: -20 }), true, 'the expansion keeps its whole site')
+})
+
+test('surface lighting requires the received torch and a known inventory decrease', async () => {
+  const { createTorchPorts } = require('../src/modes/player-torch-ports')
+  for (const receipt of ['blockOnly', 'inventoryOnly', 'uncertain', 'both']) {
+    let now = 0
+    const ctx = bot({ torches: 5 })
+    const pos = { x: 11, y: 65, z: 0 }
+    ctx.operations.interactions.placeBlock = async () => {
+      if (receipt !== 'inventoryOnly') ctx.placed['11,65,0'] = 'minecraft:torch'
+      if (receipt !== 'blockOnly') ctx.inventory.items[0].count--
+      if (receipt === 'uncertain') ctx.inventory.uncertain = true
+    }
+    const ports = createTorchPorts({ ...ctx, getInventory: () => ctx.inventory, now: () => now, sleep: async ms => { now += ms } })
+    assert.equal(await ports.place(pos), receipt === 'both', receipt)
+  }
+})
+
 test('an open starter mine order lights the passing route without spending its refill or leaving to patrol', async () => {
   const request = { early: { mine: { branch: { request: { resource: 'raw_iron', targetHeld: 25 } } } } }
   const ctx = bot({ torches: 16 })

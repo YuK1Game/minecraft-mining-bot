@@ -205,6 +205,10 @@ function stashableStacks (ctx, inventory, { goalKey = null } = {}) {
   const rows = mainRows(inventory)
   if (!rows) return null
   const keep = stageKeep(ctx, goalKey)
+  // The first obsidian trip fills the carried bucket before going down to
+  // lava. Keep that vessel through the last pack sort at the starter.
+  if ((goalKey === 'early.nether_kit' || ctx.memory?.stage === 'nether' && !ctx.memory.nether?.gate) &&
+      !rows.some(item => matches('water_bucket', item))) keep.bucket = Math.max(keep.bucket ?? 0, 1)
   const worn = ctx?.runtime?.armor?.()
   const wornItems = worn?.known === true ? [...(worn.worn ?? []), ...(worn.offhand?.name ? [worn.offhand] : [])].filter(i => i?.name) : []
   const protectedSlots = new Set()
@@ -321,6 +325,13 @@ async function stashPackRoom (ctx, { goalKey = null, inMine = false } = {}) {
   const inv = shared.inventoryUncertain ? null : ctx.runtime?.inventory?.()
   const used = occupied(inv)
   if (used == null) return null
+  // A route cut from a mine to a lava pool is outside its room graph.
+  // Let the local pack handler remove surplus rubble instead of trying
+  // to pillar up to the house from deep underground.
+  if (!inMine && require('./nether/gate-excavation').undergroundGate(ctx)) {
+    clearPending(shared)
+    return null
+  }
 
   if (shared.dragonStashPending === true) {
     if (used <= TARGET_USED) {

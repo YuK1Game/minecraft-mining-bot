@@ -115,7 +115,12 @@ function createDragonRuntime (ports) {
     // From dusk the overworld part before the Nether goes home to its bed when
     // on the surface (not safely working underground in the branch mine) (dragon-night.js).
     const inMine = dim === 'overworld' && require('./mining/mine-location').insideAnyMine(ctx, record)
-    if (dim === 'overworld' && record.stage === 'early' && !inMine && !recoveryHoldsNight(record, { shared, feet: ctx.getFeet?.(), clock: runtime.travel?.()?.travelClock?.(), now: now() }) && !rest.inside() && !(recoverHealth && ports.threatened())) {
+    const gateDig = dim === 'overworld' && require('./nether/gate-excavation').undergroundGate(ctx)
+    if (gateDig && rest.sleeping() && rest.under()) {
+      const back = await require('./nether/gate-excavation').leaveTunnelPit(ctx)
+      if (back) return back
+    }
+    if (dim === 'overworld' && record.stage === 'early' && !inMine && !gateDig && !recoveryHoldsNight(record, { shared, feet: ctx.getFeet?.(), clock: runtime.travel?.()?.travelClock?.(), now: now() }) && !rest.inside() && !(recoverHealth && ports.threatened())) {
       const night = await nightHome(ctx, { clock: () => runtime.travel?.()?.travelClock?.(), rest })
       if (night) { judge(...says.night(runtime.travel?.()?.travelClock?.(), nightWay(night))); return night }
     }
@@ -276,8 +281,10 @@ function createDragonRuntime (ports) {
       if (pocket) { judge('bed_pocket', 'ベッドの近くの閉じた空洞を松明で照らします', pocket.reason); return pocket }
     }
     // The surface round the house and the mine's entrance is lit until nothing there is dark (dragon-surface-light.js).
-    if (dim === 'overworld' && record.stage === 'early' && !inMine && !supplyActive && !rest.inside() && !ports.threatened()) {
-      const lighting = await require('./dragon-surface-light').lightSurface(ctx, record)
+    const passingHome = shared.expeditionStarterOnly && record.early?.reserveReady && !shared.playerTree && !shared.playerScaffoldDebt &&
+      !record.recovery && !record.lootRecovery && (record.stage === 'early' || record.stage === 'nether')
+    if (dim === 'overworld' && (record.stage === 'early' && !supplyActive || passingHome) && !inMine && !gateDig && !rest.inside() && !ports.threatened()) {
+      const lighting = await require('./dragon-surface-light').lightSurface(ctx, record, { onRoute: !!(supplyActive || record.stage !== 'early') })
       if (lighting) { judge('surface_light', '地上を松明で湧き潰しします', lighting.reason); return lighting }
     }
     const kit = !inMine && !ports.threatened() && starterKit(shared, record, runtime, ctx.getFeet?.())

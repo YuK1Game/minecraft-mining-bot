@@ -425,7 +425,7 @@ function createDragonSupplies (ctx) {
       leave?.()
     }
   }
-  async function gain (requested, target = 1, { atHome = false, fieldCook = false, forageHere = false } = {}) {
+  async function gain (requested, target = 1, { atHome = false, fieldCook = false, forageHere = false, spareBucket = false } = {}) {
     const name = bare(requested)
     if (cancelled() || !getInventory() || !Number.isSafeInteger(target) || target < 1) return pending('資材を準備するため、現在の所持品を再確認します。')
     // Unarmed, the begun mine section waits: going back down to finish it is how the sword was never made (live
@@ -478,6 +478,17 @@ function createDragonSupplies (ctx) {
     }
     // What a recorded chest holds is taken before it is made (owner 2026-12-02, dragon-stored-items.js).
     const inMineNow = mining.enabled(ctx) && insideMine(ctx, branch)
+    if (name === 'stone_pickaxe' && activeAcquire.has('obsidian') && branch?.plan && ctx.minePorts &&
+        runtime.raw()?.dimension === 'overworld' && ctx.getFeet()?.y < (ctx.shared.playerHouse?.origin?.y ?? 32) - 24 &&
+        held('crafting_table') && held('stick') >= 2 && held('cobblestone') >= 3) {
+      const table = require('./mining/mine-table').createMineTable(ctx, ctx.minePorts, { localOnly: true })
+      const work = await table.set(branch)
+      if (work?.cell && !cancelled()) {
+        await house.craft(full(name), 1, work.cell)
+        if (work.placed && !cancelled()) await table.back()
+      }
+      return getInventory() && held(name) >= target ? done('坑内で石のツルハシを作りました。') : pending('坑内で持参した作業台とツルハシの材料を確認します。')
+    }
     const takeStored = require('./dragon-stored-items').takeStored
     // A field kitchen's choice covers its workbench too, not just the final furnace.
     if (fieldCook && (cancelled() || !getInventory())) return pending('食料の所持数を確認します。')
@@ -499,6 +510,12 @@ function createDragonSupplies (ctx) {
       if (next) { localKit = true; alreadyHere = () => ready(next) ? next : null }
     }
     if (forageHere && name === 'food' && !inMineNow) return provisionFood(ctx, target)
+    if (spareBucket && name === 'bucket') {
+      const at = ctx.memory.early.reserveAt
+      if (!await require('./dragon-early-home').approachHome(ctx, at, { open: true }) || cancelled()) return pending('黒曜石を作るためのバケツを拠点へ取りに戻ります。')
+      await box.withdraw(at, slots => slots.length === 54 && count(name, slots) > 1 ? select(slots, name, 1, true) : [], { aborted: cancelled })
+      return pending('予備を1個残し、持ち出すバケツの受信を確認します。')
+    }
     const roadMeal = name === 'food' && require('./stronghold/road-meal').onRoad(ctx, target)
     const nearOnly = fieldCook ? localKit : roadMeal || require('./craft-at-hand').madeFromBag(name, target - held(name), held, { away: runtime.raw()?.dimension === 'overworld' && require('./field-kitchen').away(ctx.getFeet?.(), ctx.shared.playerHouse?.origin) })
     // Wool is kept by colour: the colour one chest can give is asked for (wool-stock.js).
@@ -1165,9 +1182,16 @@ function createDragonSupplies (ctx) {
       const equipped = tiered ? countOrBetter(name, worn()) : count(name, worn()), carried = tiered ? countOrBetter(name, rows()) : held(name)
       if (equipped + carried >= need || noBoots && name === 'golden_boots') continue
       if (kind === 'nether' && name === 'bow') {
+        const gate = require('./nether/gate-supply').gateSupply(ctx, held, stored)
+        // A bow timeout must not turn an obsidian descent around halfway
+        // or interrupt the recovery of water placed over a lava source.
+        if (gate?.[0] === 'obsidian') return { ...await acquire(...gate), done: false }
         const meals = Math.ceil(nether.find(([key]) => key === 'food')[1] / 2)
         if (require('./nether/nether-food').foodOnBowSearch(ctx, held, meals)) {
           return { ...await acquire('food', meals, { forageHere: true }), done: false }
+        }
+        if (gate && !toppingStalled('optional:bow', equipped + carried)) {
+          return { ...await acquire(gate[0], gate[1], { spareBucket: gate[0] === 'bucket' }), done: false }
         }
       }
       // Below the line the kit sends the Bot in at (a margin over the hunt's turn-back line), no rule below lets the food go

@@ -187,8 +187,14 @@ async function finish (ctx, branch) {
     if (!live(ctx, before)) return pending('回収した鉱石を採掘場のチェストへ預けます。', stored)
     await require('./mine-trip-stock').tripStock(ctx, branch, request.layer)
     if (!live(ctx, before)) return pending('チェストと持ち物の受信を確認します。', stored)
-    const left = await leaveMine(ctx, branch)
-    if (!received(left)) return pending('採掘場から地上へ戻ります。', left)
+    const supply = ctx.shared?.activeSupply
+    const cooling = ctx.memory.stage === 'early' && ctx.memory.early.reserveReady && !ctx.memory.early.outfitted &&
+      count(ctx, 'water_bucket') > 0 && (supply?.name === 'obsidian' && count(ctx, 'obsidian') < supply.target ||
+        ctx.shared?.mineDescent?.since && !count(ctx, 'obsidian'))
+    if (!cooling) {
+      const left = await leaveMine(ctx, branch)
+      if (!received(left)) return pending('採掘場から地上へ戻ります。', left)
+    }
   }
   branch.sweepLeft = exposedValuables(ctx, branch).map(oreKey); branch.sweepRev = SWEEP_REV
   request.delivered = true

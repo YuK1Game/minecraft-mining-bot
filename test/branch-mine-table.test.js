@@ -90,6 +90,24 @@ async function inMain (t) {
   return { w, count, set, placed, crafted, recovered }
 }
 
+test('a lava search beside the planned mine can use the carried table without a climb to storage', async t => {
+  const { w, set, count } = await inMain(t)
+  const at = { x: 6.5, y: 53, z: 2.5 }
+  for (const y of [53, 54]) w.put({ x: 6, y, z: 2 }, 'air')
+  w.setFeet(at)
+  assert.equal(insideMine(w.ctx, w.branch), false)
+  set('crafting_table', 1)
+  set('stone_pickaxe', 0)
+  set('cobblestone', 12)
+  set('stick', 6)
+  const table = createMineTable(w.ctx, w.ctx.minePorts, { localOnly: true })
+  assert.equal(table.ready(w.branch), true)
+  const work = await table.set(w.branch)
+  assert.ok(work?.cell)
+  assert.equal(count('crafting_table'), 0)
+  assert.ok(insideMine(w.ctx, w.branch) === false)
+})
+
 test('a finished diamond order can use spare wood at night after its carried workbench was lost', async t => {
   const { w, count, set, placed } = await inMain(t)
   const night = require('../src/modes/mining/mine-night')

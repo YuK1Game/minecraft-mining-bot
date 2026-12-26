@@ -27,6 +27,7 @@ function createTorchPorts ({ operations, getBlock, getInventory, disposed = () =
     return until(() => count(output) > before, 3000)
   }
   async function place (cell) {
+    const before = count(TORCH)
     const held = () => (getInventory()?.items ?? []).filter(item => item?.name === TORCH && item.count > 0)
     let item = held().find(stack => stack.slot <= 8)
     try {
@@ -34,7 +35,11 @@ function createTorchPorts ({ operations, getBlock, getInventory, disposed = () =
       if (!item) return false
       await patient(() => operations.interactions.placeBlock({ position: cell, slot: item.slot, face: 1 }))
     } catch { return false }
-    return until(() => { const found = getBlock(cell.x, cell.y, cell.z); return found?.known === true && found.name === TORCH }, 5000)
+    return until(() => {
+      const found = getBlock(cell.x, cell.y, cell.z), inventory = getInventory()
+      return !disposed() && found?.known === true && found.name === TORCH &&
+        inventory?.known === true && !inventory.uncertain && count(TORCH) === before - 1
+    }, 5000)
   }
   return { craft, place }
 }

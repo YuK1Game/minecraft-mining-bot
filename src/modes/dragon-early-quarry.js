@@ -118,7 +118,7 @@ async function approachOre (ctx, ore) {
   return false
 }
 
-async function searchMine (ctx, name) {
+async function searchMine (ctx, name, { toward = null } = {}) {
   const targetY = DEPTH[name]
   if (targetY == null || ctx.runtime.raw().dimension !== 'overworld') return false
   const state = ctx.memory.early.mine ??= {}
@@ -130,7 +130,16 @@ async function searchMine (ctx, name) {
     if (ctx.cancelled()) return true
     if (await ctx.hands.walk({ x: at.x + 0.5, y: at.y, z: at.z + 0.5 })) return true
   }
-  const index = state.direction ?? 0
+  // At depth an overland leg first digs all the way back to the sky.
+  // Use the recorded pool only as a bearing. Each stair still requires
+  // a route through received dry terrain and the normal dig receipts.
+  const directed = toward && name === 'obsidian' && from.y < 0 && toward.y < 0
+  let index = state.direction ?? 0
+  if (directed) {
+    const dx = toward.x - from.x, dz = toward.z - from.z
+    const heading = Math.abs(dx) > Math.abs(dz) ? (dx >= 0 ? 0 : 2) : (dz >= 0 ? 1 : 3)
+    index = (heading + (state.stuck?.key?.startsWith(`${from.x},${from.y},${from.z},`) ? state.stuck.count : 0)) % 4
+  }
   const [dx, dz] = DIRECTIONS[index % 4]
   const house = ctx.shared.playerHouse?.origin
   // Leave the blueprint and its foundations before cutting a branch or stairs.

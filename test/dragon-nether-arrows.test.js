@@ -48,6 +48,39 @@ test('collect nearby meals on the nether bow search without starting a second tr
   assert.equal(foodOnBowSearch(ctx, name => name === 'raw_food' ? 4 : held(name), 16), true, 'finish the other stacks at the furnace')
 })
 
+test('a stocked starter prepares the first gate instead of wandering for unavailable string', async () => {
+  const pos = { x: 1, y: 64, z: 1 }
+  const chest = Array.from({ length: 54 }, (_, slot) => ({ known: true, slot, name: slot ? null : full('bucket'), count: slot ? 0 : 2 }))
+  const { items, ctx, needs } = supplies([['diamond_pickaxe', 1]])
+  items.find(i => i.name === full('bow')).count = 0
+  ctx.memory.stage = 'early'
+  ctx.shared.playerHouse = { origin: { x: 0, y: 64, z: 0 } }
+  Object.assign(ctx.memory.early, { reserveReady: true, reserveAt: pos })
+  ctx.shared.playerChestMemory.seen.set('1,64,1', chest)
+  ctx.operations.perception = { entities: () => [] }
+  ctx.cancelled = () => needs.length > 0
+  const pending = await createDragonSupplies(ctx).prepare('nether')
+  assert.equal(pending.done, false)
+  ctx.cancelled = () => false
+  assert.equal(needs[0]?.[0], 'bucket')
+  assert.equal(ctx.shared.netherKitCommit, undefined)
+  const { gateSupply } = require('../src/modes/nether/gate-supply')
+  const next = (bag = {}) => gateSupply(ctx, name => bag[name] ?? 0, name => bag[name] ?? 0)
+  const gear = { food: 18, diamond_pickaxe: 1, flint_and_steel: 1 }
+  assert.deepEqual(next(gear), ['bucket', 1])
+  chest[0].count = 1
+  assert.equal(next(gear), null, 'the only spare stays in the chest')
+  assert.deepEqual(next({ ...gear, bucket: 1 }), ['water_bucket', 1])
+  assert.deepEqual(next({ ...gear, water_bucket: 1 }), ['obsidian', 10])
+  assert.equal(next({ ...gear, obsidian: 10 }), null)
+  assert.equal(next({ ...gear, water_bucket: 1, string: 3 }), null)
+  assert.equal(next({ ...gear, water_bucket: 1, food: 7 }), null)
+  ctx.operations.perception.entities = () => [{ entityType: full('spider'), runtimeId: 7, position: pos }]
+  assert.equal(next({ ...gear, water_bucket: 1 }), null)
+  ctx.memory.early.mine = { pond: { attempt: { filled: 1, empty: 0 }, placed: true } }
+  assert.deepEqual(next({ ...gear, food: 15, bucket: 1 }), ['obsidian', 10], 'recover the water before pursuing a spider')
+})
+
 test('with a feather but no flint or gravel anywhere, the nether kit does not wait for arrows', async () => {
   const { s, lines } = supplies()
   const out = await s.prepare('nether')

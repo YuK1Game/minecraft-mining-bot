@@ -606,6 +606,7 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
       const far = !found.length && feet && seen
         .filter(p => Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) > 24 && !underWater(p) && !lavaAvoided(p))
         .sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z))[0]
+      if (far && feet.y < 0 && far.y < 0 && await searchMine(ctx, name, { toward: far })) return
       if (far && typeof ctx.travelTo === 'function') {
         const key = `${far.x},${far.y},${far.z}`
         const tries = ctx.memory.early.lavaTrips ??= {}
