@@ -319,6 +319,13 @@ function createMineSupplies (ctx, actions, storage) {
     const first = shaftOnly && ctx.shared?.expeditionStarterOnly === true && ctx.memory.stage === 'early' &&
       firstShaftNeeds(branch, id, actions.block)
     if (first) Object.assign(needs, first)
+    // Apply the route budget before the room lookup as well as the
+    // surface furnace. A supply chest can be 80 m behind the face.
+    if (!shaftOnly && have('torch') < 8 && insideMine(ctx, branch) &&
+        require('./mine-charcoal').lightsToSeam(ctx, branch, id, have('torch'))) {
+      needs.torch = have('torch')
+      delete branch.refillTorches
+    }
     const requested = { ...needs }
     // A refill is an outstanding request until its full target is observed.
     // Crossing the normal carry reserve must not make the Bot leave early.
@@ -377,9 +384,8 @@ function createMineSupplies (ctx, actions, storage) {
     // reserve as without wood so the mine can also collect exposed ore.
     // The work still requires every light and floor receipt.
     const enoughLight = have('torch') >= 4 || have('torch') >= 2 && have('stick') >= 4
-    if (have('torch') < needs.torch && !coalHeld &&
-        (enoughLight && (!woodHeld || insideMine(ctx, branch) && require('./mine-night').night(ctx)) ||
-          !shaftOnly && insideMine(ctx, branch) && require('./mine-charcoal').lightsToSeam(ctx, branch, id, have('torch')))) {
+    if (enoughLight && have('torch') < needs.torch && !coalHeld &&
+        (!woodHeld || insideMine(ctx, branch) && require('./mine-night').night(ctx))) {
       delete branch.refillTorches
       needs.torch = have('torch')
     }

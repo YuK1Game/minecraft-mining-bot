@@ -111,13 +111,17 @@ test('daylight does not force a furnace trip when the known diamond approach and
   set('torch', lights + 2)
   set('oak_log', 7)
   set('oak_planks', 4)
-  w.branch.storage.pairs = {}
+  assert.ok(w.branch.storage.pairs['upper:supply'])
+  const opened = w.opened.length, walked = w.walks.length
   const ensure = () => w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: w.branch.request })
   const climbs = w.climbs.length
   assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
   assert.equal(w.climbs.length, climbs)
+  assert.equal(w.opened.length, opened, 'no trip to the supply chest for a surplus')
+  assert.equal(w.walks.length, walked)
   set('torch', lights + 1)
   assert.notEqual((await ensure()).code, 'MINE_SUPPLIES_READY')
+  assert.ok(w.opened.length > opened, 'one torch short does check the supply room')
 })
 
 test('the last worn stone pick opens the wall for its own spare before it breaks, without a climb', async t => {
