@@ -541,6 +541,13 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
       if(ctx.shared)ctx.shared.mineCapacityRetainedUntil=(ctx.now??Date.now)()+RETAINED_REST_MS
       ctx.log?.(`採掘場: 持ち物 ${occupied(inventory(ctx))}/36 枠はすべて作業用に残す物で、箱へ入れる物がありません。収納をやめて作業を続けます（${RETAINED_REST_MS/60000} 分は収納に戻りません）`)
     } else if(!received(out))return outcome(out,'必要な携行品を残し、採掘用の空き枠をラージチェストへの収納で確保します。')
+    // A confirmed deposit invalidates this room's read. Do the new read
+    // while still at the boxes, before walking back to the distant face.
+    if(!stockIsChecked(ctx,branch,layer)){
+      const refreshed=await checkStock(ctx,branch,layer)
+      if(!received(refreshed))return outcome(refreshed,'収納を終えたラージチェストの鉱石を確認しています。')
+      if(count(ctx,resource)>=targetHeld)return deliverRequest(ctx,branch,`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`)
+    }
   }
   if(observedVein){
     const reached=await walkLayer(ctx,branch,layer,observedVein.stand)

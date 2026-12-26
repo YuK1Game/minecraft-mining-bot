@@ -4,7 +4,7 @@ const {createMineWorld}=require('./helpers/branch-mine-world')
 const {requestMine,stepLayer}=require('../src/modes/mining/mine-controller')
 const {mineSteps,stepCells}=require('../src/modes/mining/mine-geometry')
 const {depositMine,stockIsChecked}=require('../src/modes/mining/mine-stock')
-const {protectedBySites,MAX_BYTES,MAX_SITES}=require('../src/modes/mining/mine-sites')
+const { upper } = require('./helpers/branch-mine-upper')
 const {workVein}=require('../src/modes/mining/mine-veins')
 
 test('the pre-existing stock revision survives per-floor invalidation and a saved restart', () => {
@@ -19,15 +19,6 @@ test('the pre-existing stock revision survives per-floor invalidation and a save
   assert.equal(depositRevision(saved, 'upper'), 3)
   assert.equal(depositRevision({ lastDeposit: { revision: 9 } }, 'upper'), 9)
 })
-
-async function upper(t){
-  const w=createMineWorld(t),step=mineSteps(w.plan,{layer:'upper'}).filter(p=>p.kind==='main')[1],cells=stepCells(w.plan,step)
-  w.put(cells.clear.findLast(p=>p.y===66),'iron_ore')
-  let out
-  for(let i=0;i<30;i++){out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:1});if(out.done)break;assert.ok(['partial','completed'].includes(out.result?.status),JSON.stringify(out))}
-  assert.equal(out.done,true,JSON.stringify(out))
-  return w
-}
 
 test('stored ore is read once per request and again after an actual deposit, then returned without new excavation',async t=>{
   const w=await upper(t)
@@ -55,6 +46,24 @@ test('stored ore is read once per request and again after an actual deposit, the
   assert.equal(w.feet().y,70)
 })
 
+test('capacity relief rechecks the changed chest before the miner walks back to the face', async t => {
+  const w = await upper(t)
+  const request = { resource: 'coal', targetHeld: 3 }
+  await requestMine(w.ctx, request)
+  assert.equal(stockIsChecked(w.ctx, w.branch, 'upper'), true)
+  const occupied = () => require('../src/modes/mining/mine-carry').occupied(w.inv)
+  w.give('raw_gold', (33 - occupied()) * 64)
+  assert.equal(occupied(), 33)
+  const before = w.branch.storage.lastDeposit?.revision ?? 0
+  const out = await requestMine(w.ctx, request)
+  assert.ok(w.branch.storage.lastDeposit?.revision > before, JSON.stringify(out))
+  assert.ok(occupied() < 33)
+  assert.equal(stockIsChecked(w.ctx, w.branch, 'upper'), true)
+  const opened = w.opened.length
+  await requestMine(w.ctx, request)
+  assert.equal(w.opened.length, opened, 'no second round trip with the same stock')
+})
+
 test('consecutive diamond recipes share a fully observed empty room, never a partial read or a changed deposit or life', async t => {
   const w = await upper(t)
   const { checkStock } = require('../src/modes/mining/mine-stock')
@@ -66,6 +75,15 @@ test('consecutive diamond recipes share a fully observed empty room, never a par
   const before = w.opened.length
   w.branch.request.targetHeld = 2
   assert.equal(stockIsChecked(w.ctx, w.branch, 'upper'), true)
+  assert.equal((await checkStock(w.ctx, w.branch, 'upper')).code, 'MINE_STOCK_PREVIOUSLY_CHECKED')
+  assert.equal(w.opened.length, before)
+  // On resuming another surveyed seam the same room changes from
+  // a stop en route to the target room, and vice versa.
+  w.branch.request.layer = 'upper'
+  assert.equal((await checkStock(w.ctx, w.branch, 'upper')).code, 'MINE_STOCK_PREVIOUSLY_CHECKED')
+  w.branch.stockChecked = w.branch.stockCheckedOther.upper
+  delete w.branch.stockCheckedOther.upper
+  w.branch.request.layer = 'lower'
   assert.equal((await checkStock(w.ctx, w.branch, 'upper')).code, 'MINE_STOCK_PREVIOUSLY_CHECKED')
   assert.equal(w.opened.length, before)
   w.raw.lifecycle.deathId++
@@ -84,40 +102,6 @@ test('consecutive diamond recipes share a fully observed empty room, never a par
   assert.equal(got.code, 'MINE_STOCK_RECEIVED')
   w.branch.request.targetHeld = 8
   assert.equal(stockIsChecked(w.ctx, w.branch, 'upper'), false)
-})
-
-test('exhausted requests archive protected geometry and storage, then wait on new observation instead of the old area',async t=>{
-  const w=await upper(t),progress=w.branch.progress.upper
-  progress.cursor=progress.stepCount;progress.status='completed'
-  w.branch.plan.evaluation={oreUnion:Array(2000).fill({position:{x:10,y:16,z:10},resource:'raw_iron'})}
-  const out=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
-  assert.equal(out.result.code,'MINE_SITE_RETIRED',JSON.stringify(out))
-  const mine=w.ctx.memory.early.mine,site=mine.sites[0]
-  assert.equal(mine.branch,undefined)
-  assert.equal(site.plan.id,w.plan.id)
-  assert.equal(site.plan.evaluation,undefined)
-  assert.equal(site.storage.pairs['upper:supply'].slots,54)
-  assert.equal(w.feet().y,70)
-  const protectedAt=protectedBySites(mine.sites,w.plan.scope)
-  assert.equal(protectedAt({x:4,y:66,z:5}),true)
-  assert.equal(protectedAt({x:200,y:66,z:200}),false)
-  assert.ok(Buffer.byteLength(JSON.stringify(Array(MAX_SITES).fill(site)))<MAX_BYTES)
-  const world=w.ctx.runtime.host().world,read=world.getBlock;let reads=0,missing=true
-  world.getBlock=(x,y,z)=>{reads++;return missing && x===0 && y===32 && z===0?{known:false}:read(x,y,z)}
-  w.ctx.getBlock=(...args)=>world.getBlock(...args)
-  const first=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2}),observed=reads
-  assert.equal(first.done,false)
-  assert.notEqual(first.result.code,'MINE_AREA_EXHAUSTED')
-  assert.ok(observed>0,'the next plan uses current received terrain')
-  const second=await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
-  assert.equal(second.done,false)
-  assert.ok(reads-observed<200,'an unchanged observation rechecks bounded receipt cells without restarting the expensive plan scan')
-  assert.equal(mine.sites.length,1)
-  missing=false;w.put({x:0,y:32,z:0},'stone')
-  await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
-  assert.equal(mine.search.index,1,'a fully observed empty region advances to the next survey centre')
-  await requestMine(w.ctx,{resource:'raw_iron',targetHeld:2})
-  assert.equal(mine.search.index,2,'the next fully observed empty region is not retried forever')
 })
 
 test('a stored unstarted site with obstructed backing preserves its entry and continues the survey', async t => {

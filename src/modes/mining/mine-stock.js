@@ -37,7 +37,13 @@ function stockKey(ctx,branch,layer,absent=false){
 const checkedKey=(branch,layer)=>layer===branch.request?.layer||branch.request?.layer==null?branch.stockChecked:branch.stockCheckedOther?.[layer]
 const stockIsChecked=(ctx,branch,layer)=>{
   const prior=checkedKey(branch,layer)
-  return prior===stockKey(ctx,branch,layer) || prior===stockKey(ctx,branch,layer,true)
+  const order=stockKey(ctx,branch,layer)
+  if(prior===order)return true
+  const empty=stockKey(ctx,branch,layer,true)
+  // A change of destination can turn the working floor into a stop on
+  // the way down (or back). Only a full negative read follows it. The
+  // room, pair list, deposit revision and life are part of that key.
+  return empty!==order && (branch.stockChecked===empty || branch.stockCheckedOther?.[layer]===empty)
 }
 
 const roomTrial = (branch, layer) => ({
