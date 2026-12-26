@@ -103,6 +103,8 @@ function nearestGate (getBlock, at, radius = 6) {
 
 async function buildGate (ctx, nether) {
   if (!nether.site) {
+    const prepared = await require('./nether/gate-site').prepareGateSite(ctx, nether)
+    if (prepared) return prepared
     const site = findSite(ctx)
     if (!site) {
       const at = cell(ctx.getFeet()), seen = nether.siteSearch ??= {}

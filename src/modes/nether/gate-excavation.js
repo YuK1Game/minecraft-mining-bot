@@ -6,19 +6,26 @@ const { nightPit } = require('../dragon-rest-pit')
 const { underCover } = require('../player-surface')
 const { air, solid } = require('../mining/mine-common')
 
+function firstFrameOrder (record) {
+  const n = record?.nether
+  return record?.stage === 'nether' && !!n?.site && !n.homeGate &&
+    /^(?:minecraft:)?obsidian$/.test(n.missing?.name ?? '') && n.missing.count > 0
+}
+
 // A cut from the mine to a lava pool often ends outside the planned
 // corridor. It is still underground. Keep the lid of any actual surface
 // pit and never treat the lid itself as the roof of a tunnel.
 function undergroundGate (ctx) {
   const early = ctx.memory?.early, feet = ctx.getFeet?.()
-  if (!feet || feet.y >= 0 || ctx.memory?.stage !== 'early' || !early?.reserveReady || early.outfitted ||
+  const frame = firstFrameOrder(ctx.memory)
+  if (!feet || feet.y >= 0 || !early?.reserveReady || (!frame && (ctx.memory?.stage !== 'early' || early.outfitted)) ||
       ctx.runtime.raw?.()?.dimension !== 'overworld') return false
   const lava = early.mine?.pond?.lava
   const near = lava && Math.hypot(feet.x - lava.x, feet.y - lava.y, feet.z - lava.z) <= 64
   const carried = ctx.runtime.inventory?.()
   const gateLoad = carried?.known && !carried.uncertain && carried.items?.some(i => i.name === 'minecraft:obsidian' && i.count > 0 && i.count < 10) &&
     carried.items.some(i => i.name === 'minecraft:water_bucket' && i.count > 0)
-  if (!near && !gateLoad && ctx.shared.activeSupply?.name !== 'obsidian') return false
+  if (!frame && !near && !gateLoad && ctx.shared.activeSupply?.name !== 'obsidian') return false
   const lid = ctx.shared.travelNight?.cover
   return underCover(ctx.getBlock, { ...feet, y: (inPit(lid, feet) ? lid.y + 1 : feet.y) + 1.62 })
 }
@@ -53,4 +60,4 @@ async function leaveTunnelPit (ctx) {
   return { phase: 'working', reason: '夜間も黒曜石を採掘するため、避難穴から元の坑道へ戻ります。' }
 }
 
-module.exports = { undergroundGate, leaveTunnelPit }
+module.exports = { undergroundGate, leaveTunnelPit, firstFrameOrder }

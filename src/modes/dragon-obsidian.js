@@ -92,7 +92,8 @@ function coolingSurvey (ctx) {
   // remembered source one cave below the last death is a poor bearing
   // even when the actor that killed us has left the received view.
   const death = ctx.memory?.lastDeath
-  if (ctx.shared?.expeditionStarterOnly && ctx.memory?.stage === 'early' && death?.stage === 'early' &&
+  if (ctx.shared?.expeditionStarterOnly && (ctx.memory?.stage === 'early' || require('./nether/gate-excavation').firstFrameOrder(ctx.memory)) &&
+      (death?.stage === 'early' || death?.stage === 'nether') &&
       death.dimension === 'overworld' && death.position?.y <= 0) {
     danger.set('lastLoss', { ...death.position, radius: 32 })
   }

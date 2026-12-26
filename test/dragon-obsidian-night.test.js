@@ -35,6 +35,9 @@ test('a long refit does not lead the obsidian search straight back under the las
   assert.ok(w.cell().x !== 22 || w.cell().z !== -72)
   assert.equal(cooling.safe(w.cell()), true, 'choose a different heading before digging toward the death site')
   assert.equal(cooling.canApproach({ x: 22, y: -55, z: -81 }, { x: 22, y: -55, z: -78 }), true, 'a way out stays open')
+  w.ctx.memory.stage = 'nether'
+  w.ctx.memory.nether = { site: { x: 12, y: 90, z: 14 }, missing: { name: 'minecraft:obsidian', count: 10 } }
+  assert.equal(coolingSurvey(w.ctx).safe({ x: 14, y: -55, z: -98 }), false, 'same first gate after the scout kit was accepted')
   death.dimension = 'nether'
   assert.equal(coolingSurvey(w.ctx).safe({ x: 14, y: -55, z: -98 }), true)
 })
@@ -69,6 +72,20 @@ test('resume the underground gate approach at night without mining through its r
   assert.equal(ctx.shared.travelNight.cover, null)
   assert.equal(undergroundGate(ctx), true)
   ctx.getBlock = () => ({ known: false })
+  assert.equal(undergroundGate(ctx), false)
+})
+
+test('the initial frame material order keeps deep pack relief active after the kit handoff', () => {
+  const { ctx } = tunnel()
+  ctx.memory.stage = 'nether'
+  ctx.memory.early.outfitted = true
+  delete ctx.memory.early.mine.pond
+  ctx.memory.nether = { site: { x: 12, y: 90, z: 14 }, missing: { name: 'minecraft:obsidian', count: 10 } }
+  assert.equal(undergroundGate(ctx), true)
+  ctx.memory.nether.homeGate = { x: 13, y: 91, z: 14 }
+  assert.equal(undergroundGate(ctx), false, 'a completed portal is not a material search')
+  delete ctx.memory.nether.homeGate
+  ctx.memory.nether.missing = { name: 'minecraft:cobblestone', count: 10 }
   assert.equal(undergroundGate(ctx), false)
 })
 
