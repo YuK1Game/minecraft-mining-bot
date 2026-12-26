@@ -443,8 +443,8 @@ function createDragonSupplies (ctx) {
     // After a forced exit the next trip into the mine still owns the
     // unfinished cut. A plank for a loaded home furnace or a reserve
     // recipe must not start a new descent just to finish that cut.
-    const homeReserve = ctx.shared?.expeditionStarterOnly && ctx.memory.goal?.key === 'early.home_reserve' &&
-      (ctx.memory.early?.reserveIron || atHome) && activeBranch?.segmentTask &&
+    const homeReserve = ctx.shared?.expeditionStarterOnly && ctx.memory?.goal?.key === 'early.home_reserve' &&
+      activeBranch?.segmentTask && !ctx.mineSupplyWork &&
       !activeBranch.vein && !activeBranch.pendingAction && !insideMine(ctx, activeBranch)
     if (!homeReserve && name !== 'food' && !mining.MINERALS.has(name) && !makingSword && !makingDigger && !ctx.mineSupplyWork &&
         activeBranch?.segmentTask && !activeBranch.vein && !insideMine(ctx, activeBranch) && digger() === DIGGER) {

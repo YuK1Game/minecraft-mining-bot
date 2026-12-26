@@ -28,6 +28,13 @@ test('fuel for a home reserve furnace can be crafted from carried logs despite a
   const climbs = w.climbs.length
   const out = await w.ctx.supplies.acquire('planks', 1)
   assert.equal(count('oak_planks'), 4, JSON.stringify(out))
+  delete w.ctx.memory.early.reserveIron
+  w.ctx.memory.early.gather = { name: 'shield', count: 1, homeEquipment: true }
+  // The shield asks for its ingredients in a nested acquire without an
+  // atHome flag. The same reserve goal still owns those crafts.
+  set('oak_planks', 0)
+  const parts = await w.ctx.supplies.acquire('planks', 6)
+  assert.ok(count('oak_planks') > 0, JSON.stringify(parts))
   assert.equal(w.climbs.length, climbs)
   assert.deepEqual(w.branch.segmentTask, task)
   assert.equal(w.branch.progress.upper.cursor, cursor)
