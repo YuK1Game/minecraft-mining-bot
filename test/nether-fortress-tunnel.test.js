@@ -39,6 +39,26 @@ test('a survey above the predicted fortress keeps descending through the height 
   assert.deepEqual(n.fortressGuessesTried, [])
 })
 
+test('an enclosed ore pocket alongside a finished tunnel is not a gallery to route around', async () => {
+  const { exposedEdge } = require('../src/modes/nether/tunnel-path')
+  const dug = [], y = TUNNEL_Y, w = world()
+  for (let z = 0; z <= 38; z++) for (const h of [y, y + 1]) {
+    const id = [0, h, z].join()
+    w.set.set(id, air)
+    dug.push(id)
+  }
+  for (const [x, h] of [[1, y], [1, y + 1], [1, y + 2]]) w.set.set([x, h, 4].join(), air)
+  assert.equal(exposedEdge(w.getBlock, { x: 0, y, z: 4 }, new Set(dug)), false)
+  const n = { fortressTunnel: { v: PLAN_V, goal: { x: 60, z: 300 }, dug } }
+  const walked = []
+  const out = await tunnelStep({ getBlock: w.getBlock, hands: hands(w), shared: {} }, n, { x: 0, y, z: 0 }, { x: 60, z: 300 },
+    { pending, walk: async p => { walked.push(p); return true }, recordStep: () => {} })
+  assert.match(out.reason, /掘ってある地下通路/)
+  assert.deepEqual(walked, [{ x: 0, y, z: HOP }])
+  w.set.set([2, y, 4].join(), { known: false })
+  assert.equal(exposedEdge(w.getBlock, { x: 0, y, z: 4 }, new Set(dug)), true)
+})
+
 test('a high tunnel keeps rock between its head and a gallery open beside it, including a previously cut approach', async () => {
   const y = TUNNEL_Y
   const w = world({}, (x, h, z) => x >= 3 && x < 16 && z < 0 && h >= y + 1 && h < y + 6 ? air : rock)

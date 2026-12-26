@@ -118,4 +118,23 @@ function rejoinCell (dug, at, way, left, standable = null, seen = null) {
   return null
 }
 
-module.exports = { trunkWay, trunkSearch, rejoinCell, feetCells, MIN_GAIN, DIG_PER_WALK, BRIDGE, GAP, REJOIN }
+// The search has gone down a parallel passage. Walking the graph would
+// start by revisiting the very junction that just sent us back. Look for
+// a short, received connection to a much longer run heading forward.
+function parallelJoin (dug, at, way, left, standable) {
+  const here = left(at)
+  if (way.length < 4 * REJOIN || left(way[REJOIN - 1]) <= here) return null
+  let best = null, shortest = 3 * REJOIN + 1
+  for (let i = 2 * REJOIN; i + 2 * REJOIN < way.length; i++) {
+    const p = way[i]
+    const d = Math.abs(at.x - p.x) + Math.abs(at.z - p.z) + Math.abs(at.y - p.y)
+    if (!d || d >= shortest || i < 2 * d || Math.abs(p.y - at.y) > 2 ||
+        left(way[i + REJOIN]) >= left(p) || left(way[i - REJOIN]) < left(p) ||
+        !dug.has(key(p)) || !standable(p)) continue
+    best = p
+    shortest = d
+  }
+  return best
+}
+
+module.exports = { trunkWay, trunkSearch, rejoinCell, parallelJoin, feetCells, MIN_GAIN, DIG_PER_WALK, BRIDGE, GAP, REJOIN }

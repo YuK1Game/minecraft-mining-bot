@@ -243,6 +243,21 @@ test('a detour well past the reversing stretch can rejoin a forward tunnel befor
   assert.equal(s.mined.length, 0)
 })
 
+test('a parallel detour rejoins the received forward run instead of retracing the reversing junction', async () => {
+  const s = scene([[0, 0, 0, 64], [-12, 0, 0, 0], [-12, 0, -12, 400]], { feet: { x: 0, y: Y, z: 64 } })
+  const plan = s.nether.fortressTunnel
+  plan.v = require('../src/modes/nether/fortress-tunnel').PLAN_V
+  plan.goal = { x: 16, z: 600 }
+  plan.trunkTurn = { n: 3, at: Date.now(), said: true }
+  plan.trunkCame = '0,' + Y + ',40'
+  for (let i = 0; i < 20; i++) await s.step()
+  assert.equal(s.at().x, -12)
+  assert.ok(s.at().z > 95, JSON.stringify(s.walks))
+  assert.ok(s.walks.every(p => p.z >= 64))
+  assert.ok(s.mined.length <= 24)
+  assert.equal(plan.trunkTurn, undefined)
+})
+
 test('a dug way that leads to and fro is left after three turns, and the tunnel is dug on from there', async () => {
   // Whatever the cause, the walk here always ends eight cells back the way it came.
   const s = scene([[0, 0, 0, 400]], { feet: { x: 0, y: Y, z: 100 } })

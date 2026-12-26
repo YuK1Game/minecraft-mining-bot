@@ -14,7 +14,7 @@
 // that stands open without the Bot having dug it costs more (it is seen there), so the way stays in the rock, climbs
 // or goes round where the rock ends, and uses the cells dug on an earlier trip. Nothing is refused for good: the next search
 // reads the blocks again. With no cell nearer in reach the answer is an empty way and the count of what closed it.
-const { checkStep, isAir, key } = require('./tunnel-cells')
+const { checkStep, isAir, key, floorOk } = require('./tunnel-cells')
 
 const AHEAD = 12
 const REACH = 28
@@ -26,10 +26,31 @@ const MIN_Y = 34 // the lava sea's surface is Y31
 const MAX_Y = 119 // the bedrock roof begins at Y123
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
+// A few cells left by mining an ore seam can be sealed on all sides.
+// Stop as soon as the space grows, or an enclosing face is unconfirmed.
+const FACES = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]
+function sealedPocket (get, start, dug) {
+  const queue = [start], seen = new Set([key(start)])
+  for (const p of queue) {
+    for (const [dx, dy, dz] of FACES) {
+      const x = p.x + dx, y = p.y + dy, z = p.z + dz, id = [x, y, z].join()
+      if (seen.has(id)) continue
+      const block = get(x, y, z)
+      if (floorOk(block)) continue
+      if (!isAir(block)) return false
+      if (dug?.has(id)) continue
+      if (queue.length >= 4) return false
+      queue.push({ x, y, z })
+      seen.add(id)
+    }
+  }
+  return true
+}
+
 // A two-block cut through rock can still open the side of a cavern
 // at eye height. Leave a wall between archers and the new route.
 function exposedEdge (get, p, dug) {
-  const exposed = (x, y, z) => isAir(get(x, y, z)) && !dug?.has(`${x},${y},${z}`)
+  const exposed = (x, y, z) => isAir(get(x, y, z)) && !dug?.has(`${x},${y},${z}`) && !sealedPocket(get, { x, y, z }, dug)
   if (exposed(p.x, p.y + 2, p.z)) return true
   for (const [dx, dz] of DIRS) {
     if (exposed(p.x + dx, p.y + 1, p.z + dz) || exposed(p.x + dx, p.y, p.z + dz)) return true

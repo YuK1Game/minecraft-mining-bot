@@ -20,7 +20,7 @@ const TURNS_MS = 5 * 60000
 const TURNS_KEPT = 200
 const { key, cellIssue, checkStep, stepCells, isAir, floorOk, LAVA } = require('./tunnel-cells')
 const { findPath, exposedEdge, REACH, BUDGET } = require('./tunnel-path')
-const { trunkSearch, rejoinCell } = require('./tunnel-trunk')
+const { trunkSearch, rejoinCell, parallelJoin } = require('./tunnel-trunk')
 const { noPickFor, premiumSpent, digTool, finishWith, onLeave, LAST_KEEP } = require('../dig-tool')
 
 const TUNNEL_Y = 114 // feet; the bedrock roof begins at Y123
@@ -187,6 +187,11 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
       delete plan.trunkCame
     }
   }
+  if (plan.trunkTurn?.join && key(plan.trunkTurn.join) === key(at) && standable(at)) {
+    delete plan.trunkTurn
+    delete plan.trunkCame
+    delete plan.path
+  }
   const turning = (plan.trunkTurn?.n ?? 0) >= TURNS && t - plan.trunkTurn.at < TURN_REST_MS
   if (turning && !plan.trunkTurn.said) {
     plan.trunkTurn.said = true
@@ -225,7 +230,13 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   // level changed, it is searched again.
   // A dug way that is not walked from here is where the search leads, a few cells on along it (tunnel-trunk.js
   // `rejoinCell`): round the cell that closed it and back onto it, not on to the fortress beside it.
-  const rejoin = turning || exposed ? null : rejoinCell(dug, at, way, leftFrom, standable, joined)
+  if (turning && !near && !returning && !plan.trunkTurn.join) {
+    const link = parallelJoin(dug, at, way, leftFrom, p => standable(p) && !exposedEdge(getBlock, p, dug))
+    if (link) plan.trunkTurn.join = { x: link.x, y: link.y, z: link.z }
+  }
+  const link = turning && plan.trunkTurn.join
+  const rejoin = link && standable(link) && !exposedEdge(getBlock, link, dug) ? link
+    : turning || exposed ? null : rejoinCell(dug, at, way, leftFrom, standable, joined)
   let joining = false
   let path = !rejoin && Array.isArray(plan.path) && plan.pathLevel === level ? plan.path : []
   const on = path.findIndex(p => p.x === at.x && p.y === at.y && p.z === at.z)
@@ -240,7 +251,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
     // By the fortress the open space is where the way leads (its corridors, the cave it stands in): no cost there.
     const options = { level, dug, blocked: left.size ? p => left.has(key(p)) : null, ...(near ? { openCost: 0 } : {}), returning }
     let found = rejoin ? findPath(getBlock, at, { x: rejoin.x, z: rejoin.z }, { ...options, level: rejoin.y, ahead: 4 * REACH }) : null
-    joining = Boolean(found?.path.length)
+    joining = Boolean(found?.path.length && (!link || found.reached))
     if (!joining) found = findPath(getBlock, at, goal, options)
     if (!found.path.length && found.why.unknown > 0 && (plan.unknownWaits = (plan.unknownWaits ?? 0) + 1) <= UNKNOWN_WAITS) return pending('地下通路の先の地形を受信しています')
     if (!found.path.length) found = findPath(getBlock, at, goal, { ...options, reach: Math.round(REACH * WIDE), budget: BUDGET * 2 })
