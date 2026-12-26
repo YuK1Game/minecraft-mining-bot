@@ -19,7 +19,7 @@ async function approachWaterguardHome (ctx, destination, { open = false } = {}) 
   // In the porch between the iron doors while the home is still routed as the starter: the inner door leads into the
   // room (live 2026-12-02 14:17 JST: 「集めた材料を本拠点で調理します」 with NO_BUILD_ROUTE every 2 s from the porch, the
   // outer door's porch button not yet placed, so the routing kept the starter's wooden doorway).
-  if (inPorch(origin, getFeet())) {
+  if (inPorch(origin, getFeet(), getBlock)) {
     const final = { ...origin }; delete final.constructionStage
     if (!await crossWaterguard({ ...accessOf(final), direction: 'enter' }) || cancelled()) return false
     origin = final

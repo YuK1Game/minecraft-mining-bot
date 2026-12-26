@@ -114,6 +114,11 @@ function waterguardRoom (origin, feet) {
   return !!p && p.x >= 1 && p.x < 16 && p.z >= 1 && p.z < 11 && p.y >= 1 && p.y < 4
 }
 
+function waterguardPorch (origin, feet) {
+  const p = localFeet(origin, feet)
+  return !!p && p.x >= 10 && p.x < 17 && p.z >= 11 && p.z < 17 && p.y >= 1 && p.y < 4
+}
+
 function entryFloorCells (origin) {
   if (starter.isStarter(origin)) return starterAccess.entryFloorCells(origin)
   return [[17, 0, 14], [16, 0, 14], [15, 0, 14], [14, 0, 14], [13, 0, 14], [13, 0, 13], [13, 0, 12], [13, 0, 11], [13, 0, 10]].map(at => model.transform(at, origin))
@@ -295,14 +300,14 @@ async function crossWaterguard (options) {
   if (waterguardInside(origin, getFeet()) && localFeet(origin, getFeet()).y >= 4 && !await roofAccess({ ...ctx, direction: 'down' })) return false
   // Into the porch only (a build stand between the doors): from the room through the inner door, from outside through the outer one.
   if (direction === 'porch') {
-    const porch = () => waterguardInside(origin, getFeet()) && !waterguardRoom(origin, getFeet()) && !inDoorCell(layout.outer, getFeet()) && !inDoorCell(layout.inner, getFeet()) && localFeet(origin, getFeet()).y < 4
+    const porch = () => waterguardPorch(origin, getFeet()) && !inDoorCell(layout.outer, getFeet()) && !inDoorCell(layout.inner, getFeet())
     if (porch()) return true
     if (waterguardRoom(origin, getFeet()) || inDoorCell(layout.inner, getFeet())) return await crossDoor(ctx, layout.inner, layout.outer, false) && porch()
     return await crossDoor(ctx, layout.outer, layout.inner, true) && porch()
   }
   if (entering && waterguardRoom(origin, getFeet())) return true
   if (!entering && !waterguardInside(origin, getFeet())) return true
-  const inPorch = () => { const p = localFeet(origin, getFeet()); return p && p.x >= 10 && p.x < 17 && p.z >= 11 && p.z < 17 && p.y >= 1 && p.y < 4 }
+  const inPorch = () => waterguardPorch(origin, getFeet())
   if (entering) {
     if ((!inPorch() || inDoorCell(layout.outer, getFeet())) && !await crossDoor(ctx, layout.outer, layout.inner, true)) return false
     return await crossDoor(ctx, layout.inner, layout.outer, true) && waterguardRoom(origin, getFeet())
@@ -311,4 +316,4 @@ async function crossWaterguard (options) {
   return await crossDoor(ctx, layout.outer, layout.inner, false) && !waterguardInside(origin, getFeet())
 }
 
-module.exports = { accessLayout, entryFloorCells, entranceStands, waterguardInside, waterguardRoom, localFeet, crossWaterguard, roofAccess, doorState }
+module.exports = { accessLayout, entryFloorCells, entranceStands, waterguardInside, waterguardRoom, waterguardPorch, localFeet, crossWaterguard, roofAccess, doorState }

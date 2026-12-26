@@ -9,7 +9,7 @@
 // the stand inside the door, then the stand outside it.
 const { doorOf, doorStands } = require('./house-door')
 const { isWaterguardOrigin } = require('./waterguard-blueprint')
-const { waterguardInside, waterguardRoom } = require('./waterguard-access')
+const { waterguardInside, waterguardPorch, accessLayout } = require('./waterguard-access')
 
 const SIZE = 7, HEIGHT = 5
 
@@ -32,14 +32,22 @@ function inside (origin, feet) {
 // the Bot leaves by the outer door when it can, and otherwise goes back through the inner door into the room, from
 // where the way over the walls is open.
 const finalOrigin = origin => { const { constructionStage, ...rest } = origin; return rest }
-function inPorch (origin, feet) {
+function inPorch (origin, feet, getBlock) {
   // Only while the home is still the starter: the final home's own crossing already starts from its porch.
   if (!feet || !isWaterguardOrigin(origin) || origin.constructionStage !== 'starter') return false
   const final = finalOrigin(origin)
-  return waterguardInside(final, feet) && !waterguardRoom(final, feet) && !inside(origin, feet)
+  if (!waterguardPorch(final, feet) || inside(origin, feet)) return false
+  // A starter can stand on level ground long before either iron door is
+  // built. Unknown terrain still goes through the door's normal checks.
+  if (!getBlock) return true
+  const { outer, inner } = accessLayout(final)
+  return [outer, inner].some(({ step: { position: p } }) => {
+    const b = getBlock(p.x, p.y, p.z)
+    return b?.known !== true || b.name === 'minecraft:iron_door'
+  })
 }
-async function leavePorch ({ origin, getFeet, door, log }) {
-  if (!inPorch(origin, getFeet())) return false
+async function leavePorch ({ origin, getFeet, getBlock, door, log }) {
+  if (!inPorch(origin, getFeet(), getBlock)) return false
   const final = finalOrigin(origin)
   try { if (await door({ direction: 'leave', origin: final }) && !inPorch(origin, getFeet()) && !waterguardInside(final, getFeet())) return 'out' } catch {}
   let back = false
@@ -50,7 +58,7 @@ async function leavePorch ({ origin, getFeet, door, log }) {
 
 async function leaveHouse ({ house, getFeet, getBlock, walk, door = async () => true, why = () => null, build = null, log = () => {} }) {
   const origin = house?.origin
-  const porch = await leavePorch({ origin, getFeet, door, log })
+  const porch = await leavePorch({ origin, getFeet, getBlock, door, log })
   if (porch) return porch === 'out'
   if (!inside(origin, getFeet())) return false
   if (isWaterguardOrigin(origin)) {

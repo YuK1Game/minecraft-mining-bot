@@ -19,6 +19,21 @@ test('the live feet are in the porch; the room and the open ground are not', () 
   assert.equal(inPorch(ORIGIN, { x: 15345.5, y: 79, z: 11519.5 }), false)
 })
 
+test('the ground around a starter is not the porch of a future warehouse', async () => {
+  const origin = { ...ORIGIN, x: 14, y: 95, z: -20 }
+  const air = () => ({ known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] })
+  const visits = []
+  for (const feet of [
+    { x: 14.5, y: 95, z: -12.5 }, // west wall
+    { x: 27.31, y: 95, z: -7.68 }, // grass one below the planned floor
+    { x: 27.5, y: 96, z: -7.5 } // level with it, but neither iron door exists
+  ]) {
+    assert.equal(inPorch(origin, feet, air), false, JSON.stringify(feet))
+    await leaveHouse({ house: { origin }, getFeet: () => feet, getBlock: air, walk: async () => false, door: async opts => visits.push(opts.direction) })
+  }
+  assert.deepEqual(visits, [])
+})
+
 test('the outer door refused: back through the inner door with the final layout', async () => {
   let feet = { ...PORCH }
   const asked = [], lines = []
