@@ -29,6 +29,39 @@ test('only an eligible death keeps a ladder pickup option after surface recovery
   }
 })
 
+test('a deep loss beyond the house starts rearming before any empty-handed surface trip', async () => {
+  const { ctx, record, calls } = setup()
+  const site = { dimension: 'overworld', at: Date.now(), position: { x: 22, y: -36, z: -98 } }
+  Object.assign(record, { stage: 'early', lastDeath: { ...site }, recovery: { ...site, repeated: false } })
+  record.early.reserveAt = { x: 1, y: 65, z: 0 }
+  ctx.shared.playerHouse = { origin: { x: 0, y: 64, z: 0 } }
+  ctx.travelTo = async () => { calls.push(['travel']) }
+  await recoverDragon(ctx, record)
+  assert.deepEqual(calls.map(row => row[0]), ['reserve'])
+  assert.ok(record.lastDeath.mineDrops)
+})
+
+test('taking one reserve tool must not be mistaken for retaining the whole pre-death inventory', async () => {
+  const { ctx, record, raw } = setup()
+  const site = { dimension: 'overworld', at: Date.now(), position: { x: 5, y: -37, z: 0 } }
+  Object.assign(record, { stage: 'early', lastDeath: { ...site }, recovery: { ...site, deathInventory: { valuedCount: 6 } } })
+  record.early.reserveAt = { x: 1, y: 65, z: 0 }
+  ctx.shared.playerHouse = { origin: { x: 0, y: 64, z: 0 } }
+  const received = []
+  ctx.supplies.reserve = async () => {
+    const name = received.length ? 'iron_sword' : 'iron_pickaxe'
+    raw.inventory.items.push({ name: 'minecraft:' + name, count: 1 })
+    received.push(name)
+    return { done: received.length === 2 }
+  }
+  await recoverDragon(ctx, record)
+  assert.ok(record.recovery)
+  await recoverDragon(ctx, record)
+  assert.deepEqual(received, ['iron_pickaxe', 'iron_sword'])
+  assert.equal(record.early.reserveReady, false)
+  assert.equal(record.recovery, null)
+})
+
 test('a bare starter prefers a nearby dropped kit to a distant wooden tool and never claims another player’s drops', () => {
   const { ctx, record, actors, raw } = setup()
   record.stage = 'early'

@@ -70,6 +70,7 @@ const tripGains = ctx => { try { const bag = ctx.getInventory?.() ?? ctx.runtime
 
 function keepInventoryEnabled (ctx, state, recovery = null) {
   if (require('./keep-inventory').keepInventoryRule(ctx, state)) return true
+  if (recovery?.observedEmpty === true) return false
   // If the Bot carried valued gear before dying and still carries valued gear right after respawn, nothing dropped.
   if (recovery?.deathInventory?.valuedCount > 0 && state?.inventory?.known === true && !state.inventory.uncertain && !emptyHanded(ctx, state)) return true
   return false
@@ -124,6 +125,10 @@ async function recoverLoot (ctx, record) {
     const flat = Math.hypot(s.position.x - loot.position.x, s.position.z - loot.position.z)
     const verticalGap = Math.abs(s.position.y - loot.position.y)
     const before = ctx.getFeet?.()
+    // A surface leg cannot solve a deep mine death. Rearm first and keep
+    // the independent ladder pickup record instead of idling above it.
+    if (record.stage === 'early' && loot.dimension === 'overworld' && loot.position.y < 0 &&
+        verticalGap > CLOSE_IN_MAX_DY && before && before.y - loot.position.y > CLOSE_IN_MAX_DY) return abandon()
     if (flat > TRIP_ARRIVES_M) {
       try { await ctx.travelTo({ destination: { x: Math.floor(loot.position.x), z: Math.floor(loot.position.z) } }, { aborted: ctx.cancelled, until: inReach }) } catch { return abandon() }
       const after = ctx.getFeet?.()
@@ -141,7 +146,7 @@ async function recoverLoot (ctx, record) {
   if (!fit || ctx.cancelled()) return { done: true }
   const actors = ctx.runtime.host().entities.snapshot({ kind: 'all' })
   const relevant = actors.filter(a => a.dimension === s.dimension && a.alive !== false)
-  if (relevant.some(a => (a.hostile && !bare || ['minecraft:area_effect_cloud', 'minecraft:dragon_fireball'].includes(a.entityType)) && (!a.positionKnown || near(a.position, s.position, 12) || near(a.position, loot.position, 12))) ||
+  if (relevant.some(a => (a.hostile && !bare || ['minecraft:area_effect_cloud', 'minecraft:dragon_fireball', 'minecraft:warden'].includes(a.entityType)) && (!a.positionKnown || near(a.position, s.position, 12) || near(a.position, loot.position, 12))) ||
       relevant.some(a => a.kind === 'player' && near(a.position, loot.position, 8))) return abandon()
   if (loot.pending) {
     const confirmed = itemCount(s, loot.pending.name) > loot.pending.before
@@ -196,6 +201,9 @@ async function recoverDragon (ctx, record) {
   const state = ctx.runtime.raw()
   if (ctx.cancelled() || state.dead || state.spawnPending || state.inventory?.known !== true || state.inventory.uncertain) return working('復帰後の位置と持ち物の受信を待っています。')
   if (!recovery.lootChecked) {
+    // Record the first fully received empty respawn before a pickup or a
+    // withdrawal. A later iron pick can come from the reserve itself.
+    if (emptyHanded(ctx, state)) recovery.observedEmpty = true
     if (!recovery.repeated && recovery.position && !keepInventoryEnabled(ctx, state, recovery) && !isLavaDeath(ctx, recovery)) {
       record.lootRecovery = { position: recovery.position, dimension: recovery.dimension, at: recovery.at, cause: recovery.cause }
       // A vertical gap can end ordinary ground recovery. Keep the same
@@ -225,13 +233,14 @@ async function recoverDragon (ctx, record) {
   // If a non-Overworld respawn anchor exists, let the owning stage navigate
   // that dimension. The outstanding reserve withdrawal survives until home.
   if (state.dimension !== 'overworld') return { done: true }
+  recovery.rearm = true
   const outpost = record.stronghold.outpostChest
   const useOutpost = outpost && record.stage === 'end'
   const home = ctx.shared.playerHouse?.origin
   // A reserve still being stocked is used too: what it already holds (an iron sword, armour) is taken back, nothing is
   // gathered for what it lacks (live 2026-11-26 22:40 JST: died while the reserve held an iron sword and four iron pieces,
   // and the recovery ended at once because the reserve was not ready, leaving the Bot with a wooden sword).
-  const partial = !useOutpost && !record.early.reserveReady && !!home
+  const partial = !useOutpost && (!record.early.reserveReady || recovery.partial === true) && !!home
   const chest = useOutpost ? outpost : home ? (record.early.reserveReady || partial ? record.early.reserveAt ?? chestOf(home) : null) : record.early.reserveReady && ctx.shared.playerBase
   if (!chest) {
     record.recovery = null

@@ -73,6 +73,20 @@ test('Nether handover waits for the worn gold slot and supplies; the reserve sta
   assert.equal(state.outfitted, true)
 })
 
+test('a half-withdrawn reserve resumes at home before another trip for diamonds', async () => {
+  const state = { spawnReady: true, reserveReady: true, reserveAt: chestOf(house.origin) }
+  const ctx = context(state, {})
+  ctx.memory.lastDeath = { at: 100, dimension: 'overworld', mineDrops: { misses: [] } }
+  ctx.memory.stage = 'early'
+  const items = [{ name: 'minecraft:iron_pickaxe', count: 1 }, { name: 'minecraft:stone_sword', count: 1 }]
+  ctx.runtime.inventory = () => observed(items)
+  const out = await runDragonEarly(ctx)
+  assert.match(out.reason, /復帰用チェスト/)
+  assert.equal(ctx.memory.recovery.rearm, true)
+  assert.equal(ctx.memory.recovery.partial, true)
+  assert.equal(state.reserveReady, true, 'a decision alone cannot change the reserve receipt')
+})
+
 test('farm sites have water, received open cells and do not occupy the starter house', () => {
   const water = 'minecraft:water', dirt = 'minecraft:dirt', air = 'minecraft:air'
   const get = (x, y, z) => ({ known: true, name: y !== 65 ? air : x === 0 && z === 2 ? water : dirt })

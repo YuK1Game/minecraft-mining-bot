@@ -267,6 +267,18 @@ async function runDragonEarly (ctx) {
     }
     return result(stock.reason)
   }
+  // A save between reserve withdrawals can still have the old ready
+  // flag. Re-open the chest to finish the same loadout on the home leg.
+  if ((next.id === 'diamond_kit' || next.id === 'diamond') && memory.lastDeath?.mineDrops &&
+      state.reserveReady && state.reserveAt && !memory.recovery && !memory.lootRecovery &&
+      !require('./mining/mine-location').insideMine(ctx, state.mine?.branch)) {
+    const p = ctx.getFeet(), at = state.reserveAt, bag = runtime.inventory()
+    if (p && Math.hypot(p.x - at.x, p.z - at.z) < 32 && Math.abs(p.y - at.y) < 16 &&
+        bag?.known && !bag.uncertain && !bag.items.some(i => i.count > 0 && /^minecraft:(iron|diamond|netherite)_sword$/.test(i.name))) {
+      memory.recovery = { fromStage: 'early', dimension: 'overworld', lootChecked: true, rearm: true, partial: true, at: memory.lastDeath.at }
+      return result('復帰用チェストに残した剣と食料を確認します。')
+    }
+  }
   if (next.id === 'diamond_kit') {
     const held = runtime.inventory()?.items?.filter(item => item?.count > 0) ?? []
     const want = !hasWorkingPick(held, 'iron') ? ['iron_pickaxe', 1]
