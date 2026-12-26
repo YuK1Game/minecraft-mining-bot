@@ -60,6 +60,23 @@ for (const rotation of [0, 90, 180, 270]) test(`starter ${rotation}° routes thr
   assert.equal(f.world.getBlock(f.layout.outer.step.position.x, f.layout.outer.step.position.y, f.layout.outer.step.position.z).properties.open_bit, 0)
 })
 
+test('a correction at the starter threshold allows a second short walk while the door is still open', async () => {
+  const f = fixture()
+  const walk = f.args.walk
+  let attempts = 0
+  f.args.walk = async point => {
+    if (!attempts++) {
+      f.setFeet({ ...f.layout.outer.outside, x: f.layout.outer.outside.x - 0.38 })
+      return false
+    }
+    return walk(point)
+  }
+  assert.equal(await crossWaterguard(f.args), true)
+  assert.equal(attempts, 2)
+  assert.deepEqual(f.clicks, [true, false])
+  assert.ok(waterguardRoom(f.world.origin, f.getFeet()))
+})
+
 test('starter entry refuses unknown door/support, absent receipts, stale feet and unconfirmed closure', async () => {
   for (const options of [{ receive: false }, { move: false }, { close: false }]) {
     const f = fixture(0, options)

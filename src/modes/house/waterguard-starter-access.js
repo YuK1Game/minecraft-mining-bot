@@ -90,10 +90,17 @@ async function cross (options) {
     return waitFor(() => state() === expected, ctx)
   }
   if (!await toggle('open')) return false
-  const crossed = await walkTo(ctx, to)
+  let crossed = await walkTo(ctx, to)
+  // A movement correction just after the door opens can end the walk
+  // on the original step. Recheck the passage before one local retry.
+  if (!crossed && !ctx.aborted() && state() === 'open' && near(ctx.getFeet(), from) &&
+      standKnown(ctx.getBlock, from) && standKnown(ctx.getBlock, to)) {
+    crossed = await walkTo(ctx, to)
+  }
   // Also close after a refused walk while still within reach. The sent click
   // alone cannot complete a return or make an open shelter safe again.
   const closed = await toggle('closed')
+  if ((!crossed || !closed) && !ctx.aborted()) ctx.log?.(`プレイヤーモード: 木の扉の${!crossed ? '通過' : '閉鎖'}を再確認します（${entering ? '入室' : '退出'}・扉 ${state()}）`)
   return crossed && closed && (entering ? room(origin, ctx.getFeet()) : !inside(origin, ctx.getFeet()))
 }
 

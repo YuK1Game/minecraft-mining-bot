@@ -158,7 +158,13 @@ async function provisionFood (ctx, wanted = 32) {
   // 16-block cell, one failure of the cook is a cook that gained nothing (20 s apart at least), at one furnace: the
   // house has two, and the other one is another way.
   const now = ctx.now ?? Date.now
-  const cookBlocked = homeCookBlocked(ctx.shared, now())
+  // A failed door approach should not strand a full batch on a different
+  // route, nor prevent a bot already indoors from using its kitchen.
+  const block = ctx.shared.dragonHomeCookBlocked
+  const newApproach = block && !here && rawCount >= Math.min(wanted - count, require('./cook-trip').BATCH) &&
+    now() - block.at > 30000 && block.from !== cell16(feet)
+  const cookBlocked = !inHouse && !newApproach && homeCookBlocked(ctx.shared, now())
+  if (block && !cookBlocked) { delete state.homeCookFails; delete ctx.shared.dragonHomeCookBlocked }
   const homeFailure = { stage: 'cook_return', code: 'HOME_NOT_REACHED', state: { from: cell16(feet) } }
   const cookFailure = (fuel, at) => ({ stage: 'cook', target: key(at), code: 'COOK_NOTHING', state: { raw: rawCount, fuel: fuel ?? null } })
   const spent = ctx.goal?.spent?.(homeFailure) === true
@@ -232,14 +238,14 @@ async function provisionFood (ctx, wanted = 32) {
     if (!await approachHome(ctx, station, { open: true })) {
       if (ctx.cancelled()) return pending('集めた材料を本拠点で調理します。')
       const afterFeet = ctx.getFeet()
-      const moved = cell16(afterFeet) !== homeFailure.state.from
-      const nearOrigin = here || (afterFeet ? distance(afterFeet, origin) < 25 : false)
-      if (nearOrigin || !moved) {
+      const moved = afterFeet && (cell16(afterFeet) !== homeFailure.state.from || distance(afterFeet, station) < distance(feet, station) - 2)
+      if (moved) delete state.homeCookFails
+      else {
         const at = now(), last = state.homeCookFails
         const countFails = last && at - last.at < HOME_COOK_WINDOW_MS ? last.count + 1 : 1
         state.homeCookFails = { count: countFails, at }
         if (countFails >= HOME_COOK_FAILS) {
-          ctx.shared.dragonHomeCookBlocked = { until: at + HOME_COOK_BLOCK_MS, count: countFails, at }
+          ctx.shared.dragonHomeCookBlocked = { until: at + HOME_COOK_BLOCK_MS, count: countFails, at, from: homeFailure.state.from }
           delete ctx.shared.dragonFoodTrip; delete ctx.shared.dragonFoodTripSince
           ctx.log?.('プレイヤーモード: 本拠点の調理場所へ続けて入れないため、5分間は生肉を温存せず食事と拠点建築を優先します')
         }
