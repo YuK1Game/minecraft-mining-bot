@@ -135,12 +135,17 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
       if (!ready()) return
       if (!request.heatOnly && request.fuel) {
         // The last plank can still occupy the slot when the input transfer
-        // arrives. Let it ignite before calculating a different refill; an
-        // occupied slot must never be overwritten or credited as output.
+        // arrives. The first heat property can arrive later, even when
+        // the queued wood and the planned refill are the same material.
+        // Wait for the ignition receipt before budgeting a short load.
         const queued = held(1), heat = snapshot()?.progress?.burnTicksRemaining
-        if (fuel && queued?.count === 1 && queued.name !== request.fuel && fuelYield(queued.name) > 0 &&
-            !(heat > 0) && held(0)?.count > fuelYield(queued.name)) {
-          await until(() => !ready() || held(1)?.count === 0, 1000)
+        const matching = queued?.name === request.fuel
+        if (fuel && queued?.count > 0 && fuelYield(queued.name) > 0 && !(heat > 0) &&
+            held(0)?.count > queued.count * fuelYield(queued.name) &&
+            (matching ? !Number.isSafeInteger(heat) : queued.count === 1)) {
+          await until(() => !ready() || (matching
+            ? Number.isSafeInteger(snapshot()?.progress?.burnTicksRemaining)
+            : held(1)?.count === 0), 1000)
           if (!ready()) return
         }
         const supply = stack(request.fuel)
