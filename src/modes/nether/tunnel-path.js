@@ -26,6 +26,17 @@ const MIN_Y = 34 // the lava sea's surface is Y31
 const MAX_Y = 119 // the bedrock roof begins at Y123
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 
+// A two-block cut through rock can still open the side of a cavern
+// at eye height. Leave a wall between archers and the new route.
+function exposedEdge (get, p, dug) {
+  const exposed = (x, y, z) => isAir(get(x, y, z)) && !dug?.has(`${x},${y},${z}`)
+  if (exposed(p.x, p.y + 2, p.z)) return true
+  for (const [dx, dz] of DIRS) {
+    if (exposed(p.x + dx, p.y + 1, p.z + dz) || exposed(p.x + dx, p.y, p.z + dz)) return true
+  }
+  return false
+}
+
 // A small binary heap of [f, node].
 function heap () {
   const rows = []
@@ -69,7 +80,7 @@ function standsOn (c, node, dug) {
 // came. `dug` holds the keys of the tunnel's own cells, `blocked(p)` says a cell is left out for now, `openCost` is
 // what a cell standing open costs (none by the fortress, where the open space is where the way leads).
 // Returns { path, reached, searched, why: { floor, lava, falling, unknown }, gain }.
-function findPath (getBlock, at, goal, { level, dug = null, blocked = null, ahead = AHEAD, reach = REACH, budget = BUDGET, minY = MIN_Y, maxY = MAX_Y, openCost = OPEN_COST } = {}) {
+function findPath (getBlock, at, goal, { level, dug = null, blocked = null, ahead = AHEAD, reach = REACH, budget = BUDGET, minY = MIN_Y, maxY = MAX_Y, openCost = OPEN_COST, returning = false } = {}) {
   const ox = at.x - 64, oz = at.z - 64
   const id = (x, y, z) => ((x - ox) << 14) | (y << 7) | (z - oz)
   // One read a block: the checks of neighbouring steps ask for the same cells again and again.
@@ -108,7 +119,8 @@ function findPath (getBlock, at, goal, { level, dug = null, blocked = null, ahea
       // it is seen and shot at, so a trench along a cave's floor is no tunnel either.
       let digs = 0, bare = 0
       for (const c of check.open) { if (!isAir(get(c.x, c.y, c.z))) digs++; else if (!dug?.has(key(c))) bare++ }
-      const g = node.g + 1 + digs * DIG_COST + bare * openCost
+      const side = !returning && openCost && exposedEdge(get, n, dug) ? 4 : 0
+      const g = node.g + 1 + digs * DIG_COST + (bare + side) * openCost
       if (old && old.g <= g) continue
       const next = { p: n, k, g, h: left(n, goal, level), from: node, closed: false }
       nodes.set(k, next)
@@ -121,4 +133,4 @@ function findPath (getBlock, at, goal, { level, dug = null, blocked = null, ahea
   return { path, reached: Boolean(reached), searched, why, gain: end ? h0 - end.h : 0 }
 }
 
-module.exports = { findPath, left, standsOn, AHEAD, REACH, BUDGET, MIN_Y, MAX_Y }
+module.exports = { findPath, left, standsOn, exposedEdge, AHEAD, REACH, BUDGET, MIN_Y, MAX_Y }

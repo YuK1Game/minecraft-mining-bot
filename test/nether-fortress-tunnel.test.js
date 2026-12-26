@@ -19,6 +19,25 @@ const hands = w => ({ canMine: () => true, pick: async () => true, mine: async p
 const pending = reason => ({ done: false, reason })
 const SIDES = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
 
+test('a high tunnel keeps rock between its head and a gallery open beside it, including a previously cut approach', async () => {
+  const y = TUNNEL_Y
+  const w = world({}, (x, h, z) => x >= 3 && x < 16 && z < 0 && h >= y + 1 && h < y + 6 ? air : rock)
+  const at = { x: 0, y, z: 0 }, goal = { x: 200, y: 60, z: 0 }
+  const safe = p => p.x < 3 || p.z > 0 || p.y < y
+  const route = findPath(w.getBlock, at, goal, { level: y, dug: new Set() })
+  assert.ok(route.path.length > 4)
+  assert.ok(route.path.every(safe), JSON.stringify(route.path))
+  const dug = []
+  for (let x = 0; x <= 8; x++) for (const h of [y, y + 1]) {
+    dug.push([x, h, 0].join())
+    w.set.set([x, h, 0].join(), air)
+  }
+  const n = { fortressTunnel: { v: PLAN_V, goal: { x: 200, z: 0 }, dug } }, walked = []
+  const ctx = { getBlock: w.getBlock, hands: hands(w), shared: {} }
+  await tunnelStep(ctx, n, at, goal, { pending, walk: async p => { walked.push(p); return true }, recordStep: () => {} })
+  assert.ok(walked.length && walked.every(safe), JSON.stringify(walked))
+})
+
 test('a step that would open a cell beside lava is refused; terrain not received is never opened, the floor too', () => {
   const w = world({ '11,40,0': lava })
   // Level step east to (10,40,0): cell (10,40,0) has lava at (11,40,0) beside it.

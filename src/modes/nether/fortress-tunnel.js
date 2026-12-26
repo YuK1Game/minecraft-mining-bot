@@ -19,7 +19,7 @@
 const TURNS_MS = 5 * 60000
 const TURNS_KEPT = 200
 const { key, cellIssue, checkStep, stepCells, isAir, floorOk, LAVA } = require('./tunnel-cells')
-const { findPath, REACH, BUDGET } = require('./tunnel-path')
+const { findPath, exposedEdge, REACH, BUDGET } = require('./tunnel-path')
 const { trunkSearch, rejoinCell } = require('./tunnel-trunk')
 const { noPickFor, premiumSpent, digTool, finishWith, onLeave, LAST_KEEP } = require('../dig-tool')
 
@@ -114,7 +114,7 @@ function reopen (plan, now = Date.now()) {
 // `to`: the goal's name in the lines. `toOpen`: the cells the caller expects to open, where the way is its own tunnel
 // walked again (the count from the distance stands for a tunnel still to dig). `noPick`: asked in place of the walk
 // back for pickaxes when a cell needs one the Bot has not got (the walk back itself, which must not send itself back).
-async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, now = Date.now, to = '要塞', toOpen: openCount = null, noPick = null }) {
+async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, now = Date.now, to = '要塞', toOpen: openCount = null, noPick = null, returning = false }) {
   const getBlock = ctx.getBlock, t = now()
   let plan = nether.fortressTunnel
   // The cells dug on an earlier trip stay known as dug, so walking the old tunnel is never taken for open ground.
@@ -181,7 +181,8 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
     ctx.log?.(`プレイヤーモード: 掘ってある地下通路の行き先が ${TURNS} 回入れ替わったため、${Math.round(TURN_REST_MS / 60000)} 分はここ（${at.x}, ${at.y}, ${at.z}）から先を掘って進みます`)
   }
   if (plan.trunkTurn && t - plan.trunkTurn.at >= TURN_REST_MS) delete plan.trunkTurn
-  const trunk = trunkShut || turning ? [] : way
+  const exposed = !near && !returning && way.slice(0, HOP + 2).some(p => exposedEdge(getBlock, p, dug))
+  const trunk = trunkShut || turning || exposed ? [] : way
   if (trunk.length) {
     const first = checkStep(getBlock, at, trunk[0])
     if (!first.ok && first.why === 'unknown' && (plan.unknownWaits = (plan.unknownWaits ?? 0) + 1) <= UNKNOWN_WAITS) return pending('地下通路の先の地形を受信しています')
@@ -212,7 +213,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   // level changed, it is searched again.
   // A dug way that is not walked from here is where the search leads, a few cells on along it (tunnel-trunk.js
   // `rejoinCell`): round the cell that closed it and back onto it, not on to the fortress beside it.
-  const rejoin = turning ? null : rejoinCell(dug, at, way, leftFrom, standable, joined)
+  const rejoin = turning || exposed ? null : rejoinCell(dug, at, way, leftFrom, standable, joined)
   let joining = false
   let path = !rejoin && Array.isArray(plan.path) && plan.pathLevel === level ? plan.path : []
   const on = path.findIndex(p => p.x === at.x && p.y === at.y && p.z === at.z)
@@ -225,7 +226,7 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   if (path.length < 2) {
     const left = blockedNow(plan, t)
     // By the fortress the open space is where the way leads (its corridors, the cave it stands in): no cost there.
-    const options = { level, dug, blocked: left.size ? p => left.has(key(p)) : null, ...(near ? { openCost: 0 } : {}) }
+    const options = { level, dug, blocked: left.size ? p => left.has(key(p)) : null, ...(near ? { openCost: 0 } : {}), returning }
     let found = rejoin ? findPath(getBlock, at, { x: rejoin.x, z: rejoin.z }, { ...options, level: rejoin.y, ahead: 4 * REACH }) : null
     joining = Boolean(found?.path.length)
     if (!joining) found = findPath(getBlock, at, goal, options)

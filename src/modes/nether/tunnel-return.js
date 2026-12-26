@@ -96,7 +96,7 @@ async function tunnelBack (ctx, nether, at, { pending, walk, alive = () => true,
   }
   let noPick = false
   const step = await tunnelStep(ctx, nether, at, goal, {
-    pending, walk, recordStep: () => {}, now: () => now, to: 'ゲート', toOpen: BACK_OPEN, noPick: () => { noPick = true; return null }
+    pending, walk, recordStep: () => {}, now: () => now, to: 'ゲート', returning: true, toOpen: BACK_OPEN, noPick: () => { noPick = true; return null }
   })
   if (step) return step
   if (noPick) return hold('岩に使えるツルハシがありません')
