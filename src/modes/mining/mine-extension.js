@@ -70,12 +70,17 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
   if (!liveScope || !sameWorld(plan?.scope, scope)) return { status: 'blocked', code: 'MINE_SCOPE_UNKNOWN' }
   resource = resourceName(resource)
   if (!plan.layers?.length || plan.layers[0].id !== 'upper' || !['diamond', 'raw_gold', 'redstone', ...STACKED].includes(resource) || !Number.isSafeInteger(targetCount) || targetCount < 1 || targetCount > 4096 || !Number.isInteger(maxLowerLevels) || maxLowerLevels < 1 || maxLowerLevels > 8 || !Number.isInteger(maxWork) || maxWork < 1 || maxWork > 20000000 || !origin || !['x', 'y', 'z'].every(axis => Number.isFinite(origin[axis]))) return { status: 'blocked', code: 'MINE_EXTENSION_INVALID' }
-  if (band && (!STACKED.includes(resource) || !validBand(band, plan))) return { status: 'blocked', code: 'MINE_EXTENSION_INVALID' }
+  const ironLanding = between && resource === 'raw_iron' && Number.isInteger(band?.low) && Number.isInteger(band?.high) &&
+    band.low >= IRON_BAND.low && band.high <= IRON_BAND.high && band.low <= band.high &&
+    band.low >= plan.shaft.bottomY + 6 && band.high <= plan.layers[0].y - 6
+  if (band && !ironLanding && (!STACKED.includes(resource) || !validBand(band, plan))) return { status: 'blocked', code: 'MINE_EXTENSION_INVALID' }
   if (plan.layers.length >= MAX_LAYERS) return { status: 'blocked', code: 'MINE_LAYER_LIMIT', diagnostics: { unknown: 0, maximumLayers: MAX_LAYERS } }
-  if (between && (resource !== 'diamond' || band || plan.shaft.bottomY + 6 > Math.min(-4, plan.layers[0].y - 6))) return { status: 'blocked', code: 'MINE_EXTENSION_INVALID' }
+  if (between && !ironLanding && (resource !== 'diamond' || band || plan.shaft.bottomY + 6 > Math.min(-4, plan.layers[0].y - 6))) return { status: 'blocked', code: 'MINE_EXTENSION_INVALID' }
   if (!between && plan.shaft.bottomY - 6 < Math.max(-58, plan.site.surfaceY - MAX_SHAFT_DEPTH)) return { status: 'blocked', code: 'MINE_SHAFT_DEPTH_EXCEEDED', diagnostics: { unknown: 0, maximumShaftDepth: MAX_SHAFT_DEPTH } }
   const bounds = extensionBounds(plan, resource, band)
-  if (between) {
+  if (ironLanding) {
+    bounds.max.y = band.high + 4
+  } else if (between) {
     bounds.min.y = plan.shaft.bottomY + 2
     bounds.max.y = Math.min(0, plan.layers[0].y - 2)
   }
@@ -103,13 +108,16 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
     const near = band ? band.low : stacked ? upperY - STACK_REACH : -Infinity, top = band ? band.high + 6 : upperY
     const deferFarDiamond = resource === 'diamond' && Math.max(plan.site.width, plan.site.length) > 64
     const preferredDiamondYOk = DIAMOND_PREFERRED_Y >= bounds.min.y + 2 && DIAMOND_PREFERRED_Y >= plan.site.surfaceY - MAX_SHAFT_DEPTH && DIAMOND_PREFERRED_Y <= upperY - 6
-    const intermediate = between ? require('./mine-between').betweenLevels(plan, survey, maxLowerLevels) : null
-    if (between && !intermediate.length) return observed({ status: 'blocked', code: 'MINE_NO_RECEIVED_INTERMEDIATE_SEAM' })
+    const intermediate = between ? require('./mine-between').betweenLevels(plan, survey, maxLowerLevels, resource, band) : null
+    if (between && !intermediate.length) {
+      if (ironLanding && survey.unknown) return observed({ status: 'observing', code: 'MINE_LOWER_ORE_OBSERVATION_NEEDED', needsObservation: survey.needsObservation })
+      return observed({ status: 'blocked', code: 'MINE_NO_RECEIVED_INTERMEDIATE_SEAM' })
+    }
     const observedLowers = intermediate ?? lowerLevels(survey, top, maxLowerLevels, near, resource)
     if (!observedLowers.length && !(deferFarDiamond && preferredDiamondYOk)) return observed({ status: survey.unknown ? 'observing' : 'blocked', code: survey.unknown ? 'MINE_LOWER_ORE_OBSERVATION_NEEDED' : 'MINE_NO_OBSERVED_LOWER_ORE', needsObservation: survey.needsObservation, diagnostics: { known: survey.known, unknown: survey.unknown, observedOres: survey.ores.length } })
     const lowers = intermediate ?? lowerLevels(survey, top, maxLowerLevels, Math.max(near, plan.site.surfaceY - MAX_SHAFT_DEPTH), resource)
     if (!between && resource === 'diamond' && !lowers.includes(DIAMOND_PREFERRED_Y) && preferredDiamondYOk && (lowers.length > 0 || deferFarDiamond)) lowers.unshift(DIAMOND_PREFERRED_Y)
-    if (band && lowers.length) lowers.push(...bandHeights(band, lowers, Math.max(near, plan.site.surfaceY - MAX_SHAFT_DEPTH, bounds.min.y + 2), upperY - 6))
+    if (band && !between && lowers.length) lowers.push(...bandHeights(band, lowers, Math.max(near, plan.site.surfaceY - MAX_SHAFT_DEPTH, bounds.min.y + 2), upperY - 6))
     if (!lowers.length) return observed({ status: 'blocked', code: 'MINE_SHAFT_DEPTH_EXCEEDED', diagnostics: { maximumShaftDepth: MAX_SHAFT_DEPTH, observedLowerYs: observedLowers, known: survey.known, unknown: survey.unknown } })
     const extension = { resources: stacked ? SURFACE_RESOURCES : DEEP_RESOURCES, stacked, between }
     // The site, its shaft and its rooms are kept: a main that meets something ends early rather than refusing the level.
@@ -144,6 +152,7 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
       }
       if (!evaluation.eligible) refusals.push(refusalOf(lowerY, evaluation))
       const hasOre = evaluation.availableTargetOre > 0, bestHasOre = (best?.evaluation.availableTargetOre ?? 0) > 0
+      if (ironLanding && !hasOre) continue
       const preferred = resource === 'diamond' && lowerY === DIAMOND_PREFERRED_Y
       const bestPreferred = resource === 'diamond' && best?.plan.layers.find(layer => layer.id === addedLayer)?.y === DIAMOND_PREFERRED_Y
       if (evaluation.eligible && (!best || Number(hasOre) > Number(bestHasOre) || hasOre === bestHasOre && (Number(preferred) > Number(bestPreferred) || preferred === bestPreferred && (Number(evaluation.meetsTarget) > Number(best.evaluation.meetsTarget) || evaluation.meetsTarget === best.evaluation.meetsTarget && (evaluation.meetsTarget ? evaluation.targetCost < best.evaluation.targetCost : evaluation.shortfall < best.evaluation.shortfall || evaluation.shortfall === best.evaluation.shortfall && evaluation.targetCost < best.evaluation.targetCost))))) best = { plan: candidate, evaluation }

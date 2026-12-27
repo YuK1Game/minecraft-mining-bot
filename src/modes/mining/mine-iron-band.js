@@ -67,8 +67,20 @@ function availableBand (ctx, branch) {
   const high = branch.plan.shaft?.bottomY - 6
   const previous = branch.plan.layers.filter(layer => supportsResource(layer, 'raw_iron') && inBand(layer.y))
   if (!previous.length) return high >= IRON_BAND.high ? IRON_BAND : null
-  if (!ctx.shared?.expeditionStarterOnly || !(high >= IRON_BAND.low) ||
+  if (!ctx.shared?.expeditionStarterOnly ||
       !previous.every(layer => finishedLayer(branch, layer) && branch.shaft?.landings?.[layer.id] && branch.lobbyReady?.[layer.id])) return null
+  // A deep diamond shaft can already run through the unworked heights.
+  // Only consider a dry landing on this ladder, with six blocks between
+  // rooms and a verified route to iron. Never restart the finished floors.
+  if (high < IRON_BAND.low) {
+    if (ctx.memory?.stage !== 'nether' || branch.intent || branch.shaft?.depth !== branch.plan.shaft.bottomY) return null
+    const heights = []
+    for (let y = IRON_BAND.low; y <= IRON_BAND.high; y++) {
+      if (y > branch.plan.shaft.bottomY && y < branch.plan.layers[0].y &&
+          branch.plan.layers.every(l => Math.abs(l.y - y) >= 6)) heights.push(y)
+    }
+    return heights.length ? { low: heights[0], high: heights.at(-1) } : null
+  }
   return { low: IRON_BAND.low, high: Math.min(high, IRON_BAND.high) }
 }
 
@@ -116,6 +128,7 @@ async function planBand (ctx, branch, request, before, band) {
   for (;;) {
     tries++
     const planned = await planMineExtension({ world, getState: () => raw(ctx), plan: previous, origin: ctx.getFeet(), resource: request.resource, targetCount: need, band,
+      between: band.low > previous.shaft.bottomY,
       ownedFills: [...(branch.supportFills ?? []), ...(branch.temporarySeals ?? [])], isProtected: protectedByWorkings(mine.sites ?? [], previous.scope) }, { signal: ctx.signal })
     if (gone()) return { gone: true }
     if (planned.status !== 'observing' || tries >= MAX_PLANS || clock() - started >= TRY_MS) return { planned, tries, asked }
@@ -175,7 +188,8 @@ async function addIronBand (ctx, branch, request) {
     else delete branch.ironBand
     return blocked('MINE_CHECKPOINT', '鉄の多い高さに足す採掘層の計画を保存します。', 'owner_released')
   }
-  ctx.log?.(`採掘場: Y${current.y} の層は鉄が少ないため、同じ縦坑を延ばして鉄の多い Y${added.y} に採掘層 ${added.id} を足しました（raw_iron ${count(ctx, request.resource)}/${request.targetHeld}${tally}）`)
+  const way = added.y > previous.shaft.bottomY ? '既設のはしごから' : '同じ縦坑を延ばして'
+  ctx.log?.(`採掘場: Y${current.y} の層は鉄が少ないため、${way}鉄の多い Y${added.y} に採掘層 ${added.id} を足しました（raw_iron ${count(ctx, request.resource)}/${request.targetHeld}${tally}）`)
   return null
 }
 

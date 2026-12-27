@@ -63,6 +63,49 @@ test('after finishing a short iron level the expedition can survey the remaining
   assert.equal(bandWanted(ctx, branch, IRON), false)
 })
 
+test('a deep shaft can reopen the iron band at a confirmed intermediate landing without replacing any level', async () => {
+  const f = plannerWorld()
+  let plan = upper48(f)
+  for (const y of [18, 12, -55]) plan = extendMineGeometry(plan, { lowerY: y, stacked: y > 0 })
+  const { ctx, branch } = mineCtx(f, plan)
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'nether'
+  branch.shaft.depth = -55
+  branch.lobbyReady = { upper: 'seen' }
+  for (const level of plan.layers.slice(1)) {
+    const p = branch.progress[level.id] = createMineState(plan, { layer: level.id })
+    if (level.y > 0) Object.assign(p, { cursor: p.stepCount, confirmedSteps: 8, status: 'partial' })
+    branch.shaft.landings[level.id] = true
+    branch.lobbyReady[level.id] = 'seen'
+  }
+  for (let y = -55; y < 48; y++) f.put({ ...plan.shaft.ladder, y }, 'ladder')
+  ores(f, plan, 24)
+  const old = structuredClone(branch.progress)
+  assert.equal(bandWanted(ctx, branch, IRON), true)
+  assert.equal(await addIronBand(ctx, branch, IRON), null)
+  const extra = branch.plan.layers.at(-1)
+  assert.equal(extra.y, 24, JSON.stringify(branch.ironBand))
+  assert.equal(branch.plan.shaft.bottomY, -55)
+  assert.deepEqual(branch.plan.layers.slice(0, -1), plan.layers)
+  for (const [id, before] of Object.entries(old)) assert.deepEqual(branch.progress[id], before)
+  assert.equal(layerOf(branch, 'raw_iron'), extra.id)
+  assert.equal(branch.progress[extra.id].confirmedSteps, 0)
+  assert.ok(branch.plan.evaluation.availableTargetOre > 0)
+  assert.equal(bandWanted(ctx, branch, IRON), false)
+})
+
+test('an intermediate iron cut needs an installed ladder, actual ore and clearance from existing rooms', async () => {
+  const f = plannerWorld(), plan = extendMineGeometry(extendMineGeometry(upper48(f), { lowerY: 18, stacked: true }), { lowerY: -55 })
+  const check = () => planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 6, between: true, band: IRON_BAND })
+  ores(f, plan, 19)
+  assert.notEqual((await check()).status, 'planned')
+  for (let y = -55; y < 48; y++) f.put({ ...plan.shaft.ladder, y }, 'ladder')
+  assert.notEqual((await check()).status, 'planned')
+  ores(f, plan, 24)
+  f.put({ ...plan.shaft.ladder, y: 24 }, 'air')
+  assert.notEqual((await check()).status, 'planned')
+})
+
 test('a slab floor may be installed over uncut dry gravel on a received foundation, never a floating stack', async () => {
   const f = plannerWorld(), plan = upper48(f)
   ores(f, plan, 12)

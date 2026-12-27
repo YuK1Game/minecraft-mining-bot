@@ -29,13 +29,14 @@ function usableDoor (survey, shaft, y) {
   return true
 }
 
-function betweenLevels (plan, survey, max) {
+function betweenLevels (plan, survey, max, wanted = 'diamond', band = null) {
   const scores = new Map()
   for (const { position: p, resource } of survey.ores) {
-    if (resource !== 'diamond') continue
+    if (resource !== wanted) continue
     const dist = Math.hypot(p.x - plan.shaft.ladder.x, p.z - plan.shaft.ladder.z)
     for (const y of [p.y, p.y - 1, p.y + 1]) {
-      if (y < plan.shaft.bottomY + 6 || y > Math.min(-4, plan.layers[0].y - 6) || plan.layers.some(l => Math.abs(l.y - y) < 6)) continue
+      if (y < Math.max(plan.shaft.bottomY + 6, band?.low ?? -Infinity) ||
+          y > Math.min(band?.high ?? -4, plan.layers[0].y - 6) || plan.layers.some(l => Math.abs(l.y - y) < 6)) continue
       scores.set(y, (scores.get(y) ?? 0) + 1 / (8 + dist))
     }
   }
