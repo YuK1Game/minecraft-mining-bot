@@ -58,6 +58,17 @@ const capsOf = key => { const kit = KITS[key] ?? (key.startsWith('early.') ? [] 
 const holds = (name, row) => name === 'raw_food' ? RAW_FOOD.test(row.name) && row.count > 0 : matches(name, row)
 const amount = (name, rows) => rows.reduce((sum, row) => sum + (holds(name, row) ? row.count : 0), 0)
 
+// Inventory transfers, candidate destinations and recovery bookkeeping
+// used to outrank the actual kit while a chest was open. Only completed
+// kit pieces and recorded findings count as stronghold milestones.
+function strongholdSteps (stage, rows) {
+  const cell = p => p && [p.x, p.y, p.z].every(Number.isFinite)
+  const gear = GEAR.filter(piece => rows.some(row => matches(piece.output, row))).length
+  const done = ['kitReady', 'departed', 'inside', 'reserve', 'prepared'].filter(k => stage[k] === true).length
+  const sites = ['portal', 'bed', 'outpostChest'].filter(k => cell(stage[k])).length
+  return gear + done + sites + Number(!!cell(stage.bed) && Number.isFinite(stage.spawnAt) && stage.spawnAt > 0)
+}
+
 // objective: earlyObjective()'s answer for the early stage. null while it cannot be told (inventory not received).
 function goalKey (record, objective = null) {
   if (!record) return null
@@ -77,7 +88,8 @@ function measure ({ key, items, worn = [], reserve = null, record = null }) {
     total += value(name) * Math.min(have, cap)
   }
   const part = record?.[record.stage]
-  if (part && typeof part === 'object') for (const name of Object.keys(part)) if (!VOLATILE.has(name) && part[name] && typeof part[name] !== 'number') total += STEP
+  if (key === 'stronghold') total += strongholdSteps(record?.stronghold ?? {}, rows) * STEP
+  else if (part && typeof part === 'object') for (const name of Object.keys(part)) if (!VOLATILE.has(name) && part[name] && typeof part[name] !== 'number') total += STEP
   const extras = {}
   for (const name of SUPPORT) extras[name] = amount(name, items)
   if (record?.early?.waterguard?.observed) {

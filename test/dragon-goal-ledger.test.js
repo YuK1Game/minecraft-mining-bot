@@ -292,6 +292,25 @@ test('the goal key follows the objective, not the step; no key while it cannot b
   assert.equal(goalKey({ stage: 'early' }, { id: 'diamond', legacy: false }), 'early.diamond')
 })
 
+test('stronghold preparation counts each confirmed gear slot once, but not a stash request or destination', () => {
+  const measured = (items, stronghold = {}, worn = []) => measure({
+    key: 'stronghold', items, worn, record: { stage: 'stronghold', stronghold }
+  }).value
+  const pending = { fetch: { walkSince: 123 }, stash: { chest: { x: 2, y: 65, z: 0 } }, rays: [],
+    destination: { x: 500, z: 500 }, triangulated: true, refitting: 45, resumeSurface: true }
+  const ore = [item('diamond', 3)]
+  const pick = [item('diamond_pickaxe')]
+  assert.equal(measured(ore, pending), measured(ore))
+  assert.equal(measured([], { portal: {}, bed: {}, inside: false }), 0)
+  assert.ok(measured(pick) > measured(ore, pending))
+  const chest = item('diamond_chestplate'), iron = item('iron_chestplate')
+  assert.ok(measured(pick, {}, [chest]) > measured([...pick, item('diamond', 8)], pending, [iron]))
+  assert.equal(measured([...pick, chest]), measured(pick, {}, [chest]))
+  assert.equal(measured([...pick, chest, chest]), measured([...pick, chest]))
+  assert.equal(measured([item('diamond_pickaxe', 1, { durabilityRemaining: 1 })]), 0)
+  assert.ok(measured(pick, { portal: { x: 80, y: 11, z: 15 } }) > measured(pick))
+})
+
 test('a mining plan is no diamond progress, while received diamonds and crafted gear are measured',()=>{
   const key='early.diamond',record={stage:'early',early:{mine:{branch:{plan:{layers:[{id:'upper',y:16}],evaluation:{oreUnion:Array(100).fill({resource:'diamond'})}}}}}}
   assert.equal(measure({key,items:[],worn:[],record}).value,0)
