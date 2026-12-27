@@ -57,6 +57,18 @@ const pearlsHeld = ctx => { const { stashed } = require('../valuables-bank'); re
 const food = ctx => (ctx.runtime.inventory()?.items ?? []).reduce((sum, i) => sum + (isSupportedFood(i.name, ctx.runtime.raw()) ? i.count : 0), 0)
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 
+// A column nearer the gate may be a long way behind the Bot. Keep the final stairs and
+// the current hunt, but let a rejected approach be replaced even at that distance.
+function onLastApproach (ctx, n) {
+  const edge = n.warped, hunt = n.pearlHunt
+  if (!edge || !hunt || !n.pearlGoal || n.returning) return false
+  const key = `${edge.x},${edge.z}`, site = hunt.arrived?.site
+  if (hunt.shutSites?.includes(key)) return false
+  if (hunt.approach?.key !== key && !(site?.x === edge.x && site?.z === edge.z)) return false
+  const feet = ctx.getFeet?.()
+  return !!feet && flat(feet, edge) <= ARRIVED_M
+}
+
 function noteWarped (ctx, n, now = Date.now()) {
   const shared = ctx.shared ??= {}
   if (now - (shared.warpedLookAt ?? 0) < LOOK_MS) return n.warped ?? null
@@ -70,7 +82,7 @@ function noteWarped (ctx, n, now = Date.now()) {
     const p = { x: column.x * 16 + 8, z: column.z * 16 + 8 }, d = flat(p, from)
     if (!best || d < best.d) best = { ...p, d: Math.round(d) }
   }
-  if (best && (!n.warped || best.d < n.warped.d - NEARER_M)) {
+  if (best && (!n.warped || (best.d < n.warped.d - NEARER_M && !onLastApproach(ctx, n)))) {
     n.warped = { ...best, at: now }
     ctx.log?.(`プレイヤーモード: 歪んだ森を受信しました（${best.x}, ${best.z}・ネザーのゲートから ${best.d}m）。エンダーパールを集める場所として記録します`)
   }

@@ -132,6 +132,22 @@ test('a bounded survey stops after distinct directions and refuses missing obser
   assert.equal(n.pearlHunt?.arrived, undefined)
 })
 
+test('a newly heard edge closer to the gate does not cancel the last portion of the descent to the current forest', () => {
+  const columns = [{ x: 137, z: 91 }]
+  const feet = { x: 2190.5, y: 102, z: 1464.5 }
+  const { ctx, n } = fixture({ feet, columns })
+  noteWarped(ctx, n, 100000)
+  const start = { ...n.warped }
+  n.pearlGoal = 14
+  n.pearlHunt = { approach: { key: [start.x, start.z].join(), best: 10, low: 102 } }
+  columns.push({ x: 133, z: 94 })
+  noteWarped(ctx, n, 140000)
+  assert.deepEqual(huntSite(n), start)
+  n.pearlHunt.shutSites = [n.pearlHunt.approach.key]
+  noteWarped(ctx, n, 180000)
+  assert.equal(n.warped.x, 133 * 16 + 8, 'the prior landing was closed, so a different one can be tried')
+})
+
 test('the warped forest nearest the gate is recorded from the received columns, once', () => {
   const { ctx, n, lines } = fixture({ columns: [{ x: 140, z: 95 }, { x: 131, z: 92 }] })
   assert.equal(huntOpen(n), false)
