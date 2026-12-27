@@ -345,6 +345,24 @@ test('a long iron order budgets the next torch refill separately from stone pick
   assert.equal(f.calls.length, 1)
 })
 
+test('a long refit credits usable rock picks when the last spare handle would otherwise need a new tree', async () => {
+  const f = fixture([2], { torch: 7, ladder: 64, oak_log: 1, stick: 10, stone_pickaxe: 1 })
+  f.ctx.shared = { expeditionStarterOnly: true }
+  f.ctx.memory.stage = 'nether'
+  f.branch.request = { resource: 'raw_iron', requester: 'nether', targetHeld: 20, layer: 'upper' }
+  f.branch.lobbyReady = { upper: true }
+  f.branch.refillTorches = true
+  const table = require('../src/modes/mining/mine-table').createMineTable(f.ctx, f.actions)
+  const tool = f.inv.items.find(i => i.name === 'minecraft:stone_pickaxe')
+  assert.equal(table.kit()?.name, 'log', 'unknown wear is not a pick reserve')
+  Object.assign(tool, { durabilityKnown: true, durabilityRemaining: 103 })
+  assert.equal(table.kit(), null)
+  assert.equal((await f.supplies.ensure(f.plan, { layer: 'upper' })).code, 'MINE_SUPPLIES_READY')
+  assert.deepEqual(f.calls, [])
+  tool.durabilityRemaining = 2
+  assert.equal(table.kit()?.name, 'log')
+})
+
 test('the diamond kit leaves actual planks for another chest pair even when the bag already has sticks', () => {
   const f = fixture([], { oak_log: 3, stick: 20, crafting_table: 1 })
   f.ctx.shared = { expeditionStarterOnly: true }

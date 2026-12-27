@@ -51,6 +51,19 @@ const KIT_WOOD = 8, KIT_MS = 4 * 60000, KIT_REST_MS = 30 * 60000, KIT_GAP_MS = 6
 const count = (items, name) => kitCount(name, Array.isArray(items) ? items : [])
 // Planks a bag's wood makes: its planks and four for each log.
 const woodOf = items => count(items, 'planks') + 4 * count(items, 'log')
+
+// A stone pick in hand is already paid for. Count each full half of
+// its 131 uses as one stick, only against handles, never against the
+// chest, workbench or the sticks needed for the next torch batch.
+function refitWoodReady (bag, request) {
+  if (request?.resource !== 'raw_iron' || request.targetHeld - count(bag, 'raw_iron') < 8 ||
+      !count(bag, 'crafting_table')) return false
+  const uses = bag.reduce((sum, i) => sum + (i?.count > 0 && i.name === 'minecraft:stone_pickaxe' &&
+    i.durabilityKnown === true && Number.isFinite(i.durabilityRemaining) ? Math.max(0, i.durabilityRemaining) : 0), 0)
+  const handles = Math.max(0, 2 * KIT_WOOD - Math.floor(2 * uses / 131))
+  const lights = Math.ceil(Math.max(0, 32 - count(bag, 'torch')) / 4)
+  return count(bag, 'stick') + Math.floor(woodOf(bag) / 2) * 4 >= handles + lights
+}
 // The corridor's air over the feet: the cell above a bottom slab the feet stand on, the feet's own cell on a full floor.
 const levelOf = feet => Math.floor(feet.y + 0.55)
 
@@ -267,6 +280,7 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
     // batch of four torches, at most one more log on this surface trip.
     const longIron = ctx.shared?.expeditionStarterOnly && request?.resource === 'raw_iron' &&
       request.targetHeld - count(bag, 'raw_iron') >= 8
+    if (longIron && !room && refitWoodReady(bag, request)) { delete state.mineKit; return null }
     const handles = KIT_WOOD + (longIron ? Math.ceil(Math.max(0, 32 - count(bag, 'torch')) / 8) : 0)
     const wood = woodOf(bag) + Math.min(handles, Math.floor(count(bag, 'stick') / 2))
     if (table && wood >= handles + room) { delete state.mineKit; return null }
@@ -325,4 +339,4 @@ function diamondTable (ctx) {
   return { table, output: piece.output }
 }
 
-module.exports = { createMineTable, diamondTable, levelOf, woodOf, REST_MS, KIT_WOOD, KIT_MS, KIT_REST_MS }
+module.exports = { createMineTable, diamondTable, levelOf, woodOf, refitWoodReady, REST_MS, KIT_WOOD, KIT_MS, KIT_REST_MS }

@@ -363,7 +363,8 @@ function createMineSupplies (ctx, actions, storage) {
     if (!shaftOnly && ctx.shared?.expeditionStarterOnly && ctx.memory.stage === 'nether' &&
         ['raw_iron', 'raw_gold'].includes(request?.resource) && branch.lobbyReady?.[id] &&
         !ctx.shared.mineCharcoal && !have('coal') && !have('charcoal') &&
-        have('torch') < needs.torch && enoughLight() && insideMine(ctx, branch)) {
+        have('torch') < needs.torch && enoughLight() && (insideMine(ctx, branch) ||
+          (have('torch') >= 6 && require('./mine-table').refitWoodReady(actions.inventory().items, request)))) {
       needs.torch = have('torch')
       delete branch.refillTorches
     }
