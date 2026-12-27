@@ -198,6 +198,10 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   }
   if (missing.size || blocked.size) return failure('storage', missing.size ? { needsObservation: [...missing].slice(0, 16) } : {})
   const construction = new Map(excavate)
+  // A side wall is left alone. Its load path, including the block below
+  // the gravel, must not be opened by any other step in this plan.
+  const sideGravel = p => existingPlan && working && get(p).name === 'minecraft:gravel' &&
+    supportedGravel(q => construction.has(key(q)) ? null : get(q), p) && wallClosed(get, p, get(p), false)
   for (const [id, p] of floor) {
     working = owners.get(id)?.stepId ?? null
     if (working && deferredSteps.has(working)) continue
@@ -230,8 +234,9 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
       if (!construction.has(key(q))) {
         // The full block below a planned slab stays untouched. A supported
         // gravel stack there cannot fall into an excavation above it.
-        if (!(existingPlan && offset[1] === -1 && floor.has(id) && get(q).name === 'minecraft:gravel' &&
-              supportedGravel(get, q))) unsafe(q)
+        const belowSlab = existingPlan && offset[1] === -1 && floor.has(id) && get(q).name === 'minecraft:gravel' &&
+          supportedGravel(get, q)
+        if (!belowSlab && !(offset[1] === 0 && sideGravel(q))) unsafe(q)
         if (working && deferredSteps.has(working)) break
         if (owners.has(id) && excavate.has(id) && offset[1] >= 0) {
           const edge = get(q)
@@ -258,7 +263,7 @@ async function evaluateOpenSteps (plan, survey, { origin, resource, targetCount 
   for (const entry of torches.values()) {
     working = torchStep.get(key(entry.position)) ?? null
     if (working && deferredSteps.has(working)) continue
-    unsafe(entry.support)
+    if (!sideGravel(entry.support)) unsafe(entry.support)
     if (working && deferredSteps.has(working)) continue
     if (AIR.has(get(entry.support).name) && !caveSeals.has(key(entry.support))) supportCells.add(key(entry.support))
   }

@@ -143,6 +143,23 @@ test('a slab floor may be installed over uncut dry gravel on a received foundati
   assert.notEqual((await run()).status, 'planned', 'the floor being dug is still protected')
 })
 
+test('untouched side gravel needs a dry foundation outside every cut, with no falling roof', async () => {
+  const f = plannerWorld(), plan = upper48(f)
+  ores(f, plan, 12)
+  const side = { x: 6, y: 12, z: 6 }
+  const run = () => planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 8, band: { low: 12, high: 12 } })
+  for (const y of [11, 12, 13]) f.put({ ...side, y }, 'gravel')
+  const dry = await run()
+  assert.equal(dry.status, 'planned', JSON.stringify(dry.diagnostics?.refusals))
+  for (const name of ['air', 'water']) {
+    f.put({ ...side, y: 10 }, name)
+    assert.notEqual((await run()).status, 'planned', name)
+  }
+  f.put({ ...side, y: 10 }, 'stone')
+  f.put({ ...side, z: 7, y: 14 }, 'gravel')
+  assert.notEqual((await run()).status, 'planned', 'never undermine a gravel ceiling')
+})
+
 test('an extension through a dry gravel cap on solid rock is re-evaluated once, preserving the received upper landing', async () => {
   const f = plannerWorld(), plan = upper48(f)
   ores(f, plan, 17)
