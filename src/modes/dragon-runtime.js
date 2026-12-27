@@ -512,7 +512,12 @@ function createDragonRuntime (ports) {
   const inMine = () => {
     let record = stepRecord
     if (!record) { try { record = state.peek ? state.peek() : null } catch { record = null } }
-    return Boolean(record && inOwnMine({ runtime, getFeet: ports.getFeet ?? (() => raw()?.position), record }))
+    // The early-job handoff above is stage-specific. Spatial guards and
+    // the restart watch need actual occupancy on later refit trips too.
+    if (!record || raw()?.dimension !== 'overworld') return false
+    return require('./mining/mine-location').insideAnyMine({
+      runtime, shared, getBlock, getFeet: ports.getFeet ?? (() => raw()?.position)
+    }, record)
   }
   // What a standstill is answered with (standstill-response.js); each says whether it did anything.
   const standstill = {

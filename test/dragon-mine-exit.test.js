@@ -24,7 +24,7 @@ const { createDragonState } = require('../src/modes/dragon-state')
 
 const turns = async n => { for (let i = 0; i < n; i++) await new Promise(resolve => setImmediate(resolve)) }
 
-async function scene (t, house) {
+async function scene (t, house, stage = 'early') {
   const w = createMineWorld(t)
   // The mine is dug until a branch step is under way, the Bot standing in it.
   for (let i = 0; i < 200 && !((w.branch.progress.upper.cursor ?? 0) >= 3 && insideMine(w.ctx, w.branch)); i++) await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 8 })
@@ -34,6 +34,7 @@ async function scene (t, house) {
   const raw = () => ({ ...w.raw, position: w.feet() }), host = () => ({ getLife: () => w.raw.lifecycle, meta: { startGame: { seed: 1 } }, world: { getBlock: w.getBlock } })
   const seed = createDragonState({ root: w.ctx.root, shared: {}, getState: raw, getLife: () => w.raw.lifecycle, getWorldId: () => 1 })
   const record = seed.record()
+  record.stage = stage
   Object.assign(record.early, { spawnReady: true, mine: { branch: w.branch } })
   assert.equal(await seed.save(record), true)
   const shared = { playerHouse: house }, lines = [], calls = { early: 0 }
@@ -48,6 +49,36 @@ async function scene (t, house) {
   return { w, rt, run, lines, shared, calls }
 }
 const REPAIR = { origin: { x: 40, y: 70, z: 40 }, done: false, built: true, repair: { state: 'running', since: 1e9 - 1000 } }
+
+test('a later stronghold refit still identifies a commissioned mine for the supervised restart watch', async t => {
+  const { w, rt, shared } = await scene(t, REPAIR, 'stronghold')
+  const { watchHost, CHECK_MS } = require('../src/runtime/safe-restart')
+  const fs = require('node:fs')
+  const file = require('node:path').join(w.ctx.root, 'restart-test.json')
+  fs.writeFileSync(file, '{}')
+  const spot = w.feet()
+  let clock = 10000, restarts = 0, busy = true
+  shared.restartShelter = () => rt.inMine() ? 'mine' : null
+  const host = { shared, log () {}, restart () { restarts++ }, canReload: () => !busy,
+    getState: () => ({ ...w.raw, position: { ...w.feet(), y: w.feet().y + 1.62 } }),
+    entities: { nearby: () => [] } }
+  const watch = watchHost({ host, file, now: () => (clock += CHECK_MS) })
+  watch.tick()
+  assert.equal(restarts, 0)
+  busy = false
+  w.setFeet(w.plan.shaft.approach)
+  watch.tick()
+  assert.equal(restarts, 0)
+  w.setFeet(spot)
+  w.raw.dimension = 'nether'
+  watch.tick()
+  assert.equal(restarts, 0)
+  w.raw.dimension = 'overworld'
+  assert.equal(rt.inMine(), true)
+  watch.tick()
+  assert.equal(restarts, 1)
+  assert.equal(fs.existsSync(file), false)
+})
 
 test('the house repair falls due inside the mine: the expedition keeps the player, takes the ladder out, then hands over', async t => {
   const { w, rt, run, lines, calls } = await scene(t, REPAIR)
