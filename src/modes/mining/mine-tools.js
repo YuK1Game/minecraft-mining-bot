@@ -60,7 +60,9 @@ function spareStation (ctx, items, tool, shaftOnly, table) {
         !ctx.getBlock || !ctx.getFeet?.() || !table.ready(branch, { wood: count('stick', items) >= 2 ? 0 : 2 })) return false
     const uses = picks.reduce((sum, p) => sum + (digTool([p], 'minecraft:stone')?.remaining ?? 0), 0)
     if (uses > 24) return false
-    return table.near() || table.spots(plan).length || table.wallStands(branch).length ? 'wall' : false
+    // Do not leave the current stand for an optional spare. The actual
+    // workbench supply can still seek another stand when required.
+    return table.near() || table.spots(plan).length ? 'wall' : false
   }
   if (picks.length !== 1 || branch.shaft?.entry || branch.shaft?.depth < shaft.topY || ctx.shared.mineSpareAsked === plan.id ||
       !(tool.remaining < shaft.topY - shaft.bottomY)) return false
