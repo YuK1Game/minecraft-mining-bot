@@ -36,6 +36,21 @@ async function wait (s, from, ms) {
   return out
 }
 
+test('a stationary mob that failed to approach cannot falsely finish a move to another level', async () => {
+  const mob = enderman(1936.5, 71, 1812.5)
+  const s = scene({ actors: [mob], hops: [{ x: 1931, y: 71, z: 1812 }] })
+  s.ctx.shared.netherPearlPost = { missedDraws: [{ id: mob.runtimeId, position: { ...mob.position } }] }
+  s.hunt.level = { to: { x: 1943, y: 64, z: 1812 }, since: 0, seen: [{ x: 1936, y: 71, z: 1812, id: mob.runtimeId, at: 100 }] }
+  await s.run(1000)
+  assert.equal(s.asked.length, 1)
+  assert.ok(s.hunt.level.to)
+  assert.equal(s.hunt.level.seen.length, 0)
+  mob.position.x -= 3
+  await s.run(2000)
+  assert.equal(s.hunt.level.to, undefined)
+  assert.equal(s.hunt.level.seen.length, 1)
+})
+
 test('endermen seen only nine blocks below for a minute: the Bot goes to the cell one stood on, and the hole is chosen again there', async () => {
   const s = scene({ actors: [enderman(1935.5, 64, 1815.5)], hops: [{ x: 1932, y: 68, z: 1813 }, { x: 1934, y: 64, z: 1815 }] })
   assert.equal(await wait(s, 1000, WAIT_MS), null)

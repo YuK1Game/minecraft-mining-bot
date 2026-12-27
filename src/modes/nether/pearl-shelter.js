@@ -169,6 +169,18 @@ async function build (ctx, n, post, at, { walk, failed, pending }) {
   return pending(`森の床に高さ2の退避場所を作ります（壁と天井 ${parts.filter(q => full(read(get, q))).length}/${parts.length}）`)
 }
 
+// Matching heights do not prove a walkable route over a lava gap.
+// Keep the last anger window, but do not renew it at an unchanged spot.
+function stalledDraw (ctx, state, order, hunt, post) {
+  const f = state.focus
+  if (!f || f.tries < 3 || !f.position || f.wear !== (hunt.worn ?? 0)) return
+  const same = order.find(m => m.runtimeId === f.id)
+  if (!same || distance(same.position, f.position) >= 2) return
+  state.missedDraws = [...(state.missedDraws ?? []).filter(m => m.id !== f.id), { id: f.id, position: f.position, post: post.key }].slice(-16)
+  f.tries = 0
+  ctx.log?.('プレイヤーモード: 同じ場所で3回誘っても近づいてこないため、この個体が移動するまで別の相手を探します。')
+}
+
 // Hold the chase lock in both cells. Peek from the first roofed cell and
 // step straight back after a look. No second target during its anger window.
 async function watch (ctx, post, state, at, { now, hunt, order, comes, sees, headOf, looked, walk, goIn, pending, shot, failed }) {
@@ -179,14 +191,20 @@ async function watch (ctx, post, state, at, { now, hunt, order, comes, sees, hea
   if (!post.cells.some(p => key(p) === key(at)) || ctx.runtime.raw()?.health < 16 || now - (state.lookedAt ?? -Infinity) < 6000) {
     return goIn('横穴の奥で、誘ったエンダーマンを迎え撃ちます')
   }
-  const candidates = order.filter(m => (!state.focus || state.focus.id === m.runtimeId) && comes(m))
+  stalledDraw(ctx, state, order, hunt, post)
+  if (state.view !== post.key) { state.view = post.key; delete state.blindSince }
+  const missed = state.missedDraws ?? []
+  state.missedDraws = missed.filter(t => !order.some(m => m.runtimeId === t.id && distance(t.position, m.position) >= 2))
+  const candidates = order.filter(m => (!state.focus || state.focus.id === m.runtimeId) && comes(m) &&
+    !state.missedDraws.some(t => t.id === m.runtimeId))
   const deep = candidates.find(m => sees(end, m))
   const peek = !shot && candidates.find(m => sees(front, m))
   const target = deep || peek
   if (!target) {
     if (!state.focus && !shot && order.length) {
       state.blindSince ??= now
-      if (now - state.blindSince >= 60000 && now - (hunt.contactAt ?? -Infinity) > 60000) {
+      const stranded = order.some(m => state.missedDraws.some(t => t.id === m.runtimeId && t.post === post.key))
+      if ((stranded || now - state.blindSince >= 60000) && now - (hunt.contactAt ?? -Infinity) > 60000) {
         delete state.blindSince
         return failed('屋根の下から見通せる別の場所を探します', true)
       }
@@ -197,7 +215,10 @@ async function watch (ctx, post, state, at, { now, hunt, order, comes, sees, hea
   if (deep && !inside) return goIn('横穴の奥から誘います')
   if (!deep && inside) return await walk(front) ? pending('屋根の下からエンダーマンを1体だけ誘います') : failed('屋根の下を移動できません')
   if (await looked(headOf(target))) {
-    state.focus = { id: target.runtimeId, until: now + 25000 }
+    const f = state.focus, wear = hunt.worn ?? 0
+    const again = f?.position && f.id === target.runtimeId && f.wear === wear && distance(f.position, target.position) < 2
+    state.focus = { id: target.runtimeId, until: now + 25000, wear, tries: again ? f.tries + 1 : 1,
+      position: again ? f.position : { ...target.position } }
     state.drawnAt[target.runtimeId] = state.lookedAt = now
     hunt.looks = (hunt.looks ?? 0) + 1
     hunt.draws = (hunt.draws ?? 0) + 1

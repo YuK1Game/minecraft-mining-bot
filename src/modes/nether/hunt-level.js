@@ -78,10 +78,12 @@ function herdNear (ctx, ...places) {
 async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () => true, build = null, home = null } = {}) {
   const level = hunt.level ??= { since: now, movedAt: now, swings: hunt.swings ?? 0, draws: hunt.draws ?? 0 }
   const feet = ctx.getFeet()
-  const mobs = endermen(ctx, feet)
+  const ignored = ctx.shared?.netherPearlPost?.missedDraws ?? []
+  const mobs = endermen(ctx, feet).filter(m => !ignored.some(t => t.id === m.runtimeId && far(t.position, m.position) < 2))
   const onLevel = mobs.find(m => Math.abs(m.position.y - feet.y) < GAP && far(m.position, feet) <= ON_M) ?? null
   // Every sighting counts, whatever the Bot does next.
-  const list = level.seen = (Array.isArray(level.seen) ? level.seen : []).filter(o => now - o.at <= SEEN_MS)
+  const list = level.seen = (Array.isArray(level.seen) ? level.seen : []).filter(o =>
+    now - o.at <= SEEN_MS && !ignored.some(t => t.id === o.id && far(t.position, o) < 2))
   for (const m of mobs) {
     if (m.position.y >= ROOF_Y || list.some(o => o.id === m.runtimeId && now - o.at < NOTE_MS)) continue
     list.push({ ...cellOf(m.position), id: m.runtimeId, at: now })

@@ -214,3 +214,33 @@ test('a damaged wall does not allow another lure, and a healthy post holds only 
   await h.step(30000)
   assert.equal(h.looked.length, 1)
 })
+
+test('looks at a stationary enderman across a gap do not extend the lock forever or invite a crowd', async () => {
+  const h = hunt({ wall: true })
+  const post = { mouth: { x: 0, y: 45, z: 0 }, cells: [{ x: -1, y: 45, z: 0 }, { x: -2, y: 45, z: 0 }], key: 'a', ready: true }
+  for (const c of post.cells) for (const y of [c.y, c.y + 1]) h.grid.set([c.x, y, c.z].join(), air)
+  const seen = [], state = { drawnAt: {} }, log = []
+  h.ctx.log = m => log.push(m)
+  const opts = { hunt: {}, order: h.actors, comes: () => true, sees: () => true, headOf: m => m.runtimeId,
+    looked: async id => { seen.push(id); return true }, walk: async () => true, goIn: () => null, pending: () => null, failed: () => null }
+  const watch = now => require('../src/modes/nether/pearl-shelter').watch(h.ctx, post, state, post.cells[1], { ...opts, now })
+  for (const now of [0, 7000, 14000, 21000, 28000, 35000]) await watch(now)
+  assert.deepEqual(seen, ['a', 'a', 'a'])
+  await watch(41000)
+  assert.equal(seen.at(-1), 'b')
+  h.actors[0].position.x -= 4
+  await watch(68000)
+  assert.equal(seen.at(-1), 'a', 'a real change in the approach makes the old target worth trying')
+})
+
+test('a stationary mob missed from an old hole does not discard the next one immediately', async () => {
+  const h = hunt({ wall: true })
+  const post = { mouth: { x: 0, y: 45, z: 0 }, cells: [{ x: -1, y: 45, z: 0 }, { x: -2, y: 45, z: 0 }], key: 'new', ready: true }
+  for (const c of post.cells) for (const y of [c.y, c.y + 1]) h.grid.set([c.x, y, c.z].join(), air)
+  const state = { drawnAt: {}, view: 'old', blindSince: 1, missedDraws: [{ id: 'a', post: 'old', position: { ...h.actors[0].position } }] }
+  const watch = now => require('../src/modes/nether/pearl-shelter').watch(h.ctx, post, state, post.cells[1], {
+    now, hunt: {}, order: h.actors, comes: () => true, sees: () => false, goIn: () => 'watch', failed: () => 'relocate'
+  })
+  assert.equal(await watch(70000), 'watch')
+  assert.equal(await watch(131000), 'relocate')
+})
