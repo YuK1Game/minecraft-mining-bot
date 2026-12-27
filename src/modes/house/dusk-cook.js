@@ -30,13 +30,18 @@ async function duskCook (ctx, { clock, sleepAt, approach, walk }) {
   const items = bag()
   const route = ctx.memory?.nether
   const { NETHER_FOOD_ENTER, refillGoal } = require('../nether/nether-food')
-  const minimum = ctx.memory?.stage === 'nether' && route?.roundTrip
+  const preparingEnd = ctx.memory?.stage === 'stronghold' && !ctx.memory.stronghold?.departed &&
+    !ctx.memory.recovery && !ctx.memory.lootRecovery
+  const minimum = preparingEnd ? 32 : ctx.memory?.stage === 'nether' && route?.roundTrip
     ? refillGoal(route, 32, NETHER_FOOD_ENTER) : 4
   if (!items || items.reduce((n, i) => n + (PROVISIONS.test(i.name) ? i.count : 0), 0) >= minimum) return null
   const meat = items.filter(i => MEAT.test(i.name) && i.count > 0).sort((a, b) => b.count - a.count)[0]
-  const fuel = items.find(i => /^minecraft:(?:coal|charcoal)$/.test(i.name) && i.count > 0)
+  const coal = items.find(i => /^minecraft:(?:coal|charcoal)$/.test(i.name) && i.count > 0)
   if (!meat) return null
-  const queued = fuel ? null : queuedOven(ctx, { amount: 1 })
+  const queued = coal ? null : queuedOven(ctx, { amount: 1 })
+  const planks = !queued && !coal && preparingEnd && items.some(i => /_log$/.test(i.name) && i.count >= 4)
+    ? items.find(i => /^minecraft:(?!crimson_|warped_).+_planks$/.test(i.name) && i.count > 0) : null
+  const fuel = coal ?? planks
   const at = fuel ? homeFurnaces(ctx).find(p => idleOven(ctx, p)) : queued?.at
   if (!at) return null
   walk.cookTried = true
@@ -45,11 +50,13 @@ async function duskCook (ctx, { clock, sleepAt, approach, walk }) {
   const count = (rows, name) => rows.reduce((n, i) => n + (i.name === name ? i.count : 0), 0)
   const before = bag()
   if (!before || (fuel && !count(before, fuel.name))) return null
-  const amount = Math.min(3, free(), count(before, meat.name), queued?.capacity ?? 8)
+  const capacity = planks ? Math.floor(count(before, planks.name) * 1.5) : queued?.capacity ?? 8
+  const amount = Math.min(3, free(), count(before, meat.name), capacity)
   if (amount < 1) return null
   const output = meat.name.replace('minecraft:', 'minecraft:cooked_'), held = count(before, output)
   queued?.mark()
-  const cooked = await house.smelt(at, meat.name, amount, fuel?.name ?? null, fuel ? 1 : 0, output, { queuedOnly: !fuel })
+  const charge = planks ? Math.ceil(amount / 1.5) : fuel ? 1 : 0
+  const cooked = await house.smelt(at, meat.name, amount, fuel?.name ?? null, charge, output, { queuedOnly: !fuel })
   const after = bag()
   if (!after || ctx.cancelled?.() || !(cooked > 0)) return null
   const gained = Math.min(amount, cooked, count(after, output) - held)

@@ -60,6 +60,33 @@ test('dusk at home uses the short wait for one confirmed batch, leaving the bed 
   assert.equal(f.used, 1)
 })
 
+test('before the stronghold departure a safe dusk cooks carried meat with spare ordinary planks while retaining the assembly stock', async () => {
+  const f = kitchen(11600)
+  f.ctx.memory.stage = 'stronghold'
+  f.ctx.memory.stronghold = {}
+  f.items[1] = { name: 'minecraft:birch_planks', count: 2 }
+  f.items.push({ name: 'minecraft:cooked_beef', count: 15 }, { name: 'minecraft:oak_log', count: 8 })
+  assert.match((await f.step()).reason, /3個.*受け取り/)
+  assert.deepEqual(f.meals[0], [f.oven, 'minecraft:porkchop', 3, 'minecraft:birch_planks', 2, 'minecraft:cooked_porkchop'])
+  f.time = 12600
+  await f.step()
+  assert.equal(f.used, 1)
+})
+
+test('dusk preserves the last wood and uses no unsupported fuel or unconfirmed cooking time', async () => {
+  for (const variant of ['last wood', 'nether plank', 'late', 'departed', 'no receipt', 'single fuel']) {
+    const f = kitchen(variant === 'late' ? 12400 : 11600, variant !== 'no receipt')
+    f.ctx.memory.stage = 'stronghold'
+    f.ctx.memory.stronghold = { departed: variant === 'departed' }
+    f.items[1] = { name: variant === 'nether plank' ? 'minecraft:crimson_planks' : 'minecraft:birch_planks', count: 1 }
+    f.items.push({ name: 'minecraft:cooked_beef', count: 15 }, { name: 'minecraft:oak_log', count: variant === 'last wood' ? 3 : 4 })
+    const out = await f.step()
+    assert.equal(f.meals.length, ['single fuel', 'no receipt'].includes(variant) ? 1 : 0, variant)
+    assert.equal(out.reason.includes('個、持ち物に受け取り'), variant === 'single fuel', variant)
+    if (f.meals.length) assert.equal(f.meals[0][2], 1)
+  }
+})
+
 test('an idle oven with a recorded charcoal charge can be checked for dusk cooking even with an empty fuel bag', async () => {
   const f = kitchen()
   f.items[1].count = 0
