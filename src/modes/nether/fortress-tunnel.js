@@ -126,6 +126,18 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   // elsewhere), and not within REOPEN_MS: walking back along its own tunnel and forward again finds the same end.
   if (plan.done && plan.walled && Math.hypot(at.x - plan.walled.x, at.z - plan.walled.z) >= WALLED_M) reopen(plan, t)
   if (plan.done) return null
+  // On a stair edge the collision box can rest on the last tread with
+  // the centre over air. The dig guard correctly rejects every target
+  // from there. Use the ordinary simulated ledge connector first.
+  if (typeof ctx.hands?.footing === 'function' && typeof ctx.getFeet === 'function' &&
+      isAir(getBlock(at.x, at.y - 1, at.z)) && require('../ledge-footing').onRim(getBlock, ctx.getFeet())) {
+    const moved = await ctx.hands.footing({ x: goal.x + 0.5, y: at.y, z: goal.z + 0.5 })
+    if (moved || ctx.cancelled?.()) {
+      delete plan.path
+      delete plan.stateFail
+      return pending('階段の縁から足場に戻り、地下通路の続きと足元を確かめます')
+    }
+  }
   // Gold ore that touches the tunnel is taken on the way, for the next pair of boots (tunnel-gold.js).
   const gold = await require('./tunnel-gold').mineGoldBeside(ctx, plan, at, { cellIssue, pending })
   if (gold) return gold

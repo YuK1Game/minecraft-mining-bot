@@ -444,6 +444,29 @@ test('stairs down do not take the floor of their own upper steps or of the tunne
 })
 
 // Live 2026-12-10 13:47 JST: by a bastion's wall the tunnel dug a gilded blackstone (piglins anger at it).
+test('a return halted with only its trailing edge on a stair restores footing before digging', async () => {
+  const w = world({ '0,61,0': air, '0,62,0': air, '0,63,0': air, '0,62,1': air, '0,63,1': air })
+  const at = { x: 0, y: 62, z: 0 }, goal = { x: 0, z: -180 }
+  const nether = { fortressTunnel: { v: PLAN_V, goal, dug: ['0,62,1', '0,63,1'], path: [at], stateFail: { tries: 12 } } }
+  let feet = { x: 0.5, y: 62, z: 0.81 }, restored = 0
+  const ctx = { getBlock: w.getBlock, getFeet: () => feet, hands: {
+    footing: async toward => {
+      const choices = require('../src/modes/ledge-footing').footings(w.getBlock, feet, toward)
+      assert.ok(choices.length)
+      feet = choices[0].target
+      restored++
+      return true
+    },
+    mine: async () => assert.fail('do not dig with the centre over air')
+  } }
+  const out = await tunnelStep(ctx, nether, at, goal, { pending, returning: true, walk: async () => assert.fail('use the ledge connector') })
+  assert.match(out.reason, /階段の縁/)
+  assert.equal(restored, 1)
+  assert.equal(require('../src/modes/ledge-footing').onRim(w.getBlock, feet), false)
+  assert.equal(nether.fortressTunnel.path, undefined)
+  assert.equal(nether.fortressTunnel.stateFail, undefined)
+})
+
 test('a short climb never plans to stand on headroom it will have mined on the way up', () => {
   for (const level of [96, 97, 98, 100]) {
     const w = world({ '0,94,0': air, '0,95,0': air })

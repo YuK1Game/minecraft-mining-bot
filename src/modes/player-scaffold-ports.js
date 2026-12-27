@@ -129,8 +129,20 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
     const at = getFeet()
     if (!offGrid(at)) return false
     const y = Math.floor(at.y), cx = Math.floor(at.x), cz = Math.floor(at.z), out = []
+    // The physics model settles on the 7/8 top of soul sand. Its useful
+    // neighbour is often a full block on that layer, not a step down.
+    const under = block(cx, y, cz)
+    const shallow = Math.abs(at.y - y - 0.875) < 1e-4 && under?.known === true &&
+      under.name === 'minecraft:soul_sand' && under.boundingBox === 'block' && !under.extra?.length
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
       const x = cx + dx, z = cz + dz, below = block(x, y - 1, z)
+      if (shallow && Math.abs(dx) + Math.abs(dz) === 1) {
+        const tread = block(x, y, z)
+        if (tread?.known && tread.boundingBox === 'block' && !tread.extra?.length && !low(tread) &&
+            !/soul_sand|fire|magma|cactus/.test(tread.name) && air({ x, y: y + 1, z }) && air({ x, y: y + 2, z })) {
+          out.push({ x: x + 0.5, y: y + 1, z: z + 0.5 })
+        }
+      }
       if ((dx || dz) && below?.known === true && below.boundingBox === 'block' && !low(below) && air({ x, y, z }) && air({ x, y: y + 1, z })) out.push({ x: x + 0.5, y, z: z + 0.5 })
     }
     const cost = cell => toward ? Math.hypot(cell.x - toward.x, cell.z - toward.z) : Math.hypot(cell.x - at.x, cell.z - at.z)
