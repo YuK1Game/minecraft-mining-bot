@@ -102,7 +102,7 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
   // oscillate between the survey point and a nearby confirmed stand.
   const inArea = () => {
     const here = ctx.getFeet?.()
-    return !!here && Math.hypot(here.x - destination.x - 0.5, here.z - destination.z - 0.5) <= 10
+    return !!here && Math.hypot(here.x - destination.x - 0.5, here.z - destination.z - 0.5) <= ARRIVED_M
   }
   if (flockHome && inArea()) {
     delete step[targetKey]

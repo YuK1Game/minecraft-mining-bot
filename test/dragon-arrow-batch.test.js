@@ -77,6 +77,19 @@ test('an arrow order with a feather already held still collects a second drop be
   assert.equal(items[1].count, 3)
 })
 
+test('arrow preparation reports the material in use without claiming a crafted batch', () => {
+  const { arrowActivity } = require('../src/modes/stronghold/arrow-feathers')
+  const bag = { arrow: 51, stick: 1 }
+  const line = () => arrowActivity(name => bag[name] ?? 0)
+  assert.match(line(), /ニワトリ.*矢51本/)
+  bag.feather = 1
+  assert.match(line(), /砂利を探して/)
+  bag.gravel = 1
+  assert.match(line(), /掘り直して/)
+  bag.flint = 1
+  assert.match(line(), /作業台.*矢51本/)
+})
+
 test('a bird one block below is judged at the combat aim point, and a successful short walk alone never counts as in range', async () => {
   const { collect } = require('../src/modes/dragon-supply-gather')
   const { ctx } = materials({ diamond_sword: 1, arrow: 37, stick: 2 })

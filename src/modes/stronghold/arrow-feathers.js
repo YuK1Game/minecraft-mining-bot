@@ -87,4 +87,12 @@ async function detour (ctx, actor) {
   return true
 }
 
-module.exports = { nearbyChicken, searchHome, detour }
+function arrowActivity (held) {
+  const have = '（矢' + held('arrow') + '本）'
+  if (!held('stick')) return '矢に使う棒を用意しています' + have + '。'
+  if (!held('feather')) return '矢の羽根を集めるためニワトリを探しています' + have + '。'
+  if (!held('flint')) return (held('gravel') ? '砂利を掘り直して火打石を集めています' : '矢に使う火打石を取るため砂利を探しています') + have + '。'
+  return '矢の材料がそろいました。作業台を確認します' + have + '。'
+}
+
+module.exports = { nearbyChicken, searchHome, detour, arrowActivity }

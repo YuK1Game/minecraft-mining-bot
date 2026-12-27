@@ -798,8 +798,12 @@ function createDragonSupplies (ctx) {
             kitIron = require('./dragon-supply-kit').refitIronCost(rows(), worn(), gear)
           }
           const iron = outfit ? require('./house/kit-iron').kitNeed(getInventory(), { worn: runtime.armor?.(), diamondFirst: true }) : Math.min(24, kitIron)
+          const arrowWork = name === 'arrow' && ctx.memory?.stage === 'stronghold' &&
+            require('./stronghold/arrow-feathers').arrowActivity
+          if (arrowWork) ctx.activity?.(arrowWork(held))
           const input = await acquire(missing[0], Math.max(missing[1] * times, arrowParts, iron))
           if (!input.done && input.result) return input
+          if (arrowWork && !cancelled() && getInventory()) return pending(arrowWork(held))
         }
       } else if (small.has(name)) await bench.craftSmall(full(name), 1)
       else {

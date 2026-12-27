@@ -116,6 +116,11 @@ test('flock search releases an area a few steps from the centre without another 
     assert.equal(until(), false)
     feet = { x: destination.x - 4.5, y: 46, z: destination.z - 1.5 }
     assert.equal(until(), true)
+    feet = { x: destination.x + 7.5, y: 46, z: destination.z + 10.5 }
+    assert.equal(until(), true, 'a near bank in the survey area also ends the search trip')
+    feet = { x: destination.x + 22.5, y: 46, z: destination.z + 0.5 }
+    assert.equal(until(), false)
+    feet = { x: destination.x + 7.5, y: 46, z: destination.z + 10.5 }
     return { phase: 'stopped' }
   }
   const walk = () => roam(h.ctx, 'feather', step, feet, () => false, { afterWalks: true, flockHome: home })
