@@ -230,6 +230,31 @@ test('refused for fifteen seconds it says why once, and the search leads back on
 })
 
 // Live 2026-12-10 03:22-03:30 JST: eight cells north along the dug way, eight cells south by the search, 130 times.
+test('the return follows a complete detour after backing away from new lava in a recorded tunnel', async () => {
+  const goal = { x: 0, z: 180 }, at = { x: 0, y: Y, z: 0 }, dug = []
+  for (let z = -7; z <= 110; z++) for (const y of [Y, Y + 1]) dug.push([0, y, z].join())
+  const nether = { fortressTunnel: { goal, v: require('../src/modes/nether/fortress-tunnel').PLAN_V, dug } }
+  const open = new Set(dug), walked = [], said = []
+  const lava = { ...air, name: 'minecraft:lava' }
+  const getBlock = (x, y, z) => z === 1 && Math.abs(x) <= 1 && y >= Y - 1 && y <= Y + 2
+    ? lava : open.has([x, y, z].join()) ? air : rock
+  const ctx = { getBlock, log: msg => said.push(msg), hands: { canMine: () => true, pick: async () => true,
+    mine: async p => { assert.equal(getBlock(p.x, p.y, p.z), rock); open.add([p.x, p.y, p.z].join()); return true } } }
+  const walk = async p => {
+    assert.equal(getBlock(p.x, p.y, p.z), air)
+    assert.ok(p.z !== 1 || Math.abs(p.x) > 2)
+    walked.push([p.x, p.y, p.z].join())
+    Object.assign(at, p)
+    return true
+  }
+  for (let i = 0; i < 18; i++) await tunnelStep(ctx, nether, at, goal, { returning: true, pending, walk, recordStep () {} })
+  assert.equal(walked[0], [0, Y, -1].join())
+  assert.equal(new Set(walked).size, walked.length, walked.join(' / '))
+  assert.equal(at.x, 0)
+  assert.ok(at.z >= 32, JSON.stringify(at))
+  assert.ok(!said.some(line => line.includes('行き先が')))
+})
+
 test('a detour well past the reversing stretch can rejoin a forward tunnel before five minutes', async () => {
   const s = scene([[0, 0, 0, 400]], { feet: { x: 0, y: Y, z: 132 } })
   await s.step()

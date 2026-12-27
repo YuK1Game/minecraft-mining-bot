@@ -199,7 +199,14 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
   }
   if (plan.trunkTurn && t - plan.trunkTurn.at >= TURN_REST_MS) delete plan.trunkTurn
   const exposed = !near && !returning && way.slice(0, HOP + 2).some(p => exposedEdge(getBlock, p, dug))
-  const trunk = trunkShut || turning || exposed ? [] : way
+  // A connector may start with a step back from lava. Replacing it there
+  // with the old tunnel walk sends us straight back to the blocked step.
+  // Keep only a path ending on received open tunnel cells. The normal
+  // checkStep below still validates every dig and every step of a hop.
+  const endCell = plan.pathLevel === null && Array.isArray(plan.path) && plan.path.at(-1)
+  const connector = endCell && !turning && key(endCell) !== key(at) && dug.has(key(endCell)) &&
+    standable(endCell) && plan.path.some(p => key(p) === key(at)) && (returning || !exposedEdge(getBlock, endCell, dug))
+  const trunk = trunkShut || turning || exposed || connector ? [] : way
   if (trunk.length) {
     const first = checkStep(getBlock, at, trunk[0])
     if (!first.ok && first.why === 'unknown' && (plan.unknownWaits = (plan.unknownWaits ?? 0) + 1) <= UNKNOWN_WAITS) return pending('地下通路の先の地形を受信しています')
@@ -235,14 +242,14 @@ async function tunnelStep (ctx, nether, at, goal, { pending, walk, recordStep, n
     if (link) plan.trunkTurn.join = { x: link.x, y: link.y, z: link.z }
   }
   const link = turning && plan.trunkTurn.join
-  const rejoin = link && standable(link) && !exposedEdge(getBlock, link, dug) ? link
+  const rejoin = connector ? endCell : link && standable(link) && !exposedEdge(getBlock, link, dug) ? link
     : turning || exposed ? null : rejoinCell(dug, at, way, leftFrom, standable, joined)
-  let joining = false
-  let path = !rejoin && Array.isArray(plan.path) && plan.pathLevel === level ? plan.path : []
+  let joining = Boolean(connector)
+  let path = connector || (!rejoin && Array.isArray(plan.path) && plan.pathLevel === level) ? plan.path : []
   const on = path.findIndex(p => p.x === at.x && p.y === at.y && p.z === at.z)
   path = on >= 0 ? path.slice(on) : []
   // Walking cells already open, the way is searched on before its end is in reach, so each walk is a full HOP.
-  if (path.length >= 2 && path.length <= HOP) {
+  if (!connector && path.length >= 2 && path.length <= HOP) {
     const ahead = checkStep(getBlock, at, path[1])
     if (ahead.ok && openNow(ahead.open)) path = []
   }
