@@ -266,6 +266,18 @@ async function recoverDragon (ctx, record) {
   }
   if (recovery.gather) {
     const { name, count } = recovery.gather
+    // Auto-equip can move a just-crafted item out of the main bag
+    // before acquire() gets its next look. This order equips the player,
+    // not a second set for a chest. Check the authoritative slot first.
+    if (count === 1 && ctx.runtime.armor && (name === 'shield' || /_(helmet|chestplate|leggings|boots)$/.test(name))) {
+      const armor = ctx.runtime.armor()
+      if (ctx.shared?.inventoryUncertain || armor?.known !== true) return working('復帰用の防具とオフハンドの受信を待っています。')
+      const slots = name === 'shield' ? [armor.offhand] : armor.worn ?? []
+      if (slots.some(i => i?.name && require('./dragon-supply-kit').matches(name, { ...i, count: i.count ?? 1 }))) {
+        delete recovery.gather
+        return working(name === 'shield' ? '復帰用の盾をオフハンドに確認しました。' : '復帰用の防具を装備欄で確認しました。')
+      }
+    }
     // Food goes through the supplies too: inside the mine with raw meat and no fuel, they mine the coal there. Straight
     // to provisionFood, the cook walked home for want of coal and the coal step walked back down, twenty minutes over
     // (live 2026-11-28 23:42-00:03 JST: raw meat 8, no coal or wood, 「coal 0/1」 then 「狩りで得た肉を確認して調理します」).

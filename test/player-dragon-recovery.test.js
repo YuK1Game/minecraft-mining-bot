@@ -19,6 +19,33 @@ function setup (dimension = 'overworld') {
   return { ctx, record, raw, calls, actors }
 }
 
+test('an auto-equipped shield or armour completes just its own rearm order without mining for a duplicate', async () => {
+  for (const name of ['shield', 'iron_chestplate']) {
+    const { ctx, record, calls } = setup()
+    const gear = { known: true, offhand: { name: 'minecraft:shield', durabilityRemaining: 336 },
+      worn: [{ name: 'minecraft:iron_chestplate', durabilityRemaining: 240 }] }
+    ctx.runtime.armor = () => gear
+    ctx.supplies.acquire = async () => { calls.push('acquire'); return { done: false } }
+    Object.assign(record.recovery, { lootChecked: true, rearm: true, gather: { name, count: 1 } })
+    gear.known = false
+    await recoverDragon(ctx, record)
+    assert.ok(record.recovery.gather)
+    assert.equal(calls.length, 0)
+    gear.known = true
+    const before = calls.length
+    assert.match((await recoverDragon(ctx, record)).reason, /確認しました/)
+    assert.equal(calls.length, before)
+    assert.equal(record.recovery.gather, undefined)
+    assert.equal(record.recovery.rearm, true)
+    record.recovery.gather = { name, count: 1 }
+    gear.worn = []
+    gear.offhand = { name: 'minecraft:totem_of_undying' }
+    await recoverDragon(ctx, record)
+    assert.deepEqual(calls, ['acquire'])
+    assert.ok(record.recovery.gather)
+  }
+})
+
 test('a surface leg never targets an installed iron level in an overworld refit for the Nether', async () => {
   const { ctx, record, calls } = setup()
   const site = { dimension: 'overworld', at: Date.now(), position: { x: 36, y: 22, z: 0 } }
