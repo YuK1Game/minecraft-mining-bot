@@ -305,6 +305,20 @@ function createDragonRuntime (ports) {
       if (gained) return { phase: 'recovering', reason: `拠点近くで ${kit} を回収しました。` }
       shared.starterKitRetry = Date.now() + 30000
     }
+    // Rebuilding the kit can start a tree itself. Finish that trunk before
+    // the next recipe consumes the first log or takes us back down the shaft.
+    // Recovery of dropped equipment here still has priority.
+    const fellingStep = async () => {
+      const logs = shared.playerTree?.logs?.length, felling = await finishTree(ctx)
+      if (felling) judge(...says.tree(logs))
+      return felling
+    }
+    if (dim === 'overworld' && !inMine && !rest.inside() && record.recovery?.rearm && record.recovery.gather &&
+        record.recovery.lootChecked && record.lootRecovery?.dimension !== 'overworld' &&
+        shared.playerTree?.by === 'expedition' && !ports.threatened()) {
+      const felling = await fellingStep()
+      if (felling) return felling
+    }
     if (record.recovery || record.lootRecovery) {
       if (hadRecovery) judge(...says.recover(record))
       const recovery = await recoverDragon(ctx, record)
@@ -339,8 +353,8 @@ function createDragonRuntime (ports) {
       if (crown) { judge(...says.tree(1)); return crown }
     }
     if (dim === 'overworld' && (shared.playerTree || shared.playerScaffoldDebt) && !ports.threatened()) {
-      const logs = shared.playerTree?.logs?.length, felling = await finishTree(ctx)
-      if (felling) { judge(...says.tree(logs)); return felling }
+      const felling = await fellingStep()
+      if (felling) return felling
     }
     // An enemy that stands near without coming (a zombie in a hole, seven metres off) held the build for half an hour:
     // the build waits for it twenty seconds at a time, as the other steps do (dragon-threat-wait.js), then goes on

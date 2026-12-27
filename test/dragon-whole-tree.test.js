@@ -71,6 +71,26 @@ async function expedition (t, { scene = forest, feet = { x: 9887.5, y: 65, z: 10
   return w
 }
 
+test('rearming after a nether death still finishes the tree begun for the workshop before resuming the iron request', async t => {
+  const w = await expedition(t)
+  const first = w.step
+  w.step = async ctx => {
+    const out = await first(ctx)
+    if (ctx.shared.playerTree?.by === 'expedition') {
+      ctx.memory.stage = 'nether'
+      ctx.memory.recovery = { rearm: true, dimension: 'nether', lootChecked: true, gather: { name: 'iron_helmet', count: 1 } }
+      ctx.memory.lootRecovery = { dimension: 'nether', at: w.at }
+    }
+    return out
+  }
+  await w.pass(10000, { tickMs: 2000 })
+  const log = w.lines.slice(-8).join('\n')
+  assert.equal(w.said(BEGUN).length, 1, log)
+  assert.equal(w.standing(OAK), 0, log)
+  assert.equal(w.dig.count('oak_log'), 4)
+  assert.equal(w.shared.playerTree, undefined)
+})
+
 test('a log taken for the expedition is the first of its tree: the tree is down before the next work begins', async t => {
   const w = await expedition(t)
   w.tree = OAK
