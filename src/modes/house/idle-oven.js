@@ -1,6 +1,7 @@
 'use strict'
 
 const { homeFurnaces } = require('./house-furnace-work')
+const { queuedCapacity } = require('./house-furnace-visit')
 
 function previous (ctx, p) {
   return ctx.memory?.early?.furnaceWork?.ovens?.find(o => o.at?.x === p.x && o.at?.y === p.y && o.at?.z === p.z)
@@ -15,17 +16,17 @@ function idleOven (ctx, p) {
 
 // A saved charge is only a reason to open this oven once. The live
 // three-slot check belongs to house-smelt, as does the food receipt.
-function queuedOven (ctx, { returning = false } = {}) {
+function queuedOven (ctx, { returning = false, amount = 8 } = {}) {
   if (!ctx.shared?.expeditionStarterOnly || !ctx.memory?.early?.furnaceWork?.ovens?.length) return null
   for (const at of homeFurnaces(ctx)) {
     const prior = previous(ctx, at), charge = prior?.observed?.slots?.[1]
-    if (!(charge?.count > 0) || charge.known === false || !/^minecraft:(?:coal|charcoal)$/.test(charge.name) ||
+    if (!(amount > 0 && queuedCapacity(charge) >= amount) ||
         prior.intent || prior.minimum?.count > 0 || prior.observed.slots[0]?.count || prior.observed.slots[2]?.count) continue
     if (!idleOven(ctx, at) && !(returning && ctx.getBlock(at.x, at.y, at.z)?.known !== true)) continue
     const id = [at.x, at.y, at.z].join()
     const key = [prior.seenRound, prior.observed.generation, charge.name, charge.stackId, charge.count].join('/')
     const tried = ctx.shared.ovenChargeChecks ??= {}
-    if (tried[id] !== key) return { at, mark: () => { tried[id] = key } }
+    if (tried[id] !== key) return { at, capacity: queuedCapacity(charge), mark: () => { tried[id] = key } }
   }
   return null
 }

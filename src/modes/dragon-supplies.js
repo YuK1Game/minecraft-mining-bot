@@ -1299,8 +1299,7 @@ function createDragonSupplies (ctx) {
       // full stock. Pass that same number to the hunter so it can cook
       // the last meal instead of pursuing another six animals.
       const route = ctx.memory?.nether
-      const refill = kind === 'nether' && name === 'food' && route?.roundTrip && route.firstReturned &&
-        route.blazeSpawner && !route.barterGoal && !route.pearlGoal ? Math.max(NETHER_FOOD_ENTER, Math.ceil(need / 2)) : need
+      const refill = kind === 'nether' && name === 'food' ? require('./nether/nether-food').refillGoal(route, need) : need
       if (kind === 'nether' && name === 'food' && equipped + carried < NETHER_FOOD_ENTER) { delete filled[kind]; return { ...await acquire(name, refill - equipped), done: false } }
       if (filled[kind] && TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.75)) continue
       // A trip back to a hunting place the dug tunnel leads to asks only the cobblestone its stay uses (nether/trip-cobble.js).

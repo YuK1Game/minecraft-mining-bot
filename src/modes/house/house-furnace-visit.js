@@ -3,6 +3,13 @@
 const same = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.z === b.z
 const copy = value => structuredClone(value)
 const fuelYield = name => /^minecraft:(?:coal|charcoal)$/.test(name ?? '') ? 8 : /_(?:planks|log)$/.test(name ?? '') ? 1.5 : 0
+// Count whole recipes only. In particular, a lone plank cannot cook two
+// pieces and neither kind of Nether planks is fuel.
+function queuedCapacity (slot) {
+  if (!Number.isSafeInteger(slot?.count) || slot.count <= 0 || slot.known === false ||
+      !/^minecraft:(?:coal|charcoal|(?:oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo)_planks)$/.test(slot.name)) return 0
+  return Math.floor(fuelYield(slot.name) * slot.count)
+}
 
 // One short, exclusively owned visit. Cooking continues in the world after
 // the window closes; this port never waits for a timer or predicted output.
@@ -110,4 +117,4 @@ function createFurnaceVisit ({ operations, items, count, inventoryReady, until, 
   }
 }
 
-module.exports = { createFurnaceVisit, fuelYield }
+module.exports = { createFurnaceVisit, fuelYield, queuedCapacity }

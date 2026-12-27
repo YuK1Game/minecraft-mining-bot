@@ -71,6 +71,30 @@ test('an idle oven with a recorded charcoal charge can be checked for dusk cooki
   assert.equal(f.used, 1)
 })
 
+test('only an established hunt or a spawner sets the matching half-stock food order', () => {
+  const { refillGoal } = require('../src/modes/nether/nether-food')
+  const route = { roundTrip: true, firstReturned: true, blazeSpawner: { x: 0, y: 60, z: 10 } }
+  assert.equal(refillGoal(route, 32), 16)
+  assert.equal(refillGoal({ ...route, pearlGoal: 14 }, 32), 32)
+  const known = { ...route, pearlGoal: 14, pearlHunt: { goodSite: '1,2' } }
+  assert.equal(refillGoal(known, 32), 16)
+  assert.equal(refillGoal({ ...known, barterGoal: 14 }, 32), 32)
+  assert.equal(refillGoal({ ...known, roundTrip: false }, 32), 32)
+})
+
+test('a return to a productive forest cooks the last meal at dusk from a spare plank in the oven', async () => {
+  const f = kitchen()
+  f.items[1].count = 0
+  f.items.push({ name: 'minecraft:cooked_beef', count: 15 })
+  f.ctx.memory.nether = { roundTrip: true, firstReturned: true, pearlGoal: 14, pearlHunt: { goodSite: '10,5' } }
+  f.ctx.memory.early.furnaceWork = { ovens: [{ at: f.oven, observed: { slots: [{ count: 0 }, { name: 'minecraft:oak_planks', count: 1 }, { count: 0 }] } }] }
+  assert.match((await f.step()).reason, /1個.*受け取り/)
+  assert.deepEqual(f.meals[0], [f.oven, 'minecraft:porkchop', 1, null, 0, 'minecraft:cooked_porkchop'])
+  f.time = 12600
+  await f.step()
+  assert.equal(f.used, 1)
+})
+
 test('a short dusk, uncertain bag, active furnace or unconfirmed meal never supplies food by assumption', async () => {
   for (const why of ['late', 'unknown', 'busy', 'unconfirmed', 'hostile']) {
     const f = kitchen(why === 'late' ? 12400 : 11600, false)

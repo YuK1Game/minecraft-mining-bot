@@ -10,6 +10,14 @@ const NETHER_FOOD_MIN = 8
 // 2026-12-09 01:49 JST, cooked food 8 of 32) and ate one on the way, so the trip would turn back on its first look.
 const NETHER_FOOD_ENTER = NETHER_FOOD_MIN + 4
 
+// Match the food order to the half-stock accepted on a repeat trip.
+// Exploration of a new site keeps the full hunting target.
+function refillGoal (route, need, fallback = need) {
+  const known = route?.pearlGoal ? route.pearlHunt?.goodSite : route?.blazeSpawner
+  return route?.roundTrip && route.firstReturned && !route.barterGoal && known
+    ? Math.max(NETHER_FOOD_ENTER, Math.ceil(need / 2)) : fallback
+}
+
 // Keep the bow the objective when string can actually be gathered here.
 // A blind search otherwise walks right past food needed for this same kit.
 function foodOnBowSearch (ctx, held, wanted) {
@@ -27,4 +35,4 @@ function foodOnBowSearch (ctx, held, wanted) {
   return !stock(ctx.shared, 'bow', feet, 1) && !stock(ctx.shared, 'string', feet, 3 - held('string'))
 }
 
-module.exports = { NETHER_FOOD_MIN, NETHER_FOOD_ENTER, foodOnBowSearch }
+module.exports = { NETHER_FOOD_MIN, NETHER_FOOD_ENTER, foodOnBowSearch, refillGoal }

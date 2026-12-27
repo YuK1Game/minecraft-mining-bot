@@ -1,6 +1,6 @@
 'use strict'
 
-const { fuelYield } = require('./house-furnace-visit')
+const { fuelYield, queuedCapacity } = require('./house-furnace-visit')
 
 // The last plank may run out after one chop in a three-chop load. Budget
 // only the additional fuel for the received input, never replace a different
@@ -50,7 +50,7 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
             !pos || pos.x !== at.x || pos.y !== at.y || pos.z !== at.z ||
             ![0, 1, 2].every(i => held(i)?.known === true) ||
             held(0).count !== 0 || held(0).name || held(2).count !== 0 || held(2).name ||
-            !/^minecraft:(?:coal|charcoal)$/.test(held(1).name) || !(held(1).count >= 1)) return
+            !(request.amount > 0 && queuedCapacity(held(1)) >= request.amount)) return
       }
       // A recently used field furnace may still be hot. A lit block alone is not proof:
       // re-read this exact window, never touch other contents, and reserve two seconds

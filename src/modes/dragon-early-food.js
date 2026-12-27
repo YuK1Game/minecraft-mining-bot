@@ -247,7 +247,7 @@ async function provisionFood (ctx, wanted = 32) {
     // next log, each a walk out and back (live 2026-11-29 04:03-04:23 JST: 「food 1/6 ← log 0/1」, 「food 2/6 ← log 0/2」).
     const lack = bread ? null : require('./cook-fuel').fuelWanted(items, Math.max(amount, Math.min(8, rawCount, wanted - count)), ctx)
     const fuel = bread ? null : require('./cook-fuel').cookFuel(items, amount)
-    const queued = lack && !fuel && inHouse ? require('./house/idle-oven').queuedOven(ctx) : null
+    const queued = lack && !fuel && inHouse ? require('./house/idle-oven').queuedOven(ctx, { amount }) : null
     if (lack && !inspectHere && !queued) { const got = await ctx.supplies.acquire(lack.name, lack.count); return pending(got.reason, got.result) }
     const choice = { prefer: queued?.at, spent: at => !bread && ctx.goal?.spent?.(cookFailure(fuel?.name, at)) === true }
     const station = homeTarget(ctx, thing, choice).at

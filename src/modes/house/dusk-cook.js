@@ -28,13 +28,15 @@ async function duskCook (ctx, { clock, sleepAt, approach, walk }) {
   }
   if (free() < 1 || !safe()) return null
   const items = bag()
-  const minimum = ctx.memory?.stage === 'nether' && ctx.memory.nether?.roundTrip
-    ? require('../nether/nether-food').NETHER_FOOD_ENTER : 4
+  const route = ctx.memory?.nether
+  const { NETHER_FOOD_ENTER, refillGoal } = require('../nether/nether-food')
+  const minimum = ctx.memory?.stage === 'nether' && route?.roundTrip
+    ? refillGoal(route, 32, NETHER_FOOD_ENTER) : 4
   if (!items || items.reduce((n, i) => n + (PROVISIONS.test(i.name) ? i.count : 0), 0) >= minimum) return null
   const meat = items.filter(i => MEAT.test(i.name) && i.count > 0).sort((a, b) => b.count - a.count)[0]
   const fuel = items.find(i => /^minecraft:(?:coal|charcoal)$/.test(i.name) && i.count > 0)
   if (!meat) return null
-  const queued = fuel ? null : queuedOven(ctx)
+  const queued = fuel ? null : queuedOven(ctx, { amount: 1 })
   const at = fuel ? homeFurnaces(ctx).find(p => idleOven(ctx, p)) : queued?.at
   if (!at) return null
   walk.cookTried = true
@@ -43,7 +45,7 @@ async function duskCook (ctx, { clock, sleepAt, approach, walk }) {
   const count = (rows, name) => rows.reduce((n, i) => n + (i.name === name ? i.count : 0), 0)
   const before = bag()
   if (!before || (fuel && !count(before, fuel.name))) return null
-  const amount = Math.min(3, free(), count(before, meat.name))
+  const amount = Math.min(3, free(), count(before, meat.name), queued?.capacity ?? 8)
   if (amount < 1) return null
   const output = meat.name.replace('minecraft:', 'minecraft:cooked_'), held = count(before, output)
   queued?.mark()

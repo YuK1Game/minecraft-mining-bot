@@ -90,6 +90,20 @@ test('an earlier furnace load does not send the pickaxe order out for the same t
   }
 })
 
+test('a queued plank funds one meal and only a sufficient received stack funds the full load', async () => {
+  const at = { x: 0, y: 64, z: 0 }
+  for (const [name, charge, amount, expected] of [['oak_planks', 1, 1, 1], ['oak_planks', 1, 2, 0], ['oak_planks', 2, 3, 3], ['warped_planks', 3, 1, 0], ['crimson_planks', 2, 1, 0]]) {
+    const furnace = [none(), { name: 'minecraft:' + name, count: charge }, none()]
+    const items = [{ name: 'minecraft:beef', count: amount, slot: 0 }]
+    const { ports, calls } = bench({ furnace, items, window: { coordinates: at } })
+    const made = await ports.smelt(at, 'minecraft:beef', amount, null, 0, 'minecraft:cooked_beef', { queuedOnly: true })
+    assert.equal(made, expected)
+    assert.equal(count(items, 'minecraft:cooked_beef'), expected)
+    assert.equal(calls.includes('fuel'), false)
+    if (!expected) assert.equal(calls.includes('input'), false)
+  }
+})
+
 test('a queued fuel cook rechecks the exact live furnace, its three slots and the actual food gain', async () => {
   const at = { x: 0, y: 64, z: 0 }
   for (const variant of ['valid', 'wrong window', 'unknown', 'occupied', 'empty', 'planks', 'missing food']) {
