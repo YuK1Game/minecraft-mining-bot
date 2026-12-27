@@ -258,7 +258,7 @@ async function hunt (ctx, n) {
   // the platform to be clear before digging a refuge can cost the whole kit.
   if (!brewTrip && !keepInventoryRule(ctx) && !potion(ctx) &&
       !(ctx.supplies.remainingEffect?.('fire_resistance') > 20000) && !blazePost.inside(ctx, n, at)) {
-    const gallery = await require('./nether/blaze-gallery').step(ctx, n, at, { enemies, rods, recordStep })
+    const gallery = await require('./nether/blaze-gallery').step(ctx, n, at, { enemies, rods, recordStep, drops, cover })
     if (gallery || !live(ctx)) return gallery ?? pending('要塞の壁を再確認します。')
   }
   // By the blazes' spawner the hunt is held from a pit next to it (nether/blaze-post.js), not on the open platform.
@@ -319,6 +319,8 @@ function entryGate (ctx, n) {
 }
 
 async function overworld (ctx, n) {
+  // A fresh trip rechecks all positions. The verified structure remains.
+  if (ctx.shared?.blazeGallery) delete ctx.shared.blazeGallery
   const at = cell(ctx.getFeet())
   // Remembered gates received as gone are let go before any is walked to or waited at (goal/landmark-check.js): the
   // Bot waited beside a home gate the base's building had replaced (live 2026-12-08 03:16-03:28 JST).

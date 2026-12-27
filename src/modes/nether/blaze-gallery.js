@@ -1,7 +1,7 @@
 'use strict'
 
 const { key, isAir } = require('./tunnel-cells')
-const { candidates, plan, validPost, nextCut, aperture } = require('./blaze-gallery-plan')
+const { candidates, plan, validPost, nextCut, aperture, brokenWindow } = require('./blaze-gallery-plan')
 const { cell, center, distance, pending, live } = require('../dragon-nether-portal')
 const { swings } = require('./hunt-sword')
 
@@ -59,7 +59,7 @@ async function watch (ctx, s, enemies, rods, now) {
   return pending(READY)
 }
 
-async function step (ctx, n, at, { enemies, rods, recordStep }) {
+async function step (ctx, n, at, { enemies, rods, recordStep, drops = [], cover }) {
   const spawner = n.blazeSpawner
   if (!ctx.shared?.expeditionStarterOnly || !spawner || !n.roundTrip || !n.fortress || !n.fortressTunnel?.dug?.length ||
       !ctx.hands?.pick || !ctx.hands.mine || !ctx.hands.walk || !working(ctx) ||
@@ -72,6 +72,29 @@ async function step (ctx, n, at, { enemies, rods, recordStep }) {
   const id = [key(spawner), ctx.memory.lastLife?.connectionId, ctx.memory.lastLife?.deathId].join('/')
   if (ctx.shared.blazeGallery?.id !== id) ctx.shared.blazeGallery = { id, skipped: [], failures: 0, tries: 0 }
   const s = ctx.shared.blazeGallery
+  if (drops.length && n.blazeGallery) {
+    const found = await require('./blaze-gallery-drops').gather(ctx, n, s, at, dug, drops, cover, recordStep)
+    if (found) return found
+  }
+  if (ctx.hands.placeStep && n.blazeGallery && distance(at, spawner) <= 7 && !ctx.cancelled?.()) {
+    const cap = brokenWindow(get, spawner, dug)
+    if (cap && at.y < cap.y && (cap.x !== at.x || cap.z !== at.z) &&
+        distance(ctx.where(), center(cap)) < 3.7 && (!cover || cover.allow(at))) {
+      const tried = s.seal ??= {}, id = key(cap) + '/' + key(at)
+      if (!tried[id] && !enemies.some(a => a.position && distance(a.position, center(cap)) < 1.4)) {
+        tried[id] = true
+        const reason = '前の小窓と階段がつながったため、通路側から天井を塞ぎます。'
+        ctx.activity?.(reason)
+        if (await ctx.hands.placeStep(cap) && working(ctx) && !open(ctx, cap) &&
+            get(cap.x, cap.y, cap.z)?.known === true && get(cap.x, cap.y, cap.z).boundingBox === 'block') {
+          n.fortressTunnel.dug = n.fortressTunnel.dug.filter(k => k !== key(cap))
+          ctx.log?.('プレイヤーモード: 以前開けた小窓の天井を塞ぎ、ブロックの設置と消費を確認しました。')
+          return pending(reason)
+        }
+        if (!working(ctx) || !atCell(ctx, at)) return pending('要塞の小窓と現在地を再確認します。')
+      }
+    }
+  }
   if (s.skipped.length >= 3) return null
   if (s.path && s.from !== key(at)) s.path = null
   if (!s.path) {

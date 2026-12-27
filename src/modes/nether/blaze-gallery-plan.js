@@ -19,6 +19,35 @@ const own = (get, p, dug) => dug.has(key(p)) && isAir(read(get, p))
 const support = (p, dug) => !dug.has(key(p)) && dug.has(key(up(p, 1))) && dug.has(key(up(p, 2)))
 const clearable = (get, p, dug) => own(get, p, dug) || (full(read(get, p)) && !support(p, dug))
 
+// The lip protects the approach only while there is no second, two-high
+// entrance from the well into a neighbouring stair. Check all four sides
+// of both the planned and the previously dug windows against the whole
+// next cut, before taking even its first block.
+function closedSide (get, p, bottom, top, opening = []) {
+  const intact = y => !opening.some(c => sameColumn(c, p) && c.y === y) && full(get(p.x, y, p.z))
+  for (let y = bottom; y < top; y++) {
+    if (!intact(y) && !intact(y + 1)) return false
+  }
+  return true
+}
+
+function opensWindow (get, open, post, spawner, dug) {
+  const top = spawner.y
+  for (const p of open) {
+    if (p.y < top - 2 || p.y > top || horizontal(p, spawner) > 5) continue
+    for (const dir of SIDES) {
+      const q = beside(p, dir), mouth = { ...q, y: top - 1 }
+      if (sameColumn(q, post.slot)) {
+        if (!closedSide(get, p, post.slot.y + 1, top, open)) return true
+      } else if (own(get, mouth, dug) && isAir(read(get, mouth, 1))) {
+        const bottom = own(get, up(mouth, -1), dug) ? top - 2 : top - 1
+        if (!closedSide(get, p, bottom, top, open)) return true
+      }
+    }
+  }
+  return false
+}
+
 // Recheck both the lip and the cap. The one- or two-block vertical cut
 // ends at a received, open part of the deck, never at the cage itself.
 function validPost (get, post, spawner, dug) {
@@ -34,11 +63,30 @@ function validPost (get, post, spawner, dug) {
   for (const p of [stand, up(stand, 1), ...aperture(post, spawner)]) {
     if (!clearable(get, p, dug) || cellIssue(get, p)) return false
   }
-  return true
+  const cuts = aperture(post, spawner)
+  return SIDES.every(dir => closedSide(get, beside(slot, dir), slot.y + 1, spawner.y, [stand, up(stand, 1)])) &&
+    !opensWindow(get, cuts, post, spawner, dug)
 }
 
 function aperture ({ slot }, spawner) {
   return Array.from({ length: spawner.y - slot.y - 1 }, (_, i) => up(slot, i + 1))
+}
+
+// A previously opened well may now lead into a taller neighbouring
+// tunnel. Close only our own overhead opening, never a walking cell or
+// the supporting block under the cage. Require an actual two-high void.
+function brokenWindow (get, spawner, dug) {
+  for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
+    const p = { x: spawner.x + dx, y: spawner.y - 1, z: spawner.z + dz }
+    if (sameColumn(p, spawner) || horizontal(p, spawner) > 4 || !own(get, p, dug) ||
+        !own(get, up(p, -1), dug) || !full(read(get, p, -2)) || !isAir(read(get, p, 1)) ||
+        !isAir(read(get, p, 2)) || cellIssue(get, p)) continue
+    for (const dir of SIDES) {
+      const q = beside(p, dir)
+      if (own(get, q, dug) && own(get, up(q, -1), dug) && full(read(get, q, 1))) return p
+    }
+  }
+  return null
 }
 
 // No exposure penalty can justify a breakthrough here. Own, previously
@@ -47,6 +95,7 @@ function safeStep (get, from, to, open, post, spawner, dug, previous = dug) {
   if (horizontal(from, to) !== 1 || Math.abs(from.y - to.y) > 1 ||
       sameColumn(to, spawner) || sameColumn(to, post.slot) || !full(read(get, to, -1))) return false
   if (sameColumn(to, post.stand) && (to.y !== post.stand.y || from.y !== to.y)) return false
+  if (opensWindow(get, open, post, spawner, dug)) return false
   for (const p of open) {
     if (own(get, p, dug)) continue
     if (sameColumn(p, spawner) || sameColumn(p, post.slot) ||
@@ -103,4 +152,4 @@ function plan (get, at, spawner, dug, post) {
   return result.path
 }
 
-module.exports = { plan, candidates, nextCut, validPost, aperture }
+module.exports = { plan, candidates, nextCut, validPost, aperture, brokenWindow }

@@ -168,3 +168,76 @@ test('an unconfirmed walk cannot append a route and a hurt hunter cannot start a
   assert.equal(await f.tick(), null)
   assert.equal(f.digs.length, before)
 })
+
+test('a rod falling into a previous window is collected from within the tunnel only on an inventory update', async () => {
+  const f = fortress()
+  for (let i = 0; i < 48 && !f.n.blazeGallery; i++) await f.tick()
+  const { stand, slot } = f.n.blazeGallery
+  const adjacent = [...f.walks].reverse().map(cell).find(p => p.y === stand.y &&
+    Math.abs(p.x - stand.x) + Math.abs(p.z - stand.z) === 1)
+  assert.ok(adjacent)
+  Object.assign(f.feet, { x: adjacent.x + 0.5, y: adjacent.y, z: adjacent.z + 0.5 })
+  const rod = { name: 'minecraft:blaze_rod', kind: 'item', alive: true, dimension: 'nether', count: 1,
+    positionKnown: true, uniqueId: '91', position: { x: slot.x + 0.5, y: slot.y + 1.11, z: slot.z + 0.5 } }
+  f.actors.push(rod)
+  const before = f.digs.length
+  const picking = await stepNether(f.ctx)
+  assert.match(picking.reason, /小窓に落ちた/)
+  assert.equal(key(cell(f.feet)), key(stand))
+  assert.equal(f.n.returning, undefined)
+  assert.equal(f.digs.length, before)
+  assert.equal(f.items.some(i => i.name === rod.name), false)
+  f.items.push({ name: rod.name, count: 2 })
+  await stepNether(f.ctx)
+  assert.equal(f.n.returning, 'secure_rods')
+})
+
+test('no window pickup goes through an unreceived cell, an exposed stand or a missing floor', async () => {
+  const { gather } = require('../src/modes/nether/blaze-gallery-drops')
+  const f = fortress(), at = cell(f.feet), s = {}
+  const slot = { x: at.x - 3, y: at.y + 1, z: at.z + 1 }
+  const rod = { name: 'minecraft:blaze_rod', positionKnown: true, position: { x: slot.x + 0.5, y: slot.y + 0.1, z: slot.z + 0.5 } }
+  f.writes.set(key(slot), 'air')
+  const dug = new Set([...f.n.fortressTunnel.dug, key(slot)])
+  const run = cover => gather(f.ctx, f.n, s, at, dug, [rod], cover, () => {})
+  assert.equal(await run({ allow: p => p.x !== at.x - 1 }), null)
+  for (const name of ['air', 'lava', '?']) {
+    f.writes.set(key({ ...at, x: at.x - 1, y: at.y - 1 }), name)
+    assert.equal(await run(), null)
+  }
+  assert.deepEqual(f.walks, [])
+})
+
+test('a later staircase must not turn the first slit into a two-high entrance for blazes', async () => {
+  const f = fortress()
+  for (let i = 0; i < 48 && !f.n.blazeGallery; i++) await f.tick()
+  const { stand, slot } = f.n.blazeGallery, spawner = f.n.blazeSpawner
+  const { validPost, nextCut } = require('../src/modes/nether/blaze-gallery-plan')
+  const side = { x: 2 * slot.x - stand.x, z: 2 * slot.z - stand.z, y: slot.y + 1 }
+  const prev = { ...side, x: side.x + (slot.z - stand.z), z: side.z - (slot.x - stand.x), y: stand.y }
+  const dug = new Set(f.n.fortressTunnel.dug)
+  const get = f.ctx.getBlock
+  f.writes.set(key({ ...side, y: spawner.y }), 'nether_brick')
+  assert.equal(validPost(get, f.n.blazeGallery, spawner, dug), true)
+  assert.equal(nextCut(get, prev, side, f.n.blazeGallery, spawner, dug), null, 'do not start the high cut')
+  for (const p of [side, { ...side, y: side.y + 1 }]) {
+    f.writes.set(key(p), 'air')
+    dug.add(key(p))
+  }
+  assert.equal(validPost(get, f.n.blazeGallery, spawner, dug), false)
+  assert.equal(nextCut(get, prev, side, f.n.blazeGallery, spawner, dug), null)
+  f.n.fortressTunnel.dug = [...dug]
+  const cap = { ...slot, y: spawner.y - 1 }
+  assert.equal(key(require('../src/modes/nether/blaze-gallery-plan').brokenWindow(get, spawner, dug)), key(cap))
+  let called = 0
+  f.ctx.hands.placeStep = async p => {
+    assert.equal(key(p), key(cap))
+    called++
+    f.writes.set(key(p), 'cobblestone')
+    return true
+  }
+  assert.match((await f.tick()).reason, /塞ぎ/)
+  assert.equal(called, 1)
+  assert.equal(f.n.fortressTunnel.dug.includes(key(cap)), false)
+  assert.equal(get(stand.x, stand.y, stand.z).name, 'minecraft:air')
+})
