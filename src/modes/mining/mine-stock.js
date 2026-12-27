@@ -118,13 +118,31 @@ async function depositMine(ctx,branch,layer,keep,options={}){
   return live(ctx,before)?out:stopped()
 }
 
+// Finishing one part of a refill (e.g. taking slabs at home) can lower
+// its target from a batch to the normal carry count. The same empty read
+// still covers the remaining items, but never a new or larger request.
+function alreadyChecked (previous, layer, before, revision, needs, missing) {
+  if (!before || typeof previous !== 'string' || !missing.length) return false
+  try {
+    const [room, life, deposit, targets, shortages] = JSON.parse(previous)
+    if (room !== layer || life !== before || deposit !== revision ||
+        !Array.isArray(targets) || !Array.isArray(shortages)) return false
+    const checked = new Map(targets)
+    return missing.every(name => shortages.includes(name) &&
+      Number.isSafeInteger(checked.get(name)) && checked.get(name) >= needs[name])
+  } catch { return false }
+}
+
 // A supply episode reads its box once, including an empty answer. Crafting on
 // the surface must not re-enter the mine on every partial inventory update.
 // A new life, requirement or confirmed deposit invalidates that observation.
 async function takeSupplies(ctx,branch,layer,needs,storage){
   const missing=Object.keys(needs).filter(name=>count(ctx,name)<needs[name]).sort()
-  const before=scope(ctx),key=JSON.stringify([layer,before,depositRevision(branch.storage,layer),Object.entries(needs).sort(),missing])
-  if(branch.supplyChecked===key)return {...results.completed('MINE_SUPPLIES_PREVIOUSLY_CHECKED'),serverConfirmed:true}
+  const before=scope(ctx),revision=depositRevision(branch.storage,layer)
+  const key=JSON.stringify([layer,before,revision,Object.entries(needs).sort(),missing])
+  if(branch.supplyChecked===key || alreadyChecked(branch.supplyChecked,layer,before,revision,needs,missing)){
+    return {...results.completed('MINE_SUPPLIES_PREVIOUSLY_CHECKED'),serverConfirmed:true}
+  }
   const reached=await reachStorage(ctx,branch,layer)
   if(!received(reached))return reached
   const deficits=Object.fromEntries(Object.entries(needs).map(([name,n])=>[name,Math.max(0,n-count(ctx,name))]).filter(([,n])=>n>0))
