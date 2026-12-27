@@ -46,6 +46,55 @@ test('an auto-equipped shield or armour completes just its own rearm order witho
   }
 })
 
+function delayedCargo () {
+  const f = setup()
+  const { ctx, raw, actors, record } = f
+  record.stage = 'nether'
+  record.early.reserveAt = { x: 1, y: 65, z: 0 }
+  ctx.shared.playerBase = record.early.reserveAt
+  record.recovery = { fromStage: 'nether', dimension: 'overworld', at: Date.now() - 40000, position: { ...raw.position, x: 2.5 },
+    observedEmpty: true, deathInventory: { valuedCount: 5 }, lootChecked: true, rearm: true, gather: { name: 'iron_leggings', count: 1 } }
+  raw.inventory.items.push({ name: 'minecraft:iron_sword', count: 1 })
+  for (const [name, x] of [['iron_leggings', 1.5], ['ender_pearl', 3.5]]) {
+    actors.push({ kind: 'item', alive: true, dimension: 'overworld', uniqueId: String(actors.length + 1), name: 'minecraft:' + name,
+      count: name === 'ender_pearl' ? 2 : 1, positionKnown: true, position: { x, y: 65.1, z: 0.5 } })
+  }
+  ctx.supplies.acquire = async () => ({ done: false, reason: 'refit' })
+  return f
+}
+
+test('dropped expedition cargo received during refitting is recovered before crafting and needs an inventory receipt', async () => {
+  const { ctx, record, raw, calls, actors } = delayedCargo()
+  await recoverDragon(ctx, record)
+  assert.deepEqual(calls.map(c => c[0]), ['walk'])
+  assert.equal(record.lootRecovery.pending.name, 'minecraft:ender_pearl')
+  actors.pop()
+  assert.match((await recoverDragon(ctx, record)).reason, /反映されるのを待って/)
+  raw.inventory.items.push({ name: 'minecraft:ender_pearl', count: 2 })
+  assert.match((await recoverDragon(ctx, record)).reason, /持ち物に戻った/)
+  assert.equal(record.recovery.gather.name, 'iron_leggings')
+})
+
+test('late recovery respects the death site, protection, age and nearby actors', async () => {
+  for (const change of [
+    f => { f.record.recovery.at -= 300000 },
+    f => { f.record.recovery.repeated = true },
+    f => { f.record.recovery.cause = 'lava' },
+    f => { f.record.recovery.position.x = 19 },
+    f => { f.actors.pop() },
+    f => { f.actors[1].alive = false },
+    f => { f.actors.push({ kind: 'player', alive: true, dimension: 'overworld', positionKnown: true, position: f.raw.position }) },
+    f => { f.actors.push({ kind: 'mob', hostile: true, dimension: 'overworld', positionKnown: false }) }
+  ]) {
+    const f = delayedCargo()
+    change(f)
+    const result = await recoverDragon(f.ctx, f.record)
+    assert.equal(result.reason, 'refit', String(change))
+    assert.equal(f.calls.length, 0)
+    assert.ok(!f.record.lootRecovery)
+  }
+})
+
 test('a surface leg never targets an installed iron level in an overworld refit for the Nether', async () => {
   const { ctx, record, calls } = setup()
   const site = { dimension: 'overworld', at: Date.now(), position: { x: 36, y: 22, z: 0 } }

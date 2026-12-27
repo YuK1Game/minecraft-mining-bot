@@ -182,6 +182,7 @@ async function recoverLoot (ctx, record) {
   // Only three walks are available. A sword changes the next fight, a
   // pickaxe saves rebuilding the tools. Loose dirt and leaves can wait.
   const rank = a => {
+    if (GAIN[a.name] && !bare) return -1
     if (/_sword$|_axe$|:trident$/.test(a.name)) return 0
     if (VALUED.test(a.name)) return 1
     if (/_pickaxe$/.test(a.name)) return 2
@@ -209,7 +210,32 @@ async function recoverLoot (ctx, record) {
     await ctx.hands.walk({ x: stand.x + 0.5, y: stand.y, z: stand.z + 0.5 })
     return working('安全な足場からドロップを回収し、持ち物を再確認します。')
   }
+  // A house door can separate a bed and a visible stack even within
+  // pickup planning range. Leave by the door before dropping the site.
+  if (local && feet && !near(feet, loot.position, 4) && !loot.tried?.length &&
+      candidates.some(a => VALUED.test(a.name)) && !loot.closedIn && s.dimension === 'overworld') {
+    loot.closedIn = true
+    if (await closeIn(ctx, loot)) return working('死亡地点に残った装備を回収できる足場へ向かいます。')
+  }
   return abandon()
+}
+
+// A respawn can be received before the item entities. While refitting,
+// recheck a fresh cluster at the actual death site, never a stale marker.
+function rediscoverDrops (ctx, state, r, now) {
+  if (r.dimension !== 'overworld' || state.dimension !== r.dimension || r.repeated || !r.position ||
+      !r.observedEmpty || !r.deathInventory?.valuedCount || !Number.isFinite(r.at) || now < r.at || now - r.at > 270000 ||
+      now < r.retryDropsAt || (r.retryDrops ?? 0) >= 3 || state.health < 16 || !near(ctx.getFeet?.(), r.position, 96) ||
+      ctx.shared?.inventoryUncertain || keepInventoryEnabled(ctx, state, r) || isLavaDeath(ctx, r, state.dimension)) return false
+  const actors = ctx.runtime.host?.()?.entities?.snapshot?.({ kind: 'all' }) ?? []
+  const drops = actors.filter(a => a.kind === 'item' && a.dimension === r.dimension && a.alive && a.positionKnown &&
+    a.uniqueId != null && a.count > 0 && near(a.position, r.position, 5))
+  if (!drops.some(a => GAIN[a.name]) || !drops.some(a => !GAIN[a.name] && VALUED.test(a.name))) return false
+  if (actors.some(a => a.dimension === r.dimension && a.alive !== false && (a.hostile || a.kind === 'player') &&
+    (!a.positionKnown || near(a.position, r.position, 12) || near(a.position, ctx.getFeet(), 12)))) return false
+  r.retryDrops = (r.retryDrops ?? 0) + 1
+  r.retryDropsAt = now + MISS_MS
+  return true
 }
 
 async function recoverDragon (ctx, record) {
@@ -232,7 +258,16 @@ async function recoverDragon (ctx, record) {
     }
     recovery.lootChecked = true
   }
+  if (!record.lootRecovery && rediscoverDrops(ctx, state, recovery, Date.now())) {
+    record.lootRecovery = { position: recovery.position, dimension: recovery.dimension, at: recovery.at,
+      cause: recovery.cause, surfaceReturn: true, aged: Date.now() - recovery.at, agedAt: Date.now() }
+    ctx.log?.('プレイヤーモード: 死亡地点に遠征の素材と装備が残っているため、作り直す前に回収を試みます。')
+  }
   if (record.lootRecovery && state.dimension === recovery.dimension) {
+    if (record.lootRecovery.surfaceReturn && Date.now() - recovery.at <= 5 * 60000 && ctx.minePorts && record.early?.mine?.branch?.plan) {
+      const exit = await require('./mining/mine-controller').beforeSurfaceSupply(ctx)
+      if (exit || ctx.cancelled()) return working(exit?.result?.detail ?? exit?.reason ?? '死亡地点の回収に向けて採掘場から出ます。')
+    }
     const loot = await recoverLoot(ctx, record)
     if (!loot.done) return loot
   }
