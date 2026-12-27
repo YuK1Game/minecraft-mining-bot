@@ -654,6 +654,10 @@ function createDragonSupplies (ctx) {
       // glass took planks as their fuel here until 2026-12-11).
       const fuel = held('coal') ? 'minecraft:coal' : held('charcoal') ? 'minecraft:charcoal' : name === 'charcoal' ? plank?.name : null
       const input = material === 'log' ? rows().find(i => matches('log', i))?.name ?? null : full(material)
+      if (name === 'gold_ingot' && !fuel && held(material) >= target - held(name)) {
+        const charged = await require('./house/idle-oven').finishLoad(ctx, { input, output: full(name), amount: target - held(name), held })
+        if (charged) return charged
+      }
       if (fuel) delete ctx.shared.dragonSmeltCoalSince
       // Read a nearby furnace before gathering: it may already hold the result,
       // the raw item or burning fuel from the interrupted previous look.

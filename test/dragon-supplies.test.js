@@ -155,6 +155,36 @@ test('2026-11-28 19:00 JST: acquiring food inside branch mine with raw meat and 
   assert.doesNotMatch(out.reason, /採掘場の入口へ戻り/)
 })
 
+test('a boot refit with enough gold checks the actual charged home oven before going back for coal', async () => {
+  const origin = { x: 0, y: 64, z: 0 }
+  const furnace = require('../src/modes/house/house-furnace-work').homeFurnaces({ shared: { playerHouse: { origin } } })[1]
+  const items = [{ slot: 0, name: 'minecraft:raw_gold', count: 4 }]
+  const calls = [], asked = []
+  const contents = [{ count: 0 }, { count: 1, name: 'minecraft:charcoal' }, { count: 0 }]
+  const ctx = {
+    shared: { expeditionStarterOnly: true, playerHouse: { origin, done: true } },
+    memory: { stage: 'nether', early: { furnaceWork: { ovens: [{ at: furnace, observed: { slots: contents } }] } } },
+    getFeet: () => ({ x: furnace.x + 1.5, y: furnace.y, z: furnace.z + 0.5 }),
+    getBlock: (x, y, z) => x === furnace.x && y === furnace.y && z === furnace.z
+      ? { known: true, name: 'minecraft:furnace', boundingBox: 'block' }
+      : y < furnace.y ? { known: true, name: 'minecraft:stone', boundingBox: 'block' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' },
+    runtime: { raw: () => ({ dimension: 'overworld', health: 20 }), inventory: () => ({ known: true, items }) },
+    cancelled: () => false, judge: { need: name => { asked.push(name); return () => {} } },
+    hands: { approach: async () => true, walk: async () => true }, operations: { quarry: { travelStatus: () => ({ busy: false }) } },
+    minePorts: { house: { smelt: async (...args) => {
+      calls.push(args)
+      items[0].count -= 4
+      items.push({ slot: 1, name: 'minecraft:gold_ingot', count: 4 })
+      return 4
+    } } }
+  }
+  ctx.shared.dragonSmeltGather = { name: 'gold_ingot', dimension: 'overworld', at: Date.now(), need: { input: 0, fuel: true }, inputGoal: 4 }
+  const out = await createDragonSupplies(ctx).acquire('gold_ingot', 4)
+  assert.equal(out.done, true, JSON.stringify({ out, calls, asked }))
+  assert.deepEqual(asked, ['gold_ingot'])
+  assert.deepEqual(calls, [[furnace, 'minecraft:raw_gold', 4, null, 0, 'minecraft:gold_ingot', { queuedOnly: true }]])
+})
+
 test('2026-12-11 21:52 JST: a log carried is made charcoal for the fuel, not coal looked for, and planks are never the iron fuel', async () => {
   const raw = { profile: 'p', realm: { id: 'current' }, dimension: 'overworld', phase: 'spawned', health: 20,
     connectionId: 'current-connection', startedAt: 'now', runtimeEntityId: '1', lifecycle: { deathId: 0 } }
