@@ -188,6 +188,11 @@ function main (args = process.argv.slice(2), createSupervisor = createKeepAlive)
   return supervisor
 }
 
-if (require.main === module) main()
+if (require.main === module) {
+  // Only this supervisor's direct child may treat a nonzero exit as a
+  // way to rejoin. Leave standalone launches and imported tests alone.
+  process.env.MINECRAFT_BOT_KEEP_ALIVE_PID = String(process.pid)
+  main()
+}
 
 module.exports = { createKeepAlive, main }

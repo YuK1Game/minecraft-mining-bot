@@ -72,11 +72,16 @@ function requestAt (file) {
   try { const value = JSON.parse(text); return { reason: typeof value?.reason === 'string' ? value.reason : '' } } catch { return { reason: '' } }
 }
 
-function watchHost ({ host, raw = () => host.getState?.(), file = defaultFile(), now = Date.now }) {
+function watchHost ({ host, raw = () => host.getState?.(), file = defaultFile(), now = Date.now, memory = null }) {
   const shared = host.shared
+  let automatic = false
   const feet = () => { const eye = host.getState?.()?.position; return eye && [eye.x, eye.y, eye.z].every(Number.isFinite) ? { x: eye.x, y: eye.y - 1.62, z: eye.z } : null }
   return createSafeRestart({
-    requested: () => requestAt(file),
+    requested: () => {
+      const explicit = requestAt(file)
+      automatic = !explicit
+      return explicit ?? memory?.request() ?? null
+    },
     able: () => typeof host.restart === 'function' && typeof host.canReload === 'function',
     place: () => {
       const at = feet(), lid = shared.travelNight?.cover
@@ -98,10 +103,13 @@ function watchHost ({ host, raw = () => host.getState?.(), file = defaultFile(),
     busy: () => {
       const state = raw()
       if (!state || state.phase !== 'spawned' || state.dead || state.spawnPending || !(state.health > 0)) return true
-      return host.canReload() === false
+      return automatic ? host.canReload() !== true : host.canReload() === false
     },
-    asleep: () => shared.dragonNight?.inBed === true,
-    take: () => { try { fs.unlinkSync(file); return true } catch { return false } },
+    asleep: () => !!shared.dragonNight?.inBed,
+    take: () => {
+      if (automatic) return !!memory?.request() && !requestAt(file)
+      try { fs.unlinkSync(file); return true } catch { return false }
+    },
     restart: reason => host.restart(reason),
     log: line => host.log(line, { level: 'WARN', category: 'connection' }),
     now
