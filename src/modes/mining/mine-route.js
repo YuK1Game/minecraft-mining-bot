@@ -31,7 +31,7 @@ async function reenterUnderground (ctx, branch, before, to) {
   for (const layer of layers) {
     if (!Number.isFinite(layer?.y) || Math.abs(layer.y - start.y) > UNDERGROUND_REENTRY_DY) continue
     let stands
-    try { stands = layerStands(ctx, plan, layer.id) } catch { continue }
+    try { stands = layerStands(ctx, plan, layer.id, branch) } catch { continue }
     for (const stand of stands.values()) {
       const dist = Math.hypot(stand.x - start.x, stand.z - start.z)
       if (dist > UNDERGROUND_REENTRY_RADIUS) continue
@@ -512,15 +512,27 @@ function entryStand (ctx, plan) {
   return landing && stands(landing) ? landing : shaft.approach
 }
 
-function layerStands(ctx,plan,layer){
+function layerStands(ctx,plan,layer,reentry=null){
   const out=new Map(),y=plan.layers.find(p=>p.id===layer)?.y
   if(y==null)return out
   const add=p=>{
     const floor=at(ctx,{...p,y:y-1})
     if(solid(floor) && open(at(ctx,{...p,y})) && open(at(ctx,{...p,y:y+1})))out.set(`${p.x},${p.z}`,{x:p.x+0.5,y:standY(floor,y),z:p.z+0.5})
   }
-  for(const step of mineSteps(plan,{layer}))for(const p of stepCells(plan,step).clear)if(p.y===y)add(p)
-  for(const c of plan.shaft.columns)add(c)
+  // On reentry, a natural cave can look walkable across dozens of future
+  // steps. Only an opened prefix can take us back into the mine. Ordinary
+  // construction still needs every stand, including the unfinished step.
+  const progress = reentry?.progress?.[layer]
+  const steps = mineSteps(plan, { layer })
+  for (let i = 0; i < steps.length; i++) {
+    if (reentry && i >= (progress?.cursor ?? 0)) break
+    if (progress?.blocked?.some(span => i >= span.fromCursor && i < span.toCursor)) continue
+    for (const p of stepCells(plan, steps[i]).clear) if (p.y === y) add(p)
+  }
+  if (!reentry || reentry.shaft?.landings?.[layer]) {
+    for (const c of plan.shaft.columns) add(c)
+    if (reentry) for (const p of plan.shaft.landings?.find(row => row.layer === layer)?.clear ?? []) if (p.y === y) add(p)
+  }
   return out
 }
 

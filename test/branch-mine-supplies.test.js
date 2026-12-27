@@ -25,6 +25,22 @@ function fixture (plankCounts, extra = {}, storage = {}) {
   return { plan, calls, inv, ctx, actions, branch: ctx.memory.early.mine.branch, supplies: createMineSupplies(ctx, actions, storage) }
 }
 
+test('a knockback into a deep cave does not turn the optional table kit into a trip for logs', async () => {
+  const f = fixture([], { ladder: 64 })
+  f.ctx.runtime = { raw: () => ({ profile: 'p', realm: { id: 'r' }, dimension: 'overworld' }) }
+  f.branch.shaft = { depth: 16, landings: { upper: true } }
+  f.branch.progress = { upper: { cursor: 4 } }
+  f.branch.segmentTask = { layer: 'upper', cursor: 4, stepId: 'upper:main:6' }
+  const ensure = () => f.supplies.ensure(f.plan, { layer: 'upper' })
+  f.ctx.getFeet = () => ({ x: 17.5, y: 13, z: 10.5 })
+  assert.equal(require('../src/modes/mining/mine-location').mineLocation(f.ctx, f.branch).inside, false)
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
+  assert.deepEqual(f.calls, [])
+  f.ctx.getFeet = () => ({ x: 17.5, y: 64, z: 10.5 })
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_IN_PROGRESS')
+  assert.deepEqual(f.calls, [['acquire', 'log', 2]])
+})
+
 test('multi-batch ladder sticks reserve two planks per craft before crafting', async () => {
   const f = fixture([2])
   await f.supplies.ensure(f.plan, { layer: 'upper' })

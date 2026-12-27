@@ -5,7 +5,7 @@ const { held, bare, solid, air, confirmed, slabHeld, FILL_BLOCKS } = require('./
 const { createOpenStand } = require('../open-stand')
 const { homeFurnace } = require('../station-yard')
 const { fuelYield } = require('../house/house-furnace-visit')
-const { insideMine, reservedShaftCell } = require('./mine-location')
+const { mineLocation, insideMine, reservedShaftCell } = require('./mine-location')
 const { takeSupplies } = require('./mine-stock')
 const TRIP_LOGS = 10
 const { supplyNeeds, seamNeeds, firstShaftNeeds, ladderBatches, builtWork, laddersPending } = require('./mine-needs')
@@ -484,7 +484,11 @@ function createMineSupplies (ctx, actions, storage) {
     const missing = Object.entries(needs).find(([name, amount]) => have(name) < amount)
     if (!missing) {
       // Last, and on the way down only: the wall table's own table and wood (mine-table.js `kit`), for a few minutes.
-      const kit = shortRun || insideMine(ctx, branch) ? null : await carryKit()
+      // Combat can leave the Bot just outside the cut. Finish the open
+      // section first. A cave is neither a safe stand nor a trip down.
+      const place = mineLocation(ctx, branch)
+      const displaced = place && (branch.segmentTask || branch.vein) && place.feet.y < plan.shaft.topY - 3
+      const kit = shortRun || place?.inside || displaced ? null : await carryKit()
       if (kit) return kit
       delete branch.refillCobblestone
       // Being able to continue with fewer torches or blocks does not
