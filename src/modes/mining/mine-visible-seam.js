@@ -28,6 +28,14 @@ function visibleOres (ctx, branch, level, segment, step, ore) {
   return count
 }
 
+// followVisibleSeam leaves the immediate next step in place. Check
+// that face separately before leaving the room for an unsurveyed cut.
+function diamondAtFace (ctx, branch, level, step) {
+  if (!step || typeof ctx.getBlock !== 'function') return false
+  const segment = branch.plan.segments.find(s => s.id === step.segmentId)
+  return !!segment && visibleOres(ctx, branch, level, segment, step, /^minecraft:(?:deepslate_)?diamond_ore$/) > 0
+}
+
 // A seam sixty metres from the main is not a shortcut if the final cut
 // would release gravel or fluid. Use the excavator's own terrain checks
 // on all new cuts to the target, independent of where the Bot stands.
@@ -203,4 +211,4 @@ async function metalApproach (ctx, branch, id, resource = 'raw_iron') {
   return out
 }
 
-module.exports = { followVisibleSeam, metalApproach, ironApproach: metalApproach }
+module.exports = { followVisibleSeam, diamondAtFace, metalApproach, ironApproach: metalApproach }

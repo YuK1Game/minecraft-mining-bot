@@ -81,6 +81,34 @@ function unfinishedSeam (branch) {
   return best
 }
 
+// With no known seam left, resume the deepest open diamond room.
+// Require two landing intervals of gain to justify the extra trip.
+// A depth preference can only move down. A surveyed seam can still
+// bring us back up, through the normal revalidation and pickup path.
+function deeperRoom (branch, rooms, level) {
+  const { plan, progress } = branch
+  return rooms.filter(row => row.y <= level.y - 12).sort((a, b) => a.y - b.y).find(row => {
+    const state = progress[row.id]
+    if (!(state?.confirmedSteps > 0) || !(state.cursor < state.stepCount) ||
+        state.blocked?.some(s => state.cursor >= s.fromCursor && state.cursor < s.toCursor)) return false
+    const next = mineSteps(plan, { layer: row.id })[state.cursor]
+    return next && !plan.closed?.includes(next.id)
+  })
+}
+
+async function resumeLevel (ctx, branch, before, level, surveyed) {
+  const request = branch.request
+  branch.request = { ...request, layer: level.id }
+  if (!await save(ctx, branch, before)) {
+    branch.request = request
+    return blocked('MINE_CHECKPOINT', '再開するダイヤ坑道を保存します。', 'owner_released')
+  }
+  const reason = surveyed ? '確認済みのダイヤ鉱脈へ続く' : '確認済みの鉱脈を掘り終えたため、深い層の'
+  const detail = reason + `Y${level.y}の坑道を第${branch.progress[level.id].cursor + 1}区間から再開します。`
+  ctx.log?.('採掘場: ' + detail)
+  return results.partial('MINE_DIAMOND_LEVEL_RESUMED', { detail })
+}
+
 async function addBetween (ctx, branch, steps, progress) {
   const { plan, request, shaft } = branch
   // The first kit may be lost in the Nether. The End kit can use the
@@ -99,16 +127,7 @@ async function addBetween (ctx, branch, steps, progress) {
   if (checked?.key === key && progress.confirmedSteps - checked.confirmed < 5) return null
   if (!live(ctx, before) || count(ctx, 'diamond') >= request.targetHeld || mine.branch !== branch) return null
   const resume = unfinishedSeam(branch)
-  if (resume) {
-    branch.request = { ...request, layer: resume.id }
-    if (!await save(ctx, branch, before)) {
-      branch.request = request
-      return blocked('MINE_CHECKPOINT', '再開するダイヤ坑道を保存します。', 'owner_released')
-    }
-    const detail = `確認済みのダイヤ鉱脈へ続くY${resume.y}の坑道を第${branch.progress[resume.id].cursor + 1}区間から再開します。`
-    ctx.log?.('採掘場: ' + detail)
-    return results.partial('MINE_DIAMOND_LEVEL_RESUMED', { detail })
-  }
+  if (resume) return resumeLevel(ctx, branch, before, resume, true)
   // Newly received cuts can be just under another room on the same
   // shaft. Start here, then check the nearest established levels.
   const rooms = plan.layers.filter(l => branch.lobbyReady[l.id] && shaft.landings[l.id] && supportsResource(l, 'diamond'))
@@ -124,6 +143,10 @@ async function addBetween (ctx, branch, steps, progress) {
   // Bound new landing surveys independently of the much cheaper look
   // at received ore on existing levels as the view moves.
   if (plan.layers.length >= MAX_LAYERS || (checked?.key === key && checked.attempts >= 3)) {
+    const deeper = deeperRoom(branch, rooms, level)
+    if (deeper && !require('./mine-visible-seam').diamondAtFace(ctx, branch, level, steps[progress.cursor])) {
+      return resumeLevel(ctx, branch, before, deeper, false)
+    }
     ctx.shared.mineBetweenChecked = { key, confirmed: progress.confirmedSteps, attempts: 3 }
     return null
   }
