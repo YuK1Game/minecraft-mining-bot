@@ -257,15 +257,18 @@ function createDragonSupplies (ctx) {
   async function arm (way = weapon()) {
     if (!way) return null
     const item = ctx.shared.dragonSwordItem ?? 'stone_sword'
+    const spare = item === 'stone_sword' && rows().some(i => i?.count > 0 && /_(?:sword|axe)$/.test(i.name))
+    const words = spare ? { ...SWORD_SAYS, made: '予備の石の剣を作りました' }
+      : item === 'wooden_sword' ? { ...SWORD_SAYS, made: '武器がないため、木の剣を作りました' } : SWORD_SAYS
     // The parts are made one step a look (planks, then sticks, then a table, then the sword): with the next look five
     // minutes off, the Bot stayed unarmed beside a zombie for twenty (live 2026-11-29 22:00-22:22 JST). The steps go on
     // in this look while each changes what is carried.
     for (let step = 0; step < 4 && !cancelled(); step++) {
       const before = [held(item), held('stick'), held('planks'), held('log'), held('crafting_table')].join()
-      if (await own(item, way, SWORD_WOOD, item === 'wooden_sword' ? { ...SWORD_SAYS, made: '武器がないため、木の剣を作りました' } : SWORD_SAYS)) break
+      if (await own(item, way, SWORD_WOOD, words)) break
       if ([held(item), held('stick'), held('planks'), held('log'), held('crafting_table')].join() === before) break
     }
-    return { phase: 'working', reason: item === 'wooden_sword' ? '武器がないため、木の剣を用意しています。' : '武器がないため、石の剣を用意しています。' }
+    return { phase: 'working', reason: spare ? '予備の石の剣を用意しています。' : item === 'wooden_sword' ? '武器がないため、木の剣を用意しています。' : '武器がないため、石の剣を用意しています。' }
   }
   async function fill (name) {
     const vessel = name === 'water_bucket' ? 'bucket' : 'glass_bottle'
@@ -628,7 +631,7 @@ function createDragonSupplies (ctx) {
         return taken.done ? pending(item + ' をチェストから取り出しました。') : taken
       }
       const kit = name === 'iron_ingot' && mining.enabled(ctx) &&
-        (firstArmor() || require('./dragon-nether-armor').resupplying(ctx))
+        (firstArmor() || require('./dragon-nether-armor').checkOvens(ctx))
       if (kit) {
         const cooking = await homeIron.prepareTripIron(ctx, target, { held, house, acquire })
         if (cooking) return cooking
@@ -927,7 +930,7 @@ function createDragonSupplies (ctx) {
       const ironTarget = homeIron.homeIronTarget(slots, rows(), worn())
       if (held('iron_ingot') < ironTarget) return { ...pending('携行用と予備用の鉄をまとめて準備します。'), ironTarget }
     }
-    const order = recovering && kit === 'home' && !keepReserve ? recoveryOrder(desired, slots, rows()) : desired
+    const order = recovering && kit === 'home' && !keepReserve ? recoveryOrder(desired, slots, rows(), worn()) : desired
     for (const [name, amount] of order) {
       const inChest = count(name, slots), carried = held(name), equipped = count(name, worn())
       if (recovering && carried + equipped >= amount) continue

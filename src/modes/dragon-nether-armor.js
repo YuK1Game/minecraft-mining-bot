@@ -78,6 +78,15 @@ function resupplying (ctx) {
     !ctx.mineSupplyWork && ctx.runtime.raw()?.dimension === 'overworld'
 }
 
+function checkOvens (ctx) {
+  if (resupplying(ctx)) return true
+  const r = ctx.memory?.recovery
+  return ctx.shared?.expeditionStarterOnly === true && ctx.memory?.stage === 'nether' &&
+    ctx.memory.nether?.roundTrip === true && r?.rearm && r.lootChecked && !!r.gather?.name &&
+    ctx.memory.lootRecovery?.dimension !== 'overworld' && !ctx.mineSupplyWork &&
+    ctx.runtime.raw()?.dimension === 'overworld'
+}
+
 // The second trip needs its missing fighting kit. The home reserve
 // handles its own replacement pick, iron boots, sword and bucket.
 function tripIronCost (worn, carried) {
@@ -96,4 +105,4 @@ function tripIronCost (worn, carried) {
   return amount
 }
 
-module.exports = { armorWanted, ironAtHand, ironShort, IRON_PIECES, MIN_LEFT, HARD_LEFT, resupplying, tripIronCost }
+module.exports = { armorWanted, ironAtHand, ironShort, IRON_PIECES, MIN_LEFT, HARD_LEFT, resupplying, checkOvens, tripIronCost }

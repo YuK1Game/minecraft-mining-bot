@@ -262,7 +262,7 @@ function createDragonRuntime (ports) {
     // once to take it back from the partial reserve (dragon-rearm.js, dragon-recovery.js `partial`).
     if (!record.recovery && dim === 'overworld' && record.stage === 'early' && !record.early?.reserveReady && require('./dragon-rearm').rearmWanted(ctx, record)) record.recovery = { at: Date.now(), cause: 'rearm', lootChecked: true, rearm: true }
     const hadRecovery = Boolean(record.recovery)
-    if (dim === 'overworld' && record.stage === 'early' && record.recovery?.gather) {
+    if (dim === 'overworld' && (record.stage === 'early' || record.stage === 'nether') && record.recovery?.gather) {
       const way = supplies.weapon()
       if (way && (way.code === 'NOT_MADE' || !ports.threatened())) { judge(...says.weapon()); return supplies.arm(way) }
     }

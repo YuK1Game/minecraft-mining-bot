@@ -60,7 +60,7 @@ module.exports = {
   heal: (health, hunger, threshold = 12) => ['heal', '体力の回復を先にします', `体力 ${one(health)}（${threshold} 以下で始め、18 で終わり）・満腹度 ${one(hunger)}`],
   hungry: (hunger, want) => ['hungry', want === 'eat' ? '食事を先に取ります' : '食料を先に用意します', Number.isFinite(hunger) && hunger >= 18 && want !== 'eat' ? `満腹度 ${one(hunger)}（遠征用の食料を補充中）` : `満腹度 ${one(hunger)}（18 未満）${want === 'eat' ? '' : 'で、食べられる物がない'}`],
   recover: record => ['recover', '死亡後の復帰・回収を先にします', record.recovery ? '復帰の記録が残っている' : '落とした物の回収の記録が残っている'],
-  weapon: () => ['weapon', '石の剣を作ります', '持ち物に武器がない'],
+  weapon: () => ['weapon', '石の剣を作ります', '十分に使える近接武器がない'],
   tree: logs => ['tree', '伐り始めた木を最後まで伐ります', Number.isFinite(logs) ? `記録した木の原木 ${logs} 個` : '足場の片付けが残っている'],
   mineExit: label => ['mine.exit', '採掘場からはしごで地上へ出ます', `通常の作業の番（${String(label ?? '').replace(/。$/, '')}）で、採掘場の中にいる`],
   mineMend: reached => ['mine.mend', reached ? '採掘場の仕上げの足場へ着いたので、仕上げを続けます' : '採掘場の設置の受信を確かめたので、作業を続けます', null],

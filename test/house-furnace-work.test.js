@@ -180,6 +180,27 @@ test('a Nether iron inspection stays at home and never uses an unreceived furnac
   assert.equal(f.opens.length, n, 'an unchanged empty bank does not monopolize the next dispatch')
 })
 
+test('a replacement pickaxe during Nether recovery checks all three home ovens after a death', async () => {
+  const f = furnaceWorkServer()
+  f.ctx.memory.stage = 'nether'
+  f.ctx.memory.nether = { roundTrip: true }
+  f.ctx.memory.recovery = { rearm: true, lootChecked: true, gather: { name: 'iron_pickaxe', count: 1 } }
+  f.ctx.memory.lootRecovery = { dimension: 'nether', at: Date.now() }
+  f.ctx.shared.expeditionStarterOnly = true
+  f.ctx.minePorts = {}
+  const life = { ...f.state.lifecycle, connectionId: f.state.connectionId }
+  const raw = () => ({ ...f.state, lifecycle: undefined })
+  // Live Runtime publishes the death counter on the host life port.
+  Object.assign(f.ctx.runtime, { raw, mineState: raw, host: () => ({ getLife: () => life }) })
+  const far = [...f.ovens.values()][2]
+  far.slots[2] = f.rawItem('iron_ingot', 5)
+  const supplies = require('../src/modes/dragon-supplies').createDragonSupplies(f.ctx)
+  await supplies.acquire('iron_ingot', 3)
+  assert.equal(f.held('iron_ingot'), 5)
+  assert.equal(far.slots[2].count, 0)
+  assert.equal(f.ctx.memory.lootRecovery.dimension, 'nether')
+})
+
 test('a Nether refit collects an earlier ingot batch from the other home oven before making a new ore order', async () => {
   const f = furnaceWorkServer()
   f.ctx.memory.stage = 'nether'

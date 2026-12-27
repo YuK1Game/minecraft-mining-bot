@@ -74,6 +74,19 @@ test('after a second loss, use the weapons and armour still in the home chest be
   assert.deepEqual((await step()).missing, { name: 'iron_pickaxe', count: 1 })
 })
 
+test('after spending the iron reserve, an empty slot takes spare light armour without completing the iron order', async () => {
+  const chest = Array.from({ length: 54 }, (_, i) => slot(i))
+  chest[2] = slot(2, 'minecraft:golden_helmet', 1)
+  chest[5] = slot(5, 'minecraft:leather_leggings', 1)
+  chest[6] = slot(6, 'minecraft:leather_chestplate', 1)
+  const f = fixture(chest, [{ slot: 0, name: 'minecraft:diamond_chestplate', count: 1 }])
+  const step = () => f.api.reserve(position, { mode: 'recover', kit: 'home' })
+  await step()
+  await step()
+  assert.deepEqual(f.calls.sort(), ['withdraw minecraft:golden_helmet 1', 'withdraw minecraft:leather_leggings 1'])
+  assert.deepEqual((await step()).missing, { name: 'iron_pickaxe', count: 1 })
+})
+
 test('an iron sword in the chest takes precedence over an emergency stone sword', async () => {
   const chest = Array.from({ length: 54 }, (_, i) => slot(i))
   chest[2] = slot(2, 'minecraft:stone_sword', 1)

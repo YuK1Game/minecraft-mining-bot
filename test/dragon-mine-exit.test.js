@@ -126,7 +126,7 @@ test('unarmed death-recovery gathering crafts a stone sword before re-entering t
 
 // Live 2026-12-09 07:21 JST: at the nether stage on the overworld the Bot fought with its diamond pickaxe (no sword,
 // cobblestone and sticks carried) and died among skeletons in the mine.
-test('at the nether stage on the overworld an unarmed Bot makes a stone sword before other work', async t => {
+for (const refit of [false, true]) test(refit ? 'a last-use blade is backed up before a Nether recovery resumes its iron order' : 'at the nether stage on the overworld an unarmed Bot makes a stone sword before other work', async t => {
   const w = createMineWorld(t)
   w.items.splice(0, w.items.length,
     { slot: 0, name: 'minecraft:cobblestone', count: 16 },
@@ -138,6 +138,10 @@ test('at the nether stage on the overworld an unarmed Bot makes a stone sword be
   const record = seed.record()
   Object.assign(record.early, { spawnReady: true, mine: { branch: w.branch } })
   record.stage = 'nether'
+  if (refit) {
+    w.items.push({ slot: 3, name: 'minecraft:stone_sword', count: 1, durabilityKnown: true, durabilityRemaining: 1 })
+    record.recovery = { at: 1e9, cause: 'death', dimension: 'nether', rearm: true, lootChecked: true, gather: { name: 'iron_helmet', count: 1 } }
+  }
   assert.equal(await seed.save(record), true)
   const shared = { playerHouse: { origin: { x: 40, y: 70, z: 40 }, done: true, built: true } }, lines = []
   let at = 1e9

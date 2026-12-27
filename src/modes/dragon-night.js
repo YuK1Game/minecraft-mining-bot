@@ -70,8 +70,12 @@ function refitting (record) {
   // the Nether death record without starting a new gate crossing.
   const loss = record?.lastDeath
   const refitLoss = loss?.dimension === 'nether' || (loss?.dimension === 'overworld' && loss.stage === 'nether')
+  // A health retreat can end in death before the portal. Keep the
+  // recorded intent for the portal owner, but let this new life sleep.
+  const interruptedReturn = record?.recovery?.dimension === 'nether' && record.recovery.rearm &&
+    record.recovery.lootChecked && loss?.dimension === 'nether'
   return record?.stage === 'nether' && refitLoss &&
-    !!n?.homeGate && n.roundTrip === true && !n.returning && life?.deathId != null &&
+    !!n?.homeGate && n.roundTrip === true && (!n.returning || interruptedReturn) && life?.deathId != null &&
     (!n.departure || n.departure.deathId !== life.deathId || n.departure.connectionId !== life.connectionId)
 }
 const walkLimit = record => firstScout(record) || refitting(record) ? 96 : NIGHT_WALK_M
@@ -82,7 +86,7 @@ function homeNightStage (record, shared, feet) {
   if (record?.stage === 'early') return true
   const n = record?.nether
   if (record?.stage !== 'nether' || !shared?.expeditionStarterOnly || !record.early?.outfitted ||
-      !n?.site || n.returning || !feet || (n.gate || n.roundTrip) && !refitting(record)) return false
+      !n?.site || !feet || (n.returning || n.gate || n.roundTrip) && !refitting(record)) return false
   if (n.homeGate || n.departure) {
     if (!(firstScout(record) || refitting(record)) || Math.hypot(n.homeGate.x + 0.5 - feet.x, n.homeGate.z + 0.5 - feet.z) <= 4) return false
   }

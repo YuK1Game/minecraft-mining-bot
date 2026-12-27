@@ -205,4 +205,5 @@ async function serviceHomeFurnaces (ctx, request, { house = ctx.house, stations 
     cooking: reserved > 0, reason: reserved > 0 ? '本拠点のかまどで精錬を続けながら、手持ちでできる拠点作業を進めます。' : 'かまどの受信済み材料・燃料・出力を確認しました。' }
 }
 
-module.exports = { serviceHomeFurnaces, furnaceWorkPending, reservedOutput, homeFurnaces, outputOf }
+const furnaceLife = ctx => mineLiveScope(raw(ctx))
+module.exports = { serviceHomeFurnaces, furnaceWorkPending, reservedOutput, homeFurnaces, outputOf, furnaceLife }

@@ -5,7 +5,7 @@ const { ingredient } = require('./dragon-supply-recipes')
 const { approachHome } = require('./dragon-early-home')
 const { homeTarget, homeUse, same } = require('./dragon-home-use')
 const { requestMine, beforeSurfaceSupply } = require('./mining/mine-controller')
-const { serviceHomeFurnaces, furnaceWorkPending, reservedOutput } = require('./house/house-furnace-work')
+const { serviceHomeFurnaces, furnaceWorkPending, reservedOutput, furnaceLife } = require('./house/house-furnace-work')
 
 const usesIron = name => (ingredient[name]?.iron_ingot ?? 0) > 0
 const enabled = ctx => !!ctx.minePorts && ctx.runtime.raw()?.dimension === 'overworld'
@@ -114,10 +114,10 @@ async function prepareTripIron (ctx, target, ports) {
   // A plain smelt or an interrupted visit may have left output in a
   // different oven, not yet in the reserve ledger. Inspect the actual
   // windows once per visit before dispatching another iron order.
-  if (require('./dragon-nether-armor').resupplying(ctx) && target > carried && !state.tripIron &&
+  if (require('./dragon-nether-armor').checkOvens(ctx) && target > carried && !state.tripIron &&
       !reservedOutput(ctx, 'minecraft:iron_ingot') && !ctx.shared.mineFetch) {
     const now = (ctx.now ?? Date.now)(), prior = ctx.shared.netherIronInspection
-    const life = require('./mining/mine-state').mineLiveScope(ctx.runtime.raw())
+    const life = furnaceLife(ctx)
     if (life && !(prior?.life === life && now >= prior.at && now - prior.at < 60000)) {
       ctx.activity?.('本拠点の各かまどに残っている鉄を確認しています。')
       const swept = await serviceHomeFurnaces(ctx, { input: 'minecraft:raw_iron', output: 'minecraft:iron_ingot',

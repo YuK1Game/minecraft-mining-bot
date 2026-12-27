@@ -427,6 +427,16 @@ test('after a Nether loss the new life can sleep while gathering supplies, and l
   assert.match(nightYield(args), /ベッド/)
   assert.ok(record.lootRecovery)
   delete shared.dragonNight
+  record.nether.returning = 'supplies'
+  record.nether.returningFor = 'health'
+  record.recovery = { dimension: 'nether', lootChecked: true, rearm: true, gather: { name: 'iron_pickaxe' } }
+  assert.equal(recoveryHoldsNight(record), false)
+  assert.match(nightYield(args), /ベッド/, 'a return interrupted by death is not an active portal crossing')
+  assert.equal(record.nether.returning, 'supplies', 'night policy does not grant or clear portal evidence')
+  delete record.recovery
+  assert.equal(nightYield(args), null)
+  delete record.nether.returning
+  delete shared.dragonNight
   record.nether.departure.deathId = 1
   assert.equal(nightYield(args), null)
   record.lootRecovery.dimension = 'overworld'

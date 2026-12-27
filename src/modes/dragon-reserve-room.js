@@ -28,9 +28,17 @@ function reserveRoom (slots, stacks) {
 
 // After a previous loss the chest may be partly spent. Take any
 // immediately available kit before leaving for the missing materials.
-function recoveryOrder (desired, slots, items) {
+function recoveryOrder (desired, slots, items, worn = []) {
   const { count } = require('./dragon-supply-kit')
-  const ordered = [...desired].sort(([a], [b]) => Number(count(b, slots) > 0) - Number(count(a, slots) > 0))
+  const ordered = [...desired]
+  // A temporary piece is useful for the trip down. Leave the real iron
+  // order in place and never fetch a second piece for an occupied slot.
+  for (const part of ['chestplate', 'leggings', 'helmet', 'boots']) {
+    if (count('iron_' + part, slots) || [...items, ...worn].some(i => i?.count > 0 && i.name?.endsWith('_' + part))) continue
+    const spare = ['chainmail', 'copper', 'golden', 'leather'].map(kind => kind + '_' + part).find(name => count(name, slots))
+    if (spare) ordered.push([spare, 1])
+  }
+  ordered.sort(([a], [b]) => Number(count(b, slots) > 0) - Number(count(a, slots) > 0))
   const armed = items.some(row => row?.count > 0 && /_(?:sword|axe)$/.test(row.name) && count(row.name, [row]) > 0)
   if (!armed && !count('iron_sword', slots) && count('stone_sword', slots)) ordered.unshift(['stone_sword', 1])
   return ordered
