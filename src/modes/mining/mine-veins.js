@@ -5,7 +5,7 @@ const { at, air, open, solid, standY, key, centre, live, inventory, count, fillC
 const { digCell, inspectDig, walkCell } = require('./mine-excavate')
 const { fillCell } = require('./mine-shaft')
 const { cellRest } = require('../supply-cell-rest')
-const { pocketOf,isMineNaturalBlock,closedCells,veinCell } = require('./mine-vein-geometry')
+const { pocketOf,isMineNaturalBlock,sealedSteps,veinCell } = require('./mine-vein-geometry')
 const {prepareVeinReturn}=require('./mine-vein-access')
 const { ceilingPocket, ceilingOrder } = require('./mine-ceiling-pocket')
 const {insideMine}=require('./mine-location')
@@ -55,6 +55,7 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
   const requestedRe=ORES[resource],matchRe=allOres?sideOres(ctx,branch,resource):requestedRe
   const plan=branch.plan,layer=plan.layers.find(p=>p.id===branch.request.layer),radius=Math.min(3,plan.vein?.radius??3)
   if(!matchRe || !layer)return []
+  const progress=branch.vein?.cut ? branch.progress : null
   // Taking floor ore can leave a former frontier stand open underneath.
   // Keep it out of every subsequent approach until its support is back.
   frontier=frontier.filter(p=>solid(at(ctx,{...p,y:p.y-1})))
@@ -63,8 +64,8 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
     if(Math.abs(dx)+Math.abs(dz)>radius)continue
     const p={x:anchor.x+dx,y:layer.y+dy,z:anchor.z+dz},b=at(ctx,p)
     if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p))continue
-    const pocket=pocketOf(plan,{layer:layer.id,anchor,position:p,frontier,read:q=>at(ctx,q)})
-    if(!pocket || !veinCell(plan,p,b))continue
+    const pocket=pocketOf(plan,{layer:layer.id,anchor,position:p,frontier,read:q=>at(ctx,q),progress})
+    if(!pocket || !veinCell(plan,p,b,{progress}))continue
     if(![pocket.head,pocket.base].every(cell=>canHarvest(ctx,at(ctx,cell))))continue
     const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
     const requested=Boolean(requestedRe?.test(bare(b.name)))
@@ -111,7 +112,7 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
     if(Math.abs(dx)+Math.abs(dz)>radius)continue
     const p={x:anchor.x+dx,y:layer.y-1,z:anchor.z+dz},b=at(ctx,p)
     if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(ctx,b))continue
-    const role=classifyMineCell(plan,p),pocket=pocketOf(plan,{layer:layer.id,anchor,position:{...p,y:layer.y},frontier,read:q=>at(ctx,q),overOre:true})
+    const role=classifyMineCell(plan,p),pocket=pocketOf(plan,{layer:layer.id,anchor,position:{...p,y:layer.y},frontier,read:q=>at(ctx,q),overOre:true,progress})
     if(!pocket || role.protected || role.role!=='vein_candidate' || !solid(at(ctx,{...p,y:p.y-1})))continue
     if(![pocket.head,pocket.base].every(cell=>canHarvest(ctx,at(ctx,cell))))continue
     const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
@@ -272,7 +273,7 @@ async function restoreVeinOnce (ctx,branch) {
     if(!live(ctx))return stopped()
     // A wall in the blueprint of an unbuilt, permanently closed branch
     // has no light to restore. Never enter that line to finish it.
-    if(branch.plan.closed?.includes(id))continue
+    if(branch.plan.closed?.includes(id) || sealedSteps(branch.plan,branch.progress?.[vein.layer])?.has(id))continue
     const step=mineSteps(branch.plan).find(s=>s.id===id)
     if(!step || typeof ctx.minePorts?.ensureSegment!=='function')continue
     const out=await ctx.minePorts.ensureSegment(branch.plan,step)

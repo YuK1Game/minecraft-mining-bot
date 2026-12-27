@@ -12,7 +12,7 @@ const ceilingOrder = (ctx, resource) => !!ctx.shared?.expeditionStarterOnly && [
 function ceilingPocket (ctx, branch, layer, anchor, frontier, ore) {
   const read = p => at(ctx, p)
   const pocket = pocketOf(branch.plan, { layer: layer.id, anchor, position: { ...ore, y: layer.y },
-    frontier, read, overOre: true })
+    frontier, read, overOre: true, progress: branch.vein?.cut ? branch.progress : null })
   if (!pocket || !veinCell(branch.plan, ore, read(ore)) || inspectDig(ctx, ore, branch, 'vein').clear !== false) return null
   const floor = read(pocket.floor)
   if (!solid(floor) || !isMineNaturalBlock(floor) ||

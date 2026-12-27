@@ -202,3 +202,32 @@ test('a target lost after the first column closes the opening without searching 
   assert.equal(branch.vein, undefined)
   assert.ok(opened.every(p => w.getBlock(p.x, p.y, p.z).name === 'minecraft:cobblestone'))
 })
+
+test('a permanently sealed approach admits a pocket from a different finished branch without ever reopening the sealed line', async t => {
+  const { w, target, find } = await prepared(t)
+  const { ctx, branch, plan } = w
+  plan.closed = []
+  const ore = { ...target, x: target.x - 1 }
+  w.put(target, 'stone')
+  const steps = mineSteps(plan, { layer: 'lower' })
+  const cursor = steps.findIndex(s => s.segmentId === 'lower:branch-10-left')
+  for (let i = 0; branch.progress.lower.cursor < cursor && i < 10; i++) await requestMine(ctx, order)
+  assert.equal(branch.progress.lower.cursor, cursor)
+  w.put(ore, 'deepslate_diamond_ore')
+  assert.equal(find(), null)
+  const old = branch.progress.lower
+  const skip = code => require('../src/modes/mining/mine-state').skipMineSegment(old,
+    { segmentId: steps[cursor].segmentId, plan, code, attempts: 3, liveScope: branch.activeScope })
+  branch.progress.lower = skip('MINE_HAZARD')
+  assert.equal(find(), null, 'never infer safety from an excavation failure')
+  branch.progress.lower = skip('MINE_APPROACH_SEALED')
+  assert.deepEqual(find()?.ore, ore)
+  const previous = structuredClone(branch.progress.lower)
+  let out = await requestMine(ctx, order)
+  assert.ok(branch.vein?.cut)
+  for (let i = 0; branch.vein && i < 12; i++) out = await requestMine(ctx, order)
+  assert.equal(out.result?.code, 'MINE_VEIN_CLOSED')
+  assert.ok(w.items.some(i => i.name === 'minecraft:diamond' && i.count === 1))
+  assert.deepEqual(branch.progress.lower, previous)
+  assert.deepEqual(plan.closed, [])
+})

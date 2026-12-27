@@ -4,7 +4,7 @@
 // received diamond seam. Closed segments stay closed. Only natural
 // cells the vein rules admit may be opened, with a solid shell.
 const { at, air, open, solid, key, inventory, fillCount, count, live, scope } = require('./mine-common')
-const { classifyMineCell, mineSteps, stepCells } = require('./mine-geometry')
+const { classifyMineCell, mineSteps, segmentPoint, stepCells } = require('./mine-geometry')
 const { refitDiamonds } = require('./mine-commissioning')
 const { supportsResource } = require('./mine-layers')
 const { bottomSlab } = require('./mine-observed')
@@ -45,7 +45,7 @@ function checked (ctx, branch, cut, start = 1) {
     if (!stone(at(ctx, along(cut, i, -1))) || !stone(at(ctx, along(cut, i, 2)))) return false
     for (const h of [0, 1]) {
       const p = along(cut, i, h), b = at(ctx, p)
-      if (!veinCell(branch.plan, p, b)) return false
+      if (!veinCell(branch.plan, p, b, { progress: branch.progress })) return false
       // A recovered wall bench leaves a single foot-level recess.
       if (!(i === 1 && h === 0 && air(b) && !b.protected && !b.protectionSource)) {
         if (!stone(b) || !(WALL.test(b.name) || (i > cut.length && ORE.test(b.name))) ||
@@ -74,9 +74,8 @@ function findCut (ctx, branch, id) {
   for (let cursor = 0; cursor < state.cursor; cursor++) {
     const step = steps[cursor], segment = segments.get(step?.segmentId)
     if (!segment || state.blocked?.some(b => cursor >= b.fromCursor && cursor < b.toCursor)) continue
-    const cells = stepCells(plan, step)
-    for (const entry of cells.clear) {
-      if (entry.y !== level.y) continue
+    for (let i = step.offset; i < step.offset + step.count; i++) {
+      const entry = segmentPoint(segment, i)
       for (const sign of [-1, 1]) for (let length = 1; length <= MAX_APPROACH; length++) {
         const cost = length * 10 + Math.hypot(entry.x - feet.x, entry.y - feet.y, entry.z - feet.z)
         if (best && cost >= best.cost) continue
@@ -87,7 +86,7 @@ function findCut (ctx, branch, id) {
           cut.ore = ore
           if (!checked(ctx, branch, cut)) continue
           const stand = { x: entry.x + 0.5, y: entry.y - 0.5, z: entry.z + 0.5 }
-          best = { layer: id, cells: { ...cells, cut }, stand, ore, cost }
+          best = { layer: id, cells: { ...stepCells(plan, step), cut }, stand, ore, cost }
           break
         }
       }
@@ -130,7 +129,8 @@ function nextCut (ctx, branch) {
   while (index <= MAX_APPROACH && frontier.some(p => key(p) === key(along(cut, index)))) index++
   if (!checked(ctx, branch, cut, index)) return null
   const base = along(cut, index)
-  const pocket = pocketOf(branch.plan, { layer, anchor: along(cut, index - 1), position: base, frontier, read: p => at(ctx, p) })
+  const pocket = pocketOf(branch.plan, { layer, anchor: along(cut, index - 1), position: base, frontier,
+    progress: branch.progress, read: p => at(ctx, p) })
   return pocket ? { ...cut.ore, pocket, requested: true } : null
 }
 
