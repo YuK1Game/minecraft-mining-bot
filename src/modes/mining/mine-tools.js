@@ -50,15 +50,19 @@ function rockPickWanted (ctx, items) {
 function spareStation (ctx, items, tool, shaftOnly, table) {
   const branch = ctx.memory?.early?.mine?.branch, plan = branch?.plan, shaft = plan?.shaft
   if (!ctx.shared || !plan?.id || !shaft || tool?.name !== 'minecraft:stone_pickaxe' || items.length > 32) return false
-  if (items.filter(row => row.count > 0 && /_pickaxe$/.test(row.name)).length !== 1 ||
-      pickRock(ctx, items).count < 35 || (count('stick', items) < 2 && count('planks', items) < 2 && !count('log', items))) return false
+  const picks = items.filter(row => row.count > 0 && /_pickaxe$/.test(row.name))
+  if (pickRock(ctx, items).count < 35 || (count('stick', items) < 2 && count('planks', items) < 2 && !count('log', items))) return false
   if (!shaftOnly) {
-    // One 3 m main section takes 18 body blocks and six floors.
+    // One 3 m main section takes 18 body blocks and six floors. A second
+    // tool with two uses left cannot cover a full section. Use the same
+    // durability rules as the hand and keep using each old pick to zero.
     if (!(tool.remaining > 0 && tool.remaining <= 24) || branch.pendingAction || branch.vein ||
         !ctx.getBlock || !ctx.getFeet?.() || !table.ready(branch, { wood: count('stick', items) >= 2 ? 0 : 2 })) return false
-    return table.near() || table.spots(plan).length ? 'wall' : false
+    const uses = picks.reduce((sum, p) => sum + (digTool([p], 'minecraft:stone')?.remaining ?? 0), 0)
+    if (uses > 24) return false
+    return table.near() || table.spots(plan).length || table.wallStands(branch).length ? 'wall' : false
   }
-  if (branch.shaft?.entry || branch.shaft?.depth < shaft.topY || ctx.shared.mineSpareAsked === plan.id ||
+  if (picks.length !== 1 || branch.shaft?.entry || branch.shaft?.depth < shaft.topY || ctx.shared.mineSpareAsked === plan.id ||
       !(tool.remaining < shaft.topY - shaft.bottomY)) return false
   if (!require('../house/house-exit').inside(ctx.shared.playerHouse?.origin, ctx.getFeet?.())) return false
   ctx.shared.mineSpareAsked = plan.id

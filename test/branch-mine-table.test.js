@@ -180,6 +180,29 @@ test('a short diamond approach budgets its floor before leaving the face for a s
   assert.ok(w.opened.length > opened)
 })
 
+test('two nearly broken picks together are not enough to open the next section and a wall for a new one', async t => {
+  const { w, count, set, placed } = await inMain(t)
+  set('crafting_table', 1)
+  const stone = w.items.find(i => i.name === 'minecraft:stone_pickaxe')
+  const iron = w.items.find(i => i.name === 'minecraft:iron_pickaxe')
+  const wear = (tool, left, max) => Object.assign(tool, { maxDurability: max, durabilityRemaining: left, durabilityUsed: max - left })
+  wear(stone, 14, 131)
+  wear(iron, 64, 250)
+  const climbs = w.climbs.length
+  const run = () => w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: REQUEST })
+  await run()
+  assert.equal(placed.length, 0)
+  wear(iron, 2, 250)
+  await run()
+  assert.equal(count('stone_pickaxe'), 2)
+  assert.equal(iron.count, 1)
+  assert.equal(stone.count, 1)
+  assert.equal(w.climbs.length, climbs)
+  assert.equal(count('crafting_table'), 1)
+  await run()
+  assert.equal(count('stone_pickaxe'), 2)
+})
+
 test('the last worn stone pick opens the wall for its own spare before it breaks, without a climb', async t => {
   const { w, count, set, placed, recovered } = await inMain(t)
   set('iron_pickaxe', 0)
