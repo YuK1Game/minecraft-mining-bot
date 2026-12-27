@@ -154,6 +154,7 @@ async function takeStored (ctx, name, target, { held, bank, takeAny = null, pend
     }
     // The parent smelt may walk back to the furnace on its next look.
     // Use the reached chest in this look, still requiring its fresh contents.
+    ctx.activity?.(`本拠点のチェストへ ${entry.name} を取りに戻っています（手持ち${have}個）。`)
     const reached = await (approachHome ?? require('./dragon-early-home').approachHome)(ctx, entry.pos, { open: true })
     if (!reached || ctx.cancelled?.() || ctx.shared.inventoryUncertain || !beside(ctx.getFeet()) || held(name) !== have) {
       return pending(`${entry.name} を記録済みのチェスト (${x}, ${y}, ${z}) へ取りに向かっています。`)

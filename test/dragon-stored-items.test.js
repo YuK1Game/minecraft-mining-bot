@@ -65,7 +65,10 @@ function fixture ({ feet, bag = 0, gives = 0 }) {
 test('a fuel lookup from across the starter aisle reaches an open face and reads it before returning to the furnace', async () => {
   const f = fixture({ feet: { x: 99.5, y: 65, z: 105.5 }, gives: 1 })
   f.ctx.shared.playerChestMemory.seen.set('104,65,104', large([['charcoal', 1]]))
+  const activity = []
+  f.ctx.activity = line => activity.push(line)
   f.ports.approachHome = async (_, pos, options) => {
+    assert.match(activity.at(-1), /チェスト.*charcoal.*手持ち0個/)
     assert.equal(options?.open, true)
     f.state.feet = { x: pos.x - 1.5, y: pos.y, z: pos.z + 1.5 }
     return true

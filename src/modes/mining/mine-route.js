@@ -569,7 +569,8 @@ function digThroughColumn (ctx, plan, layer, nodes, parents, target, finish = nu
 
 // The planned target column with a solid floor and a body of received solid or open cells, at least one solid, and no
 // liquid next to them: one that digThroughColumn may open.
-function targetDiggable (ctx, plan, layer, target) {
+function targetDiggable (ctx, branch, layer, target) {
+  const plan = branch.plan
   const y = plan.layers.find(p => p.id === layer)?.y
   if (y == null) return false
   const x = Math.floor(target.x), z = Math.floor(target.z)
@@ -579,8 +580,28 @@ function targetDiggable (ctx, plan, layer, target) {
     const b = at(ctx, { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz })
     return b?.known === true && !LIQUID.test(b.name ?? '') && !b.extra?.length
   })
-  // Both cells solid is a column filled on purpose (a hazard close): that step is skipped by the controller instead.
-  return cells.some(c => solid(at(ctx, c))) && cells.some(c => open(at(ctx, c))) && cells.every(c => solid(at(ctx, c)) || open(at(ctx, c))) && cells.every(dry)
+  if (!cells.some(c => solid(at(ctx, c))) || !cells.every(c => solid(at(ctx, c)) || open(at(ctx, c))) || !cells.every(dry)) return false
+  if (cells.some(c => open(at(ctx, c)))) return true
+  // Never reopen a closed line to advance it. A temporary seal can
+  // instead lie *behind* a worker closing its current section. Require
+  // both owned blocks, the previous floor and the actual way back.
+  const task = branch.segmentTask, progress = branch.progress?.[layer]
+  if (!task?.closingHazard || task.layer !== layer || task.cursor !== progress?.cursor || !branch.temporarySeals?.length) return false
+  const step = mineSteps(plan, { layer })[task.cursor]
+  if (!step || step.id !== task.stepId || !['branch', 'main'].includes(step.kind)) return false
+  const { approach, clear } = stepCells(plan, step), feet = ctx.getFeet()
+  if (!feet || Math.hypot(target.x - approach.x, target.y - approach.y, target.z - approach.z) > 0.01 ||
+      !clear.some(p => p.x === Math.floor(feet.x) && p.z === Math.floor(feet.z))) return false
+  const { bottomSlab, FILL_BLOCKS } = require('./mine-observed')
+  const line = plan.segments.find(s => s.id === step.segmentId)
+  const past = { x: x - line.forward.x, y, z: z - line.forward.z }
+  return bottomSlab(at(ctx, { x, y: y - 1, z })) && bottomSlab(at(ctx, { ...past, y: y - 1 })) &&
+    open(at(ctx, past)) && open(at(ctx, { ...past, y: y + 1 })) &&
+    cells.every(p => {
+      const b = at(ctx, p)
+      return FILL_BLOCKS.includes(b.name) && !b.protected && !b.protectionSource &&
+        branch.temporarySeals.some(s => key(s) === key(p) && s.name === b.name)
+    })
 }
 
 // The columns of the layer's planned corridors (a hole is filled only where a corridor runs).
@@ -676,7 +697,7 @@ async function walkLayer (ctx, branch, layer, target) {
     // corridor) is dug through below, beside a reached stand: answered 「target received but not a stand」 the Bot stood
     // one cell short of it at (15325, 15.5, 11530) for nine minutes, the head cell (15325, 17, 11528) solid
     // (live 2026-12-08 14:01-14:10 JST, upper layer).
-    if (!nodes.has(finish) && !targetUnreceived && !side && !targetDiggable(ctx, branch.plan, layer, target)) return unknown('target received but not a stand')
+    if (!nodes.has(finish) && !targetUnreceived && !side && !targetDiggable(ctx, branch, layer, target)) return unknown('target received but not a stand')
     const goal = side ?? finish
     let start = columnKey(feet)
     if (!nodes.has(start)) {
