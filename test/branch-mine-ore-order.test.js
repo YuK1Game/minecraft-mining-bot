@@ -140,6 +140,40 @@ test('a refit order follows an observed branch through mining, inventory increas
   assert.ok(w.feet().y >= w.plan.shaft.topY)
 })
 
+test('after a completed refit cut a fresh seam can precede an untouched distant branch, also on a well used floor', async t => {
+  const w = createMineWorld(t)
+  const { ctx } = w, { plan } = fixture('south')
+  const id = 'upper', floor = plan.layers[0]
+  const original = mineSteps(plan, { layer: id })
+  const cursor = original.findIndex(s => s.kind === 'branch') + 1
+  const target = original.find((s, i) => i > cursor + 30 && s.kind === 'branch' && s.offset === 3)
+  const earlier = original[cursor - 1]
+  floor.oreRoute = { start: 0, resource: 'raw_iron', ends: {}, followUps: Array.from({ length: 12 }, () =>
+    ({ start: cursor - 1, ends: { [earlier.segmentId]: earlier.offset } })) }
+  const progress = { ...createMineState(plan, { layer: id }), cursor, confirmedSteps: cursor, status: 'building',
+    receipts: [{ cursor: cursor - 1, stepId: earlier.id, serverConfirmed: true }] }
+  const branch = { plan, progress: { [id]: progress }, request: { requester: 'nether', resource: 'raw_iron', targetHeld: 24, layer: id },
+    lobbyReady: { [id]: true }, shaft: { landings: { [id]: true } } }
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'nether'
+  ctx.memory.nether = { roundTrip: true }
+  ctx.memory.early.mine.branch = branch
+  ctx.getFeet = () => plan.shaft.landings.find(l => l.layer === id).stand
+  ctx.saveMine = async () => true
+  w.put(stepCells(plan, target).clear[0], 'iron_ore')
+  branch.segmentTask = { stepId: original[cursor].id }
+  assert.equal(await saveOreOrder(ctx, branch, id, 'raw_iron'), null)
+  delete branch.segmentTask
+  assert.equal((await saveOreOrder(ctx, branch, id, 'raw_iron'))?.code, 'MINE_ORE_ORDER_SAVED')
+  const ordered = mineSteps(branch.plan, { layer: id })
+  assert.deepEqual(ordered.slice(0, cursor), original.slice(0, cursor))
+  assert.notEqual(ordered[cursor].id, original[cursor].id)
+  assert.ok(ordered.findIndex(s => s.id === target.id) < ordered.findIndex(s => s.id === original[cursor].id))
+  assert.deepEqual(ordered.map(s => s.id).sort(), original.map(s => s.id).sort())
+  assert.equal(resumeMineState(branch.progress[id], { plan: branch.plan, scope: plan.scope }).cursor, cursor)
+  assert.equal(w.digs.length, 0)
+})
+
 test('the miner can collect scheduled iron over a one-column wall pocket and close both openings', async t => {
   const w = createMineWorld(t)
   const { upper, held } = require('./helpers/branch-mine-recovery')
