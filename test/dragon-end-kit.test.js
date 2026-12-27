@@ -34,6 +34,17 @@ test('under keepInventory the End kit is done in iron with half the arrows, food
   assert.equal(out.done, true, out.reason)
 })
 
+test('before the stronghold trip, rebuild the diamond pick first without reducing the full end kit', async () => {
+  const { end, orderForMine, endLight } = require('../src/modes/dragon-supply-kit')
+  const ctx = { memory: { stage: 'stronghold', stronghold: {} }, shared: { expeditionStarterOnly: true } }
+  const kit = orderForMine(ctx, end)
+  assert.deepEqual(kit.slice(0, 2), [['diamond_pickaxe', 1], ['diamond_sword', 1]])
+  assert.deepEqual(Object.fromEntries(kit), Object.fromEntries(end))
+  assert.equal(orderForMine(ctx, endLight), endLight)
+  ctx.memory.stronghold.departed = true
+  assert.equal(orderForMine(ctx, end), end)
+})
+
 test('without the rule the End kit still asks for the diamond pieces', async () => {
   const { s, asked } = supplies([...base, ['cooked_beef', 32], ['arrow', 128], ['cobblestone', 128]], { keep: false })
   const out = await s.prepare('end').catch(error => ({ error }))

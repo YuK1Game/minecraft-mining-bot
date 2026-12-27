@@ -29,6 +29,9 @@ const ANY_ORE=/^(?:lit_)?(?:deepslate_)?(?:lit_)?(?:coal|iron|copper|gold|diamon
 const KIT_ORE = /^(?:deepslate_)?(?:iron|gold|diamond)_ore$/
 const KIT_WITH_FUEL = /^(?:deepslate_)?(?:iron|gold|diamond|coal)_ore$/
 function sideOres (ctx, branch, resource) {
+  // A pre-departure diamond order may have only the last few iron
+  // pick uses. Keep those for the request rather than a redstone pocket.
+  if (resource === 'diamond' && require('./mine-commissioning').refitDiamonds(ctx, branch.request)) return ORES.diamond
   if (resource !== 'raw_iron' || branch.request?.requester !== 'nether' ||
       ctx.memory?.stage !== 'nether' || !ctx.memory.nether?.roundTrip ||
       !ctx.shared?.expeditionStarterOnly) return ANY_ORE

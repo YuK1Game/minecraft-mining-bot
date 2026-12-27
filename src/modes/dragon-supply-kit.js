@@ -22,6 +22,15 @@ const spare = [...ITEMS.map(name => [name === 'iron_pickaxe' ? 'diamond_pickaxe'
 const spareCompact = [['iron_ingot', 27], ['planks', 12], ['crafting_table', 1], ['diamond_pickaxe', 1], ['bow', 1], ['arrow', 64], ['water_bucket', 1], ['food', 32], ['cobblestone', 128]]
 const active = ['diamond_helmet', 'diamond_chestplate', 'diamond_leggings', 'diamond_boots', 'diamond_pickaxe', 'diamond_sword', 'shield', 'water_bucket', 'bow'].map(name => [name, 1])
 const end = [...active, ['food', 32], ['arrow', 128], ['cobblestone', 128]]
+// Restoring the kit in the mine uses the same gear order as the first
+// expedition: the first three diamonds keep the remaining ore mineable.
+const departureGear = require('./player-diamond-gear').GEAR.map(piece => piece.output)
+const miningKit = [...departureGear.map(name => end.find(row => row[0] === name)),
+  ...end.filter(([name]) => !departureGear.includes(name))]
+function orderForMine (ctx, kit) {
+  return kit === end && ctx.shared?.expeditionStarterOnly && ctx.memory?.stage === 'stronghold' &&
+    !ctx.memory.stronghold?.departed ? miningKit : kit
+}
 // The End while the server keeps the inventory over a death (keep-inventory.js): a death costs the walk from the outpost
 // bed and nothing else, so working iron or better is enough. The diamond kit asks for twenty-nine diamonds, and a kit
 // lost before the rule was on left the Bot in iron (2026-12-06); `countOrBetter` counts a better piece as the iron one.
@@ -114,4 +123,4 @@ function compactReserveKit (items = [], worn = []) {
   return combined(end, extraParts)
 }
 
-module.exports = { home, spare, spareCompact, end, endLight, countOrBetter, nether, combined, compactReserveKit, matches, count, full, bare, workingPickTier, hasWorkingPick, homeCarryNeed, refitIronCost }
+module.exports = { home, spare, spareCompact, end, endLight, orderForMine, countOrBetter, nether, combined, compactReserveKit, matches, count, full, bare, workingPickTier, hasWorkingPick, homeCarryNeed, refitIronCost }

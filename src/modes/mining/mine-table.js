@@ -326,7 +326,8 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
 // missing workbench can be made from spare wood. The wake-up and the
 // craft must agree that a received stand and a usable wall are available.
 function diamondTable (ctx) {
-  if (!ctx.shared?.expeditionStarterOnly || ctx.memory?.goal?.key !== 'early.diamond' ||
+  const refit = require('./mine-commissioning').refitDiamonds(ctx, ctx.memory?.early?.mine?.branch?.request)
+  if (!ctx.shared?.expeditionStarterOnly || (!refit && ctx.memory?.goal?.key !== 'early.diamond') ||
       !ctx.minePorts || ctx.shared.inventoryUncertain || !ctx.getBlock) return null
   const branch = ctx.memory.early?.mine?.branch
   if (!branch?.plan || branch.segmentTask || branch.vein || branch.pendingAction || branch.retiring) return null

@@ -1254,7 +1254,7 @@ function createDragonSupplies (ctx) {
       saidOnce(reason)
       return done(reason)
     }
-    for (const [name, need] of kit) {
+    for (const [name, need] of require('./dragon-supply-kit').orderForMine(ctx, kit)) {
       const equipped = tiered ? countOrBetter(name, worn()) : count(name, worn()), carried = tiered ? countOrBetter(name, rows()) : held(name)
       if (kind === 'nether' && name === 'bow') {
         const extra = require('./nether/fortress-arrows').gravelForArrows(ctx, held)

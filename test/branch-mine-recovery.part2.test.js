@@ -37,6 +37,27 @@ test('side-wall coal and copper ores are harvested and refilled during an iron r
   assert.equal(w.getBlock(copperWall.x, copperWall.y, copperWall.z).name, 'minecraft:cobblestone')
 })
 
+test('the pre-departure diamond order reserves the iron pick for diamonds and restores the opened pocket', async t => {
+  const w = createMineWorld(t)
+  await upper(w)
+  w.setFeet({ x: 9.5, y: 65.5, z: 6.5 })
+  Object.assign(w.ctx.memory, { stage: 'stronghold', stronghold: {} })
+  w.ctx.shared.expeditionStarterOnly = true
+  w.branch.request = { resource: 'diamond', targetHeld: 3, layer: 'upper', requester: 'stronghold' }
+  const wall = { x: 9, y: 66, z: 7 }
+  const cells = stepCells(w.plan, mineSteps(w.plan, { layer: 'upper' }).filter(p => p.kind === 'main')[1])
+  for (const name of ['redstone_ore', 'deepslate_redstone_ore', 'copper_ore']) {
+    w.put(wall, name)
+    assert.equal((await workVein(w.ctx, w.branch, cells)).code, 'MINE_NO_VEIN')
+    assert.equal(w.getBlock(wall.x, wall.y, wall.z).name, 'minecraft:' + name)
+  }
+  w.put(wall, 'diamond_ore')
+  assert.equal((await workVein(w.ctx, w.branch, cells)).code, 'MINE_VEIN_ADVANCED')
+  for (let i = 0; i < 10 && w.branch.vein; i++) await workVein(w.ctx, w.branch)
+  assert.equal(w.getBlock(wall.x, wall.y, wall.z).name, 'minecraft:cobblestone')
+  assert.ok(held(w, 'diamond') > 0)
+})
+
 test('a Nether refit leaves side copper and surplus fuel in place while harvesting iron and refilling the pocket', async t => {
   const w = createMineWorld(t)
   await upper(w)
