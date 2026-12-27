@@ -6,6 +6,7 @@ const { isDeepStrictEqual } = require('node:util')
 const { serialize } = require('node:v8')
 const { resourceMinHealth } = require('../safety/learning-health')
 const { SHULKER_BLOCKS } = require('../inventory/container-types')
+const { responseSlot, receivedItem, same: sameItemStack } = require('../inventory/response-delta')
 const { interactionSightError, interactionSightFailure, sightPassable } = require('./interaction-sight')
 const { containerFace } = require('./open-face')
 const { dragonItemPlan } = require('./dragon-item-use')
@@ -83,6 +84,18 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
 
   function notifyUncertain (request, reason) {
     if (!(request.kind === 'place' || request.kind === 'waterguard_use' && request.plan.waterguardUse !== 'toggle') || !request.wireSent || request.serverRejected || request.serverConfirmed || request.uncertaintyNotified) return
+    // Combat can interrupt a wall placement between the exact stack ACK
+    // and the block update. The placement still fails and must be checked
+    // on site. Do not discard an independently confirmed inventory result.
+    if (reason === 'user_behavior' && request.sourceAck) {
+      try {
+        const state = session()
+        requireRequestContext(request, state)
+        if (state.inventory?.known === true && !state.inventory.uncertain &&
+            crafting.snapshot().inventoryKnown === true &&
+            sameItemStack(crafting.rawItem(request.plan.slot), request.sourceAck)) return
+      } catch { /* Changed life, position or authority: request a fresh inventory. */ }
+    }
     request.uncertaintyNotified = true
     // What stood at the moment of the unanswered placement, so its cause can be read from the log: the slot held by
     // the server, the item in the plan's slot now, the target block now, and the distance from the eye (placements and
@@ -606,6 +619,19 @@ function createInteractions ({ client, getState, world, crafting, getInput, vers
         if (response.request_id !== pending?.id) continue
         if (response.status !== 'ok' && response.status !== 0) { pending.serverRejected = true; cancel('サーバーが設置による持ち物変更を拒否しました。'); break }
         const request = pending
+        // Only a matching, unambiguous positive remainder can be used
+        // independently of the target block. A slot notification alone
+        // cannot tie the decrement to the outgoing transaction.
+        request.sourceAck = null
+        if (request.wireSent && request.plan.raw.count > 1 &&
+            packet.responses.filter(r => r.request_id === request.id).length === 1) {
+          try {
+            const row = responseSlot(response, 'main', request.plan.slot, request.plan.raw.count - 1)
+            const after = receivedItem(request.plan.raw, row)
+            const current = crafting.rawItem(request.plan.slot)
+            if (sameItemStack(current, request.plan.raw) || sameItemStack(current, after)) request.sourceAck = after
+          } catch { /* The normal placement still needs both pieces of evidence. */ }
+        }
         for (const container of response.containers ?? []) {
           if (!['inventory', 'hotbar', 'hotbar_and_inventory', 12, 28, 29].includes(container.slot_type?.container_id) || container.slot_type?.dynamic_container_id != null) continue
           const slot = container.slots?.find(slot => slot.slot === request.plan.slot && slot.count === request.plan.raw.count - 1)

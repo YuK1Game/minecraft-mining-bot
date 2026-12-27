@@ -359,6 +359,33 @@ test('a connection-owned even allocator survives module replacement while passiv
   }
 })
 
+test('a combat interruption after a matching placement stack response keeps the bag usable, without crediting the wall', async () => {
+  for (const scenario of ['matched', 'otherId', 'missingId', 'duplicate', 'replaced', 'newLife', 'slotOnly', 'manual']) {
+    const f = fixture()
+    f.names.set(888, 'minecraft:cobblestone')
+    f.raw.set(0, { ...f.raw.get(0), network_id: 888, count: 60, stack_id: 93, block_runtime_id: 456 })
+    const pending = f.interactions.placeBlock({ position: f.target, slot: 0 })
+    const row = { slot: 0, count: 59, item_stack_id: 94 }
+    if (scenario === 'missingId') delete row.item_stack_id
+    if (scenario === 'slotOnly') {
+      f.raw.set(0, { ...f.raw.get(0), count: 59, stack_id: 94 })
+      f.interactions.applyPacket('inventory_slot', { window_id: 0, slot: 0, item: f.raw.get(0) })
+    } else {
+      f.interactions.applyPacket('item_stack_response', { responses: [{
+        request_id: scenario === 'otherId' ? -4 : -2, status: 'ok',
+        containers: [{ slot_type: { container_id: 'hotbar_and_inventory' }, slots: scenario === 'duplicate' ? [row, row] : [row] }]
+      }] })
+    }
+    if (scenario === 'replaced') f.raw.set(0, { ...f.raw.get(0), stack_id: 101 })
+    if (scenario === 'newLife') f.state.lifecycle = { deathId: 7 }
+    assert.equal(f.interactions.snapshot().pendingOperation, 'place')
+    f.interactions.cancel(scenario === 'manual' ? 'manual' : 'user_behavior')
+    await assert.rejects(pending, e => e.details.placementFailure.wireSent === true && e.details.placementFailure.targetBlock.name === 'minecraft:air')
+    assert.equal(f.uncertainties.length, scenario === 'matched' ? 0 : 1, scenario)
+    assert.equal(f.transactions.length, 1)
+  }
+})
+
 test('sent placement timeout, cancel and death notify inventory uncertainty once', async () => {
   const timed = fixture({ timeoutMs: 25 })
   await assert.rejects(timed.interactions.placeCraftingTable({ position: timed.target, slot: 0 }))
