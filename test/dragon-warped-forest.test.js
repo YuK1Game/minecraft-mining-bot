@@ -293,6 +293,28 @@ test('a stay where the sword is at work does not end at forty-five minutes, the 
   assert.equal(resumeHunt(ctx, n, clock), false, 'a walk back for food or health is not this rule\'s')
 })
 
+test('an enclosed tunnel landing under a ghast is left for a received core without giving up the hunt', async () => {
+  const ghast = { runtimeId: '8', entityType: 'minecraft:ghast', alive: true, dimension: 'nether', kind: 'mob', position: { x: 2100.5, y: 84, z: 1500.5 } }
+  const { ctx, n } = fixture({ actors: [ghast] })
+  n.warped = { x: 2104, z: 1496, d: 174 }
+  n.pearlGoal = 14
+  const dug = ['2100,61,1499', '2100,62,1499']
+  n.fortressTunnel = { v: PLAN_V, goal: { x: 2104, z: 1496 }, done: true, dug }
+  ctx.getBlock = (x, y, z) => x === 2100 && z === 1500 && y >= 60 && y <= 62 ? air : rock
+  const run = t => stepPearlHunt(ctx, n, { target: 14, now: () => t })
+  await run(10000)
+  await run(110000)
+  assert.ok(n.pearlHunt.arrived, 'keep the only known forest')
+  n.warpedCores = [{ x: 2200, z: 1600, score: 9, d: 300 }]
+  await run(111000)
+  assert.equal(n.pearlHunt.arrived, undefined)
+  assert.deepEqual(huntSite(n), n.warpedCores[0])
+  assert.deepEqual(n.fortressTunnel.dug, dug)
+  assert.equal(n.returning ?? null, null)
+  assert.equal(n.pearlGoal, 14)
+  assert.equal(n.pearlHunt.sinceGain, 101000, 'time spent in the dead end is still counted')
+})
+
 test('what the hunt sees is said every twenty seconds: endermen, how near, other enemies, swings, health lost', async () => {
   const mob = { runtimeId: '7', entityType: 'minecraft:enderman', alive: true, dimension: 'nether', kind: 'mob', position: { x: 2120.5, y: 54, z: 1500.5 } }
   const ghast = { runtimeId: '8', entityType: 'minecraft:ghast', alive: true, dimension: 'nether', kind: 'mob', position: { x: 2100.5, y: 80, z: 1520.5 } }

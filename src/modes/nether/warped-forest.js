@@ -145,6 +145,31 @@ function huntSite (n) {
 const APPROACH_NEARER_M = 4
 const APPROACH_MS = 5 * 60000
 const APPROACH_GAP_MS = 2 * 60000
+
+// The first block of natural air may only be a pocket at the foot of the stairs.
+// A ghast on another floor can hold both the walk out and the lure here indefinitely.
+function leaveBlindLanding (ctx, n, at, hunt, now) {
+  const a = hunt.arrived, state = ctx.shared?.netherPearlPost
+  if (!a?.site || a.gained || hunt.goodSite || hunt.bare || n.pearlPost || state?.ground || hunt.level?.to ||
+      flat(at, a.cell) > HOME_M || Math.abs(at.y - a.cell.y) > HOME_M ||
+      now - Math.max(a.entered ?? a.at, hunt.lookAt ?? 0, hunt.contactAt ?? 0, hunt.struckAt ?? 0) < 90000) return false
+  const key = `${a.site.x},${a.site.z}`
+  const shutSites = [...new Set([...(hunt.shutSites ?? []), key])]
+  const next = huntSite({ ...n, pearlHunt: { ...hunt, shutSites } })
+  if (!next || shutSites.includes(`${next.x},${next.z}`)) return false
+  const { floorOk } = require('./tunnel-cells')
+  const walls = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) =>
+    [0, 1].every(dy => floorOk(ctx.getBlock(at.x + dx, at.y + dy, at.z + dz))))
+  if (walls.length < 3 || require('./pearl-post').openRays(ctx.getBlock, at) > 0) return false
+  hunt.shutSites = shutSites
+  hunt.sinceGain = (hunt.sinceGain ?? 0) + Math.max(0, a.seen - a.at)
+  delete hunt.arrived
+  delete hunt.level
+  delete ctx.shared.netherPearlPost
+  ctx.log?.(`プレイヤーモード: 階段の先が岩に囲まれ、エンダーマンを見通せないため、地下通路から別の森の地点（${next.x}, ${next.z}）へ移ります`)
+  return true
+}
+
 function approachStalled (ctx, hunt, site, at, now) {
   const key = `${site.x},${site.z}`, d = flat(at, site)
   const a = hunt.approach
@@ -457,6 +482,7 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   // From a hole of its own, two cells deep and two high, where an enderman does not follow (pearl-post.js).
   const posted = await require('./pearl-post').step(ctx, n, at, { pending, hunt, now: now() })
   if (posted) return posted
+  if (leaveBlindLanding(ctx, n, at, hunt, now())) return pending('横穴を作れない行き止まりを離れ、森の別の地点へ向かいます')
   // No hole here and no armour but gold: not in the open (live 2026-12-11 11:16:14 JST, an enderman's five blows of
   // 4.46 in 6.6 s, dead 25 s after arriving). Back to where a hole served, else wait for the fight to come to the Bot.
   if (frail) {
