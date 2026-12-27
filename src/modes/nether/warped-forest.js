@@ -51,6 +51,7 @@ const TALLY_MS = 20000
 const HUNT_V = 2
 const PICK_CELLS = 64 // the rock a stay at the forest opens: holes, and the ways between levels
 const PEARL = 'minecraft:ender_pearl'
+const KEEP_BATCH = 5
 
 // Carried and stashed at home (valuables-bank.js).
 const pearlsHeld = ctx => { const { stashed } = require('../valuables-bank'); return held(ctx, PEARL) + held(ctx, 'minecraft:ender_eye') + stashed(ctx, 'ender_pearl') + stashed(ctx, 'ender_eye') }
@@ -407,7 +408,7 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     if (dug) return dug
     if (flat(at, site) > ARRIVED_M) return giveUp(ctx, n, `地下通路が森の ${Math.round(flat(at, site))}m 手前で進めません`, now())
     delete hunt.approach
-    hunt.arrived = { at: now(), seen: now(), entered: now(), pearls: have, cell: at, site: { x: site.x, z: site.z }, swings: hunt.swings ?? 0, worn: hunt.worn ?? 0 }
+    hunt.arrived = { at: now(), seen: now(), entered: now(), pearls: have, carriedIn: held(ctx, PEARL), cell: at, site: { x: site.x, z: site.z }, swings: hunt.swings ?? 0, worn: hunt.worn ?? 0 }
     delete n.pearlPost
     delete hunt.level
     ctx.log?.(`プレイヤーモード: 歪んだ森に着きました（${at.x}, ${at.y}, ${at.z}・目当ての場所 ${site.x}, ${site.z} まで ${Math.round(flat(at, site))}m）。エンダーマンを誘って剣で倒し、パールを集めます（${have}/${target}）`)
@@ -425,6 +426,16 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     // A new pearl begins the level rule's count again (hunt-level.js MOVES).
     delete hunt.level
     if (hunt.arrived.site) hunt.goodSite = `${hunt.arrived.site.x},${hunt.arrived.site.z}`
+    // Risk only the new batch on a death. Do not turn around again for
+    // cargo that could not be stored, or take the last few pearls in two trips.
+    const bag = ctx.runtime.inventory()
+    if (require('./pearl-shelter').required(ctx) && n.roundTrip && n.gate && ctx.shared?.playerBase &&
+        typeof ctx.supplies?.store === 'function' && !(n.stashSkipUntil > now()) && target - have >= 3 &&
+        bag?.known && !bag.uncertain && !ctx.shared.inventoryUncertain &&
+        held(ctx, PEARL) - hunt.arrived.carriedIn >= KEEP_BATCH) {
+      n.returning = 'secure_pearls'
+      return pending(`エンダーパールを${KEEP_BATCH}個以上回収したため、拠点のチェストへ運びます（合計${have}/${target}個）`)
+    }
   }
   // Time the hunt's step did not run for long (the PC down, the Bot not connected) is not the stay's: live 2026-12-11
   // 10:34:25 JST, back after seven hours offline, the stay ended at once 「45 分パールが増えず…」.

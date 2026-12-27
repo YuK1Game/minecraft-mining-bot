@@ -77,6 +77,49 @@ test('a received natural wall is used before placing a roof and before looking a
   assert.equal(h.looked.length, 1)
 })
 
+test('a survival hunt banks a new batch without crediting a delivery, then keeps the site for the next trip', async () => {
+  const h = hunt({ wall: true })
+  h.ctx.supplies = { store: async () => assert.fail('the home chest cannot be used from the nether') }
+  h.ctx.shared.playerBase = { x: 20, y: 64, z: 1 }
+  const carried = { slot: 7, name: 'minecraft:ender_pearl', count: 0 }
+  h.items.push(carried)
+  await h.step()
+  carried.count = 4
+  await h.step()
+  assert.ok(!h.n.returning)
+  carried.count = 5
+  await h.step()
+  assert.equal(h.n.returning, 'secure_pearls')
+  assert.equal(h.n.pearlGoal, 14)
+  assert.equal(h.n.pearlHunt.goodSite, '0,0')
+  assert.equal(h.n.stashSeen?.ender_pearl ?? 0, 0)
+  assert.equal(carried.count, 5)
+  h.n.returning = null
+  delete h.n.pearlHunt.arrived
+  await h.step()
+  assert.ok(!h.n.returning, 'a missed deposit cannot send the same batch home in a loop')
+  carried.count = 14
+  await h.step()
+  assert.equal(h.n.returning, 'pearls')
+})
+
+test('the last two pearls, or a world retaining inventory, do not cause an extra home trip', async () => {
+  for (const keep of [false, true]) {
+    const h = hunt({ wall: true })
+    const raw = h.ctx.runtime.raw
+    h.ctx.runtime.raw = () => ({ ...raw(), gameRules: { keepinventory: keep } })
+    h.ctx.supplies = { store: async () => assert.fail('not at home') }
+    h.ctx.shared.playerBase = { x: 20, y: 64, z: 1 }
+    h.n.stashSeen = { ender_pearl: keep ? 0 : 7 }
+    h.actors.length = 0
+    await h.step()
+    h.items.push({ slot: 7, name: 'minecraft:ender_pearl', count: 5 })
+    await h.step()
+    assert.ok(!h.n.returning)
+    assert.equal(h.n.pearlHunt.arrived.pearls, keep ? 5 : 12)
+  }
+})
+
 test('missing material or a placement without a receipt never authorizes an open lure', async () => {
   for (const setup of [{ blocks: 0 }, { acknowledge: false }]) {
     const h = hunt(setup)
