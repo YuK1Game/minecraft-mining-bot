@@ -432,6 +432,28 @@ test('a hostile in reach that keeps ending without a route is held back after th
   f.advance(9000); await f.coordinator.tick(); assert.equal(f.acquisitions.length, 4, 'tried again after the backoff')
 })
 
+test('a failed distant approach does not silence a sword when the same hoglin walks into reach', async () => {
+  let clear = true
+  const f = fixture({ targetX: 6, approachHook: () => ({ ready: false, reason: 'no route' }),
+    canEngage: () => clear, canAcquireMeleeApproach: () => true })
+  f.target.entityType = 'minecraft:hoglin'
+  f.state.dimension = f.target.dimension = 'nether'
+  f.setMeleeReady(false)
+  for (const ms of [0, 2100, 4100]) {
+    f.advance(ms)
+    assert.equal((await f.coordinator.tick()).code, 'APPROACH_NOT_READY')
+  }
+  assert.equal(f.acquisitions.length, 3)
+  f.target.position.x = 1.9
+  f.setMeleeReady(true)
+  clear = false
+  await f.coordinator.tick()
+  assert.equal(f.acquisitions.length, 3, 'the normal exposure check still applies')
+  clear = true
+  assert.equal((await f.coordinator.tick()).code, 'TARGET_DEAD')
+  assert.equal(f.meleeCalls.length, 1)
+})
+
 // Live 2026-12-07 18:12:44-18:12:53 JST, Nether (2013, 90, 1493): a ghast 22-24 m off was shot at while the Bot
 // burned, and the way back to the gate waited for the fight until death.
 test('while burning no bow target beyond reach is taken, and one in reach still is', async () => {
