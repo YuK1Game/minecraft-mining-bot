@@ -80,7 +80,8 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
   const before = scope(ctx)
   const segments = new Map(plan.segments.filter(s => s.layer === id && s.kind === 'branch' && s.width === 1).map(s => [s.id, s]))
   const closed = new Set(plan.closed ?? []), lengths = new Map()
-  let main = 0, best = null, fuel = null
+  const sideSurvey = !metal && require('./mine-commissioning').refitDiamonds(ctx, request)
+  let main = 0, best = null, fuel = null, side = null
   for (let i = start; i < boundary; i++) {
     if ((i - start) % 24 === 0) {
       await new Promise(resolve => setImmediate(resolve))
@@ -100,6 +101,11 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
       const hits = visibleOres(ctx, branch, level, segment, step, ore)
       const score = hits / (main + length)
       if (score > (best?.score ?? 0) && canOpen(ctx, branch, steps, start, i)) best = { step, score }
+      if (sideSurvey && !best && (!side || main + length < side.cost)) {
+        const cut = require('./mine-sample-cut').besideTorch(ctx, branch, segment, step)
+        const cost = cut && main + length + cut.length
+        if (cut && (!side || cost < side.cost) && canOpen(ctx, branch, steps, start, i)) side = { step, cost }
+      }
       // The iron order already takes coal as a side ore. When no iron
       // route is visible, move a short, lit coal approach to the front.
       if (lights && !best && main + length <= Math.min(10, 2 * lights) && i > progress.cursor) {
@@ -113,6 +119,7 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
       }
     }
   }
+  best ??= side
   const forFuel = !best && !!fuel
   best ??= fuel
   if (!best || branch.intent || branch.vein || branch.pendingAction || branch.segmentTask || branch.retiring) return null
