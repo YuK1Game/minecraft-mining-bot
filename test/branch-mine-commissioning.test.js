@@ -37,6 +37,34 @@ test('a progressive expedition diamond floor can start with one cargo pair and s
   assert.deepEqual(order().pairIds, ['lower:cargo-0', 'lower:cargo-1', 'lower:supply'])
 })
 
+test('an intermediate Nether iron refit starts with a cargo pair and keeps prior capacity requests', t => {
+  const w = fullSize(t)
+  const { extendMineGeometry } = require('../src/modes/mining/mine-geometry')
+  const plan = extendMineGeometry(extendMineGeometry(w.plan, { lowerY: 6 }), { lowerY: 32, stacked: true, between: true })
+  const layer = plan.layers.at(-1).id
+  const request = { resource: 'raw_iron', requester: 'nether', layer, targetHeld: 20 }
+  const branch = { plan, request, storage: {} }
+  const commission = () => commissioningPlan(plan, layer, { branch })
+  assert.equal(commission().limit, 1)
+  assert.equal(supplyNeeds(plan, layer, { branch, inventory: w.inv, getBlock: () => ({ known: true, name: 'minecraft:stone' }) }).chest, 2)
+  const wood = { name: 'minecraft:oak_log', count: 2 }, chest = { name: 'minecraft:chest', count: 0 }
+  const table = require('../src/modes/mining/mine-table').createMineTable({
+    shared: { expeditionStarterOnly: true }, memory: { early: { mine: { branch } } },
+    runtime: { inventory: () => ({ known: true, items: [wood, chest,
+      { name: 'minecraft:torch', count: 32 }, { name: 'minecraft:crafting_table', count: 1 }] }) }
+  })
+  assert.deepEqual(table.kit(), { name: 'log', amount: 6 })
+  chest.count = 1
+  assert.deepEqual(table.kit(), { name: 'log', amount: 4 })
+  chest.count = 2
+  assert.equal(table.kit(), null)
+  request.requester = 'early'
+  assert.equal(commission().limit, 2)
+  request.requester = 'nether'
+  branch.storage.targets = { [layer]: 3 }
+  assert.equal(commission().limit, 3)
+})
+
 test('a few incidental surface items do not commission an extra supply box when there is already room underground', async t => {
   const w = fullSize(t)
   w.plan.schedule = { lower: 'progressive_v1' }

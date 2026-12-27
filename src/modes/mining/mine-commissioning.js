@@ -4,6 +4,13 @@ const { supportsResource } = require('./mine-layers')
 const INITIAL_PAIRS = 2
 const firstDiamondTrip = (plan, layer, request) => plan.schedule?.[layer] === 'progressive_v1' &&
   request?.resource === 'diamond' && request.requester === 'early'
+function firstCargoPair (plan, layer, request) {
+  if (firstDiamondTrip(plan, layer, request)) return true
+  if (request?.requester !== 'nether' || request.resource !== 'raw_iron' ||
+      plan.schedule?.[layer] !== 'progressive_v1') return false
+  const level = plan.layers.find(l => l.id === layer)
+  return level?.stacked === true && Number.isInteger(level.length) && level.y > plan.shaft.bottomY
+}
 
 // One contract drives preparation, carried reservations, progress and placement.
 // The room's final capacity/coordinates stay fixed; only its commissioning is phased.
@@ -12,10 +19,9 @@ function commissioningPlan (plan, layer, { branch = null, request = branch?.requ
   if (!room) return { rooms: [], pairs: [], pairIds: [], limit: 0 }
   const direct = singleLayer || request?.resource === 'diamond'
   const progressive = plan.schedule?.[layer] === 'progressive_v1'
-  // A deep expedition landing can start storing stone with four logs.
+  // An expedition landing can start storing stone with four logs.
   // The first full cargo pair still asks for the next pair below.
-  const firstDiamond = firstDiamondTrip(plan, layer, request)
-  const initial = firstDiamond ? 1 : direct || progressive ? INITIAL_PAIRS : room.pairs.length
+  const initial = firstCargoPair(plan, layer, request) ? 1 : direct || progressive ? INITIAL_PAIRS : room.pairs.length
   const recorded = Number(branch?.storage?.targets?.[layer]) || 0
   // The supply pair is last in the blueprint. Its index in an older
   // request is not evidence that every intervening cargo pair filled up.
@@ -31,4 +37,4 @@ function commissioningPlan (plan, layer, { branch = null, request = branch?.requ
   return { rooms, pairs: rooms.flatMap(room => room.pairs), pairIds: required.map(pair => pair.id), limit: required.length }
 }
 
-module.exports = { commissioningPlan, firstDiamondTrip, INITIAL_PAIRS }
+module.exports = { commissioningPlan, firstDiamondTrip, firstCargoPair, INITIAL_PAIRS }

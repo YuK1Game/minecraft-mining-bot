@@ -329,7 +329,7 @@ function createMineSupplies (ctx, actions, storage) {
     // No extra craft or trip is required for shaft work.
     const home = ctx.shared?.playerHouse?.origin, feet = ctx.getFeet?.()
     const firstPair = shaftOnly && ctx.shared?.expeditionStarterOnly && home && feet &&
-      require('./mine-commissioning').firstDiamondTrip(plan, id, request) &&
+      require('./mine-commissioning').firstCargoPair(plan, id, request) &&
       branch.shaft?.depth <= plan.layers.find(row => row.id === id)?.y && !branch.shaft?.landings?.[id] &&
       Math.abs(feet.y - home.y) <= 8 && Math.hypot(feet.x - home.x, feet.z - home.z) <= 24 && !insideMine(ctx, branch)
       ? Math.min(2, needs.chest) : 0

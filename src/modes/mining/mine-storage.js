@@ -8,7 +8,7 @@ const { stationWorldScope } = require('../../common/world-scope')
 const { completed, blocked, failed, interrupted } = require('../return/return-result')
 const { key, air, solid, bottomSlab, confirmed, bare, held } = require('./mine-observed')
 const { cargo, capacityCargo, occupied, isCargo, RETAIN } = require('./mine-carry')
-const { commissioningPlan, firstDiamondTrip } = require('./mine-commissioning')
+const { commissioningPlan, firstCargoPair } = require('./mine-commissioning')
 const { recordDeposit } = require('./mine-deposits')
 
 const ROUNDS = 3, SETTLE_MS = 400
@@ -140,7 +140,7 @@ function createMineStorage (ctx, actions) {
     const remaining = stacks() ?? []
     // Cargo has been banked. A loose slime ball or leaf litter is not a
     // reason to climb 145 rungs for planks if the bag has its free slots.
-    if (capacity && drain && enough() && firstDiamondTrip(plan, room.layer, ctx.memory.early.mine.branch.request) &&
+    if (capacity && drain && enough() && firstCargoPair(plan, room.layer, ctx.memory.early.mine.branch.request) &&
         !remaining.some(isCargo) && !room.pairs.some(p => p.purpose === 'supply' && installed(p))) {
       return finish(actions.done(transferred ? 'MINE_CAPACITY_FREED' : 'MINE_CAPACITY_READY',
         { confirmedTransferred: transferred, freeSlots: 36 - occupied(actions.inventory()) }))
