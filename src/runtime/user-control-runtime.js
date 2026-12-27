@@ -630,6 +630,7 @@ function createUserControlRuntime (rt) {
     try {
       // The attack-access evaluation hears the same "this one hit us" evidence as the coordinator's profile gate (combat-exposure.js).
       // Wired on the first combat decision: the exposure does not exist yet while this part is being built.
+      const postArmor = state => !rt.host.shared.inventoryUncertain && rt.host.shared.holdBlazePost?.(state) === true && rt.armor?.snapshot?.()
       let heard = false
       const hearDamage = () => { if (heard) return; heard = true; rt.combatExposure.heed?.({ recentDamageAt: () => rt.host.shared.recentDamageNoPrimary?.at ?? null, provokedBy: (state, actor) => rt.userBehaviors?.provokedBy?.(state, actor) }) }
       rt.userBehaviors = rt.createUserBehaviors({ client: rt.host.client, getState: () => { rt.requireGeneration(); return rt.lightweightUserState() }, getRawState: () => { rt.requireGeneration(); return rt.lightweightRawState() }, world: rt.host.world, entities: rt.host.entities, crafting: rt.crafting, inventory: rt.inventory,
@@ -641,8 +642,8 @@ function createUserControlRuntime (rt) {
         moveBed: (value, context) => moveUserNative(value.target, context), collectBed: (value, context) => moveUserNative({ x: value.position.x + 0.5, y: value.position.y, z: value.position.z + 0.5 }, context),
         cancelBedActions: async (reason, context) => { if (!sameLease(context)) return { cleaned: true }; rt.mining.stop(reason); rt.interactions.cancel(reason); if (rt.inventory.snapshot().pendingRequestId == null) rt.inventory.cancel(reason); rt.generationMovement.stop(reason); rt.stopOrdinaryUserStream(); return { cleaned: true } },
         acquireControl: acquireUserControl, resumeControl: resumeUserControl, approach: approachLanded, retreat: retreatUserTarget,
-        rangedOptions: { log: rt.host.log, onSelectionSent: slot => rt.host.commitSelection(slot) },
-        meleeOptions: { log: rt.host.log },
+        rangedOptions: { postArmor, log: rt.host.log, onSelectionSent: slot => rt.host.commitSelection(slot) },
+        meleeOptions: { postArmor, log: rt.host.log },
         coordinatorOptions: { log: rt.host.log, withDecision: fn => { hearDamage(); return rt.combatExposure.withDecision(fn) }, controlReady: ({ claimId, token }) => !(rt.userBehaviorLease?.kind === 'combat' && rt.userBehaviorLease.claimId === `combat:${claimId}` && rt.userBehaviorLease.token === token && rt.userBehaviorLease.receiptsReady === false), canAcquireMeleeApproach: (target, state) => canAcquireStuckMeleeApproach(target, state) || canAcquireHealthyMeleeApproach(target, state) || canChargeShooter(target, state), canEngage: (target, state) => rt.combatAttackExposure(target, state).intercept, engageRadius: rt.threatReachability.ENGAGE_RADIUS, getRecentDamageAt: () => rt.host.shared.recentDamageNoPrimary?.at ?? null, burning: state => rt.require('./modes/dragon-heal-escape').isOnFire(state, rt.host.shared, rt.host), bodyInFire: state => !!state?.position && rt.require('./modes/dragon-heal-escape').inFireHazard((x, y, z) => rt.host.world.getBlock(x, y, z), { x: state.position.x, y: state.position.y - 1.62, z: state.position.z }), yieldToGate: state => state?.dimension === 'nether' && rt.host.shared.gateRetreat?.until > Date.now(), holdPost: state => state?.dimension === 'nether' && (rt.host.shared.netherPearlPost?.inside === true || rt.host.shared.holdBlazePost?.(state) === true), noteNoRoute: (target, info) => rt.require('./modes/melee-hold').noteUnreached(rt.host.shared, target, info), workGuard: { canSelectTarget: rt.quarryCanSelectTarget, canContinue: rt.quarryCanContinue } },
         // Defense remains available while work is paused; other behaviors keep
         // their original work permission. An eligible enemy preempts meals.

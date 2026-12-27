@@ -214,6 +214,24 @@ test('highest Bedrock weapon equips with real server proof; unconfirmed equip se
   assert.deepEqual(f.equips, [14]); assert.equal(f.attacks[0].params.transaction.transaction_data.held_item.network_id, 301); assert.equal(r.attempts[0].provenNormalDamage, 9)
   const bad = fixture({ weaponSlot: 14, equipConfirmed: false }); const result = await bad.melee.engage('70', { critical: false, maxHits: 1, durationMs: 2000 }); assert.equal(result.code, 'EQUIP_UNCONFIRMED'); assert.equal(bad.attacks.length, 0)
 })
+test('a stationary blaze strike holds the received shield before normal input, without inventing a block or hit', async () => {
+  for (const armor of [{ known: true, offhand: { name: 'minecraft:shield' } },
+    { known: false, offhand: { name: 'minecraft:shield' } }, { known: true, offhand: { name: 'minecraft:totem_of_undying' } }]) {
+    const f = fixture({ freshInput: true, postArmor: () => armor })
+    f.target.entityType = 'minecraft:blaze'
+    f.state.dimension = f.rawState.dimension = f.target.dimension = 'nether'
+    const active = armor.known && armor.offhand.name === 'minecraft:shield'
+    const start = f.input.start
+    let sneak = false
+    f.input.setStationarySneak = b => { sneak = b }
+    f.input.start = () => { assert.equal(sneak, active); start() }
+    const result = await f.melee.engage('70', { critical: false, maxHits: 1, durationMs: 2000 })
+    assert.equal(f.attacks.length, 1)
+    assert.equal(result.attempts[0].hitConfirmed, false)
+    assert.equal(f.input.stats().running, false)
+  }
+})
+
 test('ordinary fallback queues a real aimed input tick before normal 1.26.60 entity-use attack', async () => {
   const f = fixture({ freshInput: true }); const result = await f.melee.engage('70', { critical: false, maxHits: 1, durationMs: 2000 })
   assert.equal(f.attacks.length, 1); assert.equal(result.attempts[0].criticalAttempt, false); assert.equal(result.attempts[0].hitConfirmed, false); assert.ok(f.packets.findIndex(p => p.name === 'player_auth_input') < f.packets.findIndex(p => p.name === 'inventory_transaction'))

@@ -185,6 +185,22 @@ test('Bedrock aim uses eye coordinates, forward-positive Z and clamped pitch', (
   assert.equal(bowBodyAim({ x: 0, y: 0, z: 0 }, { position: { x: 0, y: 100, z: 0 } }).pitch, -90)
 })
 
+test('stationary bow input against a blaze can raise an observed shield and still requires an arrow receipt', async () => {
+  for (const present of [true, false]) {
+    const f = fixture({ postArmor: () => present && { known: true, offhand: { name: 'minecraft:shield' } } })
+    f.state.dimension = f.target.dimension = 'nether'
+    f.target.entityType = 'minecraft:blaze'
+    let sneak = false
+    const start = f.input.start
+    f.input.setStationarySneak = b => { sneak = b }
+    f.input.start = () => { assert.equal(sneak, present); start() }
+    const result = await f.ranged.engage('70', { maxShots: 1, durationMs: 5000 })
+    assert.equal(result.shotsConfirmed, 1)
+    assert.equal(f.uses.length, 1)
+    assert.equal(f.input.stats().running, false)
+  }
+})
+
 test('server-confirmed equip, actual 20-tick charge, normal release and real ammo+owned-arrow proof', async () => {
   const f = fixture({ bowSlot: 14 })
   const result = await f.ranged.engage('70', { maxShots: 1, durationMs: 5000 })

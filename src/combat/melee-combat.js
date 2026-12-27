@@ -69,7 +69,7 @@ function descendingCriticalFrame (movement, criticalHopId, { wallNow = Date.now(
   return finite(workingPosition) && distance(eye, workingPosition) <= 0.02
 }
 
-function createMeleeCombat ({ log = () => {}, client, getState, getRawState, world, entities, crafting, equip, cancelEquip = null, getInput, previewHop = null, startHop = null, getMovement = null, stopHop = null, getItemComponents = null, getTargetWet = null, missionTarget = () => false, onAttack = null, isBusy = () => false, version = '1.26.60', reach = 3.0, cooldownMs = 100, now = () => performance.now(), wallNow = Date.now, sleep = (ms, signal) => delay(ms, undefined, { signal }) }) {
+function createMeleeCombat ({ postArmor = null, log = () => {}, client, getState, getRawState, world, entities, crafting, equip, cancelEquip = null, getInput, previewHop = null, startHop = null, getMovement = null, stopHop = null, getItemComponents = null, getTargetWet = null, missionTarget = () => false, onAttack = null, isBusy = () => false, version = '1.26.60', reach = 3.0, cooldownMs = 100, now = () => performance.now(), wallNow = Date.now, sleep = (ms, signal) => delay(ms, undefined, { signal }) }) {
   if (!supportsBedrock(version)) throw new Error(`Melee combat supports Bedrock ${bedrockLabel}`)
   if ([getState, getRawState, equip, getInput, isBusy, now, wallNow, sleep].some(f => typeof f !== 'function') || typeof client?.queue !== 'function' || typeof world?.getBlock !== 'function' || typeof entities?.snapshot !== 'function' || typeof crafting?.snapshot !== 'function' || typeof crafting?.rawItem !== 'function') throw new Error('Melee combat requires authoritative/working poses, terrain, actors, confirmed equipment and input')
   if ([cancelEquip, previewHop, startHop, getMovement, stopHop, getItemComponents, getTargetWet].some(f => f != null && typeof f !== 'function') || !(reach > 0 && reach <= 3.0) || !(cooldownMs >= 50 && cooldownMs <= 750)) throw new Error('Invalid melee callbacks, reach or Bedrock cooldown')
@@ -271,6 +271,7 @@ function createMeleeCombat ({ log = () => {}, client, getState, getRawState, wor
     if (!input || ['lookAt', 'start', 'stop', 'stats'].some(k => typeof input[k] !== 'function') || input.stats().running || input.stats().target || !Number.isFinite(input.stats().sent)) throw failure('Exclusive aimed normal input required', 'INPUT_BUSY')
     r.input = input; r.phase = 'aiming'
     try {
+      require('./blaze-shield').brace(input, p, postArmor)
       const before = input.stats(); input.lookAt(p.aimPoint); input.start()
       const end = Math.min(r.deadline, clock() + 250), wallEnd = performance.now() + 250
       let latest, sent
