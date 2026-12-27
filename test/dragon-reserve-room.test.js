@@ -24,7 +24,7 @@ test('an empty slot or a stack with space is room; otherwise the smallest stack 
 })
 
 // The real reserve and the real chest ports over a chest whose slots follow the transfers.
-function fixture (chest, items) {
+function fixture (chest, items, ports = {}) {
   const window = { id: 5, epoch: 1, scope: 'ABC', position, slotCount: 54 }
   const calls = []
   const held = name => items.find(item => item.name === name)
@@ -53,7 +53,7 @@ function fixture (chest, items) {
     }
   }
   const ctx = { operations, getFeet: () => position, shared: {}, getBlock: () => null, cancelled: () => false,
-    runtime: { inventory: () => ({ known: true, items: items.filter(item => item.count > 0) }), armor: () => null, host: () => ({}) } }
+    runtime: { inventory: () => ({ known: true, items: items.filter(item => item.count > 0) }), armor: () => null, host: () => ({}) }, ...ports }
   return { api: createDragonSupplies(ctx), calls, ctx }
 }
 
@@ -100,6 +100,22 @@ test('a new Nether outfit uses the gold boots it will need, after the sword and 
   assert.equal((await step()).done, true)
   f.ctx.memory.stage = 'early'
   assert.equal((await step()).missing.name, 'iron_boots')
+})
+
+test('a short reserve approach after sleeping can use a reachable chest face across the bed aisle', async () => {
+  const chest = Array.from({ length: 54 }, (_, i) => slot(i))
+  chest[0] = slot(0, 'minecraft:iron_pickaxe', 1)
+  let feet = { x: position.x - 3.5, y: position.y, z: position.z + 2.6 }
+  const getBlock = (x, y, z) => {
+    const name = x === position.x && y === position.y && z === position.z ? 'chest'
+      : y < position.y ? 'stone' : y === position.y && x === position.x - 2 && z === position.z + 1 ? 'bed' : 'air'
+    return { known: true, name: 'minecraft:' + name, boundingBox: name === 'air' ? 'empty' : 'block', extra: [] }
+  }
+  const f = fixture(chest, [], { getBlock, getFeet: () => feet, hands: { approach: async () => false, walk: async p => { feet = p; return true } } })
+  const read = () => f.api.reserve(position, { mode: 'recover', kit: 'home' })
+  await read()
+  assert.deepEqual(f.calls, ['withdraw minecraft:iron_pickaxe 1'])
+  assert.ok(require('../src/modes/open-stand').createOpenStand({ getFeet: () => feet, getBlock }).here(position))
 })
 
 test('after a second loss, use the weapons and armour still in the home chest before gathering the missing iron', async () => {

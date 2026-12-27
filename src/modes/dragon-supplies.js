@@ -901,9 +901,23 @@ function createDragonSupplies (ctx) {
 
   // Why the last chest gave no 54 slots, when the chest itself answered so (not a walk, a pause or a fight in between).
   let unread = null
+  async function reachChest (pos) {
+    if (!pos || cancelled() || !getInventory()) return false
+    // In a narrow bed aisle an approach to the centre can fail even
+    // though a short walk reaches a visible face of the same chest.
+    const feet = ctx.getFeet?.()
+    if (feet && ctx.hands?.walk && Math.hypot(feet.x - pos.x - 0.5, feet.y - pos.y, feet.z - pos.z - 0.5) <= 6) {
+      const block = getBlock(pos.x, pos.y, pos.z)
+      if (block?.known && block.name === 'minecraft:chest') {
+        if (await stand.go(pos, cancelled)) return !cancelled() && !!getInventory()
+        if (cancelled()) return false
+      }
+    }
+    return await approach(ctx, pos) && !cancelled() && !!getInventory()
+  }
   async function inspect (pos) {
     unread = null
-    if (!pos || cancelled() || !getInventory() || !await approach(ctx, pos) || cancelled()) return null
+    if (!await reachChest(pos)) return null
     const result = await box.inspect(pos, { aborted: cancelled })
     if (result.status === 'completed' && result.evidence.slotCount === 54) return box.contents(pos)
     if (!cancelled() && ['completed', 'failed', 'blocked'].includes(result.status)) unread = result.status === 'completed' ? `${result.evidence.slotCount ?? '?'}枠` : String(result.code ?? result.status)
@@ -1354,7 +1368,7 @@ function createDragonSupplies (ctx) {
   // Any chest, single or large: `bank` reads only a 54-slot chest, and the house's single chests holding saplings
   // answered 「54枠を確認します」 every five minutes with nothing taken (live 2026-11-29 00:54-00:59 JST).
   async function takeAny (p, n, c) {
-    if (cancelled() || !getInventory() || !await approach(ctx, p) || cancelled()) return pending('チェストへ近づきます。')
+    if (!await reachChest(p)) return pending('チェストへ近づきます。')
     const out = await box.withdraw(p, slots => select(slots, n, c, true), { aborted: cancelled })
     return out?.progress?.confirmedTransferred > 0 ? done(n + ' を取り出しました。') : pending(n + ' を取り出せませんでした（' + String(out?.code ?? out?.status ?? '?') + '）。')
   }
