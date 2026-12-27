@@ -87,6 +87,25 @@ test('forest discovery requires a real biome receipt and keeps the gate, fortres
   assert.equal(n.pearlHunt?.arrived, undefined)
 })
 
+test('the search reuses a contiguous high tunnel before the new distance budget and never repeats a heading', async () => {
+  const { n, ctx } = preparingEyes()
+  const survey = require('../src/modes/nether/warped-scout')
+  assert.ok(survey.prepare(ctx, n))
+  const original = n.forestSearch.goal
+  delete n.forestSearch.goal
+  for (const x of [17, 33, 49, 81]) n.fortressTunnel.dug.push([gate.x + x, original.level, gate.z + 5].join())
+  n.fortressTunnel.dug.push([gate.x + 66, original.level - 50, gate.z].join())
+  n.fortressTunnel.dug.push([gate.x + 66, original.level, gate.z + 48].join())
+  assert.ok(survey.prepare(ctx, n))
+  assert.equal(n.forestSearch.goal.x, original.x + 48)
+  assert.equal(n.forestSearch.goal.z, original.z)
+  n.forestSearch.tried.push(n.forestSearch.goal)
+  delete n.forestSearch.goal
+  assert.ok(survey.prepare(ctx, n))
+  assert.equal(n.forestSearch.goal.x, gate.x)
+  assert.ok(n.forestSearch.goal.z > gate.z)
+})
+
 test('a bounded survey stops after distinct directions and refuses missing observation ports', async () => {
   const { ctx, n, run } = preparingEyes()
   const survey = require('../src/modes/nether/warped-scout')

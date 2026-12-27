@@ -27,12 +27,25 @@ function prepare (ctx, n) {
     x: gate.x + RANGE * dx, z: gate.z + RANGE * dz, level: TUNNEL_Y,
     score: (gate.x - fort.x) * dx + (gate.z - fort.z) * dz
   })).sort((a, b) => b.score - a.score)
-  const choice = scores.find(p => !state.tried.some(q => q.x === p.x && q.z === p.z))
+  const choice = scores.find(p => !state.tried.some(q =>
+    Math.sign(q.x - gate.x) === Math.sign(p.x - gate.x) && Math.sign(q.z - gate.z) === Math.sign(p.z - gate.z)))
   if (!choice) return false
-  state.goal = { x: choice.x, z: choice.z, level: TUNNEL_Y }
-  state.left = RANGE
+  // Travelling a shared section of the fortress tunnel is not new
+  // terrain. Count its high, near-axis prefix only once per direction.
+  const dx = Math.sign(choice.x - gate.x), dz = Math.sign(choice.z - gate.z)
+  const covered = new Set()
+  for (const text of n.fortressTunnel?.dug ?? []) {
+    const [x, y, z] = text.split(',').map(Number)
+    const along = (x - gate.x) * dx + (z - gate.z) * dz
+    if (along >= 0 && along <= RANGE && Math.abs(y - TUNNEL_Y) <= 12 &&
+        Math.abs((x - gate.x) * dz - (z - gate.z) * dx) <= 24) covered.add(Math.floor(along / 16))
+  }
+  let prefix = 0
+  for (let i = 1; i * 16 <= RANGE && covered.has(i); i++) prefix = i * 16
+  state.goal = { x: choice.x + prefix * dx, z: choice.z + prefix * dz, level: TUNNEL_Y }
+  state.left = RANGE + prefix
   state.idle = 0
-  ctx.log?.(`プレイヤーモード: 歪んだ森を探すため、ゲートから未探索の方向へ最大${RANGE}mの地下通路を調べます（${state.tried.length + 1}/${LEGS}）。`)
+  ctx.log?.(`プレイヤーモード: 歪んだ森を探すため、既設の通路${prefix}mの先を最大${RANGE}m調べます（${state.tried.length + 1}/${LEGS}）。`)
   return true
 }
 
