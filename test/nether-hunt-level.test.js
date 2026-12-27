@@ -36,6 +36,46 @@ async function wait (s, from, ms) {
   return out
 }
 
+test('without a usable post the hunt can move to a received dry group instead of following a single closer mob', async () => {
+  const group = [0, 1, 2, 3].map(i => ({ ...enderman(1955.5 + i, 79, 1812.5), runtimeId: String(40 + i) }))
+  const s = scene({ actors: [enderman(1934.5, 72, 1812.5), ...group], hops: [{ x: 1933, y: 74, z: 1812 }] })
+  s.ctx.shared.expeditionStarterOnly = true
+  s.ctx.runtime.raw = () => ({ health: 20, dimension: 'nether' })
+  s.ctx.runtime.inventory = () => ({ known: true, items: [{ name: 'minecraft:netherrack', count: 64 }] })
+  delete s.n.pearlPost
+  let terrain = 'unknown'
+  s.ctx.getBlock = (x, y, z) => !terrain ? { known: false } : y > 78 ? { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+    : { known: terrain !== 'unknown', name: 'minecraft:' + terrain, boundingBox: 'block' }
+  await s.run(1000)
+  assert.equal(await s.run(62000), null, 'unreceived terrain')
+  terrain = 'magma'
+  assert.equal(await s.run(64000), null)
+  terrain = 'warped_nylium'
+  const target = await s.run(66000)
+  assert.match(target?.reason ?? '', /4体/)
+  assert.equal(s.hunt.level.to.y, 79)
+  assert.ok(s.hunt.level.to.x >= 1955)
+  await s.run(68000)
+  assert.equal(s.asked.length, 1, 'a lone mob by the starting point does not count as reaching the group')
+  assert.ok(s.hunt.level.to)
+})
+
+test('being six blocks short but sealed in a staircase does not finish a sheltered group approach', async () => {
+  const s = scene({ hops: [{ x: 1935, y: 75, z: 1812 }] })
+  s.ctx.shared.expeditionStarterOnly = true
+  s.ctx.runtime.raw = () => ({ dimension: 'nether', health: 20 })
+  s.ctx.getBlock = (x, y) => x < 1934 || y < 75
+    ? { known: true, name: 'minecraft:netherrack', boundingBox: 'block' }
+    : { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  s.hunt.level = { to: { x: 1935, y: 75, z: 1812 }, since: 0, group: true }
+  delete s.n.pearlPost
+  await s.run(1000)
+  assert.equal(s.asked.length, 1)
+  assert.equal(s.hunt.level.arrivedAt, undefined)
+  await s.run(2000)
+  assert.equal(s.hunt.level.arrivedAt, 2000)
+})
+
 test('a stationary mob that failed to approach cannot falsely finish a move to another level', async () => {
   const mob = enderman(1936.5, 71, 1812.5)
   const s = scene({ actors: [mob], hops: [{ x: 1931, y: 71, z: 1812 }] })

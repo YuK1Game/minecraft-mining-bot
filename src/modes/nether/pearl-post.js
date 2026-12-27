@@ -72,32 +72,34 @@ const text = p => `${p.x}, ${p.y}, ${p.z}`
 // The directions, of eight on the flat at eye height, in which the view from a mouth runs VIEW_M through air. Live
 // 2026-12-11 01:44-01:49 JST the hole was dug in the wall of the Bot's own tunnel at (1928, 72, 1850), rock all
 // round, and from it no enderman could be seen or look back: a mouth that sees no open ground is no place.
-function openRays (getBlock, mouth) {
+function openRays (getBlock, mouth, length = VIEW_M) {
   let n = 0
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
     let run = 0
-    for (let i = 1; i <= VIEW_M; i++) {
+    for (let i = 1; i <= length; i++) {
       const b = getBlock(mouth.x + dx * i, mouth.y + 1, mouth.z + dz * i)
       if (!isAir(b)) break
       run = i
     }
-    if (run >= VIEW_M) n++
+    if (run >= length) n++
   }
   return n
 }
 
 // The nearest received cell within GROUND_M to stand on with GROUND_RAYS directions open (openRays). Live 2026-12-11
 // 02:52 JST none with four within 24 m of the tunnel's exit; the floor the kill was made from lay 35 m off.
-function openGround (getBlock, at, bad = []) {
+function openGround (getBlock, at, bad = [], local = false) {
   const skip = new Set(bad)
+  const radius = local ? 12 : GROUND_M, rise = local ? 5 : GROUND_DY
   let best = null
-  for (let dx = -GROUND_M; dx <= GROUND_M; dx++) for (let dz = -GROUND_M; dz <= GROUND_M; dz++) for (let dy = -GROUND_DY; dy <= GROUND_DY; dy++) {
+  for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) for (let dy = -rise; dy <= rise; dy++) {
     const d = Math.hypot(dx, dy, dz)
-    if (d > GROUND_M || best && d >= best.d) continue
+    if (d > radius || best && d >= best.d) continue
     const p = { x: at.x + dx, y: at.y + dy, z: at.z + dz }
     if (skip.has(`${p.x},${p.y},${p.z}`)) continue
     if (!isAir(getBlock(p.x, p.y, p.z)) || !isAir(getBlock(p.x, p.y + 1, p.z)) || !solid(getBlock(p.x, p.y - 1, p.z))) continue
-    if (openRays(getBlock, p) < GROUND_RAYS) continue
+    if (local && (!isAir(getBlock(p.x, p.y + 2, p.z)) || !/^minecraft:(?:warped_nylium|netherrack)$/.test(getBlock(p.x, p.y - 1, p.z)?.name))) continue
+    if (openRays(getBlock, p, local ? 6 : VIEW_M) < (local ? 2 : GROUND_RAYS)) continue
     best = { ...p, d }
   }
   return best ? { x: best.x, y: best.y, z: best.z } : null
@@ -171,6 +173,16 @@ async function look (ctx, at) {
   return true
 }
 
+// From a built shelter the nearest mob is often behind the back or side
+// wall. Use the current eye and the sword's torso aim before taking the
+// lock. The combat port still makes its normal, stricter final checks.
+function visibleStrike (get, feet, actor) {
+  if (!feet || !actor?.position || actor.positionKnown === false || far(actor.position, feet) > REACH) return false
+  const eye = { ...feet, y: feet.y + 1.62 }
+  const aim = { ...actor.position, y: actor.position.y + 0.9 }
+  return far(eye, aim) <= REACH && clearLine(get, eye, aim, {})
+}
+
 // → a pending result while the hole is the hunt's step, null when there is no place for one (the hunt in the open).
 async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   const state = ctx.shared ? ctx.shared.netherPearlPost ??= {} : {}
@@ -178,18 +190,17 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   const feet = ctx.getFeet(), getBlock = ctx.getBlock
   const walk = p => live(ctx) && ctx.hands.walk(center(p))
   const mobs = endermen(ctx, feet).filter(a => far(a.position, feet) <= RANGE)
-  const mob = mobs[0] ?? null
+  const mob = covered ? mobs.find(m => (!state.focus || state.focus.until <= now || state.focus.id === m.runtimeId) &&
+    visibleStrike(getBlock, feet, m)) : mobs[0] ?? null
   const off = mob ? far(mob.position, feet) : Infinity
   state.inside = Boolean(n.pearlPost?.ready && (same(at, n.pearlPost.cells.at(-1)) || covered && same(at, n.pearlPost.cells[0])))
-  if (mob && off <= REACH && (!covered || (state.inside && shelter.enclosed(getBlock, n.pearlPost) &&
-      (!state.focus || state.focus.until <= now || state.focus.id === mob.runtimeId)))) {
+  if (mob && off <= REACH && (!covered || (state.inside && shelter.enclosed(getBlock, n.pearlPost)))) {
     // The swing is refused while the fight itself holds the sword, or at ten health and under: counted, with the reason.
     // An enderman struck jumps away after a hit or two (live 10:41:14, 10:42:46, 10:43:31 JST: the same one, four
     // hits in three visits), so while it stays in reach it is struck again at once, BURST times a step.
     const hurt = state.hurt ??= {}
     // In reach: the place gives, whoever swings (the fight's own swings are not counted here).
-    hunt.contactAt = now
-    if (covered) state.focus = { id: mob.runtimeId, until: now + ANGRY_MS }
+    if (!covered) hunt.contactAt = now
     // A mob struck is immune for half a second (the game's hurt time): a blow inside it does nothing and wears the
     // sword. Live 2026-12-10 11:53:36-37 JST seven strikes 106-144 ms apart, the enderman gone after them.
     let last = -Infinity
@@ -198,9 +209,17 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
       if (wait > 0) await (ctx.pause ?? sleep)(wait)
       if (!live(ctx)) break
       const here = i === 0 ? mob : endermen(ctx, ctx.getFeet()).find(a => a.runtimeId === mob.runtimeId)
-      if (!here || far(here.position, ctx.getFeet()) > REACH) break
+      if (!here || far(here.position, ctx.getFeet()) > REACH || covered && !visibleStrike(getBlock, ctx.getFeet(), here)) break
       last = Date.now()
-      try { await ctx.runtime.expeditionStrike(here, 'melee', { signal: ctx.signal }); hunt.swings = (hunt.swings ?? 0) + 1; hurt[mob.runtimeId] = now } catch (error) {
+      try {
+        await ctx.runtime.expeditionStrike(here, 'melee', { signal: ctx.signal })
+        if (covered) {
+          state.focus = { id: mob.runtimeId, until: now + ANGRY_MS }
+          hunt.contactAt = now
+        }
+        hunt.swings = (hunt.swings ?? 0) + 1
+        hurt[mob.runtimeId] = now
+      } catch (error) {
         hunt.misses = (hunt.misses ?? 0) + 1
         hunt.missWhy = String(error?.message ?? error).slice(0, 40)
         break
@@ -309,7 +328,10 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
       // Not just after hunt-level brought the Bot to the endermen's level: that walk is undone by this one (live
       // 2026-12-11 13:21:43 JST, 0.5 s after the arrival at (1913, 95, 1867), back to the floor just waited on).
       const justMoved = now - (hunt?.level?.arrivedAt ?? -Infinity) < GROUND_HOLD_MS
-      let ground = shut && !justMoved ? openGround(getBlock, at, state.groundBad ?? []) : null
+      // A previous arrival may still be inside the staircase. Finish
+      // its short exit without undoing the move to this forest level.
+      const blind = covered && openRays(getBlock, at, 4) < 2
+      let ground = shut && (!justMoved || blind) ? openGround(getBlock, at, state.groundBad ?? [], justMoved) : null
       if (ground && require('./hunt-level').ghastNear(ctx, ground)) ground = null
       // Not into a herd of hoglins: live 2026-12-11 12:59:53-13:00:03 JST the walk to open ground (1887, 56, 1869) met
       // three, health 19.25 → 2.63 in 9.4 s.

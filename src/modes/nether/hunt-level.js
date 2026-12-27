@@ -75,6 +75,35 @@ function herdNear (ctx, ...places) {
   } catch { return false }
 }
 
+// A single enderman can linger on a wart block above the lava sea.
+// Prefer a compact group standing on received ground when our ledge
+// offers no cover. Count distinct live actors, not repeated sightings.
+function forestGroup (ctx, mobs, at) {
+  const { floorOk, isAir, cellIssue } = require('./tunnel-cells')
+  const get = ctx.getBlock
+  if (typeof get !== 'function' || mobs.length < 3) return null
+  const ground = p => {
+    const under = get(p.x, p.y - 1, p.z)
+    if (p.y <= 32 || p.y >= ROOF_Y || !floorOk(under) || !/^minecraft:(?:warped_nylium|netherrack)$/.test(under.name)) return false
+    const foot = get(p.x, p.y, p.z)
+    return (isAir(foot) || (foot?.known && !foot.extra?.length && /^minecraft:(?:nether_sprouts|warped_roots|warped_fungus)$/.test(foot.name))) &&
+      isAir(get(p.x, p.y + 1, p.z)) && isAir(get(p.x, p.y + 2, p.z)) && !cellIssue(get, p)
+  }
+  const live = new Map()
+  for (const mob of mobs) if (mob.runtimeId != null && mob.positionKnown !== false && ground(cellOf(mob.position))) live.set(mob.runtimeId, cellOf(mob.position))
+  const group = [...live.values()].map(p => ({ p, count: [...live.values()].filter(q => flat(p, q) <= 12 && Math.abs(p.y - q.y) <= 2).length, d: far(p, at) }))
+    .filter(g => g.count >= 3 && g.d <= 48).sort((a, b) => b.count - a.count || a.d - b.d)[0]
+  if (!group || group.d < 10 || herdNear(ctx, group.p) || ghastNear(ctx, group.p)) return null
+  if (group.p.y > at.y + CLIMB_FREE) {
+    const bag = ctx.runtime.inventory?.()
+    if (!bag?.known || bag.uncertain || ctx.shared.inventoryUncertain) return null
+    const count = name => bag.items.filter(i => i.name === 'minecraft:' + name).reduce((sum, i) => sum + i.count, 0)
+    if (count('netherrack') + count('dirt') + count('cobbled_deepslate') < CLIMB_BLOCKS &&
+        count('cobblestone') < require('./tunnel-picks').COBBLE_KEEP + group.p.y - at.y) return null
+  }
+  return group
+}
+
 async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () => true, build = null, home = null } = {}) {
   const level = hunt.level ??= { since: now, movedAt: now, swings: hunt.swings ?? 0, draws: hunt.draws ?? 0 }
   const feet = ctx.getFeet()
@@ -93,11 +122,17 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   if (level.to?.y >= ROOF_Y) { delete level.to; level.since = now }
   if (level.to) {
     const to = level.to
-    const there = far(at, to) <= AT_M || Math.abs(at.y - to.y) <= 2 && flat(at, to) <= LEVEL_M || onLevel && far(onLevel.position, feet) <= 12
+    const covered = require('./pearl-shelter').required(ctx) && typeof ctx.getBlock === 'function'
+    const open = !covered || require('./pearl-post').openRays(ctx.getBlock, at, 4) >= 2
+    const there = (open || far(at, to) < 1) && (far(at, to) <= AT_M ||
+      Math.abs(at.y - to.y) <= 2 && flat(at, to) <= LEVEL_M ||
+      !level.group && onLevel && far(onLevel.position, feet) <= 12)
     if (there) {
       delete level.to
       level.since = level.movedAt = level.arrivedAt = now
       level.moves = (level.moves ?? 0) + 1
+      delete level.group
+      if (ctx.shared?.netherPearlPost) delete ctx.shared.netherPearlPost.restUntil
       require('./pearl-post').leave(n)
       ctx.log?.(`プレイヤーモード: エンダーマンのいる高さに着きました（足 ${text(at)}）。ここで待つ横穴を選び直します`)
       return pending('エンダーマンのいる高さで待つ場所を選びます')
@@ -109,7 +144,7 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
       ctx.log?.(`プレイヤーモード: 向かっていた高さ（${text(to)}）にホグリンの群れがいるため、移るのをやめて今いる所（足 ${text(at)}）で誘います`)
       return null
     }
-    const hop = await approach(ctx, at, to, { name: 'エンダーマンのいる高さ', alive, now, build, upTo: AT_M })
+    const hop = await approach(ctx, at, to, { name: 'エンダーマンのいる高さ', alive, now, build, upTo: open ? AT_M : 0.8 })
     // Three hops that came no nearer are enough for a move that is only a try: live 2026-12-11 15:24-15:34 JST the
     // climb to (1957, 106, 1836) failed six plans, rested 60 s and planned the same again, cobblestone 23 → 3.
     const resting = hop === false && ctx.shared?.netherApproach?.restUntil > now
@@ -126,6 +161,21 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   // ready, the quiet is counted from there. Live 2026-12-11 03:04:50 JST, on the way to open ground 21 m off, 「733 秒
   // …1 体も見えません」 turned the Bot back to the tunnel's exit for 11 s, and the walk to the ground began again.
   if (ctx.shared?.netherPearlPost?.ground) { level.since = now; return null }
+  delete level.group
+  if (!n.pearlPost && !hunt.bare && !level.to && !(level.restUntil > now) && (level.moves ?? 0) < MOVES &&
+      now - Math.max(level.movedAt ?? level.since, hunt.lookAt ?? 0, hunt.contactAt ?? 0, hunt.struckAt ?? 0) >= WAIT_MS &&
+      require('./pearl-shelter').required(ctx) && ctx.runtime.raw?.()?.health >= 16 &&
+      !ghastNear(ctx, feet) && !herdNear(ctx, feet)) {
+    const group = forestGroup(ctx, mobs, at)
+    if (group) {
+      level.to = group.p
+      level.group = true
+      level.movedAt = now
+      const reason = `横穴を作れないため、エンダーマン${group.count}体の足場を確認した森の床（${text(group.p)}）へ移ります`
+      ctx.log?.('プレイヤーモード: ' + reason)
+      return pending(reason)
+    }
+  }
   const hole = n.pearlPost?.ready ? JSON.stringify(n.pearlPost.cells?.[0] ?? n.pearlPost.mouth ?? null) : null
   if (hole && level.hole !== hole) { level.hole = hole; level.since = now }
   // No new place is gone to while a ghast is about: the hole there is yet to be dug, and the walk and the dig are in
