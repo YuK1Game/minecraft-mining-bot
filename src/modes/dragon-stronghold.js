@@ -376,9 +376,10 @@ function createDragonStronghold (ctx) {
       // inventory (keep-inventory.js) neither is made, and the bed alone brings the Bot back to the portal.
       const keep = keepInventoryRule(ctx)
       const branch = record.early?.mine?.branch
-      // A new storage room may use the two carried chests. Keep the
-      // active diamond order until we leave the mine or finish the kit.
+      // A new storage room may use the two carried chests. An existing
+      // withdrawal must keep its turn after it descends into the mine.
       const replaceLater = !keep && count('minecraft:chest') < 2 &&
+        !/^(?:minecraft:)?chest$/.test(ctx.shared?.mineFetch?.name ?? '') &&
         require('./mining/mine-commissioning').refitDiamonds(ctx, branch?.request) &&
         require('./mining/mine-location').insideMine(ctx, branch)
       const restock = async (name, need) => {

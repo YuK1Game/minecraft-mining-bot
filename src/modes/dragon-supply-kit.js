@@ -136,4 +136,24 @@ function compactReserveKit (items = [], worn = []) {
   return combined(end, extraParts)
 }
 
-module.exports = { home, spare, spareCompact, end, endLight, orderForMine, outpostPickGoal, countOrBetter, nether, combined, compactReserveKit, matches, count, full, bare, workingPickTier, hasWorkingPick, homeCarryNeed, refitIronCost }
+// Check the unstackable alternatives while beside the home chests. An
+// index entry only selects a chest. Only the next inventory can lower
+// the quantities returned by compactReserveKit.
+async function reusableAtHome (ctx, items, worn, ports) {
+  if (!ctx.shared?.expeditionStarterOnly || ctx.memory?.stage !== 'stronghold' || ctx.memory.stronghold?.departed ||
+      ctx.memory.recovery || ctx.memory.lootRecovery || ctx.shared.inventoryUncertain || items.length >= 32 ||
+      require('./keep-inventory').keepInventoryRule(ctx)) return null
+  const iron = new Map(compactReserveKit(items, worn)).get('iron_ingot') ?? 0
+  if (count('iron_ingot', items) >= iron) return null
+  const { takeStored } = require('./dragon-stored-items')
+  for (const [name, total] of combined(end, spare)) {
+    if (!SPARE_CRAFTED.includes(name)) continue
+    const target = total - count(name, worn)
+    if (count(name, items) >= target) continue
+    const taken = await takeStored(ctx, name, target, { ...ports, nearOnly: true })
+    if (taken || ctx.cancelled?.()) return taken
+  }
+  return null
+}
+
+module.exports = { home, spare, spareCompact, end, endLight, orderForMine, outpostPickGoal, countOrBetter, nether, combined, compactReserveKit, reusableAtHome, matches, count, full, bare, workingPickTier, hasWorkingPick, homeCarryNeed, refitIronCost }

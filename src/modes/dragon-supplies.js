@@ -1108,6 +1108,11 @@ function createDragonSupplies (ctx) {
     // armour already available in the house before walking to the iron mine.
     // This never invites a trip back from the field or relaxes the End kit.
     const refitHere = kind === 'end' && atHome && refitIron.refitting(ctx.memory)
+    if (inHouse && (kind === 'reserve-end-compact' || kit === end) && runtime.armor?.()?.known === true) {
+      const taken = await require('./dragon-supply-kit').reusableAtHome(ctx, rows(), worn(), { held, bank, pending })
+      if (taken) return taken
+      if (cancelled() || !getInventory()) return pending('予備装備と持ち物を確認します。')
+    }
     if (refitHere && inHouse && require('./stronghold/bow-reserve').needsSpare(ctx, rows()) && !toppingStalled('refit:bow', 1)) {
       const spareBow = await require('./dragon-stored-items').takeStored(ctx, 'bow', 2, { held, bank, pending, nearOnly: true })
       if (spareBow) return { ...spareBow, done: false }

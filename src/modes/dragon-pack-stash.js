@@ -16,7 +16,7 @@
 // - `stashPackRoom(ctx, { goalKey, inMine })` banks those stacks into the mine's storage room
 //   (when inside a mine with ready storage) or the home base's large chests, recording their
 //   contents in playerChestMemory so dragon-stored-items / mine-fetch withdraw them when needed.
-const { matches, bare, home, nether, end } = require('./dragon-supply-kit')
+const { matches, bare, home, nether, end, spare, combined, count } = require('./dragon-supply-kit')
 const { ingredient, smelted, small } = require('./dragon-supply-recipes')
 const { mergeKeep, waterguardKeep } = require('./house/waterguard-carry')
 const { occupied } = require('./mining/mine-carry')
@@ -30,6 +30,7 @@ const ACTIVE_SUPPLY_KEEP_MS = 30 * 60000
 const FLINT_KEEP_MS = 60 * 60000
 const RETAINED_REST_MS = 5 * 60000
 const STASH_TIMEOUT_MS = 4 * 60000
+const outpostKit = Object.fromEntries(combined(end, spare))
 
 // The fishing rod stays in the bag: stashed with the rest, it was walked back for from the house's chest before every
 // fishing session (live 2026-12-09 13:24, 14:04, 14:11 and 14:43 JST, 「釣り竿がチェスト … にあるため、作らずに取り出します」,
@@ -83,6 +84,12 @@ function activeSupplyKeep (ctx) {
   const shared = ctx?.shared ?? {}
   const now = (ctx?.now ?? Date.now)()
   const out = {}
+  // Apply this to the mine's capacity deposits too. A zero construction
+  // demand once banked both outpost chests on the deepest level.
+  if (shared.expeditionStarterOnly && ctx.memory?.stage === 'stronghold' && !ctx.memory.stronghold?.reserve &&
+      !require('./keep-inventory').keepInventoryRule(ctx)) {
+    Object.assign(out, outpostKit, { chest: 2 })
+  }
   const active = shared.activeSupply
   if (active?.name && now - Number(active.at ?? 0) < ACTIVE_SUPPLY_KEEP_MS) {
     const item = bare(active.name)
@@ -217,6 +224,7 @@ function stashableStacks (ctx, inventory, { goalKey = null } = {}) {
   const rows = mainRows(inventory)
   if (!rows) return null
   const keep = stageKeep(ctx, goalKey)
+  if (keep.water_bucket > 1) keep.bucket = Math.max(keep.bucket ?? 0, keep.water_bucket - count('water_bucket', rows))
   // The first obsidian trip fills the carried bucket before going down to
   // lava. Keep that vessel through the last pack sort at the starter.
   if ((goalKey === 'early.nether_kit' || ctx.memory?.stage === 'nether' && !ctx.memory.nether?.gate) &&

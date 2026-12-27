@@ -16,6 +16,30 @@ function makeInventory (entries) {
   }
 }
 
+test('packing the stronghold reserve protects the second pick, reusable iron gear and both bows through the last sort', () => {
+  const inv = makeInventory([['diamond_pickaxe', 1], ['diamond_pickaxe', 1], ['iron_leggings', 1],
+    ['iron_helmet', 1], ['iron_chestplate', 1], ['water_bucket', 1], ['bucket', 1], ['chest', 2],
+    ['bow', 1], ['bow', 1], ['cooked_porkchop', 32], ['bread', 18], ['granite', 64], ['iron_helmet', 1]])
+  const state = { gameRules: { keepinventory: false } }
+  const ctx = { memory: { stage: 'stronghold', stronghold: {} }, shared: { expeditionStarterOnly: true },
+    runtime: { raw: () => state, armor: () => ({ known: true, worn: makeInventory([
+      ['diamond_leggings', 1], ['diamond_helmet', 1], ['diamond_chestplate', 1], ['diamond_boots', 1]
+    ]).items }) } }
+  const selected = () => stashableStacks(ctx, inv).map(i => i.slot).sort((a, b) => a - b)
+  assert.deepEqual(selected(), [12, 13])
+  const { capacityCargo } = require('../src/modes/mining/mine-carry')
+  const { mergeKeep } = require('../src/modes/house/waterguard-carry')
+  const carry = mergeKeep({ chest: 0 }, activeSupplyKeep(ctx))
+  assert.equal(carry.chest, 2)
+  assert.ok(!capacityCargo(inv, carry).some(item => item.name === 'minecraft:chest'))
+  state.gameRules.keepinventory = true
+  assert.equal(activeSupplyKeep(ctx).chest, undefined)
+  assert.ok(selected().includes(1))
+  state.gameRules.keepinventory = false
+  ctx.memory.stronghold.reserve = true
+  assert.ok(selected().includes(1))
+})
+
 test('a Nether tunnel keeps a spare stone sword beside a worn iron one when discarding or storing rubble', () => {
   const { offered } = require('../src/modes/dragon-pack-room')
   const inv = makeInventory([['iron_sword', 1], ['stone_sword', 1], ['netherrack', 64]])

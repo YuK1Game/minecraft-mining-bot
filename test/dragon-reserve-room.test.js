@@ -62,6 +62,25 @@ const GEAR = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots', '
 const stocked = () => Object.fromEntries(GEAR.map((name, i) => [i + 1, slot(i + 1, 'minecraft:' + name, 1)]))
 const carried = () => GEAR.map((name, i) => ({ slot: i + 2, name: 'minecraft:' + name, count: 1 }))
 
+test('the compact outpost order uses a spare at home before committing the iron order', async () => {
+  const chest = Array.from({ length: 54 }, (_, i) => slot(i))
+  chest[12] = slot(12, 'minecraft:iron_chestplate', 1)
+  const items = [slot(0, 'minecraft:cooked_beef', 20), slot(1, 'minecraft:iron_helmet', 1), slot(2, 'minecraft:iron_leggings', 1)]
+  const f = fixture(chest, items)
+  f.ctx.shared = { expeditionStarterOnly: true, playerHouse: { origin: { x: 0, y: 66, z: 0 } },
+    playerChestMemory: { seen: new Map([['3,67,3', chest]]) } }
+  f.ctx.memory = { stage: 'stronghold', stronghold: {}, early: {} }
+  f.ctx.runtime.raw = () => ({ dimension: 'overworld', health: 20 })
+  f.ctx.runtime.armor = () => ({ known: true, worn: ['helmet', 'chestplate', 'leggings', 'boots']
+    .map(armour => ({ name: 'minecraft:diamond_' + armour, count: 1 })) })
+  const iron = () => new Map(require('../src/modes/dragon-supply-kit').compactReserveKit(items)).get('iron_ingot')
+  assert.equal(iron(), 15)
+  const answer = await f.api.prepare('reserve-end-compact')
+  assert.ok(!answer.done)
+  assert.deepEqual(f.calls, ['withdraw minecraft:iron_chestplate 1'])
+  assert.equal(iron(), 7)
+})
+
 test('a new Nether outfit uses the gold boots it will need, after the sword and shield, without duplicating iron boots', async () => {
   const chest = Array.from({ length: 54 }, (_, i) => slot(i))
   const items = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_pickaxe', 'bucket'].map((name, i) => slot(i, 'minecraft:' + name, 1))

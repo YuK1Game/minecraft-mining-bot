@@ -60,6 +60,10 @@ test('using the chest pair in a new diamond room does not interrupt mining, but 
   const job = require('../src/modes/dragon-stronghold').createDragonStronghold(ctx)
   assert.equal((await job.step(ctx.memory)).reason, 'mining')
   assert.deepEqual(calls, ['end'])
+  ctx.shared.mineFetch = { name: 'chest', target: 2, mine: branch }
+  assert.equal((await job.step(ctx.memory)).reason, 'replacing', 'a withdrawal owns its descent through the next tick')
+  assert.deepEqual(calls.at(-1), ['minecraft:chest', 2])
+  delete ctx.shared.mineFetch
   equipped = true
   assert.equal((await job.step(ctx.memory)).reason, 'replacing')
   assert.deepEqual(calls.at(-1), ['minecraft:chest', 2])
