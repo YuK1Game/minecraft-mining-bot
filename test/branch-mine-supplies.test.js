@@ -274,6 +274,8 @@ test('three quarters of a cobblestone refill go into the mine; less keeps gather
 // slabs, then a stone pickaxe (「planks 0/2 ← log 0/1」), waited for the morning in the mine.
 test('a long Nether refit takes handles and torch wood before checking underground stock, without going back up for it', async () => {
   const f = fixture([], { ladder: 64, torch: 7, raw_iron: 4 })
+  const activities = []
+  f.ctx.activity = reason => activities.push(reason)
   f.ctx.shared = { expeditionStarterOnly: true }
   f.ctx.memory.stage = 'nether'
   f.ctx.memory.nether = { roundTrip: true }
@@ -283,6 +285,7 @@ test('a long Nether refit takes handles and torch wood before checking undergrou
   const check = () => f.supplies.refitKit(f.branch)
   assert.equal((await check()).code, 'MINE_SUPPLIES_IN_PROGRESS')
   assert.deepEqual(f.calls, [['acquire', 'log', 3]])
+  assert.match(activities.at(-1), /原木を集めています（0\/3本）/)
   assert.equal(f.ctx.mineSupplyWork, undefined)
   f.inv.items.push({ name: 'minecraft:oak_log', count: 3, slot: f.inv.items.length })
   assert.equal(await check(), null)

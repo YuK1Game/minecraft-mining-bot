@@ -278,9 +278,11 @@ async function provisionFood (ctx, wanted = 32) {
     if (!same(use.at, station)) return pending('本拠点の使える調理設備へ移ります。', partial('COOK_STATION', { remaining: left('cook') }))
     const house = makeHouse()
     if (bread) {
+      ctx.activity?.('本拠点の作業台でパンを作っています。')
       await house.craft('minecraft:bread', Math.min(Math.floor(wheat / 3), wanted - count, 16), station)
       if (!getInventory() || ctx.cancelled()) return pending('食料の所持数を確認します。')
     } else {
+      ctx.activity?.(`本拠点のかまどで食料を${amount}個焼いています。`)
       const cooked = await house.smelt(station, raw.name, amount, fuel?.name, fuel?.count, raw.name.replace('minecraft:', 'minecraft:cooked_'))
       if (!getInventory() || ctx.cancelled()) return pending('食料の所持数を確認します。')
       if (!(cooked > 0) && lack && house.smeltNeed()?.fuel && !ctx.cancelled()) { const got = await ctx.supplies.acquire(lack.name, lack.count); return pending(got.reason, got.result) }
@@ -347,6 +349,7 @@ async function provisionFood (ctx, wanted = 32) {
   // A source beyond the hunt's own walk (farther than it plans, or above or below the Bot) is walked up to first, and
   // when a cliff or a hole is still between them, by the road that digs and stacks (dragon-food-reach.js, hunt-approach.js).
   if (plan.ready && !reach.given(plan.target?.runtimeId) && reach.far(plan.target, feet) && typeof ctx.hands?.approach === 'function' && !ctx.cancelled()) {
+    ctx.activity?.('食料を確保するため、見つけた食料源に近づいています。')
     const at = plan.target.position, before = ctx.getFeet?.() ?? feet
     const height = Number.isFinite(at?.y) && Number.isFinite(before?.y) ? `・高低${(at.y - before.y).toFixed(1)}` : ''
     ctx.log?.(`プレイヤーモード: 食料源 ${name(plan.target)}#${plan.target.runtimeId} へ歩いて近づきます（${Math.round(plan.distance ?? 0)}m${height}）`)
@@ -359,6 +362,7 @@ async function provisionFood (ctx, wanted = 32) {
     return pending('食料源へ近づいてから狩ります。', gave ? failed('HUNT_NOT_REACHED', { remaining: left('gather') }) : partial('FOOD_HUNT', { remaining: left('gather') }))
   }
   if (plan.ready && !reach.given(plan.target?.runtimeId)) {
+    ctx.activity?.('食料を集め、持ち物に入った数を確認しています。')
     const stop = () => forage.stop('食料集めを中断しました。')
     ctx.signal.addEventListener('abort', stop, { once: true })
     let hunt
@@ -429,6 +433,7 @@ async function provisionFood (ctx, wanted = 32) {
       found = seen
       return true
     }
+    ctx.activity?.('食料源を探して移動しています。')
     const ahead = wanted === 32 && !raw && !bread && await require('./stronghold/road-supply').searchAhead(ctx, 'food', until)
     if (!ahead && !ctx.cancelled()) await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until })
     if (found) ctx.log?.(`プレイヤーモード: 食料源 ${name(found.target)}#${found.target?.runtimeId} が見えたため探す移動をやめました（${Math.round(found.distance ?? 0)}m）`)

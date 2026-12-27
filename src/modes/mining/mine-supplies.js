@@ -298,6 +298,7 @@ function createMineSupplies (ctx, actions, storage) {
   async function carryKit () {
     const kit = mineTable.kit()
     if (!kit) return null
+    ctx.activity?.(kit.name === 'log' ? `坑内で使う原木を集めています（${have('log')}/${kit.amount}本）。` : '坑内に持ち込む作業台を用意しています。')
     try { return await acquire(kit.name, kit.amount) } finally { mineTable.kitAsked() }
   }
   // Reading the supply chest can itself take the Bot all the way down
