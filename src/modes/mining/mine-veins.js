@@ -23,6 +23,17 @@ const ORES={
   emerald:/^(?:deepslate_)?emerald_ore$/
 }
 const ANY_ORE=/^(?:lit_)?(?:deepslate_)?(?:lit_)?(?:coal|iron|copper|gold|diamond|redstone|lapis|emerald)_ore$/
+// A refit needs armour, gold for the Nether and fuel. A side pocket of
+// copper can take another entire pick and the last inventory slot before
+// the requested iron. Ordinary orders still work all reachable ores.
+const KIT_ORE = /^(?:deepslate_)?(?:iron|gold|diamond)_ore$/
+const KIT_WITH_FUEL = /^(?:deepslate_)?(?:iron|gold|diamond|coal)_ore$/
+function sideOres (ctx, branch, resource) {
+  if (resource !== 'raw_iron' || branch.request?.requester !== 'nether' ||
+      ctx.memory?.stage !== 'nether' || !ctx.memory.nether?.roundTrip ||
+      !ctx.shared?.expeditionStarterOnly) return ANY_ORE
+  return count(ctx, 'coal') >= require('./mine-carry').RETAIN.coal ? KIT_ORE : KIT_WITH_FUEL
+}
 const bare=name=>String(name??'').replace(/^minecraft:/,'')
 // Finished sections are searched for an ore face only within this distance: with 1200 sections done every tick read
 // every section's pocket, and the step held the event loop 500-900 ms, enough to stall the walking input (live
@@ -38,7 +49,7 @@ function canHarvest (ctx, block) {
 }
 
 function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??[],feet=ctx.getFeet(),{allOres=true}={}) {
-  const requestedRe=ORES[resource],matchRe=allOres?ANY_ORE:requestedRe
+  const requestedRe=ORES[resource],matchRe=allOres?sideOres(ctx,branch,resource):requestedRe
   const plan=branch.plan,layer=plan.layers.find(p=>p.id===branch.request.layer),radius=Math.min(3,plan.vein?.radius??3)
   if(!matchRe || !layer)return []
   // Taking floor ore can leave a former frontier stand open underneath.
