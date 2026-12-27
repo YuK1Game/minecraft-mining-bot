@@ -889,9 +889,22 @@ function createDragonSupplies (ctx) {
       if (returning) return returning
       // Make the first arrows promptly. With arrows available, keep a
       // successful sifting spot for the rest of its bounded round.
+      if (name === 'flint' && activeAcquire.has('arrow') && !inMineNow) {
+        const bird = require('./stronghold/arrow-feathers').nearbyChicken(ctx, held, target)
+        if (bird != null) {
+          ctx.activity?.('砂利を探しに移る前に、近くのニワトリから矢の羽根を集めます。')
+          await collect(ctx, 'feather', { localOnly: true, actorId: bird })
+          return pending('矢の材料に使う羽根を確認します。')
+        }
+      }
       const siftBatch = name === 'flint' && activeAcquire.has('arrow') && held('arrow') >= 4
         ? Math.min(target, 4, held('stick'), held('feather')) : 1
+      const flint = name === 'flint' ? held(name) : null
+      const owner = flint == null ? null : require('./mining/mine-observed').scopeOf(ctx)
       await collect(ctx, name, { siftBatch })
+      if (owner && !cancelled() && getInventory() && owner === require('./mining/mine-observed').scopeOf(ctx)) {
+        require('./gather-spent-place').gathered(ctx.shared, name, flint, held(name), ctx.getFeet(), (ctx.now ?? Date.now)())
+      }
     }
     // Nothing here makes or finds this item: said so (`noSource`), so the one who asked can ask for something else.
     else return { ...pending(full(name) + ' の回収を待っています。'), missing: { name, count: target }, noSource: true }

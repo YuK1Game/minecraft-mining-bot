@@ -36,6 +36,60 @@ function materials (stocks) {
   return { ctx, calls, items }
 }
 
+test('during the End refit a nearby flock is used before walking off to find gravel for a single arrow recipe', async () => {
+  const f = materials({ diamond_sword: 1, arrow: 37, flint: 0, feather: 2, stick: 5 })
+  const { ctx } = f
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.shared.expeditionStarterOnly = true
+  ctx.shared.worldClocks = { overworld: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 4100 } }
+  ctx.runtime.raw = () => ({ dimension: 'overworld', health: 20 })
+  ctx.runtime.hostiles = () => []
+  const bird = { kind: 'animal', dimension: 'overworld', entityType: 'minecraft:chicken',
+    positionKnown: true, position: { x: 0.5, y: 65, z: 1.5 }, alive: true, runtimeId: 'a' }
+  ctx.operations.perception.entities = () => [{ ...bird, baby: true, runtimeId: 'b' }, bird]
+  const hunts = []
+  ctx.operations.combat = { hunt: async id => { hunts.push(id) } }
+  const result = await createDragonSupplies(ctx).acquire('arrow', 128)
+  assert.deepEqual(hunts, ['a'])
+  assert.equal(result.done, false)
+  assert.equal(f.items.find(i => i.name === 'minecraft:feather').count, 2, 'a hunt alone is not a pickup')
+  assert.equal(f.items.find(i => i.name === 'minecraft:arrow').count, 37)
+})
+
+test('a local feather hunt yields to a held recipe, inventory uncertainty, dusk and repeated misses', () => {
+  const { nearbyChicken } = require('../src/modes/stronghold/arrow-feathers')
+  const f = materials({ diamond_sword: 1, arrow: 25, flint: 0, feather: 3, stick: 4 })
+  const { ctx, items } = f
+  ctx.memory.stage = 'stronghold'
+  ctx.shared.expeditionStarterOnly = true
+  ctx.runtime.raw = () => ({ health: 20, dimension: 'overworld' })
+  ctx.runtime.hostiles = () => []
+  const bird = { dimension: 'overworld', entityType: 'minecraft:chicken', runtimeId: 'bird', alive: true,
+    positionKnown: true, position: { x: 17, y: 65, z: 4 } }
+  ctx.operations.perception.entities = () => [bird]
+  const pick = () => nearbyChicken(ctx, name => items.find(i => i.name === 'minecraft:' + name)?.count ?? 0, 15)
+  assert.equal(pick(), null)
+  ctx.shared.worldClocks = { overworld: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 11000 } }
+  assert.equal(pick(), null)
+  ctx.shared.worldClocks.overworld.time = 3500
+  const inv = ctx.runtime.inventory
+  ctx.runtime.inventory = () => ({ ...inv(), uncertain: true })
+  assert.equal(pick(), null)
+  ctx.runtime.inventory = inv
+  bird.owned = true
+  assert.equal(pick(), null)
+  bird.owned = false
+  items[2].count = 1
+  assert.equal(pick(), null)
+  items[2].count = 0
+  assert.equal(pick(), 'bird')
+  ctx.sleep(31000)
+  assert.equal(pick(), null)
+  items[3].count++
+  assert.equal(pick(), 'bird')
+})
+
 test('acquire arrows crafts the available complete recipes in one table visit, capped at the requested amount and one stack', async () => {
   for (const [held, target, flint, expected] of [[0, 16, 6, 4], [0, 128, 22, 16], [13, 128, 3, 3], [59, 128, 9, 1], [5, 10, 9, 2]]) {
     const { ctx, calls, items } = materials({ arrow: held, flint, stick: 32, feather: 19 })

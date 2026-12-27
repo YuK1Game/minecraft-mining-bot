@@ -51,6 +51,17 @@ function spentPlace (shared, name, items, feet, now) {
   return { destination, minutes: Math.round((again ? AGAIN_MS : SPENT_MS) / 60000), have }
 }
 
+// A successful pickup can be consumed before the next call to
+// spentPlace. Record it when the bag changes, e.g. one flint going
+// straight into four arrows. Do not reset an unrelated location.
+function gathered (shared, name, before, after, feet, now) {
+  const w = shared?.gatherSpent?.[name]
+  if (!w || !feet || !Number.isSafeInteger(before) || !Number.isSafeInteger(after) || before < 0 || after <= before) return
+  const at = { x: Math.floor(feet.x), z: Math.floor(feet.z) }
+  if (w.left) w.left = w.left.filter(p => !near(p, at))
+  if (near(w.at, at)) Object.assign(w, { have: after, since: now, seen: now, at })
+}
+
 // True at a place that was left as spent for `name` and is still remembered so. What is in view there does not count
 // as a source: the supplies ask the chests of the mines and of the house first (dragon-supplies.js).
 function knownSpent (shared, name, feet, now) {
@@ -59,4 +70,4 @@ function knownSpent (shared, name, feet, now) {
   return (shared?.gatherSpent?.[name]?.left ?? []).some(p => now - p.at < LEFT_KEEP_MS && near(p, at))
 }
 
-module.exports = { spentPlace, knownSpent, SPENT_MS, SPENT_TRIP_M, AGAIN_MS, LEFT_KEEP_MS }
+module.exports = { spentPlace, knownSpent, gathered, SPENT_MS, SPENT_TRIP_M, AGAIN_MS, LEFT_KEEP_MS }

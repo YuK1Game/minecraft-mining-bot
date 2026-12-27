@@ -26,6 +26,17 @@ test('a search can yield to local collection without a false arrival or an assum
   assert.deepEqual(bag, [])
 })
 
+test('flint received and immediately used for arrows resets a local search, not a failed or remote pickup', () => {
+  const { gathered } = require('../src/modes/gather-spent-place')
+  const shared = {}
+  spentPlace(shared, 'flint', [], feet, 1000)
+  gathered(shared, 'flint', 0, 1, feet, SPENT_MS)
+  assert.equal(spentPlace(shared, 'flint', [], feet, SPENT_MS + 1000), null)
+  gathered(shared, 'flint', 0, 0, feet, SPENT_MS + 2000)
+  gathered(shared, 'flint', 0, 1, { ...feet, z: feet.z + 180 }, SPENT_MS + 3000)
+  assert.equal(spentPlace(shared, 'flint', [], feet, SPENT_MS * 2)?.have, 0)
+})
+
 test('a count that stands for SPENT_MS at one place sends the Bot elsewhere, a quarter turn each time', () => {
   const shared = {}
   let t = 1000

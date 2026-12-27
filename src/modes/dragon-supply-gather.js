@@ -403,7 +403,7 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
         const before = far()
         let went = false
         try {
-          if (!groundHostile(mob) || await leaveHome(ctx)) went = await ctx.hands.approach(found.position, 2.2)
+          if (await leaveHome(ctx) && !ctx.cancelled()) went = await ctx.hands.approach(found.position, 2.2)
         } catch { went = false }
         if (!ctx.cancelled() && !went && far() > before - 1 && tired.miss(found.runtimeId)) ctx.log?.(`プレイヤーモード: ${mob} (${Math.floor(found.position.x)}, ${Math.floor(found.position.y)}, ${Math.floor(found.position.z)}) へ歩いて近づけないため、しばらくほかを探します`)
         return
