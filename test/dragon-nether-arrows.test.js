@@ -18,6 +18,20 @@ function supplies (extra = [], { feather = 1, food = 32, shared: given = null, n
   return { ctx, items, s: createDragonSupplies(ctx), lines, needs }
 }
 
+test('a repeat fortress trip cooks the last meal at the actual departure threshold before hunting a larger batch', async () => {
+  for (const food of [11, 15, 16]) {
+    const { ctx, needs, s } = supplies([['arrow', 16], ['chicken', 2]], { food })
+    ctx.memory.stage = 'nether'
+    ctx.memory.nether = { roundTrip: true, firstReturned: true, blazeSpawner: { x: 2, y: 60, z: 3 } }
+    const out = await s.prepare('nether').catch(() => null)
+    if (food === 16) assert.equal(out?.done, true)
+    else {
+      assert.deepEqual(needs.find(([name]) => name === 'food'), ['food', 16])
+      assert.notEqual(out?.done, true, 'raw chicken cannot complete the kit')
+    }
+  }
+})
+
 test('a prepared fortress kit orders iron for its shield and igniter without ordering the home bucket and tools again', async () => {
   const { ctx, needs, items, s } = supplies([['iron_boots', 1], ['oak_planks', 8]])
   for (const row of items) if (['minecraft:shield', 'minecraft:flint_and_steel'].includes(row.name)) row.count = 0

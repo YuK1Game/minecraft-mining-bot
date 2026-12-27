@@ -1261,7 +1261,13 @@ function createDragonSupplies (ctx) {
           if (gathering) return gathering
         }
       }
-      if (kind === 'nether' && name === 'food' && equipped + carried < NETHER_FOOD_ENTER) { delete filled[kind]; return { ...await acquire(name, need - equipped), done: false } }
+      // A return to a confirmed spawner is already admitted at half the
+      // full stock. Pass that same number to the hunter so it can cook
+      // the last meal instead of pursuing another six animals.
+      const route = ctx.memory?.nether
+      const refill = kind === 'nether' && name === 'food' && route?.roundTrip && route.firstReturned &&
+        route.blazeSpawner && !route.barterGoal && !route.pearlGoal ? Math.max(NETHER_FOOD_ENTER, Math.ceil(need / 2)) : need
+      if (kind === 'nether' && name === 'food' && equipped + carried < NETHER_FOOD_ENTER) { delete filled[kind]; return { ...await acquire(name, refill - equipped), done: false } }
       if (filled[kind] && TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.75)) continue
       // A trip back to a hunting place the dug tunnel leads to asks only the cobblestone its stay uses (nether/trip-cobble.js).
       const tripCobble = kind === 'nether' && name === 'cobblestone' ? require('./nether/trip-cobble').enough(ctx.memory?.nether) : null
@@ -1307,7 +1313,7 @@ function createDragonSupplies (ctx) {
       // Short of the trip's own count, only that is asked: live 2026-12-11 14:21:07 JST, 21 carried of the 29 such a
       // trip uses, the kit asked 128 and sent the Bot 180 m to a mine's store.
       if (tripCobble != null) return { ...await acquire(name, Math.min(need, tripCobble) - equipped), done: false }
-      return { ...await acquire(name, need - equipped), done: false }
+      return { ...await acquire(name, refill - equipped), done: false }
     }
     filled[kind] = true
     const wantedPotions = kind === 'reserve-end' || kind === 'reserve-end-compact' ? 8 : 4
