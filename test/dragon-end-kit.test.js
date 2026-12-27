@@ -60,6 +60,24 @@ test('arrows of the End kit that do not rise for ten minutes are not waited for 
 
 // Live 2026-12-11 20:34 JST: 38 m short of the mine with three cooked fish and hunger 20, the food-first rule turned
 // the Bot 100 m back to the waterside. At home it asks four; away it asks only with nothing to eat.
+test('a branch below the home does not restart the surface food errand when the player eats underground', async () => {
+  for (const kind of ['nether', 'end']) {
+    const shared = { playerChestMemory: { seen: new Map() }, playerHouse: { origin: { x: -8, y: 111, z: -8 } } }
+    const check = async count => {
+      const { s, lines } = supplies([...base, ['cooked_cod', count]], { shared })
+      await s.prepare(kind).catch(() => null)
+      return lines.some(line => /装備を集めに出る前に/.test(line))
+    }
+    assert.equal(await check(3), false, 'three meals below home after reconnect')
+    assert.equal(await check(4), false)
+    assert.equal(await check(3), false)
+    assert.equal(shared.dragonFoodFirstMet, true)
+    assert.equal(await check(0), true, 'empty still requires food')
+    shared.playerHouse.origin.y = 64
+    assert.equal(await check(3), true, 'back in the house')
+  }
+})
+
 test('food first is asked at home, or away with nothing to eat; not away with some carried', async () => {
   const kit = [...base, ['arrow', 64], ['cobblestone', 64]]
   const said = async (bag, origin) => {

@@ -89,4 +89,4 @@ async function homeTable (ctx) {
   return { reason: home.reason ?? '本拠点の作業台へ向かいます。', result: home.result ?? null }
 }
 
-module.exports = { homeFurnaceFirst, homeFurnace, homeTable, inHomeYard, YARD_M, TRIAL, TABLE_TRIAL }
+module.exports = { homeFurnaceFirst, homeFurnace, homeTable, inHomeYard, YARD_M, RISE_M, TRIAL, TABLE_TRIAL }

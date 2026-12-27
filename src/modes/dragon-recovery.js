@@ -274,6 +274,13 @@ async function recoverDragon (ctx, record) {
     return working(result.reason)
   }
   if (!near(ctx.getFeet(), chest, 5)) {
+    // The player may have rejoined on a fractional rung after collecting
+    // drops. Hand off to the same ladder exit used by supply trips before
+    // asking a surface path to start in midair.
+    if (ctx.minePorts && record.early?.mine?.branch?.plan) {
+      const exit = await require('./mining/mine-controller').beforeSurfaceSupply(ctx)
+      if (exit || ctx.cancelled()) return working(exit?.result?.detail ?? exit?.reason ?? '採掘場の出口を確認しています。')
+    }
     if (useOutpost) {
       const goal = record.stronghold.surface ?? chest
       if (Math.hypot(ctx.getFeet().x - chest.x, ctx.getFeet().z - chest.z) > 40) await ctx.travelTo({ destination: { x: goal.x, z: goal.z } }, { aborted: ctx.cancelled })

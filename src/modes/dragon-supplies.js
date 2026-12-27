@@ -1032,10 +1032,14 @@ function createDragonSupplies (ctx) {
     // 20:34 JST, 38 m short of the mine with three cooked fish and hunger 20, the rule turned the Bot 100 m back to the
     // waterside through five skeletons.
     const origin = ctx.shared.playerHouse?.origin, feet = ctx.getFeet?.()
-    const atHome = !!origin && !!feet && Math.hypot(feet.x - origin.x - 3, feet.z - origin.z - 3) <= FOOD_FIRST_HOME_M
+    // A shaft can run right under the bed. Passing its X/Z coordinates
+    // underground cannot make a field trip a new departure from home.
+    const homeLevel = !!origin && !!feet && Math.abs(feet.y - origin.y) <= require('./station-yard').RISE_M &&
+      !insideMine(ctx, ctx.memory?.early?.mine?.branch)
+    const atHome = homeLevel && Math.hypot(feet.x - origin.x - 3, feet.z - origin.z - 3) <= FOOD_FIRST_HOME_M
     // A walk that set out with the four asks again only at nothing, or back inside the house: live 20:54:55 JST, 49 m
     // out with one fish eaten on the way (4 → 3), the rule turned the Bot back to fish once more.
-    const inHouse = !!origin && !!feet && Math.hypot(feet.x - origin.x - 8, feet.z - origin.z - 8) <= FOOD_FIRST_HOUSE_M
+    const inHouse = homeLevel && Math.hypot(feet.x - origin.x - 8, feet.z - origin.z - 8) <= FOOD_FIRST_HOUSE_M
     if (eats >= FOOD_FIRST) ctx.shared.dragonFoodFirstMet = true
     else if (eats === 0 || inHouse) delete ctx.shared.dragonFoodFirstMet
     const deliveringFuel = kind === 'end' && refitIron.refitting(ctx.memory) && ctx.memory.stronghold.ironOven &&

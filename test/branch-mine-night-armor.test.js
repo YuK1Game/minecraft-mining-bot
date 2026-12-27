@@ -5,6 +5,30 @@ const assert = require('node:assert/strict')
 const { inMain } = require('./helpers/branch-mine-table')
 const { nightArmor } = require('../src/modes/mining/mine-night-armor')
 
+test('a pending iron order can replenish a spent slab stack between two sections at night', async t => {
+  const { w, set, count } = await inMain(t)
+  const { ctx, branch } = w
+  const night = require('../src/modes/mining/mine-night')
+  ctx.memory.stage = 'nether'
+  branch.request = { resource: 'raw_iron', layer: 'upper', requester: 'nether', targetHeld: 17 }
+  set('raw_iron', 9)
+  set('cobblestone_slab', 0)
+  set('crafting_table', 1)
+  set('stone_sword', 1)
+  set('cobblestone', 128)
+  branch.storage.pairs = {}
+  const climbs = w.climbs.length
+  assert.equal(branch.segmentTask, undefined)
+  assert.equal(night.hold(ctx).code, 'MINE_NIGHT_HOLD')
+  assert.equal(night.held(ctx), null)
+  night.hold(ctx)
+  assert.equal(night.held(ctx).wait.code, 'DAWN')
+  await ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: branch.request })
+  assert.ok(count('cobblestone_slab') > 0)
+  assert.equal(count('raw_iron'), 9)
+  assert.equal(w.climbs.length, climbs)
+})
+
 test('a refit smelts one chestplate in a safe wall at night, checks the bag, recovers the empty furnace and equips it', async t => {
   const { w, count, set, placed } = await inMain(t)
   const { ctx, branch } = w, note = {}

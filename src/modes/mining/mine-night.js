@@ -36,12 +36,20 @@ function hold (ctx) {
 // the note is let go once it is day).
 function localFloorRefill (ctx, note) {
   const branch = ctx.memory?.early?.mine?.branch
-  if (!branch?.segmentTask || branch.vein || branch.pendingAction || ctx.shared.inventoryUncertain || !ctx.getBlock) return false
+  if (!branch || branch.vein || branch.retiring || branch.pendingAction || ctx.shared.inventoryUncertain || !ctx.getBlock) return false
   const { held, slabHeld } = require('./mine-observed')
   const bag = ctx.runtime?.inventory?.(), slabs = slabHeld(bag)
+  const order = branch.request
+  // The last slab can go into the last cell of a section. A continuing
+  // iron order can use the same wall table before starting the next one.
+  const between = order?.requester === 'nether' && ctx.memory.stage === 'nether' && !order.delivered &&
+    order.resource === 'raw_iron' && held(bag, order.resource) < order.targetHeld &&
+    !ctx.memory.lootRecovery && !ctx.memory.recovery && !branch.intent
+  if (!branch.segmentTask && !between) return false
   if (slabs == null || slabs >= 12 || held(bag, 'cobblestone') < 35 || held(bag, 'crafting_table') < 1 ||
       !require('../dig-tool').digTool(bag.items, 'minecraft:stone')) return false
-  const key = [note.round, branch.plan?.id, branch.segmentTask.stepId, slabs].join('/')
+  const section = branch.segmentTask?.stepId ?? `${order.layer}:${branch.progress?.[order.layer]?.cursor}`
+  const key = [note.round, branch.plan?.id, section, slabs].join('/')
   if (ctx.shared.mineFloorTried === key) return false
   const table = require('./mine-table').createMineTable(ctx, ctx.minePorts)
   if (!table.ready(branch) || !(table.near() || table.spots(branch.plan).length || table.wallStands(branch).length)) return false

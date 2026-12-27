@@ -60,6 +60,33 @@ async function landed (t) {
   return { w, ctx, actors, drop }
 }
 
+test('a reserve trip resumed partway up the last rung uses the shaft before seeking the house', async t => {
+  const { w, ctx } = await landed(t)
+  const { recoverDragon } = require('../src/modes/dragon-recovery')
+  const { shaft } = w.plan, moves = []
+  const pending = { fromStage: 'nether', lootChecked: true, rearm: true, dimension: 'overworld', at: Date.now() }
+  Object.assign(ctx.memory, { stage: 'nether', stronghold: {}, lastDeath: null, recovery: pending })
+  Object.assign(ctx.memory.early, { reserveReady: true, reserveAt: { x: 28, y: 72, z: 8 } })
+  ctx.shared.playerHouse = { origin: { x: 26, y: 71, z: 6 } }
+  const real = ctx.getFeet
+  let rung = true
+  ctx.getFeet = () => rung ? { x: shaft.ladder.x + 0.5, y: shaft.topY - 0.7, z: shaft.ladder.z + 0.5 } : real()
+  ctx.minePorts.ladderMove = async ({ to }) => {
+    moves.push('ladder')
+    w.setFeet(to)
+    rung = false
+    return { status: 'completed', serverConfirmed: true }
+  }
+  ctx.travelTo = async () => moves.push('surface')
+  ctx.operations.quarry = { travelStatus: () => ({ busy: false }) }
+  ctx.supplies.reserve = async () => { moves.push('reserve'); return { done: true } }
+  const out = await recoverDragon(ctx, ctx.memory)
+  assert.deepEqual(moves, ['ladder'])
+  assert.equal(ctx.memory.recovery, pending)
+  assert.ok(real().y >= shaft.topY)
+  assert.match(out.reason, /採掘場|はしご/)
+})
+
 test('gear recovery uses the existing shaft and only reports an inventory increase after the peer supplied it', async t => {
   const { w, ctx, actors } = await landed(t)
   const exit = await leaveMine(ctx, w.branch)
