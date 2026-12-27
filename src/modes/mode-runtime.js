@@ -61,6 +61,7 @@ const { createIncidentRecorder } = require('./incident-snapshot')
 const { createFieldChestLedger, fieldChestsFile } = require('./player-field-chests')
 const { createStandstillWatch } = require('./standstill-watch')
 const { createStandstillResponse, createStandstillStats } = require('./standstill-response')
+const { lifeKey: readLifeKey } = require('../common/life-key')
 
 function attachModeOperations (operations, runtime, { root = path.resolve(__dirname, '..', '..') } = {}) {
   const shared = runtime.host().shared, file = modeFile(root), log = (...args) => runtime.host().log(...args)
@@ -467,7 +468,9 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   // Who has the player, said to the log when it changes (decision-journal.js).
   const journal = require('./decision-journal'), book = journal.createJournal({ shared, log })
   const whoOwns = owned => { try { if (shared.playerWanted === true) journal.owner(book, { expedition: owned, label: expedition.objective()?.label, ahead: owned && expedition.runState().wait?.code === 'OWNER' ? dispatcher.activeName() ?? (owner.held() ? '戦闘か退避' : 'ほかの操作') : null }) } catch { /* A log line only. */ } }
-  const lifeKey = () => require('../common/life-key').lifeKey(runtime.host(), () => runtime.raw())
+  // Cancellation can check the life while the replacement is loading.
+  // Use the original reader, without importing code into the new cache.
+  const lifeKey = () => readLifeKey(runtime.host(), () => runtime.raw())
   const active = () => !disposed() && control.get() === 'player' && shared.playerWanted === true
   const getBlock = (x, y, z) => runtime.host().world.getBlock(x, y, z)
   const continuation = require('./dragon-continuation').createDragonContinuation({ active, disposed, tick: () => whoOwns(expedition.tick()) })

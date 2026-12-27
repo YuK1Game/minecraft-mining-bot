@@ -174,6 +174,23 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
       }
     }
   }
+  // A connection can outlive its original entry. A late require() from
+  // an old callback still appends children to that Module, even after
+  // it left require.cache. Keep no additional owner for those modules.
+  const retired = new Set()
+  function unlinkRetired (backup) {
+    for (const old of backup.entries.values()) {
+      if (old && old !== require.cache[old.filename]) retired.add(new WeakRef(old))
+    }
+    for (const ref of retired) {
+      const old = ref.deref()
+      if (!old || old === require.cache[old.filename]) { retired.delete(ref); continue }
+      // Stable dependencies and the active tree are left alone. A
+      // module that protects its metadata must not block activation.
+      if (!old.children?.length || !Object.getOwnPropertyDescriptor(old, 'children')?.writable) continue
+      old.children = old.children.filter(child => !child?.filename || !watched.has(keyOf(child.filename)))
+    }
+  }
   function captureCache () {
     const originalModules = new Map(Object.entries(require.cache))
     const originalChildren = new Map([...originalModules.values()].map(parent => [parent, [...parent.children]]))
@@ -320,6 +337,9 @@ function createHotReloader ({ entry, watchFiles = [], createContext, onSwap = ()
         currentFactory = factory
         loadedSources=candidateSources
         swappedAt=Date.now();cachedAtSwap=new Set(Object.keys(require.cache).map(keyOf))
+        // Only after the swap has succeeded. A failed load still needs
+        // the old links intact for dependency discovery and rollback.
+        unlinkRetired(backup)
         status.generation++
         status.phase = 'ready'
         status.lastError = null
