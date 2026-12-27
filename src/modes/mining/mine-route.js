@@ -544,8 +544,7 @@ const LIQUID = /water|lava/
 function digThroughColumn (ctx, plan, layer, nodes, parents, target, finish = null) {
   const y = plan.layers.find(p => p.id === layer)?.y
   if (y == null) return null
-  const planned = new Set()
-  for (const step of mineSteps(plan, { layer })) for (const p of stepCells(plan, step).clear) if (p.y === y) planned.add(`${p.x},${p.z}`)
+  const planned = corridorColumns(plan, layer)
   const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]]
   const dry = cell => [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].every(([dx, dy, dz]) => {
     const b = at(ctx, { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz })
@@ -746,12 +745,15 @@ async function walkLayer (ctx, branch, layer, target) {
     if (dug < DIG_THROUGH) {
       const through = digThroughColumn(ctx, branch.plan, layer, nodes, parents, target, finish)
       if (through) {
-        dug++
-        // The target column is dug from the reached stand beside it (a way through is dug from where the Bot stands).
-        if (`${through.x},${through.z}` === finish && through.from !== start) {
+        // A reachable cell in the route graph is not the current stand.
+        // Approach intermediate obstructions as well as the final one,
+        // then recheck the floor, body and dry neighbours at arrival.
+        if (through.from !== start) {
           const walked = await walkPath(ctx, branch, nodes, parents, start, through.from)
           if (!received(walked)) { if (!transientWalk(walked) || ++retried > 2) return walked; continue }
+          continue
         }
+        dug++
         ctx.log?.(`採掘場: 坑道 (${through.x}, ${through.z}) がふさがれていて戻れないため、掘って通ります`)
         for (const cell of through.cells) {
           if (!solid(at(ctx, cell))) continue
