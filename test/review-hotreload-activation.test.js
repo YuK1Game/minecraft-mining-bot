@@ -75,6 +75,27 @@ test('activation failure closes partial resources and activates a recovered fact
   assert.equal(manager.snapshot().recoveryFailed, false)
 })
 
+test('the runtime promptly releases every generation-owned periodic job on swap or failure', async t => {
+  const events = []
+  let id = 0
+  const manager = managerScene(t, { prepare: () => {
+    const n = ++id
+    return prepareRuntime(() => constructRuntime((host, lifetime) => {
+      lifetime.onDispose(() => { events.push('stop-' + n); throw new Error('individual cleanup') })
+      lifetime.onDispose(() => events.push('all-' + n))
+      lifetime.onFailure(() => events.push('failure-' + n))
+      if (n === 3) throw new Error('activation')
+      return { dispose (why) { events.push('dispose-' + n + '-' + why) } }
+    }, {}))
+  } })
+  await manager.loadInitial()
+  await manager.reload()
+  assert.deepEqual(events, ['stop-1', 'all-1', 'dispose-1-hot_reload'])
+  await assert.rejects(manager.reload(), /activation/)
+  assert.deepEqual(events.slice(3), ['stop-2', 'all-2', 'dispose-2-hot_reload', 'stop-3', 'all-3', 'failure-3'])
+  assert.equal(manager.snapshot().recoveryFailed, false)
+})
+
 test('discarded preparation cannot later become active', async () => {
   let called = false
   const candidate = prepareRuntime(() => { called = true })
