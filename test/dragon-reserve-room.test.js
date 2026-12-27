@@ -142,6 +142,40 @@ test('supplies used on the road leave the combat minimum intact and never change
   assert.equal((await noSupplies.transfer('recover')).done, false)
 })
 
+test('the compact departure kit cannot spend its outpost share on a stale top-up allowance', async () => {
+  const { count } = require('../src/modes/dragon-supply-kit')
+  const prepare = async (stock, passed) => {
+    const f = outpost({ arrow: 96, cobblestone: 128, cooked_beef: 32, ...stock })
+    f.ctx.memory.stronghold = {}
+    f.ctx.operations.perception = { entities: () => [] }
+    f.ctx.runtime.armor = () => ({ known: true, worn: ['helmet', 'chestplate', 'leggings', 'boots']
+      .map(piece => ({ name: 'minecraft:diamond_' + piece, count: 1 })) })
+    const asked = []
+    // The next operation receives an uncertain inventory. Stop at the
+    // order boundary without inventing any of its missing items.
+    f.ctx.judge = { need (name, have, target) { asked.push([name, have, target]); f.ctx.shared.inventoryUncertain = true } }
+    f.ctx.shared.dragonKitPassed = {}
+    f.ctx.shared.netherTopUp = {}
+    for (const key of ['arrow', 'food', 'cobblestone']) {
+      const pass = 'reserve-end-compact:' + key
+      if (passed) f.ctx.shared.dragonKitPassed[pass] = true
+      else f.ctx.shared.netherTopUp[pass] = { seen: 1, skipUntil: Number.MAX_SAFE_INTEGER }
+    }
+    const result = await f.api.prepare('reserve-end-compact')
+    return { result, asked, items: f.items }
+  }
+  for (const passed of [true, false]) {
+    for (const [item, name, amount, goal] of [['arrow', 'arrow', 87, 96], ['cooked_beef', 'food', 27, 32], ['cobblestone', 'cobblestone', 111, 128]]) {
+      const f = await prepare({ [item]: amount }, passed)
+      assert.equal(f.result.done, false, name)
+      assert.deepEqual(f.asked, [[name, amount, goal]])
+      assert.equal(count(name, f.items), amount)
+    }
+    const sufficient = await prepare({ arrow: 88, cooked_beef: 28, cobblestone: 112 }, passed)
+    assert.equal(sufficient.result.done, true, JSON.stringify(sufficient.asked))
+  }
+})
+
 test('the compact outpost order uses a spare at home before committing the iron order', async () => {
   const chest = Array.from({ length: 54 }, (_, i) => slot(i))
   chest[12] = slot(12, 'minecraft:iron_chestplate', 1)

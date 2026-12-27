@@ -39,6 +39,24 @@ test('low field rations are topped up on the last surface approach using the loc
   assert.deepEqual(f.calls[1], f.ctx.memory.stronghold.destination)
 })
 
+test('the last field kitchen allows for meals promised to a survival outpost only when death costs the kit', async () => {
+  const f = camp()
+  f.ctx.shared.expeditionStarterOnly = true
+  f.items[1].count = 17
+  await f.step()
+  assert.deepEqual(f.calls, [['food', 28]])
+  assert.equal(onRoad(f.ctx, 28), false, 'release the camp order after the step')
+  f.items[1].count = 28
+  await f.step()
+  assert.deepEqual(f.calls[1], f.ctx.memory.stronghold.destination)
+  const keep = camp()
+  keep.ctx.shared.expeditionStarterOnly = true
+  keep.raw.gameRules = { keepinventory: true }
+  keep.items[1].count = 17
+  await keep.step()
+  assert.deepEqual(keep.calls, [keep.ctx.memory.stronghold.destination])
+})
+
 test('no optional food order at home, during a different task, or without a field kitchen or confirmed fuel', async () => {
   for (const reason of ['home', 'travel', 'threat', 'noOven', 'noFuel', 'delivery', 'repair', 'inventory']) {
     const f = camp()

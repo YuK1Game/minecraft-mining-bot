@@ -13,7 +13,7 @@ const { createStoragePorts } = require('../player-storage-ports')
 
 const MEALS = Math.ceil(endLight.find(([name]) => name === 'food')[1] / 2)
 const visits = new WeakMap()
-const preparing = new WeakSet()
+const preparing = new WeakMap()
 
 // Use the last surface stop for provisions spent on the walk. A missing
 // opportunity here is not a reason to stop the search or assume the kit
@@ -35,7 +35,8 @@ async function provisions (ctx, s, bag) {
   const at = ctx.shared.fieldKitchen?.at
   const oven = at && ctx.getBlock(at.x, at.y, at.z)
   const here = oven?.known === true && /^minecraft:(?:lit_)?furnace$/.test(oven.name) && distance(at, feet) < 20
-  if (meals >= MEALS || !here && !count('furnace', rows) || count('wheat', rows) >= 3) return null
+  const target = require('./outpost-supplies').tripStock(ctx, 'food')?.required ?? MEALS
+  if (meals >= target || !here && !count('furnace', rows) || count('wheat', rows) >= 3) return null
   const key = [scope, s.destination.x, s.destination.z].join(':')
   let visit = visits.get(ctx.shared)
   if (visit?.key !== key) {
@@ -43,7 +44,7 @@ async function provisions (ctx, s, bag) {
     visits.set(ctx.shared, visit)
   }
   if (visit.attempts >= 16) return null
-  const wanted = Math.min(MEALS - meals, 8)
+  const wanted = Math.min(target - meals, 8)
   const log = rows.find(i => i.count > 0 && /_log$/.test(i.name))
   if (!cookFuel(rows, wanted) && log && !ctx.cancelled()) {
     const keep = waterguardKeep(ctx.memory?.early?.waterguard)
@@ -63,9 +64,9 @@ async function provisions (ctx, s, bag) {
   }
   if (occupied(bag) >= 36 && !count('raw_food', rows)) return null
   visit.attempts++
-  preparing.add(ctx)
-  try { return await ctx.supplies.acquire('food', MEALS) } finally { preparing.delete(ctx) }
+  preparing.set(ctx, target)
+  try { return await ctx.supplies.acquire('food', target) } finally { preparing.delete(ctx) }
 }
 
-const campOrder = (ctx, wanted) => wanted === MEALS && preparing.has(ctx)
+const campOrder = (ctx, wanted) => wanted > 0 && preparing.get(ctx) === wanted
 module.exports = { provisions, campOrder }

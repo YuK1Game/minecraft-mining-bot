@@ -1333,7 +1333,10 @@ function createDragonSupplies (ctx) {
       // full stock. Pass that same number to the hunter so it can cook
       // the last meal instead of pursuing another six animals.
       const route = ctx.memory?.nether
-      const refill = kind === 'nether' && name === 'food' ? require('./nether/nether-food').refillGoal(route, need) : need
+      const departure = TOPPED.has(name) && (kind === 'reserve-end-compact' || kind === 'end') &&
+        !ctx.memory?.stronghold?.departed && require('./stronghold/outpost-supplies').tripStock(ctx, name)
+      const minimum = kind === 'reserve-end-compact' ? departure?.required : null
+      const refill = departure?.refill ?? (kind === 'nether' && name === 'food' ? require('./nether/nether-food').refillGoal(route, need) : need)
       if (kind === 'nether' && name === 'food' && equipped + carried < NETHER_FOOD_ENTER) { delete filled[kind]; return { ...await acquire(name, refill - equipped), done: false } }
       if (filled[kind] && TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.75)) continue
       // A trip back to a hunting place the dug tunnel leads to asks only the cobblestone its stay uses (nether/trip-cobble.js).
@@ -1350,7 +1353,7 @@ function createDragonSupplies (ctx) {
       // dropped the arrows at 59/64 for fishing again).
       const passKey = kind + ':' + name, passed = ctx.shared.dragonKitPassed ??= {}
       if (TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.5)) { passed[passKey] = true; continue }
-      if (TOPPED.has(name) && passed[passKey] && equipped + carried >= Math.ceil(need * KIT_KEEP)) continue
+      if (TOPPED.has(name) && passed[passKey] && equipped + carried >= (minimum ?? Math.ceil(need * KIT_KEEP))) continue
       if (tiered && kind === 'end' && name === 'food' && carried >= OTHER_KIT_FLOOR.food && require('./stronghold/trip-room').outpost(ctx)) {
         saidOnce(`要塞の復帰地点と起動したポータルを確認しました。移動後に残った食料${carried}個で本戦へ進みます。`)
         continue
@@ -1375,7 +1378,7 @@ function createDragonSupplies (ctx) {
       if (kind === 'nether' && NETHER_OPTIONAL.has(name) && toppingStalled('optional:' + name, equipped + carried)) { saidOnce(`ネザー用の ${name} を ${Math.round(TOPUP_STALL_MS / 60000)} 分用意できないため、持たずに進みます。`); continue }
       // The other kits are not waited on for ever either, above a floor the End's fight cannot do without (the bow
       // answers the crystals and the dragon in flight, dragon-end.js).
-      if (kind !== 'nether' && TOPPED.has(name) && equipped + carried >= (OTHER_KIT_FLOOR[name] ?? 0) && toppingStalled(kind + ':' + name, equipped + carried)) { saidOnce(`遠征用の ${name} が ${Math.round(TOPUP_STALL_MS / 60000)} 分増えないため、今ある ${equipped + carried} 個で進みます。`); continue }
+      if (kind !== 'nether' && TOPPED.has(name) && equipped + carried >= (minimum ?? OTHER_KIT_FLOOR[name] ?? 0) && toppingStalled(kind + ':' + name, equipped + carried)) { saidOnce(`遠征用の ${name} が ${Math.round(TOPUP_STALL_MS / 60000)} 分増えないため、今ある ${equipped + carried} 個で進みます。`); continue }
       delete filled[kind]
       // Short of the trip's own count, only that is asked: live 2026-12-11 14:21:07 JST, 21 carried of the 29 such a
       // trip uses, the kit asked 128 and sent the Bot 180 m to a mine's store.
