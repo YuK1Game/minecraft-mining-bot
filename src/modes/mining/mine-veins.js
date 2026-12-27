@@ -270,6 +270,9 @@ async function restoreVeinOnce (ctx,branch) {
   // The torches taken off with their walls go back: each section's finish places what it misses.
   for(const id of vein.relight??[]){
     if(!live(ctx))return stopped()
+    // A wall in the blueprint of an unbuilt, permanently closed branch
+    // has no light to restore. Never enter that line to finish it.
+    if(branch.plan.closed?.includes(id))continue
     const step=mineSteps(branch.plan).find(s=>s.id===id)
     if(!step || typeof ctx.minePorts?.ensureSegment!=='function')continue
     const out=await ctx.minePorts.ensureSegment(branch.plan,step)
@@ -298,13 +301,18 @@ async function workVein (ctx,branch,cells=null) {
     if(!cells || fillCount(ctx)<2)return {...results.completed('MINE_NO_VEIN'),serverConfirmed:true}
     const feet=ctx.getFeet(),anchor=anchorFrom(feet)
     const layer=branch.plan.layers.find(p=>p.id===request.layer),frontier=frontierOf(ctx,cells,layer.y).map(p=>({...p}))
-    if(!candidates(ctx,branch,request.resource,anchor,frontier).length)return {...results.completed('MINE_NO_VEIN'),serverConfirmed:true}
+    if(cells.cut){
+      if(key(anchor)!==key(cells.cut.entry) || !frontier.some(p=>key(p)===key(anchor)) ||
+          !require('./mine-sample-cut').checked(ctx,branch,cells.cut))return {...results.completed('MINE_NO_VEIN'),serverConfirmed:true}
+    }else if(!candidates(ctx,branch,request.resource,anchor,frontier).length)return {...results.completed('MINE_NO_VEIN'),serverConfirmed:true}
     branch.vein={layer:request.layer,liveScope:scope(ctx),anchor,returnTo:{...feet},frontier,opened:[],mined:0,closing:false}
+    if(cells.cut)branch.vein.cut=cells.cut
     if(!await save(ctx,branch))return blocked('MINE_CHECKPOINT','鉱脈の追掘り範囲を保存します。','owner_released')
   }
   const vein=branch.vein,max=Math.min(32,branch.plan.vein?.maxBlocks??32)
   if(vein.closing || vein.opened.length>=max){vein.closing=true;return restoreVein(ctx,branch)}
-  const ore=candidates(ctx,branch,request.resource,vein.anchor)[0]
+  const approachCut=vein.cut && require('./mine-sample-cut').nextCut(ctx,branch)
+  const ore=vein.cut && !approachCut?.tip ? approachCut : candidates(ctx,branch,request.resource,approachCut?.tip??vein.anchor)[0]
   if(!ore){vein.closing=true;return restoreVein(ctx,branch)}
   if(ore.underFloor){
     const p={x:ore.x,y:ore.y,z:ore.z},floor=ore.floorCell,miss=()=>veinMiss(ctx,ore)
@@ -380,7 +388,7 @@ async function workVein (ctx,branch,cells=null) {
     if(vein.opened.length>max){vein.closing=true;return restoreVein(ctx,branch)}
     // The torch this wall holds comes off with it: its section's finish is asked again once the pocket is closed.
     const lit=torchSupportOf(branch.plan,p)
-    if(lit && !(vein.relight??=[]).includes(lit.stepId)){
+    if(lit && !branch.plan.closed?.includes(lit.stepId) && !(vein.relight??=[]).includes(lit.stepId)){
       vein.relight.push(lit.stepId)
       if(!await save(ctx,branch,scope(ctx)))return blocked('MINE_CHECKPOINT','鉱脈の松明の付け直しを保存します。','owner_released')
     }
@@ -405,12 +413,19 @@ async function workVein (ctx,branch,cells=null) {
       return out
     }
     vein.mined++;veinBrake(ctx).taken()
-    // The drop lies in the ore's own cell, half a block under the corridor's slab: into it and back to the stand. The
-    // pocket's column is not a stand for the next pocket (its floor is open until the vein is closed).
+    // The drop lies in the ore's own cell. Return to the neighbour
+    // before placing anything beneath the newly opened column.
     const down=await walkCell(ctx,branch,{...centre(base),y:under.y},'vein_collect')
     if(!received(down)){vein.closing=true;return down}
     const back=await walkCell(ctx,branch,to,'vein_frontier')
     if(!received(back)){vein.closing=true;return back}
+    if(vein.cut){
+      // Consecutive floor ores need a stand on the first restored floor.
+      // Leave the cell in the closure ledger until the whole vein closes.
+      const filled=await fillCell(ctx,branch,under,'vein_restore')
+      if(!received(filled) || !live(ctx)){vein.closing=true;return live(ctx)?filled:stopped()}
+      if(solid(at(ctx,under)) && !vein.frontier.some(p=>key(p)===key(base)))vein.frontier.push(base)
+    }
     if(!await save(ctx,branch,scope(ctx)))return blocked('MINE_CHECKPOINT','鉱脈の回収結果を保存します。','owner_released')
     return {...results.partial('MINE_VEIN_ADVANCED',{progress:{mined:vein.mined}}),serverConfirmed:true}
   }

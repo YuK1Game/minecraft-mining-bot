@@ -337,7 +337,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(branch.vein && branch.request?.resource!==resource){branch.vein.closing=true;return outcome(await restoreVein(ctx,branch),'先の鉱脈を埋め戻してから資源を切り替えます。')}
   // Iron by the dozen from a level above its band: a level in the band is added to the same shaft first.
   {const band=await addIronBand(ctx,branch,{resource,targetHeld});if(band)return outcome(band)}
-  const layer=layerOf(branch,resource)
+  let layer=branch.vein?.cut ? branch.vein.layer : layerOf(branch,resource)
   branch.request={resource,targetHeld,requester:requester??ctx.memory.stage,layer}
   if(branch.segmentTask){
     const task=branch.segmentTask,current=mineSteps(branch.plan,{layer:task.layer})[branch.progress[task.layer]?.cursor]
@@ -425,8 +425,16 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   // must not take the Bot back to the chest on its next tick.
   const reordered=await require('./mine-expedite').saveOreOrder(ctx,branch,layer,resource)
   if(reordered)return outcome(reordered)
-  const progress=branch.progress[layer],steps=mineSteps(branch.plan,{layer})
-  const observedVein=observedVeinStep(ctx,branch,steps,progress,{allOres:progress.cursor<steps.length})
+  let progress=branch.progress[layer],steps=mineSteps(branch.plan,{layer})
+  let observedVein=observedVeinStep(ctx,branch,steps,progress,{allOres:progress.cursor<steps.length})
+  if(!observedVein && resource==='diamond' && !require('./mine-veins').veinBrake(ctx).resting()){
+    observedVein=require('./mine-sample-cut').survey(ctx,branch,layer)
+    if(observedVein && observedVein.layer!==layer){
+      branch.request.layer=layer=observedVein.layer
+      progress=branch.progress[layer]
+      steps=mineSteps(branch.plan,{layer})
+    }
+  }
   if(!observedVein && resource==='diamond' && stockIsChecked(ctx,branch,layer)){
     const added=await require('./mine-between').addBetween(ctx,branch,steps,progress)
     if(added)return outcome(added)
@@ -552,7 +560,8 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     }
   }
   if(observedVein){
-    ctx.activity?.(`Y${branch.plan.layers.find(l=>l.id===layer)?.y}の坑道から見つけた鉱脈へ向かっています。`)
+    const height=branch.plan.layers.find(l=>l.id===layer)?.y
+    ctx.activity?.(observedVein.cells.cut ? `Y${height}の完成済みの支線から短い横穴でダイヤ鉱石へ向かいます。` : `Y${height}の坑道から見つけた鉱脈へ向かっています。`)
     const reached=await walkLayer(ctx,branch,layer,observedVein.stand)
     if(received(reached))return outcome(await workVein(ctx,branch,observedVein.cells),'完成済みの坑道から確認できる鉱脈を回収します。')
     if(live(ctx) && /^MINE_ROUTE_(?:UNKNOWN|BLOCKED)$/.test(reached.code??''))cellRest(ctx.shared,raw(ctx).dimension,{now:ctx.now,getBlock:ctx.getBlock}).miss(observedVein.ore,0,0)
