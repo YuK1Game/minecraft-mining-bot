@@ -29,6 +29,61 @@ function scene ({ time = 13000, source = 'server_set_time', home = true, bedRead
   return f
 }
 
+function kitchen (time = 11600, received = true) {
+  const f = scene({ time }), { ctx } = f
+  const oven = require('../src/modes/house/house-furnace-work').homeFurnaces(ctx)[0]
+  const items = [{ name: 'minecraft:porkchop', count: 4 }, { name: 'minecraft:coal', count: 2 }]
+  const get = ctx.getBlock, meals = []
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory = { stage: 'nether', early: {} }
+  ctx.getBlock = (x, y, z) => x === oven.x && y === oven.y && z === oven.z ? { known: true, name: 'minecraft:furnace' } : get(x, y, z)
+  ctx.getFeet = () => ({ x: origin.x + 2.5, y: origin.y + 1, z: origin.z + 2.5 })
+  ctx.runtime = { raw: () => ({ dimension: 'overworld', health: 20 }), hostiles: () => [],
+    inventory: () => ({ known: true, items }) }
+  ctx.minePorts = { house: { smelt: async (at, input, amount, fuel, count, output) => {
+    meals.push([at, input, amount, fuel, count, output])
+    if (received) { items[0].count -= amount; items.push({ name: output, count: amount }) }
+    return amount
+  } } }
+  return Object.assign(f, { oven, meals, items })
+}
+
+test('dusk at home uses the short wait for one confirmed batch, leaving the bed its turn', async () => {
+  const f = kitchen()
+  assert.match((await f.step()).reason, /3個.*受け取り/)
+  assert.deepEqual(f.meals, [[f.oven, 'minecraft:porkchop', 3, 'minecraft:coal', 1, 'minecraft:cooked_porkchop']])
+  assert.equal(f.used, 0)
+  await f.step()
+  assert.equal(f.meals.length, 1)
+  f.time = 12600
+  await f.step()
+  assert.equal(f.used, 1)
+})
+
+test('a short dusk, uncertain bag, active furnace or unconfirmed meal never supplies food by assumption', async () => {
+  for (const why of ['late', 'unknown', 'busy', 'unconfirmed', 'hostile']) {
+    const f = kitchen(why === 'late' ? 12400 : 11600, false)
+    if (why === 'unknown') f.ctx.shared.inventoryUncertain = true
+    if (why === 'busy') f.ctx.memory.early.furnaceWork = { ovens: [{ at: f.oven, intent: { operation: 'input' } }] }
+    if (why === 'hostile') f.ctx.runtime.hostiles = () => [{ positionKnown: false }]
+    assert.doesNotMatch((await f.step()).reason, /受け取り/)
+    assert.equal(f.meals.length, why === 'unconfirmed' ? 1 : 0)
+    assert.equal(f.items[0].count, 4)
+  }
+})
+
+test('dusk cooking rechecks the remaining time after the walk, and a missed window leaves the bed available', async () => {
+  const f = kitchen()
+  const run = () => nightHome(f.ctx, { clock: () => ({ time: f.time, source: f.source }), approach: async (_, p) => {
+    if (p.x === f.oven.x && p.z === f.oven.z) f.time = 12580
+    return true
+  } })
+  await run()
+  assert.equal(f.meals.length, 0)
+  await f.step()
+  assert.equal(f.used, 1)
+})
+
 test('by day, with an unknown clock or without a finished house, the step is not a night step', async () => {
   assert.equal(await scene({ time: 6000 }).step(), null)
   assert.equal(await scene({ source: 'guess' }).step(), null, 'an unknown clock is not a night')

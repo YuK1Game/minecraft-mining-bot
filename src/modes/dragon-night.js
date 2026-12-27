@@ -183,7 +183,10 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   if (block?.known === true && !/bed$/.test(block.name)) homeUse(ctx, 'bed')
   // Home before the bed can be used: no use (it would be answered tile.bed.noSleep), the wait is in the house.
   const early = dayPhase(clock()).dayTime
-  if (block?.known === true && /bed$/.test(block.name) && early >= LEAVE_EARLIEST && early < SLEEP_AT) return dawn('暗くなる前に本拠点へ戻りました。眠れる時刻まで家の中で待ちます。')
+  if (block?.known === true && /bed$/.test(block.name) && early >= LEAVE_EARLIEST && early < SLEEP_AT) {
+    const meal = await require('./house/dusk-cook').duskCook(ctx, { clock, sleepAt: SLEEP_AT, approach, walk: state.homeWalk })
+    return meal ?? dawn('暗くなる前に本拠点へ戻りました。眠れる時刻まで家の中で待ちます。')
+  }
   if (block?.known !== true || !/bed$/.test(block.name) || now() - (state.triedAt ?? -Infinity) < TRY_MS) return dawn('夜のため、本拠点の中で朝を待ちます。')
   state.triedAt = now()
   const use = ctx.operations.interactions

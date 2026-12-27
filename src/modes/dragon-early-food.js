@@ -440,4 +440,4 @@ async function provisionFood (ctx, wanted = 32) {
   return pending('畑の成長を待ちながら、周囲の食料源を探します。')
 }
 
-module.exports = { provisionFood, farmSites, PROVISIONS, harvest, missedPlant, tend }
+module.exports = { provisionFood, farmSites, PROVISIONS, MEAT, harvest, missedPlant, tend }
