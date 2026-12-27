@@ -141,6 +141,25 @@ test('offset admission retains the centred target and received origin support bo
   assert.equal(f.packets.length, 0)
 })
 
+test('an upward correction near a roofed half-slab exit releases the ladder before moving sideways', async t => {
+  let corrected = false
+  const f = fixture(t, { startY: 65, landings: [65, 71], bottomSlab: true, bottomSlabY: 70, frontLanding: true,
+    interrupt: c => {
+      const p = c.server.position
+      if (!corrected && p.y >= 70.45 && p.z > 0.24) {
+        corrected = true
+        c.correct({ x: 0.5, y: 71.45 + 1.62, z: 0.34 }, { delta: { x: 0, y: 0, z: 0 }, updatePeer: true })
+      }
+    } })
+  f.blocks.set('0,73,-1', { known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [], properties: {} })
+  const result = await f.move(65, 70.5)
+  assert.equal(corrected, true)
+  assert.equal(result.status, 'completed', JSON.stringify({ result, pos: f.server.position, errors: f.errors }))
+  assert.ok(Math.abs(f.server.position.y - 70.5) < 0.04)
+  assert.equal(result.serverConfirmed, true)
+  assert.equal(f.server.onGround, true)
+})
+
 test('a lower half slab landing keeps its actual half-height and is confirmed after descending', async t => {
   const f = fixture(t, { bottomSlab: true, startY: 68 })
   const result = await f.move(68, 64.5)

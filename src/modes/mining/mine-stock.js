@@ -56,6 +56,15 @@ function accessibleStock (ctx, branch, layer) {
   return layer === branch.request.layer || !ctx.goal?.spent?.(roomTrial(branch, layer))
 }
 
+// Intermediate landings are appended in construction order. Visiting
+// rooms in that order sent the Bot back up from Y12 to Y32 before going
+// down to the working floor. Keep the plan's order intact on disk.
+function roomsAbove (ctx, branch, layer) {
+  const levels = branch.plan.layers, y = levels.find(l => l.id === layer)?.y
+  return levels.filter(l => l.y > y && accessibleStock(ctx, branch, l.id))
+    .sort((a, b) => b.y - a.y).map(l => l.id)
+}
+
 // A blocked path to an optional room must not consume the whole request.
 // Leave the actual stock unchanged so a later goal can read it afresh.
 function noteStockRoute (ctx, branch, layer, result) {
@@ -130,4 +139,4 @@ async function takeSupplies(ctx,branch,layer,needs,storage){
   return out
 }
 
-module.exports={reachStorage,checkStock,stockIsChecked,depositMine,takeSupplies,accessibleStock,noteStockRoute}
+module.exports={reachStorage,checkStock,stockIsChecked,depositMine,takeSupplies,accessibleStock,noteStockRoute,roomsAbove}

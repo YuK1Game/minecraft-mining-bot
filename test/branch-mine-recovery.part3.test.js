@@ -175,6 +175,19 @@ test('a target column with a block in its body, beside a reached stand, is dug a
 
 // Live 2026-12-06 09:37-09:54 JST: two diamonds lay in the upper room while the lower diamond request read only the
 // lower room. The finished room above is read once on the way down.
+test('a later intermediate room is checked on the descent without reordering the plan or trusting an unbuilt landing', t => {
+  const w = createMineWorld(t), { roomsAbove } = require('../src/modes/mining/mine-stock')
+  const layers = [{ id: 'upper', y: 48 }, { id: 'lower', y: 18 }, { id: 'deep', y: -10 },
+    { id: 'middle', y: 32 }, { id: 'unbuilt', y: 26 }, { id: 'bottom', y: -55 }]
+  w.branch.plan.layers = layers
+  w.branch.request = { layer: 'deep', resource: 'raw_gold', targetHeld: 4 }
+  w.branch.lobbyReady = Object.fromEntries(layers.map(l => [l.id, true]))
+  w.branch.shaft = { landings: { upper: true, lower: true, middle: true, bottom: true } }
+  const original = structuredClone(layers)
+  assert.deepEqual(roomsAbove(w.ctx, w.branch, 'deep'), ['upper', 'middle', 'lower'])
+  assert.deepEqual(layers, original)
+})
+
 test('a lower request takes what the finished upper room holds first, once per request', async t => {
   const w=createMineWorld(t);await upper(w)
   assert.ok(w.branch.lobbyReady?.upper && w.branch.shaft?.landings?.upper,JSON.stringify({lobby:w.branch.lobbyReady,landings:w.branch.shaft?.landings}))

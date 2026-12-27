@@ -15,7 +15,7 @@ const {nextMine,retireMine,ensureMineLayer,parkMine}=require('./mine-sites')
 const {addIronBand}=require('./mine-iron-band')
 const {nearerSite}=require('./mine-revive')
 const {noteMineProgress,noteMinePreparation,noteShaftStage}=require('./mine-progress')
-const {checkStock,stockIsChecked,depositMine,accessibleStock,noteStockRoute}=require('./mine-stock')
+const {checkStock,stockIsChecked,depositMine,accessibleStock,noteStockRoute,roomsAbove}=require('./mine-stock')
 const {mineLocation,insideMine}=require('./mine-location')
 const {occupied,constructionKeep}=require('./mine-carry')
 const {ladderDetail}=require('./mine-ladder-result')
@@ -447,9 +447,8 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   // The ore asked for may lie in another layer's finished room: two diamonds banked in the upper room while the lower
   // request read only the lower one and dug on for them (live 2026-12-06 09:37-09:54 JST, (15358,16,11503) diamond ×2).
   // Only a room above, passed on the way down the shaft; once for each request and confirmed deposit (mine-stock.js).
-  const ownY=branch.plan.layers.find(p=>p.id===layer)?.y
   const shaftWaits=laddersPending(branch,count(ctx,'ladder'))
-  for(const other of branch.plan.layers.filter(p=>p.id!==layer && p.y>ownY && accessibleStock(ctx,branch,p.id)).map(p=>p.id)){
+  for(const other of roomsAbove(ctx,branch,layer)){
     if(shaftWaits)break
     const entered=await enterRepairing(ctx,branch,other)
     if(needsLadders(entered))break
@@ -559,7 +558,8 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   }
   if(progress.cursor>=steps.length)return stackOrRetire(ctx,branch,layer,resource,targetHeld)
   const out=await stepLayer(ctx,branch,layer)
-  return outcome(out,`${layer==='upper'?'上層の鉄・石炭':STACKED.includes(resource)?'下の層の鉄・石炭':'下層のダイヤ'}坑道を施工しています（${resource} ${count(ctx,resource)}/${targetHeld}）。`)
+  const ore=resource==='raw_gold'?'金':resource==='redstone'?'レッドストーン':resource==='diamond'?'ダイヤ':'鉄・石炭'
+  return outcome(out,`Y${branch.plan.layers.find(l=>l.id===layer)?.y}の${ore}坑道を施工しています（${resource} ${count(ctx,resource)}/${targetHeld}）。`)
 }
 
 async function beforeSurfaceSupply(ctx){

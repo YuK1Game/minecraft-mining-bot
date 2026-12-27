@@ -146,7 +146,20 @@ function createLadderMovement ({ getState, getBlock, getPhysics, getInput, acqui
         // the body clears the ladder, gravity lands it on the received floor.
         const ontoLanding = horizontal(plan.to, plan.centre) > 0.1
         const fineLanding = run.physical.onGround && near && horizontal(p, plan.centre) > 0.85
-        next = steer(run, plan.to, ontoLanding && (fineLanding || !run.physical.onGround && (horizontal(p, plan.centre) < 0.7 || near)))
+        // A server correction can leave our feet almost one block
+        // above the landing. Holding sneak there pins the head against
+        // its roof. Let gravity slide us down the confirmed ladder until
+        // the full standing body can actually cross into the doorway.
+        let high = false
+        if (ontoLanding && plan.direction > 0 && !run.physical.onGround && p.y > plan.to.y &&
+            horizontal(p, plan.centre) <= 0.28 && ladderAt(getBlock, { ...plan.column, y: Math.floor(p.y) })?.face === plan.facing) {
+          try { safeBody(getBlock, run.physics, { ...plan.to, y: p.y }) } catch (error) {
+            if (error.code !== 'LADDER_BODY_OBSTRUCTED') throw error
+            high = true
+          }
+        }
+        next = high ? { controls: {}, predicted: run.physics.step(run.physical, {}) }
+          : steer(run, plan.to, ontoLanding && (fineLanding || !run.physical.onGround && (horizontal(p, plan.centre) < 0.7 || near)))
       }
       safeBody(getBlock, run.physics, next.predicted.position, (run.replayedCorrections > 0 || run.plan.midLadder || run.plan.midLadderStop) ? run.plan : null)
       const np = next.predicted.position
