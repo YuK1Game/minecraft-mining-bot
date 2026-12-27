@@ -366,18 +366,26 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   const canDig = cell => { try { return operations.mining.preview([byHand(cell)])?.ready === true } catch { return false } }
   async function waitMined (cell) {
     const read = () => !disposed() && miningStatus(operations)
-    let sawActive = read()?.phase === 'mining'
+    const before = getScope()
+    let sawActive = read()?.phase === 'mining', handoffLost = false
     const ended = () => {
       const m = read()
       if (!m) return false
       if (m.phase === 'mining') { sawActive = true; return false }
       if (m.phase === 'failed' || m.phase === 'stopped' || (sawActive && m.phase === 'idle')) {
+        handoffLost = m.phase === 'failed' && /queued input handoff/i.test(m.reason ?? '')
         if (m.reason) why = `MINE_${String(m.phase).toUpperCase()}:${String(m.reason).slice(0, 90)}`
         return true
       }
       return false
     }
     await until(() => air(cell) || ended(), 35000)
+    // The input owner can fail after sending the break. Let the matching
+    // block update arrive before the vein fills the stand below the ore.
+    if (handoffLost && before != null && !air(cell)) {
+      await until(() => getScope() !== before || air(cell), 1200)
+      if (disposed() || getScope() !== before) return false
+    }
     // A block update may precede the release of the break input. Give the
     // owner time to finish before the next click. Only air proves the cut.
     if (air(cell) && read()?.phase === 'mining') await until(() => read()?.phase !== 'mining', 800)

@@ -199,6 +199,27 @@ for (const read of ['status', 'snapshot']) test(`mine reads ${read} and returns 
   assert.equal(ports.why(), 'MINE_FAILED:採掘対象への視線が遮られました。')
 })
 
+test('a lost mining input handoff accepts a late air update only on the original life and never resends', async () => {
+  for (const result of ['late', 'stone', 'unknown', 'respawn']) {
+    let clock = 0, starts = 0
+    const ports = createScaffoldPorts({
+      operations: { mining: { start: () => { starts++ }, snapshot: () => clock < 150
+        ? { phase: 'mining' } : { phase: 'failed', reason: 'Too many queued input handoff ticks were missed' } } },
+      getBlock: () => clock < 650 || result === 'stone' ? { known: true, name: 'minecraft:deepslate', boundingBox: 'block' }
+        : { known: result !== 'unknown', name: 'minecraft:air', boundingBox: 'empty' },
+      getFeet: () => ({ x: 0.5, y: 64, z: 0.5 }),
+      getInventory: () => ({ known: true, items: [] }),
+      getMotion: () => ({ phase: 'idle' }),
+      getScope: () => clock >= 650 && result === 'respawn' ? 'next' : 'first',
+      sleep: async ms => { clock += ms },
+      now: () => clock
+    })
+    assert.equal(await ports.mine({ x: 1, y: 65, z: 0 }), result === 'late', result)
+    assert.equal(starts, 1)
+    assert.ok(clock < 2000)
+  }
+})
+
 test('an air update releases the next placement after the preceding mining input has cleared', async () => {
   let clock = 0
   const ports = createScaffoldPorts({
