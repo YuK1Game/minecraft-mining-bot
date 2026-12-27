@@ -444,6 +444,22 @@ test('stairs down do not take the floor of their own upper steps or of the tunne
 })
 
 // Live 2026-12-10 13:47 JST: by a bastion's wall the tunnel dug a gilded blackstone (piglins anger at it).
+test('a short climb never plans to stand on headroom it will have mined on the way up', () => {
+  for (const level of [96, 97, 98, 100]) {
+    const w = world({ '0,94,0': air, '0,95,0': air })
+    let at = { x: 0, y: 94, z: 0 }
+    const path = findPath(w.getBlock, at, { x: 1, z: 0 }, { level, returning: true })
+    assert.equal(path.reached, true)
+    for (const p of path.path) {
+      const step = checkStep(w.getBlock, at, p)
+      assert.ok(step.ok, JSON.stringify({ p, reason: step.why, path: path.path }))
+      for (const c of step.open) w.set.set([c.x, c.y, c.z].join(), air)
+      at = p
+    }
+    assert.deepEqual(at, { x: 1, y: level, z: 0 })
+  }
+})
+
 test('gilded blackstone is not dug: the step is turned as for a block no pickaxe takes', async () => {
   const w = world({ '0,73,0': air, '0,74,0': air })
   const gilded = { known: true, boundingBox: 'block', name: 'minecraft:gilded_blackstone', extra: [] }

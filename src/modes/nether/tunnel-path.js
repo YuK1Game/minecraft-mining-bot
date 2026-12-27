@@ -97,6 +97,18 @@ function standsOn (c, node, dug) {
   return false
 }
 
+// The opposite of standsOn: the current world still shows rock where
+// this path will already have cleared its feet, head or stair headroom.
+function floorOpened (p, node) {
+  let after = p
+  for (let a = node; a; after = a.p, a = a.from) {
+    if (a.p.x !== p.x || a.p.z !== p.z) continue
+    const rise = p.y - a.p.y
+    if (rise === 1 || rise === 2 || (rise === 3 && (after.y > a.p.y || a.from?.p.y > a.p.y))) return true
+  }
+  return false
+}
+
 // Feet cells from `at` (not included) to a cell `ahead` nearer `goal` ({x, z}) at `level`, or as near as the search
 // came. `dug` holds the keys of the tunnel's own cells, `blocked(p)` says a cell is left out for now, `openCost` is
 // what a cell standing open costs (none by the fortress, where the open space is where the way leads).
@@ -115,6 +127,8 @@ function findPath (getBlock, at, goal, { level, dug = null, blocked = null, allo
   }
   const why = { floor: 0, lava: 0, falling: 0, unknown: 0, undercut: 0 }
   const h0 = left(at, goal, level), want = Math.max(0, h0 - ahead)
+  // An exact landing must retain its floor even before it is visited.
+  const underLanding = c => c.x === goal.x && c.y === level - 1 && c.z === goal.z
   const start = { p: { x: at.x, y: at.y, z: at.z }, k: id(at.x, at.y, at.z), g: 0, h: h0, from: null, closed: false }
   const nodes = new Map([[start.k, start]])
   const open = heap()
@@ -136,7 +150,7 @@ function findPath (getBlock, at, goal, { level, dug = null, blocked = null, allo
       const check = checkStep(get, node.p, n)
       if (!check.ok) { why[check.why] = (why[check.why] ?? 0) + 1; continue }
       if (allowStep && !allowStep(get, node.p, n, check.open)) continue
-      if (check.open.some(c => !isAir(get(c.x, c.y, c.z)) && standsOn(c, node, dug))) { why.undercut = (why.undercut ?? 0) + 1; continue }
+      if (floorOpened(n, node) || check.open.some(c => !isAir(get(c.x, c.y, c.z)) && ((!want && underLanding(c)) || standsOn(c, node, dug)))) { why.undercut = (why.undercut ?? 0) + 1; continue }
       // Rock to dig, and cells that stand open without the Bot having dug them (a cave, the ground's surface): there
       // it is seen and shot at, so a trench along a cave's floor is no tunnel either.
       let digs = 0, bare = 0
