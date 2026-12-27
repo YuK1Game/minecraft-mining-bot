@@ -23,6 +23,7 @@ const { walkableCells } = require('../player-drops')
 const { clearLine } = require('../house/house-steps')
 const { cell, center, live } = require('../dragon-nether-portal')
 const { checkStep, isAir } = require('./tunnel-cells')
+const shelter = require('./pearl-shelter')
 
 const DEPTH = 2
 const SEARCH_M = 10
@@ -173,19 +174,22 @@ async function look (ctx, at) {
 // → a pending result while the hole is the hunt's step, null when there is no place for one (the hunt in the open).
 async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   const state = ctx.shared ? ctx.shared.netherPearlPost ??= {} : {}
+  const covered = shelter.required(ctx)
   const feet = ctx.getFeet(), getBlock = ctx.getBlock
   const walk = p => live(ctx) && ctx.hands.walk(center(p))
   const mobs = endermen(ctx, feet).filter(a => far(a.position, feet) <= RANGE)
   const mob = mobs[0] ?? null
   const off = mob ? far(mob.position, feet) : Infinity
-  state.inside = Boolean(n.pearlPost?.ready && same(at, n.pearlPost.cells.at(-1)))
-  if (mob && off <= REACH) {
+  state.inside = Boolean(n.pearlPost?.ready && (same(at, n.pearlPost.cells.at(-1)) || covered && same(at, n.pearlPost.cells[0])))
+  if (mob && off <= REACH && (!covered || (state.inside && shelter.enclosed(getBlock, n.pearlPost) &&
+      (!state.focus || state.focus.until <= now || state.focus.id === mob.runtimeId)))) {
     // The swing is refused while the fight itself holds the sword, or at ten health and under: counted, with the reason.
     // An enderman struck jumps away after a hit or two (live 10:41:14, 10:42:46, 10:43:31 JST: the same one, four
     // hits in three visits), so while it stays in reach it is struck again at once, BURST times a step.
     const hurt = state.hurt ??= {}
     // In reach: the place gives, whoever swings (the fight's own swings are not counted here).
     hunt.contactAt = now
+    if (covered) state.focus = { id: mob.runtimeId, until: now + ANGRY_MS }
     // A mob struck is immune for half a second (the game's hurt time): a blow inside it does nothing and wears the
     // sword. Live 2026-12-10 11:53:36-37 JST seven strikes 106-144 ms apart, the enderman gone after them.
     let last = -Infinity
@@ -226,7 +230,7 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // teleported between the swings, and the Bot died 25 s after it arrived.
   const armour = ctx.runtime.armor?.()
   const bare = armour?.known === true && !(armour.worn ?? []).some(p => /_(?:helmet|chestplate|leggings|boots)$/.test(p?.name ?? '') && !/golden_/.test(p?.name ?? ''))
-  const early = !bare && !(Number(ctx.runtime.raw?.()?.health) < EARLY_HEALTH)
+  const early = !covered && !bare && !(Number(ctx.runtime.raw?.()?.health) < EARLY_HEALTH)
   if (!n.pearlPost?.ready && early) {
     const first = order.find(m => comes(m) && sees(at, m)) ?? null
     if (first && await looked(headOf(first))) {
@@ -264,9 +268,11 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     // A hole made before, standing and seeing out, is used again from its mouth (`nether.pearlHoles`).
     const skipped = new Set(state.skip ?? [])
     const holes = (Array.isArray(n.pearlHoles) ? n.pearlHoles : []).filter(h => h?.mouth && Array.isArray(h.cells) && !skipped.has(h.key))
-    const usable = h => stands(getBlock, h) && openRays(getBlock, h.mouth) >= VIEW_RAYS
+    const usable = h => stands(getBlock, h) && (!covered || shelter.enclosed(getBlock, h)) && openRays(getBlock, h.mouth) >= VIEW_RAYS
     const kept = holes.find(h => far(center(h.mouth), feet) <= 2.5 && usable(h))
-    const found = kept ? null : site(getBlock, feet, { skip: state.skip ?? [] })
+    const found = kept ? null : site(getBlock, feet, { skip: state.skip ?? [] }) ??
+      (covered && !require('./hunt-level').ghastNear(ctx, feet) && !require('./hunt-level').herdNear(ctx, feet)
+        ? shelter.plan(ctx, n, mobs, state.skip ?? [], openRays) : null)
     if (kept) {
       post = n.pearlPost = { mouth: kept.mouth, cells: kept.cells, key: kept.key, ready: true }
       ctx.log?.(`プレイヤーモード: 前に掘った横穴（奥 ${text(kept.cells.at(-1))}）をもう一度使って、エンダーマンを待ちます`)
@@ -318,24 +324,28 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
         return pending(`横穴を掘れる、開けた所（${text(ground)}）へ移ります`)
       }
       state.restUntil = now + REST_MS
-      ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴を掘れる壁が ${SEARCH_M}m 以内にないため、開けた所で誘います（足 ${text(at)}）`)
+      ctx.log?.(covered ? 'プレイヤーモード: 安全な横穴をまだ作れないため、森の床と周囲の壁を調べます' : `プレイヤーモード: エンダーマンを待つ横穴を掘れる壁が ${SEARCH_M}m 以内にないため、開けた所で誘います（足 ${text(at)}）`)
       return null
     }
-    if (!kept) post = n.pearlPost = { mouth: found.mouth, cells: found.cells, key: found.key, ready: false }
-    ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴を掘ります（入口 ${text(post.mouth)}・奥 ${text(post.cells.at(-1))}・高さ 2・奥行き ${DEPTH}）`)
+    if (!kept) post = n.pearlPost = found.build ? found : { mouth: found.mouth, cells: found.cells, key: found.key, ready: false }
+    if (!kept) ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴を${post.build ? '囲って作ります' : '掘ります'}（入口 ${text(post.mouth)}・奥 ${text(post.cells.at(-1))}・高さ 2・奥行き ${DEPTH}）`)
   }
   // A ready hole in use is kept among the holes too (one made before the list was kept is added here).
   if (post.ready && !(n.pearlHoles ?? []).some(h => h.key === post.key)) n.pearlHoles = [...(Array.isArray(n.pearlHoles) ? n.pearlHoles : []), { mouth: post.mouth, cells: post.cells, key: post.key }].slice(-HOLES)
   const end = post.cells.at(-1)
-  const failed = why => {
+  const failed = (why, abandon = false) => {
     post.tries = (post.tries ?? 0) + 1
-    if (post.tries < TRIES) return pending('エンダーマンを待つ横穴の作業をやり直します')
+    if (!abandon && post.tries < TRIES) return pending('エンダーマンを待つ横穴の作業をやり直します')
     state.skip = [...(state.skip ?? []), post.key].slice(-20)
     delete n.pearlPost
-    ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（入口 ${text(post.mouth)}）を ${TRIES} 回作れなかったため、別の壁を探します（${why}）`)
+    ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（入口 ${text(post.mouth)}）を${abandon ? '離れて' : ' ' + TRIES + ' 回作れなかったため'}、別の壁を探します（${why}）`)
     return pending('エンダーマンを待つ横穴の場所を選び直します')
   }
   if (!post.ready) {
+    if (post.build) {
+      const part = await shelter.build(ctx, n, post, at, { walk, failed, pending })
+      if (part) return part
+    }
     for (let i = 0; i < post.cells.length; i++) {
       const c = post.cells[i]
       for (const p of [{ ...c, y: c.y + 1 }, c]) {
@@ -347,6 +357,7 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
         return pending('エンダーマンを待つ横穴を掘ります')
       }
     }
+    if (covered && !shelter.enclosed(getBlock, post)) return failed('壁と屋根の受信を待ちます')
     post.ready = true
     delete post.tries
     n.pearlHoles = [...(Array.isArray(n.pearlHoles) ? n.pearlHoles : []).filter(h => h.key !== post.key), { mouth: post.mouth, cells: post.cells, key: post.key }].slice(-HOLES)
@@ -380,6 +391,10 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // A mouth laid shut for a heal (hole-heal.js) is opened again first.
   const opening = post.sealed ? await require('./hole-heal').unseal(ctx, post, { shot: shooter(), now }) : null
   if (opening) return pending(opening)
+  if (covered) {
+    state.inside = post.cells.some(c => same(c, at))
+    return shelter.watch(ctx, post, state, at, { now, hunt, order, comes, sees, headOf, looked, walk, goIn, pending, shot: shooter(), failed })
+  }
   const watch = async (out, into) => {
     const health = ctx.runtime.raw?.()?.health
     if (Number.isFinite(health) && health <= LOW_HEALTH || shooter()) return goIn(into)

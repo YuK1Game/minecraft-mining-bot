@@ -1,0 +1,163 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { stepPearlHunt, HUNT_V } = require('../src/modes/nether/warped-forest')
+const { PLAN_V } = require('../src/modes/nether/fortress-tunnel')
+const { key } = require('../src/modes/nether/tunnel-cells')
+
+const rock = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
+const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+const mob = (id, x, z) => ({ runtimeId: id, entityType: 'minecraft:enderman', alive: true, dimension: 'nether', kind: 'mob', position: { x, y: 45, z } })
+function hunt ({ wall = false, acknowledge = true, blocks = 40 } = {}) {
+  const actors = [mob('a', 10.5, 0.5), mob('b', 12.5, 0.5)]
+  const site = { x: 0, z: 0 }
+  const n = { gate: { x: 200, y: 60, z: 100 }, roundTrip: true, pearlGoal: 14, warped: site,
+    fortressTunnel: { v: PLAN_V, goal: site, done: true, dug: [] }, pearlHunt: { v: HUNT_V } }
+  const items = [['stone_sword', 1], ['stone_pickaxe', 1], ['cooked_beef', 20], ['netherrack', blocks]].map(([name, count], slot) =>
+    ({ slot, name: 'minecraft:' + name, count, durabilityKnown: true, durabilityRemaining: 100 }))
+  let feet = { x: 0.5, y: 45, z: 0.5 }, clock = 100000
+  const grid = new Map(), placed = [], mined = [], looked = [], struck = []
+  const getBlock = (x, y, z) => grid.get([x, y, z].join()) ?? (y < 45 || (wall && x <= -1) ? rock : air)
+  const ctx = { memory: { nether: n, stage: 'nether' }, shared: { expeditionStarterOnly: true },
+    getBlock, getFeet: () => feet, where: () => ({ ...feet, y: feet.y + 1.62 }), cancelled: () => false, pause: async () => {},
+    hands: { walk: async to => { feet = { ...to }; return true }, pick: async () => true,
+      mine: async p => { mined.push(p); grid.set(key(p), air); return true } },
+    operations: { interactions: { previewPlaceAgainst: () => ({ ready: true }),
+      placeAgainst: async ({ position: p, clicked, face }) => {
+        placed.push(p)
+        if (!acknowledge || !items[3].count) return false
+        assert.equal(getBlock(clicked.x, clicked.y, clicked.z), rock)
+        if (face === 1) assert.ok(feet.y + 1.62 > p.y, 'top of the clicked support must be visible')
+        assert.equal(getBlock(p.x, p.y, p.z), air)
+        assert.ok([[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => getBlock(p.x + x, p.y + y, p.z + z) === rock))
+        grid.set(key(p), rock); items[3].count--
+        return { confirmedBy: 'server_block_and_inventory' }
+      } } },
+    runtime: { host: () => ({ entities: { snapshot: () => actors, nearby: () => actors } }),
+      raw: () => ({ dimension: 'nether', health: 20, gameRules: { keepinventory: false } }),
+      inventory: () => ({ known: true, items }), armor: () => ({ known: true, worn: [{ name: 'minecraft:iron_chestplate' }, { name: 'minecraft:golden_boots' }] }),
+      dragonItems: { input: () => ({ stats: () => ({ target: null, running: true }), lookAt: p => looked.push({ feet: { ...feet }, p }) }) },
+      expeditionStrike: async m => { struck.push(m.runtimeId); return { hitsRequested: 1 } } } }
+  const step = async (ms = 400) => { clock += ms; return stepPearlHunt(ctx, n, { target: 14, now: () => clock }) }
+  return { ctx, n, actors, looked, struck, placed, mined, grid, items, step }
+}
+
+test('survival hunt on an open floor builds a covered post before the first lure and focuses on one enderman', async () => {
+  const h = hunt()
+  for (let i = 0; i < 25 && !h.looked.length; i++) await h.step()
+  assert.ok(h.n.pearlPost?.ready)
+  const { cells, mouth } = h.n.pearlPost
+  assert.equal(h.placed.length, 13)
+  assert.equal(h.items[3].count, 27)
+  for (const p of cells) {
+    assert.equal(h.ctx.getBlock(p.x, p.y, p.z), air)
+    assert.equal(h.ctx.getBlock(p.x, p.y + 1, p.z), air)
+    assert.equal(h.ctx.getBlock(p.x, p.y + 2, p.z), rock)
+  }
+  assert.equal(h.looked.length, 1)
+  assert.equal(h.looked[0].p.x, 10.5)
+  assert.ok(cells.some(p => p.x + 0.5 === h.looked[0].feet.x && p.z + 0.5 === h.looked[0].feet.z))
+  await h.step()
+  await h.step()
+  assert.equal(h.looked.length, 1, 'no second lure while the first is angry')
+  h.actors[0].position = { ...mouth, x: mouth.x + 0.5, z: mouth.z + 0.5 }
+  await h.step()
+  assert.ok(h.struck.length > 0 && h.struck.every(id => id === 'a'))
+  assert.equal(h.ctx.shared.netherPearlPost.inside, true)
+  assert.equal(h.n.pearlHunt.arrived.pearls, 0, 'even a requested hit is not loot')
+})
+
+test('a received natural wall is used before placing a roof and before looking at a visible enderman', async () => {
+  const h = hunt({ wall: true })
+  for (let i = 0; i < 12 && !h.looked.length; i++) await h.step()
+  assert.equal(h.mined.length, 4)
+  assert.equal(h.placed.length, 0)
+  assert.ok(h.n.pearlPost?.ready)
+  assert.equal(h.looked.length, 1)
+})
+
+test('missing material or a placement without a receipt never authorizes an open lure', async () => {
+  for (const setup of [{ blocks: 0 }, { acknowledge: false }]) {
+    const h = hunt(setup)
+    for (let i = 0; i < 7; i++) await h.step()
+    assert.ok(!h.n.pearlPost?.ready)
+    assert.equal(h.looked.length, 0)
+    assert.equal(h.struck.length, 0)
+  }
+})
+
+test('the next wall cannot be placed until the preceding debit arrives even when a block is already visible', async () => {
+  const h = hunt()
+  let calls = 0
+  h.ctx.operations.interactions.placeAgainst = async ({ position }) => {
+    h.grid.set(key(position), rock)
+    calls++
+    return { confirmedBy: 'server_block_and_inventory' }
+  }
+  await h.step()
+  await h.step()
+  assert.equal(calls, 1)
+  assert.equal(h.looked.length, 0)
+  h.items[3].count--
+  await h.step()
+  assert.equal(calls, 2)
+})
+
+test('all open-floor walls and roof cells pass real face, reach, sight and separate block and inventory checks', async () => {
+  const { createInteractions } = require('../src/actions/interactions')
+  const h = hunt(), block = h.items[3], slot = block.slot
+  block.stackId = 7
+  const extra = { has_nbt: 'false', can_place_on: [], can_destroy: [] }
+  const rawItem = i => i === slot
+    ? { network_id: 87, count: block.count, metadata: 0, has_stack_id: true, stack_id: 7, block_runtime_id: 21, extra }
+    : { network_id: 0, count: 0, metadata: 0, has_stack_id: false, block_runtime_id: 0, extra }
+  const crafting = { rawItem, snapshot: () => ({ authority: true, inventoryKnown: true, inventory: [block] }), applyPacket () {}, closeContainer () {} }
+  const world = { getBlock: (...args) => {
+    const b = h.ctx.getBlock(...args)
+    return { ...b, runtimeId: b === rock ? 21 : 0 }
+  } }
+  const getState = () => ({ phase: 'spawned', gameMode: 'survival', runtimeEntityId: '41', health: 20, dimension: 'nether',
+    selectedSlot: slot, position: h.ctx.where(), inventory: { known: true, items: [block] } })
+  let packets = 0, confirmed = 0
+  const input = { stats: () => ({ running: true, target: null }), lookAt () {}, start () {}, stop () {},
+    sendTransaction: (_, options) => { packets++; options?.onSent?.() } }
+  const local = createInteractions({ client: { queue () {} }, getState, world, crafting, getInput: () => input, timeoutMs: 400 })
+  const failures = []
+  h.ctx.operations.interactions = {
+    previewPlaceAgainst: options => {
+      const plan = local.previewQuarryPlace(options)
+      if (!plan.ready) failures.push(plan.errors)
+      return plan
+    },
+    placeAgainst: async options => {
+      const run = local.placeQuarryBlock(options)
+      h.grid.set(key(options.position), rock)
+      local.applyPacket('update_block', {})
+      assert.equal(local.snapshot().pendingOperation, 'place')
+      block.count--
+      local.applyPacket('inventory_slot', { window_id: 'inventory', slot, item: rawItem(slot) })
+      const result = await run
+      if (result.confirmedBy === 'server_block_and_inventory') confirmed++
+      return result
+    }
+  }
+  for (let i = 0; i < 25 && !h.n.pearlPost?.ready; i++) await h.step()
+  assert.equal(packets, 13, JSON.stringify(failures))
+  assert.equal(confirmed, packets)
+  assert.equal(block.count, 27)
+  assert.ok(h.n.pearlPost?.ready)
+})
+
+test('a damaged wall does not allow another lure, and a healthy post holds only the current target', async () => {
+  const h = hunt({ wall: true })
+  for (let i = 0; i < 12 && !h.looked.length; i++) await h.step()
+  assert.equal(h.looked.length, 1)
+  h.actors.shift()
+  await h.step(7500)
+  assert.equal(h.looked.length, 1)
+  const p = require('../src/modes/nether/pearl-shelter').walls(h.n.pearlPost)[0]
+  h.grid.set(key(p), { known: false })
+  await h.step(30000)
+  assert.equal(h.looked.length, 1)
+})

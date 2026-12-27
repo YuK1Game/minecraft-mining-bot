@@ -494,6 +494,7 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     }
     return pending(`${why}開けた所では誘わず、エンダーマンが近くに来るのを待ちます`)
   }
+  if (require('./pearl-shelter').required(ctx)) return pending('エンダーマンを安全に誘えるよう、森の床と横穴を作れる場所を探します')
   // In the open, as before. The swing is refused while the fight itself holds the sword, or at ten health and under.
   let lured = null
   try { lured = await lureEnderman({ ...ctx, cancelled: () => !live(ctx) }, { dimension: 'nether', signal: ctx.signal, working: pending, openField: true }) } catch (error) {
