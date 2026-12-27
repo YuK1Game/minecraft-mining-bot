@@ -137,23 +137,68 @@ function gravelAccess (ctx, { skip, rested }) {
   }
 }
 
+// After removing two soil blocks the gravel may be visible from above
+// without a place within one step to collect its drop. Cut the lip of
+// the two shallow steps first. Keep every floor and a way back up.
+function gravelSteps (ctx, p, dx, dz, mayCut, rested) {
+  const pos = (n, h) => ({ x: p.x + dx * n, y: p.y + h, z: p.z + dz * n })
+  const read = at => ctx.getBlock(at.x, at.y, at.z)
+  const clear = (n, h) => surfaceAir(read(pos(n, h)))
+  const safe = (n, h) => {
+    const at = pos(n, h), block = read(at)
+    return dryFloor(block) && usable(block) && mayCut(block, at)
+  }
+  const drySides = at => CARDINAL.every(([x, z]) => {
+    const b = ctx.getBlock(at.x + x, at.y, at.z + z)
+    return b?.known === true && !b.extra?.length && !/water|lava|powder_snow|fire/.test(b.name)
+  })
+  if (read(p)?.name !== 'minecraft:gravel' || !mayCut(read(p), p) || rested.resting(p) ||
+      !pickupFloor(ctx.getBlock, p, true) || !drySides(p) ||
+      ![1, 2, 3].every(h => clear(0, h)) || !safe(1, 0) || !safe(2, 1) || !safe(3, 2) ||
+      !clear(1, 3) || !clear(2, 3) || !clear(2, 4) || !clear(3, 3) || !clear(3, 4)) return null
+  const cuts = []
+  for (const [n, h] of [[2, 2], [1, 2], [1, 1]]) {
+    const at = pos(n, h), block = read(at)
+    if (surfaceAir(block)) continue
+    if (!soil(block) || !mayCut(block, at) || !drySides(at) || rested.resting(at)) return null
+    cuts.push(at)
+  }
+  return cuts[0] ?? null
+}
+
 async function uncoverStone (ctx, { findCells, rested, skip, floor = -Infinity, gravel = false }) {
   const { getBlock, getFeet, hands, cancelled } = ctx
   const start = getFeet()
   if (!start || cancelled() || typeof hands.canMine !== 'function' || typeof hands.mine !== 'function') return false
-  const { cover, adjacentStone } = surfaceCover(ctx, { rested, skip, floor, gravel })
+  const { cover, adjacentStone, mayCut } = surfaceCover(ctx, { rested, skip, floor, gravel })
   const underBody = (p, feet) => !feet || (feet.y > p.y &&
     Math.abs(feet.x - p.x - 0.5) < 0.8 && Math.abs(feet.z - p.z - 0.5) < 0.8)
-  for (const target of findCells(ctx, cover, 8, 3).slice(0, 3)) {
+  const targets = findCells(ctx, cover, 8, 3).slice(0, 3).map(target => ({
+    target, eligible: () => cover(getBlock(target.x, target.y, target.z), target)
+  }))
+  if (gravel && !targets.length) {
+    const exposed = findCells(ctx, b => b.name === 'minecraft:gravel', 8, 3)
+    for (const p of exposed.slice(0, 16)) for (const [dx, dz] of CARDINAL) {
+      const next = () => gravelSteps(ctx, p, dx, dz, mayCut, rested)
+      const target = next()
+      if (target) targets.push({ target, face: p, eligible: () => {
+        const live = next()
+        return live && live.x === target.x && live.y === target.y && live.z === target.z
+      } })
+    }
+    targets.sort((a, b) => distance(a.target, start) - distance(b.target, start))
+  }
+  for (const { target, eligible, face } of targets.slice(0, 3)) {
     if (cancelled()) return false
     const before = distance(target, getFeet())
-    const canMineCover = () => !underBody(target, getFeet()) && cover(getBlock(target.x, target.y, target.z), target) && hands.canMine(target)
+    const canMineCover = () => !underBody(target, getFeet()) && eligible() && hands.canMine(target)
     if (!canMineCover()) await walkStoneStand(ctx, target, canMineCover, [1, 0, 2])
     if (cancelled()) return false
     if (canMineCover() && await hands.mine(target)) {
       const after = getBlock(target.x, target.y, target.z)
       if (after?.known === true && !after.extra?.length && AIR.test(after.name)) {
-        for (const face of adjacentStone(target)) rested.reconsider(face)
+        if (face) rested.reconsider(face)
+        for (const adjacent of adjacentStone(target)) rested.reconsider(adjacent)
         rested.reconsider({ ...target, y: target.y - 1 })
         ctx.log?.(`プレイヤーモード: ${gravel ? '砂利' : '石'}を採るため、地表の土を除きました（${target.x}, ${target.y}, ${target.z}）`)
         return true

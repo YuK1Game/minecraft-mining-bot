@@ -81,7 +81,8 @@ function refitting (record) {
 const preparingEnd = record => record?.stage === 'stronghold' && record.nether?.finished === true &&
   record.nether.roundTrip && !record.nether.departure && !record.nether.returning &&
   !record.stronghold?.departed && !record.stronghold?.surface && !record.stronghold?.kitReady
-const walkLimit = record => firstScout(record) || refitting(record) || preparingEnd(record) ? 96 : NIGHT_WALK_M
+const LOCAL_KIT_M = 96, END_GATHER_M = 192
+const walkLimit = record => preparingEnd(record) ? END_GATHER_M : firstScout(record) || refitting(record) ? LOCAL_KIT_M : NIGHT_WALK_M
 
 // On the surface at home the first frame is still a construction job.
 // Leave the portal crossing and underground obsidian search untouched.
@@ -92,6 +93,10 @@ function homeNightStage (record, shared, feet) {
   // The actual stronghold trip and the labelled mine work keep their owners.
   if (preparingEnd(record) && shared?.expeditionStarterOnly && n.homeGate && feet) {
     const bed = bedFor(shared.playerHouse)
+    if (bed && Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) > LOCAL_KIT_M) {
+      const phase = dayPhase(overworldClock(shared, 'overworld'))
+      if (!phase.known || phase.shelter && !walkBegun(shared, phase, Date.now())) return false
+    }
     return !!bed && Math.abs(feet.y - bed.y) <= 12 &&
       Math.hypot(feet.x - n.homeGate.x - 0.5, feet.z - n.homeGate.z - 0.5) > 4 &&
       Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) <= walkLimit(record)
@@ -110,7 +115,10 @@ function leaveAt (feet, bed, limit = NIGHT_WALK_M) {
   const across = feet && bed ? Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) : Infinity
   if (!(across <= limit) || !Number.isFinite(feet.y)) return SHELTER_AT
   const ticks = LEAVE_MARGIN + LEAVE_PER_M * (across + 2 * Math.abs(feet.y - bed.y))
-  return Math.min(SHELTER_AT, Math.max(LEAVE_EARLIEST, Math.round(SLEEP_AT - ticks)))
+  // Allow twelve more ticks per metre beyond the local supply radius,
+  // while still well before dusk. The shorter errands keep their time.
+  const extra = limit === END_GATHER_M ? Math.max(0, Math.round((across - LOCAL_KIT_M) * 12)) : 0
+  return Math.min(SHELTER_AT, Math.max(LEAVE_EARLIEST - extra, Math.round(SLEEP_AT - ticks)))
 }
 // This night's walk home has begun (`dragonNight.homeWalk`, replaced as described above).
 const walkBegun = (shared, phase, now) => { const walk = shared?.dragonNight?.homeWalk; return !!walk && phase.dayTime >= walk.dayTime && now - walk.at <= NIGHT_GAP_MS }
@@ -169,7 +177,8 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   const state = ctx.shared.dragonNight ??= {}
   const { dayTime } = dayPhase(clock()), walk = state.homeWalk
   if (!walk || dayTime < walk.dayTime || now() - walk.at > NIGHT_GAP_MS) state.homeWalk = { at: now(), dayTime }
-  const walkEnds = state.homeWalk.at + HOME_WALK_MS, feet = ctx.getFeet?.()
+  const allowance = preparingEnd(ctx.memory) ? Math.max(0, LEAVE_EARLIEST - state.homeWalk.dayTime) * 50 : 0
+  const walkEnds = state.homeWalk.at + HOME_WALK_MS + allowance, feet = ctx.getFeet?.()
   const away = feet ? Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) : null
   let late = false
   if (rest && away !== null && (away > walkLimit(ctx.memory) || now() >= walkEnds && !inHouse(house.origin, feet))) {

@@ -86,6 +86,46 @@ test('a fresh group of loose supplies can replace a blind trip once, without tre
   assert.equal(bag.items.length, 0)
 })
 
+test('two soil layers above gravel need a supported way down and back after the cap is cleared', async () => {
+  const { createDigWorld } = require('./helpers/dig-world')
+  const w = createDigWorld({ x0: 0, z0: 0, feet: { x: 0.5, y: 64, z: 0.5 }, rows: {}, legend: {} }, {
+    outside: (x, y, z) => x === 3 && y === 61 && z === 0 ? 'gravel' : y === 63 ? 'grass_block' : y < 63 ? 'dirt' : 'air'
+  })
+  for (let i = 0; i < 9 && !w.minedNames.includes('gravel'); i++) await collect(w.ctx, 'flint', { localOnly: true })
+  assert.ok(w.minedNames.includes('gravel'), JSON.stringify(w.minedNames))
+  assert.ok(w.minedNames.length <= 6)
+  assert.ok(w.minedNames.every(n => ['dirt', 'grass_block', 'gravel'].includes(n)))
+  assert.equal(w.count('flint'), 0)
+  assert.equal(w.count('gravel'), 0, 'no grant by the peer')
+  assert.equal(w.getBlock(0, 63, 0).name, 'minecraft:grass_block')
+  assert.equal(await w.ctx.hands.walk({ x: 0.5, y: 64, z: 0.5 }), true)
+  assert.deepEqual(w.trips, [])
+})
+
+test('the dry steps never dig beside water, into a reserved column or through a missing return floor', async () => {
+  const { uncoverStone } = require('../src/modes/dragon-stone-cover')
+  const { findCells } = require('../src/modes/dragon-supply-gather')
+  const rested = { resting: () => false, miss: () => {}, reconsider: () => {} }
+  for (const problem of ['water', 'unsupported', 'protected', 'unknown', 'shaft']) {
+    const digs = []
+    const ctx = { getFeet: () => ({ x: 0.5, y: 64, z: 0.5 }), cancelled: () => false,
+      hands: { canMine: () => true, mine: async p => { digs.push(p); return false } },
+      getBlock: (x, y, z) => {
+        if (x === 2 && y === 62 && z === 0 && problem === 'unknown') return { known: false }
+        let name = y < 64 ? 'dirt' : 'air'
+        if (x === 3 && z === 0) name = y === 61 ? 'gravel' : y > 61 ? 'air' : name
+        if (y === 63 && (x >= 4 || z !== 0)) name = 'stone'
+        if (x === 2 && z === 1 && y === 62 && problem === 'water') name = 'water'
+        if (x === 1 && z === 0 && y === 62 && problem === 'unsupported') name = 'air'
+        return { known: true, name: 'minecraft:' + name, extra: [], boundingBox: ['air', 'water'].includes(name) ? 'empty' : 'block',
+          protected: problem === 'protected' && x === 1 && z === 0 }
+      } }
+    if (problem === 'shaft') ctx.memory = { early: { mine: { branch: { plan: { shaft: { columns: [{ x: 1, z: 0 }] } } } } } }
+    await uncoverStone(ctx, { findCells, rested, skip: () => false, gravel: true })
+    assert.deepEqual(digs, [], problem)
+  }
+})
+
 test('a shallow deposit becomes accessible by clearing only its known soil cover', async () => {
   const { createDigWorld } = require('./helpers/dig-world')
   const items = [{ slot: 0, name: 'minecraft:iron_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 200 }]

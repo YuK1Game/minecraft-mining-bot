@@ -715,6 +715,26 @@ test('the final kit supply walk still returns to bed at dusk, without taking ove
   assert.equal(nightTakes(args), false)
 })
 
+test('a distant End provisions trip starts its return during daylight and never starts a new long walk at night', () => {
+  const { nightTakes } = require('../src/modes/dragon-night')
+  const f = scene({ home: false, rest: lid(), time: 9600 }), bed = bedOf(origin)
+  const shared = f.ctx.shared
+  shared.expeditionStarterOnly = true
+  shared.worldClocks = { overworld: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 9600 } }
+  const feet = { x: bed.x - 150, y: bed.y - 6, z: bed.z }
+  const record = { stage: 'stronghold', early: {}, stronghold: {}, nether: { finished: true, roundTrip: true, homeGate: { ...bed, x: bed.x + 11 } } }
+  const args = { record, shared, runtime: { raw: () => ({ dimension: 'overworld' }) }, feet }
+  assert.equal(nightTakes(args), true)
+  assert.equal(nightTakes({ ...args, feet: { ...feet, y: bed.y - 20 } }), false)
+  record.stronghold.departed = true
+  assert.equal(nightTakes(args), false)
+  record.stronghold.departed = false
+  shared.worldClocks.overworld.time = 14000
+  assert.equal(nightTakes(args), false)
+  shared.dragonNight = { homeWalk: { at: Date.now(), dayTime: 9600 } }
+  assert.equal(nightTakes(args), true)
+})
+
 test('a first scout on the way back from hunting goes to the bed before dusk, even just outside 64 m', async () => {
   const { nightTakes, nightYield } = require('../src/modes/dragon-night')
   const rest = lid(), f = scene({ home: false, rest, time: 10993 }), bed = bedOf(origin)
