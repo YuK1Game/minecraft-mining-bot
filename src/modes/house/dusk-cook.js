@@ -5,6 +5,14 @@ const { inside } = require('./house-exit')
 const { dayPhase } = require('../../travel/night-stop')
 const { PROVISIONS, MEAT } = require('../dragon-early-food')
 
+function idleOven (ctx, p) {
+  const prior = ctx.memory?.early?.furnaceWork?.ovens?.find(o =>
+    o.at?.x === p.x && o.at?.y === p.y && o.at?.z === p.z)
+  if (prior?.intent || prior?.minimum?.count > 0 || prior?.observed?.slots?.[0]?.count > 0 || prior?.observed?.slots?.[2]?.count > 0) return false
+  const b = ctx.getBlock(p.x, p.y, p.z)
+  return b?.known === true && b.name === 'minecraft:furnace'
+}
+
 // Already inside before the bed is available. Only use a free home
 // furnace and carried fuel; no hunting, repairs or supply errands here.
 async function duskCook (ctx, { clock, sleepAt, approach, walk }) {
@@ -33,13 +41,7 @@ async function duskCook (ctx, { clock, sleepAt, approach, walk }) {
   const meat = items.filter(i => MEAT.test(i.name) && i.count > 0).sort((a, b) => b.count - a.count)[0]
   const fuel = items.find(i => /^minecraft:(?:coal|charcoal)$/.test(i.name) && i.count > 0)
   if (!meat || !fuel) return null
-  const idle = p => {
-    const prior = ctx.memory?.early?.furnaceWork?.ovens?.find(o =>
-      o.at?.x === p.x && o.at?.y === p.y && o.at?.z === p.z)
-    if (prior?.intent || prior?.minimum?.count > 0 || prior?.observed?.slots?.[0]?.count > 0 || prior?.observed?.slots?.[2]?.count > 0) return false
-    const b = ctx.getBlock(p.x, p.y, p.z)
-    return b?.known === true && b.name === 'minecraft:furnace'
-  }
+  const idle = p => idleOven(ctx, p)
   const at = homeFurnaces(ctx).find(idle)
   if (!at) return null
   walk.cookTried = true
@@ -58,4 +60,4 @@ async function duskCook (ctx, { clock, sleepAt, approach, walk }) {
   return gained > 0 ? { phase: 'working', reason: `寝る前に焼いた肉を${gained}個、持ち物に受け取りました。` } : null
 }
 
-module.exports = { duskCook }
+module.exports = { duskCook, idleOven }

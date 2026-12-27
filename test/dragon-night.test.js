@@ -308,6 +308,51 @@ function blockedWorkshop () {
   return Object.assign(f, { actions, n, items })
 }
 
+test('a blocked bed in an iron refit gives an idle furnace the last torch job, then retries sleep', async () => {
+  const f = blockedWorkshop(), { ctx, items } = f
+  ctx.memory.recovery = { rearm: true }
+  ctx.memory.early.mine = { branch: { request: { resource: 'raw_iron', requester: 'nether' } } }
+  items.splice(0, items.length, { name: 'minecraft:oak_log', count: 1 }, { name: 'minecraft:oak_planks', count: 2 },
+    { name: 'minecraft:stick', count: 11 }, { name: 'minecraft:torch', count: 1 }, { name: 'minecraft:crafting_table', count: 1 })
+  const oven = require('../src/modes/house/house-furnace-work').homeFurnaces(ctx)[0]
+  const get = ctx.getBlock
+  ctx.getBlock = (x, y, z) => x === oven.x && y === oven.y && z === oven.z ? { known: true, name: 'minecraft:furnace' } : get(x, y, z)
+  ctx.minePorts.house.smelt = async (at, input, amount, fuel, n, output) => {
+    assert.deepEqual([at, input, amount, fuel, n, output], [oven, 'minecraft:oak_log', 1, 'minecraft:oak_planks', 1, 'minecraft:charcoal'])
+    items[0].count--; items[1].count--; items.push({ name: output, count: amount })
+    return amount
+  }
+  ctx.minePorts.house.craft = async (name, times, table) => {
+    assert.deepEqual([name, times, table], ['minecraft:torch', 1, null])
+    items[2].count--; items[3].count += 4; items.at(-1).count--
+    return true
+  }
+  await f.step()
+  assert.equal(f.used, 1)
+  assert.match((await f.step()).reason, /木炭を1個/)
+  assert.match((await f.step()).reason, /松明を4本/)
+  assert.equal(items[3].count, 5)
+  f.tick(TRY_MS)
+  await f.step()
+  assert.equal(f.used, 2)
+})
+
+test('indoor relighting during recovery never counts an unconfirmed recipe or diverts a same-world loot run', async () => {
+  const f = blockedWorkshop()
+  f.ctx.memory.recovery = { rearm: true }
+  f.ctx.memory.early.mine = { branch: { request: { resource: 'raw_iron', requester: 'nether' } } }
+  f.items.push({ name: 'minecraft:charcoal', count: 1 })
+  let crafts = 0
+  f.ctx.minePorts.house.craft = async () => { crafts++; return true }
+  await f.step()
+  f.ctx.memory.lootRecovery = { dimension: 'overworld' }
+  assert.equal((await f.step()).phase, 'waiting')
+  assert.equal(crafts, 0)
+  f.ctx.memory.lootRecovery = { dimension: 'nether' }
+  assert.equal((await f.step()).phase, 'waiting')
+  assert.equal(crafts, 1)
+})
+
 test('only after a server refusal, secure powder and make the tunnel picks without giving up the next bed attempt', async () => {
   const f = blockedWorkshop()
   await f.step()
