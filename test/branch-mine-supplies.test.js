@@ -272,6 +272,27 @@ test('three quarters of a cobblestone refill go into the mine; less keeps gather
 // Live 2026-12-25 12:34-12:44 and 12:54-13:04 JST (Y24, the first nights with the wall table, mine-table.js): the Bot had
 // gone down with no table and no wood (the torch refill burnt the last logs to charcoal at 12:24), so the corridor's
 // slabs, then a stone pickaxe (「planks 0/2 ← log 0/1」), waited for the morning in the mine.
+test('a long Nether refit takes handles and torch wood before checking underground stock, without going back up for it', async () => {
+  const f = fixture([], { ladder: 64, torch: 7, raw_iron: 4 })
+  f.ctx.shared = { expeditionStarterOnly: true }
+  f.ctx.memory.stage = 'nether'
+  f.ctx.memory.nether = { roundTrip: true }
+  f.branch.request = { resource: 'raw_iron', requester: 'nether', targetHeld: 24, layer: 'upper' }
+  f.branch.shaft = { depth: f.plan.layers[0].y, landings: { upper: true } }
+  f.branch.lobbyReady = { upper: true }
+  const check = () => f.supplies.refitKit(f.branch)
+  assert.equal((await check()).code, 'MINE_SUPPLIES_IN_PROGRESS')
+  assert.deepEqual(f.calls, [['acquire', 'log', 3]])
+  assert.equal(f.ctx.mineSupplyWork, undefined)
+  f.inv.items.push({ name: 'minecraft:oak_log', count: 3, slot: f.inv.items.length })
+  assert.equal(await check(), null)
+  f.inv.items.pop()
+  f.ctx.runtime = { raw: () => ({ profile: 'p', realm: { id: 'r' }, dimension: 'overworld' }) }
+  f.ctx.getFeet = () => ({ ...f.plan.shaft.ladder, y: f.plan.layers[0].y + 3 })
+  assert.equal(await check(), null)
+  assert.equal(f.calls.length, 1)
+})
+
 test('a long iron order budgets the next torch refill separately from stone pick handles, on the way down only', async () => {
   const f = fixture([], { ladder: 64, oak_log: 1, stick: 9, torch: 8, raw_iron: 3 })
   f.ctx.shared = { expeditionStarterOnly: true }

@@ -61,7 +61,7 @@ function createMinePorts (ctx) {
   }
   return { mine: actions.mine, place: actions.place, walk: actions.walk, confirmPosition: actions.confirmPosition, ladderMove: actions.ladderMove, observe: actions.observe,
     reconcilePlacement: actions.reconcilePlacement,
-    recoverFinishStand, approachLadderSupport, approachVeinFill,
+    recoverFinishStand, approachLadderSupport, approachVeinFill, refitKit: supplies.refitKit,
     ensureSupplies: async (plan, options = {}) => {
       const ready = await tools(options)
       return ready.serverConfirmed === true ? supplies.ensure(plan, options) : ready

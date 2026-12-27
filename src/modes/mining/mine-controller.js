@@ -442,6 +442,8 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   // A shaft that needs ladders to be whole again (a rung lost) is not read through: the supplies below make the ladders
   // and the shaft work places them (live 2026-11-29 14:04-14:07 JST, 「保管した鉱石を…確認します」 at the top, no ladder).
   const needsLadders=out=>out?.code==='MINE_LADDER_SUPPLY'
+  const wood=await ctx.minePorts.refitKit?.(branch)
+  if(wood)return outcome(wood,'地下でツルハシと松明を作るための木材を揃えます。')
   // The ore asked for may lie in another layer's finished room: two diamonds banked in the upper room while the lower
   // request read only the lower one and dug on for them (live 2026-12-06 09:37-09:54 JST, (15358,16,11503) diamond ×2).
   // Only a room above, passed on the way down the shaft; once for each request and confirmed deposit (mine-stock.js).

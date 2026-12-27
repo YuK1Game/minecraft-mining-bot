@@ -295,6 +295,24 @@ function createMineSupplies (ctx, actions, storage) {
     if (missing && actions.inventory() && (!need || need.input > 0 && !log || need.fuel && !plank)) return gather()
     return wait('MINE_CHARCOAL_UNCONFIRMED', actions.house.why())
   }
+  async function carryKit () {
+    const kit = mineTable.kit()
+    if (!kit) return null
+    try { return await acquire(kit.name, kit.amount) } finally { mineTable.kitAsked() }
+  }
+  // Reading the supply chest can itself take the Bot all the way down
+  // the shaft, past the last opportunity to collect wood for a long refit.
+  async function refitKit (branch) {
+    const req = branch?.request
+    if (!ctx.shared?.expeditionStarterOnly || ctx.memory.stage !== 'nether' || !ctx.memory.nether?.roundTrip ||
+        req?.requester !== 'nether' || req.resource !== 'raw_iron' || req.targetHeld - have('raw_iron') < 8 ||
+        !branch.lobbyReady?.[req.layer] || !branch.shaft?.landings?.[req.layer] ||
+        branch.pendingAction || branch.segmentTask || branch.vein || ctx.mineSupplyWork || stopped() ||
+        !ctx.supplies?.acquire || insideMine(ctx, branch)) return null
+    const prior = ctx.mineSupplyWork
+    ctx.mineSupplyWork = true
+    try { return await carryKit() } finally { ctx.mineSupplyWork = prior }
+  }
   async function ensure (plan, { layer = 'upper', request = null, shaftOnly = false, singleLayer = false } = {}) {
     if (stopped()) return interrupted('MINE_INTERRUPTED')
     if (!actions.inventory()) return blocked('MINE_INVENTORY_UNKNOWN', { kind: 'inventory_update' })
@@ -409,8 +427,8 @@ function createMineSupplies (ctx, actions, storage) {
     const missing = Object.entries(needs).find(([name, amount]) => have(name) < amount)
     if (!missing) {
       // Last, and on the way down only: the wall table's own table and wood (mine-table.js `kit`), for a few minutes.
-      const kit = insideMine(ctx, branch) ? null : mineTable.kit()
-      if (kit) { try { return await acquire(kit.name, kit.amount) } finally { mineTable.kitAsked() } }
+      const kit = insideMine(ctx, branch) ? null : await carryKit()
+      if (kit) return kit
       delete branch.refillCobblestone
       // Being able to continue with fewer torches or blocks does not
       // refill the supply room. Keep its read for the same outstanding
@@ -468,7 +486,7 @@ function createMineSupplies (ctx, actions, storage) {
     }
     return wait('MINE_SUPPLIES_MISSING')
   }
-  return { ensure }
+  return { ensure, refitKit }
 }
 
 module.exports = { createMineSupplies }
