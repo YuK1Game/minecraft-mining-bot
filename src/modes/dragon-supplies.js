@@ -484,6 +484,15 @@ function createDragonSupplies (ctx) {
       const gained = await require('./supply-drops').pickUpSupply(ctx, name)
       if (cancelled() || !getInventory() || runtime.combatOwns?.()) return pending('矢の材料と持ち物を再確認します。')
       if (gained) return held(name) >= target ? done(name + ' を持ち物で確認しました。') : pending(name + ' を拾いました（' + held(name) + '/' + target + '）。')
+      // The next missing part may already be flint when the last bird's
+      // feathers arrive. Pick them up before departing for the gravel.
+      if (name === 'arrow' && ctx.memory?.stage === 'stronghold' && ctx.shared.expeditionStarterOnly &&
+          !ctx.memory.stronghold?.departed && !ctx.shared.mineFetch && !ctx.memory.recovery && !ctx.memory.lootRecovery &&
+          held('feather') < Math.ceil((target - held(name)) / 4) && !insideMine(ctx, branch)) {
+        const feathers = await require('./supply-drops').pickUpSupply(ctx, 'feather')
+        if (cancelled() || !getInventory() || runtime.combatOwns?.()) return pending('矢の材料と持ち物を再確認します。')
+        if (feathers) return pending('矢の材料の羽根を拾いました（所持' + held('feather') + '枚）。')
+      }
     }
     // What a recorded chest holds is taken before it is made (owner 2026-12-02, dragon-stored-items.js).
     const inMineNow = mining.enabled(ctx) && insideMine(ctx, branch)

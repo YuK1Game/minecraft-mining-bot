@@ -57,6 +57,26 @@ test('during the End refit a nearby flock is used before walking off to find gra
   assert.equal(f.items.find(i => i.name === 'minecraft:arrow').count, 37)
 })
 
+test('an arrow order with a feather already held still collects a second drop before leaving for flint', async () => {
+  const { ctx, items } = materials({ arrow: 37, feather: 1, stick: 3 })
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.shared.expeditionStarterOnly = true
+  ctx.runtime.hostiles = () => []
+  const drop = { kind: 'item', name: 'minecraft:feather', dimension: 'overworld', positionKnown: true,
+    position: { x: 0.5, y: 65.12, z: 3.5 }, alive: true, count: 2 }
+  ctx.operations.perception.entities = () => [drop]
+  ctx.hands.walk = async p => {
+    assert.equal(p.z, 3.5)
+    items[1].count += 2
+    return true
+  }
+  const out = await createDragonSupplies(ctx).acquire('arrow', 128)
+  assert.equal(out.done, false)
+  assert.equal(items[0].count, 37)
+  assert.equal(items[1].count, 3)
+})
+
 test('a local feather hunt yields to a held recipe, inventory uncertainty, dusk and repeated misses', () => {
   const { nearbyChicken } = require('../src/modes/stronghold/arrow-feathers')
   const f = materials({ diamond_sword: 1, arrow: 25, flint: 0, feather: 3, stick: 4 })
