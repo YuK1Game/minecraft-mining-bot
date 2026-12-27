@@ -4,14 +4,7 @@ const { homeFurnaces } = require('./house-furnace-work')
 const { inside } = require('./house-exit')
 const { dayPhase } = require('../../travel/night-stop')
 const { PROVISIONS, MEAT } = require('../dragon-early-food')
-
-function idleOven (ctx, p) {
-  const prior = ctx.memory?.early?.furnaceWork?.ovens?.find(o =>
-    o.at?.x === p.x && o.at?.y === p.y && o.at?.z === p.z)
-  if (prior?.intent || prior?.minimum?.count > 0 || prior?.observed?.slots?.[0]?.count > 0 || prior?.observed?.slots?.[2]?.count > 0) return false
-  const b = ctx.getBlock(p.x, p.y, p.z)
-  return b?.known === true && b.name === 'minecraft:furnace'
-}
+const { idleOven, queuedOven } = require('./idle-oven')
 
 // Already inside before the bed is available. Only use a free home
 // furnace and carried fuel; no hunting, repairs or supply errands here.
@@ -40,24 +33,25 @@ async function duskCook (ctx, { clock, sleepAt, approach, walk }) {
   if (!items || items.reduce((n, i) => n + (PROVISIONS.test(i.name) ? i.count : 0), 0) >= minimum) return null
   const meat = items.filter(i => MEAT.test(i.name) && i.count > 0).sort((a, b) => b.count - a.count)[0]
   const fuel = items.find(i => /^minecraft:(?:coal|charcoal)$/.test(i.name) && i.count > 0)
-  if (!meat || !fuel) return null
-  const idle = p => idleOven(ctx, p)
-  const at = homeFurnaces(ctx).find(idle)
+  if (!meat) return null
+  const queued = fuel ? null : queuedOven(ctx)
+  const at = fuel ? homeFurnaces(ctx).find(p => idleOven(ctx, p)) : queued?.at
   if (!at) return null
   walk.cookTried = true
   ctx.activity?.('眠れる時刻までに、手持ちの肉を本拠点のかまどで焼きます。')
-  if (!await approach(ctx, at, { open: true }) || !safe() || !idle(at)) return null
+  if (!await approach(ctx, at, { open: true }) || !safe() || !idleOven(ctx, at)) return null
   const count = (rows, name) => rows.reduce((n, i) => n + (i.name === name ? i.count : 0), 0)
   const before = bag()
-  if (!before || !count(before, fuel.name)) return null
+  if (!before || (fuel && !count(before, fuel.name))) return null
   const amount = Math.min(3, free(), count(before, meat.name))
   if (amount < 1) return null
   const output = meat.name.replace('minecraft:', 'minecraft:cooked_'), held = count(before, output)
-  const cooked = await house.smelt(at, meat.name, amount, fuel.name, 1, output)
+  queued?.mark()
+  const cooked = await house.smelt(at, meat.name, amount, fuel?.name ?? null, fuel ? 1 : 0, output, { queuedOnly: !fuel })
   const after = bag()
   if (!after || ctx.cancelled?.() || !(cooked > 0)) return null
   const gained = Math.min(amount, cooked, count(after, output) - held)
   return gained > 0 ? { phase: 'working', reason: `寝る前に焼いた肉を${gained}個、持ち物に受け取りました。` } : null
 }
 
-module.exports = { duskCook, idleOven }
+module.exports = { duskCook }

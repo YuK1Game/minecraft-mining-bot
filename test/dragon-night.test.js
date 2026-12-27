@@ -60,6 +60,17 @@ test('dusk at home uses the short wait for one confirmed batch, leaving the bed 
   assert.equal(f.used, 1)
 })
 
+test('an idle oven with a recorded charcoal charge can be checked for dusk cooking even with an empty fuel bag', async () => {
+  const f = kitchen()
+  f.items[1].count = 0
+  f.ctx.memory.early.furnaceWork = { ovens: [{ at: f.oven, observed: { slots: [{ count: 0 }, { name: 'minecraft:charcoal', count: 1 }, { count: 0 }] } }] }
+  assert.match((await f.step()).reason, /3個.*受け取り/)
+  assert.deepEqual(f.meals[0], [f.oven, 'minecraft:porkchop', 3, null, 0, 'minecraft:cooked_porkchop'])
+  f.time = 12600
+  await f.step()
+  assert.equal(f.used, 1)
+})
+
 test('a short dusk, uncertain bag, active furnace or unconfirmed meal never supplies food by assumption', async () => {
   for (const why of ['late', 'unknown', 'busy', 'unconfirmed', 'hostile']) {
     const f = kitchen(why === 'late' ? 12400 : 11600, false)

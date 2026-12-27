@@ -6,7 +6,7 @@ const { createHousePorts } = require('../src/modes/house/house-ports')
 
 // A furnace of three received slots (input, fuel, result) that refuses a
 // transfer the way the real one does, and cooks when it can.
-function bench ({ furnace, items, known = true, burnTicks = 0, receive = true, cancelAfterTake = false, uncertainAfterTake = false }) {
+function bench ({ furnace, items, known = true, burnTicks = 0, receive = true, cancelAfterTake = false, uncertainAfterTake = false, window = null }) {
   const calls = [], transfers = []
   let cancelled = false, uncertain = false
   const cooked = name => name === 'minecraft:oak_log' ? 'minecraft:charcoal'
@@ -33,7 +33,7 @@ function bench ({ furnace, items, known = true, burnTicks = 0, receive = true, c
     interactions: { openFurnace: async () => {} },
     crafting: { closeContainer () {} },
     furnace: {
-      snapshot: () => ({ contentsKnown: known, progress: { burnTicksRemaining: burnTicks }, slots: furnace.map((slot, index) => ({ slot: index, name: slot.count > 0 ? slot.name : null, count: slot.count })) }),
+      snapshot: () => ({ window, contentsKnown: known, progress: { burnTicksRemaining: burnTicks }, slots: furnace.map((slot, index) => ({ slot: index, known: slot.known !== false, name: slot.count > 0 ? slot.name : null, count: slot.count })) }),
       putInput: async (slot, count) => { calls.push('input'); put(0, slot, count) },
       putFuel: async (slot, count) => { calls.push('fuel'); put(1, slot, count) },
       waitOutput: async (name, count) => { cook(); if (furnace[2].name !== name || furnace[2].count < count) throw new Error('指定した精錬結果を実スロットで確認できませんでした。') },
@@ -87,6 +87,23 @@ test('an earlier furnace load does not send the pickaxe order out for the same t
       assert.equal(count(items, 'minecraft:iron_ingot'), 3)
       assert.equal(count(items, 'minecraft:raw_iron'), 0)
     }
+  }
+})
+
+test('a queued fuel cook rechecks the exact live furnace, its three slots and the actual food gain', async () => {
+  const at = { x: 0, y: 64, z: 0 }
+  for (const variant of ['valid', 'wrong window', 'unknown', 'occupied', 'empty', 'planks', 'missing food']) {
+    const window = { coordinates: variant === 'wrong window' ? { ...at, x: 1 } : at }
+    const furnace = [none(), { name: 'minecraft:charcoal', count: 1 }, none()]
+    if (variant === 'empty') furnace[1] = none()
+    if (variant === 'unknown') furnace[1].known = false
+    if (variant === 'occupied') furnace[2] = { name: 'minecraft:iron_ingot', count: 1 }
+    if (variant === 'planks') furnace[1].name = 'minecraft:oak_planks'
+    const items = [{ name: 'minecraft:beef', count: 3, slot: 0 }]
+    const { ports, calls } = bench({ furnace, items, window, receive: variant !== 'missing food' })
+    const made = await ports.smelt(at, 'minecraft:beef', 3, null, 0, 'minecraft:cooked_beef', { queuedOnly: true })
+    assert.equal(made, variant === 'valid' ? 3 : 0, variant)
+    assert.deepEqual(calls, ['valid', 'missing food'].includes(variant) ? ['input', 'take minecraft:cooked_beef'] : [], variant)
   }
 })
 

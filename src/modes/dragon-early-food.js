@@ -246,10 +246,15 @@ async function provisionFood (ctx, wanted = 32) {
     // Fuel for all the raw meat carried, not for the first stack only: one porkchop asked one log, the next stack the
     // next log, each a walk out and back (live 2026-11-29 04:03-04:23 JST: 「food 1/6 ← log 0/1」, 「food 2/6 ← log 0/2」).
     const lack = bread ? null : require('./cook-fuel').fuelWanted(items, Math.max(amount, Math.min(8, rawCount, wanted - count)), ctx)
-    if (lack && !inspectHere) { const got = await ctx.supplies.acquire(lack.name, lack.count); return pending(got.reason, got.result) }
     const fuel = bread ? null : require('./cook-fuel').cookFuel(items, amount)
-    const choice = { spent: at => !bread && ctx.goal?.spent?.(cookFailure(fuel?.name, at)) === true }
+    const queued = lack && !fuel && inHouse ? require('./house/idle-oven').queuedOven(ctx) : null
+    if (lack && !inspectHere && !queued) { const got = await ctx.supplies.acquire(lack.name, lack.count); return pending(got.reason, got.result) }
+    const choice = { prefer: queued?.at, spent: at => !bread && ctx.goal?.spent?.(cookFailure(fuel?.name, at)) === true }
     const station = homeTarget(ctx, thing, choice).at
+    if (queued) {
+      queued.mark()
+      if (!same(queued.at, station)) return pending('燃料を使えるかまどを確認します。')
+    }
     if (!await approachHome(ctx, station, { open: true })) {
       if (ctx.cancelled()) return pending('集めた材料を本拠点で調理します。')
       const afterFeet = ctx.getFeet()
@@ -283,7 +288,7 @@ async function provisionFood (ctx, wanted = 32) {
       if (!getInventory() || ctx.cancelled()) return pending('食料の所持数を確認します。')
     } else {
       ctx.activity?.(`本拠点のかまどで食料を${amount}個焼いています。`)
-      const cooked = await house.smelt(station, raw.name, amount, fuel?.name, fuel?.count, raw.name.replace('minecraft:', 'minecraft:cooked_'))
+      const cooked = await house.smelt(station, raw.name, amount, fuel?.name, fuel?.count, raw.name.replace('minecraft:', 'minecraft:cooked_'), { queuedOnly: !!queued })
       if (!getInventory() || ctx.cancelled()) return pending('食料の所持数を確認します。')
       if (!(cooked > 0) && lack && house.smeltNeed()?.fuel && !ctx.cancelled()) { const got = await ctx.supplies.acquire(lack.name, lack.count); return pending(got.reason, got.result) }
       // A cook that gained nothing says why (live 2026-11-18 23:15-23:19 JST: four minutes at the door with this step's

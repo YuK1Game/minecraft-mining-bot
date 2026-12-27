@@ -44,6 +44,14 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
       await patient(() => operations.interactions.openFurnace(at))
       if (!await until(ready, 4000) || !ready()) throw new Error(inventoryReady() ? 'かまどの3枠の受信を確認できません' : '持ち物の受信を確認できません')
       checked = true
+      if (request.queuedOnly) {
+        const view = snapshot(), pos = view?.window?.coordinates ?? view?.window?.position
+        if (view.needsOpen || view.busy || view.waitingOutput || view.inventoryUncertain ||
+            !pos || pos.x !== at.x || pos.y !== at.y || pos.z !== at.z ||
+            ![0, 1, 2].every(i => held(i)?.known === true) ||
+            held(0).count !== 0 || held(0).name || held(2).count !== 0 || held(2).name ||
+            !/^minecraft:(?:coal|charcoal)$/.test(held(1).name) || !(held(1).count >= 1)) return
+      }
       // A recently used field furnace may still be hot. A lit block alone is not proof:
       // re-read this exact window, never touch other contents, and reserve two seconds
       // for the transfer before budgeting 200 server ticks per item.
@@ -193,8 +201,8 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
   }
 
   return {
-    smelt: async (at, input, amount, fuel, fuelCount, output, { wholeAmount, waitBatch, materialLimits, heatOnly = false, recoverColdIron = false } = {}) =>
-      (await run(at, { input, amount, fuel, fuelCount, output, wholeAmount, waitBatch, materialLimits, heatOnly, recoverColdIron })).produced,
+    smelt: async (at, input, amount, fuel, fuelCount, output, { wholeAmount, waitBatch, materialLimits, heatOnly = false, queuedOnly = false, recoverColdIron = false } = {}) =>
+      (await run(at, { input, amount, fuel, fuelCount, output, wholeAmount, waitBatch, materialLimits, heatOnly, queuedOnly, recoverColdIron })).produced,
     resumeSmelt: (at, { outputOf, accepts, fuel = null, fuelCount = 1 }) => run(at, { resume: true, outputOf, accepts, fuel, fuelCount }),
     smeltNeed: () => needed
   }

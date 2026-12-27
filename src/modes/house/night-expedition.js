@@ -6,7 +6,7 @@ const { homeTarget } = require('../dragon-home-use')
 const { pickWanted } = require('../nether/tunnel-pick-budget')
 const { stash } = require('../valuables-bank')
 const { LOG } = require('../wood-names')
-const { idleOven } = require('./dusk-cook')
+const { idleOven } = require('./idle-oven')
 const { homeFurnaces } = require('./house-furnace-work')
 
 const working = reason => ({ phase: 'working', reason })

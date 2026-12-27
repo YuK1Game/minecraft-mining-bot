@@ -63,6 +63,15 @@ test('without coal the cook burns held wood, and only with neither goes for coal
   const bare = await provisionFood(make([{ name: 'minecraft:mutton', count: 2, slot: 0 }]))
   assert.deepEqual(asked, [['coal', 1]])
   assert.match(bare.reason, /coal/)
+  const atHome = make([{ name: 'minecraft:mutton', count: 2, slot: 0 }])
+  atHome.shared.expeditionStarterOnly = true
+  atHome.memory.early = { furnaceWork: { ovens: [{ at: furnace, seenRound: 5, observed: { slots: [
+    { count: 0 }, { name: 'minecraft:charcoal', count: 1, known: true }, { count: 0 }] } }] } }
+  const tried = await provisionFood(atHome)
+  assert.match(tried.reason, /かまど/, 'check the recorded coal charge before a fuel trip')
+  assert.equal(asked.length, 1)
+  await provisionFood(atHome)
+  assert.equal(asked.length, 2, 'an unverified charge cannot cause a loop')
 })
 
 test('with nothing to burn the fuel is fetched before the walk to the furnace: logs when a tree is near, else coal', async () => {
