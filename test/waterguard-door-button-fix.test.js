@@ -6,6 +6,28 @@ const { waterguardWorld, received } = require('./helpers/waterguard-world')
 const { accessLayout, crossWaterguard, doorState, waterguardInside } = require('../src/modes/house/waterguard-access')
 const { createButtonFix, setButtonFixer } = require('../src/modes/house/door-button-fix')
 
+test('the runtime releases its door repair operation on shutdown and failed activation without clearing a successor', async () => {
+  const { buttonFixer } = require('../src/modes/house/door-button-fix')
+  const { constructRuntime } = require('../src/runtime/runtime-activation')
+  const { createDragonRuntimePorts } = require('../src/modes/dragon-ports')
+  const create = (fix, fail = false) => constructRuntime((host, initialization) => {
+    const ports = createDragonRuntimePorts({ host, initialization })
+    setButtonFixer(fix, ports.onDispose)
+    if (fail) throw Error('activation failed')
+    return { dispose () {} }
+  }, {})
+  const a = () => 'first', b = () => 'second'
+  try {
+    const first = create(a), second = create(b)
+    await first.dispose('hot_reload')
+    assert.equal(buttonFixer(), b)
+    await second.dispose('shutdown')
+    assert.equal(buttonFixer(), null)
+    assert.throws(() => create(a, true), /activation failed/)
+    assert.equal(buttonFixer(), null)
+  } finally { setButtonFixer(null) }
+})
+
 // Live 2026-12-07 22:50 JST: the outer door's outside button (button-3) was knocked off its cobblestone, and the Bot
 // stood outside 「外扉を入る向きに通れません（ボタンがありません）」 with oak planks 2 and no stone button.
 function fixture ({ items = [{ slot: 12, name: 'minecraft:oak_planks', count: 2 }], craftOk = true } = {}) {

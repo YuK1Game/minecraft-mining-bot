@@ -307,7 +307,11 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   const chestPack = require('./chest-pack').createChestPack({ uncertain: () => !!shared.inventoryUncertain, rawItem: slot => runtime.mainSlot(slot), inventory: () => runtime.inventory() })
   const storagePorts = createStoragePorts({ operations, disposed, held: () => runtime.combatOwns?.() === true, getFeet: feetNow, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: chestPack, memory: shared.playerChestMemory ??= { seen: new Map() } })
   // Every door crossing (furnace, chests, build, mode) puts back a knocked-off button with these hands (door-button-fix.js).
-  require('./house/door-button-fix').setButtonFixer(step => disposed() ? false : require('./house/door-button-fix').createButtonFix({ operations, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getInventory: chestPack, craftSmall: storagePorts.craftSmall, log })(step))
+  const buttons = require('./house/door-button-fix')
+  buttons.setButtonFixer(step => disposed() ? false : buttons.createButtonFix({
+    operations, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z),
+    getInventory: chestPack, craftSmall: storagePorts.craftSmall, log
+  })(step), runtime.onDispose)
   const storage = createPlayerStorage({
     file: path.join(root, '.local', 'player-chest-pairs.json'), write: writeDurableJson, worldScope: () => stationWorldScope(runtime.raw()),
     fieldChests,

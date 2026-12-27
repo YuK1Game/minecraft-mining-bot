@@ -84,7 +84,12 @@ let wanted = null
 const WANT_MS = 10 * 60000 // a tree may be minutes away
 const buttonWantsPlank = (at = Date.now()) => !!wanted && at - wanted.at < WANT_MS
 const clearButtonWant = () => { wanted = null }
-const setButtonFixer = fix => { registered = typeof fix === 'function' ? fix : null }
+function setButtonFixer (fix, onDispose) {
+  registered = typeof fix === 'function' ? fix : null
+  // Module parents may outlive the generation whose operations were
+  // registered here. Never retain that generation or unlink a newer one.
+  if (registered) onDispose?.(() => { if (registered === fix) registered = null })
+}
 const buttonFixer = () => registered
 
 module.exports = { createButtonFix, setButtonFixer, buttonFixer, buttonWantsPlank, clearButtonWant, BUTTON }

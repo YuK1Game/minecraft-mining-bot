@@ -19,11 +19,15 @@
 // while the fight let both go as NOT_A_CURRENT_THREAT (live 2026-12-10 09:04 JST, (15350, 75, 11531)).
 const KEEP_MS = 1000, PIECES = 3
 const ARMOUR = /^(?:minecraft:)?(?:leather|chainmail|iron|golden|diamond|netherite)_(?:helmet|chestplate|leggings|boots)$/, SWORD = /^(?:minecraft:)?(?:stone|iron|diamond|netherite)_sword$/
-let kept = null, reading = false
+// The reader closes over its entire movement runtime. Its cached verdict
+// must expire with that reader, even when an old module remains reachable.
+const byReader = new WeakMap()
+let reading = false
 function battleReady (shared, now = Date.now) {
   const read = shared?.battleKit
   if (typeof read !== 'function') return false
-  if (kept && kept.read === read && now() - kept.at < KEEP_MS) return kept.ready
+  const kept = byReader.get(read)
+  if (kept && now() - kept.at < KEEP_MS) return kept.ready
   // Never asked from inside its own reading: the last answer stands meanwhile.
   if (reading) return kept?.ready === true
   let ready = false
@@ -33,7 +37,7 @@ function battleReady (shared, now = Date.now) {
     ready = Array.isArray(kit?.worn) && kit.worn.filter(piece => ARMOUR.test(piece?.name ?? '')).length >= PIECES &&
       Array.isArray(kit.items) && kit.items.some(item => item?.count > 0 && SWORD.test(item.name ?? ''))
   } catch { ready = false } finally { reading = false }
-  kept = { read, at: now(), ready }
+  byReader.set(read, { at: now(), ready })
   return ready
 }
 

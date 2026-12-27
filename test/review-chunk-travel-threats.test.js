@@ -229,3 +229,17 @@ test('battleReady asked from inside its own reading answers at once and does not
   assert.equal(battleReady(shared, () => clock), false)
   assert.equal(reads, 1)
 })
+
+test('a recursive equipment check never borrows readiness from the previous reader', () => {
+  const { battleReady } = require('../src/safety/threat-policy')
+  const first = { battleKit: () => ({
+    worn: ['helmet', 'chestplate', 'leggings'].map(piece => ({ name: 'minecraft:iron_' + piece })),
+    items: [{ name: 'minecraft:stone_sword', count: 1 }]
+  }) }
+  const now = () => 5000
+  assert.equal(battleReady(first, now), true)
+  let nested
+  const second = { battleKit: () => { nested = battleReady(second, now); return {} } }
+  assert.equal(battleReady(second, now), false)
+  assert.equal(nested, false)
+})

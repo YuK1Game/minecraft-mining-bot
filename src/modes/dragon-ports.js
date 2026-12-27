@@ -25,6 +25,7 @@ function createDragonRuntimePorts (rt) {
   return {
     dragonHealth: actor => rt.userBehaviors?.dragonHealth?.(actor),
     onFailure: rt.initialization?.onFailure,
+    onDispose: rt.initialization?.onDispose ?? rt.initialization?.onFailure,
     mineState: () => rt.quarryState(),
     deepPickRecipe: () => rt.crafting.describeRecipes?.('minecraft:stone_pickaxe')?.some(r =>
       r.id === 'minecraft:stone_pickaxe_from_cobbled_deepslate' && r.block === 'crafting_table' &&
