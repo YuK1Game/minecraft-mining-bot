@@ -156,6 +156,46 @@ test('the ore reservation is valid only for the same world and kitchen', async (
   assert.equal(f.held('iron_ingot'), 0)
 })
 
+test('a Nether iron inspection stays at home and never uses an unreceived furnace as stock', async () => {
+  const f = furnaceWorkServer()
+  f.ctx.memory.stage = 'nether'
+  f.ctx.memory.nether = { roundTrip: true }
+  f.ctx.shared.expeditionStarterOnly = true
+  const run = () => require('../src/modes/dragon-home-iron').prepareTripIron(f.ctx, 2, { held: f.held, house: f.ctx.house, acquire: f.ctx.supplies.acquire })
+  const feet = f.ctx.getFeet
+  f.ctx.getFeet = () => ({ ...feet(), y: 14 })
+  assert.equal(await run(), null)
+  assert.deepEqual(f.opens, [])
+  f.ctx.getFeet = feet
+  f.known(false)
+  await run()
+  assert.deepEqual(f.requests, [])
+  assert.equal(f.held('iron_ingot'), 0)
+  f.known(true)
+  f.receiveInventory()
+  assert.equal(await run(), null)
+  assert.ok(f.opens.length >= 3)
+  const n = f.opens.length
+  assert.equal(await run(), null)
+  assert.equal(f.opens.length, n, 'an unchanged empty bank does not monopolize the next dispatch')
+})
+
+test('a Nether refit collects an earlier ingot batch from the other home oven before making a new ore order', async () => {
+  const f = furnaceWorkServer()
+  f.ctx.memory.stage = 'nether'
+  f.ctx.memory.nether = { roundTrip: true }
+  f.ctx.shared.expeditionStarterOnly = true
+  f.ctx.minePorts = {}
+  const left = [...f.ovens.values()][1]
+  left.slots[2] = f.rawItem('iron_ingot', 5)
+  const supplies = require('../src/modes/dragon-supplies').createDragonSupplies(f.ctx)
+  const out = await supplies.acquire('iron_ingot', 2)
+  assert.equal(f.held('iron_ingot'), 5, JSON.stringify({ out, opens: f.opens }))
+  assert.equal(left.slots[2].count, 0)
+  assert.deepEqual(f.requests.map(q => q.kind), ['take'])
+  assert.deepEqual(f.acquired, [])
+})
+
 test('a restarted equipment visit reads the reserved ore after another piece used the carried ingots', async () => {
   const f = furnaceWorkServer({ raw_iron: 5, coal: 1, iron_ingot: 3 })
   const prepare = target => require('../src/modes/dragon-home-iron').prepareTripIron(f.ctx, target, { held: f.held, house: f.ctx.house, acquire: f.ctx.supplies.acquire })

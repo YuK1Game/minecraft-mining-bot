@@ -18,6 +18,22 @@ function supplies (extra = [], { feather = 1, food = 32, shared: given = null, n
   return { ctx, items, s: createDragonSupplies(ctx), lines, needs }
 }
 
+test('a prepared fortress kit orders iron for its shield and igniter without ordering the home bucket and tools again', async () => {
+  const { ctx, needs, items, s } = supplies([['iron_boots', 1], ['oak_planks', 8]])
+  for (const row of items) if (['minecraft:shield', 'minecraft:flint_and_steel'].includes(row.name)) row.count = 0
+  ctx.shared.expeditionStarterOnly = true
+  ctx.shared.botMode = 'player'
+  ctx.memory.stage = 'nether'
+  ctx.memory.nether = { roundTrip: true }
+  ctx.runtime.host = () => ({ meta: { startGame: { gamerules: [] } } })
+  await s.prepare('nether').catch(() => null)
+  assert.deepEqual(needs.find(([name]) => name === 'iron_ingot'), ['iron_ingot', 2])
+  ctx.memory.recovery = { rearm: true }
+  needs.length = 0
+  await s.acquire('shield', 1).catch(() => null)
+  assert.ok(needs.find(([name]) => name === 'iron_ingot')?.[1] > 2)
+})
+
 test('collect nearby meals on the nether bow search without starting a second trip or declaring a bow', async () => {
   const { ctx, items, s, needs } = supplies([], { food: 7 })
   items.find(i => i.name === full('bow')).count = 0

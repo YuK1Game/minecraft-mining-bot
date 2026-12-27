@@ -72,4 +72,28 @@ function ironShort (name, carried = [], home = 0) {
   return have >= COST[piece] ? null : { need: COST[piece], have }
 }
 
-module.exports = { armorWanted, ironAtHand, ironShort, IRON_PIECES, MIN_LEFT, HARD_LEFT }
+function resupplying (ctx) {
+  return ctx.shared?.expeditionStarterOnly === true && ctx.memory?.stage === 'nether' &&
+    ctx.memory.nether?.roundTrip === true && !ctx.memory.recovery && !ctx.memory.lootRecovery &&
+    !ctx.mineSupplyWork && ctx.runtime.raw()?.dimension === 'overworld'
+}
+
+// The second trip needs its missing fighting kit. The home reserve
+// handles its own replacement pick, iron boots, sword and bucket.
+function tripIronCost (worn, carried) {
+  const all = [...worn, ...carried]
+  const passed = new Set()
+  let amount = 0
+  for (const name of ['shield', 'flint_and_steel']) {
+    if (!all.some(row => row?.name === 'minecraft:' + name && row.count > 0)) amount++
+  }
+  for (let i = 0; i < PIECES.length; i++) {
+    const want = armorWanted(worn, carried, passed)?.[0]
+    if (!IRON_PIECES.includes(want)) break
+    amount += COST[want.slice(5)]
+    passed.add(want)
+  }
+  return amount
+}
+
+module.exports = { armorWanted, ironAtHand, ironShort, IRON_PIECES, MIN_LEFT, HARD_LEFT, resupplying, tripIronCost }

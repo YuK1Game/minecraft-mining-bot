@@ -627,7 +627,8 @@ function createDragonSupplies (ctx) {
         const taken = await bank(stored.pos, item, held(item) + wanted, true)
         return taken.done ? pending(item + ' をチェストから取り出しました。') : taken
       }
-      const kit = name === 'iron_ingot' && firstArmor() && mining.enabled(ctx)
+      const kit = name === 'iron_ingot' && mining.enabled(ctx) &&
+        (firstArmor() || require('./dragon-nether-armor').resupplying(ctx))
       if (kit) {
         const cooking = await homeIron.prepareTripIron(ctx, target, { held, house, acquire })
         if (cooking) return cooking
@@ -766,6 +767,8 @@ function createDragonSupplies (ctx) {
           // for each four arrows (live 2026-12-07 15:54-16:04 JST, 36 feathers banked, arrow 4 → 8 of 32).
           const arrowParts = name === 'arrow' ? Math.ceil(Math.max(1, target - held(name)) / 4) * missing[1] : 0
           const outfit = missing[0] === 'iron_ingot' && firstArmor() && mining.enabled(ctx)
+          const trip = require('./dragon-nether-armor')
+          if (kitIron && trip.resupplying(ctx)) kitIron = trip.tripIronCost(worn(), rows())
           const iron = outfit ? require('./house/kit-iron').kitNeed(getInventory(), { worn: runtime.armor?.(), diamondFirst: true }) : Math.min(24, kitIron)
           const input = await acquire(missing[0], Math.max(missing[1] * times, arrowParts, iron))
           if (!input.done && input.result) return input

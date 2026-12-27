@@ -111,6 +111,22 @@ async function prepareTripIron (ctx, target, ports) {
     if (!sweep.checked || ctx.cancelled()) return waiting(sweep.reason)
   }
   const carried = held('iron_ingot')
+  // A plain smelt or an interrupted visit may have left output in a
+  // different oven, not yet in the reserve ledger. Inspect the actual
+  // windows once per visit before dispatching another iron order.
+  if (require('./dragon-nether-armor').resupplying(ctx) && target > carried && !state.tripIron &&
+      !reservedOutput(ctx, 'minecraft:iron_ingot') && !ctx.shared.mineFetch) {
+    const now = (ctx.now ?? Date.now)(), prior = ctx.shared.netherIronInspection
+    const life = require('./mining/mine-state').mineLiveScope(ctx.runtime.raw())
+    if (life && !(prior?.life === life && now >= prior.at && now - prior.at < 60000)) {
+      ctx.activity?.('本拠点の各かまどに残っている鉄を確認しています。')
+      const swept = await serviceHomeFurnaces(ctx, { input: 'minecraft:raw_iron', output: 'minecraft:iron_ingot',
+        targetHeld: target, fuel: null, materialLimits: {} }, { house })
+      if (ctx.cancelled() || !swept.checked) return waiting(swept.reason)
+      ctx.shared.netherIronInspection = { at: (ctx.now ?? Date.now)(), life }
+      if (held('iron_ingot') > carried) return waiting(`かまどから鉄インゴットを${held('iron_ingot') - carried}個取り出しました。`)
+    }
+  }
   const reserved = reservedOutput(ctx, 'minecraft:iron_ingot')
   // An armor piece can be crafted between two furnace rounds. Stop
   // asking for the iron it consumed, but finish collecting the remainder.

@@ -7,6 +7,15 @@ const { armorWanted } = require('../src/modes/dragon-nether-armor')
 const piece = (name, left, max) => ({ name: 'minecraft:' + name, count: 1, durabilityKnown: true, durabilityRemaining: left, maxDurability: max })
 
 // Live 2026-12-07 19:47 JST after two nether deaths: head 118/165, chest 19/240, legs 4/225.
+test('the Nether iron budget includes uncovered body slots, a shield and an igniter, respecting fresh spares', () => {
+  const { tripIronCost } = require('../src/modes/dragon-nether-armor')
+  const worn = [piece('golden_helmet', 12, 77), piece('iron_chestplate', 239, 240), piece('leather_leggings', 74, 75), piece('iron_boots', 186, 195)]
+  assert.equal(tripIronCost(worn, []), 5 + 7 + 2)
+  assert.equal(tripIronCost(worn, [piece('iron_helmet', 155, 165)]), 7 + 2)
+  assert.equal(tripIronCost([...worn, piece('shield', 335, 336)], [piece('flint_and_steel', 63, 64)]), 5 + 7)
+  assert.equal(tripIronCost([], []), 22)
+})
+
 test('worn-out iron armour asks for a fresh piece before the nether; a fresh spare in the bag covers it', () => {
   const worn = [piece('iron_helmet', 118, 165), piece('iron_chestplate', 19, 240), piece('iron_leggings', 4, 225), piece('iron_boots', 161, 195)]
   assert.deepEqual(armorWanted(worn, []), ['iron_chestplate', 1])
