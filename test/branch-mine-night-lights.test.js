@@ -41,6 +41,34 @@ test('a ready stronghold recipe can use spare wood at night without taking a sur
   assert.equal(w.climbs.length, climbs)
 })
 
+test('using the chest pair in a new diamond room does not interrupt mining, but the outpost still needs a replacement', async t => {
+  const { w, set } = await inMain(t)
+  const { ctx, branch } = w
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  branch.request = { layer: 'upper', resource: 'diamond', requester: 'stronghold', targetHeld: 7 }
+  set('ender_eye', 14)
+  set('bed', 1)
+  set('chest', 0)
+  const calls = []
+  let equipped = false
+  ctx.supplies = {
+    acquire: async (name, n) => { calls.push([name, n]); return { reason: 'replacing' } },
+    prepare: async kind => { calls.push(kind); return { done: equipped, reason: 'mining' } }
+  }
+  const job = require('../src/modes/dragon-stronghold').createDragonStronghold(ctx)
+  assert.equal((await job.step(ctx.memory)).reason, 'mining')
+  assert.deepEqual(calls, ['end'])
+  equipped = true
+  assert.equal((await job.step(ctx.memory)).reason, 'replacing')
+  assert.deepEqual(calls.at(-1), ['minecraft:chest', 2])
+  assert.ok(!ctx.memory.stronghold.departed)
+  set('chest', 2)
+  await job.step(ctx.memory)
+  assert.equal(ctx.memory.stronghold.departed, true)
+})
+
 test('the stronghold night shift crafts, smelts and recovers the furnace at the current level, then releases the same ore order', async t => {
   const { w, count, set } = await inMain(t)
   const { ctx, branch } = w

@@ -375,10 +375,22 @@ function createDragonStronghold (ctx) {
       // The spare kit and its chest at the outpost are for a death that loses the kit: while the server keeps the
       // inventory (keep-inventory.js) neither is made, and the bed alone brings the Bot back to the portal.
       const keep = keepInventoryRule(ctx)
-      for (const [name, need] of [['minecraft:bed', 1], ...(keep ? [] : [['minecraft:chest', 2]])]) if (count(name) < need) { const got = await supplies.acquire(name, need); return working(got.reason, got.result) }
+      const branch = record.early?.mine?.branch
+      // A new storage room may use the two carried chests. Keep the
+      // active diamond order until we leave the mine or finish the kit.
+      const replaceLater = !keep && count('minecraft:chest') < 2 &&
+        require('./mining/mine-commissioning').refitDiamonds(ctx, branch?.request) &&
+        require('./mining/mine-location').insideMine(ctx, branch)
+      const restock = async (name, need) => {
+        const got = await supplies.acquire(name, need)
+        return working(got.reason, got.result)
+      }
+      if (!count('minecraft:bed')) return restock('minecraft:bed', 1)
+      if (!keep && !replaceLater && count('minecraft:chest') < 2) return restock('minecraft:chest', 2)
       const combat = await supplies.prepare('end')
       if (!combat.done) return working(combat.reason, combat.result)
       if (!keep) {
+        if (count('minecraft:chest') < 2) return restock('minecraft:chest', 2)
         const spare = await supplies.prepare('reserve-end-compact')
         if (!spare.done) return working(spare.reason, spare.result)
       }
