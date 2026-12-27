@@ -28,6 +28,32 @@ async function prepared (t) {
   return { w, start, target, first, find: () => findCut(ctx, branch, 'lower') }
 }
 
+test('the night crew can close a safe pocket while the next section borders an open cave', async t => {
+  const { w, target } = await prepared(t)
+  const { branch, ctx } = w
+  const { workAtNight } = require('../src/modes/mining/mine-night-work')
+  const { hold } = require('../src/modes/mining/mine-night')
+  ctx.shared.worldClocks = { overworld: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 15300 } }
+  const cursor = branch.progress.lower.cursor
+  const next = mineSteps(w.plan, { layer: 'lower' })[cursor]
+  const cliff = stepCells(w.plan, next).floor.at(-1).position
+  w.put(cliff, 'air')
+  const climbed = w.climbs.length
+  hold(ctx)
+  assert.equal(await workAtNight(ctx, { danger: true }), null)
+  const out = await workAtNight(ctx)
+  assert.equal(out?.result?.code, 'MINE_VEIN_ADVANCED', JSON.stringify(out))
+  assert.ok(branch.vein?.cut)
+  for (let n = 0; n < 12 && branch.vein; n++) await workAtNight(ctx)
+  assert.equal(branch.vein, undefined)
+  assert.ok(w.items.some(i => i.name === 'minecraft:diamond' && i.count === 1))
+  assert.equal(w.getBlock(target.x, target.y, target.z).name, 'minecraft:cobblestone')
+  assert.equal(w.getBlock(cliff.x, cliff.y, cliff.z).name, 'minecraft:air')
+  assert.equal(branch.progress.lower.cursor, cursor)
+  assert.equal(w.climbs.length, climbed)
+  assert.ok(ctx.shared.mineNightHold)
+})
+
 test('a surveyed side cut from a finished branch is collected and backfilled without advancing any planned line', async t => {
   const { w, start, target, find } = await prepared(t)
   const { branch, ctx } = w

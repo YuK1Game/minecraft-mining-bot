@@ -30,6 +30,7 @@ const RECIPES = {
   'minecraft:chest': [{ oak_planks: 8 }, 1, true],
   'minecraft:stick': [{ oak_planks: 2 }, 4, false],
   'minecraft:torch': [{ charcoal: 1, stick: 1 }, 4, false],
+  'minecraft:arrow': [{ flint: 1, feather: 1, stick: 1 }, 4, true],
   'minecraft:oak_planks': [{ oak_log: 1 }, 4, false],
   'minecraft:crafting_table': [{ oak_planks: 4 }, 1, false]
 }

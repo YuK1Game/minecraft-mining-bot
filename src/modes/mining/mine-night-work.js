@@ -83,10 +83,34 @@ async function workAtNight (ctx, { danger = false } = {}) {
   const refit = ironShift(ctx, branch)
   const gearing = !recovery && require('./mine-commissioning').refitDiamonds(ctx, branch?.request)
   if (!dark || note.round !== Math.floor(dark.clock.time / 24000) || !(refit || gearing || (stage === 'early' && !recovery)) ||
-      !branch?.plan || branch.retiring || branch.vein || branch.capacityDestination || branch.homeCapacityPending ||
+      !branch?.plan || branch.retiring || branch.capacityDestination || branch.homeCapacityPending ||
       (lootRecovery && !refit) || !ctx.minePorts || !live(ctx) ||
       !(ctx.runtime.raw()?.health >= 14) || !insideMine(ctx, branch)) return null
   const feet = ctx.getFeet(), bag = inventory(ctx), plan = branch.plan
+  if (branch.vein) {
+    if (!gearing || !branch.vein.cut || danger || ctx.runtime.combatOwns?.()) return null
+    const result = await require('./mine-veins').workVein(ctx, branch)
+    return { phase: 'working', reason: '夜間に横穴のダイヤ回収と埋め戻しを進めます。', result }
+  }
+  // A server correction may leave a descent suspended on a rung. A
+  // surface hold must not strand it there. Keep the original destination
+  // and let reachLayer re-check the ladder, feet and landing receipts.
+  const intent = branch.intent
+  if (feet && Math.floor(feet.x) === plan.shaft.ladder.x && Math.floor(feet.z) === plan.shaft.ladder.z &&
+      intent?.kind === 'ladder_move' && intent.liveScope === scope(ctx) && intent.from?.y > intent.to?.y &&
+      !danger && !branch.pendingAction && !ctx.runtime.combatOwns?.() && Array.isArray(ctx.runtime.hostiles?.())) {
+    const rung = at(ctx, { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) })
+    const target = plan.shaft.landings.find(p => p.stand && p.stand.y < plan.shaft.topY - 1 && gap(p.stand, intent.to) < 0.01)
+    if (!target || !branch.shaft.landings?.[target.layer] || !rung?.known || rung.name !== 'minecraft:ladder' ||
+        (note.descentMisses ?? 0) >= 3) return null
+    const reason = 'はしごの途中から降下を再開し、地下の踊り場に向かいます。'
+    ctx.activity?.(reason)
+    const result = await require('./mine-route').reachLayer(ctx, branch, target.layer)
+    if (!live(ctx, intent.liveScope)) return null
+    if (received(result)) delete ctx.shared.mineNightHold
+    else note.descentMisses = (note.descentMisses ?? 0) + 1
+    return { phase: 'working', reason, result }
+  }
   const layer = plan.layers.find(row => Math.min(Math.abs(row.y - feet.y), Math.abs(row.y - 0.5 - feet.y)) < 0.12)
   if (!layer || !branch.shaft.landings?.[layer.id] || !branch.lobbyReady?.[layer.id] ||
       Math.floor(feet.x) === plan.shaft.ladder.x && Math.floor(feet.z) === plan.shaft.ladder.z) return null
@@ -101,6 +125,16 @@ async function workAtNight (ctx, { danger = false } = {}) {
     return { phase: 'working', reason, result: await ctx.minePorts.walk(target) }
   }
   if (gearing) {
+    if (!branch.segmentTask && !branch.pendingAction && !branch.intent && !note.stockChecked &&
+        Array.isArray(ctx.runtime.hostiles?.()) && !require('../work-danger').hostileWithin(ctx, 10)) {
+      note.stockChecked = true
+      const before = scope(ctx)
+      const gained = await require('./mine-trip-stock').tripStock(ctx, branch, layer.id)
+      if (!live(ctx, before)) return null
+      if (gained > 0) return { phase: 'working', reason: '夜間に同じ収納室で予備装備用の鉄を' + gained + '個受け取りました。' }
+    }
+    const arrows = await require('./mine-night-stock').nightArrows(ctx, branch, note, layer)
+    if (arrows) return arrows
     const light = await require('./mine-light-refill').refill(ctx, branch, dark.phase.dayTime)
     if (light) return light
     if (layer.id !== branch.request.layer) return null
@@ -119,6 +153,20 @@ async function workAtNight (ctx, { danger = false } = {}) {
   }
   const progress = branch.progress?.[layer.id], cursor = progress?.cursor
   const step = Number.isInteger(cursor) && mineSteps(plan, { layer: layer.id })[cursor]
+  // A finished layer has no next step to trigger the usual end-of-night
+  // return. Walk back along this level before dawn without climbing out.
+  if (!step && gearing && cursor === progress?.stepCount && dark.phase.dayTime >= 22500 && !branch.segmentTask &&
+      !branch.intent && !branch.pendingAction && note.returned !== layer.id && Array.isArray(ctx.runtime.hostiles?.()) &&
+      !ctx.runtime.combatOwns?.() && !require('../work-danger').hostileWithin(ctx, 10)) {
+    const room = plan.storage.find(r => r.layer === layer.id)?.access?.from
+    if (room && gap(feet, room) > 8) {
+      note.returned = layer.id
+      const reason = '夜間の鉱脈回収を終え、朝の帰還に向けて地下の収納室へ戻ります。'
+      ctx.activity?.(reason)
+      const result = await require('./mine-stock').reachStorage(ctx, branch, layer.id)
+      return { phase: 'working', reason, result }
+    }
+  }
   if (!step || !['main', 'branch'].includes(step.kind) || branch.segmentTask && branch.segmentTask.stepId !== step.id) return null
   const key = [scope(ctx), plan.id, step.id, note.round].join('/')
   const prior = ctx.shared.mineNightSection
@@ -128,6 +176,10 @@ async function workAtNight (ctx, { danger = false } = {}) {
   const guarded = ctx.runtime.hostiles?.()?.some(e => /creeper/.test(e.entityType) &&
       e.position && gap(e.position, cells.approach) < 12)
   const cave = !branch.segmentTask && !guarded && dark.phase.dayTime < 23000 && !enclosedSection(ctx, branch, cells)
+  if (gearing && cave) {
+    const cut = await require('./mine-night-stock').nightCut(ctx, branch, note, layer, dark.phase.dayTime)
+    if (cut) return cut
+  }
   if (refit && !branch.segmentTask && (cave || branch.nightOven)) {
     const armor = await require('./mine-night-armor').nightArmor(ctx, branch, layer.id, note, dark.phase.dayTime)
     if (armor) return armor

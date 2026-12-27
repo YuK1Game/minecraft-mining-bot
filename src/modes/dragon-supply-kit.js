@@ -32,10 +32,14 @@ const minePicks = new Map(end).get(PICK) + new Map(spare).get(PICK)
 const miningWithSpare = [...miningKit.slice(0, departureGear.length), [PICK, minePicks], ...miningKit.slice(departureGear.length)]
 function outpostPickGoal (ctx) {
   const branch = ctx.memory?.early?.mine?.branch
-  return branch?.plan && !ctx.memory.recovery && !ctx.memory.lootRecovery &&
-    require('./mining/mine-commissioning').refitDiamonds(ctx, branch.request) &&
-    !require('./keep-inventory').keepInventoryRule(ctx) && require('./mining/mine-location').insideMine(ctx, branch)
-    ? minePicks : 0
+  if (!branch?.plan || ctx.memory.recovery || ctx.memory.lootRecovery || ctx.shared?.mineFetch ||
+      !require('./mining/mine-commissioning').refitDiamonds(ctx, branch.request) ||
+      require('./keep-inventory').keepInventoryRule(ctx)) return 0
+  // A previous diamond order can still be recorded on a later trip
+  // for flint. Don't divert that trip from a rung after a correction.
+  const feet = ctx.getFeet?.(), shaft = branch.plan.shaft?.ladder
+  if (!feet || !shaft || (Math.floor(feet.x) === shaft.x && Math.floor(feet.z) === shaft.z)) return 0
+  return require('./mining/mine-location').insideMine(ctx, branch) ? minePicks : 0
 }
 function orderForMine (ctx, kit) {
   if (kit !== end || !ctx.shared?.expeditionStarterOnly || ctx.memory?.stage !== 'stronghold' ||

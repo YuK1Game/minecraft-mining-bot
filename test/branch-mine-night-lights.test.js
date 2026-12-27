@@ -7,6 +7,28 @@ const { workAtNight } = require('../src/modes/mining/mine-night-work')
 const { charge, refill } = require('../src/modes/mining/mine-light-refill')
 const night = require('../src/modes/mining/mine-night')
 
+test('a completed flint withdrawal can supply arrows underground during the night exit hold', async t => {
+  const { w, count, set } = await inMain(t)
+  const { ctx, branch } = w
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.shared.expeditionStarterOnly = true
+  ctx.runtime.hostiles = () => []
+  branch.request = { resource: 'diamond', layer: 'lower', requester: 'stronghold', targetHeld: 3 }
+  ctx.shared.mineFetch = { name: 'flint', done: true, mine: branch }
+  for (const [name, amount] of Object.entries({ crafting_table: 1, stick: 4, flint: 5, feather: 3, arrow: 5 })) set(name, amount)
+  const climbs = w.climbs.length
+  night.hold(ctx)
+  assert.equal(await workAtNight(ctx, { danger: true }), null)
+  const result = await workAtNight(ctx)
+  assert.match(result?.reason ?? '', /矢を8本/)
+  assert.equal(count('arrow'), 13)
+  assert.equal(count('stick'), 2)
+  assert.equal(count('crafting_table'), 1)
+  assert.ok(ctx.shared.mineNightHold)
+  assert.equal(w.climbs.length, climbs)
+})
+
 test('night charcoal keeps material for four logs and at least one more pick', () => {
   const logs = count => ({ name: 'minecraft:oak_log', count })
   assert.equal(charge([logs(5)], 5), null)
@@ -93,6 +115,14 @@ test('the night crew crafts the outpost pick after the complete active set befor
   assert.equal(pickGoal(), 1)
   w.raw.gameRules = { keepinventory: false }
   assert.equal(pickGoal(), 2)
+  ctx.shared.mineFetch = { name: 'flint', target: 30, mine: branch }
+  assert.equal(pickGoal(), 1)
+  delete ctx.shared.mineFetch
+  const prior = ctx.getFeet
+  const ladder = branch.plan.shaft.ladder
+  ctx.getFeet = () => ({ x: ladder.x + 0.5, y: branch.plan.shaft.topY - 0.85, z: ladder.z + 0.5 })
+  assert.equal(pickGoal(), 1)
+  ctx.getFeet = prior
   const climbs = w.climbs.length
   night.hold(ctx)
   assert.equal(night.held(ctx), null)

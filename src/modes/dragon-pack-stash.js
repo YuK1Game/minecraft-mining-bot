@@ -88,7 +88,7 @@ function activeSupplyKeep (ctx) {
   // demand once banked both outpost chests on the deepest level.
   if (shared.expeditionStarterOnly && ctx.memory?.stage === 'stronghold' && !ctx.memory.stronghold?.reserve &&
       !require('./keep-inventory').keepInventoryRule(ctx)) {
-    Object.assign(out, outpostKit, { chest: 2 })
+    Object.assign(out, outpostKit, { chest: 2, raw_iron: 33 })
   }
   const active = shared.activeSupply
   if (active?.name && now - Number(active.at ?? 0) < ACTIVE_SUPPLY_KEEP_MS) {

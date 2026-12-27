@@ -50,6 +50,72 @@ test('inside the mine at night the way out waits for the morning, and by day it 
   assert.equal(insideMine(w.ctx, w.branch), false)
 })
 
+test('a night hold on a corrected ladder descent resumes only the same-life move to the confirmed underground landing', async t => {
+  const w = await inside(t), { ctx, branch } = w
+  const { workAtNight } = require('../src/modes/mining/mine-night-work')
+  const ladder = w.plan.shaft.ladder
+  const to = w.plan.shaft.landings.find(p => p.layer === 'upper').stand
+  const from = { ...w.feet(), y: w.plan.shaft.topY }
+  const climbs = w.climbs.length
+  // The corrected pose is received mid-rung, before the fixture's
+  // standard twenty settling ticks. The shaft here faces east.
+  const correction = { x: ladder.x + 0.4875, y: from.y - 0.86, z: ladder.z + 0.42 }
+  ctx.getFeet = () => w.climbs.length === climbs ? correction : w.feet()
+  ctx.shared.worldClocks = clock(15500)
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.runtime.hostiles = () => []
+  branch.request = { resource: 'diamond', layer: 'lower', requester: 'stronghold', targetHeld: 3 }
+  ctx.shared.mineFetch = { name: 'flint', mine: branch, target: 5, isBranch: true }
+  branch.intent = { kind: 'ladder_move', from, to, liveScope: 'old' }
+  assert.equal((await leaveMine(ctx, branch)).code, 'MINE_NIGHT_HOLD')
+  assert.equal(await workAtNight(ctx), null)
+  branch.intent.liveScope = branch.activeScope
+  branch.intent.to = from
+  assert.equal(await workAtNight(ctx), null, 'never follow an exit at night')
+  branch.intent.to = to
+  assert.equal(await workAtNight(ctx, { danger: true }), null)
+  assert.equal(w.climbs.length, climbs)
+  const out = await workAtNight(ctx)
+  assert.equal(out?.result?.status, 'completed', JSON.stringify(out))
+  assert.equal(w.climbs.length, climbs + 1)
+  assert.equal(ctx.shared.mineNightHold, undefined)
+  assert.equal(ctx.shared.mineFetch.name, 'flint')
+  assert.ok(insideMine(ctx, branch))
+  assert.equal((await leaveMine(ctx, branch)).code, 'MINE_NIGHT_HOLD')
+})
+
+test('an outpost fetch takes only outstanding iron in the nearby chest, respecting empty slots and the current equipment', async t => {
+  const w = await inside(t), { ctx, branch } = w
+  const { tripStock } = require('../src/modes/mining/mine-trip-stock')
+  const { reachStorage } = require('../src/modes/mining/mine-stock')
+  const { count, key } = require('../src/modes/mining/mine-common')
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.runtime.armor = () => ({ known: true, worn: [], offhand: { name: 'minecraft:shield', count: 1 } })
+  for (const item of ['iron_helmet', 'iron_leggings', 'iron_chestplate', 'water_bucket', 'bucket']) w.give(item)
+  const reached = await reachStorage(ctx, branch, 'upper')
+  assert.equal(reached.status, 'completed')
+  const pair = w.plan.storage[0].pairs.find(p => p.positions.some(b =>
+    Math.hypot(b.x + 0.5 - w.feet().x, b.y - w.feet().y, b.z + 0.5 - w.feet().z) <= 3))
+  assert.ok(pair)
+  const slots = w.boxes.get(pair.id)
+  Object.assign(slots[1], { name: 'minecraft:iron_ingot', count: 3 })
+  Object.assign(slots[2], { name: 'minecraft:raw_iron', count: 12 })
+  ctx.shared.playerChestMemory.seen.set(key(pair.positions[0]), slots)
+  const withdraw = ctx.minePorts.storage.withdraw
+  ctx.minePorts.storage.withdraw = async () => ({ status: 'completed', serverConfirmed: true })
+  assert.equal(await tripStock(ctx, branch, 'upper'), 0, 'an unchanged bag is not a gain')
+  ctx.minePorts.storage.withdraw = withdraw
+  assert.equal(await tripStock(ctx, branch, 'upper'), 7)
+  assert.equal(count(ctx, 'iron_ingot'), 3)
+  assert.equal(count(ctx, 'raw_iron'), 4)
+  assert.equal(slots[2].count, 8)
+  assert.equal(await tripStock(ctx, branch, 'upper'), 0)
+})
+
 test('one overnight shaft observation may ask for missing deep sections but cannot claim terrain, move, or extend the plan', async t => {
   const w = await inside(t), { ctx } = w
   const { observeBelow } = require('../src/modes/mining/mine-night')
