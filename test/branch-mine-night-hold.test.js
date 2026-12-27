@@ -184,7 +184,18 @@ test('nether rearming can work a closed section on the iron level after loot rec
   assert.equal(await run(), null)
   w.ctx.memory.recovery.lootChecked = true
   assert.equal(w.digs.length, before)
+  // A pending drop in another dimension survives the whole refit. It
+  // must neither be cleared nor stop safe work in the overworld mine.
+  Object.assign(w.ctx.memory, {
+    lastLife: { connectionId: 'new', deathId: 2 }, lastDeath: { dimension: 'nether' },
+    nether: { roundTrip: true, homeGate: { x: 9, y: 60, z: 1 }, returning: 'supplies',
+      departure: { connectionId: 'old', deathId: 1 } },
+    lootRecovery: { dimension: 'nether', at: 100 }
+  })
+  w.ctx.memory.recovery.dimension = recover.dimension = 'nether'
   assert.equal((await run())?.result?.code, 'MINE_SEGMENT_ADVANCED')
+  assert.deepEqual(w.ctx.memory.lootRecovery, { dimension: 'nether', at: 100 })
+  delete w.ctx.memory.lootRecovery
   assert.ok(w.digs.length > before)
   assert.equal(w.branch.progress.upper.cursor, cursor + 1)
   assert.equal(w.climbs.length, climbs)

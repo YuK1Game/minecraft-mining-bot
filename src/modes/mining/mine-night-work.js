@@ -79,7 +79,7 @@ async function workAtNight (ctx, { danger = false } = {}) {
     (!recovery || recovery.rearm && recovery.lootChecked && (recovery.gather?.name || recovered))
   if (!dark || note.round !== Math.floor(dark.clock.time / 24000) || !(refit || (stage === 'early' && !recovery)) ||
       !branch?.plan || branch.retiring || branch.vein || branch.capacityDestination || branch.homeCapacityPending ||
-      lootRecovery || !ctx.minePorts || !live(ctx) ||
+      (lootRecovery && (!refit || require('../dragon-night').recoveryHoldsNight(ctx.memory))) || !ctx.minePorts || !live(ctx) ||
       !(ctx.runtime.raw()?.health >= 14) || !insideMine(ctx, branch)) return null
   const feet = ctx.getFeet(), bag = inventory(ctx), plan = branch.plan
   const layer = plan.layers.find(row => Math.min(Math.abs(row.y - feet.y), Math.abs(row.y - 0.5 - feet.y)) < 0.12)
