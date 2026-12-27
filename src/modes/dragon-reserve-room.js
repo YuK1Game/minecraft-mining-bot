@@ -28,6 +28,19 @@ function reserveRoom (slots, stacks) {
 
 // After a previous loss the chest may be partly spent. Take any
 // immediately available kit before leaving for the missing materials.
+// A Nether refit already has to obtain piglin protection. Wear an
+// available pair on the way, but do not mine and spend four more ingots
+// on boots that would immediately be swapped out at the gate.
+function returnKit (ctx, desired, slots, items, worn) {
+  const r = ctx.memory?.recovery
+  if (!ctx.shared?.expeditionStarterOnly || ctx.memory?.stage !== 'nether' || !ctx.memory.nether?.roundTrip ||
+      !r?.rearm || !r.lootChecked || r.repeated || r.partial || !ctx.memory.early?.reserveReady ||
+      ctx.runtime.armor?.()?.known !== true || require('./keep-inventory').keepInventoryRule(ctx)) return desired
+  const { count } = require('./dragon-supply-kit')
+  if (count('iron_boots', [...slots, ...items, ...worn])) return desired
+  return [...desired.filter(([name]) => name !== 'iron_boots'), ['golden_boots', 1]]
+}
+
 function recoveryOrder (desired, slots, items, worn = []) {
   const { count } = require('./dragon-supply-kit')
   const ordered = [...desired]
@@ -44,4 +57,4 @@ function recoveryOrder (desired, slots, items, worn = []) {
   return ordered
 }
 
-module.exports = { reserveRoom, recoveryOrder, RUBBLE }
+module.exports = { reserveRoom, recoveryOrder, returnKit, RUBBLE }

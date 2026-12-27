@@ -54,13 +54,53 @@ function fixture (chest, items) {
   }
   const ctx = { operations, getFeet: () => position, shared: {}, getBlock: () => null, cancelled: () => false,
     runtime: { inventory: () => ({ known: true, items: items.filter(item => item.count > 0) }), armor: () => null, host: () => ({}) } }
-  return { api: createDragonSupplies(ctx), calls }
+  return { api: createDragonSupplies(ctx), calls, ctx }
 }
 
 const GEAR = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots', 'iron_sword', 'shield']
 // The armour and the sword come before the food in the home kit: both fixtures already hold them, in the chest and in hand.
 const stocked = () => Object.fromEntries(GEAR.map((name, i) => [i + 1, slot(i + 1, 'minecraft:' + name, 1)]))
 const carried = () => GEAR.map((name, i) => ({ slot: i + 2, name: 'minecraft:' + name, count: 1 }))
+
+test('a new Nether outfit uses the gold boots it will need, after the sword and shield, without duplicating iron boots', async () => {
+  const chest = Array.from({ length: 54 }, (_, i) => slot(i))
+  const items = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_pickaxe', 'bucket'].map((name, i) => slot(i, 'minecraft:' + name, 1))
+  items.push(slot(5, 'minecraft:cooked_beef', 12))
+  const f = fixture(chest, items)
+  f.ctx.shared.expeditionStarterOnly = true
+  f.ctx.memory = { stage: 'nether', early: { reserveReady: true }, nether: { roundTrip: true, pearlGoal: 14 },
+    recovery: { rearm: true, lootChecked: true, gather: { name: 'iron_sword', count: 1 } } }
+  f.ctx.runtime.raw = () => ({ dimension: 'overworld' })
+  f.ctx.runtime.armor = () => ({ known: true, worn: [] })
+  const step = () => f.api.reserve(position, { mode: 'recover', kit: 'home' })
+  assert.equal((await step()).missing.name, 'iron_sword')
+  const { home, refitIronCost } = require('../src/modes/dragon-supply-kit')
+  const kit = () => require('../src/modes/dragon-reserve-room').returnKit(f.ctx, home, chest, items, [])
+  assert.equal(refitIronCost(items, [], kit()), 3, 'only the sword and shield remain')
+  f.ctx.memory.recovery.repeated = true
+  assert.equal(kit(), home, 'a second loss preserves the reserve contract')
+  delete f.ctx.memory.recovery.repeated
+  f.ctx.memory.early.reserveReady = false
+  assert.equal(kit(), home, 'an incomplete reserve never changes the stocking list')
+  f.ctx.memory.early.reserveReady = true
+  f.ctx.runtime.armor = () => ({ known: false })
+  assert.equal(kit(), home, 'unreceived boots cannot be treated as missing')
+  f.ctx.runtime.armor = () => ({ known: true, worn: [] })
+  items.push(slot(6, 'minecraft:iron_sword', 1))
+  assert.equal((await step()).missing.name, 'shield')
+  items.push(slot(7, 'minecraft:shield', 1))
+  assert.equal((await step()).missing.name, 'golden_boots')
+  chest[5] = slot(5, 'minecraft:iron_boots', 1)
+  assert.equal(kit(), home)
+  await step()
+  assert.deepEqual(f.calls, ['withdraw minecraft:iron_boots 1'])
+  assert.equal((await step()).done, true)
+  items.pop()
+  items.push(slot(8, 'minecraft:golden_boots', 1))
+  assert.equal((await step()).done, true)
+  f.ctx.memory.stage = 'early'
+  assert.equal((await step()).missing.name, 'iron_boots')
+})
 
 test('after a second loss, use the weapons and armour still in the home chest before gathering the missing iron', async () => {
   const chest = Array.from({ length: 54 }, (_, i) => slot(i))

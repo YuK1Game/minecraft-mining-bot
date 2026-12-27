@@ -17,7 +17,7 @@ const { home, end, endLight, countOrBetter, nether, spare, combined, compactRese
 const { provisionFood } = require('./dragon-early-food')
 const { placeStation } = require('./station-room')
 const { homeFurnace } = require('./station-yard')
-const { reserveRoom, recoveryOrder } = require('./dragon-reserve-room')
+const { reserveRoom, recoveryOrder, returnKit } = require('./dragon-reserve-room')
 const { createOpenStand } = require('./open-stand')
 
 const { ingredient, smelted, small, pickFor, arrowBatch, stickBatch } = require('./dragon-supply-recipes')
@@ -780,6 +780,10 @@ function createDragonSupplies (ctx) {
           const outfit = missing[0] === 'iron_ingot' && firstArmor() && mining.enabled(ctx)
           const trip = require('./dragon-nether-armor')
           if (kitIron && trip.resupplying(ctx)) kitIron = trip.tripIronCost(worn(), rows())
+          else if (kitIron && ctx.memory?.recovery?.gather && trip.checkOvens(ctx)) {
+            const gear = returnKit(ctx, home, [], rows(), worn())
+            kitIron = require('./dragon-supply-kit').refitIronCost(rows(), worn(), gear)
+          }
           const iron = outfit ? require('./house/kit-iron').kitNeed(getInventory(), { worn: runtime.armor?.(), diamondFirst: true }) : Math.min(24, kitIron)
           const input = await acquire(missing[0], Math.max(missing[1] * times, arrowParts, iron))
           if (!input.done && input.result) return input
@@ -938,7 +942,8 @@ function createDragonSupplies (ctx) {
       const ironTarget = homeIron.homeIronTarget(slots, rows(), worn())
       if (held('iron_ingot') < ironTarget) return { ...pending('携行用と予備用の鉄をまとめて準備します。'), ironTarget }
     }
-    const order = recovering && kit === 'home' && !keepReserve ? recoveryOrder(desired, slots, rows(), worn()) : desired
+    const carry = recovering && kit === 'home' && !keepReserve && !partial ? returnKit(ctx, desired, slots, rows(), worn()) : desired
+    const order = recovering && kit === 'home' && !keepReserve ? recoveryOrder(carry, slots, rows(), worn()) : desired
     for (const [name, amount] of order) {
       const inChest = count(name, slots), carried = held(name), equipped = count(name, worn())
       if (recovering && carried + equipped >= amount) continue

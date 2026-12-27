@@ -61,8 +61,8 @@ function homeCarryNeed (name, amount, main, worn) {
 // A stronghold refit needs a single working set. The number to keep
 // while banking a reserve includes the pieces in the bag; those are
 // already paid for when budgeting the materials for replacements.
-function refitIronCost (main, worn) {
-  return home.reduce((sum, [name, amount]) => {
+function refitIronCost (main, worn, kit = home) {
+  return kit.reduce((sum, [name, amount]) => {
     const missing = Math.max(0, homeCarryNeed(name, amount, main, worn) - count(name, main))
     return sum + (ingredient[name]?.iron_ingot ?? 0) * missing
   }, 0)
