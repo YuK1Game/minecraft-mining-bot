@@ -23,7 +23,20 @@ function finishedLayer (branch, layer) {
   const progress = branch?.progress?.[layer.id]
   return !!progress && Number.isSafeInteger(progress.stepCount) && progress.cursor >= progress.stepCount
 }
+
+// Keep the order on an existing surveyed branch through the last cut
+// and the immediately following inspection of the exposed vein.
+function resumedIron (branch) {
+  const task = branch?.resumedIron, request = branch?.request
+  if (!task || request?.resource !== 'raw_iron' || request.layer !== task.layer ||
+      !branch.shaft?.landings?.[task.layer] || !branch.lobbyReady?.[task.layer]) return null
+  const state = branch.progress?.[task.layer]
+  if (!state || state.cursor > task.end + 1 || state.cursor >= state.stepCount) return null
+  return branch.plan.layers.find(l => l.id === task.layer && supportsResource(l, request.resource)) ?? null
+}
 function selectedLayer (branch, resource) {
+  const resumed = resource === 'raw_iron' && resumedIron(branch)
+  if (resumed) return resumed
   const layers = (branch?.plan?.layers ?? []).filter(layer => supportsResource(layer, resource))
   // Keep a delivered/paused demand on its own suitable unfinished layer.
   const previous = branch?.request?.resource === resource && layers.find(layer => layer.id === branch.request.layer && !finishedLayer(branch, layer))
@@ -47,4 +60,4 @@ function nextLayerId (plan) {
 }
 const layerOf = (branch, resource) => selectedLayer(branch, resource)?.id ?? nextLayerId(branch?.plan ?? { layers: [] })
 
-module.exports = { SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, IRON_BAND, IRON_LANDING_HIGH, layerFor, layerOf, selectedLayer, supportsResource, finishedLayer, nextLayerId }
+module.exports = { SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, IRON_BAND, IRON_LANDING_HIGH, layerFor, layerOf, selectedLayer, resumedIron, supportsResource, finishedLayer, nextLayerId }

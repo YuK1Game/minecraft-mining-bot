@@ -140,6 +140,46 @@ test('a refit order follows an observed branch through mining, inventory increas
   assert.ok(w.feet().y >= w.plan.shaft.topY)
 })
 
+test('an iron refit without a new seam resumes an unfinished observed approach on another open floor', async t => {
+  const { ctx, digs } = createMineWorld(t)
+  const { plan } = fixture('south')
+  const { layerOf } = require('../src/modes/mining/mine-layers')
+  const first = 'upper', other = 'lower'
+  const order = mineSteps(plan, { layer: other })
+  const cursor = order.findIndex(s => s.kind === 'branch') + 1, end = order[cursor + 3]
+  plan.layers[1].resources = ['raw_iron', 'coal']
+  plan.layers[1].oreRoute = { resource: 'raw_iron', ends: {}, start: 0,
+    followUps: [{ start: cursor - 1, ends: { [end.segmentId]: end.offset } }] }
+  const active = createMineState(plan, { layer: first }), saved = createMineState(plan, { layer: other })
+  Object.assign(active, { cursor: 30, confirmedSteps: 30 })
+  Object.assign(saved, { cursor, confirmedSteps: cursor })
+  const branch = { plan, progress: { upper: active, lower: saved },
+    request: { requester: 'nether', resource: 'raw_iron', targetHeld: 20, layer: first },
+    lobbyReady: { upper: true, lower: true }, shaft: { landings: { upper: true, lower: true } } }
+  ctx.memory.stage = 'nether'
+  ctx.memory.nether = { roundTrip: true }
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.early.mine.branch = branch
+  ctx.getFeet = () => plan.shaft.landings.find(l => l.layer === first).stand
+  ctx.saveMine = async () => false
+  assert.equal((await saveOreOrder(ctx, branch, first, 'raw_iron')).code, 'MINE_CHECKPOINT')
+  assert.equal(branch.resumedIron, undefined)
+  assert.equal(branch.request.layer, first)
+  assert.equal(layerOf(branch, 'raw_iron'), first)
+  ctx.saveMine = async () => true
+  const out = await saveOreOrder(ctx, branch, first, 'raw_iron')
+  assert.equal(out?.code, 'MINE_IRON_LEVEL_RESUMED')
+  assert.equal(layerOf(branch, 'raw_iron'), other)
+  assert.equal(branch.request.layer, other)
+  assert.equal(saved.cursor, cursor)
+  assert.equal(active.cursor, 30)
+  assert.equal(digs.length, 0)
+  saved.cursor = cursor + 4
+  assert.equal(layerOf(branch, 'raw_iron'), other, 'the vein is checked after the last cut')
+  saved.cursor++
+  assert.equal(layerOf(branch, 'raw_iron'), first)
+})
+
 test('a refit with no reachable iron in view can fuel the next cuts from a short received coal approach', async t => {
   const w = createMineWorld(t)
   const { ctx } = w, { plan } = fixture('south'), id = 'upper'

@@ -84,6 +84,7 @@ function availableBand (ctx, branch) {
 
 function bandWanted (ctx, branch, { resource, targetHeld }) {
   if (resource !== 'raw_iron' || !branch?.plan || branch.retiring || branch.segmentTask || branch.vein || branch.pendingAction) return false
+  if (require('./mine-layers').resumedIron(branch)) return false
   if (ironToCome(ctx, { resource, targetHeld }) < BAND_NEED) return false
   const layers = branch.plan.layers ?? []
   if (!layers.length || layers.length >= MAX_LAYERS || !availableBand(ctx, branch)) return false

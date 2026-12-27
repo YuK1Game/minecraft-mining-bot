@@ -128,6 +128,44 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
   return results.partial(metal ? 'MINE_ORE_ORDER_SAVED' : 'MINE_DIAMOND_APPROACH_SAVED', { detail })
 }
 
+// Before digging a whole unsurveyed branch, check earlier iron orders.
+// The saved destination only prioritizes a route. Re-enter it through
+// the ordinary shaft and recheck the blocks and drops at the face.
+async function resumeIron (ctx, branch, active) {
+  const { plan, request } = branch
+  if (request.requester !== 'nether' || ctx.memory.stage !== 'nether' || !ctx.memory.nether?.roundTrip ||
+      require('./mine-layers').resumedIron(branch) || branch.progress[active].confirmedSteps < 12) return null
+  const closed = new Set(plan.closed ?? [])
+  let next = null
+  for (const l of plan.layers) {
+    const state = branch.progress[l.id], route = l.oreRoute, last = route?.followUps?.at(-1)
+    if (l.id === active || !state || state.cursor >= state.stepCount || !branch.lobbyReady?.[l.id] ||
+        !branch.shaft?.landings?.[l.id] || plan.schedule?.[l.id] !== 'progressive_v1' ||
+        !require('./mine-layers').supportsResource(l, 'raw_iron') ||
+        route?.resource !== 'raw_iron' || !last?.ends || last.resource === 'coal') continue
+    const steps = mineSteps(plan, { layer: l.id })
+    const end = steps.findLastIndex(s => s.offset === last.ends[s.segmentId])
+    const left = end - state.cursor + 1
+    if (left < 1 || left > 24 || left >= (next?.left ?? Infinity) ||
+        steps.slice(state.cursor, end + 1).some(s => closed.has(s.id))) continue
+    next = { layer: l.id, y: l.y, end, left }
+  }
+  if (!next) return null
+  const before = scope(ctx), old = branch.resumedIron
+  if (!live(ctx, before) || ctx.memory.early.mine.branch !== branch || branch.segmentTask || branch.vein || branch.intent) return stopped()
+  branch.resumedIron = { layer: next.layer, end: next.end }
+  branch.request = { ...request, layer: next.layer }
+  if (!await save(ctx, branch, before)) {
+    branch.request = request
+    if (old) branch.resumedIron = old
+    else delete branch.resumedIron
+    return blocked('MINE_CHECKPOINT', '再開する鉄鉱石の坑道を保存します。', 'owner_released')
+  }
+  const detail = `記録済みの鉄鉱石に続くY${next.y}の坑道を再開します（残り${next.left}区間）。`
+  ctx.log?.('採掘場: ' + detail)
+  return results.partial('MINE_IRON_LEVEL_RESUMED', { detail })
+}
+
 // The initial upper floor can predate the iron demand and have no ore
 // order. Once a previous approach ends, survey only from the requested
 // level, and only after some more corridor has actually been opened.
@@ -153,6 +191,10 @@ async function metalApproach (ctx, branch, id, resource = 'raw_iron') {
   const ends = level.oreRoute?.followUps?.at(-1)?.ends ?? level.oreRoute?.ends
   if (ends && steps.findLastIndex(step => step.offset === ends[step.segmentId]) >= progress.cursor) return null
   const out = await followVisibleSeam(ctx, branch, level, steps, progress, resource, lights)
+  if (!out && resource === 'raw_iron') {
+    const resumed = await resumeIron(ctx, branch, id)
+    if (resumed) return resumed
+  }
   if (!out) ctx.shared.mineIronLook = { key, confirmed: progress.confirmedSteps }
   return out
 }
