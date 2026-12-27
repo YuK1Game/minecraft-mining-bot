@@ -667,6 +667,54 @@ test('after a Nether loss the new life can sleep while gathering supplies, and l
   assert.equal(recoveryHoldsNight(record), true)
 })
 
+test('before sleep a packed stronghold kit can bank surplus blocks once without putting away its tools or bed', async () => {
+  for (const variant of ['normal', 'no receipt', 'no inventory change', 'unknown mob', 'late']) {
+    const f = kitchen(variant === 'late' ? 12400 : 11600)
+    const { ctx } = f
+    ctx.memory = { stage: 'stronghold', early: {}, nether: { finished: true, roundTrip: true, homeGate: { x: 35, y: 65, z: 40 } }, stronghold: {} }
+    if (variant === 'unknown mob') ctx.runtime.hostiles = () => [{ positionKnown: false }]
+    const names = ['diamond_sword', 'diamond_pickaxe', 'iron_chestplate', 'diamond', 'stone_sword',
+      'warped_nylium', 'netherrack', 'warped_fungus', 'bed', 'chest', 'torch', 'shield', 'bow', 'ender_eye']
+    while (names.length < 29) names.push('cobblestone')
+    f.items.splice(0, f.items.length, ...names.map((name, slot) => ({ slot, name: 'minecraft:' + name, count: 1 })))
+    let calls = 0
+    ctx.minePorts.storage = { depositHome: async ({ select }) => {
+      const stacks = select(ctx.runtime.inventory())
+      calls++
+      for (const row of stacks) assert.match(row.name, /^minecraft:(?:warped_nylium|warped_fungus|netherrack|stone_sword)$/)
+      assert.ok(stacks.length >= 3)
+      if (variant !== 'no inventory change') for (const row of stacks) f.items[row.slot].count = 0
+      return { serverConfirmed: variant !== 'no receipt' }
+    } }
+    const out = await f.step()
+    assert.equal(out.reason.includes('枠増えました'), variant === 'normal', variant)
+    await f.step()
+    assert.equal(calls, ['unknown mob', 'late'].includes(variant) ? 0 : 1, variant)
+    f.time = 12600
+    await f.step()
+    assert.equal(f.used, 1)
+  }
+})
+
+test('the final kit supply walk still returns to bed at dusk, without taking over the mine or the stronghold trip', () => {
+  const { nightTakes } = require('../src/modes/dragon-night')
+  const f = scene({ home: false, time: 11400 }), bed = bedOf(origin), shared = f.ctx.shared
+  shared.expeditionStarterOnly = true
+  shared.worldClocks = { 0: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: f.time } }
+  const feet = { x: bed.x - 1.5, y: bed.y - 4, z: bed.z + 40 }
+  const gate = { x: bed.x + 11, y: bed.y, z: bed.z - 6 }
+  const record = { stage: 'stronghold', early: {}, stronghold: {}, nether: { finished: true, roundTrip: true, homeGate: gate } }
+  const args = { record, shared, runtime: { raw: () => ({ dimension: 'overworld' }) }, feet }
+  assert.equal(nightTakes(args), true)
+  assert.equal(nightTakes({ ...args, feet: { ...feet, y: bed.y - 30 } }), false)
+  assert.equal(nightTakes({ ...args, feet: gate }), false)
+  record.stronghold.departed = true
+  assert.equal(nightTakes(args), false)
+  record.stronghold.departed = false
+  record.nether.departure = { from: 'nether' }
+  assert.equal(nightTakes(args), false)
+})
+
 test('a first scout on the way back from hunting goes to the bed before dusk, even just outside 64 m', async () => {
   const { nightTakes, nightYield } = require('../src/modes/dragon-night')
   const rest = lid(), f = scene({ home: false, rest, time: 10993 }), bed = bedOf(origin)

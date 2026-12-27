@@ -118,4 +118,24 @@ async function nightExpedition (ctx, state, approach) {
   return working(confirmed && table ? `遠征用の石のツルハシを${count(after.items, output)}本、持ち物で確認しました。` : reason)
 }
 
-module.exports = { nightExpedition }
+// While already inside, keep the final kit, tools and reserve materials
+// in the bag. Return surplus Nether blocks and obsolete gear in one visit.
+async function duskStash (ctx, walk) {
+  if (!walk || walk.stashTried || !ctx.shared?.expeditionStarterOnly || !ctx.minePorts?.storage?.depositHome ||
+      ctx.memory?.recovery || ctx.memory?.lootRecovery || ctx.shared.playerTree || !clear(ctx)) return null
+  const { stashableStacks } = require('../dragon-pack-stash')
+  const { occupied } = require('../mining/mine-carry')
+  const select = inv => (stashableStacks(ctx, inv) ?? []).filter(row =>
+    /^minecraft:(?:(?:warped|crimson)_(?:nylium|wart_block|fungus|roots)|nether_wart_block|netherrack|stone_sword|iron_chestplate|tuff|rotten_flesh)$/.test(row.name))
+  const bag = ctx.runtime.inventory?.(), before = occupied(bag)
+  if (!(before >= 28) || select(bag).length < 2) return null
+  walk.stashTried = true
+  ctx.activity?.('就寝前に遠征で余ったブロックと装備を本拠点のチェストに預けています。')
+  const out = await ctx.minePorts.storage.depositHome({ select, drain: true, freeSlots: 10 })
+  if (!clear(ctx)) return null
+  const after = occupied(ctx.runtime.inventory?.())
+  if (after == null || after >= before || !(out?.serverConfirmed || out?.evidence?.serverConfirmed || out?.progress?.confirmedTransferred > 0)) return null
+  return working(`就寝前に本拠点で収納し、持ち物の空きが${before - after}枠増えました。`)
+}
+
+module.exports = { nightExpedition, duskStash }

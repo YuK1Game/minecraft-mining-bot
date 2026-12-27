@@ -78,13 +78,24 @@ function refitting (record) {
     !!n?.homeGate && n.roundTrip === true && (!n.returning || interruptedReturn) && life?.deathId != null &&
     (!n.departure || n.departure.deathId !== life.deathId || n.departure.connectionId !== life.connectionId)
 }
-const walkLimit = record => firstScout(record) || refitting(record) ? 96 : NIGHT_WALK_M
+const preparingEnd = record => record?.stage === 'stronghold' && record.nether?.finished === true &&
+  record.nether.roundTrip && !record.nether.departure && !record.nether.returning &&
+  !record.stronghold?.departed && !record.stronghold?.surface && !record.stronghold?.kitReady
+const walkLimit = record => firstScout(record) || refitting(record) || preparingEnd(record) ? 96 : NIGHT_WALK_M
 
 // On the surface at home the first frame is still a construction job.
 // Leave the portal crossing and underground obsidian search untouched.
 function homeNightStage (record, shared, feet) {
   if (record?.stage === 'early') return true
   const n = record?.nether
+  // After the last load of pearls the supply walks still start at home.
+  // The actual stronghold trip and the labelled mine work keep their owners.
+  if (preparingEnd(record) && shared?.expeditionStarterOnly && n.homeGate && feet) {
+    const bed = bedFor(shared.playerHouse)
+    return !!bed && Math.abs(feet.y - bed.y) <= 12 &&
+      Math.hypot(feet.x - n.homeGate.x - 0.5, feet.z - n.homeGate.z - 0.5) > 4 &&
+      Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) <= walkLimit(record)
+  }
   if (record?.stage !== 'nether' || !shared?.expeditionStarterOnly || !record.early?.outfitted ||
       !n?.site || !feet || (n.returning || n.gate || n.roundTrip) && !refitting(record)) return false
   if (n.homeGate || n.departure) {
@@ -189,6 +200,10 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   const early = dayPhase(clock()).dayTime
   if (block?.known === true && /bed$/.test(block.name) && early >= LEAVE_EARLIEST && early < SLEEP_AT) {
     const meal = await require('./house/dusk-cook').duskCook(ctx, { clock, sleepAt: SLEEP_AT, approach, walk: state.homeWalk })
+    if (!meal && preparingEnd(ctx.memory) && dayPhase(clock()).dayTime < SLEEP_AT - 300) {
+      const room = await require('./house/night-expedition').duskStash(ctx, state.homeWalk)
+      if (room) return room
+    }
     return meal ?? dawn('暗くなる前に本拠点へ戻りました。眠れる時刻まで家の中で待ちます。')
   }
   if (block?.known !== true || !/bed$/.test(block.name) || now() - (state.triedAt ?? -Infinity) < TRY_MS) return dawn('夜のため、本拠点の中で朝を待ちます。')
