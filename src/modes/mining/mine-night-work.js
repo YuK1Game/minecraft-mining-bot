@@ -75,8 +75,8 @@ async function workAtNight (ctx, { danger = false } = {}) {
   // A reserve being replenished after a Nether loss uses the same
   // commissioned iron level. Leave an unfinished recovery untouched.
   const recovered = recovery?.at && recovery.at === ctx.memory?.lastDeath?.at && ctx.memory.lastDeath.mineDrops
-  const refit = stage === 'nether' && recovery?.rearm && recovery.lootChecked && (recovery.gather?.name || recovered) &&
-    branch?.request?.resource === 'raw_iron' && branch.request.requester === stage
+  const refit = stage === 'nether' && branch?.request?.resource === 'raw_iron' && branch.request.requester === stage &&
+    (!recovery || recovery.rearm && recovery.lootChecked && (recovery.gather?.name || recovered))
   if (!dark || note.round !== Math.floor(dark.clock.time / 24000) || !(refit || (stage === 'early' && !recovery)) ||
       !branch?.plan || branch.retiring || branch.vein || branch.capacityDestination || branch.homeCapacityPending ||
       lootRecovery || !ctx.minePorts || !live(ctx) ||
@@ -114,6 +114,10 @@ async function workAtNight (ctx, { danger = false } = {}) {
   const guarded = ctx.runtime.hostiles?.()?.some(e => /creeper/.test(e.entityType) &&
       e.position && gap(e.position, cells.approach) < 12)
   const cave = !branch.segmentTask && !guarded && dark.phase.dayTime < 23000 && !enclosedSection(ctx, branch, cells)
+  if (refit && !branch.segmentTask && (cave || branch.nightOven)) {
+    const armor = await require('./mine-night-armor').nightArmor(ctx, branch, layer.id, note, dark.phase.dayTime)
+    if (armor) return armor
+  }
   if (!branch.segmentTask && (guarded || cave || dark.phase.dayTime >= 23000)) {
     const room = plan.storage.find(r => r.layer === layer.id)?.access?.from
     if (!room || !prior || note.returned === key || gap(feet, room) < 3) return null

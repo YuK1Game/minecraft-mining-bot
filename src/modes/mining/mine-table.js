@@ -200,6 +200,17 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
     if (!await carry(branch, { wood }) || stopped()) return null
     const standing = near()
     if (standing) return { cell: standing, placed: false }
+    return install(branch, TABLE)
+  }
+
+  async function setFurnace (branch = branchOf()) {
+    if (!branch?.plan || stopped() || !insideMine(ctx, branch) || count(items(), 'furnace') < 1 ||
+        require('../station-yard').inHomeYard(ctx)) return null
+    return install(branch, 'minecraft:furnace')
+  }
+
+  async function install (branch, name) {
+    const furnace = name === 'minecraft:furnace'
     const hands = ports()
     let cells = spots(branch.plan).slice(0, 3)
     if (!cells.length && !localOnly) for (const to of wallStands(branch)) {
@@ -211,7 +222,7 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
     }
     // Nothing beside the Bot here (in the shaft's bay, the storage room): the craft goes the old way, and is looked at
     // again from the next place.
-    if (!cells.length) { say('ここでは坑道の横に作業台を置けるマスがないため、地上の作業台を使います'); return null }
+    if (!cells.length) { if (!furnace) say('ここでは坑道の横に作業台を置けるマスがないため、地上の作業台を使います'); return null }
     let why = null
     for (const cell of cells) {
       if (stopped()) return null
@@ -221,7 +232,9 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
         if (!confirmed(dug)) { why = dug?.detail ?? dug?.reason ?? dug?.code ?? '横の壁を掘れません'; continue }
       }
       const at = { x: cell.x, y: cell.y, z: cell.z }
-      if (await hands.place(at, TABLE)) {
+      const stock = count(items(), name)
+      if (await hands.place(at, name)) {
+        if (furnace) return !stopped() && items() && count(items(), name) === stock - 1 ? { cell: at, placed: true } : null
         store().mineTablePlaced = { ...at }
         say(`作業台を坑道の横 (${at.x}, ${at.y}, ${at.z}) に置き、地上へ上がらずにここで作ります`)
         return { cell: at, placed: true }
@@ -230,7 +243,7 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
       why = hands.refusal() ?? '作業台を置けません'
       if (!hands.placementRetrySafe()) break
     }
-    if (!stopped()) rest(why ?? '作業台を置けません')
+    if (!furnace && !stopped()) rest(why ?? '作業台を置けません')
     return null
   }
 
@@ -288,7 +301,7 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
     return true
   }
 
-  return { set, back, carry, reclaim, ready, near, spots, wallStands, rest, resting, kit, kitAsked }
+  return { set, setFurnace, back, carry, reclaim, ready, near, spots, wallStands, rest, resting, kit, kitAsked }
 }
 
 // A diamond recipe with every ingredient in hand uses no planks, so a

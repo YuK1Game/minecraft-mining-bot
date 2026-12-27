@@ -1,0 +1,60 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { inMain } = require('./helpers/branch-mine-table')
+const { nightArmor } = require('../src/modes/mining/mine-night-armor')
+
+test('a refit smelts one chestplate in a safe wall at night, checks the bag, recovers the empty furnace and equips it', async t => {
+  const { w, count, set, placed } = await inMain(t)
+  const { ctx, branch } = w, note = {}
+  ctx.memory.stage = 'nether'
+  ctx.memory.recovery = { rearm: true, lootChecked: true }
+  ctx.shared.expeditionStarterOnly = true
+  branch.request = { resource: 'raw_iron', layer: 'upper', requester: 'nether', targetHeld: 24 }
+  const before = structuredClone(branch.request), climbs = w.climbs.length
+  const worn = []
+  ctx.runtime.armor = () => ({ known: true, worn })
+  set('raw_iron', 12)
+  set('coal', 3)
+  set('cobblestone', 64)
+  set('stone_sword', 1)
+  let receipt = false
+  ctx.minePorts.house.smelt = async (at, name, qty, fuel, n, output) => {
+    assert.equal(w.getBlock(at.x, at.y, at.z).name, 'minecraft:furnace')
+    assert.deepEqual([name, qty, fuel, n, output], ['minecraft:raw_iron', 8, 'minecraft:coal', 1, 'minecraft:iron_ingot'])
+    if (receipt) { set('raw_iron', 4); set('coal', 2); set('iron_ingot', 8) }
+    return 8
+  }
+  ctx.operations.armor = { equipBest: async () => {
+    assert.equal(count('iron_chestplate'), 1)
+    set('iron_chestplate', 0)
+    worn.push({ name: 'minecraft:iron_chestplate', count: 1 })
+  } }
+  const old = ctx.operations.playerWorkstations.recoverAt
+  ctx.operations.playerWorkstations.recoverAt = async p => {
+    if (w.getBlock(p.x, p.y, p.z).name !== 'minecraft:furnace') return old(p)
+    assert.ok(receipt)
+    w.put(p, 'air')
+    w.give('furnace')
+    return { phase: 'completed' }
+  }
+  const run = (dayTime = 15500) => nightArmor(ctx, branch, 'upper', note, dayTime)
+  assert.equal(await run(23000), null)
+  w.inv.uncertain = true
+  assert.equal(await run(), null)
+  w.inv.uncertain = false
+  for (let i = 0; i < 3; i++) await run()
+  assert.equal(worn.length, 0)
+  assert.equal(count('raw_iron'), 12)
+  receipt = true
+  for (let i = 0; i < 6 && !worn.length; i++) await run()
+  assert.equal(worn[0]?.name, 'minecraft:iron_chestplate', JSON.stringify(w.lines.slice(-6)))
+  assert.equal(count('raw_iron'), 4)
+  assert.equal(count('furnace'), 1)
+  assert.equal(count('crafting_table'), 1)
+  assert.equal(placed.filter(p => p.name === 'minecraft:furnace').length, 1)
+  assert.deepEqual(branch.request, before)
+  assert.equal(w.climbs.length, climbs)
+  assert.equal(await run(), null)
+})

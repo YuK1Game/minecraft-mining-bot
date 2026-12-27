@@ -191,6 +191,13 @@ test('nether rearming can work a closed section on the iron level after loot rec
   assert.deepEqual(w.branch.request, requested)
   assert.deepEqual(w.ctx.memory.recovery, recover)
   assert.equal((await leaveMine(w.ctx, w.branch)).code, 'MINE_NIGHT_HOLD')
+  // A refit can also outlive its death record when the reserve has
+  // already been checked. The same live iron order still owns the floor.
+  w.ctx.memory.recovery = null
+  assert.equal((await run())?.result?.code, 'MINE_SEGMENT_ADVANCED')
+  assert.equal(w.branch.progress.upper.cursor, cursor + 2)
+  assert.deepEqual(w.branch.request, requested)
+  assert.equal(w.climbs.length, climbs)
 })
 
 test('an optional overnight section never cuts a passage into an open cave while bringing iron home', async t => {

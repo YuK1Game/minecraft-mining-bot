@@ -66,7 +66,7 @@ function createMinePorts (ctx) {
       const ready = await tools(options)
       return ready.serverConfirmed === true ? supplies.ensure(plan, options) : ready
     }, ensureSegment: (plan, segment) => lighting.finish(plan, segment.clear ? segment : stepCells(plan, segment)),
-    storage, lighting, scope: () => scopeOf(ctx), inventory: actions.inventory }
+    storage, lighting, house: actions.house, scope: () => scopeOf(ctx), inventory: actions.inventory }
 }
 
 module.exports = { createMinePorts, ladderSupportStand }

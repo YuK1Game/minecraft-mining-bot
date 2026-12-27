@@ -18,6 +18,8 @@ const { createDragonSupplies } = require('../../src/modes/dragon-supplies')
 const NIGHT = { overworld: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 3 * 24000 + 15500 } }
 const REQUEST = { resource: 'raw_iron', targetHeld: 8 }
 const RECIPES = {
+  'minecraft:furnace': [{ cobblestone: 8 }, 1, true],
+  'minecraft:iron_chestplate': [{ iron_ingot: 8 }, 1, true],
   'minecraft:stone_pickaxe': [{ cobblestone: 3, stick: 2 }, 1, true],
   'minecraft:stone_sword': [{ cobblestone: 2, stick: 1 }, 1, true],
   'minecraft:diamond_sword': [{ diamond: 2, stick: 1 }, 1, true],
