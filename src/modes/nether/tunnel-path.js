@@ -101,7 +101,7 @@ function standsOn (c, node, dug) {
 // came. `dug` holds the keys of the tunnel's own cells, `blocked(p)` says a cell is left out for now, `openCost` is
 // what a cell standing open costs (none by the fortress, where the open space is where the way leads).
 // Returns { path, reached, searched, why: { floor, lava, falling, unknown }, gain }.
-function findPath (getBlock, at, goal, { level, dug = null, blocked = null, ahead = AHEAD, reach = REACH, budget = BUDGET, minY = MIN_Y, maxY = MAX_Y, openCost = OPEN_COST, returning = false } = {}) {
+function findPath (getBlock, at, goal, { level, dug = null, blocked = null, allowStep = null, ahead = AHEAD, reach = REACH, budget = BUDGET, minY = MIN_Y, maxY = MAX_Y, openCost = OPEN_COST, returning = false } = {}) {
   const ox = at.x - 64, oz = at.z - 64
   const id = (x, y, z) => ((x - ox) << 14) | (y << 7) | (z - oz)
   // One read a block: the checks of neighbouring steps ask for the same cells again and again.
@@ -135,6 +135,7 @@ function findPath (getBlock, at, goal, { level, dug = null, blocked = null, ahea
       if (old?.closed || blocked?.(n)) continue
       const check = checkStep(get, node.p, n)
       if (!check.ok) { why[check.why] = (why[check.why] ?? 0) + 1; continue }
+      if (allowStep && !allowStep(get, node.p, n, check.open)) continue
       if (check.open.some(c => !isAir(get(c.x, c.y, c.z)) && standsOn(c, node, dug))) { why.undercut = (why.undercut ?? 0) + 1; continue }
       // Rock to dig, and cells that stand open without the Bot having dug them (a cave, the ground's surface): there
       // it is seen and shot at, so a trench along a cave's floor is no tunnel either.

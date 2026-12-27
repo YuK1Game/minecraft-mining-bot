@@ -254,6 +254,13 @@ async function hunt (ctx, n) {
   }
   const sword = await require('./nether/hunt-sword').fortressSword(ctx, n, at, enemies, pending)
   if (sword) return sword
+  // Once the spawner is known, branch off inside the tunnel. Waiting for
+  // the platform to be clear before digging a refuge can cost the whole kit.
+  if (!brewTrip && !keepInventoryRule(ctx) && !potion(ctx) &&
+      !(ctx.supplies.remainingEffect?.('fire_resistance') > 20000) && !blazePost.inside(ctx, n, at)) {
+    const gallery = await require('./nether/blaze-gallery').step(ctx, n, at, { enemies, rods, recordStep })
+    if (gallery || !live(ctx)) return gallery ?? pending('要塞の壁を再確認します。')
+  }
   // By the blazes' spawner the hunt is held from a pit next to it (nether/blaze-post.js), not on the open platform.
   if (!brewTrip) {
     const posted = await blazePost.step(ctx, n, at, { blazes: enemies.filter(a => a.entityType === 'minecraft:blaze'), rods: drops.filter(a => a.name === 'minecraft:blaze_rod' && (!cover || cover.allow(cell(a.position)))) })
