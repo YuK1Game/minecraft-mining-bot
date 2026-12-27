@@ -35,6 +35,11 @@ async function storeCargo (ctx, branch, layer, note, bag) {
   const room = require('./mine-commissioning').commissioningPlan(branch.plan, layer, { branch })
   if (!room.pairIds.length || room.pairIds.some(id => !branch.storage?.pairs?.[id])) return null
   const keep = constructionKeep(ctx, branch, layer), request = branch.request
+  if (branch.refillTorches && !branch.torchOven && !count(ctx, 'furnace') &&
+      require('./mine-commissioning').refitDiamonds(ctx, request)) {
+    const stone = require('./mine-light-refill').furnaceMaterial(ctx)
+    if (stone) keep[stone] = Math.max(keep[stone] ?? 0, 40)
+  }
   if (request?.resource) keep[request.resource] = Math.max(keep[request.resource] ?? 0, request.targetHeld ?? 0)
   if (ctx.memory.goal?.key === 'early.home_reserve') {
     for (const item of ['raw_iron', 'raw_gold']) keep[item] = count(ctx, item)

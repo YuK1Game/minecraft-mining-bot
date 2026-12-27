@@ -4,7 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { inMain } = require('./helpers/branch-mine-table')
 const { workAtNight } = require('../src/modes/mining/mine-night-work')
-const { charge } = require('../src/modes/mining/mine-light-refill')
+const { charge, refill } = require('../src/modes/mining/mine-light-refill')
 const night = require('../src/modes/mining/mine-night')
 
 test('night charcoal keeps material for four logs and at least one more pick', () => {
@@ -67,6 +67,98 @@ test('using the chest pair in a new diamond room does not interrupt mining, but 
   set('chest', 2)
   await job.step(ctx.memory)
   assert.equal(ctx.memory.stronghold.departed, true)
+})
+
+test('a deep gallery may craft the furnace only from a full, advertised stone recipe with a reserve', async t => {
+  const { w, count, set } = await inMain(t)
+  const { ctx, branch } = w
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.shared.expeditionStarterOnly = true
+  ctx.runtime.hostiles = () => []
+  ctx.minePorts.house.smelt = async () => assert.fail('do not smelt before placing the received furnace')
+  branch.request = { resource: 'diamond', layer: 'lower', requester: 'stronghold', targetHeld: 5 }
+  branch.refillTorches = true
+  for (const [name, amount] of Object.entries({ coal: 0, charcoal: 0, torch: 1, oak_log: 6, oak_planks: 4,
+    furnace: 0, crafting_table: 1, cobblestone: 1, cobbled_deepslate: 40, stick: 8 })) set(name, amount)
+  night.hold(ctx)
+  ctx.runtime.deepFurnaceRecipe = () => false
+  assert.equal(await workAtNight(ctx), null)
+  ctx.runtime.deepFurnaceRecipe = () => true
+  set('cobbled_deepslate', 39)
+  assert.equal(await workAtNight(ctx), null, 'one normal stone cannot be added to the alternative stack')
+  set('cobbled_deepslate', 40)
+  const out = await workAtNight(ctx)
+  assert.match(out.reason, /木炭用のかまどを作りました/)
+  assert.equal(count('cobblestone'), 2, 'the wall block dug out for the bench adds one stone')
+  assert.equal(count('cobbled_deepslate'), 32)
+  assert.equal(count('furnace'), 1)
+})
+
+test('a full pack keeps the alternative furnace recipe plus a reserve through the night deposit', async t => {
+  const { w, count, set } = await inMain(t)
+  const { ctx, branch } = w
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.shared.expeditionStarterOnly = true
+  ctx.runtime.hostiles = () => []
+  ctx.runtime.deepFurnaceRecipe = () => true
+  ctx.minePorts.house.smelt = async () => assert.fail('no furnace yet')
+  branch.request = { resource: 'diamond', layer: 'upper', requester: 'stronghold', targetHeld: 5 }
+  branch.refillTorches = true
+  for (const [name, amount] of Object.entries({ coal: 0, charcoal: 0, torch: 1, oak_log: 6, oak_planks: 4,
+    furnace: 0, crafting_table: 1, cobblestone: 1, cobbled_deepslate: 0, stick: 8 })) set(name, amount)
+  const { occupied } = require('../src/modes/mining/mine-carry')
+  w.give('cobbled_deepslate', (34 - occupied(w.inv)) * 64)
+  assert.equal(occupied(w.inv), 34)
+  night.hold(ctx)
+  const out = await workAtNight(ctx)
+  assert.match(out?.reason ?? '', /収納.*空き\d+枠/)
+  assert.ok(count('cobbled_deepslate') >= 40)
+  await workAtNight(ctx)
+  assert.equal(count('furnace'), 1)
+  assert.ok(count('cobbled_deepslate') >= 32)
+})
+
+test('received charcoal survives a delayed recovery and the old furnace cannot hold up the next refill', async t => {
+  const { w, count, set } = await inMain(t)
+  const { ctx, branch } = w
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.shared.expeditionStarterOnly = true
+  ctx.runtime.hostiles = () => []
+  branch.request = { resource: 'diamond', layer: 'upper', requester: 'stronghold', targetHeld: 5 }
+  branch.refillTorches = true
+  for (const [name, amount] of Object.entries({ coal: 0, charcoal: 2, stick: 8, torch: 0, furnace: 0 })) set(name, amount)
+  const p = { x: Math.floor(w.feet().x) + 1, y: 66, z: Math.floor(w.feet().z) }
+  w.put(p, 'furnace')
+  branch.torchOven = { layer: 'upper', position: p, input: 'minecraft:birch_log', amount: 2, fuel: 'minecraft:oak_planks' }
+  ctx.minePorts.house.smelt = async () => assert.fail('never burn a received batch twice')
+  let attempts = 0
+  ctx.operations.playerWorkstations.recoverAt = async () => {
+    attempts++
+    return { phase: 'deferred', code: 'STATION_MINING_DENIED' }
+  }
+  const save = ctx.saveMine
+  ctx.saveMine = async () => false
+  night.hold(ctx)
+  await workAtNight(ctx)
+  assert.equal(count('charcoal'), 2)
+  assert.ok(!branch.torchOven.received)
+  ctx.saveMine = save
+  await workAtNight(ctx)
+  assert.equal(count('torch'), 8)
+  assert.equal(count('charcoal'), 0)
+  assert.equal(branch.torchOven.received, true)
+  for (let i = 0; i < 3; i++) await refill(ctx, branch, 24000)
+  assert.equal(attempts, 1)
+  assert.equal(branch.torchOven, undefined)
+  assert.equal(count('furnace'), 0)
+  assert.equal(w.getBlock(p.x, p.y, p.z).name, 'minecraft:furnace')
+  branch.torchOven = { layer: 'lower', position: { ...p, y: 22 }, received: true }
+  assert.equal(await refill(ctx, branch, 24000), null, 'no additional wait for a remote station')
+  assert.equal(branch.torchOven, undefined)
+  assert.equal(attempts, 1)
 })
 
 test('the stronghold night shift crafts, smelts and recovers the furnace at the current level, then releases the same ore order', async t => {

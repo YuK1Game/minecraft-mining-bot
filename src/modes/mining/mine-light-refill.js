@@ -25,6 +25,15 @@ function charge (items, sticks) {
   return { input: log.name, amount, fuel: plank?.name, make: forFuel.name.replace(/_log$/, '_planks') }
 }
 
+// Only one advertised recipe can be used at a time. If either could
+// be chosen, keep the normal stone reserve after the craft.
+function furnaceMaterial (ctx) {
+  const stone = count(ctx, 'cobblestone')
+  if (stone >= 40) return 'cobblestone'
+  if (stone < 8 && count(ctx, 'cobbled_deepslate') >= 40 && ctx.runtime.deepFurnaceRecipe?.() === true) return 'cobbled_deepslate'
+  return null
+}
+
 async function refill (ctx, branch, dayTime) {
   const before = scope(ctx), bag = inventory(ctx), actions = ctx.minePorts, house = actions?.house
   const held = name => count(ctx, name), oven = branch.torchOven
@@ -38,7 +47,9 @@ async function refill (ctx, branch, dayTime) {
   if (!feet || !shaft || Math.floor(feet.x) === shaft.x && Math.floor(feet.z) === shaft.z) return null
   const layer = branch.plan.layers.find(l => l.y === levelOf(feet))?.id
   if (!layer || !branch.lobbyReady?.[layer] || !branch.shaft?.landings?.[layer]) return null
-  const key = [before, branch.plan.id, layer, ctx.shared.mineNightHold?.round, held('torch'), held('charcoal'), held('furnace')].join('/')
+  if (oven && !oven.received && oven.layer !== layer) return null
+  const batches = Math.min(4, held('stick'), Math.max(held('coal'), held('charcoal')))
+  const key = [before, branch.plan.id, layer, ctx.shared.mineNightHold?.round, held('torch'), held('charcoal'), held('furnace'), oven?.received].join('/')
   const trial = ctx.shared.mineLightMisses
   if (trial?.key === key && trial.count >= 3) return null
   const fail = reason => {
@@ -51,34 +62,17 @@ async function refill (ctx, branch, dayTime) {
     ctx.log?.('採掘場: ' + reason)
     return working(reason)
   }
-  if (oven) {
-    const p = oven.position
-    if (layer !== oven.layer || Math.hypot(feet.x - p.x - 0.5, feet.y - p.y, feet.z - p.z - 0.5) > 4) return null
-    const b = at(ctx, p)
-    if (!b?.known) return null
-    if (!/^minecraft:(?:lit_)?furnace$/.test(b.name)) {
-      delete branch.torchOven
-      await save(ctx, branch, before)
-      return null
+  // Station recovery can be deferred while the furnace is hot or the
+  // mining face is inaccessible. The charcoal already received is usable.
+  // Persist that fact before consuming it so the next step never refuels.
+  if (oven && held('charcoal') > 0 && !oven.received) {
+    oven.received = true
+    if (!await save(ctx, branch, before)) {
+      delete oven.received
+      return fail('木炭の受け取りを記録しています。')
     }
-    if (!held('charcoal')) {
-      if (!await save(ctx, branch, before)) return fail('木炭用のかまどの記録を確認します。')
-      ctx.activity?.(`坑内で松明用の木炭を${oven.amount}個焼いています。`)
-      await house.smelt(p, oven.input, oven.amount, oven.fuel, Math.ceil(oven.amount / 1.5), 'minecraft:charcoal', { waitBatch: oven.amount })
-      if (!live(ctx, before)) return null
-      if (!held('charcoal')) return fail('木炭の受け取りを確認します。')
-    }
-    const prior = held('furnace')
-    const result = await ctx.operations.playerWorkstations.recoverAt(p, { signal: ctx.signal })
-    if (!live(ctx, before)) return null
-    if (result?.phase !== 'completed' || held('furnace') <= prior) return fail('木炭を焼いたかまどを回収しています。')
-    delete branch.torchOven
-    await save(ctx, branch, before)
-    return done('坑内で木炭を受け取り、かまどを回収しました。')
   }
-  if (held('torch') >= 8) return null
-  const batches = Math.min(4, held('stick'), Math.max(held('coal'), held('charcoal')))
-  if (batches > 0) {
+  if (batches > 0 && held('torch') < 8 && (!oven || oven.received)) {
     const prior = held('torch')
     await house.craft('minecraft:torch', batches, null, { fitMaterials: true })
     if (!live(ctx, before)) return null
@@ -87,9 +81,49 @@ async function refill (ctx, branch, dayTime) {
     delete ctx.shared.mineNightHold
     return done(`坑内で松明を${held('torch') - prior}本作りました。採掘の準備を続けます。`)
   }
+  if (oven) {
+    const p = oven.position
+    // The workstation registry owns the block and any outstanding
+    // recovery. Only retire the lighting job, never mark a pickup here.
+    const finish = async (recovered, bookkeepingOnly = false) => {
+      delete branch.torchOven
+      if (!await save(ctx, branch, before)) {
+        branch.torchOven = oven
+        return fail('松明用の木炭作りの完了を記録します。')
+      }
+      const result = done(recovered ? '坑内で木炭を受け取り、かまどを回収しました。' : '木炭を受け取りました。かまどの回収は後に回します。')
+      // A stale job on another level causes no inventory event to wait for.
+      return bookkeepingOnly ? null : result
+    }
+    if (oven.layer !== layer || Math.hypot(feet.x - p.x - 0.5, feet.y - p.y, feet.z - p.z - 0.5) > 4) {
+      return oven.received ? finish(false, true) : null
+    }
+    const b = at(ctx, p)
+    if (oven.received && (!b?.known || b.name !== 'minecraft:furnace')) return finish(false, true)
+    if (!b?.known) return null
+    if (!/^minecraft:(?:lit_)?furnace$/.test(b.name)) {
+      delete branch.torchOven
+      await save(ctx, branch, before)
+      return null
+    }
+    if (!oven.received) {
+      if (!await save(ctx, branch, before)) return fail('木炭用のかまどの記録を確認します。')
+      ctx.activity?.(`坑内で松明用の木炭を${oven.amount}個焼いています。`)
+      await house.smelt(p, oven.input, oven.amount, oven.fuel, Math.ceil(oven.amount / 1.5), 'minecraft:charcoal', { waitBatch: oven.amount })
+      if (!live(ctx, before)) return null
+      if (!held('charcoal')) return fail('木炭の受け取りを確認します。')
+      oven.received = true
+      if (!await save(ctx, branch, before)) { delete oven.received; return fail('木炭の受け取りを記録しています。') }
+    }
+    const prior = held('furnace')
+    const result = await ctx.operations.playerWorkstations.recoverAt(p, { signal: ctx.signal })
+    if (!live(ctx, before)) return null
+    return finish(result?.phase === 'completed' && held('furnace') > prior)
+  }
+  if (held('torch') >= 8) return null
   const load = charge(bag.items, held('stick'))
-  if (!load || dayTime >= 22000 || !digTool(bag.items, 'minecraft:stone') ||
-      !held('furnace') && held('cobblestone') < 40 || held('coal') || held('charcoal')) return null
+  if (!load || dayTime >= 22000 || !digTool(bag.items, 'minecraft:stone') || held('coal') || held('charcoal')) return null
+  if (!held('furnace') && !furnaceMaterial(ctx)) return null
   const table = createMineTable(ctx, actions)
   if (!table.ready(branch) || !(table.spots(branch.plan).length || table.wallStands(branch).length)) return null
   if (!load.fuel) {
@@ -117,4 +151,4 @@ async function refill (ctx, branch, dayTime) {
   return done('坑道の壁に木炭用のかまどを置きました。')
 }
 
-module.exports = { refill, charge }
+module.exports = { refill, charge, furnaceMaterial }

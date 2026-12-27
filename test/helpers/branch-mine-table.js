@@ -51,8 +51,9 @@ async function inMain (t) {
   ops.crafting.openInventory = async () => { open = { table: false } }
   ops.crafting.craft = async (output, { times = 1 } = {}) => {
     const [base, per, table] = RECIPES[output] ?? []
-    const parts = output === 'minecraft:stone_pickaxe' && w.ctx.runtime.deepPickRecipe?.() && count('cobblestone') < 3
-      ? { cobbled_deepslate: 3, stick: 2 } : base
+    let parts = base
+    if (output === 'minecraft:stone_pickaxe' && w.ctx.runtime.deepPickRecipe?.() && count('cobblestone') < 3) parts = { cobbled_deepslate: 3, stick: 2 }
+    if (output === 'minecraft:furnace' && w.ctx.runtime.deepFurnaceRecipe?.() && count('cobblestone') < 8) parts = { cobbled_deepslate: 8 }
     if (!parts) throw Error('no recipe ' + output)
     if (table && open?.table !== true) throw Error('作業台を開いていません')
     for (let i = 0; i < times; i++) {
