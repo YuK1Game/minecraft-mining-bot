@@ -394,6 +394,27 @@ test('after a death at night the respawn by the bed tries the bed once before th
 // Live 2026-12-24 18:51:08-19:01:34 JST: a long trip of the starter jobs (the first tools, a walk to the trees) dug its
 // own night pit at (236, 117, 130), 7 m from the bed (229, 118, 130), at the received time 11639, and the expedition
 // waited for that trip until the morning (「待ち OWNER は期限切れ」); the bed was not used.
+test('an overworld mining death during a Nether refill restores bedtime without abandoning a pickup or a live crossing', () => {
+  const { nightTakes, nightYield } = require('../src/modes/dragon-night')
+  const bed = bedOf(origin)
+  const record = {
+    stage: 'nether', early: { outfitted: true }, lastLife: { connectionId: 'new', deathId: 0 },
+    lastDeath: { dimension: 'overworld', stage: 'nether' },
+    nether: { site: bed, homeGate: { ...bed, x: bed.x + 11 }, roundTrip: true, gate: { x: 1, y: 60, z: 1 },
+      departure: { from: 'overworld', connectionId: 'old', deathId: 0 } }
+  }
+  const shared = { expeditionStarterOnly: true, playerHouse: { origin, done: true }, worldTime: { ticks: 13900, source: 'server_set_time' } }
+  const args = { record, shared, feet: { ...bed, z: bed.z - 20 }, runtime: { raw: () => ({ dimension: 'overworld' }) } }
+  assert.equal(nightTakes(args), true)
+  record.lootRecovery = { dimension: 'overworld' }
+  assert.equal(nightYield(args), null)
+  delete record.lootRecovery
+  assert.equal(nightTakes({ ...args, feet: record.nether.homeGate }), false)
+  assert.equal(nightTakes({ ...args, feet: { ...bed, y: bed.y - 43 } }), false)
+  record.nether.departure.connectionId = 'new'
+  assert.equal(nightTakes(args), false)
+})
+
 test('after a Nether loss the new life can sleep while gathering supplies, and leaves its drops for the next crossing', () => {
   const { nightYield, recoveryHoldsNight } = require('../src/modes/dragon-night')
   const bed = bedOf(origin)

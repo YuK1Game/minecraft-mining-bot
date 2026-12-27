@@ -66,7 +66,11 @@ function firstScout (record) {
 // a gate crossing. The Nether loot is still a goal after re-entry.
 function refitting (record) {
   const n = record?.nether, life = record?.lastLife
-  return record?.stage === 'nether' && record.lastDeath?.dimension === 'nether' &&
+  // A second loss while mining or gathering in the overworld replaces
+  // the Nether death record without starting a new gate crossing.
+  const loss = record?.lastDeath
+  const refitLoss = loss?.dimension === 'nether' || (loss?.dimension === 'overworld' && loss.stage === 'nether')
+  return record?.stage === 'nether' && refitLoss &&
     !!n?.homeGate && n.roundTrip === true && !n.returning && life?.deathId != null &&
     (!n.departure || n.departure.deathId !== life.deathId || n.departure.connectionId !== life.connectionId)
 }
