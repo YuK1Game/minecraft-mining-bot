@@ -37,6 +37,28 @@ test('armor combat preemption retains the sent ACK but sends no next move and ne
   assert.equal(f.armor.snapshot().worn.find(x => x.piece === 'chestplate').name, 'minecraft:iron_chestplate')
 })
 
+test('an empty source can omit its optional stack ID only when both exact slots and the positive equipment ID arrive', async () => {
+  for (const mode of ['empty', 'equipment-id-missing', 'wrong-empty-id', 'source-missing', 'count-missing', 'duplicate']) {
+    const f = scene(), pending = f.armor.equipBest()
+    await turn()
+    const r = requests(f)[0].params.requests[0]
+    f.armor.preemptForCombat()
+    const src = { slot: r.actions[0].source.slot, count: 0 }
+    const dst = { slot: r.actions[0].destination.slot, count: 1, item_stack_id: 502 }
+    if (mode === 'equipment-id-missing') delete dst.item_stack_id
+    if (mode === 'wrong-empty-id') src.item_stack_id = 200
+    if (mode === 'count-missing') delete src.count
+    const main = mode === 'source-missing' ? [] : mode === 'duplicate' ? [src, src] : [src]
+    f.armor.applyPacket('item_stack_response', { responses: [{ request_id: r.request_id, status: 'ok',
+      containers: [{ slot_type: { container_id: 'armor' }, slots: [dst] },
+        { slot_type: { container_id: 'hotbar_and_inventory' }, slots: main }] }] })
+    const result = await pending
+    assert.equal(result[0].serverConfirmed, mode === 'empty', mode)
+    assert.equal(requests(f).length, 1)
+    assert.equal(f.crafting.rawItem(src.slot).count, mode === 'empty' ? 0 : 1)
+  }
+})
+
 test('preempting while inventory opens prevents the unsent armor request and leaves the replacement GUI alone', async () => {
   const f = scene(); let opened
   f.crafting.openInventory = () => new Promise(resolve => { opened = resolve })

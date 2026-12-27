@@ -224,7 +224,10 @@ function createArmor ({ client, getState, crafting, allocateRequestId, store = {
           // Preserve a newer real descriptor even if that generic ACK erased it.
           if (shared && latest && latest.revision !== attempt.equipmentRevision) shared.commit(kind, attempt.next.offhand ? 0 : slot, latest.item, latest.source)
           const equipment = receivedItem(attempt.raw, responseSlot(response, kind, slot, 1))
-          const main = receivedItem(attempt.previous, responseSlot(response, 'main', attempt.next.sourceSlot, empty(attempt.previous) ? 0 : 1))
+          // The protocol can omit the optional ID on the emptied source.
+          // A swap still needs both positive IDs and both exact counts.
+          const main = receivedItem(attempt.previous, responseSlot(response, 'main', attempt.next.sourceSlot,
+            empty(attempt.previous) ? 0 : 1, { allowMissingEmptyStackId: true }))
           validateMain(crafting, shared, attempt.next.sourceSlot, attempt.mainBefore, main)
           if (latest && latest.revision !== attempt.equipmentRevision && !same(latest.item, equipment)) throw Error('防具の新しい受信結果を古い要求で上書きできません。')
           // The callback updates only this proven main slot, with the actual
