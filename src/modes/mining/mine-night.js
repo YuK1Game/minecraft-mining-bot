@@ -34,6 +34,14 @@ function hold (ctx) {
 
 // The expedition's night in a mine whose way out was refused this night: a DAWN wait until the morning, or null (and
 // the note is let go once it is day).
+function ironShift (ctx, branch) {
+  const { stage, recovery, lootRecovery, lastDeath } = ctx.memory ?? {}
+  const recovered = recovery?.at && recovery.at === lastDeath?.at && lastDeath.mineDrops
+  return stage === 'nether' && branch?.request?.resource === 'raw_iron' && branch.request.requester === stage &&
+    (!recovery || recovery.rearm && recovery.lootChecked && (recovery.gather?.name || recovered)) &&
+    (!lootRecovery || !require('../dragon-night').recoveryHoldsNight(ctx.memory))
+}
+
 function localFloorRefill (ctx, note) {
   const branch = ctx.memory?.early?.mine?.branch
   if (!branch || branch.vein || branch.retiring || branch.pendingAction || ctx.shared.inventoryUncertain || !ctx.getBlock) return false
@@ -42,9 +50,8 @@ function localFloorRefill (ctx, note) {
   const order = branch.request
   // The last slab can go into the last cell of a section. A continuing
   // iron order can use the same wall table before starting the next one.
-  const between = order?.requester === 'nether' && ctx.memory.stage === 'nether' && !order.delivered &&
-    order.resource === 'raw_iron' && held(bag, order.resource) < order.targetHeld &&
-    !ctx.memory.lootRecovery && !ctx.memory.recovery && !branch.intent
+  const between = ironShift(ctx, branch) && !order.delivered &&
+    held(bag, order.resource) < order.targetHeld && !branch.intent
   if (!branch.segmentTask && !between) return false
   if (slabs == null || slabs >= 12 || held(bag, 'cobblestone') < 35 || held(bag, 'crafting_table') < 1 ||
       !require('../dig-tool').digTool(bag.items, 'minecraft:stone')) return false
@@ -116,4 +123,4 @@ async function observeBelow (ctx) {
   }
 }
 
-module.exports = { hold, held, night, holding, observeBelow }
+module.exports = { hold, held, night, holding, observeBelow, ironShift }

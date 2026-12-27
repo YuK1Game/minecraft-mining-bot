@@ -4,7 +4,7 @@ const { inventory, count, live, scope, received, at, key: cellKey, solid } = req
 const { wallClosed } = require('./mine-shaft-boundary')
 const { mineSteps, stepCells } = require('./mine-geometry')
 const { insideMine } = require('./mine-location')
-const { night } = require('./mine-night')
+const { night, ironShift } = require('./mine-night')
 const { occupied, cargo, constructionKeep } = require('./mine-carry')
 const { digTool } = require('../dig-tool')
 
@@ -75,11 +75,10 @@ async function workAtNight (ctx, { danger = false } = {}) {
   // A reserve being replenished after a Nether loss uses the same
   // commissioned iron level. Leave an unfinished recovery untouched.
   const recovered = recovery?.at && recovery.at === ctx.memory?.lastDeath?.at && ctx.memory.lastDeath.mineDrops
-  const refit = stage === 'nether' && branch?.request?.resource === 'raw_iron' && branch.request.requester === stage &&
-    (!recovery || recovery.rearm && recovery.lootChecked && (recovery.gather?.name || recovered))
+  const refit = ironShift(ctx, branch)
   if (!dark || note.round !== Math.floor(dark.clock.time / 24000) || !(refit || (stage === 'early' && !recovery)) ||
       !branch?.plan || branch.retiring || branch.vein || branch.capacityDestination || branch.homeCapacityPending ||
-      (lootRecovery && (!refit || require('../dragon-night').recoveryHoldsNight(ctx.memory))) || !ctx.minePorts || !live(ctx) ||
+      (lootRecovery && !refit) || !ctx.minePorts || !live(ctx) ||
       !(ctx.runtime.raw()?.health >= 14) || !insideMine(ctx, branch)) return null
   const feet = ctx.getFeet(), bag = inventory(ctx), plan = branch.plan
   const layer = plan.layers.find(row => Math.min(Math.abs(row.y - feet.y), Math.abs(row.y - 0.5 - feet.y)) < 0.12)
@@ -103,6 +102,10 @@ async function workAtNight (ctx, { danger = false } = {}) {
     }
   }
   if (!branch.segmentTask && occupied(bag) > 32) return storeCargo(ctx, branch, layer.id, note, bag)
+  if (refit && branch.resumedIron && dark.phase.dayTime < 23000 && !branch.request.delivered) {
+    const result = await require('./mine-seam-finish').inspectResumedIron(ctx, branch)
+    if (result) return { phase: 'working', reason: '夜間に施工した坑道から、鉄鉱石を回収しています。', result }
+  }
   const progress = branch.progress?.[layer.id], cursor = progress?.cursor
   const step = Number.isInteger(cursor) && mineSteps(plan, { layer: layer.id })[cursor]
   if (!step || !['main', 'branch'].includes(step.kind) || branch.segmentTask && branch.segmentTask.stepId !== step.id) return null

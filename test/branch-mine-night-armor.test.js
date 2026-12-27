@@ -5,11 +5,18 @@ const assert = require('node:assert/strict')
 const { inMain } = require('./helpers/branch-mine-table')
 const { nightArmor } = require('../src/modes/mining/mine-night-armor')
 
-test('a pending iron order can replenish a spent slab stack between two sections at night', async t => {
+for (const refit of [false, true]) test(`a pending iron order can replenish a spent slab stack between two sections at night (rearm ${refit})`, async t => {
   const { w, set, count } = await inMain(t)
   const { ctx, branch } = w
   const night = require('../src/modes/mining/mine-night')
   ctx.memory.stage = 'nether'
+  if (refit) {
+    ctx.memory.recovery = { rearm: true, lootChecked: true, dimension: 'nether', gather: { name: 'iron_helmet', count: 1 } }
+    ctx.memory.nether = { homeGate: { x: 2, y: 64, z: 2 }, roundTrip: true }
+    ctx.memory.lastLife = { deathId: 1 }
+    ctx.memory.lastDeath = { dimension: 'nether' }
+    ctx.memory.lootRecovery = { dimension: 'overworld' }
+  }
   branch.request = { resource: 'raw_iron', layer: 'upper', requester: 'nether', targetHeld: 17 }
   set('raw_iron', 9)
   set('cobblestone_slab', 0)
@@ -20,6 +27,10 @@ test('a pending iron order can replenish a spent slab stack between two sections
   const climbs = w.climbs.length
   assert.equal(branch.segmentTask, undefined)
   assert.equal(night.hold(ctx).code, 'MINE_NIGHT_HOLD')
+  if (refit) {
+    assert.equal(night.held(ctx).wait.code, 'DAWN', 'do not take over a pending overworld pickup')
+    ctx.memory.lootRecovery.dimension = 'nether'
+  }
   assert.equal(night.held(ctx), null)
   night.hold(ctx)
   assert.equal(night.held(ctx).wait.code, 'DAWN')

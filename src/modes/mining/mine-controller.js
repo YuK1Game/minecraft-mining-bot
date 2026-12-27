@@ -400,6 +400,10 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(count(ctx,resource)>=targetHeld){
     return deliverRequest(ctx,branch,`${resource} ${count(ctx,resource)}個を受信し、採掘場から戻りました。`)
   }
+  if(branch.resumedIron && resource==='raw_iron'){
+    const face=await require('./mine-seam-finish').inspectResumedIron(ctx,branch)
+    if(face)return outcome(face,'再開した坑道で鉄鉱石を確認しています。')
+  }
   // Direct orders (including home reserve iron) also need the ore banked
   // in deeper rooms. The index only selects a door: actually open it and
   // check the inventory before retiring a layer or digging another one.

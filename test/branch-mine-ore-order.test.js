@@ -177,6 +177,8 @@ test('an iron refit without a new seam resumes an unfinished observed approach o
   saved.cursor = cursor + 4
   assert.equal(layerOf(branch, 'raw_iron'), other, 'the vein is checked after the last cut')
   saved.cursor++
+  assert.equal(layerOf(branch, 'raw_iron'), other, 'an extra night section cannot replace the vein check')
+  delete branch.resumedIron
   assert.equal(layerOf(branch, 'raw_iron'), first)
 })
 

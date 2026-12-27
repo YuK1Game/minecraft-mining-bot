@@ -31,7 +31,8 @@ function resumedIron (branch) {
   if (!task || request?.resource !== 'raw_iron' || request.layer !== task.layer ||
       !branch.shaft?.landings?.[task.layer] || !branch.lobbyReady?.[task.layer]) return null
   const state = branch.progress?.[task.layer]
-  if (!state || state.cursor > task.end + 1 || state.cursor >= state.stepCount) return null
+  if (!state || !Number.isInteger(task.end) || task.end < 0 || task.end >= state.stepCount ||
+      state.blocked?.some(s => s.fromCursor <= task.end && s.toCursor > task.end)) return null
   return branch.plan.layers.find(l => l.id === task.layer && supportsResource(l, request.resource)) ?? null
 }
 function selectedLayer (branch, resource) {

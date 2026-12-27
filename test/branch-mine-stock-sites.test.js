@@ -176,6 +176,30 @@ test('diamonds over an adjoining wall pocket are mined from below, then the pock
   assert.equal(get(65), 'minecraft:stone')
 })
 
+test('a resumed iron order checks the completed night cut before leaving its layer or commissioning another chest', async t => {
+  const w = await upper(t), { ctx, branch } = w
+  const steps = mineSteps(w.plan, { layer: 'upper' })
+  const end = steps.indexOf(steps.filter(s => s.kind === 'main')[1])
+  assert.ok(branch.progress.upper.cursor > end)
+  branch.request = { resource: 'raw_iron', requester: 'nether', layer: 'upper', targetHeld: 10 }
+  branch.resumedIron = { layer: 'upper', end }
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'nether'
+  ctx.memory.nether = { roundTrip: true }
+  w.put({ x: 9, y: 68, z: 7 }, 'iron_ore')
+  w.put({ x: 9, y: 69, z: 7 }, 'iron_ore')
+  const start = branch.progress.upper.cursor
+  const before = () => w.items.filter(i => i.name === 'minecraft:raw_iron').reduce((n, i) => n + i.count, 0)
+  const total = before()
+  for (let i = 0; i < 18 && (branch.resumedIron || branch.vein); i++) {
+    await requestMine(ctx, { resource: 'raw_iron', targetHeld: 10, requester: 'nether' })
+  }
+  assert.equal(before(), total + 2)
+  assert.equal(branch.progress.upper.cursor, start)
+  assert.equal(branch.resumedIron, undefined)
+  assert.equal(branch.vein, undefined)
+})
+
 test('a received ore pocket beside a completed section is worked before further corridors',async t=>{
   const w=await upper(t),cursor=w.branch.progress.upper.cursor
   const leftover={x:9,y:66,z:7}
