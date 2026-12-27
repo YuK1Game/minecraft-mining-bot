@@ -96,7 +96,21 @@ function bandWanted (ctx, branch, { resource, targetHeld }) {
     !branch.ironBand.checkedGravel && branch.ironBand.why?.some(entry => entry.name === 'gravel')
   if (!reconsider && Number.isFinite(until) && (ctx.now ?? Date.now)() < until) return false
   const feet = ctx.getFeet?.(), approach = branch.plan.shaft?.approach
-  return !!feet && !!approach && Math.hypot(feet.x - approach.x, feet.z - approach.z) <= NEAR
+  if (!feet || !approach) return false
+  if (Math.hypot(feet.x - approach.x, feet.z - approach.z) <= NEAR) return true
+  // A single route can take the Bot past the shaft without a decision
+  // near it. From a far branch, look only at terrain already received.
+  const band = availableBand(ctx, branch)
+  if (band.low <= branch.plan.shaft.bottomY || branch.request?.requester !== 'nether' ||
+      Math.abs(feet.y - current.y) > 1 || !ctx.getBlock || !ctx.shared) return false
+  const last = ctx.shared.ironLandingLook
+  if (last?.plan === branch.plan.id && last.scope === scope(ctx) &&
+      (branch.progress?.[current.id]?.confirmedSteps ?? 0) < last.steps + 12) return false
+  const { rungInstalled } = require('./mine-shaft')
+  for (let y = band.low; y <= band.high; y++) {
+    if (rungInstalled(ctx, branch.plan.shaft, y) && rungInstalled(ctx, branch.plan.shaft, y + 1)) return true
+  }
+  return false
 }
 
 // The cells to ask for: the plan's own unreceived cells first, then the centres of the survey's unreceived sections;
@@ -116,7 +130,7 @@ function bandCells (planned, approach) {
 
 // The plan of the band level, with the band's unreceived terrain asked for between plans while each round brings some
 // of it. tries: the plans made; asked: the rounds of asking. gone: the mine, the life or the plan changed under it.
-async function planBand (ctx, branch, request, before, band) {
+async function planBand (ctx, branch, request, before, band, receivedOnly) {
   const previous = branch.plan, mine = ctx.memory.early.mine, need = ironToCome(ctx, request)
   const world = ctx.runtime.host?.()?.world ?? { getBlock: ctx.getBlock }
   const sleep = ctx.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
@@ -129,7 +143,7 @@ async function planBand (ctx, branch, request, before, band) {
       between: band.low > previous.shaft.bottomY,
       ownedFills: [...(branch.supportFills ?? []), ...(branch.temporarySeals ?? [])], isProtected: protectedByWorkings(mine.sites ?? [], previous.scope) }, { signal: ctx.signal })
     if (gone()) return { gone: true }
-    if (planned.status !== 'observing' || tries >= MAX_PLANS || clock() - started >= TRY_MS) return { planned, tries, asked }
+    if (receivedOnly || planned.status !== 'observing' || tries >= MAX_PLANS || clock() - started >= TRY_MS) return { planned, tries, asked }
     const cells = bandCells(planned, previous.shaft?.approach)
     const missing = () => cells.reduce((n, p) => n + (at(ctx, p)?.known === true ? 0 : 1), 0)
     const had = missing()
@@ -159,9 +173,18 @@ async function addIronBand (ctx, branch, request) {
   const before = scope(ctx), previous = branch.plan, now = (ctx.now ?? Date.now)()
   const current = selectedLayer(branch, request.resource)
   const band = availableBand(ctx, branch)
-  const { planned, tries, asked, gone } = await planBand(ctx, branch, request, before, band)
+  const feet = ctx.getFeet(), door = previous.shaft.approach
+  const remote = Math.hypot(feet.x - door.x, feet.z - door.z) > NEAR
+  const { planned, tries, asked, gone } = await planBand(ctx, branch, request, before, band, remote)
   if (!live(ctx, before)) return stopped()
   if (gone) return null
+  if (remote && planned.status !== 'planned') {
+    // Do not postpone a full survey once the Bot returns to the ladder.
+    ctx.shared.ironLandingLook = { plan: previous.id, scope: before, steps: branch.progress?.[current.id]?.confirmedSteps ?? 0 }
+    const detail = planned.diagnostics?.refusals?.slice(0, 4).map(refusalSaid).join('、')
+    ctx.log?.(`採掘場: 既設のはしごの周囲に鉄までの通路を確認できません（${planned.code ?? planned.status}${detail ? '・' + detail : ''}）。今の支線を続けます。`)
+    return null
+  }
   const tally = [tries > 1 ? `計画 ${tries} 回` : '', asked ? `地形の問い合わせ ${asked} 回` : ''].filter(Boolean).map(part => `、${part}`).join('')
   let progress = null, code = planned.code ?? planned.status ?? 'MINE_PLAN_FAILED'
   if (planned.status === 'planned') {

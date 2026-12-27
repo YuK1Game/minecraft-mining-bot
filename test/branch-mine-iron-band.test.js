@@ -82,6 +82,18 @@ for (const height of [24, 30]) test(`a deep shaft can reach observed iron at Y${
   ores(f, plan, 24)
   if (height === 30) {
     f.put({ ...plan.shaft.columns[1], y: 24 }, 'gravel')
+    branch.request.requester = 'nether'
+    ctx.getFeet = () => ({ ...plan.shaft.approach, x: plan.shaft.approach.x + 45, y: 47.5 })
+    let requests = 0
+    ctx.minePorts = { observe: () => { requests++ } }
+    await addIronBand(ctx, branch, IRON)
+    assert.equal(requests, 0)
+    assert.equal(branch.ironBand, undefined, 'a failed remote check must leave the local survey available')
+    assert.equal(bandWanted(ctx, branch, IRON), false, 'avoid repeating a failed remote check each tick')
+    ctx.getFeet = () => plan.shaft.approach
+    assert.equal(bandWanted(ctx, branch, IRON), true)
+    ctx.getFeet = () => ({ ...plan.shaft.approach, x: plan.shaft.approach.x + 45, y: 47.5 })
+    delete ctx.shared.ironLandingLook
     ores(f, plan, height)
   }
   const old = structuredClone(branch.progress)
