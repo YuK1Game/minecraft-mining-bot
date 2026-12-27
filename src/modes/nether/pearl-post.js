@@ -219,6 +219,34 @@ async function prepareReturn (ctx, n, at, now = Date.now()) {
   return require('./hole-heal').unseal(ctx, post, { shot: shooterNear(ctx, post, state ?? {}, now), now })
 }
 
+function usableHole (get, h, covered) {
+  return !!h?.mouth && Array.isArray(h.cells) && stands(get, h) && (!covered || (shelter.enclosed(get, h) &&
+    solid(get(h.mouth.x, h.mouth.y - 1, h.mouth.z)) &&
+    [0, 1, 2].every(dy => isAir(get(h.mouth.x, h.mouth.y + dy, h.mouth.z))) && checkStep(get, h.cells[0], h.mouth).ok)) &&
+    openRays(get, h.mouth) >= VIEW_RAYS
+}
+
+const pickups = (hunt, h) => (hunt.spots ?? []).filter(p => far(p, h.mouth) <= 2).length
+
+// One revisit per stay to a productive post, only when the forest at its
+// level is occupied again. A fresh view of the walls and floor is required.
+function provenHole (ctx, n, hunt, at, mobs) {
+  const state = ctx.shared.netherPearlPost ?? {}, level = require('./hunt-level')
+  if (!hunt.arrived || hunt.arrived.revisited || !shelter.required(ctx) || typeof ctx.getBlock !== 'function' ||
+      !Array.isArray(n.pearlHoles) || !(ctx.runtime.raw?.()?.health >= 18) || hunt.bare ||
+      (n.pearlPost && (!n.pearlPost.ready || n.pearlPost.sealed || !n.pearlPost.mouth || pickups(hunt, n.pearlPost) >= 2)) ||
+      level.ghastNear(ctx, at) || level.herdNear(ctx, at)) return null
+  const bag = ctx.runtime.inventory?.()
+  if (!bag?.known || bag.uncertain || ctx.shared.inventoryUncertain) return null
+  const supply = require('./shelter-blocks').available(ctx)
+  const spots = n.pearlHoles.filter(h => h?.mouth && far(h.mouth, at) >= 10 && far(h.mouth, at) <= HOLE_BACK_M &&
+    h.mouth.y - at.y <= supply && !state.skip?.includes(h.key) && !state.groundBad?.includes([h.mouth.x, h.mouth.y, h.mouth.z].join()) &&
+    pickups(hunt, h) >= 2 && usableHole(ctx.getBlock, h, true) &&
+    !level.herdNear(ctx, h.mouth) && !level.ghastNear(ctx, h.mouth) &&
+    mobs.filter(m => m.positionKnown !== false && Math.abs(m.position.y - h.mouth.y) <= 2 && far(m.position, h.mouth) <= 18).length >= 2)
+  return spots.sort((a, b) => pickups(hunt, b) - pickups(hunt, a) || far(a.mouth, at) - far(b.mouth, at))[0] ?? null
+}
+
 // → a pending result while the hole is the hunt's step, null when there is no place for one (the hunt in the open).
 async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   const state = ctx.shared ? ctx.shared.netherPearlPost ??= {} : {}
@@ -300,6 +328,15 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // A hole dug before the view was asked of its mouth (or whose view was shut since) is chosen again.
   if (post?.ready && !post.sealed && openRays(getBlock, post.mouth) < VIEW_RAYS) { ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（入口 ${text(post.mouth)}）からは開けた所が見えないため、場所を選び直します`); state.skip = [...(state.skip ?? []), post.key].slice(-20); post = null; delete n.pearlPost }
   if (!post) {
+    if (state.ground && hunt.arrived?.revisited) {
+      const prior = n.pearlHoles?.find(h => h.key === hunt.arrived.revisited && same(h.mouth, state.ground))
+      const level = require('./hunt-level')
+      if (prior && (!usableHole(getBlock, prior, true) || level.herdNear(ctx, prior.mouth) || level.ghastNear(ctx, prior.mouth))) {
+        delete state.ground
+        delete state.groundTries
+        return pending('横穴の状態か周囲の敵が変わったため、手前で待ち伏せ場所を探し直します')
+      }
+    }
     // On the way to open ground (below): there the hole is looked for again.
     if (state.ground) {
       // Reached only on the cell itself, whose view was what chose it: live 2026-12-11 03:29:02-03:29:19 JST the Bot
@@ -323,7 +360,7 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     // A hole made before, standing and seeing out, is used again from its mouth (`nether.pearlHoles`).
     const skipped = new Set(state.skip ?? [])
     const holes = (Array.isArray(n.pearlHoles) ? n.pearlHoles : []).filter(h => h?.mouth && Array.isArray(h.cells) && !skipped.has(h.key))
-    const usable = h => stands(getBlock, h) && (!covered || shelter.enclosed(getBlock, h)) && openRays(getBlock, h.mouth) >= VIEW_RAYS
+    const usable = h => usableHole(getBlock, h, covered)
     const kept = holes.find(h => far(center(h.mouth), feet) <= 2.5 && usable(h))
     const found = kept ? null : site(getBlock, feet, { skip: state.skip ?? [], mobs: covered ? mobs : null }) ??
       (covered && !require('./hunt-level').ghastNear(ctx, feet) && !require('./hunt-level').herdNear(ctx, feet)
@@ -340,8 +377,14 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
       // and 8 higher.
       const fresh = now - (hunt?.level?.arrivedAt ?? -Infinity) < GROUND_HOLD_MS
       const nearBy = h => !fresh || (far(center(h.mouth), feet) <= FRESH_BACK_M && Math.abs(h.mouth.y - feet.y) <= FRESH_BACK_DY)
+      // Give a small detour to a verified pickup site. Only credit the
+      // recent inventory-backed spots, never sightings or attempted hits.
+      const cost = h => {
+        const gains = covered ? pickups(hunt, h) : 0
+        return far(center(h.mouth), feet) - Math.min(gains, 2) * 4
+      }
       const back = holes.filter(h => far(center(h.mouth), feet) <= HOLE_BACK_M && nearBy(h) && !(state.groundBad ?? []).includes(`${h.mouth.x},${h.mouth.y},${h.mouth.z}`) && usable(h) && !level.herdNear(ctx, h.mouth) && !level.ghastNear(ctx, h.mouth))
-        .sort((a, b) => far(center(a.mouth), feet) - far(center(b.mouth), feet))[0]
+        .sort((a, b) => cost(a) - cost(b))[0]
       if (back) {
         state.ground = { ...back.mouth }
         ctx.log?.(`プレイヤーモード: 前に掘った横穴（入口 ${text(back.mouth)}・${Math.round(far(center(back.mouth), feet))}m）へ戻って待ちます`)
@@ -514,4 +557,4 @@ function leave (n) {
   if (n) delete n.pearlPost
 }
 
-module.exports = { leave, prepareReturn, step, site, stands, openRays, openGround, CLOSE_M, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }
+module.exports = { leave, prepareReturn, provenHole, step, site, stands, openRays, openGround, CLOSE_M, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }

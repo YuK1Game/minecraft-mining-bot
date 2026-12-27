@@ -208,6 +208,36 @@ test('missing material or a placement without a receipt never authorizes an open
   }
 })
 
+test('a quiet hunt revisits a productive intact hole only once and only near real endermen', async () => {
+  for (const variant of ['ready', 'one pickup', 'one target', 'damaged', 'recent', 'rejected', 'unknown enemy', 'health']) {
+    const h = hunt({ wall: true })
+    const hole = { key: 'entry', mouth: { x: 0, y: 45, z: 0 }, cells: [{ x: -1, y: 45, z: 0 }, { x: -2, y: 45, z: 0 }] }
+    h.n.pearlHoles = [hole]
+    const state = h.ctx.shared.netherPearlPost = {}
+    const huntState = h.n.pearlHunt
+    Object.assign(huntState, { arrived: { entered: 1 }, spots: [hole.mouth, { x: 1, y: 45, z: 0 }] })
+    for (const p of hole.cells) for (const y of [45, 46]) h.grid.set([p.x, y, p.z].join(), air)
+    if (variant === 'one pickup') huntState.spots.pop()
+    if (variant === 'one target') h.actors.pop()
+    if (variant === 'damaged') h.grid.set('-2,47,0', air)
+    if (variant === 'recent') huntState.contactAt = 95000
+    if (variant === 'rejected') state.skip = [hole.key]
+    if (variant === 'unknown enemy') h.actors[0].positionKnown = false
+    if (variant === 'health') h.ctx.runtime.raw = () => ({ dimension: 'nether', health: 12 })
+    const at = { x: 20, y: 45, z: 0 }
+    await h.ctx.hands.walk({ ...at, x: at.x + 0.5, z: 0.5 })
+    const run = now => require('../src/modes/nether/hunt-level').step(h.ctx, h.n, at, huntState, { now, pending: reason => ({ reason }) })
+    await run(100000)
+    assert.deepEqual(state.ground, variant === 'ready' ? hole.mouth : undefined, variant)
+    if (variant === 'ready') {
+      assert.equal(huntState.arrived.revisited, hole.key)
+      delete state.ground
+      await run(180000)
+      assert.equal(state.ground, undefined)
+    }
+  }
+})
+
 test('the covered view prefers several targets in front of a continuous runway to a single sideways glance', () => {
   const { view, plan } = require('../src/modes/nether/pearl-shelter')
   const { openRays } = require('../src/modes/nether/pearl-post')

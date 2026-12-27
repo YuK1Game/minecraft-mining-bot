@@ -162,6 +162,20 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
   // …1 体も見えません」 turned the Bot back to the tunnel's exit for 11 s, and the walk to the ground began again.
   if (ctx.shared?.netherPearlPost?.ground) { level.since = now; return null }
   delete level.group
+  if (ctx.shared && hunt.arrived && !hunt.arrived.revisited && !level.to && !(level.restUntil > now) &&
+      now - Math.max(hunt.lookAt ?? 0, hunt.contactAt ?? 0, hunt.struckAt ?? 0, level.arrivedAt ?? 0) >= WAIT_MS) {
+    const posts = require('./pearl-post'), next = posts.provenHole(ctx, n, hunt, at, mobs)
+    if (next) {
+      hunt.arrived.revisited = next.key
+      const state = ctx.shared.netherPearlPost ??= {}
+      posts.leave(n)
+      state.inside = false
+      state.ground = { ...next.mouth }
+      delete state.groundTries
+      delete state.restUntil
+      return pending(`複数回パールを拾った横穴（${text(next.mouth)}）の近くにエンダーマンが集まったため、そこへ戻ります`)
+    }
+  }
   if (!n.pearlPost && !hunt.bare && !level.to && !(level.restUntil > now) && (level.moves ?? 0) < MOVES &&
       now - Math.max(level.movedAt ?? level.since, hunt.lookAt ?? 0, hunt.contactAt ?? 0, hunt.struckAt ?? 0) >= WAIT_MS &&
       require('./pearl-shelter').required(ctx) && ctx.runtime.raw?.()?.health >= 16 &&

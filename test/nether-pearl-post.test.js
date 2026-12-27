@@ -412,6 +412,27 @@ test('open ground with a herd of hoglins by it is not gone to', async () => {
   assert.equal(ctx.shared.netherPearlPost.ground, undefined)
 })
 
+test('on a return trip a nearby productive hole outranks an empty one only while its walls and approach stand', async () => {
+  for (const condition of ['safe', 'unknown', 'rejected', 'recent-level']) {
+    const s = scene({ feet: { x: -17.5, y: 60, z: 0.5 } })
+    s.ctx.shared.expeditionStarterOnly = true
+    s.ctx.runtime.raw = () => ({ health: 20, dimension: 'nether', gameRules: { keepinventory: false } })
+    const hole = z => ({ mouth: { x: 4, y: 60, z }, cells: [5, 6].map(x => ({ x, y: 60, z })), key: [4, 60, z, 1, 0].join() })
+    const near = hole(0), proven = hole(12)
+    s.n.pearlHoles = [near, proven]
+    for (const h of s.n.pearlHoles) for (const c of h.cells) {
+      for (const y of [60, 61]) s.set.set([c.x, y, c.z].join(), air)
+    }
+    s.hunt.spots = [proven.mouth, { ...proven.mouth, x: 3 }]
+    if (condition === 'unknown') s.set.set('6,61,13', { known: false })
+    if (condition === 'rejected') s.ctx.shared.netherPearlPost = { skip: [proven.key] }
+    if (condition === 'recent-level') s.hunt.level = { arrivedAt: 900 }
+    await s.run()
+    const expected = condition === 'safe' ? proven.mouth : condition === 'recent-level' ? undefined : near.mouth
+    assert.deepEqual(s.ctx.shared.netherPearlPost.ground, expected, condition)
+  }
+})
+
 test('a hole made before is gone back to when no wall is near, and used again from its mouth', async () => {
   const s = scene()
   for (let i = 0; i < 14 && !s.n.pearlPost?.ready; i++) await s.run()
