@@ -69,6 +69,60 @@ test('using the chest pair in a new diamond room does not interrupt mining, but 
   assert.equal(ctx.memory.stronghold.departed, true)
 })
 
+test('the night crew crafts the outpost pick after the complete active set before the surface supply trip', async t => {
+  const { w, count, set } = await inMain(t)
+  const { ctx, branch } = w
+  const { end, orderForMine } = require('../src/modes/dragon-supply-kit')
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.runtime.armor = () => ({ known: true, worn: ['helmet', 'chestplate', 'leggings', 'boots']
+    .map(piece => ({ name: 'minecraft:diamond_' + piece, count: 1 })) })
+  branch.request = { resource: 'diamond', layer: 'lower', requester: 'stronghold', targetHeld: 3 }
+  for (const [name, amount] of Object.entries({ crafting_table: 0, diamond_pickaxe: 1, diamond_sword: 1,
+    diamond: 3, stick: 4, oak_log: 7, cooked_porkchop: 8 })) set(name, amount)
+  const pickGoal = () => orderForMine(ctx, end).filter(([name]) => name === 'diamond_pickaxe').at(-1)[1]
+  ctx.memory.recovery = {}
+  assert.equal(pickGoal(), 1)
+  delete ctx.memory.recovery
+  w.raw.gameRules = { keepinventory: true }
+  assert.equal(pickGoal(), 1)
+  w.raw.gameRules = { keepinventory: false }
+  assert.equal(pickGoal(), 2)
+  const climbs = w.climbs.length
+  night.hold(ctx)
+  assert.equal(night.held(ctx), null)
+  for (let i = 0; i < 5 && count('diamond_pickaxe') < 2; i++) await ctx.supplies.prepare('end')
+  assert.equal(count('diamond_pickaxe'), 2)
+  assert.equal(count('diamond'), 0)
+  assert.equal(w.climbs.length, climbs)
+  assert.equal(require('../src/modes/mining/mine-table').diamondTable(ctx), null)
+  ctx.memory.stronghold.departed = true
+  assert.equal(pickGoal(), 1)
+})
+
+test('an underground floor refill at night can resume at a full batch of spare deepslate', async t => {
+  const { w, set, count } = await inMain(t)
+  const { ctx, branch } = w
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  branch.request = { resource: 'diamond', layer: 'upper', requester: 'stronghold', targetHeld: 3 }
+  for (const [name, amount] of Object.entries({ crafting_table: 1, cobblestone_slab: 0, cobbled_deepslate_slab: 0,
+    cobblestone: 1, cobbled_deepslate: 34, torch: 15 })) set(name, amount)
+  night.hold(ctx)
+  assert.equal(night.held(ctx)?.wait?.code, 'DAWN', 'three spare stones of mismatched types')
+  set('cobbled_deepslate', 35)
+  assert.equal(night.held(ctx), null)
+  const climbs = w.climbs.length
+  for (let i = 0; i < 4 && !count('cobbled_deepslate_slab'); i++) {
+    await ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request: branch.request })
+  }
+  assert.equal(count('cobbled_deepslate_slab'), 6)
+  assert.ok(count('cobbled_deepslate') >= 32)
+  assert.equal(w.climbs.length, climbs)
+})
+
 test('a deep gallery may craft the furnace only from a full, advertised stone recipe with a reserve', async t => {
   const { w, count, set } = await inMain(t)
   const { ctx, branch } = w

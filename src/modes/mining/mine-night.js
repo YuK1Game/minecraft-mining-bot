@@ -54,8 +54,12 @@ function localFloorRefill (ctx, note) {
   const between = (ironShift(ctx, branch) || equipment) && !order.delivered &&
     held(bag, order.resource) < order.targetHeld && !branch.intent
   if (!branch.segmentTask && !between) return false
-  if (slabs == null || slabs >= 12 || held(bag, 'cobblestone') < 35 || held(bag, 'crafting_table') < 1 ||
+  if (slabs == null || slabs >= 12 || held(bag, 'crafting_table') < 1 ||
       !require('../dig-tool').digTool(bag.items, 'minecraft:stone')) return false
+  // Match supplyNeeds: reserve the deep stone first for filling, then
+  // require one complete three-stone batch of either floor recipe.
+  const deep = held(bag, 'cobbled_deepslate'), reserve = branch.refillCobblestone ? 64 : 32
+  if (deep - reserve < 3 && held(bag, 'cobblestone') - Math.max(0, reserve - deep) < 3) return false
   const section = branch.segmentTask?.stepId ?? `${order.layer}:${branch.progress?.[order.layer]?.cursor}`
   const key = [note.round, branch.plan?.id, section, slabs].join('/')
   if (ctx.shared.mineFloorTried === key) return false

@@ -27,9 +27,22 @@ const end = [...active, ['food', 32], ['arrow', 128], ['cobblestone', 128]]
 const departureGear = require('./player-diamond-gear').GEAR.map(piece => piece.output)
 const miningKit = [...departureGear.map(name => end.find(row => row[0] === name)),
   ...end.filter(([name]) => !departureGear.includes(name))]
+const PICK = 'diamond_pickaxe'
+const minePicks = new Map(end).get(PICK) + new Map(spare).get(PICK)
+const miningWithSpare = [...miningKit.slice(0, departureGear.length), [PICK, minePicks], ...miningKit.slice(departureGear.length)]
+function outpostPickGoal (ctx) {
+  const branch = ctx.memory?.early?.mine?.branch
+  return branch?.plan && !ctx.memory.recovery && !ctx.memory.lootRecovery &&
+    require('./mining/mine-commissioning').refitDiamonds(ctx, branch.request) &&
+    !require('./keep-inventory').keepInventoryRule(ctx) && require('./mining/mine-location').insideMine(ctx, branch)
+    ? minePicks : 0
+}
 function orderForMine (ctx, kit) {
-  return kit === end && ctx.shared?.expeditionStarterOnly && ctx.memory?.stage === 'stronghold' &&
-    !ctx.memory.stronghold?.departed ? miningKit : kit
+  if (kit !== end || !ctx.shared?.expeditionStarterOnly || ctx.memory?.stage !== 'stronghold' ||
+      ctx.memory.stronghold?.departed) return kit
+  // The outpost kit requires a second pick. Finish the worn equipment
+  // first, then take those last three diamonds on the same descent.
+  return outpostPickGoal(ctx) ? miningWithSpare : miningKit
 }
 // The End while the server keeps the inventory over a death (keep-inventory.js): a death costs the walk from the outpost
 // bed and nothing else, so working iron or better is enough. The diamond kit asks for twenty-nine diamonds, and a kit
@@ -123,4 +136,4 @@ function compactReserveKit (items = [], worn = []) {
   return combined(end, extraParts)
 }
 
-module.exports = { home, spare, spareCompact, end, endLight, orderForMine, countOrBetter, nether, combined, compactReserveKit, matches, count, full, bare, workingPickTier, hasWorkingPick, homeCarryNeed, refitIronCost }
+module.exports = { home, spare, spareCompact, end, endLight, orderForMine, outpostPickGoal, countOrBetter, nether, combined, compactReserveKit, matches, count, full, bare, workingPickTier, hasWorkingPick, homeCarryNeed, refitIronCost }

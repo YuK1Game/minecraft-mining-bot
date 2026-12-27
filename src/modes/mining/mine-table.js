@@ -333,7 +333,13 @@ function diamondTable (ctx) {
   if (!branch?.plan || branch.segmentTask || branch.vein || branch.pendingAction || branch.retiring) return null
   const bag = ctx.runtime.inventory?.()
   if (!bag?.known || bag.uncertain || !Array.isArray(bag.items)) return null
-  const piece = require('../player-diamond-gear').nextGearNeed({ items: bag.items, worn: ctx.runtime.armor?.() })
+  const { GEAR, nextGearNeed } = require('../player-diamond-gear')
+  const worn = ctx.runtime.armor?.()
+  let piece = nextGearNeed({ items: bag.items, worn })
+  if (!piece && worn?.known && Array.isArray(worn.worn) &&
+      count(bag.items, 'diamond_pickaxe') < require('../dragon-supply-kit').outpostPickGoal(ctx)) {
+    piece = GEAR.find(p => p.output === 'diamond_pickaxe')
+  }
   if (!piece || count(bag.items, 'diamond') < piece.diamonds || count(bag.items, 'stick') < piece.sticks) return null
   const table = createMineTable(ctx, ctx.minePorts)
   if (!table.ready(branch) || !(table.near() || table.spots(branch.plan).length || table.wallStands(branch).length)) return null
