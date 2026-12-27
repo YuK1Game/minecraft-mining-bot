@@ -504,6 +504,10 @@ async function stepNether (ctx) {
   }
   const cooldown = await afterEntry(ctx, n, n.gate, 'nether')
   if (cooldown) return cooldown
+  if (n.roundTrip && n.sheltered) {
+    const cover = await require('./nether/gate-screen').step(ctx, n, at, (ctx.now ?? Date.now)())
+    if (cover) return cover
+  }
   if (!n.returning && !n.sheltered) {
     const cover = await outpost(ctx, n)
     if (cover) return cover
@@ -516,6 +520,16 @@ async function stepNether (ctx) {
   }
   // A hunt for pearls that had begun to strike is not left for supplies (nether/warped-forest.js `resumeHunt`).
   resumeHunt(ctx, n)
+  // A pending crossing can outlive the retreat flag (a heal by the
+  // portal). The departure only records intent. Only portalProof can
+  // confirm arrival, and a later life or crossing invalidates the intent.
+  const dep = n.departure, life = ctx.memory.lastLife, last = ctx.memory.lastTransition
+  if (!n.returning && n.pearlGoal && held(ctx, 'minecraft:ender_pearl') > 0 &&
+      dep?.from === 'nether' && dep.connectionId && dep.connectionId === raw.connectionId &&
+      life?.connectionId === dep.connectionId && life.deathId != null && life.deathId === dep.deathId &&
+      Number.isSafeInteger(dep.sequence) && dep.sequence === (last?.connectionId === dep.connectionId ? last.sequence : 0)) {
+    n.returning = 'secure_pearls'
+  }
   if (n.returning !== 'supplies') delete n.returningFor
   if (!n.returning && !n.roundTrip) n.returning = 'probe'
   if (n.returning) {

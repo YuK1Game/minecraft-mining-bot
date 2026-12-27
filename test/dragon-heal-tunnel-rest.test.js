@@ -10,9 +10,10 @@ const solid = { known: true, name: 'minecraft:netherrack', boundingBox: 'block',
 const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
 // A 1x2 tunnel along x at feet Y40.
 const getBlock = (x, y, z) => z === 1800 && [40, 41].includes(y) && x >= 1940 && x <= 1960 ? air : solid
-function wait ({ dug = true, food = 10, hunger = 16, threatened = false, hitAgo = 60000, feet = { x: 1950.5, y: 40, z: 1800.5 }, mealReady = true } = {}) {
+function wait ({ dug = true, food = 10, hunger = 16, threatened = false, hitAgo = 60000, feet = { x: 1950.5, y: 40, z: 1800.5 }, mealReady = true, returning = 'supplies' } = {}) {
   const calls = []
   const record = { nether: { gate: { x: 1932, y: 73, z: 1456 }, returning: 'supplies', fortressTunnel: { dug: dug ? ['1949,40,1800', '1950,40,1800', '1951,40,1800'] : [] } }, recovery: null }
+  record.nether.returning = returning
   const now = 1000000
   const out = heal({
     ctx: { getFeet: () => feet, getBlock, hands: { walk: async () => true },
@@ -24,6 +25,17 @@ function wait ({ dug = true, food = 10, hunger = 16, threatened = false, hitAgo 
   })
   return out.then(result => ({ result, calls, record }))
 }
+
+test('an injury on the way home never converts an existing cargo goal to a temporary health retreat', async () => {
+  for (const returning of ['secure_pearls', 'secure_rods', 'pearls', 'rods']) {
+    for (const dug of [true, false]) {
+      const { calls, record } = await wait({ returning, dug })
+      assert.deepEqual(calls, [dug ? 'eat' : 'gate'])
+      assert.equal(record.nether.returning, returning)
+      assert.equal(record.nether.returningFor, undefined)
+    }
+  }
+})
 
 test('fed, unseen and in its own tunnel, the Bot eats and waits there', async () => {
   const { result, calls, record } = await wait()

@@ -105,7 +105,7 @@ function openGround (getBlock, at, bad = [], local = false) {
   return best ? { x: best.x, y: best.y, z: best.z } : null
 }
 
-function site (getBlock, feet, { skip = [] } = {}) {
+function site (getBlock, feet, { skip = [], mobs = null } = {}) {
   const mouths = [...walkableCells({ ...feet, y: feet.y + 1.62 }, getBlock).values()].filter(p => far(center(p), feet) <= SEARCH_M)
   let best = null
   for (const mouth of mouths) {
@@ -128,7 +128,8 @@ function site (getBlock, feet, { skip = [] } = {}) {
       }
       if (!ok) continue
       const d = far(center(mouth), feet)
-      if (!best || d < best.d) best = { mouth, cells, key, d }
+      const cost = mobs?.length ? shelter.view(getBlock, mouth, cells[0], mobs).cost : 0
+      if (!best || d + cost < best.d + best.cost) best = { mouth, cells, key, d, cost }
     }
   }
   return best
@@ -324,7 +325,7 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     const holes = (Array.isArray(n.pearlHoles) ? n.pearlHoles : []).filter(h => h?.mouth && Array.isArray(h.cells) && !skipped.has(h.key))
     const usable = h => stands(getBlock, h) && (!covered || shelter.enclosed(getBlock, h)) && openRays(getBlock, h.mouth) >= VIEW_RAYS
     const kept = holes.find(h => far(center(h.mouth), feet) <= 2.5 && usable(h))
-    const found = kept ? null : site(getBlock, feet, { skip: state.skip ?? [] }) ??
+    const found = kept ? null : site(getBlock, feet, { skip: state.skip ?? [], mobs: covered ? mobs : null }) ??
       (covered && !require('./hunt-level').ghastNear(ctx, feet) && !require('./hunt-level').herdNear(ctx, feet)
         ? shelter.plan(ctx, n, mobs, state.skip ?? [], openRays) : null)
     if (kept) {

@@ -36,6 +36,23 @@ test('respawning at a bed after a Nether death starts resupply without a portal 
   assert.equal(ctx.memory.nether.arrival, undefined)
 })
 
+test('an interrupted home crossing resumes for actual pearls only in the same life and dimension sequence', async () => {
+  for (const change of [{}, { deathId: 1 }, { connectionId: 'b' }, { sequence: 2 }, { from: 'overworld' }, { empty: true }]) {
+    const ctx = fixture('nether', { ender_pearl: change.empty ? 0 : 2 })
+    const n = ctx.memory.nether
+    ctx.memory.lastTransition = { from: 'overworld', to: 'nether', sequence: 3, connectionId: 'a', deathId: 0 }
+    n.arrival = { key: 'a:3', cleared: true }
+    n.departure = { from: 'nether', connectionId: 'a', sequence: 3, deathId: 0, ...change }
+    n.pearlGoal = 14
+    n.warped = { x: 0, z: 0 }
+    n.fortressTunnel = { goal: n.warped, done: true, dug: [] }
+    n.returningFor = 'health'
+    await stepNether(ctx)
+    assert.equal(n.returning === 'secure_pearls', !Object.keys(change).length, JSON.stringify(change))
+    assert.equal(n.stashSeen?.ender_pearl ?? 0, 0)
+  }
+})
+
 test('a second fortress trip makes a spare stone sword under cover before the iron sword breaks', async () => {
   const ctx = fixture('nether', { iron_sword: 1, stick: 2, crafting_table: 1, iron_pickaxe: 1 })
   const bag = ctx.runtime.inventory().items

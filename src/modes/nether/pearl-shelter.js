@@ -5,15 +5,11 @@
 const { keepInventoryRule } = require('../keep-inventory')
 const { walkableCells } = require('../player-drops')
 const { cell, center, distance, live } = require('../dragon-nether-portal')
-const { isAir, floorOk, cellIssue, key } = require('./tunnel-cells')
-const { clearLine, clicks } = require('../house/house-steps')
+const { isAir, cellIssue, key } = require('./tunnel-cells')
+const { clearLine } = require('../house/house-steps')
+const { full, read, available, heldBlocks, put } = require('./shelter-blocks')
 
 const required = ctx => ctx.shared?.expeditionStarterOnly === true && !keepInventoryRule(ctx)
-const material = /^minecraft:(?:netherrack|dirt|cobbled_deepslate)$/
-const cobble = 'minecraft:cobblestone'
-const { COBBLE_KEEP } = require('./tunnel-picks')
-const read = (get, p, up = 0) => get(p.x, p.y + up, p.z)
-const full = b => floorOk(b) && !/fence|wall|stairs|slab|chest|door|sand$|gravel/.test(b.name)
 const clear = (get, p) => full(read(get, p, -1)) && isAir(read(get, p)) && isAir(read(get, p, 1))
 const step = (p, dx, dz) => ({ x: p.x + dx, y: p.y, z: p.z + dz })
 const higher = (p, h) => ({ ...p, y: p.y + h })
@@ -29,14 +25,36 @@ function enclosed (get, post) {
   return post.cells.length === 2 && post.cells.every(c => clear(get, c)) && walls(post).every(p => full(read(get, p)))
 }
 
-function available (ctx) {
-  const bag = ctx.runtime.inventory?.()
-  if (!bag?.known || bag.uncertain || ctx.shared.inventoryUncertain) return 0
-  // The first trip digs a tunnel. A return trip need not dig any rock.
-  const extra = Math.max(0, heldBlocks(bag.items, cobble) - COBBLE_KEEP)
-  return bag.items.reduce((sum, i) => sum + (material.test(i?.name) && i.count > 0 ? i.count : 0), extra)
+// Project the ray through the one-block opening after the side walls and
+// ceiling are in place. A clear line before construction is not enough.
+// Start the terrain check at the mouth, so it also works on an uncut wall.
+function view (get, mouth, front, mobs) {
+  const dx = mouth.x - front.x, dz = mouth.z - front.z
+  const eye = { ...center(front), y: front.y + 1.62 }
+  let deep = 0, seen = 0
+  for (const m of mobs) {
+    const p = m.position
+    if (!p || m.positionKnown === false || Math.abs(p.y - front.y) >= 3 || distance(p, eye) >= 32) continue
+    const along = (p.x - eye.x) * dx + (p.z - eye.z) * dz
+    const across = (p.x - eye.x) * dz - (p.z - eye.z) * dx
+    if (along <= 2 || Math.abs(across) >= along) continue
+    const head = { ...p, y: p.y + 2.55 }
+    const through = back => {
+      const fraction = (0.501 + back) / (along + back), side = across * fraction
+      const y = eye.y + (head.y - eye.y) * fraction
+      if (Math.abs(side) >= 0.49 || y >= front.y + 1.99 || y <= front.y) return false
+      return clearLine(get, { x: eye.x + dx * 0.501 + side * dz, y, z: eye.z + dz * 0.501 - side * dx }, head, cell(head))
+    }
+    if (through(1)) { deep++; seen++ } else if (through(0)) seen++
+    if (deep >= 2) break
+  }
+  // Prefer a continuous approach to a mouth on the lip of a drop.
+  const runway = [1, 2].every(d => {
+    const p = step(mouth, d * dx, d * dz)
+    return clear(get, p) && isAir(read(get, p, 2)) && !cellIssue(get, p)
+  })
+  return { seen, cost: (seen ? 0 : 5) + (deep ? 0 : 3) + (seen >= 2 ? 0 : 1) + (runway ? 0 : 3) }
 }
-const heldBlocks = (items, name) => items.reduce((sum, i) => sum + (i?.name === name && i.count > 0 ? i.count : 0), 0)
 
 function plan (ctx, n, mobs, skip, openRays) {
   const feet = ctx.getFeet(), get = ctx.getBlock, blocks = available(ctx)
@@ -55,16 +73,8 @@ function plan (ctx, n, mobs, skip, openRays) {
       const id = [key(mouth), -dx, -dz].join()
       if (skip.includes(id) || !clear(get, front) || !clear(get, mouth) || !isAir(read(get, mouth, 2)) ||
           cellIssue(get, mouth) || ![front, end].every(p => !cellIssue(get, p) && !cellIssue(get, higher(p, 1)))) continue
-      const eyes = { ...center(front), y: front.y + 1.62 }
-      // No booth on a treetop nine blocks above the mob, or facing away from it.
-      const sight = mobs.find(m => {
-        const p = m.position, head = { ...p, y: p.y + 2.55 }
-        return Math.abs(p.y - end.y) < 3 && distance(p, eyes) < 32 &&
-          (p.x - eyes.x) * dx + (p.z - eyes.z) * dz > 2 &&
-          Math.abs((p.x - eyes.x) * dz - (p.z - eyes.z) * dx) < (p.x - eyes.x) * dx + (p.z - eyes.z) * dz &&
-          clearLine(get, eyes, head, cell(head))
-      })
-      if (!sight || openRays(get, mouth) < 2) continue
+      const sight = view(get, mouth, front, mobs)
+      if (!sight.seen || d + sight.cost >= cost || openRays(get, mouth) < 2) continue
       const post = { mouth, cells: [front, end], key: id, build: true, ready: false }
       const parts = walls(post)
       // The first roof block needs an adjacent face. Where both roof
@@ -79,7 +89,7 @@ function plan (ctx, n, mobs, skip, openRays) {
       const todo = parts.filter(p => !full(read(get, p)))
       if (todo.length > blocks || todo.some(p => !isAir(read(get, p)) || read(get, p).protected || read(get, p).protectionSource || dug.has(key(p)) || cellIssue(get, p) ||
         (p.y === mouth.y && !full(read(get, p, -1))) || mobs.some(m => distance(m.position, center(p)) < 1))) continue
-      const score = d + todo.length / 12
+      const score = d + todo.length / 12 + sight.cost
       if (score < cost) { best = post; cost = score }
     }
   }
@@ -102,40 +112,6 @@ function nextPart (get, post) {
   // Stand under the target. The neighbour's vertical face is visible here.
   for (const p of roofs) order.push([p, higher(p, -2)])
   return order.find(([p]) => !full(read(get, p)))
-}
-
-async function put (ctx, post, p, active) {
-  const { interactions, inventory } = ctx.operations
-  const stock = () => {
-    const items = ctx.runtime.inventory().items
-    const rock = items.filter(i => i?.count > 0 && material.test(i.name))
-    if (rock.length || heldBlocks(items, cobble) <= COBBLE_KEEP) return rock
-    return items.filter(i => i?.name === cobble && i.count > 0)
-  }
-  let item = stock().find(i => i.slot < 9)
-  if (!item && stock().length && active()) {
-    await inventory.equip(stock()[0].slot)
-    item = stock().find(i => i.slot < 9)
-  }
-  if (!item || !active()) return false
-  const count = () => heldBlocks(ctx.runtime.inventory().items, item.name)
-  for (const c of clicks(ctx.getBlock, { position: p })) {
-    if (!full(read(ctx.getBlock, c.clicked))) continue
-    const eye = ctx.getFeet()
-    const front = (eye.x - c.clicked.x - 0.5) * (p.x - c.clicked.x) +
-      (eye.y + 1.62 - c.clicked.y - 0.5) * (p.y - c.clicked.y) + (eye.z - c.clicked.z - 0.5) * (p.z - c.clicked.z)
-    if (front <= 0.5) continue
-    const options = { ...c, position: p, slot: item.slot }
-    if (!interactions.previewPlaceAgainst(options)?.ready || !active()) continue
-    const before = count()
-    post.awaiting = { p, name: item.name, before }
-    const result = await interactions.placeAgainst(options)
-    if (!active() || result?.confirmedBy !== 'server_block_and_inventory' ||
-        read(ctx.getBlock, p)?.name !== item.name || count() !== before - 1) return false
-    delete post.awaiting
-    return true
-  }
-  return false
 }
 
 async function build (ctx, n, post, at, { walk, failed, pending }) {
@@ -198,7 +174,8 @@ async function watch (ctx, post, state, at, { now, hunt, order, comes, sees, hea
   const candidates = order.filter(m => (!state.focus || state.focus.id === m.runtimeId) && comes(m) &&
     !state.missedDraws.some(t => t.id === m.runtimeId))
   const deep = candidates.find(m => sees(end, m))
-  const peek = !shot && candidates.find(m => sees(front, m))
+  const close = order.some(m => m.runtimeId === state.focus?.id && distance(m.position, center(end)) < 5)
+  const peek = !shot && !close && now - (hunt.contactAt ?? -Infinity) >= 6000 && candidates.find(m => sees(front, m))
   const target = deep || peek
   if (!target) {
     if (!state.focus && !shot && order.length) {
@@ -227,4 +204,4 @@ async function watch (ctx, post, state, at, { now, hunt, order, comes, sees, hea
   return pending('横穴の奥で、誘った1体を迎え撃ちます')
 }
 
-module.exports = { required, enclosed, walls, plan, build, watch }
+module.exports = { required, enclosed, walls, view, plan, build, watch }

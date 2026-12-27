@@ -115,9 +115,12 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
     const arrival = record.nether.arrival
     const gateCooling = Boolean(arrival && !arrival.cleared && Number.isFinite(arrival.leftAt) && now() - arrival.leftAt < 16000)
     if (record.nether.gate && !gateCooling) {
-      record.nether.returning = 'supplies'
-      // Said to the nether's step: a walk back for health is let go once the health is back (dragon-nether.js).
-      record.nether.returningFor = 'health'
+      // A refuge may cancel a health retreat. Keep a prior cargo or
+      // objective return intact across the same heal.
+      if (!record.nether.returning) {
+        record.nether.returning = 'supplies'
+        record.nether.returningFor = 'health'
+      }
       // The fight gives way to the walk back for a few seconds (combat-coordinator.js `yieldToGate`), within reach of
       // the gate only: far from it the walk ends nowhere and the enemy beside the Bot is the fight's.
       if (require('./dragon-nether-route').gateYields(feet, record.nether.gate)) require('./nether/fight-yield').give(shared, 5000, now())
@@ -176,7 +179,7 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
       }
     }
     if (dim === 'nether' && record.nether.gate) {
-      record.nether.returning = 'supplies'
+      record.nether.returning ||= 'supplies'
       delete record.nether.returningFor
       return nether(ctx)
     }

@@ -208,6 +208,35 @@ test('missing material or a placement without a receipt never authorizes an open
   }
 })
 
+test('the covered view prefers several targets in front of a continuous runway to a single sideways glance', () => {
+  const { view, plan } = require('../src/modes/nether/pearl-shelter')
+  const { openRays } = require('../src/modes/nether/pearl-post')
+  const h = hunt()
+  const front = { x: 1, y: 45, z: 0 }, mouth = { ...front, x: 2 }
+  const straight = view(h.ctx.getBlock, mouth, front, h.actors)
+  const side = view(h.ctx.getBlock, mouth, front, [mob('side', 7.5, 5)])
+  assert.equal(straight.seen, 2)
+  assert.equal(side.seen, 1)
+  assert.ok(straight.cost < side.cost)
+  assert.equal(view(h.ctx.getBlock, mouth, front, [mob('behind', -3, 0)]).seen, 0)
+  const group = [mob('a', 0.5, 10.5), mob('b', 1.5, 12.5), h.actors[0]]
+  assert.deepEqual(plan(h.ctx, h.n, group, [], openRays).mouth, { x: 0, y: 45, z: 2 })
+  h.grid.set('3,44,0', air)
+  assert.ok(view(h.ctx.getBlock, mouth, front, h.actors).cost > straight.cost)
+})
+
+test('an angry target close to the roof is not met by stepping out to the front cell', async () => {
+  const h = hunt({ wall: true })
+  const post = { mouth: { x: 0, y: 45, z: 0 }, cells: [{ x: -1, y: 45, z: 0 }, { x: -2, y: 45, z: 0 }], key: 'a', ready: true }
+  for (const c of post.cells) for (const y of [c.y, c.y + 1]) h.grid.set([c.x, y, c.z].join(), air)
+  const state = { view: 'a', focus: { until: 30000, id: 'angry' }, drawnAt: {} }
+  const out = await require('../src/modes/nether/pearl-shelter').watch(h.ctx, post, state, post.cells[1], {
+    now: 10000, hunt: {}, order: [mob('angry', 1.5, 2)], comes: () => true, sees: p => p === post.cells[0],
+    walk: () => assert.fail('no forward step'), goIn: () => 'covered', failed: () => 'failed'
+  })
+  assert.equal(out, 'covered')
+})
+
 test('the next wall cannot be placed until the preceding debit arrives even when a block is already visible', async () => {
   const h = hunt()
   let calls = 0
