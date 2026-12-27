@@ -180,6 +180,32 @@ test('a Nether iron inspection stays at home and never uses an unreceived furnac
   assert.equal(f.opens.length, n, 'an unchanged empty bank does not monopolize the next dispatch')
 })
 
+test('an iron trip arriving at the furnace from outside on the same step distributes its load before crafting', async () => {
+  const f = furnaceWorkServer({ raw_iron: 20, iron_ingot: 4, coal: 8 })
+  const { ctx } = f
+  Object.assign(ctx.memory, { stage: 'nether', nether: { roundTrip: true },
+    recovery: { rearm: true, lootChecked: true, gather: { name: 'iron_chestplate', count: 1 } } })
+  ctx.shared.expeditionStarterOnly = true
+  ctx.minePorts = {}
+  const base = ctx.shared.playerHouse.origin, feet = ctx.getFeet
+  let outside = true
+  ctx.getFeet = () => outside ? { x: base.x - 1.5, y: base.y + 1, z: base.z + 9.5 } : feet()
+  for (const key of ['approach', 'walk']) {
+    const move = ctx.hands[key]
+    ctx.hands[key] = async (...args) => { outside = false; return move(...args) }
+  }
+  const supplies = require('../src/modes/dragon-supplies').createDragonSupplies(ctx)
+  const out = await supplies.acquire('iron_ingot', 24)
+  assert.equal(out.done, false)
+  assert.equal(out.result?.code, 'KIT_IRON_COOKING')
+  assert.equal(f.held('iron_ingot'), 4)
+  assert.deepEqual([...f.ovens.values()].map(o => o.slots[0].count), [8, 8, 4])
+  assert.equal(f.held('raw_iron'), 0)
+  f.cooked()
+  await supplies.acquire('iron_ingot', 24)
+  assert.equal(f.held('iron_ingot'), 24)
+})
+
 test('a replacement pickaxe during Nether recovery checks all three home ovens after a death', async () => {
   const f = furnaceWorkServer()
   f.ctx.memory.stage = 'nether'

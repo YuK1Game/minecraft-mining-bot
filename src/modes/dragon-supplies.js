@@ -690,6 +690,14 @@ function createDragonSupplies (ctx) {
       if (resumeIron && !furnace) return pending(trouble ?? '原鉄を入れたかまどの位置と射線を確認します。')
       let need = fetching ? gather.need : null
       if (furnace && !cancelled()) {
+        // station() can walk in from outside on this very step. The
+        // home check above then ran at the door, before any oven was
+        // in reach. Give the home ovens the large load before a single
+        // station can take all of it.
+        if (kit && !fieldIron && batch > 8 && held(material) > 8) {
+          const cooking = await homeIron.prepareTripIron(ctx, target, { held, house, acquire })
+          if (cooking) return cooking
+        }
         house.reset()
         const options = fieldIron ? { recoverColdIron: true, waitBatch: fuel ? 8 : 1 } : {}
         if (name === 'iron_ingot' || name === 'gold_ingot') {
