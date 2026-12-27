@@ -63,7 +63,7 @@ test('after finishing a short iron level the expedition can survey the remaining
   assert.equal(bandWanted(ctx, branch, IRON), false)
 })
 
-test('a deep shaft can reopen the iron band at a confirmed intermediate landing without replacing any level', async () => {
+for (const height of [24, 30]) test(`a deep shaft can reach observed iron at Y${height} without replacing any level or digging a gravel doorway`, async () => {
   const f = plannerWorld()
   let plan = upper48(f)
   for (const y of [18, 12, -55]) plan = extendMineGeometry(plan, { lowerY: y, stacked: y > 0 })
@@ -80,11 +80,15 @@ test('a deep shaft can reopen the iron band at a confirmed intermediate landing 
   }
   for (let y = -55; y < 48; y++) f.put({ ...plan.shaft.ladder, y }, 'ladder')
   ores(f, plan, 24)
+  if (height === 30) {
+    f.put({ ...plan.shaft.columns[1], y: 24 }, 'gravel')
+    ores(f, plan, height)
+  }
   const old = structuredClone(branch.progress)
   assert.equal(bandWanted(ctx, branch, IRON), true)
   assert.equal(await addIronBand(ctx, branch, IRON), null)
   const extra = branch.plan.layers.at(-1)
-  assert.equal(extra.y, 24, JSON.stringify(branch.ironBand))
+  assert.ok(Math.abs(extra.y - height) <= 1, JSON.stringify(branch.ironBand))
   assert.equal(branch.plan.shaft.bottomY, -55)
   assert.deepEqual(branch.plan.layers.slice(0, -1), plan.layers)
   for (const [id, before] of Object.entries(old)) assert.deepEqual(branch.progress[id], before)

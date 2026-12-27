@@ -17,7 +17,7 @@
 // at Y48 the try found nothing received in the band (MINE_LOWER_ORE_OBSERVATION_NEEDED), and the mine went on at Y48
 // for the hour.
 const { planMineExtension } = require('./mine-extension')
-const { selectedLayer, supportsResource, finishedLayer, MAX_LAYERS, IRON_BAND } = require('./mine-layers')
+const { selectedLayer, supportsResource, finishedLayer, MAX_LAYERS, IRON_BAND, IRON_LANDING_HIGH } = require('./mine-layers')
 const { protectedByWorkings } = require('./mine-kept')
 const state = require('./mine-state')
 const { count, scope, live, save, blocked, stopped, at } = require('./mine-common')
@@ -25,8 +25,6 @@ const { kitNeed } = require('../house/kit-iron')
 
 // Iron still wanted from the mine before a level is added for it: the 24 of the armour, not the last one of a pickaxe.
 const BAND_NEED = 6
-// A level this far above the band's top is the one the band replaces (Y48 does; Y32 holds two thirds of Y16's iron).
-const ABOVE = 8
 const RETRY_MS = 60 * 60000
 // A try left waiting on terrain that did not come is made again sooner than one the received terrain refused.
 const OBSERVE_RETRY_MS = 10 * 60000
@@ -75,7 +73,7 @@ function availableBand (ctx, branch) {
   if (high < IRON_BAND.low) {
     if (ctx.memory?.stage !== 'nether' || branch.intent || branch.shaft?.depth !== branch.plan.shaft.bottomY) return null
     const heights = []
-    for (let y = IRON_BAND.low; y <= IRON_BAND.high; y++) {
+    for (let y = IRON_BAND.low; y <= IRON_LANDING_HIGH; y++) {
       if (y > branch.plan.shaft.bottomY && y < branch.plan.layers[0].y &&
           branch.plan.layers.every(l => Math.abs(l.y - y) >= 6)) heights.push(y)
     }
@@ -90,7 +88,7 @@ function bandWanted (ctx, branch, { resource, targetHeld }) {
   const layers = branch.plan.layers ?? []
   if (!layers.length || layers.length >= MAX_LAYERS || !availableBand(ctx, branch)) return false
   const current = selectedLayer(branch, resource)
-  if (!current || current.y <= IRON_BAND.high + ABOVE) return false
+  if (!current || current.y <= IRON_LANDING_HIGH) return false
   const until = branch.ironBand?.until
   // Only an old gravel refusal predates the support check. Keep the
   // ordinary retry limit after that check has actually run.
