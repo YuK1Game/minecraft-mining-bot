@@ -188,7 +188,8 @@ function createDragonStronghold (ctx) {
         return working('エンダーパールをネザーのピグリン交易で集めます（金インゴットを準備して出発します）。')
       }
       // Then the endermen of a warped forest the nether trips came by (nether/warped-forest.js).
-      if (gate && require('./nether/warped-forest').huntOpen(record.nether)) {
+      const scouting = gate && require('./nether/warped-scout').available(ctx, record.nether)
+      if (gate && (scouting || require('./nether/warped-forest').huntOpen(record.nether))) {
         if (flat(feet, gate) > 24) {
           if (operations.quarry.travelStatus().busy) return working('歪んだ森へ向かうため地上のゲートへ戻ります。')
           if (ctx.climbUp && underCover(getBlock, ctx.where())) await ctx.climbUp(cancelled)
@@ -197,7 +198,9 @@ function createDragonStronghold (ctx) {
         }
         if (s.surface) s.resumeSurface = true
         record.nether.pearlGoal = target
+        if (scouting) require('./nether/warped-scout').prepare(ctx, record.nether)
         record.stage = 'nether'
+        if (scouting) return working('ネザーで歪んだ森を探すための道具を準備します。')
         return working('エンダーパールをネザーの歪んだ森のエンダーマンから集めます。')
       }
       return pearls(record.stronghold, signal)

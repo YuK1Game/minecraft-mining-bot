@@ -27,6 +27,92 @@ function fixture ({ feet = { x: 2100.5, y: 60, z: 1500.5 }, cargo = {}, columns 
   return { ctx, n: ctx.memory.nether, items, lines, strikes, looks }
 }
 
+function preparingEyes () {
+  const f = fixture({ dimension: 'overworld', feet: { x: 15465.5, y: 72, z: 11654.5 }, cargo: { blaze_powder: 14 } })
+  const { ctx, n } = f
+  Object.assign(ctx.memory, { stage: 'stronghold', early: {}, stronghold: {} })
+  ctx.shared.expeditionStarterOnly = true
+  Object.assign(n, { firstReturned: true, barterExhausted: true,
+    fortress: { x: gate.x - 260, z: gate.z - 90, y: 61 },
+    fortressTunnel: { v: PLAN_V, goal: { x: gate.x - 260, z: gate.z - 90 }, dug: ['1,114,0'] } })
+  ctx.operations = { quarry: { travelStatus: () => ({ busy: false }) } }
+  ctx.supplies.acquire = async () => ({ done: false })
+  const run = () => require('../src/modes/dragon-stronghold').createDragonStronghold(ctx).step(ctx.memory)
+  return { ...f, run }
+}
+
+test('an equipped expedition with no known forest commissions a bounded search after barter, without credit for a guessed site', async () => {
+  const { n, ctx, run } = preparingEyes()
+  const before = structuredClone(n.fortressTunnel)
+  assert.match((await run()).reason, /歪んだ森/)
+  assert.equal(ctx.memory.stage, 'nether')
+  assert.equal(n.pearlGoal, 14)
+  assert.equal(huntOpen(n), false)
+  assert.equal(n.warped, undefined)
+  assert.ok(n.forestSearch.goal.x > gate.x)
+  assert.equal(n.forestSearch.goal.level, require('../src/modes/nether/fortress-tunnel').TUNNEL_Y)
+  assert.deepEqual(n.fortressTunnel, before)
+  assert.ok(require('../src/modes/nether/tunnel-pick-budget').cellsLeft(n) > 300)
+  await stepNether(ctx)
+  assert.equal(n.pearlGoal, 14)
+  assert.equal(n.pearlHunt?.arrived, undefined)
+})
+
+test('forest discovery requires a real biome receipt and keeps the gate, fortress and return route', async () => {
+  const { n, run } = preparingEyes()
+  await run()
+  const original = { ...n.fortress }, travel = fixture({ feet: { ...gate, x: gate.x + 18 }, columns: [] })
+  const ctx = travel.ctx
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.nether = n
+  const survey = require('../src/modes/nether/warped-scout')
+  let asked = 0
+  const at = ctx.getFeet()
+  const out = await survey.search(ctx, n, at, { now: 60000, tunnel: async (_, nether, from, goal) => {
+    asked++
+    assert.deepEqual(goal, n.forestSearch.goal)
+    return { done: false, reason: 'tunnel' }
+  } })
+  assert.equal(out.reason, 'tunnel')
+  assert.equal(asked, 1)
+  assert.equal(n.warped, undefined)
+  assert.equal(n.pearlHunt?.arrived, undefined)
+  ctx.runtime.host = () => ({ world: { biomeColumns: id => id === 180 ? [{ x: 126, z: 91 }] : [] } })
+  noteWarped(ctx, n, 120000)
+  assert.equal(huntOpen(n), true)
+  assert.equal(await survey.search(ctx, n, at, { now: 120000 }), null)
+  assert.deepEqual(n.gate, gate)
+  assert.deepEqual(n.fortress, original)
+  assert.deepEqual(n.fortressTunnel.dug, ['1,114,0'])
+  assert.equal(n.pearlHunt?.arrived, undefined)
+})
+
+test('a bounded survey stops after distinct directions and refuses missing observation ports', async () => {
+  const { ctx, n, run } = preparingEyes()
+  const survey = require('../src/modes/nether/warped-scout')
+  const host = ctx.runtime.host
+  ctx.runtime.host = () => ({ world: {} })
+  assert.equal(survey.available(ctx, n), false)
+  ctx.runtime.host = host
+  await run()
+  const goals = new Set()
+  ctx.runtime.raw = () => ({ dimension: 'nether', health: 20 })
+  for (let i = 0; i < survey.LEGS; i++) {
+    const goal = n.forestSearch.goal
+    goals.add([goal.x, goal.z].join())
+    const at = { x: goal.x, y: goal.level, z: goal.z }
+    const answer = await survey.search(ctx, n, at, { now: 60000 + i * 60000 })
+    assert.equal(answer.done, false)
+    assert.equal(n.returning, 'supplies')
+    assert.equal(n.warped, undefined)
+    n.returning = null
+    if (i < survey.LEGS - 1) survey.prepare(ctx, n)
+  }
+  assert.equal(goals.size, survey.LEGS)
+  assert.equal(survey.available(ctx, n), false)
+  assert.equal(n.pearlHunt?.arrived, undefined)
+})
+
 test('the warped forest nearest the gate is recorded from the received columns, once', () => {
   const { ctx, n, lines } = fixture({ columns: [{ x: 140, z: 95 }, { x: 131, z: 92 }] })
   assert.equal(huntOpen(n), false)

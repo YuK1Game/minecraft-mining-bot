@@ -377,7 +377,8 @@ async function overworld (ctx, n) {
     }
   } else if (n.pearlGoal) {
     // The pearls of the warped forest (nether/warped-forest.js): done with the pearls, or when the hunt gave up.
-    if (pearlsHeld(ctx) >= n.pearlGoal || !huntOpen(n)) {
+    const scout = !n.warped && pearlsHeld(ctx) < n.pearlGoal && require('./nether/warped-scout').prepare(ctx, n)
+    if (pearlsHeld(ctx) >= n.pearlGoal || (!scout && !huntOpen(n))) {
       const got = pearlsHeld(ctx) >= n.pearlGoal
       delete n.pearlGoal
       delete n.pearlHunt

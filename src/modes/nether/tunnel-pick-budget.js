@@ -35,6 +35,8 @@ const cellOf = text => { const [x, y, z] = String(text).split(',').map(Number); 
 // tunnel-return.js): a plan that is done says nothing is left only of its own goal.
 function cellsLeft (nether) {
   if (!nether) return 0
+  const scout = require('./warped-scout').supply(nether)
+  if (scout != null) return scout
   const plan = nether.fortressTunnel
   const forest = nether.pearlGoal ? require('./warped-forest').huntSite(nether) : null
   const seen = !forest && nether.fortress && [nether.fortress.x, nether.fortress.y, nether.fortress.z].every(Number.isFinite) ? nether.fortress : null

@@ -326,7 +326,11 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   const fetched = await require('./pearl-drop').step(ctx, at, drops, hunt, { pending, now: now(), alive: () => live(ctx) })
   if (fetched) return fetched
   const site = huntSite(n)
-  if (!site) return giveUp(ctx, n, '場所の記録がありません', now(), { closes: true })
+  if (!site) {
+    const scout = await require('./warped-scout').search(ctx, n, at, { now: now() })
+    if (scout) return scout
+    return giveUp(ctx, n, '場所の記録がありません', now(), { closes: true })
+  }
   // A sword about to break is made again where the Bot stands, from the bag (hunt-sword.js); the tunnel's own cells
   // are kept free of the table.
   const dugCells = new Set(Array.isArray(n.fortressTunnel?.dug) ? n.fortressTunnel.dug : [])
