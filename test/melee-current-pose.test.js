@@ -14,14 +14,14 @@ const air = () => ({ network_id: 0, count: 0, metadata: 0, has_stack_id: false, 
 function actualRuntimeInputWrapper (generationStream) {
   // Exercise Runtime's real task/idle release adapter verbatim without loading
   // its autonomous services or creating a transport/client.
-  const runtime = fs.readFileSync(path.resolve(__dirname, '../src/runtime.js'), 'utf8')
+  const runtime = fs.readFileSync(path.resolve(__dirname, '../src/runtime.js'), 'utf8').replace(/\r\n/g, '\n')
   const start = runtime.indexOf('    input = {\n      start: () => { requireGeneration(); inputOwner =')
   const end = runtime.indexOf('    const generationInput = input', start)
   assert.ok(start > 0 && end > start, 'actual Runtime input adapter must still be identifiable')
   return new Function('generationStream', 'currentGeneration', 'requireGeneration', `let inputOwner = 'none', input;\n${runtime.slice(start, end)}\nreturn input`)(generationStream, () => true, () => {})
 }
 
-test('actual accepted-walk model plus Runtime input adapter attacks current nearby NPC while raw remains the original13m-old anchor', async t => {
+for (const cooldownMs of [undefined, 650]) test(`accepted-walk model and Runtime input attack from the current pose with a stale raw anchor (${cooldownMs ?? 'default'} interval)`, async t => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const world = { getBlock: (x, y, z) => x >= -16 && x <= 48 && z >= -16 && z <= 16 && y >= 97 && y <= 105 ? { known: true, position: { x, y, z }, name: y <= 99 ? 'minecraft:stone' : 'minecraft:air', properties: {}, extra: [], boundingBox: y <= 99 ? 'block' : 'empty' } : { known: false } }
   const physics = createPhysics({ world, version: '1.26.60' })
@@ -68,14 +68,16 @@ test('actual accepted-walk model plus Runtime input adapter attacks current near
     assert.equal(baseline.exports.createMeleeCombat(common).preview('70').code, 'OUT_OF_REACH', 'staging negative control is the actual previous controller')
   }
   assert.equal(recorded.previousControllerNegativeControl.code, 'OUT_OF_REACH')
-  const melee = createMeleeCombat(common), preview = melee.preview('70')
+  const melee = createMeleeCombat({ ...common, cooldownMs }), preview = melee.preview('70')
   assert.equal(preview.ready, true, preview.errors)
   assert.ok(preview.distance < 2.8 && preview.rawDistance > 14)
   assert.equal(preview.currentPose.kind, 'current_model')
   assert.equal(preview.rawAnchor.usedForCurrentGeometry, false)
   const result = await melee.engage('70', { critical: false, maxHits: 2, durationMs: 4000 })
   assert.equal(result.hitsRequested, 2, JSON.stringify(result))
-  assert.ok(attacks[1].at - attacks[0].at >= 650)
+  const gap = attacks[1].at - attacks[0].at
+  if (cooldownMs === undefined) assert.ok(gap >= 100 && gap < 300, String(gap))
+  else assert.ok(gap >= 650, String(gap))
   for (const attack of attacks) {
     assert.deepEqual(attack.packet.transaction.transaction_data.player_pos, attack.working)
     assert.ok(attack.working.x > 13, 'attack originates at current modeled eye, not the old raw anchor')

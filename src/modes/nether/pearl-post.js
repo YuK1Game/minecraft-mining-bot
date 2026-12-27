@@ -174,13 +174,18 @@ async function look (ctx, at) {
 }
 
 // From a built shelter the nearest mob is often behind the back or side
-// wall. Use the current eye and the sword's torso aim before taking the
-// lock. The combat port still makes its normal, stricter final checks.
+// wall. Use the combat port's exact ray, including the edges crossed
+// between samples. The actual swing still checks the current pose again.
 function visibleStrike (get, feet, actor) {
   if (!feet || !actor?.position || actor.positionKnown === false || far(actor.position, feet) > REACH) return false
   const eye = { ...feet, y: feet.y + 1.62 }
-  const aim = { ...actor.position, y: actor.position.y + 0.9 }
-  return far(eye, aim) <= REACH && clearLine(get, eye, aim, {})
+  const { bodyAim, assertMeleeSight } = require('../../combat/melee-combat')
+  const aim = bodyAim(actor)
+  if (far(eye, aim) > REACH) return false
+  try { assertMeleeSight({ getBlock: get }, eye, aim); return true } catch (error) {
+    if (error?.code === 'LOS_BLOCKED') return false
+    throw error
+  }
 }
 
 // A piglin's crossbow is the same: with no gold worn every piglin shoots, and at the mouth four bolts took the

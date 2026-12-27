@@ -322,6 +322,11 @@ test('a nearer enderman behind the side wall cannot claim a swing or hide the on
   h.actors.splice(0, h.actors.length, mob('behind', -1.5, -1.25))
   await run()
   assert.deepEqual(h.struck, [])
+  // The eye-to-torso ray clips the side wall by less than one centimetre.
+  // Sampling the line every tenth of a block missed this obstruction.
+  h.actors.push(mob('corner', 0.5, 1.17))
+  await run()
+  assert.deepEqual(h.struck, [])
   assert.equal(h.n.pearlHunt.contactAt, undefined)
   assert.equal(h.ctx.shared.netherPearlPost.focus, undefined)
   h.actors.push(mob('opening', 0.5, 0.5))

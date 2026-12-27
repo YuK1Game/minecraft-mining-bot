@@ -69,6 +69,37 @@ function descendingCriticalFrame (movement, criticalHopId, { wallNow = Date.now(
   return finite(workingPosition) && distance(eye, workingPosition) <= 0.02
 }
 
+function assertMeleeSight (world, from, to) {
+  function passable (p) {
+    const b = world.getBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))
+    return b?.known === true && !b.extra?.length && (AIR.has(b.name) || b.boundingBox === 'empty' && (WATER.has(b.name) || PLANTS.has(b.name)))
+  }
+  const axes = ['x', 'y', 'z']; const cell = {}; const step = {}; const next = {}; const delta = {}
+  // The nether portal the attacker itself stands in (eye or feet cell of its own column) has no collision and does not hide
+  // a mob beside it: standing in the overworld gate, a magma cube 0.6-2.7 m off was refused LOS_BLOCKED four times and
+  // took health 13.3 to 5.5 (live 2026-12-09 23:49:40-23:49:51 JST).
+  const own = { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }
+  const ownPortal = p => p.x === own.x && p.z === own.z && p.y <= own.y && p.y >= own.y - 1 && (() => { const b = world.getBlock(p.x, p.y, p.z); return b?.known === true && b.name === 'minecraft:portal' && b.boundingBox !== 'block' && !b.extra?.length })()
+  const check = p => {
+    if (passable(p) || ownPortal(p)) return
+    // The plate of a backed ladder occupies just part of its cell.
+    // Test the actual swing ray, including the attacker's own eye cell.
+    const read = q => world.getBlock(q.x, q.y, q.z)
+    const block = read(p)
+    if (block?.name === 'minecraft:ladder' && require('../common/ladder-shape').ladderRayClear(block, p, from, to, read)) return
+    throw failure('Melee sight line is blocked or unknown', 'LOS_BLOCKED')
+  }
+  for (const k of axes) { cell[k] = Math.floor(from[k]); const d = to[k] - from[k]; step[k] = Math.sign(d); delta[k] = d ? 1 / Math.abs(d) : Infinity; next[k] = d ? (cell[k] + Number(d > 0) - from[k]) / d : Infinity }
+  check(cell)
+  for (let count = 0; count < 64; count++) {
+    const crossing = Math.min(...axes.map(k => next[k])); if (crossing > 1) return
+    const crossed = axes.filter(k => Math.abs(next[k] - crossing) < 1e-10)
+    for (let mask = 1; mask < 1 << crossed.length; mask++) { const p = { ...cell }; crossed.forEach((k, i) => { if (mask & 1 << i) p[k] += step[k] }); check(p) }
+    for (const k of crossed) { cell[k] += step[k]; next[k] += delta[k] }
+  }
+  throw failure('Melee sight traversal bound reached', 'LOS_BLOCKED')
+}
+
 function createMeleeCombat ({ postArmor = null, log = () => {}, client, getState, getRawState, world, entities, crafting, equip, cancelEquip = null, getInput, previewHop = null, startHop = null, getMovement = null, stopHop = null, getItemComponents = null, getTargetWet = null, missionTarget = () => false, onAttack = null, isBusy = () => false, version = '1.26.60', reach = 3.0, cooldownMs = 100, now = () => performance.now(), wallNow = Date.now, sleep = (ms, signal) => delay(ms, undefined, { signal }) }) {
   if (!supportsBedrock(version)) throw new Error(`Melee combat supports Bedrock ${bedrockLabel}`)
   if ([getState, getRawState, equip, getInput, isBusy, now, wallNow, sleep].some(f => typeof f !== 'function') || typeof client?.queue !== 'function' || typeof world?.getBlock !== 'function' || typeof entities?.snapshot !== 'function' || typeof crafting?.snapshot !== 'function' || typeof crafting?.rawItem !== 'function') throw new Error('Melee combat requires authoritative/working poses, terrain, actors, confirmed equipment and input')
@@ -108,36 +139,6 @@ function createMeleeCombat ({ postArmor = null, log = () => {}, client, getState
     const selected = state.rawServerSelectedSlot ?? state.rawSelectedSlot
     if (!Number.isInteger(selected) || selected < 0 || selected > 8) throw failure('Server-selected hotbar slot required', 'SELECTED_SLOT_UNKNOWN')
     return { state, raw, rawPosition, pose, inventory, selected, scope: fullScope(state) }
-  }
-  function passable (p) {
-    const b = world.getBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))
-    return b?.known === true && !b.extra?.length && (AIR.has(b.name) || b.boundingBox === 'empty' && (WATER.has(b.name) || PLANTS.has(b.name)))
-  }
-  function sight (from, to) {
-    const axes = ['x', 'y', 'z']; const cell = {}; const step = {}; const next = {}; const delta = {}
-    // The nether portal the attacker itself stands in (eye or feet cell of its own column) has no collision and does not hide
-    // a mob beside it: standing in the overworld gate, a magma cube 0.6-2.7 m off was refused LOS_BLOCKED four times and
-    // took health 13.3 to 5.5 (live 2026-12-09 23:49:40-23:49:51 JST).
-    const own = { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }
-    const ownPortal = p => p.x === own.x && p.z === own.z && p.y <= own.y && p.y >= own.y - 1 && (() => { const b = world.getBlock(p.x, p.y, p.z); return b?.known === true && b.name === 'minecraft:portal' && b.boundingBox !== 'block' && !b.extra?.length })()
-    const check = p => {
-      if (passable(p) || ownPortal(p)) return
-      // The plate of a backed ladder occupies just part of its cell.
-      // Test the actual swing ray, including the attacker's own eye cell.
-      const read = q => world.getBlock(q.x, q.y, q.z)
-      const block = read(p)
-      if (block?.name === 'minecraft:ladder' && require('../common/ladder-shape').ladderRayClear(block, p, from, to, read)) return
-      throw failure('Melee sight line is blocked or unknown', 'LOS_BLOCKED')
-    }
-    for (const k of axes) { cell[k] = Math.floor(from[k]); const d = to[k] - from[k]; step[k] = Math.sign(d); delta[k] = d ? 1 / Math.abs(d) : Infinity; next[k] = d ? (cell[k] + Number(d > 0) - from[k]) / d : Infinity }
-    check(cell)
-    for (let count = 0; count < 64; count++) {
-      const crossing = Math.min(...axes.map(k => next[k])); if (crossing > 1) return
-      const crossed = axes.filter(k => Math.abs(next[k] - crossing) < 1e-10)
-      for (let mask = 1; mask < 1 << crossed.length; mask++) { const p = { ...cell }; crossed.forEach((k, i) => { if (mask & 1 << i) p[k] += step[k] }); check(p) }
-      for (const k of crossed) { cell[k] += step[k]; next[k] += delta[k] }
-    }
-    throw failure('Melee sight traversal bound reached', 'LOS_BLOCKED')
   }
   const THROWN = /^minecraft:(?:arrow|xp_orb|experience_orb|xp_bottle|item|splash_potion|lingering_potion|thrown_potion|snowball|egg|ender_pearl|eye_of_ender_signal|fireball|small_fireball|dragon_fireball|wither_skull|wither_skull_dangerous|shulker_bullet|llama_spit|thrown_trident|fishing_hook|evocation_fang|area_effect_cloud|wind_charge_projectile|breeze_wind_charge_projectile|ice_bomb|fireworks_rocket|lightning_bolt|falling_block|tnt)$/
   // Things in flight or lying about are not actors the sword could strike by mistake. A witch's potion on its way to the
@@ -181,7 +182,7 @@ function createMeleeCombat ({ postArmor = null, log = () => {}, client, getState
     const tracking = hopTracking && run && expected && (run.hopId != null || run.hopStarting === true) && id(expected.runtimeId) === id(run.target.runtimeId) && id(expected.uniqueId, true) === id(run.target.uniqueId, true)
     const diagnostics = { distance: workingDistance, rawDistance, currentPose: copy(s.pose), rawAnchor: { position: copy(s.rawPosition), updatedAt: s.raw.rawServerPositionUpdatedAt ?? s.raw.positionUpdatedAt ?? null, source: s.raw.positionSource ?? null, usedForCurrentGeometry: false } }
     if (!tracking && !allowHopHeight && workingDistance > limit) throw Object.assign(failure('Target is outside current working melee reach', 'OUT_OF_REACH'), { diagnostics })
-    sight(s.state.position, aimPoint); actorGuards(s, target, aimPoint, all)
+    assertMeleeSight(world, s.state.position, aimPoint); actorGuards(s, target, aimPoint, all)
     const block = world.getBlock(Math.floor(target.position.x), Math.floor(target.position.y), Math.floor(target.position.z))
     const targetWet = getTargetWet ? getTargetWet(target, s.state) === true : block?.known === true && WATER.has(block.name)
     const weapon = selectMeleeWeapon({ items: s.inventory.inventory ?? [], rawItem: crafting.rawItem, selectedSlot: s.selected, target, targetWet, getItemComponents })
@@ -451,4 +452,4 @@ function createMeleeCombat ({ postArmor = null, log = () => {}, client, getState
   return { preview, engage, applyPacket, cancel, drain: () => task ?? Promise.resolve(), snapshot: () => ({ busy: run !== null, engaging: run !== null, phase: run?.phase ?? 'idle', targetRuntimeId: run?.target.runtimeId ?? null, criticalHopId: run?.hopId ?? null, hitsRequested: run?.hitsRequested ?? 0, lastHopReason: run?.lastHopReason ?? null, lastResult: copy(lastResult) }) }
 }
 
-module.exports = { createMeleeCombat, descendingCriticalFrame }
+module.exports = { createMeleeCombat, descendingCriticalFrame, bodyAim, assertMeleeSight }
