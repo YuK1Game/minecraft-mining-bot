@@ -4,6 +4,7 @@ const { inHomeYard, homeFurnaceFirst } = require('../station-yard')
 const { inside } = require('../house/house-exit')
 const { serviceHomeFurnaces } = require('../house/house-furnace-work')
 const { held } = require('./mine-observed')
+const { gearDiamonds } = require('./mine-commissioning')
 const { blocked, interrupted } = require('../return/return-result')
 
 // A previous partial furnace load may have left only a few torches.
@@ -11,7 +12,7 @@ const { blocked, interrupted } = require('../return/return-result')
 // provided the sticks, fuel, and four logs for the next room all fit.
 function shouldRefillAtHome (ctx, branch, bag) {
   const request = branch?.request
-  if (!ctx.shared?.expeditionStarterOnly || request?.resource !== 'diamond' || request.requester !== 'early' ||
+  if (!ctx.shared?.expeditionStarterOnly || !gearDiamonds(request) ||
       ctx.shared.inventoryUncertain || branch.refillTorches || branch.segmentTask || branch.vein || branch.pendingAction) return false
   const y = branch.plan.layers.find(l => l.id === request.layer)?.y
   const torches = held(bag, 'torch')
@@ -56,7 +57,7 @@ async function mineCharcoal (ctx, actions, batches) {
       if (!log || !plank) return null
     }
     // Burn six planks in the first oven and only the remainder in the second.
-    const reserve = branch.request?.resource === 'diamond' && branch.request.requester === 'early' ? 4 : 3
+    const reserve = gearDiamonds(branch.request) ? 4 : 3
     const target = Math.min(16, log.count - reserve, 8 + Math.floor((plank.count - 6) * 1.5))
     order = shared.mineCharcoal = { plan: branch.plan.id, input: log.name, fuel: plank.name, target, started: now }
   }

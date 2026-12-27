@@ -274,7 +274,7 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
     const carryPair = ctx.shared?.expeditionStarterOnly && request?.resource === 'raw_iron' &&
       !branch.lobbyReady?.[request.layer] && branch.plan && require('./mine-commissioning').firstCargoPair(branch.plan, request.layer, request)
     const room = carryPair ? Math.max(0, 2 - count(bag, 'chest')) * 8
-      : ctx.shared?.expeditionStarterOnly && request?.resource === 'diamond' && request.requester === 'early' ? 16 : 0
+      : ctx.shared?.expeditionStarterOnly && require('./mine-commissioning').gearDiamonds(request) ? 16 : 0
     // A long iron order starting with eight torches spent six of the
     // pick handles as soon as it found coal. Reserve one stick for each
     // batch of four torches, at most one more log on this surface trip.

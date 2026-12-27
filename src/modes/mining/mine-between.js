@@ -83,7 +83,10 @@ function unfinishedSeam (branch) {
 
 async function addBetween (ctx, branch, steps, progress) {
   const { plan, request, shaft } = branch
-  if (!ctx.shared?.expeditionStarterOnly || ctx.memory?.stage !== 'early' || request?.resource !== 'diamond' ||
+  // The first kit may be lost in the Nether. The End kit can use the
+  // same mine before departure, including its unfinished surveyed seams.
+  const refit = ctx.memory?.stage === 'stronghold' && !ctx.memory.stronghold?.departed && request?.requester === 'stronghold'
+  if (!ctx.shared?.expeditionStarterOnly || (ctx.memory?.stage !== 'early' && !refit) || request?.resource !== 'diamond' ||
       branch.segmentTask || branch.vein || branch.pendingAction || branch.intent || branch.retiring ||
       plan.shaft.bottomY > -10 || shaft?.depth !== plan.shaft.bottomY ||
       !branch.lobbyReady?.[request.layer] || !shaft.landings?.[request.layer] || progress.layer !== request.layer) return null

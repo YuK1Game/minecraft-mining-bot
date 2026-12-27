@@ -376,7 +376,8 @@ function createMineSupplies (ctx, actions, storage) {
     if (first) Object.assign(needs, first)
     // Apply the route budget before the room lookup as well as the
     // surface furnace. A supply chest can be 80 m behind the face.
-    if (!shaftOnly && ctx.shared?.expeditionStarterOnly && ctx.memory.stage === 'early' &&
+    if (!shaftOnly && ctx.shared?.expeditionStarterOnly && (ctx.memory.stage === 'early' ||
+        ctx.memory.stage === 'stronghold' && !ctx.memory.stronghold?.departed && request?.requester === 'stronghold') &&
         (have('torch') < 8 || have('cobblestone_slab') < 12) && insideMine(ctx, branch)) {
       const through = seamNeeds(branch, id)
       if (through) {

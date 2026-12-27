@@ -117,14 +117,14 @@ test('a mine checkpoint and the next diamond order change together, after measur
   assert.equal(saved.shaft.landings['layer-2'], undefined)
 })
 
-test('a second diamond kit resumes a surveyed branch in an existing room before building a new landing', async () => {
+for (const stage of ['early', 'stronghold']) test(`a second diamond kit resumes a surveyed branch in an existing room before building a new landing (${stage})`, async () => {
   const { addBetween } = require('../src/modes/mining/mine-between')
   const f = fixture(), plan = (await planMineExtension(f.options)).plan
   const earlier = plan.layers.at(-1)
   const oldSteps = mineSteps(plan, { layer: earlier.id })
   const access = oldSteps.findIndex(s => s.id === earlier.lastDiamondStep)
   assert.ok(access > 0)
-  const branch = { plan, request: { layer: 'lower', resource: 'diamond', targetHeld: 5, requester: 'early' },
+  const branch = { plan, request: { layer: 'lower', resource: 'diamond', targetHeld: 5, requester: stage },
     progress: Object.fromEntries(plan.layers.map(({ id }) => [id, createMineState(plan, { layer: id })])),
     shaft: { depth: -55, landings: { lower: true, [earlier.id]: true } }, lobbyReady: { lower: true } }
   const steps = mineSteps(plan, { layer: 'lower' })
@@ -133,7 +133,7 @@ test('a second diamond kit resumes a surveyed branch in an existing room before 
   const other = branch.progress[earlier.id]
   other.cursor = access
   let durable = false, saved
-  const ctx = { shared: { expeditionStarterOnly: true }, memory: { stage: 'early', early: { mine: { branch } } },
+  const ctx = { shared: { expeditionStarterOnly: true }, memory: { stage, early: { mine: { branch } }, stronghold: {} },
     getFeet: () => plan.shaft.landings[1].stand, runtime: { raw: f.getState,
       inventory: () => ({ known: true, items: [] }) }, cancelled: () => false, saveMine: async () => {
       if (durable) saved = structuredClone(branch)
@@ -142,6 +142,11 @@ test('a second diamond kit resumes a surveyed branch in an existing room before 
   const run = () => addBetween(ctx, branch, steps, current)
   assert.equal(await run(), null, 'unbuilt room')
   branch.lobbyReady[earlier.id] = true
+  if (stage === 'stronghold') {
+    ctx.memory.stronghold.departed = true
+    assert.equal(await run(), null, 'the stronghold trip must not commission another mine en route')
+    ctx.memory.stronghold.departed = false
+  }
   other.cursor++
   assert.equal(await run(), null, 'past the final known seam')
   other.cursor--

@@ -363,10 +363,10 @@ test('a long refit credits usable rock picks when the last spare handle would ot
   assert.equal(table.kit()?.name, 'log')
 })
 
-test('the diamond kit leaves actual planks for another chest pair even when the bag already has sticks', () => {
+for (const stage of ['early', 'stronghold']) test(`the diamond kit leaves planks for another chest pair even when the bag already has sticks (${stage})`, () => {
   const f = fixture([], { oak_log: 3, stick: 20, crafting_table: 1 })
   f.ctx.shared = { expeditionStarterOnly: true }
-  f.branch.request = { resource: 'diamond', requester: 'early', layer: 'lower' }
+  f.branch.request = { resource: 'diamond', requester: stage, layer: 'lower' }
   const table = require('../src/modes/mining/mine-table').createMineTable(f.ctx, f.actions)
   assert.deepEqual(table.kit(), { name: 'log', amount: 4 })
   f.inv.items.find(i => i.name === 'minecraft:oak_log').count = 4

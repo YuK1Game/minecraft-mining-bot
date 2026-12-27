@@ -24,10 +24,10 @@ function fullSize (t) {
 
 const needs = w => supplyNeeds(w.plan, 'lower', { inventory: w.inv, getBlock: p => w.getBlock(p.x, p.y, p.z), built: builtWork(w.branch), branch: w.branch })
 
-test('a progressive expedition diamond floor can start with one cargo pair and still expand on demand', t => {
+for (const stage of ['early', 'stronghold']) test(`a progressive expedition diamond floor can start with one cargo pair and still expand on demand (${stage})`, t => {
   const w = fullSize(t)
   w.plan.schedule = { lower: 'progressive_v1' }
-  w.branch.request.requester = 'early'
+  w.branch.request.requester = stage
   const order = () => commissioningPlan(w.plan, 'lower', { branch: w.branch })
   assert.deepEqual(order().pairIds, ['lower:cargo-0'])
   assert.equal(needs(w).chest, 2)

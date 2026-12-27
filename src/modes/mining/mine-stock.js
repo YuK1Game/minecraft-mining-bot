@@ -2,7 +2,7 @@
 
 const {at,solid,standY,count,scope,live,received,save,blocked,stopped,results}=require('./mine-common')
 const {walkLayer,reachLayer}=require('./mine-route')
-const {commissioningPlan}=require('./mine-commissioning')
+const {commissioningPlan,gearDiamonds}=require('./mine-commissioning')
 const {depositRevision}=require('./mine-deposits')
 
 async function reachStorage(ctx,branch,layer){
@@ -26,7 +26,7 @@ function stockKey(ctx,branch,layer,absent=false){
   const request=branch.request,revision=depositRevision(branch.storage,layer)
   // A room with no diamonds in any of its received slots is still empty
   // when the next recipe asks for a different quantity on the same trip.
-  if(absent && request.resource==='diamond' && request.requester==='early' && ctx.shared?.expeditionStarterOnly){
+  if(absent && gearDiamonds(request) && ctx.shared?.expeditionStarterOnly){
     const pairs=branch.plan.storage.find(room=>room.layer===layer)?.pairs.filter(pair=>branch.storage?.pairs?.[pair.id]).map(pair=>pair.id)
     if(pairs?.length)return JSON.stringify([request.resource,'absent',layer,scope(ctx),revision,pairs])
   }

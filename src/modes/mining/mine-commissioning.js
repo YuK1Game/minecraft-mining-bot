@@ -2,8 +2,9 @@
 
 const { supportsResource } = require('./mine-layers')
 const INITIAL_PAIRS = 2
+const gearDiamonds = request => request?.resource === 'diamond' && ['early', 'stronghold'].includes(request.requester)
 const firstDiamondTrip = (plan, layer, request) => plan.schedule?.[layer] === 'progressive_v1' &&
-  request?.resource === 'diamond' && request.requester === 'early'
+  gearDiamonds(request)
 function firstCargoPair (plan, layer, request) {
   if (firstDiamondTrip(plan, layer, request)) return true
   if (request?.requester !== 'nether' || plan.schedule?.[layer] !== 'progressive_v1') return false
@@ -37,4 +38,4 @@ function commissioningPlan (plan, layer, { branch = null, request = branch?.requ
   return { rooms, pairs: rooms.flatMap(room => room.pairs), pairIds: required.map(pair => pair.id), limit: required.length }
 }
 
-module.exports = { commissioningPlan, firstDiamondTrip, firstCargoPair, INITIAL_PAIRS }
+module.exports = { commissioningPlan, firstDiamondTrip, firstCargoPair, gearDiamonds, INITIAL_PAIRS }
