@@ -327,6 +327,11 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   if (fetched) return fetched
   const site = huntSite(n)
   if (!site) {
+    if (n.forestSearch && !n.returning) {
+      const threats = nearby(ctx, 10).filter(a => a.kind !== 'item' && a.hostile)
+      const spare = await require('./hunt-sword').fortressSword(ctx, n, at, threats, pending)
+      if (spare) return spare
+    }
     const scout = await require('./warped-scout').search(ctx, n, at, { now: now() })
     if (scout) return scout
     return giveUp(ctx, n, '場所の記録がありません', now(), { closes: true })

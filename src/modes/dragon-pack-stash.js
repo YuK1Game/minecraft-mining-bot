@@ -111,6 +111,11 @@ function activeSupplyKeep (ctx) {
   // いらない物を 9 枠捨てました（… stone_pickaxe、stone_pickaxe …）」), as the discard keeps two of one tier.
   const tunnelPicks = require('./nether/tunnel-pick-budget').stoneKept(ctx?.memory?.nether)
   if (tunnelPicks > 0) out.stone_pickaxe = Math.max(out.stone_pickaxe ?? 0, tunnelPicks)
+  // A better but nearly spent iron sword must not make the tunnel's
+  // freshly made stone spare disposable during the next pack sort.
+  if (shared.expeditionStarterOnly && ctx.memory?.stage === 'nether' && ctx.memory.nether?.roundTrip) {
+    out.stone_sword = Math.max(1, out.stone_sword ?? 0)
+  }
   // A full pack can go straight to the discard fallback while finishing a
   // room. Its stone picks are just as necessary as on a normal deposit.
   const mine = ctx?.memory?.early?.mine?.branch

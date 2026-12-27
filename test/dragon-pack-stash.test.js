@@ -16,6 +16,17 @@ function makeInventory (entries) {
   }
 }
 
+test('a Nether tunnel keeps a spare stone sword beside a worn iron one when discarding or storing rubble', () => {
+  const { offered } = require('../src/modes/dragon-pack-room')
+  const inv = makeInventory([['iron_sword', 1], ['stone_sword', 1], ['netherrack', 64]])
+  inv.items[0].durabilityRemaining = 29
+  inv.items[1].durabilityRemaining = 131
+  const ctx = { shared: { expeditionStarterOnly: true }, memory: { stage: 'nether', nether: { roundTrip: true } } }
+  assert.equal(activeSupplyKeep(ctx).stone_sword, 1)
+  assert.ok(!offered(inv, activeSupplyKeep(ctx)).items.some(i => i.name === 'minecraft:stone_sword'))
+  assert.ok(!stashableStacks(ctx, inv, { goalKey: 'nether' }).some(i => i.name === 'minecraft:stone_sword'))
+})
+
 test('a quick pack sort between gravel and arrow crafting keeps the feathers and sticks for the current fortress run', () => {
   const ctx = { now: () => 100000, memory: { stage: 'nether', nether: { roundTrip: true, blazeSpawner: { x: 7, y: 63, z: 15 } } },
     shared: { activeSupply: { name: 'food', target: 16, at: 85000 }, netherTopUp: { 'fortress:flint': { seen: 90000 } } } }
