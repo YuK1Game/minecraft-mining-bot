@@ -131,6 +131,26 @@ test('protected logs at home do not cancel travel as though wood had been found'
   assert.equal(h.trips[0].until, false)
 })
 
+test('a flint search passes over a buried cave and targets gravel it can uncover beneath shallow dry soil', async () => {
+  const h = tunnel()
+  h.ctx.getFeet = () => ({ x: 0.5, y: 64, z: 0.5 })
+  h.memory.early.supplySearch = { 'flint:shortWalks': 7 }
+  h.ctx.getBlock = (x, y, z) => {
+    let name = y < 64 ? 'stone' : 'air'
+    if (x === 23 && z === 0 && y === 56) name = 'gravel'
+    if (x === 22 && z === 0 && (y === 56 || y === 57)) name = 'air'
+    if ((x === 26 || x === 32) && z === 0) {
+      if (y === 62) name = 'gravel'
+      if (y === 63) name = 'grass_block'
+    }
+    if (x === 26 && z === 1 && y === 62) name = 'water'
+    return { known: true, name: 'minecraft:' + name, boundingBox: name === 'air' ? 'empty' : 'block', extra: [] }
+  }
+  await explore(h.ctx, 'flint')
+  assert.deepEqual(h.trips.map(q => q.input.destination), [{ x: 32, z: 0 }])
+  assert.equal(h.trips[0].until, false)
+})
+
 test('a stone cliff at departure does not hide a new collectible surface on a long trip', async () => {
   const h = tunnel()
   let check

@@ -67,4 +67,17 @@ function createWorkDanger ({ health, where, hostiles, world, nearest = () => Inf
   return { near: () => why() !== null, why, text }
 }
 
-module.exports = { createWorkDanger, NEAR_M, ARCHER_M, HURT_MS, FRESH_MS }
+// Runtime.hostiles() returns raw actors. The distance supplied with
+// a nearby-actors query is optional, so use their received position.
+function hostileWithin (ctx, radius) {
+  const feet = ctx.getFeet?.()
+  return ctx.runtime.hostiles?.()?.some(actor => {
+    if (actor?.alive === false) return false
+    if (actor?.positionKnown === false) return true
+    const p = actor?.position
+    const d = p && feet ? Math.hypot(p.x - feet.x, p.y - feet.y, p.z - feet.z) : actor?.distance
+    return !Number.isFinite(d) || d <= radius
+  }) === true
+}
+
+module.exports = { createWorkDanger, hostileWithin, NEAR_M, ARCHER_M, HURT_MS, FRESH_MS }

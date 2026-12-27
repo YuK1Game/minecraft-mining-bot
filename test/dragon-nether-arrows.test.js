@@ -153,6 +153,75 @@ test('at a scouted fortress base the kit uses feathers in a received home chest 
   assert.equal(items.find(i => i.name === full('feather')).count, 4)
 })
 
+test('a rearmed hunter can walk to one dry gravel patch near home by day, never through night or after departure', async () => {
+  const { ctx, s } = supplies([], { food: 16, feather: 4 })
+  Object.assign(ctx.memory, { stage: 'nether', nether: { roundTrip: true, homeGate: { x: 8, y: 65, z: 9 },
+    blazeSpawner: { x: 9, y: 61, z: 3 } } })
+  ctx.runtime.raw = () => ({ dimension: 'overworld', health: 20 })
+  ctx.shared.playerHouse = { origin: { x: -8, y: 65, z: -8 } }
+  ctx.shared.worldTime = { source: 'server_set_time', ticks: 3600 }
+  ctx.getFeet = () => ({ x: 11.5, y: 64, z: 0.5 })
+  ctx.getBlock = (x, y, z) => {
+    const name = x === 28 && z === 0 && y === 63 ? 'gravel' : y < 64 ? 'stone' : 'air'
+    return { known: true, name: full(name), boundingBox: y < 64 ? 'block' : 'empty', extra: [] }
+  }
+  const calls = []
+  ctx.hands = { approach: async p => { calls.push(p); return false } }
+  ctx.travelTo = () => assert.fail('no long trip for optional flint')
+  const order = await s.prepare('nether')
+  assert.match(order.reason, /砂利/)
+  assert.equal(calls.length, 1)
+  assert.equal(Math.floor(calls[0].x), 28)
+  assert.equal(order.done, false)
+  const { visitGravel } = require('../src/modes/nether/fortress-arrows')
+  const held = n => ({ food: 16, bow: 1, flint_and_steel: 1, feather: 4 })[n] ?? 0
+  ctx.shared.worldTime.ticks = 13100
+  assert.equal(await visitGravel(ctx, held), null)
+  ctx.shared.worldTime.ticks = 3800
+  ctx.shared.netherKitCommit = { at: Date.now() }
+  assert.equal(await visitGravel(ctx, held), null)
+  assert.equal(calls.length, 1)
+})
+
+test('a safe gravel stop with ignition already made and a stored bow can supply arrows before the food hunt', () => {
+  const { gravelForArrows } = require('../src/modes/nether/fortress-arrows')
+  const { ctx } = supplies()
+  Object.assign(ctx.memory, { stage: 'nether', nether: { roundTrip: true, homeGate: { x: 3, y: 65, z: 4 },
+    blazeSpawner: { x: 11, y: 60, z: 4 } } })
+  ctx.runtime.raw = () => ({ dimension: 'overworld', health: 20 })
+  ctx.shared.playerHouse = { origin: { x: -8, y: 65, z: -8 } }
+  ctx.shared.playerChestMemory.seen.set('2,66,2', Array.from({ length: 54 }, (_, i) => ({
+    slot: i, known: true, name: i === 0 ? full('bow') : i === 1 ? full('feather') : null, count: i === 0 ? 1 : i === 1 ? 8 : 0
+  })))
+  ctx.getFeet = () => ({ x: 20.5, y: 64, z: 1.5 })
+  ctx.getBlock = () => ({ known: true, name: 'minecraft:air', boundingBox: 'empty' })
+  const bag = { flint_and_steel: 1, gravel: 3, food: 4 }
+  const ask = () => gravelForArrows(ctx, name => bag[name] ?? 0)
+  assert.equal(ask(), 4)
+  ctx.runtime.hostiles = () => [{ positionKnown: true, position: { x: 21, y: 30, z: 1 } }]
+  assert.equal(ask(), 4, 'raw actor snapshots carry positions, not precomputed distances')
+  ctx.runtime.hostiles = () => [{ positionKnown: true, position: { x: 22, y: 64, z: 1 } }]
+  assert.equal(ask(), 0)
+  ctx.runtime.hostiles = () => [{ positionKnown: false }]
+  assert.equal(ask(), 0)
+  ctx.runtime.hostiles = () => []
+  bag.food = 3
+  assert.equal(ask(), 4)
+  bag.flint = 3
+  assert.equal(ask(), 1)
+  bag.gravel = 0
+  assert.equal(ask(), 0)
+  bag.gravel = 3
+  bag.flint_and_steel = 0
+  assert.equal(ask(), 0)
+  bag.flint_and_steel = 1
+  bag.food = 1
+  assert.equal(ask(), 0)
+  bag.food = 4
+  ctx.runtime.combatOwns = () => true
+  assert.equal(ask(), 0)
+})
+
 test('fortress ammunition uses local stock or nearby exposed gravel only with a bow, and respects an accepted departure', () => {
   const { ammoOrder } = require('../src/modes/nether/fortress-arrows')
   const { ctx } = supplies()

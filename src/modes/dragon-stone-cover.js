@@ -74,10 +74,8 @@ async function walkStoneStand (ctx, target, usableHere, heights, options = {}) {
   return false
 }
 
-async function uncoverStone (ctx, { findCells, rested, skip, floor = -Infinity, gravel = false }) {
-  const { getBlock, getFeet, hands, cancelled } = ctx
-  const start = getFeet()
-  if (!start || cancelled() || typeof hands.canMine !== 'function' || typeof hands.mine !== 'function') return false
+function surfaceCover (ctx, { rested, skip, floor = -Infinity, gravel = false }) {
+  const { getBlock } = ctx
   const shaft = ctx.memory?.early?.mine?.branch?.plan?.shaft
   const reserved = new Set([...(shaft?.columns ?? []), shaft?.ladder?.support, shaft?.approach, shaft?.topLanding]
     .filter(Boolean).map(column => `${Math.floor(column.x)},${Math.floor(column.z)}`))
@@ -93,7 +91,7 @@ async function uncoverStone (ctx, { findCells, rested, skip, floor = -Infinity, 
   function cover (block, p) {
     if (!soil(block) || !mayCut(block, p) || rested.resting(p)) return false
     const above = getBlock(p.x, p.y + 1, p.z)
-    if (above?.known !== true || above.extra?.length || !AIR.test(above.name)) return false
+    if (!surfaceAir(above)) return false
     if (dryFloor(getBlock(p.x, p.y - 1, p.z)) && adjacentStone(p).length > 0) return true
     for (let depth = 1; depth <= 2; depth++) {
       const below = { ...p, y: p.y - depth }, found = getBlock(below.x, below.y, below.z)
@@ -109,6 +107,41 @@ async function uncoverStone (ctx, { findCells, rested, skip, floor = -Infinity, 
     }
     return false
   }
+  return { cover, adjacentStone, mayCut }
+}
+
+const surfaceAir = b => b?.known === true && !b.extra?.length && (AIR.test(b.name) ||
+  b.boundingBox === 'empty' && /^minecraft:(?:leaf_litter|short_grass|fern)$/.test(b.name))
+
+// A horizontal surface trip cannot reach a face in a buried cave.
+// Require an actual pickup stand or the same dry soil cap that the
+// local collector can remove. Recheck on arrival before every dig.
+function gravelAccess (ctx, { skip, rested }) {
+  const { getBlock } = ctx
+  const { cover, mayCut } = surfaceCover(ctx, { skip, rested, gravel: true })
+  return p => {
+    const rock = getBlock(p.x, p.y, p.z)
+    if (rock?.name !== 'minecraft:gravel' || !mayCut(rock, p) || rested.resting(p) || !pickupFloor(getBlock, p, true)) return false
+    if (CARDINAL.some(([dx, dz]) => {
+      const b = getBlock(p.x + dx, p.y, p.z + dz)
+      return !b?.known || b.extra?.length || /water|lava/.test(b.name)
+    })) return false
+    for (let dy = 0; dy <= 2; dy++) {
+      const top = { ...p, y: p.y + dy }
+      if (dy && !soil(getBlock(top.x, top.y, top.z))) return false
+      if (![1, 2, 3].every(n => surfaceAir(getBlock(top.x, top.y + n, top.z)))) continue
+      if (!dy) return hasStoneStand(ctx, p, [0, 1, 2, -1], { forPickup: true, gravel: true })
+      return cover(getBlock(top.x, top.y, top.z), top) && hasStoneStand(ctx, top, [1, 0, 2])
+    }
+    return false
+  }
+}
+
+async function uncoverStone (ctx, { findCells, rested, skip, floor = -Infinity, gravel = false }) {
+  const { getBlock, getFeet, hands, cancelled } = ctx
+  const start = getFeet()
+  if (!start || cancelled() || typeof hands.canMine !== 'function' || typeof hands.mine !== 'function') return false
+  const { cover, adjacentStone } = surfaceCover(ctx, { rested, skip, floor, gravel })
   const underBody = (p, feet) => !feet || (feet.y > p.y &&
     Math.abs(feet.x - p.x - 0.5) < 0.8 && Math.abs(feet.z - p.z - 0.5) < 0.8)
   for (const target of findCells(ctx, cover, 8, 3).slice(0, 3)) {
@@ -131,4 +164,4 @@ async function uncoverStone (ctx, { findCells, rested, skip, floor = -Infinity, 
   return false
 }
 
-module.exports = { uncoverStone, walkStoneStand, stoneStands, hasStoneStand, canCollectBrokenStone, pickUpStone }
+module.exports = { uncoverStone, gravelAccess, walkStoneStand, stoneStands, hasStoneStand, canCollectBrokenStone, pickUpStone }

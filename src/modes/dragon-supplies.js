@@ -1222,6 +1222,15 @@ function createDragonSupplies (ctx) {
     }
     for (const [name, need] of kit) {
       const equipped = tiered ? countOrBetter(name, worn()) : count(name, worn()), carried = tiered ? countOrBetter(name, rows()) : held(name)
+      if (kind === 'nether' && name === 'bow') {
+        const extra = require('./nether/fortress-arrows').gravelForArrows(ctx, held)
+        if (extra && !toppingStalled('fortress:flint', held('flint'), { stallMs: 90000, budget: true })) {
+          const reason = `近くの砂利で要塞の矢に使う火打石を集めます（あと${extra}個）。`
+          ctx.activity?.(reason)
+          await collect(ctx, 'flint', { siftBatch: extra, localOnly: true })
+          return pending(reason)
+        }
+      }
       if (equipped + carried >= need || noBoots && name === 'golden_boots') continue
       if (kind === 'nether' && name === 'bow') {
         const gate = require('./nether/gate-supply').gateSupply(ctx, held, stored)
@@ -1246,6 +1255,10 @@ function createDragonSupplies (ctx) {
         const order = require('./nether/fortress-arrows').ammoOrder(ctx, held)
         if (order && !toppingStalled('fortress:arrows', carried, { stallMs: 3 * 60000, budget: true })) {
           return { ...await acquire(...order), done: false }
+        }
+        if (!order) {
+          const gathering = await require('./nether/fortress-arrows').visitGravel(ctx, held)
+          if (gathering) return gathering
         }
       }
       if (kind === 'nether' && name === 'food' && equipped + carried < NETHER_FOOD_ENTER) { delete filled[kind]; return { ...await acquire(name, need - equipped), done: false } }

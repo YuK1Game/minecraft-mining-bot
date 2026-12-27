@@ -173,7 +173,7 @@ function mobInView (ctx, name) {
   return actors.some(a => mobCandidate(a, mob, feet, tired))
 }
 
-async function receivedSourceDestination (ctx, resource, feet) {
+async function receivedSourceDestination (ctx, resource, feet, { radius = ROAM_M, nearby = false } = {}) {
   const re = SOURCES[resource]
   if (!re) return null
   const origin = { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) }
@@ -182,19 +182,20 @@ async function receivedSourceDestination (ctx, resource, feet) {
   const taken = unavailable(ctx)
   const minDy = resource === 'string' ? -32 : -12
   const maxDy = resource === 'string' ? 16 : 12
-  let destination = null, at = null, best = ROAM_M ** 2
+  const gravel = resource === 'flint' && require('./dragon-stone-cover').gravelAccess(ctx, { skip: taken, rested })
+  let destination = null, at = null, best = radius ** 2
   const lavaBeside = p => SIDES.some(([dx, dy, dz]) => isLava(ctx.getBlock(p.x + dx, p.y + dy, p.z + dz)))
-  for (let dx = -ROAM_M; dx <= ROAM_M; dx++) {
+  for (let dx = -radius; dx <= radius; dx++) {
     if (ctx.cancelled()) return null
-    for (let dz = -ROAM_M; dz <= ROAM_M; dz++) {
+    for (let dz = -radius; dz <= radius; dz++) {
       const distance = dx * dx + dz * dz
-      if (distance >= best || Math.max(Math.abs(dx), Math.abs(dz)) <= 12) continue
+      if (distance >= best || !nearby && Math.max(Math.abs(dx), Math.abs(dz)) <= 12) continue
       const column = { x: origin.x + dx, y: 0, z: origin.z + dz }
-      if (approached.resting(column)) continue
+      if (!nearby && approached.resting(column)) continue
       for (let dy = maxDy; dy >= minDy; dy--) {
         const p = { x: column.x, y: origin.y + dy, z: column.z }, block = ctx.getBlock(p.x, p.y, p.z)
         if (block?.known !== true || !re.test(bare(block.name)) || rested.resting(p) || taken(block, p)) continue
-        if (NEEDS_FACE.has(resource) && !exposedStone(ctx, p)) continue
+        if (gravel ? !gravel(p) : NEEDS_FACE.has(resource) && !exposedStone(ctx, p)) continue
         if (lavaBeside(p)) continue
         destination = column
         at = p.y
@@ -205,7 +206,7 @@ async function receivedSourceDestination (ctx, resource, feet) {
     await new Promise(resolve => setImmediate(resolve))
   }
   if (!destination || ctx.cancelled()) return null
-  approached.miss(destination, 0, 0)
+  if (!nearby) approached.miss(destination, 0, 0)
   return { x: destination.x, y: at, z: destination.z }
 }
 
@@ -220,6 +221,11 @@ async function explore (ctx, resource) {
   // trip, even hundreds of blocks away. Look again outside that view,
   // but only at fresh stone with a dry collection stance.
   const visible = () => {
+    if (resource === 'flint' && overworld) {
+      const rested = cellRest(ctx.shared, 'overworld', { now: ctx.now, getBlock: ctx.getBlock })
+      const usable = require('./dragon-stone-cover').gravelAccess(ctx, { skip: unavailable(ctx), rested })
+      return findCells(ctx, (b, p) => b.name === 'minecraft:gravel' && usable(p), 7, 4).length > 0
+    }
     if (resource !== 'cobblestone' || !overworld) return inView(ctx, resource).length > 0 || mobInView(ctx, resource)
     const here = ctx.getFeet()
     if (!here || Math.hypot(here.x - feet.x, here.z - feet.z) < 12) return false
@@ -352,7 +358,7 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
     if (ctx.cancelled() || ctx.shared.inventoryUncertain || bag?.known !== true || bag.uncertain || ctx.runtime.combatOwns?.()) return
     if (ctx.runtime.raw().dimension === 'overworld' && await pickUpSupply(ctx, 'gravel')) return
     if (ctx.cancelled() || ctx.shared.inventoryUncertain || ctx.runtime.combatOwns?.()) return
-    if (!bag.items?.some(i => i?.name === 'minecraft:gravel' && i.count > 0) &&
+    if (!localOnly && !bag.items?.some(i => i?.name === 'minecraft:gravel' && i.count > 0) &&
         await seekFlintDrops(ctx, () => inView(ctx, name).length > 0)) return
   }
   // Logs already lying on the ground near the Bot come first (tree-drops.js).
@@ -775,4 +781,4 @@ async function collectSafeNearbyDiamond (ctx) {
   return false
 }
 
-module.exports = { shaftBox, collect, collectSafeNearbyDiamond, findCells, inView, mobInView, approach, explore, rememberLava, walkTreeAccess, unavailable, SOURCES, MOBS }
+module.exports = { shaftBox, collect, collectSafeNearbyDiamond, findCells, inView, mobInView, approach, explore, rememberLava, walkTreeAccess, unavailable, receivedSourceDestination, SOURCES, MOBS }

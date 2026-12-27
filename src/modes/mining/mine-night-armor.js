@@ -26,7 +26,7 @@ async function nightArmor (ctx, branch, layer, note, dayTime) {
       inHomeYard(ctx) || !ctx.operations?.playerWorkstations?.recoverAt || !ctx.operations.armor?.equipBest ||
       ctx.runtime.armor?.()?.known !== true || (note.armorMisses ?? 0) >= 3 || occupied(bag) > 32 ||
       Math.hypot(feet.x - shaft.x, feet.z - shaft.z) > 12 || !(ctx.runtime.raw()?.health >= 16) ||
-      ctx.runtime.combatOwns?.() || ctx.runtime.hostiles?.()?.some(a => !a.position || a.distance <= 10)) return null
+      ctx.runtime.combatOwns?.() || require('../work-danger').hostileWithin(ctx, 10)) return null
   const have = name => count(ctx, name)
   const left = Math.max(0, 8 - have('iron_ingot'))
   if (!oven && (worn(ctx) || !(dayTime < 20700))) return null
