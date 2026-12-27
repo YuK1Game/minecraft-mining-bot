@@ -14,4 +14,16 @@
 const give = (shared, ms, now = Date.now()) => { if (shared) shared.gateRetreat = { until: now + ms } }
 const back = shared => { if (shared?.gateRetreat) delete shared.gateRetreat }
 
-module.exports = { give, back }
+// A hit or another half-second tick of fire is exactly why this walk
+// is needed. Keep normal route, collision, low-health and scope checks.
+async function toCover (ctx, destination, ms, now = Date.now()) {
+  give(ctx.shared, ms, now)
+  const lease = ctx.shared?.gateRetreat
+  try {
+    return await ctx.hands.walk(destination, { sprint: true, throughDamage: true })
+  } finally {
+    if (ctx.shared?.gateRetreat === lease) back(ctx.shared)
+  }
+}
+
+module.exports = { give, back, toCover }

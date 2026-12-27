@@ -7,7 +7,7 @@ const { cellsNear } = require('./tunnel-refuge')
 const { nearPost } = require('./blaze-spawner')
 const { screened, wall } = require('./blaze-cover')
 const { walkableCells } = require('../player-drops')
-const { give, back } = require('./fight-yield')
+const { toCover, back } = require('./fight-yield')
 const { key } = require('./tunnel-cells')
 const { cellKey } = require('../../movement/plan-cache')
 
@@ -62,15 +62,8 @@ async function escape (ctx, now = Date.now()) {
   }
   const reason = 'ブレイズの射線が通らない通路の奥まで下がり、そこで回復します。'
   ctx.activity?.(reason)
-  give(shared, 3500, now)
-  const lease = shared?.gateRetreat
-  try {
-    const walked = await ctx.hands.walk(dest, { sprint: true })
-    if (!walked || ctx.cancelled?.()) return null
-    return { phase: 'recovering', reason }
-  } finally {
-    if (shared?.gateRetreat === lease) back(shared)
-  }
+  if (!await toCover(ctx, dest, 3500, now) || ctx.cancelled?.()) return null
+  return { phase: 'recovering', reason }
 }
 
 module.exports = { requestEscape, escape, escapeStand }

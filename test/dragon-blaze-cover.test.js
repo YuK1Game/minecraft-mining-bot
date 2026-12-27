@@ -37,6 +37,11 @@ function scene () {
 
 test('two blazes covering a dropped rod send the hunt behind a received tunnel wall before pickup', async () => {
   const f = scene()
+  const walk = f.ctx.hands.walk
+  f.ctx.hands.walk = async (p, options) => {
+    assert.equal(options.throughDamage, true)
+    return walk(p)
+  }
   const out = await stepNether(f.ctx)
   assert.equal(out.done, false)
   assert.match(out.reason, /射線/)
@@ -165,6 +170,7 @@ test('hurt while combat owns the hands, sprint behind a wall before trying a mea
   const original = ctx.hands.walk
   ctx.hands.walk = async (p, opts) => {
     assert.equal(opts.sprint, true)
+    assert.equal(opts.throughDamage, true, 'each burn tick must not interrupt the retreat')
     assert.ok(ctx.shared.gateRetreat.until > now)
     return original(p)
   }
@@ -210,4 +216,17 @@ test('a blocked escape returns control immediately and an unverified exit never 
   f.cells.set('4,60,2', '?')
   assert.equal(requestEscape(f.ctx, 6000), false)
   assert.equal(f.ctx.shared.gateRetreat, undefined)
+})
+
+test('a cancelled blaze retreat cannot release a later owner or report progress', async () => {
+  const { escape } = require('../src/modes/nether/blaze-escape')
+  const f = scene(), next = { until: 10100 }
+  f.ctx.hands.walk = async () => {
+    f.ctx.shared.gateRetreat = next
+    throw new Error('cancelled by the next owner')
+  }
+  await assert.rejects(escape(f.ctx, 5000), /cancelled/)
+  assert.equal(f.ctx.shared.gateRetreat, next)
+  assert.equal(f.nether.returning, undefined)
+  assert.equal(f.nether.route, undefined)
 })

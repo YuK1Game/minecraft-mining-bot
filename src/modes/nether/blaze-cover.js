@@ -2,7 +2,7 @@
 
 const { walkableCells } = require('../player-drops')
 const { cellsNear } = require('./tunnel-refuge')
-const { give, back } = require('./fight-yield')
+const { toCover } = require('./fight-yield')
 const { nearPost } = require('./blaze-spawner')
 const { key, isAir } = require('./tunnel-cells')
 
@@ -55,9 +55,7 @@ function blazeCover (ctx, nether, actors) {
     if (!stands.length || ctx.cancelled?.()) return null
     const reason = '複数のブレイズの射線を避けるため、戦利品の回収を中断して通路へ下がります。'
     ctx.activity?.(reason)
-    give(ctx.shared, 3000)
-    let moved = false
-    try { moved = await ctx.hands.walk(mid(stands[0].p), { sprint: true }) } finally { back(ctx.shared) }
+    const moved = await toCover(ctx, mid(stands[0].p), 3000)
     return moved ? { done: false, reason } : null
   }
   // A safe endpoint on the other side of an exposed crossing does not
