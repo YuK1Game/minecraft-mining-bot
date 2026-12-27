@@ -128,4 +128,4 @@ function blazeCover (ctx, nether, actors) {
   return { exposure, allow, retreat, approach, pickupStep, target: exposed(cell(feet))[0] }
 }
 
-module.exports = { blazeCover }
+module.exports = { blazeCover, screened, wall }

@@ -19,7 +19,7 @@ const CARRY_MS = 5000
 // - A wait on purpose is named by a code (`wait: { code }` in the step's answer, or `ports.wait(code)` while
 //   it runs); the limit of each code is the ledger's (goal/goal-ledger.js WAITS).
 // - An exception is an outcome (`failed`, STEP_THREW), shown as 「recovering」, and is not a wait.
-function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy, legacyIdle, stopLegacy, run, lifeKey = () => null, loading = () => false, finish = () => {}, onStepDone = null, log = () => {}, now = Date.now, retryState, getBlock, getFeet }) {
+function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy, legacyIdle, stopLegacy, run, lifeKey = () => null, loading = () => false, finish = () => {}, onStepDone = null, log = () => {}, now = Date.now, retryState, getBlock, getFeet, shared, runtime }) {
   let job = null, displayed = null, recoveringHealth = false, recoveringStep = false, previousHealth = null
   let currentController = null, fence = null, acting = false, stepSince = 0
   let runs = 0, live = null, last = null
@@ -76,6 +76,15 @@ function createDragonExpedition ({ state, raw, active, legacyNeeded, legacyBusy,
     return true
   }
   function guard () {
+    // This guard also runs between steps, when combat owns the hands.
+    if (shared && !recoveringStep) {
+      const s = raw()
+      if (s?.dimension === 'nether' && s.health <= 16 && ready(s) && active() &&
+          require('./nether/blaze-escape').requestEscape({ shared, runtime, getFeet, getBlock, memory: state.peek?.() }, now())) {
+        retry.clear()
+        if (!job && !legacyBusy()) tick()
+      }
+    }
     if (!acting || !currentController || currentController.signal.aborted) return
     const current = raw()
     const hurt = Number.isFinite(previousHealth) && current?.health < previousHealth && shouldRecover(current)

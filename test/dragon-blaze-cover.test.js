@@ -154,3 +154,60 @@ test('unknown walls do not count as cover and a rejected retreat releases the co
   }
   assert.equal(blazeCover(f.ctx, f.nether, f.actors).exposure(rear), 2)
 })
+
+test('hurt while combat owns the hands, sprint behind a wall before trying a meal even against one blaze', async () => {
+  const { createDragonExpedition } = require('../src/modes/dragon-expedition')
+  const { escape } = require('../src/modes/nether/blaze-escape')
+  const { ctx, calls, actors, feet, nether } = scene()
+  actors.length = 1
+  const raw = { dimension: 'nether', phase: 'spawned', health: 15.82, inventory: { known: true } }
+  let busy = true, now = 5000
+  const original = ctx.hands.walk
+  ctx.hands.walk = async (p, opts) => {
+    assert.equal(opts.sprint, true)
+    assert.ok(ctx.shared.gateRetreat.until > now)
+    return original(p)
+  }
+  const job = createDragonExpedition({
+    state: { peek: () => ctx.memory, record: () => ctx.memory, observe: async () => {}, save: async () => true },
+    getBlock: ctx.getBlock, getFeet: ctx.getFeet, shared: ctx.shared, runtime: ctx.runtime, raw: () => raw,
+    now: () => now, active: () => true, legacyBusy: () => busy, legacyIdle: () => true,
+    run: async (_, signal, healing) => {
+      assert.equal(healing, true)
+      return escape(ctx, now)
+    }
+  })
+  job.guard()
+  assert.ok(ctx.shared.gateRetreat.until > now)
+  assert.equal(calls.length, 0)
+  busy = false
+  now += 500
+  job.guard()
+  await job.settled()
+  assert.deepEqual(calls, [{ x: -3.5, y: 60, z: 0.5 }])
+  assert.ok(nether.fortressTunnel.dug.includes([Math.floor(feet.x), 60, 0].join()))
+  assert.equal(ctx.shared.gateRetreat, undefined)
+  assert.equal(job.status().phase, 'recovering')
+  now += 3000
+  job.guard()
+  assert.equal(ctx.shared.gateRetreat, undefined, 'already protected')
+})
+
+test('a blocked escape returns control immediately and an unverified exit never takes it', async () => {
+  const { escape, requestEscape } = require('../src/modes/nether/blaze-escape')
+  const f = scene()
+  assert.equal(requestEscape(f.ctx, 100), true)
+  f.cells.set('-1,60,0', '?')
+  assert.equal(await escape(f.ctx, 120), null)
+  assert.deepEqual(f.calls, [])
+  assert.equal(f.ctx.shared.gateRetreat, undefined)
+  assert.equal(requestEscape(f.ctx, 4000), false)
+  f.cells.clear()
+  f.ctx.hands.walk = async () => false
+  assert.equal(await escape(f.ctx, 5000), null)
+  assert.equal(f.ctx.shared.gateRetreat, undefined)
+  assert.equal(f.nether.returning, undefined)
+  f.cells.set('4,60,2', '?')
+  assert.equal(requestEscape(f.ctx, 6000), false)
+  assert.equal(f.ctx.shared.gateRetreat, undefined)
+})

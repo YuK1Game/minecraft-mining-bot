@@ -103,6 +103,10 @@ function createDragonRuntime (ports) {
     // In fire, out of it before any work (dragon-fire-guard.js).
     const fire = await fireGuard({ ctx, shared, raw: raw(), host: runtime.host?.() })
     if (fire) return fire
+    if (recoverHealth && dim === 'nether' && record.nether?.blazeSpawner) {
+      const away = await require('./nether/blaze-escape').escape(ctx, now())
+      if (away) return away
+    }
     // In the nether with no pickaxe for rock and the parts carried, one is made first (nether/rock-pick-guard.js).
     const pick = await require('./nether/rock-pick-guard').rockPickGuard(ctx, { dimension: dim })
     if (pick) return pick
