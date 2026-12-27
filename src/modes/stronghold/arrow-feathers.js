@@ -5,6 +5,16 @@ const { occupied } = require('../mining/mine-carry')
 const { hostileWithin } = require('../work-danger')
 const { mobRest } = require('../supply-mob-rest')
 
+// Surface searches for arrows should still be within a day's walk
+// of the bed. This anchor is not used once the expedition departs.
+function searchHome (ctx) {
+  const home = ctx.shared?.playerHouse?.origin
+  if (!ctx.shared?.expeditionStarterOnly || ctx.memory?.stage !== 'stronghold' ||
+      ctx.memory.stronghold?.departed || ctx.memory.recovery || ctx.memory.lootRecovery ||
+      !Number.isFinite(home?.x) || !Number.isFinite(home?.z)) return null
+  return { x: Math.floor(home.x + 8), z: Math.floor(home.z + 8) }
+}
+
 // Once a feather dropped, the next missing ingredient became flint and
 // the hunt walked away from the rest of the flock. Keep this detour
 // short and local; the normal hunt still verifies the individual actor.
@@ -36,4 +46,4 @@ function nearbyChicken (ctx, held, recipes) {
   return bird.runtimeId
 }
 
-module.exports = { nearbyChicken }
+module.exports = { nearbyChicken, searchHome }

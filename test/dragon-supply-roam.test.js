@@ -70,6 +70,42 @@ test('walking in an area without logs eventually searches further and expands fr
   ])
 })
 
+test('an End feather search widens after local walks, yields to a live chicken and stays near the home for dusk', async () => {
+  const h = tunnel()
+  const home = { x: -4840, y: 46, z: -4987 }
+  h.ctx.shared.expeditionStarterOnly = true
+  h.ctx.shared.playerHouse = { origin: home }
+  h.memory.stage = 'stronghold'
+  h.memory.stronghold = {}
+  h.ctx.getBlock = (x, y, z) => ({ known: true, name: y < 47 ? 'minecraft:stone' : 'minecraft:air', boundingBox: y < 47 ? 'block' : 'empty' })
+  h.ctx.hands.approach = async () => true
+  h.memory.early.supplySearch = { 'feather:shortWalks': 7 }
+  const birds = [], destinations = []
+  h.ctx.operations = { perception: { entities: () => birds } }
+  h.ctx.travelTo = async ({ destination }, { until }) => {
+    destinations.push(destination)
+    assert.equal(until(), false)
+    const bird = { runtimeId: '7', alive: true, positionKnown: true, entityType: 'minecraft:chicken',
+      position: { x: home.x + 8, y: home.y + 1, z: home.z - 5 }, baby: true }
+    birds.push(bird)
+    assert.equal(until(), false)
+    bird.baby = false
+    assert.equal(until(), true)
+    birds.pop()
+  }
+  for (let i = 0; i < 14; i++) {
+    h.memory.early.supplySearch['feather:shortWalks'] = 7
+    await explore(h.ctx, 'feather')
+  }
+  assert.equal(destinations.length, 14)
+  assert.ok(new Set(destinations.map(d => d.x + ',' + d.z)).size >= 8)
+  assert.ok(destinations.every(d => Math.hypot(d.x - home.x, d.z - home.z) <= 170))
+  h.memory.stronghold.departed = true
+  h.memory.early.supplySearch['feather:shortWalks'] = 7
+  await explore(h.ctx, 'feather')
+  assert.equal(destinations.length, 14)
+})
+
 test('an early long-trip arrival is followed by a short walk into the selected area', async () => {
   const h = tunnel()
   let feet = h.ctx.getFeet()

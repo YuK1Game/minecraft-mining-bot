@@ -31,7 +31,7 @@ function branchOnly (ctx, at) {
   return true
 }
 
-async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterWalks = false, findWood = null, buildTo = null } = {}) {
+async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterWalks = false, findWood = null, buildTo = null, flockHome = null } = {}) {
   const key = resource + ':miss'
   step[key] = Number(step[key] ?? 0) + 1
   if ((!afterWalks && step[key] < MISSES) || ctx.cancelled() || typeof ctx.travelTo !== 'function' || ctx.runtime?.raw?.().dimension !== 'overworld') return false
@@ -94,8 +94,9 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
   const turn = Number(step[turnKey] ?? 0)
   if (!receivedSource) step[turnKey] = turn + 1
   const direction = HEADINGS[turn % HEADINGS.length]
-  const origin = step[originKey]
-  const radius = ROAM_M * (1 + Math.floor(turn / HEADINGS.length))
+  const origin = flockHome || step[originKey]
+  const ring = Math.floor(turn / HEADINGS.length)
+  const radius = ROAM_M * (1 + (flockHome ? ring % 3 : ring))
   const destination = receivedSource ? { x: receivedSource.x, z: receivedSource.z } : { x: origin.x + direction[0] * radius, z: origin.z + direction[1] * radius }
   const said = ctx.shared.supplyRoamSaid ??= {}
   if (now() - Number(said[resource] ?? 0) >= SAY_MS) {

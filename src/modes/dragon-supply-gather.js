@@ -245,10 +245,13 @@ async function explore (ctx, resource) {
   const shortKey = resource + ':shortWalks'
   // The widening search after short walks is only for what has a received-source finder (logs, webs, gravel...):
   // depth resources (ores) dig on from where they stand instead (dragon-mine-stuck-cell.test.js).
-  const widen = wood || !!findSource
+  // An animal has no block finder. A successful sequence of short
+  // walks alone used to circle the same clearing indefinitely.
+  const flockHome = resource === 'feather' && overworld && require('./stronghold/arrow-feathers').searchHome(ctx)
+  const widen = wood || !!findSource || !!flockHome
   if (widen && (step[shortKey] ?? 0) >= WOOD_SEARCH_STEPS) {
     step[shortKey] = 0
-    if (await roam(ctx, resource, step, feet, visible, { afterWalks: true, findWood: findSource, buildTo })) return
+    if (await roam(ctx, resource, step, feet, visible, { afterWalks: true, findWood: findSource, buildTo, flockHome })) return
   }
   const offset = Number(step[resource] ?? 0)
   const options = [[1, 0], [0, 1], [-1, 0], [0, -1]]
@@ -291,7 +294,7 @@ async function explore (ctx, resource) {
     const exiting = await mining.beforeSurfaceSupply(ctx)
     if (exiting || ctx.cancelled()) return
   }
-  await roam(ctx, resource, step, feet, visible, { findWood: findSource, buildTo })
+  await roam(ctx, resource, step, feet, visible, { findWood: findSource, buildTo, flockHome })
 }
 
 function protectedAt (origin, p) {
