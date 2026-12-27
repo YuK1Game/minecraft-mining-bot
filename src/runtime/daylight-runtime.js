@@ -44,9 +44,9 @@ function createDaylightRuntime (rt) {
     } catch { /* The next check retries. */ }
   }, 30000)
   daylightTimer.unref?.()
-  const retire = () => clearInterval(daylightTimer)
-  if (rt.initialization.onDispose) rt.initialization.onDispose(retire)
-  else rt.initialization.onFailure(retire)
+  const retireDaylightTimer = () => clearInterval(daylightTimer)
+  if (rt.initialization.onDispose) rt.initialization.onDispose(retireDaylightTimer)
+  else rt.initialization.onFailure(retireDaylightTimer)
   return {
   }
 }
