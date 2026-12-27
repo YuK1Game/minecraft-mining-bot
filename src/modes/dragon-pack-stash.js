@@ -95,6 +95,13 @@ function activeSupplyKeep (ctx) {
     out[item] = Math.max(out[item] ?? 0, Math.max(64, Number(fetch.target) || 64))
   }
   const flintAt = shared.flintWantedAt
+  // Sifting for the fortress can run between two food hunts. The
+  // outer supply may still say food or flint when the bag fills.
+  if (ctx.memory?.stage === 'nether' && ctx.memory.nether?.blazeSpawner &&
+      [shared.netherTopUp?.['fortress:flint']?.seen, shared.netherTopUp?.['fortress:arrows']?.seen,
+        shared.fortressGravel?.at].some(at => Number.isFinite(at) && now >= at && now - at < 180000)) {
+    for (const part of ['gravel', 'flint', 'feather', 'stick']) out[part] = Math.max(out[part] ?? 0, 4)
+  }
   if (Number.isFinite(flintAt) && now - flintAt < FLINT_KEEP_MS) {
     out.flint = Math.max(out.flint ?? 0, 64)
     out.gravel = Math.max(out.gravel ?? 0, 64)

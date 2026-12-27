@@ -16,6 +16,18 @@ function makeInventory (entries) {
   }
 }
 
+test('a quick pack sort between gravel and arrow crafting keeps the feathers and sticks for the current fortress run', () => {
+  const ctx = { now: () => 100000, memory: { stage: 'nether', nether: { roundTrip: true, blazeSpawner: { x: 7, y: 63, z: 15 } } },
+    shared: { activeSupply: { name: 'food', target: 16, at: 85000 }, netherTopUp: { 'fortress:flint': { seen: 90000 } } } }
+  const inv = makeInventory([['bow', 1], ['arrow', 4], ['feather', 3], ['stick', 3], ['gravel', 1], ['granite', 40]])
+  const toStore = () => stashableStacks(ctx, inv, { goalKey: 'nether' }).map(i => i.name)
+  const now = toStore()
+  assert.ok(now.includes('minecraft:granite'))
+  for (const part of ['feather', 'stick', 'gravel']) assert.equal(now.includes('minecraft:' + part), false, part)
+  ctx.now = () => 400000
+  assert.ok(toStore().includes('minecraft:feather'))
+})
+
 test('activeSupplyKeep protects arrow ingredients, gravel for flint, and active mineFetch item', () => {
   const now = 100000
   const keep = activeSupplyKeep({

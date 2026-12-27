@@ -7,6 +7,7 @@
 // One placement and one dig per round, up to ROUNDS rounds per call; the caller asks again.
 const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
 const { placementNeighbourOk } = require('../actions/placement-neighbour')
+const { canSeePlacementFloor } = require('../actions/interaction-sight')
 const ROUNDS = 6
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
@@ -33,11 +34,13 @@ function clear (ctx, { x, y, z }) {
 function spot (ctx, inside = () => false, feet = ctx.getFeet()) {
   if (!feet) return null
   const x0 = Math.floor(feet.x), y = Math.floor(feet.y + 0.01), z0 = Math.floor(feet.z)
+  const eye = { ...feet, y: feet.y + 1.62 }
   let nearest = 1.35, found = null
   for (const [dx, dz] of SIDES) {
     const p = { x: x0 + dx, y, z: z0 + dz }
     const x = p.x + 0.5 - feet.x, z = p.z + 0.5 - feet.z, distance = Math.hypot(x, z)
     if (distance >= nearest || Math.abs(x) < 0.8 && Math.abs(z) < 0.8 || inside(p) || !clear(ctx, p)) continue
+    if (!canSeePlacementFloor(q => ctx.getBlock(q.x, q.y, q.z), eye, p)) continue
     found = p
     nearest = distance
   }

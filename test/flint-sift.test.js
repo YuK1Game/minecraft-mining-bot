@@ -31,6 +31,23 @@ function world ({ gravel = 3, flintOn = 2, around = 'stone' } = {}) {
   return { ctx, count, take, give, blocks, stats: () => ({ digs, placed }) }
 }
 
+test('a gravel placement blocked by leaf litter at the feet uses a clear line from a nearby stance', async () => {
+  const w = world({ flintOn: 1 })
+  w.blocks.set('0,65,0', { known: true, name: 'minecraft:leaf_litter', boundingBox: 'empty' })
+  let feet = { x: 0.5, y: 65, z: 0.5 }
+  w.ctx.getFeet = () => feet
+  w.ctx.cells = () => new Map([['safe', { x: 2, y: 65, z: 0 }]])
+  w.ctx.walk = async target => { feet = target; return true }
+  const place = w.ctx.operations.interactions.placeBlock
+  w.ctx.operations.interactions.placeBlock = async options => {
+    if (feet.x === 0.5) throw Error('blocked by leaf litter')
+    return place(options)
+  }
+  assert.equal(await siftFlint(w.ctx), true)
+  assert.equal(feet.x, 2.5)
+  assert.equal(w.count('minecraft:flint'), 1)
+})
+
 test('the gravel carried is set down beside the feet and dug again until a flint drops', async () => {
   const w = world({ gravel: 3, flintOn: 2 })
   assert.equal(await siftFlint(w.ctx), true)
