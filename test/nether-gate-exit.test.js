@@ -22,6 +22,14 @@ test('the corridor entrance is tried first, then the cells away from the drop, t
   assert.deepEqual(exitOrder(ledge, [mid, rim, far], at, far)[0], far, 'the entrance of the corridor comes first')
 })
 
+test('delivery chooses the way home after filtering the cliff edge', () => {
+  const at = { x: 1, y: 73, z: 1 }
+  const rim = { x: 0, y: 73, z: 1 }, first = { x: 2, y: 73, z: 1 }, homeward = { x: 3, y: 73, z: 1 }
+  const options = [rim, first, homeward]
+  assert.deepEqual(exitOrder(ledge, options, at, null, { x: 20, z: 1 }), [homeward, first, rim])
+  assert.deepEqual(exitOrder(ledge, options, at, null, { x: -20, z: 1 }), [first, homeward, rim])
+})
+
 test('the gate rest is stood out only by a Bot that is going back', () => {
   assert.equal(goesOn({ sheltered: true, roundTrip: true }), true)
   assert.equal(goesOn({ sheltered: true, roundTrip: true, returning: 'supplies' }), false)

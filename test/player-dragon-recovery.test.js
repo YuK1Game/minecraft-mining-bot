@@ -269,6 +269,34 @@ test('a received drop in walking reach ends long travel even when the last corre
   assert.equal(record.lootRecovery.pending.before, 0)
 })
 
+test('inventory receipts preserve the walk budget for scattered tools, while misses still stop at three', async () => {
+  for (const receipts of [false, true]) {
+    const { ctx, record, raw, actors, calls } = setup()
+    record.stage = 'nether'
+    record.recovery = null
+    record.lootRecovery = { dimension: 'overworld', position: { ...raw.position }, at: Date.now() }
+    const names = ['iron_sword', 'ender_pearl', 'iron_leggings', 'flint_and_steel', 'stone_pickaxe', 'torch',
+      'white_wool', 'iron_ingot', 'stick', 'netherrack']
+    for (const [i, name] of names.entries()) actors.push({ kind: 'item', dimension: 'overworld', alive: true, positionKnown: true,
+      uniqueId: 10 + i, name: 'minecraft:' + name, count: 1, position: { x: 0.5 + i % 4, y: 65.125, z: 0.5 + Math.floor(i / 4) } })
+    const picked = new Set()
+    for (let i = 0; i < 10; i++) {
+      await recoverDragon(ctx, record)
+      if (!record.lootRecovery) break
+      const pending = record.lootRecovery.pending
+      assert.ok(pending && !picked.has(pending.name))
+      picked.add(pending.name)
+      if (receipts) {
+        raw.inventory.items.push({ name: pending.name, count: 1 })
+        await recoverDragon(ctx, record)
+      } else pending.at -= 2000
+    }
+    assert.equal(record.lootRecovery, null)
+    assert.equal(calls.length, receipts ? 8 : 3)
+    if (receipts) for (const name of names.slice(0, 5)) assert.ok(picked.has('minecraft:' + name), name)
+  }
+})
+
 test('a bare recovery walks onto the sword before nearby litter, then the pickaxe and bed wool', async () => {
   const { ctx, record, raw, actors, calls } = setup('overworld')
   record.stage = 'early'

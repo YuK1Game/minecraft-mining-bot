@@ -69,6 +69,11 @@ async function afterEntry (ctx, n, gate, dim) {
   if (!key || n.arrival?.key === key && n.arrival.cleared) return null
   if (!n.arrival || n.arrival.key !== key) n.arrival = { key }
   const exit = require('./nether/gate-exit')
+  // Waiting to reuse a portal in the open exposed the newly returned
+  // cargo to archers for sixteen seconds. Start walking to storage now.
+  const home = ctx.shared?.playerBase
+  const delivery = dim === 'overworld' && n.roundTrip && home && typeof ctx.supplies?.store === 'function' &&
+    ['ender_pearl', 'blaze_rod', 'blaze_powder', 'ender_eye'].some(item => count(ctx, item) > 0)
   if (!n.arrival.leftAt) {
     // The fight stands down for the walk out of the gate and takes its turn back whether the walk went or not
     // (nether/fight-yield.js). Fought inside the gate, each knock of a magma cube put the Bot out of the portal and
@@ -77,7 +82,10 @@ async function afterEntry (ctx, n, gate, dim) {
     const turn = require('./nether/fight-yield')
     if (dim === 'nether') turn.give(ctx.shared, 4000)
     let left = false
-    try { left = await leaveGate(ctx, gate, { entrance: dim === 'nether' && n.sheltered ? n.shelter?.entrance ?? null : null }) } finally { if (dim === 'nether') turn.back(ctx.shared) }
+    try {
+      left = await leaveGate(ctx, gate, { entrance: dim === 'nether' && n.sheltered ? n.shelter?.entrance ?? null : null,
+        toward: delivery ? home : null })
+    } finally { if (dim === 'nether') turn.back(ctx.shared) }
     if (left) {
       n.arrival.leftAt = Date.now()
       if (dim === 'nether') {
@@ -90,6 +98,7 @@ async function afterEntry (ctx, n, gate, dim) {
   if (Date.now() - n.arrival.leftAt < 16000) {
     // The gate's rest matters only to a Bot that goes back through it: one that goes on does not stand it out in the
     // open (nether/gate-exit.js). `cleared` is set once the rest is over, on whichever later step sees it.
+    if (delivery) { n.arrival.delivering = true; return null }
     if (dim === 'nether' && exit.goesOn(n)) return null
     return pending('ゲートの外で再使用できるまで待機しています')
   }
@@ -396,6 +405,12 @@ async function overworld (ctx, n) {
     const scout = !n.warped && pearlsHeld(ctx) < n.pearlGoal && require('./nether/warped-scout').prepare(ctx, n)
     if (pearlsHeld(ctx) >= n.pearlGoal || (!scout && !huntOpen(n))) {
       const got = pearlsHeld(ctx) >= n.pearlGoal
+      // The last load skips the resupply branch below. Step out toward
+      // home before handing it to the eye-crafting stage as well.
+      if (got && n.roundTrip && ctx.shared.playerBase && count(ctx, 'ender_pearl') > 0) {
+        const leaving = await afterEntry(ctx, n, arrivedGate ?? n.homeGate, 'overworld')
+        if (leaving) return leaving
+      }
       delete n.pearlGoal
       delete n.pearlHunt
       ctx.shared.dragonGoldBoots = false
@@ -446,6 +461,9 @@ async function overworld (ctx, n) {
   const home = ctx.shared.playerBase ?? (ctx.shared.playerHouse?.origin && chestOf(ctx.shared.playerHouse.origin))
   const kept = await require('./valuables-bank').stash(ctx, n, home, { pending, now: (ctx.now ?? Date.now)() })
   if (kept) return kept
+  // Storage might decline the cargo. The gate itself still cannot be
+  // used again until its cooldown expires.
+  if (n.arrival?.delivering && !n.arrival.cleared && Date.now() - n.arrival.leftAt < 16000) return pending('ゲートの再使用まで待機しています')
   const kit = await ctx.supplies.prepare('nether', { signal: ctx.signal })
   if (!kit.done) return pending(kit.reason, kit.result)
   ctx.shared.dragonGoldBoots = true

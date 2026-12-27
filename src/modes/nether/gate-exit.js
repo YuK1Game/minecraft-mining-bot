@@ -15,7 +15,7 @@ const DROP = 3
 const RING = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
 const solid = b => b?.known === true && b.boundingBox === 'block'
 const same = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.z === b.z
-const flat = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 
 // Sides of the feet cell `p` (of eight) with no block from feet level to DROP cells below: a knock that way is a fall.
 // A side not received yet counts as open.
@@ -30,9 +30,11 @@ function dropSides (getBlock, p) {
 }
 
 // `choices` (feet cells the Bot can walk to) in the order to try them.
-function exitOrder (getBlock, choices, at, entrance = null) {
+function exitOrder (getBlock, choices, at, entrance = null, toward = null) {
+  const goal = Number.isFinite(toward?.x) && Number.isFinite(toward?.z)
+    ? { ...toward, y: Number.isFinite(toward.y) ? toward.y : at.y } : at
   return choices
-    .map(p => ({ p, home: same(p, entrance) ? 0 : 1, drops: dropSides(getBlock, p), far: flat(p, at) }))
+    .map(p => ({ p, home: same(p, entrance) ? 0 : 1, drops: dropSides(getBlock, p), far: distance(p, goal) }))
     .sort((a, b) => a.home - b.home || a.drops - b.drops || a.far - b.far)
     .map(row => row.p)
 }

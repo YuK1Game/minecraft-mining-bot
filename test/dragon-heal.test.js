@@ -33,6 +33,43 @@ function scene ({ items = RAW_MEAT, hunger = 16, health = 17.03, dim = 'overworl
   return { run, calls, record, shared }
 }
 
+test('a wounded delivery uses the nearby clear doorway, and falls back when the entrance is blocked', async () => {
+  for (const issue of ['safe', 'unknown', 'enemy', 'empty', 'no progress']) {
+    let feet = { x: 3.5, y: 65, z: 15.5 }
+    const shared = { playerHouse: { origin: { x: 0, y: 64, z: 0 } }, travelLastDamageAt: 99000, expeditionStarterOnly: true }
+    const gate = { x: 3, y: 65, z: 16 }, record = { stage: 'nether', nether: { roundTrip: true, homeGate: gate } }
+    const actors = [{ entityType: 'minecraft:skeleton', alive: true, positionKnown: true,
+      position: { x: 3.5, y: 65, z: issue === 'enemy' ? 7.5 : 23.5 } }]
+    const calls = []
+    const ctx = { getFeet: () => feet, cancelled: () => false, operations: { interactions: { useDoor () {} } },
+      getBlock: (x, y, z) => {
+        if (x === 3 && y === 65 && z === 6) return issue === 'unknown' ? { known: false } :
+          { known: true, name: 'minecraft:wooden_door', boundingBox: 'block', properties: { open_bit: 1 } }
+        const floor = y === 64 || (y === 65 && z === 6 && (x === 2 || x === 4))
+        return { known: true, name: floor ? 'minecraft:cobblestone' : 'minecraft:air', boundingBox: floor ? 'block' : 'empty' }
+      },
+      hands: { walk: async (p, opts) => {
+        assert.equal(shared.dragonHazardEscapeActive, true)
+        assert.deepEqual(opts, { sprint: true, throughDamage: true })
+        calls.push(p)
+        if (issue !== 'no progress') feet = p
+        return true
+      } } }
+    const runtime = { raw: () => ({ dimension: 'overworld', health: 7 }), hostiles: () => actors,
+      inventory: () => ({ known: true, items: issue === 'empty' ? [] : [{ name: 'minecraft:ender_pearl', count: 5 }] }),
+      travel: () => ({ retreatFromHostiles: async () => { calls.push('retreat'); return true } }) }
+    const run = () => heal({ ctx, record, dim: 'overworld', shared, runtime, threatened: () => true, now: () => 100000 })
+    const out = await run()
+    if (issue === 'safe') {
+      assert.match(out.reason, /本拠点の入口/)
+      assert.deepEqual(feet, { x: 3.5, y: 65, z: 7.5 })
+      await run()
+      assert.deepEqual(feet, { x: 3.5, y: 65, z: 5.5 })
+    } else assert.equal(calls.at(-1), 'retreat', issue)
+    assert.equal(shared.dragonHazardEscapeActive, false)
+  }
+})
+
 test('before the first shelter only the ordinary emergency preview can permit a carried emergency meal', async () => {
   for (const safe of [true, false]) {
     const calls = []

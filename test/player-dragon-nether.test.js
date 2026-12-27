@@ -139,6 +139,48 @@ test('a manually stopped expedition sends no navigation or item use', async () =
   assert.equal((await stepNether(ctx)).phase, 'waiting')
 })
 
+test('the final forest load also leaves the portal toward home before the stronghold stage', async () => {
+  const ctx = fixture('overworld', { ender_pearl: 14 })
+  const n = ctx.memory.nether, walked = []
+  let feet = { x: 0.5, y: 60, z: 0.5 }
+  ctx.getFeet = () => feet
+  ctx.where = () => ({ ...feet, y: 61.62 })
+  ctx.hands.walk = async (p, options) => { feet = p; walked.push({ p, options }); return true }
+  ctx.shared.playerBase = { x: -12, y: 60, z: 1 }
+  ctx.supplies.store = async () => assert.fail('the last load goes to the eye-crafting stage')
+  Object.assign(n, { returning: 'pearls', pearlGoal: 14, warped: { x: 22, z: 50 },
+    departure: { from: 'nether', sequence: 1, connectionId: 'a', deathId: 0 } })
+  ctx.memory.lastTransition = { position: gate, from: 'nether', to: 'overworld', sequence: 2, connectionId: 'a', deathId: 0, respawn: false }
+  assert.equal((await stepNether(ctx)).done, false)
+  assert.equal(n.pearlGoal, 14)
+  assert.equal(walked.length, 1)
+  assert.ok(feet.x < 0)
+  assert.equal(walked[0].options.sprint, true)
+  assert.equal((await stepNether(ctx)).done, true)
+  assert.equal(n.pearlGoal, undefined)
+})
+
+test('fresh pearls can be deposited before the portal cooldown ends, without permitting another immediate crossing', async () => {
+  const ctx = fixture('overworld', { ender_pearl: 5 })
+  const n = ctx.memory.nether, deposits = []
+  ctx.shared.playerHouse = { origin: { x: 0, y: 58, z: 10 } }
+  ctx.shared.playerBase = { x: 2, y: 60, z: 0 }
+  ctx.operations = { interactions: { useDoor () {} } }
+  Object.assign(n, { returning: 'secure_pearls', pearlGoal: 14, warped: { x: 22, z: 50 },
+    departure: { from: 'nether', sequence: 1, connectionId: 'a', deathId: 0 } })
+  ctx.memory.lastTransition = { position: gate, from: 'nether', to: 'overworld', sequence: 2, connectionId: 'a', deathId: 0, respawn: false }
+  ctx.supplies.store = async (p, item, amount) => { deposits.push([item, amount]); return { done: false, reason: 'pending receipt' } }
+  ctx.supplies.prepare = async () => assert.fail('must not start a new trip yet')
+  await stepNether(ctx)
+  assert.ok(n.arrival.leftAt)
+  assert.equal((await stepNether(ctx)).reason, 'pending receipt')
+  assert.deepEqual(deposits, [['ender_pearl', 5]])
+  assert.equal(n.stashSeen?.ender_pearl ?? 0, 0)
+  assert.ok(!n.arrival.cleared)
+  ctx.runtime.inventory().items.find(i => i.name === 'minecraft:ender_pearl').count = 0
+  assert.match((await stepNether(ctx)).reason, /再使用/)
+})
+
 test('first cargo banks before another outing and is withdrawn only when the brewing ingredients have arrived', async () => {
   const ctx = fixture('overworld', { blaze_rod: 2 })
   const calls = [], cargo = ctx.runtime.inventory().items

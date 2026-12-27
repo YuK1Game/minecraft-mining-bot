@@ -38,6 +38,47 @@ const REGEN = 18
 const FIGHT = '剣の届く敵を先に倒します。'
 const WAIT = '安全な場所で食事を取り、体力18以上への回復を待ちます。'
 
+// A long-travel retreat can have no landing on the steep ground by a
+// portal. With actual cargo and a nearby clear home entrance, run there
+// on the ordinary walking route first. Never dig or chase an archer here.
+async function homeCover (ctx, record, shared, runtime, feet) {
+  const origin = shared?.playerHouse?.origin
+  const delivering = record?.stage === 'nether' || (record?.stage === 'stronghold' && !record.stronghold?.departed)
+  if (!delivering || !record.nether?.roundTrip || !shared?.expeditionStarterOnly || !origin ||
+      !feet || !ctx.getBlock || !ctx.hands?.walk || ctx.cancelled?.() || shared.inventoryUncertain) return false
+  const bag = runtime.inventory?.()
+  if (!bag?.known || bag.uncertain || !bag.items?.some(i => i.count > 0 &&
+    /^minecraft:(?:ender_pearl|ender_eye|blaze_powder|blaze_rod)$/.test(i.name))) return false
+  const { inside } = require('./house/house-exit')
+  if (inside(origin, feet)) return false
+  const { doorOf, doorStands } = require('./house/house-door')
+  const door = doorOf(origin)
+  if (!door || Math.hypot(feet.x - door.x - 0.5, feet.y - door.y, feet.z - door.z - 0.5) > 14) return false
+  const b = ctx.getBlock(door.x, door.y, door.z)
+  if (!b?.known || !/_door$/.test(b.name) || b.extra?.length) return false
+  const entrance = doorStands(ctx.getBlock, door).find(p => !inside(origin, p))
+  const foes = runtime.hostiles?.()
+  if (!entrance || !Array.isArray(foes) || foes.some(m => m.alive !== false && (!m.positionKnown || !m.position ||
+    inside(origin, m.position) || Math.hypot(m.position.x - entrance.x, m.position.y - entrance.y, m.position.z - entrance.z) < 3))) return false
+  const gap = p => Math.hypot(p.x - entrance.x, p.y - entrance.y, p.z - entrance.z)
+  const before = gap(feet)
+  const walk = p => !ctx.cancelled?.() && ctx.hands.walk(p, { sprint: true, throughDamage: true })
+  return runWithHazardEscape(shared, async () => {
+    if (before > 1) await walk(entrance)
+    else {
+      const { openDoor } = require('./house/house-door')
+      const use = ctx.operations?.interactions
+      if (!use?.useDoor || ctx.cancelled?.()) return false
+      const opened = await openDoor({ origin, getBlock: ctx.getBlock, getFeet: ctx.getFeet, walk,
+        useDoor: p => use.useDoor(p), useBlock: opt => ctx.hands.useBlock?.(opt), aborted: () => !!ctx.cancelled?.(), log: ctx.log })
+      const inner = opened && !inside(origin, ctx.getFeet()) && doorStands(ctx.getBlock, door).find(p => inside(origin, p))
+      if (inner) await walk(inner)
+    }
+    const after = ctx.getFeet()
+    return !!after && (inside(origin, after) || gap(after) < before - 0.5)
+  })
+}
+
 // Nothing in the pack feeds the wait: no food, or food no meal may take while the hunger does not regenerate.
 // `meal`: the eat preview. An unreceived hunger does not regenerate.
 function unfed ({ meal, inventory, hunger }) {
@@ -139,7 +180,14 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
   if (threatened() && meleeHold({ inventory: runtime.inventory(), hostiles: runtime.hostiles?.(), feet, shared, now: now() })) return { phase: 'recovering', reason: FIGHT }
   const hit = now() - Number(shared.travelLastDamageAt ?? 0) < 10000
   if (threatened() && threatWait(shared, 'recover', { fighting: hit || hazardNow, slot: 'dragonRecoverWait' })) {
-    await runWithHazardEscape(shared, () => runtime.travel().retreatFromHostiles())
+    if (dim === 'overworld' && (hit || losingHealth) && await homeCover(ctx, record, shared, runtime, feet)) {
+      return { phase: 'recovering', reason: '戦利品を持って本拠点の入口へ退避しています。' }
+    }
+    const moved = await runWithHazardEscape(shared, () => runtime.travel().retreatFromHostiles(ctx.signal))
+    if (moved === false && !ctx.cancelled?.()) {
+      const escaped = await escapeHazard({ ctx, shared, feet, inFire, onFire, losingHealth })
+      return escaped ?? { phase: 'recovering', reason: '退避経路が見つからないため、足元と周囲の敵を確認し直します。' }
+    }
     return { phase: 'recovering', reason: '被弾したため、攻撃を中断して退避します。' }
   }
   // Burning or still losing health while waiting: move to a safe non-lava cell instead of standing still.
