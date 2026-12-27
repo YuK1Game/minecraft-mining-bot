@@ -73,7 +73,7 @@ async function step (ctx, n, at, { enemies, rods, recordStep, drops = [], cover 
   if (ctx.shared.blazeGallery?.id !== id) ctx.shared.blazeGallery = { id, skipped: [], failures: 0, tries: 0 }
   const s = ctx.shared.blazeGallery
   if (drops.length && n.blazeGallery) {
-    const found = await require('./blaze-gallery-drops').gather(ctx, n, s, at, dug, drops, cover, recordStep)
+    const found = await require('./blaze-gallery-drops').gather(ctx, n, s, at, dug, drops, cover, recordStep, enemies)
     if (found) return found
   }
   if (ctx.hands.placeStep && n.blazeGallery && distance(at, spawner) <= 7 && !ctx.cancelled?.()) {

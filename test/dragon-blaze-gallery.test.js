@@ -208,6 +208,27 @@ test('no window pickup goes through an unreceived cell, an exposed stand or a mi
   assert.deepEqual(f.walks, [])
 })
 
+test('a rod next to the top of a return stair is approached one received step down, never into a hostile', async () => {
+  const { gather } = require('../src/modes/nether/blaze-gallery-drops')
+  const f = fortress(), at = cell(f.feet), s = {}, dug = new Set(f.n.fortressTunnel.dug)
+  const step = { ...at, x: at.x + 1, y: at.y - 1 }, slot = { ...at, x: at.x + 2 }
+  const rod = { name: 'minecraft:blaze_rod', positionKnown: true, position: { x: slot.x + 0.5, y: slot.y + 0.11, z: slot.z + 0.5 } }
+  for (const p of [step, { ...step, y: at.y }, { ...step, y: at.y + 1 }, slot, { ...slot, y: slot.y + 1 }]) {
+    f.writes.set(key(p), 'air')
+    dug.add(key(p))
+  }
+  const run = (enemies = []) => gather(f.ctx, f.n, s, at, dug, [rod], null, () => {}, enemies)
+  assert.equal(await run([{ hostile: true, positionKnown: true, position: { ...step, x: step.x + 0.5, z: step.z + 0.5 } }]), null)
+  const roof = { ...step, y: at.y + 2 }
+  f.writes.set(key(roof), '?')
+  assert.equal(await run(), null)
+  assert.deepEqual(f.walks, [])
+  f.writes.delete(key(roof))
+  assert.match((await run()).reason, /小窓/)
+  assert.equal(key(cell(f.feet)), key(step))
+  assert.equal(f.items.some(i => i.name === rod.name), false)
+})
+
 test('a later staircase must not turn the first slit into a two-high entrance for blazes', async () => {
   const f = fortress()
   for (let i = 0; i < 48 && !f.n.blazeGallery; i++) await f.tick()
