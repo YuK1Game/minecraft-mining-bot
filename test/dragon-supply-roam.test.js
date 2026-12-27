@@ -106,6 +106,28 @@ test('an End feather search widens after local walks, yields to a live chicken a
   assert.equal(destinations.length, 14)
 })
 
+test('flock search releases an area a few steps from the centre without another exact arrival attempt', async () => {
+  const h = tunnel()
+  const home = { x: 0, z: 0 }, step = {}
+  let feet = { x: 0.5, y: 47, z: 0.5 }, calls = 0
+  h.ctx.getFeet = () => feet
+  h.ctx.travelTo = async ({ destination }, { until }) => {
+    calls++
+    assert.equal(until(), false)
+    feet = { x: destination.x - 4.5, y: 46, z: destination.z - 1.5 }
+    assert.equal(until(), true)
+    return { phase: 'stopped' }
+  }
+  const walk = () => roam(h.ctx, 'feather', step, feet, () => false, { afterWalks: true, flockHome: home })
+  assert.ok(await walk())
+  assert.equal(calls, 1)
+  step['feather:roam'] = 0
+  await walk()
+  assert.equal(calls, 1, 'a reload close to the search centre does not send the same trip again')
+  assert.equal(step['feather:roam'], 1)
+  assert.equal(step['feather:roamTarget'], undefined)
+})
+
 test('an early long-trip arrival is followed by a short walk into the selected area', async () => {
   const h = tunnel()
   let feet = h.ctx.getFeet()

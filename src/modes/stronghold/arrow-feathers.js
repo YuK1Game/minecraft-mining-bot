@@ -5,6 +5,20 @@ const { occupied } = require('../mining/mine-carry')
 const { hostileWithin } = require('../work-danger')
 const { mobRest } = require('../supply-mob-rest')
 
+function adult (a) {
+  return a?.entityType === 'minecraft:chicken' && a.runtimeId != null && a.alive === true && a.dimension === 'overworld' &&
+    a.positionKnown === true && a.position && !a.isBaby && !a.baby && !a.owned && !a.tamed && !a.isTamed && !a.protected &&
+    a.owner == null && a.ownerId == null && a.natural !== false
+}
+
+function daylight (ctx) {
+  const raw = ctx.runtime.raw()
+  if (raw?.dimension !== 'overworld' || !(raw.health >= 16) || ctx.runtime.combatOwns?.() ||
+      !Array.isArray(ctx.runtime.hostiles?.()) || hostileWithin(ctx, 12)) return false
+  const phase = require('../../travel/night-stop').dayPhase(overworldClock(ctx.shared, raw.dimension))
+  return phase.known && phase.dayTime < 10000
+}
+
 // Surface searches for arrows should still be within a day's walk
 // of the bed. This anchor is not used once the expedition departs.
 function searchHome (ctx) {
@@ -24,19 +38,12 @@ function nearbyChicken (ctx, held, recipes) {
       ctx.shared.inventoryUncertain || ctx.shared.mineFetch || ctx.cancelled() ||
       held('arrow') < 4 || held('flint') || held('gravel') || !held('feather') ||
       held('feather') >= Math.min(8, recipes)) return null
-  const raw = ctx.runtime.raw(), feet = ctx.getFeet?.(), used = occupied(ctx.runtime.inventory())
-  if (raw?.dimension !== 'overworld' || !(raw.health >= 16) || !feet || ctx.runtime.combatOwns?.() ||
-      !Array.isArray(ctx.runtime.hostiles?.()) || hostileWithin(ctx, 12) ||
-      used == null || used > 34) return null
-  const phase = require('../../travel/night-stop').dayPhase(overworldClock(ctx.shared, raw.dimension))
-  if (!phase.known || phase.dayTime >= 10000) return null
+  const feet = ctx.getFeet?.(), used = occupied(ctx.runtime.inventory())
+  if (!feet || !daylight(ctx) || used == null || used > 34) return null
   const rest = mobRest(ctx.shared, { now: ctx.now })
   const distance = p => Math.hypot(p.x - feet.x, p.z - feet.z)
   const bird = (ctx.operations.perception?.entities?.() ?? []).filter(a =>
-    a?.entityType === 'minecraft:chicken' && a.runtimeId != null && a.alive === true && a.dimension === raw.dimension &&
-    a.positionKnown === true && a.position && !a.isBaby && !a.baby && !a.owned && !a.tamed && !a.isTamed && !a.protected &&
-    a.owner == null && a.ownerId == null &&
-    a.natural !== false && Math.abs(a.position.y - feet.y) <= 4 && distance(a.position) <= 24 &&
+    adult(a) && Math.abs(a.position.y - feet.y) <= 4 && distance(a.position) <= 24 &&
     !rest.resting(a.runtimeId)).sort((a, b) => distance(a.position) - distance(b.position))[0]
   if (!bird) return null
   const now = (ctx.now ?? Date.now)(), prior = ctx.shared.arrowFlock
@@ -46,4 +53,38 @@ function nearbyChicken (ctx, held, recipes) {
   return bird.runtimeId
 }
 
-module.exports = { nearbyChicken, searchHome }
+// The short approach cannot always get round a hill. Give a received
+// animal one alternate approach, then apply the ordinary miss budget.
+async function detour (ctx, actor) {
+  const home = searchHome(ctx)
+  if (!home || ctx.cancelled() || ctx.shared.inventoryUncertain || ctx.shared.mineFetch ||
+      !adult(actor) || !daylight(ctx) || typeof ctx.travelTo !== 'function' ||
+      ctx.operations.quarry?.travelStatus?.()?.busy) return false
+  const feet = ctx.getFeet?.(), id = actor.runtimeId
+  const current = () => ctx.operations.perception.entities()?.find(a => a.runtimeId === id && adult(a))
+  const p = current()?.position
+  if (!feet || !p || Math.abs(p.y - feet.y) > 8 || Math.hypot(p.x - home.x, p.z - home.z) > 165) return false
+  const gap = Math.hypot(p.x - feet.x, p.z - feet.z)
+  if (gap > 52 || gap <= 20 && (gap > 12 || Math.abs(p.y - feet.y) < 2)) return false
+  const now = (ctx.now ?? Date.now)()
+  const recent = (ctx.shared.featherTrips ?? []).filter(t => now - t.at < 300000)
+  if (recent.some(t => t.id === id)) return false
+  ctx.shared.featherTrips = [...recent.slice(-15), { id, at: now }]
+  ctx.activity?.('段差を避けて、羽根を集められるニワトリのそばへ向かいます。')
+  if (gap <= 12) {
+    const route = await require('../hunt-approach').approachSource(ctx, p, {
+      stop: 2.2, climb: at => !!current() && Math.abs(p.y - at.y) >= 2
+    })
+    return route.built
+  }
+  const destination = { x: Math.floor(p.x), z: Math.floor(p.z) }
+  const until = () => {
+    const here = ctx.getFeet?.(), target = current()?.position
+    return !here || !target || ctx.cancelled() || Math.hypot(here.x - target.x, here.z - target.z) <= 10 ||
+      Math.hypot(target.x - p.x, target.z - p.z) > 12
+  }
+  try { await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until }) } catch { return false }
+  return true
+}
+
+module.exports = { nearbyChicken, searchHome, detour }

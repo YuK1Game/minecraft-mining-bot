@@ -84,7 +84,7 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
   // ため、長距離移動を取り消します（0区間）」 every 8 s round all eight headings, cobblestone 40/88, gold unmined.
   let seenBefore = false
   try { seenBefore = inView() === true } catch { /* Not in view. */ }
-  const until = seenBefore ? () => false : inView
+  const visible = seenBefore ? () => false : inView
   const originKey = resource + ':roamOrigin'
   const targetKey = resource + ':roamTarget'
   if (!step[originKey]) {
@@ -98,6 +98,17 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
   const ring = Math.floor(turn / HEADINGS.length)
   const radius = ROAM_M * (1 + (flockHome ? ring % 3 : ring))
   const destination = receivedSource ? { x: receivedSource.x, z: receivedSource.z } : { x: origin.x + direction[0] * radius, z: origin.z + direction[1] * radius }
+  // A flock search samples an area. Requiring the exact centre can
+  // oscillate between the survey point and a nearby confirmed stand.
+  const inArea = () => {
+    const here = ctx.getFeet?.()
+    return !!here && Math.hypot(here.x - destination.x - 0.5, here.z - destination.z - 0.5) <= 10
+  }
+  if (flockHome && inArea()) {
+    delete step[targetKey]
+    return true
+  }
+  const until = flockHome ? () => inArea() || visible() : visible
   const said = ctx.shared.supplyRoamSaid ??= {}
   if (now() - Number(said[resource] ?? 0) >= SAY_MS) {
     said[resource] = now()
@@ -114,7 +125,8 @@ async function roam (ctx, resource, step, feet, inView, { now = Date.now, afterW
     const result = await ctx.travelTo({ destination }, { aborted: ctx.cancelled, until })
     // Long travel can finish up to 20 m away. Finish observing the selected
     // area on foot before choosing the usual short-search heading again.
-    if (!ctx.cancelled() && result?.phase === 'arrived' && result.ended === 'finished') step[targetKey] = destination
+    if (flockHome && inArea()) delete step[targetKey]
+    else if (!ctx.cancelled() && result?.phase === 'arrived' && result.ended === 'finished') step[targetKey] = destination
     return true
   } catch (error) {
     const wet = refused(error)

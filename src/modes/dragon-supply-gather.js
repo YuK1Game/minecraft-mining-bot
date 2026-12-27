@@ -154,6 +154,13 @@ function rememberLava (ctx, found) {
 }
 
 const groundHostile = mob => mob === 'spider' || mob === 'slime'
+function huntDistance (actor, feet) {
+  if (!feet) return Infinity
+  const p = actor.position, above = feet.y + 1.62 - p.y
+  const usual = actor.entityType === 'minecraft:sheep' ? 0.6 : 0.3
+  const height = require('../combat/hunt-aim').huntAimHeight(actor.entityType, above, usual)
+  return Math.hypot(p.x - feet.x, above - height, p.z - feet.z)
+}
 function mobCandidate (actor, mob, feet, tired) {
   const p = actor?.position
   if (!feet || !p || actor.positionKnown === false || actor.entityType !== full(mob) || actor.alive === false ||
@@ -401,17 +408,29 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
       // The hunt strikes only from close by and refuses from farther (「対象が安全な近接範囲2.8ブロックの外にいます」): asked
       // from where the animal was first seen it threw on every look and the step never came to the walk below (live
       // 2026-11-30 04:35-04:39 JST, a sheep, STEP_THREW for four minutes). The walk first, and a refusal is one miss.
-      if ((mob === 'chicken' || mob === 'sheep' || groundHostile(mob)) && Math.hypot(found.position.x - feet.x, found.position.y - 1.62 - feet.y, found.position.z - feet.z) > 2.8) {
+      const animal = mob === 'chicken' || mob === 'sheep'
+      if (animal ? huntDistance(found, feet) > 2.8 : groundHostile(mob) && Math.hypot(found.position.x - feet.x, found.position.y - 1.62 - feet.y, found.position.z - feet.z) > 2.8) {
         const far = () => { const at = ctx.getFeet(); return at ? Math.hypot(found.position.x - at.x, found.position.z - at.z) : Infinity }
         const before = far()
         let went = false
         try {
           if (await leaveHome(ctx) && !ctx.cancelled()) went = await ctx.hands.approach(found.position, 2.2)
         } catch { went = false }
+        // The walk only measures feet-to-feet distance. A short hop can
+        // report arrival above a bird but leave the eye out of reach.
+        if (animal && huntDistance(found, ctx.getFeet()) > 2.8) went = false
+        if (!localOnly && mob === 'chicken' && !went && far() > before - 1 &&
+            await require('./stronghold/arrow-feathers').detour(ctx, found)) return
         if (!ctx.cancelled() && !went && far() > before - 1 && tired.miss(found.runtimeId)) ctx.log?.(`プレイヤーモード: ${mob} (${Math.floor(found.position.x)}, ${Math.floor(found.position.y)}, ${Math.floor(found.position.z)}) へ歩いて近づけないため、しばらくほかを探します`)
         return
       }
-      if (mob === 'chicken' || mob === 'sheep') { try { await ctx.operations.combat.hunt(found.runtimeId) } catch (error) { ctx.log?.(`プレイヤーモード: ${mob} を狩れませんでした（${String(error?.message ?? error).slice(0, 80)}）`) } }
+      if (animal) {
+        try { await ctx.operations.combat.hunt(found.runtimeId) } catch (error) {
+          if (!ctx.cancelled() && !ctx.runtime.combatOwns?.()) tired.miss(found.runtimeId)
+          ctx.log?.(`プレイヤーモード: ${mob} を狩れませんでした（${String(error?.message ?? error).slice(0, 80)}）`)
+          return
+        }
+      }
       else if (groundHostile(mob)) {
         try { await ctx.operations.combat.engage(found.runtimeId, { signal: ctx.signal }) } catch (error) {
           if (!ctx.cancelled() && tired.miss(found.runtimeId)) ctx.log?.(`プレイヤーモード: ${mob} に攻撃が届かないため別の対象を探します（${String(error?.message ?? error).slice(0, 80)}）`)

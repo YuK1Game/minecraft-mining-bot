@@ -77,6 +77,55 @@ test('an arrow order with a feather already held still collects a second drop be
   assert.equal(items[1].count, 3)
 })
 
+test('a bird one block below is judged at the combat aim point, and a successful short walk alone never counts as in range', async () => {
+  const { collect } = require('../src/modes/dragon-supply-gather')
+  const { ctx } = materials({ diamond_sword: 1, arrow: 37, stick: 2 })
+  const bird = { entityType: 'minecraft:chicken', runtimeId: 'lower', positionKnown: true, alive: true,
+    dimension: 'overworld', position: { x: 1.9, y: 64, z: 0.5 } }
+  ctx.operations.perception.entities = () => [bird]
+  const hunts = []
+  ctx.operations.combat = { hunt: async id => { hunts.push(id) } }
+  await collect(ctx, 'feather', { localOnly: true })
+  assert.deepEqual(hunts, ['lower'])
+  bird.runtimeId = 'deeper'
+  bird.position.y = 63
+  for (let i = 0; i < 4; i++) await collect(ctx, 'feather', { localOnly: true })
+  assert.deepEqual(hunts, ['lower'])
+  assert.ok(require('../src/modes/supply-mob-rest').mobRest(ctx.shared, { now: ctx.now }).resting('deeper'))
+})
+
+test('a failed short walk can make one daylight trip to the flock, ending on loss of its observed target', async () => {
+  const { collect } = require('../src/modes/dragon-supply-gather')
+  const { ctx } = materials({ diamond_sword: 1, arrow: 37, stick: 2 })
+  ctx.shared.expeditionStarterOnly = true
+  ctx.shared.playerHouse = { origin: { x: -30, y: 64, z: 10 } }
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.runtime.raw = () => ({ dimension: 'overworld', health: 20 })
+  ctx.runtime.hostiles = () => []
+  const chicken = { entityType: 'minecraft:chicken', runtimeId: 'bird', positionKnown: true,
+    alive: true, dimension: 'overworld', position: { x: 30.5, y: 65, z: 1.5 } }
+  ctx.shared.worldClocks = { overworld: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 6000 } }
+  ctx.operations.perception.entities = () => [chicken]
+  ctx.operations.quarry = { travelStatus: () => ({ busy: false }) }
+  ctx.hands.approach = async () => false
+  const trips = []
+  ctx.travelTo = async ({ destination }, { until }) => {
+    trips.push(destination)
+    assert.equal(until(), false)
+    chicken.alive = false
+    assert.equal(until(), true)
+    chicken.alive = true
+  }
+  await collect(ctx, 'feather')
+  await collect(ctx, 'feather')
+  assert.deepEqual(trips, [{ x: 30, z: 1 }])
+  chicken.runtimeId = 'new'
+  ctx.shared.worldClocks.overworld.time = 13800
+  await collect(ctx, 'feather')
+  assert.equal(trips.length, 1)
+})
+
 test('a local feather hunt yields to a held recipe, inventory uncertainty, dusk and repeated misses', () => {
   const { nearbyChicken } = require('../src/modes/stronghold/arrow-feathers')
   const f = materials({ diamond_sword: 1, arrow: 25, flint: 0, feather: 3, stick: 4 })
