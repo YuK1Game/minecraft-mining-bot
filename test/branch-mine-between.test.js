@@ -205,6 +205,22 @@ test('a newly received seam can bring an old tail forward without altering histo
   progress.blocked.push({ fromCursor: cursor + 3, toCursor: cursor + 5 })
   assert.equal(await run(), null, 'do not move any future closure')
   progress.blocked.pop()
+  // A closure beyond the complete approach is not part of its reordering.
+  const cut = steps.indexOf(target) + 1
+  assert.ok(cut < steps.length)
+  progress.blocked.push({ segmentId: steps[cut].segmentId, fromCursor: cut, toCursor: cut + 1, code: 'MINE_PLANNED_HAZARD' })
+  assert.equal((await run())?.code, 'MINE_CHECKPOINT', 'an earlier seam remains eligible before the untouched closure')
+  assert.equal(branch.plan, plan)
+  assert.equal(branch.progress[id], progress)
+  durable = true
+  assert.equal((await run())?.code, 'MINE_DIAMOND_APPROACH_SAVED')
+  assert.deepEqual(saved.progress[id].blocked, progress.blocked)
+  assert.deepEqual(mineSteps(saved.plan, { layer: id }).slice(cut), steps.slice(cut))
+  assert.deepEqual(saved.progress[id].receipts, progress.receipts)
+  branch.plan = plan
+  branch.progress[id] = progress
+  durable = false
+  progress.blocked.pop()
   assert.equal((await run())?.code, 'MINE_CHECKPOINT')
   assert.equal(branch.plan, plan)
   assert.equal(branch.progress[id], progress)

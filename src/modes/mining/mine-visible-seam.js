@@ -62,14 +62,18 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
   const ore = gold ? /^minecraft:(?:deepslate_)?gold_ore$/ : metal ? /^minecraft:(?:deepslate_)?iron_ore$/ : /^minecraft:(?:deepslate_)?diamond_ore$/
   const route = level.oreRoute ?? { start: 0, resource, ends: {} }
   const afterDiamonds = gold && route.resource === 'diamond' && require('./mine-between').throughSeam(level, steps, progress.cursor)
+  // A closed main can have further spans after several hundred branch
+  // cuts. Leave every step from the first future closure in place, but
+  // still look at the untouched approach in front of it.
+  const boundary = (progress.blocked ?? []).reduce((first, span) =>
+    span.toCursor > progress.cursor ? Math.min(first, span.fromCursor) : first, steps.length)
   if (typeof ctx.getBlock !== 'function' || plan.schedule?.[id] !== 'progressive_v1' ||
-      request?.resource !== resource || (route.resource !== resource && !afterDiamonds) || route.followUps?.length >= limit || start >= steps.length ||
-      progress.blocked?.some(span => span.toCursor > progress.cursor)) return null
+      request?.resource !== resource || (route.resource !== resource && !afterDiamonds) || route.followUps?.length >= limit || start >= boundary) return null
   const before = scope(ctx)
   const segments = new Map(plan.segments.filter(s => s.layer === id && s.kind === 'branch' && s.width === 1).map(s => [s.id, s]))
   const closed = new Set(plan.closed ?? []), lengths = new Map()
   let main = 0, best = null, fuel = null
-  for (let i = start; i < steps.length; i++) {
+  for (let i = start; i < boundary; i++) {
     if ((i - start) % 24 === 0) {
       await new Promise(resolve => setImmediate(resolve))
       if (!live(ctx, before) || branch.request !== request || branch.plan !== plan ||
@@ -110,7 +114,7 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
   const next = { ...plan, revision: (plan.revision ?? 1) + 1,
     layers: plan.layers.map(l => l.id === id ? { ...l, ...(!metal && { lastDiamondStep: step.id }), oreRoute } : l) }
   const ordered = mineSteps(next, { layer: id })
-  if (ordered.length !== steps.length || steps.slice(0, start).some((s, i) => ordered[i].id !== s.id)) return null
+  if (ordered.length !== steps.length || steps.some((s, i) => (i < start || i >= boundary) && ordered[i].id !== s.id)) return null
   if (refit && ordered.every((s, i) => steps[i].id === s.id)) return null
   try { resumeMineState(progress, { plan, scope: plan.scope }) } catch { return null }
   branch.plan = next
