@@ -32,7 +32,12 @@ function selectedLayer (branch, resource) {
   const band = resource === 'raw_iron' && layers.find(layer => layer.y >= IRON_BAND.low && layer.y <= IRON_BAND.high && !finishedLayer(branch, layer))
   const landing = resource === 'raw_iron' && branch?.ironBand?.layer &&
     layers.find(l => l.id === branch.ironBand.layer && l.y > IRON_BAND.high && l.y <= IRON_LANDING_HIGH && !finishedLayer(branch, l))
-  return band || landing || previous || preferred || layers.find(layer => !finishedLayer(branch, layer)) || layers.at(-1) || null
+  // Gold boot repairs do not require a new trip all the way to the
+  // diamond floor when a nearer deep landing is already commissioned.
+  const gold = resource === 'raw_gold' && !previous && branch?.request?.requester === 'nether' &&
+    layers.filter(l => branch.lobbyReady?.[l.id] && branch.shaft?.landings?.[l.id] &&
+      branch.progress?.[l.id] && !finishedLayer(branch, l)).sort((a, b) => b.y - a.y)[0]
+  return band || landing || previous || preferred || gold || layers.find(layer => !finishedLayer(branch, layer)) || layers.at(-1) || null
 }
 function nextLayerId (plan) {
   if (!plan.layers.some(layer => layer.id === 'lower')) return 'lower'

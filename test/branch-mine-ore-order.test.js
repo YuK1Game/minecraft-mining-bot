@@ -174,6 +174,66 @@ test('after a completed refit cut a fresh seam can precede an untouched distant 
   assert.equal(w.digs.length, 0)
 })
 
+test('Nether gold on a finished diamond route keeps the old diamond order and schedules only new verified cuts', async t => {
+  const w = createMineWorld(t)
+  const { ctx } = w, { plan } = fixture('east')
+  const id = 'lower', level = plan.layers.find(l => l.id === id)
+  const first = mineSteps(plan, { layer: id }).find(s => s.kind === 'branch')
+  level.oreRoute = { start: 0, resource: 'diamond', ends: { [first.segmentId]: first.offset } }
+  const original = mineSteps(plan, { layer: id })
+  const cursor = original.findIndex(s => s.id === first.id) + 1
+  const target = original.find((s, i) => i > cursor + 30 && s.kind === 'branch' && s.offset === 3)
+  const progress = { ...createMineState(plan, { layer: id }), cursor, confirmedSteps: cursor, status: 'building' }
+  const branch = { plan, progress: { [id]: progress }, request: { requester: 'nether', resource: 'raw_gold', targetHeld: 4, layer: id },
+    lobbyReady: { [id]: true }, shaft: { landings: { [id]: true } } }
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'nether'
+  ctx.memory.nether = { roundTrip: true }
+  ctx.memory.early.mine.branch = branch
+  ctx.getFeet = () => plan.shaft.landings.find(l => l.layer === id).stand
+  ctx.saveMine = async () => true
+  w.put(stepCells(plan, target).clear[0], 'deepslate_gold_ore')
+  const scan = () => saveOreOrder(ctx, branch, id, 'raw_gold')
+  level.lastDiamondStep = original.at(-1).id
+  assert.equal(await scan(), null, 'do not supersede an outstanding diamond cut')
+  level.lastDiamondStep = first.id
+  const out = await scan()
+  assert.equal(out?.code, 'MINE_ORE_ORDER_SAVED')
+  assert.match(out.detail, /金鉱石/)
+  const updated = branch.plan.layers.find(l => l.id === id)
+  assert.equal(updated.oreRoute.resource, 'diamond')
+  assert.equal(updated.lastDiamondStep, first.id)
+  assert.equal(updated.oreRoute.followUps.at(-1).resource, 'raw_gold')
+  const steps = mineSteps(branch.plan, { layer: id })
+  assert.deepEqual(steps.slice(0, cursor), original.slice(0, cursor))
+  assert.ok(steps.findIndex(s => s.id === target.id) < original.indexOf(target))
+  assert.deepEqual(steps.map(s => s.id).sort(), original.map(s => s.id).sort())
+  assert.equal(resumeMineState(branch.progress[id], { plan: branch.plan, scope: plan.scope }).cursor, cursor)
+  assert.equal(await scan(), null)
+  assert.equal(w.digs.length, 0)
+})
+
+test('a new gold order uses the shallowest commissioned deep room and honours its existing pair and a resumed order', () => {
+  const { layerOf } = require('../src/modes/mining/mine-layers')
+  const { commissioningPlan } = require('../src/modes/mining/mine-commissioning')
+  const { extendMineGeometry } = require('../src/modes/mining/mine-geometry')
+  const original = createMineGeometry({ scope: { profile: 'test', realmId: 'r', dimension: 'overworld' },
+    anchor: { x: -60, z: 0 }, direction: 'south', surfaceY: 70, upperY: 18, lowerY: -55, width: 128, length: 128, progressive: true })
+  const plan = extendMineGeometry(original, { lowerY: -17, between: true, resources: ['diamond', 'raw_gold'] })
+  const level = plan.layers.at(-1), id = level.id
+  level.oreRoute = { resource: 'diamond', start: 0, ends: {} }
+  const branch = { plan, progress: { [id]: createMineState(plan, { layer: id }) },
+    request: { requester: 'nether', resource: 'raw_iron', layer: 'upper' },
+    lobbyReady: { [id]: true }, shaft: { landings: {} } }
+  assert.equal(layerOf(branch, 'raw_gold'), 'lower')
+  branch.shaft.landings[id] = true
+  assert.equal(layerOf(branch, 'raw_gold'), id)
+  branch.request = { requester: 'nether', resource: 'raw_gold', layer: id }
+  assert.equal(commissioningPlan(plan, id, { branch }).limit, 1)
+  branch.request.layer = 'lower'
+  assert.equal(layerOf(branch, 'raw_gold'), 'lower')
+})
+
 test('the miner can collect scheduled iron over a one-column wall pocket and close both openings', async t => {
   const w = createMineWorld(t)
   const { upper, held } = require('./helpers/branch-mine-recovery')

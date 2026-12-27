@@ -4,7 +4,7 @@ const { at, solid } = require('./mine-common')
 const { inspectDig } = require('./mine-excavate')
 const { veinCell, isMineNaturalBlock, pocketOf } = require('./mine-vein-geometry')
 
-const ceilingOrder = (ctx, resource) => !!ctx.shared?.expeditionStarterOnly && ['diamond', 'raw_iron'].includes(resource)
+const ceilingOrder = (ctx, resource) => !!ctx.shared?.expeditionStarterOnly && ['diamond', 'raw_iron', 'raw_gold'].includes(resource)
 
 // Shared by scheduling and extraction. A stand in a single adjoining
 // wall column can expose an ore immediately overhead. Never tunnel

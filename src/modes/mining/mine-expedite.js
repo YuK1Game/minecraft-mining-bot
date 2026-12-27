@@ -38,7 +38,9 @@ async function saveOreOrder (ctx, branch, layer, resource) {
   const before = scope(ctx)
   if (!live(ctx, before)) return stopped()
   const next = expediteMine(branch, layer, resource)
-  if (!next && resource === 'raw_iron') return require('./mine-visible-seam').ironApproach(ctx, branch, layer)
+  if (!next && (resource === 'raw_iron' || resource === 'raw_gold')) {
+    return require('./mine-visible-seam').metalApproach(ctx, branch, layer, resource)
+  }
   if (!next) return null
   const plan = branch.plan, progress = branch.progress[layer]
   branch.plan = next.plan

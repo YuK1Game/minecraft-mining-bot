@@ -6,10 +6,10 @@ const firstDiamondTrip = (plan, layer, request) => plan.schedule?.[layer] === 'p
   request?.resource === 'diamond' && request.requester === 'early'
 function firstCargoPair (plan, layer, request) {
   if (firstDiamondTrip(plan, layer, request)) return true
-  if (request?.requester !== 'nether' || request.resource !== 'raw_iron' ||
-      plan.schedule?.[layer] !== 'progressive_v1') return false
+  if (request?.requester !== 'nether' || plan.schedule?.[layer] !== 'progressive_v1') return false
   const level = plan.layers.find(l => l.id === layer)
-  return level?.stacked === true && Number.isInteger(level.length) && level.y > plan.shaft.bottomY
+  if (request.resource === 'raw_gold') return level?.oreRoute?.resource === 'diamond'
+  return request.resource === 'raw_iron' && level?.stacked === true && Number.isInteger(level.length) && level.y > plan.shaft.bottomY
 }
 
 // One contract drives preparation, carried reservations, progress and placement.

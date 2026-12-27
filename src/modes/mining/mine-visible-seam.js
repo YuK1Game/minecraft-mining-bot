@@ -45,9 +45,11 @@ function canOpen (ctx, branch, steps, start, end) {
 
 async function followVisibleSeam (ctx, branch, level, steps, progress, resource = 'diamond') {
   const { plan, request } = branch, id = level.id
-  const iron = resource === 'raw_iron'
-  const refit = iron && request?.requester === 'nether' && ctx.shared?.expeditionStarterOnly &&
+  const gold = resource === 'raw_gold', metal = gold || resource === 'raw_iron'
+  const label = gold ? '金' : metal ? '鉄' : 'ダイヤ'
+  const refit = metal && request?.requester === 'nether' && ctx.shared?.expeditionStarterOnly &&
     ctx.memory?.stage === 'nether' && ctx.memory.nether?.roundTrip
+  if (gold && !refit) return null
   // The cursor names the NEXT section. After a confirmed cut we used
   // to cross the entire mine for a single unrelated section, then come
   // straight back. Only a completely untouched branch can be deferred.
@@ -57,10 +59,11 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
     prior.stepId === steps[prior.cursor]?.id
   const start = progress.cursor + (fresh ? 0 : 1)
   const limit = refit ? Math.max(12, plan.segments.filter(s => s.kind === 'branch' && s.layer === id).length) : 12
-  const ore = iron ? /^minecraft:(?:deepslate_)?iron_ore$/ : /^minecraft:(?:deepslate_)?diamond_ore$/
+  const ore = gold ? /^minecraft:(?:deepslate_)?gold_ore$/ : metal ? /^minecraft:(?:deepslate_)?iron_ore$/ : /^minecraft:(?:deepslate_)?diamond_ore$/
   const route = level.oreRoute ?? { start: 0, resource, ends: {} }
+  const afterDiamonds = gold && route.resource === 'diamond' && require('./mine-between').throughSeam(level, steps, progress.cursor)
   if (typeof ctx.getBlock !== 'function' || plan.schedule?.[id] !== 'progressive_v1' ||
-      request?.resource !== resource || route.resource !== resource || route.followUps?.length >= limit || start >= steps.length ||
+      request?.resource !== resource || (route.resource !== resource && !afterDiamonds) || route.followUps?.length >= limit || start >= steps.length ||
       progress.blocked?.some(span => span.toCursor > progress.cursor)) return null
   const before = scope(ctx)
   const segments = new Map(plan.segments.filter(s => s.layer === id && s.kind === 'branch' && s.width === 1).map(s => [s.id, s]))
@@ -89,10 +92,10 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
   }
   if (!best || branch.intent || branch.vein || branch.pendingAction || branch.segmentTask || branch.retiring) return null
   const { step } = best
-  const follow = { start, ends: { [step.segmentId]: step.offset } }
+  const follow = { start, ends: { [step.segmentId]: step.offset }, ...(gold && { resource }) }
   const oreRoute = { ...route, followUps: [...(route.followUps ?? []), follow] }
   const next = { ...plan, revision: (plan.revision ?? 1) + 1,
-    layers: plan.layers.map(l => l.id === id ? { ...l, ...(!iron && { lastDiamondStep: step.id }), oreRoute } : l) }
+    layers: plan.layers.map(l => l.id === id ? { ...l, ...(!metal && { lastDiamondStep: step.id }), oreRoute } : l) }
   const ordered = mineSteps(next, { layer: id })
   if (ordered.length !== steps.length || steps.slice(0, start).some((s, i) => ordered[i].id !== s.id)) return null
   if (refit && ordered.every((s, i) => steps[i].id === s.id)) return null
@@ -104,34 +107,36 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
     branch.plan = plan
     branch.request = request
     branch.progress[id] = progress
-    return blocked('MINE_CHECKPOINT', iron ? '受信した鉄鉱石までの採掘順を保存します。' : '受信したダイヤ鉱石までの採掘順を保存します。', 'owner_released')
+    return blocked('MINE_CHECKPOINT', `受信した${label}鉱石までの採掘順を保存します。`, 'owner_released')
   }
   const distance = ordered.findIndex(s => s.id === step.id) - progress.cursor + 1
-  const detail = `Y${level.y}で新たに確認した${iron ? '鉄' : 'ダイヤ'}鉱石へ、残り${distance}区間の通路を優先します。`
+  const detail = `Y${level.y}で新たに確認した${label}鉱石へ、残り${distance}区間の通路を優先します。`
   ctx.log?.('採掘場: ' + detail)
-  return results.partial(iron ? 'MINE_ORE_ORDER_SAVED' : 'MINE_DIAMOND_APPROACH_SAVED', { detail })
+  return results.partial(metal ? 'MINE_ORE_ORDER_SAVED' : 'MINE_DIAMOND_APPROACH_SAVED', { detail })
 }
 
 // The initial upper floor can predate the iron demand and have no ore
 // order. Once a previous approach ends, survey only from the requested
 // level, and only after some more corridor has actually been opened.
-async function ironApproach (ctx, branch, id) {
+async function metalApproach (ctx, branch, id, resource = 'raw_iron') {
   const { plan, request } = branch, progress = branch.progress?.[id]
-  if (request?.resource !== 'raw_iron' || request.layer !== id || !branch.lobbyReady?.[id] ||
+  if (request?.resource !== resource || request.layer !== id || !branch.lobbyReady?.[id] ||
       !branch.shaft?.landings?.[id] || !progress || progress.cursor >= progress.stepCount ||
       branch.retiring || branch.intent || branch.segmentTask || branch.vein || branch.pendingAction ||
       ctx.memory?.early?.mine?.branch !== branch || plan.schedule?.[id] !== 'progressive_v1') return null
   const level = plan.layers.find(l => l.id === id), feet = ctx.getFeet?.()
-  if (!level || !feet || Math.abs(feet.y - level.y) > 2 || !require('./mine-layers').supportsResource(level, 'raw_iron')) return null
-  const key = JSON.stringify([scope(ctx), plan.id, plan.revision, id])
+  if (!level || !feet || Math.abs(feet.y - level.y) > 2 || !require('./mine-layers').supportsResource(level, resource)) return null
+  const key = JSON.stringify([scope(ctx), plan.id, plan.revision, id, resource])
   const last = ctx.shared.mineIronLook
   if (last?.key === key && progress.confirmedSteps - last.confirmed < 4) return null
   const steps = mineSteps(plan, { layer: id })
+  if (resource === 'raw_gold' && level.oreRoute?.resource === 'diamond' &&
+      !require('./mine-between').throughSeam(level, steps, progress.cursor)) return null
   const ends = level.oreRoute?.followUps?.at(-1)?.ends ?? level.oreRoute?.ends
   if (ends && steps.findLastIndex(step => step.offset === ends[step.segmentId]) >= progress.cursor) return null
-  const out = await followVisibleSeam(ctx, branch, level, steps, progress, 'raw_iron')
+  const out = await followVisibleSeam(ctx, branch, level, steps, progress, resource)
   if (!out) ctx.shared.mineIronLook = { key, confirmed: progress.confirmedSteps }
   return out
 }
 
-module.exports = { followVisibleSeam, ironApproach }
+module.exports = { followVisibleSeam, metalApproach, ironApproach: metalApproach }
