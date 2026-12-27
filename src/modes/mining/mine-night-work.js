@@ -76,7 +76,8 @@ async function workAtNight (ctx, { danger = false } = {}) {
   // commissioned iron level. Leave an unfinished recovery untouched.
   const recovered = recovery?.at && recovery.at === ctx.memory?.lastDeath?.at && ctx.memory.lastDeath.mineDrops
   const refit = ironShift(ctx, branch)
-  if (!dark || note.round !== Math.floor(dark.clock.time / 24000) || !(refit || (stage === 'early' && !recovery)) ||
+  const gearing = !recovery && require('./mine-commissioning').refitDiamonds(ctx, branch?.request)
+  if (!dark || note.round !== Math.floor(dark.clock.time / 24000) || !(refit || gearing || (stage === 'early' && !recovery)) ||
       !branch?.plan || branch.retiring || branch.vein || branch.capacityDestination || branch.homeCapacityPending ||
       (lootRecovery && !refit) || !ctx.minePorts || !live(ctx) ||
       !(ctx.runtime.raw()?.health >= 14) || !insideMine(ctx, branch)) return null
@@ -93,6 +94,11 @@ async function workAtNight (ctx, { danger = false } = {}) {
     const reason = '夜間採掘を中断し、敵から離れるため坑道を戻っています。'
     ctx.activity?.(reason)
     return { phase: 'working', reason, result: await ctx.minePorts.walk(target) }
+  }
+  if (gearing) {
+    const light = await require('./mine-light-refill').refill(ctx, branch, dark.phase.dayTime)
+    if (light) return light
+    if (layer.id !== branch.request.layer) return null
   }
   if (recovered) {
     const loot = require('./mine-loot')

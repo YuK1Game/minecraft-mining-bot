@@ -357,6 +357,12 @@ function createMineSupplies (ctx, actions, storage) {
       refillCobblestone: branch.refillCobblestone === true, refillTorches: branch.refillTorches === true, built: builtWork(branch)
     })
     if (!needs) return wait('MINE_SUPPLY_LAYER_INVALID')
+    // A batch placed overnight can still be in progress at dawn or on
+    // reconnect. Finish at its recorded wall before leaving this level.
+    if (branch.torchOven && !ctx.memory.recovery && !ctx.memory.lootRecovery && ctx.minePorts) {
+      const resumed = await require('./mine-light-refill').refill(ctx, branch, 24000)
+      if (resumed) return wait('MINE_LIGHT_REFILL', resumed.reason)
+    }
     if (!shaftOnly) {
       const fuel = await localCoal(branch, id)
       if (fuel) return fuel
@@ -377,7 +383,7 @@ function createMineSupplies (ctx, actions, storage) {
     // Apply the route budget before the room lookup as well as the
     // surface furnace. A supply chest can be 80 m behind the face.
     if (!shaftOnly && ctx.shared?.expeditionStarterOnly && (ctx.memory.stage === 'early' ||
-        ctx.memory.stage === 'stronghold' && !ctx.memory.stronghold?.departed && request?.requester === 'stronghold') &&
+        require('./mine-commissioning').refitDiamonds(ctx, request)) &&
         (have('torch') < 8 || have('cobblestone_slab') < 12) && insideMine(ctx, branch)) {
       const through = seamNeeds(branch, id)
       if (through) {

@@ -50,7 +50,8 @@ function localFloorRefill (ctx, note) {
   const order = branch.request
   // The last slab can go into the last cell of a section. A continuing
   // iron order can use the same wall table before starting the next one.
-  const between = ironShift(ctx, branch) && !order.delivered &&
+  const equipment = require('./mine-commissioning').refitDiamonds(ctx, order) && !ctx.memory.recovery && !ctx.memory.lootRecovery
+  const between = (ironShift(ctx, branch) || equipment) && !order.delivered &&
     held(bag, order.resource) < order.targetHeld && !branch.intent
   if (!branch.segmentTask && !between) return false
   if (slabs == null || slabs >= 12 || held(bag, 'cobblestone') < 35 || held(bag, 'crafting_table') < 1 ||
