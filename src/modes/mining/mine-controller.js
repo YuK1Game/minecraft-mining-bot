@@ -22,7 +22,7 @@ const {ladderDetail}=require('./mine-ladder-result')
 const {mergeKeep}=require('../house/waterguard-carry')
 const {commissioningPlan}=require('./mine-commissioning')
 const {laddersPending,noteEntry,entryShut}=require('./mine-needs')
-const APPROACH_MISSES=3
+const {exhausted:approachExhausted,LIMIT:APPROACH_MISSES}=require('./mine-approach')
 const ENTRANCE_REFUSE_LIMIT=3
 const {layerOf,layerFor,DEEP_RESOURCES}=require('./mine-layers')
 const STUCK_SEGMENT_TRIES=12
@@ -168,12 +168,7 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
       // at the shaft foot for 18 minutes on 「target received but not a stand」 (live 2026-12-05 22:17-22:37 JST).
       // A step already begun (its finish: floor, light, seal) is let go the same way: the finish walked to a stand
       // that was filled for 40 minutes (live 2026-12-05 22:17-22:58 JST, segment task at cursor 319).
-      const missed=['MINE_ROUTE_UNKNOWN','MINE_ROUTE_BLOCKED','MINE_WALK_REFUSED'].includes(moved?.code)
-      if(missed){
-        const miss=branch.approachMiss?.stepId===step.id?branch.approachMiss:{stepId:step.id,count:0,limit:APPROACH_MISSES}
-        miss.count++;branch.approachMiss=miss
-      }
-      const unreached=missed && branch.approachMiss.count>=APPROACH_MISSES
+      const unreached=approachExhausted(ctx,branch,step.id,cells.approach,feet,moved)
       if((sealed && !branch.segmentTask || unreached) && ['branch','main'].includes(step.kind) && typeof state.skipMineSegment==='function'){
         const miss=branch.approachMiss,task=branch.segmentTask
         delete branch.approachMiss;delete branch.segmentTask
