@@ -962,13 +962,15 @@ function createDragonSupplies (ctx) {
     }
     const carry = recovering && kit === 'home' && !keepReserve && !partial ? returnKit(ctx, desired, slots, rows(), worn()) : desired
     const order = recovering && kit === 'home' && !keepReserve ? recoveryOrder(carry, slots, rows(), worn()) : desired
-    for (const [name, amount] of order) {
+    for (const [name, goal] of order) {
       const inChest = count(name, slots), carried = held(name), equipped = count(name, worn())
+      const split = kit === 'end' && !keepReserve && require('./stronghold/outpost-supplies').split(ctx, pos, name, carried + equipped + inChest, recovering)
+      const amount = split ? split.amount : goal
       if (recovering && carried + equipped >= amount) continue
       const wanted = recovering ? amount - carried - equipped : amount - inChest
       const activeKit = kit === 'end' ? end : nether
       const keep = kit === 'home' ? homeCarryNeed(name, amount, rows(), worn())
-        : Math.max(0, (activeKit.find(([id]) => id === name)?.[1] ?? 0) - equipped)
+        : Math.max(0, (split ? split.keep : activeKit.find(([id]) => id === name)?.[1] ?? 0) - equipped)
       if (!recovering && inChest >= amount) {
         if (kit === 'home' && carried < keep) return { ...pending(name + ' を手持ち用に補給します。'), missing: { name, count: keep } }
         continue
@@ -1040,7 +1042,8 @@ function createDragonSupplies (ctx) {
   // JST, 「gravel は過去の採掘場 (15282, 11543)…に 2 個あるため、取りに下ります（持ち物 0、必要 16）」).
   const arrowStock = () => stored('feather') > 0 && (stored('flint') > 0 || held('gravel') > 0 || stored('gravel') >= SIFT_GRAVEL)
   const TOPUP_STALL_MS = 10 * 60 * 1000
-  const FOOD_FIRST = 4, FOOD_FIRST_HOME_M = 48, FOOD_FIRST_HOUSE_M = 12, KIT_KEEP = 0.375 // food carried before any walk for a kit (prepare)
+  const FOOD_FIRST = 4, FOOD_FIRST_HOME_M = 48, FOOD_FIRST_HOUSE_M = 12 // food carried before any walk for a kit (prepare)
+  const { KIT_KEEP } = require('./stronghold/outpost-supplies')
   // A count that has not risen for TOPUP_STALL_MS is skipped for TOPUP_SKIP_MS, then tried again from a fresh start.
   const TOPUP_SKIP_MS = 30 * 60 * 1000
   // Counted as the kit's own time on the line, a look at a time (supply-stall-watch.js).

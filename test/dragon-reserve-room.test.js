@@ -62,6 +62,86 @@ const GEAR = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots', '
 const stocked = () => Object.fromEntries(GEAR.map((name, i) => [i + 1, slot(i + 1, 'minecraft:' + name, 1)]))
 const carried = () => GEAR.map((name, i) => ({ slot: i + 2, name: 'minecraft:' + name, count: 1 }))
 
+function outpost (amounts) {
+  const chest = Array.from({ length: 54 }, (_, i) => slot(i))
+  const items = []
+  const gear = [...GEAR, 'diamond_pickaxe', 'bow', 'water_bucket']
+  for (const name of [...gear, 'shield', 'diamond_sword', 'diamond_pickaxe', 'bow', 'water_bucket']) {
+    items.push(slot(items.length, 'minecraft:' + name, 1))
+  }
+  for (const [name, n] of Object.entries(amounts)) {
+    for (let q = n; q > 0; q -= 64) items.push(slot(items.length, 'minecraft:' + name, Math.min(64, q)))
+  }
+  const f = fixture(chest, items)
+  f.ctx.shared.expeditionStarterOnly = true
+  f.ctx.memory = { stage: 'stronghold', stronghold: { departed: true, kitReady: true, bed: { ...position, z: 6 },
+    outpostChest: position, portal: { ...position, y: 60 }, spawnAt: 1 }, early: {} }
+  f.ctx.runtime.raw = () => ({ dimension: 'overworld', health: 20 })
+  f.ctx.runtime.armor = () => ({ known: true, worn: [] })
+  const transfer = async mode => {
+    let result
+    for (let i = 0; i < 25; i++) {
+      result = await f.api.reserve(position, { mode, kit: 'end' })
+      if (result.done || result.missing) break
+    }
+    return result
+  }
+  return { ...f, items, chest, gear, transfer }
+}
+
+test('the End outpost splits the actual departure allowance, retaining combat supplies and a complete equipment set for recovery', async () => {
+  const { count } = require('../src/modes/dragon-supply-kit')
+  const f = outpost({ arrow: 96, cobblestone: 128, cooked_beef: 32 })
+  const answer = await f.transfer('stock')
+  assert.ok(answer.done, JSON.stringify(answer))
+  for (const [name, wanted, left] of [['arrow', 32, 64], ['cobblestone', 64, 64], ['food', 16, 16]]) {
+    assert.equal(count(name, f.chest), wanted)
+    assert.equal(count(name, f.items), left)
+  }
+  assert.ok(f.gear.every(name => count(name, f.chest) === 1))
+  assert.ok(['diamond_sword', 'diamond_pickaxe', 'water_bucket', 'bow', 'shield'].every(name => count(name, f.items) === 1))
+  f.ctx.memory.stage = 'end'
+  f.ctx.memory.stronghold.reserve = true
+  f.items.length = 0
+  const recovered = await f.transfer('recover')
+  assert.ok(recovered.done, JSON.stringify(recovered))
+  assert.equal(count('arrow', f.items), 32)
+  assert.ok(f.gear.every(name => count(name, f.items) === 1))
+})
+
+test('the outpost keeps full supplies at full stock and never accepts missing gear or empty combat supplies', async () => {
+  const { count } = require('../src/modes/dragon-supply-kit')
+  const f = outpost({ arrow: 192, cobblestone: 256, cooked_beef: 64 })
+  assert.ok((await f.transfer('stock')).done)
+  for (const [name, amount] of [['arrow', 64], ['cobblestone', 128], ['food', 32]]) {
+    assert.equal(count(name, f.chest), amount)
+  }
+  const short = outpost({ arrow: 20, cobblestone: 120, cooked_beef: 32 })
+  const missing = await short.transfer('stock')
+  assert.equal(missing.missing?.name, 'arrow')
+  assert.equal(count('arrow', short.items), 20)
+  const noBow = outpost({ arrow: 120, cobblestone: 120, cooked_beef: 32 })
+  noBow.items.find(i => i.name === 'minecraft:bow').count = 0
+  assert.equal((await noBow.transfer('stock')).missing?.name, 'bow')
+})
+
+test('supplies used on the road leave the combat minimum intact and never change the reserve of a different chest', async () => {
+  const { count } = require('../src/modes/dragon-supply-kit')
+  const f = outpost({ arrow: 89, cobblestone: 116, cooked_beef: 28 })
+  assert.ok((await f.transfer('stock')).done)
+  assert.equal(count('arrow', f.items), 64)
+  assert.equal(count('arrow', f.chest), 25)
+  assert.equal(count('food', f.items), 16)
+  assert.equal(count('cobblestone', f.items), 64)
+  const other = outpost({ arrow: 96, cobblestone: 128, cooked_beef: 32 })
+  other.ctx.memory.stronghold.outpostChest = { ...position, x: position.x + 5 }
+  assert.equal((await other.transfer('stock')).missing?.name, 'arrow')
+  const noSupplies = outpost({})
+  noSupplies.items.length = 0
+  noSupplies.ctx.memory.stage = 'end'
+  assert.equal((await noSupplies.transfer('recover')).done, false)
+})
+
 test('the compact outpost order uses a spare at home before committing the iron order', async () => {
   const chest = Array.from({ length: 54 }, (_, i) => slot(i))
   chest[12] = slot(12, 'minecraft:iron_chestplate', 1)
