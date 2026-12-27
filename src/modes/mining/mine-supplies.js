@@ -26,6 +26,7 @@ function createMineSupplies (ctx, actions, storage) {
     ? count(name, actions.inventory()?.items ?? [])
     : name === 'cobblestone_slab' ? slabHeld(actions.inventory()) ?? 0 : held(actions.inventory(), name) ?? 0
   const item = test => actions.inventory()?.items.find(i => i.count > 0 && test(bare(i.name)))
+  const enoughLight = () => have('torch') >= 4 || (have('torch') >= 2 && have('stick') >= 4)
   const openStand = createOpenStand({ getBlock: (x, y, z) => actions.block({ x, y, z }), getFeet: ctx.getFeet, walk: to => actions.walk(to) })
   const mineTable = createMineTable(ctx, actions)
   async function acquire (name, amount) {
@@ -356,6 +357,16 @@ function createMineSupplies (ctx, actions, storage) {
     const shortRun = !shaftOnly && ctx.shared?.expeditionStarterOnly && !ctx.shared?.mineCharcoal &&
       require('./mine-needs').shortIronRun(branch, id, actions.inventory())
     if (shortRun) { needs.torch = 8; delete branch.refillTorches }
+    // The table kit deliberately carries logs for picks. They are not
+    // ready fuel. On an iron/gold run, mine on to the next coal with
+    // the same margin as at night, before fetching or burning wood.
+    if (!shaftOnly && ctx.shared?.expeditionStarterOnly && ctx.memory.stage === 'nether' &&
+        ['raw_iron', 'raw_gold'].includes(request?.resource) && branch.lobbyReady?.[id] &&
+        !ctx.shared.mineCharcoal && !have('coal') && !have('charcoal') &&
+        have('torch') < needs.torch && enoughLight() && insideMine(ctx, branch)) {
+      needs.torch = have('torch')
+      delete branch.refillTorches
+    }
     const requested = { ...needs }
     // A refill is an outstanding request until its full target is observed.
     // Crossing the normal carry reserve must not make the Bot leave early.
@@ -413,8 +424,7 @@ function createMineSupplies (ctx, actions, storage) {
     // Overnight the surface furnace cannot be used. Apply the same
     // reserve as without wood so the mine can also collect exposed ore.
     // The work still requires every light and floor receipt.
-    const enoughLight = have('torch') >= 4 || have('torch') >= 2 && have('stick') >= 4
-    if (enoughLight && have('torch') < needs.torch && !coalHeld &&
+    if (enoughLight() && have('torch') < needs.torch && !coalHeld &&
         (!woodHeld || insideMine(ctx, branch) && require('./mine-night').night(ctx))) {
       delete branch.refillTorches
       needs.torch = have('torch')

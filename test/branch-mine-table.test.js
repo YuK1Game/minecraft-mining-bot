@@ -96,6 +96,32 @@ test('a pick made at night keeps the ore trip working while the table pickup is 
   assert.equal(w.climbs.length, climbs)
 })
 
+test('a daytime iron refit keeps seven lights and its workshop wood underground until a refill is needed', async t => {
+  const { w, count, set } = await inMain(t)
+  w.ctx.shared.worldClocks = { overworld: { ...NIGHT.overworld, time: 3 * 24000 + 9200 } }
+  w.ctx.shared.expeditionStarterOnly = true
+  w.ctx.memory.stage = 'nether'
+  set('torch', 7)
+  set('oak_log', 2)
+  set('oak_planks', 2)
+  set('stick', 6)
+  set('coal', 0)
+  set('charcoal', 0)
+  const request = { resource: 'raw_iron', targetHeld: 22, requester: 'nether', layer: 'upper' }
+  w.branch.request = request
+  w.branch.refillTorches = true
+  const climbs = w.climbs.length, opened = w.opened.length
+  const ensure = () => w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request })
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
+  assert.equal(count('torch'), 7)
+  assert.equal(count('oak_log'), 2)
+  assert.equal(w.opened.length, opened)
+  assert.equal(w.climbs.length, climbs)
+  assert.equal(w.branch.refillTorches, undefined)
+  set('torch', 1)
+  assert.notEqual((await ensure()).code, 'MINE_SUPPLIES_READY')
+})
+
 test('at night seven carried torches keep the corridor working even with logs that would need the surface furnace', async t => {
   const { w, count, set } = await inMain(t)
   set('torch', 7)
