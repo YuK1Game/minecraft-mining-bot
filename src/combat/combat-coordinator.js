@@ -40,7 +40,7 @@ const IMMEDIATE_NO_ROUTE = 3
 // reset its APPROACH_NOT_READY streak. Every claim took the input from the dig-and-stack walk and the flight
 // (「WALK_SHORT:user_behavior」), so the Bot stood 34 s in about 3 cells and died
 // (live 2026-12-10 02:11:47-02:12:34 JST, south-east of the house (15347, 74, 11518)).
-const NO_ROUTE_CODES = ['APPROACH_NOT_READY', 'NO_READY_ACTION', 'NO_PROGRESS', 'CREEPER_NO_SIGHT', 'CREEPER_APPROACH_BLOCKED', 'NOT_A_CURRENT_THREAT']
+const NO_ROUTE_CODES = ['APPROACH_NOT_READY', 'NO_READY_ACTION', 'NO_PROGRESS', 'CREEPER_NO_SIGHT', 'CREEPER_APPROACH_BLOCKED', 'NOT_A_CURRENT_THREAT', 'POST_HELD']
 const RETREAT_PRESSURE_DEFENSE_RANGE = 12
 const RETREAT_PRESSURE_WINDOW_MS = 5000
 // Melee reach measured to the body centre (Bedrock allows 3 to the hitbox).
@@ -546,7 +546,12 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     const creeper = lease.target.entityType === 'minecraft:creeper'
     const urgentCreeperStrike = lease.target.entityType === 'minecraft:creeper' && observation.actor?.entityType === 'minecraft:creeper' && id(observation.actor.runtimeId) === id(lease.target.runtimeId) && id(observation.actor.uniqueId, true) === id(lease.target.uniqueId, true) && observation.distance <= CLOSE_HOLD_RANGE && (cornered(lease.target, lease.scope) || observation.actor.primed === true)
     // In the post the target is waited for, not walked to: 40 polls (2 s), then the claim ends and the post waits on.
-    if (postHeld(observation.state)) return (lease.postHolds = (lease.postHolds ?? 0) + 1) <= 40 ? null : stop('POST_HELD', 'The Bot holds its post; the target beyond reach is not walked to')
+    if (postHeld(observation.state)) {
+      const blocked = preview?.code === 'LOS_BLOCKED'
+      const impatient = observation.state.health <= 14
+      const turns = impatient ? 1 : blocked ? 4 : 40
+      return (lease.postHolds = (lease.postHolds ?? 0) + 1) <= turns ? null : stop('POST_HELD', 'The Bot holds its post; the target beyond reach is not walked to')
+    }
     if (blockedInPack(lease, observation, preview)) {
       lost = null // one attempt, with the same guard, lease and native terrain checks
       const step = await watched(lease, 'pack_retreat', signal => retreat(copy(observation.actor), { signal, claimId: lease.id, scope: copy(lease.scope), avoidPack: true }))

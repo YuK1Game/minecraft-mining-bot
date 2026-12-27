@@ -511,6 +511,19 @@ test('while the bound hostile is beyond reach, one that walks into sword reach e
 
 // Warped forest 2026-12-10: in the pearl post (nether/pearl-post.js) the Bot strikes from the hole and is not walked out
 // after a target beyond reach.
+test('an unreachable hostile behind the post cannot monopolize the recovery step by reclaiming every tick', async () => {
+  const f = fixture({ holdPost: () => true, canEngage: () => true, approachHook: () => assert.fail('stay under cover') })
+  f.setMeleeReady(false)
+  for (let i = 0; i < 3; i++) assert.equal((await f.coordinator.tick()).code, 'POST_HELD')
+  await f.coordinator.tick()
+  assert.equal(f.acquisitions.length, 3)
+  assert.equal(f.resumes.length, 3)
+  f.advance(9000)
+  f.setMeleeReady(true)
+  await f.coordinator.tick()
+  assert.ok(f.meleeCalls.length)
+})
+
 test('holding the post, a hostile beyond reach is not walked to; one in reach is still struck', async () => {
   let approaches = 0
   const far = fixture({ targetX: 8, canEngage: () => true, canAcquireMeleeApproach: () => true, holdPost: () => true, approachHook: () => { approaches++; return { ready: true, phase: 'completed' } } }); far.setMeleeReady(false); far.setRangedReady(false)
