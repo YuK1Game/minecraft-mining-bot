@@ -169,9 +169,14 @@ async function recoverLoot (ctx, record) {
     const confirmed = itemCount(s, loot.pending.name) > loot.pending.before
     if (!confirmed && Date.now() - loot.pending.at < 1600) return working('拾った品が持ち物に反映されるのを待っています。')
     loot.pending = null
-    if (confirmed) return working('死亡地点のドロップが持ち物に戻ったことを確認しました。')
+    if (confirmed) {
+      loot.recovered = (loot.recovered ?? 0) + 1
+      return working('死亡地点のドロップが持ち物に戻ったことを確認しました。')
+    }
   }
-  if ((loot.tried?.length ?? 0) >= 3) return abandon()
+  // Three unsuccessful walks, not three successes in a scattered pile.
+  // Never retry a seen entity ID or make more than eight local walks.
+  if ((loot.tried?.length ?? 0) >= 3 + Math.min(5, loot.recovered ?? 0)) return abandon()
   const candidates = relevant.filter(a => a.kind === 'item' && a.positionKnown === true && a.name && a.uniqueId != null &&
     a.count > 0 && near(a.position, loot.position, 5) && !loot.tried?.includes(String(a.uniqueId)))
   if (!candidates.length) return abandon()
@@ -179,11 +184,13 @@ async function recoverLoot (ctx, record) {
     const block = ctx.getBlock(x, y, z)
     return block?.extra?.length || hazards.test(block?.name ?? '') ? null : block
   }
-  // Only three walks are available. A sword changes the next fight, a
-  // pickaxe saves rebuilding the tools. Loose dirt and leaves can wait.
+  // A sword changes the next fight. Keep the igniter and tools ahead of
+  // spare bows and rubble once the next Nether run is being prepared.
   const rank = a => {
     if (GAIN[a.name] && !bare) return -1
     if (/_sword$|_axe$|:trident$/.test(a.name)) return 0
+    if (record.stage === 'nether' && a.name === 'minecraft:flint_and_steel' && !itemCount(s, a.name)) return 1
+    if (record.stage === 'nether' && a.name === 'minecraft:bow' && itemCount(s, a.name)) return 4
     if (VALUED.test(a.name)) return 1
     if (/_pickaxe$/.test(a.name)) return 2
     if (/_wool$|:bed$/.test(a.name)) return 3
@@ -378,4 +385,28 @@ function starterKit (shared, record, runtime, feet) {
   return null
 }
 
-module.exports = { lootAge, recoverDragon, starterKit }
+// Take a missing tool still in a fresh pile when passing it after the
+// initial recovery. No long-distance trip or digging to reach leftovers.
+async function passTools (ctx, record, now = Date.now()) {
+  const loss = record.lastDeath, feet = ctx.getFeet?.(), s = ctx.runtime.raw()
+  if (record.stage !== 'nether' || loss?.stage !== 'nether' || loss.dimension !== 'overworld' ||
+      !Number.isFinite(loss.at) || now < loss.at || now - loss.at > 270000 || !near(feet, loss.position, 20) ||
+      !ctx.shared.expeditionStarterOnly || ctx.shared.inventoryUncertain || now < (ctx.shared.toolPickupRetry ?? 0) ||
+      s.dimension !== 'overworld' || !(s.health >= 16) || !s.inventory?.known || s.inventory.uncertain ||
+      !ctx.operations?.perception?.entities || keepInventoryEnabled(ctx, s)) return null
+  const actors = ctx.operations.perception.entities().filter(a => a.dimension === s.dimension && a.alive !== false)
+  if (actors.some(a => (a.hostile || a.kind === 'player') && (!a.positionKnown || near(a.position, loss.position, 12) || near(a.position, feet, 12)))) return null
+  const pile = actors.filter(a => a.kind === 'item' && a.alive && a.positionKnown && a.count > 0 && near(a.position, loss.position, 6))
+  if (pile.length < 2) return null
+  for (const name of ['flint_and_steel', 'stone_pickaxe', 'torch']) {
+    if (itemCount(s, 'minecraft:' + name) || !pile.some(a => a.name === 'minecraft:' + name && near(a.position, feet, 16))) continue
+    ctx.shared.toolPickupRetry = now + MISS_MS
+    const got = await require('./supply-drops').pickUpSupply(ctx, name, 16, a => near(a.position, loss.position, 6))
+    if (!got) return null
+    delete ctx.shared.toolPickupRetry
+    return { phase: 'recovering', reason: `死亡地点に残っていた ${name} を回収し、持ち物で確認しました。` }
+  }
+  return null
+}
+
+module.exports = { lootAge, recoverDragon, starterKit, passTools }

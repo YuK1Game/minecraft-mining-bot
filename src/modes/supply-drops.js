@@ -10,7 +10,7 @@ const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
 
 const distance = (p, at) => Math.hypot(at.x - p.x - 0.5, at.y - p.y, at.z - p.z - 0.5)
 
-async function pickUpSupply (ctx, name, radius = 16) {
+async function pickUpSupply (ctx, name, radius = 16, eligible = null) {
   if (!ctx.getFeet || !ctx.hands?.walk || !ctx.operations?.perception?.entities || !ctx.getBlock) return false
   const start = ctx.getFeet(), dimension = ctx.runtime.raw().dimension
   const stop = () => ctx.cancelled() || ctx.shared.inventoryUncertain || ctx.runtime.combatOwns?.()
@@ -26,7 +26,7 @@ async function pickUpSupply (ctx, name, radius = 16) {
   const drops = (ctx.operations.perception?.entities?.() ?? []).filter(item => item.kind === 'item' &&
     item.dimension === dimension && item.name === 'minecraft:' + name && item.alive === true &&
     item.positionKnown === true && item.position && from(item.position, start) <= radius &&
-    !discarded(ctx.shared, item, (ctx.now ?? Date.now)()) && !rested.resting(itemCell(item.position)))
+    (!eligible || eligible(item)) && !discarded(ctx.shared, item, (ctx.now ?? Date.now)()) && !rested.resting(itemCell(item.position)))
   if (!drops.length) return false
   const cells = walkableCells({ ...start, y: start.y + 1.62 }, ctx.getBlock)
   for (const drop of drops.sort((a, b) => from(a.position, start) - from(b.position, start))) {

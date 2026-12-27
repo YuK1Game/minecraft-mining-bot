@@ -356,6 +356,11 @@ function createDragonRuntime (ports) {
       const felling = await fellingStep()
       if (felling) return felling
     }
+    if (dim === 'overworld' && record.stage === 'nether' && !inMine && !recoverHealth && !record.recovery &&
+        !record.lootRecovery && !shared.playerTree && !shared.playerScaffoldDebt && !ports.threatened()) {
+      const recovered = await require('./dragon-recovery').passTools(ctx, record, now())
+      if (recovered) return recovered
+    }
     // An enemy that stands near without coming (a zombie in a hole, seven metres off) held the build for half an hour:
     // the build waits for it twenty seconds at a time, as the other steps do (dragon-threat-wait.js), then goes on
     // while combat answers what comes (live 2026-11-29 21:55-22:25 JST, 「付近の敵を警戒して待機中（zombie 7m）」).

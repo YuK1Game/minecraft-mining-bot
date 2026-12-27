@@ -95,6 +95,33 @@ test('late recovery respects the death site, protection, age and nearby actors',
   }
 })
 
+test('a missing tool from a recent death is taken only on a safe local pass and only a receipt counts', async () => {
+  const { passTools } = require('../src/modes/dragon-recovery')
+  for (const variant of ['normal', 'no receipt', 'stale', 'unsafe', 'far', 'player']) {
+    const { ctx, record, raw, calls, actors } = setup()
+    const now = Date.now()
+    record.stage = 'nether'
+    record.lastDeath = { at: now - (variant === 'stale' ? 300000 : 45000), stage: 'nether', dimension: 'overworld',
+      position: { x: variant === 'far' ? 50 : 3, y: 66, z: 0 } }
+    ctx.shared.expeditionStarterOnly = true
+    ctx.runtime.inventory = () => raw.inventory
+    ctx.operations = { perception: { entities: () => actors } }
+    ctx.sleep = async () => {}
+    for (const name of ['flint_and_steel', 'torch']) actors.push({ kind: 'item', alive: true, positionKnown: true, dimension: 'overworld',
+      position: { x: 3.5, y: 65.1, z: 0.5 }, name: 'minecraft:' + name, count: 1 })
+    if (variant === 'unsafe' || variant === 'player') actors.push({ kind: variant === 'player' ? 'player' : 'mob',
+      dimension: 'overworld', position: raw.position, hostile: variant === 'unsafe', positionKnown: true })
+    ctx.hands.walk = async p => {
+      calls.push(p)
+      if (variant === 'normal') raw.inventory.items.push({ name: 'minecraft:flint_and_steel', count: 1 })
+      return true
+    }
+    const out = await passTools(ctx, record, now)
+    assert.equal(calls.length, ['normal', 'no receipt'].includes(variant) ? 1 : 0, variant)
+    assert.equal(!!out, variant === 'normal', variant)
+  }
+})
+
 test('a surface leg never targets an installed iron level in an overworld refit for the Nether', async () => {
   const { ctx, record, calls } = setup()
   const site = { dimension: 'overworld', at: Date.now(), position: { x: 36, y: 22, z: 0 } }
