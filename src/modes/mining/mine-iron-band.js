@@ -17,7 +17,7 @@
 // at Y48 the try found nothing received in the band (MINE_LOWER_ORE_OBSERVATION_NEEDED), and the mine went on at Y48
 // for the hour.
 const { planMineExtension } = require('./mine-extension')
-const { selectedLayer, supportsResource, finishedLayer, MAX_LAYERS, IRON_BAND, IRON_LANDING_HIGH } = require('./mine-layers')
+const { selectedLayer, supportsResource, finishedLayer, MAX_LAYERS, IRON_BAND, IRON_LANDING_LOW, IRON_LANDING_HIGH } = require('./mine-layers')
 const { protectedByWorkings } = require('./mine-kept')
 const state = require('./mine-state')
 const { count, scope, live, save, blocked, stopped, at } = require('./mine-common')
@@ -58,6 +58,21 @@ function ironToCome (ctx, { resource, targetHeld }) {
   return Math.max(request, kit - count(ctx, 'raw_iron') - count(ctx, 'iron_ingot'))
 }
 
+// A second look below the exhausted band is worthwhile after a long run
+// past the last surveyed iron. A live approach or an untried landing wins.
+function highLandingWorked (ctx, branch) {
+  const layer = branch.plan.layers.find(l => l.id === branch.ironBand?.layer)
+  if (!layer || layer.y <= IRON_BAND.high || layer.y > IRON_LANDING_HIGH || !ctx.memory?.nether?.roundTrip ||
+      branch.request?.requester !== 'nether' || !branch.lobbyReady?.[layer.id] || !branch.shaft?.landings?.[layer.id]) return false
+  const progress = branch.progress?.[layer.id]
+  if (!(progress?.confirmedSteps >= 12)) return false
+  const route = layer.oreRoute, last = route?.followUps?.at(-1) ?? route
+  if (!last?.ends) return true
+  const steps = require('./mine-geometry').mineSteps(branch.plan, { layer: layer.id })
+  const end = steps.findLastIndex(s => s.offset === last.ends[s.segmentId])
+  return progress.cursor > end + (last.resource === 'coal' ? 0 : 12)
+}
+
 // A main cut short by hazards can exhaust the accessible part of a level
 // while the only other current choice is Y48. Survey the remaining band
 // below the same shaft, preserving every completed section and landing.
@@ -73,7 +88,8 @@ function availableBand (ctx, branch) {
   if (high < IRON_BAND.low) {
     if (ctx.memory?.stage !== 'nether' || branch.intent || branch.shaft?.depth !== branch.plan.shaft.bottomY) return null
     const heights = []
-    for (let y = IRON_BAND.low; y <= IRON_LANDING_HIGH; y++) {
+    const low = highLandingWorked(ctx, branch) ? IRON_LANDING_LOW : IRON_BAND.low
+    for (let y = low; y <= IRON_LANDING_HIGH; y++) {
       if (y > branch.plan.shaft.bottomY && y < branch.plan.layers[0].y &&
           branch.plan.layers.every(l => Math.abs(l.y - y) >= 6)) heights.push(y)
     }
@@ -89,7 +105,7 @@ function bandWanted (ctx, branch, { resource, targetHeld }) {
   const layers = branch.plan.layers ?? []
   if (!layers.length || layers.length >= MAX_LAYERS || !availableBand(ctx, branch)) return false
   const current = selectedLayer(branch, resource)
-  if (!current || current.y <= IRON_LANDING_HIGH) return false
+  if (!current || (current.y <= IRON_LANDING_HIGH && !highLandingWorked(ctx, branch))) return false
   const until = branch.ironBand?.until
   // Re-evaluate old refusals once with the current foundation and side
   // wall checks. An unsupported column still gets the usual retry limit.
@@ -194,7 +210,8 @@ async function addIronBand (ctx, branch, request) {
   if (!progress) {
     const retry = planned.status === 'observing' ? OBSERVE_RETRY_MS : RETRY_MS
     const why = (planned.diagnostics?.refusals ?? []).slice(0, 4)
-    branch.ironBand = { at: now, until: now + retry, code, ...(tries > 1 ? { tries } : {}), ...(asked ? { asked } : {}), ...(why.length ? { why } : {}) }
+    const keep = previous.layers.some(l => l.id === branch.ironBand?.layer && !finishedLayer(branch, l))
+    branch.ironBand = { ...(keep && { layer: branch.ironBand.layer, y: branch.ironBand.y }), at: now, until: now + retry, code, ...(tries > 1 ? { tries } : {}), ...(asked ? { asked } : {}), ...(why.length ? { why } : {}) }
     if (why.some(entry => entry.name === 'gravel')) branch.ironBand.gravelCheck = 2
     if (!await save(ctx, branch, before)) return blocked('MINE_CHECKPOINT', '鉄の多い高さの採掘層を見送った記録を保存します。', 'owner_released')
     const reasons = why.length ? `理由: ${why.map(refusalSaid).join('、')}。` : ''

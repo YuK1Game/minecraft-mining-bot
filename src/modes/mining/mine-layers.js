@@ -9,9 +9,10 @@ const MAX_LAYERS = 12
 // middle band from Y-24 to Y56, densest at Y16, and a small even share from Y-64 to Y72: a level at Y48 holds about a
 // third of what one at Y16 holds (mine-iron-band.js).
 const IRON_BAND = Object.freeze({ low: 8, high: 24 })
-// A higher existing landing is considered only for iron actually seen
-// along the planned corridors. The ordinary shaft still targets the band.
+// The shoulders of this band are only used for iron actually seen along
+// the planned corridors of an existing shaft.
 const IRON_LANDING_HIGH = IRON_BAND.high + 8
+const IRON_LANDING_LOW = IRON_BAND.low - 8
 const layerFor = resource => SURFACE_RESOURCES.includes(resource) ? 'upper' : 'lower'
 function supportsResource (layer, resource) {
   if (!layer) return false
@@ -45,7 +46,7 @@ function selectedLayer (branch, resource) {
   // Iron is taken from an unfinished level in its band before the request's own level above it (mine-iron-band.js).
   const band = resource === 'raw_iron' && layers.find(layer => layer.y >= IRON_BAND.low && layer.y <= IRON_BAND.high && !finishedLayer(branch, layer))
   const landing = resource === 'raw_iron' && branch?.ironBand?.layer &&
-    layers.find(l => l.id === branch.ironBand.layer && l.y > IRON_BAND.high && l.y <= IRON_LANDING_HIGH && !finishedLayer(branch, l))
+    layers.find(l => l.id === branch.ironBand.layer && l.y >= IRON_LANDING_LOW && l.y <= IRON_LANDING_HIGH && !finishedLayer(branch, l))
   // Gold boot repairs do not require a new trip all the way to the
   // diamond floor when a nearer deep landing is already commissioned.
   const gold = resource === 'raw_gold' && !previous && branch?.request?.requester === 'nether' &&
@@ -61,4 +62,4 @@ function nextLayerId (plan) {
 }
 const layerOf = (branch, resource) => selectedLayer(branch, resource)?.id ?? nextLayerId(branch?.plan ?? { layers: [] })
 
-module.exports = { SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, IRON_BAND, IRON_LANDING_HIGH, layerFor, layerOf, selectedLayer, resumedIron, supportsResource, finishedLayer, nextLayerId }
+module.exports = { SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, IRON_BAND, IRON_LANDING_HIGH, IRON_LANDING_LOW, layerFor, layerOf, selectedLayer, resumedIron, supportsResource, finishedLayer, nextLayerId }

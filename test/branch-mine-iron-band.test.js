@@ -110,6 +110,42 @@ for (const height of [24, 30]) test(`a deep shaft can reach observed iron at Y${
   assert.equal(bandWanted(ctx, branch, IRON), false)
 })
 
+test('a well worked high landing can use observed iron just below the exhausted band on the same shaft', async () => {
+  const f = plannerWorld()
+  let plan = upper48(f)
+  for (const y of [32, 18, 12, -55]) plan = extendMineGeometry(plan, { lowerY: y, stacked: y > 0 })
+  const { ctx, branch } = mineCtx(f, plan)
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'nether'
+  ctx.memory.nether = { roundTrip: true }
+  branch.shaft.depth = -55
+  branch.lobbyReady = { upper: 'seen' }
+  for (const level of plan.layers.slice(1)) {
+    const p = branch.progress[level.id] = createMineState(plan, { layer: level.id })
+    if ([18, 12].includes(level.y)) Object.assign(p, { cursor: p.stepCount, status: 'partial' })
+    branch.shaft.landings[level.id] = true
+    branch.lobbyReady[level.id] = 'seen'
+  }
+  const high = plan.layers[1]
+  branch.request = { ...IRON, requester: 'nether', layer: high.id }
+  branch.ironBand = { layer: high.id, y: high.y }
+  assert.equal(bandWanted(ctx, branch, IRON), false, 'first check the chosen landing')
+  for (let y = -55; y < 48; y++) f.put({ ...plan.shaft.ladder, y }, 'ladder')
+  ores(f, plan, 4)
+  const work = branch.progress[high.id]
+  Object.assign(work, { cursor: work.stepCount - 1, confirmedSteps: work.stepCount - 1, status: 'building' })
+  const original = structuredClone(branch.progress)
+  assert.equal(bandWanted(ctx, branch, IRON), true)
+  assert.equal(await addIronBand(ctx, branch, IRON), null)
+  const extra = branch.plan.layers.at(-1)
+  assert.ok(Math.abs(extra.y - 4) <= 1, JSON.stringify(branch.ironBand))
+  assert.equal(branch.plan.shaft.bottomY, -55)
+  assert.deepEqual(branch.plan.layers.slice(0, -1), plan.layers)
+  for (const [id, before] of Object.entries(original)) assert.deepEqual(branch.progress[id], before)
+  assert.equal(layerOf(branch, 'raw_iron'), extra.id)
+  assert.equal(bandWanted(ctx, branch, IRON), false)
+})
+
 test('an intermediate iron cut needs an installed ladder, actual ore and clearance from existing rooms', async () => {
   const f = plannerWorld(), plan = extendMineGeometry(extendMineGeometry(upper48(f), { lowerY: 18, stacked: true }), { lowerY: -55 })
   const check = () => planMineExtension({ ...f, plan, resource: 'raw_iron', targetCount: 6, between: true, band: IRON_BAND })

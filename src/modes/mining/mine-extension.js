@@ -4,7 +4,7 @@ const { setImmediate: immediate } = require('node:timers/promises')
 const { surveyMineRegions } = require('./mine-survey-regions')
 const { evaluateMineGeometry, lowerLevels, resourceName, withClosed, DIAMOND_PREFERRED_Y } = require('./mine-plan')
 const { extendMineGeometry, defaultDropEstimate, point, MAX_SHAFT_DEPTH, EXTENSION_HORIZON } = require('./mine-geometry')
-const { nextLayerId, SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, IRON_BAND, IRON_LANDING_HIGH } = require('./mine-layers')
+const { nextLayerId, SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, IRON_BAND, IRON_LANDING_LOW, IRON_LANDING_HIGH } = require('./mine-layers')
 const { mineWorldScope, mineLiveScope, sameWorld } = require('./mine-state')
 const fail = code => { throw Object.assign(new Error(code), { code }) }
 // The resources whose worked-out upper level is followed by a second level in the same shaft before the mine is left
@@ -71,7 +71,7 @@ async function planMineExtension ({ world, getState, plan, origin = plan?.shaft?
   resource = resourceName(resource)
   if (!plan.layers?.length || plan.layers[0].id !== 'upper' || !['diamond', 'raw_gold', 'redstone', ...STACKED].includes(resource) || !Number.isSafeInteger(targetCount) || targetCount < 1 || targetCount > 4096 || !Number.isInteger(maxLowerLevels) || maxLowerLevels < 1 || maxLowerLevels > 8 || !Number.isInteger(maxWork) || maxWork < 1 || maxWork > 20000000 || !origin || !['x', 'y', 'z'].every(axis => Number.isFinite(origin[axis]))) return { status: 'blocked', code: 'MINE_EXTENSION_INVALID' }
   const ironLanding = between && resource === 'raw_iron' && Number.isInteger(band?.low) && Number.isInteger(band?.high) &&
-    band.low >= IRON_BAND.low && band.high <= IRON_LANDING_HIGH && band.low <= band.high &&
+    band.low >= IRON_LANDING_LOW && band.high <= IRON_LANDING_HIGH && band.low <= band.high &&
     band.low >= plan.shaft.bottomY + 6 && band.high <= plan.layers[0].y - 6
   if (band && !ironLanding && (!STACKED.includes(resource) || !validBand(band, plan))) return { status: 'blocked', code: 'MINE_EXTENSION_INVALID' }
   if (plan.layers.length >= MAX_LAYERS) return { status: 'blocked', code: 'MINE_LAYER_LIMIT', diagnostics: { unknown: 0, maximumLayers: MAX_LAYERS } }
