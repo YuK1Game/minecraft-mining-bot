@@ -10,6 +10,8 @@ const { clearLine, clicks } = require('../house/house-steps')
 
 const required = ctx => ctx.shared?.expeditionStarterOnly === true && !keepInventoryRule(ctx)
 const material = /^minecraft:(?:netherrack|dirt|cobbled_deepslate)$/
+const cobble = 'minecraft:cobblestone'
+const { COBBLE_KEEP } = require('./tunnel-picks')
 const read = (get, p, up = 0) => get(p.x, p.y + up, p.z)
 const full = b => floorOk(b) && !/fence|wall|stairs|slab|chest|door|sand$|gravel/.test(b.name)
 const clear = (get, p) => full(read(get, p, -1)) && isAir(read(get, p)) && isAir(read(get, p, 1))
@@ -30,9 +32,11 @@ function enclosed (get, post) {
 function available (ctx) {
   const bag = ctx.runtime.inventory?.()
   if (!bag?.known || bag.uncertain || ctx.shared.inventoryUncertain) return 0
-  // Keep the cobblestone which is reserved for getting back to the gate.
-  return bag.items.reduce((sum, i) => sum + (material.test(i?.name) ? i.count : 0), 0)
+  // The first trip digs a tunnel. A return trip need not dig any rock.
+  const extra = Math.max(0, heldBlocks(bag.items, cobble) - COBBLE_KEEP)
+  return bag.items.reduce((sum, i) => sum + (material.test(i?.name) && i.count > 0 ? i.count : 0), extra)
 }
+const heldBlocks = (items, name) => items.reduce((sum, i) => sum + (i?.name === name && i.count > 0 ? i.count : 0), 0)
 
 function plan (ctx, n, mobs, skip, openRays) {
   const feet = ctx.getFeet(), get = ctx.getBlock, blocks = available(ctx)
@@ -102,14 +106,19 @@ function nextPart (get, post) {
 
 async function put (ctx, post, p, active) {
   const { interactions, inventory } = ctx.operations
-  const stock = () => ctx.runtime.inventory().items.filter(i => i?.count > 0 && material.test(i.name))
+  const stock = () => {
+    const items = ctx.runtime.inventory().items
+    const rock = items.filter(i => i?.count > 0 && material.test(i.name))
+    if (rock.length || heldBlocks(items, cobble) <= COBBLE_KEEP) return rock
+    return items.filter(i => i?.name === cobble && i.count > 0)
+  }
   let item = stock().find(i => i.slot < 9)
   if (!item && stock().length && active()) {
     await inventory.equip(stock()[0].slot)
     item = stock().find(i => i.slot < 9)
   }
   if (!item || !active()) return false
-  const count = () => stock().reduce((sum, i) => sum + (i.name === item.name ? i.count : 0), 0)
+  const count = () => heldBlocks(ctx.runtime.inventory().items, item.name)
   for (const c of clicks(ctx.getBlock, { position: p })) {
     if (!full(read(ctx.getBlock, c.clicked))) continue
     const eye = ctx.getFeet()
@@ -136,7 +145,7 @@ async function build (ctx, n, post, at, { walk, failed, pending }) {
   if (post.awaiting) {
     const { p, name, before } = post.awaiting, bag = ctx.runtime.inventory?.()
     if (!bag?.known || bag.uncertain || ctx.shared.inventoryUncertain) return pending('設置したブロックと建材の残りを確認しています')
-    const count = bag.items.reduce((sum, i) => sum + (i?.name === name ? i.count : 0), 0)
+    const count = heldBlocks(bag.items, name)
     if (read(get, p)?.name !== name || count !== before - 1) return failed('壁と天井の設置結果を確認します')
     delete post.awaiting
     post.tries = 0

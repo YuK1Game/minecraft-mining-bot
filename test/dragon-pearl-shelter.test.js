@@ -9,12 +9,12 @@ const { key } = require('../src/modes/nether/tunnel-cells')
 const rock = { known: true, name: 'minecraft:netherrack', boundingBox: 'block', extra: [] }
 const air = { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
 const mob = (id, x, z) => ({ runtimeId: id, entityType: 'minecraft:enderman', alive: true, dimension: 'nether', kind: 'mob', position: { x, y: 45, z } })
-function hunt ({ wall = false, acknowledge = true, blocks = 40 } = {}) {
+function hunt ({ wall = false, acknowledge = true, blocks = 40, material = 'netherrack' } = {}) {
   const actors = [mob('a', 10.5, 0.5), mob('b', 12.5, 0.5)]
   const site = { x: 0, z: 0 }
   const n = { gate: { x: 200, y: 60, z: 100 }, roundTrip: true, pearlGoal: 14, warped: site,
     fortressTunnel: { v: PLAN_V, goal: site, done: true, dug: [] }, pearlHunt: { v: HUNT_V } }
-  const items = [['stone_sword', 1], ['stone_pickaxe', 1], ['cooked_beef', 20], ['netherrack', blocks]].map(([name, count], slot) =>
+  const items = [['stone_sword', 1], ['stone_pickaxe', 1], ['cooked_beef', 20], [material, blocks]].map(([name, count], slot) =>
     ({ slot, name: 'minecraft:' + name, count, durabilityKnown: true, durabilityRemaining: 100 }))
   let feet = { x: 0.5, y: 45, z: 0.5 }, clock = 100000
   const grid = new Map(), placed = [], mined = [], looked = [], struck = []
@@ -27,11 +27,11 @@ function hunt ({ wall = false, acknowledge = true, blocks = 40 } = {}) {
       placeAgainst: async ({ position: p, clicked, face }) => {
         placed.push(p)
         if (!acknowledge || !items[3].count) return false
-        assert.equal(getBlock(clicked.x, clicked.y, clicked.z), rock)
+        assert.equal(getBlock(clicked.x, clicked.y, clicked.z).boundingBox, 'block')
         if (face === 1) assert.ok(feet.y + 1.62 > p.y, 'top of the clicked support must be visible')
         assert.equal(getBlock(p.x, p.y, p.z), air)
-        assert.ok([[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => getBlock(p.x + x, p.y + y, p.z + z) === rock))
-        grid.set(key(p), rock); items[3].count--
+        assert.equal(Math.abs(clicked.x - p.x) + Math.abs(clicked.y - p.y) + Math.abs(clicked.z - p.z), 1)
+        grid.set(key(p), material === 'netherrack' ? rock : { ...rock, name: 'minecraft:' + material }); items[3].count--
         return { confirmedBy: 'server_block_and_inventory' }
       } } },
     runtime: { host: () => ({ entities: { snapshot: () => actors, nearby: () => actors } }),
@@ -66,6 +66,16 @@ test('survival hunt on an open floor builds a covered post before the first lure
   assert.ok(h.struck.length > 0 && h.struck.every(id => id === 'a'))
   assert.equal(h.ctx.shared.netherPearlPost.inside, true)
   assert.equal(h.n.pearlHunt.arrived.pearls, 0, 'even a requested hit is not loot')
+})
+
+test('a second trip over a finished tunnel can build from surplus cobblestone without spending the return reserve', async () => {
+  const keep = require('../src/modes/nether/tunnel-picks').COBBLE_KEEP
+  for (const spare of [12, 13]) {
+    const h = hunt({ material: 'cobblestone', blocks: keep + spare })
+    for (let i = 0; i < 25 && !h.n.pearlPost?.ready; i++) await h.step()
+    assert.equal(h.items[3].count, spare === 12 ? keep + spare : keep)
+    assert.equal(!!h.n.pearlPost?.ready, spare === 13)
+  }
 })
 
 test('a received natural wall is used before placing a roof and before looking at a visible enderman', async () => {
