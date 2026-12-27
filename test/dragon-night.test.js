@@ -72,6 +72,20 @@ test('a short dusk, uncertain bag, active furnace or unconfirmed meal never supp
   }
 })
 
+test('a short Nether food stock may use a free furnace while another one holds ore', async () => {
+  const f = kitchen()
+  const other = require('../src/modes/house/house-furnace-work').homeFurnaces(f.ctx)[1]
+  const get = f.ctx.getBlock
+  f.ctx.getBlock = (x, y, z) => x === other.x && y === other.y && z === other.z
+    ? { known: true, name: 'minecraft:furnace' } : get(x, y, z)
+  f.ctx.memory.early.furnaceWork = { ovens: [{ at: f.oven, minimum: { count: 2, output: 'minecraft:iron_ingot' } }] }
+  f.ctx.memory.nether = { roundTrip: true }
+  f.items.push({ name: 'minecraft:cooked_beef', count: 8 })
+  await f.step()
+  assert.deepEqual(f.meals[0]?.[0], other)
+  assert.equal(f.ctx.memory.early.furnaceWork.ovens[0].minimum.count, 2)
+})
+
 test('dusk cooking rechecks the remaining time after the walk, and a missed window leaves the bed available', async () => {
   const f = kitchen()
   const run = () => nightHome(f.ctx, { clock: () => ({ time: f.time, source: f.source }), approach: async (_, p) => {

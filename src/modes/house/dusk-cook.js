@@ -27,11 +27,16 @@ async function duskCook (ctx, { clock, sleepAt, approach, walk }) {
   }
   if (free() < 1 || !safe()) return null
   const items = bag()
-  if (!items || items.reduce((n, i) => n + (PROVISIONS.test(i.name) ? i.count : 0), 0) >= 4) return null
+  const minimum = ctx.memory?.stage === 'nether' && ctx.memory.nether?.roundTrip
+    ? require('../nether/nether-food').NETHER_FOOD_ENTER : 4
+  if (!items || items.reduce((n, i) => n + (PROVISIONS.test(i.name) ? i.count : 0), 0) >= minimum) return null
   const meat = items.filter(i => MEAT.test(i.name) && i.count > 0).sort((a, b) => b.count - a.count)[0]
   const fuel = items.find(i => /^minecraft:(?:coal|charcoal)$/.test(i.name) && i.count > 0)
-  if (!meat || !fuel || ctx.memory?.early?.furnaceWork?.ovens?.some(o => o.intent || o.minimum?.count > 0)) return null
+  if (!meat || !fuel) return null
   const idle = p => {
+    const prior = ctx.memory?.early?.furnaceWork?.ovens?.find(o =>
+      o.at?.x === p.x && o.at?.y === p.y && o.at?.z === p.z)
+    if (prior?.intent || prior?.minimum?.count > 0 || prior?.observed?.slots?.[0]?.count > 0 || prior?.observed?.slots?.[2]?.count > 0) return false
     const b = ctx.getBlock(p.x, p.y, p.z)
     return b?.known === true && b.name === 'minecraft:furnace'
   }
