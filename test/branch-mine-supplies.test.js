@@ -296,6 +296,30 @@ test('a long Nether refit takes handles and torch wood before checking undergrou
   assert.equal(f.calls.length, 1)
 })
 
+test('a surveyed short iron approach with a working pick needs no detour for reserve workshop lumber', async () => {
+  const { mineSteps } = require('../src/modes/mining/mine-geometry')
+  const f = fixture([4], { ladder: 64, stick: 8, torch: 8, stone_pickaxe: 1, crafting_table: 0 })
+  const pick = f.inv.items.find(i => i.name === 'minecraft:stone_pickaxe')
+  Object.assign(pick, { durabilityKnown: true, durabilityRemaining: 131 })
+  f.ctx.shared = { expeditionStarterOnly: true }
+  f.ctx.memory.stage = 'nether'
+  const layer = 'upper'
+  const steps = mineSteps(f.plan, { layer }), cursor = steps.findIndex(s => s.kind === 'branch')
+  const end = steps[cursor + 1]
+  f.plan.layers[0].oreRoute = { resource: 'raw_iron', followUps: [{ start: cursor, ends: { [end.segmentId]: end.offset } }] }
+  Object.assign(f.branch, { request: { resource: 'raw_iron', requester: 'nether', targetHeld: 1, layer },
+    progress: { upper: { cursor } }, lobbyReady: { upper: true }, refillTorches: true })
+  const ensure = () => f.supplies.ensure(f.plan, { layer })
+  assert.equal((await ensure()).code, 'MINE_SUPPLIES_READY')
+  assert.equal(f.branch.refillTorches, undefined)
+  assert.deepEqual(f.calls, [])
+  pick.durabilityRemaining = 2
+  assert.notEqual((await ensure()).code, 'MINE_SUPPLIES_READY', 'a pick about to break still needs the normal kit')
+  pick.durabilityRemaining = 131
+  f.branch.progress.upper.cursor = cursor + 2
+  assert.notEqual((await ensure()).code, 'MINE_SUPPLIES_READY', 'an old survey cannot skip the kit')
+})
+
 test('a long iron order budgets the next torch refill separately from stone pick handles, on the way down only', async () => {
   const f = fixture([], { ladder: 64, oak_log: 1, stick: 9, torch: 8, raw_iron: 3 })
   f.ctx.shared = { expeditionStarterOnly: true }

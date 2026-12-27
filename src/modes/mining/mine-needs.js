@@ -6,6 +6,36 @@ const {commissioningPlan}=require('./mine-commissioning')
 // 2026-11-29 07:47, 08:02, 08:09 JST, 「cobblestone_slab 57」 each after a climb).
 const SLAB_REFILL = 128
 
+// A short, surveyed iron run can finish on the tools already carried.
+// Count the complete remaining sections and leave room for the vein.
+// Only the spare workbench and optional refill are waived, never a rung,
+// placement, light, or receipt required for the actual work.
+function shortIronRun (branch, layer, inventory) {
+  const request = branch.request, cursor = branch.progress?.[layer]?.cursor
+  if (request?.resource !== 'raw_iron' || request.layer !== layer || !branch.lobbyReady?.[layer] ||
+      !Number.isSafeInteger(request.targetHeld) || request.targetHeld <= 0 ||
+      !Number.isSafeInteger(cursor) || cursor < 0 || !inventory?.known || inventory.uncertain ||
+      request.targetHeld - held(inventory, 'raw_iron') > 3 || held(inventory, 'torch') < 8) return false
+  const route = branch.plan.layers.find(l => l.id === layer)?.oreRoute
+  const survey = route?.followUps?.at(-1)
+  if (!Number.isSafeInteger(survey?.start) || (survey.resource ?? route.resource) !== request.resource || survey.start > cursor + 1) return false
+  const { mineSteps, stepCells } = require('./mine-geometry')
+  const steps = mineSteps(branch.plan, { layer })
+  let lights = 2, slabs = 2, uses = 16
+  for (const step of steps.slice(cursor, cursor + 3)) {
+    const cells = stepCells(branch.plan, step)
+    lights += cells.torch.length
+    slabs += cells.floor.length
+    uses += cells.clear.length + cells.floor.length
+    if (survey.ends?.[step.segmentId] === step.offset) {
+      return lights <= held(inventory, 'torch') && slabs <= slabHeld(inventory) &&
+        inventory.items.some(i => /^minecraft:(?:stone|iron|diamond|netherite)_pickaxe$/.test(i.name) &&
+          i.count > 0 && i.durabilityKnown && i.durabilityRemaining >= uses)
+    }
+  }
+  return false
+}
+
 // Use the same upper bound for every planned placement right up to a
 // surveyed seam. Count the whole active section and two spare items
 // for repairs, even if parts of its floor or lighting already exist.
@@ -164,4 +194,4 @@ function noteEntry(mine,result,now=Date.now()){
 }
 function entryShut(mine,now=Date.now()){const shut=mine?.entryShut;return !!shut && Number.isFinite(shut.until) && now<shut.until}
 
-module.exports={noteEntry,entryShut,ENTRY_SHUT,supplyNeeds,seamNeeds,firstShaftNeeds,wantLadders,laddersPending,LADDER_WANT_MS,constructionSupplies,ladderBatches,builtWork}
+module.exports={noteEntry,entryShut,ENTRY_SHUT,supplyNeeds,seamNeeds,shortIronRun,firstShaftNeeds,wantLadders,laddersPending,LADDER_WANT_MS,constructionSupplies,ladderBatches,builtWork}

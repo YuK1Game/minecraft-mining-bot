@@ -353,6 +353,9 @@ function createMineSupplies (ctx, actions, storage) {
         }
       }
     }
+    const shortRun = !shaftOnly && ctx.shared?.expeditionStarterOnly && !ctx.shared?.mineCharcoal &&
+      require('./mine-needs').shortIronRun(branch, id, actions.inventory())
+    if (shortRun) { needs.torch = 8; delete branch.refillTorches }
     const requested = { ...needs }
     // A refill is an outstanding request until its full target is observed.
     // Crossing the normal carry reserve must not make the Bot leave early.
@@ -428,7 +431,7 @@ function createMineSupplies (ctx, actions, storage) {
     const missing = Object.entries(needs).find(([name, amount]) => have(name) < amount)
     if (!missing) {
       // Last, and on the way down only: the wall table's own table and wood (mine-table.js `kit`), for a few minutes.
-      const kit = insideMine(ctx, branch) ? null : await carryKit()
+      const kit = shortRun || insideMine(ctx, branch) ? null : await carryKit()
       if (kit) return kit
       delete branch.refillCobblestone
       // Being able to continue with fewer torches or blocks does not
