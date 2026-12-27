@@ -176,6 +176,19 @@ test('diamonds over an adjoining wall pocket are mined from below, then the pock
   assert.equal(get(65), 'minecraft:stone')
 })
 
+test('the dashboard leaves the storage phase before the first walk toward the next working section', async t => {
+  const w = await upper(t)
+  const id = 'upper', cursor = w.branch.progress[id].cursor, line = []
+  w.setFeet(w.plan.shaft.landings.find(l => l.layer === id).stand)
+  w.branch.request = { resource: 'raw_iron', requester: 'nether', targetHeld: 8, layer: id }
+  const walk = w.ctx.minePorts.walk
+  w.ctx.activity = s => line.push(s)
+  w.ctx.minePorts.walk = async (...args) => { line.push('walk'); return walk(...args) }
+  await stepLayer(w.ctx, w.branch, id)
+  assert.ok(line.indexOf('walk') > 0, JSON.stringify(line))
+  assert.match(line[0], new RegExp('Y66.*第' + (cursor + 1) + '区間.*向か'))
+})
+
 test('a resumed iron order checks the completed night cut before leaving its layer or commissioning another chest', async t => {
   const w = await upper(t), { ctx, branch } = w
   const steps = mineSteps(w.plan, { layer: 'upper' })

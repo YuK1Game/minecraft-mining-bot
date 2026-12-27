@@ -148,8 +148,11 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
   const retained=retainStorageTorchSupport(ctx,branch.plan,step,planned,recorded)
   if(recorded && !retained)return blocked('MINE_RETAINED_LAYOUT_CHANGED','残した丸石と周囲の通路を再確認します。')
   const cells=retained??planned,feet=ctx.getFeet()
+  const place = step.kind === 'storage' ? '収納室' : step.kind === 'branch' ? '支線' : '幹線'
+  const y = branch.plan.layers.find(p => p.id === layer)?.y ?? cells.approach.y
   // The first room grows out of the shaft doorway. Other runs return along the received corridor before digging.
   if(Math.hypot(feet.x-cells.approach.x,feet.z-cells.approach.z)>3.6){
+    ctx.activity?.(`Y${y}の${place}の第${progress.cursor + 1}区間へ向かっています。`)
     const moved=await walkLayer(ctx,branch,layer,cells.approach)
     if(!received(moved)){
       // The stand this step is dug from is received rock: the corridor that led to it was closed for a hazard and filled
@@ -227,8 +230,7 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
   if(closingHazard && ['branch','main'].includes(step.kind) && typeof state.skipMineSegment==='function'){
     return closeHazardBranch(hazardCode??'MINE_HAZARD',Math.max(3,branch.failures[step.segmentId]??4))
   }
-  const place = step.kind === 'storage' ? '収納室' : step.kind === 'branch' ? '支線' : '幹線'
-  ctx.activity?.(`Y${branch.plan.layers.find(p => p.id === layer)?.y ?? cells.approach.y}の${place}で通路と床を整えています（第${progress.cursor + 1}区間）。`)
+  ctx.activity?.(`Y${y}の${place}で通路と床を整えています（第${progress.cursor + 1}区間）。`)
   const out=await excavateSegment(ctx,branch,step,cells)
   if(!live(ctx,before))return stopped()
   if(!received(out)){
@@ -555,6 +557,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     }
   }
   if(observedVein){
+    ctx.activity?.(`Y${branch.plan.layers.find(l=>l.id===layer)?.y}の坑道から見つけた鉱脈へ向かっています。`)
     const reached=await walkLayer(ctx,branch,layer,observedVein.stand)
     if(received(reached))return outcome(await workVein(ctx,branch,observedVein.cells),'完成済みの坑道から確認できる鉱脈を回収します。')
     if(live(ctx) && /^MINE_ROUTE_(?:UNKNOWN|BLOCKED)$/.test(reached.code??''))cellRest(ctx.shared,raw(ctx).dimension,{now:ctx.now,getBlock:ctx.getBlock}).miss(observedVein.ore,0,0)
