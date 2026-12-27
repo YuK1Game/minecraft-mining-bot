@@ -519,6 +519,10 @@ async function stepNether (ctx) {
   if (n.returning !== 'supplies') delete n.returningFor
   if (!n.returning && !n.roundTrip) n.returning = 'probe'
   if (n.returning) {
+    if (n.pearlPost || ctx.shared.netherPearlPost?.inside) {
+      const opening = await require('./nether/pearl-post').prepareReturn(ctx, n, at, (ctx.now ?? Date.now)())
+      if (opening) return pending(opening)
+    }
     // Out of the pit by the blazes' spawner first: no walk leads out of it.
     if (await blazePost.leave(ctx, n, at, 'ゲートへ戻るため') !== null) return pending('ブレイズのスポナーの横の穴から上がります')
     const walking = await returnAlongRoute(ctx, n)

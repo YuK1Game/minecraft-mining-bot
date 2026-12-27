@@ -51,6 +51,16 @@ test('the pearl hole is no refuge far from it, or with nothing to eat', async ()
   assert.equal(s.placed.length, 0, 'no enemy and no blow: the mouth stays open')
 })
 
+test('a rejected seal never reports that the entrance has been shut', async () => {
+  const s = scene(), n = { pearlPost: post() }
+  s.ctx.hands.place = async () => false
+  const res = await heal(s.ctx, n, s.feet, { hostiles: [piglin] })
+  assert.equal(s.eaten(), 1)
+  assert.ok(!n.pearlPost.sealed)
+  assert.doesNotMatch(res.reason, /入口をふさぎ/)
+  assert.match(res.reason, /回復/)
+})
+
 test('the shut mouth is opened again, after a shooter has gone or after its wait', async () => {
   const s = scene()
   const p = post()

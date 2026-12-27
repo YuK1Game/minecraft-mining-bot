@@ -34,7 +34,7 @@ function hunt ({ wall = false, acknowledge = true, blocks = 40, material = 'neth
         grid.set(key(p), material === 'netherrack' ? rock : { ...rock, name: 'minecraft:' + material }); items[3].count--
         return { confirmedBy: 'server_block_and_inventory' }
       } } },
-    runtime: { host: () => ({ entities: { snapshot: () => actors, nearby: () => actors } }),
+    runtime: { host: () => ({ world: {}, entities: { snapshot: () => actors, nearby: () => actors } }),
       raw: () => ({ dimension: 'nether', health: 20, gameRules: { keepinventory: false } }),
       inventory: () => ({ known: true, items }), armor: () => ({ known: true, worn: [{ name: 'minecraft:iron_chestplate' }, { name: 'minecraft:golden_boots' }] }),
       dragonItems: { input: () => ({ stats: () => ({ target: null, running: true }), lookAt: p => looked.push({ feet: { ...feet }, p }) }) },
@@ -111,6 +111,74 @@ test('a survival hunt banks a new batch without crediting a delivery, then keeps
   carried.count = 14
   await h.step()
   assert.equal(h.n.returning, 'pearls')
+})
+
+test('a gain is taken home as cooked food runs low even with raw pork, after the last lure has settled', async () => {
+  const h = hunt({ wall: true })
+  h.ctx.supplies = { store: async () => assert.fail('not at home') }
+  h.ctx.shared.playerBase = { x: 20, y: 64, z: 1 }
+  h.items.push({ slot: 6, name: 'minecraft:porkchop', count: 10 })
+  for (let i = 0; i < 12 && !h.looked.length; i++) await h.step()
+  assert.equal(h.looked.length, 1)
+  h.items[2].count = 8
+  h.items.push({ slot: 7, name: 'minecraft:ender_pearl', count: 2 })
+  await h.step()
+  assert.equal(h.n.pearlHunt.arrived.pearls, 2)
+  assert.ok(!h.n.returning)
+  h.items[2].count = 7
+  await h.step()
+  assert.ok(!h.n.returning, 'stay covered immediately after drawing an enderman')
+  await h.step(26000)
+  assert.equal(h.looked.length, 1)
+  assert.equal(h.n.returning, 'secure_pearls')
+  assert.equal(h.n.stashSeen?.ender_pearl ?? 0, 0)
+  assert.equal(h.n.pearlGoal, 14)
+})
+
+test('the nether return opens a healed post from inside and ends the combat hold outside', async () => {
+  const { stepNether } = require('../src/modes/dragon-nether')
+  const h = hunt({ wall: true })
+  for (let i = 0; i < 12 && !h.looked.length; i++) await h.step()
+  const post = h.n.pearlPost
+  const [front, end] = post.cells
+  h.n.returning = 'secure_pearls'
+  await h.ctx.hands.walk({ ...end, x: end.x + 0.5, z: end.z + 0.5 })
+  h.ctx.shared.netherPearlPost.inside = true
+  post.sealed = true
+  h.grid.set(key(front), rock)
+  h.grid.set(key({ ...front, y: front.y + 1 }), rock)
+  h.mined.length = 0
+  const threat = { ...mob('archer', 3, 1), entityType: 'minecraft:skeleton' }
+  h.actors.push(threat)
+  let t = 1000000
+  h.ctx.now = () => t
+  await stepNether(h.ctx)
+  assert.equal(h.mined.length, 0)
+  h.actors.pop()
+  t += 12000
+  await stepNether(h.ctx)
+  await stepNether(h.ctx)
+  assert.deepEqual(h.mined.map(c => c.y), [front.y + 1, front.y])
+  assert.equal(h.ctx.shared.netherPearlPost.inside, true)
+  const outside = { x: 15, y: 45, z: 0 }
+  await h.ctx.hands.walk(outside)
+  h.n.route = [{ x: 20, y: 45, z: 0 }]
+  await stepNether(h.ctx)
+  assert.ok(!h.ctx.shared.netherPearlPost?.inside)
+  assert.equal(h.n.returning, 'secure_pearls')
+  assert.equal(h.mined.length, 2)
+})
+
+test('a low cooked reserve alone cannot return cargo already carried into the forest', async () => {
+  const h = hunt({ wall: true })
+  h.ctx.supplies = { store: async () => assert.fail('not at home') }
+  h.ctx.shared.playerBase = { x: 20, y: 64, z: 1 }
+  h.items[2].count = 7
+  h.items.push({ slot: 6, name: 'minecraft:porkchop', count: 10 }, { slot: 7, name: 'minecraft:ender_pearl', count: 2 })
+  await h.step()
+  await h.step(26000)
+  assert.ok(!h.n.returning)
+  assert.equal(h.n.pearlHunt.arrived.carriedIn, 2)
 })
 
 test('the last two pearls, or a world retaining inventory, do not cause an extra home trip', async () => {

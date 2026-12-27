@@ -183,6 +183,36 @@ function visibleStrike (get, feet, actor) {
   return far(eye, aim) <= REACH && clearLine(get, eye, aim, {})
 }
 
+// A piglin's crossbow is the same: with no gold worn every piglin shoots, and at the mouth four bolts took the
+// health from 16.4 to 6.4 in ten seconds, piglins 4-6 m off (live 2026-12-10 23:59:13-23:59:23 JST).
+// Measured from the mouth, wherever the Bot stands, and held SHOT_HOLD_MS after the last one in range: measured from
+// the feet, a piglin 24 m off was in range at the mouth and out of it at the end, and the Bot went in and out about
+// once a second (live 2026-12-11 00:42 JST, 「入口へ出ます」 23 times in a minute).
+function shooterNear (ctx, post, state, now) {
+  let near = false
+  // A piglin leaves a gold-shod player alone (live 2026-12-11 01:01-01:05 JST, golden boots worn: half the hunt was
+  // spent hidden from piglins that did not shoot); while the armour is not received the piglins count.
+  const armour = ctx.runtime.armor?.()
+  const shod = armour?.known === true && (armour.worn ?? []).some(p => /^minecraft:golden_/.test(p?.name ?? ''))
+  const archer = a => a.entityType === 'minecraft:skeleton' || !shod && a.entityType === 'minecraft:piglin'
+  try { near = ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a.alive && a.position && (a.entityType === 'minecraft:ghast' && far(a.position, post.mouth) <= GHAST_M || archer(a) && far(a.position, post.mouth) <= ARCHER_M)) } catch { near = false }
+  if (near) state.shotAt = now
+  return now - (state.shotAt ?? -Infinity) < SHOT_HOLD_MS
+}
+
+// The return can start on a supply check without another hunt step.
+async function prepareReturn (ctx, n, at, now = Date.now()) {
+  const post = n.pearlPost, state = ctx.shared?.netherPearlPost
+  const inside = !!post?.ready && post.cells.some(p => same(p, at))
+  if (state) state.inside = inside
+  if (!inside) {
+    if (post?.ready && far(at, post.mouth) > OUT_M) leave(n)
+    return null
+  }
+  if (!post.sealed) return null
+  return require('./hole-heal').unseal(ctx, post, { shot: shooterNear(ctx, post, state ?? {}, now), now })
+}
+
 // → a pending result while the hole is the hunt's step, null when there is no place for one (the hunt in the open).
 async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   const state = ctx.shared ? ctx.shared.netherPearlPost ??= {} : {}
@@ -394,22 +424,7 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // is seen. Live 2026-12-10 11:13-11:22 JST endermen were about (21 sightings in five minutes) and from the end
   // none was in sight for three minutes at a time; the one kill came from a look given outside. The end is for the
   // moments after a look, for an enderman near by, for low health and for a ghast about.
-  // A piglin's crossbow is the same: with no gold worn every piglin shoots, and at the mouth four bolts took the
-  // health from 16.4 to 6.4 in ten seconds, piglins 4-6 m off (live 2026-12-10 23:59:13-23:59:23 JST).
-  // Measured from the mouth, wherever the Bot stands, and held SHOT_HOLD_MS after the last one in range: measured from
-  // the feet, a piglin 24 m off was in range at the mouth and out of it at the end, and the Bot went in and out about
-  // once a second (live 2026-12-11 00:42 JST, 「入口へ出ます」 23 times in a minute).
-  const shooter = () => {
-    let near = false
-    // A piglin leaves a gold-shod player alone (live 2026-12-11 01:01-01:05 JST, golden boots worn: half the hunt was
-    // spent hidden from piglins that did not shoot); while the armour is not received the piglins count.
-    const armour = ctx.runtime.armor?.()
-    const shod = armour?.known === true && (armour.worn ?? []).some(p => /^minecraft:golden_/.test(p?.name ?? ''))
-    const archer = a => a.entityType === 'minecraft:skeleton' || !shod && a.entityType === 'minecraft:piglin'
-    try { near = ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a.alive && a.position && (a.entityType === 'minecraft:ghast' && far(a.position, post.mouth) <= GHAST_M || archer(a) && far(a.position, post.mouth) <= ARCHER_M)) } catch { near = false }
-    if (near) state.shotAt = now
-    return now - (state.shotAt ?? -Infinity) < SHOT_HOLD_MS
-  }
+  const shooter = () => shooterNear(ctx, post, state, now)
   // A mouth laid shut for a heal (hole-heal.js) is opened again first.
   const opening = post.sealed ? await require('./hole-heal').unseal(ctx, post, { shot: shooter(), now }) : null
   if (opening) return pending(opening)
@@ -493,4 +508,4 @@ function leave (n) {
   if (n) delete n.pearlPost
 }
 
-module.exports = { leave, step, site, stands, openRays, openGround, CLOSE_M, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }
+module.exports = { leave, prepareReturn, step, site, stands, openRays, openGround, CLOSE_M, DEPTH, SEARCH_M, IN_M, DRAW_MS, WALK_M, RANGE, REACH, BURST, TRIES, REST_MS }

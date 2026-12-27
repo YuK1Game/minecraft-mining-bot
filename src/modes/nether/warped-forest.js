@@ -52,6 +52,7 @@ const HUNT_V = 2
 const PICK_CELLS = 64 // the rock a stay at the forest opens: holes, and the ways between levels
 const PEARL = 'minecraft:ender_pearl'
 const KEEP_BATCH = 5
+const COVER_MS = 25000
 
 // Carried and stashed at home (valuables-bank.js).
 const pearlsHeld = ctx => { const { stashed } = require('../valuables-bank'); return held(ctx, PEARL) + held(ctx, 'minecraft:ender_eye') + stashed(ctx, 'ender_pearl') + stashed(ctx, 'ender_eye') }
@@ -426,15 +427,24 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     // A new pearl begins the level rule's count again (hunt-level.js MOVES).
     delete hunt.level
     if (hunt.arrived.site) hunt.goodSite = `${hunt.arrived.site.x},${hunt.arrived.site.z}`
-    // Risk only the new batch on a death. Do not turn around again for
-    // cargo that could not be stored, or take the last few pearls in two trips.
+  }
+  // A meal may be eaten well after a pickup. Raw drops can keep the Bot alive
+  // but do not replenish the cooked reserve for the return journey.
+  const gained = held(ctx, PEARL) - hunt.arrived.carriedIn
+  if (gained > 0 && require('./pearl-shelter').required(ctx) && n.roundTrip && n.gate &&
+      ctx.shared?.playerBase && typeof ctx.supplies?.store === 'function' && !(n.stashSkipUntil > now())) {
     const bag = ctx.runtime.inventory()
-    if (require('./pearl-shelter').required(ctx) && n.roundTrip && n.gate && ctx.shared?.playerBase &&
-        typeof ctx.supplies?.store === 'function' && !(n.stashSkipUntil > now()) && target - have >= 3 &&
-        bag?.known && !bag.uncertain && !ctx.shared.inventoryUncertain &&
-        held(ctx, PEARL) - hunt.arrived.carriedIn >= KEEP_BATCH) {
-      n.returning = 'secure_pearls'
-      return pending(`エンダーパールを${KEEP_BATCH}個以上回収したため、拠点のチェストへ運びます（合計${have}/${target}個）`)
+    if (bag?.known && !bag.uncertain && !ctx.shared.inventoryUncertain) {
+      const cooked = require('../dragon-supply-kit').count('food', bag.items)
+      if (cooked < NETHER_FOOD_MIN || (gained >= KEEP_BATCH && target - have >= 3)) {
+        const inside = n.pearlPost?.ready && n.pearlPost.cells.some(c => at.y === c.y && flat(at, c) === 0)
+        if (inside && now() - Math.max(hunt.lookAt ?? -Infinity, hunt.contactAt ?? -Infinity) < COVER_MS) {
+          return pending('回収したパールを持ち帰る前に、誘った相手を横穴の中で警戒します')
+        }
+        n.returning = 'secure_pearls'
+        const reason = cooked < NETHER_FOOD_MIN ? `調理済みの食料が残り${cooked}食のため` : `エンダーパールを${gained}個回収したため`
+        return pending(`${reason}、パールを拠点のチェストへ運びます（合計${have}/${target}個）`)
+      }
     }
   }
   // Time the hunt's step did not run for long (the PC down, the Bot not connected) is not the stay's: live 2026-12-11

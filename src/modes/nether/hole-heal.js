@@ -45,7 +45,11 @@ async function heal (ctx, nether, feet, { now = Date.now(), hostiles = [], hit =
     return { phase: 'recovering', reason: '体力が少ないため、エンダーマンを待つ横穴の奥へ入ります。' }
   }
   const foe = (Array.isArray(hostiles) ? hostiles : []).some(a => a?.position && a.alive !== false && far(a.position, feet) <= FOE_M)
-  const shut = cells => cells.length > 0 && cells.every(c => !open(ctx.getBlock(c.x, c.y, c.z)))
+  const shut = cells => cells.length > 0 && cells.every(c => {
+    const b = ctx.getBlock(c.x, c.y, c.z)
+    return b?.known === true && !open(b) && b.boundingBox !== 'empty' && !/lava|fire/.test(b.name)
+  })
+  const covered = () => shut(sealCells(post)) || shut(innerCells(post))
   if ((foe || hit) && !shut(sealCells(post)) && !shut(innerCells(post))) {
     let laid = 0
     const lay = async cells => {
@@ -64,11 +68,11 @@ async function heal (ctx, nether, feet, { now = Date.now(), hostiles = [], hit =
     if (!await lay(sealCells(post))) await lay(innerCells(post))
     if (laid) {
       post.sealed = true
-      if (!post.sealSaid) { post.sealSaid = true; ctx.log?.(`プレイヤーモード: 体力が少ないため、エンダーマンを待つ横穴の奥（${text(end)}）に入り、入口をふさいで回復を待ちます`) }
+      if (covered() && !post.sealSaid) { post.sealSaid = true; ctx.log?.(`プレイヤーモード: 体力が少ないため、エンダーマンを待つ横穴の奥（${text(end)}）に入り、入口をふさいで回復を待ちます`) }
     }
   }
   if (meal?.ready === true) await food.eat()
-  return { phase: 'recovering', reason: '横穴の奥で入口をふさぎ、食事を取って体力の回復を待ちます。' }
+  return { phase: 'recovering', reason: covered() ? '入口をふさいだ横穴の奥で体力の回復を待ちます。' : '横穴の奥で入口を警戒しながら体力の回復を待ちます。' }
 }
 
 // The mouth laid shut by `heal` is opened again before the hunt looks out: → a pending text while a block is taken,
