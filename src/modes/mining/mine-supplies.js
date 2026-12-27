@@ -474,6 +474,15 @@ function createMineSupplies (ctx, actions, storage) {
     }
     if (have('torch') < needs.torch) {
       branch.refillTorches = true
+      // The same safe wall and receipt checks apply during a daytime
+      // refit. No material is fetched for this optional local batch.
+      if (!shaftOnly && !ctx.memory.recovery && !ctx.memory.lootRecovery && !ctx.shared?.mineCharcoal &&
+          have('torch') < 8 && ctx.minePorts && require('./mine-commissioning').refitDiamonds(ctx, request) &&
+          insideMine(ctx, branch)) {
+        const time = require('./mine-night').night(ctx)?.phase.dayTime ?? 0
+        const local = await require('./mine-light-refill').refill(ctx, branch, time)
+        if (local) return wait('MINE_LIGHT_REFILL', local.reason)
+      }
       return torches(needs.torch)
     }
     delete branch.refillTorches

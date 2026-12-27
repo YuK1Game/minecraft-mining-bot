@@ -12,17 +12,21 @@ const { digTool } = require('../dig-tool')
 
 const working = reason => ({ phase: 'working', reason })
 
-function charge (items, sticks) {
+function charge (items, sticks, pairCarried = false) {
   const logs = items.filter(i => /^minecraft:(?!stripped_).+_log$/.test(i.name) && i.count > 0)
     .sort((a, b) => b.count - a.count)
   const total = logs.reduce((s, i) => s + i.count, 0)
   const log = logs[0]
-  if (!log || total < 5 || sticks <= 2) return null
-  const plank = items.find(i => /^minecraft:(?!warped_|crimson_).+_planks$/.test(i.name) && i.count >= 3)
-  const amount = Math.min(4, sticks - 2, total - 4 - (plank ? 0 : 1), log.count)
+  const reserve = pairCarried ? 0 : 4
+  const handles = pairCarried && sticks <= 2
+  if (!log || total <= reserve || !handles && sticks <= 2) return null
+  const max = Math.min(4, sticks + (handles ? 4 : 0) - 2, total - reserve, log.count)
+  const planks = pairCarried ? Math.ceil(max / 1.5) + (handles ? 2 : 0) : 3
+  const plank = items.find(i => /^minecraft:(?!warped_|crimson_).+_planks$/.test(i.name) && i.count >= planks)
+  const amount = Math.min(max, total - reserve - (plank ? 0 : 1))
   if (amount < 1) return null
   const forFuel = logs.at(-1)
-  return { input: log.name, amount, fuel: plank?.name, make: forFuel.name.replace(/_log$/, '_planks') }
+  return { input: log.name, amount, fuel: plank?.name, make: forFuel.name.replace(/_log$/, '_planks'), ...(handles && { handles }) }
 }
 
 // Only one advertised recipe can be used at a time. If either could
@@ -121,7 +125,10 @@ async function refill (ctx, branch, dayTime) {
     return finish(result?.phase === 'completed' && held('furnace') > prior)
   }
   if (held('torch') >= 8) return null
-  const load = charge(bag.items, held('stick'))
+  // The four logs normally held back are a chest pair. Once the pair
+  // is actually in the bag a small batch can use those logs instead.
+  const pair = held('chest') >= 2 && require('./mine-commissioning').refitDiamonds(ctx, branch.request)
+  const load = charge(bag.items, held('stick')) ?? (pair && charge(bag.items, held('stick'), true))
   if (!load || dayTime >= 22000 || !digTool(bag.items, 'minecraft:stone') || held('coal') || held('charcoal')) return null
   if (!held('furnace') && !furnaceMaterial(ctx)) return null
   const table = createMineTable(ctx, actions)
@@ -131,6 +138,12 @@ async function refill (ctx, branch, dayTime) {
     await house.craft(load.make, 1, null, { fitMaterials: true })
     if (!live(ctx, before)) return null
     return held(load.make) > prior ? done('坑内のかまどに使う板材を作りました。') : fail('燃料用の板材を確認します。')
+  }
+  if (load.handles) {
+    const prior = held('stick')
+    await house.craft('minecraft:stick', 1, null, { fitMaterials: true })
+    if (!live(ctx, before)) return null
+    return held('stick') > prior ? done('坑内で松明とツルハシ用の棒を作りました。') : fail('棒の受け取りを確認します。')
   }
   if (!held('furnace')) {
     if (!held('crafting_table') && !table.near()) return null
