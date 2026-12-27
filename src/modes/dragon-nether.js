@@ -318,6 +318,20 @@ function entryGate (ctx, n) {
   return [n.homeGate, ...linked].sort((a, b) => distance(feet, a) - distance(feet, b))[0]
 }
 
+// This decision uses only received inventory and chest records. Even
+// when the bed is blocked it can be made without leaving the house.
+function switchToHunt (ctx, n) {
+  if (!n.barterGoal || !n.fortressReturn || !ctx.shared?.expeditionStarterOnly || n.returning ||
+      pearlProgress(ctx) >= n.barterGoal || goldAtHand(ctx) >= MIN_GOLD_BATCH) return null
+  const scout = require('./nether/warped-scout')
+  if (!huntOpen(n) && !scout.available(ctx, { ...n, barterExhausted: true })) return null
+  n.pearlGoal = n.barterGoal
+  delete n.barterGoal
+  n.barterExhausted = true
+  scout.prepare(ctx, n)
+  return pending('交易用の金が足りないため、歪んだ森でエンダーパールを集める準備に移ります。')
+}
+
 async function overworld (ctx, n) {
   // A fresh trip rechecks all positions. The verified structure remains.
   if (ctx.shared?.blazeGallery) delete ctx.shared.blazeGallery
@@ -369,6 +383,8 @@ async function overworld (ctx, n) {
     // a batch of forty-eight ingots stood days in front of a handful of pearls.
     const gold = goldAtHand(ctx)
     if (count(ctx, 'gold_ingot') < MIN_GOLD_BATCH && gold < MIN_GOLD_BATCH) {
+      const hunt = switchToHunt(ctx, n)
+      if (hunt) return hunt
       delete n.barterGoal
       n.barterExhausted = true
       ctx.shared.dragonGoldBoots = false
@@ -514,4 +530,4 @@ async function stepNether (ctx) {
   return hunt(ctx, n)
 }
 
-module.exports = { stepNether, portalProof, eyeBudget, landingStep, entryGate }
+module.exports = { stepNether, portalProof, eyeBudget, landingStep, entryGate, switchToHunt }

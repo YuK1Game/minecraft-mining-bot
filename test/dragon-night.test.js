@@ -282,6 +282,81 @@ const asleep = f => {
   say(f, 'text', { type: 'translation', needs_translation: true, message: '%chat.type.sleeping', parameters: ['HouchiChan'] })
 }
 
+function blockedWorkshop () {
+  const f = scene({ skips: false, answer: f => say(f, 'text', { type: 'translation', needs_translation: true, message: '%tile.bed.notSafe', parameters: [] }) })
+  const { ctx } = f, chest = require('../src/modes/house/house-spawn').chestOf(origin)
+  const table = require('../src/modes/house/house-blueprint').placements(origin).find(p => p.item === 'crafting_table').position
+  const n = { roundTrip: true, firstReturned: true, fortressReturn: true, barterGoal: 14, gate: { x: 8, y: 72, z: 16 },
+    homeGate: { x: 17, y: 64, z: 2 }, fortress: { x: -200, y: 62, z: 90 } }
+  ctx.memory = { stage: 'nether', early: {}, nether: n }
+  ctx.shared.expeditionStarterOnly = true
+  const old = ctx.getBlock, same = (p, x, y, z) => p.x === x && p.y === y && p.z === z
+  ctx.getBlock = (x, y, z) => same(chest, x, y, z) ? { name: 'minecraft:chest', known: true }
+    : same(table, x, y, z) ? { name: 'minecraft:crafting_table', known: true } : old(x, y, z)
+  ctx.getFeet = () => ({ x: chest.x + 0.5, y: chest.y, z: chest.z + 0.5 })
+  const items = [{ name: 'minecraft:blaze_powder', count: 14 }, { name: 'minecraft:cobblestone', count: 64 },
+    { name: 'minecraft:stick', count: 12 }], actions = []
+  ctx.runtime = { raw: () => ({ dimension: 'overworld', health: 20 }), host: () => ({ world: { biomeColumns: () => [] } }),
+    inventory: () => ({ known: true, items }), hostiles: () => [{ positionKnown: true, position: { x: 3, y: 71, z: 2 } }] }
+  ctx.supplies = { acquire: () => assert.fail('no field trips'), store: async (at, name, amount) => {
+    actions.push(['bank', name, amount]); items[0].count = 0; return { reason: 'stored' }
+  } }
+  ctx.minePorts = { house: { craft: async (name, count, at) => {
+    actions.push(['craft', name, count]); assert.deepEqual(at, table)
+    items.push({ name, count, durabilityRemaining: 131 }); return true
+  } } }
+  return Object.assign(f, { actions, n, items })
+}
+
+test('only after a server refusal, secure powder and make the tunnel picks without giving up the next bed attempt', async () => {
+  const f = blockedWorkshop()
+  await f.step()
+  assert.equal(f.used, 1)
+  assert.deepEqual(f.actions, [])
+  assert.match((await f.step()).reason, /歪んだ森/)
+  assert.equal(f.n.pearlGoal, 14)
+  assert.equal(f.n.warped, undefined)
+  await f.step()
+  assert.deepEqual(f.actions, [['bank', 'blaze_powder', 14]])
+  assert.match((await f.step()).reason, /ツルハシを1本/)
+  assert.deepEqual(f.actions[1], ['craft', 'minecraft:stone_pickaxe', 1])
+  f.tick(TRY_MS)
+  await f.step()
+  assert.equal(f.used, 2)
+  assert.equal(f.actions.length, 2)
+})
+
+test('a mob inside the home, unknown inventory or missing receipt prevents false workshop progress', async () => {
+  const f = blockedWorkshop()
+  await f.step()
+  f.ctx.runtime.hostiles = () => [{ positionKnown: true, position: f.ctx.getFeet() }]
+  assert.equal((await f.step()).phase, 'waiting')
+  f.ctx.runtime.hostiles = () => []
+  f.ctx.shared.inventoryUncertain = true
+  assert.equal((await f.step()).phase, 'waiting')
+  assert.equal(f.n.barterGoal, 14)
+  f.ctx.shared.inventoryUncertain = false
+  f.items[0].count = 0
+  f.ctx.minePorts.house.craft = async () => true
+  await f.step()
+  for (let i = 0; i < 3; i++) assert.doesNotMatch((await f.step()).reason, /持ち物で確認/)
+  assert.equal((await f.step()).phase, 'waiting')
+  assert.equal(f.actions.length, 0)
+})
+
+test('indoor preparation preserves a viable barter and never crafts digging tools for an unselected search', async () => {
+  const f = blockedWorkshop()
+  f.items.push({ name: 'minecraft:gold_ingot', count: 24 })
+  await f.step()
+  await f.step()
+  assert.equal(f.n.barterGoal, 14)
+  assert.equal(f.n.pearlGoal, undefined)
+  assert.equal(f.n.forestSearch, undefined)
+  assert.deepEqual(f.actions, [['bank', 'blaze_powder', 14]])
+  assert.equal((await f.step()).phase, 'waiting')
+  assert.equal(f.actions.length, 1)
+})
+
 test("a refusal (monsters near) ends the wait for the morning at once, and the log says the server's words", async () => {
   const f = scene({ skips: false, answer: f => say(f, 'text', { type: 'translation', needs_translation: true, message: '§f%tile.bed.notSafe', parameters: [] }) })
   const start = f.now()

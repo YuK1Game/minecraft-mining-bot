@@ -169,6 +169,10 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   }
   const returning = await require('./mining/mine-controller').beforeSurfaceSupply(ctx)
   if (returning) return waiting('夜のため、確認済みのはしごで採掘場の入口へ戻ります。' + (returning.result?.detail ?? ''))
+  if (state.mobAt != null && state.mobAt === state.triedAt && now() - state.triedAt < TRY_MS && dayTime >= SLEEP_AT) {
+    const indoors = await require('./house/night-expedition').nightExpedition(ctx, state, approach)
+    if (indoors) return indoors
+  }
   // Late, the whole of this walk is the walk home; the next look tries a lid again where the Bot then stands.
   if (now() < walkEnds || late) ctx.shared.travelNightHome = { until: late ? Infinity : walkEnds }
   let home = false
@@ -189,6 +193,8 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   }
   if (block?.known !== true || !/bed$/.test(block.name) || now() - (state.triedAt ?? -Infinity) < TRY_MS) return dawn('夜のため、本拠点の中で朝を待ちます。')
   state.triedAt = now()
+  delete state.mobAt
+  delete state.workMisses
   const use = ctx.operations.interactions
   // From beside the bed (house/house-spawn.js `standByBed`): arrived home means within 4 m of it, a click's reach, and the
   // server's own reach for sleeping is shorter (「ベッドが遠い（tile.bed.tooFar）」, live 2026-12-24 20:01:25 JST).
@@ -216,7 +222,10 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
   // shelter.
   try { await use.wakeBed(bed) } catch { /* Not in the bed. */ }
   let near = ''
-  if (answer.said.includes('tile.bed.notSafe')) { try { near = '・' + bedAnswer.describeBlockers(bedAnswer.blockers(ctx.runtime?.hostiles?.(), bed)) } catch { /* Only words. */ } }
+  if (answer.said.includes('tile.bed.notSafe')) {
+    state.mobAt = state.triedAt
+    try { near = '・' + bedAnswer.describeBlockers(bedAnswer.blockers(ctx.runtime?.hostiles?.(), bed)) } catch { /* Only words. */ }
+  }
   ctx.log?.(`プレイヤーモード: 本拠点のベッドを使いましたが、朝になりません（${bedAnswer.describe(answer)}${near}）。家の中で朝を待ちます`)
   return dawn('夜のため、本拠点の中で朝を待ちます。')
 }
