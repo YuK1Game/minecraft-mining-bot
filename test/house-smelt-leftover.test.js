@@ -136,6 +136,34 @@ for (const { title, fuel, input, output, amount, heat } of [
   assert.ok(t <= 1000)
 })
 
+test('a resumed furnace with an empty fuel slot waits for only the iron its remaining heat can finish', async () => {
+  const slots = [{ name: 'minecraft:raw_iron', count: 12 }, none(), none()]
+  const items = [], waits = []
+  let heat = 1295, partial = 106
+  const operations = {
+    interactions: { openFurnace: async () => {} },
+    crafting: { closeContainer () {} },
+    furnace: {
+      snapshot: () => ({ contentsKnown: true, slots: slots.map((row, slot) => ({ slot, known: true, ...row })),
+        progress: { burnTicksRemaining: heat, cookTicks: partial } }),
+      waitOutput: async (name, count) => {
+        waits.push(count)
+        heat = partial = 0
+        slots[0].count -= 7
+        slots[2] = { name, count: 7 }
+        if (count > 7) throw Error('fuel exhausted')
+      },
+      takeOutput: async ({ count, expectedName }) => { items.push({ slot: 0, name: expectedName, count }); slots[2] = none() }
+    }
+  }
+  const ports = createHousePorts({ operations, getInventory: () => ({ known: true, items }) })
+  assert.equal(await ports.smelt(at, 'minecraft:raw_iron', 16, null, 0, 'minecraft:iron_ingot'), 7)
+  assert.deepEqual(waits, [7])
+  assert.equal(slots[0].count, 5)
+  assert.equal(ports.smeltNeed()?.fuel, true)
+  assert.equal(ports.smeltNeed()?.input, 4)
+})
+
 const at = { x: 0, y: 0, z: 0 }
 const smelt = (ports, amount = 1) => ports.smelt(at, 'minecraft:beef', amount, 'minecraft:coal', 1, 'minecraft:cooked_beef')
 

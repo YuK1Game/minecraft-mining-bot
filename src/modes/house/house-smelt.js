@@ -133,6 +133,7 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
       if (!burning() && !fuel) return
       if (insert > 0 && !other && ready()) await furnace.putInput(carried.slot, insert)
       if (!ready()) return
+      let refuelled = false
       if (!request.heatOnly && request.fuel) {
         // The last plank can still occupy the slot when the input transfer
         // arrives. The first heat property can arrive later, even when
@@ -150,14 +151,26 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
         }
         const supply = stack(request.fuel)
         const fuelCount = fuelShortfall(snapshot(), request.fuel, Math.min(request.fuelCount, supply?.count ?? 0, limit(request.fuel)))
-        if (supply && fuelCount > 0) await furnace.putFuel(supply.slot, fuelCount)
+        if (supply && fuelCount > 0) {
+          await furnace.putFuel(supply.slot, fuelCount)
+          refuelled = true
+        }
       }
       if (!ready()) return
       if (other) {
         await until(() => !ready() || !(held(0)?.count > 0), Math.min(180000, other.count * 11000 + 5000))
         if (ready()) refused(new Error(held(0)?.count > 0 ? `かまどに残っている ${other.name} の調理が終わりません` : `かまどに残っていた ${other.name} を先に焼きました`))
       } else {
-        const expected = Math.min(left, already + insert, request.waitBatch ?? Infinity)
+        let expected = Math.min(left, already + insert, request.waitBatch ?? Infinity)
+        // The previous charge may finish only part of a resumed load.
+        // The heat limits the wait, never the evidence for a result.
+        const { burnTicksRemaining: heat, cookTicks: ticks } = snapshot()?.progress ?? {}
+        if (!refuelled && held(1)?.known === true && held(1).count === 0 &&
+            Number.isInteger(heat) && heat > 0) {
+          const partial = Number.isInteger(ticks) && ticks >= 0 && ticks < 200 ? ticks : 0
+          const available = Math.floor((heat + partial) / 200)
+          expected = Math.min(expected, Math.max(1, available))
+        }
         try { await furnace.waitOutput(output, expected, { timeoutMs: Math.min(180000, expected * 11000 + 5000) }) } catch (error) { if (!disposed()) refused(error) }
       }
       await take()

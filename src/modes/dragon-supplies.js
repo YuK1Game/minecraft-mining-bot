@@ -688,6 +688,9 @@ function createDragonSupplies (ctx) {
       if (furnace && !cancelled()) {
         house.reset()
         const options = fieldIron ? { recoverColdIron: true, waitBatch: fuel ? 8 : 1 } : {}
+        if (name === 'iron_ingot' || name === 'gold_ingot') {
+          ctx.activity?.(`かまどで${name === 'iron_ingot' ? '鉄' : '金'}を精錬しています（手持ち${held(name)}/${target}個）。`)
+        }
         const made = await house.smelt(furnace, input ?? full(material), batch, fuel, /coal$/.test(fuel ?? '') ? Math.ceil(batch / 8) : batch, full(name), options)
         if (fieldIron && !cancelled() && house.smeltNeed()?.reservedIron > 0) {
           refitting.ironOven = { x: furnace.x, y: furnace.y, z: furnace.z, count: house.smeltNeed().reservedIron }
