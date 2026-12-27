@@ -27,6 +27,37 @@ function createMineSupplies (ctx, actions, storage) {
     : name === 'cobblestone_slab' ? slabHeld(actions.inventory()) ?? 0 : held(actions.inventory(), name) ?? 0
   const item = test => actions.inventory()?.items.find(i => i.count > 0 && test(bare(i.name)))
   const enoughLight = () => have('torch') >= 4 || (have('torch') >= 2 && have('stick') >= 4)
+  async function localCoal (branch, id) {
+    if (!ctx.shared?.expeditionStarterOnly || !storage?.withdraw || have('torch') > 3 || have('stick') < 1 ||
+        have('coal') || have('charcoal') || ctx.shared.mineCharcoal || !branch.lobbyReady?.[id] ||
+        branch.pendingAction || branch.segmentTask || branch.vein || !insideMine(ctx, branch)) return null
+    const y = branch.plan.layers.find(l => l.id === id)?.y
+    if (!(Math.abs(ctx.getFeet()?.y - y) < 2)) return null
+    const stock = require('./mine-fetch').storedLayer(ctx, branch, 'coal', layer => layer === id)
+    if (!stock) return null
+    const stamp = [branch.plan.id, id, stock.stored, require('./mine-deposits').depositRevision(branch.storage, id)].join('/')
+    const trial = { stage: 'mine-stock', target: stamp, code: 'MINE_TORCH_COAL_UNREACHABLE' }
+    if (ctx.shared.mineCoalMiss === stamp || ctx.goal?.spent?.(trial)) return null
+    const missed = out => {
+      if (['MINE_ROUTE_UNKNOWN', 'MINE_ROUTE_BLOCKED', 'MINE_WALK_REFUSED', 'MINE_CHEST_ACCESS_UNCONFIRMED', 'MINE_STORAGE_ACCESS_UNKNOWN'].includes(out?.code)) {
+        ctx.goal?.fail?.(trial, { paceMs: 5000 })
+      }
+      return out
+    }
+    const reached = await require('./mine-stock').reachStorage(ctx, branch, id)
+    if (stopped()) return interrupted('MINE_INTERRUPTED')
+    if (!confirmed(reached)) return missed(reached)
+    const out = await storage.withdraw(branch.plan, { layer: id, resource: 'coal', targetHeld: Math.min(8, stock.stored) })
+    if (stopped()) return interrupted('MINE_INTERRUPTED')
+    if (!confirmed(out)) return missed(out)
+    if (have('coal') > 0) {
+      delete ctx.shared.mineCoalMiss
+      ctx.log?.(`採掘場: Y${y}の収納室から松明用の石炭を${have('coal')}個受け取りました。`)
+      return wait('MINE_COAL_RECEIVED')
+    }
+    ctx.shared.mineCoalMiss = stamp
+    return null
+  }
   const openStand = createOpenStand({ getBlock: (x, y, z) => actions.block({ x, y, z }), getFeet: ctx.getFeet, walk: to => actions.walk(to) })
   const mineTable = createMineTable(ctx, actions)
   async function acquire (name, amount) {
@@ -326,6 +357,10 @@ function createMineSupplies (ctx, actions, storage) {
       refillCobblestone: branch.refillCobblestone === true, refillTorches: branch.refillTorches === true, built: builtWork(branch)
     })
     if (!needs) return wait('MINE_SUPPLY_LAYER_INVALID')
+    if (!shaftOnly) {
+      const fuel = await localCoal(branch, id)
+      if (fuel) return fuel
+    }
     // A new landing along a completed shaft will need the first chest
     // pair as soon as it opens. Check the home stock on this visit only.
     // No extra craft or trip is required for shaft work.

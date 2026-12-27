@@ -140,6 +140,41 @@ test('a refit order follows an observed branch through mining, inventory increas
   assert.ok(w.feet().y >= w.plan.shaft.topY)
 })
 
+test('a refit with no reachable iron in view can fuel the next cuts from a short received coal approach', async t => {
+  const w = createMineWorld(t)
+  const { ctx } = w, { plan } = fixture('south'), id = 'upper'
+  const original = mineSteps(plan, { layer: id })
+  const cursor = original.findIndex(s => s.kind === 'branch') + 1
+  const target = original.find((s, i) => i > cursor && s.kind === 'branch' && s.offset === 0)
+  const earlier = original[cursor - 1]
+  plan.layers[0].oreRoute = { start: 0, resource: 'raw_iron', ends: {} }
+  const progress = { ...createMineState(plan, { layer: id }), cursor, confirmedSteps: cursor, status: 'building',
+    receipts: [{ cursor: cursor - 1, stepId: earlier.id, serverConfirmed: true }] }
+  const request = { requester: 'nether', resource: 'raw_iron', targetHeld: 20, layer: id }
+  const branch = { plan, progress: { [id]: progress }, request, lobbyReady: { [id]: true }, shaft: { landings: { [id]: true } } }
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'nether'
+  ctx.memory.nether = { roundTrip: true }
+  ctx.memory.early.mine.branch = branch
+  ctx.getFeet = () => plan.shaft.landings.find(l => l.layer === id).stand
+  ctx.saveMine = async () => true
+  const torch = { name: 'minecraft:torch', count: 8 }
+  ctx.runtime.inventory = () => ({ known: true, items: [torch, { name: 'minecraft:stick', count: 6 }] })
+  w.put(stepCells(plan, target).clear[0], 'coal_ore')
+  assert.equal(await saveOreOrder(ctx, branch, id, 'raw_iron'), null)
+  torch.count = 4
+  const saved = await saveOreOrder(ctx, branch, id, 'raw_iron')
+  assert.equal(saved?.code, 'MINE_ORE_ORDER_SAVED')
+  assert.match(saved.detail, /石炭/)
+  assert.equal(branch.request, request)
+  const ordered = mineSteps(branch.plan, { layer: id })
+  assert.deepEqual(ordered.slice(0, cursor), original.slice(0, cursor))
+  assert.equal(ordered[cursor].id, target.id)
+  assert.equal(branch.plan.layers[0].oreRoute.followUps.at(-1).resource, 'coal')
+  assert.equal(resumeMineState(branch.progress[id], { plan: branch.plan, scope: plan.scope }).cursor, cursor)
+  assert.equal(w.digs.length, 0)
+})
+
 test('after a completed refit cut a fresh seam can precede an untouched distant branch, also on a well used floor', async t => {
   const w = createMineWorld(t)
   const { ctx } = w, { plan } = fixture('south')

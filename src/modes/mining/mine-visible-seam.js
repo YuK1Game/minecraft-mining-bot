@@ -43,7 +43,7 @@ function canOpen (ctx, branch, steps, start, end) {
   return true
 }
 
-async function followVisibleSeam (ctx, branch, level, steps, progress, resource = 'diamond') {
+async function followVisibleSeam (ctx, branch, level, steps, progress, resource = 'diamond', lights = 0) {
   const { plan, request } = branch, id = level.id
   const gold = resource === 'raw_gold', metal = gold || resource === 'raw_iron'
   const label = gold ? '金' : metal ? '鉄' : 'ダイヤ'
@@ -68,7 +68,7 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
   const before = scope(ctx)
   const segments = new Map(plan.segments.filter(s => s.layer === id && s.kind === 'branch' && s.width === 1).map(s => [s.id, s]))
   const closed = new Set(plan.closed ?? []), lengths = new Map()
-  let main = 0, best = null
+  let main = 0, best = null, fuel = null
   for (let i = start; i < steps.length; i++) {
     if ((i - start) % 24 === 0) {
       await new Promise(resolve => setImmediate(resolve))
@@ -88,11 +88,24 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
       const hits = visibleOres(ctx, branch, level, segment, step, ore)
       const score = hits / (main + length)
       if (score > (best?.score ?? 0) && canOpen(ctx, branch, steps, start, i)) best = { step, score }
+      // The iron order already takes coal as a side ore. When no iron
+      // route is visible, move a short, lit coal approach to the front.
+      if (lights && !best && main + length <= Math.min(10, 2 * lights) && i > progress.cursor) {
+        const coal = visibleOres(ctx, branch, level, segment, step, /^minecraft:(?:deepslate_)?coal_ore$/)
+        if (coal / (main + length) > (fuel?.score ?? 0) && canOpen(ctx, branch, steps, start, i)) {
+          const cost = steps.slice(progress.cursor, i + 1)
+            .filter(s => s.kind === 'main' || s.segmentId === segment.id || s === current && !fresh)
+            .reduce((sum, s) => sum + stepCells(plan, s).torch.length, 0)
+          if (cost < lights) fuel = { step, score: coal / (main + length) }
+        }
+      }
     }
   }
+  const forFuel = !best && !!fuel
+  best ??= fuel
   if (!best || branch.intent || branch.vein || branch.pendingAction || branch.segmentTask || branch.retiring) return null
   const { step } = best
-  const follow = { start, ends: { [step.segmentId]: step.offset }, ...(gold && { resource }) }
+  const follow = { start, ends: { [step.segmentId]: step.offset }, ...(forFuel ? { resource: 'coal' } : gold && { resource }) }
   const oreRoute = { ...route, followUps: [...(route.followUps ?? []), follow] }
   const next = { ...plan, revision: (plan.revision ?? 1) + 1,
     layers: plan.layers.map(l => l.id === id ? { ...l, ...(!metal && { lastDiamondStep: step.id }), oreRoute } : l) }
@@ -110,7 +123,7 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
     return blocked('MINE_CHECKPOINT', `受信した${label}鉱石までの採掘順を保存します。`, 'owner_released')
   }
   const distance = ordered.findIndex(s => s.id === step.id) - progress.cursor + 1
-  const detail = `Y${level.y}で新たに確認した${label}鉱石へ、残り${distance}区間の通路を優先します。`
+  const detail = `Y${level.y}で新たに確認した${forFuel ? '松明用の石炭' : label}鉱石へ、残り${distance}区間の通路を優先します。`
   ctx.log?.('採掘場: ' + detail)
   return results.partial(metal ? 'MINE_ORE_ORDER_SAVED' : 'MINE_DIAMOND_APPROACH_SAVED', { detail })
 }
@@ -126,7 +139,12 @@ async function metalApproach (ctx, branch, id, resource = 'raw_iron') {
       ctx.memory?.early?.mine?.branch !== branch || plan.schedule?.[id] !== 'progressive_v1') return null
   const level = plan.layers.find(l => l.id === id), feet = ctx.getFeet?.()
   if (!level || !feet || Math.abs(feet.y - level.y) > 2 || !require('./mine-layers').supportsResource(level, resource)) return null
-  const key = JSON.stringify([scope(ctx), plan.id, plan.revision, id, resource])
+  const { inventory, count } = require('./mine-common')
+  const lamps = resource === 'raw_iron' && request.requester === 'nether' && ctx.memory.stage === 'nether' &&
+    ctx.memory.nether?.roundTrip && ctx.shared.expeditionStarterOnly && inventory(ctx) && count(ctx, 'stick') >= 4 &&
+    !count(ctx, 'coal') && !count(ctx, 'charcoal') ? count(ctx, 'torch') : 0
+  const lights = lamps >= 2 && lamps <= 6 ? lamps : 0
+  const key = JSON.stringify([scope(ctx), plan.id, plan.revision, id, resource, lights])
   const last = ctx.shared.mineIronLook
   if (last?.key === key && progress.confirmedSteps - last.confirmed < 4) return null
   const steps = mineSteps(plan, { layer: id })
@@ -134,7 +152,7 @@ async function metalApproach (ctx, branch, id, resource = 'raw_iron') {
       !require('./mine-between').throughSeam(level, steps, progress.cursor)) return null
   const ends = level.oreRoute?.followUps?.at(-1)?.ends ?? level.oreRoute?.ends
   if (ends && steps.findLastIndex(step => step.offset === ends[step.segmentId]) >= progress.cursor) return null
-  const out = await followVisibleSeam(ctx, branch, level, steps, progress, resource)
+  const out = await followVisibleSeam(ctx, branch, level, steps, progress, resource, lights)
   if (!out) ctx.shared.mineIronLook = { key, confirmed: progress.confirmedSteps }
   return out
 }

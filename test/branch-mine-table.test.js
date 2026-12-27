@@ -96,6 +96,33 @@ test('a pick made at night keeps the ore trip working while the table pickup is 
   assert.equal(w.climbs.length, climbs)
 })
 
+test('a low torch supply during the iron refit takes the coal from the same landing before burning the last log', async t => {
+  const { w, count, set } = await inMain(t)
+  w.ctx.shared.worldClocks = { overworld: { ...NIGHT.overworld, time: 3 * 24000 + 7400 } }
+  w.ctx.shared.expeditionStarterOnly = true
+  w.ctx.memory.stage = 'nether'
+  set('torch', 3)
+  set('coal', 0)
+  set('charcoal', 0)
+  set('stick', 9)
+  set('oak_log', 1)
+  const pair = w.plan.storage.find(r => r.layer === 'upper').pairs.find(p => p.id === 'upper:cargo-0')
+  const room = w.boxes.get(pair.id)
+  room[0] = { slot: 0, name: 'minecraft:coal', count: 1, known: true }
+  const p = pair.positions[0]
+  w.ctx.shared.playerChestMemory.seen.set([p.x, p.y, p.z].join(), structuredClone(room))
+  const request = { resource: 'raw_iron', targetHeld: 20, requester: 'nether', layer: 'upper' }
+  w.branch.request = request
+  const climbs = w.climbs.length
+  const ensure = () => w.ctx.minePorts.ensureSupplies(w.plan, { layer: 'upper', request })
+  for (let i = 0; i < 3 && !count('coal'); i++) await ensure()
+  assert.equal(count('coal'), 1)
+  assert.equal(count('torch'), 3)
+  assert.equal(count('oak_log'), 1)
+  assert.equal(w.climbs.length, climbs)
+  assert.equal(w.branch.request, request)
+})
+
 test('a daytime iron refit keeps seven lights and its workshop wood underground until a refill is needed', async t => {
   const { w, count, set } = await inMain(t)
   w.ctx.shared.worldClocks = { overworld: { ...NIGHT.overworld, time: 3 * 24000 + 9200 } }
