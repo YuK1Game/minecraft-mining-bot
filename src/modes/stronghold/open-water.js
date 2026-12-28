@@ -27,9 +27,9 @@ const delay = (ctx, ms) => ctx.sleep ? ctx.sleep(ms) : new Promise(resolve => se
 
 function eligible (ctx, goal, scope, to) {
   const s = ctx.memory?.stronghold
-  if (!s?.departed || !s.kitReady || !s.triangulated || s.surface || s.portal || !goal || !to ||
+  if (!s?.kitReady || !require('./stronghold-seed').travelGoal(s, goal) || !to ||
       !scope || !ctx.shared?.dragonSurfaceTrip || ctx.cancelled() || ctx.runtime.combatOwns?.() ||
-      s.destination?.x !== goal.x || s.destination?.z !== goal.z || ctx.operations.quarry.travelStatus().busy ||
+      ctx.operations.quarry.travelStatus().busy ||
       !ctx.operations.movement?.preview || !ctx.operations.movement.start || !ctx.runtime.motion ||
       observedScope(ctx.runtime.mineState?.()) !== scope) return false
   const raw = ctx.runtime.raw(), at = ctx.getFeet(), enemies = ctx.runtime.hostiles?.()

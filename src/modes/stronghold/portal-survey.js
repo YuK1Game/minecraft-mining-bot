@@ -35,11 +35,11 @@ function inspect (read, section) {
   return null
 }
 
-async function survey (ctx, fix) {
+async function survey (ctx, fix, range = 24) {
   if (!fix || !ctx.shared || typeof ctx.runtime.mineState !== 'function' ||
       typeof ctx.runtime.mineObserve !== 'function' || ctx.cancelled()) return null
   const origin = ctx.getFeet()
-  if (!origin || !(flat(origin, fix) <= 24)) return null
+  if (!origin || !(flat(origin, fix) <= range)) return null
   const scope = observedScope(ctx.runtime.mineState())
   if (!scope || ctx.runtime.raw()?.dimension !== 'overworld') return null
   const current = () => !ctx.cancelled() && scope === observedScope(ctx.runtime.mineState())

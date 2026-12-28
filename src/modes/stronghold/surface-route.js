@@ -40,8 +40,7 @@ function surfaceRoute (ctx, goal) {
   const via = state.points[0]
   const target = via ?? goal
   const s = ctx.memory?.stronghold
-  const surveyed = !via && s?.departed && s.triangulated && !s.surface && !s.portal &&
-    goal.x === s.destination?.x && goal.z === s.destination?.z && !!ctx.hands?.bridge
+  const surveyed = !via && !!ctx.hands?.bridge && require('./stronghold-seed').travelGoal(s, goal)
   // Check for an actual crossing only after the walk has ceased to
   // make headway. The working pose can stop a search, not place a block.
   const clock = ctx.now ?? Date.now

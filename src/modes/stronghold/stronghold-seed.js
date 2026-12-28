@@ -69,7 +69,17 @@ function seedLeg (s, feet, seed, { eyes = Infinity, now = Date.now() } = {}) {
   if (s.seedDone) return null
   if (left <= REACHED_M) { s.seedDone = 'reached'; return null }
   const moved = !s.seedFeet || Math.hypot(feet.x - s.seedFeet.x, feet.z - s.seedFeet.z) >= MOVED_M
-  if (s.seedLeft != null && left > s.seedLeft - GAIN_M) { if (moved) s.seedMisses = (s.seedMisses ?? 0) + 1; s.seedStill = moved ? 0 : (s.seedStill ?? 0) + 1 } else { s.seedMisses = 0; s.seedStill = 0 }
+  // One verified swim step is shorter than the normal overland leg.
+  // Accumulate net distance so circling in place still consumes attempts.
+  if (s.seedLeft == null || left <= (s.seedProgressLeft ?? s.seedLeft) - GAIN_M) {
+    s.seedProgressLeft = left
+    s.seedMisses = 0
+    s.seedStill = 0
+  } else {
+    s.seedProgressLeft ??= s.seedLeft
+    if (moved) s.seedMisses = (s.seedMisses ?? 0) + 1
+    s.seedStill = moved ? 0 : (s.seedStill ?? 0) + 1
+  }
   s.seedLeft = left
   s.seedFeet = { x: feet.x, z: feet.z }
   if (s.seedMisses >= TRIES || s.seedStill >= STILL_TRIES) { s.seedDone = 'given-up'; s.seedGaveUpAt = now; return null }
@@ -85,4 +95,13 @@ function holdEye (s, eyes) {
   return s?.seedDone === 'given-up' && holding(s, s.seedGuess, eyes)
 }
 
-module.exports = { predictedStrongholds, gridStronghold, seedLeg, agrees, holdEye, KEEP_EYES, RETRY_MS, REACHED_M, TRIES, STILL_TRIES }
+// Navigation may use a live seed prediction. Only observed frames can
+// advance portal work, and a conflicting eye still overrides the seed.
+function travelGoal (s, goal) {
+  if (!s?.departed || s.surface || s.portal || !Number.isFinite(goal?.x) || !Number.isFinite(goal?.z)) return false
+  if (s.triangulated) return s.destination?.x === goal.x && s.destination?.z === goal.z
+  return !!s.kitReady && !s.seedDone && s.seedGuess?.x === goal.x && s.seedGuess?.z === goal.z &&
+    (!s.rays?.length || agrees(s.rays.at(-1), s.seedGuess))
+}
+
+module.exports = { predictedStrongholds, gridStronghold, seedLeg, agrees, holdEye, travelGoal, KEEP_EYES, RETRY_MS, REACHED_M, TRIES, STILL_TRIES }

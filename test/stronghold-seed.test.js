@@ -34,6 +34,11 @@ test('walks that bring the Bot no nearer give the guess up', () => {
 })
 
 // Live 2026-12-12 02:11-02:17 JST: six plans on a snow stall, no step made, gave the guess up for the eyes.
+test('short swim legs that cumulatively gain ground keep the seed route', () => {
+  const s = { seedGuess: { x: 1000, z: 0 }, departed: true, kitReady: true }
+  for (let n = 0; n < 20; n++) assert.ok(seedLeg(s, { x: 7*n, z: 0 }, 12345))
+})
+
 test('a Bot that did not move is not a miss of the guess until a long stall', () => {
   const s = {}
   for (let i = 0; i < STILL_TRIES; i++) assert.ok(seedLeg(s, base, 12345), String(i))

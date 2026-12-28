@@ -12,8 +12,7 @@ const journeys = new WeakMap()
 // heading only during this one scoped surface trip, never during rescue.
 async function withHeading (ctx, goal, run) {
   const s = ctx.memory?.stronghold
-  if (!s?.departed || !s.triangulated || s.surface || s.portal || ctx.shared?.dragonSurfaceTrip !== true ||
-      goal.x !== s.destination?.x || goal.z !== s.destination?.z) return run()
+  if (ctx.shared?.dragonSurfaceTrip !== true || !require('./stronghold-seed').travelGoal(s, goal)) return run()
   const scope = observedScope(ctx.runtime.mineState?.())
   if (!scope) return run()
   const trip = { ctx, scope, goal }

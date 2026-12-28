@@ -60,6 +60,45 @@ function scene () {
   return { ctx, raw, moves, logs, edits, block, scope: observedScope(raw), set: at => { feet = at } }
 }
 
+test('a seed candidate leads to a scan before throwing, and only a complete received ring confirms the portal', async () => {
+  const f = scene(), s = f.ctx.memory.stronghold
+  delete s.triangulated
+  delete s.destination
+  s.seedGuess = { x: 40, z: 0 }
+  const center = { x: 40, y: 16, z: 8 }
+  f.ctx.runtime.mineObserve = async () => {}
+  const ring = require('../src/modes/dragon-stronghold-navigation').frames(center)
+  for (const p of ring) f.edits.set(id(p.x,p.y,p.z), f.block('end_portal_frame'))
+  const dragon = createDragonStronghold(f.ctx)
+  for (let i = 0; i < 5 && !s.portal; i++) await dragon.step(f.ctx.memory)
+  assert.deepEqual(s.portal, center)
+  assert.equal(s.rays, undefined)
+  assert.equal(s.triangulated, undefined)
+  assert.equal(s.prepared, undefined)
+})
+
+test('a seed-directed journey can cross known surface water without pretending an eye was thrown', async () => {
+  const f = scene()
+  const s = f.ctx.memory.stronghold
+  delete s.triangulated
+  delete s.destination
+  s.seedGuess = goal
+  const messages = []
+  f.ctx.activity = message => messages.push(message)
+  f.ctx.hands.walk = async p => { f.set(p); return true }
+  const dragon = createDragonStronghold(f.ctx)
+  await dragon.step(f.ctx.memory)
+  assert.equal(f.moves.length, 1)
+  assert.ok(messages.some(line => line.includes('シード')))
+  assert.ok(f.ctx.getFeet().x > 6)
+  assert.equal(s.rays, undefined)
+  assert.equal(s.triangulated, undefined)
+  assert.equal(s.portal, undefined)
+  assert.equal(s.destination, undefined)
+  s.seedDone = 'given-up'
+  assert.equal(await swimStep(f.ctx, goal, f.scope), false)
+})
+
 test('a stalled island trip takes a physics-checked step from ice onto known surface water and continues beyond the starting bank', async () => {
   const f = scene()
   f.set({ x: -2.5, y: 63, z: 0.5 })

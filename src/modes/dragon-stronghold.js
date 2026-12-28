@@ -48,6 +48,7 @@ function createDragonStronghold (ctx) {
   // Do not report progress or call it again on every tick. Ask the normal,
   // safety-gated standstill handler once; a refusal keeps the trip spent.
   async function surfaceTrip (goal, reason) {
+    ctx.activity?.(reason)
     const route = surfaceRoute(ctx, goal)
     if (await route?.swim()) return working('要塞方向の水面で前進を確認しました。次の岸を探します。')
     const p = route?.target ?? goal
@@ -55,7 +56,15 @@ function createDragonStronghold (ctx) {
     ctx.shared.strongholdLastSurfaceTrip = [at?.x, at?.z, p?.x, p?.z].every(Number.isFinite)
       ? [at.x, at.z, Math.round(p.x), Math.round(p.z)].map(n => Math.floor(n / 16)).join(',')
       : null
-    const out = await require('./stronghold/swim-shore').withHeading(ctx, p, () => trip(p, route?.until))
+    let shown = reason
+    const check = () => {
+      const status = operations.quarry.travelStatus()
+      const waiting = ['night', 'rest', 'morning', 'clock_wait'].includes(status?.phase)
+      const message = waiting && status.message ? status.message : reason
+      if (shown !== message) { ctx.activity?.(message); shown = message }
+      return !waiting && route?.until?.() === true
+    }
+    const out = await require('./stronghold/swim-shore').withHeading(ctx, p, () => trip(p, ctx.activity ? check : route?.until))
     if (await route?.note(out)) return working('水辺を越えて前進した位置を確認しました。要塞への経路を調べ直します。')
     if (cancelled()) return waiting('要塞への移動を中断しました。')
     if (out?.ended !== 'spent') {
@@ -415,22 +424,30 @@ function createDragonStronghold (ctx) {
     const meal = await require('./stronghold/provisions').provisions(ctx, s, inv)
     if (meal) return working(meal.reason, meal.result)
     if (cancelled()) return waiting('要塞の探索を中断しました。')
-    if (!s.portal && (s.surface || s.triangulated && s.destination)) {
-      const observed = await survey(ctx, s.surface ?? s.destination)
+    const seedPlan = require('./stronghold/stronghold-seed')
+    const here = getFeet()
+    const seedFix = here && !s.triangulated && seedPlan.travelGoal(s, s.seedGuess) && flat(here, s.seedGuess) <= seedPlan.REACHED_M
+    if (!s.portal && (s.surface || s.triangulated && s.destination || seedFix)) {
+      const observed = seedFix ? await survey(ctx, s.seedGuess, seedPlan.REACHED_M) : await survey(ctx, s.surface ?? s.destination)
       if (cancelled()) return waiting('要塞周辺の観測を中断しました。')
       if (observed?.portal) {
         s.portal = observed.portal
         const { x, y, z } = s.portal
         return working(`地下の12個のポータル枠を受信しました。中心は (${x}, ${y}, ${z}) です。`)
       }
-      if (observed?.pending) return working('アイの示す地点の地下で、ポータル枠の配置を確認しています。')
+      if (observed?.pending) return working(seedFix ? 'シード値から推定した候補の地下でポータル枠を探しています。' : 'アイの示す地点の地下で、ポータル枠の配置を確認しています。')
     }
     if (!s.portal && !s.surface) {
       if (count(EYE) < EYES_TO_THROW) {
         const made = await makeEyes(record, EYES_TO_THROW + 2, signal)
         if (made) return made
       }
-      if (ctx.climbUp && underCover(getBlock, ctx.where())) { await ctx.climbUp(cancelled); return working('投げたアイと進行方向を確認できる地上へ出ます。') }
+      if (ctx.climbUp && underCover(getBlock, ctx.where())) {
+        const reason = '要塞の探索を続けるため、地上へ出ます。'
+        ctx.activity?.(reason)
+        await ctx.climbUp(cancelled)
+        return working(reason)
+      }
       // A thrown eye that agrees with the seed's stronghold sends the walk there, not on to the next 96 m eye leg.
       let seed = null
       try { seed = runtime.host?.()?.meta?.startGame?.seed ?? null } catch { seed = null }
@@ -443,9 +460,8 @@ function createDragonStronghold (ctx) {
       }
       if (s.destination && flat(getFeet(), s.destination) > 20) return surfaceTrip(s.destination, 'アイの示した方向へ移動します。')
       // Before the first eye, the walk goes to the stronghold the seed predicts (stronghold/stronghold-seed.js).
-      const seedPlan = require('./stronghold/stronghold-seed')
       const guess = seedPlan.seedLeg(s, getFeet(), seed, { eyes: count(EYE), now: (ctx.now ?? Date.now)() })
-      if (guess) return surfaceTrip(guess, `シード値から計算した要塞（${guess.x}, ${guess.z}）の近くまで地上を移動します。`)
+      if (guess) return surfaceTrip(guess, `シード値から推定した要塞候補（${guess.x}, ${guess.z}）へ移動しています。`)
       if (seedPlan.holdEye(s, count(EYE))) return waiting(`アイが ${count(EYE)} 個のため投げずに残し、少し休んでからシード値の要塞へ向かい直します。`)
       return throwEye(s)
     }
