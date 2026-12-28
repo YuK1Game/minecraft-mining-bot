@@ -9,6 +9,23 @@ const { launch, enterWater, swimStep } = require('../src/modes/stronghold/open-w
 
 const goal = { x: 605, z: 300 }
 const id = (x, y, z) => [x, y, z].join(',')
+
+test('a stalled seed route uses a reachable supported beach without assuming loose sand is safe', async () => {
+  for (const issue of ['dry', 'missing', 'protected', 'drop']) {
+    const f = scene()
+    const s = f.ctx.memory.stronghold
+    delete s.triangulated
+    delete s.destination
+    s.seedGuess = goal
+    const get = f.ctx.getBlock
+    f.ctx.getBlock = (x,y,z) => x <= 0 && y === 62
+      ? { ...f.block('sand'), protected: issue === 'protected' }
+      : x <= 0 && y === 61 ? issue === 'missing' ? { known: false } : f.block(issue === 'drop' ? 'air' : 'stone') : get(x,y,z)
+    const entered = await enterWater(f.ctx, goal, f.scope)
+    assert.equal(entered, issue === 'dry', issue + ' ' + f.logs.join(' '))
+    assert.equal(f.moves.length, issue === 'dry' ? 1 : 0)
+  }
+})
 function scene () {
   let feet = { x: 0.5, y: 63, z: 0.5 }, ticks = 0
   const edits = new Map(), moves = [], logs = []

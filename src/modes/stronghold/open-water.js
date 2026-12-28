@@ -11,6 +11,7 @@ const { receipt } = require('./stand-receipt')
 const { createBuildWalk } = require('../player-build-walk')
 
 const ICE = /^minecraft:(?:ice|packed_ice|blue_ice)$/
+const BANK = /^minecraft:(?:sand|red_sand|grass_block|dirt|stone|sandstone|cobblestone)$/
 const LEG = 7
 const notices = new WeakMap()
 const blockedEntries = new WeakMap()
@@ -73,12 +74,15 @@ function launch (ctx, goal) {
   const directions = dir.filter(([dx, dz]) => (goal.x - feet.x) * dx + (goal.z - feet.z) * dz >= 0.35 * left)
   const blocked = blockedEntries.get(ctx.shared)
   let best = null
-  function offer (start) {
+  function offer (start, reachable = false) {
     const at = center(start), cost = distance(at, feet)
     if (cost > 16) return
     const base = get(start.x, start.y - 1, start.z)
-    if (base?.known !== true || !ICE.test(base.name) || base.boundingBox !== 'block' || base.extra?.length ||
+    if (base?.known !== true || base.boundingBox !== 'block' || base.extra?.length ||
         base.protected || base.protectionSource) return
+    // A dry beach needs a proven walk and a supported floor. Only the
+    // existing ice route may search detached shelves or clear a wall.
+    if (!ICE.test(base.name) && !(reachable && BANK.test(base.name) && shoreStand(get, at))) return
     const key = [start.x, start.y, start.z].join(',')
     if (blocked?.get(key) > (ctx.now ?? Date.now)()) return
     const cut = !shoreStand(get, at)
@@ -97,7 +101,7 @@ function launch (ctx, goal) {
       if (line(get, first, target, start.y - 1, cut ? null : start)) best = { start, target, score, cut, key }
     }
   }
-  for (const p of ctx.cells?.()?.values() ?? []) offer(p)
+  for (const p of ctx.cells?.()?.values() ?? []) offer(p, true)
   if (best) return best
   for (let x = here.x - 12; x <= here.x + 12; x++) for (let z = here.z - 12; z <= here.z + 12; z++) {
     for (let y = here.y - 8; y <= here.y + 2; y++) offer({ x, y, z })
@@ -217,7 +221,7 @@ async function enterWater (ctx, goal, scope, { beside = false } = {}) {
   const confirmed = await receipt(ctx, scope, { radius: 0.14, operationId: 'stronghold_water_entry' })
   if (!confirmed || !confirmed.valid() || !there()) return skipped(ctx, '岸での現在位置未確認')
   const moved = await leg(ctx, goal, scope, target, start.y - 1, start)
-  if (moved) ctx.log?.(`要塞遠征: 氷の岸 (${start.x}, ${start.y}, ${start.z}) から水面に出たことを確認しました。`)
+  if (moved) ctx.log?.(`要塞遠征: 岸 (${start.x}, ${start.y}, ${start.z}) から水面に出たことを確認しました。`)
   return moved
 }
 
@@ -250,7 +254,8 @@ async function resumeWater (ctx, goal, scope) {
   if (!at || !ctx.getBlock || !eligible(ctx, goal, scope, at) || flat(at, goal) <= 20) return false
   if (surface(ctx.getBlock, at) == null) {
     const base = cell(at)
-    if (!ICE.test(ctx.getBlock(base.x, base.y - 1, base.z)?.name)) return false
+    const floor = ctx.getBlock(base.x, base.y - 1, base.z)
+    if (!ICE.test(floor?.name) && !(BANK.test(floor?.name) && shoreStand(ctx.getBlock, at))) return false
     if (await enterWater(ctx, goal, scope, { beside: true })) return true
     if (ctx.cancelled() || surface(ctx.getBlock, ctx.getFeet()) == null) return false
   }
