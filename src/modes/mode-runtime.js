@@ -274,7 +274,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     // is air (travel/pit-tool.js `openLid`). A refusal is said once for each lid and reason.
     climb: cover => require('./pit-tools').refillPit(cover, hands, () => disposed() || !shared.playerWanted || runtime.combatOwns?.() || runtime.raw()?.dimension !== 'overworld'),
     uncover: async cover => {
-      const opened = await openLid(cover, { getBlock, items: () => shared.inventoryUncertain ? [] : runtime.inventory()?.items ?? [], hand: () => runtime.raw().heldItem ?? null, equip: slot => operations.inventory.equip(slot), start: cells => operations.mining.start(cells.map(cell => ({ ...cell, travelStep: true }))), cancelled: disposed })
+      const opened = await openLid(cover, { getBlock, items: () => shared.inventoryUncertain ? [] : runtime.inventory()?.items ?? [], hand: () => runtime.raw().heldItem ?? null, equip: slot => operations.inventory.equip(slot), start: cells => operations.mining.start(cells), cancelled: disposed })
       const said = opened.ok ? null : `${cover.x},${cover.y},${cover.z} ${opened.refused ?? opened.reason}`
       if (said && said !== lidSaid) log(`プレイヤーモード: 穴のふたを開けられません（${said}）`)
       lidSaid = said

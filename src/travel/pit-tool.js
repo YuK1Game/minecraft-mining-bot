@@ -60,7 +60,10 @@ const NO_PICK = /適切なツルハシの装備を確認できません/
 async function openLid (lid, { getBlock, items = () => [], hand = () => null, equip, start, cancelled = () => false, opened = null, polls = LID_POLLS, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const open = typeof opened === 'function' ? opened : () => { const found = getBlock(lid.x, lid.y, lid.z); return found?.known === true && AIR.test(found.name ?? '') }
   if (open()) return { ok: true }
-  const at = { x: lid.x, y: lid.y, z: lid.z }
+  // Opening the recorded lid is a travel step even if the block has
+  // no destination slot. Still require the observed opening below.
+  const full = items().filter(row => row.slot >= 0 && row.slot < 36 && row.count > 0).length >= 36
+  const at = { x: lid.x, y: lid.y, z: lid.z, ...(full && { travelStep: true }) }
   await holdPitTool({ name: getBlock(lid.x, lid.y, lid.z)?.name, items: items() ?? [], hand: hand() ?? null, equip, sleep })
   if (cancelled()) return { ok: false, reason: 'CANCELLED' }
   let refused = null

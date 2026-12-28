@@ -65,6 +65,12 @@ test('as at 16:01:28 JST: a cobblestone lid with cobblestone in the hand: the st
   assert.equal(w.getBlock(LID.x, LID.y, LID.z).name, full('air'))
 })
 
+test('a full pack still opens the travel lid and waits for a received air block', async () => {
+  const w = lidWorld({ lid: 'dirt', bag: Array.from({ length: 36 }, (_, slot) => ({ slot, name: full('dirt'), count: 64 })) })
+  assert.equal((await openLid(LID, w.ports())).ok, true)
+  assert.equal(w.starts[0].travelStep, true)
+})
+
 test('with no pickaxe at all the cobblestone lid is dug by hand; a lid no tool is needed for leaves the hand alone', async () => {
   const bare = lidWorld({ bag: [{ slot: 0, name: full('cobblestone'), count: 64 }] })
   assert.deepEqual(await openLid(LID, bare.ports()), { ok: true })
