@@ -109,6 +109,25 @@ async function resumeLevel (ctx, branch, before, level, surveyed) {
   return results.partial('MINE_DIAMOND_LEVEL_RESUMED', { detail })
 }
 
+// Only after the surveyed seams, visible ore and deeper rooms all
+// declined the order. Require sustained work on a shallow floor plus
+// a full branch beyond the last known target, even after reordering.
+function spentDiamondSite (branch, sites, level, steps, progress) {
+  const { plan } = branch
+  if (plan.layers.length < MAX_LAYERS || branch.diamondSurveyed || branch.revived ||
+      branch.capacityDestination || branch.homeCapacityPending || level.y <= -40 ||
+      sites.some(site => site.retireReason === 'MINE_DIAMOND_SURVEY')) return false
+  const last = lastSeam(level, steps)
+  if (last < 0 || !(progress.confirmedSteps >= 128) || progress.cursor - last <= 21 || !steps[progress.cursor]) return false
+  const deep = plan.layers.filter(l => l.y <= -40 && supportsResource(l, 'diamond'))
+  if (!deep.length || !deep.every(l => {
+    const state = branch.progress[l.id]
+    return state?.confirmedSteps > 0 && state.cursor === state.stepCount
+  })) return false
+  const { compactSite, MAX_SITES, MAX_BYTES } = require('./mine-sites')
+  return sites.length + 1 < MAX_SITES && Buffer.byteLength(JSON.stringify([...sites, compactSite(branch)])) + 128 < MAX_BYTES
+}
+
 async function addBetween (ctx, branch, steps, progress) {
   const { plan, request, shaft } = branch
   // The first kit may be lost in the Nether. The End kit can use the
@@ -147,6 +166,11 @@ async function addBetween (ctx, branch, steps, progress) {
     if (deeper && !require('./mine-visible-seam').diamondAtFace(ctx, branch, level, steps[progress.cursor])) {
       return resumeLevel(ctx, branch, before, deeper, false)
     }
+    if (refit && !deeper && !ctx.memory.recovery && !ctx.memory.lootRecovery &&
+        !require('./mine-night').night(ctx) && spentDiamondSite(branch, mine.sites ?? [], level, steps, progress) &&
+        !require('./mine-visible-seam').diamondAtFace(ctx, branch, level, steps[progress.cursor])) {
+      return require('./mine-sites').retireMine(ctx, branch, 'MINE_DIAMOND_SURVEY')
+    }
     ctx.shared.mineBetweenChecked = { key, confirmed: progress.confirmedSteps, attempts: 3 }
     return null
   }
@@ -181,4 +205,4 @@ async function addBetween (ctx, branch, steps, progress) {
   return results.partial('MINE_DIAMOND_LEVEL_PLANNED', { detail: `既設の縦坑からY${extra.y}の鉱脈へ向かいます。` })
 }
 
-module.exports = { betweenLevels, addBetween, throughSeam }
+module.exports = { betweenLevels, addBetween, throughSeam, spentDiamondSite }

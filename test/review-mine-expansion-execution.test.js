@@ -54,6 +54,29 @@ async function upper (t) {
   return { ...w, receiveLower: () => { lowerReceived = true; w.put({ x: 30, y: 40, z: 30 }, 'stone') } }
 }
 
+test('a spent diamond survey preserves iron work and can resume its own cursor if the search runs out', async t => {
+  const w = await upper(t)
+  const { nextMine, retireMine, searchKey, MAX_SITES } = require('../src/modes/mining/mine-sites')
+  const { scope } = require('../src/modes/mining/mine-common')
+  const mine = w.ctx.memory.early.mine, branch = mine.branch
+  const cursor = branch.progress.upper.cursor
+  const { extendMineGeometry } = require('../src/modes/mining/mine-geometry')
+  branch.plan = extendMineGeometry(branch.plan, { lowerY: -55 })
+  branch.progress.lower = createMineState(branch.plan, { layer: 'lower' })
+  branch.request = { resource: 'diamond', layer: 'lower', targetHeld: 8, requester: 'stronghold' }
+  const out = await retireMine(w.ctx, branch, 'MINE_DIAMOND_SURVEY')
+  assert.equal(out.code, 'MINE_SITE_RETIRED')
+  const site = mine.sites[0]
+  assert.equal(revivable(site, branch.plan.scope, 'diamond'), false)
+  assert.equal(revivable(site, branch.plan.scope, 'raw_iron'), true)
+  mine.search = { requestKey: searchKey('diamond', 8, scope(w.ctx)), index: MAX_SITES, entranceSurveyed: true }
+  const resumed = await nextMine(w.ctx, 'diamond', 8)
+  assert.equal(resumed.branch?.diamondSurveyed, true)
+  assert.equal(resumed.branch.progress.upper.cursor, cursor)
+  assert.deepEqual(resumed.branch.storage.pairs, branch.storage.pairs)
+  assert.equal(mine.sites.length, 0)
+})
+
 test('upper iron is actually built and delivered before lower observation; the same received mine later delivers diamond without resetting upper work', async t => {
   const w = await upper(t), branch = w.branch, previous = structuredClone(branch)
   const digs = w.digs.length, climbs = w.climbs.length

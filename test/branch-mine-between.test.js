@@ -17,6 +17,30 @@ function fixture () {
   return { ...f, plan, options }
 }
 
+test('only a heavily worked shallow diamond floor with all deep routes spent can prompt a new survey', () => {
+  const { spentDiamondSite } = require('../src/modes/mining/mine-between')
+  const { plan: seed } = fixture()
+  let plan = createMineGeometry({ scope: seed.scope, anchor: seed.site.anchor, direction: 'south',
+    surfaceY: 80, upperY: 48, lowerY: -55, width: 128, length: 128, progressive: true })
+  for (const y of [-49, -43, -32, -26, -19, -10, 0, 12, 18, 32]) plan = extendMineGeometry(plan, { lowerY: y, between: true })
+  const level = plan.layers.find(l => l.y === -32), steps = mineSteps(plan, { layer: level.id })
+  const progress = Object.fromEntries(plan.layers.map(l => [l.id, createMineState(plan, { layer: l.id })]))
+  for (const p of Object.values(progress)) Object.assign(p, { cursor: p.stepCount, confirmedSteps: 80 })
+  const here = progress[level.id]
+  Object.assign(here, { cursor: 180, confirmedSteps: 150 })
+  const branch = { plan, progress, shaft: {} }
+  const eligible = () => spentDiamondSite(branch, [], level, steps, here)
+  level.lastDiamondStep = steps[178].id
+  assert.equal(eligible(), false)
+  level.lastDiamondStep = steps[40].id
+  assert.equal(eligible(), true)
+  progress.lower.cursor--
+  assert.equal(eligible(), false)
+  progress.lower.cursor++
+  branch.diamondSurveyed = true
+  assert.equal(eligible(), false)
+})
+
 test('an added diamond floor can stop at the surveyed horizon and size its room for that exact corridor', () => {
   const { plan: seed } = fixture()
   const plan = createMineGeometry({ scope: seed.scope, anchor: seed.site.anchor, direction: 'south',

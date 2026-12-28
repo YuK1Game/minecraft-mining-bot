@@ -34,6 +34,7 @@ const revisionOf=ctx=>{const world=ctx.runtime.host?.()?.world;return typeof wor
 function compactSite(branch){
   const {evaluation,...geometry}=branch.plan
   return {version:1,plan:structuredClone(geometry),bounds:footprint(geometry),shaft:structuredClone(branch.shaft),storage:structuredClone(branch.storage??{pairs:{}}),
+    ...(branch.diamondSurveyed?{diamondSurveyed:true}:{}),
     progress:Object.fromEntries(Object.entries(branch.progress).map(([layer,p])=>[layer,{cursor:p.cursor,confirmedSteps:p.confirmedSteps,status:p.status,...(p.orderVersion?{orderVersion:p.orderVersion}:{}),...(p.blocked?.length?{blocked:structuredClone(p.blocked)}:{})}])),
     exhausted:branch.request?.resource??null,...(typeof branch.retiring==='string'?{retireReason:branch.retiring}:{}),...(branch.stackTried?{stackTried:true}:{}),...(branch.deepTried?{deepTried:true}:{}),...(branch.extensionDeferredScope?{extensionDeferredScope:branch.extensionDeferredScope}:{}),...(branch.entryShut?{entryShut:structuredClone(branch.entryShut)}:{}),...(branch.entryRetried?{entryRetried:true}:{})}
 }
@@ -197,16 +198,19 @@ async function nextMine(ctx,resource,targetHeld){
   if(mine.branch?.segmentTask || mine.branch?.vein || mine.branch?.pendingAction)return {result:blocked('MINE_OBSERVATION_PENDING_WORK','施工中の区間と埋戻しを完了してから次の採掘場を調べます。','inventory_update')}
   // A mine left with its shaft and stores standing (or with an unfinished layer for this resource, e.g. Y=-55 diamond)
   // is taken up again before a new site is looked for (mine-revive.js).
-  if(!mine.branch){
-    const home=ctx.shared?.playerHouse?.origin??ctx.getFeet(),site=nearest(sites,worldScope,home,resource,scope(ctx),(ctx.now??Date.now)())[0]
-    if(site){
+  const home=ctx.shared?.playerHouse?.origin??ctx.getFeet()
+  async function restore(site){
       const branch=reviveSite(site),search=mine.search
+      if(site.retireReason==='MINE_DIAMOND_SURVEY' || site.diamondSurveyed)branch.diamondSurveyed=true
       mine.sites=sites.filter(other=>other!==site);mine.branch=branch;delete mine.search
       if(!await save(ctx,branch)){mine.sites=sites;delete mine.branch;if(search)mine.search=search;return {result:blocked('MINE_CHECKPOINT','再利用する採掘場の記録を保存します。','owner_released')}}
       const activeLayer=selectedLayer(branch,resource)??branch.plan.layers[0]
       ctx.log?.(`プレイヤーモード: 引退していた近くの採掘場（${activeLayer.id==='upper'?'上層':activeLayer.id}Y${activeLayer.y}・入口 ${Math.floor(branch.plan.shaft.approach.x)}, ${Math.floor(branch.plan.shaft.approach.z)}）を再利用します`)
       return {branch}
-    }
+  }
+  if(!mine.branch){
+    const site=nearest(sites,worldScope,home,resource,scope(ctx),(ctx.now??Date.now)())[0]
+    if(site)return restore(site)
   }
   if(sites.length>=MAX_SITES)return {result:blocked('MINE_SITE_LIMIT',`確認済み採掘場が${MAX_SITES}か所に達しました。保管した鉱石と採掘範囲を確認します。`,'supplies_changed')}
   const search=mine.search??={index:0},candidateCount=siteOffsets(sites).length
@@ -235,6 +239,10 @@ async function nextMine(ctx,resource,targetHeld){
     if(!ready){
       // Nothing brings the terrain of a far centre here: go to each deferred centre once (mine-site-visit.js).
       const visit=await visitDeferred(ctx,search,siteOffsets(sites))
+      const fallback=!visit && resource==='diamond' && !mine.branch && sites.find(site=>site.retireReason==='MINE_DIAMOND_SURVEY')
+      if(fallback && live(ctx) && nearest([{...fallback,retireReason:null}],worldScope,home,resource,scope(ctx),(ctx.now??Date.now)()).length){
+        return restore(fallback)
+      }
       return visit??{result:blocked('MINE_OBSERVATION_EXHAUSTED',`周囲${candidateCount}か所の観測候補を確認しました。安全に進めない候補は保留し、対象の地形受信が変わるまで待ちます。`)}
     }
     search.index=ready.index;search.wait={...ready,revision:null,revisits:(ready.revisits??0)+1};delete search.deferred[ready.index]
@@ -374,6 +382,7 @@ async function retireMine(ctx,branch,reason=null){
   mine.search={index:0}
   if(!await save(ctx,null)){mine.branch=branch;mine.sites=sites;mine.search=search;return blocked('MINE_CHECKPOINT','採掘場の保存を確認します。','owner_released')}
   const reasonText={
+    MINE_DIAMOND_SURVEY:'深い層を掘り終え、既知のダイヤ鉱脈への通路が残っていないため',
     MINE_SHAFT_ENTRY_BACKING_BLOCKED:'入口の支持位置を使えないため',
     MINE_SHAFT_LANDING_UNSUPPORTED:'次の足場を設置できない空洞を確認したため',
     MINE_ENTRANCE_DIG_REFUSED:'入口の掘削に届く足場を確保できないため',
