@@ -39,6 +39,23 @@ async function approachWaterguardHome (ctx, destination, { open = false } = {}) 
     if (!feet || !near(layout.approach, 48) || !near(layout.approach, 24) && Math.hypot(feet.x - from.x, feet.z - from.z) >= 4) return false
   }
   const access = accessOf(origin)
+  // Overflow chests can be just outside the starter wall. The indoor
+  // service rule below requires a room stand and cannot open them.
+  if (open && !waterguardInside(origin, destination) && Math.abs(destination.y - origin.y) <= 3) {
+    const target = getBlock(destination.x, destination.y, destination.z)
+    if (target?.known && target.name === 'minecraft:chest') {
+      const clear = () => {
+        const clock = require('../../runtime/world-clock').overworldClock(shared, 'overworld')
+        const day = require('../../travel/night-stop').dayPhase(clock)
+        return !cancelled() && day.known && !day.shelter && Array.isArray(ctx.runtime.hostiles?.()) &&
+          !require('../work-danger').hostileWithin(ctx, 8)
+      }
+      if (!clear()) return false
+      if (waterguardInside(origin, getFeet()) && !await crossWaterguard({ ...access, direction: 'leave' })) return false
+      const stands = createOpenStand({ getBlock, getFeet, walk: at => hands.walk(at) })
+      return clear() && await stands.go(destination, () => !clear()) && clear() && !waterguardInside(origin, getFeet())
+    }
+  }
   if (!waterguardInside(origin, getFeet())) {
     if (!near(layout.outer.outside, 6)) await hands.approach(layout.outer.outside, 2, ctx.lightOnWay ? { onHop: ctx.lightOnWay } : undefined)
     const reached = await toEntrance({ origin, getBlock, getFeet, hands, build, aborted: cancelled })

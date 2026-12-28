@@ -123,6 +123,24 @@ test('temporary walls stay protected while the same origin reserves the full fut
   assert.equal(overlay(received('cobblestone'), wall.x, wall.y, wall.z).natural, undefined, 'promotion invalidates the temporary-wall protection cache')
 })
 
+test('home storage uses the wooden door to reach a received yard chest only in daylight', async () => {
+  const f = fixture(), origin = f.world.origin, outside = f.layout.outer.outside
+  const chest = { x: Math.floor(outside.x) + 2, y: outside.y, z: Math.floor(outside.z) }
+  f.world.set(chest, received('chest'))
+  f.setFeet(f.layout.outer.inside)
+  const clock = { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 15000 }
+  const ctx = { shared: { playerHouse: { origin, operational: true, done: false }, worldClocks: { overworld: clock } },
+    getBlock: f.world.getBlock, getFeet: f.getFeet, cancelled: () => false, now: f.args.now, sleep: f.args.sleep,
+    runtime: { hostiles: () => [] }, operations: { quarry: { travelStatus: () => ({ busy: false }) }, interactions: { useDoor: f.args.useDoor } },
+    hands: { walk: f.args.walk, block: f.world.getBlock, feet: f.getFeet, approach: async () => false } }
+  assert.equal(await approachHome(ctx, chest, { open: true }), false)
+  assert.deepEqual(f.clicks, [])
+  clock.time = 3000
+  assert.equal(await approachHome(ctx, chest, { open: true }), true)
+  assert.deepEqual(f.clicks, [true, false])
+  assert.equal(waterguardInside(origin, f.getFeet()), false)
+})
+
 test('ordinary expedition home use reaches the starter furnace before iron exists', async () => {
   const f = fixture(), furnace = f.world.steps.find(step => step.item === 'furnace')
   const ctx = { shared: { playerHouse: { origin: f.world.origin, operational: true, done: false } }, getBlock: f.world.getBlock, getFeet: f.getFeet,
