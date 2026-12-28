@@ -422,4 +422,4 @@ async function passTools (ctx, record, now = Date.now()) {
   return null
 }
 
-module.exports = { lootAge, recoverDragon, starterKit, passTools }
+module.exports = { lootAge, recoverDragon, starterKit, passTools, WALK_BACK_M }

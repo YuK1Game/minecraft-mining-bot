@@ -308,8 +308,15 @@ function sleepsFirst (record, { shared, feet, clock, now = Date.now() } = {}) {
   if (!(Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) <= SLEEP_FIRST_M && Math.abs(feet.y - bed.y) <= 3)) return false
   return !(shared.dragonNight?.triedAt >= death)
 }
+function remoteRefit (record, feet) {
+  const loot = record?.lootRecovery, recovery = record?.recovery
+  if (!feet || !loot?.position || loot.dimension !== 'overworld' || !preparingEnd(record) ||
+      !recovery?.rearm || !recovery.lootChecked || !Number.isFinite(loot.at) || recovery.at !== loot.at ||
+      loot.pending || loot.tried?.length) return false
+  return Math.hypot(feet.x - loot.position.x, feet.z - loot.position.z) > require('./dragon-recovery').WALK_BACK_M
+}
 const recoveryHoldsNight = (record, at = null) => (
-  !!record?.lootRecovery && !(refitting(record) && record.lootRecovery.dimension === 'nether') ||
+  !!record?.lootRecovery && !(refitting(record) && record.lootRecovery.dimension === 'nether') && !remoteRefit(record, at?.feet) ||
   !!record?.recovery && !record.recovery.gather && !record.recovery.lootChecked
 ) && !(at && sleepsFirst(record, at))
 
@@ -344,7 +351,7 @@ function nightTakes ({ record, runtime, shared, feet, getBlock = null }) {
 // this night's walk (`homeWalk`): late, its walk home goes on unmarked and its trip may take a pit of its own, as before.
 // Returns the line the trip ends with, or null.
 function nightYield ({ record, runtime, shared, feet, getBlock = null, now = Date.now() }) {
-  if (!feet || recoveryHoldsNight(record)) return null
+  if (!feet || recoveryHoldsNight(record, { feet })) return null
   const clock = overworldClock(shared, runtime?.raw?.()?.dimension), phase = dayPhase(clock), walk = shared?.dragonNight?.homeWalk
   if (walk && phase.dayTime >= walk.dayTime && now - walk.at <= NIGHT_GAP_MS) return null
   if (!nightTakes({ record, runtime, shared, feet, getBlock })) return null

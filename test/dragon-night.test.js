@@ -742,6 +742,23 @@ test('the final kit supply walk still returns to bed at dusk, without taking ove
   assert.equal(nightTakes(args), false)
 })
 
+test('an offshore death marker does not keep a rearming player from the home bed, but local pickups still do', () => {
+  const { recoveryHoldsNight, nightYield } = require('../src/modes/dragon-night')
+  const f = scene({ home: false, rest: lid(), time: 11450 }), bed = bedOf(origin)
+  const shared = f.ctx.shared
+  shared.expeditionStarterOnly = true
+  shared.worldClocks = { overworld: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 11450 } }
+  const feet = { x: bed.x, y: bed.y, z: bed.z + 45 }
+  const record = { stage: 'stronghold', stronghold: {}, nether: { finished: true, roundTrip: true, homeGate: { ...bed, x: bed.x + 11 } },
+    recovery: { rearm: true, lootChecked: true, at: 200 }, lootRecovery: { at: 200, dimension: 'overworld', position: { ...feet, x: feet.x + 900 } } }
+  const args = { record, shared, runtime: { raw: () => ({ dimension: 'overworld' }) }, feet }
+  assert.equal(recoveryHoldsNight(record, { feet }), false)
+  assert.ok(nightYield(args))
+  assert.ok(record.lootRecovery)
+  record.lootRecovery.position.x = feet.x + 20
+  assert.equal(recoveryHoldsNight(record, { feet }), true)
+})
+
 test('a distant End provisions trip starts its return during daylight and never starts a new long walk at night', () => {
   const { nightTakes } = require('../src/modes/dragon-night')
   const f = scene({ home: false, rest: lid(), time: 9600 }), bed = bedOf(origin)
