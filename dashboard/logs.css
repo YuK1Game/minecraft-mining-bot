@@ -19,5 +19,17 @@ body.v2 .log-line.level-error .log-text{color:#a8141c}
 body.v2 .log-line.level-warn .log-level{font-weight:700}
 @media(max-width:1180px){body.v2 .logs-head .log-filters{margin-left:0}}
 @media(max-width:760px){body.v2 .log-line{grid-template-columns:90px 43px 62px minmax(0,1fr);gap:0 6px;padding-left:10px;padding-right:10px}body.v2 .log-kind{min-width:58px;padding:0 3px;font-size:11px}body.v2 .log-level{font-size:10px}body.v2 .log-time{font-size:11px}}
-@media(max-width:480px){body.v2 .log-line{grid-template-columns:90px 43px minmax(0,1fr);row-gap:2px}body.v2 .log-line .log-kind{grid-column:3;justify-self:start}body.v2 .log-text{grid-column:1/-1}body.v2 .log-filters select{min-width:105px;max-width:145px}}
+@media(max-width:480px){body.v2 .log-filters select{min-width:105px;max-width:145px}}
+/* The player map can leave a narrow log panel even on a wide screen. */
+body.v2 .log-view { container: log-list / inline-size; }
+@container log-list (max-width: 720px) {
+  body.v2 .log-line {
+    grid-template-columns: max-content max-content minmax(0, 1fr);
+    gap: 3px 8px;
+    padding: 6px clamp(8px, 3cqi, 16px);
+  }
+  body.v2 .log-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  body.v2 .log-kind { min-width: 0; padding: 1px 8px; font-size: 11px; }
+  body.v2 .log-text { grid-column: 1 / -1; overflow-wrap: anywhere; }
+}
 @media(min-width:1181px) and (min-height:700px){body.v2 .log-filters select{height:26px}}
