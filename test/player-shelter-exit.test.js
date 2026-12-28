@@ -50,6 +50,20 @@ test('a threat moving with the player cannot cause unlimited tunnelling or an ex
   assert.ok(w.digs.length > 0 && w.digs.length <= 16)
 })
 
+test('a defence sidestep inside an open tunnel returns to the last confirmed column before digging', async () => {
+  const w = scene()
+  w.day()
+  const start = w.hands.feet()
+  await w.tick()
+  const lid = w.pit.cover, digs = w.digs.length
+  assert.notEqual(lid.x, 0)
+  await w.hands.walk(start)
+  await w.tick()
+  assert.equal(w.digs.length, digs)
+  assert.equal(Math.floor(w.hands.feet().x), lid.x)
+  assert.equal(w.lids.length, 0)
+})
+
 test('an armoured player can expose the feet of a lone pursuer without removing its own roof or the lower wall', async () => {
   const w = scene()
   const { advance } = require('../src/modes/pit-bypass')

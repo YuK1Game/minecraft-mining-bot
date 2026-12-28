@@ -67,8 +67,19 @@ async function advance (pit, { hands, block, hostiles, cancelled, log, dayTime, 
   const lid = pit.cover, { scope, inventory } = hands.buildConditions()
   if (!scope || !inventory?.known || inventory.uncertain || !inventory.items.some(i => PUT_FIRST.includes(i.name) && i.count >= 3)) return false
   const live = () => !cancelled() && pit.cover === lid && hands.health() >= 16 && hands.buildConditions().scope === scope
-  if (!live() || !inPit(lid,hands.feet()) || Math.abs(hands.feet().y-lid.y+2) > 0.1 || !solid(block(lid.x,lid.y,lid.z))) return false
+  const feet = hands.feet()
+  if (!live() || !feet || Math.abs(feet.y-lid.y+2) > 0.1 || !solid(block(lid.x,lid.y,lid.z))) return false
   const prior = pit.bypass
+  // Defence can interrupt a walk after the tunnel opened. Use the
+  // last recorded stand rather than opening a roof based on prediction.
+  if (!inPit(lid,feet)) {
+    const { x, y, z } = lid
+    if (prior?.scope !== scope || prior.lid !== lid ||
+        Math.hypot(feet.x-x-0.5, feet.z-z-0.5) > 8.5 ||
+        !solid(block(x,y-3,z)) || !air(block(x,y-2,z)) || !air(block(x,y-1,z))) return false
+    const back = await hands.walk({ x:x+0.5, y:y-2, z:z+0.5 })
+    return !!back && live() && inPit(lid,hands.feet())
+  }
   const state = prior?.scope === scope && prior.lid === lid ? prior : { scope, lid, denied: new Set(), count: 0 }
   const route = path(lid,block,hostiles(),state.denied,dayTime)
   if (state.count > 0 && dayTime >= 1200 && dayTime < 10000 && hands.health() >= 18 && armed?.()) {

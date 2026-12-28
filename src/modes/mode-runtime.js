@@ -251,7 +251,10 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     atExit: (lid, time) => {
       const danger = require('../travel/night-stop').exitThreat(lid, runtime.hostiles?.(), getBlock, time)
       if (danger) return danger
-      if (shared.travelNight?.bypass?.lid === lid && !require('./pit-bypass').clear(getBlock, lid)) return '頭上を開けられる別の出口を探しています。'
+      if (shared.travelNight?.bypass?.lid === lid) {
+        if (!require('../travel/night-stop').inPit(lid, feetNow())) return '横穴の中で出口の位置を確認しています。'
+        if (!require('./pit-bypass').clear(getBlock, lid)) return '頭上を開けられる別の出口を探しています。'
+      }
       return null
     },
     bypass,
