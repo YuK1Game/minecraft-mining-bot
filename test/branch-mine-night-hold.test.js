@@ -230,6 +230,33 @@ test('a night return works the current commissioned level without changing the o
   assert.equal(w.branch.progress.upper.cursor, cursor + 1)
 })
 
+test('stronghold rearm keeps mining after the pickaxe iron is ready and never climbs into darkness', async t => {
+  const w = await inside(t)
+  for (let i = 0; i < 24 && !w.branch.lobbyReady?.upper; i++) await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 3 })
+  w.ctx.memory.stage = 'stronghold'
+  w.ctx.memory.recovery = { rearm: true, lootChecked: true, gather: { name: 'iron_pickaxe', count: 1 } }
+  Object.assign(w.branch.request, { layer: 'upper', requester: 'stronghold' })
+  w.ctx.shared.worldClocks = clock(18800)
+  w.give('stone_sword')
+  w.give('raw_iron', 3)
+  const requested = { ...w.branch.request }, climbs = w.climbs.length, cursor = w.branch.progress.upper.cursor
+  assert.equal((await leaveMine(w.ctx, w.branch)).code, 'MINE_NIGHT_HOLD')
+  const run = () => require('../src/modes/mining/mine-night-work').workAtNight(w.ctx)
+  w.ctx.memory.stronghold = { departed: true }
+  assert.equal(await run(), null)
+  w.ctx.memory.stronghold.departed = false
+  w.ctx.memory.nether = { finished: true, roundTrip: true }
+  w.ctx.memory.recovery.at = 100
+  const marker = w.ctx.memory.lootRecovery = { dimension: 'overworld', position: w.ctx.getFeet(), at: 100 }
+  assert.equal(await run(), null)
+  marker.position = { ...marker.position, x: marker.position.x + 1900 }
+  assert.equal((await run())?.result?.code, 'MINE_SEGMENT_ADVANCED')
+  assert.equal(w.ctx.memory.lootRecovery, marker)
+  assert.equal(w.branch.progress.upper.cursor, cursor + 1)
+  assert.equal(w.climbs.length, climbs)
+  assert.deepEqual(w.branch.request, requested)
+})
+
 test('nether rearming can work a closed section on the iron level after loot recovery, without spending its delivery', async t => {
   const w = await inside(t)
   for (let i = 0; i < 24 && !w.branch.lobbyReady?.upper; i++) await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 8 })

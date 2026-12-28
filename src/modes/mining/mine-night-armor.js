@@ -19,7 +19,7 @@ async function nightArmor (ctx, branch, layer, note, dayTime) {
   const before = scope(ctx), bag = inventory(ctx), house = ctx.minePorts?.house
   const state = ctx.memory?.recovery, feet = ctx.getFeet?.(), shaft = branch?.plan?.shaft?.ladder
   const oven = branch?.nightOven
-  if (!ctx.shared?.expeditionStarterOnly || !state?.rearm || !state.lootChecked || require('../dragon-night').recoveryHoldsNight(ctx.memory) ||
+  if (!ctx.shared?.expeditionStarterOnly || !state?.rearm || !state.lootChecked || require('../dragon-night').recoveryHoldsNight(ctx.memory, { feet }) ||
       !live(ctx, before) || !house?.craft || !house.smelt || !bag || !feet || !shaft || !insideMine(ctx, branch) ||
       branch.request?.resource !== 'raw_iron' || branch.request.layer !== layer || branch.vein ||
       branch.segmentTask || branch.intent || branch.pendingAction || !branch.lobbyReady?.[layer] ||

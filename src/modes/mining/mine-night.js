@@ -37,9 +37,10 @@ function hold (ctx) {
 function ironShift (ctx, branch) {
   const { stage, recovery, lootRecovery, lastDeath } = ctx.memory ?? {}
   const recovered = recovery?.at && recovery.at === lastDeath?.at && lastDeath.mineDrops
-  return stage === 'nether' && branch?.request?.resource === 'raw_iron' && branch.request.requester === stage &&
+  const equipping = stage === 'nether' || (stage === 'stronghold' && recovery?.rearm && !ctx.memory.stronghold?.departed)
+  return equipping && branch?.request?.resource === 'raw_iron' && branch.request.requester === stage &&
     (!recovery || recovery.rearm && recovery.lootChecked && (recovery.gather?.name || recovered)) &&
-    (!lootRecovery || !require('../dragon-night').recoveryHoldsNight(ctx.memory))
+    (!lootRecovery || !require('../dragon-night').recoveryHoldsNight(ctx.memory, { feet: ctx.getFeet?.() }))
 }
 
 function localFloorRefill (ctx, note) {
