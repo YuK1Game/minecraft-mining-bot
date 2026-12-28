@@ -121,6 +121,20 @@ function createCombatExposure ({ world, entities, scopeOf, solidCover = false, r
       try { touching = bodySight(state.position, target, true) === true } catch {}
       if (touching) result = evaluateCombatThreat({ target, state, routeToBot, sight, motion, provoked, touching })
     }
+    // A projectile sight line is dry. A sword can reach through water:
+    // use the melee controller's actual aim point and full ray, including
+    // its checks for unreceived cells and intervening solid blocks.
+    if (!result.intercept && target?.entityType === 'minecraft:drowned' &&
+        result.reason === 'PROJECTILE_SIGHT_BLOCKED' && result.distance > CONTACT_M) {
+      const { bodyAim, assertMeleeSight } = require('./melee-combat')
+      const aim = bodyAim(target), eye = state.position
+      if (Math.hypot(aim.x-eye.x, aim.y-eye.y, aim.z-eye.z) <= 3) {
+        try {
+          assertMeleeSight(world, eye, aim)
+          result = evaluateCombatThreat({ target, state, sight: true, motion, provoked })
+        } catch { /* retain the blocked result */ }
+      }
+    }
     return result
   }
   function heed (ports = {}) { if (typeof ports.recentDamageAt === 'function') recentDamageAt = ports.recentDamageAt; if (typeof ports.provokedBy === 'function') provokedBy = ports.provokedBy }

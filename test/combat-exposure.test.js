@@ -47,6 +47,22 @@ test('one sight ray reads each sampled cell once and observes changes on its nex
   assert.equal(exposure.sight(from, to), true)
 })
 
+test('a drowned swimming just beyond contact remains engageable only with a real sword ray in reach', () => {
+  const state = { phase: 'spawned', health: 19, dimension: 'overworld', runtimeEntityId: 1, position: { x: 0.5, y: 63.62, z: 0.5 } }
+  const target = { kind: 'mob', entityType: 'minecraft:drowned', hostile: true, alive: true, positionKnown: true,
+    dimension: 'overworld', runtimeId: 2, uniqueId: -2, position: { x: 3.1, y: 62, z: 0.5 } }
+  const water = { known: true, name: 'minecraft:water', boundingBox: 'empty' }
+  let obstacle = water
+  const check = createCombatExposure({ world: { getBlock: x => x === 1 ? obstacle : water }, entities: {}, scopeOf: () => 'same' })
+  assert.equal(check.evaluate(target, state).intercept, true)
+  for (obstacle of [stone, { known: false }, { ...water, name: 'minecraft:lava' }, { ...water, extra: [stone] }]) {
+    assert.equal(check.evaluate(target, state).intercept, false)
+  }
+  obstacle = water
+  target.position.x = 3.6
+  assert.equal(check.evaluate(target, state).intercept, false)
+})
+
 test('a drowned at the body under water is a current threat; behind a wall it is not (live 2026-11-19 11:00 JST)', () => {
   const water = { known: true, name: 'minecraft:water', boundingBox: 'empty' }
   const pond = wall => ({ getBlock: (x, y, z) => y < 58 ? stone : wall && x === 1 ? stone : y <= 62 ? water : air, revision: () => 1 })

@@ -294,6 +294,19 @@ async function recoverDragon (ctx, record) {
   // that dimension. The outstanding reserve withdrawal survives until home.
   if (state.dimension !== 'overworld') return { done: true }
   recovery.rearm = true
+  // A home withdrawal equips the return trip, not the full End kit.
+  // Preserve all location evidence but invalidate the lost loadout and
+  // distance counters from the old life before starting any supply job.
+  const s = record.stronghold
+  if (record.stage === 'stronghold' && recovery.fromStage === 'stronghold' &&
+      recovery.dimension === 'overworld' && recovery.observedEmpty && s?.departed &&
+      !s.portal && !s.surface && !s.outpostChest && !s.prepared &&
+      !require('./keep-inventory').keepInventoryRule(ctx, state)) {
+    delete s.departed
+    delete s.kitReady
+    for (const key of ['seedFeet', 'seedLeft', 'seedProgressLeft', 'seedMisses', 'seedStill']) delete s[key]
+    ctx.log?.('要塞遠征: 死亡後に持ち物が空になったため、候補地点を残して装備とアイを確認し直します。')
+  }
   const outpost = record.stronghold.outpostChest
   const useOutpost = outpost && record.stage === 'end'
   const home = ctx.shared.playerHouse?.origin

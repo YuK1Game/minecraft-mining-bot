@@ -19,6 +19,25 @@ function setup (dimension = 'overworld') {
   return { ctx, record, raw, calls, actors }
 }
 
+test('after losing a surface kit, the next departure rechecks equipment and eyes without forgetting the seed destination', async () => {
+  for (const issue of ['lost', 'unconfirmed', 'portal', 'kept']) {
+    const { ctx, record, raw } = setup()
+    const guess = { x: 1350, z: -4100 }
+    record.stage = 'stronghold'
+    record.stronghold = { departed: true, kitReady: true, seedGuess: guess, seedLeft: 150, seedProgressLeft: 174 }
+    Object.assign(record.recovery, { fromStage: 'stronghold', dimension: 'overworld', rearm: true, lootChecked: true, observedEmpty: issue !== 'kept' })
+    ctx.shared.playerBase = { x: 0, y: 65, z: 0 }
+    if (issue === 'unconfirmed') raw.inventory.uncertain = true
+    if (issue === 'portal') record.stronghold.portal = { x: 2, y: 20, z: 4 }
+    if (issue === 'kept') raw.inventory.items = [{ name: 'minecraft:ender_eye', count: 14 }]
+    await recoverDragon(ctx, record)
+    assert.equal(record.stronghold.seedGuess, guess)
+    assert.equal(!!record.stronghold.departed, issue !== 'lost')
+    assert.equal(!!record.stronghold.kitReady, issue !== 'lost')
+    if (issue === 'lost') assert.equal(record.stronghold.seedProgressLeft, undefined)
+  }
+})
+
 test('an auto-equipped shield or armour completes just its own rearm order without mining for a duplicate', async () => {
   for (const name of ['shield', 'iron_chestplate']) {
     const { ctx, record, calls } = setup()
