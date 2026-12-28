@@ -1,0 +1,83 @@
+'use strict'
+
+// Keep a roof over every step. Replan from the last confirmed column
+// because the mob may have followed the player above ground.
+const { exitThreat, inPit } = require('../travel/night-stop')
+const { solid } = require('./pit-tools')
+const { PUT_FIRST } = require('./player-scaffold-ports')
+const air = b => b?.known && !b.extra?.length && /^minecraft:(?:air|cave_air)$/.test(b.name)
+const wall = b => solid(b) && !b.protected && !b.protectionSource && !b.houseBlock && b.natural !== false
+const sides = [[1,0],[-1,0],[0,1],[0,-1]]
+const key = p => [p.x,p.z].join(',')
+const clear = (block, p) => [1,2].every(d => air(block(p.x,p.y+d,p.z)))
+function landing (block, x, y, z) {
+  const feet = block(x,y+1,z)
+  return solid(block(x,y,z)) && air(block(x,y+2,z)) && (air(feet) ||
+    (feet?.known && !feet.extra?.length && feet.boundingBox === 'empty' && /^minecraft:(?:leaf_litter|short_grass|fern)$/.test(feet.name)))
+}
+
+function path (lid, block, enemies, denied, dayTime) {
+  if (!Array.isArray(enemies) || enemies.some(a => a.alive !== false && (a.positionKnown === false ||
+    ![a.position?.x,a.position?.y,a.position?.z].every(Number.isFinite)))) return null
+  const queue = [{ p: lid, steps: [] }], seen = new Set([key(lid)])
+  const y = lid.y
+  for (const { p, steps } of queue) {
+    if (steps.length >= 8) continue
+    for (const [dx,dz] of sides) {
+      const x = p.x + dx, z = p.z + dz, q = { x,y,z }, id = key(q)
+      if (seen.has(id) || denied?.has(id)) continue
+      seen.add(id)
+      if (!wall(block(x,y,z)) || !solid(block(x,y-3,z))) continue
+      const body = [y-1,y-2]
+      if (!body.every(h => air(block(x,h,z)) || wall(block(x,h,z)))) continue
+      if (!sides.every(([a,b]) => body.every(h => {
+        const face = block(x+a,h,z+b)
+        return solid(face) || air(face) && (x+a === lid.x && z+b === lid.z || steps.some(r => r.x === x+a && r.z === z+b))
+      }))) continue
+      const next = [...steps, q]
+      if (clear(block,q) && !exitThreat(q,enemies,block,dayTime) &&
+          enemies.every(a => a.alive === false || Math.abs(a.position.y-y) > 6 || Math.hypot(x+0.5-a.position.x,z+0.5-a.position.z) >= 4.5) &&
+          sides.some(([a,b]) => landing(block,x+a,y,z+b))) return next
+      queue.push({ p:q, steps:next })
+    }
+  }
+  return null
+}
+
+async function advance (pit, { hands, block, hostiles, cancelled, log, dayTime }) {
+  const lid = pit.cover, { scope, inventory } = hands.buildConditions()
+  if (!scope || !inventory?.known || inventory.uncertain || !inventory.items.some(i => PUT_FIRST.includes(i.name) && i.count >= 3)) return false
+  const live = () => !cancelled() && pit.cover === lid && hands.health() >= 16 && hands.buildConditions().scope === scope
+  if (!live() || !inPit(lid,hands.feet()) || Math.abs(hands.feet().y-lid.y+2) > 0.1 || !solid(block(lid.x,lid.y,lid.z))) return false
+  const prior = pit.bypass
+  const state = prior?.scope === scope && prior.lid === lid ? prior : { scope, lid, denied: new Set(), count: 0 }
+  if (state.count >= 8) return false
+  const route = path(lid,block,hostiles(),state.denied,dayTime)
+  if (!route || route.length + state.count > 8) return false
+  const next = route[0], { x,y,z } = next
+  pit.bypass = state
+  for (const h of [y-1,y-2]) {
+    if (!live() || !inPit(lid,hands.feet())) return false
+    const b = block(x,h,z)
+    if (air(b)) continue
+    if (!wall(b) || !wall(block(x,y,z))) return false
+    const mined = await hands.mine({ x, y:h, z, travelStep:true, expectedName:b.name, expectedRuntimeId:b.runtimeId })
+    if (!live()) return false
+    if (!mined || !air(block(x,h,z))) {
+      if (log && !state.refused) log(`避難穴: 横穴の採掘を再確認します（${hands.why?.() ?? '未確認'}）`)
+      state.refused = true
+      return false
+    }
+  }
+  if (!live() || !solid(block(x,y-3,z)) || !wall(block(x,y,z))) return false
+  const walked = await hands.walk({ x:x+0.5, y:y-2, z:z+0.5 })
+  if (!live() || !walked || !inPit(next,hands.feet()) || Math.abs(hands.feet().y-y+2) > 0.1) return false
+  state.denied.add(key(lid))
+  state.refused = false
+  state.count++
+  state.lid = pit.cover = next
+  log?.(`避難穴: ふたを残して横へ移動しました（${state.count}マス）。出口の周囲を再確認します。`)
+  return true
+}
+
+module.exports = { path, advance, clear }

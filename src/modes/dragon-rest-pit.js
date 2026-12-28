@@ -157,8 +157,12 @@ function createRest ({ ctx, health, hostileDistance = () => null, dig = null, cl
     // under it starts the fuse before there is room for a retreat.
     if (why === 'morning' && inColumn(lid)) {
       const { dayPhase, exitThreat } = require('../travel/night-stop')
-      const danger = exitThreat(lid, ctx.runtime?.hostiles?.(), ctx.getBlock, dayPhase(ctx.runtime?.travel?.()?.travelClock?.()).dayTime)
-      if (danger) return { phase: 'waiting', reason: danger, wait: { code: 'DAWN' }, way: 'pit' }
+      const time = dayPhase(ctx.runtime?.travel?.()?.travelClock?.()).dayTime
+      const danger = exitThreat(lid, ctx.runtime?.hostiles?.(), ctx.getBlock, time)
+      if (danger || (pit.bypass?.lid === lid && !require('./pit-bypass').clear(ctx.getBlock, lid))) {
+        const moved = await shared.playerPitBypass?.(pit, time, ctx.cancelled)
+        return { phase: moved ? 'working' : 'waiting', reason: moved ? '横穴から別の出口へ向かっています。' : danger || '出口の頭上を確認します。', way: 'pit', ...(!moved && { wait: { code: 'DAWN' } }) }
+      }
     }
     Object.assign(pit, { cover: null, reason: null, owner: null, pitTried: 0 })
     // In the pit's column, below the lid's top. A pit left behind by a death is only forgotten.

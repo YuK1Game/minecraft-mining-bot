@@ -38,7 +38,7 @@ function shelterDecision ({ pit, clock, vitals, hostileDistance, now, wanted }) 
 
 const MESSAGES = { night: '夜のため、ふたをした穴の中で朝まで待ちます。', rest: '体力回復のため、ふたをした穴の中で待ちます。' }
 
-function createPlayerShelter ({ getMode, shared, agent, recovery = null, getClock, getVitals, hostileDistance = () => null, travelBusy = () => false, dig, uncover, atExit = () => null, prepare = null, climb = null, disposed = () => false, log = () => {}, now = Date.now }) {
+function createPlayerShelter ({ getMode, shared, agent, recovery = null, getClock, getVitals, hostileDistance = () => null, travelBusy = () => false, dig, uncover, atExit = () => null, bypass = null, prepare = null, climb = null, disposed = () => false, log = () => {}, now = Date.now }) {
   let busy = false, reason = null
   const record = () => (shared.travelNight ??= { cover: null, pitTried: 0 })
   const active = () => busy || !!shared.travelNight?.cover && shared.travelNight.owner !== 'dragon' && shared.playerWanted === true
@@ -87,16 +87,21 @@ function createPlayerShelter ({ getMode, shared, agent, recovery = null, getCloc
         return { ...decision, failed: true }
       }
       // leave
-      const danger = pit.reason === 'night' && atExit(pit.cover, dayPhase(getClock()).dayTime)
+      const time = dayPhase(getClock()).dayTime
+      const danger = pit.reason === 'night' && atExit(pit.cover, time)
       if (danger) {
         reason = danger
         if (agent.running()) agent.stop(reason)
+        else if (time >= 1200 && time < 10000 && bypass && agent.settled?.() !== false && await bypass(pit, time)) {
+          reason = '敵から離れた出口を探して、ふたの下で横穴を掘っています。'
+        }
         return { action: 'stay', reason: 'night' }
       }
       const opened = await uncover(pit.cover)
       if (!opened) { reason = '穴のふたを開けられません。やり直します。'; return { action: 'stay', reason: pit.reason } }
       log(pit.reason === 'rest' ? 'プレイヤーモード: 回復したので穴を出て続けます' : 'プレイヤーモード: 朝になったので穴を出て続けます')
       const lid = pit.cover
+      delete pit.bypass
       pit.cover = null; pit.reason = null; pit.pitTried = 0; reason = null
       if (climb && !disposed()) await climb(lid)
       await restart()

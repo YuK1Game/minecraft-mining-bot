@@ -279,7 +279,10 @@ function createLongTravelRuntime (rt) {
       if (night.reason === 'night') {
         const danger = NS.exitThreat(c, rt.host.entities?.snapshot?.({ kind: 'all' })?.filter(a => a.hostile && a.dimension === 'overworld'),
           (x, y, z) => rt.host.world.getBlock(x, y, z), phase.dayTime)
-        if (danger) return { hold: true, phase: 'night', message: danger, waitMs: 2000 }
+        if (danger || (night.bypass?.lid === c && !rt.require('./modes/pit-bypass').clear((x, y, z) => rt.host.world.getBlock(x, y, z), c))) {
+          const moved = await rt.host.shared.playerPitBypass?.(night, phase.dayTime, () => !!signal?.aborted)
+          return { hold: true, phase: 'night', message: moved ? '横穴から別の出口へ向かっています。' : danger || '出口の頭上を確認します。', waitMs: 2000 }
+        }
       }
       const air = () => { const v = rt.host.world.getBlock(c.x, c.y, c.z); return v?.known === true && /^minecraft:(?:air|cave_air)$/.test(v.name ?? '') }
       if (!air()) {

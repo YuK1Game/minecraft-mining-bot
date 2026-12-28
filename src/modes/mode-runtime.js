@@ -226,13 +226,30 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
   shared.onAutonomyProgress = snapshot => { if (expedition?.owns()) return; keepAim(); return recovery.onProgress(snapshot) }
   let lidSaid = null
   const hunger = () => { const value = shared.vitals?.hunger; return Number.isFinite(value) ? value : Number.isFinite(value?.value) ? value.value : null }
+  const bypass = async (pit, dayTime, stopped = () => false) => {
+    const cancelled = () => disposed() || stopped() || control.get() !== 'player' || !shared.playerWanted ||
+      shared.travelNight !== pit || shared.inventoryUncertain || runtime.combatOwns?.() || runtime.raw().dimension !== 'overworld'
+    if (cancelled() || !(dayTime >= 1200 && dayTime < 10000)) return false
+    return require('./pit-bypass').advance(pit, {
+      hands, log, block: (x, y, z) => houseBuilt(getBlock(x, y, z), x, y, z),
+      hostiles: () => runtime.hostiles(), cancelled, dayTime
+    })
+  }
+  shared.playerPitBypass = bypass
+  runtime.onDispose?.(() => { if (shared.playerPitBypass === bypass) delete shared.playerPitBypass })
   const shelter = createPlayerShelter({
     getMode: control.get, shared, log, disposed, recovery,
     agent: { objective: OBJECTIVE, start: options => agent.start(options), stop: reason => agent.stop(reason), running: () => agentStatus().running === true, settled: () => { const value = agentStatus(); return value.running !== true && value.busy !== true && value.actionActive !== true } },
     getClock: () => runtime.travel().travelClock(), getVitals: () => ({ health: runtime.raw().health, hunger: hunger() }),
     hostileDistance: () => runtime.nearestHostile(), travelBusy: () => quarry.travelStatus().busy === true,
     dig: () => runtime.travel().travelNightPit(),
-    atExit: (lid, time) => require('../travel/night-stop').exitThreat(lid, runtime.hostiles?.(), (x, y, z) => runtime.host().world.getBlock(x, y, z), time),
+    atExit: (lid, time) => {
+      const danger = require('../travel/night-stop').exitThreat(lid, runtime.hostiles?.(), getBlock, time)
+      if (danger) return danger
+      if (shared.travelNight?.bypass?.lid === lid && !require('./pit-bypass').clear(getBlock, lid)) return '頭上を開けられる別の出口を探しています。'
+      return null
+    },
+    bypass,
     prepare: (pit, activity) => {
       if (!shared.expeditionStarterOnly || runtime.raw().dimension !== 'overworld') return
       const cancelled = () => disposed() || !shared.playerWanted || shared.inventoryUncertain || runtime.combatOwns?.() || runtime.raw().dimension !== 'overworld' ||
@@ -252,7 +269,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     // is air (travel/pit-tool.js `openLid`). A refusal is said once for each lid and reason.
     climb: cover => require('./pit-tools').refillPit(cover, hands, () => disposed() || !shared.playerWanted || runtime.combatOwns?.() || runtime.raw()?.dimension !== 'overworld'),
     uncover: async cover => {
-      const opened = await openLid(cover, { getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), items: () => shared.inventoryUncertain ? [] : runtime.inventory()?.items ?? [], hand: () => runtime.raw().heldItem ?? null, equip: slot => operations.inventory.equip(slot), start: cells => operations.mining.start(cells), cancelled: disposed })
+      const opened = await openLid(cover, { getBlock, items: () => shared.inventoryUncertain ? [] : runtime.inventory()?.items ?? [], hand: () => runtime.raw().heldItem ?? null, equip: slot => operations.inventory.equip(slot), start: cells => operations.mining.start(cells.map(cell => ({ ...cell, travelStep: true }))), cancelled: disposed })
       const said = opened.ok ? null : `${cover.x},${cover.y},${cover.z} ${opened.refused ?? opened.reason}`
       if (said && said !== lidSaid) log(`プレイヤーモード: 穴のふたを開けられません（${said}）`)
       lidSaid = said
