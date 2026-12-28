@@ -125,12 +125,14 @@ function createDragonStronghold (ctx) {
       const target = [...previous].reverse().map(r => intersection(r, ray)).find(Boolean)
       s.rays = [...previous.slice(-5), ray]
       s.triangulated = Boolean(target)
-      const advance = target ? Math.min(320, flat(ray, target)) : 96
-      s.destination = target && advance < 320 ? target : { x: Math.round(ray.x + ray.dx * advance - (target ? 0 : ray.dz * 48)), z: Math.round(ray.z + ray.dz * advance + (target ? 0 : ray.dx * 48)) }
+      // Keep the intersection itself. Truncating it to a waypoint forced
+      // another throw every 320 m even when both bearings were good.
+      s.destination = target ?? { x: Math.round(ray.x + ray.dx * 96 - ray.dz * 96), z: Math.round(ray.z + ray.dz * 96 + ray.dx * 96) }
     } else return waiting('アイの移動量が小さいため方向を再測定します。')
     const drop = actors().find(a => a.name === EYE && a.kind === 'item' && a.position && flat(a.position, end) <= 4)
     if (drop && !cancelled()) await hands.approach(drop.position, 0.8)
-    return working(s.surface ? 'アイが地下へ向かう地点を確認しました。' : '飛行軌跡を記録しました。地上を進んで再測定します。')
+    return working(s.surface ? 'アイが地下へ向かう地点を確認しました。' : s.triangulated
+      ? 'アイの飛行方向が交わる地点を推定しました。' : '飛行軌跡を記録しました。地上を進んで再測定します。')
   }
 
   async function pearls (s, signal) {

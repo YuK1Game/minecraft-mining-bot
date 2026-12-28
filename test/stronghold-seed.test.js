@@ -10,6 +10,16 @@ test('the prediction matches the seed tool for known seeds', () => {
   assert.deepEqual(predictedStrongholds(424242, base, 1), [{ x: 16824, z: 8424 }])
 })
 
+test('a distant prediction only defers to an initial bearing around spawn with two spare eyes', () => {
+  const at = { x: 10, z: 20 }, guess = { x: 4000, z: 20 }
+  const record = () => ({ departed: true, kitReady: true, seedGuess: guess })
+  assert.equal(seedLeg(record(), at, null, { eyes: 14 }), null)
+  assert.equal(seedLeg(record(), at, null, { eyes: 13 }), guess)
+  assert.equal(seedLeg(record(), { x: -1600, z: 20 }, null, { eyes: 14 }), guess)
+  assert.equal(seedLeg({ ...record(), seedFeet: at }, at, null, { eyes: 14 }), guess)
+  assert.equal(seedLeg({ ...record(), rays: [{ ...at, dx: 1, dz: 0 }] }, at, null, { eyes: 14 }), guess)
+})
+
 test('no seed, no guess', () => {
   assert.deepEqual(predictedStrongholds(null, base), [])
   const s = {}

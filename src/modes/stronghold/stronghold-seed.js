@@ -61,6 +61,12 @@ function seedLeg (s, feet, seed, { eyes = Infinity, now = Date.now() } = {}) {
   const guess = s.seedGuess ?? (s.seedGuess = predictedStrongholds(seed, feet, 1)[0] ?? null)
   if (!guess) return null
   const left = Math.hypot(guess.x - feet.x, guess.z - feet.z)
+  // The grid omits village strongholds around spawn. Check the bearing
+  // before committing to a trip longer than the entire omitted region.
+  // Keep twelve eyes for frames and allow a second observation.
+  if (s.departed && s.kitReady && !s.rays?.length && !s.seedFeet && !s.seedDone &&
+      Number.isFinite(eyes) && eyes >= KEEP_EYES + 2 && Math.hypot(feet.x, feet.z) <= NEAR_ORIGIN &&
+      left > 2 * NEAR_ORIGIN) return null
   if (s.rays?.length) {
     if (s.triangulated || !agrees(s.rays.at(-1), guess)) return null
     if ((s.seedAgreed ?? 0) < s.rays.length && s.seedDone !== 'reached') { s.seedAgreed = s.rays.length; s.seedDone = null; s.seedMisses = 0; s.seedStill = 0; s.seedLeft = null }
