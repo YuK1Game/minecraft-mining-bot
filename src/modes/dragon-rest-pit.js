@@ -169,7 +169,7 @@ function createRest ({ ctx, health, hostileDistance = () => null, dig = null, cl
     const here = () => inColumn(lid)
     if (!here()) return { phase: 'recovering', reason: why === 'morning' ? '夜の穴の記録を片付けました。' : '回復の穴の記録を片付けました。', ...way }
     log(why === 'unfed' ? '遠征: 穴の中で食べられる物がなくなったため、穴を出ます' : why === 'morning' ? '遠征: 朝になったので、穴を出ます' : '遠征: 体力が戻ったので、穴を出ます')
-    try { await climb?.() } catch (error) { log(`遠征: 穴から上がれませんでした（${text(error?.message ?? error)}）`) }
+    try { await climb?.({ pitCover: lid }) } catch (error) { log(`遠征: 穴から上がれませんでした（${text(error?.message ?? error)}）`) }
     const under = () => { const found = ctx.getBlock(lid.x, lid.y, lid.z); return here() && !(found?.known === true && found.boundingBox !== 'block') }
     if (under() && !ctx.cancelled()) {
       // With its pickaxe in the hand, or by hand when there is none (travel/pit-tool.js `openLid`).

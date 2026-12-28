@@ -177,6 +177,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     const opts = options && typeof options === 'object' ? options : {}
     for (let i = 0; i < 50 && !aborted() && !idle(); i++) await new Promise(resolve => setTimeout(resolve, 200))
     const stop = () => aborted() || flee.status().active || shelter.status().active
+    if (opts.pitCover) return require('./player-climb').climbOut({ ports: hands, log, aborted: stop, pitCover: opts.pitCover })
     // The tunnel it dug itself on foot, a walk to the open sky, or straight up (player-rise.js).
     return riseToSky({ ports: hands, floors: recordedFloors(shared, runtime.raw()), log, aborted: stop, sky: () => !underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), build: createBuildWalk({ hands, getHouse: protectedHouse, log }), dry: () => water.needed() ? water.exit(stop) : null, force: opts.force === true })
   }

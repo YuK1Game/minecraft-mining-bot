@@ -24,7 +24,7 @@ const MAX_STEPS = 96
 const { gatherFill, arrives } = require('./fill-source')
 
 // ports: the scaffold's hands (player-scaffold-ports.js).
-async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), maxSteps = MAX_STEPS, wayOut = null, force = false }) {
+async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), maxSteps = MAX_STEPS, wayOut = null, force = false, pitCover = null }) {
   const { feet, block, dirt, walk, canMine, mine, pillar } = ports
   // Dirt, or the cobblestone mined on the way up (real Realm 2026-11-16 08:39
   // JST: 64 blocks under the surface with 34 dirt).
@@ -43,6 +43,9 @@ async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep =
   const start = feet()
   if (!start || ![start.x, start.y, start.z].every(Number.isFinite)) return { ok: false, reason: 'NO_POSITION', steps: 0 }
   const column = { x: Math.floor(start.x), z: Math.floor(start.z) }
+  // planPit places its lid one below the original feet, even underground.
+  if (pitCover && (column.x !== pitCover.x || column.z !== pitCover.z || !Number.isInteger(pitCover.y) ||
+      start.y < pitCover.y - 2.1 || start.y > pitCover.y + 1)) return { ok: false, reason: 'LEFT_COLUMN', steps: 0 }
   const level = () => { const at = feet(); return at && Math.floor(at.x) === column.x && Math.floor(at.z) === column.z ? Math.floor(at.y + 0.001) : null }
   const isAir = found => found?.known === true && AIR.test(found.name ?? '')
   // Received solid ground (not a tree) above the head: 'cover', 'open', or 'unknown' before either.
@@ -95,6 +98,10 @@ async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep =
   while (!reason && !aborted()) {
     const at = level()
     if (at === null) { reason = 'LEFT_COLUMN'; break }
+    if (pitCover && at === pitCover.y + 1) {
+      log('プレイヤーモード: 退避穴を埋め、元の高さへ戻りました。')
+      return { ok: true, steps, walkable: false }
+    }
     const sky = above(at)
     if (sky === 'open' && (top === null || at > top)) break // already under open sky or level with dug ground
     if (sky !== 'cover' && top !== null && at > top) break // feet level with the ground dug through

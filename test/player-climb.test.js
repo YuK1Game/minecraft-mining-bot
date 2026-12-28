@@ -26,6 +26,20 @@ function world ({ feetY, surface, extra = {} }) {
   return { ports, calls, at, dirt: () => dirt }
 }
 
+test('a recovery pit in a tunnel ends at its own floor and leaves the ceiling intact', async () => {
+  const air = { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  const w = world({ feetY: -4, surface: 96, extra: { '0,-1,0': air, '0,0,0': air, '0,1,0': air } })
+  const ctx = { shared: { travelNight: { owner: 'dragon', reason: 'rest', cover: { x: 0, y: -2, z: 0 } } },
+    getFeet: w.ports.feet, getBlock: w.ports.block, cancelled: () => false }
+  let result
+  const rest = require('../src/modes/dragon-rest-pit').createRest({ ctx,
+    climb: async opts => { result = await climbOut({ ...opts, ports: w.ports, sleep: async () => {} }) } })
+  await rest.leave('unfed')
+  assert.equal(result.ok, true)
+  assert.equal(w.at.y, -1)
+  assert.deepEqual(w.calls, ['mine -2', 'pillar -4', 'pillar -3', 'pillar -2'])
+})
+
 test('full inventory can still clear the travel shaft without collecting the soil', async () => {
   const sim = world({ feetY: 62, surface: 66 })
   const allowed = sim.ports.canMine
