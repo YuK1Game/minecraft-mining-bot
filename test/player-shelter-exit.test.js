@@ -35,7 +35,7 @@ test('a persistent dawn threat leads to another covered exit with a dry floor, k
   assert.equal(w.lids.length, 1)
   assert.equal(exitThreat(w.lids[0], w.actors, w.block, 2200), null)
   assert.equal(w.block(0,62,0).name, 'minecraft:dirt')
-  assert.ok(w.digs.length >= 6 && w.digs.every(p => p.y < 62 && p.travelStep))
+  assert.ok(w.digs.length >= 6 && w.digs.every(p => p.y < 62 && p.travelStep && p.accessPreparation === 'quarry' && p.expectedName === 'minecraft:dirt'))
 })
 
 test('a threat moving with the player cannot cause unlimited tunnelling or an exposed exit', async () => {
@@ -48,6 +48,26 @@ test('a threat moving with the player cannot cause unlimited tunnelling or an ex
   }
   assert.equal(w.lids.length, 0)
   assert.ok(w.digs.length > 0 && w.digs.length <= 16)
+})
+
+test('an armoured player can expose the feet of a lone pursuer without removing its own roof or the lower wall', async () => {
+  const w = scene()
+  const { advance } = require('../src/modes/pit-bypass')
+  const { hands, block, pit, actors } = w
+  const lid = pit.cover
+  pit.bypass = { scope: 'a', lid, count: 3, denied: new Set(['-1,0']) }
+  actors[0].position = { x: 1.5, y: 63, z: 0.5 }
+  const opt = { hands, block, hostiles: () => actors, cancelled: () => false, dayTime: 3000, armed: () => true }
+  for (const entityType of ['minecraft:creeper', 'minecraft:enderman']) {
+    actors[0].entityType = entityType
+    await advance(pit, { ...opt, hands: { ...hands, walk: async () => false }, block: (x,y,z) => Math.abs(x)+Math.abs(z)>2 ? { known:false } : block(x,y,z) })
+    assert.equal(w.digs.length, 0)
+  }
+  actors[0].entityType = 'minecraft:witch'
+  for (let i = 0; i < 2; i++) await advance(pit, opt)
+  assert.deepEqual(w.digs.map(p => [p.x,p.y,p.z]), [[1,61,0],[1,62,0]])
+  assert.equal(block(0,62,0).name, 'minecraft:dirt')
+  assert.equal(block(1,60,0).name, 'minecraft:dirt')
 })
 
 test('a protected wall, an unknown enemy or an unconfirmed walk never moves the cover record', async () => {

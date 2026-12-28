@@ -102,7 +102,8 @@ async function sidestep ({ ports, log = () => {}, aborted = () => false, tries =
   const at = Math.floor(start.y + 0.001)
   const here = () => { const now = feet(); return now ? { x: Math.floor(now.x), z: Math.floor(now.z) } : null }
   const isAir = found => found?.known === true && AIR.test(found.name ?? '')
-  const clear = async cell => {
+  const clear = async position => {
+    const cell = { ...position, travelStep: true }
     const found = block(cell.x, cell.y, cell.z)
     if (isAir(found)) return true
     if (found?.known !== true || wet(found) || LEAVES.test(found.name ?? '')) return false

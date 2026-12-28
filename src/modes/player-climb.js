@@ -78,7 +78,7 @@ async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep =
       if (!solid(cell.x, base - 1, cell.z)) continue
       let open = true
       for (const y of [base + 1, base]) {
-        const target = { x: cell.x, y, z: cell.z }
+        const target = { x: cell.x, y, z: cell.z, travelStep: true }
         if (isAir(block(target.x, y, target.z))) continue
         const tool = canMine(target) || (await ports.pick?.(target) && canMine(target))
         if (!(tool ? await mine(target) : ports.canDig?.(target) && await ports.dig(target))) { open = false; break }
@@ -109,7 +109,7 @@ async function climbOut ({ ports, log = () => {}, aborted = () => false, sleep =
       // climbShaft: the floor of a tunnel it walked may be passed through here
       // (the pillar fills the hole again; real Realm 2026-11-16 16:01-16:11 JST:
       // four steps up, then PROTECTED_BLOCK under its own corridor, six times).
-      const cell = { x: column.x, y, z: column.z, climbShaft: true }, found = block(cell.x, cell.y, cell.z)
+      const cell = { x: column.x, y, z: column.z, climbShaft: true, travelStep: true }, found = block(cell.x, cell.y, cell.z)
       if (isAir(found)) continue
       if (found?.known !== true) { reason = 'UNKNOWN_ABOVE'; break }
       if (LEAVES.test(found.name ?? '')) { reason = 'LEAVES_ABOVE'; break }

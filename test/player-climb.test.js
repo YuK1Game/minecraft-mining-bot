@@ -26,6 +26,15 @@ function world ({ feetY, surface, extra = {} }) {
   return { ports, calls, at, dirt: () => dirt }
 }
 
+test('full inventory can still clear the travel shaft without collecting the soil', async () => {
+  const sim = world({ feetY: 62, surface: 66 })
+  const allowed = sim.ports.canMine
+  sim.ports.canMine = cell => cell.travelStep === true && allowed(cell)
+  const result = await climbOut({ ports: sim.ports, sleep: async () => {} })
+  assert.equal(result.ok, true)
+  assert.equal(sim.at.y, 67)
+})
+
 test('mines the blocks above the head and pillars up until the feet are level with the ground', async () => {
   const sim = world({ feetY: 62, surface: 66 })
   const result = await climbOut({ ports: sim.ports, sleep: async () => {} })

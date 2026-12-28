@@ -232,7 +232,12 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     if (cancelled() || !(dayTime >= 1200 && dayTime < 10000)) return false
     return require('./pit-bypass').advance(pit, {
       hands, log, block: (x, y, z) => houseBuilt(getBlock(x, y, z), x, y, z),
-      hostiles: () => runtime.hostiles(), cancelled, dayTime
+      hostiles: () => runtime.hostiles(), cancelled, dayTime,
+      armed: () => {
+        const armor = runtime.armor?.(), bag = runtime.inventory()
+        return armor?.known && armor.worn?.filter(i => /(?:iron|diamond|netherite)_(helmet|chestplate|leggings|boots)$/.test(i.name)).length === 4 &&
+          bag?.known && !bag.uncertain && bag.items.some(i => i.count > 0 && /:(iron|diamond|netherite)_sword$/.test(i.name) && i.durabilityRemaining > 12)
+      }
     })
   }
   shared.playerPitBypass = bypass
