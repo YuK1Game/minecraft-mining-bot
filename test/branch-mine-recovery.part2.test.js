@@ -58,13 +58,14 @@ test('the pre-departure diamond order reserves the iron pick for diamonds and re
   assert.ok(held(w, 'diamond') > 0)
 })
 
-test('a Nether refit leaves side copper and surplus fuel in place while harvesting iron and refilling the pocket', async t => {
+for (const stage of ['nether', 'stronghold']) test(stage + ' refit leaves side copper and surplus fuel in place while harvesting iron and refilling the pocket', async t => {
   const w = createMineWorld(t)
   await upper(w)
   w.setFeet({ x: 9.5, y: 65.5, z: 6.5 })
   Object.assign(w.ctx.memory, { stage: 'nether', nether: { roundTrip: true } })
   w.ctx.shared.expeditionStarterOnly = true
-  w.branch.request = { resource: 'raw_iron', targetHeld: 20, layer: 'upper', requester: 'nether' }
+  w.ctx.memory.stage = stage
+  w.branch.request = { resource: 'raw_iron', targetHeld: 20, layer: 'upper', requester: stage }
   const wall = { x: 9, y: 66, z: 7 }
   const cells = stepCells(w.plan, mineSteps(w.plan, { layer: 'upper' }).filter(p => p.kind === 'main')[1])
   w.give('coal', 16)

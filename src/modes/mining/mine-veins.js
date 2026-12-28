@@ -32,8 +32,7 @@ function sideOres (ctx, branch, resource) {
   // A pre-departure diamond order may have only the last few iron
   // pick uses. Keep those for the request rather than a redstone pocket.
   if (resource === 'diamond' && require('./mine-commissioning').refitDiamonds(ctx, branch.request)) return ORES.diamond
-  if (resource !== 'raw_iron' || branch.request?.requester !== 'nether' ||
-      ctx.memory?.stage !== 'nether' || !ctx.memory.nether?.roundTrip ||
+  if (resource !== 'raw_iron' || !require('./mine-commissioning').refitMetals(ctx, branch.request) ||
       !ctx.shared?.expeditionStarterOnly) return ANY_ORE
   return count(ctx, 'coal') >= require('./mine-carry').RETAIN.coal ? KIT_ORE : KIT_WITH_FUEL
 }

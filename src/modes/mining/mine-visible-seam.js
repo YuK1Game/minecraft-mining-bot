@@ -1,5 +1,7 @@
 'use strict'
 
+const { refitMetals } = require('./mine-commissioning')
+
 const { mineSteps, segmentPoint, stepCells } = require('./mine-geometry')
 const { inspectDig } = require('./mine-excavate')
 const { ceilingPocket, ceilingOrder } = require('./mine-ceiling-pocket')
@@ -55,8 +57,7 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
   const { plan, request } = branch, id = level.id
   const gold = resource === 'raw_gold', metal = gold || resource === 'raw_iron'
   const label = gold ? '金' : metal ? '鉄' : 'ダイヤ'
-  const refit = metal && request?.requester === 'nether' && ctx.shared?.expeditionStarterOnly &&
-    ctx.memory?.stage === 'nether' && ctx.memory.nether?.roundTrip
+  const refit = metal && ctx.shared?.expeditionStarterOnly && refitMetals(ctx, request)
   if (gold && !refit) return null
   // The cursor names the NEXT section. After a confirmed cut we used
   // to cross the entire mine for a single unrelated section, then come
@@ -152,7 +153,7 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
 // the ordinary shaft and recheck the blocks and drops at the face.
 async function resumeIron (ctx, branch, active) {
   const { plan, request } = branch
-  if (request.requester !== 'nether' || ctx.memory.stage !== 'nether' || !ctx.memory.nether?.roundTrip ||
+  if (!refitMetals(ctx, request) ||
       require('./mine-layers').resumedIron(branch) || branch.progress[active].confirmedSteps < 12) return null
   const closed = new Set(plan.closed ?? [])
   let next = null
@@ -197,8 +198,8 @@ async function metalApproach (ctx, branch, id, resource = 'raw_iron') {
   const level = plan.layers.find(l => l.id === id), feet = ctx.getFeet?.()
   if (!level || !feet || Math.abs(feet.y - level.y) > 2 || !require('./mine-layers').supportsResource(level, resource)) return null
   const { inventory, count } = require('./mine-common')
-  const lamps = resource === 'raw_iron' && request.requester === 'nether' && ctx.memory.stage === 'nether' &&
-    ctx.memory.nether?.roundTrip && ctx.shared.expeditionStarterOnly && inventory(ctx) && count(ctx, 'stick') >= 4 &&
+  const lamps = resource === 'raw_iron' && refitMetals(ctx, request) &&
+    ctx.shared.expeditionStarterOnly && inventory(ctx) && count(ctx, 'stick') >= 4 &&
     !count(ctx, 'coal') && !count(ctx, 'charcoal') ? count(ctx, 'torch') : 0
   const lights = lamps >= 2 && lamps <= 6 ? lamps : 0
   const key = JSON.stringify([scope(ctx), plan.id, plan.revision, id, resource, lights])

@@ -217,7 +217,7 @@ test('a refit with no reachable iron in view can fuel the next cuts from a short
   assert.equal(w.digs.length, 0)
 })
 
-test('after a completed refit cut a fresh seam can precede an untouched distant branch, also on a well used floor', async t => {
+for (const stage of ['nether', 'stronghold']) test(stage + ' after a completed refit cut a fresh seam can precede an untouched distant branch, also on a well used floor', async t => {
   const w = createMineWorld(t)
   const { ctx } = w, { plan } = fixture('south')
   const id = 'upper', floor = plan.layers[0]
@@ -238,6 +238,7 @@ test('after a completed refit cut a fresh seam can precede an untouched distant 
   ctx.getFeet = () => plan.shaft.landings.find(l => l.layer === id).stand
   ctx.saveMine = async () => true
   w.put(stepCells(plan, target).clear[0], 'iron_ore')
+  ctx.memory.stage = branch.request.requester = stage
   branch.segmentTask = { stepId: original[cursor].id }
   assert.equal(await saveOreOrder(ctx, branch, id, 'raw_iron'), null)
   delete branch.segmentTask
