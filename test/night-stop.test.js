@@ -76,6 +76,13 @@ function world (patch = {}) {
 }
 const feet = { x: 5.4, y: 64, z: 7.6 }
 
+test('the full player footprint must fit over a one-block pit before the floor is dug', () => {
+  for (const offset of [0.19, 0.81]) {
+    assert.equal(planPit(world(), { ...feet, x: 5 + offset }).ready, false)
+    assert.equal(planPit(world(), { ...feet, z: -8 + offset }).ready, false)
+  }
+})
+
 test('a pit is three received solid cells under the feet with solid walls and floor; the cover goes in the top cell', () => {
   const p = planPit(world(), feet)
   assert.equal(p.ready, true, p.reason)

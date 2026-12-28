@@ -10,7 +10,7 @@
 // Here: the nearest cells within NEAR across and RISE up or down where the Bot can stand (feet and head received open,
 // no liquid) and whose pit plans, nearest first; then the ordinary movement walks to the first it previews, one at a
 // time, at most TRIES of them. The pit is then planned again where the Bot arrived.
-const { planPit } = require('./night-stop')
+const { planPit, fitsPit } = require('./night-stop')
 const { headClear } = require('./pit-tool')
 
 const NEAR = 4, RISE = 2, TRIES = 6, WAIT_MS = 8000
@@ -25,7 +25,7 @@ function pitSites (getBlock, feet, { near = NEAR, rise = RISE, skip = null } = {
   const fx = Math.floor(feet.x), fz = Math.floor(feet.z), fy = Math.round(feet.y)
   const out = []
   for (let dx = -near; dx <= near; dx++) for (let dz = -near; dz <= near; dz++) for (let dy = -rise; dy <= rise; dy++) {
-    if (!dx && !dz && !dy) continue
+    if (!dx && !dz && !dy && fitsPit(feet)) continue
     const x = fx + dx, y = fy + dy, z = fz + dz, at = { x: x + 0.5, y, z: z + 0.5 }
     if (!open(getBlock(x, y, z)) || !open(getBlock(x, y + 1, z)) || skip?.(at) === true) continue
     // The head cell air (pit-tool.js `headClear`): a plant in the feet cell is taken first, one in the head cell is not.
@@ -50,7 +50,7 @@ async function walkToSite ({ sites, preview, start, moving, feet, cancelled = ()
     const until = now() + waitMs
     while (now() < until && !cancelled() && moving()) await sleep(200)
     const at = feet()
-    if (at && Math.floor(at.x) === Math.floor(site.x) && Math.floor(at.z) === Math.floor(site.z) && Math.abs(at.y - site.y) < 0.6) return site
+    if (at && fitsPit(at) && Math.floor(at.x) === Math.floor(site.x) && Math.floor(at.z) === Math.floor(site.z) && Math.abs(at.y - site.y) < 0.6) return site
   }
   return null
 }

@@ -26,9 +26,14 @@ const AIRY = /^minecraft:(?:air|cave_air|void_air)$/
 const BAD = /water|lava|fire|magma|bedrock|obsidian|chest|shulker|barrel|furnace|spawner|bed$|_bed$|door|log|leaves|wood|planks|gravel|sand$|red_sand|concrete_powder|powder_snow|cobweb|portal/
 const solid = b => b?.known === true && b.boundingBox === 'block' && !BAD.test(b.name ?? '')
 
+// A player 0.6 blocks wide can stay supported by a neighbouring block
+// even after the block directly below was removed.
+const fitsPit = feet => [feet.x, feet.z].every(v => Math.abs(v - Math.floor(v) - 0.5) <= 0.2)
+
 function planPit (getBlock, feet) {
   if (!feet || ![feet.x, feet.y, feet.z].every(Number.isFinite)) return { ready: false, reason: 'POSITION_UNKNOWN' }
   const x = Math.floor(feet.x), z = Math.floor(feet.z), g = Math.round(feet.y)
+  if (!fitsPit(feet)) return { ready: false, reason: 'PIT_EDGE' }
   const at = (xx, y, zz) => getBlock(xx, y, zz)
   const dig = [g - 1, g - 2, g - 3].map(y => ({ x, y, z }))
   for (const c of dig) { const b = at(c.x, c.y, c.z); if (b?.known !== true) return { ready: false, reason: 'UNRECEIVED', cell: c }; if (!solid(b)) return { ready: false, reason: 'NOT_DIGGABLE', cell: c, name: b.name ?? null } }
@@ -96,4 +101,4 @@ function exitThreat (lid, hostiles, getBlock, dayTime) {
   return null
 }
 
-module.exports = { dayPhase, planPit, closePit, homeward, inPit, exitThreat, SHELTER_AT, RESUME_BEFORE }
+module.exports = { dayPhase, fitsPit, planPit, closePit, homeward, inPit, exitThreat, SHELTER_AT, RESUME_BEFORE }
