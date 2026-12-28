@@ -20,6 +20,25 @@ function ridge () {
   return { state, block, target, world, snow, mining }
 }
 
+test('a full travel pack does not prevent clearing a grass block on the way out', async () => {
+  const f = ridge()
+  Object.assign(f.snow, f.block('grass_block'))
+  f.state.inventory.items = Array.from({ length: 36 }, (_, slot) => ({ slot, name: 'minecraft:dirt', count: 64 }))
+  let feet = { x: 0.5, y: 65, z: 0.5 }
+  const ports = {
+    feet: () => feet, block: f.world.getBlock, fill: () => 0,
+    canMine: p => f.mining.preview([p]).ready,
+    mine: async p => {
+      assert.equal(p.travelStep, true)
+      Object.assign(f.snow, f.block('air'))
+      return true
+    },
+    walk: async p => { feet = p; return true }
+  }
+  const out = await buildWalk({ ports, target: f.target, done: p => p.x === 1 && p.z === 0 && p.y === 65, limits: { pad: 0, rise: 0 }, rounds: 1 })
+  assert.equal(out.ok, true, JSON.stringify(out))
+})
+
 test('a player walk can clear the exact received snow obstacle on an ice ridge once and then walk onto the cleared cell', async () => {
   const f = ridge()
   let feet = { x: 0.5, y: 65, z: 0.5 }

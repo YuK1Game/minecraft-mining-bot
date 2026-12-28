@@ -99,7 +99,8 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
 
   // The blocks in the way of one step: mined by the ordinary mining, by hand where no pickaxe may be used.
   async function clear (cells) {
-    for (const at of cells) {
+    for (const position of cells) {
+      const at = { ...position, travelStep: true }
       if (aborted()) return false
       if (isAir(at)) continue
       const seen = block(at.x, at.y, at.z)
