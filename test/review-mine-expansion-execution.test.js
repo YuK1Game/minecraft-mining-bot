@@ -75,6 +75,14 @@ test('a spent diamond survey preserves iron work and can resume its own cursor i
   assert.equal(resumed.branch.progress.upper.cursor, cursor)
   assert.deepEqual(resumed.branch.storage.pairs, branch.storage.pairs)
   assert.equal(mine.sites.length, 0)
+  const old = compactSite(resumed.branch), fresh = structuredClone(old)
+  delete fresh.diamondSurveyed
+  fresh.plan.shaft.approach.x += SWITCH_M + 50
+  const home = old.plan.shaft.approach, world = old.plan.scope
+  assert.equal(nearerSite([fresh], world, home, old.plan, 'diamond', old), fresh)
+  assert.equal(nearerSite([old], world, home, fresh.plan, 'diamond', fresh), null)
+  assert.equal(nearerSite([old], world, home, fresh.plan, 'raw_iron', fresh), old)
+  assert.equal(nearest([old, fresh], world, home, 'diamond')[0], fresh)
 })
 
 test('upper iron is actually built and delivered before lower observation; the same received mine later delivers diamond without resetting upper work', async t => {

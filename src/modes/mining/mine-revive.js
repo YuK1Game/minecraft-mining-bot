@@ -76,7 +76,8 @@ function revivable (site, world, resource = null, liveScope = null) {
 function reviveRank (site, resource) {
   if (!resource) return 0
   const open = unfinishedLayers(site, resource)
-  if (!open.length) return 2
+  if (!open.length) return 3
+  if (resource === 'diamond' && site.diamondSurveyed) return 2
   if (resource === 'diamond' && open.some(layer => layer.y === DIAMOND_PREFERRED_Y)) return 0
   return 1
 }
@@ -101,6 +102,10 @@ function nearerSite (sites, world, home, plan, resource = null, currentBranch = 
     const currentOpen = unfinishedLayers(currentBranch, resource).length > 0
     if (bestOpen && !currentOpen) return best
     if (!bestOpen && currentOpen) return null
+    // A nearby iron refit must not undo the switch to fresh diamond
+    // workings or send a fresh order back to the old shallow floor.
+    if (resource === 'diamond' && bestOpen && currentOpen &&
+        !!currentBranch.diamondSurveyed !== !!best.diamondSurveyed) return best.diamondSurveyed ? null : best
   }
   return flat(plan.shaft.approach, home) - flat(best.plan.shaft.approach, home) >= SWITCH_M ? best : null
 }
