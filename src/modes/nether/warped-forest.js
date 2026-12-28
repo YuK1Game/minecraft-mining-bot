@@ -160,9 +160,14 @@ function leaveBlindLanding (ctx, n, at, hunt, now) {
   const next = huntSite({ ...n, pearlHunt: { ...hunt, shutSites } })
   if (!next || shutSites.includes(`${next.x},${next.z}`)) return false
   const { floorOk } = require('./tunnel-cells')
-  const walls = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) =>
+  const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+  const walls = directions.filter(([dx, dz]) =>
     [0, 1].every(dy => floorOk(ctx.getBlock(at.x + dx, at.y + dy, at.z + dz))))
-  if (walls.length < 3 || require('./pearl-post').openRays(ctx.getBlock, at) > 0) return false
+  // A stair can leave two open neighbours, both facing rock one step
+  // beyond. Require received obstructions, never infer them from missing air.
+  const pocket = walls.length === 2 && directions.every(([dx, dz]) =>
+    [1, 2].some(d => floorOk(ctx.getBlock(at.x + dx * d, at.y + 1, at.z + dz * d))))
+  if ((!pocket && walls.length < 3) || require('./pearl-post').openRays(ctx.getBlock, at) > 0) return false
   hunt.shutSites = shutSites
   hunt.sinceGain = (hunt.sinceGain ?? 0) + Math.max(0, a.seen - a.at)
   delete hunt.arrived

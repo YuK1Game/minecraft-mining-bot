@@ -409,6 +409,24 @@ test('back from supplies with the stay\'s earlier minutes counted, the quiet is 
   assert.equal(n.pearlHunt.left, undefined)
 })
 
+test('a blind two-ended stair pocket under a ghast yields to another forest through the tunnel', async () => {
+  for (const end of [rock, air, { known: false }]) {
+    const { ctx, n } = fixture({ cargo: { stone_sword: 1 }, actors: [
+      { entityType: 'minecraft:ghast', alive: true, position: { x: 2110, y: 80, z: 1500 } }
+    ] })
+    n.warped = { x: 2100, z: 1500, d: 180 }
+    n.warpedCores = [{ x: 2132, z: 1532, d: 220, score: 8 }]
+    ctx.hands.pick = async () => false
+    n.pearlGoal = 14
+    ctx.getBlock = (x, y, z) => x === 2100 && y >= 60 && y <= 62
+      ? Math.abs(z - 1500) <= 1 ? air : end : rock
+    await stepPearlHunt(ctx, n, { target: 14, now: () => 1000 })
+    assert.equal(huntSite(n), n.warped)
+    await stepPearlHunt(ctx, n, { target: 14, now: () => 121000 })
+    assert.equal(huntSite(n), end === rock ? n.warpedCores[0] : n.warped)
+  }
+})
+
 test('a place the tunnel does not bring the Bot nearer to for five minutes is left out, and the next one is gone to', async () => {
   // Live 2026-12-10 13:22:50-13:26 JST: back and forth at a bastion's wall 6-16 m short of (1960, 1832).
   const { ctx, n, lines } = fixture({ feet: { x: 1965.5, y: 77, z: 1839.5 } })
