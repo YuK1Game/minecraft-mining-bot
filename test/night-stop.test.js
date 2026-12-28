@@ -27,6 +27,26 @@ test('an intact lid stays shut for nearby dawn mobs, not the ones in deep caves'
   assert.equal(look(200), null)
 })
 
+test('combat interrupting the cover transfer retries the newly observed slot without digging a second pit', async () => {
+  const { coverItem } = require('../src/travel/night-stop')
+  const item = { slot: 26, name: 'minecraft:cobblestone', count: 60 }
+  const bag = { known: true, items: [item] }
+  const slots = []
+  const options = { inventory: () => bag, cancelled: () => false, sleep: async () => {},
+    equip: async slot => {
+      slots.push(slot)
+      if (slot === 26) { item.slot = 19; throw Error('combat') }
+      item.slot = 4
+    } }
+  assert.equal((await coverItem(options)).slot, 4)
+  assert.deepEqual(slots, [26, 19])
+  item.slot = 27
+  assert.equal(await coverItem({ ...options, cancelled: () => true }), null)
+  bag.uncertain = true
+  assert.equal(await coverItem(options), null)
+  assert.equal(slots.length, 2)
+})
+
 test('the lid goes against a received wall exactly once and needs both the block and consumption', async () => {
   for (const issue of ['ok', 'missing', 'noConsumption', 'noBlock', 'cancelled']) {
     const item = { slot: 2, name: 'minecraft:dirt', count: 5 }, cover = { x: 4, y: 60, z: 5 }

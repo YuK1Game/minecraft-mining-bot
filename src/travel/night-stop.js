@@ -47,6 +47,23 @@ function planPit (getBlock, feet) {
   return { ready: true, dig, stand: { x: x + 0.5, y: g - 3, z: z + 0.5 }, cover: { x, y: g - 1, z } }
 }
 
+// A combat claim can interrupt an equip after the floor is already
+// gone. Re-read the source each time and trust only a received hotbar.
+async function coverItem ({ inventory, equip, cancelled, sleep }) {
+  const usable = /^minecraft:(?:dirt|cobblestone|cobbled_deepslate|stone|andesite|diorite|granite|deepslate|netherrack)$/
+  for (let i = 0; i <= 5 && !cancelled(); i++) {
+    const bag = inventory()
+    if (!bag?.known || bag.uncertain || !Array.isArray(bag.items)) return null
+    const blocks = bag.items.filter(b => b.count > 0 && b.slot >= 0 && b.slot < 36 && usable.test(b.name))
+    const item = blocks.find(b => b.slot < 9)
+    if (item) return item
+    if (!blocks.length || i === 5) break
+    try { await equip(blocks[0].slot) } catch { /* combat has priority */ }
+    if (!cancelled()) await sleep(350)
+  }
+  return null
+}
+
 // The two cells under the lid are the player's breathing space. The
 // support is a wall of the pit, never the empty cell under the lid.
 async function closePit ({ plan, item, getBlock, inventory, interactions, cancelled }) {
@@ -101,4 +118,4 @@ function exitThreat (lid, hostiles, getBlock, dayTime) {
   return null
 }
 
-module.exports = { dayPhase, fitsPit, planPit, closePit, homeward, inPit, exitThreat, SHELTER_AT, RESUME_BEFORE }
+module.exports = { dayPhase, fitsPit, planPit, closePit, coverItem, homeward, inPit, exitThreat, SHELTER_AT, RESUME_BEFORE }

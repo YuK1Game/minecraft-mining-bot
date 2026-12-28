@@ -88,10 +88,10 @@ function createLongTravelRuntime (rt) {
       }
       if (!(await wait(() => { const f = feet(); return !!f && f.y <= cell.y + 0.05 }, 5000))) return { ok: false, reason: 'FALL_UNCONFIRMED' }
     }
-    const PLACEABLE = /^minecraft:(?:dirt|cobblestone|cobbled_deepslate|stone|andesite|diorite|granite|deepslate|netherrack)$/
-    let item = items().find(i => PLACEABLE.test(i.name ?? '') && i.count > 0 && i.slot <= 8) ?? items().find(i => PLACEABLE.test(i.name ?? '') && i.count > 0)
-    if (!item) return { ok: false, reason: 'NO_COVER_BLOCK' }
-    if (item.slot > 8) { try { await rt.operations.inventory.equip(item.slot) } catch {} item = items().find(i => PLACEABLE.test(i.name ?? '') && i.count > 0 && i.slot <= 8) }
+    const item = await NS.coverItem({
+      inventory: () => rt.working().inventory, equip: slot => rt.operations.inventory.equip(slot), sleep,
+      cancelled: () => cancelled() || !NS.inPit(plan.cover, feet())
+    })
     if (!item) return { ok: false, reason: 'COVER_NOT_IN_HOTBAR' }
     if (cancelled()) return { ok: false, reason: 'LONG_TRAVEL_CANCELLED' }
     return NS.closePit({ plan, item, getBlock: (x, y, z) => rt.host.world.getBlock(x, y, z),
