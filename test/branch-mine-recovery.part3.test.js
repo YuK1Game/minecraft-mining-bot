@@ -72,6 +72,25 @@ test('a begun section a stalled goal lets go twice is closed, then skipped befor
 
 // Live 2026-12-06 06:13-07:11 JST: the section's close waited on a fill of the cell the Bot's head was in, and the
 // stalled goal's release did not reach the record. A section begun twenty minutes ago is let go by its own clock.
+test('a received shrieker on another height closes the next deep branch before walking or mining', async t => {
+  const w=createMineWorld(t), plan=createMineGeometry({scope:w.plan.scope,anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:48,lowerY:-44,width:24,length:32})
+  const steps=mineSteps(plan,{layer:'lower'}), cursor=steps.findIndex(s=>s.kind==='branch' && s.offset===3)
+  const step=steps[cursor], p=stepCells(plan,step).clear[0]
+  w.branch.plan=plan
+  const state=createMineState(plan,{layer:'lower'})
+  state.cursor=cursor
+  w.branch.progress.lower=state
+  w.put({x:p.x-8,y:p.y-3,z:p.z-5},'sculk_shrieker')
+  const digs=w.digs.length, at=w.feet()
+  const out=await require('../src/modes/mining/mine-controller').stepLayer(w.ctx,w.branch,'lower')
+  assert.equal(out.code,'MINE_SEGMENT_CLOSED')
+  assert.ok(w.lines.some(line=>line.includes('シュリーカー')))
+  assert.ok(w.branch.progress.lower.cursor>cursor)
+  assert.equal(w.branch.progress.lower.confirmedSteps,state.confirmedSteps)
+  assert.deepEqual(w.feet(),at)
+  assert.equal(w.digs.length,digs)
+})
+
 test('a begun section unfinished for twenty minutes is skipped before any walk', async t => {
   const w=createMineWorld(t),plan=createMineGeometry({scope:w.plan.scope,anchor:{x:0,z:0},direction:'east',surfaceY:70,upperY:66,lowerY:60,width:12,length:32})
   w.branch.plan=plan;w.branch.progress={upper:createMineState(plan,{layer:'upper'}),lower:createMineState(plan,{layer:'lower'})}

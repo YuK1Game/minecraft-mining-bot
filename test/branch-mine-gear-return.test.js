@@ -39,6 +39,17 @@ test('a Nether refit that died on a finished overworld branch can use the ladder
   ctx.memory.lastDeath.position = drop.position = stepCells(plan, steps[cursor]).clear[0]
   ctx.memory.lastDeath.stage = 'nether'
   assert.equal(mineLoot(ctx.memory, ctx.runtime)?.layer, 'upper')
+  ctx.memory.stage = ctx.memory.lastDeath.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  assert.equal(mineLoot(ctx.memory, ctx.runtime)?.layer, 'upper')
+  const host = ctx.runtime.host
+  ctx.runtime.host = () => ({ entities: { snapshot: () => [drop, { dimension: 'overworld', entityType: 'minecraft:warden',
+    positionKnown: true, position: { ...drop.position, y: drop.position.y + 11 } }] } })
+  assert.equal(mineLoot(ctx.memory, ctx.runtime), null)
+  ctx.runtime.host = host
+  ctx.memory.stronghold.departed = true
+  assert.equal(mineLoot(ctx.memory, ctx.runtime), null)
+  ctx.memory.stronghold.departed = false
   w.branch.progress.upper.cursor = cursor
   assert.equal(mineLoot(ctx.memory, ctx.runtime), null)
   w.branch.progress.upper.cursor++

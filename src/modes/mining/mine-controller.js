@@ -145,6 +145,21 @@ async function stepLayer(ctx,branch,layer,{lobbyOnly=false,finishOnly=false}={})
     return {...results.partial('MINE_SEGMENT_CLOSED',{progress:{layer,cursor:branch.progress[layer].cursor}}),serverConfirmed:true}
   }
   const planned=stepCells(branch.plan,step),recorded=branch.segmentTask?.retainedTorchSupport
+  if(!branch.segmentTask && !branch.pendingAction && !branch.intent && ['main','branch'].includes(step.kind)){
+    const before=scope(ctx),plan=branch.plan
+    const danger=await require('./mine-sculk').danger(ctx,planned)
+    if(!live(ctx,before) || plan!==branch.plan || progress!==branch.progress[layer] || branch.segmentTask)return stopped()
+    if(danger){
+      const closed=new Set(plan.closed??[])
+      const cut=require('./mine-cut').mainCut(plan,steps,step,closed)
+      for(const id of cut??[step.id])closed.add(id)
+      branch.progress[layer]=state.skipMineSegment(progress,{segmentId:step.segmentId,code:'MINE_PLANNED_HAZARD',plan:{...plan,closed:[...closed]},liveScope:before})
+      if(!await save(ctx,branch,before)){branch.progress[layer]=progress;return blocked('MINE_CHECKPOINT','危険区間の記録を保存します。','owner_released')}
+      const detail=`採掘場: ${danger}を確認したため、${step.id} から先を掘らずに別の通路を探します。`
+      ctx.log?.(detail)
+      return results.partial('MINE_SEGMENT_CLOSED',{detail,progress:{layer,cursor:branch.progress[layer].cursor}})
+    }
+  }
   const retained=retainStorageTorchSupport(ctx,branch.plan,step,planned,recorded)
   if(recorded && !retained)return blocked('MINE_RETAINED_LAYOUT_CHANGED','残した丸石と周囲の通路を再確認します。')
   const cells=retained??planned,feet=ctx.getFeet()

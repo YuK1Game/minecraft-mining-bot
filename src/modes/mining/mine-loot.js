@@ -15,7 +15,8 @@ const GEAR = /^minecraft:(?:.*_(?:sword|pickaxe|helmet|chestplate|leggings|boots
 // prefix. A future branch on the same Y is not a return route.
 function deathLevel (record) {
   const death = record?.lastDeath, branch = record?.early?.mine?.branch, plan = branch?.plan
-  if (!['early', 'nether'].includes(record?.stage) || death?.dimension !== 'overworld' || !death.position ||
+  const refitting = record?.stage === 'stronghold' && death?.stage === 'stronghold' && !record.stronghold?.departed
+  if ((!refitting && !['early', 'nether'].includes(record?.stage)) || death?.dimension !== 'overworld' || !death.position ||
       !plan?.shaft?.ladder || !Array.isArray(plan.layers)) return null
   const level = plan.layers.find(l => branch.shaft?.landings?.[l.id] && Math.abs(death.position.y - l.y) <= 3)
   if (!level) return null
@@ -43,6 +44,7 @@ function mineLoot (record, runtime) {
   if (!level) return null
   const actors = runtime.host?.()?.entities?.snapshot?.({ kind: 'all' }) ?? []
   const nearby = actors.filter(a => a.dimension === 'overworld' && a.alive !== false)
+  if (nearby.some(a => a.entityType === 'minecraft:warden' && (!a.positionKnown || !a.position || distance(a.position, death.position) <= 32))) return null
   if (nearby.some(a => a.kind === 'player' && (!a.positionKnown || !a.position || distance(a.position, death.position) <= 8))) return null
   const drops = nearby.filter(a => a.kind === 'item' && a.positionKnown === true && a.position && distance(a.position, death.position) <= 7 &&
     a.uniqueId != null && a.count > 0 && GEAR.test(a.name) && misses.filter(id => id === String(a.uniqueId)).length < 2 &&
