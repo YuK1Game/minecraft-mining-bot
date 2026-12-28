@@ -57,6 +57,17 @@ function fixture (chest, items, ports = {}) {
   return { api: createDragonSupplies(ctx), calls, ctx }
 }
 
+test('a full home chest makes room for pearls before a second trip and respects the stack limit', async () => {
+  const name = 'minecraft:ender_pearl'
+  const chest = fullOf('minecraft:cobblestone', { 1: slot(1, name, 16), 3: slot(3, 'minecraft:dirt', 3) })
+  const { api, calls } = fixture(chest, [slot(0, name, 7)])
+  assert.equal(reserveRoom(chest, [{ name, count: 7 }]).fits, false)
+  await api.store(position, 'ender_pearl', 23)
+  await api.store(position, 'ender_pearl', 23)
+  assert.deepEqual(calls, ['withdraw minecraft:dirt 3', 'deposit minecraft:ender_pearl 7'])
+  assert.equal(reserveRoom(chest, [{ name, count: 7 }]).fits, true)
+})
+
 const GEAR = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots', 'iron_sword', 'shield']
 // The armour and the sword come before the food in the home kit: both fixtures already hold them, in the chest and in hand.
 const stocked = () => Object.fromEntries(GEAR.map((name, i) => [i + 1, slot(i + 1, 'minecraft:' + name, 1)]))

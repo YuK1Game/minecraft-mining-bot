@@ -967,11 +967,25 @@ function createDragonSupplies (ctx) {
       keep ? Math.min(amount, Math.max(0, count(name, slots) - keep)) : amount, true), { aborted: cancelled })
     return await box.deposit(pos, select(rows(), name, amount, false), { aborted: cancelled })
   }
+  async function makeRoom (pos, slots, name, amount, label) {
+    const stacks = select(rows(), name, amount, false)
+    if (!stacks.length) return null
+    const { fits, evict } = reserveRoom(slots, stacks)
+    if (fits) return null
+    if (!evict) return pending(label + 'が満杯で、取り出せる石材もありません（' + name + ' を入れられません）。')
+    const out = await box.withdraw(pos, seen => seen.filter(slot => slot.slot === evict.slot && slot.name === evict.name && slot.count === evict.count).map(slot => ({ chestSlot: slot.slot, name: slot.name, count: slot.count })), { aborted: cancelled })
+    const taken = out.progress?.confirmedTransferred ?? 0
+    return pending(label + 'が満杯のため、' + bare(evict.name) + ' を取り出して ' + name + ' の場所を空けます（' + taken + ' 個' + (taken ? '' : '・' + (out.detail ?? out.code ?? '取り出せませんでした')) + '）。')
+  }
   async function bank (pos, item, amount, take) {
     const name = bare(item), slots = await inspect(pos)
     if (!slots) return pending('補給用のラージチェストを開き、54枠を確認します。')
     const observed = take ? held(name) : count(name, slots)
     if (observed >= amount) return done(name + ' の保管数・所持数を確認しました。')
+    if (!take) {
+      const clearing = await makeRoom(pos, slots, name, amount - observed, '本拠点のラージチェスト')
+      if (clearing) return clearing
+    }
     const keep = take && require('./dragon-reserve-seen').foodFloor(ctx, name, observed)?.(pos)
     await moveStock(pos, name, amount - observed, take, keep)
     return pending(name + ' の移動後の数量を確認します。')
@@ -1013,13 +1027,8 @@ function createDragonSupplies (ctx) {
       }
       if (!recovering) {
         // A full chest takes nothing: one stack of rubble comes out first (dragon-reserve-room.js).
-        const room = reserveRoom(slots, select(rows(), name, Math.min(wanted, available), false))
-        if (!room.fits && !room.evict) return pending('予備のラージチェストが満杯で、取り出せる石材もありません（' + name + ' を入れられません）。')
-        if (!room.fits) {
-          const out = await box.withdraw(pos, seen => seen.filter(slot => slot.slot === room.evict.slot && slot.name === room.evict.name && slot.count > 0).map(slot => ({ chestSlot: slot.slot, name: slot.name, count: slot.count })), { aborted: cancelled })
-          const taken = out.progress?.confirmedTransferred ?? 0
-          return pending('予備のラージチェストが満杯のため、' + bare(room.evict.name) + ' を取り出して ' + name + ' の場所を空けます（' + taken + ' 個' + (taken ? '' : '・' + (out.detail ?? out.code ?? '取り出せませんでした')) + '）。')
-        }
+        const clearing = await makeRoom(pos, slots, name, Math.min(wanted, available), '予備のラージチェスト')
+        if (clearing) return clearing
       }
       // A move that moved nothing is said with its reason and counted: three in a row leave that thing for now (live
       // 2026-11-26 18:45-18:53 JST: 「food の予備装備の移動を確認します」 2,700 times in eight minutes, nothing moved, no reason).
