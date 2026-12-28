@@ -224,6 +224,28 @@ test('an ice corner can open a two-cell recess behind the entry, without breakin
   }
 })
 
+test('a fresh authoritative position can confirm swimming while bobbing, but prediction, stale and divergent poses cannot', async () => {
+  for (const issue of ['received', 'predicted', 'old', 'apart', 'life']) {
+    const f = scene()
+    f.set({ x: 7.5, y: 62.55, z: 0.5 })
+    f.ctx.runtime.mineConfirmPosition = async () => null
+    const receive = () => Object.assign(f.raw, {
+      positionSource: issue === 'predicted' ? 'client_prediction' : 'correct_player_move_prediction',
+      positionUpdatedAt: new Date(Date.now() - (issue === 'old' ? 5000 : 0)).toISOString(),
+      position: { ...f.ctx.where(), x: f.ctx.where().x + (issue === 'apart' ? 2 : 0) }
+    })
+    receive()
+    const move = f.ctx.operations.movement.start
+    f.ctx.operations.movement.start = async (...args) => {
+      await move(...args)
+      if (issue === 'life') f.raw.lifecycle.deathId++
+      receive()
+    }
+    assert.equal(await swimStep(f.ctx, goal, f.scope), issue === 'received', issue)
+    assert.equal(f.moves.length, ['life', 'received'].includes(issue) ? 1 : 0)
+  }
+})
+
 test('a swim rechecks danger and scope for every input and returns the controls to the normal exit near a forward landing', async () => {
   const f = scene()
   f.set({ x: 7.5, y: 62.55, z: 0.5 })

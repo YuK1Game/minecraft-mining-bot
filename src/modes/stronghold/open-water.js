@@ -135,15 +135,36 @@ async function leg (ctx, goal, scope, target, top, bank = null) {
   return skipped(ctx, '遊泳後の進みが不足しています。' + String(ctx.runtime.motion()?.reason ?? '').slice(0, 88))
 }
 
+// A swimmer may never be still long enough for the ordinary stand
+// check. Accept only a recent server movement packet in this body of
+// water. The current working position alone never proves progress.
+function receivedSwim (ctx, scope) {
+  const raw = ctx.runtime.raw(), stamp = raw?.positionUpdatedAt, eye = raw?.position
+  if (!eye || !['server_post_move', 'move_player', 'correct_player_move_prediction'].includes(raw.positionSource)) return null
+  const at = typeof stamp === 'number' ? stamp : Date.parse(stamp)
+  const feet = { x: eye.x, y: eye.y - 1.62, z: eye.z }
+  if (![feet.x,feet.y,feet.z,at].every(Number.isFinite)) return null
+  const valid = () => {
+    const age = Date.now() - at, here = ctx.getFeet()
+    return !ctx.cancelled() && age >= 0 && age <= 1500 && observedScope(ctx.runtime.mineState()) === scope &&
+      ctx.runtime.raw().positionUpdatedAt === stamp && here && flat(here, feet) <= 0.25 &&
+      Math.abs(here.y-feet.y) <= 0.45 && surface(ctx.getBlock, feet) != null &&
+      surface(ctx.getBlock, feet) === surface(ctx.getBlock, here)
+  }
+  return valid() ? { feet, valid } : null
+}
+
 async function swimReceipt (ctx, scope, operationId) {
   // A correction can invalidate a probe while the body is bobbing.
   // Request a new observation from the new pose in the same life.
   for (let n = 0; n < 3 && !ctx.cancelled() && observedScope(ctx.runtime.mineState()) === scope; n++) {
+    const received = receivedSwim(ctx, scope)
+    if (received) return received
     const bound = await receipt(ctx, scope, { radius: 0.75, operationId })
     if (bound?.valid()) return bound
     if (n < 2) await delay(ctx, 100)
   }
-  return null
+  return receivedSwim(ctx, scope)
 }
 
 // A tiny isolated ledge can have a wall directly behind it. If required
