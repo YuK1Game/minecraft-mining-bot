@@ -1381,7 +1381,8 @@ function createDragonSupplies (ctx) {
       // dropped the arrows at 59/64 for fishing again).
       const passKey = kind + ':' + name, passed = ctx.shared.dragonKitPassed ??= {}
       if (TOPPED.has(name) && equipped + carried >= Math.ceil(need * 0.5)) { passed[passKey] = true; continue }
-      if (TOPPED.has(name) && passed[passKey] && equipped + carried >= (minimum ?? Math.ceil(need * KIT_KEEP))) continue
+      if (TOPPED.has(name) && equipped + carried >= (minimum ?? Math.ceil(need * KIT_KEEP)) &&
+          (passed[passKey] || kind === 'end' && require('./stronghold/outpost-supplies').atStockedPortal(ctx))) continue
       if (tiered && kind === 'end' && name === 'food' && carried >= OTHER_KIT_FLOOR.food && require('./stronghold/trip-room').outpost(ctx)) {
         saidOnce(`要塞の復帰地点と起動したポータルを確認しました。移動後に残った食料${carried}個で本戦へ進みます。`)
         continue

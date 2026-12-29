@@ -35,7 +35,18 @@ function split (ctx, position, name, total, recovering) {
   if (recovering) return { amount: Math.max(minimum, Math.min(extra, total)), keep: 0 }
   const share = Math.floor(total * extra / (active + extra))
   const amount = Math.max(minimum, Math.min(extra, share, total - battle))
-  return { amount, keep: Math.max(battle, Math.min(active, total - amount)) }
+  // Only the named outpost after departure may use the same three-eighths
+  // floor as an already accepted kit. Keep the full reserve minimum intact.
+  const floor = Math.ceil(active * KIT_KEEP)
+  const keep = total >= minimum + floor ? floor : battle
+  return { amount, keep: Math.max(keep, Math.min(active, total - amount)) }
 }
 
-module.exports = { tripStock, split, KIT_KEEP }
+function atStockedPortal (ctx) {
+  const s = ctx.memory?.stronghold
+  return !!s?.reserve && !!s.outpostChest && !!s.departed && !!s.kitReady &&
+    !!ctx.shared?.expeditionStarterOnly && ctx.memory.stage === 'stronghold' &&
+    !require('../keep-inventory').keepInventoryRule(ctx) && require('./trip-room').outpost(ctx)
+}
+
+module.exports = { tripStock, split, atStockedPortal, KIT_KEEP }

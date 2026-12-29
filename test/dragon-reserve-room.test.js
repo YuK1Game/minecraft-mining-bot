@@ -336,3 +336,41 @@ test('a full chest with nothing to take out says so and sends nothing', async ()
   assert.match(answer.reason, /満杯で、取り出せる石材もありません（food を入れられません）/)
   assert.deepEqual(f.calls, [])
 })
+
+test('a stocked survival outpost splits travel expenses within the existing accepted kit floors', async () => {
+  const { count } = require('../src/modes/dragon-supply-kit')
+  for (const [arrows, food, rock] of [[85, 27, 160], [72, 24, 96]]) {
+    const f = outpost({ arrow: arrows, cooked_beef: food, cobblestone: rock })
+    const stock = await f.transfer('stock')
+    assert.ok(stock.done, JSON.stringify(stock))
+    for (const [name, kept, stashed] of [['arrow', arrows - 24, 24], ['food', food - 12, 12], ['cobblestone', rock / 2, rock / 2]]) {
+      assert.equal(count(name, f.items), kept)
+      assert.equal(count(name, f.chest), stashed)
+    }
+    assert.ok(f.gear.every(name => count(name, f.chest) === 1))
+    const s = f.ctx.memory.stronghold
+    s.reserve = true
+    f.ctx.shared.playerHouse = { origin: { x: 1500, y: 64, z: 0 } }
+    f.ctx.operations.food = { snapshot: () => ({ hunger: 20 }) }
+    f.ctx.operations.perception = { entities: () => [] }
+    f.ctx.runtime.armor = () => ({ known: true, worn: ['helmet', 'chestplate', 'leggings', 'boots']
+      .map(piece => ({ name: 'minecraft:diamond_' + piece, count: 1 })) })
+    f.ctx.getBlock = (x, y, z) => x === s.bed.x && y === s.bed.y && z === s.bed.z ? { known: true, name: 'minecraft:bed' }
+      : y === s.portal.y && Math.abs(x - s.portal.x) <= 1 && Math.abs(z - s.portal.z) <= 1 ? { known: true, name: 'minecraft:end_portal' } : { known: false }
+    f.ctx.shared.dragonKitPassed = {}
+    const ready = await f.api.prepare('end')
+    assert.ok(ready.done, JSON.stringify(ready))
+    f.ctx.memory.stage = 'end'
+    f.items.length = 0
+    assert.ok((await f.transfer('recover')).done)
+    assert.equal(count('arrow', f.items), 24)
+    assert.equal(count('food', f.items), 12)
+  }
+})
+
+test('an outpost with less than the two accepted stocks must still replenish the shortage', async () => {
+  for (const [name, delta] of [['arrow', { arrow: 71 }], ['food', { cooked_beef: 23 }], ['cobblestone', { cobblestone: 95 }]]) {
+    const f = outpost({ arrow: 85, cooked_beef: 27, cobblestone: 160, ...delta })
+    assert.equal((await f.transfer('stock')).missing?.name, name)
+  }
+})
