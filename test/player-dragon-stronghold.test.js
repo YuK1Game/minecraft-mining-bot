@@ -110,6 +110,30 @@ test('confirmed outer stone approach crosses a filled frame beside lava using th
   }
 })
 
+test('a displaced outpost builder returns to the received bed floor rather than aiming at raised portal stairs', async () => {
+  const { get, set } = world(), portal = { x: 0, y: 8, z: 0 }, bed = { x: 5, y: 6, z: 2 }
+  for (let x = -6; x <= 17; x++) for (let z = -5; z <= 5; z++) set({ x, y: 5, z }, block('stone_bricks', 1))
+  for (const p of frames(portal)) set(p, block('end_portal_frame', 2, { end_portal_eye_bit: 0 }))
+  set(bed, block('bed', 3))
+  const s = { departed: true, kitReady: true, portal, bed, spawnAt: 123, stair: { entered: true } }
+  const record = { stage: 'stronghold', stronghold: s }
+  let feet = { x: 14.5, y: 6, z: 1.5 }, opened = 0
+  const moves = [], ctx = { shared: { expeditionStarterOnly: true }, getFeet: () => feet, getBlock: get,
+    where: () => ({ ...feet, y: feet.y + 1.62 }), cancelled: () => false,
+    runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items: [] }) },
+    operations: { quarry: { travelStatus: () => ({ busy: false }) } },
+    hands: { walk: async p => { moves.push(p); if (p.y !== 6 || p.z !== 2.5 || p.x !== 4.5) return false
+      feet = p; return true } },
+    storage: { chest: async () => { opened++; return null } } }
+  const bot = createDragonStronghold(ctx)
+  await bot.step(record)
+  assert.deepEqual(moves[0], { x: 4.5, y: 6, z: 2.5 })
+  assert.equal(opened, 0)
+  await bot.step(record)
+  assert.equal(opened, 1)
+  assert.equal(s.outpostChest, undefined)
+})
+
 test('loss of all blaze material goes back to the Nether while retaining a discovered stronghold', async () => {
   const record = { stage: 'stronghold', stronghold: { surface: { x: 42, y: 63, z: 2 } }, nether: { homeGate: { x: 2, y: 63, z: 2 } } }
   const job = createDragonStronghold({

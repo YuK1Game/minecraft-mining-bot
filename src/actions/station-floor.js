@@ -14,10 +14,11 @@
 // Loose and wet floors stay refused as for every placement (sand, gravel, powder, liquids, scaffolding), and so does
 // anything that is not a plain full block (chests, slabs, fences, doors: not named here).
 const STATIONS = new Set(['minecraft:crafting_table', 'minecraft:furnace'])
+const MASONRY = /^minecraft:(?:stonebrick|(?:cracked_|mossy_)?stone_bricks)$/
 const FLOOR = new RegExp('^minecraft:(?:' + [
   '(?:[a-z_]+_)?leaves2?', 'azalea_leaves_flowered', '[a-z_]+_log', '[a-z_]+_wood', '(?:crimson|warped)_(?:stem|hyphae|nylium)',
   'netherrack', 'basalt', 'smooth_basalt', 'blackstone', 'nether_brick', 'nether_bricks', 'red_nether_brick', 'soul_soil',
-  'obsidian', 'crying_obsidian', 'end_stone', 'sandstone', 'red_sandstone', 'mossy_cobblestone', 'stone_bricks', 'stonebrick',
+  'obsidian', 'crying_obsidian', 'end_stone', 'sandstone', 'red_sandstone', 'mossy_cobblestone',
   'podzol', 'mycelium', 'mud', 'packed_mud', 'terracotta', 'hardened_clay',
   // A bastion's walls and floors, and the nether's other full blocks: live 2026-12-11 10:58:38 and 10:59:10 JST at a
   // bastion's polished blackstone bricks near (2005, 78, 1838), out of pickaxes with sticks, 35 cobblestone and two
@@ -30,6 +31,13 @@ const HAZARD = /(?:water|lava|sand$|gravel$|concrete_powder$|anvil$|scaffolding)
 
 // item: the block being placed (minecraft:crafting_table). support: the received block under its cell.
 function stationFloorOk (item, support) {
+  // In a portal room the same brick floor has to support a workstation,
+  // a double chest, and the cobblestone steps outside the frame ring.
+  if (MASONRY.test(support?.name)) {
+    return (STATIONS.has(item) || item === 'minecraft:chest' || item === 'minecraft:cobblestone') &&
+      support.known === true && support.boundingBox === 'block' && !support.extra?.length &&
+      !support.protected && !support.protectionSource
+  }
   return STATIONS.has(item) && support?.known === true && support.boundingBox === 'block' && typeof support.name === 'string' &&
     !support.extra?.length && !HAZARD.test(support.name) && FLOOR.test(support.name)
 }

@@ -209,6 +209,14 @@ function createDragonStronghold (ctx) {
     if (distance(center(p), at) <= 8 && (s.bed && bedAlive(s.bed) || visibleFrame(p, at))) return true
     if (s.bed && bedAlive(s.bed) && distance(center(s.bed), at) <= 4 && distance(center(p), at) <= 18) return true
     if (distance(center(p), at) <= 18) {
+      // A blocked job can move aside through the doorway. Return to a
+      // known walkable landing before considering the raised frame ring.
+      if (s.bed && s.spawnAt && bedAlive(s.bed) && Math.abs(at.y - s.bed.y) <= 3) {
+        for (const stand of bedStands(getBlock, s.bed).slice(0, 4)) {
+          if (cancelled()) return false
+          if (await hands.walk(stand)) return false
+        }
+      }
       const cells = [...walkableCells({ ...at, y: at.y + 1.62 }, getBlock).values()]
       const candidates = cells.filter(q => flat(center(q), center(p)) >= 3 && distance(center(q), center(p)) < 8 && visibleFrame(p, center(q)))
       for (const q of candidates.sort((a, b) => distance(center(a), at) - distance(center(b), at)).slice(0, 3)) {

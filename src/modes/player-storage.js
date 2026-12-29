@@ -29,6 +29,8 @@ const { placementSupportOk } = require('../quarry/storage/storage-site-terrain')
 const { placementTopVisible } = require('../actions/action-access')
 
 const CHEST = 'minecraft:chest'
+const { stationFloorOk } = require('../actions/station-floor')
+const chestSupport = b => placementSupportOk(b) || stationFloorOk(CHEST, b)
 const TABLE = 'minecraft:crafting_table'
 const AIR = /^minecraft:(?:air|cave_air|void_air|short_grass|fern|leaf_litter)$/
 const START_AT = 34, NEAR = 5, AGAIN_MS = 60000
@@ -68,7 +70,7 @@ function chestCell (getBlock, feet, cell) {
   if (cell.x === fx && cell.z === fz) return false
   if (Math.abs(cell.y - fy) > 1 || Math.hypot(cell.x + 0.5 - feet.x, cell.z + 0.5 - feet.z) > 3.5) return false
   const here = getBlock(cell.x, cell.y, cell.z), below = getBlock(cell.x, cell.y - 1, cell.z)
-  if (!(here?.known === true && AIR.test(here.name ?? '') && !here.extra?.length && placementSupportOk(below) && !/chest|crafting_table|furnace|leaves|sand$|gravel$/.test(below.name ?? '') && lidFree(getBlock, cell))) return false
+  if (!(here?.known === true && AIR.test(here.name ?? '') && !here.extra?.length && chestSupport(below) && !/chest|crafting_table|furnace|leaves|sand$|gravel$/.test(below.name ?? '') && lidFree(getBlock, cell))) return false
   return !!placementTopVisible({ state: { position: { x: feet.x, y: feet.y + 1.62, z: feet.z } }, target: cell, getBlock: p => getBlock(p.x, p.y, p.z) })
 }
 
@@ -118,7 +120,7 @@ function findChestStands (getBlock, origin, skip = new Set()) {
     for (let dy = -2; dy <= 2; dy++) {
       const x = ox + dx, y = oy + dy, z = oz + dz
       const floor = getBlock(x, y - 1, z), body = getBlock(x, y, z), head = getBlock(x, y + 1, z)
-      if (!placementSupportOk(floor) || !AIR.test(body?.name ?? '') || body?.known !== true || body?.extra?.length ||
+      if (!chestSupport(floor) || !AIR.test(body?.name ?? '') || body?.known !== true || body?.extra?.length ||
         !AIR.test(head?.name ?? '') || head?.known !== true || head?.extra?.length) continue
       const stand = { x: x + 0.5, y, z: z + 0.5 }
       if (chestCells(getBlock, stand, null, skip).length === 2) candidates.push({ stand, dist: Math.hypot(dx, dy * 1.5, dz) })

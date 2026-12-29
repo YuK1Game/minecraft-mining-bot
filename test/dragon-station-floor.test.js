@@ -58,3 +58,27 @@ test('the floor rule by itself: only the two workstations, only received plain b
   assert.equal(stationFloorOk('minecraft:crafting_table', { ...leaves, extra: [{ name: 'minecraft:water' }] }), false)
   assert.equal(stationFloorOk('minecraft:crafting_table', null), false)
 })
+
+test('a pair on a dry portal-room floor passes both chest planning and the real placement preview', () => {
+  const { chestCells } = require('../src/modes/player-storage')
+  const feet = { x: 0.5, y: 65, z: 0.5 }
+  for (const name of ['stone_bricks', 'cracked_stone_bricks', 'mossy_stone_bricks', 'stonebrick']) {
+    const f = fixture()
+    const floor = { known: true, name: 'minecraft:' + name, boundingBox: 'block', runtimeId: 20, extra: [] }
+    const at = support => (x, y, z) => y === 64 ? support : { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+    const pair = chestCells(at(floor), feet)
+    assert.equal(pair.length, 2, name)
+    for (const p of pair) {
+      f.setBlock({ ...p, y: p.y - 1 }, name)
+      assert.ok(f.interactions.previewPlace({ position: p, slot: 3, alignFacing: true }).ready, name)
+    }
+    f.setBlock(f.floor, name)
+    for (const slot of [0, 1, 2]) assert.ok(f.interactions.previewPlace({ position: f.target, slot }).ready, name)
+    for (const issue of [{ known: false }, { extra: [{ name: 'minecraft:water' }] }, { protected: true },
+      { boundingBox: 'empty' }, { name: 'minecraft:infested_stone_bricks' }, { name: 'minecraft:stone_brick_stairs' }]) {
+      const invalid = { ...floor, ...issue }
+      assert.deepEqual(chestCells(at(invalid), feet), [])
+      assert.equal(stationFloorOk('minecraft:chest', invalid), false)
+    }
+  }
+})
