@@ -891,7 +891,13 @@ function createDragonSupplies (ctx) {
       const atEntrance = here && approach && Math.hypot(here.x - approach.x, here.y - approach.y, here.z - approach.z) <= 8
       const descending = canMineFetch && trip?.name === name && !trip.done && site &&
         trip.mine?.plan?.id === site.plan?.id && (atEntrance || insideMine(ctx, trip.mine))
-      if (COMMON_SURFACE.has(name) && (descending || inView(ctx, name).length === 0 || require('./gather-spent-place').knownSpent(ctx.shared, name, ctx.getFeet?.(), (ctx.now ?? Date.now)()))) {
+      // For a departure stack prefer an accessible local store even
+      // when a few exposed stones are in sight. A recorded count only
+      // chooses the trip; the chest and inventory still have to agree.
+      const stockTrip = canMineFetch && name === 'cobblestone' && target >= 64 &&
+        ctx.shared.expeditionStarterOnly && ctx.memory?.stage === 'stronghold' && !ctx.memory.stronghold?.departed &&
+        require('./mining/mine-fetch').nearbyBatch(ctx, name, target - held(name))
+      if (COMMON_SURFACE.has(name) && (descending || stockTrip || inView(ctx, name).length === 0 || require('./gather-spent-place').knownSpent(ctx.shared, name, ctx.getFeet?.(), (ctx.now ?? Date.now)()))) {
         if (canMineFetch) {
           // Logs are brought up for the reserve in the one trip (wood-reserve.js `fetchTarget`).
           const wanted = name === 'log' ? require('./wood-reserve').fetchTarget(rows(), target, ctx.shared.playerHouse?.origin ?? null, ctx.shared.playerChestMemory?.seen) : target

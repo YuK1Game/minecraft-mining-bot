@@ -81,6 +81,28 @@ for (const [entrance, archived] of [[false, false], [true, false], [true, true]]
   assert.equal(w.digs.length, digs)
 })
 
+test('a large stronghold stone order uses a nearby stocked room before stripping the exposed entrance rock', async t => {
+  const w = createMineWorld(t)
+  for (let i = 0; i < 60 && !w.branch.lobbyReady?.lower; i++) await requestMine(w.ctx, { resource: 'diamond', targetHeld: 4 })
+  for (const item of w.items) if (item.name === 'minecraft:cobblestone') item.count = 0
+  const pair = w.plan.storage.find(s => s.layer === 'lower').pairs.find(p => w.branch.storage.pairs[p.id])
+  const pos = pair.positions[0], box = w.boxes.get(pair.id)
+  box[0] = { known: true, slot: 0, name: 'minecraft:cobblestone', count: 64 }
+  w.ctx.shared.playerChestMemory.seen = new Map([[[pos.x, pos.y, pos.z].join(), box]])
+  w.ctx.memory.stage = 'stronghold'
+  w.ctx.memory.stronghold = {}
+  w.ctx.shared.expeditionStarterOnly = true
+  w.setFeet(w.plan.shaft.approach)
+  w.ctx.supplies = createDragonSupplies(w.ctx)
+  w.ctx.walk = to => w.ctx.hands.walk(to)
+  assert.ok(require('../src/modes/dragon-supply-gather').inView(w.ctx, 'cobblestone').length > 0)
+  const digs = w.digs.length
+  for (let i = 0; i < 5 && held(w, 'cobblestone') === 0; i++) await w.ctx.supplies.acquire('cobblestone', 64)
+  assert.equal(held(w, 'cobblestone'), 64)
+  assert.equal(box[0].count, 0)
+  assert.equal(w.digs.length, digs)
+})
+
 test('the first descent to a new landing picks up its chest pair while already at home', async t => {
   const w = createMineWorld(t)
   const { createMineSupplies } = require('../src/modes/mining/mine-supplies')

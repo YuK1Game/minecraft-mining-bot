@@ -318,4 +318,11 @@ const reachableStored = (ctx, name) => storedTargets(ctx, name)
 // Whether the mines' rooms hold enough of what is missing to go for it before mining: half of it or more.
 const bankedEnough = (stored, missing) => Number.isFinite(stored) && Number.isFinite(missing) && stored > 0 && stored * 2 >= missing
 
-module.exports = { bankedEnough, fetchMine, storedLayer, storedTargets, reachableStored, isChecked, markFailed, siteKey, fetchKey }
+function nearbyBatch (ctx, name, missing) {
+  if (!(missing > 0) || !ctx.getFeet?.()) return false
+  const entry = storedTargets(ctx, name, missing).find(e =>
+    !isChecked(ctx, e.mine, e.isBranch, fetchKey(ctx, e.mine, name, e.layer), e.layer) && !shaftWaits(ctx, e.mine))
+  return !!entry && (entry.inside || entry.distance <= 48) && entry.stored >= missing && !!entry.mine.shaft?.landings?.[entry.layer]
+}
+
+module.exports = { bankedEnough, fetchMine, storedLayer, storedTargets, reachableStored, isChecked, markFailed, siteKey, fetchKey, nearbyBatch }
