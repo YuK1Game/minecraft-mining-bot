@@ -111,7 +111,19 @@ function bandWanted (ctx, branch, { resource, targetHeld }) {
   const layers = branch.plan.layers ?? []
   if (!layers.length || layers.length >= MAX_LAYERS || !availableBand(ctx, branch)) return false
   const current = selectedLayer(branch, resource)
-  if (!current || (current.y <= IRON_LANDING_HIGH && !highLandingWorked(ctx, branch))) return false
+  if (!current) return false
+  // A shaft initially planned for diamonds can have no upper iron
+  // floor at all. Finish the surveyed deep seam before moving up.
+  if (current.y < IRON_LANDING_LOW) {
+    if (ctx.memory.stage !== 'stronghold' || !require('./mine-commissioning').refitMetals(ctx, branch.request) ||
+        require('./mine-layers').shortIronRoute(branch)) return false
+    const last = current.oreRoute?.followUps?.at(-1) ?? current.oreRoute
+    if (last?.ends && last.resource !== 'coal') {
+      const end = require('./mine-geometry').mineSteps(branch.plan, { layer: current.id })
+        .findLastIndex(s => last.ends[s.segmentId] === s.offset)
+      if (!(branch.progress?.[current.id]?.cursor > end)) return false
+    }
+  } else if (current.y <= IRON_LANDING_HIGH && !highLandingWorked(ctx, branch)) return false
   const until = branch.ironBand?.until
   // Re-evaluate old refusals once with the current foundation and side
   // wall checks. An unsupported column still gets the usual retry limit.

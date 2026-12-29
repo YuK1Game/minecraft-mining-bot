@@ -85,6 +85,31 @@ test('a worked-out iron band yields to a shaft with room to survey it and the ne
   assert.equal(choose(), null)
 })
 
+test('a diamond-only upper layout and exhausted deep iron approach still allow surveying a middle landing', async () => {
+  const f = plannerWorld()
+  const plan = extendMineGeometry(extendMineGeometry(upper48(f), { lowerY: -44 }), { lowerY: -56, stacked: true })
+  const { ctx, branch } = mineCtx(f, plan)
+  plan.layers[0].resources = []
+  ctx.shared.expeditionStarterOnly = true
+  Object.assign(ctx.memory, { stage: 'stronghold', nether: { roundTrip: true }, stronghold: {} })
+  const last = plan.layers.at(-1)
+  branch.request = { resource: 'raw_iron', targetHeld: 9, layer: last.id, requester: 'stronghold' }
+  branch.shaft = { depth: -56, landings: { lower: true, [last.id]: true } }
+  const steps = mineSteps(plan, { layer: last.id })
+  const end = steps.findIndex(s => s.kind === 'branch')
+  last.oreRoute = { resource: 'raw_iron', start: 0, ends: { [steps[end].segmentId]: steps[end].offset } }
+  for (const l of plan.layers.slice(1)) branch.progress[l.id] = createMineState(plan, { layer: l.id })
+  branch.progress[last.id].cursor = end
+  assert.equal(bandWanted(ctx, branch, branch.request), false)
+  branch.progress[last.id].cursor++
+  assert.equal(bandWanted(ctx, branch, branch.request), true)
+  for (let y = -56; y < 48; y++) f.put({ ...plan.shaft.ladder, y }, 'ladder')
+  ores(f, plan, 16)
+  await addIronBand(ctx, branch, branch.request)
+  assert.ok(Math.abs(branch.plan.layers.at(-1).y - 16) <= 1)
+  assert.equal(branch.plan.shaft.bottomY, -56)
+})
+
 test('a first iron order after the diamond shaft can use a received intermediate vein before starting an unbuilt high floor', async () => {
   const f = plannerWorld()
   const plan = extendMineGeometry(upper48(f), { lowerY: -55 })
