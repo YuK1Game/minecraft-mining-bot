@@ -442,7 +442,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   if(reordered)return outcome(reordered)
   let progress=branch.progress[layer],steps=mineSteps(branch.plan,{layer})
   let observedVein=observedVeinStep(ctx,branch,steps,progress,{allOres:progress.cursor<steps.length})
-  if(!observedVein && resource==='diamond' && !require('./mine-veins').veinBrake(ctx).resting()){
+  if(!observedVein && (resource==='diamond' || resource==='raw_iron') && !require('./mine-veins').veinBrake(ctx).resting()){
     observedVein=require('./mine-sample-cut').survey(ctx,branch,layer)
     if(observedVein && observedVein.layer!==layer){
       branch.request.layer=layer=observedVein.layer
@@ -576,7 +576,7 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   }
   if(observedVein){
     const height=branch.plan.layers.find(l=>l.id===layer)?.y
-    ctx.activity?.(observedVein.cells.cut ? `Y${height}の完成済みの支線から短い横穴でダイヤ鉱石へ向かいます。` : `Y${height}の坑道から見つけた鉱脈へ向かっています。`)
+    ctx.activity?.(observedVein.cells.cut ? `Y${height}の完成済みの支線から短い横穴で${resource==='raw_iron'?'鉄':'ダイヤ'}鉱石へ向かいます。` : `Y${height}の坑道から見つけた鉱脈へ向かっています。`)
     const reached=await walkLayer(ctx,branch,layer,observedVein.stand)
     if(received(reached))return outcome(await workVein(ctx,branch,observedVein.cells),'完成済みの坑道から確認できる鉱脈を回収します。')
     if(live(ctx) && /^MINE_ROUTE_(?:UNKNOWN|BLOCKED)$/.test(reached.code??''))cellRest(ctx.shared,raw(ctx).dimension,{now:ctx.now,getBlock:ctx.getBlock}).miss(observedVein.ore,0,0)

@@ -1,11 +1,11 @@
 'use strict'
 
 // A short temporary crosscut from a finished slab to the face of a
-// received diamond seam. Closed segments stay closed. Only natural
+// received diamond or iron seam. Closed segments stay closed. Only natural
 // cells the vein rules admit may be opened, with a solid shell.
 const { at, air, open, solid, key, inventory, fillCount, count, live, scope } = require('./mine-common')
 const { classifyMineCell, isMineTorchTarget, lineLength, mineSteps, segmentPoint, stepCells } = require('./mine-geometry')
-const { refitDiamonds } = require('./mine-commissioning')
+const { refitDiamonds, refitMetals } = require('./mine-commissioning')
 const { supportsResource } = require('./mine-layers')
 const { bottomSlab } = require('./mine-observed')
 const { isMineNaturalBlock, veinCell, pocketOf } = require('./mine-vein-geometry')
@@ -16,7 +16,9 @@ const { digTool } = require('../dig-tool')
 const { hostileWithin } = require('../work-danger')
 const { cellRest } = require('../supply-cell-rest')
 
-const ORE = /^minecraft:(?:deepslate_)?diamond_ore$/
+const DIAMOND = /^minecraft:(?:deepslate_)?diamond_ore$/
+const IRON = /^minecraft:(?:deepslate_)?iron_ore$/
+const oreFor = branch => branch.request?.resource === 'raw_iron' ? IRON : DIAMOND
 const WALL = /^minecraft:(?:stone|deepslate|tuff|calcite|andesite|diorite|granite|smooth_basalt)$/
 const stone = b => solid(b) && isMineNaturalBlock(b)
 function along (cut, i, h = 0) {
@@ -24,8 +26,14 @@ function along (cut, i, h = 0) {
   return { x: cut.entry.x + (i - turn) * cut.dx - (turn ? turn * cut.turn * cut.dz : 0), y: cut.entry.y + h,
     z: cut.entry.z + (i - turn) * cut.dz + (turn ? turn * cut.turn * cut.dx : 0) }
 }
-const ready = (ctx, branch) => refitDiamonds(ctx, branch.request) && live(ctx) &&
-  !ctx.memory.recovery && !ctx.memory.lootRecovery && !ctx.runtime.combatOwns?.() &&
+function eligible (ctx, branch) {
+  const r = ctx.memory?.recovery
+  if (branch.request?.resource !== 'raw_iron') return !r && refitDiamonds(ctx, branch.request)
+  return ctx.shared?.expeditionStarterOnly && refitMetals(ctx, branch.request) &&
+    (!r || (r.rearm && r.lootChecked && r.gather?.name))
+}
+const ready = (ctx, branch) => eligible(ctx, branch) && live(ctx) &&
+  !ctx.memory.lootRecovery && !ctx.runtime.combatOwns?.() &&
   ctx.runtime.raw()?.health >= 16 && Array.isArray(ctx.runtime.hostiles?.()) && !hostileWithin(ctx, 10)
 const MAX_APPROACH = 4
 const LIT_APPROACH = 7
@@ -37,6 +45,7 @@ function inspectCut (ctx, branch, cut, start, planning) {
       ![-1, 0, 1, 2].includes(cut.ore.y - cut.entry.y) ||
       key(along(cut, cut.length + 1, cut.ore.y - cut.entry.y)) !== key(cut.ore)) return false
   const target = at(ctx, cut.ore)
+  const ORE = oreFor(branch)
   if (!ORE.test(target?.name) || !digTool(inventory(ctx)?.items, target.name)) return false
   if (cut.turn) {
     const light = { x: cut.entry.x - cut.dz * cut.turn, y: cut.entry.y + 1, z: cut.entry.z + cut.dx * cut.turn }
@@ -86,6 +95,7 @@ const checked = (ctx, branch, cut, start = 1) => inspectCut(ctx, branch, cut, st
 // The survey can reorder a future section, but never opens it. At the
 // finished branch checked() requires the actual slab, light and material.
 function besideTorch (ctx, branch, segment, step, rest = null) {
+  const ORE = oreFor(branch)
   const planning = rest === null
   const end = step.offset + step.count
   for (let i = step.offset; i < end; i++) {
@@ -108,9 +118,10 @@ function besideTorch (ctx, branch, segment, step, rest = null) {
 
 function findCut (ctx, branch, id) {
   const { plan, progress, request } = branch, level = plan.layers.find(l => l.id === id), state = progress[id]
-  if (!ready(ctx, branch) || !insideMine(ctx, branch) || !supportsResource(level, 'diamond') ||
+  const ORE = oreFor(branch)
+  if (!ready(ctx, branch) || !insideMine(ctx, branch) || !supportsResource(level, request.resource) ||
       !branch.lobbyReady?.[id] || !branch.shaft?.landings?.[id] || !state?.cursor || branch.segmentTask ||
-      branch.vein || branch.pendingAction || branch.intent || branch.retiring || count(ctx, 'diamond') >= request.targetHeld ||
+      branch.vein || branch.pendingAction || branch.intent || branch.retiring || count(ctx, request.resource) >= request.targetHeld ||
       occupied(inventory(ctx)) > 32 || fillCount(ctx) < 16) return null
   const steps = mineSteps(plan, { layer: id })
   const rest = cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now, getBlock: ctx.getBlock })
@@ -151,9 +162,13 @@ function findCut (ctx, branch, id) {
 // Look through one other commissioned room per survey. After a change
 // of level re-read the target rather than trusting cached terrain.
 function survey (ctx, branch, id) {
-  if (!refitDiamonds(ctx, branch.request) || branch.intent || !ready(ctx, branch)) return null
+  if (branch.intent || !ready(ctx, branch)) return null
   const { plan, progress } = branch
   const current = plan.layers.find(l => l.id === id)
+  if (branch.request.resource === 'raw_iron') {
+    if (!current || Math.abs(ctx.getFeet()?.y - current.y) > 2 || branch.request.layer !== id) return null
+    return findCut(ctx, branch, id)
+  }
   if (!current || !progress[id] || (current.lastDiamondStep || current.oreRoute) &&
       !require('./mine-between').throughSeam(current, mineSteps(plan, { layer: id }), progress[id].cursor)) return null
   const others = plan.layers.filter(l => l.id !== id && branch.lobbyReady?.[l.id] && supportsResource(l, 'diamond'))

@@ -28,6 +28,46 @@ async function prepared (t) {
   return { w, start, target, first, find: () => findCut(ctx, branch, 'lower') }
 }
 
+test('a shield refit can take received iron through a short sealed cut without advancing a branch', async t => {
+  const w = createMineWorld(t)
+  const { ctx, branch, plan } = w
+  const iron = { resource: 'raw_iron', targetHeld: 1, requester: 'stronghold' }
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.runtime.hostiles = () => []
+  ctx.memory.nether = { roundTrip: true }
+  ctx.memory.recovery = { rearm: true, lootChecked: true, gather: { name: 'shield', count: 1 } }
+  w.give('oak_log', 8)
+  w.give('stone_sword')
+  const steps = mineSteps(plan, { layer: 'upper' })
+  const first = steps.findIndex(s => s.kind === 'branch')
+  const start = stepCells(plan, steps[first]).clear.filter(p => p.y === 66).at(-1)
+  const target = { ...start, x: start.x + 4, y: start.y + 1 }
+  plan.closed = steps.filter(s => s.segmentId === 'upper:branch-10-left').map(s => s.id)
+  for (let i = 0; i < 20 && branch.progress.upper.cursor <= first; i++) await requestMine(ctx, iron)
+  const prior = structuredClone(branch.progress.upper)
+  w.put(target, 'diamond_ore')
+  assert.equal(survey(ctx, branch, 'upper'), null, 'a diamond is not an iron source')
+  w.put(target, 'deepslate_iron_ore')
+  ctx.memory.recovery.lootChecked = false
+  assert.equal(survey(ctx, branch, 'upper'), null)
+  ctx.memory.recovery.lootChecked = true
+  assert.deepEqual(survey(ctx, branch, 'upper')?.ore, target)
+  const out = await requestMine(ctx, iron)
+  assert.equal(out.result?.code, 'MINE_VEIN_ADVANCED', JSON.stringify([out, branch.request, w.lines.slice(-3)]))
+  assert.ok(branch.vein?.cut)
+  ctx.shared.worldClocks = { overworld: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 16300 } }
+  require('../src/modes/mining/mine-night').hold(ctx)
+  const { workAtNight } = require('../src/modes/mining/mine-night-work')
+  assert.equal(await workAtNight(ctx, { danger: true }), null)
+  for (let n = 0; n < 15 && branch.vein; n++) await workAtNight(ctx)
+  assert.equal(branch.vein, undefined)
+  assert.ok(w.items.some(i => i.name === 'minecraft:raw_iron' && i.count === 1))
+  assert.equal(w.getBlock(target.x, target.y, target.z).name, 'minecraft:cobblestone')
+  assert.deepEqual(branch.progress.upper, prior)
+})
+
 test('the night crew can close a safe pocket while the next section borders an open cave', async t => {
   const { w, target } = await prepared(t)
   const { branch, ctx } = w

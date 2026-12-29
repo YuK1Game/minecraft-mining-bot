@@ -77,7 +77,8 @@ async function nightCut (ctx, branch, note, layer, dayTime) {
       require('./mine-veins').veinBrake(ctx).resting()) return null
   const before = scope(ctx), request = branch.request, plan = branch.plan
   const nearRoom = Math.hypot(ctx.getFeet().x - plan.shaft.ladder.x - 0.5, ctx.getFeet().z - plan.shaft.ladder.z - 0.5) <= 8
-  const levels = plan.layers.filter(l => l.id === layer.id || (nearRoom && l.y < layer.y && layer.y - l.y <= 48))
+  const iron = request.resource === 'raw_iron'
+  const levels = plan.layers.filter(l => l.id === layer.id || (!iron && nearRoom && l.y < layer.y && layer.y - l.y <= 48))
     .sort((a, b) => b.y - a.y)
   note.checkedCuts = true
   for (const level of levels) {
@@ -85,7 +86,7 @@ async function nightCut (ctx, branch, note, layer, dayTime) {
     if (!live(ctx, before) || branch.plan !== plan || branch.request !== request || !ctx.shared.mineNightHold) return null
     const chosen = require('./mine-sample-cut').findCut(ctx, branch, level.id)
     if (!chosen) continue
-    const reason = '夜間に完成済みの支線を通り、周囲の閉じたダイヤ鉱脈を採掘します。'
+    const reason = `夜間に完成済みの支線を通り、周囲の閉じた${iron ? '鉄' : 'ダイヤ'}鉱脈を採掘します。`
     const { reachLayer, walkLayer } = require('./mine-route')
     ctx.activity?.(reason)
     if (level.id !== layer.id) {

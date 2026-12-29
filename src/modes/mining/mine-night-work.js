@@ -88,9 +88,9 @@ async function workAtNight (ctx, { danger = false } = {}) {
       !(ctx.runtime.raw()?.health >= 14) || !insideMine(ctx, branch)) return null
   const feet = ctx.getFeet(), bag = inventory(ctx), plan = branch.plan
   if (branch.vein) {
-    if (!gearing || !branch.vein.cut || danger || ctx.runtime.combatOwns?.()) return null
+    if (!(gearing || refit) || !branch.vein.cut || danger || ctx.runtime.combatOwns?.()) return null
     const result = await require('./mine-veins').workVein(ctx, branch)
-    return { phase: 'working', reason: '夜間に横穴のダイヤ回収と埋め戻しを進めます。', result }
+    return { phase: 'working', reason: `夜間に横穴の${refit ? '鉄' : 'ダイヤ'}回収と埋め戻しを進めます。`, result }
   }
   // A server correction may leave a descent suspended on a rung. A
   // surface hold must not strand it there. Keep the original destination
@@ -176,7 +176,7 @@ async function workAtNight (ctx, { danger = false } = {}) {
   const guarded = ctx.runtime.hostiles?.()?.some(e => /creeper/.test(e.entityType) &&
       e.position && gap(e.position, cells.approach) < 12)
   const cave = !branch.segmentTask && !guarded && dark.phase.dayTime < 23000 && !enclosedSection(ctx, branch, cells)
-  if (gearing && cave) {
+  if ((gearing || refit) && cave) {
     const cut = await require('./mine-night-stock').nightCut(ctx, branch, note, layer, dark.phase.dayTime)
     if (cut) return cut
   }
