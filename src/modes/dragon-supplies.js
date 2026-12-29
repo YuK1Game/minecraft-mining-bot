@@ -1006,6 +1006,7 @@ function createDragonSupplies (ctx) {
       const inChest = count(name, slots), carried = held(name), equipped = count(name, worn())
       const split = kit === 'end' && !keepReserve && require('./stronghold/outpost-supplies').split(ctx, pos, name, carried + equipped + inChest, recovering)
       const amount = split ? split.amount : goal
+      if (recovering && kit === 'home' && countOrBetter(name, [...rows(), ...worn()]) >= amount) continue
       if (recovering && carried + equipped >= amount) continue
       const wanted = recovering ? amount - carried - equipped : amount - inChest
       const activeKit = kit === 'end' ? end : nether

@@ -328,9 +328,24 @@ async function recoverDragon (ctx, record) {
       const armor = ctx.runtime.armor()
       if (ctx.shared?.inventoryUncertain || armor?.known !== true) return working('復帰用の防具とオフハンドの受信を待っています。')
       const slots = name === 'shield' ? [armor.offhand] : armor.worn ?? []
-      if (slots.some(i => i?.name && require('./dragon-supply-kit').matches(name, { ...i, count: i.count ?? 1 }))) {
+      const kit = require('./dragon-supply-kit')
+      if (kit.countOrBetter(name, slots.filter(i => i?.name).map(i => ({ ...i, count: i.count ?? 1 }))) > 0) {
         delete recovery.gather
         return working(name === 'shield' ? '復帰用の盾をオフハンドに確認しました。' : '復帰用の防具を装備欄で確認しました。')
+      }
+      // Use a paid-for End upgrade during refit. Never send an unarmoured
+      // player to excavate more diamonds just to replace an iron piece.
+      const bag = ctx.runtime.inventory?.()
+      if (record.stage === 'stronghold' && !s?.departed && !useOutpost && !recovery.repeated &&
+          name.startsWith('iron_') && bag?.known && !kit.countOrBetter(name, bag.items)) {
+        const upgrade = name.replace(/^iron_/, 'diamond_')
+        const need = require('./dragon-supply-recipes').ingredient[upgrade]?.diamond
+        const available = kit.count('diamond', bag.items) + require('./mining/mine-fetch').reachableStored(ctx, 'diamond')
+        if (need > 0 && available >= need) {
+          const made = await ctx.supplies.acquire(upgrade, 1)
+          if (made.done && !ctx.cancelled()) delete recovery.gather
+          return working(made.reason)
+        }
       }
     }
     // Food goes through the supplies too: inside the mine with raw meat and no fuel, they mine the coal there. Straight

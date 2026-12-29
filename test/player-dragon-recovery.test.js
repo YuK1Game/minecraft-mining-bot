@@ -65,6 +65,29 @@ test('an auto-equipped shield or armour completes just its own rearm order witho
   }
 })
 
+test('rearming before departure can craft the final chestplate from available diamonds and accept its equip receipt', async () => {
+  const { ctx, record, raw, calls } = setup()
+  Object.assign(record, { stage: 'stronghold', stronghold: {} })
+  Object.assign(record.recovery, { dimension: 'overworld', fromStage: 'stronghold', observedEmpty: true,
+    lootChecked: true, rearm: true, gather: { name: 'iron_chestplate', count: 1 } })
+  ctx.shared.playerHouse = { origin: { x: 0, y: 65, z: 0 } }
+  const armor = { known: true, worn: [] }
+  ctx.runtime.armor = () => armor
+  ctx.runtime.inventory = () => raw.inventory
+  ctx.supplies.acquire = async name => { calls.push(name); return { done: false } }
+  const gems = { name: 'minecraft:diamond', count: 7 }
+  raw.inventory.items.push(gems)
+  await recoverDragon(ctx, record)
+  gems.count++
+  await recoverDragon(ctx, record)
+  assert.deepEqual(calls, ['iron_chestplate', 'diamond_chestplate'])
+  gems.count = 0
+  armor.worn.push({ name: 'minecraft:diamond_chestplate', durabilityRemaining: 400 })
+  await recoverDragon(ctx, record)
+  assert.equal(record.recovery.gather, undefined)
+  assert.equal(calls.length, 2)
+})
+
 function delayedCargo () {
   const f = setup()
   const { ctx, raw, actors, record } = f
