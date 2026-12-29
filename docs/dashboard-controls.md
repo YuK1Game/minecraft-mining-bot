@@ -134,7 +134,7 @@ npm run test:review
 - 記録（Bot側・`src/host/`）: `world.js` が subchunk を受け取ると、サーバーの高さマップ（`heightmap_type=has_data`）が地表を含むと示した列について `world-map-recorder.js` が最上段から下へ見て、地図に写る最初のブロックの色（`src/common/map-colors.js`、Java の MapColor 番号）・高さ・水深を記録する。高さマップの並びと基準（最上段か1つ上か）は受信ブロックとの一致で区画ごとに選び、空気を確かめられない列は記録しない。記録済みの列は update_block で引き直す。
 - 保存: `world-map-store.js` が `.local/world-map/realm-<id>/<次元>/r.<rx>.<rz>.bin`（256×256 ブロック、10秒ごと）。再起動しても残る。
 - 経路: `GET /api/map/info`（最新に書かれた Realm・次元の区画一覧・色・本拠点）と `GET /api/map/region?realm&dimension&rx&rz`（区画ファイル）。`scripts/lib/dashboard-map.js`。
-- 表示: 北の列より高ければ明るく、低ければ暗く（地図アイテムと同じ陰影）、水は深いほど暗い。赤丸が Bot、青い枠が本拠点（`.local/player-house.json` の 17×17）。ホイールで拡大縮小、ドラッグで移動、ダブルクリックで Bot 追従に戻る。カーソルで座標と地表の高さ。ボタンは足さない。
-- 敵: Bot が追跡している敵（`entities.snapshot({kind:'hostile'})`、最大64体）を状態の `mapHostiles` で渡し、紫の点（クリーパーは緑）で描く。カーソルを近づけると種類と高さ。ダッシュボードが Bot の状態を読む間隔（5秒）ごとに更新。
+- 北の列より高ければ明るく、低ければ暗く（地図アイテムと同じ陰影）、水は深いほど暗い。白い縁の緑丸が Bot、青い枠が本拠点（`.local/player-house.json` の 17×17）。オレンジの四角は選択中のチェストの位置で、グループを選んだ場合はその代表位置。ホイールで拡大縮小、ドラッグで移動、ダブルクリックで Bot 追従に戻る。カーソルで座標と地表の高さ。ボタンは足さない。
+- Bot が追跡している敵（`entities.snapshot({kind:'hostile'})`、最大64体）を状態の `mapHostiles` で渡し、クリーパーを含めてすべて黒い縁の赤丸で描く。カーソルを近づけると種類と高さ。ダッシュボードが Bot の状態を読む間隔（5秒）ごとに更新。
 - 昼夜: 受信したオーバーワールドの時計（`src/runtime/world-clock.js`、sync_world_clocks か set_time）を状態の `worldClock` で渡す。画面側で受信からの経過を足してゲーム内時刻を出し、見出しのチップに「☀ 昼 / 🌇 夕方 / 🌙 夜 / 🌅 明け方」と時刻を表示、夜は地図を暗くする。時計を受信していないときは出さない。
 - `src/host/` と `scripts/dashboard.js` を変えたので、反映には Bot とダッシュボードの再起動が必要。

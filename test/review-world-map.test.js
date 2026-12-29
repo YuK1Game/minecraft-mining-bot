@@ -10,6 +10,35 @@ const { createWorldMapStore, decodeRegion } = require('../src/host/world-map-sto
 const { createWorldMapRecorder } = require('../src/host/world-map-recorder')
 const { createMapRoutes } = require('../scripts/lib/dashboard-map')
 
+test('the map draws all hostile types in red, the Bot in green and the selected chest as an orange square', async () => {
+  const circles = [], squares = [], events = {}
+  let frame, point
+  const ctx = {
+    setTransform () {}, beginPath () {}, stroke () {}, strokeRect () {},
+    arc (x, z, radius) { point = [x, z, radius] },
+    fill () { circles.push([...point, this.fillStyle]) },
+    fillRect (x, z, w, h) { squares.push([x, z, w, h, this.fillStyle]) }
+  }
+  const element = () => ({
+    clientWidth: 200, clientHeight: 120, getContext: () => ctx,
+    append () {}, before () {}, setAttribute () {}, addEventListener () {}
+  })
+  const status = { online: true, position: { x: 0, z: 0 },
+    hostiles: ['creeper', 'skeleton', 'unknown'].map((type, i) => ({ type, x: 10 + i * 10, z: 10 })) }
+  require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../dashboard/map.js'), 'utf8'), {
+    document: { querySelector: element, createElement: element },
+    window: { addEventListener: (name, cb) => { events[name] = cb } },
+    ResizeObserver: class { observe () {} }, setInterval () {},
+    requestAnimationFrame: cb => { frame = cb; return 1 },
+    fetch: async url => ({ ok: true, json: async () => url === '/api/status' ? status : { region: 128, map: { dimension: 'overworld', regions: [] } } })
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  events['dashboard:chest-selected']({ detail: { position: { x: -20, z: 0 } } })
+  frame()
+  assert.deepEqual(circles, [[110, 70, 4, '#ff3434'], [120, 70, 4, '#ff3434'], [130, 70, 4, '#ff3434'], [100, 60, 5, '#18d657']])
+  assert.deepEqual(squares.at(-1), [75.5, 55.5, 10, 10, '#f5a623'])
+})
+
 // 受信済みの区画だけを返す模擬ワールド。blocks は "x,y,z" → 名前、known は受信済み区画 "sx,sy,sz"。
 function fakeWorld () {
   const blocks = new Map(), known = new Set(), listeners = new Set()

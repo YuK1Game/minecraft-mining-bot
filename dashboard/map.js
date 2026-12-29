@@ -16,7 +16,7 @@
   title.append(icon, heading, where, scaleLabel)
   const view = element('div', 'map-view')
   const canvas = element('canvas', 'map-canvas')
-  canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Botが受け取った地形の地図')
+  canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Botが受け取った地形の地図。緑の丸はBot、赤い丸は敵、オレンジの四角は選択中のチェスト、青い枠は本拠点。')
   view.append(canvas)
   panel.append(title, view)
   side.before(panel)
@@ -120,7 +120,7 @@
       const [mx, mz] = toScreen(m.x, m.z)
       if (mx < -6 || mz < -6 || mx > w + 6 || mz > h + 6) continue
       ctx.beginPath(); ctx.arc(mx, mz, 4, 0, Math.PI * 2)
-      ctx.fillStyle = m.type === 'creeper' ? '#3fd23f' : '#b026ff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#000'; ctx.stroke()
+      ctx.fillStyle = '#ff3434'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#000'; ctx.stroke()
     }
     if (pin && pin.dimension === (info.map?.dimension ?? 'overworld')) {
       const [px, pz] = toScreen(pin.x + 0.5, pin.z + 0.5)
@@ -131,7 +131,7 @@
     if (bot) {
       const [bx, bz] = toScreen(bot.x, bot.z)
       ctx.beginPath(); ctx.arc(bx, bz, 5, 0, Math.PI * 2)
-      ctx.fillStyle = '#e0352b'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke()
+      ctx.fillStyle = '#18d657'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke()
     }
   }
 
