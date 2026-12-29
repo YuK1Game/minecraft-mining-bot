@@ -2,7 +2,8 @@
 
 const { key, mineSteps } = require('./mining/mine-geometry')
 const { EYES_WANTED } = require('./stronghold/eye-plan')
-const { selectedLayer } = require('./mining/mine-layers')
+const { selectedLayer, supportsResource } = require('./mining/mine-layers')
+const { commissioningPlan } = require('./mining/mine-commissioning')
 const { bare, count, home } = require('./dragon-supply-kit')
 const { reserveCounts } = require('./dragon-reserve-seen')
 const { ingredient } = require('./dragon-supply-recipes')
@@ -85,13 +86,15 @@ function diamondEquipment (items) {
   }))
 }
 
-function upperMineStatus (site, layer = 'upper') {
+function upperMineStatus (site, layer = 'upper', commissioned = false) {
   const plan = site?.plan
   const progress = site?.progress?.[layer]
   const validPlan = plan?.version === 1 && Array.isArray(plan.layers) && Array.isArray(plan.segments) &&
     Array.isArray(plan.storage) && plan.layers.some(entry => entry.id === layer)
   const landed = validPlan && site.shaft?.landings?.[layer] === true
-  const pairs = validPlan ? (plan.storage.find(room => room.layer === layer)?.pairs ?? []) : []
+  const fullRoom = validPlan ? (plan.storage.find(room => room.layer === layer)?.pairs ?? []) : []
+  const pairs = commissioned && fullRoom.length && plan.schedule?.[layer] === 'progressive_v1'
+    ? commissioningPlan(plan, layer, { branch: site, request: null }).pairs : fullRoom
   const plannedPairs = pairs.length
   const builtPairs = pairs.filter(pair => {
     const saved = site.storage?.pairs?.[pair.id]
@@ -114,6 +117,7 @@ function upperMineStatus (site, layer = 'upper') {
     built: landed && chestsReady && corridorReady,
     landed,
     plannedPairs,
+    totalPairs: fullRoom.length,
     builtPairs,
     chestsReady,
     corridorSteps,
@@ -123,26 +127,40 @@ function upperMineStatus (site, layer = 'upper') {
   }
 }
 
-const upperMineBuilt = site => upperMineStatus(site).built
-
+// A progressive landing opens with the pairs commissioned at that level.
+// Keep all three receipts on the same iron level, including archived sites.
 function branchMineChecks (record) {
   const mine = record?.early?.mine
   const sites = [mine?.branch, ...(Array.isArray(mine?.sites) ? mine.sites : [])].filter(Boolean)
-  const chosen = sites.find(upperMineBuilt) ?? mine?.branch ?? sites[0] ?? null
-  const status = upperMineStatus(chosen)
+  let best
+  for (const site of sites) {
+    if (!Array.isArray(site.plan?.layers)) continue
+    for (const level of site.plan.layers) {
+      if (!supportsResource(level, 'raw_iron')) continue
+      const status = upperMineStatus(site, level.id, true)
+      const score = Number(status.landed) + Number(status.chestsReady) + Number(status.corridorReady)
+      if (!best || score > best.score) best = { status, level, score }
+      if (status.built) break
+    }
+    if (best?.status.built) break
+  }
+  const status = best?.status ?? upperMineStatus(null)
+  const label = best?.level.id === 'upper' ? '上層' : '鉄採掘層'
+  const depth = Number.isFinite(best?.level.y) ? `（Y=${best.level.y}）` : ''
+  const capacity = status.totalPairs > status.plannedPairs ? `（全${status.totalPairs}組）` : ''
   return [
     {
-      label: '上層の縦坑を着底（Y=16）',
+      label: `${label}の縦坑を着底${depth}`,
       status: status.landed ? 'done' : 'pending',
       value: status.landed ? '着底済み' : '未着底'
     },
     {
-      label: '上層収納室のラージチェストを設置',
+      label: `${label}の収納室にラージチェストを設置`,
       status: status.chestsReady ? 'done' : 'pending',
-      value: status.plannedPairs ? `${status.builtPairs} / ${status.plannedPairs} 組` : '計画待ち'
+      value: status.plannedPairs ? `${status.builtPairs} / ${status.plannedPairs} 組${capacity}` : '計画待ち'
     },
     {
-      label: '上層の坑道を 1 区間以上掘削（達成で次へ）',
+      label: `${label}の坑道を 1 区間以上掘削（達成で次へ）`,
       status: status.corridorReady ? 'done' : 'pending',
       value: `${status.corridorSteps} / 1 区間`
     }

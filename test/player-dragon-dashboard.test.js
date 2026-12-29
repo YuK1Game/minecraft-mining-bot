@@ -92,6 +92,43 @@ test('the host control snapshot drives selected stage details and updates them d
   assert.equal(find('target-heading').following.hidden, true)
 })
 
+test('branch mining reads the commissioned iron level with its actual depth, saved pairs and confirmed corridor', () => {
+  const plan = createMineGeometry({ scope: { profile: 'test', realmId: '1', dimension: 'overworld' },
+    anchor: { x: 0, z: 0 }, surfaceY: 64, upperY: 48, lowerY: 12, width: 128, length: 128, progressive: true })
+  plan.layers[0].resources = []
+  plan.layers[1].stacked = true
+  const layer = 'lower', room = plan.storage.find(r => r.layer === layer)
+  const steps = mineSteps(plan, { layer })
+  const cursor = steps.findIndex(s => s.kind === 'main') + 1
+  assert.ok(cursor > 0)
+  const needed = [...room.pairs.slice(0, 2), room.pairs.at(-1)]
+  assert.equal(needed[2].purpose, 'supply')
+  const receipts = Object.fromEntries(needed.map(p => [p.id, { positions: p.positions, slots: 54 }]))
+  const site = { plan, shaft: { landings: { [layer]: true } }, progress: { [layer]: { cursor, confirmedSteps: cursor } },
+    storage: { pairs: receipts, supplyTargets: { [layer]: true } } }
+  const record = { stage: 'complete', early: { finished: true, mine: { sites: [site] } } }
+  const goal = () => playerStages({ known: true, items: [] }, null, null, record).stages.find(s => s.id === 'branch_mine')
+  assert.equal(goal().reached, true)
+  assert.match(goal().checks[0].label, /Y=12/)
+  assert.match(goal().checks[1].value, /^3 \/ 3 組/)
+  assert.ok(goal().checks[1].value.includes(String(room.pairs.length)))
+  site.progress[layer].confirmedSteps--
+  assert.equal(goal().reached, false, 'a skipped corridor does not count')
+  site.progress[layer].confirmedSteps++
+  const supply = receipts[needed[2].id]
+  supply.slots = 27
+  assert.equal(goal().reached, false, 'a half chest cannot commission the supply pair')
+  supply.slots = 54
+  supply.positions = needed[0].positions
+  assert.equal(goal().reached, false, 'pair positions must match this exact chamber')
+  supply.positions = needed[2].positions
+  site.shaft.landings[layer] = false
+  assert.equal(goal().reached, false)
+  site.shaft.landings[layer] = true
+  plan.layers[1].stacked = false
+  assert.equal(goal().reached, false, 'a deep-only landing does not count as iron mining')
+})
+
 test('stage details list exact transition item requirements and live received counts within view limits', () => {
   const plan = createMineGeometry({
     scope: { profile: 'test', realmId: '1', dimension: 'overworld' },
