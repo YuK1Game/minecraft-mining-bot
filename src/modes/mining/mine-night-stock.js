@@ -86,6 +86,8 @@ async function nightCut (ctx, branch, note, layer, dayTime) {
     if (!live(ctx, before) || branch.plan !== plan || branch.request !== request || !ctx.shared.mineNightHold) return null
     const chosen = require('./mine-sample-cut').findCut(ctx, branch, level.id)
     if (!chosen) continue
+    if (await require('./mine-sculk').veinRisk(ctx, chosen)) continue
+    if (!live(ctx, before) || branch.request !== request || !ctx.shared.mineNightHold) return null
     const reason = `夜間に完成済みの支線を通り、周囲の閉じた${iron ? '鉄' : 'ダイヤ'}鉱脈を採掘します。`
     const { reachLayer, walkLayer } = require('./mine-route')
     ctx.activity?.(reason)

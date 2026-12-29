@@ -29,4 +29,16 @@ async function danger (ctx, cells) {
   return warden() ? 'ウォーデン' : null
 }
 
-module.exports = { danger }
+// A return to a previously finished gallery bypasses the new-section
+// check. Include the far end of the cut as well as its approach.
+async function veinRisk (ctx, chosen) {
+  const stand = chosen.stand
+  const entry = { x: Math.floor(stand.x), y: Math.ceil(stand.y), z: Math.floor(stand.z) }
+  const threat = await danger(ctx, { clear: [entry, chosen.ore] })
+  if (!threat || ctx.cancelled()) return null
+  const { cellRest } = require('../supply-cell-rest')
+  cellRest(ctx.shared, ctx.runtime.raw().dimension, { now: ctx.now, getBlock: ctx.getBlock }).miss(chosen.ore, 0, 0)
+  return `鉱脈付近で${threat}を確認したため、横穴を開けずに別の採掘先を探します。`
+}
+
+module.exports = { danger, veinRisk }

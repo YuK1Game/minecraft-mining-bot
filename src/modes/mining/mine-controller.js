@@ -575,6 +575,10 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     }
   }
   if(observedVein){
+    const before=scope(ctx)
+    const danger=await require('./mine-sculk').veinRisk(ctx,observedVein)
+    if(!live(ctx,before) || mineOf(ctx)!==branch)return outcome(stopped())
+    if(danger)return outcome(blocked('MINE_VEIN_UNSAFE',danger,'now'))
     const height=branch.plan.layers.find(l=>l.id===layer)?.y
     ctx.activity?.(observedVein.cells.cut ? `Y${height}の完成済みの支線から短い横穴で${resource==='raw_iron'?'鉄':'ダイヤ'}鉱石へ向かいます。` : `Y${height}の坑道から見つけた鉱脈へ向かっています。`)
     const reached=await walkLayer(ctx,branch,layer,observedVein.stand)

@@ -68,6 +68,20 @@ test('a shield refit can take received iron through a short sealed cut without a
   assert.deepEqual(branch.progress.upper, prior)
 })
 
+test('a warden below an observed crosscut keeps both the approach and the ore untouched', async t => {
+  const { w, target } = await prepared(t)
+  const { ctx, branch } = w
+  const digs = w.digs.length, walks = w.walks.length
+  ctx.runtime.hostiles = () => [{ entityType: 'minecraft:warden', alive: true, positionKnown: true,
+    position: { ...target, y: target.y - 17 } }]
+  const out = await requestMine(ctx, order)
+  assert.equal(out.result?.code, 'MINE_VEIN_UNSAFE')
+  assert.equal(w.digs.length, digs)
+  assert.equal(w.walks.length, walks)
+  assert.equal(branch.vein, undefined)
+  assert.equal(w.getBlock(target.x, target.y, target.z).name, 'minecraft:deepslate_diamond_ore')
+})
+
 test('the night crew can close a safe pocket while the next section borders an open cave', async t => {
   const { w, target } = await prepared(t)
   const { branch, ctx } = w
