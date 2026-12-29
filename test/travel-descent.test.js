@@ -42,6 +42,17 @@ test('travel descent never reaches a leaf beside the feet', t => {
   assert.match(reasons(on.preview([{ x: 1, y: 80, z: 0 }])), /LEAF_HARVEST_DISABLED/)
 })
 
+test('a shelter may clear only the received full snow block underfoot, never powder or a changed target', t => {
+  const cell = { x: 0, y: 79, z: 0, accessPreparation: 'travel_down', expectedName: 'minecraft:snow', expectedRuntimeId: 5 }
+  const snow = fixture(t, true, 'snow')
+  assert.equal(snow.preview([cell]).ready, true, reasons(snow.preview([cell])))
+  for (const changed of [{ expectedRuntimeId: 7 }, { expectedName: 'minecraft:powder_snow' }, { x: 1 }]) {
+    assert.notEqual(snow.preview([{ ...cell, ...changed }]).ready, true)
+  }
+  assert.notEqual(fixture(t, false, 'snow').preview([cell]).ready, true)
+  assert.notEqual(fixture(t, true, 'powder_snow').preview([cell]).ready, true)
+})
+
 test('the night pit mines the block under the feet as travel descent', t => {
   const on = fixture(t, true, 'dirt')
   assert.doesNotMatch(reasons(on.preview([{ x: 0, y: 79, z: 0, accessPreparation: 'travel_down' }])), /足元|Travel descent/)

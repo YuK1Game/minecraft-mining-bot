@@ -92,6 +92,9 @@ function targetList (targets) {
     } else if (position.accessPreparation === 'travel_down') {
       // Long travel only: the block directly under the feet (checked in validate).
       Object.assign(target, { accessPreparation: 'travel_down' })
+      if (position.expectedName === 'minecraft:snow' && Number.isSafeInteger(position.expectedRuntimeId)) {
+        Object.assign(target, { expectedName: position.expectedName, expectedRuntimeId: position.expectedRuntimeId })
+      }
     } else if (position.accessPreparation === 'site_levelling') {
       // Levelling a building site (house/waterguard-place.js `cut`): the caller names the block it received.
       if (typeof position.expectedName !== 'string' || !/^minecraft:[a-z0-9_]+$/.test(position.expectedName)) throw new Error('整地で掘るブロックの名前が必要です。')
@@ -435,7 +438,8 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     if (levelling && levelRule.needs === 'pickaxe' && pickTier(state) < levelRule.tier) throw new Error(`適切なツルハシの装備を確認できません: ${name}`)
     // A path can clear snow without collecting snowballs. The quarry
     // harvest rule still requires the shovel and its ordinary drop proof.
-    const snowCut = target.accessPreparation === 'travel_snow'
+    const snowCut = target.accessPreparation === 'travel_snow' ||
+      (target.accessPreparation === 'travel_down' && target.expectedName === 'minecraft:snow')
     if (snowCut && (state.dimension !== 'overworld' || block.name !== target.expectedName || block.runtimeId !== target.expectedRuntimeId ||
         block.boundingBox !== 'block' || block.extra?.length || block.natural === false || block.protected || block.protectionSource ||
         isProtected(target, state, block))) throw Error('通路の雪ブロックが変わったか、保護されています。')

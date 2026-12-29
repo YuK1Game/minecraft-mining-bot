@@ -81,7 +81,10 @@ function createLongTravelRuntime (rt) {
         if (cancelled()) return { ok: false, reason: 'LONG_TRAVEL_CANCELLED' }
         if (!hand.ok) return { ok: false, reason: hand.reason }
         rt.host.shared.travelDownUntil = Date.now() + 40000
-        try { rt.operations.mining.start([{ ...cell, accessPreparation: 'travel_down' }]) } catch (error) {
+        const ground = getBlock(cell.x, cell.y, cell.z)
+        const snow = ground?.known && ground.name === 'minecraft:snow'
+          ? { expectedName: ground.name, expectedRuntimeId: ground.runtimeId } : {}
+        try { rt.operations.mining.start([{ ...cell, accessPreparation: 'travel_down', ...snow }]) } catch (error) {
           return { ok: false, beforeDig: cell === plan.dig[0], reason: `DIG_REFUSED:${String(error.message ?? error).slice(0, 60)}` }
         }
         if (!(await wait(() => isAir(cell), 35000))) return { ok: false, reason: 'DIG_UNCONFIRMED' }
