@@ -322,6 +322,22 @@ test('a chestplate already crafted and five queued ingots leave six ore to mine 
   assert.equal(w.items.some(i => i.name === 'minecraft:iron_ingot' && i.count > 0), false)
 })
 
+for (const reserved of [0, 2]) test(`a larger outpost order keeps ${reserved} furnace inputs out of the underground request`, async t => {
+  const w = createMineWorld(t), supplies = createDragonSupplies(w.ctx)
+  w.ctx.supplies = supplies
+  await supplies.acquire('iron_ingot', 3)
+  assert.equal(w.branch.request.targetHeld, 3)
+  if (reserved) {
+    const gather = w.ctx.shared.dragonSmeltGather
+    assert.equal(gather.batch, 3)
+    gather.need.input = gather.inputGoal = 3 - reserved
+  } else w.give('raw_iron', 1)
+  await supplies.acquire('iron_ingot', 14)
+  assert.equal(w.branch.request.targetHeld, 14 - reserved)
+  assert.equal(w.branch.request.resource, 'raw_iron')
+  assert.equal(w.items.some(i => i.name === 'minecraft:iron_ingot' && i.count > 0), false)
+})
+
 test('the real ingot supplier keeps its raw batch underground after the first partial ore receipt',async t=>{
   const w=createMineWorld(t),supplies=createDragonSupplies(w.ctx)
   w.ctx.supplies=supplies

@@ -694,7 +694,12 @@ function createDragonSupplies (ctx) {
       const batch = refitBatch ? held(material) : plannedBatch
       // A previous furnace visit can reduce the input order, never raise
       // it above the batch still requested by the current recipe.
-      const savedGoal = Math.min(batch, gather?.inputGoal ?? 1)
+      // A bucket order may grow into the whole iron kit during the same
+      // descent. Keep any credit measured in the oven and add only the
+      // increase. Older hints have no measured batch size to reconcile.
+      const extra = name === 'iron_ingot' && gather?.name === name
+        ? Math.max(0, batch - (gather.batch ?? gather.inputGoal ?? batch)) : 0
+      const savedGoal = Math.min(batch, (gather?.inputGoal ?? 1) + extra)
       const sameGather = !resumeIron && !refitBatch && gather?.name === name && gather.dimension === dimension && at >= gather.at && (gather.need.input > 0 && held(material) < savedGoal || gather.need.fuel && !fuel)
       const fetching = sameGather && (inMine || at - gather.at < 60000)
       // Charcoal with no planks to burn its log: the planks are a craft in hand, before any furnace is read (the read
@@ -729,7 +734,7 @@ function createDragonSupplies (ctx) {
         need = house.smeltNeed()
         if (house.why()) trouble = 'かまど: ' + house.why()
         if (!need) return pending(trouble ?? 'かまどの受信を確認します。')
-        ctx.shared.dragonSmeltGather = { name, dimension, at: (ctx.now ?? Date.now)(), need, inputGoal: Math.min(batch, held(material) + need.input) }
+        ctx.shared.dragonSmeltGather = { name, dimension, at: (ctx.now ?? Date.now)(), need, batch, inputGoal: Math.min(batch, held(material) + need.input) }
       } else if (!fetching && sameGather) {
         // Away from any furnace when the 60s re-check expires: keep the furnace-measured
         // inputGoal instead of resetting to `batch` (which invalidated mine stockKey and
@@ -741,7 +746,7 @@ function createDragonSupplies (ctx) {
         // With no reusable furnace nearby, the batch is still a demand for
         // raw material. Keep that demand while the mine is underground;
         // seeing its first ore must not cause a new trip to look for a furnace.
-        if(mining.enabled(ctx) && !fetching)ctx.shared.dragonSmeltGather={name,dimension,at: (ctx.now ?? Date.now)(),need:need??{input:inputGoal-held(material),fuel:!fuel},inputGoal}
+        if(mining.enabled(ctx) && (!fetching || extra > 0))ctx.shared.dragonSmeltGather={name,dimension,at: (ctx.now ?? Date.now)(),need:need??{input:inputGoal-held(material),fuel:!fuel},batch,inputGoal}
         const input = await acquire(material, inputGoal)
         if (!input.done && input.result) return input
       }
