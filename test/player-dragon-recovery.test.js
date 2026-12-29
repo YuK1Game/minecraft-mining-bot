@@ -96,7 +96,8 @@ test('a pre-departure rearm accepts a received diamond sword and spends only ava
   ctx.shared.playerHouse = { origin: { x: 0, y: 65, z: 0 } }
   ctx.runtime.inventory = () => raw.inventory
   ctx.supplies.acquire = async name => { calls.push(name); return { done: false } }
-  raw.inventory.items.push({ name: 'minecraft:diamond', count: 2 })
+  raw.inventory.items.push({ name: 'minecraft:diamond', count: 1 })
+  ctx.shared.playerChestMemory = { seen: new Map([['1,65,1', [{ name: 'minecraft:diamond', count: 1 }]]]) }
   await recoverDragon(ctx, record)
   assert.deepEqual(calls, ['diamond_sword'])
   assert.equal(record.recovery.gather.name, 'iron_sword')

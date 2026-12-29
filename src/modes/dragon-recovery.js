@@ -350,7 +350,8 @@ async function recoverDragon (ctx, record) {
       }
       const upgrade = name.replace(/^iron_/, 'diamond_')
       const need = require('./dragon-supply-recipes').ingredient[upgrade]?.diamond
-      const available = kit.count('diamond', bag.items) + require('./mining/mine-fetch').reachableStored(ctx, 'diamond')
+      const atHome = home ? require('./stock-count').stored(ctx.shared, 'diamond', { home: true }) : 0
+      const available = kit.count('diamond', bag.items) + atHome + require('./mining/mine-fetch').reachableStored(ctx, 'diamond')
       if (need > 0 && available >= need) {
         const made = await ctx.supplies.acquire(upgrade, 1)
         if (made.done && !ctx.cancelled()) delete recovery.gather

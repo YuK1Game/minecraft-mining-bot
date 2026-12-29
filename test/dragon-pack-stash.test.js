@@ -16,6 +16,14 @@ function makeInventory (entries) {
   }
 }
 
+test('keep the first diamond after a split withdrawal when food interrupts a sword refit', () => {
+  const ctx = { memory: { stage: 'stronghold', stronghold: {}, recovery: { rearm: true, gather: { name: 'iron_sword' } } },
+    shared: { expeditionStarterOnly: true, activeSupply: { name: 'food', target: 6, at: Date.now() } },
+    runtime: { raw: () => ({ gameRules: { keepinventory: false } }) } }
+  assert.equal(activeSupplyKeep(ctx).diamond, 2)
+  assert.ok(!stashableStacks(ctx, makeInventory([['diamond', 1], ['andesite', 64]])).some(i => i.slot === 0))
+})
+
 test('packing the stronghold reserve protects the second pick, reusable iron gear and both bows through the last sort', () => {
   const inv = makeInventory([['diamond_pickaxe', 1], ['diamond_pickaxe', 1], ['iron_leggings', 1],
     ['iron_helmet', 1], ['iron_chestplate', 1], ['water_bucket', 1], ['bucket', 1], ['chest', 2],

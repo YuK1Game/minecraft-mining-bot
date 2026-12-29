@@ -89,6 +89,12 @@ function activeSupplyKeep (ctx) {
   if (shared.expeditionStarterOnly && ctx.memory?.stage === 'stronghold' && !ctx.memory.stronghold?.reserve &&
       !require('./keep-inventory').keepInventoryRule(ctx)) {
     Object.assign(out, outpostKit, { chest: 2, raw_iron: 33 })
+    const r = ctx.memory.recovery
+    if (r?.rearm && !r.repeated && !ctx.memory.stronghold?.departed && r.gather?.name?.startsWith('iron_')) {
+      const upgrade = r.gather.name.replace(/^iron_/, 'diamond_')
+      const need = require('./dragon-supply-recipes').ingredient[upgrade]?.diamond
+      if (need) out.diamond = Math.max(out.diamond ?? 0, need)
+    }
   }
   const active = shared.activeSupply
   if (active?.name && now - Number(active.at ?? 0) < ACTIVE_SUPPLY_KEEP_MS) {
