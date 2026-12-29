@@ -1,6 +1,6 @@
 'use strict'
 
-const { mineSteps,stepCells }=require('./mine-geometry')
+const { mineSteps,stepCells,lineLength,segmentPoint }=require('./mine-geometry')
 const { at,air,open,solid,standY,key,scope,live,received,feetAt,blocked,stopped,observe,action,results }=require('./mine-common')
 const { wantLadders }=require('./mine-needs')
 const { walkCell,digCell }=require('./mine-excavate')
@@ -522,12 +522,24 @@ function layerStands(ctx,plan,layer,reentry=null){
   // On reentry, a natural cave can look walkable across dozens of future
   // steps. Only an opened prefix can take us back into the mine. Ordinary
   // construction still needs every stand, including the unfinished step.
-  const progress = reentry?.progress?.[layer]
-  const steps = mineSteps(plan, { layer })
-  for (let i = 0; i < steps.length; i++) {
-    if (reentry && i >= (progress?.cursor ?? 0)) break
-    if (progress?.blocked?.some(span => i >= span.fromCursor && i < span.toCursor)) continue
-    for (const p of stepCells(plan, steps[i]).clear) if (p.y === y) add(p)
+  // Walking needs only the floor columns. Expanding every step's torch
+  // supports and chest layout here blocked input on large mines.
+  const columns = (segment, start, end) => {
+    if (y < segment.from.y || y >= segment.from.y + segment.height) return
+    for (let i = start; i < end; i++) {
+      for (let w = 0; w < segment.width; w++) add(segmentPoint(segment, i, w))
+    }
+  }
+  if (!reentry) {
+    for (const s of plan.segments) if (s.layer === layer) columns(s, 0, lineLength(s))
+  } else {
+    const progress = reentry.progress?.[layer], steps = mineSteps(plan, { layer })
+    const segments = new Map(plan.segments.map(s => [s.id, s]))
+    for (let i = 0; i < Math.min(steps.length, progress?.cursor ?? 0); i++) {
+      if (progress.blocked?.some(span => i >= span.fromCursor && i < span.toCursor)) continue
+      const step = steps[i]
+      columns(segments.get(step.segmentId), step.offset, step.offset + step.count)
+    }
   }
   if (!reentry || reentry.shaft?.landings?.[layer]) {
     for (const c of plan.shaft.columns) add(c)

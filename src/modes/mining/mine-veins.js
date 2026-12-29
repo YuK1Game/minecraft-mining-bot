@@ -1,6 +1,6 @@
 'use strict'
 
-const { classifyMineCell, stepCells, mineSteps, torchSupportOf, floorStepOf } = require('./mine-geometry')
+const { classifyMineCell, segmentPoint, stepCells, mineSteps, torchSupportOf, floorStepOf } = require('./mine-geometry')
 const { at, air, open, solid, standY, key, centre, live, inventory, count, fillCount, received, save, scope, blocked, stopped, results } = require('./mine-common')
 const { digCell, inspectDig, walkCell } = require('./mine-excavate')
 const { fillCell } = require('./mine-shaft')
@@ -28,13 +28,14 @@ const ANY_ORE=/^(?:lit_)?(?:deepslate_)?(?:lit_)?(?:coal|iron|copper|gold|diamon
 // the requested iron. Ordinary orders still work all reachable ores.
 const KIT_ORE = /^(?:deepslate_)?(?:iron|gold|diamond)_ore$/
 const KIT_WITH_FUEL = /^(?:deepslate_)?(?:iron|gold|diamond|coal)_ore$/
-function sideOres (ctx, branch, resource) {
+function sideOres (ctx, branch, resource, items) {
   // A pre-departure diamond order may have only the last few iron
   // pick uses. Keep those for the request rather than a redstone pocket.
   if (resource === 'diamond' && require('./mine-commissioning').refitDiamonds(ctx, branch.request)) return ORES.diamond
   if (resource !== 'raw_iron' || !require('./mine-commissioning').refitMetals(ctx, branch.request) ||
       !ctx.shared?.expeditionStarterOnly) return ANY_ORE
-  return count(ctx, 'coal') >= require('./mine-carry').RETAIN.coal ? KIT_ORE : KIT_WITH_FUEL
+  const coal = items?.reduce((n, i) => i.name === 'minecraft:coal' ? n + Math.max(0, i.count ?? 0) : n, 0) ?? 0
+  return coal >= require('./mine-carry').RETAIN.coal ? KIT_ORE : KIT_WITH_FUEL
 }
 const bare=name=>String(name??'').replace(/^minecraft:/,'')
 // Finished sections are searched for an ore face only within this distance: with 1200 sections done every tick read
@@ -42,30 +43,33 @@ const bare=name=>String(name??'').replace(/^minecraft:/,'')
 // 2026-11-29 02:35-02:43 JST: 「WALK_SHORT:Movement input timer stalled」 three times, up and down the shaft).
 const NEAR_SECTIONS_M=32
 
-function canHarvest (ctx, block) {
-  if (open(block)) return true
-  if (block?.known !== true) return false
-  const items = inventory(ctx)?.items
-  if (!Array.isArray(items)) return false
-  return Boolean(digTool(items, block.name, ctx.runtime?.raw?.()?.heldItem ?? null))
+// One synchronous survey can visit hundreds of stands. Its observations
+// live on the stack only; digging and the next survey read fresh receipts.
+function scanInputs (ctx, branch, resource, allOres) {
+  const raw = ctx.runtime.raw(), items = inventory(ctx)?.items
+  return {
+    matchRe: allOres ? sideOres(ctx, branch, resource, items) : ORES[resource],
+    resting: cellRest(ctx.shared, raw.dimension, { now: ctx.now, getBlock: ctx.getBlock }),
+    canHarvest: block => open(block) || (block?.known === true && Array.isArray(items) && !!digTool(items, block.name, raw.heldItem ?? null))
+  }
 }
 
-function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??[],feet=ctx.getFeet(),{allOres=true}={}) {
-  const requestedRe=ORES[resource],matchRe=allOres?sideOres(ctx,branch,resource):requestedRe
+function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??[],feet=ctx.getFeet(),{allOres=true,inputs=scanInputs(ctx,branch,resource,allOres)}={}) {
+  const requestedRe=ORES[resource],{ matchRe, resting, canHarvest }=inputs
   const plan=branch.plan,layer=plan.layers.find(p=>p.id===branch.request.layer),radius=Math.min(3,plan.vein?.radius??3)
   if(!matchRe || !layer)return []
   const progress=branch.vein?.cut ? branch.progress : null
   // Taking floor ore can leave a former frontier stand open underneath.
   // Keep it out of every subsequent approach until its support is back.
   frontier=frontier.filter(p=>solid(at(ctx,{...p,y:p.y-1})))
-  const resting=cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now,getBlock:ctx.getBlock}),out=[]
+  const out=[]
   for(let dx=-radius;dx<=radius;dx++)for(let dz=-radius;dz<=radius;dz++)for(let dy=0;dy<=1;dy++){
     if(Math.abs(dx)+Math.abs(dz)>radius)continue
     const p={x:anchor.x+dx,y:layer.y+dy,z:anchor.z+dz},b=at(ctx,p)
     if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p))continue
     const pocket=pocketOf(plan,{layer:layer.id,anchor,position:p,frontier,read:q=>at(ctx,q),progress})
     if(!pocket || !veinCell(plan,p,b,{progress}))continue
-    if(![pocket.head,pocket.base].every(cell=>canHarvest(ctx,at(ctx,cell))))continue
+    if(![pocket.head,pocket.base].every(cell=>canHarvest(at(ctx,cell))))continue
     const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
     const requested=Boolean(requestedRe?.test(bare(b.name)))
     if(distance<=7)out.push({...p,distance,pocket,requested})
@@ -84,9 +88,9 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
       const base = { x: f.x + dx, y: layer.y, z: f.z + dz }
       if (columns.has(base.x + ',' + base.z)) continue
       const p = { ...base, y: base.y + 2 }, b = at(ctx, p)
-      if (b?.known !== true || !requestedRe.test(bare(b.name)) || !canHarvest(ctx, b) || resting.resting(p)) continue
+      if (b?.known !== true || !requestedRe.test(bare(b.name)) || !canHarvest(b) || resting.resting(p)) continue
       const pocket = ceilingPocket(ctx, branch, layer, anchor, frontier, p)
-      if (!pocket || !pocket.cells.every(q => canHarvest(ctx, at(ctx, q)))) continue
+      if (!pocket || !pocket.cells.every(q => canHarvest(at(ctx, q)))) continue
       const distance = Math.hypot(p.x + 0.5 - feet.x, p.y - feet.y, p.z + 0.5 - feet.z)
       if (distance <= 7) out.push({ ...p, distance, pocket, belowCeiling: true, requested: true })
     }
@@ -96,7 +100,7 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
     if(Math.abs(dx)+Math.abs(dz)>radius || !columns.has(x+','+z))continue
     if(!open(at(ctx,{x,y:layer.y,z})) || !open(at(ctx,{x,y:layer.y+1,z})) || !solid(at(ctx,{x,y:layer.y-1,z})))continue
     const p={x,y:open(at(ctx,{x,y:layer.y+2,z}))?layer.y+3:layer.y+2,z},b=at(ctx,p)
-    if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(ctx,b))continue
+    if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(b))continue
     const role=classifyMineCell(plan,p)
     if(role.protected || role.role!=='vein_candidate')continue
     const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
@@ -110,10 +114,10 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
   for(let dx=-radius;dx<=radius;dx++)for(let dz=-radius;dz<=radius;dz++){
     if(Math.abs(dx)+Math.abs(dz)>radius)continue
     const p={x:anchor.x+dx,y:layer.y-1,z:anchor.z+dz},b=at(ctx,p)
-    if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(ctx,b))continue
+    if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(b))continue
     const role=classifyMineCell(plan,p),pocket=pocketOf(plan,{layer:layer.id,anchor,position:{...p,y:layer.y},frontier,read:q=>at(ctx,q),overOre:true,progress})
     if(!pocket || role.protected || role.role!=='vein_candidate' || !solid(at(ctx,{...p,y:p.y-1})))continue
-    if(![pocket.head,pocket.base].every(cell=>canHarvest(ctx,at(ctx,cell))))continue
+    if(![pocket.head,pocket.base].every(cell=>canHarvest(at(ctx,cell))))continue
     const distance=Math.hypot(p.x+0.5-feet.x,p.y-feet.y,p.z+0.5-feet.z)
     if(distance<=7)out.push({...p,distance,pocket,floorOre:true,requested:Boolean(requestedRe?.test(bare(b.name)))})
   }
@@ -124,7 +128,7 @@ function candidates (ctx,branch,resource,anchor,frontier=branch.vein?.frontier??
     if(Math.abs(f.x-anchor.x)+Math.abs(f.z-anchor.z)>radius)continue
     const floor={x:f.x,y:layer.y-1,z:f.z},p={x:f.x,y:layer.y-2,z:f.z},b=at(ctx,p)
     if(!bottomSlab(at(ctx,floor)) || classifyMineCell(plan,floor).role!=='floor' || !floorStepOf(plan,floor))continue
-    if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(ctx,b) || classifyMineCell(plan,p).protected)continue
+    if(b?.known!==true || !matchRe.test(bare(b.name)) || b.protected || b.protectionSource || resting.resting(p) || !canHarvest(b) || classifyMineCell(plan,p).protected)continue
     if(!solid(at(ctx,{...p,y:p.y-1})))continue
     const stand=frontier.filter(q=>q.y===layer.y && Math.abs(q.x-f.x)+Math.abs(q.z-f.z)===1 && solid(at(ctx,{...q,y:q.y-1})) || q.y===layer.y && Math.abs(q.x-f.x)+Math.abs(q.z-f.z)===1 && bottomSlab(at(ctx,{...q,y:q.y-1})))[0]
     if(!stand)continue
@@ -144,12 +148,21 @@ const frontierOf = (ctx,cells,y) => cells.clear.filter(p=>p.y===y && openColumn(
 function observedVeinStep (ctx,branch,steps,progress,{allOres=true,near:nearM=NEAR_SECTIONS_M}={}) {
   const feet=ctx.getFeet(),plan=branch.plan,request=branch.request
   if(!feet || !progress.cursor || fillCount(ctx)<2 || veinBrake(ctx).resting())return null
-  const distance=stand=>Math.hypot(stand.x-feet.x,stand.z-feet.z)
-  const finished=steps.slice(0,progress.cursor)
-    .filter((step,index)=>step.kind!=='storage' && !progress.blocked?.some(span=>index>=span.fromCursor && index<span.toCursor))
-    .map(step=>stepCells(plan,step))
-  const near=finished.filter(cells=>distance(cells.stand)<=nearM).sort((a,b)=>distance(a.stand)-distance(b.stand))
-  const found=sectionOre(ctx,branch,near,request,{allOres})
+  // Rank by the same end stand as stepCells. Only build the full
+  // floor and lighting layout for a section this pass will inspect.
+  const segments=new Map(plan.segments.map(s=>[s.id,s]))
+  const near=[],far=[]
+  for(let i=0;i<progress.cursor;i++){
+    const step=steps[i]
+    if(step.kind==='storage' || progress.blocked?.some(span=>i>=span.fromCursor && i<span.toCursor))continue
+    const segment=segments.get(step.segmentId)
+    const end=segmentPoint(segment,step.offset+step.count-1,segment.walkOffset)
+    const distance=Math.hypot(end.x+0.5-feet.x,end.z+0.5-feet.z)
+    if(distance<=nearM)near.push({step,distance})
+    else far.push(step)
+  }
+  const sections=near.sort((a,b)=>a.distance-b.distance).map(({step})=>stepCells(plan,step))
+  const found=sectionOre(ctx,branch,sections,request,{allOres})
   if(found)return found
   // The sections left further back are looked over a few at a time, round the whole layer, for the ore asked for: the
   // corridors dug while the veins could not be worked (no fill counted in the deepslate, 01:20-07:15 JST 2026-12-05)
@@ -157,10 +170,9 @@ function observedVeinStep (ctx,branch,steps,progress,{allOres=true,near:nearM=NE
   // 残ってるけどこれが回収されない原因は？」). Only from inside the layer: a walk from the surface is not a vein's.
   const layer=plan.layers.find(p=>p.id===request.layer)
   if(!layer || Math.abs(feet.y-layer.y)>2.5 || !insideMine(ctx,branch))return null
-  const far=finished.filter(cells=>distance(cells.stand)>nearM)
   if(!far.length)return null
   const sweep=ctx.shared?(ctx.shared.mineFarVeinSweep??=0):0,batch=[]
-  for(let i=0;i<Math.min(FAR_SECTIONS,far.length);i++)batch.push(far[(sweep+i)%far.length])
+  for(let i=0;i<Math.min(FAR_SECTIONS,far.length);i++)batch.push(stepCells(plan,far[(sweep+i)%far.length]))
   if(ctx.shared)ctx.shared.mineFarVeinSweep=(sweep+batch.length)%far.length
   return sectionOre(ctx,branch,batch,request,{allOres:false})
 }
@@ -188,15 +200,17 @@ function veinBrake (ctx) {
 }
 const veinMiss=(ctx,ore)=>{cellRest(ctx.shared,ctx.runtime.raw().dimension,{now:ctx.now,getBlock:ctx.getBlock}).miss(ore,ore.distance,ore.distance);veinBrake(ctx).miss()}
 function sectionOre (ctx,branch,sections,request,{allOres}) {
+  if(!sections.length)return null
+  const inputs=scanInputs(ctx,branch,request.resource,allOres)
+  const here=ctx.getFeet(),from=p=>Math.hypot(p.x-here.x,p.z-here.z)
   for(const cells of sections){
     const frontier=frontierOf(ctx,cells,Math.ceil(cells.stand.y))
-    const here=ctx.getFeet(),from=p=>Math.hypot(p.x-here.x,p.z-here.z)
     const stands=frontier.flatMap(p=>{
       const floor=at(ctx,{...p,y:p.y-1})
       return solid(floor)?[{...centre(p),y:standY(floor,p.y)}]:[]
     }).sort((a,b)=>from(a)-from(b))
     for(const stand of stands){
-      const ore=candidates(ctx,branch,request.resource,anchorFrom(stand),frontier,stand,{allOres}).find(({pocket,ceiling,underFloor,floorCell,x,y,z})=>{
+      const ore=candidates(ctx,branch,request.resource,anchorFrom(stand),frontier,stand,{inputs}).find(({pocket,ceiling,underFloor,floorCell,x,y,z})=>{
         if(ceiling)return typeof inspectDig(ctx,{x,y,z},branch).clear==='boolean'
         if(underFloor)return typeof inspectDig(ctx,floorCell,branch,'vein_floor').clear==='boolean' && typeof inspectDig(ctx,{x,y,z},branch,'vein').clear==='boolean'
         const footing=at(ctx,pocket.floor)

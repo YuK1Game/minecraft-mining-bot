@@ -9,6 +9,31 @@ const {workVein}=require('../src/modes/mining/mine-veins')
 const {createDragonSupplies}=require('../src/modes/dragon-supplies')
 const {held,upper}=require('./helpers/branch-mine-recovery')
 
+test('a synchronous iron survey reads the bag and connection once, then refreshes before the next survey', async t => {
+  const { sectionOre } = require('../src/modes/mining/mine-veins')
+  const w = createMineWorld(t)
+  await upper(w)
+  const { ctx, branch } = w
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.nether = { roundTrip: true }
+  branch.request = { resource: 'raw_iron', layer: 'upper', requester: 'stronghold' }
+  const sections = mineSteps(w.plan, { layer: 'upper' }).slice(0, branch.progress.upper.cursor)
+    .filter(step => step.kind === 'main').map(step => stepCells(w.plan, step))
+  const { raw, inventory } = ctx.runtime
+  let snapshots = 0, bags = 0
+  ctx.runtime.raw = () => { snapshots++; return raw() }
+  ctx.runtime.inventory = () => { bags++; return inventory() }
+  const look = () => sectionOre(ctx, branch, sections, branch.request, { allOres: true })
+  assert.equal(look(), null)
+  assert.deepEqual([snapshots, bags], [1, 1])
+  w.put({ x: 9, y: 66, z: 7 }, 'coal_ore')
+  assert.ok(look())
+  w.give('coal', 16)
+  assert.equal(look(), null)
+  assert.equal(snapshots, 3)
+})
+
 test('side-wall coal and copper ores are harvested and refilled during an iron request, while unharvestable high-tier ores are skipped', async t => {
   const w = createMineWorld(t)
   await upper(w)

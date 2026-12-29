@@ -5,7 +5,37 @@ const assert = require('node:assert/strict')
 const { createMineWorld } = require('./helpers/branch-mine-world')
 const { createMineGeometry, segmentPoint } = require('../src/modes/mining/mine-geometry')
 const { createMineState } = require('../src/modes/mining/mine-state')
-const { walkLayer } = require('../src/modes/mining/mine-route')
+const { walkLayer, layerStands } = require('../src/modes/mining/mine-route')
+
+test('walking reads only the footprint, retaining the reentry prefix and rechecking actual support each time', t => {
+  const w = createMineWorld(t)
+  const plan = createMineGeometry({ scope: w.plan.scope, anchor: { x: -8, z: 3 }, direction: 'west',
+    surfaceY: 70, upperY: 48, lowerY: -55, width: 48, length: 24, progressive: true })
+  const { mineSteps, stepCells } = require('../src/modes/mining/mine-geometry')
+  const steps = mineSteps(plan, { layer: 'lower' })
+  const branch = steps.findIndex(s => s.kind === 'branch')
+  const state = { progress: { lower: { cursor: branch + 2, blocked: [{ fromCursor: branch, toCursor: branch + 1 }] } } }
+  function expected (limited) {
+    const cells = steps.flatMap((step, i) => limited && (i === branch || i >= branch + 2) ? [] :
+      stepCells(plan, step).clear.filter(p => p.y === -55))
+    if (!limited) cells.push(...plan.shaft.columns)
+    return new Set(cells.map(p => p.x + ',' + p.z))
+  }
+  const all = expected(false), prefix = expected(true)
+  let missing = null, layoutReads = 0
+  const ctx = { getBlock (x, y, z) {
+    if (x + ',' + z === missing) return { known: false }
+    return y === -56 ? { known: true, name: 'minecraft:stone', boundingBox: 'block' }
+      : { known: true, name: 'minecraft:air', boundingBox: 'empty' }
+  } }
+  const storage = plan.storage
+  Object.defineProperty(plan, 'storage', { get () { layoutReads++; return storage } })
+  assert.deepEqual(new Set(layerStands(ctx, plan, 'lower').keys()), all)
+  assert.deepEqual(new Set(layerStands(ctx, plan, 'lower', state).keys()), prefix)
+  missing = [...prefix][0]
+  assert.equal(layerStands(ctx, plan, 'lower', state).has(missing), false)
+  assert.equal(layoutReads, 0)
+})
 
 function passage (t) {
   const w = createMineWorld(t)
