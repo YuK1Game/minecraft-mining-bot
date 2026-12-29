@@ -5,10 +5,8 @@
 // as /mnt/project-files/seed-tools/bedrock-structures.js. The three strongholds placed under villages near the world
 // origin need the biomes and are not predicted; a guess there is not given.
 //
-// A guess to walk toward before the eyes are thrown: walking blind on one eye a 96 m leg spent an eye on every leg
-// (dragon-stronghold.js `throwEye`, one in five breaks), and the eyes are made from blaze rods and pearls, the
-// scarcest things of the run. Near the guess one throw says whether it is under the feet. Never a find: the
-// stronghold counts only once its portal frames are received.
+// A prediction is only a travel goal. A portal requires a complete
+// ring of frames in the terrain received from the server.
 const { MT, low32 } = require('../nether/fortress-seed')
 
 const NEAR_ORIGIN = 1500
@@ -35,79 +33,34 @@ function predictedStrongholds (seed, at, count = 3) {
   return found.sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z)).slice(0, count)
 }
 
-const REACHED_M = 48, TRIES = 6, GAIN_M = 16, AGREE_DEG = 5, MOVED_M = 4, STILL_TRIES = 18
-// With the eyes down to what the portal may need (twelve frames), a guess the last eye agreed with is not given up for
-// another throw: it is taken up again after RETRY_MS. Each stall that gave the guess up cost an eye for the ray that
-// took it up again, and the eyes could fall under the portal's need 3.7 km from the blaze powder at home.
-const KEEP_EYES = 12, RETRY_MS = 2 * 60000
+const TRIES = 6, GAIN_M = 16, MOVED_M = 4, STILL_TRIES = 18
 
-// Whether the last eye thrown flew toward the guess (within AGREE_DEG). A throw made on a stall said the same as the
-// seed (live 2026-12-12 02:17 JST, snow at (16771, 12743): the eye flew 33.85 deg east of south, the guess lay at
-// 33.89), yet the guess was dropped for 96 m eye legs, one eye each, 2,100 m short of it.
-function agrees (ray, guess) {
-  if (!ray || !guess) return false
-  const gx = guess.x - ray.x, gz = guess.z - ray.z, len = Math.hypot(gx, gz)
-  if (!(len > 0)) return false
-  const cos = (gx * ray.dx + gz * ray.dz) / len
-  return cos >= Math.cos(AGREE_DEG * Math.PI / 180)
+// Count completed travel attempts, never survey batches. Several short swims
+// can add up to one successful leg. A different target starts a fresh budget.
+function makingProgress (s, feet, goal) {
+  const left = Math.hypot(goal.x - feet.x, goal.z - feet.z)
+  let leg = s.surveyTravel
+  if (!leg || leg.x !== goal.x || leg.z !== goal.z || left <= leg.best - GAIN_M) {
+    leg = s.surveyTravel = { x: goal.x, z: goal.z, best: left, misses: 0, still: 0 }
+  } else if (Math.hypot(feet.x - leg.feet.x, feet.z - leg.feet.z) >= MOVED_M) {
+    leg.misses++
+    leg.still = 0
+  } else leg.still++
+  leg.feet = { x: feet.x, z: feet.z }
+  return leg.misses < TRIES && leg.still < STILL_TRIES
 }
 
-// The seed guess to walk to, or null once it is reached, given up or unknown. `s` is the stronghold record: a walk
-// that brought the Bot no GAIN_M nearer counts as a miss (not when the Bot did not move at all: a stall is not the
-// guess's fault, though STILL_TRIES of them in a row also give it up), and TRIES misses give the guess up for the eyes. A ray thrown wins over the guess unless it agrees
-// with it; each newly agreeing ray takes the guess up again once.
-function seedLeg (s, feet, seed, { eyes = Infinity, now = Date.now() } = {}) {
-  if (!s || !feet || s.surface || s.portal) return null
-  const guess = s.seedGuess ?? (s.seedGuess = predictedStrongholds(seed, feet, 1)[0] ?? null)
-  if (!guess) return null
-  const left = Math.hypot(guess.x - feet.x, guess.z - feet.z)
-  // The grid omits village strongholds around spawn. Check the bearing
-  // before committing to a trip longer than the entire omitted region.
-  // Keep twelve eyes for frames and allow a second observation.
-  if (s.departed && s.kitReady && !s.rays?.length && !s.seedFeet && !s.seedDone &&
-      Number.isFinite(eyes) && eyes >= KEEP_EYES + 2 && Math.hypot(feet.x, feet.z) <= NEAR_ORIGIN &&
-      left > 2 * NEAR_ORIGIN) return null
-  if (s.rays?.length) {
-    if (s.triangulated || !agrees(s.rays.at(-1), guess)) return null
-    if ((s.seedAgreed ?? 0) < s.rays.length && s.seedDone !== 'reached') { s.seedAgreed = s.rays.length; s.seedDone = null; s.seedMisses = 0; s.seedStill = 0; s.seedLeft = null }
-  }
-  if (s.seedDone === 'given-up' && holding(s, guess, eyes) && now - (s.seedGaveUpAt ?? 0) >= RETRY_MS) { s.seedDone = null; s.seedMisses = 0; s.seedStill = 0; s.seedLeft = null }
-  if (s.seedDone) return null
-  if (left <= REACHED_M) { s.seedDone = 'reached'; return null }
-  const moved = !s.seedFeet || Math.hypot(feet.x - s.seedFeet.x, feet.z - s.seedFeet.z) >= MOVED_M
-  // One verified swim step is shorter than the normal overland leg.
-  // Accumulate net distance so circling in place still consumes attempts.
-  if (s.seedLeft == null || left <= (s.seedProgressLeft ?? s.seedLeft) - GAIN_M) {
-    s.seedProgressLeft = left
-    s.seedMisses = 0
-    s.seedStill = 0
-  } else {
-    s.seedProgressLeft ??= s.seedLeft
-    if (moved) s.seedMisses = (s.seedMisses ?? 0) + 1
-    s.seedStill = moved ? 0 : (s.seedStill ?? 0) + 1
-  }
-  s.seedLeft = left
-  s.seedFeet = { x: feet.x, z: feet.z }
-  if (s.seedMisses >= TRIES || s.seedStill >= STILL_TRIES) { s.seedDone = 'given-up'; s.seedGaveUpAt = now; return null }
-  return guess
+// A single legacy bearing only marked a temporary waypoint for a second
+// throw. Keep completed estimates, including records predating the flags.
+function savedEstimate (s) {
+  return !s.rays?.length || s.triangulated ? s.destination : null
 }
 
-// The eyes are few and the last one agreed with a guess given up on a stall: no eye is thrown, the guess comes back.
-function holding (s, guess, eyes) {
-  return eyes <= KEEP_EYES && !!guess && !!s?.rays?.length && !s.triangulated && agrees(s.rays.at(-1), guess)
-}
-// True while step() should wait for the guess to come back instead of throwing an eye.
-function holdEye (s, eyes) {
-  return s?.seedDone === 'given-up' && holding(s, s.seedGuess, eyes)
-}
-
-// Navigation may use a live seed prediction. Only observed frames can
-// advance portal work, and a conflicting eye still overrides the seed.
 function travelGoal (s, goal) {
   if (!s?.departed || s.surface || s.portal || !Number.isFinite(goal?.x) || !Number.isFinite(goal?.z)) return false
-  if (s.triangulated) return s.destination?.x === goal.x && s.destination?.z === goal.z
-  return !!s.kitReady && !s.seedDone && s.seedGuess?.x === goal.x && s.seedGuess?.z === goal.z &&
-    (!s.rays?.length || agrees(s.rays.at(-1), s.seedGuess))
+  const target = s.frameSearch?.point ?? savedEstimate(s) ?? s.seedGuess
+  if (target === s.seedGuess && s.seedDone === 'given-up') return false
+  return !!(s.kitReady || s.triangulated) && target?.x === goal.x && target?.z === goal.z
 }
 
-module.exports = { predictedStrongholds, gridStronghold, seedLeg, agrees, holdEye, travelGoal, KEEP_EYES, RETRY_MS, REACHED_M, TRIES, STILL_TRIES }
+module.exports = { predictedStrongholds, gridStronghold, makingProgress, savedEstimate, travelGoal, TRIES, STILL_TRIES }

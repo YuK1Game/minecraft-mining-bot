@@ -6,20 +6,19 @@ const { walkableCells } = require('./player-drops')
 const { stands, clearLine } = require('./house/house-steps')
 const { createHousePorts } = require('./house/house-ports')
 const { bedStands, standByBed } = require('./house/house-spawn')
-const { EYES_WANTED, EYES_TO_THROW } = require('./stronghold/eye-plan')
+const { EYES_WANTED } = require('./stronghold/eye-plan')
 const { keepInventoryRule } = require('./keep-inventory')
 const { lureEnderman } = require('./stronghold/enderman-lure')
 const { chase } = require('./stronghold/enderman-chase')
 const { refit } = require('./stronghold/refit')
 const { survey } = require('./stronghold/portal-survey')
 const { surfaceRoute } = require('./stronghold/surface-route')
-const { active, air, cell, center, digStep, dir, distance, flat, floor, frames, intersection, localSurvey, miningTarget, navigate, read, standsAround } = require('./dragon-stronghold-navigation')
+const { active, air, cell, center, digStep, dir, distance, flat, floor, frames, localSurvey, miningTarget, navigate, read, standsAround } = require('./dragon-stronghold-navigation')
 
 const EYE = 'minecraft:ender_eye', PEARL = 'minecraft:ender_pearl', ROD = 'minecraft:blaze_rod', POWDER = 'minecraft:blaze_powder'
 const working = (reason, result = null) => result ? { phase: 'working', reason, result } : { phase: 'working', reason }
 const waiting = reason => ({ phase: 'waiting', reason })
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-const eyeActor = a => a?.entityType === 'minecraft:eye_of_ender_signal' && a.position && a.dimension === 'overworld'
 const comparable = (p, q) => p && q && p.x === q.x && p.y === q.y && p.z === q.z
 
 function createDragonStronghold (ctx) {
@@ -47,7 +46,7 @@ function createDragonStronghold (ctx) {
   // A thrice-refused trip will not start from this 16m cell (dragon-trip.js).
   // Do not report progress or call it again on every tick. Ask the normal,
   // safety-gated standstill handler once; a refusal keeps the trip spent.
-  async function surfaceTrip (goal, reason) {
+  async function surfaceTrip (goal, reason, surveyState = null) {
     ctx.activity?.(reason)
     const route = surfaceRoute(ctx, goal)
     if (await route?.swim()) return working('要塞方向の水面で前進を確認しました。次の岸を探します。')
@@ -69,6 +68,16 @@ function createDragonStronghold (ctx) {
     if (cancelled()) return waiting('要塞への移動を中断しました。')
     if (out?.ended !== 'spent') {
       delete ctx.shared.strongholdSpentTrip
+      // A refused dispatch (spent), cancellation or a busy route never
+      // consumes the search budget, no matter how often it is polled.
+      const feet = getFeet()
+      if (surveyState && feet && !route?.via && (out?.ended === 'stalled' || out?.ended === 'finished') && flat(feet, goal) > 20) {
+        const search = require('./stronghold/frame-search')
+        if (!search.makingProgress(surveyState, feet, goal)) {
+          search.advance(ctx, surveyState, goal)
+          return working('要塞への移動が繰り返し止まったため、周囲の別の調査地点へ向かいます。')
+        }
+      }
       return working(route?.via ? '行き止まりを迂回して要塞へ向かいます。' : reason)
     }
     const feet = getFeet()
@@ -91,48 +100,6 @@ function createDragonStronghold (ctx) {
       if (back >= 0) route.splice(back + 1)
       else if (route.length < 4096) route.push(at)
     }
-  }
-
-  // The projectile must first appear beside this thrower. Previously tracked
-  // eyes, any item drops, and a second player's ambiguous throw are excluded.
-  async function throwEye (s) {
-    const pos = ctx.where(), before = new Set(actors().filter(eyeActor).map(a => a.runtimeId)), slot = await slotFor(EYE)
-    if (!pos || slot == null || cancelled()) return waiting('エンダーアイと現在位置の受信を待っています。')
-    if (actors().some(a => a.kind === 'player' && a.position && distance(a.position, pos) < 5)) return waiting('近くのプレイヤーから離れてアイの飛ぶ方向を測ります。')
-    await operations.interactions.useDragonItem({ item: EYE, slot })
-    let id = null, start = null, end = null
-    for (let t = 0; t < 65 && !cancelled(); t++) {
-      const seen = actors().filter(a => eyeActor(a) && !before.has(a.runtimeId))
-      if (!id) {
-        const nearby = seen.filter(a => distance(a.position, pos) < 4)
-        if (nearby.length > 1) break
-        if (nearby.length === 1) { id = nearby[0].runtimeId; start = { ...nearby[0].position } }
-      }
-      const current = id && seen.find(a => a.runtimeId === id)
-      if (id && !current) break
-      if (current) end = { ...current.position }
-      await sleep(55)
-    }
-    if (cancelled()) return waiting('アイの観測を中断しました。')
-    if (!end || !start) return waiting('投げたアイの飛行を受信できませんでした。残数を照合します。')
-    const len = flat(start, end)
-    if (end.y < start.y - 0.5) {
-      s.surface = { x: Math.round(end.x), y: Math.floor(getFeet().y), z: Math.round(end.z) }
-      s.destination = null
-    } else if (len >= 3) {
-      const ray = { x: start.x, z: start.z, dx: (end.x - start.x) / len, dz: (end.z - start.z) / len }
-      const previous = s.rays ?? []
-      const target = [...previous].reverse().map(r => intersection(r, ray)).find(Boolean)
-      s.rays = [...previous.slice(-5), ray]
-      s.triangulated = Boolean(target)
-      // Keep the intersection itself. Truncating it to a waypoint forced
-      // another throw every 320 m even when both bearings were good.
-      s.destination = target ?? { x: Math.round(ray.x + ray.dx * 96 - ray.dz * 96), z: Math.round(ray.z + ray.dz * 96 + ray.dx * 96) }
-    } else return waiting('アイの移動量が小さいため方向を再測定します。')
-    const drop = actors().find(a => a.name === EYE && a.kind === 'item' && a.position && flat(a.position, end) <= 4)
-    if (drop && !cancelled()) await hands.approach(drop.position, 0.8)
-    return working(s.surface ? 'アイが地下へ向かう地点を確認しました。' : s.triangulated
-      ? 'アイの飛行方向が交わる地点を推定しました。' : '飛行軌跡を記録しました。地上を進んで再測定します。')
   }
 
   async function pearls (s, signal) {
@@ -256,7 +223,7 @@ function createDragonStronghold (ctx) {
 
   async function findRoom (s) {
     const at = cell(getFeet())
-    if (flat(at, s.surface) > 36 && !s.inside) return surfaceTrip(s.surface, 'アイが沈んだ地点へ戻ります。')
+    if (flat(at, s.surface) > 36 && !s.inside) return surfaceTrip(s.surface, '記録済みの要塞入口へ戻ります。')
     trail(s)
     const found = localSurvey(getBlock, at)
     if (found.portal) { s.portal = found.portal; return working('12個の枠を受信し、ポータルの中心を記録しました。') }
@@ -427,46 +394,37 @@ function createDragonStronghold (ctx) {
     const meal = await require('./stronghold/provisions').provisions(ctx, s, inv)
     if (meal) return working(meal.reason, meal.result)
     if (cancelled()) return waiting('要塞の探索を中断しました。')
-    const seedPlan = require('./stronghold/stronghold-seed')
-    const here = getFeet()
-    const seedFix = here && !s.triangulated && seedPlan.travelGoal(s, s.seedGuess) && flat(here, s.seedGuess) <= seedPlan.REACHED_M
-    if (!s.portal && (s.surface || s.triangulated && s.destination || seedFix)) {
-      const observed = seedFix ? await survey(ctx, s.seedGuess, seedPlan.REACHED_M) : await survey(ctx, s.surface ?? s.destination)
+    if (!s.portal) {
+      const search = require('./stronghold/frame-search')
+      const target = search.target(ctx, s)
+      if (!target) return waiting('要塞候補を調べるため、現在位置を確認します。')
+      const observed = await survey(ctx, target, target === s.seedGuess ? 48 : 24)
       if (cancelled()) return waiting('要塞周辺の観測を中断しました。')
       if (observed?.portal) {
         s.portal = observed.portal
+        delete s.frameSearch
+        delete s.surveyTravel
         const { x, y, z } = s.portal
         return working(`地下の12個のポータル枠を受信しました。中心は (${x}, ${y}, ${z}) です。`)
       }
-      if (observed?.pending) return working(seedFix ? 'シード値から推定した候補の地下でポータル枠を探しています。' : 'アイの示す地点の地下で、ポータル枠の配置を確認しています。')
-    }
-    if (!s.portal && !s.surface) {
-      if (count(EYE) < EYES_TO_THROW) {
-        const made = await makeEyes(record, EYES_TO_THROW + 2, signal)
-        if (made) return made
+      if (observed?.pending) return working('要塞候補の地下でポータル枠の配置を確認しています。')
+      if (!s.surface) {
+        if (ctx.climbUp && underCover(getBlock, ctx.where())) {
+          const reason = '要塞の探索を続けるため、地上へ出ます。'
+          ctx.activity?.(reason)
+          await ctx.climbUp(cancelled)
+          return working(reason)
+        }
+        const feet = getFeet()
+        if (!feet) return waiting('要塞候補までの距離を確認します。')
+        if (flat(feet, target) > 20) {
+          const source = target === s.seedGuess ? 'シード値から推定した要塞候補' : '要塞の調査地点'
+          return surfaceTrip(target, `${source}（${target.x}, ${target.z}）へ移動しています。`, s)
+        }
+        if (!observed?.exhausted) return waiting('ポータル枠を確認するため地形の受信を待ちます。')
+        search.advance(ctx, s, target)
+        return working('ポータル枠をまだ確認できないため、調査範囲を広げます。')
       }
-      if (ctx.climbUp && underCover(getBlock, ctx.where())) {
-        const reason = '要塞の探索を続けるため、地上へ出ます。'
-        ctx.activity?.(reason)
-        await ctx.climbUp(cancelled)
-        return working(reason)
-      }
-      // A thrown eye that agrees with the seed's stronghold sends the walk there, not on to the next 96 m eye leg.
-      let seed = null
-      try { seed = runtime.host?.()?.meta?.startGame?.seed ?? null } catch { seed = null }
-      if (s.rays?.length && !s.triangulated) {
-        const agreed = require('./stronghold/stronghold-seed').seedLeg(s, getFeet(), seed, { eyes: count(EYE), now: (ctx.now ?? Date.now)() })
-        if (agreed) { s.destination = null; return surfaceTrip(agreed, `投げたアイの向きがシード値の要塞と合うため、要塞（${agreed.x}, ${agreed.z}）の近くまで地上を移動します。`) }
-      }
-      if (s.triangulated && s.destination && flat(getFeet(), s.destination) <= 24 && flat(getFeet(), s.destination) > 5) {
-        if (await hands.approach(s.destination, 4)) return working('推定地点の近くでアイの高さを再測定します。')
-      }
-      if (s.destination && flat(getFeet(), s.destination) > 20) return surfaceTrip(s.destination, 'アイの示した方向へ移動します。')
-      // Before the first eye, the walk goes to the stronghold the seed predicts (stronghold/stronghold-seed.js).
-      const guess = seedPlan.seedLeg(s, getFeet(), seed, { eyes: count(EYE), now: (ctx.now ?? Date.now)() })
-      if (guess) return surfaceTrip(guess, `シード値から推定した要塞候補（${guess.x}, ${guess.z}）へ移動しています。`)
-      if (seedPlan.holdEye(s, count(EYE))) return waiting(`アイが ${count(EYE)} 個のため投げずに残し、少し休んでからシード値の要塞へ向かい直します。`)
-      return throwEye(s)
     }
     if (!s.portal) return findRoom(s)
     if (s.stair?.entered && getFeet().y > s.portal.y + 2) {

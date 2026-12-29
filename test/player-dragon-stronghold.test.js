@@ -37,12 +37,14 @@ test('a complete ring is distinct from nine received active portal cells', () =>
   assert.equal(active(get, c), false)
 })
 
-test('the item action distinguishes casting from inserting an eye in an empty frame', () => {
+test('an eye can be used only on an observed empty portal frame and cannot be thrown', () => {
   const p = { x: 1, y: 0, z: 0 }, { set, get } = world(), item = 'minecraft:ender_eye', raw = { count: 4, stack_id: 10 }
   const env = { world: { getBlock: get }, state: { dimension: 'overworld', position: { x: 0.5, y: 1.62, z: 0.5 }, inventory: { known: true } }, inventory: { inventoryKnown: true, inventory: [{ name: item, slot: 3, count: 4, stackId: 10 }] }, raw, lineOfSight: () => {} }
-  assert.equal(dragonItemPlan({ item, slot: 3 }, env).airUse, true)
+  assert.throws(() => dragonItemPlan({ item, slot: 3 }, env), /ポータル枠/)
+  assert.throws(() => dragonItemPlan({ item, slot: 3, position: p }, env))
   set(p, block('end_portal_frame', 20, { end_portal_eye_bit: 0 }))
   const plan = dragonItemPlan({ item, slot: 3, position: p }, env)
+  assert.ok(!plan.airUse)
   assert.equal(plan.blockRuntimeId, 20)
   assert.equal(plan.clickPos.y, 13 / 16)
   set(p, block('end_portal_frame', 21, { end_portal_eye_bit: 1 }))

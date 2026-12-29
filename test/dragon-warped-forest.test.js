@@ -46,7 +46,7 @@ test('an equipped expedition with no known forest commissions a bounded search a
   const before = structuredClone(n.fortressTunnel)
   assert.match((await run()).reason, /歪んだ森/)
   assert.equal(ctx.memory.stage, 'nether')
-  assert.equal(n.pearlGoal, 14)
+  assert.equal(n.pearlGoal, 12)
   assert.equal(huntOpen(n), false)
   assert.equal(n.warped, undefined)
   assert.ok(n.forestSearch.goal.x > gate.x)
@@ -54,7 +54,7 @@ test('an equipped expedition with no known forest commissions a bounded search a
   assert.deepEqual(n.fortressTunnel, before)
   assert.ok(require('../src/modes/nether/tunnel-pick-budget').cellsLeft(n) > 300)
   await stepNether(ctx)
-  assert.equal(n.pearlGoal, 14)
+  assert.equal(n.pearlGoal, 12)
   assert.equal(n.pearlHunt?.arrived, undefined)
 })
 

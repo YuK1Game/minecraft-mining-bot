@@ -1,7 +1,7 @@
 'use strict'
 
 // Normal uses required by the expedition. Sending one is not evidence that
-// the eye flew, a portal opened, farmland appeared, or a crop was planted.
+// a portal opened, farmland appeared, or a crop was planted.
 const { dragonWaterPlan } = require('./dragon-water-use')
 const EYE = 'minecraft:ender_eye'
 const FISHING_ROD = 'minecraft:fishing_rod'
@@ -31,10 +31,7 @@ function dragonItemPlan ({ item, position, slot }, { state, raw, inventory, worl
         (b.properties?.liquid_depth?.value ?? b.properties?.liquid_depth) !== 0 ||
         !(Math.hypot(position.x + 0.5 - state.position.x, position.y + 0.9 - state.position.y, position.z + 0.5 - state.position.z) <= 4.5)) throw Error('島の水源が届く場所にありません。')
   }
-  if (position == null && item === EYE) {
-    const zero = { x: 0, y: 0, z: 0 }
-    return { airUse: true, target: zero, clicked: zero, clickPos: zero, face: 0, point: { ...state.position, z: state.position.z + 1 }, blockRuntimeId: 0, slot, raw }
-  }
+  if (item === EYE && position == null) throw Error('エンダーアイは受信した空のポータル枠にだけ使えます。')
   if (item === FISHING_ROD) {
     const zero = { x: 0, y: 0, z: 0 }
     if (position == null) {

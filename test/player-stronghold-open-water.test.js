@@ -77,7 +77,7 @@ function scene () {
   return { ctx, raw, moves, logs, edits, block, scope: observedScope(raw), set: at => { feet = at } }
 }
 
-test('a seed candidate leads to a scan before throwing, and only a complete received ring confirms the portal', async () => {
+test('a seed candidate leads to a scan without using an eye, and only a complete received ring confirms the portal', async () => {
   const f = scene(), s = f.ctx.memory.stronghold
   delete s.triangulated
   delete s.destination
@@ -94,28 +94,18 @@ test('a seed candidate leads to a scan before throwing, and only a complete rece
   assert.equal(s.prepared, undefined)
 })
 
-test('near spawn two observed bearings can replace a distant grid guess without claiming a portal', async () => {
-  const f = scene(), ctx = f.ctx
-  const s = ctx.memory.stronghold = { departed: true, kitReady: true, seedGuess: { x: -4600, z: 400 } }
-  let throws = 0, tick = -1
-  ctx.runtime.inventory = () => ({ known: true, items: [{ name: 'minecraft:ender_eye', slot: 1, count: 14 - throws }] })
-  ctx.operations.interactions = { useDragonItem: async () => { throws++; tick = 0 } }
-  ctx.runtime.host = () => ({ entities: { snapshot: () => {
-    if (tick < 0 || tick > 1) return []
-    const p = ctx.where(), k = tick++ / 100
-    return [{ entityType: 'minecraft:eye_of_ender_signal', runtimeId: throws, dimension: 'overworld',
-      position: { x: p.x + (901 - p.x) * k, y: p.y, z: p.z + (1 - p.z) * k } }]
-  } } })
-  const dragon = createDragonStronghold(ctx)
-  await dragon.step(ctx.memory)
-  assert.equal(throws, 1)
-  assert.equal(s.rays.length, 1)
-  f.set({ ...s.destination, y: 63 })
-  await dragon.step(ctx.memory)
-  assert.equal(throws, 2)
-  assert.equal(s.triangulated, true)
-  assert.deepEqual(s.destination, { x: 901, z: 1 })
+test('a distant prediction near spawn uses no eyes even with a surplus', async () => {
+  const f = scene(), ctx = f.ctx, guess = { x: -4600, z: 400 }
+  const s = ctx.memory.stronghold = { departed: true, kitReady: true, seedGuess: guess }
+  ctx.runtime.inventory = () => ({ known: true, items: [{ name: 'minecraft:ender_eye', slot: 1, count: 14 }] })
+  ctx.operations.interactions = { useDragonItem: async () => assert.fail('never throw an eye') }
+  ctx.runtime.host = () => ({ entities: { snapshot: () => [] } })
+  const trips = []
+  ctx.travelTo = async ({ destination }) => { trips.push(destination); return { phase: 'moving' } }
+  await createDragonStronghold(ctx).step(ctx.memory)
+  assert.deepEqual(trips, [guess])
   assert.equal(s.portal, undefined)
+  assert.equal(s.rays, undefined)
 })
 
 test('a seed-directed journey can cross known surface water without pretending an eye was thrown', async () => {

@@ -43,7 +43,7 @@ test('requests and cancelled reads alone never confirm a ring, and missing terra
   }
   let out
   for (let i = 0; i < 50; i++) { out = await survey(ctx, origin); if (!out?.pending) break }
-  assert.equal(out, null)
+  assert.deepEqual(out, { exhausted: true })
   assert.ok(requests > 0 && requests <= 21)
   ctx.runtime.mineObserve = () => assert.fail()
   assert.equal(await survey(ctx, { x: 128, z: -80 }), null)
@@ -59,7 +59,7 @@ test('an interrupted observation is dropped even if the next life already sees t
   assert.deepEqual((await survey(ctx, origin)).portal, origin)
 })
 
-test('expedition confirms a ring from received terrain before throwing another eye or entering', async () => {
+test('expedition confirms a ring from received terrain without throwing an eye or entering', async () => {
   const { ctx } = scene()
   const state = { departed: true, triangulated: true, destination: { x: -16, z: 15 } }
   const result = await createDragonStronghold(ctx).step({ stage: 'stronghold', stronghold: state })
@@ -67,4 +67,32 @@ test('expedition confirms a ring from received terrain before throwing another e
   assert.equal(result.ready, undefined)
   assert.equal(state.prepared, undefined)
   assert.equal(state.surface, undefined)
+})
+
+test('a missing observation without receipts expands the search, then a received ring stops it with no eye use', async () => {
+  const { ctx, read } = scene()
+  const s = { departed: true, kitReady: true, seedGuess: { x: origin.x, z: origin.z } }
+  const record = { stage: 'stronghold', stronghold: s }
+  ctx.operations.interactions = { useDragonItem: () => assert.fail('navigation must never use an eye') }
+  ctx.getBlock = () => unknown
+  for (let i = 0; i < 50 && !s.frameSearch; i++) await createDragonStronghold(ctx).step(record)
+  const next = s.frameSearch.point
+  assert.deepEqual(next, { x: origin.x + 64, z: origin.z - 64 })
+  assert.equal(s.portal, undefined)
+  ctx.getFeet = () => ({ ...next, y: 72 })
+  ctx.getBlock = (x, y, z) => read(x - 64, y, z + 64)
+  for (let i = 0; i < 8 && !s.portal; i++) await createDragonStronghold(ctx).step(record)
+  assert.deepEqual(s.portal, { ...next, y: origin.y })
+  assert.equal(s.frameSearch, undefined)
+  assert.equal(s.rays, undefined)
+})
+
+test('a change of life during observation cannot advance the saved search point', async () => {
+  const { ctx, raw } = scene()
+  ctx.getBlock = () => unknown
+  ctx.runtime.mineObserve = async () => { raw.lifecycle.deathId++ }
+  const s = { departed: true, kitReady: true, seedGuess: { x: origin.x, z: origin.z } }
+  await createDragonStronghold(ctx).step({ stage: 'stronghold', stronghold: s })
+  assert.equal(s.frameSearch, undefined)
+  assert.equal(s.portal, undefined)
 })

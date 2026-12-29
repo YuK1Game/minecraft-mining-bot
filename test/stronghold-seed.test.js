@@ -1,8 +1,9 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { predictedStrongholds, seedLeg, holdEye, TRIES, STILL_TRIES, KEEP_EYES, RETRY_MS } = require('../src/modes/stronghold/stronghold-seed')
+const { predictedStrongholds, makingProgress, travelGoal, TRIES, STILL_TRIES } = require('../src/modes/stronghold/stronghold-seed')
 
+const { target, advance } = require('../src/modes/stronghold/frame-search')
 const base = { x: 15325, y: 78, z: 11505 }
 
 test('the prediction matches the seed tool for known seeds', () => {
@@ -10,83 +11,69 @@ test('the prediction matches the seed tool for known seeds', () => {
   assert.deepEqual(predictedStrongholds(424242, base, 1), [{ x: 16824, z: 8424 }])
 })
 
-test('a distant prediction only defers to an initial bearing around spawn with two spare eyes', () => {
-  const at = { x: 10, z: 20 }, guess = { x: 4000, z: 20 }
-  const record = () => ({ departed: true, kitReady: true, seedGuess: guess })
-  assert.equal(seedLeg(record(), at, null, { eyes: 14 }), null)
-  assert.equal(seedLeg(record(), at, null, { eyes: 13 }), guess)
-  assert.equal(seedLeg(record(), { x: -1600, z: 20 }, null, { eyes: 14 }), guess)
-  assert.equal(seedLeg({ ...record(), seedFeet: at }, at, null, { eyes: 14 }), guess)
-  assert.equal(seedLeg({ ...record(), rays: [{ ...at, dx: 1, dz: 0 }] }, at, null, { eyes: 14 }), guess)
+const scene = (at, seed) => ({ getFeet: () => at, runtime: { host: () => ({ meta: { startGame: { seed } } }) } })
+
+test('the first seed candidate is a travel goal even from spawn with surplus eyes or a legacy single ray', () => {
+  const ctx = scene({ x: 10, z: 20 }, 424242)
+  const s = { departed: true, kitReady: true, destination: { x: 80, z: 88 }, rays: [{ x: 0, z: 0, dx: 1, dz: 0 }] }
+  const guess = target(ctx, s)
+  assert.deepEqual(guess, predictedStrongholds(424242, ctx.getFeet(), 1)[0])
+  assert.ok(travelGoal(s, guess))
+  assert.equal(travelGoal(s, s.destination), false)
+  assert.equal(s.portal, undefined)
 })
 
-test('no seed, no guess', () => {
+test('no seed starts local surveys and walks the perimeter without repeating a point', () => {
+  const ctx = scene(base, null)
   assert.deepEqual(predictedStrongholds(null, base), [])
-  const s = {}
-  assert.equal(seedLeg(s, base, null), null)
-  assert.equal(s.seedGuess, null)
+  const s = {}, seen = new Set()
+  for (let i = 0; i < 49; i++) {
+    const point = target(ctx, s)
+    const offset = [point.x - base.x, point.z - base.z]
+    assert.ok(offset.every(v => v % 64 === 0 && Math.abs(v) <= 192))
+    seen.add(offset.join(','))
+    advance(ctx, s, point)
+  }
+  assert.equal(seen.size, 49)
+  assert.equal(s.portal, undefined)
 })
 
-test('the walk goes to the guess, then the eyes take over when near', () => {
-  const s = {}
-  assert.deepEqual(seedLeg(s, base, 12345), { x: 14856, z: 11336 })
-  assert.equal(seedLeg(s, { x: 14870, y: 70, z: 11340 }, 12345), null)
-  assert.equal(s.seedDone, 'reached')
-  assert.equal(seedLeg(s, base, 12345), null)
+test('a saved estimate and eight adjacent scans precede the next seed candidate', () => {
+  const ctx = scene(base, 12345)
+  const fix = { x: 10, z: -12 }
+  const s = { departed: true, kitReady: true, triangulated: true, destination: fix, rays: [{ dx: 1, dz: 0 }] }
+  for (let i = 0; i < 9; i++) {
+    const point = target(ctx, s)
+    assert.equal(Math.max(Math.abs(point.x - fix.x), Math.abs(point.z - fix.z)), i ? 64 : 0)
+    assert.ok(travelGoal(s, point))
+    advance(ctx, s, point)
+  }
+  const guess = target(ctx, s)
+  assert.deepEqual(guess, predictedStrongholds(12345, base, 1)[0])
+  assert.ok(travelGoal(s, guess))
+  assert.equal(travelGoal(s, fix), false)
+  assert.equal(s.portal, undefined)
 })
 
-test('walks that bring the Bot no nearer give the guess up', () => {
-  const s = {}
+test('walks that circle, a long stall, and a changed goal have independent attempt budgets', () => {
+  const s = {}, guess = predictedStrongholds(12345, base, 1)[0]
   const sway = i => ({ ...base, x: base.x + (i % 2) * 6 })
-  for (let i = 0; i < TRIES; i++) assert.ok(seedLeg(s, sway(i), 12345))
-  assert.equal(seedLeg(s, sway(TRIES), 12345), null)
-  assert.equal(s.seedDone, 'given-up')
+  for (let i = 0; i < TRIES; i++) assert.ok(makingProgress(s, sway(i), guess))
+  assert.equal(makingProgress(s, sway(TRIES), guess), false)
+  const next = { ...guess, z: guess.z + 64 }
+  for (let i = 0; i < STILL_TRIES; i++) assert.ok(makingProgress(s, base, next), String(i))
+  assert.equal(makingProgress(s, base, next), false)
 })
 
-// Live 2026-12-12 02:11-02:17 JST: six plans on a snow stall, no step made, gave the guess up for the eyes.
 test('short swim legs that cumulatively gain ground keep the seed route', () => {
-  const s = { seedGuess: { x: 1000, z: 0 }, departed: true, kitReady: true }
-  for (let n = 0; n < 20; n++) assert.ok(seedLeg(s, { x: 7*n, z: 0 }, 12345))
+  const s = {}, guess = { x: 1000, z: 0 }
+  for (let n = 0; n < 20; n++) assert.ok(makingProgress(s, { x: 7 * n, z: 0 }, guess))
 })
 
-test('a Bot that did not move is not a miss of the guess until a long stall', () => {
-  const s = {}
-  for (let i = 0; i < STILL_TRIES; i++) assert.ok(seedLeg(s, base, 12345), String(i))
-  assert.equal(seedLeg(s, base, 12345), null)
-  assert.equal(s.seedDone, 'given-up')
-})
-
-// Live 2026-12-12 02:17 JST: the eye flew 33.85 deg east of south, the guess lay at 33.89 deg.
-test('an eye that flew toward the guess sends the walk back to it, once per agreeing eye', () => {
-  const guess = { x: 14856, z: 11336 }
-  const from = { x: base.x, y: 70, z: base.z }
-  const len = Math.hypot(guess.x - from.x, guess.z - from.z)
-  const ray = { x: from.x, z: from.z, dx: (guess.x - from.x) / len, dz: (guess.z - from.z) / len }
-  const s = { seedDone: 'given-up', rays: [ray] }
-  assert.deepEqual(seedLeg(s, from, 12345), guess)
-  assert.equal(s.seedDone, null)
-  const off = { ...ray, dx: Math.cos(Math.atan2(ray.dz, ray.dx) + 0.2), dz: Math.sin(Math.atan2(ray.dz, ray.dx) + 0.2) }
-  assert.equal(seedLeg({ rays: [off] }, from, 12345), null, '11 degrees off: the eyes lead')
-  assert.equal(seedLeg({ rays: [ray], triangulated: true }, from, 12345), null, 'a crossing of two eyes leads')
-})
-
-test('a thrown eye that disagrees or a found portal wins over the guess', () => {
-  assert.equal(seedLeg({ rays: [{ x: 0, z: 0, dx: 1, dz: 0 }] }, base, 12345), null)
-  assert.equal(seedLeg({ surface: { x: 1, y: 2, z: 3 } }, base, 12345), null)
-})
-
-// Live 2026-12-12 02:17 JST: every stall that gave the agreeing guess up cost one more eye 3.7 km from home.
-test('with the eyes down to the portal need, an agreeing guess given up is held, not thrown for', () => {
-  const guess = { x: 14856, z: 11336 }
-  const from = { x: base.x, y: 70, z: base.z }
-  const len = Math.hypot(guess.x - from.x, guess.z - from.z)
-  const ray = { x: from.x, z: from.z, dx: (guess.x - from.x) / len, dz: (guess.z - from.z) / len }
-  const s = { rays: [ray], seedAgreed: 1, seedGuess: guess, seedDone: 'given-up', seedGaveUpAt: 1000 }
-  assert.equal(holdEye(s, KEEP_EYES + 1), false, 'eyes to spare: throw')
-  assert.equal(holdEye(s, KEEP_EYES), true)
-  assert.equal(seedLeg(s, from, 12345, { eyes: KEEP_EYES, now: 1000 + RETRY_MS - 1 }), null, 'resting')
-  assert.deepEqual(seedLeg(s, from, 12345, { eyes: KEEP_EYES, now: 1000 + RETRY_MS }), guess, 'taken up again')
-  assert.equal(s.seedDone, null)
-  assert.equal(seedLeg({ ...s, seedDone: 'given-up' }, from, 12345, { eyes: KEEP_EYES + 1, now: 1e9 }), null, 'eyes to spare: no retry')
-  assert.equal(holdEye({ ...s, triangulated: true }, 3), false, 'a crossing leads')
+test('observed portal or saved surface stops outbound water travel', () => {
+  const guess = { x: 42, z: 76 }
+  const s = { departed: true, kitReady: true, seedGuess: guess }
+  assert.ok(travelGoal(s, guess))
+  assert.equal(travelGoal({ ...s, portal: base }, guess), false)
+  assert.equal(travelGoal({ ...s, surface: base }, guess), false)
 })

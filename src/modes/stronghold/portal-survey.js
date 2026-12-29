@@ -1,6 +1,6 @@
 'use strict'
 
-// Look for a complete frame ring in received terrain near an eye fix.
+// Look for a complete frame ring in received terrain near a candidate.
 // A section request only prompts another look. Neither a guess nor a
 // single frame is a portal, and no scan is carried across a new life.
 const { flat, portalFromFrame } = require('../dragon-stronghold-navigation')
@@ -49,7 +49,7 @@ async function survey (ctx, fix, range = 24) {
     search = { key, queue: sectionsNear(fix), missing: false, second: false }
     surveys.set(ctx.shared, search)
   }
-  if (!search.queue.length) return null
+  if (!search.queue.length) return { exhausted: true }
   const ask = []
   let slice = performance.now()
   for (let n = 0; n < BATCH && search.queue.length; n++) {
@@ -75,7 +75,7 @@ async function survey (ctx, fix, range = 24) {
     search.queue = sectionsNear(fix)
     search.second = true
   }
-  return search.queue.length ? { pending: true } : null
+  return search.queue.length ? { pending: true } : { exhausted: true }
 }
 
 module.exports = { survey, inspect }

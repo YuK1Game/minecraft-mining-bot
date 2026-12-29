@@ -391,12 +391,12 @@ test('after the first rods the rods go on without a trip for wart nobody has see
   assert.equal(seen.memory.nether.returning, 'ingredients', 'wart that is carried is still brought home for the brew')
 })
 
-test('rods for fourteen eyes carried on the overworld end the nether stage with no brew and no gate receipt', async () => {
-  const ctx = fixture('overworld', { blaze_rod: 7 })
+test('rods for twelve eyes carried on the overworld end the nether stage with no brew and no gate receipt', async () => {
+  const ctx = fixture('overworld', { blaze_rod: 6 })
   const out = await stepNether(ctx)
   assert.equal(out.done, true)
   assert.equal(ctx.shared.dragonGoldBoots, false)
-  const short = fixture('overworld', { blaze_rod: 6 })
+  const short = fixture('overworld', { blaze_rod: 5 })
   assert.notEqual((await stepNether(short)).done, true)
 })
 
