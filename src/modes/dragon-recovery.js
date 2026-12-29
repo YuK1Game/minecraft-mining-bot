@@ -250,10 +250,16 @@ async function recoverDragon (ctx, record) {
   if (!recovery) return record.lootRecovery ? recoverLoot(ctx, record) : { done: true }
   const state = ctx.runtime.raw()
   if (ctx.cancelled() || state.dead || state.spawnPending || state.inventory?.known !== true || state.inventory.uncertain) return working('復帰後の位置と持ち物の受信を待っています。')
+  if (require('./dragon-end-reclaim').arrivalLoss(ctx, record, state)) {
+    return working('前哨の装備が足りないため、エンドで落とした装備の回収を優先します。')
+  }
   if (!recovery.lootChecked) {
     // Record the first fully received empty respawn before a pickup or a
     // withdrawal. A later iron pick can come from the reserve itself.
     if (emptyHanded(ctx, state)) recovery.observedEmpty = true
+    if (recovery.dimension === 'end' && !keepInventoryEnabled(ctx, state, recovery)) {
+      require('./dragon-end-reclaim').rememberLoss(record, recovery)
+    }
     if (!recovery.repeated && recovery.position && !keepInventoryEnabled(ctx, state, recovery) && !isLavaDeath(ctx, recovery, state.dimension)) {
       record.lootRecovery = { position: recovery.position, dimension: recovery.dimension, at: recovery.at, cause: recovery.cause }
       // A vertical gap can end ordinary ground recovery. Keep the same

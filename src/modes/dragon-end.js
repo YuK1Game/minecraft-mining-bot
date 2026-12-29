@@ -3,7 +3,7 @@
 const { observeSpikes } = require('./dragon-end-spikes')
 const { interiorStairs } = require('./dragon-end-stairs')
 const { crystal } = require('../combat/expedition-target')
-const { nextGround, fountain, cell, center, distance, air, ground, SIDES, bridge, findShelter } = require('./dragon-end-terrain')
+const { nextGround, escapeGround, fountain, cell, center, distance, air, ground, SIDES, bridge, findShelter } = require('./dragon-end-terrain')
 
 const working = reason => ({ phase: 'working', reason })
 const waiting = reason => ({ phase: 'waiting', reason })
@@ -33,6 +33,26 @@ function combatReport (ctx, record, crystals, reasons, dragon, clouds) {
 async function walk (ctx, target, avoid, options) {
   const next = nextGround(ctx.getBlock, ctx.getFeet(), target, avoid)
   return next ? ctx.hands.walk(next, options) : false
+}
+
+// Ground approaches to a spike should skirt the fountain even when
+// the next objective is on the far side, or the crystal goes out of view.
+async function skirt (ctx, target, danger = () => false) {
+  const at = ctx.getFeet(), radius = distance(at, ARENA)
+  const angle = p => Math.atan2(p.z - ARENA.z, p.x - ARENA.x)
+  const start = angle(at), delta = angle(target) - start
+  const denied = q => danger(q) || distance(q, ARENA) < Math.min(20, radius - 0.4)
+  const options = { sprint: ctx.operations?.food?.snapshot?.()?.hunger > 6 }
+  if (Math.cos(delta) < 0.45 || radius < 18 && distance(target, ARENA) >= 20) {
+    const sign = Math.sin(delta) >= 0 ? 1 : -1
+    for (const turn of [0.36, 0.55, 0.16]) {
+      const theta = start + sign * turn
+      const orbit = Math.max(22, Math.min(29, radius))
+      const waypoint = { x: ARENA.x + orbit * Math.cos(theta), z: ARENA.z + orbit * Math.sin(theta) }
+      if (await walk(ctx, waypoint, denied, options)) return true
+    }
+  }
+  return walk(ctx, target, denied, options)
 }
 
 async function dig (ctx, position, expectedName) {
@@ -105,7 +125,7 @@ function firingSite (at, pos, turns) {
   return { x: pos.x + Math.cos(angle + offset) * range, z: pos.z + Math.sin(angle + offset) * range }
 }
 
-async function openCage (ctx, record, actor) {
+async function openCage (ctx, record, actor, danger) {
   const p = cell(actor.position), at = cell(ctx.getFeet())
   const column = record.climb
   if (!column) {
@@ -116,9 +136,9 @@ async function openCage (ctx, record, actor) {
     record.climb = { ...side, baseY: null, id: String(actor.uniqueId), life: lifeOf(ctx), top: p, descending: false, interior: cageWay(ctx) === 'interior' }
     return working('鉄格子を開ける面と帰りの足場を記録します。')
   }
-  if (column.interior) return interiorStairs(ctx, record, column, dig, walk)
+  if (column.interior) return interiorStairs(ctx, record, column, dig, column.entry ? walk : (c, t) => skirt(c, t, danger))
   if (!same(at, column)) {
-    if (await walk(ctx, center({ ...column, y: at.y }))) return working('鉄格子の外側まで地上から接近します。')
+    if (await skirt(ctx, center({ ...column, y: at.y }), danger)) return working('鉄格子の外側まで地上から接近します。')
     return waiting('塔の横に安全に立てる足場を探しています。')
   }
   if (column.baseY == null) {
@@ -245,24 +265,27 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
   const cloudsNear = p => clouds.filter(a => distance(a.position, p) < 7 && Math.abs(p.y - a.position.y) < 5)
   const danger = p => cloudsNear(p).length > 0
   if (danger(at)) {
-    const threat = cloudsNear(at).sort((a, b) => distance(at, a.position) - distance(at, b.position))[0]
-    // A fresh breath tick must not cancel the escape from the same
-    // patch of ground. Keep normal damage interruption for all attacks,
-    // approach walks and the trip to the portal.
-    const margin = p => Math.min(...clouds.filter(a => Math.abs(at.y - a.position.y) < 5).map(a => distance(p, a.position)))
-    const targets = SIDES.map(([x,z]) => ({ x: at.x + x * 9, z: at.z + z * 9 })).sort((a,b) => margin(b) - margin(a))
-    const avoid = p => distance(center(p), threat.position) < distance(at, threat.position) ||
-      margin(center(p)) < margin(at) || distance(p, ARENA) > Math.max(51, distance(at, ARENA) + 1)
-    const options = { throughDamage: true, sprint: ctx.operations?.food?.snapshot?.()?.hunger > 6 }
-    for (const t of targets) {
+    // Overlapping clouds can narrow the escape to a side-step. Compare
+    // reachable destinations against all hazards instead of requiring
+    // every first step to increase the distance to the nearest one.
+    const close = clouds.filter(a => Math.abs(at.y - a.position.y) < 8)
+    const margin = p => Math.min(...close.map(a => distance(p, a.position)))
+    const floor = Math.max(0, margin(at) - 1.25)
+    const edge = Math.max(51, distance(at, ARENA) + 1)
+    const avoid = p => margin(center(p)) < floor || distance(p, ARENA) > edge
+    const opts = { throughDamage: true, sprint: ctx.operations?.food?.snapshot?.()?.hunger > 6 }
+    const points = escapeGround(getBlock, at, avoid, q => margin(q) - 0.2 * Math.max(0, 15 - distance(q, ARENA)))
+    for (const target of points) {
       const now = ctx.getFeet()
       if (ctx.cancelled?.() || !now || !danger(now)) break
-      if (distance(t, ARENA) < Math.max(49, distance(at, ARENA) + 1) && await walk(ctx, t, avoid, options)) break
+      if (await ctx.hands.walk(target, opts)) break
     }
     return working('ブレスの雲を避け、足場の続く方向へ移動します。')
   }
   const crystals = active.filter(a => crystal(a.entityType)).sort((a, b) => distance(a.position, at) - distance(b.position, at))
   const ledger = observeSpikes(ctx, record, crystals)
+  const pickup = await require('./dragon-end-reclaim').retrieve(ctx, record, active, danger, dragon)
+  if (pickup) return pickup
   const recovering = state.health <= 12 || record.healing && state.health < 18
   if (recovering) {
     const hunger = ctx.operations.food.snapshot?.()?.hunger, meal = ctx.operations.food.preview()
@@ -346,7 +369,7 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     delete record.climb
   }
   if (record.climb && !current) record.climb.descending = true
-  if (record.climb) return await openCage(ctx, record, current ?? { position: record.climb.top })
+  if (record.climb) return await openCage(ctx, record, current ?? { position: record.climb.top }, danger)
   const refused = []
   for (const target of crystals) {
     try {
@@ -366,13 +389,13 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     const open = record.openFace, chosen = crystals.find(a => open && same(cell(a.position), open)) ?? crystals[0]
     if (window && same(cell(chosen.position), window)) {
       const p = chosen.position, { dx, dz } = window, n = record.windowAim ?? 0
-      const along = [44, 50, 56, 40, 60][Math.floor(n / 2) % 5], side = Math.round(along * 0.164) * (n % 2 ? -1 : 1)
+      const along = [62, 66, 56, 70, 50][Math.floor(n / 2) % 5], side = Math.round(along * 0.12) * (n % 2 ? -1 : 1)
       const aim = { x: p.x + along * dx + side * dz, z: p.z + along * dz - side * dx }
-      if (distance(aim, ARENA) > 53 || distance(at, aim) < 0.8 || !await walk(ctx, aim, danger)) record.windowAim = (n + 1) % 10
+      if (distance(aim, ARENA) > 53 || distance(at, aim) < 0.8 || !await skirt(ctx, aim, danger)) record.windowAim = (n + 1) % 10
       return working('鉄格子の開口部と手前の柱が重ならない射撃位置へ回り込みます。')
     }
     if (!(open && same(cell(chosen.position), open)) && cage(ctx, chosen)) {
-      const result = await openCage(ctx, record, chosen)
+      const result = await openCage(ctx, record, chosen, danger)
       if (result) return result
     }
     const turns = record.vantage ?? 0
@@ -393,7 +416,7 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     // Approach the inner face, not the inaccessible center of the obsidian.
     const angle = Math.atan2(pending.aim.z, pending.aim.x)
     const stand = { x: pending.aim.x - Math.cos(angle)*9, z: pending.aim.z - Math.sin(angle)*9 }
-    if (distance(stand, at) > 2) await walk(ctx, stand, danger)
+    if (distance(stand, at) > 2) await skirt(ctx, stand, danger)
     return waiting(`エンドクリスタル確認済み ${ledger.cleared}/10。未確認の柱の頂上と周囲を受信します。`)
   }
   if (!dragon) {

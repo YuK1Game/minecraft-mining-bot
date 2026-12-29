@@ -73,6 +73,52 @@ test('a single previously mined iron bar gives a firing position beyond the old 
   assert.equal(record.victory, undefined)
 })
 
+test('a narrow escape can sidestep between two clouds before increasing the distance to both', async () => {
+  const f = fixture(), steps = []
+  f.ctx.getFeet = () => ({ x: 26.5, y: 63, z: 0.5 })
+  f.ctx.getBlock = (x, y, z) => x === 26 && z >= 0 && z <= 8 ? block(y < 63 ? 'end_stone' : 'air') : { known: false }
+  f.ctx.hands.walk = (point, opts) => { steps.push({ point, opts }); return true }
+  f.setActors([25.5, 28.5].map((x, j) => ({ ...mob('area_effect_cloud', 'end', String(j)), position: { x, y: 63, z: 1.25 } })))
+  await runDragonEndStep(f.ctx, {})
+  assert.equal(steps.length, 1)
+  assert.equal(steps[0].point.x, 26.5)
+  assert.ok(steps[0].point.z > 7)
+  assert.equal(steps[0].opts.throughDamage, true)
+  f.ctx.getBlock = () => ({ known: false })
+  await runDragonEndStep(f.ctx, {})
+  assert.equal(steps.length, 1, 'unknown ground is never an escape route')
+})
+
+test('a mined spike remains identifiable only with a received bedrock cap and its surrounding tower and cage', () => {
+  const { findCap } = require('../src/modes/dragon-end-spikes')
+  const p = { x: 12, y: 82, z: -39 }
+  for (const issue of ['none', 'exploded', 'roof', 'missing cap', 'missing support', 'missing shaft', 'fire', 'actor']) {
+    const f = fixture(), record = {}
+    f.raw.position = { x: p.x + 8, y: 65, z: p.z }
+    f.ctx.getBlock = (x, y, z) => {
+      const dx = x - p.x, dz = z - p.z, r = Math.max(Math.abs(dx), Math.abs(dz))
+      if (r > 2) return block('air')
+      if (issue === 'roof' && r === 0 && y === p.y + 3) return { known: false }
+      if (issue === 'exploded' && y > p.y) return block('air')
+      if (issue === 'missing support' && y === p.y - 1 && dx === 2 && dz === 0) return block('air')
+      if (issue === 'missing shaft' && y === 70 && dx === -2 && dz === 0) return { known: false }
+      if (r === 0 && y === p.y) return block(issue === 'missing cap' ? 'air' : 'bedrock')
+      if (r === 0 && y === p.y + 1 && issue === 'fire') return block('fire')
+      if (y === p.y + 3 || r === 2 && y >= p.y && y < p.y + 3 && !(dz === 2 && dx === 0 && y > p.y)) return block('iron_bars')
+      return block(r === 2 && y < p.y ? 'obsidian' : 'air')
+    }
+    const cap = findCap(f.ctx.getBlock, p)
+    if (['roof','missing cap','missing support','missing shaft'].includes(issue)) {
+      assert.equal(cap, null, issue)
+      continue
+    }
+    assert.ok(cap, issue)
+    const actors = issue === 'actor' ? [{ ...mob('ender_crystal'), position: { x: p.x + 0.5, y: p.y + 1, z: p.z + 0.5 } }] : []
+    assert.equal(observeSpikes(f.ctx, record, actors, 0).cleared, 0)
+    assert.equal(observeSpikes(f.ctx, record, actors, 2000).cleared, ['none', 'exploded'].includes(issue) ? 1 : 0, issue)
+  }
+})
+
 test('a buried stair bends under the bedrock cap, opens both bars and retraces every tread before a shot', async () => {
   const f = fixture(), top = { x: 12, y: 83, z: -39 }
   const target = { ...mob('ender_crystal'), position: center(top) }

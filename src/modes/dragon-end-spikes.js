@@ -26,12 +26,34 @@ function emptyCage (get, { x, y, z }) {
   }
   return true
 }
+const cross = [[2, 0], [-2, 0], [0, 2], [0, -2]]
+const rim = (get, x, y, z) => cross.every(([dx, dz]) => is(get(x + dx, y, z + dz), 'obsidian'))
+
+// A staircase inside a caged spike can remove the centre of both the
+// shaft and the support under its cap. Verify the surrounding obsidian,
+// the bedrock and the lowest bars. The explosion can remove the roof.
+function supportedCap (get, x, y, z) {
+  if (!is(get(x, y, z), 'bedrock')) return false
+  if (is(get(x, y - 1, z), 'obsidian') && is(get(x, 70, z), 'obsidian')) return true
+  if (![70, y - 1].every(h => {
+    const b = get(x, h, z)
+    return (is(b, 'obsidian') || air(b)) && rim(get, x, h, z)
+  })) return false
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    const roof = get(x + dx, y + 3, z + dz)
+    if (roof?.extra?.length || !(air(roof) || is(roof, 'iron_bars'))) return false
+    if (Math.max(Math.abs(dx), Math.abs(dz)) === 2 && !is(get(x + dx, y, z + dz), 'iron_bars')) return false
+  }
+  return true
+}
+
 function findCap (get, hint) {
   for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
     const x = hint.x + dx, z = hint.z + dz
-    if (!is(get(x, 70, z), 'obsidian')) continue
+    const base = get(x, 70, z)
+    if (!is(base, 'obsidian') && !(air(base) && rim(get, x, 70, z))) continue
     for (let y = 74; y <= 118; y++) {
-      if (is(get(x, y, z), 'bedrock') && is(get(x, y - 1, z), 'obsidian')) return { x, y, z }
+      if (supportedCap(get, x, y, z)) return { x, y, z }
       if (emptyCage(get, { x, y, z })) return { x, y, z, cage: true }
     }
   }
@@ -67,7 +89,7 @@ function observeSpikes (ctx, record, crystals, now = Date.now()) {
         if (is(at(get, p, 0), 'bedrock')) delete ledger[i]
         continue
       }
-    } else if (!is(at(get, p, 0), 'bedrock') || !is(at(get, p, -1), 'obsidian')) continue
+    } else if (!supportedCap(get, p.x, p.y, p.z)) { delete spike.empty; continue }
     if (spike.cleared) continue
     const capSpace = at(get, p, 1), above = at(get, p, 2)
     // In the End a live crystal continuously lights the block above its cap.

@@ -39,8 +39,32 @@ function stand (get, x, y, z) {
 // Pick a reachable short leg across known island ground. The search can go
 // around a spike. Never choose an unknown or unsupported footstep over the void.
 function nextGround (get, feet, target, avoid = () => false) {
+  const nodes = reachable(get, feet, avoid)
+  let best = null, bestScore = distance(center(nodes[0]), target)
+  for (const node of nodes) {
+    const score = distance(center(node), target)
+    if (score < bestScore) { best = node; bestScore = score }
+  }
+  return best && center(best)
+}
+
+// Try separate bearings if one escape is refused.
+function escapeGround (get, feet, avoid, score) {
+  const choices = [], base = score(feet)
+  for (const at of reachable(get, feet, avoid).slice(1)) {
+    const p = center(at), value = score(p)
+    if (value > base + 0.2) choices.push({ p, value })
+  }
+  const out = []
+  for (const { p } of choices.sort((a, b) => b.value - a.value)) {
+    if (out.every(q => distance(q, p) >= 3)) out.push(p)
+    if (out.length >= 4) break
+  }
+  return out
+}
+
+function reachable (get, feet, avoid) {
   const start = cell(feet), nodes = [start], seen = new Set([`${start.x},${start.y},${start.z}`])
-  let best = null, bestScore = distance(center(start), target)
   for (let n = 0; n < nodes.length && n < 450; n++) {
     const from = nodes[n]
     for (const [dx, dz] of SIDES) {
@@ -53,13 +77,11 @@ function nextGround (get, feet, target, avoid = () => false) {
         seen.add(key)
         const node = { x, y, z }
         nodes.push(node)
-        const score = distance(center(node), target)
-        if (score < bestScore) { best = node; bestScore = score }
         break
       }
     }
   }
-  return best && center(best)
+  return nodes
 }
 
 // Look for a two-block-high refuge on reachable End stone. A roof this low
@@ -97,4 +119,4 @@ async function bridge (ctx, current) {
   return result?.serverConfirmed === true && ground(getBlock(position.x, position.y, position.z))
 }
 
-module.exports = { nextGround, fountain, cell, center, distance, ground, air, SIDES, bridge, findShelter }
+module.exports = { nextGround, escapeGround, fountain, cell, center, distance, ground, air, SIDES, bridge, findShelter }
