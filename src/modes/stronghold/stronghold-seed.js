@@ -56,11 +56,19 @@ function savedEstimate (s) {
   return !s.rays?.length || s.triangulated ? s.destination : null
 }
 
+// A seed candidate, an adjacent survey or a saved complete estimate can
+// guide local supplies. None of these is evidence of a portal.
+function fieldTarget (s) {
+  if (!s || s.surface || s.portal) return null
+  const point = s.frameSearch?.point ?? (s.triangulated ? s.destination : null) ??
+    (s.seedDone === 'given-up' ? null : s.seedGuess)
+  return Number.isFinite(point?.x) && Number.isFinite(point?.z) ? point : null
+}
+
 function travelGoal (s, goal) {
   if (!s?.departed || s.surface || s.portal || !Number.isFinite(goal?.x) || !Number.isFinite(goal?.z)) return false
-  const target = s.frameSearch?.point ?? savedEstimate(s) ?? s.seedGuess
-  if (target === s.seedGuess && s.seedDone === 'given-up') return false
+  const target = fieldTarget(s)
   return !!(s.kitReady || s.triangulated) && target?.x === goal.x && target?.z === goal.z
 }
 
-module.exports = { predictedStrongholds, gridStronghold, makingProgress, savedEstimate, travelGoal, TRIES, STILL_TRIES }
+module.exports = { predictedStrongholds, gridStronghold, makingProgress, savedEstimate, fieldTarget, travelGoal, TRIES, STILL_TRIES }

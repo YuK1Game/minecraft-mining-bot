@@ -73,6 +73,19 @@ test('no optional food order at home, during a different task, or without a fiel
   }
 })
 
+test('a seed candidate gets the same final field meal check without a bearing', async () => {
+  const f = camp(), s = f.ctx.memory.stronghold
+  s.seedGuess = s.destination
+  delete s.triangulated
+  delete s.destination
+  await f.step()
+  assert.deepEqual(f.calls, [['food', 16]])
+  f.items[1].count = 16
+  await f.step()
+  assert.deepEqual(f.calls[1], s.seedGuess)
+  assert.equal(s.portal, undefined)
+})
+
 test('a failed optional top-up is bounded and never spends the last eye, sets a portal, or completes the End kit', async () => {
   const f = camp()
   for (let i = 0; i < 18; i++) await f.step()

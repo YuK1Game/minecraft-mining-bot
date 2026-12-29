@@ -72,6 +72,17 @@ test('a backup never spends the reserved stone or leaves the expedition to fetch
   }
 })
 
+test('a seed-only approach also replaces a worn pick locally before descent', async () => {
+  const f = fixture(), s = f.ctx.memory.stronghold
+  s.seedGuess = s.destination
+  delete s.destination
+  delete s.triangulated
+  await f.step()
+  await f.step()
+  assert.deepEqual(f.calls, ['inventory', 'minecraft:stick', 'open', 'minecraft:stone_pickaxe'])
+  assert.equal(s.portal, undefined)
+})
+
 test('a failed local craft cannot hold the journey in place or mark a spare as obtained', async () => {
   const f = fixture()
   f.items[2].count = 3

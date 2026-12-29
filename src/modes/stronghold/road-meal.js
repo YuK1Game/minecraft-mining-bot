@@ -1,5 +1,7 @@
 'use strict'
 
+const { fieldTarget } = require('./stronghold-seed')
+
 const { away } = require('../field-kitchen')
 const { onSurfaceTrip } = require('./trip-room')
 const { fieldRefit } = require('./road-supply')
@@ -17,7 +19,7 @@ function onRoad (ctx, wanted) {
 // route first, then fan out. No result is inferred from travel itself.
 function nextSearch (ctx, feet, index) {
   const memory = ctx.memory, s = memory.stronghold
-  const goal = s.refitting && !fieldRefit(ctx) ? s.ironOven ?? memory.early?.mine?.branch?.plan?.shaft?.approach : s.surface ?? s.destination
+  const goal = s.refitting && !fieldRefit(ctx) ? s.ironOven ?? memory.early?.mine?.branch?.plan?.shaft?.approach : s.surface ?? fieldTarget(s)
   const heading = Number.isFinite(goal?.x) && Number.isFinite(goal?.z)
     ? Math.atan2(goal.z - feet.z, goal.x - feet.x) : 0
   const angles = [0, 60, -60, 105, -105, 180]

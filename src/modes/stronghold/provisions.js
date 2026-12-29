@@ -1,5 +1,7 @@
 'use strict'
 
+const { fieldTarget } = require('./stronghold-seed')
+
 const { count, endLight } = require('../dragon-supply-kit')
 const { flat, distance } = require('../dragon-stronghold-navigation')
 const { onSurfaceTrip } = require('./trip-room')
@@ -20,9 +22,10 @@ const preparing = new WeakMap()
 // is complete. Normal preparation is still required at the portal.
 async function provisions (ctx, s, bag) {
   const feet = ctx.getFeet?.()
-  if (!s?.kitReady || !s.triangulated || s.surface || s.portal || s.ironOven || !s.destination ||
+  const goal = fieldTarget(s)
+  if (!s?.kitReady || !goal || s.ironOven ||
       ctx.shared?.dragonSurfaceTrip !== true || ctx.shared.mineFetch || !onSurfaceTrip(ctx.memory, feet) ||
-      !feet || !(flat(feet, s.destination) <= 80) || !away(feet, ctx.shared.playerHouse?.origin) ||
+      !feet || !(flat(feet, goal) <= 80) || !away(feet, ctx.shared.playerHouse?.origin) ||
       !ctx.supplies?.acquire || !ctx.operations?.foraging?.preview || ctx.cancelled() ||
       ctx.shared.inventoryUncertain || ctx.runtime.combatOwns?.() || !occupied(bag)) return null
   const scope = observedScope(ctx.runtime.mineState?.())
@@ -37,7 +40,7 @@ async function provisions (ctx, s, bag) {
   const here = oven?.known === true && /^minecraft:(?:lit_)?furnace$/.test(oven.name) && distance(at, feet) < 20
   const target = require('./outpost-supplies').tripStock(ctx, 'food')?.required ?? MEALS
   if (meals >= target || !here && !count('furnace', rows) || count('wheat', rows) >= 3) return null
-  const key = [scope, s.destination.x, s.destination.z].join(':')
+  const key = [scope, goal.x, goal.z].join(':')
   let visit = visits.get(ctx.shared)
   if (visit?.key !== key) {
     visit = { key, attempts: 0 }

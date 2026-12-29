@@ -104,3 +104,17 @@ test('with a meal supply, a fruitless food search also leads away from home on t
   bag.items.find(i => i.name === 'minecraft:cooked_cod').count = 7
   assert.equal(searchLeg(ctx, 'food'), null)
 })
+
+test('a seed-only refit follows the active survey point for food and gravel, without using a legacy ray', async () => {
+  const { ctx, trips, s } = road()
+  s.seedGuess = s.destination
+  delete s.triangulated
+  delete s.destination
+  s.rays = [{ x: 5, z: 5, dx: -1, dz: 0 }]
+  await explore(ctx, 'flint')
+  assert.ok(trips[0].destination.x > 150)
+  s.frameSearch = { point: { x: 75, z: 1400 } }
+  assert.ok(nextSearch(ctx, ctx.getFeet(), 0).z > 40)
+  assert.ok(searchLeg(ctx, 'food').z > 100)
+  assert.equal(s.portal, undefined)
+})

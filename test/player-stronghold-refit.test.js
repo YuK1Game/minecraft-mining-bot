@@ -169,3 +169,14 @@ test('field meal uses edible fish, ends stock-up at regeneration and keeps the h
   hunger = 17
   assert.equal(food.preview().code, 'FOOD_KEPT')
 })
+
+test('a seed-based route resumes a missing-gear refit only after recovery', () => {
+  const { ctx, record, inventory } = fixture()
+  const s = record.stronghold
+  s.seedGuess = s.destination
+  delete s.destination
+  delete s.triangulated
+  assert.equal(needsRefit(ctx, record, inventory), true)
+  record.recovery = {}
+  assert.equal(needsRefit(ctx, record, inventory), false)
+})

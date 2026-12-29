@@ -1,5 +1,7 @@
 'use strict'
 
+const { fieldTarget } = require('./stronghold-seed')
+
 const { count, countOrBetter, hasWorkingPick } = require('../dragon-supply-kit')
 const { keepInventoryRule } = require('../keep-inventory')
 const { onSurfaceTrip } = require('./trip-room')
@@ -75,7 +77,7 @@ function firstPiece (ctx, items) {
 function needsRefit (ctx, record, inventory) {
   const s = record.stronghold, feet = ctx.getFeet(), home = ctx.shared.playerHouse?.origin
   const death = record.lastDeath
-  if (!s?.kitReady || !s.triangulated || !s.destination || s.surface || !onSurfaceTrip(record, feet) ||
+  if (!s?.kitReady || !fieldTarget(s) || !onSurfaceTrip(record, feet) ||
       !home || !feet || death?.stage !== 'stronghold' || !Number.isFinite(death.at) ||
       s.refitDeath === death.at || !keepInventoryRule(ctx) || ctx.runtime.raw()?.dimension !== 'overworld' ||
       inventory?.known !== true || inventory.uncertain || ctx.shared.inventoryUncertain) return false
@@ -93,7 +95,7 @@ function needsRefit (ctx, record, inventory) {
 async function refit (ctx, record, inventory) {
   if (ctx.cancelled() || !needsRefit(ctx, record, inventory)) return null
   const s = record.stronghold, death = record.lastDeath.at
-  if (s.refitting !== death) ctx.log?.('要塞遠征: 再出発前に消耗した装備を本拠点で補充します。アイの観測記録は引き継ぎます。')
+  if (s.refitting !== death) ctx.log?.('要塞遠征: 再出発前に消耗した装備を本拠点で補充します。要塞の調査地点を引き継ぎます。')
   s.refitting = death
   const stored = await storeSurplus(ctx, inventory)
   if (stored) return stored

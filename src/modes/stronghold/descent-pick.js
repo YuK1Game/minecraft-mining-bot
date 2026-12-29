@@ -1,5 +1,7 @@
 'use strict'
 
+const { fieldTarget } = require('./stronghold-seed')
+
 const { createStoragePorts } = require('../player-storage-ports')
 const { waterguardKeep } = require('../house/waterguard-carry')
 const { occupied } = require('../mining/mine-carry')
@@ -19,8 +21,8 @@ const STICK = 'minecraft:stick'
 async function descentPick (ctx, s, inventory) {
   const here = ctx.getFeet?.()
   const deep = s?.portal && here && here.y - s.portal.y > 80 && flat(here, s.portal) <= 32
-  const anchor = deep ? s.portal : s?.destination
-  if (!s?.departed || !s.kitReady || !deep && (!s.triangulated || s.portal || s.surface) || !anchor ||
+  const anchor = deep ? s.portal : fieldTarget(s)
+  if (!s?.departed || !s.kitReady || !anchor ||
       !here || !Number.isFinite(flat(here, anchor)) || ctx.shared?.dragonSurfaceTrip !== true ||
       ctx.shared.mineFetch || !ctx.supplies?.station || !ctx.operations?.crafting?.craft) return null
   const scope = observedScope(ctx.runtime.mineState?.())
