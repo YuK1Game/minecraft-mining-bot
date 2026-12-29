@@ -47,12 +47,20 @@ function selectedLayer (branch, resource) {
   const band = resource === 'raw_iron' && layers.find(layer => layer.y >= IRON_BAND.low && layer.y <= IRON_BAND.high && !finishedLayer(branch, layer))
   const landing = resource === 'raw_iron' && branch?.ironBand?.layer &&
     layers.find(l => l.id === branch.ironBand.layer && l.y >= IRON_LANDING_LOW && l.y <= IRON_LANDING_HIGH && !finishedLayer(branch, l))
+  // compactSite retains the shaft and surveyed routes, not the live
+  // ironBand selection. Recover that preference between tasks only.
+  const revived = resource === 'raw_iron' && branch?.revived && !band && !landing &&
+    !branch.segmentTask && !branch.pendingAction && !branch.intent && !branch.vein &&
+    (!previous || previous.y > IRON_LANDING_HIGH || previous.y < IRON_LANDING_LOW) &&
+    layers.findLast(l => l.y >= IRON_LANDING_LOW && l.y <= IRON_LANDING_HIGH &&
+      branch.shaft?.landings?.[l.id] && branch.progress?.[l.id]?.confirmedSteps > 0 && !finishedLayer(branch, l) &&
+      l.oreRoute?.resource === 'raw_iron' && Object.keys(l.oreRoute.ends ?? {}).length > 0)
   // Gold boot repairs do not require a new trip all the way to the
   // diamond floor when a nearer deep landing is already commissioned.
   const gold = resource === 'raw_gold' && !previous && branch?.request?.requester === 'nether' &&
     layers.filter(l => branch.lobbyReady?.[l.id] && branch.shaft?.landings?.[l.id] &&
       branch.progress?.[l.id] && !finishedLayer(branch, l)).sort((a, b) => b.y - a.y)[0]
-  return band || landing || previous || preferred || gold || layers.find(layer => !finishedLayer(branch, layer)) || layers.at(-1) || null
+  return band || landing || revived || previous || preferred || gold || layers.find(layer => !finishedLayer(branch, layer)) || layers.at(-1) || null
 }
 function nextLayerId (plan) {
   if (!plan.layers.some(layer => layer.id === 'lower')) return 'lower'

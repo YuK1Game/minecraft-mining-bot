@@ -14,6 +14,25 @@ const { footprint, protectedByWorkings } = require('../src/modes/mining/mine-kep
 const { protectedBySites } = require('../src/modes/mining/mine-sites')
 const { upper48, ores } = require('./helpers/branch-mine-upper-level')
 
+test('a revived shaft prefers its last surveyed iron landing over an unsurveyed high floor', () => {
+  const layers = [48, 16, 32, 0].map((y, i) => ({ id: 'l' + i, y, resources: ['raw_iron'],
+    oreRoute: { resource: 'raw_iron', ends: { seam: 3 } } }))
+  const progress = Object.fromEntries(layers.map(({ id }) => [id, { cursor: 20, stepCount: 100, confirmedSteps: 12 }]))
+  progress.l1.cursor = 100
+  const branch = { plan: { layers }, progress, revived: true, shaft: { landings: { l0: true, l1: true, l2: true, l3: true } },
+    request: { resource: 'raw_iron', layer: 'l0' } }
+  for (const key of ['segmentTask', 'pendingAction', 'intent', 'vein']) {
+    branch[key] = {}
+    assert.equal(layerOf(branch, 'raw_iron'), 'l0')
+    delete branch[key]
+  }
+  assert.equal(layerOf(branch, 'raw_iron'), 'l3')
+  delete branch.shaft.landings.l3
+  assert.equal(layerOf(branch, 'raw_iron'), 'l2')
+  delete layers[2].oreRoute
+  assert.equal(layerOf(branch, 'raw_iron'), 'l0')
+})
+
 function mineCtx (f, plan, { items = [], feet = plan.shaft.approach, now = () => 0, saveMine = async () => true, observe = null } = {}) {
   const upper = createMineState(plan, { layer: 'upper' })
   upper.cursor = 3; upper.confirmedSteps = 3; upper.status = 'building'
