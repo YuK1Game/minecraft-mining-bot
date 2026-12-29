@@ -73,6 +73,23 @@ test('a single previously mined iron bar gives a firing position beyond the old 
   assert.equal(record.victory, undefined)
 })
 
+test('an ongoing End cut shows its target without another equip, dig, shot or invented completion', async () => {
+  const f = fixture()
+  const record = {}
+  f.setActors([mob('ender_dragon'), mob('ender_crystal')])
+  const job = { phase: 'mining', activeTarget: { x: 11, y: 69, z: -8, expectedName: 'minecraft:obsidian', accessPreparation: 'end_expedition' } }
+  f.ctx.operations = { inventory: { equip: () => assert.fail('already equipped') },
+    mining: { snapshot: () => job, start: () => assert.fail('already mining') } }
+  const result = await runDragonEndStep(f.ctx, record)
+  assert.equal(result.phase, 'working')
+  assert.match(result.reason, /黒曜石.*Y69/)
+  assert.equal(f.strikes(), 0)
+  assert.equal(record.victory, undefined)
+  job.phase = 'completed'
+  await runDragonEndStep(f.ctx, record)
+  assert.equal(f.strikes(), 1)
+})
+
 test('the approach to an elevated spike allows the trajectory to clear its lip and stays away from the centre', () => {
   const { firingSite } = require('../src/modes/dragon-end')
   const { solveBowAim, trajectoryPoints } = require('../src/combat/bow-ballistics')
@@ -296,4 +313,42 @@ test("with no Slow Falling and no diamond pickaxe a cage is climbed to outside o
   assert.deepEqual([record.climb.x, record.climb.z], [44, 0])
   const out = await openCage(f.ctx, record, crystalAt)
   assert.deepEqual(calls, ['pillar'], JSON.stringify(out))
+})
+
+test('an enclosed End arrival climbs out of the island one received step at a time, preserving every tread', async () => {
+  const f = fixture(), edits = new Set(), cuts = [], walked = []
+  let feet = { x: 81.5, y: 50, z: 0.5 }
+  const key = (x, y, z) => [x, y, z].join(',')
+  const get = (x, y, z) => block(y > 56 || z === 0 && x >= 81 && y >= 50 && y <= 51 || edits.has(key(x, y, z)) ? 'air' : 'end_stone')
+  const record = {}
+  Object.assign(f.ctx, { getBlock: get, getFeet: () => feet, cancelled: () => false,
+    hands: { pick: async () => true, walk: async p => {
+      // The last request can walk several open steps onto the surface.
+      // Check all the intervening treads and jump clearances in this corridor.
+      assert.ok(p.x < feet.x && p.z === 0.5)
+      for (let x = Math.floor(feet.x) - 1; x >= Math.floor(p.x); x--) {
+        const y = Math.min(57, feet.y + 1)
+        if (y > feet.y) assert.equal(get(x + 1, feet.y + 2, 0).name, 'minecraft:air')
+        assert.equal(get(x, y - 1, 0).name, 'minecraft:end_stone')
+        assert.equal(get(x, y, 0).name, 'minecraft:air')
+        assert.equal(get(x, y + 1, 0).name, 'minecraft:air')
+        if (y > feet.y) walked.push({ x, y, z: 0 })
+        feet = { x: x + 0.5, y, z: 0.5 }
+      }
+      assert.deepEqual(feet, p)
+      return true
+    } },
+    operations: { mining: { preview: () => ({ ready: true }), start: async ([p]) => {
+      assert.equal(p.accessPreparation, 'end_expedition')
+      assert.equal(p.expectedName, 'minecraft:end_stone')
+      assert.ok(p.y > feet.y, 'do not tunnel straight through the island beneath the towers')
+      cuts.push(p)
+      edits.add(key(p.x, p.y, p.z))
+    } } } })
+  for (let i = 0; i < 45 && feet.y < 57; i++) await runDragonEndStep(f.ctx, record)
+  assert.equal(feet.y, 57)
+  assert.equal(walked.length, 7)
+  assert.ok(cuts.length >= 14)
+  assert.ok(walked.every(p => get(Math.floor(p.x), p.y - 1, Math.floor(p.z)).name === 'minecraft:end_stone'))
+  assert.equal(record.victory, undefined)
 })

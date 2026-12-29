@@ -3,7 +3,7 @@
 const { observeSpikes } = require('./dragon-end-spikes')
 const { interiorStairs } = require('./dragon-end-stairs')
 const { crystal } = require('../combat/expedition-target')
-const { nextGround, fountain, cell, center, distance, air, SIDES, bridge, findShelter } = require('./dragon-end-terrain')
+const { nextGround, fountain, cell, center, distance, air, ground, SIDES, bridge, findShelter } = require('./dragon-end-terrain')
 
 const working = reason => ({ phase: 'working', reason })
 const waiting = reason => ({ phase: 'waiting', reason })
@@ -302,12 +302,35 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     if (!cannotHeal || state.health <= 12) return waiting(cannotHeal ? '食料がないため攻撃を控え、退避先を確認します。' : '島内で攻撃を中断し、体力18まで回復します。')
   }
   delete record.healing
+  const mining = ctx.operations?.mining?.snapshot?.()
+  const cut = mining?.activeTarget
+  if (mining?.phase === 'mining' && cut?.accessPreparation === 'end_expedition') {
+    const material = cut.expectedName === 'minecraft:obsidian' ? '黒曜石' :
+      cut.expectedName === 'minecraft:iron_bars' ? '鉄格子' : 'エンドストーン'
+    return working(`${material}を採掘しています（Y${cut.y}、クリスタル確認済み ${ledger.cleared}/10）。`)
+  }
   const replacement = await require('./dragon-end-sword').spareSword(ctx)
   if (replacement) return replacement
   if (ctx.cancelled?.()) return waiting('エンドの作業を中断しました。')
   if (distance(at, ARENA) > 53) {
     if (await walk(ctx, ARENA)) return working('受信済みの地面を通り、島の内側へ進みます。')
     if (here.x >= 45 && Math.abs(here.z) <= 4) {
+      // A spawn platform may be buried in the island. Leave the next
+      // full block as the tread and clear the jump before moving up.
+      const x = here.x - 1, y = here.y, z = here.z
+      const tread = getBlock(x, y, z)
+      if (tread?.known === true && tread.name === 'minecraft:end_stone' && !tread.extra?.length &&
+          ground(getBlock(here.x, y - 1, z))) {
+        const headroom = [{ x: here.x, y: y + 2, z }, { x, y: y + 1, z }, { x, y: y + 2, z }]
+        const checks = headroom.map(q => getBlock(q.x, q.y, q.z))
+        if (!checks.every(b => air(b) || b?.known === true && b.name === 'minecraft:end_stone' &&
+            !b.extra?.length && !b.protected && !b.protectionSource)) return waiting('本島へ上がる段の地形を確認しています。')
+        const cut = headroom.find((q, i) => !air(checks[i]))
+        if (cut && !danger(center({ x, y: y + 1, z })) && await dig(ctx, cut, 'minecraft:end_stone')) {
+          return working(`本島の地表へ上がる階段を掘っています（足元 Y${y}）。`)
+        }
+        return waiting('本島へ上がる階段の足場と頭上を確認しています。')
+      }
       for (const dy of [1, 0]) {
         const ahead = { x: here.x - 1, y: here.y + dy, z: here.z }
         if (await dig(ctx, ahead, 'minecraft:end_stone')) return working('到着足場から本島へ通路を掘ります。')
