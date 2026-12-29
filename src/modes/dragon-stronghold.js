@@ -396,6 +396,7 @@ function createDragonStronghold (ctx) {
     if (cancelled()) return waiting('要塞の探索を中断しました。')
     if (!s.portal) {
       const search = require('./stronghold/frame-search')
+      if (!await search.prepare(ctx, s) || cancelled()) return waiting('要塞候補を計算したあとの状態を確認します。')
       const target = search.target(ctx, s)
       if (!target) return waiting('要塞候補を調べるため、現在位置を確認します。')
       const observed = await survey(ctx, target, target === s.seedGuess ? 48 : 24)

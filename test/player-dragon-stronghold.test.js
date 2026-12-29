@@ -159,3 +159,32 @@ test('made, the eyes wait at home while the kit is got, and come out again befor
     assert.equal(record.stronghold.departed, true)
   } finally { bank.stash = real }
 })
+
+test('the real interaction controller emits only click_block on the exact empty frame, never receipt on send', async () => {
+  const { createInteractions } = require('../src/actions/interactions')
+  const p = { x: 1, y: 64, z: 0 }, { set, get } = world(), item = 'minecraft:ender_eye'
+  const raw = { network_id: 381, count: 12, metadata: 0, has_stack_id: true, stack_id: 33, block_runtime_id: 0 }
+  const state = { phase: 'spawned', gameMode: 'survival', runtimeEntityId: '31', health: 20, dimension: 'overworld',
+    position: { x: 0.5, y: 65.62, z: 0.5 }, selectedSlot: 0, inventory: { known: true } }
+  const sent = []
+  const input = { stats: () => ({ running: true }), lookAt () {}, start () {}, stop () {},
+    sendTransaction: (tx, hooks) => { sent.push(tx.data); hooks.onSent() } }
+  const crafting = { applyPacket () {}, rawItem: () => raw, snapshot: () => ({ authority: true, inventoryKnown: true,
+    inventory: [{ slot: 0, name: item, count: 12, stackId: 33 }] }) }
+  const controller = createInteractions({ client: { queue () {} }, getInput: () => input,
+    getState: () => state, world: { getBlock: get }, crafting })
+  const use = position => controller.useDragonItem({ item, slot: 0, position })
+  assert.throws(() => use(), /ポータル枠/)
+  for (const b of [AIR, { known: false }, block('end_portal_frame', 24), block('end_portal_frame', 25, { end_portal_eye_bit: 1 })]) {
+    set(p, b)
+    assert.throws(() => use(p))
+  }
+  assert.equal(sent.length, 0)
+  set(p, block('end_portal_frame', 24, { end_portal_eye_bit: false }))
+  const result = await use(p)
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].action_type, 'click_block')
+  assert.deepEqual(sent[0].block_position, p)
+  assert.equal(sent[0].block_runtime_id, 24)
+  assert.equal(result.serverConfirmed, false)
+})

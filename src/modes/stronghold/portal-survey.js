@@ -45,8 +45,11 @@ async function survey (ctx, fix, range = 24) {
   const current = () => !ctx.cancelled() && scope === observedScope(ctx.runtime.mineState())
   const key = JSON.stringify([scope, Math.floor(fix.x), Math.floor(fix.z)])
   let search = surveys.get(ctx.shared)
-  if (search?.key !== key) {
-    search = { key, queue: sectionsNear(fix), missing: false, second: false }
+  const close = flat(origin, fix) <= 20
+  // A request at the outer edge may have preceded the chunk announcement.
+  // Reopen only once after the bot has actually approached the same point.
+  if (search?.key !== key || (!search.queue.length && search.missing && !search.close && close)) {
+    search = { key, close, queue: sectionsNear(fix), missing: false, second: false }
     surveys.set(ctx.shared, search)
   }
   if (!search.queue.length) return { exhausted: true }

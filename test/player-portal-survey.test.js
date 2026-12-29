@@ -96,3 +96,20 @@ test('a change of life during observation cannot advance the saved search point'
   assert.equal(s.frameSearch, undefined)
   assert.equal(s.portal, undefined)
 })
+
+test('a distant survey that missed unreceived sections retries once after approaching the same candidate', async () => {
+  const { ctx, read } = scene()
+  const close = ctx.getFeet
+  ctx.getFeet = () => ({ x: origin.x + 45, y: 66, z: origin.z })
+  ctx.getBlock = () => unknown
+  let out
+  for (let i = 0; i < 50; i++) {
+    out = await survey(ctx, origin, 48)
+    if (!out?.pending) break
+  }
+  assert.deepEqual(out, { exhausted: true })
+  ctx.getBlock = read
+  assert.deepEqual(await survey(ctx, origin, 48), { exhausted: true })
+  ctx.getFeet = close
+  assert.deepEqual(await survey(ctx, origin, 48), { portal: origin })
+})

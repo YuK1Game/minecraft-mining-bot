@@ -1,9 +1,9 @@
 'use strict'
 
-// Where the nearest stronghold should be, from the world seed alone (Bedrock: 200x200-chunk grid cells, centre
+// Grid candidates for ordinary strongholds from the seed alone (Bedrock: 200x200-chunk grid cells, centre
 // a = 200g + 100, position a - 50 + nextInt(100), generated when nextFloat() < 0.25; salt 97858791). Same constants
-// as /mnt/project-files/seed-tools/bedrock-structures.js. The three strongholds placed under villages near the world
-// origin need the biomes and are not predicted; a guess there is not given.
+// as /mnt/project-files/seed-tools/bedrock-structures.js. The three village strongholds and individual portal
+// rooms are modelled separately in frame-search.js with the local biome and layout generator.
 //
 // A prediction is only a travel goal. A portal requires a complete
 // ring of frames in the terrain received from the server.
@@ -20,7 +20,9 @@ function gridStronghold (low, gx, gz) {
 
 // Overworld block coordinates of the predicted strongholds nearest to `at`, nearest first.
 function predictedStrongholds (seed, at, count = 3) {
-  if (seed == null || !Number.isFinite(at?.x) || !Number.isFinite(at?.z)) return []
+  if (!Number.isFinite(at?.x) || !Number.isFinite(at?.z)) return []
+  if (typeof seed !== 'bigint' && !Number.isSafeInteger(seed) &&
+      !(typeof seed === 'string' && /^-?\d{1,20}$/.test(seed))) return []
   let low
   try { low = low32(seed) } catch { return [] }
   const gx0 = Math.floor(Math.floor(at.x / 16) / 200), gz0 = Math.floor(Math.floor(at.z / 16) / 200)
