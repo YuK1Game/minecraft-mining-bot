@@ -909,6 +909,8 @@ function createDragonSupplies (ctx) {
           await collect(ctx, 'feather', { localOnly: true, actorId: bird })
           return pending('矢の材料に使う羽根を確認します。')
         }
+        const gravel = await require('./stronghold/arrow-feathers').gatherGravel(ctx, held, target)
+        if (gravel) return pending(gravel)
       }
       const siftBatch = name === 'flint' && activeAcquire.has('arrow') && held('arrow') >= 4
         ? Math.min(target, 4, held('stick'), held('feather')) : 1

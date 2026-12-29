@@ -87,6 +87,45 @@ async function detour (ctx, actor) {
   return true
 }
 
+// Take an adjacent exposed source while already at a gravel patch.
+// This does not seek a new stand or break any cover. The ordinary
+// sifter owns the next turn when there is nothing within pickup range.
+function nearbyGravel (ctx, held, recipes) {
+  const carried = held('gravel')
+  if (!ctx.shared?.expeditionStarterOnly || ctx.memory?.stage !== 'stronghold' || ctx.memory.stronghold?.departed ||
+      ctx.memory.recovery || ctx.memory.lootRecovery || ctx.shared.inventoryUncertain || ctx.shared.mineFetch ||
+      !carried || carried >= Math.min(4, recipes) || held('flint') || !held('feather') || held('arrow') < 4 ||
+      !ctx.hands?.mine || !ctx.hands.canMine || ctx.cancelled() || !daylight(ctx)) return null
+  const feet = ctx.getFeet?.(), used = occupied(ctx.runtime.inventory())
+  if (!feet || used == null || used > 33) return null
+  const { gravelAccess, canCollectBrokenStone } = require('../dragon-stone-cover')
+  const rested = require('../supply-cell-rest').cellRest(ctx.shared, 'overworld', { now: ctx.now, getBlock: ctx.getBlock })
+  const usable = gravelAccess(ctx, { skip: require('../dragon-supply-gather').unavailable(ctx), rested })
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    for (const dy of [0, -1]) {
+      const p = { x: Math.floor(feet.x) + dx, y: Math.floor(feet.y + 0.01) + dy, z: Math.floor(feet.z) + dz }
+      const b = ctx.getBlock(p.x, p.y, p.z), above = ctx.getBlock(p.x, p.y + 1, p.z)
+      if (b?.name !== 'minecraft:gravel' || !above?.known || above.boundingBox !== 'empty' || above.extra?.length ||
+          !canCollectBrokenStone(ctx.getBlock, p, feet, true) || !usable(p)) continue
+      const target = { ...p, accessPreparation: 'quarry', expectedName: b.name, expectedRuntimeId: b.runtimeId }
+      if (ctx.hands.canMine(target)) return { target, rested }
+    }
+  }
+  return null
+}
+
+async function gatherGravel (ctx, held, recipes) {
+  const next = nearbyGravel(ctx, held, recipes)
+  if (!next || ctx.cancelled() || ctx.runtime.combatOwns?.()) return null
+  const before = held('gravel'), { target, rested } = next
+  ctx.activity?.('次の矢にも使えるよう、手の届く砂利をまとめて集めています。')
+  const mined = await ctx.hands.mine(target)
+  if (ctx.cancelled() || ctx.shared.inventoryUncertain || ctx.runtime.combatOwns?.()) return '砂利と持ち物を再確認します。'
+  if (!mined || !require('../mining/mine-common').air(ctx.getBlock(target.x, target.y, target.z))) rested.miss(target, 0, 0)
+  const after = held('gravel')
+  return after > before ? `矢の材料用に砂利を${after}個確保しました。` : '砂利か火打石の受け取りを確認します。'
+}
+
 function arrowActivity (held) {
   const have = '（矢' + held('arrow') + '本）'
   if (!held('stick')) return '矢に使う棒を用意しています' + have + '。'
@@ -95,4 +134,4 @@ function arrowActivity (held) {
   return '矢の材料がそろいました。作業台を確認します' + have + '。'
 }
 
-module.exports = { nearbyChicken, searchHome, detour, arrowActivity }
+module.exports = { nearbyChicken, nearbyGravel, gatherGravel, searchHome, detour, arrowActivity }

@@ -36,6 +36,63 @@ function materials (stocks) {
   return { ctx, calls, items }
 }
 
+test('the End refit can collect a short supply of loose gravel before sifting the last piece', async () => {
+  const { ctx, items } = materials({ diamond_sword: 1, arrow: 40, gravel: 1, feather: 1, stick: 6 })
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.stronghold = {}
+  ctx.shared.expeditionStarterOnly = true
+  ctx.shared.worldClocks = { overworld: { name: 'minecraft:overworld', source: 'server_sync_world_clocks', time: 4800 } }
+  ctx.runtime.raw = () => ({ dimension: 'overworld', health: 20 })
+  ctx.runtime.hostiles = () => []
+  const gravel = items.find(i => i.name === 'minecraft:gravel')
+  const read = ctx.getBlock
+  let taken = false, attempts = 0, unsafe = null, placements = 0
+  ctx.getBlock = (x, y, z) => {
+    if (x === -2 && y === 65 && z === 0 && unsafe) return unsafe
+    if (x === -1 && y === 65 && z === 0 && !taken) return { known: true, name: 'minecraft:gravel', runtimeId: 8, boundingBox: 'block' }
+    return read(x, y, z)
+  }
+  ctx.hands.canMine = () => true
+  ctx.operations.interactions.placeBlock = async () => { placements++ }
+  ctx.hands.mine = async p => {
+    assert.deepEqual([p.x, p.y, p.z, p.expectedName, p.expectedRuntimeId], [-1, 65, 0, 'minecraft:gravel', 8])
+    attempts++
+    if (attempts === 1) { taken = true; gravel.count++ }
+    return true
+  }
+  ctx.walk = ctx.hands.walk = async () => assert.fail('should not leave the gravel source')
+  const api = createDragonSupplies(ctx)
+  const before = await api.acquire('arrow', 96)
+  assert.equal(before.done, false)
+  assert.equal(attempts, 1)
+  assert.equal(placements, 0, 'do not consume the last gravel while another dry source is in reach')
+  assert.equal(gravel.count, 2)
+  assert.equal(items.find(i => i.name === 'minecraft:arrow').count, 40)
+  taken = false
+  const held = name => items.find(i => i.name === 'minecraft:' + name)?.count ?? 0
+  const pick = () => require('../src/modes/stronghold/arrow-feathers').nearbyGravel(ctx, held, 12)
+  for (const b of [{ known: false }, { known: true, name: 'minecraft:water' }, { known: true, name: 'minecraft:lava' }]) {
+    unsafe = b
+    assert.equal(pick(), null)
+  }
+  unsafe = null
+  assert.ok(pick())
+  gravel.count = 4
+  assert.equal(pick(), null)
+  gravel.count = 2
+  ctx.memory.stronghold.departed = true
+  assert.equal(pick(), null)
+  ctx.memory.stronghold.departed = false
+  ctx.runtime.hostiles = () => null
+  assert.equal(pick(), null)
+  ctx.runtime.hostiles = () => []
+  const after = await api.acquire('arrow', 96)
+  assert.equal(after.done, false)
+  assert.equal(attempts, 2)
+  assert.equal(gravel.count, 2, 'a dig cannot add stock without an inventory receipt')
+  assert.equal(pick(), null, 'a failed extra dig yields back to sifting')
+})
+
 test('during the End refit a nearby flock is used before walking off to find gravel for a single arrow recipe', async () => {
   const f = materials({ diamond_sword: 1, arrow: 37, flint: 0, feather: 2, stick: 5 })
   const { ctx } = f
