@@ -175,3 +175,50 @@ test('unneeded rock can be broken with a non-tool stack held, without crediting 
   assert.equal(f.items[0].durabilityRemaining, 100)
   assert.equal(f.items.at(-1).count, 50)
 })
+
+function frozenSurface (f, cover, ground = block('grass_block')) {
+  for (let x = -6; x <= 12; x++) for (let z = -7; z <= 10; z++) {
+    f.edits.set([x, 65, z].join(','), cover)
+    f.edits.set([x, 64, z].join(','), ground)
+  }
+}
+const snowLayer = height => ({ ...block('snow_layer'), boundingBox: 'empty', properties: { covered_bit: 0, height } })
+
+test('a snowy slope starts the verified staircase on a flat layer and clears the next layer before its soil', async () => {
+  const f = scene()
+  frozenSurface(f, snowLayer(1))
+  f.edits.set('2,65,1', snowLayer(0))
+  await excavate(f.ctx, f.s)
+  assert.ok(f.s.stair)
+  assert.deepEqual(stairPoint(f.s.stair, f.s.stair.top), { x: 2, y: 65, z: 1 })
+  for (let i = 0; i < 4 && f.ctx.getFeet().y === 65; i++) await excavate(f.ctx, f.s)
+  assert.deepEqual(f.digs.map(d => d.old), ['minecraft:snow_layer', 'minecraft:grass_block'])
+  assert.equal(f.ctx.getFeet().y, 64)
+  assert.ok(f.digs.every(d => d.travelStep && !(d.x === 2 && d.z === 1)))
+})
+
+test('a solid natural snow step uses the existing travel mining guard and rechecks the received block', async () => {
+  const f = scene()
+  frozenSurface(f, block('air'), block('snow'))
+  await excavate(f.ctx, f.s)
+  assert.ok(f.s.stair)
+  for (let i = 0; i < 3 && !f.digs.length; i++) await excavate(f.ctx, f.s)
+  assert.equal(f.digs[0].old, 'minecraft:snow')
+  assert.equal(f.digs[0].accessPreparation, 'travel_snow')
+  assert.equal(f.digs[0].expectedRuntimeId, 17)
+  assert.equal(f.digs[0].expectedName, 'minecraft:snow')
+})
+
+test('powder, raised or uncertain snow and protected ground are never a planned stair landing', async () => {
+  for (const cover of [block('powder_snow'), snowLayer(2), snowLayer(undefined), { ...snowLayer(0), extra: ['water'] },
+    { ...snowLayer(0), properties: { covered_bit: 1, height: 0 } }, { ...snowLayer(0), protected: true }]) {
+    const f = scene()
+    frozenSurface(f, cover)
+    assert.equal(await surveyStair(f.ctx, f.s.portal), null)
+  }
+  for (const ground of [block('powder_snow'), { ...block('snow'), protected: true }, { ...block('snow'), runtimeId: null }]) {
+    const f = scene()
+    frozenSurface(f, block('air'), ground)
+    assert.equal(await surveyStair(f.ctx, f.s.portal), null)
+  }
+})

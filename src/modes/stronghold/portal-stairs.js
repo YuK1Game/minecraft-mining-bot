@@ -15,11 +15,20 @@ const HARD = /^minecraft:(?:packed_ice|calcite|coal_ore|deepslate_coal_ore)$/
 const BRICK = /^minecraft:(?:stonebrick|stone_bricks|cracked_stone_bricks|mossy_stone_bricks)$/
 const allowed = b => b?.known === true && !b.protected && !b.protectionSource && !b.extra?.length &&
   !terrainHazard(b, { dripstone: true, cobweb: true }) && !/water|gravel|sand$|concrete_powder|anvil/.test(b.name)
-const cuttable = b => allowed(b) && b.boundingBox === 'block' && b.natural !== false &&
-  (SOIL.test(b.name) || ROCK.test(b.name) || HARD.test(b.name))
+// A zero-height snow layer can support a start only via the full block
+// underneath. Layers in the next column are mined before their support.
+const layer = b => b?.name === 'minecraft:snow_layer' && allowed(b) && b.boundingBox === 'empty' &&
+  b.natural !== false && [0, false].includes(b.properties?.covered_bit) &&
+  Number.isInteger(b.properties?.height) && b.properties.height >= 0 && b.properties.height <= 7
+const solidSnow = b => b?.name === 'minecraft:snow' && Number.isSafeInteger(b.runtimeId)
+const cuttable = b => layer(b) || allowed(b) && b.boundingBox === 'block' && b.natural !== false &&
+  (SOIL.test(b.name) || ROCK.test(b.name) || HARD.test(b.name) || solidSnow(b))
 const floor = b => allowed(b) && b.boundingBox === 'block' && (cuttable(b) || BRICK.test(b.name))
 const key = p => [p.x, p.y, p.z].join(',')
-const opened = (get, p) => [0, 1, 2].every(h => air(get(p.x, p.y + h, p.z)))
+const opened = (get, p) => [0, 1, 2].every(h => {
+  const b = get(p.x, p.y + h, p.z)
+  return air(b) || h === 0 && layer(b) && b.properties.height === 0
+})
 const under = (get, p) => get(p.x, p.y - 1, p.z)
 const ring = (get, portal) => frames(portal).every(f => {
   const b = read(get, f)
@@ -240,11 +249,13 @@ async function excavate (ctx, s) {
   }
   const was = read(getBlock, cut)
   const target = { ...miningTarget(cut, was), travelStep: true }
-  if (['minecraft:mycelium', 'minecraft:podzol'].includes(was.name)) {
+  if (solidSnow(was)) {
+    Object.assign(target, { accessPreparation: 'travel_snow', expectedName: was.name, expectedRuntimeId: was.runtimeId })
+  } else if (['minecraft:mycelium', 'minecraft:podzol'].includes(was.name)) {
     Object.assign(target, { accessPreparation: 'quarry', expectedName: was.name, expectedRuntimeId: was.runtimeId })
   }
   const bare = !wall && await savePick(ctx, plan, at, cut)
-  if (!bare && !SOIL.test(was.name)) await hands.pick(cut)
+  if (!bare && !SOIL.test(was.name) && !solidSnow(was) && !layer(was)) await hands.pick(cut)
   const recheck = read(getBlock, cut)
   if (!current() || !proof.valid() || !aligned() || recheck?.name !== was.name || recheck.runtimeId !== was.runtimeId ||
       !(wall ? floor(recheck) && inspect(getBlock, next, true) && ring(getBlock, p) : cuttable(recheck)) ||
