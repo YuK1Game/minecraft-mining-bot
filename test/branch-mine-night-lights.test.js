@@ -63,13 +63,14 @@ test('a ready stronghold recipe can use spare wood at night without taking a sur
   assert.equal(w.climbs.length, climbs)
 })
 
-test('using the chest pair in a new diamond room does not interrupt mining, but the outpost still needs a replacement', async t => {
+for (const resource of ['diamond', 'raw_iron']) test(`using the chest pair in a new ${resource} room does not interrupt mining, but the outpost still needs a replacement`, async t => {
   const { w, set } = await inMain(t)
   const { ctx, branch } = w
   ctx.shared.expeditionStarterOnly = true
   ctx.memory.stage = 'stronghold'
   ctx.memory.stronghold = {}
-  branch.request = { layer: 'upper', resource: 'diamond', requester: 'stronghold', targetHeld: 7 }
+  ctx.memory.nether = { roundTrip: true }
+  branch.request = { layer: 'upper', resource, requester: 'stronghold', targetHeld: 7 }
   set('ender_eye', 14)
   set('bed', 1)
   set('chest', 0)

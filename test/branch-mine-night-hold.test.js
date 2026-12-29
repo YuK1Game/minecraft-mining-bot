@@ -255,6 +255,17 @@ test('stronghold rearm keeps mining after the pickaxe iron is ready and never cl
   assert.equal(w.branch.progress.upper.cursor, cursor + 1)
   assert.equal(w.climbs.length, climbs)
   assert.deepEqual(w.branch.request, requested)
+  // The same safe gallery can serve the regular outpost order after
+  // recovery. Do not use an already delivered order to start more work.
+  delete w.ctx.memory.lootRecovery
+  delete w.ctx.memory.recovery
+  w.ctx.shared.expeditionStarterOnly = true
+  w.branch.request.targetHeld = 9
+  w.branch.request.delivered = true
+  assert.equal(await run(), null)
+  w.branch.request.delivered = false
+  assert.equal((await run())?.result?.code, 'MINE_SEGMENT_ADVANCED')
+  assert.equal(w.climbs.length, climbs)
 })
 
 test('nether rearming can work a closed section on the iron level after loot recovery, without spending its delivery', async t => {

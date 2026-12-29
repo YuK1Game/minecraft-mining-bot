@@ -389,9 +389,10 @@ function createDragonStronghold (ctx) {
       const branch = record.early?.mine?.branch
       // A new storage room may use the two carried chests. An existing
       // withdrawal must keep its turn after it descends into the mine.
+      const { refitDiamonds, outpostIron } = require('./mining/mine-commissioning')
       const replaceLater = !keep && count('minecraft:chest') < 2 &&
         !/^(?:minecraft:)?chest$/.test(ctx.shared?.mineFetch?.name ?? '') &&
-        require('./mining/mine-commissioning').refitDiamonds(ctx, branch?.request) &&
+        (refitDiamonds(ctx, branch?.request) || outpostIron(ctx, branch?.request)) &&
         require('./mining/mine-location').insideMine(ctx, branch)
       const restock = async (name, need) => {
         const got = await supplies.acquire(name, need)

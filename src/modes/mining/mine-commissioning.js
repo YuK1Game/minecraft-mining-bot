@@ -8,6 +8,9 @@ const gearDiamonds = request => request?.resource === 'diamond' && ['early', 'st
 const refitDiamonds = (ctx, request) => ctx.shared?.expeditionStarterOnly === true &&
   ctx.memory?.stage === 'stronghold' && !ctx.memory.stronghold?.departed &&
   request?.requester === 'stronghold' && request.resource === 'diamond'
+const outpostIron = (ctx, request) => ctx.shared?.expeditionStarterOnly === true &&
+  ctx.memory?.stage === 'stronghold' && request?.resource === 'raw_iron' &&
+  !request.delivered && refitMetals(ctx, request)
 const firstDiamondTrip = (plan, layer, request) => plan.schedule?.[layer] === 'progressive_v1' &&
   gearDiamonds(request)
 function firstCargoPair (plan, layer, request) {
@@ -43,4 +46,4 @@ function commissioningPlan (plan, layer, { branch = null, request = branch?.requ
   return { rooms, pairs: rooms.flatMap(room => room.pairs), pairIds: required.map(pair => pair.id), limit: required.length }
 }
 
-module.exports = { commissioningPlan, firstDiamondTrip, firstCargoPair, gearDiamonds, refitDiamonds, refitMetals, INITIAL_PAIRS }
+module.exports = { commissioningPlan, firstDiamondTrip, firstCargoPair, gearDiamonds, refitDiamonds, refitMetals, outpostIron, INITIAL_PAIRS }
