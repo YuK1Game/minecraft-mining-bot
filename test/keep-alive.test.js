@@ -35,8 +35,59 @@ function fixture (options = {}) {
     }
     time = end
   }
-  return { supervisor, signals, children, spawns, states, terminal, advance, timers }
+  return { supervisor, signals, children, spawns, states, terminal, advance, timers, setTimer, clearTimer }
 }
+
+test('an extended pre-login outage can outlive the retry window without bypassing the five-start limit', async () => {
+  const { createJoinBackoff, DELAY_MS } = require('../src/host/join-backoff')
+  const f = fixture()
+  f.supervisor.start()
+  // The established session closes normally for a network interruption.
+  f.children[0].finish(1)
+  f.advance(2000)
+  for (let i = 0; i < 12; i++) {
+    const worker = f.children.at(-1)
+    let closed = 0
+    const retry = createJoinBackoff({ enabled: true, joined: () => false, disconnect: () => {
+      closed++
+      assert.equal(retry.pending(), true, 'a synchronous transport close cannot trigger an immediate exit')
+    }, retry: () => worker.finish(1), setTimer: f.setTimer, clearTimer: f.clearTimer })
+    const error = i % 2 ? new Error('Connect timed out') : new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
+    assert.equal(retry.defer(error), true)
+    assert.equal(retry.defer(error), true)
+    assert.equal(closed, 1)
+    f.advance(DELAY_MS - 1)
+    assert.equal(f.children.at(-1), worker)
+    f.advance(1)
+    const status = f.supervisor.snapshot()
+    assert.equal(status.phase, 'backoff')
+    f.advance(status.nextDelayMs)
+    assert.equal(f.children.length, i + 3)
+    assert.ok(f.supervisor.snapshot().restartsInWindow <= 5)
+  }
+  f.children.at(-1).finish(0)
+  assert.equal((await f.supervisor.done).exitCode, 0)
+})
+
+test('only supervised join transport failures are delayed, and owner stop cancels the timer', () => {
+  const { createJoinBackoff, DELAY_MS } = require('../src/host/join-backoff')
+  const f = fixture()
+  const opts = { enabled: true, joined: () => false, disconnect: () => {}, retry: () => assert.fail('stopped'),
+    setTimer: f.setTimer, clearTimer: f.clearTimer }
+  for (const extra of [{ enabled: false }, { joined: () => true }]) {
+    assert.equal(createJoinBackoff({ ...opts, ...extra }).defer({ code: 'EAI_AGAIN' }), false)
+  }
+  const retry = createJoinBackoff(opts)
+  for (const e of [new Error('fetch failed'), { code: 'CANCELLED', cause: { code: 'ENOTFOUND' } },
+    { code: 'LOGIN_FAILED' }, { code: 'EADDRINUSE' }, { code: 'REALM_PROTOCOL_MISMATCH' }, { name: 'AbortError' }]) {
+    assert.equal(retry.defer(e), false)
+  }
+  assert.equal(f.timers.size, 0)
+  assert.equal(retry.defer({ code: 'ETIMEDOUT' }), true)
+  retry.cancel()
+  assert.equal(retry.pending(), false)
+  f.advance(DELAY_MS * 2)
+})
 
 test('import and construction are passive and start launches exactly one inherited-stdio Node worker', async () => {
   const f = fixture()

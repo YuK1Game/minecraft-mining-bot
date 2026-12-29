@@ -10,15 +10,7 @@ const HIGH_MS = 3 * 60000
 const MIN_UPTIME = 20 * 60
 const KEY = Symbol.for('minecraft-realms-bot.memory-watch')
 
-// --auto alone is also used by auto:once. A self-exit is allowed only
-// when the actual parent has enrolled the child for automatic reconnect.
-function supervised ({ args, parent, supervisor, connected } = {
-  args: process.argv.slice(2), parent: process.ppid, supervisor: process.env.MINECRAFT_BOT_KEEP_ALIVE_PID,
-  connected: process.connected === true && typeof process.send === 'function'
-}) {
-  return args.includes('--dashboard') ? connected === true :
-    args.includes('--auto') && Number.isSafeInteger(parent) && parent > 0 && supervisor === String(parent)
-}
+const { supervised } = require('../common/supervised')
 
 function readMemory () {
   const m = process.memoryUsage()

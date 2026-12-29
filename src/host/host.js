@@ -524,8 +524,31 @@ async function main () {
     else nextEven -= 2
     return value
   }
+  const joinBackoff = require('./join-backoff').createJoinBackoff({
+    enabled: !managed && require('../common/supervised').supervised(),
+    joined: () => !!meta.startGame,
+    disconnect: delay => {
+      state.phase = 'disconnected'
+      log(`参加前の通信障害のため、${delay / 1000}秒待ってから再接続を試みます。`, { level: 'WARN', category: 'connection' })
+      // Keep the profile lock, API and normal owner stop path while
+      // waiting. The failed transport itself must never stay connected.
+      try { client?.close() } catch (error) {
+        log('通信障害後に接続を閉じられませんでした。', { level: 'WARN', category: 'connection', error })
+      }
+    },
+    retry: () => stop(1)
+  })
+  function connectionFailure (error, startup = false) {
+    if (stopping || joinBackoff.pending()) return
+    dashboardSession?.failed(error)
+    const cancelled = error?.code === 'CANCELLED'
+    log(cancelled ? '接続を取り消しました。' : startup ? 'Botの起動準備に失敗しました。' : 'サーバー接続でエラーが発生しました。',
+      { level: cancelled ? 'INFO' : 'ERROR', category: startup && !cancelled ? 'system' : 'connection', error })
+    if (!joinBackoff.defer(error)) stop(cancelled ? 0 : 1)
+  }
   function stop (code = 0) {
     if (stopping) return
+    joinBackoff.cancel()
     const cleanup = current()?.dispose('接続を終了します。'); stopping = true
     realmJoinAbort.abort()
     restoreRealmJoin?.()
@@ -744,9 +767,9 @@ async function main () {
       log(mismatch ? 'Bedrockの接続バージョンが一致しません。' : 'Realmサーバーから切断されました。', { level: 'WARN', category: 'connection', context: diagnostic })
       stop(managed && mismatch ? VERSION_MISMATCH_EXIT : 1)
     })
-    client.on('error', error => { if (!stopping) { dashboardSession?.failed(error); log(error.code === 'CANCELLED' ? '接続を取り消しました。' : 'サーバー接続でエラーが発生しました。', { level: error.code === 'CANCELLED' ? 'INFO' : 'ERROR', category: 'connection', error }); stop(error.code === 'CANCELLED' ? 0 : 1) } })
-    client.on('close', () => { if (!stopping) { log('サーバーとの接続が閉じられました。', { level: 'WARN', category: 'connection' }); stop(1) } })
-  } catch (error) { if (!stopping) { dashboardSession?.failed(error); log(error.code === 'CANCELLED' ? '接続を取り消しました。' : 'Botの起動準備に失敗しました。', { level: error.code === 'CANCELLED' ? 'INFO' : 'ERROR', category: error.code === 'CANCELLED' ? 'connection' : 'system', error }); stop(error.code === 'CANCELLED' ? 0 : 1) } }
+    client.on('error', error => connectionFailure(error))
+    client.on('close', () => { if (!stopping && !joinBackoff.pending()) { log('サーバーとの接続が閉じられました。', { level: 'WARN', category: 'connection' }); stop(1) } })
+  } catch (error) { connectionFailure(error, true) }
 }
 
 module.exports = { main, errorText, createHostPacketEvents, createHostPacketReceiver, startupFuseDanger, createStartupFuseGuard, resumeRuntimeSafely, formatOnlineEmergency, createOnlineEmergencyHandler, createDeathRespawnReflex, requestStartupTerrain, respawnTerrainKnown, createRespawnTerrainHandoff }
