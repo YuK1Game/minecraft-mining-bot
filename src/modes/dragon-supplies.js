@@ -982,7 +982,9 @@ function createDragonSupplies (ctx) {
     }
     if (take) return await box.withdraw(pos, slots => select(slots, name,
       keep ? Math.min(amount, Math.max(0, count(name, slots) - keep)) : amount, true), { aborted: cancelled })
-    return await box.deposit(pos, select(rows(), name, amount, false), { aborted: cancelled })
+    const stacks = name === 'bow' && ctx.memory?.stronghold?.outpostChest
+      ? require('./stronghold/bow-reserve').reserveFirst(ctx, rows()) : rows()
+    return await box.deposit(pos, select(stacks, name, amount, false), { aborted: cancelled })
   }
   async function makeRoom (pos, slots, name, amount, label) {
     const stacks = select(rows(), name, amount, false)

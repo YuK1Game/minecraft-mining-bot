@@ -397,6 +397,8 @@ function createDragonStronghold (ctx) {
       return working(keep ? `アイ${EYES_WANTED}個・ベッド・戦闘装備をそろえました。` : `アイ${EYES_WANTED}個・ベッド・ラージチェストの材料・戦闘装備と前哨予備のクラフト資材をそろえました。`)
     }
     if (operations.quarry.travelStatus().busy) return working('記録した目的地まで地上を移動しています。')
+    const spareBow = await require('./stronghold/local-bow').localBow(ctx, s, inv)
+    if (spareBow) return working(spareBow)
     const replacement = await refit(ctx, record, inv)
     if (replacement) return replacement
     if (s.resumeSurface && s.surface) {

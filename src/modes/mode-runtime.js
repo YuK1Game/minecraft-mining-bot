@@ -571,7 +571,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
         return (async () => {
           if (quarry.travelStatus()?.busy === true) { try { await quarry.cancelTravel() } catch { /* It ends by itself; the next step reads its state. */ } }
           if (!await shaftFirst()) return { ...(quarry.travelStatus() ?? {}), ended: 'mine_exit' }
-          return expeditionTrip({ start: async () => { const force = deepTrip(); await tripRise(dest, () => climbUp(cancelled, { force }), { force }); return travelTo(input, { aborted }) }, status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel(), cancelled: aborted, until: options.until, resting: () => !!shared.travelNight?.cover, log, goal: ctx.goal ?? expedition?.goal ?? null, destination: dest, getFeet: () => feetNow() })
+          return expeditionTrip({ start: async () => { const force = deepTrip(); await tripRise(dest, () => climbUp(cancelled, { force }), { force }); return travelTo(input, { aborted }) }, status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel(), cancelled: aborted, until: require('./stronghold/local-bow').bowStop(ctx, options.until), resting: () => !!shared.travelNight?.cover, log, goal: ctx.goal ?? expedition?.goal ?? null, destination: dest, getFeet: () => feetNow() })
         })()
       }
       const actions = guardDragonOperations(operations, cancelled)

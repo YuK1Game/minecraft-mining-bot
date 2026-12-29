@@ -52,4 +52,14 @@ function extraBows (ctx, rows) {
   return sorted.slice(keep).map(({ item: { slot, name, count } }) => ({ slot, name, count }))
 }
 
-module.exports = { uses, needsSpare, bestFirst, extraBows }
+// A replacement collected on the way can be almost broken. Keep the
+// stronger received weapon for the first fight, independent of slot order.
+function reserveFirst (ctx, items) {
+  const bows = items.filter(i => i.name === 'minecraft:bow' && i.count === 1)
+  if (bows.length < 2 || !ctx.runtime?.dragonItems?.rawItem) return items
+  const known = bows.map(item => ({ item, left: uses(item, ctx.runtime.dragonItems.rawItem(item.slot), ctx.runtime) }))
+  if (known.some(b => b.left == null)) return items
+  return known.sort((a, b) => a.left - b.left).map(b => b.item)
+}
+
+module.exports = { uses, needsSpare, bestFirst, extraBows, reserveFirst }
