@@ -697,8 +697,8 @@ function createDragonSupplies (ctx) {
       // A bucket order may grow into the whole iron kit during the same
       // descent. Keep any credit measured in the oven and add only the
       // increase. Older hints have no measured batch size to reconcile.
-      const extra = name === 'iron_ingot' && gather?.name === name
-        ? Math.max(0, batch - (gather.batch ?? gather.inputGoal ?? batch)) : 0
+      const extra = name === 'iron_ingot' && gather?.name === name && Number.isInteger(gather.batch)
+        ? Math.max(0, batch - gather.batch) : 0
       const savedGoal = Math.min(batch, (gather?.inputGoal ?? 1) + extra)
       const sameGather = !resumeIron && !refitBatch && gather?.name === name && gather.dimension === dimension && at >= gather.at && (gather.need.input > 0 && held(material) < savedGoal || gather.need.fuel && !fuel)
       const fetching = sameGather && (inMine || at - gather.at < 60000)
