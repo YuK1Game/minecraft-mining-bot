@@ -68,6 +68,33 @@ test('a far-from-origin start also ranks ordinary grid portal rooms by distance'
   assert.equal(s.portal, undefined)
 })
 
+test('the final walk yields to a local frame check, without breaking a night stop or treating arrival as proof', async () => {
+  const s = { departed: true, kitReady: true }
+  const f = realm(s, start)
+  let phase = 'moving', calls = 0
+  f.ctx.activity = () => {}
+  f.ctx.operations.quarry.travelStatus = () => ({ busy: false, phase })
+  f.ctx.travelTo = async (_job, { until }) => {
+    calls++
+    if (calls === 1) {
+      assert.equal(until(), false)
+      f.arrive({ x: village.x + 29, y: 65, z: village.z })
+      phase = 'night'
+      assert.equal(until(), false)
+      phase = 'moving'
+      assert.equal(until(), true)
+      return { ended: 'found' }
+    }
+    assert.equal(until(), false, 'no repeated stop while approaching after a missed survey')
+  }
+  await f.step()
+  assert.equal(s.portal, undefined)
+  for (let i = 0; i < 45 && calls < 2; i++) await f.step()
+  assert.equal(calls, 2)
+  assert.equal(s.portal, undefined)
+  assert.equal(s.frameSearch, undefined)
+})
+
 test('a saved estimate is checked first and a nearby seed site takes priority when no frames are received', async () => {
   const destination = { x: village.x + 220, z: village.z }
   const s = { departed: true, kitReady: true, destination, triangulated: true, seedGuess: { x: 3333, z: -6666 } }

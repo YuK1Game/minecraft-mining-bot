@@ -46,7 +46,7 @@ function createDragonStronghold (ctx) {
   // A thrice-refused trip will not start from this 16m cell (dragon-trip.js).
   // Do not report progress or call it again on every tick. Ask the normal,
   // safety-gated standstill handler once; a refusal keeps the trip spent.
-  async function surfaceTrip (goal, reason, surveyState = null) {
+  async function surfaceTrip (goal, reason, surveyState = null, probe = false) {
     ctx.activity?.(reason)
     const route = surfaceRoute(ctx, goal)
     if (await route?.swim()) return working('要塞方向の水面で前進を確認しました。次の岸を探します。')
@@ -61,9 +61,16 @@ function createDragonStronghold (ctx) {
       const waiting = ['night', 'rest', 'morning', 'clock_wait'].includes(status?.phase)
       const message = waiting && status.message ? status.message : reason
       if (shown !== message) { ctx.activity?.(message); shown = message }
-      return !waiting && route?.until?.() === true
+      if (waiting || cancelled()) return false
+      // The last waypoint may be inside a building. Once close enough,
+      // let the next step request the underground sections instead.
+      if (probe && !route?.via && ctx.runtime.mineObserve && ctx.runtime.mineState) {
+        const feet = getFeet()
+        if (feet && flat(feet, goal) <= 32) return true
+      }
+      return route?.until?.() === true
     }
-    const out = await require('./stronghold/swim-shore').withHeading(ctx, p, () => trip(p, ctx.activity ? check : route?.until))
+    const out = await require('./stronghold/swim-shore').withHeading(ctx, p, () => trip(p, ctx.activity || probe ? check : route?.until))
     if (await route?.note(out)) return working('水辺を越えて前進した位置を確認しました。要塞への経路を調べ直します。')
     if (cancelled()) return waiting('要塞への移動を中断しました。')
     if (out?.ended !== 'spent') {
@@ -420,7 +427,7 @@ function createDragonStronghold (ctx) {
         if (!feet) return waiting('要塞候補までの距離を確認します。')
         if (flat(feet, target) > 20) {
           const source = target === s.seedGuess ? 'シード値から推定した要塞候補' : '要塞の調査地点'
-          return surfaceTrip(target, `${source}（${target.x}, ${target.z}）へ移動しています。`, s)
+          return surfaceTrip(target, `${source}（${target.x}, ${target.z}）へ移動しています。`, s, target === s.seedGuess && !observed?.exhausted)
         }
         if (!observed?.exhausted) return waiting('ポータル枠を確認するため地形の受信を待ちます。')
         search.advance(ctx, s, target)
