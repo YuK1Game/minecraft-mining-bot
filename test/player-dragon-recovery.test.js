@@ -88,6 +88,28 @@ test('rearming before departure can craft the final chestplate from available di
   assert.equal(calls.length, 2)
 })
 
+test('a pre-departure rearm accepts a received diamond sword and spends only available diamonds on its replacement', async () => {
+  const { ctx, record, raw, calls } = setup()
+  Object.assign(record, { stage: 'stronghold', stronghold: {} })
+  Object.assign(record.recovery, { dimension: 'overworld', fromStage: 'stronghold', observedEmpty: true,
+    lootChecked: true, rearm: true, gather: { name: 'iron_sword', count: 1 } })
+  ctx.shared.playerHouse = { origin: { x: 0, y: 65, z: 0 } }
+  ctx.runtime.inventory = () => raw.inventory
+  ctx.supplies.acquire = async name => { calls.push(name); return { done: false } }
+  raw.inventory.items.push({ name: 'minecraft:diamond', count: 2 })
+  await recoverDragon(ctx, record)
+  assert.deepEqual(calls, ['diamond_sword'])
+  assert.equal(record.recovery.gather.name, 'iron_sword')
+  raw.inventory.items = [{ name: 'minecraft:diamond_sword', count: 1, durabilityRemaining: 1500 }]
+  ctx.shared.inventoryUncertain = true
+  await recoverDragon(ctx, record)
+  assert.ok(record.recovery.gather)
+  ctx.shared.inventoryUncertain = false
+  await recoverDragon(ctx, record)
+  assert.equal(record.recovery.gather, undefined)
+  assert.deepEqual(calls, ['diamond_sword'])
+})
+
 function delayedCargo () {
   const f = setup()
   const { ctx, raw, actors, record } = f
