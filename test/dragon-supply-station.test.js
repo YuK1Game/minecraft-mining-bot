@@ -89,12 +89,16 @@ function world ({ walled = true, heldFurnace = true } = {}) {
 }
 
 // Real timers inside the ports (short waits for a received count) are short here: the counts are there at once.
-test('a stronghold refit back on the surface smelts the carried iron before seeking the last ore', async () => {
+for (const recovering of [false, true]) test('a stronghold refit back on the surface smelts the carried iron before seeking the last ore (recovery ' + recovering + ')', async () => {
   const w = world({ walled: false })
   w.items[0].count = 23
   w.items[1].count = 3
   const shared = { dragonSmeltGather: { name: 'iron_ingot', dimension: 'overworld', at: w.at - 3000, need: { input: 24, fuel: false }, inputGoal: 24 } }
   const memory = { stage: 'stronghold', lastDeath: { at: 42 }, stronghold: { refitting: 42 }, early: {} }
+  if (recovering) {
+    memory.stronghold = {}
+    memory.recovery = { fromStage: 'stronghold', at: 42, rearm: true, lootChecked: true, gather: { name: 'iron_leggings' } }
+  }
   const out = await w.look('iron_ingot', 24, { memory, shared, minePorts: {} })
   assert.equal(w.held('iron_ingot'), 23)
   assert.equal(w.held('raw_iron'), 0)

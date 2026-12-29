@@ -7,8 +7,14 @@ const same = (a, b) => a && b && a.x === b.x && a.y === b.y && a.z === b.z
 const surveyed = new WeakMap()
 
 function refitting (record) {
-  return record?.stage === 'stronghold' && record.stronghold?.refitting != null &&
-    record.stronghold.refitting === record.lastDeath?.at
+  if (record?.stage !== 'stronghold' || !record.stronghold || !Number.isFinite(record.lastDeath?.at)) return false
+  if (record.stronghold.refitting === record.lastDeath.at) return true
+  // A loss before departure orders replacement armour through recovery
+  // before the journey can start its own refit. Use the same furnace and
+  // count the tools and bucket already carried on this life.
+  const r = record.recovery
+  return !record.stronghold.departed && r?.fromStage === 'stronghold' && r.at === record.lastDeath.at &&
+    r.rearm === true && r.lootChecked === true && /^(?:iron_\w+|shield|bucket)$/.test(r.gather?.name)
 }
 
 function furnaceFor (ctx, candidates, available, resume) {
