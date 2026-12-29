@@ -79,14 +79,20 @@ function highLandingWorked (ctx, branch) {
 function availableBand (ctx, branch) {
   const high = branch.plan.shaft?.bottomY - 6
   const previous = branch.plan.layers.filter(layer => supportsResource(layer, 'raw_iron') && inBand(layer.y))
-  if (!previous.length) return high >= IRON_BAND.high ? IRON_BAND : null
+  if (!previous.length && high >= IRON_BAND.high) return IRON_BAND
+  // A shaft built for diamonds can already pass through the whole iron
+  // band. Only a commissioned deep shaft can be surveyed from its rungs.
+  const stronghold = ctx.memory?.stage === 'stronghold' && !ctx.memory.stronghold?.departed &&
+    ctx.memory.nether?.roundTrip && branch.shaft?.landings &&
+    branch.plan.layers.some(l => l.y === branch.plan.shaft.bottomY && branch.shaft.landings[l.id])
+  if (!previous.length && !(stronghold && branch.plan.shaft.bottomY <= IRON_BAND.low - 6)) return null
   if (!ctx.shared?.expeditionStarterOnly ||
       !previous.every(layer => finishedLayer(branch, layer) && branch.shaft?.landings?.[layer.id] && branch.lobbyReady?.[layer.id])) return null
   // A deep diamond shaft can already run through the unworked heights.
   // Only consider a dry landing on this ladder, with six blocks between
   // rooms and a verified route to iron. Never restart the finished floors.
   if (high < IRON_BAND.low) {
-    if (ctx.memory?.stage !== 'nether' || branch.intent || branch.shaft?.depth !== branch.plan.shaft.bottomY) return null
+    if ((!stronghold && ctx.memory?.stage !== 'nether') || branch.intent || branch.shaft?.depth !== branch.plan.shaft.bottomY) return null
     const heights = []
     const low = highLandingWorked(ctx, branch) ? IRON_LANDING_LOW : IRON_BAND.low
     for (let y = low; y <= IRON_LANDING_HIGH; y++) {

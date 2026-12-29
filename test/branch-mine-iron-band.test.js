@@ -59,6 +59,57 @@ test('the new iron level starts from the connected branch with reachable observe
   assert.equal(r.plan.evaluation.requiredPrefix.steps, order.findIndex(s => s.id === wanted.id) + 1)
 })
 
+test('a worked-out iron band yields to a shaft with room to survey it and the nearer high floor cannot pull it back', () => {
+  const { nearest, nearerSite } = require('../src/modes/mining/mine-revive')
+  const scope = upper48(plannerWorld()).scope
+  function site (x, full) {
+    let plan = createMineGeometry({ scope, anchor: { x, z: 0 }, direction: 'east',
+      surfaceY: 72, upperY: 48, lowerY: -55, width: 48, length: 48, progressive: true })
+    if (full) for (const y of [-49, -43, -37, -31, -25, -19, -13, -7, 12, 18]) {
+      plan = extendMineGeometry(plan, { lowerY: y, between: true, stacked: y > 0 })
+    }
+    const progress = Object.fromEntries(plan.layers.map(l => [l.id, createMineState(plan, { layer: l.id })]))
+    for (const [id, p] of Object.entries(progress)) {
+      p.cursor = id === 'upper' ? Math.min(p.stepCount - 1, 160) : p.stepCount
+      p.confirmedSteps = p.cursor
+    }
+    return { plan, progress, shaft: { depth: -55, landings: { lower: true } },
+      request: { resource: 'raw_iron', requester: 'stronghold', layer: 'upper', targetHeld: 14 } }
+  }
+  const old = site(0, true), other = site(160, false), home = old.plan.shaft.approach
+  const choose = () => nearerSite([other], scope, home, old.plan, 'raw_iron', old)
+  assert.equal(choose(), other)
+  assert.equal(nearest([old, other], scope, home, 'raw_iron')[0], other)
+  assert.equal(nearerSite([old], scope, home, other.plan, 'raw_iron', other), null)
+  old.segmentTask = { layer: 'upper' }
+  assert.equal(choose(), null)
+})
+
+test('a first iron order after the diamond shaft can use a received intermediate vein before starting an unbuilt high floor', async () => {
+  const f = plannerWorld()
+  const plan = extendMineGeometry(upper48(f), { lowerY: -55 })
+  const { ctx, branch } = mineCtx(f, plan)
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'stronghold'
+  ctx.memory.nether = { roundTrip: true }
+  ctx.memory.stronghold = {}
+  branch.request.requester = 'stronghold'
+  branch.shaft.depth = -55
+  branch.shaft.landings = { lower: true }
+  branch.progress.lower = createMineState(plan, { layer: 'lower' })
+  branch.progress.upper = createMineState(plan, { layer: 'upper' })
+  for (let y = -55; y < 48; y++) f.put({ ...plan.shaft.ladder, y }, 'ladder')
+  ores(f, plan, 16)
+  assert.equal(bandWanted(ctx, branch, IRON), true)
+  assert.equal(await addIronBand(ctx, branch, IRON), null)
+  const added = branch.plan.layers.at(-1)
+  assert.ok(Math.abs(added.y - 16) <= 1)
+  assert.equal(branch.plan.shaft.bottomY, -55)
+  assert.equal(branch.progress.upper.cursor, 0)
+  assert.equal(branch.progress[added.id].confirmedSteps, 0)
+  assert.equal(layerOf(branch, 'raw_iron'), added.id)
+})
+
 test('after finishing a short iron level the expedition can survey the remaining band before returning to Y48', async () => {
   const f = plannerWorld(), upper = upper48(f)
   const plan = extendMineGeometry(upper, { lowerY: 18, stacked: true })

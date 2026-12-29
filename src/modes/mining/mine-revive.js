@@ -18,7 +18,7 @@
 const state = require('./mine-state')
 const { STACKED } = require('./mine-extension')
 const { mineSteps, MAX_SHAFT_DEPTH } = require('./mine-geometry')
-const { supportsResource, DEEP_RESOURCES, MAX_LAYERS, shortIronRoute } = require('./mine-layers')
+const { supportsResource, DEEP_RESOURCES, MAX_LAYERS, shortIronRoute, IRON_BAND, IRON_LANDING_HIGH } = require('./mine-layers')
 const { DIAMOND_PREFERRED_Y } = require('./mine-plan')
 const { entryShut } = require('./mine-needs')
 
@@ -73,11 +73,25 @@ function revivable (site, world, resource = null, liveScope = null) {
   return canExtendFor(site, resource, liveScope)
 }
 
+function highFloorOnly (site, open) {
+  return site.plan.layers.length >= MAX_LAYERS && open.length > 0 &&
+    open.every(layer => layer.y > IRON_LANDING_HIGH && site.progress?.[layer.id]?.confirmedSteps >= 128)
+}
+
+function canSurveyIron (site) {
+  const { plan, shaft } = site
+  return plan.layers.length < MAX_LAYERS && shaft?.depth === plan.shaft.bottomY &&
+    shaft.depth <= IRON_BAND.low - 6 && plan.layers[0].y >= IRON_BAND.high + 6 &&
+    plan.layers.some(l => l.y === shaft.depth && shaft.landings?.[l.id]) &&
+    !plan.layers.some(l => l.y >= IRON_BAND.low && l.y <= IRON_BAND.high && supportsResource(l, 'raw_iron'))
+}
+
 function reviveRank (site, resource) {
   if (!resource) return 0
   const open = unfinishedLayers(site, resource)
   if (!open.length) return 3
   if (resource === 'raw_iron' && shortIronRoute(site)) return 0
+  if (resource === 'raw_iron' && highFloorOnly(site, open)) return 2
   if (resource === 'diamond' && site.diamondSurveyed) return 2
   if (resource === 'diamond' && open.some(layer => layer.y === DIAMOND_PREFERRED_Y)) return 0
   return 1
@@ -99,14 +113,18 @@ function nearerSite (sites, world, home, plan, resource = null, currentBranch = 
   const best = nearest(sites, world, home, resource, liveScope, now)[0]
   if (!best || !plan?.shaft?.approach) return null
   if (resource && currentBranch) {
-    const bestOpen = unfinishedLayers(best, resource).length > 0
-    const currentOpen = unfinishedLayers(currentBranch, resource).length > 0
+    const other = unfinishedLayers(best, resource), here = unfinishedLayers(currentBranch, resource)
+    const bestOpen = other.length > 0, currentOpen = here.length > 0
     if (bestOpen && !currentOpen) return best
     if (!bestOpen && currentOpen) return null
     if (resource === 'raw_iron' && bestOpen && currentOpen) {
       const target = shortIronRoute(best), active = shortIronRoute(currentBranch)
       if (active) return null
-      if (target && !currentBranch.intent && !currentBranch.pendingAction && !currentBranch.segmentTask && !currentBranch.vein) return best
+      if (currentBranch.intent || currentBranch.pendingAction || currentBranch.segmentTask || currentBranch.vein) return null
+      if (target) return best
+      if (highFloorOnly(best, other) && !highFloorOnly(currentBranch, here)) return null
+      if (currentBranch.request?.requester === 'stronghold' && currentBranch.request.targetHeld >= 6 &&
+          highFloorOnly(currentBranch, here) && canSurveyIron(best)) return best
     }
     // A nearby iron refit must not undo the switch to fresh diamond
     // workings or send a fresh order back to the old shallow floor.

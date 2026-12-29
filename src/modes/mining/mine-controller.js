@@ -309,8 +309,15 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   // A mine in hand far from the home (or lacking an unfinished layer for this resource) is put by when a better archived one can be taken up again (mine-revive.js).
   if(branch && (STACKED.includes(resource) || DEEP_RESOURCES.includes(resource))){
     const home=ctx.shared?.playerHouse?.origin,near=home?nearerSite(ctx.memory.early?.mine?.sites,state.mineWorldScope(raw(ctx)),home,branch.plan,resource,branch,scope(ctx)):null
+    if(near && resource==='raw_iron' && branch.request?.resource===resource &&
+        require('./mine-commissioning').refitMetals(ctx,branch.request) && !ctx.mineSupplyWork &&
+        !branch.retiring && !branch.intent && !branch.segmentTask && !branch.pendingAction && !branch.vein &&
+        targetHeld-count(ctx,resource)>=require('./mine-iron-band').BAND_NEED &&
+        inside(ctx,branch) && !require('./mine-night').night(ctx)){
+      return outcome(await leaveMine(ctx,branch),'鉄の調達に使える別の縦坑を調べるため、今の坑道を戻ります。')
+    }
     if(near && await parkMine(ctx,branch)){
-      ctx.log?.(`プレイヤーモード: 拠点に近い引退済みの採掘場を再利用するため、いまの採掘場（入口 ${Math.floor(branch.plan.shaft.approach.x)}, ${Math.floor(branch.plan.shaft.approach.z)}）は進み具合を残して休ませます`)
+      ctx.log?.(`プレイヤーモード: 別の採掘場を再利用するため、いまの採掘場（入口 ${Math.floor(branch.plan.shaft.approach.x)}, ${Math.floor(branch.plan.shaft.approach.z)}）は進み具合を残して休ませます`)
       branch=null
     }
   }
