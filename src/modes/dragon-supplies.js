@@ -883,10 +883,14 @@ function createDragonSupplies (ctx) {
       // surface supply. Finish the selected chest trip before considering
       // a climb to gather from a different source.
       const trip = ctx.shared.mineFetch
-      const approach = branch?.plan?.shaft?.approach, here = ctx.getFeet?.()
+      // Archived chests use a working copy. Match its saved plan, not
+      // the unrelated active mine, before preferring the ongoing trip.
+      const site = trip?.isBranch ? branch : trip?.mine?.plan?.id &&
+        ctx.memory?.early?.mine?.sites?.find(s => s.plan?.id === trip.mine.plan.id)
+      const approach = site?.plan?.shaft?.approach, here = ctx.getFeet?.()
       const atEntrance = here && approach && Math.hypot(here.x - approach.x, here.y - approach.y, here.z - approach.z) <= 8
-      const descending = canMineFetch && (inMineNow || atEntrance) && trip?.name === name && trip.isBranch &&
-        !trip.done && trip.mine?.plan?.id === branch?.plan?.id
+      const descending = canMineFetch && trip?.name === name && !trip.done && site &&
+        trip.mine?.plan?.id === site.plan?.id && (atEntrance || insideMine(ctx, trip.mine))
       if (COMMON_SURFACE.has(name) && (descending || inView(ctx, name).length === 0 || require('./gather-spent-place').knownSpent(ctx.shared, name, ctx.getFeet?.(), (ctx.now ?? Date.now)()))) {
         if (canMineFetch) {
           // Logs are brought up for the reserve in the one trip (wood-reserve.js `fetchTarget`).

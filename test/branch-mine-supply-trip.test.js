@@ -50,7 +50,7 @@ async function mineWithLobby (t, treeOffset) {
   return { w, z, treeX, fromEntrance }
 }
 
-for (const entrance of [false, true]) test(`stone seen ${entrance ? 'at the shaft entrance' : 'in a shaft'} does not turn an active stock retrieval around before the chest is read`, async t => {
+for (const [entrance, archived] of [[false, false], [true, false], [true, true]]) test(`stone seen ${archived ? 'at a parked shaft' : entrance ? 'at the shaft entrance' : 'in a shaft'} does not turn an active stock retrieval around before the chest is read`, async t => {
   const w = createMineWorld(t)
   for (let i = 0; i < 60 && !w.branch.lobbyReady?.lower; i++) await requestMine(w.ctx, { resource: 'diamond', targetHeld: 4 })
   assert.ok(w.branch.lobbyReady?.lower)
@@ -59,7 +59,11 @@ for (const entrance of [false, true]) test(`stone seen ${entrance ? 'at the shaf
   const pos = pair.positions[0], box = w.boxes.get(pair.id)
   box[0] = { known: true, slot: 0, name: 'minecraft:cobblestone', count: 60 }
   w.ctx.shared.playerChestMemory.seen = new Map([[[pos.x, pos.y, pos.z].join(), box]])
-  w.ctx.shared.mineFetch = { name: 'cobblestone', target: 60, mine: w.branch, isBranch: true, startedAt: Date.now() }
+  if (archived) {
+    w.ctx.memory.early.mine.sites = [Object.freeze(structuredClone(w.branch))]
+    delete w.ctx.memory.early.mine.branch
+  }
+  w.ctx.shared.mineFetch = { name: 'cobblestone', target: 60, mine: w.branch, isBranch: !archived, startedAt: Date.now() }
   const climbs = w.climbs.length
   const rung = { x: w.plan.shaft.ladder.x + 0.5, y: 68, z: w.plan.shaft.ladder.z + 0.5 }
   if (entrance) w.setFeet(w.plan.shaft.approach)

@@ -4,7 +4,7 @@
 // The mine is entered from the top landing when the approach's floor is gone (src/modes/mining/mine-route.js `entryStand`).
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { enterMine } = require('../src/modes/mining/mine-route')
+const { enterMine, leaveMine } = require('../src/modes/mining/mine-route')
 
 const b = (name, properties = {}, boundingBox = 'block') => ({ known: true, name: `minecraft:${name}`, properties, boundingBox, extra: [] })
 const air = b('air', {}, 'empty')
@@ -44,4 +44,14 @@ test('on the top landing with the approach floor gone, the mine is entered from 
   const out = await enterMine(s.ctx, s.branch)
   assert.equal(out.status, 'completed', JSON.stringify(out))
   assert.ok(s.walks.every(p => Math.floor(p.x) !== 15358), 'no walk to the approach over the hole')
+})
+
+test('an exit one step below the shaft top uses a supported landing when the approach has lost its floor', async () => {
+  const s = setup({ x: 15359.5, y: 76, z: 11501.5 })
+  const { ctx, branch, walks } = s
+  ctx.getBlock = (x, y, z) => x === 15359 && z === 11501 && y === 76 ? air : world(x, y, z)
+  const out = await leaveMine(ctx, branch)
+  assert.equal(out.serverConfirmed, true)
+  assert.equal(walks.length, 1)
+  assert.deepEqual(s.feet(), branch.plan.shaft.topLanding)
 })

@@ -321,9 +321,13 @@ function unavailable (ctx) {
   const overworld = ctx.runtime.raw().dimension === 'overworld'
   const house = ctx.shared.playerHouse, progress = ctx.memory?.early?.waterguard
   const origins = overworld ? [house?.origin, ...(house?.protectedOrigins ?? []), progress?.origin, progress?.previousHouse?.origin].filter(Boolean) : []
-  const shaft = overworld ? shaftBox(ctx.memory?.early?.mine?.branch?.plan?.shaft) : null
+  // A supply trip can still use an old shaft and its storage rooms.
+  // Build the exclusion list once, including any temporary fetch copy.
+  const mine = ctx.memory?.early?.mine
+  const shafts = overworld ? [mine?.branch, ...(mine?.sites ?? []), ctx.shared.mineFetch?.mine]
+    .map(site => shaftBox(site?.plan?.shaft)).filter(Boolean) : []
   return (block, position) => block.protected || !!block.protectionSource ||
-    origins.some(origin => protectedAt(origin, position) || inYard(origin, position, block)) || inBox(shaft, position)
+    origins.some(origin => protectedAt(origin, position) || inYard(origin, position, block)) || shafts.some(box => inBox(box, position))
 }
 
 // The branch mine's shaft, its ladder's wall and the rock one round them: not a source of stone. Live 2026-12-05

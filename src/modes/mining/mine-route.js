@@ -1019,7 +1019,7 @@ async function leaveMine(ctx,branch){
   const feetY=feet?Math.floor(feet.y+1e-7):null
   if(feet && !(Math.floor(feet.x)===plan.shaft.ladder.x && Math.floor(feet.z)===plan.shaft.ladder.z) && feet.y>=plan.shaft.topY-1.5 && feet.y<plan.shaft.topY-0.2 && plan.shaft.approach &&
     plan.shaft.columns.some(p=>p.x===Math.floor(feet.x) && p.z===Math.floor(feet.z)) && solid(at(ctx,{x:Math.floor(feet.x),y:feetY-1,z:Math.floor(feet.z)}))){
-    const out=await walkCell(ctx,branch,plan.shaft.approach,'mine_exit')
+    const out=await walkCell(ctx,branch,entryStand(ctx,plan),'mine_exit')
     return received(out)?{...results.completed('MINE_OUTSIDE'),serverConfirmed:true}:out
   }
   if(!insideMine(ctx,branch)){
@@ -1027,7 +1027,7 @@ async function leaveMine(ctx,branch){
       plan.shaft.columns.some(p=>p.x===Math.floor(feet.x) && p.z===Math.floor(feet.z))
     // A final ladder correction may report surface height while the body is
     // still in the opening. Verify the supported exit waypoint in that case.
-    return atShaftTop ? walkCell(ctx,branch,plan.shaft.approach,'mine_exit') : {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
+    return atShaftTop ? walkCell(ctx,branch,entryStand(ctx,plan),'mine_exit') : {...results.completed('MINE_OUTSIDE'),serverConfirmed:true}
   }
   const inLadderColumn=onShaft(plan,feet)
   const current=!inLadderColumn && plan.layers.find(p=>branch.shaft?.landings?.[p.id] && (Math.abs(feet.y-(p.y-0.5))<0.15 || Math.abs(feet.y-p.y)<0.15))
@@ -1048,7 +1048,7 @@ async function leaveMine(ctx,branch){
   // Out on the landing: the third cell over the way out, for the next climb (mine-top-headroom.js).
   const roomed=await clearTopHeadroom(ctx,branch,top)
   if(roomed)return roomed
-  return walkCell(ctx,branch,plan.shaft.approach,'mine_exit')
+  return walkCell(ctx,branch,entryStand(ctx,plan),'mine_exit')
 }
 
 module.exports={layerStands,walkLayer,reachLayer,leaveMine,leaveTopRung,enterMine,shaftHiddenBlock}
