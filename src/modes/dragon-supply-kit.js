@@ -41,12 +41,23 @@ function outpostPickGoal (ctx) {
   if (!feet || !shaft || (Math.floor(feet.x) === shaft.x && Math.floor(feet.z) === shaft.z)) return 0
   return require('./mining/mine-location').insideMine(ctx, branch) ? minePicks : 0
 }
-function orderForMine (ctx, kit) {
+function orderForMine (ctx, kit, main, worn) {
   if (kit !== end || !ctx.shared?.expeditionStarterOnly || ctx.memory?.stage !== 'stronghold' ||
       ctx.memory.stronghold?.departed) return kit
   // The outpost kit requires a second pick. Finish the worn equipment
   // first, then take those last three diamonds on the same descent.
-  return outpostPickGoal(ctx) ? miningWithSpare : miningKit
+  const ordered = outpostPickGoal(ctx) ? miningWithSpare : miningKit
+  if (!main || !worn || !ctx.memory.nether?.finished || ctx.memory.stronghold?.outpostChest ||
+      ctx.memory.recovery || ctx.memory.lootRecovery || ctx.shared.mineFetch && !ctx.shared.mineFetch.done ||
+      require('./keep-inventory').keepInventoryRule(ctx)) return ordered
+  // Iron mining can consume a departure stack in slabs and hazard
+  // repairs. Finish the iron trip first, including the empty bucket
+  // needed for the second water fill. Keep the final kit check intact.
+  const compact = new Map(compactReserveKit(main, worn))
+  const buckets = Math.max(0, compact.get('water_bucket') - count('water_bucket', main) - count('bucket', main))
+  const iron = (compact.get('iron_ingot') ?? 0) + buckets * ingredient.bucket.iron_ingot
+  if (count('iron_ingot', main) >= iron) return ordered
+  return ordered.flatMap(row => row[0] === 'cobblestone' ? [['iron_ingot', iron], row] : [row])
 }
 // The End while the server keeps the inventory over a death (keep-inventory.js): a death costs the walk from the outpost
 // bed and nothing else, so working iron or better is enough. The diamond kit asks for twenty-nine diamonds, and a kit

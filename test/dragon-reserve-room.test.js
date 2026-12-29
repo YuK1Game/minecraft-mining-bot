@@ -187,6 +187,23 @@ test('the compact departure kit cannot spend its outpost share on a stale top-up
   }
 })
 
+test('before a large stone refill, order the remaining outpost iron and the second bucket together', async () => {
+  for (const [bucket, ingots, first, goal] of [[0, 0, 'iron_ingot', 14], [1, 0, 'iron_ingot', 11], [0, 14, 'cobblestone', 128]]) {
+    const f = outpost({ cooked_beef: 20, arrow: 80, cobblestone: 20, bucket, iron_ingot: ingots })
+    f.ctx.memory.stronghold = {}
+    f.ctx.memory.nether = { finished: true }
+    f.ctx.runtime.armor = () => ({ known: true, worn: ['helmet','chestplate','leggings','boots'].map(p => ({ name: 'minecraft:diamond_' + p })) })
+    for (const name of ['iron_chestplate', 'iron_sword', 'shield', 'water_bucket']) {
+      f.items.find(item => item.name === 'minecraft:' + name).count = 0
+    }
+    const asked = []
+    f.ctx.judge = { need (name, have, target) { asked.push([name, target]); f.ctx.shared.inventoryUncertain = true } }
+    const result = await f.api.prepare('end')
+    assert.equal(result.done, false)
+    assert.deepEqual(asked, [[first, goal]])
+  }
+})
+
 test('the compact outpost order uses a spare at home before committing the iron order', async () => {
   const chest = Array.from({ length: 54 }, (_, i) => slot(i))
   chest[12] = slot(12, 'minecraft:iron_chestplate', 1)
