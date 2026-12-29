@@ -14,6 +14,7 @@ const temporaryRemoval = require('./waterguard-owned-removal')
 const { validateObsidianMine } = require('./obsidian-mining-safety')
 
 const AIR = new Set(['air', 'cave_air', 'void_air'])
+const { caveStone, unsafeSulfur, ordinaryStone } = require('../common/stronghold-rock')
 const STRONGHOLD = new Set(['minecraft:mob_spawner', 'minecraft:stonebrick', 'minecraft:stone_bricks', 'minecraft:cracked_stone_bricks', 'minecraft:mossy_stone_bricks'])
 // Ground plants break at a touch and stand wherever something is built or dug on the surface: a site's short grass
 // was refused 「このブロックは自動採掘の対象外です: short_grass」 and the Waterguard levelling stood on it (live
@@ -106,7 +107,7 @@ function targetList (targets) {
       if (position.expectedName !== 'minecraft:snow' || !Number.isSafeInteger(position.expectedRuntimeId)) throw Error('通路をふさぐ雪ブロックの受信が必要です。')
       Object.assign(target, { accessPreparation: 'travel_snow', expectedName: position.expectedName, expectedRuntimeId: position.expectedRuntimeId })
     } else if (position.accessPreparation === 'stronghold_access') {
-      if (!STRONGHOLD.has(position.expectedName) || !Number.isSafeInteger(position.expectedRuntimeId)) throw Error('受信した要塞の石レンガまたはスポナーが必要です。')
+      if (!(STRONGHOLD.has(position.expectedName) || caveStone(position.expectedName)) || !Number.isSafeInteger(position.expectedRuntimeId)) throw Error('受信した要塞通路の対象ブロックが必要です。')
       Object.assign(target, { accessPreparation: 'stronghold_access', expectedName: position.expectedName, expectedRuntimeId: position.expectedRuntimeId })
     } else if (position.accessPreparation === 'end_expedition') {
       if (!['minecraft:iron_bars', 'minecraft:end_stone', 'minecraft:obsidian'].includes(position.expectedName)) throw Error('エンドの鉄格子・エンドストーン・黒曜石だけを掘ります。')
@@ -416,6 +417,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
     if (target.accessPreparation === 'mine_floor' && !mineFloor) throw new Error(`採掘場の床の半ブロックだけを外します: ${name}`)
     if (mineFloor && pickTier(state) < 1) throw new Error(`適切なツルハシの装備を確認できません: ${name}`)
     const stronghold = target.accessPreparation === 'stronghold_access'
+    if (stronghold && caveStone(target.expectedName) && (!target.travelStep || !ordinaryStone(block))) throw Error('要塞の階段を掘るための天然の岩を再確認します。')
     if (stronghold && (state.dimension !== 'overworld' || block.name !== target.expectedName || block.runtimeId !== target.expectedRuntimeId || pickTier(state) < 1 || block.protected || block.protectionSource || isProtected(target, state, block))) throw Error('要塞の対象・ツルハシを再確認しています。')
     const endTarget = target.accessPreparation === 'end_expedition'
     if (endTarget && (state.dimension !== 'end' || block.name !== target.expectedName || pickTier(state) < (block.name === 'minecraft:obsidian' ? 4 : 1) || block.protected || block.protectionSource || isProtected(target, state, block))) throw Error('エンドの対象と手に持ったツルハシを確認します。')
@@ -468,6 +470,7 @@ function createMining ({ getState, world, getInput, verifyOwnedBed = null, verif
       // Quarry: falling neighbours are ordered by the planner (top-down); fluids
       // and unknown cells still stop the dig.
       // Levelling goes from the top down in the open, as the quarry does: sand or gravel beside the cut only settles.
+      if (stronghold && unsafeSulfur(neighbour.name)) throw Error('要塞の通路に硫黄の突起または活性のある硫黄が隣接しています。')
       const hazards = quarry || levelling ? QUARRY_HAZARDS : HAZARDS
       // A tree's log beside water (a trunk on a bank, mangrove roots, waterlogged leaves): the water only flows into the
       // cut cell, as it does beside any bank. Three trees by the house were refused 「対象の隣に液体・落下ブロック」 over and

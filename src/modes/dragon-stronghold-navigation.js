@@ -1,6 +1,7 @@
 'use strict'
 
 const { walkableCells } = require('./player-drops')
+const { caveStone } = require('../common/stronghold-rock')
 const { standable } = require('./house/house-steps')
 const dir = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
@@ -12,7 +13,7 @@ const floor = b => b?.known === true && b.boundingBox === 'block' && !b.extra?.l
 const diggable = b => floor(b) && /^minecraft:(?:grass(?:_block)?|dirt|stone|deepslate|diorite|andesite|granite|tuff|stonebrick|(?:cracked_|mossy_)?stone_bricks)$/.test(b.name)
 const masonry = b => b?.known === true && /:(?:(?:cracked_|mossy_)?stone_bricks?|stonebrick|end_portal_frame)$/.test(b.name)
 function miningTarget (p, b) {
-  if (!masonry(b) && b?.name !== 'minecraft:mob_spawner') return p
+  if (!masonry(b) && !caveStone(b?.name) && b?.name !== 'minecraft:mob_spawner') return p
   return { ...p, accessPreparation: 'stronghold_access', expectedName: b.name, expectedRuntimeId: b.runtimeId }
 }
 const FRAME = 'minecraft:end_portal_frame'

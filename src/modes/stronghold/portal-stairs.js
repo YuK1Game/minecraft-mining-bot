@@ -4,6 +4,7 @@
 // every four levels, leaving one full tread and three cells of headroom.
 const { air, center, distance, flat, frames, read, miningTarget } = require('../dragon-stronghold-navigation')
 const { observedScope } = require('../../movement/server-position-verifier')
+const { ordinaryStone, unsafeSulfur } = require('../../common/stronghold-rock')
 const { terrainHazard } = require('../../common/terrain-hazards')
 const { receipt } = require('./stand-receipt')
 const { createStoragePorts } = require('../player-storage-ports')
@@ -11,16 +12,16 @@ const OFFSETS = [[0, 0], [1, 0], [1, 1], [0, 1]]
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const ROCK = /^minecraft:(?:stone|andesite|diorite|granite|tuff|deepslate|cobblestone|cobbled_deepslate)$/
 const SOIL = /^minecraft:(?:dirt|grass_block|mycelium|podzol|coarse_dirt|rooted_dirt)$/
-const HARD = /^minecraft:(?:packed_ice|calcite|coal_ore|deepslate_coal_ore)$/
+const HARD = /^minecraft:(?:packed_ice|calcite|(?:deepslate_)?(?:coal|iron|copper|lapis|gold)_ore)$/
 const BRICK = /^minecraft:(?:stonebrick|stone_bricks|cracked_stone_bricks|mossy_stone_bricks)$/
 const allowed = b => b?.known === true && !b.protected && !b.protectionSource && !b.extra?.length &&
-  !terrainHazard(b, { dripstone: true, cobweb: true }) && !/water|gravel|sand$|concrete_powder|anvil/.test(b.name)
+  !unsafeSulfur(b.name) && !terrainHazard(b, { dripstone: true, cobweb: true }) && !/water|gravel|sand$|concrete_powder|anvil/.test(b.name)
 // A zero-height snow layer can support a start only via the full block
 // underneath. Layers in the next column are mined before their support.
 const { clearableLayer: layer } = require('../../movement/snow-stance')
 const solidSnow = b => b?.name === 'minecraft:snow' && Number.isSafeInteger(b.runtimeId)
 const cuttable = b => layer(b) || allowed(b) && b.boundingBox === 'block' && b.natural !== false &&
-  (SOIL.test(b.name) || ROCK.test(b.name) || HARD.test(b.name) || solidSnow(b))
+  (SOIL.test(b.name) || ROCK.test(b.name) || HARD.test(b.name) || solidSnow(b) || ordinaryStone(b))
 const floor = b => allowed(b) && b.boundingBox === 'block' && (cuttable(b) || BRICK.test(b.name))
 const key = p => [p.x, p.y, p.z].join(',')
 const opened = (get, p) => [0, 1, 2].every(h => {
@@ -103,7 +104,8 @@ async function surveyStair (ctx, portal) {
     if (!examined.has(id)) examined.set(id, inspect(get, p))
     return examined.get(id)
   }
-  let best = null, score = Infinity, slice = performance.now()
+  const candidates = []
+  let slice = performance.now()
   const bottom = portal.y + 5
   for (let dx = -8; dx <= 3; dx++) for (let dz = -4; dz <= 3; dz++) {
     const x = portal.x + dx, z = portal.z + dz
@@ -120,7 +122,7 @@ async function surveyStair (ctx, portal) {
           !BRICK.test(under(get, base)?.name)) continue
       for (let top = Math.floor(feet.y) + 5; top >= Math.floor(feet.y) - 6 && top > bottom + 4; top--) {
         const start = stairPoint(plan, top)
-        if (!opened(get, start) || !floor(under(get, start)) || distance(center(start), feet) > 16) continue
+        if (!opened(get, start) || !floor(under(get, start)) || distance(center(start), feet) > 32) continue
         let cost = distance(center(start), feet) / 4, cuts = 0, valid = true
         for (let y = top - 1; y >= bottom; y--) {
           const at = stairPoint(plan, y), step = checked(at)
@@ -129,12 +131,34 @@ async function surveyStair (ctx, portal) {
           if (y < top - 5) cost += step.exposure
         }
         cost += cuts / 10
-        if (valid && cost < score) { best = { ...plan, top, cuts }; score = cost }
+        if (valid) candidates.push({ plan: { ...plan, top, cuts }, cost })
         break
       }
     }
   }
-  return !ctx.cancelled() && observedScope(ctx.runtime.mineState()) === scope && ring(ctx.getBlock, portal) ? best : null
+  candidates.sort((a, b) => a.cost - b.cost)
+  // Choose the bottom turn before mining the first step. A spiral over
+  // the hollow middle of the room can leave no supporting brick below
+  // the next tread. Re-evaluate the actual route on reaching the roof.
+  let landing = false
+  for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) {
+    const p = { x: portal.x + dx, z: portal.z + dz, y: portal.y - 2 }
+    if (BRICK.test(under(get, p)?.name) && opened(get, p)) landing = true
+  }
+  const checkedTurns = new Set()
+  const live = () => !ctx.cancelled() && observedScope(ctx.runtime.mineState()) === scope && ring(ctx.getBlock, portal)
+  for (const { plan } of candidates) {
+    if (performance.now() - slice > 6) {
+      await new Promise(resolve => setImmediate(resolve))
+      if (!live()) return null
+      slice = performance.now()
+    }
+    const id = [plan.x, plan.z, key(stairPoint(plan, bottom))].join(',')
+    if (checkedTurns.has(id)) continue
+    checkedTurns.add(id)
+    if (!landing || sideRoute(get, plan, portal)) return live() ? plan : null
+  }
+  return null
 }
 
 const notes = new WeakMap()
@@ -220,7 +244,11 @@ async function excavate (ctx, s) {
   const aligned = () => getFeet() && flat(getFeet(), center(at)) <= 0.33 && Math.abs(getFeet().y - y) <= 0.04
   if (!aligned() || !opened(getBlock, at) || !floor(under(getBlock, at))) {
     const known = point(Math.max(y, plan.level ?? plan.top))
-    if (!opened(getBlock, known) || !floor(under(getBlock, known))) return report(ctx, '予定した段の床と空間を再確認しています。')
+    const snow = layer(read(getBlock, known)) && [1, 2].every(dy => air(getBlock(known.x, known.y + dy, known.z)))
+    if (!floor(under(getBlock, known)) || !opened(getBlock, known) && !snow) return report(ctx, '予定した段の床と空間を再確認しています。')
+    if (plan.level == null && hands.block && hands.feet && hands.bridge && (snow || distance(feet, center(known)) > 2)) {
+      return report(ctx, await require('./stair-approach').approach(ctx, known, scope))
+    }
     if (distance(feet, center(known)) > 13 && hands.approach) await hands.approach(center(known), 6)
     if (current()) await hands.walk(center(known))
     return '受信した階段の足元へ移動しています。'

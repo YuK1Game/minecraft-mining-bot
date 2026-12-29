@@ -90,6 +90,112 @@ test('the roof route enters a hollow room on actual brick treads without mining 
   }
 })
 
+test('stairs use present archer sight through solid terrain and yield to combat, not a stale destination radius', async () => {
+  const { approach } = require('../src/modes/stronghold/stair-approach')
+  for (const issue of ['solid', 'unknown', 'open', 'combat']) {
+    const f = scene(), { ctx } = f
+    const target = { x: 4, y: 65, z: 1 }
+    ctx.hands.block = ctx.getBlock
+    ctx.hands.feet = ctx.getFeet
+    ctx.hands.fill = () => 0
+    ctx.operations.food = { snapshot: () => ({ hunger: 20 }) }
+    ctx.runtime.hostiles = () => [{ entityType: 'minecraft:stray', positionKnown: true, position: { x: 11, y: 65, z: 1.5 } }]
+    ctx.runtime.combatOwns = () => issue === 'combat'
+    if (issue !== 'open') {
+      for (let h = 65; h <= 67; h++) f.edits.set([7, h, 1].join(','), issue === 'unknown' ? { known: false } : block('stone'))
+    }
+    await approach(ctx, target, observedScope(f.state))
+    assert.equal(ctx.getFeet().x, issue === 'solid' ? 4.5 : 2.5, issue)
+  }
+})
+
+test('the selected stairhead can be approached across a gap with fresh snow, only on received support', async () => {
+  for (const issue of ['ok', 'missing', 'enemy', 'changed']) {
+    const f = scene(), { ctx, s, edits } = f
+    const plan = s.stair = { x: 2, z: 1, top: 65, bottom: s.portal.y + 5, phase: 3, turn: 1, portal: key(s.portal) }
+    const head = stairPoint(plan, plan.top)
+    let feet = { x: -1.5, y: 65, z: 1.5 }
+    const placed = [], walked = []
+    for (let z = -12; z < 14; z++) for (let x = -1; x <= 1; x++) {
+      for (let y = 55; y <= 64; y++) edits.set([x, y, z].join(','), block('air'))
+    }
+    edits.set(key(head), snowLayer(2))
+    ctx.getFeet = () => feet
+    ctx.operations.food = { snapshot: () => ({ hunger: 20 }) }
+    ctx.runtime.hostiles = () => issue === 'enemy' ? [{ positionKnown: true, position: { ...feet } }] : []
+    Object.assign(ctx.hands, {
+      block: ctx.getBlock, feet: ctx.getFeet, fill: () => 40,
+      bridge: async at => {
+        placed.push(at)
+        if (issue !== 'missing') edits.set(key(at), block('dirt'))
+        if (issue === 'changed') f.state.lifecycle.deathId++
+        return true
+      },
+      walk: async at => {
+        const x = Math.floor(at.x), z = Math.floor(at.z)
+        assert.equal(f.state.lifecycle.deathId, 0, 'a placement in a different life cannot authorize any walk')
+        if (issue === 'missing' || issue === 'changed') assert.ok(x < -1, 'never step onto an unconfirmed bridge')
+        if (Math.abs(at.x - feet.x) > 1.2 && feet.x < 1.5) return false
+        if (ctx.getBlock(x, at.y - 1, z).boundingBox !== 'block' || ctx.getBlock(x, at.y, z).name !== 'minecraft:air') return false
+        feet = { ...at }
+        walked.push(feet)
+        return true
+      }
+    })
+    await excavate(ctx, s)
+    if (issue === 'ok') {
+      assert.equal(placed.length, 3)
+      assert.deepEqual(feet, { x: head.x + 0.5, y: head.y, z: head.z + 0.5 })
+      assert.ok(f.digs.some(d => d.old === 'minecraft:snow_layer'))
+    } else {
+      if (issue === 'missing' || issue === 'changed') {
+        assert.ok(placed.length > 0)
+        if (issue === 'changed') assert.equal(placed.length, 1)
+        assert.ok(walked.every(at => at.x < -1), 'all alternate approaches stayed on the original bank')
+      } else assert.equal(walked.length, 0, issue)
+      if (issue === 'enemy') assert.equal(placed.length, 0)
+    }
+    assert.equal(plan.level, undefined, 'entering the top still needs a separate location receipt')
+  }
+})
+
+test('the staircase crosses received sulfur, cinnabar and mineable ore and checks for a way through the room wall', async () => {
+  const f = scene(), { edits, ctx, s } = f
+  const p = s.portal
+  for (let dx = -10; dx <= 10; dx++) for (let dz = -9; dz <= 9; dz++) {
+    const x = p.x + dx, z = p.z + dz, edge = Math.max(Math.abs(dx), Math.abs(dz))
+    for (const [y, name] of [[54, 'sulfur'], [53, 'cinnabar'], [52, 'iron_ore'], [51, 'copper_ore']]) {
+      edits.set(key({ x, y, z }), block(name))
+    }
+    if (edge > 5) continue
+    for (let y = p.y - 3; y <= p.y + 4; y++) {
+      const id = key({ x, y, z })
+      if (!edits.has(id)) edits.set(id, block(edge === 5 || y === p.y - 3 || y >= p.y + 3 ? 'stone_bricks' : 'air'))
+    }
+  }
+  const far = await surveyStair({ ...ctx, getFeet: () => ({ x: p.x + 25, y: 65, z: p.z }) }, p)
+  assert.ok(far)
+  const { sideRoute } = require('../src/modes/stronghold/portal-stairs')
+  assert.equal(sideRoute(ctx.getBlock, far, p)?.length, 8, 'choose an approach with a viable room landing')
+  for (let i = 0; i < 180 && !s.stair?.entered; i++) await f.step()
+  assert.ok(s.stair?.entered)
+  for (const name of ['minecraft:sulfur', 'minecraft:cinnabar']) {
+    const cuts = f.digs.filter(d => d.old === name)
+    assert.ok(cuts.length > 0)
+    assert.ok(cuts.every(d => d.travelStep && d.accessPreparation === 'stronghold_access' && d.expectedName === name))
+  }
+  assert.ok(f.digs.some(d => d.old === 'minecraft:iron_ore'))
+  assert.ok(f.digs.some(d => d.old === 'minecraft:copper_ore'))
+})
+
+test('potent sulfur, spikes or a changed cave layer bar the cut even after a staircase is selected', async () => {
+  for (const name of ['potent_sulfur', 'sulfur_spike', 'sulfur_spikes', 'infested_stone_bricks']) {
+    const f = scene()
+    for (let x = -5; x <= 12; x++) for (let z = -6; z <= 10; z++) f.edits.set([x, 54, z].join(','), block(name))
+    assert.equal(await surveyStair(f.ctx, f.s.portal), null, name)
+  }
+})
+
 test('a changed wall or a missing server landing proof prevents starting a room step', async () => {
   for (const type of ['lava', 'infested_stone_bricks', 'unknown', 'position']) {
     const f = await room()

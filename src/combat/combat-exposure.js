@@ -138,6 +138,6 @@ function createCombatExposure ({ world, entities, scopeOf, solidCover = false, r
     return result
   }
   function heed (ports = {}) { if (typeof ports.recentDamageAt === 'function') recentDamageAt = ports.recentDamageAt; if (typeof ports.provokedBy === 'function') provokedBy = ports.provokedBy }
-  return { heed, evaluate: require('../common/work-spans').wrap('exposure.evaluate', evaluate), sight: sightEvidence, withDecision, snapshot: () => combatSearchBudget.snapshot() }
+  return { heed, evaluate: require('../common/work-spans').wrap('exposure.evaluate', evaluate), sight: sightEvidence, bodySight, withDecision, snapshot: () => combatSearchBudget.snapshot() }
 }
 module.exports = { createCombatExposure }

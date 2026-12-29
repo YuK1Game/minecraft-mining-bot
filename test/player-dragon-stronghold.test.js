@@ -188,3 +188,28 @@ test('the real interaction controller emits only click_block on the exact empty 
   assert.equal(sent[0].block_runtime_id, 24)
   assert.equal(result.serverConfirmed, false)
 })
+
+test('ordinary sulfur and cinnabar are allowed solely for exact, guarded stronghold steps', () => {
+  const { get, set } = world(), p = { x: 1, y: 65, z: 0 }
+  set({ x: 0, y: 64, z: 0 }, block('stone', 5))
+  const state = { phase: 'spawned', dimension: 'overworld', gameMode: 'survival', position: { x: 0.5, y: 66.62, z: 0.5 },
+    health: 20, inventory: { known: true, items: [] }, selectedSlot: 0, heldItem: { name: 'minecraft:diamond_pickaxe' } }
+  const mining = createMining({ world: { getBlock: get }, getState: () => state, getInput: () => ({}) })
+  for (const name of ['cinnabar', 'sulfur']) {
+    const b = block(name, 13)
+    set(p, b)
+    const exact = { ...miningTarget(p, b), travelStep: true }
+    assert.equal(mining.preview([p]).ready, false)
+    assert.equal(mining.preview([exact]).ready, true, name)
+    assert.equal(mining.preview([{ ...exact, travelStep: false }]).ready, false)
+    assert.equal(mining.preview([{ ...exact, expectedRuntimeId: 14 }]).ready, false)
+    for (const change of [{ natural: false }, { protected: true }, { extra: [block('water', 19)] }, { known: false }]) {
+      set(p, { ...b, ...change })
+      assert.equal(mining.preview([exact]).ready, false)
+    }
+    set(p, b)
+    set({ ...p, y: 66 }, block('sulfur_spike', 15))
+    assert.equal(mining.preview([exact]).ready, false)
+    set({ ...p, y: 66 }, AIR)
+  }
+})

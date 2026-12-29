@@ -102,7 +102,7 @@ function crossing (ctx, goal) {
   return best
 }
 
-function refusal (ctx, scope) {
+function refusal (ctx, scope, covered = null) {
   if (ctx.cancelled() || ctx.shared.dragonSurfaceTrip !== true) return '移動の担当が変わりました'
   if (ctx.shared.inventoryUncertain) return '持ち物を再確認します'
   if (ctx.runtime.combatOwns?.() || ctx.operations.quarry.travelStatus().busy) return '戦闘または移動が継続中です'
@@ -110,7 +110,7 @@ function refusal (ctx, scope) {
   if (raw?.phase !== 'spawned' || raw.dimension !== 'overworld' || raw.dead || raw.spawnPending ||
       !scope || observedScope(ctx.runtime.mineState()) !== scope || !feet) return '現在の位置と接続を確認できません'
   if (!(raw.health >= 14 && ctx.operations.food?.snapshot?.()?.hunger >= 14)) return '体力か満腹度が不足しています'
-  if (!Array.isArray(enemies) || !enemies.every(e => e.alive === false || e.positionKnown !== false && e.position && distance(feet, e.position) > 12)) return '近くの敵を警戒しています'
+  if (!Array.isArray(enemies) || !enemies.every(e => e.alive === false || e.positionKnown !== false && e.position && (distance(feet, e.position) > 12 || covered?.(feet, e) === true))) return '近くの敵を警戒しています'
   return null
 }
 
@@ -175,4 +175,4 @@ async function crossWater (ctx, goal, scope) {
   return false
 }
 
-module.exports = { crossing, crossWater }
+module.exports = { crossing, crossWater, refusal }
