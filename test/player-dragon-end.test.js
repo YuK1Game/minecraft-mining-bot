@@ -92,9 +92,75 @@ test('a stranded survivor with a sword and no food or fishing tools can use a co
   assert.equal(calls[0].weapon, 'melee')
   assert.equal(calls[0].options.stranded, true)
   assert.equal(record.victory, undefined)
+  f.ctx.operations.food.snapshot = () => ({ hunger: null })
+  await runDragonEndStep(f.ctx, record)
+  assert.equal(calls.length, 1)
+  f.ctx.operations.food.snapshot = () => ({ hunger: 15 })
   f.ctx.runtime.inventory = () => ({ known: false, items: [] })
   await runDragonEndStep(f.ctx, record)
   assert.equal(calls.length, 1)
+})
+
+function healingIsland () {
+  const f = fixture(), moves = []
+  const feet = { x: 30.5, y: 62, z: 0.5 }
+  f.raw.position = { ...feet, y: 63.62 }
+  f.raw.health = 10
+  f.ctx.getFeet = () => feet
+  f.ctx.operations = { food: { snapshot: () => ({ hunger: 19 }), preview: () => ({ ready: false }) } }
+  f.ctx.hands.walk = (p, opts) => { moves.push({ p, opts }); return true }
+  const floor = (x, y, z) => block(y < 62 ? 'end_stone' : 'air')
+  f.ctx.getBlock = floor
+  const dragon = { ...mob('ender_dragon'), position: { x: 12, y: 83, z: 20 } }
+  f.setActors([dragon])
+  return { ...f, moves, feet, floor, dragon }
+}
+
+test('an exposed survivor walks across the flight line while healing, away from the breath and tower shaft', async () => {
+  const f = healingIsland(), record = {}
+  f.ctx.getBlock = (x, y, z) => (x === 30 && y === 64 && z === 0 || x === 31 && y === 63 && z === 0)
+    ? block('obsidian') : f.floor(x, y, z)
+  const cloud = { ...mob('area_effect_cloud'), position: { x: 30.5, y: 62, z: 8 } }
+  f.setActors([f.dragon, cloud])
+  const step = await runDragonEndStep(f.ctx, record)
+  assert.equal(step.phase, 'working')
+  assert.equal(f.moves.length, 1)
+  assert.ok(f.moves[0].p.z < -2)
+  assert.ok(Math.hypot(f.moves[0].p.x - 0.5, f.moves[0].p.z - 0.5) > 20)
+  assert.equal(f.moves[0].opts?.sprint, false)
+  assert.equal(f.strikes(), 0)
+  assert.equal(record.healing, true)
+})
+
+test('a reachable End stone roof remains usable while an isolated or unreceived roof cannot pin the survivor', async () => {
+  const { findShelter } = require('../src/modes/dragon-end-terrain')
+  const f = healingIsland()
+  for (const material of ['end_stone', 'obsidian', 'unknown', 'gap']) {
+    f.ctx.getBlock = (x, y, z) => {
+      if (material === 'gap' && x === 31) return { known: false }
+      if (x === 33 && y === 64 && z === 0) return material === 'unknown' ? { known: false } : block(material === 'gap' ? 'end_stone' : material)
+      if (x === 34 && y === 63 && z === 0) return block('end_stone')
+      return f.floor(x, y, z)
+    }
+    const safe = findShelter(f.ctx.getBlock, f.feet, () => false)
+    assert.deepEqual(safe, material === 'end_stone' ? { x: 33.5, y: 62, z: 0.5 } : null, material)
+  }
+})
+
+test('healing never starts a loop over unknown ground, during a tower climb or on unknown hunger', async () => {
+  for (const reason of ['ground', 'climb', 'hunger', 'cancelled', 'no dragon', 'roof']) {
+    const f = healingIsland(), record = {}
+    if (reason === 'ground') f.ctx.getBlock = () => ({ known: false })
+    if (reason === 'climb') record.climb = { life: 0 }
+    if (reason === 'hunger') f.ctx.operations.food.snapshot = () => ({ hunger: null })
+    if (reason === 'cancelled') f.ctx.cancelled = () => true
+    if (reason === 'no dragon') f.setActors([])
+    if (reason === 'roof') f.ctx.getBlock = (x, y, z) => (x === 30 && y === 64 && z === 0 || x === 31 && y === 63 && z === 0)
+      ? block('end_stone') : f.floor(x, y, z)
+    await runDragonEndStep(f.ctx, record)
+    assert.equal(f.moves.length, 0, reason)
+    assert.equal(f.strikes(), 0, reason)
+  }
 })
 
 test('a healthy fighter flanks a perched dragon and never counts a blocked approach as a hit', async () => {

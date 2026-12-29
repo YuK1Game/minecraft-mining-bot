@@ -5,6 +5,7 @@ const { distance, nextGround } = require('./dragon-end-terrain')
 
 const valid = p => p && [p.x, p.y, p.z].every(Number.isFinite)
 const recent = (site, now, limit = 300000) => valid(site?.position) && Number.isFinite(site.at) && now >= site.at && now - site.at <= limit
+const recentGear = (site, now) => valid(site?.gear) && Number.isFinite(site.seenAt) && now >= site.seenAt && now - site.seenAt < 180000
 const inArena = p => valid(p) && Math.hypot(p.x, p.z) <= 125 && p.y >= 35 && p.y <= 118
 const valuable = /^minecraft:(?:diamond_(?:helmet|chestplate|leggings|boots|pickaxe|sword)|iron_(?:helmet|chestplate|leggings|boots|sword)|bow|arrow|shield|water_bucket|bread|cooked_\w+)$/
 
@@ -16,8 +17,9 @@ function rememberLoss (record, loss) {
       !inArena(loss.position) || !recent(loss, Date.now(), 240000)) return
   const old = record.end.reclaim
   if (old?.at === loss.at) return
-  const previous = [old, ...(old?.previous ?? [])].filter(s => recent(s, Date.now())).slice(0, 2)
-    .map(({ position, gear, at }) => ({ position, gear, at }))
+  const now = Date.now()
+  const previous = [old, ...(old?.previous ?? [])].filter(s => recent(s, now) || recentGear(s, now)).slice(0, 2)
+    .map(({ position, gear, at, seenAt }) => ({ position, gear, at, seenAt }))
   record.end.reclaim = { position: { ...loss.position }, at: loss.at, previous }
 }
 
@@ -25,7 +27,8 @@ function rememberLoss (record, loss) {
 // an actual outpost shortage and an empty server inventory.
 function arrivalLoss (ctx, record, raw) {
   const s = record.stronghold, r = record.recovery, saved = record.end?.reclaim
-  const retry = recent(saved, Date.now()) || (valid(saved?.gear) && Date.now() - saved.seenAt < 180000)
+  const now = Date.now()
+  const retry = recent(saved, now) || recentGear(saved, now)
   if (record.stage !== 'end' || !record.end || r?.fromStage !== 'end' || r.dimension !== 'end' ||
       !r.gather || !r.observedEmpty || !r.deathInventory?.known || !(r.deathInventory.valuedCount > 0 || retry) ||
       !inArena(r.position) || !recent(r, Date.now(), 240000) || raw.dimension !== 'overworld' || !(raw.health >= 18) ||
@@ -60,7 +63,7 @@ function targets (record, actors, feet, tunnel) {
     !players.some(e => !valid(e.position) || distance(e.position, a.position) < 12))
   const now = Date.now()
   const sites = [saved, ...(saved.previous ?? [])].filter(site => recent(site, now) ||
-    (valid(site.gear) && (now - site.seenAt < 180000 || drops.some(a => distance(a.position, site.gear) < 10))))
+    recentGear(site, now) || (valid(site.gear) && drops.some(a => distance(a.position, site.gear) < 10)))
   if (!sites.length) { delete record.reclaim; return [] }
   // A position correction can lag behind the last walk. A nearby cluster
   // of actual equipment narrows the search; disappearance alone proves nothing.
@@ -87,7 +90,7 @@ async function closeIn (ctx, goal, danger) {
   const { buildWalk } = require('./player-build-walk')
   const { cell, center, air, ground } = require('./dragon-end-terrain')
   const stop = () => ctx.cancelled?.() || ctx.runtime.combatOwns?.() || ctx.shared?.inventoryUncertain ||
-    ctx.runtime.raw().dimension !== 'end' || danger(ctx.getFeet())
+    ctx.runtime.raw().dimension !== 'end' || !valid(ctx.getFeet()) || danger(ctx.getFeet())
   const done = q => Math.abs(q.x + 0.5 - goal.x) < 1.2 && Math.abs(q.z + 0.5 - goal.z) < 1.2 &&
     goal.y - q.y < 2.3 && goal.y >= q.y - 0.5
   if (stop() || done(cell(at))) return false
@@ -101,8 +104,9 @@ async function closeIn (ctx, goal, danger) {
     if (!route.ok || !route.steps.every(s => s.kind === 'walk' && s.dig.every(dirt))) return { ok: false, code: 'LOOT_NO_WALK' }
     return route
   }
-  const ports = { ...ctx.hands, fill: () => 0, canDig: () => false, canMine: q => dirt(q) && ctx.hands.canMine(q),
-    mine: q => !stop() && dirt(q) && ctx.hands.mine(q) }
+  const { feet, block, walk } = ctx.hands
+  const ports = { feet, block, walk, canMine: q => dirt(q) && ctx.hands.canMine(q),
+    mine: async q => !stop() && dirt(q) && await ctx.hands.mine(q) && air(ctx.getBlock(q.x, q.y, q.z)) }
   const result = await buildWalk({ ports, target: cell(goal), done, rounds: 2, aborted: stop, plan,
     limits: { allowShaft: false, pad: 5, rise: 4, maxNodes: 3500, canStep: (_from, to) => to.y >= Math.floor(at.y) - 1 && !danger(center(to)) } })
   return result.ok || result.moved > 0 || result.mined > 0
@@ -131,7 +135,7 @@ async function retrieve (ctx, record, actors, danger, dragon) {
     return true
   })
   const target = goals.find(a => !danger(a.position))?.position
-  if (target && await closeIn(ctx, target, danger)) return { phase: 'working', reason: '塔内の落とし物への通路を確認し、回収を試みます。' }
+  if (target && await closeIn(ctx, target, danger)) return { phase: 'working', reason: '落とした装備までの足場を確認し、回収を試みます。' }
   const blocked = !target && !rushing && goals[0]?.position
   const scout = record.reclaim && !target && !blocked && !rushing &&
     bag?.known && !bag.uncertain && !ctx.shared?.inventoryUncertain &&

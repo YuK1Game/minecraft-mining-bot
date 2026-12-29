@@ -3,7 +3,7 @@
 const { observeSpikes } = require('./dragon-end-spikes')
 const { interiorStairs } = require('./dragon-end-stairs')
 const { crystal } = require('../combat/expedition-target')
-const { nextGround, escapeGround, fountain, cell, center, distance, air, ground, SIDES, bridge, findShelter } = require('./dragon-end-terrain')
+const { nextGround, escapeGround, fountain, cell, center, distance, air, ground, SIDES, bridge, findShelter, healingSteps } = require('./dragon-end-terrain')
 
 const working = reason => ({ phase: 'working', reason })
 const waiting = reason => ({ phase: 'waiting', reason })
@@ -302,16 +302,15 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
   if (pickup) return pickup
   const recovering = state.health <= 12 || record.healing && state.health < 18
   const pack = recovering && runtime.inventory?.()
-  const stranded = recovering && dragon && ledger.complete && record.closed && !record.victory &&
-    pack?.known === true && !pack.uncertain && !ctx.shared?.inventoryUncertain &&
-    ctx.operations.food.snapshot?.()?.hunger < 18 && ctx.operations.food.preview()?.code === 'FOOD_NOT_IN_INVENTORY' &&
-    pack.items.some(i => /_sword$/.test(i.name) && i.count > 0) &&
+  const hunger = recovering ? ctx.operations.food.snapshot?.()?.hunger : undefined
+  const meal = recovering && ctx.operations.food.preview()
+  const cannotHeal = Number.isFinite(hunger) && hunger < 18 && meal?.code === 'FOOD_NOT_IN_INVENTORY' &&
+    pack?.known === true && !pack.uncertain && !ctx.shared?.inventoryUncertain
+  const stranded = cannotHeal && dragon && ledger.complete && record.closed && !record.victory &&
+    pack.items?.some(i => /^minecraft:\w+_sword$/.test(i.name) && i.count > 0 && i.known !== false) &&
     (!pack.items.some(i => i.name === 'minecraft:fishing_rod' && i.count > 0) ||
       !record.fishingWater && !pack.items.some(i => i.name === 'minecraft:water_bucket' && i.count > 0))
   if (recovering && !stranded) {
-    const hunger = ctx.operations.food.snapshot?.()?.hunger, meal = ctx.operations.food.preview()
-    const cannotHeal = Number.isFinite(hunger) && hunger < 18 && meal?.code === 'FOOD_NOT_IN_INVENTORY' &&
-      runtime.inventory?.()?.known === true && !ctx.shared?.inventoryUncertain
     record.healing = true
     if (meal.ready) {
       await ctx.operations.food.eat()
@@ -327,6 +326,12 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
       for (const side of [0, 0.65, -0.65]) {
         const safe = { x: Math.cos(theta + side) * 30, z: Math.sin(theta + side) * 30 }
         if (await walk(ctx, safe, q => danger(q) || distance(q, ARENA) < distance(at, ARENA) - 1)) return working('回復のため中央の着地点から離れます。')
+      }
+    }
+    if (!shelter && !record.climb && dragon && !perched && Number.isFinite(hunger) && hunger >= 18) {
+      for (const point of healingSteps(getBlock, at, ARENA, dragon.position, danger)) {
+        if (signal?.aborted || ctx.cancelled?.() || runtime.combatOwns?.()) break
+        if (await ctx.hands.walk(point, { sprint: false })) return working('飛行中のドラゴンの正面を避け、島内を歩きながら回復します。')
       }
     }
     if (cannotHeal && state.health <= 12 && !shelter && distance(at, ARENA) <= 51) {

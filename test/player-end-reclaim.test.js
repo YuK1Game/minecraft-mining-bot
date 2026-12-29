@@ -128,6 +128,52 @@ test('an extra loss in the entrance tunnel keeps the first gear cluster until a 
   assert.equal(f.moves.length, 1)
 })
 
+test('a second empty loss can retry a recently observed kit but never an expired or future hint', () => {
+  for (const age of [20000, 181000, -60000, null]) {
+    const { record, ctx, state } = outpost()
+    const now = Date.now()
+    record.recovery.deathInventory.valuedCount = 0
+    record.end.reclaim = { at: now - 301000, position: { x: 2, y: 62, z: 6 }, gear: { x: 1, y: 62, z: 6 },
+      seenAt: age === null ? undefined : now - age }
+    assert.equal(arrivalLoss(ctx, record, state), age === 20000, String(age))
+    assert.equal(record.recovery === null, age === 20000)
+  }
+})
+
+test('recovery can clear a received dry dirt obstruction without touching a tower, a gap or protected blocks', async () => {
+  for (const type of ['dirt', 'obsidian', 'end_stone', 'protected', 'gap', 'wet', 'hazard', 'unknown', 'unknown side']) {
+    const at = { x: 0.5, y: 50, z: 0.5 }
+    const f = island(at), attempts = []
+    const goal = drop('diamond_sword', 3.5, 0.5, 's')
+    const record = { reclaim: { position: goal.position, at: Date.now() } }
+    let mined = false
+    const get = (x, y, z) => {
+      const obstacle = !mined && x === 1 && y === 50
+      if (Math.abs(z) === 1 && x === 1 && y === 50 && type !== 'unknown side') {
+        return { known: true, name: 'minecraft:obsidian', boundingBox: 'block', extra: [] }
+      }
+      if (z !== 0 || x < 0 || x > 4 || y < 49 || y > 52 || (obstacle && type === 'unknown')) return { known: false }
+      const name = y === 49 ? x === 1 && type === 'gap' ? 'air' : 'end_stone'
+        : y === 52 ? 'obsidian' : obstacle ? ['obsidian', 'end_stone'].includes(type) ? type : 'dirt' : 'air'
+      return { known: true, name: 'minecraft:' + name, boundingBox: name === 'air' ? 'empty' : 'block',
+        protected: obstacle && type === 'protected', extra: obstacle && type === 'wet' ? [{ name: 'minecraft:water' }] : [] }
+    }
+    f.ctx.getBlock = get
+    f.ctx.hands = { block: get, feet: () => at, canMine: () => true, mine: q => {
+      attempts.push([q.x, q.y, q.z])
+      mined = true
+      return true
+    }, walk: p => { Object.assign(at, p); return true },
+    freeBody: () => assert.fail('ordinary tree clearance is not part of an End pickup'),
+    footing: () => assert.fail('no independent movement outside the approved route') }
+    await retrieve(f.ctx, record, [goal], p => type === 'hazard' && Math.floor(p.x) === 1)
+    assert.deepEqual(attempts, type === 'dirt' ? [[1, 50, 0]] : [], type)
+    assert.equal(at.x > 1, type === 'dirt', type)
+    assert.ok(record.reclaim)
+    assert.deepEqual(f.raw.inventory.items, [])
+  }
+})
+
 test('a nearby player, breath over the drops or a gap without received support prevents a pickup walk', async () => {
   const position = { x: 20, y: 50, z: -12 }
   for (const reason of ['other player', 'breath', 'unreceived']) {

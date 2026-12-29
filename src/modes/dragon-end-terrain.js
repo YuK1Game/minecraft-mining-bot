@@ -87,16 +87,32 @@ function reachable (get, feet, avoid) {
 // Look for a two-block-high refuge on reachable End stone. A roof this low
 // excludes Endermen; never move toward a known breath cloud to reach it.
 function findShelter (get, feet, danger) {
-  const here = cell(feet), options = []
-  for (let x = here.x-8; x <= here.x+8; x++) for (let z = here.z-8; z <= here.z+8; z++) {
-    for (let y = here.y-2; y <= here.y+2; y++) {
-      const at = { x, y, z }
-      if (ground(get(x,y+2,z)) && stand(get,x,y,z) && !danger(at) &&
-          SIDES.some(([dx,dz]) => ground(get(x+dx,y+1,z+dz)))) options.push(center(at))
-    }
-  }
-  options.sort((a,b) => distance(a,feet)-distance(b,feet))
+  const here = cell(feet), stone = b => ground(b) && b.name === 'minecraft:end_stone'
+  const options = reachable(get, feet, q => danger(center(q))).filter(({ x, y, z }) =>
+    Math.abs(y - here.y) <= 2 && stand(get, x, y, z) && !danger(center({ x, y, z })) &&
+    stone(get(x, y + 2, z)) && SIDES.some(([dx, dz]) => stone(get(x + dx, y + 1, z + dz))))
+    .map(center)
+  options.sort((a, b) => distance(a, feet) - distance(b, feet))
   return options[0] ?? null
+}
+
+// Walk across the incoming flight line on the inner island while food
+// regenerates health. Leave a wide berth around the landing site and
+// never choose a confined stair or a step closer to a nearby dragon.
+function healingSteps (get, feet, arena, dragon, danger) {
+  const here = cell(feet), r = distance(feet, arena), gap = distance(feet, dragon)
+  if (r < 20 || r > 51 || !stand(get, here.x, here.y, here.z)) return []
+  const avoid = q => {
+    const p = center(q), radius = distance(p, arena)
+    return radius < 20 || radius > Math.max(r, 31) || Math.abs(q.y - here.y) > 1 ||
+      !air(get(q.x, q.y + 2, q.z)) || danger(p) || distance(p, dragon) < Math.min(12, gap)
+  }
+  const score = p => {
+    const lateral = ((feet.x - arena.x) * (p.z - feet.z) - (feet.z - arena.z) * (p.x - feet.x)) / r
+    return Math.abs(lateral) + 0.12 * lateral - 0.35 * Math.abs(distance(p, arena) - 28) +
+      0.6 * Math.min(distance(p, dragon), 18)
+  }
+  return escapeGround(get, feet, avoid, score).filter(p => distance(p, feet) >= 3)
 }
 
 async function bridge (ctx, current) {
@@ -119,4 +135,4 @@ async function bridge (ctx, current) {
   return result?.serverConfirmed === true && ground(getBlock(position.x, position.y, position.z))
 }
 
-module.exports = { nextGround, escapeGround, fountain, cell, center, distance, ground, air, SIDES, bridge, findShelter }
+module.exports = { nextGround, escapeGround, fountain, cell, center, distance, ground, air, SIDES, bridge, findShelter, healingSteps }
