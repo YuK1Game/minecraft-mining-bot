@@ -54,6 +54,32 @@ async function upper (t) {
   return { ...w, receiveLower: () => { lowerReceived = true; w.put({ x: 30, y: 40, z: 30 }, 'stone') } }
 }
 
+test('a short surveyed iron route at a second shaft beats hours of blind cuts and stays selected on revival', () => {
+  const { createMineGeometry, extendMineGeometry, mineSteps } = require('../src/modes/mining/mine-geometry')
+  const { selectedLayer } = require('../src/modes/mining/mine-layers')
+  const scope = { profile: 'p', realmId: 'r', dimension: 'overworld' }
+  function make (x) {
+    const top = createMineGeometry({ scope, direction: 'east', anchor: { x, z: 0 }, surfaceY: 70, upperY: 48, lowerY: -44, width: 32, length: 32, progressive: true })
+    const plan = extendMineGeometry(top, { lowerY: -56, stacked: true, resource: 'raw_iron' })
+    const layer = plan.layers.at(-1)
+    layer.resources = ['raw_iron']
+    const progress = Object.fromEntries(plan.layers.map(l => [l.id, createMineState(plan, { layer: l.id })]))
+    const route = mineSteps(plan, { layer: layer.id })
+    const step = route.find(s => s.kind === 'branch')
+    layer.oreRoute = { resource: 'raw_iron', ends: { [step.segmentId]: step.offset }, start: 0 }
+    progress[layer.id].cursor = route.indexOf(step)
+    return { plan, progress, shaft: { landings: { [layer.id]: true } } }
+  }
+  const far = make(150), local = make(0), home = local.plan.shaft.approach
+  const id = far.plan.layers.at(-1).id
+  local.progress[id].cursor++
+  assert.equal(nearerSite([far], scope, home, local.plan, 'raw_iron', local), far)
+  assert.equal(nearerSite([local], scope, home, far.plan, 'raw_iron', far), null)
+  assert.equal(selectedLayer(reviveSite(far), 'raw_iron').id, id)
+  far.progress[id].cursor++
+  assert.equal(nearerSite([far], scope, home, local.plan, 'raw_iron', local), null)
+})
+
 test('a spent diamond survey preserves iron work and can resume its own cursor if the search runs out', async t => {
   const w = await upper(t)
   const { nextMine, retireMine, searchKey, MAX_SITES } = require('../src/modes/mining/mine-sites')

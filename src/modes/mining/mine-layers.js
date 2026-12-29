@@ -36,9 +36,42 @@ function resumedIron (branch) {
       state.blocked?.some(s => s.fromCursor <= task.end && s.toCursor > task.end)) return null
   return branch.plan.layers.find(l => l.id === task.layer && supportsResource(l, request.resource)) ?? null
 }
+// A saved landing and a short remaining survey are useful even after
+// switching shafts. They are destinations only. The ordinary shaft and
+// corridor checks still own each walk and extraction.
+const ironRoutes = new WeakMap()
+function shortIronRoute (branch) {
+  const plan = branch?.plan
+  if (!plan?.segments || !branch?.shaft?.landings) return null
+  let best = null
+  for (const layer of plan.layers) {
+    const route = layer.oreRoute, state = branch.progress?.[layer.id]
+    if (route?.resource !== 'raw_iron' || !supportsResource(layer, 'raw_iron') ||
+        !branch.shaft.landings[layer.id] || !Number.isInteger(state?.cursor) || finishedLayer(branch, layer)) continue
+    const last = route.followUps?.at(-1) ?? route
+    if (!last.ends || last.resource === 'coal') continue
+    let cached = ironRoutes.get(layer)
+    if (cached?.plan !== plan || cached.last !== last) {
+      const steps = require('./mine-geometry').mineSteps(plan, { layer: layer.id })
+      const end = steps.findLastIndex(s => last.ends[s.segmentId] === s.offset)
+      cached = { plan, steps, last, end }
+      ironRoutes.set(layer, cached)
+    }
+    const left = cached.end - state.cursor + 1
+    if (left < 1 || left > 24 || left >= (best?.left ?? Infinity) ||
+        state.blocked?.some(s => s.fromCursor <= cached.end && s.toCursor > state.cursor) ||
+        cached.steps.slice(state.cursor, cached.end + 1).some(s => plan.closed?.includes(s.id))) continue
+    best = { layer, left }
+  }
+  return best?.layer ?? null
+}
 function selectedLayer (branch, resource) {
   const resumed = resource === 'raw_iron' && resumedIron(branch)
   if (resumed) return resumed
+  if (resource === 'raw_iron' && branch?.revived && !branch.segmentTask && !branch.vein && !branch.intent && !branch.pendingAction) {
+    const surveyed = shortIronRoute(branch)
+    if (surveyed) return surveyed
+  }
   const layers = (branch?.plan?.layers ?? []).filter(layer => supportsResource(layer, resource))
   // Keep a delivered/paused demand on its own suitable unfinished layer.
   const previous = branch?.request?.resource === resource && layers.find(layer => layer.id === branch.request.layer && !finishedLayer(branch, layer))
@@ -70,4 +103,4 @@ function nextLayerId (plan) {
 }
 const layerOf = (branch, resource) => selectedLayer(branch, resource)?.id ?? nextLayerId(branch?.plan ?? { layers: [] })
 
-module.exports = { SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, IRON_BAND, IRON_LANDING_HIGH, IRON_LANDING_LOW, layerFor, layerOf, selectedLayer, resumedIron, supportsResource, finishedLayer, nextLayerId }
+module.exports = { SURFACE_RESOURCES, DEEP_RESOURCES, MAX_LAYERS, IRON_BAND, IRON_LANDING_HIGH, IRON_LANDING_LOW, layerFor, layerOf, selectedLayer, resumedIron, supportsResource, finishedLayer, nextLayerId, shortIronRoute }

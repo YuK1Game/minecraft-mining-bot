@@ -18,7 +18,7 @@
 const state = require('./mine-state')
 const { STACKED } = require('./mine-extension')
 const { mineSteps, MAX_SHAFT_DEPTH } = require('./mine-geometry')
-const { supportsResource, DEEP_RESOURCES, MAX_LAYERS } = require('./mine-layers')
+const { supportsResource, DEEP_RESOURCES, MAX_LAYERS, shortIronRoute } = require('./mine-layers')
 const { DIAMOND_PREFERRED_Y } = require('./mine-plan')
 const { entryShut } = require('./mine-needs')
 
@@ -77,6 +77,7 @@ function reviveRank (site, resource) {
   if (!resource) return 0
   const open = unfinishedLayers(site, resource)
   if (!open.length) return 3
+  if (resource === 'raw_iron' && shortIronRoute(site)) return 0
   if (resource === 'diamond' && site.diamondSurveyed) return 2
   if (resource === 'diamond' && open.some(layer => layer.y === DIAMOND_PREFERRED_Y)) return 0
   return 1
@@ -102,6 +103,11 @@ function nearerSite (sites, world, home, plan, resource = null, currentBranch = 
     const currentOpen = unfinishedLayers(currentBranch, resource).length > 0
     if (bestOpen && !currentOpen) return best
     if (!bestOpen && currentOpen) return null
+    if (resource === 'raw_iron' && bestOpen && currentOpen) {
+      const target = shortIronRoute(best), active = shortIronRoute(currentBranch)
+      if (active) return null
+      if (target && !currentBranch.intent && !currentBranch.pendingAction && !currentBranch.segmentTask && !currentBranch.vein) return best
+    }
     // A nearby iron refit must not undo the switch to fresh diamond
     // workings or send a fresh order back to the old shallow floor.
     if (resource === 'diamond' && bestOpen && currentOpen &&
