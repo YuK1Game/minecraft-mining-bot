@@ -48,6 +48,43 @@ test('a remote, stale, ambiguous or incomplete loss never bypasses ordinary rear
   }
 })
 
+test('an optional spare behind breath does not keep an equipped sword fighter away from the dragon', async () => {
+  const at = { x: 15, y: 50, z: 3 }
+  const f = island(at)
+  f.raw.inventory.items = ['diamond_sword', 'diamond_pickaxe', 'bow'].map(name => ({ name: 'minecraft:' + name, count: 1 }))
+  f.ctx.runtime.armor = () => ({ known: true, worn: ['helmet', 'chestplate', 'leggings', 'boots'].map(p => ({ name: 'minecraft:diamond_' + p })) })
+  const record = { reclaim: { at: Date.now(), position: at } }
+  assert.equal(await retrieve(f.ctx, record, [drop('bow', 12, 3, 'b')], () => true), null)
+  assert.equal(f.moves.length, 0)
+  const ammo = await retrieve(f.ctx, record, [drop('arrow', 12, 3, 'a')], () => false)
+  assert.equal(ammo.phase, 'working')
+  assert.equal(f.moves.length, 1)
+})
+
+test('a cloud over a narrow arrival tunnel yields to supported ground beyond it', async () => {
+  const fire = { alive: true, positionKnown: true, kind: 'entity', dimension: 'end', entityType: 'minecraft:area_effect_cloud',
+    position: { x: 60.5, y: 53, z: 0.5 } }
+  const f = island({ x: 62.5, y: 50, z: 0.5 }, [fire])
+  f.ctx.getBlock = (x, y, z) => ({ known: true, name: z === 0 && y >= 50 && y < 52 ? 'minecraft:air' : 'minecraft:end_stone' })
+  await runDragonEndStep(f.ctx, {})
+  assert.equal(f.moves.length, 1)
+  assert.ok(f.moves[0].point.x < fire.position.x)
+  assert.deepEqual(f.moves[0].options, { sprint: true, throughDamage: true })
+})
+
+test('an empty survivor follows a recent loss across the island until a still-unseen drop enters view', async () => {
+  const f = island({ x: 49.5, y: 50, z: 0.5 })
+  const record = { reclaim: { position: { x: 4, y: 50, z: -55 }, at: Date.now() } }
+  await retrieve(f.ctx, record, [], () => false)
+  assert.equal(f.moves.length, 1)
+  assert.ok(f.moves[0].point.z < -1)
+  assert.ok(record.reclaim)
+  assert.deepEqual(f.raw.inventory.items, [])
+  record.reclaim.at -= 310000
+  await retrieve(f.ctx, record, [], () => false)
+  assert.equal(f.moves.length, 1)
+})
+
 function drop (name, x, z, id) {
   return { kind: 'item', dimension: 'end', positionKnown: true, alive: true, name: 'minecraft:' + name, count: 1,
     uniqueId: id, position: { x, y: 50, z } }

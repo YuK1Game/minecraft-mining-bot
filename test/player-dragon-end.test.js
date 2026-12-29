@@ -73,6 +73,55 @@ test('a single previously mined iron bar gives a firing position beyond the old 
   assert.equal(record.victory, undefined)
 })
 
+test('a stranded survivor with a sword and no food or fishing tools can use a confirmed landing after all ten caps', async () => {
+  const f = fixture(), record = { closed: true, spikes: {} }, calls = []
+  f.raw.health = 7
+  f.ctx.shared = {}
+  f.ctx.runtime.inventory = () => ({ known: true, items: [{ name: 'minecraft:diamond_sword', count: 1 }] })
+  f.ctx.operations = { food: { snapshot: () => ({ hunger: 15 }), preview: () => ({ ready: false, code: 'FOOD_NOT_IN_INVENTORY' }) } }
+  f.ctx.runtime.expeditionStrike = async (actor, weapon, options) => {
+    calls.push({ actor, weapon, options })
+    return { hitsRequested: 1 }
+  }
+  f.setActors([mob('ender_dragon')])
+  await runDragonEndStep(f.ctx, record)
+  assert.equal(calls.length, 0)
+  for (const [i, p] of neighborhoods.entries()) record.spikes[i] = { cap: { ...p, y: 82 }, cleared: 'nearby_received_empty_cap' }
+  await runDragonEndStep(f.ctx, record)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].weapon, 'melee')
+  assert.equal(calls[0].options.stranded, true)
+  assert.equal(record.victory, undefined)
+  f.ctx.runtime.inventory = () => ({ known: false, items: [] })
+  await runDragonEndStep(f.ctx, record)
+  assert.equal(calls.length, 1)
+})
+
+test('a healthy fighter flanks a perched dragon and never counts a blocked approach as a hit', async () => {
+  const f = fixture(), record = {}, floor = f.ctx.getBlock, moved = []
+  f.raw.position = { x: 0.5, y: 66.62, z: -23.5 }
+  f.ctx.getFeet = () => ({ x: 0.5, y: 65, z: -23.5 })
+  f.ctx.operations = { food: { snapshot: () => ({ hunger: 20 }) } }
+  f.ctx.getBlock = (x,y,z) => neighborhoods.some(p => p.x === x && p.z === z) && [70, 79, 80].includes(y)
+    ? block(y === 80 ? 'bedrock' : 'obsidian') : floor(x, y, z)
+  record.spikes = {}
+  for (const [i, p] of neighborhoods.entries()) record.spikes[i] = { cap: { ...p, y: 80 }, cleared: 'nearby_received_empty_cap' }
+  f.setActors([mob('ender_dragon')])
+  f.ctx.runtime.expeditionStrike = () => { throw Object.assign(Error('distant'), { code: 'OUT_OF_REACH' }) }
+  f.ctx.hands.walk = (point, opts) => { moved.push({ point, opts }); return true }
+  await runDragonEndStep(f.ctx, record)
+  assert.equal(moved.length, 1)
+  assert.ok(moved[0].point.z > -23.5)
+  assert.ok(Math.abs(moved[0].point.x - 0.5) >= 3, 'avoid the line toward the dragon head')
+  assert.equal(moved[0].opts.sprint, true)
+  assert.equal(record.engagedDragon, undefined)
+  f.ctx.runtime.expeditionStrike = () => { throw Object.assign(Error('no arrows'), { code: 'NO_AMMO' }) }
+  f.setActors([{ ...mob('ender_dragon'), position: { x: 15, y: 80, z: 12 } }])
+  await runDragonEndStep(f.ctx, record)
+  assert.equal(moved.length, 2)
+  assert.equal(record.engagedDragon, undefined)
+})
+
 test('a narrow escape can sidestep between two clouds before increasing the distance to both', async () => {
   const f = fixture(), steps = []
   f.ctx.getFeet = () => ({ x: 26.5, y: 63, z: 0.5 })

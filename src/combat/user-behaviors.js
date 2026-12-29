@@ -145,10 +145,15 @@ function createUserBehaviors ({ client, getState, getRawState, world, entities, 
     retreat: retreat ? (actor, options) => { const lease = requireLease('combat', options.signal); if (lease.engineId !== options.claimId) throw new Error('Combat retreat claim changed'); return retreat(actor, context(lease, { ...options, kind: 'combat', claimId: lease.id, coordinatorClaimId: options.claimId, token: lease.token })) } : null,
     canAct: options => !bedStatus.sleeping && allowed('combat', { ...options, claimId: options.claimId == null ? null : `combat:${options.claimId}`, coordinatorClaimId: options.claimId, token: control?.kind === 'combat' ? control.token : null }), now, ...(sleep ? { sleep } : {}) })
 
-  async function expeditionStrike (actor, weapon, { signal } = {}) {
+  async function expeditionStrike (actor, weapon, { signal, stranded = false } = {}) {
     const state = getState()
     const current = entities.snapshot({ kind: 'all' }).find(e => e.runtimeId === actor?.runtimeId && e.uniqueId === actor.uniqueId && e.entityType === actor.entityType)
-    if (signal?.aborted || !live(state) || !(state.health > 10) || !permittedTarget(current, state.dimension, weapon) ||
+    // On a closed End island with no regeneration source, the expedition
+    // may still use the ordinary sword-reach checks on a landed dragon.
+    const lastMelee = stranded === true && state.dimension === 'end' && weapon === 'melee' &&
+      current?.entityType === 'minecraft:ender_dragon' && state.inventory?.known === true && !state.inventory.uncertain &&
+      state.inventory.items?.some(i => i?.count > 0 && i.known !== false && /^minecraft:\w+_sword$/.test(i.name))
+    if (signal?.aborted || !live(state) || !(state.health > 10 || lastMelee) || !permittedTarget(current, state.dimension, weapon) ||
         !allowed('combat') || control || combatHeld() || bedWorker || refreshBed().sleeping) throw Error('遠征の交戦条件を再確認します。')
     const claimId = `expedition-${++sequence}`, claimScope = scope(state)
     const admission = await acquireCombat({ claimId, scope: claimScope, signal })

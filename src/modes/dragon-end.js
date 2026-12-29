@@ -262,8 +262,19 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     return working('出口に歩いて入り、現世への転送を待ちます。')
   }
   const clouds = active.filter(isCloud)
+  const perched = bowl && dragon && distance(dragon.position, ARENA) <= 5 && Math.abs(dragon.position.y - bowl.portal.y) <= 7
   const cloudsNear = p => clouds.filter(a => distance(a.position, p) < 7 && Math.abs(p.y - a.position.y) < 5)
   const danger = p => cloudsNear(p).length > 0
+  if (at.x > 53 && Math.abs(at.z) <= 5 && clouds.some(a =>
+      Math.abs(a.position.y - at.y) <= 10 && distance(a.position, at) <= 12)) {
+    // At the mouth of the arrival tunnel retreating down the same
+    // narrow steps can leave the player inside the cloud. Run through
+    // on the confirmed staircase and fan out once the island opens.
+    const exit = nextGround(getBlock, at, ARENA)
+    if (exit && exit.x < at.x - 1 && await ctx.hands.walk(exit, {
+      throughDamage: true, sprint: ctx.operations?.food?.snapshot?.()?.hunger > 6
+    })) return working('ブレスがかかった到着通路を抜け、本島の開けた足場へ退避します。')
+  }
   if (danger(at)) {
     // Overlapping clouds can narrow the escape to a side-step. Compare
     // reachable destinations against all hazards instead of requiring
@@ -274,7 +285,10 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     const edge = Math.max(51, distance(at, ARENA) + 1)
     const avoid = p => margin(center(p)) < floor || distance(p, ARENA) > edge
     const opts = { throughDamage: true, sprint: ctx.operations?.food?.snapshot?.()?.hunger > 6 }
-    const points = escapeGround(getBlock, at, avoid, q => margin(q) - 0.2 * Math.max(0, 15 - distance(q, ARENA)))
+    const flank = perched && state.health > 12 && !record.healing && record.engagedDragon === record.dragon
+    const points = escapeGround(getBlock, at, avoid, q => flank
+      ? Math.min(margin(q), 9) - 0.12 * distance(q, ARENA)
+      : margin(q) - 0.2 * Math.max(0, 15 - distance(q, ARENA)))
     for (const target of points) {
       const now = ctx.getFeet()
       if (ctx.cancelled?.() || !now || !danger(now)) break
@@ -287,7 +301,14 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
   const pickup = await require('./dragon-end-reclaim').retrieve(ctx, record, active, danger, dragon)
   if (pickup) return pickup
   const recovering = state.health <= 12 || record.healing && state.health < 18
-  if (recovering) {
+  const pack = recovering && runtime.inventory?.()
+  const stranded = recovering && dragon && ledger.complete && record.closed && !record.victory &&
+    pack?.known === true && !pack.uncertain && !ctx.shared?.inventoryUncertain &&
+    ctx.operations.food.snapshot?.()?.hunger < 18 && ctx.operations.food.preview()?.code === 'FOOD_NOT_IN_INVENTORY' &&
+    pack.items.some(i => /_sword$/.test(i.name) && i.count > 0) &&
+    (!pack.items.some(i => i.name === 'minecraft:fishing_rod' && i.count > 0) ||
+      !record.fishingWater && !pack.items.some(i => i.name === 'minecraft:water_bucket' && i.count > 0))
+  if (recovering && !stranded) {
     const hunger = ctx.operations.food.snapshot?.()?.hunger, meal = ctx.operations.food.preview()
     const cannotHeal = Number.isFinite(hunger) && hunger < 18 && meal?.code === 'FOOD_NOT_IN_INVENTORY' &&
       runtime.inventory?.()?.known === true && !ctx.shared?.inventoryUncertain
@@ -427,21 +448,40 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
     } else await walk(ctx, ARENA, danger)
     return waiting('島の中央でドラゴン・クリスタル・出口の受信を確認しています。')
   }
-  const perched = bowl && distance(dragon.position, ARENA) <= 5 && Math.abs(dragon.position.y - bowl.portal.y) <= 7
   const weapon = perched ? 'melee' : 'bow'
   try {
-    const result = await runtime.expeditionStrike(dragon, weapon, { signal })
+    const result = stranded && !perched ? null : await runtime.expeditionStrike(dragon, weapon, { signal, stranded: !!stranded })
     if (result?.hitsRequested || result?.shotsRequested) record.engagedDragon = String(dragon.uniqueId)
     if (result?.targetDead && result.serverConfirmed) record.deathSeen = true
     if (result?.hitsRequested || result?.shotsRequested || record.deathSeen) return working(perched ? '中央に降りたドラゴンを剣で攻撃しています。' : '飛行中のドラゴンを弓で攻撃しています。')
-  } catch (error) { if (!FLIGHT_BLOCKED.has(error.code)) throw error }
+  } catch (error) {
+    if (!FLIGHT_BLOCKED.has(error.code) && !['NO_AMMO', 'NO_BOW'].includes(error.code)) throw error
+  }
+  // Circle into sword reach instead of charging through the same line
+  // of breath each time. Stay on supported blocks and change sides on refusal.
+  const radius = distance(at, ARENA)
+  if (perched && radius > 8) {
+    const angle = Math.atan2(at.z - ARENA.z, at.x - ARENA.x)
+    const nextRadius = Math.max(4, radius - 5)
+    for (const dir of [record.flank ?? 1, -(record.flank ?? 1)]) {
+      const turn = angle + dir * Math.min(0.8, 6 / nextRadius)
+      const aim = { x: ARENA.x + nextRadius * Math.cos(turn), z: ARENA.z + nextRadius * Math.sin(turn) }
+      const step = nextGround(getBlock, at, aim, q => danger(center(q)))
+      if (!step || distance(step, at) < 1 || distance(step, ARENA) > radius + 0.2) continue
+      if (await ctx.hands.walk(step, { sprint: ctx.operations?.food?.snapshot?.()?.hunger > 8 })) {
+        record.flank = dir
+        return working('ブレスの正面を避け、横からドラゴンへ近づきます。')
+      }
+      if (ctx.cancelled?.()) return waiting('ドラゴンへの接近を中断しました。')
+    }
+  }
   // Every pass ends with another landing. Staying near the fountain
   // between shots avoids crossing the belt of breath clouds again.
   const theta = (record.survey ?? 0) * Math.PI / 4
   const toward = perched ? dragon.position : { x: Math.cos(theta) * 5, z: Math.sin(theta) * 5 }
   const dash = perched && distance(at, toward) > 6 && ctx.operations?.food?.snapshot?.()?.hunger > 8
   if (!await walk(ctx, toward, danger, dash ? { sprint: true } : undefined)) record.survey = ((record.survey ?? 0) + 1) % 8
-  return working(perched ? 'ブレスを避け、剣が届く足場へ近づきます。' : '島の内側でドラゴンの射線を取り直します。')
+  return working(perched ? 'ブレスを避け、剣が届く足場へ近づきます。' : stranded ? '食料と釣りの道具が不足しているため、ドラゴンの着地に備えて剣で戦える位置へ移動します。' : '島の内側でドラゴンの射線を取り直します。')
 }
 
 module.exports = { runDragonEndStep, openCage, cageWay, cageWindow, firingSite }

@@ -136,3 +136,19 @@ test('one scoped expedition shot shares the ordinary combat lease and rejects a 
   assert.deepEqual(f.events, ['acquire_combat','engage_ranged','resume_combat'])
   assert.equal(f.held(), null)
 })
+
+test('the low-health End exception is restricted to a living dragon, a received sword and the melee lease', async () => {
+  const f = fixture()
+  f.state.dimension = 'end'
+  const actor = { ...f.hostile('123'), dimension: 'end', kind: 'mob', hostile: true, entityType: 'minecraft:ender_dragon' }
+  f.actors.push(actor)
+  await assert.rejects(f.facade.expeditionStrike(actor, 'melee', { stranded: true }))
+  f.state.inventory.items = [{ name: 'minecraft:diamond_sword', count: 1, slot: 0 }]
+  await assert.rejects(f.facade.expeditionStrike(actor, 'melee'))
+  await assert.rejects(f.facade.expeditionStrike(actor, 'bow', { stranded: true }))
+  f.state.inventory.uncertain = true
+  await assert.rejects(f.facade.expeditionStrike(actor, 'melee', { stranded: true }))
+  f.state.inventory.uncertain = false
+  await f.facade.expeditionStrike(actor, 'melee', { stranded: true })
+  assert.deepEqual(f.events, ['acquire_combat', 'engage_melee', 'resume_combat'])
+})
