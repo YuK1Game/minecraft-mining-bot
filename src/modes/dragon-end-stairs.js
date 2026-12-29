@@ -1,10 +1,42 @@
 'use strict'
 
-const { air, cell, center, ground, distance } = require('./dragon-end-terrain')
+const { air, cell, center, ground, distance, SIDES } = require('./dragon-end-terrain')
 const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z
 const solid = b => b?.known && b.name === 'minecraft:obsidian'
 const work = reason => ({ phase: 'working', reason })
 const wait = reason => ({ phase: 'waiting', reason })
+
+// The spiral can end directly under the unbreakable centre. Stay
+// inside the spike, take a level step if necessary, and rise alongside
+// the cap. Each move still goes through the normal dig and return path.
+function capTurn (get, column, at) {
+  const p = column.top
+  const clearable = b => air(b) || solid(b) && !b.extra?.length && !b.protected && !b.protectionSource
+  const inside = q => Math.max(Math.abs(q.x - p.x), Math.abs(q.z - p.z)) === 1
+  const stand = q => inside(q) && solid(get(q.x, q.y - 1, q.z)) &&
+    [0, 1].every(h => clearable(get(q.x, q.y + h, q.z)))
+  const options = []
+  for (const [sx, sz] of [[0, 0], ...SIDES]) {
+    const q = { ...at, x: at.x + sx, z: at.z + sz }
+    if ((sx || sz) && !stand(q)) continue
+    if (!clearable(get(q.x, q.y + 2, q.z))) continue
+    for (const [dx, dz] of SIDES) {
+      const rise = { x: q.x + dx, y: q.y + 1, z: q.z + dz }
+      if (!stand(rise) || !air(get(rise.x, rise.y + 2, rise.z))) continue
+      for (const [vx, vz] of SIDES) {
+        const x = p.x + 2 * vx, z = p.z + 2 * vz
+        const reach = Math.hypot(x - rise.x, z - rise.z)
+        if (reach > 1.5 || ![0, 1].every(h => {
+          const b = get(x, p.y + h, z)
+          return air(b) || b?.known && b.name === 'minecraft:iron_bars' && !b.extra?.length && !b.protected && !b.protectionSource
+        })) continue
+        const score = (sx || sz ? 2 : 0) + reach + (vx === column.dx && vz === column.dz ? 0 : 5)
+        options.push({ score, via: sx || sz ? q : null, rise, vx, vz })
+      }
+    }
+  }
+  return options.sort((a, b) => a.score - b.score)[0] ?? null
+}
 
 // The cages are the two short spikes. With no Slow Falling, keep the entire
 // ascent within the spike. A square of four cells rises one block each turn,
@@ -44,10 +76,11 @@ async function interiorStairs (ctx, record, column, dig, walk) {
     path.push({ ...at }); delete column.next
   }
   const ringIndex = ring.findIndex(v => v.x === at.x && v.z === at.z)
-  const nearOpen = Math.hypot((p.x+2*vx)-at.x, (p.z+2*vz)-at.z) <= 2.4
+  const wx = column.turn?.vx ?? vx, wz = column.turn?.vz ?? vz
+  const nearOpen = Math.hypot((p.x+2*wx)-at.x, (p.z+2*wz)-at.z) <= 2.4
   if (at.y >= p.y - 2 && nearOpen) {
     // Uncover the aim line just below the top; keep the current floor intact.
-    for (const candidate of [{x:at.x,y:at.y+2,z:at.z}, ...[0,1].map(dy => ({x:p.x+2*vx,y:p.y+dy,z:p.z+2*vz}))]) {
+    for (const candidate of [{x:at.x,y:at.y+2,z:at.z}, ...[0,1].map(dy => ({x:p.x+2*wx,y:p.y+dy,z:p.z+2*wz}))]) {
       const name = get(candidate.x,candidate.y,candidate.z)?.name
       if (name === 'minecraft:obsidian' || name === 'minecraft:iron_bars') {
         if (await dig(ctx, candidate, name)) return work('塔の内側から天井と鉄格子に射撃用の開口を作ります。')
@@ -56,10 +89,16 @@ async function interiorStairs (ctx, record, column, dig, walk) {
       if (!air(get(candidate.x,candidate.y,candidate.z))) return wait('射撃用開口の受信を待っています。')
     }
     column.descending = true
-    record.openFace = { x: p.x, z: p.z, dx: vx, dz: vz }
+    record.openFace = { x: p.x, z: p.z, dx: wx, dz: wz }
     return work('格子が開いた実ブロックを確認し、塔内の階段を戻ります。')
   }
-  const next = ringIndex < 0 ? { x: at.x-vx, z: at.z-vz, y: at.y } : { ...ring[(ringIndex+1)%4], y: at.y+1 }
+  let next = ringIndex < 0 ? { x: at.x-vx, z: at.z-vz, y: at.y } : { ...ring[(ringIndex+1)%4], y: at.y+1 }
+  if (at.y === p.y - 3 && (column.turn ||
+      [at, next].some(q => q.x === p.x && q.z === p.z && get(q.x, p.y - 1, q.z)?.name === 'minecraft:bedrock'))) {
+    const turn = column.turn ??= capTurn(get, column, at)
+    if (!turn) return wait('岩盤の横に上がれる足場と格子を確認しています。')
+    next = turn.via && !same(at, turn.via) ? turn.via : turn.rise
+  }
   if (!ground(get(next.x,next.y-1,next.z))) return wait('階段の下にある黒曜石の床を確認できません。')
   const clear = [{ ...next, y: next.y+1 }, next]
   if (next.y > at.y) clear.unshift({ ...at, y: at.y+2 })

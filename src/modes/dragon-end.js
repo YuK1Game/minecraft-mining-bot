@@ -341,7 +341,7 @@ async function runDragonEndStep (ctx, record, { signal } = {}) {
   }
   if (record.climb && record.climb.life !== life) delete record.climb
   const current = record.climb && crystals.find(a => String(a.uniqueId) === record.climb.id)
-  if (current && record.climb.baseY == null && cageWindow(getBlock, current)) {
+  if (current && record.climb.baseY == null && !record.climb.path?.length && cageWindow(getBlock, current)) {
     record.openFace = cageWindow(getBlock, current)
     delete record.climb
   }

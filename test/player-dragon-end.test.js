@@ -73,6 +73,51 @@ test('a single previously mined iron bar gives a firing position beyond the old 
   assert.equal(record.victory, undefined)
 })
 
+test('a buried stair bends under the bedrock cap, opens both bars and retraces every tread before a shot', async () => {
+  const f = fixture(), top = { x: 12, y: 83, z: -39 }
+  const target = { ...mob('ender_crystal'), position: center(top) }
+  const below = { x: 11, y: 79, z: -39 }, under = { x: 12, y: 80, z: -39 }
+  const column = { id: target.uniqueId, life: 0, top, dx: 0, dz: 1, baseY: null, interior: true, entry: below, path: [below, under] }
+  const record = { climb: column }
+  const holes = new Set(), dug = [], walks = []
+  let at = center(under)
+  function center (p) { return { x: p.x + 0.5, y: p.y, z: p.z + 0.5 } }
+  const key = p => [p.x, p.y, p.z].join(',')
+  for (const p of [below, under]) for (let h = 0; h <= 1; h++) holes.add(key({ ...p, y: p.y + h }))
+  const get = (x, y, z) => {
+    if (holes.has(key({ x, y, z }))) return block('air')
+    const d = Math.max(Math.abs(x - top.x), Math.abs(z - top.z))
+    if (y === 82 && d === 0) return block('bedrock')
+    if (y === 83 && d === 0) return block('fire')
+    if (y >= 82 && y <= 85 && d === 2) return block('iron_bars')
+    return block(d <= 2 && y <= 81 ? 'obsidian' : 'air')
+  }
+  f.setActors([target])
+  Object.assign(f.ctx, { getBlock: get, getFeet: () => at,
+    hands: { pick: async () => true, walk: async q => {
+      const x = Math.floor(q.x), z = Math.floor(q.z)
+      assert.equal(get(x, q.y - 1, z).name, 'minecraft:obsidian')
+      assert.equal(get(x, q.y, z).name, 'minecraft:air')
+      assert.equal(get(x, q.y + 1, z).name, 'minecraft:air')
+      if (q.y > at.y) assert.equal(get(Math.floor(at.x), at.y + 2, Math.floor(at.z)).name, 'minecraft:air')
+      walks.push(q); at = q; return true
+    } },
+    operations: { inventory: { equip: async () => {} }, mining: { preview: () => ({ ready: true }),
+      start: async ([q]) => {
+        assert.ok(['minecraft:iron_bars', 'minecraft:obsidian'].includes(get(q.x, q.y, q.z).name))
+        assert.notEqual(key(q), key({ ...under, y: under.y - 1 }))
+        dug.push(q); holes.add(key(q))
+      } } } })
+  f.ctx.runtime.inventory = () => ({ known: true, items: [{ slot: 1, name: 'minecraft:diamond_pickaxe', count: 1, durabilityKnown: true, durabilityRemaining: 34 }] })
+  for (let i = 0; i < 24 && record.climb; i++) await runDragonEndStep(f.ctx, record)
+  assert.equal(dug.filter(p => p.expectedName === 'minecraft:iron_bars').length, 2)
+  assert.equal(record.climb, undefined)
+  assert.deepEqual(at, center(below))
+  assert.ok(walks.length >= 5)
+  assert.equal(f.strikes(), 0)
+  assert.equal(get(top.x, top.y - 1, top.z).name, 'minecraft:bedrock')
+})
+
 test('an ongoing End cut shows its target without another equip, dig, shot or invented completion', async () => {
   const f = fixture()
   const record = {}
