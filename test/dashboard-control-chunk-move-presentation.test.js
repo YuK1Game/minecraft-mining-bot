@@ -188,6 +188,25 @@ test('a movement failure leaves the control message to the activity banner witho
   assert.equal(f.$('reset').disabled, true); assert.deepEqual(f.calls, [])
 })
 
+test('a finished travel leg cannot overwrite player activity or a real pause on later polls', () => {
+  const f = fixture({ inside: false })
+  const live = f.live()
+  Object.assign(live.chunkMove, { phase: 'cancelled', busy: false, error: { code: 'CHUNK_TRAVEL_CANCELLED' } })
+  f.render()
+  assert.equal(f.$('move-message').textContent, '中断しました')
+  for (const running of [true, false]) {
+    live.mode = { current: 'player', player: { running } }
+    for (const phase of ['cancelled', 'canceled', 'completed']) {
+      Object.assign(live.chunkMove, { phase, serverConfirmed: phase === 'completed' })
+      f.render()
+      f.render()
+      assert.equal(f.$('move-message').textContent, '')
+      assert.equal(f.$('move-message').hidden, true)
+    }
+  }
+  assert.deepEqual(f.calls, [])
+})
+
 test('a cancelled movement reports interruption even when its cancellation reason is an error', () => {
   for (const phase of ['cancelled', 'canceled']) {
     const f = fixture({ inside: false })

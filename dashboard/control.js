@@ -372,6 +372,9 @@
     $('move-cancel').disabled = !!busy || !token || !live?.session || typeof move?.operationId !== 'string' || !move.operationId
     // Progress and failures of a move are shown in the page's activity banner.
     if (moving) { plan = null; $('plan-results').hidden = true; message('move', '') }
+    // Player travel routinely cancels a leg when its target is found.
+    // Replaying that terminal result on every poll masks the live activity.
+    else if (live?.mode?.current === 'player') message('move', '')
     else if (['cancelled', 'canceled'].includes(move?.phase)) message('move', '中断しました')
     else if (move?.error || move?.phase === 'failed') message('move', '')
     else if (move?.serverConfirmed === true && proofInsideArea(live)) message('move', '位置を確認済み')
