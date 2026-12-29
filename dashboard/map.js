@@ -44,7 +44,7 @@
     return { label: `🌅 明け方 ${clockText}`, dark: (24000 - t) / 1000 }
   }
   const regions = new Map() // `${rx},${rz}` → { version, canvas, height, color }
-  const loading = new Set()
+  let loading = new Set()
   let frame = 0
 
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
@@ -73,16 +73,49 @@
     return { canvas: c, height, color }
   }
 
+  // The controls can receive a dimension change before the next surface
+  // is written or indexed. Only request visible, previously saved regions
+  // of the actual Realm, and discard pending images from the old view.
+  let liveMap = null
+  window.addEventListener('dashboard-control-live', event => {
+    const live = event.detail, id = live?.realm?.id, dimension = live?.dimension
+    if (!live?.ready || !['overworld', 'nether', 'end'].includes(dimension) ||
+        !['string', 'number'].includes(typeof id) || !/^[A-Za-z0-9_-]{1,74}$/.test(String(id))) return
+    liveMap = { realm: 'realm-' + id, dimension }
+  })
+  function visibleRegions (x0, z0, w, h, ppb, size) {
+    const map = info.map
+    if (!map) return []
+    if (map.regions) return map.regions
+    if (!Number.isSafeInteger(size) || size < 1) return []
+    const list = []
+    const lastX = Math.floor((x0 + w / ppb) / size), lastZ = Math.floor((z0 + h / ppb) / size)
+    for (let rx = Math.floor(x0 / size); rx <= lastX; rx++) {
+      for (let rz = Math.floor(z0 / size); rz <= lastZ; rz++) list.push({ rx, rz, version: 0 })
+    }
+    const range = r => Math.hypot(r.rx + 0.5 - center.x / size, r.rz + 0.5 - center.z / size)
+    return list.sort((a, b) => range(a) - range(b))
+  }
+
   function load (r) {
     const key = `${r.rx},${r.rz}`, have = regions.get(key)
-    if (have?.version === r.version || loading.has(key)) return
-    loading.add(key)
+    if (have?.version === r.version || loading.has(key) || !r.version && loading.size >= 4) return
+    const pending = loading
+    pending.add(key)
     const map = info.map
     fetch(`/api/map/region?realm=${encodeURIComponent(map.realm)}&dimension=${encodeURIComponent(map.dimension)}&rx=${r.rx}&rz=${r.rz}`, { cache: 'no-store' })
-      .then(res => res.ok ? res.arrayBuffer() : Promise.reject(new Error(String(res.status))))
-      .then(buffer => { regions.set(key, { version: r.version, ...paint(buffer) }); schedule() })
+      .then(res => {
+        if (res.ok) return res.arrayBuffer()
+        if (res.status === 404 && pending === loading && !r.version) regions.set(key, { version: 0 })
+        return null
+      })
+      .then(buffer => {
+        if (pending !== loading || !buffer) return
+        regions.set(key, { version: r.version, ...paint(buffer) })
+        schedule()
+      })
       .catch(() => {})
-      .finally(() => loading.delete(key))
+      .finally(() => pending.delete(key))
   }
 
   function schedule () { if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw() }) }
@@ -99,12 +132,12 @@
     if (!info || !center) return
     const x0 = center.x - w / 2 / ppb, z0 = center.z - h / 2 / ppb, size = info.region, span = size * ppb
     ctx.imageSmoothingEnabled = ppb < 1
-    for (const r of info.map?.regions ?? []) {
+    for (const r of visibleRegions(x0, z0, w, h, ppb, size)) {
       const sx = (r.rx * size - x0) * ppb, sz = (r.rz * size - z0) * ppb
       if (sx > w || sz > h || sx + span < 0 || sz + span < 0) continue
       load(r)
       const t = regions.get(`${r.rx},${r.rz}`)
-      if (t) ctx.drawImage(t.canvas, sx, sz, span, span)
+      if (t?.canvas) ctx.drawImage(t.canvas, sx, sz, span, span)
     }
     const toScreen = (x, z) => [(x - x0) * ppb, (z - z0) * ppb]
     const house = info.house
@@ -174,12 +207,25 @@
   })
   new ResizeObserver(schedule).observe(view)
 
+  let polling = false
   async function poll () {
+    if (polling) return
+    polling = true
     try {
       const [mapRes, statusRes] = await Promise.all([fetch('/api/map/info', { cache: 'no-store' }), fetch('/api/status', { cache: 'no-store' })])
       if (mapRes.ok) {
         const next = await mapRes.json()
-        if (info?.map?.realm !== next.map?.realm || info?.map?.dimension !== next.map?.dimension) regions.clear()
+        if (liveMap && (liveMap.realm !== next.map?.realm || liveMap.dimension !== next.map?.dimension)) {
+          if (liveMap.realm !== next.map?.realm) next.house = null
+          next.map = liveMap
+        }
+        if (info?.map?.realm !== next.map?.realm || info?.map?.dimension !== next.map?.dimension) {
+          regions.clear()
+          loading = new Set()
+          follow = true
+          center = null
+          drag = null
+        }
         info = next
       }
       const status = statusRes.ok ? await statusRes.json() : null, p = status?.position
@@ -188,7 +234,7 @@
       bot = p && Number.isFinite(p.x) && Number.isFinite(p.z) ? { x: p.x, z: p.z } : null
       if (!center || follow) center = bot ? { x: bot.x, z: bot.z } : info?.house ? { x: info.house.x, z: info.house.z } : center
       schedule()
-    } catch {}
+    } catch {} finally { polling = false }
   }
   poll()
   setInterval(() => { if (document.body.dataset.mode === 'player' && !document.hidden) poll() }, 2000)

@@ -20,12 +20,16 @@ async function readHouse (workspaceRoot) {
 
 async function entries (dir) { try { return await fs.readdir(dir, { withFileTypes: true }) } catch { return [] } }
 
-// いちばん最近書き込まれた Realm・次元の区画一覧（Bot がいま居る場所の地図）。
-async function latestMap (root) {
+// Returning to a previously recorded surface need not write a new region.
+// Only fall back to modification times before any live observation.
+async function latestMap (root, current) {
+  if (current === null) return null
   let latest = null
   for (const realm of await entries(root)) {
+    if (current && realm.name !== current.realm) continue
     if (!realm.isDirectory() || !/^realm-/.test(realm.name) || !NAME.test(realm.name)) continue
     for (const dim of await entries(path.join(root, realm.name))) {
+      if (current && dim.name !== current.dimension) continue
       if (!dim.isDirectory() || !NAME.test(dim.name)) continue
       const regions = []
       let newest = 0
@@ -40,15 +44,24 @@ async function latestMap (root) {
       if (regions.length && (!latest || newest > latest.newest)) latest = { realm: realm.name, dimension: dim.name, regions, newest }
     }
   }
-  return latest && { realm: latest.realm, dimension: latest.dimension, regions: latest.regions }
+  if (latest) return { realm: latest.realm, dimension: latest.dimension, regions: latest.regions }
+  return current ? { ...current, regions: [] } : null
 }
 
 function createMapRoutes ({ workspaceRoot }) {
   const root = path.join(workspaceRoot, '.local', 'world-map')
+  let current
+  function observe (status) {
+    if (status.phase !== 'spawned') return
+    const id = status.realm?.id, dimension = status.dimension
+    const realm = 'realm-' + id
+    current = (typeof id === 'string' && id.length > 0 || Number.isSafeInteger(id)) &&
+      NAME.test(realm) && ['overworld', 'nether', 'end'].includes(dimension) ? { realm, dimension } : null
+  }
   // 戻り値 null は担当外の経路。
   async function handle (url) {
     if (url.pathname === '/api/map/info') {
-      return { type: 'json', body: { region: REGION, palette: PALETTE, house: await readHouse(workspaceRoot), map: await latestMap(root) } }
+      return { type: 'json', body: { region: REGION, palette: PALETTE, house: await readHouse(workspaceRoot), map: await latestMap(root, current) } }
     }
     if (url.pathname === '/api/map/region') {
       const realm = url.searchParams.get('realm'), dimension = url.searchParams.get('dimension')
@@ -62,7 +75,7 @@ function createMapRoutes ({ workspaceRoot }) {
     }
     return null
   }
-  return { handle }
+  return { handle, observe }
 }
 
 module.exports = { createMapRoutes }

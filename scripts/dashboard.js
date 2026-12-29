@@ -134,6 +134,7 @@ function createDashboard ({ controls = null, workspaceRoot = path.resolve(__dirn
         if (stopped || signal.aborted) return snapshot()
         if (!raw || Array.isArray(raw) || typeof raw.phase !== 'string') throw new Error('Invalid status response')
         latest = sanitizeStatus(raw, { apiAvailable: true, checkedAt, observedAt: clock() })
+        mapRoutes.observe(raw)
         apiAvailable = true
         // Auth/loading observations are current but cannot erase the last
         // useful world/inventory observation when the Bot later goes offline.

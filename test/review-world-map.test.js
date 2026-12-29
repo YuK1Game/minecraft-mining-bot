@@ -119,6 +119,118 @@ test('Realm が未確定のあいだは記録しない', () => {
   recorder.stop()
 })
 
+test('an earlier map index cannot put the returning Bot back in the End when live controls already see the overworld', async () => {
+  const events = {}, requests = [], icons = []
+  let tick, frame
+  const ctx = { setTransform () {}, fillRect () {}, beginPath () {}, stroke () {}, arc () {}, fill () { icons.push(this.fillStyle) } }
+  const element = () => ({ clientWidth: 64, clientHeight: 64, getContext: () => ctx, append () {}, before () {}, setAttribute () {}, addEventListener () {} })
+  const status = { online: true, position: { x: -300, z: 400 } }
+  require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../dashboard/map.js'), 'utf8'), {
+    document: { querySelector: element, createElement: element, body: { dataset: { mode: 'player' } } },
+    window: { addEventListener: (name, cb) => { events[name] = cb } },
+    ResizeObserver: class { observe () {} }, setInterval: cb => { tick = cb },
+    requestAnimationFrame: cb => { frame = cb; return 1 },
+    fetch: async url => {
+      if (url.startsWith('/api/map/region')) { requests.push(url); return { ok: false, status: 404 } }
+      return { ok: true, json: async () => url === '/api/status' ? status :
+        { region: 256, map: { realm: 'realm-7', dimension: 'end', regions: [{ rx: 0, rz: 0, version: 123 }] } } }
+    }
+  })
+  const draw = async () => { await new Promise(resolve => setImmediate(resolve)); frame() }
+  await draw()
+  events['dashboard-control-live']({ detail: { ready: true, realm: { id: 7 }, dimension: 'overworld', position: status.position } })
+  tick()
+  await draw()
+  tick()
+  await draw()
+  assert.deepEqual(requests, ['/api/map/region?realm=realm-7&dimension=overworld&rx=-2&rz=1'])
+  assert.equal(icons.at(-1), '#18d657')
+})
+
+test('a delayed region from the End cannot overwrite an overworld region at the same coordinates', async () => {
+  let dimension = 'end', finishEnd, tick, frame
+  const drawn = [], pending = new Promise(resolve => { finishEnd = resolve })
+  const ctx = {
+    setTransform () {}, fillRect () {}, strokeRect () {}, beginPath () {}, arc () {}, fill () {}, stroke () {},
+    createImageData: () => ({ data: new Uint8Array(4) }),
+    drawImage: c => drawn.push(c.first), putImageData () {}
+  }
+  const element = () => {
+    const c = { clientWidth: 80, clientHeight: 80, getContext: () => ({ ...ctx, putImageData: img => { c.first = img.data[0] } }),
+      append () {}, before () {}, setAttribute () {}, addEventListener () {} }
+    return c
+  }
+  const bytes = color => new Uint8Array([0, 0, 0, 0, color, 0, 0, 0]).buffer
+  require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../dashboard/map.js'), 'utf8'), {
+    document: { querySelector: element, createElement: element, body: { dataset: { mode: 'player' } } },
+    window: { addEventListener () {} }, ResizeObserver: class { observe () {} }, setInterval: cb => { tick = cb },
+    requestAnimationFrame: cb => { frame = cb; return 1 },
+    fetch: async url => {
+      if (url === '/api/status') return { ok: true, json: async () => ({ online: true, position: { x: 0, z: 0 } }) }
+      if (url === '/api/map/info') return { ok: true, json: async () => ({
+        region: 1, palette: [null, '#ff0000', '#00ff00'],
+        map: { realm: 'realm-7', dimension, regions: [{ rx: 0, rz: 0, version: 1 }] }
+      }) }
+      return { ok: true, arrayBuffer: async () => url.includes('dimension=end') ? pending : bytes(2) }
+    }
+  })
+  const draw = async () => {
+    await new Promise(resolve => setImmediate(resolve))
+    const next = frame
+    frame = null
+    next?.()
+  }
+  await draw()
+  dimension = 'overworld'
+  tick()
+  await draw()
+  await draw()
+  assert.deepEqual(drawn, [0])
+  finishEnd(bytes(1))
+  await draw()
+  tick()
+  await draw()
+  assert.deepEqual(drawn, [0, 0])
+})
+
+test('map follows live Realm and dimension even after returning to an unchanged region', async t => {
+  const { createDashboard } = require('../scripts/dashboard')
+  const root = tmp(), dir = path.join(root, '.local', 'world-map')
+  const store = createWorldMapStore({ root: dir })
+  store.set('7', 'overworld', -5, 300, { color: 1, height: 70 })
+  store.set('7', 'end', 0, 0, { color: 2, height: 64 })
+  store.set('9', 'overworld', 800, 900, { color: 3, height: 66 })
+  store.flush()
+  fs.utimesSync(path.join(dir, 'realm-7', 'overworld', 'r.-1.1.bin'), 1, 1)
+  fs.utimesSync(path.join(dir, 'realm-7', 'end', 'r.0.0.bin'), 2, 2)
+  let dimension = 'end', realm = '7'
+  const dash = createDashboard({ workspaceRoot: root, requestStatus: async () => ({
+    phase: 'spawned', health: 20, realm: { id: realm }, dimension
+  }) })
+  t.after(async () => { await dash.stop(); fs.rmSync(root, { recursive: true, force: true }) })
+  const read = async () => {
+    await dash.pollOnce()
+    let data
+    await dash.handler({ method: 'GET', url: '/api/map/info', headers: { host: '127.0.0.1:3001' } }, {
+      writeHead: status => assert.equal(status, 200), end: bytes => { data = JSON.parse(String(bytes)) }
+    })
+    return data.map
+  }
+  assert.equal((await read()).dimension, 'end')
+  dimension = 'overworld'
+  const back = await read()
+  assert.equal(back.realm, 'realm-7')
+  assert.equal(back.dimension, 'overworld')
+  assert.deepEqual(back.regions.map(r => [r.rx, r.rz]), [[-1, 1]])
+  dimension = 'nether'
+  assert.deepEqual(await read(), { realm: 'realm-7', dimension: 'nether', regions: [] })
+  realm = 9
+  dimension = 'overworld'
+  assert.equal((await read()).realm, 'realm-9')
+  realm = '../7'
+  assert.equal(await read(), null)
+})
+
 test('管理画面は最新の Realm・次元の区画一覧と区画データ、本拠点を返す', async () => {
   const root = tmp()
   const store = createWorldMapStore({ root: path.join(root, '.local', 'world-map') })
