@@ -142,8 +142,43 @@ body.v2 .control-panel .mode-switch button[aria-pressed=true]:disabled{opacity:1
 #control[data-mode=player] #control-plan, #control[data-mode=player] #control-resume, #control[data-mode=player] #control-cancel { display: none; }
 body.v2[data-mode=player] .work-sidebar > .quarry { display: none; }
 body.v2[data-mode=player] .work-sidebar > .logs-panel { margin: 0; min-height: 220px; }
-@media (min-width: 1181px) {
-  body.v2[data-mode=player] .workspace-grid { flex: 1 1 0; height: auto; min-height: 0; }
+/* The player controls need less width than the quarry controls. Keep
+   the hotbar on screen when the dashboard shares a window with chat. */
+@media (min-width: 1024px) and (max-width: 1180px) {
+  body.v2[data-mode=player] { min-height: 100dvh; display: flex; flex-direction: column; }
+  body.v2[data-mode=player] .shell { flex: 1; min-height: 0; gap: 6px; padding: 6px 8px 8px; }
+  body.v2[data-mode=player] .vitals-bar { flex-wrap: nowrap; padding: 5px 12px; }
+  body.v2[data-mode=player] .vitals-bar .vital { flex: 1 1 0; }
+  body.v2[data-mode=player] .feet { flex: 1.7 1 0; border: 0; padding: 0 0 0 12px; gap: 8px; }
+  body.v2[data-mode=player] .feet-values { gap: 10px; font-size: 16px; }
+  body.v2[data-mode=player] .control-columns { grid-template-columns: minmax(275px,1fr) minmax(0,1.6fr) minmax(228px,.75fr); }
+  body.v2[data-mode=player] .control-col { gap: 6px; }
+  body.v2[data-mode=player] .control-col.control-run { grid-column: auto; border-top: 0; border-left: 1px solid var(--edge); margin-top: 0; padding-top: 0; }
+  body.v2[data-mode=player] .run-buttons { grid-template-columns: 1fr 1fr; gap: 6px; }
+  body.v2[data-mode=player] .panel-title { gap: 5px 8px; padding: 4px 10px; }
+  body.v2[data-mode=player] .panel-title h2 { font-size: 17px; }
+  body.v2[data-mode=player] .inventory-panel .panel-title { gap: 4px 5px; padding-inline: 8px; }
+  body.v2[data-mode=player] .inventory-panel .proof-badge { padding-inline: 6px; }
+  body.v2[data-mode=player] .logs-head { flex: none; }
+  body.v2[data-mode=player] .log-view { flex: 1 1 0; min-height: 0; height: auto; }
+}
+@media (min-width: 1024px) {
+  body.v2[data-mode=player] .workspace-grid { flex: 1 1 0; height: auto; min-height: 320px; }
   body.v2[data-mode=player] .work-sidebar { height: 100%; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
   body.v2[data-mode=player] .work-sidebar > .logs-panel { flex: none; height: auto; min-height: 0; }
+  body.v2[data-mode=player] .inv-body {
+    container-type: size;
+    --slot-cap: clamp(28px, calc((100cqb - 92px) / 5), 52px);
+    --slot-gap: 3px;
+    padding: 5px 12px 6px;
+    min-height: 0;
+    gap: 2px;
+    justify-content: safe center;
+    overflow-y: auto;
+  }
+  body.v2[data-mode=player] .inv-body > * { flex-shrink: 0; }
+  body.v2[data-mode=player] .inv-label { margin-top: 1px; font-size: 13px; }
+  body.v2[data-mode=player] .equipment-name { font-size: 12px; }
+  body.v2[data-mode=player] .hotbar-grid { margin-bottom: 16px; }
+  body.v2[data-mode=player] .hotbar-grid .slot-number { bottom: -16px; font-size: 12px; }
 }
