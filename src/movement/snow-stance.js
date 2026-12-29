@@ -16,6 +16,11 @@ const snowHeight = block => {
   const h = Number(block?.properties?.height)
   return Number.isInteger(h) && h >= 0 && h <= 7 ? h : null
 }
+// A walkable layer can still obstruct the ray to the block below it.
+const clearableLayer = b => b?.known === true && b.name === 'minecraft:snow_layer' && b.boundingBox === 'empty' &&
+  b.natural !== false && !b.protected && !b.protectionSource && !b.extra?.length &&
+  [0, false].includes(b.properties?.covered_bit) && Number.isInteger(b.properties?.height) &&
+  b.properties.height >= 0 && b.properties.height <= 7
 // Snow thick enough to lift the feet: a route reads it as a cell to dig, not as open room.
 const deepSnow = block => block?.known === true && bare(block.name) === 'snow_layer' && snowHeight(block) > 0
 
@@ -60,4 +65,4 @@ function snowEdgeCenter (getBlock, feet) {
   return edge ? { x: cx + 0.5, y, z: cz + 0.5 } : null
 }
 
-module.exports = { snowStance, deepSnow, snowEdgeCenter, MAX_RISE }
+module.exports = { snowStance, deepSnow, clearableLayer, snowEdgeCenter, MAX_RISE }

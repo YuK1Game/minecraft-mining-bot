@@ -17,9 +17,7 @@ const allowed = b => b?.known === true && !b.protected && !b.protectionSource &&
   !terrainHazard(b, { dripstone: true, cobweb: true }) && !/water|gravel|sand$|concrete_powder|anvil/.test(b.name)
 // A zero-height snow layer can support a start only via the full block
 // underneath. Layers in the next column are mined before their support.
-const layer = b => b?.name === 'minecraft:snow_layer' && allowed(b) && b.boundingBox === 'empty' &&
-  b.natural !== false && [0, false].includes(b.properties?.covered_bit) &&
-  Number.isInteger(b.properties?.height) && b.properties.height >= 0 && b.properties.height <= 7
+const { clearableLayer: layer } = require('../../movement/snow-stance')
 const solidSnow = b => b?.name === 'minecraft:snow' && Number.isSafeInteger(b.runtimeId)
 const cuttable = b => layer(b) || allowed(b) && b.boundingBox === 'block' && b.natural !== false &&
   (SOIL.test(b.name) || ROCK.test(b.name) || HARD.test(b.name) || solidSnow(b))

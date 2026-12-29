@@ -80,3 +80,55 @@ test('a travel snow clearance cannot harvest snow for a quarry, break ice or cle
     assert.equal(preview.ready, issue === 'valid', issue + ' ' + JSON.stringify(preview.errors))
   }
 })
+
+async function snowyStep (problem) {
+  const f = ridge(), target = { x: 1, y: 64, z: 0 }
+  let feet = { x: 0.5, y: 65, z: 0.5 }, cancelled = false
+  let layer = { ...f.block('snow_layer'), boundingBox: 'empty', properties: { covered_bit: 0, height: 0 } }
+  let floor = f.block('grass_block')
+  if (problem === 'protected') layer.protected = true
+  if (problem === 'covered') layer.properties.covered_bit = 1
+  if (problem === 'unknown') layer.known = false
+  if (problem === 'wet') layer.extra = [f.block('water')]
+  const world = { getBlock: (x, y, z) => {
+    if (x === 1 && z === 0 && y === 65) return layer
+    if (x === 1 && z === 0 && y === 64) return floor
+    return f.block(y < 65 ? 'grass_block' : 'air')
+  } }
+  const mining = createMining({ getState: () => f.state, world, getInput: () => ({}) })
+  const dug = []
+  const ports = {
+    feet: () => feet, block: world.getBlock, fill: () => 0,
+    canMine: p => mining.preview([p]).ready,
+    mine: async p => {
+      assert.equal(p.travelStep, true)
+      assert.equal(mining.preview([p]).ready, true)
+      dug.push(p.y)
+      if (p.y === 65) {
+        if (problem !== 'no receipt') layer = f.block('air')
+        if (problem === 'changed') floor = f.block('dirt')
+        if (problem === 'cancelled') cancelled = true
+      } else floor = f.block('air')
+      return true
+    },
+    walk: async p => { feet = p; return true }
+  }
+  if (!problem) assert.equal(ports.canMine({ ...target, travelStep: true }), false)
+  const out = await buildWalk({ ports, target, done: p => p.x === 1 && p.z === 0 && p.y === 64,
+    aborted: () => cancelled, limits: { pad: 0, rise: 0 }, rounds: 1 })
+  return { out, dug }
+}
+
+test('a walkable zero-height layer covering the next downhill cut is mined before the soil', async () => {
+  const { out, dug } = await snowyStep()
+  assert.deepEqual(dug, [65, 64], JSON.stringify(out))
+  assert.equal(out.ok, true)
+})
+
+test('a refused, unreceived or interrupted snow clearance never authorizes the underlying cut', async () => {
+  for (const problem of ['protected', 'covered', 'unknown', 'wet', 'no receipt', 'changed', 'cancelled']) {
+    const { out, dug } = await snowyStep(problem)
+    assert.equal(out.ok, false, problem)
+    assert.deepEqual(dug, ['no receipt', 'changed', 'cancelled'].includes(problem) ? [65] : [], problem)
+  }
+})

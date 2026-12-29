@@ -18,7 +18,7 @@
 const { planBuildRouteAsync, keyOf, SAFE_FALL, MAX_FALL } = require('../movement/build-route')
 const { createHouseProtection } = require('../safety/house-protection')
 const { centreOnColumn } = require('./pillar-centre')
-const { snowStance, deepSnow } = require('../movement/snow-stance')
+const { snowStance, deepSnow, clearableLayer } = require('../movement/snow-stance')
 const { createMemo, failureRecord, sameFailure, transientFailure } = require('./build-walk-memo')
 
 const AIR = /^minecraft:(?:air|cave_air|void_air)$/
@@ -106,7 +106,28 @@ async function buildWalk ({ ports, target, done: asked, log = () => {}, aborted 
       const seen = block(at.x, at.y, at.z)
       const cut = seen?.known && seen.name === 'minecraft:snow' && Number.isSafeInteger(seen.runtimeId)
         ? { ...at, accessPreparation: 'travel_snow', expectedName: seen.name, expectedRuntimeId: seen.runtimeId } : at
-      const tool = ports.canMine(cut) || (cut === at && await ports.pick?.(at) && ports.canMine(at))
+      let tool = ports.canMine(cut)
+      const here = cell()
+      if (!tool && here && at.y === here.y - 1 && Math.abs(here.x - at.x) + Math.abs(here.z - at.z) === 1 &&
+          seen?.known === true && seen.boundingBox === 'block' && seen.natural !== false && !seen.extra?.length &&
+          !seen.protected && !seen.protectionSource && Number.isSafeInteger(seen.runtimeId)) {
+        const over = { x: at.x, y: at.y + 1, z: at.z, travelStep: true }
+        const cover = block(over.x, over.y, over.z)
+        if (clearableLayer(cover) && cover.properties.height === 0 && !aborted() && ports.canMine(over)) {
+          const name = seen.name, id = seen.runtimeId
+          const ok = await ports.mine(over)
+          const top = block(over.x, over.y, over.z), below = block(at.x, at.y, at.z)
+          if (!ok || aborted() || top?.known !== true || top.extra?.length || !AIR.test(top.name) ||
+              below?.known !== true || below.name !== name || below.runtimeId !== id || below.protected ||
+              below.protectionSource || below.natural === false || below.extra?.length) {
+            why = 'SNOW_CLEARANCE_CHANGED'
+            return false
+          }
+          mined++
+          tool = ports.canMine(cut)
+        }
+      }
+      tool ||= cut === at && await ports.pick?.(at) && ports.canMine(at)
       if (aborted()) return false
       if (!tool && (cut !== at || !ports.canDig?.(at))) { why = ports.reason?.(cut) ?? 'CANNOT_MINE'; refuse(at, why); return false }
       if (!await (tool ? ports.mine(cut) : ports.dig(at))) { why = ports.why?.() ?? 'MINE_FAILED'; refuse(at, why); return false }
