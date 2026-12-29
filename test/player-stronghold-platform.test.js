@@ -48,7 +48,7 @@ function arena () {
       insertions.push(position)
       f.properties.end_portal_eye_bit = 1
       items[0].count--
-      if (insertions.length === 12) for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
+      if (frames(p).every(q => set.get(key(q))?.properties?.end_portal_eye_bit === 1)) for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) {
         set.set(key({ x: p.x + x, y: p.y, z: p.z + z }), block('end_portal'))
       }
     }
@@ -93,6 +93,22 @@ test('raised frames use confirmed exterior steps, twelve real uses and nine open
   assert.ok(atSite(f.memory, f.ctx.getFeet(), f.ctx.shared.playerHouse.origin))
   f.memory.end.returnAttempt = { sequence: 7 }
   assert.equal(atSite(f.memory, f.ctx.getFeet(), f.ctx.shared.playerHouse.origin), false)
+})
+
+test('the twelve-eye travel budget supplies only unfilled frames and keeps every surplus eye', async () => {
+  for (const filled of [0, 1, 5, 11]) {
+    const f = arena()
+    f.items[0].count = 12
+    const ready = frames(f.p).slice(0, filled)
+    for (const q of ready) f.set.get(f.key(q)).properties.end_portal_eye_bit = 1
+    for (let n = 0; n < 45 && !active(f.get, f.p); n++) await f.step()
+    assert.ok(active(f.get, f.p))
+    assert.equal(f.insertions.length, 12 - filled)
+    assert.deepEqual(f.insertions.map(f.key).sort(), frames(f.p).slice(filled).map(f.key).sort())
+    assert.equal(f.items[0].count, filled)
+    assert.equal((await f.step()).ready, true)
+    assert.equal(f.items[0].count, filled)
+  }
 })
 
 test('unknown ring, missing position receipt, or missing spawn confirmation prevents building the exterior steps', async () => {
