@@ -47,6 +47,42 @@ test('server dimension switch requires matching ACK and destination terrain; rel
   assert.deepEqual(replay, ['start_game', 'change_dimension'])
 })
 
+test('world death total counts lifecycle advances once across reloads, reconnects and seed changes', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'player-deaths-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const live = { profile: 'bot', realm: { id: 'r' }, connectionId: 'a', dimension: 'overworld', health: 20, worldSeed: '1' }
+  const life = { deathId: 0, dead: false }
+  const open = () => createDragonState({ root, shared: {}, getState: () => live, getLife: () => life })
+  let state = open()
+  const observe = async expected => {
+    await Promise.all([state.observe(), state.observe()])
+    assert.equal(state.snapshot().deathCount, expected)
+  }
+  await observe(0)
+  life.deathId = 1
+  life.dead = true
+  await observe(1)
+  life.dead = false
+  live.dimension = 'end'
+  const legacy = state.record()
+  delete legacy.deathCount
+  await state.save(legacy)
+  state = open()
+  await observe(1)
+  life.deathId = 3
+  await observe(3)
+  live.connectionId = 'b'
+  life.deathId = 0
+  state = open()
+  await observe(3)
+  life.deathId = 1
+  await observe(4)
+  live.worldSeed = '2'
+  live.connectionId = 'c'
+  life.deathId = 0
+  await observe(0)
+})
+
 test('death returning from the End persists separately from progress; delayed steps and other Realm/account/world records are isolated', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'player-dragon-state-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))

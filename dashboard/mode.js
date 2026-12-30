@@ -8,6 +8,10 @@
   const labels = { quarry: '⛏ 露天掘り', player: '🧭 プレイヤー' }
   const quarryText = { stepArea: $('step-area').textContent, target: $('target-heading').textContent, start: $('start').innerHTML }
   let live = null
+  const deaths = element('span', 'badge mode-deaths', '死亡 —')
+  deaths.hidden = true
+  deaths.title = 'このワールドでのBotの死亡回数'
+  document.getElementById('connection-badge')?.after(deaths)
 
   const switcher = element('span', 'mode-switch')
   switcher.setAttribute('role', 'group'); switcher.setAttribute('aria-label', 'モード')
@@ -177,6 +181,9 @@
       button.disabled = !mode || !idle || working && name !== current
     }
     panel.dataset.mode = current
+    deaths.hidden = !player
+    const count = mode?.player?.stages?.find(s => s.id === 'return')?.checks?.find(c => c.label === '死亡回数')?.value
+    deaths.textContent = '死亡 ' + (count ?? '—')
     // In player mode the log stands beside the inventory, where the quarry's figures are in quarry mode.
     document.body.dataset.mode = current
     const logs = document.getElementById('logs'), side = document.querySelector?.('.work-sidebar'), grid = document.querySelector?.('.workspace-grid')

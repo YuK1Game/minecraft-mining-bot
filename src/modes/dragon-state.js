@@ -106,7 +106,13 @@ function createDragonState ({ root, shared, getState, getLife = () => null, getW
       const sameConnection = life && life.connectionId === env.connectionId
       const newDeath = env.deathId != null && (sameConnection ? env.deathId > (life.deathId ?? 0) : env.deathId > 0)
       const deadNow = env.dead && !(sameConnection && life.dead && env.deathId === life.deathId)
-      let value = current
+      // deathId is monotonic within one connection. Migrate older saves
+      // from the last observed counter, retaining evidence of a prior loss.
+      const previous = life?.deathId ?? 0
+      const total = current.deathCount ?? Math.max(previous, current.lastDeath ? 1 : 0)
+      const advance = newDeath ? env.deathId - (sameConnection ? previous : 0) : 0
+      const deathCount = total + advance
+      let value = deathCount === current.deathCount ? current : { ...current, deathCount }
       if (newDeath || deadNow) {
         const receipt = shared.dragonDeathLocation
         const from = receipt?.connectionId === env.connectionId && receipt.deathId === env.deathId ? receipt : null
@@ -130,7 +136,7 @@ function createDragonState ({ root, shared, getState, getLife = () => null, getW
             ...(nextMine ? { mine: nextMine } : {})
           }
         }
-        value = { ...current, early, lootRecovery: null, lastDeath: { stage: current.stage, at, dimension, position: position ? { x: Math.floor(position.x), y: Math.floor(position.y), z: Math.floor(position.z) } : null }, recovery: { fromStage: current.stage, dimension, position, deathId: env.deathId, cause: from?.cause ?? null, at, repeated: !!recent, deathInventory: entry.lastInventory ?? null } }
+        value = { ...value, early, lootRecovery: null, lastDeath: { stage: current.stage, at, dimension, position: position ? { x: Math.floor(position.x), y: Math.floor(position.y), z: Math.floor(position.z) } : null }, recovery: { fromStage: current.stage, dimension, position, deathId: env.deathId, cause: from?.cause ?? null, at, repeated: !!recent, deathInventory: entry.lastInventory ?? null } }
       }
       const transition = shared.dragonDimensionTransition
       if (transition && transition.connectionId === env.connectionId && transition.to === env.dimension && (current.lastTransition?.connectionId !== transition.connectionId || current.lastTransition?.sequence !== transition.sequence)) value = { ...value, lastTransition: structuredClone(transition) }

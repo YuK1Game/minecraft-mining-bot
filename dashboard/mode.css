@@ -182,3 +182,11 @@ body.v2[data-mode=player] .work-sidebar > .logs-panel { margin: 0; min-height: 2
   body.v2[data-mode=player] .hotbar-grid { margin-bottom: 16px; }
   body.v2[data-mode=player] .hotbar-grid .slot-number { bottom: -16px; font-size: 12px; }
 }
+
+body.v2 .badge.mode-deaths[hidden] { display: none; }
+body.v2 .badge.mode-deaths { color: #563a39; background: #fff4f2; border-color: #ead8d5; font-variant-numeric: tabular-nums; }
+body.v2 .badge.mode-deaths::before { content: "☠︎"; width: auto; height: auto; background: none; font-size: 16px; line-height: 1; }
+@media (max-width: 640px) {
+  body.v2 .badge.mode-deaths { padding: 3px 6px; font-size: 11px; }
+  body.v2 .badge.mode-deaths::before { display: none; }
+}

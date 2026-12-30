@@ -440,6 +440,7 @@ function stageChecks (stage, rawItems, house, record, options = {}) {
       ]
     }
     case 'return': return [
+      ...(Number.isSafeInteger(record?.deathCount) && record.deathCount >= 0 ? [check('死亡回数', true, `${record.deathCount}回`)] : []),
       check('帰還ポータルを確認', end?.victory || end?.preexisting),
       check('生存したまま現世に戻ったことを確認（遠征完了）', stage.reached)
     ]

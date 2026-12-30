@@ -33,8 +33,22 @@ function view () {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../dashboard/mode.js'), 'utf8'), { document, window })
   const find = id => document.getElementById('control-' + id)
   const road = ({ current = 'player', player }) => render({ detail: { ready: true, mode: { current, player } } })
-  return { find, road, detail: document.body.children[0] }
+  return { find, road, detail: document.body.children[0], connection: document.getElementById('connection-badge') }
 }
+
+test('the death badge follows the world receipt through the live control and resets to zero', () => {
+  const { road, connection } = view()
+  const record = { stage: 'early', deathCount: 1 }
+  const control = createDashboardControl({ getState: () => ({}), getQuarry: () => null,
+    getMode: () => ({ status: () => ({ mode: 'player', player: playerStages({ known: true, items: [] }, null, null, record) }) }) })
+  for (const count of [1, 12, 0, undefined]) {
+    record.deathCount = count
+    road(control.snapshot().mode)
+    assert.equal(connection.following.textContent, '死亡 ' + (count == null ? '—' : count + '回'))
+  }
+  road({ current: 'quarry', player: control.snapshot().mode.player })
+  assert.equal(connection.following.hidden, true)
+})
 
 test('player dashboard distinguishes manual stop, active play, and a completed expedition', () => {
   const { find, road } = view()
