@@ -765,7 +765,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         lastWhy = lastWhy ?? `${step.id} (${step.position.x}, ${step.position.y}, ${step.position.z}) へ向かうため家の外へ出られません`
       }
     }
-    return answer('blocked', 'WATERGUARD_PLACEMENT_UNREACHED', { reason: lastWhy ?? `${step.id} (${step.position.x}, ${step.position.y}, ${step.position.z}) に置ける立ち位置がありません（${triedWhy()}）` })
+    return answer('blocked', 'WATERGUARD_PLACEMENT_UNREACHED', { reason: lastWhy && tried.stands ? `${lastWhy}（${step.id}・${triedWhy()}）` : lastWhy ?? `${step.id} (${step.position.x}, ${step.position.y}, ${step.position.z}) に置ける立ち位置がありません（${triedWhy()}）` })
   }
   try {
     if (!await approach.prepare(step)) result = answer('blocked', 'WATERGUARD_CONSTRUCTION_ACCESS_UNCONFIRMED')

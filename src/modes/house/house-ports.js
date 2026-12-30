@@ -68,7 +68,13 @@ function createHousePorts ({ operations, getBlock, getInventory, memory = null, 
     const item = items().find(stack => stack?.name === name && stack.count > 0)
     if (!item) return false
     const slot = item.slot <= 8 ? item.slot : 0
-    return operations.interactions.previewHouseBlock({ ...geometry(plan), slot })?.ready === true || item.slot > 8
+    if (item.slot > 8) return true
+    // The preview's own refusal, so a stand turned down by it says why (「設置の事前確認 6」 at the starter's door told
+    // nothing more, live 2026-12-30 19:44 JST).
+    const answer = operations.interactions.previewHouseBlock({ ...geometry(plan), slot })
+    if (answer?.ready === true) return true
+    why = String(answer?.errors?.[0] ?? '設置できません').slice(0, 160)
+    return false
   }
   // Water and button/hatch clicks share the same guarded hotbar selection.
   // A failed click that might have reached the server is never sent twice.
