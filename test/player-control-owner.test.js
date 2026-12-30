@@ -92,6 +92,9 @@ test('a walk\'s claim holds combat off, except from a hostile in contact while a
   assert.equal(standsDown({ shared: world.shared, target: far, state, armed: true, now: world.clock }), true)
   assert.equal(standsDown({ shared: world.shared, target: near, state, armed: () => true, now: world.clock }), false)
   assert.equal(standsDown({ shared: world.shared, target: near, state, armed: () => false, now: world.clock }), true)
+  // Combat's own measure in reach counts as contact (live 2026-12-30 18:48:45 JST: 2.8 m, ended on PLAYER_FLEE).
+  assert.equal(standsDown({ shared: world.shared, target: far, state, armed: true, now: world.clock, distance: 2.8 }), false)
+  assert.equal(standsDown({ shared: world.shared, target: far, state, armed: true, now: world.clock, distance: 7.8 }), true)
   let asked = 0
   standsDown({ shared: world.shared, target: far, state, armed: () => { asked++; return true }, now: world.clock })
   assert.equal(asked, 0, 'the weapon is only asked in contact')

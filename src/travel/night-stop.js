@@ -111,6 +111,10 @@ const inPit = (lid, feet) => !!lid && !!feet && Math.floor(feet.x) === lid.x && 
 // - One hold at the same lid lasts at most HOLD_MAX_MS; then the Bot leaves and fights (user 2026-12-05: every wait has
 //   a time limit; 2026-11-29: killing them fast is the survival strategy).
 const HOLD_MAX_MS = 5 * 60 * 1000
+// The dawn wave: two of the run's deaths came within two minutes of leaving the pit at dawn, among the night's monsters
+// (2026-12-30 15:21:58 JST at clock ~1900, 18:48:48 JST 75 s after clock 83). Stay covered while one is within
+// DAWN_HOLD_M until the clock passes DAWN_HOLD_UNTIL (sunlit zombies and skeletons burn by then), within HOLD_MAX_MS.
+const DAWN_HOLD_UNTIL = 2400, DAWN_HOLD_M = 24
 const HOLD_GAP_MS = 60 * 1000 // a hold that has not been asked for this long starts afresh
 const REACH_ACROSS = 7, REACH_DOWN = 5, REACH_UP = 5, REACH_CELLS = 4000
 const holds = new Map()
@@ -155,7 +159,7 @@ function exitThreat (lid, hostiles, getBlock, dayTime, now = Date.now()) {
     const d = Math.hypot(a.position.x - lid.x - 0.5, a.position.z - lid.z - 0.5)
     const onLid = a.entityType === 'minecraft:creeper' && d <= 5 && Math.abs(a.position.y - lid.y - 1) <= 2
     const inReach = d <= 4 && Math.abs(a.position.y - lid.y - 1) <= 2
-    if (!onLid && !inReach && !(Number.isFinite(dayTime) && dayTime < 1200 && d <= 16)) continue
+    if (!onLid && !inReach && !(Number.isFinite(dayTime) && dayTime < DAWN_HOLD_UNTIL && d <= DAWN_HOLD_M)) continue
     const top = getBlock(lid.x, lid.y, lid.z)
     if (!top?.known || top.boundingBox !== 'block') return null
     if ((onLid || inReach) && walledOff(lid, a.position, getBlock)) continue

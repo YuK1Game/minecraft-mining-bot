@@ -16,13 +16,14 @@ test('an intact lid stays shut for nearby dawn mobs, not the ones in deep caves'
   const look = (dayTime, solid = true) => exitThreat(lid, [actor], () => ({ known: true, boundingBox: solid ? 'block' : 'empty' }), dayTime)
   assert.ok(look(200))
   assert.equal(look(200, false), null)
-  assert.equal(look(1800), null)
+  assert.ok(look(1800), 'the dawn wave holds until the clock passes 2400')
+  assert.equal(look(2600), null)
   actor.position.y = 53
   assert.equal(look(200), null)
   actor.position = { x: 4, y: 71, z: 0.5 }
-  assert.ok(look(1800), 'a surface archer still in melee reach is directly above the exit')
+  assert.ok(look(2600), 'a surface archer still in melee reach is directly above the exit')
   actor.entityType = 'minecraft:creeper'
-  assert.ok(look(1800))
+  assert.ok(look(2600))
   actor.alive = false
   assert.equal(look(200), null)
 })

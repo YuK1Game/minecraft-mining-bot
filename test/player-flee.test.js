@@ -138,7 +138,7 @@ test('the flee ends after twenty seconds', async () => {
 
 test('the combat work guard stands down while the flee flag is live', () => {
   const source = runtimeSource()
-  assert.equal(source.match(/reason: 'EMPTY_HANDED_AVOID' \}; if \(playerFleeing\(target, state\)\) return \{ allowed: false, reason: 'PLAYER_FLEE' \}/g)?.length, 2)
+  assert.equal(source.match(/reason: 'EMPTY_HANDED_AVOID' \}; if \(playerFleeing\(target, state, info\)\) return \{ allowed: false, reason: 'PLAYER_FLEE' \}/g)?.length, 2)
 })
 
 test('armed and in melee contact the Bot keeps fighting; unarmed it still runs', () => {

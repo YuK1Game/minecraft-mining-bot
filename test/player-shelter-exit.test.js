@@ -23,7 +23,7 @@ function scene () {
     bypass: () => require('../src/modes/pit-bypass').advance(pit, { hands, block, hostiles: () => actors, cancelled: () => false }),
     uncover: async lid => { lids.push(lid); return true }
   }).tick
-  return { pit, hands, block, actors, tick, changes, digs, lids, day: () => { time = 2200 }, die: () => { life = 'b' } }
+  return { pit, hands, block, actors, tick, changes, digs, lids, day: () => { time = 2600 }, die: () => { life = 'b' } }
 }
 
 test('a persistent dawn threat leads to another covered exit with a dry floor, keeping the old lid intact', async () => {
@@ -33,7 +33,7 @@ test('a persistent dawn threat leads to another covered exit with a dry floor, k
   w.day()
   for (let i = 0; i < 12 && !w.lids.length; i++) await w.tick()
   assert.equal(w.lids.length, 1)
-  assert.equal(exitThreat(w.lids[0], w.actors, w.block, 2200), null)
+  assert.equal(exitThreat(w.lids[0], w.actors, w.block, 2600), null)
   assert.equal(w.block(0,62,0).name, 'minecraft:dirt')
   assert.ok(w.digs.length >= 6 && w.digs.every(p => p.y < 62 && p.travelStep && p.accessPreparation === 'quarry' && p.expectedName === 'minecraft:dirt'))
 })

@@ -75,9 +75,13 @@ function holderOf (shared, { now = Date.now(), scope } = {}) {
 }
 
 // The combat side of rule 2. `armed` may be a function: it is only asked in contact.
-function standsDown ({ shared, target, state, armed, now = Date.now(), scope }) {
+// `distance`, when the caller has it, is combat's own measure to the target: within CONTACT_M by it counts as contact
+// too. Live 2026-12-30 18:48:44-45 JST a zombie villager 2.8 m off by combat's measure hit the Bot 10.6 → 5.6 while the
+// fight on it ended twice 「Work mode bound: PLAYER_FLEE」 under a walk out of a skeleton's line of fire; it died at 18:48:48.
+function standsDown ({ shared, target, state, armed, now = Date.now(), scope, distance = null }) {
   if (!holderOf(shared, { now, scope })) return false
-  return !(inContact(target, state) && (typeof armed === 'function' ? armed() : armed) === true)
+  const contact = (Number.isFinite(distance) && distance <= CONTACT_M) || inContact(target, state)
+  return !(contact && (typeof armed === 'function' ? armed() : armed) === true)
 }
 
 // What can still send, from the parts the caller knows: { name: { on, stop } }. A part that
