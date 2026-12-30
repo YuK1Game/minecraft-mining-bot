@@ -104,10 +104,55 @@ function prepStep (step, origin) {
     expectedCells: [{ id: step.id, position: step.position, item: 'cobblestone', nativeItem: 'minecraft:cobblestone', shape: 'full_block', state: {}, component: 'site.ground' }] }
 }
 
+// A fresh world's base is first walked to the place the seed gives for the run (base-target.js): beside the stronghold
+// and the nether fortress, on wooded ground. Only with no earlier house or chest, so a running world never moves.
+const PLAN_ARRIVE_M = 64, PLAN_GAIN_M = 32, PLAN_TRIES = 6
+async function toBasePlan (ctx, state) {
+  if (state.previousHouse?.origin || state.previousBase || typeof ctx.travelTo !== 'function') return null
+  if (state.basePlan === undefined) {
+    let seed = null
+    try { seed = ctx.runtime?.host?.()?.meta?.startGame?.seed ?? null } catch { seed = null }
+    if (seed == null) return null
+    const plan = require('./base-target').basePlan(seed, ctx.getFeet())
+    state.basePlan = plan ? { ...plan, arrived: false, misses: 0 } : null
+    if (plan) ctx.log?.(`プレイヤーモード: 拠点は地下要塞 (${plan.stronghold.x}, ${plan.stronghold.z}) とネザー要塞 (ネザー ${plan.fortress.x}, ${plan.fortress.z}) に近い ${plan.biome} の (${plan.x}, ${plan.z}) に置きます（移動の見積り ${plan.stayCost} → ${plan.cost}）`)
+    if (!await save(ctx)) return waiting('拠点の目的地を保存します。', 'WATERGUARD_CHECKPOINT')
+  }
+  const plan = state.basePlan
+  if (!plan || plan.arrived || plan.givenUp) return null
+  const feet = ctx.getFeet(), left = Math.hypot(feet.x - plan.x, feet.z - plan.z)
+  if (left <= PLAN_ARRIVE_M) {
+    plan.arrived = true
+    ctx.log?.(`プレイヤーモード: 拠点の目的地 (${plan.x}, ${plan.z}) に着きました。近くで平地を探します`)
+    if (!await save(ctx)) return waiting('拠点の目的地への到着を保存します。', 'WATERGUARD_CHECKPOINT')
+    return null
+  }
+  // A trip that brings the Bot no nearer, PLAN_TRIES times running, leaves the plan: the base is built where it stands
+  // rather than never (user 2026-12-05: the Bot must never get stuck).
+  plan.misses = plan.left != null && left > plan.left - PLAN_GAIN_M ? (plan.misses ?? 0) + 1 : 0
+  plan.left = left
+  if (plan.misses >= PLAN_TRIES) {
+    plan.givenUp = true
+    ctx.log?.(`プレイヤーモード: 拠点の目的地 (${plan.x}, ${plan.z}) へ近づけないため、残り ${Math.round(left)}m のこの近くに拠点を置きます`)
+    if (!await save(ctx)) return waiting('拠点の目的地をあきらめたことを保存します。', 'WATERGUARD_CHECKPOINT')
+    return null
+  }
+  if (!await save(ctx)) return waiting('拠点の目的地への移動を保存します。', 'WATERGUARD_CHECKPOINT')
+  try {
+    await ctx.travelTo({ destination: { x: plan.x, z: plan.z } }, { aborted: ctx.cancelled, until: () => { const f = ctx.getFeet(); return !!f && Math.hypot(f.x - plan.x, f.z - plan.z) <= PLAN_ARRIVE_M / 2 } })
+  } catch (error) {
+    if (ctx.cancelled()) return waiting('拠点の目的地への移動を中断しました。', 'WATERGUARD_INTERRUPTED')
+    ctx.log?.(`プレイヤーモード: 拠点の目的地への移動に失敗しました (${error?.message ?? error})`)
+  }
+  return working(`拠点の目的地 (${plan.x}, ${plan.z}) へ移動しています（残り ${Math.round(left)}m）。`, 'WATERGUARD_BASE_TRIP')
+}
+
 async function chooseSite (ctx, state, findSite) {
   // Water near the plot first; with none, a dry plot: the floor, walls, roof and the first chests need no water, and the
   // buckets are filled where water is found when the wet layer comes (B3). In the hilly forest no plot had a source within
   // reach and the first base waited an hour and a half (live 2026-11-29 19:38-21:10 JST).
+  const away = await toBasePlan(ctx, state)
+  if (away) return away
   const findArgs = { avoid: site.protectedAreas(ctx, state), cancelled: ctx.cancelled }
   const origin = await findSite(ctx.getBlock, ctx.getFeet(), findArgs) ?? (ctx.cancelled() ? null : await findSite(ctx.getBlock, ctx.getFeet(), { ...findArgs, requireWater: false }))
   if (ctx.cancelled()) return waiting('拠点候補の確認を中断しました。', 'WATERGUARD_INTERRUPTED')
