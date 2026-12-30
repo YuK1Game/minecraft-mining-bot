@@ -115,6 +115,11 @@ const HOLD_MAX_MS = 5 * 60 * 1000
 // (2026-12-30 15:21:58 JST at clock ~1900, 18:48:48 JST 75 s after clock 83). Stay covered while one is within
 // DAWN_HOLD_M until the clock passes DAWN_HOLD_UNTIL (sunlit zombies and skeletons burn by then), within HOLD_MAX_MS.
 const DAWN_HOLD_UNTIL = 2400, DAWN_HOLD_M = 24
+// After DAWN_HOLD_UNTIL the wave is not always gone: a skeleton in shade and the creepers live on. Live 2026-12-30
+// 20:23:36 JST (clock ~3300): left with a skeleton 7.2 m away and a creeper 3-5 m round the pit, blasted 7.3 -> 1.7 and
+// dead 54 s later. A creeper or an archer within NEAR_HOLD_M (not walled off) still holds the lid, within the same
+// HOLD_MAX_MS: neither burns out at sunrise for sure, and neither is met well while climbing out of the pit.
+const NEAR_HOLD_M = 10, NEAR_HOLD_TYPES = /^minecraft:(?:creeper|skeleton|stray|bogged)$/
 const HOLD_GAP_MS = 60 * 1000 // a hold that has not been asked for this long starts afresh
 const REACH_ACROSS = 7, REACH_DOWN = 5, REACH_UP = 5, REACH_CELLS = 4000
 const holds = new Map()
@@ -159,14 +164,15 @@ function exitThreat (lid, hostiles, getBlock, dayTime, now = Date.now()) {
     const d = Math.hypot(a.position.x - lid.x - 0.5, a.position.z - lid.z - 0.5)
     const onLid = a.entityType === 'minecraft:creeper' && d <= 5 && Math.abs(a.position.y - lid.y - 1) <= 2
     const inReach = d <= 4 && Math.abs(a.position.y - lid.y - 1) <= 2
-    if (!onLid && !inReach && !(Number.isFinite(dayTime) && dayTime < DAWN_HOLD_UNTIL && d <= DAWN_HOLD_M)) continue
+    const near = d <= NEAR_HOLD_M && NEAR_HOLD_TYPES.test(a.entityType ?? '')
+    if (!onLid && !inReach && !near && !(Number.isFinite(dayTime) && dayTime < DAWN_HOLD_UNTIL && d <= DAWN_HOLD_M)) continue
     const top = getBlock(lid.x, lid.y, lid.z)
     if (!top?.known || top.boundingBox !== 'block') return null
-    if ((onLid || inReach) && walledOff(lid, a.position, getBlock)) continue
+    if ((onLid || inReach || near) && walledOff(lid, a.position, getBlock)) continue
     return holdBounded(lid, onLid ? '穴の上にクリーパーがいるため、ふたを保って離れるのを待ちます。'
       : '夜明けの敵が近いため、ふたを閉じたまま周囲を確認しています。', now)
   }
   return null
 }
 
-module.exports = { dayPhase, fitsPit, planPit, closePit, coverItem, homeward, inPit, exitThreat, walledOff, HOLD_MAX_MS, SHELTER_AT, RESUME_BEFORE }
+module.exports = { dayPhase, fitsPit, planPit, closePit, coverItem, homeward, inPit, exitThreat, walledOff, HOLD_MAX_MS, NEAR_HOLD_M, SHELTER_AT, RESUME_BEFORE }

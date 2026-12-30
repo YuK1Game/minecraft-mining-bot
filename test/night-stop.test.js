@@ -28,6 +28,20 @@ test('an intact lid stays shut for nearby dawn mobs, not the ones in deep caves'
   assert.equal(look(200), null)
 })
 
+test('past the dawn hold a creeper or an archer within 10 m keeps the lid shut, a zombie does not, and walls count', () => {
+  const { exitThreat } = require('../src/travel/night-stop')
+  const lid = { x: 0, y: 70, z: 0 }
+  // Live 2026-12-30 20:23:36 JST (clock ~3300): left with a skeleton 7.2 m away and a creeper round the pit, dead at 20:24:30.
+  const open = (x, y, z) => ({ known: true, boundingBox: x === 0 && z === 0 && y <= 70 ? 'block' : 'empty' })
+  const at = (entityType, x) => [{ entityType, position: { x, y: 71, z: 0.5 } }]
+  assert.ok(exitThreat(lid, at('minecraft:skeleton', 7.7), open, 3300, 1))
+  assert.ok(exitThreat(lid, at('minecraft:creeper', 9.5), open, 3300, 2))
+  assert.equal(exitThreat(lid, at('minecraft:zombie', 7.7), open, 3300, 3), null)
+  assert.equal(exitThreat(lid, at('minecraft:skeleton', 12), open, 3300, 4), null)
+  const walled = (x, y, z) => ({ known: true, boundingBox: x === 0 && z === 0 && y <= 70 || x === 3 ? 'block' : 'empty' })
+  assert.equal(exitThreat(lid, at('minecraft:skeleton', 6.5), walled, 3300, 6), null, 'a wall between them lets the Bot out')
+})
+
 test('combat interrupting the cover transfer retries the newly observed slot without digging a second pit', async () => {
   const { coverItem } = require('../src/travel/night-stop')
   const item = { slot: 26, name: 'minecraft:cobblestone', count: 60 }

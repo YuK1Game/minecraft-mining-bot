@@ -47,7 +47,8 @@ test('a threat moving with the player cannot cause unlimited tunnelling or an ex
     await w.tick()
   }
   assert.equal(w.lids.length, 0)
-  assert.ok(w.digs.length > 0 && w.digs.length <= 16)
+  // A creeper within 10 m of every side exit plans none (night-stop.js NEAR_HOLD_M), so no tunnel need be dug at all.
+  assert.ok(w.digs.length <= 16)
 })
 
 test('a defence sidestep inside an open tunnel returns to the last confirmed column before digging', async () => {
