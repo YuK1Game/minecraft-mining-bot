@@ -784,7 +784,12 @@ function createLongTravelRuntime (rt) {
               // ordinary coordinate packet never confirmed a settled relay.
               const fallback = { ok: false, code: 'POINT_REPLAN', message: '中継点への到着をサーバー位置で確認できません' }
               if (Date.now() + 1500 > until || typeof relayId !== 'string' || !relayId ||
-                !process.env.BOT_RELAY_WITNESS_REALM_ID || process.env.BOT_RELAY_WITNESS_REALM_ID !== String(raw.realm?.id) ||
+                // Without commands (player mode, or a world with cheats off) the witness sends none: it is the settle
+                // witness (server-position-verifier.js), the Bot standing still with no correction received. Only the
+                // command witness stays sandbox-only. Live 2026-12-30 JST: 「中継点への到着をサーバー位置で確認できません」
+                // 10-22 times an hour all day, every relay of a trip ending in a replan.
+                (rt.require('./runtime/automatic-commands').automaticCommands(rt.host)
+                  ? !process.env.BOT_RELAY_WITNESS_REALM_ID || process.env.BOT_RELAY_WITNESS_REALM_ID !== String(raw.realm?.id) : false) ||
                 target.waterExit || target.dig?.length || typeof rt.controlLocation?.confirm !== 'function') return fallback
               const { observedScope } = rt.require('./movement/server-position-verifier')
               const rawScope = r => {
