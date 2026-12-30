@@ -710,7 +710,11 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       if (remaining < minimum) return { outcome: stop('DURATION_LIMIT', 'No bounded controller slice remains') }
       lease.controllerCalls++; lease.lastMode = effectiveMode; lease.switchTo = null
       const hitLimit = effectiveMode === 'melee' ? profiles.meleeHitLimit(lease.target.entityType) : null
-      if (hitLimit != null && lease.meleeHits >= hitLimit) return { outcome: await withCreeperRetreat(lease, stop('PROFILE_HIT_LIMIT', `The ${lease.target.entityType} profile allows only ${hitLimit} melee hit per claim; disengage`)) }
+      // A lit creeper with nowhere to go is struck again at every swing, not left after one: at 15:21:55-57 JST
+      // (2026-12-30, (54, 106, 5)) the evade had found no standpoint, each one-hit claim ended in a back step that
+      // failed or gained nothing, and the fuse lit at 2.7 m went off between two claims (12 → 1.8, then the crater fall).
+      const litAndCornered = lease.target.entityType === 'minecraft:creeper' && g.actor?.primed === true && (corneredCreepers.get(targetKey(lease.scope, lease.target)) ?? 0) > clock()
+      if (hitLimit != null && lease.meleeHits >= hitLimit && !litAndCornered) return { outcome: await withCreeperRetreat(lease, stop('PROFILE_HIT_LIMIT', `The ${lease.target.entityType} profile allows only ${hitLimit} melee hit per claim; disengage`)) }
       // melee_kite: one hit per slice, then a short step back out of reach.
       // Only when a trade is risky (HP below HP_RETREAT, or 2+ hostiles within
       // 6m); otherwise keep pressing with consecutive crits.

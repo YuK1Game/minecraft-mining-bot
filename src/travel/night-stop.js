@@ -102,7 +102,53 @@ const inPit = (lid, feet) => !!lid && !!feet && Math.floor(feet.x) === lid.x && 
 // A sunrise packet alone is not a safe exit. Allow the night wave to
 // disperse while still covered. A creeper on the lid remains a direct
 // threat at any time, so its movement, not the clock, ends that hold.
-function exitThreat (lid, hostiles, getBlock, dayTime) {
+//
+// Two bounds (live 2026-12-30 15:30-17:42 JST, pit (41, 97, -0.6)): a skeleton in a cave beside the pit, walled off
+// from the pit's top, held the Bot 「夜明けの敵が近いため、ふたを閉じたまま周囲を確認しています」 through six whole days
+// (7,935 s), and it died to that skeleton at 17:56 after the restarts dug it out sideways into the cave.
+// - A hostile in reach of the exit counts only when the received air above the lid joins the air round its feet
+//   (`walledOff`). Cells not received count as open, so an unknown way never lets the Bot out early.
+// - One hold at the same lid lasts at most HOLD_MAX_MS; then the Bot leaves and fights (user 2026-12-05: every wait has
+//   a time limit; 2026-11-29: killing them fast is the survival strategy).
+const HOLD_MAX_MS = 5 * 60 * 1000
+const HOLD_GAP_MS = 60 * 1000 // a hold that has not been asked for this long starts afresh
+const REACH_ACROSS = 7, REACH_DOWN = 5, REACH_UP = 5, REACH_CELLS = 4000
+const holds = new Map()
+const passable = b => b?.known !== true || b.boundingBox !== 'block' && !/lava|fire|magma/.test(b.name ?? '')
+
+// true only when the received blocks show no way through the air from the cell over the lid to the hostile's feet.
+function walledOff (lid, position, getBlock) {
+  const start = { x: lid.x, y: lid.y + 1, z: lid.z }
+  const first = getBlock(start.x, start.y, start.z)
+  if (first?.known !== true || first.boundingBox === 'block') return false
+  const fx = Math.floor(position.x), fy = Math.floor(position.y), fz = Math.floor(position.z)
+  if (Math.abs(fx - lid.x) > REACH_ACROSS - 1 || Math.abs(fz - lid.z) > REACH_ACROSS - 1 || fy < start.y - REACH_DOWN + 1 || fy > start.y + REACH_UP - 1) return false
+  const seen = new Set([`${start.x},${start.y},${start.z}`]), queue = [start]
+  for (let i = 0; i < queue.length; i++) {
+    const c = queue[i]
+    if (Math.abs(c.x - fx) <= 1 && Math.abs(c.z - fz) <= 1 && Math.abs(c.y - fy) <= 1) return false
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+      const n = { x: c.x + dx, y: c.y + dy, z: c.z + dz }, k = `${n.x},${n.y},${n.z}`
+      if (seen.has(k) || Math.abs(n.x - lid.x) > REACH_ACROSS || Math.abs(n.z - lid.z) > REACH_ACROSS || n.y < start.y - REACH_DOWN || n.y > start.y + REACH_UP) continue
+      if (n.x === lid.x && n.z === lid.z && n.y <= lid.y) continue // the pit itself, under its lid
+      seen.add(k)
+      if (seen.size > REACH_CELLS) return false
+      if (passable(getBlock(n.x, n.y, n.z))) queue.push(n)
+    }
+  }
+  return true
+}
+
+function holdBounded (lid, reason, now) {
+  const key = `${lid.x},${lid.y},${lid.z}`
+  let hold = holds.get(key)
+  if (!hold || now - hold.last > HOLD_GAP_MS) { hold = { since: now, last: now }; holds.set(key, hold) }
+  hold.last = now
+  while (holds.size > 32) holds.delete(holds.keys().next().value)
+  return now - hold.since > HOLD_MAX_MS ? null : reason
+}
+
+function exitThreat (lid, hostiles, getBlock, dayTime, now = Date.now()) {
   if (!lid || !Array.isArray(hostiles)) return null
   for (const a of hostiles) {
     if (!a?.position || a.alive === false || a.positionKnown === false || Math.abs(a.position.y - lid.y - 1) > 5) continue
@@ -112,10 +158,11 @@ function exitThreat (lid, hostiles, getBlock, dayTime) {
     if (!onLid && !inReach && !(Number.isFinite(dayTime) && dayTime < 1200 && d <= 16)) continue
     const top = getBlock(lid.x, lid.y, lid.z)
     if (!top?.known || top.boundingBox !== 'block') return null
-    return onLid ? '穴の上にクリーパーがいるため、ふたを保って離れるのを待ちます。'
-      : '夜明けの敵が近いため、ふたを閉じたまま周囲を確認しています。'
+    if ((onLid || inReach) && walledOff(lid, a.position, getBlock)) continue
+    return holdBounded(lid, onLid ? '穴の上にクリーパーがいるため、ふたを保って離れるのを待ちます。'
+      : '夜明けの敵が近いため、ふたを閉じたまま周囲を確認しています。', now)
   }
   return null
 }
 
-module.exports = { dayPhase, fitsPit, planPit, closePit, coverItem, homeward, inPit, exitThreat, SHELTER_AT, RESUME_BEFORE }
+module.exports = { dayPhase, fitsPit, planPit, closePit, coverItem, homeward, inPit, exitThreat, walledOff, HOLD_MAX_MS, SHELTER_AT, RESUME_BEFORE }
