@@ -17,6 +17,7 @@ const WOODS = '(?:oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_o
 const HOUSE = new RegExp(`^minecraft:(?:cobblestone|cobbled_deepslate|cobblestone_slab|cobbled_deepslate_slab|stone_stairs|cobblestone_wall|stone_button|wooden_button|iron_door|trapdoor|ladder|glass|torch|chest|furnace|crafting_table|bed|wooden_door|${WOODS}_(?:log|stem|planks|slab|door|trapdoor|button))$`)
 const { ladderSupportOk } = require('../quarry/storage/storage-site-terrain')
 const { propertiesMatch, possibleProperties, receivedFaceContains } = require('./waterguard-geometry')
+const WOOD_DOOR = new RegExp(`^minecraft:(?:wooden|${WOODS})_door$`)
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'])
 const LIQUID = /water|lava/
 const FACE = [{ x: 0, y: -1, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }]
@@ -52,7 +53,8 @@ function houseClickGeometry (click, face, clickY, clickAcross = null, clickX = n
 function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, players, sightError }) {
   const air = block => block?.known === true && AIR.has(block.name) && !block.extra?.length
   function housePlan (options) {
-    const { position, slot, clicked, face, clickY = null, clickAcross = null, clickX = null, clickZ = null, clickHeight = null, head = null, alignFacing = false, holdSneak = false, expectedProperties = null, extraCells = [], allowWaterloggedSupport = false, intoFlow = false, intoWater = false } = options ?? {}
+    const { position, slot, clicked, face, clickY = null, clickAcross = null, clickX = null, clickZ = null, clickHeight = null, head = null, alignFacing = false, holdSneak = false, expectedProperties = null, allowWaterloggedSupport = false, intoFlow = false, intoWater = false } = options ?? {}
+    let extraCells = options?.extraCells ?? []
     if (!valid(position) || !valid(clicked) || !Number.isInteger(face) || face < 0 || face > 5) throw new Error('設置先・クリックするブロック・面を整数で指定してください。')
     const target = int(position), click = int(clicked), normal = FACE[face]
     if (click.x + normal.x !== target.x || click.y + normal.y !== target.y || click.z + normal.z !== target.z) throw new Error('クリック面が設置先に向いていません。')
@@ -65,6 +67,9 @@ function createHousePlan ({ session, slotItem, crafting, world, overlapsPlayer, 
     const expectedBlock = /^minecraft:[a-z_]+_bed$/.test(receivedItem ?? '') ? 'minecraft:bed' : receivedItem
     const dryFill = expectedBlock === 'minecraft:dirt' && expectedProperties !== null && !intoWater && !intoFlow && !extraCells.length
     if ((!dryFill && !HOUSE.test(expectedBlock ?? '')) || raw.count < 1 || description.count !== raw.count || description.stackId != null && description.stackId !== raw.stack_id) throw new Error('指定スロットに拠点の家の建材がありません。')
+    // A blueprint door of "any" wood names its upper half minecraft:wooden_door (oak); the held door's wood is the one
+    // both halves take (spruce_door held: 「複数マスの組立状態が不正です。」 at the starter's door, live 2026-12-30 19:47 JST).
+    if (WOOD_DOOR.test(expectedBlock ?? '') && Array.isArray(extraCells)) extraCells = extraCells.map(cell => WOOD_DOOR.test(cell?.expectedBlock ?? '') ? { ...cell, expectedBlock } : cell)
     const strictHouse = expectedProperties !== null || allowWaterloggedSupport === true || extraCells?.length > 0
     if (expectedProperties !== null && !possibleProperties(expectedBlock, expectedProperties)) throw new Error('建材のBedrock状態が設計と対応していません。')
     if (!Array.isArray(extraCells) || extraCells.length > 1 || extraCells.some(cell => !valid(cell.position) || cell.expectedBlock !== expectedBlock || !possibleProperties(cell.expectedBlock, cell.properties ?? {}))) throw new Error('複数マスの組立状態が不正です。')

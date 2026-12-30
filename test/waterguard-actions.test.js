@@ -101,6 +101,18 @@ test('an iron door is one consumed item and two received matching cells', async 
   assert.equal((await pending).phase, 'completed')
 })
 
+test('a held spruce door fills a blueprint door of any wood: its upper half takes the held wood', async () => {
+  const f = fixture('minecraft:spruce_door'), upper = { ...f.target, y: 66 }
+  const properties = { 'minecraft:cardinal_direction': 'north', upper_block_bit: false, door_hinge_bit: false, open_bit: false }
+  const options = { ...f.options, expectedProperties: properties, extraCells: [{ position: upper, expectedBlock: 'minecraft:wooden_door', properties: { ...properties, upper_block_bit: true } }] }
+  assert.equal(f.interactions.previewHouseBlock(options).ready, true)
+  assert.equal(f.interactions.previewHouseBlock({ ...options, extraCells: [{ ...options.extraCells[0], expectedBlock: 'minecraft:iron_door' }] }).ready, false, 'an iron door half is no wood door')
+  const pending = f.interactions.placeHouseBlock(options); f.sent(); f.raw[0].count--; f.inventory()
+  f.receive(f.target, block('spruce_door', properties))
+  f.receive(upper, block('spruce_door', { ...properties, upper_block_bit: true }))
+  assert.equal((await pending).phase, 'completed')
+})
+
 test('floor-face click coordinates retain the requested door hinge side', () => {
   const { houseClickGeometry } = require('../src/actions/house-placement')
   const low = houseClickGeometry({ x: 15, y: 0, z: 13 }, 1, null, null, 0.5, 0.15)
