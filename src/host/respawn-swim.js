@@ -21,7 +21,7 @@ function createRespawnSwim ({ world, client, getState, getLife, getActors, getSh
   function cell (x, y, z) {
     const b = world.getBlock(x, y, z)
     if (!b?.known || b.extra?.some(layer => !AIR.has(layer.name))) throw new Error('unknown or mixed terrain')
-    if (AIR.has(b.name)) return 'air'
+    if (AIR.has(b.name) || b.properties?.height === 0 && require('../movement/snow-stance').clearableLayer(b)) return 'air'
     if (WATER.has(b.name) && b.properties?.liquid_depth === 0) return 'water'
     throw new Error('obstructed or unsupported terrain')
   }

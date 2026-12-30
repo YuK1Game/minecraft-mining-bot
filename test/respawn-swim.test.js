@@ -17,6 +17,21 @@ function fixture (override = () => null) {
   return { swim, state, life, shared, actors, packets, tick: () => callback?.() }
 }
 
+test('the initial dry landing accepts only an uncovered collision-free snow layer on known support', () => {
+  for (const kind of ['thin', 'deep', 'unknown', 'covered', 'mixed']) {
+    const f = fixture((x, y) => y === 97 ? {
+      known: kind !== 'unknown', name: 'minecraft:snow_layer', boundingBox: 'empty',
+      properties: { height: kind === 'deep' ? 1 : 0, covered_bit: kind === 'covered' ? 1 : 0 },
+      extra: kind === 'mixed' ? [{ name: 'minecraft:water' }] : []
+    } : { known: true, name: y < 97 ? 'minecraft:grass_block' : 'minecraft:air', boundingBox: y < 97 ? 'block' : 'empty', extra: [] })
+    f.life.readyPosition.y = 98.62001037597656
+    assert.equal(f.swim.start(), kind === 'thin', kind)
+    f.tick()
+    assert.equal(f.packets.length, kind === 'thin' ? 1 : 0)
+    assert.equal(f.life.spawnPending, true)
+  }
+})
+
 test('after an acknowledged respawn, sends bounded vertical water inputs without changing the server pose', () => {
   const f = fixture()
   assert.equal(f.swim.start(), true)
