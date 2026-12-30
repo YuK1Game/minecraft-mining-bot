@@ -707,16 +707,21 @@ async function executeWaterguardStep (ctx, given, options = {}) {
     }
     const bestRoof = e => e.candidates.reduce((max, f) => Math.max(max, roofPriority(placeStep.position.y, f)), 0)
     clickEntries.sort((a, b) => bestRoof(b) - bestRoof(a) || a.idx - b.idx)
+    // What each stand answered, for the reason when none places: 「に置ける立ち位置がありません」 alone told nothing for ten
+    // minutes at the starter's door (live 2026-12-30 19:26-19:37 JST, starter-door-lower (24, 110, 8)).
+    const tried = { stands: 0, walk: 0, sight: 0, preview: 0, at: null }
+    const triedWhy = () => tried.stands ? `試した立ち位置 ${tried.stands}（歩けない ${tried.walk}・届かない/見えない ${tried.sight}・設置の事前確認 ${tried.preview}${tried.at ? `・最後 ${tried.at}` : ''}）` : `立ち位置の候補 ${clickEntries.reduce((n, e) => n + e.candidates.length, 0)}・クリック面 ${rawClicks.length}`
     walking: for (const { click, candidates } of clickEntries) {
       for (const feet of candidates) {
         if (moves > 0) await yieldTurn()
         if (cancelled()) return answer('interrupted', 'WATERGUARD_CANCELLED')
         if (++moves > 12) break walking
         const wet = !isDry(feet)
-        try { if (!await approach.go(feet, wet ? { allowShallowWater: true } : undefined)) { lastWhy = ctx.hands.why?.() ?? lastWhy; if (approach.originBlocked?.()) break walking; continue } } catch (error) { lastWhy = error.message; continue }
-        if (!ready() || !await recenterStand(feet, () => canPlaceFrom(placeStep, click, getFeet(), getBlock), wet)) { unseenPlace.push({ click, feet }); continue }
+        tried.stands++; tried.at = `${feet.x}, ${feet.y}, ${feet.z}`
+        try { if (!await approach.go(feet, wet ? { allowShallowWater: true } : undefined)) { tried.walk++; lastWhy = ctx.hands.why?.() ?? lastWhy; if (approach.originBlocked?.()) break walking; continue } } catch (error) { tried.walk++; lastWhy = error.message; continue }
+        if (!ready() || !await recenterStand(feet, () => canPlaceFrom(placeStep, click, getFeet(), getBlock), wet)) { tried.sight++; unseenPlace.push({ click, feet }); continue }
         const plan = placementPlan(placeStep, click)
-        if (house.preview(item, plan) !== true) { lastWhy = house.why?.() ?? lastWhy; continue }
+        if (house.preview(item, plan) !== true) { tried.preview++; lastWhy = house.why?.() ?? lastWhy; continue }
         return perform('place', placeStep.position, item, () => house.place(item, plan), completed)
       }
     }
@@ -760,7 +765,7 @@ async function executeWaterguardStep (ctx, given, options = {}) {
         lastWhy = lastWhy ?? `${step.id} (${step.position.x}, ${step.position.y}, ${step.position.z}) へ向かうため家の外へ出られません`
       }
     }
-    return answer('blocked', 'WATERGUARD_PLACEMENT_UNREACHED', { reason: lastWhy ?? `${step.id} (${step.position.x}, ${step.position.y}, ${step.position.z}) に置ける立ち位置がありません` })
+    return answer('blocked', 'WATERGUARD_PLACEMENT_UNREACHED', { reason: lastWhy ?? `${step.id} (${step.position.x}, ${step.position.y}, ${step.position.z}) に置ける立ち位置がありません（${triedWhy()}）` })
   }
   try {
     if (!await approach.prepare(step)) result = answer('blocked', 'WATERGUARD_CONSTRUCTION_ACCESS_UNCONFIRMED')
