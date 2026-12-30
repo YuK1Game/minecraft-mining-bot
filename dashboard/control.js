@@ -115,7 +115,7 @@
     if (!plan) $('plan-results').hidden = true
     const running = ready && q && !['IDLE', 'PAUSED', 'STOPPING', 'FINISHED'].includes(q.state)
     document.getElementById('control').dataset.running = String(!!running)
-    $('phase').textContent = phases[s?.phase] ?? '確認中'
+    $('phase').textContent = s?.phase === 'reconnecting' ? '再接続待ち' : phases[s?.phase] ?? '確認中'
     $('phase').className = 'badge connect-state' + (ready ? ' live' : s?.phase === 'authenticating' ? ' warn' : '')
     $('step-connect').className = ready ? 'done' : 'active'
     $('step-area').className = ready && !running ? 'active' : ''
@@ -135,7 +135,7 @@
     if (live?.realm?.id && options.some(r => r.id === live.realm.id)) $('world').value = live.realm.id
     $('world').disabled = !idle || s?.phase !== 'selecting_realm'
     $('connect').disabled = !idle || s?.phase !== 'selecting_realm' || !$('world').value
-    $('disconnect').disabled = !token || !connected || s?.phase === 'stopping'
+    $('disconnect').disabled = !token || (!connected && !s?.reconnect?.pending) || s?.phase === 'stopping'
     $('here').disabled = !idle || !ready || !observedChunk(live)
     $('plan').disabled = !idle || !ready || !a.valid || !!q && !['IDLE', 'FINISHED'].includes(q.state)
     $('start').disabled = !idle || !ready || !plan?.planToken || plan.expiresAt <= Date.now() || plan.state.session !== live?.session || plan.plan.jobId !== q?.jobId || q?.state !== 'IDLE'

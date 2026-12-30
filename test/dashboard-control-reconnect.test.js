@@ -45,22 +45,36 @@ test('an unexpected exit relaunches with restore allowed and rejoins the same wo
   assert.deepEqual(sent, { channel: CHANNEL, type: 'connect', realmId: '21225335', requestId: sent.requestId, automatic: true })
 })
 
-test('backoff doubles and at most five reconnects run in ten minutes', async t => {
-  const f = fixture(t)
+async function exhaustRetries (f) {
   await f.connected()
-  const delays = []
-  for (let i = 0; i < 6; i++) {
+  for (const at of [2000, 6000, 14000, 30000, 62000]) {
     f.last().emit('close', 1)
-    const pending = f.timers.filter(x => !x.cleared && !x.fired)
-    if (!pending.length) break
-    delays.push(pending[0].at - (pending[0].at - 0))
-    const before = f.spawns.length
-    const timer = await f.fire()
-    delays[delays.length - 1] = timer.at
-    if (f.spawns.length > before) f.realms()
+    assert.equal((await f.fire()).at, at)
   }
-  assert.equal(f.spawns.length, 6, 'one launch plus five reconnects')
+  // Realm list lookup failed before the worker could return any worlds.
+  f.last().emit('close', 1)
+  assert.equal(f.spawns.length, 6)
   assert.match((await f.manager.snapshot()).message, /上限/)
+}
+
+test('after five retries the same Realm resumes when the oldest attempt expires', async t => {
+  const f = fixture(t)
+  await exhaustRetries(f)
+  assert.equal((await f.manager.snapshot()).reconnect?.nextAt, 602000)
+  assert.equal((await f.fire()).at, 602000)
+  f.realms()
+  assert.equal(f.last().messages.at(-1).realmId, '21225335')
+  assert.equal(f.last().messages.at(-1).automatic, true)
+  assert.equal(f.spawns.at(-1)[2].env.DASHBOARD_RESTORE_QUARRY, '1')
+})
+
+test('manual disconnect cancels the delayed retry at the limit', async t => {
+  const f = fixture(t)
+  await exhaustRetries(f)
+  await f.manager.execute('disconnect', {})
+  assert.equal((await f.manager.snapshot()).phase, 'offline')
+  assert.equal((await f.manager.snapshot()).reconnect, null)
+  assert.equal(await f.fire(), null)
 })
 
 test('a dashboard disconnect never reconnects', async t => {

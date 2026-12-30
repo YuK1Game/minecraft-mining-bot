@@ -66,14 +66,19 @@ function createDashboardManager ({ workspaceRoot, apiPort, defaultProfile = 'mai
     const at = now()
     reconnectTimes = reconnectTimes.filter(t => at - t < reconnectWindowMs)
     if (joinedAt != null && at - joinedAt >= reconnectWindowMs) reconnectStreak = 0
-    if (reconnectTimes.length >= reconnectLimit) { message = '短時間の再接続が上限に達したため、自動再接続を止めました。'; cancelReconnect(true); return }
+    if (reconnectLimit <= 0) { cancelReconnect(true); return }
+    const limited = reconnectTimes.length >= reconnectLimit
     reconnectStreak++
-    const delay = Math.min(reconnectMaxMs, reconnectBaseMs * (2 ** Math.min(30, reconnectStreak - 1)))
+    const backoff = Math.min(reconnectMaxMs, reconnectBaseMs * (2 ** Math.min(30, reconnectStreak - 1)))
+    const delay = limited ? Math.max(backoff, reconnectTimes[0] + reconnectWindowMs - at) : backoff
     reconnectAt = at + delay; phase = 'reconnecting'; message = `サーバーから切断されました（終了コード ${code}）。${Math.round(delay / 1000)}秒後に再接続します。`
+    if (limited) message = `短時間の再接続が上限に達しました。${Math.ceil(delay / 1000)}秒後に同じRealmへの再接続を試みます。`
     reconnectTimer = setTimer(() => {
       reconnectTimer = null; reconnectAt = null
       if (stopped || child || closing || !lastRealm) return
-      reconnectTimes.push(now()); autoConnect = lastRealm; restoreNext = true
+      const started = now()
+      reconnectTimes = reconnectTimes.filter(t => started - t < reconnectWindowMs)
+      reconnectTimes.push(started); autoConnect = lastRealm; restoreNext = true
       list({ profile }).catch(error => { autoConnect = null; restoreNext = false; message = `自動再接続に失敗しました: ${String(error.message).slice(0, 160)}`; scheduleReconnect(1) })
     }, delay)
     reconnectTimer?.unref?.()
@@ -249,7 +254,7 @@ function createDashboardManager ({ workspaceRoot, apiPort, defaultProfile = 'mai
         if (input.processId !== childId) throw failure('STALE_PROCESS', '起動中のBotが変わりました。状態を更新してください。')
         return stopChild()
       }
-      if (reconnectTimer || autoConnect) { cancelReconnect(true); message = '自動再接続を取り消しました。'; return publicState() }
+      if (reconnectTimer || autoConnect) { cancelReconnect(true); phase = 'offline'; message = '自動再接続を取り消しました。'; return publicState() }
       return requestBot({ apiPort, payload: { command: 'disconnect', session: input.session, jobId: input.jobId }, timeoutMs: 30000 })
     }
     if (route === 'loadout') {

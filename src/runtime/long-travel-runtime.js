@@ -714,7 +714,7 @@ function createLongTravelRuntime (rt) {
       // Between legs (2026-11-14): the night stop by the received clock, then food.
       beforeLeg: async ({ signal } = {}) => travelBeforeLeg(signal),
       findPoint: (feet, destination, options) => rt.require('./runtime/travel-relay-planner').findTravelPoint(rt, { travelDangerZones, travelClock, inDangerZone, travelLeafEscape }, feet, destination, options),
-      walkTo: async (target, { signal } = {}) => {
+      walkTo: async (target, { signal, relayId } = {}) => {
         const cancelled = () => signal?.aborted ? { ok: false, code: 'LONG_TRAVEL_CANCELLED' } : null
         if (cancelled()) return cancelled()
         try { rt.requireIdle({ inventoryRequired: false }) } catch (error) { return { ok: false, code: 'CHUNK_TRAVEL_BUSY', message: String(error.message ?? error).slice(0, 120) } }
@@ -755,6 +755,7 @@ function createLongTravelRuntime (rt) {
         const ownedMovement = rt.movement
         const until = Date.now() + 60000
         let awaitingUntil = null
+        const awaiting = m => ['completed', 'idle', 'awaiting_server_confirmation'].includes(m.phase) && m.running !== true
         for (;;) {
           await new Promise(resolve => setTimeout(resolve, 200))
           const raw = rt.raw()
@@ -768,7 +769,7 @@ function createLongTravelRuntime (rt) {
           // 「Movement frame guard rejected the proposed input [threat]」 and the trip went nowhere for ten minutes).
           if (['failed', 'stopped', 'replan_required'].includes(m.phase) && /frame guard/.test(String(m.reason ?? '')) && /threat/.test(String(rt.host.shared.waterGuardWhy ?? m.reason ?? ''))) rt.noteTravelThreatWait?.(true)
           if (['failed', 'stopped', 'replan_required'].includes(m.phase)) return { ok: false, code: m.phase === 'replan_required' || /replan|correction|stalled|ticks were missed/i.test(String(m.reason ?? '')) ? 'POINT_REPLAN' : 'POINT_WALK_FAILED', message: `${String(m.reason ?? m.phase).slice(0, 120)}${/frame guard/.test(String(m.reason)) && rt.host.shared.waterGuardWhy ? ` [${rt.host.shared.waterGuardWhy}]` : ''}` }
-          if (['completed', 'idle', 'awaiting_server_confirmation'].includes(m.phase) && m.running !== true) {
+          if (awaiting(m)) {
             // A sent frame only predicts arrival. Wait briefly for a new raw
             // pose instead of using the working snapshot for persistent progress.
             awaitingUntil ??= Math.min(until, Date.now() + 2000)
@@ -778,7 +779,46 @@ function createLongTravelRuntime (rt) {
               if (startFeet && Math.hypot(raw.position.x - startFeet.x, raw.position.z - startFeet.z) >= 3) rt.noteTravelThreatWait?.(false)
               return { ok: true }
             }
-            if (Date.now() >= awaitingUntil) return { ok: false, code: 'POINT_REPLAN', message: '中継点への到着をサーバー位置で確認できません' }
+            if (Date.now() >= awaitingUntil) {
+              // Sandbox-only: one scoped read-only server witness when the
+              // ordinary coordinate packet never confirmed a settled relay.
+              const fallback = { ok: false, code: 'POINT_REPLAN', message: '中継点への到着をサーバー位置で確認できません' }
+              if (Date.now() + 1500 > until || typeof relayId !== 'string' || !relayId ||
+                !process.env.BOT_RELAY_WITNESS_REALM_ID || process.env.BOT_RELAY_WITNESS_REALM_ID !== String(raw.realm?.id) ||
+                target.waterExit || target.dig?.length || typeof rt.controlLocation?.confirm !== 'function') return fallback
+              const { observedScope } = rt.require('./movement/server-position-verifier')
+              const rawScope = r => {
+                const life = typeof rt.actualLifeId === 'function' ? rt.actualLifeId() : r.lifecycle?.deathId
+                if (r.lifecycle?.deathId != null && r.lifecycle.deathId !== life) return null
+                return observedScope({ ...r, lifecycle: { ...r.lifecycle, deathId: life } })
+              }
+              const { observedDryStand } = rt.require('./movement/water-ledges')
+              const working = rt.quarryState(), observed = observedScope(working), generation = rt.host.shared.loadoutGeneration
+              const radius = 0.2, feetOf = p => p && [p.x, p.y, p.z].every(Number.isFinite) ? { x: p.x, y: p.y - 1.62, z: p.z } : null
+              const distance = (a, b) => a && b ? Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) : Infinity
+              const nearTarget = p => p && Math.hypot(p.x - target.x, p.z - target.z) + radius <= 1.2 && Math.abs(p.y - target.y) + radius <= 1.6
+              const dry = p => observedDryStand((...cell) => rt.host.world.getBlock(...cell), p)
+              const feet = feetOf(working.position), beforeRequest = raw.positionUpdatedAt, began = Date.now()
+              if (!observed || rawScope(raw) !== observed || !Number.isSafeInteger(generation) || generation < 0 ||
+                !nearTarget(feet) || !dry(feet) || !startFeet || distance(feetOf(startFeet), feet) < 1.5) return fallback
+              let receipt
+              try { receipt = await rt.controlLocation.confirm(feet, { signal, operationId: relayId, radius }) } catch {}
+              const afterRaw = rt.raw(), after = rt.quarryState(), afterFeet = feetOf(after.position)
+              const owned = ownSerial === rt.portableMovementSerial && ownedMovement === rt.movement
+              if (signal?.aborted) return { ok: false, code: 'LONG_TRAVEL_CANCELLED' }
+              if (!owned || scopeOf(afterRaw) !== scope || rawScope(afterRaw) !== observed || observedScope(after) !== observed ||
+                rt.host.shared.loadoutGeneration !== generation || !awaiting(rt.movement?.snapshot() ?? {})) return { ok: false, code: 'CHUNK_TRAVEL_CONTEXT_CHANGED' }
+              if (after.health < startHealth && after.emptyHandedPrep !== true) return { ok: false, code: 'CHUNK_TRAVEL_DAMAGED' }
+              // A raw correction during the query takes precedence. A later
+              // response for the previous predicted pose cannot be promoted.
+              if ((afterRaw.positionUpdatedAt !== beforeRequest && distance(feetOf(afterRaw.position), feet) > radius) ||
+                receipt?.serverConfirmed !== true || receipt.kind !== 'server_position_volume' || receipt.scope !== observed || receipt.radius !== radius ||
+                typeof receipt.requestId !== 'string' || !receipt.requestId || !Number.isFinite(receipt.receivedAt) ||
+                receipt.receivedAt < began || receipt.receivedAt > Date.now() || receipt.receivedAt > until || distance(receipt.feet, feet) > 0.015 ||
+                distance(afterFeet, feet) > 0.03 || !nearTarget(receipt.feet) || !dry(afterFeet)) return fallback
+              return { ok: true, relayProof: { confirmed: true, source: 'server_position_volume', feet: receipt.feet, radius,
+                scope: observed, generation, observedAt: receipt.receivedAt, operationId: relayId, requestId: receipt.requestId } }
+            }
           }
           if (Date.now() > until) { try { rt.movement?.stop?.('timeout') } catch {} return { ok: false, code: 'POINT_WALK_TIMEOUT' } }
         }

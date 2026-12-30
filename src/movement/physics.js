@@ -126,7 +126,7 @@ function createPhysics ({ world, version = '1.26.60', registry, allowWater = fal
     if ((raw.extra ?? []).some(layer => layer?.known === false)) throw new Error('Unknown terrain: secondary collision layer not received')
     let extras = (raw.extra ?? []).filter(layer => !['air', 'cave_air', 'void_air'].includes(nameOf(layer)))
     if (replaced === null && version === '1.26.70' && template.name === 'snow_layer' && extras.length === 1 &&
-        nameOf(extras[0]) === 'short_grass' && world.isDecodedSnowDecoration?.(raw, extras[0], point, version) === true &&
+        ['short_grass', 'fern'].includes(nameOf(extras[0])) && world.isDecodedSnowDecoration?.(raw, extras[0], point, version) === true &&
         templateFor({ ...extras[0], known: true }, false).shapes.length === 0) extras = []
     const wetSlab = upperWaterSlab(raw, template, extras), wetBlock = !wetSlab && wetSolid(raw, template, extras)
     if (extras.length) {

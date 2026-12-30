@@ -70,7 +70,33 @@ function createTripProgress ({ getState, getConfirmedState, generation, rawContr
     checkpoint = { ...start, stamp: raw.positionUpdatedAt, packet, proof }
     return { ok: true }
   }
-  return { begin, accept, read }
+  // A point-volume is a bounded observation, not an exact packet. It can
+  // extend only known, strictly closer progress wholly inside a new column.
+  function acceptRelay (start, operationId, target, proof, before, destination) {
+    const state = getState(), raw = getConfirmedState(), packet = received(raw) && feetOf(raw), observed = feetOf(state)
+    // The host raw snapshot has no lifecycle object; the runtime state carries
+    // the actual same-connection life counter. Never overwrite a conflicting one.
+    const life = state?.lifecycle?.deathId
+    const rawScope = raw?.lifecycle?.deathId != null && raw.lifecycle.deathId !== life ? null :
+      observedScope({ ...raw, lifecycle: { ...raw?.lifecycle, deathId: life } })
+    if (!start.scope || !Number.isSafeInteger(start.generation) || start.generation < 0 || !operationId ||
+      start.scope !== observedScope(state) || start.scope !== rawScope || start.generation !== generation() ||
+      state.health < start.health || !packet || !observed || !before?.column || !before.point ||
+      !Number.isFinite(before.radius) || !finitePoint(target) || proof?.confirmed !== true || proof.source !== 'server_position_volume' ||
+      proof.operationId !== operationId || typeof proof.requestId !== 'string' || !proof.requestId || proof.radius !== 0.2 ||
+      proof.scope !== start.scope || proof.generation !== start.generation || !Number.isFinite(proof.observedAt) ||
+      proof.observedAt < start.at || proof.observedAt > now() || !finitePoint(proof.feet) || distance3(proof.feet, observed) > 0.045 ||
+      !singleColumn(proof.feet, proof.radius) || !['x', 'z'].some(k => Math.floor(proof.feet[k]) !== Math.floor(before.column[k]))) return false
+    const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+    if (flat(proof.feet, target) + proof.radius > 1.2 || Math.abs(proof.feet.y - target.y) + proof.radius > 1.6 ||
+      !(flat(before.point, destination) - before.radius > flat(proof.feet, destination) + proof.radius + 0.25)) return false
+    const at = stamp(raw.positionUpdatedAt)
+    if (!Number.isFinite(at) || at > now() || (raw.positionUpdatedAt !== start.stamp && at >= proof.observedAt && distance3(packet, proof.feet) > proof.radius)) return false
+    // Never invent coordinates or transfer this volume across a later packet.
+    checkpoint = { ...start, stamp: raw.positionUpdatedAt, packet, proof: structuredClone(proof) }
+    return true
+  }
+  return { begin, accept, acceptRelay, read }
 }
 
 module.exports = { createTripProgress, feetOf }

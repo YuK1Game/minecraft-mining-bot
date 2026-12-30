@@ -52,7 +52,7 @@ const reasons = {
 function createLongTravel ({ getState, getConfirmedState = getState, generation, rawContradicted, chunkTravel, requestTerrain = null, findPoint = null, walkTo = null, detour = null, inventoryReady = null, beforeLeg = null, record = null, trail = null, onSurface = null, save = async () => {}, log = () => {}, now = Date.now, sleep = (ms, { signal } = {}) => delay(ms, undefined, { signal }),
   legM = LEG_M, arriveM = 20, chunkTries = 3, stopWhenBlocked = false, blockedBackoffMs = 10000, maxLegs = 600, maxFailuresInRow = 6, damagePauseMs = 3000, legWaitMs = 25000, pollMs = 250 } = {}) {
   if (typeof getState !== 'function' || typeof chunkTravel?.start !== 'function' || typeof chunkTravel?.status !== 'function') throw new TypeError('Long travel needs getState and chunk travel')
-  let run = null, task = null
+  let run = null, task = null, relaySequence = 0
   // Whether a trip with no way on in any direction ends with the reason. A
   // function is asked each time (in player mode the job that asked for the
   // trip decides what comes next; user 2026-11-18: 「永遠にルート探す仕様は辞めてください」).
@@ -212,18 +212,21 @@ function createLongTravel ({ getState, getConfirmedState = getState, generation,
           if (circle.spent(before.point ? horizontal(before.point, run.destination) + before.radius : null) && stops()) throw fail('LONG_TRAVEL_NO_PROGRESS')
         } else if (!point && !last) say("歩ける中継点が見つかりません"); else if (point) {
           const tw = now()
-          const result = await walkTo(point, { signal })
+          const relayId = run.operationId + ':relay:' + (++relaySequence), relayStart = progress.begin()
+          const result = await walkTo(point, { signal, relayId })
           via = 'point'
           if (signal.aborted) throw fail('LONG_TRAVEL_CANCELLED')
-          const reached = result?.ok ? progress.read()?.exact : null
+          const relayProof = result?.relayProof
+          const relayVerified = result?.ok && relayProof && progress.acceptRelay(relayStart, relayId, point, relayProof, before, run.destination)
+          const reached = result?.ok && !relayProof ? progress.read()?.exact : null
           const changedColumn = reached && before.column && (Math.floor(reached.x) !== Math.floor(before.column.x) || Math.floor(reached.z) !== Math.floor(before.column.z))
           const arrivedInColumn = reached && Math.round(horizontal(reached, run.destination)) <= arriveM && level(reached, run.destination) &&
             (typeof onSurface !== 'function' || onSurface(reached) === true)
           // A walk that ends in a column for the third time has gone round (trip-circle.js): it did not advance the trip.
-          const times = changedColumn && !arrivedInColumn ? circle.arrived(reached) : 0
+          const times = relayVerified ? circle.arrived(relayProof.feet) : changedColumn && !arrivedInColumn ? circle.arrived(reached) : 0
           // Moving up and down inside one column does not advance the trip.
           // Reuse the chunk and detour search from the newly received pose.
-          moved = !!(changedColumn || arrivedInColumn) && !circle.round(times)
+          moved = !!(relayVerified || changedColumn || arrivedInColumn) && !circle.round(times)
           if (!moved && point.trail && (!reached || before.column)) try { trail?.failed(point) } catch {}
           add(moved ? 'walk' : 'walk_fail', now() - tw)
           if (circle.round(times)) {

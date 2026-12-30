@@ -2738,11 +2738,13 @@ function buildRuntime (host, initialization) {
     if (name === 'set_entity_data' && entityDangerChanged) inspectIdleEscapePacket?.()
     if (!replaying) {
       try { userBehaviors?.applyPacket(name, packet); synchronizeUserSleep() } catch (error) { userBehaviorError(error, 'wire_packet') }
-      const receivedState = raw()
+      const receivedState = rawFields(['dead', 'isDead', 'health', 'positionUpdatedAt'])
       if (receivedState.dead || receivedState.isDead || receivedState.health === 0) clearNavigationDestination()
       if (userBehaviorWakePending && !userBehaviorSleeping && receivedState.positionUpdatedAt !== userBehaviorSleepStamp && ['move_player', 'server_post_move', 'correct_player_move_prediction', 'respawn'].includes(name)) { userBehaviorWakePending = false; userBehaviorSleepWitness = null; idlePhysicsState = null; motionOrigin = null; observeStationaryRaw(); void Promise.resolve(resumeRequested()).catch(error => userBehaviorError(error, 'wake_resume')) }
-      const observed = raw(), intent = navigationDestination(observed)
-      if (intent && observed.position && observed.positionSource !== 'client_prediction' && Math.hypot(observed.position.x - intent.position.x, observed.position.z - intent.position.z) <= 0.4 && Math.abs(observed.position.y - 1.62 - intent.position.y) <= 0.15) clearNavigationDestination()
+      if (host.shared[USER_NAVIGATION_INTENT]) {
+        const observed = rawFields([...scopeFields, 'position', 'positionSource']), intent = navigationDestination(observed)
+        if (intent && observed.position && observed.positionSource !== 'client_prediction' && Math.hypot(observed.position.x - intent.position.x, observed.position.z - intent.position.z) <= 0.4 && Math.abs(observed.position.y - 1.62 - intent.position.y) <= 0.15) clearNavigationDestination()
+      }
     }
   }
   function stopActions (reason) {

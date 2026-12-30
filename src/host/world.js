@@ -345,7 +345,7 @@ function createWorld ({ version = '1.26.60', registry, maxSections = DEFAULT_MAX
       if (layer === 0) first = block
       else if (block.name !== 'minecraft:air') {
         let layer = { ...block }
-        if (version === '1.26.70' && first?.name === 'minecraft:snow_layer' && block.name === 'minecraft:short_grass') {
+        if (version === '1.26.70' && first?.name === 'minecraft:snow_layer' && (block.name === 'minecraft:short_grass' || block.name === 'minecraft:fern')) {
           layer = Object.freeze(layer)
           const atRevision = revision
           decodedDecoration.set(layer, { version, x, y, z, primaryId: first.runtimeId, primaryProperties: first.properties,
