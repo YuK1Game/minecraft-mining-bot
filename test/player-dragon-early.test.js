@@ -647,3 +647,31 @@ test('a basin whose water is never poured is left after three pours or three min
   assert.equal(await coolLava(ctx, []), false)
   assert.equal(ctx.memory.early.mine.pond, undefined)
 })
+
+// Live 2027-01-01 00:29:16-00:30:12 JST: over (-41,47) the trip went on to (-22,31), and from there to (-36,130).
+test('over a seen lava the way down starts there, turned toward it, and no trip goes to the next one', async () => {
+  const buildWalk = require('../src/modes/player-build-walk')
+  const original = buildWalk.createBuildWalk
+  const legs = [], trips = []
+  buildWalk.createBuildWalk = () => async target => { legs.push(target); return { ok: true } }
+  const fresh = () => ['dragon-early-quarry', 'dragon-supply-gather'].forEach(name => delete require.cache[require.resolve('../src/modes/' + name)])
+  fresh()
+  try {
+    const { collect } = require('../src/modes/dragon-supply-gather')
+    const scene = (seen, x) => ({
+      memory: { early: { mine: {}, lavaSeen: seen.map(p => ({ ...p })) } }, shared: {}, cancelled: () => false, log: () => {}, now: () => 1000,
+      runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => observed([{ name: 'minecraft:water_bucket', slot: 0, count: 1 }]) },
+      getFeet: () => ({ x: x + 0.5, y: 80, z: 0.5 }), getBlock: (bx, y) => y < 80 && y > 40 ? { known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [] } : { known: false },
+      hands: { walk: async () => false, approach: async () => false },
+      travelTo: async ({ destination }) => { trips.push(destination) }
+    })
+    const near = { x: 10, y: -55, z: 0 }, next = { x: 60, y: -55, z: 0 }
+    await collect(scene([near, next], 0), 'obsidian')
+    assert.deepEqual(trips, [])
+    assert.deepEqual(legs.at(-1), { x: 3, y: 78, z: 0 })
+    await collect(scene([near, next], 14), 'obsidian')
+    assert.deepEqual(legs.at(-1), { x: 11, y: 78, z: 0 }, 'past it the stairs turn back')
+    await collect(scene([next], 0), 'obsidian')
+    assert.deepEqual(trips, [{ x: 60, z: 0 }], 'a lava far off is still gone over first')
+  } finally { buildWalk.createBuildWalk = original; fresh() }
+})

@@ -119,7 +119,7 @@ async function approachOre (ctx, ore) {
   return false
 }
 
-async function searchMine (ctx, name, { toward = null, cooling = null } = {}) {
+async function searchMine (ctx, name, { toward = null, cooling = null, above = false } = {}) {
   const targetY = DEPTH[name]
   if (targetY == null || ctx.runtime.raw().dimension !== 'overworld') return false
   const state = ctx.memory.early.mine ??= {}
@@ -135,7 +135,9 @@ async function searchMine (ctx, name, { toward = null, cooling = null } = {}) {
   // At depth an overland leg first digs all the way back to the sky.
   // Use the recorded pool only as a bearing. Each stair still requires
   // a route through received dry terrain and the normal dig receipts.
-  const directed = toward && name === 'obsidian' && from.y < 0 && toward.y < 0
+  // `above`: the Bot came to stand over the pool; the stairs turn back over it all the way down, or they would
+  // leave it 24 m behind after sixteen blocks.
+  const directed = toward && name === 'obsidian' && (from.y < 0 || above) && toward.y < 0
   let index = state.direction ?? 0
   if (directed) {
     const dx = toward.x - from.x, dz = toward.z - from.z

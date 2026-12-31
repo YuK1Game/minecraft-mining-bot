@@ -645,6 +645,12 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
         .filter(p => Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) > 24 && !underWater(p) && !lavaAvoided(p) && cooling.safe(p))
         .sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z))[0]
       if (far && feet.y < 0 && far.y < 0 && await searchMine(ctx, name, { toward: far, cooling })) return
+      // Over a seen lava already: the way down starts here. Each arrival took the next one just beyond 24 m instead, and
+      // three were visited in a minute with nothing dug (live 2027-01-01 00:29:16-00:30:12 JST).
+      const under = !found.length && feet && feet.y >= 0 && seen
+        .filter(p => p.y < 0 && Math.hypot(p.x + 0.5 - feet.x, p.z + 0.5 - feet.z) <= 24 && !underWater(p) && !lavaAvoided(p) && cooling.safe(p))
+        .sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z))[0]
+      if (under && await searchMine(ctx, name, { toward: under, cooling, above: true })) return
       if (far && typeof ctx.travelTo === 'function') {
         const key = `${far.x},${far.y},${far.z}`
         const tries = ctx.memory.early.lavaTrips ??= {}

@@ -11,7 +11,7 @@ const { reachLayer } = require('./mine-route')
 const { ensureShaft } = require('./mine-shaft')
 const { insideMine } = require('./mine-location')
 
-const DESCENT_REST_MS = 15 * 60000
+const DESCENT_REST_MS = 15 * 60000, NEARER_M = 8
 
 // The layer furthest down, or null.
 const deepest = branch => (branch?.plan?.layers ?? []).filter(layer => Number.isFinite(layer?.y)).sort((a, b) => a.y - b.y)[0] ?? null
@@ -33,8 +33,12 @@ async function descendMine (ctx, { prepare, enter, why = 'obsidian' } = {}) {
     trip.since = now
     ctx.log?.(`プレイヤーモード: ${why} を探すため、採掘場の縦坑で最も深い層（Y ${layer.y}）へ下ります`)
   }
-  // A trip that has not got there in ten minutes rests.
-  if (now - trip.since > 10 * 60000) {
+  // A trip that has come no nearer in ten minutes rests. Coming nearer starts the ten minutes again: a night in a covered
+  // hole on the way took twelve, and the trip was given up 22 m from the shaft (live 2027-01-01 00:13-00:29 JST).
+  const ladder = branch.plan.shaft?.columns?.[0]
+  const left = Math.abs(feet.y - layer.y) + (ladder ? Math.hypot(feet.x - ladder.x - 0.5, feet.z - ladder.z - 0.5) : 0)
+  if (!(left > (trip.left ?? Infinity) - NEARER_M)) { trip.left = left; trip.nearerAt = now }
+  if (now - (trip.nearerAt ?? trip.since) > 10 * 60000) {
     ctx.shared.mineDescent = { restUntil: now + DESCENT_REST_MS }
     ctx.log?.(`プレイヤーモード: 採掘場の深い層へ下りられなかったため、${Math.round(DESCENT_REST_MS / 60000)} 分はほかの探し方をします`)
     return null

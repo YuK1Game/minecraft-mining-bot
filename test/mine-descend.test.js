@@ -39,3 +39,22 @@ test('the obsidian search goes down the mine shaft to its deepest layer once, th
     delete require.cache[require.resolve('../src/modes/mining/mine-descend')]
   }
 })
+
+// Live 2027-01-01 00:13-00:29 JST: twelve minutes of night in a covered hole on the way ended the trip 22 m from the shaft.
+test('a trip that came nearer after a long night goes on; ten minutes without coming nearer end it', async () => {
+  const { descendMine } = require('../src/modes/mining/mine-descend')
+  let clock = 1000, feet = { x: 100.5, y: 70, z: 0.5 }
+  const branch = { plan: { layers: [{ id: 'lower', y: -55 }], shaft: { columns: [{ x: 0, z: 0 }], landings: [], topY: 70, bottomY: -55 } } }
+  const ctx = {
+    memory: { early: { mine: { branch } } }, shared: {}, now: () => clock, log: () => {}, cancelled: () => false,
+    runtime: { raw: () => ({ dimension: 'overworld', phase: 'spawned', health: 20 }), inventory: () => ({ known: true, items: [] }) }, getFeet: () => feet
+  }
+  const prepare = async () => ({ status: 'pending' })
+  assert.ok(await descendMine(ctx, { prepare }))
+  clock += 12 * 60000; feet = { x: 22.5, y: 70, z: 0.5 }
+  assert.ok(await descendMine(ctx, { prepare }), 'nearer: goes on')
+  clock += 9 * 60000
+  assert.ok(await descendMine(ctx, { prepare }))
+  clock += 2 * 60000
+  assert.equal(await descendMine(ctx, { prepare }), null, 'no nearer for eleven minutes: rests')
+})
