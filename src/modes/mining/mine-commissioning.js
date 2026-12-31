@@ -11,7 +11,12 @@ const refitDiamonds = (ctx, request) => ctx.shared?.expeditionStarterOnly === tr
 // Torches made on the mine's own level (mine-light-refill.js): the first diamond order needs them as a later refit does.
 // Live 2026-12-31 13:45-13:55 JST (Y-55, early.diamond): torch 0 with 9 logs, 9 sticks and 368 cobbled deepslate in the
 // bag, five minutes of the night stood out and then a climb and a walk home for charcoal.
-const lightsInMine = (ctx, request) => refitDiamonds(ctx, request) || (ctx.shared?.expeditionStarterOnly === true &&
+// The pickaxe lost before the gate's obsidian was mined is made again the same way (`lostPick`): 12 torches and two logs
+// went down, one torch was left after five minutes of corridor, and the night was stood out there before the climb for
+// more (live 2026-12-31 18:18-18:30 JST).
+const lostPick = (ctx, request) => ctx.shared?.expeditionStarterOnly === true &&
+  ctx.memory?.stage === 'nether' && request?.requester === 'nether' && request.resource === 'diamond'
+const lightsInMine = (ctx, request) => refitDiamonds(ctx, request) || lostPick(ctx, request) || (ctx.shared?.expeditionStarterOnly === true &&
   ctx.memory?.stage === 'early' && request?.requester === 'early' && request.resource === 'diamond')
 const outpostIron = (ctx, request) => ctx.shared?.expeditionStarterOnly === true &&
   ctx.memory?.stage === 'stronghold' && request?.resource === 'raw_iron' &&
@@ -51,4 +56,4 @@ function commissioningPlan (plan, layer, { branch = null, request = branch?.requ
   return { rooms, pairs: rooms.flatMap(room => room.pairs), pairIds: required.map(pair => pair.id), limit: required.length }
 }
 
-module.exports = { commissioningPlan, firstDiamondTrip, firstCargoPair, gearDiamonds, refitDiamonds, lightsInMine, refitMetals, outpostIron, INITIAL_PAIRS }
+module.exports = { commissioningPlan, firstDiamondTrip, firstCargoPair, gearDiamonds, refitDiamonds, lostPick, lightsInMine, refitMetals, outpostIron, INITIAL_PAIRS }

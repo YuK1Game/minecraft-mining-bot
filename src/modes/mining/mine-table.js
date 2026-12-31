@@ -283,8 +283,10 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
     const longIron = ctx.shared?.expeditionStarterOnly && request?.resource === 'raw_iron' &&
       request.targetHeld - count(bag, 'raw_iron') >= 8
     if (longIron && !room && refitWoodReady(bag, request)) { delete state.mineKit; return null }
-    const handles = KIT_WOOD + (longIron ? Math.ceil(Math.max(0, 32 - count(bag, 'torch')) / 8) : 0)
-    const wood = woodOf(bag) + Math.min(handles, Math.floor(count(bag, 'stick') / 2))
+    // Four of the logs stay when the mine burns its own torches (mine-light-refill.js): six more than the pick handles'.
+    const lights = !longIron && count(bag, 'torch') < 24 && require('./mine-commissioning').lostPick(ctx, request) ? 24 : 0
+    const handles = KIT_WOOD + lights + (longIron ? Math.ceil(Math.max(0, 32 - count(bag, 'torch')) / 8) : 0)
+    const wood = woodOf(bag) + Math.min(handles - lights, Math.floor(count(bag, 'stick') / 2))
     if (table && wood >= handles + room) { delete state.mineKit; return null }
     const last = state.mineKit, since = last && at - last.at <= KIT_GAP_MS ? last.since : at
     if (at - since >= KIT_MS) {

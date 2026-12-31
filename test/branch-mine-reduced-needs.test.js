@@ -47,3 +47,22 @@ test('a diamond order counts each already made chest separately from its pick ha
   chest.count = 0
   assert.deepEqual(table.kit(), { name: 'log', amount: 6 })
 })
+
+test('2026-12-31 18:18 JST: the diamonds for a pick lost before the gate take the wood for torches down with them', () => {
+  const { lightsInMine } = require('../src/modes/mining/mine-commissioning')
+  const items = [{ name: 'minecraft:crafting_table', count: 1 }, { name: 'minecraft:spruce_log', count: 2 }, { name: 'minecraft:torch', count: 12 }]
+  const request = { resource: 'diamond', requester: 'nether', layer: 'lower', targetHeld: 3 }
+  const ctx = { shared: { expeditionStarterOnly: true }, memory: { stage: 'nether', early: { mine: { branch: { request } } } },
+    runtime: { inventory: () => ({ known: true, items }) } }
+  const { createMineTable } = require('../src/modes/mining/mine-table')
+  const table = createMineTable(ctx)
+  assert.equal(lightsInMine(ctx, request), true)
+  assert.deepEqual(table.kit(), { name: 'log', amount: 8 })
+  items[1].count = 8
+  assert.equal(table.kit(), null)
+  items[1].count = 2
+  items[2].count = 32
+  assert.equal(table.kit(), null, 'torches enough for the trip')
+  ctx.memory.stage = 'stronghold'
+  assert.equal(lightsInMine(ctx, request), false)
+})
