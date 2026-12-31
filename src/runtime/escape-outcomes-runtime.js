@@ -64,11 +64,25 @@ function createEscapeOutcomesRuntime (rt) {
   // close in are allowed (chunk-travel-threats.js `escapePaused`). Drowned 11-32 m off in the water held a trip on the
   // shore for six minutes and none came (live 2026-12-07 13:51-13:58 JST, (15285, 64, 11317)).
   const TRAVEL_THREAT_WAIT_MS = 90000, TRAVEL_PAUSE_MS = 60000
+  // What holds the trip, once a minute: 332 refused steps in eight minutes left neither the 90 s line nor the enemy in the
+  // log (live 2027-01-01 06:52-07:00 JST, (0.5, 110, -4.1)). Only says; it decides nothing.
+  function sayTravelThreatHold (shared, now, restart) {
+    const old = shared.travelThreatHold, hold = old && now - old.at < 30000 ? old : { since: now, saidAt: now, refused: 0, restarts: 0, why: null }
+    shared.travelThreatHold = hold
+    hold.at = now; hold.refused++
+    if (restart) { hold.restarts++; hold.why = restart }
+    if (now - hold.saidAt < 60000) return
+    hold.saidAt = now
+    let nearest = '?'
+    try { nearest = rt.nearestHostileText() || 'なし' } catch {}
+    rt.host.log(`長距離移動: 敵のため${Math.round((now - hold.since) / 1000)}秒歩けていません（最寄りの敵 ${nearest}・拒否 ${hold.refused} 回・理由 ${shared.waterGuardDetail ?? '不明'}・待ち時間の数え直し ${hold.restarts} 回${hold.why ? `: ${hold.why}` : ''}）`)
+  }
   function noteTravelThreatWait (waiting) {
     const shared = rt.host.shared
     if (!waiting) { delete shared.travelThreatWait; return false }
     const scope = escapeScope(), hp = rt.raw().health, now = Date.now()
     const wait = shared.travelThreatWait
+    sayTravelThreatHold(shared, now, !wait ? '記録なし' : wait.scope !== scope ? '接続・命が変わった' : !(hp >= wait.health) ? `体力 ${wait.health}→${hp}` : null)
     if (!wait || wait.scope !== scope || !(hp >= wait.health)) {
       // Why a long wait started over is logged: the 90 s step never came on 2026-12-08 13:35-13:50 JST (no line at all).
       if (wait && now - wait.since >= 30000) rt.host.log(`長距離移動: 敵を避けて待つ時間を数え直します（${wait.scope !== scope ? '接続・命が変わった' : `体力 ${wait.health}→${hp}`}）`)
