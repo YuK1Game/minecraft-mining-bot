@@ -85,6 +85,43 @@ test('without a detour (a trip outside play) the round is a failed pass like any
   assert.ok(['LONG_TRAVEL_BLOCKED', 'LONG_TRAVEL_NO_PROGRESS'].includes(ended.reason), ended.reason)
 })
 
+// Live 2026-12-31 23:47:41 and 23:49:21 JST: the walk that went round was one proved by the settle witness (relayProof),
+// which has no exact packet; the line about it read that missing packet and the trip ended with
+// 「Cannot read properties of null (reading 'x')」, 6 m short, twice in two minutes.
+test('a round found on a walk proved by the settle witness goes to the detour, not to an exception', async () => {
+  const state = { phase: 'spawned', health: 19.8, connectionId: 'c1', startedAt: '2026-12-31T14:47:00.000Z', runtimeEntityId: '1', profile: 'p', dimension: 'overworld', realm: { id: '1' }, lifecycle: { deathId: 0 } }
+  let clock = 1000
+  const stand = p => { state.position = { x: p.x, y: p.y + 1.62, z: p.z }; state.positionUpdatedAt = ++clock }
+  const feet = () => ({ x: state.position.x, y: state.position.y - 1.62, z: state.position.z })
+  stand(A)
+  const scope = require('../src/movement/server-position-verifier').observedScope(state)
+  assert.ok(scope, 'the scene has a scope to prove a relay in')
+  const logs = []
+  let detours = 0, proved = 0
+  // B in the middle of its column: the witness is a volume 0.2 wide.
+  const mid = { x: 9856.5 - 2, y: 69, z: 10162.5 }
+  const travel = createLongTravel({
+    getState: () => state, getConfirmedState: () => state, generation: () => 1, now: () => ++clock, log: text => logs.push(text), save: async () => {}, pollMs: 1, stopWhenBlocked: true,
+    sleep: () => new Promise(resolve => setImmediate(resolve)),
+    chunkTravel: { start: async () => {}, status: () => ({ busy: false, phase: 'failed', error: { code: 'CHUNK_TRAVEL_NO_ROUTE' } }), cancel: async () => {} },
+    findPoint: async at => column(at) === column(A) ? mid : column(at) === column(mid) ? A : toward(at, 10),
+    walkTo: async (point, { relayId }) => {
+      stand(point)
+      if (point !== mid) return { ok: true }
+      proved++
+      return { ok: true, relayProof: { confirmed: true, source: 'server_position_volume', feet: { ...mid }, radius: 0.2, operationId: relayId, requestId: 'r' + proved, scope, generation: 1, observedAt: ++clock } }
+    },
+    detour: async () => { detours++; stand(toward(feet(), 9)); return { ok: true, code: 'DETOUR_BUILT' } }
+  })
+  travel.start({ destination: MINE })
+  const until = Date.now() + 8000
+  while (travel.status().busy && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 2))
+  assert.equal(travel.status().phase, 'arrived', logs.slice(-4).join(' / '))
+  assert.equal(proved, 3)
+  assert.equal(detours, 1)
+  assert.ok(logs.some(text => /歩きが同じ場所 \(9854, 10162\) へ 3 回戻りました/.test(text)), logs.join('\n'))
+})
+
 test('a column is a round at its third walk; passing it twice is not, and only the last columns are kept', () => {
   const circle = createTripCircle({ keep: 3 })
   assert.equal(circle.round(circle.arrived({ x: 1.2, z: 1.9 })), false)

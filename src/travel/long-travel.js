@@ -231,8 +231,10 @@ function createLongTravel ({ getState, getConfirmedState = getState, generation,
           add(moved ? 'walk' : 'walk_fail', now() - tw)
           if (circle.round(times)) {
             last = { ok: false, code: 'POINT_LOOP' }
-            say(`歩きが同じ場所 (${Math.floor(reached.x)}, ${Math.floor(reached.z)}) へ ${times} 回戻りました。歩く道では近づけないため、ほかの道を試します（残り ${Math.round(horizontal(reached, run.destination))}m）`)
-            if (circle.spent(horizontal(reached, run.destination)) && stops()) throw fail('LONG_TRAVEL_NO_PROGRESS')
+            // A relay proved by the settle witness leaves `reached` null: reading it ended the trip with an exception.
+            const ended = relayVerified ? relayProof.feet : reached
+            say(`歩きが同じ場所 (${Math.floor(ended.x)}, ${Math.floor(ended.z)}) へ ${times} 回戻りました。歩く道では近づけないため、ほかの道を試します（残り ${Math.round(horizontal(ended, run.destination))}m）`)
+            if (circle.spent(horizontal(ended, run.destination)) && stops()) throw fail('LONG_TRAVEL_NO_PROGRESS')
           } else if (!moved && reached && !before.column) {
             // The first exact packet after an uncertain start is a valid
             // replanning origin, not proof that a column was crossed.

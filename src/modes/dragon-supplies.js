@@ -363,7 +363,9 @@ function createDragonSupplies (ctx) {
           if (!reached && !cancelled() && typeof ctx.hands?.block === 'function') {
             try {
               const walk = require('./player-build-walk').createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
-              const out = await walk(best, { done: at => Math.hypot(at.x - best.x, at.z - best.z) <= 4 && Math.abs(at.y - best.y) <= 3, aborted: cancelled, limits: { rise: 8 } })
+              // Water on the floor of a ravine, 23 below its edge: the even search spent its 24000 cells round the rim,
+              // the guided one finds the way down in 200-2300 (live 2026-12-31 23:49 JST, water (-60,103,-1)).
+              const out = await walk(best, { done: at => Math.hypot(at.x - best.x, at.z - best.z) <= 4 && Math.abs(at.y - best.y) <= 3, aborted: cancelled, limits: { rise: 8, greed: 12 } })
               reached = out?.ok === true
             } catch {}
           }

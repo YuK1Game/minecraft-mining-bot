@@ -68,3 +68,26 @@ test('a received source beyond the near look is scooped in the same look once th
   await createDragonSupplies(ctx).fill('water_bucket')
   assert.equal(items[0].name, 'minecraft:water_bucket')
 })
+
+// Live 2026-12-31 23:49 JST: water (-60,103,-1) on the floor of a ravine, the feet 23 above it. The even search ended at
+// its limit (BUILD_ROUTE_SEARCH_LIMIT, 24000 cells); the guided one finds the way down on the same blocks.
+test('the way down to a source far below is asked with a guided search', async t => {
+  const water = (x, y, z) => y === 62 && x >= 5 && x <= 7 && z >= -1 && z <= 1
+  const getBlock = (x, y, z) => water(x, y, z)
+    ? { known: true, name: 'minecraft:water', properties: { liquid_depth: 0 }, boundingBox: 'empty', extra: [] }
+    : y <= 62 ? { known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [] } : { known: true, name: 'minecraft:air', boundingBox: 'empty', extra: [] }
+  const feet = { x: 0.5, y: 80, z: 0.5 }, asked = []
+  const original = buildWalk.createBuildWalk
+  t.after(() => { buildWalk.createBuildWalk = original })
+  buildWalk.createBuildWalk = () => async (target, options) => { asked.push(options.limits); return { ok: false, code: 'NO_BUILD_ROUTE' } }
+  const ctx = {
+    cancelled: () => false, now: () => 1000, getFeet: () => feet, getBlock, log: () => {},
+    shared: {}, memory: { early: {} }, travelTo: async () => {},
+    runtime: { inventory: () => ({ known: true, items: [{ slot: 0, name: 'minecraft:bucket', count: 1 }] }), raw: () => ({ dimension: 'overworld' }) },
+    hands: { walk: async () => false, approach: async () => false, block: getBlock },
+    operations: { inventory: { equip: async slot => ({ slot }) }, interactions: {} }
+  }
+  await createDragonSupplies(ctx).fill('water_bucket')
+  assert.equal(asked.length, 1)
+  assert.ok(asked[0].greed >= 12)
+})
