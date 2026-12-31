@@ -115,3 +115,28 @@ test('from the top of a high own pillar the way down is the pillar itself', asyn
   assert.equal(route.ok, true, route.code)
   assert.ok(route.shaft >= 95 && route.stack === 0 && route.drop === 0, JSON.stringify({ shaft: route.shaft, stack: route.stack, drop: route.drop }))
 })
+
+// 02:45 JST: only one section above and below the feet is received, so the column ended unreceived at y 175.
+test('a pillar received only near the feet is dug down part by part to the ground', async () => {
+  const feet = { x: -1.5, y: 200, z: 18.5 }
+  const full = (x, y, z) => {
+    const name = y <= 103 ? 'minecraft:stone' : x === -2 && z === 18 && y < feet.y ? 'minecraft:cobblestone' : null
+    return name ? { known: true, name, boundingBox: 'block', position: { x, y, z } } : { known: true, name: 'minecraft:air', boundingBox: 'empty', position: { x, y, z } }
+  }
+  const getBlock = (x, y, z) => Math.abs(Math.floor(y / 16) - Math.floor(feet.y / 16)) <= 1 ? full(x, y, z) : { known: false }
+  const depths = []
+  const { leave, logs } = ports(getBlock, feet, {
+    options: { getBlock, sleep: async () => {} },
+    build: async (target, done) => {
+      const start = { x: Math.floor(feet.x), y: feet.y, z: Math.floor(feet.z) }
+      const route = await planBuildRouteAsync({ getBlock, start, target, done, blocks: 22 })
+      assert.equal(route.ok, true, `${route.code} from ${start.y} to ${target.y}`)
+      const to = route.steps.at(-1).to
+      Object.assign(feet, { x: to.x + 0.5, y: to.y, z: to.z + 0.5 }); depths.push(to.y)
+      return { ok: true }
+    }
+  })
+  assert.equal((await leave({ x: 26, z: 9 })).ok, true, logs.join('\n'))
+  assert.equal(feet.y, 104, depths.join())
+  assert.ok(depths.length > 2 && depths.every((y, i) => !i || y < depths[i - 1]), depths.join())
+})

@@ -59,7 +59,10 @@ const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 function pillarFoot ({ start, getBlock, walkable }) {
   for (let y = start.y - 1; y > start.y - PILLAR_M; y--) {
     const own = getBlock(start.x, y, start.z)
-    if (own?.known !== true || !OWN.test(own.name ?? '')) return null
+    // Only one section (16 cells) above and below the feet is received: from y 200 the column ended unreceived at y 175
+    // (02:45 JST). As far as it is seen, two known blocks left under the feet; the next part is received from there.
+    if (own?.known !== true) return start.y - (y + 3) >= 1 ? { target: { x: start.x, y: y + 3, z: start.z }, stage: true } : { waiting: true }
+    if (!OWN.test(own.name ?? '')) return null
     for (const [dx, dz] of SIDES) {
       const x = start.x + dx, z = start.z + dz, floor = getBlock(x, y - 1, z)
       if (floor?.known !== true || floor.boundingBox !== 'block') continue
@@ -70,8 +73,26 @@ function pillarFoot ({ start, getBlock, walkable }) {
   return null
 }
 
-function createIslandStart ({ getFeet, walkable, getBlock = null, openSky = () => true, skyAt = () => true, build, log = () => {}, now = Date.now }) {
+const STAGES = 24, RECEIVE_WAITS = 40
+function createIslandStart ({ getFeet, walkable, getBlock = null, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), openSky = () => true, skyAt = () => true, build, log = () => {}, now = Date.now }) {
   let rested = null, last = null
+  const cellNow = () => { const feet = getFeet(); return feet && [feet.x, feet.y, feet.z].every(Number.isFinite) ? { x: Math.floor(feet.x), y: Math.floor(feet.y + 0.001), z: Math.floor(feet.z) } : null }
+  // Down the own pillar part by part; what is left to do at its foot is a target like any other.
+  async function downPillar (first) {
+    let found = first, waits = 0
+    for (let i = 0; i < STAGES; i++) {
+      while (found?.waiting && waits++ < RECEIVE_WAITS) { await sleep(500); const at = cellNow(); found = at ? pillarFoot({ start: at, getBlock, walkable }) : null }
+      if (!found?.stage) return found?.target ? { found } : { code: found?.waiting ? 'PILLAR_BELOW_UNRECEIVED' : 'NO_PILLAR_FOOT' }
+      const { target } = found
+      log(`プレイヤーモード: 自分の高い柱の上にいるため、柱を掘って受信済みの高さ ${target.y} まで下ります`)
+      const went = await build(target, cell => cell.x === target.x && cell.z === target.z && cell.y <= target.y)
+      const at = cellNow()
+      if (!went?.ok || !at) return { code: went?.code ?? 'NO_POSITION' }
+      waits = 0
+      found = pillarFoot({ start: at, getBlock, walkable })
+    }
+    return { code: 'PILLAR_TOO_HIGH' }
+  }
   return async function leaveIsland (toward = null) {
     const feet = getFeet()
     if (!feet || ![feet.x, feet.y, feet.z].every(Number.isFinite)) return null
@@ -88,7 +109,13 @@ function createIslandStart ({ getFeet, walkable, getBlock = null, openSky = () =
     if (!ledge && !again) return null
     if (rested?.at === here && now() < rested.until) return null
     if (!openSky()) return null
-    const found = ledge ? ground({ start, island, walkable, toward }) ?? (typeof getBlock === 'function' ? pillarFoot({ start, getBlock, walkable }) : null) : ground({ start, island: new Map(), walkable, toward, min: AWAY, open: skyAt })
+    let found = ledge ? ground({ start, island, walkable, toward }) ?? (typeof getBlock === 'function' ? pillarFoot({ start, getBlock, walkable }) : null) : ground({ start, island: new Map(), walkable, toward, min: AWAY, open: skyAt })
+    if (found?.stage || found?.waiting) {
+      let down = null
+      try { down = await downPillar(found) } catch (error) { down = { code: String(error?.code ?? error?.message ?? 'BUILD_FAILED').slice(0, 60) } }
+      if (!down.found) { rested = { at: here, until: now() + REST_MS }; log(`プレイヤーモード: 柱を下りきれませんでした（${down.code}）`); return { ok: false, code: down.code } }
+      found = down.found
+    }
     if (!found) { rested = { at: here, until: now() + REST_MS }; log(`プレイヤーモード: ${ledge ? `歩いて出られない足場（${island.size} マス）にいますが` : '同じ場所からの長距離移動が進みませんでしたが'}、まわり ${RANGE} マスに歩ける広い地面が見つかりません`); return { ok: false, code: 'NO_GROUND' } }
     log(ledge
       ? `プレイヤーモード: 歩いて出られない足場（${island.size} マス）にいるため、長距離移動の前に、掘る・積む道で地面 (${found.target.x}, ${found.target.y}, ${found.target.z}) へ下ります`
