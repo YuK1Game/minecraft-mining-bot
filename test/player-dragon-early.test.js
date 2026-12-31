@@ -531,6 +531,26 @@ test('a place the obsidian search gave up on twice is left by a 64 m trip', asyn
   assert.ok(logs.some(line => line.includes('64m 離れた')))
 })
 
+test('2026-12-31 17:27 JST: beside water the bucket is still filled after the walks there spent the five tries', async () => {
+  const { collect } = require('../src/modes/dragon-supply-gather')
+  for (const [count, water, asks] of [[4, false, 1], [5, false, 0], [5, true, 1], [11, true, 1], [12, true, 0]]) {
+    const asked = []
+    const ctx = {
+      memory: { early: { mine: { stuck: { key: '0,10,0,-1', count: 4 } }, waterFirst: { count, at: 900 } } },
+      shared: {}, cancelled: () => false, log: () => {}, now: () => 1000,
+      supplies: { acquire: async name => { asked.push(name) } },
+      runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => observed([{ name: 'minecraft:bucket', slot: 0, count: 1 }]) },
+      getFeet: () => ({ x: 0.5, y: 10, z: 0.5 }),
+      getBlock: (x, y, z) => water && x === 6 && y === 9 && z === 0
+        ? { known: true, name: 'minecraft:water', boundingBox: 'empty', properties: { liquid_depth: 0 }, extra: [] }
+        : { known: true, name: 'minecraft:stone', boundingBox: 'block', extra: [] },
+      hands: { walk: async () => false, approach: async () => false }, travelTo: async () => {}
+    }
+    await collect(ctx, 'obsidian')
+    assert.equal(asked.filter(name => name === 'water_bucket').length, asks, `${count} tries, water near ${water}`)
+  }
+})
+
 test('a lava basin whose stand was not reached three times is not chosen again; a far stand is dug to a leg at a time', async () => {
   const { coolLava } = require('../src/modes/dragon-early-quarry')
   const buildWalk = require('../src/modes/player-build-walk')

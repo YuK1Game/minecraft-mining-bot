@@ -611,7 +611,12 @@ async function collect (ctx, name, { siftBatch = 1, localOnly = false, actorId =
       if (!found.length && !carried('water_bucket') && carried('bucket') && typeof ctx.supplies?.acquire === 'function') {
         const at = (ctx.now ?? Date.now)(), first = ctx.memory.early.waterFirst ??= { count: 0, at: 0 }
         if (at - first.at > 10 * 60000) first.count = 0
-        if (first.count < 5) {
+        // The walks to the water count as tries too: four of the five were spent on the way, the first scoop missed beside
+        // the water and the Bot went down with an empty bucket (live 2026-12-31 17:24-17:27 JST, water (5,62,93)). Seven
+        // more with a water source received in reach.
+        const waterNear = () => findCells(ctx, b => /^minecraft:(?:flowing_)?water$/.test(b.name ?? '') &&
+          (b.properties?.liquid_depth?.value ?? b.properties?.liquid_depth) === 0, 16, 8).length > 0
+        if (first.count < 5 || first.count < 12 && waterNear()) {
           first.count++; first.at = at
           if (first.count === 1) ctx.log?.('プレイヤーモード: 黒曜石のため、溶岩へ向かう前にバケツへ水を汲みます')
           await ctx.supplies.acquire('water_bucket', 1)
