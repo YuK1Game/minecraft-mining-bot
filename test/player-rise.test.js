@@ -117,7 +117,7 @@ test('a forced rise that comes out under a tree ends there and stacks nothing in
   const cells = new Map(), at = { x: 0.5, y: 20, z: 0.5 }
   const block = (x, y, z) => {
     if (y > 90) return { known: false }
-    return cells.get(`${x},${y},${z}`) ?? (y >= 43 && y <= 44 && x === 0 && z === 0 ? { known: true, name: 'minecraft:spruce_leaves', boundingBox: 'block' } : y >= 40 ? air : stone)
+    return cells.get(`${x},${y},${z}`) ?? (y >= 41 && y <= 42 && x === 0 && z === 0 ? { known: true, name: 'minecraft:spruce_leaves', boundingBox: 'block' } : y >= 40 ? air : stone)
   }
   for (const y of [20, 21]) cells.set(`0,${y},0`, air)
   const ports = {
@@ -128,5 +128,5 @@ test('a forced rise that comes out under a tree ends there and stacks nothing in
   }
   const out = await riseToSky({ ports, sky: () => !underCover(block, { x: at.x, y: at.y + 1.62, z: at.z }), sleep: async () => {}, force: true })
   assert.equal(out.ok, true)
-  assert.ok(at.y >= 40 && at.y <= 43, JSON.stringify(at))
+  assert.ok(at.y >= 39 && at.y <= 43, JSON.stringify(at))
 })

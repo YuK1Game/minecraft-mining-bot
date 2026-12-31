@@ -42,10 +42,9 @@ async function riseToSky ({ ports, floors = [], log = () => {}, aborted = () => 
   let out = await climb({ wayOut })
   for (let i = 0; i < 3 && !out.ok && SIDESTEP_REASONS.test(out.reason ?? '') && !aborted(); i++) {
     if (out.reason === 'PILLAR_ASCENT_POSITION_UNCONFIRMED' && build && ports.placeStep) break
-    // Out under a tree's crown: that is the surface. With `force` the next climb stacked 96 blocks into the open air
-    // (live 2027-01-01 02:24-02:26 JST, LEAVES_ABOVE at y 104, then up to y 200).
-    if (surfaced()) return { ...out, ok: true, reason: null }
     if (!(await sidestep({ ports, log, aborted })).ok) break
+    // Out from under a tree's crown: that is the surface. With `force` the next climb stacked 96 blocks into the open
+    // air (live 2027-01-01 02:24-02:26 JST, LEAVES_ABOVE at y 104, then up to y 200).
     if (surfaced()) return { ...out, ok: true, reason: null }
     out = await climb({ wayOut })
   }
