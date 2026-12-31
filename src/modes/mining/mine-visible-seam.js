@@ -53,6 +53,18 @@ function canOpen (ctx, branch, steps, start, end) {
   return true
 }
 
+// The saved spans with the given-up tails at their places in the new order, or null when a tail is not one piece there.
+function moveSpans (blocked, tails, steps, ordered) {
+  const moved = new Map()
+  for (const span of tails) {
+    const ids = steps.slice(span.fromCursor, span.toCursor).map(s => s.id)
+    const fromCursor = ordered.findIndex(s => s.id === ids[0])
+    if (fromCursor < 0 || ids.some((id, i) => ordered[fromCursor + i]?.id !== id)) return null
+    moved.set(span, { ...span, fromCursor, toCursor: fromCursor + ids.length })
+  }
+  return (blocked ?? []).map(span => moved.get(span) ?? span)
+}
+
 async function followVisibleSeam (ctx, branch, level, steps, progress, resource = 'diamond', lights = 0) {
   const { plan, request } = branch, id = level.id
   const gold = resource === 'raw_gold', metal = gold || resource === 'raw_iron'
@@ -77,8 +89,13 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
   // A closed main can have further spans after several hundred branch
   // cuts. Leave every step from the first future closure in place, but
   // still look at the untouched approach in front of it.
-  const boundary = (progress.blocked ?? []).reduce((first, span) =>
-    span.toCursor > progress.cursor ? Math.min(first, span.fromCursor) : first, steps.length)
+  // The given-up tail of a side branch is no such closure: it moves with the order, its span with it (`moveSpans`). One
+  // tail at step 530 hid every seam behind it, the nearest six sections away with seven ores, while 130 steps of the
+  // plain order gave four iron (live 2026-12-31 21:33-22:00 JST, Y32, upper:branch-47-left).
+  const ahead = (progress.blocked ?? []).filter(span => span.toCursor > progress.cursor)
+  const tails = ahead.filter(span => span.fromCursor >= start && plan.segments.find(s => s.id === span.segmentId)?.kind === 'branch' &&
+    steps.slice(span.fromCursor, span.toCursor).every(s => s.segmentId === span.segmentId))
+  const boundary = ahead.filter(span => !tails.includes(span)).reduce((first, span) => Math.min(first, span.fromCursor), steps.length)
   if (typeof ctx.getBlock !== 'function' || plan.schedule?.[id] !== 'progressive_v1' ||
       request?.resource !== resource || (route.resource !== resource && !afterDiamonds) || route.followUps?.length >= limit || start >= boundary) return null
   const before = scope(ctx)
@@ -98,7 +115,7 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
       main++
     }
     if (!segment) continue
-    if (closed.has(step.id)) segments.delete(step.segmentId)
+    if (closed.has(step.id) || tails.some(t => i >= t.fromCursor && i < t.toCursor)) segments.delete(step.segmentId)
     else {
       const length = (lengths.get(segment.id) ?? 0) + 1
       lengths.set(segment.id, length)
@@ -134,11 +151,13 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
     layers: plan.layers.map(l => l.id === id ? { ...l, ...(!metal && { lastDiamondStep: step.id }), oreRoute } : l) }
   const ordered = mineSteps(next, { layer: id })
   if (ordered.length !== steps.length || steps.some((s, i) => (i < start || i >= boundary) && ordered[i].id !== s.id)) return null
+  const blocked = moveSpans(progress.blocked, tails, steps, ordered)
+  if (!blocked) return null
   if (refit && ordered.every((s, i) => steps[i].id === s.id)) return null
   try { resumeMineState(progress, { plan, scope: plan.scope }) } catch { return null }
   branch.plan = next
   if (request.layer !== id) branch.request = { ...request, layer: id }
-  branch.progress[id] = { ...progress, orderVersion: createMineState(next, { layer: id }).orderVersion }
+  branch.progress[id] = { ...progress, ...(tails.length ? { blocked } : {}), orderVersion: createMineState(next, { layer: id }).orderVersion }
   if (!await save(ctx, branch, before)) {
     branch.plan = plan
     branch.request = request

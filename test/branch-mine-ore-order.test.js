@@ -280,6 +280,42 @@ test('2026-12-31 20:15 JST: before the Nether round trip a thirteenth iron appro
   assert.equal(w.digs.length, 0)
 })
 
+test('2026-12-31 22:00 JST: a given-up branch tail ahead does not hide the iron behind it, and stays given up', async t => {
+  const w = createMineWorld(t)
+  const { ctx } = w, { plan } = fixture('south')
+  const id = 'upper', done = { segmentId: 'x', code: 'OLD', fromCursor: 0, toCursor: 1 }
+  const original = mineSteps(plan, { layer: id })
+  const cursor = original.findIndex(s => s.kind === 'branch') + 1
+  const from = original.findIndex((s, i) => i > cursor + 4 && s.kind === 'branch' && s.segmentId !== original[cursor].segmentId && s.offset === 3)
+  const tailId = original[from].segmentId
+  let to = from
+  while (original[to].segmentId === tailId) to++
+  const target = original.find((s, i) => i > to && s.kind === 'branch' && s.segmentId !== tailId && s.offset === 3)
+  const sealed = original.slice(from, to).map(s => s.id)
+  const earlier = original[cursor - 1]
+  const progress = { ...createMineState(plan, { layer: id }), cursor, confirmedSteps: cursor, status: 'building',
+    blocked: [done, { segmentId: tailId, code: 'MINE_FINISH_STAND_UNAVAILABLE', attempts: 3, fromCursor: from, toCursor: to }],
+    receipts: [{ cursor: cursor - 1, stepId: earlier.id, serverConfirmed: true }] }
+  const branch = { plan, progress: { [id]: progress }, request: { requester: 'nether', resource: 'raw_iron', targetHeld: 24, layer: id },
+    lobbyReady: { [id]: true }, shaft: { landings: { [id]: true } } }
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'nether'
+  ctx.memory.nether = {}
+  ctx.memory.early.mine.branch = branch
+  ctx.getFeet = () => plan.shaft.landings.find(l => l.layer === id).stand
+  ctx.saveMine = async () => true
+  w.put(stepCells(plan, target).clear[0], 'iron_ore')
+  const saved = await saveOreOrder(ctx, branch, id, 'raw_iron')
+  assert.equal(saved?.code, 'MINE_ORE_ORDER_SAVED')
+  const ordered = mineSteps(branch.plan, { layer: id }), now = branch.progress[id].blocked
+  assert.ok(ordered.findIndex(s => s.id === target.id) < from)
+  assert.deepEqual(now[0], done)
+  assert.notEqual(now[1].fromCursor, from)
+  assert.deepEqual(ordered.slice(now[1].fromCursor, now[1].toCursor).map(s => s.id), sealed)
+  assert.equal(resumeMineState(branch.progress[id], { plan: branch.plan, scope: plan.scope }).cursor, cursor)
+  assert.equal(w.digs.length, 0)
+})
+
 test('Nether gold on a finished diamond route keeps the old diamond order and schedules only new verified cuts', async t => {
   const w = createMineWorld(t)
   const { ctx } = w, { plan } = fixture('east')
