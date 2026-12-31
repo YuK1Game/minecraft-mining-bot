@@ -90,9 +90,28 @@ test('unbroken crossfire eventually sends the hunter back through the tunnel wit
     now += 5000
   }
   assert.equal(f.nether.returning, 'supplies')
+  assert.equal(f.nether.returningFor, 'crossfire')
   assert.equal(f.ctx.shared.blazeCorner, undefined)
   assert.equal(f.ctx.shared.gateRetreat, undefined)
   assert.equal(f.items.some(i => i.name === 'minecraft:blaze_rod'), false)
+})
+
+// Live 2027-01-01 05:52-06:00 JST: 500 m home and back at health 19.9 for blazes whose lines had overlapped.
+test('the walk back from overlapping fire turns round in the tunnel, three times a crossing, only while healthy and fed', () => {
+  const { resumeHunting } = require('../src/modes/nether/blaze-cover')
+  const feet = { x: 10.5, y: 60, z: 0.5 }, ctx = { getFeet: () => feet }
+  const n = { blazeSpawner: { x: 0, y: 60, z: 0 }, departure: { sequence: 4 } }
+  const go = (extra = {}, reason = 'crossfire') => { n.returning = 'supplies'; n.returningFor = reason; return resumeHunting(ctx, n, { health: 20, fed: true, ...extra }) }
+  assert.equal(go(), false, 'still within their reach')
+  feet.x = 40.5
+  assert.equal(go({ health: 15 }), false)
+  assert.equal(go({ fed: false }), false)
+  assert.equal(go({}, undefined), false, 'a walk back for supplies goes on')
+  for (let i = 0; i < 3; i++) { assert.equal(go(), true); assert.equal(n.returning, null) }
+  assert.equal(go(), false, 'then home, as before')
+  assert.equal(n.returning, 'supplies')
+  n.departure = { sequence: 6 }
+  assert.equal(go(), true)
 })
 
 test('a stand between two shooters is skipped until the field clears, without counting the rod', async () => {

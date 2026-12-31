@@ -115,6 +115,7 @@ function blazeCover (ctx, nether, actors) {
     if (now - state.since >= 45000) {
       delete ctx.shared.blazeCorner
       nether.returning = 'supplies'
+      nether.returningFor = 'crossfire'
       return { done: false, reason: 'ブレイズの射線が重なり続けるため、通路を戻って再出撃します。' }
     }
     if (!step) return { done: false, reason: '複数のブレイズの射線を横切らず、今の足場から迎撃します。' }
@@ -126,4 +127,19 @@ function blazeCover (ctx, nether, actors) {
   return { exposure, allow, retreat, approach, pickupStep, target: exposed(cell(feet))[0] }
 }
 
-module.exports = { blazeCover, screened, wall }
+// A walk back begun only for the overlapping fire ends in the tunnel, out of the blazes' reach, while the health and the
+// food are still there: the Bot had walked 500 m home and as far back at health 19.9 (live 2027-01-01 05:52-06:00 JST).
+// AGAIN such turns a crossing; after that it goes home as before.
+const CLEAR_M = 32, AGAIN = 3
+function resumeHunting (ctx, n, { health, fed }) {
+  if (n.returning !== 'supplies' || n.returningFor !== 'crossfire' || !n.blazeSpawner) return false
+  const feet = ctx.getFeet(), crossing = n.departure?.sequence ?? null
+  const turns = n.crossfireTurns?.crossing === crossing ? n.crossfireTurns.count : 0
+  if (!feet || !(health >= 18) || !fed || turns >= AGAIN || !(gap(feet, mid(n.blazeSpawner)) >= CLEAR_M)) return false
+  n.crossfireTurns = { crossing, count: turns + 1 }
+  n.returning = null
+  ctx.log?.(`プレイヤーモード: ブレイズから離れ、体力と食料も足りているため、ゲートへは戻らず通路から再出撃します（${turns + 1}/${AGAIN} 回目）`)
+  return true
+}
+
+module.exports = { resumeHunting, blazeCover, screened, wall }

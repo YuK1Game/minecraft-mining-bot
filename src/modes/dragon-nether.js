@@ -536,6 +536,7 @@ async function stepNether (ctx) {
     n.returning = null
     ctx.log?.(`プレイヤーモード: 体力が ${Math.round(raw.health * 10) / 10} まで戻ったため、ゲートへは戻らずネザーの作業を続けます`)
   }
+  require('./nether/blaze-cover').resumeHunting(ctx, n, { health: raw.health, fed: safetyFood(ctx) >= NETHER_FOOD_MIN })
   // A hunt for pearls that had begun to strike is not left for supplies (nether/warped-forest.js `resumeHunt`).
   resumeHunt(ctx, n)
   // A pending crossing can outlive the retreat flag (a heal by the
