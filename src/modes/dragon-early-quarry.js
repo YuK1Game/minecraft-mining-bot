@@ -296,6 +296,11 @@ async function coolLava (ctx, sources, safe = () => true) {
     pond.closestCut = 0
     pond.lastCutAt = now
   }
+  // The time the bucket is away being filled is no wait at the basin. Two good lavas, (-34,-55,161) and (-34,-55,166),
+  // were left as unusable while the Bot looked for water on the surface (live 2026-12-31 23:35-23:58 JST).
+  const fetching = !pond.placed && !held('water_bucket') && !(pond.attempt && !air(get(pond.water)))
+  const restart = at => { pond.since = at; delete pond.lastCutAt }
+  if (fetching) restart(now)
   if (!pond.placed && (now - (pond.lastCutAt ?? pond.since) > POND_MS || (pond.tries ?? 0) >= POUR_TRIES)) {
     ctx.log?.(`プレイヤーモード: 溶岩 (${pond.lava.x}, ${pond.lava.y}, ${pond.lava.z}) に水を注げないまま${(pond.tries ?? 0) >= POUR_TRIES ? ` ${pond.tries} 回試した` : '3 分たった'}ため、別の溶岩を探します`)
     checkpoint.badLava = [...(checkpoint.badLava ?? []).filter(p => p.until > now), { ...pond.lava, stand: pond.stand, until: now + BAD_LAVA_MS }].slice(-16)
@@ -305,7 +310,7 @@ async function coolLava (ctx, sources, safe = () => true) {
   if (pond.attempt && source(get(pond.water)) && count('bucket') > pond.attempt.empty && count('water_bucket') < pond.attempt.filled) pond.placed = true
   if (pond.attempt && !pond.placed && !air(get(pond.water))) return true
   if (!pond.placed && !held('water_bucket')) {
-    await ctx.supplies.acquire('water_bucket', 1)
+    try { await ctx.supplies.acquire('water_bucket', 1) } finally { restart((ctx.now ?? Date.now)()) }
     return true
   }
   if (ctx.cancelled()) return true
