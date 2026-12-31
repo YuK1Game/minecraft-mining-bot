@@ -24,13 +24,13 @@ const HAZARD = /water|lava|fire|magma|cactus|campfire|powder_snow|cobweb|sweet_b
 const RANGE = 12, SCAN_UP = 64, DEEP_MIN_RISE = 3, DEEP_MAX_RISE = 24
 
 // The ground under the open sky nearest to a stair from the feet: where to stand, and what counts as out.
-function skyTarget ({ block, feet, range = RANGE, scanUp = SCAN_UP }) {
+function skyTarget ({ block, feet, range = RANGE, scanUp = SCAN_UP, minY = -Infinity }) {
   if (!feet || ![feet.x, feet.y, feet.z].every(Number.isFinite) || typeof block !== 'function') return null
   const origin = { x: Math.floor(feet.x), y: Math.floor(feet.y + 0.001), z: Math.floor(feet.z) }
   const open = found => found?.known === true && !found.extra?.length && !HAZARD.test(found.name ?? '') && (AIR.test(found.name ?? '') || found.boundingBox === 'empty')
   const ground = found => found?.known === true && found.boundingBox === 'block' && !TREE.test(found.name ?? '') && !HAZARD.test(found.name ?? '')
   // Nothing but received open cells or a tree's crown above the head of who stands at (x, y, z).
-  const sky = (x, y, z) => openAbove(block, x, y, z, { scanUp })
+  const sky = (x, y, z) => y >= minY && openAbove(block, x, y, z, { scanUp })
   const done = cell => ground(block(cell.x, cell.y - 1, cell.z)) && open(block(cell.x, cell.y, cell.z)) && open(block(cell.x, cell.y + 1, cell.z)) && sky(cell.x, cell.y, cell.z)
   let best = null
   for (let dx = -range; dx <= range; dx++) for (let dz = -range; dz <= range; dz++) {
@@ -85,9 +85,9 @@ function climbTarget ({ block, feet, range = RANGE, minRise = DEEP_MIN_RISE, max
 }
 
 // build: the way that digs and stacks (player-build-walk.js createBuildWalk).
-async function stairOut ({ ports, build, log = () => {}, aborted = () => false, allowClimb = false, sideSteps = false }) {
+async function stairOut ({ ports, build, log = () => {}, aborted = () => false, allowClimb = false, sideSteps = false, minY }) {
   if (typeof build !== 'function') return { ok: false, reason: 'NO_BUILD_WALK', steps: 0 }
-  const plan = skyTarget({ block: ports.block, feet: ports.feet() }) ?? (allowClimb ? climbTarget({ block: ports.block, feet: ports.feet() }) : null)
+  const plan = skyTarget({ block: ports.block, feet: ports.feet(), minY }) ?? (allowClimb ? climbTarget({ block: ports.block, feet: ports.feet() }) : null)
   if (!plan) { log('プレイヤーモード: 段を掘って出る先の、空の見える地面が受信した範囲にありません'); return { ok: false, reason: 'NO_SKY_TARGET', steps: 0 } }
   const { target } = plan
   log(plan.deep

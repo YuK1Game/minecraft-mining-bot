@@ -179,7 +179,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
     const stop = () => aborted() || flee.status().active || shelter.status().active
     if (opts.pitCover) return require('./player-climb').climbOut({ ports: hands, log, aborted: stop, pitCover: opts.pitCover })
     // The tunnel it dug itself on foot, a walk to the open sky, or straight up (player-rise.js).
-    return riseToSky({ ports: hands, floors: recordedFloors(shared, runtime.raw()), log, aborted: stop, sky: () => !underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), build: createBuildWalk({ hands, getHouse: protectedHouse, log }), dry: () => water.needed() ? water.exit(stop) : null, force: opts.force === true })
+    return riseToSky({ ports: hands, floors: recordedFloors(shared, runtime.raw()), log, aborted: stop, sky: () => !underCover((x, y, z) => runtime.host().world.getBlock(x, y, z), where()), build: createBuildWalk({ hands, getHouse: protectedHouse, log }), dry: () => water.needed() ? water.exit(stop) : null, force: opts.force === true, minY: opts.minY })
   }
   // The keeper of the house: observed damage starts the repair, a repair out of time is held (house/house-damage.js).
   const houseDamage = require('./house/house-damage').createHouseDamage({ shared, getBlock: (x, y, z) => runtime.host().world.getBlock(x, y, z), getFeet: () => feetNow(), getInventory: () => shared.inventoryUncertain ? null : runtime.inventory(), dimension: () => runtime.raw().dimension, scope: () => lifeKey(), building: () => house.status().active === true, save: house => writeDurableJson(houseFile(root), houseDoc(house)), log })
@@ -571,7 +571,7 @@ function attachModeOperations (operations, runtime, { root = path.resolve(__dirn
         return (async () => {
           if (quarry.travelStatus()?.busy === true) { try { await quarry.cancelTravel() } catch { /* It ends by itself; the next step reads its state. */ } }
           if (!await shaftFirst()) return { ...(quarry.travelStatus() ?? {}), ended: 'mine_exit' }
-          return expeditionTrip({ start: async () => { const force = deepTrip(); await tripRise(dest, () => climbUp(cancelled, { force }), { force }); return travelTo(input, { aborted }) }, status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel(), cancelled: aborted, until: require('./stronghold/local-bow').bowStop(ctx, options.until), resting: () => !!shared.travelNight?.cover, log, goal: ctx.goal ?? expedition?.goal ?? null, destination: dest, getFeet: () => feetNow() })
+          return expeditionTrip({ start: async () => { const force = deepTrip(); await tripRise(dest, () => climbUp(cancelled, { force, minY: force && Number.isFinite(dest?.y) ? Math.max(32, dest.y - 48) : undefined }), { force }); return travelTo(input, { aborted }) }, status: () => quarry.travelStatus(), cancel: () => quarry.cancelTravel(), cancelled: aborted, until: require('./stronghold/local-bow').bowStop(ctx, options.until), resting: () => !!shared.travelNight?.cover, log, goal: ctx.goal ?? expedition?.goal ?? null, destination: dest, getFeet: () => feetNow() })
         })()
       }
       const actions = guardDragonOperations(operations, cancelled)

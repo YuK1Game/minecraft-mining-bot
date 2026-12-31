@@ -70,3 +70,44 @@ test('an interruption ends it before anything is dug', async () => {
   assert.deepEqual(out, { ok: false, reason: 'INTERRUPTED' })
   assert.deepEqual(sim.calls, [])
 })
+
+// Live 2027-01-01 01:58-02:05 JST: the ravine column (11,17) is open from y 10 to y 79 and unreceived above; rock beside
+// it reaches y 74. The Bot at (16,13,13) walked back down to it, took it for the open sky and set out from the cave.
+function ravine ({ x, y, z }) {
+  const cells = new Map(), at = { x: x + 0.5, y, z: z + 0.5 }, builds = []
+  const block = (bx, by, bz) => {
+    if (by > 79) return { known: false }
+    const set = cells.get(`${bx},${by},${bz}`)
+    if (set) return set
+    if (bx <= 0) return by <= 9 ? stone : air
+    return by <= 9 || by >= 13 && by <= 74 ? stone : air
+  }
+  const ports = {
+    feet: () => ({ ...at }), block, dirt: () => 128, why: () => null, canMine: () => true,
+    walk: async target => { Object.assign(at, target); return true },
+    mine: async cell => { cells.set(`${cell.x},${cell.y},${cell.z}`, air); return true },
+    pillar: async (column, level) => { cells.set(`${column.x},${level},${column.z}`, stone); at.y = level + 1; return { ok: true } }
+  }
+  const sky = () => !underCover(block, { x: at.x, y: at.y + 1.62, z: at.z })
+  const build = async target => { builds.push(target); Object.assign(at, { x: target.x + 0.5, y: target.y, z: target.z + 0.5 }); return { ok: true, moved: 5 } }
+  return { ports, at, sky, build, builds }
+}
+
+test('deep in a ravine an open column is not the surface: the forced rise climbs instead of walking to its floor', async () => {
+  const deep = ravine({ x: 4, y: 10, z: 0 })
+  const out = await riseToSky({ ports: deep.ports, sky: deep.sky, build: deep.build, sleep: async () => {}, force: true })
+  assert.equal(out.ok, true)
+  assert.ok(deep.at.y > 70, JSON.stringify(deep.at))
+  const plain = ravine({ x: 4, y: 10, z: 0 })
+  await riseToSky({ ports: plain.ports, sky: plain.sky, sleep: async () => {} })
+  assert.equal(plain.at.y, 10, 'without force it walks out to the open column as before')
+})
+
+test('on the ravine floor itself the forced rise takes a stair to a higher stand', async () => {
+  const deep = ravine({ x: 0, y: 10, z: 0 })
+  const block = deep.ports.block
+  deep.ports.block = (x, y, z) => x === -3 && z === 0 && y === 16 ? stone : block(x, y, z) // a ledge seven up
+  const out = await riseToSky({ ports: deep.ports, sky: deep.sky, build: deep.build, sleep: async () => {}, force: true })
+  assert.equal(out.ok, true)
+  assert.deepEqual(deep.builds, [{ x: -3, y: 17, z: 0 }])
+})

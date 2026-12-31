@@ -25,14 +25,15 @@ const RANGE = 16, LIMIT = 800
 
 const key = (x, y, z) => `${x},${y},${z}`
 
-function skyWay ({ block, feet, range = RANGE, limit = LIMIT }) {
+// `minY`: a cell lower than this is not the surface, whatever is open above it (player-rise.js).
+function skyWay ({ block, feet, range = RANGE, limit = LIMIT, minY = -Infinity }) {
   if (!feet || ![feet.x, feet.y, feet.z].every(Number.isFinite) || typeof block !== 'function') return { ready: false, reason: 'NO_POSITION' }
   const seen = new Map()
   const read = (x, y, z) => { const id = key(x, y, z); let found = seen.get(id); if (found === undefined) { found = block(x, y, z) ?? null; seen.set(id, found) } return found }
   const open = (x, y, z) => { const found = read(x, y, z); return found?.known === true && !found.extra?.length && !HAZARD.test(found.name ?? '') && (AIR.test(found.name ?? '') || found.boundingBox === 'empty') }
   const solid = (x, y, z) => { const found = read(x, y, z); return found?.known === true && found.boundingBox === 'block' && !AIR.test(found.name ?? '') && !HAZARD.test(found.name ?? '') }
   const stand = (x, y, z) => solid(x, y - 1, z) && open(x, y, z) && open(x, y + 1, z)
-  const sky = (x, y, z) => openAbove(read, x, y, z, { roof: true })
+  const sky = (x, y, z) => y >= minY && openAbove(read, x, y, z, { roof: true })
   const origin = { x: Math.floor(feet.x), y: Math.floor(feet.y + 0.001), z: Math.floor(feet.z) }
   if (!stand(origin.x, origin.y, origin.z)) return { ready: false, reason: 'NO_STAND' }
   const parents = new Map([[key(origin.x, origin.y, origin.z), null]]), queue = [origin]
@@ -62,8 +63,8 @@ function skyWay ({ block, feet, range = RANGE, limit = LIMIT }) {
 }
 
 // ports: the scaffold's hands (player-scaffold-ports.js).
-async function walkToSky ({ ports, log = () => {}, aborted = () => false }) {
-  const plan = skyWay({ block: ports.block, feet: ports.feet() })
+async function walkToSky ({ ports, log = () => {}, aborted = () => false, minY }) {
+  const plan = skyWay({ block: ports.block, feet: ports.feet(), minY })
   if (!plan.ready) return { ok: false, reason: plan.reason }
   const last = plan.path.length - 1
   if (!last) return { ok: true, walked: 0 }
