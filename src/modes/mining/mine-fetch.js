@@ -177,6 +177,16 @@ function markChecked (ctx, targetMine, isBranch, tripKey) {
 // the log for those ladders sat in that very room (live 2026-12-09 10:19 JST, log 6 in the upper room of dc8ed48e).
 const shaftWaits = (ctx, mine) => require('./mine-needs').laddersPending(mine, countOf(ctx, 'ladder')) || require('./mine-needs').entryShut(mine, (ctx.now ?? Date.now)())
 
+// An ore the mine can dig is not gone for at night in another mine's room: the way there is over the surface. The night
+// step holds only near the bed; from the tunnels the Bot, without armour, climbed out at the received time 19500 for 4
+// raw_iron 130 m away, with 16/24 dug here in ten minutes (live 2026-12-31 19:59:05 JST, (43,31,-23) to (-83,75)).
+// A trip already begun goes on; an unknown clock changes nothing.
+function nightKeepsIn (ctx, entry) {
+  if (entry.inside) return false
+  const { dayPhase } = require('../../travel/night-stop')
+  return dayPhase(require('../../runtime/world-clock').overworldClock(ctx.shared, 'overworld')).shelter
+}
+
 async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = false } = {}) {
   name = bare(name)
   const branch = ctx.memory?.early?.mine?.branch
@@ -211,7 +221,7 @@ async function fetchMine (ctx, { name, target, prepare, enter, stockFirst = fals
   }
   const candidates = storedTargets(ctx, name, target - countOf(ctx, name))
   const found = candidates.find(entry => !isChecked(ctx, entry.mine, entry.isBranch, fetchKey(ctx, entry.mine, name, entry.layer), entry.layer) && !shaftWaits(ctx, entry.mine))
-  if (!found) return null
+  if (!found || stockFirst && !trip && nightKeepsIn(ctx, found)) return null
   const { mine: targetMine, isBranch, layer } = found
   const level = roomLevel(found)
   ctx.activity?.(`${level}の収納室へ ${name} を取りに行きます（所持 ${countOf(ctx, name)}/${target}）。`)
@@ -325,4 +335,4 @@ function nearbyBatch (ctx, name, missing) {
   return !!entry && (entry.inside || entry.distance <= 48) && entry.stored >= missing && !!entry.mine.shaft?.landings?.[entry.layer]
 }
 
-module.exports = { bankedEnough, fetchMine, storedLayer, storedTargets, reachableStored, isChecked, markFailed, siteKey, fetchKey, nearbyBatch }
+module.exports = { nightKeepsIn, bankedEnough, fetchMine, storedLayer, storedTargets, reachableStored, isChecked, markFailed, siteKey, fetchKey, nearbyBatch }
