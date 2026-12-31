@@ -571,6 +571,19 @@ test("another step's trip at dusk within 64 m of the bed is given up once a nigh
   assert.ok(tripYields(shared, { feet, clock: { time: 24000 + 11600, source: 'server_set_time' }, now }), 'the next night again')
 })
 
+test('2026-12-31 17:03 JST: after a night slept, the dusk ten minutes later ends its trip for the bed again', async () => {
+  const f = scene({ time: 6000 }), bed = bedOf(origin), { shared } = f.ctx
+  const feet = { x: bed.x + 49.5, y: 64, z: bed.z + 0.5 }
+  const ask = time => tripYields(shared, { feet, clock: { time, source: 'server_set_time' }, now: f.now() })
+  assert.ok(ask(11000))
+  f.tick(60000)
+  assert.equal(ask(11600), null, 'still the same evening')
+  f.time = 24000 + 500
+  await f.step()
+  f.tick(9 * 60000)
+  assert.ok(ask(24000 + 11634), 'the next evening, twelve minutes on')
+})
+
 // The walk home begins before dusk by the way to the bed (dragon-night.js `leaveAt`): 49 m across and 1 down is 400 + 40 x
 // (49 + 2) = 2440 received ticks before the bed can be used (12542), at 10102.
 test('the trip asks at each look: before dark near the bed, by the way home, it is cancelled with a line, and the night step takes the night', async () => {

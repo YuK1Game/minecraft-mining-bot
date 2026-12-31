@@ -53,6 +53,8 @@ const NIGHT_WALK_M = 64, HOME_WALK_MS = 120000, NIGHT_GAP_MS = 15 * 60000
 // shot by a skeleton beside the house at the received time 13617 and killed at 22:12:59 (health 19.3 to 0 in under a
 // minute); respawned at the bed, it slept at once and the night passed (22:13:29).
 const SLEEP_AT = 12542, LEAVE_PER_M = 40, LEAVE_MARGIN = 400, LEAVE_EARLIEST = 10000
+// Earlier than any walk home begins (`leaveAt`): the last night is over.
+const DAY_BEFORE = 8000
 const bedFor = house => house?.origin && houseDuty(house) !== 'build' ? bedOf(house.origin) : null
 // Once the first scout has left for the gate its path back from the
 // field kitchen already leads home. Allow the dusk walk to start a
@@ -146,6 +148,10 @@ async function nightHome (ctx, { clock, rest = null, approach = approachHome, no
       if (preparing) return preparing
     }
     delete ctx.shared.dragonNight?.homeWalk
+    // By day the last evening's yield is spent. A night slept brings the next dusk in about ten minutes, inside
+    // NIGHT_GAP_MS: the trip of the third evening was taken for the second's and dug its pit 33 m from the bed (live
+    // 2026-12-31 16:50:56 and 17:03:03 JST).
+    if (time < DAY_BEFORE) delete ctx.shared.dragonNight?.tripYield
     if (inBed) {
       delete ctx.shared.dragonNight.inBed
       ctx.log?.('プレイヤーモード: 本拠点のベッドの中で朝になりました（受信した時計で確認）')
