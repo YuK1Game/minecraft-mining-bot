@@ -188,6 +188,19 @@ function directPathNearLava (getBlock, from, to) {
   return false
 }
 
+// Where a drop that was not picked up lies, and what is around the broken cell: two were lost beside a cooled lava
+// with nothing said of either (live 2026-12-31 17:46 JST, (93, -55, 8) and (93, -55, 9)).
+function lostDrop (ctx, cell, info) {
+  const at = p => [p.x, p.y, p.z].map(v => Number(v).toFixed(1)).join(', ')
+  let drops = []
+  try {
+    drops = (ctx.runtime?.host?.()?.entities?.snapshot?.({ kind: 'item' }) ?? []).filter(d => d?.alive !== false && d.name === 'minecraft:obsidian' &&
+      d.positionKnown && d.position && Math.hypot(d.position.x - cell.x - 0.5, d.position.y - cell.y, d.position.z - cell.z - 0.5) <= 8)
+  } catch { /* Only words. */ }
+  const feet = ctx.getFeet?.(), name = String(ctx.getBlock(cell.x, cell.y, cell.z)?.name ?? '未受信').replace('minecraft:', '')
+  return `足元 ${feet ? at(feet) : '不明'}・壊した跡 ${name}・隣の水や溶岩 ${info.hasFluid ? 'あり' : 'なし'}・落ちている黒曜石 ${drops.length ? drops.slice(0, 2).map(d => `(${at(d.position)})`).join(' ') : '見えない'}`
+}
+
 async function pickupObsidianDrop (ctx, cell, info, beforeInv) {
   if (ctx.cancelled?.() || obsidianCount(ctx) > beforeInv) return true
   const walkFn = typeof ctx.hands?.walk === 'function' ? ctx.hands.walk : null
@@ -396,7 +409,7 @@ async function collectObsidian (ctx, { rested, skip, cooling }) {
           ctx.log?.(`プレイヤーモード: 下が溶岩の黒曜石 (${x}, ${y}, ${z}) は破壊できましたが、所持数の増加を確認できませんでした`)
         } else {
           const heldName = ctx.runtime?.raw?.()?.heldItem?.name ?? '不明'
-          ctx.log?.(`プレイヤーモード: 黒曜石 (${x}, ${y}, ${z}) は破壊できましたが、所持数の増加を確認できませんでした（手持ち: ${heldName}）`)
+          ctx.log?.(`プレイヤーモード: 黒曜石 (${x}, ${y}, ${z}) は破壊できましたが、所持数の増加を確認できませんでした（手持ち: ${heldName}・${lostDrop(ctx, cell, info)}）`)
         }
       }
       return true
