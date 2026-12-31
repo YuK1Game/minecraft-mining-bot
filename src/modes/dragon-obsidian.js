@@ -4,6 +4,7 @@ const { standable } = require('./house/house-steps')
 const { workingPickTier } = require('./dragon-supply-kit')
 const { digTool } = require('./dig-tool')
 const { createBuildWalk } = require('./player-build-walk')
+const { deepDark, noteShrieker, shriekers } = require('./deep-dark')
 const { stepTowardWall, lake } = require('./dragon-early-quarry')
 const { classifyObsidian, standClearOfLava, findObsidianStands, isFluid } = require('../actions/obsidian-mining-safety')
 
@@ -103,6 +104,7 @@ function coolingSurvey (ctx) {
       danger.set('warden:' + a.runtimeId, { ...a.position, radius: 32 })
     }
   }
+  for (const p of shriekers(ctx)) danger.set([p.x, p.y, p.z].join(), { ...p, radius: 16 })
   const range = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
   const canApproach = (from, to) => {
     for (const site of danger.values()) {
@@ -115,6 +117,7 @@ function coolingSurvey (ctx) {
   const visit = (b, x, y, z) => {
     if (b.name === 'minecraft:sculk_shrieker') {
       danger.set([x, y, z].join(), { x, y, z, radius: 16 })
+      noteShrieker(ctx, { x, y, z })
       return
     }
     if (!origin || !lake(b) || Math.abs(y + 2 - origin.y) > 8) return
@@ -271,6 +274,7 @@ async function moveToSafeStand (ctx, target, stands, beforeDist) {
         if (!same(here, stand)) {
           try {
             const walk = createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
+            const dark = deepDark(ctx), aborted = () => ctx.cancelled?.() === true || dark.appeared()
             const span = Math.hypot(stand.x - here.x, stand.z - here.z)
             if (span > LEG_M) {
               const k = LEG_M / span
@@ -281,11 +285,12 @@ async function moveToSafeStand (ctx, target, stands, beforeDist) {
               }
               const out = await walk(leg, {
                 done: c => Math.hypot(c.x - leg.x, c.z - leg.z) <= 1.5 && Math.abs(c.y - leg.y) <= 2,
-                aborted: ctx.cancelled
+                limits: { canStep: dark.canStep },
+                aborted
               })
               if (out?.ok === true) went = true
             } else {
-              const out = await walk(stand, { done: c => same(c, stand), aborted: ctx.cancelled })
+              const out = await walk(stand, { done: c => same(c, stand), limits: { canStep: dark.canStep }, aborted })
               if (out?.ok === true) went = true
             }
           } catch { went = false }

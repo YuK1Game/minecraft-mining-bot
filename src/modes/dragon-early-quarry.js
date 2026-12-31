@@ -1,6 +1,7 @@
 'use strict'
 
 const { createBuildWalk } = require('./player-build-walk')
+const { deepDark } = require('./deep-dark')
 const { recordedFloors } = require('./player-tunnel-exit')
 const { standable } = require('./house/house-steps')
 const { low } = require('./low-block')
@@ -165,7 +166,8 @@ async function searchMine (ctx, name, { toward = null, cooling = null } = {}) {
   if (name === 'obsidian') await stepTowardWall(ctx, to, cooling)
   // Restrict the feet of each proposed step, without hiding the
   // surrounding floor or headroom needed to plan a way out.
-  const bounds = cooling ? { ...limits, canStep: cooling.canApproach } : limits
+  const dark = deepDark(ctx)
+  const bounds = cooling ? { ...limits, canStep: (a, b) => cooling.canApproach(a, b) && dark.canStep(a, b) } : limits
   const walk = createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared.playerHouse, log: ctx.log })
   const out = await walk(to, { done: cell => same(cell, to), limits: bounds, aborted: ctx.cancelled })
   // For the goal (goal/goal-ledger.js): deeper toward the ore's level than ever is a mark, a part of the mine not yet walked one step.
@@ -191,6 +193,13 @@ async function coolLava (ctx, sources, safe = () => true) {
   let pond = checkpoint.pond
   // A pour at the feet chosen before that shape was taken out is dropped (see the search below).
   if (pond?.here && !pond.placed) { delete checkpoint.pond; pond = undefined }
+  // A stand a warden or a shrieker received since stands by is given up, whatever was poured there (deep-dark.js).
+  const dark = deepDark(ctx)
+  if (pond?.stand && !dark.safe(pond.stand)) {
+    ctx.log?.(`プレイヤーモード: 溶岩を冷やす足場 (${pond.stand.x}, ${pond.stand.y}, ${pond.stand.z}) はウォーデンかスカルクの近くのため、別の溶岩を探します`)
+    delete checkpoint.pond
+    return false
+  }
   const get = at => ctx.getBlock(at.x, at.y, at.z)
   const held = name => ctx.runtime.inventory().items.find(i => i.name === 'minecraft:' + name && i.count > 0)
   const count = name => ctx.runtime.inventory().items.reduce((sum, i) => sum + (i.name === 'minecraft:' + name ? i.count : 0), 0)
@@ -227,7 +236,7 @@ async function coolLava (ctx, sources, safe = () => true) {
     // dead in five seconds (live 2026-12-06 03:23:54-03:24:04 JST, stand (15421,-54,11499), lava (15420,-55,11499)).
     let best = null, bestTier = Infinity, bestScore = Infinity
     for (const lava of allSources) {
-      if (!safe(lava)) continue
+      if (!safe(lava) || !dark.safe(lava)) continue
       if (!lake(get(lava)) || origin && distance(origin, lava) < 20 || !air(get({ ...lava, y: lava.y + 1 }))) continue
       if (deathSites.some(d => Math.hypot(d.x - lava.x, d.z - lava.z) <= 24 && Math.abs(d.y - lava.y) <= 12)) continue
       const belowLava = get({ x: lava.x, y: lava.y - 1, z: lava.z })
@@ -252,7 +261,7 @@ async function coolLava (ctx, sources, safe = () => true) {
               !air(get({ ...stand, y: stand.y + 1 })) || !safe(stand)) continue
           stand = { ...stand, x: stand.x + dx, z: stand.z + dz }
         }
-        if (!safe(stand) || !safe(bank)) continue
+        if (!safe(stand) || !safe(bank) || !dark.safe(stand)) continue
         if (bad.some(p => p.stand ? same(p.stand, stand) : distance(p, lava) <= 4)) continue
         if (!safeBank(get(bank)) || !air(get(water))) continue
         if (!safeBank(get({ ...stand, y: stand.y - 1 })) || !standClearOfLava(ctx.getBlock, stand)) continue
@@ -354,11 +363,12 @@ async function coolLava (ctx, sources, safe = () => true) {
       if (!went && !ctx.cancelled()) {
         try {
           const walk = createBuildWalk({ hands: ctx.hands, getHouse: () => ctx.shared.playerHouse, log: ctx.log })
+          const aborted = () => ctx.cancelled() || dark.appeared()
           const span = Math.hypot(pond.stand.x - here.x, pond.stand.z - here.z)
           if (span > LEG_M) {
             const k = LEG_M / span
             const leg = { x: Math.round(here.x + (pond.stand.x - here.x) * k), y: Math.abs(here.y - pond.stand.y) <= 3 ? pond.stand.y : here.y, z: Math.round(here.z + (pond.stand.z - here.z) * k) }
-            const out = await walk(leg, { done: cell => Math.hypot(cell.x - leg.x, cell.z - leg.z) <= 1.5 && Math.abs(cell.y - leg.y) <= 2, aborted: ctx.cancelled })
+            const out = await walk(leg, { done: cell => Math.hypot(cell.x - leg.x, cell.z - leg.z) <= 1.5 && Math.abs(cell.y - leg.y) <= 2, limits: { canStep: dark.canStep }, aborted })
             went = out?.ok === true
             if (went) {
               const end = point(ctx.getFeet())
@@ -375,7 +385,7 @@ async function coolLava (ctx, sources, safe = () => true) {
               return true
             }
           } else {
-            went = (await walk(pond.stand, { done: cell => same(cell, pond.stand), aborted: ctx.cancelled }))?.ok === true
+            went = (await walk(pond.stand, { done: cell => same(cell, pond.stand), limits: { canStep: dark.canStep }, aborted }))?.ok === true
           }
         } catch { went = false }
       }

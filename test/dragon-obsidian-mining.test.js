@@ -131,6 +131,32 @@ test('the obsidian scan finds exposed sources past a buried pocket, rejecting a 
   assert.deepEqual(nearby.sources(), [], 'the observed Warden also excludes work on the floor below it')
 })
 
+test('2026-12-31 17:49 JST: the dug ways to a lava keep off sculk and a shrieker, and end once a warden comes', async () => {
+  const { deepDark } = require('../src/modes/deep-dark')
+  const { coolingSurvey } = require('../src/modes/dragon-obsidian')
+  const { coolLava } = require('../src/modes/dragon-early-quarry')
+  const { getBlock } = makeWorld(new Map([['60,-55,0', block('sculk_shrieker')], ['0,-55,5', block('sculk')], ['0,-55,6', block('sculk_vein')]]))
+  let mobs = []
+  const ctx = { getBlock, getFeet: () => ({ x: 0.5, y: -54, z: 0.5 }), shared: {}, log: () => {}, cancelled: () => false,
+    runtime: { hostiles: () => mobs, inventory: () => ({ known: true, items: [] }) }, memory: { early: { mine: {} } } }
+  coolingSurvey(ctx).visit(getBlock(60, -55, 0), 60, -55, 0)
+  const dark = deepDark(ctx)
+  assert.equal(dark.canStep({ x: 43, y: -54, z: 0 }, { x: 45, y: -54, z: 0 }), false, 'toward the shrieker a scan came across')
+  assert.equal(dark.canStep({ x: 50, y: -54, z: 0 }, { x: 49, y: -54, z: 0 }), true, 'the way out')
+  assert.equal(dark.canStep({ x: 0, y: -54, z: 4 }, { x: 0, y: -54, z: 5 }), false, 'onto sculk')
+  assert.equal(dark.canStep({ x: 0, y: -54, z: 6 }, { x: 0, y: -54, z: 5 }), true, 'off a patch it stands on')
+  assert.equal(dark.appeared(), false)
+  mobs = [{ runtimeId: 7, entityType: 'minecraft:warden', position: { x: 0.5, y: -54, z: 20.5 } }]
+  assert.equal(dark.appeared(), true)
+  const after = deepDark(ctx)
+  assert.equal(after.appeared(), false, 'the way out from it is dug to its end')
+  assert.equal(after.canStep({ x: 0, y: -54, z: 0 }, { x: 0, y: -54, z: -1 }), true)
+  assert.equal(after.canStep({ x: 0, y: -54, z: 0 }, { x: 0, y: -54, z: 1 }), false)
+  ctx.memory.early.mine.pond = { stand: { x: 0, y: -54, z: 10 }, lava: { x: 0, y: -55, z: 12 }, water: { x: 0, y: -54, z: 11 }, waits: 0 }
+  assert.equal(await coolLava(ctx, []), false)
+  assert.equal(ctx.memory.early.mine.pond, undefined, 'a basin beside the warden is left')
+})
+
 test('collectObsidian prioritizes solid-below obsidian, walks to safe elevated stand, and never steps into fluid-adjacent hole', async () => {
   const cells = new Map([
     // Closer obsidian (10,-55,10) has lava directly below (Tier 3).

@@ -109,7 +109,9 @@ function homeNightStage (record, shared, feet) {
     if (!(firstScout(record) || refitting(record)) || Math.hypot(n.homeGate.x + 0.5 - feet.x, n.homeGate.z + 0.5 - feet.z) <= 4) return false
   }
   const bed = bedFor(shared.playerHouse)
-  return !!bed && Math.abs(feet.y - bed.y) <= 12 &&
+  // On a hill the ground 50 m from the bed lies 16 below it: the night of a refit was spent in a pit there (live
+  // 2026-12-31 18:00:10 JST, (-13, 95, 45), bed at 110). The mine and the obsidian search are far deeper.
+  return !!bed && feet.y - bed.y <= 12 && bed.y - feet.y <= 28 &&
     Math.hypot(n.site.x - bed.x, n.site.z - bed.z) <= NIGHT_WALK_M &&
     Math.hypot(feet.x - bed.x - 0.5, feet.z - bed.z - 0.5) <= walkLimit(record)
 }
