@@ -67,7 +67,10 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
     prior?.serverConfirmed === true && prior.cursor === progress.cursor - 1 &&
     prior.stepId === steps[prior.cursor]?.id
   const start = progress.cursor + (fresh ? 0 : 1)
-  const limit = refit ? Math.max(12, plan.segments.filter(s => s.kind === 'branch' && s.layer === id).length) : 12
+  // An iron order has as many approaches as the level has branches, before the Nether too: the armour lost at the gate's
+  // obsidian was dug for again on a floor whose twelve were spent, and forty sections in the plain order gave no ore
+  // (live 2026-12-31 20:15-20:49 JST, Y32, raw_iron 0/17; 13 in the ten minutes before the twelfth, at 19:58).
+  const limit = resource === 'raw_iron' || refit ? Math.max(12, plan.segments.filter(s => s.kind === 'branch' && s.layer === id).length) : 12
   const ore = gold ? /^minecraft:(?:deepslate_)?gold_ore$/ : metal ? /^minecraft:(?:deepslate_)?iron_ore$/ : /^minecraft:(?:deepslate_)?diamond_ore$/
   const route = level.oreRoute ?? { start: 0, resource, ends: {} }
   const afterDiamonds = gold && route.resource === 'diamond' && require('./mine-between').throughSeam(level, steps, progress.cursor)

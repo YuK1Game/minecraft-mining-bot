@@ -252,6 +252,34 @@ for (const stage of ['nether', 'stronghold']) test(stage + ' after a completed r
   assert.equal(w.digs.length, 0)
 })
 
+test('2026-12-31 20:15 JST: before the Nether round trip a thirteenth iron approach is still taken', async t => {
+  const w = createMineWorld(t)
+  const { ctx } = w, { plan } = fixture('south')
+  const id = 'upper', floor = plan.layers[0]
+  const original = mineSteps(plan, { layer: id })
+  const cursor = original.findIndex(s => s.kind === 'branch') + 1
+  const target = original.find((s, i) => i > cursor + 30 && s.kind === 'branch' && s.offset === 3)
+  const earlier = original[cursor - 1]
+  floor.oreRoute = { start: 0, resource: 'raw_iron', ends: {}, followUps: Array.from({ length: 12 }, () =>
+    ({ start: cursor - 1, ends: { [earlier.segmentId]: earlier.offset } })) }
+  const progress = { ...createMineState(plan, { layer: id }), cursor, confirmedSteps: cursor, status: 'building',
+    receipts: [{ cursor: cursor - 1, stepId: earlier.id, serverConfirmed: true }] }
+  const branch = { plan, progress: { [id]: progress }, request: { requester: 'nether', resource: 'raw_iron', targetHeld: 24, layer: id },
+    lobbyReady: { [id]: true }, shaft: { landings: { [id]: true } } }
+  ctx.shared.expeditionStarterOnly = true
+  ctx.memory.stage = 'nether'
+  ctx.memory.nether = {}
+  ctx.memory.early.mine.branch = branch
+  ctx.getFeet = () => plan.shaft.landings.find(l => l.layer === id).stand
+  ctx.saveMine = async () => true
+  w.put(stepCells(plan, target).clear[0], 'iron_ore')
+  const saved = await saveOreOrder(ctx, branch, id, 'raw_iron')
+  assert.equal(saved?.code, 'MINE_ORE_ORDER_SAVED')
+  assert.equal(branch.plan.layers[0].oreRoute.followUps.length, 13)
+  assert.deepEqual(branch.plan.layers[0].oreRoute.followUps.at(-1).ends, { [target.segmentId]: target.offset })
+  assert.equal(w.digs.length, 0)
+})
+
 test('Nether gold on a finished diamond route keeps the old diamond order and schedules only new verified cuts', async t => {
   const w = createMineWorld(t)
   const { ctx } = w, { plan } = fixture('east')
