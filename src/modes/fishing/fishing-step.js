@@ -100,6 +100,8 @@ async function moveToSpot (ctx, spot) {
   return dist() <= STAND_ARRIVE_M
 }
 
+const SURVEY_MS = 60000
+
 async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cookedCount = 0 } = {}) {
   if (!ctx.operations?.interactions?.useDragonItem || !ctx.operations?.perception?.entities || typeof ctx.getBlock !== 'function') return null
   if (ctx.runtime?.raw?.()?.dimension !== 'overworld' || ctx.cancelled?.()) return null
@@ -118,6 +120,33 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
   }
   const left = step => ({ step, cooked: Math.max(0, wanted - cookedCount) })
 
+  let feet = null
+  const rested = cellRest(ctx.shared, 'overworld:fishing-spot', { now, getBlock: ctx.getBlock })
+  const survey = async () => {
+    feet = ctx.getFeet?.()
+    const tally = {}
+    const spots = await findFishingSpotsAsync(ctx.getBlock, {
+      origin, feet, entities: () => ctx.operations.perception.entities() ?? [], rested, tally,
+      world: ctx.runtime.host?.()?.world ?? null, cancelled: () => ctx.cancelled?.() === true
+    })
+    if (ctx.cancelled?.()) return { stop: { done: false, reason: '水辺の確認を中断しました。' } }
+    if (spots === null) return { stop: { done: false, reason: '水辺の地形が変わったため確認し直します。', result: blocked('FISHING_TERRAIN_CHANGED', { kind: 'now' }) } }
+    if (!spots.length) {
+      state.restUntil = now() + REST_MS
+      ctx.log?.(`プレイヤーモード: 近くに安全な水辺が見つからないため、別の食料調達へ切り替えます（地形で使える立ち位置 ${tally.stands ?? 0}・うち休ませ中 ${tally.resting ?? 0}・敵のそば ${tally.enemies ?? 0}）`)
+      return { stop: null }
+    }
+    return { spots }
+  }
+  // No rod carried: the water is looked for first. Two rods took four string in a place with no water within the search,
+  // and the bow of the Nether's kit then waited on three (live 2026-12-30 22:34 and 2026-12-31 16:03 JST, 「地形で使える
+  // 立ち位置 0」 right after each craft). Asked again after SURVEY_MS while the rod is being got ready.
+  if (!items.some(usableRod) && !(now() - (state.waterSeenAt ?? -Infinity) < SURVEY_MS)) {
+    const seen = await survey()
+    if ('stop' in seen) return seen.stop
+    state.waterSeenAt = now()
+  }
+
   // 1. Ensure we have a fishing rod (checks all chests before crafting at most 1).
   const ensured = await ensureFishingRod(ctx, { origin, items, now })
   if (ctx.cancelled?.()) return { done: false, reason: '釣りの準備を中断しました。' }
@@ -127,21 +156,10 @@ async function tryFishing (ctx, { origin = null, items = [], wanted = 32, cooked
     return null
   }
 
-  // 2. Find a safe nearby water spot (preferring water near the base).
-  const feet = ctx.getFeet?.()
-  const rested = cellRest(ctx.shared, 'overworld:fishing-spot', { now, getBlock: ctx.getBlock })
-  const tally = {}
-  const spots = await findFishingSpotsAsync(ctx.getBlock, {
-    origin, feet, entities: () => ctx.operations.perception.entities() ?? [], rested, tally,
-    world: ctx.runtime.host?.()?.world ?? null, cancelled: () => ctx.cancelled?.() === true
-  })
-  if (ctx.cancelled?.()) return { done: false, reason: '水辺の確認を中断しました。' }
-  if (spots === null) return { done: false, reason: '水辺の地形が変わったため確認し直します。', result: blocked('FISHING_TERRAIN_CHANGED', { kind: 'now' }) }
-  if (!spots.length) {
-    state.restUntil = now() + REST_MS
-    ctx.log?.(`プレイヤーモード: 近くに安全な水辺が見つからないため、別の食料調達へ切り替えます（地形で使える立ち位置 ${tally.stands ?? 0}・うち休ませ中 ${tally.resting ?? 0}・敵のそば ${tally.enemies ?? 0}）`)
-    return null
-  }
+  // 2. The safe nearby water spots (preferring water near the base).
+  const surveyed = await survey()
+  if ('stop' in surveyed) return surveyed.stop
+  const { spots } = surveyed
   const ranked = require('./fishing-batch').provenFirst(spots, state)
   const { spot, ready } = fieldSpot(ctx, ranked, state, feet, getInventory, now())
   if (!spot) return null

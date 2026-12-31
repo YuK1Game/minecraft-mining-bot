@@ -107,3 +107,21 @@ test('a shore changed during the approach is rechecked before casting without bl
   assert.equal(f.calls.casts, 0)
   assert.equal(Object.keys(f.ctx.shared.cellFailures ?? {}).length > 0, false)
 })
+
+test('2026-12-31 16:03 JST: no string is spent on a rod where no water can be fished', async () => {
+  for (const pond of [false, true]) {
+    const f = fixture(), asked = [], block = f.ctx.getBlock
+    const items = [{ slot: 0, name: 'minecraft:string', count: 2 }, { slot: 1, name: 'minecraft:stick', count: 3 }]
+    if (!pond) {
+      f.ctx.getBlock = (x, y, z) => {
+        const b = block(x, y, z)
+        return b.name === 'minecraft:water' ? { known: true, name: 'minecraft:grass_block', boundingBox: 'block' } : b
+      }
+    }
+    f.ctx.runtime.inventory = () => ({ known: true, items })
+    f.ctx.supplies = { acquire: async name => { asked.push(name); return { done: false, reason: 'craft' } } }
+    const out = await tryFishing(f.ctx, { origin: { x: 0, y: 64, z: 0 }, items })
+    assert.deepEqual(asked, pond ? ['fishing_rod'] : [])
+    assert.equal(out === null, !pond)
+  }
+})
