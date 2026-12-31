@@ -149,7 +149,14 @@ async function buildGate (ctx, nether) {
     return place(ctx, step)
   }
   const foot = { x: origin.x + 1, y: origin.y, z: origin.z }
-  if (!held(ctx, 'minecraft:flint_and_steel')) { const got = await ctx.supplies.acquire('flint_and_steel', 1); return pending(got.reason, got.result) }
+  // Remembered like the obsidian: without it every step of the search for flint began with the walk back to the frame,
+  // and the gravel 25 blocks away was never dug (live 2027-01-01 03:02-03:12 JST, the finished frame at (36,110,-3)).
+  if (!held(ctx, 'minecraft:flint_and_steel')) {
+    nether.missing = { name: 'minecraft:flint_and_steel', count: 1 }
+    const got = await ctx.supplies.acquire('flint_and_steel', 1)
+    return pending(got.reason, got.result)
+  }
+  delete nether.missing
   const top = { x: foot.x + 0.5, y: foot.y + 1, z: foot.z + 0.5 }, here = ctx.getFeet(), eye = { ...here, y: here.y + 1.62 }
   if (distance(eye, top) > 4.2 || eye.y <= top.y || !clearLine(ctx.getBlock, eye, top, foot)) {
     await ctx.hands.walk({ x: top.x, y: foot.y, z: foot.z + 1.5 })

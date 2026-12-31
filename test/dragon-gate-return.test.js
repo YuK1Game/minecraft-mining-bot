@@ -99,3 +99,27 @@ test('a cut off, flooded, unreceived or threatened path is not used as a return 
   await danger.step()
   assert.equal(danger.walked.length, 0)
 })
+
+// Live 2027-01-01 03:02-03:12 JST: the frame stood finished, and each step for flint started with the walk back to it.
+test('the search for flint and steel is not walked back to the finished frame between its steps', async () => {
+  const { framePlan } = require('../src/modes/dragon-nether-portal')
+  const site = { x: 36, y: 110, z: -3 }, nether = { site }, feet = { x: 37.5, y: 110, z: -1.5 }
+  const frame = new Map(framePlan(site).map(step => [[step.position.x, step.position.y, step.position.z].join(), step.item]))
+  const items = [], asked = [], back = []
+  const ctx = {
+    memory: { stage: 'nether', nether }, shared: {}, cancelled: () => false, getFeet: () => ({ ...feet }), where: () => ({ ...feet, y: feet.y + 1.62 }),
+    runtime: { raw: () => ({ dimension: 'overworld' }), inventory: () => ({ known: true, items }) },
+    getBlock: (x, y, z) => { const name = frame.get([x, y, z].join()) ?? (y < 110 ? 'minecraft:stone' : 'minecraft:air'); return { known: true, name, extra: [], boundingBox: name === 'minecraft:air' ? 'empty' : 'block' } },
+    supplies: { acquire: async (name, count) => { asked.push([String(name).replace('minecraft:', ''), count]); return { reason: 'flint' } } },
+    travelTo: async () => { back.push('travel') }, hands: { walk: async () => { back.push('walk') }, approach: async () => { back.push('approach') } }
+  }
+  await buildGate(ctx, nether)
+  Object.assign(feet, { x: 62.5, z: -13.5 })
+  await buildGate(ctx, nether)
+  assert.deepEqual(asked, [['flint_and_steel', 1], ['flint_and_steel', 1]])
+  assert.deepEqual(back, [])
+  items.push({ slot: 0, name: 'minecraft:flint_and_steel', count: 1 })
+  const out = await buildGate(ctx, nether)
+  assert.match(out.reason, /ゲート建築地点へ戻ります/)
+  assert.equal(asked.length, 2)
+})
