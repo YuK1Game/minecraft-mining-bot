@@ -64,6 +64,13 @@ function firstScout (record) {
   return record?.stage === 'nether' && record.early?.reserveReady && n?.homeGate &&
     n.departure?.from === 'overworld' && !n.roundTrip && !n.gate && !n.returning
 }
+// The gate is lit and nobody has left for it yet: the kit (gold boots, food) is still gathered from home. Live 2027-01-01
+// 04:18-04:28 JST: out of the house for food at the received time 11290, the Bot spent the night in a pit 27 m from the
+// bed, and so the night before.
+const kitting = record => {
+  const n = record?.nether
+  return record?.stage === 'nether' && !!n?.homeGate && !n.departure && !n.gate && !n.roundTrip && !n.returning
+}
 // A previous life's departure does not make the current supply search
 // a gate crossing. The Nether loot is still a goal after re-entry.
 function refitting (record) {
@@ -106,7 +113,7 @@ function homeNightStage (record, shared, feet) {
   if (record?.stage !== 'nether' || !shared?.expeditionStarterOnly || !record.early?.outfitted ||
       !n?.site || !feet || (n.returning || n.gate || n.roundTrip) && !refitting(record)) return false
   if (n.homeGate || n.departure) {
-    if (!(firstScout(record) || refitting(record)) || Math.hypot(n.homeGate.x + 0.5 - feet.x, n.homeGate.z + 0.5 - feet.z) <= 4) return false
+    if (!(firstScout(record) || refitting(record) || kitting(record)) || Math.hypot(n.homeGate.x + 0.5 - feet.x, n.homeGate.z + 0.5 - feet.z) <= 4) return false
   }
   const bed = bedFor(shared.playerHouse)
   // On a hill the ground 50 m from the bed lies 16 below it: the night of a refit was spent in a pit there (live
