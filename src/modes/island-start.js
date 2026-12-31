@@ -51,7 +51,26 @@ function ground ({ start, island, walkable, toward = null, min = 2, open = () =>
   return null
 }
 
-function createIslandStart ({ getFeet, walkable, openSky = () => true, skyAt = () => true, build, log = () => {}, now = Date.now }) {
+// On top of the own pillar, higher than `ground` looks down: the ground beside the pillar's foot. The build route digs
+// the pillar down block by block. Live 2027-01-01 02:26-02:30 JST: a climb had stacked 96 blocks into the open air, and
+// from (-2,200,18), one cell wide, every trip ended with CHUNK_TRAVEL_NO_KNOWN_STAND; the ground lay at y 104.
+const PILLAR_M = 160, OWN = /^minecraft:(?:dirt|grass_block|cobblestone|cobbled_deepslate)$/
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+function pillarFoot ({ start, getBlock, walkable }) {
+  for (let y = start.y - 1; y > start.y - PILLAR_M; y--) {
+    const own = getBlock(start.x, y, start.z)
+    if (own?.known !== true || !OWN.test(own.name ?? '')) return null
+    for (const [dx, dz] of SIDES) {
+      const x = start.x + dx, z = start.z + dz, floor = getBlock(x, y - 1, z)
+      if (floor?.known !== true || floor.boundingBox !== 'block') continue
+      const cells = walkable({ x: x + 0.5, y, z: z + 0.5 })
+      if (cells?.size > LEDGE) return { target: { x, y, z }, cells }
+    }
+  }
+  return null
+}
+
+function createIslandStart ({ getFeet, walkable, getBlock = null, openSky = () => true, skyAt = () => true, build, log = () => {}, now = Date.now }) {
   let rested = null, last = null
   return async function leaveIsland (toward = null) {
     const feet = getFeet()
@@ -69,7 +88,7 @@ function createIslandStart ({ getFeet, walkable, openSky = () => true, skyAt = (
     if (!ledge && !again) return null
     if (rested?.at === here && now() < rested.until) return null
     if (!openSky()) return null
-    const found = ledge ? ground({ start, island, walkable, toward }) : ground({ start, island: new Map(), walkable, toward, min: AWAY, open: skyAt })
+    const found = ledge ? ground({ start, island, walkable, toward }) ?? (typeof getBlock === 'function' ? pillarFoot({ start, getBlock, walkable }) : null) : ground({ start, island: new Map(), walkable, toward, min: AWAY, open: skyAt })
     if (!found) { rested = { at: here, until: now() + REST_MS }; log(`プレイヤーモード: ${ledge ? `歩いて出られない足場（${island.size} マス）にいますが` : '同じ場所からの長距離移動が進みませんでしたが'}、まわり ${RANGE} マスに歩ける広い地面が見つかりません`); return { ok: false, code: 'NO_GROUND' } }
     log(ledge
       ? `プレイヤーモード: 歩いて出られない足場（${island.size} マス）にいるため、長距離移動の前に、掘る・積む道で地面 (${found.target.x}, ${found.target.y}, ${found.target.z}) へ下ります`
@@ -85,4 +104,4 @@ function createIslandStart ({ getFeet, walkable, openSky = () => true, skyAt = (
   }
 }
 
-module.exports = { createIslandStart, ground, LEDGE, ROOM }
+module.exports = { createIslandStart, ground, pillarFoot, LEDGE, ROOM }

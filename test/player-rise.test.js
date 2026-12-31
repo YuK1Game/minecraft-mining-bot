@@ -111,3 +111,22 @@ test('on the ravine floor itself the forced rise takes a stair to a higher stand
   assert.equal(out.ok, true)
   assert.deepEqual(deep.builds, [{ x: -3, y: 17, z: 0 }])
 })
+
+// Live 2027-01-01 02:22-02:26 JST: 52 steps up to y 104, LEAVES_ABOVE, a sidestep, then 96 steps through the open air.
+test('a forced rise that comes out under a tree ends there and stacks nothing into the open air', async () => {
+  const cells = new Map(), at = { x: 0.5, y: 20, z: 0.5 }
+  const block = (x, y, z) => {
+    if (y > 90) return { known: false }
+    return cells.get(`${x},${y},${z}`) ?? (y >= 43 && y <= 44 && x === 0 && z === 0 ? { known: true, name: 'minecraft:spruce_leaves', boundingBox: 'block' } : y >= 40 ? air : stone)
+  }
+  for (const y of [20, 21]) cells.set(`0,${y},0`, air)
+  const ports = {
+    feet: () => ({ ...at }), block, dirt: () => 200, why: () => null, canMine: () => true,
+    walk: async target => { Object.assign(at, target); return true },
+    mine: async cell => { cells.set(`${cell.x},${cell.y},${cell.z}`, air); return true },
+    pillar: async (column, level) => { cells.set(`${column.x},${level},${column.z}`, stone); at.y = level + 1; return { ok: true } }
+  }
+  const out = await riseToSky({ ports, sky: () => !underCover(block, { x: at.x, y: at.y + 1.62, z: at.z }), sleep: async () => {}, force: true })
+  assert.equal(out.ok, true)
+  assert.ok(at.y >= 40 && at.y <= 43, JSON.stringify(at))
+})

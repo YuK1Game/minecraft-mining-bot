@@ -101,3 +101,17 @@ test('a second trip from the same cell on wide ground first moves to open ground
   assert.equal(await leave({ x: 0, z: 200 }), null)
   assert.equal(builds.length, 1)
 })
+
+// Live 2027-01-01 02:26 JST: on top of its own pillar at y 200, the ground at y 104.
+test('from the top of a high own pillar the way down is the pillar itself', async () => {
+  const getBlock = (x, y, z) => {
+    const name = y <= 103 ? 'minecraft:stone' : x === -2 && z === 18 && y < 200 ? (y <= 106 ? 'minecraft:dirt' : 'minecraft:cobblestone') : null
+    return name ? { known: true, name, boundingBox: 'block', position: { x, y, z } } : { known: true, name: 'minecraft:air', boundingBox: 'empty', position: { x, y, z } }
+  }
+  const { leave, builds } = ports(getBlock, { x: -1.5, y: 200, z: 18.5 }, { options: { getBlock } })
+  assert.equal((await leave({ x: 26, z: 9 })).ok, true)
+  assert.equal(builds[0].target.y, 104)
+  const route = await planBuildRouteAsync({ getBlock, start: { x: -2, y: 200, z: 18 }, ...builds[0], blocks: 22, allowBridge: false, allowDrop: false })
+  assert.equal(route.ok, true, route.code)
+  assert.ok(route.shaft >= 95 && route.stack === 0 && route.drop === 0, JSON.stringify({ shaft: route.shaft, stack: route.stack, drop: route.drop }))
+})

@@ -37,11 +37,16 @@ async function riseToSky ({ ports, floors = [], log = () => {}, aborted = () => 
   const onFoot = () => walkToSky({ ports, log, aborted, minY }), wayOut = () => skyWay({ block: ports.block, feet: ports.feet(), minY }).ready
   if (!aborted()) { const foot = await onFoot(); if (foot.ok && sky() && !low()) return { ok: true, steps: 0, walked: foot.walked } }
   if (aborted()) return { ok: false, reason: 'INTERRUPTED' }
-  const climb = extra => climbOut({ ports, log, aborted, force, ...(sleep ? { sleep } : {}), ...extra })
+  const surfaced = () => force && !low() && sky()
+  const climb = extra => climbOut({ ports, log, aborted, force: force && low(), ...(sleep ? { sleep } : {}), ...extra })
   let out = await climb({ wayOut })
   for (let i = 0; i < 3 && !out.ok && SIDESTEP_REASONS.test(out.reason ?? '') && !aborted(); i++) {
     if (out.reason === 'PILLAR_ASCENT_POSITION_UNCONFIRMED' && build && ports.placeStep) break
+    // Out under a tree's crown: that is the surface. With `force` the next climb stacked 96 blocks into the open air
+    // (live 2027-01-01 02:24-02:26 JST, LEAVES_ABOVE at y 104, then up to y 200).
+    if (surfaced()) return { ...out, ok: true, reason: null }
     if (!(await sidestep({ ports, log, aborted })).ok) break
+    if (surfaced()) return { ...out, ok: true, reason: null }
     out = await climb({ wayOut })
   }
   if (out.ok && out.walkable && !(await onFoot()).ok && !aborted()) out = await climb({})
