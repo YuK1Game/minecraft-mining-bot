@@ -8,6 +8,11 @@ const gearDiamonds = request => request?.resource === 'diamond' && ['early', 'st
 const refitDiamonds = (ctx, request) => ctx.shared?.expeditionStarterOnly === true &&
   ctx.memory?.stage === 'stronghold' && !ctx.memory.stronghold?.departed &&
   request?.requester === 'stronghold' && request.resource === 'diamond'
+// Torches made on the mine's own level (mine-light-refill.js): the first diamond order needs them as a later refit does.
+// Live 2026-12-31 13:45-13:55 JST (Y-55, early.diamond): torch 0 with 9 logs, 9 sticks and 368 cobbled deepslate in the
+// bag, five minutes of the night stood out and then a climb and a walk home for charcoal.
+const lightsInMine = (ctx, request) => refitDiamonds(ctx, request) || (ctx.shared?.expeditionStarterOnly === true &&
+  ctx.memory?.stage === 'early' && request?.requester === 'early' && request.resource === 'diamond')
 const outpostIron = (ctx, request) => ctx.shared?.expeditionStarterOnly === true &&
   ctx.memory?.stage === 'stronghold' && request?.resource === 'raw_iron' &&
   !request.delivered && refitMetals(ctx, request)
@@ -46,4 +51,4 @@ function commissioningPlan (plan, layer, { branch = null, request = branch?.requ
   return { rooms, pairs: rooms.flatMap(room => room.pairs), pairIds: required.map(pair => pair.id), limit: required.length }
 }
 
-module.exports = { commissioningPlan, firstDiamondTrip, firstCargoPair, gearDiamonds, refitDiamonds, refitMetals, outpostIron, INITIAL_PAIRS }
+module.exports = { commissioningPlan, firstDiamondTrip, firstCargoPair, gearDiamonds, refitDiamonds, lightsInMine, refitMetals, outpostIron, INITIAL_PAIRS }

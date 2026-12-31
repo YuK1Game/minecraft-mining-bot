@@ -306,3 +306,50 @@ test('the stronghold night shift crafts, smelts and recovers the furnace at the 
   assert.deepEqual(branch.request, request)
   assert.equal(w.climbs.length, climbs)
 })
+
+test('2026-12-31 13:45 JST: the first diamond order makes its torches at the face instead of waiting for the morning', async t => {
+  const { w, count, set } = await inMain(t)
+  const { ctx, branch } = w
+  ctx.memory.stage = 'early'
+  ctx.shared.expeditionStarterOnly = true
+  ctx.runtime.hostiles = () => []
+  ctx.runtime.deepFurnaceRecipe = () => true
+  branch.request = { resource: 'diamond', layer: 'upper', requester: 'early', targetHeld: 8 }
+  for (const [name, amount] of Object.entries({ coal: 0, charcoal: 0, torch: 0, oak_log: 9, oak_planks: 0,
+    furnace: 0, crafting_table: 1, cobblestone: 2, cobbled_deepslate: 368, stone_sword: 1, stick: 9 })) set(name, amount)
+  ctx.minePorts.house.smelt = async (at, input, qty, fuel, countFuel) => {
+    set('oak_log', count('oak_log') - qty)
+    set('oak_planks', count('oak_planks') - countFuel)
+    set('charcoal', qty)
+    return qty
+  }
+  const old = ctx.operations.playerWorkstations.recoverAt
+  ctx.operations.playerWorkstations.recoverAt = async p => {
+    if (w.getBlock(p.x, p.y, p.z).name !== 'minecraft:furnace') return old(p)
+    w.put(p, 'air')
+    w.give('furnace')
+    return { phase: 'completed' }
+  }
+  const climbs = w.climbs.length
+  night.hold(ctx)
+  for (let i = 0; i < 10 && count('torch') < 8; i++) await workAtNight(ctx)
+  assert.ok(count('torch') >= 8, JSON.stringify(w.lines.slice(-5)))
+  assert.ok(count('oak_log') >= 4)
+  assert.equal(w.climbs.length, climbs)
+})
+
+test('2026-12-31 13:51 JST: a furnace is made of the cobbled deepslate carried, only by the advertised recipe', async t => {
+  for (const known of [true, false]) {
+    const { w, count, set, crafted } = await inMain(t)
+    const { ctx } = w
+    ctx.runtime.deepFurnaceRecipe = () => known
+    for (const [name, amount] of Object.entries({ furnace: 0, crafting_table: 1, cobblestone: 2, cobbled_deepslate: 100 })) set(name, amount)
+    ctx.mineSupplyWork = true
+    for (let i = 0; i < 4 && !count('furnace'); i++) await ctx.supplies.acquire('furnace', 1)
+    const made = crafted.some(row => row.output === 'minecraft:furnace')
+    if (known) {
+      assert.ok(made)
+      assert.equal(count('cobbled_deepslate'), 92)
+    } else assert.equal(count('cobbled_deepslate'), 100)
+  }
+})

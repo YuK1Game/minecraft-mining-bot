@@ -616,7 +616,10 @@ function createDragonSupplies (ctx) {
     }
     const deepPick = name === 'stone_pickaxe' && (ctx.mineSupplyWork || ctx.mineCraftHere) &&
       require('./mining/mine-tools').pickRock(ctx, rows()).material === 'cobbled_deepslate'
-    const recipe = deepPick ? { cobbled_deepslate: 3, stick: 2 } : ingredient[name], material = smelted[name]
+    // A furnace takes cobbled deepslate too (its own server recipe): six cobblestone were fetched 100 m from the house with
+    // 368 cobbled deepslate carried (live 2026-12-31 13:51-13:53 JST). 32 stay for the mine's fills.
+    const deepFurnace = name === 'furnace' && held('cobblestone') < 8 && held('cobbled_deepslate') >= 40 && runtime.deepFurnaceRecipe?.() === true
+    const recipe = deepPick ? { cobbled_deepslate: 3, stick: 2 } : deepFurnace ? { cobbled_deepslate: 8 } : ingredient[name], material = smelted[name]
     if (name === 'water_bucket') await fill(name)
     else if (name === 'planks') {
       const log = rows().find(i => matches('log', i))
@@ -826,7 +829,7 @@ function createDragonSupplies (ctx) {
           const batch = name === 'arrow' && !atHome ? arrowBatch(held, target) : 1
           if (!batch) return pending('矢の材料と持ち物を再確認します。')
           const check = fieldCook && name === 'furnace'
-            ? () => !cancelled() && !!getInventory() && held('cobblestone') >= recipe.cobblestone && (!alreadyHere || !!alreadyHere())
+            ? () => !cancelled() && !!getInventory() && Object.entries(recipe).every(([part, need]) => held(part) >= need) && (!alreadyHere || !!alreadyHere())
             : null
           // Equipment is unstackable, so each copy needs its own received slot.
           for (let index = 0; index < times && !cancelled(); index++) {

@@ -36,7 +36,7 @@ async function storeCargo (ctx, branch, layer, note, bag) {
   if (!room.pairIds.length || room.pairIds.some(id => !branch.storage?.pairs?.[id])) return null
   const keep = constructionKeep(ctx, branch, layer), request = branch.request
   if (branch.refillTorches && !branch.torchOven && !count(ctx, 'furnace') &&
-      require('./mine-commissioning').refitDiamonds(ctx, request)) {
+      require('./mine-commissioning').lightsInMine(ctx, request)) {
     const stone = require('./mine-light-refill').furnaceMaterial(ctx)
     if (stone) keep[stone] = Math.max(keep[stone] ?? 0, 40)
   }
@@ -135,10 +135,14 @@ async function workAtNight (ctx, { danger = false } = {}) {
     }
     const arrows = await require('./mine-night-stock').nightArrows(ctx, branch, note, layer)
     if (arrows) return arrows
+  }
+  if (!recovery && require('./mine-commissioning').lightsInMine(ctx, branch.request)) {
+    // The last torch can go into a section dug this night, after the supplies were last asked.
+    if (!gearing && !branch.segmentTask && count(ctx, 'torch') < 4) branch.refillTorches = true
     const light = await require('./mine-light-refill').refill(ctx, branch, dark.phase.dayTime)
     if (light) return light
-    if (layer.id !== branch.request.layer) return null
   }
+  if (gearing && layer.id !== branch.request.layer) return null
   if (recovered) {
     const loot = require('./mine-loot')
     if (loot.mineLoot(ctx.memory, ctx.runtime)?.layer === layer.id) {
