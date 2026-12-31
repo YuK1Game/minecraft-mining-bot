@@ -151,13 +151,13 @@ async function followVisibleSeam (ctx, branch, level, steps, progress, resource 
     layers: plan.layers.map(l => l.id === id ? { ...l, ...(!metal && { lastDiamondStep: step.id }), oreRoute } : l) }
   const ordered = mineSteps(next, { layer: id })
   if (ordered.length !== steps.length || steps.some((s, i) => (i < start || i >= boundary) && ordered[i].id !== s.id)) return null
-  const blocked = moveSpans(progress.blocked, tails, steps, ordered)
-  if (!blocked) return null
+  const spans = moveSpans(progress.blocked, tails, steps, ordered)
+  if (!spans) return null
   if (refit && ordered.every((s, i) => steps[i].id === s.id)) return null
   try { resumeMineState(progress, { plan, scope: plan.scope }) } catch { return null }
   branch.plan = next
   if (request.layer !== id) branch.request = { ...request, layer: id }
-  branch.progress[id] = { ...progress, ...(tails.length ? { blocked } : {}), orderVersion: createMineState(next, { layer: id }).orderVersion }
+  branch.progress[id] = { ...progress, ...(tails.length ? { blocked: spans } : {}), orderVersion: createMineState(next, { layer: id }).orderVersion }
   if (!await save(ctx, branch, before)) {
     branch.plan = plan
     branch.request = request
