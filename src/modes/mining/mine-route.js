@@ -160,8 +160,12 @@ function shaftHiddenBlock (block, shaft) {
 async function advanceEntryLeg (ctx, branch, before, to, from, { uphill = false } = {}) {
   if (!from || typeof ctx.getBlock !== 'function' || typeof ctx.hands?.block !== 'function') return null
   const remaining = p => Math.hypot(p.x - to.x, p.z - to.z)
-  const spots = standpoints(ctx.getBlock, from, to).filter(p => !uphill ||
-    (p.y > from.y && p.y <= to.y && remaining(p) <= remaining(from) - 3)).slice(0, ENTRY_LEG_TRIES)
+  // From the open sky no leg ends under an overhang below the entrance: the next step climbs out of there first, back
+  // to where this one began. Live 2027-01-01 01:16-01:26 JST: (-28,67,106) to (-33,68,104) and back, 118 times.
+  const covered = p => underCover(ctx.getBlock, { x: p.x, y: p.y + 1.62, z: p.z })
+  const undone = !covered(from) ? p => p.y < to.y - 3 && covered(p) : () => false
+  const spots = standpoints(ctx.getBlock, from, to).filter(p => !undone(p) && (!uphill ||
+    (p.y > from.y && p.y <= to.y && remaining(p) <= remaining(from) - 3))).slice(0, ENTRY_LEG_TRIES)
   if (!spots.length) return null
   const hands = { ...ctx.hands, block: shaftHiddenBlock(ctx.hands.block, branch.plan?.shaft) }
   const build = createBuildWalk({ hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
@@ -173,7 +177,7 @@ async function advanceEntryLeg (ctx, branch, before, to, from, { uphill = false 
     if (!live(ctx, before)) return stopped()
     try {
       await build(spot, {
-        done: c => Math.abs(c.x - spot.x) <= 1 && Math.abs(c.z - spot.z) <= 1 && Math.abs(c.y - spot.y) <= 1,
+        done: c => Math.abs(c.x - spot.x) <= 1 && Math.abs(c.z - spot.z) <= 1 && Math.abs(c.y - spot.y) <= 1 && !undone(c),
         aborted: () => !live(ctx, before),
         limits: { allowShaft: false, pad: 8, rise: Math.max(8, Math.abs(spot.y - fy) + 2), maxNodes: 12000, maxMs: 2000, greed: 3 }
       })

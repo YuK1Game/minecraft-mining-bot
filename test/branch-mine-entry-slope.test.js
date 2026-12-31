@@ -16,8 +16,9 @@ const { createDigWorld } = require('./helpers/dig-world')
 const FEET = { x: 15312.5, y: 79, z: 11384.5 }
 const TO = { x: 15319.5, y: 101, z: 11382.5 }
 
-function slopeScene ({ bedrockWall = false, carriedCobble = 64, travel = null } = {}) {
+function slopeScene ({ bedrockWall = false, carriedCobble = 64, travel = null, overhang = false } = {}) {
   const outside = (x, y, z) => {
+    if (overhang && x >= 15313 && y === 106) return 'stone'
     if (bedrockWall) {
       if (x >= 15313 && x <= 15318 && y <= 102) return 'bedrock'
       if (x >= 15319) return y <= 99 ? 'stone' : y === 100 ? 'grass_block' : 'air'
@@ -71,6 +72,16 @@ test('a valley below a distant entrance first tries a nearer uphill ledge and st
   assert.equal(out.status, 'partial')
   assert.equal(out.code, 'MINE_ENTRY_APPROACHING')
   assert.notEqual(out.serverConfirmed, true)
+})
+
+// Live 2027-01-01 01:16-01:26 JST: climbed out to (-28,67,106), the leg went back under the overhang to (-33,68,104).
+test('from the open sky the uphill leg does not go under an overhang: the wide trip is taken', async () => {
+  let wide = 0
+  const w = slopeScene({ overhang: true, travel: async () => { wide++ } })
+  w.branch.plan.shaft.approach = { ...TO, x: TO.x + 40 }
+  await enterMine(w.ctx, w.branch)
+  assert.equal(wide >= 1, true, w.lines.join('\n'))
+  assert.ok(w.ctx.getFeet().x < 15313, JSON.stringify(w.ctx.getFeet()))
 })
 
 test('a distant trip can hand a dry open slope to local climbing, never as an entrance receipt', async () => {
