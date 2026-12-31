@@ -374,3 +374,22 @@ test('an outpost with less than the two accepted stocks must still replenish the
     assert.equal((await f.transfer('stock')).missing?.name, name)
   }
 })
+
+test('meals eaten on the way home do not send a Nether recovery hunting again', async () => {
+  const chest = Array.from({ length: 54 }, (_, i) => slot(i))
+  const items = [...GEAR, 'iron_pickaxe', 'bucket'].map((name, i) => slot(i, 'minecraft:' + name, 1))
+  const food = slot(20, 'minecraft:cooked_beef', 7)
+  items.push(food)
+  const f = fixture(chest, items)
+  f.ctx.memory = { stage: 'nether', recovery: {} }
+  const step = () => f.api.reserve(position, { mode: 'recover', kit: 'home' })
+  assert.equal((await step()).done, true)
+  food.count = 3
+  assert.deepEqual((await step()).missing, { name: 'food', count: 8 })
+  food.count = 7; f.ctx.memory.stage = 'early'
+  assert.deepEqual((await step()).missing, { name: 'food', count: 8 })
+  // Meals in the chest are still taken.
+  f.ctx.memory.stage = 'nether'; Object.assign(chest[9], { name: 'minecraft:bread', count: 1 })
+  await step()
+  assert.deepEqual(f.calls, ['withdraw minecraft:bread 1'])
+})

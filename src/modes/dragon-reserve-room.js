@@ -57,4 +57,10 @@ function recoveryOrder (desired, slots, items, worn = []) {
   return ordered
 }
 
-module.exports = { reserveRoom, recoveryOrder, returnKit, RUBBLE }
+// Meals enough to end a recovery of the Nether stage with none left in the chest. The kit for the gate asks for its own
+// twelve afterwards (nether/nether-food.js), so holding exactly eight here only sent the Bot hunting again for each meal
+// eaten on the way home (live 2027-01-01 07:54-08:03 JST: 8/8 in the field, two eaten, 7 on the return to the chest).
+const RECOVERED_MEALS = 4
+const mealsEnough = (ctx, name, held) => name === 'food' && ctx.memory?.stage === 'nether' && held >= RECOVERED_MEALS
+
+module.exports = { reserveRoom, recoveryOrder, returnKit, mealsEnough, RUBBLE }
