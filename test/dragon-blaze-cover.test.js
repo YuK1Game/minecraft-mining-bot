@@ -106,7 +106,7 @@ test('the walk back from overlapping fire turns round in the tunnel, three times
   feet.x = 40.5
   assert.equal(go({ health: 15 }), false)
   assert.equal(go({ fed: false }), false)
-  assert.equal(go({}, undefined), false, 'a walk back for supplies goes on')
+  assert.equal(go({}, null), false, 'a walk back for supplies goes on')
   for (let i = 0; i < 3; i++) { assert.equal(go(), true); assert.equal(n.returning, null) }
   assert.equal(go(), false, 'then home, as before')
   assert.equal(n.returning, 'supplies')
