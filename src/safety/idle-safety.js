@@ -10,7 +10,7 @@ const { drownedStepThreatAllowed, drownedStepEquipmentKey, skeletonStepThreatAll
 const { constrainedSecondaryFloor, outsideSkeletonFloor, unarmedCreeperZombie, unarmedWaterZombie, unarmedCreeperDrowned, unarmedWaterDrowned, outsideUnarmedSpiderFloor } = require('../movement/escape-policy')
 const { guardedSecondaryMinimum } = require('../combat/combat-policy')
 const { WORK_MARGIN, workMargin, captureWorkActors, resolveWorkActors } = require('./work-clearance')
-const MELEE = new Set(['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'spider', 'cave_spider', 'drowned'].map(name => `minecraft:${name}`))
+const MELEE = new Set(['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'frostbite', 'spider', 'cave_spider', 'drowned'].map(name => `minecraft:${name}`))
 const SWORD = /^minecraft:(?:wooden|stone|iron|golden|diamond|netherite)_sword$/
 const copy = value => structuredClone(value)
 const { finitePoint: finite } = require('../common/vec3')
@@ -136,7 +136,7 @@ function createIdleSafety ({ getState, isIdle, equipSword, closeGui, previewEnga
     return value.threats.threats.every(actor => {
       const old = op.equipmentThreats.get(actor.runtimeId)
       const entity = actors.find(item => String(item.runtimeId ?? item.runtimeEntityId ?? item.entityId ?? item.id) === actor.runtimeId)
-      const min = ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk'].includes(actor.name) ? 5.5 : actor.name === 'minecraft:spider' ? 7 : ['minecraft:skeleton', 'minecraft:stray', 'minecraft:bogged'].includes(actor.name) ? 18 : Infinity
+      const min = ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk', 'minecraft:frostbite'].includes(actor.name) ? 5.5 : actor.name === 'minecraft:spider' ? 7 : ['minecraft:skeleton', 'minecraft:stray', 'minecraft:bogged'].includes(actor.name) ? 18 : Infinity
       return old && old.uniqueId !== null && String(entity?.uniqueId) === old.uniqueId && actor.name === old.name && actor.dangerRadius <= old.radius && actor.distance >= min
     })
   }

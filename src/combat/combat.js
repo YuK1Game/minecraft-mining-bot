@@ -13,7 +13,7 @@ const { isAttackableHostileType } = require('./mob-catalog')
 const FOOD_ANIMALS = new Set(['minecraft:cow', 'minecraft:pig', 'minecraft:sheep'])
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'])
 const BOSSES = new Set(['minecraft:wither', 'minecraft:ender_dragon'])
-const MELEE_TARGETS = new Set(['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'drowned', 'spider', 'cave_spider'].map(name => `minecraft:${name}`))
+const MELEE_TARGETS = new Set(['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'frostbite', 'drowned', 'spider', 'cave_spider'].map(name => `minecraft:${name}`))
 const SWORDS = new Set(['wooden', 'stone', 'iron', 'golden', 'diamond', 'netherite'].map(material => `minecraft:${material}_sword`))
 const SIGHT_PLANTS = new Set([
   'leaf_litter', 'grass', 'short_grass', 'tall_grass', 'tallgrass', 'fern', 'large_fern',
@@ -25,7 +25,7 @@ const SIGHT_PLANTS = new Set([
 // Aim inside a known mob body rather than at its feet. These low aim heights
 // also avoid assuming a full adult size when the tracker has no size metadata.
 const BODY_AIM_HEIGHTS = new Map([
-  ...['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'drowned', 'skeleton',
+  ...['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'frostbite', 'drowned', 'skeleton',
     'stray', 'bogged', 'wither_skeleton', 'creeper', 'witch', 'pillager', 'vindicator',
     'evocation_illager', 'piglin_brute', 'blaze', 'breeze', 'creaking'].map(name => [name, 0.9]),
   ['spider', 0.4], ['cave_spider', 0.2], ['silverfish', 0.15], ['endermite', 0.15],

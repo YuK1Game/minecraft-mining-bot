@@ -136,7 +136,7 @@ async function tryEscapeCandidates (rt, st) {
                 const legacyRecovered = tracked.every(actor => {
                   const old = st.ids.get(actor.runtimeId)
                   if (!old || old.name !== actor.name || actor.dangerRadius > old.dangerRadius || actor.distance < 3.5) return false
-                  if (['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk'].includes(actor.name)) {
+                  if (['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk', 'minecraft:frostbite'].includes(actor.name)) {
                     const previous = before.entities.find(entity => String(entity.runtimeId ?? entity.runtimeEntityId ?? entity.entityId ?? entity.id) === actor.runtimeId)
                     const previousDistance = previous?.position ? st.distance(previous.position, before.position) : Infinity
                     return actor.distance >= 4.5 && (actor.distance >= old.distance - 0.5 || actor.distance >= previousDistance - 0.6)

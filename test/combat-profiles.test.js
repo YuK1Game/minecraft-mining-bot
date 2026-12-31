@@ -50,3 +50,13 @@ test('live case 2026-11-05: a cornered creeper (no evade standpoint) is fought: 
   assert.deepEqual(profiles.allowedModes('minecraft:creeper', { hasBow: true, distance: 2, cornered: true }), ['melee'])
   assert.deepEqual(profiles.allowedModes('minecraft:creeper', { hasBow: false, distance: 5, cornered: true }), ['evade'])
 })
+
+test('2026-12-31 19:19 JST: the frostbite is an enemy like the zombie it was, not a friend in the way', () => {
+  const { isKnownMobType, isPotentialHostileType, isAttackableHostileType, mobType } = require('../src/combat/mob-catalog')
+  const type = 'minecraft:frostbite'
+  assert.equal(isKnownMobType(type), true)
+  assert.equal(isPotentialHostileType(type), true)
+  assert.equal(isAttackableHostileType(type), true)
+  assert.deepEqual(mobType(type), mobType('minecraft:zombie'))
+  assert.equal(p.engagementAllowed(type), true)
+})

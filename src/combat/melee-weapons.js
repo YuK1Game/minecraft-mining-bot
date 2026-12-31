@@ -15,7 +15,7 @@ for (const [materials, pickaxe, shovel, hoe] of [[["wooden","golden"],3,2,3],[["
   BASE_DAMAGE.set(`minecraft:${material}_hoe`, hoe)
 }
 const TOOL = /_(?:pickaxe|shovel|hoe|axe)$/
-const UNDEAD = new Set(['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'drowned', 'skeleton', 'stray', 'bogged', 'wither_skeleton', 'wither', 'phantom', 'zombie_pigman', 'zoglin', 'zombie_horse', 'skeleton_horse'].map(n => `minecraft:${n}`))
+const UNDEAD = new Set(['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'frostbite', 'drowned', 'skeleton', 'stray', 'bogged', 'wither_skeleton', 'wither', 'phantom', 'zombie_pigman', 'zoglin', 'zombie_horse', 'skeleton_horse'].map(n => `minecraft:${n}`))
 const ARTHROPODS = new Set(['spider', 'cave_spider', 'silverfish', 'endermite', 'bee'].map(n => `minecraft:${n}`))
 const FIST_ITEMS = new Set(['minecraft:stick', 'minecraft:dirt', 'minecraft:stone', 'minecraft:cobblestone', 'minecraft:rotten_flesh', 'minecraft:bow', 'minecraft:arrow', 'minecraft:crafting_table', 'minecraft:torch'])
 for (const wood of ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'bamboo', 'crimson', 'warped']) for (const suffix of ['planks', 'log', 'wood', 'stem', 'hyphae']) FIST_ITEMS.add(`minecraft:${wood}_${suffix}`)

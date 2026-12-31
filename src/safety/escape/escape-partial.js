@@ -60,7 +60,7 @@ async function tryPartialOrClear (rt, st) {
             const floor = rt.constrainedSecondaryFloor(old, st.originalThreats.get(st.result.constrainedPrimaryId), [...st.originalThreats.values()], st.initialHealth)
             if (floor !== null) return actor.distance >= floor
           }
-          if (['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk'].includes(actor.name)) {
+          if (['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk', 'minecraft:frostbite'].includes(actor.name)) {
             const previous = st.before.threats.threats.find(item => item.runtimeId === actor.runtimeId)
             return !!previous && actor.distance >= 4.5 && (actor.distance >= old.distance - 0.5 || actor.distance >= previous.distance - 0.6)
           }

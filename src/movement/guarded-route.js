@@ -13,7 +13,7 @@ const { retryPreparedEscape, checkRetryStart, acceptEscapeStart, noteQueued, ver
 const EYE = 1.62
 const EPS = 1e-4
 const SWORDS = /^minecraft:(?:wooden|stone|iron|golden|diamond|netherite)_sword$/
-const MELEE = new Set(['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'drowned', 'spider', 'cave_spider'].map(name => `minecraft:${name}`))
+const MELEE = new Set(['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'frostbite', 'drowned', 'spider', 'cave_spider'].map(name => `minecraft:${name}`))
 const finite = p => p && ['x', 'y', 'z'].every(axis => Number.isFinite(p[axis]) && Math.abs(p[axis]) <= 30000000)
 const copy = value => structuredClone(value)
 const { distance3: distance } = require('../common/vec3')

@@ -64,7 +64,7 @@ async function prepareEscape (rt, st) {
     const safeKnownActors = after => after.threats.threats.every(actor => {
       const old = knownActors.get(actor.runtimeId)
       const entity = (after.state.entities ?? []).find(item => String(item.runtimeId ?? item.runtimeEntityId ?? item.entityId ?? item.id) === actor.runtimeId)
-      const minimum = ['minecraft:skeleton', 'minecraft:stray', 'minecraft:bogged', 'minecraft:witch'].includes(actor.name) ? 18 : ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk'].includes(actor.name) ? 4 : actor.name === 'minecraft:spider' || actor.name === 'minecraft:creeper' ? 6 : actor.name === 'minecraft:drowned' && after.state.health >= 18 ? 10.25 : Infinity
+      const minimum = ['minecraft:skeleton', 'minecraft:stray', 'minecraft:bogged', 'minecraft:witch'].includes(actor.name) ? 18 : ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk', 'minecraft:frostbite'].includes(actor.name) ? 4 : actor.name === 'minecraft:spider' || actor.name === 'minecraft:creeper' ? 6 : actor.name === 'minecraft:drowned' && after.state.health >= 18 ? 10.25 : Infinity
       return old && old.uniqueId !== null && String(entity?.uniqueId) === old.uniqueId && old.name === actor.name && actor.dangerRadius <= old.radius && actor.distance >= minimum
     }); st.safeKnownActors = safeKnownActors
     const safeReplanActors = after => {
@@ -89,7 +89,7 @@ async function prepareEscape (rt, st) {
     const landingDistancesSafe = current => !current.threats.threats.length && (current.recovering || current.state.health > 10 && current.state.health >= initialHealth) || current.threats.threats.length > 0 && current.threats.threats.every(actor => {
       const old = knownActors.get(actor.runtimeId)
       const entity = (current.state.entities ?? []).find(item => String(item.runtimeId ?? item.runtimeEntityId ?? item.entityId ?? item.id) === actor.runtimeId)
-      const minimum = ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk'].includes(actor.name) ? 5.5 : actor.name === 'minecraft:spider' ? 7 : ['minecraft:skeleton', 'minecraft:stray', 'minecraft:bogged'].includes(actor.name) ? 17 : actor.name === 'minecraft:drowned' && current.state.health >= 18 ? 10.25 : Infinity
+      const minimum = ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk', 'minecraft:frostbite'].includes(actor.name) ? 5.5 : actor.name === 'minecraft:spider' ? 7 : ['minecraft:skeleton', 'minecraft:stray', 'minecraft:bogged'].includes(actor.name) ? 17 : actor.name === 'minecraft:drowned' && current.state.health >= 18 ? 10.25 : Infinity
       const ordinaryCreeper = current.threats.threats.length === 1 && rt.clearanceDistanceAllowed(current.state, actor)
       const spiderLanding = current.threats.threats.length === 1 && current.state.health > 10 && actor.name === 'minecraft:spider' && actor.distance >= 5 && rt.finite(actor.position) && rt.finite(current.state.position) && Math.hypot(actor.position.x - current.state.position.x, actor.position.y - (current.state.position.y - 1.62), actor.position.z - current.state.position.z) >= 4
       return old?.uniqueId != null && String(entity?.uniqueId) === old.uniqueId && old.name === actor.name && actor.dangerRadius <= old.radius && (actor.distance >= minimum || ordinaryCreeper || spiderLanding)

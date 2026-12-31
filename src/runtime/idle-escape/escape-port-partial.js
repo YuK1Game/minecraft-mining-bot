@@ -55,7 +55,7 @@ async function runPartialEscape (rt, st) {
             identities.set(actor.runtimeId, { uniqueId: String(entity.uniqueId), name: actor.name, radius: actor.dangerRadius })
             let minimum = actor.dangerRadius
             const ranged = ['minecraft:skeleton', 'minecraft:stray', 'minecraft:bogged'].includes(actor.name)
-            const zombie = ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk'].includes(actor.name)
+            const zombie = ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk', 'minecraft:frostbite'].includes(actor.name)
             const spider = actor.name === 'minecraft:spider'
             const creeper = creeperRecenter && actor.runtimeId === single.runtimeId
             if (activeIds.has(actor.runtimeId)) {

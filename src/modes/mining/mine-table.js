@@ -284,7 +284,8 @@ function createMineTable (ctx, actions = null, { localOnly = false } = {}) {
       request.targetHeld - count(bag, 'raw_iron') >= 8
     if (longIron && !room && refitWoodReady(bag, request)) { delete state.mineKit; return null }
     // Four of the logs stay when the mine burns its own torches (mine-light-refill.js): six more than the pick handles'.
-    const lights = !longIron && count(bag, 'torch') < 24 && require('./mine-commissioning').lostPick(ctx, request) ? 24 : 0
+    // Not once the diamonds or the pick made of them are carried: the way down is then for the obsidian.
+    const lights = !longIron && count(bag, 'torch') < 24 && !count(bag, 'diamond_pickaxe') && count(bag, 'diamond') < request?.targetHeld && require('./mine-commissioning').lostPick(ctx, request) ? 24 : 0
     const handles = KIT_WOOD + lights + (longIron ? Math.ceil(Math.max(0, 32 - count(bag, 'torch')) / 8) : 0)
     const wood = woodOf(bag) + Math.min(handles - lights, Math.floor(count(bag, 'stick') / 2))
     if (table && wood >= handles + room) { delete state.mineKit; return null }

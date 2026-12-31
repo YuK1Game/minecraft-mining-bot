@@ -14,7 +14,7 @@ function selectConstrainedPrimary (threats, health) {
 // identified secondary enemy while increasing distance from the primary.
 function constrainedSecondaryFloor (actor, primary, threats, health) {
   if (!actor || !primary || !Array.isArray(threats) || !Number.isFinite(actor.distance) || !Number.isFinite(health)) return null
-  const zombie = ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk'].includes(actor.name)
+  const zombie = ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk', 'minecraft:frostbite'].includes(actor.name)
   const ranged = ['minecraft:skeleton', 'minecraft:stray', 'minecraft:bogged'].includes(actor.name)
   if (actor.name === 'minecraft:spider' && actor.distance < 8.25 && health > 10 && threats.length === 2 && primary.name === 'minecraft:creeper' && primary.dangerRadius === 8 && actor.distance >= 5.25) return Math.max(5, actor.distance - 0.4)
   // Mojang's Bedrock sample gives witches a 10-block ranged attack radius;

@@ -61,6 +61,9 @@ test('2026-12-31 18:18 JST: the diamonds for a pick lost before the gate take th
   items[1].count = 8
   assert.equal(table.kit(), null)
   items[1].count = 2
+  items.push({ name: 'minecraft:diamond_pickaxe', count: 1 })
+  assert.equal(table.kit(), null, 'the pick is made: no wood is looked for at dusk')
+  items.pop()
   items[2].count = 32
   assert.equal(table.kit(), null, 'torches enough for the trip')
   ctx.memory.stage = 'stronghold'

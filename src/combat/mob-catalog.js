@@ -15,7 +15,10 @@ function define (engagement, routine, names, observation = 'hostile') {
     attackAccess: 'enemy_walk_route', recognitionRadius: 12
   }
 }
-define(WHEN_NEEDED, 'melee_kite', ['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'spider', 'breeze'])
+// The frostbite is the frozen zombie of Bedrock 26.70. Not listed, it was read as a friendly actor: never struck, and
+// the zombie behind it neither (FRIENDLY_IN_PATH), 14.2 health to 0 in 27 s beside it (live 2026-12-31 19:19:41-19:20:08
+// JST, 「death.attack.freeze」).
+define(WHEN_NEEDED, 'melee_kite', ['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'frostbite', 'spider', 'breeze'])
 define(WHEN_NEEDED, 'underwater_cover', ['drowned', 'guardian'])
 define(WHEN_NEEDED, 'underwater_cover', ['zombie_nautilus'], 'unclassified')
 define(WHEN_NEEDED, 'ranged_cover', ['skeleton', 'stray', 'bogged', 'witch', 'pillager', 'blaze'])
@@ -48,7 +51,7 @@ function details (names, values) {
   for (const name of names) Object.assign(entries[`minecraft:${name}`], values)
 }
 details(['skeleton', 'stray', 'bogged'], { avoidance: 'archer' })
-details(['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'spider'], { learning: 'melee' })
+details(['zombie', 'zombie_villager', 'zombie_villager_v2', 'husk', 'frostbite', 'spider'], { learning: 'melee' })
 details(['skeleton', 'stray', 'bogged'], { learning: 'archer' })
 details(['pillager', 'witch', 'drowned'], { learning: 'ranged' })
 details(['skeleton', 'stray', 'bogged', 'parched', 'witch'], { attackAccess: 'projectile_sight', recognitionRadius: 18 })

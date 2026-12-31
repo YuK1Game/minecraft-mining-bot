@@ -125,7 +125,7 @@ function createAutonomyRuntime (rt) {
       const threats = rt.evaluateThreats(state, state.entities ?? state.hostiles ?? [], { observationRadius: 32 })
       const base = rt.activeBase()?.snapshot()
       const underCover = base?.inside && base?.entranceClosed && base?.usable && base?.serverConfirmed
-      const melee = threats.threats.find(threat => threat.distance <= 4 && ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk', 'minecraft:spider', 'minecraft:cave_spider', 'minecraft:drowned'].includes(threat.name) && rt.combat?.preview(threat.runtimeId).ready)
+      const melee = threats.threats.find(threat => threat.distance <= 4 && ['minecraft:zombie', 'minecraft:zombie_villager', 'minecraft:zombie_villager_v2', 'minecraft:husk', 'minecraft:frostbite', 'minecraft:spider', 'minecraft:cave_spider', 'minecraft:drowned'].includes(threat.name) && rt.combat?.preview(threat.runtimeId).ready)
       const inventoryReady = rt.nutritionInventoryReady(state)
       const learningAlive = rt.resourceMinHealth(state) === 0
       const nutritionHealthReady = state.health > rt.resourceMinHealth(state)
