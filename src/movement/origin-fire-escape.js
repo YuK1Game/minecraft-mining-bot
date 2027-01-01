@@ -8,7 +8,10 @@
 // Never exempt lava, other hazards, or any fire cell outside the origin.
 const { knownEmptyFirefly } = require('../common/terrain-hazards')
 
-const FIRE_BODY = /^(?:minecraft:)?(?:fire|soul_fire)$/
+// A sweet berry bush is the same: no collision box, it pricks who moves in it, and a body a corner of which has got into
+// one could start no walk at all. Live 2027-01-01 16:00-16:08 JST, feet (-13.157, 119, -34.811), the bush at
+// (-14, 119, -36) 0.11 inside the body: every walk and every dig-and-stack route refused for over seven minutes.
+const FIRE_BODY = /^(?:minecraft:)?(?:fire|soul_fire|sweet_berry_bush)$/
 
 function originFireEscape ({ roundedOrigin, geometryBlockAt, world, HALF_WIDTH, HEIGHT, EPSILON, HAZARD, wallSkin }) {
   const xLo = Math.floor(roundedOrigin.x - HALF_WIDTH + EPSILON), xHi = Math.floor(roundedOrigin.x + HALF_WIDTH - EPSILON)

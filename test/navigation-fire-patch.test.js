@@ -59,3 +59,30 @@ test('without fire at the body nothing changes: a burning cell on the way is ref
   for (let i = 0; i < 5; i++) f.state = f.nav.physics.step(f.state, {})
   assert.equal(plan(f, 1935.5, 71, 1454.5).ready, false)
 })
+
+// Live 2027-01-01 16:00-16:08 JST: a corner of the body 0.11 inside a sweet berry bush on a hillside. Blocks as received
+// (x -17..-11, z -38..-32).
+function berries (feet, extra = {}) {
+  const rows = {
+    119: ['.......', '.......', '...S...', '.......', '..L....', 'G......', 'GG.....'],
+    118: ['GGG...L', 'GGG...L', 'GGGG..L', 'GG.G.S.', 'GGGC...', 'GGGG...', 'GGGG...']
+  }
+  const names = { '.': 'air', S: 'sweet_berry_bush', G: 'grass_block', L: 'spruce_log', C: 'cobblestone' }
+  const getBlock = (x, y, z) => {
+    const name = extra[`${x},${y},${z}`] ?? (y <= 117 ? 'grass_block' : names[rows[y]?.[z + 38]?.[x + 17] ?? '.'])
+    return { known: true, name: `minecraft:${name}`, boundingBox: ['air', 'sweet_berry_bush', 'lava'].includes(name) ? 'empty' : 'block', properties: name === 'sweet_berry_bush' ? { growth: 3 } : {}, extra: [] }
+  }
+  const nav = createNavigator({ world: { getBlock, revision: () => 1 } })
+  let state = nav.physics.fromServer({ position: { ...feet, y: feet.y + 1.62 }, rotation: { yaw: 0, pitch: 0 }, gameMode: 'survival' })
+  for (let i = 0; i < 5; i++) state = nav.physics.step(state, {})
+  return { nav, state }
+}
+
+test('a body whose corner is in a sweet berry bush walks out of it, and no walk goes into one', () => {
+  const pricked = { x: -13.156813621520996, y: 119, z: -34.81140899658203 }
+  const out = plan(berries(pricked), -14.5, 119, -32.5)
+  assert.equal(out.ready, true, out.reason)
+  assert.equal(plan(berries(pricked), -13.5, 119, -35.5).ready, false, 'the bush is no place to go')
+  const clear = plan(berries({ x: -13.5, y: 119, z: -34.5 }), -13.5, 119, -35.5)
+  assert.equal(clear.ready, false, 'nor from outside')
+})
