@@ -11,6 +11,11 @@
 // steps and keeps off lava. Asked for the whole way it would search the cavern; asked for HOP_M nearer, it plans
 // over what is received round the Bot and is asked again from where it ends.
 const HOP_M = 8
+// Round the Bot first; with no way in that box, the next try looks wider. Live 2027-01-01 17:12 and 17:17 JST: from the
+// ledge (-390, 112, 56) to the endermen at (-398, 83, 44), 28 below, the same plan was asked three times and answered
+// NO_BUILD_ROUTE, twice over, while the way down began 20 m off at z 75, outside the box (62 steps, found in it wide).
+const NEAR_LIMITS = { pad: 10, rise: 6 }
+const WIDE_LIMITS = { pad: 24, rise: 6, maxNodes: 40000, maxMs: 4000 }
 const AT_M = 3.5 // within the wait's reach of a spawner (blaze-spawner.js WAIT_AT_M 5)
 const FAILS = 3 // hops in a row that brought the Bot no nearer
 const REST_MS = 60000
@@ -35,8 +40,9 @@ async function approach (ctx, at, place, { name = '目的地', alive = () => tru
   let out = null
   try {
     const walk = (build ?? require('../player-build-walk').createBuildWalk)({ hands: ctx.hands, getHouse: () => ctx.shared?.playerHouse, log: ctx.log })
-    out = await walk(place, { done, aborted: () => !alive(), limits: { pad: 10, rise: 6 } })
+    out = await walk(place, { done, aborted: () => !alive(), limits: state.wide ? { ...WIDE_LIMITS } : { ...NEAR_LIMITS } })
   } catch (error) { out = { ok: false, code: String(error?.message ?? error).slice(0, 80) } }
+  state.wide = out?.ok !== true && /^(?:NO_BUILD_ROUTE|BUILD_ROUTE_SEARCH_LIMIT)$/.test(out?.code ?? '')
   const feet = ctx.getFeet?.()
   const after = feet ? far(cellOf(feet), place) : from
   if (after <= from - 2) { state.fails = 0; state.rests = 0; return true }

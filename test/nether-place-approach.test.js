@@ -80,3 +80,13 @@ test('at the tunnel\'s mouth no walk goes back into the tunnel: the planned rout
   assert.equal(b.asked.length, 1)
   assert.deepEqual(b.asked[0].place, spawner)
 })
+
+test('with no way round the Bot the next try looks wider, and the one after a hop looks near again', async () => {
+  const b = bot({ hop: (at, options) => options.limits.pad > 10 ? { x: at.x + 5, y: 69, z: at.z + 6 } : null })
+  assert.equal(await approach(b.ctx, b.cell(), spawner, { build: b.build }), false)
+  assert.equal(await approach(b.ctx, b.cell(), spawner, { build: b.build }), true)
+  await approach(b.ctx, b.cell(), spawner, { build: b.build })
+  const pads = b.asked.map(a => a.options.limits.pad)
+  assert.ok(pads[1] >= 20, 'the way down the ledge began 20 m off')
+  assert.equal(pads[2], pads[0])
+})
