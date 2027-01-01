@@ -34,7 +34,9 @@ async function fillCell (ctx,branch,target,purpose = 'shaft') {
     const request={position:target,name,supportPurpose:purpose,...(purpose==='shaft_top_floor'?{holdSneak:true}:{})}
     // The entrance floor may be missing directly under the player's body.
     // Being close enough to click it doesn't mean there is room to place it.
-    if (purpose === 'mine_entry_floor') {
+    // The shaft's own side wall is the same where the top is blown away: standing in the cell, every placement answered
+    // 「自分に重なる場所には設置できません。」 for ten minutes (live 2027-01-01 10:18-10:28 JST, (-3, 103, -10)).
+    if (purpose === 'mine_entry_floor' || purpose === 'shaft' && ctx.minePorts.lighting?.placementStand) {
       const clear = feet => feet && (feet.y >= target.y + 1 || feet.y + 1.8 <= target.y ||
         feet.x + 0.3 <= target.x || feet.x - 0.3 >= target.x + 1 || feet.z + 0.3 <= target.z || feet.z - 0.3 >= target.z + 1)
       if (!clear(ctx.getFeet())) {
