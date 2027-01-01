@@ -68,6 +68,10 @@ const LOOK_HOLD_MS = 20000
 const NEAR_HOLD_M = 18
 const HOLD_CAP_MS = 3 * 60000
 const HOGLINS = 2
+// A hole whose sword struck is kept this long after the last blow. Live 2027-01-02 04:19:27-04:19:55 JST: 28 s after an
+// enderman died at the hole at (-472, 56, 1), twelve more about, the rule for those walking on another level took the
+// Bot out to one 27 below; a ghast met it on the way and it burned at 04:21:10.
+const SERVED_MS = 3 * 60000
 function herdNear (ctx, ...places) {
   try {
     const hoglins = ctx.runtime.host().entities.snapshot({ kind: 'all' }).filter(a => /^minecraft:(?:hoglin|zoglin)$/.test(a?.entityType ?? '') && a.alive !== false && a.position)
@@ -144,6 +148,10 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
       ctx.log?.(`プレイヤーモード: 向かっていた高さ（${text(to)}）にホグリンの群れがいるため、移るのをやめて今いる所（足 ${text(at)}）で誘います`)
       return null
     }
+    // A ghast come on the way: under a lid here (ghast-pit.js), and the move goes on once it is gone. The move is not
+    // begun with one about; begun before, it went on in its sight (the same death, two ghasts within 30 m).
+    const lidded = ghastNear(ctx, feet) ? await require('./ghast-pit').enter(ctx, n, { now }) : null
+    if (lidded) return pending(lidded)
     const hop = await approach(ctx, at, to, { name: 'エンダーマンのいる高さ', alive, now, build, upTo: open ? AT_M : 0.8 })
     // Three hops that came no nearer are enough for a move that is only a try: live 2026-12-11 15:24-15:34 JST the
     // climb to (1957, 106, 1836) failed six plans, rested 60 s and planned the same again, cobblestone 23 → 3.
@@ -207,6 +215,8 @@ async function step (ctx, n, at, hunt, { pending, now = Date.now(), alive = () =
     if (now - (level.heldSaid ?? -Infinity) >= HELD_SAY_MS) { level.heldSaid = now; ctx.log?.(`プレイヤーモード: 近くに${held}がいるため、エンダーマンを待つ高さは移らずにここ（足 ${text(at)}）で待ちます`) }
     return null
   }
+  const blow = Math.max(hunt.struckAt ?? 0, hunt.contactAt ?? 0)
+  if (hole && blow > (level.arrivedAt ?? 0) && now - blow < SERVED_MS) { level.since = now; return null }
   const moves = level.moves ?? 0
   const free = !(level.restUntil > now) && moves < MOVES
   // A climb is stacked on cobblestone: the cobblestone the way back needs (tunnel-picks.js COBBLE_KEEP) is not spent

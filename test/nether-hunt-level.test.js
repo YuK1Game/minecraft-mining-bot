@@ -237,6 +237,31 @@ test('on the way to open ground, or with a new hole made ready, the quiet is cou
   assert.equal(s.hunt.level.since, t)
 })
 
+test('a hole whose sword struck is kept three minutes after the last blow, and then the move is made', async () => {
+  const s = scene({ actors: [enderman(1935.5, 64, 1815.5)], hops: [{ x: 1934, y: 64, z: 1815 }] })
+  const blow = 1000 + WAIT_MS / 2
+  s.hunt.contactAt = blow
+  assert.equal(await wait(s, 1000, blow + 3 * 60000 - 1000), null)
+  assert.match((await s.run(blow + 3 * 60000)).reason, /（1935, 64, 1815）へ下ります/)
+})
+
+test('a ghast come on the way to another level puts the Bot under a lid before the next hop', async () => {
+  const s = scene({ actors: [enderman(1935.5, 64, 1815.5)], hops: [{ x: 1934, y: 64, z: 1815 }] })
+  await wait(s, 1000, WAIT_MS)
+  assert.match((await s.run(1000 + WAIT_MS)).reason, /下ります/)
+  const pit = require('../src/modes/nether/ghast-pit'), enter = pit.enter
+  s.actors.push({ runtimeId: '9', entityType: 'minecraft:ghast', alive: true, dimension: 'nether', kind: 'mob', position: { x: 1945.5, y: 80, z: 1812.5 } })
+  try {
+    pit.enter = async () => 'ふたをした穴で待ちます'
+    assert.equal((await s.run(2000 + WAIT_MS)).reason, 'ふたをした穴で待ちます')
+    assert.equal(s.asked.length, 0)
+    assert.deepEqual(s.hunt.level.to, { x: 1935, y: 64, z: 1815 }, 'the move is kept')
+    pit.enter = async () => null
+    await s.run(3000 + WAIT_MS)
+    assert.equal(s.asked.length, 1, 'no pit to be had: the way goes on')
+  } finally { pit.enter = enter }
+})
+
 test('no new place is gone to while a ghast is about', async () => {
   const ghast = { runtimeId: '9', entityType: 'minecraft:ghast', alive: true, dimension: 'nether', kind: 'mob', position: { x: 1945.5, y: 80, z: 1812.5 } }
   const s = scene({ actors: [enderman(1935.5, 64, 1815.5), ghast], hops: [{ x: 1934, y: 64, z: 1815 }] })
