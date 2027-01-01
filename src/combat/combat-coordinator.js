@@ -34,6 +34,9 @@ const SIGHT_STALE_MAX_RETRIES = 8
 // Repeated no-route outcomes for the same target double the wait (2,4,8,16s).
 const NO_ROUTE_BACKOFF_MAX_MS = 16000
 const IMMEDIATE_NO_ROUTE = 3
+// An unprimed creeper under the drawing distance is rested too, once this many claims in a row found neither a way to it
+// nor one back, for as long as both stand where they stood (see `creeperStuck`).
+const CREEPER_STUCK_CLAIMS = 6, CREEPER_STUCK_M = 0.5
 // Outcomes after which the same hostile is tried again only after a growing rest (2 s, 4 s ... 16 s).
 // NOT_A_CURRENT_THREAT joined 2026-12-10: four skeletons 3-6 blocks below the Bot flickered in and out of sight
 // (cover blocks, sight steps). Each was claimed and dropped as no threat 13 times in 8 min, and each drop also
@@ -275,7 +278,12 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       // ground was claimed 106 times in eight minutes, each claim ended at once (「The bound hostile is no longer an
       // actual threat」, route budget, evade unavailable) and each cancelled the walk out (live 2026-12-11 21:48-21:56
       // JST, (15346, 68, 11525)). A primed or nearer creeper keeps the bypass.
-      const creeperHeld = actor.entityType === 'minecraft:creeper' && actor.primed !== true && preferred.distance >= (profiles.CREEPER_DRAWING_MIN_DISTANCE ?? 5)
+      // One 3.7 m off that could neither be reached nor left was claimed about 200 times a minute, and each claim ended
+      // the idle protection's own retreat after 20 ms (live 2027-01-01 23:27:56-23:30 JST, (-11, 84, 72)). A step by
+      // either, or its fuse, ends the rest at once.
+      const stuck = noRouteStreaks.get(key)
+      const creeperStuck = stuck?.stuckAt && stuck.count >= CREEPER_STUCK_CLAIMS && distance(stuck.stuckAt.bot, s.position) <= CREEPER_STUCK_M && distance(stuck.stuckAt.creeper, actor.position) <= CREEPER_STUCK_M
+      const creeperHeld = actor.entityType === 'minecraft:creeper' && actor.primed !== true && (preferred.distance >= (profiles.CREEPER_DRAWING_MIN_DISTANCE ?? 5) || creeperStuck)
       // A failed charge is stale when the hostile has come to the sword
       // on its own. Give that new mode one normal, fully checked attempt.
       // Same-mode failures behind a wall retain their original backoff.
@@ -313,6 +321,12 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     const chosen = kept ?? best
     if (chosen) lastTargetKey = targetKey(scope, chosen.target)
     return chosen
+  }
+  function stuckPlaces (lease) {
+    try {
+      const bot = getState().position, creeper = (allActors().find(e => id(e.runtimeId) === id(lease.target.runtimeId)) ?? lease.lastActor)?.position
+      return finite(bot) && finite(creeper) ? { bot: { ...bot }, creeper: { ...creeper } } : null
+    } catch { return null }
   }
   function controllerCleanup () {
     try { return { pending: ranged.snapshot().cleanupUnconfirmed === true, unknown: false } } catch (error) { lastError = String(error.message ?? error); return { pending: true, unknown: true } }
@@ -511,7 +525,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     if (farEvadeFail || !(lease.target.entityType === 'minecraft:creeper' && ['CREEPER_CLOSING', 'CREEPER_EVADED', 'CREEPER_EVADE_UNAVAILABLE', 'PROFILE_MODE_BLOCKED', 'PROFILE_HIT_LIMIT'].includes(outcome.code))) {
       const key = targetKey(lease.scope, lease.target), noRoute = farEvadeFail || NO_ROUTE_CODES.includes(outcome.code)
       const streak = noRoute ? (noRouteStreaks.get(key)?.count ?? 0) + 1 : 0
-      if (noRoute) noRouteStreaks.set(key, { count: streak, mode: lease.initialMode, post: outcome.code === 'POST_HELD' }); else noRouteStreaks.delete(key)
+      if (noRoute) noRouteStreaks.set(key, { count: streak, mode: lease.initialMode, post: outcome.code === 'POST_HELD', stuckAt: outcome.code === 'CREEPER_APPROACH_BLOCKED' ? stuckPlaces(lease) : null }); else noRouteStreaks.delete(key)
       if (noRouteStreaks.size > 64) noRouteStreaks.delete(noRouteStreaks.keys().next().value)
       const holdMs = noRoute ? Math.max(backoffMs, Math.min(NO_ROUTE_BACKOFF_MAX_MS, (outcome.code === 'CREEPER_NO_SIGHT' ? 1000 : NO_ROUTE_BACKOFF_MS) * 2 ** (streak - 1))) : backoffMs
       backoffs.set(key, clock() + holdMs)

@@ -570,6 +570,22 @@ test('an unprimed creeper at the drawing distance or beyond that keeps ending wi
   await f.coordinator.tick(); assert.equal(f.acquisitions.length, tried, 'held by the backoff')
 })
 
+test('a near unprimed creeper that can be neither reached nor left is rested after six tries, until it moves or its fuse is lit', async () => {
+  for (const change of ['moves', 'primed']) {
+    const f = fixture({ targetX: 3.7, approachHook: () => ({ ready: false, reason: 'No current reachable creeper melee stance' }), retreatHook: () => ({ phase: 'unavailable', reason: 'No known retreat standpoint' }), canEngage: () => true }); f.setMeleeReady(false)
+    f.target.entityType = 'minecraft:creeper'
+    for (let i = 0; i < 12; i++) await f.coordinator.tick()
+    const tried = f.acquisitions.length
+    assert.ok(tried >= 6, `${tried}`)
+    await f.coordinator.tick(); await f.coordinator.tick()
+    assert.equal(f.acquisitions.length, tried, 'rested')
+    if (change === 'moves') f.target.position = { ...f.target.position, x: f.target.position.x - 0.8 }
+    else f.target.primed = true
+    await f.coordinator.tick()
+    assert.equal(f.acquisitions.length, tried + 1, change)
+  }
+})
+
 function blockedPack ({ retreatHook, approachHook, meleePreviewCode, log, damageAge = 0, count = 3, losses = 3 } = {}) {
   const { createProvocation } = require('../src/combat/provocation')
   const at = Date.now() - damageAge
