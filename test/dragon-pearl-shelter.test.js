@@ -404,3 +404,11 @@ test('an enderman half behind the corner of the opening is struck', async () => 
   await require('../src/modes/nether/pearl-post').step(h.ctx, h.n, post.cells[1], { hunt: h.n.pearlHunt, now: 5000, pending: reason => ({ reason }) })
   assert.ok(h.struck.length && h.struck.every(id => id === 'corner'))
 })
+
+test('the sword sees an enderman past the plants and the fire of a Nether forest floor, not past a wall', () => {
+  const { visibleAim } = require('../src/combat/melee-combat')
+  const world = name => ({ getBlock: x => x === 1 ? { known: true, name: `minecraft:${name}`, boundingBox: name === 'cobblestone' ? 'block' : 'empty' } : { known: true, name: 'minecraft:air', boundingBox: 'empty' } })
+  const eye = { x: 0.5, y: 46.62, z: 0.5 }, mob = { entityType: 'minecraft:enderman', position: { x: 2.5, y: 45, z: 0.5 } }
+  for (const name of ['nether_sprouts', 'warped_roots', 'warped_fungus', 'fire']) assert.ok(visibleAim(world(name), eye, mob, 3), name)
+  assert.throws(() => visibleAim(world('cobblestone'), eye, mob, 3), { code: 'LOS_BLOCKED' })
+})

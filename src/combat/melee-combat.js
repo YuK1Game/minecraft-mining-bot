@@ -10,7 +10,10 @@ const { selectMeleeWeapon } = require('./melee-weapons')
 const { isAttackableHostileType } = require('./mob-catalog')
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air'])
 const WATER = new Set(['minecraft:water', 'minecraft:flowing_water'])
-const PLANTS = new Set(['torch', 'leaf_litter', 'grass', 'short_grass', 'tall_grass', 'tallgrass', 'fern', 'large_fern', 'deadbush', 'dead_bush', 'bush', 'firefly_bush', 'short_dry_grass', 'tall_dry_grass', 'wildflowers', 'dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley', 'pink_petals'].map(n => `minecraft:${n}`).concat(require('./sight-climbers').CLIMBERS))
+const PLANTS = new Set(['torch', 'leaf_litter', 'grass', 'short_grass', 'tall_grass', 'tallgrass', 'fern', 'large_fern', 'deadbush', 'dead_bush', 'bush', 'firefly_bush', 'short_dry_grass', 'tall_dry_grass', 'wildflowers', 'dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley', 'pink_petals',
+  // The floor of a Nether forest and the fire a ghast leaves at a shelter's mouth have no collision either: with one on
+  // the way the sword had no sight of an enderman beside it.
+  'nether_sprouts', 'warped_roots', 'crimson_roots', 'warped_fungus', 'crimson_fungus', 'fire', 'soul_fire'].map(n => `minecraft:${n}`).concat(require('./sight-climbers').CLIMBERS))
 const finite = p => p && ['x', 'y', 'z'].every(k => Number.isFinite(p[k]) && Math.abs(p[k]) <= 30000001)
 const { distance3: distance } = require('../common/vec3')
 const copy = value => structuredClone(value)

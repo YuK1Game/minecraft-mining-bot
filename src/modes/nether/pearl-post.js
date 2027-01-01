@@ -37,6 +37,7 @@ const BURST = 4
 const HURT_TIME_MS = 550
 const HURT_MS = 5 * 60000
 const REACH = 2.9
+const HIDDEN_SAY_MS = 5000
 const HEAD = 2.55
 const TRIES = 4
 const REST_MS = 60000
@@ -257,6 +258,14 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   const mob = covered ? mobs.find(m => (!state.focus || state.focus.until <= now || state.focus.id === m.runtimeId) &&
     visibleStrike(getBlock, feet, m)) : mobs[0] ?? null
   const off = mob ? far(mob.position, feet) : Infinity
+  // Which one stood in the sword's reach unseen, and where: from the log of 2027-01-01 14:29:44 JST (LOS_BLOCKED at 1.8 m)
+  // nobody could tell a mob behind the side wall from one at the mouth.
+  const hidden = covered && !mob ? mobs.find(m => far(m.position, feet) <= REACH) : null
+  if (hidden && !(now - state.hiddenSaidAt < HIDDEN_SAY_MS)) {
+    state.hiddenSaidAt = now
+    const say = p => [p.x, p.y, p.z].map(v => Number(v).toFixed(1)).join(', ')
+    ctx.log?.(`横穴: 剣の届く所のエンダーマン (${say(hidden.position)}) が遮られて見えません（足 ${say(feet)}・入口 ${n.pearlPost?.mouth ? say(n.pearlPost.mouth) : '-'}）`)
+  }
   state.inside = Boolean(n.pearlPost?.ready && (same(at, n.pearlPost.cells.at(-1)) || covered && same(at, n.pearlPost.cells[0])))
   if (mob && off <= REACH && (!covered || (state.inside && shelter.enclosed(getBlock, n.pearlPost)))) {
     // The swing is refused while the fight itself holds the sword, or at ten health and under: counted, with the reason.
