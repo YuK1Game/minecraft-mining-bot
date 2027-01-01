@@ -423,6 +423,12 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     const face=await require('./mine-seam-finish').inspectResumedIron(ctx,branch)
     if(face)return outcome(face,'再開した坑道で鉄鉱石を確認しています。')
   }
+  // The way in refused twice (its floor gone with air under it): the mine is retired, and kept off for the shut's time
+  // (mine-revive.js nearest), so another one is taken. 「採掘場の入口の床と頭上を再確認します」 held the Bot at a reused
+  // mine's entrance for the raw iron of a helmet (live 2026-12-11 18:33 JST, (15358, 11501)).
+  const shut=out=>!received(out) && out?.code==='MINE_ENTRY_UNREACHABLE' && !branch.segmentTask && !branch.vein && !branch.pendingAction && noteEntry(branch,out,(ctx.now??Date.now)()) && live(ctx)
+  // The stock visit goes in by the same way. Its refusals were not counted, and the Bot stood at a crater over the shaft,
+  // the top rungs and landing gone, looking at the stored ore with no end (live 2027-01-01 11:53-12:02 JST, (-2, 104, -10)).
   // Direct orders (including home reserve iron) also need the ore banked
   // in deeper rooms. The index only selects a door: actually open it and
   // check the inventory before retiring a layer or digging another one.
@@ -432,8 +438,10 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
       const y=branch.plan.layers.find(l=>l.id===stored.layer)?.y
       ctx.activity?.(`Y${y}のチェストで${resource}の在庫を確認します。`)
       const entered=await enterRepairing(ctx,branch,stored.layer)
+      if(shut(entered))return outcome(await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE'),'採掘場へ入れないため、別の採掘場へ移ります。')
       if(!received(entered)){noteStockRoute(ctx,branch,stored.layer,entered);return outcome(entered)}
       const stocked=await checkStock(ctx,branch,stored.layer)
+      if(shut(stocked))return outcome(await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE'),'採掘場へ入れないため、別の採掘場へ移ります。')
       if(!received(stocked)){noteStockRoute(ctx,branch,stored.layer,stocked);return outcome(stocked)}
       if(count(ctx,resource)>=targetHeld)return deliverRequest(ctx,branch,`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`)
       return outcome(results.partial('MINE_OTHER_STOCK_CHECKED'),`Y${y}の在庫を確認しました（${resource} ${count(ctx,resource)}/${targetHeld}）。`)
@@ -483,18 +491,22 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
     if(shaftWaits)break
     const entered=await enterRepairing(ctx,branch,other)
     if(needsLadders(entered))break
+    if(shut(entered))return outcome(await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE'),'採掘場へ入れないため、別の採掘場へ移ります。')
     if(!received(entered)){noteStockRoute(ctx,branch,other,entered);return outcome(entered)}
     const stocked=await checkStock(ctx,branch,other)
     if(needsLadders(stocked))break
+    if(shut(stocked))return outcome(await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE'),'採掘場へ入れないため、別の採掘場へ移ります。')
     if(!received(stocked)){noteStockRoute(ctx,branch,other,stocked);return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')}
     if(count(ctx,resource)>=targetHeld)return deliverRequest(ctx,branch,`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`)
   }
   stock: if(!shaftWaits && branch.lobbyReady?.[layer] && !stockIsChecked(ctx,branch,layer)){
     const entered=await enterRepairing(ctx,branch,layer)
     if(needsLadders(entered))break stock
+    if(shut(entered))return outcome(await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE'),'採掘場へ入れないため、別の採掘場へ移ります。')
     if(!received(entered))return outcome(entered)
     const stocked=await checkStock(ctx,branch,layer)
     if(needsLadders(stocked))break stock
+    if(shut(stocked))return outcome(await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE'),'採掘場へ入れないため、別の採掘場へ移ります。')
     if(!received(stocked))return outcome(stocked,'保管した鉱石をラージチェストから確認して取り出します。')
     if(count(ctx,resource)>=targetHeld)return deliverRequest(ctx,branch,`保管済みの${resource}を持ち物で確認し、採掘場から戻りました。`)
   }
@@ -506,10 +518,6 @@ async function requestMine(ctx,{resource,targetHeld=1,requester=null}={}){
   const nextStep=!shaftOnly && current===layer ? steps[progress.cursor] : null
   const prepared=await prepare(ctx,branch,current,{shaftOnly,blockName:nextStep?remainingPickBlock(ctx,branch,nextStep):null})
   if (!live(ctx)) return outcome(stopped())
-  // The way in refused twice (its floor gone with air under it): the mine is retired, and kept off for the shut's time
-  // (mine-revive.js nearest), so another one is taken. 「採掘場の入口の床と頭上を再確認します」 held the Bot at a reused
-  // mine's entrance for the raw iron of a helmet (live 2026-12-11 18:33 JST, (15358, 11501)).
-  const shut=out=>!received(out) && out?.code==='MINE_ENTRY_UNREACHABLE' && !branch.segmentTask && !branch.vein && !branch.pendingAction && noteEntry(branch,out,(ctx.now??Date.now)()) && live(ctx)
   if (shut(prepared)) return outcome(await retireMine(ctx,branch,'MINE_ENTRY_UNREACHABLE'),'採掘場へ入れないため、別の採掘場へ移ります。')
   if (!received(prepared)) {
     const detail = prepared?.detail || prepared?.code

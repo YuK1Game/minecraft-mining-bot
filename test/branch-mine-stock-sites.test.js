@@ -104,6 +104,25 @@ test('consecutive diamond recipes share a fully observed empty room, never a par
   assert.equal(stockIsChecked(w.ctx, w.branch, 'upper'), false)
 })
 
+// Live 2027-01-01 11:53-12:02 JST: a creeper took the shaft's top rungs and the landing beside them; the look at the
+// stored ore was refused at the entrance with no end, never counted as the mine's way in being shut.
+test('a stock visit refused twice at a cratered entrance retires the mine as the way in does', async t => {
+  const w = await upper(t)
+  const { topStand } = require('../src/modes/mining/mine-shaft')
+  const top = topStand(w.plan), shaft = w.plan.shaft
+  for (const y of [top.y - 1, top.y - 2]) {
+    w.put({ x: Math.floor(top.x), y, z: Math.floor(top.z) }, 'air')
+    w.put({ x: shaft.ladder.x, y, z: shaft.ladder.z }, 'air')
+  }
+  const request = { resource: 'coal', targetHeld: 3 }
+  const first = await requestMine(w.ctx, request)
+  assert.equal(first.result?.code, 'MINE_ENTRY_UNREACHABLE', JSON.stringify(first))
+  assert.equal(w.ctx.memory.early.mine.branch, w.branch, 'once is a look')
+  await requestMine(w.ctx, request)
+  assert.equal(w.ctx.memory.early.mine.branch, undefined)
+  assert.equal(w.ctx.memory.early.mine.sites.at(-1).retireReason, 'MINE_ENTRY_UNREACHABLE')
+})
+
 test('a stored unstarted site with obstructed backing preserves its entry and continues the survey', async t => {
   const w = createMineWorld(t), { shaft } = w.plan
   const getBlock = w.ctx.getBlock
