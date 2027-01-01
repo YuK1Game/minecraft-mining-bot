@@ -172,6 +172,11 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
     if (!(Number(shared.gateRetreat?.until ?? 0) > now())) return false
     try { return getState?.()?.dimension === 'nether' } catch { return false }
   }
+  // In the pearl hunt's hole (nether/pearl-post.js) or pushed to its edge: the wall is laid there, never a walk out of
+  // it. Live 2027-01-02 06:49:14 JST a ghast's fireball came in, the walk led out among fifteen zombified piglins and
+  // the Bot was dead seven seconds later.
+  const inHole = (state, feet) => state.dimension === 'nether' && (shared.netherPearlPost?.cells ?? []).some(c =>
+    Math.hypot(c.x + 0.5 - feet.x, c.z + 0.5 - feet.z) <= 1.5 && Math.abs(c.y - feet.y) <= 1.1)
   async function tick () {
     const reason = busy ? 'busy' : !inPlay() ? 'not_playing' : now() < restUntil ? 'rest' : shared.travelNight?.cover ? 'night_pit' : blazePost() ? 'blaze_post' : blocked() ? 'blocked' : null
     if (reason) { skip = reason; return false }
@@ -217,8 +222,9 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
     try {
       const name = String(archers[0].entityType).replace(/^minecraft:/, '')
       const initialCells = [...cells(state.position)]
-      const coverFound = coverCells({ feet, cells: initialCells, archers: bowHeld ? archers : near, sight, limit: 1 })
-      const retreatFound = !coverFound.length && flyer ? retreatCells({ feet, cells: initialCells, archers, limit: 1 }) : []
+      const held = inHole(state, feet)
+      const coverFound = held ? [] : coverCells({ feet, cells: initialCells, archers: bowHeld ? archers : near, sight, limit: 1 })
+      const retreatFound = !held && !coverFound.length && flyer ? retreatCells({ feet, cells: initialCells, archers, limit: 1 }) : []
       if (!coverFound.length && !retreatFound.length) {
         // No cover to walk to: the cover is laid instead, two blocks on the side the archer shoots from. A skeleton 6 m
         // off and 3 m below, out of the sword's reach and with nowhere to step behind, shot the Bot from 7 health to

@@ -207,6 +207,13 @@ function shooterNear (ctx, post, state, now) {
   return now - (state.shotAt ?? -Infinity) < SHOT_HOLD_MS
 }
 
+function ghastSees (ctx, post, sees) {
+  try {
+    return ctx.runtime.host().entities.snapshot({ kind: 'all' }).some(a => a.entityType === 'minecraft:ghast' && a.alive !== false && a.position &&
+      far(a.position, post.mouth) <= GHAST_M && [post.mouth, ...post.cells].some(p => sees(p, a)))
+  } catch { return false }
+}
+
 // The return can start on a supply check without another hunt step.
 async function prepareReturn (ctx, n, at, now = Date.now()) {
   const post = n.pearlPost, state = ctx.shared?.netherPearlPost
@@ -333,7 +340,12 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
     }
   }
   let post = n.pearlPost
-  if (post?.ready && !stands(getBlock, post)) { ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（${text(post.cells.at(-1))}）が崩れたため、場所を選び直します`); post = null; delete n.pearlPost }
+  if (post?.ready && !stands(getBlock, post)) { ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（${text(post.cells.at(-1))}）が崩れたため、場所を選び直します`); 
+    post = null; delete n.pearlPost
+    // Broken by a ghast that is still about: under a lid here, not out to another wall in its sight (ghast-pit.js).
+    const lidded = covered ? await require('./ghast-pit').enter(ctx, n, { now }) : null
+    if (lidded) return pending(lidded)
+  }
   // A hole dug before the view was asked of its mouth (or whose view was shut since) is chosen again.
   if (post?.ready && !post.sealed && openRays(getBlock, post.mouth) < VIEW_RAYS) { ctx.log?.(`プレイヤーモード: エンダーマンを待つ横穴（入口 ${text(post.mouth)}）からは開けた所が見えないため、場所を選び直します`); state.skip = [...(state.skip ?? []), post.key].slice(-20); post = null; delete n.pearlPost }
   if (!post) {
@@ -486,7 +498,14 @@ async function step (ctx, n, at, { pending, hunt = {}, now = Date.now() }) {
   // A mouth laid shut for a heal (hole-heal.js) is opened again first.
   const opening = post.sealed ? await require('./hole-heal').unseal(ctx, post, { shot: shooter(), now }) : null
   if (opening) return pending(opening)
+  // The hole's cells, for the cover (player-cover.js): shot at in them, the Bot lays a wall and does not walk out.
+  state.cells = post.cells
   if (covered) {
+    // A ghast with a clear line to the hole: the mouth is shut before it fires.
+    if (!post.sealed && same(at, end) && ghastSees(ctx, post, sees)) {
+      const shut = await require('./hole-heal').shutFromGhast(ctx, post, at)
+      if (shut) return pending(shut)
+    }
     state.inside = post.cells.some(c => same(c, at))
     return shelter.watch(ctx, post, state, at, { now, hunt, order, comes, sees, headOf, looked, walk, goIn, pending, shot: shooter(), failed })
   }

@@ -186,6 +186,17 @@ test('a ghast with no cover cell near: the wall is laid toward it too', async ()
   assert.match(logs.at(-1), /ghast（13\.\dm）の射線から外れられる場所がないため、間にブロックを \d 個置きました/)
 })
 
+test('shot at in the pearl hunt\'s hole, the Bot lays the wall and does not walk out to cover', async () => {
+  const run = async cells => {
+    const s = setup({ hostiles: [ghast(-12.5)], dimension: 'nether' })
+    s.shared.netherPearlPost = { cells }
+    await s.cover.tick()
+    return s
+  }
+  assert.equal((await run([{ x: 0, y: 64, z: 0 }, { x: 1, y: 64, z: 0 }])).walks.length, 0)
+  assert.ok((await run([{ x: 9, y: 64, z: 9 }])).walks.length > 0, 'away from the hole the walk is as before')
+})
+
 test('a ghast high over the feet gets a third block on its side', async () => {
   const { cover, placed } = walled({ hostile: ghast(-12.5, 70) })
   await cover.tick()

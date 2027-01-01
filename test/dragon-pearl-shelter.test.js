@@ -335,6 +335,31 @@ test('all open-floor walls and roof cells pass real face, reach, sight and separ
   assert.ok(h.n.pearlPost?.ready)
 })
 
+test('a ghast that sees the hole shuts it before the next lure, and a hole it broke is left for a lid', async () => {
+  const h = hunt({ wall: true })
+  for (let i = 0; i < 12 && !h.n.pearlPost?.ready; i++) await h.step()
+  const post = h.n.pearlPost, ghast = { runtimeId: 'g', entityType: 'minecraft:ghast', alive: true, dimension: 'nether', kind: 'mob', position: { x: 14.5, y: 46, z: 0.5 } }
+  h.ctx.hands.place = async c => { h.placed.push(c); h.grid.set(key(c), rock); return true }
+  h.ctx.hands.pillar = async () => ({ ok: true })
+  h.actors.push(ghast)
+  let said = ''
+  for (let i = 0; i < 4 && !post.sealed; i++) said = (await h.step(7500)).reason
+  assert.match(said, /ガストが離れるのを待ちます/)
+  assert.ok(h.placed.some(c => key(c) === key(post.mouth)))
+  assert.deepEqual(h.ctx.shared.netherPearlPost.cells, post.cells)
+  // A wall of the hole gone with the ghast still about.
+  const pit = require('../src/modes/nether/ghast-pit'), enter = pit.enter
+  let asked = 0
+  try {
+    pit.enter = async () => { asked++; return 'ふた' }
+    delete post.sealed
+    for (const c of post.cells) h.grid.set([c.x, c.y - 1, c.z].join(), air)
+    assert.equal((await h.step(7500)).reason, 'ふた')
+  } finally { pit.enter = enter }
+  assert.equal(asked, 1)
+  assert.equal(h.n.pearlPost, undefined)
+})
+
 test('a damaged wall does not allow another lure, and a healthy post holds only the current target', async () => {
   const h = hunt({ wall: true })
   for (let i = 0; i < 12 && !h.looked.length; i++) await h.step()

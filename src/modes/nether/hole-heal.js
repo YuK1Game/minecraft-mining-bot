@@ -28,6 +28,46 @@ const sealCells = post => [post.mouth, { ...post.mouth, y: post.mouth.y + 1 }]
 // cobblestone 28), arrows kept landing and the Bot died in its hole.
 const innerCells = post => Array.isArray(post.cells) && post.cells.length >= 2 ? [post.cells[0], { ...post.cells[0], y: post.cells[0].y + 1 }] : []
 
+function isShut (ctx, post) {
+  const shut = cells => cells.length > 0 && cells.every(c => {
+    const b = ctx.getBlock(c.x, c.y, c.z)
+    return b?.known === true && !open(b) && b.boundingBox !== 'empty' && !/lava|fire/.test(b.name)
+  })
+  return shut(sealCells(post)) || shut(innerCells(post))
+}
+
+// The mouth's two cells, or the first cell's, laid. → how many blocks went in; any at all marks the hole `sealed`.
+async function layShut (ctx, post) {
+  let laid = 0
+  const lay = async cells => {
+    for (const c of cells) {
+      if (!open(ctx.getBlock(c.x, c.y, c.z))) continue
+      let ok = false, why = ''
+      try { ok = !!await ctx.hands.place(c, { any: true }) } catch (error) { ok = false; why = String(error?.message ?? error).slice(0, 60) }
+      if (!ok) {
+        if (post.sealFailSaid !== text(c)) { post.sealFailSaid = text(c); ctx.log?.(`プレイヤーモード: 横穴の入口（${text(c)}）にブロックを置けませんでした（${why || ctx.hands.reason?.(c) || '理由不明'}）`) }
+        return false
+      }
+      laid++
+    }
+    return true
+  }
+  if (!await lay(sealCells(post))) await lay(innerCells(post))
+  if (laid) post.sealed = true
+  return laid
+}
+
+// A ghast that sees the mouth: shut before it fires (the caller saw it, pearl-post.js). Live 2027-01-02 06:48:43-06:49:21
+// JST one came within 15 m of the open hole at (-427, 46, -4); its fireball broke the rock, the cover walk took the Bot
+// out among fifteen zombified piglins, and it died with three pearls. → a pending text, or null when no block went in.
+async function shutFromGhast (ctx, post, at) {
+  if (!post?.ready || post.sealed || !same(at, post.cells.at(-1)) || typeof ctx.hands?.place !== 'function') return null
+  require('./fight-yield').give(ctx.shared, 2000)
+  if (!await layShut(ctx, post)) { require('./fight-yield').back(ctx.shared); return null }
+  ctx.log?.(`プレイヤーモード: ガストから見えるため、横穴の奥（${text(at)}）で入口をふさぎ${isShut(ctx, post) ? 'ました' : '始めました'}`)
+  return '横穴の入口をふさぎ、ガストが離れるのを待ちます'
+}
+
 // → a recovering result while the hole is the place of the wait, null otherwise.
 async function heal (ctx, nether, feet, { now = Date.now(), hostiles = [], hit = false, hunger = null } = {}) {
   const post = nether?.pearlPost
@@ -45,29 +85,9 @@ async function heal (ctx, nether, feet, { now = Date.now(), hostiles = [], hit =
     return { phase: 'recovering', reason: '体力が少ないため、エンダーマンを待つ横穴の奥へ入ります。' }
   }
   const foe = (Array.isArray(hostiles) ? hostiles : []).some(a => a?.position && a.alive !== false && far(a.position, feet) <= FOE_M)
-  const shut = cells => cells.length > 0 && cells.every(c => {
-    const b = ctx.getBlock(c.x, c.y, c.z)
-    return b?.known === true && !open(b) && b.boundingBox !== 'empty' && !/lava|fire/.test(b.name)
-  })
-  const covered = () => shut(sealCells(post)) || shut(innerCells(post))
-  if ((foe || hit) && !shut(sealCells(post)) && !shut(innerCells(post))) {
-    let laid = 0
-    const lay = async cells => {
-      for (const c of cells) {
-        if (!open(ctx.getBlock(c.x, c.y, c.z))) continue
-        let ok = false, why = ''
-        try { ok = !!await ctx.hands.place(c, { any: true }) } catch (error) { ok = false; why = String(error?.message ?? error).slice(0, 60) }
-        if (!ok) {
-          if (post.sealFailSaid !== text(c)) { post.sealFailSaid = text(c); ctx.log?.(`プレイヤーモード: 横穴の入口（${text(c)}）にブロックを置けませんでした（${why || ctx.hands.reason?.(c) || '理由不明'}）`) }
-          return false
-        }
-        laid++
-      }
-      return true
-    }
-    if (!await lay(sealCells(post))) await lay(innerCells(post))
-    if (laid) {
-      post.sealed = true
+  const covered = () => isShut(ctx, post)
+  if ((foe || hit) && !covered()) {
+    if (await layShut(ctx, post)) {
       if (covered() && !post.sealSaid) { post.sealSaid = true; ctx.log?.(`プレイヤーモード: 体力が少ないため、エンダーマンを待つ横穴の奥（${text(end)}）に入り、入口をふさいで回復を待ちます`) }
     }
   }
@@ -81,19 +101,22 @@ async function heal (ctx, nether, feet, { now = Date.now(), hostiles = [], hit =
 const WAIT_MS = 2 * 60000
 async function unseal (ctx, post, { shot = false, now = Date.now() } = {}) {
   if (!post?.sealed) return null
-  if (shot && now - (post.sealWait ??= now) < WAIT_MS) return '横穴の入口をふさいだまま、撃ってくる相手が離れるのを待ちます'
+  // Once the opening has begun it is finished: a hole with only its head cell open is no shelter.
+  if (shot && !post.opening && now - (post.sealWait ??= now) < WAIT_MS) return '横穴の入口をふさいだまま、撃ってくる相手が離れるのを待ちます'
   delete post.sealWait
   // Head before feet, the hole's own cell before the mouth.
   for (const c of [...[...innerCells(post)].reverse(), ...[...sealCells(post)].reverse()]) {
     if (open(ctx.getBlock(c.x, c.y, c.z))) continue
     let ok = false
     try { ok = await ctx.hands.pick(c) && await ctx.hands.mine(c) } catch { ok = false }
-    if (!ok) { delete post.sealed; delete post.sealSaid; return null }
+    if (!ok) { delete post.sealed; delete post.sealSaid; delete post.opening; return null }
+    post.opening = true
     return '横穴の入口をふさいだブロックを掘って開けます'
   }
   delete post.sealed
   delete post.sealSaid
+  delete post.opening
   return null
 }
 
-module.exports = { heal, unseal, sealCells, innerCells, NEAR_M, FOE_M, WAIT_MS }
+module.exports = { heal, unseal, shutFromGhast, sealCells, innerCells, NEAR_M, FOE_M, WAIT_MS }

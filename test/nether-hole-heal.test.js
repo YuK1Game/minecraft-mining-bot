@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { heal, unseal, WAIT_MS } = require('../src/modes/nether/hole-heal')
+const { heal, unseal, shutFromGhast, WAIT_MS } = require('../src/modes/nether/hole-heal')
 
 const post = () => ({ ready: true, mouth: { x: 4, y: 60, z: 0 }, cells: [{ x: 5, y: 60, z: 0 }, { x: 6, y: 60, z: 0 }] })
 
@@ -88,4 +88,19 @@ test('a mouth that takes no block is shut at the hole\'s first cell, said once, 
   assert.equal(s.placed.length, 2, 'shut: nothing more is laid')
   assert.match(await unseal(s.ctx, n.pearlPost, { now: 1000 }), /掘って開けます/)
   assert.deepEqual(s.mined[0], { x: 5, y: 61, z: 0 })
+})
+
+test('a ghast in sight shuts the mouth from the end, and an opening once begun is finished', async () => {
+  const s = scene(), p = post(), end = p.cells[1]
+  assert.equal(await shutFromGhast(s.ctx, p, p.cells[0]), null, 'only from the end')
+  assert.match(await shutFromGhast(s.ctx, p, end), /ガストが離れるのを待ちます/)
+  assert.deepEqual(s.placed.map(c => [c.x, c.y, c.z]), [[4, 60, 0], [4, 61, 0]])
+  assert.match(s.logs.join(), /入口をふさぎました/)
+  assert.match(await unseal(s.ctx, p, { shot: true, now: 1000 }), /離れるのを待ちます/)
+  assert.match(await unseal(s.ctx, p, { shot: true, now: 1000 + WAIT_MS }), /掘って開けます/)
+  assert.match(await unseal(s.ctx, p, { shot: true, now: 1100 + WAIT_MS }), /掘って開けます/)
+  assert.equal(await unseal(s.ctx, p, { shot: true, now: 1200 + WAIT_MS }), null)
+  assert.equal(p.opening, undefined)
+  s.ctx.hands.place = async () => false
+  assert.equal(await shutFromGhast(s.ctx, p, end), null)
 })
