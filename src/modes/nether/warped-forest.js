@@ -356,6 +356,10 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   const pitted = await require('./ghast-pit').stay(ctx, n, { now: now() })
   if (pitted) return pending(pitted)
   if (have >= target) { n.returning = 'pearls'; return pending('必要なエンダーパールを確認したため地上へ戻ります') }
+  // Food alone does not take the Bot out among the endermen it has just drawn: their anger passes first. Live 2027-01-01
+  // 21:35:26 JST the meal that left seven sent it out of the shelter at once, with four about, and it died in six seconds.
+  if (ctx.runtime.raw().health > 12 && food(ctx) < NETHER_FOOD_MIN && n.pearlPost?.ready && n.pearlPost.cells.some(c => at.y === c.y && flat(at, c) === 0) &&
+      now() - Math.max(hunt.lookAt ?? -Infinity, hunt.contactAt ?? -Infinity) < COVER_MS) return pending('食料が少ないため、誘った相手が落ち着いてから横穴を出て戻ります')
   if (ctx.runtime.raw().health <= 12 || food(ctx) < NETHER_FOOD_MIN) { n.returning = 'supplies'; return pending('体力・食料から退路へ戻ります') }
   // Golden boots about to break, with no other pair carried: piglins turn on the Bot, the tunnel home too. Live
   // 2026-12-11 18:03 JST they stood at 4/91 (one use an enderman's blow), eleven pearls got.

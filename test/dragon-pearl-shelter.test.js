@@ -434,3 +434,14 @@ test('a shelter built before its corners were filled is built anew, once, when t
   await h.step(30000)
   assert.equal(h.n.pearlPost?.key, again)
 })
+
+test('food running low does not take the Bot out among the endermen it has just drawn', async () => {
+  const h = hunt()
+  for (let i = 0; i < 40 && !h.looked.length; i++) await h.step()
+  h.items[2].count = 7
+  h.n.pearlHunt.lookAt = 100000 + 40 * 400
+  await h.step()
+  assert.ok(!h.n.returning)
+  await h.step(60000)
+  assert.equal(h.n.returning, 'supplies')
+})

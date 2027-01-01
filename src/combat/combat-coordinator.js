@@ -282,7 +282,11 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
       const prior = noRouteStreaks.get(key)
       const enteredReach = preferred.mode === 'melee' && actor.entityType !== 'minecraft:creeper' &&
         (prior?.mode === 'approach' || prior?.mode === 'ranged')
-      const held = immediate && !enteredReach && (actor.entityType !== 'minecraft:creeper' || creeperHeld) && (prior?.count ?? 0) >= IMMEDIATE_NO_ROUTE
+      // Ended only because the Bot held its post (a wall between): that says nothing once the Bot has left it. Live
+      // 2027-01-01 21:35:17-21:35:32 JST: an enderman held back so behind the shelter's wall struck the Bot six times on
+      // its way out, 19.5 to 0, with no swing in answer.
+      const leftPost = prior?.post === true && !postHeld(s)
+      const held = immediate && !enteredReach && !leftPost && (actor.entityType !== 'minecraft:creeper' || creeperHeld) && (prior?.count ?? 0) >= IMMEDIATE_NO_ROUTE
       if (burning_ && !immediate && preferred.distance > BURNING_FIGHT_M || gate && actor.entityType !== 'minecraft:creeper') { skip(gate ? 'gate' : 'burning'); continue }
       if (preferred.distance > engageRadius || retreating && preferred.distance > retreatDefenseRange() && !corneredStrike(actor, scope, preferred.distance) || (!immediate || held) && (backoffs.get(key) ?? -Infinity) > clock()) { skip(held ? 'held_no_route' : immediate ? 'retreating' : 'backoff'); continue }
       const target = { ...copy(actor), runtimeId: id(actor.runtimeId), uniqueId: id(actor.uniqueId, true) }
@@ -507,7 +511,7 @@ function createCombatCoordinator ({ getState, entities, melee, ranged, acquire, 
     if (farEvadeFail || !(lease.target.entityType === 'minecraft:creeper' && ['CREEPER_CLOSING', 'CREEPER_EVADED', 'CREEPER_EVADE_UNAVAILABLE', 'PROFILE_MODE_BLOCKED', 'PROFILE_HIT_LIMIT'].includes(outcome.code))) {
       const key = targetKey(lease.scope, lease.target), noRoute = farEvadeFail || NO_ROUTE_CODES.includes(outcome.code)
       const streak = noRoute ? (noRouteStreaks.get(key)?.count ?? 0) + 1 : 0
-      if (noRoute) noRouteStreaks.set(key, { count: streak, mode: lease.initialMode }); else noRouteStreaks.delete(key)
+      if (noRoute) noRouteStreaks.set(key, { count: streak, mode: lease.initialMode, post: outcome.code === 'POST_HELD' }); else noRouteStreaks.delete(key)
       if (noRouteStreaks.size > 64) noRouteStreaks.delete(noRouteStreaks.keys().next().value)
       const holdMs = noRoute ? Math.max(backoffMs, Math.min(NO_ROUTE_BACKOFF_MAX_MS, (outcome.code === 'CREEPER_NO_SIGHT' ? 1000 : NO_ROUTE_BACKOFF_MS) * 2 ** (streak - 1))) : backoffMs
       backoffs.set(key, clock() + holdMs)

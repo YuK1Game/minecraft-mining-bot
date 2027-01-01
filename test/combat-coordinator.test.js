@@ -524,6 +524,19 @@ test('an unreachable hostile behind the post cannot monopolize the recovery step
   assert.ok(f.meleeCalls.length)
 })
 
+test('a target held back behind the post\'s wall is struck as soon as the Bot is out of the post', async () => {
+  let inPost = true
+  const f = fixture({ holdPost: () => inPost, canEngage: () => true, approachHook: () => assert.fail('no approach') })
+  f.setMeleeReady(false)
+  for (let i = 0; i < 4; i++) await f.coordinator.tick()
+  const before = f.acquisitions.length
+  inPost = false
+  f.setMeleeReady(true)
+  await f.coordinator.tick()
+  assert.equal(f.acquisitions.length, before + 1)
+  assert.ok(f.meleeCalls.length)
+})
+
 test('holding the post, a hostile beyond reach is not walked to; one in reach is still struck', async () => {
   let approaches = 0
   const far = fixture({ targetX: 8, canEngage: () => true, canAcquireMeleeApproach: () => true, holdPost: () => true, approachHook: () => { approaches++; return { ready: true, phase: 'completed' } } }); far.setMeleeReady(false); far.setRangedReady(false)
