@@ -31,8 +31,12 @@ function inspectDig (ctx, target, branch = null, kind = null) {
   // that holds nothing back. Every neighbour is received, nothing wet, and any open neighbour is the mine's own
   // corridor, never a cave the block seals.
   // …and a fill block in a planned corridor cell between a walled-in Bot and its corridor (mine-route.js digThroughColumn).
-  const lift = !!branch?.plan && ((kind === 'vein' || kind === 'mine_route_through') && FILL_BLOCKS.includes(block.name) || kind === 'vein_floor' && bottomSlab(block) && classifyMineCell(branch.plan, target).role === 'floor') &&
-    !block.extra?.length && sealsNothing(ctx, branch.plan, target, branch.vein?.opened ?? [])
+  // …and one standing in a storage room's planned cell, which cannot be skipped as a corridor is: the pillar the Bot once
+  // climbed out on crossed a second level's room, MINE_PROTECTED_OR_UNSAFE with no end (live 2027-01-01 12:24 JST,
+  // cobbled deepslate (-83, 16..18, 77)).
+  const roomFill = kind === 'corridor' && !!branch?.plan && FILL_BLOCKS.includes(block.name) && inRoom(branch.plan, target)
+  const lift = !!branch?.plan && (roomFill || (kind === 'vein' || kind === 'mine_route_through') && FILL_BLOCKS.includes(block.name) || kind === 'vein_floor' && bottomSlab(block) && classifyMineCell(branch.plan, target).role === 'floor') &&
+    !block.extra?.length && sealsNothing(ctx, branch.plan, target, branch.vein?.opened ?? [], roomFill)
   // A fill block over the way out of a worn shaft top (cobblestone at (15360, 75, 11502), live 2026-12-07 14:54 JST).
   const headFill = kind === 'shaft_head' && FILL_BLOCKS.includes(block.name)
   // A fill or soil block over the mine entrance's own stand (mine-route.js enterMine), never a protected one.
@@ -59,12 +63,14 @@ function inspectDig (ctx, target, branch = null, kind = null) {
 }
 
 // An open neighbour may be the mine's corridor, a torch of it, or a cell this vein itself opened.
-function sealsNothing (ctx, plan, target, opened = []) {
+// In a storage room the cells kept for its chests and torches are open as well.
+const inRoom = (plan, p) => ['storage', 'lighting'].includes(classifyMineCell(plan, p).role)
+function sealsNothing (ctx, plan, target, opened = [], room = false) {
   return SIDES.every(([x, y, z]) => {
     const p = cell(target, x, y, z), b = at(ctx, p)
     if (b?.known !== true || wet(b)) return false
     if (solid(b) || bottomSlab(b)) return true
-    return open(b) && (classifyMineCell(plan, p).allowedDig === true || b.name === 'minecraft:torch' || opened.some(q => key(q) === key(p)))
+    return open(b) && (classifyMineCell(plan, p).allowedDig === true || room && inRoom(plan, p) || b.name === 'minecraft:torch' || opened.some(q => key(q) === key(p)))
   })
 }
 

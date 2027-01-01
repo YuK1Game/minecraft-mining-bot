@@ -123,6 +123,24 @@ test('a stock visit refused twice at a cratered entrance retires the mine as the
   assert.equal(w.ctx.memory.early.mine.sites.at(-1).retireReason, 'MINE_ENTRY_UNREACHABLE')
 })
 
+// Live 2027-01-01 12:24-12:31 JST: the room of a reused mine's upper level had the Bot's own pillar through it.
+test('an own pillar through a planned storage room is dug, one holding back water or outside the room is not', async t => {
+  const w = createMineWorld(t), { inspectDig } = require('../src/modes/mining/mine-excavate')
+  const step = mineSteps(w.plan, { layer: 'upper' }).find(p => p.kind === 'storage'), cells = stepCells(w.plan, step)
+  const { classifyMineCell } = require('../src/modes/mining/mine-geometry')
+  const p = cells.clear.find(c => classifyMineCell(w.plan, c).role === 'storage')
+  for (let y = p.y - 3; y <= p.y + 4; y++) w.put({ ...p, y }, 'cobbled_deepslate')
+  assert.equal(inspectDig(w.ctx, p, w.branch, 'corridor').clear, false)
+  const outside = { ...p, y: p.y + 4 }
+  assert.equal(inspectDig(w.ctx, outside, w.branch, 'corridor').code, 'MINE_PROTECTED_OR_UNSAFE')
+  w.put({ ...p, x: p.x + 1 }, 'water')
+  assert.notEqual(inspectDig(w.ctx, p, w.branch, 'corridor').clear, false)
+  let out
+  w.put({ ...p, x: p.x + 1 }, 'stone')
+  for (let i = 0; i < 40 && !w.branch.lobbyReady?.upper; i++) out = await requestMine(w.ctx, { resource: 'raw_iron', targetHeld: 1 })
+  assert.ok(w.branch.lobbyReady?.upper, JSON.stringify(out))
+})
+
 test('a stored unstarted site with obstructed backing preserves its entry and continues the survey', async t => {
   const w = createMineWorld(t), { shaft } = w.plan
   const getBlock = w.ctx.getBlock
