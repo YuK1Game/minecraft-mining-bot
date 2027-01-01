@@ -518,3 +518,16 @@ test('a second mob of the target\'s own type on the aim line does not hold the s
   f.actors.push({ ...f.target, runtimeId: '71', uniqueId: '-701', position: { x: 1.3, y: 65, z: 0.5 } })
   assert.equal(f.melee.preview('70').ready, true, f.melee.preview('70').code)
 })
+
+// Live 2027-01-01 09:43 JST: an enderman 1.1 m off and 0.9 below, its one aim point in the floor, was never struck.
+test('an enderman whose middle is behind the floor edge is struck at the part that is seen; behind a wall it is not', () => {
+  const f = fixture({ missionTarget: e => e.runtimeId === '70' })
+  for (const t of [f.target, f.actors[0]]) Object.assign(t, { entityType: 'minecraft:enderman', hostile: false, position: { x: 1.7, y: 64.05, z: 0.5 } })
+  const seen = f.melee.preview('70', { critical: false })
+  assert.equal(seen.ready, true, seen.code)
+  for (const t of [f.target, f.actors[0]]) Object.assign(t, { entityType: 'minecraft:zombie', hostile: true })
+  assert.equal(f.melee.preview('70', { critical: false }).code, 'LOS_BLOCKED', 'other mobs keep the one aim point')
+  for (const t of [f.target, f.actors[0]]) Object.assign(t, { entityType: 'minecraft:enderman', hostile: false })
+  for (const y of [65, 66, 67, 68]) f.blocks.set(`1,${y},0`, { known: true, name: 'minecraft:stone', boundingBox: 'block' })
+  assert.equal(f.melee.preview('70', { critical: false }).code, 'LOS_BLOCKED')
+})

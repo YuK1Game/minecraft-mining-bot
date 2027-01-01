@@ -100,6 +100,22 @@ function assertMeleeSight (world, from, to) {
   throw failure('Melee sight traversal bound reached', 'LOS_BLOCKED')
 }
 
+// An enderman is 2.9 high: with its middle behind a floor edge or a corner, another part of its body in reach is struck.
+// One 1.1 m off and 0.9 below put the one aim point exactly on the floor: LOS_BLOCKED for nine seconds while it took the
+// health from 19 to 0 (live 2027-01-01 09:43:18-09:43:28 JST). The ray to the chosen point is checked in full.
+function visibleAim (world, eye, target, limit) {
+  const aim = bodyAim(target)
+  try { assertMeleeSight(world, eye, aim); return aim } catch (error) {
+    if (error?.code !== 'LOS_BLOCKED' || target.entityType !== 'minecraft:enderman') throw error
+    for (const height of [0.9, 1.5, 2.1, 2.7, 0.4]) for (const [dx, dz] of [[0, 0], [0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]]) {
+      const part = { x: target.position.x + dx, y: target.position.y + height, z: target.position.z + dz }
+      if (distance(eye, part) > limit) continue
+      try { assertMeleeSight(world, eye, part); return part } catch (other) { if (other?.code !== 'LOS_BLOCKED') throw other }
+    }
+    throw error
+  }
+}
+
 function createMeleeCombat ({ postArmor = null, log = () => {}, client, getState, getRawState, world, entities, crafting, equip, cancelEquip = null, getInput, previewHop = null, startHop = null, getMovement = null, stopHop = null, getItemComponents = null, getTargetWet = null, missionTarget = () => false, onAttack = null, isBusy = () => false, version = '1.26.60', reach = 3.0, cooldownMs = 100, now = () => performance.now(), wallNow = Date.now, sleep = (ms, signal) => delay(ms, undefined, { signal }) }) {
   if (!supportsBedrock(version)) throw new Error(`Melee combat supports Bedrock ${bedrockLabel}`)
   if ([getState, getRawState, equip, getInput, isBusy, now, wallNow, sleep].some(f => typeof f !== 'function') || typeof client?.queue !== 'function' || typeof world?.getBlock !== 'function' || typeof entities?.snapshot !== 'function' || typeof crafting?.snapshot !== 'function' || typeof crafting?.rawItem !== 'function') throw new Error('Melee combat requires authoritative/working poses, terrain, actors, confirmed equipment and input')
@@ -178,11 +194,12 @@ function createMeleeCombat ({ postArmor = null, log = () => {}, client, getState
     const target = targetId === null ? null : all.find(e => id(e.runtimeId) === targetId)
     if (!target || (!(target.kind === 'mob' && target.hostile === true && isAttackableHostileType(target.entityType)) && !missionTarget(target)) || target.alive !== true || target.positionKnown !== true || !finite(target.position) || target.dimension !== s.state.dimension || id(target.uniqueId, true) === null || id(target.runtimeId) === id(s.state.runtimeEntityId) || target.positionSource === 'client_prediction') throw failure('Only a known living hostile NPC may be attacked', 'INVALID_TARGET')
     if (expected && (id(target.runtimeId) !== id(expected.runtimeId) || id(target.uniqueId, true) !== id(expected.uniqueId, true) || target.entityType !== expected.entityType)) throw failure('The bound target identity changed', 'TARGET_CHANGED')
-    const aimPoint = bodyAim(target); const workingDistance = distance(s.state.position, aimPoint); const rawDistance = distance(s.rawPosition, aimPoint)
+    let aimPoint = bodyAim(target), workingDistance = distance(s.state.position, aimPoint), rawDistance = distance(s.rawPosition, aimPoint)
     const tracking = hopTracking && run && expected && (run.hopId != null || run.hopStarting === true) && id(expected.runtimeId) === id(run.target.runtimeId) && id(expected.uniqueId, true) === id(run.target.uniqueId, true)
     const diagnostics = { distance: workingDistance, rawDistance, currentPose: copy(s.pose), rawAnchor: { position: copy(s.rawPosition), updatedAt: s.raw.rawServerPositionUpdatedAt ?? s.raw.positionUpdatedAt ?? null, source: s.raw.positionSource ?? null, usedForCurrentGeometry: false } }
     if (!tracking && !allowHopHeight && workingDistance > limit) throw Object.assign(failure('Target is outside current working melee reach', 'OUT_OF_REACH'), { diagnostics })
-    assertMeleeSight(world, s.state.position, aimPoint); actorGuards(s, target, aimPoint, all)
+    aimPoint = visibleAim(world, s.state.position, target, limit); workingDistance = distance(s.state.position, aimPoint); rawDistance = distance(s.rawPosition, aimPoint)
+    actorGuards(s, target, aimPoint, all)
     const block = world.getBlock(Math.floor(target.position.x), Math.floor(target.position.y), Math.floor(target.position.z))
     const targetWet = getTargetWet ? getTargetWet(target, s.state) === true : block?.known === true && WATER.has(block.name)
     const weapon = selectMeleeWeapon({ items: s.inventory.inventory ?? [], rawItem: crafting.rawItem, selectedSlot: s.selected, target, targetWet, getItemComponents })
@@ -452,4 +469,4 @@ function createMeleeCombat ({ postArmor = null, log = () => {}, client, getState
   return { preview, engage, applyPacket, cancel, drain: () => task ?? Promise.resolve(), snapshot: () => ({ busy: run !== null, engaging: run !== null, phase: run?.phase ?? 'idle', targetRuntimeId: run?.target.runtimeId ?? null, criticalHopId: run?.hopId ?? null, hitsRequested: run?.hitsRequested ?? 0, lastHopReason: run?.lastHopReason ?? null, lastResult: copy(lastResult) }) }
 }
 
-module.exports = { createMeleeCombat, descendingCriticalFrame, bodyAim, assertMeleeSight }
+module.exports = { createMeleeCombat, descendingCriticalFrame, bodyAim, assertMeleeSight, visibleAim }

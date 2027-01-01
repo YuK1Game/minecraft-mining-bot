@@ -381,9 +381,8 @@ test('a nearer enderman behind the side wall cannot claim a swing or hide the on
   h.actors.splice(0, h.actors.length, mob('behind', -1.5, -1.25))
   await run()
   assert.deepEqual(h.struck, [])
-  // The eye-to-torso ray clips the side wall by less than one centimetre.
-  // Sampling the line every tenth of a block missed this obstruction.
-  h.actors.push(mob('corner', 0.5, 1.17))
+  // Past the corner with its whole body: the side wall hides every part of it.
+  h.actors.push(mob('corner', 0.5, 2.2))
   await run()
   assert.deepEqual(h.struck, [])
   assert.equal(h.n.pearlHunt.contactAt, undefined)
@@ -392,4 +391,16 @@ test('a nearer enderman behind the side wall cannot claim a swing or hide the on
   await run()
   assert.ok(h.struck.length && h.struck.every(id => id === 'opening'))
   assert.equal(h.ctx.shared.netherPearlPost.focus.id, 'opening')
+})
+
+// The eye-to-torso ray clips the side wall by less than one centimetre, but the edge of the body is seen past it. Such a
+// mob hits the Bot all the same (live 2027-01-01 09:43:18-21 JST, 1.8-2.3 m off on the Bot's level, LOS_BLOCKED each time).
+test('an enderman half behind the corner of the opening is struck', async () => {
+  const h = hunt({ wall: true })
+  const post = h.n.pearlPost = { mouth: { x: 0, y: 45, z: 0 }, cells: [{ x: -1, y: 45, z: 0 }, { x: -2, y: 45, z: 0 }], key: 'a', ready: true }
+  for (const c of post.cells) for (const y of [c.y, c.y + 1]) h.grid.set([c.x, y, c.z].join(), air)
+  await h.ctx.hands.walk({ x: -1.5, y: 45, z: 0.5 })
+  h.actors.splice(0, h.actors.length, mob('corner', 0.5, 1.17))
+  await require('../src/modes/nether/pearl-post').step(h.ctx, h.n, post.cells[1], { hunt: h.n.pearlHunt, now: 5000, pending: reason => ({ reason }) })
+  assert.ok(h.struck.length && h.struck.every(id => id === 'corner'))
 })

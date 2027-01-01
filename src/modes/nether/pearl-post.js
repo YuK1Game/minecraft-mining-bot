@@ -180,10 +180,10 @@ async function look (ctx, at) {
 function visibleStrike (get, feet, actor) {
   if (!feet || !actor?.position || actor.positionKnown === false || far(actor.position, feet) > REACH) return false
   const eye = { ...feet, y: feet.y + 1.62 }
-  const { bodyAim, assertMeleeSight } = require('../../combat/melee-combat')
+  const { bodyAim, visibleAim } = require('../../combat/melee-combat')
   const aim = bodyAim(actor)
   if (far(eye, aim) > REACH) return false
-  try { assertMeleeSight({ getBlock: get }, eye, aim); return true } catch (error) {
+  try { visibleAim({ getBlock: get }, eye, actor, REACH); return true } catch (error) {
     if (error?.code === 'LOS_BLOCKED') return false
     throw error
   }
