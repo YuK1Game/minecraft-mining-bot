@@ -167,6 +167,8 @@ function createPlayerCover ({ getMode, shared, agent = null, hold = null, getSta
   const blazePost = () => {
     const inside = Number(shared.netherBlazePost?.inside?.at ?? NaN)
     if (now() - inside >= 0 && now() - inside <= 3000) return true
+    const lidded = Number(shared.netherGhastPit?.inside?.at ?? NaN) // the same for the pit under a ghast (nether/ghast-pit.js)
+    if (now() - lidded >= 0 && now() - lidded <= 3000) return true
     if (!(Number(shared.gateRetreat?.until ?? 0) > now())) return false
     try { return getState?.()?.dimension === 'nether' } catch { return false }
   }

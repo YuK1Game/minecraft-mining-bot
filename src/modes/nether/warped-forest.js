@@ -352,6 +352,9 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
   const at = cell(ctx.getFeet()), have = pearlsHeld(ctx), hunt = n.pearlHunt ??= {}
   // A hunt of the older rule begins again: its minutes were counted toward a three-hour close.
   if (hunt.v !== HUNT_V) { for (const k of Object.keys(hunt)) delete hunt[k]; hunt.v = HUNT_V; delete n.pearlPost }
+  // Under the lid dug for a ghast (ghast-pit.js): its wait and its way out before any other step.
+  const pitted = await require('./ghast-pit').stay(ctx, n, { now: now() })
+  if (pitted) return pending(pitted)
   if (have >= target) { n.returning = 'pearls'; return pending('必要なエンダーパールを確認したため地上へ戻ります') }
   if (ctx.runtime.raw().health <= 12 || food(ctx) < NETHER_FOOD_MIN) { n.returning = 'supplies'; return pending('体力・食料から退路へ戻ります') }
   // Golden boots about to break, with no other pair carried: piglins turn on the Bot, the tunnel home too. Live
@@ -515,6 +518,10 @@ async function stepPearlHunt (ctx, n, { target, now = Date.now } = {}) {
     const home = spot ?? hunt.arrived.cell
     const why = hunt.bare ? '防具が少ないため' : ghast ? 'ガストがいるため' : `体力が ${Math.round(Number(ctx.runtime.raw?.()?.health) * 10) / 10} と少ないため`
     if (Math.hypot(at.x - home.x, at.y - home.y, at.z - home.z) > HOME_M) {
+      // With a ghast about, under a lid here; and never up to it by pillars in the ghast's sight (ghast-pit.js).
+      const dug = ghast ? await require('./ghast-pit').enter(ctx, n, { now: now() }) : null
+      if (dug) return pending(dug)
+      if (ghast && home.y - at.y > HOME_M) return pending(`${why}、上の横穴を掘れる所（${home.x}, ${home.y}, ${home.z}）へは柱で登らず、いなくなるのを待ちます`)
       const hop = await require('./place-approach').approach(ctx, at, home, { name: '横穴を掘れる所', alive: () => live(ctx), now: now(), upTo: 2 })
       if (hop !== null) return pending(`${why}開けた所では誘わず、横穴を掘れる所（${home.x}, ${home.y}, ${home.z}）へ戻ります`)
     }

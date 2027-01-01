@@ -487,4 +487,4 @@ async function heal (ctx, nether, feet, { now = Date.now(), dig = true, blazes =
   return { phase: 'recovering', reason: 'ブレイズのスポナーの横の穴を閉じて、体力の回復を待ちます。' }
 }
 
-module.exports = { site, siteWhy, stairOf, stairDir, inside, step, heal, leave, NEAR_M, ABOUT_M, RING, DEPTH, LID_AT, OPEN_AT, TRAP_MS, LID_HOLD_MS, HIT_MS, REST_MS, ROD_MS, COLUMN_TRIES, DIG_TRIES, SKIP_MS, APPROACH_MS, LEAVE_TRIES }
+module.exports = { site, siteWhy, stairOf, stairDir, inside, down, step, heal, leave, NEAR_M, ABOUT_M, RING, DEPTH, LID_AT, OPEN_AT, TRAP_MS, LID_HOLD_MS, HIT_MS, REST_MS, ROD_MS, COLUMN_TRIES, DIG_TRIES, SKIP_MS, APPROACH_MS, LEAVE_TRIES }

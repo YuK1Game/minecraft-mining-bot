@@ -133,6 +133,10 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
       const grabbed = await require('./nether/pearl-grab').grab(ctx, feet, { health: raw?.health, hitAt: Number(shared?.travelLastDamageAt ?? 0), hostiles: runtime.hostiles?.(), now: now() })
       if (grabbed) return grabbed
     }
+    // Under the lid dug for a ghast on the forest's floor: the wait goes on there (nether/ghast-pit.js).
+    const ghastPit = require('./nether/ghast-pit')
+    const lidded = await ghastPit.heal(ctx, record.nether, { now: now() })
+    if (lidded) return lidded
     // By the pearl hunt's hole: at its end with the mouth shut, not a walk across the open to the tunnel (nether/hole-heal.js).
     const holed = await require('./nether/hole-heal').heal(ctx, record.nether, feet, { now: now(), hostiles: runtime.hostiles?.(), hit: now() - Number(shared?.travelLastDamageAt ?? 0) < 10000, hunger: hunger() })
     if (holed) return holed
@@ -149,6 +153,8 @@ async function heal ({ ctx, record, dim, shared, runtime, threatened, supplies, 
     // No tunnel of its own at hand and no blaze about: the pit is dug now (three blocks, a few seconds), not 650 m walked.
     const dugIn = await blazePost.heal(ctx, record.nether, feet, { now: now(), blazes: (runtime.hostiles?.() ?? []).filter(actor => actor?.entityType === 'minecraft:blaze') })
     if (dugIn) return dugIn
+    const fromGhast = await ghastPit.heal(ctx, record.nether, { now: now(), dig: true })
+    if (fromGhast) return fromGhast
     if (!record.nether.gate && typeof ctx.getBlock === 'function' && feet) {
       const foundGate = nearestGate(ctx.getBlock, cell(feet), 10)
       if (foundGate) record.nether.gate = foundGate
