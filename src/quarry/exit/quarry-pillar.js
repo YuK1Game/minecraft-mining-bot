@@ -14,7 +14,9 @@ const scopeOf = s => JSON.stringify([s.profile ?? null, String(s.realm?.id ?? ''
 // The block the step places: dirt, or for the player's climb a plain full
 // block it mined on the way (request.material).
 const DIRT = 'minecraft:dirt'
-const FILL = new Set([DIRT, 'minecraft:cobblestone', 'minecraft:cobbled_deepslate'])
+// Netherrack too: the scaffold offers it first (player-scaffold-ports.js PUT_FIRST), and with nine of it in the bag
+// every step in the Nether asked for dirt, 113 cobblestone unused (live 2027-01-01 14:24-14:32 JST, EXIT_DIRT_REQUIRED).
+const FILL = new Set([DIRT, 'minecraft:cobblestone', 'minecraft:cobbled_deepslate', 'minecraft:netherrack'])
 const dirtTotal = (s, fill = DIRT) => (s.inventory?.items ?? []).filter(i => i.name === fill && Number.isInteger(i.count) && i.count > 0).reduce((n, i) => n + i.count, 0)
 const isAir = b => b?.known === true && AIR.has(b.name) && !b.extra?.length
 

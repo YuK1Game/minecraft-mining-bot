@@ -3,17 +3,17 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { createPhysics } = require('../src/movement/physics')
-const { createQuarryPillar, serverPose } = require('../src/quarry/exit/quarry-pillar')
+const { createQuarryPillar, serverPose, FILL } = require('../src/quarry/exit/quarry-pillar')
 const { createInteractions } = require('../src/actions/interactions')
 
-function fixture ({ dirt = 64, extraDirt = 0, placement = 'both', position = true, delay = 50, interrupt = null, realPlacement = false, onEquip = null, oracle = null, staleRaw = false, clockStamp = false } = {}) {
+function fixture ({ dirt = 64, extraDirt = 0, placement = 'both', position = true, delay = 50, interrupt = null, realPlacement = false, onEquip = null, oracle = null, staleRaw = false, clockStamp = false, fill = 'minecraft:dirt', dimension = 'overworld', floor = 'minecraft:stone' } = {}) {
   const blocks = new Map(), snapshots = [], placements = [], releases = []
   let clock = 0, tick = 0, owner = null, pending = null, transaction = null, interactions, pillar, lastFrame, unknownHead = false, oracleCalls = 0
-  const items = [{ slot: 0, name: 'minecraft:dirt', count: dirt, stackId: 1 }, ...(extraDirt ? [{ slot: 10, name: 'minecraft:dirt', count: extraDirt, stackId: 2 }] : [])]
-  const state = { phase: 'spawned', gameMode: 'survival', health: 20, profile: 'test', realm: { id: 'realm' }, connectionId: 'socket', startedAt: 'session', runtimeEntityId: '1', dimension: 'overworld', lifecycle: { deathId: 1 },
+  const items = [{ slot: 0, name: fill, count: dirt, stackId: 1 }, ...(extraDirt ? [{ slot: 10, name: 'minecraft:dirt', count: extraDirt, stackId: 2 }] : [])]
+  const state = { phase: 'spawned', gameMode: 'survival', health: 20, profile: 'test', realm: { id: 'realm' }, connectionId: 'socket', startedAt: 'session', runtimeEntityId: '1', dimension, lifecycle: { deathId: 1 },
     position: { x: 0.5, y: 66.62, z: 0.5 }, rawServerPosition: { x: 0.5, y: 66.62, z: 0.5 }, rawServerPositionUpdatedAt: 1, rotation: { yaw: 0, pitch: 90 }, inventory: { known: true, items } }
   if (staleRaw) state.rawServerPositionUpdatedAt = -10000
-  const getBlock = (x, y, z) => unknownHead && x === 0 && z === 0 && y === 67 ? { known: false } : ({ known: true, name: blocks.get(`${x},${y},${z}`) ?? (y < 65 ? 'minecraft:stone' : 'minecraft:air'), boundingBox: blocks.has(`${x},${y},${z}`) || y < 65 ? 'block' : 'empty', position: { x, y, z }, properties: {}, extra: [] })
+  const getBlock = (x, y, z) => unknownHead && x === 0 && z === 0 && y === 67 ? { known: false } : ({ known: true, name: blocks.get(`${x},${y},${z}`) ?? (y < 65 ? floor : 'minecraft:air'), boundingBox: blocks.has(`${x},${y},${z}`) || y < 65 ? 'block' : 'empty', position: { x, y, z }, properties: {}, extra: [] })
   const physics = createPhysics({ world: { getBlock }, version: '1.26.60' })
   function drive () {
     if (!input.running) return
@@ -39,7 +39,7 @@ function fixture ({ dirt = 64, extraDirt = 0, placement = 'both', position = tru
     if (interrupt) interrupt({ clock, state, get owner () { return owner }, takeover () { owner = 'combat' }, makeUnknown () { unknownHead = true }, pillar, input, interactions })
     if (pending && clock >= pending.due) {
       const p = pending; pending = null
-      if (placement !== 'inventory_only' && placement !== 'neither') blocks.set(`${p.options.position.x},${p.options.position.y},${p.options.position.z}`, 'minecraft:dirt')
+      if (placement !== 'inventory_only' && placement !== 'neither') blocks.set(`${p.options.position.x},${p.options.position.y},${p.options.position.z}`, fill)
       if (placement !== 'block_only' && placement !== 'neither') {
         const item = state.inventory.items.find(i => i.slot === p.options.slot); item.count--
         state.inventory.items = state.inventory.items.filter(i => i.count > 0)
@@ -75,7 +75,7 @@ function fixture ({ dirt = 64, extraDirt = 0, placement = 'both', position = tru
       if (realPlacement) return interactions.placeBlock(options)
       return new Promise((resolve, reject) => { pending = { options, due: clock + delay, resolve, reject } })
     }, cancelPlace: reason => { interactions?.cancel(reason); if (pending) { pending.reject(new Error(reason)); pending = null } }, now: () => clock, sleep, timeoutMs: 1200 })
-  const step = (feetY = 65, checkpoint) => pillar.step({ jobId: 'job', operationId: 'exit', column: { x: 0, z: 0 }, feetY, ...(checkpoint ? { checkpoint } : {}) }, { onCheckpoint: cp => snapshots.push(cp) })
+  const step = (feetY = 65, checkpoint, material) => pillar.step({ ...(material ? { material } : {}), jobId: 'job', operationId: 'exit', column: { x: 0, z: 0 }, feetY, ...(checkpoint ? { checkpoint } : {}) }, { onCheckpoint: cp => snapshots.push(cp) })
   return { step, pillar, state, getBlock, blocks, placements, releases, snapshots, get oracleCalls () { return oracleCalls }, get lastFrame () { return lastFrame }, get owner () { return owner } }
 }
 
@@ -275,6 +275,25 @@ test('placement diagnostics expose the prior working frame and retain a normal 0
 // Live 2026-12-08 23:33-23:36 JST, (15354, 96..115, 11538): climbing out through rock with cobblestone, the stone dug
 // over the head dropped the cobblestone back into the bag, the count stood where it was, and every placed step timed
 // out ASCENT_PLACEMENT_UNCONFIRMED.
+test('every block the scaffold offers a pillar step is one the step places', async () => {
+  const { PUT_FIRST } = require('../src/modes/player-scaffold-ports')
+  assert.deepEqual(PUT_FIRST.filter(name => !FILL.has(name)), [])
+  const f = fixture({ fill: 'minecraft:netherrack' })
+  const result = await f.step(65, null, 'minecraft:netherrack')
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  assert.equal(f.placements.length, 1)
+})
+
+test('a pillar of netherrack rises off a netherrack floor in the Nether through the ordinary placement', async () => {
+  const options = { fill: 'minecraft:netherrack', floor: 'minecraft:netherrack', realPlacement: true }
+  const f = fixture({ ...options, dimension: 'nether' })
+  for (const y of [65, 66]) {
+    const result = await f.step(y, null, 'minecraft:netherrack')
+    assert.equal(result.status, 'completed', JSON.stringify(result))
+  }
+  assert.notEqual((await fixture(options).step(65, null, 'minecraft:netherrack')).status, 'completed', 'the overworld rule is as before')
+})
+
 test('a placed step whose fill count came back by a pickup still completes', async () => {
   let bumped = false
   const f = fixture({ interrupt: ({ state }) => {

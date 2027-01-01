@@ -42,4 +42,11 @@ function stationFloorOk (item, support) {
     !support.extra?.length && !HAZARD.test(support.name) && FLOOR.test(support.name)
 }
 
-module.exports = { stationFloorOk, STATIONS }
+// The plain blocks a pillar is laid with, in the Nether, where no floor is the overworld's ground: the first step up off
+// netherrack was refused 「設置先の下に安全な通常の地面ブロックが必要です。」, and so was every step onto a netherrack one.
+const NETHER_FILL = /^minecraft:(?:netherrack|cobblestone|cobbled_deepslate|dirt)$/
+const NETHER_FLOOR = /^minecraft:(?:netherrack|(?:polished_|smooth_)?basalt|(?:polished_)?blackstone|nether_bricks?|red_nether_brick|soul_soil|(?:crimson|warped)_nylium|(?:nether|warped)_wart_block)$/
+const netherFillFloorOk = (dimension, item, support) => dimension === 'nether' && NETHER_FILL.test(item) && support?.known === true &&
+  support.boundingBox === 'block' && NETHER_FLOOR.test(support.name) && !support.extra?.length && !support.protected && !support.protectionSource
+
+module.exports = { stationFloorOk, netherFillFloorOk, STATIONS }
