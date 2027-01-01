@@ -52,6 +52,14 @@ test('preview never emits input and refuses unknown terrain, hazards, occlusion 
   assert.equal(mining.preview([target]).ready, false)
 })
 
+test('the soil a dig route is planned through is dug by hand', () => {
+  for (const name of ['grass_block', 'podzol', 'mycelium']) {
+    const { mining, set, target } = fixture()
+    set(target, name)
+    assert.equal(mining.preview([target]).ready, true, name)
+  }
+})
+
 test('tool requirement prevents ore loss until an appropriate selected pickaxe is known', () => {
   const { mining, state, set, target } = fixture()
   set(target, 'diamond_ore')

@@ -26,7 +26,9 @@ const GROUND_PLANTS = ['short_grass', 'tall_grass', 'tallgrass', 'fern', 'large_
   // What grows on the nether's ground and in its caves: a mushroom in a cell of the tunnel was refused
   // 「自動採掘の対象外です: brown_mushroom」 and the cell given up (live 2026-12-09 18:56 JST, (1950, 65, 1524)).
   'brown_mushroom', 'red_mushroom', 'crimson_roots', 'warped_roots', 'nether_sprouts', 'crimson_fungus', 'warped_fungus']
-const HAND = new Set(['dirt', 'grass_block', 'grass', 'coarse_dirt', 'rooted_dirt', 'moss_block', 'vine', 'soul_sand', 'soul_soil', ...GROUND_PLANTS])
+// Podzol and mycelium: the dig-and-stack routes plan through them, and the dig was refused 「自動採掘の対象外です: podzol」
+// eight times in a spruce wood (live 2027-01-01 16:48 JST, (93, 109, -96)).
+const HAND = new Set(['dirt', 'grass_block', 'podzol', 'mycelium', 'grass', 'coarse_dirt', 'rooted_dirt', 'moss_block', 'vine', 'soul_sand', 'soul_soil', ...GROUND_PLANTS])
 const PICK = new Map([
   ...['stone', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'andesite', 'diorite', 'granite', 'tuff', 'calcite', 'dripstone_block', 'netherrack', 'coal_ore', 'deepslate_coal_ore', 'nether_quartz_ore',
     // The Nether's own rock (live 2026-12-08 07:07 JST: the tunnel by the gate refused 「自動採掘の対象外です: blackstone」).
