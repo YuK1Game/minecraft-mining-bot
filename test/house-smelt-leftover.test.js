@@ -329,3 +329,28 @@ test('missing confidence after the take cannot count otherwise present output ro
   assert.equal(await smelt(ports), 0)
   assert.equal(clock, 3000)
 })
+
+test('with no fuel carried only what the heat and fuel in the furnace cook goes in, the rest stays in the bag', async () => {
+  for (const [name, charge, burnTicks, expected] of [['oak_planks', 2, 0, 3], ['oak_planks', 1, 0, 1], ['charcoal', 1, 400, 10]]) {
+    const furnace = [none(), { name: 'minecraft:' + name, count: charge }, none()]
+    const items = [{ name: 'minecraft:raw_iron', count: 24, slot: 0 }]
+    const { ports, transfers } = bench({ furnace, items, burnTicks })
+    assert.equal(await ports.smelt({ x: 0, y: 0, z: 0 }, 'minecraft:raw_iron', 24, null, 0, 'minecraft:iron_ingot'), expected)
+    assert.deepEqual(transfers, [{ index: 0, count: expected }])
+    assert.equal(count(items, 'minecraft:raw_iron'), 24 - expected)
+  }
+  // Heat for less than one item: nothing goes in, and fuel is asked for.
+  const items = [{ name: 'minecraft:raw_iron', count: 24, slot: 0 }]
+  const { ports, transfers } = bench({ furnace: [none(), none(), none()], items, burnTicks: 150 })
+  assert.equal(await ports.smelt({ x: 0, y: 0, z: 0 }, 'minecraft:raw_iron', 24, null, 0, 'minecraft:iron_ingot'), 0)
+  assert.deepEqual(transfers, [])
+  assert.equal(ports.smeltNeed().fuel, true)
+})
+
+test('another load is not waited for longer than its heat', async () => {
+  const furnace = [{ name: 'minecraft:raw_iron', count: 21 }, none(), none()]
+  const items = [{ name: 'minecraft:oak_log', count: 1, slot: 0 }]
+  const { ports, elapsed } = bench({ furnace, items, burnTicks: 300 })
+  assert.equal(await ports.smelt({ x: 0, y: 0, z: 0 }, 'minecraft:oak_log', 1, null, 0, 'minecraft:charcoal'), 0)
+  assert.ok(elapsed() <= 20000, String(elapsed()))
+})

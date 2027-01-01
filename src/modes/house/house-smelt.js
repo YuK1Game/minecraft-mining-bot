@@ -25,6 +25,15 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
   const held = index => snapshot()?.slots?.find(slot => slot.slot === index)
   const stack = name => items().find(item => item?.name === name && item.count > 0)
   const ready = () => !disposed() && inventoryReady() && snapshot()?.contentsKnown === true
+  // Whole recipes the received heat and the fuel lying in the slot still cook. Infinity: a fuel of unknown yield.
+  const cookable = () => {
+    const queued = held(1), heat = snapshot()?.progress?.burnTicksRemaining
+    const unit = queued?.count > 0 ? fuelYield(queued.name) : 0
+    if (queued?.count > 0 && !unit) return Infinity
+    const ticks = snapshot()?.progress?.cookTicks
+    const partial = held(0)?.count > 0 && Number.isInteger(ticks) && ticks > 0 && ticks < 200 ? ticks : 0
+    return Math.floor(((Number.isSafeInteger(heat) && heat > 0 ? heat : 0) + partial) / 200 + unit * (queued?.count ?? 0))
+  }
   const burning = () => held(1)?.count > 0 || snapshot()?.progress?.burnTicksRemaining > 0
   let needed = null
 
@@ -139,7 +148,18 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
       // planner can fetch fuel without mistaking a deposited input for no meat.
       const fuel = limit(request.fuel) > 0 && stack(request.fuel)
       if (!burning() && !fuel) return
-      if (insert > 0 && !other && ready()) await furnace.putInput(carried.slot, insert)
+      // With none of our fuel to add, only what the furnace's own heat cooks goes in; the rest stays in the bag. Live
+      // 2027-01-01 18:09:43-18:16:04 JST: 24 raw iron went in on heat for three, two waits of 180 s passed for the other
+      // 21, the charcoal for them could not be burnt in the occupied furnace, and the Bot left 17 of them there.
+      let load = insert, budget = Infinity
+      if (!fuel && !other) {
+        await until(() => !ready() || Number.isSafeInteger(snapshot()?.progress?.burnTicksRemaining), 1000)
+        if (!ready()) return
+        budget = cookable()
+        load = Math.min(insert, Math.max(0, budget - already))
+        if (load < 1 && !(already > 0)) { needed.fuel = true; return }
+      }
+      if (load > 0 && !other && ready()) await furnace.putInput(carried.slot, load)
       if (!ready()) return
       let refuelled = false
       if (!request.heatOnly && request.fuel) {
@@ -166,10 +186,12 @@ function createHouseSmelt ({ operations, items, count, inventoryReady, until, pa
       }
       if (!ready()) return
       if (other) {
-        await until(() => !ready() || !(held(0)?.count > 0), Math.min(180000, other.count * 11000 + 5000))
+        // No longer than the heat and fuel there can cook for.
+        await until(() => !ready() || Number.isSafeInteger(snapshot()?.progress?.burnTicksRemaining), 1000)
+        await until(() => !ready() || !(held(0)?.count > 0), Math.min(180000, Math.min(other.count, Math.max(1, cookable())) * 11000 + 5000))
         if (ready()) refused(new Error(held(0)?.count > 0 ? `かまどに残っている ${other.name} の調理が終わりません` : `かまどに残っていた ${other.name} を先に焼きました`))
       } else {
-        let expected = Math.min(left, already + insert, request.waitBatch ?? Infinity)
+        let expected = Math.min(left, already + load, Math.max(1, budget), request.waitBatch ?? Infinity)
         // The previous charge may finish only part of a resumed load.
         // The heat limits the wait, never the evidence for a result.
         const { burnTicksRemaining: heat, cookTicks: ticks } = snapshot()?.progress ?? {}
