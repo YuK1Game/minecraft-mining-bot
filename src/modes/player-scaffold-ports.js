@@ -17,7 +17,7 @@ const PUT_FIRST = Object.freeze([DIRT, 'minecraft:netherrack', 'minecraft:cobble
 const FACES = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]
 const OPENS = /chest|shulker|barrel|furnace|smoker|crafting_table|(?:^minecraft:|_)bed$|door|fence_gate|button|lever|anvil|enchanting_table|brewing_stand|hopper|dispenser|dropper|grindstone|loom|stonecutter|cartography_table|smithing_table|lectern|bell$|note_block|jukebox|beacon|cauldron|composter/
 const { low, offGrid } = require('./low-block')
-const { adrift, footings } = require('./ledge-footing')
+const { adrift, footings, lavaUnderEdge } = require('./ledge-footing')
 const { digTool, toolNeeded, premiumSpent } = require('./dig-tool')
 const { miningStatus } = require('./mining/mine-observed')
 const { toolOf } = require('../quarry/quarry-rules')
@@ -164,6 +164,10 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
   async function plugUnderfoot () {
     const under = underfootCell(getFeet())
     if (!under || !underfootAir(getFeet())) return false
+    return fillCell(under, '宙づり・縁の足元')
+  }
+  // A carried block into an air or lava cell beside the feet, against a received full block next to it.
+  async function fillCell (under, what) {
     if (typeof operations.interactions?.previewPlaceAgainst !== 'function' || typeof operations.interactions?.placeAgainst !== 'function') return false
     const solid = () => { const found = block(under.x, under.y, under.z); return found?.known === true && found.boundingBox === 'block' }
     if (solid()) return true
@@ -180,6 +184,10 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
       { x: under.x - 1, y: under.y, z: under.z },
       { x: under.x + 1, y: under.y, z: under.z }
     ]
+    // The face the eye sees most squarely first: one seen edge-on is the likeliest to be refused.
+    const eye = getFeet(), front = c => (eye.x - c.x - 0.5) * (under.x - c.x) + (eye.y + 1.62 - c.y - 0.5) * (under.y - c.y) + (eye.z - c.z - 0.5) * (under.z - c.z)
+    const lava = isLava(block(under.x, under.y, under.z))
+    if (lava) supports.sort((a, b) => front(b) - front(a))
     for (const clicked of supports) {
       const face = FACES.findIndex(([dx, dy, dz]) => clicked.x + dx === under.x && clicked.y + dy === under.y && clicked.z + dz === under.z)
       if (face < 0) continue
@@ -191,18 +199,22 @@ function createScaffoldPorts ({ operations, getBlock, getFeet, getInventory, get
       if (preview?.ready !== true) { why = String(preview?.errors?.[0] ?? 'PLACE_REFUSED'); continue }
       let sent = false
       if (!await begin(() => { const run = operations.interactions.placeAgainst(options); sent = true; Promise.resolve(run).catch(refused) })) { if (sent) return false; continue }
-      const laid = await until(solid, 5000)
+      const laid = await until(solid, lava ? 1500 : 5000)
+      if (!laid && lava) { why = 'PLACE_UNCONFIRMED'; continue } // another face
       if (laid) {
         noted(under)
-        log(`プレイヤーモード: 宙づり・縁の足元 (${under.x}, ${under.y}, ${under.z}) に足場ブロックを置きました`)
+        log(`プレイヤーモード: ${what} (${under.x}, ${under.y}, ${under.z}) に足場ブロックを置きました`)
       }
       return laid
     }
     return false
   }
   async function footing (toward = null) {
+    let filled = false
+    for (const cell of lavaUnderEdge(block, getFeet())) { if (!await fillCell(cell, '体の端がかかった溶岩')) break; filled = true }
     const at = getFeet()
     if (!at) return false
+    if (filled && !lavaUnderEdge(block, at).length && !adrift(block, at)) return true
     const onLedge = adrift(block, at)
     const airUnder = underfootAir(at)
     if (!onLedge && !airUnder) return false

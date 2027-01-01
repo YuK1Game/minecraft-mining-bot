@@ -58,6 +58,21 @@ function overWater (block, feet) {
   return false
 }
 
+// On the grid, the own cell with a floor, and columns the body reaches that hold received lava one block under the feet.
+// The prediction refuses every step that reads lava there, so no connector leads off: the lava itself is filled.
+// Live 2027-01-02 00:52-00:58 JST (nether): a ghast's shot dropped the Bot on blackstone with an edge over the lava
+// beside it, feet (-383.0, 84, 54.8); for six minutes every walk and every dig-and-stack route ended 「The starting
+// footprint has no known safe support」 at its first step, until the next shot set its cell alight and it burned there.
+const isLava = found => found?.known === true && /^(?:minecraft:)?(?:flowing_)?lava$/.test(found.name ?? '')
+function lavaUnderEdge (block, feet) {
+  if (!finite(feet) || Math.abs(feet.y - Math.round(feet.y)) > 0.01) return []
+  const at = cellOf(feet), y = at.y - 1, out = []
+  const own = block(at.x, y, at.z)
+  if (own?.known !== true || own.boundingBox !== 'block') return []
+  for (let x = Math.floor(feet.x - 0.3 + 1e-7); x <= Math.floor(feet.x + 0.3 - 1e-7); x++) for (let z = Math.floor(feet.z - 0.3 + 1e-7); z <= Math.floor(feet.z + 0.3 - 1e-7); z++) if (isLava(block(x, y, z))) out.push({ x, y, z })
+  return out
+}
+
 // The lip of a half-high step: the feet half a block up on an edge of a stair's lower step or a slab, the body's centre
 // over an empty cell with a floor half a block below. The same refusal as on a whole block's rim, and the same way off:
 // the navigation's short drop, here half a block (navigation.js `partialDrop`, `knownHalfStepOrAir`).
@@ -125,4 +140,4 @@ function footings (block, feet, toward = null) {
   return [...level.sort(near), ...lower.sort(near)].slice(0, TRIES)
 }
 
-module.exports = { onRim, overWater, onHalfLip, adrift, footings }
+module.exports = { onRim, overWater, onHalfLip, lavaUnderEdge, adrift, footings }
