@@ -21,6 +21,18 @@ function walls ({ mouth, cells: [front, end] }) {
   return [...sides, ...sides.map(p => higher(p, 1)), higher(end, 2), higher(front, 2)]
 }
 
+// The floor outside the walls where an enderman stands as near to the end cell as in the mouth, or nearer. It comes to
+// the nearest place it can stand, and through a wall no sword reaches it: live 2027-01-01 21:22:38-21:30:25 JST the
+// angry ones stood at the two corners behind the end cell (1.4 off, the mouth is 2), in the sword's reach and hidden
+// 155 times in half an hour, with one kill. The corners are filled two high; behind the back and the side walls one
+// block is enough (on top of it is farther than the mouth).
+function corners ({ mouth, cells: [front, end] }) {
+  const dx = front.x - mouth.x, dz = front.z - mouth.z
+  const back = step(end, dx, dz)
+  const near = [step(back, dz, dx), step(back, -dz, -dx)]
+  return [step(back, dx, dz), step(end, 2 * dz, 2 * dx), step(end, -2 * dz, -2 * dx), ...near, ...near.map(p => higher(p, 1))]
+}
+
 function enclosed (get, post) {
   return post.cells.length === 2 && post.cells.every(c => clear(get, c)) && walls(post).every(p => full(read(get, p)))
 }
@@ -90,7 +102,16 @@ function plan (ctx, n, mobs, skip, openRays) {
       if (todo.length > blocks || todo.some(p => !isAir(read(get, p)) || read(get, p).protected || read(get, p).protectionSource || dug.has(key(p)) || cellIssue(get, p) ||
         (p.y === mouth.y && !full(read(get, p, -1))) || mobs.some(m => distance(m.position, center(p)) < 1))) continue
       const score = d + todo.length / 12 + sight.cost
-      if (score < cost) { best = post; cost = score }
+      if (score < cost) {
+        best = post; cost = score
+        // Left out where nothing can stand, where no block may go, or when the blocks are for the walls alone.
+        post.pads = corners(post).filter((p, i) => {
+          const foot = i < 5 ? p : higher(p, -1)
+          return clear(get, foot) && !read(get, p).protected && !read(get, p).protectionSource && !dug.has(key(p)) &&
+            !cellIssue(get, p) && !mobs.some(m => distance(m.position, center(p)) < 1)
+        })
+        if (todo.length + post.pads.length > blocks) post.pads = []
+      }
     }
   }
   return best
@@ -107,6 +128,8 @@ function nextPart (get, post) {
     const stand = p === sideA || p === sideB ? front : end
     order.push([p, stand], [higher(p, 1), stand])
   }
+  // Before the walls hide them.
+  order.unshift(...(post.pads ?? []).map(p => [p, end]))
   const roofs = [higher(end, 2), higher(front, 2)]
   if (post.anchor && distance(post.anchor, front) < distance(post.anchor, end)) roofs.reverse()
   // Stand under the target. The neighbour's vertical face is visible here.
@@ -130,8 +153,12 @@ async function build (ctx, n, post, at, { walk, failed, pending }) {
   const next = nextPart(get, post)
   if (!next) return enclosed(get, post) ? null : failed('囲いを確認できません')
   const [p, stand] = next
+  const pad = post.pads?.some(q => key(q) === key(p))
+  // A corner that takes no block is left as it is: the shelter stands without it.
+  const leave = () => { post.pads = post.pads.filter(q => key(q) !== key(p)); return pending('囲いの外の角を 1 か所残して、壁を作ります') }
   if (!clear(get, stand)) return failed('壁を作る足場を確認します')
   if (key(at) !== key(stand)) return await walk(stand) ? pending('森の床で、待ち伏せ用の屋根を作る場所へ移ります') : failed('足場まで歩けません')
+  if (pad && (!isAir(read(get, p)) || cellIssue(get, p))) return leave()
   if (!available(ctx) || !isAir(read(get, p)) || read(get, p).protected || read(get, p).protectionSource ||
       cellIssue(get, p) || n.fortressTunnel?.dug?.includes(key(p))) return failed('壁を置く場所と資材を確認します')
   const active = () => live(ctx) && !ctx.cancelled?.() && ctx.runtime.raw()?.dimension === 'nether' &&
@@ -139,8 +166,9 @@ async function build (ctx, n, post, at, { walk, failed, pending }) {
   if (!active()) return pending('現在地を確認しています')
   let laid = false
   try { laid = await put(ctx, post, p, active) } catch (error) { if (ctx.signal?.aborted) throw error }
+  if (!laid && pad && !post.awaiting && active()) return leave()
   if (!laid) return failed('壁と天井の設置結果を確認します')
-  const parts = [...walls(post), ...(post.anchor ? [post.anchor] : [])]
+  const parts = [...(post.pads ?? []), ...walls(post), ...(post.anchor ? [post.anchor] : [])]
   post.tries = 0
   return pending(`森の床に高さ2の退避場所を作ります（壁と天井 ${parts.filter(q => full(read(get, q))).length}/${parts.length}）`)
 }
@@ -166,6 +194,14 @@ async function watch (ctx, post, state, at, { now, hunt, order, comes, sees, hea
   if (!post.sealed && !enclosed(ctx.getBlock, post)) return failed('待ち伏せ場所の壁を確認し直します')
   if (!post.cells.some(p => key(p) === key(at)) || ctx.runtime.raw()?.health < 16 || now - (state.lookedAt ?? -Infinity) < 6000) {
     return goIn('横穴の奥で、誘ったエンダーマンを迎え撃ちます')
+  }
+  // One built before its corners were filled is built anew when the blocks carried cover it (thirteen and seven),
+  // and not with a ghast or a herd about: none is built then (pearl-post.js).
+  const level = require('./hunt-level'), feet = ctx.getFeet?.()
+  if (post.build && !post.pads && !state.focus && !shot && available(ctx) >= 20 && !level.ghastNear(ctx, feet) && !level.herdNear(ctx, feet)) {
+    const n = ctx.memory?.nether
+    if (n?.pearlHoles) n.pearlHoles = n.pearlHoles.filter(h => h.key !== post.key)
+    return failed('囲いの外の角にエンダーマンが立つため、角をふさいだ囲いを作り直します', true)
   }
   stalledDraw(ctx, state, order, hunt, post)
   if (state.view !== post.key) { state.view = post.key; delete state.blindSince }
@@ -204,4 +240,4 @@ async function watch (ctx, post, state, at, { now, hunt, order, comes, sees, hea
   return pending('横穴の奥で、誘った1体を迎え撃ちます')
 }
 
-module.exports = { required, enclosed, walls, view, plan, build, watch }
+module.exports = { required, enclosed, walls, corners, view, plan, build, watch }

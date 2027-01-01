@@ -45,11 +45,17 @@ function hunt ({ wall = false, acknowledge = true, blocks = 40, material = 'neth
 
 test('survival hunt on an open floor builds a covered post before the first lure and focuses on one enderman', async () => {
   const h = hunt()
-  for (let i = 0; i < 25 && !h.looked.length; i++) await h.step()
+  for (let i = 0; i < 40 && !h.looked.length; i++) await h.step()
   assert.ok(h.n.pearlPost?.ready)
   const { cells, mouth } = h.n.pearlPost
-  assert.equal(h.placed.length, 13)
-  assert.equal(h.items[3].count, 27)
+  // Thirteen for the walls and the roof, seven for the floor outside that is no farther than the mouth.
+  assert.equal(h.placed.length, 20)
+  assert.equal(h.items[3].count, 20)
+  const end = cells[1], off = (x, z) => Math.hypot(x - end.x, z - end.z), gap = off(mouth.x, mouth.z)
+  for (let x = end.x - 3; x <= end.x + 3; x++) for (let z = end.z - 3; z <= end.z + 3; z++) {
+    const own = [mouth, ...cells].some(p => p.x === x && p.z === z)
+    if (!own && off(x, z) <= gap) assert.equal(h.ctx.getBlock(x, mouth.y, z), rock, `${x},${z} is as near as the mouth`)
+  }
   for (const p of cells) {
     assert.equal(h.ctx.getBlock(p.x, p.y, p.z), air)
     assert.equal(h.ctx.getBlock(p.x, p.y + 1, p.z), air)
@@ -322,10 +328,10 @@ test('all open-floor walls and roof cells pass real face, reach, sight and separ
       return result
     }
   }
-  for (let i = 0; i < 25 && !h.n.pearlPost?.ready; i++) await h.step()
-  assert.equal(packets, 13, JSON.stringify(failures))
+  for (let i = 0; i < 40 && !h.n.pearlPost?.ready; i++) await h.step()
+  assert.equal(packets, 20, JSON.stringify(failures))
   assert.equal(confirmed, packets)
-  assert.equal(block.count, 27)
+  assert.equal(block.count, 20)
   assert.ok(h.n.pearlPost?.ready)
 })
 
@@ -411,4 +417,20 @@ test('the sword sees an enderman past the plants and the fire of a Nether forest
   const eye = { x: 0.5, y: 46.62, z: 0.5 }, mob = { entityType: 'minecraft:enderman', position: { x: 2.5, y: 45, z: 0.5 } }
   for (const name of ['nether_sprouts', 'warped_roots', 'warped_fungus', 'fire']) assert.ok(visibleAim(world(name), eye, mob, 3), name)
   assert.throws(() => visibleAim(world('cobblestone'), eye, mob, 3), { code: 'LOS_BLOCKED' })
+})
+
+test('a shelter built before its corners were filled is built anew, once, when the blocks carried cover it', async () => {
+  const h = hunt({ blocks: 80 })
+  for (let i = 0; i < 30 && !h.looked.length; i++) await h.step()
+  const old = h.n.pearlPost.key
+  delete h.n.pearlPost.pads
+  await h.step(30000)
+  assert.notEqual(h.n.pearlPost?.key, old)
+  assert.ok(!h.n.pearlHoles.some(p => p.key === old))
+  for (let i = 0; i < 40 && !h.n.pearlPost?.ready; i++) await h.step()
+  assert.ok(h.n.pearlPost.ready)
+  assert.notEqual(h.n.pearlPost.key, old)
+  const again = h.n.pearlPost.key
+  await h.step(30000)
+  assert.equal(h.n.pearlPost?.key, again)
 })
