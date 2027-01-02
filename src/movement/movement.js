@@ -247,7 +247,7 @@ function createMovement ({ client, getState, world, startGame, startGameReceived
     const context = preparation(target, options, onStateRead)
     const cached = preparedRoutes.get(context)
     if (cached) return finishPreparation(context, cached)
-    if (required) throw Object.assign(new Error('Prepared route context changed before movement start'), { code: 'NAVIGATION_CONTEXT_CHANGED' })
+    if (required) throw Object.assign(new Error(`Prepared route context changed before movement start [${preparedRoutes.why(context)}]`), { code: 'NAVIGATION_CONTEXT_CHANGED' })
     const witness = preparedRoutes.observe()
     const run = () => finishPreparation(context, context.candidate.plan(context.initial, target, context.settings))
     const prepared = witness.run(run)
@@ -263,7 +263,9 @@ function createMovement ({ client, getState, world, startGame, startGameReceived
     const witness = preparedRoutes.observe(), key = preparedRoutes.key(context)
     const check = () => {
       checkPlanning(options)
-      if (epoch !== planningEpoch || key !== preparedRoutes.key(preparation(target, options))) return false
+      if (epoch !== planningEpoch) return false
+      const now = preparedRoutes.key(preparation(target, options))
+      if (key !== now) throw Object.assign(new Error(`Movement context changed during preparation [${preparedRoutes.differs(key, now)}]`), { code: 'NAVIGATION_CONTEXT_CHANGED' })
       return true
     }
     // Observe each synchronous planning slice, not an async promise. The

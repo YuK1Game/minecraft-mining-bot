@@ -40,7 +40,8 @@ function createEscapeOutcomesRuntime (rt) {
     rt.host.log(`待機保護の退避開始: op=${context?.operationId ?? '?'} ${nearest}`)
     return Promise.resolve(task).then(result => {
       const detail = result?.preparedRefusals ? ' refused=' + result.preparedRefusals + ' serverConfirmed=' + result.serverConfirmed : ''
-      rt.host.log(`待機保護の退避終了: ${Date.now() - started}ms supported=${result?.supported} escaped=${result?.escaped ?? result?.ok ?? '?'} code=${result?.code ?? result?.reason ?? 'none'}${detail}`)
+      const changed = result?.code === 'NAVIGATION_CONTEXT_CHANGED' ? /\[([^\]]{1,120})\]$/.exec(String(result.routeInterruption?.reason ?? ''))?.[1] : null
+      rt.host.log(`待機保護の退避終了: ${Date.now() - started}ms supported=${result?.supported} escaped=${result?.escaped ?? result?.ok ?? '?'} code=${result?.code ?? result?.reason ?? 'none'}${detail}${changed ? ` changed=${changed}` : ''}`)
       try {
         // A plan discarded before dispatch is neither no-route evidence nor progress.
         const unstarted = ['NAVIGATION_CONTEXT_CHANGED', 'ESCAPE_START_REJECTED'].includes(result?.code) || result?.preparedRefusals > 0 && result.preparedRefusals === result.movementStarts
