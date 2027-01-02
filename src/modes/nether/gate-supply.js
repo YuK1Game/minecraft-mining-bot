@@ -31,8 +31,11 @@ function gateSupply (ctx, held, stored) {
   return slots?.length === 54 && count('bucket', slots) > 1 ? ['bucket', 1] : null
 }
 
-// Once the return route is verified, avoid another, wider daytime
-// sweep just for an optional bow. A real source still wins. This rule
+// Once the return route is verified, avoid another, wider
+// sweep just for an optional bow. A real source still wins. At any hour:
+// with the limit for the day only, the sweep given up by day began at dusk
+// (live 2027-01-02 09:24:27 and 09:38:19 JST, time 11400 at the first, for
+// (220, 13) and (28, 205)), and both trips sat the night out in a pit. This rule
 // never applies to the End, where the bow is required.
 function stopWidening (ctx, held, stored) {
   const n = ctx.memory?.nether
@@ -41,7 +44,7 @@ function stopWidening (ctx, held, stored) {
   const raw = ctx.runtime.raw()
   if (raw?.dimension !== 'overworld' || !require('./probe-kit').defended(ctx.runtime.armor?.())) return false
   const clock = require('../../runtime/world-clock').overworldClock(ctx.shared, raw.dimension)
-  if (!require('../../travel/night-stop').dayPhase(clock).resume || held('string') > 0 || stored('string') >= 3 || stored('bow') > 0) return false
+  if (!require('../../travel/night-stop').dayPhase(clock).known || held('string') > 0 || stored('string') >= 3 || stored('bow') > 0) return false
   const feet = ctx.getFeet?.(), actors = ctx.operations.perception?.entities?.()
   if (!feet || !Array.isArray(actors) || actors.some(a => a.kind === 'item' && /^(?:minecraft:)?(?:bow|string)$/.test(a.name ?? a.item?.name))) return false
   return !mobInView(ctx, 'string') && !inView(ctx, 'string').length &&

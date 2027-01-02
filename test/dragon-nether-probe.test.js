@@ -81,11 +81,20 @@ test('after scouting, a well protected daylight expedition stops widening an emp
   assert.ok(ctx.shared.netherKitCommit)
 })
 
-test('the daylight limit never turns away a source, unprotected player or End loadout', () => {
+test('the limit given by day holds at dusk and by night: no wide sweep begins then', () => {
+  const { stopWidening } = require('../src/modes/nether/gate-supply'), none = () => 0
+  for (const ticks of [5600, 11400, 14200]) {
+    const f = searched()
+    f.ctx.shared.worldTime.ticks = ticks
+    assert.equal(stopWidening(f.ctx, none, none), true, String(ticks))
+  }
+})
+
+test('the limit never turns away a source, unprotected player or End loadout', () => {
   const { stopWidening } = require('../src/modes/nether/gate-supply')
   const none = () => 0
   for (const change of [
-    f => { f.ctx.shared.worldTime.ticks = 14200 }, f => { delete f.ctx.shared.worldTime },
+    f => { delete f.ctx.shared.worldTime },
     f => { f.armor.offhand = null }, f => { f.armor.worn.pop() },
     f => { f.ctx.memory.early.supplySearch['string:roam'] = 3 },
     f => { f.ctx.memory.stage = 'end' },
