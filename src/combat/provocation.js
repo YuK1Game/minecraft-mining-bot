@@ -31,13 +31,22 @@ const STRUCK_MS = 25000
 const SHOOTER = /^minecraft:piglin$/
 const SHOOTER_M = 24
 const ARROW = /^minecraft:(?:arrow|crossbow_arrow)$/
-const STRUCK_ANGERS = /^minecraft:(?:enderman|zombified_piglin|piglin|wolf|bee|polar_bear|iron_golem)$/
+const STRUCK_ANGERS = /^minecraft:(?:enderman|zombie_pigman|zombified_piglin|piglin|wolf|bee|polar_bear|iron_golem)$/
+// Zombified piglins stand in herds and strike only once one of them was struck. A ghast's fireball read as the nearest
+// one's hit had the Bot strike first and bring the herd on itself: twelve to fifteen about, dead 3.7 s and 6 s after that
+// blow (live 2027-01-02 06:49:18-06:49:21 and 10:46:05-10:46:11 JST; both first drops were the fireball's 3.36, a ghast
+// 14.5 and 18 m off). With a ghast or a blaze within FIREBALL_M one is the attacker only by its received swing, or
+// while the herd is angry (one struck by the Bot in the last STRUCK_MS).
+const HERD = /^minecraft:(?:zombie_pigman|zombified_piglin)$/
+const FIREBALL = /^minecraft:(?:ghast|blaze)$/
+const FIREBALL_M = 64
 const SWINGS = new Set(['arm_swing', 4])
 const finite = p => p && [p.x, p.y, p.z].every(Number.isFinite)
 
 function createProvocation ({ recentDamageAt = null, actors = () => [], now = Date.now } = {}) {
   let read = null // the health drop already looked at
   const attackers = new Map() // uniqueId -> until (ms)
+  let herdUntil = -Infinity
   const key = actor => actor?.uniqueId == null ? null : String(actor.uniqueId)
   function range (state, actor) {
     if (!finite(state?.position) || !finite(actor?.position)) return Infinity
@@ -58,7 +67,10 @@ function createProvocation ({ recentDamageAt = null, actors = () => [], now = Da
     try { near = actors().filter(actor => actor?.kind === 'mob' && actor.alive === true && actor.positionKnown !== false && key(actor) !== null && range(state, actor) <= PROVOKED_DISTANCE) } catch { return }
     const neutral = near.filter(actor => actor.hostile !== true)
     const known = neutral.filter(actor => attackers.has(key(actor)) || swung(actor, at))
-    let blamed = known.length ? known : near.some(actor => actor.hostile === true) ? [] : neutral.sort((a, b) => range(state, a) - range(state, b)).slice(0, 1)
+    const fireball = () => { try { return actors().some(actor => FIREBALL.test(actor?.entityType ?? '') && actor.alive !== false && range(state, actor) <= FIREBALL_M) } catch { return false } }
+    const guessed = neutral.some(actor => HERD.test(actor.entityType ?? '')) && herdUntil < now() && fireball()
+      ? neutral.filter(actor => !HERD.test(actor.entityType ?? '')) : neutral
+    let blamed = known.length ? known : near.some(actor => actor.hostile === true) ? [] : guessed.sort((a, b) => range(state, a) - range(state, b)).slice(0, 1)
     if (!blamed.length && !near.length) {
       let all
       try { all = actors() } catch { all = [] }
@@ -81,6 +93,7 @@ function createProvocation ({ recentDamageAt = null, actors = () => [], now = Da
   // blow at 1.3 m). The game keeps an enderman angry 25 s after a hit (hurt_by_target).
   function struck (actor) {
     if (!STRUCK_ANGERS.test(actor?.entityType ?? '') || actor.hostile === true || key(actor) === null) return
+    if (HERD.test(actor.entityType)) herdUntil = now() + STRUCK_MS
     attackers.set(key(actor), Math.max(attackers.get(key(actor)) ?? -Infinity, now() + STRUCK_MS))
   }
   return { by, struck, snapshot: () => ({ read, attackers: [...attackers.entries()] }) }

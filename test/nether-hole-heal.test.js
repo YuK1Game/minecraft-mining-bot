@@ -90,6 +90,18 @@ test('a mouth that takes no block is shut at the hole\'s first cell, said once, 
   assert.deepEqual(s.mined[0], { x: 5, y: 61, z: 0 })
 })
 
+test('no block is tried where a body stands: the first cell instead, or none', async () => {
+  const s = scene(), p = post()
+  const at = (x, z = 0.5) => ({ kind: 'mob', alive: true, entityType: 'minecraft:zombie_pigman', position: { x, y: 60, z } })
+  let actors = [at(4.4), at(5.6)]
+  s.ctx.runtime = { host: () => ({ entities: { snapshot: () => actors } }) }
+  assert.equal(await shutFromGhast(s.ctx, p, p.cells[1]), null)
+  assert.equal(s.placed.length, 0)
+  actors = [at(3.9)]
+  assert.match(await shutFromGhast(s.ctx, p, p.cells[1]), /ガストが離れるのを待ちます/)
+  assert.deepEqual(s.placed.map(c => c.x), [5, 5])
+})
+
 test('a ghast in sight shuts the mouth from the end, and an opening once begun is finished', async () => {
   const s = scene(), p = post(), end = p.cells[1]
   assert.equal(await shutFromGhast(s.ctx, p, p.cells[0]), null, 'only from the end')

@@ -39,7 +39,7 @@ function createDefenseWalks ({ shared, getMode, log, disposed, runtime, agent, a
   const cover = createPlayerCover({
     getMode, shared, log, disposed, owner, now, sleep,
     hold: coverHold.hold,
-    getState: () => { const state = runtime.raw(); return { health: state.health, position: where(), inventory: shared.inventoryUncertain ? null : state.inventory } },
+    getState: () => { const state = runtime.raw(); return { health: state.health, dimension: state.dimension, position: where(), inventory: shared.inventoryUncertain ? null : state.inventory } },
     hostiles: () => runtime.hostiles(),
     sight: (from, to) => exposure().sight(from, to),
     cells,

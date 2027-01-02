@@ -138,6 +138,25 @@ test('a neutral mob the Bot struck is angry at it for 25 s, and only the kinds t
   assert.equal(f.by(enderman), false)
 })
 
+test('a ghast\'s fireball is not blamed on the zombified piglin standing near; one that swung, or whose herd was struck, is', () => {
+  const ghast = mob('ghast', 18, { hostile: true })
+  const pigman = mob('zombie_pigman', 2.4), f = setup([pigman, ghast])
+  f.hit(); f.clock += 50
+  assert.equal(f.by(pigman), false)
+  const enderman = mob('enderman', 2.4), g = setup([enderman, ghast])
+  g.hit(); g.clock += 50
+  assert.equal(g.by(enderman), true, 'an enderman is read as before')
+  const alone = mob('zombie_pigman', 2.4), h = setup([alone])
+  h.hit(); h.clock += 50
+  assert.equal(h.by(alone), true, 'nothing else about explains the hit')
+  const swinging = mob('zombie_pigman', 2.4, { lastEvent: { event: 'arm_swing', time: 1e6 } }), i = setup([swinging, ghast])
+  i.hit(); i.clock += 50
+  assert.equal(i.by(swinging), true)
+  const struck = mob('zombie_pigman', 9), second = mob('zombie_pigman', 2), j = setup([struck, second, ghast])
+  j.p.struck(struck); j.hit(); j.clock += 50
+  assert.equal(j.by(second), true, 'the herd is angry')
+})
+
 test('a hit with arrows about and no mob in reach is put on the nearest piglin within 24 m', () => {
   // Live 2026-12-10 11:36:32-11:37:17 JST: a crossbow piglin 6-9 m off shot the Bot from 19.5 to 0, no fight began.
   const piglin = mob('piglin', 7.5), far = mob('piglin', 20), arrow = { kind: 'projectile', entityType: 'minecraft:arrow', alive: true, positionKnown: true, runtimeId: '9001', uniqueId: '-9001', position: { x: 2, y: 66, z: 0.5 } }

@@ -56,7 +56,7 @@ function bench (over = {}) {
     }
   }
   const runtime = {
-    raw: () => ({ health: w.health, inventory: w.inventory }), inventory: () => w.inventory, hostiles: () => w.hostiles, totem: () => false,
+    raw: () => ({ health: w.health, dimension: w.dimension, inventory: w.inventory }), inventory: () => w.inventory, hostiles: () => w.hostiles, totem: () => false,
     motion: () => w.motion, combatFight: () => w.combat, combatOwns: () => w.combatOwns,
     // One step straight away, as long-travel-runtime.js retreatStep: nothing once the signal says the input is gone.
     travel: () => ({
@@ -368,4 +368,16 @@ test('an armed fight that is on: neither walk acquires, neither sends', async ()
   assert.equal(cover.status().skip, 'fighting')
   assert.deepEqual(w.sent, [])
   assert.equal(shared.playerFlee, undefined)
+})
+
+test('as wired, the cover in the pearl hunt\'s hole does not walk out of it', async () => {
+  const run = async dimension => {
+    const ghast = { entityType: 'minecraft:ghast', runtimeId: 9, hostile: true, alive: true, position: { x: -14.5, y: 66, z: 0.5 } }
+    const b = bench({ hostiles: [ghast], dimension })
+    b.shared.netherPearlPost = { cells: [{ x: 0, y: 64, z: 0 }] }
+    await b.cover.tick()
+    return b.w.sent.filter(label => label.startsWith('movement.start')).length
+  }
+  assert.equal(await run('nether'), 0)
+  assert.ok(await run('overworld') > 0)
 })

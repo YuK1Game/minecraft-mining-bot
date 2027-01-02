@@ -37,9 +37,19 @@ function isShut (ctx, post) {
 }
 
 // The mouth's two cells, or the first cell's, laid. → how many blocks went in; any at all marks the hole `sealed`.
+// No block goes into a cell a body stands in: the server sends no answer, the bag is unknown for the seconds after it,
+// and nothing else is done (live 2027-01-02 10:45:55-10:46:05 JST, endermen and zombified piglins at the mouth).
+function bodyIn (ctx, cells) {
+  let actors = []
+  try { actors = ctx.runtime.host().entities.snapshot({ kind: 'all' }) } catch { actors = [] }
+  return actors.some(a => a?.kind === 'mob' && a.alive !== false && a.position && cells.some(c =>
+    Math.abs(a.position.x - c.x - 0.5) < 0.8 && Math.abs(a.position.z - c.z - 0.5) < 0.8 && a.position.y < c.y + 1 && a.position.y > c.y - 2.9))
+}
+
 async function layShut (ctx, post) {
   let laid = 0
   const lay = async cells => {
+    if (bodyIn(ctx, cells)) return false
     for (const c of cells) {
       if (!open(ctx.getBlock(c.x, c.y, c.z))) continue
       let ok = false, why = ''
